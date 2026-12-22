@@ -2,7 +2,6 @@
 //! walidacja klipu, render `html_wideo.py` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
 //! zapis projektu i wpis recenzji zmiany.
 
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -14,8 +13,8 @@ use serde_json::{Map, Value};
 
 use super::edytor::{normalize, project_path};
 use super::util::{
-    czas_teraz, float_py, fnum, int_py, losowy_hex, prawda, py_eq, py_g, py_round, py_strip, str_py,
-    sufiks_py, stem_py, tekst_sciezki, with_name_py,
+    czas_teraz, float_py, fnum, int_py, losowy_hex, prawda, py_eq, py_g, py_round, py_strip, stem_py, str_py,
+    sufiks_py, tekst_sciezki, with_name_py,
 };
 
 #[derive(Debug)]
@@ -174,9 +173,7 @@ fn shlex_quote(s: &str) -> String {
     if s.is_empty() {
         return "''".to_owned();
     }
-    let bezpieczne = s
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
+    let bezpieczne = s.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
     if bezpieczne {
         return s.to_owned();
     }
@@ -185,11 +182,7 @@ fn shlex_quote(s: &str) -> String {
 
 fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), String> {
     let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(cel);
-    let tmp = cel.with_file_name(format!(
-        ".{nazwa}.{}.{}.part",
-        std::process::id(),
-        losowy_hex(4)
-    ));
+    let tmp = cel.with_file_name(format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)));
     let wynik = fs::write(&tmp, tekst.as_bytes())
         .map_err(|e| e.to_string())
         .and_then(|_| super::util::zamien(&tmp, cel).map_err(|e| e.to_string()));
@@ -226,11 +219,7 @@ fn wartosci_strony(strona: &Path) -> Option<Value> {
         let wart = p.get("wartosc").cloned().unwrap_or(Value::Null);
         out.insert(klucz, wart);
     }
-    if out.is_empty() {
-        None
-    } else {
-        Some(Value::Object(out))
-    }
+    if out.is_empty() { None } else { Some(Value::Object(out)) }
 }
 
 fn zakres_el(k: &str, x: &Value, lay: &HashMap<String, (f64, f64)>) -> Option<(f64, f64)> {
@@ -361,14 +350,8 @@ fn fragment(
             if !widziane.insert(id.clone()) {
                 continue;
             }
-            let a_val = ma
-                .iter()
-                .find(|(x, _)| x.as_str() == id.as_str())
-                .map(|(_, v)| v);
-            let b_val = mb
-                .iter()
-                .find(|(x, _)| x.as_str() == id.as_str())
-                .map(|(_, v)| v);
+            let a_val = ma.iter().find(|(x, _)| x.as_str() == id.as_str()).map(|(_, v)| v);
+            let b_val = mb.iter().find(|(x, _)| x.as_str() == id.as_str()).map(|(_, v)| v);
             let rozne = match (a_val, b_val) {
                 (Some(x), Some(y)) => !py_eq(x, y),
                 _ => true,
@@ -393,14 +376,8 @@ fn fragment(
             el_przed.insert(id.clone(), av);
             el_po.insert(id.clone(), bv);
         }
-        let ids_przed: Vec<Value> = ma
-            .iter()
-            .map(|(x, _)| Value::String(x.clone()))
-            .collect();
-        let ids_po: Vec<Value> = mb
-            .iter()
-            .map(|(x, _)| Value::String(x.clone()))
-            .collect();
+        let ids_przed: Vec<Value> = ma.iter().map(|(x, _)| Value::String(x.clone())).collect();
+        let ids_po: Vec<Value> = mb.iter().map(|(x, _)| Value::String(x.clone())).collect();
         let mut fp = Map::new();
         fp.insert("el".to_owned(), Value::Object(el_przed));
         fp.insert("ids".to_owned(), Value::Array(ids_przed));
@@ -449,10 +426,7 @@ const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
 const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
 const MAX_ZMIAN: usize = 200;
 
-fn zmiana_fragmenty(
-    p0: &Map<String, Value>,
-    p1: &Map<String, Value>,
-) -> (Map<String, Value>, Map<String, Value>) {
+fn zmiana_fragmenty(p0: &Map<String, Value>, p1: &Map<String, Value>) -> (Map<String, Value>, Map<String, Value>) {
     let mut przed = Map::new();
     let mut po = Map::new();
     let mut klucze: Vec<String> = Vec::new();
@@ -491,12 +465,7 @@ fn zmiana_fragmenty(
     (przed, po)
 }
 
-fn zmiana_zakres(
-    p0: &Value,
-    p1: &Value,
-    przed: &Map<String, Value>,
-    po: &Map<String, Value>,
-) -> (f64, f64) {
+fn zmiana_zakres(p0: &Value, p1: &Value, przed: &Map<String, Value>, po: &Map<String, Value>) -> (f64, f64) {
     let l0 = layout_mapa(p0);
     let l1 = layout_mapa(p1);
     let mut span: Vec<f64> = Vec::new();
@@ -556,10 +525,7 @@ fn zmiany_wczytaj(film: &Path) -> Vec<Value> {
     };
     zmiany
         .iter()
-        .filter(|z| {
-            z.as_object()
-                .is_some_and(|m| m.get("id").is_some_and(prawda))
-        })
+        .filter(|z| z.as_object().is_some_and(|m| m.get("id").is_some_and(prawda)))
         .cloned()
         .collect()
 }
@@ -656,10 +622,7 @@ fn wstaw_ujecie(
         .and_then(|a| a.get(clip_idx))
         .cloned()
         .ok_or_else(|| "klip".to_owned())?;
-    let dl = py_round(
-        float_req(c.get("out"))? - float_req(c.get("in"))?,
-        3,
-    );
+    let dl = py_round(float_req(c.get("out"))? - float_req(c.get("in"))?, 3);
     let clip_src = PathBuf::from(str_py(c.get("src")));
     let nowy = crate::media::probe(plik);
     let stary = crate::media::probe(&clip_src);
@@ -668,10 +631,7 @@ fn wstaw_ujecie(
     }
     let fps = match float_truthy(stary.get("fps"))? {
         Some(v) => v,
-        None => match float_truthy(nowy.get("fps"))? {
-            Some(v) => v,
-            None => 30.0,
-        },
+        None => float_truthy(nowy.get("fps"))?.unwrap_or(30.0),
     };
     if fps == 0.0 {
         return Err("float division by zero".to_owned());
@@ -714,9 +674,7 @@ fn wstaw_ujecie(
         }
         k += 1;
     };
-    let ff = super::edytor::tools()
-        .ffmpeg
-        .unwrap_or_else(|| "ffmpeg".to_owned());
+    let ff = super::edytor::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
     let mut args: Vec<String> = vec![
         ff,
         "-nostdin".to_owned(),
@@ -798,10 +756,7 @@ pub fn przygotuj(
             _ => &puste,
         };
         if !zs.get("plik").is_some_and(prawda) {
-            return Err(
-                "podaj --strona anim.html (projekt nie zna strony: zbudowany bez z-kodu --strona)"
-                    .to_owned(),
-            );
+            return Err("podaj --strona anim.html (projekt nie zna strony: zbudowany bez z-kodu --strona)".to_owned());
         }
         let src_str = str_py(c.get("src"));
         let ujecia = match zk.get("ujecia") {
@@ -813,9 +768,7 @@ pub fn przygotuj(
                 "klip {clip_id}: jego obraz nie pochodzi ze strony animacji (np. klip dodany w edytorze)"
             ));
         }
-        let strona = system::realpath(strona.as_os_str())
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| strona.to_path_buf());
+        let strona = system::realpath(strona.as_os_str()).unwrap_or_else(|_| strona.to_path_buf());
         if !strona.is_file() {
             return Err(format!("nie ma strony: {}", tekst_sciezki(&strona)));
         }
@@ -861,12 +814,8 @@ pub fn przygotuj(
                         .unwrap_or_else(|| p.with_file_name("html_wideo.py"))
                 })
             })
-            .ok_or_else(|| {
-                "Brak html_wideo.py (profil Wideografa nie jest zainstalowany)".to_owned()
-            })?;
-        let py = super::proces::python_narzedzi()
-            .to_string_lossy()
-            .into_owned();
+            .ok_or_else(|| "Brak html_wideo.py (profil Wideografa nie jest zainstalowany)".to_owned())?;
+        let py = super::proces::python_narzedzi().to_string_lossy().into_owned();
         let mut cmd = vec![
             py,
             tekst_sciezki(&html_wideo),
@@ -901,9 +850,7 @@ pub fn po_renderze(
     let wynik = wstaw_ujecie(film, &mut proj, idx, clip_id, tmp, Some(od));
     let _ = fs::remove_file(tmp);
     let cel = wynik?;
-    let strona = system::realpath(strona.as_os_str())
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| strona.to_path_buf());
+    let strona = system::realpath(strona.as_os_str()).unwrap_or_else(|_| strona.to_path_buf());
     if let Some(wart) = wartosci_strony(&strona)
         && prawda(&wart)
     {
@@ -913,7 +860,7 @@ pub fn po_renderze(
         let p = PathBuf::from(raw);
         if p.is_file() {
             Some(match system::realpath(p.as_os_str()) {
-                Ok(r) => PathBuf::from(r),
+                Ok(r) => r,
                 Err(_) => p,
             })
         } else {
@@ -954,15 +901,7 @@ pub fn po_renderze(
                 .collect::<Vec<_>>()
                 .join(" ")
         );
-        let _ = zmiana_dodaj(
-            film,
-            &p0,
-            &p1,
-            "popraw-ujecie",
-            &polecenie,
-            "jarvo-wideo",
-            &polecenie,
-        )?;
+        let _ = zmiana_dodaj(film, &p0, &p1, "popraw-ujecie", &polecenie, "jarvo-wideo", &polecenie)?;
     }
     Ok(())
 }

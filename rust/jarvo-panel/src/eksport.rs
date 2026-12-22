@@ -2,7 +2,6 @@
 //! `GET/POST /edit/speech` do końca: proxy, export, job, cancel, nle, ujecie). Ścieżki bez prefiksu wtyczki;
 //! rodzic dokłada prefiks, klucz panelu i CSRF zapisu. Logika edytora i eksportu NLE jest w podmodułach.
 
-
 mod anim;
 mod dzwiek;
 mod edytor;
@@ -35,9 +34,9 @@ use url::form_urlencoded;
 
 use dzwiek::{szum_cmd, szum_z_logu, szum_zakresy};
 use edytor::{
-    BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id, export_name,
-    karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key, speech_path,
-    sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
+    BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id,
+    export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key,
+    speech_path, sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
 };
 use mowa::{cisze_cmd, mowa_v2, mowa_z_pliku, parse_silences, speech_data, to_srt};
 use nle::{
@@ -295,8 +294,6 @@ fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
     }
     Ok(())
 }
-
-
 
 // ------------------------------------------------------------------ zadania (jobs)
 
@@ -1413,12 +1410,10 @@ async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf,
     let wynik: Result<(), String> = async {
         zapisz_eksport(&tmpdir, &part, None).map_err(|b| b.komunikat())?;
         let cmd2 = cmd.clone();
-        let res = spawn_blocking(move || {
-            proces::uruchom(&cmd2, None, Some(postep), Some(start))
-        })
-        .await
-        .map_err(|e| e.to_string())?
-        .map_err(|e| e.to_string())?;
+        let res = spawn_blocking(move || proces::uruchom(&cmd2, None, Some(postep), Some(start)))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| e.to_string())?;
         let (code, _out, err_bytes) = res;
         let err_dec = String::from_utf8_lossy(&err_bytes).into_owned();
         let err = py_strip(&err_dec).to_owned();
@@ -1481,11 +1476,9 @@ async fn run_ujecie(
         let strona_c = strona.clone();
         let home_c = home.clone();
         let plugin_c = plugin_dir.clone();
-        let przygotowanie = spawn_blocking(move || {
-            ujecie::przygotuj(&film_c, &clip_c, &strona_c, &home_c, &plugin_c)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let przygotowanie = spawn_blocking(move || ujecie::przygotuj(&film_c, &clip_c, &strona_c, &home_c, &plugin_c))
+            .await
+            .map_err(|e| e.to_string())??;
         let ujecie::Przygotowanie { cmd, tmp, proj, od } = przygotowanie;
         let job_start = job.clone();
         let start: Box<dyn Fn(Arc<Proces>) + Send + 'static> = Box::new(move |proc| {
@@ -1499,10 +1492,7 @@ async fn run_ujecie(
                 && a <= b
                 && line[a..=b] == b"klatka"[..]
             {
-                let klatki = job_get(&job_postep, "klatki")
-                    .and_then(|v| v.as_i64())
-                    .unwrap_or(0)
-                    + 1;
+                let klatki = job_get(&job_postep, "klatki").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
                 job_ustaw(&job_postep, "klatki", Value::from(klatki));
                 let klatek = job_get(&job_postep, "klatek")
                     .and_then(|v| v.as_i64())
@@ -1549,11 +1539,9 @@ async fn run_ujecie(
         let clip_c = clip_id.clone();
         let strona_c = strona.clone();
         let tmp_c = tmp.clone();
-        spawn_blocking(move || {
-            ujecie::po_renderze(&film_c, &clip_c, &strona_c, &tmp_c, od, proj)
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        spawn_blocking(move || ujecie::po_renderze(&film_c, &clip_c, &strona_c, &tmp_c, od, proj))
+            .await
+            .map_err(|e| e.to_string())??;
         job_ustaw(&job, "state", Value::String("done".to_owned()));
         job_ustaw(&job, "progress", fnum(1.0));
         Ok(())

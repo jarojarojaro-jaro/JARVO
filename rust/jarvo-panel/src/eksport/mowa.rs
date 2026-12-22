@@ -1,7 +1,6 @@
 //! Analiza mowy i napisy z `hq/plugin/edytor.py`: `parse_silences`, `speech_data`, `mowa_v2`,
 //! `lines_from_words` (zasady Netflix), duble, plan cięcia i krawędzie słów.
 
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::Path;
@@ -10,7 +9,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::edytor::{BladEdycji, MAX_DURATION, speech_path};
+use super::edytor::{BladEdycji, speech_path};
 use super::util::{float_py, fnum, py_round, py_round_int, str_py, tekst_sciezki};
 
 pub const SILENCE_DB: i64 = -35;
@@ -586,7 +585,15 @@ pub(super) struct UstawieniaLinii {
 }
 
 pub fn lines_from_words(words: &[SlowoMowy], ciecia: &[f64], ustawienia: &UstawieniaLinii) -> Vec<Value> {
-    let UstawieniaLinii { max_chars, max_lines, fps, max_gap, max_dur, cps, min_dur } = *ustawienia;
+    let UstawieniaLinii {
+        max_chars,
+        max_lines,
+        fps,
+        max_gap,
+        max_dur,
+        cps,
+        min_dur,
+    } = *ustawienia;
     let ws: Vec<SlowoMowy> = words.iter().filter(|w| !is_filler(&w.tekst)).cloned().collect();
     let n = ws.len();
     if n == 0 {
@@ -984,4 +991,3 @@ pub fn mowa_z_pliku(src: &Path) -> Option<Value> {
     let v = serde_json::from_str::<Value>(&tekst).ok()?;
     if v.is_null() { None } else { Some(v) }
 }
-

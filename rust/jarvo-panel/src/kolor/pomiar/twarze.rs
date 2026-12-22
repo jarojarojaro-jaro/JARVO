@@ -42,10 +42,7 @@ struct BladDetektora {
 
 impl BladDetektora {
     fn nowy(typ: &'static str, msg: impl Into<String>) -> Self {
-        Self {
-            typ,
-            msg: msg.into(),
-        }
+        Self { typ, msg: msg.into() }
     }
 }
 
@@ -91,8 +88,12 @@ struct OrtApi {
     get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
     create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
     _p4: [*const c_void; 3],
-    create_session:
-        unsafe extern "system" fn(*const OrtEnv, *const OrtChar, *const OrtSessionOptions, *mut *mut OrtSession) -> *mut OrtStatus,
+    create_session: unsafe extern "system" fn(
+        *const OrtEnv,
+        *const OrtChar,
+        *const OrtSessionOptions,
+        *mut *mut OrtSession,
+    ) -> *mut OrtStatus,
     _p8: *const c_void,
     run: unsafe extern "system" fn(
         *mut OrtSession,
@@ -129,8 +130,7 @@ struct OrtApi {
     _p52: [*const c_void; 8],
     get_tensor_element_type: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
     get_dimensions_count: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
-    get_dimensions:
-        unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
+    get_dimensions: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
     _p63: [*const c_void; 2],
     get_tensor_type_and_shape:
         unsafe extern "system" fn(*const OrtValue, *mut *mut OrtTensorTypeAndShapeInfo) -> *mut OrtStatus,
@@ -155,8 +155,12 @@ struct OrtApi {
 struct Api {
     get_error_message: unsafe extern "system" fn(*const OrtStatus) -> *const c_char,
     create_env: unsafe extern "system" fn(c_int, *const c_char, *mut *mut OrtEnv) -> *mut OrtStatus,
-    create_session:
-        unsafe extern "system" fn(*const OrtEnv, *const OrtChar, *const OrtSessionOptions, *mut *mut OrtSession) -> *mut OrtStatus,
+    create_session: unsafe extern "system" fn(
+        *const OrtEnv,
+        *const OrtChar,
+        *const OrtSessionOptions,
+        *mut *mut OrtSession,
+    ) -> *mut OrtStatus,
     run: unsafe extern "system" fn(
         *mut OrtSession,
         *const OrtRunOptions,
@@ -185,8 +189,7 @@ struct Api {
     get_tensor_mutable_data: unsafe extern "system" fn(*mut OrtValue, *mut *mut c_void) -> *mut OrtStatus,
     get_tensor_element_type: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut c_int) -> *mut OrtStatus,
     get_dimensions_count: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut usize) -> *mut OrtStatus,
-    get_dimensions:
-        unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
+    get_dimensions: unsafe extern "system" fn(*const OrtTensorTypeAndShapeInfo, *mut i64, usize) -> *mut OrtStatus,
     get_tensor_type_and_shape:
         unsafe extern "system" fn(*const OrtValue, *mut *mut OrtTensorTypeAndShapeInfo) -> *mut OrtStatus,
     create_cpu_memory_info: unsafe extern "system" fn(c_int, c_int, *mut *mut OrtMemoryInfo) -> *mut OrtStatus,
@@ -319,8 +322,7 @@ mod dynlib {
 
     pub(super) fn otworz(p: &Path, _dodatkowe: &[PathBuf]) -> Result<*mut c_void, String> {
         use std::os::unix::ffi::OsStrExt;
-        let nazwa = CString::new(p.as_os_str().as_bytes())
-            .map_err(|_| "ścieżka biblioteki ma znak NUL".to_owned())?;
+        let nazwa = CString::new(p.as_os_str().as_bytes()).map_err(|_| "ścieżka biblioteki ma znak NUL".to_owned())?;
         // SAFETY: `nazwa` to poprawny napis C zakończony zerem; dlopen zwraca uchwyt albo NULL.
         let uchwyt = unsafe { dlopen(nazwa.as_ptr(), RTLD_LAZY | RTLD_LOCAL) };
         if uchwyt.is_null() {
@@ -747,9 +749,7 @@ fn model() -> Result<PathBuf, BladDetektora> {
     let tmp = dest.with_extension("part");
     let klient = Klient::z_limitem(Duration::from_secs(120))
         .map_err(|e| BladDetektora::nowy("URLError", format!("<urlopen error {e}>")))?;
-    let odp = klient
-        .pobierz(MODEL_URL, "jarvo-panel", &[], 0)
-        .map_err(blad_http)?;
+    let odp = klient.pobierz(MODEL_URL, "jarvo-panel", &[], 0).map_err(blad_http)?;
     let mut plik = File::create(&tmp).map_err(|e| blad_os(&e))?;
     let mut reader = odp.into_reader();
     std::io::copy(&mut reader, &mut plik).map_err(|e| blad_os(&e))?;
@@ -917,15 +917,11 @@ impl Tensor {
 fn odczytaj_tensor(api: Api, wartosc: *mut OrtValue) -> Result<Tensor, BladDetektora> {
     let mut info_ptr: *mut OrtTensorTypeAndShapeInfo = ptr::null_mut();
     // SAFETY: `wartosc` to ważny OrtValue z Run; `info_ptr` to wskaźnik na wynik.
-    sprawdz(api, unsafe {
-        (api.get_tensor_type_and_shape)(wartosc, &mut info_ptr)
-    })?;
+    sprawdz(api, unsafe { (api.get_tensor_type_and_shape)(wartosc, &mut info_ptr) })?;
     let info = Ksztalt { api, ptr: info_ptr };
     let mut typ: c_int = 0;
     // SAFETY: `info.ptr` pochodzi z GetTensorTypeAndShape.
-    sprawdz(api, unsafe {
-        (api.get_tensor_element_type)(info.ptr, &mut typ)
-    })?;
+    sprawdz(api, unsafe { (api.get_tensor_element_type)(info.ptr, &mut typ) })?;
     if typ != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT {
         return Err(BladDetektora::nowy(
             "ValueError",
@@ -952,20 +948,15 @@ fn odczytaj_tensor(api: Api, wartosc: *mut OrtValue) -> Result<Tensor, BladDetek
                 format!("ujemny wymiar wyjścia ONNX: {d}"),
             ));
         }
-        len = len.checked_mul(d as usize).ok_or_else(|| {
-            BladDetektora::nowy("ValueError", "za duży kształt wyjścia ONNX".to_owned())
-        })?;
+        len = len
+            .checked_mul(d as usize)
+            .ok_or_else(|| BladDetektora::nowy("ValueError", "za duży kształt wyjścia ONNX".to_owned()))?;
     }
     let mut dane: *mut c_void = ptr::null_mut();
     // SAFETY: `wartosc` to ważny tensor; GetTensorMutableData zwraca wskaźnik na dane.
-    sprawdz(api, unsafe {
-        (api.get_tensor_mutable_data)(wartosc, &mut dane)
-    })?;
+    sprawdz(api, unsafe { (api.get_tensor_mutable_data)(wartosc, &mut dane) })?;
     if len > 0 && dane.is_null() {
-        return Err(BladDetektora::nowy(
-            "Fail",
-            "wyjście ONNX ma pusty wskaźnik danych",
-        ));
+        return Err(BladDetektora::nowy("Fail", "wyjście ONNX ma pusty wskaźnik danych"));
     }
     Ok(Tensor {
         dims,
@@ -989,9 +980,9 @@ fn sprawdz_tensor<'a>(
         ));
     }
     let n = t.dims[1] as usize;
-    let oczekiwane = n.checked_mul(ostatni as usize).ok_or_else(|| {
-        BladDetektora::nowy("ValueError", format!("za duży kształt wyjścia {nazwa}"))
-    })?;
+    let oczekiwane = n
+        .checked_mul(ostatni as usize)
+        .ok_or_else(|| BladDetektora::nowy("ValueError", format!("za duży kształt wyjścia {nazwa}")))?;
     if t.len != oczekiwane {
         return Err(BladDetektora::nowy(
             "ValueError",
@@ -1038,7 +1029,7 @@ fn dekoduj(mapa: &HashMap<String, Tensor>, w: usize, h: usize) -> Result<Vec<[f6
         for (i, ((&c_raw, &o_raw), (bb, kp))) in cls
             .iter()
             .zip(obj.iter())
-            .zip(bbox.chunks_exact(4).zip(kps.chunks_exact(10)))
+            .zip(bbox.as_chunks::<4>().0.iter().zip(kps.chunks_exact(10)))
             .enumerate()
         {
             let c = c_raw.clamp(0.0, 1.0);
@@ -1137,9 +1128,7 @@ impl Detektor {
         let env = Env { api, ptr: env_ptr };
         let mut opcje_ptr: *mut OrtSessionOptions = ptr::null_mut();
         // SAFETY: CreateSessionOptions zwraca status i ustawia opcje_ptr.
-        sprawdz(api, unsafe {
-            (api.create_session_options)(&mut opcje_ptr)
-        })?;
+        sprawdz(api, unsafe { (api.create_session_options)(&mut opcje_ptr) })?;
         let opcje = Opcje { api, ptr: opcje_ptr };
         // SAFETY: `opcje.ptr` pochodzi z CreateSessionOptions.
         sprawdz(api, unsafe {
@@ -1150,9 +1139,7 @@ impl Detektor {
             .unwrap_or(2)
             .clamp(1, 4) as c_int;
         // SAFETY: `opcje.ptr` pochodzi z CreateSessionOptions.
-        sprawdz(api, unsafe {
-            (api.set_intra_op_num_threads)(opcje.ptr, watki)
-        })?;
+        sprawdz(api, unsafe { (api.set_intra_op_num_threads)(opcje.ptr, watki) })?;
         let sciezka = ort_sciezka(&sciezka_modelu)?;
         let mut sesja_ptr: *mut OrtSession = ptr::null_mut();
         // SAFETY: env i opcje są ważne; `sciezka` to poprawna ścieżka modelu w typie ORTCHAR_T.
@@ -1163,14 +1150,10 @@ impl Detektor {
         drop(opcje);
         let mut allocator: *mut OrtAllocator = ptr::null_mut();
         // SAFETY: GetAllocatorWithDefaultOptions zwraca domyślny allocator (nie do zwalniania).
-        sprawdz(api, unsafe {
-            (api.get_allocator_with_default_options)(&mut allocator)
-        })?;
+        sprawdz(api, unsafe { (api.get_allocator_with_default_options)(&mut allocator) })?;
         let mut liczba: usize = 0;
         // SAFETY: `sesja.ptr` pochodzi z CreateSession.
-        sprawdz(api, unsafe {
-            (api.session_get_output_count)(sesja.ptr, &mut liczba)
-        })?;
+        sprawdz(api, unsafe { (api.session_get_output_count)(sesja.ptr, &mut liczba) })?;
         let mut nazwy = Vec::with_capacity(liczba);
         for i in 0..liczba {
             let mut ptr_nazwy: *mut c_char = ptr::null_mut();
@@ -1205,11 +1188,7 @@ impl Detektor {
         if w == 0 || h == 0 || frame.px.len() != w * h * 3 {
             return Err(BladDetektora::nowy("ValueError", "zły kształt klatki"));
         }
-        let (nw, nh) = if w.max(h) > BOK {
-            rozmiar(w, h)
-        } else {
-            (w, h)
-        };
+        let (nw, nh) = if w.max(h) > BOK { rozmiar(w, h) } else { (w, h) };
         let mut wejscie = vec![0.0f32; 3 * BOK * BOK];
         for y in 0..nh {
             let sy = y * h / nh;
@@ -1228,11 +1207,7 @@ impl Detektor {
         let mut pamiec_ptr: *mut OrtMemoryInfo = ptr::null_mut();
         // SAFETY: CreateCpuMemoryInfo zwraca status i ustawia pamiec_ptr.
         sprawdz(self.api, unsafe {
-            (self.api.create_cpu_memory_info)(
-                ORT_DEVICE_ALLOCATOR,
-                ORT_MEM_TYPE_DEFAULT,
-                &mut pamiec_ptr,
-            )
+            (self.api.create_cpu_memory_info)(ORT_DEVICE_ALLOCATOR, ORT_MEM_TYPE_DEFAULT, &mut pamiec_ptr)
         })?;
         let pamiec = Pamiec {
             api: self.api,
@@ -1325,10 +1300,7 @@ fn uwaga_o_twarach(e: BladDetektora) -> String {
     format!("bez wykrywania twarzy ({typ}: {msg})")
 }
 
-pub(super) fn twarze_z_uwaga(
-    frames: &[Klatka],
-    pobierz: bool,
-) -> (Option<super::Twarze>, Option<String>) {
+pub(super) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<super::Twarze>, Option<String>) {
     let model_path = katalog_modeli().join(MODEL_PLIK);
     if !pobierz && !model_path.is_file() {
         return (None, Some("brak modelu twarzy (`twarze.py model`)".to_owned()));

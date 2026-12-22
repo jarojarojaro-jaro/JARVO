@@ -43,10 +43,7 @@ fn streszczanie_w_logu(sciezka: &Path, sesje: &[String]) -> bool {
         if w.contains("context compression started:") {
             return true;
         }
-        if w.contains("context compression done:")
-            || w.contains("compression_attempt")
-            || w.contains("Turn ended:")
-        {
+        if w.contains("context compression done:") || w.contains("compression_attempt") || w.contains("Turn ended:") {
             return false;
         }
     }
@@ -82,11 +79,7 @@ fn zbuduj_re_sciezek(home: &Path) -> Regex {
     Regex::new(&tekst).unwrap_or_else(|_| Regex::new(hq_kontekst::WZOR_SCIEZKI).expect("wzór ścieżek"))
 }
 
-async fn pozycje_kontekstu_async(
-    home: PathBuf,
-    db: Arc<Rozmowy<BazaSqlite>>,
-    wid: String,
-) -> Result<Vec<Value>, Blad> {
+async fn pozycje_kontekstu_async(home: PathBuf, db: Arc<Rozmowy<BazaSqlite>>, wid: String) -> Result<Vec<Value>, Blad> {
     match tokio::task::spawn_blocking(move || crate::os_rozmowy::pozycje_kontekstu(&home, db.as_ref(), &wid)).await {
         Ok(wynik) => wynik,
         Err(_) => Err(Blad::komunikat(Rodzaj::Runtime, "pozycje kontekstu")),
@@ -148,12 +141,7 @@ impl Rejestr {
         self.wybierz_tryb(wid, agent, model.as_ref()).await
     }
 
-    async fn wybierz_tryb(
-        &self,
-        wid: &str,
-        agent: &str,
-        model: Option<&Map<String, Value>>,
-    ) -> Map<String, Value> {
+    async fn wybierz_tryb(&self, wid: &str, agent: &str, model: Option<&Map<String, Value>>) -> Map<String, Value> {
         let wybor = self.tryb_czlonka(wid, agent);
         let mut dost = model
             .and_then(|m| m.get("provider"))
@@ -181,21 +169,20 @@ impl Rejestr {
                 nazwa_m = p_mod;
             }
         }
-        if !dost.is_empty() && dost != "local-ai" && !mial_provider {
-            if let Some(st_d) = self.sprawdz_dostawce(agent, &dost).await {
-                if matches!(st_d.get("dziala"), Some(Value::Bool(false))) {
-                    if let Some(zast) = self.model_lokalny("").await {
-                        if zast.get("provider").map(hq_rozmowy::tekst_z_value).as_deref() == Some("local-ai") {
-                            if let Some(nowy) = zast.get("model").map(hq_rozmowy::tekst_z_value) {
-                                if !nowy.is_empty() {
-                                    nazwa_m = nowy;
-                                }
-                            }
-                            dost = "local-ai".to_owned();
-                        }
-                    }
-                }
+        if !dost.is_empty()
+            && dost != "local-ai"
+            && !mial_provider
+            && let Some(st_d) = self.sprawdz_dostawce(agent, &dost).await
+            && matches!(st_d.get("dziala"), Some(Value::Bool(false)))
+            && let Some(zast) = self.model_lokalny("").await
+            && zast.get("provider").map(hq_rozmowy::tekst_z_value).as_deref() == Some("local-ai")
+        {
+            if let Some(nowy) = zast.get("model").map(hq_rozmowy::tekst_z_value)
+                && !nowy.is_empty()
+            {
+                nazwa_m = nowy;
             }
+            dost = "local-ai".to_owned();
         }
         let wynik = self.wewn.lokalne.tryb_dla(&nazwa_m, &dost, &wybor).await;
         wynik.as_object().cloned().unwrap_or_default()
@@ -229,11 +216,7 @@ impl Rejestr {
                 .unwrap_or(0);
             let sciezka_logu = home.join("profiles").join(&agent_own).join("logs").join("agent.log");
             let streszcza = streszczanie_w_logu(&sciezka_logu, &rodowod_own);
-            let kontekst = if prawdziwy != 0 {
-                prawdziwy
-            } else {
-                (znaki + 3) / 4
-            };
+            let kontekst = if prawdziwy != 0 { prawdziwy } else { (znaki + 3) / 4 };
             mapa_z_pol(vec![
                 ("kontekst", Value::Number(kontekst.into())),
                 ("okno", Value::Number(okno.into())),
@@ -272,7 +255,11 @@ impl Rejestr {
             let czl = z_k(|k| db.zapewnij_czlonka(k, &wid, &agent, &rola)).unwrap_or_default();
             let teraz = zegar();
             let watek_ctx = db.watek(db.polaczenie(), &wid).ok().flatten().unwrap_or_default();
-            let tryb_ctx = payload.get("tryb").and_then(Value::as_str).unwrap_or("pelny").to_owned();
+            let tryb_ctx = payload
+                .get("tryb")
+                .and_then(Value::as_str)
+                .unwrap_or("pelny")
+                .to_owned();
             let blok = self
                 .zbuduj_blok_kontekstu(&db, &wid, &watek_ctx, &p, &payload, &czl, teraz, &rola, &agent)
                 .await;
@@ -373,13 +360,9 @@ impl Rejestr {
             if stary != model || jako_prawda(payload.get("zmiana_modelu")) {
                 payload.remove("zmiana_modelu");
                 payload.insert("model".to_owned(), model.unwrap_or(Value::Null));
-                if let Ok(Some(np)) = z_k(|k| {
-                    db.zmien_przebieg(
-                        k,
-                        pid,
-                        mapa_z_pol(vec![("payload", Value::Object(payload.clone()))]),
-                    )
-                }) {
+                if let Ok(Some(np)) =
+                    z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload.clone()))])))
+                {
                     p = np;
                 }
             }
@@ -400,50 +383,45 @@ impl Rejestr {
         if dost.is_empty() {
             dost = self.dostawca_profilu(&agent).trim().to_lowercase();
         }
-        if !dost.is_empty() {
-            if let Some(st_d) = self.sprawdz_dostawce(&agent, &dost).await {
-                if matches!(st_d.get("dziala"), Some(Value::Bool(false))) {
-                    let mut zast: Option<Map<String, Value>> = None;
-                    if dost_wybrany.is_empty() && !czy_lokalny(&dost) {
-                        zast = self.model_lokalny("").await;
+        if !dost.is_empty()
+            && let Some(st_d) = self.sprawdz_dostawce(&agent, &dost).await
+            && matches!(st_d.get("dziala"), Some(Value::Bool(false)))
+        {
+            let mut zast: Option<Map<String, Value>> = None;
+            if dost_wybrany.is_empty() && !czy_lokalny(&dost) {
+                zast = self.model_lokalny("").await;
+            }
+            if let Some(z) = zast {
+                let prov = z
+                    .get("provider")
+                    .filter(|v| prawdziwa(v))
+                    .map(hq_rozmowy::tekst_z_value)
+                    .unwrap_or_default();
+                let modl = z
+                    .get("model")
+                    .filter(|v| prawdziwa(v))
+                    .map(hq_rozmowy::tekst_z_value)
+                    .unwrap_or_default();
+                if !prov.is_empty() && !modl.is_empty() {
+                    model.insert("provider".to_owned(), Value::String(prov));
+                    model.insert("model".to_owned(), Value::String(modl));
+                    let mut pay = payload_map(&p);
+                    pay.insert("model".to_owned(), Value::Object(model.clone()));
+                    pay.insert(
+                        "zmiana_modelu".to_owned(),
+                        Value::String("dostawca_niedostepny".to_owned()),
+                    );
+                    if let Ok(Some(np)) =
+                        z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(pay))])))
+                    {
+                        p = np;
                     }
-                    if let Some(z) = zast {
-                        let prov = z
-                            .get("provider")
-                            .filter(|v| prawdziwa(v))
-                            .map(hq_rozmowy::tekst_z_value)
-                            .unwrap_or_default();
-                        let modl = z
-                            .get("model")
-                            .filter(|v| prawdziwa(v))
-                            .map(hq_rozmowy::tekst_z_value)
-                            .unwrap_or_default();
-                        if !prov.is_empty() && !modl.is_empty() {
-                            model.insert("provider".to_owned(), Value::String(prov));
-                            model.insert("model".to_owned(), Value::String(modl));
-                            let mut pay = payload_map(&p);
-                            pay.insert("model".to_owned(), Value::Object(model.clone()));
-                            pay.insert(
-                                "zmiana_modelu".to_owned(),
-                                Value::String("dostawca_niedostepny".to_owned()),
-                            );
-                            if let Ok(Some(np)) = z_k(|k| {
-                                db.zmien_przebieg(
-                                    k,
-                                    pid,
-                                    mapa_z_pol(vec![("payload", Value::Object(pay))]),
-                                )
-                            }) {
-                                p = np;
-                            }
-                            payload = payload_map(&p);
-                        } else {
-                            return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
-                        }
-                    } else {
-                        return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
-                    }
+                    payload = payload_map(&p);
+                } else {
+                    return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
                 }
+            } else {
+                return self.koniec_preflight_brak_dostawcy(&p, &st_d, &dost);
             }
         }
         let wybrany_m = model
@@ -459,35 +437,32 @@ impl Rejestr {
             .trim()
             .to_lowercase();
         let prov_norm = prov_norm.strip_prefix("custom:").unwrap_or(&prov_norm).to_owned();
-        if prov_norm == "local-ai" && !wybrany_m.is_empty() {
-            if let Some(zast) = self.model_lokalny(&wybrany_m).await {
-                let nowy = zast
-                    .get("model")
-                    .filter(|v| prawdziwa(v))
-                    .map(hq_rozmowy::tekst_z_value)
-                    .unwrap_or_default();
-                if !nowy.is_empty() && nowy != wybrany_m {
-                    model.insert("provider".to_owned(), Value::String("local-ai".to_owned()));
-                    model.insert("model".to_owned(), Value::String(nowy));
-                    let mut pay = payload_map(&p);
-                    pay.insert("model".to_owned(), Value::Object(model.clone()));
-                    pay.insert(
-                        "zmiana_modelu".to_owned(),
-                        Value::String("lokalny_niedostepny".to_owned()),
-                    );
-                    if let Ok(Some(np)) = z_k(|k| {
-                        db.zmien_przebieg(
-                            k,
-                            pid,
-                            mapa_z_pol(vec![("payload", Value::Object(pay))]),
-                        )
-                    }) {
-                        p = np;
-                    }
-                    payload = payload_map(&p);
-                    if rola == "rozmowa" {
-                        let _ = z_k(|k| db.ustaw_model_czlonka(k, &wid, &agent, Some(&model)));
-                    }
+        if prov_norm == "local-ai"
+            && !wybrany_m.is_empty()
+            && let Some(zast) = self.model_lokalny(&wybrany_m).await
+        {
+            let nowy = zast
+                .get("model")
+                .filter(|v| prawdziwa(v))
+                .map(hq_rozmowy::tekst_z_value)
+                .unwrap_or_default();
+            if !nowy.is_empty() && nowy != wybrany_m {
+                model.insert("provider".to_owned(), Value::String("local-ai".to_owned()));
+                model.insert("model".to_owned(), Value::String(nowy));
+                let mut pay = payload_map(&p);
+                pay.insert("model".to_owned(), Value::Object(model.clone()));
+                pay.insert(
+                    "zmiana_modelu".to_owned(),
+                    Value::String("lokalny_niedostepny".to_owned()),
+                );
+                if let Ok(Some(np)) =
+                    z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(pay))])))
+                {
+                    p = np;
+                }
+                payload = payload_map(&p);
+                if rola == "rozmowa" {
+                    let _ = z_k(|k| db.ustaw_model_czlonka(k, &wid, &agent, Some(&model)));
                 }
             }
         }
@@ -513,15 +488,15 @@ impl Rejestr {
         }
         if payload.get("tryb").and_then(Value::as_str) != Some(tryb.as_str()) {
             payload.insert("tryb".to_owned(), Value::String(tryb.clone()));
-            if tryb == "lekki" {
-                if let Some(pow) = dec.get("powod").filter(|v| prawdziwa(v)) {
-                    payload.insert(
-                        "tryb_powod".to_owned(),
-                        Value::String(hq_rozmowy::tekst_z_value(pow)),
-                    );
-                }
+            if tryb == "lekki"
+                && let Some(pow) = dec.get("powod").filter(|v| prawdziwa(v))
+            {
+                payload.insert("tryb_powod".to_owned(), Value::String(hq_rozmowy::tekst_z_value(pow)));
             }
-            if !matches!(z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))]))), Ok(Some(_))) {
+            if !matches!(
+                z_k(|k| db.zmien_przebieg(k, pid, mapa_z_pol(vec![("payload", Value::Object(payload))]))),
+                Ok(Some(_))
+            ) {
                 return false;
             }
         }
@@ -595,12 +570,7 @@ impl Rejestr {
         true
     }
 
-    fn koniec_preflight_brak_dostawcy(
-        &self,
-        p: &Map<String, Value>,
-        st_d: &Map<String, Value>,
-        dost: &str,
-    ) -> bool {
+    fn koniec_preflight_brak_dostawcy(&self, p: &Map<String, Value>, st_d: &Map<String, Value>, dost: &str) -> bool {
         let sposob = st_d
             .get("sposob")
             .filter(|v| prawdziwa(v))
@@ -662,14 +632,10 @@ impl Rejestr {
                         None,
                     ) {
                         Ok(b) => blok = b,
-                        Err(_) => self.loguj(&format!(
-                            "jarvo-hq: przebieg {pid}: ciągłość trybu lekkiego pominięta"
-                        )),
+                        Err(_) => self.loguj(&format!("jarvo-hq: przebieg {pid}: ciągłość trybu lekkiego pominięta")),
                     }
                 }
-                Err(_) => self.loguj(&format!(
-                    "jarvo-hq: przebieg {pid}: ciągłość trybu lekkiego pominięta"
-                )),
+                Err(_) => self.loguj(&format!("jarvo-hq: przebieg {pid}: ciągłość trybu lekkiego pominięta")),
             }
         } else if !rozmowca {
             match pozycje_kontekstu_async(self.wewn.home.clone(), db.clone(), wid.to_owned()).await {
@@ -688,8 +654,7 @@ impl Rejestr {
                             .iter()
                             .filter(|q| {
                                 jako_tekst(q.get("agent")) != agent
-                                    && hq_rozmowy::STANY_W_LIMICIE
-                                        .contains(&jako_tekst(q.get("stan")).as_str())
+                                    && hq_rozmowy::STANY_W_LIMICIE.contains(&jako_tekst(q.get("stan")).as_str())
                             })
                             .map(|q| jako_tekst(q.get("agent")))
                             .collect();
@@ -701,10 +666,7 @@ impl Rejestr {
                             .unwrap_or(Value::Null);
                         Some(Value::Object(mapa_z_pol(vec![
                             ("ostatnia", ostatnia),
-                            (
-                                "w_toku",
-                                Value::Array(w_toku.into_iter().map(Value::String).collect()),
-                            ),
+                            ("w_toku", Value::Array(w_toku.into_iter().map(Value::String).collect())),
                         ])))
                     } else {
                         None
@@ -751,14 +713,9 @@ impl Rejestr {
                             Some(&nazwy_v),
                             teraz,
                             None,
-                        ) {
-                            if !b.is_empty() {
-                                blok = if blok.is_empty() {
-                                    b
-                                } else {
-                                    format!("{blok}\n\n{b}")
-                                };
-                            }
+                        ) && !b.is_empty()
+                        {
+                            blok = if blok.is_empty() { b } else { format!("{blok}\n\n{b}") };
                         }
                     }
                 }
@@ -870,10 +827,7 @@ impl Rejestr {
                     dz.postep = Some(nowy.clone());
                 }
                 let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
-                let dane = mapa_z_pol(vec![
-                    ("ostatnie_at", liczba(ost)),
-                    ("postep", Value::Object(nowy)),
-                ]);
+                let dane = mapa_z_pol(vec![("ostatnie_at", liczba(ost)), ("postep", Value::Object(nowy))]);
                 self.nadaj_wew(&mut st, &p_akt, "przebieg.postep", dane);
             }
             return;
@@ -962,9 +916,7 @@ impl Rejestr {
                             tps = zaokr1(wygenerowane as f64 / b_sec);
                         } else if b_dt > 0.2 {
                             tps = zaokr1(wygenerowane as f64 / b_dt);
-                        } else if let Some(tempo) =
-                            m.get("tempo").and_then(Value::as_f64).filter(|v| *v > 0.0)
-                        {
+                        } else if let Some(tempo) = m.get("tempo").and_then(Value::as_f64).filter(|v| *v > 0.0) {
                             tps = zaokr1(tempo);
                         }
                     }
@@ -1063,10 +1015,7 @@ impl Rejestr {
                 dz.postep = Some(nowy.clone());
             }
             let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
-            let dane = mapa_z_pol(vec![
-                ("ostatnie_at", liczba(ost)),
-                ("postep", Value::Object(nowy)),
-            ]);
+            let dane = mapa_z_pol(vec![("ostatnie_at", liczba(ost)), ("postep", Value::Object(nowy))]);
             self.nadaj_wew(&mut st, &p_akt, "przebieg.postep", dane);
         }
     }

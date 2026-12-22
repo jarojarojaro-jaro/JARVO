@@ -7,7 +7,6 @@
 //! `limit()`, `ustaw_limit()`, `dziala()`, `dziala_flaga()`, `obudz()`, a `nowy(home, hub, brama, lokalne)` i `start()`
 //! uruchamiają pętle przez `tokio::spawn`.
 
-
 pub(crate) mod omp;
 mod start;
 
@@ -957,10 +956,10 @@ impl Rejestr {
         let model = db.model_czlonka(db.polaczenie(), wid, agent).ok().flatten();
         let opcje = self.opcje_czlonka(wid, agent);
         let mut out = model.unwrap_or_default();
-        if let Some(w) = opcje.get("wysilek").and_then(Value::as_str) {
-            if !w.is_empty() {
-                out.insert("wysilek".to_owned(), Value::String(w.to_owned()));
-            }
+        if let Some(w) = opcje.get("wysilek").and_then(Value::as_str)
+            && !w.is_empty()
+        {
+            out.insert("wysilek".to_owned(), Value::String(w.to_owned()));
         }
         if let Some(Value::Bool(f)) = opcje.get("fast") {
             out.insert("fast".to_owned(), Value::Bool(*f));
@@ -1328,14 +1327,14 @@ impl Rejestr {
         if hq_rozmowy::STANY_KONCOWE.contains(&stan) && !zm.contains_key("zakonczony_at") {
             zm.insert("zakonczony_at".to_owned(), liczba(zegar()));
         }
-        if let Some(dz) = st.dzienniki.get(&pid) {
-            if let Some(ts) = dz.ostatnie_at {
-                zm.entry("ostatnie_zdarzenie_at".to_owned())
-                    .or_insert_with(|| liczba(ts));
-                if let Some(typ) = &dz.ostatnie {
-                    zm.entry("ostatnie_zdarzenie".to_owned())
-                        .or_insert_with(|| Value::String(typ.clone()));
-                }
+        if let Some(dz) = st.dzienniki.get(&pid)
+            && let Some(ts) = dz.ostatnie_at
+        {
+            zm.entry("ostatnie_zdarzenie_at".to_owned())
+                .or_insert_with(|| liczba(ts));
+            if let Some(typ) = &dz.ostatnie {
+                zm.entry("ostatnie_zdarzenie".to_owned())
+                    .or_insert_with(|| Value::String(typ.clone()));
             }
         }
         self.przejdz_po_zmianie(db, st, &pid, &biezacy, &stary, powod, zm)
@@ -2025,16 +2024,16 @@ impl Rejestr {
                         String::new()
                     };
                     let mut kid = String::new();
-                    if let Some(id) = dz.mysl {
-                        if let Some(k) = dz.krok_mut(id) {
-                            kid = k.get("kid").and_then(Value::as_str).unwrap_or("").to_owned();
-                            if !tekst.is_empty() {
-                                let stary = k.get("komentarz").and_then(Value::as_str).unwrap_or("").to_owned();
-                                k.insert(
-                                    "komentarz".to_owned(),
-                                    Value::String(ostatnie_znaki(&format!("{stary}{tekst}"), MYSL_MAKS)),
-                                );
-                            }
+                    if let Some(id) = dz.mysl
+                        && let Some(k) = dz.krok_mut(id)
+                    {
+                        kid = k.get("kid").and_then(Value::as_str).unwrap_or("").to_owned();
+                        if !tekst.is_empty() {
+                            let stary = k.get("komentarz").and_then(Value::as_str).unwrap_or("").to_owned();
+                            k.insert(
+                                "komentarz".to_owned(),
+                                Value::String(ostatnie_znaki(&format!("{stary}{tekst}"), MYSL_MAKS)),
+                            );
                         }
                     }
                     (kid, tekst)
@@ -2350,7 +2349,7 @@ impl Rejestr {
                 .get("zgoda")
                 .and_then(Value::as_object)
                 .and_then(|z| z.get("request_id"))
-                .map(|v| hq_rozmowy::tekst_z_value(v))
+                .map(hq_rozmowy::tekst_z_value)
                 .unwrap_or_default();
             if jako_tekst(p.get("stan")) == "czeka_na_zgode" && (rid.is_empty() || rid == biezacy_rid) {
                 let pola = mapa_z_pol(vec![("zgoda", Value::Null)]);
@@ -2426,25 +2425,25 @@ impl Rejestr {
                 self.koniec_ze_statusu_wew(st, Some(&p), &st_map, None);
             }
             return true;
-        } else if let Some(status) = typ.strip_prefix("run.") {
-            if BRAMA_KONCOWE.contains(&status) {
-                let mut st_map = match ev.clone() {
-                    Value::Object(m) => m,
-                    _ => Map::new(),
-                };
-                st_map.insert("status".to_owned(), Value::String(status.to_owned()));
-                let st_map = Value::Object(st_map);
-                if self.potrzebny_sprawdz_dostawcy_w_koncu(st, &p, &st_map) && Handle::try_current().is_ok() {
-                    let rej = self.clone();
-                    let p_ev = p.clone();
-                    self.spawn(async move {
-                        rej.koniec_ze_statusu_async(Some(&p_ev), &st_map).await;
-                    });
-                } else {
-                    self.koniec_ze_statusu_wew(st, Some(&p), &st_map, None);
-                }
-                return true;
+        } else if let Some(status) = typ.strip_prefix("run.")
+            && BRAMA_KONCOWE.contains(&status)
+        {
+            let mut st_map = match ev.clone() {
+                Value::Object(m) => m,
+                _ => Map::new(),
+            };
+            st_map.insert("status".to_owned(), Value::String(status.to_owned()));
+            let st_map = Value::Object(st_map);
+            if self.potrzebny_sprawdz_dostawcy_w_koncu(st, &p, &st_map) && Handle::try_current().is_ok() {
+                let rej = self.clone();
+                let p_ev = p.clone();
+                self.spawn(async move {
+                    rej.koniec_ze_statusu_async(Some(&p_ev), &st_map).await;
+                });
+            } else {
+                self.koniec_ze_statusu_wew(st, Some(&p), &st_map, None);
             }
+            return true;
         }
         self.zapisz_goraca_wew(st, pid);
         false
@@ -2556,10 +2555,10 @@ impl Rejestr {
             if !bez.is_empty() && wciecie <= indent_bloku {
                 break;
             }
-            if let Some(reszta) = bez.strip_prefix("timeout:") {
-                if let Ok(v) = reszta.trim().parse::<f64>() {
-                    return v;
-                }
+            if let Some(reszta) = bez.strip_prefix("timeout:")
+                && let Ok(v) = reszta.trim().parse::<f64>()
+            {
+                return v;
             }
         }
         ZGODA_DOMYSLNIE_S
@@ -2720,26 +2719,27 @@ impl Rejestr {
             pola.insert("blad".to_owned(), b);
         }
         let p2 = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
-        if let Some(z) = p2.get("zgoda").and_then(Value::as_object) {
-            if !z.is_empty() && !z.get("wygasla").is_some_and(prawdziwa) {
-                pola.insert("zgoda".to_owned(), Value::Null);
-            }
+        if let Some(z) = p2.get("zgoda").and_then(Value::as_object)
+            && !z.is_empty()
+            && !z.get("wygasla").is_some_and(prawdziwa)
+        {
+            pola.insert("zgoda".to_owned(), Value::Null);
         }
         let zatrzymywany = jako_tekst(p2.get("stan")) == "zatrzymywanie" || jako_prawda(p2.get("stop_lokalny"));
         let p2 = self.przejdz_wew(st, &p2, stan, None, false, pola);
         if jako_tekst(p2.get("stan")) != stan {
             return Some(p2);
         }
-        if let Some(Value::Object(b)) = blad.as_ref() {
-            if b.get("kod").and_then(Value::as_str) == Some("lokalny_pamiec") {
-                let powod = b
-                    .get("szczegoly")
-                    .filter(|v| prawdziwa(v))
-                    .map(hq_rozmowy::tekst_z_value)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Compute error".to_owned());
-                self.samonapraw_lokalny(&powod);
-            }
+        if let Some(Value::Object(b)) = blad.as_ref()
+            && b.get("kod").and_then(Value::as_str) == Some("lokalny_pamiec")
+        {
+            let powod = b
+                .get("szczegoly")
+                .filter(|v| prawdziwa(v))
+                .map(hq_rozmowy::tekst_z_value)
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| "Compute error".to_owned());
+            self.samonapraw_lokalny(&powod);
         }
         if let Some(dz) = st.dzienniki.get_mut(&pid) {
             dz.koniec_at = Some(zegar());
@@ -2917,16 +2917,17 @@ impl Rejestr {
                 dz.tekst.clone(),
             )
         };
-        if let Some(Value::String(w)) = wynik_v.as_ref() {
-            if !w.trim().is_empty() && (jako_prawda(p.get("odlaczony")) || odpowiedz.is_empty()) {
-                let dz = st.dziennik(&pid);
-                if dz_od > 0 && !jako_prawda(p.get("odlaczony")) && !w.starts_with(&dz_tekst_przed) {
-                    dz.dopisz(&format!("\n\n{w}"));
-                } else {
-                    dz.ustaw_wynik(w);
-                }
-                odpowiedz = w.trim().to_owned();
+        if let Some(Value::String(w)) = wynik_v.as_ref()
+            && !w.trim().is_empty()
+            && (jako_prawda(p.get("odlaczony")) || odpowiedz.is_empty())
+        {
+            let dz = st.dziennik(&pid);
+            if dz_od > 0 && !jako_prawda(p.get("odlaczony")) && !w.starts_with(&dz_tekst_przed) {
+                dz.dopisz(&format!("\n\n{w}"));
+            } else {
+                dz.ustaw_wynik(w);
             }
+            odpowiedz = w.trim().to_owned();
         }
         if stan == "gotowe" && odpowiedz.is_empty() && jako_tekst(p.get("zrodlo")) != "nadzor" && !czy_budzenie(&p) {
             let profil = self.profil_bramy(&p);
@@ -2949,21 +2950,21 @@ impl Rejestr {
                 let (model, adres) = self.lokalny_kontekst(&p);
                 let mut b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
                     .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dost, &model, &adres));
-                if b_auth.is_none() && !dost.is_empty() {
-                    if let Some(st_d) = st_dost.as_ref() {
-                        if matches!(st_d.get("dziala"), Some(Value::Bool(false))) {
-                            b_auth = Some(if czy_lokalny(&dost) {
-                                blad_serwera_lokalnego(&surowy, &dost, &model, &adres)
-                            } else {
-                                let sposob = st_d
-                                    .get("sposob")
-                                    .filter(|v| prawdziwa(v))
-                                    .map(hq_rozmowy::tekst_z_value)
-                                    .unwrap_or_else(|| "oauth".to_owned());
-                                blad_braku_logowania(&dost, &sposob, &surowy, false)
-                            });
-                        }
-                    }
+                if b_auth.is_none()
+                    && !dost.is_empty()
+                    && let Some(st_d) = st_dost.as_ref()
+                    && matches!(st_d.get("dziala"), Some(Value::Bool(false)))
+                {
+                    b_auth = Some(if czy_lokalny(&dost) {
+                        blad_serwera_lokalnego(&surowy, &dost, &model, &adres)
+                    } else {
+                        let sposob = st_d
+                            .get("sposob")
+                            .filter(|v| prawdziwa(v))
+                            .map(hq_rozmowy::tekst_z_value)
+                            .unwrap_or_else(|| "oauth".to_owned());
+                        blad_braku_logowania(&dost, &sposob, &surowy, false)
+                    });
                 }
                 stan = "blad";
                 blad = Some(b_auth.unwrap_or_else(|| {
@@ -2993,23 +2994,22 @@ Settings › Model."
             }
         }
         let mut uzycie = status_map.get("usage").cloned();
-        if stan == "gotowe" {
-            if let Some(mut wykonawca) = wykonawca_z(status_map.get("runtime")) {
-                let pay = payload_map(&p);
-                if let Some(zmiana) = pay.get("zmiana_modelu").filter(|v| prawdziwa(v)) {
-                    if wykonawca_z(pay.get("model")).as_ref() == Some(&wykonawca) {
-                        if let Value::Object(m) = &mut wykonawca {
-                            m.insert("powod".to_owned(), zmiana.clone());
-                        }
-                    }
-                }
-                let mut nowe = match uzycie.take() {
-                    Some(Value::Object(m)) => m,
-                    _ => Map::new(),
-                };
-                nowe.insert("wykonawca".to_owned(), wykonawca);
-                uzycie = Some(Value::Object(nowe));
+        if stan == "gotowe"
+            && let Some(mut wykonawca) = wykonawca_z(status_map.get("runtime"))
+        {
+            let pay = payload_map(&p);
+            if let Some(zmiana) = pay.get("zmiana_modelu").filter(|v| prawdziwa(v))
+                && wykonawca_z(pay.get("model")).as_ref() == Some(&wykonawca)
+                && let Value::Object(m) = &mut wykonawca
+            {
+                m.insert("powod".to_owned(), zmiana.clone());
             }
+            let mut nowe = match uzycie.take() {
+                Some(Value::Object(m)) => m,
+                _ => Map::new(),
+            };
+            nowe.insert("wykonawca".to_owned(), wykonawca);
+            uzycie = Some(Value::Object(nowe));
         }
         let pending = Pending::Znane(
             status_map
@@ -3070,10 +3070,7 @@ Settings › Model."
         }
         let pid = jako_tekst(p.get("id"));
         let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
-        if hq_rozmowy_koncowy(&p_akt)
-            || jako_tekst(p_akt.get("zrodlo")) == "nadzor"
-            || czy_budzenie(&p_akt)
-        {
+        if hq_rozmowy_koncowy(&p_akt) || jako_tekst(p_akt.get("zrodlo")) == "nadzor" || czy_budzenie(&p_akt) {
             return false;
         }
         let dz = st.dzienniki.get(&pid);
@@ -3081,9 +3078,7 @@ Settings › Model."
         let dz_kroki_puste = dz.is_none_or(|d| d.kroki.is_empty());
         let wynik = status_map.get("output");
         let tekst = match wynik {
-            Some(Value::String(w))
-                if !w.is_empty() && (jako_prawda(p_akt.get("odlaczony")) || dz_tekst.is_empty()) =>
-            {
+            Some(Value::String(w)) if !w.is_empty() && (jako_prawda(p_akt.get("odlaczony")) || dz_tekst.is_empty()) => {
                 w.clone()
             }
             _ => dz_tekst,
@@ -3107,9 +3102,7 @@ Settings › Model."
                 let p_akt = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
                 let dost = self.dostawca_przebiegu(&p_akt);
                 if !dost.is_empty() {
-                    st_dost = self
-                        .sprawdz_dostawce(&jako_tekst(p_akt.get("agent")), &dost)
-                        .await;
+                    st_dost = self.sprawdz_dostawce(&jako_tekst(p_akt.get("agent")), &dost).await;
                 }
             }
         }
@@ -3205,10 +3198,10 @@ fn tekst_tresci_json(v: &Value) -> String {
 }
 
 fn tresc_wiersza(raw: &str) -> String {
-    if let Some(reszta) = raw.strip_prefix("\0json:") {
-        if let Ok(v) = serde_json::from_str::<Value>(reszta) {
-            return tekst_tresci_json(&v);
-        }
+    if let Some(reszta) = raw.strip_prefix("\0json:")
+        && let Ok(v) = serde_json::from_str::<Value>(reszta)
+    {
+        return tekst_tresci_json(&v);
     }
     raw.to_owned()
 }
@@ -3481,11 +3474,11 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             if powod == "przejecie" {
                 return true;
             }
-            if powod == "kompresja" {
-                if let Some(rodzic) = s.get("rodzic_id").filter(|v| prawdziwa(v)) {
-                    tip = hq_rozmowy::tekst_z_value(rodzic);
-                    continue;
-                }
+            if powod == "kompresja"
+                && let Some(rodzic) = s.get("rodzic_id").filter(|v| prawdziwa(v))
+            {
+                tip = hq_rozmowy::tekst_z_value(rodzic);
+                continue;
             }
             return powod == "rotacja" && !tip.starts_with("jarvo_");
         }
@@ -3563,29 +3556,29 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             return Ok(sid);
         }
         let czl = db.czlonek(db.polaczenie(), &wid, &agent, &rola).ok().flatten();
-        if let Some(czl) = czl {
-            if let Some(sesja) = czl.get("sesja_id").filter(|v| prawdziwa(v)) {
-                let tip = czl
-                    .get("sesja_tip")
-                    .filter(|v| prawdziwa(v))
-                    .map(hq_rozmowy::tekst_z_value)
-                    .unwrap_or_else(|| hq_rozmowy::tekst_z_value(sesja));
-                if !self.sesja_z_innego_kanalu(&wid, &agent, &rola, &tip) {
-                    return Ok(tip);
-                }
-                let baza = if jako_prawda(watek.get("rozmowca")) {
-                    format!("jarvo_r_{agent}")
-                } else {
-                    format!("jarvo_{wid}_{agent}")
-                };
-                let sid = format!("{baza}_n{}", losowy_hex(3));
-                let ogon = ostatnie_znaki(&sid, 6);
-                let tytul_s = format!("Jarvo · {tytul} · {nazwa} · sesja panelu {ogon}");
-                self.wewn.brama.utworz_sesje(&agent, &sid, &tytul_s).await?;
-                let _ = z_k(|k| db.ustaw_sesje(k, &wid, &agent, &sid, &rola, "rotacja", Some(tip.as_str()), false));
-                self.przypnij(&agent, &sid).await;
-                return Ok(sid);
+        if let Some(czl) = czl
+            && let Some(sesja) = czl.get("sesja_id").filter(|v| prawdziwa(v))
+        {
+            let tip = czl
+                .get("sesja_tip")
+                .filter(|v| prawdziwa(v))
+                .map(hq_rozmowy::tekst_z_value)
+                .unwrap_or_else(|| hq_rozmowy::tekst_z_value(sesja));
+            if !self.sesja_z_innego_kanalu(&wid, &agent, &rola, &tip) {
+                return Ok(tip);
             }
+            let baza = if jako_prawda(watek.get("rozmowca")) {
+                format!("jarvo_r_{agent}")
+            } else {
+                format!("jarvo_{wid}_{agent}")
+            };
+            let sid = format!("{baza}_n{}", losowy_hex(3));
+            let ogon = ostatnie_znaki(&sid, 6);
+            let tytul_s = format!("Jarvo · {tytul} · {nazwa} · sesja panelu {ogon}");
+            self.wewn.brama.utworz_sesje(&agent, &sid, &tytul_s).await?;
+            let _ = z_k(|k| db.ustaw_sesje(k, &wid, &agent, &sid, &rola, "rotacja", Some(tip.as_str()), false));
+            self.przypnij(&agent, &sid).await;
+            return Ok(sid);
         }
         let baza = if jako_prawda(watek.get("rozmowca")) && rola == "rozmowa" {
             format!("jarvo_r_{agent}")
@@ -3678,11 +3671,11 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
     }
 
     async fn wyslij(&self, pid: &str) {
-        if let Some(p) = self.przebieg(pid) {
-            if jako_tekst(p.get("zaplecze")) == "omp" {
-                self.wyslij_omp(pid).await;
-                return;
-            }
+        if let Some(p) = self.przebieg(pid)
+            && jako_tekst(p.get("zaplecze")) == "omp"
+        {
+            self.wyslij_omp(pid).await;
+            return;
         }
         let Some(p) = self.przygotuj_start(pid).await else {
             return;
@@ -3745,21 +3738,22 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         };
         let c = crate::brama::cialo(&sesja, &wejscie, autor, model, instrukcje);
         let sha = crate::brama::cialo_sha(&c);
-        if let Some(stary) = p.get("cialo_sha").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-            if !stary.is_empty() && stary != sha {
-                self.loguj(&format!(
-                    "jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam"
-                ));
-                let blad = Value::Object(mapa_z_pol(vec![
-                    ("kod", Value::String("wewnetrzny".to_owned())),
-                    (
-                        "komunikat",
-                        Value::String("Wewnętrzny błąd aplikacji przy ponownym wysłaniu.".to_owned()),
-                    ),
-                ]));
-                let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
-                return;
-            }
+        if let Some(stary) = p.get("cialo_sha").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+            && !stary.is_empty()
+            && stary != sha
+        {
+            self.loguj(&format!(
+                "jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam"
+            ));
+            let blad = Value::Object(mapa_z_pol(vec![
+                ("kod", Value::String("wewnetrzny".to_owned())),
+                (
+                    "komunikat",
+                    Value::String("Wewnętrzny błąd aplikacji przy ponownym wysłaniu.".to_owned()),
+                ),
+            ]));
+            let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
+            return;
         }
         let p_ok = if !p.get("cialo_sha").is_some_and(prawdziwa)
             || !p.get("sesja_id").is_some_and(prawdziwa)
@@ -3932,24 +3926,26 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             if s.is_empty() { "started".to_owned() } else { s }
         };
         let Some(p) = self.przebieg(pid) else {
-            if !run_id.is_empty() && !BRAMA_KONCOWE.contains(&status.as_str()) {
-                if let Some(ag) = agent {
-                    self.loguj(&format!(
-                        "jarvo-hq: przebieg {pid}: przyjęty po usunięciu, zatrzymuję w bramie"
-                    ));
-                    self.stop_w_bramie(pid, ag, &run_id, true).await;
-                }
+            if !run_id.is_empty()
+                && !BRAMA_KONCOWE.contains(&status.as_str())
+                && let Some(ag) = agent
+            {
+                self.loguj(&format!(
+                    "jarvo-hq: przebieg {pid}: przyjęty po usunięciu, zatrzymuję w bramie"
+                ));
+                self.stop_w_bramie(pid, ag, &run_id, true).await;
             }
             return;
         };
         if hq_rozmowy_koncowy(&p) {
-            if !run_id.is_empty() && !BRAMA_KONCOWE.contains(&status.as_str()) {
-                if let Some(ag) = agent {
-                    self.loguj(&format!(
-                        "jarvo-hq: przebieg {pid}: przyjęty po usunięciu, zatrzymuję w bramie"
-                    ));
-                    self.stop_w_bramie(pid, ag, &run_id, true).await;
-                }
+            if !run_id.is_empty()
+                && !BRAMA_KONCOWE.contains(&status.as_str())
+                && let Some(ag) = agent
+            {
+                self.loguj(&format!(
+                    "jarvo-hq: przebieg {pid}: przyjęty po usunięciu, zatrzymuję w bramie"
+                ));
+                self.stop_w_bramie(pid, ag, &run_id, true).await;
             }
             return;
         }
@@ -4052,13 +4048,13 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             let mut st = self.stan_lock();
             st.sluchacze.remove(pid);
         }
-        if !koniec && self.wewn.dziala.load(Ordering::SeqCst) {
-            if let Some(p) = self.przebieg(pid) {
-                if !hq_rozmowy_koncowy(&p) {
-                    let _ = self.zmien(&p, mapa_z_pol(vec![("odlaczony", Value::Bool(true))]));
-                    self.odpytuj_start(pid);
-                }
-            }
+        if !koniec
+            && self.wewn.dziala.load(Ordering::SeqCst)
+            && let Some(p) = self.przebieg(pid)
+            && !hq_rozmowy_koncowy(&p)
+        {
+            let _ = self.zmien(&p, mapa_z_pol(vec![("odlaczony", Value::Bool(true))]));
+            self.odpytuj_start(pid);
         }
     }
 
@@ -4368,10 +4364,10 @@ impl Rejestr {
             if !st.w_locie.contains(&qid) && !st.steer_wyslany.contains(&qid) && !st.sprzed_startu.contains(&qid) {
                 if self.steer_juz_w_state(q, p) {
                     st.steer_wyslany.insert(qid);
-                    if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-                        if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
-                            self.zaznacz_ciecie_wew(st, &pid, &wpis);
-                        }
+                    if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+                        && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
+                    {
+                        self.zaznacz_ciecie_wew(st, &pid, &wpis);
                     }
                 } else {
                     decyzje.insert(qid, "wrocil".to_owned());
@@ -4575,12 +4571,11 @@ impl Rejestr {
             st.w_locie.insert(pid.to_owned());
             (q2, powod, payload, tekst)
         };
-        if let Ok(db) = self.db() {
-            if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-                if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
-                    self.zaznacz_ciecie(cel_id, &wpis);
-                }
-            }
+        if let Ok(db) = self.db()
+            && let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+            && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
+        {
+            self.zaznacz_ciecie(cel_id, &wpis);
         }
         let cel = self.przebieg(cel_id);
         if cel.as_ref().is_some_and(|c| jako_tekst(c.get("zaplecze")) == "omp") {
@@ -4669,10 +4664,10 @@ impl Rejestr {
                     e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
-                    if let Some(dz) = st.dzienniki.get_mut(cel_id) {
-                        if dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony") {
-                            dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
-                        }
+                    if let Some(dz) = st.dzienniki.get_mut(cel_id)
+                        && dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony")
+                    {
+                        dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
                     }
                     let q_akt = self.przebieg(pid).unwrap_or(q);
                     return Ok(self.po_steerze_wew(&mut st, &q_akt));
@@ -5033,10 +5028,10 @@ impl Rejestr {
         let q = self
             .przebieg(pid)
             .ok_or_else(|| BladRejestru::nowy(404, "brak", "Nie ma takiej pracy.", "No such run."))?;
-        if let Some(k) = klucz {
-            if payload_get(&q, "klucz_dopisz").and_then(Value::as_str) == Some(k) {
-                return Ok(q);
-            }
+        if let Some(k) = klucz
+            && payload_get(&q, "klucz_dopisz").and_then(Value::as_str) == Some(k)
+        {
+            return Ok(q);
         }
         if jako_tekst(q.get("stan")) != "kolejka" {
             return Err(BladRejestru::nowy(
@@ -5121,10 +5116,10 @@ impl Rejestr {
                     e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
-                    if let Some(dz) = st.dzienniki.get_mut(cel_id) {
-                        if dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony") {
-                            dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
-                        }
+                    if let Some(dz) = st.dzienniki.get_mut(cel_id)
+                        && dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony")
+                    {
+                        dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
                     }
                     let q_akt = self.przebieg(pid).unwrap_or(q);
                     let _ = self.po_steerze_wew(&mut st, &q_akt);
@@ -5353,7 +5348,8 @@ impl Rejestr {
             } else {
                 KONTYNUACJA.replace("{powod}", &powod)
             };
-            let q = self.zlec_wew(
+
+            self.zlec_wew(
                 st,
                 Zlecenie {
                     watek_id: &wid,
@@ -5372,8 +5368,7 @@ impl Rejestr {
                     hop,
                     czat,
                 },
-            )?;
-            q
+            )?
         } else {
             let prosba = payload
                 .get("prosba")
@@ -5411,7 +5406,7 @@ impl Rejestr {
             jako_tekst(q.get("id")),
             if jest.is_some() { "kontynuacja" } else { "cała treść" }
         ));
-        self.oglos_zlecenia_wew(st, &wid, &[q.clone()]);
+        self.oglos_zlecenia_wew(st, &wid, std::slice::from_ref(&q));
         Ok(q)
     }
 
@@ -5762,7 +5757,7 @@ impl Rejestr {
             };
             if !w_koszu.contains_key(&wid) {
                 let w = db.watek(db.polaczenie(), &wid).ok().flatten();
-                let usuniety = w.as_ref().map_or(true, |w| jako_prawda(w.get("usuniety_at")));
+                let usuniety = w.as_ref().is_none_or(|w| jako_prawda(w.get("usuniety_at")));
                 w_koszu.insert(wid.clone(), usuniety);
             }
             if w_koszu.get(&wid).copied().unwrap_or(false) {
@@ -5783,10 +5778,10 @@ impl Rejestr {
                 continue;
             }
             widziane.insert(k.clone());
-            if let Some(np) = jako_f64(p.get("nastepna_proba_at")) {
-                if np > teraz {
-                    continue;
-                }
+            if let Some(np) = jako_f64(p.get("nastepna_proba_at"))
+                && np > teraz
+            {
+                continue;
             }
             if jako_tekst(p.get("zaplecze")) == "omp" {
                 let Some(biezacy) = self.przebieg(&pid) else {
@@ -5975,10 +5970,11 @@ impl Rejestr {
             if teraz - s.at < odstep {
                 continue;
             }
-            if p.is_none() && !s.sierota {
-                if let Some(x) = st.stop_proby.get_mut(&pid) {
-                    x.sierota = true;
-                }
+            if p.is_none()
+                && !s.sierota
+                && let Some(x) = st.stop_proby.get_mut(&pid)
+            {
+                x.sierota = true;
             }
             st.stop_w_locie.insert(pid.clone());
             let rej = self.clone();
@@ -6033,12 +6029,11 @@ impl Rejestr {
                 } else {
                     self.przebieg(&cel_id)
                 };
-                if !cel_id.is_empty() {
-                    if let Some(wpis_id) = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-                        if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
-                            self.zaznacz_ciecie_wew(st, &cel_id, &wpis);
-                        }
-                    }
+                if !cel_id.is_empty()
+                    && let Some(wpis_id) = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+                    && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
+                {
+                    self.zaznacz_ciecie_wew(st, &cel_id, &wpis);
                 }
                 if cel.as_ref().is_none_or(hq_rozmowy_koncowy) {
                     let p2 = self.dopisany_po_koncu_wew(st, &p, cel.as_ref());
@@ -6135,19 +6130,19 @@ impl Rejestr {
                     }
                     continue;
                 }
-                if let Some(konf) = st.konflikty.get(&pid).copied() {
-                    if teraz - konf > KONFLIKT_S {
-                        st.konflikty.remove(&pid);
-                        let blad = Value::Object(mapa_z_pol(vec![
-                            ("kod", Value::String("konflikt".to_owned())),
-                            (
-                                "komunikat",
-                                Value::String("Wewnętrzny błąd aplikacji przy wysyłce.".to_owned()),
-                            ),
-                        ]));
-                        let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), Pending::Nieznane, None);
-                        continue;
-                    }
+                if let Some(konf) = st.konflikty.get(&pid).copied()
+                    && teraz - konf > KONFLIKT_S
+                {
+                    st.konflikty.remove(&pid);
+                    let blad = Value::Object(mapa_z_pol(vec![
+                        ("kod", Value::String("konflikt".to_owned())),
+                        (
+                            "komunikat",
+                            Value::String("Wewnętrzny błąd aplikacji przy wysyłce.".to_owned()),
+                        ),
+                    ]));
+                    let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), Pending::Nieznane, None);
+                    continue;
                 }
             } else if matches!(stan.as_str(), "pracuje" | "zatrzymywanie")
                 && !p.get("run_id").is_some_and(prawdziwa)
@@ -6192,17 +6187,12 @@ impl Rejestr {
                     let st = self.stan_lock();
                     st.dzienniki.get(&pid).and_then(|d| d.ostatnie_at)
                 };
-                if jako_f64(p.get("przyjety_at")).is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S)
-                    && dz_ostatnie.is_none()
+                if jako_f64(p.get("przyjety_at")).is_some_and(|t| teraz - t >= CZEKA_NA_TURE_S) && dz_ostatnie.is_none()
                 {
                     let rodowod = self.rodowod(&p);
                     let profil = self.profil_bramy(&p);
                     let mut p_akt = p.clone();
-                    if let Some(run_id) = p_akt
-                        .get("run_id")
-                        .filter(|v| prawdziwa(v))
-                        .and_then(Value::as_str)
-                    {
+                    if let Some(run_id) = p_akt.get("run_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
                         let sonda_ok = {
                             let st = self.stan_lock();
                             st.sonda_stanu
@@ -6218,10 +6208,10 @@ impl Rejestr {
                             if let Ok(st_map) = self.wewn.brama.stan(&profil, run_id).await {
                                 let s = st_txt(&st_map, "status");
                                 if BRAMA_KONCOWE.contains(&s.as_str()) {
-                                    if let Some(p_now) = self.przebieg(&pid) {
-                                        if !hq_rozmowy_koncowy(&p_now) {
-                                            self.koniec_ze_statusu_async(Some(&p_now), &st_map).await;
-                                        }
+                                    if let Some(p_now) = self.przebieg(&pid)
+                                        && !hq_rozmowy_koncowy(&p_now)
+                                    {
+                                        self.koniec_ze_statusu_async(Some(&p_now), &st_map).await;
                                     }
                                     continue;
                                 }
@@ -6260,14 +6250,7 @@ impl Rejestr {
                                     Map::new(),
                                 );
                             } else {
-                                let _ = self.przejdz_wew(
-                                    &mut st,
-                                    &p_now,
-                                    "czeka_na_ture",
-                                    None,
-                                    false,
-                                    Map::new(),
-                                );
+                                let _ = self.przejdz_wew(&mut st, &p_now, "czeka_na_ture", None, false, Map::new());
                             }
                         }
                     }
@@ -6910,10 +6893,10 @@ fn wykonawca_z(runtime: Option<&Value>) -> Option<Value> {
     let mut dane = Map::new();
     dane.insert("dostawca".to_owned(), Value::String(wynik.0.clone()));
     dane.insert("model".to_owned(), Value::String(wynik.1.clone()));
-    if let Some(w) = wybrany {
-        if w != wynik {
-            dane.insert("wybrano".to_owned(), Value::String(format!("{} · {}", w.0, w.1)));
-        }
+    if let Some(w) = wybrany
+        && w != wynik
+    {
+        dane.insert("wybrano".to_owned(), Value::String(format!("{} · {}", w.0, w.1)));
     }
     Some(Value::Object(dane))
 }
@@ -6942,7 +6925,7 @@ fn ryzyko(ev: &Value) -> &'static str {
     }
     for (wzor, zdanie) in RYZYKA.iter() {
         if wzor.is_match(&tekst) {
-            return *zdanie;
+            return zdanie;
         }
     }
     RYZYKO_DOMYSLNE
@@ -7077,16 +7060,16 @@ fn zamowienie_listy(tekst: &str) -> String {
         }
         let mut liczby: Vec<i64> = Vec::new();
         for g in [1usize, 3, 4] {
-            if let Some(x) = m.get(g) {
-                if let Ok(n) = x.as_str().parse::<i64>() {
-                    liczby.push(n);
-                }
-            }
-        }
-        if let Some(x) = m.get(2) {
-            if let Some(n) = liczba_slowna(x.as_str()) {
+            if let Some(x) = m.get(g)
+                && let Ok(n) = x.as_str().parse::<i64>()
+            {
                 liczby.push(n);
             }
+        }
+        if let Some(x) = m.get(2)
+            && let Some(n) = liczba_slowna(x.as_str())
+        {
+            liczby.push(n);
         }
         if liczby.iter().copied().max().unwrap_or(0) < LISTA_MIN {
             continue;
@@ -7142,10 +7125,10 @@ fn zaczyna_zapowiedz(s: &str) -> bool {
         return false;
     }
     for verb in ZAPOWIEDZ_VERBS {
-        if let Some(r) = rest.strip_prefix(verb) {
-            if r.chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_')) {
-                return true;
-            }
+        if let Some(r) = rest.strip_prefix(verb)
+            && r.chars().next().is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
+        {
+            return true;
         }
     }
     ZAPOWIEDZ_OSOBA_RE.is_match(rest)

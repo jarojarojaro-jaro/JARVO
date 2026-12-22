@@ -2,7 +2,6 @@
 //! stylów/suwaków, wypiek LUT `.cube`, funkcja punktowa (ekspozycja, balans, CDL, krzywe, odcienie, gęstość,
 //! vibrance, look, ochrona skóry) i łańcuch filtrów FFmpeg z wykończeniem.
 
-
 use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -1011,16 +1010,12 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
 
 pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
     let klucz = kolor_klucz(raw)?;
-    let d = katalog
-        .map(|p| system::pathlib(p.as_os_str()))
-        .unwrap_or_else(|| {
-            std::env::var_os("JARVO_KOLOR_CACHE")
-                .filter(|v| !v.is_empty())
-                .map(|v| system::pathlib(v.as_os_str()))
-                .unwrap_or_else(|| {
-                    system::pathlib(super::util::tempdir().join("jarvo-kolor").as_os_str())
-                })
-        });
+    let d = katalog.map(|p| system::pathlib(p.as_os_str())).unwrap_or_else(|| {
+        std::env::var_os("JARVO_KOLOR_CACHE")
+            .filter(|v| !v.is_empty())
+            .map(|v| system::pathlib(v.as_os_str()))
+            .unwrap_or_else(|| system::pathlib(super::util::tempdir().join("jarvo-kolor").as_os_str()))
+    });
     let p = d.join(format!("{klucz}.cube"));
     if p.is_file() {
         return Some(p);

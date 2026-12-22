@@ -246,11 +246,7 @@ fn zbuduj_re_sciezek(home: &Path) -> Regex {
 }
 
 /// `pozycje_kontekstu(db, czytnik, wid)`: pozycje osi w kształcie wejścia `hq_kontekst::blok`.
-pub(crate) fn pozycje_kontekstu(
-    home: &Path,
-    db: &Rozmowy<BazaSqlite>,
-    wid: &str,
-) -> Result<Vec<Value>, Blad> {
+pub(crate) fn pozycje_kontekstu(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Vec<Value>, Blad> {
     let re = zbuduj_re_sciezek(home);
     let baza = db.polaczenie();
     let mut k = KontekstRozmow::nowy(home, db, baza, &re, false, false);

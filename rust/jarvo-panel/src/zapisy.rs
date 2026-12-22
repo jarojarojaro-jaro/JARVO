@@ -2170,83 +2170,89 @@ fn wyslij_zapisz_sync(
                     db.przeczytane(&mut *k, ctx.wid, at)?;
                     dolaczyli.push(odmowa);
                 } else {
-                let w_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
-                for a in &adresaci {
-                    if !przed.is_empty() && !przed.contains(a) {
-                        let nazwa = nazwy_lub(nazwy.get(a), a);
-                        let mut d = Map::new();
-                        d.insert("typ".to_owned(), Value::String("dolaczyl".to_owned()));
-                        d.insert("agent".to_owned(), Value::String(a.clone()));
-                        let s = db.dodaj_wpis(
+                    let w_id = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
+                    for a in &adresaci {
+                        if !przed.is_empty() && !przed.contains(a) {
+                            let nazwa = nazwy_lub(nazwy.get(a), a);
+                            let mut d = Map::new();
+                            d.insert("typ".to_owned(), Value::String("dolaczyl".to_owned()));
+                            d.insert("agent".to_owned(), Value::String(a.clone()));
+                            let s = db.dodaj_wpis(
+                                &mut *k,
+                                ctx.wid,
+                                "system",
+                                &format!("Dołącza: {nazwa}"),
+                                "",
+                                &[],
+                                "jarvo",
+                                &[],
+                                &[],
+                                &d,
+                                None,
+                                None,
+                            )?;
+                            dolaczyli.push(s);
+                        }
+                        if watek.get("zaplecze").and_then(Value::as_str) != Some("omp") {
+                            let _ = db.zapewnij_czlonka(&mut *k, ctx.wid, a, "rozmowa")?;
+                        }
+                        let inni: Vec<String> = adresaci.iter().filter(|x| *x != a).cloned().collect();
+                        let tekst_a = prosba_wlasciciela(&prosba, &inni, &nazwy);
+                        let lancuch = dopisane
+                            .get(a)
+                            .and_then(|c| c.get("lancuch_id"))
+                            .map(wartosc_jako_napis)
+                            .filter(|s| !s.is_empty())
+                            .unwrap_or_else(|| w_id.clone());
+                        let czat_watku = watek.get("czat").is_some_and(prawdziwa);
+                        let q = zlec(
+                            db,
                             &mut *k,
                             ctx.wid,
-                            "system",
-                            &format!("Dołącza: {nazwa}"),
-                            "",
-                            &[],
-                            "jarvo",
-                            &[],
-                            &[],
-                            &d,
-                            None,
-                            None,
+                            &w_id,
+                            a,
+                            &tekst_a,
+                            &obrazy,
+                            &lancuch,
+                            a != &koordynator && !czat_watku,
+                            ctx.prz.czat,
                         )?;
-                        dolaczyli.push(s);
+                        nowe.push(q);
                     }
-                    if watek.get("zaplecze").and_then(Value::as_str) != Some("omp") {
-                        let _ = db.zapewnij_czlonka(&mut *k, ctx.wid, a, "rozmowa")?;
+                    let tytul_watku = watek.get("tytul").map(wartosc_jako_napis).unwrap_or_default();
+                    let zrodlo_tytulu = match watek.get("tytul_zrodlo") {
+                        None => "auto",
+                        Some(Value::String(s)) => s.as_str(),
+                        Some(_) => "",
+                    };
+                    if tytul_watku.is_empty() && zrodlo_tytulu == "auto" {
+                        let at = w.get("utworzony_at").and_then(Value::as_f64);
+                        let mut data = data_lokalna;
+                        let tytul = hq_rozmowy::tytul_z_tresci(
+                            &tresc,
+                            obrazy.len() as i64,
+                            at,
+                            60,
+                            czas_systemowy(),
+                            &mut data,
+                        );
+                        if !tytul.is_empty() {
+                            let mut pola = Map::new();
+                            pola.insert("tytul".to_owned(), Value::String(tytul));
+                            pola.insert("tytul_zrodlo".to_owned(), Value::String("auto".to_owned()));
+                            let _ = db.zmien(&mut *k, ctx.wid, pola)?;
+                        }
                     }
-                    let inni: Vec<String> = adresaci.iter().filter(|x| *x != a).cloned().collect();
-                    let tekst_a = prosba_wlasciciela(&prosba, &inni, &nazwy);
-                    let lancuch = dopisane
-                        .get(a)
-                        .and_then(|c| c.get("lancuch_id"))
-                        .map(wartosc_jako_napis)
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or_else(|| w_id.clone());
-                    let czat_watku = watek.get("czat").is_some_and(prawdziwa);
-                    let q = zlec(
-                        db,
-                        &mut *k,
-                        ctx.wid,
-                        &w_id,
-                        a,
-                        &tekst_a,
-                        &obrazy,
-                        &lancuch,
-                        a != &koordynator && !czat_watku,
-                        ctx.prz.czat,
-                    )?;
-                    nowe.push(q);
-                }
-                let tytul_watku = watek.get("tytul").map(wartosc_jako_napis).unwrap_or_default();
-                let zrodlo_tytulu = match watek.get("tytul_zrodlo") {
-                    None => "auto",
-                    Some(Value::String(s)) => s.as_str(),
-                    Some(_) => "",
-                };
-                if tytul_watku.is_empty() && zrodlo_tytulu == "auto" {
-                    let at = w.get("utworzony_at").and_then(Value::as_f64);
-                    let mut data = data_lokalna;
-                    let tytul =
-                        hq_rozmowy::tytul_z_tresci(&tresc, obrazy.len() as i64, at, 60, czas_systemowy(), &mut data);
-                    if !tytul.is_empty() {
-                        let mut pola = Map::new();
-                        pola.insert("tytul".to_owned(), Value::String(tytul));
-                        pola.insert("tytul_zrodlo".to_owned(), Value::String("auto".to_owned()));
-                        let _ = db.zmien(&mut *k, ctx.wid, pola)?;
-                    }
-                }
-                let podglad = if !tresc.is_empty() {
-                    tresc.clone()
-                } else if !obrazy.is_empty() {
-                    "obraz".to_owned()
-                } else {
-                    "plik".to_owned()
-                };
-                let at = w.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
-                let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
-                db.przeczytane(&mut *k, ctx.wid, at)?;
+                    let podglad = if !tresc.is_empty() {
+                        tresc.clone()
+                    } else if !obrazy.is_empty() {
+                        "obraz".to_owned()
+                    } else {
+                        "plik".to_owned()
+                    };
+                    let at = w.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
+                    let _ = db.aktywnosc(&mut *k, ctx.wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
+                    db.przeczytane(&mut *k, ctx.wid, at)?;
                 }
             }
             Ok(w)
@@ -2429,20 +2435,19 @@ async fn model_startu(
     model: &str,
     provider: &str,
 ) -> Result<Option<Map<String, Value>>, Response> {
-    if !provider.is_empty() {
-        if let Some(st_w) = stan.rej.sprawdz_dostawce(agent, provider).await {
-            if matches!(st_w.get("dziala"), Some(Value::Bool(false))) {
-                let sposob = st_w.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
-                let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, sposob);
-                return Err(blad_dane(
-                    409,
-                    "brak_logowania",
-                    &pl,
-                    &en,
-                    &[("dostawca", Value::String(provider.to_owned()))],
-                ));
-            }
-        }
+    if !provider.is_empty()
+        && let Some(st_w) = stan.rej.sprawdz_dostawce(agent, provider).await
+        && matches!(st_w.get("dziala"), Some(Value::Bool(false)))
+    {
+        let sposob = st_w.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
+        let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, sposob);
+        return Err(blad_dane(
+            409,
+            "brak_logowania",
+            &pl,
+            &en,
+            &[("dostawca", Value::String(provider.to_owned()))],
+        ));
     }
     let opcje = match stan.rej.brama().opcje_modeli(agent, false).await {
         Ok(v) => v,
@@ -2453,17 +2458,17 @@ async fn model_startu(
             return Ok(Some(m));
         }
     };
-    if !provider.is_empty() {
-        if let Some(sposob) = crate::komendy::problem_dostawcy_w_opcjach(&opcje, provider) {
-            let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, &sposob);
-            return Err(blad_dane(
-                409,
-                "brak_logowania",
-                &pl,
-                &en,
-                &[("dostawca", Value::String(provider.to_owned()))],
-            ));
-        }
+    if !provider.is_empty()
+        && let Some(sposob) = crate::komendy::problem_dostawcy_w_opcjach(&opcje, provider)
+    {
+        let (pl, en) = crate::komendy::komunikat_braku_logowania(provider, &sposob);
+        return Err(blad_dane(
+            409,
+            "brak_logowania",
+            &pl,
+            &en,
+            &[("dostawca", Value::String(provider.to_owned()))],
+        ));
     }
     let cel = crate::komendy::znajdz_model_z_opcji(&opcje, model, provider);
     let prov_norm = system::py_strip(provider).to_lowercase();
@@ -2485,22 +2490,19 @@ async fn model_startu(
             "No such model among the agent's providers.",
         ));
     };
-    let cel_provider = cel
-        .get("provider")
-        .map(wartosc_jako_napis)
-        .unwrap_or_default();
-    if let Some(st_c) = stan.rej.sprawdz_dostawce(agent, &cel_provider).await {
-        if matches!(st_c.get("dziala"), Some(Value::Bool(false))) {
-            let sposob = st_c.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
-            let (pl, en) = crate::komendy::komunikat_braku_logowania(&cel_provider, sposob);
-            return Err(blad_dane(
-                409,
-                "brak_logowania",
-                &pl,
-                &en,
-                &[("dostawca", Value::String(cel_provider))],
-            ));
-        }
+    let cel_provider = cel.get("provider").map(wartosc_jako_napis).unwrap_or_default();
+    if let Some(st_c) = stan.rej.sprawdz_dostawce(agent, &cel_provider).await
+        && matches!(st_c.get("dziala"), Some(Value::Bool(false)))
+    {
+        let sposob = st_c.get("sposob").and_then(Value::as_str).unwrap_or("oauth");
+        let (pl, en) = crate::komendy::komunikat_braku_logowania(&cel_provider, sposob);
+        return Err(blad_dane(
+            409,
+            "brak_logowania",
+            &pl,
+            &en,
+            &[("dostawca", Value::String(cel_provider))],
+        ));
     }
     let cel_model = cel.get("model").map(wartosc_jako_napis).unwrap_or_default();
     let opcje_model = opcje.get("model").map(wartosc_jako_napis).unwrap_or_default();

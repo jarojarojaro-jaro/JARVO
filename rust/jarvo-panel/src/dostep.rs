@@ -1590,10 +1590,9 @@ impl Petla {
                         self.cel = Some(cel.clone());
                         self.ostatni_blad.clear();
                         let adres = cel.adres.clone();
-                        let _ = tokio::task::spawn_blocking(move || {
-                            crate::linki::podglad_w_sieci(Some(adres.as_str()))
-                        })
-                        .await;
+                        let _ =
+                            tokio::task::spawn_blocking(move || crate::linki::podglad_w_sieci(Some(adres.as_str())))
+                                .await;
                         zapisz_stan(
                             &self.sc,
                             vec![

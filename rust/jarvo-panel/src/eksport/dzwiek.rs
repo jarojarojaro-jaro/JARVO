@@ -1,7 +1,6 @@
 //! Czysty głos, pomiar tła i ściszanie muzyki pod mową z `hq/plugin/edytor.py` (`glos_*`, `szum_*`,
 //! `sciszanie_*`, `rola_audio`).
 
-
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 

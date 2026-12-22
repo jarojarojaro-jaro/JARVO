@@ -3131,12 +3131,9 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
             let wid2 = wid.to_owned();
             let agent2 = k.agent.clone();
             w_tle(move || {
-                z_baza(
-                    &home2,
-                    |db, _k| -> WynikZuzyciaAkcji {
-                        Ok(zuzycie_hermes_sync(&home2, db, db.polaczenie(), &wid2, &agent2, lekki)?)
-                    },
-                )
+                z_baza(&home2, |db, _k| -> WynikZuzyciaAkcji {
+                    Ok(zuzycie_hermes_sync(&home2, db, db.polaczenie(), &wid2, &agent2, lekki)?)
+                })
             })
             .await
             .unwrap_or_else(|_| (zuzycie_zero_map(), Map::new()))
@@ -4224,8 +4221,7 @@ async fn model_cmd(stan: &Stan, k: &Kontekst, args: &str) -> Result<Wynik, Respo
         if st_a.is_none()
             && !dostawcy.iter().any(|x| x.slug.to_lowercase() == sl_a)
             && let Some(sp) =
-                sprawdz_dostawce_z_cache(stan, &k.agent, &a.dostawca, czy_zewnetrzny(&a.dostawca, None), "", "")
-                    .await
+                sprawdz_dostawce_z_cache(stan, &k.agent, &a.dostawca, czy_zewnetrzny(&a.dostawca, None), "", "").await
             && !prawda(sp.get("dziala"))
         {
             let mut m = Map::new();

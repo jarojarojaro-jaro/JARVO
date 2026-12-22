@@ -1,7 +1,6 @@
 //! Przekazanie montażu do programów montażowych z `hq/plugin/eksport_nle.py`: oś w klatkach, FCPXML 1.10,
 //! OpenTimelineIO 0.17, SRT, WebVTT, rozdziały YouTube i folder przekazania z notatką.
 
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};

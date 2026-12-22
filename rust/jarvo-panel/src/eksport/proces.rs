@@ -2,7 +2,6 @@
 //! wyjście linia po linii (`-progress`, `klatka`), uchwyt do przerwania z innej trasy, limit czasu i całe drzewo
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
-
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -44,7 +43,6 @@ impl std::fmt::Display for BladProcesu {
     }
 }
 
-
 struct Stan {
     dziecko: Option<Child>,
     pid: u32,
@@ -74,10 +72,10 @@ impl Stan {
                 windows_sys::Win32::System::JobObjects::TerminateJobObject(zadanie.as_raw_handle(), 1);
             }
         }
-        if let Some(dziecko) = self.dziecko.as_mut() {
-            if !matches!(dziecko.try_wait(), Ok(Some(_))) {
-                let _ = dziecko.kill();
-            }
+        if let Some(dziecko) = self.dziecko.as_mut()
+            && !matches!(dziecko.try_wait(), Ok(Some(_)))
+        {
+            let _ = dziecko.kill();
         }
         self.zakonczone = true;
     }
@@ -229,9 +227,7 @@ pub fn uruchom_z_env(
         use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
     }
-    let mut dziecko = cmd
-        .spawn()
-        .map_err(|e| BladProcesu::Komunikat(blad_startu(argv, &e)))?;
+    let mut dziecko = cmd.spawn().map_err(|e| BladProcesu::Komunikat(blad_startu(argv, &e)))?;
     #[cfg(windows)]
     let zadanie_uchwyt = match uruchom_w_zadaniu(&dziecko) {
         Ok(z) => z,
@@ -339,10 +335,7 @@ pub fn uruchom_z_env(
 }
 
 /// `_proc` z `plugin_api.py`: limit czasu kończy drzewo i daje `"Przekroczony czas"` (`RuntimeError`).
-pub fn uruchom_capture(
-    argv: &[String],
-    timeout: Option<f64>,
-) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
+pub fn uruchom_capture(argv: &[String], timeout: Option<f64>) -> Result<(i32, Vec<u8>, Vec<u8>), String> {
     uruchom(argv, timeout, None, None).map_err(|e| match e {
         BladProcesu::Timeout => "Przekroczony czas".to_owned(),
         BladProcesu::Komunikat(s) => s,
@@ -407,20 +400,11 @@ pub fn katalog_wtyczki(home: &Path) -> PathBuf {
 
 /// `_wideo_skrypt(name)`: skrypt Wideografa z zainstalowanego profilu albo z repo (z fallbackiem JARVO_REPO).
 pub fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = vec![home
-        .join("profiles")
-        .join("jarvo-wideo")
-        .join("scripts")
-        .join(nazwa)];
+    let mut kandydaci: Vec<PathBuf> = vec![home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa)];
     if let Some(p1) = plugin_dir.parent()
         && let Some(p2) = p1.parent()
     {
-        kandydaci.push(
-            p2.join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts")
-                .join(nazwa),
-        );
+        kandydaci.push(p2.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
     }
     if let Some(v) = var_os_niepuste("JARVO_REPO") {
         kandydaci.push(

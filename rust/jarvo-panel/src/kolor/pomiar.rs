@@ -297,7 +297,11 @@ fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, Stri
     let do_ = klip.get("do").and_then(Value::as_f64);
     let ts = chwile(&info, od, do_, KLATEK);
     let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let (tw, uw) = if z_twarzami { twarze_z_uwaga(&fr, true) } else { (None, None) };
+    let (tw, uw) = if z_twarzami {
+        twarze_z_uwaga(&fr, true)
+    } else {
+        (None, None)
+    };
     Ok((fr, tw, uw))
 }
 

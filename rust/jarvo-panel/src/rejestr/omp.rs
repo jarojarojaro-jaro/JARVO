@@ -765,17 +765,16 @@ impl Rejestr {
                 }
                 if let Some(st_v) = &st_val {
                     let nowa_tura = st_v.get("tura").filter(|v| prawdziwa(v)).map(hq_rozmowy::tekst_z_value);
-                    if let Some(t_id) = nowa_tura {
-                        if tura.as_deref() != Some(t_id.as_str())
-                            && matches!(
-                                jako_tekst(st_v.get("stan")).as_str(),
-                                "pracuje" | "gotowe" | "zatrzymane" | "blad"
-                            )
-                        {
-                            tura = Some(t_id);
-                            od = 0;
-                            rozmiar = -1;
-                        }
+                    if let Some(t_id) = nowa_tura
+                        && tura.as_deref() != Some(t_id.as_str())
+                        && matches!(
+                            jako_tekst(st_v.get("stan")).as_str(),
+                            "pracuje" | "gotowe" | "zatrzymane" | "blad"
+                        )
+                    {
+                        tura = Some(t_id);
+                        od = 0;
+                        rozmiar = -1;
                     }
                 }
             }
@@ -802,10 +801,10 @@ impl Rejestr {
                         if hq_rozmowy::STANY_KONCOWE.contains(&jako_tekst(p.get("stan")).as_str()) {
                             return;
                         }
-                        if let Some(k) = &koniec {
-                            if self.omp_koniec(&p, k) {
-                                return;
-                            }
+                        if let Some(k) = &koniec
+                            && self.omp_koniec(&p, k)
+                        {
+                            return;
                         }
                     }
                 }
@@ -1186,29 +1185,28 @@ impl Rejestr {
         let w = self.wpis_omp(p);
         let mut przerwanie = || Ok::<(), io::Error>(());
         if stan != "pracuje" {
-            if let Some(w) = w.as_ref().filter(|w| w.blad.is_empty()) {
-                if hq_omp_sesje::wycofaj(w, &pid, &BrakZaleznosci).unwrap_or(false) {
-                    let _ = self.koniec(Some(p), "zatrzymane", None, Pending::Nieznane, None);
-                    return Ok(self.przebieg(&pid).unwrap_or_else(|| p.clone()));
-                }
+            if let Some(w) = w.as_ref().filter(|w| w.blad.is_empty())
+                && hq_omp_sesje::wycofaj(w, &pid, &BrakZaleznosci).unwrap_or(false)
+            {
+                let _ = self.koniec(Some(p), "zatrzymane", None, Pending::Nieznane, None);
+                return Ok(self.przebieg(&pid).unwrap_or_else(|| p.clone()));
             }
             let st = match w.as_ref().filter(|w| w.blad.is_empty()) {
                 Some(w) => hq_omp_sesje::przebieg(w, &pid, self.mono(), &mut przerwanie, &BrakZaleznosci)
                     .unwrap_or_else(|_| Value::Object(Map::new())),
                 None => Value::Object(Map::new()),
             };
-            if jako_tekst(st.get("stan")) == "pracuje" {
-                if let Some(w) = w.as_ref().filter(|w| w.blad.is_empty()) {
-                    if hq_omp_sesje::zatrzymaj(w, Some(&pid), None, &mut przerwanie, &BrakZaleznosci).unwrap_or(false) {
-                        return Ok(self.przejdz(
-                            p,
-                            "zatrzymywanie",
-                            None,
-                            false,
-                            mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]),
-                        ));
-                    }
-                }
+            if jako_tekst(st.get("stan")) == "pracuje"
+                && let Some(w) = w.as_ref().filter(|w| w.blad.is_empty())
+                && hq_omp_sesje::zatrzymaj(w, Some(&pid), None, &mut przerwanie, &BrakZaleznosci).unwrap_or(false)
+            {
+                return Ok(self.przejdz(
+                    p,
+                    "zatrzymywanie",
+                    None,
+                    false,
+                    mapa_z_pol(vec![("stop_lokalny", Value::Bool(true))]),
+                ));
             }
             return Err(BladRejestru::nowy(
                 409,
@@ -1287,14 +1285,12 @@ impl Rejestr {
             .filter(|v| prawdziwa(v))
             .map(hq_rozmowy::tekst_z_value)
             .unwrap_or_default();
-        if !cel_id.is_empty() {
-            if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str) {
-                if let Ok(db) = self.db() {
-                    if let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id) {
-                        self.zaznacz_ciecie(&cel_id, &wpis);
-                    }
-                }
-            }
+        if !cel_id.is_empty()
+            && let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+            && let Ok(db) = self.db()
+            && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
+        {
+            self.zaznacz_ciecie(&cel_id, &wpis);
         }
         let wynik = self.omp_dopisz(&q, pid);
         let mut st = self.stan_lock();

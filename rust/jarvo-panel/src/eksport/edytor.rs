@@ -1,7 +1,6 @@
 //! Logika edytora filmów z `hq/plugin/edytor.py`: normalizacja projektu, typografia, przejścia, karaoke,
 //! maska sylwetek, koder H.264, polecenie eksportu ffmpeg, kopia podglądowa i eksport NLE.
 
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as IoWrite;
@@ -1952,7 +1951,17 @@ pub struct WejscieEksportu<'a> {
 }
 
 pub fn build_command(p: &Projekt, wejscie: &WejscieEksportu<'_>) -> Result<Vec<String>, BladEdycji> {
-    let WejscieEksportu { has_audio, text_pngs, out, ffmpeg, karaoke, typo, maska, sdr, szum } = *wejscie;
+    let WejscieEksportu {
+        has_audio,
+        text_pngs,
+        out,
+        ffmpeg,
+        karaoke,
+        typo,
+        maska,
+        sdr,
+        szum,
+    } = *wejscie;
     let w = p.canvas.w;
     let h = p.canvas.h;
     let f = p.canvas.fps;

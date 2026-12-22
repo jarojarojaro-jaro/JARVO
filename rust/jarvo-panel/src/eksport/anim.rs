@@ -1,7 +1,6 @@
 //! Parametry strony animacji z `hq/plugin/animacja.py`: schemat `parametry.json`, walidacja wartości,
 //! zapis atomowy (`anim.zapisz`, `anim._zastap`, `anim.ParamError`).
 
-
 use std::fs;
 use std::path::Path;
 use std::sync::LazyLock;

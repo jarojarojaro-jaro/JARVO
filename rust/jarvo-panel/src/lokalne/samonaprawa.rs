@@ -13,13 +13,7 @@ use sha2::Sha256;
 const COOLDOWN_SAMONAPRAWY_S: f64 = 600.0;
 const LIMIT_STOPU_SERWERA: f64 = 20.0;
 const KROK_PREFILLU_MLX: i64 = 256;
-const FLAGI_OKNA: [(&str, usize); 5] = [
-    ("-c", 1),
-    ("-ctk", 1),
-    ("-ctv", 1),
-    ("-nkvo", 0),
-    ("--override-kv", 1),
-];
+const FLAGI_OKNA: [(&str, usize); 5] = [("-c", 1), ("-ctk", 1), ("-ctv", 1), ("-nkvo", 0), ("--override-kv", 1)];
 const FLAGI_OKNA_MLX: [(&str, usize); 4] = [
     ("--kv-bits", 1),
     ("--kv-group-size", 1),
@@ -356,11 +350,7 @@ fn nastepny_lzejszy_kandydat(argv: &[String], sprzet: Option<Sprzet>) -> Option<
         }
     }
 
-    let sufit = meta_eff
-        .okno_treningu
-        .max(KONTEKST_MIN)
-        .max(akt_okno)
-        .max(KONTEKST_MIN);
+    let sufit = meta_eff.okno_treningu.max(KONTEKST_MIN).max(akt_okno).max(KONTEKST_MIN);
     let mut zbior: HashSet<i64> = HashSet::new();
     for o in OKNA {
         let m = o.min(sufit);
@@ -379,12 +369,7 @@ fn nastepny_lzejszy_kandydat(argv: &[String], sprzet: Option<Sprzet>) -> Option<
         for (kv, udzial) in &typy {
             let mut flagi: Vec<String> = vec!["-c".to_owned(), okno.to_string()];
             if *kv != "f16" {
-                flagi.extend([
-                    "-ctk".to_owned(),
-                    (*kv).to_owned(),
-                    "-ctv".to_owned(),
-                    (*kv).to_owned(),
-                ]);
+                flagi.extend(["-ctk".to_owned(), (*kv).to_owned(), "-ctv".to_owned(), (*kv).to_owned()]);
             }
             if !meta_eff.architektura.is_empty() && meta_eff.okno_treningu > 0 && meta_eff.okno_treningu < okno {
                 flagi.push("--override-kv".to_owned());
@@ -482,11 +467,7 @@ fn nastepny_lzejszy_kandydat_mlx(argv: &[String], stan: &Value) -> Option<Kandyd
         ));
     }
     if akt_okno > KONTEKST_MIN {
-        let nowe_okno = OKNA
-            .iter()
-            .copied()
-            .find(|o| *o < akt_okno)
-            .unwrap_or(KONTEKST_MIN);
+        let nowe_okno = OKNA.iter().copied().find(|o| *o < akt_okno).unwrap_or(KONTEKST_MIN);
         return Some(zrob(
             nowe_okno,
             "q4_0",
@@ -717,7 +698,7 @@ fn samonapraw_serwer(u: &Uklad, powod: &str) -> Option<Value> {
     {
         match uruchom_systemd(u, &argv, &katalog, &nazwa) {
             Ok((true, _)) => return Some(wynik_samonaprawy(&zmiana, "systemd")),
-            Ok((false, _)) => {},
+            Ok((false, _)) => {}
             Err(()) => return None,
         }
     }
@@ -744,9 +725,7 @@ fn shlex_quote(s: &str) -> String {
     if s.is_empty() {
         return "''".to_owned();
     }
-    let bezpieczne = s
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || "%+,-./:=@_".contains(c));
+    let bezpieczne = s.chars().all(|c| c.is_ascii_alphanumeric() || "%+,-./:=@_".contains(c));
     if bezpieczne {
         return s.to_owned();
     }
@@ -754,11 +733,7 @@ fn shlex_quote(s: &str) -> String {
 }
 
 fn tresc_jednostki_systemd(argv: &[String], katalog: &Path, nazwa_modelu: &str) -> String {
-    let cmd = argv
-        .iter()
-        .map(|a| shlex_quote(a))
-        .collect::<Vec<_>>()
-        .join(" ");
+    let cmd = argv.iter().map(|a| shlex_quote(a)).collect::<Vec<_>>().join(" ");
     let opis = if nazwa_modelu.is_empty() {
         "Jarvo llama-server".to_owned()
     } else {
@@ -844,9 +819,7 @@ fn zmiany_hosta_dopisz_plik(u: &Uklad, sciezka: &Path, sha: &str) -> Result<(), 
     szczegoly.insert("sha256".to_owned(), Value::String(sha.to_owned()));
     let szczegoly_v = Value::Object(szczegoly);
     for w in &lista {
-        if w.get("rodzaj").and_then(Value::as_str) == Some("plik")
-            && w.get("szczegoly") == Some(&szczegoly_v)
-        {
+        if w.get("rodzaj").and_then(Value::as_str) == Some("plik") && w.get("szczegoly") == Some(&szczegoly_v) {
             return Ok(());
         }
     }
@@ -865,12 +838,7 @@ fn zmiany_hosta_dopisz_plik(u: &Uklad, sciezka: &Path, sha: &str) -> Result<(), 
     Ok(())
 }
 
-fn uruchom_systemd(
-    u: &Uklad,
-    argv: &[String],
-    katalog: &Path,
-    nazwa_modelu: &str,
-) -> Result<(bool, String), ()> {
+fn uruchom_systemd(u: &Uklad, argv: &[String], katalog: &Path, nazwa_modelu: &str) -> Result<(bool, String), ()> {
     if system::SYS_PLATFORM != "linux" || system::ktory(OsStr::new("systemctl"), None).is_none() {
         return Ok((false, "brak systemctl".to_owned()));
     }
@@ -1056,8 +1024,7 @@ fn procesy_na_porcie(port: u16) -> Vec<(i64, String)> {
         if out.is_empty() && system::SYS_PLATFORM == "linux" {
             let arg = format!("sport = :{port}");
             let (_, wyj2) = wykonaj_cicho(&["ss", "-ltnpH", arg.as_str()], 10.0);
-            static RE_SS: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(r#"users:\(\("([^"]+)",pid=(\d+)"#).unwrap());
+            static RE_SS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"users:\(\("([^"]+)",pid=(\d+)"#).unwrap());
             for cap in RE_SS.captures_iter(&wyj2) {
                 let nazwa = cap.get(1).map(|m| m.as_str().to_owned()).unwrap_or_default();
                 let pid = cap.get(2).map(|m| m.as_str().to_owned()).unwrap_or_default();
@@ -1221,10 +1188,7 @@ fn mlx_czyta(log_plik: &Path) -> bool {
         return false;
     }
     static RE: LazyLock<regex::bytes::Regex> = LazyLock::new(|| {
-        regex::bytes::Regex::new(
-            r"(?-u)Prompt processing progress:\s*(\d+)\s*/\s*(\d+)|Starting httpd",
-        )
-        .unwrap()
+        regex::bytes::Regex::new(r"(?-u)Prompt processing progress:\s*(\d+)\s*/\s*(\d+)|Starting httpd").unwrap()
     });
     let mut ostatni: Option<(Option<u64>, Option<u64>)> = None;
     for cap in RE.captures_iter(&ogon) {
@@ -1485,9 +1449,7 @@ fn adres_kanalu(u: &Uklad) -> (String, bool) {
     let uid = unsafe { libc::getuid() };
     let mut wybrana = p;
     for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
-        wybrana = baza
-            .join(format!("jarvo-{uid}-{skrot}"))
-            .join("nadzorca.sock");
+        wybrana = baza.join(format!("jarvo-{uid}-{skrot}")).join("nadzorca.sock");
         if wybrana.as_os_str().as_encoded_bytes().len() <= 100 {
             break;
         }
@@ -1566,9 +1528,9 @@ fn rowne(a: &[u8], b: &[u8]) -> bool {
 #[cfg(unix)]
 fn md5(dane: &[u8]) -> [u8; 16] {
     const S: [u32; 64] = [
-        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9,
-        14, 20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15,
-        21, 6, 10, 15, 21,
+        7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14,
+        20, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6,
+        10, 15, 21,
     ];
     const K: [u32; 64] = [
         0xd76aa478, 0xe8c7b756, 0x242070db, 0xc1bdceee, 0xf57c0faf, 0x4787c62a, 0xa8304613, 0xfd469501, 0x698098d8,
@@ -1587,9 +1549,8 @@ fn md5(dane: &[u8]) -> [u8; 16] {
         wiadomosc.push(0);
     }
     wiadomosc.extend_from_slice(&bity.to_le_bytes());
-    let (mut a0, mut b0, mut c0, mut d0) =
-        (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
-    for blok in wiadomosc.chunks_exact(64) {
+    let (mut a0, mut b0, mut c0, mut d0) = (0x67452301u32, 0xefcdab89u32, 0x98badcfeu32, 0x10325476u32);
+    for blok in wiadomosc.as_chunks::<64>().0 {
         let mut m = [0u32; 16];
         for (i, w) in m.iter_mut().enumerate() {
             *w = u32::from_le_bytes([blok[4 * i], blok[4 * i + 1], blok[4 * i + 2], blok[4 * i + 3]]);
@@ -1602,11 +1563,7 @@ fn md5(dane: &[u8]) -> [u8; 16] {
                 32..=47 => (b ^ c ^ d, (3 * i + 5) % 16),
                 _ => (c ^ (b | !d), (7 * i) % 16),
             };
-            let suma = f
-                .wrapping_add(a)
-                .wrapping_add(k)
-                .wrapping_add(m[g])
-                .rotate_left(s);
+            let suma = f.wrapping_add(a).wrapping_add(k).wrapping_add(m[g]).rotate_left(s);
             a = d;
             d = c;
             c = b;
