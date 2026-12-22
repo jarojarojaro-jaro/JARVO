@@ -22,3 +22,6 @@
 *.zip binary
 *.gz binary
 *.onnx binary
+# Instalacja pobiera archiwum repo; testy i automaty GitHuba są tylko w klonie.
+/tests export-ignore
+/.github export-ignore
