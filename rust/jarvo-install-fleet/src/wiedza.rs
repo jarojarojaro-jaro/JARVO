@@ -1958,7 +1958,13 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
         );
         sk.zapisz_plik(hub_main, &nowy)?;
     }
-    let profile = dane.join("profiles");
+    // `wiedza.py`: bez `--profile` katalog profili to `sk.root.parent.parent / "profiles"`, czyli po `resolve()`
+    // skarbca (na macOS `/var` do `/private/var`, na Windows krótka nazwa 8.3 i dowiązania).
+    let profile = sk
+        .root
+        .parent()
+        .map(|p| p.parent().unwrap_or(p).join("profiles"))
+        .unwrap_or_else(|| dane.join("profiles"));
     let tozsamosc_dir = build.join("wiedza").join("tozsamosc");
     let tozsamosc_katalog = tozsamosc_dir.is_dir().then_some(tozsamosc_dir);
     let mut tozsamosc = zasiej_tozsamosc(&sk, tozsamosc_katalog.as_deref())?;
@@ -2113,6 +2119,9 @@ mod testy {
                     .unwrap_or(0)
             ));
             fs::create_dir_all(&p).expect("katalog testowy");
+            // jak pytest `tmp_path` i `Skarbiec::nowy`: realpath, żeby na macOS (`/var`) i Windows (8.3)
+            // ścieżki testowe zgadzały się z rozwiązaniem skarbca.
+            let p = system::realpath(p.as_os_str()).unwrap_or(p);
             Self(p)
         }
 
