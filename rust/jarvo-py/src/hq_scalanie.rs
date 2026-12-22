@@ -158,7 +158,7 @@ fn linia_z_py(obj: &Bound<'_, PyAny>) -> PyResult<Linia<KluczPy>> {
         sesje.push(SesjaLinii {
             sesja_id,
             stan,
-            wiersze: Arc::new(wiersze),
+            wiersze: Arc::new(wiersze.into_iter().map(Arc::new).collect()),
             id_wierszy,
             wiersze_id: Arc::new(wiersze_id),
         });
@@ -769,10 +769,7 @@ fn krok_hermesa<'py>(
     wywolanie: &str,
 ) -> PyResult<Option<Bound<'py, PyAny>>> {
     let linia_d = lista_wartosci(linia)?;
-    let wiersze = linia_d
-        .iter()
-        .filter_map(|s| s.get("wiersze")?.as_array())
-        .map(Vec::as_slice);
+    let wiersze = linia_d.iter().filter_map(|s| s.get("wiersze")?.as_array()).flatten();
     match rdzen::krok_hermesa(wiersze, wywolanie).map_err(|b| wyjatek(py, b))? {
         Some(v) => Ok(Some(z_json(py, &v)?)),
         None => Ok(None),

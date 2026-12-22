@@ -1839,8 +1839,11 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
                     return Err(BladTrasy::Wewnetrzny);
                 }
             };
-            hq_scalanie::krok_hermesa(linia.iter().map(|s| s.wiersze.as_slice()), wywolanie)
-                .map_err(|_| BladTrasy::Wewnetrzny)?
+            hq_scalanie::krok_hermesa(
+                linia.iter().flat_map(|s| s.wiersze.iter().map(AsRef::as_ref)),
+                wywolanie,
+            )
+            .map_err(|_| BladTrasy::Wewnetrzny)?
         };
         let Some(surowy) = surowy else {
             return Err(BladTrasy::BrakKroku);

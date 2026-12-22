@@ -9,6 +9,7 @@
 //! redagowane `crate::utajnij`.
 
 mod projekcja;
+mod przyrost;
 
 pub(crate) fn rozgrzej() {
     projekcja::rozgrzej();
@@ -149,44 +150,45 @@ fn wersja_bazy(sciezka: &Path) -> Option<WersjaBazy> {
 pub(crate) struct SesjaCzytnika {
     sesja_id: String,
     stan: &'static str,
-    pub(crate) wiersze: Arc<Vec<Value>>,
+    pub(crate) wiersze: Arc<Vec<Arc<Value>>>,
     skroty: Arc<Vec<usize>>,
-    skrot: Option<u64>,
 }
 
 impl SesjaCzytnika {
     fn nowa(sesja_id: &str, wiersze: Option<Vec<Value>>) -> Self {
-        let (stan, wiersze) = match wiersze {
-            Some(wiersze) => ("ok", wiersze.into_iter().map(utajnij_wiersz).collect::<Vec<_>>()),
-            None => (BRAK_SESJI, Vec::new()),
-        };
-        let mut calosc = DefaultHasher::new();
-        wiersze.len().hash(&mut calosc);
-        let skroty: Vec<usize> = wiersze
-            .iter()
-            .map(|w| {
-                let mut h = DefaultHasher::new();
-                haszuj_wartosc(w, &mut h);
-                let skrot = h.finish();
-                skrot.hash(&mut calosc);
-                skrot as usize
-            })
-            .collect();
-        SesjaCzytnika {
+        let mut sesja = SesjaCzytnika {
             sesja_id: sesja_id.to_owned(),
-            stan,
-            skrot: (!wiersze.is_empty()).then(|| calosc.finish()),
-            wiersze: Arc::new(wiersze),
-            skroty: Arc::new(skroty),
+            stan: if wiersze.is_some() { "ok" } else { BRAK_SESJI },
+            wiersze: Arc::default(),
+            skroty: Arc::default(),
+        };
+        sesja.dopisz(wiersze.unwrap_or_default());
+        sesja
+    }
+
+    fn dopisz(&mut self, nowe: Vec<Value>) {
+        if nowe.is_empty() {
+            return;
         }
+        Arc::make_mut(&mut self.skroty).extend(nowe.iter().map(|w| {
+            let mut h = DefaultHasher::new();
+            haszuj_wartosc(w, &mut h);
+            h.finish() as usize
+        }));
+        Arc::make_mut(&mut self.wiersze).extend(nowe.into_iter().map(Arc::new));
     }
 
     pub(crate) fn do_osi<K>(&self, klucz: impl Fn(u64) -> K) -> SesjaLinii<K> {
+        let id_wierszy = (!self.wiersze.is_empty()).then(|| {
+            let mut h = DefaultHasher::new();
+            self.skroty.hash(&mut h);
+            klucz(h.finish())
+        });
         SesjaLinii {
             sesja_id: Value::String(self.sesja_id.clone()),
             stan: Value::String(self.stan.to_owned()),
             wiersze: self.wiersze.clone(),
-            id_wierszy: self.skrot.map(klucz),
+            id_wierszy,
             wiersze_id: self.skroty.clone(),
         }
     }
@@ -270,11 +272,10 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        let wiersze = match czytaj_hermesa(&conn, sid, Some(katalog.as_path())) {
-            Ok(wiersze) => wiersze,
-            Err(_) => czytaj_zapasowo(&conn, sid)?,
-        };
-        out.push(SesjaCzytnika::nowa(sid, wiersze));
+        out.push(match przyrost::czytaj(&conn, &sciezka, sid, Some(katalog.as_path())) {
+            Ok(sesja) => sesja,
+            Err(_) => SesjaCzytnika::nowa(sid, czytaj_zapasowo(&conn, sid)?),
+        });
     }
     let out = Arc::new(out);
     if let Some(wersja) = wersja {
@@ -486,44 +487,6 @@ fn kolumny_tabeli(conn: &Connection, tabela: &str) -> Result<HashSet<String>, Bl
     Ok(kolumny)
 }
 
-fn utajnij_wiersz(wiersz: Value) -> Value {
-    let mut mapa = match wiersz {
-        Value::Object(mapa) => mapa,
-        inne => return inne,
-    };
-    for pole in ["tresc", "mysl"] {
-        let schowane = match mapa.get(pole) {
-            Some(Value::String(s)) => Some(crate::utajnij(s)),
-            _ => None,
-        };
-        if let Some(s) = schowane {
-            mapa.insert(pole.to_owned(), Value::String(s));
-        }
-    }
-    for pole in ["tool_calls", "meta"] {
-        let schowane = mapa.get(pole).map(utajnij_wartosc);
-        if let Some(v) = schowane {
-            mapa.insert(pole.to_owned(), v);
-        }
-    }
-    Value::Object(mapa)
-}
-
-fn utajnij_wartosc(v: &Value) -> Value {
-    match v {
-        Value::String(s) => Value::String(crate::utajnij(s)),
-        Value::Array(items) => Value::Array(items.iter().map(utajnij_wartosc).collect()),
-        Value::Object(mapa) => {
-            let mut out = Map::new();
-            for (k, v) in mapa {
-                out.insert(k.clone(), utajnij_wartosc(v));
-            }
-            Value::Object(out)
-        }
-        inne => inne.clone(),
-    }
-}
-
 fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value>>, Blad> {
     let istnieje = conn
         .query_row(
@@ -550,37 +513,6 @@ fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value
 }
 
 /// Droga główna czytnika: wiersze widoku DISPLAY (jak `open_persistence_reader`) i pełna projekcja Hermesa.
-fn czytaj_hermesa(conn: &Connection, sesja_id: &str, home: Option<&Path>) -> Result<Option<Vec<Value>>, Blad> {
-    let istnieje = conn
-        .query_row(
-            "SELECT 1 FROM sessions WHERE id = ?",
-            rusqlite::params![sesja_id],
-            |_| Ok(1i64),
-        )
-        .optional()?
-        .is_some();
-    if !istnieje {
-        return Ok(None);
-    }
-    conn.execute_batch("BEGIN")?;
-    let wiersze = wiersze_widoku(conn, sesja_id);
-    let _ = conn.execute_batch("ROLLBACK");
-    let wiersze = wiersze?;
-    let wire: Vec<Value> = wiersze.into_iter().map(|w| Value::Object(jak_hermes(&w))).collect();
-    let projected = projekcja::projektuj(wire, home);
-    let mut out = Vec::with_capacity(projected.len());
-    for w in projected {
-        let Value::Object(map) = w else {
-            return Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "projekcja zwróciła wiersz spoza słownika".to_owned(),
-            ));
-        };
-        out.push(normalizuj(&map, sesja_id)?);
-    }
-    Ok(Some(out))
-}
-
 fn ma_pelny_indeks(conn: &Connection, sesja_id: &str, kolumny: &HashSet<String>) -> Result<bool, Blad> {
     if !kolumny.contains("display_order") || !kolumny.contains("display_identity") {
         return Ok(false);

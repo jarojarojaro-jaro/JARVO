@@ -1,0 +1,325 @@
+//! Odczyt przyrostowy sesji (`czytaj_przyrostowo` z `hq/plugin/czytnik.py`): lekki odcisk starych wierszy w SQLite,
+//! a z bazy tylko wiersze nowsze niż ostatnio. Pełny odczyt przy pierwszym czytaniu, zmianie starych wierszy,
+//! kompresji i wszędzie tam, gdzie nowy wiersz mógłby zmienić wcześniejsze pozycje.
+
+use sha2::{Digest, Sha256};
+
+use super::*;
+
+type Odcisk = [u8; 32];
+
+/// Stan ostatniego odczytu jednej sesji.
+struct Stan {
+    kolumny: HashSet<String>,
+    ma_trigger: bool,
+    indeks: bool,
+    max_id: i64,
+    max_order: i64,
+    odcisk: Odcisk,
+    /// Skróty tożsamości widocznych wierszy; tylko dla sesji bez pełnego indeksu.
+    tozsamosci: HashSet<Odcisk>,
+    /// Bez indeksu: wiadomość użytkownika ze streszczeniem kompresji ma tożsamość zależną od rozpakowanej treści.
+    nosnik: bool,
+    uids: HashSet<String>,
+    sesja: SesjaCzytnika,
+}
+
+type Stany = Vec<((PathBuf, String), Stan)>;
+static STANY: LazyLock<Mutex<Stany>> = LazyLock::new(Mutex::default);
+
+const DODATKI: [&str; 7] = [
+    "display_kind",
+    "display_metadata",
+    "reasoning",
+    "reasoning_content",
+    "codex_message_items",
+    "message_uid",
+    "absorbed_message_uids",
+];
+
+/// Pole jednoznacznie: NULL (`N`), pusty tekst (`0:`) i dowolny tekst bez escapowania.
+fn pole_net(kolumna: &str) -> String {
+    format!("CASE WHEN {kolumna} IS NULL THEN 'N' ELSE OCTET_LENGTH({kolumna}) || ':' || {kolumna} END")
+}
+
+/// Odcisk wiersza w SQL. Z triggerem Hermesa `display_identity` zastępuje treść i `tool_calls`, więc SQLite nie czyta
+/// ich z dysku; wiersz bez indeksu wchodzi cały.
+fn sql_odcisku(kolumny: &HashSet<String>, ma_trigger: bool) -> String {
+    let ufaj = ma_trigger && kolumny.contains("display_identity");
+    let ident = if ufaj {
+        "COALESCE(hex(substr(display_identity, 1, 16)), 'N')"
+    } else {
+        "'N'"
+    };
+    let mut sql = format!(
+        "COALESCE(id, 'N') || ',' || COALESCE(active, 'N') || ',' || COALESCE(compacted, 'N') || ',' || \
+         COALESCE(_compressed_summary, 'N') || ',' || COALESCE(display_order, 'N') || ',' || {ident}"
+    );
+    let dodatki: Vec<&str> = DODATKI.into_iter().filter(|k| kolumny.contains(*k)).collect();
+    if !dodatki.is_empty() {
+        let warunek = dodatki.iter().map(|k| format!("{k} IS NOT NULL")).collect::<Vec<_>>();
+        let wartosci = dodatki.iter().map(|k| pole_net(k)).collect::<Vec<_>>();
+        sql.push_str(&format!(
+            " || CASE WHEN {} THEN '|' || {} ELSE '' END",
+            warunek.join(" OR "),
+            wartosci.join(" || '|' || ")
+        ));
+    }
+    let tresc = format!(
+        "'#' || {} || '|' || {} || '|' || CASE WHEN timestamp IS NULL THEN 'N' ELSE printf('%.17g', timestamp) END \
+         || '|' || {} || '|' || {} || '|' || {}",
+        pole_net("role"),
+        pole_net("content"),
+        pole_net("tool_call_id"),
+        pole_net("tool_calls"),
+        pole_net("tool_name")
+    );
+    if ufaj {
+        sql.push_str(&format!(
+            " || CASE WHEN display_identity IS NULL THEN {tresc} ELSE '' END"
+        ));
+    } else {
+        sql.push_str(&format!(" || {tresc}"));
+    }
+    format!("SELECT id, {sql} FROM messages WHERE session_id = ? ORDER BY id")
+}
+
+/// `(odcisk wierszy o id ≤ granica, odcisk wszystkich, najwyższe id)` w jednym przejściu.
+fn odciski(conn: &Connection, sesja_id: &str, sql: &str, granica: i64) -> Result<(Odcisk, Odcisk, i64), Blad> {
+    let mut stmt = conn.prepare(sql)?;
+    let mut rows = stmt.query([sesja_id])?;
+    let mut skrot = Sha256::new();
+    let mut stary = None;
+    let mut max_id = 0;
+    while let Some(row) = rows.next()? {
+        let id: i64 = row.get(0)?;
+        if id > granica && stary.is_none() {
+            stary = Some(skrot.clone().finalize().into());
+        }
+        if let ValueRef::Text(t) | ValueRef::Blob(t) = row.get_ref(1)? {
+            skrot.update(t);
+        }
+        skrot.update([0x1e]);
+        max_id = id;
+    }
+    let caly: Odcisk = skrot.finalize().into();
+    Ok((stary.unwrap_or(caly), caly, max_id))
+}
+
+fn skrot_tozsamosci(r: &Map<String, Value>) -> Odcisk {
+    let mut h = Sha256::new();
+    for pole in klucz_tozsamosci(r).0 {
+        let (typ, bajty): (u8, Vec<u8>) = match pole {
+            KluczWartosc::Null => (0, Vec::new()),
+            KluczWartosc::Int(i) => (1, i.to_le_bytes().to_vec()),
+            KluczWartosc::Real(f) => (2, f.to_le_bytes().to_vec()),
+            KluczWartosc::Text(t) => (3, t.into_bytes()),
+        };
+        h.update([typ]);
+        h.update((bajty.len() as u64).to_le_bytes());
+        h.update(bajty);
+    }
+    h.finalize().into()
+}
+
+fn calkowita(r: &Map<String, Value>, pole: &str) -> Option<i64> {
+    r.get(pole).and_then(Value::as_i64)
+}
+
+fn niepuste<'a>(r: &'a Map<String, Value>, pole: &str) -> Option<&'a Value> {
+    r.get(pole).filter(|v| prawdziwa(v))
+}
+
+fn przekazanie(r: &Map<String, Value>) -> bool {
+    niepuste(r, "_compressed_summary").is_some()
+        || czy_streszczenie(&dekoduj_tresc(r.get("content").unwrap_or(&Value::Null)))
+}
+
+/// Nowe wiersze jako czysty dopisek: widoczne do dodania. `None`: potrzebny pełny odczyt.
+fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<String, Value>>> {
+    let mut wynik = Vec::with_capacity(nowe.len());
+    for r in nowe {
+        if niepuste(&r, "absorbed_message_uids").is_some_and(|v| v.as_str() != Some("[]")) {
+            return None;
+        }
+        if let Some(uid) = niepuste(&r, "message_uid")
+            && !stan.uids.insert(tekst_pythona(uid))
+        {
+            return None;
+        }
+        if calkowita(&r, "active") != Some(1) && calkowita(&r, "compacted") != Some(1) {
+            continue;
+        }
+        let model_only = meta_z_wiersza(&r).is_some_and(|m| m.get("model_only").is_some_and(prawdziwa));
+        if stan.indeks {
+            let kolejnosc = calkowita(&r, "display_order")?;
+            let bez_tozsamosci = r.get("display_identity").is_some_and(Value::is_null);
+            if bez_tozsamosci || kolejnosc <= stan.max_order {
+                return None;
+            }
+            if model_only {
+                // zapytanie o widok patrzy na jedno dekodowanie JSON, a `meta` na dwa: rozstrzyga pełny odczyt
+                return None;
+            }
+            stan.max_order = kolejnosc;
+        } else {
+            if model_only {
+                continue;
+            }
+            let uzytkownik = r.get("role").and_then(Value::as_str) == Some("user");
+            if (stan.nosnik && uzytkownik) || !stan.tozsamosci.insert(skrot_tozsamosci(&r)) {
+                return None;
+            }
+        }
+        // streszczenia kompresji i komentarze Codex zależą od sąsiednich wierszy
+        if przekazanie(&r) || niepuste(&r, "codex_message_items").is_some() {
+            return None;
+        }
+        wynik.push(r);
+    }
+    Some(wynik)
+}
+
+fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>) -> Result<Vec<Value>, Blad> {
+    let wire = wiersze.iter().map(|w| Value::Object(jak_hermes(w))).collect();
+    projekcja::projektuj(wire, home)
+        .into_iter()
+        .map(|w| match w {
+            Value::Object(m) => normalizuj(&m, sesja_id),
+            _ => Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                "projekcja zwróciła wiersz spoza słownika".to_owned(),
+            )),
+        })
+        .collect()
+}
+
+/// Dopisane wiersze doczytane do `stary`; `None`: potrzebny pełny odczyt.
+fn doczytaj(
+    conn: &Connection,
+    sesja_id: &str,
+    home: Option<&Path>,
+    mut stary: Stan,
+    kolumny: &HashSet<String>,
+    ma_trigger: bool,
+) -> Result<Option<Stan>, Blad> {
+    if stary.kolumny != *kolumny || stary.ma_trigger != ma_trigger {
+        return Ok(None);
+    }
+    let (przed, caly, max_id) = odciski(conn, sesja_id, &sql_odcisku(kolumny, ma_trigger), stary.max_id)?;
+    if przed != stary.odcisk || max_id < stary.max_id {
+        return Ok(None);
+    }
+    if max_id == stary.max_id {
+        return Ok(Some(stary));
+    }
+    let nowe = pobierz_wiersze(
+        conn,
+        "SELECT * FROM messages WHERE session_id = ? AND id > ? ORDER BY id ASC",
+        vec![SqlValue::Text(sesja_id.to_owned()), SqlValue::Integer(stary.max_id)],
+    )?;
+    let Some(nowe) = dopisek(nowe, &mut stary) else {
+        return Ok(None);
+    };
+    stary.sesja.dopisz(pozycje(nowe, sesja_id, home)?);
+    stary.max_id = max_id;
+    stary.odcisk = caly;
+    Ok(Some(stary))
+}
+
+fn pelny(
+    conn: &Connection,
+    sesja_id: &str,
+    home: Option<&Path>,
+    kolumny: HashSet<String>,
+    ma_trigger: bool,
+) -> Result<Stan, Blad> {
+    let (_, odcisk, max_id) = odciski(conn, sesja_id, &sql_odcisku(&kolumny, ma_trigger), i64::MAX)?;
+    let indeks = ma_pelny_indeks(conn, sesja_id, &kolumny)?;
+    let wiersze = wiersze_widoku(conn, sesja_id)?;
+    let mut max_order = 0;
+    let mut tozsamosci = HashSet::new();
+    let mut nosnik = false;
+    if indeks {
+        max_order = wiersze
+            .iter()
+            .filter_map(|r| calkowita(r, "display_order"))
+            .max()
+            .unwrap_or(0);
+    } else {
+        tozsamosci = wiersze.iter().map(skrot_tozsamosci).collect();
+        nosnik = wiersze
+            .iter()
+            .any(|r| r.get("role").and_then(Value::as_str) == Some("user") && przekazanie(r));
+    }
+    let mut uids = HashSet::new();
+    if kolumny.contains("message_uid") {
+        let mut stmt = conn.prepare(
+            "SELECT DISTINCT message_uid FROM messages WHERE session_id = ? AND message_uid IS NOT NULL AND message_uid != ''",
+        )?;
+        let mut rows = stmt.query([sesja_id])?;
+        while let Some(row) = rows.next()? {
+            uids.insert(tekst_pythona(&wartosc_z_ref(row.get_ref(0)?)?));
+        }
+    }
+    Ok(Stan {
+        kolumny,
+        ma_trigger,
+        indeks,
+        max_id,
+        max_order,
+        odcisk,
+        tozsamosci,
+        nosnik,
+        uids,
+        sesja: SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze, sesja_id, home)?)),
+    })
+}
+
+/// Sesja z bazy: tylko nowe wiersze, gdy stare się nie zmieniły.
+pub(super) fn czytaj(
+    conn: &Connection,
+    plik: &Path,
+    sesja_id: &str,
+    home: Option<&Path>,
+) -> Result<SesjaCzytnika, Blad> {
+    let klucz = (plik.to_owned(), sesja_id.to_owned());
+    let stary = {
+        let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
+        stany.iter().position(|(k, _)| *k == klucz).map(|i| stany.remove(i).1)
+    };
+    let istnieje = conn
+        .query_row("SELECT 1 FROM sessions WHERE id = ?", [sesja_id], |_| Ok(()))
+        .optional()?;
+    if istnieje.is_none() {
+        return Ok(SesjaCzytnika::nowa(sesja_id, None));
+    }
+    conn.execute_batch("BEGIN")?;
+    let stan = (|| {
+        let kolumny = kolumny_tabeli(conn, "messages")?;
+        let ma_trigger = conn
+            .query_row(
+                "SELECT 1 FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_display_identity_update'",
+                [],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some();
+        if let Some(stary) = stary
+            && let Some(stan) = doczytaj(conn, sesja_id, home, stary, &kolumny, ma_trigger)?
+        {
+            return Ok(stan);
+        }
+        pelny(conn, sesja_id, home, kolumny, ma_trigger)
+    })();
+    let _ = conn.execute_batch("ROLLBACK");
+    let stan: Stan = stan.map_err(|e: Blad| e)?;
+    let sesja = stan.sesja.clone();
+    let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
+    stany.retain(|(k, _)| *k != klucz);
+    if stany.len() >= PAMIEC_ODCZYTOW {
+        stany.remove(0);
+    }
+    stany.push((klucz, stan));
+    Ok(sesja)
+}

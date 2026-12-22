@@ -281,7 +281,7 @@ pub enum BladCzytnika<E> {
 pub struct SesjaLinii<K> {
     pub sesja_id: Value,
     pub stan: Value,
-    pub wiersze: Arc<Vec<Value>>,
+    pub wiersze: Arc<Vec<Arc<Value>>>,
     pub id_wierszy: Option<K>,
     pub wiersze_id: Arc<Vec<usize>>,
 }
@@ -3402,86 +3402,83 @@ pub fn ostatnia_praca(pozycje: &[Value], koordynator: &str) -> Result<Option<Val
     Ok(None)
 }
 
-/// `krok_hermesa(linia, wywolanie)`: surowe szczegóły kroku członka Hermesa z wierszy kolejnych sesji jego linii.
-pub fn krok_hermesa<'a>(linia: impl IntoIterator<Item = &'a [Value]>, wywolanie: &str) -> Result<Option<Value>, Blad> {
+/// `krok_hermesa(linia, wywolanie)`: surowe szczegóły kroku członka Hermesa z kolejnych wierszy jego linii.
+pub fn krok_hermesa<'a>(wiersze: impl IntoIterator<Item = &'a Value>, wywolanie: &str) -> Result<Option<Value>, Blad> {
     let mut out: Option<Map<String, Value>> = None;
-    for wiersze in linia {
-        for m in wiersze {
-            if !m.is_object() {
-                continue;
-            }
-            if let Some(out_ref) = out.as_mut() {
-                if pole(m, "rola") == Some(&Value::String("tool".to_owned()))
-                    && pole(m, "tool_call_id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie)
-                {
-                    let tresc = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
-                    out_ref.insert("blad".to_owned(), Value::Bool(blad_narzedzia(&tresc)));
-                    out_ref.insert("wynik".to_owned(), Value::String(tresc.clone()));
-                    if tresc.trim_start_matches(system::py_isspace).starts_with('{')
-                        && let Ok(d) = jarvo_fundament::json::loads(&tresc)
-                        && d.is_object()
-                        && let Some(Value::String(output)) = pole(&d, "output")
-                    {
-                        let blad_dop = match pole(&d, "error") {
-                            Some(Value::String(e)) if !e.is_empty() => format!("\n{e}"),
-                            _ => String::new(),
-                        };
-                        out_ref.insert("wynik".to_owned(), Value::String(format!("{output}{blad_dop}")));
-                        if let Some(exit_code) = pole(&d, "exit_code")
-                            && (matches!(exit_code, Value::Number(n) if n.is_i64() || n.is_u64())
-                                || exit_code.is_boolean())
-                        {
-                            out_ref.insert("kod".to_owned(), exit_code.clone());
-                        }
-                    }
-                    let ts = float_lub(pole(m, "ts"), 0.0)?;
-                    let ts0 = out_ref.get("_ts").and_then(Value::as_f64).unwrap_or(0.0);
-                    if ts >= ts0 && ts0 > 0.0 {
-                        let ms = ((ts - ts0) * 1000.0).round_ties_even() as i64;
-                        out_ref.insert("czas_ms".to_owned(), Value::from(ms));
-                    }
-                    out_ref.remove("_ts");
-                    return Ok(out.map(Value::Object));
-                }
-                continue;
-            }
-            if pole(m, "rola") != Some(&Value::String("assistant".to_owned())) {
-                continue;
-            }
-            let tool_calls = tablica(pole(m, "tool_calls"));
-            let tc = tool_calls
-                .iter()
-                .find(|t| t.is_object() && pole(t, "id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie));
-            let Some(tc) = tc else {
-                continue;
-            };
-            let mysl1 = system::py_strip(&pole(m, "mysl").map(tekst_lub_pusty_val).unwrap_or_default()).to_owned();
-            let tresc_str = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
-            let mysl2 = system::py_strip(&bez_ciszy(&tresc_str)).to_owned();
-            let mysl = [mysl1, mysl2]
-                .into_iter()
-                .filter(|x| !x.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            let ts = float_lub(pole(m, "ts"), 0.0)?;
-            out = Some(
-                wartosc_z_par(vec![
-                    ("narzedzie", Value::String(nazwa_narzedzia(tc))),
-                    ("intencja", Value::String(String::new())),
-                    ("argumenty", args(tc)),
-                    ("mysl", Value::String(mysl)),
-                    ("wynik", Value::Null),
-                    ("blad", Value::Bool(false)),
-                    ("zmiana", Value::Null),
-                    ("kod", Value::Null),
-                    ("czas_ms", Value::Null),
-                    ("_ts", Value::from(ts)),
-                ])
-                .as_object()
-                .cloned()
-                .unwrap_or_default(),
-            );
+    for m in wiersze {
+        if !m.is_object() {
+            continue;
         }
+        if let Some(out_ref) = out.as_mut() {
+            if pole(m, "rola") == Some(&Value::String("tool".to_owned()))
+                && pole(m, "tool_call_id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie)
+            {
+                let tresc = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
+                out_ref.insert("blad".to_owned(), Value::Bool(blad_narzedzia(&tresc)));
+                out_ref.insert("wynik".to_owned(), Value::String(tresc.clone()));
+                if tresc.trim_start_matches(system::py_isspace).starts_with('{')
+                    && let Ok(d) = jarvo_fundament::json::loads(&tresc)
+                    && d.is_object()
+                    && let Some(Value::String(output)) = pole(&d, "output")
+                {
+                    let blad_dop = match pole(&d, "error") {
+                        Some(Value::String(e)) if !e.is_empty() => format!("\n{e}"),
+                        _ => String::new(),
+                    };
+                    out_ref.insert("wynik".to_owned(), Value::String(format!("{output}{blad_dop}")));
+                    if let Some(exit_code) = pole(&d, "exit_code")
+                        && (matches!(exit_code, Value::Number(n) if n.is_i64() || n.is_u64()) || exit_code.is_boolean())
+                    {
+                        out_ref.insert("kod".to_owned(), exit_code.clone());
+                    }
+                }
+                let ts = float_lub(pole(m, "ts"), 0.0)?;
+                let ts0 = out_ref.get("_ts").and_then(Value::as_f64).unwrap_or(0.0);
+                if ts >= ts0 && ts0 > 0.0 {
+                    let ms = ((ts - ts0) * 1000.0).round_ties_even() as i64;
+                    out_ref.insert("czas_ms".to_owned(), Value::from(ms));
+                }
+                out_ref.remove("_ts");
+                return Ok(out.map(Value::Object));
+            }
+            continue;
+        }
+        if pole(m, "rola") != Some(&Value::String("assistant".to_owned())) {
+            continue;
+        }
+        let tool_calls = tablica(pole(m, "tool_calls"));
+        let tc = tool_calls
+            .iter()
+            .find(|t| t.is_object() && pole(t, "id").map(tekst_lub_pusty_val).as_deref() == Some(wywolanie));
+        let Some(tc) = tc else {
+            continue;
+        };
+        let mysl1 = system::py_strip(&pole(m, "mysl").map(tekst_lub_pusty_val).unwrap_or_default()).to_owned();
+        let tresc_str = pole(m, "tresc").map(tekst_lub_pusty_val).unwrap_or_default();
+        let mysl2 = system::py_strip(&bez_ciszy(&tresc_str)).to_owned();
+        let mysl = [mysl1, mysl2]
+            .into_iter()
+            .filter(|x| !x.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let ts = float_lub(pole(m, "ts"), 0.0)?;
+        out = Some(
+            wartosc_z_par(vec![
+                ("narzedzie", Value::String(nazwa_narzedzia(tc))),
+                ("intencja", Value::String(String::new())),
+                ("argumenty", args(tc)),
+                ("mysl", Value::String(mysl)),
+                ("wynik", Value::Null),
+                ("blad", Value::Bool(false)),
+                ("zmiana", Value::Null),
+                ("kod", Value::Null),
+                ("czas_ms", Value::Null),
+                ("_ts", Value::from(ts)),
+            ])
+            .as_object()
+            .cloned()
+            .unwrap_or_default(),
+        );
     }
     if let Some(out_ref) = out.as_mut() {
         out_ref.remove("_ts");
@@ -3995,7 +3992,7 @@ mod testy {
             sesje: vec![SesjaLinii {
                 sesja_id: json!("s1"),
                 stan: json!("ok"),
-                wiersze: Arc::new(wiersze),
+                wiersze: Arc::new(wiersze.into_iter().map(Arc::new).collect()),
                 id_wierszy: Some(7),
                 wiersze_id: Arc::new(vec![1, 2, 3, 4]),
             }],
@@ -4068,7 +4065,7 @@ mod testy {
                 vec![("tool_call_id", json!("c1"))],
             ),
         ];
-        let surowy = krok_hermesa([&wiersze[..]], "c1").unwrap().unwrap();
+        let surowy = krok_hermesa(&wiersze, "c1").unwrap().unwrap();
         assert_eq!(pole(&surowy, "narzedzie").and_then(Value::as_str), Some("terminal"));
         assert_eq!(
             pole(&surowy, "mysl").and_then(Value::as_str),
@@ -4076,6 +4073,6 @@ mod testy {
         );
         assert_eq!(pole(&surowy, "wynik").and_then(Value::as_str), Some("ok"));
         assert_eq!(pole(&surowy, "czas_ms").and_then(Value::as_i64), Some(2500));
-        assert!(krok_hermesa([&wiersze[..]], "c9").unwrap().is_none());
+        assert!(krok_hermesa(&wiersze, "c9").unwrap().is_none());
     }
 }
