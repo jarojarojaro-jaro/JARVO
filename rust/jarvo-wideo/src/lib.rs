@@ -6,12 +6,14 @@
 
 mod akcenty;
 pub mod bledy;
+pub mod ciecie;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
 pub mod klipy;
 pub mod kolor;
 pub mod kolor_math;
+pub mod montaz;
 pub mod napisy;
 pub mod narzedzia;
 mod proces;
@@ -44,9 +46,11 @@ mod testowe;
 
 /// Nazwy skryptów gotowych do uruchomienia (`jarvo skrypt --help`).
 pub const NAZWY: &[&str] = &[
+    "ciecie",
     "film",
     "klipy",
     "kolor",
+    "montaz",
     "napisy",
     "narzedzia",
     "projekt",
@@ -57,9 +61,11 @@ pub const NAZWY: &[&str] = &[
 /// Uruchamia skrypt o podanej nazwie; `None` = nazwa spoza tej skrzyni.
 pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
     match nazwa {
+        "ciecie" => Some(ciecie::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
+        "montaz" => Some(montaz::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),
         "narzedzia" => Some(narzedzia::uruchom(argv)),
         "projekt" => Some(projekt::uruchom(argv)),

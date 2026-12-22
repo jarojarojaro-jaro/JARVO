@@ -40,7 +40,7 @@ use crate::wideo_lib;
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/projekt.json")).expect("schemat projekt.json"));
 
-const FPS: [i64; 5] = [24, 25, 30, 50, 60];
+pub(crate) const FPS: [i64; 5] = [24, 25, 30, 50, 60];
 pub(crate) const KARAOKE_HL: &str = "#FFE14D";
 const MIN_CZESC: f64 = 0.1;
 const Z_KODU_LUFS: f64 = -14.0;
