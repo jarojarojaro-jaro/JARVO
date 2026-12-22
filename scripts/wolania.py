@@ -7,7 +7,7 @@ przeszły, a błąd wyszedł u właściciela. Dwie kontrole:
 1. Moduły: `modul.nazwa`, gdzie `modul` to zaimportowany plik repo, a w tym pliku nie ma `nazwa` (def, class,
    przypisanie, import na poziomie modułu). Moduły dynamiczne (`__getattr__`, `import *`, globals()) pomijamy.
 2. Metody: `x.nazwa(...)`, gdzie `nazwa` nie jest zdefiniowana nigdzie w repo (def, class, przypisanie, parametr,
-   argument nazwany, napis-identyfikator) ani nie stoi w `scripts/wolania-znane.txt` (metody bibliotek i typów
+   argument nazwany, napis-identyfikator, metoda wystawiona przez PyO3) ani nie stoi w `scripts/wolania-znane.txt` (metody bibliotek i typów
    wbudowanych, lista zamiast `dir()`, żeby wynik nie zależał od wersji Pythona). Nowa metoda biblioteki: `python scripts/wolania.py --dopisz nazwa`; własnej nazwy nie dopisujemy,
    tylko ją definiujemy.
 
@@ -207,14 +207,31 @@ def znane_metody() -> set[str]:
 
 def metody_wiazania(korzen: Path) -> set[str]:
     """Metody PyO3 i klas Pythona osadzonych w wiązaniu, bez importowania biblioteki."""
-    nazwy: set[str] = set()
-    for plik in (korzen / "rust/jarvo-py/src").glob("*.rs"):
+    blok = re.compile(r"^#\[pymethods\]\s+impl [^{\n]+\{\n(.*?)^}", re.M | re.S)
+    metoda = re.compile(r"^((?:    #\[[^\n]+\]\n)*)    (?:pub(?:\(crate\))? )?(?:async )?fn (?:r#)?(\w+)", re.M)
+    nazwy = set()
+    for plik in (korzen / "rust/jarvo-py/src").rglob("*.rs"):
         if plik.is_symlink():
             continue
-        kod = plik.read_text(encoding="utf-8")
-        for blok in re.finditer(r"^#\[pymethods\]\s+impl \w+ \{(.*?)^\}", kod, re.M | re.S):
-            nazwy.update(re.findall(r"^    (?:pub )?fn (\w+)[<(]", blok[1], re.M))
-        for klasy in re.finditer(r'^const \w*KLAS: &str = r#"(.*?)^"#;', kod, re.M | re.S):
+        tekst = plik.read_text(encoding="utf-8").partition("#[cfg(test)]")[0]
+        for impl in blok.finditer(tekst):
+            metody = metoda.findall(impl[1])
+            # Właściwość może udostępniać funkcję przekazaną do konstruktora, jak w klasie Pythona.
+            parametry = set()
+            for atrybuty, _ in metody:
+                if "#[new]" in atrybuty:
+                    for sygnatura in re.findall(r"\bsignature\s*=\s*\((.*)\)", atrybuty):
+                        parametry.update(re.findall(r"(?:^|,)\s*(\w+)", sygnatura))
+            for atrybuty, nazwa in metody:
+                if re.search(r"#\[getter\b", atrybuty):
+                    if nazwa in parametry:
+                        nazwy.add(nazwa)
+                    continue
+                if re.search(r"#\[(?:new|setter|classattr)\b", atrybuty):
+                    continue
+                alias = re.search(r'#\[pyo3\([^\n]*?\bname\s*=\s*"(\w+)"', atrybuty)
+                nazwy.add(alias[1] if alias else nazwa)
+        for klasy in re.finditer(r'^const \w*KLAS: &str = r#"(.*?)^"#;', tekst, re.M | re.S):
             for w in ast.walk(ast.parse(klasy[1], filename=str(plik))):
                 if isinstance(w, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     nazwy.add(w.name)

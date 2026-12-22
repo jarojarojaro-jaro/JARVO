@@ -68,6 +68,25 @@ def test_metody_wiazania_bez_pomijania_literowek(tmp_path):
     assert wolania.nieznane_metody([korzen / "klient.py"], korzen) == {
         "pokazz": ["klient.py:5"], "wewnetrzna": ["klient.py:4"],
     }
+def test_pyo3_rozpoznaje_tylko_metody_widoczne_w_pythonie(tmp_path, monkeypatch):
+    monkeypatch.setattr(wolania, "ZNANE", tmp_path / "znane.txt")
+    korzen = _repo(tmp_path, {
+        "rust/jarvo-py/src/watek.rs": '''impl Watek {
+    fn pomocnik(&self) {}
+}
+#[pymethods]
+impl Watek {
+    #[pyo3(name = "dodaj")]
+    fn dopisz(&self) {}
+    fn zamknij(&self) {}
+    #[getter]
+    fn tytul(&self) {}
+}
+''',
+        "trasy.py": "def f(w):\n    w.dodaj()\n    w.zamknij()\n    w.pomocnik()\n    w.dopisz()\n    w.tytul()\n",
+    })
+    bledy = wolania.nieznane_metody(wolania.pliki_pythona(korzen), korzen)
+    assert bledy == {"pomocnik": ["trasy.py:4"], "dopisz": ["trasy.py:5"], "tytul": ["trasy.py:6"]}
 
 
 def test_repo_nie_wola_nieistniejacych_nazw():

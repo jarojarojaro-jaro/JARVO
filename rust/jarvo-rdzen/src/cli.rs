@@ -5118,7 +5118,12 @@ mod testy {
         });
         let w = sprawdz_polecenie(&u, &m, &m).unwrap();
         assert_eq!(w["stan"], json!("ok"));
-        assert_eq!(w["opis"], json!(tekst_sciezki(&plik)));
+        // shutil.which zachowuje wielkość liter z PATHEXT, a nie z wpisu katalogu.
+        let znaleziony = w["opis"].as_str().unwrap();
+        assert_eq!(
+            system::normcase(OsStr::new(znaleziony)),
+            system::normcase(plik.as_os_str())
+        );
         let inny = t.sciezka().join("inny");
         fs::create_dir_all(&inny).unwrap();
         let obcy = inny.join(if WINDOWS { "jarvo.cmd" } else { "jarvo" });

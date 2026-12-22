@@ -7,7 +7,6 @@ w tmp, bez sieci) uruchamia się tylko przy JARVO_TEST_HERMES_SRC=/ścieżka/do/
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
@@ -17,21 +16,13 @@ from pathlib import Path
 import pytest
 
 import fleetlib as fl
+from conftest import load_script
 
 KONFIG = fl.REPO_ROOT / "profiles" / "jarvo" / "config.yaml"
 
 
 def _cfg() -> dict:
     return fl.load_yaml(KONFIG)
-
-
-def _katalogi_podgladu() -> tuple[str, ...]:
-    """PREVIEW_ROOTS z hq/plugin/hq_core.py bez importu modułu (ciężkie zależności panelu)."""
-    drzewo = ast.parse((fl.REPO_ROOT / "hq" / "plugin" / "hq_core.py").read_text(encoding="utf-8"))
-    for wezel in drzewo.body:
-        if isinstance(wezel, ast.Assign) and any(getattr(t, "id", "") == "PREVIEW_ROOTS" for t in wezel.targets):
-            return tuple(ast.literal_eval(wezel.value))
-    raise AssertionError("brak PREVIEW_ROOTS w hq_core.py")
 
 
 def test_bez_angielskich_wskazowek_powtorzonych_w_zasadach():
@@ -65,7 +56,8 @@ def test_hint_panelu_mowi_prawde_o_markdown_i_plikach():
     assert "Markdown się renderuje" in tekst
     assert "MEDIA:<pełna ścieżka>" in tekst and "![opis](<pełna ścieżka>)" in tekst
     assert "@@JARVO_DIR@@/" in tekst
-    for katalog in _katalogi_podgladu():
+    core = load_script("hq/plugin/hq_core.py", "jarvo_test_prompt_hq_core")
+    for katalog in core.PREVIEW_ROOTS:
         assert re.search(rf"\b{katalog}\b", tekst), katalog
     assert "plain text" not in tekst
 

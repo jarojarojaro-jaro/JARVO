@@ -35,10 +35,11 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
-sha1 = "0.10"
 bzip2 = "0.6"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Koło programów floty musi być identyczne bajtowo z zipfile Pythona.
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
+getrandom = "0.2"
 jarvo-rdzen = { path = "jarvo-rdzen" }
 libc = "0.2.192"
 liblzma = "0.4"
@@ -52,6 +53,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 rustls-native-certs = "0.8"
+sha1 = "0.10"
 sha2 = "0.10"
 tar = { version = "0.4", default-features = false }
 unicode-normalization = "0.1.26"
@@ -62,8 +64,11 @@ zip = { version = "2.2", default-features = false, features = ["deflate", "bzip2
 windows-sys = { version = "0.101.0", features = [
     "Win32_Foundation",
     "Win32_Globalization",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
     "Win32_Security",
     "Win32_Security_Authorization",
+    "Win32_Security_Credentials",
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",

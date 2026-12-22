@@ -2256,21 +2256,18 @@ pub fn dysk(sciezka: &Path) -> Result<i64, Blad> {
         BladI::Rdzen(b) => b,
         _ => Blad::komunikat(Rodzaj::System, e.tekst()),
     })?;
+    numer_dysku(&p).map_err(|e| Blad::systemu(e, &p))
+}
+
+fn numer_dysku(p: &Path) -> io::Result<i64> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
-        let meta = fs::metadata(&p).map_err(|e| Blad::systemu(e, &p))?;
-        Ok(meta.dev() as i64)
+        Ok(fs::metadata(p)?.dev() as i64)
     }
     #[cfg(windows)]
     {
-        let info = informacje_wolumenu_windows(&p).map_err(|e| Blad::systemu(e, &p))?;
-        Ok(i64::from(info.numer_seryjny))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = p;
-        Ok(0)
+        Ok(i64::from(informacje_wolumenu_windows(p)?.numer_seryjny))
     }
 }
 
@@ -2278,46 +2275,20 @@ pub fn dysk(sciezka: &Path) -> Result<i64, Blad> {
 pub fn punkt_dysku(sciezka: &Path, windows: bool) -> Result<String, BladI> {
     let mut p = istniejacy(sciezka)?;
     if windows {
-        let s = tekst_sciezki(&p);
-        let b = s.as_bytes();
-        if b.len() >= 2 && b[1] == b':' {
-            let naped = &s[..2];
-            if s.starts_with(r"\\") {
-                return Ok(s);
-            }
-            return Ok(format!("{naped}\\"));
+        if let Some(std::path::Component::Prefix(prefiks)) = p.components().next() {
+            let naped = tekst_sciezki(Path::new(prefiks.as_os_str()));
+            return Ok(if naped.starts_with(r"\\") {
+                naped
+            } else {
+                format!("{naped}\\")
+            });
         }
-        return Ok(s);
+        return Ok(tekst_sciezki(&p));
     }
-    let numer = fs::metadata(&p).ok().map(|m| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            m.dev()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = m;
-            0u64
-        }
-    });
-    if let Some(numer) = numer {
+    if let Ok(numer) = numer_dysku(&p) {
         loop {
             let rodzic = rodzic_pathlib(&p);
-            if rodzic == p {
-                break;
-            }
-            let Ok(m) = fs::metadata(&rodzic) else { break };
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if m.dev() != numer {
-                    break;
-                }
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = m;
+            if rodzic == p || numer_dysku(&rodzic).ok() != Some(numer) {
                 break;
             }
             p = rodzic;
@@ -2467,18 +2438,7 @@ pub fn woluminy_core(
 /// Indeks woluminu z `woluminy`, na którym leży `sciezka` (`wolumin_posix`).
 pub fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usize> {
     let p = istniejacy(sciezka).ok()?;
-    let numer = fs::metadata(&p).ok().map(|m| {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            m.dev()
-        }
-        #[cfg(not(unix))]
-        {
-            let _ = m;
-            0u64
-        }
-    })?;
+    let numer = numer_dysku(&p).ok()?;
     let mut trafione = Vec::new();
     for (i, w) in woluminy.iter().enumerate() {
         if !(w.urzadzenie.starts_with("/dev/") || w.typ == "zfs") {
@@ -2490,19 +2450,8 @@ pub fn wolumin_posix_indeks(sciezka: &Path, woluminy: &[Wolumin]) -> Option<usiz
                 return Some(i);
             }
         }
-        if let Ok(meta) = fs::metadata(&w.punkt) {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::MetadataExt;
-                if meta.dev() == numer {
-                    trafione.push(i);
-                }
-            }
-            #[cfg(not(unix))]
-            {
-                let _ = meta;
-                trafione.push(i);
-            }
+        if numer_dysku(Path::new(&w.punkt)).ok() == Some(numer) {
+            trafione.push(i);
         }
     }
     trafione
@@ -2709,7 +2658,7 @@ pub fn dyski_windows_core() -> Vec<PathBuf> {
         if let Some(w) = wolumin_windows_core(Path::new(&litera))
             && polecany(&w, "windows", false)
         {
-            wynik.push(PathBuf::from(system::pathlib(OsStr::new(&litera))));
+            wynik.push(system::pathlib(OsStr::new(&litera)));
         }
     }
     wynik
@@ -2722,6 +2671,9 @@ pub fn dyski_windows_core() -> Vec<PathBuf> {
 
 /// `rozmiar_katalogu(katalog, widziane, wlasne)`.
 pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlasne: bool) -> Result<i64, BladI> {
+    // Na Windows os.scandir nie zwraca numeru pliku, więc nie dodaje go do zbioru.
+    #[cfg(windows)]
+    let _ = widziane;
     let mut razem: i64 = 0;
     let mut stos = vec![system::pathlib(katalog.as_os_str())];
     while let Some(kat) = stos.pop() {
@@ -2754,13 +2706,12 @@ pub fn rozmiar_katalogu(katalog: &Path, widziane: &mut HashSet<(u64, u64)>, wlas
                         continue;
                     }
                 }
-                razem = razem.saturating_add(meta.size() as i64);
             }
-            #[cfg(not(unix))]
-            {
-                let _ = wlasne;
-                razem = razem.saturating_add(meta.len() as i64);
+            #[cfg(windows)]
+            if wlasne && !system::windows::informacje_pliku(&p, false).is_ok_and(|info| info.nNumberOfLinks <= 1) {
+                continue;
             }
+            razem = razem.saturating_add(meta.len() as i64);
         }
     }
     Ok(razem)
@@ -2798,9 +2749,7 @@ fn usun_plik_odpornie(p: &Path) -> io::Result<()> {
             }
             #[cfg(windows)]
             {
-                let mut perms = fs::metadata(p)?.permissions();
-                perms.set_readonly(false);
-                let _ = fs::set_permissions(p, perms);
+                let _ = system::windows::ustaw_zapisywalne(p);
             }
             fs::remove_file(p)
         }

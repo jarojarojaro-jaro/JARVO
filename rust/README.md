@@ -94,7 +94,7 @@ Te różnice również liczą się w porównaniu.
 * `infra/komputer/zasady.py`: `jarvo.jarvo_rdzen.infra_zasady`.
 * `infra/node/node_floty.py`: `jarvo.jarvo_rdzen.infra_node_floty`.
 * `scripts/atrapa_modelu.py`: `jarvo.jarvo_rdzen.scripts_atrapa_modelu`.
-* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link`.
+* `scripts/jarvo_link.py`: `jarvo.jarvo_rdzen.scripts_jarvo_link` korzysta z tych samych funkcji podglądu `hq_hq_core` co panel, bez wczytywania `hq_core.py`.
 * `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 * `scripts/prune_skills.py`: `jarvo.jarvo_rdzen.scripts_prune_skills`.
@@ -124,3 +124,20 @@ Te różnice również liczą się w porównaniu.
 * `jarvo/flota.py`: `jarvo.jarvo_rdzen.flota`.
 * `jarvo/odinstalowanie.py`: `jarvo.jarvo_rdzen.odinstalowanie`.
 * `jarvo/wiedza_cli.py`: `jarvo.jarvo_rdzen.wiedza_cli`.
+
+## Logika panelu
+* `hq/plugin/budzenia.py`: `jarvo.jarvo_rdzen.hq_budzenia`.
+* `hq/plugin/czytnik_omp.py`: `jarvo.jarvo_rdzen.hq_czytnik_omp`.
+* `hq/plugin/karty.py`: `jarvo.jarvo_rdzen.hq_karty`.
+* `hq/plugin/omp_sesje.py`: `jarvo.jarvo_rdzen.hq_omp_sesje`.
+* `hq/plugin/podagenci_omp.py`: `jarvo.jarvo_rdzen.hq_podagenci_omp`.
+* `hq/plugin/podpowiedzi.py`: `jarvo.jarvo_rdzen.hq_podpowiedzi`.
+* `hq/plugin/prace.py`: `jarvo.jarvo_rdzen.hq_prace`.
+* `hq/plugin/rozmowcy.py`: `jarvo.jarvo_rdzen.hq_rozmowcy`.
+* `hq/plugin/sciezki.py`: `jarvo.jarvo_rdzen.hq_sciezki`.
+* `hq/plugin/wzmianki.py`: `jarvo.jarvo_rdzen.hq_wzmianki`.
+* `hq/plugin/agenci.py`: `jarvo.jarvo_rdzen.hq_agenci`.
+* `hq/plugin/hq_core.py`: `jarvo.jarvo_rdzen.hq_hq_core`.
+* `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
+* `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
+* `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.

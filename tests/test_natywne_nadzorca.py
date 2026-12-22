@@ -1038,6 +1038,7 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
         time.sleep(0.5)
         assert not starty(plik) and stan()["stan"] == "wylaczona" and not stan()["powod"]
         chrome.write_bytes(b"x")
+        assert jk.do_startu(u, env)
         czekaj(lambda: len(starty(plik)) == 1 and stan().get("stan") == "dziala", opis="start po włączeniu")
         assert starty(plik)[0]["argv"][-3:] == ["--korzen", str(u.root), "--zastap"]
         pid = stan()["pid"]

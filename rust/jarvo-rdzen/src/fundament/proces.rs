@@ -65,8 +65,15 @@ impl Drzewo {
         {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
+            let dziecko = cmd.spawn();
+            // Darwin: posix_spawnp gubi ENOTDIR. Dla ścieżki bez wyszukiwania w PATH
+            // zwróć dokładny błąd wpisu jak execve w subprocess.
+            #[cfg(target_os = "macos")]
+            if dziecko.is_err() && std::path::Path::new(cmd.get_program()).is_absolute() {
+                std::fs::metadata(cmd.get_program())?;
+            }
             Ok(Self {
-                dziecko: cmd.spawn()?,
+                dziecko: dziecko?,
                 zakonczone: false,
             })
         }

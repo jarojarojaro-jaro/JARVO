@@ -3,13 +3,15 @@
 use std::path::{Path, PathBuf};
 
 use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz_wiele};
+use jarvo_rdzen::hq_hq_core as hq;
 use jarvo_rdzen::otoczenie::Proces;
 use jarvo_rdzen::scripts_jarvo_link as rdzen;
 use jarvo_rdzen::scripts_jarvo_link::{BladOperacji, Operacje};
 use pyo3::exceptions::PyValueError;
 use pyo3::prelude::*;
-use pyo3::types::{PyAny, PyDict, PyString};
+use pyo3::types::{PyAny, PyDict};
 
+use crate::hq_hq_core;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120); \
@@ -27,86 +29,39 @@ impl BladOperacji for BladWywolania {
     }
 }
 
-/// Ładuje autentyczny moduł sąsiada `hq/plugin/hq_core.py` obok skryptu, jak dawny `scripts/jarvo_link.py`.
-fn zaladuj_core<'py>(py: Python<'py>, sciezka_skryptu: &Path) -> PyResult<Bound<'py, PyAny>> {
-    let here = rodzic_pathlib(sciezka_skryptu);
-    let app = rodzic_pathlib(&here);
-    let sciezka_core = zlacz_wiele(&app, &["hq", "plugin", "hq_core.py"]);
-    let importlib = py.import("importlib.util")?;
-    let spec = importlib
-        .getattr("spec_from_file_location")?
-        .call1(("jarvo_hq_core_link", sciezka_py(py, &sciezka_core)?))?;
-    let core = importlib.getattr("module_from_spec")?.call1((&spec,))?;
-    let nazwa = spec.getattr("name")?;
-    py.import("sys")?.getattr("modules")?.set_item(&nazwa, &core)?;
-    spec.getattr("loader")?.call_method1("exec_module", (&core,))?;
-    Ok(core)
-}
-
-/// Operacje `core` wykonywane w autentycznym module `hq_core` załadowanym obok skryptu.
+/// Osobny stan ścieżek dla każdego importu skryptu, wspólne funkcje natywne panelu.
 struct OperacjePy<'py> {
     py: Python<'py>,
-    core: Py<PyAny>,
+    core: Bound<'py, PyModule>,
 }
 
 impl<'py> Operacje<BladWywolania> for OperacjePy<'py> {
     type Roots = Bound<'py, PyAny>;
 
     fn jarvo_dir(&mut self) -> Result<PathBuf, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        let core = self.core.bind(self.py);
-        let v = core.getattr("JARVO_DIR").map_err(BladWywolania)?;
-        sciezka_z(&v).map_err(BladWywolania)
+        Ok(sciezka_z(&self.core.getattr("JARVO_DIR")?)?)
     }
 
     fn links_file(&mut self) -> Result<PathBuf, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        let core = self.core.bind(self.py);
-        let v = core.getattr("LINKS_FILE").map_err(BladWywolania)?;
-        sciezka_z(&v).map_err(BladWywolania)
+        Ok(sciezka_z(&self.core.getattr("LINKS_FILE")?)?)
     }
 
-    fn roots(&mut self) -> Result<Bound<'py, PyAny>, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        self.core.bind(self.py).call_method0("Roots").map_err(BladWywolania)
+    fn roots(&mut self) -> Result<Self::Roots, BladWywolania> {
+        Ok(self.core.call_method0("Roots")?)
     }
 
-    fn safe_path(&mut self, raw: &str, roots: &Bound<'py, PyAny>) -> Result<Option<PathBuf>, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        let raw_py = PyString::new(self.py, raw);
-        let wynik = self
-            .core
-            .bind(self.py)
-            .call_method1("safe_path", (raw_py, roots))
-            .map_err(BladWywolania)?;
-        if wynik.is_none() {
-            Ok(None)
-        } else {
-            sciezka_z(&wynik).map(Some).map_err(BladWywolania)
-        }
+    fn safe_path(&mut self, raw: &str, roots: &Self::Roots) -> Result<Option<PathBuf>, BladWywolania> {
+        self.py.check_signals()?;
+        let stan = self.core.dict();
+        hq_hq_core::sciezka_podgladu(self.py, raw, roots, Some(&stan)).map_err(BladWywolania)
     }
 
-    fn site_root(&mut self, file: &Path, roots: &Bound<'py, PyAny>) -> Result<PathBuf, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        let file_py = sciezka_py(self.py, file).map_err(BladWywolania)?;
-        let wynik = self
-            .core
-            .bind(self.py)
-            .call_method1("site_root", (file_py, roots))
-            .map_err(BladWywolania)?;
-        sciezka_z(&wynik).map_err(BladWywolania)
+    fn site_root(&mut self, file: &Path, roots: &Self::Roots) -> Result<PathBuf, BladWywolania> {
+        Ok(hq::site_root(file, &hq_hq_core::allowed_do_listy(roots)?))
     }
 
     fn link_for(&mut self, path: &Path, root: &Path, now: f64) -> Result<String, BladWywolania> {
-        self.py.check_signals().map_err(BladWywolania)?;
-        let path_py = sciezka_py(self.py, path).map_err(BladWywolania)?;
-        let root_py = sciezka_py(self.py, root).map_err(BladWywolania)?;
-        let wynik = self
-            .core
-            .bind(self.py)
-            .call_method1("link_for", (path_py, root_py, now))
-            .map_err(BladWywolania)?;
-        wynik.extract::<String>().map_err(BladWywolania)
+        hq_hq_core::token_linku(self.py, path, root, now, hq::LINK_TTL as f64).map_err(BladWywolania)
     }
 }
 
@@ -123,17 +78,16 @@ fn wypisz_py(py: Python<'_>, linia: &str, do_bledu: bool) -> PyResult<()> {
     Ok(())
 }
 
-/// Instancja `scripts/jarvo_link.py` z własnym modułem `core` załadowanym obok skryptu.
+/// Instancja `scripts/jarvo_link.py` ze ścieżkami bieżącego profilu.
 #[pyclass(module = "jarvo.jarvo_rdzen.scripts_jarvo_link", name = "InstancjaLink")]
 struct InstancjaLink {
-    core: Py<PyAny>,
+    core: Py<PyModule>,
 }
 
 #[pymethods]
 impl InstancjaLink {
-    /// Autentyczny moduł `hq/plugin/hq_core.py` tej instancji.
     #[getter]
-    fn core(&self, py: Python<'_>) -> Py<PyAny> {
+    fn core(&self, py: Python<'_>) -> Py<PyModule> {
         self.core.clone_ref(py)
     }
 
@@ -141,11 +95,7 @@ impl InstancjaLink {
     #[pyo3(signature = (env="JARVO_PREVIEW_URL", klucz="url", domyslny="http://127.0.0.1:9120"))]
     fn base_url(&self, py: Python<'_>, env: &str, klucz: &str, domyslny: &str) -> PyResult<String> {
         py.check_signals()?;
-        let mut op = OperacjePy {
-            py,
-            core: self.core.clone_ref(py),
-        };
-        let jarvo_dir = op.jarvo_dir().map_err(|e| e.0)?;
+        let jarvo_dir = sciezka_z(&self.core.bind(py).getattr("JARVO_DIR")?)?;
         py_wynik(py, rdzen::base_url(&Proces, env, klucz, domyslny, &jarvo_dir))
     }
 
@@ -161,7 +111,7 @@ impl InstancjaLink {
         let raw = raw.str()?.to_string_lossy().into_owned();
         let mut op = OperacjePy {
             py,
-            core: self.core.clone_ref(py),
+            core: self.core.bind(py).clone(),
         };
         rdzen::link(&raw, roots, now, &Proces, &mut op).map_err(|e| e.0)
     }
@@ -175,7 +125,7 @@ impl InstancjaLink {
         }
         let mut op = OperacjePy {
             py,
-            core: self.core.clone_ref(py),
+            core: self.core.bind(py).clone(),
         };
         let mut wypisz = |linia: &str, do_bledu: bool| -> Result<(), BladWywolania> {
             wypisz_py(py, linia, do_bledu).map_err(BladWywolania)
@@ -184,11 +134,20 @@ impl InstancjaLink {
     }
 }
 
-/// Tworzy instancję linku ze ścieżki skryptu: ładuje `hq_core.py` z katalogu aplikacji obok skryptu.
+/// Ścieżka wtyczki służy wyłącznie do znalezienia jej sąsiadów.
 #[pyfunction]
 fn instancja(py: Python<'_>, sciezka: &Bound<'_, PyAny>) -> PyResult<InstancjaLink> {
-    let sciezka = sciezka_z(sciezka)?;
-    let core = zaladuj_core(py, &sciezka)?;
+    let app = rodzic_pathlib(&rodzic_pathlib(&sciezka_z(sciezka)?));
+    let plik = zlacz_wiele(&app, &["hq", "plugin", "hq_core.py"]);
+    let core = PyModule::new(py, "jarvo_hq_core_link")?;
+    let stan = core.dict();
+    for (nazwa, wartosc) in py.import("jarvo.jarvo_rdzen.hq_hq_core")?.dict().iter() {
+        if !nazwa.str()?.to_string_lossy().starts_with('_') {
+            stan.set_item(nazwa, wartosc)?;
+        }
+    }
+    stan.set_item("__file__", sciezka_py(py, &plik)?)?;
+    hq_hq_core::powiaz_wtyczke(py, &stan)?;
     Ok(InstancjaLink { core: core.unbind() })
 }
 
