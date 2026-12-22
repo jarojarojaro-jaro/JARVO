@@ -1144,7 +1144,7 @@ test("Oś floty: sąsiednie dni, zasoby, czas trwania", () => {
   T.wymus = "pl";
 });
 test("Oś floty: szukanie bez wielkości liter i polskich znaków, podświetlenie, dzień wyniku, odświeżenie wyników", () => {
-  // ta sama normalizacja co normuj() w hq/plugin/os_floty.py (wektory wspólne z tests/test_os_floty.py)
+  // ta sama normalizacja co normuj() w jarvo-os (wektory wspólne z tests/test_os_floty.py)
   assert.strictEqual(osfNormuj("Żółw ŁÓDŹ Część"), "zolw lodz czesc");
   assert.strictEqual(osfNormuj("e\u0301"), "e");                                 // rozłożony znak też
   eq(osfSlowa("  Żółw  zolw SMS "), ["zolw", "sms"]);
@@ -2364,8 +2364,8 @@ test("aplikacje: wpis „rozmowa” idzie wiadomością do stałej rozmowy agent
   ASYNC.push(M.aplDoRozmowy({ rozmowcy, agent: "jarvo-workout", tekst: "x", wyslij: async () => null }).then((cel) => assert.strictEqual(cel, null)));
 });
 test("aplikacje: każdy typ sekcji z serwera ma komponent (typ akcje rysuje AplAkcje)", () => {
-  const py = fs.readFileSync(path.join(__dirname, "..", "..", "hq", "plugin", "aplikacje_agentow.py"), "utf8");
-  const typy = /TYPY = \(([^)]*)\)/.exec(py)[1].match(/"([a-z_]+)"/g).map((x) => x.slice(1, -1));
+  const rs = fs.readFileSync(path.join(__dirname, "..", "..", "rust", "jarvo-panel", "src", "aplikacje.rs"), "utf8");
+  const typy = /const TYPY: [^=]*= \[([^\]]*)\]/.exec(rs)[1].match(/"([a-z_]+)"/g).map((x) => x.slice(1, -1));
   eq(typy.filter((t) => t !== "akcje" && !M.APL_KOMPONENTY[t]), []);
   eq(Object.keys(M.APL_KOMPONENTY).filter((t) => !typy.includes(t)), []);
 });
