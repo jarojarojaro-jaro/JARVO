@@ -114,6 +114,7 @@ def proba():
             sprawdz(pola[nazwa]['stan'] == 'ok', pola[nazwa])
             print(nazwa, pola[nazwa]['opis'], flush=True)
         sprawdz('3.55.0 w ' in pola['SQLite']['opis'], 'Doctor nie pochodzi z binarki')
+        uruchom(cli, 'wiedza', 'lint', '--strict')
 
     opcje = ['--bez-autostartu'] if sys.platform == 'linux' else []
 
