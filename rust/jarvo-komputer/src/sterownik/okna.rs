@@ -1,3 +1,4 @@
+use super::cele::tekst_bledu_cdp;
 use super::*;
 
 impl Sterownik {
@@ -16,19 +17,22 @@ impl Sterownik {
     }
 
     pub(crate) fn aktywne_okno(&self, wl: Option<&str>) -> Option<u64> {
-        let stan = self.stan();
-        match wl {
-            None => stan.aktywne.filter(|nr| stan.okna.contains_key(nr)),
-            Some(wl) => {
-                let nr = *stan.aktywne_wl.get(wl)?;
-                let okno = stan.okna.get(&nr)?;
-                let d = okno.stan();
-                if d.wlasciciel.as_deref() == Some(wl) {
-                    Some(nr)
-                } else {
-                    None
+        let (nr, okno) = {
+            let stan = self.stan();
+            match wl {
+                None => return stan.aktywne.filter(|nr| stan.okna.contains_key(nr)),
+                Some(wl) => {
+                    let nr = *stan.aktywne_wl.get(wl)?;
+                    (nr, stan.okna.get(&nr).cloned()?)
                 }
             }
+        };
+        let wl = wl?;
+        let d = okno.stan();
+        if d.wlasciciel.as_deref() == Some(wl) {
+            Some(nr)
+        } else {
+            None
         }
     }
 
@@ -36,14 +40,13 @@ impl Sterownik {
         let Some(okno) = self.okno(nr) else {
             return false;
         };
-        let wlasciciel = {
+        let jest_wl = {
             let d = okno.stan();
-            d.wlasciciel.clone()
+            d.wlasciciel.as_deref() == Some(wl)
         };
-        if wlasciciel.as_deref() != Some(wl) {
+        if !jest_wl {
             let inne = self.okna_innych(wl);
-            {
-                let mut stan = self.stan();
+            let przypisano = {
                 let mut d = okno.stan();
                 let warunek = d.wlasciciel.is_none()
                     && d.gotowe
@@ -51,13 +54,17 @@ impl Sterownik {
                     && (d.byly.is_none() || d.byly.as_deref() == Some(wl) || puste_adresy(&d.url))
                     && d.okno_przegl.is_some()
                     && !d.okno_przegl.map(|x| inne.contains(&x)).unwrap_or(false);
-                if !warunek {
-                    return false;
+                if warunek {
+                    d.wlasciciel = Some(wl.to_owned());
+                    d.byly = Some(wl.to_owned());
                 }
-                d.wlasciciel = Some(wl.to_owned());
-                d.byly = Some(wl.to_owned());
-                stan.aktywne_wl.insert(wl.to_owned(), okno.nr);
+                warunek
+            };
+            if !przypisano {
+                return false;
             }
+            let mut stan = self.stan();
+            stan.aktywne_wl.insert(wl.to_owned(), okno.nr);
         }
         self.na_wierzch(&okno);
         true
@@ -140,8 +147,13 @@ impl Sterownik {
     }
 
     pub(crate) fn przypisz(&self, okno: &Okno, wl: &str) {
+        {
+            let mut d = okno.stan();
+            d.wlasciciel = Some(wl.to_owned());
+            d.byly = Some(wl.to_owned());
+        }
         let mut stan = self.stan();
-        przypisz_w_stanie(&mut stan, okno, wl);
+        stan.aktywne_wl.insert(wl.to_owned(), okno.nr);
     }
 
     pub(crate) fn nowa_karta(&self, nowe_okno: bool) -> Wynik<Option<Okno>> {
@@ -156,10 +168,15 @@ impl Sterownik {
         let koniec = czas() + CZAS_NOWEJ_KARTY as f64;
         let mut okno: Option<Okno> = None;
         let mut byla = false;
-        let mut stan = self.stan();
         while czas() < koniec {
-            let nr = cel.as_deref().and_then(|c| stan.po_celu.get(c)).copied();
-            okno = nr.and_then(|n| stan.okna.get(&n)).cloned();
+            okno = {
+                let stan = self.stan();
+                cel.as_deref()
+                    .and_then(|c| stan.po_celu.get(c))
+                    .copied()
+                    .and_then(|n| stan.okna.get(&n))
+                    .cloned()
+            };
             let gotowe = match &okno {
                 Some(o) => {
                     let d = o.stan();
@@ -171,13 +188,13 @@ impl Sterownik {
                 break;
             }
             byla = byla || okno.is_some();
+            let stan = self.stan();
             let (g, _) = self
                 .nowe_okno
                 .wait_timeout(stan, Duration::from_millis(200))
                 .unwrap_or_else(|e| e.into_inner());
-            stan = g;
+            drop(g);
         }
-        drop(stan);
         match okno {
             Some(o) if !przed.contains(&o.nr) => Ok(Some(o)),
             _ => Ok(None),
@@ -200,17 +217,15 @@ impl Sterownik {
 
     pub(crate) fn wybierz_karte(&self, wl: &str) -> Wynik<u64> {
         let inne = self.okna_innych(wl);
-        {
-            let mut stan = self.stan();
-            let mut okna: Vec<Okno> = stan.okna.values().cloned().collect();
-            okna.sort_by_key(|o| o.nr);
+        loop {
+            let okna = self.okna();
             let mut wybor: Option<Okno> = None;
             for o in &okna {
                 let d = o.stan();
-                if d.wlasciciel.as_deref() == Some(wl) {
-                    if wybor.as_ref().map(|w| w.nr < o.nr).unwrap_or(true) {
-                        wybor = Some(o.clone());
-                    }
+                if d.wlasciciel.as_deref() == Some(wl)
+                    && wybor.as_ref().map(|w| w.nr < o.nr).unwrap_or(true)
+                {
+                    wybor = Some(o.clone());
                 }
             }
             if wybor.is_none() {
@@ -247,9 +262,33 @@ impl Sterownik {
                 }
             }
             if let Some(w) = wybor {
-                przypisz_w_stanie(&mut stan, &w, wl);
-                return Ok(w.nr);
+                let przypisano = {
+                    let mut d = w.stan();
+                    if d.wlasciciel.as_deref() == Some(wl) {
+                        d.byly = Some(wl.to_owned());
+                        true
+                    } else if d.wlasciciel.is_none()
+                        && d.gotowe
+                        && d.okno_przegl.is_some()
+                        && !d.okno_przegl.map(|x| inne.contains(&x)).unwrap_or(false)
+                        && (d.byly.as_deref() == Some(wl)
+                            || (puste_adresy(&d.url) && !d.dialog.as_ref().map(prawda).unwrap_or(false)))
+                    {
+                        d.wlasciciel = Some(wl.to_owned());
+                        d.byly = Some(wl.to_owned());
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if przypisano {
+                    let mut stan = self.stan();
+                    stan.aktywne_wl.insert(wl.to_owned(), w.nr);
+                    return Ok(w.nr);
+                }
+                continue;
             }
+            break;
         }
         let okno = self.nowa_karta(true)?;
         let Some(okno) = okno else {
@@ -264,40 +303,41 @@ impl Sterownik {
 
     pub(crate) fn zwolnij_okna(&self, wl: &str) {
         let teraz = czas();
-        let zamknij: Vec<Okno>;
+        let okna = self.okna();
+        for o in &okna {
+            let mut d = o.stan();
+            if d.wlasciciel.as_deref() == Some(wl) {
+                d.wlasciciel = None;
+                d.zwolniona = teraz;
+            }
+        }
         {
             let mut stan = self.stan();
-            let mut okna: Vec<Okno> = stan.okna.values().cloned().collect();
-            okna.sort_by_key(|o| o.nr);
-            for o in &okna {
-                let mut d = o.stan();
-                if d.wlasciciel.as_deref() == Some(wl) {
-                    d.wlasciciel = None;
-                    d.zwolniona = teraz;
-                }
-            }
             stan.aktywne_wl.remove(wl);
-            let mut po_zadaniach: Vec<(f64, u64, Okno)> = Vec::new();
-            for o in &okna {
-                let d = o.stan();
-                if d.wlasciciel.is_none() && d.byly.is_some() {
-                    po_zadaniach.push((d.zwolniona, o.nr, o.clone()));
-                }
-            }
-            po_zadaniach.sort_by(|a, b| {
-                a.0.partial_cmp(&b.0)
-                    .unwrap_or(std::cmp::Ordering::Equal)
-                    .then(a.1.cmp(&b.1))
-            });
-            let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH as usize);
-            let maks_zamkniec = stan.okna.len().saturating_sub(1);
-            zamknij = po_zadaniach
-                .into_iter()
-                .take(bierz)
-                .take(maks_zamkniec)
-                .map(|(_, _, o)| o)
-                .collect();
         }
+        let mut po_zadaniach: Vec<(f64, u64, Okno)> = Vec::new();
+        for o in &okna {
+            let d = o.stan();
+            if d.wlasciciel.is_none() && d.byly.is_some() {
+                po_zadaniach.push((d.zwolniona, o.nr, o.clone()));
+            }
+        }
+        po_zadaniach.sort_by(|a, b| {
+            a.0.partial_cmp(&b.0)
+                .unwrap_or(std::cmp::Ordering::Equal)
+                .then(a.1.cmp(&b.1))
+        });
+        let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH as usize);
+        let maks_zamkniec = {
+            let stan = self.stan();
+            stan.okna.len().saturating_sub(1)
+        };
+        let zamknij: Vec<Okno> = po_zadaniach
+            .into_iter()
+            .take(bierz)
+            .take(maks_zamkniec)
+            .map(|(_, _, o)| o)
+            .collect();
         for o in zamknij {
             let _ = self.cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0);
         }
@@ -383,12 +423,20 @@ impl Sterownik {
             if let Some(wl) = wl {
                 self.przypisz(&okno, wl);
             }
-            let _ = self.cdp_czas(
-                &okno.sesja,
+            match self.b.wyslij(
                 "Page.navigate",
                 json!({"url": &url}),
-                CZAS_NAWIGACJI as f64,
-            );
+                sesja_wartosc(Some(okno.sesja.as_str())),
+                Some(CZAS_NAWIGACJI as f64),
+                &mut || Ok(()),
+            ) {
+                Ok(_) => {}
+                Err(e) => self.log(format!(
+                    "sterownik: nowa karta {}: {}",
+                    okno.nr,
+                    przyciety(&tekst_bledu_cdp(&e), 120)
+                )),
+            }
             {
                 let mut stan = self.stan();
                 stan.aktywne = Some(okno.nr);
@@ -442,20 +490,14 @@ impl Sterownik {
             self.cdp("", "Target.createTarget", json!({"url": "about:blank"}))?;
         } else {
             let wl_s = wl.unwrap();
-            stare = {
-                let stan = self.stan();
-                let mut v: Vec<Okno> = stan
-                    .okna
-                    .values()
-                    .filter(|o| {
-                        let d = o.stan();
-                        d.wlasciciel.as_deref() == Some(wl_s)
-                    })
-                    .cloned()
-                    .collect();
-                v.sort_by_key(|o| o.nr);
-                v
-            };
+            stare = self
+                .okna()
+                .into_iter()
+                .filter(|o| {
+                    let d = o.stan();
+                    d.wlasciciel.as_deref() == Some(wl_s)
+                })
+                .collect();
             let nowa = self.nowa_karta(true)?;
             if let Some(nowa) = nowa {
                 self.przypisz(&nowa, wl_s);
@@ -508,46 +550,64 @@ impl Sterownik {
         })();
         match wynik {
             Ok(w) => {
-                let wart = w
-                    .get("result")
-                    .and_then(|r| r.get("value"))
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                let (tytul_w, url_w) = if !prawda(&wart) {
-                    (Value::String(String::new()), Value::String(String::new()))
-                } else if let Some(arr) = wart.as_array() {
-                    if arr.len() != 2 {
+                let wart = w.get("result").and_then(|r| r.get("value"));
+                let (tytul_w, url_w): (Option<String>, Option<String>) = match wart {
+                    None => (None, None),
+                    Some(v) if !prawda(v) => (None, None),
+                    Some(Value::Array(a)) if a.len() == 2 => {
+                        let tytul = if prawda(&a[0]) {
+                            Some(tekst_py(Some(&a[0])))
+                        } else {
+                            None
+                        };
+                        let url = if prawda(&a[1]) {
+                            Some(tekst_py(Some(&a[1])))
+                        } else {
+                            None
+                        };
+                        (tytul, url)
+                    }
+                    Some(Value::String(s)) => {
+                        let mut znaki = s.chars();
+                        let Some(pierwszy) = znaki.next() else {
+                            let mut d = okno.stan();
+                            d.swiaty.clear();
+                            return;
+                        };
+                        let Some(drugi) = znaki.next() else {
+                            let mut d = okno.stan();
+                            d.swiaty.clear();
+                            return;
+                        };
+                        if znaki.next().is_some() {
+                            let mut d = okno.stan();
+                            d.swiaty.clear();
+                            return;
+                        }
+                        (Some(pierwszy.to_string()), Some(drugi.to_string()))
+                    }
+                    Some(Value::Object(o)) if o.len() == 2 => {
+                        let mut it = o.keys();
+                        let k1 = it.next().map(|s| s.to_string());
+                        let k2 = it.next().map(|s| s.to_string());
+                        (
+                            k1.filter(|s| !s.is_empty()),
+                            k2.filter(|s| !s.is_empty()),
+                        )
+                    }
+                    _ => {
                         let mut d = okno.stan();
                         d.swiaty.clear();
                         return;
                     }
-                    (arr[0].clone(), arr[1].clone())
-                } else if let Some(s) = wart.as_str() {
-                    let znaki: Vec<char> = s.chars().collect();
-                    if znaki.len() != 2 {
-                        let mut d = okno.stan();
-                        d.swiaty.clear();
-                        return;
-                    }
-                    (Value::String(znaki[0].to_string()), Value::String(znaki[1].to_string()))
-                } else {
-                    let mut d = okno.stan();
-                    d.swiaty.clear();
-                    return;
                 };
                 let mut d = okno.stan();
-                let stary_tytul = d.tytul.clone();
-                let stary_url = d.url.clone();
-                d.tytul = if prawda(&tytul_w) {
-                    tekst_py(Some(&tytul_w))
-                } else {
-                    stary_tytul
-                };
-                d.url = if prawda(&url_w) {
-                    tekst_py(Some(&url_w))
-                } else {
-                    stary_url
-                };
+                if let Some(t) = tytul_w {
+                    d.tytul = t;
+                }
+                if let Some(u) = url_w {
+                    d.url = u;
+                }
             }
             Err(_) => {
                 let mut d = okno.stan();
@@ -563,12 +623,12 @@ impl Sterownik {
         let aktywne = self.aktywne_okno(wl);
         let mut okna: Vec<Value> = Vec::new();
         for o in self.okna() {
-            let wlasciciel = {
-                let d = o.stan();
-                d.wlasciciel.clone()
-            };
             if let Some(wl) = wl {
-                if wlasciciel.as_deref() != Some(wl) {
+                let pasuje = {
+                    let d = o.stan();
+                    d.wlasciciel.as_deref() == Some(wl)
+                };
+                if !pasuje {
                     continue;
                 }
             }
@@ -603,14 +663,17 @@ impl Sterownik {
     }
 
     pub(crate) fn list_apps(&self, _args: &Value, wl: Option<&str>) -> Wynik<Value> {
-        let ile = self
-            .okna()
-            .into_iter()
-            .filter(|o| {
-                let d = o.stan();
-                wl.is_none() || d.wlasciciel.as_deref() == wl
-            })
-            .count();
+        let ile = if wl.is_none() {
+            self.okna().len()
+        } else {
+            self.okna()
+                .into_iter()
+                .filter(|o| {
+                    let d = o.stan();
+                    d.wlasciciel.as_deref() == wl
+                })
+                .count()
+        };
         Ok(wynik(
             APLIKACJA,
             json!({

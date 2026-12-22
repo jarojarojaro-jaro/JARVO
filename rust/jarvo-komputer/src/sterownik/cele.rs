@@ -4,7 +4,7 @@ use base64::Engine as _;
 
 static WZOR_CHROME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"Chrome/([\d.]+)").unwrap());
 
-fn tekst_bledu_cdp(e: &BladCdp) -> String {
+pub(crate) fn tekst_bledu_cdp(e: &BladCdp) -> String {
     match e {
         BladCdp::Blad { tekst, .. } | BladCdp::KoniecPrzegladarki { tekst, .. } | BladCdp::KoniecCelu { tekst, .. } => {
             tekst.clone()
@@ -31,6 +31,13 @@ fn maszyna_arch() -> String {
 fn bez_domeny_testowej(url: &str) -> &str {
     match DOMENA_TESTOWA.find(url) {
         Some(m) => &url[m.end()..],
+        None => url,
+    }
+}
+
+fn bez_zapytania(url: &str) -> &str {
+    match url.find(|c| c == '?' || c == '#') {
+        Some(i) => &url[..i],
         None => url,
     }
 }
@@ -80,18 +87,18 @@ impl Sterownik {
     }
 
     pub(crate) fn ua_bez_headless(&self) -> Value {
-        let (ua_b, produkt) = {
+        let (ua, produkt) = {
             let stan = self.stan();
             (stan.ua.clone().unwrap_or_default(), stan.produkt.clone())
         };
+        self.ua_bez_headless_z(&ua, &produkt)
+    }
+
+    fn ua_bez_headless_z(&self, ua_b: &str, produkt: &str) -> Value {
         let ua = ua_b.replace("HeadlessChrome", "Chrome");
-        let zrodlo = if produkt.is_empty() {
-            ua.clone()
-        } else {
-            produkt.clone()
-        };
+        let zrodlo = if produkt.is_empty() { ua.as_str() } else { produkt };
         let pelna = WZOR_CHROME
-            .captures(&zrodlo)
+            .captures(zrodlo)
             .and_then(|c| c.get(1))
             .map(|m| m.as_str().to_owned())
             .unwrap_or_else(|| "0.0.0.0".to_owned());
@@ -145,9 +152,9 @@ impl Sterownik {
             let stan = self.stan();
             (stan.ua.clone().unwrap_or_default(), stan.produkt.clone())
         };
-        let ma_headless = format!("{produkt} {ua}").contains("HeadlessChrome");
+        let ma_headless = produkt.contains("HeadlessChrome") || ua.contains("HeadlessChrome");
         if matches!(typ, Some("page") | Some("iframe")) && (self.w_tle || ma_headless) {
-            polecenia.push(("Emulation.setUserAgentOverride", self.ua_bez_headless()));
+            polecenia.push(("Emulation.setUserAgentOverride", self.ua_bez_headless_z(&ua, &produkt)));
         }
         polecenia.push(("Runtime.runIfWaitingForDebugger", json!({})));
         let sesja_val = Some(Value::String(sesja.to_owned()));
@@ -184,11 +191,11 @@ impl Sterownik {
             return;
         };
         {
+            let mut d = okno.stan();
+            d.gotowe = true;
+        }
+        {
             let _stan = self.stan();
-            {
-                let mut d = okno.stan();
-                d.gotowe = true;
-            }
             self.nowe_okno.notify_all();
         }
         let url = {
@@ -207,19 +214,20 @@ impl Sterownik {
             let s = p.get("sessionId").and_then(Value::as_str);
             self.odlaczony(s);
         } else if metoda == "Target.targetInfoChanged" {
-            let info = p.get("targetInfo").cloned().unwrap_or_else(|| json!({}));
-            let url = tekst_lub_pusty(info.get("url"));
+            let info = p.get("targetInfo").filter(|v| prawda(*v));
+            let url = tekst_lub_pusty(info.and_then(|i| i.get("url")));
+            let tytul = tekst_lub_pusty(info.and_then(|i| i.get("title")));
             let okno = {
                 let stan = self.stan();
                 let nr = info
-                    .get("targetId")
+                    .and_then(|i| i.get("targetId"))
                     .map(|v| tekst_py(Some(v)))
                     .and_then(|t| stan.po_celu.get(&t).copied());
                 nr.and_then(|n| stan.okna.get(&n).cloned())
             };
             if let Some(okno) = &okno {
                 let mut d = okno.stan();
-                d.tytul = tekst_lub_pusty(info.get("title"));
+                d.tytul = tytul;
                 d.url = url.clone();
             }
             if let Some(okno) = okno {
@@ -287,7 +295,8 @@ impl Sterownik {
                     {
                         let mut d = okno.stan();
                         if let (Some(s), Some(r)) = (sesja, ramka) {
-                            d.swiaty.remove(&(s.to_owned(), r.to_owned()));
+                            d.swiaty
+                                .retain(|(ss, rr), _| !(ss.as_str() == s && rr.as_str() == r));
                         }
                         if Some(okno.sesja.as_str()) == sesja && !ma_rodzica {
                             d.pasek = None;
@@ -322,10 +331,10 @@ impl Sterownik {
                 st.zadanie_fetch(&p_kopia, sesja_kopia.as_deref());
             });
         } else if metoda == "Network.requestWillBeSent" {
-            if matches!(
-                p.get("type").and_then(Value::as_str),
-                Some("Fetch" | "XHR" | "Document")
-            ) {
+            if p.get("type")
+                .and_then(Value::as_str)
+                .is_some_and(|t| TYPY_SIECI.contains(&t))
+            {
                 if let Some(okno) = self.okno_sesji(sesja) {
                     let mut d = okno.stan();
                     if d.siec.len() > 500 {
@@ -339,8 +348,8 @@ impl Sterownik {
                 }
             }
         } else if metoda == "Network.loadingFinished" || metoda == "Network.loadingFailed" {
+            let id = tekst_py(p.get("requestId"));
             if let Some(okno) = self.okno_sesji(sesja) {
-                let id = tekst_py(p.get("requestId"));
                 let mut d = okno.stan();
                 d.siec.remove(&id);
             }
@@ -377,68 +386,80 @@ impl Sterownik {
     }
 
     pub(crate) fn dolaczony(&self, p: &Value, rodzic: Option<&str>) {
-        let info = p.get("targetInfo").cloned().unwrap_or_else(|| json!({}));
-        let typ = info.get("type").and_then(Value::as_str).map(str::to_owned);
+        let info = p.get("targetInfo").filter(|v| prawda(*v));
+        let typ = info.and_then(|i| i.get("type")).and_then(Value::as_str);
         let sesja = match p.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             Some(s) => s.to_owned(),
             None => return,
         };
-        if typ.as_deref() == Some("page") && rodzic.is_none() {
-            let url = tekst_lub_pusty(info.get("url"));
+        if typ == Some("page") && rodzic.is_none() {
+            let url = tekst_lub_pusty(info.and_then(|i| i.get("url")));
             if url.starts_with("devtools:") || url.starts_with("chrome-extension:") {
                 return;
             }
-            let target_id = tekst_py(info.get("targetId"));
-            let tytul = tekst_lub_pusty(info.get("title"));
-            let opener_id = tekst_lub_pusty(info.get("openerId"));
+            let target_id = tekst_py(info.and_then(|i| i.get("targetId")));
+            let tytul = tekst_lub_pusty(info.and_then(|i| i.get("title")));
+            let opener_id = tekst_lub_pusty(info.and_then(|i| i.get("openerId")));
+            let otwierajaca = {
+                let stan = self.stan();
+                stan.po_celu
+                    .get(&opener_id)
+                    .and_then(|n| stan.okna.get(n))
+                    .cloned()
+            };
+            let wl_otwierajacej = match otwierajaca {
+                Some(otw) => {
+                    let d = otw.stan();
+                    d.wlasciciel.clone()
+                }
+                None => None,
+            };
+            let mut okno = Okno::nowy(0, target_id.clone(), sesja.clone());
             {
-                let mut stan = self.stan();
-                stan.nr += 1;
-                let nr = stan.nr;
-                let okno = Okno::nowy(nr, target_id.clone(), sesja.clone());
-                {
-                    let mut d = okno.stan();
-                    d.tytul = tytul;
-                    d.url = url;
+                let mut d = okno.stan();
+                d.tytul = tytul;
+                d.url = url;
+                if let Some(wl) = wl_otwierajacej.as_deref() {
+                    d.wlasciciel = Some(wl.to_owned());
+                    d.byly = Some(wl.to_owned());
                 }
-                stan.okna.insert(nr, okno.clone());
-                stan.po_celu.insert(target_id, nr);
-                stan.aktywne = Some(nr);
-                let otwierajaca = stan.po_celu.get(&opener_id).and_then(|n| stan.okna.get(n)).cloned();
-                if let Some(otw) = otwierajaca {
-                    let wl = {
-                        let d = otw.stan();
-                        d.wlasciciel.clone()
-                    };
-                    if let Some(wl) = wl {
-                        przypisz_w_stanie(&mut stan, &okno, &wl);
-                    }
-                }
-                self.nowe_okno.notify_all();
             }
-        } else if typ.as_deref() == Some("iframe") {
+            let mut stan = self.stan();
+            stan.nr += 1;
+            okno.nr = stan.nr;
+            let nr = okno.nr;
+            stan.okna.insert(nr, okno.clone());
+            stan.po_celu.insert(target_id, nr);
+            stan.aktywne = Some(nr);
+            if let Some(wl) = wl_otwierajacej {
+                stan.aktywne_wl.insert(wl, nr);
+            }
+            self.nowe_okno.notify_all();
+        } else if typ == Some("iframe") {
             let rodzic_str = rodzic.unwrap_or("");
             let rodzic_opt = if rodzic_str.is_empty() { None } else { Some(rodzic_str) };
-            let mut stan = self.stan();
-            let okno = Self::okno_sesji_w_stanie(&stan, rodzic_opt);
+            let okno = {
+                let stan = self.stan();
+                Self::okno_sesji_w_stanie(&stan, rodzic_opt)
+            };
             if let Some(okno) = okno {
-                let target_id = tekst_py(info.get("targetId"));
+                let target_id = tekst_py(info.and_then(|i| i.get("targetId")));
                 {
                     let mut d = okno.stan();
                     d.ramki.insert(target_id.clone(), sesja.clone());
                 }
+                let mut stan = self.stan();
                 stan.sesje_ramek
                     .insert(sesja.clone(), (okno.nr, target_id, rodzic_str.to_owned()));
             }
-        } else if typ.as_deref() != Some("page") {
-            let s = sesja.clone();
-            self.uruchom_w_tle(move |st| st.pusc(&s));
+        } else if typ != Some("page") {
+            self.uruchom_w_tle(move |st| st.pusc(&sesja));
             return;
         }
-        let s = sesja;
+        let info_kopia = info.cloned().unwrap_or_else(|| json!({}));
         let rodzic_kopia = rodzic.map(str::to_owned);
         self.uruchom_w_tle(move |st| {
-            st.przygotuj_cel(&s, &info, rodzic_kopia.as_deref());
+            st.przygotuj_cel(&sesja, &info_kopia, rodzic_kopia.as_deref());
         });
     }
 
@@ -457,9 +478,14 @@ impl Sterownik {
             ile = d.padniecia.len();
         }
         if ile > PODNIESIENIA as usize {
+            let url = {
+                let d = okno.stan();
+                d.url.clone()
+            };
             self.log(format!(
-                "sterownik: karta {} padła {ile} razy w minutę, zostawiam ją",
-                okno.nr
+                "sterownik: karta {} padła {ile} razy w minutę, zostawiam ją (adres: {})",
+                okno.nr,
+                przyciety(&url, 120)
             ));
             return;
         }
@@ -468,7 +494,20 @@ impl Sterownik {
             okno.nr, PODNIESIENIA
         ));
         std::thread::sleep(Duration::from_secs_f64(0.5));
-        let _ = self.cdp_czas(&okno.sesja, "Page.reload", json!({}), 20.0);
+        let mut bez = || -> std::io::Result<()> { Ok(()) };
+        if let Err(e) = self.b.wyslij(
+            "Page.reload",
+            json!({}),
+            sesja_wartosc(Some(okno.sesja.as_str())),
+            Some(20.0),
+            &mut bez,
+        ) {
+            self.log(format!(
+                "sterownik: ponowne wczytanie karty {}: {}",
+                okno.nr,
+                przyciety(&tekst_bledu_cdp(&e), 120)
+            ));
+        }
     }
 
     pub(crate) fn pusc(&self, sesja: &str) {
@@ -479,70 +518,98 @@ impl Sterownik {
         let Some(sesja) = sesja else {
             return;
         };
-        let mut stan = self.stan();
-        if stan.sesje_ramek.contains_key(sesja) {
-            let mut odchodza: Vec<String> = vec![sesja.to_owned()];
-            while let Some(s) = odchodza.pop() {
-                if let Some((nr, ramka, _)) = stan.sesje_ramek.remove(&s) {
-                    if let Some(okno) = stan.okna.get(&nr) {
-                        let mut d = okno.stan();
-                        d.ramki.shift_remove(&ramka);
+        let iframe: Option<Vec<(Okno, String)>> = {
+            let mut stan = self.stan();
+            if stan.sesje_ramek.contains_key(sesja) {
+                let mut odchodza: Vec<String> = vec![sesja.to_owned()];
+                let mut usun: Vec<(Okno, String)> = Vec::new();
+                while let Some(s) = odchodza.pop() {
+                    if let Some((nr, ramka, _)) = stan.sesje_ramek.remove(&s) {
+                        if let Some(okno) = stan.okna.get(&nr) {
+                            usun.push((okno.clone(), ramka));
+                        }
+                        let nowe: Vec<String> = stan
+                            .sesje_ramek
+                            .iter()
+                            .filter(|(_, (_, _, rodzic))| rodzic.as_str() == s.as_str())
+                            .map(|(d, _)| d.clone())
+                            .collect();
+                        odchodza.extend(nowe);
                     }
-                    let nowe: Vec<String> = stan
-                        .sesje_ramek
-                        .iter()
-                        .filter(|(_, (_, _, rodzic))| rodzic.as_str() == s.as_str())
-                        .map(|(d, _)| d.clone())
-                        .collect();
-                    odchodza.extend(nowe);
                 }
+                Some(usun)
+            } else {
+                None
+            }
+        };
+        if let Some(usun) = iframe {
+            for (okno, ramka) in usun {
+                let mut d = okno.stan();
+                d.ramki.shift_remove(&ramka);
             }
             return;
         }
-        let do_usuniecia: Vec<u64> = stan
-            .okna
-            .iter()
-            .filter(|(_, okno)| okno.sesja.as_str() == sesja)
-            .map(|(nr, _)| *nr)
-            .collect();
-        for nr in do_usuniecia {
-            let Some(okno) = stan.okna.remove(&nr) else {
-                continue;
-            };
-            stan.po_celu.remove(&okno.target_id);
-            let sesje_do_usuniecia: Vec<String> = stan
-                .sesje_ramek
+        let usuniete: Vec<Okno> = {
+            let mut stan = self.stan();
+            let do_usuniecia: Vec<u64> = stan
+                .okna
                 .iter()
-                .filter(|(_, (n, _, _))| *n == nr)
-                .map(|(s, _)| s.clone())
+                .filter(|(_, okno)| okno.sesja.as_str() == sesja)
+                .map(|(nr, _)| *nr)
                 .collect();
-            for s in sesje_do_usuniecia {
-                stan.sesje_ramek.remove(&s);
+            let mut usuniete: Vec<Okno> = Vec::new();
+            for nr in do_usuniecia {
+                let Some(okno) = stan.okna.remove(&nr) else {
+                    continue;
+                };
+                stan.po_celu.remove(&okno.target_id);
+                let sesje_do_usuniecia: Vec<String> = stan
+                    .sesje_ramek
+                    .iter()
+                    .filter(|(_, (n, _, _))| *n == nr)
+                    .map(|(s, _)| s.clone())
+                    .collect();
+                for s in sesje_do_usuniecia {
+                    stan.sesje_ramek.remove(&s);
+                }
+                if stan.aktywne == Some(nr) {
+                    stan.aktywne = stan.okna.keys().copied().max();
+                }
+                usuniete.push(okno);
             }
-            if stan.aktywne == Some(nr) {
-                let nowe_aktywne = stan.okna.keys().copied().max();
-                stan.aktywne = nowe_aktywne;
-            }
+            usuniete
+        };
+        for okno in &usuniete {
             let wl = {
                 let d = okno.stan();
                 d.wlasciciel.clone()
             };
-            if let Some(wl) = wl {
-                if stan.aktywne_wl.get(&wl) == Some(&nr) {
-                    let zostaja: Vec<u64> = stan
-                        .okna
-                        .values()
-                        .filter(|o| {
-                            let d = o.stan();
-                            d.wlasciciel.as_deref() == Some(wl.as_str())
-                        })
-                        .map(|o| o.nr)
-                        .collect();
-                    if let Some(max) = zostaja.into_iter().max() {
-                        stan.aktywne_wl.insert(wl, max);
-                    } else {
-                        stan.aktywne_wl.remove(&wl);
-                    }
+            let Some(wl) = wl else {
+                continue;
+            };
+            let pasuje = {
+                let stan = self.stan();
+                stan.aktywne_wl.get(&wl) == Some(&okno.nr)
+            };
+            if !pasuje {
+                continue;
+            }
+            let zostaja: Vec<u64> = self
+                .okna()
+                .into_iter()
+                .filter(|o| {
+                    let d = o.stan();
+                    d.wlasciciel.as_deref() == Some(wl.as_str())
+                })
+                .map(|o| o.nr)
+                .collect();
+            let mut stan = self.stan();
+            match zostaja.into_iter().max() {
+                Some(nr) => {
+                    stan.aktywne_wl.insert(wl, nr);
+                }
+                None => {
+                    stan.aktywne_wl.remove(&wl);
                 }
             }
         }
@@ -592,6 +659,24 @@ impl Sterownik {
         }
     }
 
+    fn wyslij_fetch(&self, sesja: Option<&str>, metoda: &str, params: Value) -> Result<Value, BladCdp> {
+        let mut bez = || -> std::io::Result<()> { Ok(()) };
+        self.b
+            .wyslij(metoda, params, sesja_wartosc(sesja), None, &mut bez)
+    }
+
+    fn wyslij_fetch_z_logiem(&self, sesja: Option<&str>, metoda: &str, params: Value, url: &str) {
+        match self.wyslij_fetch(sesja, metoda, params) {
+            Ok(_) => {}
+            Err(BladCdp::KoniecPrzegladarki { .. }) | Err(BladCdp::KoniecCelu { .. }) => {}
+            Err(e) => self.log(format!(
+                "sterownik: żądanie {}: {}",
+                przyciety(bez_zapytania(url), 120),
+                przyciety(&tekst_bledu_cdp(&e), 120)
+            )),
+        }
+    }
+
     pub(crate) fn zadanie_fetch(&self, p: &Value, sesja: Option<&str>) {
         let ident = p.get("requestId").cloned().unwrap_or(Value::Null);
         let url = p
@@ -600,15 +685,20 @@ impl Sterownik {
             .and_then(|m| m.get("url"))
             .map(|v| tekst_lub_pusty(Some(v)))
             .unwrap_or_default();
-        if url.to_lowercase().starts_with("file:") {
+        if url
+            .as_bytes()
+            .get(..5)
+            .is_some_and(|poczatek| poczatek.eq_ignore_ascii_case(b"file:"))
+        {
             {
                 let mut stan = self.stan();
                 zwieksz_statystyke_w(&mut stan, "nawigacje_zablokowane");
             }
-            let _ = self.cdp(
-                sesja.unwrap_or(""),
+            self.wyslij_fetch_z_logiem(
+                sesja,
                 "Fetch.failRequest",
                 json!({"requestId": &ident, "errorReason": "BlockedByClient"}),
+                &url,
             );
             return;
         }
@@ -619,8 +709,8 @@ impl Sterownik {
                     naglowki_json.push(json!({"name": k, "value": v}));
                 }
                 let body = base64::engine::general_purpose::STANDARD.encode(&tresc);
-                let _ = self.cdp(
-                    sesja.unwrap_or(""),
+                self.wyslij_fetch_z_logiem(
+                    sesja,
                     "Fetch.fulfillRequest",
                     json!({
                         "requestId": &ident,
@@ -628,23 +718,22 @@ impl Sterownik {
                         "body": body,
                         "responseHeaders": naglowki_json
                     }),
+                    &url,
                 );
             }
             return;
         }
-        let _ = self.cdp(
-            sesja.unwrap_or(""),
+        self.wyslij_fetch_z_logiem(
+            sesja,
             "Fetch.continueRequest",
             json!({"requestId": &ident}),
+            &url,
         );
     }
 
     pub(crate) fn plik_testowy(&self, url: &str) -> Option<(i64, Vec<(String, String)>, Vec<u8>)> {
         let bez = bez_domeny_testowej(url);
-        let bez = match bez.find(|c| c == '?' || c == '#') {
-            Some(i) => &bez[..i],
-            None => bez,
-        };
+        let bez = bez_zapytania(bez);
         let mut sciezka = if bez.is_empty() {
             "index.html".to_owned()
         } else {
