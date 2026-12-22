@@ -230,7 +230,7 @@ def zbuduj_dane(wyjscie: Path) -> None:
         tmp, rozmowy, tury=645, kroki_na_ture=15, innych_sesji=8)
     extra_ids = []
     oryg = rozmowy.nowe_id
-    licznik = [0]
+    licznik = [100000]
 
     def det_id(prefiks: str, _ts=None):
         licznik[0] += 1
@@ -244,6 +244,11 @@ def zbuduj_dane(wyjscie: Path) -> None:
         rozmowy.nowe_id = oryg
         db.zamknij()
     shutil.move(str(dom), str(wyjscie))
+    # Hermes 1.0.8 czyta schemat 35; starszy licznik z pomiar_osi wywołałby migracje na pełnym schemacie.
+    conn = sqlite3.connect(wyjscie / "profiles" / "jarvo" / "state.db")
+    conn.execute("UPDATE schema_version SET version = 35")
+    conn.commit()
+    conn.close()
     _kanban(wyjscie / "kanban.db")
     _raporty(wyjscie / "jarvo" / "state" / "raporty.db")
     _skarbiec(wyjscie / "jarvo" / "knowledge")
