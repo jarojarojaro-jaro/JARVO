@@ -218,7 +218,7 @@ pub static REMOTION_PKGS: LazyLock<Vec<String>> = LazyLock::new(|| {
     ]
 });
 pub const PUPPETEER: &str = "puppeteer@24.43.1";
-pub const HTML_LIBS: &[&str] = &["three@0.187.0", "gsap@3.15.0", "p5@2.3.4"];
+pub const HTML_LIBS: &[&str] = &["three@0.188.0", "gsap@3.15.0", "p5@2.3.4"];
 
 pub static JARVO_JS: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "jarvo-js"));
 pub const JARVO_JS_PLIKI: &[&str] = &[
