@@ -319,6 +319,9 @@ def wytrzymalosc(korzen: Path, wyniki: Path, czas_s: float, klienci: int, rozmow
             k.join(timeout=5)
         wynik["wyslane"] = wyslane
         wynik["blad_workerow"] = blad_workera
+        bez_przebiegu = [w["klucz"] for w in wyslane if not w.get("przebieg")]
+        if bez_przebiegu:
+            wynik["problemy"].append(f"wiadomości bez przebiegu: {len(bez_przebiegu)} ({bez_przebiegu[:5]})")
         # poczekaj na dokończenie wszystkich przebiegów
         koniec_drain = time.monotonic() + 180
         for wpis in wyslane:
