@@ -20,6 +20,11 @@ on:
       - "scripts/rdzen.py"
       - ".github/workflows/rdzen.yml"
   workflow_dispatch:
+    inputs:
+      macos_osobno:
+        description: "macOS zbudowany poza GitHubem (własny Mac): bez maszyn macOS i bez publikacji, wydanie składa właściciel"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -39,6 +44,7 @@ jobs:
     outputs:
       tag: ${{ steps.skrot.outputs.tag }}
       budowa: ${{ steps.skrot.outputs.budowa }}
+      maszyny: ${{ steps.maszyny.outputs.lista }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -60,6 +66,15 @@ jobs:
             gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes
           fi
           echo "budowa=1" >> "$GITHUB_OUTPUT"
+      - id: maszyny
+        run: |
+          lista='[{"platforma":"linux-x64","os":"ubuntu-24.04","cel":"x86_64-unknown-linux-gnu"},
+            {"platforma":"linux-arm64","os":"ubuntu-24.04-arm","cel":"aarch64-unknown-linux-gnu"},
+            {"platforma":"macos-arm64","os":"macos-15","cel":"aarch64-apple-darwin"},
+            {"platforma":"windows-x64","os":"windows-2025","cel":"x86_64-pc-windows-msvc"},
+            {"platforma":"windows-arm64","os":"windows-11-arm","cel":"aarch64-pc-windows-msvc"}]'
+          if [ "${{ inputs.macos_osobno }}" = true ]; then lista="$(jq '[.[] | select(.platforma != "macos-arm64")]' <<< "$lista")"; fi
+          echo "lista=$(jq -c . <<< "$lista")" >> "$GITHUB_OUTPUT"
 
   testy:
     name: testy ${{ matrix.os }}
@@ -68,7 +83,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-2025, windows-11-arm]
+        include: ${{ fromJSON(needs.wydanie.outputs.maszyny) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     defaults:
@@ -92,12 +107,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { platforma: linux-x64, os: ubuntu-24.04, cel: x86_64-unknown-linux-gnu }
-          - { platforma: linux-arm64, os: ubuntu-24.04-arm, cel: aarch64-unknown-linux-gnu }
-          - { platforma: macos-arm64, os: macos-15, cel: aarch64-apple-darwin }
-          - { platforma: windows-x64, os: windows-2025, cel: x86_64-pc-windows-msvc }
-          - { platforma: windows-arm64, os: windows-11-arm, cel: aarch64-pc-windows-msvc }
+        include: ${{ fromJSON(needs.wydanie.outputs.maszyny) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     env:
@@ -161,7 +171,7 @@ jobs:
   publikuj:
     name: Wydanie z sumami
     needs: [wydanie, testy, buduj]
-    if: needs.wydanie.outputs.budowa == '1'
+    if: needs.wydanie.outputs.budowa == '1' && !inputs.macos_osobno
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
