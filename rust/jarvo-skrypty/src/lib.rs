@@ -1,8 +1,6 @@
 //! Polecenia floty uruchamiane w procesie `jarvo`, bez ładowania interpretera.
 
 pub mod evalslib;
-mod evals_wyniki;
-mod run_evals;
 
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {
@@ -118,6 +116,7 @@ skrypty!(
     node_floty,
     evals_wyniki => "evals-wyniki",
     run_evals => "run-evals",
+    ostrozna,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.
