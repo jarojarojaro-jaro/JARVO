@@ -615,7 +615,7 @@ fn zamek_pamieci(plik: &Path, czekaj_s: f64, wymagaj: bool) -> Option<ZamekPamie
             libc::open(
                 c.as_ptr(),
                 libc::O_RDWR | libc::O_CREAT | libc::O_NOFOLLOW,
-                0o600 as libc::mode_t,
+                0o600 as libc::c_uint,
             )
         };
         if fd < 0 {
