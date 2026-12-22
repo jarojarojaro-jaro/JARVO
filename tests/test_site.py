@@ -1,5 +1,6 @@
 """Landing (site/) i instalatory jednym poleceniem (install.sh, install.ps1)."""
 
+import hashlib
 import json
 import re
 import struct
@@ -38,7 +39,15 @@ def test_every_local_asset_exists():
     refs = re.findall(r'(?:src|href)="([^"#:]+)"', html) + re.findall(r"url\(([^)\"']+)\)", css) + re.findall(r'"(assets/[^"]+)"', js)
     assert len(refs) > 20
     for ref in refs:
-        assert (SITE / ref).is_file(), ref
+        assert (SITE / ref.split("?")[0]).is_file(), ref
+
+
+def test_style_and_script_have_version_of_their_content():
+    """22.12: po zmianie landingu stary style.css z pamięci przeglądarki psuł nową stronę; adres zmienia się z treścią."""
+    html = czytaj("index.html")
+    for plik in ("style.css", "app.js"):
+        suma = hashlib.sha256((SITE / plik).read_bytes()).hexdigest()[:8]
+        assert f'"{plik}?v={suma}"' in html, f"{plik}: w index.html wpisz ?v={suma}"
 
 
 def test_no_external_resources():
