@@ -7,8 +7,29 @@
 pub mod bledy;
 pub mod edytor;
 pub mod eksport_nle;
+pub mod kolor_math;
+mod proces;
+mod py;
 pub mod retime;
+mod tor;
+pub mod util;
 pub mod wideo_lib;
+
+pub(crate) struct Stan {
+    pub plugin_dir: std::path::PathBuf,
+}
+
+pub(crate) fn probe_cache(_stan: &Stan, src: &std::path::Path) -> Result<serde_json::Value, jarvo_rdzen::Blad> {
+    Ok(util::probe_json(src))
+}
+
+pub(crate) fn int_z_value(v: Option<&serde_json::Value>) -> i64 {
+    match v {
+        Some(serde_json::Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)).unwrap_or(0),
+        Some(serde_json::Value::String(s)) => s.parse::<i64>().unwrap_or(0),
+        _ => 0,
+    }
+}
 
 #[cfg(test)]
 mod testowe;

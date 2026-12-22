@@ -69,7 +69,10 @@ pub fn kontekst_edytora() -> Kontekst {
         && !home.is_empty()
     {
         for katalog in [
-            PathBuf::from(&home).join("profiles").join("jarvo-wideo").join("scripts"),
+            PathBuf::from(&home)
+                .join("profiles")
+                .join("jarvo-wideo")
+                .join("scripts"),
             PathBuf::from(&home).join("scripts"),
         ] {
             if let Some(k) = szukaj_edytora(&katalog) {
