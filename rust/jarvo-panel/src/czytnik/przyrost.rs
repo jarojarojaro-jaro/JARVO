@@ -24,6 +24,9 @@ struct Stan {
     sesja: SesjaCzytnika,
 }
 
+/// Ile sesji pamięta stan odczytu: rodowód długiej rozmowy po kompresjach ma kilkanaście sesji.
+const STANOW: usize = 64;
+
 type Stany = Vec<((PathBuf, String), Stan)>;
 static STANY: LazyLock<Mutex<Stany>> = LazyLock::new(Mutex::default);
 
@@ -317,7 +320,7 @@ pub(super) fn czytaj(
     let sesja = stan.sesja.clone();
     let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
     stany.retain(|(k, _)| *k != klucz);
-    if stany.len() >= PAMIEC_ODCZYTOW {
+    if stany.len() >= STANOW {
         stany.remove(0);
     }
     stany.push((klucz, stan));
