@@ -145,9 +145,10 @@ impl Sterownik {
                     Ok(_) => return Ok(Value::Bool(true)),
                     Err(e) => {
                         return match e {
-                            BladCdp::Blad { tekst, .. }
-                            | BladCdp::KoniecPrzegladarki { tekst, .. }
-                            | BladCdp::KoniecCelu { tekst, .. } => Err(Blad::nowy(
+                            // Zdarzenie doszło, a strona zamknęła swoje okno, zanim przeglądarka je potwierdziła
+                            // (np. „Zezwól” w oknie logowania Google). Następne zdarzenie tej karty da już błąd.
+                            BladCdp::KoniecCelu { .. } => Ok(Value::Bool(true)),
+                            BladCdp::Blad { tekst, .. } | BladCdp::KoniecPrzegladarki { tekst, .. } => Err(Blad::nowy(
                                 "wejscie",
                                 format!("przeglądarka odrzuciła zdarzenie: {}", przyciety(&tekst, 100)),
                             )),
