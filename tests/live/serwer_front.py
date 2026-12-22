@@ -392,6 +392,8 @@ def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
         t = t.replace(str(root), "<root>")
     t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
     t = re.sub(r"front-\d+", "front-<t>", t)
+    # Pasek „nowa wersja” zależy od wersji serwera (stary Python ma inny skrót paczki), nie od frontu.
+    t = re.sub(r"(?:⬆ \d+ )?Jest nowa wersja: \d+ zmian[ay]?\.\s*", "", t)
     t = re.sub(r"\b[0-9a-f]{21}\b", "<id>", t)
     t = re.sub(r"\b[0-9a-f]{12}\b", "<sha>", t)
     t = re.sub(r"\b\d{1,2}:\d{2}\b", "<hh:mm>", t)
