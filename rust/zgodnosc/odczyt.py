@@ -66,6 +66,13 @@ def przypadki(app, rng):
     zainstalowana = instalacja(app)
     for argv in (['status'], ['status', '--json'], ['doctor', '--json']):
         yield argv, zainstalowana
+    def z_hermesem(kat):
+        pliki = zainstalowana(kat)
+        python = next(n for n in pliki if n.endswith('/.venv/bin/python'))
+        pliki[python] = b'#!/bin/sh\necho 3.53.1\n'
+        pliki[python.removesuffix('bin/python') + 'pyvenv.cfg'] = b'version_info = 3.13.17.final.0\n'
+        return pliki
+    yield ['doctor', '--json'], z_hermesem
     yield ['--korzen', 'inny', 'status', '--json'], {}
     yield ['--korzen', 'nieznany', 'nieznane-polecenie'], {}
     for temat in 'serwis rutyny raporty wiedza flota poczekalnia telefony sprzet porty polecenia'.split():

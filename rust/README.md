@@ -84,9 +84,10 @@ a losowanie powtarza się po podaniu tego samego `--ziarno`.
 Pojedynczy zakres wybiera `--grupa poczatek`, `odczyt`, `serwis` lub `program`. Próba samej binarki bez
 kodu Pythona i bez interpretera w PATH: `bash rust/zgodnosc/czysta.sh rust/target/release/jarvo vendor/natywne.lock.json`.
 Opcja `--pomiar` w porównaniu dodaje numer próby, czas w µs i szczyt RSS w KiB (Python, potem Rust) oraz argumenty.
-To próba na pustym korzeniu, nie instalacja Hermesa ani modeli. `doctor` binarki diagnozuje środowisko Hermesa
-i wbudowany SQLite, dlatego jego raport może różnić się od raportu interpretera uruchamiającego starszy CLI.
-Te różnice również liczą się w porównaniu.
+To próba na pustym korzeniu i przygotowanych układach plików, nie instalacja Hermesa ani modeli.
+W `doctor` porównanie wymaga wersji i ścieżki Pythona Hermesa albo diagnozy jego braku, a także dokładnej wersji
+wbudowanego SQLite, ścieżki binarki i wyniku FTS5. Osobno sprawdza SQLite Hermesa. Nagłówek `instaluj` i `up`
+ma podawać wersję Pythona z manifestu.
 
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.

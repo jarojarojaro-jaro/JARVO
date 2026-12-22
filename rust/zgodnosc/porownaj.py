@@ -7,6 +7,8 @@ import hashlib
 import json
 import os
 import random
+import re
+import sqlite3
 import select
 import signal
 import shutil
@@ -85,7 +87,7 @@ def przygotuj(kat, pliki_wejsciowe):
         p = kat / nazwa
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_bytes(dane)
-        if nazwa in ('checkout/.venv/bin/python', 'home/.local/bin/jarvo') or nazwa.endswith('/uv'):
+        if nazwa in ('checkout/.venv/bin/python', 'home/.local/bin/jarvo') or nazwa.endswith('/uv') or dane.startswith(b'#!/'):
             p.chmod(0o755)
     for p in kat.rglob('*'):
         os.utime(p, (1797854400, 1797854400))
@@ -191,6 +193,54 @@ def roznice(a, b):
             yield f'{pole}: {wartosc} != {b[pole]}'
 
 
+def oczekiwane(stdout, argv, proba, binarka, lock):
+    """Decyzja 31: zmieniamy tylko dokładnie znane pola wyroczni, nigdy odpowiedź binarki."""
+    wersja = sys.version.split()[0]
+    if argv[:1] in (['instaluj'], ['up']) and (proba / 'root/dokument.docx').exists():
+        pin = lock['narzedzia']['python313']['wersja'].split('+')[0]
+        przed = f'    platforma linux-x64, Python {wersja}\n'.encode()
+        if stdout.count(przed) != 1:
+            raise ValueError('brak jednoznacznego nagłówka instalacji w wyroczni')
+        return stdout.replace(przed, f'    platforma linux-x64, Python {pin}\n'.encode())
+    if argv not in (['doctor'], ['doctor', '--json']) and argv[2:] != ['doctor', '--json']:
+        return stdout
+    hermes = proba / 'root/program/hermes' / lock['hermes']['commit'][:12] / '.venv'
+    py = hermes / 'bin/python'
+    if not py.is_file():
+        stan, opis = 'blad', 'brak interpretera Hermesa'
+        rada = 'Uruchom instalację (jarvo instaluj): zainstaluje Pythona 3.13 z narzędzi instalacji i środowisko Hermesa.'
+    elif (hermes / 'pyvenv.cfg').is_file():
+        stan, opis, rada = 'ok', f'3.13.17 ({py})', ''
+    else:
+        stan, opis = 'uwaga', f'nie da się ustalić wersji interpretera: {py}'
+        rada = 'Uruchom instalację ponownie (jarvo instaluj): odtworzy środowisko z metadanymi wersji.'
+    python = f'{wersja} ({sys.executable})'
+    sqlite = f'{sqlite3.sqlite_version} z FTS5 (remove_diacritics)'
+    nowy_sqlite = f'3.55.0 w {binarka} z FTS5 (remove_diacritics)'
+    blad, uwaga = int(stan == 'blad'), int(stan == 'uwaga')
+    if '--json' in argv:
+        d = json.loads(stdout)
+        if (json.dumps(d, ensure_ascii=False, indent=2) + '\n').encode() != stdout:
+            raise ValueError('nieznany format doctor w wyroczni')
+        pola = {w['nazwa']: w for w in d['wyniki']}
+        for nazwa, tresc in [('Python', python), ('SQLite', sqlite)]:
+            if pola[nazwa] != dict(nazwa=nazwa, stan='ok', opis=tresc, rada=''):
+                raise ValueError(f'nieznany wynik wyroczni: {pola[nazwa]}')
+        pola['Python'].update(stan=stan, opis=opis, rada=rada)
+        pola['SQLite']['opis'] = nowy_sqlite
+        d['bledy'] += blad
+        d['uwagi'] += uwaga
+        return (json.dumps(d, ensure_ascii=False, indent=2) + '\n').encode()
+    tekst = stdout.decode()
+    przed = f'  [ok]    Python: {python}\n  [ok]    SQLite: {sqlite}\n'
+    suma = re.search(r'Wynik: (\d+) ok, (\d+) uwag, (\d+) błędów\.\n\Z', tekst)
+    if tekst.count(przed) != 1 or not suma or stan != 'blad':
+        raise ValueError('nieznany format tekstowy doctor w wyroczni')
+    ok, uwagi, bledy = map(int, suma.groups())
+    po = f'  [błąd]  Python: {opis}\n          rada: {rada}\n  [ok]    SQLite: {nowy_sqlite}\n'
+    return (tekst[:suma.start()].replace(przed, po) + f'Wynik: {ok-1} ok, {uwagi} uwag, {bledy+1} błędów.\n').encode()
+
+
 def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
     # Dwa niezależne drzewa podstawiane pod tę samą ścieżkę. Żadnej normalizacji ścieżek w wynikach.
     with tempfile.TemporaryDirectory(dir=baza) as tmp:
@@ -214,6 +264,12 @@ def porownaj(baza, polecenia, argv, dane, zegar, kolumny):
         (oryginal, pomiar_py), (rust, pomiar_rs) = wyniki
         if b'Traceback (most recent call last)' in oryginal['stderr']:
             raise RuntimeError(oryginal['stderr'].decode(errors='replace'))
+        if 'doctor' in argv or argv[:1] in (['instaluj'], ['up']):
+            lock = json.loads((baza / 'app/vendor/natywne.lock.json').read_bytes())
+            # Ścieżki w wyniku są sprzed przemianowania drzewa na „python”.
+            (d / 'python').rename(d / 'proba')
+            oryginal['stdout'] = oczekiwane(oryginal['stdout'], argv, d / 'proba',
+                                            (baza / 'app/bin/jarvo').resolve(), lock)
         return list(roznice(oryginal, rust)), pomiar_py, pomiar_rs
 
 
