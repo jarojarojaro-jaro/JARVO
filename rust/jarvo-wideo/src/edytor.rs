@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs;
-use std::io;
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
@@ -1504,7 +1504,10 @@ pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
 /// Zapis atomowy z nazwą unikalną dla procesu i wywołania (jak `zapisz_atomowo` w edytorze):
 /// plik tymczasowy `.{nazwa}.{pid}.{hex}.part` tworzony jak `write_text` (0666 & umask), potem `replace`.
 pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
-    let nazwa = cel.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let nazwa = cel
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     let tmp = cel.with_file_name(format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(8)));
     let wynik = (|| -> Result<(), Blad> {
         let mut opcje = fs::OpenOptions::new();
