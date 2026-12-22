@@ -908,7 +908,8 @@ def test_klucz_nigdy_w_wyjsciu_logu_stanie_ani_otoczeniu(tmp_path, github):
 def test_sprzatanie_starych_wersji_poza_uzywanymi(tmp_path):
     u, app = _instalacja(tmp_path)
     p = u.program
-    for k in ("app/111111111111", "app/222222222222.new", "hermes/stary0000000", "hermes/uzywany00000",
+    for k in ("app/111111111111", "app/222222222222.new", "hermes/aaaaaaaaaaaa", "hermes/bbbbbbbbbbbb",
+              "hermes/installs/klucz/environments/x/venv", "hermes/cccccccccccc.usun-1700000000",
               "venvs/narzedzia-aaaaaaaaaaaa", "venvs/narzedzia-bbbbbbbbbbbb", "narzedzia/uv/0.12.13",
               "narzedzia/uv/0.11.0", "narzedzia/uv/0.12.13.stary-1700000000", "web-dist/stary0000000000",
               "web-dist/biezacy000000000"):
@@ -922,10 +923,10 @@ def test_sprzatanie_starych_wersji_poza_uzywanymi(tmp_path):
                                     "python": "x"}})
     (u.stan / "narzedzia.json").write_text(json.dumps(narz), encoding="utf-8")
     (u.program / "current.json").write_text(json.dumps({**srodowisko.biezace(u),
-                                                        "hermes": str(p / "hermes" / "uzywany00000"),
+                                                        "hermes": str(p / "hermes" / "bbbbbbbbbbbb"),
                                                         "web_dist": str(p / "web-dist" / "biezacy000000000")}),
                                             encoding="utf-8")
-    uzywa = Proces(55, 1, str(p / "hermes" / "stary0000000" / ".venv" / "Scripts" / "python.exe"), "python -m x")
+    uzywa = Proces(55, 1, str(p / "hermes" / "aaaaaaaaaaaa" / ".venv" / "Scripts" / "python.exe"), "python -m x")
     pobrane = u.cache / "pobrane"
     pobrane.mkdir(parents=True)
     znana = "ab" * 32
@@ -937,11 +938,12 @@ def test_sprzatanie_starych_wersji_poza_uzywanymi(tmp_path):
     wynik = aktualizacja.sprzataj(u, _zaplecze(procesy=lambda: [uzywa]), log.append, app=app)
     zostaja = sorted(str(k.relative_to(p)).replace("\\", "/") for k in p.glob("*/*") if k.is_dir())
     zostaja += sorted(str(k.relative_to(p)).replace("\\", "/") for k in (p / "narzedzia").glob("*/*"))
-    assert "hermes/stary0000000" in zostaja, "używany przez proces zostaje"
-    for znika in ("app/111111111111", "app/222222222222.new", "hermes/f97608f178d1", "venvs/narzedzia-bbbbbbbbbbbb",
+    assert "hermes/aaaaaaaaaaaa" in zostaja, "używany przez proces zostaje"
+    for znika in ("app/111111111111", "app/222222222222.new", "hermes/f97608f178d1",
+                  "hermes/cccccccccccc.usun-1700000000", "venvs/narzedzia-bbbbbbbbbbbb",
                   "narzedzia/uv/0.11.0", "narzedzia/uv/0.12.13.stary-1700000000", "web-dist/stary0000000000"):
         assert znika not in zostaja, znika
-    for zostaje in (f"app/{SHA_STARA[:12]}", "hermes/uzywany00000", "venvs/narzedzia-aaaaaaaaaaaa",
+    for zostaje in (f"app/{SHA_STARA[:12]}", "hermes/bbbbbbbbbbbb", "hermes/installs", "venvs/narzedzia-aaaaaaaaaaaa",
                     "narzedzia/uv/0.12.13", "narzedzia/python313/3.13.17", "web-dist/biezacy000000000"):
         assert zostaje in zostaja, zostaje                                  # web_dist z current.json zostaje
     assert sorted(x.name for x in (p / "web-dist").glob("*.json")) == ["biezacy000000000.json"]

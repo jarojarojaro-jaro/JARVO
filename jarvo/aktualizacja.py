@@ -145,6 +145,7 @@ _SHA = re.compile(r"[0-9a-f]{40}")
 _REF = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/+-]{0,199}")
 _POMIN_KOPII = shutil.ignore_patterns(".git", "__pycache__", "*.pyc", ".pytest_cache", "node_modules")
 _RESZTKI = re.compile(r"\.(?:new|stary-\d+|usun-\d+)$")
+_CHECKOUT_HERMESA = re.compile(r"[0-9a-f]{12}(?:\.(?:new|stary-\d+|usun-\d+))?")
 
 
 class BladAktualizacji(RuntimeError):
@@ -579,7 +580,8 @@ def do_sprzatniecia(u: Uklad) -> list[Path]:
     (każda ścieżka z niego: app, hermes, web_dist), venvy i wersje narzędzi spoza narzedzia.json (katalog, bin,
     python, program) i spoza usługi modelu lokalnego (`<stan>/llama-server.json`, jarvo/lokalny_instalator.py),
     narzędzia npm floty poza bieżącym i poprzednim lockiem (stare_node_floty) oraz resztki (`.new`, `.stary-*`,
-    `.usun-*`)."""
+    `.usun-*`). Z `<program>/hermes` tylko checkouty `<commit[:12]>` i resztki po nich: obok leży `installs` menedżera
+    Hermesa z działającym środowiskiem Pythona."""
     zostaja = _sciezki_w(srodowisko.biezace(u))
     for wpis in srodowisko.narzedzia(u).values():
         if isinstance(wpis, dict):
@@ -589,7 +591,8 @@ def do_sprzatniecia(u: Uklad) -> list[Path]:
     poziomy = [u.program / "app", u.program / "hermes", u.program / "venvs", u.program / "web-dist"]
     poziomy += _katalogi_w(u.program / "narzedzia")             # <program>/narzedzia/<nazwa>/<wersja>
     for poziom in poziomy:
-        kandydaci += [k for k in _katalogi_w(poziom) if not _w_uzyciu(k, zostaja)]
+        kandydaci += [k for k in _katalogi_w(poziom) if not _w_uzyciu(k, zostaja)
+                      and (poziom.name != "hermes" or _CHECKOUT_HERMESA.fullmatch(k.name))]
     return kandydaci + stare_node_floty(u, zostaja)
 
 
