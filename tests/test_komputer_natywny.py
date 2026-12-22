@@ -175,7 +175,10 @@ def _karta_w_kanbanie(baza: Path, karta: str, tresc: str) -> None:
 
 
 def _zaplac(k: Klient) -> dict:
-    stan = k.narzedzie("get_window_state", {"pid": PID, "window_id": 3})
+    koniec = time.monotonic() + 10                                # okno poprzedniej sesji wraca po jej zakończeniu
+    while (stan := k.narzedzie("get_window_state", {"pid": PID, "window_id": 3}))["structuredContent"].get(
+            "rule") == "cudze_okno" and time.monotonic() < koniec:
+        time.sleep(0.1)
     assert "elements" in stan.get("structuredContent", {}), stan
     el = {e["label"]: e for e in stan["structuredContent"]["elements"]}
     return k.narzedzie("click", {"pid": PID, "window_id": 3, "element_token": el["Zapłać 129 zł"]["element_token"]})
