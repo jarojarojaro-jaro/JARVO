@@ -25,10 +25,7 @@ pub(crate) struct KontekstCDP {
 
 fn znak_elementu(e: Option<&Value>) -> (Value, Value) {
     let mapa = e.and_then(|v| if prawda(v) { v.as_object() } else { None });
-    let rola = mapa
-        .and_then(|m| m.get("role"))
-        .cloned()
-        .unwrap_or(Value::Null);
+    let rola = mapa.and_then(|m| m.get("role")).cloned().unwrap_or(Value::Null);
     let etykieta = match mapa.and_then(|m| m.get("label")) {
         Some(v) if prawda(v) => v.clone(),
         _ => Value::String(String::new()),
@@ -47,11 +44,7 @@ fn indeks_klucza(v: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).ok()
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite()
-                    && f.fract() == 0.0
-                    && f >= i64::MIN as f64
-                    && f <= i64::MAX as f64
-                {
+                if f.is_finite() && f.fract() == 0.0 && f >= i64::MIN as f64 && f <= i64::MAX as f64 {
                     Some(f as i64)
                 } else {
                     None
@@ -149,10 +142,7 @@ impl KontekstCDP {
     }
 
     pub(crate) fn zadanie(&self) -> Option<KluczEkranu> {
-        self.zadanie
-            .get()
-            .and_then(Weak::upgrade)
-            .map(|s| s.klucz_ekranu())
+        self.zadanie.get().and_then(Weak::upgrade).map(|s| s.klucz_ekranu())
     }
 
     pub(crate) fn karta_wartosc(&self) -> Option<(String, String)> {
@@ -256,8 +246,7 @@ impl KontekstCDP {
         let mut mapa = zamek(&self.migawki);
         mapa.insert(sid.clone(), m);
         if mapa.len() > 8 {
-            let mut wpisy: Vec<(String, f64)> =
-                mapa.iter().map(|(k, v)| (k.clone(), v.czas)).collect();
+            let mut wpisy: Vec<(String, f64)> = mapa.iter().map(|(k, v)| (k.clone(), v.czas)).collect();
             wpisy.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(Ordering::Equal));
             let do_usuniecia = wpisy.len() - 8;
             for (k, _) in wpisy.into_iter().take(do_usuniecia) {
@@ -286,8 +275,7 @@ impl KontekstCDP {
                 Some(v) if prawda(v) => Some(v.clone()),
                 _ => target.get("snapshot_id").cloned(),
             };
-            let indeks =
-                pole_z_domyslna(args, "element_index", target.get("element_index")).cloned();
+            let indeks = pole_z_domyslna(args, "element_index", target.get("element_index")).cloned();
             (sid, indeks)
         };
         let sid = sid_val.as_ref().and_then(Value::as_str)?;
@@ -301,11 +289,7 @@ impl KontekstCDP {
     }
 
     /// Czy pod numerem `indeks` świeżej migawki leży ten sam element co w migawce agenta.
-    pub(crate) fn ten_sam(
-        stare: &HashMap<i64, Value>,
-        nowe: &HashMap<i64, Value>,
-        indeks: i64,
-    ) -> bool {
+    pub(crate) fn ten_sam(stare: &HashMap<i64, Value>, nowe: &HashMap<i64, Value>, indeks: i64) -> bool {
         let mut a = stare.get(&indeks);
         let mut b = nowe.get(&indeks);
         for _ in 0..MAKS_PRZODKOWIE {
@@ -339,11 +323,7 @@ impl KontekstCDP {
     }
 
     /// Numer w świeżej migawce jedynego elementu, który jest tym samym co `indeks` mimo przesuniętych numerów.
-    pub(crate) fn jedyny_taki(
-        stare: &HashMap<i64, Value>,
-        nowe: &HashMap<i64, Value>,
-        indeks: i64,
-    ) -> Option<i64> {
+    pub(crate) fn jedyny_taki(stare: &HashMap<i64, Value>, nowe: &HashMap<i64, Value>, indeks: i64) -> Option<i64> {
         let a = stare.get(&indeks)?;
         if !prawda(a) {
             return None;
@@ -368,26 +348,15 @@ impl KontekstCDP {
                 }
             }
         }
-        if tacy.len() == 1 {
-            Some(tacy[0])
-        } else {
-            None
-        }
+        if tacy.len() == 1 { Some(tacy[0]) } else { None }
     }
 
     /// Zdanie dla agenta, czym element pod numerem `indeks` świeżej migawki różni się od tego z jego migawki.
-    pub(crate) fn opis_zmiany(
-        stare: &HashMap<i64, Value>,
-        nowe: &HashMap<i64, Value>,
-        indeks: i64,
-    ) -> String {
+    pub(crate) fn opis_zmiany(stare: &HashMap<i64, Value>, nowe: &HashMap<i64, Value>, indeks: i64) -> String {
         let a = stare.get(&indeks);
         let b = nowe.get(&indeks);
         let mut zdanie = if b.is_none() {
-            format!(
-                "elementu numer {indeks} już nie ma (był {})",
-                nazwa_elementu(a)
-            )
+            format!("elementu numer {indeks} już nie ma (był {})", nazwa_elementu(a))
         } else if znak_elementu(a) != znak_elementu(b) {
             format!(
                 "pod numerem {indeks} jest teraz {}, a był {}",
@@ -396,10 +365,7 @@ impl KontekstCDP {
             )
         } else {
             let Some(av) = a else {
-                return format!(
-                    "pod numerem {indeks} jest teraz {}, a był nic",
-                    nazwa_elementu(b)
-                );
+                return format!("pod numerem {indeks} jest teraz {}, a był nic", nazwa_elementu(b));
             };
             let bv = b.unwrap();
             let parent_a = av
@@ -415,21 +381,14 @@ impl KontekstCDP {
             let gdzie = if znak_elementu(ra) != znak_elementu(rb) {
                 format!("w {}, a był w {}", nazwa_elementu(rb), nazwa_elementu(ra))
             } else {
-                let da = av
-                    .as_object()
-                    .and_then(|m| m.get("depth"))
-                    .filter(|v| !v.is_null());
-                let db = bv
-                    .as_object()
-                    .and_then(|m| m.get("depth"))
-                    .filter(|v| !v.is_null());
+                let da = av.as_object().and_then(|m| m.get("depth")).filter(|v| !v.is_null());
+                let db = bv.as_object().and_then(|m| m.get("depth")).filter(|v| !v.is_null());
                 if da != db {
                     let da_tekst = da.map(|v| tekst_py(Some(v))).unwrap_or_else(|| "None".to_owned());
                     let db_tekst = db.map(|v| tekst_py(Some(v))).unwrap_or_else(|| "None".to_owned());
                     format!("na innym poziomie drzewa ({db_tekst} zamiast {da_tekst})")
                 } else {
-                    "pod innym elementem nadrzędnym (strona przesunęła elementy wyżej w drzewie)"
-                        .to_owned()
+                    "pod innym elementem nadrzędnym (strona przesunęła elementy wyżej w drzewie)".to_owned()
                 }
             };
             format!(
@@ -446,19 +405,11 @@ impl KontekstCDP {
                 }
             }
             if tacy.len() == 1 {
-                zdanie.push_str(&format!(
-                    "; {} jest teraz pod numerem {}",
-                    nazwa_elementu(a),
-                    tacy[0]
-                ));
+                zdanie.push_str(&format!("; {} jest teraz pod numerem {}", nazwa_elementu(a), tacy[0]));
             } else if !tacy.is_empty() {
                 let mut posortowane = tacy.clone();
                 posortowane.sort_unstable();
-                let numery: Vec<String> = posortowane
-                    .iter()
-                    .take(5)
-                    .map(|i| i.to_string())
-                    .collect();
+                let numery: Vec<String> = posortowane.iter().take(5).map(|i| i.to_string()).collect();
                 zdanie.push_str(&format!(
                     "; takich elementów jest teraz {} (numery {})",
                     tacy.len(),
@@ -495,11 +446,7 @@ impl KontekstCDP {
             Some(KluczEkranu::Grupa { rozmowa, .. }) => rozmowa,
             _ => None,
         };
-        if !self
-            .wejscie
-            .ekran
-            .wstrzymane_dla(rozmowa.as_deref())
-        {
+        if !self.wejscie.ekran.wstrzymane_dla(rozmowa.as_deref()) {
             return Ok(false);
         }
         let wznow = self
@@ -526,9 +473,7 @@ impl KontekstCDP {
         }
         let klucz = self.zadanie()?;
         match klucz {
-            KluczEkranu::Grupa {
-                karta, rozmowa, ..
-            } => {
+            KluczEkranu::Grupa { karta, rozmowa, .. } => {
                 if karta.as_deref().is_some_and(|s| !s.is_empty()) {
                     return None;
                 }
@@ -555,11 +500,9 @@ impl KontekstCDP {
         };
         self.ustaw_zgoda_kliku(zgoda.clone());
         if zgoda.is_some()
-            || self.wejscie.karta_bez_klikania(
-                self.zadanie().as_ref(),
-                self.okno_dzialania(),
-                &adres,
-            )
+            || self
+                .wejscie
+                .karta_bez_klikania(self.zadanie().as_ref(), self.okno_dzialania(), &adres)
         {
             return Ok(vec!["platnosc".to_owned()]);
         }
@@ -567,27 +510,28 @@ impl KontekstCDP {
     }
 
     pub(crate) fn weryfikacja_ctx(&self, args: &Value) -> Option<(String, i64, bool)> {
+        let s = self.wejscie.sterownik();
+        self.weryfikacja_ctx_z(
+            args,
+            &|nr| s.as_ref()?.okno(nr).map(|o| o.stan().url.clone()),
+            &|nr, wzor| s.as_ref().is_some_and(|s| s.jest_wzorzec(nr, wzor)),
+        )
+    }
+
+    pub(crate) fn weryfikacja_ctx_z(
+        &self,
+        args: &Value,
+        okno_url: &dyn Fn(u64) -> Option<String>,
+        jest_wzorzec: &dyn Fn(u64, &str) -> bool,
+    ) -> Option<(String, i64, bool)> {
         let cel = self.element_celu(args);
         let nr_json: Option<Value> = match &cel {
             Some((m, _)) => Some(m.wid.clone().unwrap_or(Value::Null)),
             None => self.nr_okna(args).map(|n| json!(n)),
         };
         let nr = nr_json.as_ref().and_then(jako_nr);
-        let s = self.wejscie.sterownik();
-        let okno = match (&s, nr) {
-            (Some(s), Some(n)) => s.okno(n),
-            _ => None,
-        };
-        let adres = match &okno {
-            Some(o) => {
-                let url = {
-                    let dane = o.stan();
-                    dane.url.clone()
-                };
-                crate::zasady::strona(&url)
-            }
-            None => String::new(),
-        };
+        let url = nr.and_then(okno_url);
+        let adres = url.as_deref().map(crate::zasady::strona).unwrap_or_default();
         let mut nieudana = false;
         let migawki: Vec<Arc<MigawkaSesji>> = {
             let mapa = zamek(&self.migawki);
@@ -619,12 +563,11 @@ impl KontekstCDP {
                 });
             }
         }
-        if !nieudana {
-            if let (Some(s), Some(n)) = (&s, nr) {
-                if okno.is_some() {
-                    nieudana = s.jest_wzorzec(n, crate::zasady::WERYFIKACJA_NIEUDANA);
-                }
-            }
+        if !nieudana
+            && url.is_some()
+            && let Some(n) = nr
+        {
+            nieudana = jest_wzorzec(n, crate::zasady::WERYFIKACJA_NIEUDANA);
         }
         let klucz = self.klucz_weryfikacji();
         if nieudana {
@@ -650,8 +593,7 @@ impl KontekstCDP {
         if let Some(token) = token {
             let tekst = tekst_py(Some(&token));
             let (sid, indeks) = rpartition(&tekst, ':');
-            let opis = jako_i64_val(&Value::String(indeks))
-                .and_then(|i| s.opis_elementu(&sid, i));
+            let opis = jako_i64_val(&Value::String(indeks)).and_then(|i| s.opis_elementu(&sid, i));
             return Some(opis.unwrap_or_else(jarvo_rdzen::infra_zasady::nieznany));
         }
         let indeks_val = pole_z_domyslna(args, "element_index", target.get("element_index"));
@@ -693,10 +635,7 @@ impl KontekstCDP {
         let Some(s) = self.wejscie.sterownik() else {
             return Some(jarvo_rdzen::infra_zasady::nieznany());
         };
-        let jawne_okno = args
-            .get("window_id")
-            .map(|v| !v.is_null())
-            .unwrap_or(false);
+        let jawne_okno = args.get("window_id").map(|v| !v.is_null()).unwrap_or(false);
         let nr = match self.nr_okna(args) {
             Some(n) => Some(n),
             None if jawne_okno => None,
@@ -725,8 +664,7 @@ impl KontekstCDP {
     pub(crate) fn aktywne_okno_ctx(&self) -> Option<i64> {
         let s = self.wejscie.sterownik()?;
         let wl = self.zadanie().map(|k| k.to_wl());
-        s.aktywne_okno(wl.as_deref())
-            .and_then(|n| i64::try_from(n).ok())
+        s.aktywne_okno(wl.as_deref()).and_then(|n| i64::try_from(n).ok())
     }
 
     pub(crate) fn pid_okna_ctx(&self, okno: i64) -> Option<i64> {

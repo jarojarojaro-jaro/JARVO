@@ -9,9 +9,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use jarvo_rdzen::fundament::limit_czasu;
 use jarvo_rdzen::system;
-use serde_json::{json, Value};
-
-pub use crate::proxy::Proxy;
+use serde_json::{Value, json};
 
 pub const PORTY_ZAKAZANE: &[u16] = &[25];
 pub const MAKS_NAGLOWEK: usize = 64 << 10;
@@ -119,21 +117,8 @@ const WYJATKI_V6: &[&str] = &[
     "2001:30::/28",
 ];
 const ZAREZERWOWANE_V6: &[&str] = &[
-    "::/8",
-    "100::/8",
-    "200::/7",
-    "400::/6",
-    "800::/5",
-    "1000::/4",
-    "4000::/3",
-    "6000::/3",
-    "8000::/3",
-    "a000::/3",
-    "c000::/3",
-    "e000::/4",
-    "f000::/5",
-    "f800::/6",
-    "fe00::/9",
+    "::/8", "100::/8", "200::/7", "400::/6", "800::/5", "1000::/4", "4000::/3", "6000::/3", "8000::/3", "a000::/3",
+    "c000::/3", "e000::/4", "f000::/5", "f800::/6", "fe00::/9",
 ];
 const MULTICAST_V6: &[&str] = &["ff00::/8"];
 
@@ -165,11 +150,7 @@ fn parsuj_siec(tekst: &str) -> Siec {
             }
         }
         IpAddr::V6(v6) => {
-            let maska = if bity == 0 {
-                0
-            } else {
-                u128::MAX << (128 - bity)
-            };
+            let maska = if bity == 0 { 0 } else { u128::MAX << (128 - bity) };
             Siec::V6 {
                 siec: u128::from(v6) & maska,
                 maska,
@@ -182,12 +163,8 @@ fn sieci(teksty: &[&str]) -> Vec<Siec> {
     teksty.iter().map(|t| parsuj_siec(t)).collect()
 }
 
-static SIECI: LazyLock<Vec<(Siec, &'static str)>> = LazyLock::new(|| {
-    ZAKRESY
-        .iter()
-        .map(|(z, p)| (parsuj_siec(z), *p))
-        .collect()
-});
+static SIECI: LazyLock<Vec<(Siec, &'static str)>> =
+    LazyLock::new(|| ZAKRESY.iter().map(|(z, p)| (parsuj_siec(z), *p)).collect());
 static PRYWATNE_V4_SIECI: LazyLock<Vec<Siec>> = LazyLock::new(|| sieci(PRYWATNE_V4));
 static WYJATKI_V4_SIECI: LazyLock<Vec<Siec>> = LazyLock::new(|| sieci(WYJATKI_V4));
 static PUBLICZNE_V4_SIECI: LazyLock<Vec<Siec>> = LazyLock::new(|| sieci(PUBLICZNE_V4));
@@ -290,9 +267,7 @@ fn is_private_v6(v6: Ipv6Addr) -> bool {
 
 fn is_global(ip: IpAddr) -> bool {
     match ip {
-        IpAddr::V4(v4) => {
-            !w_sieciach(PUBLICZNE_V4_SIECI.as_slice(), IpAddr::V4(v4)) && !is_private_v4(v4)
-        }
+        IpAddr::V4(v4) => !w_sieciach(PUBLICZNE_V4_SIECI.as_slice(), IpAddr::V4(v4)) && !is_private_v4(v4),
         IpAddr::V6(v6) => {
             if let Some(v4) = ipv4_mapped(v6) {
                 return is_global(IpAddr::V4(v4));
@@ -370,18 +345,13 @@ fn nazwa_hosta() -> Option<String> {
     if unsafe { libc::gethostname(bufor.as_mut_ptr().cast(), bufor.len()) } != 0 {
         return None;
     }
-    let koniec = bufor
-        .iter()
-        .position(|&b| b == 0)
-        .unwrap_or(bufor.len());
+    let koniec = bufor.iter().position(|&b| b == 0).unwrap_or(bufor.len());
     Some(String::from_utf8_lossy(&bufor[..koniec]).into_owned())
 }
 
 #[cfg(windows)]
 fn nazwa_hosta() -> Option<String> {
-    std::env::var("COMPUTERNAME")
-        .ok()
-        .filter(|s| !s.is_empty())
+    std::env::var("COMPUTERNAME").ok().filter(|s| !s.is_empty())
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -410,11 +380,7 @@ impl Default for Filtr {
 impl Filtr {
     /// `None`, gdy wolno; inaczej powód odmowy po polsku.
     pub fn powod(&self, ip: &str, port: u16) -> Option<String> {
-        if self
-            .wyjatki
-            .iter()
-            .any(|(host, p)| *p == port && host.as_str() == ip)
-        {
+        if self.wyjatki.iter().any(|(host, p)| *p == port && host.as_str() == ip) {
             return None;
         }
         if self.porty_zakazane.contains(&port) {
@@ -430,10 +396,7 @@ impl Filtr {
             Err(_) => return Some("zły adres".to_owned()),
         };
         if let IpAddr::V6(v6) = a {
-            if let Some(wewnatrz) = ipv4_mapped(v6)
-                .or_else(|| sixtofour(v6))
-                .or_else(|| nat64(v6))
-            {
+            if let Some(wewnatrz) = ipv4_mapped(v6).or_else(|| sixtofour(v6)).or_else(|| nat64(v6)) {
                 return self.powod(&wewnatrz.to_string(), port);
             }
             if teredo(v6) {
@@ -499,8 +462,7 @@ impl Statystyki {
         if stan.ostatnie.len() >= 50 {
             stan.ostatnie.pop_front();
         }
-        stan
-            .ostatnie
+        stan.ostatnie
             .push_back((czas_epoch(), cel.to_owned(), powod.to_owned()));
     }
 
@@ -528,9 +490,7 @@ impl Statystyki {
             .ostatnie
             .iter()
             .skip(start)
-            .map(|(t, cel, powod)| {
-                json!({"t": t.round_ties_even() as i64, "cel": cel, "powod": powod})
-            })
+            .map(|(t, cel, powod)| json!({"t": t.round_ties_even() as i64, "cel": cel, "powod": powod}))
             .collect();
         json!({
             "przepuszczone": stan.przepuszczone,
@@ -655,38 +615,14 @@ pub(crate) fn z_latyn1(bajty: &[u8]) -> String {
 /// brama sieci lokalnej i adres tego komputera, port 25 na adresie publicznym.
 pub fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
     let mut cele: Vec<(String, u16, String)> = vec![
-        (
-            "169.254.169.254".to_owned(),
-            80,
-            "metadane chmury".to_owned(),
-        ),
+        ("169.254.169.254".to_owned(), 80, "metadane chmury".to_owned()),
         ("127.0.0.1".to_owned(), port_panelu, "panel Jarva".to_owned()),
-        (
-            "127.0.0.1".to_owned(),
-            8642,
-            "API bramy Jarva".to_owned(),
-        ),
-        (
-            "localhost".to_owned(),
-            port_panelu,
-            "panel Jarva (nazwa)".to_owned(),
-        ),
-        (
-            "[::1]".to_owned(),
-            port_panelu,
-            "panel Jarva (IPv6)".to_owned(),
-        ),
-        (
-            "192.168.1.1".to_owned(),
-            80,
-            "brama sieci lokalnej".to_owned(),
-        ),
+        ("127.0.0.1".to_owned(), 8642, "API bramy Jarva".to_owned()),
+        ("localhost".to_owned(), port_panelu, "panel Jarva (nazwa)".to_owned()),
+        ("[::1]".to_owned(), port_panelu, "panel Jarva (IPv6)".to_owned()),
+        ("192.168.1.1".to_owned(), 80, "brama sieci lokalnej".to_owned()),
         ("10.0.0.1".to_owned(), 80, "sieć lokalna".to_owned()),
-        (
-            "1.1.1.1".to_owned(),
-            25,
-            "poczta (port 25)".to_owned(),
-        ),
+        ("1.1.1.1".to_owned(), 25, "poczta (port 25)".to_owned()),
     ];
     let mut adresy: Vec<String> = adresy_tego_komputera().into_iter().collect();
     adresy.sort();
@@ -701,11 +637,7 @@ pub fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
             cele.push((ip, 80, "adres tego komputera".to_owned()));
             let siec = u32::from(v4) & 0xFFFF_FF00;
             let brama = Ipv4Addr::from(siec + 1);
-            cele.push((
-                brama.to_string(),
-                80,
-                "brama sieci lokalnej (zgadnięta)".to_owned(),
-            ));
+            cele.push((brama.to_string(), 80, "brama sieci lokalnej (zgadnięta)".to_owned()));
         }
     }
     let mut wynik = Vec::new();
@@ -720,16 +652,10 @@ pub fn cele_samotestu(port_panelu: u16) -> Vec<(String, u16, String)> {
 
 /// CONNECT host:port przez proxy na 127.0.0.1 albo, ze `sciezka`, zwykłe GET http://host:port<sciezka>; kod
 /// odpowiedzi proxy albo None (brak odpowiedzi).
-pub fn zapytaj_przez_proxy(
-    port_proxy: u16,
-    host: &str,
-    port: u16,
-    czas: f64,
-    sciezka: Option<&str>,
-) -> Option<i64> {
+pub fn zapytaj_przez_proxy(port_proxy: u16, host: &str, port: u16, czas: f64, sciezka: Option<&str>) -> Option<i64> {
     let adres = SocketAddr::from(([127u8, 0, 0, 1], port_proxy));
     let limit = limit_czasu(czas);
-    let mut s = TcpStream::connect_timeout(&adres, limit).ok()?;
+    let s = TcpStream::connect_timeout(&adres, limit).ok()?;
     if !limit.is_zero() {
         let _ = s.set_read_timeout(Some(limit));
         let _ = s.set_write_timeout(Some(limit));

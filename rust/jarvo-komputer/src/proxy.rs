@@ -16,8 +16,8 @@ use jarvo_rdzen::fundament::limit_czasu;
 use unicode_normalization::UnicodeNormalization;
 
 use crate::filtr::{
-    adresy_tego_komputera, edytor_panelu, host_port, na_latyn1, z_latyn1, zablokuj, Filtr, Statystyki,
-    CZAS_BEZCZYNNOSCI, CZAS_NAGLOWKA, CZAS_POLACZENIA, MAKS_NAGLOWEK, PANEL_HOSTY,
+    CZAS_BEZCZYNNOSCI, CZAS_NAGLOWKA, CZAS_POLACZENIA, Filtr, MAKS_NAGLOWEK, PANEL_HOSTY, Statystyki,
+    adresy_tego_komputera, edytor_panelu, host_port, na_latyn1, z_latyn1, zablokuj,
 };
 
 pub struct OpcjeProxy {
@@ -415,8 +415,7 @@ impl StanWspolny {
 
     fn odmowa(&self, w: &TcpStream, host: &str, port: u16, wynik: &str) {
         if let Some(powod) = wynik.strip_prefix('!') {
-            self.statystyki
-                .blokada(&format!("{host}:{port}"), powod);
+            self.statystyki.blokada(&format!("{host}:{port}"), powod);
             self.loguj(&format!("filtr: odrzucone {host}:{port} ({powod})"));
             self.odpowiedz(
                 w,
@@ -425,12 +424,7 @@ impl StanWspolny {
                 &format!("połączenie z {host}:{port} zablokowane ({powod})"),
             );
         } else {
-            self.odpowiedz(
-                w,
-                502,
-                "Bad Gateway",
-                &format!("{host}:{port}: {wynik}"),
-            );
+            self.odpowiedz(w, 502, "Bad Gateway", &format!("{host}:{port}: {wynik}"));
         }
     }
 
@@ -460,7 +454,7 @@ impl StanWspolny {
                     return Ok(());
                 }
             };
-            let mut upstream = match self.polacz(&host, port) {
+            let upstream = match self.polacz(&host, port) {
                 Ok(s) => s,
                 Err(wynik) => {
                     self.odmowa(klient, &host, port, &wynik);
@@ -486,12 +480,7 @@ impl StanWspolny {
             Err(()) => return Ok(()),
         };
         if czesci.scheme.to_lowercase() != "http" || czesci.hostname.is_none() {
-            self.odpowiedz(
-                klient,
-                400,
-                "Bad Request",
-                "proxy przyjmuje tylko http:// i CONNECT",
-            );
+            self.odpowiedz(klient, 400, "Bad Request", "proxy przyjmuje tylko http:// i CONNECT");
             return Ok(());
         }
         let host = czesci.hostname.clone().unwrap_or_default();
@@ -499,22 +488,12 @@ impl StanWspolny {
             Some(0) | None => 80u16,
             Some(p) => p,
         };
-        let upgrade = linie
-            .iter()
-            .skip(1)
-            .any(|l| l.to_lowercase().starts_with("upgrade:"));
+        let upgrade = linie.iter().skip(1).any(|l| l.to_lowercase().starts_with("upgrade:"));
         let host_lower = host.to_lowercase();
-        let host_panelu = PANEL_HOSTY
-            .iter()
-            .any(|h| host_lower.as_str() == *h);
-        let podglad = if host_panelu {
-            self.podglad_port()
-        } else {
-            None
-        };
-        let preview = podglad.is_some_and(|p| port == p)
-            && !upgrade
-            && (metoda_upper == "GET" || metoda_upper == "HEAD");
+        let host_panelu = PANEL_HOSTY.iter().any(|h| host_lower.as_str() == *h);
+        let podglad = if host_panelu { self.podglad_port() } else { None };
+        let preview =
+            podglad.is_some_and(|p| port == p) && !upgrade && (metoda_upper == "GET" || metoda_upper == "HEAD");
         let mut upstream: Option<TcpStream> = None;
         let mut wynik: Option<String> = None;
         if preview {
@@ -529,7 +508,8 @@ impl StanWspolny {
                 czesci.path.as_str()
             };
             if upgrade || !edytor_panelu(metoda, sciezka_panelu) {
-                let powod = "panel Jarva poza edytorem filmów (przeglądarka Jarva dostaje tylko /jarvo#/?n=edytor&p=<film>)";
+                let powod =
+                    "panel Jarva poza edytorem filmów (przeglądarka Jarva dostaje tylko /jarvo#/?n=edytor&p=<film>)";
                 let skrocona: String = sciezka_panelu.chars().take(80).collect();
                 let sciezka = format!("{metoda_upper} {skrocona}");
                 let nowa = {
@@ -537,12 +517,9 @@ impl StanWspolny {
                     odrzucone.insert(sciezka.clone())
                 };
                 if nowa {
-                    self.loguj(&format!(
-                        "filtr: odrzucone {host}:{port} {sciezka} ({powod})"
-                    ));
+                    self.loguj(&format!("filtr: odrzucone {host}:{port} {sciezka} ({powod})"));
                 }
-                self.statystyki
-                    .blokada(&format!("{host}:{port}"), powod);
+                self.statystyki.blokada(&format!("{host}:{port}"), powod);
                 self.odpowiedz(
                     klient,
                     403,
@@ -589,9 +566,7 @@ impl StanWspolny {
             }
             let nazwa = linia.split_once(':').map(|(n, _)| n).unwrap_or(*linia);
             let nazwa = jarvo_rdzen::system::py_strip(nazwa).to_lowercase();
-            if nazwa.starts_with("proxy-")
-                || ((nazwa == "connection" || nazwa == "keep-alive") && !upgrade)
-            {
+            if nazwa.starts_with("proxy-") || ((nazwa == "connection" || nazwa == "keep-alive") && !upgrade) {
                 continue;
             }
             naglowki.push((*linia).to_owned());
@@ -686,10 +661,7 @@ fn czytaj_naglowek(stream: &TcpStream, limit: usize, czas_s: f64) -> Result<(Vec
     let mut bufor: Vec<u8> = Vec::new();
     let mut tmp = [0u8; 1 << 16];
     loop {
-        if let Some(pozycja) = bufor
-            .windows(4)
-            .position(|w| w == b"\r\n\r\n".as_slice())
-        {
+        if let Some(pozycja) = bufor.windows(4).position(|w| w == b"\r\n\r\n".as_slice()) {
             if pozycja > limit {
                 return Err(());
             }
@@ -748,9 +720,7 @@ fn podziel_url(cel: &str) -> Result<CzesciUrl, ()> {
     }
     let mut netloc: Option<&str> = None;
     if let Some(reszta) = url.strip_prefix("//") {
-        let koniec = reszta
-            .find(|c| matches!(c, '/' | '?' | '#'))
-            .unwrap_or(reszta.len());
+        let koniec = reszta.find(|c| matches!(c, '/' | '?' | '#')).unwrap_or(reszta.len());
         netloc = Some(&reszta[..koniec]);
         url = &reszta[koniec..];
     }
@@ -789,10 +759,7 @@ fn sprawdz_host_w_nawiasach(hostname: &str) -> Result<(), ()> {
             Some((h, p)) => (h, p),
             None => return Err(()),
         };
-        if hex.is_empty()
-            || po.is_empty()
-            || !hex.chars().all(|c| c.is_ascii_hexdigit())
-        {
+        if hex.is_empty() || po.is_empty() || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
             return Err(());
         }
         return Ok(());
@@ -805,10 +772,7 @@ fn sprawdz_host_w_nawiasach(hostname: &str) -> Result<(), ()> {
 }
 
 fn sprawdz_netloc_z_nawiasami(netloc: &str) -> Result<(), ()> {
-    let hostinfo = netloc
-        .rsplit_once('@')
-        .map(|(_, h)| h)
-        .unwrap_or(netloc);
+    let hostinfo = netloc.rsplit_once('@').map(|(_, h)| h).unwrap_or(netloc);
     match hostinfo.split_once('[') {
         Some((przed, reszta)) => {
             if !przed.is_empty() {
@@ -824,10 +788,7 @@ fn sprawdz_netloc_z_nawiasami(netloc: &str) -> Result<(), ()> {
             sprawdz_host_w_nawiasach(hostname)
         }
         None => {
-            let hostname = hostinfo
-                .split_once(':')
-                .map(|(h, _)| h)
-                .unwrap_or(hostinfo);
+            let hostname = hostinfo.split_once(':').map(|(h, _)| h).unwrap_or(hostinfo);
             sprawdz_host_w_nawiasach(hostname)
         }
     }
@@ -837,44 +798,32 @@ fn sprawdz_netloc_unicode(netloc: &str) -> Result<(), ()> {
     if netloc.is_empty() || netloc.is_ascii() {
         return Ok(());
     }
-    let n: String = netloc
-        .chars()
-        .filter(|c| !matches!(c, '@' | ':' | '#' | '?'))
-        .collect();
+    let n: String = netloc.chars().filter(|c| !matches!(c, '@' | ':' | '#' | '?')).collect();
     let nfkc: String = n.as_str().nfkc().collect();
     if n == nfkc {
         return Ok(());
     }
-    if nfkc
-        .chars()
-        .any(|c| matches!(c, '/' | '?' | '#' | '@' | ':'))
-    {
+    if nfkc.chars().any(|c| matches!(c, '/' | '?' | '#' | '@' | ':')) {
         return Err(());
     }
     Ok(())
 }
 
 fn hostinfo(netloc: &str) -> Result<(Option<String>, Option<u16>), ()> {
-    let hostinfo = netloc
-        .rsplit_once('@')
-        .map(|(_, h)| h)
-        .unwrap_or(netloc);
-    let (hostname, port_tekst): (&str, Option<&str>) =
-        if let Some((_, po_otwarciu)) = hostinfo.split_once('[') {
-            let (hostname, po_zamknieciu) = match po_otwarciu.split_once(']') {
-                Some((h, r)) => (h, r),
-                None => (po_otwarciu, ""),
-            };
-            let port = po_zamknieciu
-                .split_once(':')
-                .map(|(_, p)| p);
-            (hostname, port)
-        } else {
-            match hostinfo.split_once(':') {
-                Some((h, p)) => (h, Some(p)),
-                None => (hostinfo, None),
-            }
+    let hostinfo = netloc.rsplit_once('@').map(|(_, h)| h).unwrap_or(netloc);
+    let (hostname, port_tekst): (&str, Option<&str>) = if let Some((_, po_otwarciu)) = hostinfo.split_once('[') {
+        let (hostname, po_zamknieciu) = match po_otwarciu.split_once(']') {
+            Some((h, r)) => (h, r),
+            None => (po_otwarciu, ""),
         };
+        let port = po_zamknieciu.split_once(':').map(|(_, p)| p);
+        (hostname, port)
+    } else {
+        match hostinfo.split_once(':') {
+            Some((h, p)) => (h, Some(p)),
+            None => (hostinfo, None),
+        }
+    };
     let port_tekst = port_tekst.filter(|p| !p.is_empty());
     let hostname = if hostname.is_empty() {
         None

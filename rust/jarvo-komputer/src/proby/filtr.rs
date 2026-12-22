@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::filtr::{self, Filtr};
 use crate::proxy::{OpcjeProxy, Proxy};
@@ -182,8 +182,7 @@ fn filtr_z(wartosc: &Value) -> Result<Filtr, Blad> {
                 let n = x
                     .as_u64()
                     .ok_or_else(|| ("TypeError".to_owned(), "zły port".to_owned()))?;
-                let p = u16::try_from(n)
-                    .map_err(|_| ("ValueError".to_owned(), "zły port".to_owned()))?;
+                let p = u16::try_from(n).map_err(|_| ("ValueError".to_owned(), "zły port".to_owned()))?;
                 porty.insert(p);
             }
             filtr.porty_zakazane = porty;
@@ -250,18 +249,9 @@ fn zrob_proxy(wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) -> Result<Value,
             .ok_or_else(|| ("ValueError".to_owned(), "zły port".to_owned()))?,
     };
     let panel = port_opcjonalny(wiadomosc, "panel")?;
-    let ma_rozwiaz = wiadomosc
-        .get("ma_rozwiaz")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let ma_podglad = wiadomosc
-        .get("ma_podglad")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let ma_log = wiadomosc
-        .get("ma_log")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let ma_rozwiaz = wiadomosc.get("ma_rozwiaz").and_then(Value::as_bool).unwrap_or(false);
+    let ma_podglad = wiadomosc.get("ma_podglad").and_then(Value::as_bool).unwrap_or(false);
+    let ma_log = wiadomosc.get("ma_log").and_then(Value::as_bool).unwrap_or(false);
 
     let rozwiaz: Option<Arc<dyn Fn(&str, u16) -> Vec<String> + Send + Sync>> = if ma_rozwiaz {
         let most = most.clone();
@@ -321,11 +311,10 @@ fn zrob_proxy(wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) -> Result<Value,
 fn samotest_z_python(port_proxy: u16, port_panelu: u16, most: &Arc<Most>) -> Result<Value, Blad> {
     let mut wyniki: Vec<Value> = Vec::new();
     let mut ok = true;
-    let mut proby: Vec<(String, u16, String, Option<&'static str>)> =
-        filtr::cele_samotestu(port_panelu)
-            .into_iter()
-            .map(|(host, port, opis)| (host, port, opis, None))
-            .collect();
+    let mut proby: Vec<(String, u16, String, Option<&'static str>)> = filtr::cele_samotestu(port_panelu)
+        .into_iter()
+        .map(|(host, port, opis)| (host, port, opis, None))
+        .collect();
     for sciezka in filtr::PANEL_SAMOTEST {
         proby.push((
             "127.0.0.1".to_owned(),
@@ -355,12 +344,7 @@ fn samotest_z_python(port_proxy: u16, port_panelu: u16, most: &Arc<Most>) -> Res
     Ok(json!({"ok": ok, "cele": wyniki}))
 }
 
-fn obsluz_zadanie(
-    op: &str,
-    wiadomosc: &Value,
-    stan: &Stan,
-    most: &Arc<Most>,
-) -> Result<Value, Blad> {
+fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) -> Result<Value, Blad> {
     match op {
         "powod" => {
             let puste = Value::Null;
@@ -402,10 +386,7 @@ fn obsluz_zadanie(
             let port_proxy = port(wiadomosc, "port_proxy")?;
             let host = tekst(wiadomosc, "host")?;
             let port_docelowy = port(wiadomosc, "port")?;
-            let czas = wiadomosc
-                .get("czas")
-                .and_then(Value::as_f64)
-                .unwrap_or(10.0);
+            let czas = wiadomosc.get("czas").and_then(Value::as_f64).unwrap_or(10.0);
             let sciezka = wiadomosc.get("sciezka").and_then(Value::as_str);
             let kod = filtr::zapytaj_przez_proxy(port_proxy, host, port_docelowy, czas, sciezka);
             Ok(match kod {
@@ -416,10 +397,7 @@ fn obsluz_zadanie(
         "samotest" => {
             let port_proxy = port(wiadomosc, "port_proxy")?;
             let port_panelu = port(wiadomosc, "port_panelu")?;
-            let uzyj_python = wiadomosc
-                .get("uzyj_python")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
+            let uzyj_python = wiadomosc.get("uzyj_python").and_then(Value::as_bool).unwrap_or(false);
             if uzyj_python {
                 samotest_z_python(port_proxy, port_panelu, most)
             } else {
@@ -486,20 +464,12 @@ pub(crate) fn main() -> i32 {
             Ok(wiadomosc) => wiadomosc,
             Err(_) => continue,
         };
-        let typ = wiadomosc
-            .get("typ")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let typ = wiadomosc.get("typ").and_then(Value::as_str).unwrap_or("").to_owned();
         match typ.as_str() {
             "odpowiedz" => most.przyjmij_odpowiedz(&wiadomosc),
             "zadanie" => {
                 let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let op = wiadomosc
-                    .get("op")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
                 if op == "koniec" {
                     most.zamknij_pytania();
                     stan.zatrzymaj_wszystkie();

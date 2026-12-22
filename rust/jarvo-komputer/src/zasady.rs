@@ -20,9 +20,9 @@ use std::sync::LazyLock;
 use fancy_regex::Regex as FancyRegex;
 use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_rdzen::infra_zasady::{
-    bez_zgody, celowane, etykieta, napis, opis_z_maska, pole_platnosci_z_maska, pokaz_z_maska,
-    przycisk_wrazliwy, rola, skrot as skrot_rdzenia, wrazliwa_etykieta, Werdykt, ZgodyStan, CZLOWIEK,
-    DZIALANIA, KLAWISZE_ENTER, ODMOWA, ROLE_DZIALANIA, SESJA_BEZ_EKRANU,
+    CZLOWIEK, DZIALANIA, KLAWISZE_ENTER, ODMOWA, ROLE_DZIALANIA, SESJA_BEZ_EKRANU, Werdykt, ZgodyStan, bez_zgody,
+    celowane, etykieta, napis, opis_z_maska, pokaz_z_maska, pole_platnosci_z_maska, przycisk_wrazliwy, rola,
+    skrot as skrot_rdzenia, wrazliwa_etykieta,
 };
 use jarvo_rdzen::{Blad, Rodzaj};
 use regex::Regex;
@@ -137,9 +137,8 @@ pub(crate) const WERYFIKACJA_NIEUDANA: &str = concat!(
     r"verification (?:failed|unsuccessful|expired)|sorry, you have been blocked"
 );
 
-static NIEUDANA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!("(?i){WERYFIKACJA_NIEUDANA}")).expect("wzór nieudanej weryfikacji")
-});
+static NIEUDANA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!("(?i){WERYFIKACJA_NIEUDANA}")).expect("wzór nieudanej weryfikacji"));
 
 const DRUGI_POZIOM: &[&str] = &["co", "com", "org", "net", "gov", "edu", "ac"];
 
@@ -209,9 +208,7 @@ fn lista_wartosci(v: Option<&Value>) -> Vec<Value> {
     }
 }
 
-fn sprawdz_el_opcjonalnie<'a, K: KontekstNatywny>(
-    el: Option<&'a Value>,
-) -> Result<Option<&'a Value>, K::Blad> {
+fn sprawdz_el_opcjonalnie<'a, K: KontekstNatywny>(el: Option<&'a Value>) -> Result<Option<&'a Value>, K::Blad> {
     if let Some(v) = el {
         if prawdziwa(v) && !v.is_object() {
             return Err(blad_kontekstu::<K>("element nie jest słownikiem"));
@@ -228,13 +225,9 @@ fn czy_nieznany<K: KontekstNatywny>(el: &Value) -> Result<bool, K::Blad> {
 }
 
 fn jest_skrotem_w(sk: &[String], zbior: &[&[&str]]) -> bool {
-    zbior.iter().any(|wzorzec| {
-        wzorzec.len() == sk.len()
-            && wzorzec
-                .iter()
-                .zip(sk)
-                .all(|(a, b)| *a == b.as_str())
-    })
+    zbior
+        .iter()
+        .any(|wzorzec| wzorzec.len() == sk.len() && wzorzec.iter().zip(sk).all(|(a, b)| *a == b.as_str()))
 }
 
 /// Strona (domena) adresu karty do liczenia prób weryfikacji; `example.co.uk` bierze trzy człony.
@@ -310,20 +303,12 @@ pub(crate) fn skrot(args: &Value, nazwa: &str) -> Vec<String> {
     let mapa = args.as_object();
     let mut klawisze: Vec<Value> = Vec::new();
     if nazwa == "press_key" {
-        klawisze.push(
-            mapa.and_then(|m| m.get("key"))
-                .cloned()
-                .unwrap_or(Value::Null),
-        );
+        klawisze.push(mapa.and_then(|m| m.get("key")).cloned().unwrap_or(Value::Null));
         klawisze.extend(lista_wartosci(mapa.and_then(|m| m.get("modifiers"))));
     } else {
         klawisze.extend(lista_wartosci(mapa.and_then(|m| m.get("keys"))));
     }
-    let teksty: Vec<String> = klawisze
-        .iter()
-        .filter(|k| prawdziwa(*k))
-        .map(tekst_pythona)
-        .collect();
+    let teksty: Vec<String> = klawisze.iter().filter(|k| prawdziwa(*k)).map(tekst_pythona).collect();
     skrot_rdzenia(&teksty)
 }
 
@@ -374,15 +359,8 @@ pub(crate) fn okno_js<K: KontekstNatywny>(
     if wrazliwa || okno {
         let pokazany = pokaz_z_maska(&wiadomosc, 80, &mut *maska)?;
         let cel = opis_z_maska(Some(el_val), &mut *maska)?;
-        let powod =
-            format!("okno potwierdzenia „{pokazany}” zatwierdza właściciel (Anuluj możesz kliknąć sam)");
-        return Ok(Some(Werdykt::nowy(
-            CZLOWIEK,
-            "okno_wrazliwe",
-            powod,
-            cel,
-            puste_dane(),
-        )));
+        let powod = format!("okno potwierdzenia „{pokazany}” zatwierdza właściciel (Anuluj możesz kliknąć sam)");
+        return Ok(Some(Werdykt::nowy(CZLOWIEK, "okno_wrazliwe", powod, cel, puste_dane())));
     }
     Ok(None)
 }
@@ -462,13 +440,7 @@ pub(crate) fn weryfikacja<K: KontekstNatywny>(
         mapa.insert("strona".to_owned(), Value::String(adres));
         Value::Object(mapa)
     };
-    Ok(Some(Werdykt::nowy(
-        ODMOWA,
-        "weryfikacja_czlowieka",
-        powod,
-        cel,
-        dane,
-    )))
+    Ok(Some(Werdykt::nowy(ODMOWA, "weryfikacja_czlowieka", powod, cel, dane)))
 }
 
 /// `ocen(nazwa, args, ctx)`: werdykt zasady natywnej albo `None` (wtedy ocenia rdzeń). Błąd to odmowa.
@@ -526,21 +498,17 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
     }
     let celowane_teraz = celowane(args);
     if matches!(nazwa, "click" | "double_click" | "drag" | "right_click") {
-        let el_owned = if celowane_teraz {
-            ctx.cel("click", args)?
-        } else {
-            None
-        };
+        let el_owned = if celowane_teraz { ctx.cel("click", args)? } else { None };
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 if nazwa == "right_click" {
-                    return okno_js(Some(el_val), &mut *maska);
+                    return okno_js::<K>(Some(el_val), &mut *maska);
                 }
-                if let Some(w) = okno_js(Some(el_val), &mut *maska)? {
+                if let Some(w) = okno_js::<K>(Some(el_val), &mut *maska)? {
                     return Ok(Some(w));
                 }
-                if let Some(w) = plik(Some(el_val), &mut *maska)? {
+                if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
                     return Ok(Some(w));
                 }
                 return weryfikacja(Some(el_val), args, ctx, &mut *maska);
@@ -551,10 +519,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
     if nazwa == "press_key" || nazwa == "hotkey" {
         let sk = skrot(args, nazwa);
         let znak_po_znaku = match sk.last() {
-            Some(ostatni) => {
-                ostatni.chars().count() == 1
-                    && sk[..sk.len() - 1].iter().all(|k| k.as_str() == "shift")
-            }
+            Some(ostatni) => ostatni.chars().count() == 1 && sk[..sk.len() - 1].iter().all(|k| k.as_str() == "shift"),
             None => false,
         };
         if znak_po_znaku {
@@ -598,8 +563,8 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         let Some(ostatni) = sk.last() else {
             return Ok(None);
         };
-        let aktywujacy = KLAWISZE_ENTER.contains(&ostatni.as_str())
-            || matches!(ostatni.as_str(), "space" | "kp_space" | " ");
+        let aktywujacy =
+            KLAWISZE_ENTER.contains(&ostatni.as_str()) || matches!(ostatni.as_str(), "space" | "kp_space" | " ");
         if !aktywujacy {
             return Ok(None);
         }
@@ -612,11 +577,11 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
                 if KLAWISZE_ENTER.contains(&ostatni.as_str()) {
-                    if let Some(zly) = okno_js(Some(el_val), &mut *maska)? {
+                    if let Some(zly) = okno_js::<K>(Some(el_val), &mut *maska)? {
                         return Ok(Some(zly));
                     }
                 }
-                if let Some(w) = plik(Some(el_val), &mut *maska)? {
+                if let Some(w) = plik::<K>(Some(el_val), &mut *maska)? {
                     return Ok(Some(w));
                 }
                 return weryfikacja(Some(el_val), args, ctx, &mut *maska);
@@ -637,18 +602,14 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                     .as_object()
                     .ok_or_else(|| blad_kontekstu::<K>("element nie jest słownikiem"))?;
                 let tekst = tekst_lub_pusty(args.as_object().and_then(|m| m.get("text")));
-                if ROLE_DZIALANIA.contains(&rola(el_val).as_str())
-                    && przycisk_wrazliwy(Some(el_val)).is_some()
-                {
+                if ROLE_DZIALANIA.contains(&rola(el_val).as_str()) && przycisk_wrazliwy(Some(el_val)).is_some() {
                     return Ok(Some(odmowa_skrotu_platnosci()));
                 }
                 if celowane_teraz {
                     if let Some(przodkowie) = mapa.get("przodkowie").filter(|v| prawdziwa(*v)) {
                         if let Value::Array(lista) = przodkowie {
                             for p in lista.iter().take(4) {
-                                if ROLE_DZIALANIA.contains(&rola(p).as_str())
-                                    && przycisk_wrazliwy(Some(p)).is_some()
-                                {
+                                if ROLE_DZIALANIA.contains(&rola(p).as_str()) && przycisk_wrazliwy(Some(p)).is_some() {
                                     return Ok(Some(odmowa_skrotu_platnosci()));
                                 }
                             }
@@ -657,9 +618,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                         }
                     }
                 }
-                if mapa.get("dialog").is_some_and(|v| prawdziwa(*v))
-                    && (tekst.contains('\n') || tekst.contains('\r'))
-                {
+                if mapa.get("dialog").is_some_and(prawdziwa) && (tekst.contains('\n') || tekst.contains('\r')) {
                     let dialog_v = mapa.get("dialog").cloned().unwrap_or(Value::Null);
                     let Some(dialog) = dialog_v.as_object() else {
                         return Err(blad_kontekstu::<K>("dialog nie jest słownikiem"));
@@ -669,7 +628,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
                     let mut nowy_el = mapa.clone();
                     nowy_el.insert("dialog".to_owned(), Value::Object(nowy_dialog));
                     let nowy_el_val = Value::Object(nowy_el);
-                    if let Some(zly) = okno_js(Some(&nowy_el_val), &mut *maska)? {
+                    if let Some(zly) = okno_js::<K>(Some(&nowy_el_val), &mut *maska)? {
                         return Ok(Some(zly));
                     }
                 }
@@ -682,7 +641,7 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         let el = sprawdz_el_opcjonalnie::<K>(el_owned.as_ref())?;
         if let Some(el_val) = el.filter(|e| prawdziwa(*e)) {
             if !czy_nieznany::<K>(el_val)? {
-                return plik(Some(el_val), &mut *maska);
+                return plik::<K>(Some(el_val), &mut *maska);
             }
         }
         return Ok(None);

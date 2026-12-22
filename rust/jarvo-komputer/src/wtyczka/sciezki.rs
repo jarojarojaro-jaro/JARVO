@@ -13,8 +13,7 @@ use super::klient::Klient;
 use super::migawka::{maks, opis_migawki, zapamietaj_migawke};
 use super::stale::*;
 
-const BLAD_PARAMETRY: &str =
-    "`parametry`: obiekt {nazwa: wartość}, nazwy małymi literami (fraza, cena_od, cena_do)";
+const BLAD_PARAMETRY: &str = "`parametry`: obiekt {nazwa: wartość}, nazwy małymi literami (fraza, cena_od, cena_do)";
 
 fn dom_z_env(env: &Env) -> Result<PathBuf, jarvo_rdzen::Blad> {
     #[cfg(unix)]
@@ -31,10 +30,7 @@ fn dom_z_env(env: &Env) -> Result<PathBuf, jarvo_rdzen::Blad> {
 }
 
 fn plik_sciezek(env: &Env) -> Result<PathBuf, BladSciezki> {
-    let hermes = env
-        .get("HERMES_HOME")
-        .map(jarvo_rdzen::system::py_strip)
-        .unwrap_or("");
+    let hermes = env.get("HERMES_HOME").map(jarvo_rdzen::system::py_strip).unwrap_or("");
     let baza = if hermes.is_empty() {
         dom_z_env(env).map_err(BladSciezki::Blad)?.join(".hermes")
     } else {
@@ -146,12 +142,7 @@ fn nagraj(c: &Klient, wpis: Value) {
     }
 }
 
-pub(crate) fn nagraj_krok(
-    c: &Klient,
-    krok: &Value,
-    cel: Option<&Value>,
-    adres_po: &str,
-) -> Option<Value> {
+pub(crate) fn nagraj_krok(c: &Klient, krok: &Value, cel: Option<&Value>, adres_po: &str) -> Option<Value> {
     let adres = c.dane.lock().unwrap_or_else(|e| e.into_inner()).adres.clone();
     let wpis = match S::wpis_kroku(krok, cel, Some(adres.as_str()), adres_po) {
         Ok(mapa) => Value::Object(mapa),
@@ -202,10 +193,7 @@ pub(crate) fn nagraj_paczke(
                 Ok((_, a, _)) => a.get("element_index").cloned(),
                 Err(_) => None,
             };
-            let cel_z_przed = nr
-                .as_ref()
-                .and_then(int_any)
-                .and_then(|nr_i| przed.get(&nr_i).cloned());
+            let cel_z_przed = nr.as_ref().and_then(int_any).and_then(|nr_i| przed.get(&nr_i).cloned());
             cel = cel_z_przed;
         }
         let po = adres_z_paragonu(r_obj.get("message"));
@@ -230,15 +218,9 @@ pub(crate) fn lista(args: &Value, c: Option<&Klient>, env: &Env) -> Result<Strin
         let lista = if zapisane.is_empty() {
             "brak".to_owned()
         } else {
-            zapisane
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            zapisane.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
         };
-        return Ok(format!(
-            "BŁĄD sciezka: nie ma ścieżki „{nazwa}” (zapisane: {lista})"
-        ));
+        return Ok(format!("BŁĄD sciezka: nie ma ścieżki „{nazwa}” (zapisane: {lista})"));
     }
     let d = if args.get("domena").is_some_and(prawda) {
         let raw = tekst_or_pusty(args.get("domena"));
@@ -250,11 +232,7 @@ pub(crate) fn lista(args: &Value, c: Option<&Klient>, env: &Env) -> Result<Strin
     };
     let mut wybrane: Vec<&Value> = sciezki
         .values()
-        .filter(|s| {
-            d.is_empty()
-                || s.get("domena")
-                    .is_some_and(|v| rowne_py(v, &Value::String(d.clone())))
-        })
+        .filter(|s| d.is_empty() || s.get("domena").is_some_and(|v| rowne_py(v, &Value::String(d.clone()))))
         .collect();
     wybrane.sort_by(|a, b| {
         let ka = (tekst_py(a.get("domena")), tekst_py(a.get("nazwa")));
@@ -264,11 +242,7 @@ pub(crate) fn lista(args: &Value, c: Option<&Klient>, env: &Env) -> Result<Strin
     let mut linie: Vec<String> = Vec::new();
     let pierwsza = format!(
         "ścieżki{}: {}{}",
-        if d.is_empty() {
-            String::new()
-        } else {
-            format!(" {d}")
-        },
+        if d.is_empty() { String::new() } else { format!(" {d}") },
         wybrane.len(),
         if wybrane.is_empty() {
             " (nowa ścieżka: przejdź ją idz/kroki, potem zapisz_sciezke)"
@@ -284,12 +258,7 @@ pub(crate) fn lista(args: &Value, c: Option<&Klient>, env: &Env) -> Result<Strin
         linie.push("odtworz: {\"akcja\": \"odtworz\", \"nazwa\": …, \"parametry\": {…}}".to_owned());
     }
     if let Some(c) = c {
-        let nagranie = c
-            .dane
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .nagranie
-            .clone();
+        let nagranie = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.clone();
         if !nagranie.is_empty() {
             let start = nagranie.len().saturating_sub(MAKS_POKAZ_NAGRANIA);
             let pokaz = &nagranie[start..];
@@ -329,12 +298,7 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
     let mut wartosci = wartosci(args)?;
     let od = args.get("od").and_then(int_not_bool);
     if let Some(c) = c {
-        let nagranie_len = c
-            .dane
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .nagranie
-            .len();
+        let nagranie_len = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.len();
         if nagranie_len > 0 && c.zyje() {
             let mut a = Map::new();
             a.insert("include_screenshot".to_owned(), Value::Bool(false));
@@ -355,23 +319,13 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
         }
     }
     let nagranie = match c {
-        Some(c) => c
-            .dane
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .nagranie
-            .clone(),
+        Some(c) => c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.clone(),
         None => Vec::new(),
     };
     let stara = S::wczytaj(Some(plik.as_path()))?.get(&nazwa).cloned();
     let naprawa = match c {
         Some(c) => {
-            let n = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .naprawa
-                .clone();
+            let n = c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa.clone();
             match n {
                 Some(v)
                     if prawda(&v)
@@ -402,10 +356,7 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
             polaczone.insert(k, v);
         }
         wartosci = polaczone;
-        let start = n_obj
-            .get("start")
-            .and_then(int_python)
-            .unwrap_or(0);
+        let start = n_obj.get("start").and_then(int_python).unwrap_or(0);
         let wpisy = slice_od(&nagranie, start);
         let mut kroki = n_obj
             .get("prefiks")
@@ -468,11 +419,9 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
         let napr = int_or_zero(sc.get("naprawy")) + 1;
         sc.insert("naprawy".to_owned(), Value::from(napr));
     }
-    S::zapisz(
-        &Value::Object(sc.clone()),
-        Some(plik.as_path()),
-        &mut || Ok::<(), std::io::Error>(()),
-    )?;
+    S::zapisz(&Value::Object(sc.clone()), Some(plik.as_path()), &mut || {
+        Ok::<(), std::io::Error>(())
+    })?;
     if let Some(c) = c {
         let mut d = c.dane.lock().unwrap_or_else(|e| e.into_inner());
         d.nagranie.clear();
@@ -492,11 +441,7 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
         .collect();
     let mut pierwsza = format!(
         "ok: ścieżka {}zapisana",
-        if naprawa.is_some() {
-            "poprawiona i "
-        } else {
-            ""
-        }
+        if naprawa.is_some() { "poprawiona i " } else { "" }
     );
     if stara.as_ref().is_some_and(prawda) {
         pierwsza.push_str(" (nadpisana)");
@@ -506,22 +451,13 @@ pub(crate) fn zapisz_sciezke(args: &Value, c: Option<&Klient>, env: &Env) -> Res
     if !punkty.is_empty() {
         linie.push(format!(
             "uwaga: kroki {} klikają w punkt; po zmianie układu strony odtworz je odda",
-            punkty
-                .iter()
-                .map(|n| n.to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
+            punkty.iter().map(|n| n.to_string()).collect::<Vec<_>>().join(", ")
         ));
     }
     Ok(linie.join("\n"))
 }
 
-pub(crate) fn odtworz(
-    args: &Value,
-    c: &Klient,
-    cel: &Map<String, Value>,
-    env: &Env,
-) -> Result<String, BladW> {
+pub(crate) fn odtworz(args: &Value, c: &Klient, cel: &Map<String, Value>, env: &Env) -> Result<String, BladW> {
     let plik = plik_sciezek(env)?;
     let nazwa = split_join(&tekst_or_pusty(args.get("nazwa")));
     let sciezki = S::wczytaj(Some(plik.as_path()))?;
@@ -531,15 +467,9 @@ pub(crate) fn odtworz(
         let lista = if zapisane.is_empty() {
             "brak".to_owned()
         } else {
-            zapisane
-                .iter()
-                .map(|s| s.as_str())
-                .collect::<Vec<_>>()
-                .join(", ")
+            zapisane.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
         };
-        return Ok(format!(
-            "BŁĄD sciezka: nie ma ścieżki „{nazwa}” (zapisane: {lista})"
-        ));
+        return Ok(format!("BŁĄD sciezka: nie ma ścieżki „{nazwa}” (zapisane: {lista})"));
     };
     let mut sc: Map<String, Value> = sc_val.as_object().cloned().unwrap_or_default();
     let kroki: Vec<Value> = sc
@@ -577,15 +507,8 @@ pub(crate) fn odtworz(
         m.insert("max_elements".to_owned(), Value::from(maks(args)));
         Some(Value::Object(m))
     };
-    let adres_przed = c
-        .dane
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .adres
-        .clone();
-    let ze_skrotem = !args
-        .as_object()
-        .is_some_and(|m| m.contains_key("od"));
+    let adres_przed = c.dane.lock().unwrap_or_else(|e| e.into_inner()).adres.clone();
+    let ze_skrotem = !args.as_object().is_some_and(|m| m.contains_key("od"));
     let w = S::odtworz::<BladW>(
         &Value::Object(sc.clone()),
         &wartosci,
@@ -613,12 +536,7 @@ pub(crate) fn odtworz(
         .and_then(Value::as_array)
         .map(|a| a.iter().filter_map(int_not_bool).collect())
         .unwrap_or_default();
-    let koniec_agenta = c
-        .dane
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .nagranie
-        .len();
+    let koniec_agenta = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.len();
     let pierwszy_wykonany = wykonane.first().copied();
     for i in &wykonane {
         let Some(idx) = indeks_py(kroki.len(), *i) else {
@@ -682,10 +600,7 @@ pub(crate) fn odtworz(
                 zapamietaj_migawke(c, &obs_v)?;
                 widok = opis_migawki(&obs_v)?;
             } else {
-                widok = vec![format!(
-                    "widok strony: BŁĄD {}",
-                    tekst_or_pusty(obs.get("message"))
-                )];
+                widok = vec![format!("widok strony: BŁĄD {}", tekst_or_pusty(obs.get("message")))];
             }
         }
     }
@@ -718,9 +633,7 @@ pub(crate) fn odtworz(
     let mut naglowek = if w.get("skrot").is_some_and(prawda) {
         let skrot_txt = tekst_py(w.get("skrot"));
         let sprawdz_txt = tekst_py(sc.get("sprawdz"));
-        format!(
-            "ścieżka „{nazwa}” skrótem {skrot_txt} (adres i „{sprawdz_txt}” na stronie) w {sekundy:.1} s"
-        )
+        format!("ścieżka „{nazwa}” skrótem {skrot_txt} (adres i „{sprawdz_txt}” na stronie) w {sekundy:.1} s")
     } else {
         let paczki = w
             .get("paczki")
@@ -742,12 +655,7 @@ pub(crate) fn odtworz(
     if w.get("ok").is_some_and(prawda) {
         let mut linie = vec![format!("ok: {naglowek}")];
         let wynik_zapisu: Result<(), BladW> = (|| -> Result<(), BladW> {
-            let n_opt = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .naprawa
-                .clone();
+            let n_opt = c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa.clone();
             if let Some(n_val) = n_opt {
                 if let Some(n_obj) = n_val.as_object() {
                     let pasuje = n_obj
@@ -764,12 +672,7 @@ pub(crate) fn odtworz(
                             wart_n.insert(k.clone(), v.clone());
                         }
                         let start = n_obj.get("start").and_then(int_python).unwrap_or(0);
-                        let nagranie = c
-                            .dane
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .nagranie
-                            .clone();
+                        let nagranie = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.clone();
                         let (s, e) = zakres_py(nagranie.len(), start, Some(koniec_agenta as i64));
                         let wycinek = nagranie[s..e].to_vec();
                         let dol = S::kroki_sciezki(&wycinek, &wart_n, false)?;
@@ -814,11 +717,9 @@ pub(crate) fn odtworz(
             c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa = None;
             let uzycia = int_or_zero(sc.get("uzycia")) + 1;
             sc.insert("uzycia".to_owned(), Value::from(uzycia));
-            S::zapisz(
-                &Value::Object(sc.clone()),
-                Some(plik.as_path()),
-                &mut || Ok::<(), std::io::Error>(()),
-            )?;
+            S::zapisz(&Value::Object(sc.clone()), Some(plik.as_path()), &mut || {
+                Ok::<(), std::io::Error>(())
+            })?;
             Ok(())
         })();
         if let Err(e) = wynik_zapisu {
@@ -859,12 +760,7 @@ pub(crate) fn odtworz(
     let mut linie = vec![naglowek];
     if rodzaj == "zasady" {
         c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa = None;
-        linie.push(format!(
-            "krok {} ({}) zatrzymały twarde zasady: {}",
-            k + 1,
-            opis,
-            powod
-        ));
+        linie.push(format!("krok {} ({}) zatrzymały twarde zasady: {}", k + 1, opis, powod));
         if let Some(d) = dalej_tekst(w.get("next_step")) {
             linie.push(d.to_owned());
         }
@@ -916,12 +812,7 @@ pub(crate) fn odtworz(
             .map(|x| Value::Object(x.as_object().cloned().unwrap_or_default()))
             .collect();
         if rodzaj == "po" && !prefiks.is_empty() {
-            let adres = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .adres
-                .clone();
+            let adres = c.dane.lock().unwrap_or_else(|e| e.into_inner()).adres.clone();
             let po = S::wzor_po(&adres, &w_wartosci);
             if !po.is_empty() {
                 if let Some(Value::Object(m)) = prefiks.last_mut() {
@@ -931,19 +822,13 @@ pub(crate) fn odtworz(
                 m.remove("po");
             }
         }
-        let start = c
-            .dane
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .nagranie
-            .len();
+        let start = c.dane.lock().unwrap_or_else(|e| e.into_inner()).nagranie.len();
         let mut naprawa_map = Map::new();
         naprawa_map.insert("nazwa".to_owned(), Value::String(nazwa.clone()));
         naprawa_map.insert("prefiks".to_owned(), Value::Array(prefiks));
         naprawa_map.insert("start".to_owned(), Value::from(start as i64));
         naprawa_map.insert("wartosci".to_owned(), Value::Object(w_wartosci.clone()));
-        c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa =
-            Some(Value::Object(naprawa_map));
+        c.dane.lock().unwrap_or_else(|e| e.into_inner()).naprawa = Some(Value::Object(naprawa_map));
         if rodzaj == "po" {
             let poprzedni = if k != 0 {
                 match indeks_py(len_krokow, k - 1)
@@ -956,21 +841,14 @@ pub(crate) fn odtworz(
             } else {
                 String::new()
             };
-            let adres = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .adres
-                .clone();
+            let adres = c.dane.lock().unwrap_or_else(|e| e.into_inner()).adres.clone();
             linie.push(format!(
                 "po kroku {} strona nie jest tą z zapisu (adres {}, jest {}): {}",
                 k, poprzedni, adres, powod
             ));
         } else if rodzaj == "sprawdz" {
             let sprawdz_txt = tekst_py(sc.get("sprawdz"));
-            linie.push(format!(
-                "po ostatnim kroku nie ma na stronie „{sprawdz_txt}”: {powod}"
-            ));
+            linie.push(format!("po ostatnim kroku nie ma na stronie „{sprawdz_txt}”: {powod}"));
         } else {
             linie.push(format!(
                 "krok {} z {} ({}) nie pasuje do strony: {}",
@@ -999,4 +877,3 @@ pub(crate) fn odtworz(
     }
     Ok(linie.join("\n"))
 }
-

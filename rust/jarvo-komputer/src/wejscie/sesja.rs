@@ -1,8 +1,64 @@
 use super::*;
+use crate::sterownik::tekst_lub_pusty;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{JoinHandle, ThreadId};
 use std::time::{Duration, Instant};
+
+pub(crate) fn ocen_zasad<K: crate::zasady::KontekstNatywny>(
+    nr: u64,
+    nazwa: &str,
+    args: &Value,
+    ctx: &K,
+    polecenie: impl FnOnce() -> bool,
+    maska: &mut dyn FnMut(&str) -> Result<String, K::Blad>,
+) -> Werdykt {
+    if let Some(w) = crate::zasady::ocen(nazwa, args, ctx, maska) {
+        return w;
+    }
+    let Ok(w) = jarvo_rdzen::infra_zasady::ocen(nazwa, args, ctx, maska) else {
+        log(&format!("sesja {nr}: błąd zasady"));
+        return Werdykt::nowy(
+            jarvo_rdzen::infra_zasady::ODMOWA,
+            "blad_zasady",
+            "wewnętrzny błąd zasad; działanie wstrzymane",
+            "",
+            json!({}),
+        );
+    };
+    if w.wolno()
+        && w.dane["zgoda"] == "platnosc"
+        && !polecenie()
+        && !matches!(nazwa, "click" | "double_click" | "set_value")
+        && (nazwa != "type_text" || tekst_lub_pusty(args.get("text")).contains(['\r', '\n']))
+    {
+        return crate::zasady::odmowa_skrotu_platnosci();
+    }
+    w
+}
+
+pub(crate) fn zapisz_bazowy(wejscie: &Wejscie, nr: u64, nazwa: &str, w: &Werdykt) {
+    if jarvo_rdzen::infra_zasady::ODCZYT.contains(&nazwa) && w.wolno() {
+        return;
+    }
+    let mut wpis = json!({"sesja":nr, "narzedzie":nazwa, "decyzja":w.decyzja});
+    if !w.kod.is_empty() {
+        wpis["zasada"] = json!(w.kod);
+    }
+    if !w.cel.is_empty() {
+        wpis["cel"] = json!(przyciety(&w.cel, 100));
+    }
+    if let (Some(obj), Some(dane)) = (wpis.as_object_mut(), w.dane.as_object()) {
+        obj.extend(dane.clone());
+    }
+    if !matches!(
+        w.decyzja.as_str(),
+        jarvo_rdzen::infra_zasady::TAK | jarvo_rdzen::infra_zasady::WSTRZYMANE
+    ) {
+        wpis["powod"] = json!(przyciety(&w.powod, 200));
+    }
+    wejscie.zapisz(wpis);
+}
 
 static LICZNIK_SESJI: AtomicU64 = AtomicU64::new(0);
 
@@ -99,10 +155,7 @@ pub(crate) struct SesjaNatywna {
 }
 
 impl SesjaNatywna {
-    pub(crate) fn nowa(
-        strumien: jarvo_rdzen::komputer_kanal::Strumien,
-        wejscie: Arc<Wejscie>,
-    ) -> Arc<Self> {
+    pub(crate) fn nowa(strumien: jarvo_rdzen::komputer_kanal::Strumien, wejscie: Arc<Wejscie>) -> Arc<Self> {
         let nr = LICZNIK_SESJI.fetch_add(1, Ordering::SeqCst) + 1;
         let ctx = KontekstCDP::nowy(nr, Arc::clone(&wejscie));
         let sesja = Arc::new(Self {
@@ -196,10 +249,7 @@ impl SesjaNatywna {
             if self.koniec.load(Ordering::SeqCst) {
                 break;
             }
-            let kawalek = match self
-                .strumien
-                .recv(65536, &mut || Ok::<(), std::io::Error>(()))
-            {
+            let kawalek = match self.strumien.recv(65536, &mut || Ok::<(), std::io::Error>(())) {
                 Ok(k) => k,
                 Err(_) => break,
             };
@@ -257,12 +307,8 @@ impl SesjaNatywna {
         let tablica = tablica_val.as_str();
         if let (Some(karta), Some(tablica)) = (karta, tablica) {
             if zgoda::KARTA.is_match(karta) && zgoda::TABLICA.is_match(tablica) {
-                self.ctx
-                    .ustaw_karte(Some((karta.to_owned(), tablica.to_owned())));
-                log(&format!(
-                    "sesja {}: karta {karta} (tablica {tablica})",
-                    self.nr
-                ));
+                self.ctx.ustaw_karte(Some((karta.to_owned(), tablica.to_owned())));
+                log(&format!("sesja {}: karta {karta} (tablica {tablica})", self.nr));
             }
         }
     }
@@ -300,16 +346,12 @@ impl SesjaNatywna {
             let karta = params.get("karta").and_then(Value::as_str);
             let rozmowa = params.get("rozmowa").and_then(Value::as_str);
             let mut stan = zamek(&self.grupa);
-            if stan.grupa.is_none()
-                && grupa.is_some_and(|g| WZOR_GRUPY.is_match(g))
-            {
+            if stan.grupa.is_none() && grupa.is_some_and(|g| WZOR_GRUPY.is_match(g)) {
                 stan.grupa = grupa.map(str::to_owned);
                 if stan.karta.is_none() && karta.is_some_and(|k| WZOR_KARTY.is_match(k)) {
                     stan.karta = karta.map(str::to_owned);
                 }
-                if stan.rozmowa.is_none()
-                    && rozmowa.is_some_and(|r| WZOR_KARTY.is_match(r))
-                {
+                if stan.rozmowa.is_none() && rozmowa.is_some_and(|r| WZOR_KARTY.is_match(r)) {
                     stan.rozmowa = rozmowa.map(str::to_owned);
                 }
             }
@@ -338,11 +380,7 @@ impl SesjaNatywna {
         }
         if let Some(Value::String(s)) = &ident {
             if s.starts_with(WEWNETRZNE) {
-                self._blad_rpc(
-                    ident.as_ref(),
-                    -32600,
-                    "id zastrzeżone dla wejścia Komputera",
-                );
+                self._blad_rpc(ident.as_ref(), -32600, "id zastrzeżone dla wejścia Komputera");
                 return;
             }
         }
@@ -396,16 +434,10 @@ impl SesjaNatywna {
                 return;
             }
             if let Some(idv) = &ident {
-                zamek(&self.wywolania).insert(
-                    IdKlucz::z_value(idv),
-                    (nazwa.clone(), args_val.clone()),
-                );
+                zamek(&self.wywolania).insert(IdKlucz::z_value(idv), (nazwa.clone(), args_val.clone()));
             }
         } else if let Some(idv) = &ident {
-            zamek(&self.wywolania).insert(
-                IdKlucz::z_value(idv),
-                (metoda_str.to_owned(), json!({})),
-            );
+            zamek(&self.wywolania).insert(IdKlucz::z_value(idv), (metoda_str.to_owned(), json!({})));
         }
         self.do_sterownika(msg);
     }
@@ -446,10 +478,7 @@ impl SesjaNatywna {
                     if let Some(m) = k.pop_front() {
                         break m;
                     }
-                    k = self
-                        .kolejka_cv
-                        .wait(k)
-                        .unwrap_or_else(|e| e.into_inner());
+                    k = self.kolejka_cv.wait(k).unwrap_or_else(|e| e.into_inner());
                 }
             };
             let Some(msg) = msg else {
@@ -517,9 +546,7 @@ impl SesjaNatywna {
 
     fn _z_sterownika(&self, msg: Value) {
         if let Some(Value::String(id)) = msg.get("id").cloned() {
-            if id.starts_with(WEWNETRZNE)
-                && (msg.get("result").is_some() || msg.get("error").is_some())
-            {
+            if id.starts_with(WEWNETRZNE) && (msg.get("result").is_some() || msg.get("error").is_some()) {
                 let mapa = zamek(&self.wewn);
                 if let Some(czeka) = mapa.get(&id) {
                     *zamek(&czeka.odpowiedz) = Some(msg);
@@ -529,9 +556,7 @@ impl SesjaNatywna {
             }
         }
         let mut msg = msg;
-        if msg.get("id").is_some()
-            && (msg.get("result").is_some() || msg.get("error").is_some())
-        {
+        if msg.get("id").is_some() && (msg.get("result").is_some() || msg.get("error").is_some()) {
             msg = self._po_odpowiedzi(msg);
         }
         self.do_agenta(msg);
@@ -553,8 +578,7 @@ impl SesjaNatywna {
         self.ctx.ustaw_adres_dzialania("");
         self.ctx.ustaw_zgoda_kliku(None);
         self.ctx.ustaw_polecenie(None);
-        let jest_dzialaniem =
-            jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) || WLASNE.contains(&nazwa);
+        let jest_dzialaniem = jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) || WLASNE.contains(&nazwa);
         if jest_dzialaniem && !self._w_pracowniku() && !self._czekaj_na_sterownik() {
             return Werdykt::nowy(
                 jarvo_rdzen::infra_zasady::ODMOWA,
@@ -631,10 +655,7 @@ impl SesjaNatywna {
                 return odmowa;
             }
         }
-        if w.wolno()
-            && jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa)
-            && self.wejscie.ekran.limit()
-        {
+        if w.wolno() && jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) && self.wejscie.ekran.limit() {
             return Werdykt::nowy(
                 jarvo_rdzen::infra_zasady::ODMOWA,
                 "limit",
@@ -654,55 +675,14 @@ impl SesjaNatywna {
                 None => t.to_owned(),
             })
         };
-        let natywne = match crate::zasady::ocen_wynik(nazwa, args, &self.ctx, &mut maska) {
-            Ok(w) => w,
-            Err(e) => {
-                log(&format!(
-                    "sesja {}: błąd zasady natywnej dla {}: {:?}",
-                    self.nr, nazwa, e
-                ));
-                return Werdykt::nowy(
-                    jarvo_rdzen::infra_zasady::ODMOWA,
-                    "blad_zasady",
-                    "wewnętrzny błąd zasad; działanie wstrzymane",
-                    "",
-                    json!({}),
-                );
-            }
-        };
-        if let Some(w) = natywne {
-            return w;
-        }
-        let w = match jarvo_rdzen::infra_zasady::ocen(nazwa, args, &self.ctx, &mut maska) {
-            Ok(w) => w,
-            Err(e) => {
-                log(&format!(
-                    "sesja {}: błąd zasady dla {}: {:?}",
-                    self.nr, nazwa, e
-                ));
-                return Werdykt::nowy(
-                    jarvo_rdzen::infra_zasady::ODMOWA,
-                    "blad_zasady",
-                    "wewnętrzny błąd zasad; działanie wstrzymane",
-                    "",
-                    json!({}),
-                );
-            }
-        };
-        if w.wolno()
-            && w.dane.get("zgoda").and_then(Value::as_str) == Some("platnosc")
-            && self.ctx.polecenie_aktywne().is_none()
-            && !matches!(nazwa, "click" | "double_click" | "set_value")
-        {
-            let tekst = match args.get("text") {
-                Some(v) if prawda(v) => tekst_py(Some(v)),
-                _ => String::new(),
-            };
-            if nazwa != "type_text" || tekst.contains('\r') || tekst.contains('\n') {
-                return crate::zasady::odmowa_skrotu_platnosci();
-            }
-        }
-        w
+        ocen_zasad(
+            self.nr,
+            nazwa,
+            args,
+            &self.ctx,
+            || self.ctx.polecenie_aktywne().is_some(),
+            &mut maska,
+        )
     }
 
     fn _ocen_hasla(&self) -> Werdykt {
@@ -721,13 +701,7 @@ impl SesjaNatywna {
                 json!({}),
             );
         }
-        Werdykt::nowy(
-            jarvo_rdzen::infra_zasady::TAK,
-            "",
-            "",
-            "hasło z sejfu",
-            json!({}),
-        )
+        Werdykt::nowy(jarvo_rdzen::infra_zasady::TAK, "", "", "hasło z sejfu", json!({}))
     }
 
     fn _ocen_karty(&self, args: &Value) -> Werdykt {
@@ -775,7 +749,9 @@ impl SesjaNatywna {
                 return Werdykt::nowy(
                     jarvo_rdzen::infra_zasady::ODMOWA,
                     "karta",
-                    format!("w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku <plik>` albo czterema liniami na wejście tego polecenia"),
+                    format!(
+                        "w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku <plik>` albo czterema liniami na wejście tego polecenia"
+                    ),
                     "",
                     json!({}),
                 );
@@ -793,25 +769,12 @@ impl SesjaNatywna {
         };
         if adres.starts_with("https://") {
             if let Some(s) = &s {
-                if s.karta_floty(nazwa)
-                    && self
-                        .ctx
-                        .tura_wlasciciela()
-                        .is_some_and(|p| !p.is_empty())
-                {
-                    return Werdykt::nowy(
-                        jarvo_rdzen::infra_zasady::TAK,
-                        "",
-                        "",
-                        cel,
-                        json!({}),
-                    );
+                if s.karta_floty(nazwa) && self.ctx.tura_wlasciciela().is_some_and(|p| !p.is_empty()) {
+                    return Werdykt::nowy(jarvo_rdzen::infra_zasady::TAK, "", "", cel, json!({}));
                 }
             }
         }
-        if adres.is_empty()
-            || !zgoda::obejmuje(&crate::zasady::strona(&adres), Some(adres.as_str()))
-        {
+        if adres.is_empty() || !zgoda::obejmuje(&crate::zasady::strona(&adres), Some(adres.as_str())) {
             return Werdykt::nowy(
                 jarvo_rdzen::infra_zasady::ODMOWA,
                 "platnosc_odbiorca",
@@ -845,10 +808,7 @@ impl SesjaNatywna {
         if self.wejscie.zgoda_platnosci(Some(adres.as_str())).is_none() {
             let inna = self.wejscie.zgoda_platnosci(None);
             let powod = if let Some(inna) = inna {
-                let odbiorca = inna
-                    .get("odbiorca")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let odbiorca = inna.get("odbiorca").and_then(Value::as_str).unwrap_or("");
                 let strona = if okno.is_some() {
                     crate::zasady::strona(&adres)
                 } else {
@@ -866,13 +826,7 @@ impl SesjaNatywna {
                 json!({"kategoria": "platnosc"}),
             );
         }
-        Werdykt::nowy(
-            jarvo_rdzen::infra_zasady::TAK,
-            "",
-            "",
-            cel,
-            json!({}),
-        )
+        Werdykt::nowy(jarvo_rdzen::infra_zasady::TAK, "", "", cel, json!({}))
     }
 
     fn _okno_dzialania(&self, args: &Value) -> Option<u64> {
@@ -884,9 +838,7 @@ impl SesjaNatywna {
 
     fn _druga_platnosc(&self, nazwa: &str, args: &Value) -> Option<Werdykt> {
         let s = self.wejscie.sterownik()?;
-        if !matches!(nazwa, "click" | "double_click")
-            || !jarvo_rdzen::infra_zasady::celowane(args)
-        {
+        if !matches!(nazwa, "click" | "double_click") || !jarvo_rdzen::infra_zasady::celowane(args) {
             return None;
         }
         let nr = self._okno_dzialania(args);
@@ -941,10 +893,7 @@ impl SesjaNatywna {
                 json!({}),
             ));
         }
-        let rola_celu = cel
-            .as_ref()
-            .and_then(|c| c.get("rola"))
-            .and_then(Value::as_str);
+        let rola_celu = cel.as_ref().and_then(|c| c.get("rola")).and_then(Value::as_str);
         let autocomplete = cel
             .as_ref()
             .and_then(|c| c.get("atrybuty"))
@@ -1016,9 +965,7 @@ impl SesjaNatywna {
             }
         };
         let wyczysc_polecenie = match (&byla, &polecenie) {
-            (Some(b), Some(p)) => {
-                b.get("polecenie").and_then(Value::as_str) != Some(p.as_str())
-            }
+            (Some(b), Some(p)) => b.get("polecenie").and_then(Value::as_str) != Some(p.as_str()),
             _ => false,
         };
         if wyczysc_polecenie {
@@ -1110,14 +1057,13 @@ impl SesjaNatywna {
                 match self._zarezerwuj_platnosc(strona, tytul) {
                     Ok(()) => {}
                     Err(e) => {
-                        log(&format!(
-                            "Nie zapisano próby płatności: {}",
-                            e.nazwa_typu()
-                        ));
+                        log(&format!("Nie zapisano próby płatności: {}", e.nazwa_typu()));
                         if self.ctx.polecenie_aktywne().is_none() || e.jest_koniec_tury() {
                             w.decyzja = jarvo_rdzen::infra_zasady::ODMOWA.to_owned();
                             w.kod = "platnosc_zapis".to_owned();
-                            w.powod = "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób.".to_owned();
+                            w.powod =
+                                "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób."
+                                    .to_owned();
                         }
                     }
                 }
@@ -1136,8 +1082,7 @@ impl SesjaNatywna {
             w.clone()
         };
         self._zapisz_bazowy(nazwa, args, &w_log);
-        let jest_dzialaniem =
-            jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) || WLASNE.contains(&nazwa);
+        let jest_dzialaniem = jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa) || WLASNE.contains(&nazwa);
         if !w_log.wolno() || !jest_dzialaniem || !args.is_object() {
             return;
         }
@@ -1161,11 +1106,7 @@ impl SesjaNatywna {
             let karta_ok = args
                 .get("card")
                 .and_then(Value::as_str)
-                .map(|k| {
-                    s.as_ref()
-                        .map(|s| s.karta_floty(k))
-                        .unwrap_or(false)
-                })
+                .map(|k| s.as_ref().map(|s| s.karta_floty(k)).unwrap_or(false))
                 .unwrap_or(false);
             *zamek(&self.wpis_sejfu) = match (okno, nr) {
                 (Some(okno), Some(nr)) if karta_ok => {
@@ -1177,8 +1118,7 @@ impl SesjaNatywna {
                 }
                 _ => None,
             };
-            self.wejscie
-                .oznacz_bez_klikania(Some(&self.klucz_ekranu()), None, "");
+            self.wejscie.oznacz_bez_klikania(Some(&self.klucz_ekranu()), None, "");
         } else if matches!(nazwa, "type_text" | "set_value" | "press_key") {
             let pole = if jarvo_rdzen::infra_zasady::celowane(args) {
                 self.ctx.cel_opis(args)
@@ -1201,8 +1141,7 @@ impl SesjaNatywna {
                 .map(prawda)
                 .unwrap_or(false);
             if pole_platnosci && !nieznany {
-                self.wejscie
-                    .oznacz_platnosc(self._okno_dzialania(args));
+                self.wejscie.oznacz_platnosc(self._okno_dzialania(args));
             }
         }
         if platnosc.is_some() {
@@ -1221,61 +1160,24 @@ impl SesjaNatywna {
                 }
             }
             zamek(&self.uwagi).push(
-                "Zapisano próbę płatności. Wynik nieznany. Sprawdź historię płatności i konto w serwisie."
-                    .to_owned(),
+                "Zapisano próbę płatności. Wynik nieznany. Sprawdź historię płatności i konto w serwisie.".to_owned(),
             );
         }
     }
 
     fn _zapisz_bazowy(&self, nazwa: &str, _args: &Value, w: &Werdykt) {
-        if jarvo_rdzen::infra_zasady::ODCZYT.contains(&nazwa) && w.wolno() {
-            return;
-        }
-        let mut wpis = Map::new();
-        wpis.insert("sesja".to_owned(), json!(self.nr));
-        wpis.insert("narzedzie".to_owned(), Value::String(nazwa.to_owned()));
-        wpis.insert("decyzja".to_owned(), Value::String(w.decyzja.clone()));
-        if !w.kod.is_empty() {
-            wpis.insert("zasada".to_owned(), Value::String(w.kod.clone()));
-        }
-        if !w.cel.is_empty() {
-            wpis.insert(
-                "cel".to_owned(),
-                Value::String(przyciety(&w.cel, 100)),
-            );
-        }
-        if let Value::Object(dane) = &w.dane {
-            for (k, v) in dane {
-                wpis.insert(k.clone(), v.clone());
-            }
-        }
-        if w.decyzja != jarvo_rdzen::infra_zasady::TAK
-            && w.decyzja != jarvo_rdzen::infra_zasady::WSTRZYMANE
-        {
-            wpis.insert(
-                "powod".to_owned(),
-                Value::String(przyciety(&w.powod, 200)),
-            );
-        }
-        self.wejscie.dziennik.zapisz(Value::Object(wpis));
+        zapisz_bazowy(&self.wejscie, self.nr, nazwa, w);
     }
 
     fn _zarezerwuj_platnosc(&self, strona: &str, tytul: &str) -> Result<(), BladRezerwacji> {
         let zgoda_kliku = self.ctx.zgoda_kliku();
         let karta = self.ctx.karta_pierwsza().unwrap_or_default();
         let adres = self.ctx.adres_dzialania();
-        let z_sejfu = self.wejscie.karta_bez_klikania(
-            Some(&self.klucz_ekranu()),
-            self.ctx.okno_dzialania(),
-            &adres,
-        );
+        let z_sejfu = self
+            .wejscie
+            .karta_bez_klikania(Some(&self.klucz_ekranu()), self.ctx.okno_dzialania(), &adres);
         let polecenie = self.ctx.polecenie_aktywne();
-        if polecenie.is_some()
-            && !self
-                .ctx
-                .tura_wlasciciela()
-                .is_some_and(|p| !p.is_empty())
-        {
+        if polecenie.is_some() && !self.ctx.tura_wlasciciela().is_some_and(|p| !p.is_empty()) {
             return Err(BladRezerwacji::KoniecTury);
         }
         let kto = if karta.is_empty() {
@@ -1290,8 +1192,7 @@ impl SesjaNatywna {
                         "Zgoda użyta lub wygasła".to_owned(),
                     )));
                 };
-                let ok = zgoda::zuzyj_zgode_platnosci(dane, p, None, &kto, None)
-                    .map_err(BladRezerwacji::Zgoda)?;
+                let ok = zgoda::zuzyj_zgode_platnosci(dane, p, None, &kto, None).map_err(BladRezerwacji::Zgoda)?;
                 if !ok {
                     return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
                         "Zgoda użyta lub wygasła".to_owned(),
@@ -1371,10 +1272,7 @@ impl SesjaNatywna {
         let mut wynik = wynik;
         if nazwa == Some(WYPELNIJ_KARTE) {
             let wpis = zamek(&self.wpis_sejfu).take();
-            let ok = !wynik
-                .get("isError")
-                .map(prawda)
-                .unwrap_or(false)
+            let ok = !wynik.get("isError").map(prawda).unwrap_or(false)
                 && wynik
                     .get("structuredContent")
                     .and_then(|sc| sc.get("ok"))
@@ -1385,11 +1283,7 @@ impl SesjaNatywna {
                 self.wejscie.oznacz_platnosc(nr);
                 if let Some(w) = wpis {
                     if Some(w.0) == nr {
-                        self.wejscie.oznacz_bez_klikania(
-                            Some(&self.klucz_ekranu()),
-                            nr,
-                            &w.1,
-                        );
+                        self.wejscie.oznacz_bez_klikania(Some(&self.klucz_ekranu()), nr, &w.1);
                     }
                 }
             }
@@ -1398,11 +1292,7 @@ impl SesjaNatywna {
         if nazwa == Some("click") {
             let bank = zamek(&self.bank_po_kliku).take();
             if let Some(bank) = bank {
-                if !wynik
-                    .get("isError")
-                    .map(prawda)
-                    .unwrap_or(false)
-                {
+                if !wynik.get("isError").map(prawda).unwrap_or(false) {
                     if let Some(obj) = wynik.as_object_mut() {
                         if let Some(Value::Object(sc)) = obj.get_mut("structuredContent") {
                             sc.insert("bank_po_kliku".to_owned(), json!(bank));
@@ -1423,10 +1313,7 @@ impl SesjaNatywna {
                         lista.push(json!({"type": "text", "text": tekst.clone()}));
                     }
                     None => {
-                        obj.insert(
-                            "content".to_owned(),
-                            json!([{"type": "text", "text": tekst.clone()}]),
-                        );
+                        obj.insert("content".to_owned(), json!([{"type": "text", "text": tekst.clone()}]));
                     }
                     Some(_) => {}
                 }
@@ -1448,12 +1335,7 @@ impl SesjaNatywna {
         }
     }
 
-    fn _po_wyniku_bazowy(
-        &self,
-        nazwa: Option<&str>,
-        args: &Value,
-        mut wynik: Value,
-    ) -> Value {
+    fn _po_wyniku_bazowy(&self, nazwa: Option<&str>, args: &Value, mut wynik: Value) -> Value {
         let sc = wynik.get("structuredContent").cloned();
         let dost = nazwa.is_some_and(|n| dostepne().iter().any(|d| *d == n));
         if dost && !wynik.get("isError").map(prawda).unwrap_or(false) {
@@ -1475,8 +1357,7 @@ impl SesjaNatywna {
                             _ => None,
                         };
                         if let Some(tekst) = tekst {
-                            let (nowy, n) =
-                                jarvo_rdzen::infra_zasady::ukryj_sekrety(&tekst);
+                            let (nowy, n) = jarvo_rdzen::infra_zasady::ukryj_sekrety(&tekst);
                             obj.insert("text".to_owned(), Value::String(nowy));
                             ukryte += n;
                         }
@@ -1613,11 +1494,7 @@ impl SesjaNatywna {
             let wynik = sterownik.wywolaj(nazwa, args, &mut *konfig, None, Some(wl.as_str()));
             return Some(json!({"result": wynik}));
         }
-        let ident = format!(
-            "{}{}",
-            WEWNETRZNE,
-            self.wewn_n.fetch_add(1, Ordering::SeqCst) + 1
-        );
+        let ident = format!("{}{}", WEWNETRZNE, self.wewn_n.fetch_add(1, Ordering::SeqCst) + 1);
         let czeka = Arc::new(Wewn {
             odpowiedz: Mutex::new(None),
             gotowe: Condvar::new(),
@@ -1640,10 +1517,7 @@ impl SesjaNatywna {
             }
             let pozostalo = deadline.saturating_duration_since(Instant::now());
             let czekaj = pozostalo.min(Duration::from_secs_f64(0.2));
-            let (ng, _) = czeka
-                .gotowe
-                .wait_timeout(g, czekaj)
-                .unwrap_or_else(|e| e.into_inner());
+            let (ng, _) = czeka.gotowe.wait_timeout(g, czekaj).unwrap_or_else(|e| e.into_inner());
             g = ng;
         }
         drop(g);
@@ -1672,7 +1546,7 @@ impl SesjaNatywna {
         } else {
             (None, json!({}))
         };
-        if let Some(Value::Object(obj)) = msg.as_object_mut() {
+        if let Some(obj) = msg.as_object_mut() {
             if let Some(Value::Object(blad)) = obj.get_mut("error") {
                 let tekst = match blad.get("message") {
                     Some(Value::String(s)) => Some(s.clone()),
@@ -1695,10 +1569,7 @@ impl SesjaNatywna {
                 };
                 wynik.insert(
                     "instructions".to_owned(),
-                    Value::String(format!(
-                        "{stare}{}",
-                        jarvo_rdzen::infra_zasady::INSTRUKCJE
-                    )),
+                    Value::String(format!("{stare}{}", jarvo_rdzen::infra_zasady::INSTRUKCJE)),
                 );
             }
         } else if nazwa.as_deref() == Some("tools/list") {
@@ -1735,9 +1606,7 @@ impl SesjaNatywna {
                 d.and_then(|v| v.as_object())
                     .map(|m| {
                         m.get("element_token").map(prawda).unwrap_or(false)
-                            || m.get("element_index")
-                                .map(|v| !v.is_null())
-                                .unwrap_or(false)
+                            || m.get("element_index").map(|v| !v.is_null()).unwrap_or(false)
                     })
                     .unwrap_or(false)
             };
@@ -1757,10 +1626,7 @@ impl SesjaNatywna {
         };
         let mut zapytanie = Map::new();
         zapytanie.insert("pid".to_owned(), m.pid.clone().unwrap_or(Value::Null));
-        zapytanie.insert(
-            "window_id".to_owned(),
-            m.wid.clone().unwrap_or(Value::Null),
-        );
+        zapytanie.insert("window_id".to_owned(), m.wid.clone().unwrap_or(Value::Null));
         zapytanie.insert("include_screenshot".to_owned(), Value::Bool(false));
         if let Some(Value::String(sesja)) = args.get("session") {
             zapytanie.insert("session".to_owned(), Value::String(sesja.clone()));
@@ -1769,31 +1635,14 @@ impl SesjaNatywna {
         let odpowiedz = self._zapytaj_sterownik("get_window_state", &zapytanie);
         let wynik = odpowiedz.as_ref().and_then(|r| r.get("result"));
         let sc = match wynik {
-            Some(w_val)
-                if w_val.is_object()
-                    && !w_val.get("isError").map(prawda).unwrap_or(false) =>
-            {
+            Some(w_val) if w_val.is_object() && !w_val.get("isError").map(prawda).unwrap_or(false) => {
                 w_val.get("structuredContent")
             }
             _ => None,
         };
-        let sid_val = sc.and_then(|s| {
-            if s.is_object() {
-                s.get("snapshot_id")
-            } else {
-                None
-            }
-        });
-        let elementy_val = sc.and_then(|s| {
-            if s.is_object() {
-                s.get("elements")
-            } else {
-                None
-            }
-        });
-        let (Some(Value::String(sid)), Some(Value::Array(elementy_lista))) =
-            (sid_val, elementy_val)
-        else {
+        let sid_val = sc.and_then(|s| if s.is_object() { s.get("snapshot_id") } else { None });
+        let elementy_val = sc.and_then(|s| if s.is_object() { s.get("elements") } else { None });
+        let (Some(Value::String(sid)), Some(Value::Array(elementy_lista))) = (sid_val, elementy_val) else {
             return (
                 Werdykt::nowy(
                     jarvo_rdzen::infra_zasady::ODMOWA,
@@ -1853,11 +1702,7 @@ impl SesjaNatywna {
                 }
                 if m.get("snapshot_id").map(prawda).unwrap_or(false) {
                     m.insert("snapshot_id".to_owned(), Value::String(sid.to_owned()));
-                    if przeniesiony.is_some()
-                        && m.get("element_index")
-                            .map(|v| !v.is_null())
-                            .unwrap_or(false)
-                    {
+                    if przeniesiony.is_some() && m.get("element_index").map(|v| !v.is_null()).unwrap_or(false) {
                         if let Some(pi) = przeniesiony {
                             m.insert("element_index".to_owned(), json!(pi));
                         }
@@ -1866,7 +1711,7 @@ impl SesjaNatywna {
             }
         }
         podmien(&mut swieze, &token, sid, przeniesiony);
-        if let Some(Value::Object(obj)) = swieze.as_object_mut() {
+        if let Some(obj) = swieze.as_object_mut() {
             if let Some(target) = obj.get_mut("target") {
                 podmien(target, &token, sid, przeniesiony);
             }

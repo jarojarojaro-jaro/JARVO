@@ -1,43 +1,49 @@
 //! Sterownik ekranu przeglądarki Jarva przez CDP: rdzeń stanu, błędy, okna, cele i pobrania.
 //! Przekład 1:1 z `komputer/sterownik_cdp.py` (wyrocznia c69cbc2b).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use indexmap::IndexMap;
 use jarvo_rdzen::komputer_cdp::{BladCdp, Oczekiwanie, Przegladarka, Sluchacz};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 mod stale;
 pub(crate) use stale::*;
 
-mod cele;
-mod okna;
-mod pobrania;
-mod dom;
-mod migawka;
-mod zaslony;
-mod obraz;
-mod stan;
-mod kontekst;
-mod trafienie;
-mod punkt;
-mod fokus;
 mod akcje;
-mod mysz;
-mod klawiatura;
-mod paragon;
-mod kroki;
+mod cele;
 mod czekanie;
-mod mcp;
-mod narzedzia;
-mod sejf;
+mod dom;
+mod fokus;
 mod hasla;
 mod karty;
+mod klawiatura;
+mod kontekst;
+mod kroki;
+mod mcp;
+mod migawka;
+mod mysz;
+mod narzedzia;
+pub(crate) mod obraz;
+mod okna;
+mod paragon;
+mod pobrania;
 mod podglad;
+mod punkt;
+pub(crate) mod sejf;
+mod stan;
+mod trafienie;
 mod wlasciciel;
+mod zaslony;
+#[cfg(feature = "proby")]
+pub(crate) use {
+    akcje::adres_z_paska,
+    dom::rola_zasad,
+    mysz::{droga_myszy, droga_myszy_z},
+};
 
 pub(crate) type Wynik<T> = Result<T, Blad>;
 pub(crate) type Cel = (String, i64, Option<String>);
@@ -79,12 +85,8 @@ impl From<BladCdp> for Blad {
             BladCdp::Blad { tekst, .. } | BladCdp::KoniecCelu { tekst, .. } => {
                 Blad::nowy("cdp", format!("przeglądarka: {tekst}"))
             }
-            BladCdp::Przerwane(e) | BladCdp::System(e) => {
-                Blad::nowy("cdp", format!("przeglądarka: {e}"))
-            }
-            BladCdp::ZlyStatus(s) => {
-                Blad::nowy("cdp", format!("przeglądarka: invalid wait status: {s}"))
-            }
+            BladCdp::Przerwane(e) | BladCdp::System(e) => Blad::nowy("cdp", format!("przeglądarka: {e}")),
+            BladCdp::ZlyStatus(s) => Blad::nowy("cdp", format!("przeglądarka: invalid wait status: {s}")),
         }
     }
 }
@@ -100,10 +102,7 @@ pub(crate) fn wynik(tekst: impl Into<String>, sc: Value) -> Value {
         }
     }
     let mut root = Map::new();
-    root.insert(
-        "content".to_owned(),
-        json!([{"type": "text", "text": &tekst}]),
-    );
+    root.insert("content".to_owned(), json!([{"type": "text", "text": &tekst}]));
     root.insert("structuredContent".to_owned(), Value::Object(structured));
     root.insert("isError".to_owned(), Value::Bool(false));
     Value::Object(root)
@@ -121,10 +120,7 @@ pub(crate) fn blad(kod: &str, tekst: impl Into<String>, sc: Value) -> Value {
         }
     }
     let mut root = Map::new();
-    root.insert(
-        "content".to_owned(),
-        json!([{"type": "text", "text": &tekst}]),
-    );
+    root.insert("content".to_owned(), json!([{"type": "text", "text": &tekst}]));
     root.insert("isError".to_owned(), Value::Bool(true));
     root.insert("structuredContent".to_owned(), Value::Object(structured));
     Value::Object(root)
@@ -161,11 +157,7 @@ pub(crate) fn tekst_lub_pusty(v: Option<&Value>) -> String {
 
 pub(crate) fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     let s = tekst_lub_pusty(v);
-    if s.is_empty() {
-        domyslny.to_owned()
-    } else {
-        s
-    }
+    if s.is_empty() { domyslny.to_owned() } else { s }
 }
 
 pub(crate) fn przyciety(tekst: &str, maks: usize) -> String {
@@ -218,11 +210,7 @@ pub(crate) fn jako_i64_val(v: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).ok()
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    Some(f.trunc() as i64)
-                } else {
-                    None
-                }
+                if f.is_finite() { Some(f.trunc() as i64) } else { None }
             } else {
                 None
             }
@@ -288,31 +276,16 @@ pub(crate) fn marki_chromium(pelna: &str, marka: Option<&str>) -> (Vec<Value>, V
     } else {
         pierwszy.parse().unwrap_or(0)
     };
-    let znaki = (" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_");
+    let znaki = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
     let i1 = glowna.rem_euclid(11) as usize;
     let i2 = (glowna + 1).rem_euclid(11) as usize;
     let zmylka = format!("Not{}A{}Brand", znaki[i1], znaki[i2]);
     let wersje = ["8", "99", "24"];
     let wersja = wersje[glowna.rem_euclid(3) as usize];
-    let zmylka_t = (
-        zmylka,
-        wersja.to_owned(),
-        format!("{wersja}.0.0.0"),
-    );
-    let chromium = (
-        "Chromium".to_owned(),
-        glowna.to_string(),
-        pelna.to_owned(),
-    );
+    let zmylka_t = (zmylka, wersja.to_owned(), format!("{wersja}.0.0.0"));
+    let chromium = ("Chromium".to_owned(), glowna.to_string(), pelna.to_owned());
     let kolej: Vec<(String, String, String)> = if let Some(marka) = marka.filter(|m| !m.is_empty()) {
-        let kolejnosc: [(usize, usize, usize); 6] = [
-            (0, 1, 2),
-            (0, 2, 1),
-            (1, 0, 2),
-            (1, 2, 0),
-            (2, 0, 1),
-            (2, 1, 0),
-        ];
+        let kolejnosc = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
         let k = kolejnosc[glowna.rem_euclid(6) as usize];
         let wpisy = [
             zmylka_t,
@@ -466,7 +439,7 @@ pub(crate) struct Sterownik {
     pub(crate) sejf_hasel: Option<PathBuf>,
     pub(crate) w_tle: bool,
     pub(crate) marka: Option<String>,
-    maski: Mutex<sejf::Maski>,
+    pub(crate) maski: Mutex<sejf::Maski>,
     pub(crate) sejf_hasel_lock: Mutex<()>,
     pub(crate) podglad: Mutex<Value>,
     pub(crate) podglad_zmiana: Condvar,
@@ -491,10 +464,7 @@ impl Sterownik {
         let w_toku = pobrane.join(".w-toku");
         let wysylane = match wysylane {
             Some(p) => p,
-            None => pobrane
-                .parent()
-                .unwrap_or(&pobrane)
-                .join("wysylane"),
+            None => pobrane.parent().unwrap_or(&pobrane).join("wysylane"),
         };
         let s = Arc::new(Sterownik {
             b,
@@ -575,15 +545,9 @@ impl Sterownik {
     }
 
     pub(crate) fn wyslij_w_tle(&self, metoda: &str, params: Value, sesja: Option<&str>) {
-        if let Ok(oczekiwanie) = self
-            .b
-            .nadaj(metoda, params, sesja_wartosc(sesja), &mut || Ok(()))
-        {
+        if let Ok(oczekiwanie) = self.b.nadaj(metoda, params, sesja_wartosc(sesja), &mut || Ok(())) {
             let _ = std::thread::Builder::new().spawn(move || {
-                let _ = oczekiwanie.wynik(
-                    jarvo_rdzen::komputer_cdp::CZAS_POLECENIA,
-                    &mut || Ok(()),
-                );
+                let _ = oczekiwanie.wynik(jarvo_rdzen::komputer_cdp::CZAS_POLECENIA, &mut || Ok(()));
             });
         }
     }
@@ -604,22 +568,13 @@ impl Sterownik {
         b
     }
 
-    pub(crate) fn cdp_czas(
-        &self,
-        sesja: &str,
-        metoda: &str,
-        params: Value,
-        limit: f64,
-    ) -> Wynik<Value> {
+    pub(crate) fn cdp_czas(&self, sesja: &str, metoda: &str, params: Value, limit: f64) -> Wynik<Value> {
         let s = if sesja.is_empty() {
             None
         } else {
             Some(Value::String(sesja.to_owned()))
         };
-        match self
-            .b
-            .wyslij(metoda, params, s, Some(limit), &mut || Ok(()))
-        {
+        match self.b.wyslij(metoda, params, s, Some(limit), &mut || Ok(())) {
             Ok(v) => Ok(v),
             Err(e) => Err(self.blad_z_cdp(e)),
         }
@@ -630,8 +585,7 @@ impl Sterownik {
     }
 
     pub(crate) fn start(self: &Arc<Self>) -> Wynik<()> {
-        std::fs::create_dir_all(&self.w_toku)
-            .map_err(|e| Blad::nowy("system", e.to_string()))?;
+        std::fs::create_dir_all(&self.w_toku).map_err(|e| Blad::nowy("system", e.to_string()))?;
         let sluchacz: Arc<dyn Sluchacz> = Arc::new(SluchaczSterownika(Arc::downgrade(self)));
         self.b.sluchaj(sluchacz, &mut || Ok(()))?;
         let wersja = self.cdp("", "Browser.getVersion", json!({}))?;
@@ -686,8 +640,7 @@ impl Sterownik {
 
     pub(crate) fn rodzic(&self, sesja: &str) -> Option<String> {
         let stan = self.stan();
-        stan
-            .sesje_ramek
+        stan.sesje_ramek
             .get(sesja)
             .map(|(_, _, rodzic)| rodzic.clone())
             .filter(|r| !r.is_empty())
@@ -697,7 +650,6 @@ impl Sterownik {
         let stan = self.stan();
         stan.migawki.get(sid).cloned()
     }
-
 }
 
 struct SluchaczSterownika(Weak<Sterownik>);

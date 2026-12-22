@@ -77,9 +77,7 @@ pub(crate) fn zapewnij_grupe(pid: u32, env: &mut Env) -> Result<EnvZmiany, BladW
     }
     let mut stan = GRUPA_STAN.lock().unwrap_or_else(|e| e.into_inner());
     let istniejacy = match stan.as_ref() {
-        Some((z_pid, z_klucz)) if *z_pid == pid && z_klucz.starts_with(&przedrostek) => {
-            Some(z_klucz.clone())
-        }
+        Some((z_pid, z_klucz)) if *z_pid == pid && z_klucz.starts_with(&przedrostek) => Some(z_klucz.clone()),
         _ => None,
     };
     let klucz = match istniejacy {
@@ -110,9 +108,7 @@ pub(crate) fn zapewnij_grupe(pid: u32, env: &mut Env) -> Result<EnvZmiany, BladW
 }
 
 fn zmiany_ustaw(zmiany: &mut EnvZmiany, klucz: &str, wartosc: String) {
-    zmiany
-        .ustaw
-        .insert(klucz.to_owned(), Value::String(wartosc));
+    zmiany.ustaw.insert(klucz.to_owned(), Value::String(wartosc));
 }
 
 pub(crate) fn rozmowa_sesji(session: Option<&Value>) -> String {
@@ -137,7 +133,5 @@ pub(crate) fn klucz_kontekstu(kontekst: Option<&Value>) -> String {
 }
 
 pub(crate) fn wartosc_sesji<'a>(kontekst: Option<&'a Value>) -> Option<&'a Value> {
-    kontekst
-        .and_then(Value::as_object)
-        .and_then(|m| m.get("session_id"))
+    kontekst.and_then(Value::as_object).and_then(|m| m.get("session_id"))
 }

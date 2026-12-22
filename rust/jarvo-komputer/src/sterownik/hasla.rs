@@ -5,26 +5,23 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use jarvo_rdzen::fundament::json::{dumps, parsuj};
-use jarvo_rdzen::przenosne::{chron, czytaj_tekst, zapisz_atomowo, Kodowanie, Zamek};
+use jarvo_rdzen::fundament::json::dumps;
+use jarvo_rdzen::przenosne::{Kodowanie, Zamek, chron, czytaj_tekst, zapisz_atomowo};
 use jarvo_rdzen::system::{py_split, py_strip};
 use jarvo_rdzen::zmiany_hosta::casefold;
 
 use super::sejf::{losowe_z_zakresu, losowy_indeks, token_hex};
 
-static CZWORKA_IP: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d+(?:\.\d+){3}$").expect("wzór adresu IP"));
+static CZWORKA_IP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d+(?:\.\d+){3}$").expect("wzór adresu IP"));
 
 static NIEDRUKOWALNY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\p{C}\p{Z}]").expect("wzór znaków niedrukowalnych"));
 
-static IPV_FUTURE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^v[0-9a-fA-F]+\..+$").expect("wzór IPvFuture"));
+static IPV_FUTURE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^v[0-9a-fA-F]+\..+$").expect("wzór IPvFuture"));
 
 /// Wnętrze nawiasów hosta jak `_check_bracketed_host` z Pythona: IPv6 albo IPvFuture.
 fn poprawny_host_w_nawiasach(wnetrze: &str) -> bool {
-    (wnetrze.starts_with('v') && IPV_FUTURE.is_match(wnetrze))
-        || wnetrze.parse::<std::net::Ipv6Addr>().is_ok()
+    (wnetrze.starts_with('v') && IPV_FUTURE.is_match(wnetrze)) || wnetrze.parse::<std::net::Ipv6Addr>().is_ok()
 }
 
 /// `str.isprintable()` z Pythona: wszystkie znaki poza kategoriami C i Z, z wyjątkiem spacji ASCII.
@@ -134,21 +131,14 @@ impl Sterownik {
     /// Bezpieczna nazwa domeny z adresu http(s) karty (bez ścieżek, `..` i nazw urządzeń Windows).
     pub(crate) fn domena_hasla(url: &str) -> Option<String> {
         // Python 3.14 `urlsplit`: usuwa \t, \r, \n i wiodące znaki C0 oraz spację.
-        let oczyszczony: String = url
-            .chars()
-            .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
-            .collect();
+        let oczyszczony: String = url.chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
         let url = oczyszczony.trim_start_matches(|c: char| c <= ' ');
         let mut reszta = url;
         let mut scheme = "";
         if let Some(i) = url.find(':') {
             if i > 0 {
                 let kand = &url[..i];
-                if kand
-                    .chars()
-                    .next()
-                    .map(|c| c.is_ascii_alphabetic())
-                    .unwrap_or(false)
+                if kand.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false)
                     && kand
                         .chars()
                         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
@@ -165,9 +155,7 @@ impl Sterownik {
             return None;
         }
         let po = &reszta[2..];
-        let koniec = po
-            .find(|c| c == '/' || c == '?' || c == '#')
-            .unwrap_or(po.len());
+        let koniec = po.find(|c| c == '/' || c == '?' || c == '#').unwrap_or(po.len());
         let netloc = &po[..koniec];
         let ma_lewy = netloc.contains('[');
         let ma_prawy = netloc.contains(']');
@@ -236,16 +224,10 @@ impl Sterownik {
         let czlony: Vec<&str> = domena.split('.').collect();
         let ostatni = *czlony.last()?;
         let przedostatni = czlony[czlony.len() - 2];
-        if czlony.len() == 2
-            && ostatni.chars().count() == 2
-            && DRUGI_POZIOM_DOMENY.contains(&przedostatni)
-        {
+        if czlony.len() == 2 && ostatni.chars().count() == 2 && DRUGI_POZIOM_DOMENY.contains(&przedostatni) {
             return None;
         }
-        let baza = if czlony.len() >= 3
-            && ostatni.chars().count() == 2
-            && DRUGI_POZIOM_DOMENY.contains(&przedostatni)
-        {
+        let baza = if czlony.len() >= 3 && ostatni.chars().count() == 2 && DRUGI_POZIOM_DOMENY.contains(&przedostatni) {
             czlony[czlony.len() - 3..].join(".")
         } else {
             czlony[czlony.len() - 2..].join(".")
@@ -259,18 +241,12 @@ impl Sterownik {
 
     pub(crate) fn plik_sejfu_hasel(&self, domena: &str) -> Wynik<PathBuf> {
         let Some(sejf) = self.sejf_hasel.as_ref() else {
-            return Err(Blad::nowy(
-                "strona",
-                "nieprawidłowa domena strony dla sejfu haseł",
-            ));
+            return Err(Blad::nowy("strona", "nieprawidłowa domena strony dla sejfu haseł"));
         };
         let katalog = rozwin_sciezke(sejf);
         let plik = rozwin_sciezke(&sejf.join(format!("{domena}.json")));
         if plik.parent() != Some(katalog.as_path()) {
-            return Err(Blad::nowy(
-                "strona",
-                "nieprawidłowa domena strony dla sejfu haseł",
-            ));
+            return Err(Blad::nowy("strona", "nieprawidłowa domena strony dla sejfu haseł"));
         }
         Ok(plik)
     }
@@ -278,9 +254,7 @@ impl Sterownik {
     pub(crate) fn czytaj_wpis_hasla(plik: &Path, domena: &str) -> Wynik<Option<Map<String, Value>>> {
         let tekst = match czytaj_tekst(plik, Kodowanie::Utf8, 10) {
             Ok(t) => t,
-            Err(jarvo_rdzen::Blad::System { zrodlo, .. })
-                if zrodlo.kind() == io::ErrorKind::NotFound =>
-            {
+            Err(jarvo_rdzen::Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => {
                 return Ok(None);
             }
             Err(_) => {
@@ -321,21 +295,18 @@ impl Sterownik {
             if grupa_znaki.is_empty() {
                 return Err(Blad::nowy("los", "brak znaków hasła"));
             }
-            let indeks = losowy_indeks(grupa_znaki.len())
-                .ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
+            let indeks = losowy_indeks(grupa_znaki.len()).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
             haslo.push(grupa_znaki[indeks]);
         }
         while haslo.len() < dlugosc {
             if znaki.is_empty() {
                 return Err(Blad::nowy("los", "brak znaków hasła"));
             }
-            let indeks =
-                losowy_indeks(znaki.len()).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
+            let indeks = losowy_indeks(znaki.len()).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
             haslo.push(znaki[indeks]);
         }
         for i in (1..haslo.len()).rev() {
-            let indeks = losowy_indeks(i + 1)
-                .ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
+            let indeks = losowy_indeks(i + 1).ok_or_else(|| Blad::nowy("los", "brak losowości"))?;
             haslo.swap(i, indeks);
         }
         Ok(haslo.into_iter().collect())
@@ -388,10 +359,7 @@ impl Sterownik {
                 if !nazwa_s.ends_with(".json") {
                     continue;
                 }
-                let stem = Path::new(nazwa_s)
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or("");
+                let stem = Path::new(nazwa_s).file_stem().and_then(|s| s.to_str()).unwrap_or("");
                 let host = stem.split('@').next().unwrap_or("").to_lowercase();
                 let pasuje_domena = host.as_str() == domena
                     || match &baza {
@@ -417,10 +385,7 @@ impl Sterownik {
                     .cloned()
                     .unwrap_or_else(|| Value::String(host.clone()));
                 if !matches!(&domena_wpisu, Value::String(s) if s.as_str() == host.as_str()) {
-                    return Err(Blad::nowy(
-                        "haslo",
-                        "domena wpisu nie zgadza się z nazwą pliku",
-                    ));
+                    return Err(Blad::nowy("haslo", "domena wpisu nie zgadza się z nazwą pliku"));
                 }
                 let zapisany = tekst_lub_pusty(dane.get("login"));
                 if login.is_empty() || casefold(&login) == casefold(&zapisany) {
@@ -446,16 +411,9 @@ impl Sterownik {
         }
         if let Some((host, dane)) = pasujace.into_iter().next() {
             if host.as_str() != domena && login.is_empty() {
-                return Err(Blad::nowy(
-                    "login",
-                    "na innej subdomenie podaj login konta z sejfu",
-                ));
+                return Err(Blad::nowy("login", "na innej subdomenie podaj login konta z sejfu"));
             }
-            let haslo = dane
-                .get("haslo")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let haslo = dane.get("haslo").and_then(Value::as_str).unwrap_or("").to_owned();
             return Ok((haslo, false, host));
         }
         if plik.exists() {
@@ -481,10 +439,7 @@ impl Sterownik {
             _ => Path::new("."),
         };
         let nazwa_bledu = if domena.is_empty() {
-            plik.file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("")
-                .to_owned()
+            plik.file_stem().and_then(|s| s.to_str()).unwrap_or("").to_owned()
         } else {
             domena.to_owned()
         };
@@ -502,11 +457,7 @@ impl Sterownik {
         Ok(())
     }
 
-    pub(crate) fn zbierz_pola_hasla(
-        &self,
-        okno: &Okno,
-        zasloniete: bool,
-    ) -> Wynik<Vec<(Cel, Value, Value)>> {
+    pub(crate) fn zbierz_pola_hasla(&self, okno: &Okno, zasloniete: bool) -> Wynik<Vec<(Cel, Value, Value)>> {
         let (wszystkie, pelna, _) = self.elementy(okno, zasloniete)?;
         let mut pola: Vec<(Cel, Value, Value)> = Vec::new();
         for el in wszystkie {
@@ -517,11 +468,7 @@ impl Sterownik {
                 continue;
             };
             let rola_ok = el.get("role").and_then(Value::as_str) == Some(ROLA_HASLA);
-            if !rola_ok
-                || cel.0.as_str() == "dialog"
-                || cel.0.as_str() == "pasek"
-                || cel.1 <= 0
-            {
+            if !rola_ok || cel.0.as_str() == "dialog" || cel.0.as_str() == "pasek" || cel.1 <= 0 {
                 continue;
             }
             let mut wylaczone_stanem = false;
@@ -539,14 +486,8 @@ impl Sterownik {
                 continue;
             }
             if let Some(Value::Object(ramka_el)) = el.get("frame") {
-                let w = ramka_el
-                    .get("w")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
-                let h = ramka_el
-                    .get("h")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
+                let w = ramka_el.get("w").and_then(Value::as_f64).unwrap_or(0.0);
+                let h = ramka_el.get("h").and_then(Value::as_f64).unwrap_or(0.0);
                 if w <= 1.0 || h <= 1.0 {
                     continue;
                 }
@@ -770,13 +711,11 @@ impl Sterownik {
         if przykryte {
             // pole jest zasłonięte: sprawdź dojazd zanim wygenerujesz i zapiszesz nowe hasło w sejfie
             let pierwszy = pola[0].0.clone();
-            let (sx, sy) =
-                self.srodek(&okno, &pierwszy.0, pierwszy.1, pierwszy.2.as_deref())?;
+            let (sx, sy) = self.srodek(&okno, &pierwszy.0, pierwszy.1, pierwszy.2.as_deref())?;
             let _ = self.dojedz(&okno, Some(&pierwszy), sx, sy)?;
         }
         let (dlugosc, grupy) = self.wymagania_hasla(&okno, &pola)?;
-        let (haslo, nowe, domena_sejfu) =
-            self.haslo_z_sejfu(&domena, args.get("login"), dlugosc, &grupy)?;
+        let (haslo, nowe, domena_sejfu) = self.haslo_z_sejfu(&domena, args.get("login"), dlugosc, &grupy)?;
         zamek(&self.maski).dodaj(&haslo, UKRYTE_HASLO);
         {
             let mut d = okno.stan();
@@ -802,15 +741,8 @@ impl Sterownik {
             })();
             let _ = operacja;
             for znak in haslo.chars() {
-                self.wejscie(
-                    &okno,
-                    "Input.insertText",
-                    json!({"text": znak.to_string()}),
-                    None,
-                )?;
-                std::thread::sleep(std::time::Duration::from_secs_f64(losowe_z_zakresu(
-                    0.01, 0.03,
-                )));
+                self.wejscie(&okno, "Input.insertText", json!({"text": znak.to_string()}), None)?;
+                std::thread::sleep(std::time::Duration::from_secs_f64(losowe_z_zakresu(0.01, 0.03)));
             }
             let wynik_wartosci = (|| -> Wynik<Value> {
                 let obiekt = self.obiekt(&okno, &cel.0, cel.1, cel.2.as_deref())?;

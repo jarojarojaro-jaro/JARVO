@@ -33,10 +33,7 @@ fn blad_ster_wyjatek(nazwa: &str) -> Value {
     let mut mapa = Map::new();
     mapa.insert("ok".to_owned(), Value::Bool(false));
     mapa.insert("dziala".to_owned(), Value::Bool(false));
-    mapa.insert(
-        "blad".to_owned(),
-        Value::String(format!("{WYLACZONY} ({nazwa})")),
-    );
+    mapa.insert("blad".to_owned(), Value::String(format!("{WYLACZONY} ({nazwa})")));
     Value::Object(mapa)
 }
 
@@ -188,19 +185,9 @@ pub(crate) fn obudz(env: &Env) -> String {
             let stderr = proces::tekst(&output.stderr);
             let oczyszczone = jarvo_rdzen::system::py_strip(&stderr);
             let wszystkie = linie(oczyszczone);
-            let ostatnie: Vec<String> = wszystkie
-                .iter()
-                .rev()
-                .take(3)
-                .rev()
-                .map(|s| (*s).to_owned())
-                .collect();
+            let ostatnie: Vec<String> = wszystkie.iter().rev().take(3).rev().map(|s| (*s).to_owned()).collect();
             let tekst = ostatnie.join(" ");
-            if tekst.is_empty() {
-                WYLACZONY.to_owned()
-            } else {
-                tekst
-            }
+            if tekst.is_empty() { WYLACZONY.to_owned() } else { tekst }
         }
         Ok(Ok(None)) => format!("{WYLACZONY} (TimeoutExpired)"),
         Ok(Err(e)) => format!("{WYLACZONY} ({})", nazwa_bledu_io(&e)),

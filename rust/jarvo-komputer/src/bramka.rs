@@ -10,12 +10,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use jarvo_rdzen::fundament::json::{dumps, prawdziwa};
-use jarvo_rdzen::{nadzorca, otoczenie::Proces, sciezki, srodowisko};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
 use jarvo_rdzen::komputer_kanal as kanal;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::{Blad, Rodzaj};
-use serde_json::{json, Map, Value};
+use jarvo_rdzen::{nadzorca, otoczenie::Proces, sciezki, srodowisko};
+use serde_json::{Map, Value, json};
 
 pub(crate) const WERSJA_STEROWNIKA: &str = "0.21.0";
 pub(crate) const WYLACZONY: &str = "Komputer Jarva jest wyłączony albo jeszcze startuje. Włącz go na komputerze z Jarvem: \
@@ -122,11 +122,7 @@ pub(crate) fn powiadomienie_karty() -> Vec<u8> {
     let karta = jarvo_rdzen::system::py_strip(&karta_raw);
     let tablica_raw = env(TABLICA_ENV).unwrap_or_default();
     let dolna = jarvo_rdzen::system::py_strip(&tablica_raw).to_lowercase();
-    let tablica = if dolna.is_empty() {
-        "default".to_owned()
-    } else {
-        dolna
-    };
+    let tablica = if dolna.is_empty() { "default".to_owned() } else { dolna };
     if !pelna_karta(karta) || !pelna_tablica(&tablica) {
         return Vec::new();
     }
@@ -145,9 +141,7 @@ pub(crate) fn powiadomienie_karty() -> Vec<u8> {
 
 fn pid_uslugi(root: &Path) -> Option<i64> {
     match kanal::pid_uslugi(root) {
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
         Some(Value::Bool(true)) => Some(1),
         _ => None,
     }
@@ -236,10 +230,7 @@ pub(crate) fn manifest() -> Value {
         podpolecenia.push(Value::Object(opis));
     }
     let mut mapa = Map::new();
-    mapa.insert(
-        "binary_version".to_owned(),
-        Value::String(WERSJA_STEROWNIKA.to_owned()),
-    );
+    mapa.insert("binary_version".to_owned(), Value::String(WERSJA_STEROWNIKA.to_owned()));
     mapa.insert("binary_path".to_owned(), Value::String(sciezka));
     mapa.insert("gateway".to_owned(), Value::String("jarvo".to_owned()));
     mapa.insert("backend".to_owned(), Value::String("cdp".to_owned()));
@@ -265,9 +256,7 @@ fn obudz(root: &str) -> bool {
             Err(_) => return false,
         },
         Err(e) => {
-            if e.zrodlo_systemu()
-                .is_some_and(|z| z.kind() == io::ErrorKind::NotFound)
-            {
+            if e.zrodlo_systemu().is_some_and(|z| z.kind() == io::ErrorKind::NotFound) {
                 json!({})
             } else {
                 return false;
@@ -297,11 +286,17 @@ fn uruchom_usluge(root: &Path, mut ust: Value) -> Result<bool, Box<dyn std::erro
         eprintln!("{}", jarvo_rdzen::chrome::brak(None, None));
         return Ok(false);
     };
-    let ekran: Map<_, _> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"].into_iter()
-        .filter_map(|k| env(k).filter(|v| !v.trim().is_empty()).map(|v| (k.to_owned(), Value::String(v))))
+    let ekran: Map<_, _> = ["DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"]
+        .into_iter()
+        .filter_map(|k| {
+            env(k)
+                .filter(|v| !v.trim().is_empty())
+                .map(|v| (k.to_owned(), Value::String(v)))
+        })
         .collect();
     if ust["okno"].is_null() {
-        ust["okno"] = json!(!cfg!(target_os = "linux") || ekran.contains_key("DISPLAY") || ekran.contains_key("WAYLAND_DISPLAY"));
+        ust["okno"] =
+            json!(!cfg!(target_os = "linux") || ekran.contains_key("DISPLAY") || ekran.contains_key("WAYLAND_DISPLAY"));
     }
     if cfg!(target_os = "linux") && prawdziwa(&ust["okno"]) && !ekran.is_empty() {
         ust["ekran"] = Value::Object(ekran);
@@ -315,16 +310,29 @@ fn uruchom_usluge(root: &Path, mut ust: Value) -> Result<bool, Box<dyn std::erro
     }
     let ustawienia = kanal::katalog_stanu(root).join("ustawienia.json");
     let pod_nadzorca = nadzorca::zajety(&u, &nadzorca::BezPrzerwania)?;
-    przenosne::zapisz_atomowo(&ustawienia, format!("{}\n", dumps(&ust, false, false, Some(2))).as_bytes(), Some(0o600), 20)?;
+    przenosne::zapisz_atomowo(
+        &ustawienia,
+        format!("{}\n", dumps(&ust, false, false, Some(2))).as_bytes(),
+        Some(0o600),
+        20,
+    )?;
     let mut dziecko = if pod_nadzorca {
         None
     } else {
         std::fs::create_dir_all(&u.logi)?;
-        let log = std::fs::OpenOptions::new().create(true).append(true).open(u.logi.join("komputer.log"))?;
+        let log = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(u.logi.join("komputer.log"))?;
         let mut cmd = Command::new(std::env::current_exe()?);
-        cmd.arg("usluga").arg("--korzen").arg(root).env_clear()
+        cmd.arg("usluga")
+            .arg("--korzen")
+            .arg(root)
+            .env_clear()
             .envs(std::env::vars_os().filter(|(k, _)| k.to_str().is_some_and(srodowisko::przechodzi)))
-            .stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
+            .stdin(Stdio::null())
+            .stdout(log.try_clone()?)
+            .stderr(log);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
         #[cfg(windows)]
@@ -336,7 +344,9 @@ fn uruchom_usluge(root: &Path, mut ust: Value) -> Result<bool, Box<dyn std::erro
         if komputer_dostepny(root.to_str()) {
             return Ok(true);
         }
-        if let Some(p) = dziecko.as_mut() && p.try_wait()?.is_some() {
+        if let Some(p) = dziecko.as_mut()
+            && p.try_wait()?.is_some()
+        {
             return Ok(false);
         }
         thread::sleep(Duration::from_millis(100));
@@ -390,11 +400,7 @@ fn pompuj_natywnie(root: &str) -> i32 {
                 eprintln!("{}", tekst_bledu(&pierwszy));
                 return KOD_BRAK_KOMPUTERA;
             }
-            let drugi = if obudz(root) {
-                polacz(root)
-            } else {
-                Err(pierwszy)
-            };
+            let drugi = if obudz(root) { polacz(root) } else { Err(pierwszy) };
             match drugi {
                 Ok(s) => s,
                 Err(e2) if czy_blad_kanalu(&e2) || czy_blad_os(&e2) => {
@@ -413,32 +419,28 @@ fn pompuj_natywnie(root: &str) -> i32 {
     let koniec_wejscia = Arc::new(Mutex::new(None::<Instant>));
     let s_wejscie = Arc::clone(&strumien);
     let k_wejscie = Arc::clone(&koniec_wejscia);
-    let _ = thread::Builder::new()
-        .name("bramka-wejscie".to_owned())
-        .spawn(move || {
-            let mut stdin = io::stdin();
-            let mut bufor = vec![0u8; 1 << 16];
-            loop {
-                match stdin.read(&mut bufor) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if s_wejscie.sendall(&bufor[..n], &mut || Ok(())).is_err() {
-                            break;
-                        }
+    let _ = thread::Builder::new().name("bramka-wejscie".to_owned()).spawn(move || {
+        let mut stdin = io::stdin();
+        let mut bufor = vec![0u8; 1 << 16];
+        loop {
+            match stdin.read(&mut bufor) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if s_wejscie.sendall(&bufor[..n], &mut || Ok(())).is_err() {
+                        break;
                     }
-                    Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-                    Err(_) => break,
                 }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
             }
-            let teraz = Instant::now();
-            {
-                let mut g = k_wejscie
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner());
-                *g = Some(teraz);
-            }
-            let _ = s_wejscie.shutdown(1);
-        });
+        }
+        let teraz = Instant::now();
+        {
+            let mut g = k_wejscie.lock().unwrap_or_else(|p| p.into_inner());
+            *g = Some(teraz);
+        }
+        let _ = s_wejscie.shutdown(1);
+    });
     if strumien.ustaw_timeout(Some(0.5)).is_err() {
         strumien.zamknij();
         return 0;
@@ -458,12 +460,8 @@ fn pompuj_natywnie(root: &str) -> i32 {
             Err(e) => {
                 if czy_timeout(&e) {
                     let minelo = {
-                        let g = koniec_wejscia
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner());
-                        g.is_some_and(|od| {
-                            od.elapsed() > Duration::from_secs_f64(PO_KONCU_WEJSCIA)
-                        })
+                        let g = koniec_wejscia.lock().unwrap_or_else(|p| p.into_inner());
+                        g.is_some_and(|od| od.elapsed() > Duration::from_secs_f64(PO_KONCU_WEJSCIA))
                     };
                     if minelo {
                         break;

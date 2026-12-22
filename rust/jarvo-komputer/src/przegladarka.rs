@@ -15,15 +15,14 @@ use jarvo_rdzen::fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::otoczenie::{Otoczenie, Proces};
 use jarvo_rdzen::system;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 pub const WINDOWS: bool = cfg!(windows);
 pub const MACOS: bool = cfg!(target_os = "macos");
 pub const LINUX: bool = cfg!(target_os = "linux");
 pub const EKRAN: (f64, f64) = (1440.0, 900.0);
 pub const ZMIENNA_PROBY: &str = "JARVO_KOMPUTER_CHROME_PROBA";
-pub const MYSZ_W_TLE: &str =
-    "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
+pub const MYSZ_W_TLE: &str = "primaryPointerType=4,availablePointerTypes=4,primaryHoverType=2,availableHoverTypes=2";
 
 pub static WYKONYWALNE: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
     "exe msi msix msixbundle appx appxbundle bat cmd com scr pif cpl vbs vbe js jse wsf wsh wsc ps1 psm1 psd1 ps1xml \
@@ -193,6 +192,10 @@ fn liczba_ekranu(x: f64) -> String {
 
 /// Argumenty startu przeglądarki Jarva (bez `--remote-debugging-pipe`, który dokłada cdp.Przegladarka).
 pub fn flagi(opcje: &OpcjeFlag<'_>) -> Vec<String> {
+    flagi_systemu(opcje, LINUX, gpu_linux)
+}
+
+pub(crate) fn flagi_systemu(opcje: &OpcjeFlag<'_>, linux: bool, gpu: impl FnOnce() -> bool) -> Vec<String> {
     let profil = opcje.profil.to_string_lossy();
     let mut f: Vec<String> = vec![
         format!("--user-data-dir={}", &*profil),
@@ -246,7 +249,7 @@ WebUIOmniboxAimPopup,SpareRendererForSitePerProcess,BackForwardCache"
             liczba_ekranu(wys)
         ));
         f.push(format!("--blink-settings={MYSZ_W_TLE}"));
-        if LINUX && !opcje.emulacja && gpu_linux() {
+        if linux && !opcje.emulacja && gpu() {
             f.push("--use-gl=angle".to_owned());
             f.push("--use-angle=gl-egl".to_owned());
         }
@@ -262,7 +265,7 @@ WebUIOmniboxAimPopup,SpareRendererForSitePerProcess,BackForwardCache"
     if MACOS {
         f.push("--use-mock-keychain".to_owned());
     }
-    if LINUX {
+    if linux {
         f.push("--password-store=basic".to_owned());
     }
     if opcje.bez_piaskownicy {
@@ -323,20 +326,14 @@ pub fn gpu_linux() -> bool {
 
 /// Polecenie przed programem przeglądarki, które zamyka ją we własnej jednostce systemd z limitem CPU; pusta lista
 /// poza Linuksem, bez `systemd-run` albo bez menedżera użytkownika (przeglądarka startuje wtedy jak dotąd).
-pub fn limit_cpu(
-    otoczenie: Option<&dyn Otoczenie>,
-    znajdz: Option<&dyn Fn(&str) -> Option<String>>,
-) -> Vec<String> {
+pub fn limit_cpu(otoczenie: Option<&dyn Otoczenie>, znajdz: Option<&dyn Fn(&str) -> Option<String>>) -> Vec<String> {
     if !LINUX {
         return Vec::new();
     }
     let program = match znajdz {
         Some(f) => f("systemd-run"),
-        None => system::ktory(
-            OsStr::new("systemd-run"),
-            Some(OsStr::new("/usr/bin:/bin")),
-        )
-        .map(|p| p.to_string_lossy().into_owned()),
+        None => system::ktory(OsStr::new("systemd-run"), Some(OsStr::new("/usr/bin:/bin")))
+            .map(|p| p.to_string_lossy().into_owned()),
     };
     let wartosc = match otoczenie {
         Some(o) => o.surowa("XDG_RUNTIME_DIR"),
@@ -349,12 +346,7 @@ pub fn limit_cpu(
     let Some(program) = program.filter(|p| !p.is_empty()) else {
         return Vec::new();
     };
-    if katalog.is_empty()
-        || !Path::new(&katalog)
-            .join("systemd")
-            .join("private")
-            .exists()
-    {
+    if katalog.is_empty() || !Path::new(&katalog).join("systemd").join("private").exists() {
         return Vec::new();
     }
     let milisekundy = SystemTime::now()
@@ -384,10 +376,7 @@ pub fn ogranicz_cpu(pid: Option<i32>) -> String {
     ogranicz_cpu_z(pid, None)
 }
 
-pub fn ogranicz_cpu_z(
-    pid: Option<i32>,
-    uruchom: Option<&dyn Fn(&[String]) -> Option<i32>>,
-) -> String {
+pub fn ogranicz_cpu_z(pid: Option<i32>, uruchom: Option<&dyn Fn(&[String]) -> Option<i32>>) -> String {
     if !LINUX {
         return String::new();
     }
@@ -439,17 +428,12 @@ pub fn brak_piaskownicy(log: &Path) -> bool {
     let tekst = String::from_utf8_lossy(&bajty);
     let liczba = tekst.chars().count();
     let start = if liczba > 4000 {
-        tekst
-            .char_indices()
-            .nth(liczba - 4000)
-            .map(|(i, _)| i)
-            .unwrap_or(0)
+        tekst.char_indices().nth(liczba - 4000).map(|(i, _)| i).unwrap_or(0)
     } else {
         0
     };
     let ogon = tekst[start..].to_lowercase();
-    ogon.contains("sandbox")
-        && (ogon.contains("namespace") || ogon.contains("no usable sandbox"))
+    ogon.contains("sandbox") && (ogon.contains("namespace") || ogon.contains("no usable sandbox"))
 }
 
 /// PID-y procesów z `--user-data-dir=<profil>` w argumentach (Linux: /proc, macOS: ps; Windows: brak).
@@ -477,10 +461,7 @@ pub fn procesy_profilu(profil: &Path) -> Vec<i32> {
                 let Ok(argv) = fs::read(format!("/proc/{nazwa}/cmdline")) else {
                     continue;
                 };
-                if argv
-                    .split(|&b| b == 0)
-                    .any(|argument| argument == znak.as_slice())
-                {
+                if argv.split(|&b| b == 0).any(|argument| argument == znak.as_slice()) {
                     pidy.push(pid);
                 }
             }
@@ -711,10 +692,7 @@ fn basename_py(tekst: &str) -> &str {
             }
             None => "",
         }
-    } else if tekst.len() >= 2
-        && tekst.as_bytes()[1] == b':'
-        && tekst.as_bytes()[0].is_ascii_alphabetic()
-    {
+    } else if tekst.len() >= 2 && tekst.as_bytes()[1] == b':' && tekst.as_bytes()[0].is_ascii_alphabetic() {
         &tekst[2..]
     } else {
         tekst
@@ -730,9 +708,7 @@ pub fn czysta_nazwa(nazwa: &str) -> String {
         .chars()
         .map(|c| {
             let kod = c as u32;
-            if kod <= 0x1F
-                || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-            {
+            if kod <= 0x1F || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*') {
                 '_'
             } else {
                 c
@@ -743,13 +719,10 @@ pub fn czysta_nazwa(nazwa: &str) -> String {
     let mut nazwa = po_stripie.trim_matches('.').to_owned();
     let podstawa = nazwa.split('.').next().unwrap_or("");
     let podstawa_upper = podstawa.to_uppercase();
-    let zarezerwowana = matches!(podstawa_upper.as_str(), "CON" | "PRN" | "AUX" | "NUL")
-        || {
-            let bajty = podstawa_upper.as_bytes();
-            bajty.len() == 4
-                && (bajty.starts_with(b"COM") || bajty.starts_with(b"LPT"))
-                && bajty[3].is_ascii_digit()
-        };
+    let zarezerwowana = matches!(podstawa_upper.as_str(), "CON" | "PRN" | "AUX" | "NUL") || {
+        let bajty = podstawa_upper.as_bytes();
+        bajty.len() == 4 && (bajty.starts_with(b"COM") || bajty.starts_with(b"LPT")) && bajty[3].is_ascii_digit()
+    };
     if nazwa.is_empty() || zarezerwowana {
         let rozsz = rozszerzenie(&nazwa);
         nazwa = if rozsz.is_empty() {
@@ -766,9 +739,7 @@ pub fn czysta_nazwa(nazwa: &str) -> String {
         let rozsz: String = rozsz.chars().take(20).collect();
         let limit = 150usize.saturating_sub(rozsz.chars().count() + kropka.chars().count());
         let rdzen: String = rdzen.chars().take(limit).collect();
-        let rdzen_przyciety = rdzen
-            .trim_end_matches(|c| c == '.' || c == ' ')
-            .to_owned();
+        let rdzen_przyciety = rdzen.trim_end_matches(|c| c == '.' || c == ' ').to_owned();
         let rdzen = if rdzen_przyciety.is_empty() {
             "pobrany-plik".to_owned()
         } else {

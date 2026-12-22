@@ -86,21 +86,12 @@ impl Sterownik {
         Ok((wezel.cloned(), przodkowie))
     }
 
-    pub(crate) fn opis_wezla(
-        &self,
-        okno: &Okno,
-        sesja: &str,
-        bid: i64,
-        ramka: Option<&str>,
-    ) -> Option<Value> {
+    pub(crate) fn opis_wezla(&self, okno: &Okno, sesja: &str, bid: i64, ramka: Option<&str>) -> Option<Value> {
         (|| -> Wynik<Value> {
             let (wezel, przodkowie) = self.ax_wezla(sesja, bid)?;
             let obiekt = self.obiekt(okno, sesja, bid, ramka)?;
             let dom = self.js(sesja, &obiekt, JS_OPIS, &[], true)?;
-            let rola_w = wezel
-                .as_ref()
-                .and_then(|w| w.get("role"))
-                .and_then(|r| r.get("value"));
+            let rola_w = wezel.as_ref().and_then(|w| w.get("role")).and_then(|r| r.get("value"));
             let rola_cdp = if rola_w.map(prawda).unwrap_or(false) {
                 tekst_pythona(rola_w.unwrap())
             } else {
@@ -111,12 +102,7 @@ impl Sterownik {
                     String::new()
                 }
             };
-            let mut nazwa = napis_z(
-                wezel
-                    .as_ref()
-                    .and_then(|w| w.get("name"))
-                    .and_then(|n| n.get("value")),
-            );
+            let mut nazwa = napis_z(wezel.as_ref().and_then(|w| w.get("name")).and_then(|n| n.get("value")));
             if nazwa.is_empty() && rola_cdp.to_lowercase() == "labeltext" {
                 nazwa = napis_z(dom.get("tekst"));
             }
@@ -137,8 +123,7 @@ impl Sterownik {
                 }
             }
             let przodkowie_val = Value::Array(przodkowie.clone());
-            let przodkowie_pierwsze =
-                Value::Array(przodkowie.iter().take(5).cloned().collect());
+            let przodkowie_pierwsze = Value::Array(przodkowie.iter().take(5).cloned().collect());
             let plik = dom.get("plik").map(prawda).unwrap_or(false);
             let adres_ramki = str_or_empty(dom.get("adres"));
             let mut stany: Vec<Value> = Vec::new();
@@ -165,11 +150,7 @@ impl Sterownik {
                 let forma = self.js(sesja, &obiekt, JS_FORMULARZ, &[], false)?;
                 let fid = forma.get("objectId").filter(|v| prawda(v));
                 let fbid = if let Some(fid) = fid {
-                    let opis = self.cdp(
-                        sesja,
-                        "DOM.describeNode",
-                        json!({"objectId": fid}),
-                    )?;
+                    let opis = self.cdp(sesja, "DOM.describeNode", json!({"objectId": fid}))?;
                     let b = opis
                         .get("node")
                         .and_then(|n| n.get("backendNodeId"))
@@ -268,10 +249,7 @@ impl Sterownik {
             json!({"typ": typ, "wiadomosc": wiadomosc, "akceptuje": akceptuje}),
         );
         if rola.as_str() == Some("entry") {
-            opis.insert(
-                "stany".to_owned(),
-                json!(["editable", "single-line"]),
-            );
+            opis.insert("stany".to_owned(), json!(["editable", "single-line"]));
         }
         Some(Value::Object(opis))
     }

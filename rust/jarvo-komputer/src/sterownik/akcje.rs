@@ -9,10 +9,8 @@ use regex::Regex;
 use super::mysz::{los_uniform, ma_dialog, sen};
 
 static WZOR_ADRESU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^(?:localhost|\[[0-9a-f:]+\]|[^\s/?#]+\.[^\s/?#]+)(?::\d+)?(?:[/?#].*)?$",
-    )
-    .expect("wzór adresu z paska")
+    Regex::new(r"(?i)^(?:localhost|\[[0-9a-f:]+\]|[^\s/?#]+\.[^\s/?#]+)(?::\d+)?(?:[/?#].*)?$")
+        .expect("wzór adresu z paska")
 });
 
 fn str_or_empty(v: Option<&Value>) -> String {
@@ -24,11 +22,7 @@ fn str_or_empty(v: Option<&Value>) -> String {
 
 fn str_or_default(v: Option<&Value>, domyslny: &str) -> String {
     let s = str_or_empty(v);
-    if s.is_empty() {
-        domyslny.to_owned()
-    } else {
-        s
-    }
+    if s.is_empty() { domyslny.to_owned() } else { s }
 }
 
 fn str_wartosci(v: Option<&Value>) -> String {
@@ -56,13 +50,7 @@ fn int_ze_stringa(s: &str) -> Option<i128> {
     let mut poprz_cyfra = false;
     while let Some(c) = iter.next() {
         if c == '_' {
-            if !poprz_cyfra
-                || iter
-                    .peek()
-                    .copied()
-                    .and_then(wartosc_cyfry)
-                    .is_none()
-            {
+            if !poprz_cyfra || iter.peek().copied().and_then(wartosc_cyfry).is_none() {
                 return None;
             }
             poprz_cyfra = false;
@@ -140,10 +128,7 @@ fn liczba_z_zakresu(v: Option<&Value>, domyslna: i64, min: i64, max: i64) -> i64
 
 fn ma_cel_lub_punkt(args: &Value) -> bool {
     let token = args.get("element_token").map(prawda).unwrap_or(false);
-    let indeks = args
-        .get("element_index")
-        .map(|v| !v.is_null())
-        .unwrap_or(false);
+    let indeks = args.get("element_index").map(|v| !v.is_null()).unwrap_or(false);
     let x = args.get("x").map(|v| !v.is_null()).unwrap_or(false);
     let y = args.get("y").map(|v| !v.is_null()).unwrap_or(false);
     token || indeks || (x && y)
@@ -276,15 +261,9 @@ pub(crate) fn adres_z_paska(tekst: &str) -> Option<String> {
 }
 
 impl Sterownik {
-    pub(crate) fn pisz_w_pasek(
-        &self,
-        okno: &Okno,
-        tekst: &str,
-        delivery: &str,
-    ) -> Wynik<Value> {
+    pub(crate) fn pisz_w_pasek(&self, okno: &Okno, tekst: &str, delivery: &str) -> Wynik<Value> {
         let enter = tekst.ends_with('\n') || tekst.ends_with('\r');
-        let dodatek =
-            zamien_nowe_linie_na_spacje(tekst.trim_end_matches(|c| c == '\r' || c == '\n'));
+        let dodatek = zamien_nowe_linie_na_spacje(tekst.trim_end_matches(|c| c == '\r' || c == '\n'));
         {
             let mut d = okno.stan();
             let obecny = d.pasek.clone().unwrap_or_default();
@@ -294,10 +273,7 @@ impl Sterownik {
             return self.przejdz_z_paska(okno, delivery);
         }
         Ok(wynik(
-            format!(
-                "pasek adresu: wpisano {} znaków",
-                tekst.chars().count()
-            ),
+            format!("pasek adresu: wpisano {} znaków", tekst.chars().count()),
             json!({"effect": "confirmed", "path": "cdp", "delivery": delivery}),
         ))
     }
@@ -322,35 +298,14 @@ impl Sterownik {
         self.przed(okno);
         self.cdp_czas(&okno.sesja, "Page.navigate", json!({"url": &url}), 15.0)?;
         let netloc = netloc_z_url(&url);
-        self.po_dzialaniu(
-            okno,
-            &format!("przejście pod {netloc}"),
-            delivery,
-            json!({}),
-        )
+        self.po_dzialaniu(okno, &format!("przejście pod {netloc}"), delivery, json!({}))
     }
 
-    pub(crate) fn klawisz_w_pasku(
-        &self,
-        okno: &Okno,
-        klawisz: &str,
-        mody: &[String],
-        delivery: &str,
-    ) -> Wynik<Value> {
+    pub(crate) fn klawisz_w_pasku(&self, okno: &Okno, klawisz: &str, mody: &[String], delivery: &str) -> Wynik<Value> {
         let k = py_strip(klawisz).to_lowercase();
-        let skrot: Vec<String> = mody
-            .iter()
-            .map(|m| py_strip(m).to_lowercase())
-            .collect();
-        let ma = |grupa: &[&str]| {
-            skrot
-                .iter()
-                .any(|m| grupa.iter().any(|g| *g == m.as_str()))
-        };
-        if matches!(
-            k.as_str(),
-            "return" | "enter" | "kp_enter" | "iso_enter"
-        ) {
+        let skrot: Vec<String> = mody.iter().map(|m| py_strip(m).to_lowercase()).collect();
+        let ma = |grupa: &[&str]| skrot.iter().any(|m| grupa.iter().any(|g| *g == m.as_str()));
+        if matches!(k.as_str(), "return" | "enter" | "kp_enter" | "iso_enter") {
             return self.przejdz_z_paska(okno, delivery);
         }
         if matches!(k.as_str(), "escape" | "esc" | "tab") {
@@ -368,14 +323,10 @@ impl Sterownik {
             let mut s = d.pasek.clone().unwrap_or_default();
             s.pop();
             d.pasek = Some(s);
-        } else if k == "a"
-            && ma(&["ctrl", "control", "cmd", "command", "meta", "super"])
-        {
+        } else if k == "a" && ma(&["ctrl", "control", "cmd", "command", "meta", "super"]) {
             let mut d = okno.stan();
             d.pasek = Some(String::new());
-        } else if klawisz.chars().count() == 1
-            && !skrot.iter().any(|m| m.as_str() != "shift")
-        {
+        } else if klawisz.chars().count() == 1 && !skrot.iter().any(|m| m.as_str() != "shift") {
             let mut d = okno.stan();
             let mut s = d.pasek.clone().unwrap_or_default();
             s.push_str(klawisz);
@@ -399,11 +350,7 @@ impl Sterownik {
         if let Some(cel) = el.as_ref().filter(|c| c.0.as_str() == "dialog") {
             let opis = self.opis_dialogu(&okno, cel.1).unwrap_or(Value::Null);
             if opis.get("rola").and_then(Value::as_str) != Some("push button") {
-                return Ok(blad(
-                    "cel",
-                    "w oknie JavaScript klikasz OK albo Anuluj",
-                    json!({}),
-                ));
+                return Ok(blad("cel", "w oknie JavaScript klikasz OK albo Anuluj", json!({})));
             }
             let przyjmij = opis.get("nazwa").and_then(Value::as_str) == Some("OK");
             return self.obsluz_dialog(&okno, przyjmij);
@@ -425,11 +372,7 @@ impl Sterownik {
             str_or_default(args.get("button"), "left").to_lowercase()
         };
         if !matches!(przycisk.as_str(), "left" | "right" | "middle") {
-            return Ok(blad(
-                "button",
-                "button: left, right albo middle",
-                json!({}),
-            ));
+            return Ok(blad("button", "button: left, right albo middle", json!({})));
         }
         let ile: i64 = if nazwa == "double_click" {
             2
@@ -449,20 +392,13 @@ impl Sterownik {
         x = nx;
         y = ny;
         self.mysz(&okno, x, y, &przycisk, ile, mody, el.as_ref())?;
-        let tekst = format!(
-            "{nazwa} ({przycisk}) w {},{}",
-            round_py(x),
-            round_py(y)
-        );
+        let tekst = format!("{nazwa} ({przycisk}) w {},{}", round_py(x), round_py(y));
         self.po_dzialaniu(&okno, &tekst, &delivery, json!({}))
     }
 
     pub(crate) fn drag(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let ma_from = args
-            .get("from_element")
-            .map(|v| !v.is_null())
-            .unwrap_or(false);
+        let ma_from = args.get("from_element").map(|v| !v.is_null()).unwrap_or(false);
         let (args_a, args_b) = if ma_from {
             (
                 json!({
@@ -532,14 +468,8 @@ impl Sterownik {
 
     pub(crate) fn scroll(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let ma_cel = args
-            .get("element_token")
-            .map(prawda)
-            .unwrap_or(false)
-            || args
-                .get("element_index")
-                .map(|v| !v.is_null())
-                .unwrap_or(false)
+        let ma_cel = args.get("element_token").map(prawda).unwrap_or(false)
+            || args.get("element_index").map(|v| !v.is_null()).unwrap_or(false)
             || (args.get("x").map(|v| !v.is_null()).unwrap_or(false)
                 && args.get("y").map(|v| !v.is_null()).unwrap_or(false));
         let (x, y) = if ma_cel {
@@ -578,21 +508,14 @@ impl Sterownik {
             None,
         )?;
         let delivery = str_or_default(args.get("delivery_mode"), "background");
-        self.po_dzialaniu(
-            &okno,
-            &format!("przewinięcie {kierunek} ×{ile}"),
-            &delivery,
-            json!({}),
-        )
+        self.po_dzialaniu(&okno, &format!("przewinięcie {kierunek} ×{ile}"), &delivery, json!({}))
     }
 
     pub(crate) fn wartosc_fokusu(&self, okno: &Okno) -> Option<String> {
         let Ok(Some(el)) = self.element_fokusu(okno) else {
             return None;
         };
-        let obiekt = self
-            .obiekt(okno, &el.0, el.1, el.2.as_deref())
-            .ok()?;
+        let obiekt = self.obiekt(okno, &el.0, el.1, el.2.as_deref()).ok()?;
         match self.js(&el.0, &obiekt, JS_WARTOSC_FOKUSU, &[], true) {
             Ok(Value::String(s)) => Some(s),
             _ => None,
@@ -616,10 +539,7 @@ impl Sterownik {
                 ));
             }
             let obecny = str_or_empty(d.get("tekst"));
-            let nowy = format!(
-                "{obecny}{}",
-                tekst.trim_end_matches(|c| c == '\r' || c == '\n')
-            );
+            let nowy = format!("{obecny}{}", tekst.trim_end_matches(|c| c == '\r' || c == '\n'));
             {
                 let mut dane = okno.stan();
                 if let Some(Value::Object(mapa)) = dane.dialog.as_mut() {
@@ -684,12 +604,7 @@ impl Sterownik {
                     break;
                 }
             } else if !c.is_empty() {
-                self.wejscie(
-                    &okno,
-                    "Input.insertText",
-                    json!({"text": czesc}),
-                    None,
-                )?;
+                self.wejscie(&okno, "Input.insertText", json!({"text": czesc}), None)?;
             }
         }
         let ostatni = linie
@@ -708,12 +623,7 @@ impl Sterownik {
             None => false,
         };
         let liczba_znakow = tekst.chars().count();
-        let mut wynik = self.po_dzialaniu(
-            &okno,
-            &format!("wpisano {liczba_znakow} znaków"),
-            &delivery,
-            json!({}),
-        )?;
+        let mut wynik = self.po_dzialaniu(&okno, &format!("wpisano {liczba_znakow} znaków"), &delivery, json!({}))?;
         if potwierdzone && !wynik.get("isError").map(prawda).unwrap_or(false) {
             let efekt = wynik
                 .get("structuredContent")
@@ -721,12 +631,8 @@ impl Sterownik {
                 .and_then(Value::as_str)
                 == Some("confirmed");
             if !efekt {
-                let nowy =
-                    format!("wpisano {liczba_znakow} znaków; wartość pola sprawdzona");
-                if let Some(sc) = wynik
-                    .get_mut("structuredContent")
-                    .and_then(Value::as_object_mut)
-                {
+                let nowy = format!("wpisano {liczba_znakow} znaków; wartość pola sprawdzona");
+                if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
                     sc.insert("message".to_owned(), Value::String(nowy.clone()));
                 }
                 if let Some(Value::Array(arr)) = wynik.get_mut("content") {
@@ -735,10 +641,7 @@ impl Sterownik {
                     }
                 }
             }
-            if let Some(sc) = wynik
-                .get_mut("structuredContent")
-                .and_then(Value::as_object_mut)
-            {
+            if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
                 sc.insert("effect".to_owned(), Value::String("confirmed".to_owned()));
             }
         }
@@ -749,10 +652,7 @@ impl Sterownik {
         let okno = self.okno_z(args)?;
         let (_, _, el) = self.punkt_celu(&okno, args, "set_value", false)?;
         let wartosc = str_or_empty(args.get("value"));
-        if el
-            .as_ref()
-            .is_some_and(|c| c.0.as_str() == "pasek")
-        {
+        if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
             let nowa = zamien_nowe_linie_na_spacje(&wartosc);
             {
                 let mut d = okno.stan();
@@ -763,11 +663,7 @@ impl Sterownik {
                 json!({"effect": "confirmed", "path": "cdp"}),
             ));
         }
-        if el.is_none()
-            || el
-                .as_ref()
-                .is_some_and(|c| c.0.as_str() == "dialog")
-        {
+        if el.is_none() || el.as_ref().is_some_and(|c| c.0.as_str() == "dialog") {
             return Ok(blad(
                 "cel",
                 "set_value wymaga elementu strony (element_token)",
@@ -797,17 +693,10 @@ impl Sterownik {
         let ok = wynik.get("ok").map(prawda).unwrap_or(false);
         if !ok {
             let powod = str_or_default(wynik.get("powod"), "nie udało się");
-            return Ok(blad(
-                "set_value",
-                format!("set_value: {powod}"),
-                json!({}),
-            ));
+            return Ok(blad("set_value", format!("set_value: {powod}"), json!({})));
         }
-        Ok(wynik(
-            format!(
-                "wartość ustawiona: {}",
-                str_wartosci(wynik.get("wartosc"))
-            ),
+        Ok(super::wynik(
+            format!("wartość ustawiona: {}", str_wartosci(wynik.get("wartosc"))),
             json!({"effect": "confirmed", "path": "cdp"}),
         ))
     }

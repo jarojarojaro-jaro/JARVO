@@ -42,10 +42,7 @@ fn bez_podkreslen(t: &str) -> Option<String> {
     let mut poprzednia_cyfra = false;
     for (i, &c) in chars.iter().enumerate() {
         if c == '_' {
-            if !poprzednia_cyfra
-                || i + 1 >= chars.len()
-                || !chars[i + 1].is_ascii_digit()
-            {
+            if !poprzednia_cyfra || i + 1 >= chars.len() || !chars[i + 1].is_ascii_digit() {
                 return None;
             }
             poprzednia_cyfra = false;
@@ -102,10 +99,7 @@ fn int_pythona(v: &Value) -> Option<Option<i64>> {
                     out.push(c);
                     poprz_cyfra = true;
                 } else if c == '_' {
-                    if !poprz_cyfra
-                        || i + 1 >= chars.len()
-                        || !chars[i + 1].is_ascii_digit()
-                    {
+                    if !poprz_cyfra || i + 1 >= chars.len() || !chars[i + 1].is_ascii_digit() {
                         return None;
                     }
                     poprz_cyfra = false;
@@ -120,8 +114,7 @@ fn int_pythona(v: &Value) -> Option<Option<i64>> {
             match out.parse::<i64>() {
                 Ok(i) => Some(Some(i)),
                 Err(e) => match e.kind() {
-                    std::num::IntErrorKind::PosOverflow
-                    | std::num::IntErrorKind::NegOverflow => Some(None),
+                    std::num::IntErrorKind::PosOverflow | std::num::IntErrorKind::NegOverflow => Some(None),
                     _ => None,
                 },
             }
@@ -142,16 +135,12 @@ fn float_pythona(v: &Value) -> Option<f64> {
     }
 }
 
-
 impl Sterownik {
     pub(crate) fn opis_w_punkcie(&self, nr: u64, x: f64, y: f64) -> Option<Value> {
         let okno = self.okno(nr)?;
         let (skala, ma_dialog) = {
             let dane = okno.stan();
-            (
-                dane.skala,
-                dane.dialog.as_ref().map(prawda).unwrap_or(false),
-            )
+            (dane.skala, dane.dialog.as_ref().map(prawda).unwrap_or(false))
         };
         let cx = x / skala;
         let cy = y / skala;
@@ -185,12 +174,9 @@ impl Sterownik {
             (str_or_empty(sid), pole(args, "element_index").cloned())
         };
         if token_prawda || indeks_wart.is_some() {
-            let m = self.migawka(&sid_tekst).ok_or_else(|| {
-                Blad::nowy(
-                    "stale",
-                    "elementu nie ma w żadnej migawce; zrób get_window_state",
-                )
-            })?;
+            let m = self
+                .migawka(&sid_tekst)
+                .ok_or_else(|| Blad::nowy("stale", "elementu nie ma w żadnej migawce; zrób get_window_state"))?;
             let indeks = match indeks_wart.as_ref().and_then(|v| int_pythona(v)) {
                 Some(Some(i)) => i,
                 Some(None) => {
@@ -222,23 +208,12 @@ impl Sterownik {
                     dane.dialog.as_ref().map(prawda).unwrap_or(false)
                 };
                 if !ma_dialog {
-                    return Err(Blad::nowy(
-                        "stale",
-                        "okna JavaScript już nie ma; zrób get_window_state",
-                    ));
+                    return Err(Blad::nowy("stale", "okna JavaScript już nie ma; zrób get_window_state"));
                 }
-                return Ok((
-                    -1.0,
-                    indeks as f64,
-                    Some(("dialog".to_owned(), indeks, None)),
-                ));
+                return Ok((-1.0, indeks as f64, Some(("dialog".to_owned(), indeks, None))));
             }
             if sesja.as_str() == "pasek" {
-                return Ok((
-                    -1.0,
-                    -1.0,
-                    Some(("pasek".to_owned(), BRAK_WEZLA, None)),
-                ));
+                return Ok((-1.0, -1.0, Some(("pasek".to_owned(), BRAK_WEZLA, None))));
             }
             if bid <= 0 {
                 return Err(Blad::nowy("cel", "ten element nie ma węzła strony"));
@@ -295,22 +270,10 @@ impl Sterownik {
         Ok((cx, cy, None))
     }
 
-    pub(crate) fn srodek(
-        &self,
-        okno: &Okno,
-        sesja: &str,
-        bid: i64,
-        ramka: Option<&str>,
-    ) -> Wynik<(f64, f64)> {
+    pub(crate) fn srodek(&self, okno: &Okno, sesja: &str, bid: i64, ramka: Option<&str>) -> Wynik<(f64, f64)> {
         let cel: Cel = (sesja.to_owned(), bid, ramka.map(|s| s.to_owned()));
-        let _ = self.cdp_czas(
-            sesja,
-            "DOM.scrollIntoViewIfNeeded",
-            json!({"backendNodeId": bid}),
-            5.0,
-        );
-        let (mut punkt, mut widoczny, mut zaslona) =
-            self.punkt_elementu(okno, &cel, false)?;
+        let _ = self.cdp_czas(sesja, "DOM.scrollIntoViewIfNeeded", json!({"backendNodeId": bid}), 5.0);
+        let (mut punkt, mut widoczny, mut zaslona) = self.punkt_elementu(okno, &cel, false)?;
         if punkt.is_none() && widoczny {
             let _ = (|| -> Wynik<Value> {
                 let obiekt = self.obiekt(okno, sesja, bid, ramka)?;
@@ -336,11 +299,7 @@ impl Sterownik {
         let mut kto = if !napis_wart.is_empty() {
             let bez = self.bez_hasla(napis_wart);
             let skrot = przyciety(&bez, 80);
-            format!(
-                "{} „{}”",
-                if rola.is_empty() { "element" } else { rola },
-                skrot
-            )
+            format!("{} „{}”", if rola.is_empty() { "element" } else { rola }, skrot)
         } else if !rola.is_empty() {
             rola.to_owned()
         } else {
@@ -377,12 +336,7 @@ impl Sterownik {
             let Some((_, fid, rodzic)) = wpis else {
                 break;
             };
-            let wl = match self.cdp_czas(
-                rodzic.as_str(),
-                "DOM.getFrameOwner",
-                json!({"frameId": fid}),
-                5.0,
-            ) {
+            let wl = match self.cdp_czas(rodzic.as_str(), "DOM.getFrameOwner", json!({"frameId": fid}), 5.0) {
                 Ok(v) => v,
                 Err(_) => break,
             };
@@ -404,20 +358,14 @@ impl Sterownik {
             let Some(arr) = content.as_array() else {
                 break;
             };
-            let (Some(px), Some(py)) = (
-                arr.first().and_then(Value::as_f64),
-                arr.get(1).and_then(Value::as_f64),
-            ) else {
+            let (Some(px), Some(py)) = (arr.first().and_then(Value::as_f64), arr.get(1).and_then(Value::as_f64)) else {
                 break;
             };
             dx += px;
             dy += py;
             sesja = rodzic;
         }
-        Err(Blad::nowy(
-            "cel",
-            "nie da się ustalić położenia ramki elementu",
-        ))
+        Err(Blad::nowy("cel", "nie da się ustalić położenia ramki elementu"))
     }
 
     pub(crate) fn punkt_elementu(
@@ -429,17 +377,10 @@ impl Sterownik {
         let sesja = cel.0.as_str();
         let bid = cel.1;
         let ramka = cel.2.as_deref();
-        let odp = match self.cdp(
-            sesja,
-            "DOM.getContentQuads",
-            json!({"backendNodeId": bid}),
-        ) {
+        let odp = match self.cdp(sesja, "DOM.getContentQuads", json!({"backendNodeId": bid})) {
             Ok(v) => v,
             Err(_) => {
-                return Err(Blad::nowy(
-                    "stale",
-                    "element zniknął ze strony; zrób get_window_state",
-                ));
+                return Err(Blad::nowy("stale", "element zniknął ze strony; zrób get_window_state"));
             }
         };
         let (dx, dy) = self.poczatek_ramki(okno, sesja)?;
@@ -459,19 +400,10 @@ impl Sterownik {
             if !prawda(oid) {
                 return None;
             }
-            let opis = self
-                .cdp(sesja, "DOM.describeNode", json!({"objectId": oid}))
-                .ok()?;
-            let ebid = opis
-                .get("node")?
-                .get("backendNodeId")?
-                .as_i64()?;
-            self.cdp(
-                sesja,
-                "DOM.getContentQuads",
-                json!({"backendNodeId": ebid}),
-            )
-            .ok()
+            let opis = self.cdp(sesja, "DOM.describeNode", json!({"objectId": oid})).ok()?;
+            let ebid = opis.get("node")?.get("backendNodeId")?.as_i64()?;
+            self.cdp(sesja, "DOM.getContentQuads", json!({"backendNodeId": ebid}))
+                .ok()
         })();
         let Some(odp2) = drugi else {
             return Ok(wynik);
@@ -531,14 +463,9 @@ impl Sterownik {
             punkty[0] = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
             let mut ile = 1;
             if wiecej {
-                for (i, (a, b)) in [
-                    (0.25, 0.25),
-                    (0.75, 0.25),
-                    (0.25, 0.75),
-                    (0.75, 0.75),
-                ]
-                .into_iter()
-                .enumerate()
+                for (i, (a, b)) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)]
+                    .into_iter()
+                    .enumerate()
                 {
                     punkty[i + 1] = (x0 + (x1 - x0) * a, y0 + (y1 - y0) * b);
                 }
@@ -573,12 +500,7 @@ impl Sterownik {
         let tramka = traf.2.as_deref();
         let m = {
             let stan = self.stan();
-            stan
-                .migawki
-                .values()
-                .filter(|m| m.nr == okno.nr)
-                .last()
-                .cloned()
+            stan.migawki.values().filter(|m| m.nr == okno.nr).last().cloned()
         };
         let mut w_migawce: HashMap<i64, i64> = HashMap::new();
         if let Some(m) = m.as_ref() {
@@ -632,19 +554,13 @@ impl Sterownik {
                 if let Some(nr) = nr {
                     opis.insert("element_index".to_owned(), json!(nr));
                     let (rola, napis_wart) = match m.as_ref().and_then(|m| {
-                        m.elementy.iter().find(|el| {
-                            el.get("element_index").and_then(Value::as_i64) == Some(nr)
-                        })
+                        m.elementy
+                            .iter()
+                            .find(|el| el.get("element_index").and_then(Value::as_i64) == Some(nr))
                     }) {
                         Some(el) => (
-                            el.get("role")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
-                            el.get("label")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_owned(),
+                            el.get("role").and_then(Value::as_str).unwrap_or("").to_owned(),
+                            el.get("label").and_then(Value::as_str).unwrap_or("").to_owned(),
                         ),
                         None => (String::new(), String::new()),
                     };
@@ -659,10 +575,7 @@ impl Sterownik {
                     .unwrap_or(true);
                 let ignored = node.get("ignored").map(prawda).unwrap_or(false);
                 if rola_pusta && !ignored && !POMIJANE.contains(&r.as_str()) {
-                    opis.insert(
-                        "rola".to_owned(),
-                        Value::String(dom::rola_zasad(&r, "")),
-                    );
+                    opis.insert("rola".to_owned(), Value::String(dom::rola_zasad(&r, "")));
                     opis.insert(
                         "napis".to_owned(),
                         Value::String(napis_z(node.get("name").and_then(|x| x.get("value")))),
@@ -691,18 +604,12 @@ impl Sterownik {
             })();
             if let Ok(dom) = dom {
                 if rola_pusta {
-                    opis.insert(
-                        "rola".to_owned(),
-                        Value::String(str_or_empty(dom.get("tag"))),
-                    );
+                    opis.insert("rola".to_owned(), Value::String(str_or_empty(dom.get("tag"))));
                 }
                 if napis_pusty {
                     let tekst = str_or_empty(dom.get("tekst"));
                     let bez = self.bez_hasla(&napis(&tekst));
-                    opis.insert(
-                        "napis".to_owned(),
-                        Value::String(przyciety(&bez, MAKS_NAPIS)),
-                    );
+                    opis.insert("napis".to_owned(), Value::String(przyciety(&bez, MAKS_NAPIS)));
                 }
             }
         }

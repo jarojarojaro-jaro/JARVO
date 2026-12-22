@@ -11,10 +11,7 @@ pub(crate) fn zakoduj_procentowo(tekst: &str, safe: &str, plus: bool) -> String 
     for &b in tekst.as_bytes() {
         if plus && b == b' ' {
             wynik.push('+');
-        } else if b.is_ascii_alphanumeric()
-            || matches!(b, b'_' | b'.' | b'-' | b'~')
-            || safe.as_bytes().contains(&b)
-        {
+        } else if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'~') || safe.as_bytes().contains(&b) {
             wynik.push(b as char);
         } else {
             wynik.push('%');
@@ -25,9 +22,8 @@ pub(crate) fn zakoduj_procentowo(tekst: &str, safe: &str, plus: bool) -> String 
     wynik
 }
 
-static BEZ_FORMATU_KARTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[\s/-]").expect("wzór usuwania formatu karty")
-});
+static BEZ_FORMATU_KARTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\s/-]").expect("wzór usuwania formatu karty"));
 
 /// `re.sub(r"[\s/-]", "", tekst)` z Pythona: wartość pola bez spacji, ukośników i myślników.
 pub(crate) fn bez_formatu_karty(tekst: &str) -> String {
@@ -87,7 +83,7 @@ pub(super) fn token_hex(ile: usize) -> Wynik<String> {
 
 /// Warianty kodowania powstają raz przed wpisaniem, nie przy każdym napisie drzewa AX.
 #[derive(Default)]
-pub(super) struct Maski {
+pub(crate) struct Maski {
     wzory: Vec<(String, &'static str)>,
 }
 
@@ -98,7 +94,7 @@ impl std::fmt::Debug for Maski {
 }
 
 impl Maski {
-    pub(super) fn dodaj(&mut self, tekst: &str, maska: &'static str) {
+    pub(crate) fn dodaj(&mut self, tekst: &str, maska: &'static str) {
         if tekst.is_empty() || self.wzory.iter().any(|(s, _)| s == tekst) {
             return;
         }
@@ -173,7 +169,9 @@ impl Sterownik {
         if !maski.wzory.is_empty() {
             if let Some(content) = odp.get_mut("content").and_then(Value::as_array_mut) {
                 for czesc in content {
-                    if czesc["type"] == "text" && let Some(Value::String(s)) = czesc.get_mut("text") {
+                    if czesc["type"] == "text"
+                        && let Some(Value::String(s)) = czesc.get_mut("text")
+                    {
                         maski.ukryj(s);
                     }
                 }

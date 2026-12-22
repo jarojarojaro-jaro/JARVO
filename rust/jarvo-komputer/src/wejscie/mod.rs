@@ -6,46 +6,40 @@
 //! działaniu, ochrona przed powtórzonym id, zgody płatności, limity, pauzy i dziennik bez danych.
 //! Bez PyO3 i bez Pythona w produkcie.
 
+use crate::zgoda;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, Weak};
-use std::time::{Duration, Instant};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock, Weak};
 
 use indexmap::IndexMap;
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 pub(crate) use crate::sterownik::{
-    czas, czas_epoch, jako_i64_val, jako_nr, pid_rowny, prawda, przyciety, tekst_py, zamek, Blad,
-    Sterownik, CUDZE_OKNO, NAZWA_KARTY, OKNOWE,
+    Blad, CUDZE_OKNO, NAZWA_KARTY, OKNOWE, Sterownik, czas, czas_epoch, jako_i64_val, jako_nr, pid_rowny, prawda,
+    przyciety, tekst_py, zamek,
 };
 pub(crate) use jarvo_rdzen::infra_zasady::Werdykt;
 
 mod dziennik;
-mod powtorki;
 mod ekran;
 mod kontekst;
+mod powtorki;
 mod sesja;
 mod wejscie;
 
-pub(crate) use ekran::{EkranNatywny, WynikZajecia};
+pub(crate) use ekran::EkranNatywny;
 pub(crate) use kontekst::KontekstCDP;
 pub(crate) use sesja::SesjaNatywna;
+#[cfg(feature = "proby")]
+pub(crate) use sesja::{ocen_zasad, zapisz_bazowy};
 pub(crate) use wejscie::Wejscie;
 
 pub(crate) const MAKS_DZIENNIK: usize = 2 << 20;
 pub(crate) const MAKS_SESJE: usize = 8;
 pub(crate) const CZAS_KOLEJKI: f64 = 60.0;
 pub(crate) const TYLKO_WLASCICIEL: &[&str] = &[
-    "wznow",
-    "stop",
-    "okno",
-    "wyczysc",
-    "restart",
-    "klatka",
-    "przejmij",
-    "wejscie",
+    "wznow", "stop", "okno", "wyczysc", "restart", "klatka", "przejmij", "wejscie",
 ];
 pub(crate) const KARTA: &str = "notifications/jarvo/karta";
 pub(crate) const POWOD_PRZEJECIA: &str = "przejął ekran w HQ";
@@ -126,11 +120,7 @@ impl KluczEkranu {
     pub(crate) fn to_python_string(&self) -> String {
         match self {
             KluczEkranu::Sesja(nr) => nr.to_string(),
-            KluczEkranu::Grupa {
-                grupa,
-                karta,
-                rozmowa,
-            } => {
+            KluczEkranu::Grupa { grupa, karta, rozmowa } => {
                 let pokaz = |v: &Option<String>| match v {
                     Some(s) => jarvo_rdzen::system::repr_napisu(s),
                     None => "None".to_owned(),
@@ -229,11 +219,7 @@ pub(crate) fn format_iso_utc_now() -> String {
     if mikro == 0 {
         teraz.format("%Y-%m-%dT%H:%M:%S+00:00").to_string()
     } else {
-        format!(
-            "{}.{:06}+00:00",
-            teraz.format("%Y-%m-%dT%H:%M:%S"),
-            mikro
-        )
+        format!("{}.{:06}+00:00", teraz.format("%Y-%m-%dT%H:%M:%S"), mikro)
     }
 }
 
@@ -245,9 +231,7 @@ pub(crate) fn parse_iso_timestamp(tekst: &str) -> Option<f64> {
     if let Ok(ndt) = chrono::NaiveDateTime::parse_from_str(&zamieniony, "%Y-%m-%dT%H:%M:%S%.f") {
         use chrono::TimeZone;
         if let Some(dt) = chrono::Local.from_local_datetime(&ndt).single() {
-            return Some(
-                dt.timestamp() as f64 + dt.timestamp_subsec_nanos() as f64 / 1_000_000_000.0,
-            );
+            return Some(dt.timestamp() as f64 + dt.timestamp_subsec_nanos() as f64 / 1_000_000_000.0);
         }
     }
     None
@@ -268,11 +252,7 @@ pub(crate) fn rpartition(tekst: &str, separator: char) -> (String, String) {
 }
 
 /// `d.get(klucz, domyslna)` z Pythona: klucz obecny (także z `null`) wygrywa z domyślną.
-pub(crate) fn pole_z_domyslna<'a>(
-    obj: &'a Value,
-    klucz: &str,
-    domyslna: Option<&'a Value>,
-) -> Option<&'a Value> {
+pub(crate) fn pole_z_domyslna<'a>(obj: &'a Value, klucz: &str, domyslna: Option<&'a Value>) -> Option<&'a Value> {
     if let Some(mapa) = obj.as_object() {
         if let Some(v) = mapa.get(klucz) {
             return Some(v);
@@ -305,9 +285,7 @@ pub(crate) fn liczba_py(v: Option<&Value>, domyslna: f64) -> f64 {
 /// `isinstance(v, int) and not isinstance(v, bool)` dla wartości JSON.
 pub(crate) fn int_jezyka(v: &Value) -> Option<i64> {
     match v {
-        Value::Number(n) => n
-            .as_i64()
-            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+        Value::Number(n) => n.as_i64().or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
         _ => None,
     }
 }

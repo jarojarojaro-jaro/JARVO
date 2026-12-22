@@ -11,15 +11,12 @@ use jarvo_rdzen::zmiany_hosta::casefold;
 
 use super::sejf::{losowe_z_zakresu, zakoduj_procentowo};
 
-static WAZNOSC_KARTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d{1,2}) ?/ ?(\d{2}|\d{4})$").expect("wzór ważności karty")
-});
+static WAZNOSC_KARTY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(\d{1,2}) ?/ ?(\d{2}|\d{4})$").expect("wzór ważności karty"));
 
-static NUMER_KARTY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{12,19}$").expect("wzór numeru karty"));
+static NUMER_KARTY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{12,19}$").expect("wzór numeru karty"));
 
-static CVC_KARTY: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\d{3,4}$").expect("wzór CVC karty"));
+static CVC_KARTY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{3,4}$").expect("wzór CVC karty"));
 
 /// Ostatnie `ile` znaków (Python `tekst[-ile:]`).
 fn ostatnie_znaki(tekst: &str, ile: usize) -> String {
@@ -37,10 +34,7 @@ fn poprawny_adres_maila(adres: &str) -> bool {
     let (Some(lewa), Some(prawa), None) = (czesci.next(), czesci.next(), czesci.next()) else {
         return false;
     };
-    !lewa.is_empty()
-        && !prawa.is_empty()
-        && !lewa.chars().any(py_isspace)
-        && !prawa.chars().any(py_isspace)
+    !lewa.is_empty() && !prawa.is_empty() && !lewa.chars().any(py_isspace) && !prawa.chars().any(py_isspace)
 }
 
 impl Sterownik {
@@ -65,7 +59,9 @@ impl Sterownik {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(Blad::nowy(
                     "karta",
-                    format!("w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku <plik>` (wartości nie zobaczysz); bez takiego pliku kartę zapisuje właściciel (`jarvo komputer karta {nazwa}`)"),
+                    format!(
+                        "w sejfie nie ma karty „{nazwa}”: zapisz ją z pliku sejfu konfiguracji z jej danymi poleceniem `jarvo komputer karta {nazwa} --z-pliku <plik>` (wartości nie zobaczysz); bez takiego pliku kartę zapisuje właściciel (`jarvo komputer karta {nazwa}`)"
+                    ),
                 ));
             }
             Err(_) => {
@@ -103,11 +99,7 @@ impl Sterownik {
             miesiac = parsuj::<i64>(miesiac_tekst).unwrap_or(0);
             ma_waznosc = true;
         }
-        if !NUMER_KARTY.is_match(&numer)
-            || !ma_waznosc
-            || !(1..=12).contains(&miesiac)
-            || !CVC_KARTY.is_match(&cvc)
-        {
+        if !NUMER_KARTY.is_match(&numer) || !ma_waznosc || !(1..=12).contains(&miesiac) || !CVC_KARTY.is_match(&cvc) {
             return Err(Blad::nowy(
                 "karta",
                 format!("wpis karty „{nazwa}” nie ma poprawnego numeru, ważności MM/RR i CVC"),
@@ -171,18 +163,11 @@ impl Sterownik {
             let Some(rola) = el.get("role").and_then(Value::as_str) else {
                 continue;
             };
-            if !EDYTOWALNE.contains(&rola)
-                || cel.0.as_str() == "dialog"
-                || cel.0.as_str() == "pasek"
-                || cel.1 <= 0
-            {
+            if !EDYTOWALNE.contains(&rola) || cel.0.as_str() == "dialog" || cel.0.as_str() == "pasek" || cel.1 <= 0 {
                 continue;
             }
             let opis = self.opis_wezla(okno, &cel.0, cel.1, cel.2.as_deref());
-            let atr = opis
-                .as_ref()
-                .and_then(|o| o.get("atrybuty"))
-                .and_then(Value::as_object);
+            let atr = opis.as_ref().and_then(|o| o.get("atrybuty")).and_then(Value::as_object);
             let auto_val = atr.and_then(|m| m.get("autocomplete"));
             let nazwa_html = atr.and_then(|m| m.get("html-input-name"));
             let placeholder = atr.and_then(|m| m.get("placeholder-text"));
@@ -198,10 +183,8 @@ impl Sterownik {
         }
         let mut pola: HashMap<String, Cel> = HashMap::new();
         for (rodzaj, auto_wzor, napis_wzor) in POLA_KARTY.iter() {
-            let wolne: Vec<&(Cel, String, String)> = kandydaci
-                .iter()
-                .filter(|k| !pola.values().any(|c| c == &k.0))
-                .collect();
+            let wolne: Vec<&(Cel, String, String)> =
+                kandydaci.iter().filter(|k| !pola.values().any(|c| c == &k.0)).collect();
             let cel = wolne
                 .iter()
                 .find(|k| auto_wzor.is_match(k.1.as_str()))
@@ -209,9 +192,7 @@ impl Sterownik {
                 .or_else(|| {
                     wolne
                         .iter()
-                        .find(|k| {
-                            !k.1.starts_with("cc-") && napis_wzor.is_match(k.2.as_str())
-                        })
+                        .find(|k| !k.1.starts_with("cc-") && napis_wzor.is_match(k.2.as_str()))
                         .map(|k| k.0.clone())
                 });
             if let Some(cel) = cel {
@@ -266,11 +247,7 @@ impl Sterownik {
         let origin = wartosci[0].as_str().unwrap_or("");
         let tytul = wartosci[1].as_str().unwrap_or("");
         let widok = prawda(&wartosci[2]);
-        origin == GMAIL
-            && widok
-            && casefold(tytul)
-                .split(" - ")
-                .any(|czesc| czesc == adres)
+        origin == GMAIL && widok && casefold(tytul).split(" - ").any(|czesc| czesc == adres)
     }
 
     pub(crate) fn poczta_3ds(&self, sklep: &Okno, nazwa: &str) -> Wynik<Option<Okno>> {
@@ -314,16 +291,10 @@ impl Sterownik {
             return Ok(None);
         }
         let Some(adres_tekst) = adres_val.as_str() else {
-            return Err(Blad::nowy(
-                "poczta_3ds",
-                "Niepoprawny adres poczty 3-D Secure.",
-            ));
+            return Err(Blad::nowy("poczta_3ds", "Niepoprawny adres poczty 3-D Secure."));
         };
         if !poprawny_adres_maila(adres_tekst) {
-            return Err(Blad::nowy(
-                "poczta_3ds",
-                "Niepoprawny adres poczty 3-D Secure.",
-            ));
+            return Err(Blad::nowy("poczta_3ds", "Niepoprawny adres poczty 3-D Secure."));
         }
         let adres = casefold(adres_tekst);
         let wl = {
@@ -360,12 +331,7 @@ impl Sterownik {
                 GMAIL,
                 zakoduj_procentowo(&adres, "/", false)
             );
-            self.cdp_czas(
-                &poczta.sesja,
-                "Page.navigate",
-                json!({"url": url}),
-                CZAS_NAWIGACJI,
-            )?;
+            self.cdp_czas(&poczta.sesja, "Page.navigate", json!({"url": url}), CZAS_NAWIGACJI)?;
             let koniec = czas() + 15.0;
             while czas() < koniec {
                 if self.gmail_gotowy(&poczta, &adres) {
@@ -433,11 +399,7 @@ impl Sterownik {
             };
             let ten_sam = self
                 .okno(okno.nr)
-                .map(|o| {
-                    o.nr == okno.nr
-                        && o.target_id == okno.target_id
-                        && o.sesja == okno.sesja
-                })
+                .map(|o| o.nr == okno.nr && o.target_id == okno.target_id && o.sesja == okno.sesja)
                 .unwrap_or(false);
             if zmiana || !ten_sam {
                 return Ok(blad(
@@ -498,15 +460,8 @@ impl Sterownik {
                 zamek(&self.maski).dodaj(wartosc, UKRYTA_KARTA);
             }
             for znak in wartosc.chars() {
-                self.wejscie(
-                    &okno,
-                    "Input.insertText",
-                    json!({"text": znak.to_string()}),
-                    None,
-                )?;
-                std::thread::sleep(std::time::Duration::from_secs_f64(losowe_z_zakresu(
-                    0.02, 0.06,
-                )));
+                self.wejscie(&okno, "Input.insertText", json!({"text": znak.to_string()}), None)?;
+                std::thread::sleep(std::time::Duration::from_secs_f64(losowe_z_zakresu(0.02, 0.06)));
             }
             wpisane.push(opis);
         }
@@ -523,10 +478,7 @@ impl Sterownik {
             wpisane.join(", ")
         );
         if !brak.is_empty() && pola.contains_key("numer") {
-            tekst.push_str(&format!(
-                "; na stronie nie znalazłem pola: {}",
-                brak.join(", ")
-            ));
+            tekst.push_str(&format!("; na stronie nie znalazłem pola: {}", brak.join(", ")));
         }
         {
             let mut d = okno.stan();

@@ -59,10 +59,7 @@ pub(super) fn warianty_karty(wartosc: &str) -> Vec<String> {
 }
 
 impl Sterownik {
-    pub(crate) fn pola_z_jawnym_haslem(
-        &self,
-        okno: &Okno,
-    ) -> (Vec<(f64, f64, f64, f64)>, bool) {
+    pub(crate) fn pola_z_jawnym_haslem(&self, okno: &Okno) -> (Vec<(f64, f64, f64, f64)>, bool) {
         let Some(hasla_json) = zamek(&self.maski).dla_obrazu() else {
             return (Vec::new(), false);
         };
@@ -159,9 +156,7 @@ impl Sterownik {
                         if d.get("ramka").and_then(Value::as_str) == Some(ramka) {
                             if let Some(arr) = d.get("przewiniecie").and_then(Value::as_array) {
                                 if arr.len() >= 2 {
-                                    if let (Some(x), Some(y)) =
-                                        (na_f64(&arr[0]), na_f64(&arr[1]))
-                                    {
+                                    if let (Some(x), Some(y)) = (na_f64(&arr[0]), na_f64(&arr[1])) {
                                         sx = x;
                                         sy = y;
                                     }
@@ -180,12 +175,9 @@ impl Sterownik {
                 if arr.len() != 4 {
                     return (Vec::new(), true);
                 }
-                let (Some(x), Some(y), Some(w), Some(h)) = (
-                    na_f64(&arr[0]),
-                    na_f64(&arr[1]),
-                    na_f64(&arr[2]),
-                    na_f64(&arr[3]),
-                ) else {
+                let (Some(x), Some(y), Some(w), Some(h)) =
+                    (na_f64(&arr[0]), na_f64(&arr[1]), na_f64(&arr[2]), na_f64(&arr[3]))
+                else {
                     return (Vec::new(), true);
                 };
                 wynik.push((x + dx, y + dy, w, h));
@@ -216,10 +208,7 @@ impl Sterownik {
         let v = met
             .get("cssVisualViewport")
             .filter(|x| prawda_json(*x))
-            .or_else(|| {
-                met.get("cssLayoutViewport")
-                    .filter(|x| prawda_json(*x))
-            })
+            .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda_json(*x)))
             .and_then(Value::as_object)
             .unwrap_or(&puste);
         let sz = v
@@ -246,10 +235,7 @@ impl Sterownik {
         }
         let mut params = Map::new();
         params.insert("format".to_string(), Value::String("png".to_string()));
-        params.insert(
-            "captureBeyondViewport".to_string(),
-            Value::Bool(false),
-        );
+        params.insert("captureBeyondViewport".to_string(), Value::Bool(false));
         if skala != 1.0 {
             let mut clip = Map::new();
             let px = v
@@ -269,12 +255,7 @@ impl Sterownik {
             clip.insert("scale".to_string(), json!(skala));
             params.insert("clip".to_string(), Value::Object(clip));
         }
-        let odp = self.cdp_czas(
-            &okno.sesja,
-            "Page.captureScreenshot",
-            Value::Object(params),
-            15.0,
-        )?;
+        let odp = self.cdp_czas(&okno.sesja, "Page.captureScreenshot", Value::Object(params), 15.0)?;
         let Some(dane_oryg) = odp.get("data").and_then(Value::as_str) else {
             return Err(Blad::nowy("cdp", "zrzut bez danych"));
         };
@@ -282,9 +263,7 @@ impl Sterownik {
         let prefiks: String = dane.chars().take(64).collect();
         let uzupelnienie = (4 - prefiks.chars().count() % 4) % 4;
         let prefiks_b64 = format!("{prefiks}{}", "=".repeat(uzupelnienie));
-        let (szer, wys) = match base64::engine::general_purpose::STANDARD
-            .decode(prefiks_b64.as_bytes())
-        {
+        let (szer, wys) = match base64::engine::general_purpose::STANDARD.decode(prefiks_b64.as_bytes()) {
             Ok(b) => rozmiar_png(&b),
             Err(_) => (0, 0),
         };
@@ -312,10 +291,7 @@ impl Sterownik {
                 widoczne_px.push((px, py, pw, ph));
             }
             if !widoczne_px.is_empty() {
-                let Some(pelne) = base64::engine::general_purpose::STANDARD
-                    .decode(dane.as_bytes())
-                    .ok()
-                else {
+                let Some(pelne) = base64::engine::general_purpose::STANDARD.decode(dane.as_bytes()).ok() else {
                     return Ok((None, 0, 0, Some(POWOD_ZRZUTU_HASLA.to_string())));
                 };
                 let Some(zamazane) = zamaz_prostokaty_png(&pelne, &widoczne_px) else {
@@ -327,23 +303,12 @@ impl Sterownik {
         Ok((Some(dane), szer, wys, None))
     }
 
-    pub(crate) fn rejestruj(
-        &self,
-        okno: &Okno,
-        elementy: &mut [Value],
-        mapa: Mapa,
-    ) -> Wynik<String> {
+    pub(crate) fn rejestruj(&self, okno: &Okno, elementy: &mut [Value], mapa: Mapa) -> Wynik<String> {
         let sid = format!("s{}", sejf::token_hex(6)?);
         for el in elementy.iter_mut() {
             if let Some(obj) = el.as_object_mut() {
-                let indeks = obj
-                    .get("element_index")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
-                obj.insert(
-                    "element_token".to_string(),
-                    Value::String(format!("{sid}:{indeks}")),
-                );
+                let indeks = obj.get("element_index").and_then(Value::as_i64).unwrap_or(0);
+                obj.insert("element_token".to_string(), Value::String(format!("{sid}:{indeks}")));
             }
         }
         let migawka = Migawka {
@@ -375,15 +340,8 @@ impl Sterownik {
             "in_web_content": true,
             "states": ["modal"]
         })];
-        let typ = d
-            .and_then(|m| m.get("typ"))
-            .and_then(Value::as_str)
-            .unwrap_or("");
-        let przyciski: &[&str] = if typ == "alert" {
-            &["OK"]
-        } else {
-            &["OK", "Anuluj"]
-        };
+        let typ = d.and_then(|m| m.get("typ")).and_then(Value::as_str).unwrap_or("");
+        let przyciski: &[&str] = if typ == "alert" { &["OK"] } else { &["OK", "Anuluj"] };
         for nazwa in przyciski {
             let indeks = elementy.len();
             elementy.push(json!({
@@ -421,11 +379,7 @@ impl Sterownik {
         let maks = match args.get("max_elements") {
             Some(Value::Number(n)) => {
                 if let Some(i) = n.as_i64() {
-                    if i > 0 {
-                        i as usize
-                    } else {
-                        MAKS_ELEMENTOW
-                    }
+                    if i > 0 { i as usize } else { MAKS_ELEMENTOW }
                 } else if let Some(u) = n.as_u64() {
                     if u > 0 {
                         usize::try_from(u).unwrap_or(usize::MAX)
@@ -455,10 +409,7 @@ impl Sterownik {
         );
         sc.insert("window_id".to_string(), json!(okno.nr));
         sc.insert("title".to_string(), Value::String(tytul.clone()));
-        sc.insert(
-            "url".to_string(),
-            Value::String(self.bez_karty(&url_poczatkowy)),
-        );
+        sc.insert("url".to_string(), Value::String(self.bez_karty(&url_poczatkowy)));
         let dialog_val = {
             let d = okno.stan();
             d.dialog.clone()
@@ -470,25 +421,17 @@ impl Sterownik {
             elementy = self.migawka_dialogu(&okno);
             let mut m: Mapa = HashMap::new();
             for el in &elementy {
-                let idx = el
-                    .get("element_index")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
+                let idx = el.get("element_index").and_then(Value::as_i64).unwrap_or(0);
                 m.insert(idx, ("dialog".to_string(), idx, None));
             }
             mapa = m;
             let mut dlg = Map::new();
-            dlg.insert(
-                "type".to_string(),
-                dval.get("typ").cloned().unwrap_or(Value::Null),
-            );
+            dlg.insert("type".to_string(), dval.get("typ").cloned().unwrap_or(Value::Null));
             sc.insert("dialog".to_string(), Value::Object(dlg));
             zrzut_wlaczony = false;
         } else {
             if zrzut_wlaczony {
-                let maks_wymiar = konfig
-                    .get("max_image_dimension")
-                    .and_then(Value::as_i64);
+                let maks_wymiar = konfig.get("max_image_dimension").and_then(Value::as_i64);
                 match self.zrzut(&okno, maks_wymiar) {
                     Ok((d, szer, wys, powod)) => {
                         if d.is_none() {
@@ -505,10 +448,7 @@ impl Sterownik {
                                 let d = okno.stan();
                                 d.skala
                             };
-                            sc.insert(
-                                "screenshot_scale".to_string(),
-                                json!(zaokraglij(skala, 4)),
-                            );
+                            sc.insert("screenshot_scale".to_string(), json!(zaokraglij(skala, 4)));
                         }
                     }
                     Err(e) => {
@@ -529,10 +469,7 @@ impl Sterownik {
             };
             tytul = self.bez_karty(&tytul_nowy);
             sc.insert("title".to_string(), Value::String(tytul.clone()));
-            sc.insert(
-                "url".to_string(),
-                Value::String(self.bez_karty(&url_nowy)),
-            );
+            sc.insert("url".to_string(), Value::String(self.bez_karty(&url_nowy)));
             let nowy_stan = self.stan_z(&okno, &info);
             {
                 let mut d = okno.stan();
@@ -541,10 +478,7 @@ impl Sterownik {
             elementy = wszystkie.iter().take(maks).cloned().collect();
             let mut m: Mapa = HashMap::new();
             for el in &elementy {
-                let idx = el
-                    .get("element_index")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0);
+                let idx = el.get("element_index").and_then(Value::as_i64).unwrap_or(0);
                 if let Some(cel) = pelna.get(&idx) {
                     m.insert(idx, cel.clone());
                 }
@@ -557,10 +491,7 @@ impl Sterownik {
                 sc.insert("covered_count".to_string(), v.clone());
             }
             if Self::okno_3ds(&okno, &wszystkie, &pelna) {
-                sc.insert(
-                    "warning".to_string(),
-                    Value::String(RADA_3DS.to_string()),
-                );
+                sc.insert("warning".to_string(), Value::String(RADA_3DS.to_string()));
                 let gmail_nr = {
                     let d = okno.stan();
                     d.gmail_3ds
@@ -577,19 +508,12 @@ impl Sterownik {
                         };
                         if g_wl == o_wl && g_url.starts_with(GMAIL) {
                             sc.insert("gmail_3ds".to_string(), json!(gmail.nr));
-                            let dotychczas = sc
-                                .get("warning")
-                                .and_then(Value::as_str)
-                                .unwrap_or("")
-                                .to_string();
+                            let dotychczas = sc.get("warning").and_then(Value::as_str).unwrap_or("").to_string();
                             let dodatek = format!(
                                 " Gmail: okno {}. Przy wyborze metody użyj komputer akcja=autoryzacja okno={} raz. Po odczycie wróć do okna {}.",
                                 gmail.nr, okno.nr, okno.nr
                             );
-                            sc.insert(
-                                "warning".to_string(),
-                                Value::String(format!("{dotychczas}{dodatek}")),
-                            );
+                            sc.insert("warning".to_string(), Value::String(format!("{dotychczas}{dodatek}")));
                         }
                     }
                 }
@@ -617,15 +541,8 @@ impl Sterownik {
                     ),
                 );
             }
-            if info
-                .get("nowe_niewczytane")
-                .is_some_and(prawda_json)
-            {
-                let obecne = sc
-                    .get("warning")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_string();
+            if info.get("nowe_niewczytane").is_some_and(prawda_json) {
+                let obecne = sc.get("warning").and_then(Value::as_str).unwrap_or("").to_string();
                 let nowe = py_strip(&format!(
                     "{obecne} Ramka jeszcze niewczytana. Odśwież stan przed działaniem."
                 ))
@@ -647,9 +564,7 @@ impl Sterownik {
                     );
                     fc.insert(
                         "message".to_string(),
-                        Value::String(
-                            "strona czeka na wybór pliku: robi go właściciel".to_string(),
-                        ),
+                        Value::String("strona czeka na wybór pliku: robi go właściciel".to_string()),
                     );
                     sc.insert("file_chooser".to_string(), Value::Object(fc));
                 }
@@ -695,10 +610,7 @@ impl Sterownik {
 
     pub(crate) fn okno_3ds(okno: &Okno, elementy: &[Value], mapa: &Mapa) -> bool {
         for el in elementy {
-            let indeks = el
-                .get("element_index")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let indeks = el.get("element_index").and_then(Value::as_i64).unwrap_or(0);
             let cel = mapa
                 .get(&indeks)
                 .cloned()
@@ -708,10 +620,7 @@ impl Sterownik {
                 || rola == "document frame"
                 || (cel.0 != "pasek"
                     && cel.0 != "dialog"
-                    && cel
-                        .2
-                        .as_ref()
-                        .is_some_and(|ramka| ramka != &okno.target_id));
+                    && cel.2.as_ref().is_some_and(|ramka| ramka != &okno.target_id));
             if w_ramce {
                 let label = tekst_lub_pusty(el.get("label"));
                 if WZOR_3DS.is_match(&label) {

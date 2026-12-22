@@ -11,9 +11,7 @@ impl Sterownik {
         let dialog_typ = {
             let dane = okno.stan();
             match dane.dialog.as_ref() {
-                Some(d) if prawda(d) => {
-                    Some(d.get("typ").and_then(Value::as_str).map(|s| s.to_owned()))
-                }
+                Some(d) if prawda(d) => Some(d.get("typ").and_then(Value::as_str).map(|s| s.to_owned())),
                 _ => None,
             }
         };
@@ -112,9 +110,7 @@ impl Sterownik {
             Err(_) => "nie udało się odczytać, które pole ma fokus".to_owned(),
             Ok(None) => "żadne pole nie ma fokusu".to_owned(),
             Ok(Some(t)) => {
-                let opis = self
-                    .opis_wezla(okno, &t.0, t.1, t.2.as_deref())
-                    .unwrap_or(Value::Null);
+                let opis = self.opis_wezla(okno, &t.0, t.1, t.2.as_deref()).unwrap_or(Value::Null);
                 let rola = opis
                     .get("rola")
                     .and_then(Value::as_str)
@@ -134,13 +130,7 @@ impl Sterownik {
         ))
     }
 
-    pub(crate) fn fokus_po_kliknieciu(
-        &self,
-        okno: &Okno,
-        cel: &Cel,
-        x: f64,
-        y: f64,
-    ) -> Wynik<()> {
+    pub(crate) fn fokus_po_kliknieciu(&self, okno: &Okno, cel: &Cel, x: f64, y: f64) -> Wynik<()> {
         if let Err(e) = self.sprawdz_fokus_w(okno, Some(cel)) {
             let (sx, sy) = self.srodek(okno, cel.0.as_str(), cel.1, cel.2.as_deref())?;
             if (sx - x).abs() < 2.0 && (sy - y).abs() < 2.0 {
@@ -185,30 +175,18 @@ impl Sterownik {
                     )?
                 }
             };
-            let obiekt = w
-                .get("result")
-                .and_then(|r| r.get("objectId"))
-                .filter(|v| prawda(v));
+            let obiekt = w.get("result").and_then(|r| r.get("objectId")).filter(|v| prawda(v));
             let Some(obiekt) = obiekt else {
                 return Ok(None);
             };
-            let opis = self.cdp(
-                &sesja,
-                "DOM.describeNode",
-                json!({"objectId": obiekt}),
-            )?;
-            let node = opis
-                .get("node")
-                .ok_or_else(|| Blad::nowy("fokus", "brak węzła"))?;
+            let opis = self.cdp(&sesja, "DOM.describeNode", json!({"objectId": obiekt}))?;
+            let node = opis.get("node").ok_or_else(|| Blad::nowy("fokus", "brak węzła"))?;
             let jest_ramka = matches!(
                 node.get("nodeName").and_then(Value::as_str),
                 Some("IFRAME") | Some("FRAME")
             );
             if jest_ramka {
-                let fid = node
-                    .get("frameId")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty());
+                let fid = node.get("frameId").and_then(Value::as_str).filter(|s| !s.is_empty());
                 let Some(fid) = fid else {
                     return Err(Blad::nowy("fokus", "ramka bez dokumentu"));
                 };

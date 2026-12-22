@@ -19,7 +19,7 @@ pub(crate) struct Wejscie {
     token: String,
     polecenie_uslugi: Arc<dyn Fn(&str, &Value) -> Value + Send + Sync>,
     pub(super) kanban: Option<PathBuf>,
-    pub(super) powtorki: Powtorki,
+    pub(crate) powtorki: Powtorki,
     plik_platnosci: PathBuf,
 }
 
@@ -86,12 +86,7 @@ impl Wejscie {
         }
     }
 
-    pub(crate) fn oznacz_bez_klikania(
-        &self,
-        klucz: Option<&KluczEkranu>,
-        nr: Option<u64>,
-        adres: &str,
-    ) {
+    pub(crate) fn oznacz_bez_klikania(&self, klucz: Option<&KluczEkranu>, nr: Option<u64>, adres: &str) {
         let Some(klucz) = klucz else {
             return;
         };
@@ -99,19 +94,12 @@ impl Wejscie {
         if nr.is_none() || adres.is_empty() {
             stan.bez_klikania.remove(klucz);
         } else {
-            stan.bez_klikania.insert(
-                klucz.clone(),
-                (czas(), nr.unwrap_or_default(), adres.to_owned()),
-            );
+            stan.bez_klikania
+                .insert(klucz.clone(), (czas(), nr.unwrap_or_default(), adres.to_owned()));
         }
     }
 
-    pub(crate) fn karta_bez_klikania(
-        &self,
-        klucz: Option<&KluczEkranu>,
-        nr: Option<u64>,
-        adres: &str,
-    ) -> bool {
+    pub(crate) fn karta_bez_klikania(&self, klucz: Option<&KluczEkranu>, nr: Option<u64>, adres: &str) -> bool {
         let (Some(klucz), Some(nr)) = (klucz, nr) else {
             return false;
         };
@@ -142,12 +130,7 @@ impl Wejscie {
         t.map(|t| czas() - t < OKNO_PLATNOSCI).unwrap_or(false)
     }
 
-    fn _ta_sama_proba(
-        w: &Map<String, Value>,
-        strona: &str,
-        tytul: &str,
-        teraz: f64,
-    ) -> bool {
+    fn _ta_sama_proba(w: &Map<String, Value>, strona: &str, tytul: &str, teraz: f64) -> bool {
         if w.get("strona").and_then(Value::as_str) != Some(strona) {
             return false;
         }
@@ -166,8 +149,7 @@ impl Wejscie {
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(zgoda::BladZgody::Io(e.to_string())),
         };
-        let tekst = String::from_utf8(dane)
-            .map_err(|_| zgoda::BladZgody::Wartosc("Niepoprawny JSON".to_owned()))?;
+        let tekst = String::from_utf8(dane).map_err(|_| zgoda::BladZgody::Wartosc("Niepoprawny JSON".to_owned()))?;
         let tekst = jarvo_rdzen::przenosne::nowe_linie(&tekst);
         let wartosc = zgoda::parsuj_json_python(&tekst)?;
         let Value::Array(lista) = wartosc else {
@@ -183,9 +165,7 @@ impl Wejscie {
                 ));
             };
             let t_ok = match mapa.get("t") {
-                Some(Value::Number(n)) => n
-                    .as_f64()
-                    .is_some_and(|f| f > 0.0 && f < 1e12),
+                Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f > 0.0 && f < 1e12),
                 _ => false,
             };
             let strona_ok = matches!(
@@ -243,9 +223,7 @@ impl Wejscie {
         polecenie: Option<&str>,
     ) -> Result<(), zgoda::BladZgody> {
         if strona.is_empty() {
-            return Err(zgoda::BladZgody::Wartosc(
-                "Brak strony płatności".to_owned(),
-            ));
+            return Err(zgoda::BladZgody::Wartosc("Brak strony płatności".to_owned()));
         }
         {
             let _guard = zamek(&self.wewnetrzne);
@@ -257,24 +235,16 @@ impl Wejscie {
             let teraz = czas_epoch();
             let bez_polecenia = polecenie.map(|p| p.is_empty()).unwrap_or(true);
             if bez_polecenia {
-                let utworzona = zgoda_kliku.and_then(|z| {
-                    z.get("utworzona").and_then(Value::as_f64)
-                });
+                let utworzona = zgoda_kliku.and_then(|z| z.get("utworzona").and_then(Value::as_f64));
                 for x in wpisy.iter().rev() {
                     if Self::_ta_sama_proba(x, strona, tytul, teraz) {
                         let warunek = match (zgoda_kliku, utworzona) {
                             (None, _) => true,
-                            (Some(_), Some(u)) => x
-                                .get("t")
-                                .and_then(Value::as_f64)
-                                .map(|t| t >= u)
-                                .unwrap_or(false),
+                            (Some(_), Some(u)) => x.get("t").and_then(Value::as_f64).map(|t| t >= u).unwrap_or(false),
                             (Some(_), None) => false,
                         };
                         if warunek {
-                            return Err(zgoda::BladZgody::Wartosc(
-                                "Istnieje już próba tej płatności".to_owned(),
-                            ));
+                            return Err(zgoda::BladZgody::Wartosc("Istnieje już próba tej płatności".to_owned()));
                         }
                     }
                 }
@@ -282,22 +252,13 @@ impl Wejscie {
             let mut wpis = Map::new();
             wpis.insert("t".to_owned(), json!(teraz));
             wpis.insert("strona".to_owned(), Value::String(strona.to_owned()));
-            wpis.insert(
-                "tytul".to_owned(),
-                Value::String(przyciety(tytul, 120)),
-            );
+            wpis.insert("tytul".to_owned(), Value::String(przyciety(tytul, 120)));
             wpis.insert("karta".to_owned(), Value::String(karta.to_owned()));
             wpis.insert("z_sejfu".to_owned(), Value::Bool(z_sejfu));
             wpis.insert("zadanie".to_owned(), Value::String(zadanie.to_owned()));
-            let zgoda_id = zgoda_kliku
-                .and_then(|z| z.get("id"))
-                .cloned()
-                .unwrap_or(Value::Null);
+            let zgoda_id = zgoda_kliku.and_then(|z| z.get("id")).cloned().unwrap_or(Value::Null);
             wpis.insert("zgoda".to_owned(), zgoda_id);
-            wpis.insert(
-                "stan".to_owned(),
-                Value::String("wynik_nieznany".to_owned()),
-            );
+            wpis.insert("stan".to_owned(), Value::String("wynik_nieznany".to_owned()));
             wpis.insert(
                 "polecenie".to_owned(),
                 match polecenie {
@@ -306,21 +267,10 @@ impl Wejscie {
                 },
             );
             wpisy.push(wpis);
-            let wartosc = Value::Array(
-                wpisy
-                    .iter()
-                    .cloned()
-                    .map(Value::Object)
-                    .collect(),
-            );
+            let wartosc = Value::Array(wpisy.iter().cloned().map(Value::Object).collect());
             let json = jarvo_rdzen::fundament::json::dumps(&wartosc, false, false, None);
-            jarvo_rdzen::przenosne::zapisz_atomowo(
-                &self.plik_platnosci,
-                json.as_bytes(),
-                Some(0o600),
-                20,
-            )
-            .map_err(zgoda::BladZgody::from)?;
+            jarvo_rdzen::przenosne::zapisz_atomowo(&self.plik_platnosci, json.as_bytes(), Some(0o600), 20)
+                .map_err(zgoda::BladZgody::from)?;
             zgoda::utrwal_katalog(&self.plik_platnosci)?;
         }
         self.dziennik.zapisz(json!({
@@ -331,40 +281,25 @@ impl Wejscie {
         Ok(())
     }
 
-    pub(crate) fn proby_weryfikacji(
-        &self,
-        klucz: &KluczWeryfikacji,
-        strona: &str,
-    ) -> i64 {
+    pub(crate) fn proby_weryfikacji(&self, klucz: &KluczWeryfikacji, strona: &str) -> i64 {
         let stan = zamek(&self.wewnetrzne);
-        stan
-            .weryfikacje
+        stan.weryfikacje
             .get(klucz)
             .and_then(|m| m.get(strona))
             .copied()
             .unwrap_or(0)
     }
 
-    pub(crate) fn zapisz_weryfikacje(
-        &self,
-        klucz: &KluczWeryfikacji,
-        strona: &str,
-    ) {
+    pub(crate) fn zapisz_weryfikacje(&self, klucz: &KluczWeryfikacji, strona: &str) {
         let mut stan = zamek(&self.wewnetrzne);
         if !stan.weryfikacje.contains_key(klucz) && stan.weryfikacje.len() >= 256 {
             stan.weryfikacje.shift_remove_index(0);
         }
-        let strony = stan
-            .weryfikacje
-            .entry(klucz.clone())
-            .or_insert_with(HashMap::new);
+        let strony = stan.weryfikacje.entry(klucz.clone()).or_insert_with(HashMap::new);
         *strony.entry(strona.to_owned()).or_insert(0) += 1;
     }
 
-    pub(crate) fn zgoda_platnosci(
-        &self,
-        strona: Option<&str>,
-    ) -> Option<Map<String, Value>> {
+    pub(crate) fn zgoda_platnosci(&self, strona: Option<&str>) -> Option<Map<String, Value>> {
         let dane = self.kanban.as_deref()?;
         zgoda::zgoda_platnosci(dane, strona, None)
     }
@@ -409,8 +344,7 @@ impl Wejscie {
             return true;
         }
         let stan = zamek(&self.wewnetrzne);
-        stan
-            .sesje
+        stan.sesje
             .iter()
             .filter_map(Weak::upgrade)
             .any(|s| teraz - s.ostatnio() < cisza)
@@ -420,10 +354,7 @@ impl Wejscie {
         self.ekran.wstrzymane()
     }
 
-    pub(crate) fn obsluz_cua(
-        self: &Arc<Self>,
-        strumien: jarvo_rdzen::komputer_kanal::Strumien,
-    ) {
+    pub(crate) fn obsluz_cua(self: &Arc<Self>, strumien: jarvo_rdzen::komputer_kanal::Strumien) {
         let sesja = {
             let mut stan = zamek(&self.wewnetrzne);
             stan.sesje.retain(|w| w.upgrade().is_some());
@@ -481,10 +412,7 @@ impl Wejscie {
         Value::Object(odp)
     }
 
-    pub(crate) fn obsluz_ster(
-        self: &Arc<Self>,
-        strumien: jarvo_rdzen::komputer_kanal::Strumien,
-    ) {
+    pub(crate) fn obsluz_ster(self: &Arc<Self>, strumien: jarvo_rdzen::komputer_kanal::Strumien) {
         if strumien.ustaw_timeout(Some(5.0)).is_err() {
             strumien.zamknij();
             return;
@@ -505,10 +433,7 @@ impl Wejscie {
             };
             let pid = strumien.pid_drugiej_strony(false);
             let odp = self.polecenie(&polecenie_val, pid).map_err(|_| ())?;
-            let tekst = format!(
-                "{}\n",
-                jarvo_rdzen::fundament::json::dumps(&odp, false, false, None)
-            );
+            let tekst = format!("{}\n", jarvo_rdzen::fundament::json::dumps(&odp, false, false, None));
             let _ = strumien.sendall(tekst.as_bytes(), &mut || Ok::<(), std::io::Error>(()));
             Ok(())
         })();
@@ -516,10 +441,7 @@ impl Wejscie {
         strumien.zamknij();
     }
 
-    pub(crate) fn wznow_po_wiadomosci(
-        &self,
-        rozmowa: Option<&str>,
-    ) -> io::Result<bool> {
+    pub(crate) fn wznow_po_wiadomosci(&self, rozmowa: Option<&str>) -> io::Result<bool> {
         let pauza = match self.ekran.pauza_snapshot() {
             Some(p) => p,
             None => return Ok(false),
@@ -590,11 +512,7 @@ impl Wejscie {
                             .iter()
                             .filter_map(Weak::upgrade)
                             .any(|s| s.rozmowa().as_deref() == Some(r));
-                        if jest {
-                            r.to_owned()
-                        } else {
-                            String::new()
-                        }
+                        if jest { r.to_owned() } else { String::new() }
                     }
                     None => String::new(),
                 };
@@ -665,12 +583,7 @@ impl Wejscie {
             let rozmowa_raw = p.get("rozmowa");
             self.wznow_po_wiadomosci(rozmowa_raw.and_then(Value::as_str))?;
             let mut odp = self.stan();
-            if zgoda::polecenie_rozmowy(
-                self.kanban.as_deref(),
-                rozmowa_raw.and_then(Value::as_str),
-            )
-            .is_some()
-            {
+            if zgoda::polecenie_rozmowy(self.kanban.as_deref(), rozmowa_raw.and_then(Value::as_str)).is_some() {
                 if let Value::Object(map) = &mut odp {
                     map.insert("platnosci_na_polecenie".to_owned(), Value::Bool(true));
                 }
@@ -682,9 +595,8 @@ impl Wejscie {
                     map.shift_remove("przejete");
                 }
             }
-            let wynik_uslugi = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                (self.polecenie_uslugi)("stan", p)
-            }));
+            let wynik_uslugi =
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.polecenie_uslugi)("stan", p)));
             if let Ok(v) = wynik_uslugi {
                 if let Value::Object(map) = &mut odp {
                     map.insert("usluga".to_owned(), v);
@@ -707,8 +619,7 @@ impl Wejscie {
         }
         if let Some(co) = co {
             if matches!(co, "stop" | "okno" | "wyczysc" | "restart") {
-                self.dziennik
-                    .zapisz(json!({"narzedzie": "ster", "decyzja": co}));
+                self.dziennik.zapisz(json!({"narzedzie": "ster", "decyzja": co}));
                 return Ok((self.polecenie_uslugi)(co, p));
             }
         }
@@ -722,10 +633,7 @@ impl Wejscie {
         let Some(s) = self.sterownik() else {
             return json!({"ok": false, "blad": "przeglądarka Jarva właśnie startuje"});
         };
-        let po = p
-            .get("po")
-            .and_then(int_jezyka)
-            .and_then(|i| u64::try_from(i).ok());
+        let po = p.get("po").and_then(int_jezyka).and_then(|i| u64::try_from(i).ok());
         let jakosc = p.get("jakosc").and_then(int_jezyka);
         let maks = p.get("maks").and_then(int_jezyka);
         let klatki = p.get("klatki").and_then(int_jezyka);
@@ -755,11 +663,7 @@ impl Wejscie {
 
     fn _wejscie_wlasciciela(&self, p: &Value) -> Value {
         let pauza = self.ekran.pauza_snapshot();
-        let wlasciciel_pauza = pauza
-            .as_ref()
-            .and_then(|m| m.get("kto"))
-            .and_then(Value::as_str)
-            == Some("wlasciciel");
+        let wlasciciel_pauza = pauza.as_ref().and_then(|m| m.get("kto")).and_then(Value::as_str) == Some("wlasciciel");
         if !wlasciciel_pauza {
             return json!({
                 "ok": false,
@@ -790,10 +694,7 @@ impl Wejscie {
                 "blad"
             };
             let mut wpis = Map::new();
-            wpis.insert(
-                "narzedzie".to_owned(),
-                Value::String("wlasciciel".to_owned()),
-            );
+            wpis.insert("narzedzie".to_owned(), Value::String("wlasciciel".to_owned()));
             wpis.insert("decyzja".to_owned(), Value::String(decyzja.to_owned()));
             wpis.insert("typ".to_owned(), Value::String(przyciety(&typ, 20)));
             if typ == "adres" {
@@ -816,10 +717,7 @@ impl Wejscie {
                     .take(4)
                     .map(|m| {
                         let tekst = tekst_py(Some(m));
-                        przyciety(
-                            &jarvo_rdzen::system::py_strip(&tekst).to_lowercase(),
-                            10,
-                        )
+                        przyciety(&jarvo_rdzen::system::py_strip(&tekst).to_lowercase(), 10)
                     })
                     .collect();
                 let klawisz = match z.get("klawisz") {
@@ -829,8 +727,7 @@ impl Wejscie {
                 let ma_skrot = mody.iter().any(|m| {
                     matches!(
                         m.as_str(),
-                        "ctrl" | "control" | "alt" | "option" | "cmd" | "command" | "meta"
-                            | "super" | "win"
+                        "ctrl" | "control" | "alt" | "option" | "cmd" | "command" | "meta" | "super" | "win"
                     )
                 });
                 let wartosc = if klawisz.chars().count() == 1 && !ma_skrot {

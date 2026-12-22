@@ -33,10 +33,7 @@ impl DziennikNatywny {
     }
 
     pub(crate) fn zapisz(&self, wpis: Value) {
-        let t = format!(
-            "{}",
-            chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00")
-        );
+        let t = format!("{}", chrono::Utc::now().format("%Y-%m-%dT%H:%M:%S+00:00"));
         let mut mapa = Map::new();
         mapa.insert("t".to_owned(), Value::String(t));
         if let Value::Object(obj) = wpis {

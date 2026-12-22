@@ -1,7 +1,7 @@
 use super::*;
 
 use super::czekanie::warunek;
-use super::paragon::{klucz, ma_stan_elementu, stan_klucze, KluczParagonu};
+use super::paragon::{KluczParagonu, klucz, ma_stan_elementu, stan_klucze};
 use indexmap::IndexMap;
 use jarvo_rdzen::system::py_strip;
 use jarvo_rdzen::zmiany_hosta::casefold;
@@ -66,22 +66,14 @@ fn int_lub_zero(v: Option<&Value>) -> i64 {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).unwrap_or(i64::MAX)
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    f.trunc() as i64
-                } else {
-                    0
-                }
+                if f.is_finite() { f.trunc() as i64 } else { 0 }
             } else {
                 0
             }
         }
         Some(Value::String(s)) => {
             let t = s.trim();
-            if t.is_empty() {
-                0
-            } else {
-                t.parse::<i64>().unwrap_or(0)
-            }
+            if t.is_empty() { 0 } else { t.parse::<i64>().unwrap_or(0) }
         }
         _ => 0,
     }
@@ -122,17 +114,11 @@ fn rowne_py(a: &Value, b: &Value) -> bool {
             _ => false,
         },
         (Value::Bool(x), Value::Number(n)) | (Value::Number(n), Value::Bool(x)) => {
-            n.as_f64()
-                .map(|z| z == if *x { 1.0 } else { 0.0 })
-                .unwrap_or(false)
+            n.as_f64().map(|z| z == if *x { 1.0 } else { 0.0 }).unwrap_or(false)
         }
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| rowne_py(u, v))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| rowne_py(u, v)),
         (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len()
-                && x.iter()
-                    .all(|(k, v)| y.get(k).map(|w| rowne_py(v, w)).unwrap_or(false))
+            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).map(|w| rowne_py(v, w)).unwrap_or(false))
         }
         _ => false,
     }
@@ -168,20 +154,11 @@ fn podziel_url(url: &str) -> UrlCzesci {
         let koniec = po.find(['/', '?', '#']).unwrap_or(po.len());
         netloc = po[..koniec].to_owned();
     }
-    let hostinfo = netloc
-        .rsplit_once('@')
-        .map(|(_, h)| h)
-        .unwrap_or(netloc.as_str());
+    let hostinfo = netloc.rsplit_once('@').map(|(_, h)| h).unwrap_or(netloc.as_str());
     let host = if let Some((_, po_naw)) = hostinfo.split_once('[') {
-        po_naw
-            .split_once(']')
-            .map(|(h, _)| h)
-            .unwrap_or(po_naw)
+        po_naw.split_once(']').map(|(h, _)| h).unwrap_or(po_naw)
     } else {
-        hostinfo
-            .split_once(':')
-            .map(|(h, _)| h)
-            .unwrap_or(hostinfo)
+        hostinfo.split_once(':').map(|(h, _)| h).unwrap_or(hostinfo)
     };
     let hostname = if host.is_empty() {
         None
@@ -218,12 +195,7 @@ fn blad_raport(
 impl Sterownik {
     /// Migawka tekstem jak w cua-driver (`- [numer] rola "napis"`); `nowe`: numery oznaczone `*` (obserwacja
     /// paczki: elementy, których nie było w stanie okna sprzed paczki).
-    pub(crate) fn linie_migawki(
-        &self,
-        tytul: &str,
-        elementy: &[Value],
-        nowe: &HashSet<i64>,
-    ) -> Vec<String> {
+    pub(crate) fn linie_migawki(&self, tytul: &str, elementy: &[Value], nowe: &HashSet<i64>) -> Vec<String> {
         let mut linie = vec![
             format!("{} elements", elementy.len()),
             format!("- AXWindow \"{}\"", tytul),
@@ -262,17 +234,14 @@ impl Sterownik {
     /// (`stop_on`). Domyślne `pid`, `window_id` i `session` paczki dostaje każdy krok, `delivery_mode` i `snapshot_id`
     /// (do `element_index`) kroki z celem. Cel napisem: `name` (cua-driver) albo `text` (poza type_text, gdzie
     /// `text` to wpisywany tekst), opcjonalnie `role`; nie razem z numerem ani punktem.
-    pub(crate) fn plan_paczki(
-        &self,
-        args: &Value,
-    ) -> Wynik<(Vec<KrokPlan>, Option<Map<String, Value>>, bool)> {
+    pub(crate) fn plan_paczki(&self, args: &Value) -> Wynik<(Vec<KrokPlan>, Option<Map<String, Value>>, bool)> {
         let kroki = match args.get("steps") {
             Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAKS_KROKOW => a,
             _ => {
                 return Err(Blad::nowy(
                     "invalid_batch",
                     format!("`steps`: lista od 1 do {} kroków", MAKS_KROKOW),
-                ))
+                ));
             }
         };
         let stop_bledu = match args.get("stop_on") {
@@ -283,7 +252,7 @@ impl Sterownik {
                 return Err(Blad::nowy(
                     "invalid_batch",
                     "`stop_on`: error (domyślnie: każdy nieudany krok zatrzymuje paczkę) albo refusal (tylko odmowa twardych zasad)",
-                ))
+                ));
             }
         };
         let obserwacja: Option<Map<String, Value>> = match args.get("observe") {
@@ -291,12 +260,9 @@ impl Sterownik {
             Some(Value::Bool(false)) => None,
             Some(Value::Bool(true)) => Some(Map::new()),
             Some(Value::Object(m)) => {
-                if m.keys().any(|k| {
-                    !matches!(
-                        k.as_str(),
-                        "include_screenshot" | "max_elements" | "window_id"
-                    )
-                }) {
+                if m.keys()
+                    .any(|k| !matches!(k.as_str(), "include_screenshot" | "max_elements" | "window_id"))
+                {
                     return Err(Blad::nowy(
                         "invalid_batch",
                         "`observe`: include_screenshot, max_elements, window_id",
@@ -308,7 +274,7 @@ impl Sterownik {
                 return Err(Blad::nowy(
                     "invalid_batch",
                     "`observe`: true albo obiekt z argumentami get_window_state",
-                ))
+                ));
             }
         };
         let mut domyslne = Map::new();
@@ -322,13 +288,10 @@ impl Sterownik {
         let mut plan: Vec<KrokPlan> = Vec::new();
         for (i, krok) in kroki.iter().enumerate() {
             let zly = |tekst: String| -> Blad {
-                Blad::nowy("invalid_batch", format!("krok {}: {}", i + 1, tekst))
-                    .z(json!({"krok": i as i64}))
+                Blad::nowy("invalid_batch", format!("krok {}: {}", i + 1, tekst)).z(json!({"krok": i as i64}))
             };
             let Some(krok_obj) = krok.as_object() else {
-                return Err(zly(
-                    "krok to obiekt {tool, args} albo {<narzędzie>: args}".to_owned(),
-                ));
+                return Err(zly("krok to obiekt {tool, args} albo {<narzędzie>: args}".to_owned()));
             };
             let akcje: Vec<&str> = krok_obj
                 .keys()
@@ -343,10 +306,7 @@ impl Sterownik {
                     .get("args")
                     .cloned()
                     .unwrap_or_else(|| Value::Object(Map::new()));
-            } else if !krok_obj.contains_key("tool")
-                && !krok_obj.contains_key("args")
-                && akcje.len() == 1
-            {
+            } else if !krok_obj.contains_key("tool") && !krok_obj.contains_key("args") && akcje.len() == 1 {
                 let k = akcje[0];
                 nazwa_val = Some(Value::String(k.to_owned()));
                 a_val = krok_obj.get(k).cloned().unwrap_or(Value::Null);
@@ -377,10 +337,7 @@ impl Sterownik {
                     }
                 }
             }
-            let mut czekaj: Option<Value> = krok_obj
-                .get("wait_for")
-                .filter(|v| !v.is_null())
-                .cloned();
+            let mut czekaj: Option<Value> = krok_obj.get("wait_for").filter(|v| !v.is_null()).cloned();
             if nazwa.as_deref() == Some("wait_for") {
                 if czekaj.is_some() {
                     return Err(zly("wait_for podany dwa razy".to_owned()));
@@ -407,9 +364,7 @@ impl Sterownik {
             let mut czekaj_pars: Option<(String, bool, String, f64)> = None;
             if let Some(cv) = czekaj {
                 if !cv.is_object() {
-                    return Err(zly(
-                        "wait_for to obiekt {text, gone, url, timeout_ms}".to_owned(),
-                    ));
+                    return Err(zly("wait_for to obiekt {text, gone, url, timeout_ms}".to_owned()));
                 }
                 match warunek(&cv) {
                     Ok(c) => czekaj_pars = Some(c),
@@ -457,16 +412,14 @@ impl Sterownik {
                     Some(Value::String(s)) => s.clone(),
                     _ => {
                         return Err(zly(
-                            "cel napisem: `name` (albo `text`) z napisem elementu, opcjonalnie `role`"
-                                .to_owned(),
-                        ))
+                            "cel napisem: `name` (albo `text`) z napisem elementu, opcjonalnie `role`".to_owned(),
+                        ));
                     }
                 };
                 let wzor_norm = napis(&wzor_str);
                 if wzor_norm.is_empty() {
                     return Err(zly(
-                        "cel napisem: `name` (albo `text`) z napisem elementu, opcjonalnie `role`"
-                            .to_owned(),
+                        "cel napisem: `name` (albo `text`) z napisem elementu, opcjonalnie `role`".to_owned(),
                     ));
                 }
                 if let Some(rv) = rola.as_ref() {
@@ -474,19 +427,13 @@ impl Sterownik {
                         Value::String(s) if !py_strip(s.as_str()).is_empty() => {}
                         _ => {
                             return Err(zly(
-                                "`role` to nazwa roli (button, link, textfield, checkbox…)"
-                                    .to_owned(),
-                            ))
+                                "`role` to nazwa roli (button, link, textfield, checkbox…)".to_owned()
+                            ));
                         }
                     }
                 }
-                if nazwa.is_none()
-                    || matches!(nazwa.as_deref(), Some("navigate") | Some("drag"))
-                {
-                    let kto = nazwa
-                        .as_deref()
-                        .filter(|s| !s.is_empty())
-                        .unwrap_or("wait_for");
+                if nazwa.is_none() || matches!(nazwa.as_deref(), Some("navigate") | Some("drag")) {
+                    let kto = nazwa.as_deref().filter(|s| !s.is_empty()).unwrap_or("wait_for");
                     return Err(zly(format!("{} nie ma celu napisem", kto)));
                 }
                 if a.get("element_token").map(prawda).unwrap_or(false)
@@ -503,7 +450,7 @@ impl Sterownik {
                         return Err(zly(format!(
                             "`timeout_ms` to liczba milisekund (najwyżej {})",
                             (CZAS_SZUKANIA_MAKS * 1000.0) as i64
-                        )))
+                        )));
                     }
                     Some(Value::Number(n)) => {
                         let f = n.as_f64().unwrap_or(0.0);
@@ -519,7 +466,7 @@ impl Sterownik {
                         return Err(zly(format!(
                             "`timeout_ms` to liczba milisekund (najwyżej {})",
                             (CZAS_SZUKANIA_MAKS * 1000.0) as i64
-                        )))
+                        )));
                     }
                 };
                 let rola_str = match rola.as_ref() {
@@ -578,23 +525,14 @@ impl Sterownik {
             w_args.insert("include_screenshot".to_owned(), Value::Bool(false));
             let w = wykonaj("get_window_state", Value::Object(w_args));
             let puste = Map::new();
-            let sc = w
-                .get("structuredContent")
-                .and_then(Value::as_object)
-                .unwrap_or(&puste);
+            let sc = w.get("structuredContent").and_then(Value::as_object).unwrap_or(&puste);
             let sid_val = sc.get("snapshot_id");
             let sid_ok = matches!(sid_val, Some(Value::String(_)));
             let elements_ok = matches!(sc.get("elements"), Some(Value::Array(_)));
-            if w.get("isError").map(prawda).unwrap_or(false)
-                || !sid_ok
-                || !elements_ok
-            {
+            if w.get("isError").map(prawda).unwrap_or(false) || !sid_ok || !elements_ok {
                 let kod = tekst_lub(sc.get("code"), "migawka");
                 let msg_src = tekst_lub_pusty(sc.get("message"));
-                let msg = przyciety(
-                    &format!("nie udało się odczytać okna: {}", msg_src),
-                    300,
-                );
+                let msg = przyciety(&format!("nie udało się odczytać okna: {}", msg_src), 300);
                 let mut err = Map::new();
                 err.insert("code".to_owned(), Value::String(kod));
                 err.insert("message".to_owned(), Value::String(msg));
@@ -658,10 +596,7 @@ impl Sterownik {
                     "element_index".to_owned(),
                     obj.get("element_index").cloned().unwrap_or(Value::Null),
                 );
-                opis.insert(
-                    "role".to_owned(),
-                    obj.get("role").cloned().unwrap_or(Value::Null),
-                );
+                opis.insert("role".to_owned(), obj.get("role").cloned().unwrap_or(Value::Null));
                 let label = przyciety(&tekst_lub_pusty(obj.get("label")), 120);
                 opis.insert("label".to_owned(), Value::String(label));
                 opis.insert("snapshot_id".to_owned(), Value::String(sid));
@@ -678,10 +613,7 @@ impl Sterownik {
                         "element_index".to_owned(),
                         obj.get("element_index").cloned().unwrap_or(Value::Null),
                     );
-                    k.insert(
-                        "role".to_owned(),
-                        obj.get("role").cloned().unwrap_or(Value::Null),
-                    );
+                    k.insert("role".to_owned(), obj.get("role").cloned().unwrap_or(Value::Null));
                     k.insert(
                         "label".to_owned(),
                         Value::String(przyciety(&tekst_lub_pusty(obj.get("label")), 80)),
@@ -693,24 +625,12 @@ impl Sterownik {
                     if let Some(obj) = k.as_object() {
                         let idx_s = tekst_py(obj.get("element_index"));
                         let rola_s = tekst_py(obj.get("role"));
-                        let label_s = obj
-                            .get("label")
-                            .and_then(Value::as_str)
-                            .unwrap_or("");
-                        czesci_listy.push(format!(
-                            "[{}] {} „{}”",
-                            idx_s,
-                            rola_s,
-                            przyciety(label_s, 40)
-                        ));
+                        let label_s = obj.get("label").and_then(Value::as_str).unwrap_or("");
+                        czesci_listy.push(format!("[{}] {} „{}”", idx_s, rola_s, przyciety(label_s, 40)));
                     }
                 }
                 let lista = czesci_listy.join(", ");
-                let wiecej = if pasujace.len() > KANDYDACI {
-                    ", …"
-                } else {
-                    ""
-                };
+                let wiecej = if pasujace.len() > KANDYDACI { ", …" } else { "" };
                 let msg = format!(
                     "„{}” pasuje do {} elementów ({}{}); nic nie zrobione: wskaż jeden numerem (element_index z migawki {}) albo dokładniejszym napisem lub rolą",
                     przyciety(wzor, 60),
@@ -720,10 +640,7 @@ impl Sterownik {
                     sid
                 );
                 let mut err = Map::new();
-                err.insert(
-                    "code".to_owned(),
-                    Value::String("cel_niejednoznaczny".to_owned()),
-                );
+                err.insert("code".to_owned(), Value::String("cel_niejednoznaczny".to_owned()));
                 err.insert("snapshot_id".to_owned(), Value::String(sid));
                 err.insert("kandydaci".to_owned(), Value::Array(kandydaci));
                 err.insert("message".to_owned(), Value::String(msg));
@@ -771,10 +688,7 @@ impl Sterownik {
         raport.insert("index".to_owned(), json!(i as i64));
         raport.insert("tool".to_owned(), Value::String(etykieta.clone()));
         if czas() - start >= CZAS_PACZKI {
-            let tekst = format!(
-                "paczka zużyła {:.0} s przed tym krokiem",
-                CZAS_PACZKI
-            );
+            let tekst = format!("paczka zużyła {:.0} s przed tym krokiem", CZAS_PACZKI);
             return blad_raport(
                 &mut raport,
                 i,
@@ -798,16 +712,9 @@ impl Sterownik {
         let brak_okna = matches!(a.get("window_id"), None | Some(Value::Null));
         if brak_okna {
             let nr = self.aktywne_okno(wl);
-            a.insert(
-                "window_id".to_owned(),
-                nr.map(|n| json!(n)).unwrap_or(Value::Null),
-            );
+            a.insert("window_id".to_owned(), nr.map(|n| json!(n)).unwrap_or(Value::Null));
         }
-        let okno = match a
-            .get("window_id")
-            .and_then(jako_nr)
-            .and_then(|nr| self.okno(nr))
-        {
+        let okno = match a.get("window_id").and_then(jako_nr).and_then(|nr| self.okno(nr)) {
             Some(o) => o,
             None => {
                 return blad_raport(
@@ -818,14 +725,13 @@ impl Sterownik {
                     "okno",
                     "nie ma takiego okna przeglądarki; zrób list_windows",
                     Map::new(),
-                )
+                );
             }
         };
         raport.insert("window_id".to_owned(), json!(okno.nr));
         let mut cel = String::new();
         if let Some((tekst, znika, adres, limit)) = krok.czekaj.as_ref() {
-            let (ok, ile, opis) =
-                self.czekaj(&okno, tekst.as_str(), *znika, adres.as_str(), *limit);
+            let (ok, ile, opis) = self.czekaj(&okno, tekst.as_str(), *znika, adres.as_str(), *limit);
             let mut wf = Map::new();
             wf.insert("met".to_owned(), Value::Bool(ok));
             wf.insert("waited_ms".to_owned(), json!(round_py(ile * 1000.0)));
@@ -851,13 +757,7 @@ impl Sterownik {
             }
         }
         if let Some((wzor, rola, limit)) = krok.szukaj.as_ref() {
-            let (znaleziony, opis_celu) = self.cel_napisem(
-                &okno,
-                wzor.as_str(),
-                rola.as_str(),
-                *limit,
-                &mut *wykonaj,
-            );
+            let (znaleziony, opis_celu) = self.cel_napisem(&okno, wzor.as_str(), rola.as_str(), *limit, &mut *wykonaj);
             if znaleziony.is_none() {
                 let mut dane = Map::new();
                 let mut kod = String::from("blad");
@@ -871,15 +771,7 @@ impl Sterownik {
                         dane.insert(k.clone(), v.clone());
                     }
                 }
-                return blad_raport(
-                    &mut raport,
-                    i,
-                    &etykieta,
-                    "find",
-                    &kod,
-                    &tekst_b,
-                    dane,
-                );
+                return blad_raport(&mut raport, i, &etykieta, "find", &kod, &tekst_b, dane);
             }
             if let Some(z) = znaleziony {
                 for (k, v) in z {
@@ -889,17 +781,9 @@ impl Sterownik {
             raport.insert("target".to_owned(), Value::Object(opis_celu.clone()));
             let idx_s = tekst_py(opis_celu.get("element_index"));
             let rola_s = tekst_py(opis_celu.get("role"));
-            let label_s = opis_celu
-                .get("label")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let label_s = opis_celu.get("label").and_then(Value::as_str).unwrap_or("");
             let bez = self.bez_hasla(label_s);
-            cel = format!(
-                " [{}] {} „{}”",
-                idx_s,
-                rola_s,
-                przyciety(&bez, 60)
-            );
+            cel = format!(" [{}] {} „{}”", idx_s, rola_s, przyciety(&bez, 60));
         }
         let nazwa_wyk = krok.tool.as_deref().unwrap_or("");
         let wynik = wykonaj(nazwa_wyk, Value::Object(a));
@@ -912,10 +796,7 @@ impl Sterownik {
         let ok = !wynik.get("isError").map(prawda).unwrap_or(false);
         let tekst_maska = self.bez_hasla(&tekst_oryg);
         raport.insert("ok".to_owned(), Value::Bool(ok));
-        raport.insert(
-            "message".to_owned(),
-            Value::String(przyciety(&tekst_maska, 600)),
-        );
+        raport.insert("message".to_owned(), Value::String(przyciety(&tekst_maska, 600)));
         for k in [
             "effect",
             "code",
@@ -927,10 +808,7 @@ impl Sterownik {
             "bank_po_kliku",
         ] {
             if let Some(v) = sc.get(k) {
-                let vm = if matches!(
-                    k,
-                    "zasloniety_przez" | "dialog" | "bank_po_kliku"
-                ) {
+                let vm = if matches!(k, "zasloniety_przez" | "dialog" | "bank_po_kliku") {
                     self.maskuj_wartosc(v)
                 } else {
                     v.clone()
@@ -941,34 +819,20 @@ impl Sterownik {
         if !ok {
             raport.insert("phase".to_owned(), Value::String("action".to_owned()));
         }
-        let nazwa_linia = krok
-            .tool
-            .clone()
-            .unwrap_or_else(|| "None".to_owned());
+        let nazwa_linia = krok.tool.clone().unwrap_or_else(|| "None".to_owned());
         let blad_czesc = if ok {
             String::new()
         } else {
             format!("BŁĄD {}: ", tekst_lub(sc.get("code"), "blad"))
         };
-        let linia = format!(
-            "{}. {}{}: {}{}",
-            i + 1,
-            nazwa_linia,
-            cel,
-            blad_czesc,
-            tekst_maska
-        );
+        let linia = format!("{}. {}{}: {}{}", i + 1, nazwa_linia, cel, blad_czesc, tekst_maska);
         (Value::Object(raport), linia)
     }
 
     fn maskuj_wartosc(&self, v: &Value) -> Value {
         match v {
             Value::String(s) => Value::String(self.bez_hasla(s)),
-            Value::Array(a) => Value::Array(
-                a.iter()
-                    .map(|x| self.maskuj_wartosc(x))
-                    .collect(),
-            ),
+            Value::Array(a) => Value::Array(a.iter().map(|x| self.maskuj_wartosc(x)).collect()),
             Value::Object(o) => {
                 let mut m = Map::new();
                 for (k, x) in o.iter() {
@@ -1005,41 +869,33 @@ impl Sterownik {
                 dane.insert("failed_step".to_owned(), failed);
                 return Ok(blad(
                     "invalid_batch",
-                    format!(
-                        "run_steps odrzucone przed pierwszym krokiem: {}",
-                        e.tekst
-                    ),
+                    format!("run_steps odrzucone przed pierwszym krokiem: {}", e.tekst),
                     Value::Object(dane),
                 ));
             }
         };
         let start = czas();
         let nr_paczki: Value = match args.get("window_id") {
-            None | Some(Value::Null) => self
-                .aktywne_okno(None)
-                .map(|n| json!(n))
-                .unwrap_or(Value::Null),
+            None | Some(Value::Null) => self.aktywne_okno(None).map(|n| json!(n)).unwrap_or(Value::Null),
             Some(v) => v.clone(),
         };
         let okno_paczki = jako_nr(&nr_paczki).and_then(|nr| self.okno(nr));
-        let baza: Option<IndexMap<KluczParagonu, usize>> =
-            okno_paczki.as_ref().and_then(|o| {
-                let st = {
-                    let d = o.stan();
-                    d.stan.clone()
-                };
-                match st {
-                    Some(v) if prawda(&v) => Some(stan_klucze(&v)),
-                    _ => None,
-                }
-            });
+        let baza: Option<IndexMap<KluczParagonu, usize>> = okno_paczki.as_ref().and_then(|o| {
+            let st = {
+                let d = o.stan();
+                d.stan.clone()
+            };
+            match st {
+                Some(v) if prawda(&v) => Some(stan_klucze(&v)),
+                _ => None,
+            }
+        });
         let mut raporty: Vec<Value> = Vec::new();
         let mut linie: Vec<String> = Vec::new();
         let mut zatrzymany: Option<usize> = None;
         let mut ostatnie_okno = nr_paczki.clone();
         for (i, krok) in plan.iter().enumerate() {
-            let (raport, linia) =
-                self.krok_paczki(i, krok, start, &mut *wykonaj, wl);
+            let (raport, linia) = self.krok_paczki(i, krok, start, &mut *wykonaj, wl);
             raporty.push(raport.clone());
             linie.push(linia);
             if let Some(w) = raport.get("window_id") {
@@ -1047,8 +903,7 @@ impl Sterownik {
             }
             let ok_kroku = raport.get("ok").map(prawda).unwrap_or(false);
             let decision = raport.get("decision").map(prawda).unwrap_or(false);
-            let time_budget =
-                raport.get("phase").and_then(Value::as_str) == Some("time_budget");
+            let time_budget = raport.get("phase").and_then(Value::as_str) == Some("time_budget");
             if !ok_kroku && (decision || stop_bledu || time_budget) {
                 zatrzymany = Some(i);
                 break;
@@ -1088,10 +943,7 @@ impl Sterownik {
             },
         );
         sc.insert("steps".to_owned(), Value::Array(raporty.clone()));
-        sc.insert(
-            "elapsed_ms".to_owned(),
-            json!(round_py((czas() - start) * 1000.0)),
-        );
+        sc.insert("elapsed_ms".to_owned(), json!(round_py((czas() - start) * 1000.0)));
         if let Some(z) = zatrzymany {
             for k in ["code", "rule", "decision", "next_step"] {
                 if let Some(v) = raporty[z].get(k) {
@@ -1108,25 +960,16 @@ impl Sterownik {
             let maks_val: Value = match obs.get("max_elements") {
                 Some(Value::Number(n)) if !n.is_f64() => {
                     if let Some(i) = n.as_i64() {
-                        if i > 0 {
-                            json!(i)
-                        } else {
-                            json!(OBSERWACJA_MAKS)
-                        }
+                        if i > 0 { json!(i) } else { json!(OBSERWACJA_MAKS) }
                     } else if let Some(u) = n.as_u64() {
-                        if u > 0 {
-                            json!(u)
-                        } else {
-                            json!(OBSERWACJA_MAKS)
-                        }
+                        if u > 0 { json!(u) } else { json!(OBSERWACJA_MAKS) }
                     } else {
                         json!(OBSERWACJA_MAKS)
                     }
                 }
                 _ => json!(OBSERWACJA_MAKS),
             };
-            let include_screenshot =
-                matches!(obs.get("include_screenshot"), Some(Value::Bool(true)));
+            let include_screenshot = matches!(obs.get("include_screenshot"), Some(Value::Bool(true)));
             let mut w_args = Map::new();
             w_args.insert(
                 "pid".to_owned(),
@@ -1136,21 +979,15 @@ impl Sterownik {
                 },
             );
             w_args.insert("window_id".to_owned(), nr.clone());
-            w_args.insert(
-                "include_screenshot".to_owned(),
-                Value::Bool(include_screenshot),
-            );
+            w_args.insert("include_screenshot".to_owned(), Value::Bool(include_screenshot));
             w_args.insert("max_elements".to_owned(), maks_val);
             let w = wykonaj("get_window_state", Value::Object(w_args));
             let osc_val: Value = match w.get("structuredContent") {
                 Some(v) if v.is_object() => v.clone(),
                 _ => json!({}),
             };
-            let osc: Map<String, Value> =
-                osc_val.as_object().cloned().unwrap_or_default();
-            if w.get("isError").map(prawda).unwrap_or(false)
-                || !matches!(osc.get("elements"), Some(Value::Array(_)))
-            {
+            let osc: Map<String, Value> = osc_val.as_object().cloned().unwrap_or_default();
+            if w.get("isError").map(prawda).unwrap_or(false) || !matches!(osc.get("elements"), Some(Value::Array(_))) {
                 let zrodlo = tekst_lub(osc.get("message"), "brak odczytu okna");
                 let wiad = przyciety(&self.bez_hasla(&zrodlo), 300);
                 let mut obs_out = Map::new();
@@ -1163,8 +1000,7 @@ impl Sterownik {
                     Some(Value::Array(a)) => a.clone(),
                     _ => Vec::new(),
                 };
-                let warunek_bazy =
-                    baza.is_some() && rowne_py(&nr, &nr_paczki);
+                let warunek_bazy = baza.is_some() && rowne_py(&nr, &nr_paczki);
                 let nowe: HashSet<i64> = if warunek_bazy {
                     self.nowe_od(baza.as_ref().unwrap(), &osc_val)
                 } else {
@@ -1172,25 +1008,17 @@ impl Sterownik {
                 };
                 for el in elementy.iter_mut() {
                     if let Some(obj) = el.as_object_mut() {
-                        let idx = obj
-                            .get("element_index")
-                            .and_then(nr_indeksu);
+                        let idx = obj.get("element_index").and_then(nr_indeksu);
                         if let Some(idx) = idx {
                             if nowe.contains(&idx) {
-                                obj.insert(
-                                    "new".to_owned(),
-                                    Value::Bool(true),
-                                );
+                                obj.insert("new".to_owned(), Value::Bool(true));
                             }
                         }
                     }
                 }
                 let mut obs_out = Map::new();
                 obs_out.insert("ok".to_owned(), Value::Bool(true));
-                obs_out.insert(
-                    "elements".to_owned(),
-                    Value::Array(elementy.clone()),
-                );
+                obs_out.insert("elements".to_owned(), Value::Array(elementy.clone()));
                 for k in [
                     "snapshot_id",
                     "window_id",
@@ -1210,16 +1038,11 @@ impl Sterownik {
                     }
                 }
                 if warunek_bazy {
-                    obs_out.insert(
-                        "new_count".to_owned(),
-                        json!(nowe.len()),
-                    );
+                    obs_out.insert("new_count".to_owned(), json!(nowe.len()));
                 }
                 let ma_new_count = obs_out.contains_key("new_count");
-                let tytul_obs = self
-                    .bez_hasla(&tekst_lub_pusty(osc.get("title")));
-                let url_obs =
-                    self.bez_hasla(&tekst_lub_pusty(osc.get("url")));
+                let tytul_obs = self.bez_hasla(&tekst_lub_pusty(osc.get("title")));
+                let url_obs = self.bez_hasla(&tekst_lub_pusty(osc.get("url")));
                 let nr_tekst = tekst_py(Some(&nr));
                 let sid_tekst = tekst_py(osc.get("snapshot_id"));
                 let mut linia = format!(
@@ -1227,20 +1050,11 @@ impl Sterownik {
                     nr_tekst, tytul_obs, url_obs, sid_tekst
                 );
                 if ma_new_count {
-                    linia.push_str(&format!(
-                        "; nowe od stanu sprzed paczki (*): {}",
-                        nowe.len()
-                    ));
+                    linia.push_str(&format!("; nowe od stanu sprzed paczki (*): {}", nowe.len()));
                 }
                 linie.push(linia);
-                linie.extend(self.linie_migawki(
-                    &tytul_obs,
-                    &elementy,
-                    &nowe,
-                ));
-                if let Some(warn) =
-                    osc.get("warning").filter(|v| prawda(*v))
-                {
+                linie.extend(self.linie_migawki(&tytul_obs, &elementy, &nowe));
+                if let Some(warn) = osc.get("warning").filter(|v| prawda(*v)) {
                     linie.push(tekst_py(Some(warn)));
                 }
                 obrazy = w
@@ -1249,19 +1063,13 @@ impl Sterownik {
                     .map(|arr| {
                         arr.iter()
                             .filter(|c| {
-                                c.as_object()
-                                    .and_then(|o| o.get("type"))
-                                    .and_then(Value::as_str)
-                                    == Some("image")
+                                c.as_object().and_then(|o| o.get("type")).and_then(Value::as_str) == Some("image")
                             })
                             .cloned()
                             .collect()
                     })
                     .unwrap_or_default();
-                sc.insert(
-                    "observation".to_owned(),
-                    Value::Object(obs_out),
-                );
+                sc.insert("observation".to_owned(), Value::Object(obs_out));
             }
         }
         let mut tekst_glowny = naglowek;
@@ -1269,16 +1077,12 @@ impl Sterownik {
             tekst_glowny.push('\n');
             tekst_glowny.push_str(&linie.join("\n"));
         }
-        let mut content =
-            vec![json!({"type": "text", "text": tekst_glowny})];
+        let mut content = vec![json!({"type": "text", "text": tekst_glowny})];
         content.extend(obrazy);
         let mut root = Map::new();
         root.insert("content".to_owned(), Value::Array(content));
         root.insert("structuredContent".to_owned(), Value::Object(sc));
-        root.insert(
-            "isError".to_owned(),
-            Value::Bool(zatrzymany.is_some()),
-        );
+        root.insert("isError".to_owned(), Value::Bool(zatrzymany.is_some()));
         Ok(Value::Object(root))
     }
 
@@ -1286,29 +1090,19 @@ impl Sterownik {
     /// (`klucz`: rola, napis, wartość, stany, trzech przodków) na napisach sprzed ukrycia sekretów (migawka
     /// w sterowniku), więc ukryty klucz w napisie nie robi z elementu nowego. Elementów bez napisu (kontenery)
     /// nie oznaczamy: przy kilku takich samych nie wiadomo, który doszedł.
-    pub(crate) fn nowe_od(
-        &self,
-        baza: &IndexMap<KluczParagonu, usize>,
-        osc: &Value,
-    ) -> HashSet<i64> {
+    pub(crate) fn nowe_od(&self, baza: &IndexMap<KluczParagonu, usize>, osc: &Value) -> HashSet<i64> {
         let sid = tekst_lub_pusty(osc.get("snapshot_id"));
         let m = self.migawka(&sid);
         let mut surowe: HashMap<i64, (Value, Value)> = HashMap::new();
         if let Some(mig) = m.as_ref() {
             for el in mig.elementy.iter() {
                 if let Some(obj) = el.as_object() {
-                    if let Some(idx) =
-                        obj.get("element_index").and_then(nr_indeksu)
-                    {
+                    if let Some(idx) = obj.get("element_index").and_then(nr_indeksu) {
                         surowe.insert(
                             idx,
                             (
-                                obj.get("role")
-                                    .cloned()
-                                    .unwrap_or(Value::Null),
-                                obj.get("label")
-                                    .cloned()
-                                    .unwrap_or(Value::Null),
+                                obj.get("role").cloned().unwrap_or(Value::Null),
+                                obj.get("label").cloned().unwrap_or(Value::Null),
                             ),
                         );
                     }
@@ -1325,9 +1119,7 @@ impl Sterownik {
             let Some(obj) = el.as_object() else {
                 continue;
             };
-            let Some(idx_val) =
-                obj.get("element_index").filter(|v| !v.is_null())
-            else {
+            let Some(idx_val) = obj.get("element_index").filter(|v| !v.is_null()) else {
                 continue;
             };
             let Some(idx) = nr_indeksu(idx_val) else {
@@ -1386,23 +1178,14 @@ impl Sterownik {
         let url_raw = tekst_lub_pusty(args.get("url"));
         let url = py_strip(&url_raw).to_owned();
         let czesci = podziel_url(&url);
-        if !(czesci.scheme.as_str() == "http"
-            || czesci.scheme.as_str() == "https")
-            || czesci.netloc.is_empty()
-        {
+        if !(czesci.scheme.as_str() == "http" || czesci.scheme.as_str() == "https") || czesci.netloc.is_empty() {
             return Ok(blad(
                 "adres",
                 "navigate: tylko pełne adresy http:// i https://",
                 json!({}),
             ));
         }
-        let ma_dialog = {
-            okno.stan()
-                .dialog
-                .as_ref()
-                .map(prawda)
-                .unwrap_or(false)
-        };
+        let ma_dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
         if ma_dialog {
             return Ok(blad(
                 "cel",
@@ -1415,12 +1198,7 @@ impl Sterownik {
             d.pasek = None;
         }
         self.przed(&okno);
-        let wynik = self.cdp_czas(
-            &okno.sesja,
-            "Page.navigate",
-            json!({"url": &url}),
-            CZAS_NAWIGACJI,
-        )?;
+        let wynik = self.cdp_czas(&okno.sesja, "Page.navigate", json!({"url": &url}), CZAS_NAWIGACJI)?;
         if let Some(err_val) = wynik.get("errorText").filter(|v| prawda(*v)) {
             let err_s = tekst_py(Some(err_val));
             let host = czesci.hostname.clone().unwrap_or_default();
@@ -1431,20 +1209,14 @@ impl Sterownik {
             );
             let tekst_m = self.bez_hasla(&tekst_b);
             let mut dane = Map::new();
-            dane.insert(
-                "url".to_owned(),
-                Value::String(self.bez_hasla(&url_teraz)),
-            );
+            dane.insert("url".to_owned(), Value::String(self.bez_hasla(&url_teraz)));
             return Ok(blad("nawigacja", tekst_m, Value::Object(dane)));
         }
         let koniec = czas() + CZAS_NAWIGACJI;
         loop {
             let (laduje, dialog) = {
                 let d = okno.stan();
-                (
-                    d.laduje,
-                    d.dialog.as_ref().map(prawda).unwrap_or(false),
-                )
+                (d.laduje, d.dialog.as_ref().map(prawda).unwrap_or(false))
             };
             if !(laduje != 0.0 && czas() < koniec && !dialog) {
                 break;
@@ -1460,47 +1232,24 @@ impl Sterownik {
         };
         let mut sc = Map::new();
         sc.insert("window_id".to_owned(), json!(okno.nr));
-        sc.insert(
-            "title".to_owned(),
-            Value::String(self.bez_hasla(&tytul)),
-        );
-        sc.insert(
-            "url".to_owned(),
-            Value::String(self.bez_hasla(&url_teraz)),
-        );
-        let mut wynik_dzialania =
-            self.po_dzialaniu(&okno, &tekst, &delivery, Value::Object(sc))?;
+        sc.insert("title".to_owned(), Value::String(self.bez_hasla(&tytul)));
+        sc.insert("url".to_owned(), Value::String(self.bez_hasla(&url_teraz)));
+        let mut wynik_dzialania = self.po_dzialaniu(&okno, &tekst, &delivery, Value::Object(sc))?;
         let podejrzany = wynik_dzialania
             .get("structuredContent")
             .and_then(|v| v.get("effect"))
             .and_then(Value::as_str)
             == Some("suspected_noop");
         if podejrzany && wynik.get("loaderId").map(prawda).unwrap_or(false) {
-            let nowy_tekst = self.bez_hasla(&format!(
-                "{}; strona wczytana od nowa, bez zmian",
-                tekst
-            ));
+            let nowy_tekst = self.bez_hasla(&format!("{}; strona wczytana od nowa, bez zmian", tekst));
             if let Some(root) = wynik_dzialania.as_object_mut() {
-                if let Some(Value::Object(sc_map)) =
-                    root.get_mut("structuredContent")
-                {
-                    sc_map.insert(
-                        "effect".to_owned(),
-                        Value::String("confirmed".to_owned()),
-                    );
-                    sc_map.insert(
-                        "message".to_owned(),
-                        Value::String(nowy_tekst.clone()),
-                    );
+                if let Some(Value::Object(sc_map)) = root.get_mut("structuredContent") {
+                    sc_map.insert("effect".to_owned(), Value::String("confirmed".to_owned()));
+                    sc_map.insert("message".to_owned(), Value::String(nowy_tekst.clone()));
                 }
-                if let Some(Value::Array(content)) =
-                    root.get_mut("content")
-                {
+                if let Some(Value::Array(content)) = root.get_mut("content") {
                     if let Some(Value::Object(first)) = content.first_mut() {
-                        first.insert(
-                            "text".to_owned(),
-                            Value::String(nowy_tekst),
-                        );
+                        first.insert("text".to_owned(), Value::String(nowy_tekst));
                     }
                 }
             }

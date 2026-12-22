@@ -27,14 +27,14 @@ use jarvo_rdzen::przenosne::{self, Kodowanie};
 use jarvo_rdzen::sciezki::{self, Uklad};
 use jarvo_rdzen::system;
 use jarvo_rdzen::zmiany_hosta;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::filtr;
-use crate::przegladarka;
 use crate::proces::{self, Przegladarka as PrzegladarkaProcesu, Sygnaly};
 use crate::proxy::{OpcjeProxy, Proxy};
-use crate::sterownik::{czas, czas_epoch, Sterownik};
+use crate::przegladarka;
+use crate::sterownik::{Sterownik, czas, czas_epoch};
 use crate::wejscie::Wejscie;
+use crate::{filtr, kanaly};
 
 pub(crate) const KOD_BLAD: i32 = 1;
 pub(crate) const KOD_FILTR: i32 = 3;
@@ -136,8 +136,7 @@ fn zapisz_ustawienia(u: &Uklad, okno: bool) -> Result<Value, BladUslugi> {
         obj.insert("okno".to_owned(), Value::Bool(okno));
     }
     let tekst = format!("{}\n", dumps(&biezace, false, false, Some(2)));
-    przenosne::zapisz_atomowo(&k.ustawienia, tekst.as_bytes(), None, 20)
-        .map_err(|e| BladUslugi::Os(e.to_string()))?;
+    przenosne::zapisz_atomowo(&k.ustawienia, tekst.as_bytes(), None, 20).map_err(|e| BladUslugi::Os(e.to_string()))?;
     Ok(biezace)
 }
 
@@ -246,9 +245,7 @@ impl Env {
     }
 
     fn znajdz(&self, klucz: &str) -> Option<usize> {
-        self.pary
-            .iter()
-            .position(|(k, _)| klucze_rowne(k, klucz))
+        self.pary.iter().position(|(k, _)| klucze_rowne(k, klucz))
     }
 
     fn set(&mut self, klucz: &str, wartosc: String) {
@@ -292,9 +289,7 @@ fn czekaj_stop(stop: &AtomicBool, sekundy: f64) {
 
 fn pid_uslugi_i64(root: &Path) -> Option<i64> {
     match kanal::pid_uslugi(root) {
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_u64().and_then(|u| i64::try_from(u).ok())),
         Some(Value::Bool(true)) => Some(1),
         _ => None,
     }
@@ -373,11 +368,7 @@ fn int_z_value(v: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).ok()
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    Some(f.trunc() as i64)
-                } else {
-                    None
-                }
+                if f.is_finite() { Some(f.trunc() as i64) } else { None }
             } else {
                 None
             }
@@ -479,24 +470,10 @@ impl Usluga {
         let mut env = Env::z_procesu();
         if sciezki::LINUX {
             env.set("LANGUAGE", "pl".to_owned());
-            let xdg = self
-                .k
-                .profil
-                .parent()
-                .unwrap_or_else(|| Path::new(""))
-                .join("xdg");
-            env.set(
-                "XDG_CONFIG_HOME",
-                xdg.join("config").to_string_lossy().into_owned(),
-            );
-            env.set(
-                "XDG_CACHE_HOME",
-                xdg.join("cache").to_string_lossy().into_owned(),
-            );
-            env.set(
-                "XDG_DATA_HOME",
-                xdg.join("data").to_string_lossy().into_owned(),
-            );
+            let xdg = self.k.profil.parent().unwrap_or_else(|| Path::new("")).join("xdg");
+            env.set("XDG_CONFIG_HOME", xdg.join("config").to_string_lossy().into_owned());
+            env.set("XDG_CACHE_HOME", xdg.join("cache").to_string_lossy().into_owned());
+            env.set("XDG_DATA_HOME", xdg.join("data").to_string_lossy().into_owned());
             if self.okno() {
                 let ust = ustawienia(&self.u);
                 if let Some(Value::Object(ekran)) = ust.get("ekran") {
@@ -534,12 +511,7 @@ impl Usluga {
     }
 
     fn zapisz_slad(&self, cel: &Path, dozwolone: &[String]) {
-        let wynik = zmiany_hosta::katalog_przed_zmiana::<jarvo_rdzen::Blad>(
-            &self.u,
-            cel,
-            dozwolone,
-            &mut || Ok(()),
-        );
+        let wynik = zmiany_hosta::katalog_przed_zmiana::<jarvo_rdzen::Blad>(&self.u, cel, dozwolone, &mut || Ok(()));
         if let Err(e) = wynik {
             proces::log(format!(
                 "dziennik zmian hosta: nie zapisałem katalogu raportów przeglądarki ({e})"
@@ -565,10 +537,7 @@ impl Usluga {
         for _proba in 0..3 {
             let mut env = self.env_przegladarki();
             if let Some(xdg_rt) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) {
-                env.setdefault(
-                    "XDG_RUNTIME_DIR",
-                    xdg_rt.to_string_lossy().into_owned(),
-                );
+                env.setdefault("XDG_RUNTIME_DIR", xdg_rt.to_string_lossy().into_owned());
             }
             let limit = if self.bez_limitu_cpu.load(Ordering::SeqCst) {
                 Vec::new()
@@ -586,9 +555,7 @@ impl Usluga {
                 limit.clone(),
             );
             if let Err(e) = b.start() {
-                return Err(BladUslugi::Os(
-                    jarvo_rdzen::Blad::bez_sciezki(e).to_string(),
-                ));
+                return Err(BladUslugi::Os(jarvo_rdzen::Blad::bez_sciezki(e).to_string()));
             }
             match b.wyslij("Browser.getVersion", json!({}), None, Some(30.0)) {
                 Ok(_) => {
@@ -625,9 +592,7 @@ impl Usluga {
             }
         }
         let Some(b) = b_wynik else {
-            return Err(BladUslugi::Runtime(
-                "przeglądarka Jarva nie wstała".to_owned(),
-            ));
+            return Err(BladUslugi::Runtime("przeglądarka Jarva nie wstała".to_owned()));
         };
         let glowny = przegladarka::ogranicz_cpu(b.pid());
         let czesc_limit = if !limit_wynik.is_empty() {
@@ -635,26 +600,16 @@ impl Usluga {
                 .get(limit_wynik.len().saturating_sub(2))
                 .cloned()
                 .unwrap_or_default();
-            format!(
-                "strony {} (jednostka {})",
-                przegladarka::LIMIT_CPU,
-                jednostka
-            )
+            format!("strony {} (jednostka {})", przegladarka::LIMIT_CPU, jednostka)
         } else {
             "brak systemd --user, strony bez limitu".to_owned()
         };
         let czesc_glowny = if !glowny.is_empty() {
-            format!(
-                ", proces główny {} ({})",
-                przegladarka::LIMIT_CPU_GLOWNY,
-                glowny
-            )
+            format!(", proces główny {} ({})", przegladarka::LIMIT_CPU_GLOWNY, glowny)
         } else {
             String::new()
         };
-        proces::log(format!(
-            "limit CPU przeglądarki: {czesc_limit}{czesc_glowny}"
-        ));
+        proces::log(format!("limit CPU przeglądarki: {czesc_limit}{czesc_glowny}"));
         std::fs::create_dir_all(&self.k.wysylane)
             .map_err(|e| BladUslugi::Os(jarvo_rdzen::Blad::systemu(e, &self.k.wysylane).to_string()))?;
         let marka = match chrome::markowy(OsStr::new(self.program.as_str())) {
@@ -678,11 +633,7 @@ impl Usluga {
         }
         *self.przegl.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&b));
         *self.sterownik.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&st));
-        let wej = self
-            .wejscie
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let wej = self.wejscie.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(wej) = wej {
             wej.ustaw_sterownik(Some(Arc::clone(&st)));
         }
@@ -691,11 +642,7 @@ impl Usluga {
             Some(pid) => pid.to_string(),
             None => "None".to_owned(),
         };
-        let tryb = if self.okno() {
-            "okno widoczne"
-        } else {
-            "w tle"
-        };
+        let tryb = if self.okno() { "okno widoczne" } else { "w tle" };
         let piaskownica = if self.bez_piaskownicy.load(Ordering::SeqCst) {
             ", BEZ piaskownicy"
         } else {
@@ -708,20 +655,12 @@ impl Usluga {
     }
 
     fn zatrzymaj_przegladarke(&self) -> Vec<Value> {
-        let wej = self
-            .wejscie
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let wej = self.wejscie.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(wej) = wej {
             wej.ustaw_sterownik(None);
         }
         let b = self.przegl.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let st = self
-            .sterownik
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let st = self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).take();
         let karty = match st.as_ref() {
             Some(st) => st.karty(),
             None => Vec::new(),
@@ -733,12 +672,7 @@ impl Usluga {
     }
 
     fn przywroc_karty(&self, karty: Vec<Value>, skad: &str) {
-        let st = match self
-            .sterownik
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
+        let st = match self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(st) => st,
             None => return,
         };
@@ -746,15 +680,13 @@ impl Usluga {
             return;
         }
         let skad = skad.to_owned();
-        let _ = thread::Builder::new()
-            .name("przywroc-karty".to_owned())
-            .spawn(move || {
-                let ile = st.przywroc(&karty);
-                proces::log(format!(
-                    "karty sprzed {skad}: {ile} z {} otwarte z powrotem (zalogowania z profilu)",
-                    karty.len()
-                ));
-            });
+        let _ = thread::Builder::new().name("przywroc-karty".to_owned()).spawn(move || {
+            let ile = st.przywroc(&karty);
+            proces::log(format!(
+                "karty sprzed {skad}: {ile} z {} otwarte z powrotem (zalogowania z profilu)",
+                karty.len()
+            ));
+        });
     }
 
     fn zapisz_karty(&self, karty: &[Value]) {
@@ -766,9 +698,7 @@ impl Usluga {
         obj.insert("karty".to_owned(), Value::Array(karty.to_vec()));
         let tekst = format!("{}\n", dumps(&Value::Object(obj), false, false, None));
         if let Err(e) = przenosne::zapisz_atomowo(&self.k.karty, tekst.as_bytes(), Some(0o600), 20) {
-            proces::log(format!(
-                "karty: nie zapisałem kart przed zatrzymaniem ({e})"
-            ));
+            proces::log(format!("karty: nie zapisałem kart przed zatrzymaniem ({e})"));
         }
     }
 
@@ -795,21 +725,11 @@ impl Usluga {
     }
 
     fn samotest_przegladarki(&self) -> Result<Value, BladUslugi> {
-        let statystyki = match self
-            .proxy
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-        {
+        let statystyki = match self.proxy.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(proxy) => proxy.statystyki.clone(),
             None => return Err(BladUslugi::Runtime("brak proxy".to_owned())),
         };
-        let przegl = match self
-            .przegl
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
+        let przegl = match self.przegl.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(przegl) => przegl,
             None => return Err(BladUslugi::Runtime("brak przeglądarki".to_owned())),
         };
@@ -830,12 +750,7 @@ impl Usluga {
             .get("targetId")
             .cloned()
             .ok_or_else(|| BladUslugi::Runtime("targetId".to_owned()))?;
-        let _ = przegl.wyslij(
-            "Target.closeTarget",
-            json!({"targetId": target_id}),
-            None,
-            Some(5.0),
-        );
+        let _ = przegl.wyslij("Target.closeTarget", json!({"targetId": target_id}), None, Some(5.0));
         let cel_tekst = format!("127.0.0.1:{}", self.port_panelu);
         let ok = statystyki
             .ostatnie()
@@ -871,11 +786,7 @@ impl Usluga {
         let deadline = Instant::now() + Duration::from_secs(90);
         loop {
             if let Some(v) = guard.take() {
-                return if prawdziwa(&v) {
-                    v
-                } else {
-                    json!({"ok": true})
-                };
+                return if prawdziwa(&v) { v } else { json!({"ok": true}) };
             }
             let teraz = Instant::now();
             if teraz >= deadline {
@@ -918,11 +829,7 @@ impl Usluga {
     }
 
     fn stan(&self) -> Value {
-        let st = self
-            .sterownik
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let st = self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let przegl = self.przegl.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let (produkt, pobrania) = match st.as_ref() {
             Some(st) => {
@@ -937,10 +844,7 @@ impl Usluga {
             None => (Value::Null, json!({})),
         };
         let okna = st.as_ref().map(|st| st.okna().len()).unwrap_or(0);
-        let podglad = st
-            .as_ref()
-            .map(|st| st.podglad_wlaczony())
-            .unwrap_or(false);
+        let podglad = st.as_ref().map(|st| st.podglad_wlaczony()).unwrap_or(false);
         let (proxy_port, filtr) = match self.proxy.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
             Some(proxy) => (json!(proxy.port), proxy.statystyki.slownik()),
             None => (Value::Null, json!({})),
@@ -950,11 +854,7 @@ impl Usluga {
             None => Value::Null,
         };
         let dziala = przegl.as_ref().map(|p| p.dziala()).unwrap_or(false);
-        let samotest = self
-            .samotest
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let samotest = self.samotest.lock().unwrap_or_else(|e| e.into_inner()).clone();
         let postoj = self
             .postoj
             .lock()
@@ -1003,10 +903,7 @@ impl Usluga {
 
     fn uruchom(self: &Arc<Self>) -> i32 {
         if let Err(e) = std::fs::create_dir_all(&self.k.stan) {
-            proces::log(format!(
-                "BŁĄD: {}",
-                jarvo_rdzen::Blad::systemu(e, &self.k.stan)
-            ));
+            proces::log(format!("BŁĄD: {}", jarvo_rdzen::Blad::systemu(e, &self.k.stan)));
             return KOD_BLAD;
         }
         if let Err(e) = przenosne::chron(&self.k.stan, Some(true)) {
@@ -1031,10 +928,7 @@ impl Usluga {
         wynik
     }
 
-    fn zajmij(
-        &self,
-        zamek_plik: &przenosne::Zamek,
-    ) -> Result<Option<przenosne::Blokada>, jarvo_rdzen::Blad> {
+    fn zajmij(&self, zamek_plik: &przenosne::Zamek) -> Result<Option<przenosne::Blokada>, jarvo_rdzen::Blad> {
         match zamek_plik.zajmij(&mut || Ok(())) {
             Ok(blokada) => return Ok(Some(blokada)),
             Err(e) => {
@@ -1047,9 +941,7 @@ impl Usluga {
                 }
             }
         }
-        proces::log(
-            "usługa Komputera już działa dla tego korzenia poza nadzorcą: proszę ją o koniec i zastępuję",
-        );
+        proces::log("usługa Komputera już działa dla tego korzenia poza nadzorcą: proszę ją o koniec i zastępuję");
         match przenosne::czytaj_tekst(&self.k.token, Kodowanie::Utf8, 10) {
             Ok(tekst) => {
                 let token = system::py_strip(&tekst).to_owned();
@@ -1066,14 +958,10 @@ impl Usluga {
                     )
                 })();
                 if let Err(e) = wynik {
-                    proces::log(format!(
-                        "poprzednia usługa nie przyjęła polecenia stop ({e})"
-                    ));
+                    proces::log(format!("poprzednia usługa nie przyjęła polecenia stop ({e})"));
                 }
             }
-            Err(e) => proces::log(format!(
-                "poprzednia usługa nie przyjęła polecenia stop ({e})"
-            )),
+            Err(e) => proces::log(format!("poprzednia usługa nie przyjęła polecenia stop ({e})")),
         }
         let koniec = czas() + CZAS_ZASTAPIENIA;
         while czas() < koniec && !self.stop.load(Ordering::SeqCst) {
@@ -1116,8 +1004,7 @@ impl Usluga {
         };
         let dane = self.u.dane.clone();
         let port_panelu = self.port_panelu;
-        let log_proxy: Arc<dyn Fn(&str) + Send + Sync> =
-            Arc::new(|tekst: &str| proces::log(tekst));
+        let log_proxy: Arc<dyn Fn(&str) + Send + Sync> = Arc::new(|tekst: &str| proces::log(tekst));
         let podglad_proxy: Arc<dyn Fn() -> Option<u16> + Send + Sync> =
             Arc::new(move || port_podgladu(&dane, port_panelu));
         let opcje = OpcjeProxy {
@@ -1154,12 +1041,7 @@ impl Usluga {
                         .filter_map(|c| {
                             let kod = c.get("kod").unwrap_or(&Value::Null);
                             if kod != &json!(403) {
-                                Some(
-                                    c.get("cel")
-                                        .and_then(Value::as_str)
-                                        .unwrap_or("")
-                                        .to_owned(),
-                                )
+                                Some(c.get("cel").and_then(Value::as_str).unwrap_or("").to_owned())
                             } else {
                                 None
                             }
@@ -1197,9 +1079,7 @@ impl Usluga {
             }
         }
         if !ok_b {
-            proces::log(
-                "BŁĄD: przeglądarka nie poszła przez filtr ruchu do panelu Jarva: Komputer nie wstaje",
-            );
+            proces::log("BŁĄD: przeglądarka nie poszła przez filtr ruchu do panelu Jarva: Komputer nie wstaje");
             return KOD_FILTR;
         }
         proces::log("filtr ruchu: przeglądarka idzie przez proxy (adres panelu Jarva odrzucony)");
@@ -1209,17 +1089,8 @@ impl Usluga {
                 Some(usluga) => usluga.polecenie(co, p),
                 None => json!({"ok": false, "blad": "brak usługi"}),
             });
-        let wejscie = Wejscie::nowe(
-            self.k.dane.clone(),
-            token,
-            polecenie_uslugi,
-            Some(self.u.dane.clone()),
-        );
-        let st = self
-            .sterownik
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let wejscie = Wejscie::nowe(self.k.dane.clone(), token, polecenie_uslugi, Some(self.u.dane.clone()));
+        let st = self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone();
         wejscie.ustaw_sterownik(st);
         *self.wejscie.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&wejscie));
         let adres_ster = match kanal::adres(&self.u.root, "ster") {
@@ -1252,20 +1123,13 @@ impl Usluga {
                 proces::log(format!("BŁĄD: {e}"));
                 return KOD_BLAD;
             }
-            self.serwery
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(serwer);
+            self.serwery.lock().unwrap_or_else(|e| e.into_inner()).push(serwer);
         }
         if let Err(e) = self.utrwal_stan() {
             proces::log(format!("BŁĄD: zapis stanu: {e}"));
             return KOD_BLAD;
         }
-        let wstrzymane = wejscie
-            .stan()
-            .get("wstrzymane")
-            .map(prawdziwa)
-            .unwrap_or(false);
+        let wstrzymane = wejscie.stan().get("wstrzymane").map(prawdziwa).unwrap_or(false);
         proces::log(format!(
             "gotowe: kanały {adres_cua} i {adres_ster}, pauza {}",
             if wstrzymane { "tak" } else { "nie" }
@@ -1305,11 +1169,7 @@ impl Usluga {
                 }
                 self.zapisz_stan();
             }
-            let st = self
-                .sterownik
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clone();
+            let st = self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone();
             if let Some(st) = st {
                 st.podglad_bezczynny();
                 self.postoj(czas());
@@ -1348,21 +1208,11 @@ impl Usluga {
     }
 
     fn postoj(&self, teraz: f64) {
-        let st = match self
-            .sterownik
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
+        let st = match self.sterownik.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(st) => st,
             None => return,
         };
-        let wej = match self
-            .wejscie
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-        {
+        let wej = match self.wejscie.lock().unwrap_or_else(|e| e.into_inner()).clone() {
             Some(wej) => wej,
             None => return,
         };
@@ -1375,25 +1225,15 @@ impl Usluga {
         if wolny.is_none() {
             *self.wolny_od.lock().unwrap_or_else(|e| e.into_inner()) = Some(teraz);
         }
-        let fokus = *self
-            .fokus_sprawdzony
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let fokus = *self.fokus_sprawdzony.lock().unwrap_or_else(|e| e.into_inner());
         if teraz - fokus >= CO_ILE_FOKUS {
-            *self
-                .fokus_sprawdzony
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = teraz;
+            *self.fokus_sprawdzony.lock().unwrap_or_else(|e| e.into_inner()) = teraz;
             if st.wlasciciel_przy_oknie() {
                 *self.wolny_od.lock().unwrap_or_else(|e| e.into_inner()) = Some(teraz);
                 *self.postoj.lock().unwrap_or_else(|e| e.into_inner()) = None;
             }
         }
-        let wolny_od = self
-            .wolny_od
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .unwrap_or(teraz);
+        let wolny_od = self.wolny_od.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or(teraz);
         if teraz - wolny_od < POSTOJ_PO {
             return;
         }
@@ -1535,9 +1375,7 @@ fn parsuj_argumenty(args: &[String]) -> Result<Opcje, i32> {
                 Some(kandydaci[0])
             } else if kandydaci.len() > 1 {
                 let lista = kandydaci.join(", ");
-                return Err(blad_argparse(&format!(
-                    "ambiguous option: {nazwa} could match {lista}"
-                )));
+                return Err(blad_argparse(&format!("ambiguous option: {nazwa} could match {lista}")));
             } else {
                 None
             };
@@ -1588,9 +1426,7 @@ fn parsuj_argumenty(args: &[String]) -> Result<Opcje, i32> {
                         Some(w) => w,
                         None => {
                             if i >= args.len() || wyglada_na_opcje(&args[i]) {
-                                return Err(blad_argparse(&format!(
-                                    "argument {wybrana}: expected one argument"
-                                )));
+                                return Err(blad_argparse(&format!("argument {wybrana}: expected one argument")));
                             }
                             let w = args[i].clone();
                             i += 1;
@@ -1607,7 +1443,7 @@ fn parsuj_argumenty(args: &[String]) -> Result<Opcje, i32> {
                                 return Err(blad_argparse(&format!(
                                     "argument --port-proxy: invalid int value: {}",
                                     system::repr_napisu(&wartosc)
-                                )))
+                                )));
                             }
                         },
                         _ => {}
@@ -1620,10 +1456,7 @@ fn parsuj_argumenty(args: &[String]) -> Result<Opcje, i32> {
         extras.push(arg.clone());
     }
     if !extras.is_empty() {
-        return Err(blad_argparse(&format!(
-            "unrecognized arguments: {}",
-            extras.join(" ")
-        )));
+        return Err(blad_argparse(&format!("unrecognized arguments: {}", extras.join(" "))));
     }
     Ok(opcje)
 }
@@ -1659,10 +1492,7 @@ pub(crate) fn main(args: &[String]) -> i32 {
     let program = match program {
         Some(program) if !program.is_empty() && Path::new(program.as_str()).is_file() => program,
         _ => {
-            proces::log(format!(
-                "BŁĄD: nie ma przeglądarki Jarva. {}",
-                chrome::brak(None, None)
-            ));
+            proces::log(format!("BŁĄD: nie ma przeglądarki Jarva. {}", chrome::brak(None, None)));
             return KOD_BLAD;
         }
     };
@@ -1670,16 +1500,15 @@ pub(crate) fn main(args: &[String]) -> i32 {
         Some(okno) => okno,
         None => ust.get("okno").map(prawdziwa).unwrap_or(false),
     };
-    let port_val: Option<Value> =
-        if let Some(s) = std::env::var_os("JARVO_PANEL_PORT").filter(|v| !v.is_empty()) {
-            Some(Value::String(s.to_string_lossy().into_owned()))
-        } else {
-            let globalne = wczytaj_json(&u.stan.join("ustawienia.json"));
-            match globalne.get("JARVO_PANEL_PORT") {
-                Some(v) if prawdziwa(v) => Some(v.clone()),
-                _ => None,
-            }
-        };
+    let port_val: Option<Value> = if let Some(s) = std::env::var_os("JARVO_PANEL_PORT").filter(|v| !v.is_empty()) {
+        Some(Value::String(s.to_string_lossy().into_owned()))
+    } else {
+        let globalne = wczytaj_json(&u.stan.join("ustawienia.json"));
+        match globalne.get("JARVO_PANEL_PORT") {
+            Some(v) if prawdziwa(v) => Some(v.clone()),
+            _ => None,
+        }
+    };
     let port_panelu_i64 = match port_val {
         Some(v) => match int_z_value(&v) {
             Some(n) => n,
@@ -1697,29 +1526,20 @@ pub(crate) fn main(args: &[String]) -> i32 {
             return KOD_BLAD;
         }
     };
-    let strona: Option<PathBuf> =
-        if let Some(s) = opcje.strona_testowa.as_deref().filter(|s| !s.is_empty()) {
-            Some(PathBuf::from(s))
-        } else {
-            match ust.get("strona_testowa") {
-                Some(Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s.as_str())),
-                Some(v) if prawdziwa(v) => {
-                    proces::log("BŁĄD: strona_testowa musi być ścieżką".to_owned());
-                    return KOD_BLAD;
-                }
-                _ => None,
+    let strona: Option<PathBuf> = if let Some(s) = opcje.strona_testowa.as_deref().filter(|s| !s.is_empty()) {
+        Some(PathBuf::from(s))
+    } else {
+        match ust.get("strona_testowa") {
+            Some(Value::String(s)) if !s.is_empty() => Some(PathBuf::from(s.as_str())),
+            Some(v) if prawdziwa(v) => {
+                proces::log("BŁĄD: strona_testowa musi być ścieżką".to_owned());
+                return KOD_BLAD;
             }
-        };
+            _ => None,
+        }
+    };
     let strona = strona.map(|p| system::realpath(p.as_os_str()).unwrap_or(p));
-    let usluga = Usluga::nowy(
-        u,
-        program,
-        okno,
-        strona,
-        port_panelu,
-        opcje.port_proxy,
-        opcje.zastap,
-    );
+    let usluga = Usluga::nowy(u, program, okno, strona, port_panelu, opcje.port_proxy, opcje.zastap);
     let sygnaly = Sygnaly::zainstaluj(Arc::clone(&usluga.stop));
     let wynik = Usluga::uruchom(&usluga);
     drop(sygnaly);

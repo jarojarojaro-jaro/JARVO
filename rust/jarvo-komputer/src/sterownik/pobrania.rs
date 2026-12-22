@@ -15,30 +15,20 @@ impl Sterownik {
         if crate::przegladarka::wykonywalny(&nazwa) {
             {
                 let mut stan = self.stan();
-                stan.pobrania.insert(
-                    guid.clone(),
-                    json!({"nazwa": &nazwa, "odrzucone": true}),
-                );
+                stan.pobrania
+                    .insert(guid.clone(), json!({"nazwa": &nazwa, "odrzucone": true}));
                 zwieksz_statystyke_w(&mut stan, "odrzucone");
             }
             self.log(format!(
                 "sterownik: pobranie odrzucone (plik wykonywalny .{})",
                 crate::przegladarka::rozszerzenie(&nazwa)
             ));
-            let _ = self.cdp_czas(
-                "",
-                "Browser.cancelDownload",
-                json!({"guid": &guid}),
-                5.0,
-            );
+            let _ = self.cdp_czas("", "Browser.cancelDownload", json!({"guid": &guid}), 5.0);
             return;
         }
         {
             let mut stan = self.stan();
-            stan.pobrania.insert(
-                guid,
-                json!({"nazwa": &nazwa, "odrzucone": false}),
-            );
+            stan.pobrania.insert(guid, json!({"nazwa": &nazwa, "odrzucone": false}));
         }
     }
 
@@ -49,15 +39,11 @@ impl Sterownik {
             let stan = self.stan();
             match stan.pobrania.get(&guid) {
                 Some(wpis) => (
-                    wpis
-                        .get("nazwa")
+                    wpis.get("nazwa")
                         .and_then(Value::as_str)
                         .unwrap_or("pobrany-plik")
                         .to_owned(),
-                    wpis
-                        .get("odrzucone")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(false),
+                    wpis.get("odrzucone").and_then(Value::as_bool).unwrap_or(false),
                 ),
                 None => ("pobrany-plik".to_owned(), false),
             }
@@ -70,13 +56,9 @@ impl Sterownik {
         };
         match stan_wart {
             Some("completed") => {
-                let cel_nazwa =
-                    crate::przegladarka::bezpieczna_nazwa(&wpis_nazwa, &self.pobrane);
+                let cel_nazwa = crate::przegladarka::bezpieczna_nazwa(&wpis_nazwa, &self.pobrane);
                 let cel = self.pobrane.join(&cel_nazwa);
-                let cel_nazwa_str = cel
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or("");
+                let cel_nazwa_str = cel.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 if wpis_odrzucone
                     || crate::przegladarka::wykonywalny(&wpis_nazwa)
                     || crate::przegladarka::wykonywalny(cel_nazwa_str)
@@ -93,9 +75,7 @@ impl Sterownik {
                         self.log("sterownik: pobrany plik zapisany");
                     }
                     Err(e) => {
-                        self.log(format!(
-                            "sterownik: nie przeniosłem pobranego pliku ({e})"
-                        ));
+                        self.log(format!("sterownik: nie przeniosłem pobranego pliku ({e})"));
                     }
                 }
                 {

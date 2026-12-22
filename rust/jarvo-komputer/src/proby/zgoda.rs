@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::{Mutex, RwLock};
 use std::thread;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::bramka;
 use crate::zgoda::{self, BladZgody};
@@ -74,10 +74,7 @@ fn liczba_f64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Result<Option<f64>, 
 }
 
 fn logiczna(wiadomosc: &Value, klucz: &str, domyslnie: bool) -> bool {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_bool)
-        .unwrap_or(domyslnie)
+    wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslnie)
 }
 
 fn otoczenie_z(wiadomosc: &Value) -> Option<&Map<String, Value>> {
@@ -96,8 +93,7 @@ fn blad_zgody(blad: BladZgody) -> Blad {
 /// Podmienia tylko klucze otoczenia używane przez zgody i bramkę na czas jednego wywołania.
 /// Wołający trzyma blokadę do zapisu `OTOCZENIE`, więc żaden inny wątek tego styku nie działa w tym czasie.
 fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce() -> T) -> T {
-    let mut zapamietane: Vec<(&'static str, Option<std::ffi::OsString>)> =
-        Vec::with_capacity(KLUCZE_OTOCZENIA.len());
+    let mut zapamietane: Vec<(&'static str, Option<std::ffi::OsString>)> = Vec::with_capacity(KLUCZE_OTOCZENIA.len());
     for klucz in KLUCZE_OTOCZENIA {
         zapamietane.push((klucz, std::env::var_os(klucz)));
     }
@@ -132,10 +128,7 @@ fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce() -> T) -> T
 /// Prawdziwa awaria zapisu w próbie: katalog rejestru staje się tylko do odczytu, więc `zapisz_atomowo`
 /// nie utworzy pliku tymczasowego i zwróci prawdziwy błąd systemu (nie podmieniamy odpowiedzi).
 #[cfg(unix)]
-fn z_awaria_zapisu<T>(
-    dane: &Path,
-    f: impl FnOnce() -> Result<T, BladZgody>,
-) -> Result<T, BladZgody> {
+fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
     use std::os::unix::fs::PermissionsExt;
     let plik = zgoda::plik_platnosci(dane);
     let katalog = plik
@@ -147,8 +140,7 @@ fn z_awaria_zapisu<T>(
     let tryb = metadane.permissions().mode() & 0o7777;
     let mut bez_zapisu = metadane.permissions();
     bez_zapisu.set_mode(tryb & !0o222);
-    std::fs::set_permissions(&katalog, bez_zapisu)
-        .map_err(|e| BladZgody::Io(e.to_string()))?;
+    std::fs::set_permissions(&katalog, bez_zapisu).map_err(|e| BladZgody::Io(e.to_string()))?;
     let wynik = f();
     let mut przywroc = std::fs::metadata(&katalog)
         .map(|m| m.permissions())
@@ -160,10 +152,7 @@ fn z_awaria_zapisu<T>(
 
 /// Windows: otwarty uchwyt celu bez `FILE_SHARE_DELETE` blokuje podmianę `MoveFileEx` przy zapisie.
 #[cfg(windows)]
-fn z_awaria_zapisu<T>(
-    dane: &Path,
-    f: impl FnOnce() -> Result<T, BladZgody>,
-) -> Result<T, BladZgody> {
+fn z_awaria_zapisu<T>(dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
     use std::os::windows::fs::OpenOptionsExt;
     use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, FILE_SHARE_WRITE};
     let plik = zgoda::plik_platnosci(dane);
@@ -179,10 +168,7 @@ fn z_awaria_zapisu<T>(
 }
 
 #[cfg(not(any(unix, windows)))]
-fn z_awaria_zapisu<T>(
-    _dane: &Path,
-    f: impl FnOnce() -> Result<T, BladZgody>,
-) -> Result<T, BladZgody> {
+fn z_awaria_zapisu<T>(_dane: &Path, f: impl FnOnce() -> Result<T, BladZgody>) -> Result<T, BladZgody> {
     f()
 }
 
@@ -191,11 +177,7 @@ fn z_moze_awaria_zapisu<T>(
     dane: &Path,
     f: impl FnOnce() -> Result<T, BladZgody>,
 ) -> Result<T, BladZgody> {
-    if awaria {
-        z_awaria_zapisu(dane, f)
-    } else {
-        f()
-    }
+    if awaria { z_awaria_zapisu(dane, f) } else { f() }
 }
 
 fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
@@ -209,9 +191,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             let body = tekst_opcjonalny(wiadomosc, "body")?;
             let mut lista: Vec<String> = zgoda::zgoda_z_tresci(body).into_iter().collect();
             lista.sort();
-            Ok(Value::Array(
-                lista.into_iter().map(Value::String).collect(),
-            ))
+            Ok(Value::Array(lista.into_iter().map(Value::String).collect()))
         }
         "prosba_platnosci" => {
             let tresc = tekst_opcjonalny(wiadomosc, "tekst")?;
@@ -236,9 +216,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             let odmowa = logiczna(wiadomosc, "odmowa", false);
             let awaria = logiczna(wiadomosc, "awaria_zapisu", false);
             let wynik = z_moze_awaria_zapisu(awaria, dane, || {
-                zgoda::zapisz_zgode_platnosci(
-                    dane, kwota, odbiorca, zrodlo, teraz, prosba_at, adresat, odmowa,
-                )
+                zgoda::zapisz_zgode_platnosci(dane, kwota, odbiorca, zrodlo, teraz, prosba_at, adresat, odmowa)
             });
             match wynik {
                 Ok(mapa) => Ok(Value::Object(mapa)),
@@ -294,9 +272,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
                 None => zgoda::zgody_do_przekazania(dane),
             };
             match wynik {
-                Ok(lista) => Ok(Value::Array(
-                    lista.into_iter().map(Value::Object).collect(),
-                )),
+                Ok(lista) => Ok(Value::Array(lista.into_iter().map(Value::Object).collect())),
                 Err(blad) => Err(blad_zgody(blad)),
             }
         }
@@ -325,10 +301,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
             let env = otoczenie_z(wiadomosc);
             let bajty = z_otoczeniem(env, bramka::powiadomienie_karty);
             Ok(Value::Array(
-                bajty
-                    .into_iter()
-                    .map(|b| Value::from(u64::from(b)))
-                    .collect(),
+                bajty.into_iter().map(|b| Value::from(u64::from(b))).collect(),
             ))
         }
         "koniec" => Ok(Value::Null),
@@ -357,11 +330,7 @@ pub(crate) fn main() -> i32 {
             Err(_) => continue,
         };
         let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
-        let op = wiadomosc
-            .get("op")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
         if op == "koniec" {
             odpowiedz(id, Value::Null);
             break;

@@ -22,11 +22,7 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
         let napis = skroc_znaki(&split_join(&tekst_or_pusty(m.get("label"))), 160);
         let glebokosc = int_or_zero(m.get("depth"));
         let spacje = " ".repeat(glebokosc.clamp(0, 12) as usize);
-        let gwiazdka = if m.get("new").is_some_and(prawda) {
-            "*"
-        } else {
-            ""
-        };
+        let gwiazdka = if m.get("new").is_some_and(prawda) { "*" } else { "" };
         let idx = tekst_py(m.get("element_index"));
         let rola = tekst_py(m.get("role"));
         let mut w = format!("{spacje}{gwiazdka}[{idx}] {rola}");
@@ -46,33 +42,19 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
                 .iter()
                 .filter_map(|s| {
                     let s = s.as_str()?;
-                    if pasuje_stan(s) {
-                        Some(s.to_owned())
-                    } else {
-                        None
-                    }
+                    if pasuje_stan(s) { Some(s.to_owned()) } else { None }
                 })
                 .collect(),
             Some(Value::String(s)) => s
                 .chars()
                 .filter_map(|c| {
                     let t = c.to_string();
-                    if pasuje_stan(&t) {
-                        Some(t)
-                    } else {
-                        None
-                    }
+                    if pasuje_stan(&t) { Some(t) } else { None }
                 })
                 .collect(),
             Some(Value::Object(o)) => o
                 .keys()
-                .filter_map(|k| {
-                    if pasuje_stan(k.as_str()) {
-                        Some(k.clone())
-                    } else {
-                        None
-                    }
-                })
+                .filter_map(|k| if pasuje_stan(k.as_str()) { Some(k.clone()) } else { None })
                 .collect(),
             _ => Vec::new(),
         };
@@ -125,10 +107,7 @@ pub(crate) fn opis_migawki(sc: &Value) -> Result<Vec<String>, BladW> {
     }
     if let Some(v) = m.get("new_count") {
         if !v.is_null() {
-            druga.push_str(&format!(
-                ", nowe od stanu sprzed kroków (*): {}",
-                tekst_py(Some(v))
-            ));
+            druga.push_str(&format!(", nowe od stanu sprzed kroków (*): {}", tekst_py(Some(v))));
         }
     }
     linie.push(druga);
@@ -174,10 +153,7 @@ pub(crate) fn zapamietaj_migawke(c: &Klient, sc: &Value) -> Result<(), BladW> {
         .ok_or_else(|| BladW::Wiadomosc("'snapshot_id'".to_owned()))?;
     let gmail_opt = m.get("gmail_3ds").filter(|v| prawda(v)).cloned();
     let window = m.get("window_id").cloned();
-    let url_opt = m
-        .get("url")
-        .filter(|v| prawda(v))
-        .map(|v| tekst_py(Some(v)));
+    let url_opt = m.get("url").filter(|v| prawda(v)).map(|v| tekst_py(Some(v)));
     let elementy_val = m.get("elements").cloned();
     {
         let mut d = c.dane.lock().unwrap_or_else(|e| e.into_inner());
@@ -191,11 +167,7 @@ pub(crate) fn zapamietaj_migawke(c: &Klient, sc: &Value) -> Result<(), BladW> {
                 .as_ref()
                 .is_some_and(|(g0, g1, _)| rowne_py(g0, &gmail_val) && rowne_py(g1, &window_val));
             if !same {
-                d.poczta_3ds = Some((
-                    gmail_val,
-                    window_val,
-                    Instant::now() + Duration::from_secs(120),
-                ));
+                d.poczta_3ds = Some((gmail_val, window_val, Instant::now() + Duration::from_secs(120)));
             }
         } else {
             let bank = d.poczta_3ds.as_ref().map(|(_, b, _)| b.clone());
@@ -218,14 +190,8 @@ pub(crate) fn zapamietaj_migawke(c: &Klient, sc: &Value) -> Result<(), BladW> {
                     continue;
                 };
                 let mut cel = Map::new();
-                cel.insert(
-                    "role".to_owned(),
-                    em.get("role").cloned().unwrap_or(Value::Null),
-                );
-                cel.insert(
-                    "label".to_owned(),
-                    em.get("label").cloned().unwrap_or(Value::Null),
-                );
+                cel.insert("role".to_owned(), em.get("role").cloned().unwrap_or(Value::Null));
+                cel.insert("label".to_owned(), em.get("label").cloned().unwrap_or(Value::Null));
                 nowe.insert(idx, Value::Object(cel));
             }
         }

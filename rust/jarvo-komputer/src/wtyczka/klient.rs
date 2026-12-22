@@ -97,10 +97,7 @@ fn blad_rpc(tekst: &str) -> Value {
     let mut mapa = Map::new();
     mapa.insert("isError".to_owned(), Value::Bool(true));
     mapa.insert("content".to_owned(), Value::Array(vec![Value::Object(element)]));
-    mapa.insert(
-        "structuredContent".to_owned(),
-        Value::Object(struktura),
-    );
+    mapa.insert("structuredContent".to_owned(), Value::Object(struktura));
     Value::Object(mapa)
 }
 
@@ -112,9 +109,7 @@ impl Klient {
         let mut cmd = Command::new(program);
         cmd.args(&polecenie[1..]);
         env.ustaw_dziecko(&mut cmd, Some(rozmowa));
-        cmd.stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
         let mut proces = cmd
             .spawn()
             .map_err(|e| BladW::Os(tekst_bledu_os(e, Path::new(program))))?;
@@ -238,9 +233,7 @@ impl Klient {
                 )));
             };
             if let Err(e) = stdin.write_all(&dane).and_then(|_| stdin.flush()) {
-                return Err(BladW::Klient(BladKlienta::Polaczenie(
-                    tekst_bledu_bez_sciezki(e),
-                )));
+                return Err(BladW::Klient(BladKlienta::Polaczenie(tekst_bledu_bez_sciezki(e))));
             }
         }
         let deadline = if czas.is_finite() && czas > 0.0 {
@@ -272,10 +265,7 @@ impl Klient {
                         }
                         let zostalo = d - teraz;
                         let krok = zostalo.min(Duration::from_millis(50));
-                        let (ng, _) = self
-                            .cv
-                            .wait_timeout(g, krok)
-                            .unwrap_or_else(|e| e.into_inner());
+                        let (ng, _) = self.cv.wait_timeout(g, krok).unwrap_or_else(|e| e.into_inner());
                         g = ng;
                     }
                 }
@@ -343,11 +333,7 @@ impl Klient {
         if let Some(h) = d.stderr_watek.take() {
             let _ = h.join();
         }
-        let bajty = d
-            .stderr_buf
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let bajty = d.stderr_buf.lock().unwrap_or_else(|e| e.into_inner()).clone();
         drop(d);
         let tekst = String::from_utf8_lossy(&bajty);
         let oczyszczony = jarvo_rdzen::system::py_strip(tekst.as_ref());

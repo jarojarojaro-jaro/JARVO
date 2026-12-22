@@ -14,11 +14,7 @@ fn str_or_empty(v: Option<&Value>) -> String {
 
 fn str_or_default(v: Option<&Value>, domyslny: &str) -> String {
     let s = str_or_empty(v);
-    if s.is_empty() {
-        domyslny.to_owned()
-    } else {
-        s
-    }
+    if s.is_empty() { domyslny.to_owned() } else { s }
 }
 
 fn str_wartosci(v: Option<&Value>) -> String {
@@ -52,14 +48,7 @@ fn lista_str(v: Option<&Value>) -> Vec<String> {
     }
 }
 
-fn zdarzenie_klawisza(
-    typ: &str,
-    key: &str,
-    code: &str,
-    vk: i64,
-    mody: i64,
-    tekst: Option<&str>,
-) -> Value {
+fn zdarzenie_klawisza(typ: &str, key: &str, code: &str, vk: i64, mody: i64, tekst: Option<&str>) -> Value {
     let mut mapa = Map::new();
     mapa.insert("type".to_owned(), Value::String(typ.to_owned()));
     mapa.insert("key".to_owned(), Value::String(key.to_owned()));
@@ -80,14 +69,10 @@ impl Sterownik {
         for m in mody {
             if let Some(indeks) = modyfikator_indeks(m) {
                 let bit = MODYFIKATORY[indeks].1.0;
-                if !wcisniete
-                    .iter()
-                    .any(|i| MODYFIKATORY[*i].1.0 == bit)
-                {
+                if !wcisniete.iter().any(|i| MODYFIKATORY[*i].1.0 == bit) {
                     maska |= bit;
                     let info = &MODYFIKATORY[indeks].1;
-                    let zdarzenie =
-                        zdarzenie_klawisza("rawKeyDown", info.1, info.2, info.3, maska, None);
+                    let zdarzenie = zdarzenie_klawisza("rawKeyDown", info.1, info.2, info.3, maska, None);
                     self.wejscie(okno, "Input.dispatchKeyEvent", zdarzenie, None)?;
                     wcisniete.push(indeks);
                 }
@@ -96,47 +81,38 @@ impl Sterownik {
         let k = py_strip(nazwa);
         let k_low = k.to_lowercase();
         let info_indeks = KLAWISZE.iter().position(|(n, _)| *n == k_low.as_str());
-        let (key, code, vk, tekst): (String, String, i64, Option<String>) =
-            if let Some(indeks) = info_indeks {
-                let info = &KLAWISZE[indeks].1;
-                (
-                    info.0.to_owned(),
-                    info.1.to_owned(),
-                    info.2,
-                    info.3.map(str::to_owned),
-                )
-            } else if k.chars().count() == 1 {
-                let mut znak = k.chars().next().unwrap().to_string();
-                if (maska & 8) != 0 && znak.chars().all(|c| c.is_alphabetic()) {
-                    znak = znak.to_uppercase();
-                }
-                let alfa = !znak.is_empty() && znak.chars().all(|c| c.is_alphabetic());
-                let cyfra = !znak.is_empty() && znak.chars().all(|c| c.is_numeric());
-                let kod = if alfa {
-                    format!("Key{}", znak.to_uppercase())
-                } else if cyfra {
-                    format!("Digit{znak}")
-                } else {
-                    String::new()
-                };
-                let vk = if !znak.is_empty() && znak.chars().all(|c| c.is_alphanumeric()) {
-                    let gorne = znak.to_uppercase();
-                    let mut iter = gorne.chars();
-                    match (iter.next(), iter.next()) {
-                        (Some(c), None) => c as i64,
-                        _ => 0,
-                    }
-                } else {
-                    0
-                };
-                let tekst = Some(znak.clone());
-                (znak, kod, vk, tekst)
+        let (key, code, vk, tekst): (String, String, i64, Option<String>) = if let Some(indeks) = info_indeks {
+            let info = &KLAWISZE[indeks].1;
+            (info.0.to_owned(), info.1.to_owned(), info.2, info.3.map(str::to_owned))
+        } else if k.chars().count() == 1 {
+            let mut znak = k.chars().next().unwrap().to_string();
+            if (maska & 8) != 0 && znak.chars().all(|c| c.is_alphabetic()) {
+                znak = znak.to_uppercase();
+            }
+            let alfa = !znak.is_empty() && znak.chars().all(|c| c.is_alphabetic());
+            let cyfra = !znak.is_empty() && znak.chars().all(|c| c.is_numeric());
+            let kod = if alfa {
+                format!("Key{}", znak.to_uppercase())
+            } else if cyfra {
+                format!("Digit{znak}")
             } else {
-                return Err(Blad::nowy(
-                    "klawisz",
-                    format!("nieznany klawisz {}", repr_napisu(k)),
-                ));
+                String::new()
             };
+            let vk = if !znak.is_empty() && znak.chars().all(|c| c.is_alphanumeric()) {
+                let gorne = znak.to_uppercase();
+                let mut iter = gorne.chars();
+                match (iter.next(), iter.next()) {
+                    (Some(c), None) => c as i64,
+                    _ => 0,
+                }
+            } else {
+                0
+            };
+            let tekst = Some(znak.clone());
+            (znak, kod, vk, tekst)
+        } else {
+            return Err(Blad::nowy("klawisz", format!("nieznany klawisz {}", repr_napisu(k))));
+        };
         let drukuje = tekst.is_some() && (maska & (1 | 2 | 4)) == 0;
         let typ = if drukuje { "keyDown" } else { "rawKeyDown" };
         let zdarzenie = zdarzenie_klawisza(
@@ -168,15 +144,10 @@ impl Sterownik {
             let d = okno.stan();
             d.dialog.clone()
         };
-        let d_obj = dialog
-            .as_ref()
-            .filter(|v| prawda(v))
-            .and_then(Value::as_object);
+        let d_obj = dialog.as_ref().filter(|v| prawda(v)).and_then(Value::as_object);
         let mut params = Map::new();
         params.insert("accept".to_owned(), Value::Bool(przyjmij));
-        if przyjmij
-            && d_obj.and_then(|m| m.get("typ")).and_then(Value::as_str) == Some("prompt")
-        {
+        if przyjmij && d_obj.and_then(|m| m.get("typ")).and_then(Value::as_str) == Some("prompt") {
             let wartosc = match d_obj.and_then(|m| m.get("tekst")) {
                 Some(v) if !v.is_null() => str_wartosci(Some(v)),
                 _ => match d_obj.and_then(|m| m.get("domyslny")) {
@@ -190,11 +161,7 @@ impl Sterownik {
             Some(v) if prawda(v) => v.clone(),
             _ => Value::String(okno.sesja.clone()),
         };
-        let sesja_opt = if prawda(&sesja_val) {
-            Some(sesja_val)
-        } else {
-            None
-        };
+        let sesja_opt = if prawda(&sesja_val) { Some(sesja_val) } else { None };
         if let Err(e) = self.b.wyslij(
             "Page.handleJavaScriptDialog",
             Value::Object(params),
@@ -209,10 +176,7 @@ impl Sterownik {
             d.dialog = None;
         }
         Ok(wynik(
-            format!(
-                "okno JavaScript zamknięte ({})",
-                if przyjmij { "OK" } else { "Anuluj" }
-            ),
+            format!("okno JavaScript zamknięte ({})", if przyjmij { "OK" } else { "Anuluj" }),
             json!({"effect": "confirmed", "path": "cdp"}),
         ))
     }
@@ -221,29 +185,14 @@ impl Sterownik {
         let okno = self.okno_z(args)?;
         let (klawisz, mody): (String, Vec<String>) = if hotkey {
             let klawisze = lista_str(args.get("keys"));
-            let mody: Vec<String> = klawisze
-                .iter()
-                .filter(|k| czy_modyfikator(k))
-                .cloned()
-                .collect();
-            let mut reszta: Vec<String> = klawisze
-                .iter()
-                .filter(|k| !czy_modyfikator(k))
-                .cloned()
-                .collect();
+            let mody: Vec<String> = klawisze.iter().filter(|k| czy_modyfikator(k)).cloned().collect();
+            let mut reszta: Vec<String> = klawisze.iter().filter(|k| !czy_modyfikator(k)).cloned().collect();
             let Some(klawisz) = reszta.pop() else {
-                return Ok(blad(
-                    "klawisz",
-                    "hotkey: brak klawisza poza modyfikatorami",
-                    json!({}),
-                ));
+                return Ok(blad("klawisz", "hotkey: brak klawisza poza modyfikatorami", json!({})));
             };
             (klawisz, mody)
         } else {
-            (
-                str_or_empty(args.get("key")),
-                lista_str(args.get("modifiers")),
-            )
+            (str_or_empty(args.get("key")), lista_str(args.get("modifiers")))
         };
         if ma_dialog(&okno) {
             let k = py_strip(&klawisz).to_lowercase();
@@ -262,29 +211,15 @@ impl Sterownik {
         let zakazany = mody.iter().any(|m| {
             matches!(
                 py_strip(m).to_lowercase().as_str(),
-                "ctrl"
-                    | "control"
-                    | "alt"
-                    | "option"
-                    | "cmd"
-                    | "command"
-                    | "meta"
-                    | "super"
-                    | "win"
+                "ctrl" | "control" | "alt" | "option" | "cmd" | "command" | "meta" | "super" | "win"
             )
         });
         let drukowany = py_strip(&klawisz).chars().count() == 1 && !zakazany;
         let k_low = py_strip(&klawisz).to_lowercase();
         let aktywujacy = AKTYWUJACE.iter().any(|a| *a == k_low.as_str()) || drukowany;
         let delivery = str_or_default(args.get("delivery_mode"), "background");
-        let ma_element = args
-            .get("element_token")
-            .map(prawda)
-            .unwrap_or(false)
-            || args
-                .get("element_index")
-                .map(|v| !v.is_null())
-                .unwrap_or(false);
+        let ma_element = args.get("element_token").map(prawda).unwrap_or(false)
+            || args.get("element_index").map(|v| !v.is_null()).unwrap_or(false);
         if ma_element {
             let (x, y, el) = self.punkt_celu(&okno, args, "press_key", true)?;
             if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {

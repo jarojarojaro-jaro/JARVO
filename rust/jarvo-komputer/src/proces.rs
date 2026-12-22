@@ -5,13 +5,14 @@
 //! `--remote-debugging-pipe`, otoczenie, dziennik, opakowanie) i dokłada sprzątanie procesu w `Drop`, żeby błąd
 //! startu sterownika albo przerwanie nie zostawiały uruchomionej przeglądarki.
 
+use base64::Engine;
 use std::io::{self, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 
 use jarvo_rdzen::komputer_cdp::{BladCdp, Przegladarka as RdzenPrzegladarka};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Wiersz dziennika usługi na stderr: `[RRRR-MM-DD GG:MM:SS] [komputer] ...` (czas lokalny, jak `datetime.now()`).
 pub(crate) fn log(tekst: impl AsRef<str>) {
@@ -45,9 +46,9 @@ pub(crate) fn format_g(x: f64) -> String {
 /// Tekst błędu CDP jak `BladCDP.tekst` w Pythonie.
 pub(crate) fn tekst_cdp(e: &BladCdp) -> String {
     match e {
-        BladCdp::Blad { tekst, .. }
-        | BladCdp::KoniecPrzegladarki { tekst, .. }
-        | BladCdp::KoniecCelu { tekst, .. } => tekst.clone(),
+        BladCdp::Blad { tekst, .. } | BladCdp::KoniecPrzegladarki { tekst, .. } | BladCdp::KoniecCelu { tekst, .. } => {
+            tekst.clone()
+        }
         BladCdp::Przerwane(e) | BladCdp::System(e) => e.to_string(),
         BladCdp::ZlyStatus(s) => format!("invalid wait status: {s}"),
     }
@@ -135,9 +136,7 @@ impl Przegladarka {
         } else {
             json!({})
         };
-        let sesja = sesja
-            .filter(|s| !s.is_empty())
-            .map(|s| Value::String(s.to_owned()));
+        let sesja = sesja.filter(|s| !s.is_empty()).map(|s| Value::String(s.to_owned()));
         let czas = match czas {
             Some(c) => {
                 if c.is_nan() {
@@ -148,8 +147,7 @@ impl Przegladarka {
             }
             None => 30.0,
         };
-        self.rdzen
-            .wyslij(metoda, params, sesja, Some(czas), &mut || Ok(()))
+        self.rdzen.wyslij(metoda, params, sesja, Some(czas), &mut || Ok(()))
     }
 
     /// `b.zamknij(czas)`: `Browser.close`, czekanie, zabicie, dobicie grupy i zamknięcie potoków.
@@ -214,9 +212,7 @@ impl Sygnaly {
             let mut stare = Vec::new();
             for sygnal in [libc::SIGTERM, libc::SIGINT] {
                 // SAFETY: `obsluz_sygnal` tylko ustawia atomową flagę stopu, więc nadaje się do obsługi sygnału.
-                let poprzedni = unsafe {
-                    libc::signal(sygnal, obsluz_sygnal as *const () as libc::sighandler_t)
-                };
+                let poprzedni = unsafe { libc::signal(sygnal, obsluz_sygnal as *const () as libc::sighandler_t) };
                 stare.push((sygnal, poprzedni));
             }
             return Sygnaly { _stop: stop, stare };
@@ -224,9 +220,7 @@ impl Sygnaly {
         #[cfg(windows)]
         {
             // SAFETY: `obsluz_ctrl` tylko ustawia atomową flagę stopu i zwraca TRUE.
-            let ok = unsafe {
-                windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(obsluz_ctrl), 1)
-            };
+            let ok = unsafe { windows_sys::Win32::System::Console::SetConsoleCtrlHandler(Some(obsluz_ctrl), 1) };
             return Sygnaly {
                 _stop: stop,
                 zainstalowane: ok != 0,

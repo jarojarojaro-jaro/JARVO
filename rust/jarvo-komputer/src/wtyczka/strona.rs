@@ -8,12 +8,7 @@ use super::migawka::{maks, opis_migawki, zapamietaj_migawke};
 use super::sciezki;
 use super::stale::*;
 
-pub(crate) fn strona(
-    akcja: &str,
-    args: &Value,
-    c: &Klient,
-    env: &super::ekran::Env,
-) -> Result<String, BladW> {
+pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::Env) -> Result<String, BladW> {
     let okno = args.get("okno").and_then(int_not_bool);
     let mut cel = Map::new();
     if let Some(n) = okno {
@@ -33,9 +28,7 @@ pub(crate) fn strona(
                 Some(Value::Object(m)) => m.clone(),
                 _ => Map::new(),
             };
-            if w.get("isError").is_some_and(prawda)
-                || !sc.get("snapshot_id").is_some_and(prawda)
-            {
+            if w.get("isError").is_some_and(prawda) || !sc.get("snapshot_id").is_some_and(prawda) {
                 return Ok(blad_wynik(&w));
             }
             let sc_v = Value::Object(sc);
@@ -43,12 +36,9 @@ pub(crate) fn strona(
             Ok(opis_migawki(&sc_v)?.join("\n"))
         }
         "idz" => {
-            let adres = jarvo_rdzen::system::py_strip(&tekst_or_pusty(args.get("adres")))
-                .to_owned();
+            let adres = jarvo_rdzen::system::py_strip(&tekst_or_pusty(args.get("adres"))).to_owned();
             if adres.is_empty() {
-                return Ok(
-                    "BŁĄD adres: podaj `adres` (pełny adres http:// albo https://)".to_owned()
-                );
+                return Ok("BŁĄD adres: podaj `adres` (pełny adres http:// albo https://)".to_owned());
             }
             let mut a = cel.clone();
             a.insert("url".to_owned(), Value::String(adres.clone()));
@@ -86,9 +76,7 @@ pub(crate) fn strona(
             } else {
                 tekst_wyniku(&w)
             };
-            Ok(format!(
-                "ok: okno {okno_txt} „{tytul}” {url}\n{wiadomosc}"
-            ))
+            Ok(format!("ok: okno {okno_txt} „{tytul}” {url}\n{wiadomosc}"))
         }
         "czekaj" => {
             let mut a = cel.clone();
@@ -98,10 +86,7 @@ pub(crate) fn strona(
                     a.insert("gone".to_owned(), Value::Bool(true));
                 }
             } else if args.get("adres").is_some_and(prawda) {
-                a.insert(
-                    "url".to_owned(),
-                    Value::String(tekst_py(args.get("adres"))),
-                );
+                a.insert("url".to_owned(), Value::String(tekst_py(args.get("adres"))));
             }
             if let Some(v) = args.get("sekundy") {
                 if !matches!(v, Value::Bool(_)) {
@@ -135,24 +120,15 @@ pub(crate) fn strona(
         },
         _ => {
             let Some(Value::Array(kroki_val)) = args.get("kroki") else {
-                return Ok(
-                    "BŁĄD kroki: podaj `kroki` (lista działań, najwyżej 20)".to_owned()
-                );
+                return Ok("BŁĄD kroki: podaj `kroki` (lista działań, najwyżej 20)".to_owned());
             };
             if kroki_val.is_empty() {
-                return Ok(
-                    "BŁĄD kroki: podaj `kroki` (lista działań, najwyżej 20)".to_owned()
-                );
+                return Ok("BŁĄD kroki: podaj `kroki` (lista działań, najwyżej 20)".to_owned());
             }
             let kroki = kroki_val.clone();
             let mut a = cel.clone();
             a.insert("steps".to_owned(), Value::Array(kroki.clone()));
-            let migawka = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .migawka
-                .clone();
+            let migawka = c.dane.lock().unwrap_or_else(|e| e.into_inner()).migawka.clone();
             if let Some(mig) = migawka {
                 if prawda(&mig) {
                     a.insert("snapshot_id".to_owned(), mig);
@@ -172,12 +148,7 @@ pub(crate) fn strona(
                     args.get("stop_on").cloned().unwrap_or(Value::Null),
                 );
             }
-            let przed = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .elementy
-                .clone();
+            let przed = c.dane.lock().unwrap_or_else(|e| e.into_inner()).elementy.clone();
             let w = c.narzedzie("run_steps", &Value::Object(a), CZAS_KROKI)?;
             let sc: Map<String, Value> = match w.get("structuredContent") {
                 Some(Value::Object(m)) => m.clone(),
@@ -186,12 +157,7 @@ pub(crate) fn strona(
             if !sc.contains_key("steps") {
                 return Ok(blad_wynik(&w));
             }
-            let poczta_aktywna = c
-                .dane
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .poczta_3ds
-                .is_some();
+            let poczta_aktywna = c.dane.lock().unwrap_or_else(|e| e.into_inner()).poczta_3ds.is_some();
             if !poczta_aktywna {
                 let _ = sciezki::nagraj_paczke(c, &kroki, &sc, &przed);
             }
@@ -203,24 +169,15 @@ pub(crate) fn strona(
                 }
                 linie.push(linia.to_owned());
             }
-            let obs_val: Option<Map<String, Value>> = sc
-                .get("observation")
-                .and_then(Value::as_object)
-                .cloned();
+            let obs_val: Option<Map<String, Value>> = sc.get("observation").and_then(Value::as_object).cloned();
             if let Some(obs) = obs_val {
-                if !obs.is_empty()
-                    && obs.get("ok").is_some_and(prawda)
-                    && obs.get("snapshot_id").is_some_and(prawda)
-                {
+                if !obs.is_empty() && obs.get("ok").is_some_and(prawda) && obs.get("snapshot_id").is_some_and(prawda) {
                     let obs_v = Value::Object(obs.clone());
                     zapamietaj_migawke(c, &obs_v)?;
                     linie.push("obserwacja po krokach:".to_owned());
                     linie.extend(opis_migawki(&obs_v)?);
                 } else if !obs.is_empty() {
-                    linie.push(format!(
-                        "obserwacja: BŁĄD {}",
-                        tekst_or_pusty(obs.get("message"))
-                    ));
+                    linie.push(format!("obserwacja: BŁĄD {}", tekst_or_pusty(obs.get("message"))));
                 }
             }
             if let Some(d) = dalej_tekst(sc.get("next_step")) {

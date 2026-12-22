@@ -13,10 +13,10 @@ use std::time::Duration;
 
 use jarvo_rdzen::fundament::json::prawdziwa;
 use jarvo_rdzen::infra_zasady::{self, Werdykt};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
-use crate::sterownik::{adres_z_paska, rola_zasad, Sterownik, PASEK};
-use crate::wejscie::{KluczEkranu, KontekstCDP, Wejscie, WLASNE};
+use crate::sterownik::{PASEK, Sterownik, adres_z_paska, rola_zasad};
+use crate::wejscie::{KluczEkranu, KontekstCDP, WLASNE, Wejscie};
 use crate::zasady;
 
 type Blad = (String, String);
@@ -161,8 +161,7 @@ fn liczba_u64(wiadomosc: &Value, klucz: &str) -> Result<u64, Blad> {
 }
 
 fn wejscie_z_id(stan: &Stan, id: u64) -> Result<Arc<WejscieTest>, Blad> {
-    stan
-        .wejscia
+    stan.wejscia
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -171,8 +170,7 @@ fn wejscie_z_id(stan: &Stan, id: u64) -> Result<Arc<WejscieTest>, Blad> {
 }
 
 fn sesja_z_id(stan: &Stan, id: u64) -> Result<Arc<SesjaTest>, Blad> {
-    stan
-        .sesje
+    stan.sesje
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -318,10 +316,7 @@ impl infra_zasady::Kontekst for KontekstPy {
 
     fn zgody(&self) -> Result<Vec<String>, Self::Blad> {
         match self.pytanie("zgody", Map::new()) {
-            Some(Value::Array(lista)) => Ok(lista
-                .iter()
-                .filter_map(|v| v.as_str().map(str::to_owned))
-                .collect()),
+            Some(Value::Array(lista)) => Ok(lista.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect()),
             _ => Ok(Vec::new()),
         }
     }
@@ -383,9 +378,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
             })
         }
         "opis_paska" => Ok(stan.sterownik.opis_paska()),
-        "weryfikacja_czlowieka" => Ok(Value::Bool(zasady::weryfikacja_czlowieka(
-            wiadomosc.get("el"),
-        ))),
+        "weryfikacja_czlowieka" => Ok(Value::Bool(zasady::weryfikacja_czlowieka(wiadomosc.get("el")))),
         "nieudana_weryfikacja" => {
             let tekst_wartosc = tekst_opcjonalny(wiadomosc, "tekst");
             Ok(Value::Bool(zasady::nieudana_weryfikacja(&tekst_wartosc)))
@@ -426,8 +419,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 ctx_id,
                 proba: Mutex::new(proba),
             };
-            let mut maska =
-                |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
+            let mut maska = |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
             let wynik = zasady::ocen(&nazwa, &args, &ctx, &mut maska);
             Ok(json!({
                 "werdykt": wynik.as_ref().map(werdykt_json),
@@ -437,16 +429,12 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
         "wejscie_nowy" => {
             let katalog = tekst(wiadomosc, "katalog")?;
             let token = tekst(wiadomosc, "token")?.to_owned();
-            let kanban = wiadomosc
-                .get("kanban")
-                .and_then(Value::as_str)
-                .map(PathBuf::from);
+            let kanban = wiadomosc.get("kanban").and_then(Value::as_str).map(PathBuf::from);
             let polecenie: Arc<dyn Fn(&str, &Value) -> Value + Send + Sync> =
                 Arc::new(|_co, _p| json!({"ok": false, "blad": "brak usługi"}));
             let wejscie = Wejscie::nowe(PathBuf::from(katalog), token, polecenie, kanban);
             let id = stan.nastepne_wejscie.fetch_add(1, Ordering::SeqCst);
-            stan
-                .wejscia
+            stan.wejscia
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(id, Arc::new(WejscieTest { wejscie }));
@@ -482,8 +470,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
             };
             let tablica = tablica_val.as_str();
             if let (Some(karta), Some(tablica)) = (karta, tablica) {
-                if crate::zgoda::KARTA.is_match(karta) && crate::zgoda::TABLICA.is_match(tablica)
-                {
+                if crate::zgoda::KARTA.is_match(karta) && crate::zgoda::TABLICA.is_match(tablica) {
                     sesja
                         .ctx
                         .lock()
@@ -507,10 +494,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                     "sterownik",
                     json!({"wejscie_id": wejscie_id, "metoda": "okno", "nr": nr}),
                 ) {
-                    Some(Value::Object(mapa)) => mapa
-                        .get("url")
-                        .and_then(Value::as_str)
-                        .map(str::to_owned),
+                    Some(Value::Object(mapa)) => mapa.get("url").and_then(Value::as_str).map(str::to_owned),
                     _ => None,
                 }
             };
@@ -550,33 +534,17 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                         ctx_id,
                         proba: Mutex::new(proba),
                     };
-                    let mut maska =
-                        |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
-                    let w = crate::wejscie::ocen_zasad(
-                        sesja.nr,
-                        &nazwa,
-                        &args,
-                        &ctx,
-                        None,
-                        &mut maska,
-                    );
+                    let mut maska = |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
+                    let w = crate::wejscie::ocen_zasad(sesja.nr, &nazwa, &args, &ctx, || false, &mut maska);
                     (w, ctx.proba())
                 }
                 None => {
                     let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
                     ctx.ustaw_probe(proba.as_deref());
                     let polecenie = ctx.polecenie_aktywne();
-                    let mut maska = |tekst: &str| -> Result<String, crate::sterownik::Blad> {
-                        Ok(tekst.to_owned())
-                    };
-                    let w = crate::wejscie::ocen_zasad(
-                        sesja.nr,
-                        &nazwa,
-                        &args,
-                        &*ctx,
-                        polecenie.as_deref(),
-                        &mut maska,
-                    );
+                    let mut maska = |tekst: &str| -> Result<String, crate::sterownik::Blad> { Ok(tekst.to_owned()) };
+                    let w =
+                        crate::wejscie::ocen_zasad(sesja.nr, &nazwa, &args, &*ctx, || polecenie.is_some(), &mut maska);
                     let nowa = ctx.proba_weryfikacji_take();
                     (w, nowa)
                 }
@@ -614,15 +582,11 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 None => w.clone(),
             };
             crate::wejscie::zapisz_bazowy(wej.wejscie.as_ref(), sesja.nr, &nazwa, &w_log);
-            let jest_dzialaniem = jarvo_rdzen::infra_zasady::DZIALANIA
-                .contains(&nazwa.as_str())
-                || WLASNE.contains(&nazwa.as_str());
+            let jest_dzialaniem =
+                jarvo_rdzen::infra_zasady::DZIALANIA.contains(&nazwa.as_str()) || WLASNE.contains(&nazwa.as_str());
             if w_log.wolno() && jest_dzialaniem && args.is_object() {
                 let klucz = KluczEkranu::Sesja(sesja.nr);
-                let _n = wej
-                    .wejscie
-                    .powtorki
-                    .dodaj(&klucz, (nazwa.clone(), w_log.cel.clone()));
+                let _n = wej.wejscie.powtorki.dodaj(&klucz, (nazwa.clone(), w_log.cel.clone()));
             }
             Ok(json!({"proba_weryfikacji": Value::Null}))
         }
@@ -642,8 +606,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 ctx_id,
                 proba: Mutex::new(proba),
             };
-            let mut maska =
-                |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
+            let mut maska = |tekst: &str| -> Result<String, jarvo_rdzen::Blad> { Ok(tekst.to_owned()) };
             match infra_zasady::ocen(&nazwa, &args, &ctx, &mut maska) {
                 Ok(w) => Ok(json!({"werdykt": werdykt_json(&w)})),
                 Err(blad) => Err(("RuntimeError".to_owned(), blad.to_string())),
@@ -670,20 +633,12 @@ pub(crate) fn main() -> i32 {
             Ok(wiadomosc) => wiadomosc,
             Err(_) => continue,
         };
-        let typ = wiadomosc
-            .get("typ")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let typ = wiadomosc.get("typ").and_then(Value::as_str).unwrap_or("").to_owned();
         match typ.as_str() {
             "odpowiedz" => most.przyjmij_odpowiedz(&wiadomosc),
             "zadanie" => {
                 let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let op = wiadomosc
-                    .get("op")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
                 if op == "koniec" {
                     most.zamknij_pytania();
                     most.odpowiedz(id, Value::Null);

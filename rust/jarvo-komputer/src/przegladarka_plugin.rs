@@ -15,7 +15,7 @@ use jarvo_rdzen::fundament::json::{
 };
 use jarvo_rdzen::system::{py_strip, repr_napisu};
 use regex::Regex;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 pub(crate) const NOWE_KONTO: &str = "browser_vault_new_login";
 pub(crate) const DLUGOSC: i64 = 24;
@@ -78,11 +78,7 @@ fn token_hex(ile: usize) -> Option<String> {
 /// każda grupa co najmniej raz; długość przycięta do `DLUGOSC_MIN..=DLUGOSC_MAX`.
 fn nowe_haslo(dlugosc: i128, znaki: bool) -> Option<String> {
     let dlugosc = dlugosc.clamp(i128::from(DLUGOSC_MIN), i128::from(DLUGOSC_MAX)) as usize;
-    let mut grupy: Vec<&str> = vec![
-        "abcdefghijklmnopqrstuvwxyz",
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-        "0123456789",
-    ];
+    let mut grupy: Vec<&str> = vec!["abcdefghijklmnopqrstuvwxyz", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "0123456789"];
     if znaki {
         grupy.push(SYMBOLE);
     }
@@ -161,10 +157,7 @@ fn int_z_wartosci(v: &Value) -> Result<i128, BladWywolania> {
                 Ok(i128::from(u))
             } else if let Some(f) = n.as_f64() {
                 if f.is_nan() {
-                    Err(blad_wywolania(
-                        "ValueError",
-                        "cannot convert float NaN to integer",
-                    ))
+                    Err(blad_wywolania("ValueError", "cannot convert float NaN to integer"))
                 } else if f.is_infinite() {
                     Err(blad_wywolania(
                         "OverflowError",
@@ -194,21 +187,14 @@ fn int_z_wartosci(v: &Value) -> Result<i128, BladWywolania> {
 
 fn nowe_haslo_z_wartosci(dlugosc: &Value, znaki: &Value) -> Result<String, BladWywolania> {
     let dlugosc = int_z_wartosci(dlugosc)?;
-    nowe_haslo(dlugosc, prawdziwa(znaki)).ok_or_else(|| {
-        blad_wywolania("OSError", "brak losowości systemowej")
-    })
+    nowe_haslo(dlugosc, prawdziwa(znaki)).ok_or_else(|| blad_wywolania("OSError", "brak losowości systemowej"))
 }
 
 fn typ_identyfikatora(identyfikator: &str) -> &'static str {
     if identyfikator.contains('@') {
         return "email";
     }
-    if RE_TELEFON.is_match(identyfikator)
-        && identyfikator
-            .chars()
-            .filter(|z| wartosc_cyfry(*z).is_some())
-            .count()
-            >= 7
+    if RE_TELEFON.is_match(identyfikator) && identyfikator.chars().filter(|z| wartosc_cyfry(*z).is_some()).count() >= 7
     {
         return "phone";
     }
@@ -282,8 +268,8 @@ impl Protokol {
             return Err(Blad::Protokol("koniec potoku".to_owned()));
         }
         let oczyszczona = linia.trim_end_matches(&['\r', '\n'][..]);
-        let odp: Value = serde_json::from_str(oczyszczona)
-            .map_err(|e| Blad::Protokol(format!("zły JSON odpowiedzi: {e}")))?;
+        let odp: Value =
+            serde_json::from_str(oczyszczona).map_err(|e| Blad::Protokol(format!("zły JSON odpowiedzi: {e}")))?;
         let Some(mapa) = odp.as_object() else {
             return Err(Blad::Protokol("odpowiedź nie jest obiektem".to_owned()));
         };
@@ -299,21 +285,11 @@ impl Protokol {
                 .and_then(Value::as_str)
                 .unwrap_or("Exception")
                 .to_owned();
-            let tekst = blad
-                .get("tekst")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let tekst = blad.get("tekst").and_then(Value::as_str).unwrap_or("").to_owned();
             let id_bledu = blad.get("id").and_then(Value::as_u64);
-            return Err(Blad::Wywolanie(BladWywolania {
-                typ,
-                tekst,
-                id_bledu,
-            }));
+            return Err(Blad::Wywolanie(BladWywolania { typ, tekst, id_bledu }));
         }
-        Err(Blad::Protokol(
-            "odpowiedź bez wyniku i błędu".to_owned(),
-        ))
+        Err(Blad::Protokol("odpowiedź bez wyniku i błędu".to_owned()))
     }
 
     fn zakoncz(&mut self, mapa: Map<String, Value>) {
@@ -355,7 +331,8 @@ fn polacz_wyjscie<T>(glowny: Result<T, Blad>, wyjscie: Result<Value, Blad>) -> R
 }
 
 fn brak_strony(prot: &mut Protokol, tid: &Value) -> Result<String, Blad> {
-    let komunikat = "Najpierw otwórz stronę rejestracji serwisu przez browser_exec; hasło jest zapisywane dla jej originu.";
+    let komunikat =
+        "Najpierw otwórz stronę rejestracji serwisu przez browser_exec; hasło jest zapisywane dla jej originu.";
     let odp = prot.zapytaj(
         "unreadable_page_refusal",
         vec![tid.clone(), Value::String(komunikat.to_owned())],
@@ -372,18 +349,12 @@ fn brak_strony(prot: &mut Protokol, tid: &Value) -> Result<String, Blad> {
 }
 
 fn pola_hasla(prot: &mut Protokol, tid: &Value, nonce: &str) -> Result<Vec<Value>, Blad> {
-    let js = prot.zapytaj(
-        "build_inspection_js",
-        vec![Value::String(nonce.to_owned())],
-    )?;
+    let js = prot.zapytaj("build_inspection_js", vec![Value::String(nonce.to_owned())])?;
     let inspekcja = prot.zapytaj("eval_js", vec![tid.clone(), js])?;
     let Some(mapa) = inspekcja.as_object() else {
         return Err(Blad::Wywolanie(blad_wywolania(
             "AttributeError",
-            format!(
-                "'{}' object has no attribute 'get'",
-                typ_pythona(&inspekcja)
-            ),
+            format!("'{}' object has no attribute 'get'", typ_pythona(&inspekcja)),
         )));
     };
     let surowe = if mapa.get("success").is_some_and(prawdziwa) {
@@ -438,12 +409,7 @@ impl Etap {
     }
 }
 
-fn krok(
-    prot: &mut Protokol,
-    op: &str,
-    args: Vec<Value>,
-    etap: &mut Etap,
-) -> Result<Option<Value>, Blad> {
+fn krok(prot: &mut Protokol, op: &str, args: Vec<Value>, etap: &mut Etap) -> Result<Option<Value>, Blad> {
     match prot.zapytaj(op, args) {
         Ok(v) => Ok(Some(v)),
         Err(Blad::Wywolanie(e)) => {
@@ -477,10 +443,7 @@ fn etap_wypelniania(
         .map(|index| {
             let mut m = Map::new();
             m.insert("index".to_owned(), index.clone());
-            m.insert(
-                "token".to_owned(),
-                Value::String("current-password".to_owned()),
-            );
+            m.insert("token".to_owned(), Value::String("current-password".to_owned()));
             m.insert("value".to_owned(), Value::String(haslo.to_owned()));
             Value::Object(m)
         })
@@ -488,20 +451,13 @@ fn etap_wypelniania(
     let wpisy_wart = Value::Array(wpisy);
     let js = krok!(
         "build_fill_js",
-        vec![
-            wpisy_wart.clone(),
-            origin.clone(),
-            Value::String(nonce.to_owned()),
-        ]
+        vec![wpisy_wart.clone(), origin.clone(), Value::String(nonce.to_owned()),]
     );
     let wynik_val = krok!("eval_js_secret", vec![tid.clone(), js]);
     let Some(m_wynik) = wynik_val.as_object() else {
         etap.blad(blad_wywolania(
             "AttributeError",
-            format!(
-                "'{}' object has no attribute 'get'",
-                typ_pythona(&wynik_val)
-            ),
+            format!("'{}' object has no attribute 'get'", typ_pythona(&wynik_val)),
         ));
         return Ok(etap);
     };
@@ -534,12 +490,7 @@ fn etap_wypelniania(
     if wypelnione != 0 {
         let rb = krok!(
             "read_back",
-            vec![
-                tid.clone(),
-                wpisy_wart,
-                Value::String(nonce.to_owned()),
-                origin.clone(),
-            ]
+            vec![tid.clone(), wpisy_wart, Value::String(nonce.to_owned()), origin.clone(),]
         );
         if rb.get("ma").is_some_and(prawdziwa) {
             let odczyt_val = rb.get("wynik").cloned().unwrap_or(Value::Null);
@@ -547,10 +498,7 @@ fn etap_wypelniania(
             let Some(m_odczyt) = odczyt_val.as_object() else {
                 etap.blad(blad_wywolania(
                     "AttributeError",
-                    format!(
-                        "'{}' object has no attribute 'get'",
-                        typ_pythona(&odczyt_val)
-                    ),
+                    format!("'{}' object has no attribute 'get'", typ_pythona(&odczyt_val)),
                 ));
                 return Ok(etap);
             };
@@ -565,16 +513,9 @@ fn etap_wypelniania(
     Ok(etap)
 }
 
-fn blad_zapisu(
-    prot: &mut Protokol,
-    e: &BladWywolania,
-    sekret: &Value,
-) -> Result<String, Blad> {
+fn blad_zapisu(prot: &mut Protokol, e: &BladWywolania, sekret: &Value) -> Result<String, Blad> {
     let opis = format!("{}: {}", e.typ, e.tekst);
-    let scrub = prot.zapytaj(
-        "scrub_secret",
-        vec![Value::String(opis), sekret.clone()],
-    )?;
+    let scrub = prot.zapytaj("scrub_secret", vec![Value::String(opis), sekret.clone()])?;
     let scrubbed = scrub
         .as_str()
         .map(str::to_owned)
@@ -586,11 +527,7 @@ fn blad_zapisu(
     ))
 }
 
-fn powod_bledu(
-    prot: &mut Protokol,
-    etap: &Etap,
-    sekret: &Value,
-) -> Result<(String, String), Blad> {
+fn powod_bledu(prot: &mut Protokol, etap: &Etap, sekret: &Value) -> Result<(String, String), Blad> {
     if let Some(mapa) = etap.odp.as_ref().and_then(Value::as_object)
         && mapa
             .get("refused")
@@ -605,10 +542,7 @@ fn powod_bledu(
         && !mapa.get("success").is_some_and(prawdziwa)
     {
         let surowy = tekst_albo(mapa.get("error"), "strona odrzuciła wpisane hasło");
-        let scrub = prot.zapytaj(
-            "scrub_secret",
-            vec![Value::String(surowy), sekret.clone()],
-        )?;
+        let scrub = prot.zapytaj("scrub_secret", vec![Value::String(surowy), sekret.clone()])?;
         let scrubbed = scrub
             .as_str()
             .map(str::to_owned)
@@ -619,10 +553,7 @@ fn powod_bledu(
     }
     let mapa = etap.wynik.as_object();
     let surowy = tekst_albo(mapa.and_then(|m| m.get("error")), "żadne pole nie przyjęło hasła");
-    let scrub = prot.zapytaj(
-        "scrub_secret",
-        vec![Value::String(surowy), sekret.clone()],
-    )?;
+    let scrub = prot.zapytaj("scrub_secret", vec![Value::String(surowy), sekret.clone()])?;
     let scrubbed = scrub
         .as_str()
         .map(str::to_owned)
@@ -664,10 +595,7 @@ fn wewnatrz_stempli(
         "identifier_type".to_owned(),
         Value::String(typ_identyfikatora(&zadanie.identyfikator).to_owned()),
     );
-    wpis.insert(
-        "identifier".to_owned(),
-        Value::String(zadanie.identyfikator.clone()),
-    );
+    wpis.insert("identifier".to_owned(), Value::String(zadanie.identyfikator.clone()));
     wpis.insert("password".to_owned(), Value::String(haslo.clone()));
     let wpis_val = Value::Object(wpis);
     let origin_s = match origin.as_str() {
@@ -675,10 +603,7 @@ fn wewnatrz_stempli(
         None => {
             let e = blad_wywolania(
                 "AttributeError",
-                format!(
-                    "'{}' object has no attribute 'split'",
-                    typ_pythona(origin)
-                ),
+                format!("'{}' object has no attribute 'split'", typ_pythona(origin)),
             );
             return blad_zapisu(prot, &e, &sekret_val);
         }
@@ -730,31 +655,17 @@ fn wewnatrz_stempli(
     wynik.insert("success".to_owned(), Value::Bool(true));
     wynik.insert("handle".to_owned(), meta_id);
     wynik.insert("origin".to_owned(), origin.clone());
-    wynik.insert(
-        "identifier".to_owned(),
-        Value::String(zadanie.identyfikator.clone()),
-    );
+    wynik.insert("identifier".to_owned(), Value::String(zadanie.identyfikator.clone()));
     wynik.insert("wypelnione_pola".to_owned(), Value::from(etap.wypelnione));
     wynik.insert("next".to_owned(), Value::String(DALEJ.to_owned()));
     Ok(dumps(&Value::Object(wynik), false, false, None))
 }
 
-fn wewnatrz_przypiecia(
-    prot: &mut Protokol,
-    tid: &Value,
-    origin: &Value,
-    zadanie: &Zadanie,
-) -> Result<String, Blad> {
+fn wewnatrz_przypiecia(prot: &mut Protokol, tid: &Value, origin: &Value, zadanie: &Zadanie) -> Result<String, Blad> {
     let Some(nonce) = token_hex(8) else {
-        return Err(Blad::Wywolanie(blad_wywolania(
-            "OSError",
-            "brak losowości systemowej",
-        )));
+        return Err(Blad::Wywolanie(blad_wywolania("OSError", "brak losowości systemowej")));
     };
-    let st = prot.zapytaj(
-        "stamps_enter",
-        vec![tid.clone(), Value::String(nonce.clone())],
-    )?;
+    let st = prot.zapytaj("stamps_enter", vec![tid.clone(), Value::String(nonce.clone())])?;
     let st_token = st.get("token").cloned().unwrap_or(Value::Null);
     let wewnatrz = wewnatrz_stempli(prot, tid, origin, &nonce, zadanie);
     let st_exit = prot.zapytaj("stamps_exit", vec![st_token]);
@@ -770,10 +681,7 @@ fn nowe_konto(prot: &mut Protokol, zadanie: &Zadanie, tid: &Value) -> Result<Str
     }
     let importy = prot.zapytaj("importy", vec![])?;
     if !importy.get("ok").is_some_and(prawdziwa) {
-        let typ = importy
-            .get("typ")
-            .and_then(Value::as_str)
-            .unwrap_or("Exception");
+        let typ = importy.get("typ").and_then(Value::as_str).unwrap_or("Exception");
         let tekst = format!(
             "Sejf Hermesa jest niedostępny w tej sesji ({typ}), więc konta z hasłem nie założysz; zgłoś to jednym zdaniem."
         );
@@ -809,11 +717,7 @@ fn nowe_konto(prot: &mut Protokol, zadanie: &Zadanie, tid: &Value) -> Result<Str
     polacz_wyjscie(wynik, pin_exit)
 }
 
-fn obsluz(
-    prot: &mut Protokol,
-    args: &Value,
-    task_id: &Value,
-) -> Result<String, Blad> {
+fn obsluz(prot: &mut Protokol, args: &Value, task_id: &Value) -> Result<String, Blad> {
     let puste = Map::new();
     let mapa = args.as_object().unwrap_or(&puste);
     let dlugosc: i128 = match mapa.get("dlugosc") {
@@ -878,14 +782,8 @@ pub(crate) fn main() -> i32 {
     };
     match zadanie.get("tryb").and_then(Value::as_str).unwrap_or("") {
         "nowe_haslo" => {
-            let dlugosc = zadanie
-                .get("dlugosc")
-                .cloned()
-                .unwrap_or_else(|| Value::from(DLUGOSC));
-            let znaki = zadanie
-                .get("znaki")
-                .cloned()
-                .unwrap_or(Value::Bool(true));
+            let dlugosc = zadanie.get("dlugosc").cloned().unwrap_or_else(|| Value::from(DLUGOSC));
+            let znaki = zadanie.get("znaki").cloned().unwrap_or(Value::Bool(true));
             match nowe_haslo_z_wartosci(&dlugosc, &znaki) {
                 Ok(haslo) => {
                     wyslij_wynik(&mut prot, &haslo);

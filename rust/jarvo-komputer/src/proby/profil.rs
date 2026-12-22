@@ -7,13 +7,13 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{self, BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use jarvo_rdzen::fundament::json::tekst_pythona;
 use jarvo_rdzen::komputer_cdp::Przegladarka;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::przegladarka::{self, OpcjeFlag, Slownik};
 use crate::sterownik::{Cel, Okno, Sterownik};
@@ -52,10 +52,7 @@ fn tekst_lub(wiadomosc: &Value, klucz: &str, domyslny: &str) -> String {
 }
 
 fn prawda_lub(wiadomosc: &Value, klucz: &str, domyslny: bool) -> bool {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_bool)
-        .unwrap_or(domyslny)
+    wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslny)
 }
 
 fn liczba_f64(wiadomosc: &Value, klucz: &str) -> Result<f64, Blad> {
@@ -101,9 +98,7 @@ fn port_opcjonalny(wiadomosc: &Value, klucz: &str) -> Result<Option<u16>, Blad> 
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
             let u = v.as_u64().ok_or_else(|| blad_wartosci("zły port"))?;
-            u16::try_from(u)
-                .map(Some)
-                .map_err(|_| blad_wartosci("zły port"))
+            u16::try_from(u).map(Some).map_err(|_| blad_wartosci("zły port"))
         }
     }
 }
@@ -113,12 +108,8 @@ fn punkt_z(v: &Value) -> Result<(f64, f64), Blad> {
     if a.len() != 2 {
         return Err(blad_typu("punkt ma być parą"));
     }
-    let x = a[0]
-        .as_f64()
-        .ok_or_else(|| blad_typu("zła współrzędna"))?;
-    let y = a[1]
-        .as_f64()
-        .ok_or_else(|| blad_typu("zła współrzędna"))?;
+    let x = a[0].as_f64().ok_or_else(|| blad_typu("zła współrzędna"))?;
+    let y = a[1].as_f64().ok_or_else(|| blad_typu("zła współrzędna"))?;
     Ok((x, y))
 }
 
@@ -142,10 +133,7 @@ fn cel_z(wiadomosc: &Value) -> Result<Option<Cel>, Blad> {
             if a.len() != 3 {
                 return Err(blad_typu("cel ma być trójką"));
             }
-            let sesja = a[0]
-                .as_str()
-                .ok_or_else(|| blad_typu("zły cel"))?
-                .to_owned();
+            let sesja = a[0].as_str().ok_or_else(|| blad_typu("zły cel"))?.to_owned();
             let indeks = a[1].as_i64().ok_or_else(|| blad_typu("zły cel"))?;
             let ramka = match &a[2] {
                 Value::Null => None,
@@ -154,47 +142,6 @@ fn cel_z(wiadomosc: &Value) -> Result<Option<Cel>, Blad> {
             };
             Ok(Some((sesja, indeks, ramka)))
         }
-    }
-}
-
-/// Dopasowanie flag zależnych od wstrzykniętych w teście `LINUX` i `gpu_linux` do wyniku
-/// `przegladarka::flagi` (produkcja czyta stałą `LINUX` i funkcję `gpu_linux` bez parametrów).
-fn dostosuj_flagi(lista: &mut Vec<String>, opcje: &OpcjeFlag<'_>, linux: bool, gpu: bool) {
-    let ma_kat = lista.iter().any(|x| x == "--use-gl=angle");
-    let chce_kat = linux && !opcje.emulacja && !opcje.okno && gpu;
-    if chce_kat && !ma_kat {
-        let pozycja = lista
-            .iter()
-            .position(|x| x.starts_with("--blink-settings="))
-            .map(|i| i + 1)
-            .unwrap_or_else(|| {
-                lista
-                    .iter()
-                    .position(|x| {
-                        x.starts_with("--user-agent=")
-                            || x == "--disable-gpu"
-                            || x == "--use-mock-keychain"
-                            || x == "--password-store=basic"
-                            || x == "--no-sandbox"
-                            || x == "about:blank"
-                    })
-                    .unwrap_or(lista.len())
-            });
-        lista.insert(pozycja, "--use-gl=angle".to_owned());
-        lista.insert(pozycja + 1, "--use-angle=gl-egl".to_owned());
-    } else if !chce_kat && ma_kat {
-        lista.retain(|x| x != "--use-gl=angle" && x != "--use-angle=gl-egl");
-    }
-    let ma_store = lista.iter().any(|x| x == "--password-store=basic");
-    if linux && !ma_store {
-        let pozycja = lista
-            .iter()
-            .position(|x| x == "--no-sandbox")
-            .or_else(|| lista.iter().position(|x| x == "about:blank"))
-            .unwrap_or(lista.len());
-        lista.insert(pozycja, "--password-store=basic".to_owned());
-    } else if !linux && ma_store {
-        lista.retain(|x| x != "--password-store=basic");
     }
 }
 
@@ -219,19 +166,11 @@ fn obsluz_flagi(wiadomosc: &Value) -> Result<Value, Blad> {
         emulacja,
         program: program.as_deref(),
     };
-    let mut lista = przegladarka::flagi(&opcje);
-    let real_linux = przegladarka::LINUX;
-    let linux = linux_wstrzykniete.unwrap_or(real_linux);
-    let real_gpu = if real_linux && !opcje.emulacja && !opcje.okno {
-        przegladarka::gpu_linux()
-    } else {
-        false
-    };
-    let gpu = gpu_wstrzykniete.unwrap_or(real_gpu);
-    if linux != real_linux || gpu != real_gpu {
-        dostosuj_flagi(&mut lista, &opcje, linux, gpu);
-    }
-    Ok(json!(lista))
+    Ok(json!(przegladarka::flagi_systemu(
+        &opcje,
+        linux_wstrzykniete.unwrap_or(przegladarka::LINUX),
+        || gpu_wstrzykniete.unwrap_or_else(przegladarka::gpu_linux)
+    )))
 }
 
 fn obsluz_program(wiadomosc: &Value) -> Result<Value, Blad> {
@@ -316,10 +255,7 @@ fn obsluz_droga(wiadomosc: &Value) -> Result<Value, Blad> {
         }
         None => (crate::sterownik::droga_myszy(a, b), None),
     };
-    let punkty: Vec<Value> = droga
-        .into_iter()
-        .map(|(x, y, p)| json!([x, y, p]))
-        .collect();
+    let punkty: Vec<Value> = droga.into_iter().map(|(x, y, p)| json!([x, y, p])).collect();
     Ok(json!({"punkty": punkty, "stan": stan}))
 }
 
@@ -392,13 +328,9 @@ fn atrapa_cdp() -> i32 {
         return 1;
     };
     let sciezka = std::env::var_os("JARVO_PROBA_PROFIL_ZDARZENIA").map(PathBuf::from);
-    let mut plik = sciezka.as_ref().and_then(|p| {
-        fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-            .ok()
-    });
+    let mut plik = sciezka
+        .as_ref()
+        .and_then(|p| fs::OpenOptions::new().create(true).append(true).open(p).ok());
     let mut bufor: Vec<u8> = Vec::new();
     let mut kawalek = [0u8; 8192];
     loop {
@@ -416,10 +348,7 @@ fn atrapa_cdp() -> i32 {
                 continue;
             };
             let id = wiadomosc.get("id").cloned();
-            let metoda = wiadomosc
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let metoda = wiadomosc.get("method").and_then(Value::as_str).unwrap_or("");
             let params = wiadomosc.get("params").cloned().unwrap_or(Value::Null);
             if metoda == "Input.dispatchMouseEvent" {
                 if let Some(plik) = plik.as_mut() {
@@ -477,14 +406,11 @@ fn obsluz_sterownik_mysz(wiadomosc: &Value) -> Result<Value, Blad> {
     let cel = cel_z(wiadomosc)?;
     let sciezka = sciezka_zdarzen();
     let _ = fs::File::create(&sciezka);
-    let program = std::env::current_exe()
-        .map_err(|e| ("RuntimeError".to_owned(), format!("current_exe: {e}")))?;
+    let program = std::env::current_exe().map_err(|e| ("RuntimeError".to_owned(), format!("current_exe: {e}")))?;
     let mut env: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
         .collect();
-    env.retain(|(k, _)| {
-        k.as_str() != "JARVO_PROBA_PROFIL_CDP" && k.as_str() != "JARVO_PROBA_PROFIL_ZDARZENIA"
-    });
+    env.retain(|(k, _)| k.as_str() != "JARVO_PROBA_PROFIL_CDP" && k.as_str() != "JARVO_PROBA_PROFIL_ZDARZENIA");
     env.push(("JARVO_PROBA_PROFIL_CDP".to_owned(), "1".to_owned()));
     env.push((
         "JARVO_PROBA_PROFIL_ZDARZENIA".to_owned(),
@@ -493,14 +419,7 @@ fn obsluz_sterownik_mysz(wiadomosc: &Value) -> Result<Value, Blad> {
     let b = Arc::new(Przegladarka::new());
     let argumenty = vec!["proba-profil".to_owned()];
     let program_tekst = program.to_string_lossy().into_owned();
-    if let Err(e) = b.start(
-        &program_tekst,
-        &argumenty,
-        &[],
-        &env,
-        None,
-        &mut || Ok(()),
-    ) {
+    if let Err(e) = b.start(&program_tekst, &argumenty, &[], &env, None, &mut || Ok(())) {
         let _ = fs::remove_file(&sciezka);
         return Err(("RuntimeError".to_owned(), format!("atrapa CDP: {e}")));
     }
@@ -529,10 +448,7 @@ fn obsluz_sterownik_mysz(wiadomosc: &Value) -> Result<Value, Blad> {
             };
             Ok(json!({"mysz": mysz_json, "zdarzenia": zdarzenia}))
         }
-        Err(e) => Err((
-            "RuntimeError".to_owned(),
-            format!("{}: {}", e.kod, e.tekst),
-        )),
+        Err(e) => Err(("RuntimeError".to_owned(), format!("{}: {}", e.kod, e.tekst))),
     }
 }
 
@@ -577,9 +493,7 @@ fn obsluz(op: &str, wiadomosc: &Value) -> Result<Value, Blad> {
         "bezpieczna_nazwa" => {
             let nazwa = tekst(wiadomosc, "nazwa")?;
             let katalog = PathBuf::from(tekst(wiadomosc, "katalog")?);
-            Ok(Value::String(przegladarka::bezpieczna_nazwa(
-                nazwa, &katalog,
-            )))
+            Ok(Value::String(przegladarka::bezpieczna_nazwa(nazwa, &katalog)))
         }
         "program" => obsluz_program(wiadomosc),
         "x64_w_emulacji" => {
@@ -622,17 +536,11 @@ pub(crate) fn main() -> i32 {
         let id = wiadomosc.get("id").cloned().unwrap_or(Value::Null);
         let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("");
         if op == "koniec" {
-            wyslij_linie(
-                &mut stdout,
-                &json!({"typ": "odpowiedz", "id": id, "wynik": null}),
-            );
+            wyslij_linie(&mut stdout, &json!({"typ": "odpowiedz", "id": id, "wynik": null}));
             break;
         }
         match obsluz(op, &wiadomosc) {
-            Ok(wynik) => wyslij_linie(
-                &mut stdout,
-                &json!({"typ": "odpowiedz", "id": id, "wynik": wynik}),
-            ),
+            Ok(wynik) => wyslij_linie(&mut stdout, &json!({"typ": "odpowiedz", "id": id, "wynik": wynik})),
             Err((rodzaj, tekst)) => wyslij_linie(
                 &mut stdout,
                 &json!({"typ": "blad", "id": id, "rodzaj": rodzaj, "tekst": tekst}),

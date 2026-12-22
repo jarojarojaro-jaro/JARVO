@@ -10,16 +10,8 @@ struct Klasa {
 
 impl Klasa {
     fn pasuje(&self, c: char) -> bool {
-        let jest = self.znaki.iter().any(|x| *x == c)
-            || self
-                .zakresy
-                .iter()
-                .any(|(a, b)| c >= *a && c <= *b);
-        if self.negacja {
-            !jest
-        } else {
-            jest
-        }
+        let jest = self.znaki.iter().any(|x| *x == c) || self.zakresy.iter().any(|(a, b)| c >= *a && c <= *b);
+        if self.negacja { !jest } else { jest }
     }
 }
 
@@ -116,8 +108,7 @@ fn tokeny_wzorca(pat: &str) -> Vec<WzorToken> {
                             let cur_first = chunks[idx].first().copied();
                             if let (Some(a), Some(b)) = (prev_last, cur_first) {
                                 if a > b {
-                                    let mut nowy =
-                                        chunks[idx - 1][..chunks[idx - 1].len() - 1].to_vec();
+                                    let mut nowy = chunks[idx - 1][..chunks[idx - 1].len() - 1].to_vec();
                                     nowy.extend_from_slice(&chunks[idx][1..]);
                                     chunks[idx - 1] = nowy;
                                     chunks.remove(idx);
@@ -245,12 +236,7 @@ pub(crate) fn warunek(args: &Value) -> Wynik<(String, bool, String, f64)> {
     let znika = match args.get("gone") {
         None => false,
         Some(Value::Bool(b)) => *b,
-        Some(_) => {
-            return Err(Blad::nowy(
-                "warunek",
-                "wait_for: `gone` to true albo false",
-            ))
-        }
+        Some(_) => return Err(Blad::nowy("warunek", "wait_for: `gone` to true albo false")),
     };
     if tekst.is_empty() == adres.is_empty() {
         return Err(Blad::nowy(
@@ -265,10 +251,7 @@ pub(crate) fn warunek(args: &Value) -> Wynik<(String, bool, String, f64)> {
     let blad_ms = || {
         Blad::nowy(
             "warunek",
-            format!(
-                "wait_for: `timeout_ms` to liczba milisekund (najwyżej {})",
-                maks_ms
-            ),
+            format!("wait_for: `timeout_ms` to liczba milisekund (najwyżej {})", maks_ms),
         )
     };
     match args.get("timeout_ms") {
@@ -279,12 +262,7 @@ pub(crate) fn warunek(args: &Value) -> Wynik<(String, bool, String, f64)> {
             if f < 0.0 {
                 return Err(blad_ms());
             }
-            Ok((
-                tekst,
-                znika,
-                adres,
-                (f / 1000.0).min(CZEKANIE_WARUNKU_MAKS),
-            ))
+            Ok((tekst, znika, adres, (f / 1000.0).min(CZEKANIE_WARUNKU_MAKS)))
         }
         Some(_) => Err(blad_ms()),
     }
@@ -303,21 +281,13 @@ impl Sterownik {
                         "arguments": [{"value": zeruj}],
                         "returnByValue": true
                     });
-                    self.cdp_czas(&okno.sesja, "Runtime.callFunctionOn", params, 1.0)
-                        .ok()
+                    self.cdp_czas(&okno.sesja, "Runtime.callFunctionOn", params, 1.0).ok()
                 }
                 Err(_) => None,
             };
             if let Some(w) = wynik {
-                if !w
-                    .get("exceptionDetails")
-                    .map(prawda)
-                    .unwrap_or(false)
-                {
-                    let val = w
-                        .get("result")
-                        .and_then(|r| r.get("value"))
-                        .cloned();
+                if !w.get("exceptionDetails").map(prawda).unwrap_or(false) {
+                    let val = w.get("result").and_then(|r| r.get("value")).cloned();
                     return val.filter(|v| !v.is_null());
                 }
             }
@@ -339,17 +309,10 @@ impl Sterownik {
         let start = czas();
         let (od, stary_adres) = {
             let d = okno.stan();
-            let przed_czas = d
-                .przed
-                .get("czas")
-                .and_then(Value::as_f64)
-                .unwrap_or(start);
+            let przed_czas = d.przed.get("czas").and_then(Value::as_f64).unwrap_or(start);
             let od = start.min(przed_czas);
             let stary_adres = match d.stan.as_ref() {
-                Some(v) if prawda(v) => v
-                    .get("url")
-                    .filter(|u| !u.is_null())
-                    .cloned(),
+                Some(v) if prawda(v) => v.get("url").filter(|u| !u.is_null()).cloned(),
                 _ => None,
             };
             (od, stary_adres)
@@ -368,10 +331,7 @@ impl Sterownik {
             let teraz = czas();
             let (siec_wart, url_teraz) = {
                 let d = okno.stan();
-                (
-                    d.siec.values().copied().collect::<Vec<f64>>(),
-                    d.url.clone(),
-                )
+                (d.siec.values().copied().collect::<Vec<f64>>(), d.url.clone())
             };
             let siec = siec_wart.iter().any(|t| *t >= od);
             let zmiana_adresu = match &stary_adres {
@@ -425,16 +385,8 @@ impl Sterownik {
         let ramki = self.ramki_okna(okno);
         let mut odczytane = false;
         for r in ramki {
-            let sesja = r
-                .get("sesja")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let ramka = r
-                .get("ramka")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
+            let sesja = r.get("sesja").and_then(Value::as_str).unwrap_or("").to_owned();
+            let ramka = r.get("ramka").and_then(Value::as_str).unwrap_or("").to_owned();
             let ctx = match self.swiat(okno, &sesja, Some(ramka.as_str())) {
                 Ok(c) => c,
                 Err(_) => {
@@ -461,18 +413,11 @@ impl Sterownik {
                 continue;
             }
             odczytane = true;
-            if matches!(
-                w.get("result").and_then(|r| r.get("value")),
-                Some(Value::Bool(true))
-            ) {
+            if matches!(w.get("result").and_then(|r| r.get("value")), Some(Value::Bool(true))) {
                 return Some(true);
             }
         }
-        if odczytane {
-            Some(false)
-        } else {
-            None
-        }
+        if odczytane { Some(false) } else { None }
     }
 
     /// Czy tekst strony karty `nr` (każda ramka) pasuje do wyrażenia `wzorzec` (zasady: nieudana weryfikacja
@@ -481,30 +426,16 @@ impl Sterownik {
         let Some(okno) = self.okno(nr) else {
             return false;
         };
-        let ma_dialog = {
-            okno.stan()
-                .dialog
-                .as_ref()
-                .map(prawda)
-                .unwrap_or(false)
-        };
+        let ma_dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
         if ma_dialog {
             return false;
         }
-        self.jest_tekst(&okno, wzorzec, JS_JEST_WZORZEC)
-            .unwrap_or(false)
+        self.jest_tekst(&okno, wzorzec, JS_JEST_WZORZEC).unwrap_or(false)
     }
 
     /// Warunek wait_for sprawdzany w sterowniku co CO_ILE_WARUNEK s, najwyżej `limit` s: (spełniony, ile s,
     /// opis wyniku). Okno JavaScript kończy czekanie (strona stoi, dopóki ktoś go nie zamknie).
-    pub(crate) fn czekaj(
-        &self,
-        okno: &Okno,
-        tekst: &str,
-        znika: bool,
-        adres: &str,
-        limit: f64,
-    ) -> (bool, f64, String) {
+    pub(crate) fn czekaj(&self, okno: &Okno, tekst: &str, znika: bool, adres: &str, limit: f64) -> (bool, f64, String) {
         let start = czas();
         loop {
             let jest = if !adres.is_empty() {
@@ -537,13 +468,7 @@ impl Sterownik {
                 };
                 return (true, ile, opis);
             }
-            let dialog = {
-                okno.stan()
-                    .dialog
-                    .as_ref()
-                    .map(prawda)
-                    .unwrap_or(false)
-            };
+            let dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
             let po_limicie = ile >= limit;
             let zgubione = if !dialog && !po_limicie {
                 self.okno(okno.nr).is_none()
@@ -560,10 +485,7 @@ impl Sterownik {
                         przyciety(adres, 80)
                     )
                 } else if znika {
-                    format!(
-                        "tekst „{}” nadal jest na stronie",
-                        przyciety(tekst, 60)
-                    )
+                    format!("tekst „{}” nadal jest na stronie", przyciety(tekst, 60))
                 } else {
                     format!("tekstu „{}” nie ma na stronie", przyciety(tekst, 60))
                 };

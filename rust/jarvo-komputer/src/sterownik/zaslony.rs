@@ -73,11 +73,7 @@ fn etykieta_wyboru(
     false
 }
 
-fn przykryty(
-    wezly: Option<&Map<String, Value>>,
-    bid: Option<i64>,
-    tbid: Option<i64>,
-) -> bool {
+fn przykryty(wezly: Option<&Map<String, Value>>, bid: Option<i64>, tbid: Option<i64>) -> bool {
     let Some(tb) = tbid else {
         return false;
     };
@@ -119,9 +115,7 @@ impl Sterownik {
             dane.rozmiar
         };
         let glowny = snapy.get(okno.sesja.as_str());
-        let glowny_wezly = glowny
-            .and_then(|s| s.get("wezly"))
-            .and_then(Value::as_object);
+        let glowny_wezly = glowny.and_then(|s| s.get("wezly")).and_then(Value::as_object);
         let (sx, sy) = glowny
             .and_then(|s| s.get("dokumenty"))
             .and_then(Value::as_array)
@@ -129,12 +123,7 @@ impl Sterownik {
             .map(|d| przewiniecie_xy(d.get("przewiniecie")))
             .unwrap_or((0.0, 0.0));
         let mut bez_przerwania = || -> std::io::Result<()> { Ok(()) };
-        let mut pierwsze: Vec<(
-            usize,
-            f64,
-            f64,
-            jarvo_rdzen::komputer_cdp::Oczekiwanie,
-        )> = Vec::new();
+        let mut pierwsze: Vec<(usize, f64, f64, jarvo_rdzen::komputer_cdp::Oczekiwanie)> = Vec::new();
         for &i in kandydaci {
             let Some((x, y, w, h)) = surowe[i].prost else {
                 continue;
@@ -164,12 +153,7 @@ impl Sterownik {
                 Err(_) => break,
             }
         }
-        let mut drugie: Vec<(
-            usize,
-            String,
-            Option<i64>,
-            jarvo_rdzen::komputer_cdp::Oczekiwanie,
-        )> = Vec::new();
+        let mut drugie: Vec<(usize, String, Option<i64>, jarvo_rdzen::komputer_cdp::Oczekiwanie)> = Vec::new();
         let mut wynik: HashSet<usize> = HashSet::new();
         for (i, cx, cy, o) in &pierwsze {
             let tbid = trafiony(o);

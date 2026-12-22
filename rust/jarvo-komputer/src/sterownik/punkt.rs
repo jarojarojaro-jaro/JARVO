@@ -22,14 +22,8 @@ impl Sterownik {
                 .or_else(|| met.get("cssLayoutViewport").filter(|x| prawda(*x)))
                 .and_then(Value::as_object)
                 .unwrap_or(&puste);
-            let szer = v
-                .get("clientWidth")
-                .filter(|x| prawda(*x))
-                .and_then(na_f64);
-            let wys = v
-                .get("clientHeight")
-                .filter(|x| prawda(*x))
-                .and_then(na_f64);
+            let szer = v.get("clientWidth").filter(|x| prawda(*x)).and_then(na_f64);
+            let wys = v.get("clientHeight").filter(|x| prawda(*x)).and_then(na_f64);
             if let (Some(szer), Some(wys)) = (szer, wys) {
                 let mut dane = okno.stan();
                 dane.rozmiar = (szer, wys);
@@ -91,20 +85,11 @@ impl Sterownik {
                 Ok(v) => v,
                 Err(_) => return None,
             };
-            let bid = match t
-                .get("backendNodeId")
-                .and_then(jako_i64_val)
-                .filter(|b| *b != 0)
-            {
+            let bid = match t.get("backendNodeId").and_then(jako_i64_val).filter(|b| *b != 0) {
                 Some(b) => b,
                 None => return None,
             };
-            let odp = match self.cdp_czas(
-                &sesja,
-                "DOM.describeNode",
-                json!({"backendNodeId": bid}),
-                5.0,
-            ) {
+            let odp = match self.cdp_czas(&sesja, "DOM.describeNode", json!({"backendNodeId": bid}), 5.0) {
                 Ok(v) => v,
                 Err(_) => return None,
             };
@@ -116,9 +101,7 @@ impl Sterownik {
                 Some("IFRAME") | Some("FRAME")
             );
             let fid = if jest_ramka {
-                opis.get("frameId")
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
+                opis.get("frameId").and_then(Value::as_str).filter(|s| !s.is_empty())
             } else {
                 None
             };
@@ -128,12 +111,7 @@ impl Sterownik {
                     dane.ramki.get(fid).cloned()
                 };
                 if let Some(sesja_ramki) = sesja_ramki {
-                    let pud = match self.cdp_czas(
-                        &sesja,
-                        "DOM.getBoxModel",
-                        json!({"backendNodeId": bid}),
-                        5.0,
-                    ) {
+                    let pud = match self.cdp_czas(&sesja, "DOM.getBoxModel", json!({"backendNodeId": bid}), 5.0) {
                         Ok(v) => v,
                         Err(_) => return None,
                     };
@@ -159,11 +137,7 @@ impl Sterownik {
             if jest_ramka {
                 return None; // nie znamy rzeczywistego celu po drugiej stronie ramki
             }
-            return Some((
-                sesja,
-                bid,
-                t.get("frameId").and_then(Value::as_str).map(str::to_owned),
-            ));
+            return Some((sesja, bid, t.get("frameId").and_then(Value::as_str).map(str::to_owned)));
         }
         None
     }
@@ -185,10 +159,7 @@ impl Sterownik {
         }
         let tramka_niepusta = tramka.filter(|t| !t.is_empty());
         let ramka_niepusta = ramka.filter(|r| !r.is_empty());
-        if tramka_niepusta.is_some()
-            && ramka_niepusta.is_some()
-            && tramka_niepusta != ramka_niepusta
-        {
+        if tramka_niepusta.is_some() && ramka_niepusta.is_some() && tramka_niepusta != ramka_niepusta {
             return false; // inny dokument: nie potomek
         }
         let a = match self.obiekt(okno, sesja, bid, ramka) {
@@ -203,11 +174,7 @@ impl Sterownik {
             Ok(v) => v,
             Err(_) => return false,
         };
-        let funkcja = if etykiety {
-            JS_ZAWIERA_Z_ETYKIETA
-        } else {
-            JS_ZAWIERA
-        };
+        let funkcja = if etykiety { JS_ZAWIERA_Z_ETYKIETA } else { JS_ZAWIERA };
         match self.js(sesja, &a, funkcja, &[json!({"objectId": b})], true) {
             Ok(v) => prawda(&v),
             Err(_) => false,

@@ -17,17 +17,14 @@ pub(crate) const TYPY_SIECI: &[&str] = &["Fetch", "XHR", "Document"];
 pub(crate) static NAZWA_KARTY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[a-z0-9][a-z0-9_-]{0,63}$").expect("wzór nazwy karty"));
 pub(crate) static DOMENA_HASLA: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(
-        r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$",
-    )
-    .expect("wzór domeny hasła")
+    FancyRegex::new(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$")
+        .expect("wzór domeny hasła")
 });
 pub(crate) const NAZWY_URZADZEN: &[&str] = &[
-    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8",
-    "com9", "lpt0", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
+    "con", "prn", "aux", "nul", "com0", "com1", "com2", "com3", "com4", "com5", "com6", "com7", "com8", "com9", "lpt0",
+    "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9",
 ];
-pub(crate) const DRUGI_POZIOM_DOMENY: &[&str] =
-    &["co", "com", "org", "net", "gov", "edu", "ac", "info", "biz"];
+pub(crate) const DRUGI_POZIOM_DOMENY: &[&str] = &["co", "com", "org", "net", "gov", "edu", "ac", "info", "biz"];
 pub(crate) const WSPOLNE_HOSTINGI: &[&str] = &[
     "github.io",
     "gitlab.io",
@@ -59,37 +56,34 @@ pub(crate) const ZNAKI_HASLA: &[&str] = &[
 ];
 pub(crate) const DLUGOSC_HASLA: usize = 20;
 pub(crate) const ROLA_HASLA: &str = "password text";
-pub(crate) static POLA_KARTY: &[(&str, LazyLock<Regex>, LazyLock<Regex>)] = &[
+type WzorPola = (&'static str, LazyLock<Regex>, LazyLock<Regex>);
+pub(crate) static POLA_KARTY: [WzorPola; 4] = [
     (
         "numer",
         LazyLock::new(|| Regex::new(r"^cc-number$").expect("wzór autocomplete numeru karty")),
         LazyLock::new(|| {
-            Regex::new(r"(?i)card.?number|cardnumber|numer.?karty|kartennummer")
-                .expect("wzór pola numeru karty")
+            Regex::new(r"(?i)card.?number|cardnumber|numer.?karty|kartennummer").expect("wzór pola numeru karty")
         }),
     ),
     (
         "waznosc",
         LazyLock::new(|| Regex::new(r"^cc-exp$").expect("wzór autocomplete ważności karty")),
         LazyLock::new(|| {
-            Regex::new(r"(?i)expir|exp.?date|cardexpiry|wa[żz]no|mm ?/ ?(yy|rr)")
-                .expect("wzór pola ważności karty")
+            Regex::new(r"(?i)expir|exp.?date|cardexpiry|wa[żz]no|mm ?/ ?(yy|rr)").expect("wzór pola ważności karty")
         }),
     ),
     (
         "cvc",
         LazyLock::new(|| Regex::new(r"^cc-csc$").expect("wzór autocomplete CVC")),
         LazyLock::new(|| {
-            Regex::new(r"(?i)\bcvc|\bcvv|\bcsc\b|security.?code|kod.?(bezpiecze|cvc|cvv)")
-                .expect("wzór pola CVC")
+            Regex::new(r"(?i)\bcvc|\bcvv|\bcsc\b|security.?code|kod.?(bezpiecze|cvc|cvv)").expect("wzór pola CVC")
         }),
     ),
     (
         "imie",
         LazyLock::new(|| Regex::new(r"^cc-name$").expect("wzór autocomplete imienia")),
         LazyLock::new(|| {
-            Regex::new(r"(?i)card.?holder|name.?on.?card|billing.?name|w[łl]a[śs]ciciel")
-                .expect("wzór pola imienia")
+            Regex::new(r"(?i)card.?holder|name.?on.?card|billing.?name|w[łl]a[śs]ciciel").expect("wzór pola imienia")
         }),
     ),
 ];
@@ -151,10 +145,7 @@ pub(crate) const ROLE_CELU: &[(&str, &[&str])] = &[
     ("radio", &["radio button"]),
     ("combobox", &["combo box"]),
     ("select", &["combo box", "list box"]),
-    (
-        "menuitem",
-        &["menu item", "check menu item", "radio menu item"],
-    ),
+    ("menuitem", &["menu item", "check menu item", "radio menu item"]),
     ("tab", &["page tab"]),
     ("heading", &["heading"]),
     ("dialog", &["dialog", "alert"]),
@@ -183,10 +174,8 @@ pub(crate) const MAKS_KART_PRZYWRACANYCH: usize = 8;
 pub(crate) const MAKS_TEKST_WLASCICIELA: usize = 4000;
 pub(crate) const MAKS_PLIKOW: usize = 10;
 pub(crate) static DOMENA_TESTOWA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test|jarvo-bank\.test)(?::\d+)?/",
-    )
-    .expect("wzór domeny testowej")
+    Regex::new(r"(?i)^https://(?:(?:[a-z0-9-]+\.)*jarvo\.test|jarvo-platnosci\.test|jarvo-bank\.test)(?::\d+)?/")
+        .expect("wzór domeny testowej")
 });
 pub(crate) const WZORCE_TESTOWE: &[&str] = &[
     "https://*.jarvo.test/*",
@@ -391,9 +380,7 @@ pub(crate) const KLAWISZE: &[(&str, (&str, &str, i64, Option<&str>))] = &[
     ("f11", ("F11", "F11", 122, None)),
     ("f12", ("F12", "F12", 123, None)),
 ];
-pub(crate) const AKTYWUJACE: &[&str] = &[
-    "return", "enter", "kp_enter", "iso_enter", "space", "kp_space", " ",
-];
+pub(crate) const AKTYWUJACE: &[&str] = &["return", "enter", "kp_enter", "iso_enter", "space", "kp_space", " "];
 pub(crate) const DZIALANIA_AGENTA: &[&str] = &[
     "click",
     "double_click",
@@ -612,15 +599,13 @@ pub(crate) const JS_JAWNE_HASLA: &str = r#"(hasla) => {
 }"#;
 pub(crate) const UKRYTA_KARTA: &str = "•••• (karta)";
 pub(crate) const UKRYTE_HASLO: &str = "•••• (hasło z sejfu)";
-pub(crate) static CIAG_KARTY: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)").expect("wzór ciągu karty")
-});
+pub(crate) static CIAG_KARTY: LazyLock<FancyRegex> =
+    LazyLock::new(|| FancyRegex::new(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)").expect("wzór ciągu karty"));
 
 /// Nazwa z drzewa dostępności bez nadmiarowych spacji.
 pub(crate) fn napis(tekst: &str) -> String {
     py_split(tekst).collect::<Vec<_>>().join(" ")
 }
-
 
 /// Tekst bez numerów kart (13 do 19 cyfr z sumą Luhna, także w grupach).
 pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
@@ -638,10 +623,7 @@ pub(crate) fn bez_numeru_karty(tekst: &str) -> String {
         }
         wynik.push_str(&tekst[ostatni..m.start()]);
         let fragment = m.as_str();
-        let cyfry: String = fragment
-            .chars()
-            .filter(|c| wartosc_cyfry(*c).is_some())
-            .collect();
+        let cyfry: String = fragment.chars().filter(|c| wartosc_cyfry(*c).is_some()).collect();
         if jarvo_rdzen::infra_zasady::luhn(&cyfry).unwrap_or(true) {
             wynik.push_str(UKRYTA_KARTA);
         } else {

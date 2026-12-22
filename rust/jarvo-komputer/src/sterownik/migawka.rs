@@ -1,6 +1,6 @@
 use super::dom::{
-    bounds_f64, bounds_ok, casefold, obetnij, pole_tekst, pusty_adres,
-    rola_zasad, tablica, wezel_snapshot, zaokraglij_py,
+    bounds_f64, bounds_ok, casefold, obetnij, pole_tekst, pusty_adres, rola_zasad, tablica, wezel_snapshot,
+    zaokraglij_py,
 };
 use super::*;
 
@@ -55,9 +55,7 @@ fn wezly_drzewa<'a>(drzewa: &'a HashMap<String, Vec<Value>>, ramka: &str) -> Opt
 fn w_widoku(p: Option<(f64, f64, f64, f64)>, sz: f64, wy: f64) -> bool {
     match p {
         None => true,
-        Some((x, y, w, h)) => {
-            x + w >= 0.0 && x <= sz && y + h >= 0.0 && y <= wy
-        }
+        Some((x, y, w, h)) => x + w >= 0.0 && x <= sz && y + h >= 0.0 && y <= wy,
     }
 }
 
@@ -99,11 +97,7 @@ impl<'a> Budowa<'a> {
         if doc_idx < 0 {
             return None;
         }
-        let dokumenty = tablica(
-            self.snapy
-                .get(sesja)
-                .and_then(|s| s.get("dokumenty")),
-        );
+        let dokumenty = tablica(self.snapy.get(sesja).and_then(|s| s.get("dokumenty")));
         let d = dokumenty.get(doc_idx as usize)?;
         let ramka = d.get("ramka")?.as_str()?;
         let (dx, dy) = *self.przes.get(ramka)?;
@@ -171,9 +165,7 @@ impl<'a> Budowa<'a> {
 
     fn etykieta_zaznaczona(&self, sesja: &str, bid: Option<i64>) -> bool {
         let s = self.snapy.get(sesja);
-        let wezly = s
-            .and_then(|s| s.get("wezly"))
-            .and_then(Value::as_object);
+        let wezly = s.and_then(|s| s.get("wezly")).and_then(Value::as_object);
         let klucz_bid = bid.map(|b| b.to_string());
         let w = match wezly {
             Some(m) => match &klucz_bid {
@@ -185,10 +177,7 @@ impl<'a> Budowa<'a> {
         let atr_w = w.and_then(|w| w.get("atr")).and_then(Value::as_object);
         let dla = atr_w.and_then(|m| m.get("for"));
         let doc_w = w.and_then(|w| w.get("doc"));
-        let Some(zaznaczone) = s
-            .and_then(|s| s.get("zaznaczone"))
-            .and_then(Value::as_array)
-        else {
+        let Some(zaznaczone) = s.and_then(|s| s.get("zaznaczone")).and_then(Value::as_array) else {
             return false;
         };
         for z_val in zaznaczone {
@@ -210,9 +199,7 @@ impl<'a> Budowa<'a> {
                     continue;
                 }
             }
-            let mut p = wz
-                .and_then(|n| n.get("rodzic"))
-                .and_then(Value::as_i64);
+            let mut p = wz.and_then(|n| n.get("rodzic")).and_then(Value::as_i64);
             for _ in 0..64 {
                 let Some(pv) = p else {
                     break;
@@ -230,13 +217,7 @@ impl<'a> Budowa<'a> {
         false
     }
 
-    fn tekst_dzieci(
-        &self,
-        wezel: &Value,
-        drzewo: &Drzewo<'_>,
-        sesja: &str,
-        glebokosc: usize,
-    ) -> String {
+    fn tekst_dzieci(&self, wezel: &Value, drzewo: &Drzewo<'_>, sesja: &str, glebokosc: usize) -> String {
         let mut czesci: Vec<String> = Vec::new();
         for cid_val in tablica(wezel.get("childIds")) {
             let Some(cid) = cid_val.as_str() else {
@@ -299,16 +280,11 @@ impl<'a> Budowa<'a> {
             .map(|v| tekst_lub_pusty(Some(v)).to_lowercase())
             .unwrap_or_default();
         let mut rola = rola_zasad(&r_cdp, &typ);
-        let mut fid = self
-            .wlasciciele
-            .get(&(sesja.to_owned(), bid))
-            .cloned();
+        let mut fid = self.wlasciciele.get(&(sesja.to_owned(), bid)).cloned();
         if rola == "document web" && rodzic.is_some() {
             rola = "document frame".to_owned();
         }
-        let mut nazwa = napis(&tekst_lub_pusty(
-            wezel.get("name").and_then(|n| n.get("value")),
-        ));
+        let mut nazwa = napis(&tekst_lub_pusty(wezel.get("name").and_then(|n| n.get("value"))));
         let mut wlasnosci: HashMap<String, Value> = HashMap::new();
         for p in tablica(wezel.get("properties")) {
             if let Some(nazwa_p) = p.get("name").and_then(Value::as_str) {
@@ -323,9 +299,7 @@ impl<'a> Budowa<'a> {
         let ignored = wezel.get("ignored").map(prawda).unwrap_or(false);
         let nakladka = nakladka
             || matches!(r_low.as_str(), "dialog" | "alertdialog")
-            || wlasnosci
-                .get("modal")
-                .is_some_and(|v| matches!(v, Value::Bool(true)))
+            || wlasnosci.get("modal").is_some_and(|v| matches!(v, Value::Bool(true)))
             || self.przyklejony(sesja, bid);
         let mut pominiety = ignored || POMIJANE.contains(&r_low.as_str());
         let mut etykieta = false;
@@ -411,19 +385,14 @@ impl<'a> Budowa<'a> {
                     .as_ref()
                     .and_then(|f| drzewa.get(f.as_str()))
                     .is_some_and(|v| !v.is_empty());
-                let fid_puste = fid
-                    .as_ref()
-                    .is_some_and(|f| self.puste.contains(f.as_str()));
+                let fid_puste = fid.as_ref().is_some_and(|f| self.puste.contains(f.as_str()));
                 if !fid_ma_drzewo || (fid_puste && !pusty_adres(src)) {
                     if let Some(b) = bid {
                         self.niewczytane.insert((sesja.to_owned(), b));
                     }
                     fid = None;
                 }
-            } else if ramka != self.glowna.as_str()
-                && INTERAKTYWNE.contains(&rola.as_str())
-                && prost.is_none()
-            {
+            } else if ramka != self.glowna.as_str() && INTERAKTYWNE.contains(&rola.as_str()) && prost.is_none() {
                 if let Some(b) = bid {
                     self.niewczytane.insert((sesja.to_owned(), b));
                 }
@@ -455,18 +424,9 @@ impl<'a> Budowa<'a> {
             }
             let mut stany: Vec<Value> = Vec::new();
             for k in [
-                "focused",
-                "disabled",
-                "required",
-                "readonly",
-                "expanded",
-                "selected",
-                "modal",
+                "focused", "disabled", "required", "readonly", "expanded", "selected", "modal",
             ] {
-                if wlasnosci
-                    .get(k)
-                    .is_some_and(|v| matches!(v, Value::Bool(true)))
-                {
+                if wlasnosci.get(k).is_some_and(|v| matches!(v, Value::Bool(true))) {
                     stany.push(Value::String(k.to_owned()));
                 }
             }
@@ -535,11 +495,7 @@ impl<'a> Budowa<'a> {
             let Some(d) = drzewo.po_id(cid) else {
                 continue;
             };
-            let rola_dla_dzieci = if pominiety {
-                rola_rodzica
-            } else {
-                rola.as_str()
-            };
+            let rola_dla_dzieci = if pominiety { rola_rodzica } else { rola.as_str() };
             self.przejdz(
                 sesja,
                 ramka,
@@ -560,11 +516,7 @@ impl Sterownik {
     /// DOM i dostępność ramki mogą pochodzić z dwóch kolejnych dokumentów. Ponawiamy tylko niespójny odczyt.
     /// Ramka, która nie wczytała się mimo czekania (loading=lazy, zablokowana reklama), nie wstrzymuje
     /// następnych odczytów, dopóki się nie wczyta: zostaje oznaczona i bez celu (poprawka 28ae79c3).
-    pub(crate) fn elementy(
-        &self,
-        okno: &Okno,
-        zasloniete: bool,
-    ) -> Wynik<(Vec<Value>, Mapa, Value)> {
+    pub(crate) fn elementy(&self, okno: &Okno, zasloniete: bool) -> Wynik<(Vec<Value>, Mapa, Value)> {
         let koniec = czas() + 1.0;
         loop {
             let OdczytElementow {
@@ -591,11 +543,7 @@ impl Sterownik {
         }
     }
 
-    pub(crate) fn odczytaj_elementy(
-        &self,
-        okno: &Okno,
-        zasloniete: bool,
-    ) -> Wynik<OdczytElementow> {
+    pub(crate) fn odczytaj_elementy(&self, okno: &Okno, zasloniete: bool) -> Wynik<OdczytElementow> {
         let mut ramki = self.ramki_okna_wynik(okno)?;
         let mut snapy: HashMap<String, Value> = HashMap::new();
         for r in &ramki {
@@ -621,11 +569,7 @@ impl Sterownik {
                 json!({"frameId": ramka.clone()})
             };
             let nodes = match self.cdp(&sesja, "Accessibility.getFullAXTree", params) {
-                Ok(v) => v
-                    .get("nodes")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default(),
+                Ok(v) => v.get("nodes").and_then(Value::as_array).cloned().unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
             drzewa.insert(ramka, nodes);
@@ -650,10 +594,7 @@ impl Sterownik {
                 let Some(bid) = bid_str.parse::<i64>().ok() else {
                     continue;
                 };
-                let fid = dokumenty[j as usize]
-                    .get("ramka")
-                    .and_then(Value::as_str)
-                    .unwrap_or("");
+                let fid = dokumenty[j as usize].get("ramka").and_then(Value::as_str).unwrap_or("");
                 wlasciciele.insert((sesja.clone(), Some(bid)), fid.to_owned());
             }
         }
@@ -684,8 +625,7 @@ impl Sterownik {
             let (sesja_rodzica, wbid) = klucz;
             if let Some(sesja_fid) = sesja_ramki.get(fid.as_str()) {
                 if sesja_fid.as_str() != sesja_rodzica.as_str() {
-                    sesja_wlasciciela
-                        .insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
+                    sesja_wlasciciela.insert(sesja_fid.clone(), (sesja_rodzica.clone(), *wbid));
                 }
             }
         }
@@ -751,10 +691,7 @@ impl Sterownik {
         for (i, s) in surowe.iter_mut().enumerate() {
             let rodzic = s.rodzic;
             if let Some(obj) = s.el.as_object_mut() {
-                obj.insert(
-                    "element_index".to_owned(),
-                    Value::from(numer[i] as i64),
-                );
+                obj.insert("element_index".to_owned(), Value::from(numer[i] as i64));
                 if let Some(p) = rodzic {
                     if let Some(&num) = numer.get(p) {
                         obj.insert("parent_index".to_owned(), Value::from(num as i64));
@@ -766,11 +703,7 @@ impl Sterownik {
             let dane = okno.stan();
             (dane.zmierzone, dane.rozmiar)
         };
-        let (sz, wy) = if zmierzone {
-            rozmiar
-        } else {
-            self.zmierz(okno)
-        };
+        let (sz, wy) = if zmierzone { rozmiar } else { self.zmierz(okno) };
         let mut kandydaci: Vec<usize> = Vec::new();
         for (i, s) in surowe.iter().enumerate() {
             if s.nakladka || s.prost.is_none() || s.cel.1.is_none() {
@@ -780,23 +713,12 @@ impl Sterownik {
                 continue;
             }
             let rola = s.el.get("role").and_then(Value::as_str).unwrap_or("");
-            if INTERAKTYWNE.contains(&rola)
-                || TEKSTOWE.contains(&rola)
-                || rola == "static"
-                || rola == "image"
-            {
+            if INTERAKTYWNE.contains(&rola) || TEKSTOWE.contains(&rola) || rola == "static" || rola == "image" {
                 kandydaci.push(i);
             }
         }
         let pominiete = if zasloniete {
-            self.zasloniete(
-                okno,
-                &snapy,
-                &przes,
-                &sesja_wlasciciela,
-                &surowe,
-                &kandydaci,
-            )
+            self.zasloniete(okno, &snapy, &przes, &sesja_wlasciciela, &surowe, &kandydaci)
         } else {
             HashSet::new()
         };
@@ -816,8 +738,7 @@ impl Sterownik {
                 widok.push(i);
             }
         }
-        let mut elementy: Vec<Value> =
-            Vec::with_capacity(1 + warstwy.len() + widok.len() + poza.len());
+        let mut elementy: Vec<Value> = Vec::with_capacity(1 + warstwy.len() + widok.len() + poza.len());
         elementy.push(self.element_paska(okno));
         let mut mapa: Mapa = HashMap::new();
         mapa.insert(0, ("pasek".to_owned(), 0, None));
@@ -832,17 +753,10 @@ impl Sterownik {
                     }
                 }
             }
-            let element_index = s
-                .el
-                .get("element_index")
-                .and_then(Value::as_i64)
-                .unwrap_or(0);
+            let element_index = s.el.get("element_index").and_then(Value::as_i64).unwrap_or(0);
             elementy.push(s.el.clone());
             let (sesja_cel, bid_cel, ramka_cel) = cel;
-            mapa.insert(
-                element_index,
-                (sesja_cel, bid_cel.unwrap_or(0), ramka_cel),
-            );
+            mapa.insert(element_index, (sesja_cel, bid_cel.unwrap_or(0), ramka_cel));
         }
         let przewiniecie = snapy
             .get(okno.sesja.as_str())
@@ -859,10 +773,7 @@ impl Sterownik {
         }
         let mut info_map = Map::new();
         info_map.insert("poza".to_owned(), Value::from(poza.len() as i64));
-        info_map.insert(
-            "zasloniete".to_owned(),
-            Value::from(pominiete.len() as i64),
-        );
+        info_map.insert("zasloniete".to_owned(), Value::from(pominiete.len() as i64));
         info_map.insert("przewiniecie".to_owned(), przewiniecie);
         info_map.insert("wszystkie".to_owned(), Value::Array(wszystkie));
         Ok(OdczytElementow {

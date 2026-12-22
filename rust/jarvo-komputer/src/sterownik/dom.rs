@@ -14,14 +14,12 @@ pub(crate) fn rola_zasad(rola_cdp: &str, typ: &str) -> String {
     r
 }
 
-
 pub(crate) fn tablica<'a>(v: Option<&'a Value>) -> &'a [Value] {
     match v {
         Some(Value::Array(a)) => a.as_slice(),
         _ => &[],
     }
 }
-
 
 pub(crate) fn liczba(v: Option<&Value>) -> f64 {
     match v {
@@ -82,10 +80,7 @@ pub(crate) fn style_wartosci(w: &Value) -> Vec<f64> {
 }
 
 pub(crate) fn pole_tekst(v: &Value, klucz: &str) -> String {
-    v.get(klucz)
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned()
+    v.get(klucz).and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
 pub(crate) fn obetnij(s: &str, n: usize) -> String {
@@ -100,11 +95,7 @@ pub(crate) fn zaokraglij_py(x: f64) -> i64 {
     let podloga = x.floor();
     if x - podloga == 0.5 {
         let p = podloga as i64;
-        if p % 2 == 0 {
-            p
-        } else {
-            p + 1
-        }
+        if p % 2 == 0 { p } else { p + 1 }
     } else {
         x.round() as i64
     }
@@ -119,7 +110,6 @@ pub(crate) fn pusty_adres(url: &str) -> bool {
     url.is_empty() || url == "about:blank"
 }
 
-
 /// Węzeł snapshotu (`wezly` w `snapshot`) po `backendNodeId` (klucze w JSON są napisami).
 pub(crate) fn wezel_snapshot<'a>(
     snapy: &'a HashMap<String, Value>,
@@ -128,19 +118,10 @@ pub(crate) fn wezel_snapshot<'a>(
 ) -> Option<&'a Value> {
     let bid = bid?;
     let klucz = bid.to_string();
-    snapy
-        .get(sesja)?
-        .get("wezly")?
-        .as_object()?
-        .get(klucz.as_str())
+    snapy.get(sesja)?.get("wezly")?.as_object()?.get(klucz.as_str())
 }
 
-fn zbierz_ramki(
-    wezel: &Value,
-    sesja: &str,
-    glebokosc: usize,
-    wynik: &mut Vec<Value>,
-) -> Wynik<()> {
+fn zbierz_ramki(wezel: &Value, sesja: &str, glebokosc: usize, wynik: &mut Vec<Value>) -> Wynik<()> {
     let ramka_id = wezel
         .get("frame")
         .and_then(|f| f.get("id"))
@@ -209,13 +190,7 @@ impl Sterownik {
 
     /// `objectId` węzła DOM w odizolowanym świecie jego ramki (`ramka`: frameId dokumentu węzła,
     /// None = główna ramka sesji).
-    pub(crate) fn obiekt(
-        &self,
-        okno: &Okno,
-        sesja: &str,
-        wezel: i64,
-        ramka: Option<&str>,
-    ) -> Wynik<String> {
+    pub(crate) fn obiekt(&self, okno: &Okno, sesja: &str, wezel: i64, ramka: Option<&str>) -> Wynik<String> {
         for _ in 0..2 {
             let ctx = self.swiat(okno, sesja, ramka)?;
             let odp = self.cdp(
@@ -241,11 +216,7 @@ impl Sterownik {
                         dane.swiaty.remove(&(sesja.to_owned(), r.to_owned()));
                     }
                     _ => {
-                        let klucz = dane
-                            .swiaty
-                            .keys()
-                            .find(|(s, _)| s.as_str() == sesja)
-                            .cloned();
+                        let klucz = dane.swiaty.keys().find(|(s, _)| s.as_str() == sesja).cloned();
                         if let Some(klucz) = klucz {
                             dane.swiaty.remove(&klucz);
                         }
@@ -483,10 +454,7 @@ impl Sterownik {
                     liczba_albo_zero(d.get("scrollOffsetY")),
                 ]),
             );
-            dok.insert(
-                "url".to_owned(),
-                Value::String(napis_idx(d.get("documentURL"))),
-            );
+            dok.insert("url".to_owned(), Value::String(napis_idx(d.get("documentURL"))));
             dokumenty.push(Value::Object(dok));
             for (ni, bid_val) in backend.iter().enumerate() {
                 let Some(bid) = bid_val.as_i64() else {
@@ -516,17 +484,9 @@ impl Sterownik {
                 } else {
                     String::new()
                 };
-                let bounds_val = granice
-                    .get(&(ni as i64))
-                    .cloned()
-                    .unwrap_or(Value::Null);
+                let bounds_val = granice.get(&(ni as i64)).cloned().unwrap_or(Value::Null);
                 let style_val = match style.get(&(ni as i64)) {
-                    Some(lista) => Value::Array(
-                        lista
-                            .iter()
-                            .map(|x| Value::String(x.clone()))
-                            .collect(),
-                    ),
+                    Some(lista) => Value::Array(lista.iter().map(|x| Value::String(x.clone())).collect()),
                     None => Value::Null,
                 };
                 let zaw_val = zawartosc
@@ -553,11 +513,7 @@ impl Sterownik {
             })
             .collect();
         for (bid, j) in pary {
-            let idx = if j < 0 {
-                korzenie.len() as i64 + j
-            } else {
-                j
-            };
+            let idx = if j < 0 { korzenie.len() as i64 + j } else { j };
             if idx < 0 || (idx as usize) >= korzenie.len() {
                 continue;
             }
@@ -571,10 +527,7 @@ impl Sterownik {
             if !wezly.contains_key(root_key.as_str()) {
                 continue;
             }
-            if let Some(root) = wezly
-                .get_mut(root_key.as_str())
-                .and_then(Value::as_object_mut)
-            {
+            if let Some(root) = wezly.get_mut(root_key.as_str()).and_then(Value::as_object_mut) {
                 root.insert("rodzic".to_owned(), Value::from(bid));
             }
         }
@@ -639,10 +592,7 @@ impl Sterownik {
                 }
                 let rodzic = pole_tekst(&dokumenty[doc_w as usize], "ramka");
                 let dziecko = pole_tekst(&dokumenty[j as usize], "ramka");
-                if !wynik.contains_key(rodzic.as_str())
-                    || wynik.contains_key(dziecko.as_str())
-                    || !bounds_ok(w)
-                {
+                if !wynik.contains_key(rodzic.as_str()) || wynik.contains_key(dziecko.as_str()) || !bounds_ok(w) {
                     continue;
                 }
                 let Some((px, py)) = wynik.get(rodzic.as_str()).copied() else {
@@ -657,10 +607,7 @@ impl Sterownik {
                 let Some((bx, by, _, _)) = bounds_f64(w) else {
                     continue;
                 };
-                wynik.insert(
-                    dziecko,
-                    (px + bx + st0 + st2 - sx, py + by + st1 + st3 - sy),
-                );
+                wynik.insert(dziecko, (px + bx + st0 + st2 - sx, py + by + st1 + st3 - sy));
             }
         }
         for idx_r in 0..ramki.len() {
@@ -688,10 +635,7 @@ impl Sterownik {
                 if let Some(obj) = ramki[idx_r].as_object_mut() {
                     obj.insert(
                         "wlasciciel".to_owned(),
-                        Value::Array(vec![
-                            Value::String(sesja_rodzica.clone()),
-                            backend_val,
-                        ]),
+                        Value::Array(vec![Value::String(sesja_rodzica.clone()), backend_val]),
                     );
                 }
                 let w = match backend_id {
@@ -743,10 +687,7 @@ impl Sterownik {
                 let Some((bx, by, _, _)) = bounds_f64(w) else {
                     continue;
                 };
-                wynik.insert(
-                    ramka_d0,
-                    (px + bx + st0 + st2 - sx, py + by + st1 + st3 - sy),
-                );
+                wynik.insert(ramka_d0, (px + bx + st0 + st2 - sx, py + by + st1 + st3 - sy));
                 break;
             }
         }
@@ -784,10 +725,7 @@ impl Sterownik {
         let przodkowie = Value::Array(vec![Value::Object(p)]);
         let mut atrybuty = Map::new();
         atrybuty.insert("tag".to_owned(), Value::String("input".to_owned()));
-        atrybuty.insert(
-            "text-input-type".to_owned(),
-            Value::String("url".to_owned()),
-        );
+        atrybuty.insert("text-input-type".to_owned(), Value::String("url".to_owned()));
         let mut wynik = Map::new();
         wynik.insert("rola".to_owned(), Value::String("entry".to_owned()));
         wynik.insert("nazwa".to_owned(), Value::String(PASEK.to_owned()));

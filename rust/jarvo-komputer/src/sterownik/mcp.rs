@@ -39,10 +39,7 @@ impl Sterownik {
 
     fn blad_odpowiedz(&self, e: Blad) -> Value {
         if e.kod == "cdp" {
-            let wewn = e
-                .tekst
-                .strip_prefix("przeglądarka: ")
-                .unwrap_or(e.tekst.as_str());
+            let wewn = e.tekst.strip_prefix("przeglądarka: ").unwrap_or(e.tekst.as_str());
             let zamaskowany = self.bez_hasla(wewn);
             let obciety = przyciety(&zamaskowany, 200);
             return blad("cdp", format!("przeglądarka: {obciety}"), e.dane);
@@ -86,18 +83,11 @@ impl Sterownik {
                 if sprawdz_cudze {
                     if let Some(nr) = args.get("window_id").and_then(jako_nr) {
                         if self.okno(nr).is_some() && !self.nalezy(nr, wl) {
-                            return Ok(blad(
-                                "cudze_okno",
-                                CUDZE_OKNO,
-                                json!({"next_step": "fresh_state"}),
-                            ));
+                            return Ok(blad("cudze_okno", CUDZE_OKNO, json!({"next_step": "fresh_state"})));
                         }
                     }
                 }
-                let okno = args
-                    .get("window_id")
-                    .and_then(jako_nr)
-                    .and_then(|nr| self.okno(nr));
+                let okno = args.get("window_id").and_then(jako_nr).and_then(|nr| self.okno(nr));
                 if let Some(okno) = okno {
                     if DZIALANIA_AGENTA.contains(&nazwa) || nazwa == "bring_to_front" {
                         let mut stan = self.stan();
@@ -198,10 +188,7 @@ impl Sterownik {
             };
             let szer = round_py(sz);
             let wys = round_py(wy);
-            return Ok(wynik(
-                format!("{szer}x{wys}"),
-                json!({"width": szer, "height": wys}),
-            ));
+            return Ok(wynik(format!("{szer}x{wys}"), json!({"width": szer, "height": wys})));
         }
         if nazwa == "set_config" {
             for k in ["capture_scope", "capture_mode", "max_image_dimension"] {
@@ -280,10 +267,7 @@ impl Sterownik {
             Some("ping") => json!({}),
             Some("tools/list") => {
                 let mut wynik = Map::new();
-                wynik.insert(
-                    "tools".to_owned(),
-                    Value::Array((*super::narzedzia::NARZEDZIA).clone()),
-                );
+                wynik.insert("tools".to_owned(), Value::Array((*super::narzedzia::NARZEDZIA).clone()));
                 Value::Object(wynik)
             }
             Some("tools/call") => {

@@ -71,12 +71,7 @@ fn narzedzie(nazwa: &str, opis: &str, wejscie: Value, mozliwosci: Option<&[&str]
     if let Some(mozliwosci) = mozliwosci {
         mapa.insert(
             "capabilities".to_owned(),
-            Value::Array(
-                mozliwosci
-                    .iter()
-                    .map(|m| Value::String((*m).to_owned()))
-                    .collect(),
-            ),
+            Value::Array(mozliwosci.iter().map(|m| Value::String((*m).to_owned())).collect()),
         );
     }
     Value::Object(mapa)
@@ -108,10 +103,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
         "stop_on".to_owned(),
         json!({"type": "string", "enum": ["error", "refusal"]}),
     );
-    run_steps_wlasnosci.insert(
-        "observe".to_owned(),
-        json!({"type": ["boolean", "object"]}),
-    );
+    run_steps_wlasnosci.insert("observe".to_owned(), json!({"type": ["boolean", "object"]}));
     run_steps_wlasnosci.insert("pid".to_owned(), int());
     run_steps_wlasnosci.insert("window_id".to_owned(), int());
     run_steps_wlasnosci.insert("snapshot_id".to_owned(), tekst());
@@ -133,11 +125,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
         narzedzie(
             "list_windows",
             "Okna (karty) przeglądarki Jarva.",
-            schemat(vec![
-                ("on_screen_only", bool_()),
-                ("pid", int()),
-                ("session", tekst()),
-            ]),
+            schemat(vec![("on_screen_only", bool_()), ("pid", int()), ("session", tekst())]),
             None,
         ),
         narzedzie(
@@ -199,11 +187,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
         narzedzie(
             "set_agent_cursor_enabled",
             "Kursor agenta (bez znaczenia w przeglądarce).",
-            schemat(vec![
-                ("enabled", bool_()),
-                ("cursor_id", tekst()),
-                ("session", tekst()),
-            ]),
+            schemat(vec![("enabled", bool_()), ("cursor_id", tekst()), ("session", tekst())]),
             None,
         ),
         narzedzie(
@@ -216,10 +200,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
             "click",
             "Klik elementem albo w punkt.",
             schemat_cel(vec![
-                (
-                    "button",
-                    json!({"type": "string", "enum": ["left", "right", "middle"]}),
-                ),
+                ("button", json!({"type": "string", "enum": ["left", "right", "middle"]})),
                 ("count", int()),
                 ("modifier", mody()),
             ]),

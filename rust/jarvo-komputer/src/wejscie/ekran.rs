@@ -50,10 +50,7 @@ pub(crate) struct EkranNatywny {
 }
 
 impl EkranNatywny {
-    pub(crate) fn nowy(
-        sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>,
-        plik_pauzy: PathBuf,
-    ) -> Self {
+    pub(crate) fn nowy(sterownik: Arc<Mutex<Option<Arc<Sterownik>>>>, plik_pauzy: PathBuf) -> Self {
         let pauza = Self::wczytaj(&plik_pauzy);
         Self {
             dostepnosc: DostepnoscNatywna::nowa(sterownik),
@@ -80,10 +77,7 @@ impl EkranNatywny {
             m.insert("kto".to_owned(), Value::String("wlasciciel".to_owned()));
             m.insert(
                 "od".to_owned(),
-                Value::String(przyciety(
-                    jarvo_rdzen::system::py_strip(&tresc),
-                    40,
-                )),
+                Value::String(przyciety(jarvo_rdzen::system::py_strip(&tresc), 40)),
             );
             m.insert("powod".to_owned(), Value::String(String::new()));
             return Some(m);
@@ -176,11 +170,7 @@ impl EkranNatywny {
             stan.insert("kto".to_owned(), Value::String(kto.to_owned()));
             stan.insert("od".to_owned(), Value::String(format_iso_utc_now()));
             stan.insert("powod".to_owned(), Value::String(czysty_powod(powod)));
-            if let Some(parent) = self
-                .plik_pauzy
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-            {
+            if let Some(parent) = self.plik_pauzy.parent().filter(|p| !p.as_os_str().is_empty()) {
                 std::fs::create_dir_all(parent)?;
             }
             let nazwa = {
@@ -193,8 +183,7 @@ impl EkranNatywny {
                 n
             };
             let tmp = self.plik_pauzy.with_file_name(nazwa);
-            let json =
-                jarvo_rdzen::fundament::json::dumps(&Value::Object(stan.clone()), false, false, None);
+            let json = jarvo_rdzen::fundament::json::dumps(&Value::Object(stan.clone()), false, false, None);
             let tekst = if cfg!(windows) {
                 format!("{json}\r\n")
             } else {
@@ -232,12 +221,7 @@ impl EkranNatywny {
 
     /// Sesja patrzy na stronę albo ją zmienia. `None`: wolno, ekran jest odtąd jej.
     #[allow(dead_code)]
-    pub(crate) fn zajmij(
-        &self,
-        klucz: &KluczEkranu,
-        opis: &str,
-        widok: bool,
-    ) -> Option<WynikZajecia> {
+    pub(crate) fn zajmij(&self, klucz: &KluczEkranu, opis: &str, widok: bool) -> Option<WynikZajecia> {
         let teraz = czas();
         let pauza = self.wstrzymane();
         let mut stan = zamek(&self.stan_sesji);
@@ -263,10 +247,7 @@ impl EkranNatywny {
             Some(i) => czekajace[..i].to_vec(),
             None => czekajace.clone(),
         };
-        let inna = trzyma
-            && z.as_ref()
-                .map(|(k, _, _)| k != klucz)
-                .unwrap_or(false);
+        let inna = trzyma && z.as_ref().map(|(k, _, _)| k != klucz).unwrap_or(false);
         if inna || (!trzyma && !przed.is_empty()) {
             let (przez, temu, za) = if trzyma {
                 let (_, t, opis_z) = z.as_ref().unwrap();
@@ -275,11 +256,7 @@ impl EkranNatywny {
                 (opis_z.clone(), temu, za)
             } else {
                 let termin = stan.kolejka.get(&przed[0]).copied().unwrap_or(teraz);
-                (
-                    "sesja Jarva przed Tobą w kolejce".to_owned(),
-                    0.0,
-                    Some(termin - teraz),
-                )
+                ("sesja Jarva przed Tobą w kolejce".to_owned(), 0.0, Some(termin - teraz))
             };
             if stan.kolejka.contains_key(klucz) || stan.kolejka.len() < MAKS_KOLEJKA {
                 let biezacy = stan.kolejka.get(klucz).copied().unwrap_or(0.0);
@@ -315,11 +292,7 @@ impl EkranNatywny {
             stan.stracili.shift_remove(klucz);
             None
         } else {
-            stan
-                .stracili
-                .get(klucz)
-                .cloned()
-                .map(WynikZajecia::Zmieniony)
+            stan.stracili.get(klucz).cloned().map(WynikZajecia::Zmieniony)
         }
     }
 
@@ -328,12 +301,7 @@ impl EkranNatywny {
         let teraz = czas();
         let mut stan = zamek(&self.stan_sesji);
         stan.kolejka.shift_remove(klucz);
-        if stan
-            .zajete
-            .as_ref()
-            .map(|(k, _, _)| k == klucz)
-            .unwrap_or(false)
-        {
+        if stan.zajete.as_ref().map(|(k, _, _)| k == klucz).unwrap_or(false) {
             stan.zajete = None;
             let limit = teraz + KOLEJKA_S;
             for (_, termin) in stan.kolejka.iter_mut() {

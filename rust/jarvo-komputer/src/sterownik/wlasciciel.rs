@@ -7,19 +7,11 @@ use super::mysz::ma_dialog;
 use super::podglad::podziel_url;
 
 fn max_py(a: f64, b: f64) -> f64 {
-    if b > a {
-        b
-    } else {
-        a
-    }
+    if b > a { b } else { a }
 }
 
 fn min_py(a: f64, b: f64) -> f64 {
-    if b < a {
-        b
-    } else {
-        a
-    }
+    if b < a { b } else { a }
 }
 
 fn int_ze_stringa(s: &str) -> Option<i128> {
@@ -219,7 +211,7 @@ impl Sterownik {
                 return Err(Blad::nowy(
                     "plik",
                     "strona nie czeka na wybór pliku (kliknij najpierw pole pliku)",
-                ))
+                ));
             }
         };
         let ma_wezel = wybor.get("wezel").map(prawda).unwrap_or(false);
@@ -242,7 +234,7 @@ impl Sterownik {
                         "pliki: lista od 1 do {MAKS_PLIKOW} nazw z katalogu {}",
                         self.wysylane.display()
                     ),
-                ))
+                ));
             }
         };
         if wybor.get("tryb").and_then(Value::as_str) != Some("selectMultiple") && nazwy.len() > 1 {
@@ -257,16 +249,13 @@ impl Sterownik {
                 Ok(p) => p,
                 Err(_) => return Err(blad_pliku(&nazwa, &self.wysylane)),
             };
-            if !p.parents().any(|a| a == baza.as_path()) || !p.is_file() {
+            if !p.starts_with(&baza) || !p.is_file() {
                 return Err(blad_pliku(&nazwa, &self.wysylane));
             }
             sciezki.push(p.to_string_lossy().into_owned());
         }
         let backend = wybor.get("wezel").cloned().unwrap_or(Value::Null);
-        let sesja_wyboru = wybor
-            .get("sesja")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty());
+        let sesja_wyboru = wybor.get("sesja").and_then(Value::as_str).filter(|s| !s.is_empty());
         let sesja = sesja_wyboru.unwrap_or(okno.sesja.as_str());
         self.cdp(
             sesja,
@@ -286,10 +275,7 @@ impl Sterownik {
         let typ = tekst_lub_pusty(z.get("typ"));
         let wynik = (|| -> Wynik<Value> {
             if typ == "okno" {
-                let okno = z
-                    .get("okno")
-                    .and_then(nr_okna_z_value)
-                    .and_then(|nr| self.okno(nr));
+                let okno = z.get("okno").and_then(nr_okna_z_value).and_then(|nr| self.okno(nr));
                 let Some(okno) = okno else {
                     return Ok(json!({"ok": false, "blad": "nie ma takiej karty"}));
                 };
@@ -356,10 +342,7 @@ impl Sterownik {
             }
             if typ == "wstecz" || typ == "dalej" {
                 let h = self.cdp(&okno.sesja, "Page.getNavigationHistory", json!({}))?;
-                let biezacy: i128 = h
-                    .get("currentIndex")
-                    .map(|v| int_pythona(v).unwrap_or(0))
-                    .unwrap_or(0);
+                let biezacy: i128 = h.get("currentIndex").map(|v| int_pythona(v).unwrap_or(0)).unwrap_or(0);
                 let i: i128 = biezacy + if typ == "wstecz" { -1 } else { 1 };
                 let wpisy = h
                     .get("entries")
@@ -370,15 +353,8 @@ impl Sterownik {
                 if i < 0 || i >= wpisy.len() as i128 {
                     return Ok(json!({"ok": false, "blad": "nie ma dokąd przejść"}));
                 }
-                let entry_id = wpisy[i as usize]
-                    .get("id")
-                    .cloned()
-                    .unwrap_or(Value::Null);
-                self.cdp(
-                    &okno.sesja,
-                    "Page.navigateToHistoryEntry",
-                    json!({"entryId": entry_id}),
-                )?;
+                let entry_id = wpisy[i as usize].get("id").cloned().unwrap_or(Value::Null);
+                self.cdp(&okno.sesja, "Page.navigateToHistoryEntry", json!({"entryId": entry_id}))?;
                 return Ok(json!({"ok": true}));
             }
             if typ == "odswiez" {
@@ -403,10 +379,7 @@ impl Sterownik {
                     self.mysz(&okno, x, y, &przycisk, ile, mody, None)?;
                 } else {
                     let zdarzenie = tekst_lub(z.get("zdarzenie"), "mouseMoved");
-                    if !matches!(
-                        zdarzenie.as_str(),
-                        "mouseMoved" | "mousePressed" | "mouseReleased"
-                    ) {
+                    if !matches!(zdarzenie.as_str(), "mouseMoved" | "mousePressed" | "mouseReleased") {
                         return Ok(json!({
                             "ok": false,
                             "blad": "zdarzenie: mouseMoved, mousePressed albo mouseReleased"
@@ -418,42 +391,25 @@ impl Sterownik {
                         "middle" => 4,
                         _ => 1,
                     };
-                    let wcisniety = z.get("wcisniety").map(prawda).unwrap_or(false)
-                        || zdarzenie == "mousePressed";
+                    let wcisniety = z.get("wcisniety").map(prawda).unwrap_or(false) || zdarzenie == "mousePressed";
                     let mut params = Map::new();
                     params.insert("type".to_owned(), Value::String(zdarzenie.clone()));
                     params.insert("x".to_owned(), json!(x));
                     params.insert("y".to_owned(), json!(y));
                     params.insert("modifiers".to_owned(), json!(mody));
-                    params.insert(
-                        "buttons".to_owned(),
-                        json!(if wcisniety { maska } else { 0 }),
-                    );
+                    params.insert("buttons".to_owned(), json!(if wcisniety { maska } else { 0 }));
                     if zdarzenie != "mouseMoved" {
                         params.insert("button".to_owned(), Value::String(przycisk.clone()));
                         params.insert("clickCount".to_owned(), json!(1));
                     }
-                    self.wejscie(
-                        &okno,
-                        "Input.dispatchMouseEvent",
-                        Value::Object(params),
-                        None,
-                    )?;
+                    self.wejscie(&okno, "Input.dispatchMouseEvent", Value::Object(params), None)?;
                 }
                 return Ok(json!({"ok": true}));
             }
             if typ == "kolko" {
                 let (x, y) = self.punkt_wlasciciela(&okno, z)?;
-                let dx_val = z
-                    .get("dx")
-                    .filter(|v| prawda(v))
-                    .cloned()
-                    .unwrap_or_else(|| json!(0));
-                let dy_val = z
-                    .get("dy")
-                    .filter(|v| prawda(v))
-                    .cloned()
-                    .unwrap_or_else(|| json!(0));
+                let dx_val = z.get("dx").filter(|v| prawda(v)).cloned().unwrap_or_else(|| json!(0));
+                let dy_val = z.get("dy").filter(|v| prawda(v)).cloned().unwrap_or_else(|| json!(0));
                 let (dx, dy) = match (float_json(&dx_val), float_json(&dy_val)) {
                     (Ok(dx), Ok(dy)) => (dx, dy),
                     _ => return Ok(json!({"ok": false, "blad": "dx i dy w pikselach"})),
@@ -481,8 +437,7 @@ impl Sterownik {
                 return Ok(json!({"ok": true}));
             }
             if typ == "tekst" {
-                let tekst =
-                    przyciety(&tekst_lub_pusty(z.get("tekst")), MAKS_TEKST_WLASCICIELA);
+                let tekst = przyciety(&tekst_lub_pusty(z.get("tekst")), MAKS_TEKST_WLASCICIELA);
                 if !tekst.is_empty() {
                     self.wejscie(&okno, "Input.insertText", json!({"text": &tekst}), None)?;
                 }

@@ -5,9 +5,7 @@ use std::time::Instant;
 use jarvo_rdzen::fundament::json::dumps;
 use serde_json::{Map, Value};
 
-use super::ekran::{
-    klucz_kontekstu, rozmowa_sesji, wartosc_sesji, zapewnij_grupe, Env,
-};
+use super::ekran::{Env, klucz_kontekstu, rozmowa_sesji, wartosc_sesji, zapewnij_grupe};
 use super::kanal;
 use super::klient;
 use super::sciezki;
@@ -73,17 +71,9 @@ pub(crate) fn obsluz(
         return match strona::strona(&akcja, args, c.as_ref(), env) {
             Ok(s) => Ok(s),
             Err(BladW::Klient(e)) => {
-                let powod = if !c.zyje() {
-                    c.powod_konca()
-                } else {
-                    String::new()
-                };
+                let powod = if !c.zyje() { c.powod_konca() } else { String::new() };
                 klient::porzuc(&klucz, &c);
-                let powod = if powod.is_empty() {
-                    WYLACZONY.to_owned()
-                } else {
-                    powod
-                };
+                let powod = if powod.is_empty() { WYLACZONY.to_owned() } else { powod };
                 Ok(format!("BŁĄD komputer: {e}. {powod}"))
             }
             Err(e) => Err(e),
@@ -97,9 +87,7 @@ pub(crate) fn obsluz(
             Value::String(rozmowa_sesji(wartosc_sesji(kontekst))),
         );
         let mut odp = kanal::ster(&Value::Object(pytanie.clone()), 5.0, env)?;
-        let root_ok = env
-            .get("JARVO_ROOT")
-            .is_some_and(|r| !r.is_empty());
+        let root_ok = env.get("JARVO_ROOT").is_some_and(|r| !r.is_empty());
         if !odp.get("ok").is_some_and(prawda) && root_ok {
             let powod = kanal::obudz(env);
             odp = if powod.is_empty() {
@@ -128,19 +116,14 @@ pub(crate) fn obsluz(
             mapa.insert("ok".to_owned(), Value::Bool(true));
             mapa.insert(
                 "wpisy".to_owned(),
-                odp.get("wpisy")
-                    .cloned()
-                    .unwrap_or_else(|| Value::Array(Vec::new())),
+                odp.get("wpisy").cloned().unwrap_or_else(|| Value::Array(Vec::new())),
             );
             Value::Object(mapa)
         } else {
             odp
         }
     } else if akcja == "oddaj" {
-        let prosba = skroc_znaki(
-            &split_join(&tekst_or_pusty(args.get("prosba"))),
-            MAKS_PROSBA,
-        );
+        let prosba = skroc_znaki(&split_join(&tekst_or_pusty(args.get("prosba"))), MAKS_PROSBA);
         if prosba.chars().count() < 8 {
             let mut mapa = Map::new();
             mapa.insert("ok".to_owned(), Value::Bool(false));
@@ -216,10 +199,7 @@ pub(crate) fn stan_odp(odp: &Value) -> Map<String, Value> {
         "wstrzymane".to_owned(),
         Value::Bool(m.get("wstrzymane").is_some_and(prawda)),
     );
-    wynik.insert(
-        "sesje".to_owned(),
-        m.get("sesje").cloned().unwrap_or(Value::Null),
-    );
+    wynik.insert("sesje".to_owned(), m.get("sesje").cloned().unwrap_or(Value::Null));
     wynik.insert("drzewo_dostepnosci".to_owned(), Value::Bool(drzewo));
     if m.get("platnosci_na_polecenie").is_some_and(prawda) {
         wynik.insert("platnosci_na_polecenie".to_owned(), Value::Bool(true));
@@ -274,12 +254,7 @@ pub(crate) fn poczta_zamiast_telefonu(
         Some(Value::String(s)) => s.as_str(),
         _ => "",
     };
-    if !session_id.is_some_and(prawda)
-        || !matches!(
-            tool,
-            "mcp__phone__ping" | "mcp__phone__act" | "computer_use"
-        )
-    {
+    if !session_id.is_some_and(prawda) || !matches!(tool, "mcp__phone__ping" | "mcp__phone__act" | "computer_use") {
         return Value::Null;
     }
     if tool.ends_with("__act") {
@@ -304,12 +279,7 @@ pub(crate) fn poczta_zamiast_telefonu(
     }
     let klucz = tekst_py(session_id);
     let poczta = match klient::znajdz(&klucz) {
-        Some(c) => c
-            .dane
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .poczta_3ds
-            .clone(),
+        Some(c) => c.dane.lock().unwrap_or_else(|e| e.into_inner()).poczta_3ds.clone(),
         None => None,
     };
     let Some((gmail, bank, termin)) = poczta else {

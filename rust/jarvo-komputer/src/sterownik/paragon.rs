@@ -52,9 +52,7 @@ fn str_wartosci(v: Option<&Value>) -> String {
 
 pub(crate) fn ma_stan_elementu(el: &Value, stan: &str) -> bool {
     match el.get("states") {
-        Some(Value::Array(a)) => a
-            .iter()
-            .any(|s| matches!(s, Value::String(t) if t == stan)),
+        Some(Value::Array(a)) => a.iter().any(|s| matches!(s, Value::String(t) if t == stan)),
         Some(Value::String(s)) => s.contains(stan),
         _ => false,
     }
@@ -69,9 +67,7 @@ fn stany_wartosc(el: &Value) -> Value {
 
 fn czy_offscreen(states: &Value) -> bool {
     match states {
-        Value::Array(a) => a
-            .iter()
-            .any(|s| matches!(s, Value::String(t) if t == "offscreen")),
+        Value::Array(a) => a.iter().any(|s| matches!(s, Value::String(t) if t == "offscreen")),
         Value::String(s) => s.contains("offscreen"),
         _ => false,
     }
@@ -92,10 +88,7 @@ pub(crate) fn klucz(el: &Value, po_nr: &HashMap<i64, &Value>) -> KluczParagonu {
         let Some(a) = po_nr.get(&p).copied() else {
             break;
         };
-        przodkowie.push((
-            tekst_pola(a, "role"),
-            przyciety(&tekst_pola(a, "label"), 60),
-        ));
+        przodkowie.push((tekst_pola(a, "role"), przyciety(&tekst_pola(a, "label"), 60)));
         p_opt = a.get("parent_index").filter(|v| !v.is_null());
     }
     let mut stany: Vec<String> = Vec::new();
@@ -200,12 +193,7 @@ fn klucze_do_value(klucze: &IndexMap<KluczParagonu, usize>) -> Value {
     Value::Array(
         klucze
             .iter()
-            .map(|(k, c)| {
-                Value::Array(vec![
-                    klucz_do_value(k),
-                    Value::from(*c as u64),
-                ])
-            })
+            .map(|(k, c)| Value::Array(vec![klucz_do_value(k), Value::from(*c as u64)]))
             .collect(),
     )
 }
@@ -214,9 +202,7 @@ fn wiersze_do_value(wiersze: &IndexMap<KluczParagonu, Value>) -> Value {
     Value::Array(
         wiersze
             .iter()
-            .map(|(k, states)| {
-                Value::Array(vec![klucz_do_value(k), states.clone()])
-            })
+            .map(|(k, states)| Value::Array(vec![klucz_do_value(k), states.clone()]))
             .collect(),
     )
 }
@@ -248,10 +234,7 @@ fn stan_fokus(st: &Value) -> Option<KluczParagonu> {
 }
 
 fn stan_url(st: &Value) -> String {
-    st.get("url")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned()
+    st.get("url").and_then(Value::as_str).unwrap_or("").to_owned()
 }
 
 fn stan_przewiniecie(st: &Value) -> Vec<f64> {
@@ -312,9 +295,7 @@ pub(crate) fn stan_z(okno: &Okno, info: &Value) -> Value {
     for el in elementy.iter().skip(1) {
         let k = klucz(el, &po_nr);
         *klucze.entry(k.clone()).or_insert(0) += 1;
-        wiersze
-            .entry(k.clone())
-            .or_insert_with(|| stany_wartosc(el));
+        wiersze.entry(k.clone()).or_insert_with(|| stany_wartosc(el));
         if ma_stan_elementu(el, "focused") {
             fokus = Some(k);
         }
@@ -329,10 +310,7 @@ pub(crate) fn stan_z(okno: &Okno, info: &Value) -> Value {
     out.insert("wiersze".to_owned(), wiersze_do_value(&wiersze));
     out.insert(
         "fokus".to_owned(),
-        fokus
-            .as_ref()
-            .map(klucz_do_value)
-            .unwrap_or(Value::Null),
+        fokus.as_ref().map(klucz_do_value).unwrap_or(Value::Null),
     );
     out.insert("url".to_owned(), Value::String(url));
     out.insert("przewiniecie".to_owned(), przew);
@@ -382,13 +360,7 @@ impl Sterownik {
 
     /// Świeży stan okna (drzewo bez zrzutu); None, gdy strony nie da się odczytać.
     pub(crate) fn ustal_stan(&self, okno: &Okno) -> Option<Value> {
-        let ma_dialog = {
-            okno.stan()
-                .dialog
-                .as_ref()
-                .map(prawda)
-                .unwrap_or(false)
-        };
+        let ma_dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
         if ma_dialog {
             return None;
         }
@@ -413,13 +385,7 @@ impl Sterownik {
             przed.insert("czas".to_owned(), json!(teraz));
             d.przed = Value::Object(przed);
         }
-        let ma_dialog = {
-            okno.stan()
-                .dialog
-                .as_ref()
-                .map(prawda)
-                .unwrap_or(false)
-        };
+        let ma_dialog = { okno.stan().dialog.as_ref().map(prawda).unwrap_or(false) };
         if ma_dialog {
             return;
         }
@@ -429,10 +395,7 @@ impl Sterownik {
             match d.stan.as_ref() {
                 None | Some(Value::Null) => true,
                 Some(st) => {
-                    let czas_stanu = st
-                        .get("czas")
-                        .and_then(Value::as_f64)
-                        .unwrap_or(f64::NEG_INFINITY);
+                    let czas_stanu = st.get("czas").and_then(Value::as_f64).unwrap_or(f64::NEG_INFINITY);
                     let url_stanu = st.get("url").and_then(Value::as_str);
                     czas() - czas_stanu > STAN_WAZNY || url_stanu != Some(d.url.as_str())
                 }
@@ -502,40 +465,23 @@ impl Sterownik {
         let nowy_url = stan_url(&nowy);
         let mut czesci: Vec<String> = Vec::new();
         if nowy_url != stary_url {
-            let po = nowy_url
-                .split_once("://")
-                .map(|(_, r)| r)
-                .unwrap_or(nowy_url.as_str());
+            let po = nowy_url.split_once("://").map(|(_, r)| r).unwrap_or(nowy_url.as_str());
             let bez = self.bez_hasla(po);
             czesci.push(przyciety(&format!("adres: {}", bez), 160));
         }
         let nowe_p = stan_przewiniecie(&nowy);
         let stare_p = stan_przewiniecie(&stary);
-        if nowe_p
-            .iter()
-            .zip(stare_p.iter())
-            .any(|(a, b)| (*a - *b).abs() >= 1.0)
-        {
+        if nowe_p.iter().zip(stare_p.iter()).any(|(a, b)| (*a - *b).abs() >= 1.0) {
             let y_stare = stare_p.get(1).copied().unwrap_or(0.0);
             let y_nowe = nowe_p.get(1).copied().unwrap_or(0.0);
-            czesci.push(format!(
-                "przewinięcie: y {}→{}",
-                round_py(y_stare),
-                round_py(y_nowe)
-            ));
+            czesci.push(format!("przewinięcie: y {}→{}", round_py(y_stare), round_py(y_nowe)));
         }
         let stary_fokus = stan_fokus(&stary);
         let nowy_fokus = stan_fokus(&nowy);
         if let Some(nf) = nowy_fokus.as_ref() {
-            if Some(nf) != stary_fokus.as_ref()
-                && EDYTOWALNE.iter().any(|x| *x == nf.rola.as_str())
-            {
+            if Some(nf) != stary_fokus.as_ref() && EDYTOWALNE.iter().any(|x| *x == nf.rola.as_str()) {
                 let bez = self.bez_hasla(&nf.napis);
-                czesci.push(format!(
-                    "fokus: {} „{}”",
-                    nf.rola,
-                    przyciety(&bez, 60)
-                ));
+                czesci.push(format!("fokus: {} „{}”", nf.rola, przyciety(&bez, 60)));
             }
         }
         let okna_teraz = {
@@ -581,19 +527,10 @@ impl Sterownik {
             }
         };
         let mut nowe_vec: Vec<KluczParagonu> = dodane.keys().cloned().collect();
-        nowe_vec.sort_by_key(|k| {
-            nowy_wiersze
-                .get(k)
-                .map(czy_offscreen)
-                .unwrap_or(false)
-        });
+        nowe_vec.sort_by_key(|k| nowy_wiersze.get(k).map(czy_offscreen).unwrap_or(false));
         czesci.insert(0, format!("zmiana +{} -{}", a, r));
         if !nowe_vec.is_empty() {
-            let pierwsze: Vec<String> = nowe_vec
-                .iter()
-                .take(PARAGON_WIERSZE)
-                .map(|k| opis(k))
-                .collect();
+            let pierwsze: Vec<String> = nowe_vec.iter().take(PARAGON_WIERSZE).map(|k| opis(k)).collect();
             let mut linia = format!("nowe: {}", pierwsze.join(", "));
             if nowe_vec.len() > PARAGON_WIERSZE {
                 linia.push_str(&format!(" (+{})", nowe_vec.len() - PARAGON_WIERSZE));
@@ -601,32 +538,19 @@ impl Sterownik {
             czesci.push(linia);
         }
         if !usuniete.is_empty() {
-            let pierwsze: Vec<String> = usuniete
-                .keys()
-                .take(3)
-                .map(|k| opis(k))
-                .collect();
+            let pierwsze: Vec<String> = usuniete.keys().take(3).map(|k| opis(k)).collect();
             let mut linia = format!("zniknęło: {}", pierwsze.join(", "));
             if usuniete.len() > 3 {
                 linia.push_str(&format!(" (+{})", usuniete.len() - 3));
             }
             czesci.push(linia);
         }
-        (
-            "confirmed".to_owned(),
-            format!("{}; {}", tekst, czesci.join("; ")),
-        )
+        ("confirmed".to_owned(), format!("{}; {}", tekst, czesci.join("; ")))
     }
 
     /// Wynik działania: czekanie na uspokojenie strony (`uspokoj`) i paragon (`paragon`) z `effect`. Okno
     /// JavaScript (zdarzenie chwilę po kliknięciu) to efekt potwierdzony; wybór pliku robi właściciel.
-    pub(crate) fn po_dzialaniu(
-        &self,
-        okno: &Okno,
-        tekst: &str,
-        delivery: &str,
-        sc: Value,
-    ) -> Wynik<Value> {
+    pub(crate) fn po_dzialaniu(&self, okno: &Okno, tekst: &str, delivery: &str, sc: Value) -> Wynik<Value> {
         self.uspokoj(okno);
         let (ma_wybor, ma_dialog) = {
             let d = okno.stan();
@@ -649,10 +573,7 @@ impl Sterownik {
             sc_map.insert("next_step".to_owned(), Value::String("ask_owner".to_owned()));
             sc_map.insert("message".to_owned(), Value::String(komunikat.to_owned()));
             let mut root = Map::new();
-            root.insert(
-                "content".to_owned(),
-                json!([{"type": "text", "text": komunikat}]),
-            );
+            root.insert("content".to_owned(), json!([{"type": "text", "text": komunikat}]));
             root.insert("isError".to_owned(), Value::Bool(true));
             root.insert("structuredContent".to_owned(), Value::Object(sc_map));
             return Ok(Value::Object(root));
@@ -675,10 +596,7 @@ impl Sterownik {
                 let mut d = okno.stan();
                 d.stan = None;
             }
-            let tekst_wyn = format!(
-                "{}; strona otworzyła okno JavaScript (zrób get_window_state)",
-                tekst
-            );
+            let tekst_wyn = format!("{}; strona otworzyła okno JavaScript (zrób get_window_state)", tekst);
             let tekst_m = self.bez_hasla(&tekst_wyn);
             return Ok(mapa_wyniku(&tekst_m, delivery, "confirmed", &sc_map));
         }

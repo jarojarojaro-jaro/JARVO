@@ -222,11 +222,7 @@ pub(crate) fn int_python(v: &Value) -> Option<i64> {
             } else if let Some(u) = n.as_u64() {
                 i64::try_from(u).ok()
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    Some(f.trunc() as i64)
-                } else {
-                    None
-                }
+                if f.is_finite() { Some(f.trunc() as i64) } else { None }
             } else {
                 None
             }
@@ -256,9 +252,7 @@ pub(crate) fn rowne_py(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Null, Value::Null) => true,
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| rowne_py(p, q))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| rowne_py(p, q)),
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| rowne_py(v, w)))
         }
@@ -271,9 +265,7 @@ pub(crate) fn rowne_py(a: &Value, b: &Value) -> bool {
 
 pub(crate) fn zawiera_wartosc(v: &Value, szukane: &str) -> bool {
     match v {
-        Value::Array(a) => a
-            .iter()
-            .any(|x| rowne_py(x, &Value::String(szukane.to_owned()))),
+        Value::Array(a) => a.iter().any(|x| rowne_py(x, &Value::String(szukane.to_owned()))),
         Value::String(s) => s.contains(szukane),
         Value::Object(m) => m.contains_key(szukane),
         _ => false,
@@ -284,11 +276,7 @@ pub(crate) fn indeks_py(len: usize, idx: i64) -> Option<usize> {
     let n = len as i128;
     let i = idx as i128;
     let j = if i < 0 { n + i } else { i };
-    if j >= 0 && j < n {
-        Some(j as usize)
-    } else {
-        None
-    }
+    if j >= 0 && j < n { Some(j as usize) } else { None }
 }
 
 pub(crate) fn zakres_py(len: usize, start: i64, stop: Option<i64>) -> (usize, usize) {
@@ -323,8 +311,7 @@ pub(crate) fn po_ostatnim(s: &str) -> &str {
 
 pub(crate) fn nazwa_bledu_io(e: &io::Error) -> &'static str {
     use io::ErrorKind::{
-        AlreadyExists, BrokenPipe, ConnectionRefused, ConnectionReset, NotFound, PermissionDenied, TimedOut,
-        WouldBlock,
+        AlreadyExists, BrokenPipe, ConnectionRefused, ConnectionReset, NotFound, PermissionDenied, TimedOut, WouldBlock,
     };
     match e.kind() {
         NotFound => return "FileNotFoundError",
@@ -408,10 +395,7 @@ pub(crate) fn dalej_tekst(v: Option<&Value>) -> Option<&'static str> {
     let Value::String(klucz) = v? else {
         return None;
     };
-    DALEJ
-        .iter()
-        .find(|p| p.0 == klucz.as_str())
-        .map(|p| p.1)
+    DALEJ.iter().find(|p| p.0 == klucz.as_str()).map(|p| p.1)
 }
 
 pub(crate) fn tekst_wyniku(wynik: &Value) -> String {
@@ -533,10 +517,7 @@ pub(crate) fn krok_schemat() -> Value {
             r#"{"text": "Wyniki", "timeout_ms": 10000} (także "gone": true albo "url")"#,
         ),
         ("fill_card", r#"{"card": "solcard"}: karta z sejfu w polach karty"#),
-        (
-            "fill_password",
-            r#"{"login": "jan@x.pl"}: hasło konta z sejfu"#,
-        ),
+        ("fill_password", r#"{"login": "jan@x.pl"}: hasło konta z sejfu"#),
     ];
     for (nazwa, opis) in wpisy {
         let mut pole = Map::new();
@@ -665,17 +646,11 @@ krokach chcesz czytać stronę albo działać dalej numerami.",
     );
     properties.insert(
         "tekst".to_owned(),
-        pole_typ(
-            "string",
-            "Dla akcja=czekaj: tekst, na który czekasz na stronie.",
-        ),
+        pole_typ("string", "Dla akcja=czekaj: tekst, na który czekasz na stronie."),
     );
     properties.insert(
         "zniknie".to_owned(),
-        pole_typ(
-            "boolean",
-            "Dla akcja=czekaj z tekstem: czekaj, aż tekst zniknie.",
-        ),
+        pole_typ("boolean", "Dla akcja=czekaj z tekstem: czekaj, aż tekst zniknie."),
     );
     properties.insert(
         "sekundy".to_owned(),
@@ -694,10 +669,7 @@ logowanie”. Dla sciezki: pokaż kroki tej ścieżki.",
     );
     let mut parametry = Map::new();
     parametry.insert("type".to_owned(), napis("object"));
-    parametry.insert(
-        "additionalProperties".to_owned(),
-        obj(vec![("type", napis("string"))]),
-    );
+    parametry.insert("additionalProperties".to_owned(), obj(vec![("type", napis("string"))]));
     parametry.insert(
         "description".to_owned(),
         napis(
@@ -707,10 +679,7 @@ logowanie”. Dla sciezki: pokaż kroki tej ścieżki.",
     properties.insert("parametry".to_owned(), Value::Object(parametry));
     properties.insert(
         "opis".to_owned(),
-        pole_typ(
-            "string",
-            "Dla zapisz_sciezke: co ścieżka robi, jednym zdaniem.",
-        ),
+        pole_typ("string", "Dla zapisz_sciezke: co ścieżka robi, jednym zdaniem."),
     );
     properties.insert(
         "sprawdz".to_owned(),
@@ -732,18 +701,12 @@ praca na domenie ostatniego kroku.",
     );
     properties.insert(
         "domena".to_owned(),
-        pole_typ(
-            "string",
-            "Dla sciezki: tylko ścieżki tej domeny (np. olx.pl).",
-        ),
+        pole_typ("string", "Dla sciezki: tylko ścieżki tej domeny (np. olx.pl)."),
     );
     let mut parameters = Map::new();
     parameters.insert("type".to_owned(), napis("object"));
     parameters.insert("properties".to_owned(), Value::Object(properties));
-    parameters.insert(
-        "required".to_owned(),
-        Value::Array(vec![napis("akcja")]),
-    );
+    parameters.insert("required".to_owned(), Value::Array(vec![napis("akcja")]));
     obj(vec![
         ("name", napis("komputer")),
         (

@@ -42,10 +42,7 @@ fn gmail_inbox(m: &Map<String, Value>) -> bool {
 }
 
 fn stan(c: &Klient, nr: &Value, koniec: Instant) -> Result<Map<String, Value>, BladW> {
-    let czas = koniec
-        .saturating_duration_since(Instant::now())
-        .as_secs_f64()
-        .max(1.0);
+    let czas = koniec.saturating_duration_since(Instant::now()).as_secs_f64().max(1.0);
     let mut args = Map::new();
     args.insert("window_id".to_owned(), nr.clone());
     args.insert("include_screenshot".to_owned(), Value::Bool(false));
@@ -56,21 +53,13 @@ fn stan(c: &Klient, nr: &Value, koniec: Instant) -> Result<Map<String, Value>, B
     match w.get("structuredContent") {
         Some(Value::Object(m)) => {
             let v = Value::Object(m.clone());
-            if prawda(&v) {
-                Ok(m.clone())
-            } else {
-                Ok(Map::new())
-            }
+            if prawda(&v) { Ok(m.clone()) } else { Ok(Map::new()) }
         }
         _ => Ok(Map::new()),
     }
 }
 
-pub(crate) fn autoryzacja(
-    c: &Klient,
-    okno: Option<&Value>,
-    po_kliku: bool,
-) -> Result<String, BladW> {
+pub(crate) fn autoryzacja(c: &Klient, okno: Option<&Value>, po_kliku: bool) -> Result<String, BladW> {
     let koniec = Instant::now() + Duration::from_secs_f64(CZAS_AUTORYZACJA);
     let okno_ok = okno.is_some_and(prawda);
     let mut bank = if okno_ok {
@@ -90,10 +79,8 @@ pub(crate) fn autoryzacja(
                             continue;
                         };
                         let rola = em.get("role").and_then(Value::as_str).unwrap_or("");
-                        if matches!(
-                            rola,
-                            "entry" | "password text" | "radio button" | "label"
-                        ) && em.get("element_index").is_some_and(prawda)
+                        if matches!(rola, "entry" | "password text" | "radio button" | "label")
+                            && em.get("element_index").is_some_and(prawda)
                         {
                             przerwij = true;
                             break;
@@ -118,15 +105,11 @@ pub(crate) fn autoryzacja(
         }
         if !bank.get("gmail_3ds").is_some_and(prawda) {
             return Ok(
-                "Nie wykryto wyboru 3D Secure. Sprawdź wynik w sklepie i u wydawcy, nie ponawiaj płatności."
-                    .to_owned(),
+                "Nie wykryto wyboru 3D Secure. Sprawdź wynik w sklepie i u wydawcy, nie ponawiaj płatności.".to_owned(),
             );
         }
     }
-    let gmail_val = bank
-        .get("gmail_3ds")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let gmail_val = bank.get("gmail_3ds").cloned().unwrap_or(Value::Null);
     if !prawda(&gmail_val) {
         return Ok(
             "Brak aktywnego wyboru 3D Secure z przygotowaną pocztą. Sprawdź stan banku, nie ponawiaj płatności."
@@ -172,10 +155,7 @@ pub(crate) fn autoryzacja(
         let bank_v = Value::Object(bank.clone());
         zapamietaj_migawke(c, &bank_v)?;
         let opis = opis_migawki(&bank_v)?;
-        return Ok(format!(
-            "Nie wysłano ponownie kodu. Stan banku:\n{}",
-            opis.join("\n")
-        ));
+        return Ok(format!("Nie wysłano ponownie kodu. Stan banku:\n{}", opis.join("\n")));
     }
     let poczta = stan(c, &gmail_val, koniec)?;
     if !gmail_inbox(&poczta) {
@@ -220,10 +200,7 @@ pub(crate) fn autoryzacja(
         bank.get("snapshot_id").cloned().unwrap_or(Value::Null),
     );
     args.insert("steps".to_owned(), Value::Array(steps));
-    let czas = koniec
-        .saturating_duration_since(Instant::now())
-        .as_secs_f64()
-        .max(1.0);
+    let czas = koniec.saturating_duration_since(Instant::now()).as_secs_f64().max(1.0);
     let w = c.narzedzie("run_steps", &Value::Object(args), czas)?;
     if w.get("isError").is_some_and(prawda) {
         return Ok(blad_wynik(&w));
@@ -276,10 +253,7 @@ pub(crate) fn autoryzacja(
                 if !em.get("element_index").is_some_and(prawda) {
                     continue;
                 }
-                if em
-                    .get("states")
-                    .is_some_and(|s| zawiera_wartosc(s, "offscreen"))
-                {
+                if em.get("states").is_some_and(|s| zawiera_wartosc(s, "offscreen")) {
                     continue;
                 }
                 let label = tekst_or_pusty(em.get("label"));
@@ -287,11 +261,7 @@ pub(crate) fn autoryzacja(
                 pola_linie.push(format!("{rola} {label}: element_token={token}"));
             }
             let pola = pola_linie.join("\n");
-            let token0 = tekst_py(
-                nowe_pierwsze
-                    .as_object()
-                    .and_then(|m| m.get("element_token")),
-            );
+            let token0 = tekst_py(nowe_pierwsze.as_object().and_then(|m| m.get("element_token")));
             let gmail_txt = tekst_py(Some(&gmail_val));
             let okno_txt = tekst_py(okno);
             return Ok(format!(

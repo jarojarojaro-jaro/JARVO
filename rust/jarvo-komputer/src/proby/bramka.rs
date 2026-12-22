@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use jarvo_rdzen::komputer_cdp::Przegladarka;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::sterownik::{self, Okno, Sterownik};
 
@@ -152,10 +152,7 @@ static NASTEPNY_PLIK: AtomicU64 = AtomicU64::new(1);
 
 fn zapisz_scenariusz(zawartosc: &str) -> Result<PathBuf, Blad> {
     let numer = NASTEPNY_PLIK.fetch_add(1, Ordering::SeqCst);
-    let plik = std::env::temp_dir().join(format!(
-        "jarvo-proba-bramka-{}-{numer}.json",
-        std::process::id()
-    ));
+    let plik = std::env::temp_dir().join(format!("jarvo-proba-bramka-{}-{numer}.json", std::process::id()));
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -164,56 +161,35 @@ fn zapisz_scenariusz(zawartosc: &str) -> Result<PathBuf, Blad> {
             .create_new(true)
             .mode(0o600)
             .open(&plik)
-            .map_err(|e| {
-                (
-                    "OSError".to_owned(),
-                    format!("nie można zapisać scenariusza CDP: {e}"),
-                )
-            })?;
+            .map_err(|e| ("OSError".to_owned(), format!("nie można zapisać scenariusza CDP: {e}")))?;
         if let Err(e) = f.write_all(zawartosc.as_bytes()) {
             let _ = std::fs::remove_file(&plik);
-            return Err((
-                "OSError".to_owned(),
-                format!("nie można zapisać scenariusza CDP: {e}"),
-            ));
+            return Err(("OSError".to_owned(), format!("nie można zapisać scenariusza CDP: {e}")));
         }
     }
     #[cfg(not(unix))]
     {
         if let Err(e) = std::fs::write(&plik, zawartosc) {
             let _ = std::fs::remove_file(&plik);
-            return Err((
-                "OSError".to_owned(),
-                format!("nie można zapisać scenariusza CDP: {e}"),
-            ));
+            return Err(("OSError".to_owned(), format!("nie można zapisać scenariusza CDP: {e}")));
         }
     }
     Ok(plik)
 }
 
 fn uruchom_fake_cdp(scenariusz: Value) -> Result<FakeCdp, Blad> {
-    let tekst_scenariusza = serde_json::to_string(&scenariusz).map_err(|e| {
-        (
-            "ValueError".to_owned(),
-            format!("zły scenariusz CDP: {e}"),
-        )
-    })?;
+    let tekst_scenariusza = serde_json::to_string(&scenariusz)
+        .map_err(|e| ("ValueError".to_owned(), format!("zły scenariusz CDP: {e}")))?;
     let plik = zapisz_scenariusz(&tekst_scenariusza)?;
     let exe = match std::env::current_exe() {
         Ok(exe) => exe,
         Err(e) => {
             let _ = std::fs::remove_file(&plik);
-            return Err((
-                "OSError".to_owned(),
-                format!("brak ścieżki programu próby: {e}"),
-            ));
+            return Err(("OSError".to_owned(), format!("brak ścieżki programu próby: {e}")));
         }
     };
     let exe_s = exe.to_string_lossy().into_owned();
-    let env = vec![(
-        "JARVO_PROBA_CDP".to_owned(),
-        plik.to_string_lossy().into_owned(),
-    )];
+    let env = vec![("JARVO_PROBA_CDP".to_owned(), plik.to_string_lossy().into_owned())];
     let argumenty = vec!["proba-bramka".to_owned()];
     let b = Arc::new(Przegladarka::new());
     if let Err(e) = b.start(&exe_s, &argumenty, &[], &env, None, &mut || Ok(())) {
@@ -302,10 +278,7 @@ fn okno_z_value(wartosc: &Value) -> Result<Okno, Blad> {
     Ok(okno)
 }
 
-fn zbuduj(
-    spec: &Value,
-    dodatkowe_okno: Option<&Value>,
-) -> Result<(Arc<Sterownik>, Option<FakeCdp>), Blad> {
+fn zbuduj(spec: &Value, dodatkowe_okno: Option<&Value>) -> Result<(Arc<Sterownik>, Option<FakeCdp>), Blad> {
     let cdp = spec.get("cdp").and_then(Value::as_object);
     let fake = match cdp {
         Some(mapa) if !mapa.is_empty() => Some(uruchom_fake_cdp(Value::Object(mapa.clone()))?),
@@ -343,10 +316,7 @@ fn zbuduj(
             stan.okna.insert(okno.nr, okno);
         }
         stan.aktywne = spec.get("aktywne").and_then(Value::as_u64);
-        stan.pobrania_start = spec
-            .get("pobrania_start")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
+        stan.pobrania_start = spec.get("pobrania_start").and_then(Value::as_u64).unwrap_or(0);
     }
     Ok((st, fake))
 }
@@ -363,47 +333,27 @@ fn prostokat_z(wartosc: &Value) -> Result<(i64, i64, i64, i64), Blad> {
         .as_array()
         .ok_or_else(|| ("TypeError".to_owned(), "prostokąt ma być listą".to_owned()))?;
     if a.len() != 4 {
-        return Err((
-            "ValueError".to_owned(),
-            "prostokąt ma mieć cztery liczby".to_owned(),
-        ));
+        return Err(("ValueError".to_owned(), "prostokąt ma mieć cztery liczby".to_owned()));
     }
     let liczba = |v: &Value| -> Result<i64, Blad> {
         v.as_i64()
             .ok_or_else(|| ("TypeError".to_owned(), "zła liczba prostokąta".to_owned()))
     };
-    Ok((
-        liczba(&a[0])?,
-        liczba(&a[1])?,
-        liczba(&a[2])?,
-        liczba(&a[3])?,
-    ))
+    Ok((liczba(&a[0])?, liczba(&a[1])?, liczba(&a[2])?, liczba(&a[3])?))
 }
 
 fn uruchom_bramke(wiadomosc: &Value) -> Result<Value, Blad> {
     let args: Vec<String> = wiadomosc
         .get("args")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
         .unwrap_or_default();
     let root = wiadomosc.get("root").and_then(Value::as_str);
-    let exe = std::env::current_exe().map_err(|e| {
-        (
-            "OSError".to_owned(),
-            format!("brak ścieżki programu: {e}"),
-        )
-    })?;
+    let exe = std::env::current_exe().map_err(|e| ("OSError".to_owned(), format!("brak ścieżki programu: {e}")))?;
     let mut cmd = Command::new(exe);
     cmd.arg("bramka");
     cmd.args(&args);
-    cmd.stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     match root {
         Some(r) => {
             cmd.env("JARVO_ROOT", r);
@@ -412,12 +362,9 @@ fn uruchom_bramke(wiadomosc: &Value) -> Result<Value, Blad> {
             cmd.env_remove("JARVO_ROOT");
         }
     }
-    let output = cmd.output().map_err(|e| {
-        (
-            "OSError".to_owned(),
-            format!("nie można uruchomić bramki: {e}"),
-        )
-    })?;
+    let output = cmd
+        .output()
+        .map_err(|e| ("OSError".to_owned(), format!("nie można uruchomić bramki: {e}")))?;
     Ok(json!({
         "returncode": output.status.code().unwrap_or(-1),
         "stdout": String::from_utf8_lossy(&output.stdout).into_owned(),
@@ -481,16 +428,11 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, most: &Arc<Most>) -> Result<Value
             let okno_spec = wiadomosc
                 .get("okno")
                 .ok_or_else(|| ("TypeError".to_owned(), "brak okna".to_owned()))?;
-            let zasloniete = wiadomosc
-                .get("zasloniete")
-                .and_then(Value::as_bool)
-                .unwrap_or(true);
+            let zasloniete = wiadomosc.get("zasloniete").and_then(Value::as_bool).unwrap_or(true);
             let (st, _fake) = zbuduj(spec, Some(okno_spec))?;
             let okno = okno_z_value(okno_spec)?;
             match st.elementy(&okno, zasloniete) {
-                Ok((elementy, _mapa, info)) => {
-                    Ok(json!({"elementy": elementy, "info": info}))
-                }
+                Ok((elementy, _mapa, info)) => Ok(json!({"elementy": elementy, "info": info})),
                 Err(e) => Err(blad_sterownika(e, &st)),
             }
         }
@@ -507,14 +449,8 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, most: &Arc<Most>) -> Result<Value
         "wywolaj" => {
             let nazwa = tekst(wiadomosc, "nazwa")?.to_owned();
             let args = wiadomosc.get("args").cloned().unwrap_or_else(|| json!({}));
-            let mut konfig = wiadomosc
-                .get("konfig")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            let wl = wiadomosc
-                .get("wl")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let mut konfig = wiadomosc.get("konfig").cloned().unwrap_or_else(|| json!({}));
+            let wl = wiadomosc.get("wl").and_then(Value::as_str).map(str::to_owned);
             let wykonaj_id = wiadomosc.get("wykonaj_id").and_then(Value::as_u64);
             let (st, _fake) = zbuduj(spec, None)?;
             let most_kopia = Arc::clone(most);
@@ -544,13 +480,7 @@ fn zapisz_fd(fd: i32, dane: &[u8]) -> bool {
     let mut zostalo = dane;
     while !zostalo.is_empty() {
         // SAFETY: wskaźnik na `zostalo` ma podaną długość, deskryptor `fd` należy do potoku CDP.
-        let n = unsafe {
-            libc::write(
-                fd,
-                zostalo.as_ptr() as *const libc::c_void,
-                zostalo.len(),
-            )
-        };
+        let n = unsafe { libc::write(fd, zostalo.as_ptr() as *const libc::c_void, zostalo.len()) };
         if n < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
@@ -574,13 +504,7 @@ fn serwer_cdp_unix(mapa: &Map<String, Value>) -> i32 {
     let mut kawalek = [0u8; 1 << 16];
     loop {
         // SAFETY: wskaźnik na `kawalek` ma podaną długość, deskryptor 3 należy do potoku CDP.
-        let n = unsafe {
-            libc::read(
-                czyt,
-                kawalek.as_mut_ptr() as *mut libc::c_void,
-                kawalek.len(),
-            )
-        };
+        let n = unsafe { libc::read(czyt, kawalek.as_mut_ptr() as *mut libc::c_void, kawalek.len()) };
         if n < 0 {
             let e = io::Error::last_os_error();
             if e.kind() == io::ErrorKind::Interrupted {
@@ -602,10 +526,7 @@ fn serwer_cdp_unix(mapa: &Map<String, Value>) -> i32 {
                 continue;
             };
             let id = wiadomosc.get("id").cloned().unwrap_or(Value::Null);
-            let metoda = wiadomosc
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let metoda = wiadomosc.get("method").and_then(Value::as_str).unwrap_or("");
             let wynik = mapa.get(metoda).cloned().unwrap_or_else(|| json!({}));
             let odp = json!({"id": id, "result": wynik});
             let Ok(mut dane) = serde_json::to_vec(&odp) else {
@@ -699,10 +620,7 @@ fn serwer_cdp_windows(mapa: &Map<String, Value>) -> i32 {
                 continue;
             };
             let id = wiadomosc.get("id").cloned().unwrap_or(Value::Null);
-            let metoda = wiadomosc
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let metoda = wiadomosc.get("method").and_then(Value::as_str).unwrap_or("");
             let wynik = mapa.get(metoda).cloned().unwrap_or_else(|| json!({}));
             let odp = json!({"id": id, "result": wynik});
             let Ok(mut dane) = serde_json::to_vec(&odp) else {
@@ -760,19 +678,12 @@ pub(crate) fn main() -> i32 {
             Ok(wiadomosc) => wiadomosc,
             Err(_) => continue,
         };
-        let typ = wiadomosc
-            .get("typ")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let typ = wiadomosc.get("typ").and_then(Value::as_str).unwrap_or("");
         match typ {
             "odpowiedz" => most.przyjmij_odpowiedz(&wiadomosc),
             "zadanie" => {
                 let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let op = wiadomosc
-                    .get("op")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
                 if op == "koniec" {
                     most.zamknij_pytania();
                     most.odpowiedz(id, Value::Null);

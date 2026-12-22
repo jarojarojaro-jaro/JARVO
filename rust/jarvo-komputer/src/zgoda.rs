@@ -80,8 +80,7 @@ const WALUTA: &str = r"zł|PLN|USD|EUR|GBP|€|£|\$";
 
 /// `ODBIORCA.fullmatch`: długość sprawdzana osobno (`chars().count()`), wzór jak w Pythonie.
 static ODBIORCA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z")
-        .expect("wzór odbiorcy")
+    Regex::new(r"\A[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\z").expect("wzór odbiorcy")
 });
 
 /// Numer karty Hermesa; `\n?` odwzorowuje pythonowe `$` przed końcowym znakiem nowej linii.
@@ -124,8 +123,7 @@ static CENA: LazyLock<FancyRegex> = LazyLock::new(|| {
 
 /// Usuwanie odstępów tylko z pełnych grup tysięcy (nigdy z dwóch odrębnych liczb).
 static BEZ_SEPARATOROW: LazyLock<FancyRegex> = LazyLock::new(|| {
-    FancyRegex::new(r"(?<![\p{Nd}.,])\p{Nd}{1,3}(?:[ \x{a0}\x{202f}]\p{Nd}{3})+(?!\p{Nd})")
-        .expect("wzór tysięcy")
+    FancyRegex::new(r"(?<![\p{Nd}.,])\p{Nd}{1,3}(?:[ \x{a0}\x{202f}]\p{Nd}{3})+(?!\p{Nd})").expect("wzór tysięcy")
 });
 
 static OKRES_MIESIAC: LazyLock<FancyRegex> = LazyLock::new(|| {
@@ -161,8 +159,7 @@ static SUBSKRYPCJA: LazyLock<FancyRegex> = LazyLock::new(|| {
     FancyRegex::new(&wzor).expect("wzór subskrypcji")
 });
 
-static SLOWO_JEDEN: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}_]\z").expect("wzór słowa"));
+static SLOWO_JEDEN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\p{L}\p{N}_]\z").expect("wzór słowa"));
 
 /// Błąd operacji na zgodach: odpowiednik `ValueError` (także `RozstrzygnietaProsba` i `NieaktualnaProsba`)
 /// oraz `OSError` z Pythona.
@@ -244,9 +241,7 @@ pub(crate) fn jednoznaczny_obiekt(pary: Vec<(String, Value)>) -> Result<Map<Stri
     let mut wynik = Map::new();
     for (klucz, wartosc) in pary {
         if wynik.contains_key(&klucz) {
-            return Err(BladZgody::Wartosc(
-                "Powtórzone pole w rejestrze płatności".to_owned(),
-            ));
+            return Err(BladZgody::Wartosc("Powtórzone pole w rejestrze płatności".to_owned()));
         }
         wynik.insert(klucz, wartosc);
     }
@@ -271,9 +266,7 @@ impl<'a> ParserJson<'a> {
     }
 
     fn pomin_biale(&mut self) {
-        while self.poz < self.bajty.len()
-            && matches!(self.bajty[self.poz], b' ' | b'\t' | b'\n' | b'\r')
-        {
+        while self.poz < self.bajty.len() && matches!(self.bajty[self.poz], b' ' | b'\t' | b'\n' | b'\r') {
             self.poz += 1;
         }
     }
@@ -517,11 +510,7 @@ pub(crate) fn kategorie(slowo: &str) -> Option<Vec<&'static str>> {
     if s == "wszystko" {
         return Some(Z_LINII.to_vec());
     }
-    KATEGORIE
-        .iter()
-        .copied()
-        .find(|k| *k == s.as_str())
-        .map(|k| vec![k])
+    KATEGORIE.iter().copied().find(|k| *k == s.as_str()).map(|k| vec![k])
 }
 
 fn data_iso_poprawna(data: &str) -> bool {
@@ -576,8 +565,7 @@ pub(crate) fn zgoda_z_tresci(body: Option<&str>) -> HashSet<String> {
         if !data_iso_poprawna(data) {
             continue;
         }
-        let slowa: Vec<Option<Vec<&'static str>>> =
-            kategorie_txt.split(',').map(kategorie).collect();
+        let slowa: Vec<Option<Vec<&'static str>>> = kategorie_txt.split(',').map(kategorie).collect();
         if system::py_strip(cytat).is_empty() || !slowa.iter().all(|s| s.is_some()) {
             continue;
         }
@@ -639,11 +627,7 @@ fn cena_z_dopasowania(cap: &fancy_regex::Captures<'_, str>) -> Option<(String, i
     Some((kod, liczba_i * 100 + grosze_i))
 }
 
-fn podmien_wszystkie(
-    re: &FancyRegex,
-    tekst: &str,
-    zamiana: &str,
-) -> Result<(String, usize), fancy_regex::Error> {
+fn podmien_wszystkie(re: &FancyRegex, tekst: &str, zamiana: &str) -> Result<(String, usize), fancy_regex::Error> {
     let mut wynik = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     let mut liczba = 0usize;
@@ -802,7 +786,7 @@ fn inna_cena_rozna(etykieta: &str, poczatek: usize, koniec: usize, waluta: &str)
 /// `niezgodna_platnosc(kwota, etykieta)`: kwota bieżącego obciążenia musi zgadzać się co do grosza.
 pub(crate) fn niezgodna_platnosc(kwota: &str, etykieta: &str) -> bool {
     let kwota = bez_separatorow_tysiecy(system::py_strip(kwota));
-    let zgoda = match CENA.captures(&kwota) {
+    let zgoda = match CENA.captures(kwota.as_str()) {
         Ok(Some(cap)) => cap,
         _ => return true,
     };
@@ -814,11 +798,7 @@ pub(crate) fn niezgodna_platnosc(kwota: &str, etykieta: &str) -> bool {
     }
     if zgoda.get(3).is_some() {
         let ogon = &kwota[pelne.end()..];
-        if system::py_strip(ogon)
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_numeric())
-        {
+        if system::py_strip(ogon).chars().next().is_some_and(|c| c.is_numeric()) {
             return true;
         }
     }
@@ -826,7 +806,7 @@ pub(crate) fn niezgodna_platnosc(kwota: &str, etykieta: &str) -> bool {
         return true;
     };
     let etykieta = bez_separatorow_tysiecy(etykieta);
-    let cena = match CENA.captures(&etykieta) {
+    let cena = match CENA.captures(etykieta.as_str()) {
         Ok(Some(cap)) => cap,
         _ => return true,
     };
@@ -862,9 +842,7 @@ pub(crate) fn blokada(dane: &Path) -> Result<Blokada, BladZgody> {
     std::fs::create_dir_all(rodzic).map_err(|e| BladZgody::Io(e.to_string()))?;
     let zamek = Zamek::new(&plik.with_extension("lock"), true);
     let mut przerwanie = || Ok::<(), std::io::Error>(());
-    zamek
-        .zajmij(&mut przerwanie)
-        .map_err(BladZgody::from)
+    zamek.zajmij(&mut przerwanie).map_err(BladZgody::from)
 }
 
 /// Po podmianie pliku decyzji lub próby utrwal nowy wpis katalogu przed kliknięciem (POSIX).
@@ -954,9 +932,7 @@ pub(crate) fn poprawna_zgoda(z: &Map<String, Value>) -> bool {
     let Some(uzyta_f) = uzyta.and_then(liczba_f64).filter(|t| czas_f64(*t)) else {
         return false;
     };
-    zaokraglij(start, 3) <= uzyta_f
-        && uzyta_f <= koniec
-        && koniec <= uzyta_f + DOKONCZENIE_PLATNOSCI_S + 0.001
+    zaokraglij(start, 3) <= uzyta_f && uzyta_f <= koniec && koniec <= uzyta_f + DOKONCZENIE_PLATNOSCI_S + 0.001
 }
 
 /// `_zgody_platnosci(dane)`: rejestr zgód płatności; brak pliku to pusty rejestr, uszkodzony to błąd.
@@ -967,28 +943,22 @@ pub(crate) fn zgody_platnosci(dane: &Path) -> Result<Vec<Map<String, Value>>, Bl
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(BladZgody::Io(e.to_string())),
     };
-    let tekst = String::from_utf8(bajty)
-        .map_err(|_| BladZgody::Wartosc("Niepoprawny rejestr zgód płatności".to_owned()))?;
+    let tekst =
+        String::from_utf8(bajty).map_err(|_| BladZgody::Wartosc("Niepoprawny rejestr zgód płatności".to_owned()))?;
     let tekst = przenosne::nowe_linie(&tekst).into_owned();
     let wartosc = parsuj_json_python(&tekst)?;
     let Some(mapa) = wartosc.as_object() else {
-        return Err(BladZgody::Wartosc(
-            "Niepoprawny rejestr zgód płatności".to_owned(),
-        ));
+        return Err(BladZgody::Wartosc("Niepoprawny rejestr zgód płatności".to_owned()));
     };
     let wersja_ok = match mapa.get("wersja") {
         Some(Value::Number(n)) => n.as_i64() == Some(1) || n.as_u64() == Some(1),
         _ => false,
     };
     if !wersja_ok {
-        return Err(BladZgody::Wartosc(
-            "Niepoprawny rejestr zgód płatności".to_owned(),
-        ));
+        return Err(BladZgody::Wartosc("Niepoprawny rejestr zgód płatności".to_owned()));
     }
     let Some(Value::Array(lista)) = mapa.get("zgody") else {
-        return Err(BladZgody::Wartosc(
-            "Niepoprawny rejestr zgód płatności".to_owned(),
-        ));
+        return Err(BladZgody::Wartosc("Niepoprawny rejestr zgód płatności".to_owned()));
     };
     let mut identyfikatory: HashSet<String> = HashSet::new();
     let mut zrodla: HashSet<String> = HashSet::new();
@@ -1005,11 +975,7 @@ pub(crate) fn zgody_platnosci(dane: &Path) -> Result<Vec<Map<String, Value>>, Bl
             ));
         }
         let id = z.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-        let zrodlo = z
-            .get("zrodlo")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let zrodlo = z.get("zrodlo").and_then(Value::as_str).unwrap_or("").to_owned();
         if !identyfikatory.insert(id) || !zrodla.insert(zrodlo) {
             return Err(BladZgody::Wartosc(
                 "Niepoprawna lub powtórzona zgoda na płatność".to_owned(),
@@ -1089,27 +1055,15 @@ pub(crate) fn zapisz_zgode_platnosci(
     let mut i = zgody.len();
     while i > 0 {
         i -= 1;
-        let z_zrodlo = zgody[i]
-            .get("zrodlo")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let z_zrodlo = zgody[i].get("zrodlo").and_then(Value::as_str).unwrap_or("").to_owned();
         if z_zrodlo.as_str() == zrodlo {
             if nowsza_decyzja {
                 return Err(BladZgody::NieaktualnaProsba);
             }
-            let z_kwota = zgody[i]
-                .get("kwota")
-                .and_then(Value::as_str)
-                .unwrap_or("");
-            let z_odbiorca = zgody[i]
-                .get("odbiorca")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let z_kwota = zgody[i].get("kwota").and_then(Value::as_str).unwrap_or("");
+            let z_odbiorca = zgody[i].get("odbiorca").and_then(Value::as_str).unwrap_or("");
             if z_kwota != kwota.as_str() || z_odbiorca != odbiorca.as_str() {
-                return Err(BladZgody::Wartosc(
-                    "Zmieniła się kwota lub odbiorca prośby".to_owned(),
-                ));
+                return Err(BladZgody::Wartosc("Zmieniła się kwota lub odbiorca prośby".to_owned()));
             }
             let ma_odmowe = zgody[i].contains_key("odmowa_at");
             if odmowa == ma_odmowe {
@@ -1181,9 +1135,7 @@ pub(crate) fn zapisz_zgode_platnosci(
         zgoda.insert("zlecenie".to_owned(), Value::Bool(false));
     }
     if !poprawna_zgoda(&zgoda) {
-        return Err(BladZgody::Wartosc(
-            "Niepoprawne dane zgody na płatność".to_owned(),
-        ));
+        return Err(BladZgody::Wartosc("Niepoprawne dane zgody na płatność".to_owned()));
     }
     zgody.push(zgoda.clone());
     zapisz_platnosci(dane, &zgody)?;
@@ -1201,11 +1153,7 @@ pub(crate) fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map
     let mut nowsze: HashSet<String> = HashSet::new();
     let mut do_przekazania: Vec<Map<String, Value>> = Vec::new();
     for z in zgody.iter().rev() {
-        let sklep = z
-            .get("odbiorca")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let sklep = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
         if nowsze.contains(&sklep) {
             continue;
         }
@@ -1228,9 +1176,7 @@ pub(crate) fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map
         if !(zlecenie && adresat && uzyta_none && w_terminie) {
             continue;
         }
-        let poddomena = sklep
-            .match_indices('.')
-            .any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
+        let poddomena = sklep.match_indices('.').any(|(i, _)| nowsze.contains(&sklep[i + 1..]));
         if !posrednik(Some(&sklep)) && !poddomena {
             do_przekazania.push(z.clone());
         }
@@ -1240,10 +1186,7 @@ pub(crate) fn aktywne_zgody(zgody: &[Map<String, Value>], teraz: f64) -> Vec<Map
 }
 
 /// Zgoda zapisana już z tej prośby (`zrodlo`), także wygasła.
-pub(crate) fn zgoda_ze_zrodla(
-    dane: &Path,
-    zrodlo: &str,
-) -> Result<Option<Map<String, Value>>, BladZgody> {
+pub(crate) fn zgoda_ze_zrodla(dane: &Path, zrodlo: &str) -> Result<Option<Map<String, Value>>, BladZgody> {
     let zgody = zgody_platnosci(dane)?;
     if zrodlo.is_empty() {
         return Ok(None);
@@ -1264,10 +1207,7 @@ struct CzesciUrl {
 fn rozdziel_url(adres: &str) -> Option<CzesciUrl> {
     let mut url = adres.trim_start_matches(|c: char| c <= ' ').to_owned();
     if url.contains('\t') || url.contains('\r') || url.contains('\n') {
-        url = url
-            .chars()
-            .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
-            .collect();
+        url = url.chars().filter(|c| !matches!(c, '\t' | '\r' | '\n')).collect();
     }
     let mut scheme = String::new();
     let mut reszta = url.as_str();
@@ -1306,16 +1246,11 @@ fn rozdziel_url(adres: &str) -> Option<CzesciUrl> {
             }
             host
         } else {
-            hostname_and_port
-                .split_once(':')
-                .map_or(hostname_and_port, |(h, _)| h)
+            hostname_and_port.split_once(':').map_or(hostname_and_port, |(h, _)| h)
         };
         if let Some(rest) = host.strip_prefix('v') {
             let (hex, dalej) = rest.split_once('.')?;
-            if hex.is_empty()
-                || !hex.bytes().all(|b| b.is_ascii_hexdigit())
-                || dalej.is_empty()
-            {
+            if hex.is_empty() || !hex.bytes().all(|b| b.is_ascii_hexdigit()) || dalej.is_empty() {
                 return None;
             }
         } else {
@@ -1327,10 +1262,7 @@ fn rozdziel_url(adres: &str) -> Option<CzesciUrl> {
         }
     }
     if !netloc.is_empty() && !netloc.is_ascii() {
-        let n: String = netloc
-            .chars()
-            .filter(|c| !matches!(c, '@' | ':' | '#' | '?'))
-            .collect();
+        let n: String = netloc.chars().filter(|c| !matches!(c, '@' | ':' | '#' | '?')).collect();
         let nfkc: String = n.nfkc().collect();
         if n != nfkc && nfkc.chars().any(|c| matches!(c, '/' | '?' | '#' | '@' | ':')) {
             return None;
@@ -1404,26 +1336,19 @@ pub(crate) fn host(strona: Option<&str>) -> String {
     let Some(hostname) = czesci.hostname else {
         return String::new();
     };
-    hostname
-        .strip_prefix("www.")
-        .unwrap_or(&hostname)
-        .to_owned()
+    hostname.strip_prefix("www.").unwrap_or(&hostname).to_owned()
 }
 
 /// `posrednik(strona)`: host należy do wspólnej kasy płatności.
 pub(crate) fn posrednik(strona: Option<&str>) -> bool {
     let h = host(strona);
-    POSREDNICY
-        .iter()
-        .any(|d| h == *d || h.ends_with(&format!(".{d}")))
+    POSREDNICY.iter().any(|d| h == *d || h.ends_with(&format!(".{d}")))
 }
 
 /// `obejmuje(odbiorca, strona)`: domena sklepu albo jej poddomena; domena pośrednika nie jest dowodem.
 pub(crate) fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
     let h = host(strona);
-    !odbiorca.is_empty()
-        && (h.as_str() == odbiorca || h.ends_with(&format!(".{odbiorca}")))
-        && !posrednik(Some(&h))
+    !odbiorca.is_empty() && (h.as_str() == odbiorca || h.ends_with(&format!(".{odbiorca}"))) && !posrednik(Some(&h))
 }
 
 fn skrot_rozmowy(sid: &str) -> String {
@@ -1441,10 +1366,7 @@ fn skrot_rozmowy(sid: &str) -> String {
 pub(crate) fn polecenie_rozmowy(dane: Option<&Path>, rozmowa: Option<&str>) -> Option<String> {
     let dane = dane?;
     let rozmowa = rozmowa.filter(|s| !s.is_empty())?;
-    if !dane
-        .join("jarvo/konfig/platnosci-na-polecenie")
-        .is_file()
-    {
+    if !dane.join("jarvo/konfig/platnosci-na-polecenie").is_file() {
         return None;
     }
     let baza = dane.join("jarvo").join("state").join("rozmowy.db");
@@ -1492,11 +1414,7 @@ pub(crate) fn polecenie_rozmowy(dane: Option<&Path>, rozmowa: Option<&str>) -> O
 }
 
 /// `wiadomosc_wlasciciela_po(dane, rozmowa, od)`: właściciel napisał po chwili `od`, a Jarvo pracuje nad rozmową.
-pub(crate) fn wiadomosc_wlasciciela_po(
-    dane: Option<&Path>,
-    rozmowa: Option<&str>,
-    od: f64,
-) -> bool {
+pub(crate) fn wiadomosc_wlasciciela_po(dane: Option<&Path>, rozmowa: Option<&str>, od: f64) -> bool {
     let Some(dane) = dane else {
         return false;
     };
@@ -1541,11 +1459,7 @@ pub(crate) fn wiadomosc_wlasciciela_po(
 }
 
 /// Ważna zgoda właściciela na płatność (najnowsza); z `strona` tylko taka, która tę stronę obejmuje.
-pub(crate) fn zgoda_platnosci(
-    dane: &Path,
-    strona: Option<&str>,
-    teraz: Option<f64>,
-) -> Option<Map<String, Value>> {
+pub(crate) fn zgoda_platnosci(dane: &Path, strona: Option<&str>, teraz: Option<f64>) -> Option<Map<String, Value>> {
     let teraz = teraz.unwrap_or_else(czas_systemowy);
     let zgody = zgody_platnosci(dane).ok()?;
     for z in zgody.iter().rev() {
@@ -1623,41 +1537,26 @@ pub(crate) fn zuzyj_zgode_platnosci(
             if j == i {
                 break;
             }
-            let nowsza = zgody[j]
-                .get("odbiorca")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let nowsza = zgody[j].get("odbiorca").and_then(Value::as_str).unwrap_or("");
             if obejmuje(nowsza, Some(&adres)) {
                 return Ok(false);
             }
         }
-        let utworzona = zgody[i]
-            .get("utworzona")
-            .and_then(liczba_f64)
-            .unwrap_or(f64::NAN);
-        let wazna_do = zgody[i]
-            .get("wazna_do")
-            .and_then(liczba_f64)
-            .unwrap_or(f64::NAN);
+        let utworzona = zgody[i].get("utworzona").and_then(liczba_f64).unwrap_or(f64::NAN);
+        let wazna_do = zgody[i].get("wazna_do").and_then(liczba_f64).unwrap_or(f64::NAN);
         let uzyta_none = matches!(zgody[i].get("uzyta_at"), Some(Value::Null));
         if uzyta_none && utworzona <= teraz && teraz < wazna_do {
             let nowa_wazna = if wazna_do <= teraz + DOKONCZENIE_PLATNOSCI_S {
                 match zgody[i].get("wazna_do") {
                     Some(v @ Value::Number(n)) if !n.is_f64() => v.clone(),
-                    Some(v) => wartosc_czasu(zaokraglij(
-                        liczba_f64(v).unwrap_or(wazna_do),
-                        3,
-                    )),
+                    Some(v) => wartosc_czasu(zaokraglij(liczba_f64(v).unwrap_or(wazna_do), 3)),
                     None => wartosc_czasu(zaokraglij(wazna_do, 3)),
                 }
             } else {
                 wartosc_czasu(zaokraglij(teraz + DOKONCZENIE_PLATNOSCI_S, 3))
             };
             let z_mut = &mut zgody[i];
-            z_mut.insert(
-                "uzyta_at".to_owned(),
-                wartosc_czasu(zaokraglij(teraz, 3)),
-            );
+            z_mut.insert("uzyta_at".to_owned(), wartosc_czasu(zaokraglij(teraz, 3)));
             let kto_skr: String = kto.chars().take(80).collect();
             z_mut.insert("uzyta_przez".to_owned(), Value::String(kto_skr));
             z_mut.insert("wazna_do".to_owned(), nowa_wazna);
@@ -1680,12 +1579,7 @@ pub(crate) fn sciezka_kanbana(dane: &Path, tablica: Option<&str>) -> Option<Path
     if tablica == "default" {
         Some(dane.join("kanban.db"))
     } else {
-        Some(
-            dane.join("kanban")
-                .join("boards")
-                .join(tablica)
-                .join("kanban.db"),
-        )
+        Some(dane.join("kanban").join("boards").join(tablica).join("kanban.db"))
     }
 }
 
@@ -1693,9 +1587,7 @@ pub(crate) fn sciezka_kanbana(dane: &Path, tablica: Option<&str>) -> Option<Path
 pub(crate) fn baza_z_otoczenia() -> Option<PathBuf> {
     let jawna = system::py_strip(&std::env::var("HERMES_KANBAN_DB").unwrap_or_default()).to_owned();
     if !jawna.is_empty() {
-        return Some(
-            system::rozwin_dom(OsStr::new(&jawna)).unwrap_or_else(|_| PathBuf::from(&jawna)),
-        );
+        return Some(system::rozwin_dom(OsStr::new(&jawna)).unwrap_or_else(|_| PathBuf::from(&jawna)));
     }
     let korzen = {
         let home = system::py_strip(&std::env::var("HERMES_KANBAN_HOME").unwrap_or_default()).to_owned();

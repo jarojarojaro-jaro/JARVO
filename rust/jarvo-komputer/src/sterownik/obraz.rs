@@ -3,9 +3,9 @@ use super::*;
 use std::io::{Read, Write};
 
 use crc32fast::Hasher;
+use flate2::Compression;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use flate2::Compression;
 
 fn chunk_png(typ: &[u8], tresc: &[u8]) -> Vec<u8> {
     let mut wynik = Vec::with_capacity(12 + tresc.len());
@@ -19,10 +19,7 @@ fn chunk_png(typ: &[u8], tresc: &[u8]) -> Vec<u8> {
     wynik
 }
 
-pub(crate) fn zamaz_prostokaty_png(
-    dane: &[u8],
-    prostokaty: &[(i64, i64, i64, i64)],
-) -> Option<Vec<u8>> {
+pub(crate) fn zamaz_prostokaty_png(dane: &[u8], prostokaty: &[(i64, i64, i64, i64)]) -> Option<Vec<u8>> {
     zamaz_prostokaty_png_kolor(dane, prostokaty, KOLOR_MASKI_HASLA)
 }
 
@@ -129,8 +126,7 @@ fn zamaz_prostokaty_png_kolor(
                     wiersz[i] = wiersz[i].wrapping_add(poprz[i] >> 1);
                 }
                 for i in bpp..krok {
-                    let srednia =
-                        (u16::from(wiersz[i - bpp]) + u16::from(poprz[i])) >> 1;
+                    let srednia = (u16::from(wiersz[i - bpp]) + u16::from(poprz[i])) >> 1;
                     wiersz[i] = wiersz[i].wrapping_add(srednia as u8);
                 }
             }

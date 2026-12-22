@@ -19,6 +19,14 @@ mod proby;
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    #[cfg(all(feature = "proby", windows))]
+    if args
+        .first()
+        .is_some_and(|s| s.starts_with("--remote-debugging-io-pipes="))
+        && let Some(tryb) = args.get(1)
+    {
+        std::process::exit(proby::main(tryb));
+    }
     let kod = match args.first().map(String::as_str) {
         Some("usluga") => usluga::main(&args[1..]),
         Some("bramka") => bramka::main(&args[1..]),

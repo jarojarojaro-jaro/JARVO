@@ -48,14 +48,9 @@ impl Sterownik {
                 let warunek = d.wlasciciel.is_none()
                     && d.gotowe
                     && !d.dialog.as_ref().map(prawda).unwrap_or(false)
-                    && (d.byly.is_none()
-                        || d.byly.as_deref() == Some(wl)
-                        || puste_adresy(&d.url))
+                    && (d.byly.is_none() || d.byly.as_deref() == Some(wl) || puste_adresy(&d.url))
                     && d.okno_przegl.is_some()
-                    && !d
-                        .okno_przegl
-                        .map(|x| inne.contains(&x))
-                        .unwrap_or(false);
+                    && !d.okno_przegl.map(|x| inne.contains(&x)).unwrap_or(false);
                 if !warunek {
                     return false;
                 }
@@ -131,12 +126,7 @@ impl Sterownik {
             })();
             match wynik {
                 Ok(w) => {
-                    if w
-                        .get("result")
-                        .and_then(|r| r.get("value"))
-                        .and_then(Value::as_str)
-                        == Some("visible")
-                    {
+                    if w.get("result").and_then(|r| r.get("value")).and_then(Value::as_str) == Some("visible") {
                         return;
                     }
                 }
@@ -146,12 +136,7 @@ impl Sterownik {
                 }
             }
         }
-        let _ = self.cdp_czas(
-            "",
-            "Target.activateTarget",
-            json!({"targetId": &okno.target_id}),
-            5.0,
-        );
+        let _ = self.cdp_czas("", "Target.activateTarget", json!({"targetId": &okno.target_id}), 5.0);
     }
 
     pub(crate) fn przypisz(&self, okno: &Okno, wl: &str) {
@@ -167,19 +152,13 @@ impl Sterownik {
         }
         let przed: HashSet<u64> = self.okna().into_iter().map(|o| o.nr).collect();
         let wynik = self.cdp("", "Target.createTarget", Value::Object(params))?;
-        let cel = wynik
-            .get("targetId")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
+        let cel = wynik.get("targetId").and_then(Value::as_str).map(str::to_owned);
         let koniec = czas() + CZAS_NOWEJ_KARTY as f64;
         let mut okno: Option<Okno> = None;
         let mut byla = false;
         let mut stan = self.stan();
         while czas() < koniec {
-            let nr = cel
-                .as_deref()
-                .and_then(|c| stan.po_celu.get(c))
-                .copied();
+            let nr = cel.as_deref().and_then(|c| stan.po_celu.get(c)).copied();
             okno = nr.and_then(|n| stan.okna.get(&n)).cloned();
             let gotowe = match &okno {
                 Some(o) => {
@@ -241,10 +220,7 @@ impl Sterownik {
                     if d.wlasciciel.is_none()
                         && d.gotowe
                         && d.okno_przegl.is_some()
-                        && !d
-                            .okno_przegl
-                            .map(|w| inne.contains(&w))
-                            .unwrap_or(false)
+                        && !d.okno_przegl.map(|w| inne.contains(&w)).unwrap_or(false)
                     {
                         wolne.push(o.clone());
                     }
@@ -263,9 +239,7 @@ impl Sterownik {
                 if wybor.is_none() {
                     for o in &wolne {
                         let d = o.stan();
-                        if puste_adresy(&d.url)
-                            && !d.dialog.as_ref().map(prawda).unwrap_or(false)
-                        {
+                        if puste_adresy(&d.url) && !d.dialog.as_ref().map(prawda).unwrap_or(false) {
                             wybor = Some(o.clone());
                             break;
                         }
@@ -315,9 +289,7 @@ impl Sterownik {
                     .unwrap_or(std::cmp::Ordering::Equal)
                     .then(a.1.cmp(&b.1))
             });
-            let bierz = po_zadaniach
-                .len()
-                .saturating_sub(MAKS_WOLNYCH as usize);
+            let bierz = po_zadaniach.len().saturating_sub(MAKS_WOLNYCH as usize);
             let maks_zamkniec = stan.okna.len().saturating_sub(1);
             zamknij = po_zadaniach
                 .into_iter()
@@ -327,12 +299,7 @@ impl Sterownik {
                 .collect();
         }
         for o in zamknij {
-            let _ = self.cdp_czas(
-                "",
-                "Target.closeTarget",
-                json!({"targetId": &o.target_id}),
-                5.0,
-            );
+            let _ = self.cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0);
         }
     }
 
@@ -341,9 +308,7 @@ impl Sterownik {
             let pid = self.pid();
             if !pid_rowny(pid_val, pid) {
                 let pid_arg = tekst_py(Some(pid_val));
-                let pid_self = pid
-                    .map(|p| p.to_string())
-                    .unwrap_or_else(|| "None".to_owned());
+                let pid_self = pid.map(|p| p.to_string()).unwrap_or_else(|| "None".to_owned());
                 return Err(Blad::nowy(
                     "pid",
                     format!("proces {pid_arg} to nie przeglądarka Jarva (pid {pid_self})"),
@@ -379,20 +344,10 @@ impl Sterownik {
 
     pub(crate) fn aktywuj(&self, okno: &Okno, hq: bool) {
         if self
-            .cdp_czas(
-                "",
-                "Target.activateTarget",
-                json!({"targetId": &okno.target_id}),
-                5.0,
-            )
+            .cdp_czas("", "Target.activateTarget", json!({"targetId": &okno.target_id}), 5.0)
             .is_ok()
         {
-            let _ = self.cdp_czas(
-                &okno.sesja,
-                "Page.bringToFront",
-                json!({}),
-                5.0,
-            );
+            let _ = self.cdp_czas(&okno.sesja, "Page.bringToFront", json!({}), 5.0);
         }
         if hq {
             let mut stan = self.stan();
@@ -479,11 +434,7 @@ impl Sterownik {
             _ => false,
         };
         if !rowny {
-            return Ok(blad(
-                "aplikacja",
-                "kill_app tylko dla przeglądarki Jarva",
-                json!({}),
-            ));
+            return Ok(blad("aplikacja", "kill_app tylko dla przeglądarki Jarva", json!({})));
         }
         let stare: Vec<Okno>;
         if wl.is_none() {
@@ -511,30 +462,18 @@ impl Sterownik {
             }
         }
         for o in stare {
-            let _ = self.cdp_czas(
-                "",
-                "Target.closeTarget",
-                json!({"targetId": &o.target_id}),
-                5.0,
-            );
+            let _ = self.cdp_czas("", "Target.closeTarget", json!({"targetId": &o.target_id}), 5.0);
         }
         let tekst = format!(
             "przeglądarka wyczyszczona: zamknięte karty{}, nowa pusta karta",
             if wl.is_some() { " tego zadania" } else { "" }
         );
-        Ok(wynik(
-            tekst,
-            json!({"effect": "confirmed", "path": "cdp"}),
-        ))
+        Ok(wynik(tekst, json!({"effect": "confirmed", "path": "cdp"})))
     }
 
     pub(crate) fn bring_to_front(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        self.cdp(
-            "",
-            "Target.activateTarget",
-            json!({"targetId": &okno.target_id}),
-        )?;
+        self.cdp("", "Target.activateTarget", json!({"targetId": &okno.target_id}))?;
         let _ = self.cdp_czas(&okno.sesja, "Page.bringToFront", json!({}), 5.0);
         {
             let mut stan = self.stan();
@@ -575,10 +514,7 @@ impl Sterownik {
                     .cloned()
                     .unwrap_or(Value::Null);
                 let (tytul_w, url_w) = if !prawda(&wart) {
-                    (
-                        Value::String(String::new()),
-                        Value::String(String::new()),
-                    )
+                    (Value::String(String::new()), Value::String(String::new()))
                 } else if let Some(arr) = wart.as_array() {
                     if arr.len() != 2 {
                         let mut d = okno.stan();
@@ -593,10 +529,7 @@ impl Sterownik {
                         d.swiaty.clear();
                         return;
                     }
-                    (
-                        Value::String(znaki[0].to_string()),
-                        Value::String(znaki[1].to_string()),
-                    )
+                    (Value::String(znaki[0].to_string()), Value::String(znaki[1].to_string()))
                 } else {
                     let mut d = okno.stan();
                     d.swiaty.clear();
@@ -646,11 +579,7 @@ impl Sterownik {
             };
             let tytul = self.bez_hasla(&tytul);
             let url = self.bez_hasla(&url);
-            let z_index: i64 = if Some(o.nr) == aktywne {
-                1000
-            } else {
-                o.nr as i64
-            };
+            let z_index: i64 = if Some(o.nr) == aktywne { 1000 } else { o.nr as i64 };
             okna.push(json!({
                 "window_id": o.nr,
                 "pid": self.pid(),
@@ -670,10 +599,7 @@ impl Sterownik {
             }));
         }
         okna.sort_by_key(|w| -w.get("z_index").and_then(Value::as_i64).unwrap_or(0));
-        Ok(wynik(
-            format!("{} okien", okna.len()),
-            json!({"windows": okna}),
-        ))
+        Ok(wynik(format!("{} okien", okna.len()), json!({"windows": okna})))
     }
 
     pub(crate) fn list_apps(&self, _args: &Value, wl: Option<&str>) -> Wynik<Value> {
@@ -701,9 +627,7 @@ impl Sterownik {
 
     pub(crate) fn get_desktop_state(&self, args: &Value, konfig: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let maks = konfig
-            .get("max_image_dimension")
-            .and_then(jako_i64_val);
+        let maks = konfig.get("max_image_dimension").and_then(jako_i64_val);
         let (dane, szer, wys, powod_zrzutu) = self.zrzut(&okno, maks)?;
         if dane.is_none() {
             let powod = powod_zrzutu

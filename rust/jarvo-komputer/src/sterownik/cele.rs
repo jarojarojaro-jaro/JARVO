@@ -2,15 +2,13 @@ use super::*;
 
 use base64::Engine as _;
 
-static WZOR_CHROME: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"Chrome/([\d.]+)").unwrap());
-
+static WZOR_CHROME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"Chrome/([\d.]+)").unwrap());
 
 fn tekst_bledu_cdp(e: &BladCdp) -> String {
     match e {
-        BladCdp::Blad { tekst, .. }
-        | BladCdp::KoniecPrzegladarki { tekst, .. }
-        | BladCdp::KoniecCelu { tekst, .. } => tekst.clone(),
+        BladCdp::Blad { tekst, .. } | BladCdp::KoniecPrzegladarki { tekst, .. } | BladCdp::KoniecCelu { tekst, .. } => {
+            tekst.clone()
+        }
         BladCdp::Przerwane(io) | BladCdp::System(io) => io.to_string(),
         BladCdp::ZlyStatus(s) => format!("invalid wait status: {s}"),
     }
@@ -84,10 +82,7 @@ impl Sterownik {
     pub(crate) fn ua_bez_headless(&self) -> Value {
         let (ua_b, produkt) = {
             let stan = self.stan();
-            (
-                stan.ua.clone().unwrap_or_default(),
-                stan.produkt.clone(),
-            )
+            (stan.ua.clone().unwrap_or_default(), stan.produkt.clone())
         };
         let ua = ua_b.replace("HeadlessChrome", "Chrome");
         let zrodlo = if produkt.is_empty() {
@@ -138,10 +133,7 @@ impl Sterownik {
         let mut polecenia: Vec<(&'static str, Value)> = vec![
             ("Fetch.enable", json!({"patterns": self.wzorce_fetch()})),
             ("Page.enable", json!({})),
-            (
-                "Page.setInterceptFileChooserDialog",
-                json!({"enabled": self.w_tle}),
-            ),
+            ("Page.setInterceptFileChooserDialog", json!({"enabled": self.w_tle})),
             ("Accessibility.enable", json!({})),
             ("Network.enable", json!({})),
             (
@@ -151,10 +143,7 @@ impl Sterownik {
         ];
         let (ua, produkt) = {
             let stan = self.stan();
-            (
-                stan.ua.clone().unwrap_or_default(),
-                stan.produkt.clone(),
-            )
+            (stan.ua.clone().unwrap_or_default(), stan.produkt.clone())
         };
         let ma_headless = format!("{produkt} {ua}").contains("HeadlessChrome");
         if matches!(typ, Some("page") | Some("iframe")) && (self.w_tle || ma_headless) {
@@ -164,10 +153,7 @@ impl Sterownik {
         let sesja_val = Some(Value::String(sesja.to_owned()));
         let mut oczekiwania: Vec<Oczekiwanie> = Vec::new();
         for (metoda, params) in polecenia {
-            match self
-                .b
-                .nadaj(metoda, params, sesja_val.clone(), &mut || Ok(()))
-            {
+            match self.b.nadaj(metoda, params, sesja_val.clone(), &mut || Ok(())) {
                 Ok(o) => oczekiwania.push(o),
                 Err(_) => return,
             }
@@ -179,11 +165,7 @@ impl Sterownik {
             match o.wynik(zostalo, &mut || Ok(())) {
                 Ok(_) => {}
                 Err(BladCdp::KoniecCelu { .. }) => return,
-                Err(e) => bledy.push(format!(
-                    "{}: {}",
-                    o.metoda(),
-                    przyciety(&tekst_bledu_cdp(&e), 120)
-                )),
+                Err(e) => bledy.push(format!("{}: {}", o.metoda(), przyciety(&tekst_bledu_cdp(&e), 120))),
             }
         }
         if !bledy.is_empty() {
@@ -225,10 +207,7 @@ impl Sterownik {
             let s = p.get("sessionId").and_then(Value::as_str);
             self.odlaczony(s);
         } else if metoda == "Target.targetInfoChanged" {
-            let info = p
-                .get("targetInfo")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
+            let info = p.get("targetInfo").cloned().unwrap_or_else(|| json!({}));
             let url = tekst_lub_pusty(info.get("url"));
             let okno = {
                 let stan = self.stan();
@@ -304,10 +283,7 @@ impl Sterownik {
                 if let Some(okno) = self.okno_sesji(sesja) {
                     let frame = p.get("frame").and_then(Value::as_object);
                     let ramka = frame.and_then(|f| f.get("id")).and_then(Value::as_str);
-                    let ma_rodzica = frame
-                        .and_then(|f| f.get("parentId"))
-                        .map(prawda)
-                        .unwrap_or(false);
+                    let ma_rodzica = frame.and_then(|f| f.get("parentId")).map(prawda).unwrap_or(false);
                     {
                         let mut d = okno.stan();
                         if let (Some(s), Some(r)) = (sesja, ramka) {
@@ -331,11 +307,7 @@ impl Sterownik {
             }
         } else if metoda == "Page.frameStartedLoading" || metoda == "Page.frameStoppedLoading" {
             let ramka = p.get("frameId").and_then(Value::as_str);
-            self.ladowanie(
-                sesja,
-                ramka,
-                metoda == "Page.frameStartedLoading",
-            );
+            self.ladowanie(sesja, ramka, metoda == "Page.frameStartedLoading");
         } else if metoda == "Runtime.executionContextsCleared" {
             if let Some(okno) = self.okno_sesji(sesja) {
                 if let Some(s) = sesja {
@@ -357,12 +329,8 @@ impl Sterownik {
                 if let Some(okno) = self.okno_sesji(sesja) {
                     let mut d = okno.stan();
                     if d.siec.len() > 500 {
-                        let mut klucze: Vec<(String, f64)> =
-                            d.siec.iter().map(|(k, v)| (k.clone(), *v)).collect();
-                        klucze.sort_by(|a, b| {
-                            a.1.partial_cmp(&b.1)
-                                .unwrap_or(std::cmp::Ordering::Equal)
-                        });
+                        let mut klucze: Vec<(String, f64)> = d.siec.iter().map(|(k, v)| (k.clone(), *v)).collect();
+                        klucze.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
                         for (k, _) in klucze.into_iter().take(250) {
                             d.siec.remove(&k);
                         }
@@ -409,19 +377,9 @@ impl Sterownik {
     }
 
     pub(crate) fn dolaczony(&self, p: &Value, rodzic: Option<&str>) {
-        let info = p
-            .get("targetInfo")
-            .cloned()
-            .unwrap_or_else(|| json!({}));
-        let typ = info
-            .get("type")
-            .and_then(Value::as_str)
-            .map(str::to_owned);
-        let sesja = match p
-            .get("sessionId")
-            .and_then(Value::as_str)
-            .filter(|s| !s.is_empty())
-        {
+        let info = p.get("targetInfo").cloned().unwrap_or_else(|| json!({}));
+        let typ = info.get("type").and_then(Value::as_str).map(str::to_owned);
+        let sesja = match p.get("sessionId").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             Some(s) => s.to_owned(),
             None => return,
         };
@@ -446,11 +404,7 @@ impl Sterownik {
                 stan.okna.insert(nr, okno.clone());
                 stan.po_celu.insert(target_id, nr);
                 stan.aktywne = Some(nr);
-                let otwierajaca = stan
-                    .po_celu
-                    .get(&opener_id)
-                    .and_then(|n| stan.okna.get(n))
-                    .cloned();
+                let otwierajaca = stan.po_celu.get(&opener_id).and_then(|n| stan.okna.get(n)).cloned();
                 if let Some(otw) = otwierajaca {
                     let wl = {
                         let d = otw.stan();
@@ -464,11 +418,7 @@ impl Sterownik {
             }
         } else if typ.as_deref() == Some("iframe") {
             let rodzic_str = rodzic.unwrap_or("");
-            let rodzic_opt = if rodzic_str.is_empty() {
-                None
-            } else {
-                Some(rodzic_str)
-            };
+            let rodzic_opt = if rodzic_str.is_empty() { None } else { Some(rodzic_str) };
             let mut stan = self.stan();
             let okno = Self::okno_sesji_w_stanie(&stan, rodzic_opt);
             if let Some(okno) = okno {
@@ -522,12 +472,7 @@ impl Sterownik {
     }
 
     pub(crate) fn pusc(&self, sesja: &str) {
-        let _ = self.cdp_czas(
-            sesja,
-            "Runtime.runIfWaitingForDebugger",
-            json!({}),
-            5.0,
-        );
+        let _ = self.cdp_czas(sesja, "Runtime.runIfWaitingForDebugger", json!({}), 5.0);
     }
 
     pub(crate) fn odlaczony(&self, sesja: Option<&str>) {
@@ -694,10 +639,7 @@ impl Sterownik {
         );
     }
 
-    pub(crate) fn plik_testowy(
-        &self,
-        url: &str,
-    ) -> Option<(i64, Vec<(String, String)>, Vec<u8>)> {
+    pub(crate) fn plik_testowy(&self, url: &str) -> Option<(i64, Vec<(String, String)>, Vec<u8>)> {
         let bez = bez_domeny_testowej(url);
         let bez = match bez.find(|c| c == '?' || c == '#') {
             Some(i) => &bez[..i],
@@ -721,16 +663,9 @@ impl Sterownik {
                 })
                 .collect();
             let nazwa: String = zamieniona.chars().take(80).collect();
-            let nazwa = if nazwa.is_empty() {
-                "plik".to_owned()
-            } else {
-                nazwa
-            };
+            let nazwa = if nazwa.is_empty() { "plik".to_owned() } else { nazwa };
             let naglowki = vec![
-                (
-                    "Content-Type".to_owned(),
-                    "application/octet-stream".to_owned(),
-                ),
+                ("Content-Type".to_owned(), "application/octet-stream".to_owned()),
                 ("Cache-Control".to_owned(), "no-store".to_owned()),
                 (
                     "Content-Disposition".to_owned(),
@@ -748,10 +683,7 @@ impl Sterownik {
             Ok(p) => p,
             Err(_) => {
                 let naglowki = vec![
-                    (
-                        "Content-Type".to_owned(),
-                        "text/plain; charset=utf-8".to_owned(),
-                    ),
+                    ("Content-Type".to_owned(), "text/plain; charset=utf-8".to_owned()),
                     ("Cache-Control".to_owned(), "no-store".to_owned()),
                 ];
                 return Some((404, naglowki, b"nie ma".to_vec()));
@@ -759,17 +691,14 @@ impl Sterownik {
         };
         if !cel.starts_with(&baza) || !cel.is_file() {
             let naglowki = vec![
-                (
-                    "Content-Type".to_owned(),
-                    "text/plain; charset=utf-8".to_owned(),
-                ),
+                ("Content-Type".to_owned(), "text/plain; charset=utf-8".to_owned()),
                 ("Cache-Control".to_owned(), "no-store".to_owned()),
             ];
             return Some((404, naglowki, b"nie ma".to_vec()));
         }
         let typ = typ_mime(cel.file_name().and_then(|n| n.to_str()).unwrap_or(""));
-        let z_charset = typ.starts_with("text/")
-            || matches!(typ.as_str(), "application/javascript" | "application/json");
+        let z_charset =
+            typ.starts_with("text/") || matches!(typ.as_str(), "application/javascript" | "application/json");
         let typ = if z_charset {
             format!("{typ}; charset=utf-8")
         } else {

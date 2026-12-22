@@ -45,24 +45,14 @@ fn obsluz_linie(dane: &[u8]) -> Value {
     let req: Value = match serde_json::from_slice(dane) {
         Ok(v) => v,
         Err(_) => {
-            return odpowiedz(
-                Value::Null,
-                Err(BladW::Wiadomosc("zły JSON".to_owned())),
-            );
+            return odpowiedz(Value::Null, Err(BladW::Wiadomosc("zły JSON".to_owned())));
         }
     };
     let Some(obj) = req.as_object() else {
-        return odpowiedz(
-            Value::Null,
-            Err(BladW::Wiadomosc("zadanie to nie obiekt".to_owned())),
-        );
+        return odpowiedz(Value::Null, Err(BladW::Wiadomosc("zadanie to nie obiekt".to_owned())));
     };
     let id = obj.get("id").cloned().unwrap_or(Value::Null);
-    let op = obj
-        .get("op")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let op = obj.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
     let pid = obj
         .get("pid")
         .and_then(Value::as_u64)
@@ -75,10 +65,7 @@ fn obsluz_linie(dane: &[u8]) -> Value {
             let klucz = env.get(GRUPA_ENV).unwrap_or("").to_owned();
             (Value::String(klucz), zm)
         }),
-        "rozmowa_sesji" => Ok((
-            Value::String(ekran::rozmowa_sesji(obj.get("session_id"))),
-            zmiany,
-        )),
+        "rozmowa_sesji" => Ok((Value::String(ekran::rozmowa_sesji(obj.get("session_id"))), zmiany)),
         "obsluz" => {
             let args = obj.get("args").cloned().unwrap_or(Value::Null);
             let kontekst = obj.get("kontekst");
@@ -86,26 +73,15 @@ fn obsluz_linie(dane: &[u8]) -> Value {
             wynik_obsluz.map(|s| (Value::String(s), zmiany))
         }
         "poczta_zamiast_telefonu" => Ok((
-            obsluz::poczta_zamiast_telefonu(
-                obj.get("tool_name"),
-                obj.get("args"),
-                obj.get("session_id"),
-            ),
+            obsluz::poczta_zamiast_telefonu(obj.get("tool_name"), obj.get("args"), obj.get("session_id")),
             zmiany,
         )),
         "adres_natywny" => {
-            let root = obj
-                .get("root")
-                .map(|v| tekst_py(Some(v)))
-                .unwrap_or_default();
+            let root = obj.get("root").map(|v| tekst_py(Some(v))).unwrap_or_default();
             kanal::adres_natywny(&root).map(|s| (Value::String(s), zmiany))
         }
-        "wywolanie_bramki" => kanal::wywolanie_bramki(&env).map(|lista| {
-            (
-                Value::Array(lista.into_iter().map(Value::String).collect()),
-                zmiany,
-            )
-        }),
+        "wywolanie_bramki" => kanal::wywolanie_bramki(&env)
+            .map(|lista| (Value::Array(lista.into_iter().map(Value::String).collect()), zmiany)),
         "zamknij_wszystkie" => {
             klient::zamknij_wszystkie();
             Ok((Value::Null, zmiany))
@@ -116,34 +92,17 @@ fn obsluz_linie(dane: &[u8]) -> Value {
         "teksty" => Ok((stale::teksty(), zmiany)),
         "rejestracja" => Ok((stale::rejestracja(), zmiany)),
         "drzewo" => {
-            let elementy = obj
-                .get("elementy")
-                .cloned()
-                .unwrap_or_else(|| Value::Array(Vec::new()));
-            migawka::drzewo(&elementy).map(|linie| {
-                (
-                    Value::Array(linie.into_iter().map(Value::String).collect()),
-                    zmiany,
-                )
-            })
+            let elementy = obj.get("elementy").cloned().unwrap_or_else(|| Value::Array(Vec::new()));
+            migawka::drzewo(&elementy)
+                .map(|linie| (Value::Array(linie.into_iter().map(Value::String).collect()), zmiany))
         }
         "opis_migawki" => {
-            let sc = obj
-                .get("sc")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Map::new()));
-            migawka::opis_migawki(&sc).map(|linie| {
-                (
-                    Value::Array(linie.into_iter().map(Value::String).collect()),
-                    zmiany,
-                )
-            })
+            let sc = obj.get("sc").cloned().unwrap_or_else(|| Value::Object(Map::new()));
+            migawka::opis_migawki(&sc)
+                .map(|linie| (Value::Array(linie.into_iter().map(Value::String).collect()), zmiany))
         }
         "stan_odp" => {
-            let odp = obj
-                .get("odp")
-                .cloned()
-                .unwrap_or_else(|| Value::Object(Map::new()));
+            let odp = obj.get("odp").cloned().unwrap_or_else(|| Value::Object(Map::new()));
             Ok((Value::Object(obsluz::stan_odp(&odp)), zmiany))
         }
         _ => Err(BladW::Wiadomosc(format!("nieznana operacja: {op}"))),

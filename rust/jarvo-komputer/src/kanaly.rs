@@ -12,9 +12,9 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use jarvo_rdzen::Blad;
 use jarvo_rdzen::komputer_kanal as rdzen;
 use jarvo_rdzen::komputer_kanal::Strumien;
-use jarvo_rdzen::Blad;
 
 /// Słuchacz kanału: każde połączenie trafia do `obsluga` w osobnym wątku.
 pub(crate) struct Serwer {
@@ -71,12 +71,7 @@ impl Serwer {
 
     /// Otwiera kanał i uruchamia wątek nasłuchu. Błąd otwarcia (zajęty potok, złe gniazdo) wraca jako `Blad`.
     pub(crate) fn start(self: &Arc<Self>) -> Result<(), Blad> {
-        if self
-            .watek
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_some()
-        {
+        if self.watek.lock().unwrap_or_else(|e| e.into_inner()).is_some() {
             return Ok(());
         }
         #[cfg(unix)]
@@ -161,11 +156,7 @@ impl Serwer {
     /// Zatrzymuje nasłuch, czeka do 3 s na wątek pętli, zamyka gniazdo i usuwa jego plik (POSIX) albo zwalnia DACL.
     pub(crate) fn zamknij(&self) {
         self.stop.store(true, Ordering::SeqCst);
-        let watek = self
-            .watek
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
+        let watek = self.watek.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(watek) = watek {
             let deadline = Instant::now() + Duration::from_secs(3);
             while !watek.is_finished() && Instant::now() < deadline {
@@ -177,11 +168,7 @@ impl Serwer {
         }
         #[cfg(unix)]
         {
-            let gniazdo = self
-                .gniazdo
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+            let gniazdo = self.gniazdo.lock().unwrap_or_else(|e| e.into_inner()).take();
             drop(gniazdo);
             if self.gniazdo_utworzone.swap(false, Ordering::SeqCst) {
                 rdzen::usun_gniazdo(&self.adres);
@@ -189,11 +176,7 @@ impl Serwer {
         }
         #[cfg(windows)]
         {
-            let dacl = self
-                .dacl_rdzen
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
+            let dacl = self.dacl_rdzen.lock().unwrap_or_else(|e| e.into_inner()).take();
             drop(dacl);
         }
     }
@@ -224,13 +207,11 @@ fn petla_posix(
             Ok(Some(strumien)) => {
                 let obsluga = Arc::clone(&obsluga);
                 let nazwa_klienta = format!("kanal-{nazwa}-klient");
-                let _ = thread::Builder::new()
-                    .name(nazwa_klienta)
-                    .spawn(move || {
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            obsluga(strumien);
-                        }));
-                    });
+                let _ = thread::Builder::new().name(nazwa_klienta).spawn(move || {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        obsluga(strumien);
+                    }));
+                });
             }
             Ok(None) => continue,
             Err(_) => {
@@ -266,9 +247,7 @@ fn petla_windows(
                 Ok(())
             }
         };
-        let polaczony = rdzen::czekaj_na_klienta(uchwyt, &stop, &mut przerwanie)
-            .ok()
-            .flatten();
+        let polaczony = rdzen::czekaj_na_klienta(uchwyt, &stop, &mut przerwanie).ok().flatten();
         match polaczony {
             None => {
                 biezacy = Some(uchwyt);
@@ -283,13 +262,11 @@ fn petla_windows(
                 let strumien = Strumien::z_potoku(uchwyt, None);
                 let obsluga = Arc::clone(&obsluga);
                 let nazwa_klienta = format!("kanal-{nazwa}-klient");
-                let _ = thread::Builder::new()
-                    .name(nazwa_klienta)
-                    .spawn(move || {
-                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            obsluga(strumien);
-                        }));
-                    });
+                let _ = thread::Builder::new().name(nazwa_klienta).spawn(move || {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        obsluga(strumien);
+                    }));
+                });
                 biezacy = nastepny;
             }
         }
