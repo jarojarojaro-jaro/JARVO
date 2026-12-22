@@ -6,6 +6,7 @@ if dll := os.environ.get('SQLITE_PROBY'):
     sqlite = ctypes.WinDLL(dll)
 
 if os.environ.get('ZEGAR_PROBY'):
+    import sys
     import time
     from pathlib import Path
 
@@ -39,7 +40,6 @@ if os.environ.get('ZEGAR_PROBY'):
         zamroz(dst)
         return wynik
 
-    os.replace = przenies
     from pathlib import Path as _Path
     _oryg_open = _Path.open
 
@@ -67,8 +67,6 @@ if os.environ.get('ZEGAR_PROBY'):
             return _PlikZegar(plik, self)
         return plik
 
-    _Path.open = _open_proby
-
     _oryg_os_open = os.open
     _oryg_fdopen = os.fdopen
     _fd_sciezki = {}
@@ -93,5 +91,10 @@ if os.environ.get('ZEGAR_PROBY'):
             return _PlikZegar(plik, sciezka)
         return plik
 
-    os.open = _os_open_proby
-    os.fdopen = _fdopen_proby
+    # Na Windows tylko serwer wyroczni potrzebuje zamrażania czasów plików; procesy-potomki (projekt.py,
+    # film.py) mogą pisać bez opakowań, żeby nie blokować potoków wywołania z panelu.
+    if os.name != 'nt' or os.path.basename(sys.argv[0]) == 'fastapi_hq.py':
+        os.replace = przenies
+        _Path.open = _open_proby
+        os.open = _os_open_proby
+        os.fdopen = _fdopen_proby
