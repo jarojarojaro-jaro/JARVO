@@ -16,14 +16,12 @@ use jarvo_rdzen::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::dzwiek::{
-    glos_norm, glos_wejscie, rola_audio, sciszanie_graf, sciszanie_miks, sciszanie_norm,
-};
+use super::dzwiek::{glos_norm, glos_wejscie, rola_audio, sciszanie_graf, sciszanie_miks, sciszanie_norm};
 use super::kolor::{kolor_lancuch, kolor_norm};
 use super::proces;
 use super::util::{
-    f_liczba, int_py, mtime_f64, num_val, py_eq, py_g, py_round, py_round_int, py_strip,
-    prawda_opt, str_or_empty, str_py, tekst_sciezki, with_name_py,
+    f_liczba, int_py, mtime_f64, num_val, prawda_opt, py_eq, py_g, py_round, py_round_int, py_strip, str_or_empty,
+    str_py, tekst_sciezki, with_name_py,
 };
 
 pub const MAX_CLIPS: usize = 200;
@@ -187,15 +185,13 @@ const PRZEJSCIA: [&str; 16] = [
 const VAAPI_KONIEC: &str = "format=nv12,hwupload";
 const KARTA_DOMYSLNA: &str = "/dev/dri/renderD128";
 const KODER_ENV: &str = "JARVO_WIDEO_KODER";
-const LIMITER_EKSPORTU: &str =
-    "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
+const LIMITER_EKSPORTU: &str = "aresample=192000,alimiter=limit=0.79:level=false,aresample=48000";
 
 static ROBOCZE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b")
         .expect("wzorzec plików roboczych")
 });
-static NAZYWO_ID_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\At_[0-9a-f]{4,32}\z").expect("wzorzec zadania"));
+static NAZYWO_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\At_[0-9a-f]{4,32}\z").expect("wzorzec zadania"));
 static EDYCJA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"-edycja(?:-\d+)?\z").expect("wzorzec nazwy eksportu"));
 static KARTA_VAAPI: LazyLock<Mutex<Option<Option<String>>>> = LazyLock::new(|| Mutex::new(None));
@@ -409,10 +405,7 @@ fn even(n: f64) -> i64 {
 
 pub fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
     let k = (MAX_KROTSZY / (w.min(h).max(1) as f64)).min(1.0);
-    (
-        even((w as f64 * k + 0.5).floor()),
-        even((h as f64 * k + 0.5).floor()),
-    )
+    (even((w as f64 * k + 0.5).floor()), even((h as f64 * k + 0.5).floor()))
 }
 
 pub fn zanik(x: &Map<String, Value>, d: f64) -> (f64, f64) {
@@ -453,11 +446,7 @@ pub fn ciagle_audio(a: &AudioEl, b: &AudioEl) -> bool {
 pub fn afade(fi: f64, fo: f64, st: f64, d: f64) -> String {
     let mut out = Vec::new();
     if fi > 0.0 {
-        out.push(format!(
-            "afade=t=in:st={}:d={}:curve=tri",
-            f_liczba(st),
-            f_liczba(fi)
-        ));
+        out.push(format!("afade=t=in:st={}:d={}:curve=tri", f_liczba(st), f_liczba(fi)));
     }
     if fo > 0.0 {
         out.push(format!(
@@ -497,12 +486,10 @@ fn kamera_ruch_norm(raw: Option<&Value>, n_slow: usize) -> Option<KameraRuch> {
         _ => "plynnie".to_owned(),
     };
     let kierunek = if ruch == "przesuniecie" {
-        Some(
-            match raw.get("kierunek") {
-                Some(Value::String(s)) if TYPO_KIERUNKI.contains(&s.as_str()) => s.clone(),
-                _ => "prawo".to_owned(),
-            },
-        )
+        Some(match raw.get("kierunek") {
+            Some(Value::String(s)) if TYPO_KIERUNKI.contains(&s.as_str()) => s.clone(),
+            _ => "prawo".to_owned(),
+        })
     } else {
         None
     };
@@ -547,24 +534,16 @@ fn efekt_norm(raw: Option<&Value>) -> Option<Efekt> {
         sledz: None,
     };
     if pier {
-        e.predkosc = Some(py_round(
-            num_val(bez_bool(raw.get("predkosc")), 5.0, 180.0, 40.0),
-            2,
-        ));
-        e.nachylenie = Some(py_round(
-            num_val(bez_bool(raw.get("nachylenie")), -40.0, 40.0, 14.0),
-            2,
-        ));
+        e.predkosc = Some(py_round(num_val(bez_bool(raw.get("predkosc")), 5.0, 180.0, 40.0), 2));
+        e.nachylenie = Some(py_round(num_val(bez_bool(raw.get("nachylenie")), -40.0, 40.0, 14.0), 2));
         if matches!(raw.get("powtorz"), Some(Value::Bool(false))) {
             e.powtorz = Some(false);
         }
     } else {
-        e.kolejnosc = Some(
-            match raw.get("kolejnosc") {
-                Some(Value::String(s)) if EFEKT_KOLEJNOSC.contains(&s.as_str()) => s.clone(),
-                _ => "za-przod".to_owned(),
-            },
-        );
+        e.kolejnosc = Some(match raw.get("kolejnosc") {
+            Some(Value::String(s)) if EFEKT_KOLEJNOSC.contains(&s.as_str()) => s.clone(),
+            _ => "za-przod".to_owned(),
+        });
     }
     let mut sledz: Vec<[f64; 3]> = Vec::new();
     if let Some(arr) = raw.get("sledz").and_then(Value::as_array) {
@@ -662,13 +641,7 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
                 let t = num_val(w.get("t"), 0.0, e - s, 0.0);
                 let k_val = num_val(w.get("k"), t, e - s, t);
                 let waga = num_val(w.get("waga"), 0.0, 3.0, 1.0).trunc() as i64;
-                let linia = num_val(
-                    w.get("linia"),
-                    0.0,
-                    MAX_TYPO_WORDS as f64,
-                    slowa.len() as f64,
-                )
-                .trunc() as i64;
+                let linia = num_val(w.get("linia"), 0.0, MAX_TYPO_WORDS as f64, slowa.len() as f64).trunc() as i64;
                 let glebia = match w.get("glebia") {
                     Some(v) if py_eq(v, &Value::from(1)) => Some(1),
                     Some(v) if py_eq(v, &Value::from(-1)) => Some(-1),
@@ -700,15 +673,11 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
                     _ => None,
                 };
                 let skala = match w.get("skala") {
-                    Some(v) if !v.is_null() => {
-                        Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3))
-                    }
+                    Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
                     _ => None,
                 };
                 let z = match w.get("z") {
-                    Some(v) if !v.is_null() => {
-                        Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3))
-                    }
+                    Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
                     _ => None,
                 };
                 slowa.push(Slowo {
@@ -766,9 +735,7 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
                     _ => None,
                 },
                 z: match b.get("z") {
-                    Some(v) if !v.is_null() => {
-                        Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3))
-                    }
+                    Some(v) if !v.is_null() => Some(py_round(num_val(Some(v), 0.3, 3.0, 1.0), 3)),
                     _ => None,
                 },
                 kamera: kamera_bloku,
@@ -777,11 +744,7 @@ pub fn normalize_typo(raw: Option<&Value>, total: f64) -> Typo {
             bloki.push(nb);
         }
     }
-    bloki.sort_by(|a, b| {
-        a.start
-            .partial_cmp(&b.start)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    bloki.sort_by(|a, b| a.start.partial_cmp(&b.start).unwrap_or(std::cmp::Ordering::Equal));
     Typo {
         motyw,
         akcent,
@@ -872,10 +835,7 @@ pub fn przejscia_osi(clips: &[Klip], fps: i64) -> Vec<Option<Przejscie>> {
     out
 }
 
-pub fn normalize(
-    project: &Value,
-    resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
-) -> Result<Projekt, BladEdycji> {
+pub fn normalize(project: &Value, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>) -> Result<Projekt, BladEdycji> {
     let Some(project) = project.as_object() else {
         return Err(projekt("Projekt musi być obiektem JSON."));
     };
@@ -911,9 +871,7 @@ pub fn normalize(
         let src_val = c.get("src");
         let raw_src = str_or_empty(src_val);
         let path = resolve(&raw_src);
-        let kind = path
-            .as_ref()
-            .and_then(|p| crate::media::media_kind(p));
+        let kind = path.as_ref().and_then(|p| crate::media::media_kind(p));
         let Some(kind) = kind.filter(|k| *k == "video" || *k == "image") else {
             return Err(projekt(format!(
                 "Klip spoza katalogów floty albo nie wideo/obraz: {}",
@@ -938,7 +896,11 @@ pub fn normalize(
         let muted = prawda_opt(c.get("muted"));
         let fit = match c.get("fit") {
             Some(Value::String(s)) if s == "cover" || s == "blur" => {
-                if s == "cover" { "cover" } else { "blur" }
+                if s == "cover" {
+                    "cover"
+                } else {
+                    "blur"
+                }
             }
             _ => "contain",
         };
@@ -982,83 +944,78 @@ pub fn normalize(
         });
     }
     if clips.is_empty() {
-        return Err(projekt(
-            "Oś czasu jest pusta: dodaj co najmniej jeden klip.",
-        ));
+        return Err(projekt("Oś czasu jest pusta: dodaj co najmniej jeden klip."));
     }
-    let total: f64 = clips
-        .iter()
-        .map(|c| (c.out - c.in_) / c.speed)
-        .sum();
+    let total: f64 = clips.iter().map(|c| (c.out - c.in_) / c.speed).sum();
     if total > MAX_DURATION {
         return Err(projekt("Film dłuższy niż 3 godziny."));
     }
     let mut texts: Vec<Tekst> = Vec::new();
-    if let Some(arr) = project.get("texts") {
-        if prawdziwa(arr) {
-            let arr = arr.as_array().ok_or_else(|| wewn("texts"))?;
-            for (i, t) in arr.iter().take(MAX_TEXTS).enumerate() {
-                let Some(t) = t.as_object() else {
-                    return Err(wewn("tekst"));
-                };
-                let s = num_val(t.get("start"), 0.0, total, 0.0);
-                let e = num_val(t.get("end"), 0.0, total, s);
-                if e - s >= MIN_CLIP {
-                    let kara = karaoke_windows(t, s, e);
-                    texts.push(Tekst {
-                        start: s,
-                        end: e,
-                        i,
-                        kara,
-                    });
-                }
+    if let Some(arr) = project.get("texts")
+        && prawdziwa(arr)
+    {
+        let arr = arr.as_array().ok_or_else(|| wewn("texts"))?;
+        for (i, t) in arr.iter().take(MAX_TEXTS).enumerate() {
+            let Some(t) = t.as_object() else {
+                return Err(wewn("tekst"));
+            };
+            let s = num_val(t.get("start"), 0.0, total, 0.0);
+            let e = num_val(t.get("end"), 0.0, total, s);
+            if e - s >= MIN_CLIP {
+                let kara = karaoke_windows(t, s, e);
+                texts.push(Tekst {
+                    start: s,
+                    end: e,
+                    i,
+                    kara,
+                });
             }
         }
     }
     let mut audio: Vec<AudioEl> = Vec::new();
-    if let Some(arr) = project.get("audio") {
-        if prawdziwa(arr) {
-            let arr = arr.as_array().ok_or_else(|| wewn("audio"))?;
-            for m in arr.iter().take(MAX_AUDIO) {
-                let pusty = Map::new();
-                let m = match m {
-                    v if prawdziwa(v) => v.as_object().ok_or_else(|| wewn("audio"))?,
-                    _ => &pusty,
-                };
-                let raw_src = str_or_empty(m.get("src"));
-                let path = resolve(&raw_src);
-                let Some(path) = path else {
-                    return Err(projekt(format!(
-                        "Ścieżka dźwięku spoza katalogów floty: {}",
-                        tekst_pythona(m.get("src").unwrap_or(&Value::Null))
-                    )));
-                };
-                if !matches!(crate::media::media_kind(&path), Some("audio" | "video")) {
-                    return Err(projekt(format!(
-                        "Ścieżka dźwięku spoza katalogów floty: {}",
-                        tekst_pythona(m.get("src").unwrap_or(&Value::Null))
-                    )));
-                }
-                let a = num_val(m.get("in"), 0.0, MAX_DURATION, 0.0);
-                let mut b = num_val(m.get("out"), 0.0, MAX_DURATION, a);
-                let start = num_val(m.get("start"), 0.0, total, 0.0);
-                b = b.min(a + (total - start));
-                if b - a >= MIN_CLIP {
-                    let rola = rola_audio(&Value::Object(m.clone()), &path, b - a);
-                    let voice = glos_norm(m.get("voice"));
-                    let (fi, fo) = zanik(m, b - a);
-                    audio.push(AudioEl {
-                        src: path,
-                        in_: a,
-                        out: b,
-                        start,
-                        volume: num_val(m.get("volume"), 0.0, 2.0, 1.0),
-                        rola,
-                        voice,
-                        fade_in: fi,
-                        fade_out: fo,
-                    });
-                }
+    if let Some(arr) = project.get("audio")
+        && prawdziwa(arr)
+    {
+        let arr = arr.as_array().ok_or_else(|| wewn("audio"))?;
+        for m in arr.iter().take(MAX_AUDIO) {
+            let pusty = Map::new();
+            let m = match m {
+                v if prawdziwa(v) => v.as_object().ok_or_else(|| wewn("audio"))?,
+                _ => &pusty,
+            };
+            let raw_src = str_or_empty(m.get("src"));
+            let path = resolve(&raw_src);
+            let Some(path) = path else {
+                return Err(projekt(format!(
+                    "Ścieżka dźwięku spoza katalogów floty: {}",
+                    tekst_pythona(m.get("src").unwrap_or(&Value::Null))
+                )));
+            };
+            if !matches!(crate::media::media_kind(&path), Some("audio" | "video")) {
+                return Err(projekt(format!(
+                    "Ścieżka dźwięku spoza katalogów floty: {}",
+                    tekst_pythona(m.get("src").unwrap_or(&Value::Null))
+                )));
+            }
+            let a = num_val(m.get("in"), 0.0, MAX_DURATION, 0.0);
+            let mut b = num_val(m.get("out"), 0.0, MAX_DURATION, a);
+            let start = num_val(m.get("start"), 0.0, total, 0.0);
+            b = b.min(a + (total - start));
+            if b - a >= MIN_CLIP {
+                let rola = rola_audio(&Value::Object(m.clone()), &path, b - a);
+                let voice = glos_norm(m.get("voice"));
+                let (fi, fo) = zanik(m, b - a);
+                audio.push(AudioEl {
+                    src: path,
+                    in_: a,
+                    out: b,
+                    start,
+                    volume: num_val(m.get("volume"), 0.0, 2.0, 1.0),
+                    rola,
+                    voice,
+                    fade_in: fi,
+                    fade_out: fo,
+                });
             }
         }
     }
@@ -1078,7 +1035,10 @@ pub fn normalize(
 }
 
 pub fn typo_warstwy(b: &Blok) -> Vec<&'static str> {
-    if b.efekt.as_ref().is_some_and(|e| TYPO_EFEKTY.contains(&e.rodzaj.as_str())) {
+    if b.efekt
+        .as_ref()
+        .is_some_and(|e| TYPO_EFEKTY.contains(&e.rodzaj.as_str()))
+    {
         return vec!["tyl", "przod"];
     }
     let blok = if b.warstwa == "tyl" { "tyl" } else { "przod" };
@@ -1131,8 +1091,7 @@ pub fn typo_concat(
         }
     }
     lines.push(plik_listy(blank));
-    fs::write(dest, format!("{}\n", lines.join("\n")).as_bytes())
-        .map_err(|e| wewn(e.to_string()))?;
+    fs::write(dest, format!("{}\n", lines.join("\n")).as_bytes()).map_err(|e| wewn(e.to_string()))?;
     Ok(Some(dest.to_path_buf()))
 }
 
@@ -1217,8 +1176,7 @@ pub fn karaoke_concat(
     }
     mut_dodaj(&mut lines, blank, (p.duration - t).max(0.0));
     lines.push(plik_listy(blank));
-    fs::write(dest, format!("{}\n", lines.join("\n")).as_bytes())
-        .map_err(|e| wewn(e.to_string()))?;
+    fs::write(dest, format!("{}\n", lines.join("\n")).as_bytes()).map_err(|e| wewn(e.to_string()))?;
     Ok(Some(dest.to_path_buf()))
 }
 
@@ -1241,10 +1199,7 @@ pub fn atempo(speed: f64) -> String {
 
 pub fn cover_filter(w: i64, h: i64, c: &Klip) -> String {
     let (sw, sh) = if c.zoom != 1.0 {
-        (
-            even(w as f64 * c.zoom),
-            even(h as f64 * c.zoom),
-        )
+        (even(w as f64 * c.zoom), even(h as f64 * c.zoom))
     } else {
         (w, h)
     };
@@ -1286,10 +1241,7 @@ pub fn rozmycie_przejscia(i: usize, l: f64, f: i64, smax: f64, glowa: f64, ogon:
         .map(|(t, s)| format!("{t:.4} gblur@pb{i} sigma {s:.2}"))
         .collect::<Vec<_>>()
         .join(";");
-    format!(
-        ",sendcmd=c='{lista}',gblur@pb{i}=sigma=0:enable='{}'",
-        okna.join("+")
-    )
+    format!(",sendcmd=c='{lista}',gblur@pb{i}=sigma=0:enable='{}'", okna.join("+"))
 }
 
 fn k3(x: Option<&Value>, d: f64) -> String {
@@ -1363,12 +1315,7 @@ pub fn maska_indeks(video: &Path, raw: &Value) -> Option<Map<String, Value>> {
     Some(idx)
 }
 
-pub fn maska_concat(
-    video: &Path,
-    raw: &Value,
-    p: &Projekt,
-    tmpdir: &Path,
-) -> Result<Option<PathBuf>, BladEdycji> {
+pub fn maska_concat(video: &Path, raw: &Value, p: &Projekt, tmpdir: &Path) -> Result<Option<PathBuf>, BladEdycji> {
     let tyl: Vec<&Blok> = p
         .typo
         .bloki
@@ -1421,7 +1368,7 @@ pub fn maska_concat(
     }
     let int_or = |v: Option<&Value>, dom: i64| -> i64 {
         match v {
-            Some(x) if prawdziwa(x) => int_py(x).unwrap_or(dom) as i64,
+            Some(x) if prawdziwa(x) => int_py(x).unwrap_or(i128::from(dom)) as i64,
             _ => dom,
         }
     };
@@ -1451,15 +1398,8 @@ pub fn xfade_graph(tr: &[Option<Przejscie>], dlug: &[f64], f: i64) -> Vec<String
         let (lv, la) = if idx.len() == 1 {
             (format!("v{}", idx[0]), format!("a{}", idx[0]))
         } else {
-            let wejscia: String = idx
-                .iter()
-                .map(|i| format!("[v{i}][a{i}]"))
-                .collect::<Vec<_>>()
-                .join("");
-            graph.push(format!(
-                "{wejscia}concat=n={}:v=1:a=1[gq{g}][ga{g}]",
-                idx.len()
-            ));
+            let wejscia: String = idx.iter().map(|i| format!("[v{i}][a{i}]")).collect::<Vec<_>>().join("");
+            graph.push(format!("{wejscia}concat=n={}:v=1:a=1[gq{g}][ga{g}]", idx.len()));
             graph.push(format!("[gq{g}]fps={f}[gv{g}]"));
             (format!("gv{g}"), format!("ga{g}"))
         };
@@ -1755,11 +1695,7 @@ fn kamera_suma(odc: &[OdcinekKamery], wsp: (f64, f64, f64), f: f64) -> String {
             };
             czesci.push(format!("{d:.6}*{e}"));
         }
-        let p = if o.b <= o.a {
-            1.0
-        } else {
-            (o.c - o.a) / (o.b - o.a)
-        };
+        let p = if o.b <= o.a { 1.0 } else { (o.c - o.a) / (o.b - o.a) };
         przed = lin_kamery(wsp, o.s0) + d * kamera_krzywa(&o.krzywa, p);
     }
     if czesci.is_empty() {
@@ -1866,12 +1802,7 @@ fn przeplywnosc(w: i64, h: i64) -> (f64, f64) {
     )
 }
 
-fn vaapi_wyjscie(
-    crf: i64,
-    preset: &str,
-    limity: bool,
-    wymiar: Option<(i64, i64)>,
-) -> Vec<String> {
+fn vaapi_wyjscie(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Vec<String> {
     let mut out: Vec<String> = vec!["-c:v".to_owned(), "h264_vaapi".to_owned()];
     if let Some((w, h)) = wymiar
         && preset != "ultrafast"
@@ -1936,12 +1867,7 @@ pub fn karta_vaapi() -> Option<String> {
     wynik
 }
 
-pub fn koder_wideo(
-    crf: i64,
-    preset: &str,
-    limity: bool,
-    wymiar: Option<(i64, i64)>,
-) -> Result<Koder, BladEdycji> {
+pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, BladEdycji> {
     let surowy = std::env::var(KODER_ENV).unwrap_or_default();
     let tryb = if surowy.is_empty() {
         "auto".to_owned()
@@ -2054,18 +1980,11 @@ pub fn build_command(
     for (i, c) in p.clips.iter().enumerate() {
         let sp = c.speed;
         let pre = if i > 0 {
-            tr.get(i - 1)
-                .and_then(|x| x.as_ref())
-                .map(|t| t.d / 2.0)
-                .unwrap_or(0.0)
+            tr.get(i - 1).and_then(|x| x.as_ref()).map(|t| t.d / 2.0).unwrap_or(0.0)
         } else {
             0.0
         };
-        let post = tr
-            .get(i)
-            .and_then(|x| x.as_ref())
-            .map(|t| t.d / 2.0)
-            .unwrap_or(0.0);
+        let post = tr.get(i).and_then(|x| x.as_ref()).map(|t| t.d / 2.0).unwrap_or(0.0);
         let l = (c.out - c.in_) / sp + pre + post;
         dlug.push(l);
         let src_str = tekst_sciezki(&c.src);
@@ -2101,9 +2020,7 @@ pub fn build_command(
         } else if c.fit == "blur" {
             blur_filter(w, h, i)
         } else {
-            format!(
-                "scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black"
-            )
+            format!("scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:color=black")
         };
         let glowa = if i > 0 {
             tr.get(i - 1)
@@ -2125,22 +2042,15 @@ pub fn build_command(
         } else {
             ""
         };
-        let kol = kolor_lancuch(c.color.as_ref(), sdr_val, w.min(h), &format!("k{i}"))
-            .map_err(BladEdycji::Wartosc)?;
-        let mut v_chain = format!(
-            "[{vi}:v]setpts=(PTS-STARTPTS)/{},fps={f},{fit}",
-            f_liczba(sp)
-        );
+        let kol = kolor_lancuch(c.color.as_ref(), sdr_val, w.min(h), &format!("k{i}")).map_err(BladEdycji::Wartosc)?;
+        let mut v_chain = format!("[{vi}:v]setpts=(PTS-STARTPTS)/{},fps={f},{fit}", f_liczba(sp));
         if !kol.is_empty() {
             v_chain.push(',');
             v_chain.push_str(&kol);
         }
         v_chain.push_str(",setsar=1,format=yuv420p,");
         if brak > 1e-4 {
-            v_chain.push_str(&format!(
-                "tpad=start_mode=clone:start_duration={},",
-                f_liczba(brak)
-            ));
+            v_chain.push_str(&format!("tpad=start_mode=clone:start_duration={},", f_liczba(brak)));
         }
         v_chain.push_str(&format!(
             "tpad=stop_mode=clone:stop_duration={},trim=duration={},setpts=PTS-STARTPTS",
@@ -2155,22 +2065,15 @@ pub fn build_command(
         }
         v_chain.push_str(&format!("[v{i}]"));
         graph.push(v_chain);
-        let ma_audio = c.kind == "video"
-            && !c.muted
-            && has_audio.get(&src_str).copied().unwrap_or(false)
-            && c.volume > 0.0;
+        let ma_audio =
+            c.kind == "video" && !c.muted && has_audio.get(&src_str).copied().unwrap_or(false) && c.volume > 0.0;
         if ma_audio {
             let mut ai = vi;
             let mut glos = String::new();
             mowa_klipow = true;
             if let Some(voice) = c.voice.as_deref() {
                 let od0 = (c.in_ - pre * sp).max(0.0);
-                let (wej, g) = glos_wejscie(
-                    od0,
-                    c.out + post * sp - od0,
-                    Some(voice),
-                    szum.get(&src_str).copied(),
-                );
+                let (wej, g) = glos_wejscie(od0, c.out + post * sp - od0, Some(voice), szum.get(&src_str).copied());
                 args.extend(wej);
                 args.push("-i".to_owned());
                 args.push(src_str.clone());
@@ -2190,19 +2093,12 @@ pub fn build_command(
                 chain_parts.push(format!("volume={}", f_liczba(c.volume)));
             }
             let chain = chain_parts.join(",");
-            let mut a_chain = format!(
-                "[{ai}:a]{chain},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,"
-            );
+            let mut a_chain =
+                format!("[{ai}:a]{chain},aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,");
             if brak > 1e-4 {
-                a_chain.push_str(&format!(
-                    "adelay={}:all=1,",
-                    py_round_int(brak * 1000.0)
-                ));
+                a_chain.push_str(&format!("adelay={}:all=1,", py_round_int(brak * 1000.0)));
             }
-            a_chain.push_str(&format!(
-                "apad,atrim=duration={},asetpts=PTS-STARTPTS",
-                f_liczba(l)
-            ));
+            a_chain.push_str(&format!("apad,atrim=duration={},asetpts=PTS-STARTPTS", f_liczba(l)));
             let prev = if i > 0 { Some(&p.clips[i - 1]) } else { None };
             let next = p.clips.get(i + 1);
             let fi = if c.fade_in != 0.0 {
@@ -2307,12 +2203,8 @@ pub fn build_command(
             graph.push(format!(
                 "[{mi}:v]scale={w}:{h}:flags=bicubic,format=rgba,alphaextract,fps={f}{kam_czesc}[mka]"
             ));
-            graph.push(format!(
-                "[{os}]format=rgba[osb];[osb][mka]alphamerge[osa]"
-            ));
-            graph.push(format!(
-                "[{vlast}][osa]overlay=0:0:format=yuv420:eof_action=pass[vos]"
-            ));
+            graph.push(format!("[{os}]format=rgba[osb];[osb][mka]alphamerge[osa]"));
+            graph.push(format!("[{vlast}][osa]overlay=0:0:format=yuv420:eof_action=pass[vos]"));
             vlast = "vos".to_owned();
         }
     }
@@ -2345,9 +2237,7 @@ pub fn build_command(
         let ki = n;
         n += 1;
         graph.push(format!("[{ki}:v]format=yuva420p,fps={f}[kl]"));
-        graph.push(format!(
-            "[{vlast}][kl]overlay=0:0:format=yuv420:eof_action=pass[vk]"
-        ));
+        graph.push(format!("[{vlast}][kl]overlay=0:0:format=yuv420:eof_action=pass[vk]"));
         vlast = "vk".to_owned();
     }
     let mut alast = "ac".to_owned();
@@ -2357,12 +2247,7 @@ pub fn build_command(
             let src_str = tekst_sciezki(&m.src);
             let mut glos = String::new();
             if let Some(voice) = m.voice.as_deref() {
-                let (wej, g) = glos_wejscie(
-                    m.in_,
-                    m.out - m.in_,
-                    Some(voice),
-                    szum.get(&src_str).copied(),
-                );
+                let (wej, g) = glos_wejscie(m.in_, m.out - m.in_, Some(voice), szum.get(&src_str).copied());
                 glos = format!("{g},atrim=duration={}", f_liczba(m.out - m.in_));
                 args.extend(wej);
                 args.push("-i".to_owned());
@@ -2496,12 +2381,7 @@ fn sha1_hex(dane: &[u8]) -> String {
     for blok in wiadomo.chunks(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes([
-                blok[4 * i],
-                blok[4 * i + 1],
-                blok[4 * i + 2],
-                blok[4 * i + 3],
-            ]);
+            w[i] = u32::from_be_bytes([blok[4 * i], blok[4 * i + 1], blok[4 * i + 2], blok[4 * i + 3]]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -2607,20 +2487,13 @@ pub fn stt_bin() -> Option<String> {
     if let Ok(env) = std::env::var("JARVO_STT_BIN")
         && !env.is_empty()
     {
-        return if Path::new(&env).exists() {
-            Some(env)
-        } else {
-            None
-        };
+        return if Path::new(&env).exists() { Some(env) } else { None };
     }
-    system::ktory(std::ffi::OsStr::new("jarvo-stt"), None)
-        .map(|p| p.to_string_lossy().into_owned())
+    system::ktory(std::ffi::OsStr::new("jarvo-stt"), None).map(|p| p.to_string_lossy().into_owned())
 }
 
 pub fn tools() -> Narzedzia {
-    let which = |n: &str| {
-        system::ktory(std::ffi::OsStr::new(n), None).map(|p| p.to_string_lossy().into_owned())
-    };
+    let which = |n: &str| system::ktory(std::ffi::OsStr::new(n), None).map(|p| p.to_string_lossy().into_owned());
     Narzedzia {
         ffmpeg: which("ffmpeg"),
         ffprobe: which("ffprobe"),
@@ -2636,8 +2509,7 @@ pub fn zapisz_eksport(katalog: &Path, czesc: &Path, pid: Option<i64>) -> Result<
     );
     m.insert("czesc".to_owned(), Value::String(tekst_sciezki(czesc)));
     let tekst = jarvo_rdzen::fundament::json::dumps(&Value::Object(m), false, false, None);
-    fs::write(katalog.join("eksport.json"), tekst.as_bytes())
-        .map_err(|e| wewn(e.to_string()))?;
+    fs::write(katalog.join("eksport.json"), tekst.as_bytes()).map_err(|e| wewn(e.to_string()))?;
     Ok(())
 }
 
@@ -2668,10 +2540,7 @@ pub fn sprzataj_porzucone_eksporty(baza: &Path, pid: Option<i64>) -> Vec<PathBuf
         let Some(obj) = dane.as_object() else {
             continue;
         };
-        if obj
-            .get("pid")
-            .is_some_and(|p| py_eq(p, &Value::from(pid)))
-        {
+        if obj.get("pid").is_some_and(|p| py_eq(p, &Value::from(pid))) {
             continue;
         }
         let czesc = PathBuf::from(str_or_empty(obj.get("czesc")));

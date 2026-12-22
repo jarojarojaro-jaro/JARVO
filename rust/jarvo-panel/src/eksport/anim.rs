@@ -12,16 +12,15 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::kolor::hex_match;
-use super::util::{fnum, float_py, py_g, py_round, repr_py, str_or_empty, str_py};
+use super::util::{float_py, fnum, py_g, py_round, repr_py, str_or_empty, str_py};
 
 pub const PARAMETRY: &str = "parametry.json";
 const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
 const MAKS_POL: usize = 40;
 const MAKS_TEKST: usize = 400;
 
-static KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]{0,40}\z").expect("wzorzec klucza pola")
-});
+static KLUCZ_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A[A-Za-z_][A-Za-z0-9_]{0,40}\z").expect("wzorzec klucza pola"));
 
 #[derive(Debug, Clone)]
 pub enum BladAnim {
@@ -66,10 +65,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
     };
     if !typ_ok {
         let lista = "kolor | krzywa | liczba | przelacznik | tekst | wybor";
-        return Err(param(format!(
-            "pole {klucz}: typ {} ({lista})",
-            repr_py(&typ_val)
-        )));
+        return Err(param(format!("pole {klucz}: typ {} ({lista})", repr_py(&typ_val))));
     }
     let typ = match &typ_val {
         Value::String(s) => s.clone(),
@@ -82,15 +78,9 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
         Some(v) if super::util::prawda(v) => str_py(Some(v)),
         _ => klucz.clone(),
     };
-    out.insert(
-        "etykieta".to_owned(),
-        Value::String(obetnij(&etykieta, 60)),
-    );
+    out.insert("etykieta".to_owned(), Value::String(obetnij(&etykieta, 60)));
     if p.get("opis").is_some_and(super::util::prawda) {
-        out.insert(
-            "opis".to_owned(),
-            Value::String(obetnij(&str_py(p.get("opis")), 160)),
-        );
+        out.insert("opis".to_owned(), Value::String(obetnij(&str_py(p.get("opis")), 160)));
     }
     if typ == "liczba" {
         let lo = match p.get("min") {
@@ -105,9 +95,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
             return Err(param(format!("pole {klucz}: min < max")));
         }
         let krok = match p.get("krok") {
-            Some(v) if super::util::prawda(v) => {
-                float_py(v).ok_or_else(|| wewn("float()".to_owned()))?
-            }
+            Some(v) if super::util::prawda(v) => float_py(v).ok_or_else(|| wewn("float()".to_owned()))?,
             _ => (hi - lo) / 100.0,
         };
         out.insert("min".to_owned(), fnum(lo));
@@ -130,9 +118,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
             .map(|o| Value::String(obetnij(&str_py(Some(o)), 60)))
             .collect();
         if opcje.len() < 2 {
-            return Err(param(format!(
-                "pole {klucz}: wybór potrzebuje co najmniej 2 opcji"
-            )));
+            return Err(param(format!("pole {klucz}: wybór potrzebuje co najmniej 2 opcji")));
         }
         out.insert("opcje".to_owned(), Value::Array(opcje));
     }
@@ -239,22 +225,14 @@ pub fn wartosc(pole: &Map<String, Value>, v: &Value) -> Result<Value, BladAnim> 
             let opcje: Vec<String> = pole
                 .get("opcje")
                 .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(Value::as_str)
-                        .map(str::to_owned)
-                        .collect()
-                })
+                .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
                 .unwrap_or_default();
             let wybrana = match v {
                 Value::String(s) => Some(s.as_str()),
                 _ => None,
             };
             if !wybrana.is_some_and(|s| opcje.iter().any(|o| o == s)) {
-                return Err(param(format!(
-                    "{k}: jedna z opcji {}",
-                    opcje.join(", ")
-                )));
+                return Err(param(format!("{k}: jedna z opcji {}", opcje.join(", "))));
             }
             Ok(v.clone())
         }
@@ -273,13 +251,9 @@ pub fn wartosc(pole: &Map<String, Value>, v: &Value) -> Result<Value, BladAnim> 
                 && (-1.0..=2.0).contains(&x[1])
                 && (-1.0..=2.0).contains(&x[3]))
             {
-                return Err(param(format!(
-                    "{k}: x1, x2 w 0–1, y1, y2 w −1–2"
-                )));
+                return Err(param(format!("{k}: x1, x2 w 0–1, y1, y2 w −1–2")));
             }
-            Ok(Value::Array(
-                x.into_iter().map(|v| fnum(py_round(v, 4))).collect(),
-            ))
+            Ok(Value::Array(x.into_iter().map(|v| fnum(py_round(v, 4))).collect()))
         }
     }
 }
@@ -302,11 +276,7 @@ pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, 
             po_kluczu.insert(k.to_owned(), Value::Object(p.clone()));
         }
     }
-    let mut nieznane: Vec<String> = w_obj
-        .keys()
-        .filter(|k| !po_kluczu.contains_key(*k))
-        .cloned()
-        .collect();
+    let mut nieznane: Vec<String> = w_obj.keys().filter(|k| !po_kluczu.contains_key(*k)).cloned().collect();
     nieznane.sort();
     if !nieznane.is_empty() {
         return Err(param(format!("nieznane pola: {}", nieznane.join(", "))));

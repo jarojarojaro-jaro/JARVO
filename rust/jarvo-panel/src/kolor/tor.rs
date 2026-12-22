@@ -16,8 +16,8 @@ use sha2::{Digest, Sha256};
 
 use super::proces;
 use super::py::{
-    self, as_posix, max_f64, min_f64, num_value, py_f, round_f64, round_int, round_liczba, stem_pythona,
-    str_sciezki, suffix_pythona,
+    self, as_posix, max_f64, min_f64, num_value, py_f, round_f64, round_int, round_liczba, stem_pythona, str_sciezki,
+    suffix_pythona,
 };
 
 const KOLOR_SUWAKI: [&str; 4] = ["brightness", "contrast", "saturation", "temperature"];
@@ -103,11 +103,21 @@ fn krzywa_norm(raw: Option<&Value>) -> Option<Vec<(py::Liczba, py::Liczba)>> {
             continue;
         }
         let x = round_liczba(
-            num_value(Some(&pair[0]), py::Liczba::Int(0), py::Liczba::Int(1), py::Liczba::Int(-1)),
+            num_value(
+                Some(&pair[0]),
+                py::Liczba::Int(0),
+                py::Liczba::Int(1),
+                py::Liczba::Int(-1),
+            ),
             4,
         );
         let y = round_liczba(
-            num_value(Some(&pair[1]), py::Liczba::Int(0), py::Liczba::Int(1), py::Liczba::Int(0)),
+            num_value(
+                Some(&pair[1]),
+                py::Liczba::Int(0),
+                py::Liczba::Int(1),
+                py::Liczba::Int(0),
+            ),
             4,
         );
         if let Some(pos) = pts.iter().position(|(kx, _)| kx.f64() == x.f64()) {
@@ -196,10 +206,7 @@ pub(super) fn kolor_norm(raw: &Value) -> Option<Map<String, Value>> {
         }
     }
     let pusta = Map::new();
-    let kr = raw
-        .get("krzywe")
-        .and_then(Value::as_object)
-        .unwrap_or(&pusta);
+    let kr = raw.get("krzywe").and_then(Value::as_object).unwrap_or(&pusta);
     let mut krzywe = Map::new();
     for k in KOLOR_KRZYWE {
         if let Some(p) = kr.get(k)
@@ -215,10 +222,7 @@ pub(super) fn kolor_norm(raw: &Value) -> Option<Map<String, Value>> {
     if !krzywe.is_empty() {
         out.insert("krzywe".to_owned(), Value::Object(krzywe));
     }
-    let od = raw
-        .get("odcienie")
-        .and_then(Value::as_object)
-        .unwrap_or(&pusta);
+    let od = raw.get("odcienie").and_then(Value::as_object).unwrap_or(&pusta);
     let mut odcienie = Map::new();
     for (k, _) in KOLOR_ODCIENIE {
         let l = num_value(
@@ -255,10 +259,7 @@ pub(super) fn kolor_norm(raw: &Value) -> Option<Map<String, Value>> {
             }
         }
     }
-    let wk = raw
-        .get("wykonczenie")
-        .and_then(Value::as_object)
-        .unwrap_or(&pusta);
+    let wk = raw.get("wykonczenie").and_then(Value::as_object).unwrap_or(&pusta);
     let mut wykonczenie = Map::new();
     for (k, lo, hi) in KOLOR_WYKONCZENIE {
         let l = num_value(
@@ -286,6 +287,14 @@ fn kolor_looki_katalogi(plugin_dir: &Path) -> Vec<PathBuf> {
             if !czesc.is_empty() {
                 out.push(system::pathlib(OsStr::new(czesc)));
             }
+        }
+    }
+    if let Some(home) = plugin_dir.ancestors().nth(3)
+        && let Some(skrypt) = proces::wideo_skrypt(home, plugin_dir, "kolor.py")
+    {
+        let looki = zlacz(&rodzic_pathlib(&skrypt), "looki");
+        if !out.contains(&looki) {
+            out.push(looki);
         }
     }
     out.push(zlacz(plugin_dir, "looki"));
@@ -931,10 +940,7 @@ impl Punkt {
         }
         if self.vib != 0.0 {
             let (_h, s, _v) = hsv(r, g, b);
-            let m = 1.0
-                + self.vib
-                    * (1.0 - min_f64(1.0, s)).powi(2)
-                    * (1.0 - 0.5 * skora_waga(r, g, b));
+            let m = 1.0 + self.vib * (1.0 - min_f64(1.0, s)).powi(2) * (1.0 - 0.5 * skora_waga(r, g, b));
             let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
             r = y + (r - y) * m;
             g = y + (g - y) * m;
@@ -1131,7 +1137,7 @@ fn silnik_mtime_ns(plugin_dir: &Path) -> i128 {
     0
 }
 
-fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<String>, ()> {
+pub(super) fn kolor_klucz(raw: &Value, plugin_dir: &Path) -> Result<Option<String>, ()> {
     let Some(mut k) = kolor_norm(raw) else {
         return Ok(None);
     };
@@ -1199,11 +1205,7 @@ fn kolor_lut_plik(raw: &Value, plugin_dir: &Path) -> Result<Option<PathBuf>, ()>
 }
 
 fn sciezka_filtra(p: &Path) -> Result<String, ()> {
-    let s = if cfg!(windows) {
-        as_posix(p)
-    } else {
-        str_sciezki(p)
-    };
+    let s = if cfg!(windows) { as_posix(p) } else { str_sciezki(p) };
     if s.contains('\'') {
         return Err(());
     }
@@ -1211,11 +1213,7 @@ fn sciezka_filtra(p: &Path) -> Result<String, ()> {
 }
 
 fn kolor_wykonczenie(wyk: Option<&Map<String, Value>>, etykieta: &str, bok: i64) -> String {
-    let f = |k: &str| -> f64 {
-        wyk.and_then(|m| m.get(k))
-            .and_then(Value::as_f64)
-            .unwrap_or(0.0)
-    };
+    let f = |k: &str| -> f64 { wyk.and_then(|m| m.get(k)).and_then(Value::as_f64).unwrap_or(0.0) };
     let e = etykieta;
     let mut out: Vec<String> = Vec::new();
     let ostrosc = f("ostrosc");
@@ -1260,9 +1258,7 @@ fn kolor_wykonczenie(wyk: Option<&Map<String, Value>>, etykieta: &str, bok: i64)
     if ziarno != 0.0 {
         let r = round_int(ziarno * 14.0).unwrap_or(0);
         let n = if r > 1 { r } else { 1 };
-        out.push(format!(
-            "gblur=sigma=0.4,format=yuv444p16le,noise=c0s={n}:c0f=t"
-        ));
+        out.push(format!("gblur=sigma=0.4,format=yuv444p16le,noise=c0s={n}:c0f=t"));
     }
     out.join(",")
 }
@@ -1313,13 +1309,7 @@ fn sdr_16bit(sdr: &str) -> String {
     }
 }
 
-pub(super) fn kolor_lancuch(
-    raw: &Value,
-    sdr: &str,
-    bok: i64,
-    etykieta: &str,
-    plugin_dir: &Path,
-) -> Result<String, ()> {
+pub(super) fn kolor_lancuch(raw: &Value, sdr: &str, bok: i64, etykieta: &str, plugin_dir: &Path) -> Result<String, ()> {
     let mut hd = kolor_wejscie(raw, sdr);
     let kol = kolor_filter(raw, etykieta, bok, plugin_dir)?;
     if !kol.is_empty() && !hd.is_empty() {
@@ -1414,33 +1404,4 @@ pub(super) fn kolor_przyblizenie(raw: &Value, plugin_dir: &Path) -> Result<Optio
         serde_json::Number::from_f64(round_f64(s, 4)).map_or(Value::Null, Value::Number),
     );
     Ok(Some(Value::Object(out)))
-}
-
-pub(super) fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
-    let Some(skrypt) = proces::wideo_skrypt(home, plugin_dir, "kolor.py") else {
-        return;
-    };
-    let looki = zlacz(&rodzic_pathlib(&skrypt), "looki");
-    if !looki.is_dir() {
-        return;
-    }
-    let sep = if cfg!(windows) { ';' } else { ':' };
-    let obecne = std::env::var("JARVO_LOOKI").unwrap_or_default();
-    let mut lista: Vec<String> = Vec::new();
-    for p in obecne.split(sep) {
-        if !p.is_empty() && !lista.iter().any(|x| x == p) {
-            lista.push(p.to_owned());
-        }
-    }
-    let nowy = str_sciezki(&looki);
-    if !lista.iter().any(|x| *x == nowy) {
-        lista.push(nowy);
-    }
-    let wynik = lista.join(sep);
-    if std::env::var("JARVO_LOOKI").ok().as_deref() != Some(wynik.as_str()) {
-        // SAFETY: wywoływane raz przy tworzeniu routera, przed wątkami roboczymi; w Pythonie ta sama zmiana przy imporcie modułu.
-        unsafe {
-            std::env::set_var("JARVO_LOOKI", wynik.as_str());
-        }
-    }
 }

@@ -132,6 +132,24 @@ def wywolaj(operacja, dane):
             {'label': w.label, 'used_percent': w.used_percent,
              'reset_at': w.reset_at.timestamp() if getattr(w, 'reset_at', None) else None}
             for w in getattr(stan, 'windows', ()) or ()]}
+    if operacja == 'model_info':
+        from hermes_cli.web_routers.models import get_model_info
+        from hermes_cli.web_server_profiles import _config_profile_scope
+        from hermes_cli.models import model_supports_fast_mode
+        profil = katalog_profilu(dane['profil']).name
+        info = get_model_info(profile=profil) or {}
+        model, provider = info.get('model') or '', info.get('provider') or ''
+        okno = info.get('effective_context_length') or 0
+        if dane.get('model') and (model, provider) != (dane['model'], dane['provider']):
+            from hermes_cli.config import load_config
+            from agent.model_metadata import get_model_context_length
+            model, provider = dane['model'], dane['provider']
+            with _config_profile_scope(profil):
+                wpis = (load_config().get('providers') or {}).get(provider.removeprefix('custom:')) or {}
+            adres = wpis.get('base_url') or '' if isinstance(wpis, dict) else ''
+            okno = get_model_context_length(model=model, base_url=adres, provider=provider, config_context_length=None)
+        return dict(model=model, provider=provider, okno=int(okno or 0),
+                    fast_dostepny=bool(model and model_supports_fast_mode(model)))
     if operacja == 'modele':
         from hermes_cli.models_catalog_static import _PROVIDER_MODELS
         modele = _PROVIDER_MODELS.get(dostawca)

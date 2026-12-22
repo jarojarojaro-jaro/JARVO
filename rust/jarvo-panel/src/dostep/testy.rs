@@ -47,7 +47,10 @@ async fn lokalny_handler(State(zapisy): State<Arc<Mutex<Vec<Zapis>>>>, req: Requ
         ma_proxy,
     });
     if jest_ws(&req) {
-        let mut odp = Response::new(Body::empty());
+        // Po zmianie protokołu nie ma ciała HTTP ani nagłówka Content-Length.
+        let mut odp = Response::new(Body::from_stream(futures_util::stream::empty::<
+            Result<axum::body::Bytes, io::Error>,
+        >()));
         *odp.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
         return odp;
     }
@@ -66,6 +69,7 @@ struct BramaTest {
     sc: Sciezki,
     zapisy: Arc<Mutex<Vec<Zapis>>>,
     app: Router,
+    stan: Arc<BramkaStan>,
 }
 
 fn brama_test(
@@ -96,9 +100,10 @@ fn brama_test(
         zle_klucze: Mutex::new(HashMap::new()),
         katalog_wtyczki: katalog.path().join("dashboard"),
     });
-    let app = Router::new().fallback(obsluz).with_state(stan);
+    let app = Router::new().fallback(obsluz).with_state(stan.clone());
     Some(BramaTest {
         _katalog: katalog,
+        stan,
         sc,
         zapisy,
         app,
@@ -1091,7 +1096,8 @@ async fn wykonaj_zadanie(stan: &BramaTest, zad: &Value) -> Option<Value> {
     let mut req = budowniczy.body(Body::from(cialo.as_bytes().to_vec())).ok()?;
     let ip: IpAddr = klient.parse().ok()?;
     req.extensions_mut().insert(ConnectInfo(SocketAddr::new(ip, 51000)));
-    let odp = stan.app.clone().oneshot(req).await.ok()?;
+    // Porównujemy wynik bramki, zanim router HTTP doda nagłówki transportowe.
+    let odp = obsluz(State(stan.stan.clone()), req).await;
     znormalizuj_odpowiedz(odp).await
 }
 

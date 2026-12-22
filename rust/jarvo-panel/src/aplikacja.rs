@@ -309,9 +309,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
         mapa.insert("wersja".to_owned(), Value::String(wersja_hello.aktualna()));
         mapa.insert(
             "silnik".to_owned(),
-            Value::String(
-                silnik_hello_flaga(dziala.load(std::sync::atomic::Ordering::SeqCst), naglowki).to_owned(),
-            ),
+            Value::String(silnik_hello_flaga(dziala.load(std::sync::atomic::Ordering::SeqCst), naglowki).to_owned()),
         );
         Value::Object(mapa)
     });
@@ -452,11 +450,7 @@ fn silnik_wlaczony(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> bool 
     if rej.dziala() {
         return true;
     }
-    if tryb_obserwatora() {
-        false
-    } else {
-        tryb_e2e()
-    }
+    if tryb_obserwatora() { false } else { tryb_e2e() }
 }
 
 fn silnik_hello(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> &'static str {
@@ -831,10 +825,7 @@ async fn trasa_e2e_gotowosc(State(stan): State<Stan>, request: Request) -> Respo
     });
     let ustawiona = stan.gotowosc.ustaw_brame_wymuszona(brama.as_deref());
     let mut out = Map::new();
-    out.insert(
-        "brama".to_owned(),
-        ustawiona.map(Value::String).unwrap_or(Value::Null),
-    );
+    out.insert("brama".to_owned(), ustawiona.map(Value::String).unwrap_or(Value::Null));
     crate::odpowiedz_json(200, &Value::Object(out))
 }
 

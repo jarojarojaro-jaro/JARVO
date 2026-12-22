@@ -20,9 +20,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::Local;
 use jarvo_rdzen::Blad as RdzBlad;
-use jarvo_rdzen::fundament::json::{
-    dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij,
-};
+use jarvo_rdzen::fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_rdzen::fundament::proces;
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_rdzen::fundament::tekst;
@@ -100,82 +98,76 @@ const NAPIS_WYJSCIE: f64 = 0.5;
 
 const NIE_NA_KONCU: &[&str] = &[
     "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
-    "dla", "przed", "między", "oraz", "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by", "gdy",
-    "kiedy", "jeśli", "jeżeli", "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której", "którym",
-    "an", "the", "of", "to", "in", "on", "at", "for", "with", "from", "by", "into", "onto", "about", "as", "and", "or",
-    "nor", "but", "if", "than", "that", "who", "which", "whose", "when", "where", "while", "because", "until", "since",
-    "my", "your", "his", "her", "its", "our", "their",
+    "dla", "przed", "między", "oraz", "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by",
+    "gdy", "kiedy", "jeśli", "jeżeli", "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której",
+    "którym", "an", "the", "of", "to", "in", "on", "at", "for", "with", "from", "by", "into", "onto", "about", "as",
+    "and", "or", "nor", "but", "if", "than", "that", "who", "which", "whose", "when", "where", "while", "because",
+    "until", "since", "my", "your", "his", "her", "its", "our", "their",
 ];
 const NOWA_FRAZA: &[&str] = &[
     "a", "i", "ale", "bo", "że", "żeby", "aby", "gdy", "kiedy", "jeśli", "który", "która", "które", "którzy", "oraz",
-    "lub", "albo", "czyli", "and", "but", "or", "because", "so", "when", "while", "if", "which", "who", "that", "where",
-    "although",
+    "lub", "albo", "czyli", "and", "but", "or", "because", "so", "when", "while", "if", "which", "who", "that",
+    "where", "although",
 ];
 
 const NAZYWO_SPOCZYNEK: f64 = 4.0;
 const NAZYWO_GLEBIA: usize = 3;
-const NAZYWO_ETAPY: [&str; 7] = ["stabilizacja", "ciecie", "kolor", "kadr", "glosnosc", "napisy", "kontrola"];
+const NAZYWO_ETAPY: [&str; 7] = [
+    "stabilizacja",
+    "ciecie",
+    "kolor",
+    "kadr",
+    "glosnosc",
+    "napisy",
+    "kontrola",
+];
 const VIDEO_EXT_BEZ_KROPKI: [&str; 5] = ["mp4", "webm", "mov", "mkv", "m4v"];
 
 const ZAMEK_ORZECZEN: &str = "wiedza-orzeczenia.zamek";
 
 static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
 
-static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i128, u64), Value>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static STAMP_CACHE: LazyLock<Mutex<HashMap<String, (f64, Value)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i128, u64), Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static STAMP_CACHE: LazyLock<Mutex<HashMap<String, (f64, Value)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 type KluczKanbana = (i128, i128);
 type WpisKanbana = (KluczKanbana, Option<Value>);
-static ZADANIA_KANBANA: LazyLock<Mutex<HashMap<String, WpisKanbana>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static ZADANIA_KANBANA: LazyLock<Mutex<HashMap<String, WpisKanbana>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static NAZYWO: LazyLock<Mutex<NaZywo>> = LazyLock::new(|| Mutex::new(NaZywo::default()));
 
-static PRZECINEK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n?\z)"#).unwrap());
+static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n?\z)"#).unwrap());
 static KONIEC_ZDANIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n?\z)").unwrap());
-static FILLER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap()
-});
+static FILLER_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap());
 static ROBOCZE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b").unwrap()
+    Regex::new(r"(?i)^(qa|arkusz|klatk[ai]|kandydaci|porownanie|galeria|wzor)\b|[-_](qa|arkusz|telefon|pasek)\b")
+        .unwrap()
 });
-static SRT_TIME_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})").unwrap());
+static SRT_TIME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})").unwrap());
 static SRT_SPLIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[\s\x1c-\x1f]*\n").unwrap());
 static SRT_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-static ED_POWTORZENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A(.*?)(?: \(×(\d+)\))?\z").unwrap());
-static W_POWTORZENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)(?:\n?\z)").unwrap());
-static ZAPIS_ORZECZENIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)(?:\n?\z)").unwrap());
-static REGULA_LINIA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A- \[(\d{4}-\d{2}-\d{2})\] (.+)\z").unwrap());
+static ED_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(.*?)(?: \(×(\d+)\))?\z").unwrap());
+static W_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)(?:\n?\z)").unwrap());
+static ZAPIS_ORZECZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)(?:\n?\z)").unwrap());
+static REGULA_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A- \[(\d{4}-\d{2}-\d{2})\] (.+)\z").unwrap());
 static LINIA_ORZECZENIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)\z").unwrap());
 static ZRODLO_ORZECZENIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*\z").unwrap());
 static UCHYLENIE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\buchyl").unwrap());
-static CEL_UCHYLENIA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).unwrap()
-});
+static CEL_UCHYLENIA_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).unwrap());
 static NAZYWO_POMIN_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(qa|dzwieki|lektor|node_modules)(?:\n?\z)|\.maska(?:\n?\z)|-sciezki(?:\n?\z)").unwrap()
 });
-static NAZYWO_KONTROLA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)^qa\b|kontrol|sprawdz").unwrap());
-static NAZYWO_GLOSNOSC_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)glos|dzwiek|lufs|loud").unwrap());
-static NAZYWO_KADR_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1").unwrap()
-});
+static NAZYWO_KONTROLA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^qa\b|kontrol|sprawdz").unwrap());
+static NAZYWO_GLOSNOSC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)glos|dzwiek|lufs|loud").unwrap());
+static NAZYWO_KADR_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)pion|kadr|przytnij|rozmyte|poziom|kwadrat|9x16|16x9|4x5|1x1").unwrap());
 static NAZYWO_KOLOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)kolor|grade|look").unwrap());
 static NAZYWO_CIECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)ciec|^edl\b|\.mowa\.json(?:\n?\z)|\.slowa\.json(?:\n?\z)|\.auto\.srt(?:\n?\z)").unwrap()
 });
-static NAZYWO_STABILIZACJA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)stabil|drzen|ruch").unwrap());
+static NAZYWO_STABILIZACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)stabil|drzen|ruch").unwrap());
 
 static SEKRETY_RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
     vec![
@@ -192,15 +184,16 @@ static SEKRETY_RE: LazyLock<Vec<(&'static str, Regex)>> = LazyLock::new(|| {
             "JWT",
             Regex::new(r"\beyJ[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{15,}\.[A-Za-z0-9_-]{10,}").unwrap(),
         ),
-        ("klucz prywatny", Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap()),
+        (
+            "klucz prywatny",
+            Regex::new(r"-----BEGIN [A-Z ]*PRIVATE KEY-----").unwrap(),
+        ),
     ]
 });
-static HASLO_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(has[łl]o|password|passwd)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*").unwrap()
-});
+static HASLO_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(has[łl]o|password|passwd)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*").unwrap());
 static API_KEY_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(api[_ -]?key|secret|token)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*[A-Za-z0-9_\-]{16,}")
-        .unwrap()
+    Regex::new(r"(?i)\b(api[_ -]?key|secret|token)[\s\x1c-\x1f]*[:=][\s\x1c-\x1f]*[A-Za-z0-9_\-]{16,}").unwrap()
 });
 
 #[derive(Clone, Debug)]
@@ -401,10 +394,10 @@ fn dzis_localny() -> String {
 }
 
 fn dzis_wiedza() -> String {
-    if let Ok(v) = std::env::var("WIEDZA_DZIS") {
-        if !v.is_empty() {
-            return v;
-        }
+    if let Ok(v) = std::env::var("WIEDZA_DZIS")
+        && !v.is_empty()
+    {
+        return v;
     }
     dzis_localny()
 }
@@ -478,10 +471,10 @@ fn zapisz_atomowo_edytor(cel: &Path, tekst: &str) -> Result<(), String> {
 }
 
 fn zapisz_atomowo_wiedza(cel: &Path, tekst: &str) -> Result<(), String> {
-    if let Some(rodzic) = cel.parent() {
-        if !rodzic.as_os_str().is_empty() {
-            fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
-        }
+    if let Some(rodzic) = cel.parent()
+        && !rodzic.as_os_str().is_empty()
+    {
+        fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
     }
     let pid = std::process::id();
     let nr = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
@@ -500,22 +493,20 @@ pub(crate) struct Narzedzia {
 }
 
 fn stt_bin() -> Option<String> {
-    if let Some(env) = std::env::var_os("JARVO_STT_BIN") {
-        if !env.is_empty() {
-            return if Path::new(&env).exists() {
-                Some(env.to_string_lossy().into_owned())
-            } else {
-                None
-            };
-        }
+    if let Some(env) = std::env::var_os("JARVO_STT_BIN")
+        && !env.is_empty()
+    {
+        return if Path::new(&env).exists() {
+            Some(env.to_string_lossy().into_owned())
+        } else {
+            None
+        };
     }
     system::ktory(OsStr::new("jarvo-stt"), None).map(|s| s.to_string_lossy().into_owned())
 }
 
 pub(crate) fn tools() -> Narzedzia {
-    let which = |nazwa: &str| {
-        system::ktory(OsStr::new(nazwa), None).map(|s| s.to_string_lossy().into_owned())
-    };
+    let which = |nazwa: &str| system::ktory(OsStr::new(nazwa), None).map(|s| s.to_string_lossy().into_owned());
     Narzedzia {
         ffmpeg: which("ffmpeg"),
         ffprobe: which("ffprobe"),
@@ -747,7 +738,8 @@ fn hdr_opis(v: &Map<String, Value>) -> Result<Option<Map<String, Value>>, ()> {
             let prof_wartosc = prof.unwrap_or(Value::Null);
             if tekst_pythona(&prof_wartosc) == "5" {
                 uwaga = Value::String(
-                    "profil 5 nie ma warstwy zgodnej z HDR10/HLG: kolory po przeliczeniu mogą być przesunięte".to_owned(),
+                    "profil 5 nie ma warstwy zgodnej z HDR10/HLG: kolory po przeliczeniu mogą być przesunięte"
+                        .to_owned(),
                 );
             }
             rodzaj
@@ -800,9 +792,8 @@ fn sdr_filtr(h: Option<&Map<String, Value>>) -> String {
     let prim = h.get("prim").and_then(Value::as_str).unwrap_or("");
     let mat = h.get("mat").and_then(Value::as_str).unwrap_or("");
     let zakres = h.get("range").and_then(Value::as_str).unwrap_or("");
-    let wej = format!(
-        "zscale=tin={trc}:pin={prim}:min={mat}:rin={zakres}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709"
-    );
+    let wej =
+        format!("zscale=tin={trc}:pin={prim}:min={mat}:rin={zakres}:t=linear:npl=100,format=gbrpf32le,zscale=p=bt709");
     let mapa = if h.get("tonemap").and_then(Value::as_bool).unwrap_or(false) {
         format!(",tonemap=tonemap={}", TONEMAP)
     } else {
@@ -811,10 +802,7 @@ fn sdr_filtr(h: Option<&Map<String, Value>>) -> String {
     format!("{wej}{mapa},zscale=t=bt709:m=bt709:r=tv,format=yuv420p")
 }
 
-fn znajdz_strumien<'a>(
-    streams: &'a [Value],
-    typ: &str,
-) -> Result<Option<&'a Map<String, Value>>, ()> {
+fn znajdz_strumien<'a>(streams: &'a [Value], typ: &str) -> Result<Option<&'a Map<String, Value>>, ()> {
     for s in streams {
         let Value::Object(m) = s else {
             return Err(());
@@ -944,18 +932,12 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
     m.insert("h".to_owned(), h);
     m.insert("fps".to_owned(), fps);
     m.insert("audio".to_owned(), Value::Bool(!a.is_empty()));
-    m.insert(
-        "acodec".to_owned(),
-        a.get("codec_name").cloned().unwrap_or(Value::Null),
-    );
+    m.insert("acodec".to_owned(), a.get("codec_name").cloned().unwrap_or(Value::Null));
     m.insert(
         "video".to_owned(),
         Value::Bool(!v.is_empty() && media_kind(path) != Some("audio")),
     );
-    m.insert(
-        "vcodec".to_owned(),
-        v.get("codec_name").cloned().unwrap_or(Value::Null),
-    );
+    m.insert("vcodec".to_owned(), v.get("codec_name").cloned().unwrap_or(Value::Null));
     m.insert("hdr".to_owned(), hdr_rodzaj);
     m.insert("sdr".to_owned(), Value::String(sdr));
     Ok(Value::Object(m))
@@ -1080,7 +1062,7 @@ fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
             subs.push(jako_posix(&x));
         }
     }
-    subs.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+    subs.sort_by_key(|a| a.to_lowercase());
     subs.truncate(30);
     let file = media_entry(p)?;
     let earshot = wideo_skrypt_istnieje(home, "projekt.py") && earshot_dostepny()?;
@@ -1103,22 +1085,13 @@ fn gather_info(home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
 }
 
 fn wideo_skrypt_istnieje(home: &Path, nazwa: &str) -> bool {
-    let mut kandydaci = vec![home
-        .join("profiles")
-        .join("jarvo-wideo")
-        .join("scripts")
-        .join(nazwa)];
+    let mut kandydaci = vec![home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa)];
     let bazy = [
         home.join("plugins"),
         Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."),
     ];
     for baza in bazy {
-        kandydaci.push(
-            baza.join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts")
-                .join(nazwa),
-        );
+        kandydaci.push(baza.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
     }
     kandydaci.iter().any(|p| p.is_file())
 }
@@ -1188,22 +1161,22 @@ fn gather_maska(p: &Path) -> Result<Value, ()> {
     };
     let fps = idx.get("fps").cloned().unwrap_or(Value::Null);
     let mut klatki = Vec::new();
-    if let Some(v) = idx.get("klatki") {
-        if prawdziwa(v) {
-            match v {
-                Value::Array(a) => {
-                    for x in a {
-                        if jest_int_py(x) {
-                            if klatki.len() >= 100000 {
-                                break;
-                            }
-                            klatki.push(x.clone());
+    if let Some(v) = idx.get("klatki")
+        && prawdziwa(v)
+    {
+        match v {
+            Value::Array(a) => {
+                for x in a {
+                    if jest_int_py(x) {
+                        if klatki.len() >= 100000 {
+                            break;
                         }
+                        klatki.push(x.clone());
                     }
                 }
-                Value::String(_) | Value::Object(_) => {}
-                _ => return Err(()),
             }
+            Value::String(_) | Value::Object(_) => {}
+            _ => return Err(()),
         }
     }
     let mut m = Map::new();
@@ -1230,7 +1203,6 @@ async fn edit_media(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
-
 async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     let body = match cialo_obiekt(request).await {
         Ok(m) => m,
@@ -1254,18 +1226,20 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     let target = project_path(&p);
     let base = body.get("base");
     let force = body.get("force").is_some_and(prawdziwa);
-    if let Some(b) = base {
-        if !matches!(b, Value::Null) && !force && czy_plik(&target) {
-            let Ok(meta) = fs::metadata(&target) else {
-                return blad_wewnetrzny();
-            };
-            let mtime = mtime_f64(&meta);
-            let Ok(base_f) = float_wartosci(b) else {
-                return blad_wewnetrzny();
-            };
-            if mtime > base_f + 1e-3 {
-                return odpowiedz_detail(409, DETAIL_SAVE_409);
-            }
+    if let Some(b) = base
+        && !matches!(b, Value::Null)
+        && !force
+        && czy_plik(&target)
+    {
+        let Ok(meta) = fs::metadata(&target) else {
+            return blad_wewnetrzny();
+        };
+        let mtime = mtime_f64(&meta);
+        let Ok(base_f) = float_wartosci(b) else {
+            return blad_wewnetrzny();
+        };
+        if mtime > base_f + 1e-3 {
+            return odpowiedz_detail(409, DETAIL_SAVE_409);
         }
     }
     if zapisz_atomowo_edytor(&target, &raw).is_err() {
@@ -1311,13 +1285,13 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
     let klucz = tekst_sciezki(&pp);
     {
         let cache = STAMP_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((mt, who)) = cache.get(&klucz) {
-            if *mt == mtime {
-                let mut m = Map::new();
-                m.insert("mtime".to_owned(), f64_json(mtime));
-                m.insert("kto".to_owned(), who.clone());
-                return Ok(Value::Object(m));
-            }
+        if let Some((mt, who)) = cache.get(&klucz)
+            && *mt == mtime
+        {
+            let mut m = Map::new();
+            m.insert("mtime".to_owned(), f64_json(mtime));
+            m.insert("kto".to_owned(), who.clone());
+            return Ok(Value::Object(m));
         }
     }
     let who = match czytaj_strict_py(&pp) {
@@ -1395,9 +1369,7 @@ fn py_eq(a: &Value, b: &Value) -> bool {
         (Value::Bool(x), Value::Number(y)) => num_eq(&Number::from(if *x { 1 } else { 0 }), y),
         (Value::Number(x), Value::Bool(y)) => num_eq(x, &Number::from(if *y { 1 } else { 0 })),
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => {
-            x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| py_eq(u, v))
-        }
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| py_eq(u, v)),
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
         }
@@ -1427,36 +1399,36 @@ fn py_eq_opt(a: &Option<Value>, b: &Option<Value>) -> bool {
 }
 
 fn scal(cur: &Option<Value>, cel: &Option<Value>, wzor: &Option<Value>) -> Option<Value> {
-    if let (Some(cur_v), Some(cel_v), Some(wzor_v)) = (cur.as_ref(), cel.as_ref(), wzor.as_ref()) {
-        if let (Value::Object(c), Value::Object(ce), Value::Object(w)) = (cur_v, cel_v, wzor_v) {
-            let mut out = c.clone();
-            let mut klucze: Vec<&String> = Vec::new();
-            for k in ce.keys().chain(w.keys()) {
-                if !klucze.iter().any(|x| *x == k) {
-                    klucze.push(k);
-                }
+    if let (Some(cur_v), Some(cel_v), Some(wzor_v)) = (cur.as_ref(), cel.as_ref(), wzor.as_ref())
+        && let (Value::Object(c), Value::Object(ce), Value::Object(w)) = (cur_v, cel_v, wzor_v)
+    {
+        let mut out = c.clone();
+        let mut klucze: Vec<&String> = Vec::new();
+        for k in ce.keys().chain(w.keys()) {
+            if !klucze.contains(&k) {
+                klucze.push(k);
             }
-            for p in klucze {
-                let a_opt = ce.get(p).cloned();
-                let b_opt = w.get(p).cloned();
-                if py_eq_opt(&a_opt, &b_opt) {
-                    continue;
-                }
-                let c_opt = c.get(p).cloned();
-                if !py_eq_opt(&c_opt, &b_opt) {
-                    continue;
-                }
-                match a_opt {
-                    None => {
-                        out.remove(p);
-                    }
-                    Some(v) => {
-                        out.insert(p.clone(), v);
-                    }
-                }
-            }
-            return Some(Value::Object(out));
         }
+        for p in klucze {
+            let a_opt = ce.get(p).cloned();
+            let b_opt = w.get(p).cloned();
+            if py_eq_opt(&a_opt, &b_opt) {
+                continue;
+            }
+            let c_opt = c.get(p).cloned();
+            if !py_eq_opt(&c_opt, &b_opt) {
+                continue;
+            }
+            match a_opt {
+                None => {
+                    out.remove(p);
+                }
+                Some(v) => {
+                    out.insert(p.clone(), v);
+                }
+            }
+        }
+        return Some(Value::Object(out));
     }
     if py_eq_opt(cur, wzor) { cel.clone() } else { cur.clone() }
 }
@@ -1488,16 +1460,16 @@ fn zastosuj_klucz(
         } else {
             Some(f.get("v").cloned().unwrap_or(Value::Null))
         };
-        if let Some(wm) = w {
-            if !wm.contains_key("el") {
-                let w_cel = if wm.get("brak").is_some_and(prawdziwa) {
-                    None
-                } else {
-                    Some(wm.get("v").cloned().unwrap_or(Value::Null))
-                };
-                let cur = d.get(k).cloned();
-                cel = scal(&cur, &cel, &w_cel);
-            }
+        if let Some(wm) = w
+            && !wm.contains_key("el")
+        {
+            let w_cel = if wm.get("brak").is_some_and(prawdziwa) {
+                None
+            } else {
+                Some(wm.get("v").cloned().unwrap_or(Value::Null))
+            };
+            let cur = d.get(k).cloned();
+            cel = scal(&cur, &cel, &w_cel);
         }
         match cel {
             None => {
@@ -1571,13 +1543,12 @@ fn zastosuj_klucz(
         if pomin {
             continue;
         }
-        if let Value::Object(xm) = &x {
-            if let Some(Value::String(id)) = xm.get("id") {
-                if el.get(id).is_some_and(|v| !v.is_null()) {
-                    cur.push(nowy(xm)?);
-                    continue;
-                }
-            }
+        if let Value::Object(xm) = &x
+            && let Some(Value::String(id)) = xm.get("id")
+            && el.get(id).is_some_and(|v| !v.is_null())
+        {
+            cur.push(nowy(xm)?);
+            continue;
         }
         cur.push(x);
     }
@@ -1753,10 +1724,10 @@ fn zmiany_wczytaj(video: &Path) -> Result<Vec<Value>, BladRec> {
     };
     let mut out = Vec::new();
     for z in lista {
-        if let Value::Object(m) = z {
-            if m.get("id").is_some_and(prawdziwa) {
-                out.push(z.clone());
-            }
+        if let Value::Object(m) = z
+            && m.get("id").is_some_and(prawdziwa)
+        {
+            out.push(z.clone());
         }
     }
     Ok(out)
@@ -1937,10 +1908,7 @@ fn utnij(t: &str, n: usize) -> String {
 fn recenzja_regula(z: &Map<String, Value>, decyzja: &str, notatka: &str) -> String {
     let powod = utnij(&str_or_pusty(z.get("powod")), 160);
     let nota = utnij(notatka, 200);
-    let op = z
-        .get("op")
-        .map(tekst_pythona)
-        .unwrap_or_else(|| "None".to_owned());
+    let op = z.get("op").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
     if decyzja == "odrzuc" {
         let mut s = format!("Odrzucone w edytorze HQ: {op} „{powod}”");
         if !nota.is_empty() {
@@ -2148,7 +2116,11 @@ fn recenzja_decyzja(
                 return Err(BladRec::inny());
             };
             let rev_cur = pm.get("rev").cloned().unwrap_or(Value::Null);
-            let rev_num = if prawdziwa(&rev_cur) { py_int_value(&rev_cur)? } else { 0 };
+            let rev_num = if prawdziwa(&rev_cur) {
+                py_int_value(&rev_cur)?
+            } else {
+                0
+            };
             pm.insert("rev".to_owned(), number_z_i128(rev_num + 1));
             let mut zm = Map::new();
             zm.insert("kto".to_owned(), Value::String("hq-recenzja".to_owned()));
@@ -2208,7 +2180,6 @@ fn recenzja_decyzja(
     Ok(Value::Object(wynik))
 }
 
-
 async fn edit_zmiana_stany(State(stan): State<Stan>, request: Request) -> Response {
     let mapa = parametry_zapytania(request.uri().query());
     let pola = match pobierz_wymagane(&mapa, &["path", "id"]) {
@@ -2253,10 +2224,9 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     let p_klon = p.clone();
     let home = stan.home.clone();
     let jarvo_dir = stan.jarvo_dir.clone();
-    let wynik = tokio::task::spawn_blocking(move || {
-        recenzja_decyzja(&home, &jarvo_dir, &p_klon, &id, &decyzja, &notatka)
-    })
-    .await;
+    let wynik =
+        tokio::task::spawn_blocking(move || recenzja_decyzja(&home, &jarvo_dir, &p_klon, &id, &decyzja, &notatka))
+            .await;
     let r = match wynik {
         Ok(Ok(v)) => v,
         Ok(Err(BladRec::Detail(msg))) => return odpowiedz_detail(400, &msg),
@@ -2265,14 +2235,13 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     let Value::Object(r_map) = &r else {
         return blad_wewnetrzny();
     };
-    if let Some(Value::Object(reg)) = r_map.get("regula") {
-        if let Some(Value::String(blad)) = reg.get("blad") {
-            if !blad.is_empty() {
-                let skroc: String = blad.chars().take(120).collect();
-                let linia = format!("jarvo-hq: recenzja: reguła bez skarbca ({skroc})");
-                log_hq(&stan.home, &linia);
-            }
-        }
+    if let Some(Value::Object(reg)) = r_map.get("regula")
+        && let Some(Value::String(blad)) = reg.get("blad")
+        && !blad.is_empty()
+    {
+        let skroc: String = blad.chars().take(120).collect();
+        let linia = format!("jarvo-hq: recenzja: reguła bez skarbca ({skroc})");
+        log_hq(&stan.home, &linia);
     }
     let pp = project_path(&p);
     let project_mtime = if czy_plik(&pp) {
@@ -2429,7 +2398,14 @@ impl Skarbiec {
     fn git(&self, args: &[&str]) -> Option<i32> {
         let git = system::ktory(OsStr::new("git"), None).unwrap_or_else(|| "git".into());
         let mut cmd = Command::new(git);
-        cmd.args(["-c", "user.name=Jarvo", "-c", "user.email=jarvo@localhost", "-c", "commit.gpgsign=false"]);
+        cmd.args([
+            "-c",
+            "user.name=Jarvo",
+            "-c",
+            "user.email=jarvo@localhost",
+            "-c",
+            "commit.gpgsign=false",
+        ]);
         cmd.args([
             "-c",
             "core.autocrlf=false",
@@ -2442,7 +2418,9 @@ impl Skarbiec {
         ]);
         cmd.arg("-C").arg(tekst_sciezki(&self.root));
         cmd.args(args);
-        cmd.stdin(Stdio::inherit()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        cmd.stdin(Stdio::inherit())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -2463,10 +2441,10 @@ impl Skarbiec {
         if kod != 0 {
             return false;
         }
-        if let Some(kod) = self.git(&["diff", "--cached", "--quiet"]) {
-            if kod == 0 {
-                return true;
-            }
+        if let Some(kod) = self.git(&["diff", "--cached", "--quiet"])
+            && kod == 0
+        {
+            return true;
         }
         matches!(self.git(&["commit", "-q", "-m", komunikat]), Some(0))
     }
@@ -2658,8 +2636,12 @@ fn nazwa_pliku(tytul: &str) -> String {
     }
     let obciete = sklejone.trim_matches(|c| matches!(c, ' ' | '.' | '-'));
     let skrocone: String = obciete.chars().take(70).collect();
-    let skrocone_trim = skrocone.trim_end_matches(|c| matches!(c, ' ' | '.' | '-'));
-    let wynik = if skrocone_trim.is_empty() { "notatka" } else { skrocone_trim };
+    let skrocone_trim = skrocone.trim_end_matches([' ', '.', '-']);
+    let wynik = if skrocone_trim.is_empty() {
+        "notatka"
+    } else {
+        skrocone_trim
+    };
     if urzadzenie_windows(wynik) {
         format!("{wynik} (notatka)")
     } else {
@@ -2675,10 +2657,10 @@ fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Str
     }
     let meta = meta_agentow(&sk.stan)?;
     let mut wpis: Option<&Map<String, Value>> = None;
-    if let Some(Value::Object(m)) = meta.get(&kogo_l) {
-        if !m.is_empty() {
-            wpis = Some(m);
-        }
+    if let Some(Value::Object(m)) = meta.get(&kogo_l)
+        && !m.is_empty()
+    {
+        wpis = Some(m);
     }
     if wpis.is_none() {
         for m in meta.values() {
@@ -2701,17 +2683,16 @@ fn adresat_orzeczenia(sk: &Skarbiec, kogo: &str) -> Result<(String, String), Str
             }
         }
     }
-    if let Some(m) = wpis {
-        if let Some(Value::String(orz)) = m.get("orzeczenia") {
-            if !orz.is_empty() {
-                let etykieta = match m.get("short") {
-                    Some(v) if prawdziwa(v) => tekst_pythona(v),
-                    _ => kogo_l.clone(),
-                }
-                .to_lowercase();
-                return Ok((orz.clone(), etykieta));
-            }
+    if let Some(m) = wpis
+        && let Some(Value::String(orz)) = m.get("orzeczenia")
+        && !orz.is_empty()
+    {
+        let etykieta = match m.get("short") {
+            Some(v) if prawdziwa(v) => tekst_pythona(v),
+            _ => kogo_l.clone(),
         }
+        .to_lowercase();
+        return Ok((orz.clone(), etykieta));
     }
     if kogo_l == "wszyscy" || meta.is_empty() {
         let nazwa = nazwa_pliku(&kogo_l).replace(' ', "-");
@@ -2782,21 +2763,7 @@ fn goly_yaml(s: &str, w_liscie: bool) -> bool {
     let pierwszy = s.chars().next().unwrap_or('\0');
     if matches!(
         pierwszy,
-        '{' | '}'
-            | '['
-            | ']'
-            | '&'
-            | '*'
-            | '!'
-            | '%'
-            | '@'
-            | '`'
-            | ','
-            | '|'
-            | '>'
-            | '#'
-            | '\''
-            | '"'
+        '{' | '}' | '[' | ']' | '&' | '*' | '!' | '%' | '@' | '`' | ',' | '|' | '>' | '#' | '\'' | '"'
     ) || s == "-"
         || s == "?"
         || s.starts_with("- ")
@@ -2972,7 +2939,10 @@ fn podziel(tekst: &str) -> (Map<String, Value>, String) {
             continue;
         }
         if let Some((klucz, wart)) = linia.split_once(':') {
-            fm.insert(system::py_strip(klucz).to_owned(), wartosc_frontmatter(system::py_strip(wart)));
+            fm.insert(
+                system::py_strip(klucz).to_owned(),
+                wartosc_frontmatter(system::py_strip(wart)),
+            );
         }
     }
     (fm, tresc.to_owned())
@@ -2995,10 +2965,10 @@ enum ZamekWynik {
 }
 
 fn zamek_plik(p: &Path, czekaj_s: f64) -> Result<ZamekWynik, String> {
-    if let Some(rodzic) = p.parent() {
-        if !rodzic.as_os_str().is_empty() {
-            fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
-        }
+    if let Some(rodzic) = p.parent()
+        && !rodzic.as_os_str().is_empty()
+    {
+        fs::create_dir_all(rodzic).map_err(|e| RdzBlad::systemu(e, rodzic).to_string())?;
     }
     let start = Instant::now();
     loop {
@@ -3115,7 +3085,11 @@ fn dodaj_orzeczenie(sk: &Skarbiec, kogo: &str, tresc_surowa: &str, zrodlo: &str)
     }
     let (rel, etykieta) = adresat_orzeczenia(sk, kogo)?;
     let skad_z: String = system::py_split(zrodlo).collect::<Vec<_>>().join(" ");
-    let skad = if skad_z.is_empty() { "człowiek".to_owned() } else { skad_z };
+    let skad = if skad_z.is_empty() {
+        "człowiek".to_owned()
+    } else {
+        skad_z
+    };
     let guard = match zamek_plik(&sk.stan.join(ZAMEK_ORZECZEN), 10.0)? {
         ZamekWynik::Zajety => {
             return Err("plik orzeczeń zajęty przez inny zapis, orzeczenie niezapisane: ponów".to_owned());
@@ -3238,12 +3212,7 @@ fn wiedza_lib_jest(home: &Path) -> bool {
     kandydaci.iter().any(|p| p.is_file())
 }
 
-fn regula_skarbca(
-    home: &Path,
-    jarvo_dir: &Path,
-    tresc: &str,
-    zrodlo: &str,
-) -> Result<Option<(String, i64)>, String> {
+fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> Result<Option<(String, i64)>, String> {
     if !wiedza_lib_jest(home) {
         return Ok(None);
     }
@@ -3298,15 +3267,12 @@ fn czy_id_nazywo(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("t_") else {
         return false;
     };
-    (4..=32).contains(&rest.len())
-        && rest
-            .bytes()
-            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    (4..=32).contains(&rest.len()) && rest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
 fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
     let db = home.join("kanban.db");
-    let wal = db.with_name("kanban.db-wal");
+    let wal = db.with_file_name("kanban.db-wal");
     let mt = |p: &Path| -> i128 {
         if czy_plik(p) {
             fs::metadata(p).map(|m| mtime_ns(&m)).unwrap_or(0)
@@ -3317,10 +3283,10 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
     let klucz = (mt(&db), mt(&wal));
     {
         let cache = ZADANIA_KANBANA.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((k, t)) = cache.get(tid) {
-            if *k == klucz {
-                return Ok(t.clone());
-            }
+        if let Some((k, t)) = cache.get(tid)
+            && *k == klucz
+        {
+            return Ok(t.clone());
         }
     }
     let mut t: Option<Value> = None;
@@ -3334,22 +3300,21 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
             "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?",
             &parametry,
             &mut || Ok(()),
-        ) {
-            if let Some(row) = wiersze.first() {
-                let status = row.get("status").cloned().unwrap_or(Value::Null);
-                let agent = row.get("assignee").cloned().unwrap_or(Value::Null);
-                let katalog_val = row.get("workspace_path").cloned().unwrap_or(Value::Null);
-                let katalog = if prawdziwa(&katalog_val) {
-                    katalog_val
-                } else {
-                    Value::String(tekst_sciezki(&home.join("kanban").join("workspaces").join(tid)))
-                };
-                let mut karta = Map::new();
-                karta.insert("status".to_owned(), status);
-                karta.insert("agent".to_owned(), agent);
-                karta.insert("katalog".to_owned(), katalog);
-                t = Some(Value::Object(karta));
-            }
+        ) && let Some(row) = wiersze.first()
+        {
+            let status = row.get("status").cloned().unwrap_or(Value::Null);
+            let agent = row.get("assignee").cloned().unwrap_or(Value::Null);
+            let katalog_val = row.get("workspace_path").cloned().unwrap_or(Value::Null);
+            let katalog = if prawdziwa(&katalog_val) {
+                katalog_val
+            } else {
+                Value::String(tekst_sciezki(&home.join("kanban").join("workspaces").join(tid)))
+            };
+            let mut karta = Map::new();
+            karta.insert("status".to_owned(), status);
+            karta.insert("agent".to_owned(), agent);
+            karta.insert("katalog".to_owned(), katalog);
+            t = Some(Value::Object(karta));
         }
         pol.zamknij();
     }
@@ -3382,12 +3347,12 @@ fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
         return 0.4;
     }
     let r = rdzen_slowo(slowo);
-    if NIE_NA_KONCU.iter().any(|x| r.as_str() == *x) {
+    if NIE_NA_KONCU.contains(&r.as_str()) {
         return 6.0;
     }
     if let Some(n) = nastepne {
         let rn = rdzen_slowo(n);
-        if NOWA_FRAZA.iter().any(|x| rn.as_str() == *x) {
+        if NOWA_FRAZA.contains(&rn.as_str()) {
             return 0.8;
         }
     }
@@ -3472,9 +3437,7 @@ fn lines_from_words(
             ci += 1;
         }
         let rdzen_a = rdzen_slowo(&a.2);
-        let pauza = if NIE_NA_KONCU.iter().any(|x| rdzen_a.as_str() == *x)
-            && !PRZECINEK_RE.is_match(&a.2)
-        {
+        let pauza = if NIE_NA_KONCU.contains(&rdzen_a.as_str()) && !PRZECINEK_RE.is_match(&a.2) {
             max_gap * 2.5
         } else {
             max_gap
@@ -3640,10 +3603,11 @@ fn lines_from_words(
         let mowa_koniec = py_ceil(ws[gr.j - 1].1 * f - 1e-6)?;
         let e_base = py_max_i128(s + 1, py_max_i128(mowa_koniec, s + trzeba));
         let mut e = py_min_i128(e_base, limit);
-        if let Some(grn) = granica {
-            if limit == grn && grn - e < dom {
-                e = grn;
-            }
+        if let Some(grn) = granica
+            && limit == grn
+            && grn - e < dom
+        {
+            e = grn;
         }
         if e - s < trzeba {
             let mut dol_opcje: Vec<i128> = vec![wej[k].0, 0];
@@ -3659,11 +3623,7 @@ fn lines_from_words(
         }
         e = py_max_i128(e, s + 1);
         prev_e = Some(e);
-        ramy.push(Rama {
-            s,
-            e,
-            t: max_tempo * f,
-        });
+        ramy.push(Rama { s, e, t: max_tempo * f });
     }
     let mut zmiana = true;
     for _ in 0..50 {
@@ -3768,14 +3728,11 @@ fn srt_sec(caps: &regex::Captures<'_>) -> Result<f64, ()> {
 }
 
 fn parse_srt(text: &str) -> Result<Vec<Value>, ()> {
-    let bez_bom = text.replace('\r', "").replace('\u{feff}', "");
+    let bez_bom = text.replace(['\r', '\u{feff}'], "");
     let czysty = system::py_strip(&bez_bom);
     let mut out = Vec::new();
     for blok in SRT_SPLIT_RE.split(czysty) {
-        let lines: Vec<&str> = blok
-            .split('\n')
-            .filter(|x| !system::py_strip(x).is_empty())
-            .collect();
+        let lines: Vec<&str> = blok.split('\n').filter(|x| !system::py_strip(x).is_empty()).collect();
         for (i, line) in lines.iter().enumerate() {
             if !line.contains("-->") {
                 continue;
@@ -3788,17 +3745,17 @@ fn parse_srt(text: &str) -> Result<Vec<Value>, ()> {
             let body_raw = lines[i + 1..].join("\n");
             let body_bez_tagow = SRT_TAG_RE.replace_all(&body_raw, "");
             let body = system::py_strip(&body_bez_tagow).to_owned();
-            if let (Some(ma), Some(mb)) = (ma, mb) {
-                if !body.is_empty() {
-                    let start = srt_sec(&ma)?;
-                    let end = srt_sec(&mb)?;
-                    if end > start {
-                        let mut m = Map::new();
-                        m.insert("start".to_owned(), f64_json(start));
-                        m.insert("end".to_owned(), f64_json(end));
-                        m.insert("text".to_owned(), Value::String(body));
-                        out.push(Value::Object(m));
-                    }
+            if let (Some(ma), Some(mb)) = (ma, mb)
+                && !body.is_empty()
+            {
+                let start = srt_sec(&ma)?;
+                let end = srt_sec(&mb)?;
+                if end > start {
+                    let mut m = Map::new();
+                    m.insert("start".to_owned(), f64_json(start));
+                    m.insert("end".to_owned(), f64_json(end));
+                    m.insert("text".to_owned(), Value::String(body));
+                    out.push(Value::Object(m));
                 }
             }
             break;
@@ -3830,7 +3787,7 @@ fn format_g(x: f64) -> String {
     let wykladnik = &zapis[pozycja_e + 1..];
     let exp: i32 = wykladnik.parse().unwrap_or(0);
     let cyfry: String = mantysa.chars().filter(|c| *c != '.').collect();
-    let wynik = if exp < -4 || exp >= 6 {
+    let wynik = if !(-4..6).contains(&exp) {
         let bez = cyfry.trim_end_matches('0');
         let m = if bez.len() <= 1 {
             bez.to_owned()
@@ -3945,10 +3902,7 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
             Value::Object(_) => return blad_wewnetrzny(),
             other => {
                 let typ = typ_pythona(other);
-                return odpowiedz_detail(
-                    400,
-                    &format!("Zły format słów: '{typ}' object is not subscriptable"),
-                );
+                return odpowiedz_detail(400, &format!("Zły format słów: '{typ}' object is not subscriptable"));
             }
         };
         parsed.push((a, b, t));
@@ -3970,10 +3924,7 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
     } else {
         NAPIS_LINIE
     };
-    let wynik = tokio::task::spawn_blocking(move || {
-        lines_from_words(&parsed, max_chars, max_lines, fps, &cuts)
-    })
-    .await;
+    let wynik = tokio::task::spawn_blocking(move || lines_from_words(&parsed, max_chars, max_lines, fps, &cuts)).await;
     match wynik {
         Ok(Ok(lines)) => {
             let mut m = Map::new();
@@ -4044,11 +3995,7 @@ fn nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<Wpis>) {
     while let Some((d, gl)) = kolejka.pop() {
         let wpisy = nazywo_wpisy(&d);
         for w in &wpisy {
-            if w.katalog
-                && gl < NAZYWO_GLEBIA
-                && !NAZYWO_POMIN_RE.is_match(&w.nazwa)
-                && !w.nazwa.ends_with("-ciecia")
-            {
+            if w.katalog && gl < NAZYWO_GLEBIA && !NAZYWO_POMIN_RE.is_match(&w.nazwa) && !w.nazwa.ends_with("-ciecia") {
                 kolejka.push((d.join(&w.nazwa), gl + 1));
             }
         }
@@ -4059,10 +4006,7 @@ fn nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<Wpis>) {
     for (d, wpisy) in &wpisy_wg {
         let podkatalogi: Vec<String> = wpisy
             .iter()
-            .filter(|w| {
-                w.katalog
-                    && znajdz_wpisy(&wpisy_wg, &d.join(&w.nazwa)).is_some_and(|x| !x.is_empty())
-            })
+            .filter(|w| w.katalog && znajdz_wpisy(&wpisy_wg, &d.join(&w.nazwa)).is_some_and(|x| !x.is_empty()))
             .map(|w| w.nazwa.clone())
             .collect();
         for w in wpisy {
@@ -4075,9 +4019,7 @@ fn nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<Wpis>) {
             }
             let mut cel = d.clone();
             for s in &podkatalogi {
-                if w.nazwa.starts_with(format!("{s}-").as_str())
-                    || w.nazwa.starts_with(format!("{s}.").as_str())
-                {
+                if w.nazwa.starts_with(format!("{s}-").as_str()) || w.nazwa.starts_with(format!("{s}.").as_str()) {
                     cel = d.join(s);
                     break;
                 }
@@ -4104,9 +4046,7 @@ fn nazywo_film(out: &Path) -> (Option<PathBuf>, Vec<Wpis>) {
                 if w.katalog {
                     continue;
                 }
-                if !w.nazwa.starts_with(prefiks_my.as_str())
-                    && !w.nazwa.starts_with(prefiks_kropka.as_str())
-                {
+                if !w.nazwa.starts_with(prefiks_my.as_str()) && !w.nazwa.starts_with(prefiks_kropka.as_str()) {
                     continue;
                 }
                 if media_kind(Path::new(&w.nazwa)) != Some("video") {
@@ -4191,10 +4131,10 @@ fn podpis_wpisow(wpisy: &[Wpis]) -> Vec<Wpis> {
 impl NaZywo {
     fn wczytaj_edl(&mut self, p: &Path, klucz: (i128, u64)) -> Result<Option<Value>, BladRec> {
         let k = tekst_sciezki(p);
-        if let Some((stary, plan)) = self.edl.get(&k) {
-            if stary == &klucz {
-                return Ok(plan.clone());
-            }
+        if let Some((stary, plan)) = self.edl.get(&k)
+            && stary == &klucz
+        {
+            return Ok(plan.clone());
         }
         let plan = match czytaj_strict_py(p) {
             Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
@@ -4316,7 +4256,10 @@ impl NaZywo {
             }
             let etap_id = match etap_opt {
                 Some(e) => {
-                    if let Some(stage) = etapy.iter_mut().find(|m| m.get("id").and_then(Value::as_str) == Some(e)) {
+                    if let Some(stage) = etapy
+                        .iter_mut()
+                        .find(|m| m.get("id").and_then(Value::as_str) == Some(e))
+                    {
                         if let Some(Value::Array(pliki)) = stage.get_mut("pliki") {
                             pliki.push(Value::String(w.nazwa.clone()));
                         }
@@ -4330,10 +4273,7 @@ impl NaZywo {
                     let mut m = Map::new();
                     m.insert("id".to_owned(), Value::String(id.clone()));
                     m.insert("nazwa".to_owned(), Value::String(w.nazwa.clone()));
-                    m.insert(
-                        "pliki".to_owned(),
-                        Value::Array(vec![Value::String(w.nazwa.clone())]),
-                    );
+                    m.insert("pliki".to_owned(), Value::Array(vec![Value::String(w.nazwa.clone())]));
                     m.insert("czas".to_owned(), f64_json(sek));
                     inne.push(Value::Object(m));
                     id
@@ -4370,7 +4310,7 @@ impl NaZywo {
             }
         }
         let plan = match (&edl_sciezka, edl_klucz) {
-            (Some(p), Some(k)) => self.wczytaj_edl(p, k)?,
+            (Some(p), Some(k)) => self.wczytaj_edl(p, k)?.unwrap_or(Value::Null),
             _ => Value::Null,
         };
         let nazwy: HashSet<String> = wpisy.iter().map(|w| w.nazwa.clone()).collect();
@@ -4382,14 +4322,8 @@ impl NaZywo {
             let stem = rdzen_nazwy(Path::new(nazwa));
             if nazwy.contains(&format!("{stem}.edycja.json")) {
                 let mut m = Map::new();
-                m.insert(
-                    "path".to_owned(),
-                    v.get("path").cloned().unwrap_or(Value::Null),
-                );
-                m.insert(
-                    "nazwa".to_owned(),
-                    v.get("nazwa").cloned().unwrap_or(Value::Null),
-                );
+                m.insert("path".to_owned(), v.get("path").cloned().unwrap_or(Value::Null));
+                m.insert("nazwa".to_owned(), v.get("nazwa").cloned().unwrap_or(Value::Null));
                 projekt = Value::Object(m);
                 break;
             }
@@ -4400,14 +4334,8 @@ impl NaZywo {
         m.insert("etapy".to_owned(), Value::Array(etapy_val));
         m.insert("wideo".to_owned(), Value::Array(wideo));
         m.insert("plan".to_owned(), plan);
-        m.insert(
-            "edl".to_owned(),
-            edl_map.map_or(Value::Null, Value::Object),
-        );
-        m.insert(
-            "mowa".to_owned(),
-            mowa_map.map_or(Value::Null, Value::Object),
-        );
+        m.insert("edl".to_owned(), edl_map.map_or(Value::Null, Value::Object));
+        m.insert("mowa".to_owned(), mowa_map.map_or(Value::Null, Value::Object));
         m.insert("projekt".to_owned(), projekt);
         Ok(m)
     }

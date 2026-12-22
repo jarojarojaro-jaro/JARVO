@@ -23,6 +23,7 @@ from urllib.parse import quote
 
 import httpx
 import grupy
+import montaz
 import zdarzenia
 import wejscie
 import zasoby
@@ -184,15 +185,20 @@ def proba(archiwum, panel, zegar, katalog):
     instalacja(home)
     grupy.przygotuj(archiwum, home)
     zasoby.przygotuj(archiwum, home)
+    montaz.przygotuj(home)
     shutil.copytree(home, katalog / 'drugi', symlinks=True)
     with socket.socket() as gniazdo:
         gniazdo.bind(('127.0.0.1', 0))
         port = gniazdo.getsockname()[1]
+        with socket.socket() as podglad:
+            podglad.bind(('127.0.0.1', 0))
+            port_podgladu = podglad.getsockname()[1]
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
                JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', LD_PRELOAD=str(zegar),
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
                PYTHONPATH=os.environ.get('PYTHONPATH', ''), JARVO_HERMES_PYTHON=sys.executable,
-               JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3')
+               JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3',
+               JARVO_NARZEDZIA=str(home / 'jarvo/narzedzia'), JARVO_PREVIEW_PORT=str(port_podgladu))
     test = funkcja(archiwum, 'test_silnik_rozmow.py', 'test_karty_pracy_z_tablicy', P=P)
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
@@ -212,6 +218,7 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.os_floty(klient, P, home)
             grupy.rozmowy(klient, P)
             zasoby.seria(klient, P, home)
+            montaz.seria(klient, P, home)
             pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:
             wzor = wyniki

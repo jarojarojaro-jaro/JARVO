@@ -489,10 +489,7 @@ impl PJ {
             Self::Int(s) => s.clone(),
             Self::Float(f) => str_float(*f),
             Self::Str(s) => system::repr_napisu(s),
-            Self::Arr(a) => format!(
-                "[{}]",
-                a.iter().map(PJ::py_repr).collect::<Vec<_>>().join(", ")
-            ),
+            Self::Arr(a) => format!("[{}]", a.iter().map(PJ::py_repr).collect::<Vec<_>>().join(", ")),
             Self::Obj(o) => format!(
                 "{{{}}}",
                 o.iter()

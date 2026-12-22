@@ -44,13 +44,10 @@ pub(super) const KLUCZ_CISZA: i64 = -100;
 pub(super) const ROLA_VAD_S: f64 = 60.0;
 pub(super) const ROLA_VAD_MOWA: f64 = 0.5;
 
-static RMS_LOG_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec RMS_level")
-});
+static RMS_LOG_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec RMS_level"));
 static RMS_WYJSCIE_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"RMS_level=(\S+)").expect("wzorzec wyjścia klucza"));
-
-
 
 pub(super) enum BladDzwiek {
     Projekt(String),
@@ -133,7 +130,6 @@ pub(super) fn dzwiek_plik(root: Option<&Path>, id_: &str) -> Result<Option<(Valu
         Some(Value::Bool(false)) | Some(Value::Null) => Vec::new(),
         Some(Value::Bool(true)) | Some(Value::Number(_)) => return Err(()),
         None => Vec::new(),
-        _ => return Err(()),
     };
     let mut znaleziony = None;
     for d in &lista {
@@ -170,9 +166,7 @@ pub(super) fn dzwiek_plik(root: Option<&Path>, id_: &str) -> Result<Option<(Valu
 pub(super) fn dzwiek_do_filmu(root: Option<&Path>, id_: &str, film: &Path) -> Result<PathBuf, BladDzwiek> {
     let hit = dzwiek_plik(root, id_).map_err(|_| BladDzwiek::Wewnetrzny)?;
     let Some((_w, src)) = hit else {
-        return Err(BladDzwiek::Projekt(format!(
-            "Nie ma dźwięku „{id_}” w bibliotece."
-        )));
+        return Err(BladDzwiek::Projekt(format!("Nie ma dźwięku „{id_}” w bibliotece.")));
     };
     let nazwa_src = nazwa_path(&src);
     let dest = zlacz_wiele(&rodzic_pathlib(film), &[DZWIEKI_DIR, nazwa_src.as_str()]);
@@ -266,10 +260,7 @@ pub(super) fn nagranie_cel(film: &Path, now: f64) -> Result<PathBuf, ()> {
     let dt = Local.timestamp_opt(secs, 0).single().ok_or(())?;
     let stempel = dt.format("%Y%m%d-%H%M%S").to_string();
     let plik = format!("nagranie-{stempel}.m4a");
-    Ok(zlacz_wiele(
-        &rodzic_pathlib(film),
-        &[LEKTOR_DIR, plik.as_str()],
-    ))
+    Ok(zlacz_wiele(&rodzic_pathlib(film), &[LEKTOR_DIR, plik.as_str()]))
 }
 
 pub(super) fn nagranie_cmd(src: &Path, dest: &Path, ffmpeg: &OsStr) -> Vec<OsString> {

@@ -769,8 +769,7 @@ impl Polaczenie {
     fn zakoncz(&self, powod: &'static str) {
         *zablokuj(&self.powod) = powod;
         self.zakonczone.store(true, Ordering::SeqCst);
-        self.hub
-            .rozlacz(self.wewn.klient.as_str(), Some(self), powod);
+        self.hub.rozlacz(self.wewn.klient.as_str(), Some(self), powod);
     }
 
     /// `retry`, `hello`, powtórka, na żywo, `: ping` co 10 s; koniec po 25 s albo przy zamknięciu.
@@ -843,8 +842,7 @@ impl Drop for Polaczenie {
             "klient"
         };
         let pol: &Polaczenie = self;
-        pol.hub
-            .rozlacz(pol.wewn.klient.as_str(), Some(pol), powod);
+        pol.hub.rozlacz(pol.wewn.klient.as_str(), Some(pol), powod);
     }
 }
 

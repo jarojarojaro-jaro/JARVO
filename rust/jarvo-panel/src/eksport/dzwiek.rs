@@ -22,20 +22,17 @@ const SCISZANIE_DB: f64 = 14.0;
 const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
 const SCISZANIE_WYPRZEDZENIE: f64 = 0.3;
 const SCISZANIE_KLUCZ: &str = "highpass=f=120,lowpass=f=5000";
-const SCISZANIE_KOMPRESOR: &str =
-    "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
+const SCISZANIE_KOMPRESOR: &str = "sidechaincompress=threshold=0.006:ratio=20:attack=400:release=1500:knee=2";
 const ROLE_AUDIO: [&str; 3] = ["muzyka", "mowa", "efekt"];
 const MUZYKA_MIN: f64 = 10.0;
 
 static ROLA_EFEKT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)efekt|sfx|whoosh").expect("wzorzec roli efektu"));
 static ROLA_MOWA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$")
-        .expect("wzorzec roli mowy")
+    Regex::new(r"(?i)(^|[^a-ząćęłńóśźż])(lektor|nagranie|glos|głos|voice|mowa)|-dzwiek$").expect("wzorzec roli mowy")
 });
-static ROLA_MUZYKA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)muzyk|music|podklad|podkład|soundtrack").expect("wzorzec roli muzyki")
-});
+static ROLA_MUZYKA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)muzyk|music|podklad|podkład|soundtrack").expect("wzorzec roli muzyki"));
 
 pub fn glos_norm(raw: Option<&Value>) -> Option<String> {
     match raw {
@@ -68,8 +65,7 @@ pub fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
         return String::new();
     }
     if poziom == "lekki" {
-        return "highpass=f=80,acompressor=threshold=-18dB:ratio=2:attack=5:release=80:makeup=1.4"
-            .to_owned();
+        return "highpass=f=80,acompressor=threshold=-18dB:ratio=2:attack=5:release=80:makeup=1.4".to_owned();
     }
     let t = tlo.unwrap_or(GLOS_TLO);
     let nf = |o: f64| -> i64 {
@@ -119,9 +115,8 @@ pub fn szum_cmd(src: &Path, ffmpeg: &str, a: f64, d: f64) -> Vec<String> {
     ]
 }
 
-static SZUM_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec szumu")
-});
+static SZUM_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec szumu"));
 
 pub fn szum_z_logu(log: &str) -> Option<f64> {
     let mut v: Vec<f64> = SZUM_RE
@@ -168,12 +163,7 @@ pub fn szum_zakresy(p: &Projekt) -> Vec<(PathBuf, String, f64, f64)> {
         .collect()
 }
 
-pub fn glos_wejscie(
-    od: f64,
-    dl: f64,
-    poziom: Option<&str>,
-    tlo: Option<f64>,
-) -> (Vec<String>, String) {
+pub fn glos_wejscie(od: f64, dl: f64, poziom: Option<&str>, tlo: Option<f64>) -> (Vec<String>, String) {
     let z = GLOS_ZAPAS.min(od.max(0.0));
     let lat = glos_opoznienie(poziom);
     let wej = vec![
@@ -275,12 +265,7 @@ pub fn sciszanie_graf(p: &Projekt, mowa_klipow: bool) -> Option<(Vec<String>, Ve
     Some((role, mowa))
 }
 
-pub fn sciszanie_miks(
-    graph: &mut Vec<String>,
-    role: &[String],
-    mowa: &[String],
-    db: f64,
-) -> Vec<String> {
+pub fn sciszanie_miks(graph: &mut Vec<String>, role: &[String], mowa: &[String], db: f64) -> Vec<String> {
     let g = 10f64.powf(-db / 20.0);
     let mut wejscia: Vec<String> = Vec::new();
     let mut klucz: Vec<String> = Vec::new();

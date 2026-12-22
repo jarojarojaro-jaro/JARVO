@@ -10,13 +10,16 @@ mod brama;
 mod czytnik;
 mod diagnostyka;
 mod dostep;
+mod eksport;
 mod hermes;
 mod karty;
 mod klucze_omp;
+mod kolor;
 mod komendy;
 mod limity;
 mod linki;
 mod lokalne;
+mod media;
 mod mozg;
 mod mozg_zrodla;
 mod obserwator;
@@ -183,6 +186,7 @@ fn aplikacja(
     proba: bool,
 ) -> Result<(Router, rejestr::Rejestr, Option<obserwator::Obserwator>), String> {
     let brama = brama::Brama::z_profilami(home.clone());
+    let (lokalne_router, lokalne) = lokalne::router(home.clone(), hub.clone());
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama);
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         platnosci::odzyskaj_zgody(&rej)?;
@@ -197,10 +201,10 @@ fn aplikacja(
         .merge(os_floty::router(home.clone()))
         .merge(rozmowy::router(rej.clone()))
         .merge(przebiegi::router(rej.clone()))
-        .merge(komendy::router(rej.clone()))
+        .merge(komendy::router(rej.clone(), lokalne))
         .merge(platnosci::router(rej.clone()))
         .merge(mozg::router(home.clone(), hub.clone()))
-        .merge(lokalne::router(home.clone(), hub.clone()))
+        .merge(lokalne_router)
         .merge(limity::router(home.clone()))
         .merge(klucze_omp::router(home.clone(), hub.clone()))
         .merge(diagnostyka::router(rej.clone(), obserwator.clone()))
@@ -208,9 +212,12 @@ fn aplikacja(
         .merge(os_rozmowy::router(home.clone()))
         .merge(zapisy::router(rej.clone()))
         .merge(aplikacje::router(home.clone()))
-        .merge(aplikacja::router(home.clone(), hub.clone()))
+        .merge(aplikacja::router(rej.clone()))
         .merge(pliki::router(home.clone()))
         .merge(podglad_zywo::router(home.clone()))
+        .merge(media::router(home.clone()))
+        .merge(kolor::router(home.clone()))
+        .merge(eksport::router(home.clone()))
         .merge(linki::router(home.clone()))
         .merge(mozg_zrodla::router(home))
         .merge(strumien::router(hub));

@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from fastapi import APIRouter, FastAPI
 import httpx
 import zdarzenia
+import montaz
 import zasoby
 
 sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
@@ -60,10 +61,12 @@ moduly.obserwator, moduly.wzmianki, moduly.kontekst = obserwator, wzmianki, kont
 sil = silnik.Silnik(moduly=moduly, home=home, jarvo_dir=home / 'jarvo', api_base=os.environ['JARVO_HQ_API_BASE'],
                     agenci=flota, hub=hub, obserwator=False)
 sil.brama = brama.KlientBramy(sil.api_base, brama.Klucze(home))
+sil.stan = 'ok'
 sil.db, sil.rozmowcy = db, serwis
 sil.rejestr = przebiegi.Rejestr(db, sil.brama, hub, czytnik=sil.czytnik, agenci=flota, kontekst=kontekst,
                                 scalanie=scalanie, budzenia=budzenia, cialo=brama.cialo, cialo_sha=brama.cialo_sha,
                                 blad_bramy=brama.BladBramy, utajnij=ochrona.utajnij, etykieta=hq_core.tool_label)
+sil.rejestr.limit = sil.limit
 sil.wykonaj = lambda coro: coro
 router = APIRouter(route_class=ochrona.Trasa)
 trasy_rozmow.dolacz(router, m=moduly, silnik=lambda: sil, hub=hub, agenci=flota, inbox=home / 'jarvo/inbox')
@@ -73,6 +76,7 @@ komendy.dolacz(router, m=moduly, trasy=trasy_rozmow, silnik=lambda: sil, agenci=
 klucze_omp.dolacz(router, trasy=trasy_rozmow, omp=omp_sesje, dane=home, utajnij=ochrona.utajnij)
 sil.wykonaj_fn = asyncio.to_thread
 zasoby.dolacz(Path(sys.argv[1]), router, home, sil, hub, moduly)
+montaz.dolacz(Path(sys.argv[1]), router, home)
 app = FastAPI()
 app.include_router(router, prefix='/api/plugins/jarvo-hq')
 

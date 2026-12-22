@@ -1,0 +1,76 @@
+"""Wyłącznie trasy edytora z plugin_api, bez startu usług dashboardu i bez renderowania."""
+import ast
+import asyncio
+import json
+import math
+import os
+import re
+import shutil
+import sys
+import threading
+import time
+from collections.abc import Mapping
+from pathlib import Path
+from typing import Any
+
+
+def dolacz(archiwum, router, home):
+    import animacja as anim
+    import edytor as ed
+    import eksport_nle as nle
+    import hq_core as core
+    from fastapi import HTTPException, Request
+    from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+    p = archiwum / 'hq/plugin/plugin_api.py'
+    drzewo = ast.parse(p.read_text(), str(p))
+    poczatek = next(i for i, n in enumerate(drzewo.body) if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == '_edit')
+    koniec = next(i for i, n in enumerate(drzewo.body) if isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'PREVIEW_PORT')
+    drzewo.body = [n for n in drzewo.body[poczatek:koniec] if not (
+        isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') == 'nle')]
+    zakres = dict(globals(), **locals(), ROOTS=core.Roots(), HOME=home, _HERE=home / 'plugins/jarvo-hq/dashboard')
+    exec(compile(drzewo, str(p), 'exec'), zakres)
+
+
+def przygotuj(home):
+    film = home / 'jarvo/workspaces/montaż/klip.mp4'
+    film.parent.mkdir(parents=True)
+    film.write_bytes(b'\0')
+    os.utime(film, (1795852000, 1795852000))
+    projekt = home / 'profiles/jarvo-wideo/scripts/projekt.py'
+    projekt.parent.mkdir(parents=True)
+    projekt.write_text('raise RuntimeError("Próba nie uruchamia montażu")')
+    program = home / 'bin/ffprobe'
+    program.write_text('''#!/bin/sh
+printf '%s\\n' '{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"}]}'
+''')
+    program.chmod(0o700)
+
+
+def seria(c, p, home):
+    url = p + '/edit/'
+    film = home / 'jarvo/workspaces/montaż/klip.mp4'
+    src = str(film)
+    # test_edytor_trasy.py: sprawdzenie pliku bez analizy i z analizą oraz dostępności dodatku.
+    assert c.get(url + 'speech', params={'src': src}).json() == {'brak': True}
+    analiza = {'v': 2, 'duration': 4.0, 'words': [], 'silences': [], 'plan': []}
+    film.with_suffix('.mowa.json').write_text(json.dumps(analiza))
+    assert c.get(url + 'speech', params={'src': src}).json() == analiza
+    assert c.get(url + 'speech', params={'src': '/etc/passwd'}).status_code == 404
+    assert not c.get(url + 'info', params={'path': src}).json()['earshot']
+    efekt = c.post(url + 'efekt', json={'path': src, 'rodzaj': 'whoosh', 'dlugosc': 0.6, 'ziarno': 1})
+    assert efekt.status_code == 503 and 'earshot' in efekt.json()['detail'].lower()
+    for plik in ('venv-earshot/bin/python', 'earshot/earshot/forge/sfx.py'):
+        f = home / 'jarvo/narzedzia' / plik
+        f.parent.mkdir(parents=True)
+        f.touch()
+    assert c.get(url + 'info', params={'path': src}).json()['earshot']
+    obcy = str(home / 'plik-poza-flota.mp4')
+    for trasa in ('info', 'maska', 'media', 'dzwieki', 'dzwiek-plik', 'muzyka', 'kolor-looki', 'klucz', 'rola',
+                  'zmiana', 'stamp', 'nazywo', 'srt', 'speech', 'proxy-file', 'job/brak'):
+        c.get(url + trasa)
+        c.get(url + trasa, params={'path': obcy, 'src': obcy, 'id': 'brak', 'zadanie': 'złe'})
+    for trasa in ('dzwiek', 'wyodrebnij', 'kolor-klatka', 'kolor-scopes', 'kolor-przyblizenie', 'kolor-pomiar',
+                  'kolor-auto', 'kolor-dopasuj', 'kolor-naucz', 'glos-tlo', 'glos-probka', 'lektor', 'efekt',
+                  'nagranie', 'save', 'zmiana', 'napisy', 'speech', 'proxy', 'export', 'job/brak/cancel', 'nle', 'ujecie'):
+        c.post(url + trasa, json={'path': obcy, 'src': obcy})
+        c.post(url + trasa, json={}, headers={'sec-fetch-site': 'cross-site'})

@@ -15,8 +15,8 @@ use serde_json::{Map, Value};
 use super::edytor::{BladEdycji, layout_clips, normalize};
 use super::mowa::is_filler;
 use super::util::{
-    as_posix, fnum, losowy_hex, py_capitalize, py_round, py_round_int, py_strip, prawda_opt,
-    str_or_empty, str_py, tekst_sciezki,
+    as_posix, fnum, losowy_hex, prawda_opt, py_capitalize, py_round, py_round_int, py_strip, str_or_empty, str_py,
+    tekst_sciezki,
 };
 
 pub const FORMATY: [&str; 5] = ["fcpxml", "otio", "srt", "vtt", "rozdzialy"];
@@ -111,11 +111,7 @@ impl Frac {
 
     fn ceil_i128(&self) -> i128 {
         let q = self.num.div_euclid(self.den);
-        if self.num.rem_euclid(self.den) == 0 {
-            q
-        } else {
-            q + 1
-        }
+        if self.num.rem_euclid(self.den) == 0 { q } else { q + 1 }
     }
 
     fn from_f64_exact(x: f64) -> Self {
@@ -326,7 +322,7 @@ fn ile(n: usize, jeden: &str, kilka: &str, wiele: &str) -> String {
     if n == 1 {
         format!("1 {jeden}")
     } else {
-        let forma = if matches!(n % 10, 2 | 3 | 4) && !matches!(n % 100, 12 | 13 | 14) {
+        let forma = if matches!(n % 10, 2..=4) && !matches!(n % 100, 12..=14) {
             kilka
         } else {
             wiele
@@ -366,10 +362,7 @@ fn dopasuj_audio(
     norm: &[super::edytor::AudioEl],
     resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
 ) -> Vec<Option<Map<String, Value>>> {
-    let mut wolne: Vec<Map<String, Value>> = raw
-        .iter()
-        .filter_map(|m| m.as_object().cloned())
-        .collect();
+    let mut wolne: Vec<Map<String, Value>> = raw.iter().filter_map(|m| m.as_object().cloned()).collect();
     let mut out: Vec<Option<Map<String, Value>>> = Vec::with_capacity(norm.len());
     for n in norm {
         let mut best: Option<usize> = None;
@@ -428,13 +421,8 @@ fn zrodlo_nle(
         i_val = Value::Object(Map::new());
     }
     let i = i_val.as_object().unwrap();
-    let wideo = (kind == "video" || kind == "image")
-        && i.get("video").map(super::util::prawda).unwrap_or(true);
-    let audio = i
-        .get("audio")
-        .map(super::util::prawda)
-        .unwrap_or(kind == "video")
-        && kind != "image";
+    let wideo = (kind == "video" || kind == "image") && i.get("video").map(super::util::prawda).unwrap_or(true);
+    let audio = i.get("audio").map(super::util::prawda).unwrap_or(kind == "video") && kind != "image";
     let fps_val = i.get("fps").and_then(super::util::float_py);
     let tempo = tempo_zrodla(fps_val, fps);
     let w = i.get("w").and_then(super::util::int_py).map(|v| v as i64);
@@ -528,13 +516,9 @@ pub fn os_nle(
             ));
         }
         if let Some(kolor) = &c.color {
-            let wej = kolor
-                .get("wejscie")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
+            let wej = kolor.get("wejscie").and_then(Value::as_str).map(str::to_owned);
             let hdr = matches!(wej.as_deref(), Some("hlg" | "pq"))
-                || (super::util::prawda(&zrodla[z_idx].hdr)
-                    && !matches!(wej.as_deref(), Some("rec709" | "log")));
+                || (super::util::prawda(&zrodla[z_idx].hdr) && !matches!(wej.as_deref(), Some("rec709" | "log")));
             braki.push(format!(
                 "{}: kolor z edytora jako LUT .cube w folderze przekazania{}; wykończenie (winieta, poświata, ziarno, ostrość) tylko w MP4 z edytora.",
                 py_capitalize(&nr),
@@ -590,8 +574,8 @@ pub fn os_nle(
         {
             let pol = tr.kl as f64 / 2.0 / fps as f64;
             let dl_a = zrodla[a.zrodlo_idx].dlugosc;
-            let brak_zapasu = b.in_ - pol * b.tempo < -1e-6
-                || dl_a.is_some_and(|d| d != 0.0 && a.out + pol * a.tempo > d + 1e-6);
+            let brak_zapasu =
+                b.in_ - pol * b.tempo < -1e-6 || dl_a.is_some_and(|d| d != 0.0 && a.out + pol * a.tempo > d + 1e-6);
             if brak_zapasu {
                 braki.push(format!(
                     "Przejście po: {} nie ma zapasu materiału za cięciem: program może je skrócić.",
@@ -616,7 +600,7 @@ pub fn os_nle(
         let z_idx = zrodlo_nle(&mut zrodla, info, fps, &m.src, "audio", m.out);
         zrodla[z_idx].audio = true;
         let r = r_opt.as_ref();
-        let label = r.and_then(|x| x.get("label")).filter(|v| super::util::prawda(*v));
+        let label = r.and_then(|x| x.get("label")).filter(|v| super::util::prawda(v));
         let nazwa_baza = if let Some(l) = label {
             str_py(Some(l))
         } else {
@@ -645,14 +629,11 @@ pub fn os_nle(
             fi: m.fade_in,
             fo: m.fade_out,
             nazwa: nazwa_baza,
-            przypiete: r
-                .and_then(|x| x.get("linked"))
-                .is_some_and(super::util::prawda),
+            przypiete: r.and_then(|x| x.get("linked")).is_some_and(super::util::prawda),
             warstwa: 0,
         });
     }
-    let (warstwy, pasy_audio) =
-        warstwy_zakresow(&dzwiek.iter().map(|x| (x.od, x.do_)).collect::<Vec<_>>());
+    let (warstwy, pasy_audio) = warstwy_zakresow(&dzwiek.iter().map(|x| (x.od, x.do_)).collect::<Vec<_>>());
     for (i, w) in warstwy.into_iter().enumerate() {
         dzwiek[i].warstwa = w;
     }
@@ -664,10 +645,7 @@ pub fn os_nle(
     let mut napisy: Vec<Napis> = Vec::new();
     for t in &p.texts {
         let pusta = Map::new();
-        let raw = raw_texty
-            .get(t.i)
-            .and_then(Value::as_object)
-            .unwrap_or(&pusta);
+        let raw = raw_texty.get(t.i).and_then(Value::as_object).unwrap_or(&pusta);
         let tekst_raw = str_or_empty(raw.get("text"));
         let tekst = linie_tekstu(&tekst_raw);
         let od = kl(t.start);
@@ -695,9 +673,7 @@ pub fn os_nle(
             "Typografia słowo po słowie ({bloki}) nie ma odpowiednika: wypal ją eksportem z edytora albo nałóż film z edytora na osobną ścieżkę."
         ));
     }
-    let gra_audio = obraz.iter().any(|x| {
-        x.glosnosc > 0.0 && zrodla[x.zrodlo_idx].audio
-    }) || !dzwiek.is_empty();
+    let gra_audio = obraz.iter().any(|x| x.glosnosc > 0.0 && zrodla[x.zrodlo_idx].audio) || !dzwiek.is_empty();
     if gra_audio {
         braki.push(
             "Ciche cięcia (25 ms wyciszenia na twardym cięciu) i limiter sumy z eksportu MP4 nie przechodzą: głośność końcową ustaw w programie.".to_owned(),
@@ -752,9 +728,7 @@ pub fn os_nle(
                     if a.len() < 3 {
                         continue;
                     }
-                    let (Some(w0), Some(w1)) =
-                        (super::util::float_py(&a[0]), super::util::float_py(&a[1]))
-                    else {
+                    let (Some(w0), Some(w1)) = (super::util::float_py(&a[0]), super::util::float_py(&a[1])) else {
                         continue;
                     };
                     let tekst = py_strip(&str_py(Some(&a[2]))).to_owned();
@@ -807,9 +781,8 @@ pub fn os_nle(
 }
 
 fn linie_tekstu(s: &str) -> String {
-    static SPLIT: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u{2028}\u{2029}]").expect("wzorzec linii")
-    });
+    static SPLIT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\r\n|[\n\r\v\f\x1c-\x1e\x85\u{2028}\u{2029}]").expect("wzorzec linii"));
     let mut linie: Vec<String> = Vec::new();
     for x in SPLIT.split(s) {
         let t = py_strip(x);
@@ -830,18 +803,15 @@ static WTRACENIA: LazyLock<HashSet<&'static str>> = LazyLock::new(|| {
         .collect()
 });
 static SPACJE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\s+").expect("wzorzec spacji"));
-static TYTUL_PREFIKS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[-–—•*\d.:)\s]+").expect("wzorzec prefiksu"));
-static CZYSTE_PREFIKS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^\W+").expect("wzorzec prefiksu słowa"));
-static CZYSTE_SUFIKS_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[^\w'-]+$").expect("wzorzec sufiksu słowa"));
+static TYTUL_PREFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[-–—•*\d.:)\s]+").expect("wzorzec prefiksu"));
+static CZYSTE_PREFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\W+").expect("wzorzec prefiksu słowa"));
+static CZYSTE_SUFIKS_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\w'-]+$").expect("wzorzec sufiksu słowa"));
 
 fn tytul(s: &str, zapas: &str) -> String {
     let s = SPACJE_RE.replace_all(&s.replace('\n', " "), " ").into_owned();
     let s = py_strip(&s);
     let s = TYTUL_PREFIKS_RE.replace(s, "").into_owned();
-    let s = s.replace('"', "").replace('„', "").replace('”', "");
+    let s = s.replace(['"', '„', '”'], "");
     let s = py_strip(&s);
     if s.is_empty() {
         return zapas.to_owned();
@@ -905,12 +875,7 @@ fn uporzadkuj(surowe: Vec<(f64, String)>, dlugosc: f64) -> Vec<Rozdzial> {
     let mut xs: Vec<(i64, String)> = surowe
         .into_iter()
         .filter(|(t, _)| *t >= 0.0)
-        .map(|(t, tyt)| {
-            (
-                ((t + 1e-6).floor() as i64).clamp(0, maks),
-                tytul(&tyt, "Część"),
-            )
-        })
+        .map(|(t, tyt)| (((t + 1e-6).floor() as i64).clamp(0, maks), tytul(&tyt, "Część")))
         .collect();
     xs.sort();
     let mut out: Vec<(i64, String)> = Vec::new();
@@ -925,9 +890,7 @@ fn uporzadkuj(surowe: Vec<(f64, String)>, dlugosc: f64) -> Vec<Rozdzial> {
         }
     }
     for (s, tyt) in xs.into_iter().skip(1) {
-        if s - out.last().unwrap().0 >= ROZDZIAL_MIN as i64
-            && dlugosc - s as f64 >= ROZDZIAL_MIN
-        {
+        if s - out.last().unwrap().0 >= ROZDZIAL_MIN as i64 && dlugosc - s as f64 >= ROZDZIAL_MIN {
             out.push((s, tyt));
         }
     }
@@ -956,11 +919,7 @@ fn slowa_z_napisow(o: &Os) -> Vec<SlowoOs> {
                 arr.iter()
                     .filter_map(|w| {
                         let w = w.as_array()?;
-                        if w.len() >= 3 {
-                            Some(w.clone())
-                        } else {
-                            None
-                        }
+                        if w.len() >= 3 { Some(w.clone()) } else { None }
                     })
                     .collect()
             })
@@ -969,7 +928,7 @@ fn slowa_z_napisow(o: &Os) -> Vec<SlowoOs> {
             for w in slowa {
                 let w0 = super::util::float_py(&w[0]).unwrap_or(0.0);
                 let w1 = super::util::float_py(&w[1]).unwrap_or(0.0);
-                out.push(SlovoOs {
+                out.push(SlowoOs {
                     start: a + w0,
                     end: a + w1,
                     tekst: str_py(Some(&w[2])),
@@ -980,14 +939,12 @@ fn slowa_z_napisow(o: &Os) -> Vec<SlowoOs> {
             }
             continue;
         }
-        let tok: Vec<String> = jarvo_rdzen::system::py_split(&n.tekst)
-            .map(str::to_owned)
-            .collect();
+        let tok: Vec<String> = jarvo_rdzen::system::py_split(&n.tekst).map(str::to_owned).collect();
         let krok = (b - a) / tok.len().max(1) as f64;
         for (i, t) in tok.into_iter().enumerate() {
             let s = a + i as f64 * krok;
             let e = a + (i + 1) as f64 * krok;
-            out.push(SlovoOs {
+            out.push(SlowoOs {
                 start: s,
                 end: e,
                 tekst: t,
@@ -1035,27 +992,18 @@ pub fn rozdzialy(o: &Os) -> Vec<Rozdzial> {
             let skok = a.src != b.src || (b.s0 - a.s1).abs() > 1.2;
             let zdanie = KONIEC_ZDANIA_OS.is_match(&a.tekst);
             if skok || zdanie || przerwa >= 0.8 {
-                let wynik = if skok { 3 } else { 0 }
-                    + if zdanie { 2 } else { 0 }
-                    + if przerwa >= 0.8 { 1 } else { 0 };
+                let wynik = if skok { 3 } else { 0 } + if zdanie { 2 } else { 0 } + if przerwa >= 0.8 { 1 } else { 0 };
                 kandydaci.push((i, b.start, wynik));
             }
         }
-        let mut surowe: Vec<(f64, String)> = vec![(
-            0.0,
-            tytul_ze_slow(&slowa[..slowa.len().min(12)], "Wstęp"),
-        )];
+        let mut surowe: Vec<(f64, String)> = vec![(0.0, tytul_ze_slow(&slowa[..slowa.len().min(12)], "Wstęp"))];
         let mut ostatni = 0.0f64;
         for k in 1..ile {
             let ideal = dl * k as f64 / ile as f64;
             let okno = dl / ile as f64 * 0.42;
             let ok: Vec<&(usize, f64, i64)> = kandydaci
                 .iter()
-                .filter(|c| {
-                    c.1 >= ostatni + ROZDZIAL_MIN
-                        && c.1 <= dl - ROZDZIAL_MIN
-                        && (c.1 - ideal).abs() <= okno
-                })
+                .filter(|c| c.1 >= ostatni + ROZDZIAL_MIN && c.1 <= dl - ROZDZIAL_MIN && (c.1 - ideal).abs() <= okno)
                 .collect();
             let wybor: Option<(usize, f64)> = if !ok.is_empty() {
                 let mut best: Option<&(usize, f64, i64)> = None;
@@ -1073,9 +1021,7 @@ pub fn rozdzialy(o: &Os) -> Vec<Rozdzial> {
                     .iter()
                     .enumerate()
                     .find(|(j, w)| {
-                        *j > 0
-                            && w.start >= ideal.max(ostatni + ROZDZIAL_MIN)
-                            && w.start <= dl - ROZDZIAL_MIN
+                        *j > 0 && w.start >= ideal.max(ostatni + ROZDZIAL_MIN) && w.start <= dl - ROZDZIAL_MIN
                     })
                     .map(|(j, _)| j);
                 j.map(|j| (j, slowa[j].start))
@@ -1380,9 +1326,7 @@ fn file_uri(p: &Path) -> String {
     let mut out = String::from("file://");
     for b in sciezka.as_bytes() {
         let znak = *b as char;
-        if b.is_ascii_alphanumeric()
-            || matches!(*b, b'-' | b'.' | b'_' | b'~' | b'/')
-            || (cfg!(windows) && *b == b':')
+        if b.is_ascii_alphanumeric() || matches!(*b, b'-' | b'.' | b'_' | b'~' | b'/') || (cfg!(windows) && *b == b':')
         {
             out.push(znak);
         } else {
@@ -1446,10 +1390,7 @@ fn fcp_zasob(
     let mut el = xml_attrs("asset", attrs);
     el.add(xml_attrs(
         "media-rep",
-        vec![
-            ("kind", "original-media".to_owned()),
-            ("src", file_uri(&z.src)),
-        ],
+        vec![("kind", "original-media".to_owned()), ("src", file_uri(&z.src))],
     ));
     resources.add(el);
     id
@@ -1470,11 +1411,7 @@ fn fcp_efekt(
     efekty.insert(uid.to_owned(), id.clone());
     resources.add(xml_attrs(
         "effect",
-        vec![
-            ("id", id.clone()),
-            ("name", nazwa.to_owned()),
-            ("uid", uid.to_owned()),
-        ],
+        vec![("id", id.clone()), ("name", nazwa.to_owned()), ("uid", uid.to_owned())],
     ));
     id
 }
@@ -1492,20 +1429,14 @@ fn fcp_glosnosc(el: &mut Xml, glosnosc: f64, fi: f64, fo: f64, fps: i64) {
             par.add(
                 Xml::new("fadeIn")
                     .attr("type", "linear")
-                    .attr(
-                        "duration",
-                        czas_frac(Frac::new(fi_k as i128, fps as i128)),
-                    ),
+                    .attr("duration", czas_frac(Frac::new(fi_k as i128, fps as i128))),
             );
         }
         if fo_k != 0 {
             par.add(
                 Xml::new("fadeOut")
                     .attr("type", "linear")
-                    .attr(
-                        "duration",
-                        czas_frac(Frac::new(fo_k as i128, fps as i128)),
-                    ),
+                    .attr("duration", czas_frac(Frac::new(fo_k as i128, fps as i128))),
             );
         }
         v.add(par);
@@ -1583,10 +1514,7 @@ fn fcp_zaczep(elementy: &[Option<SpineItem>], klatka: i64, fps: i64) -> (usize, 
         .or_else(|| elementy.iter().rposition(|e| e.is_some()))
         .unwrap_or(0);
     let item = elementy[idx].as_ref().unwrap();
-    let off = item.start.add(Frac::new(
-        (klatka - item.od) as i128,
-        fps as i128,
-    ));
+    let off = item.start.add(Frac::new((klatka - item.od) as i128, fps as i128));
     (idx, off)
 }
 
@@ -1686,13 +1614,7 @@ pub fn fcpxml(o: &Os) -> Result<String, BladEdycji> {
                 (czas_frac(ostatni), czas_frac(ostatni.mul(s))),
             ]);
         }
-        let zref = fcp_zasob(
-            &mut resources,
-            &mut nr,
-            &mut zasoby_plikow,
-            &mut formaty,
-            z,
-        );
+        let zref = fcp_zasob(&mut resources, &mut nr, &mut zasoby_plikow, &mut formaty, z);
         let mut attrs: Vec<(&str, String)> = vec![
             ("ref", zref),
             ("offset", czas_frac(kl(x.od))),
@@ -1705,11 +1627,7 @@ pub fn fcpxml(o: &Os) -> Result<String, BladEdycji> {
         if z.audio && z.wideo && x.glosnosc <= 0.0 {
             attrs.push(("srcEnable", "video".to_owned()));
         }
-        let tag = if z.kind == "image" {
-            "video"
-        } else {
-            "asset-clip"
-        };
+        let tag = if z.kind == "image" { "video" } else { "asset-clip" };
         let mut el = xml_attrs(tag, attrs);
         if let Some(pary) = mapa {
             let mut tm = Xml::new("timeMap");
@@ -1763,13 +1681,7 @@ pub fn fcpxml(o: &Os) -> Result<String, BladEdycji> {
     for x in &o.dzwiek {
         let (idx, off) = fcp_zaczep(&elementy, x.od, fps);
         let z = &o.zrodla[x.zrodlo_idx];
-        let zref = fcp_zasob(
-            &mut resources,
-            &mut nr,
-            &mut zasoby_plikow,
-            &mut formaty,
-            z,
-        );
+        let zref = fcp_zasob(&mut resources, &mut nr, &mut zasoby_plikow, &mut formaty, z);
         let mut attrs: Vec<(&str, String)> = vec![
             ("ref", zref),
             ("lane", format!("{}", -(x.warstwa as i64 + 1))),
@@ -1831,13 +1743,7 @@ pub fn fcpxml(o: &Os) -> Result<String, BladEdycji> {
                 ("role", "iTT?captionFormat=ITT.pl".to_owned()),
             ],
         );
-        fcp_tekst(
-            &mut el,
-            &mut styl,
-            &n.tekst,
-            58.0 * skala,
-            n.styl.get("color"),
-        );
+        fcp_tekst(&mut el, &mut styl, &n.tekst, 58.0 * skala, n.styl.get("color"));
         if let Some(item) = elementy[idx].as_mut() {
             item.zaczep.push(el);
         }
@@ -1866,9 +1772,7 @@ pub fn fcpxml(o: &Os) -> Result<String, BladEdycji> {
             ],
         );
         let rozmiar = match n.styl.get("size") {
-            Some(v) if super::util::prawda(v) => super::util::float_py(v)
-                .map(|x| x * skala)
-                .unwrap_or(72.0 * skala),
+            Some(v) if super::util::prawda(v) => super::util::float_py(v).map(|x| x * skala).unwrap_or(72.0 * skala),
             _ => 72.0 * skala,
         };
         fcp_tekst(&mut el, &mut styl, &n.tekst, rozmiar, n.styl.get("color"));
@@ -1987,24 +1891,12 @@ fn otio_luka(klatki: i64, fps: i64) -> Value {
 
 fn otio_przejscie(n: i64, fps: i64) -> Value {
     let mut m = Map::new();
-    m.insert(
-        "OTIO_SCHEMA".to_owned(),
-        Value::String("Transition.1".to_owned()),
-    );
+    m.insert("OTIO_SCHEMA".to_owned(), Value::String("Transition.1".to_owned()));
     m.insert("metadata".to_owned(), Value::Object(Map::new()));
     m.insert("name".to_owned(), Value::String("Cross Dissolve".to_owned()));
-    m.insert(
-        "transition_type".to_owned(),
-        Value::String("SMPTE_Dissolve".to_owned()),
-    );
-    m.insert(
-        "in_offset".to_owned(),
-        otio_rt((n / 2) as f64, fps as f64),
-    );
-    m.insert(
-        "out_offset".to_owned(),
-        otio_rt((n - n / 2) as f64, fps as f64),
-    );
+    m.insert("transition_type".to_owned(), Value::String("SMPTE_Dissolve".to_owned()));
+    m.insert("in_offset".to_owned(), otio_rt((n / 2) as f64, fps as f64));
+    m.insert("out_offset".to_owned(), otio_rt((n - n / 2) as f64, fps as f64));
     Value::Object(m)
 }
 
@@ -2049,16 +1941,10 @@ fn otio_klip(k: &DoOtio, fps: i64, dzwiek: bool) -> Value {
     let mut efekty: Vec<Value> = Vec::new();
     if (k.tempo - 1.0).abs() > 1e-6 {
         let mut e = Map::new();
-        e.insert(
-            "OTIO_SCHEMA".to_owned(),
-            Value::String("LinearTimeWarp.1".to_owned()),
-        );
+        e.insert("OTIO_SCHEMA".to_owned(), Value::String("LinearTimeWarp.1".to_owned()));
         e.insert("metadata".to_owned(), Value::Object(Map::new()));
         e.insert("name".to_owned(), Value::String("tempo".to_owned()));
-        e.insert(
-            "effect_name".to_owned(),
-            Value::String("LinearTimeWarp".to_owned()),
-        );
+        e.insert("effect_name".to_owned(), Value::String("LinearTimeWarp".to_owned()));
         e.insert("time_scalar".to_owned(), fnum(k.tempo));
         efekty.push(Value::Object(e));
     }
@@ -2135,10 +2021,7 @@ fn otio_znacznik(nazwa: &str, od: i64, dl: i64, kolor: &str, meta: Value) -> Val
     m.insert("name".to_owned(), Value::String(nazwa.to_owned()));
     m.insert("comment".to_owned(), Value::String(String::new()));
     m.insert("color".to_owned(), Value::String(kolor.to_owned()));
-    m.insert(
-        "marked_range".to_owned(),
-        otio_tr(od as f64, dl.max(1) as f64, 0.0),
-    );
+    m.insert("marked_range".to_owned(), otio_tr(od as f64, dl.max(1) as f64, 0.0));
     // tempo nadpisywane przez wywołującego (fps)
     Value::Object(m)
 }
@@ -2172,11 +2055,7 @@ pub fn otio(o: &Os) -> Value {
             && pop.do_ == x.od
         {
             v1.push(otio_przejscie(tr.kl, fps));
-            let ostatni_klip = a1
-                .last()
-                .and_then(|c| c.get("OTIO_SCHEMA"))
-                .and_then(Value::as_str)
-                == Some("Clip.2");
+            let ostatni_klip = a1.last().and_then(|c| c.get("OTIO_SCHEMA")).and_then(Value::as_str) == Some("Clip.2");
             if slychac && ostatni_klip {
                 a1.push(otio_przejscie(tr.kl, fps));
             }
@@ -2273,10 +2152,7 @@ pub fn otio(o: &Os) -> Value {
     }
     for n in &o.napisy {
         let mut meta = Map::new();
-        meta.insert(
-            if n.napis { "napis" } else { "tekst" }.to_owned(),
-            Value::Bool(true),
-        );
+        meta.insert(if n.napis { "napis" } else { "tekst" }.to_owned(), Value::Bool(true));
         znaczniki.push(otio_znacznik_fps(
             &n.tekst,
             n.od,
@@ -2305,10 +2181,7 @@ pub fn otio(o: &Os) -> Value {
     m.insert("OTIO_SCHEMA".to_owned(), Value::String("Timeline.1".to_owned()));
     m.insert("metadata".to_owned(), Value::Object(meta));
     m.insert("name".to_owned(), Value::String(o.nazwa.clone()));
-    m.insert(
-        "global_start_time".to_owned(),
-        otio_rt(0.0, fps as f64),
-    );
+    m.insert("global_start_time".to_owned(), otio_rt(0.0, fps as f64));
     m.insert("tracks".to_owned(), Value::Object(tracks));
     Value::Object(m)
 }
@@ -2317,11 +2190,7 @@ pub fn otio(o: &Os) -> Value {
 
 fn linie_napisow(o: &Os) -> Vec<&Napis> {
     let cap: Vec<&Napis> = o.napisy.iter().filter(|n| n.napis).collect();
-    if cap.is_empty() {
-        o.napisy.iter().collect()
-    } else {
-        cap
-    }
+    if cap.is_empty() { o.napisy.iter().collect() } else { cap }
 }
 
 fn znacznik_czasu(klatka: i64, fps: i64, sep: &str) -> String {
@@ -2352,11 +2221,7 @@ pub fn srt(o: &Os) -> String {
 pub fn vtt(o: &Os) -> String {
     let mut out = String::from("WEBVTT\n\n");
     for n in linie_napisow(o) {
-        let tekst = n
-            .tekst
-            .replace('&', "&amp;")
-            .replace('<', "&lt;")
-            .replace('>', "&gt;");
+        let tekst = n.tekst.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
         out.push_str(&format!(
             "{} --> {}\n{}\n\n",
             znacznik_czasu(n.od, o.fps, "."),
@@ -2390,10 +2255,7 @@ pub fn zapisz(o: &Os, fmt: &str, cel: &Path) -> Result<PathBuf, BladEdycji> {
     }
     let tekst = tresc(o, fmt)?;
     let nazwa = jarvo_rdzen::fundament::sciezka::nazwa_path(cel);
-    let tmp = super::util::with_name_py(
-        cel,
-        &format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)),
-    );
+    let tmp = super::util::with_name_py(cel, &format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)));
     fs::write(&tmp, tekst.as_bytes()).map_err(|e| {
         let _ = fs::remove_file(&tmp);
         BladEdycji::Wewnetrzny(e.to_string())
@@ -2419,8 +2281,7 @@ fn copy2(src: &Path, dst: &Path) -> Result<(), BladEdycji> {
     if let Ok(a) = meta.accessed() {
         czasy = czasy.set_accessed(a);
     }
-    f.set_times(czasy)
-        .map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
+    f.set_times(czasy).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
     Ok(())
 }
 
@@ -2438,14 +2299,10 @@ fn z_kopiami(o: &Os, media: &Path) -> Result<Os, BladEdycji> {
         nazwy.insert(nazwa.to_lowercase());
         let cel = media.join(&nazwa);
         let sz = fs::metadata(&z.src).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
-        let sc = if cel.is_file() {
-            fs::metadata(&cel).ok()
-        } else {
-            None
-        };
-        let taka_sama = sc.as_ref().is_some_and(|sc| {
-            sc.len() == sz.len() && super::util::mtime_ns(sc) == super::util::mtime_ns(&sz)
-        });
+        let sc = if cel.is_file() { fs::metadata(&cel).ok() } else { None };
+        let taka_sama = sc
+            .as_ref()
+            .is_some_and(|sc| sc.len() == sz.len() && super::util::mtime_ns(sc) == super::util::mtime_ns(&sz));
         if !taka_sama {
             let _ = fs::remove_file(&cel);
             if fs::hard_link(&z.src, &cel).is_err() {
@@ -2513,8 +2370,7 @@ pub fn notatka(o: &Os, pliki: &[String], kopie: bool, luty: &[String]) -> String
     linie.push(if kopie {
         "- media/: kopie materiału, do których odwołują się osie".to_owned()
     } else {
-        "- media zostają w swoich katalogach (lista niżej); przenosząc folder, użyj Relink w programie"
-            .to_owned()
+        "- media zostają w swoich katalogach (lista niżej); przenosząc folder, użyj Relink w programie".to_owned()
     });
     linie.push(String::new());
     linie.push(
@@ -2586,8 +2442,7 @@ pub fn folder_przekazania(o: &Os, katalog: &Path, kopie: bool) -> Result<Vec<Str
                 let rel = format!("lut/kolor-{count}.cube");
                 let cel = katalog.join("lut").join(format!("kolor-{count}.cube"));
                 if let Some(rodzic) = cel.parent() {
-                    fs::create_dir_all(rodzic)
-                        .map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
+                    fs::create_dir_all(rodzic).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
                 }
                 fs::copy(&p, &cel).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
                 klucze.insert(klucz.clone(), Some(rel));
@@ -2600,10 +2455,7 @@ pub fn folder_przekazania(o: &Os, katalog: &Path, kopie: bool) -> Result<Vec<Str
             ));
         }
     }
-    let mut luty_pliki: Vec<String> = klucze
-        .values()
-        .filter_map(|v| v.clone())
-        .collect();
+    let mut luty_pliki: Vec<String> = klucze.values().filter_map(|v| v.clone()).collect();
     luty_pliki.sort();
     let mut nowe = pliki.clone();
     nowe.extend(luty_pliki);
@@ -2622,10 +2474,7 @@ pub fn folder_przekazania(o: &Os, katalog: &Path, kopie: bool) -> Result<Vec<Str
     }
     for p in stare {
         if p.is_file() {
-            let rel = p
-                .strip_prefix(katalog)
-                .map(as_posix)
-                .unwrap_or_default();
+            let rel = p.strip_prefix(katalog).map(as_posix).unwrap_or_default();
             if !nowe.contains(&rel) {
                 fs::remove_file(&p).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
             }

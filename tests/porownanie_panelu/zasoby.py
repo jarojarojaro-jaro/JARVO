@@ -3,6 +3,7 @@ import ast
 import asyncio
 import gzip
 import json
+import logging
 import os
 import re
 import time
@@ -13,6 +14,7 @@ from urllib.parse import quote
 
 def dolacz(archiwum, router, home, silnik, hub, m):
     import aplikacja
+    import animacja as anim
     import glos
     import limity
     import lokalne
@@ -39,13 +41,25 @@ def dolacz(archiwum, router, home, silnik, hub, m):
     drzewo = ast.parse(p.read_text(), str(p))
     funkcje = {'file', 'reveal', '_otworz_folder', 'host_info', '_przyjmij', 'upload', '_zasob', 'zasoby',
                '_port_podgladu', '_update_state', '_praca', '_po_pracy', 'update_status', '_blad_update', 'update_request'}
+    funkcje.update({'_hello', '_wersja_paczki', '_log_hq'})
+    funkcje.update({'_adres_podgladu', '_klasa_serwera', 'nasluch', '_preview_handler', '_zapisz_info_podgladu',
+                    '_start_preview', 'site', 'anim_info'})
+    for warunek in drzewo.body:
+        if isinstance(warunek, ast.If) and 'JARVO_E2E' in ast.unparse(warunek.test):
+            for f in warunek.body:
+                if isinstance(f, ast.AsyncFunctionDef):
+                    funkcje.add(f.name)
+                    drzewo.body.append(f)
     stale = {'ZASOBY', 'ZASOB_WZOR', 'ZASOB_TYPY', 'ZASOB_NAGLOWKI', 'PREVIEW_PORT', 'UPDATE_FILE', 'UPDATE_REQUEST',
              'UPDATER_STALE', 'PRACA_FILE', 'PRACA_STALE', 'RADA_POMOCNIKA'}
+    stale.update({'PREVIEW_BIND', 'PREVIEW_CSP'})
     drzewo.body = [n for n in drzewo.body if (isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name in funkcje)
                    or (isinstance(n, ast.Assign) and getattr(n.targets[0], 'id', '') in stale)]
     zakres = dict(globals(), **locals(), core=hq_core, ROOTS=hq_core.Roots(), HOME=home, _HERE=plugin,
-                  _silnik=lambda: silnik, _preview=SimpleNamespace(), HUB=hub, roz=m)
+                  _silnik=lambda: silnik, _preview=SimpleNamespace(error=None), HUB=hub, roz=m,
+                  _WERSJA_E2E=[], _dziennik_hq=logging.getLogger('jarvo.hq'))
     exec(compile(drzewo, str(p), 'exec'), zakres)
+    zakres['_start_preview']()
     mozg_zrodla.dolacz(router, konfig=home / 'jarvo/konfig/mozg.json')
     aplikacje = aplikacje_agentow.Aplikacje(home, home / 'jarvo', silnik.agenci.nazwy, uruchom=przenosne.uruchom)
     aplikacje_agentow.dolacz(router, trasy=trasy_rozmow, ochrona=ochrona, aplikacje=aplikacje)
@@ -55,9 +69,11 @@ def dolacz(archiwum, router, home, silnik, hub, m):
                                  api_base=os.environ['JARVO_HQ_API_BASE'], rutyny=rutyny.dzialaja,
                                  watki_z_odpowiedzia=silnik.db.watki_z_odpowiedzia)
     licznik = raporty.Archiwum(home, stan / 'raporty.db', utajnij=ochrona.utajnij)
+    zakres.update(GOTOWOSC=gotowosc, WERSJA=zakres['_wersja_paczki']())
+    hub.hello = zakres['_hello']
     trasy_aplikacji.dolacz(router, m=m, trasy=trasy_rozmow, silnik=lambda: silnik, agenci=silnik.agenci,
                            gotowosc=gotowosc, nawyki=podpowiedzi.Nawyki(stan / 'nawyki.db'),
-                           stan_aktualizacji=zakres['_update_state'], hello=lambda: {'wersja': '', 'silnik': 'ok'},
+                           stan_aktualizacji=zakres['_update_state'], hello=hub.hello,
                            decyzje=lambda: hq_core.decisions(hq_core.read_board(home / 'kanban.db', time.time())),
                            glos=glos.Glos(stan / 'glos'), rutyny=rutyny, agenci_wlasni=aplikacja.AgenciWlasni(),
                            raporty=licznik.licznik, dostep=lambda: siec.dostep(siec.Sciezki(home / 'jarvo')),
@@ -75,6 +91,9 @@ def przygotuj(archiwum, home):
         plik.write_bytes('Zażółć gęślą jaźń\n'.encode() if nazwa != 'puste.txt' else b'')
         os.utime(plik, (1795852000, 1795852000))
     (raport / 'poza.txt').symlink_to(plugin / 'fleet.json')
+    (raport / 'podgląd #1.html').write_text('<html><body><script>window.__seek=()=>0</script></body></html>')
+    (home / 'jarvo/state/preview-links.json').write_text(json.dumps({
+        'abcdefgh0123456789ABCDEF': {'root': str(raport), 'exp': 1796856400.0}}))
     zasoby = plugin / 'dist/zasoby'
     zasoby.mkdir(parents=True)
     js = zasoby / 'app-123456abcdef.js'
@@ -115,6 +134,18 @@ def seria(c, p, home):
     for zakres in ('bytes=0-4', 'bytes=-2', 'bytes=100-102', 'bytes=4-', 'bytes=zly'):
         c.get(p + '/file', params={'path': str(folder / 'wynik.txt')}, headers={'Range': zakres})
     c.get(p + '/host')
+    for url in ('/site', '/anim/info'):
+        for nazwa in ('poza.txt', 'brak.html', 'wynik.html', 'podgląd #1.html'):
+            odpowiedz = c.post(p + url, json={'path': str(folder / nazwa)})
+            if nazwa == 'podgląd #1.html':
+                if odpowiedz.status_code == 200:
+                    dane = odpowiedz.json()
+                    cel = dane.get('podglad', dane)
+                    podglad = f"http://127.0.0.1:{cel['port']}"
+                    with c.stream('GET', podglad + cel['path'], headers={'X-Hermes-Session-Token': ''}) as r:
+                        r.raise_for_status()
+                else:
+                    odpowiedz.raise_for_status()
     c.post(p + '/reveal', json={'path': str(folder / 'wynik.txt')})
     c.post(p + '/reveal', json={'path': str(folder / 'poza.txt')})
     for nazwa in ('plik.txt', 'plik.txt', 'gęślą.png', '../a.txt', 'pusty'):
@@ -151,6 +182,13 @@ def seria(c, p, home):
         for tekst in (b'{}', b'null', b'{', b'\xf0\x9f'):
             c.post(p + url, content=tekst, headers={'Content-Type': 'application/json'})
     c.delete(p + '/omp/logowania/brak')
+    for limit in (1, 0, 'zły', 50, 51, 3):
+        c.post(p + '/e2e/limit', json={'limit': limit})
+    for klucz, wartosc in [('gotowosc', {'brama': 'startuje'}), ('wersja', {'wersja': 'próba'}),
+                             ('wersja', {'wersja': 'wersja.test'}), ('wersja', {}), ('gotowosc', {})]:
+        c.post(p + '/e2e/' + klucz, json=wartosc)
+    c.post(p + '/csrf-proba', json={})
+    c.post(p + '/csrf-proba', json={}, headers={'sec-fetch-site': 'cross-site'})
     for url in ('/app/lokalne', '/app/lokalne/plan', '/app/lokalne/hf?link=niepoprawny'):
         c.get(p + url, headers={'sec-fetch-site': 'cross-site'})
     for url in ('/app/lokalne', '/app/lokalne/zainstaluj'):

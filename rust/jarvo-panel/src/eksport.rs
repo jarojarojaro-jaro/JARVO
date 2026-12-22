@@ -35,21 +35,19 @@ use url::form_urlencoded;
 
 use dzwiek::{szum_cmd, szum_z_logu, szum_zakresy};
 use edytor::{
-    BladEdycji, Projekt, TypoWarstwy, auto_srt_path, blank_png, build_command, czy_nazywo_id,
-    export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path,
-    proxy_command, proxy_key, sprzataj_porzucone_eksporty, speech_path, tools, typo_concat,
-    zakres_strony, zapisz_eksport,
+    BladEdycji, Projekt, TypoWarstwy, auto_srt_path, blank_png, build_command, czy_nazywo_id, export_name,
+    karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key, speech_path,
+    sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
 };
 use mowa::{cisze_cmd, mowa_v2, mowa_z_pliku, parse_silences, speech_data, to_srt};
 use nle::{
-    FORMATY, folder_przekazania, obok_filmu, os_nle, ostrzezenie_rozdzialow, rozdzialy_tekst,
-    zapisz as nle_zapisz,
+    FORMATY, folder_przekazania, obok_filmu, os_nle, ostrzezenie_rozdzialow, rozdzialy_tekst, zapisz as nle_zapisz,
 };
 use proces::Proces;
 use util::{
-    as_posix, czas_teraz, float_py, fnum, int_py, losowy_hex, mtime_f64, mtime_ns, py_eq,
-    py_round_int, py_strip, prawda, prawda_opt, str_or_empty, str_py, stem_py, sufiks_py,
-    tekst_sciezki, usun_katalog, with_name_py, with_suffix_py, zamien,
+    as_posix, czas_teraz, float_py, fnum, int_py, losowy_hex, mtime_f64, mtime_ns, prawda, prawda_opt, py_eq,
+    py_round_int, py_strip, stem_py, str_or_empty, str_py, sufiks_py, tekst_sciezki, usun_katalog, with_name_py,
+    with_suffix_py, zamien,
 };
 
 const DETAIL_FILM: &str = "Film poza katalogami floty";
@@ -74,8 +72,7 @@ struct ZadanieKanbana {
 }
 
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i64, u64), Value>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static PROBE_CACHE: LazyLock<Mutex<HashMap<(String, i64, u64), Value>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static TLO_CACHE: LazyLock<Mutex<HashMap<(String, i64, u64, i64, i64), Option<f64>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static ZADANIA_CACHE: LazyLock<Mutex<HashMap<String, ((i64, i64), Option<ZadanieKanbana>)>>> =
@@ -131,10 +128,7 @@ fn parametry_zapytania(query: Option<&str>) -> Vec<(String, String)> {
 }
 
 fn parametr(pary: &[(String, String)], nazwa: &str) -> Option<String> {
-    pary.iter()
-        .rev()
-        .find(|(k, _)| k == nazwa)
-        .map(|(_, v)| v.clone())
+    pary.iter().rev().find(|(k, _)| k == nazwa).map(|(_, v)| v.clone())
 }
 
 async fn cialo_json(request: Request) -> Result<Map<String, Value>, Response> {
@@ -194,7 +188,7 @@ async fn proc_uruchom(args: Vec<String>, timeout: Option<f64>) -> Result<(i32, S
     Ok((res.0, String::from_utf8_lossy(&res.2).into_owned()))
 }
 
-async fn tlo(stan: &Stan, src: &Path, a: f64, d: f64) -> Result<Option<f64>, BladEdycji> {
+async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, BladEdycji> {
     let meta = fs::metadata(src).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
     let klucz = (
         tekst_sciezki(src),
@@ -211,9 +205,7 @@ async fn tlo(stan: &Stan, src: &Path, a: f64, d: f64) -> Result<Option<f64>, Bla
     }
     let ffmpeg = tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
     let args = szum_cmd(src, &ffmpeg, a, d);
-    let (code, log) = proc_uruchom(args, Some(300.0))
-        .await
-        .map_err(BladEdycji::Wewnetrzny)?;
+    let (code, log) = proc_uruchom(args, Some(300.0)).await.map_err(BladEdycji::Wewnetrzny)?;
     let wynik = if code == 0 { szum_z_logu(&log) } else { None };
     let mut g = TLO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
     if g.len() > 256 {
@@ -292,13 +284,14 @@ fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
 }
 
 fn wideo_skrypt(stan: &Stan, nazwa: &str) -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = vec![stan
-        .home
-        .join("profiles")
-        .join("jarvo-wideo")
-        .join("scripts")
-        .join(nazwa)];
-    if let Ok(repo) = std::env::var_os("JARVO_REPO")
+    let mut kandydaci: Vec<PathBuf> = vec![
+        stan.home
+            .join("profiles")
+            .join("jarvo-wideo")
+            .join("scripts")
+            .join(nazwa),
+    ];
+    if let Some(repo) = std::env::var_os("JARVO_REPO")
         && !repo.is_empty()
     {
         kandydaci.push(
@@ -310,12 +303,7 @@ fn wideo_skrypt(stan: &Stan, nazwa: &str) -> Option<PathBuf> {
         );
     }
     if let Ok(cwd) = std::env::current_dir() {
-        kandydaci.push(
-            cwd.join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts")
-                .join(nazwa),
-        );
+        kandydaci.push(cwd.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
     }
     kandydaci.into_iter().find(|p| p.is_file())
 }
@@ -342,18 +330,12 @@ fn program_pythona() -> String {
 // ------------------------------------------------------------------ zadania (jobs)
 
 fn dodaj_job(dane: Map<String, Value>) -> Job {
-    let id = dane
-        .get("id")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+    let id = dane.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
     let job = Job {
         dane: Arc::new(Mutex::new(dane)),
         proc: Arc::new(Mutex::new(None)),
     };
-    JOBS.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .insert(id, job.clone());
+    JOBS.lock().unwrap_or_else(|e| e.into_inner()).insert(id, job.clone());
     job
 }
 
@@ -369,11 +351,7 @@ fn job_ustaw(job: &Job, klucz: &str, wartosc: Value) {
 }
 
 fn job_get(job: &Job, klucz: &str) -> Option<Value> {
-    job.dane
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(klucz)
-        .cloned()
+    job.dane.lock().unwrap_or_else(|e| e.into_inner()).get(klucz).cloned()
 }
 
 fn job_id(job: &Job) -> String {
@@ -383,10 +361,7 @@ fn job_id(job: &Job) -> String {
 }
 
 fn szukaj_joba(jid: &str) -> Option<Job> {
-    JOBS.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .get(jid)
-        .cloned()
+    JOBS.lock().unwrap_or_else(|e| e.into_inner()).get(jid).cloned()
 }
 
 fn joby() -> Vec<Job> {
@@ -399,7 +374,10 @@ fn joby() -> Vec<Job> {
 
 fn joby_w_toku(kind: &str) -> bool {
     joby().into_iter().any(|j| {
-        job_get(&j, "state").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("running")
+        job_get(&j, "state")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .as_deref()
+            == Some("running")
             && job_get(&j, "kind")
                 .and_then(|v| v.as_str().map(str::to_owned))
                 .as_deref()
@@ -409,7 +387,10 @@ fn joby_w_toku(kind: &str) -> bool {
 
 fn joby_eksport_w_toku() -> bool {
     joby().into_iter().any(|j| {
-        if job_get(&j, "state").and_then(|v| v.as_str().map(str::to_owned)).as_deref() != Some("running")
+        if job_get(&j, "state")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .as_deref()
+            != Some("running")
         {
             return false;
         }
@@ -423,9 +404,14 @@ fn joby_eksport_w_toku() -> bool {
 
 fn joby_proxy_dla(src: &str) -> Option<Job> {
     joby().into_iter().find(|j| {
-        job_get(j, "kind").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some("proxy")
+        job_get(j, "kind")
+            .and_then(|v| v.as_str().map(str::to_owned))
+            .as_deref()
+            == Some("proxy")
             && job_get(j, "src").and_then(|v| v.as_str().map(str::to_owned)).as_deref() == Some(src)
-            && job_get(j, "state").and_then(|v| v.as_str().map(str::to_owned)).as_deref()
+            && job_get(j, "state")
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .as_deref()
                 == Some("running")
     })
 }
@@ -476,9 +462,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
         return Ok(data);
     }
     let args = cisze_cmd(src, &ff);
-    let (code, log) = proc_uruchom(args, Some(900.0))
-        .await
-        .map_err(BladEdycji::Wewnetrzny)?;
+    let (code, log) = proc_uruchom(args, Some(900.0)).await.map_err(BladEdycji::Wewnetrzny)?;
     if code != 0 {
         return Ok(data);
     }
@@ -486,8 +470,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
     let cisze = parse_silences(&log, dur);
     let nowe = mowa_v2(&data, cisze)?;
     let tekst = dumps(&nowe, false, false, None);
-    fs::write(speech_path(src), tekst.as_bytes())
-        .map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
+    fs::write(speech_path(src), tekst.as_bytes()).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
     Ok(nowe)
 }
 
@@ -514,9 +497,7 @@ fn data_png(url: &Value, dest: &Path) -> Result<(), BladEdycji> {
         None => (s.as_str(), ""),
     };
     if head != "data:image/png;base64" || data.is_empty() {
-        return Err(BladEdycji::Projekt(
-            "Napis musi być obrazem PNG (data URL).".to_owned(),
-        ));
+        return Err(BladEdycji::Projekt("Napis musi być obrazem PNG (data URL).".to_owned()));
     }
     let raw = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
@@ -579,16 +560,9 @@ fn int_typo(v: &Value) -> Result<i64, BladEdycji> {
     }
 }
 
-fn typo_warstwy_browser(
-    raw: Option<&Value>,
-    proj: &Projekt,
-    tmpdir: &Path,
-) -> Result<TypoWarstwy, BladEdycji> {
+fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> Result<TypoWarstwy, BladEdycji> {
     let Some(raw) = raw.and_then(Value::as_object) else {
-        return Ok(TypoWarstwy {
-            tyl: None,
-            przod: None,
-        });
+        return Ok(TypoWarstwy { tyl: None, przod: None });
     };
     let fps = proj.canvas.fps as f64;
     let limit = (proj.duration * fps).ceil() as i64 + 2;
@@ -622,16 +596,11 @@ fn typo_warstwy_browser(
             let a = int_typo(&seg[0])?;
             let b = int_typo(&seg[1])?;
             if a != prev || b <= a || b > limit {
-                return Err(BladEdycji::Projekt(
-                    "Typografia: odcinki nie idą po kolei.".to_owned(),
-                ));
+                return Err(BladEdycji::Projekt("Typografia: odcinki nie idą po kolei.".to_owned()));
             }
             prev = b;
             let dest = if prawda(&seg[2]) {
-                Some(data_klatka(
-                    &seg[2],
-                    &tmpdir.join(format!("typo-{warstwa}-{k:05}")),
-                )?)
+                Some(data_klatka(&seg[2], &tmpdir.join(format!("typo-{warstwa}-{k:05}")))?)
             } else {
                 None
             };
@@ -640,10 +609,7 @@ fn typo_warstwy_browser(
         listy.push((warstwa, lista));
     }
     if listy.is_empty() {
-        return Ok(TypoWarstwy {
-            tyl: None,
-            przod: None,
-        });
+        return Ok(TypoWarstwy { tyl: None, przod: None });
     }
     let cv = &proj.canvas;
     let blank = if raw.get("pusty").is_some_and(prawda) {
@@ -664,10 +630,7 @@ fn typo_warstwy_browser(
             }
         }
     }
-    let mut out = TypoWarstwy {
-        tyl: None,
-        przod: None,
-    };
+    let mut out = TypoWarstwy { tyl: None, przod: None };
     for (warstwa, lista) in &listy {
         let dest = tmpdir.join(format!("typo-{warstwa}.ffconcat"));
         if let Some(d) = typo_concat(lista, &blank, &dest)? {
@@ -704,10 +667,7 @@ fn indeks_pngs(v: &Value, idx: usize) -> Result<Value, BladEdycji> {
 
 // ------------------------------------------------------------------ trasy
 
-async fn edit_speech_get(
-    State(stan): State<Arc<Stan>>,
-    RawQuery(query): RawQuery,
-) -> Response {
+async fn edit_speech_get(State(stan): State<Arc<Stan>>, RawQuery(query): RawQuery) -> Response {
     let pary = parametry_zapytania(query.as_deref());
     let Some(raw_src) = parametr(&pary, "src") else {
         return brak_pola_query("src");
@@ -848,11 +808,7 @@ async fn edit_proxy(State(stan): State<Arc<Stan>>, request: Request) -> Response
     crate::odpowiedz_json(200, &widok)
 }
 
-async fn edit_proxy_file(
-    State(stan): State<Arc<Stan>>,
-    headers: HeaderMap,
-    RawQuery(query): RawQuery,
-) -> Response {
+async fn edit_proxy_file(State(stan): State<Arc<Stan>>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
     let pary = parametry_zapytania(query.as_deref());
     let Some(raw_src) = parametr(&pary, "src") else {
         return brak_pola_query("src");
@@ -966,10 +922,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
                 return blad_500();
             };
             if klen != wlen {
-                return odpowiedz_detail(
-                    400,
-                    "Napisy karaoke: liczba obrazów słów nie zgadza się z projektem.",
-                );
+                return odpowiedz_detail(400, "Napisy karaoke: liczba obrazów słów nie zgadza się z projektem.");
             }
         }
     }
@@ -980,7 +933,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     if fs::create_dir_all(&tmpdir).is_err() {
         return blad_500();
     }
-    let stan2 = stan.clone();
+    let _stan2 = stan.clone();
     let body_ref = &body;
     let p_ref = &p;
     let proj_ref = &proj;
@@ -1006,10 +959,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
                 };
                 let items: Vec<Value> = match &kp {
                     Value::Array(a) => a.clone(),
-                    Value::String(s) => s
-                        .chars()
-                        .map(|c| Value::String(c.to_string()))
-                        .collect(),
+                    Value::String(s) => s.chars().map(|c| Value::String(c.to_string())).collect(),
                     Value::Object(o) => o.keys().map(|k| Value::String(k.clone())).collect(),
                     _ => return Err(BladEdycji::Wewnetrzny("enumerate".to_owned())),
                 };
@@ -1023,17 +973,8 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             }
         }
         let layer = if !kara.is_empty() {
-            let blank = blank_png(
-                &tmp_ref.join("pusty.png"),
-                proj_ref.canvas.w,
-                proj_ref.canvas.h,
-            )?;
-            karaoke_concat(
-                proj_ref,
-                &kara,
-                &blank,
-                &tmp_ref.join("karaoke.ffconcat"),
-            )?
+            let blank = blank_png(&tmp_ref.join("pusty.png"), proj_ref.canvas.w, proj_ref.canvas.h)?;
+            karaoke_concat(proj_ref, &kara, &blank, &tmp_ref.join("karaoke.ffconcat"))?
         } else {
             None
         };
@@ -1061,7 +1002,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         }
         let mut szum: HashMap<String, f64> = HashMap::new();
         for (src_path, key, a, d) in szum_zakresy(proj_ref) {
-            if let Some(v) = tlo(stan2.as_ref(), &src_path, a, d).await? {
+            if let Some(v) = tlo(&src_path, a, d).await? {
                 szum.insert(key, v);
             }
         }
@@ -1128,15 +1069,13 @@ async fn edit_cancel(AxumPath(jid): AxumPath<String>) -> Response {
     let Some(job) = szukaj_joba(&jid) else {
         return odpowiedz_detail(404, DETAIL_ZADANIE);
     };
-    if job_get(&job, "state").and_then(|v| v.as_str().map(str::to_owned)).as_deref()
+    if job_get(&job, "state")
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .as_deref()
         == Some("running")
     {
         job_ustaw(&job, "state", Value::String("cancelled".to_owned()));
-        let proc = job
-            .proc
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let proc = job.proc.lock().unwrap_or_else(|e| e.into_inner()).clone();
         if let Some(p) = proc {
             proces::zabij_drzewo(&p);
         }
@@ -1160,35 +1099,23 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
     };
     let fmt = str_or_empty(body.get("format"));
     if !FORMATY.contains(&fmt.as_str()) && fmt != "folder" {
-        return odpowiedz_detail(
-            400,
-            &format!("Format: {} albo folder", FORMATY.join(", ")),
-        );
+        return odpowiedz_detail(400, &format!("Format: {} albo folder", FORMATY.join(", ")));
     }
     let stan2 = stan.clone();
     let wynik = spawn_blocking(move || -> Result<Value, BladNle> {
         let proj = match body.get("project") {
             None | Some(Value::Null) => {
-                let tekst = fs::read_to_string(project_path(&film)).map_err(|_| {
-                    BladNle::Http(404, "Film nie ma zapisanego projektu edytora".to_owned())
-                })?;
-                serde_json::from_str::<Value>(&tekst).map_err(|_| {
-                    BladNle::Http(404, "Film nie ma zapisanego projektu edytora".to_owned())
-                })?
+                let tekst = fs::read_to_string(project_path(&film))
+                    .map_err(|_| BladNle::Http(404, "Film nie ma zapisanego projektu edytora".to_owned()))?;
+                serde_json::from_str::<Value>(&tekst)
+                    .map_err(|_| BladNle::Http(404, "Film nie ma zapisanego projektu edytora".to_owned()))?
             }
             Some(v) => v.clone(),
         };
         let mut resolve = |raw: &str| media_path(stan2.as_ref(), raw);
         let mut info = |p: &Path| probe_cached(p);
         let mut mowa_cb = |p: &Path| mowa_z_pliku(p);
-        let os = os_nle(
-            &proj,
-            &mut resolve,
-            &mut info,
-            &mut mowa_cb,
-            &stem_py(&film),
-        )
-        .map_err(BladNle::Edycja)?;
+        let os = os_nle(&proj, &mut resolve, &mut info, &mut mowa_cb, &stem_py(&film)).map_err(BladNle::Edycja)?;
         let mut out = Map::new();
         out.insert(
             "braki".to_owned(),
@@ -1196,27 +1123,20 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
         );
         let cel = if fmt == "folder" {
             let cel = with_name_py(&film, &format!("{}-nle", stem_py(&film)));
-            let pliki = folder_przekazania(&os, &cel, prawda_opt(body.get("kopie")))
-                .map_err(BladNle::Edycja)?;
+            let pliki = folder_przekazania(&os, &cel, prawda_opt(body.get("kopie"))).map_err(BladNle::Edycja)?;
             out.insert(
                 "pliki".to_owned(),
                 Value::Array(pliki.into_iter().map(Value::String).collect()),
             );
             cel
         } else {
-            let cel = with_name_py(
-                &film,
-                &format!("{}{}", stem_py(&film), obok_filmu(&fmt)),
-            );
+            let cel = with_name_py(&film, &format!("{}{}", stem_py(&film), obok_filmu(&fmt)));
             nle_zapisz(&os, &fmt, &cel).map_err(BladNle::Edycja)?;
             cel
         };
         out.insert("path".to_owned(), Value::String(as_posix(&cel)));
         if fmt == "rozdzialy" || fmt == "folder" {
-            out.insert(
-                "rozdzialy".to_owned(),
-                Value::String(rozdzialy_tekst(&os)),
-            );
+            out.insert("rozdzialy".to_owned(), Value::String(rozdzialy_tekst(&os)));
             out.insert(
                 "ostrzezenie".to_owned(),
                 match ostrzezenie_rozdzialow(&os) {
@@ -1260,9 +1180,8 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             Value::Array(clips) => clips
                 .iter()
                 .find(|x| {
-                    x.as_object().is_some_and(|m| {
-                        py_eq(m.get("id").unwrap_or(&Value::Null), &id_body)
-                    })
+                    x.as_object()
+                        .is_some_and(|m| py_eq(m.get("id").unwrap_or(&Value::Null), &id_body))
                 })
                 .cloned(),
             Value::Object(_) | Value::String(_) => None,
@@ -1296,8 +1215,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let Some(plik_val) = plik_val else {
         return blad_500();
     };
-    let Some(strona) = crate::pliki::bezpieczny_plik(&stan.home, &str_py(Some(plik_val)))
-    else {
+    let Some(strona) = crate::pliki::bezpieczny_plik(&stan.home, &str_py(Some(plik_val))) else {
         return odpowiedz_detail(404, "Strona animacji poza katalogami floty albo nie istnieje");
     };
     let Some(skrypt) = wideo_skrypt(&stan, "projekt.py") else {
@@ -1322,10 +1240,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             return odpowiedz_detail(400, "Strona nie ma parametry.json");
         }
         let par2 = par.clone();
-        let tekst = match spawn_blocking(move || {
-            jarvo_rdzen::przenosne::czytaj_tekst(&par2, Kodowanie::Utf8, 10)
-        })
-        .await
+        let tekst = match spawn_blocking(move || jarvo_rdzen::przenosne::czytaj_tekst(&par2, Kodowanie::Utf8, 10)).await
         {
             Ok(Ok(t)) => t,
             _ => return blad_500(),
@@ -1369,10 +1284,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     m.insert("progress".to_owned(), fnum(0.0));
     m.insert("started".to_owned(), fnum(czas_teraz()));
     m.insert("klip".to_owned(), c_id.clone());
-    m.insert(
-        "zakres".to_owned(),
-        Value::Array(vec![fnum(zakres.0), fnum(zakres.1)]),
-    );
+    m.insert("zakres".to_owned(), Value::Array(vec![fnum(zakres.0), fnum(zakres.1)]));
     m.insert("klatek".to_owned(), Value::from(klatek));
     let job = dodaj_job(m);
     let widok = job_view(&job);
@@ -1401,10 +1313,7 @@ fn zakres_dlugosc(z: &(f64, f64)) -> f64 {
 
 async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
     let jid = job_id(&job);
-    let tmp = jarvo_dir
-        .join("state")
-        .join("edytor")
-        .join(format!("mowa-{jid}.json"));
+    let tmp = jarvo_dir.join("state").join("edytor").join(format!("mowa-{jid}.json"));
     if let Some(rodzic) = tmp.parent() {
         let _ = fs::create_dir_all(rodzic);
     }
@@ -1432,11 +1341,7 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
             ];
             let (code, err) = proc_uruchom(args, Some(3600.0)).await?;
             if code != 0 || !tmp.is_file() {
-                return Err(ostatnia_linia(
-                    &err,
-                    &format!("jarvo-stt: kod {code}"),
-                    300,
-                ));
+                return Err(ostatnia_linia(&err, &format!("jarvo-stt: kod {code}"), 300));
             }
             let tekst = fs::read_to_string(&tmp).map_err(|e| e.to_string())?;
             let v: Value = serde_json::from_str(&tekst).map_err(|e| e.to_string())?;
@@ -1455,20 +1360,9 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
         } else {
             Value::Array(Vec::new())
         };
-        let fps = info
-            .get("fps")
-            .and_then(float_py)
-            .filter(|x| *x != 0.0)
-            .unwrap_or(24.0);
-        let data = speech_data(
-            &words_val,
-            &Value::Array(Vec::new()),
-            &duration,
-            Some(&cisze),
-            fps,
-            &[],
-        )
-        .map_err(|b| b.komunikat())?;
+        let fps = info.get("fps").and_then(float_py).filter(|x| *x != 0.0).unwrap_or(24.0);
+        let data = speech_data(&words_val, &Value::Array(Vec::new()), &duration, Some(&cisze), fps, &[])
+            .map_err(|b| b.komunikat())?;
         let tekst = dumps(&data, false, false, None);
         fs::write(speech_path(&src), tekst.as_bytes()).map_err(|e| e.to_string())?;
         if let Some(lines) = data.get("lines")
@@ -1485,11 +1379,7 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
     .await;
     if let Err(e) = wynik {
         job_ustaw(&job, "state", Value::String("error".to_owned()));
-        job_ustaw(
-            &job,
-            "error",
-            Value::String(e.chars().take(400).collect()),
-        );
+        job_ustaw(&job, "error", Value::String(e.chars().take(400).collect()));
     }
     job_ustaw(&job, "ended", fnum(czas_teraz()));
     let _ = fs::remove_file(&tmp);
@@ -1517,23 +1407,13 @@ async fn run_proxy(job: Job, src: PathBuf, out: PathBuf) {
     .await;
     if let Err(e) = wynik {
         job_ustaw(&job, "state", Value::String("error".to_owned()));
-        job_ustaw(
-            &job,
-            "error",
-            Value::String(e.chars().take(400).collect()),
-        );
+        job_ustaw(&job, "error", Value::String(e.chars().take(400).collect()));
     }
     job_ustaw(&job, "ended", fnum(czas_teraz()));
     let _ = fs::remove_file(&part);
 }
 
-async fn run_export(
-    job: Job,
-    mut cmd: Vec<String>,
-    total: f64,
-    tmpdir: PathBuf,
-    out: PathBuf,
-) {
+async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf, out: PathBuf) {
     let part = with_name_py(&out, &format!(".{}.part.mp4", stem_py(&out)));
     if let Some(last) = cmd.last_mut() {
         *last = tekst_sciezki(&part);
@@ -1561,11 +1441,9 @@ async fn run_export(
     let wynik: Result<(), String> = async {
         zapisz_eksport(&tmpdir, &part, None).map_err(|b| b.komunikat())?;
         let cmd2 = cmd.clone();
-        let res = spawn_blocking(move || {
-            proces::uruchom(&cmd2, None, Some(postep), Some(start))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let res = spawn_blocking(move || proces::uruchom(&cmd2, None, Some(postep), Some(start)))
+            .await
+            .map_err(|e| e.to_string())??;
         let (code, _out, err_bytes) = res;
         let err_dec = String::from_utf8_lossy(&err_bytes).into_owned();
         let err = py_strip(&err_dec).to_owned();
@@ -1577,11 +1455,7 @@ async fn run_export(
             return Ok(());
         }
         if code != 0 || !part.is_file() {
-            let msg = ostatnia_linia(
-                &err,
-                &format!("ffmpeg zakończył się kodem {code}"),
-                400,
-            );
+            let msg = ostatnia_linia(&err, &format!("ffmpeg zakończył się kodem {code}"), 400);
             job_ustaw(&job, "state", Value::String("error".to_owned()));
             job_ustaw(&job, "error", Value::String(msg));
             return Ok(());
@@ -1597,11 +1471,7 @@ async fn run_export(
     .await;
     if let Err(e) = wynik {
         job_ustaw(&job, "state", Value::String("error".to_owned()));
-        job_ustaw(
-            &job,
-            "error",
-            Value::String(e.chars().take(400).collect()),
-        );
+        job_ustaw(&job, "error", Value::String(e.chars().take(400).collect()));
     }
     let proc = {
         let mut g = job.proc.lock().unwrap_or_else(|e| e.into_inner());
@@ -1615,12 +1485,7 @@ async fn run_export(
     usun_katalog(&tmpdir);
 }
 
-async fn run_ujecie(
-    job: Job,
-    cmd: Vec<String>,
-    parametry: Option<PathBuf>,
-    stare: Option<String>,
-) {
+async fn run_ujecie(job: Job, cmd: Vec<String>, parametry: Option<PathBuf>, stare: Option<String>) {
     let job_start = job.clone();
     let start: Box<dyn Fn(Arc<Proces>) + Send + 'static> = Box::new(move |proc| {
         proces::przypnij_drzewo(&proc);
@@ -1628,21 +1493,14 @@ async fn run_ujecie(
     });
     let job_postep = job.clone();
     let postep: Box<dyn Fn(Vec<u8>) + Send + 'static> = Box::new(move |line: Vec<u8>| {
-        let trim: Vec<u8> = line
-            .iter()
-            .copied()
-            .skip_while(|b| b.is_ascii_whitespace())
-            .collect();
+        let trim: Vec<u8> = line.iter().copied().skip_while(|b| b.is_ascii_whitespace()).collect();
         let koniec = trim
             .iter()
             .rposition(|b| !b.is_ascii_whitespace())
             .map(|i| i + 1)
             .unwrap_or(0);
         if trim[..koniec] == b"klatka"[..] {
-            let klatki = job_get(&job_postep, "klatki")
-                .and_then(|v| v.as_i64())
-                .unwrap_or(0)
-                + 1;
+            let klatki = job_get(&job_postep, "klatki").and_then(|v| v.as_i64()).unwrap_or(0) + 1;
             job_ustaw(&job_postep, "klatki", Value::from(klatki));
             let klatek = job_get(&job_postep, "klatek")
                 .and_then(|v| v.as_i64())
@@ -1656,11 +1514,9 @@ async fn run_ujecie(
         }
     });
     let wynik: Result<(), String> = async {
-        let res = spawn_blocking(move || {
-            proces::uruchom(&cmd, None, Some(postep), Some(start))
-        })
-        .await
-        .map_err(|e| e.to_string())??;
+        let res = spawn_blocking(move || proces::uruchom(&cmd, None, Some(postep), Some(start)))
+            .await
+            .map_err(|e| e.to_string())??;
         let (code, _out, err_bytes) = res;
         if job_get(&job, "state")
             .and_then(|v| v.as_str().map(str::to_owned))
@@ -1692,11 +1548,7 @@ async fn run_ujecie(
     .await;
     if let Err(e) = wynik {
         job_ustaw(&job, "state", Value::String("error".to_owned()));
-        job_ustaw(
-            &job,
-            "error",
-            Value::String(e.chars().take(400).collect()),
-        );
+        job_ustaw(&job, "error", Value::String(e.chars().take(400).collect()));
     }
     let proc = {
         let mut g = job.proc.lock().unwrap_or_else(|e| e.into_inner());

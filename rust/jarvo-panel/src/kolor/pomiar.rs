@@ -148,12 +148,7 @@ fn info(stan: &Stan, src: &Path) -> Result<Info, String> {
         Some(Value::String(s)) => s.clone(),
         _ => String::new(),
     };
-    Ok(Info {
-        duration,
-        w,
-        h,
-        sdr,
-    })
+    Ok(Info { duration, w, h, sdr })
 }
 
 fn brak_ffmpeg() -> String {
@@ -177,10 +172,7 @@ fn wl_even(n: f64) -> i64 {
 
 fn rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
     let k = bok as f64 / w.max(h) as f64;
-    (
-        wl_even(w as f64 * k) as usize,
-        wl_even(h as f64 * k) as usize,
-    )
+    (wl_even(w as f64 * k) as usize, wl_even(h as f64 * k) as usize)
 }
 
 fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: usize) -> Vec<f64> {
@@ -210,14 +202,8 @@ fn klatka_rgb(
     let (w, h) = wymiary;
     let mut czesci = vec![format!("scale={w}:{h}:flags=area")];
     if let Some(g) = grade {
-        let lanc = tor::kolor_lancuch(
-            &Value::Object(g.clone()),
-            &info.sdr,
-            w.min(h) as i64,
-            "k",
-            plugin_dir,
-        )
-        .map_err(|_| "zły grade koloru".to_owned())?;
+        let lanc = tor::kolor_lancuch(&Value::Object(g.clone()), &info.sdr, w.min(h) as i64, "k", plugin_dir)
+            .map_err(|_| "zły grade koloru".to_owned())?;
         if !lanc.is_empty() {
             czesci.push(lanc);
         }
@@ -260,7 +246,7 @@ fn klatka_rgb(
         ));
     }
     let mut px = Vec::with_capacity(w * h * 3);
-    for chunk in wynik.out[..potrzebne].chunks_exact(6) {
+    for chunk in wynik.out[..potrzebne].as_chunks::<6>().0 {
         let r = u16::from_le_bytes([chunk[0], chunk[1]]) as f32 / 65535.0f32;
         let g = u16::from_le_bytes([chunk[2], chunk[3]]) as f32 / 65535.0f32;
         let b = u16::from_le_bytes([chunk[4], chunk[5]]) as f32 / 65535.0f32;
@@ -286,15 +272,7 @@ fn klatki_info(
     let ffmpeg = proces::tools().ffmpeg.ok_or_else(brak_ffmpeg)?;
     let mut out = Vec::with_capacity(ts.len());
     for t in ts {
-        let px = klatka_rgb(
-            ffmpeg.as_os_str(),
-            &stan.plugin_dir,
-            src,
-            info,
-            *t,
-            (w, h),
-            grade,
-        )?;
+        let px = klatka_rgb(ffmpeg.as_os_str(), &stan.plugin_dir, src, info, *t, (w, h), grade)?;
         out.push(Klatka { w, h, px });
     }
     Ok(out)
@@ -317,11 +295,7 @@ fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, Stri
     let do_ = klip.get("do").and_then(Value::as_f64);
     let ts = chwile(&info, od, do_, KLATEK);
     let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let (tw, uw) = if z_twarzami {
-        twarze_z_uwaga(&fr)
-    } else {
-        (None, None)
-    };
+    let (tw, uw) = if z_twarzami { twarze_z_uwaga(&fr) } else { (None, None) };
     Ok((fr, tw, uw))
 }
 
@@ -528,16 +502,12 @@ fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
         return None;
     }
     let mut ok: Vec<f32> = Vec::new();
-    for px in pixele.chunks_exact(3) {
+    for px in pixele.as_chunks::<3>().0 {
         let (r, g, b) = (px[0], px[1], px[2]);
         let mx = r.max(g).max(b);
         let mn = r.min(g).min(b);
         let c = mx - mn;
-        let s = if mx > 0.0f32 {
-            c / mx.max(1e-6f32)
-        } else {
-            0.0f32
-        };
+        let s = if mx > 0.0f32 { c / mx.max(1e-6f32) } else { 0.0f32 };
         let cc = c.max(1e-6f32);
         let hh = if mx == r {
             ((g - b) / cc).rem_euclid(6.0f32)
@@ -568,7 +538,7 @@ fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> 
     let mut przepal = 0usize;
     let mut czern = 0usize;
     for f in frames {
-        for px in f.px.chunks_exact(3) {
+        for px in f.px.as_chunks::<3>().0 {
             let (r, g, b) = (px[0], px[1], px[2]);
             let y = y_of(r, g, b);
             ys.push(y);
@@ -626,7 +596,7 @@ fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> 
             let mut cb = Vec::with_capacity(n);
             let mut cr = Vec::with_capacity(n);
             let mut chroma_s = Vec::with_capacity(n);
-            for px in sp.chunks_exact(3) {
+            for px in sp.as_chunks::<3>().0 {
                 let (r, g, b) = (px[0], px[1], px[2]);
                 let y = y_of(r, g, b);
                 sy.push(y);
@@ -671,7 +641,7 @@ fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
     let n_i = n as i32;
     let skala = (n - 1) as f32;
     let mut out = Vec::with_capacity(frame.px.len());
-    for px in frame.px.chunks_exact(3) {
+    for px in frame.px.as_chunks::<3>().0 {
         let mut c = [px[0], px[1], px[2]];
         for v in &mut c {
             if *v < 0.0 {
@@ -686,24 +656,15 @@ fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
             (x[1] as i32).min(n_i - 2),
             (x[2] as i32).min(n_i - 2),
         ];
-        let f = [
-            x[0] - i[0] as f32,
-            x[1] - i[1] as f32,
-            x[2] - i[2] as f32,
-        ];
+        let f = [x[0] - i[0] as f32, x[1] - i[1] as f32, x[2] - i[2] as f32];
         let mut order = [0usize, 1, 2];
-        order.sort_by(|&a, &b| {
-            f[b].partial_cmp(&f[a])
-                .unwrap_or(Ordering::Equal)
-        });
+        order.sort_by(|&a, &b| f[b].partial_cmp(&f[a]).unwrap_or(Ordering::Equal));
         let fs = [f[order[0]], f[order[1]], f[order[2]]];
         let mut e1 = [0i32; 3];
         e1[order[0]] = 1;
         let mut e2 = e1;
         e2[order[1]] = 1;
-        let idx = |v: [i32; 3]| -> usize {
-            (v[2] as usize) * n * n + (v[1] as usize) * n + (v[0] as usize)
-        };
+        let idx = |v: [i32; 3]| -> usize { (v[2] as usize) * n * n + (v[1] as usize) * n + (v[0] as usize) };
         let c0 = tab[idx(i)];
         let c1 = tab[idx([i[0] + e1[0], i[1] + e1[1], i[2] + e1[2]])];
         let c2 = tab[idx([i[0] + e2[0], i[1] + e2[1], i[2] + e2[2]])];
@@ -724,28 +685,15 @@ fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
     }
 }
 
-fn po_frames(
-    frames: &[Klatka],
-    grade: &Value,
-    plugin_dir: &Path,
-) -> Result<Option<Vec<Klatka>>, String> {
-    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir)
-        .map_err(|_| "zły grade koloru".to_owned())?;
+fn po_frames(frames: &[Klatka], grade: &Value, plugin_dir: &Path) -> Result<Option<Vec<Klatka>>, String> {
+    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir).map_err(|_| "zły grade koloru".to_owned())?;
     Ok(lut.map(|lut| {
-        let tab: Vec<[f32; 3]> = lut
-            .iter()
-            .map(|&(r, g, b)| [r as f32, g as f32, b as f32])
-            .collect();
+        let tab: Vec<[f32; 3]> = lut.iter().map(|&(r, g, b)| [r as f32, g as f32, b as f32]).collect();
         frames.iter().map(|f| zastosuj_tab(&tab, f)).collect()
     }))
 }
 
-fn pomiar_po(
-    frames: &[Klatka],
-    grade: &Value,
-    twarze: Option<&Twarze>,
-    plugin_dir: &Path,
-) -> Result<Pomiar, String> {
+fn pomiar_po(frames: &[Klatka], grade: &Value, twarze: Option<&Twarze>, plugin_dir: &Path) -> Result<Pomiar, String> {
     let zm = po_frames(frames, grade, plugin_dir)?;
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
@@ -782,10 +730,7 @@ fn liczba_z_map(g: &Map<String, Value>, klucz: &str) -> f64 {
 fn kontrast(g: &Map<String, Value>, k: f64) -> Map<String, Value> {
     let sl = trojka_z_map(g, "swiatla", [1.0, 1.0, 1.0]);
     let of = trojka_z_map(g, "cienie", [0.0, 0.0, 0.0]);
-    let sw: Vec<Value> = sl
-        .iter()
-        .map(|s| f64_value(round_f64(k * s, 4)))
-        .collect();
+    let sw: Vec<Value> = sl.iter().map(|s| f64_value(round_f64(k * s, 4))).collect();
     let ci: Vec<Value> = of
         .iter()
         .map(|o| f64_value(round_f64(k * o + SZAROSC_18 * (1.0 - k), 4)))
@@ -808,7 +753,7 @@ fn balans_zysk(
     let mut ys = Vec::with_capacity(total);
     let mut chroma = Vec::with_capacity(total);
     for frame in f {
-        for px in frame.px.chunks_exact(3) {
+        for px in frame.px.as_chunks::<3>().0 {
             let (r, g, b) = (px[0], px[1], px[2]);
             ys.push(y_of(r, g, b));
             let (a, bv) = lab_ab(r, g, b);
@@ -821,7 +766,7 @@ fn balans_zysk(
     let mut ch2 = Vec::new();
     let mut idx = 0usize;
     for frame in f {
-        for px in frame.px.chunks_exact(3) {
+        for px in frame.px.as_chunks::<3>().0 {
             if mask.get(idx).copied().unwrap_or(false) {
                 ch0.push(px[0].powf(2.4f32));
                 ch1.push(px[1].powf(2.4f32));
@@ -846,9 +791,7 @@ fn balans_zysk(
     let mut out = [0.0f64; 3];
     for i in 0..3 {
         let v = 1.0f32 + (z[i] - 1.0f32) * sila_f;
-        let clamped = v
-            .min(1.0f32 + ZYSK_MAX as f32)
-            .max(1.0f32 - ZYSK_MAX as f32);
+        let clamped = v.min(1.0f32 + ZYSK_MAX as f32).max(1.0f32 - ZYSK_MAX as f32);
         out[i] = round_f64(clamped as f64, 4);
     }
     Ok(out)
@@ -921,12 +864,7 @@ impl AutoStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(
-            self.frames,
-            &Value::Object(nowy.clone()),
-            self.twarze,
-            self.plugin_dir,
-        )?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
         let skora_ok = match (&self.m.skora, &mn.skora) {
             (Some(a), Some(b)) => {
                 odleglosc(b.odcien, P_SKORA_ODCIEN.0, P_SKORA_ODCIEN.1)
@@ -998,12 +936,7 @@ fn auto(
                 let zm = round_f64(stary + ev, 2);
                 let mut zmiana = Map::new();
                 zmiana.insert("ekspozycja".to_owned(), f64_value(zm));
-                st.probuj(
-                    "ekspozycja",
-                    zmiana,
-                    Liczba::OdlegloscSkora(lo, hi),
-                    Lepiej::MaleRuchy,
-                )?;
+                st.probuj("ekspozycja", zmiana, Liczba::OdlegloscSkora(lo, hi), Lepiej::MaleRuchy)?;
             }
         }
     } else {
@@ -1037,18 +970,10 @@ fn auto(
         let (lo, hi) = P_TWARZ;
         let p = max_f64(SRODEK_MIN, (lo + 0.02).ln() / sk.ln());
         let stary = trojka_z_map(&st.g, "srodek", [1.0, 1.0, 1.0]);
-        let nowe: Vec<Value> = stary
-            .iter()
-            .map(|s| f64_value(round_f64(s * p, 4)))
-            .collect();
+        let nowe: Vec<Value> = stary.iter().map(|s| f64_value(round_f64(s * p, 4))).collect();
         let mut zmiana = Map::new();
         zmiana.insert("srodek".to_owned(), Value::Array(nowe));
-        st.probuj(
-            "srodek",
-            zmiana,
-            Liczba::OdlegloscSkora(lo, hi),
-            Lepiej::MaleRuchy,
-        )?;
+        st.probuj("srodek", zmiana, Liczba::OdlegloscSkora(lo, hi), Lepiej::MaleRuchy)?;
     }
 
     if st.m.dominanta > P_DOMINANTA && !noc {
@@ -1089,12 +1014,7 @@ fn auto(
     } else if st.m.nasycenie_p95 > P_KOLEC {
         let mut zmiana = Map::new();
         zmiana.insert("gestosc".to_owned(), Value::from(-10i64));
-        st.probuj(
-            "gestosc",
-            zmiana,
-            Liczba::NasycenieP95,
-            Lepiej::Kolc,
-        )?;
+        st.probuj("gestosc", zmiana, Liczba::NasycenieP95, Lepiej::Kolc)?;
     }
 
     Ok(WynikAuto {
@@ -1126,12 +1046,7 @@ impl DopasujStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(
-            self.frames,
-            &Value::Object(nowy.clone()),
-            self.twarze,
-            self.plugin_dir,
-        )?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
         let przed = liczba(&self.m);
         let po = liczba(&mn);
         let ok = po < przed - 1e-3 && mn.przepalenia <= self.m.przepalenia + 1.0;
@@ -1202,10 +1117,7 @@ fn dopasuj(
     if ref_val(&st.m) > 0.01 && ref_val(wzor) > 0.01 {
         let ev = max_f64(
             -EV_MAX,
-            min_f64(
-                EV_MAX,
-                sila * 2.4 * (ref_val(wzor) / ref_val(&st.m)).log2(),
-            ),
+            min_f64(EV_MAX, sila * 2.4 * (ref_val(wzor) / ref_val(&st.m)).log2()),
         );
         if ev.abs() >= 0.05 {
             let stary = liczba_z_map(&st.g, "ekspozycja");
@@ -1224,14 +1136,8 @@ fn dopasuj(
                 1.0 + ZYSK_MAX,
                 max_f64(1.0 - ZYSK_MAX, 1.0 + sila * (0.006 * db + 0.003 * da)),
             ),
-            min_f64(
-                1.0 + ZYSK_MAX,
-                max_f64(1.0 - ZYSK_MAX, 1.0 - sila * 0.006 * da),
-            ),
-            min_f64(
-                1.0 + ZYSK_MAX,
-                max_f64(1.0 - ZYSK_MAX, 1.0 - sila * (0.009 * db)),
-            ),
+            min_f64(1.0 + ZYSK_MAX, max_f64(1.0 - ZYSK_MAX, 1.0 - sila * 0.006 * da)),
+            min_f64(1.0 + ZYSK_MAX, max_f64(1.0 - ZYSK_MAX, 1.0 - sila * (0.009 * db))),
         ];
         let stary = trojka_z_map(&st.g, "balans", [1.0, 1.0, 1.0]);
         let nowe: Vec<Value> = stary
@@ -1248,10 +1154,7 @@ fn dopasuj(
     if st.m.kontrast > 0.05 && (wzor.kontrast - st.m.kontrast).abs() > 0.03 {
         let k = max_f64(
             1.0 - KONTRAST_MAX,
-            min_f64(
-                1.0 + KONTRAST_MAX,
-                (wzor.kontrast / st.m.kontrast).powf(sila),
-            ),
+            min_f64(1.0 + KONTRAST_MAX, (wzor.kontrast / st.m.kontrast).powf(sila)),
         );
         let zmiana = kontrast(&st.g, k);
         let wk = wzor.kontrast;
@@ -1296,7 +1199,7 @@ fn wzor_stat(frames: &[Klatka]) -> Result<WzorStat, String> {
     let mut lb = Vec::with_capacity(total);
     let mut chroma = Vec::with_capacity(total);
     for frame in frames {
-        for px in frame.px.chunks_exact(3) {
+        for px in frame.px.as_chunks::<3>().0 {
             let (r, g, b) = (px[0], px[1], px[2]);
             ys.push(y_of(r, g, b));
             let (a, bv) = lab_ab(r, g, b);
@@ -1366,29 +1269,17 @@ fn lab_na_rgb(l: f64, a: f64, b: f64) -> [f64; 3] {
         {
             let t = fx;
             let t3 = t * t * t;
-            (if t3 > 0.008856 {
-                t3
-            } else {
-                (t - 16.0 / 116.0) / 7.787
-            }) * 0.95047
+            (if t3 > 0.008856 { t3 } else { (t - 16.0 / 116.0) / 7.787 }) * 0.95047
         },
         {
             let t = fy;
             let t3 = t * t * t;
-            if t3 > 0.008856 {
-                t3
-            } else {
-                (t - 16.0 / 116.0) / 7.787
-            }
+            if t3 > 0.008856 { t3 } else { (t - 16.0 / 116.0) / 7.787 }
         },
         {
             let t = fz;
             let t3 = t * t * t;
-            (if t3 > 0.008856 {
-                t3
-            } else {
-                (t - 16.0 / 116.0) / 7.787
-            }) * 1.08883
+            (if t3 > 0.008856 { t3 } else { (t - 16.0 / 116.0) / 7.787 }) * 1.08883
         },
     ];
     let m = [
@@ -1412,11 +1303,7 @@ fn lab_na_rgb(l: f64, a: f64, b: f64) -> [f64; 3] {
     [f(lin[0]), f(lin[1]), f(lin[2])]
 }
 
-fn naucz_przepis(
-    wzor: &[Klatka],
-    zrodlo: Option<&[Klatka]>,
-    plugin_dir: &Path,
-) -> Result<Map<String, Value>, String> {
+fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<String, Value>, String> {
     let w = wzor_stat(wzor)?;
     let z = match zrodlo {
         Some(f) if !f.is_empty() => Some(wzor_stat(f)?),
@@ -1442,22 +1329,12 @@ fn naucz_przepis(
         let vals: Vec<Value> = if klucz == "cienie" {
             cel.iter()
                 .zip(zero.iter())
-                .map(|(c, n)| {
-                    f64_value(round_f64(
-                        max_f64(-0.03, min_f64(0.03, *c - *n)),
-                        4,
-                    ))
-                })
+                .map(|(c, n)| f64_value(round_f64(max_f64(-0.03, min_f64(0.03, *c - *n)), 4)))
                 .collect()
         } else {
             cel.iter()
                 .zip(zero.iter())
-                .map(|(c, n)| {
-                    f64_value(round_f64(
-                        max_f64(0.92, min_f64(1.08, *c / max_f64(*n, 1e-3))),
-                        4,
-                    ))
-                })
+                .map(|(c, n)| f64_value(round_f64(max_f64(0.92, min_f64(1.08, *c / max_f64(*n, 1e-3))), 4)))
                 .collect()
         };
         g.insert(klucz.to_owned(), Value::Array(vals));
@@ -1471,10 +1348,7 @@ fn naucz_przepis(
         for (&x, &y) in xs[1..6].iter().zip(ys[1..6].iter()) {
             if x > 0.03 && x < 0.97 {
                 let y2 = round_f64(x + max_f64(-0.15, min_f64(0.15, y - x)), 4);
-                pts.push(Value::Array(vec![
-                    f64_value(round_f64(x, 4)),
-                    f64_value(y2),
-                ]));
+                pts.push(Value::Array(vec![f64_value(round_f64(x, 4)), f64_value(y2)]));
             }
         }
         let ostatni = round_f64(max_f64(0.85, min_f64(1.0, 1.0 - (xs[6] - ys[6]))), 4);
@@ -1502,9 +1376,7 @@ fn naucz_przepis(
         g.insert("krzywe".to_owned(), Value::Object(kr));
         w.chroma / 22.0
     };
-    let gest = round_int((ratio - 1.0) * 60.0)
-        .unwrap_or(0)
-        .clamp(-30, 30);
+    let gest = round_int((ratio - 1.0) * 60.0).unwrap_or(0).clamp(-30, 30);
     g.insert("gestosc".to_owned(), Value::from(gest));
     g.insert("skora".to_owned(), f64_value(0.6));
     Ok(tor::kolor_norm(&Value::Object(g)).unwrap_or_default())
@@ -1523,16 +1395,12 @@ fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<(), String> {
     for p in pliki {
         let tekst = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
         let val = py::parsuj_json_tekst(&tekst).ok_or_else(|| "zły JSON looku".to_owned())?;
-        let rec = val
-            .as_object()
-            .ok_or_else(|| "look to nie obiekt".to_owned())?;
+        let rec = val.as_object().ok_or_else(|| "look to nie obiekt".to_owned())?;
         let mut g = Map::new();
         if let Some(grade) = rec.get("grade")
             && prawdziwa(grade)
         {
-            let gm = grade
-                .as_object()
-                .ok_or_else(|| "grade to nie obiekt".to_owned())?;
+            let gm = grade.as_object().ok_or_else(|| "grade to nie obiekt".to_owned())?;
             for (k, v) in gm {
                 if k != "look" && k != "wykonczenie" {
                     g.insert(k.clone(), v.clone());
@@ -1567,7 +1435,7 @@ fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<(), String> {
 }
 
 fn zaokragl_3(x: f64) -> f64 {
-    format!("{x:.3}").parse::<f64>().map_or(x, |v| v)
+    format!("{x:.3}").parse::<f64>().unwrap_or(x)
 }
 
 fn klip_zaokraglony(klip: &Value) -> Value {
@@ -1617,10 +1485,7 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
         let mut ujecia = Vec::new();
         if let Some(Value::Array(lista)) = zad.get("ujecia") {
             for u in lista {
-                let id = u
-                    .get("id")
-                    .cloned()
-                    .unwrap_or_else(|| Value::String(String::new()));
+                let id = u.get("id").cloned().unwrap_or_else(|| Value::String(String::new()));
                 let (fu, tu, _) = zmierz(stan, u, true)?;
                 let baza = match u.get("grade") {
                     Some(v) => tor::kolor_norm(v).unwrap_or_default(),
@@ -1640,11 +1505,7 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
     Ok(Value::Object(wynik))
 }
 
-pub(super) fn auto_klip(
-    stan: &Stan,
-    klip: &Value,
-    baza: &Map<String, Value>,
-) -> Result<Value, String> {
+pub(super) fn auto_klip(stan: &Stan, klip: &Value, baza: &Map<String, Value>) -> Result<Value, String> {
     let klip = klip_zaokraglony(klip);
     let (fr, tw, uw) = zmierz(stan, &klip, true)?;
     let w = auto(&fr, tw.as_ref(), baza, &stan.plugin_dir)?;
@@ -1668,25 +1529,14 @@ pub(super) fn auto_klip(
     Ok(Value::Object(out))
 }
 
-pub(super) fn naucz_klip(
-    stan: &Stan,
-    klip: &Value,
-    kat: &Path,
-    nazwa: &str,
-) -> Result<(), String> {
+pub(super) fn naucz_klip(stan: &Stan, klip: &Value, kat: &Path, nazwa: &str) -> Result<(), String> {
     let src = klip_src(klip)?;
     let info = info(stan, &src)?;
-    let od = klip
-        .get("od")
-        .and_then(Value::as_f64)
-        .map(zaokragl_3);
-    let do_ = klip
-        .get("do")
-        .and_then(Value::as_f64)
-        .map(zaokragl_3);
+    let od = klip.get("od").and_then(Value::as_f64).map(zaokragl_3);
+    let do_ = klip.get("do").and_then(Value::as_f64).map(zaokragl_3);
     let ts = chwile(&info, od, do_, KLATEK);
     let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let g = naucz_przepis(&fr, None, &stan.plugin_dir)?;
+    let g = naucz_przepis(&fr, None)?;
     let mut rec = Map::new();
     rec.insert(
         "do_czego".to_owned(),

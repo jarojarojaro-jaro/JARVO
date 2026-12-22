@@ -12,7 +12,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::edytor::{BladEdycji, MAX_DURATION, speech_path};
-use super::util::{fnum, float_py, py_round, py_round_int, str_py, tekst_sciezki};
+use super::util::{float_py, fnum, py_round, py_round_int, str_py, tekst_sciezki};
 
 pub const SILENCE_DB: i64 = -35;
 pub const SILENCE_MIN: f64 = 0.35;
@@ -37,15 +37,12 @@ const DUBEL_ODSTEP: f64 = 6.0;
 const W_SLOWIE: f64 = 0.01;
 
 static FILLER_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\A(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z")
-        .expect("wzorzec wtrąceń")
+    Regex::new(r"\A(y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").expect("wzorzec wtrąceń")
 });
 static NONWORD_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\W").expect("wzorzec \\W"));
-static KONIEC_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[.!?…](?:\n)?\z").expect("wzorzec końca zdania"));
-static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n)?\z"#).expect("wzorzec przecinka")
-});
+static KONIEC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n)?\z").expect("wzorzec końca zdania"));
+static PRZECINEK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n)?\z"#).expect("wzorzec przecinka"));
 static SILENCE_START_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").expect("wzorzec ciszy"));
 static SILENCE_END_RE: LazyLock<Regex> =
@@ -181,11 +178,7 @@ fn parse_words(words_val: &Value) -> Result<Vec<SlowoMowy>, BladEdycji> {
 }
 
 fn dociagnij(words: &[SlowoMowy], cisze: &[Vec<f64>]) -> Vec<SlowoMowy> {
-    let mut cs: Vec<(f64, f64)> = cisze
-        .iter()
-        .filter(|s| s.len() >= 2)
-        .map(|s| (s[0], s[1]))
-        .collect();
+    let mut cs: Vec<(f64, f64)> = cisze.iter().filter(|s| s.len() >= 2).map(|s| (s[0], s[1])).collect();
     cs.sort_by(|a, b| {
         a.0.partial_cmp(&b.0)
             .unwrap_or(std::cmp::Ordering::Equal)
@@ -273,11 +266,7 @@ fn zakres_slow(words: &[SlowoMowy], i: i64, j: i64, dur: f64) -> (f64, f64, bool
 fn zakres_ciszy(words: &[SlowoMowy], k: i64, dur: f64) -> (f64, f64) {
     let g = przerwa(words, k, dur);
     let zap = ZAPAS_MAX.min(ZAPAS_MIN.max(g / 4.0));
-    let od = if k >= 0 {
-        words[k as usize].end + zap
-    } else {
-        0.0
-    };
+    let od = if k >= 0 { words[k as usize].end + zap } else { 0.0 };
     let do_ = if k + 1 >= 0 && (k + 1) < words.len() as i64 {
         words[(k + 1) as usize].start - zap
     } else {
@@ -290,9 +279,7 @@ fn frazy(words: &[SlowoMowy]) -> Vec<Vec<usize>> {
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (i, w) in words.iter().enumerate() {
         let nowa = match out.last().and_then(|f| f.last()) {
-            Some(&last) => {
-                w.start - words[last].end >= FRAZA || koniec_zdania(&words[last].tekst)
-            }
+            Some(&last) => w.start - words[last].end >= FRAZA || koniec_zdania(&words[last].tekst),
             None => true,
         };
         if nowa {
@@ -328,18 +315,12 @@ fn zgodny_poczatek(a: &[String], b: &[String]) -> usize {
 }
 
 fn tresc(f: &[usize], words: &[SlowoMowy]) -> Vec<usize> {
-    f.iter()
-        .copied()
-        .filter(|i| !is_filler(&words[*i].tekst))
-        .collect()
+    f.iter().copied().filter(|i| !is_filler(&words[*i].tekst)).collect()
 }
 
 fn duble(words: &[SlowoMowy]) -> Vec<(usize, usize, usize, String)> {
     let fr_all = frazy(words);
-    let fr: Vec<Vec<usize>> = fr_all
-        .into_iter()
-        .filter(|f| !tresc(f, words).is_empty())
-        .collect();
+    let fr: Vec<Vec<usize>> = fr_all.into_iter().filter(|f| !tresc(f, words).is_empty()).collect();
     let mut out: Vec<(usize, usize, usize, String)> = Vec::new();
     for (k, f) in fr.iter().enumerate() {
         let idx = tresc(f, words);
@@ -349,19 +330,12 @@ fn duble(words: &[SlowoMowy]) -> Vec<(usize, usize, usize, String)> {
             && words[fr[k + 1][0]].start - words[*f.last().unwrap()].end <= DUBEL_ODSTEP
         {
             let nast_idx = tresc(&fr[k + 1], words);
-            let nast: Vec<String> = nast_idx
-                .iter()
-                .map(|i| slowo_norm(&words[*i].tekst))
-                .collect();
+            let nast: Vec<String> = nast_idx.iter().map(|i| slowo_norm(&words[*i].tekst)).collect();
             let m = zgodny_poczatek(&tok, &nast);
             if (m >= 2 && (2 * m >= tok.len() || m >= 3))
                 || (m == tok.len() && tok.len() == 1 && tok[0].chars().count() >= 4)
             {
-                let tekst = f
-                    .iter()
-                    .map(|i| words[*i].tekst.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" ");
+                let tekst = f.iter().map(|i| words[*i].tekst.as_str()).collect::<Vec<_>>().join(" ");
                 out.push((f[0], *f.last().unwrap(), fr[k + 1][0], tekst));
                 continue;
             }
@@ -439,10 +413,7 @@ fn wtracenie_w_nazwie(words: &[SlowoMowy], i: usize, j: usize) -> Option<String>
         k -= 1;
     }
     let mut k = j + 1;
-    while k < words.len()
-        && znak_nazwy(&words[k].tekst)
-        && words[k].start - words[k - 1].end < FRAZA
-    {
+    while k < words.len() && znak_nazwy(&words[k].tekst) && words[k].start - words[k - 1].end < FRAZA {
         n += 1;
         k += 1;
     }
@@ -452,14 +423,7 @@ fn wtracenie_w_nazwie(words: &[SlowoMowy], i: usize, j: usize) -> Option<String>
     Some("nie wycięte automatem, bo stoi bez pauzy wśród pojedynczych liter i liczebników (literowana nazwa, model albo skrót), a wycinasz je ręcznie tylko wtedy, gdy w nagraniu to naprawdę wtrącenie".to_owned())
 }
 
-fn decyzja(
-    words: &[SlowoMowy],
-    dur: f64,
-    rodzaj: &str,
-    i: usize,
-    j: usize,
-    powod: &str,
-) -> Map<String, Value> {
+fn decyzja(words: &[SlowoMowy], dur: f64, rodzaj: &str, i: usize, j: usize, powod: &str) -> Map<String, Value> {
     let (od, do_, ciasno) = zakres_slow(words, i as i64, j as i64, dur);
     let mut d = Map::new();
     d.insert("rodzaj".to_owned(), Value::String(rodzaj.to_owned()));
@@ -485,21 +449,13 @@ fn decyzja(
     if ciasno {
         d.insert(
             "uwaga".to_owned(),
-            Value::String(
-                "ciasno: słowa stykają się, krawędź na środku przerwy krótszej niż 60 ms".to_owned(),
-            ),
+            Value::String("ciasno: słowa stykają się, krawędź na środku przerwy krótszej niż 60 ms".to_owned()),
         );
     }
     d
 }
 
-fn plan_decyzji(
-    words: &[SlowoMowy],
-    dur: f64,
-    cisza: f64,
-    dubel: bool,
-    wypelniacze: bool,
-) -> Vec<Value> {
+fn plan_decyzji(words: &[SlowoMowy], dur: f64, cisza: f64, dubel: bool, wypelniacze: bool) -> Vec<Value> {
     let mut out: Vec<Map<String, Value>> = Vec::new();
     for k in -1..words.len() as i64 {
         let g = przerwa(words, k, dur);
@@ -513,7 +469,8 @@ fn plan_decyzji(
                 } else {
                     format!(
                         "między „{}” a „{}”",
-                        words[k as usize].tekst, words[(k + 1) as usize].tekst
+                        words[k as usize].tekst,
+                        words[(k + 1) as usize].tekst
                     )
                 };
                 let mut d = Map::new();
@@ -523,16 +480,10 @@ fn plan_decyzji(
                 d.insert("do".to_owned(), fnum(do_));
                 d.insert("sek".to_owned(), fnum(py_round(do_ - od, 3)));
                 d.insert("przerwa".to_owned(), fnum(py_round(g, 3)));
-                d.insert(
-                    "tekst".to_owned(),
-                    Value::String(format!("cisza {g:.2} s {gdzie}")),
-                );
+                d.insert("tekst".to_owned(), Value::String(format!("cisza {g:.2} s {gdzie}")));
                 d.insert(
                     "powod".to_owned(),
-                    Value::String(format!(
-                        "cisza {g:.2} s, zostaje oddech {:.2} s",
-                        g - (do_ - od)
-                    )),
+                    Value::String(format!("cisza {g:.2} s, zostaje oddech {:.2} s", g - (do_ - od))),
                 );
                 d.insert("aktywna".to_owned(), Value::Bool(true));
                 out.push(d);
@@ -571,7 +522,8 @@ fn plan_decyzji(
     out.sort_by(|a, b| {
         let od = |m: &Map<String, Value>| m.get("od").and_then(Value::as_f64).unwrap_or(0.0);
         let do_ = |m: &Map<String, Value>| m.get("do").and_then(Value::as_f64).unwrap_or(0.0);
-        od(a).partial_cmp(&od(b))
+        od(a)
+            .partial_cmp(&od(b))
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| do_(a).partial_cmp(&do_(b)).unwrap_or(std::cmp::Ordering::Equal))
     });
@@ -601,14 +553,7 @@ fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
     }
 }
 
-fn podzial_linii(
-    p: &[i64],
-    kp: &[f64],
-    i: usize,
-    j: usize,
-    max_chars: i64,
-    max_lines: i64,
-) -> Option<(usize, f64)> {
+fn podzial_linii(p: &[i64], kp: &[f64], i: usize, j: usize, max_chars: i64, max_lines: i64) -> Option<(usize, f64)> {
     if p[j] - p[i] + (j - i - 1) as i64 <= max_chars {
         return Some((0, 0.0));
     }
@@ -622,9 +567,7 @@ fn podzial_linii(
         if g > max_chars || d > max_chars {
             continue;
         }
-        let koszt = kp[k]
-            + 0.6 * (g - d).abs() as f64 / max_chars as f64
-            + 0.15 * if g > d { 1.0 } else { 0.0 };
+        let koszt = kp[k] + 0.6 * (g - d).abs() as f64 / max_chars as f64 + 0.15 * if g > d { 1.0 } else { 0.0 };
         if best.is_none_or(|(_, b)| koszt < b) {
             best = Some((k, koszt));
         }
@@ -643,11 +586,7 @@ pub fn lines_from_words(
     cps: f64,
     min_dur: f64,
 ) -> Vec<Value> {
-    let ws: Vec<SlowoMowy> = words
-        .iter()
-        .filter(|w| !is_filler(&w.tekst))
-        .cloned()
-        .collect();
+    let ws: Vec<SlowoMowy> = words.iter().filter(|w| !is_filler(&w.tekst)).cloned().collect();
     let n = ws.len();
     if n == 0 {
         return Vec::new();
@@ -669,9 +608,7 @@ pub fn lines_from_words(
             } else {
                 1.0
             };
-        wymuszony[k] = b.start - a.end > pauza
-            || a.podzial
-            || (ci < cuts.len() && cuts[ci] <= (b.start + b.end) / 2.0);
+        wymuszony[k] = b.start - a.end > pauza || a.podzial || (ci < cuts.len() && cuts[ci] <= (b.start + b.end) / 2.0);
     }
     let mut p: Vec<i64> = vec![0];
     for w in &ws {
@@ -709,11 +646,7 @@ pub fn lines_from_words(
                 podz = Some((0, 10.0));
             }
             let podz = podz.unwrap();
-            let koniec = if j < n {
-                ws[j].start
-            } else {
-                ws[j - 1].end + 1.0
-            };
+            let koniec = if j < n { ws[j].start } else { ws[j - 1].end + 1.0 };
             let czas = koniec.min(ws[i].start + max_dur) - ws[i].start;
             let mut koszt = bi.0
                 + 1.0
@@ -781,11 +714,7 @@ pub fn lines_from_words(
             cf.iter()
                 .rev()
                 .copied()
-                .find(|c| {
-                    *c >= wej[k].0
-                        && *c <= s
-                        && s_f.last().is_none_or(|prev| *prev < *c)
-                })
+                .find(|c| *c >= wej[k].0 && *c <= s && s_f.last().is_none_or(|prev| *prev < *c))
         } else {
             c
         };
@@ -793,7 +722,7 @@ pub fn lines_from_words(
     }
     let mut ramy: Vec<(i64, i64, f64)> = Vec::with_capacity(grupy.len());
     let mut prev_e: Option<i64> = None;
-    for (k, (i, j, linie)) in grupy.iter().enumerate() {
+    for (k, (_, j, linie)) in grupy.iter().enumerate() {
         let mut s = match prev_e {
             Some(pe) => s_f[k].max(pe + g),
             None => s_f[k],
@@ -878,9 +807,7 @@ pub fn lines_from_words(
                 let cel = s1 as f64 + (e2 - g - s1) as f64 * t1 / (t1 + t2);
                 let c1 = (cel.floor() as i64).clamp(lo, hi);
                 let c2 = (cel.ceil() as i64).clamp(lo, hi);
-                let koszt = |x: i64| {
-                    (t1 / (x - s1) as f64).max(t2 / (e2 - x - g) as f64)
-                };
+                let koszt = |x: i64| (t1 / (x - s1) as f64).max(t2 / (e2 - x - g) as f64);
                 if koszt(c2) < koszt(c1) { c2 } else { c1 }
             };
             let stare = (t1 / (e1 - s1) as f64).max(t2 / (e2 - s2) as f64);
@@ -913,10 +840,7 @@ pub fn lines_from_words(
         m.insert("words".to_owned(), Value::Array(slowa));
         m.insert(
             "mowa".to_owned(),
-            Value::Array(vec![
-                fnum(py_round(ws[*i].start, 3)),
-                fnum(py_round(ws[*j - 1].end, 3)),
-            ]),
+            Value::Array(vec![fnum(py_round(ws[*i].start, 3)), fnum(py_round(ws[*j - 1].end, 3))]),
         );
         out.push(Value::Object(m));
     }
@@ -946,13 +870,7 @@ pub fn speech_data(
         words_out = Value::Array(
             words
                 .iter()
-                .map(|w| {
-                    Value::Array(vec![
-                        fnum(w.start),
-                        fnum(w.end),
-                        Value::String(w.tekst.clone()),
-                    ])
-                })
+                .map(|w| Value::Array(vec![fnum(w.start), fnum(w.end), Value::String(w.tekst.clone())]))
                 .collect(),
         );
     } else {
@@ -1003,10 +921,7 @@ pub fn speech_data(
     );
     let plan = plan_decyzji(&words, dur, PLAN_CISZA, true, true);
     let mut out = Map::new();
-    out.insert(
-        "v".to_owned(),
-        Value::from(if cisze.is_some() { 2i64 } else { 1 }),
-    );
+    out.insert("v".to_owned(), Value::from(if cisze.is_some() { 2i64 } else { 1 }));
     out.insert("duration".to_owned(), duration.clone());
     out.insert("words".to_owned(), words_out);
     out.insert("silences".to_owned(), silences_out);
@@ -1052,13 +967,7 @@ pub fn to_srt(lines: &Value) -> String {
         let start = x.get("start").and_then(Value::as_f64).unwrap_or(0.0);
         let end = x.get("end").and_then(Value::as_f64).unwrap_or(0.0);
         let tekst = x.get("text").and_then(Value::as_str).unwrap_or("");
-        out.push_str(&format!(
-            "{}\n{} --> {}\n{}\n\n",
-            i + 1,
-            ts(start),
-            ts(end),
-            tekst
-        ));
+        out.push_str(&format!("{}\n{} --> {}\n{}\n\n", i + 1, ts(start), ts(end), tekst));
     }
     out
 }
@@ -1085,10 +994,7 @@ fn _w_slowie(segs: &[(f64, f64)], words: &[SlowoMowy], dur: f64) -> Vec<Value> {
                         m.insert("krawedz".to_owned(), fnum(e));
                         m.insert("strona".to_owned(), Value::String(strona.to_owned()));
                         m.insert("slowo".to_owned(), Value::String(w.tekst.clone()));
-                        m.insert(
-                            "zrodlo".to_owned(),
-                            Value::Array(vec![fnum(w.start), fnum(w.end)]),
-                        );
+                        m.insert("zrodlo".to_owned(), Value::Array(vec![fnum(w.start), fnum(w.end)]));
                         out.push(Value::Object(m));
                     }
                 }

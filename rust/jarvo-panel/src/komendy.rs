@@ -2023,20 +2023,16 @@ async fn tryb_z_danych(stan: &Stan, agent: &str, dane: &TrybDane) -> Value {
         && dost != LOKALNY
         && !dane.mial_provider
         && stan.lokalne.ustawienie().get("wlaczony").is_some_and(prawdziwa)
+        && let Some(st_d) = sprawdz_dostawce_cached(stan, agent, &dost).await
+        && matches!(st_d.get("dziala"), Some(Value::Bool(false)))
+        && let Some(zast) = stan.lokalne.model_lokalny("").await
+        && vstr(zast.get("provider")) == LOKALNY
     {
-        if let Some(st_d) = sprawdz_dostawce_cached(stan, agent, &dost).await {
-            if matches!(st_d.get("dziala"), Some(Value::Bool(false))) {
-                if let Some(zast) = stan.lokalne.model_lokalny("").await {
-                    if vstr(zast.get("provider")) == LOKALNY {
-                        let nowy = vstr(zast.get("model"));
-                        if !nowy.is_empty() {
-                            model = nowy;
-                        }
-                        dost = LOKALNY.to_owned();
-                    }
-                }
-            }
+        let nowy = vstr(zast.get("model"));
+        if !nowy.is_empty() {
+            model = nowy;
         }
+        dost = LOKALNY.to_owned();
     }
     stan.lokalne.tryb_dla(&model, &dost, &dane.wybor).await
 }
@@ -2291,13 +2287,7 @@ fn model_supports_fast_mode(model: &str) -> bool {
         || m.starts_with("grok-")
 }
 
-fn odswiez_model_info_w_tle(
-    stan: &Stan,
-    agent: &str,
-    model: &str,
-    provider: &str,
-    klucz_okna: KluczOkna,
-) {
+fn odswiez_model_info_w_tle(stan: &Stan, agent: &str, model: &str, provider: &str, klucz_okna: KluczOkna) {
     if model.is_empty() {
         return;
     }
@@ -2878,11 +2868,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
                     None
                 };
                 let o = opcje_czlonka(db, baza, wid, &agent)?;
-                Ok(SnapHermes {
-                    wybrany,
-                    tryb_dane,
-                    o,
-                })
+                Ok(SnapHermes { wybrany, tryb_dane, o })
             })
         } else {
             Ok(SnapHermes {
@@ -2920,14 +2906,7 @@ async fn licznik(stan: &Stan, k: &Kontekst) -> Map<String, Value> {
                 z_baza(
                     &home2,
                     |db, _k| -> Result<(Map<String, Value>, Map<String, Value>), BladAkcji> {
-                        Ok(zuzycie_hermes_sync(
-                            &home2,
-                            db,
-                            db.polaczenie(),
-                            &wid2,
-                            &agent2,
-                            lekki,
-                        )?)
+                        Ok(zuzycie_hermes_sync(&home2, db, db.polaczenie(), &wid2, &agent2, lekki)?)
                     },
                 )
             })
@@ -3701,10 +3680,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
             let adres = vstr(so.get("adres"));
             let nazwa_s = vstr(so.get("nazwa"));
             let port = int_or_zero(so.get("port"));
-            let opis = (
-                format!("Na tym komputerze · {nazwa_s}"),
-                "lokalny".to_owned(),
-            );
+            let opis = (format!("Na tym komputerze · {nazwa_s}"), "lokalny".to_owned());
             if ma_wiersz && adres.trim_end_matches('/') == podpiety {
                 opisy.insert(LOKALNY.to_owned(), opis);
                 continue;
@@ -3714,11 +3690,7 @@ async fn opcje(stan: &Stan, k: &Kontekst) -> Result<Map<String, Value>, Response
             let lista: Vec<String> = so
                 .get("modele")
                 .and_then(Value::as_array)
-                .map(|a| {
-                    a.iter()
-                        .filter_map(|v| v.as_str().map(str::to_owned))
-                        .collect()
-                })
+                .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect())
                 .unwrap_or_default();
             let okna = so.get("okna").and_then(Value::as_object);
             for mm in lista.into_iter().take(MODELE_NA_DOSTAWCE) {

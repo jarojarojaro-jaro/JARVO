@@ -360,6 +360,11 @@ fn bezpieczna_sciezka(stan: &Stan, raw: &str) -> Result<Option<PathBuf>, Blad> {
     sprawdz_plik(&stan.home, &stan.jarvo_dir, raw)
 }
 
+pub(crate) fn bezpieczny_plik(home: &Path, raw: &str) -> Option<PathBuf> {
+    let jarvo = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
+    sprawdz_plik(home, &jarvo, raw).ok().flatten()
+}
+
 pub(crate) fn sprawdz_plik(home: &Path, jarvo: &Path, raw: &str) -> Result<Option<PathBuf>, Blad> {
     let mut na_dysk = |r: &str| -> Result<PathBuf, Blad> {
         let os = hq_sciezki::na_dysk(OsStr::new(r), home.as_os_str());

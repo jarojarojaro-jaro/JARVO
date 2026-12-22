@@ -150,7 +150,10 @@ pub(super) fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Optio
         && let Some(rodzic2) = rodzic1.parent()
     {
         kandydaci.push(zlacz_wiele(
-            &zlacz_wiele(&system::pathlib(rodzic2.as_os_str()), &["profiles", "jarvo-wideo", "scripts"]),
+            &zlacz_wiele(
+                &system::pathlib(rodzic2.as_os_str()),
+                &["profiles", "jarvo-wideo", "scripts"],
+            ),
             &[nazwa],
         ));
     }
@@ -176,7 +179,10 @@ pub(super) fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Optio
 pub(super) fn earshot_dostepny() -> Result<bool, ()> {
     let domyslny = if let Some(root) = var_os_niepuste("JARVO_ROOT") {
         let rozwiniety = system::rozwin_dom(root.as_os_str()).map_err(|_| ())?;
-        zlacz_wiele(&system::pathlib(rozwiniety.as_os_str()), &["program", "narzedzia-floty"])
+        zlacz_wiele(
+            &system::pathlib(rozwiniety.as_os_str()),
+            &["program", "narzedzia-floty"],
+        )
     } else {
         let dom = system::dom().map_err(|_| ())?;
         zlacz_wiele(&dom, &[".cache", "jarvo-narzedzia"])
@@ -187,7 +193,10 @@ pub(super) fn earshot_dostepny() -> Result<bool, ()> {
     };
     let py = zlacz_wiele(
         &zlacz(&root, "venv-earshot"),
-        &[if cfg!(windows) { "Scripts" } else { "bin" }, if cfg!(windows) { "python.exe" } else { "python" }],
+        &[
+            if cfg!(windows) { "Scripts" } else { "bin" },
+            if cfg!(windows) { "python.exe" } else { "python" },
+        ],
     );
     Ok(py.is_file() && zlacz_wiele(&root, &["earshot", "earshot", "forge", "sfx.py"]).is_file())
 }

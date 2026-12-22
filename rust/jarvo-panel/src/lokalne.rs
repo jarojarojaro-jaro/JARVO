@@ -384,11 +384,7 @@ impl Lokalne {
 
     pub(crate) async fn rozmiary_podlaczonego(&self, odswiez: bool) -> Map<String, Value> {
         {
-            let cache = self
-                .stan
-                .rozmiary_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let cache = self.stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
             if !odswiez
                 && let Some((kiedy, mapa)) = cache.as_ref()
                 && kiedy.elapsed().as_secs_f64() < PAMIEC_S
@@ -420,11 +416,7 @@ impl Lokalne {
                 .unwrap_or_default()
         };
         {
-            let mut cache = self
-                .stan
-                .rozmiary_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut cache = self.stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
             *cache = Some((Instant::now(), wynik.clone()));
         }
         wynik
@@ -1299,15 +1291,13 @@ fn granica_myslnika(s: &str, start: usize, end: usize) -> bool {
 }
 
 pub(crate) fn parsuj_parametry_z_nazwy(tekst: &str) -> (Option<f64>, Option<f64>) {
-    static MOE_NAZWA: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*b[-_ ]+a(\d+(?:[.,]\d+)?)\s*b").expect("wzór MoE")
-    });
+    static MOE_NAZWA: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*b[-_ ]+a(\d+(?:[.,]\d+)?)\s*b").expect("wzór MoE"));
     static MOE_AKTYWNE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)a(\d+(?:[.,]\d+)?)\s*b").expect("wzór aktywnych"));
     static MOE_RAZY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(\d+)\s*x\s*(\d+(?:[.,]\d+)?)\s*b").expect("wzór 8x7B"));
-    static MYSLNIK_B: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)(\d+)-(\d+)\s*b").expect("wzór myślnika"));
+    static MYSLNIK_B: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)(\d+)-(\d+)\s*b").expect("wzór myślnika"));
     static ROZMIAR_B: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?i)(\d+(?:[.,]\d+)?)\s*b").expect("wzór rozmiaru B"));
     static ROZMIAR_M: LazyLock<Regex> =
@@ -1365,12 +1355,10 @@ pub(crate) fn parsuj_parametry_z_nazwy(tekst: &str) -> (Option<f64>, Option<f64>
             let m = c.get(0).expect("całe dopasowanie");
             granica_alnum(s, m.start(), m.end())
         })
+        && let Some(v) = caps.get(1).and_then(|m| liczba_mld(m.as_str()))
+        && v >= 50.0
     {
-        if let Some(v) = caps.get(1).and_then(|m| liczba_mld(m.as_str()))
-            && v >= 50.0
-        {
-            cal = Some(zaokr(v / 1000.0, 3));
-        }
+        cal = Some(zaokr(v / 1000.0, 3));
     }
     let Some(cal) = cal else {
         return (None, None);
@@ -1466,9 +1454,7 @@ fn int_z_map(m: &Map<String, Value>, klucz: &str) -> Option<i64> {
 }
 
 fn int_txt_cfg(txt: &Map<String, Value>, cfg: &Map<String, Value>, klucz: &str) -> i64 {
-    int_z_map(txt, klucz)
-        .or_else(|| int_z_map(cfg, klucz))
-        .unwrap_or(0)
+    int_z_map(txt, klucz).or_else(|| int_z_map(cfg, klucz)).unwrap_or(0)
 }
 
 #[derive(Default)]
@@ -1496,10 +1482,7 @@ fn parametry_z_configu_mlx(katalog: &Path) -> ParametryPliku {
     let Some(cfg) = cfg_val.as_object() else {
         return ParametryPliku::default();
     };
-    let txt = cfg
-        .get("text_config")
-        .and_then(Value::as_object)
-        .unwrap_or(cfg);
+    let txt = cfg.get("text_config").and_then(Value::as_object).unwrap_or(cfg);
     let mut out = ParametryPliku::default();
     for zrodlo in [txt, cfg] {
         let wybor = zrodlo
@@ -1718,9 +1701,7 @@ impl<R: Read + Seek> CzytnikGguf<R> {
             }
             10 => {
                 let v = self.u64()?;
-                Ok(i64::try_from(v)
-                    .map(WartoscGguf::Int)
-                    .unwrap_or(WartoscGguf::Inne))
+                Ok(i64::try_from(v).map(WartoscGguf::Int).unwrap_or(WartoscGguf::Inne))
             }
             11 => Ok(WartoscGguf::Int(self.i64()?)),
             12 => {
@@ -1745,8 +1726,8 @@ fn wielkosc_skalara(typ: u32) -> Option<u64> {
     match typ {
         0 | 1 | 7 => Some(1),
         2 | 3 => Some(2),
-        4 | 5 | 6 => Some(4),
-        10 | 11 | 12 => Some(8),
+        4..=6 => Some(4),
+        10..=12 => Some(8),
         _ => None,
     }
 }
@@ -1769,16 +1750,13 @@ fn metadane_gguf(sciezka: &Path) -> GgufMeta {
         let _tensory = r.u64()?;
         let ile = r.u64()?;
         let mut wynik = GgufMeta::default();
-        static ARCH_RE: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"\A[\w.-]{1,40}\z").expect("wzór architektury"));
+        static ARCH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[\w.-]{1,40}\z").expect("wzór architektury"));
         for _ in 0..ile.min(10_000) {
             let klucz = r.napis()?;
             let typ = r.u32()?;
             let w = r.wartosc(typ, 0)?;
             match (&klucz, &w) {
-                (k, WartoscGguf::Str(s))
-                    if k.as_str() == "general.architecture" && ARCH_RE.is_match(s) =>
-                {
+                (k, WartoscGguf::Str(s)) if k.as_str() == "general.architecture" && ARCH_RE.is_match(s) => {
                     wynik.architektura = Some(s.to_owned());
                 }
                 (k, WartoscGguf::Str(s)) if k.as_str() == "general.size_label" => {
@@ -1789,23 +1767,15 @@ fn metadane_gguf(sciezka: &Path) -> GgufMeta {
                 }
                 _ => {}
             }
-            let pole = GGUF_POLA.iter().find_map(|(k, pole)| {
-                if klucz_w_polu(&klucz, *k) {
-                    Some(*pole)
-                } else {
-                    None
-                }
-            });
+            let pole = GGUF_POLA
+                .iter()
+                .find_map(|(k, pole)| if klucz_w_polu(&klucz, k) { Some(*pole) } else { None });
             let Some(pole) = pole else {
                 continue;
             };
             let wartosc = match w {
                 WartoscGguf::Int(v) if v > 0 => Some(v),
-                WartoscGguf::Lista(lista) => lista
-                    .into_iter()
-                    .flatten()
-                    .filter(|v| *v > 0)
-                    .max(),
+                WartoscGguf::Lista(lista) => lista.into_iter().flatten().filter(|v| *v > 0).max(),
                 _ => None,
             };
             if let Some(v) = wartosc {
@@ -1818,9 +1788,7 @@ fn metadane_gguf(sciezka: &Path) -> GgufMeta {
 }
 
 fn klucz_w_polu(klucz: &str, pole: &str) -> bool {
-    !klucz.starts_with("tokenizer.")
-        && !klucz.starts_with("general.")
-        && klucz.ends_with(&format!(".{pole}"))
+    !klucz.starts_with("tokenizer.") && !klucz.starts_with("general.") && klucz.ends_with(&format!(".{pole}"))
 }
 
 fn parametry_z_gguf(sciezka: &Path) -> ParametryPliku {
@@ -1895,7 +1863,7 @@ fn fmt_okno(n: i64, pl: bool) -> String {
     let s = n.abs().to_string();
     let mut out = String::new();
     for (i, c) in s.chars().enumerate() {
-        if i > 0 && (s.len() - i) % 3 == 0 {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
             out.push(if pl { ' ' } else { ',' });
         }
         out.push(c);
@@ -1910,17 +1878,9 @@ fn etykieta_rozmiaru(param: Option<f64>, akt: Option<f64>, szacunek: bool, pl: b
     let mut baza = if let Some(a) = akt {
         if a < p - 0.05 {
             if pl {
-                format!(
-                    "model {}, {} aktywnych",
-                    fmt_mld(p, true),
-                    fmt_mld(a, true)
-                )
+                format!("model {}, {} aktywnych", fmt_mld(p, true), fmt_mld(a, true))
             } else {
-                format!(
-                    "{} model, {} active",
-                    fmt_mld(p, false),
-                    fmt_mld(a, false)
-                )
+                format!("{} model, {} active", fmt_mld(p, false), fmt_mld(a, false))
             }
         } else if pl {
             format!("model {}", fmt_mld(p, true))
@@ -1967,12 +1927,7 @@ fn prefill_z_info(v: Option<&Value>) -> Option<f64> {
     if x == 0.0 { None } else { Some(x) }
 }
 
-fn tryb_dla_z_info(
-    model: &str,
-    dostawca: &str,
-    wybor: &str,
-    info: Option<&Map<String, Value>>,
-) -> Value {
+fn tryb_dla_z_info(model: &str, dostawca: &str, wybor: &str, info: Option<&Map<String, Value>>) -> Value {
     let dost_raw = system::py_strip(dostawca).to_lowercase();
     let dost = dost_raw.strip_prefix("custom:").unwrap_or(dost_raw.as_str());
     let mut wyb = system::py_strip(wybor).to_lowercase();
@@ -1992,12 +1947,8 @@ fn tryb_dla_z_info(
         }
     }
     let szac = inf.get("szacunek").is_some_and(prawdziwa);
-    let okno_ur = inf
-        .get("okno_uruchomione")
-        .and_then(|v| int_dodatni_json(Some(v)));
-    let okno_tr = inf
-        .get("okno_treningowe")
-        .and_then(|v| int_dodatni_json(Some(v)));
+    let okno_ur = inf.get("okno_uruchomione").and_then(|v| int_dodatni_json(Some(v)));
+    let okno_tr = inf.get("okno_treningowe").and_then(|v| int_dodatni_json(Some(v)));
     let okno = okno_ur.or(okno_tr);
     let efektywne = akt.or(param);
     let prefill = prefill_z_info(inf.get("prefill_ts"));
@@ -2005,12 +1956,7 @@ fn tryb_dla_z_info(
     let rozm_en = etykieta_rozmiaru(param, akt, szac, false);
     let mut nieznany = false;
     let (auto_tryb, auto_kod, auto_pl, auto_en) = if dost != DOSTAWCA {
-        (
-            "pelny",
-            "chmura",
-            "Pełny Jarvo".to_owned(),
-            "Full Jarvo".to_owned(),
-        )
+        ("pelny", "chmura", "Pełny Jarvo".to_owned(), "Full Jarvo".to_owned())
     } else if okno_ur.is_some_and(|o| o < PROG_OKNA_LEKKI)
         || (okno_ur.is_none() && okno_tr.is_some_and(|o| o < PROG_OKNA_LEKKI))
     {
@@ -2023,14 +1969,8 @@ fn tryb_dla_z_info(
         (
             "lekki",
             kod,
-            format!(
-                "Tryb lekki: okno {} tokenów (poniżej 64 000)",
-                fmt_okno(o, true)
-            ),
-            format!(
-                "Light mode: window {} tokens (below 64,000)",
-                fmt_okno(o, false)
-            ),
+            format!("Tryb lekki: okno {} tokenów (poniżej 64 000)", fmt_okno(o, true)),
+            format!("Light mode: window {} tokens (below 64,000)", fmt_okno(o, false)),
         )
     } else if prefill.is_some_and(|p| p >= PROG_PREFILL_PELNY) {
         let p = prefill.unwrap_or(0.0);
@@ -2155,10 +2095,7 @@ fn tryb_dla_z_info(
         "aktywne_mld".to_owned(),
         akt.or(param).map(Value::from).unwrap_or(Value::Null),
     );
-    out.insert(
-        "okno".to_owned(),
-        okno.map(Value::from).unwrap_or(Value::Null),
-    );
+    out.insert("okno".to_owned(), okno.map(Value::from).unwrap_or(Value::Null));
     out.insert(
         "okno_uruchomione".to_owned(),
         okno_ur.map(Value::from).unwrap_or(Value::Null),
@@ -2170,10 +2107,7 @@ fn tryb_dla_z_info(
     out.insert("szacunek".to_owned(), Value::Bool(szac));
     out.insert("nieznany_rozmiar".to_owned(), Value::Bool(nieznany));
     out.insert("zrodlo_rozmiaru".to_owned(), Value::String(zrodlo_rozmiaru));
-    out.insert(
-        "prefill_ts".to_owned(),
-        prefill.map(Value::from).unwrap_or(Value::Null),
-    );
+    out.insert("prefill_ts".to_owned(), prefill.map(Value::from).unwrap_or(Value::Null));
     out.insert("lokalny".to_owned(), Value::Bool(dost == DOSTAWCA));
     Value::Object(out)
 }
@@ -2186,10 +2120,7 @@ fn sciezka_modelu_ze_stanu(m: &Map<String, Value>) -> String {
         && argv.len() >= 2
     {
         for flaga in ["--model", "-m"] {
-            if let Some(pos) = argv[..argv.len() - 1]
-                .iter()
-                .position(|x| x.as_str() == Some(flaga))
-            {
+            if let Some(pos) = argv[..argv.len() - 1].iter().position(|x| x.as_str() == Some(flaga)) {
                 return tekst_pythona(&argv[pos + 1]);
             }
         }
@@ -2271,9 +2202,7 @@ async fn modele_raw(
 fn przetworz_rozmiary(dane: &[Value], stan_uslugi: &Value) -> Map<String, Value> {
     let stan_obiekt = stan_uslugi.as_object();
     let ma_stan = stan_obiekt.is_some_and(|m| !m.is_empty());
-    let sciezka_stanu = stan_obiekt
-        .map(sciezka_modelu_ze_stanu)
-        .unwrap_or_default();
+    let sciezka_stanu = stan_obiekt.map(sciezka_modelu_ze_stanu).unwrap_or_default();
     let alias_stanu = stan_obiekt.map(alias_ze_stanu).unwrap_or_default();
     let okno_stanu = stan_obiekt
         .and_then(|m| m.get("kontekst"))
@@ -2299,10 +2228,8 @@ fn przetworz_rozmiary(dane: &[Value], stan_uslugi: &Value) -> Map<String, Value>
             .or_else(|| int_dodatni_json(obiekt.get("context_window")))
             .or_else(|| int_dodatni_json(meta.get("n_ctx")));
         let mut okno_tr = int_dodatni_json(meta.get("n_ctx_train"));
-        let pasuje_stan = ma_stan
-            && (mid == &alias_stanu
-                || mid == &sciezka_stanu
-                || (ile == 1 && !sciezka_stanu.is_empty()));
+        let pasuje_stan =
+            ma_stan && (mid == &alias_stanu || mid == &sciezka_stanu || (ile == 1 && !sciezka_stanu.is_empty()));
         if okno_ur.is_none() && pasuje_stan && okno_stanu.is_some() {
             okno_ur = okno_stanu;
         }
@@ -2370,10 +2297,7 @@ fn przetworz_rozmiary(dane: &[Value], stan_uslugi: &Value) -> Map<String, Value>
             naz_akt = a;
         }
         if naz_cal.is_none() && pasuje_stan && !sciezka_stanu.is_empty() {
-            let nazwa = sciezka_stanu
-                .rsplit(['/', '\\'])
-                .next()
-                .unwrap_or("");
+            let nazwa = sciezka_stanu.rsplit(['/', '\\']).next().unwrap_or("");
             let (c, a) = parsuj_parametry_z_nazwy(nazwa);
             naz_cal = c;
             naz_akt = a;
@@ -2383,12 +2307,7 @@ fn przetworz_rozmiary(dane: &[Value], stan_uslugi: &Value) -> Map<String, Value>
             akt = naz_akt;
             zrodlo = "szacunek".to_owned();
             szacunek = true;
-        } else if param.is_some()
-            && akt == param
-            && naz_akt.is_some()
-            && naz_cal.is_some()
-            && naz_akt < naz_cal
-        {
+        } else if param.is_some() && akt == param && naz_akt.is_some() && naz_cal.is_some() && naz_akt < naz_cal {
             akt = naz_akt;
         }
         let mut wpis = Map::new();

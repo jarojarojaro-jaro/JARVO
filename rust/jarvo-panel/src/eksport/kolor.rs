@@ -29,8 +29,7 @@ const WINIETA_Y0: f64 = 0.42;
 const WINIETA_MASKA: i64 = 128;
 const POSWIATA_SKALA: i64 = 4;
 
-static HEX_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A#[0-9A-Fa-f]{6}(?:\n)?\z").expect("wzorzec HEX"));
+static HEX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9A-Fa-f]{6}(?:\n)?\z").expect("wzorzec HEX"));
 
 pub fn hex_match(s: &str) -> bool {
     HEX_RE.is_match(s)
@@ -53,11 +52,7 @@ fn styl(look: &str) -> Option<&'static [(&'static str, StVal)]> {
             ("temperature", SI(30)),
             ("krzywa", SF(0.6)),
         ]),
-        "chlodny" => Some(&[
-            ("contrast", SI(6)),
-            ("saturation", SI(-4)),
-            ("temperature", SI(-28)),
-        ]),
+        "chlodny" => Some(&[("contrast", SI(6)), ("saturation", SI(-4)), ("temperature", SI(-28))]),
         "kinowy" => Some(&[
             ("contrast", SI(14)),
             ("saturation", SI(-16)),
@@ -66,11 +61,7 @@ fn styl(look: &str) -> Option<&'static [(&'static str, StVal)]> {
         ]),
         "zywy" => Some(&[("contrast", SI(10)), ("saturation", SI(30))]),
         "czb" => Some(&[("contrast", SI(18)), ("saturation", SI(-100)), ("krzywa", SF(0.6))]),
-        "wyblakly" => Some(&[
-            ("contrast", SI(-18)),
-            ("saturation", SI(-24)),
-            ("lift", SF(0.07)),
-        ]),
+        "wyblakly" => Some(&[("contrast", SI(-18)), ("saturation", SI(-24)), ("lift", SF(0.07))]),
         _ => None,
     }
 }
@@ -131,7 +122,7 @@ fn kolor_domyslne_map(look: &str) -> Map<String, Value> {
     let mut out = Map::new();
     if let Some(st) = styl(look) {
         for (k, v) in st {
-            if KOLOR_SUWAKI.contains(&k) {
+            if KOLOR_SUWAKI.contains(k) {
                 out.insert((*k).to_owned(), st_val(*v));
             }
         }
@@ -205,10 +196,7 @@ pub fn kolor_norm(raw: &Value) -> Option<Value> {
         if let Some(t) = raw.get(k).and_then(Value::as_array)
             && t.len() == 3
         {
-            let v: Vec<f64> = t
-                .iter()
-                .map(|x| py_round(num_val(Some(x), lo, hi, n), 4))
-                .collect();
+            let v: Vec<f64> = t.iter().map(|x| py_round(num_val(Some(x), lo, hi, n), 4)).collect();
             if v.iter().any(|x| *x != n) {
                 out.insert(k.to_owned(), Value::Array(v.into_iter().map(fnum).collect()));
             }
@@ -455,17 +443,12 @@ fn kolor_looki_katalogi() -> Vec<PathBuf> {
             }
         }
     }
-    if let Ok(home) = std::env::var_os("HERMES_HOME") {
+    if let Some(home) = std::env::var_os("HERMES_HOME") {
         let home = PathBuf::from(home);
         out.push(home.join("profiles").join("jarvo-wideo").join("scripts").join("looki"));
-        out.push(
-            home.join("plugins")
-                .join("jarvo-hq")
-                .join("dashboard")
-                .join("looki"),
-        );
+        out.push(home.join("plugins").join("jarvo-hq").join("dashboard").join("looki"));
     }
-    if let Ok(repo) = std::env::var_os("JARVO_REPO") {
+    if let Some(repo) = std::env::var_os("JARVO_REPO") {
         out.push(
             PathBuf::from(repo)
                 .join("profiles")
@@ -546,13 +529,16 @@ fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Vec<(f64, f64, f64)>), Stri
             }
             n = parts[1].parse().unwrap_or(0);
         } else if !s.is_empty()
-            && (s.chars().next().is_some_and(|c| c.is_ascii_digit())
-                || s.starts_with('-')
-                || s.starts_with('.'))
+            && (s.chars().next().is_some_and(|c| c.is_ascii_digit()) || s.starts_with('-') || s.starts_with('.'))
         {
             let parts: Vec<&str> = s.split_whitespace().collect();
             if parts.len() < 3 {
-                return Err(format!("{}: zły plik .cube ({} wierszy, rozmiar {})", path.display(), lut.len(), n));
+                return Err(format!(
+                    "{}: zły plik .cube ({} wierszy, rozmiar {})",
+                    path.display(),
+                    lut.len(),
+                    n
+                ));
             }
             let r = parts[0].parse::<f64>().map_err(|e| e.to_string())?;
             let g = parts[1].parse::<f64>().map_err(|e| e.to_string())?;
@@ -721,10 +707,7 @@ fn kolor_punkt(k: &Map<String, Value>) -> Option<FunkcjaKoloru> {
         .and_then(|m| m.get("nazwa"))
         .and_then(Value::as_str)
         .and_then(kolor_look_fn);
-    let sila = lk
-        .and_then(|m| m.get("sila"))
-        .and_then(Value::as_f64)
-        .unwrap_or(0.0);
+    let sila = lk.and_then(|m| m.get("sila")).and_then(Value::as_f64).unwrap_or(0.0);
     let skora = k.get("skora").and_then(Value::as_f64).unwrap_or(0.6);
     let tworcze = cdl || kr || !odc.is_empty() || gest != 1.0 || vib != 0.0 || look.is_some();
     if !(log || lin || stare.is_some() || tworcze) {
@@ -884,9 +867,7 @@ pub fn kolor_lut(raw: &Value, n: usize) -> Option<Vec<(f64, f64, f64)>> {
 }
 
 pub fn kolor_cube_tekst(lut: &[(f64, f64, f64)], n: usize, tytul: &str) -> String {
-    let mut out = format!(
-        "TITLE \"{tytul}\"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n"
-    );
+    let mut out = format!("TITLE \"{tytul}\"\nLUT_3D_SIZE {n}\nDOMAIN_MIN 0 0 0\nDOMAIN_MAX 1 1 1\n");
     for (r, g, b) in lut {
         out.push_str(&format!("{r:.6} {g:.6} {b:.6}\n"));
     }
@@ -1018,7 +999,6 @@ pub fn kolor_wejscie(raw: &Value, sdr: &str) -> String {
     }
 }
 
-
 pub fn kolor_wykonczenie(wyk: Option<&Value>, etykieta: &str, bok: i64) -> String {
     let pusta = Map::new();
     let w = wyk.and_then(Value::as_object).unwrap_or(&pusta);
@@ -1029,10 +1009,7 @@ pub fn kolor_wykonczenie(wyk: Option<&Value>, etykieta: &str, bok: i64) -> Strin
     if ostrosc > 0.0 {
         out.push(format!("cas=strength={}", f_liczba(0.6 * ostrosc)));
     } else if ostrosc < 0.0 {
-        out.push(format!(
-            "gblur=sigma={}",
-            f_liczba(-ostrosc * bok as f64 / 540.0)
-        ));
+        out.push(format!("gblur=sigma={}", f_liczba(-ostrosc * bok as f64 / 540.0)));
     }
     let winieta = liczba("winieta");
     if winieta != 0.0 {
@@ -1115,12 +1092,7 @@ pub fn kolor_filter(raw: &Value, etykieta: &str, bok: i64) -> Result<String, Str
     Ok(czesci.join(","))
 }
 
-pub fn kolor_lancuch(
-    raw: Option<&Value>,
-    sdr: &str,
-    bok: i64,
-    etykieta: &str,
-) -> Result<String, String> {
+pub fn kolor_lancuch(raw: Option<&Value>, sdr: &str, bok: i64, etykieta: &str) -> Result<String, String> {
     let pusty = Value::Null;
     let raw = raw.unwrap_or(&pusty);
     let mut hd = kolor_wejscie(raw, sdr);

@@ -64,9 +64,7 @@ pub fn uruchom(
     let stdout = dziecko.stdout.take();
     let stderr = dziecko.stderr.take();
     let uchwyt = Arc::new(Mutex::new(Some(dziecko)));
-    let proces = Arc::new(Proces {
-        child: uchwyt.clone(),
-    });
+    let proces = Arc::new(Proces { child: uchwyt.clone() });
     if let Some(f) = przy_starcie {
         f(proces);
     }
@@ -104,10 +102,7 @@ pub fn uruchom(
     let status = loop {
         let wynik = {
             let mut g = uchwyt.lock().unwrap_or_else(|e| e.into_inner());
-            match g.as_mut() {
-                Some(c) => Some(c.try_wait()),
-                None => None,
-            }
+            g.as_mut().map(|c| c.try_wait())
         };
         match wynik {
             Some(Ok(Some(st))) => {
