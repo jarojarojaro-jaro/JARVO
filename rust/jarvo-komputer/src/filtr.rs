@@ -744,7 +744,7 @@ pub fn zapytaj_przez_proxy(
     }
     let mut dane: Vec<u8> = Vec::new();
     let mut bufor = [0u8; 4096];
-    while !dane.windows(2).any(|w| w == b"\r\n") && dane.len() < 4096 {
+    while !dane.windows(2).any(|w| w == b"\r\n".as_slice()) && dane.len() < 4096 {
         let mut czytelnik = &s;
         match czytelnik.read(&mut bufor) {
             Ok(0) => break,
