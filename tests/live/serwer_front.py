@@ -370,9 +370,12 @@ def _znajdz_chrome(root: Path | None) -> str:
 def _znajdz_ffmpeg(root: Path) -> str:
     if os.environ.get("OBCHOD_FFMPEG") and Path(os.environ["OBCHOD_FFMPEG"]).is_file():
         return os.environ["OBCHOD_FFMPEG"]
-    for p in (root / "narzedzia").glob("**/ffmpeg"):
-        if p.is_file() and os.access(p, os.X_OK):
-            return str(p)
+    for baza in (root / "program" / "narzedzia", root / "narzedzia"):
+        if not baza.is_dir():
+            continue
+        for p in baza.glob("**/ffmpeg*"):
+            if p.is_file() and p.name in ("ffmpeg", "ffmpeg.exe") and os.access(p, os.X_OK):
+                return str(p)
     p = shutil.which("ffmpeg")
     if p:
         return p
