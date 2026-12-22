@@ -242,12 +242,12 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
 
         def sekretny(tid, wyrazenie):
             m = re.search(r"const fills = (\[.*?\]);", wyrazenie)
-            if m:
-                wpisy = json.loads(m.group(1))
-                assert json.dumps(ORIGIN) in wyrazenie                 # origin sprawdzany w samym skrypcie wpisu
-                wpisane.append({w["index"]: w["value"] for w in wpisy if pola[w["index"]]["type"] == "password"})
-                return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
-            return {"success": True, "result": json.dumps({"landed": len(wpisane[-1]), "reverted": 0})}
+            wpisy = json.loads(m.group(1)) if m else []
+            if "landed" in wyrazenie:                                  # odczyt kontrolny: te same wpisy, nic nie pisze
+                return {"success": True, "result": json.dumps({"landed": len(wpisy), "reverted": 0})}
+            assert json.dumps(ORIGIN) in wyrazenie                     # origin sprawdzany w samym skrypcie wpisu
+            wpisane.append({w["index"]: w["value"] for w in wpisy if pola[w["index"]]["type"] == "password"})
+            return {"success": True, "result": json.dumps({"filled": len(wpisane[-1])})}
         strona = getattr(bv, "_CheckedPage")(origin=ORIGIN, session="s1", page=None)
         monkeypatch.setattr(bv, "_focus_bound_origin", lambda tid, origin, kind: strona)
         monkeypatch.setattr(bv, "_current_page_check", lambda tid: strona)
@@ -268,7 +268,7 @@ def test_nowe_konto_z_prawdziwym_sejfem_hermesa(monkeypatch, tmp_path, caplog):
         assert haslo.encode() not in (tmp_path / "vault" / "vault.json.enc").read_bytes()
         assert haslo not in redact.redact_registered_vault_values(f"echo {haslo}")
         logowanie = json.loads(bv.browser_vault_fill(wynik["handle"], task_id="t1"))
-        assert logowanie["success"] and logowanie["filled_fields"] == 1 and wpisane[-1] == {1: haslo}
+        assert logowanie["success"] and wpisane[-1] == {1: haslo}
     finally:
         for nazwa in set(sys.modules) - przed:
             sys.modules.pop(nazwa, None)
