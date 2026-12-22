@@ -850,3 +850,1070 @@ pub fn rozbierz(tekst: &str) -> Result<(Vec<Polecenie>, bool), String> {
     };
     r.uruchom()
 }
+
+// ------------------------------------------------------------------------------------------------ liczby w klamrach
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct DuzaLiczba {
+    neg: bool,
+    cyfry: Vec<u8>,
+}
+
+impl DuzaLiczba {
+    fn zero() -> Self {
+        Self {
+            neg: false,
+            cyfry: Vec::new(),
+        }
+    }
+
+    fn z_cyfr(neg: bool, cyfry: Vec<u8>) -> Self {
+        let start = cyfry.iter().position(|&d| d != 0).unwrap_or(cyfry.len());
+        let cyfry = cyfry[start..].to_vec();
+        if cyfry.is_empty() {
+            Self::zero()
+        } else {
+            Self { neg, cyfry }
+        }
+    }
+
+    fn is_zero(&self) -> bool {
+        self.cyfry.is_empty()
+    }
+
+    fn abs_value(&self) -> Self {
+        Self {
+            neg: false,
+            cyfry: self.cyfry.clone(),
+        }
+    }
+
+    fn cmp_abs(&self, other: &Self) -> Ordering {
+        if self.cyfry.len() != other.cyfry.len() {
+            return self.cyfry.len().cmp(&other.cyfry.len());
+        }
+        self.cyfry.cmp(&other.cyfry)
+    }
+
+    fn cmp(&self, other: &Self) -> Ordering {
+        if self.is_zero() && other.is_zero() {
+            return Ordering::Equal;
+        }
+        if self.neg != other.neg {
+            return if self.neg {
+                Ordering::Less
+            } else {
+                Ordering::Greater
+            };
+        }
+        let c = self.cmp_abs(other);
+        if self.neg { c.reverse() } else { c }
+    }
+
+    fn add_abs(a: &[u8], b: &[u8]) -> Vec<u8> {
+        let mut wynik = Vec::new();
+        let mut ia = a.len() as isize - 1;
+        let mut ib = b.len() as isize - 1;
+        let mut carry = 0u8;
+        while ia >= 0 || ib >= 0 || carry > 0 {
+            let mut suma = carry;
+            if ia >= 0 {
+                suma += a[ia as usize];
+                ia -= 1;
+            }
+            if ib >= 0 {
+                suma += b[ib as usize];
+                ib -= 1;
+            }
+            wynik.push(suma % 10);
+            carry = suma / 10;
+        }
+        wynik.reverse();
+        wynik
+    }
+
+    fn sub_abs(a: &[u8], b: &[u8]) -> Vec<u8> {
+        let mut wynik = Vec::new();
+        let mut ia = a.len() as isize - 1;
+        let mut ib = b.len() as isize - 1;
+        let mut borrow = 0i8;
+        while ia >= 0 {
+            let mut roz = a[ia as usize] as i8 - borrow;
+            if ib >= 0 {
+                roz -= b[ib as usize] as i8;
+                ib -= 1;
+            }
+            if roz < 0 {
+                roz += 10;
+                borrow = 1;
+            } else {
+                borrow = 0;
+            }
+            wynik.push(roz as u8);
+            ia -= 1;
+        }
+        wynik.reverse();
+        let start = wynik.iter().position(|&d| d != 0).unwrap_or(wynik.len());
+        wynik[start..].to_vec()
+    }
+
+    fn add_signed(&self, other: &Self) -> Self {
+        if self.is_zero() {
+            return other.clone();
+        }
+        if other.is_zero() {
+            return self.clone();
+        }
+        if self.neg == other.neg {
+            let d = Self::add_abs(&self.cyfry, &other.cyfry);
+            Self::z_cyfr(self.neg, d)
+        } else {
+            match self.cmp_abs(other) {
+                Ordering::Equal => Self::zero(),
+                Ordering::Greater => {
+                    let d = Self::sub_abs(&self.cyfry, &other.cyfry);
+                    Self::z_cyfr(self.neg, d)
+                }
+                Ordering::Less => {
+                    let d = Self::sub_abs(&other.cyfry, &self.cyfry);
+                    Self::z_cyfr(other.neg, d)
+                }
+            }
+        }
+    }
+
+    fn sub_signed(&self, other: &Self) -> Self {
+        let mut o = other.clone();
+        if !o.is_zero() {
+            o.neg = !o.neg;
+        }
+        self.add_signed(&o)
+    }
+
+    fn mul_small(&self, n: u32) -> Self {
+        if self.is_zero() || n == 0 {
+            return Self::zero();
+        }
+        let mut wynik = Vec::new();
+        let mut carry = 0u32;
+        for &d in self.cyfry.iter().rev() {
+            let il = d as u32 * n + carry;
+            wynik.push((il % 10) as u8);
+            carry = il / 10;
+        }
+        while carry > 0 {
+            wynik.push((carry % 10) as u8);
+            carry /= 10;
+        }
+        wynik.reverse();
+        Self::z_cyfr(self.neg, wynik)
+    }
+
+    fn to_decimal(&self) -> String {
+        if self.is_zero() {
+            return "0".to_string();
+        }
+        let mut s = String::new();
+        if self.neg {
+            s.push('-');
+        }
+        for &d in &self.cyfry {
+            s.push((b'0' + d) as char);
+        }
+        s
+    }
+}
+
+fn parsuj_liczbe(znaki: &[char], i: &mut usize) -> Option<DuzaLiczba> {
+    let mut neg = false;
+    if *i < znaki.len() && znaki[*i] == '-' {
+        neg = true;
+        *i += 1;
+    }
+    let pocz = *i;
+    while *i < znaki.len() && cyfra_nd(znaki[*i]).is_some() {
+        *i += 1;
+    }
+    if *i == pocz {
+        return None;
+    }
+    let cyfry: Vec<u8> = znaki[pocz..*i].iter().map(|&c| cyfra_nd(c).unwrap()).collect();
+    Some(DuzaLiczba::z_cyfr(neg, cyfry))
+}
+
+fn parsuj_sekwencje_liczbowa(s: &str) -> Option<(DuzaLiczba, DuzaLiczba, DuzaLiczba)> {
+    let znaki: Vec<char> = s.chars().collect();
+    let mut i = 0usize;
+    let a = parsuj_liczbe(&znaki, &mut i)?;
+    if i + 2 > znaki.len() || znaki[i] != '.' || znaki[i + 1] != '.' {
+        return None;
+    }
+    i += 2;
+    let b = parsuj_liczbe(&znaki, &mut i)?;
+    let krok = if i < znaki.len() {
+        if i + 2 > znaki.len() || znaki[i] != '.' || znaki[i + 1] != '.' {
+            return None;
+        }
+        i += 2;
+        let c = parsuj_liczbe(&znaki, &mut i)?;
+        let abs = if c.neg { c.abs_value() } else { c };
+        if abs.is_zero() {
+            DuzaLiczba::z_cyfr(false, vec![1])
+        } else {
+            abs
+        }
+    } else {
+        DuzaLiczba::z_cyfr(false, vec![1])
+    };
+    if i != znaki.len() {
+        return None;
+    }
+    Some((a, b, krok))
+}
+
+fn parsuj_zakres_liter(s: &str) -> Option<(u32, u32)> {
+    let znaki: Vec<char> = s.chars().collect();
+    if znaki.len() != 4
+        || !znaki[0].is_ascii_alphabetic()
+        || znaki[1] != '.'
+        || znaki[2] != '.'
+        || !znaki[3].is_ascii_alphabetic()
+    {
+        return None;
+    }
+    Some((znaki[0] as u32, znaki[3] as u32))
+}
+
+// ------------------------------------------------------------------------------------------------ powłoka: rozwinięcie
+
+pub fn dom_powloki(dom: &str) -> String {
+    if !WINDOWS {
+        return dom.to_string();
+    }
+    let s = dom.replace('\\', "/");
+    let znaki: Vec<char> = s.chars().collect();
+    let n = znaki.len();
+    let end = if n > 0 && znaki[n - 1] == '\n' { n - 1 } else { n };
+    if end >= 2 && znaki[0].is_ascii_alphabetic() && znaki[1] == ':' {
+        let reszta: String = znaki[2..end].iter().collect();
+        if (reszta.is_empty() || reszta.starts_with('/')) && !reszta.contains('\n') {
+            let ogon = reszta.trim_end_matches('/');
+            return format!("/{}{}", znaki[0].to_ascii_lowercase(), ogon);
+        }
+    }
+    s
+}
+
+pub fn wartosc(nazwa: &str, zmienne: &Zmienne, dom: &str) -> Option<String> {
+    if let Some(w) = zmienne.get(nazwa) {
+        return w.clone();
+    }
+    if nazwa == "HOME" {
+        return Some(dom_powloki(dom));
+    }
+    if ZMIENNE_ZNANE.is_match(nazwa) {
+        std::env::var(nazwa).ok()
+    } else {
+        None
+    }
+}
+
+fn pelne_dopasowanie_nazwy_zm(s: &str) -> bool {
+    let mut it = s.chars();
+    let Some(first) = it.next() else {
+        return false;
+    };
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return false;
+    }
+    it.all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
+fn nazwa_zm_na(znaki: &[char], start: usize) -> Option<(String, usize)> {
+    if start >= znaki.len() {
+        return None;
+    }
+    let pierwszy = znaki[start];
+    if !(pierwszy.is_ascii_alphabetic() || pierwszy == '_') {
+        return None;
+    }
+    let mut i = start + 1;
+    while i < znaki.len() && (znaki[i].is_ascii_alphanumeric() || znaki[i] == '_') {
+        i += 1;
+    }
+    Some((znaki[start..i].iter().collect(), i))
+}
+
+pub fn zmienne_w(t: &str, zmienne: &Zmienne, dom: &str, nieosloniete: bool) -> Option<String> {
+    if !t.contains('$') {
+        return Some(t.to_string());
+    }
+    let znaki: Vec<char> = t.chars().collect();
+    let n = znaki.len();
+    let mut wynik = String::new();
+    let mut i = 0usize;
+    while i < n {
+        let c = znaki[i];
+        if c != '$' || i + 1 >= n {
+            wynik.push(c);
+            i += 1;
+            continue;
+        }
+        let (nazwa, nowe_i) = if znaki[i + 1] == '{' {
+            let j = znajdz_znak(&znaki, i + 2, '}')?;
+            let wnetrze = podciag(&znaki, i + 2, j);
+            if !pelne_dopasowanie_nazwy_zm(&wnetrze) {
+                return None;
+            }
+            (wnetrze, j + 1)
+        } else if let Some((nazwa, end)) = nazwa_zm_na(&znaki, i + 1) {
+            (nazwa, end)
+        } else {
+            if "0123456789@*#?$!-".contains(znaki[i + 1]) {
+                return None;
+            }
+            wynik.push(c);
+            i += 1;
+            continue;
+        };
+        let w = wartosc(&nazwa, zmienne, dom)?;
+        if nieosloniete && w.chars().any(system::py_isspace) {
+            return None;
+        }
+        wynik.push_str(&w);
+        i = nowe_i;
+    }
+    Some(wynik)
+}
+
+fn pierwsza_klamra_znaki(znaki: &[char]) -> Option<(usize, usize, Vec<String>)> {
+    let n = znaki.len();
+    let mut i = 0usize;
+    while i < n {
+        if znaki[i] == '$' && i + 1 < n && znaki[i + 1] == '{' {
+            let j = znajdz_znak(znaki, i + 2, '}');
+            i = match j {
+                Some(j) => j + 1,
+                None => n,
+            };
+            continue;
+        }
+        if znaki[i] == '{' {
+            let mut gl = 1usize;
+            let mut j = i + 1;
+            let mut czesci: Vec<String> = Vec::new();
+            let mut ost = i + 1;
+            while j < n && gl > 0 {
+                if znaki[j] == '{' {
+                    gl += 1;
+                } else if znaki[j] == '}' {
+                    gl -= 1;
+                } else if znaki[j] == ',' && gl == 1 {
+                    czesci.push(podciag(znaki, ost, j));
+                    ost = j + 1;
+                }
+                j += 1;
+            }
+            if gl > 0 {
+                return None;
+            }
+            let srodek = podciag(znaki, i + 1, j - 1);
+            if !czesci.is_empty() {
+                czesci.push(podciag(znaki, ost, j - 1));
+                return Some((i, j - 1, czesci));
+            }
+            if let Some((a, b, krok)) = parsuj_sekwencje_liczbowa(&srodek) {
+                let prog = krok.mul_small((MAX_WARIANTOW as u32) + 1);
+                let diff = if a.cmp(&b) >= 0 {
+                    a.sub_signed(&b)
+                } else {
+                    b.sub_signed(&a)
+                };
+                if diff.cmp(&prog) >= 0 {
+                    return None;
+                }
+                let mut wynik = Vec::new();
+                if a.cmp(&b) <= 0 {
+                    let mut v = a.clone();
+                    while v.cmp(&b) <= 0 {
+                        wynik.push(v.to_decimal());
+                        v = v.add_signed(&krok);
+                        if wynik.len() > MAX_WARIANTOW + 1 {
+                            break;
+                        }
+                    }
+                } else {
+                    let mut v = a.clone();
+                    while v.cmp(&b) >= 0 {
+                        wynik.push(v.to_decimal());
+                        v = v.sub_signed(&krok);
+                        if wynik.len() > MAX_WARIANTOW + 1 {
+                            break;
+                        }
+                    }
+                }
+                return Some((i, j - 1, wynik));
+            }
+            if let Some((a, b)) = parsuj_zakres_liter(&srodek) {
+                let wynik: Vec<String> = if a <= b {
+                    (a..=b)
+                        .filter_map(char::from_u32)
+                        .map(|c| c.to_string())
+                        .collect()
+                } else {
+                    (b..=a)
+                        .rev()
+                        .filter_map(char::from_u32)
+                        .map(|c| c.to_string())
+                        .collect()
+                };
+                return Some((i, j - 1, wynik));
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    None
+}
+
+pub fn pierwsza_klamra(t: &str) -> Option<(usize, usize, Vec<String>)> {
+    pierwsza_klamra_znaki(&t.chars().collect::<Vec<char>>())
+}
+
+static BEZ_ZMIENNYCH_KLAMER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\$\{[^}]*\}").expect("wzór bez zmiennych w klamrach"));
+
+fn klamry_znaki(t: &[char], glebokosc: usize) -> Option<Vec<String>> {
+    let ma_klamre = t.iter().any(|&c| c == '{' || c == '}');
+    if !ma_klamre {
+        return Some(vec![t.iter().collect()]);
+    }
+    if glebokosc > 8 {
+        return None;
+    }
+    match pierwsza_klamra_znaki(t) {
+        None => {
+            let tekst: String = t.iter().collect();
+            let bez_zm = BEZ_ZMIENNYCH_KLAMER.replace_all(&tekst, "").into_owned();
+            let lewe = bez_zm.chars().filter(|&c| c == '{').count();
+            let prawe = bez_zm.chars().filter(|&c| c == '}').count();
+            if lewe != prawe && (bez_zm.contains(',') || bez_zm.contains("..")) {
+                return None;
+            }
+            Some(vec![tekst])
+        }
+        Some((a, b, czesci)) => {
+            let mut wynik = Vec::new();
+            for c in czesci {
+                let mut nowe: Vec<char> = Vec::with_capacity(t.len() + c.chars().count());
+                nowe.extend_from_slice(&t[..a]);
+                nowe.extend(c.chars());
+                nowe.extend_from_slice(&t[b + 1..]);
+                let dalej = klamry_znaki(&nowe, glebokosc + 1)?;
+                wynik.extend(dalej);
+                if wynik.len() > MAX_WARIANTOW {
+                    return None;
+                }
+            }
+            Some(wynik)
+        }
+    }
+}
+
+pub fn klamry(t: &str, glebokosc: usize) -> Option<Vec<String>> {
+    klamry_znaki(&t.chars().collect::<Vec<char>>(), glebokosc)
+}
+
+pub fn rozwin(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<Vec<String>> {
+    let mut warianty: Vec<String> = vec![String::new()];
+    for (idx, (rodzaj, t)) in slowo.czesci.iter().enumerate() {
+        if *rodzaj == 'x' {
+            return None;
+        }
+        let kawalki: Vec<String> = if *rodzaj == 's' {
+            vec![t.clone()]
+        } else {
+            let mut tekst = t.clone();
+            if *rodzaj == 'u' && idx == 0 && tekst.starts_with('~') {
+                let znaki: Vec<char> = tekst.chars().collect();
+                let koniec = znaki.iter().position(|&c| c == '/');
+                let glowa: String = match koniec {
+                    Some(k) => znaki[..k].iter().collect(),
+                    None => tekst.clone(),
+                };
+                let reszta: String = match koniec {
+                    Some(k) => znaki[k..].iter().collect(),
+                    None => String::new(),
+                };
+                if glowa == "~" {
+                    tekst = format!("{}{}", dom_powloki(dom), reszta);
+                } else if pelne_dopasowanie_nazwy_zm(&glowa[1..]) {
+                    let rozw = system::rozwin_dom_os(OsStr::new(&glowa))
+                        .to_string_lossy()
+                        .into_owned();
+                    if rozw == glowa {
+                        return None;
+                    }
+                    tekst = format!("{}{}", rozw, reszta);
+                } else {
+                    return None;
+                }
+            }
+            let surowe: Vec<String> = if *rodzaj == 'u' {
+                klamry(&tekst, 0)?
+            } else {
+                vec![tekst.clone()]
+            };
+            let mut kawalki = Vec::new();
+            for s in surowe {
+                let r = zmienne_w(&s, zmienne, dom, *rodzaj == 'u')?;
+                if *rodzaj == 'u' {
+                    kawalki.push(
+                        r.chars()
+                            .map(|ch| glob_znak(ch).unwrap_or(ch))
+                            .collect::<String>(),
+                    );
+                } else {
+                    kawalki.push(r);
+                }
+            }
+            kawalki
+        };
+        let mut nowe = Vec::new();
+        for w in &warianty {
+            for k in &kawalki {
+                let mut s = String::with_capacity(w.len() + k.len());
+                s.push_str(w);
+                s.push_str(k);
+                nowe.push(s);
+            }
+        }
+        warianty = nowe;
+        if warianty.len() > MAX_WARIANTOW {
+            return None;
+        }
+    }
+    Some(warianty)
+}
+
+pub fn argumenty(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Vec<Arg> {
+    let surowe = slowo.surowe();
+    let pokaz = przyciagnij_znaki(&maskuj(&surowe), 120);
+    let warianty = rozwin(slowo, zmienne, dom);
+    match warianty {
+        None => vec![Arg {
+            tekst: None,
+            pokaz,
+        }],
+        Some(warianty) => warianty
+            .into_iter()
+            .map(|w| Arg {
+                tekst: Some(w),
+                pokaz: pokaz.clone(),
+            })
+            .collect(),
+    }
+}
+
+pub fn plaski(slowo: &Slowo, zmienne: &Zmienne, dom: &str) -> Option<String> {
+    let w = rozwin(slowo, zmienne, dom)?;
+    if w.len() != 1 {
+        return None;
+    }
+    Some(
+        w[0].chars()
+            .map(|ch| odglob_znak(ch).unwrap_or(ch))
+            .collect(),
+    )
+}
+
+// ------------------------------------------------------------------------------------------------ glob jak w Pythonie
+
+fn ma_magic(s: &str) -> bool {
+    s.chars().any(|c| c == '*' || c == '?' || c == '[')
+}
+
+fn ukryta(s: &str) -> bool {
+    s.starts_with('.')
+}
+
+fn lexists(p: &str) -> bool {
+    std::fs::symlink_metadata(std::path::Path::new(p)).is_ok()
+}
+
+fn isdir(p: &str) -> bool {
+    std::fs::metadata(std::path::Path::new(p))
+        .map(|m| m.is_dir())
+        .unwrap_or(false)
+}
+
+fn python_split(p: &str) -> (String, String) {
+    let d = system::dirname(OsStr::new(p))
+        .to_string_lossy()
+        .into_owned();
+    let b = system::basename(OsStr::new(p))
+        .to_string_lossy()
+        .into_owned();
+    (d, b)
+}
+
+fn python_join(a: &str, b: &str) -> String {
+    system::join(OsStr::new(a), OsStr::new(b))
+        .to_string_lossy()
+        .into_owned()
+}
+
+fn zlacz_glob(dirname: &str, basename: &str) -> String {
+    if dirname.is_empty() || basename.is_empty() {
+        if dirname.is_empty() {
+            basename.to_string()
+        } else {
+            dirname.to_string()
+        }
+    } else {
+        python_join(dirname, basename)
+    }
+}
+
+fn znaki_normcase(s: &str) -> Vec<char> {
+    if WINDOWS {
+        s.replace('/', "\\").to_lowercase().chars().collect()
+    } else {
+        s.chars().collect()
+    }
+}
+
+#[derive(Clone, Debug)]
+enum TokenGlob {
+    Lit(char),
+    One,
+    Star,
+    Class {
+        neg: bool,
+        items: Vec<(char, char)>,
+    },
+    Never,
+}
+
+fn parsuj_klase(chars: &[char]) -> Vec<(char, char)> {
+    let mut items = Vec::new();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if i + 2 < chars.len() && chars[i + 1] == '-' {
+            let a = chars[i];
+            let b = chars[i + 2];
+            if a <= b {
+                items.push((a, b));
+            }
+            i += 3;
+        } else {
+            items.push((chars[i], chars[i]));
+            i += 1;
+        }
+    }
+    items
+}
+
+fn parsuj_wzorzec_glob(pat: &[char]) -> Vec<TokenGlob> {
+    let n = pat.len();
+    let mut tokens = Vec::new();
+    let mut i = 0usize;
+    while i < n {
+        let c = pat[i];
+        i += 1;
+        match c {
+            '*' => {
+                while i < n && pat[i] == '*' {
+                    i += 1;
+                }
+                tokens.push(TokenGlob::Star);
+            }
+            '?' => tokens.push(TokenGlob::One),
+            '[' => {
+                let start = i;
+                let mut j = i;
+                if j < n && pat[j] == '!' {
+                    j += 1;
+                }
+                if j < n && pat[j] == ']' {
+                    j += 1;
+                }
+                while j < n && pat[j] != ']' {
+                    j += 1;
+                }
+                if j >= n {
+                    tokens.push(TokenGlob::Lit('['));
+                    i = start;
+                } else {
+                    let stuff = &pat[start..j];
+                    i = j + 1;
+                    if stuff.is_empty() {
+                        tokens.push(TokenGlob::Never);
+                    } else if stuff.len() == 1 && stuff[0] == '!' {
+                        tokens.push(TokenGlob::One);
+                    } else {
+                        let (neg, chars) = if stuff[0] == '!' {
+                            (true, &stuff[1..])
+                        } else {
+                            (false, stuff)
+                        };
+                        tokens.push(TokenGlob::Class {
+                            neg,
+                            items: parsuj_klase(chars),
+                        });
+                    }
+                }
+            }
+            other => tokens.push(TokenGlob::Lit(other)),
+        }
+    }
+    tokens
+}
+
+fn token_pasuje(t: &TokenGlob, c: char) -> bool {
+    match t {
+        TokenGlob::Lit(x) => *x == c,
+        TokenGlob::One => true,
+        TokenGlob::Class { neg, items } => {
+            let jest = items.iter().any(|&(a, b)| c >= a && c <= b);
+            if *neg { !jest } else { jest }
+        }
+        TokenGlob::Never => false,
+        TokenGlob::Star => true,
+    }
+}
+
+fn fnmatch_tokeny(name: &[char], tokens: &[TokenGlob]) -> bool {
+    let mut ti = 0usize;
+    let mut ni = 0usize;
+    let mut star: Option<(usize, usize)> = None;
+    while ni < name.len() {
+        if ti < tokens.len() {
+            match &tokens[ti] {
+                TokenGlob::Star => {
+                    star = Some((ti, ni));
+                    ti += 1;
+                    continue;
+                }
+                t => {
+                    if token_pasuje(t, name[ni]) {
+                        ti += 1;
+                        ni += 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        if let Some((sti, sni)) = star {
+            ti = sti + 1;
+            ni = sni + 1;
+            star = Some((sti, sni + 1));
+        } else {
+            return false;
+        }
+    }
+    while ti < tokens.len() && matches!(tokens[ti], TokenGlob::Star) {
+        ti += 1;
+    }
+    ti == tokens.len()
+}
+
+fn glob_listdir(dirname: &str, dironly: bool) -> Vec<String> {
+    let arg = if dirname.is_empty() { "." } else { dirname };
+    let mut names = Vec::new();
+    let Ok(rd) = std::fs::read_dir(std::path::Path::new(arg)) else {
+        return names;
+    };
+    for entry in rd {
+        let Ok(entry) = entry else {
+            continue;
+        };
+        if dironly && !entry.path().is_dir() {
+            continue;
+        }
+        names.push(entry.file_name().to_string_lossy().into_owned());
+    }
+    names
+}
+
+fn glob1(dirname: &str, pattern: &str, dironly: bool) -> Vec<String> {
+    let names = glob_listdir(dirname, dironly);
+    let wzor_hidden = ukryta(pattern);
+    let tokeny = parsuj_wzorzec_glob(&znaki_normcase(pattern));
+    let mut wynik = Vec::new();
+    for name in names {
+        if !wzor_hidden && ukryta(&name) {
+            continue;
+        }
+        if fnmatch_tokeny(&znaki_normcase(&name), &tokeny) {
+            wynik.push(name);
+        }
+    }
+    wynik
+}
+
+fn glob0(dirname: &str, basename: &str) -> Vec<String> {
+    if !basename.is_empty() {
+        let p = zlacz_glob(dirname, basename);
+        if lexists(&p) {
+            vec![basename.to_string()]
+        } else {
+            Vec::new()
+        }
+    } else if isdir(dirname) {
+        vec![String::new()]
+    } else {
+        Vec::new()
+    }
+}
+
+fn process_dir(
+    dirname: &str,
+    basename: &str,
+    emit: &mut dyn FnMut(String) -> bool,
+) -> bool {
+    let names = if ma_magic(basename) {
+        glob1(dirname, basename, false)
+    } else {
+        glob0(dirname, basename)
+    };
+    for name in names {
+        if !emit(python_join(dirname, &name)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn iglob_emit(pathname: &str, dironly: bool, emit: &mut dyn FnMut(String) -> bool) -> bool {
+    let (dirname, basename) = python_split(pathname);
+    if !ma_magic(pathname) {
+        if !basename.is_empty() {
+            if lexists(pathname) {
+                return emit(pathname.to_string());
+            }
+        } else if isdir(&dirname) {
+            return emit(pathname.to_string());
+        }
+        return true;
+    }
+    if dirname.is_empty() {
+        for name in glob1("", &basename, dironly) {
+            if !emit(name) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if dirname != pathname && ma_magic(&dirname) {
+        let mut proces = |d: String| -> bool { process_dir(&d, &basename, &mut *emit) };
+        iglob_emit(&dirname, true, &mut proces)
+    } else {
+        process_dir(&dirname, &basename, emit)
+    }
+}
+
+fn python_glob(pattern: &str, limit: usize) -> Vec<String> {
+    if pattern.is_empty() || limit == 0 {
+        return Vec::new();
+    }
+    let mut wynik = Vec::new();
+    {
+        let mut emit = |s: String| -> bool {
+            wynik.push(s);
+            wynik.len() < limit
+        };
+        iglob_emit(pattern, false, &mut emit);
+    }
+    wynik
+}
+
+// ------------------------------------------------------------------------------------------------ powłoka: ścieżki i opcje
+
+fn podziel_plus(s: &[char]) -> Vec<String> {
+    let mut wynik = Vec::new();
+    let mut biez = String::new();
+    let mut i = 0usize;
+    while i < s.len() {
+        let c = s[i];
+        if c == '/' || c == '\\' {
+            wynik.push(std::mem::take(&mut biez));
+            while i < s.len() && (s[i] == '/' || s[i] == '\\') {
+                i += 1;
+            }
+        } else {
+            biez.push(c);
+            i += 1;
+        }
+    }
+    wynik.push(biez);
+    wynik
+}
+
+pub fn sciezki_celu(tekst: &str, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
+    let niski = tekst.to_lowercase();
+    if URZADZENIA_PUSTE.contains(&tekst)
+        || (WINDOWS && matches!(niski.as_str(), "nul" | "nul:"))
+    {
+        return Some(Vec::new());
+    }
+    let znaki: Vec<char> = tekst.chars().collect();
+    let pierwszy = znaki.iter().position(|&ch| odglob_znak(ch).is_some());
+    let Some(pierwszy) = pierwszy else {
+        let r = realna(tekst, cwd, true, Some(dom));
+        return r.map(|p| vec![p]);
+    };
+    let mut sep: isize = -1;
+    for idx in (0..pierwszy).rev() {
+        if znaki[idx] == '/' || znaki[idx] == '\\' {
+            sep = idx as isize;
+            break;
+        }
+    }
+    let reszta = podziel_plus(&znaki[pierwszy..]);
+    let drugi: String = znaki[pierwszy..]
+        .iter()
+        .map(|&c| if c == '\\' { '/' } else { c })
+        .collect();
+    if reszta.iter().skip(1).any(|c| c == "..") || drugi.split('/').any(|c| c == "..") {
+        return None;
+    }
+    let prefiks = if sep < 0 {
+        ".".to_string()
+    } else if sep == 0 {
+        znaki[0].to_string()
+    } else {
+        let mut p = podciag(&znaki, 0, sep as usize);
+        if p.ends_with(':') {
+            p.push('\\');
+        }
+        p
+    };
+    let baza = realna(&prefiks, cwd, true, Some(dom))?;
+    let mut wynik = vec![baza];
+    let mut wzor_raw = String::new();
+    for &ch in &znaki {
+        if let Some(orig) = odglob_znak(ch) {
+            wzor_raw.push(orig);
+        } else if ch == '*' {
+            wzor_raw.push_str("[*]");
+        } else if ch == '?' {
+            wzor_raw.push_str("[?]");
+        } else if ch == '[' {
+            wzor_raw.push_str("[[]");
+        } else {
+            wzor_raw.push(ch);
+        }
+    }
+    let wzor = z_msys(&wzor_raw);
+    let wzor = if !system::isabs(OsStr::new(&wzor)) {
+        let cwd_str = cwd?;
+        if cwd_str.is_empty() {
+            return None;
+        }
+        let cwd_z = z_msys(cwd_str);
+        system::join(OsStr::new(&cwd_z), OsStr::new(&wzor))
+            .to_string_lossy()
+            .into_owned()
+    } else {
+        wzor
+    };
+    let trafienia = python_glob(&wzor, MAX_DOPASOWAN);
+    for t in trafienia {
+        if t.contains('\0') {
+            return None;
+        }
+        match system::realpath(OsStr::new(&t)) {
+            Ok(p) => wynik.push(p.to_string_lossy().into_owned()),
+            Err(_) => return None,
+        }
+    }
+    Some(wynik)
+}
+
+pub fn sciezki_arg(arg: &Arg, cwd: Option<&str>, dom: &str) -> Option<Vec<String>> {
+    let tekst = arg.tekst.as_deref()?;
+    if tekst.is_empty() {
+        return Some(Vec::new());
+    }
+    sciezki_celu(tekst, cwd, dom)
+}
+
+pub fn opcje(
+    argi: &[Arg],
+    krotkie: &str,
+    dlugie: &[&str],
+) -> (Vec<Arg>, HashMap<String, Vec<Arg>>, bool) {
+    let mut pozycyjne: Vec<Arg> = Vec::new();
+    let mut wartosci: HashMap<String, Vec<Arg>> = HashMap::new();
+    let mut nieznane = false;
+    let mut po_kreskach = false;
+    let mut i = 0usize;
+    while i < argi.len() {
+        let arg = &argi[i];
+        let t = arg.plaski();
+        i += 1;
+        let Some(t) = t else {
+            pozycyjne.push(arg.clone());
+            nieznane = true;
+            continue;
+        };
+        if po_kreskach || t == "-" || !t.starts_with('-') {
+            pozycyjne.push(arg.clone());
+            continue;
+        }
+        if t == "--" {
+            po_kreskach = true;
+            continue;
+        }
+        if t.starts_with("--") {
+            let (nazwa, rowna, wart) = match t.split_once('=') {
+                Some((n, w)) => (n, true, Some(w)),
+                None => (t.as_str(), false, None),
+            };
+            if dlugie.iter().any(|d| *d == nazwa) {
+                if rowna {
+                    wartosci
+                        .entry(nazwa.to_string())
+                        .or_default()
+                        .push(Arg {
+                            tekst: Some(wart.unwrap_or("").to_string()),
+                            pokaz: arg.pokaz.clone(),
+                        });
+                } else if i < argi.len() {
+                    wartosci
+                        .entry(nazwa.to_string())
+                        .or_default()
+                        .push(argi[i].clone());
+                    i += 1;
+                }
+            }
+            continue;
+        }
+        let t_znaki: Vec<char> = t.chars().collect();
+        let mut j = 1usize;
+        while j < t_znaki.len() {
+            let litera = t_znaki[j];
+            if krotkie.contains(litera) {
+                let reszta: String = t_znaki[j + 1..].iter().collect();
+                let klucz = litera.to_string();
+                if !reszta.is_empty() {
+                    wartosci
+                        .entry(klucz)
+                        .or_default()
+                        .push(Arg {
+                            tekst: Some(reszta),
+                            pokaz: arg.pokaz.clone(),
+                        });
+                } else if i < argi.len() {
+                    wartosci.entry(klucz).or_default().push(argi[i].clone());
+                    i += 1;
+                }
+                break;
+            }
+            j += 1;
+        }
+    }
+    (pozycyjne, wartosci, nieznane)
+}
