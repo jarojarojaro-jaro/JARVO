@@ -1780,7 +1780,7 @@ fn parsuj_sprawdz(argv: &[String], prog: &str, szerokosc: usize) -> Parsowanie {
                     &usage,
                     &prog_pelny,
                     &format!(
-                        "argument zrodlo: invalid choice: {} (choose from bzp, ted)",
+                        "argument zrodlo: invalid choice: {} (choose from 'bzp', 'ted')",
                         system::repr_napisu(token)
                     ),
                 );
@@ -1862,7 +1862,7 @@ fn parsuj(argv: &[String], prog: &str, dzis: &str, szerokosc: usize) -> Parsowan
                     &usage,
                     prog,
                     &format!(
-                        "argument cmd: invalid choice: {} (choose from bzp, ted, sprawdz)",
+                        "argument cmd: invalid choice: {} (choose from 'bzp', 'ted', 'sprawdz')",
                         system::repr_napisu(inne)
                     ),
                 );

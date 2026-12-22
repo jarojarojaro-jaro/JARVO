@@ -2122,7 +2122,7 @@ fn parsuj_pod(prog: &str, cmd: &str, reszta: &[String]) -> WynikSub {
                             prog,
                             cmd,
                             &format!(
-                                "argument --platforma: invalid choice: {} (choose from all, ios, android)",
+                                "argument --platforma: invalid choice: {} (choose from 'all', 'ios', 'android')",
                                 system::repr_napisu(&w)
                             ),
                         );
@@ -2155,7 +2155,7 @@ fn parsuj_pod(prog: &str, cmd: &str, reszta: &[String]) -> WynikSub {
                             prog,
                             cmd,
                             &format!(
-                                "argument --podnies: invalid choice: {} (choose from patch, minor, major)",
+                                "argument --podnies: invalid choice: {} (choose from 'patch', 'minor', 'major')",
                                 system::repr_napisu(&w)
                             ),
                         );
@@ -2235,7 +2235,7 @@ pub fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
                     return blad_glowny(
                         prog,
                         &format!(
-                            "argument cmd: invalid choice: {} (choose from plan, status, recenzja, build, testy, karta, wersja)",
+                            "argument cmd: invalid choice: {} (choose from 'plan', 'status', 'recenzja', 'build', 'testy', 'karta', 'wersja')",
                             system::repr_napisu(nastepny)
                         ),
                     );
@@ -2250,7 +2250,7 @@ pub fn parsuj_argumenty(argv: &[String], prog: &str) -> WynikParsowania {
                 return blad_glowny(
                     prog,
                     &format!(
-                        "argument cmd: invalid choice: {} (choose from plan, status, recenzja, build, testy, karta, wersja)",
+                        "argument cmd: invalid choice: {} (choose from 'plan', 'status', 'recenzja', 'build', 'testy', 'karta', 'wersja')",
                         system::repr_napisu(arg)
                     ),
                 );

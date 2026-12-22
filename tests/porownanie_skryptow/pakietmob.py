@@ -76,7 +76,7 @@ def _fake_node() -> bytes:
     kod = r'''
 import json, sys
 from pathlib import Path
-with open(sys.argv[1], encoding="utf-8") as f:
+with open(sys.argv[2], encoding="utf-8") as f:
     zadania = json.load(f)
 wyniki = []
 for z in zadania:

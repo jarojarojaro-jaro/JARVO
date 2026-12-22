@@ -838,9 +838,9 @@ fn parsuj_argumenty(argv: &[String], prog: &str) -> Result<Opcje, WynikMain> {
                         return Err(blad_argumentow(
                             prog,
                             &format!(
-                                "argument --spec: invalid choice: {} (choose from {})",
+                                "argument --spec: invalid choice: {} (choose from '{}')",
                                 system::repr_napisu(&wartosc),
-                                SPECS_POSORTOWANE.join(", ")
+                                SPECS_POSORTOWANE.join("', '")
                             ),
                         ));
                     }
@@ -1172,7 +1172,7 @@ mod testy {
         let WynikMain::BladArgumentow(tekst) = blad else {
             panic!("oczekiwany błąd argumentów");
         };
-        assert!(tekst.ends_with("check_media.py: error: argument --spec: invalid choice: 'zly' (choose from email-hero, fb-post, ig-post, ig-reel, ig-square, ig-story, li-post, li-video, og, tiktok, x-post, yt-short, yt-thumb, yt-video)\n"));
+        assert!(tekst.ends_with("check_media.py: error: argument --spec: invalid choice: 'zly' (choose from 'email-hero', 'fb-post', 'ig-post', 'ig-reel', 'ig-square', 'ig-story', 'li-post', 'li-video', 'og', 'tiktok', 'x-post', 'yt-short', 'yt-thumb', 'yt-video')\n"));
 
         let t = Katalog::nowy();
         let plik = t.sciezka().join("klip.mp4");

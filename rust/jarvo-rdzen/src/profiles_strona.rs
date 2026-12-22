@@ -2547,7 +2547,7 @@ fn parsuj_argv(argv: &[String], prog: &str) -> Result<Result<Polecenie, String>,
                 prog,
                 None,
                 &format!(
-                    "argument cmd: invalid choice: {} (choose from kontakt, zmiana)",
+                    "argument cmd: invalid choice: {} (choose from 'kontakt', 'zmiana')",
                     crate::system::repr_napisu(pierwszy)
                 ),
             ))

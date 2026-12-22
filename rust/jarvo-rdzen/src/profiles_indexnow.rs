@@ -1673,7 +1673,7 @@ pub fn parsuj(prog: &str, argv: &[String]) -> Parsowanie {
     if cmd != "klucz" && cmd != "zglos" {
         let repr = system::repr_napisu(&cmd);
         return Parsowanie::Blad(format!(
-            "{uzycie}\n{prog}: error: argument cmd: invalid choice: {repr} (choose from klucz, zglos)\n"
+            "{uzycie}\n{prog}: error: argument cmd: invalid choice: {repr} (choose from 'klucz', 'zglos')\n"
         ));
     }
     let wynik = if cmd == "klucz" {
@@ -2407,7 +2407,7 @@ mod testy {
         assert_eq!(
             parsuj("indexnow.py", &args(&["zle"])),
             Parsowanie::Blad(
-                "usage: indexnow.py [-h] {klucz,zglos} ...\nindexnow.py: error: argument cmd: invalid choice: 'zle' (choose from klucz, zglos)\n"
+                "usage: indexnow.py [-h] {klucz,zglos} ...\nindexnow.py: error: argument cmd: invalid choice: 'zle' (choose from 'klucz', 'zglos')\n"
                     .to_owned()
             )
         );

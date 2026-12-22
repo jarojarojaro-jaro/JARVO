@@ -4554,7 +4554,7 @@ fn parsuj_cli(argv: &[String], prog: &str) -> WynikParsowania {
         return WynikParsowania::Blad(blad_top(
             prog,
             &format!(
-                "argument cmd: invalid choice: {} (choose from audyt, ios, android, linki, opinie, sprawdz)",
+                "argument cmd: invalid choice: {} (choose from 'audyt', 'ios', 'android', 'linki', 'opinie', 'sprawdz')",
                 system::repr_napisu(&cmd)
             ),
         ));

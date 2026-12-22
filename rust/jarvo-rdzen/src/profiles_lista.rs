@@ -4991,7 +4991,7 @@ fn parsuj_cli(argv: &[String], prog: &str, szerokosc: usize) -> Result<Polecenie
                             prog,
                             szerokosc,
                             &format!(
-                                "argument polecenie: invalid choice: {} (choose from start, dodaj, pomin, sprawdz, wynik)",
+                                "argument polecenie: invalid choice: {} (choose from 'start', 'dodaj', 'pomin', 'sprawdz', 'wynik')",
                                 system::repr_napisu(inne)
                             ),
                         ));
@@ -5061,7 +5061,7 @@ fn parsuj_cli(argv: &[String], prog: &str, szerokosc: usize) -> Result<Polecenie
                     prog,
                     szerokosc,
                     &format!(
-                        "argument polecenie: invalid choice: {} (choose from start, dodaj, pomin, sprawdz, wynik)",
+                        "argument polecenie: invalid choice: {} (choose from 'start', 'dodaj', 'pomin', 'sprawdz', 'wynik')",
                         system::repr_napisu(inne)
                     ),
                 ));

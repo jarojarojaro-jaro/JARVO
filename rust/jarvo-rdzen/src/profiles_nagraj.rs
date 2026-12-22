@@ -1845,7 +1845,7 @@ fn parsuj_cli(argv: &[String], prog: &str) -> Result<Polecenie, WynikCli> {
                     prog,
                     &format!(
                         "argument {{start,stop,film,stan,wyczysc}}: invalid choice: {} \
-                         (choose from start, stop, film, stan, wyczysc, _pilnuj)",
+                         (choose from 'start', 'stop', 'film', 'stan', 'wyczysc', '_pilnuj')",
                         system::repr_napisu(inne)
                     ),
                 ));
