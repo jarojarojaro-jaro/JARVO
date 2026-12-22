@@ -3,6 +3,7 @@
 pub mod evalslib;
 
 mod granice;
+mod trafilatura;
 #[rustfmt::skip]
 macro_rules! skrypty {
     ($($nazwa:ident $(=> $etykieta:literal)?),+ $(,)?) => {

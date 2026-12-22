@@ -1,7 +1,7 @@
 //! Natywne wejście `jarvo skrypt extract`: czysta treść strony + metadane i wpis w rejestrze źródeł.
 //!
-//! Pobieranie (HTTP i `file:`), tekst HTML (fallback bez trafilatury) oraz rejestr źródeł są w
-//! `sources.rs`; ten moduł odtwarza argparse, wynik JSON/czytelny i kody wyjścia oryginału.
+//! Główną treść wyciąga `trafilatura.rs`. Pobieranie (HTTP i `file:`), prosty tekst HTML bez trafilatury oraz
+//! rejestr źródeł są w `sources.rs`; ten moduł odtwarza argparse, wynik JSON/czytelny i kody wyjścia oryginału.
 
 use crate::sources::{TIERS, TYPY, akcja_opcji, akcja_pomocy, wypisz_blad, wypisz_stderr, wypisz_stdout};
 use std::sync::LazyLock;
@@ -117,6 +117,17 @@ fn schemat_argumentow() -> Value {
 
 fn wyciagnij(url: &str) -> Result<Map<String, Value>, BladSkryptu> {
     let (bajty, charset) = sources::pobierz_surowe(url, UA)?;
+    if let Some(d) = crate::trafilatura::wyciagnij(&bajty, url).filter(|d| !d.is_empty()) {
+        let mut data = Map::new();
+        data.insert("url".to_owned(), Value::String(url.to_owned()));
+        for klucz in ["title", "author", "date", "sitename"] {
+            data.insert(klucz.to_owned(), d.get(klucz).cloned().unwrap_or(Value::Null));
+        }
+        let text = d.get("text").filter(|v| !v.is_null()).cloned();
+        data.insert("text".to_owned(), text.unwrap_or_else(|| Value::String(String::new())));
+        data.insert("degraded".to_owned(), Value::Bool(false));
+        return Ok(data);
+    }
     let page = sources::dekoduj_tekst(&bajty, charset.as_deref());
     let title = TITLE_RE.captures(&page).map(|caps| {
         let raw = caps.get(1).map(|m| m.as_str()).unwrap_or("");
