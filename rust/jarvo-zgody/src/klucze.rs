@@ -10,6 +10,7 @@ use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
 use std::hash::{Hash, Hasher};
 use std::io::Read;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Instant, UNIX_EPOCH};
@@ -1693,6 +1694,7 @@ pub struct Sejf {
     pub zrodla: ZrodlaFn,
     pub miejsca: Option<MiejscaFn>,
     stan: Mutex<StanSejfu>,
+    odswiezanie: Mutex<()>,
 }
 
 impl fmt::Debug for Sejf {
@@ -1714,6 +1716,7 @@ impl Clone for Sejf {
             zrodla: Arc::clone(&self.zrodla),
             miejsca: self.miejsca.clone(),
             stan: Mutex::new(stan),
+            odswiezanie: Mutex::new(()),
         }
     }
 }
@@ -1731,6 +1734,7 @@ impl Sejf {
             zrodla,
             miejsca: None,
             stan: Mutex::new(StanSejfu::default()),
+            odswiezanie: Mutex::new(()),
         }
     }
 
@@ -1743,6 +1747,7 @@ impl Sejf {
             zrodla,
             miejsca: None,
             stan: Mutex::new(StanSejfu::default()),
+            odswiezanie: Mutex::new(()),
         }
     }
 
@@ -1757,6 +1762,7 @@ impl Sejf {
             zrodla,
             miejsca: Some(miejsca),
             stan: Mutex::new(StanSejfu::default()),
+            odswiezanie: Mutex::new(()),
         }
     }
 
@@ -1770,6 +1776,7 @@ impl Sejf {
             zrodla,
             miejsca: Some(miejsca),
             stan: Mutex::new(StanSejfu::default()),
+            odswiezanie: Mutex::new(()),
         }
     }
 
@@ -1862,9 +1869,10 @@ impl Sejf {
 
     /// Odśwież wartości z plików i zmiennych otoczenia, jeśli zmienił się odcisk.
     pub fn odswiez(&self) {
-        let mut stan = zablokuj(&self.stan);
+        let _kolejka = zablokuj(&self.odswiezanie);
         let (katalogi, pliki) = (*self.zrodla)();
         let m = self.miejsca.as_ref().map(|f| (**f)());
+        let mut stan = zablokuj(&self.stan);
         let mut wszystkie: Vec<String> = Vec::new();
         let mut widziane_k: HashSet<String> = HashSet::new();
         for kk in katalogi {
@@ -1907,8 +1915,7 @@ impl Sejf {
         if stan.odcisk.as_ref() == Some(&pary) {
             return;
         }
-        stan.odcisk = Some(pary.clone());
-        maskowane_wyczysc();
+        let nowy_odcisk = pary.clone();
         let mut posortowane = pary;
         posortowane.sort_by_cached_key(|(_, v)| Reverse(v.chars().count()));
         let mut teksty: Vec<(String, (String, bool))> = Vec::new();
@@ -1947,6 +1954,8 @@ impl Sejf {
         b64.sort_by_cached_key(|(x, _)| Reverse(x.chars().count()));
         stan.teksty = wynik_teksty;
         stan.b64 = b64;
+        stan.odcisk = Some(nowy_odcisk);
+        maskowane_wyczysc();
     }
 }
 
@@ -1957,6 +1966,7 @@ static SEJF_INSTANCJA: LazyLock<Sejf> = LazyLock::new(|| {
         zrodla,
         miejsca: Some(miejsca),
         stan: Mutex::new(StanSejfu::default()),
+        odswiezanie: Mutex::new(()),
     }
 });
 
@@ -1988,6 +1998,22 @@ fn maskowane_dodaj(s: &str) {
 
 fn maskowane_wyczysc() {
     zablokuj(&MASKOWANE).clear();
+}
+
+fn bez_paniki<F, R>(f: F) -> Option<R>
+where
+    F: FnOnce() -> R,
+{
+    match panic::catch_unwind(AssertUnwindSafe(move || f())) {
+        Ok(wynik) => Some(wynik),
+        Err(_) => None,
+    }
+}
+
+fn ostrzez(tresc: &str) {
+    let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+        crate::wywolaj("warning", serde_json::json!([tresc]));
+    }));
 }
 
 // ------------------------------------------------------------------------------------------------ maskowanie
@@ -2086,7 +2112,9 @@ static SEKRETY_OSOBNO: LazyLock<Vec<(Vec<&'static str>, Wzor)>> = LazyLock::new(
 pub fn maskuj_wzorce(tekst: &str, json_tekst: bool) -> String {
     let mut wynik = tekst.to_owned();
     if !json_tekst && wynik.chars().count() <= HERMES_DO {
-        wynik = crate::kontekst::redaguj(&wynik);
+        if let Some(zredagowany) = bez_paniki(|| crate::kontekst::redaguj(&wynik)) {
+            wynik = zredagowany;
+        }
     }
     for (bramki, wzor) in &*SEKRETY_OSOBNO {
         if bramki.iter().any(|b| wynik.contains(*b)) {
@@ -2198,8 +2226,10 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if maskowane_zawiera(tekst) {
         return tekst.to_owned();
     }
-    let domyslny = sejf();
-    let s = s.unwrap_or(domyslny);
+    let s = match s {
+        Some(s) => s,
+        None => sejf(),
+    };
     let dane: Option<Json> = {
         let pierwszy = tekst.trim_start_matches(system::py_isspace).chars().next();
         if matches!(pierwszy, Some('{') | Some('[')) {
@@ -2209,26 +2239,57 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
         }
     };
     let json_tekst = dane.is_some();
-    s.odswiez();
-    if let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
-        let mut zmienione = false;
-        let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
-        if !zmienione {
-            return tekst.to_owned();
-        }
-        let wynik = json_dumps(&nowy, false);
-        if wynik.as_str() != tekst {
-            maskowane_dodaj(&wynik);
-        }
-        return wynik;
+    let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
+    if !odswiez_ok {
+        ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
     }
-    let mut wynik = maskuj_wartosci(tekst, s, json_tekst);
-    wynik = maskuj_wzorce(&wynik, json_tekst);
+    let mut wynik: String;
+    if odswiez_ok {
+        if let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
+            let nowy = bez_paniki(|| {
+                let mut zmienione = false;
+                let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
+                if !zmienione {
+                    return tekst.to_owned();
+                }
+                let wynik = json_dumps(&nowy, false);
+                if wynik.as_str() != tekst {
+                    maskowane_dodaj(&wynik);
+                }
+                wynik
+            });
+            match nowy {
+                Some(wynik) => return wynik,
+                None => {
+                    ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
+                    wynik = tekst.to_owned();
+                }
+            }
+        } else {
+            wynik = match bez_paniki(|| maskuj_wartosci(tekst, s, json_tekst)) {
+                Some(wynik) => wynik,
+                None => {
+                    ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
+                    tekst.to_owned()
+                }
+            };
+        }
+    } else {
+        wynik = bez_paniki(|| maskuj_wartosci(tekst, s, json_tekst)).unwrap_or_else(|| tekst.to_owned());
+    }
+    if let Some(zw) = bez_paniki(|| maskuj_wzorce(&wynik, json_tekst)) {
+        wynik = zw;
+    }
     let popsuty = json_tekst && wynik.as_str() != tekst && json_loads(&wynik).is_none();
     if let Some(dane_ref) = dane.as_ref().filter(|_| popsuty) {
-        let mut zmienione = false;
-        let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
-        wynik = json_dumps(&nowy, false);
+        let nowy = bez_paniki(|| {
+            let mut zmienione = false;
+            let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
+            json_dumps(&nowy, false)
+        });
+        if let Some(nowy) = nowy {
+            wynik = nowy;
+        }
     }
     if wynik.as_str() != tekst {
         maskowane_dodaj(&wynik);
@@ -2273,14 +2334,27 @@ pub fn maskuj_strukture(x: &Value, s: &Sejf, gl: usize) -> Value {
 
 /// Wynik narzędzia (napis, koperta _multimodal, lista części) z zamaskowanymi tekstami.
 pub fn maskuj_wynik(wynik: &Value) -> Value {
-    match wynik {
+    let maskuj = || match wynik {
         Value::String(s) => Value::String(maskuj_tekst(s, None)),
         Value::Array(_) | Value::Object(_) => {
             let s = sejf();
-            s.odswiez();
+            if bez_paniki(|| s.odswiez()).is_none() {
+                ostrzez("jarvo-zgody: sejf kluczy nieczytelny (panic)");
+            }
             maskuj_strukture(wynik, s, 0)
         }
         other => other.clone(),
+    };
+    match bez_paniki(maskuj) {
+        Some(wynik) => wynik,
+        None => {
+            ostrzez("jarvo-zgody: maskowanie wyniku nie powiodło się (panic)");
+            if let Value::String(s) = wynik {
+                bez_paniki(|| Value::String(maskuj_wzorce(s, false))).unwrap_or_else(|| wynik.clone())
+            } else {
+                wynik.clone()
+            }
+        }
     }
 }
 
@@ -2292,8 +2366,10 @@ pub fn hak_wyniku(_tool_name: &str, result: &Value) -> Option<String> {
     if s.is_empty() {
         return None;
     }
-    let nowy = maskuj_tekst(s, None);
-    if nowy.as_str() != s.as_str() { Some(nowy) } else { None }
+    match maskuj_wynik(result) {
+        Value::String(nowy) if nowy.as_str() != s.as_str() => Some(nowy),
+        _ => None,
+    }
 }
 
 /// Hak transform_terminal_output: zamaskowane wyjście albo None.
@@ -2304,8 +2380,10 @@ pub fn hak_terminala(_command: &str, output: &Value) -> Option<String> {
     if s.is_empty() {
         return None;
     }
-    let nowy = maskuj_tekst(s, None);
-    if nowy.as_str() != s.as_str() { Some(nowy) } else { None }
+    match maskuj_wynik(output) {
+        Value::String(nowy) if nowy.as_str() != s.as_str() => Some(nowy),
+        _ => None,
+    }
 }
 
 /// Middleware tool_execution: maskuje wynik, zanim zobaczą go haki innych wtyczek.
