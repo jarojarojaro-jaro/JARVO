@@ -16,6 +16,8 @@ pub mod kolor_math;
 pub mod maska;
 pub mod montaz;
 pub mod napisy;
+pub mod pomiar;
+pub mod qa_wideo;
 pub mod typografia;
 pub mod narzedzia;
 mod proces;
@@ -57,6 +59,7 @@ pub const NAZWY: &[&str] = &[
     "napisy",
     "narzedzia",
     "projekt",
+    "qa_wideo",
     "retime",
     "twarze",
     "typografia",
@@ -74,6 +77,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "napisy" => Some(napisy::uruchom(argv)),
         "narzedzia" => Some(narzedzia::uruchom(argv)),
         "projekt" => Some(projekt::uruchom(argv)),
+        "qa_wideo" => Some(qa_wideo::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),
