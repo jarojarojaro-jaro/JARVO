@@ -767,7 +767,7 @@ fn build_agent(
     env_plik: &Env,
     hermes_src: Option<&Path>,
     report: &mut Vec<Value>,
-    straznik: &mut Straznik,
+    straznik: &mut Straznik<'_>,
     uklad: &UkladBudowy,
     log: &mut dyn FnMut(&str) -> Result<(), Blad>,
 ) -> Wynik<i64> {
@@ -1101,7 +1101,7 @@ fn build_agent(
             &agent.name,
         );
         if agent.name == fleet.orchestrator() {
-            let klucze = hermes::klucze_wzorcow(hermes_src)?;
+            let klucze = hermes::klucze_wzorcow(env_process, hermes_src)?;
             let z_gory = wzorce_z_gory(&klucze);
             if !z_gory.is_empty() {
                 let mut obecne: Vec<String> = cfg
@@ -1237,7 +1237,7 @@ fn build_agent(
     if dest.join("skills").exists() {
         zrodla::write_category_descriptions(&dest.join("skills"))?;
     }
-    let n_jobs = cron::zbuduj_cron(&agent.dir(), &dest, &tokens, hermes_src)?;
+    let n_jobs = cron::zbuduj_cron(env_process, &agent.dir(), &dest, &tokens, hermes_src)?;
     let leftover = dest.join("cron").join("jobs.yaml");
     if leftover.exists() {
         fs::remove_file(&leftover)
@@ -1423,6 +1423,7 @@ fn przebieg(
     let mut summary: Vec<Value> = Vec::new();
     let cache_skanu = cache.join("skan");
     let mut straznik = Straznik::nowy(
+        env_process,
         app,
         hermes_src.as_deref(),
         Some(cache_skanu.as_path()),

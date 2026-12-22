@@ -17,7 +17,7 @@ use jarvo_rdzen::system;
 
 use crate::hermes;
 use crate::util::{
-    self, BladBudowy, Wynik, as_posix, czytaj_tekst, czytaj_tekst_zamien, fnmatchcase, jako_tekst, pole, prawda,
+    self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, czytaj_tekst_zamien, fnmatchcase, jako_tekst, pole, prawda,
     sciezka_resolve, sha256_hex, wczytaj_yaml, wyjscie, zapisz,
 };
 use crate::yaml;
@@ -611,7 +611,7 @@ print(json.dumps([[f.pattern_id, f.severity, f.file, f.line, f.description, f.ma
                   for f in scan_skill(Path(sys.argv[1]), source="community").findings]))
 "#;
 
-fn skanuj_hermesem(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
+fn skanuj_hermesem(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
     let Some(hermes_src) = hermes_src else {
         return Ok(Vec::new());
     };
@@ -619,6 +619,7 @@ fn skanuj_hermesem(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustal
         return Ok(Vec::new());
     }
     let wynik = hermes::uruchom_python_hermesa(
+        env,
         hermes_src,
         SKAN_HERMESA,
         "Skan skilli: skaner Hermesa",
@@ -698,7 +699,7 @@ fn skanuj_hermesem(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustal
 }
 
 /// `skan_skilli.skanuj(katalog, hermes_src)`.
-pub fn skanuj(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
+pub fn skanuj(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
     let mut out = skanuj_strukture(katalog)?;
     let tekstowe = tekstowe();
     for p in wszystkie_wpisy(katalog) {
@@ -723,7 +724,7 @@ pub fn skanuj(katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>
         };
         out.extend(skanuj_tekst(&tekst, &rel));
     }
-    out.extend(skanuj_hermesem(katalog, hermes_src)?);
+    out.extend(skanuj_hermesem(env, katalog, hermes_src)?);
     Ok(out)
 }
 
@@ -831,8 +832,9 @@ fn odcisk(katalog: &Path, hermes_src: Option<&Path>, app: &Path) -> Wynik<String
 
 /// `skan_skilli.Straznik`: skan każdego skilla zewnętrznego w buildzie.
 #[derive(Debug)]
-pub struct Straznik {
+pub struct Straznik<'a> {
     app: PathBuf,
+    env: &'a Env,
     hermes_src: Option<PathBuf>,
     cache_dir: Option<PathBuf>,
     wyjatki: Vec<Value>,
@@ -843,8 +845,9 @@ pub struct Straznik {
     pamiec: HashMap<(String, String), Vec<Ustalenie>>,
 }
 
-impl Straznik {
+impl<'a> Straznik<'a> {
     pub fn nowy(
+        env: &'a Env,
         app: &Path,
         hermes_src: Option<&Path>,
         cache_dir: Option<&Path>,
@@ -856,6 +859,7 @@ impl Straznik {
         };
         Ok(Straznik {
             app: app.to_path_buf(),
+            env,
             hermes_src: hermes_src.map(Path::to_path_buf),
             cache_dir: cache_dir.map(Path::to_path_buf),
             wyjatki,
@@ -869,7 +873,7 @@ impl Straznik {
 
     fn skanuj_skilla(&mut self, katalog: &Path) -> Wynik<Vec<Ustalenie>> {
         let Some(cache_dir) = self.cache_dir.clone() else {
-            return skanuj(katalog, self.hermes_src.as_deref());
+            return skanuj(self.env, katalog, self.hermes_src.as_deref());
         };
         let odc = odcisk(katalog, self.hermes_src.as_deref(), &self.app)?;
         let plik = cache_dir.join(format!("{odc}.json"));
@@ -884,7 +888,7 @@ impl Straznik {
                 .unwrap_or_default();
             return Ok(lista);
         }
-        let wynik = skanuj(katalog, self.hermes_src.as_deref())?;
+        let wynik = skanuj(self.env, katalog, self.hermes_src.as_deref())?;
         fs::create_dir_all(&cache_dir).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &cache_dir)))?;
         let wartosci: Vec<Value> = wynik.iter().map(Ustalenie::do_wartosci).collect();
         zapisz(&plik, &dumps(&Value::Array(wartosci), false, false, None))?;

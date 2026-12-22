@@ -1,5 +1,6 @@
 //! Proces Pythona Hermesa przy budowie floty: jeden wybór interpretera z jego checkoutu/venvu i importu jego repo
-//! (`PYTHONPATH`), wspólny dla API crona, skanera skilli i metadanych wzorców zgód.
+//! (`PYTHONPATH`), wspólny dla API crona, skanera skilli i metadanych wzorców zgód. Proces dostaje środowisko
+//! budowy (`util::Env`), nie stan globalny.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -10,7 +11,7 @@ use jarvo_rdzen::fundament::proces::tekst as tekst_procesu;
 use jarvo_rdzen::srodowisko;
 use jarvo_rdzen::system;
 
-use crate::util::{BladBudowy, Wynik, jako_tekst, wyjscie};
+use crate::util::{BladBudowy, Env, Wynik, jako_tekst, wyjscie};
 
 /// Kod Pythona czytający z `approval.detection.patterns` tylko metadane do JSON: opisy `DANGEROUS_PATTERNS`
 /// (bez wyrażeń), klucze `_REMOVED_PATTERN_KEY_ALIASES` i nazwy z listami `_READ_TOOL_EXEC_FLAGS`.
@@ -24,24 +25,20 @@ print(json.dumps({
 }))
 "#;
 
-/// Uruchamia kod w Pythonie Hermesa. Interpreter to `JARVO_HERMES_PYTHON` z otoczenia, a bez niego Python
-/// venvu checkoutu (`srodowisko::hermes_python`); nigdy Python z PATH. `PYTHONPATH` dostaje checkout Hermesa
-/// na początku (jak w oryginale), a `przygotuj` ustawia argumenty i zmienne konkretnego wywołania.
+/// Uruchamia kod w Pythonie Hermesa w środowisku budowy `env` (z `jarvo_build::wykonaj`, nie ze stanu
+/// globalnego). Interpreter to `JARVO_HERMES_PYTHON` z `env` (istniejący plik z pełną ścieżką), a bez niego Python
+/// venvu checkoutu (`srodowisko::hermes_python`); nigdy Python z PATH. Proces dostaje wyłącznie pary z `env` oraz
+/// jawnie ustawiony `PYTHONPATH` z checkoutem Hermesa na początku (jak w oryginale) i `-P -X utf8`; `przygotuj`
+/// ustawia argumenty i zmienne konkretnego wywołania.
 pub fn uruchom_python_hermesa(
+    env: &Env,
     hermes_src: &Path,
     kod: &str,
     kontekst: &str,
     przygotuj: impl FnOnce(&mut Command),
 ) -> Wynik<Output> {
-    let python = wybierz_python_hermesa(hermes_src, kontekst)?;
-    let separator = if cfg!(windows) { ';' } else { ':' };
-    let stare = std::env::var("PYTHONPATH").unwrap_or_default();
-    let mut cmd = Command::new(&python);
-    cmd.env(
-        "PYTHONPATH",
-        format!("{}{separator}{stare}", hermes_src.to_string_lossy()),
-    );
-    cmd.arg("-c").arg(kod);
+    let python = wybierz_python_hermesa(env, hermes_src, kontekst)?;
+    let mut cmd = polecenie_hermesa(env, hermes_src, &python, kod);
     przygotuj(&mut cmd);
     cmd.output().map_err(|e| {
         BladBudowy::SystemExit(format!(
@@ -51,9 +48,34 @@ pub fn uruchom_python_hermesa(
     })
 }
 
-fn wybierz_python_hermesa(hermes_src: &Path, kontekst: &str) -> Wynik<PathBuf> {
-    if let Some(py) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
-        return Ok(PathBuf::from(py));
+/// Polecenie procesu Hermesa: po `env_clear` tylko pary z `env`, jawny `PYTHONPATH` z checkoutem Hermesa
+/// i `-P -X utf8 -c <kod>`.
+fn polecenie_hermesa(env: &Env, hermes_src: &Path, python: &Path, kod: &str) -> Command {
+    let separator = if cfg!(windows) { ';' } else { ':' };
+    let stare = env.get("PYTHONPATH").unwrap_or("");
+    let mut cmd = Command::new(python);
+    cmd.env_clear();
+    for (klucz, wartosc) in env.iter() {
+        cmd.env(klucz, wartosc);
+    }
+    cmd.env(
+        "PYTHONPATH",
+        format!("{}{separator}{stare}", hermes_src.to_string_lossy()),
+    );
+    cmd.args(["-P", "-X", "utf8", "-c", kod]);
+    cmd
+}
+
+fn wybierz_python_hermesa(env: &Env, hermes_src: &Path, kontekst: &str) -> Wynik<PathBuf> {
+    if let Some(py) = env.get("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
+        let sciezka = PathBuf::from(py);
+        if sciezka.is_file() && sciezka.is_absolute() {
+            return Ok(sciezka);
+        }
+        return wyjscie(format!(
+            "{kontekst}: Python Hermesa z JARVO_HERMES_PYTHON musi być istniejącym plikiem z pełną ścieżką, nie nazwą z PATH ({})",
+            sciezka.display()
+        ));
     }
     let venv = srodowisko::hermes_python(hermes_src);
     if venv.is_file() {
@@ -111,11 +133,11 @@ pub fn klucze_z_metadanych(dane: &Value) -> Vec<String> {
 }
 
 /// Klucze groźnych wzorców terminala z `approval/detection/patterns.py` Hermesa przez jego własny Python.
-pub fn klucze_wzorcow(hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
+pub fn klucze_wzorcow(env: &Env, hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
     let Some(src) = hermes_src else {
         return Ok(Vec::new());
     };
-    let wynik = uruchom_python_hermesa(src, METADANE_WZORCOW, "Wzorce zgód Hermesa", |_| {})?;
+    let wynik = uruchom_python_hermesa(env, src, METADANE_WZORCOW, "Wzorce zgód Hermesa", |_| {})?;
     if !wynik.status.success() {
         let stderr = tekst_procesu(&wynik.stderr);
         return wyjscie(format!(
@@ -133,8 +155,147 @@ pub fn klucze_wzorcow(hermes_src: Option<&Path>) -> Wynik<Vec<String>> {
 
 #[cfg(test)]
 mod testy {
+    use std::collections::HashMap;
+    use std::fs;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
     use super::*;
     use serde_json::json;
+
+    static LICZNIK_TMP: AtomicU64 = AtomicU64::new(0);
+
+    struct KatalogTymczasowy(PathBuf);
+
+    impl Drop for KatalogTymczasowy {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn katalog_tymczasowy() -> KatalogTymczasowy {
+        let n = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
+        let katalog = std::env::temp_dir().join(format!(
+            "jarvo-build-hermes-{}-{n}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&katalog);
+        fs::create_dir_all(&katalog).expect("katalog tymczasowy testu");
+        KatalogTymczasowy(katalog)
+    }
+
+    fn zmienne_polecenia(cmd: &Command) -> HashMap<String, String> {
+        cmd.get_envs()
+            .filter_map(|(k, v)| {
+                v.map(|v| {
+                    (
+                        k.to_string_lossy().into_owned(),
+                        v.to_string_lossy().into_owned(),
+                    )
+                })
+            })
+            .collect()
+    }
+
+    #[test]
+    fn wybor_pythona_i_srodowisko_z_env_obcy_pythonpath() {
+        let tmp = katalog_tymczasowy();
+        let hermes_src = tmp.0.join("hermes");
+        fs::create_dir_all(&hermes_src).unwrap();
+        let python = tmp.0.join("bin").join("python");
+        fs::create_dir_all(python.parent().unwrap()).unwrap();
+        fs::write(&python, b"").unwrap();
+        let python_tekst = python.to_string_lossy().into_owned();
+        let env = Env::z_par(&[
+            ("JARVO_HERMES_PYTHON".to_owned(), python_tekst.clone()),
+            ("PYTHONPATH".to_owned(), "/obcy/pythonpath".to_owned()),
+            ("PATH".to_owned(), "/nie/ma".to_owned()),
+            ("INNA".to_owned(), "wartosc".to_owned()),
+        ]);
+        let wybrany = wybierz_python_hermesa(&env, &hermes_src, "test").unwrap();
+        assert_eq!(wybrany, python);
+        let cmd = polecenie_hermesa(&env, &hermes_src, &wybrany, "print(1)");
+        assert_eq!(cmd.get_program(), python.as_os_str());
+        let argumenty: Vec<String> = cmd
+            .get_args()
+            .map(|a| a.to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(
+            argumenty,
+            vec![
+                "-P".to_owned(),
+                "-X".to_owned(),
+                "utf8".to_owned(),
+                "-c".to_owned(),
+                "print(1)".to_owned(),
+            ]
+        );
+        let zmienne = zmienne_polecenia(&cmd);
+        assert_eq!(zmienne.len(), 4);
+        let separator = if cfg!(windows) { ';' } else { ':' };
+        let oczekiwany_pythonpath = format!(
+            "{}{separator}/obcy/pythonpath",
+            hermes_src.to_string_lossy()
+        );
+        assert_eq!(
+            zmienne.get("PYTHONPATH").map(String::as_str),
+            Some(oczekiwany_pythonpath.as_str())
+        );
+        assert_eq!(
+            zmienne.get("JARVO_HERMES_PYTHON").map(String::as_str),
+            Some(python_tekst.as_str())
+        );
+        assert_eq!(zmienne.get("PATH").map(String::as_str), Some("/nie/ma"));
+        assert_eq!(zmienne.get("INNA").map(String::as_str), Some("wartosc"));
+        assert!(!zmienne.contains_key("PYTHONHOME"));
+
+        let bez_pythonpath = Env::z_par(&[(
+            "JARVO_HERMES_PYTHON".to_owned(),
+            python_tekst.clone(),
+        )]);
+        let cmd = polecenie_hermesa(&bez_pythonpath, &hermes_src, &wybrany, "kod");
+        let zmienne = zmienne_polecenia(&cmd);
+        let tylko_hermes = format!("{}{separator}", hermes_src.to_string_lossy());
+        assert_eq!(
+            zmienne.get("PYTHONPATH").map(String::as_str),
+            Some(tylko_hermes.as_str())
+        );
+        assert_eq!(zmienne.len(), 2);
+    }
+
+    #[test]
+    fn python_hermesa_z_env_musi_byc_plikiem_z_pelnej_sciezki() {
+        let tmp = katalog_tymczasowy();
+        let hermes_src = tmp.0.join("hermes");
+        fs::create_dir_all(&hermes_src).unwrap();
+        let katalog = tmp.0.join("katalog");
+        fs::create_dir_all(&katalog).unwrap();
+        let brak = tmp.0.join("brak-pythona");
+        let zle = [
+            "python3".to_owned(),
+            katalog.to_string_lossy().into_owned(),
+            brak.to_string_lossy().into_owned(),
+        ];
+        for sciezka in zle {
+            let env = Env::z_par(&[("JARVO_HERMES_PYTHON".to_owned(), sciezka.clone())]);
+            let wynik = wybierz_python_hermesa(&env, &hermes_src, "test");
+            assert!(
+                matches!(&wynik, Err(BladBudowy::SystemExit(_))),
+                "{sciezka}: {wynik:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn python_hermesa_bez_env_z_venvu_checkoutu() {
+        let tmp = katalog_tymczasowy();
+        let hermes_src = tmp.0.join("hermes");
+        let venv = srodowisko::hermes_python(&hermes_src);
+        fs::create_dir_all(venv.parent().unwrap()).unwrap();
+        fs::write(&venv, b"").unwrap();
+        let env = Env::z_par(&[("PYTHONPATH".to_owned(), "/obcy".to_owned())]);
+        let wybrany = wybierz_python_hermesa(&env, &hermes_src, "test").unwrap();
+        assert_eq!(wybrany, venv);
+    }
 
     #[test]
     fn klucze_z_metadanych_aliasy_i_kolejnosc() {
