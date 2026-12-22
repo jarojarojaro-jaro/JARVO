@@ -38,17 +38,17 @@ i bez tokenów na render; sieć tylko raz, gdy na komputerze właściciela pierw
 
 ## Kroki
 ```bash
-C="$HERMES_HOME/skills/design/warsztat-3d/scripts/cad.py"
-@@PY@@ "$C" stan                                            # silnik, podgląd, ffmpeg (albo co pobierze 1. użycie)
-@@PY@@ "$C" zainstaluj                                      # 1. użycie u właściciela: silnik CAD teraz
-@@PY@@ "$C" zbuduj model.py -o out/3d/uchwyt --podglad      # STEP, STL, GLB, 3MF, raport JSON i PNG
-@@PY@@ "$C" zbuduj model.py -o out/3d/uchwyt --formaty stl,3mf --material petg
-@@PY@@ "$C" podglad out/3d/uchwyt/model.glb -o out/3d/uchwyt/spod.png --wysokosc -40 --siatka
-@@PY@@ "$C" obrot out/3d/uchwyt/model.glb -o out/3d/uchwyt/obrot.mp4 --sekundy 6 --rozmiar 1080x1080
+C="jarvo skrypt cad"
+$C stan                                            # silnik, podgląd, ffmpeg (albo co pobierze 1. użycie)
+$C zainstaluj                                      # 1. użycie u właściciela: silnik CAD teraz
+$C zbuduj model.py -o out/3d/uchwyt --podglad      # STEP, STL, GLB, 3MF, raport JSON i PNG
+$C zbuduj model.py -o out/3d/uchwyt --formaty stl,3mf --material petg
+$C podglad out/3d/uchwyt/model.glb -o out/3d/uchwyt/spod.png --wysokosc -40 --siatka
+$C obrot out/3d/uchwyt/model.glb -o out/3d/uchwyt/obrot.mp4 --sekundy 6 --rozmiar 1080x1080
 ```
 **Pierwsze użycie na komputerze właściciela.** W instalacji Jarva na komputerze (bez kontenera) silnika CAD na
 początku nie ma: `stan` mówi wtedy „pobierze się przy pierwszym…” (z `--json`: `silnik_przy_uzyciu`, ok. 215 MB).
-Pierwsze `zbuduj` pobiera go z sumami z manifestu (1–3 min), więc najpierw `cad.py zainstaluj` z limitem czasu
+Pierwsze `zbuduj` pobiera go z sumami z manifestu (1–3 min), więc najpierw `jarvo skrypt cad zainstaluj` z limitem czasu
 terminala ok. 900 s i jedno zdanie do właściciela („instaluję raz silnik 3D, ok. 2 min”). Przerwane pobieranie
 wznowi się przy następnym poleceniu. Three.js do podglądu przychodzi już z instalacją Jarva (narzędzia npm floty);
 gdy `stan` pokazuje „brak Three.js”, właściciel uruchamia instalację jeszcze raz. Błąd instalacji (brak sieci, inna
@@ -60,7 +60,7 @@ suma) zgłaszasz właścicielowi, nie obchodzisz go.
 2. **Skrypt modelu** (`model.py` w katalogu zlecenia): parametry na górze jako nazwane zmienne z komentarzem,
    potem budowa, na końcu `wynik = ...`. Wzory: `assets/przyklady/katownik.py` (jedna część),
    `assets/przyklady/obudowa.py` (dwie części z nazwami i kolorami). Ściąga API: `references/build123d.md`.
-3. **Budowa:** `cad.py zbuduj … --podglad`. Błąd skryptu wraca z numerem linii; popraw i powtórz.
+3. **Budowa:** `jarvo skrypt cad zbuduj … --podglad`. Błąd skryptu wraca z numerem linii; popraw i powtórz.
 4. **Sprawdź sam, zanim pokażesz:** raport (`wymiary_mm` zgodne z zamówieniem, `poprawny: true`, `bryly` = liczba
    części, brak `!` o osobnych bryłach) i obejrzyj PNG (otwory tam, gdzie mają być, nic nie wisi w powietrzu).
    Wątpliwy fragment → drugi widok (`podglad --kat 215`, `--wysokosc -40` od spodu, `--siatka` dla skali).
@@ -68,7 +68,7 @@ suma) zgłaszasz właścicielowi, nie obchodzisz go.
    właściciela: wymiary, masa w wybranym materiale (przy 100% wypełnienia; realny wydruk 15–20% wypełnienia waży
    mniej), które pliki do slicera (3MF albo STL; zestaw: osobny STL każdej części).
 6. **Oddaj:** PNG i (na prośbę albo do filmu) MP4 liniami `MEDIA:<ścieżka>`; pliki CAD (STEP, STL, 3MF, GLB) też
-   `MEDIA:`, a przy wielu plikach link do katalogu `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <katalog>`.
+   `MEDIA:`, a przy wielu plikach link do katalogu `jarvo skrypt jarvo_link <katalog>`.
    W odpowiedzi: co to jest, wymiary, masa, co przyjąłeś bez danych od właściciela, jak zmienić (parametr w skrypcie).
 
 ## Opcje
@@ -93,7 +93,7 @@ rdzenie, więc kilka renderów naraz nie przyspiesza): na serwerze z 4 rdzeniami
 minut renderu (np. 20 s w 1080 × 1080 na serwerze ≈ 6–7 min) → najpierw powiedz właścicielowi, ile potrwa.
 
 ## Nigdy
-- **Bez sieci w skrypcie modelu:** żadnych pobrań, `requests`, `urllib`; `cad_model.py` blokuje gniazda.
+- **Bez sieci w skrypcie modelu:** żadnych pobrań, `requests`, `urllib`; `jarvo skrypt cad_model` blokuje gniazda.
   `export_to_pcbway` (wysyła plik do PCBWay) i `download_*` z bibliotek materiałów są zakazane: plik klienta nie
   wychodzi z serwera bez zgody właściciela.
 - Pliki wejściowe tylko lokalne i od właściciela (`import_step`, `import_svg` z ścieżki w zleceniu): z internetu

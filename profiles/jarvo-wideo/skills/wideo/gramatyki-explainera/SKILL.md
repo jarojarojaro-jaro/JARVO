@@ -20,12 +20,12 @@ Osiem sposobów rysowania fragmentu filmu z lektorem: wykresy jak w The Economis
 kolaż Vox, prezentacja z premiery, historyjka z prostą postacią, typografia kinetyczna i płaski świat Kurzgesagt.
 Każda gramatyka to klip: jeden plik spec (JSON) → odcinek animacji o dokładnej długości, z cue przypiętymi do słów
 lektora. Silnik kanwy to huashu-art-motion (MIT, 花叔) pod polską nakładką (`/_lib/jarvo/huashu_pl.js`: kroje z ą–ż,
-liczby po polsku, neutralna postać), a spec, render i kontrola są nasze (`gramatyka.py`, `html_wideo.py`).
+liczby po polsku, neutralna postać), a spec, render i kontrola są nasze (`jarvo skrypt gramatyka`, `jarvo skrypt html_wideo`).
 
 ## Kiedy
 - Explainer, film z danymi, samouczek albo historia z lektorem (`rodzaje-filmu`: `explainer.md`, `dane.md`), a
   fragment lektora ma jasną robotę: liczby, mechanizm, rozumowanie, lista, produkt, przeżycie, argument z materiałami.
-- Wstawka 3–15 s do większego filmu (montaż w `projekt.py`), w poziomie albo w pionie 9:16, także z przezroczystym
+- Wstawka 3–15 s do większego filmu (montaż w `jarvo skrypt projekt`), w poziomie albo w pionie 9:16, także z przezroczystym
   tłem nad nagraniem (`--alfa`).
 
 ## Nie do
@@ -36,25 +36,25 @@ liczby po polsku, neutralna postać), a spec, render i kontrola są nasze (`gram
 - Prowadzący z klatkami postaci (`prowadzacy`): to tylko wzór i metoda, bez klipu (`references/prowadzacy.md`).
 
 ## Przebieg (wszystko samo, bez zatwierdzania po drodze)
-1. **Silnik raz:** `@@PY@@ "$HERMES_HOME/scripts/narzedzia.py" instaluj huashu` (ok. 45 MB z gitem, potem sekundy).
-2. **Lektor najpierw:** `film.py narracja narracja.txt -o out/wideo/src/lektor.wav` daje `os_czasu.json` (słowa
+1. **Silnik raz:** `jarvo skrypt narzedzia instaluj huashu` (ok. 45 MB z gitem, potem sekundy).
+2. **Lektor najpierw:** `jarvo skrypt film narracja narracja.txt -o out/wideo/src/lektor.wav` daje `os_czasu.json` (słowa
    z czasem). Fakty i liczby z briefu Sherlocka `out/wideo/src/fakty.json`; zmyślone tylko ze znaczkiem „dane przykładowe”.
 3. **Gramatyka fragmentu:** `references/wybor.md` (tabela „ten fragment lektora… → wybierz”). W jednym fragmencie
    jedna gramatyka; film może je zmieniać między fragmentami. Czytasz tylko kartę wybranej gramatyki
    (`references/<nazwa>.md`) i raz `references/wspolne-zasady.md` (12 zasad).
-4. **Wzór:** `gramatyka.py wzor <nazwa> --arkusz out/wideo/wzor-<nazwa>.jpg` (stopklatki ich filmu pokazowego,
+4. **Wzór:** `jarvo skrypt gramatyka wzor <nazwa> --arkusz out/wideo/wzor-<nazwa>.jpg` (stopklatki ich filmu pokazowego,
    ok. 8 s, 2,5–3 razy gęstszego niż prawdziwe tempo). Bierzesz technikę, nie tempo ani teksty.
-5. **Spec:** `gramatyka.py szablon <nazwa> [--format 9:16] -o out/wideo/src/klip-<nazwa>/spec.json`. Jeden klip =
+5. **Spec:** `jarvo skrypt gramatyka szablon <nazwa> [--format 9:16] -o out/wideo/src/klip-<nazwa>/spec.json`. Jeden klip =
    jeden katalog (obrazy obok). Teksty po polsku, krótko (lektor mówi resztę). Cue przypinasz do słów lektora:
    `"slowo": "2024"` (+ `"nth"`, `"offset"`) zamiast `"at"`, klip na osi lektora `"od": "u3"` i `"do": "u3.koniec"`
    (albo sekundy). Pola `data` i rodzaje cue: karta gramatyki; kontrakt: `references/kontrakt-spec.md`.
-6. **Sprawdzenie:** `gramatyka.py sprawdz …/spec.json` (kod 0): rodzaje cue, słowa lektora w oknie klipu, czasy,
+6. **Sprawdzenie:** `jarvo skrypt gramatyka sprawdz …/spec.json` (kod 0): rodzaje cue, słowa lektora w oknie klipu, czasy,
    obrazy, chińskie znaki, liczby kontra `fakty.json`, pion bez `safe.bottom`.
-7. **Stopklatki i poprawki:** `gramatyka.py render …/spec.json --klatki 0.5,2,4,…` → arkusz `klatki/spec-arkusz.jpg`
+7. **Stopklatki i poprawki:** `jarvo skrypt gramatyka render …/spec.json --klatki 0.5,2,4,…` → arkusz `klatki/spec-arkusz.jpg`
    oglądasz (vision): polskie ogonki, nic poza kadrem, jeden punkt uwagi, liczby po polsku, kontrola z karty.
-8. **Pomiar:** `gramatyka.py pomiar …/spec.json [--platforma tiktok]` (`html_wideo.py pomiar` strony klipu: czas
+8. **Pomiar:** `jarvo skrypt gramatyka pomiar …/spec.json [--platforma tiktok]` (`jarvo skrypt html_wideo pomiar` strony klipu: czas
    czytania, kontrast, strefy UI, liczby bez źródła); błędy poprawiasz albo opisujesz świadomy wyjątek.
-9. **Klip:** `gramatyka.py render …/spec.json -o out/wideo/klip-<nazwa>.mp4` (z `--alfa` → `.mov` ProRes 4444).
+9. **Klip:** `jarvo skrypt gramatyka render …/spec.json -o out/wideo/klip-<nazwa>.mp4` (z `--alfa` → `.mov` ProRes 4444).
    Do filmu idzie przez projekt edytora (`film-z-kodu/references/projekt-edytora.md`), z lektorem i dźwiękiem
    (`lektor-i-dzwiek`); przed oddaniem `kontrola-wideo`.
 
@@ -74,7 +74,7 @@ liczby po polsku, neutralna postać), a spec, render i kontrola są nasze (`gram
 - `references/wybor.md`: osiem gramatyk w tabeli, wybór do fragmentu lektora, dwie zasady awaryjne.
 - `references/wspolne-zasady.md`: 12 zasad wspólnych, ściąga bibliotek (`MO`, `CAM`, `DG`, `TY`, `CH`, `UI`, `CL`,
   `TOON`) i przejść (`transitions.js`) do własnych stron.
-- `references/kontrakt-spec.md`: polecenia `gramatyka.py`, spec, pola cue, `safe`, `number`, `slowo`/`od`/`do`.
+- `references/kontrakt-spec.md`: polecenia `jarvo skrypt gramatyka`, spec, pola cue, `safe`, `number`, `slowo`/`od`/`do`.
 - Karty gramatyk: `kurzgesagt.md`, `vox.md`, `tablica.md`, `historyjka.md`, `kinetyczna.md`, `3b1b.md`,
   `prezentacja.md`, `wykresy.md`; `prowadzacy.md` (tylko wzór i metoda).
 

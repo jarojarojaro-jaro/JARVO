@@ -1,9 +1,9 @@
 # Typografia kinetyczna (`kinetyczna`, w kodzie `y5_kinetic_type`)
 
-Słowa są aktorami: każde kluczowe słowo wpada na akcent, główne słowo jest tak duże, że czyta się je w mgnieniu oka, a w kadrze zawsze jest jeden punkt skupienia; kamera i tło ciągle się ruszają, słowa po wylądowaniu stoją. Wzór: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" wzor kinetyczna --arkusz out/wideo/wzor-kinetyczna.jpg`; start: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" szablon kinetyczna [--format 9:16] -o out/wideo/src/klip-kinetyczna/spec.json`.
+Słowa są aktorami: każde kluczowe słowo wpada na akcent, główne słowo jest tak duże, że czyta się je w mgnieniu oka, a w kadrze zawsze jest jeden punkt skupienia; kamera i tło ciągle się ruszają, słowa po wylądowaniu stoją. Wzór: `jarvo skrypt gramatyka wzor kinetyczna --arkusz out/wideo/wzor-kinetyczna.jpg`; start: `jarvo skrypt gramatyka szablon kinetyczna [--format 9:16] -o out/wideo/src/klip-kinetyczna/spec.json`.
 
 Kod: klip `$HUASHU/scripts/engine/clips/y5_kinetic_type.js`, przykład `$HUASHU/scripts/engine/examples/y5_kinetic_type.json` (tytuł z `sub`, trzy etapy z `label` i `key`, `highlight` na ostatnim), film pokazowy `$HUASHU/scripts/engine/demos/y5_kinetic_type/` (MIT). Film pokazowy: 8,5 s, 60 fps, muzyka 120 BPM, 4 ujęcia; jego gęstość zdarzeń (jedno na ósemkę) jest dwa razy większa niż w filmach z tekstem piosenek: bierz technikę, nie tempo.
-Potok: `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gramatyka.py render … --klatki 0.5,2,4` → pełny `render`.
+Potok: `szablon` → polskie teksty i `slowo` → `jarvo skrypt gramatyka sprawdz` → `jarvo skrypt gramatyka render … --klatki 0.5,2,4` → pełny `render`.
 
 Rodowód: czołówka Saula Bassa do „Północ, północny zachód” (1959) uchodzi za pierwsze duże użycie ruchomej typografii w filmie fabularnym; po 2008 r. teledyski z tekstem w After Effects zrobiły z niej standard explainerów, list, cytatów i otwarć z liczbą.
 
@@ -66,7 +66,7 @@ Rodowód: czołówka Saula Bassa do „Północ, północny zachód” (1959) uc
 | `highlight` | `data.word` (słowo z głównego słowa; bez niego całe główne słowo) | Zakreślacz pod słowem (0,3 s) i krótkie powiększenie o 6% (sprężyna). Gdy zakreślacz ma kolor tekstu (granatowa strona z żółtym tekstem), tekst pod nim przyjmuje kolor tła. Słowo spoza głównego słowa → ostrzeżenie, nic się nie dzieje (słowo z `sub` koloruj przez `data.key`). Działa pierwszy `highlight` na danej stronie. | `{"at":3,"kind":"highlight","data":{"word":"Wolno"}}` |
 
 ## Minimalny spec (po polsku)
-Lektor: „Wolno znaczy szybko. Wolno, bo jedna zmiana naraz…”. Drugi cue jest przypięty do drugiego „wolno” w narracji, z `offset` −0,03 s (jedna klatka przy 30 fps przed dźwiękiem). `gramatyka.py` liczy `at` z `os_czasu.json` (`film.py narracja`); `nth` liczy wystąpienia od 1.
+Lektor: „Wolno znaczy szybko. Wolno, bo jedna zmiana naraz…”. Drugi cue jest przypięty do drugiego „wolno” w narracji, z `offset` −0,03 s (jedna klatka przy 30 fps przed dźwiękiem). `jarvo skrypt gramatyka` liczy `at` z `os_czasu.json` (`jarvo skrypt film narracja`); `nth` liczy wystąpienia od 1.
 
 ```json
 {"grammar":"y5_kinetic_type","duration":5,"cues":[

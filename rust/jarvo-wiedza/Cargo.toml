@@ -1,19 +1,25 @@
 [package]
 name = "jarvo-wiedza"
-description = "Panel skarbca wiedzy Jarva (Mózg): notatki, graf, wyszukiwanie, uwagi i pamięć"
+description = "Pamięć Hermesa, wyszukiwanie, kompilacja i panel skarbca Jarva"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.22.1"
 chrono.workspace = true
+fancy-regex.workspace = true
+jarvo-build = { path = "../jarvo-build" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
+jarvo-logika-panelu.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
+sha1.workspace = true
+sha2.workspace = true
 unicode-normalization.workspace = true
 
 [lints]

@@ -298,8 +298,8 @@ impl Sasiedzi for Zaleznosci {
         Ok(wynik)
     }
 
-    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path, python: &Path) -> Result<(), Blad> {
-        crate::komputer::nakladka_bramki(u, app, python)
+    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path) -> Result<(), Blad> {
+        crate::komputer::nakladka_bramki(u, app)
     }
 
     fn komputer_dziala(&self, u: &Uklad) -> Result<bool, Blad> {

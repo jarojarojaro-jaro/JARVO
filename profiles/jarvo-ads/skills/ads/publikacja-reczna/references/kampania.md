@@ -54,9 +54,9 @@ reviewed: "2026-10-11"
 }
 ```
 
-Limity Google są twarde (dłuższy tekst = błąd). Performance Max i YouTube: plan i instrukcja opisem, bez `paczka.py`.
+Limity Google są twarde (dłuższy tekst = błąd). Performance Max i YouTube: plan i instrukcja opisem, bez `jarvo skrypt paczka`.
 
-## Co sprawdza `paczka.py`
+## Co sprawdza `jarvo skrypt paczka`
 Błąd (bez paczki): brak daty końca, budżet łączny ponad `--limit`, URL bez `https://`, brak pliku, nieobsługiwany
 format, za duży plik, pusty tekst główny lub nagłówek, nieznany cel/CTA, zły zestaw, limity Google. Uwaga: dłuższe
 teksty Meta, proporcje i rozdzielczość kreacji (ffprobe), brak UTM, brak wykluczeń, kampania Meta krótsza niż 7 dni,

@@ -54,8 +54,10 @@ def kopia(tmp_path):
 def _uruchom(root: Path, *args: str, kod: str | None = None, env: dict | None = None) -> subprocess.CompletedProcess:
     cmd = [sys.executable, "-c", kod, *args] if kod else [sys.executable, str(root / "scripts" / "new-agent.py"), *args]
     srodowisko = {k: v for k, v in os.environ.items() if k != fl.NAKLADKA_ENV}
+    # kopia repo ma tylko części używane przez walidator; wiedza/mapa.py to cienki styk do jarvo.wtyczki,
+    # więc pakiet jarvo (z modułem natywnym) bierzemy z prawdziwego repo
     return subprocess.run(cmd, cwd=root, capture_output=True, text=True, encoding="utf-8",
-                          env={**srodowisko, "PYTHONUTF8": "1", **(env or {})})
+                          env={**srodowisko, "PYTHONUTF8": "1", "JARVO_REPO": str(REPO), **(env or {})})
 
 
 def test_szkielet_agenta_biznesowego_w_nakladce(kopia, tmp_path):

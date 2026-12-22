@@ -49,11 +49,11 @@ Najpierw polecenie, potem ryzyko. Dwa poziomy:
 Przykład: „⛔ OSTRZEŻENIE: Nie zatwierdzaj budżetu przed sprawdzeniem grupy docelowej. Zła grupa zużyje budżet w 2 dni.”
 
 ## Przed i po
-- Przed (23 słowa, 9 potknięć według `prosty.py`): „W związku z powyższym dokonano weryfikacji wdrożenia, które zostało zrealizowane w ramach misji M-12,
+- Przed (23 słowa, 9 potknięć według `jarvo skrypt prosty`): „W związku z powyższym dokonano weryfikacji wdrożenia, które zostało zrealizowane w ramach misji M-12,
   w celu zapewnienia poprawności działania formularza kontaktowego na stronie.”
 - Po: „Sprawdziłem wdrożenie z misji M-12. Formularz kontaktowy działa.”
 
 ## Sprawdzenie
-Akapity, słownik, stronę bierną i łańcuchy liczy skrypt bez modelu: `@@PY@@ "$HERMES_HOME/scripts/prosty.py" --tekst "…"`
+Akapity, słownik, stronę bierną i łańcuchy liczy skrypt bez modelu: `jarvo skrypt prosty --tekst "…"`
 (albo plik), gdy masz terminal. Przegląd tygodnia dostaje te same liczby dla wszystkich wiadomości Jarva do właściciela
-(`fleet_report.py --mode weekly`, klucz `prosty_polski`) jako informację, nie jako ocenę.
+(`jarvo skrypt fleet_report --mode weekly`, klucz `prosty_polski`) jako informację, nie jako ocenę.

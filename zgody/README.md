@@ -5,7 +5,10 @@ zgody są główną ochroną. To kontrola, nie izolacja: polecenie terminala mo�
 Plan i uzasadnienie: [docs/NATYWNIE.md, sekcja (d)](../docs/NATYWNIE.md#d-pozwolenia-jak-w-claude-code) i decyzja I08
 (domyślny tryb „projekt”, tryb pełny tylko na jedną sesję).
 
-Wtyczka Hermesa (`plugin/`: `__init__.py`, `obraz.py`, `plugin.yaml`) ma hak `pre_tool_call`, polecenie `/tryb`
+Zgody i wiedza korzystają z [jednego modułu natywnego](../rust/README.md). Błąd oceny zatrzymuje wywołanie.
+Kod Pythona podany w poleceniu rozpoznaje parser `ast` z Pythona Hermesa.
+
+Wtyczka Hermesa (`plugin/`) ma hak `pre_tool_call`, polecenie `/tryb`
 i middleware `tool_execution` z `obraz.py`. Hak zwraca `approve` (prośba trafia do bramki zgód Hermesa: raz, sesja,
 zawsze, odmowa; w CLI, TUI i w HQ przez `/v1/runs`), `block` albo nic. Middleware oddaje wynik narzędzia
 MCP z obrazem (np. `shot` telefonu, który Hermes zamienia na tekst `MEDIA:<plik>`) jako obraz dla modelu głównego

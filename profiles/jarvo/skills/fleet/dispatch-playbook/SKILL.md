@@ -37,7 +37,7 @@ Szablon: `references/card-template.md`. Minimum:
 ```
 CEL: <co ma powstać, 1–2 zdania>
 KONTEKST: <najwyżej 5 punktów: dla kogo i po co, decyzje już podjęte, ograniczenia, czego NIE robić, znane braki
-          wykonawcy (1–3 z `liczby.py --json` → `braki[<agent>]`)>
+          wykonawcy (1–3 z `jarvo skrypt liczby --json` → `braki[<agent>]`)>
 WEJŚCIA: <pliki/URL, zawsze pełną ścieżką (wykonawca pracuje w swoim katalogu, `workspaces/…` liczy od niego i pliku
          nie znajdzie; wtyczka zgód odrzuci taką treść z gotową pełną ścieżką); brand kit: @@KNOWLEDGE_DIR@@/brands/<marka>/;
          Twoje pliki robocze: @@WORKSPACES_DIR@@/jarvo/…; wyniki rodziców: ścieżka do ich out/, nie treść;
@@ -53,7 +53,7 @@ ZGODA WŁAŚCICIELA: <konto|wysylka|publikacja|usuniecie_konta|wszystko> — „
 Karta to kontrakt, nie streszczenie rozmowy: historia rozmowy i warianty, które rozważałeś, idą do `MISSION.md`
 (wykonawca czyta kartę w każdej turze, więc każde zbędne zdanie płaci wielokrotnie; próba M-261116-koszt-kontekstu-kart,
 paper „Agency”: czytanie kontekstu do 73% kosztu). Znane braki wykonawcy wpisujesz, żeby nie powtórzył ich w rundzie 1
-(2/11 kart za 1. razem w tygodniu do 16.11); bierzesz je z `@@PY@@ "$HERMES_HOME/scripts/liczby.py" --json` (klucz `braki`).
+(2/11 kart za 1. razem w tygodniu do 16.11); bierzesz je z `jarvo skrypt liczby --json` (klucz `braki`).
 Linia `ZGODA WŁAŚCICIELA`, gdy właściciel kazał założyć konto (`konto`), wysłać, opublikować albo usunąć
 konto: cytujesz jego słowa. Czyta ją kod (Komputer Jarva, bramka telefonu), nie model; bez niej taki klik na karcie
 oddajesz właścicielowi (`oddaj-ekran`). Płatności linia nie daje: o zgodę na nią prosisz właściciela w rozmowie

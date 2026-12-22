@@ -128,18 +128,21 @@ jobs:
         run: |
           case "$RUNNER_OS" in
             Linux)
-              cargo zigbuild --release --locked -p jarvo --target "${{ matrix.cel }}.2.28"
+              cargo zigbuild --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}.2.28"
               bin="target/${{ matrix.cel }}/release/jarvo" ;;
             Windows)
-              RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p jarvo --target "${{ matrix.cel }}"
+              RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}"
               bin="target/${{ matrix.cel }}/release/jarvo.exe" ;;
             *)
-              cargo build --release --locked -p jarvo --target "${{ matrix.cel }}"
+              cargo build --release --locked -p jarvo -p jarvo-komputer --target "${{ matrix.cel }}"
               bin="target/${{ matrix.cel }}/release/jarvo" ;;
           esac
           "$bin" version
           mkdir -p ../dist
           cp "$bin" "../dist/jarvo-${{ matrix.platforma }}${bin##*/jarvo}"
+          komp="${bin%/*}/jarvo-komputer${bin##*/jarvo}"
+          "$komp" --version
+          cp "$komp" "../dist/jarvo-komputer-${{ matrix.platforma }}${bin##*/jarvo}"
 
       - name: Binarka jarvo-panel
         working-directory: rust

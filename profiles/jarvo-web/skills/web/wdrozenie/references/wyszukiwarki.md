@@ -10,11 +10,11 @@ Protokół [IndexNow](https://www.indexnow.org/documentation): strona ma plik `h
 a my wysyłamy listę zmienionych adresów. Wyszukiwarki IndexNow (m.in. Bing, Yandex, Seznam, Naver) dzielą się
 zgłoszeniami, więc jedno zgłoszenie do `api.indexnow.org` wystarcza. Google IndexNow nie obsługuje.
 
-- Klucz powstaje raz, przy zakładaniu projektu: `@@PY@@ "@@REPO_DIR@@/profiles/jarvo-web/scripts/indexnow.py" klucz <projekt>/public`
+- Klucz powstaje raz, przy zakładaniu projektu: `jarvo skrypt indexnow klucz <projekt>/public`
   (skill `nowa-strona`).
   Plik trafia do `dist/`, więc jest w odcisku zgody. Klucz jest jawny z założenia, to nie sekret.
   Starszy projekt bez klucza: klucz dodajemy przed buildem, który idzie do zgody, nigdy po zgodzie.
-- Po wdrożeniu: `@@PY@@ "@@REPO_DIR@@/profiles/jarvo-web/scripts/indexnow.py" zglos https://domena.pl --katalog <projekt>/public`.
+- Po wdrożeniu: `jarvo skrypt indexnow zglos https://domena.pl --katalog <projekt>/public`.
   Skrypt czyta sitemapę z produkcji,
   sprawdza, że plik klucza jest na stronie, i dopiero wtedy wysyła. Po zmianie kilku podstron: `--url` dla każdej z nich.
 - Odpowiedź 200 albo 202 jest w porządku (202: klucz jeszcze sprawdzany, adresy przyjęte). 403: plik klucza nie
@@ -74,7 +74,7 @@ lub meta tag). Rekord DNS zmienia tylko właściciel, bo zmiany DNS to osobna zg
 
 ## W raporcie z wdrożenia
 
-- wynik `indexnow.py zglos` (liczba adresów, odpowiedź HTTP),
+- wynik `jarvo skrypt indexnow zglos` (liczba adresów, odpowiedź HTTP),
 - czy domena jest już w Bing Webmaster Tools i Search Console (pytamy właściciela przy pierwszym wdrożeniu),
 - jeśli nie: instrukcja z punktów 2 i 3, prostym językiem, z gotowym adresem sitemapy,
 - raport AI Performance przejrzany: tak/nie (data eksportu i zakres; „nie”, gdy od dodania witryny minęło mniej niż 48 h).

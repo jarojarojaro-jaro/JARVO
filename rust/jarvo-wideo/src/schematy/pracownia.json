@@ -1,0 +1,342 @@
+{
+ "skrypt": true,
+ "prog": "pracownia.py",
+ "opis": "Pracownia malarza (silnikjava, MIT): film, na którym obraz powstaje pociągnięcie po pociągnięciu albo kreska po\nkresce, z pracy zrobionej przez malarza silnika (`maluj.mjs`: pędzel olejny albo kredki, pastele, węgiel, ołówek, tusz,\nakwarela). Strona pracowni jest ich, render robi html_wideo.py, wynik to projekt edytora HQ.\n\n    pracownia.py klatki out/malarz/jezioro/obraz.json [--czasy 2,8,20,33] --arkusz out/wideo/pracownia.jpg\n    pracownia.py film out/malarz/jezioro/obraz.json -o out/wideo/jezioro.mp4 [--czas 30] [--koniec 3.5]\n                      [--uklad pion|poziom] [--dzwiek] [--arkusz qa.jpg] [-- <opcje projekt.py z-kodu, np. --muzyka m.wav>]\n\nObraz (`obraz.json`) robi malarz silnika, wołany przez narzedzia.py (ścieżki ze zmiennych narzędzia):\n    narzedzia.py uruchom silnikjava -- node {MALARZ}/maluj.mjs {MALARZ}/motywy/jezioro.js --styl etiuda --out out/malarz/jezioro\n\nObok obraz.json powstaje `pracownia.html` (kontrakt jarvo: __seek = klatka(t) pracowni, rozmiar z płótna pracowni,\nmoduły z /_lib/malarz/), potem `pracownia.mp4` (obraz filmu bez dźwięku) i z `--dzwiek` `szelest.wav` (szelest\nnarzędzia w rytm ruchu ręki: ich lib/dzwiek.js, liczony w tej samej stronie). `film` składa projekt edytora:\n`projekt.py z-kodu <film> --obraz pracownia.mp4 [--efekty szelest.wav] --render`, więc właściciel podmieni dźwięk,\ndoda muzykę albo przytnie film w edytorze HQ. Kadr: pion 1080×1920, a praca szersza niż 1,2:1 sama w poziomie\n1920×1080 (--uklad wymusza). Czas: --czas s malowania (domyślnie 30) + --koniec s gotowego obrazu (3,5) + 0,9 s wstępu.\nWymaga `narzedzia.py instaluj silnikjava`. Kod wyjścia: 0 ok, 1 błąd renderu, 2 złe wejście.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "klatki",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "pracownia.py klatki",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "obraz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "obraz.json z maluj.mjs (albo zapis ze szkicownika)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--czas"
+            ],
+            "dest": "czas",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy malowania (domyślnie 30)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 30.0
+           },
+           {
+            "flagi": [
+             "--koniec"
+            ],
+            "dest": "koniec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy gotowego obrazu na końcu (domyślnie 3,5)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 3.5
+           },
+           {
+            "flagi": [
+             "--uklad"
+            ],
+            "dest": "uklad",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "pion",
+             "poziom"
+            ],
+            "wymagane": false,
+            "pomoc": "kadr (domyślnie wg proporcji pracy)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--czasy"
+            ],
+            "dest": "czasy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy po przecinku (domyślnie 6 chwil z całego filmu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "JPG ze stopklatkami",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "film",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "pracownia.py film",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "obraz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "obraz.json z maluj.mjs (albo zapis ze szkicownika)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--czas"
+            ],
+            "dest": "czas",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy malowania (domyślnie 30)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 30.0
+           },
+           {
+            "flagi": [
+             "--koniec"
+            ],
+            "dest": "koniec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy gotowego obrazu na końcu (domyślnie 3,5)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 3.5
+           },
+           {
+            "flagi": [
+             "--uklad"
+            ],
+            "dest": "uklad",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "pion",
+             "poziom"
+            ],
+            "wymagane": false,
+            "pomoc": "kadr (domyślnie wg proporcji pracy)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "film .mp4 (obok projekt <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 30
+           },
+           {
+            "flagi": [
+             "--dzwiek"
+            ],
+            "dest": "dzwiek",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "szelest narzędzia jako efekty w projekcie",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JPG z 12 klatkami filmu",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

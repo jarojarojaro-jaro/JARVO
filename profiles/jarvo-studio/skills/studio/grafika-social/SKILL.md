@@ -31,7 +31,7 @@ Tło ze zdjęcia wycinasz `rembg i -m u2net wejscie.png wyjscie.png`, zawsze z `
    node "$HERMES_HOME/scripts/render_html.cjs" grafika.html out/grafiki/post --size 1080x1350 --size 1080x1920 --size 1200x630
    ```
    Jeden plik HTML, wiele formatów: layout reaguje na proporcje (CSS `@container` / media queries po `aspect-ratio`).
-5. **Kontrola:** `check_media.py` + obejrzenie każdego PNG (vision): czytelność na telefonie, obcięcia, literówki.
+5. **Kontrola:** `jarvo skrypt check_media` + obejrzenie każdego PNG (vision): czytelność na telefonie, obcięcia, literówki.
 6. **Warianty:** 2–3 dla grafiki głównej (inny nagłówek albo inny układ), z rekomendacją w RAPORT.md.
 
 ## Wyjścia

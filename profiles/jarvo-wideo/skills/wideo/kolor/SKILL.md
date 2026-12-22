@@ -18,7 +18,7 @@ metadata:
 
 Zwykłe nagranie z telefonu ma po korekcji wyglądać jak zrobione przez kolorystę: najpierw poprawny fundament, potem
 jeden look dla całej sceny. Kolor opisuje jeden słownik JSON (grade), który leży w projekcie edytora HQ w polu
-`color` klipu i który eksport, podgląd i `kolor.py` liczą tym samym LUT 3D.
+`color` klipu i który eksport, podgląd i `jarvo skrypt kolor` liczą tym samym LUT 3D.
 
 ## Kiedy użyć
 - Każde nagranie z kamery albo telefonu przed oddaniem filmu.
@@ -26,35 +26,35 @@ jeden look dla całej sceny. Kolor opisuje jeden słownik JSON (grade), który l
 - Właściciel prosi o „klimat”, „look”, „jak w tym filmie” albo pokazuje wzorzec.
 
 ## Kolejność kroków
-1. **Rozpoznanie:** `@@PY@@ "$HERMES_HOME/scripts/kolor.py" pomiar <plik> --od <s> --do <s>`.
+1. **Rozpoznanie:** `jarvo skrypt kolor pomiar <plik> --od <s> --do <s>`.
    Mierzy jasność (mediana, p10, p90), kontrast, przepalenia i czernie w %, dominantę, nasycenie i skórę twarzy.
    Model twarzy (YuNet, 230 KB) pobiera się sam przy pierwszym `pomiar` albo `auto`.
    Pole `skora_uwaga` w wyniku znaczy, że skóra nie została zmierzona, i podaje powód.
    HDR (HLG, PQ, Dolby Vision) przelicza się sam; materiał Apple Log dostaje w grade `"wejscie": "log"`.
-2. **Auto na każde ujęcie:** `kolor.py auto <plik> --od --do -o out/wideo/<film>/kolor/<ujecie>.json`.
+2. **Auto na każde ujęcie:** `jarvo skrypt kolor auto <plik> --od --do -o out/wideo/<film>/kolor/<ujecie>.json`.
    Kroki idą w stałej kolejności: ekspozycja, środek, balans (wzmocnienie kanałów), kontrast wokół szarości 18%, gęstość.
    Środek (CDL power, najwyżej do 0,75) podnosi twarz poniżej 0,40, gdy ekspozycja wraca przez przepalenia.
    Każdy krok zostaje tylko, gdy poprawia swoją liczbę i nie dokłada przepaleń ani czerni; wynik ma pole `kroki`
    z decyzją „zostaje” albo „wraca”.
-3. **Dopasowanie do ujęcia bohatera:** `kolor.py dopasuj <bohater> <ujecie>… -o out/wideo/<film>/kolor`.
+3. **Dopasowanie do ujęcia bohatera:** `jarvo skrypt kolor dopasuj <bohater> <ujecie>… -o out/wideo/<film>/kolor`.
    Bohater to ujęcie, na którym najlepiej widać osobę; reszta dostaje ekspozycję, balans, kontrast i gęstość
    w stronę jego liczb.
 4. **Selektywne nasycenie przed lookiem:** pole `odcienie` (np. `{"zielen": -25, "zolc": -15}`), bo look doda soku.
-5. **Look na końcu, jeden dla sceny:** `kolor.py look lista`, potem `kolor.py look <nazwa> --grade <ujecie>.json`.
+5. **Look na końcu, jeden dla sceny:** `jarvo skrypt kolor look lista`, potem `jarvo skrypt kolor look <nazwa> --grade <ujecie>.json`.
    Look bierze siłę i wykończenie ze swojego przepisu (siła 0,6…0,7, `czb-film` 1).
    `--sila` służy tylko do korekty po obejrzeniu arkusza.
 6. **Wykończenie:** przychodzi z przepisu looku; własne pole `wykonczenie` w grade zastępuje je w całości.
-7. **Arkusz dla recenzenta:** `kolor.py arkusz <plik>@<s>… --auto --look <nazwa> -o out/wideo/<film>/kolor/arkusz.jpg`
+7. **Arkusz dla recenzenta:** `jarvo skrypt kolor arkusz <plik>@<s>… --auto --look <nazwa> -o out/wideo/<film>/kolor/arkusz.jpg`
    (albo `--grade <g.json>`).
    Arkusz pokazuje przed i po obok siebie z liczbami pomiaru; oglądasz go zawsze, zanim grade trafi do projektu.
-8. **Grade do projektu edytora:** `projekt.py kolor <film> <id>|--wszystkie` z jednym z wariantów:
+8. **Grade do projektu edytora:** `jarvo skrypt projekt kolor <film> <id>|--wszystkie` z jednym z wariantów:
    `--grade <g.json>` (wynik `auto`, `dopasuj` albo `look` zastępuje kolor klipu), `--auto` (auto na klatkach klipu,
    look i wykończenie klipu zostają), `--look <nazwa> [--sila x]` (look z biblioteki z siłą i wykończeniem przepisu).
    Pola `color` w projekcie nie edytujesz ręcznie.
-9. **Kontrola:** `qa_wideo.py` na gotowym filmie zgłasza kolor (progi niżej); „skóra niezmierzona” znaczy brak modelu
-   twarzy: `twarze.py model`, potem kontrola jeszcze raz.
+9. **Kontrola:** `jarvo skrypt qa_wideo` na gotowym filmie zgłasza kolor (progi niżej); „skóra niezmierzona” znaczy brak modelu
+   twarzy: `jarvo skrypt twarze model`, potem kontrola jeszcze raz.
 
-`kolor.py naloz <plik> --grade g.json -o wynik.mp4` daje plik bez edytora, tym samym łańcuchem co eksport.
+`jarvo skrypt kolor naloz <plik> --grade g.json -o wynik.mp4` daje plik bez edytora, tym samym łańcuchem co eksport.
 
 ## Zasady
 - Jeśli look musi ratować obraz, fundament jest zepsuty: wróć do kroku 2.
@@ -74,7 +74,7 @@ jeden look dla całej sceny. Kolor opisuje jeden słownik JSON (grade), który l
 - Ziarna nie dajesz w filmach na telefon i platformy społecznościowe.
 - Zmiana bez lepszej liczby wraca, także Twoja ręczna.
 
-## Progi (kolor.PROGI, te same w auto i w qa_wideo.py)
+## Progi (kolor.PROGI, te same w auto i w jarvo skrypt qa_wideo)
 | liczba | dobrze |
 |---|---|
 | mediana jasności (scena dzienna) | 0,36…0,55 |
@@ -112,20 +112,20 @@ dolny róg przy 0,45 traci 25%), `deband` 0,5 (mieszany pół na pół z orygina
 0,25…0,3 tylko poza platformami, `ostrosc` 0,2…0,4.
 
 ## Biblioteka looków
-`kolor.py look lista` wypisuje 8 looków i do czego każdy jest: `naturalny-plus`, `cieply-film`, `chlodny-czysty`,
+`jarvo skrypt kolor look lista` wypisuje 8 looków i do czego każdy jest: `naturalny-plus`, `cieply-film`, `chlodny-czysty`,
 `teal-pomarancz`, `analog`, `dokument`, `czb-film`, `zlota-godzina`. Przepis looku to czytelny plik
-`scripts/looki/<nazwa>.json` (grade), a `kolor.py look wypiecz` robi z niego `<nazwa>.cube` do innych programów.
+`scripts/looki/<nazwa>.json` (grade), a `jarvo skrypt kolor look wypiecz` robi z niego `<nazwa>.cube` do innych programów.
 
 ## Look ze wzorca
-- Gotowy film twórcy: `kolor.py naucz <wzorzec> --nazwa <nazwa> [--zrodlo <surowe>]` daje przepis grade'u
+- Gotowy film twórcy: `jarvo skrypt kolor naucz <wzorzec> --nazwa <nazwa> [--zrodlo <surowe>]` daje przepis grade'u
   (barwa cieni i świateł, gęstość, krzywa z percentyli, gdy jest źródło) i jego `.cube`.
-- Para surowe i gotowe z tej samej sceny: `kolor.py naucz <gotowe> --zrodlo <surowe> --para --nazwa <nazwa>` daje LUT
+- Para surowe i gotowe z tej samej sceny: `jarvo skrypt kolor naucz <gotowe> --zrodlo <surowe> --para --nazwa <nazwa>` daje LUT
   uśredniony z par pikseli.
-- Look nauczony wpisujesz przez `kolor.py look <pełna ścieżka .json albo .cube> --sila 0.35 --grade <g.json>`.
+- Look nauczony wpisujesz przez `jarvo skrypt kolor look <pełna ścieżka .json albo .cube> --sila 0.35 --grade <g.json>`.
 - Mgła zostaje mgłą: look nie doda głębi, której w klatce nie ma.
 
 ## Scopes i LUT
-- `kolor.py scopes <plik> --chwila <s> [--grade g.json] -o scopes.png`: klatka, waveform jasności, parade RGB
+- `jarvo skrypt kolor scopes <plik> --chwila <s> [--grade g.json] -o scopes.png`: klatka, waveform jasności, parade RGB
   i wektoroskop z linią skóry.
 - Waveform czytasz do ekspozycji i kontrastu, parade do balansu, wektoroskop do nasycenia i skóry.
-- `kolor.py lut --grade g.json -o grade.cube` zapisuje LUT 3D (33 punkty), `-o grade.png` pasek do podglądu.
+- `jarvo skrypt kolor lut --grade g.json -o grade.cube` zapisuje LUT 3D (33 punkty), `-o grade.png` pasek do podglądu.

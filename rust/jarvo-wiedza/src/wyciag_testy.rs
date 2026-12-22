@@ -1,0 +1,86 @@
+//! Podział rozmowy i rozpoznawanie nadawcy przy produkcyjnych progach.
+use serde_json::json;
+
+use super::{dosc_tresci, nadawca, zapis_rozmowy};
+
+#[test]
+fn skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi() {
+    // Jedna wypowiedź ma osobny limit 4000 znaków. Cała tura przekracza 24000.
+    let mut wiadomosci = vec![json!({"role": "user", "content": "Co sądzisz?"})];
+    for _ in 0..6 {
+        wiadomosci.push(json!({"role": "assistant", "content": "Moim zdaniem ".repeat(310)}));
+    }
+    wiadomosci.push(json!({"role": "assistant", "content": "blokada bywa wyborem."}));
+    wiadomosci.push(json!({"role": "user", "content": "Nie zgadzam się."}));
+    let historia = serde_json::Value::Array(wiadomosci);
+    let (czesci, tury, nowe) = zapis_rozmowy(&historia, "jarvo-web", 0, &[]).expect("zapis rozmowy");
+    assert_eq!(czesci.len(), 2);
+    let dluga = &czesci[0];
+    let krotka = &czesci[1];
+    let mut linie = dluga.zapis.lines();
+    assert_eq!(linie.next(), Some("[…początek pominięty…]"));
+    assert!(linie.next().unwrap().starts_with("AGENT jarvo-web: …"));
+    assert!(dluga.zapis.ends_with("blokada bywa wyborem."));
+    assert_eq!(krotka.zapis, "WŁAŚCICIEL: Nie zgadzam się.");
+    assert_eq!((dluga.od, dluga.do_, krotka.od, krotka.do_, tury), (1, 1, 2, 2, 2));
+    assert_eq!(nowe, vec!["Co sądzisz?".to_owned(), "Nie zgadzam się.".to_owned()]);
+}
+
+#[test]
+fn etykieta_nadawcy_w_kanale_wlasciciela() {
+    const PRZYPADKI: &[(&str, &str)] = &[
+        ("[Automat] kopia zapasowa skończona", "AUTOMAT"),
+        ("[Kontrola] dysk zajęty w 81%", "AUTOMAT"),
+        ("[Ping] brama odpowiada", "AUTOMAT"),
+        ("[Strażnik] zapis hasła w pamięci zablokowany", "AUTOMAT"),
+        ("[System] restart bramy po aktualizacji", "AUTOMAT"),
+        ("Kontrola stanu: wszystko działa", "AUTOMAT"),
+        ("[Automat Operatora] raport nocny", "AUTOMAT"),
+        ("Operator: wgraj poprawkę na serwer", "OPERATOR"),
+        ("Operator prosi o raport z kart", "OPERATOR"),
+        ("[Operator] każde ffmpeg puszczaj z nice -n 15", "OPERATOR"),
+        ("(Operator) sprawdź konto Qogita", "OPERATOR"),
+        ("Od Operatora: przenieś karty do archiwum", "OPERATOR"),
+        ("Zlecenie od JARO: lista hackathonów na grudzień", "OPERATOR"),
+        (
+            "Polecenie właściciela (przez Operatora): publikuj tylko za zgodą",
+            "OPERATOR",
+        ),
+        ("[jaro] nie pisz do mnie w nocy", "WŁAŚCICIEL"),
+        ("Operatorka z banku dzwoniła starszy", "WŁAŚCICIEL"),
+        ("Pamiętaj: raport zawsze w piątek", "WŁAŚCICIEL"),
+    ];
+    for &(tekst, etykieta) in PRZYPADKI {
+        for wariant in [
+            tekst.to_owned(),
+            format!(" \n\t{}", tekst.to_uppercase()),
+            tekst.to_lowercase(),
+        ] {
+            assert_eq!(nadawca(&wariant), etykieta, "{wariant}");
+        }
+        let wiadomosci = json!([
+            {"role": "user", "content": tekst},
+            {"role": "assistant", "content": "Przyjąłem."}
+        ]);
+        let (czesci, tury, nowe) = zapis_rozmowy(&wiadomosci, "jarvo", 0, &[]).expect("zapis rozmowy");
+        assert_eq!(czesci.len(), 1);
+        let czesc = &czesci[0];
+        assert_eq!(czesc.zapis, format!("{etykieta}: {tekst}\nAGENT jarvo: Przyjąłem."));
+        assert_eq!(czesc.wiadomosci, vec![(etykieta.to_owned(), tekst.to_owned())]);
+        let oczekiwane = if etykieta == "AUTOMAT" {
+            Vec::<String>::new()
+        } else {
+            vec![tekst.to_owned()]
+        };
+        assert_eq!(nowe, oczekiwane);
+        assert_eq!(tury, 1);
+    }
+}
+
+#[test]
+fn dosc_tresci_progi() {
+    assert!(!dosc_tresci(&["gdzie jest kod strony?"]));
+    assert!(dosc_tresci(&["a", "b"]));
+    let dlugi = "x".repeat(300);
+    assert!(dosc_tresci(&[dlugi.as_str()]));
+}

@@ -13,7 +13,7 @@ pierwsze 2 s najlepszego momentu w oknie zatrzymają widza, który nie widział 
 w zwykłym nagraniu większość okien to nie rolka, więc 70+ tylko dla okien, które przechodzą test, a powitania,
 organizacyjne, dygresje i pożegnania poniżej 30, nawet przy ciekawym temacie. Kandydatów szukasz w najwyżej
 ocenionych oknach **z całego nagrania**: długie nagranie czyta się nierówno i łatwo wybrać wszystko z początku
-(`klipy.py sprawdz` ostrzega, gdy wszystkie rolki są z jednej połowy).
+(`jarvo skrypt klipy sprawdz` ostrzega, gdy wszystkie rolki są z jednej połowy).
 
 ## 2. Czego szukasz (typy momentów)
 | Typ | Rozpoznasz po | Przykład hooka |
@@ -41,7 +41,7 @@ emocja → świadek, riposta → pytanie / domyślna odpowiedź. Wypowiedź z ko
     ostrzega „⚠ pierwsza klatka”),
   - **tytuł-hook** na ekranie **nie powtarza** zdania mówionego: dokłada stawkę, wywołuje odbiorcę albo nazywa
     konflikt (mówca: „Trzy błędy w cenach…” → tytuł „Tracisz marżę?”, nie „3 błędy w cenach”).
-    `klipy.py sprawdz` ostrzega, gdy tytuł powtarza pierwsze sekundy mowy.
+    `jarvo skrypt klipy sprawdz` ostrzega, gdy tytuł powtarza pierwsze sekundy mowy.
   **O tym momencie, nie o całym filmie:** tytuł-hook i opis nazywają konkret, który dzieje się w tej rolce
   (narzędzie, liczba, teza, imię, czynność). Tytuł, który pasowałby do każdej rolki z tego nagrania („Jak
   rozwinąć firmę”), jest zły; nie ma czego nazwać → zacytuj najmocniejsze zdanie rolki zamiast streszczać temat.
@@ -56,7 +56,7 @@ emocja → świadek, riposta → pytanie / domyślna odpowiedź. Wypowiedź z ko
 - **Koniec:** puenta, wniosek albo zdanie domykające; nigdy urwane w pół zdania. Świetnie, gdy koniec zachęca do
   obejrzenia jeszcze raz albo do komentarza.
 - **Długość:** 15…90 s, najczęściej 25…60 s; krótszej puenty nie dopychasz, a chwila dłuższa niż 90 s zwykle mieści dwie rolki.
-  Poza 20…60 s `klipy.py sprawdz` daje uwagę, a powód długości zostaje w KANDYDACI.md.
+  Poza 20…60 s `jarvo skrypt klipy sprawdz` daje uwagę, a powód długości zostaje w KANDYDACI.md.
 - **Mniej, ale mocnych:** domyślnie 3…5 rolek albo tyle, ile w zleceniu; gdy nagranie ma tylko dwie mocne chwile,
   powstają dwie rolki, nie pięć z wypełnieniem.
 - **Pierwsze słowo i pierwsza klatka:** rolka zaczyna się od pełnej spółgłoski pierwszego słowa, bez mlaśnięcia, bez
@@ -70,7 +70,7 @@ emocja → świadek, riposta → pytanie / domyślna odpowiedź. Wypowiedź z ko
 
 ### Cięcia (rzemiosło)
 - **Nigdy w środku słowa.** `od` i `do` segmentu stawiasz w przerwie między słowami (czasy słów są w `nagranie.mowa.json`);
-  `klipy.py sprawdz` ostrzega „tnie słowo” i mówi, dokąd `zbuduj` dosunie granicę: do przerwy obok słowa (słowo
+  `jarvo skrypt klipy sprawdz` ostrzega „tnie słowo” i mówi, dokąd `zbuduj` dosunie granicę: do przerwy obok słowa (słowo
   zostaje, gdy większa jego część jest w segmencie; zapas to połowa przerwy, najwyżej 0,35 s przed i 0,45 s po).
   Dosunięcie może dodać albo zabrać słowo, więc sprawdzasz, czy zdanie dalej się zgadza; prawdziwe czasy rolki są
   w KLIPY.md.
@@ -114,4 +114,4 @@ wersje A/B, opisane w KANDYDACI.md).
 ## 7. Zapis
 `KANDYDACI.md`: mapa tematów + tabela okien (N, od–do, ocena 0–100, najlepszy moment albo „słabe, bo…”) + tabela
 kandydatów (od–do, okno, typ, taktyka, hook: zdanie + tytuł + pierwsza klatka, oceny, dlaczego / dlaczego odpada).
-`plan.json`: wybrane rolki (schemat: `plan.md`). Potem `klipy.py sprawdz`.
+`plan.json`: wybrane rolki (schemat: `plan.md`). Potem `jarvo skrypt klipy sprawdz`.

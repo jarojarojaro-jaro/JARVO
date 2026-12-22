@@ -1,0 +1,4444 @@
+{
+ "skrypt": true,
+ "prog": "projekt.py",
+ "opis": "Projekt montażu z edytora HQ: Wideograf pracuje na tym samym projekcie co użytkownik.\n\nProjekt to `<film>.edycja.json` obok filmu (zapisuje go edytor HQ). Zmieniasz go tymi poleceniami\n(albo ostrożnie edytując JSON), a `render` składa film tym samym silnikiem co przycisk „Eksportuj”\nw edytorze. Użytkownik po otwarciu edytora widzi Twoje zmiany osobno i może je dalej poprawiać.\n\n    projekt.py pokaz <film>                        # co jest na osi (klipy, napisy, audio, długość)\n    projekt.py dodaj-audio <film> <plik> [--start S] [--od S] [--do S] [--glosnosc 0.8] [--wycisz-film] [--narastanie 1] [--wyciszanie 2]\n    projekt.py dzwiek <film> <id> [--glosnosc 0.3] [--narastanie S] [--wyciszanie S] [--wycisz|--wlacz] [--przypnij|--odlacz]\n                      [--rola muzyka|mowa|efekt]   # rola w miksie: muzyka cichnie pod mową, efekt gra bez zmian\n    projekt.py sciszanie <film> [--sila 14] [--wylacz|--wlacz]   # muzyka sama ściszana pod mową (domyślnie 14 dB)\n    projekt.py efekt <film> <rodzaj> [--dlugosc S] [--na T | --start S] [--glosnosc 1] [--ziarno N] [--tylko-plik]\n                                    # efekt liczony kodem na CPU (earshot): whoosh, klik, uderzenie… do dzwieki/;\n                                    # --na: szczyt efektu w T (whoosh na środku przejścia)\n    projekt.py dzwieki [--kategoria pieniadze] [--rola uderzenie] [--szukaj monety] [--muzyka]   # biblioteka CC0\n    projekt.py dodaj-dzwiek <film> <id> [--start S | --na T] [--glosnosc 1] [--narastanie S] [--wyciszanie S]   # --na: szczyt w T\n    projekt.py zdanie <film> --na T [--przed ID|brak] [--uderzenie ID] [--po ID|brak] [--rozbieg 1.17] [--odstep 0.83]\n                                    # narastanie → uderzenie → błysk: duża chwila filmu (najwyżej 2 na film)\n    projekt.py seria <film> --czasy 2.0,2.2,2.4 [--id pop] [--id2 plop] [--glosnosc-od 0.4 --glosnosc-do 0.25]\n                                    # seria elementów: dwa efekty na zmianę, coraz ciszej; za gęsto → jeden whoosh\n    projekt.py slychac <film> [--json raport.json]          # czy efekty słychać pod głosem i muzyką (po montażu)\n    projekt.py slychac [obraz.mp4] --cues cues.json --bed glos.wav [--bed-vol 0.5] [--bed-at 0]   # film z kodu\n    projekt.py wyodrebnij <film> (<id klipu> | --plik inny.mp4 [--start S])   # dźwięk z filmu jako osobne audio\n    projekt.py lektor <film> \"tekst\" [--start S] [--glos pl-PL-MarekNeural] [--tempo +5%]   # lektor jak film.py\n    projekt.py dodaj-tekst <film> \"tekst\" --start S --koniec S [--styl shadow|box|outline|plain] [--kroj Poppins]\n                                           [--y 0.78] [--rozmiar 72] [--kolor #FFFFFF] [--tlo #000000]\n    projekt.py dodaj-klip <film> <plik> [--od S] [--do S] [--tempo 1] [--pozycja N] [--rozmyte|--dopasuj|--wypelnij --fx X --fy Y --zoom Z]\n    projekt.py kadr <film> <id> [--rozmyte|--dopasuj|--wypelnij] [--fx 0.4] [--fy 0.35] [--zoom 1.15]   # kadr klipu\n    projekt.py kolor <film> <id>|--wszystkie [--grade g.json] [--auto] [--look cieply-film [--sila 0.6]] [--styl cieply]\n                     [--jasnosc N] [--kontrast N] [--nasycenie N] [--temperatura N] [--usun] [--podglad]\n                     # kolor klipu: grade z pliku (kolor.py), auto z pomiaru, look z biblioteki, suwaki −100…100\n    projekt.py glos <film> <id>|--wszystkie [--poziom auto|lekki|sredni|mocny|brak] [--probka]   # czysty głos klipu albo audio\n    projekt.py napisy <film> [--srt plik.srt] [--karaoke [#FFE14D]] [--kroj Kanit]   # napisy ze słów (<źródło>.mowa.json) albo SRT\n    projekt.py przejscie <film> <id>|--wszystkie [--typ fade] [--dlugosc 0.5] [--usun]   # przejście na cięciu po klipie\n    projekt.py tnij <film> <id> (--w S | --czesci 3)   # podziel klip w chwili osi albo na równe części\n    projekt.py wytnij <film> --od S --do S          # wytnij kawałek osi (przez klipy); reszta się dosuwa\n    projekt.py usun <film> <id>                    # usuń klip / tekst / audio o danym id (z `pokaz`)\n    projekt.py uwaga <film> <id> (--zrobione \"co zmieniłem\" | --odrzuc \"dlaczego\")   # zamknij uwagę z osi edytora\n    projekt.py z-kodu <film> --obraz czysty.mp4 [--ciecia 5.4,9.6|events.json|os_czasu.json] [--glos lektor.wav[@od]]\n                      [--efekty fx.wav] [--muzyka muzyka.wav] [--z-muzyki plan.muzyka.json] [--audio NAZWA=plik[@od]]\n                      [--napisy film.srt | --slowa lektor.slowa.json[@od]] [--karaoke] [--kroj Caveat] [--styl box]\n                      [--kolor #hex] [--tlo #hex] [--strona anim.html [--preset jarvo] [--html-opcje \"…\"]] [--render]\n                                    # film z kodu jako projekt: obraz w ujęciach, głos i efekty przypięte do obrazu,\n                                    # muzyka osobno, napisy tekstem, suma −14 LUFS; --render: film = render projektu;\n                                    # --strona: z niej powstał obraz (HQ „Edytuj ujęcie”, popraw-ujecie bez --strona)\n    projekt.py popraw-ujecie <film> <id> [--strona anim.html] [--preset jarvo] [--bez-renderu] [--html-opcje \"--rozmiar …\"]\n                                    # poprawka po renderze: render tylko zakresu strony tego ujęcia, podmiana w projekcie,\n                                    # film z projektu (montaż bez renderu stron); długość ujęcia bez zmian; strona,\n                                    # preset i opcje domyślnie z projektu (z-kodu --strona)\n    projekt.py podmien <film> <id> --plik nowe.mp4 [--bez-renderu]   # ujęcie zrobione inaczej, ta sama długość\n    projekt.py sprawdz <film>                      # walidacja jak przy eksporcie\n    projekt.py eksport-nle <film|projekt.edycja.json> --format fcpxml|otio|srt|vtt|rozdzialy|folder [-o CEL] [--kopie]\n                                    # montaż do DaVinci Resolve, Final Cut i Premiere (FCPXML 1.10, OTIO), napisy,\n                                    # rozdziały YouTube; folder: wszystko naraz z NOTATKA.txt (co nie przechodzi 1:1)\n    projekt.py render <film> [--out plik.mp4]      # nowa wersja obok oryginału, na końcu linia MEDIA:\n    (typografia słowo po słowie, klucz `typo`: plan i poprawki robi typografia.py; render rysuje ją tak jak edytor)\n\nCzas S w sekundach osi (po cięciach i zmianach tempa), chyba że opis mówi „źródła” (--od/--do).\nPrzejście leży na środku cięcia i nie skraca filmu (napisy i audio zostają na miejscu); długość to parzysta liczba\nklatek, najwyżej tyle, ile trwa krótszy z dwóch klipów (`pokaz` pokazuje, co wyszło).\nNic nie nadpisuje oryginału: render zapisuje film-edycja.mp4, film-edycja-2.mp4… (`--out` wskazuje inny plik).\n\nFilm z kodu (`z-kodu`): czysty obraz i dźwięki trafiają do `<film>-sciezki/` (obraz bez dźwięku, WAV 48 kHz), projekt\nobok filmu, a film powstaje z projektu (`--render` albo `render <film> --out <film>`), więc w edytorze HQ widać\ndokładnie to, co oddano. Projektu zmienionego w edytorze `z-kodu` nie nadpisze bez `--nadpisz`. `--z-muzyki` bierze\nwarstwy z planu `muzyka.py zrob` (muzyka, efekty, głos osobno; jawne --glos/--efekty/--muzyka mają pierwszeństwo).\nSłowa (`--slowa`) mają czasy od początku lektora: przesuwa je to samo „od” co głos (`--glos plik@od` albo lektor\nw planie muzyki), chyba że podasz własne `--slowa plik@od`.\n\nUwagi (`notes` w projekcie) zostawia właściciel w edytorze HQ: prośba przypięta do chwili osi, często z kadrem\n(obraz w inboxie, oglądasz go przez vision_analyze). Każdą zamykasz `uwaga … --zrobione` albo `--odrzuc` z powodem;\nedytor pokazuje je wtedy jako ✓ z Twoim opisem. `render` ostrzega, gdy zostały otwarte.\n\nRecenzja: każde polecenie zmieniające projekt (także typografia.py) zapisuje zmianę do `<film>.zmiany.json` (operacja,\n`--powod`, zakres osi, stan przed i po). Właściciel w edytorze HQ ogląda ją Przed/Po i decyduje: Zostaw, Popraw\n(notatka wraca jako uwaga z osi) albo Odrzuć (cofa tylko tę zmianę). Odrzucenia i poprawki trafiają do\n`recenzja-reguly.md` w katalogu filmu i do Twoich orzeczeń w skarbcu (obowiązują we wszystkich filmach, ta sama reguła\ndrugi raz = licznik „×N”); `pokaz` wypisuje stan recenzji i obie listy reguł.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "pokaz",
+       "aliasy": [],
+       "pomoc": "co jest na osi czasu",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py pokaz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "także cały projekt",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dodaj-audio",
+       "aliasy": [],
+       "pomoc": "muzyka, lektor, efekt",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dodaj-audio",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "od której sekundy osi gra",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fragment źródła: początek (s)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--do"
+            ],
+            "dest": "do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fragment źródła: koniec (s)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glosnosc"
+            ],
+            "dest": "glosnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "0–2 (muzyka pod lektorem ok. 0.15–0.3)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--wycisz-film"
+            ],
+            "dest": "wycisz_film",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wycisz oryginalny dźwięk klipów",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--narastanie"
+            ],
+            "dest": "narastanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "narastanie na początku (s, do 10, najwyżej połowa)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wyciszanie"
+            ],
+            "dest": "wyciszanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wyciszanie na końcu (s; muzyka dłuższa niż film cichnie na końcu filmu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dzwiek",
+       "aliasy": [],
+       "pomoc": "głośność i zanik klipu albo audio",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dzwiek",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--wycisz",
+           "--wlacz"
+          ]
+         },
+         {
+          "wymagane": false,
+          "flagi": [
+           "--przypnij",
+           "--odlacz"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "klip albo audio (z `pokaz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glosnosc"
+            ],
+            "dest": "glosnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "0–2 (1 = bez zmian)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--narastanie"
+            ],
+            "dest": "narastanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s (0 = bez)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wyciszanie"
+            ],
+            "dest": "wyciszanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s (0 = bez)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wycisz"
+            ],
+            "dest": "wycisz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wycisz dźwięk klipu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--wlacz"
+            ],
+            "dest": "wlacz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "włącz dźwięk klipu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--przypnij"
+            ],
+            "dest": "przypnij",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "audio przypięte do obrazu: przy cięciu klipów idzie z nimi",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--odlacz"
+            ],
+            "dest": "odlacz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "audio odłączone od obrazu: przy cięciu tylko się przesuwa",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--rola"
+            ],
+            "dest": "rola",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "muzyka",
+             "mowa",
+             "efekt"
+            ],
+            "wymagane": false,
+            "pomoc": "rola audio w miksie: muzyka cichnie pod mową, mowa ją ścisza, efekt bez zmian",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sciszanie",
+       "aliasy": [],
+       "pomoc": "muzyka sama ściszana pod mową w eksporcie (domyślnie włączone, 14 dB)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py sciszanie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--wylacz",
+           "--wlacz"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--sila"
+            ],
+            "dest": "sila",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "o ile dB ciszej pod mową (6–24, plan: 12–15)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wylacz"
+            ],
+            "dest": "wylacz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "muzyka gra równo (np. już zmiksowana pod lektora)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--wlacz"
+            ],
+            "dest": "wlacz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "efekt",
+       "aliasy": [],
+       "pomoc": "efekt liczony kodem na CPU (earshot) do dzwieki/ i na oś",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py efekt",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--start",
+           "--na"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "rodzaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "whoosh",
+             "whoosh-duzy",
+             "swish",
+             "klik",
+             "pop",
+             "uderzenie",
+             "narastanie",
+             "spadek",
+             "glitch",
+             "pisanie",
+             "migawka",
+             "dzwonek"
+            ],
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--dlugosc"
+            ],
+            "dest": "dlugosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s (0.1–4; whoosh domyślnie 0.6, klik naturalny)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "od której sekundy osi gra",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--na"
+            ],
+            "dest": "na",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "chwila osi, w którą trafia szczyt efektu (whoosh: środek przejścia)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glosnosc"
+            ],
+            "dest": "glosnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "0–2",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--ziarno"
+            ],
+            "dest": "ziarno",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "inne ziarno = inne wykonanie tego samego efektu",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 1
+           },
+           {
+            "flagi": [
+             "--tylko-plik"
+            ],
+            "dest": "tylko_plik",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko plik w dzwieki/, bez zmiany projektu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wynik jako JSON (plik, szczyt, dl)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dodaj-tekst",
+       "aliasy": [],
+       "pomoc": "tekst albo napis na obrazie",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dodaj-tekst",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "tekst",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--koniec"
+            ],
+            "dest": "koniec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--styl"
+            ],
+            "dest": "styl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "shadow",
+             "box",
+             "outline",
+             "plain"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--y"
+            ],
+            "dest": "y",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "położenie w pionie 0–1 (0.84 = dół; w kadrze pionowym domyślnie 0.68, nad opisem)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmiar"
+            ],
+            "dest": "rozmiar",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kolor"
+            ],
+            "dest": "kolor",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tlo"
+            ],
+            "dest": "tlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "kolor tła (styl box) albo obrysu (outline)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--napis"
+            ],
+            "dest": "napis",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "napis (wspólny styl napisów w edytorze)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--kroj"
+            ],
+            "dest": "kroj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "krój z listy edytora: nazwa („Bąbelki”) albo rodzina („Rubik Bubbles”)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dodaj-klip",
+       "aliasy": [],
+       "pomoc": "klip albo plansza na ścieżce głównej",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dodaj-klip",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--wypelnij",
+           "--rozmyte",
+           "--dopasuj"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--do"
+            ],
+            "dest": "do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tempo"
+            ],
+            "dest": "tempo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--pozycja"
+            ],
+            "dest": "pozycja",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "miejsce na ścieżce (0 = na początek; domyślnie na koniec)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wypelnij"
+            ],
+            "dest": "wypelnij",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wypełnij kadr (fit=cover), np. pion z poziomego",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--rozmyte"
+            ],
+            "dest": "rozmyte",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "całe ujęcie na rozmytym tle z niego samego (fit=blur)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--dopasuj"
+            ],
+            "dest": "dopasuj",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "całe ujęcie z czarnymi pasami (fit=contain)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--fx"
+            ],
+            "dest": "fx",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "punkt skupienia poziomo 0–1 (0.5 = środek, twarz mówcy z klatek)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fy"
+            ],
+            "dest": "fy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "punkt skupienia pionowo 0–1",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--zoom"
+            ],
+            "dest": "zoom",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przybliżenie 1–3 (punch-in ok. 1.15)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "kadr",
+       "aliasy": [],
+       "pomoc": "kadr klipu: wypełnij/dopasuj, punkt skupienia, przybliżenie",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py kadr",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--wypelnij",
+           "--rozmyte",
+           "--dopasuj"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wypelnij"
+            ],
+            "dest": "wypelnij",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wypełnij kadr (fit=cover), np. pion z poziomego",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--rozmyte"
+            ],
+            "dest": "rozmyte",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "całe ujęcie na rozmytym tle z niego samego (fit=blur)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--dopasuj"
+            ],
+            "dest": "dopasuj",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "całe ujęcie z czarnymi pasami (fit=contain)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--fx"
+            ],
+            "dest": "fx",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "punkt skupienia poziomo 0–1 (0.5 = środek, twarz mówcy z klatek)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fy"
+            ],
+            "dest": "fy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "punkt skupienia pionowo 0–1",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--zoom"
+            ],
+            "dest": "zoom",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przybliżenie 1–3 (punch-in ok. 1.15)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "kolor",
+       "aliasy": [],
+       "pomoc": "kolor klipu: grade z pliku, auto z pomiaru, look z biblioteki, styl i suwaki −100…100",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py kolor",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klip (z `pokaz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wszystkie"
+            ],
+            "dest": "wszystkie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "każdy klip (jeden kolor na film)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--grade"
+            ],
+            "dest": "grade",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "grade z pliku JSON (kolor.py auto, dopasuj, look): zastępuje kolor klipu",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--look"
+            ],
+            "dest": "look",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "look z biblioteki (kolor.py look lista) albo ścieżka .json/.cube; siła i wykończenie z przepisu",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--sila"
+            ],
+            "dest": "sila",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "siła looku 0…1 (domyślnie z przepisu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--styl"
+            ],
+            "dest": "styl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "naturalny",
+             "cieply",
+             "chlodny",
+             "kinowy",
+             "zywy",
+             "czb",
+             "wyblakly",
+             "brak"
+            ],
+            "wymagane": false,
+            "pomoc": "styl edytora; ustawia jego suwaki (potem można je zmienić)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--jasnosc"
+            ],
+            "dest": "jasnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "−100…100 (0 = bez zmiany)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kontrast"
+            ],
+            "dest": "kontrast",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "−100…100 (0 = bez zmiany)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--nasycenie"
+            ],
+            "dest": "nasycenie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "−100…100 (0 = bez zmiany)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--temperatura"
+            ],
+            "dest": "temperatura",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "−100…100 (0 = bez zmiany)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--auto"
+            ],
+            "dest": "auto",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "korekcja z pomiaru klatek klipu: krok zostaje tylko z lepszą liczbą",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--usun"
+            ],
+            "dest": "usun",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez korekty koloru",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--podglad"
+            ],
+            "dest": "podglad",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klatka przed | po obok filmu (do vision_analyze)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "glos",
+       "aliasy": [],
+       "pomoc": "czysty głos klipu albo audio: lekki, sredni, mocny albo auto z tła nagrania",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py glos",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klip albo audio (z `pokaz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wszystkie"
+            ],
+            "dest": "wszystkie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "każdy klip wideo z dźwiękiem",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--poziom"
+            ],
+            "dest": "poziom",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "auto",
+             "lekki",
+             "sredni",
+             "mocny",
+             "brak"
+            ],
+            "wymagane": false,
+            "pomoc": "auto = z tła nagrania (cicho lekki, pokój sredni, głośne tło mocny); brak = wyłącz",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "auto"
+           },
+           {
+            "flagi": [
+             "--probka"
+            ],
+            "dest": "probka",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "8 s po czyszczeniu obok filmu (.mp3) do odsłuchu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "napisy",
+       "aliasy": [],
+       "pomoc": "napisy ze słów albo z SRT",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py napisy",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--srt"
+            ],
+            "dest": "srt",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--karaoke"
+            ],
+            "dest": "karaoke",
+            "nargs": "?",
+            "metavar": "KOLOR",
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "aktywne słowo w kolorze (domyślnie żółty); tylko napisy ze słów, nie z SRT",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kroj"
+            ],
+            "dest": "kroj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "krój napisów z listy edytora: nazwa albo rodzina",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "przejscie",
+       "aliasy": [],
+       "pomoc": "przejście na cięciu po klipie (nie skraca filmu)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py przejscie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klip przed cięciem (z `pokaz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wszystkie"
+            ],
+            "dest": "wszystkie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "na każdym cięciu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--typ"
+            ],
+            "dest": "typ",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "fade",
+             "fadeblack",
+             "fadewhite",
+             "blur",
+             "zoomin",
+             "pixelize",
+             "slideleft",
+             "slideright",
+             "slideup",
+             "slidedown",
+             "coverleft",
+             "coverright",
+             "wipeleft",
+             "wiperight",
+             "smoothleft",
+             "circleopen"
+            ],
+            "wymagane": false,
+            "pomoc": "rodzaj (domyślnie fade albo obecny)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--dlugosc"
+            ],
+            "dest": "dlugosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy 0.1–3 (domyślnie 0.5 albo obecna)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--usun"
+            ],
+            "dest": "usun",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zwykłe cięcie zamiast przejścia",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "tnij",
+       "aliasy": [],
+       "pomoc": "podziel klip (oś się nie zmienia)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py tnij",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": true,
+          "flagi": [
+           "--w",
+           "--czesci"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "klip (z `pokaz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--w"
+            ],
+            "dest": "w",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "chwila osi (s), w której tniesz",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--czesci"
+            ],
+            "dest": "czesci",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "na tyle równych części (np. 3)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "wytnij",
+       "aliasy": [],
+       "pomoc": "wytnij odcinek osi; reszta się dosuwa",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py wytnij",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "początek odcinka (s osi)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--do"
+            ],
+            "dest": "do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "koniec odcinka (s osi)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dzwieki",
+       "aliasy": [],
+       "pomoc": "biblioteka dźwięków CC0 (efekty i podkłady)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dzwieki",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--kategoria"
+            ],
+            "dest": "kategoria",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "np. przejscia, reakcje, pieniadze, uderzenia, akcja, muzyka",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--szukaj"
+            ],
+            "dest": "szukaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fragment nazwy (po polsku albo angielsku)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--muzyka"
+            ],
+            "dest": "muzyka",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko podkłady muzyczne",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--rola"
+            ],
+            "dest": "rola",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "narastanie, uderzenie, blysk, ruch, przejscie, pojawienie, klik, pisanie",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "dodaj-dzwiek",
+       "aliasy": [],
+       "pomoc": "efekt albo podkład z biblioteki",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py dodaj-dzwiek",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--start",
+           "--na"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "id z `dzwieki`",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "od której sekundy osi gra",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--na"
+            ],
+            "dest": "na",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "chwila osi, w którą ma trafić szczyt efektu (start = T − szczyt)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glosnosc"
+            ],
+            "dest": "glosnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "0–2 (domyślnie 1, podkład 0.3)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--narastanie"
+            ],
+            "dest": "narastanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wyciszanie"
+            ],
+            "dest": "wyciszanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "zdanie",
+       "aliasy": [],
+       "pomoc": "zdanie dźwiękowe: narastanie → uderzenie → błysk na jedną chwilę",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py zdanie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--na"
+            ],
+            "dest": "na",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "chwila uderzenia (s osi): stempel, logo, lądowanie",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--przed"
+            ],
+            "dest": "przed",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "narastanie (domyślnie pierwsze z roli; „brak” = bez)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--uderzenie"
+            ],
+            "dest": "uderzenie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "uderzenie (domyślnie pierwsze z roli)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--po"
+            ],
+            "dest": "po",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "błysk po uderzeniu (domyślnie pierwszy z roli; „brak” = bez)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozbieg"
+            ],
+            "dest": "rozbieg",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "ile s narastania przed uderzeniem",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.17
+           },
+           {
+            "flagi": [
+             "--odstep"
+            ],
+            "dest": "odstep",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "ile s po uderzeniu błysk",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.83
+           },
+           {
+            "flagi": [
+             "--glosnosc"
+            ],
+            "dest": "glosnosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "mnożnik głośności całego zdania",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "seria",
+       "aliasy": [],
+       "pomoc": "seria elementów: dwa efekty na zmianę, coraz ciszej",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py seria",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--czasy"
+            ],
+            "dest": "czasy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "chwile elementów (s osi) po przecinku",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--id"
+            ],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "pierwszy efekt (domyślnie pop)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--id2"
+            ],
+            "dest": "id2",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "drugi efekt na zmianę (domyślnie następny z tej samej roli)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glosnosc-od"
+            ],
+            "dest": "glosnosc_od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.4
+           },
+           {
+            "flagi": [
+             "--glosnosc-do"
+            ],
+            "dest": "glosnosc_do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.25
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "slychac",
+       "aliasy": [],
+       "pomoc": "czy efekty słychać pod głosem i muzyką (projekt albo cues.json filmu z kodu)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py slychac",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film projektu (obok <film>.edycja.json); z --cues: obraz (długość)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--cues"
+            ],
+            "dest": "cues",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film z kodu: cues.json dla sound.mjs",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bed"
+            ],
+            "dest": "bed",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film z kodu: podkład z głosem i muzyką (ten sam co --bed sound.mjs)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bed-vol"
+            ],
+            "dest": "bed_vol",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.5
+           },
+           {
+            "flagi": [
+             "--bed-at"
+            ],
+            "dest": "bed_at",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--sound"
+            ],
+            "dest": "sound",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "ścieżka sound.mjs (domyślnie z narzedzia.py env animacja)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zapisz raport do pliku JSON",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "wyodrebnij",
+       "aliasy": [],
+       "pomoc": "dźwięk klipu albo innego filmu jako osobne audio",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py wyodrebnij",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klip z osi (z `pokaz`): dźwięk zostaje w tym samym miejscu, klip wyciszony",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--plik"
+            ],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "inny film: jego dźwięk jako audio",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "z --plik: od której sekundy osi (domyślnie 0)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "lektor",
+       "aliasy": [],
+       "pomoc": "lektor (Matcha lokalnie albo Edge TTS) jako audio",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py lektor",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "tekst",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--start"
+            ],
+            "dest": "start",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--glos"
+            ],
+            "dest": "glos",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "pl-PL-Matcha-Meski",
+             "pl-PL-Matcha-Damski",
+             "pl-PL-MarekNeural",
+             "pl-PL-ZofiaNeural",
+             "en-US-AndrewMultilingualNeural",
+             "en-US-AvaMultilingualNeural",
+             "de-DE-SeraphinaMultilingualNeural",
+             "en-US-Paradee"
+            ],
+            "wymagane": false,
+            "pomoc": "domyślnie pl-PL-Matcha-Meski",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tempo"
+            ],
+            "dest": "tempo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "np. +5% albo -10% (od −50% do +50%)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--narastanie"
+            ],
+            "dest": "narastanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wyciszanie"
+            ],
+            "dest": "wyciszanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "usun",
+       "aliasy": [],
+       "pomoc": "usuń element po id",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py usun",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "uwaga",
+       "aliasy": [],
+       "pomoc": "zamknij uwagę z osi edytora",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py uwaga",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": true,
+          "flagi": [
+           "--zrobione",
+           "--odrzuc"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--zrobione"
+            ],
+            "dest": "zrobione",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "co zmieniłeś (zobaczy to właściciel w edytorze)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--odrzuc"
+            ],
+            "dest": "odrzuc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego nie (np. kolizja z inną uwagą, wymaga decyzji)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "z-kodu",
+       "aliasy": [],
+       "pomoc": "film z kodu jako projekt edytora: czysty obraz, osobne dźwięki, napisy",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py z-kodu",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--obraz"
+            ],
+            "dest": "obraz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "czysty obraz filmu: bez wypalonych napisów (dźwięk pliku pomijany)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--ciecia"
+            ],
+            "dest": "ciecia",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "cięcia ujęć: „5.4,9.6”, events.json lemo albo os_czasu.json (klipy na osi)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--glos"
+            ],
+            "dest": "glos",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "lektor: plik[@od] (przypięty do obrazu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--efekty"
+            ],
+            "dest": "efekty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "efekty i foley: plik[@od] (przypięte do obrazu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--muzyka"
+            ],
+            "dest": "muzyka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "muzyka: plik[@od] (osobno: przy cięciu gra dalej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--z-muzyki"
+            ],
+            "dest": "z_muzyki",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plan muzyka.py zrob (<wynik>.muzyka.json): muzyka, efekty i głos z jego ścieżek",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--audio"
+            ],
+            "dest": "audio",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "inna ścieżka przypięta do obrazu: NAZWA=plik[@od] (np. Tło=room.wav)",
+            "dzieci": [],
+            "akcja": "_AppendAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--napisy"
+            ],
+            "dest": "napisy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "napisy z SRT (podział linii jak w filmie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--slowa"
+            ],
+            "dest": "slowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "słowa z czasem (film.py narracja: lektor.slowa.json[@od]): napisy albo karaoke do SRT; bez @od przesunięte jak głos",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--karaoke"
+            ],
+            "dest": "karaoke",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "podświetlenie słowa (domyślnie #FFE14D)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kroj"
+            ],
+            "dest": "kroj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "krój napisów z listy edytora (np. Caveat, Kanit)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--styl"
+            ],
+            "dest": "styl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "shadow",
+             "box",
+             "outline",
+             "plain"
+            ],
+            "wymagane": false,
+            "pomoc": "wygląd napisów",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kolor"
+            ],
+            "dest": "kolor",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "kolor tekstu napisów (#RRGGBB)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tlo"
+            ],
+            "dest": "tlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "kolor tła albo obrysu napisów (#RRGGBB)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmiar"
+            ],
+            "dest": "rozmiar",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wielkość napisów (domyślnie 58; przy 1080 px krótszego boku)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--y"
+            ],
+            "dest": "y",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "położenie napisów w pionie (0 góra – 1 dół)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--lufs"
+            ],
+            "dest": "lufs",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "głośność sumy dźwięków (domyślnie −14)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": -14.0
+           },
+           {
+            "flagi": [
+             "--nadpisz"
+            ],
+            "dest": "nadpisz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nadpisz projekt zmieniony w edytorze",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--render"
+            ],
+            "dest": "render",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "od razu złóż film z projektu (film = render projektu)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--strona"
+            ],
+            "dest": "strona",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "strona animacji, z której powstał obraz (html_wideo.py wideo od 0 s): edytor HQ i popraw-ujecie renderują z niej jedno ujęcie",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--preset"
+            ],
+            "dest": "preset",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "z --strona: preset html_wideo.py renderu obrazu (domyślnie jarvo)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "jarvo"
+           },
+           {
+            "flagi": [
+             "--html-opcje"
+            ],
+            "dest": "html_opcje",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "z --strona: dodatkowe opcje html_wideo.py renderu obrazu, np. \"--rozmiar 1080x1920\"",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": ""
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "popraw-ujecie",
+       "aliasy": [],
+       "pomoc": "poprawka po renderze: render tylko tego ujęcia strony i podmiana",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py popraw-ujecie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "id klipu (projekt.py pokaz)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--strona"
+            ],
+            "dest": "strona",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "strona animacji (domyślnie ta z projektu: z-kodu --strona)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--preset"
+            ],
+            "dest": "preset",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "preset html_wideo.py (domyślnie z projektu, inaczej jarvo)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez-renderu"
+            ],
+            "dest": "bez_renderu",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko podmiana w projekcie, bez składania filmu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--html-opcje"
+            ],
+            "dest": "html_opcje",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe opcje html_wideo.py w cudzysłowie, np. \"--rozmiar 1080x1920\" (domyślnie z projektu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--postep"
+            ],
+            "dest": "postep",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "linia „klatka” po każdej klatce renderu (edytor HQ)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "podmien",
+       "aliasy": [],
+       "pomoc": "podmień obraz ujęcia gotowym plikiem tej samej długości",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py podmien",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "id klipu (projekt.py pokaz)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dlaczego ta zmiana: właściciel widzi go w recenzji edytora HQ (Zostaw, Popraw, Odrzuć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--plik"
+            ],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "nowy obraz ujęcia (wideo)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez-renderu"
+            ],
+            "dest": "bez_renderu",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko podmiana w projekcie, bez składania filmu",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": "walidacja projektu",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "eksport-nle",
+       "aliasy": [],
+       "pomoc": "montaż do Resolve, Final Cut i Premiere (FCPXML, OTIO), napisy SRT/VTT, rozdziały YouTube albo folder przekazania",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py eksport-nle",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "fcpxml",
+             "otio",
+             "srt",
+             "vtt",
+             "rozdzialy",
+             "folder"
+            ],
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "-o",
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plik albo katalog (domyślnie obok filmu: <film>.fcpxml, napisy <film>.edytor.srt i .edytor.vtt, bo <film>.srt to plik napisy.py; folder <film>-nle/)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kopie"
+            ],
+            "dest": "kopie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "folder: kopie mediów w media/ (inaczej osie wskazują oryginały)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "render",
+       "aliasy": [],
+       "pomoc": "złóż film (jak „Eksportuj”)",
+       "parser": {
+        "skrypt": true,
+        "prog": "projekt.py render",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "oryginalny film (obok niego leży <film>.edycja.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

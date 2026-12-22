@@ -27,7 +27,7 @@ statyczny landing: tylko krok 2 (nagłówki, wycieki, klucze w JS). Skany i pró
 - „zrób audyt bezpieczeństwa”, „czy moja strona jest bezpieczna”, przejęty projekt „vibe-coded”.
 
 ## Kroki
-1. **Skan kodu:** `@@PY@@ "$HERMES_HOME/scripts/security_check.py" repo <projekt> --json > out/bezpieczenstwo/repo.json`
+1. **Skan kodu:** `jarvo skrypt security_check repo <projekt> --json > out/bezpieczenstwo/repo.json`
    (sekrety w plikach i w **historii gita**, `.env` w repo, `npm audit`, wzorce ryzyka: token w localStorage,
    SQL sklejany z danych, eval, HTML bez oczyszczenia, sekret w zmiennej publicznej frontu, CORS *, debug; niebezpieczne
    ustawienia domyślne: sekret z wartością zapasową, zabezpieczenie wyłączone przy braku konfiguracji, TLS bez weryfikacji,
@@ -45,7 +45,7 @@ statyczny landing: tylko krok 2 (nagłówki, wycieki, klucze w JS). Skany i pró
    `@@PY@@ "$D/render.py" out/bezpieczenstwo/zaleznosci.json --out out/bezpieczenstwo/zaleznosci.md`.
    Podatności z lockfile'a (OSV), porzucone repo, jeden wydawca pakietu npm, skrypty instalacyjne. Brak danych
    (np. limit GitHuba bez tokenu) to „nie oceniono”, nigdy „czysto”; kod ≠ 0 z `collect.py` przekazujesz dosłownie.
-2. **Skan działającej strony na podglądzie**: `@@PY@@ "$HERMES_HOME/scripts/security_check.py" url http://localhost:4321 --zgoda-wlasciciela`
+2. **Skan działającej strony na podglądzie**: `jarvo skrypt security_check url http://localhost:4321 --zgoda-wlasciciela`
    (HTTPS, HSTS, CSP, clickjacking, nosniff, Referrer/Permissions-Policy, flagi ciasteczek sesji, CORS z obcej domeny,
    ślady błędów, publiczne `/.env`, `/.git`, kopie zapasowe, **klucze serwerowe w JS wysyłanym do przeglądarki**;
    klucz `anon` Supabase i klucze Google Maps/Firebase są publiczne z założenia, liczy się ich ograniczenie;
@@ -56,16 +56,16 @@ statyczny landing: tylko krok 2 (nagłówki, wycieki, klucze w JS). Skany i pró
    Sondy wycieków, pliki `.map` bez odnośnika i zdjęcia idą tylko z `--zgoda-wlasciciela` i tylko na podglądzie (localhost,
    adres prywatny); na innym adresie skrypt z tą flagą odmawia.
    **Produkcja: nagłówki tylko na domenie ze zmiany** (tej, na której właśnie coś wgrano), jedno żądanie nagłówków na domenę:
-   `curl -sI https://domena.pl` albo `security_check.py naglowki https://domena.pl` (też jedno żądanie HEAD, bez
+   `curl -sI https://domena.pl` albo `jarvo skrypt security_check naglowki https://domena.pl` (też jedno żądanie HEAD, bez
    przekierowań). Nie skrypt `url`, nie scrapowanie i nie pętla po innych domenach: nagłówki zmienia wgranie, nie upływ
-   czasu. `security_check.py url` wolno tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron
+   czasu. `jarvo skrypt security_check url` wolno tylko na naszym podglądzie (localhost), nigdy na produkcji. Audyt wielu stron
    robisz z maszyny zapasowej z arsenału floty (`fleet/arsenal.md`), nie z komputera właściciela: seria żądań z jednego
    adresu kończy się blokadą IP na hostingu współdzielonym. Skrypt sam pilnuje ruchu: limit żądań na domenę razem z przekierowaniami
    (`naglowki` 1, `url` 20, podgląd z `--zgoda-wlasciciela` 120) i co najmniej 1 s między żądaniami do cudzego hosta.
 2b. **Próby na działającej aplikacji** (podgląd z backendem): dwa konta testowe (A i B) zakładasz sam na podglądzie,
    ich nagłówki sesji bierzesz z odpowiedzi logowania, potem:
    ```bash
-   @@PY@@ "$HERMES_HOME/scripts/security_check.py" atak http://localhost:4321 --json \
+   jarvo skrypt security_check atak http://localhost:4321 --json \
      --chronione /api/admin /api/orders --sesja-a "Cookie: sid=…" --sesja-b "Cookie: sid=…" --zasob-a /api/orders/<id A> \
      --logowanie /api/login --upload /api/upload:file --wyloguj /api/logout > out/bezpieczenstwo/atak.json
    ```

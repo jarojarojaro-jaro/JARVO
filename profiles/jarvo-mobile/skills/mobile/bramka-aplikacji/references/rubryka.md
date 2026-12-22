@@ -25,4 +25,4 @@ ekran) i najmniejszą zmianą. Zaliczenie bez dowodu to nie recenzja.
 Start 100. Różnica: **−8** na osiach 1–5, **−5** na osiach 6–10. Każdy problem blokujący z kontroli (test wrogi `blad`,
 poważny błąd axe, błąd konsoli, nieudana kontrola kodu, oś bez dowodu) **−15**. Wynik < 90 → `REVISE`.
 `BLOCK` niezależnie od punktów: awaria na urządzeniu, sekret w kodzie, brak zrzutów, 4. runda.
-Liczy to `bramka.py werdykt`; Ty dajesz ocenę osi z dowodami.
+Liczy to `jarvo skrypt bramka werdykt`; Ty dajesz ocenę osi z dowodami.

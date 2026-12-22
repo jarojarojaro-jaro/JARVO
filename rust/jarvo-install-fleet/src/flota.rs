@@ -1012,6 +1012,7 @@ impl<'a> Flota<'a> {
         Ok(())
     }
 
+    #[allow(clippy::while_let_loop)]
     fn blokada_skarbca(&mut self) -> Result<Option<BlokadaSkarbca>, Blad> {
         let plik = self.jd.join("state").join("wiedza.lock");
         let koniec =

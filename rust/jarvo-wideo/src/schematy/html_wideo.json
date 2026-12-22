@@ -1,0 +1,1365 @@
+{
+ "skrypt": true,
+ "prog": "html_wideo.py",
+ "opis": "Animacja HTML albo Lottie → klatki, arkusz do oceny i wideo (przeglądarka z obrazu Hermesa albo Google Chrome\nz systemu w instalacji natywnej Jarva, bez pobierania).\n\n    python3 html_wideo.py klatki anim.html --czasy 0,1.5,3 [--preset iart] [--out katalog] [--arkusz arkusz.jpg]\n    python3 html_wideo.py wideo  anim.html --dlugosc 6 [--fps 30] -o film.mp4 [--preset …] [--alfa] [--od 12.4]\n    python3 html_wideo.py lottie scena/lottie.json [-o film.mp4|.mov|.webm|.gif] [--alfa] [--tlo \"#101010\"]\n    python3 html_wideo.py lottie scena/lottie.json --klatki 0,45,89 --arkusz arkusz.jpg\n    python3 html_wideo.py pomiar anim.html --dlugosc 6 [--preset jarvo] [--platforma tiktok] [--tryb pelny|szybki] [--napisy auto|tak|nie]\n                                [--wyjatek \"czas_czytania@Logo=znak marki, nie tekst do czytania\"] [--json pomiar.json]\n                                [--fakty fakty.json]\n    python3 html_wideo.py aktualny anim.html [--raport pomiar.json]   # 0 = raport pełny, aktualny i bez błędów\n\npomiar: teksty z DOM i małe klatki w każdej próbce (10/s; szybki 4/s): czas czytania, tekst poza kadrem i pod UI\nplatformy, kontrast WCAG, kroje zastępcze, czarne przerwy, martwe odcinki, monotonny rytm, błędy JS i zasobów,\nliczby na ekranie bez źródła w fakty.json (szczegóły: pomiar.py). Raport z odciskiem plików animacji: po każdej zmianie nieaktualny. Kod 1 = błędy.\n\nKażda klatka to stan animacji w chwili t (uprząż czasu strony, nie zegar ścienny), więc wideo jest płynne\ni powtarzalne niezależnie od szybkości maszyny. Uprząż: parametr w URL (--param t --jednostka s|ms|klatka;\nstrona czyta go przy wczytaniu i pauzuje) albo funkcja seek w JS (--seek \"t => tl.seek(t)\", bez przeładowań).\nPresety (flagi je nadpisują):\n  jarvo          nasz kontrakt (rodzaje-filmu/references/kontrakt-html.md): window.__seek(t), window.__ready,\n                rozmiar z window.__W/__H, strona z lokalnego serwera: biblioteki z /_lib/ (three, gsap), bez CDN;\n                /_lib/huashu/ = silnik huashu-art-motion (`narzedzia.py instaluj huashu`), /_lib/jarvo/huashu_pl.js;\n                /_lib/silnikjava/ = silnik rysowanych filmów, /_lib/malarz/ = jego malarz (`narzedzia.py instaluj\n                silnikjava`; strony robią rysowany.py i pracownia.py)\n  huashu        strony silnika huashu-art-motion (index.html ?film=gallery|demos/<gramatyka>, clip.html):\n                window.prepare(t) + renderFrame(t), gotowe: window.__ready, rozmiar z window.__size (domyślnie 1920×1080)\n  iart          ?t=<s>, gotowe: window.__ready        (kinetic-typography, chart-animation, lower-thirds…)\n  pixel2motion  ?t=<ms>, gotowe: window.__p2mReady, kadr #logo-root\n  bang          window.OPENER.seek(t), ?clean=1, rozmiar z OPENER.W/H (bang-motion; zamiast snap/export-frames.mjs)\n  livepanel     window.seek(t), ?manual, gotowe: window.__ready, rozmiar z #stage (żywy schemat: zywy_schemat.py strona)\n  mg            wzory stylów motion design z mg-styles-15: window.renderAt(t) i animacje CSS ustawione na t,\n                rozmiar z window.DEMO; /assets/, /demos/ z instalacji wzorów (`narzedzia.py instaluj mg`),\n                /node_modules/ = wspólne biblioteki (three, d3, opentype.js, simplex-noise, topojson-client)\n--subklatki N (wideo): motion blur, każda klatka to średnia N chwil między klatkami (N× dłużej).\n--rownolegle N (wideo): klatki w N przeglądarkach naraz, każda swój odcinek osi; domyślnie samo (do 4, połowa\nrdzeni, ~1 GB wolnej pamięci na przeglądarkę, co najmniej 24 klatki na przeglądarkę). Pełny render (wideo, lottie -o)\nczeka na miejsce: najwyżej 2 naraz na maszynie, drugi tylko przy wolnej pamięci ≥ 30% (wideo_lib.miejsce_renderu).\n--serwer: strona z http://127.0.0.1 (fetch plików obok, moduły ES, /_lib/ = wspólne node_modules narzędzi).\nlottie: renderer Skottie z oficjalnego playera (canvaskit-wasm, `narzedzia.py instaluj lottie`), ten sam co w playerze.\nWyjście: .mp4 (H.264, yuv420p, zakres TV, faststart), .mov (ProRes; z --alfa 4444 z przezroczystością),\n.webm (VP9; z --alfa przezroczyste), .gif. Wymaga: playwright w Pythonie (natywnie jest w venvie narzędzi Jarva,\nw obrazie `narzedzia.py instaluj html`), ffmpeg. Natywnie klatki robocze leżą w cache Wideografa na dysku instalacji\n(wl.katalog_roboczy), a przeglądarka dostaje fonts.conf Jarva.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "klatki",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "html_wideo.py klatki",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "zrodlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plik .html albo URL (http://127.0.0.1:…)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--preset"
+            ],
+            "dest": "preset",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "bang",
+             "huashu",
+             "iart",
+             "jarvo",
+             "livepanel",
+             "mg",
+             "pixel2motion"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--param"
+            ],
+            "dest": "param",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nazwa parametru czasu w URL (domyślnie t)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--jednostka"
+            ],
+            "dest": "jednostka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "s",
+             "ms",
+             "klatka"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--gotowe"
+            ],
+            "dest": "gotowe",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wyrażenie JS: strona gotowa do zrzutu (np. window.__ready === true)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--seek"
+            ],
+            "dest": "seek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "funkcja JS ustawiająca czas bez przeładowania, np. \"t => tl.seek(t)\"",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--selektor"
+            ],
+            "dest": "selektor",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zrzut tylko tego elementu (CSS), np. #stage",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--query"
+            ],
+            "dest": "query",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe parametry URL, np. clean=1&lang=pl",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmiar"
+            ],
+            "dest": "rozmiar",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "okno przeglądarki SZERxWYS (domyślnie 1920x1080; 9:16 → 1080x1920)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--skala"
+            ],
+            "dest": "skala",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "gęstość pikseli (2 = ostrzej, 4× więcej pikseli)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przezroczyste tło (.mov / .webm / PNG)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 30.0
+           },
+           {
+            "flagi": [
+             "--czekaj"
+            ],
+            "dest": "czekaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe ms po ustawieniu czasu (animacje CSS z opóźnieniem)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 0
+           },
+           {
+            "flagi": [
+             "--serwer"
+            ],
+            "dest": "serwer",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "strona z lokalnego serwera (fetch, moduły ES, /_lib/)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "początek odcinka osi strony w s (klatki: --czasy liczone od niego; wideo: render [od, od+dlugosc], np. jedno ujęcie do podmiany w projekcie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--czasy"
+            ],
+            "dest": "czasy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "sekundy po przecinku, np. 0,1.5,3",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo/klatki"
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JPG z klatkami i czasami (do vision_analyze)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "wideo",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "html_wideo.py wideo",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "zrodlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plik .html albo URL (http://127.0.0.1:…)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--preset"
+            ],
+            "dest": "preset",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "bang",
+             "huashu",
+             "iart",
+             "jarvo",
+             "livepanel",
+             "mg",
+             "pixel2motion"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--param"
+            ],
+            "dest": "param",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nazwa parametru czasu w URL (domyślnie t)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--jednostka"
+            ],
+            "dest": "jednostka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "s",
+             "ms",
+             "klatka"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--gotowe"
+            ],
+            "dest": "gotowe",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wyrażenie JS: strona gotowa do zrzutu (np. window.__ready === true)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--seek"
+            ],
+            "dest": "seek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "funkcja JS ustawiająca czas bez przeładowania, np. \"t => tl.seek(t)\"",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--selektor"
+            ],
+            "dest": "selektor",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zrzut tylko tego elementu (CSS), np. #stage",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--query"
+            ],
+            "dest": "query",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe parametry URL, np. clean=1&lang=pl",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmiar"
+            ],
+            "dest": "rozmiar",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "okno przeglądarki SZERxWYS (domyślnie 1920x1080; 9:16 → 1080x1920)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--skala"
+            ],
+            "dest": "skala",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "gęstość pikseli (2 = ostrzej, 4× więcej pikseli)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przezroczyste tło (.mov / .webm / PNG)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 30.0
+           },
+           {
+            "flagi": [
+             "--czekaj"
+            ],
+            "dest": "czekaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe ms po ustawieniu czasu (animacje CSS z opóźnieniem)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 0
+           },
+           {
+            "flagi": [
+             "--serwer"
+            ],
+            "dest": "serwer",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "strona z lokalnego serwera (fetch, moduły ES, /_lib/)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--od"
+            ],
+            "dest": "od",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "początek odcinka osi strony w s (klatki: --czasy liczone od niego; wideo: render [od, od+dlugosc], np. jedno ujęcie do podmiany w projekcie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.0
+           },
+           {
+            "flagi": [
+             "--dlugosc"
+            ],
+            "dest": "dlugosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "sekundy",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "-o",
+             "--wyjscie"
+            ],
+            "dest": "wyjscie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "film .mp4 | .mov | .webm | .gif",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowo arkusz ~12 klatek z filmu",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--zostaw-klatki"
+            ],
+            "dest": "zostaw_klatki",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--subklatki"
+            ],
+            "dest": "subklatki",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "motion blur: średnia N chwil na klatkę (2–8)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 1
+           },
+           {
+            "flagi": [
+             "--rownolegle"
+            ],
+            "dest": "rownolegle",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przeglądarki naraz (domyślnie samo: do 4, wg rdzeni i pamięci)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "pomiar",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "html_wideo.py pomiar",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "zrodlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plik .html albo URL (http://127.0.0.1:…)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--preset"
+            ],
+            "dest": "preset",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "bang",
+             "huashu",
+             "iart",
+             "jarvo",
+             "livepanel",
+             "mg",
+             "pixel2motion"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--param"
+            ],
+            "dest": "param",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nazwa parametru czasu w URL (domyślnie t)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--jednostka"
+            ],
+            "dest": "jednostka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "s",
+             "ms",
+             "klatka"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--gotowe"
+            ],
+            "dest": "gotowe",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wyrażenie JS: strona gotowa do zrzutu (np. window.__ready === true)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--seek"
+            ],
+            "dest": "seek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "funkcja JS ustawiająca czas bez przeładowania, np. \"t => tl.seek(t)\"",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--selektor"
+            ],
+            "dest": "selektor",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zrzut tylko tego elementu (CSS), np. #stage",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--query"
+            ],
+            "dest": "query",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe parametry URL, np. clean=1&lang=pl",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmiar"
+            ],
+            "dest": "rozmiar",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "okno przeglądarki SZERxWYS (domyślnie 1920x1080; 9:16 → 1080x1920)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--skala"
+            ],
+            "dest": "skala",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "gęstość pikseli (2 = ostrzej, 4× więcej pikseli)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "przezroczyste tło (.mov / .webm / PNG)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 30.0
+           },
+           {
+            "flagi": [
+             "--czekaj"
+            ],
+            "dest": "czekaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dodatkowe ms po ustawieniu czasu (animacje CSS z opóźnieniem)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 0
+           },
+           {
+            "flagi": [
+             "--serwer"
+            ],
+            "dest": "serwer",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "strona z lokalnego serwera (fetch, moduły ES, /_lib/)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--dlugosc"
+            ],
+            "dest": "dlugosc",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "sekundy (cały film)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tryb"
+            ],
+            "dest": "tryb",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "pelny",
+             "szybki"
+            ],
+            "wymagane": false,
+            "pomoc": "pelny 10 próbek/s (do oddania), szybki 4/s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "pelny"
+           },
+           {
+            "flagi": [
+             "--platforma"
+            ],
+            "dest": "platforma",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tiktok | ig-reel | yt-shorts | youtube…: strefy UI platformy jako błędy",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--jezyk"
+            ],
+            "dest": "jezyk",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tempo czytania (pl, en)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "pl"
+           },
+           {
+            "flagi": [
+             "--napisy"
+            ],
+            "dest": "napisy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "auto",
+             "tak",
+             "nie"
+            ],
+            "wymagane": false,
+            "pomoc": "film dostanie napisy lektora: tekst w ich pasie = błąd (auto: obok strony os_czasu.json, *.slowa.json, *.srt albo lektor*.wav)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "auto"
+           },
+           {
+            "flagi": [
+             "--wyjatek"
+            ],
+            "dest": "wyjatek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "KOD[@fragment tekstu]=powód (świadomy wyjątek)",
+            "dzieci": [],
+            "akcja": "_AppendAction",
+            "typ": "str",
+            "domyslna": []
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "raport (domyślnie pomiar.json obok animacji) + pomiar.md",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "brief Sherlocka: liczby na ekranie muszą mieć w nim źródło (domyślnie fakty.json obok strony albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "aktualny",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "html_wideo.py aktualny",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "zrodlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plik .html animacji",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--raport"
+            ],
+            "dest": "raport",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "raport pomiaru (domyślnie pomiar.json obok animacji)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "lottie",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "html_wideo.py lottie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "lottie.json (assety i fonty obok, jak w playerze)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o",
+             "--wyjscie"
+            ],
+            "dest": "wyjscie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film .mp4 | .mov | .webm | .gif",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--klatki"
+            ],
+            "dest": "klatki",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "numery klatek do zrzutu zamiast filmu, np. 0,45,89",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--out"
+            ],
+            "dest": "out",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo/klatki-lottie"
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JPG z klatkami (do vision_analyze)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fps filmu (domyślnie fr animacji)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--tlo"
+            ],
+            "dest": "tlo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tło bez --alfa (CSS), np. #ffffff",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "#000000"
+           },
+           {
+            "flagi": [
+             "--skala"
+            ],
+            "dest": "skala",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "mnożnik rozdzielczości (w, h z pliku)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 1.0
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

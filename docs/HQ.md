@@ -2151,7 +2151,7 @@ zamiast JSON-a wyniku (`Os.wynikDelegacji`).
   jak silnik pulpitu) robi zrzut 3 razy na sekundę i wysyła JPEG 1280 px tylko po zmianie obrazu. Strumień gaśnie
   10 s po ostatnim widzu, a schowana karta panelu wysyła `stop`, więc bez widza nic się nie liczy. Protokół
   w docstringu modułu.
-- **Limit klatek Komputera** (`komputer/sterownik_cdp.py`, `PODGLAD_KLATKI`): klatkę `Page.startScreencast`
+- **Limit klatek Komputera** (`rust/jarvo-komputer/src/sterownik`, `PODGLAD_KLATKI`): klatkę `Page.startScreencast`
   sterownik potwierdza najwcześniej 1/klatki s po poprzedniej, a strona, która rusza się bez przerwy przez 2 s,
   przechodzi na zrzuty `Page.captureScreenshot` co 1/klatki s (screencast ruchomej strony kosztuje ok. 0,7 rdzenia
   przy każdym limicie); 3 s jednakowych zrzutów przywraca screencast, a spokojna strona nie daje klatek wcale.
@@ -2586,7 +2586,7 @@ Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
 | czat: „Gateway odrzucił klucz” | klucz w `.env` profilu zmieniony bez restartu gatewaya: `hermes gateway restart` |
 | czat: „No LLM provider configured” | profil nie ma `OPENROUTER_API_KEY` w `.env` profilu ani hosta |
 | pokój „Pracuje”, ale dymek „cisza…” | pracownik nie wysłał sygnału od 3 min; szczegóły w panelu, patrol zgłosi problem sam |
-| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `python3 <app>/scripts/jarvo_link.py <plik>` (serwer podglądu :9120, 7 dni) |
+| agent podaje `localhost:8000` albo inny port lokalny | taki adres nie działa w przeglądarce z innego hosta. Link do wyniku daje `jarvo skrypt jarvo_link <plik>` (serwer podglądu :9120, 7 dni) |
 | „▶ Odpal” otwiera pustą kartę / „nie można połączyć” | serwer podglądu na porcie 9120 nie działa: sprawdź `jarvo status` i zrestartuj `jarvo serwis --restart panel` |
 | brak przycisku „📱 Ekran telefonu” | telefon testowy wyłączony: `jarvo android status`, włączenie `jarvo android on` (docs/MOBILE.md §5) |
 | brak „Pokaż w folderze”, jest „Kopiuj ścieżkę” | usługa pomocnicza panelu nie działa: sprawdź `jarvo status` i uruchom `jarvo serwis --restart aktualizacje` |

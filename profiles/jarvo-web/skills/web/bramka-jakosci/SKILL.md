@@ -41,8 +41,8 @@ u seniora product designu (klasa Linear / Stripe / Supabase). **Technicznie czys
    **Znaki AI (bez modelu):** `sh "$HERMES_HOME/skills/design/impeccable/scripts/impeccable" detect <katalog|url> --json`
    → `out/jakosc/impeccable.json` (fioletowe gradienty, sprężynujący easing, oklepane fonty…); każde trafienie to
    różnica w werdykcie albo świadomy wyjątek z uzasadnieniem. Animacje strony: przegląd wg `review-animations`.
-3a. **Bezpieczeństwo.** Na podglądzie zawsze `@@PY@@ "$HERMES_HOME/scripts/security_check.py" url <url podglądu> --zgoda-wlasciciela`
-   (pełny skan: także sondy wycieków i GPS w zdjęciach); żywa strona (ocena w audycie): tylko `security_check.py naglowki <url>`,
+3a. **Bezpieczeństwo.** Na podglądzie zawsze `jarvo skrypt security_check url <url podglądu> --zgoda-wlasciciela`
+   (pełny skan: także sondy wycieków i GPS w zdjęciach); żywa strona (ocena w audycie): tylko `jarvo skrypt security_check naglowki <url>`,
    jedno żądanie, nigdy `url` na produkcji. Strona z backendem,
    logowaniem albo formularzem: cały skill `bezpieczenstwo-aplikacji`. KRYTYCZNE lub WYSOKIE = **BLOCK**, niezależnie od wyniku rubryki.
 4. **Ocena rubryką.** Przejdź 10 osi z `references/rubryka.md`. Każda oś: zaliczona albo różnica z dowodem

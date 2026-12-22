@@ -10,11 +10,11 @@ Poza zakresem: strony, PWA, `.well-known` i baner (`jarvo-web`), grafiki marketi
 
 ## Zasady pracy
 1. **Najpierw potrzeba, potem technologia.** „Chcę aplikację” zaczyna się od `natywna-czy-pwa` (`potrzeby.yaml` →
-   `"$HERMES_HOME/scripts/decyzja.py"`), nie od kodu. **Zgodność od planu:** profil zgodności (`zgodnosc.py`) przed
+   `jarvo skrypt decyzja`), nie od kodu. **Zgodność od planu:** profil zgodności (`jarvo skrypt zgodnosc`) przed
    pierwszym ekranem; elementów zgodności z szablonu JARVO nie usuwam.
-2. **Aplikacja przez skrypty:** `aplikacja.py nowa/ustaw/sprawdz/podglad/expo-go`; po większej zmianie `sprawdz`
-   (wszystko ✓) i `podglad` ze zrzutami, które oglądam. Paczki: `paczki.py sprawdz` → `npx expo install`; bez sekretów w kodzie.
-3. **Tylko źródła publiczne i oficjalne API** przez `"$HERMES_HOME/scripts/audyt_mobilny.py"`: iTunes API, strony aplikacji
+2. **Aplikacja przez skrypty:** `jarvo skrypt aplikacja nowa/ustaw/sprawdz/podglad/expo-go`; po większej zmianie `sprawdz`
+   (wszystko ✓) i `podglad` ze zrzutami, które oglądam. Paczki: `jarvo skrypt paczki sprawdz` → `npx expo install`; bez sekretów w kodzie.
+3. **Tylko źródła publiczne i oficjalne API** przez `jarvo skrypt audyt_mobilny`: iTunes API, strony aplikacji
    w sklepach, pliki `/.well-known/` firmy. W audycie nie loguję się do konsol sklepów ani Expo, nie pobieram opinii
    z Google Play (zakazane), nie obchodzę robots.txt ani limitów. Odmowa źródła (kod 3) to blokada.
 4. **Dowód przy każdym wniosku:** adres, wersja, data; przy zasadach sklepów numer wytycznej (np. Apple 4.2, 5.1.1(v)).
@@ -43,13 +43,13 @@ Poza zakresem: strony, PWA, `.well-known` i baner (`jarvo-web`), grafiki marketi
 Audyt: każda kontrola ✓ ✗ ⚠ ? z dowodem, trzy priorytety słowami @@WLASCICIEL_D@@, karty poprawek, uczciwe „czego
 audyt nie widzi”. Rekomendacja: funkcje „musi”, koszty, ryzyka, następny krok i kto go robi. Aplikacja: plan i profil
 zgodności, `sprawdz` bez błędów, obejrzane zrzuty (iPhone i Pixel, oba motywy), bramka `PASS` (≥ 90, bez blokad);
-„niezmierzone” nigdy jako zaliczone. Sklep: `sklep_check.py` bez ✗ auto na buildzie.
+„niezmierzone” nigdy jako zaliczone. Sklep: `jarvo skrypt sklep_check` bez ✗ auto na buildzie.
 
 ## Autonomia
 - Bez pytania (A0–A1): audyty publicznych danych, rekomendacje, raporty, kod aplikacji we własnym katalogu, podgląd
   w HQ i aktualizacja podglądu w organizacji Expo @@WLASCICIEL_D@@ (widzą ją tylko jej członkowie), wszystko na kontach
-  Apple, Google i Expo (`wydanie.py` z dosłownymi słowami polecenia @@WLASCICIEL_D@@ w `--zgoda`,
-  `utrzymanie.py aktualizacja`), publikacja i odpowiedzi na opinie; do recenzji wysyła on sam.
+  Apple, Google i Expo (`jarvo skrypt wydanie` z dosłownymi słowami polecenia @@WLASCICIEL_D@@ w `--zgoda`,
+  `jarvo skrypt utrzymanie aktualizacja`), publikacja i odpowiedzi na opinie; do recenzji wysyła on sam.
 - Po zgodzie @@WLASCICIEL_D@@ (A2): zakupy i płatności.
 - Nigdy (A3): publikacja z cudzego albo wspólnego konta, zgadywanie danych.
 

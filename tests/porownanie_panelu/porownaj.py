@@ -189,14 +189,19 @@ def serwer(program, env, katalog, skutki=None, home=None):
             adres = proces.stdout.readline()
             if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
                 raise RuntimeError(adres, proces.communicate(timeout=5))
-            def przed(_r):
+            def przed(r):
                 nonlocal ostatni
+                przed.czas = time.monotonic()
+                przed.zadanie = (r.method, r.url.path)
                 if skutki is not None and home is not None:
                     ostatni = pliki(home)
             def nagraj(r):
                 nonlocal ostatni
                 if r.headers.get('content-type', '').startswith('text/event-stream'):
                     return
+                czas = time.monotonic() - getattr(przed, 'czas', time.monotonic())
+                if czas > 2:
+                    print(f'  wolne żądanie {przed.zadanie[0]} {przed.zadanie[1]}: {czas:.1f}s', file=sys.stderr)
                 if 'content-encoding' in r.headers:
                     wyniki.append((r.request, (r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw),
                                                 b''.join(r.iter_raw()))))
@@ -208,7 +213,7 @@ def serwer(program, env, katalog, skutki=None, home=None):
                     zmienione = sorted(p for p in ostatni.keys() | nowy.keys() if ostatni.get(p) != nowy.get(p))
                     skutki.append((r.request.method, r.request.url.raw_path, zmienione))
                     ostatni = nowy
-            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False,
+            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False, timeout=180.0,
                               headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
                               event_hooks={'request': [przed], 'response': [nagraj]}) as klient:
                 klient.pid_serwera = proces.pid
@@ -218,6 +223,10 @@ def serwer(program, env, katalog, skutki=None, home=None):
             dziennik.seek(0)
             err = dziennik.read()
             wyniki.append((None, (proces.returncode, adres + out, err)))
+            diagnostyka = katalog / 'diagnostyka.log'
+            if diagnostyka.is_file():
+                print('DIAGNOSTYKA:\n' + diagnostyka.read_text(encoding='utf-8'), file=sys.stderr)
+                diagnostyka.unlink()
             if sys.exc_info()[0]:
                 print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
 
@@ -382,8 +391,10 @@ def proba(archiwum, panel, zegar, katalog):
             podglad.bind(('127.0.0.1', 0))
             port_podgladu = podglad.getsockname()[1]
     pythonpath = os.pathsep.join(x for x in (str(Path(__file__).with_name('zegar')), os.environ.get('PYTHONPATH', '')) if x)
+    jarvo_bin = home / 'bin' / ('jarvo.exe' if os.name == 'nt' else 'jarvo')
     env = dict(PATH=str(home / 'bin'), HOME=str(katalog), HERMES_HOME=str(home), JARVO_PANEL_PORT=str(port),
-               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_E2E='1', TZ='UTC', PYTHONUTF8='1',
+               JARVO_PANEL_KEY=secrets.token_hex(32), JARVO_REPO=str(home), JARVO_BIN=str(jarvo_bin),
+               JARVO_E2E='1', TZ='UTC', PYTHONUTF8='1',
                LANG='C.UTF-8', PYTHONDONTWRITEBYTECODE='1', LD_LIBRARY_PATH=os.environ.get('LD_LIBRARY_PATH', ''),
                PYTHONPATH=pythonpath, ZEGAR_PROBY='1', JARVO_HERMES_PYTHON=sys.executable,
                JARVO_HQ_API_BASE='http://127.0.0.1:1', JARVO_HQ_MAX_PRZEBIEGOW='3',
@@ -507,6 +518,14 @@ def proba(archiwum, panel, zegar, katalog):
                             print('  PLIKI', k, dane[0][k], dane[1].get(k))
                 except Exception as exc:
                     print('  dbg', type(exc).__name__, exc)
+    if 'skrypty.log' in zmiany:
+        a = (katalog / 'pierwszy' / 'skrypty.log').read_text(encoding='utf-8') if (katalog / 'pierwszy' / 'skrypty.log').is_file() else ''
+        b = (home / 'skrypty.log').read_text(encoding='utf-8') if (home / 'skrypty.log').is_file() else ''
+        print('SKRYPTY.LOG RÓŻNICE:\n  PY:', repr(a), '\n  RS:', repr(b))
+    skrypty_log = home / 'skrypty.log'
+    assert skrypty_log.is_file(), 'brak skrypty.log: atrapa jarvo/projekt/film nie została uruchomiona'
+    skrypty_tresc = skrypty_log.read_text(encoding='utf-8')
+    assert 'projekt\tefekt\t' in skrypty_tresc and 'film\tlektor\t' in skrypty_tresc, skrypty_tresc
     print(f'HTTP: {len(wzor)-1}, zadania z pytest: {len(nagrane)}, statusy: {Counter(x[0] for _, x in wzor[:-1])}, '
           f'różnice HTTP/proces: {roznice}, różnice plików: {zmiany}')
     if wyjatki:

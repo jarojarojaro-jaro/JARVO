@@ -1,0 +1,253 @@
+{
+ "skrypt": true,
+ "prog": "dwa_ekrany.py",
+ "opis": "Dwa ekrany w jednym kadrze (split screen): dwa nagrania albo zdjęcia obok siebie, jedno nad drugim,\nprzed/po z przesuwaną kreską albo na dwóch telefonach narysowanych kodem.\n\n    python3 dwa_ekrany.py A.mp4 B.mp4 -o wynik.mp4 [--uklad obok|gora-dol|przed-po|telefony] [--format 9:16]\n        [--podpisy \"Przed\" \"Po\"] [--dzwiek a|b|oba|brak] [--sek 12] [--kadr-a 0.5,0.4] [--kadr-b 0.5,0.4]\n        [--kreska \"0=0,2=0.5,4=0.5,6=1\"] [--tlo \"#0e0f13\"] [--kolor \"#ffffff\"]\n\nUkład domyślny z formatu: pion (9:16, 4:5) → gora-dol, poziom i kwadrat → obok. Każde okno wypełnia treść\nprzycięta do okna (bez rozciągania); --kadr-a / --kadr-b = środek przycięcia (x, y: 0–1; 0,4 = twarz w górnej\nczęści). Zdjęcie stoi przez cały film; krótsze nagranie trzyma ostatnią klatkę. Długość: --sek albo dłuższe\nnagranie (same zdjęcia: 6 s). Dźwięk domyślnie z A (gdy A nie ma, z B).\nprzed-po: A (przed) z lewej, B (po) z prawej, kreska jedzie po kadrze; --kreska = punkty „sekunda=udział B”\n(0 = całe A, 1 = całe B), między punktami płynnie; domyślnie A → pół na pół → B.\ntelefony: dwa telefony narysowane kodem (ramka, wycięcie na aparat, zaokrąglone rogi) na tle --tlo.\nNa końcu test pauzy: w każdej chwili coś ma się ruszać w co najmniej\njednym oknie; dłuższy bezruch obu okien jest w `uwagi`.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "a",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": "lewe / górne okno albo „przed” (nagranie lub zdjęcie)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [],
+     "dest": "b",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": "prawe / dolne okno albo „po”",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "-o"
+     ],
+     "dest": "o",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--uklad"
+     ],
+     "dest": "uklad",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "obok",
+      "gora-dol",
+      "przed-po",
+      "telefony"
+     ],
+     "wymagane": false,
+     "pomoc": "domyślnie: pion → gora-dol, poziom/kwadrat → obok",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--format"
+     ],
+     "dest": "format",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "9:16"
+    },
+    {
+     "flagi": [
+      "--podpisy"
+     ],
+     "dest": "podpisy",
+     "nargs": "+",
+     "metavar": "TEKST",
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "podpis okna A, potem B (krótko: 1–3 słowa)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": []
+    },
+    {
+     "flagi": [
+      "--dzwiek"
+     ],
+     "dest": "dzwiek",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "auto",
+      "a",
+      "b",
+      "oba",
+      "brak"
+     ],
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "auto"
+    },
+    {
+     "flagi": [
+      "--sek"
+     ],
+     "dest": "sek",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "długość filmu (domyślnie dłuższe nagranie)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--kadr-a"
+     ],
+     "dest": "kadr_a",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "środek przycięcia A: x,y (0–1)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "0.5,0.4"
+    },
+    {
+     "flagi": [
+      "--kadr-b"
+     ],
+     "dest": "kadr_b",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "środek przycięcia B: x,y (0–1)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "0.5,0.4"
+    },
+    {
+     "flagi": [
+      "--kreska"
+     ],
+     "dest": "kreska",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "przed-po: punkty sekunda=udział B, np. 0=0,2=0.5,4=0.5,6=1",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--tlo"
+     ],
+     "dest": "tlo",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "tło telefonów (#rrggbb)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#0e0f13"
+    },
+    {
+     "flagi": [
+      "--kolor"
+     ],
+     "dest": "kolor",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "kolor kreski podziału (#rrggbb)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#ffffff"
+    },
+    {
+     "flagi": [
+      "--bez-testu"
+     ],
+     "dest": "bez_testu",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "bez testu pauzy (szybciej)",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

@@ -19,11 +19,11 @@ metadata:
 **A2: tylko z wyraźną zgodą użytkownika**, zapisaną w karcie albo komentarzu (jego słowa w cudzysłowie, data i godzina,
 zakres, wersja, np. `Decyzja właściciela (2026-10-03 21:40): „publikuj posty 1–5 z kalendarza na LinkedIn i IG”,
 wersja 3f9c0a1b2d4e`). „Decyzja Jarva” albo decyzja bez słów właściciela to nie zgoda.
-Brak zgody → odcisk paczki (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" out/do-publikacji out/kalendarz.csv`) i
+Brak zgody → odcisk paczki (`jarvo skrypt odcisk out/do-publikacji out/kalendarz.csv`) i
 `kanban_block(kind="needs_input", reason="Pakiet gotowy (wersja <odcisk>). Publikować? <co, gdzie, kiedy>")`.
 
 ## Ze zgodą
-0. `odcisk.py <te same ścieżki> --sprawdz <odcisk ze zgody>`: kod 1 = tekst albo grafika zmieniły się po zgodzie →
+0. `jarvo skrypt odcisk <te same ścieżki> --sprawdz <odcisk ze zgody>`: kod 1 = tekst albo grafika zmieniły się po zgodzie →
    nie publikujesz, prosisz o nową zgodę na nową wersję.
 1. Zakres zgody = zakres działania. Nic ponad to (inne platformy, inne daty = nowa zgoda). Jedno zaplanowanie na
    zgodę: błąd albo brak potwierdzenia z Postiz → sprawdź w Postiz, co powstało, zanim spróbujesz ponownie.

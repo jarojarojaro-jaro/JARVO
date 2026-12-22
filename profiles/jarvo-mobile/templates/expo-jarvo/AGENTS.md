@@ -11,15 +11,15 @@ małe aplikacje w App Store i Google Play. **Nie usuwaj ich.**
   w `konto.ts` blokuje wydanie, dopóki usuwanie nie jest podłączone do backendu.
 - `src/components/BrakSieci.tsx`, `src/components/Stan.tsx`, `ErrorBoundary`: nigdy pusty ani biały ekran (Apple 2.1).
 - `app.config.ts`: `usesNonExemptEncryption: false`, `blockedPermissions`, opisy uprawnień po polsku w `jarvo.app.json`
-  (`uprawnienia_ios`) i `locales/pl.json`; zmienia je `aplikacja.py ustaw`, nie ręka.
+  (`uprawnienia_ios`) i `locales/pl.json`; zmienia je `jarvo skrypt aplikacja ustaw`, nie ręka.
 
 ## Polecenia
 ```bash
 npx expo install <paczka>     # zawsze zamiast npm install <paczka>: wersje zgodne z SDK
 npx tsc --noEmit              # typy
 npx expo lint                 # lint
-python3 $HERMES_HOME/scripts/aplikacja.py sprawdz .    # komplet kontroli Twórcy aplikacji (przed oddaniem)
-python3 $HERMES_HOME/scripts/aplikacja.py podglad .    # wersja webowa w HQ + zrzuty iPhone i Pixel
+jarvo skrypt aplikacja sprawdz .    # komplet kontroli Twórcy aplikacji (przed oddaniem)
+jarvo skrypt aplikacja podglad .    # wersja webowa w HQ + zrzuty iPhone i Pixel
 ```
 
 ## Zasady

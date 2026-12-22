@@ -17,6 +17,7 @@ use super::pomoc;
 use super::{Moduly, Otoczenie};
 
 type WykonajAutostart = fn(&[String]) -> Result<(i32, String), Blad>;
+type LogWywolania<'a> = Option<&'a mut rdzen_autostart::Log<'a, Blad>>;
 
 /// Rejestr HKCU dla Windows: cienki adapter na funkcje `zmiany_hosta::rejestr_*`.
 #[derive(Debug, Clone, Copy)]
@@ -97,7 +98,7 @@ pub(super) fn wlacz(
         println!("{tekst}");
         Ok(())
     };
-    let log_op: Option<&mut rdzen_autostart::Log<'_, Blad>> = if z_logiem {
+    let log_op: LogWywolania<'_> = if z_logiem {
         Some(&mut log_cb as &mut rdzen_autostart::Log<'_, Blad>)
     } else {
         None
@@ -132,7 +133,7 @@ pub(super) fn wylacz(u: &Uklad, env: &HashMap<String, String>, z_logiem: bool) -
         println!("{tekst}");
         Ok(())
     };
-    let log_op: Option<&mut rdzen_autostart::Log<'_, Blad>> = if z_logiem {
+    let log_op: LogWywolania<'_> = if z_logiem {
         Some(&mut log_cb as &mut rdzen_autostart::Log<'_, Blad>)
     } else {
         None

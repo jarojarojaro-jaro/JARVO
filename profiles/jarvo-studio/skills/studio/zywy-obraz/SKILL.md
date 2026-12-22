@@ -49,14 +49,14 @@ lemo-wake ma licencję CC BY-NC 4.0, czyli wolno go używać tylko niekomercyjni
 
 ## Start (każde polecenie)
 ```bash
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" sprawdz        # JSON: biblioteka, python, playwright, przeglądarka, modele, zgoda
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" instaluj       # raz (ok. 350 MB, ok. minuty); też gdy "biblioteka": false
-@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" uruchom -- <polecenie>   # KAŻDY program lemo-wake: zmienne tylko w tym poleceniu
+jarvo skrypt lemo_wake sprawdz        # JSON: biblioteka, python, playwright, przeglądarka, modele, zgoda
+jarvo skrypt lemo_wake instaluj       # raz (ok. 350 MB, ok. minuty); też gdy "biblioteka": false
+jarvo skrypt lemo_wake uruchom -- <polecenie>   # KAŻDY program lemo-wake: zmienne tylko w tym poleceniu
 ```
 `uruchom` ustawia zmienne lemo-wake (`LW`, `LW_WARSTWY`, `LW_PY`, `LEMO_WAKE_MODELS`, `LW_HISTORIA`, `CHROME`) tylko
 dla tego jednego polecenia, tak samo w każdej powłoce i na każdym systemie, bez `eval`. W argumentach piszesz je jako
 `{LW}`, `{LW_PY}`…, bo `$LW` powłoka rozwinie, zanim zmienna istnieje. Niżej `uruchom --` to skrót od
-`@@PY@@ "$HERMES_HOME/scripts/lemo_wake.py" uruchom --`. Pliki do czytania: `LW="@@TOOLS_DIR@@/lemo-wake/skills/wake"`,
+`jarvo skrypt lemo_wake uruchom --`. Pliki do czytania: `LW="@@TOOLS_DIR@@/lemo-wake/skills/wake"`,
 `LW_WARSTWY="@@TOOLS_DIR@@/lemo-wake/skills/layers"`, `LW_HISTORIA="@@TOOLS_DIR@@/lemo-wake-dane/history.jsonl"`
 (przypisanie na początku polecenia: zmienne nie przeżywają między poleceniami).
 
@@ -67,7 +67,7 @@ Instrukcja `$LW/SKILL.md` (ten sam tekst co skill `lemo-wake`) zakłada laptopa 
 |---|---|
 | `$S` (folder skilla) | `$LW`; przy warstwach `$L` = `$LW_WARSTWY`, `$W` = `$LW/scripts` (w `uruchom --`: `{LW}`, `{LW_WARSTWY}`) |
 | `$S/scripts/x.py …` (przez `uv run`) | `uruchom -- {LW_PY} {LW}/scripts/x.py …`: pakiety przypięte; nigdy `uv run`, nic nie doinstalowujesz |
-| `node $S/scripts/doctor.mjs --fix` | bez `--fix` (pobiera przeglądarkę); stan z `lemo_wake.py sprawdz`, przeglądarka Jarva (`CHROME`) |
+| `node $S/scripts/doctor.mjs --fix` | bez `--fix` (pobiera przeglądarkę); stan z `jarvo skrypt lemo_wake sprawdz`, przeglądarka Jarva (`CHROME`) |
 | `LEMO_WAKE_MODELS=…`, `${CLAUDE_PLUGIN_DATA}` | ustawia `uruchom` (modele poza biblioteką, przeżywają aktualizację) |
 | `history.jsonl` | `$LW_HISTORIA` |
 | projekt w bieżącym katalogu | `mkdir -p out/zywe && cd out/zywe` w workspace karty, potem `new_project.py` |
@@ -94,7 +94,7 @@ wybór elementu (SAM) i wypełnienie dziury (LaMa). Model, który jest już na d
    (jedna akcja, która należy tylko do tego obrazu), `index.html`, kadry kontrolne (`render.mjs … stills`, `sheet.py`),
    pełny render, pętla, kodowanie (`encode.py`) i `qa.py`.
 4. **Marka:** dodatki (napis, CTA, kolor tła przy innym formacie) z brand kitu `@@KNOWLEDGE_DIR@@/brands/<marka>/`.
-5. **Kontrola:** `qa.py` bez FAIL, `@@PY@@ "$HERMES_HOME/scripts/check_media.py" out/zywe/<slug>-alive/<slug>.mp4 --auto`
+5. **Kontrola:** `qa.py` bez FAIL, `jarvo skrypt check_media out/zywe/<slug>-alive/<slug>.mp4 --auto`
    (sam plik: katalog projektu ma też setki klatek), obejrzyj
    `qa_sheet.jpg` (ostatni kafel to pierwsza klatka: szew pętli) i pierwszą klatkę, bo to okładka w wielu aplikacjach.
 6. **Warstwy (PSD), gdy ktoś o nie prosi:** instrukcja `$LW_WARSTWY/SKILL.md` z podstawieniami z tabeli wyżej.
@@ -108,7 +108,7 @@ wybór elementu (SAM) i wypełnienie dziury (LaMa). Model, który jest już na d
 ## Definition of Done
 - [ ] licencja sprawdzona (niekomercyjnie albo zgoda autora), dopisek w RAPORT
 - [ ] w obrazie naprawdę coś się rusza (samo światło albo kolor to za mało), pętla bez skoku, `qa.py` bez FAIL
-- [ ] wymiary i waga pasują do platformy (`check_media.py`)
+- [ ] wymiary i waga pasują do platformy (`jarvo skrypt check_media`)
 - [ ] pierwsza klatka wygląda dobrze
 
 ## Typowe błędy

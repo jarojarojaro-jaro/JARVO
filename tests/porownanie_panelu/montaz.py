@@ -41,9 +41,18 @@ def przygotuj(home):
     skrypty.mkdir(parents=True)
     projekt = skrypty / 'projekt.py'
     projekt.write_text(f'''#!{sys.executable}
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
+def _diag(napis):
+    try:
+        with open(Path(os.environ['HERMES_HOME']).parent / 'diagnostyka.log', 'a', encoding='utf-8') as f:
+            f.write(f'{{time.monotonic():.3f}} projekt {{napis}}\\n')
+    except OSError:
+        pass
 args = sys.argv[1:]
+with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+    f.write('projekt\\t' + '\\t'.join(args) + '\\n')
+_diag('start')
 if args and args[0] == 'efekt':
     film, rodzaj = Path(args[1]), args[2]
     ziarno = int(args[args.index('--ziarno') + 1]) if '--ziarno' in args else 1
@@ -52,6 +61,7 @@ if args and args[0] == 'efekt':
     dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
     os.utime(dest, (1795853000, 1795853000))
     print(json.dumps({{'plik': str(dest), 'szczyt': 0.25}}))
+    _diag('koniec')
     sys.exit(0)
 if args and args[0] == 'popraw-ujecie':
     sys.exit(0)
@@ -63,6 +73,8 @@ sys.exit(0)
 import os, sys
 from pathlib import Path
 args = sys.argv[1:]
+with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+    f.write('film\\t' + '\\t'.join(args) + '\\n')
 if args and args[0] == 'lektor':
     dest = Path(args[args.index('-o') + 1])
     dest.parent.mkdir(parents=True, exist_ok=True)
@@ -72,6 +84,60 @@ if args and args[0] == 'lektor':
 sys.exit(0)
 ''')
     film_skrypt.chmod(0o700)
+    if os.name != 'nt':
+        jarvo = home / 'bin/jarvo'
+        jarvo.write_text(f'''#!{sys.executable}
+import json, os, sys, time
+from pathlib import Path
+def _diag(napis):
+    try:
+        with open(Path(os.environ['HERMES_HOME']).parent / 'diagnostyka.log', 'a', encoding='utf-8') as f:
+            f.write(f'{{time.monotonic():.3f}} projekt {{napis}}\\n')
+    except OSError:
+        pass
+args = sys.argv[1:]
+if len(args) >= 2 and args[0] == 'skrypt':
+    nazwa, reszta = args[1], args[2:]
+    with open(Path(os.environ['HERMES_HOME']) / 'skrypty.log', 'a', encoding='utf-8') as f:
+        f.write(nazwa + '\\t' + '\\t'.join(reszta) + '\\n')
+    if nazwa == 'projekt':
+        _diag('start')
+        if reszta and reszta[0] == 'efekt':
+            film, rodzaj = Path(reszta[1]), reszta[2]
+            ziarno = int(reszta[reszta.index('--ziarno') + 1]) if '--ziarno' in reszta else 1
+            dest = film.parent / 'dzwieki' / f'efekt-{{rodzaj}}-{{ziarno}}.wav'
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
+            os.utime(dest, (1795853000, 1795853000))
+            print(json.dumps({{'plik': str(dest), 'szczyt': 0.25}}))
+            _diag('koniec')
+            sys.exit(0)
+        sys.exit(0)
+    if nazwa == 'film':
+        if reszta and reszta[0] == 'lektor':
+            dest = Path(reszta[reszta.index('-o') + 1])
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
+            os.utime(dest, (1795853100, 1795853100))
+            sys.exit(0)
+        sys.exit(0)
+    if nazwa == 'html_wideo':
+        sys.exit(0)
+    sys.exit(2)
+if args == ['flota', 'stop', '--json', 't_5b554892', 'odwołane przyciskiem w panelu']:
+    scenariusz = (Path(os.environ['HERMES_HOME']) / 'scenariusz').read_text(encoding='utf-8').strip()
+    if scenariusz == 'blad':
+        sys.exit(2)
+    if scenariusz == 'zywe':
+        print('{{"kod":1,"lista_ok":true,"zatrzymane":["a","b"],"zywe":["a.scope"]}}')
+        sys.exit(1)
+    if scenariusz == 'ok':
+        print('{{"kod":0,"lista_ok":true,"zatrzymane":["a","b"],"zywe":[]}}')
+        sys.exit(0)
+    sys.exit(4)
+sys.exit(3)
+''')
+        jarvo.chmod(0o700)
     program = home / 'bin/ffprobe'
     program.write_text('''#!/bin/sh
 printf '%s\\n' '{"format":{"duration":"1.0"},"streams":[{"codec_type":"video","width":640,"height":360,"codec_name":"h264","r_frame_rate":"30/1"},{"codec_type":"audio","codec_name":"aac"}]}'
@@ -99,7 +165,10 @@ def seria(c, p, home):
     for plik in ('venv-earshot/' + python, 'earshot/earshot/forge/sfx.py'):
         f = home / 'jarvo/narzedzia' / plik
         f.parent.mkdir(parents=True)
-        f.touch()
+        if os.name == 'nt' and plik.endswith('python.exe'):
+            shutil.copyfile(os.environ['PROGRAM_PROBY'], f)
+        else:
+            f.touch()
     assert c.get(url + 'info', params={'path': src}).json()['earshot']
     projekt = {'canvas': {'w': 640, 'h': 360, 'fps': 30}, 'clips': [
         {'id': 'c1', 'src': src, 'in': 0.013, 'out': 0.52},

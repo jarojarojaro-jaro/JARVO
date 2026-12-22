@@ -17,7 +17,7 @@ metadata:
 # Krótki film z tematu
 
 Temat albo brief → gotowy film na TikTok, Reels, Shorts (i 16:9, 1:1, 4:5). Pomysł pipeline'u za MoneyPrinterTurbo
-(temat → scenariusz → ujęcia → lektor → napisy → muzyka → montaż), implementacja własna: `"$HERMES_HOME/scripts/film.py"`
+(temat → scenariusz → ujęcia → lektor → napisy → muzyka → montaż), implementacja własna: `jarvo skrypt film`
 na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edge TTS do wyboru). Plik planu opisuje
 `references/plan.md`.
 
@@ -47,9 +47,9 @@ na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edg
    generacja AI (`wideo-ai`, płatna) → plansza (`"kolor"` + `tekst_ekranowy`).
 3. **Ujęcia obejrzane** (`dobor-ujec`): arkusz kandydatów → `vision_analyze` → wybrane id wpisane jako `stock_id`.
    - ✅ Punkt kontrolny: każde ujęcie pasuje do zdania sceny; zero znaków wodnych, obcych logo i tekstu w kadrze.
-4. **Plan** `out/wideo/src/plan.json` (`references/plan.md`), potem `@@PY@@ "$HERMES_HOME/scripts/film.py" sprawdz out/wideo/src/plan.json`.
+4. **Plan** `out/wideo/src/plan.json` (`references/plan.md`), potem `jarvo skrypt film sprawdz out/wideo/src/plan.json`.
    - ✅ Punkt kontrolny: `ok: true`; ostrzeżenia o hooku i długości scen rozważone.
-5. **Scenorys przed renderem:** `@@PY@@ "$HERMES_HOME/scripts/film.py" scenorys out/wideo/src/plan.json` w kilka sekund,
+5. **Scenorys przed renderem:** `jarvo skrypt film scenorys out/wideo/src/plan.json` w kilka sekund,
    bez syntezy lektora i bez kodowania wideo, daje arkusze `out/wideo/<film>/scenorys-N.jpg` (klatka ze środka sceny
    albo z jej `chwila`, pod nią czas, kwestia lektora, tekst ekranowy, źródło ujęcia i uwagi `sprawdz`) oraz `scenorys.json`.
    Przy dużym zleceniu (karta tak mówi, film flagowy albo dłuższy niż 60 s, płatne ujęcia AI) scenorys idzie do
@@ -58,12 +58,12 @@ na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edg
    Scena, na którą płatne ujęcie AI ma dopiero powstać, stoi w scenorysie jako plansza (`kolor`, opis ujęcia w
    `tekst_ekranowy`), a ujęcie generujesz po akceptacji scenorysu.
    - ✅ Punkt kontrolny: każda klatka pasuje do swojej kwestii, hook widać w scenie 1, uwagi pod klatkami poprawione.
-6. **Szkic:** `film.py render out/wideo/src/plan.json --szkic`, potem `@@PY@@ "$HERMES_HOME/scripts/kadry.py" obejrzyj
+6. **Szkic:** `jarvo skrypt film render out/wideo/src/plan.json --szkic`, potem `jarvo skrypt kadry obejrzyj
    <szkic> --bez-qa` i `vision_analyze` na jego arkuszach: rytm, czytelność napisów, napisy w czerwonej ramce strefy bezpiecznej.
-7. **Finał:** `film.py render out/wideo/src/plan.json` (albo `--format 9:16,16:9`, warianty: `warianty-ab`).
-8. **Kontrola** (`kontrola-wideo`, `kadry.py obejrzyj`): `qa` bez błędów, ocena ≥ 85 w `kontrola.json`; poniżej:
+7. **Finał:** `jarvo skrypt film render out/wideo/src/plan.json` (albo `--format 9:16,16:9`, warianty: `warianty-ab`).
+8. **Kontrola** (`kontrola-wideo`, `jarvo skrypt kadry obejrzyj`): `qa` bez błędów, ocena ≥ 85 w `kontrola.json`; poniżej:
    poprawki, najwyżej 2 rundy.
-9. **Oddanie:** link do obejrzenia `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" out/wideo/<film>/`, miniatura linią
+9. **Oddanie:** link do obejrzenia `jarvo skrypt jarvo_link out/wideo/<film>/`, miniatura linią
    `MEDIA:<ścieżka>`, `out/INDEX.md`, `out/RAPORT.md` (koncepcja, sceny, źródła i licencje z `film.json`, koszty AI).
    Opis posta i hashtagi tylko jako szkic; copy kampanii robi `jarvo-studio`.
 
@@ -77,9 +77,9 @@ na FFmpeg i darmowym lektorze (domyślnie lokalny Matcha, głos syntetyczny; Edg
 - [ ] scenorys obejrzany przed finalnym renderem (duże zlecenie: zaakceptowany przez właściciela),
 - [ ] każde ujęcie obejrzane i pasujące; źródło i licencja każdego w `film.json`,
 - [ ] napisy poprawne (nazwy, liczby, polskie znaki), poza strefami UI,
-- [ ] `kadry.py obejrzyj` bez błędów `qa`, −14 LUFS ±2, ocena `kontrola-wideo` ≥ 85,
+- [ ] `jarvo skrypt kadry obejrzyj` bez błędów `qa`, −14 LUFS ±2, ocena `kontrola-wideo` ≥ 85,
 - [ ] link do obejrzenia i miniatura w raporcie; nic nie opublikowane.
 
 ## Wydajność
 Cache (`@@JARVO_DIR@@/cache/wideo`): lektor, pobrane ujęcia, sceny po normalizacji. Poprawka jednej sceny renderuje
-tylko ją i montaż; warianty współdzielą ujęcia. Porządek na dysku: `film.py cache --starsze-niz 14`.
+tylko ją i montaż; warianty współdzielą ujęcia. Porządek na dysku: `jarvo skrypt film cache --starsze-niz 14`.

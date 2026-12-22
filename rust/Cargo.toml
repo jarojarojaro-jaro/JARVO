@@ -2,13 +2,15 @@
 resolver = "3"
 members = [
     "jarvo-fundament", "jarvo-logika-instalacji", "jarvo-narzedzia", "jarvo-logika-panelu",
+    "jarvo-narzedzia-inne", "jarvo-narzedzia-profili-1", "jarvo-narzedzia-profili-2",
+    "jarvo-narzedzia-profili-3", "jarvo-narzedzia-profili-4",
     "jarvo-logika-wiedzy", "jarvo-logika-komputera", "jarvo-argumenty", "jarvo-py", "jarvo",
-    "jarvo-panel", "jarvo-wiedza",
+    "jarvo-panel", "jarvo-wiedza", "jarvo-zgody",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
-    "jarvo-komputer", "jarvo-local-ai", "jarvo-nadzorca", "jarvo-odinstalowanie", "jarvo-os",
-    "jarvo-sesje", "jarvo-siec", "jarvo-skarbiec", "jarvo-stan", "jarvo-telefon",
-    "jarvo-wiedza-cli",
+    "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-local-ai", "jarvo-nadzorca",
+    "jarvo-odinstalowanie", "jarvo-os", "jarvo-sesje", "jarvo-siec", "jarvo-skarbiec",
+    "jarvo-skrypty", "jarvo-stan", "jarvo-telefon", "jarvo-wideo", "jarvo-wiedza-cli",
 ]
 
 [workspace.package]
@@ -44,6 +46,7 @@ jarvo-logika-wiedzy = { path = "jarvo-logika-wiedzy" }
 jarvo-argumenty = { path = "jarvo-argumenty" }
 libc = "0.2.192"
 liblzma = "0.4"
+mimalloc = { version = "0.1", default-features = false }
 percent-encoding = "2"
 pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 pyo3-build-config = "0.30.1"
@@ -98,6 +101,9 @@ missing_debug_implementations = "warn"
 
 [workspace.lints.clippy]
 undocumented_unsafe_blocks = "warn"
+
+[profile.dev.package.jarvo-wideo]
+opt-level = 2
 
 [profile.release]
 codegen-units = 1

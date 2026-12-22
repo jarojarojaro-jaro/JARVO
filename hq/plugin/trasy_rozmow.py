@@ -64,6 +64,7 @@ import os
 import time
 import re
 import sqlite3
+import subprocess
 import tempfile
 import unicodedata
 import zipfile
@@ -89,21 +90,29 @@ ODCZYT_ZRODLA = ("same-origin", "none")
 KLUCZ_WZOR = r"^[A-Za-z0-9_-]{1,64}$"
 
 
-def zgoda_karty():
-    """Moduł `komputer/zgoda_karty.py` (zgoda właściciela na płatność): w instalacji leży obok wtyczki, w repo
-    w katalogu `komputer/`."""
-    import importlib.util
-    import sys
-    nazwa = "jarvo_zgoda_karty"
-    zk = sys.modules.get(nazwa)
-    if zk is None:
-        tu = Path(__file__).resolve().parent
-        plik = next(p for p in (tu / "zgoda_karty.py", tu.parent.parent / "komputer" / "zgoda_karty.py") if p.is_file())
-        spec = importlib.util.spec_from_file_location(nazwa, plik)
-        zk = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(zk)
-        sys.modules[nazwa] = zk
-    return zk
+class RozstrzygnietaProsba(ValueError):
+    pass
+
+
+class NieaktualnaProsba(ValueError):
+    pass
+
+
+def zgody_komputera(metoda: str, **pola):
+    """Prywatny potok panelu. Ocena i atomowy zapis zgody należą do Komputera."""
+    app = Path(os.environ.get("JARVO_REPO") or Path(__file__).resolve().parents[2])
+    program = app / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")
+    wynik = subprocess.run([program, "zgody"], input=json.dumps({"metoda": metoda, **pola}).encode(),
+                           stdout=subprocess.PIPE)
+    if wynik.returncode == 10:
+        raise RozstrzygnietaProsba
+    if wynik.returncode == 11:
+        raise NieaktualnaProsba
+    if wynik.returncode == 65:
+        raise ValueError("nieprawidłowe dane zgody")
+    if wynik.returncode:
+        raise OSError("błąd odczytu lub zapisu zgody")
+    return json.loads(wynik.stdout)
 
 
 # ----------------------------------------------------------------------------------------------- modele treści
@@ -121,8 +130,7 @@ def odzyskaj_zgody(sil) -> None:
     """Po awarii pomiędzy zapisem zgody i transakcją wiadomości odzyskaj tylko brakującą wiadomość."""
     db = sil.db
     try:
-        zk = zgoda_karty()
-        zgody = zk.zgody_do_przekazania(sil.home)
+        zgody = zgody_komputera("przekazanie", dane=str(sil.home))
     except (OSError, ValueError) as exc:
         sil.log(f"jarvo-hq: nie można odczytać zgód płatności: {type(exc).__name__}")
         return
@@ -147,7 +155,7 @@ def odzyskaj_zgody(sil) -> None:
         nowe = []
         with db.zapis_wysylki():
             # Decyzja mogła zostać cofnięta lub użyta od czasu odczytu listy przy starcie.
-            if zk.zgoda_platnosci(sil.home, z["odbiorca"]) != z:
+            if zgody_komputera("zgoda", dane=str(sil.home), odbiorca=z["odbiorca"]) != z:
                 continue
             pozniejsze = not db.ten_sam_koniec_watku(wid, koniec)
             wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst=tekst, tresc=tekst, adresaci=[agent],
@@ -228,7 +236,7 @@ class ZgodaBody(_Decyzja):
 
 class ZgodaPlatnosciBody(_Decyzja):
     pozycja: str = Field(..., min_length=1, max_length=512)
-    kwota: str = Field(..., min_length=1, max_length=120)   # jak PROSBA_PLATNOSCI w komputer/zgoda_karty.py
+    kwota: str = Field(..., min_length=1, max_length=120)   # jak PROSBA_PLATNOSCI w jarvo-komputer
     odbiorca: str = Field(..., min_length=4, max_length=253)
 
 
@@ -282,8 +290,8 @@ async def czytaj_cialo(request: Request, model: type[_Model], *, maks: int = CIA
         if issubclass(model, _Decyzja):
             # Parser domyślnie bierze ostatnią wartość powtórzonego pola, także przy sprzecznych decyzjach.
             try:
-                decyzja = json.loads(dane.decode("utf-8"), object_pairs_hook=zgoda_karty().jednoznaczny_obiekt)
-            except (ValueError, RecursionError):
+                decyzja = await asyncio.to_thread(zgody_komputera, "decyzja", tekst=dane.decode("utf-8"))
+            except (OSError, ValueError, RecursionError):
                 raise BladTrasy(422, "zle_dane", "Nie można jednoznacznie odczytać decyzji.",
                                 "Cannot read an unambiguous decision.") from None
             return model.model_validate(decyzja)
@@ -1136,12 +1144,11 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
 
     async def decyzja_platnosci(wid: str, request: Request, *, odmowa: bool):
         """Kliknięcie właściciela pod prośbą agenta `[[zgoda-platnosc: kwota | domena]]`: jedyna droga zgody na
-        płatność (komputer/zgoda_karty.py). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
+        płatność (jarvo-komputer). Zgodę dostaje tylko prośba, która naprawdę stoi w wiadomości agenta
         w tej rozmowie; jedna prośba to najwyżej jedna zgoda."""
         sil = s()
         w = await watek_lub_404(sil, wid, kosz=False)
         body = await czytaj_cialo(request, ZgodaPlatnosciBody)
-        zk = zgoda_karty()
         chce = {"kwota": " ".join(body.kwota.split()), "odbiorca": body.odbiorca.strip().lower()}
         odbiorca_pracy = adresat_rozmowcy(sil, w) or w.get("koordynator") or "jarvo"
         zrodlo = f"{wid}:{body.pozycja}"
@@ -1159,9 +1166,9 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                     nowsza_wiadomosc = True
             else:
                 return None
-            if zk.prosba_platnosci(poz.get("tekst")) != chce:
+            if zgody_komputera("prosba", tekst=poz.get("tekst")) != chce:
                 return None
-            if not odmowa and zk.posrednik(chce["odbiorca"]):
+            if not odmowa and zgody_komputera("posrednik", odbiorca=chce["odbiorca"]):
                 raise BladTrasy(409, "brak_sprzedawcy",
                                 "To domena pośrednika płatności. Agent musi podać domenę sklepu. Nie udzielono zgody.",
                                 "This is a payment processor. Request a new approval with the merchant domain. No approval granted.")
@@ -1170,17 +1177,17 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
                 if not odmowa:
                     # Stare okno może nadal pokazywać przycisk po nowszej wiadomości właściciela.
                     # Ponowienie zapisanego kliknięcia musi jednak zwrócić dotychczasowy wynik.
-                    if nowsza_wiadomosc and zk.zgoda_ze_zrodla(sil.home, zrodlo) is None:
-                        raise zk.NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
+                    if nowsza_wiadomosc and zgody_komputera("zrodlo", dane=str(sil.home), zrodlo=zrodlo) is None:
+                        raise NieaktualnaProsba("Po prośbie wpłynęła wiadomość właściciela")
                     sil.db.zapamietaj_koniec_watku(wid, slad)
-                return zk.zapisz_zgode_platnosci(sil.home, **chce, zrodlo=zrodlo, odmowa=odmowa,
-                                                  prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
-            except zk.RozstrzygnietaProsba as e:
+                return zgody_komputera("zapis", dane=str(sil.home), **chce, zrodlo=zrodlo, odmowa=odmowa,
+                                       prosba_at=poz.get("ts") or 0, adresat=odbiorca_pracy)
+            except RozstrzygnietaProsba as e:
                 sil.db.usun_meta(slad)
                 raise BladTrasy(409, "rozstrzygnieta_prosba",
                                 "Zgoda została już użyta. Sprawdź wynik płatności." if odmowa else "Ta prośba została odrzucona.",
                                 "Approval already used. Check payment status." if odmowa else "This request was declined.") from e
-            except zk.NieaktualnaProsba as e:
+            except NieaktualnaProsba as e:
                 sil.db.usun_meta(slad)
                 raise BladTrasy(409, "stara_prosba", "Prośba wygasła. Poproś agenta o aktualną kwotę i sklep.",
                                 "Request expired. Ask the agent to confirm the current amount and merchant.") from e
@@ -1201,7 +1208,7 @@ def dolacz(router, *, m: SimpleNamespace, silnik: Callable[[], Any], hub, agenci
             return {"odmowa": True, "wpis": wynik["wpis"]["id"]}
         # Zerwanie połączenia po zapisie zgody: ponowienie trafia do tego samego wpisu i przebiegu.
         async def przekaz():
-            aktualna = await asyncio.to_thread(zk.zgoda_platnosci, sil.home, zgoda["odbiorca"])
+            aktualna = await asyncio.to_thread(zgody_komputera, "zgoda", dane=str(sil.home), odbiorca=zgoda["odbiorca"])
             sprawdz_watek(sil.db.watek(wid), kosz=False)
             wynik = powtorka(sil, wid, zgoda["id"])
             if wynik and wynik["przebiegi"]:

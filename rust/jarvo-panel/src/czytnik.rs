@@ -109,28 +109,36 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
     projekcja::projektuj(wiersze, None)
 }
 
-/// Sygnatura treści: wersja zmian SQLite i liczba/ostatni identyfikator wiadomości sesji.
-fn sygnatura_bazy(conn: &Connection, sesje: &[String]) -> Option<(i64, Vec<(i64, i64)>)> {
-    let wersja: i64 = conn.query_row("PRAGMA data_version", [], |r| r.get(0)).ok()?;
-    let mut statystyki = Vec::with_capacity(sesje.len());
-    for sid in sesje {
-        let (ostatni, ile): (i64, i64) = conn
-            .query_row(
-                "SELECT COALESCE(MAX(id), 0), COUNT(*) FROM messages WHERE session_id = ?",
-                rusqlite::params![sid],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .ok()?;
-        statystyki.push((ostatni, ile));
+/// Tożsamość pliku i `PRAGMA data_version`.
+type WersjaBazy = ((u64, u64), i64);
+type Polaczenia = HashMap<PathBuf, ((u64, u64), Connection)>;
+/// Plik bazy i sesje rodowodu, wersja bazy, wiersze.
+type OdczytLinii = ((PathBuf, Vec<String>), WersjaBazy, Vec<Value>);
+
+/// Ile odczytów linii zostaje w pamięci; najdawniej użyte wypadają.
+const PAMIEC_ODCZYTOW: usize = 16;
+
+static WERSJE: LazyLock<Mutex<Polaczenia>> = LazyLock::new(Mutex::default);
+static PAMIEC_CZYTNIKA: LazyLock<Mutex<Vec<OdczytLinii>>> = LazyLock::new(Mutex::default);
+
+/// `_Wersje.wersja`: `data_version` liczy zapisy innych połączeń tylko względem tego samego połączenia, więc na plik
+/// jest jedno stałe; ta sama liczba = te same wiersze, także po zmianie wiersza w miejscu.
+fn wersja_bazy(sciezka: &Path) -> Option<WersjaBazy> {
+    let ident = system::identyfikator_pliku(sciezka, &std::fs::metadata(sciezka).ok()?).ok()?;
+    let mut wersje = WERSJE.lock().unwrap_or_else(|e| e.into_inner());
+    if wersje.get(sciezka).is_none_or(|(stara, _)| *stara != ident) {
+        wersje.remove(sciezka);
+        wersje.insert(sciezka.to_owned(), (ident, otworz_baze(sciezka).ok()?));
     }
-    Some((wersja, statystyki))
+    let (_, conn) = wersje.get(sciezka)?;
+    match conn.query_row("PRAGMA data_version", [], |r| r.get(0)) {
+        Ok(numer) => Some((ident, numer)),
+        Err(_) => {
+            wersje.remove(sciezka);
+            None
+        }
+    }
 }
-
-type KluczCzytnika = (std::path::PathBuf, String, Vec<String>);
-type WpisCzytnika = ((i64, Vec<(i64, i64)>), Vec<Value>);
-
-static PAMIEC_CZYTNIKA: LazyLock<Mutex<HashMap<KluczCzytnika, WpisCzytnika>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// `Czytnik.linia`: każda sesja rodowodu członka jako `{sesja_id, stan: ok|brak_sesji, wiersze}`.
 pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Value>, Blad> {
@@ -141,7 +149,17 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
     if !sciezka.exists() {
         return Ok(sesje.iter().map(|sid| wpis_linii(sid, None)).collect());
     }
-    let klucz = (sciezka.clone(), agent.to_owned(), sesje.to_vec());
+    let klucz = (sciezka.clone(), sesje.to_vec());
+    let wersja = wersja_bazy(&sciezka);
+    if let Some(wersja) = &wersja {
+        let mut pamiec = PAMIEC_CZYTNIKA.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = pamiec.iter().position(|(k, w, _)| *k == klucz && w == wersja) {
+            let wpis = pamiec.remove(i);
+            let wiersze = wpis.2.clone();
+            pamiec.push(wpis);
+            return Ok(wiersze);
+        }
+    }
     let conn = otworz_baze(&sciezka)?;
     let brak = sprawdz_schemat_conn(&conn)?;
     if !brak.is_empty() {
@@ -149,14 +167,6 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
             Rodzaj::Runtime,
             format!("{agent}: brak kolumn {}", brak.join(", ")),
         ));
-    }
-    let sygnatura_przed = sygnatura_bazy(&conn, sesje);
-    if let Some(sygnatura) = &sygnatura_przed
-        && let Ok(pamiec) = PAMIEC_CZYTNIKA.lock()
-        && let Some((s, wiersze)) = pamiec.get(&klucz)
-        && s == sygnatura
-    {
-        return Ok(wiersze.clone());
     }
     let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
@@ -167,15 +177,13 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Vec<Va
         };
         out.push(wpis_linii(sid, wiersze));
     }
-    let sygnatura_po = sygnatura_bazy(&conn, sesje);
-    if let (Some(przed), Some(po)) = (sygnatura_przed, sygnatura_po)
-        && przed == po
-        && let Ok(mut pamiec) = PAMIEC_CZYTNIKA.lock()
-    {
-        if pamiec.len() >= 16 {
-            pamiec.clear();
+    if let Some(wersja) = wersja {
+        let mut pamiec = PAMIEC_CZYTNIKA.lock().unwrap_or_else(|e| e.into_inner());
+        pamiec.retain(|(k, _, _)| *k != klucz);
+        if pamiec.len() >= PAMIEC_ODCZYTOW {
+            pamiec.remove(0);
         }
-        pamiec.insert(klucz, (po, out.clone()));
+        pamiec.push((klucz, wersja, out.clone()));
     }
     Ok(out)
 }
@@ -1103,4 +1111,39 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
         }
     }
     Ok(wynik)
+}
+
+#[cfg(test)]
+mod testy_wersji {
+    use super::*;
+
+    #[test]
+    fn wersja_bazy_widzi_zmiane_wiersza_w_miejscu_i_podmiane_pliku() {
+        let katalog = std::env::temp_dir().join(format!("jarvo-panel-wersja-{}", std::process::id()));
+        std::fs::create_dir_all(&katalog).unwrap();
+        let plik = katalog.join("state.db");
+        let zapis = Connection::open(&plik).unwrap();
+        zapis
+            .execute_batch("PRAGMA journal_mode = WAL; CREATE TABLE m(id INTEGER PRIMARY KEY, active INT); INSERT INTO m VALUES (1, 1);")
+            .unwrap();
+        let pierwsza = wersja_bazy(&plik).unwrap();
+        assert_eq!(wersja_bazy(&plik).unwrap(), pierwsza);
+        zapis.execute("UPDATE m SET active = 0 WHERE id = 1", []).unwrap();
+        let druga = wersja_bazy(&plik).unwrap();
+        assert_ne!(druga, pierwsza);
+        assert_eq!(wersja_bazy(&plik).unwrap(), druga);
+        #[cfg(unix)]
+        {
+            let nowy = katalog.join("nowy.db");
+            Connection::open(&nowy)
+                .unwrap()
+                .execute_batch("CREATE TABLE m(id INT);")
+                .unwrap();
+            std::fs::rename(&nowy, &plik).unwrap();
+            assert_ne!(wersja_bazy(&plik).unwrap().0, druga.0);
+        }
+        WERSJE.lock().unwrap().remove(&plik);
+        drop(zapis);
+        std::fs::remove_dir_all(&katalog).unwrap();
+    }
 }

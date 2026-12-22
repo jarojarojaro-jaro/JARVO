@@ -1,0 +1,253 @@
+{
+ "skrypt": true,
+ "prog": "napisy.py",
+ "opis": "Napisy PL do gotowego nagrania: transkrypcja (Parakeet) albo poprawiony SRT → ASS (karaoke/zwykłe) → wypalenie.\n\n    python3 napisy.py nagranie.mp4                       # transkrypcja → nagranie.srt (do korekty!)\n    python3 napisy.py nagranie.mp4 --srt poprawione.srt --wypal [--styl karaoke] [--akcent \"#FFD400\"]\n    python3 napisy.py nagranie.mp4 --slowa lektor.slowa.json --wypal\n    python3 napisy.py sprawdz plik.srt|edl.json|lektor.slowa.json [--edl edl.json | --ciecia 6.86,19.31] [--fps 24]\n                      [--slowa słowa.json|edl.json] [-o out.srt]\n    python3 napisy.py tlumaczenie oryginal.srt przeklad.txt|.json [--glosariusz terminy.json] [-o przeklad.srt]\n\nKolejność pracy: 1) transkrypcja → SRT, 2) korekta SRT (nazwy własne, liczby, interpunkcja), 3) --srt … --wypal.\nKaraoke z SRT rozkłada czas linii na słowa proporcjonalnie (bez ponownej transkrypcji); z --slowa (czasy słów\nz lektora albo z montaz.py transkrypcja) podświetlenie trafia co do słowa. Styl zgodny z film.py. W kadrze pionowym\n9:16 dół napisów leży nad strefą interfejsu (wideo_lib.napisy_w_pionie, to samo co `ciecie.py projekt --napisy`):\nbez --platforma nad najciaśniejszą strefą z wideo_lib.STREFY_UI, z --platforma nad strefą tej platformy.\nWynik: <nagranie>.srt, <nagranie>.ass i przy --wypal: <nagranie>.napisy.mp4.\n\nSRT i napisy wypalane (ASS) układa edytor.lines_from_words wg zasad Netflix: najwyżej 42 znaki w linii i 2 linie\n(karaoke jedna), łamanie po znaczeniu (nigdy po przyimku ani spójniku), wejście najwyżej 0,25 s od początku słów,\nwyjście najwyżej 0,5 s po mowie, tempo ≤ 17 znaków/s, co najmniej 0,83 s, przerwa ≥ 2 klatki, napis nie przechodzi\nprzez cięcie ujęcia. `sprawdz` liczy napisy łamiące te limity (SRT; edl.json z ciecie.py albo słowa JSON: najpierw\nukłada z nich napisy na osi gotowego filmu); kod wyjścia 1, gdy odsetek błędów > --prog (domyślnie 2%). Napis za\nszybki tylko dlatego, że mówca mówi szybciej niż 17 znaków/s, jest ostrzeżeniem `szybka_mowa` z tempem napisu\ni mowy, nie błędem (SRT: tempo mowy ze słów z --slowa).\n`tlumaczenie`: przekład napis po napisie (txt: bloki rozdzielone pustą linią, json: lista tekstów; tyle, ile\nnapisów oryginału) w czasie oryginału, ułożony tymi samymi zasadami; `--glosariusz` (JSON {\"termin\": \"odpowiednik\"}\nalbo linie „termin = odpowiednik”) pilnuje pamięci terminów: zgubiony termin też daje kod wyjścia 1.\n",
+ "skroty": true,
+ "wykluczenia": [
+  {
+   "wymagane": false,
+   "flagi": [
+    "--srt",
+    "--slowa"
+   ]
+  }
+ ],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "plik",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--srt"
+     ],
+     "dest": "srt",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "użyj (poprawionego) SRT zamiast transkrypcji",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--slowa"
+     ],
+     "dest": "slowa",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "JSON słów z czasem [{start,end,text,podzial?}] (film.py lektor / narracja / montaz.py transkrypcja)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--wypal"
+     ],
+     "dest": "wypal",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "wypal napisy w obraz (MP4)",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--styl"
+     ],
+     "dest": "styl",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "karaoke",
+      "zwykle"
+     ],
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "karaoke"
+    },
+    {
+     "flagi": [
+      "--kolor"
+     ],
+     "dest": "kolor",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#FFFFFF"
+    },
+    {
+     "flagi": [
+      "--akcent"
+     ],
+     "dest": "akcent",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#FFD400"
+    },
+    {
+     "flagi": [
+      "--font"
+     ],
+     "dest": "font",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "Inter"
+    },
+    {
+     "flagi": [
+      "--font-plik"
+     ],
+     "dest": "font_plik",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "plik fontu marki (TTF/OTF)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--pozycja"
+     ],
+     "dest": "pozycja",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "dol",
+      "srodek",
+      "gora"
+     ],
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "dol"
+    },
+    {
+     "flagi": [
+      "--platforma"
+     ],
+     "dest": "platforma",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "fb-reel",
+      "ig-reel",
+      "ig-story",
+      "reels",
+      "shorts",
+      "tiktok",
+      "yt-short",
+      "yt-shorts"
+     ],
+     "wymagane": false,
+     "pomoc": "pion: napisy nad strefą tej platformy (domyślnie nad najciaśniejszą)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--male"
+     ],
+     "dest": "male",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "bez WIELKICH LITER",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    },
+    {
+     "flagi": [
+      "--rozmiar"
+     ],
+     "dest": "rozmiar",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": 1.0
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

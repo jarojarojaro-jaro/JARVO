@@ -30,18 +30,18 @@ z kosztami, ryzykiem odrzucenia w sklepie i następnym krokiem. Decyzję podejmu
 
 ## Wejścia
 Cel aplikacji jednym zdaniem i kto z niej korzysta. Resztę zbierasz do `potrzeby.yaml`
-(`@@PY@@ "$HERMES_HOME/scripts/decyzja.py" szablon > out/decyzja/potrzeby.yaml`).
+(`jarvo skrypt decyzja szablon > out/decyzja/potrzeby.yaml`).
 
 ## Kroki
 1. **Potrzeby.** Wypełnij `potrzeby.yaml` z karty, rozmowy, strony firmy i `audyt-mobilny` (gdy był). Brakuje ważnej
    rzeczy → najwyżej 3 pytania naraz przez `kanban_block(kind="needs_input")`, każde z propozycją odpowiedzi:
    - co klient ma załatwić w aplikacji i jak robi to dziś (telefon, Booksy, strona),
    - jak często ten sam klient by jej użył (codziennie, co tydzień, raz w miesiącu, rzadziej),
-   - które funkcje są „musi”, a które „fajnie” (lista: `decyzja.py funkcje`),
+   - które funkcje są „musi”, a które „fajnie” (lista: `jarvo skrypt decyzja funkcje`),
    - kto używa: klienci czy pracownicy; budżet roczny na licencje.
    „Musi” to tylko to, bez czego aplikacja nie ma sensu: „chcę być w App Store” wpisujesz jako `obecnosc-w-sklepie`,
    nie udajesz innej potrzeby.
-2. **Ocena:** `@@PY@@ "$HERMES_HOME/scripts/decyzja.py" ocen out/decyzja/potrzeby.yaml --out out/decyzja`.
+2. **Ocena:** `jarvo skrypt decyzja ocen out/decyzja/potrzeby.yaml --out out/decyzja`.
 3. **Interpretacja** (`references/macierz.md`):
    - pokazujesz zwycięzcę **i** to, co jest „blisko” (≤ 5 pkt): tam decyduje właściciel, opisz różnicę w jednym zdaniu,
    - ryzyko 4.2 (aplikacja nie daje więcej niż strona) mówisz wprost; jeśli właściciel i tak chce aplikację, wypisz,
@@ -58,7 +58,7 @@ właściciela i propozycja następnej karty.
 
 ## Definition of Done
 - [ ] `potrzeby.yaml` z celem, częstotliwością, funkcjami „musi” i „fajnie”, odbiorcami i budżetem (założenia oznaczone),
-- [ ] rekomendacja z `decyzja.py`, opcje „blisko” opisane, ryzyka (4.2, rzadkie użycie, budżet) wprost,
+- [ ] rekomendacja z `jarvo skrypt decyzja`, opcje „blisko” opisane, ryzyka (4.2, rzadkie użycie, budżet) wprost,
 - [ ] koszty licencji z datą, praca jako szacunek,
 - [ ] następny krok z nazwą agenta; nic nie zbudowane przed decyzją.
 

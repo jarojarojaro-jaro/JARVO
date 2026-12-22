@@ -14,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "wiedza"))
 import wiedza as w  # noqa: E402
+from sqlite_wiedzy import polaczenie  # noqa: E402
 from atrapa_wektorow import MODEL, AtrapaWektorow, modul_wektorow, usluga_atrapy, wektor, wolny_koder  # noqa: E402
 
 
@@ -40,11 +41,25 @@ def sk(tmp_path, monkeypatch):
     return sk
 
 
+class _AtrapaZPomiarem(AtrapaWektorow):
+    """Atrapa wektorów zapisująca czas każdego wywołania osadz (przerwy między paczkami)."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.czasy = []
+
+    def osadz(self, teksty, czas_s=None):
+        self.czasy.append(time.perf_counter())
+        return super().osadz(teksty, czas_s=czas_s)
+
+
 def _szukane(ix):
-    return {r[0] for r in ix.db.execute("SELECT sciezka FROM pliki") if not r[0].startswith(w.POZA_WYSZUKIWANIEM)}
+    with polaczenie(ix) as db:
+        return {r[0] for r in db.execute("SELECT sciezka FROM pliki").fetchall()
+                if not r[0].startswith(w.POZA_WYSZUKIWANIEM)}
 
 
-def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypatch):
+def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk):
     ix = w.Indeks(sk)
     try:
         ix.odswiez()
@@ -52,7 +67,8 @@ def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypa
         r = ix.odswiez_wektory(a)
         szukane = _szukane(ix)
         assert r["nowe"] == r["wektorow"] == r["notatek"] == len(szukane) and not r["przerwane"]
-        wiersze = ix.db.execute("SELECT sciezka, model, length(wektor), hash FROM wektory").fetchall()
+        with polaczenie(ix) as db:
+            wiersze = db.execute("SELECT sciezka, model, length(wektor), hash FROM wektory").fetchall()
         assert {x[0] for x in wiersze} == szukane                              # bez zrodla/ i skrzynka/
         assert all(x[1] == MODEL and x[2] == 4 * 64 and len(x[3]) == 16 for x in wiersze)
         assert all(t.startswith("passage: ") for t in a.wywolania[0])
@@ -63,7 +79,9 @@ def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypa
         os.utime(p, (t, t))                                                    # dotknięty plik, ta sama treść
         ix.odswiez()
         assert ix.odswiez_wektory(a)["nowe"] == 0 and a.wywolania == []
-        assert ix.db.execute("SELECT mtime FROM wektory WHERE sciezka = 'pojecia/kopie stron'").fetchone()[0] == p.stat().st_mtime
+        with polaczenie(ix) as db:
+            mtime = db.execute("SELECT mtime FROM wektory WHERE sciezka = 'pojecia/kopie stron'").fetchone()[0]
+        assert mtime == p.stat().st_mtime
         notatka(sk, "pojecia/kopie stron", "Kopie stron", "Kopie stron klientów robimy co noc i trzymamy 60 dni.")
         ix.odswiez()
         assert ix.odswiez_wektory(a)["nowe"] == 1 and [len(x) for x in a.wywolania] == [1]
@@ -72,16 +90,24 @@ def test_wektory_przyrostowo_i_pelne_przeliczenie_przy_innym_modelu(sk, monkeypa
         assert ix.odswiez_wektory(a)["wektorow"] == len(szukane) - 1
         r = ix.odswiez_wektory(AtrapaWektorow(model="atrapa-e5@2"))         # inny model: wszystko od nowa
         assert r["usuniete"] == len(szukane) - 1 and r["nowe"] == r["wektorow"] == len(szukane) - 1
-        assert {x[0] for x in ix.db.execute("SELECT DISTINCT model FROM wektory")} == {"atrapa-e5@2"}
-        monkeypatch.setattr(w, "WEKTORY_PACZKA", 2)
+        with polaczenie(ix) as db:
+            modele = {x[0] for x in db.execute("SELECT DISTINCT model FROM wektory").fetchall()}
+        assert modele == {"atrapa-e5@2"}
+        paczka = w.WEKTORY_PACZKA
+        for i in range(2 * paczka - (len(szukane) - 1)):                        # dwie pełne paczki notatek
+            notatka(sk, f"pojecia/paczka {i}", f"Paczka {i}", f"Notatka testowa paczki numer {i}.")
+        ix.odswiez()
+        assert len(_szukane(ix)) == 2 * paczka
         r = ix.odswiez_wektory(AtrapaWektorow(model="atrapa-e5@3", padnij_po=1))   # usługa pada w trakcie
-        assert r["przerwane"] and r["nowe"] == 2 and r["wektorow"] == 2
+        assert r["przerwane"] and r["nowe"] == paczka and r["wektorow"] == paczka and r["notatek"] == 2 * paczka
         assert ix.odswiez_wektory(None) == {"model": "", "nowe": 0, "usuniete": 0, "wektorow": 0, "notatek": 0,
                                             "przerwane": True}
-        przerwy = []
-        monkeypatch.setattr(w.time, "sleep", przerwy.append)
-        r = ix.odswiez_wektory(AtrapaWektorow(model="atrapa-e5@4"), przerwa_s=0.2)    # nadrabianie w usłudze: z przerwami
-        assert r["nowe"] == r["notatek"] and przerwy == [0.2] * (-(-r["notatek"] // 2) - 1)
+        przerwa_s = 0.2
+        mierz = _AtrapaZPomiarem(model="atrapa-e5@4")
+        r = ix.odswiez_wektory(mierz, przerwa_s=przerwa_s)                     # nadrabianie w usłudze: z przerwami
+        assert r["nowe"] == r["notatek"] == 2 * paczka
+        assert [len(x) for x in mierz.wywolania] == [paczka, paczka]
+        assert len(mierz.czasy) == 2 and mierz.czasy[1] - mierz.czasy[0] >= przerwa_s * 0.75
     finally:
         ix.zamknij()
 
@@ -92,12 +118,12 @@ def test_sekcje_nie_maskuja_brakujacego_wektora(sk):
         ix.odswiez()
         ix.odswiez_wektory(AtrapaWektorow())
         n = len(_szukane(ix))
-        with ix.db:
-            ix.db.execute("INSERT INTO sekcje(sciezka,rodzic,mtime,rozmiar) VALUES ('pojecia/kopie stron#termin','pojecia/kopie stron',1,10)")
-            ix.db.execute("INSERT INTO wektory SELECT 'pojecia/kopie stron#termin',hash,model,wektor,1,10 FROM wektory LIMIT 1")
-            ix.db.execute("DELETE FROM wektory WHERE sciezka='pojecia/kopie stron'")
-        assert w.pokrycie_wektorow(ix.db, MODEL) == (n, n + 1)
-        assert w.pokrycie_wektorow(ix.db, 'inny') == (0, n + 1)
+        with polaczenie(ix) as db:
+            db.execute("INSERT INTO sekcje(sciezka,rodzic,mtime,rozmiar) VALUES ('pojecia/kopie stron#termin','pojecia/kopie stron',1,10)")
+            db.execute("INSERT INTO wektory SELECT 'pojecia/kopie stron#termin',hash,model,wektor,1,10 FROM wektory LIMIT 1")
+            db.execute("DELETE FROM wektory WHERE sciezka='pojecia/kopie stron'")
+        assert w.pokrycie_wektorow(ix, MODEL) == (n, n + 1)
+        assert w.pokrycie_wektorow(ix, 'inny') == (0, n + 1)
     finally:
         ix.zamknij()
 
@@ -173,9 +199,9 @@ def test_aliasy_rozszerzaja_pytanie_takze_w_odmianie(sk):
         ix.zamknij()
     # indeks sprzed aliasów (bez wersji w meta): jedno pełne odświeżenie odbudowuje aliasy
     ix = w.Indeks(sk)
-    with ix.db:
-        ix.db.execute("DELETE FROM aliasy")
-        ix.db.execute("DELETE FROM meta WHERE klucz = 'wersja'")
+    with polaczenie(ix) as db:
+        db.execute("DELETE FROM aliasy")
+        db.execute("DELETE FROM meta WHERE klucz = 'wersja'")
     ix.zamknij()
     ix = w.Indeks(sk)
     try:
@@ -305,10 +331,16 @@ def test_ranking_w_usludze_jak_w_procesie(sk):
         for i in (ix, inny):
             i.odswiez()
             i.odswiez_wektory(AtrapaWektorow())
-        with usluga_atrapy(sk.stan):
+        with usluga_atrapy(sk.stan) as serwer:
             k = w.KlientWektorow(sk.stan, 5.0)
             z_uslugi = []
-            k.najblizsze = lambda *a, _n=k.najblizsze: z_uslugi.append(a) or _n(*a)
+            ranking = serwer.macierz.najblizsze
+
+            def zmierz(pytania, n, zakres):
+                z_uslugi.append(len(pytania) // (4 * serwer.wymiar))
+                return ranking(pytania, n, zakres)
+
+            serwer.macierz.najblizsze = zmierz
             for q in ("jak odstraszyć automaty?", "kopie stron co noc", "oferta Acme", dlugie):
                 for zakres in ((), ("brands/acme/", "pojecia/")):
                     wyn = ix.szukaj_wektorami(k, q, zakres=zakres)
@@ -318,7 +350,7 @@ def test_ranking_w_usludze_jak_w_procesie(sk):
                     assert all(w.w_zakresie(s, zakres) for s, _w in wyn)
             remis = ix.szukaj_wektorami(k, "oferta Acme")
             assert [s for s, _w in remis[:2]] == ["brands/acme/kopia oferty", "brands/acme/oferta"] and remis[0][1] == remis[1][1]
-            assert len(z_uslugi) == 9 and len(z_uslugi[6][0]) == len(w.zdania_zapytania(dlugie)) > 1
+            assert len(z_uslugi) == 9 and z_uslugi[6] == len(w.zdania_zapytania(dlugie)) > 1
             assert inny.szukaj_wektorami(k, "kopie stron co noc") == inny.szukaj_wektorami(AtrapaWektorow(), "kopie stron co noc")
             assert len(z_uslugi) == 9                                                    # inny indeks: bez /szukaj
     finally:
@@ -379,29 +411,33 @@ def test_usluga_bez_trasy_szukaj_to_slowa(sk, monkeypatch):
         ix.zamknij()
 
 
-def test_cli_indeksuj_szukaj_ocena_status_z_usluga_i_bez(sk, tmp_path, capsys):
+def test_cli_indeksuj_szukaj_ocena_status_z_usluga_i_bez(sk, tmp_path, capfd):
     argv = ["--skarbiec", str(sk.root), "--stan", str(sk.stan)]
     assert w.main(argv + ["indeksuj"]) == 0
-    assert "usługa wektorów nie działa" in capsys.readouterr().out
+    assert "usługa wektorów nie działa" in capfd.readouterr().out
     zestaw = tmp_path / "zestaw.json"
     zestaw.write_text(json.dumps([{"pytanie": "jak odstraszyć automaty?", "wzor": ["agenci/jarvo-web/formularz bez spamu"]}],
                                  ensure_ascii=False), encoding="utf-8")
     with usluga_atrapy(sk.stan):
         assert w.main(argv + ["indeksuj"]) == 0
-        n = len(_szukane(w.Indeks(sk)))
-        assert f"✓ wektory: {n}/{n} notatek ({n} osadzonych" in capsys.readouterr().out
+        ix = w.Indeks(sk)
+        try:
+            n = len(_szukane(ix))
+        finally:
+            ix.zamknij()
+        assert f"✓ wektory: {n}/{n} notatek ({n} osadzonych" in capfd.readouterr().out
         assert w.main(argv + ["szukaj", "jak odstraszyć automaty?", "--json"]) == 0
-        assert json.loads(capsys.readouterr().out)[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu"
+        assert json.loads(capfd.readouterr().out)[0]["sciezka"] == "agenci/jarvo-web/formularz bez spamu"
         assert w.main(argv + ["ocena", str(zestaw), "--json"]) == 0
-        r = json.loads(capsys.readouterr().out)
+        r = json.loads(capfd.readouterr().out)
         assert r["trafione"] == 1 and r["silniki"] == {"hybryda": 1} and r["pytania"][0]["silnik"] == "hybryda"
         assert w.main(argv + ["ocena", str(zestaw), "--silnik", "slowa"]) == 0
-        out = capsys.readouterr().out
+        out = capfd.readouterr().out
         assert "hit@5: 0/1" in out and "silnik: slowa 1" in out
         assert w.main(argv + ["status", "--json"]) == 0
-        st = json.loads(capsys.readouterr().out)["wektory"]
+        st = json.loads(capfd.readouterr().out)["wektory"]
         assert st["usluga"] and st["model"] == MODEL and st["wektorow"] == st["notatek"] == n
     assert w.main(argv + ["ocena", str(zestaw), "--json"]) == 0                          # bez usługi: słowa, bez błędu
-    assert json.loads(capsys.readouterr().out)["silniki"] == {"slowa": 1}
+    assert json.loads(capfd.readouterr().out)["silniki"] == {"slowa": 1}
     assert w.main(argv + ["status"]) == 0
-    assert f"wektory: {n}/{n} notatek · usługa: nie działa" in capsys.readouterr().out
+    assert f"wektory: {n}/{n} notatek · usługa: nie działa" in capfd.readouterr().out

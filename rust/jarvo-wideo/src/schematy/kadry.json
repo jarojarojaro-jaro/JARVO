@@ -1,0 +1,603 @@
+{
+ "skrypt": true,
+ "prog": "kadry.py",
+ "opis": "Klatki do oceny okiem (vision_analyze) i cięcia ujęć: arkusz klatek z wielu klipów, lista zmian scen.\n\n    python3 kadry.py arkusz klip1.mp4 [klip2.mp4 …] [--klatek 4] [-o arkusz.jpg]   (bez -o: <klip1>.arkusz.jpg w bieżącym katalogu)\n    python3 kadry.py sceny nagranie.mp4 [--prog 0.35] [--json]\n    python3 kadry.py wzor film-wzor.mp4 [--fps 2] [-o out/wideo/wzor] [--prog 5] [--przerwa 12] [--bez-ruchu]\n    python3 kadry.py obejrzyj film.mp4 [-o katalog] [--co 2] [--platforma tiktok] [--lektor] [--z-kodu] [--nagranie]\n                              [--mowa film.srt] [--bez-mowy] [--bez-qa] [--kontrola kontrola.json] [--json]\n\narkusz: każdy klip = jeden rząd klatek (równo rozłożonych), podpisany numerem klipu i czasem, żeby\nw jednym obrazie porównać kandydatów na ujęcie (ostrość, kadr, znak wodny, tekst, pasuje do sceny?).\nsceny: momenty cięć montażowych w gotowym nagraniu (do klipów z długiego materiału i wyboru fragmentów).\nwzor: film, który ma być wzorem („zrób coś takiego dla naszego produktu”): arkusze klatek co 1/fps s z czasem\nw rogu (do vision), cięcia i rytm muzyki (rytm.py) w wzor.json. Do tego rozbiór ruchu (za breakdown.py\nz huashu-art-motion, MIT; kod własny): starty przejść z różnicy klatek, siatka, na którą padają (największy krok\nprzy ≥ 80% startów w 1,5 klatki; tempo, gdy krok to ósemka albo ćwierćnuta), arkusz każdego przejścia co 2 klatki\n(`przejscia/P01.jpg`), mapa ruchu odcinków (`ruch-1.jpg`: na czerwono, co się rusza między przejściami, i jaka część\nkadru) i klatki kluczowe (ostatnia klatka odcinka: `kluczowe-1.jpg`, pełny kadr `ref/odc01.png` jako referencja\nkompozycji dla modelu obrazu). Z tego rozpisujesz mapę bitów: przejścia, ruch kamery, kolory, fonty, co na którym\ntakcie; przenosisz strukturę, nigdy treści, logo ani assetów.\nobejrzyj: gotowy film do oceny okiem jednym poleceniem. Klatki z czasem w rogu na każdym cięciu ujęcia (pierwsza klatka\nnowego ujęcia, podpis na czerwono) i w równych odstępach (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60 s,\nprzy którym film ma najwyżej 30 takich klatek) na arkuszach `klatki-N.jpg` po 12 (pion) albo 16 (poziom) klatek;\npod każdą klatką słowa słyszane przy niej, na kadrze 9:16 czerwona ramka strefy bezpiecznej platformy. Mowa:\n`--mowa`, plik obok filmu (`<film>.slowa.json`, `.mowa.json`, `.srt`, też bez dopisku po kropce: pion.napisy.mp4 →\npion.srt) albo transkrypcja Parakeet; całość w `transkrypcja.txt` z czasami i cięciami. Problemy techniczne (czarne\nklatki, zamrożenie, cisza, przester, głośność, napisy pod interfejsem platformy, duchy, skoki) liczy `qa_wideo.py`\n(wynik pod `qa`, kod 1 przy błędzie). Pakiet trafia do <katalog filmu>/qa/<film>-obejrzyj/ (z `obejrzyj.json`).\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "arkusz",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "kadry.py arkusz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "pliki",
+            "nargs": "+",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--klatek"
+            ],
+            "dest": "klatek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 4
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plik arkusza (domyślnie <pierwszy klip>.arkusz.jpg w bieżącym katalogu, nigdy obok oryginału właściciela)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sceny",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "kadry.py sceny",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--prog"
+            ],
+            "dest": "prog",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "czułość cięć 0–1 (niżej = więcej cięć)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.35
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "wzor",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "kadry.py wzor",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--fps"
+            ],
+            "dest": "fps",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klatek na sekundę wzoru (2 = co 0,5 s)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 2.0
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "katalog na arkusze i wzor.json",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "out/wideo/wzor"
+           },
+           {
+            "flagi": [
+             "--prog"
+            ],
+            "dest": "prog",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "próg różnicy klatek dla startu przejścia (spokój < 2, przejście 10–40; niżej = więcej startów)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 5.0
+           },
+           {
+            "flagi": [
+             "--przerwa"
+            ],
+            "dest": "przerwa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "najmniej klatek między startami przejść",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 12
+           },
+           {
+            "flagi": [
+             "--bez-ruchu"
+            ],
+            "dest": "bez_ruchu",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez rozbioru ruchu (same arkusze, cięcia, rytm)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "obejrzyj",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "kadry.py obejrzyj",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "katalog pakietu (domyślnie <katalog filmu>/qa/<film>-obejrzyj; katalog filmu to lista mediów edytora HQ)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--co"
+            ],
+            "dest": "co",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "klatka co tyle sekund (domyślnie najmniejszy krok z 1, 2, 3, 5, 10, 15, 30, 60, przy którym film ma najwyżej 30 takich klatek)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--prog"
+            ],
+            "dest": "prog",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "czułość cięć od 0 do 1 (niżej = więcej cięć, jak `sceny`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.35
+           },
+           {
+            "flagi": [
+             "--mowa"
+            ],
+            "dest": "mowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "SRT albo JSON słów gotowego filmu (domyślnie plik obok filmu, potem transkrypcja Parakeet)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez-mowy"
+            ],
+            "dest": "bez_mowy",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez transkrypcji (film bez mowy albo szybki podgląd)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--bez-qa"
+            ],
+            "dest": "bez_qa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez kontroli technicznej qa_wideo.py",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--platforma"
+            ],
+            "dest": "platforma",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "fb-reel",
+             "ig-feed",
+             "ig-reel",
+             "ig-story",
+             "kwadrat",
+             "li-video",
+             "tiktok",
+             "x-video",
+             "yt-short",
+             "yt-video"
+            ],
+            "wymagane": false,
+            "pomoc": "strefy interfejsu i długość platformy (jak qa_wideo.py)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "9:16 | 16:9 | 1:1 | 4:5 (domyślnie z platformy)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--lektor"
+            ],
+            "dest": "lektor",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film z lektorem: brak dźwięku to błąd, długa cisza to uwaga (z mową z pliku albo transkrypcji tak samo)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--z-kodu"
+            ],
+            "dest": "z_kodu",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film z kodu: bez projektu edytora to błąd (jak qa_wideo.py)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--nagranie"
+            ],
+            "dest": "nagranie",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film z kamery: klatka przejścia w materiale to uwaga, nie duch",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--kontrola"
+            ],
+            "dest": "kontrola",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dopisz wynik qa do kontrola.json pod kluczem `qa` (jak qa_wideo.py --kontrola)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

@@ -30,26 +30,26 @@ z kolumną źródeł i odpowiedzi w czacie, które podają fakty.
 
 | Co | Polecenie |
 |---|---|
-| Czysty rejestr na nowe zlecenie | `@@PY@@ "$S/sources.py" reset` |
-| Przeczytaj stronę, zarejestruj ją i zapisz jej tekst | `@@PY@@ "$S/extract.py" <url> --tier A --type pierwotne` (wypisze `[n]`) |
-| Źródło przeczytane inaczej (PDF, transkrypcja, rejestr) | `@@PY@@ "$S/sources.py" add <url> --tekst plik.txt --tier B --type wtorne` |
-| Ocena albo data dla już zapisanego źródła | `@@PY@@ "$S/sources.py" add <url> --tier C --type opinia --date 2026-05-02` |
-| Kopia strony na wypadek zmiany | `@@PY@@ "$S/sources.py" add <url> --archive` |
-| Cytat-dowód (dosłowne słowa ze strony) | `@@PY@@ "$S/sources.py" quote <n> --text "dokładne słowa"` |
-| Podgląd rejestru | `@@PY@@ "$S/sources.py" list [--min-tier B]` |
-| Blok „Źródła” w raporcie | `@@PY@@ "$S/sources.py" render --replace-in out/RAPORT.md [--styl dowody]` |
-| Sprawdzenie raportu | `@@PY@@ "$S/sources.py" verify out/RAPORT.md --min-coverage 0.5 [--dowody]` |
+| Czysty rejestr na nowe zlecenie | `jarvo skrypt sources reset` |
+| Przeczytaj stronę, zarejestruj ją i zapisz jej tekst | `jarvo skrypt extract <url> --tier A --type pierwotne` (wypisze `[n]`) |
+| Źródło przeczytane inaczej (PDF, transkrypcja, rejestr) | `jarvo skrypt sources add <url> --tekst plik.txt --tier B --type wtorne` |
+| Ocena albo data dla już zapisanego źródła | `jarvo skrypt sources add <url> --tier C --type opinia --date 2026-05-02` |
+| Kopia strony na wypadek zmiany | `jarvo skrypt sources add <url> --archive` |
+| Cytat-dowód (dosłowne słowa ze strony) | `jarvo skrypt sources quote <n> --text "dokładne słowa"` |
+| Podgląd rejestru | `jarvo skrypt sources list [--min-tier B]` |
+| Blok „Źródła” w raporcie | `jarvo skrypt sources render --replace-in out/RAPORT.md [--styl dowody]` |
+| Sprawdzenie raportu | `jarvo skrypt sources verify out/RAPORT.md --min-coverage 0.5 [--dowody]` |
 
 Rejestr leży w `out/zrodla.json` w katalogu karty, teksty stron w `out/strony/<n>.txt`. Ocenę A–D i typ
 źródła bierzesz ze skali w `weryfikacja-faktow`.
 
 ## Procedura
 
-1. **Czysty rejestr na zlecenie.** Nowa karta w katalogu ze starym rejestrem → `sources.py reset`.
+1. **Czysty rejestr na zlecenie.** Nowa karta w katalogu ze starym rejestrem → `jarvo skrypt sources reset`.
    Ciąg dalszy pracy nad tym samym raportem → bez resetu, żeby numery zostały.
    Subagenci piszą do jednego rejestru: w instrukcji każdego wątku podaj opcję `--rejestr <pełna ścieżka do
-   out/zrodla.json>` do każdego wywołania `extract.py` i `sources.py`, inaczej numery się pomieszają.
-2. **Rejestruj przy pobraniu.** Stronę czytasz przez `extract.py`, który od razu ją rejestruje i zapisuje tekst.
+   out/zrodla.json>` do każdego wywołania `jarvo skrypt extract` i `jarvo skrypt sources`, inaczej numery się pomieszają.
+2. **Rejestruj przy pobraniu.** Stronę czytasz przez `jarvo skrypt extract`, który od razu ją rejestruje i zapisuje tekst.
    PDF, transkrypcję albo wynik z rejestru zapisz do pliku i dołącz przez `add <url> --tekst plik.txt`.
    Nigdy nie dopisujesz źródła później, z pamięci.
 3. **Czytaj stronę, nie opis z wyszukiwarki.** Opis z wyników wyszukiwania potwierdza tylko to, co sam mówi.
@@ -59,9 +59,9 @@ Rejestr leży w `out/zrodla.json` w katalogu karty, teksty stron w `out/strony/<
    - liczby, daty i nazwy podajesz tak, jak stoją w źródle,
    - sprzeczne źródła: obie wersje, każda ze swoim numerem, i komu ufasz bardziej,
    - twierdzenie, którego nie potwierdza żadne źródło, oznaczasz `[niezweryfikowane]` zamiast numeru.
-5. **Źródła generuje skrypt.** `sources.py render --replace-in out/RAPORT.md` dopisuje albo podmienia blok
+5. **Źródła generuje skrypt.** `jarvo skrypt sources render --replace-in out/RAPORT.md` dopisuje albo podmienia blok
    `## Źródła`. Można to powtarzać. Nie przepisujesz adresów ręcznie.
-6. **Sprawdź przed oddaniem.** `sources.py verify out/RAPORT.md --min-coverage 0.5`. Poprawiasz i powtarzasz,
+6. **Sprawdź przed oddaniem.** `jarvo skrypt sources verify out/RAPORT.md --min-coverage 0.5`. Poprawiasz i powtarzasz,
    aż wypisze „cytowania OK”. Ostrzeżenia też czytasz: źródło w rejestrze, ale bez numeru w tekście, często
    oznacza twierdzenie, które zgubiło przypis przy edycji.
 7. **Fakty kluczowe z dowodem.** Gdy stawka jest wysoka (prawo, pieniądze, zdrowie, bezpieczeństwo), gdy
@@ -94,7 +94,7 @@ Oddajesz razem:
 ## Pułapki
 
 - Pomieszane numery subagentów: każdy wątek bez wspólnego `--rejestr` zaczyna od `[1]` we własnym katalogu.
-- Strona z JavaScriptem, z której `extract.py` nic nie wyciąga: przeczytaj treść przez `browser_exec` (zasada 24 kontraktu), zapisz wynik do pliku i dołącz przez `sources.py add <url> --tekst plik.txt`.
+- Strona z JavaScriptem, z której `jarvo skrypt extract` nic nie wyciąga: przeczytaj treść przez `browser_exec` (zasada 24 kontraktu), zapisz wynik do pliku i dołącz przez `jarvo skrypt sources add <url> --tekst plik.txt`.
 - Ten sam artykuł pod kilkoma adresami (przedruki) to nadal jedno źródło. Przy liczeniu niezależnych źródeł
   patrz na domeny w linii `info:` z `verify`.
 - Blok „Źródła” poprawiony ręcznie: `verify` wykryje inny adres niż w rejestrze. Zawsze `render --replace-in`.

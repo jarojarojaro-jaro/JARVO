@@ -740,7 +740,7 @@ fn build_agent(
         }
     }
     let tokens = fleet::base_tokens(fleet, agent, &uklad.build, env_plik, Some(uklad))?;
-    if dest.join("scripts").join("projekt.py").exists() {
+    if agent.name == "jarvo-wideo" || dest.join("scripts").join("projekt.py").exists() {
         let pary = [
             ("site/assets/logo.svg", "jarvo-logo.svg"),
             ("hq/plugin/edytor.py", "edytor.py"),
@@ -1463,7 +1463,6 @@ fn przebieg(
         )?;
     }
     util::kopiuj_drzewo(&app.join("zgody").join("plugin"), &zp, &ignoruj_copy, false)?;
-    util::kopiuj_plik(&app.join("komputer").join("zgoda_karty.py"), &zp.join("zgoda_karty.py"))?;
     util::kopiuj_plik(
         &app.join("infra").join("komputer").join("zasady.py"),
         &zp.join("zasady.py"),

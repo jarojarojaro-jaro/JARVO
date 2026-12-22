@@ -6,7 +6,7 @@ na jej brzegu i po tym, że nic nie jest szybkie.
 Wzór: okładka `$MGSTYLES/videos/12-aurora-glass.jpg`, kod `$MGSTYLES/demos/12-aurora-glass/` (MIT), ocena jury
 8,07; 1920×1080, 30 kl./s, 10 s, czysty WebGL2. Klatki wzoru (6,0 s = kulminacja; ok. 3,3 s na klatkę na CPU):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/12-aurora-glass/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/12-aurora-glass/index.html" --preset mg \
   --czasy 0.3,3,5.5,6.2,9 --arkusz out/wideo/wzor-12-aurora-glass.jpg
 ```
 
@@ -87,9 +87,9 @@ Wzór: okładka `$MGSTYLES/videos/12-aurora-glass.jpg`, kod `$MGSTYLES/demos/12-
 - Prompt: 4–5 plam i DOM `backdrop-filter`; kod: 7 plam i WebGL. Liczy się efekt: miękko, wolno, sąsiednie barwy.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.3,3,5.5,6.2,9.5
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.3,3,5.5,6.2,9.5
   --arkusz out/wideo/arkusz.jpg`: plama pod kartą rozmyta, krawędź 1 px widoczna; ciemny róg w 100% bez pasów.
 - Czas 1 klatki × liczba klatek (górna granica): szacunek w RAPORT.md i dla właściciela przed renderem.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: kontrast tekstu na szkle,
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: kontrast tekstu na szkle,
   `bez_oddechu`, koniec stoi ≥ 0,8 s.
 - Arkusz w 360 px szerokości: nazwa produktu i hasło czytelne, karty nie zlewają się z tłem.

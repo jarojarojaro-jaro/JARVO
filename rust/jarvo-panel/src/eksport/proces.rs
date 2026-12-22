@@ -217,7 +217,8 @@ pub fn uruchom_z_env(
     for (k, v) in env {
         cmd.env(k, v);
     }
-    cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+    // Dziecko nie dziedziczy rury stdin panelu (na Windows blokowała start Pythona); wywołania nie czytają wejścia.
+    cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -374,56 +375,10 @@ pub fn stt_bin() -> Option<String> {
     program("jarvo-stt")
 }
 
-/// `sys.executable` panelu w Ruście: `JARVO_HERMES_PYTHON`, inaczej Python z PATH jako ścieżka bezwzględna.
-pub fn python_hermesa() -> OsString {
-    if let Some(v) = var_os_niepuste("JARVO_HERMES_PYTHON") {
-        return v;
-    }
-    for nazwa in ["python3", "python"] {
-        if let Some(p) = przenosne::program(OsStr::new(nazwa), None) {
-            if let Ok(pelna) = system::abspath(p.as_os_str()) {
-                return pelna.into_os_string();
-            }
-            return p;
-        }
-    }
-    OsString::from("python3")
-}
-
-/// `os.environ.get("JARVO_TOOLS_PYTHON") or sys.executable`.
-pub fn python_narzedzi() -> OsString {
-    var_os_niepuste("JARVO_TOOLS_PYTHON").unwrap_or_else(python_hermesa)
-}
-
 /// Katalog wtyczki w instalacji: `<home>/plugins/jarvo-hq/dashboard` (po rozwiązaniu dowiązań).
 pub fn katalog_wtyczki(home: &Path) -> PathBuf {
     let p = home.join("plugins").join("jarvo-hq").join("dashboard");
     system::realpath(p.as_os_str())
         .map(|r| system::pathlib(r.as_os_str()))
         .unwrap_or_else(|_| system::pathlib(p.as_os_str()))
-}
-
-/// `_wideo_skrypt(name)`: skrypt Wideografa z zainstalowanego profilu albo z repo (z fallbackiem JARVO_REPO).
-pub fn wideo_skrypt(home: &Path, plugin_dir: &Path, nazwa: &str) -> Option<PathBuf> {
-    let mut kandydaci: Vec<PathBuf> = vec![home.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa)];
-    if let Some(p1) = plugin_dir.parent()
-        && let Some(p2) = p1.parent()
-    {
-        kandydaci.push(p2.join("profiles").join("jarvo-wideo").join("scripts").join(nazwa));
-    }
-    if let Some(v) = var_os_niepuste("JARVO_REPO") {
-        kandydaci.push(
-            system::pathlib(v.as_os_str())
-                .join("profiles")
-                .join("jarvo-wideo")
-                .join("scripts")
-                .join(nazwa),
-        );
-    }
-    for p in kandydaci {
-        if p.is_file() {
-            return Some(system::pathlib(p.as_os_str()));
-        }
-    }
-    None
 }

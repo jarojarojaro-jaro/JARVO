@@ -1,0 +1,107 @@
+{
+ "skrypt": true,
+ "prog": "lektor_linie.py",
+ "opis": "Polski lektor dla lemo-opuscar (i innych silników z listą linii): zamiennik core/tts/tts.py + asr_check.py.\n\n    python3 lektor_linie.py <projekt>/lines.json <projekt>/voices [--glos pl-PL-ZofiaNeural] [--tempo +5%] [--sprawdz]\n\nlines.json jak w lemo-opuscar: [{\"id\": \"l01\", \"text\": \"…\", \"voice\": \"…\", \"speed\": 0.95}, …]\n(voice z Kokoro, np. af_kore, jest ignorowany: głos PL z --glos albo pola \"glos\" w linii; speed → tempo).\nWynik jak w lemo: voices/<id>.wav (24 kHz mono, bez ciszy na brzegach), voices/dur.json i voices/words.json\n({id: [[słowo, start, koniec], …]}): czasy słów z lektora (Edge TTS: z usługi; lokalny\npl-PL-Matcha-*, domyślny: z Parakeeta), bez whispera.\n--sprawdz: kontrola wymowy Parakeetem (jarvo-stt), linie rozpoznane inaczej = DIFF (zmień zapis i powtórz).\nKokoro mówi po angielsku i chińsku; do polskiego filmu zawsze ten skrypt.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "lines",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [],
+     "dest": "out",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--glos"
+     ],
+     "dest": "glos",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "pl-PL-Matcha-Meski"
+    },
+    {
+     "flagi": [
+      "--tempo"
+     ],
+     "dest": "tempo",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "np. +5%% (domyślnie z pola speed linii)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--sprawdz"
+     ],
+     "dest": "sprawdz",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "kontrola wymowy Parakeetem",
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

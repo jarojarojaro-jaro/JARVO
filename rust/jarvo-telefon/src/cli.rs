@@ -48,7 +48,7 @@ pub(crate) fn katalog_kodu() -> PathBuf {
     program
         .ancestors()
         .skip(1)
-        .find(|k| k.join("jarvo").join("start.py").is_file())
+        .find(|k| k.join("vendor").join("natywne.lock.json").is_file() || k.join("jarvo").join("start.py").is_file())
         .or_else(|| program.parent())
         .map(Path::to_path_buf)
         .unwrap_or_default()
@@ -491,16 +491,7 @@ impl rdzen_android::Sasiad for Cli {
         Ok(self.u.clone())
     }
 
-    fn urzadzenie_floty(&mut self, u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {
-        let app = przy_uzyciu::app_instalacji(u, &self.app)?;
-        let p = app
-            .join("profiles")
-            .join("jarvo-mobile")
-            .join("scripts")
-            .join("urzadzenie.py");
-        if !p.is_absolute() || !p.is_file() {
-            return Ok(None);
-        }
+    fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {
         Ok(Some(crate::urzadzenie::UrzadzenieCli::nowy()))
     }
 

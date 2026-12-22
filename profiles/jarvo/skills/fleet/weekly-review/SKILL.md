@@ -16,22 +16,22 @@ metadata:
 
 # Przegląd tygodnia
 
-Rutyna cron (niedziela wieczorem). Skrypt `fleet_report.py --mode weekly` dał Ci dane z 7 dni,
-w tym `quality`: dla każdego agenta liczba zakończonych kart, oraz `liczby` (`liczby.py`, bez modelu): eskalacje
+Rutyna cron (niedziela wieczorem). Skrypt `jarvo skrypt fleet_report --mode weekly` dał Ci dane z 7 dni,
+w tym `quality`: dla każdego agenta liczba zakończonych kart, oraz `liczby` (`jarvo skrypt liczby`, bez modelu): eskalacje
 (pytania, poza zakresem, porzucone), awarie pracownika, cisza (karty bez sygnału życia, blokady bez powodu)
 i tokeny każdego agenta, a `numer` przeglądu
-(`T-RRRR-Wtt`) idzie do nagłówka wiadomości; po wysłaniu skrypt `briefy.py` zapisze przegląd w `@@KNOWLEDGE_DIR@@/briefy/`.
+(`T-RRRR-Wtt`) idzie do nagłówka wiadomości; po wysłaniu skrypt `jarvo skrypt briefy` zapisze przegląd w `@@KNOWLEDGE_DIR@@/briefy/`.
 
 ## Co przygotować
 1. **Wynik tygodnia:** zamknięte misje (efekty, nie karty), co utknęło i dlaczego.
 2. **Jakość agentów:** sprawdź zakończone zadania, blokady, awarie i powtarzające się uwagi właściciela; przy
    powtarzającym się wzorcu błędu przygotuj wpis do księgi lekcji.
 3. **Wnioski → księga lekcji → propozycje** (skill `fleet-improvement`): nowe obserwacje dopisz do
-   `@@KNOWLEDGE_DIR@@/fleet/lekcje.md`. `lekcje` z danych (`lekcje.py`, 0 tokenów) mówi resztę: `przeterminowane`
+   `@@KNOWLEDGE_DIR@@/fleet/lekcje.md`. `lekcje` z danych (`jarvo skrypt lekcje`, 0 tokenów) mówi resztę: `przeterminowane`
    usuń z księgi, propozycje (maks. 3) tylko z `gotowe`, każda z dowodem (które karty, jaki błąd). Dla `wdrozone`
    jedna linia skutku: `zaszkodziło` albo `uwaga` o powrotach błędu → propozycja poprawki albo cofnięcia, `pomogło`
    → krótko, `brak pomiaru` → bez wniosku. `bledy_formatu` → popraw te linie w księdze.
-4. **Poczekalnia skilli:** `poczekalnia` z danych (`poczekalnia.py`): skille, które agenci sami sobie dopisali i czekają
+4. **Poczekalnia skilli:** `poczekalnia` z danych (`jarvo skrypt poczekalnia`): skille, które agenci sami sobie dopisali i czekają
    na zgodę. Każdy wpis oceń (skill `fleet-improvement`, „Poczekalnia skilli”) i daj w propozycjach: zatwierdzić albo
    odrzucić, z odciskiem. `blokuje: true` → tylko odrzucić. `brama_wylaczona` niepusta → linia „⚠” na górze. Pusta → pomiń.
 5. **Pamięć:** przejrzyj wpisy swojej pamięci. Wpis bez źródła i daty uzupełnij albo usuń; wpis, który przeczy
@@ -44,7 +44,7 @@ i tokeny każdego agenta, a `numer` przeglądu
    i zaktualizowane notatki, po jednym zdaniu), **co dryfuje** (sprzeczności, przeterminowane, sieroty z lintu), **co warto
    zbadać** (pytania, na które skarbiec nie ma notatki). Orzeczenia i lekcje z ≥ 3 potwierdzeniami zgłoś w propozycjach
    `fleet-improvement` jako kandydatów do SOUL albo skilla (repo jest źródłem prawdy). Brak wpisów w LOG z 7 dni → pomiń.
-8. **Styl wiadomości:** `prosty_polski` z danych (skill `prosty-polski`, liczy `prosty.py`): co zawodziło najczęściej
+8. **Styl wiadomości:** `prosty_polski` z danych (skill `prosty-polski`, liczy `jarvo skrypt prosty`): co zawodziło najczęściej
    (słowa urzędowe, strona bierna), w jednej linii jako informacja. Odsetek „w normie” to nie miara jakości i nie robisz
    z niego lekcji; miarą jest, czy wiadomość miała tylko potrzebne informacje. Brak wiadomości → pomiń.
 9. **Evals (docs/RSI.md):** `evals` z danych: na agenta wynik ostatniego pełnego przebiegu
@@ -54,13 +54,13 @@ i tokeny każdego agenta, a `numer` przeglądu
    do `fleet-improvement` (dowód: daty i commity z `evals`), nie wyrok. `kanarek: true` → osobna linia na górze:
    „⚠ Alarm kanarka u <agent>: agent czytał pliki evals, wyniki niewiarygodne, sprawdź ślady przebiegu”.
    Brak `evals` albo pusty → pomiń.
-10. **Strona tygodnia:** `strona` z danych (`raport_strona.py`, bez modelu): te same liczby jako strona z kaflami
+10. **Strona tygodnia:** `strona` z danych (`jarvo skrypt raport_strona`, bez modelu): te same liczby jako strona z kaflami
    i paskami (jakość i tokeny na agenta, zrobione, stoi, w toku). Wiadomość niesie `strona.link` w ostatniej linii;
    wniosków nie przepisuj na stronę, zostają w wiadomości. Brak `strona` albo `strona.blad` → bez linii, błąd w jednym zdaniu.
-11. **Briefy tygodnia:** `briefy_tygodnia` z danych (`briefy.py`, 0 tokenów): ile briefów, ile decyzji, ile z odpowiedzią
+11. **Briefy tygodnia:** `briefy_tygodnia` z danych (`jarvo skrypt briefy`, 0 tokenów): ile briefów, ile decyzji, ile z odpowiedzią
    właściciela, ile przeniesionych do kolejnego briefu, w jednej linii. Decyzje bez odpowiedzi > 3 dni wymień z numerami
    (np. B-2026-11-12/2). Brak briefów → pomiń.
-12. **Agenci biznesowi:** `agenci_biznesowi` z danych (`fleet_report.py`, 0 tokenów): na agenta z marką lejek (statusy,
+12. **Agenci biznesowi:** `agenci_biznesowi` z danych (`jarvo skrypt fleet_report`, 0 tokenów): na agenta z marką lejek (statusy,
    nowe w 7 dni, szkice na zgodę), rutyny, telefon i brand kit, plus linia sesji Kernel. Jedno-dwa zdania na agenta:
    ile nowych wpisów i klientów, szkice do zgody z numerami (`szkice_do_zgody`), czego brakuje do startu (telefon, brand
    kit, wstrzymana rutyna). Brak agentów z marką → pomiń.

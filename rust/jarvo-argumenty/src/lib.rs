@@ -146,6 +146,7 @@ enum RodzajAkcji {
     Store,
     StoreTrue,
     StoreFalse,
+    Append,
     SubParsers,
 }
 
@@ -237,6 +238,7 @@ fn zbuduj_akcje<'a>(ak: &'a Value) -> Result<Akcja<'a>, Blad> {
         "_StoreAction" | "store" => RodzajAkcji::Store,
         "_StoreTrueAction" | "store_true" => RodzajAkcji::StoreTrue,
         "_StoreFalseAction" | "store_false" => RodzajAkcji::StoreFalse,
+        "_AppendAction" | "append" => RodzajAkcji::Append,
         "_SubParsersAction" | "parsers" => RodzajAkcji::SubParsers,
         inne => {
             return Err(Blad::komunikat(
@@ -690,7 +692,8 @@ impl<'a> Model<'a> {
         let wartosc = repr_napisu(&tekst);
         let lista = wybory.iter().map(|w| repr_napisu(w)).collect::<Vec<_>>().join(", ");
         let msg = if bool_pola(self.raw, "skrypt") {
-            format!("invalid choice: {wartosc} (choose from {lista})")
+            let lista_str = wybory.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            format!("invalid choice: {wartosc} (choose from {lista_str})")
         } else {
             format!("nieznana wartość {wartosc} (do wyboru: {lista})")
         };
@@ -886,6 +889,16 @@ impl<'a> Stan<'a> {
             RodzajAkcji::StoreFalse => {
                 if let Some(dest) = dest {
                     self.pola.insert(dest, Value::Bool(false));
+                }
+            }
+            RodzajAkcji::Append => {
+                if let Some(dest) = dest {
+                    let mut lista = match self.pola.get(&dest) {
+                        Some(Value::Array(items)) => items.clone(),
+                        _ => Vec::new(),
+                    };
+                    lista.push(wartosc);
+                    self.pola.insert(dest, Value::Array(lista));
                 }
             }
             RodzajAkcji::SubParsers => {
@@ -1267,6 +1280,12 @@ pub fn blad_argumentow(tekst: &str) -> Result<i32, Blad> {
     let p = parser()?;
     wypisz_blad_tekst(&crate::pomoc::blad(p, tekst));
     Ok(2)
+}
+
+/// Błąd skryptu jak `parser.error(tekst)` dla schematu skryptu: wypisuje użycie i komunikat na stderr, zwraca kod 2.
+pub fn blad_argumentow_skryptu(schemat: &Value, tekst: &str) -> i32 {
+    wypisz_blad_tekst(&crate::pomoc::blad(schemat, tekst));
+    2
 }
 
 fn wypisz_tekst(tekst: &str) {

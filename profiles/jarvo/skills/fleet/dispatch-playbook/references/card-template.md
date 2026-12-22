@@ -9,7 +9,7 @@ KONTEKST:
 - Decyzje już podjęte: <nazwa, język, paleta, domena, ton…>
 - Ograniczenia: <prawne, techniczne, czasowe>
 - Czego NIE robić: <np. nie publikować, nie wymyślać cen, nie ruszać produkcji>
-- Znane braki wykonawcy: <1–3 z `liczby.py --json` → `braki[<agent>]`, skrócone do sedna; brak = „brak”>
+- Znane braki wykonawcy: <1–3 z `jarvo skrypt liczby --json` → `braki[<agent>]`, skrócone do sedna; brak = „brak”>
 
 WEJŚCIA:
 - <plik / URL; wyniki kart-rodziców ścieżką do ich out/ (np. ../karta-1/out/RAPORT.md), nie przepisaną treścią>
@@ -35,7 +35,7 @@ STOP: KONTROLA <nazwa>: NIE — <błąd> w notatce postępu; ta sama kontrola 3�
 ```
 
 KONTEKST ma najwyżej 5 punktów. Historia rozmowy i warianty, które rozważałeś, idą do `MISSION.md`, nie do karty:
-wykonawca czyta kartę w każdej turze. Znane braki bierzesz z `liczby.py --json` (`braki[<agent>]`), 1–3 najczęstsze.
+wykonawca czyta kartę w każdej turze. Znane braki bierzesz z `jarvo skrypt liczby --json` (`braki[<agent>]`), 1–3 najczęstsze.
 
 ## Dobre i złe DoD
 

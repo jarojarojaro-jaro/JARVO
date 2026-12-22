@@ -55,7 +55,10 @@ def _wydanie(katalog: Path, skrot: str, dane: bytes, *, suma: str | None = None)
     w.mkdir(parents=True, exist_ok=True)
     paczka = rdzen.nazwa_paczki(PLAT)
     (w / paczka).write_bytes(dane)
-    (w / rdzen.SUMY).write_text(f"{suma or rdzen.suma(dane)}  {paczka}\n{'0' * 64}  jarvo-{PLAT}\n", encoding="utf-8")
+    program = rdzen.paczka_komputera(PLAT)
+    (w / program).write_bytes(b"komputer")
+    (w / rdzen.SUMY).write_text(f"{suma or rdzen.suma(dane)}  {paczka}\n{rdzen.suma(b'komputer')}  {program}\n"
+                               f"{'0' * 64}  jarvo-{PLAT}\n", encoding="utf-8")
 
 
 def _git(kat: Path, *argv: str) -> str:
@@ -111,7 +114,7 @@ def test_zapewnij_nic_przy_zgodnym_skrocie_pobiera_przy_innym(tmp_path, wydania,
     katalog, env = wydania
     app = _drzewo(tmp_path / "app")
     s = rdzen.skrot(app)
-    rdzen.poloz(app, b"zbudowany", s, PLAT)
+    rdzen.poloz(app, b"zbudowany", s, PLAT, b"komputer")
     assert rdzen.zapewnij(app, env=env, log=lambda _t: None) == "aktualny"       # serwer pusty: nic nie pobiera
     (app / "rust" / "jarvo-rdzen" / "src" / "lib.rs").write_text("fn c() {}\n", encoding="utf-8")
     nowy = rdzen.skrot(app)
@@ -138,14 +141,16 @@ def test_inna_platforma_tylko_z_wydania(tmp_path, wydania):
     w = katalog / rdzen.nazwa_wydania(s)
     w.mkdir()
     (w / rdzen.nazwa_paczki(inna)).write_bytes(b"linux")
-    (w / rdzen.SUMY).write_text(f"{rdzen.suma(b'linux')}  {rdzen.nazwa_paczki(inna)}\n", encoding="utf-8")
+    (w / rdzen.paczka_komputera(inna)).write_bytes(b"program")
+    (w / rdzen.SUMY).write_text(f"{rdzen.suma(b'linux')}  {rdzen.nazwa_paczki(inna)}\n"
+                               f"{rdzen.suma(b'program')}  {rdzen.paczka_komputera(inna)}\n", encoding="utf-8")
     assert rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "pobrany"
     assert rdzen.plik_modulu(app, windows=False).read_bytes() == b"linux" and rdzen.zapisany(app) == (s, inna)
     assert rdzen.aktualny(app, plat=inna) and rdzen.zapewnij(app, env=env, log=lambda _t: None, plat=inna) == "aktualny"
 
 
-@pytest.mark.parametrize("uszkodzony", ["program", "panel", "modul", None])
-def test_program_z_wydania_wymaga_wszystkich_sum_przed_przelaczeniem(tmp_path, wydania, uszkodzony):
+@pytest.mark.parametrize("uszkodzony", ["program", "panel", "modul", "komputer", None])
+def test_program_z_wydania_wymaga_sum_wszystkich_plikow_przed_przelaczeniem(tmp_path, wydania, uszkodzony):
     katalog, env = wydania
     app = _drzewo(tmp_path / "app")
     skrot = rdzen.skrot(app)
@@ -158,23 +163,59 @@ def test_program_z_wydania_wymaga_wszystkich_sum_przed_przelaczeniem(tmp_path, w
     panel = rdzen.nazwa_panelu(PLAT)
     (w / program).write_bytes(b"program")
     (w / panel).write_bytes(b"panel")
-    suma = "0" * 64 if uszkodzony == "program" else rdzen.suma(b"program")
-    suma_modulu = "0" * 64 if uszkodzony == "modul" else rdzen.suma(b"modul")
-    suma_panelu = "0" * 64 if uszkodzony == "panel" else rdzen.suma(b"panel")
-    (w / rdzen.SUMY).write_text(f"{suma_modulu}  {modul}\n{suma_panelu}  {panel}\n{suma}  {program}\n",
-                                encoding="utf-8")
+    komputer = rdzen.paczka_komputera(PLAT)
+    (w / komputer).write_bytes(b"komputer")
+    pliki = {"program": program, "panel": panel, "modul": modul, "komputer": komputer}
+    (w / rdzen.SUMY).write_text("".join(
+        f"{'0' * 64 if co == uszkodzony else rdzen.suma(co.encode())}  {nazwa}\n" for co, nazwa in pliki.items()), encoding="utf-8")
     cel = app / "bin" / f"jarvo{sufiks}"
     cel_panelu = app / "bin" / f"jarvo-panel{sufiks}"
     if uszkodzony:
         with pytest.raises(rdzen.BladRdzenia, match="suma .* się nie zgadza"):
             rdzen.program(app, env)
         assert not cel.exists() and not cel_panelu.exists() and not rdzen.plik_modulu(app).exists()
+        assert not rdzen.plik_komputera(app, PLAT).exists()
     else:
         assert rdzen.program(app, env) == cel
         assert cel.read_bytes() == b"program" and os.access(cel, os.X_OK)
         assert cel_panelu.read_bytes() == b"panel" and os.access(cel_panelu, os.X_OK)
         assert rdzen.plik_modulu(app).read_bytes() == b"modul" and rdzen.aktualny(app)
+        assert rdzen.plik_komputera(app, PLAT).read_bytes() == b"komputer"
         assert rdzen.program(app, {"JARVO_RDZEN_WYDANIA": "http://127.0.0.1:9"}) == cel
+
+
+def test_pakiet_instalatora_ma_komputer_a_nie_proby(tmp_path, monkeypatch):
+    """Paczka instalatora bierze wydany program jarvo-komputer, a nie program prób (proby) ani wstrzykiwanie awarii."""
+    import tarfile
+    import pakiet_jarva
+
+    repo = tmp_path / "repo"
+    (repo / "jarvo").mkdir(parents=True)
+    (repo / "jarvo" / "__init__.py").write_text("", encoding="utf-8")
+    (repo / "jarvo" / "jarvo-komputer-proby").write_bytes(b"proby")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "."], cwd=repo, check=True)
+    subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x"], cwd=repo, check=True)
+    modul = repo / "jarvo" / ("jarvo_rdzen.pyd" if os.name == "nt" else "jarvo_rdzen.abi3.so")
+    modul.write_bytes(b"modul")
+    skrot = repo / "jarvo" / "jarvo_rdzen.skrot"
+    skrot.write_text(f"x\n{PLAT}\n", encoding="utf-8")
+    komputer = repo / "jarvo" / ("jarvo-komputer.exe" if os.name == "nt" else "jarvo-komputer")
+    komputer.write_bytes(b"komputer")
+    monkeypatch.setattr(pakiet_jarva, "ZASOBY", ("jarvo",))
+    monkeypatch.setattr(pakiet_jarva.rdzen, "domyslna_aplikacja", lambda: repo)
+    monkeypatch.setattr(pakiet_jarva.rdzen, "aktualny", lambda app: True)
+    monkeypatch.setattr(pakiet_jarva.rdzen, "plik_modulu", lambda app: modul)
+    monkeypatch.setattr(pakiet_jarva.rdzen, "plik_skrotu", lambda app: skrot)
+    monkeypatch.setattr(pakiet_jarva.rdzen, "plik_komputera", lambda app, plat: komputer)
+    cel = tmp_path / "zasoby.tar.gz"
+    panel = tmp_path / ("jarvo-panel.exe" if os.name == "nt" else "jarvo-panel")
+    panel.write_bytes(b"panel")
+    pakiet_jarva.pakuj(cel, panel)
+    with tarfile.open(cel, "r:gz") as tar:
+        nazwy = set(tar.getnames())
+    assert {f"jarvo/{modul.name}", f"jarvo/{komputer.name}", f"bin/{panel.name}"} <= nazwy
+    assert "jarvo/jarvo-komputer-proby" not in nazwy
 
 
 def _aplikacja_ze_startem(app: Path) -> Path:

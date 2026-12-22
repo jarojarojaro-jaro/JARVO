@@ -216,30 +216,34 @@ def test_pelna_pamiec_oddaje_najstarsze_wpisy_do_archiwum(dane):
     assert w.odchudz_pamiec(profil, "memory", duze) == duze[:2]                     # 5733 → 4727, dwa najstarsze
 
 
-def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
+def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane):
     """Wpis dopisany przez Hermesa przed blokadą albo po blokadzie odchudzania musi trafić do szkicu."""
-    import contextlib
+    import threading
+    import time
     sk, profil = dane["sk"], dane["profil"]
     plik = profil / "memories" / "MEMORY.md"
     szkic = sk.root / "skrzynka" / "pamiec-jarvo.md"
     wpisy = [f"Stary wpis {i}: " + "a" * 40 for i in range(5)]                      # 5 × 54 + 4 × 3 = 282 z 300 znaków
     plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
 
-    # 1. Hermes dopisuje D między odczytem lustra a wzięciem blokady przez odchudz_pamiec
-    oryg_zamek = w.zamek_pamieci
-    dopisano_d = False
+    # 1. Hermes dopisuje D, gdy lustro czeka na blokadę odchudzania (prawdziwy plik .lock trzyma test)
+    bledy = []
 
-    @contextlib.contextmanager
-    def zamek_z_zapisem_d(sciezka, czekaj_s=10.0, **kw):
-        nonlocal dopisano_d
-        if not dopisano_d and sciezka == plik:
-            dopisano_d = True
-            plik.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis D przed blokadą", encoding="utf-8")
-        with oryg_zamek(sciezka, czekaj_s, **kw):
-            yield
+    def lustro():
+        try:
+            w.synchronizuj_pamiec(sk, profil, "jarvo")
+        except BaseException as e:  # noqa: BLE001
+            bledy.append(e)
 
-    monkeypatch.setattr(w, "zamek_pamieci", zamek_z_zapisem_d)
-    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    with w.zamek_pamieci(plik, czekaj_s=0.0):
+        watek = threading.Thread(target=lustro)
+        watek.start()
+        time.sleep(0.2)
+        tmp = plik.with_name("MEMORY.md.test.tmp")
+        tmp.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis D przed blokadą", encoding="utf-8")
+        os.replace(tmp, plik)
+    watek.join(timeout=15)
+    assert not watek.is_alive() and not bledy, bledy
     w.synchronizuj_pamiec(sk, profil, "jarvo")
     assert "Wpis D przed blokadą" in plik.read_text(encoding="utf-8")               # nie zdjęty, bo lustro go nie miało
     assert "Wpis D przed blokadą" in szkic.read_text(encoding="utf-8")
@@ -247,19 +251,35 @@ def test_wyscig_hermesa_przy_odchudzaniu_nie_gubi_wpisow(dane, monkeypatch):
     # 2. Hermes dopisuje E po zwolnieniu blokady odchudzania, przed aktualizacją stanu lustra
     wpisy2 = [f"Druga tura {i}: " + "b" * 40 for i in range(5)]
     plik.write_text("\n§\n".join(wpisy2), encoding="utf-8")
-    dopisano_e = False
+    dopisano_e = threading.Event()
 
-    @contextlib.contextmanager
-    def zamek_z_zapisem_e(sciezka, czekaj_s=10.0, **kw):
-        nonlocal dopisano_e
-        with oryg_zamek(sciezka, czekaj_s, **kw):
-            yield
-        if not dopisano_e and sciezka == plik:
-            dopisano_e = True
-            plik.write_text(plik.read_text(encoding="utf-8") + "\n§\nWpis E po blokadzie", encoding="utf-8")
+    def dopisz_e():
+        while not dopisano_e.is_set():
+            try:
+                tekst = plik.read_text(encoding="utf-8")
+            except OSError:
+                time.sleep(0.001)
+                continue
+            if "Druga tura 0:" not in tekst:
+                try:
+                    with w.zamek_pamieci(plik, czekaj_s=5.0):
+                        with plik.open("a", encoding="utf-8") as f:
+                            f.write("\n§\nWpis E po blokadzie")
+                except Exception:  # noqa: BLE001 - blokada zajęta dłużej niż czekanie: próbuj dalej
+                    time.sleep(0.001)
+                    continue
+                dopisano_e.set()
+                return
+            time.sleep(0.001)
 
-    monkeypatch.setattr(w, "zamek_pamieci", zamek_z_zapisem_e)
-    w.synchronizuj_pamiec(sk, profil, "jarvo")
+    watek = threading.Thread(target=dopisz_e, daemon=True)
+    watek.start()
+    try:
+        w.synchronizuj_pamiec(sk, profil, "jarvo")
+        assert dopisano_e.wait(timeout=10), "Hermes nie dopisał wpisu po odchudzeniu"
+    finally:
+        dopisano_e.set()
+    watek.join(timeout=10)
     w.synchronizuj_pamiec(sk, profil, "jarvo")
     assert "Wpis E po blokadzie" in szkic.read_text(encoding="utf-8")
 
@@ -286,22 +306,14 @@ def test_odchudzanie_zachowuje_pelne_wpisy_w_szkicu_i_archiwum(dane):
     assert "Wpis długi 0:\n  Linia druga\n    wcięta\n" in archiwum                # archiwum bez spłaszczania linii
 
 
-def test_odchudzanie_odmawia_gdy_blad_blokady_daje_none(dane, monkeypatch):
-    """Błąd systemowy blokowania (np. ENOLCK -> _sprobuj_zamek zwraca None) nie może uruchomić odchudzania."""
-    import errno
+def test_odchudzanie_odmawia_gdy_blad_blokady_daje_none(dane):
+    """Błąd systemowy blokowania (nie da się otworzyć pliku .lock, np. ENOLCK/EISDIR) nie może uruchomić odchudzania."""
     profil = dane["profil"]
     wpisy = [f"Wpis blokady {i}: " + "x" * 40 for i in range(5)]
     plik = profil / "memories" / "MEMORY.md"
     tresc = "\n§\n".join(wpisy)
     plik.write_text(tresc, encoding="utf-8")
-
-    if not w.WINDOWS:
-        import fcntl
-        def zepsuty_flock(*_a, **_kw):
-            raise OSError(errno.ENOLCK, "No locks available")
-        monkeypatch.setattr(fcntl, "flock", zepsuty_flock)
-    else:
-        monkeypatch.setattr(w, "_sprobuj_zamek", lambda _f: None)
+    (profil / "memories" / "MEMORY.md.lock").mkdir()               # otwarcie blokady niemożliwe, jak błąd systemowy
 
     assert w.odchudz_pamiec(profil, "memory", wpisy) == []
     assert plik.read_text(encoding="utf-8") == tresc
@@ -340,35 +352,22 @@ def test_limity_pamieci_flow_yaml_i_niepewny_config(dane):
     assert plik.read_text(encoding="utf-8") == tresc
 
 
-def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane, monkeypatch):
+def test_nieudane_odchudzanie_ponawiane_w_kolejnej_turze(dane):
     """Gdy odchudzanie nie zdobyło blokady, wtyczka nie zapamiętuje odcisku i ponawia w następnej turze."""
-    import contextlib
     sk, profil = dane["sk"], dane["profil"]
     plik = profil / "memories" / "MEMORY.md"
     wpisy = [f"Wpis ponowienia {i}: " + "r" * 35 for i in range(5)]                 # 287 z 300 znaków
     plik.write_text("\n§\n".join(wpisy), encoding="utf-8")
 
-    lib = pl._lib()
-    oryg_zamek = lib.zamek_pamieci
-    zajety = {"tak": True}
-
-    @contextlib.contextmanager
-    def zamek_raz_zajety(sciezka, czekaj_s=10.0, **kw):
-        if zajety["tak"] and sciezka == plik:
-            raise lib.BladPamieci("zajeta", "zajęta w teście", 503)
-        with oryg_zamek(sciezka, czekaj_s, **kw):
-            yield
-
-    monkeypatch.setattr(lib, "zamek_pamieci", zamek_raz_zajety)
     p = pl.SkarbiecProvider()
-    p.initialize("sesja-ponow", hermes_home=str(profil), platform="api_server", agent_context="primary")
-    assert len(lib.czytaj_pamiec(plik)["wpisy"]) == 5                              # tura 1: blokada zajęta
+    with w.zamek_pamieci(plik, czekaj_s=0.0):                                       # tura 1: prawdziwa blokada zajęta
+        p.initialize("sesja-ponow", hermes_home=str(profil), platform="api_server", agent_context="primary")
+    assert len(w.czytaj_pamiec(plik)["wpisy"]) == 5
 
     # Blokada wolna, plik pamięci bez zmian na dysku: kolejna tura musi ponowić odchudzanie
-    zajety["tak"] = False
     p.sync_turn("hej", "cześć", session_id="sesja-ponow")
-    assert len(lib.czytaj_pamiec(plik)["wpisy"]) == 3
-    assert (profil / lib.ARCHIWUM_PAMIECI).exists()
+    assert len(w.czytaj_pamiec(plik)["wpisy"]) == 3
+    assert (profil / w.ARCHIWUM_PAMIECI).exists()
 
 
 def test_mozg_zachowuje_zatwierdzone_wpisy_po_przekroczeniu_progu(dane):
@@ -480,74 +479,68 @@ def test_ponowienie_po_czesciowej_awarii_nie_dubluje_szkicu_ani_archiwum(dane, m
     szkic = sk.root / "skrzynka" / "pamiec-jarvo.md"
     archiwum = profil / w.ARCHIWUM_PAMIECI
 
-    # 1. Awaria zapisu state/wiedza-pamiec.json po dopisaniu do szkicu
+    # 1. Awaria zapisu state/wiedza-pamiec.json po dopisaniu do szkicu: cel zamiany jest katalogiem
     wpis_wieloliniowy = "Wpis awaryjny:\nlinia druga\n  wcięta"
     plik.write_text(f"{wpis_wieloliniowy}\n§\nDrugi wpis awaryjny", encoding="utf-8")
-    dzien = {"val": "2026-12-13"}
-    monkeypatch.setattr(w, "dzis", lambda: dzien["val"])
-    oryg_zamien = w.zamien_plik
-    blad_stanu = {"raz": True}
-
-    def zamien_z_awaria_stanu(src, dst):
-        if blad_stanu["raz"] and Path(dst).name == w.STAN_PAMIECI:
-            blad_stanu["raz"] = False
-            raise OSError("tymczasowa blokada stanu")
-        return oryg_zamien(src, dst)
-
-    monkeypatch.setattr(w, "zamien_plik", zamien_z_awaria_stanu)
-    with pytest.raises(OSError):
-        w.synchronizuj_pamiec(sk, profil, "jarvo")
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-13")
+    stan_plik = sk.stan / w.STAN_PAMIECI
+    zapas = stan_plik.read_bytes() if stan_plik.exists() else None
+    if zapas is not None:
+        stan_plik.unlink()
+    stan_plik.mkdir()
+    try:
+        with pytest.raises(OSError):
+            w.synchronizuj_pamiec(sk, profil, "jarvo")
+    finally:
+        stan_plik.rmdir()
+        if zapas is not None:
+            stan_plik.write_bytes(zapas)
     assert szkic.read_text(encoding="utf-8").count("Wpis awaryjny:") == 1
 
     # ponowienie kolejnego dnia nie dopisuje drugi raz tych samych wpisów
-    dzien["val"] = "2026-12-14"
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-14")
     w.synchronizuj_pamiec(sk, profil, "jarvo")
     tresc_szkicu = szkic.read_text(encoding="utf-8")
     assert tresc_szkicu.count("Wpis awaryjny:") == 1
     assert tresc_szkicu.count("Drugi wpis awaryjny") == 1
 
-    # 2. Awaria zamiany MEMORY.md po zapisie do archiwum profilu + kontrola kolejności fsync
+    # 2. Awaria zamiany MEMORY.md po zapisie do archiwum profilu: na POSIX katalog pamięci bez prawa zapisu
+    # (z istniejącym plikiem .lock), na Windows plik MEMORY.md tylko do odczytu
     wpisy_pelne = [
         "Archiwalny 0:\nlinia A\n" + "z" * 40,
         "Archiwalny 1: " + "y" * 45,
         *[f"Archiwalny {i}: " + "x" * 45 for i in range(2, 5)],
     ]
     plik.write_text("\n§\n".join(wpisy_pelne), encoding="utf-8")
-    dzien["val"] = "2026-12-13"
-    kolejnosc = []
-    oryg_fsync = w.os.fsync
-    oryg_zapisz = w._zapisz_jak_hermes
-    blad_pamieci = {"raz": True}
-
-    def fsync_sledzony(fd):
-        kolejnosc.append("fsync")
-        return oryg_fsync(fd)
-
-    def zapisz_z_awaria(p_cel, tresc):
-        kolejnosc.append("zapisz_pamiec")
-        if blad_pamieci["raz"] and p_cel == plik:
-            blad_pamieci["raz"] = False
-            raise OSError("tymczasowa blokada MEMORY.md")
-        return oryg_zapisz(p_cel, tresc)
-
-    monkeypatch.setattr(w.os, "fsync", fsync_sledzony)
-    monkeypatch.setattr(w, "_zapisz_jak_hermes", zapisz_z_awaria)
-
-    r1 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-13")
+    katalog = profil / "memories"
+    lock = katalog / "MEMORY.md.lock"
+    if not lock.exists():
+        lock.touch()
+    if os.name == "nt":
+        os.chmod(plik, 0o400)
+        try:
+            with plik.open("rb"):
+                r1 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+        finally:
+            os.chmod(plik, 0o600)
+    else:
+        os.chmod(katalog, 0o500)
+        try:
+            r1 = w.synchronizuj_pamiec(sk, profil, "jarvo")
+        finally:
+            os.chmod(katalog, 0o700)
     assert r1.get("ponow") is True
     assert archiwum.read_text(encoding="utf-8").count("Archiwalny 0:") == 1
-    assert kolejnosc[:2] == ["fsync", "zapisz_pamiec"]
 
     # ponowienie kolejnego dnia kończy odchudzanie bez duplikowania wpisów w archiwum
-    dzien["val"] = "2026-12-14"
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-14")
     r2 = w.synchronizuj_pamiec(sk, profil, "jarvo")
     assert r2.get("archiwum", 0) >= 2
     tresc_archiwum = archiwum.read_text(encoding="utf-8")
     assert tresc_archiwum.count("Archiwalny 0:") == 1
     assert tresc_archiwum.count("Archiwalny 1:") == 1
     assert "Archiwalny 0:" not in plik.read_text(encoding="utf-8")
-
-
 
 
 def test_szkic_z_user_md_trafia_do_user(dane):
@@ -577,7 +570,6 @@ def test_pamiec_z_koncami_linii_windows(tmp_path):
 def test_pamiec_get_put_409_limit_i_bledy(dane):
     sk, d, profil = dane["sk"], dane["dane"], dane["profil"]
     panel = pm.Panel(sk.root, sk.stan, dane=d)
-    lib = panel.lib
     g = panel.pamiec()
     assert g["memory"]["wpisy"] == ["Patrol co 30 minut", "Brief o 07:50"] and g["memory"]["limit"] == 300
     assert g["user"]["limit"] == 200 and g["user"]["uzyte"] == len("JARO pisze krótko") and g["user"]["wersja"]
@@ -588,12 +580,12 @@ def test_pamiec_get_put_409_limit_i_bledy(dane):
     assert r["wpisy"][1] == "Brief o 08:00" and r["wersja"] != g["memory"]["wersja"]
     assert "- Nowy wpis\n  w dwóch liniach" in sk.wczytaj("jarvo/pamięć jarva").tresc               # lustro od razu
     assert "add memory: Brief o 08:00" in (sk.root / "skrzynka" / "pamiec-jarvo.md").read_text(encoding="utf-8")
-    with pytest.raises(lib.BladPamieci) as e:                                                   # stara wersja: 409
+    with pytest.raises(pm.BladPamieci) as e:                                                    # stara wersja: 409
         panel.zapisz_pamiec("memory", ["x"], g["memory"]["wersja"])
     assert e.value.status == 409 and e.value.kod == "zmieniona" and e.value.dane["aktualna"]["wersja"] == r["wersja"]
     for wpisy, kod in ((["a" * 201], "limit"), (["ok", "  "], "pusty_wpis"), (["ok", "ok"], "zly_wpis"),
                        (["x\n§\ny"], "zly_wpis"), (["hasło: tajne1234"], "zly_wpis"), ("tekst", "zly_wpis"), ([3], "zly_wpis")):
-        with pytest.raises(lib.BladPamieci) as e:
+        with pytest.raises(pm.BladPamieci) as e:
             panel.zapisz_pamiec("user", wpisy, g["user"]["wersja"])
         assert e.value.kod == kod and e.value.status == 400, wpisy
     assert (profil / "memories" / "USER.md").read_text(encoding="utf-8") == "JARO pisze krótko"          # nic nie zapisane
@@ -845,8 +837,7 @@ def test_streszczenie_huba_przezywa_zasiew_i_indeksuj(dane):
 # --------------------------------------------------------------- routing kompilatora (atrapa modelu)
 
 @pytest.fixture
-def ks(dane, monkeypatch):
-    monkeypatch.setattr(k, "ROWNOLEGLE", 1)
+def ks(dane):
     sk = dane["sk"]
     for p in (sk.root / "skrzynka").glob("*.md"):                    # szkice pamięci z zasiewu nie mieszają się do tabeli
         p.unlink()
@@ -875,7 +866,8 @@ def test_routing_kompilatora(ks, szkic_agent, wynik, oczekiwane):
     """Tabela „o czym jest notatka → folder”: agenci/ tylko z o_agencie; fakt o właścicielu → user/; lekcja ogólna →
     pojecia/; fakt z aliasami bez notatki podmiotu → podmioty/."""
     w.zapisz_szkic(ks, "fakt", wynik["tytul"], wynik["tresc"], "rozmowa 20.11", szkic_agent, skad="test")
-    r = k.Kompilacja(ks, lambda s, u: json.dumps({"wyniki": [{**wynik, "streszczenie": wynik["tresc"], "powod": "test"}]})).uruchom()
+    r = k.Kompilacja(ks, lambda s, u: json.dumps({"wyniki": [{**wynik, "streszczenie": wynik["tresc"], "powod": "test"}]}),
+                     rownolegle=1).uruchom()
     assert r["notatki"] == [oczekiwane] and ks.istnieje(oczekiwane), r
 
 
@@ -891,7 +883,7 @@ def test_fakt_o_podmiocie_aktualizuje_jego_notatke(ks):
         return json.dumps({"wyniki": [{"decyzja": "nowa", "sciezka": "agenci/jarvo/instabox ma 200 gib dysku", "typ": "fakt",
                                        "tytul": "InstaBox ma 200 GiB dysku", "streszczenie": "InstaBox ma 200 GiB dysku.",
                                        "tresc": "Maszyna InstaBox ma 200 GiB dysku i 8 GB RAM.", "powod": "nowy fakt"}]})
-    r = k.Kompilacja(ks, model).uruchom()
+    r = k.Kompilacja(ks, model, rownolegle=1).uruchom()
     assert r["aktualizacje"] == 1 and r["nowe"] == 0 and r["notatki"] == ["podmioty/instabox darmowa maszyna"], r
     assert "[podmioty/instabox darmowa maszyna]" in prompty[0] and "O CZYM JEST NOTATKA → FOLDER" in k.SYSTEM
     n = ks.wczytaj("podmioty/instabox darmowa maszyna")
@@ -903,7 +895,7 @@ def test_kompilator_nie_pisze_tozsamosci_ani_archiwum(ks):
     w.zapisz_szkic(ks, "fakt", "Pamięć Jarva", "Nowy fakt o pamięci.", "karta t_2", "jarvo", skad="test")
     r = k.Kompilacja(ks, lambda s, u: json.dumps({"wyniki": [{"decyzja": "aktualizacja", "sciezka": "jarvo/pamięć jarva", "typ": "fakt",
                                                                "tytul": "Pamięć Jarva", "streszczenie": "x", "tresc": "Nowy fakt.",
-                                                               "powod": "x"}]})).uruchom()
+                                                               "powod": "x"}]}), rownolegle=1).uruchom()
     assert "jarvo/pamięć jarva" not in r["notatki"] and r["nowe"] == 1
     assert ks.wczytaj("jarvo/pamięć jarva").fm["typ"] == "tozsamosc"
 
@@ -951,7 +943,7 @@ def test_obieg_pamiec_kompilacja_przypomnienie_mozg(dane):
 
 # --------------------------------------------------------------- regresje 21.11 (porządki Jarva: 64 przeniesienia, 23 archiwizacje)
 
-def test_przenies_i_archiwizuj_poprawiaja_linie_hub(dane, capsys):
+def test_przenies_i_archiwizuj_poprawiaja_linie_hub(dane, capfd):
     """21.11: po `przenies` w notatce zostawała linia `- hub: [[agenci/jarvo/_hub-jarvo]]` (lint 153 → 161 ostrzeżeń „bez
     linku do huba folderu”, Jarvo poprawiał pythonem). Teraz przeniesiona notatka wskazuje hub nowego folderu, a notatka
     w archiwum hub archiwum (etykieta idzie za hubem); inne linki bez zmian."""
@@ -966,7 +958,7 @@ def test_przenies_i_archiwizuj_poprawiaja_linie_hub(dane, capsys):
     assert _cli(dane, "przenies", "agenci/jarvo/lekcja ogólna", "pojecia") == 0
     t = sk.plik("pojecia/lekcja ogólna").read_text(encoding="utf-8")
     assert "- hub: [[pojecia/_hub-pojecia|Pojęcia]]" in t and "_hub-jarvo" not in t and "- [[user/_hub-ty]]" in t
-    assert "huby: 1" in capsys.readouterr().out
+    assert "huby: 1" in capfd.readouterr().out
     assert _cli(dane, "archiwizuj", "podmioty/stara firma", "--powod", "zamknięta") == 0
     assert "- hub: [[archiwum/_hub-archiwum]]" in sk.plik("archiwum/podmioty/stara firma").read_text(encoding="utf-8")
     ix = w.Indeks(sk)
@@ -975,7 +967,7 @@ def test_przenies_i_archiwizuj_poprawiaja_linie_hub(dane, capsys):
     assert not [o for o in raport["ostrzezenia"] if "bez linku do huba folderu" in o and "lekcja ogólna" in o], raport
 
 
-def test_archiwizuj_sprawdza_wszystkie_sciezki_przed_zmiana(dane, capsys):
+def test_archiwizuj_sprawdza_wszystkie_sciezki_przed_zmiana(dane, capfd):
     """21.11: jedna literówka na liście `archiwizuj` przerywała całość bez wskazania, która. Teraz wszystkie ścieżki są
     sprawdzane przed zmianą, komunikat wymienia każdą złą, a skarbiec, LOG i git zostają bez zmian."""
     sk = dane["sk"]
@@ -984,7 +976,7 @@ def test_archiwizuj_sprawdza_wszystkie_sciezki_przed_zmiana(dane, capsys):
     log = (sk.root / "LOG.md").read_text(encoding="utf-8")
     kod = _cli(dane, "archiwizuj", "pojecia/dobra", "pojecia/literowka", "pojecia/druga dobra", "user/_hub-ty",
                "pojecia/inna literowka", "--powod", "porządki")
-    err = capsys.readouterr().err
+    err = capfd.readouterr().err
     assert kod == 3 and "nic nie zarchiwizowane, popraw 3 z 5" in err
     assert "`pojecia/literowka`: nie ma takiej notatki" in err and "`pojecia/inna literowka`" in err and "`user/_hub-ty`" in err
     assert sk.istnieje("pojecia/dobra") and sk.istnieje("pojecia/druga dobra") and not (sk.root / "archiwum" / "pojecia").exists()
@@ -994,7 +986,7 @@ def test_archiwizuj_sprawdza_wszystkie_sciezki_przed_zmiana(dane, capsys):
     assert sk.istnieje("pojecia/dobra")
 
 
-def test_napraw_huby_po_starych_przenosinach(dane, capsys):
+def test_napraw_huby_po_starych_przenosinach(dane, capfd):
     """Jednorazowa naprawa skarbca po przenosinach sprzed poprawki (`wiedza.py napraw-huby`, `jarvo wiedza napraw-huby`):
     linia hub każdej notatki wskazuje hub jej folderu; notatka bez linii hub i bez linku do huba folderu dostaje ją;
     notatki poprawne, huby i tożsamość bez zmian; drugi przebieg nic nie zmienia."""
@@ -1017,7 +1009,7 @@ def test_napraw_huby_po_starych_przenosinach(dane, capsys):
     ix.zamknij()
     assert any("po przenosinach" in o for o in przed) and any("bez huba" in o for o in przed)
     assert _cli(dane, "napraw-huby") == 0
-    out = capsys.readouterr().out
+    out = capfd.readouterr().out
     assert "- pojecia/po przenosinach" in out and "- podmioty/bez huba" in out and "user/poprawna" not in out
     t = sk.plik("pojecia/po przenosinach").read_text(encoding="utf-8")
     assert "- hub: [[pojecia/_hub-pojecia]]\n- [[user/_hub-ty]]" in t
@@ -1033,7 +1025,7 @@ def test_napraw_huby_po_starych_przenosinach(dane, capsys):
     assert not [o for o in po if "bez linku do huba folderu" in o]
     assert not [o for o in po if "bez linku do innego folderu" in o and ("jedyny link" in o or "poprawna" in o)]
     log = (sk.root / "LOG.md").read_text(encoding="utf-8")
-    assert _cli(dane, "napraw-huby") == 0 and "poprawione: 0" in capsys.readouterr().out
+    assert _cli(dane, "napraw-huby") == 0 and "poprawione: 0" in capfd.readouterr().out
     assert (sk.root / "LOG.md").read_text(encoding="utf-8") == log                   # drugi przebieg: nic, bez wpisu w LOG
 
 

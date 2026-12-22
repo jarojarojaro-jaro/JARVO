@@ -1,0 +1,739 @@
+{
+ "skrypt": true,
+ "prog": "gramatyka.py",
+ "opis": "Gramatyki explainera: odcinek animacji do filmu z lektorem z jednego pliku spec (JSON), silnikiem kanwy\nhuashu-art-motion (MIT) pod polską nakładką, renderem i kontrolą Jarva.\n\n    gramatyka.py lista [--json]                                    # 8 gramatyk z klipem + prowadzący (tylko wzór)\n    gramatyka.py szablon wykresy [--format 9:16] [-o out/wideo/src/klip-wykres/spec.json]\n    gramatyka.py sprawdz spec.json [--os os_czasu.json] [--fakty fakty.json]   # kod 1 = błędy\n    gramatyka.py strona spec.json                                  # spec → <spec>.html obok (kontrakt jarvo)\n    gramatyka.py render spec.json --klatki 0.5,2,4 [--arkusz a.jpg]   # stopklatki do oceny\n    gramatyka.py render spec.json -o out/wideo/klip.mp4 [--alfa]   # .mp4 albo z --alfa .mov (ProRes 4444) / .webm\n    gramatyka.py pomiar spec.json [--platforma tiktok]             # html_wideo.py pomiar strony klipu\n    gramatyka.py wzor wykresy [--czasy 1,3,5,7] [--arkusz out/wideo/wzor-wykresy.jpg]   # ich film pokazowy\n\nSpec ma klucze oryginału (`grammar`, `duration`, `fps`, `width`, `height`, `safe`, `alpha`, `data`, `cues` z `at`,\n`kind`, `text`, `sub`, `image`, `data`, `dur`), bo czyta go ich `clip.js`; karta każdej gramatyki i kontrakt:\nskill `gramatyki-explainera`. Dodatki Jarva (zdejmowane przed stroną):\n  `grammar`  nazwa po polsku (`wykresy`) albo id z kodu (`t3_finance_chart`);\n  cue `slowo` (+ `nth` od 1, `offset` s) zamiast `at`: chwila słowa lektora z `os_czasu.json` (`film.py narracja`),\n             szukana w oknie klipu; fraza = kilka słów, `*` na końcu = początek słowa (odmiana);\n  `od`       gdzie klip zaczyna się na osi lektora: sekundy albo nazwa chwili (`u3`, `r2`, `u3.mowa`), domyślnie 0;\n  `do`       koniec (sekundy albo chwila) zamiast `duration`;\n  `os`       ścieżka os_czasu.json (domyślnie obok spec albo katalog wyżej);\n  `postac`   kolory postaci gramatyki historyjki {skora, linia, wlosy, koszulka, spodnie, buty} (marka klienta).\nDomyślne Jarva: wykresy `upDown: \"us\"` (zielony = wzrost), historyjka z lektorem: usta z obwiedni głosu (`VO_ENV`).\n\nJeden klip = jeden katalog (`out/wideo/src/klip-<nazwa>/spec.json` + obrazy obok): pomiar i jego odcisk są\nper katalog strony, a `fakty.json` i `os_czasu.json` znajdują się w nim albo katalog wyżej. Kod wyjścia: 0 ok,\n1 błędy w spec albo w renderze, 2 złe wejście.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "lista",
+       "aliasy": [],
+       "pomoc": "gramatyki, ich id w kodzie i rodzaje cue",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py lista",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "szablon",
+       "aliasy": [],
+       "pomoc": "szkielet spec po polsku",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py szablon",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "gramatyka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "16:9",
+             "9:16"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "16:9"
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plik spec (domyślnie out/wideo/src/klip-<gramatyka>/spec.json)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--nadpisz"
+            ],
+            "dest": "nadpisz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": "spec bez renderu: rodzaje cue, słowa lektora, czasy, obrazy, tekst, liczby z faktów",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "spec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--os"
+            ],
+            "dest": "os",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "os_czasu.json lektora (domyślnie `os` w spec, obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fakty.json (domyślnie obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "strona",
+       "aliasy": [],
+       "pomoc": "spec → strona klipu <spec>.html (kontrakt jarvo)",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py strona",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "spec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--os"
+            ],
+            "dest": "os",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "os_czasu.json lektora (domyślnie `os` w spec, obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fakty.json (domyślnie obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez tła (.mov ProRes 4444 / .webm / PNG)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "render",
+       "aliasy": [],
+       "pomoc": "stopklatki (--klatki) albo film klipu przez html_wideo.py",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py render",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "spec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--os"
+            ],
+            "dest": "os",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "os_czasu.json lektora (domyślnie `os` w spec, obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fakty.json (domyślnie obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--alfa"
+            ],
+            "dest": "alfa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez tła (.mov ProRes 4444 / .webm / PNG)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film .mp4 | .mov | .webm",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--klatki"
+            ],
+            "dest": "klatki",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko stopklatki w tych sekundach, np. 0.5,2,4",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JPG z klatkami (domyślnie przy --klatki: klatki/<spec>-arkusz.jpg)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "pomiar",
+       "aliasy": [],
+       "pomoc": "html_wideo.py pomiar strony klipu (czas czytania, kontrast, strefy, liczby)",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py pomiar",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "spec",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--os"
+            ],
+            "dest": "os",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "os_czasu.json lektora (domyślnie `os` w spec, obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--fakty"
+            ],
+            "dest": "fakty",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "fakty.json (domyślnie obok spec albo katalog wyżej)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--platforma"
+            ],
+            "dest": "platforma",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tiktok | ig-reel | yt-shorts | youtube…",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--tryb"
+            ],
+            "dest": "tryb",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "pelny",
+             "szybki"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--wyjatek"
+            ],
+            "dest": "wyjatek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "KOD[@fragment tekstu]=powód",
+            "dzieci": [],
+            "akcja": "_AppendAction",
+            "typ": "str",
+            "domyslna": []
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "wzor",
+       "aliasy": [],
+       "pomoc": "stopklatki ich filmu pokazowego gramatyki (preset huashu)",
+       "parser": {
+        "skrypt": true,
+        "prog": "gramatyka.py wzor",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "gramatyka",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--czasy"
+            ],
+            "dest": "czasy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "sekundy filmu pokazowego (ok. 8 s)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "1,2.5,4,5.5,7"
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JPG (domyślnie out/wideo/wzor-<gramatyka>.jpg)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

@@ -38,7 +38,7 @@ WOLNO_RE = re.compile(r"\[wolno:(\d+(?:\.\d+)?)\]")
 STEER_OTWARCIE = ("[OUT-OF-BAND USER MESSAGE — a direct message from the user, delivered once at this position; "
                   "not tool output and not a new delivery when replayed from conversation history]")
 STEER_ZAMKNIECIE = "[/OUT-OF-BAND USER MESSAGE]"       # agent/prompt_builder.py: steer_user_row, format_steer_marker
-ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|blad|przerwij|urwij|czekaj|zapowiedz|lista|lista-stempel)\]\s*")
+ZNACZNIK_RE = re.compile(r"\[(?:wolno:[0-9.]+|zgoda|zgoda-1.0.8|blad|przerwij|urwij|czekaj|zapowiedz|lista|lista-stempel)\]\s*")
 
 
 def baza_profilu(sciezka: Path) -> Path:
@@ -245,11 +245,15 @@ class AtrapaBramy:
         if akcja == "" and metoda == "GET":
             out = {"run_id": p.id, "status": p.status, **p.koniec}
             if p.status == "waiting_for_approval" and p.zgoda:
-                out["approval"] = p.zgoda
+                if "prompt_id" in p.zgoda:                 # Hermes 1.0.8 (gateway/platforms/api_server_authority_runs.py)
+                    out.update(pending_controls=[p.zgoda], execution_generation=1)
+                else:
+                    out["approval"] = p.zgoda
             return 200, out, {}
         if akcja == "/approval":
             if not p.zgoda or p.odpowiedz_zgody is None or p.odpowiedz_zgody.done() \
-                    or dane.get("request_id") != p.zgoda["request_id"]:
+                    or dane.get("request_id") != (p.zgoda.get("prompt_id") or p.zgoda.get("request_id")) \
+                    or "prompt_id" in p.zgoda and dane.get("execution_generation") != 1:
                 return _blad(409, "approval_not_pending")
             p.odpowiedz_zgody.set_result(dane.get("choice"))
             return 200, {"ok": True}, {}
@@ -347,7 +351,7 @@ class AtrapaBramy:
             p.kolejka.put_nowait(None)
             p.odpowiedz = "…" + p.odpowiedz
             await asyncio.sleep(0.5)
-        if "[zgoda]" in tekst:
+        if "[zgoda]" in tekst or "[zgoda-1.0.8]" in tekst:
             rid = "req_" + secrets.token_hex(4)
             # agent zapowiada krok jednym zdaniem, potem narzędzie (karta zgody pokazuje to zdanie)
             p.kolejka.put_nowait({"event": "message.delta", "delta": "Sprawdziłem katalog. Usuwam katalog testowy.",
@@ -358,6 +362,9 @@ class AtrapaBramy:
             p.zgoda = {"request_id": rid, "command": "rm -rf /tmp/jarvo-e2e-zgoda", "pattern_key": "recursive delete",
                        "pattern_keys": ["recursive delete"], "description": "recursive delete",
                        "choices": ["once", "session", "deny"]}
+            if "[zgoda-1.0.8]" in tekst:
+                p.zgoda = {"kind": "approval", "prompt_id": rid, "execution_generation": 1, "command": p.zgoda["command"],
+                           "description": "recursive delete", "choices": ["once", "deny", "session", "always"]}
             p.odpowiedz_zgody = self.loop.create_future()
             p.status = "waiting_for_approval"
             p.kolejka.put_nowait({"event": "approval.request", "timestamp": time.time(), **p.zgoda})
@@ -374,7 +381,9 @@ class AtrapaBramy:
             else:
                 wybor = p.odpowiedz_zgody.result()
                 p.status = "running"
-                p.kolejka.put_nowait({"event": "approval.responded", "choice": wybor, "timestamp": time.time()})
+                p.kolejka.put_nowait({"event": "approval.settled", "prompt_id": rid, "timestamp": time.time()}
+                                     if "prompt_id" in p.zgoda else
+                                     {"event": "approval.responded", "choice": wybor, "timestamp": time.time()})
                 p.odpowiedz = f"zgoda:{wybor} " + p.odpowiedz
         if "[blad]" in tekst:
             self._wiersz(p.agent, p.sid, "assistant", "Your request was not processed.", display_kind="failed_turn")

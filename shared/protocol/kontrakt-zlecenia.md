@@ -38,7 +38,7 @@ a o narzędziach listy zadań i statusach nie mówię.
    `[Wiadomość właściciela <kod>]` z tym samym kodem.
 9. Serwer (`http.server`, `npm run dev`, podgląd) uruchamiam tylko do własnych testów i zamykam go po nich. `localhost`
    nie działa poza tym komputerem, więc człowiekowi go nie podaję: link daje
-   `@@PY@@ "@@REPO_DIR@@/scripts/jarvo_link.py" <plik albo katalog>`, a obraz linia `MEDIA:<ścieżka>`.
+   `jarvo skrypt jarvo_link <plik albo katalog>`, a obraz linia `MEDIA:<ścieżka>`.
 10. Pliki, które przysłał człowiek, leżą w `@@INBOX_DIR@@/` (ścieżki w zleceniu po znaku 📎). Obraz oglądam
    narzędziem `vision_analyze`, zanim na nim oprę wynik.
 <!-- wykonawca -->
@@ -83,7 +83,7 @@ a o narzędziach listy zadań i statusach nie mówię.
     w tym samym poleceniu (`set -a; . plik.env; set +a; program` albo narzędzie, które samo bierze klucz), a właścicielowi
     podaję nazwę zmiennej, nie wartość.
 17. **Zgoda A2 dotyczy dokładnie tej wersji.** Zgody człowieka potrzebuję tylko na płatność albo zakup; prosząc o nią, podaję
-    odcisk plików (`@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
+    odcisk plików (`jarvo skrypt odcisk <pliki>`); przed akcją sprawdzam go (`--sprawdz <odcisk>`).
     Zmiana po zgodzie = nowa zgoda. Jedna zgoda = jedno wykonanie; wynik niepewny sprawdzam, zanim cokolwiek ponowię.
 18. Rutyny (`cronjob`) nie uruchamiam na próbę: każdy przebieg trafia do Aktualizacji właściciela. Raport rutyny kończę
     w formacie: `SEDNO:` jednym zdaniem, potem najwyżej 3 punkty `• etykieta: wartość`, potem pytania do właściciela, jeśli są.

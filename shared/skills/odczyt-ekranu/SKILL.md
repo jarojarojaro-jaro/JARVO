@@ -28,14 +28,14 @@ Bez narzędzia `terminal` (rutyna cron) nie uruchomisz skryptu: zrób to w rozmo
 
 ## Kroki
 ```bash
-O="$HERMES_HOME/skills/pliki/odczyt-ekranu/scripts/ocr.py"
-@@PY@@ "$O" zrzut.png                              # sam tekst, w kolejności czytania
-@@PY@@ "$O" zrzut.png --szukaj "Zapisz"            # gdzie jest napis: ramka [x0,y0,x1,y1] i środek [x,y]
-@@PY@@ "$O" zrzut.png --format json                # każda linia z ramką i pewnością (0–1)
-@@PY@@ "$O" skan.pdf --format md                   # Markdown: nagłówki, listy, tabele z układu strony
-@@PY@@ "$O" umowa.pdf --strony 1-2                 # tylko te strony (bez --strony najwyżej 50)
-@@PY@@ "$O" film.mp4 --czas 12.5                   # napis z klatki filmu w 12,5 s
-@@PY@@ "$O" --stan                                 # który silnik działa tutaj
+O="jarvo skrypt ocr"
+$O zrzut.png                              # sam tekst, w kolejności czytania
+$O zrzut.png --szukaj "Zapisz"            # gdzie jest napis: ramka [x0,y0,x1,y1] i środek [x,y]
+$O zrzut.png --format json                # każda linia z ramką i pewnością (0–1)
+$O skan.pdf --format md                   # Markdown: nagłówki, listy, tabele z układu strony
+$O umowa.pdf --strony 1-2                 # tylko te strony (bez --strony najwyżej 50)
+$O film.mp4 --czas 12.5                   # napis z klatki filmu w 12,5 s
+$O --stan                                 # który silnik działa tutaj
 ```
 1. Plik od człowieka leży w `@@INBOX_DIR@@/` (ścieżka po 📎 w zleceniu); zrzut z przeglądarki zapisujesz
    sam (narzędzie przeglądarki albo `"$CHROME_PATH" --headless --screenshot=out/z.png <url>`) i podajesz ścieżkę.
@@ -52,7 +52,7 @@ O="$HERMES_HOME/skills/pliki/odczyt-ekranu/scripts/ocr.py"
   Gdy Indry brak albo padnie, skrypt sam czyta Tesseractem (pol+eng) i pisze to w `uwagi`; `--silnik tesseract`
   wymusza zapas (np. do porównania przy wątpliwym wyniku).
 - Pewność linii poniżej ~0,8 albo dziwne znaki w kwocie, numerze konta czy NIP: nie zgaduj. Powiększ wycinek
-  (`konwertuj.py … --rozmiar`), przeczytaj jeszcze raz albo zapytaj człowieka; liczb z OCR nie poprawiasz „na oko”.
+  (`jarvo skrypt konwertuj … --rozmiar`), przeczytaj jeszcze raz albo zapytaj człowieka; liczb z OCR nie poprawiasz „na oko”.
 - PDF z warstwą tekstu Indra czyta wprost z tej warstwy (pole `zrodlo`: `text` albo `hybrid`), skan przez OCR;
   Tesseract dostaje strony PDF wyrenderowane przez pypdfium2 (`--stan`: pole `pdf_dla_tesseracta`). PDF poznaje
   po treści, a nie po nazwie: także zapisany z poczty, z pustymi liniami przed nagłówkiem `%PDF-`.

@@ -1,6 +1,6 @@
 # Specyfikacje wideo platform (stan: 2026-09)
 
-Klucz `platforma` = argument `qa_wideo.py --platforma`. Tabela jest zsynchronizowana z `PLATFORMS` w `scripts/qa_wideo.py`
+Klucz `platforma` = argument `jarvo skrypt qa_wideo --platforma`. Tabela jest zsynchronizowana z `PLATFORMS` w `jarvo skrypt qa_wideo`
 (test `tests/test_wideo.py`).
 
 | platforma | Platforma / miejsce | Format | Rozdzielczość | Maks. długość | Zalecana długość | Uwagi |

@@ -5,7 +5,7 @@ Jarvo jest zbudowany na cudzej, otwartej pracy. Ten plik mówi, **co** wzięliś
 są opisane osobno w [TOOLBOX.md](TOOLBOX.md), razem z polityką licencji.
 
 Każde repo z tego pliku (i każde źródło z `skills.lock.yaml`) ma wpis w spisie [`vendor/zrodla.yaml`](../vendor/zrodla.yaml):
-status i ostatni przejrzany commit. `python3 scripts/zrodla.py sprawdz` pokazuje, co w nich doszło od przeglądu
+status i ostatni przejrzany commit. `jarvo skrypt zrodla sprawdz` pokazuje, co w nich doszło od przeglądu
 (commity, nowe katalogi i skille, zmiana licencji). Spis trzyma też repo przejrzane, ale jeszcze niewdrożone
 (`czeka`, `odlozone`). Nowej wersji nie bierzemy sama z siebie: aktualizacja przypięcia to decyzja właściciela.
 
@@ -66,7 +66,7 @@ Komponenty obrazu `jarvo-komputer` (Komputer Jarva, [KOMPUTER.md](KOMPUTER.md)),
 
 | Projekt | Rola | Licencja |
 |---|---|---|
-| [cua-driver](https://github.com/trycua/cua) 0.21.0 (Cua AI; `cua-driver-rs`, tag `cua-driver-rs-v0.21.0`, commit `70db98d`; archiwum `-binary` dla amd64 i arm64, SHA-256 w `infra/komputer/Dockerfile`, z archiwum tylko program `cua-driver`) | sterownik ekranu dla narzędzia `computer_use` Hermesa: drzewo dostępności (AT-SPI), zrzuty, klik, pisanie, klawisze. Przegląd 2026-10-19: telemetria (PostHog) i sprawdzanie aktualizacji domyślnie włączone, w Komputerze wyłączone zmiennymi i configiem; instalatora `curl\|bash` nie używamy; wersję przypina obraz i bramka `komputer/jarvo_cua.py` | MIT (`/opt/cua/LICENSE.md`) |
+| [cua-driver](https://github.com/trycua/cua) 0.21.0 (Cua AI; `cua-driver-rs`, tag `cua-driver-rs-v0.21.0`, commit `70db98d`; archiwum `-binary` dla amd64 i arm64, SHA-256 w `infra/komputer/Dockerfile`, z archiwum tylko program `cua-driver`) | sterownik ekranu dla narzędzia `computer_use` Hermesa: drzewo dostępności (AT-SPI), zrzuty, klik, pisanie, klawisze. Przegląd 2026-10-19: telemetria (PostHog) i sprawdzanie aktualizacji domyślnie włączone, w Komputerze wyłączone zmiennymi i configiem; instalatora `curl\|bash` nie używamy; wersję przypina obraz i bramka `jarvo-komputer bramka` | MIT (`/opt/cua/LICENSE.md`) |
 | [Debian](https://www.debian.org/) 13 `trixie-slim` (digest indeksu amd64 + arm64 w `infra/komputer/Dockerfile`) z pakietami TigerVNC (Xvnc), xfwm4, D-Bus, at-spi2-core, Chromium z `chromium-l10n`, iptables, tini, Python 3 z `python3-gi` i `gir1.2-atspi-2.0` (wejście sterownika: AT-SPI dla twardych zasad), fonty DejaVu, Liberation i Noto Color Emoji | system pulpitu; pakiety bez przypinania wersji, a warstwę z nimi co tydzień unieważnia argument budowy `KOMPUTER_POPRAWKI` (tydzień roku), więc wdrożenie w nowym tygodniu bierze poprawki bezpieczeństwa Debiana i Chromium (`jarvo komputer odswiez` buduje od nowa od razu) | GPL-2.0 (TigerVNC, xfwm4, iptables), BSD-3-Clause (Chromium), LGPL-2.1 (at-spi2-core), LGPL-2.1+ (PyGObject `python3-gi`), MIT (tini), PSF (Python), OFL-1.1 (Liberation, Noto), licencja Bitstream Vera (DejaVu) |
 
 ### Instalacja natywna
@@ -125,7 +125,7 @@ Ustalenie high/critical zatrzymuje build, chyba że ktoś je przeczytał i dopis
 [`vendor/skan-wyjatki.yaml`](../vendor/skan-wyjatki.yaml) (z powodem). Wyjątek jest przypięty do commitu źródła,
 więc po zmianie `rev` w locku nowa wersja cudzego skilla przechodzi przegląd od nowa. Skille z obrazu Hermesa
 tylko raportujemy (Hermes instaluje je jako wbudowane). Ręczny skan kandydata przed dodaniem do locka:
-`python3 scripts/skan_skilli.py <katalog> --hermes-src <checkout>`.
+`jarvo skrypt skan_skilli <katalog> --hermes-src <checkout>`.
 
 | Źródło | Commit | Licencja | Dla kogo |
 |---|---|---|---|

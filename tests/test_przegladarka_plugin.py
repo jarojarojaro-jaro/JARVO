@@ -160,8 +160,13 @@ def test_nowe_konto_bez_pola_hasla_nic_nie_zapisuje(hermes, caplog):
 def test_nowe_konto_sejf_zablokowany_bez_hasla_w_bledzie(hermes, caplog, monkeypatch):
     hermes.strona = AtrapaStrony([_pole(0, "password")])
     przechwycone = []
-    prawdziwe = W.nowe_haslo
-    monkeypatch.setattr(W, "nowe_haslo", lambda *a: przechwycone.append(prawdziwe(*a)) or przechwycone[-1])
+    zapisz = hermes.sejf.add_item
+
+    def proba_zapisu(kind, label, secret, origin):
+        przechwycone.append(secret["password"])
+        return zapisz(kind, label, secret, origin)
+
+    monkeypatch.setattr(hermes.sejf, "add_item", proba_zapisu)
     hermes.sejf.blad = RuntimeError("vault file could not be decrypted (key mismatch or corruption)")
     wynik = _wywolaj(hermes, caplog, identifier="agentjarvo@gmail.com")
     assert wynik["success"] is False and wynik["error_type"] == "sejf_niedostepny" and "decrypted" in wynik["error"]

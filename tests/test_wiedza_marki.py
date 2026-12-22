@@ -65,7 +65,6 @@ def skarbiec(tmp_path, monkeypatch):
     monkeypatch.setenv("WIEDZA_DZIS", "2026-11-14")
     for zmienna in ("JARVO_KNOWLEDGE_DIR", "JARVO_STATE_DIR", "HERMES_HOME"):
         monkeypatch.delenv(zmienna, raising=False)
-    monkeypatch.setattr(pl, "CISZA_S", 0)
     root = tmp_path / "data"
     kn, stan = root / "jarvo" / "knowledge", root / "jarvo" / "state"
     for a in FLEET["agents"]:
@@ -139,7 +138,7 @@ def test_nieczytelne_przypisania_nie_daja_pelnego_dostepu(skarbiec, monkeypatch,
     assert not p.system_prompt_block()
     assert pl.straznik(tool_name="read_file", args={"path": str(sk.root / "user/firma wlasciciela.md")})["action"] == "block"
     with pytest.raises(ValueError):
-        k.Kompilacja(sk, _model([]))
+        k.Kompilacja(sk, _model([]), rownolegle=1).uruchom()
 
 
 def test_bledna_marka_nie_otwiera_skarbca(skarbiec, monkeypatch):
@@ -164,7 +163,7 @@ def test_szkic_z_obca_marka_nie_trafia_do_modelu(skarbiec, obca):
     w.zapisz_szkic(sk, "fakt", "Oferta", "Oferta na stronę internetową", "rozmowa", "jarvo-sklep", [],
                    skad="test", marka=obca)
     model = _model([])
-    wynik = k.Kompilacja(sk, model).uruchom()
+    wynik = k.Kompilacja(sk, model, rownolegle=1).uruchom()
     assert wynik["odrzucone"] == 1 and not model.prompty and not wynik["notatki"]
 
 
@@ -342,9 +341,8 @@ def _model(odpowiedzi):
     return f
 
 
-def test_kompilacja_kladzie_szkic_marki_w_brands(skarbiec, monkeypatch):
+def test_kompilacja_kladzie_szkic_marki_w_brands(skarbiec):
     root, sk = skarbiec
-    monkeypatch.setattr(k, "ROWNOLEGLE", 1)
     w.zapisz_szkic(sk, "projekt", "Strona dla piekarni", "Piekarnia z Lublina chce strona internetowa z menu.", "grupa FB",
                    "jarvo-sklep", ["lead"], skad="test", marka="sklep")
     model = _model([
@@ -357,7 +355,7 @@ def test_kompilacja_kladzie_szkic_marki_w_brands(skarbiec, monkeypatch):
                      "streszczenie": "Piekarnia lubi brąz", "tresc": "Piekarnia chce brązowe kolory."}]}])
     przed_basia = (sk.root / "projekty/strona pani basi.md").read_text(encoding="utf-8")
     przed_kit = (sk.root / "brands/sklep/BRAND.md").read_text(encoding="utf-8")
-    r = k.Kompilacja(sk, model).uruchom()
+    r = k.Kompilacja(sk, model, rownolegle=1).uruchom()
     prompt = model.prompty[0]
     assert "Marka agenta: sklep. Notatki tylko w folderach: brands/sklep/, agenci/jarvo-sklep/" in prompt
     assert "enigma" not in prompt.lower() and "projekty/" not in prompt and "user/" not in prompt and "pani basi" not in prompt.lower()
@@ -377,20 +375,19 @@ def test_kompilacja_kladzie_szkic_marki_w_brands(skarbiec, monkeypatch):
         ix.zamknij()
 
 
-def test_kompilacja_marka_z_agenta_gdy_szkic_jej_nie_ma(skarbiec, monkeypatch):
+def test_kompilacja_marka_z_agenta_gdy_szkic_jej_nie_ma(skarbiec):
     """Szkic z karty albo `wiedza.py zapisz` bez pola `marka`: kompilacja bierze markę agenta z wiedza-agenci.json."""
     root, sk = skarbiec
-    monkeypatch.setattr(k, "ROWNOLEGLE", 1)
     w.zapisz_szkic(sk, "lekcja", "Grupy FB rano", "Posty w grupach rano mają więcej odpowiedzi.", "karta t_5", "jarvo-sklep", [], skad="test")
     model = _model([{"wyniki": [{"decyzja": "nowa", "sciezka": "pojecia/grupy fb rano", "typ": "lekcja", "tytul": "Grupy FB rano",
                                  "streszczenie": "Posty rano mają więcej odpowiedzi", "tresc": "Posty w grupach rano mają więcej odpowiedzi.",
                                  "linki": []}]}])
-    r = k.Kompilacja(sk, model).uruchom()
+    r = k.Kompilacja(sk, model, rownolegle=1).uruchom()
     assert r["notatki"] == ["brands/sklep/grupy fb rano"]
     assert not (sk.root / "pojecia/grupy fb rano.md").exists()
 
 
-def test_orzeczenie_ponad_limit_nie_ginie_po_cichu_a_uchylone_nie_ida_do_kompilacji(skarbiec, caplog):
+def test_orzeczenie_ponad_limit_nie_ginie_po_cichu_a_uchylone_nie_ida_do_kompilacji(skarbiec, capfd):
     """9.12: plik orzeczeń Jarva miał 23 obowiązujące linie przy limicie 20 i trzy korekty właściciela (m.in. „konto
     dla JARO zakładasz od razu”) nie dochodziły do agenta bez żadnego śladu. Limit 60 mieści wszystko, co dziś jest,
     a linia ponad limit jest zgłaszana (`pominiete`, ostrzeżenie w logu). Kompilacja dostaje te same linie co agent:
@@ -404,11 +401,14 @@ def test_orzeczenie_ponad_limit_nie_ginie_po_cichu_a_uchylone_nie_ida_do_kompila
     assert any("Zasada numer 0 " in l for l in linie) and not any("numer 3 " in l for l in linie)
     _, _, pominiete = w.orzeczenia_w_mocy(sk, [("orzeczenia/wszyscy", 20)])
     assert pominiete == {"orzeczenia/wszyscy": 2 + _zasiane(sk)}
-    import logging
-    with caplog.at_level(logging.WARNING):
-        pl.orzeczenia_obowiazujace(sk, [("orzeczenia/wszyscy", 20)])
-    assert "najstarsze nie idą do promptu" in caplog.text
-    do_kompilacji = k.Kompilacja(sk, lambda s, u: "{}").orzeczenia({"agent": ""})
+    capfd.readouterr()
+    pl.orzeczenia_obowiazujace(sk, [("orzeczenia/wszyscy", 20)])
+    assert "najstarsze nie idą do promptu" in capfd.readouterr().err
+    w.zapisz_szkic(sk, "fakt", "Orzeczenia w kompilacji", "Sprawdzenie linii orzeczeń w kompilacji.", "rozmowa", "")
+    prompty = []
+    k.Kompilacja(sk, lambda system, user: prompty.append(user) or '{"wyniki": [{"decyzja": "odrzuc", "powod": "test"}]}',
+                 rownolegle=1).uruchom()
+    do_kompilacji = prompty[0].splitlines()
     assert any("Zasada numer 0 " in l for l in do_kompilacji) and not any("numer 3 " in l for l in do_kompilacji)
     assert not any("jest uchylone" in l for l in do_kompilacji)
 

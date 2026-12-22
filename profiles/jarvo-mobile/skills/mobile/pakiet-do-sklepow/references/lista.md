@@ -1,6 +1,6 @@
 # Lista kontrolna: 44 punkty i kto poprawia
 
-Źródło prawdy to `PUNKTY` w `scripts/sklep_check.py` (dowody, progi, poprawki) i `docs/MOBILE.md` §8 w repo floty.
+Źródło prawdy to `PUNKTY` w `jarvo skrypt sklep_check` (dowody, progi, poprawki) i `docs/MOBILE.md` §8 w repo floty.
 auto = błąd blokuje wysłanie; pół = dowody od skryptu, ocena i potwierdzenie człowieka; ręcznie = konsola sklepu.
 
 ## A. Konto i tożsamość
@@ -65,9 +65,9 @@ auto = błąd blokuje wysłanie; pół = dowody od skryptu, ocena i potwierdzeni
 
 | # | Tryb | Sprawdzenie | Kto poprawia | Podstawa |
 |---|---|---|---|---|
-| 34 | auto | ikona iOS 1024 bez alfy, ikona adaptacyjna Androida, ekran startowy | agent (`aplikacja.py ustaw`) | Expo: ikony |
-| 35 | auto | ikona Google 512×512 ≤ 1 MB, grafika promocyjna 1024×500 bez alfy | agent (`pakiet.py grafiki`) | Google: grafiki |
-| 36 | auto | zrzuty w wymiarach i liczbie sklepów, bez alfy | agent (`pakiet.py zrzuty`) | Apple: zrzuty, Google: grafiki |
+| 34 | auto | ikona iOS 1024 bez alfy, ikona adaptacyjna Androida, ekran startowy | agent (`jarvo skrypt aplikacja ustaw`) | Expo: ikony |
+| 35 | auto | ikona Google 512×512 ≤ 1 MB, grafika promocyjna 1024×500 bez alfy | agent (`jarvo skrypt pakiet grafiki`) | Google: grafiki |
+| 36 | auto | zrzuty w wymiarach i liczbie sklepów, bez alfy | agent (`jarvo skrypt pakiet zrzuty`) | Apple: zrzuty, Google: grafiki |
 | 37 | pół | zrzuty pokazują aplikację w użyciu; na iOS bez „Android” | agent + jarvo-studio | Apple 2.3.3, 2.3.10 |
 | 38 | ręcznie | grafiki zrobione z pomocą AI oznaczone w Play Console | właściciel | Google: treści z AI |
 
@@ -78,7 +78,7 @@ auto = błąd blokuje wysłanie; pół = dowody od skryptu, ocena i potwierdzeni
 | 39 | auto | limity znaków metadanych | jarvo-studio / agent | Apple, Google: metadane |
 | 40 | auto | słowa kluczowe ≤ 100 bajtów, bez nazwy aplikacji, firmy i konkurencji | jarvo-studio / agent | Apple 2.3.7 |
 | 41 | auto | bez zakazanych słów: obce platformy, „#1”, „najlepsza”, „darmowa”, rabaty, emoji, WIELKIE LITERY | jarvo-studio / agent | Apple 2.3.10, Google: metadane |
-| 42 | auto | karta i nazwa w wersji pl-PL | agent (`pakiet.py szkic`) | App Store Connect, Play Console |
+| 42 | auto | karta i nazwa w wersji pl-PL | agent (`jarvo skrypt pakiet szkic`) | App Store Connect, Play Console |
 | 43 | ręcznie | kwestionariusz wieku Apple; IARC, grupa docelowa, reklamy, Data safety w Google | właściciel | Apple, Google: kontrole przed recenzją |
 | 44 | pół | notatki dla recenzenta po angielsku: funkcje, ścieżka testu, konto demo | agent | Apple 2.3.1(a) |
 

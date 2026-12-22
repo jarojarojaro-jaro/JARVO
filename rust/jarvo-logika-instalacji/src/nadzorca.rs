@@ -3118,7 +3118,7 @@ pub trait Sasiedzi: Send + Sync {
     fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn argumenty_korzenia(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<String>, Blad>;
     fn env_podprocesu(&self, u: &Uklad, env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad>;
-    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path, python: &Path) -> Result<(), Blad>;
+    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path) -> Result<(), Blad>;
     fn komputer_dziala(&self, u: &Uklad) -> Result<bool, Blad>;
     fn komputer_do_startu(&self, u: &Uklad, env: &[(String, String)]) -> Result<bool, Blad>;
     fn wektory_zdrowie(&self, app: &Path, stan: &Path) -> Result<bool, Blad>;
@@ -3272,11 +3272,13 @@ pub fn usluga_komputera(
     let Some(app) = app.filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
     };
-    if !crate::wywolania::komputer_usluga_dostepna(app) {
+    let program = app
+        .join("jarvo")
+        .join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX));
+    if !program.is_file() {
         return Ok(None);
     }
-    let python = z.python_jarva(u)?;
-    if let Err(blad) = z.komputer_nakladka_bramki(u, app, &python)
+    if let Err(blad) = z.komputer_nakladka_bramki(u, app)
         && !matches!(
             &blad,
             Blad::System { .. }
@@ -3288,15 +3290,13 @@ pub fn usluga_komputera(
     {
         return Err(blad);
     }
-    let argv = crate::wywolania::komputer_usluga(
-        &python,
-        app,
-        &crate::wywolania::UslugaKomputera {
-            korzen: Some(&u.root),
-            zastap: true,
-            ..Default::default()
-        },
-    );
+    let argv = vec![
+        program.to_string_lossy().into_owned(),
+        "usluga".to_owned(),
+        "--korzen".to_owned(),
+        u.root.to_string_lossy().into_owned(),
+        "--zastap".to_owned(),
+    ];
     let z1 = z.clone();
     let u1 = u.clone();
     let gotowa: FGotowa = Arc::new(move || komputer_gotowy(z1.as_ref(), &u1).map_err(|b| tekst_bledu(&b)));
@@ -6018,7 +6018,7 @@ mod testy {
                 .collect())
         }
 
-        fn komputer_nakladka_bramki(&self, _u: &Uklad, _app: &Path, _python: &Path) -> Result<(), Blad> {
+        fn komputer_nakladka_bramki(&self, _u: &Uklad, _app: &Path) -> Result<(), Blad> {
             Ok(())
         }
 
@@ -6523,7 +6523,11 @@ mod testy {
         assert!(!wek2);
 
         assert!(usluga_komputera(&z, &u, &env, Some(&app)).unwrap().is_none());
-        napisz(&app.join("komputer").join("usluga.py"), "#\n");
+        napisz(
+            &app.join("jarvo")
+                .join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX)),
+            "#\n",
+        );
         let komp = usluga_komputera(&z, &u, &env, Some(&app)).unwrap().unwrap();
         assert_eq!(komp.nazwa, KOMPUTER);
         assert_eq!(komp.limit_stopu, Some(LIMIT_STOPU_KOMPUTERA));

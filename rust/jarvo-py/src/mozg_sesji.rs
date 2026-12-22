@@ -24,7 +24,8 @@ pub const OPIS: &str = "Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/W
 static KONFIG: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 static SKARBIEC_FN: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 
-const ZRODLO_SKARBIEC: &str = "def zrob(lib, pomin, katalog, stan):\n    class SkarbiecSesji(lib.Skarbiec):\n        def pliki_ze_stanem(self):\n            return {r: v for r, v in super().pliki_ze_stanem().items()\n                    if r not in pomin and r.split(\"/\", 1)[0] not in pomin}\n    return SkarbiecSesji(katalog, stan)\n";
+const ZRODLO_SKARBIEC: &str =
+    "def zrob(lib, pomin, katalog, stan):\n    return lib.Skarbiec(katalog, stan, pomin=tuple(pomin))\n";
 
 /// Klasa `Konfig` (dataclass) z polami i domyślnymi jak w Pythonie.
 #[pyclass(module = "jarvo.mozg_sesji", name = "_KonfigRdzen", subclass)]
@@ -422,21 +423,11 @@ impl Wiedza for SilnikPy {
 
     fn wiersz_pliku(&self, ix: &mut Py<PyAny>, sciezka: &str) -> Result<Option<WierszPliku>, BladWywolania> {
         z_py(Python::attach(|py| {
-            let ix_obj = ix.bind(py);
-            let db = ix_obj.getattr("db")?;
-            let param = PyTuple::new(py, [sciezka])?;
-            let kursor = db.call_method1(
-                "execute",
-                (
-                    "SELECT sciezka, tytul, streszczenie, typ, status FROM pliki WHERE sciezka = ?",
-                    param,
-                ),
-            )?;
-            let wiersz = kursor.call_method0("fetchone")?;
-            if wiersz.is_none() {
+            let wynik = ix.bind(py).call_method1("wiersz_pliku", (sciezka,))?;
+            if wynik.is_none() {
                 return Ok(None);
             }
-            let pole = |nazwa: &str| -> PyResult<serde_json::Value> { wartosc_py(&wiersz.get_item(nazwa)?) };
+            let pole = |nazwa: &str| -> PyResult<serde_json::Value> { wartosc_py(&wynik.get_item(nazwa)?) };
             Ok(Some(WierszPliku {
                 sciezka: pole("sciezka")?,
                 tytul: pole("tytul")?,
@@ -449,16 +440,11 @@ impl Wiedza for SilnikPy {
 
     fn streszczenia(&self, ix: &mut Py<PyAny>) -> Result<Vec<(serde_json::Value, serde_json::Value)>, BladWywolania> {
         z_py(Python::attach(|py| {
-            let ix_obj = ix.bind(py);
-            let db = ix_obj.getattr("db")?;
-            let kursor = db.call_method1("execute", ("SELECT sciezka, streszczenie FROM pliki",))?;
+            let wynik = ix.bind(py).call_method0("streszczenia")?;
             let mut out = Vec::new();
-            for r in kursor.try_iter()? {
-                let r = r?;
-                out.push((
-                    wartosc_py(&r.get_item("sciezka")?)?,
-                    wartosc_py(&r.get_item("streszczenie")?)?,
-                ));
+            for para in wynik.try_iter()? {
+                let para = para?;
+                out.push((wartosc_py(&para.get_item(0)?)?, wartosc_py(&para.get_item(1)?)?));
             }
             Ok(out)
         }))
@@ -466,12 +452,8 @@ impl Wiedza for SilnikPy {
 
     fn policz(&self, ix: &mut Py<PyAny>, tabela: &str) -> Result<i64, BladWywolania> {
         z_py(Python::attach(|py| {
-            let ix_obj = ix.bind(py);
-            let db = ix_obj.getattr("db")?;
-            let sql = format!("SELECT count(*) FROM {tabela}");
-            let kursor = db.call_method1("execute", (sql,))?;
-            let wiersz = kursor.call_method0("fetchone")?;
-            wiersz.get_item(0)?.extract::<i64>()
+            let wynik = ix.bind(py).call_method1("policz", (tabela,))?;
+            wynik.extract::<i64>()
         }))
     }
 

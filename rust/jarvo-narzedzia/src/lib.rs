@@ -1,55 +1,23 @@
-//! Narzędzia floty i skrypty.
+//! Narzędzia floty i skrypty (fasada nad grupami skrzyń).
 
-pub mod infra_jarvo_tts_pl;
-pub mod infra_node_floty;
-pub mod manimgx;
-pub mod profiles__sciezki;
-pub mod profiles_aplikacja;
-pub mod profiles_audyt_mobilny;
-pub mod profiles_bramka;
-pub mod profiles_brief_daily;
-pub mod profiles_briefy;
-pub mod profiles_ceidg;
-pub mod profiles_check_media;
-pub mod profiles_eksperyment;
-pub mod profiles_eksport;
-pub mod profiles_fakty;
-pub mod profiles_fleet_report;
-pub mod profiles_indexnow;
-pub mod profiles_ios_ci;
-pub mod profiles_kopalnia;
-pub mod profiles_krs;
-pub mod profiles_lekcje;
-pub mod profiles_liczby;
-pub mod profiles_lista;
-pub mod profiles_lowca_lib;
-pub mod profiles_mobile_lib;
-pub mod profiles_nagraj;
-pub mod profiles_pack;
-pub mod profiles_paczka;
-pub mod profiles_paczki;
-pub mod profiles_pakiet;
-pub mod profiles_patrol;
-pub mod profiles_planer;
-pub mod profiles_prosty;
-pub mod profiles_przetargi;
-pub mod profiles_raport_strona;
-pub mod profiles_review_weekly;
-pub mod profiles_seo_check;
-pub mod profiles_sklep_check;
-pub mod profiles_strona;
-pub mod profiles_swiezosc;
-pub mod profiles_urzadzenie;
-pub mod profiles_utrzymanie;
-pub mod profiles_wgraj;
-pub mod profiles_wydanie;
-pub mod profiles_ze_strony;
-pub mod profiles_zrodlo;
-pub mod scripts_atrapa_modelu;
-pub mod scripts_jarvo_link;
-pub mod scripts_odcisk;
-pub mod scripts_odswiez_prompt;
-pub mod scripts_prune_skills;
-pub mod shared_graf_kodu;
-pub mod sprzatanie_kart;
-pub mod straz_omp;
+pub use jarvo_narzedzia_inne::{
+    infra_jarvo_tts_pl, infra_node_floty, manimgx, scripts_atrapa_modelu, scripts_jarvo_link, scripts_odcisk,
+    scripts_odswiez_prompt, scripts_prune_skills, shared_graf_kodu, sprzatanie_kart, straz_omp,
+};
+pub use jarvo_narzedzia_profili_1::{
+    profiles__sciezki, profiles_briefy, profiles_fleet_report, profiles_kopalnia, profiles_lekcje, profiles_liczby,
+    profiles_lista, profiles_patrol, profiles_prosty, profiles_raport_strona, profiles_swiezosc, profiles_wgraj,
+};
+pub use jarvo_narzedzia_profili_2::{
+    profiles_audyt_mobilny, profiles_mobile_lib, profiles_seo_check, profiles_sklep_check, profiles_strona,
+    profiles_zrodlo,
+};
+pub use jarvo_narzedzia_profili_3::{
+    profiles_aplikacja, profiles_ceidg, profiles_indexnow, profiles_nagraj, profiles_paczki, profiles_pakiet,
+    profiles_urzadzenie, profiles_wydanie, profiles_ze_strony,
+};
+pub use jarvo_narzedzia_profili_4::{
+    profiles_bramka, profiles_brief_daily, profiles_check_media, profiles_eksperyment, profiles_eksport,
+    profiles_fakty, profiles_ios_ci, profiles_krs, profiles_lowca_lib, profiles_pack, profiles_paczka, profiles_planer,
+    profiles_przetargi, profiles_review_weekly, profiles_utrzymanie,
+};

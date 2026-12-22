@@ -69,7 +69,6 @@ const DLUGOSCI_NUMERU: [usize; 7] = [16, 15, 19, 14, 13, 17, 18];
 pub trait Zaleznosci {
     fn env(&self) -> HashMap<String, String>;
     fn katalog_aplikacji(&self, u: &Uklad) -> Result<PathBuf, Blad>;
-    fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn zegar(&self) -> f64;
     fn czekaj(&self, sekundy: f64) -> Result<(), Blad>;
     fn uruchom_w_tle(&self, argv: &[String], env: &[(String, String)], log: &Path) -> Result<i64, Blad>;
@@ -273,9 +272,9 @@ pub fn przegladarka_do_startu(env: &HashMap<String, String>) -> Result<String, S
     }
 }
 
-/// `<program>/bin-floty/jarvo-cua(.cmd)`: bramka komputer/jarvo_cua.py Pythonem Jarva dla Hermesa.
-pub fn nakladka_bramki(u: &Uklad, app: &Path, python: &Path) -> Result<PathBuf, Blad> {
-    let tresc = jarvo_logika_instalacji::wywolania::komputer_bramka_nakladka(python, app, sciezki::WINDOWS);
+/// `<program>/bin-floty/jarvo-cua(.cmd)`: bramka natywnego `jarvo-komputer bramka` dla Hermesa.
+pub fn nakladka_bramki(u: &Uklad, app: &Path) -> Result<PathBuf, Blad> {
+    let tresc = jarvo_logika_instalacji::wywolania::komputer_bramka_nakladka(app, sciezki::WINDOWS);
     if sciezki::WINDOWS {
         let cel = system::pathlib(u.bin_floty().join("jarvo-cua.cmd").as_os_str());
         przenosne::zapisz_atomowo(&cel, tresc.as_bytes(), None, 20)?;
@@ -423,8 +422,7 @@ fn polecenie_on(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
     let ekran = if okno { ekran_zmiany(&env) } else { Vec::new() };
     let k = katalogi(u);
     if let Some(stan) = stan {
-        let python = z.python_jarva(u)?;
-        nakladka_bramki(u, &app, &python)?;
+        nakladka_bramki(u, &app)?;
         let mut zmiany = vec![
             zmiana("wlaczony", Some(Value::Bool(true))),
             zmiana("okno", Some(Value::Bool(okno))),
@@ -459,8 +457,7 @@ fn polecenie_on(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
             return Ok(1);
         }
     };
-    let python = z.python_jarva(u)?;
-    let nakladka = nakladka_bramki(u, &app, &python)?;
+    let nakladka = nakladka_bramki(u, &app)?;
     for katalog in [&k.dane, &k.profil, &k.pobrane, &k.wysylane] {
         fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
     }
@@ -498,7 +495,6 @@ fn polecenie_on(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
         czekaj_na_nadzorce(u, CZAS_STARTU, z)?
     } else {
         let argv = jarvo_logika_instalacji::wywolania::komputer_usluga(
-            &python,
             &app,
             &jarvo_logika_instalacji::wywolania::UslugaKomputera {
                 korzen: Some(&u.root),

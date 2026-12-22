@@ -18,8 +18,8 @@ metadata:
 
 Schemat, który wygląda jak obrazek, a jest filmem: układ stoi, a system „działa”. Kropki płyną po strzałkach, kroki
 podświetlają się po kolei, log się przewija, liczniki rosną. Każda klatka to cały, czytelny schemat. Silnik strony
-to skill zewnętrzny `live-panel` (szablon, schemat pliku, gramatyka ruchu); `zywy_schemat.py` dokłada formaty platform,
-motywy Jarva, polskie kroje i kontrolę, a `html_wideo.py` (preset `livepanel`) robi klatki, pomiar i film.
+to skill zewnętrzny `live-panel` (szablon, schemat pliku, gramatyka ruchu); `jarvo skrypt zywy_schemat` dokłada formaty platform,
+motywy Jarva, polskie kroje i kontrolę, a `jarvo skrypt html_wideo` (preset `livepanel`) robi klatki, pomiar i film.
 
 ## Kiedy
 - Post na X, Instagram, LinkedIn: „jak działa nasza flota / usługa”, przepływ zlecenia u klienta, architektura systemu,
@@ -35,22 +35,22 @@ motywy Jarva, polskie kroje i kontrolę, a `html_wideo.py` (preset `livepanel`) 
 2. **Config JSON.** Start: `references/flota-jarva.json` (motyw jasny, Instagram 4:5, jedna maszyna `cycle` z 8 krokami
    po 3,5 s, która steruje obwódkami, strzałkami i listą) albo konfiguracje z `"$HERMES_HOME/skills/video/live-panel/examples/"`.
    Pola: `live-panel/references/config-schema.md`. **Przed wyborem maszyn przeczytaj `live-panel/references/motion-grammar.md`.**
-   Format `canvas.preset` (`@@PY@@ "$HERMES_HOME/scripts/zywy_schemat.py" formaty`): `x`, `ig`, `pion`, `kwadrat`, `poziom`.
+   Format `canvas.preset` (`jarvo skrypt zywy_schemat formaty`): `x`, `ig`, `pion`, `kwadrat`, `poziom`.
    Motyw `theme.preset`: `jarvo-jasny`, `jarvo-ciemny` albo marka klienta (`colors` z przewodnika marki, krój z zestawu Jarva).
    Pozycje są w pikselach płótna: inny format to osobny config. Współrzędne licz skryptem (pętla po ramkach), nie
    wpisuj ręcznie. Tekst w bezpiecznych marginesach: 6% boków, 8% góry i dołu (pion: strefy UI platformy).
-3. **Strona:** `@@PY@@ "$HERMES_HOME/scripts/zywy_schemat.py" strona schemat.json -o out/wideo/<projekt>/schemat.html`
+3. **Strona:** `jarvo skrypt zywy_schemat strona schemat.json -o out/wideo/<projekt>/schemat.html`
    (uwagi `!` o braku źródeł i krojach spoza zestawu poprawiasz od razu). Strona działa offline w każdej przeglądarce, w pętli.
 4. **Kontrola** (wszystko na tej samej stronie, `P=out/wideo/<projekt>`):
-   - `zywy_schemat.py sprawdz $P/schemat.html`: kod 0 (tekst w ramkach, ramki nie nachodzą na siebie, brak błędów strony);
-   - `html_wideo.py klatki $P/schemat.html --preset livepanel --czasy <po jednej chwili na krok> --out $P/klatki
+   - `jarvo skrypt zywy_schemat sprawdz $P/schemat.html`: kod 0 (tekst w ramkach, ramki nie nachodzą na siebie, brak błędów strony);
+   - `jarvo skrypt html_wideo klatki $P/schemat.html --preset livepanel --czasy <po jednej chwili na krok> --out $P/klatki
      --arkusz $P/klatki/arkusz.jpg` i `vision_analyze`: czy da się przeczytać na telefonie i czy podświetlona ramka,
      strzałka i wiersz listy mówią to samo;
-   - **na końcu** `html_wideo.py pomiar $P/schemat.html --preset livepanel --dlugosc <canvas.duration>`: 0 błędów
+   - **na końcu** `jarvo skrypt html_wideo pomiar $P/schemat.html --preset livepanel --dlugosc <canvas.duration>`: 0 błędów
      (kontrast WCAG, marginesy, kroje zastępcze). Pomiar ma odcisk plików z katalogu strony: plik dopisany tam później
      (np. arkusz obok strony) go unieważnia i `film` ostrzega „zmierz ponownie”; klatki i arkusz trzymaj w `$P/klatki/`.
-5. **Film:** `zywy_schemat.py film schemat.html -o out/wideo/<projekt>/schemat.mp4`: około 2 min na 28 s w 4:5,
-   z cichą ścieżką AAC (komunikatory nie zamieniają go w GIF). Muzyka: `--bez-audio`, potem `film.py`.
+5. **Film:** `jarvo skrypt zywy_schemat film schemat.html -o out/wideo/<projekt>/schemat.mp4`: około 2 min na 28 s w 4:5,
+   z cichą ścieżką AAC (komunikatory nie zamieniają go w GIF). Muzyka: `--bez-audio`, potem `jarvo skrypt film`.
 6. **Oddanie:** MP4, strona HTML (na stronę firmy osadza `jarvo-web`), `RAPORT.md` ze źródłami liczb, formatem,
    motywem i wynikami kontroli; post i opis przygotowuje `jarvo-studio`.
 

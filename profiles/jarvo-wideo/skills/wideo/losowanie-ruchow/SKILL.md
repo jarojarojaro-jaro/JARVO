@@ -17,7 +17,7 @@ metadata:
 # Losowanie ruchów
 
 Sam z siebie sięgam po pierwszy znany ruch: ten sam fade-up, ten sam najazd, ta sama plansza końcowa. Każdy film
-wygląda wtedy tak samo. Dlatego **najpierw losuję, potem projektuję**: `ruchy.py` bierze z biblioteki 273 technik
+wygląda wtedy tak samo. Dlatego **najpierw losuję, potem projektuję**: `jarvo skrypt ruchy` bierze z biblioteki 273 technik
 (14 kategorii: otwarcia, przejścia, kamera, typografia, choreografia UI, dane, demo produktu, logo i plansza,
 kolor i światło, faktura, kompozycja, tempo, mikrointerakcje, głębia 3D) z wagami pod rodzaj filmu i energię,
 i wypisuje przepis każdego ruchu. Biblioteka to cinetic (MIT, Leonxlnx), przepisy przeniesione na nasz kontrakt HTML.
@@ -35,12 +35,11 @@ i wypisuje przepis każdego ruchu. Biblioteka to cinetic (MIT, Leonxlnx), przepi
 
 ## Kroki
 ```bash
-R="$HERMES_HOME/scripts/ruchy.py"
-@@PY@@ "$R" losuj --rodzaj promo --sekundy 30 --json out/wideo/src/ruchy.json   # plan na film
-@@PY@@ "$R" losuj --rodzaj pion --energia spokojna                               # spokojnie (bez uderzeń i śmignięć)
-@@PY@@ "$R" losuj --kategoria przejscie --ile 2 --rodzaj promo --bez tr-shape-match-cut  # ponowne losowanie
-@@PY@@ "$R" karta cam-living-hold                                                # jedna technika w całości
-@@PY@@ "$R" lista --kategoria dane --rodzaj funkcja                              # przegląd po losowaniu
+jarvo skrypt ruchy losuj --rodzaj promo --sekundy 30 --json out/wideo/src/ruchy.json   # plan na film
+jarvo skrypt ruchy losuj --rodzaj pion --energia spokojna                               # spokojnie (bez uderzeń i śmignięć)
+jarvo skrypt ruchy losuj --kategoria przejscie --ile 2 --rodzaj promo --bez tr-shape-match-cut  # ponowne losowanie
+jarvo skrypt ruchy karta cam-living-hold                                                # jedna technika w całości
+jarvo skrypt ruchy lista --kategoria dane --rodzaj funkcja                              # przegląd po losowaniu
 ```
 1. **Rodzaj**: `promo` (premiera, reklama), `funkcja` (jedna funkcja produktu), `aplikacja` (przejście przez
    aplikację), `logo` (logo-intro, sting), `petla` (pętla, tło), `pion` (rolka 9:16). Explainer, dane, typografia

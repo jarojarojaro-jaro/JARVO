@@ -3,7 +3,7 @@
 <!-- reviewed: 2026-09-26. Wartości zalecane do produkcji. Limity platform zmieniają się:
      przy rozbieżności z dokumentacją platformy aktualizuj ten plik w repo (profiles/jarvo-studio/…). -->
 
-Klucze `spec` w pierwszej kolumnie są używane przez `check_media.py`.
+Klucze `spec` w pierwszej kolumnie są używane przez `jarvo skrypt check_media`.
 
 | spec | Platforma / typ | Wymiary (px) | Proporcje | Długość wideo | Uwagi |
 |---|---|---|---|---|---|

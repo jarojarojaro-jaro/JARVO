@@ -18,7 +18,7 @@ Lekcja, kodowanie na żywo, instrukcja programu: ekran jest bohaterem, a kamera 
 - Przyspieszenie zaczyna się, gdy mówca skończył mówić, i kończy tuż przed wynikiem albo następnym słowem, więc sam wynik gra w normalnym tempie.
 - Mowy nigdy nie przyspieszasz: słowa w środku czekania grają 1×, a przyspieszone są odcinki po obu ich stronach.
 - Dźwięk przyspieszonego odcinka jest wyciszony, bo szybki stukot klawiatury i szum wentylatora tylko przeszkadzają.
-- W projekcie edytora: `projekt.py wytnij <film> --od <oś A> --do <oś B>`, potem `projekt.py dodaj-klip <film> <nagranie> --od <źródło A> --do <źródło B> --tempo 4 --pozycja <N> --powod "przyspieszone czekanie"` i `projekt.py dzwiek <film> <id> --wycisz`.
+- W projekcie edytora: `jarvo skrypt projekt wytnij <film> --od <oś A> --do <oś B>`, potem `jarvo skrypt projekt dodaj-klip <film> <nagranie> --od <źródło A> --do <źródło B> --tempo 4 --pozycja <N> --powod "przyspieszone czekanie"` i `jarvo skrypt projekt dzwiek <film> <id> --wycisz`.
 - Edytor przyspiesza najwyżej 4×, więc czekanie dłuższe niż 16 s skracasz cięciem w środku do ostatnich 8…20 s przed wynikiem, a resztę przyspieszasz.
 - Każde przyspieszone czekanie to jedna zmiana z jednym powodem.
 
@@ -33,9 +33,9 @@ Lekcja, kodowanie na żywo, instrukcja programu: ekran jest bohaterem, a kamera 
 - Jump cut na ekranie nie wymaga nowego kadru.
 - Szerzej tylko wtedy, gdy widz musi zobaczyć dwie rzeczy naraz, na przykład polecenie i jego wynik.
 - Kadr zawsze wypełnia film, bez pustego tła obok.
-- W projekcie edytora kadr zmienia się na cięciu: `projekt.py tnij <film> <id> --w <chwila zmiany>`, potem `projekt.py kadr <film> <id> --wypelnij --fx <środek x> --fy <środek y> --zoom <1…3> --powod "kadr na …"`.
+- W projekcie edytora kadr zmienia się na cięciu: `jarvo skrypt projekt tnij <film> <id> --w <chwila zmiany>`, potem `jarvo skrypt projekt kadr <film> <id> --wypelnij --fx <środek x> --fy <środek y> --zoom <1…3> --powod "kadr na …"`.
 - Płynny najazd na fragment tego samego ekranu robisz w ujęciu z kodu (`wzory-ruchu.md`, „Zoom na ekran”), bo kadr klipu w edytorze jest stały.
-- Środek kadru i powiększenie mierzysz na klatce (`kadry.py arkusz`, `vision_analyze`): `fx`, `fy` to środek panelu, a powiększenie to szerokość kadru przez szerokość panelu.
+- Środek kadru i powiększenie mierzysz na klatce (`jarvo skrypt kadry arkusz`, `vision_analyze`): `fx`, `fy` to środek panelu, a powiększenie to szerokość kadru przez szerokość panelu.
 
 ## Kamera mówcy
 - Kamera nagrana w rogu ekranu zostaje w jednym rogu i w jednym rozmiarze, a kadr ekranu omija ją tak, żeby nie zasłaniała kodu, przycisków ani wyniku.
@@ -44,16 +44,16 @@ Lekcja, kodowanie na żywo, instrukcja programu: ekran jest bohaterem, a kamera 
 - Przełączeń między ekranem a kamerą jest mało, każda strona trzyma dłuższy odcinek, a kilka klatek kamery między dwoma odcinkami ekranu wygląda jak błąd.
 
 ## Podpisy kroków
-- Krótki tytuł kroku przy nowym dużym kroku, skrót klawiszowy, gdy mówca go wymienia, i podświetlenie małej kontrolki: `projekt.py dodaj-tekst <film> "Krok 2: klucz API" --start S --koniec S+2.5 --styl box`.
+- Krótki tytuł kroku przy nowym dużym kroku, skrót klawiszowy, gdy mówca go wymienia, i podświetlenie małej kontrolki: `jarvo skrypt projekt dodaj-tekst <film> "Krok 2: klucz API" --start S --koniec S+2.5 --styl box`.
 - Grafika nigdy nie zasłania tekstu, kodu ani menu, które widz ma przeczytać.
 - Przebitka tylko przy schemacie, porównaniu przed i po albo zewnętrznym materiale, którego nie ma na ekranie.
 
 ## Dźwięk, przejścia, kolor
-- `montaz.py glos` usuwa szum wentylatora i stukot klawiatury, a głos zostaje wyraźny bez syczenia i bez „wodnistego” przetworzenia.
+- `jarvo skrypt montaz glos` usuwa szum wentylatora i stukot klawiatury, a głos zostaje wyraźny bez syczenia i bez „wodnistego” przetworzenia.
 - Muzyka, jeśli jest, leży cicho pod mową i nie konkuruje z technicznym tekstem.
 - W kroku zwykłe cięcia, a przejście albo plansza rozdziału tylko między dużymi częściami.
 - Czyste nagranie ekranu zostaje bez korekcji koloru, żeby kolory interfejsu były prawdziwe, a `kolor` dostaje tylko kamera.
-- Napisy omijają dolny terminal, pasek stanu i aktywne kontrolki (`napisy.py --pozycja gora`, gdy dół jest zajęty).
+- Napisy omijają dolny terminal, pasek stanu i aktywne kontrolki (`jarvo skrypt napisy --pozycja gora`, gdy dół jest zajęty).
 
 ## Przed oddaniem
 - Mowa, kursor, zmiany interfejsu i mowa na kamerze są zgrane na całym filmie.

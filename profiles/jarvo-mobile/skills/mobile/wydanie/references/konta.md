@@ -1,6 +1,6 @@
 # Konta właściciela: przygotowanie raz
 
-Agent tego nie robi i nie zna haseł: daje właścicielowi tę listę i sprawdza efekt (`wydanie.py plan`).
+Agent tego nie robi i nie zna haseł: daje właścicielowi tę listę i sprawdza efekt (`jarvo skrypt wydanie plan`).
 
 | Krok | Gdzie | Koszt | Uwagi |
 |---|---|---|---|
@@ -13,7 +13,7 @@ Agent tego nie robi i nie zna haseł: daje właścicielowi tę listę i sprawdza
 | Aplikacja w Play Console | Play Console → Utwórz aplikację | — | nazwa, język polski, aplikacja / gra, bezpłatna |
 | Konto usługi Google | Google Cloud → Konta usług → klucz JSON; Play Console → Użytkownicy i uprawnienia | — | dostęp tylko do tej aplikacji (wersje, karta); JSON właściciel wgrywa w `eas credentials` |
 | Pierwszy AAB | Play Console → Testy wewnętrzne | — | **ręcznie** (Google przyjmuje wersje przez API dopiero po pierwszej); plik z `out/build/` |
-| Organizacja Expo | expo.dev → organizacja → Settings → Robot users | 0 zł (darmowe buildy w limicie) | token robota (rola Developer) → `EXPO_TOKEN` w `.env` profilu; projekt zakłada `aplikacja.py expo-go` |
+| Organizacja Expo | expo.dev → organizacja → Settings → Robot users | 0 zł (darmowe buildy w limicie) | token robota (rola Developer) → `EXPO_TOKEN` w `.env` profilu; projekt zakłada `jarvo skrypt aplikacja expo-go` |
 | Konto demo | backend aplikacji | — | bez SMS i 2FA, z przykładowymi danymi; login w `store.config.json`, hasło jako `JARVO_DEMO_HASLO` w `.env` profilu |
 
 Koszty i wymogi sprawdzone 2026-10-01 (MOBILE.md §7, §17); przed pierwszym wydaniem sprawdź je jeszcze raz.

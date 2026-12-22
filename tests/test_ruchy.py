@@ -125,7 +125,7 @@ def test_skill_przypiety_w_rodzajach_i_module_serwowanym():
     s = (SKILL / "SKILL.md").read_text(encoding="utf-8")
     meta = yaml.safe_load(s.split("---")[1])
     assert meta["name"] == "losowanie-ruchow" and len(meta["description"]) <= 60
-    assert "ruchy.py losuj" in (REPO / "profiles/jarvo-wideo/skills/wideo/rodzaje-filmu/SKILL.md").read_text(encoding="utf-8")
+    assert "jarvo skrypt ruchy losuj" in (REPO / "profiles/jarvo-wideo/skills/wideo/rodzaje-filmu/SKILL.md").read_text(encoding="utf-8")
     przepisy = (SKILL / "references/przepisy.md").read_text(encoding="utf-8")
     eksport = set(__import__("re").findall(r"export (?:const|function) (\w+)", TOKENY.read_text(encoding="utf-8")))
     for nazwa in ("E", "SPR", "f", "prog", "tw", "lmix", "spr", "hitPulse", "mixColor", "inertia", "blurIn", "stagger"):

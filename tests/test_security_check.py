@@ -14,6 +14,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "profiles" / "jarvo-web" / "scripts"))
 import security_check as sc  # noqa: E402
 
+from skrypty_cli import skrypt  # noqa: E402
+
 KLUCZ = "sk_live_" + "Q7w" * 8                     # sklejony, żeby skanery repo nie widziały klucza w pliku
 
 
@@ -100,13 +102,13 @@ def czyste_listy():
     sc.SPRAWDZONE.clear()
 
 
-def test_atak_finds_holes_in_vulnerable_app(capsys):
+def test_atak_finds_holes_in_vulnerable_app():
     srv, base = aplikacja(dziurawa=True)
     try:
-        assert sc.main(["atak", base, *ARGS, "--json"]) == 1
+        txt = skrypt("security_check", "atak", base, *ARGS, "--json", kod=1)
     finally:
         srv.shutdown()
-    out = json.loads(capsys.readouterr().out)
+    out = json.loads(txt)
     co = " | ".join(x["co"] for x in out["ustalenia"])
     assert "/api/admin odpowiada bez logowania" in co
     assert "konto B czyta zasób konta A" in co and "dostępny bez logowania" in co
@@ -117,13 +119,13 @@ def test_atak_finds_holes_in_vulnerable_app(capsys):
     assert any("/panel" in x and "SPA" in x for x in out["nie_ocenione"])      # widok SPA to nie dziura
 
 
-def test_atak_passes_correct_app(capsys):
+def test_atak_passes_correct_app():
     srv, base = aplikacja(dziurawa=False)
     try:
-        assert sc.main(["atak", base, *ARGS, "--json"]) == 0
+        txt = skrypt("security_check", "atak", base, *ARGS, "--json", kod=0)
     finally:
         srv.shutdown()
-    out = json.loads(capsys.readouterr().out)
+    out = json.loads(txt)
     assert out["ustalenia"] == []
     ok = " | ".join(out["sprawdzone"])
     assert "/api/admin bez sesji: 401" in ok and "sesją konta B: 404" in ok and "limit prób działa (429" in ok
@@ -132,17 +134,16 @@ def test_atak_passes_correct_app(capsys):
 
 
 def test_atak_needs_owner_consent_outside_preview():
-    assert sc.main(["atak", "https://sklep-klienta.pl", "--chronione", "/admin"]) == 2
+    skrypt("security_check", "atak", "https://sklep-klienta.pl", "--chronione", "/admin", kod=2)
     assert sc.lokalny("http://localhost:4321") and sc.lokalny("http://192.168.1.10") and not sc.lokalny("https://jarvo.pl")
 
 
-def test_url_finds_server_keys_in_page_js(capsys):
+def test_url_finds_server_keys_in_page_js():
     srv, base = aplikacja(dziurawa=True)
     try:
-        sc.main(["url", base, "--json"])
+        txt = skrypt("security_check", "url", base, "--json", kod=1)
     finally:
         srv.shutdown()
-    txt = capsys.readouterr().out
     wyn = [x for x in json.loads(txt)["ustalenia"] if "JS wysyłanym do przeglądarki" in x["co"]]
     assert {x["co"].split(" w JS")[0] for x in wyn} == {"klucz Stripe (live)", "klucz Supabase service_role / JWT"}
     assert all(x["gdzie"].endswith("/assets/app.js") for x in wyn)
@@ -153,10 +154,10 @@ def test_url_finds_server_keys_in_page_js(capsys):
     assert zmapy["waga"] == "KRYTYCZNE" and zmapy["gdzie"].endswith("/assets/app.js.map → src/lib/platnosci.ts")
     srv, base = aplikacja(dziurawa=False)
     try:
-        sc.main(["url", base, "--json"])
+        txt = skrypt("security_check", "url", base, "--json", kod=1)
     finally:
         srv.shutdown()
-    czyste = json.loads(capsys.readouterr().out)["ustalenia"]
+    czyste = json.loads(txt)["ustalenia"]
     assert not [x for x in czyste if "JS" in x["co"] or "map" in x["co"]]     # klucz anon jest publiczny; bez odnośnika .map nie zgadujemy
 
 
@@ -194,44 +195,45 @@ def licznik(skryptow: int = 30):
     return srv, f"http://127.0.0.1:{srv.server_address[1]}", zadania
 
 
-def test_traffic_per_domain_is_capped(capsys, monkeypatch):
+def test_traffic_per_domain_is_capped():
     """SEOHost 18.11: ~55 żądań na domenę zablokowało IP. `naglowki` = 1 żądanie, `url` mieści się w limicie razem
     z przekierowaniami, bez sond wycieków i zdjęć; pełny skan tylko na podglądzie z --zgoda-wlasciciela."""
     srv, base, zadania = licznik()
     try:
-        sc.main(["naglowki", base + "/", "--json"])
+        txt = skrypt("security_check", "naglowki", base + "/", "--json", kod=1)
         assert [(m, p) for m, p, *_ in zadania] == [("HEAD", "/")]
-        assert any("CORS wpuszcza dowolną domenę" in x["co"] for x in json.loads(capsys.readouterr().out)["ustalenia"])
+        assert any("CORS wpuszcza dowolną domenę" in x["co"] for x in json.loads(txt)["ustalenia"])
         zadania.clear()
-        sc.main(["naglowki", base + "/r1", "--json"])                       # przekierowania nie śledzi
+        txt = skrypt("security_check", "naglowki", base + "/r1", "--json")  # przekierowania nie śledzi
         assert [p for _, p, *_ in zadania] == ["/r1"]
-        assert any("301 → /r2" in x for x in json.loads(capsys.readouterr().out)["nie_ocenione"])
+        assert any("301 → /r2" in x for x in json.loads(txt)["nie_ocenione"])
 
         zadania.clear()
-        sc.UWAGI.clear()
-        sc.main(["url", base + "/r1", "--json"])
+        txt = skrypt("security_check", "url", base + "/r1", "--json", kod=1)
         sciezki = [p for _, p, *_ in zadania]
         assert len(zadania) == sc.LIMIT_ZADAN and sciezki[:3] == ["/r1", "/r2", "/"]   # każde przekierowanie się liczy
         assert sciezki.count("/") == 1 and zadania[2][3] == sc.OBCY_ORIGIN    # CORS w tym samym żądaniu HTML
         assert not [p for p in sciezki if not p.endswith(".js") and p not in ("/r1", "/r2", "/")]  # bez wycieków, zdjęć, .map
         assert {ua for _, _, ua, _ in zadania} == {sc.UA}                     # jawny User-Agent (decyzja 18.11)
-        uwagi = " | ".join(json.loads(capsys.readouterr().out)["nie_ocenione"])
+        uwagi = " | ".join(json.loads(txt)["nie_ocenione"])
         assert f"limit {sc.LIMIT_ZADAN} żądań do 127.0.0.1 wyczerpany" in uwagi and "--zgoda-wlasciciela" in uwagi
 
         zadania.clear()
-        sc.main(["url", base, "--zgoda-wlasciciela", "--json"])              # nasz podgląd: pełny skan
+        skrypt("security_check", "url", base, "--zgoda-wlasciciela", "--json", kod=1)   # nasz podgląd: pełny skan
         sciezki = [p for _, p, *_ in zadania]
         assert len(zadania) <= sc.LIMIT_PODGLAD and "/.env" in sciezki and "/img/a.jpg" in sciezki and "/s0.js.map" in sciezki
-        capsys.readouterr()
 
         zadania.clear()
-        monkeypatch.setattr(sc, "LIMIT_ZADAN", 3)
-        start = time.monotonic()
-        sc.main(["url", base + "/r1", "--odstep", "0.15", "--json"])
-        assert len(zadania) == 3 and time.monotonic() - start >= 0.29         # odstęp między żądaniami do hosta
+        srv2, base2, zadania2 = licznik(skryptow=0)
+        try:
+            start = time.monotonic()
+            skrypt("security_check", "url", base2 + "/r1", "--odstep", "0.15", "--json", kod=1)
+            assert len(zadania2) == 3 and time.monotonic() - start >= 0.29     # odstęp między żądaniami do hosta
+        finally:
+            srv2.shutdown()
     finally:
         srv.shutdown()
-    assert sc.main(["url", "https://jarvo.pl", "--zgoda-wlasciciela"]) == 2  # sondy poza podglądem: odmowa bez żądania
+    skrypt("security_check", "url", "https://jarvo.pl", "--zgoda-wlasciciela", kod=2)  # sondy poza podglądem: odmowa bez żądania
 
 
 def test_source_maps_inline_and_without_code(monkeypatch):

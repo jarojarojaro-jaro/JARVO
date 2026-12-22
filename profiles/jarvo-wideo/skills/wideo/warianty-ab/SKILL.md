@@ -16,7 +16,7 @@ metadata:
 
 # Warianty do testów A/B
 
-Jeden plan, kilka wersji różniących się **jedną** zmienną, żeby wynik testu coś mówił. `film.py` renderuje warianty
+Jeden plan, kilka wersji różniących się **jedną** zmienną, żeby wynik testu coś mówił. `jarvo skrypt film` renderuje warianty
 z pola `warianty` planu; ujęcia i lektor wspólnych scen idą z cache, więc każdy kolejny wariant kosztuje sekundy.
 
 ## Kiedy użyć
@@ -41,7 +41,7 @@ z pola `warianty` planu; ujęcia i lektor wspólnych scen idą z cache, więc ka
    to inna **taktyka** ze skilla `hooki` (nie pięć pytań), trzy warstwy wypisane, a rozbieg (sceny 2+) wspólny;
    zmieniony rozbieg psuje werdykt „hook przegrał”.
 2. Warianty w planie (`nazwa`: A = bazowy, potem B, C…); maks. 4 naraz; różnica w jednej zmiennej na wariant.
-3. `@@PY@@ "$HERMES_HOME/scripts/film.py" render out/wideo/src/plan.json --wszystkie` (szkic: `--szkic`).
+3. `jarvo skrypt film render out/wideo/src/plan.json --wszystkie` (szkic: `--szkic`).
 4. `kontrola-wideo` dla każdego wariantu; odpada wariant z błędem technicznym, nie „gorszy w moim guście”.
 5. Tabela w RAPORT.md: wariant, zmienna, hipoteza, plik, długość, wynik kontroli, rekomendacja kolejności testu.
    Wyniki testu (zatrzymanie, CTR) zbiera użytkownik po publikacji; propozycja, co mierzyć: 3-sekundowe wyświetlenia
@@ -52,5 +52,5 @@ z pola `warianty` planu; ujęcia i lektor wspólnych scen idą z cache, więc ka
 
 ## Definition of Done
 - [ ] każdy wariant różni się jedną nazwaną zmienną i ma hipotezę; warianty hooka to różne taktyki,
-- [ ] wszystkie warianty przechodzą `qa_wideo.py`; wspólne sceny identyczne,
+- [ ] wszystkie warianty przechodzą `jarvo skrypt qa_wideo`; wspólne sceny identyczne,
 - [ ] tabela wariantów z rekomendacją w RAPORT.md; nic nie opublikowane.

@@ -1,0 +1,764 @@
+{
+ "skrypt": true,
+ "prog": "ciecie.py",
+ "opis": "Cięcie nagrania mowy jako lista decyzji (edl.json): cisza, duble, wtrącenia, edycja przez tekst, złożenie, kontrola.\n\n    ciecie.py plan nagranie.mp4 -o edl.json [--cisza 0.5] [--wypelniacze] [--bez-dubli] [--slowa s.json]\n    ciecie.py tekst edl.json [-o tekst.txt]                  # transkrypt z numerami słów i zaznaczonymi wycięciami\n    ciecie.py usun edl.json --slowa 120-134[,140-141] [--powod \"...\"]\n    ciecie.py przywroc edl.json (--slowa 120-125 | --decyzja 2,5)\n    ciecie.py zloz edl.json -o film.mp4                     # film + film.slowa.json + film.mowa.json (czasy osi)\n    ciecie.py projekt edl.json [--film film.mp4] [--format 9:16 [--x 0.45 | --rozmyte]] [--napisy] [--platforma reels]\n    ciecie.py sprawdz edl.json [--film film.mp4] [--kontrola kontrola.json]   # cięcia: słowo, pyk, obraz, dryf\n\nplan: słowa z czasem z <nagranie>.mowa.json, tego samego pliku co zakładka „Mowa” edytora HQ (Parakeet przez\nklipy.analiza_mowy, w polskiej mowie z czasami z wyrównania CTC `jarvo-stt --wyrownaj`, albo --slowa), z granicami\ndociągniętymi do ciszy w dźwięku; plan i krawędzie liczy edytor.py\n(plan_decyzji, wspólny z edytorem): cisza dłuższa niż --cisza, dubel (powtórzony początek frazy, zostaje ostatnie\npodejście), wtrącenia „yyy” z --wypelniacze. Każda krawędź leży między słowami z zapasem 30…200 ms od zostającego\nsłowa, dobranym z przerwy do sąsiada; przerwa krótsza niż 60 ms daje krawędź na jej środku i uwagę „ciasno”. Każda\ndecyzja ma id, rodzaj, słowa, czasy, tekst i powód.\nprojekt: klipy z segmentów i decyzje w `ciecia_tekstu`, więc w edytorze HQ widać te same wycięcia w tekście;\n--format 9:16 daje kadr 1080×1920 (klipy przycięte z punktem --x albo --rozmyte), --napisy dodaje napisy karaoke ze\nsłów `zloz` (<film>.slowa.json z poprawioną pisownią), w pionie nad strefą interfejsu (wideo_lib.napisy_w_pionie).\nzloz: granice każdego kawałka na siatce klatek nagrania, więc obraz i dźwięk kawałka mają tę samą długość i nic się\nnie rozjeżdża; wyciszenie 30 ms na każdej krawędzi dźwięku; wypisuje `ciecia` (chwile cięć w gotowym pliku) i\nzapisuje słowa w czasie gotowego filmu (napisy) liczone z tych samych granic.\nsprawdz: kod 1, gdy jest cięcie w słowie, pyk albo dryf dźwięku ponad pół klatki (korelacja dźwięku każdego kawałka\nfilmu ze źródłem); jump cut (ten sam kadr po obu stronach) to uwaga do przykrycia.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "plan",
+       "aliasy": [],
+       "pomoc": "lista decyzji cięcia z transkrypcji słowo po słowie",
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py plan",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "plik",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "edl.json",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--slowa"
+            ],
+            "dest": "slowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "gotowe słowa z czasem (JSON) zamiast transkrypcji",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--cisza"
+            ],
+            "dest": "cisza",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wycinaj ciszę dłuższą niż tyle s",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 0.5
+           },
+           {
+            "flagi": [
+             "--wypelniacze"
+            ],
+            "dest": "wypelniacze",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "wycinaj „yyy”, „eee”, „mmm”",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--bez-dubli"
+            ],
+            "dest": "bez_dubli",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nie szukaj dubli",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--od-nowa"
+            ],
+            "dest": "od_nowa",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "transkrypcja od nowa (bez <nagranie>.mowa.json)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "tekst",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py tekst",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "usun",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py usun",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--slowa"
+            ],
+            "dest": "slowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "numery słów z `tekst`, np. 120-134,140",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--powod"
+            ],
+            "dest": "powod",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": ""
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "przywroc",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py przywroc",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": true,
+          "flagi": [
+           "--slowa",
+           "--decyzja"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--slowa"
+            ],
+            "dest": "slowa",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--decyzja"
+            ],
+            "dest": "decyzja",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "id decyzji, np. 2,5",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "zloz",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py zloz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "projekt",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py projekt",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [
+         {
+          "wymagane": false,
+          "flagi": [
+           "--x",
+           "--rozmyte"
+          ]
+         }
+        ],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--film"
+            ],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "film, obok którego leży projekt (domyślnie wynik `zloz`)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--nadpisz"
+            ],
+            "dest": "nadpisz",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "nadpisz projekt, który nie powstał z edl",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "orig",
+             "9:16"
+            ],
+            "wymagane": false,
+            "pomoc": "kadr projektu (9:16: 1080×1920)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "orig"
+           },
+           {
+            "flagi": [
+             "--x"
+            ],
+            "dest": "x",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "9:16: środek twarzy 0–1 (klipy przycięte, jak montaz.py kadr --x)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rozmyte"
+            ],
+            "dest": "rozmyte",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "9:16: całe ujęcie na rozmytym tle (ekran, dwie osoby)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           },
+           {
+            "flagi": [
+             "--napisy"
+            ],
+            "dest": "napisy",
+            "nargs": "?",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "napisy karaoke ze słów filmu (domyślnie <wynik zloz>.slowa.json z poprawioną pisownią)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--platforma"
+            ],
+            "dest": "platforma",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "fb-reel",
+             "ig-reel",
+             "ig-story",
+             "reels",
+             "shorts",
+             "tiktok",
+             "yt-short",
+             "yt-shorts"
+            ],
+            "wymagane": false,
+            "pomoc": "napisy nad strefą tej platformy (domyślnie nad najciaśniejszą)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": null,
+       "parser": {
+        "skrypt": true,
+        "prog": "ciecie.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "edl",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--film"
+            ],
+            "dest": "film",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kontrola"
+            ],
+            "dest": "kontrola",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "dopisz wynik do pliku kontroli (kontrola.json obok filmu) pod kluczem `ciecie`",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

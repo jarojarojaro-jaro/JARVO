@@ -5,11 +5,11 @@ na takt. Poznasz go po kremowym papierze, farbie lekko rozjechanej z płyt i po 
 Wzór: okładka `$MGSTYLES/videos/09-bauhaus.jpg`, kod `$MGSTYLES/demos/09-bauhaus/` (MIT), ocena jury 7,71;
 1920×1080, 30 kl./s, 10 s. Klatki wzoru (6,5 s = kaskada, 7,0 s = kulminacja; ok. 1,4 s na klatkę na CPU):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/09-bauhaus/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/09-bauhaus/index.html" --preset mg \
   --query mb=1 --czasy 1,3.6,6.5,7,9.6 --arkusz out/wideo/wzor-09-bauhaus.jpg
 ```
 `mb=1`: strona wie, że klatka to jedna próbka (shader kaskady rozkłada swoje 6 próbek na całą migawkę, jak w ich
-filmie). `--mb 1` to flaga ich harnessu (`harness/render.mjs`, domyślnie 8 próbek); `html_wideo.py` jej nie ma.
+filmie). `--mb 1` to flaga ich harnessu (`harness/render.mjs`, domyślnie 8 próbek); `jarvo skrypt html_wideo` jej nie ma.
 
 ## Do czego
 - Biuro architektoniczne, pracownia wnętrz, sklep meblowy: zapowiedź realizacji albo kolekcji, 16:9 lub 1:1, 10–15 s.
@@ -75,8 +75,8 @@ filmie). `--mb 1` to flaga ich harnessu (`harness/render.mjs`, domyślnie 8 pró
   nad dolną strefą UI). Wzór ma W/H, `RES` shadera, `inTrim` i pętle 15/9 linii na sztywno.
 
 ## Dźwięk
-- Minimalne techno z kliknięć, 120 BPM (wzór: a-moll): `muzyka.py zrob … --styl bauhaus` (przepis techno, takty
-  z planu `*.muzyka.json`) albo muzyka z licencją, takty z `rytm.py`.
+- Minimalne techno z kliknięć, 120 BPM (wzór: a-moll): `jarvo skrypt muzyka zrob … --styl bauhaus` (przepis techno, takty
+  z planu `*.muzyka.json`) albo muzyka z licencją, takty z `jarvo skrypt rytm`.
 - Lądowania: `tick` albo `click` z `sound.mjs` (`pitch` 0,9–1,3, `pan` według x); obrót grupy: 12 × `tick` na zębach.
 - Przed kaskadą 1/8 taktu (0,06 s) ciszy, potem `thump` i `bas` z biblioteki; kulminacja: `crack` i `talerz`
   z biblioteki, etykiety `click`; docisk: cichy `thump`. Efekt 0,03 s przed klatką, całość −14 LUFS.
@@ -89,8 +89,8 @@ filmie). `--mb 1` to flaga ich harnessu (`harness/render.mjs`, domyślnie 8 pró
 - Papier `Paper001` (CC0) i `grain_fine_2048.png` (źródło nieznane) wzoru nie idą do filmu: `plotno.js` liczy swoje.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.5,1,3.6,6.5,8,9.5 --arkusz
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.5,1,3.6,6.5,8,9.5 --arkusz
   out/wideo/arkusz.jpg`: w spoczynku każdy kształt leży na linii siatki (powiększ krawędzie).
 - Pasek klatek co 1/30 s przez obrót grupy: 12 wyraźnych skoków po 7,5°, nie płynny obrót.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: bez błędów, `uderzenia_kadru` ≤ 3.
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: bez błędów, `uderzenia_kadru` ≤ 3.
 - Ostatnia klatka: plakat z logo stoi 0,8–1,2 s, rusza się tylko ziarno; podpisy ≥ 3% wysokości, czytelne na 360 px.

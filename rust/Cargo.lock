@@ -399,7 +399,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -413,6 +413,17 @@ name = "fallible-streaming-iterator"
 version = "0.1.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
+
+[[package]]
+name = "fancy-regex"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "998b056554fbe42e03ae0e152895cd1a7e1002aec800fdc6635d20270260c46f"
+dependencies = [
+ "bit-set",
+ "regex-automata",
+ "regex-syntax",
+]
 
 [[package]]
 name = "fancy-regex"
@@ -887,7 +898,7 @@ dependencies = [
  "jarvo-fundament",
  "jarvo-instalacja",
  "jarvo-kanal",
- "jarvo-komputer",
+ "jarvo-komputer-polecenie",
  "jarvo-local-ai",
  "jarvo-logika-instalacji",
  "jarvo-nadzorca",
@@ -895,6 +906,7 @@ dependencies = [
  "jarvo-os",
  "jarvo-sesje",
  "jarvo-siec",
+ "jarvo-skrypty",
  "jarvo-stan",
  "jarvo-telefon",
  "jarvo-wiedza-cli",
@@ -1004,7 +1016,7 @@ dependencies = [
 name = "jarvo-fundament"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "libc",
  "regex",
  "rusqlite",
@@ -1065,6 +1077,30 @@ dependencies = [
 name = "jarvo-komputer"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "crc32fast",
+ "fancy-regex 0.21.0",
+ "flate2",
+ "getrandom 0.2.17",
+ "indexmap",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "jarvo-logika-komputera",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "url",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-komputer-polecenie"
+version = "0.1.0"
+dependencies = [
  "jarvo-argumenty",
  "jarvo-fundament",
  "jarvo-kanal",
@@ -1096,7 +1132,7 @@ dependencies = [
  "bzip2 0.6.1",
  "caseless",
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "jarvo-fundament",
  "libc",
@@ -1119,7 +1155,7 @@ dependencies = [
 name = "jarvo-logika-komputera"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1135,12 +1171,13 @@ name = "jarvo-logika-panelu"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "getrandom 0.2.17",
  "jarvo-fundament",
  "libc",
  "regex",
  "rusqlite",
+ "serde",
  "serde_json",
  "sha2",
  "unicode-normalization",
@@ -1151,7 +1188,7 @@ dependencies = [
 name = "jarvo-logika-wiedzy"
 version = "0.1.0"
 dependencies = [
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1185,14 +1222,120 @@ dependencies = [
 name = "jarvo-narzedzia"
 version = "0.1.0"
 dependencies = [
+ "jarvo-narzedzia-inne",
+ "jarvo-narzedzia-profili-1",
+ "jarvo-narzedzia-profili-2",
+ "jarvo-narzedzia-profili-3",
+ "jarvo-narzedzia-profili-4",
+]
+
+[[package]]
+name = "jarvo-narzedzia-inne"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "libc",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-1"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-2"
+version = "0.1.0"
+dependencies = [
  "entities",
+ "flate2",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-3"
+version = "0.1.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.2.17",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "libc",
+ "markup5ever",
+ "regex",
+ "rusqlite",
+ "rustls",
+ "rustls-native-certs",
+ "serde_json",
+ "sha2",
+ "tar",
+ "unicode-normalization",
+ "ureq",
+ "url",
+ "webpki-roots 0.26.11",
+ "windows-sys 0.101.0",
+ "zip",
+]
+
+[[package]]
+name = "jarvo-narzedzia-profili-4"
+version = "0.1.0"
+dependencies = [
  "flate2",
  "getrandom 0.2.17",
  "htmlize",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
- "markup5ever",
  "regex",
  "rusqlite",
  "rustls",
@@ -1244,7 +1387,7 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "crc32fast",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "flate2",
  "futures-util",
  "getrandom 0.2.17",
@@ -1258,6 +1401,7 @@ dependencies = [
  "jarvo-skarbiec",
  "jarvo-wiedza",
  "libc",
+ "mimalloc",
  "percent-encoding",
  "regex",
  "reqwest",
@@ -1286,6 +1430,8 @@ dependencies = [
  "jarvo-logika-panelu",
  "jarvo-logika-wiedzy",
  "jarvo-narzedzia",
+ "jarvo-wiedza",
+ "jarvo-zgody",
  "pyo3",
  "pyo3-build-config",
  "serde_json",
@@ -1326,7 +1472,7 @@ name = "jarvo-skarbiec"
 version = "0.1.0"
 dependencies = [
  "chrono",
- "fancy-regex",
+ "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1335,6 +1481,33 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-skrypty"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "fancy-regex 0.16.2",
+ "getrandom 0.2.17",
+ "jarvo-argumenty",
+ "jarvo-branding",
+ "jarvo-build",
+ "jarvo-fundament",
+ "jarvo-install-fleet",
+ "jarvo-logika-instalacji",
+ "jarvo-logika-komputera",
+ "jarvo-logika-panelu",
+ "jarvo-narzedzia",
+ "jarvo-wideo",
+ "libc",
+ "regex",
+ "rusqlite",
+ "serde_json",
+ "sha2",
+ "ureq",
+ "url",
 ]
 
 [[package]]
@@ -1361,16 +1534,45 @@ dependencies = [
 ]
 
 [[package]]
+name = "jarvo-wideo"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "chrono",
+ "fancy-regex 0.16.2",
+ "flate2",
+ "getrandom 0.2.17",
+ "indexmap",
+ "jarvo-argumenty",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "jarvo-narzedzia",
+ "libc",
+ "regex",
+ "serde_json",
+ "sha2",
+ "unicode-normalization",
+ "ureq",
+ "url",
+]
+
+[[package]]
 name = "jarvo-wiedza"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
+ "fancy-regex 0.21.0",
+ "jarvo-build",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
+ "jarvo-logika-panelu",
  "jarvo-skarbiec",
  "regex",
  "rusqlite",
  "serde_json",
+ "sha1",
+ "sha2",
  "unicode-normalization",
 ]
 
@@ -1391,6 +1593,22 @@ dependencies = [
  "serde_json",
  "unicode-normalization",
  "windows-sys 0.101.0",
+]
+
+[[package]]
+name = "jarvo-zgody"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fancy-regex 0.21.0",
+ "jarvo-fundament",
+ "jarvo-logika-instalacji",
+ "jarvo-logika-komputera",
+ "libc",
+ "regex",
+ "serde_json",
+ "unicode-normalization",
+ "ureq",
 ]
 
 [[package]]
@@ -1444,6 +1662,15 @@ dependencies = [
  "cc",
  "libc",
  "pkg-config",
+]
+
+[[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -1533,6 +1760,15 @@ name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
+
+[[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
+]
 
 [[package]]
 name = "mime"
@@ -1861,7 +2097,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2418,7 +2654,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

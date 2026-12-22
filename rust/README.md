@@ -8,7 +8,8 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 |---|---|
 | [`jarvo-fundament`](jarvo-fundament) | ścieżki, otoczenie, pliki, zamki, procesy, sieć, SQLite, JSON, tekst, liczby i błędy |
 | [`jarvo-logika-instalacji`](jarvo-logika-instalacji) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
-| [`jarvo-narzedzia`](jarvo-narzedzia) | narzędzia floty, skrypty i sprzątanie |
+| [`jarvo-narzedzia`](jarvo-narzedzia) | fasada narzędzi floty i skryptów: re-eksportuje [`jarvo-narzedzia-inne`](jarvo-narzedzia-inne) i cztery grupy profili [`jarvo-narzedzia-profili-1`](jarvo-narzedzia-profili-1)…[`jarvo-narzedzia-profili-4`](jarvo-narzedzia-profili-4), budowane równolegle |
+| [`jarvo-skrypty`](jarvo-skrypty) | polecenia `jarvo skrypt` i logika skryptów floty bez Pythona |
 | [`jarvo-logika-panelu`](jarvo-logika-panelu) | logika rozmów i panelu, niezależna od serwera HTTP |
 | [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |
@@ -20,7 +21,8 @@ Zgodność poleceń sprawdzamy względem wersji `c69cbc2b`, łącznie z kodami w
 | [`jarvo-stan`](jarvo-stan), [`jarvo-os`](jarvo-os), [`jarvo-wiedza-cli`](jarvo-wiedza-cli), [`jarvo-skarbiec`](jarvo-skarbiec) | raporty, oś floty, skarbiec i rutyny |
 | [`jarvo-instalacja`](jarvo-instalacja), [`jarvo-aktualizacja`](jarvo-aktualizacja), [`jarvo-odinstalowanie`](jarvo-odinstalowanie), [`jarvo-dodatki`](jarvo-dodatki) | instalacja i utrzymanie programu |
 | [`jarvo-flota`](jarvo-flota), [`jarvo-build`](jarvo-build), [`jarvo-install-fleet`](jarvo-install-fleet), [`jarvo-branding`](jarvo-branding), [`jarvo-bin-floty`](jarvo-bin-floty) | przygotowanie floty, panelu i poleceń narzędziowych |
-| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer`](jarvo-komputer) | agenci, silniki sesji, modele lokalne, telefon i Komputer |
+| [`jarvo-agenci`](jarvo-agenci), [`jarvo-sesje`](jarvo-sesje), [`jarvo-local-ai`](jarvo-local-ai), [`jarvo-telefon`](jarvo-telefon), [`jarvo-komputer-polecenie`](jarvo-komputer-polecenie) | agenci, silniki sesji, modele lokalne, telefon i polecenie Komputera |
+| [`jarvo-komputer`](jarvo-komputer) | usługa Chromium, bramka MCP i obsługa wtyczek `jarvo-komputer` i `jarvo-przegladarka` |
 
 Wersję Rusta przypina [`rust-toolchain.toml`](rust-toolchain.toml) (rustup pobiera ją sam), zależności `Cargo.lock`.
 
@@ -116,9 +118,9 @@ moduł z innego `rust/`.
 Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ścieżka>` śledzonych plików pod `rust/`,
 liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
 buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` albo `rust` ze zmianą w `rust/`:
-na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł, binarka
-`jarvo` i binarka `jarvo-panel`, `cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`,
-`jarvo-<platforma>[.exe]`, `jarvo-panel-<platforma>[.exe]` i `SUMY.txt`.
+na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) moduł i programy,
+`cargo test`, import modułu, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`,
+`jarvo-panel-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
 
 Bootstrap i testy używają `zapewnij` do pobrania modułu wtyczek. Po wywołaniu `jarvo update` z wersji Python
 `jarvo/start.py` w archiwum nowej wersji pobiera również binarkę z tego samego wydania, sprawdza sumy i przekazuje
@@ -136,6 +138,19 @@ oraz `JARVO_PAKIET_SHA` na pełny SHA bieżącego commita. Uruchomienie tej bina
 Na gałęzi `proba/instalacja` osobna maszyna każdego systemu sprawdza instalację bez checkoutu i bez Pythona
 w PATH polecenia, aktualizację, powrót i stan komputera po odinstalowaniu.
 
+## Granica wtyczek Hermesa
+
+[Zgody](jarvo-zgody) i [wiedza](jarvo-wiedza) korzystają z jednego modułu `jarvo_rdzen`.
+Przed uruchomieniem wtyczek z repo przygotuj go poleceniem `python scripts/rdzen.py zapewnij`.
+Hermes rejestruje haki i narzędzia w Pythonie, przekazuje kontekst sesji i udostępnia model.
+Decyzje podejmuje Rust. Błąd oceny blokuje wywołanie. Kod Pythona w poleceniu rozpoznaje
+`ast` tej samej wersji CPythona, która uruchamia Hermesa.
+
+W jednym procesie dany plik SQLite może otwierać tylko jeden silnik, także do odczytu.
+W Hermesie jego bazy, rozmowy i oś floty obsługuje `sqlite3`. Indeks `wiedza.db` obsługuje
+[skarbiec](jarvo-skarbiec) przez `rusqlite`, również w panelu i usłudze wektorów.
+Model i obliczenia macierzy pozostają w `wektory.py`.
+
 ## Kontrole
 
 ```
@@ -147,6 +162,11 @@ cargo fmt --check
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 
 ## Skrypty agentów
+
+`jarvo skrypt --help` wypisuje nazwy z `jarvo-skrypty`. Po nazwie wszystkie opcje, również `--help`, trafiają do skryptu.
+Agent Ads uruchamia `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport` i `jarvo skrypt paczka`.
+Testy poleceń korzystają z `cargo build --locked -p jarvo` w `rust/` albo binarki wskazanej przez `JARVO_TEST_BIN`.
+
 * `profiles/jarvo-studio/scripts/check_media.py`: `jarvo.jarvo_rdzen.profiles_check_media`.
 * `profiles/jarvo/scripts/briefy.py`: `jarvo.jarvo_rdzen.profiles_briefy`.
 * `profiles/jarvo/scripts/liczby.py`: `jarvo.jarvo_rdzen.profiles_liczby`.
@@ -164,8 +184,6 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `profiles/jarvo/scripts/pack.py`: `jarvo.jarvo_rdzen.profiles_pack`.
 * `profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py`: `jarvo.jarvo_rdzen.profiles_nagraj`.
 * `profiles/jarvo/skills/warsztat/lista-wyboru/scripts/lista.py`: `jarvo.jarvo_rdzen.profiles_lista`.
-* `profiles/jarvo-ads/scripts/eksport.py`: `jarvo.jarvo_rdzen.profiles_eksport`.
-* `profiles/jarvo-ads/scripts/paczka.py`: `jarvo.jarvo_rdzen.profiles_paczka`.
 * `profiles/jarvo-lowca/scripts/lowca_lib.py`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
 * `profiles/jarvo-mobile/scripts/ios_ci.py`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
 * `profiles/jarvo-mobile/scripts/mobile_lib.py`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
@@ -178,14 +196,12 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `profiles/jarvo/scripts/prosty.py`: `jarvo.jarvo_rdzen.profiles_prosty`.
 * `profiles/jarvo-mobile/scripts/aplikacja.py`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
 * `profiles/jarvo-mobile/scripts/pakiet.py`: `jarvo.jarvo_rdzen.profiles_pakiet`.
-* `profiles/jarvo-ads/scripts/planer.py`: `jarvo.jarvo_rdzen.profiles_planer`.
 * `profiles/jarvo-web/scripts/indexnow.py`: `jarvo.jarvo_rdzen.profiles_indexnow`.
 * `profiles/jarvo/scripts/lekcje.py`: `jarvo.jarvo_rdzen.profiles_lekcje`.
 * `profiles/jarvo/scripts/wgraj.py`: `jarvo.jarvo_rdzen.profiles_wgraj`.
 * `profiles/jarvo-lowca/scripts/przetargi.py`: `jarvo.jarvo_rdzen.profiles_przetargi`.
 * `profiles/jarvo-lowca/scripts/zrodlo.py`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
 * `profiles/jarvo-mobile/scripts/sklep_check.py`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
-* `profiles/jarvo-ads/scripts/eksperyment.py`: `jarvo.jarvo_rdzen.profiles_eksperyment`.
 * `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
 * `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
 * `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.
@@ -259,9 +275,7 @@ ma podawać wersję Pythona z manifestu.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
 
-* `komputer/cdp.py`: `jarvo.jarvo_rdzen.komputer_cdp`.
-* `komputer/kanal.py`: `jarvo.jarvo_rdzen.komputer_kanal`.
-* `komputer/plugin/sciezki.py`: `jarvo.jarvo_rdzen.komputer_sciezki`.
+* Komputer używa bezpośrednio `komputer_cdp`, `komputer_kanal`, `komputer_sciezki` i `infra_zasady` z rdzenia. `cargo build --release -p jarvo-komputer` buduje program bez Pythona. Do prób pytest zbuduj dodatkowo `cargo build -p jarvo-komputer --features proby` i ustaw `JARVO_KOMPUTER_PROBY` na pełną ścieżkę programu z `target/debug`. Wydanie nie zawiera styków testowych.
 * `wiedza/plugin/flota_teraz.py`: `jarvo.jarvo_rdzen.wiedza_flota_teraz`.
 * `wiedza/plugin/ksiega_bledow.py`: `jarvo.jarvo_rdzen.wiedza_ksiega_bledow`.
 * `wiedza/plugin/linki.py`: `jarvo.jarvo_rdzen.wiedza_linki`.

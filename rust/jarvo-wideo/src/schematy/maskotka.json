@@ -1,0 +1,204 @@
+{
+ "skrypt": true,
+ "prog": "maskotka.py",
+ "opis": "Mówiąca maskotka Jarvo: robot z polskim lektorem, oczy i wskaźnik głosu w rytm mowy, mruganie, kołysanie.\n\n    python3 maskotka.py \"Cześć, jestem Jarvo. Pokażę ci, co zbudujemy dziś.\" -o out/wideo/jarvo/mowi.mp4\n    python3 maskotka.py --plik tekst.txt -o film.mp4 [--format 9x16|1x1|16x9] [--glos pl-PL-MarekNeural]\n                        [--tlo \"#0E121A\"] [--akcent \"#B8FF3D\"] [--bez-napisow] [--fps 30]\n\nWynik: MP4 z lektorem (domyślnie lokalny Matcha, albo Edge TTS; czasy słów), napisami karaoke i plikiem <film>.slowa.json. Film jest renderem\nprojektu edytora HQ (`projekt.py z-kodu`): obraz, głos przypięty do obrazu i napisy jako tekst, więc właściciel\npoprawi napis albo utnie zdanie w edytorze. `--bez-napisow`: sam film, bez projektu. Animacja jest czystą funkcją czasu: głośność lektora (obwiednia 100/s) steruje wskaźnikiem głosu\ni poświatą oczu, mrugnięcia mają stałe chwile (powtarzalny render). Robot to prawdziwa grafika marki (pixel art,\nskalowanie bez rozmycia). Do reklam i reelsów „Jarvo mówi”, intro/outro, odpowiedzi w social media.\nKod wyjścia: 0 ok, 2 złe wejście.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "tekst",
+     "nargs": "?",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--plik"
+     ],
+     "dest": "plik",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "-o",
+      "--wyjscie"
+     ],
+     "dest": "wyjscie",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--format"
+     ],
+     "dest": "format",
+     "nargs": null,
+     "metavar": null,
+     "wybory": [
+      "9x16",
+      "1x1",
+      "16x9"
+     ],
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "9x16"
+    },
+    {
+     "flagi": [
+      "--glos"
+     ],
+     "dest": "glos",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "pl-PL-Matcha-Meski"
+    },
+    {
+     "flagi": [
+      "--tempo"
+     ],
+     "dest": "tempo",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "+0%"
+    },
+    {
+     "flagi": [
+      "--tlo"
+     ],
+     "dest": "tlo",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#0E121A"
+    },
+    {
+     "flagi": [
+      "--akcent"
+     ],
+     "dest": "akcent",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": "#B8FF3D"
+    },
+    {
+     "flagi": [
+      "--fps"
+     ],
+     "dest": "fps",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "int",
+     "domyslna": 30
+    },
+    {
+     "flagi": [
+      "--ogon"
+     ],
+     "dest": "ogon",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "sekundy ciszy na końcu (robot mruga, oddycha)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": 0.8
+    },
+    {
+     "flagi": [
+      "--bez-napisow"
+     ],
+     "dest": "bez_napisow",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreTrueAction",
+     "typ": "str",
+     "domyslna": false
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

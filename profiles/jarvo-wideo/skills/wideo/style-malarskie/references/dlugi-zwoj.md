@@ -25,10 +25,10 @@ z `postacie.md`) pod te same klucze albo pod swoje: `egypt_walk8`, `egypt_dodge`
 
 Podgląd w przeglądarce: strona silnika `$HUASHU/scripts/engine/index.html?film=demos/long_scroll`;
 `&only=28_monet,14_8bit` układa tylko te odcinki (świat zaczyna się od 0), `&v=330` próbuje innej prędkości
-marszu. Silnik wystawia `renderFrame(t)` i ustawia `window.__ready`; stopklatki i film robi nasz `html_wideo.py`
+marszu. Silnik wystawia `renderFrame(t)` i ustawia `window.__ready`; stopklatki i film robi nasz `jarvo skrypt html_wideo`
 (nie ich `render.py`):
 ```sh
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/huashu-art-motion/scripts/engine/index.html" --serwer \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/huashu-art-motion/scripts/engine/index.html" --serwer \
   --query "film=demos/long_scroll" --seek "t => renderFrame(t)" --gotowe "window.__ready === true" \
   --selektor "#c" --czasy 1,5,9 --arkusz out/wideo/zwoj-klatki.jpg
 ```
@@ -74,11 +74,11 @@ prędkość `v`. Bohater startuje w x = 320 pierwszego świata (cały widoczny o
    rysuje kod. Najlepiej przerób gotową scenę stylu `scenes/<id>.js` na wersję rozciągniętą w poziomie (szerokość
    odcinka 2000–2800).
 2. Klatki postaci: dla każdego świata „marsz, 8 klatek”, a gdy jest interakcja, jeszcze „interakcja, 8 klatek”.
-   Model maluje je w stylu tego świata, na zielonym tle, potem wycięcie i cięcie na klatki (`malarz.py potnij`,
+   Model maluje je w stylu tego świata, na zielonym tle, potem wycięcie i cięcie na klatki (`jarvo skrypt malarz potnij`,
    `postacie.md`). Wrzuć je do `frames/<key>/` i napisz `meta.json`.
 3. Dopisz `<id>` do `FILM_ORDER` w `eras.js`.
-4. Zrób stopklatki po obu stronach każdej granicy; potem `@@PY@@ "$HERMES_HOME/scripts/krytyka.py" determinizm`
-   na stronie filmu: deterministyczność musi przejść. Po renderze `qa_wideo.py` (duchy, skoki, zamrożone klatki).
+4. Zrób stopklatki po obu stronach każdej granicy; potem `jarvo skrypt krytyka determinizm`
+   na stronie filmu: deterministyczność musi przejść. Po renderze `jarvo skrypt qa_wideo` (duchy, skoki, zamrożone klatki).
 
 ## Ustalenia stałe (wspólne dla filmu, wpisane w szkielet)
 
@@ -105,7 +105,7 @@ prędkość `v`. Bohater startuje w x = 320 pierwszego świata (cały widoczny o
 Obraz najpierw, muzyka potem. Każdy odcinek dostaje całą liczbę bitów, a tempo stroisz odcinek po odcinku w zakresie
 86–104 BPM, tak by każda granica wypadła na pierwszą miarę taktu (w źródle 24 granice, największy błąd 11,7 ms).
 Ucho nie słyszy różnicy tempa ±8% między odcinkami, a słyszy zmianę instrumentu poza mocną miarą. Szczegóły
-i narzędzia (`rytm.py`, `muzyka.py`): `rytm.md`.
+i narzędzia (`jarvo skrypt rytm`, `jarvo skrypt muzyka`): `rytm.md`.
 
 ## Kontrola
 - Czy na każdej granicy stopy bohatera są na tej samej wysokości po obu stronach (grunt 760 na końcach odcinków)?

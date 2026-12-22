@@ -5,7 +5,7 @@ zmienia kolor kołem rozlanym od bohatera. Widz poznaje styl po tym, że kształ
 Wzór: okładka `$MGSTYLES/videos/08-morph.jpg`, kod `$MGSTYLES/demos/08-morph/` (MIT), ocena jury 7,64; 1920×1080,
 30 kl./s, 10 s. Klatki wzoru (6,4 s = uderzenie w pinezkę, kulminacja; ok. 0,3 s na klatkę na CPU):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/08-morph/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/08-morph/index.html" --preset mg \
   --czasy 1.5,4,6.4,9 --arkusz out/wideo/wzor-08-morph.jpg
 ```
 
@@ -74,8 +74,8 @@ Wzór: okładka `$MGSTYLES/videos/08-morph.jpg`, kod `$MGSTYLES/demos/08-morph/`
 - Future bass ok. 150 BPM (bit 0,4 s): szarpane arpeggio szesnastkami; każde lądowanie dokładnie na bicie.
 - Przemiana: `whoosh` z wysokością rosnącą w łańcuchu (`pitch`); lekkie lądowania `pop`, kropla `drip`.
 - Pętla: `riser` od 5,6 s, 0,1–0,15 s ciszy na szczycie, przy 6,4 `thump` + `boom-kinowy` z biblioteki
-  (`projekt.py dzwieki --szukaj boom`); serce `serce`, litery `tick` co 0,075 s (vol 0,4), hasło `chime`.
-- `sound.mjs cues.json film.mp4 final.mp4 --lufs -14 --bed muzyka.wav`; czasy w `cues.json` według `rytm.py`.
+  (`jarvo skrypt projekt dzwieki --szukaj boom`); serce `serce`, litery `tick` co 0,075 s (vol 0,4), hasło `chime`.
+- `sound.mjs cues.json film.mp4 final.mp4 --lufs -14 --bed muzyka.wav`; czasy w `cues.json` według `jarvo skrypt rytm`.
 
 ## Pułapki
 - Supeł w połowie przemiany: różna liczba punktów, przeciwny kierunek albo zły start; zawsze `para()`.
@@ -85,9 +85,9 @@ Wzór: okładka `$MGSTYLES/videos/08-morph.jpg`, kod `$MGSTYLES/demos/08-morph/`
 - Motion blur wzoru (4 podklatki) i `finish()` po pikselach wydłużają render kilka razy; u nas smugi i `plotno.js`.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy … --arkusz out/wideo/arkusz.jpg`
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy … --arkusz out/wideo/arkusz.jpg`
   z czasami w połowie każdej przemiany (t0 + 0,5·(t1 − t0)): kształt ciągły, bez pętli i szczelin.
 - Pasek klatek co 1/30 s wokół kulminacji: ściśnięcie 2 klatki przed kontaktem, wstrząs gaśnie w ≤ 0,5 s.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10`: bez `pusta_scena` i `bez_oddechu`;
-  lądowania w `cues.json` równe bitom z `rytm.py` (±1 klatka).
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 10`: bez `pusta_scena` i `bez_oddechu`;
+  lądowania w `cues.json` równe bitom z `jarvo skrypt rytm` (±1 klatka).
 - Ostatnia klatka: znak w kolorach marki, nazwa czytelna na 360 px, „Zażółć gęślą jaźń” bez zastępczego kroju.

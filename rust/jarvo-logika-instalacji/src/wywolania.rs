@@ -22,27 +22,26 @@ fn poczatek_pythona(program: &Path, skrypt: &Path) -> Vec<String> {
     argv
 }
 
-/// Ścieżka skryptu usługi Komputera: `<app>/komputer/usluga.py`.
-fn skrypt_uslugi_komputera(app: &Path) -> PathBuf {
-    zlacz_wiele(app, &["komputer", "usluga.py"])
+/// Program Komputera: `<app>/jarvo/jarvo-komputer(.exe)`.
+pub fn program_komputera(app: &Path) -> PathBuf {
+    app.join("jarvo").join(if cfg!(windows) {
+        "jarvo-komputer.exe"
+    } else {
+        "jarvo-komputer"
+    })
 }
 
-/// Czy jest wykonanie usługi Komputera (dziś skrypt Pythona; natywne wykonanie podmieni tę funkcję).
+/// Czy jest wykonanie usługi Komputera (natywny program `jarvo-komputer`).
 pub fn komputer_usluga_dostepna(app: &Path) -> bool {
-    skrypt_uslugi_komputera(app).is_file()
+    program_komputera(app).is_file()
 }
 
-/// Ścieżka bramki Komputera: `<app>/komputer/jarvo_cua.py`.
-fn skrypt_bramki_komputera(app: &Path) -> PathBuf {
-    zlacz_wiele(app, &["komputer", "jarvo_cua.py"])
-}
-
-/// Czy jest bramka Komputera (`<app>/komputer/jarvo_cua.py`).
+/// Czy jest bramka Komputera (ten sam natywny program `jarvo-komputer`).
 pub fn komputer_bramka_dostepna(app: &Path) -> bool {
-    skrypt_bramki_komputera(app).is_file()
+    komputer_usluga_dostepna(app)
 }
 
-/// Opcje usługi Komputera (`komputer/usluga.py`).
+/// Opcje usługi Komputera (`jarvo-komputer usluga`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UslugaKomputera<'a> {
     pub korzen: Option<&'a Path>,
@@ -52,10 +51,10 @@ pub struct UslugaKomputera<'a> {
     pub strona_testowa: Option<&'a str>,
 }
 
-/// `python -I -X utf8 <app>/komputer/usluga.py [--korzen R] [--zastap] [--okno|--w-tle] [--przegladarka P]
+/// `<app>/jarvo/jarvo-komputer usluga [--korzen R] [--zastap] [--okno|--w-tle] [--przegladarka P]
 /// [--strona-testowa S]`.
-pub fn komputer_usluga(python: &Path, app: &Path, opcje: &UslugaKomputera<'_>) -> Vec<String> {
-    let mut argv = poczatek_pythona(python, &skrypt_uslugi_komputera(app));
+pub fn komputer_usluga(app: &Path, opcje: &UslugaKomputera<'_>) -> Vec<String> {
+    let mut argv = vec![tekst_sciezki(&program_komputera(app)), "usluga".to_owned()];
     if let Some(korzen) = opcje.korzen {
         argv.push("--korzen".to_owned());
         argv.push(tekst_sciezki(korzen));
@@ -77,17 +76,24 @@ pub fn komputer_usluga(python: &Path, app: &Path, opcje: &UslugaKomputera<'_>) -
     argv
 }
 
-/// Treść nakładki `jarvo-cua(.cmd)`: wybrane polecenie bramki z przekazaniem argumentów Hermesa.
-pub fn komputer_bramka_nakladka(python: &Path, app: &Path, windows: bool) -> String {
-    let program = tekst_sciezki(python);
-    let bramka = tekst_sciezki(&skrypt_bramki_komputera(app));
+fn cytat_sh(tekst: &str) -> String {
+    if !tekst.is_empty() && tekst.chars().all(|c| c.is_ascii_alphanumeric() || "_-./+".contains(c)) {
+        return tekst.to_owned();
+    }
+    format!("'{}'", tekst.replace('\'', "'\\''"))
+}
+
+/// Treść nakładki `jarvo-cua(.cmd)`: natywna bramka `jarvo-komputer bramka` z przekazaniem argumentów Hermesa.
+pub fn komputer_bramka_nakladka(app: &Path, windows: bool) -> String {
+    let bramka = tekst_sciezki(&program_komputera(app));
     if windows {
         format!(
-            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{program}\" -I -X utf8 \"{bramka}\" %*\r\n"
+            "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{bramka}\" bramka %*\r\n"
         )
     } else {
         format!(
-            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{program}' -I -X utf8 '{bramka}' \"$@\"\n"
+            "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec {} bramka \"$@\"\n",
+            cytat_sh(&bramka)
         )
     }
 }
@@ -311,11 +317,10 @@ mod testy {
 
     #[test]
     fn komputer_usluga_argv_nadzorcy_i_on() {
-        let py = sciezka(&["opt", "Python 3", "bin", "python3"]);
         let app = sciezka(&["program", "zażółć", "app"]);
         let root = sciezka(&["dane", "zażółć gęślą jaźń"]);
+        let program = tekst_sciezki(&program_komputera(&app));
         let nadzorca = komputer_usluga(
-            &py,
             &app,
             &UslugaKomputera {
                 korzen: Some(&root),
@@ -326,11 +331,8 @@ mod testy {
         assert_eq!(
             nadzorca,
             vec![
-                tekst_sciezki(&py),
-                "-I".to_owned(),
-                "-X".to_owned(),
-                "utf8".to_owned(),
-                tekst_sciezki(&skrypt_uslugi_komputera(&app)),
+                program.clone(),
+                "usluga".to_owned(),
                 "--korzen".to_owned(),
                 tekst_sciezki(&root),
                 "--zastap".to_owned(),
@@ -339,7 +341,6 @@ mod testy {
         let chrome = tekst_sciezki(&sciezka(&["opt", "Chrome z spację", "chrome"]));
         let strona = tekst_sciezki(&sciezka(&["tmp", "zażółć"]));
         let on = komputer_usluga(
-            &py,
             &app,
             &UslugaKomputera {
                 korzen: Some(&root),
@@ -352,10 +353,7 @@ mod testy {
         assert_eq!(
             on[1..].to_vec(),
             vec![
-                "-I".to_owned(),
-                "-X".to_owned(),
-                "utf8".to_owned(),
-                tekst_sciezki(&skrypt_uslugi_komputera(&app)),
+                "usluga".to_owned(),
                 "--korzen".to_owned(),
                 tekst_sciezki(&root),
                 "--w-tle".to_owned(),
@@ -366,7 +364,6 @@ mod testy {
             ]
         );
         let okno = komputer_usluga(
-            &py,
             &app,
             &UslugaKomputera {
                 okno: Some(true),
@@ -381,24 +378,21 @@ mod testy {
 
     #[test]
     fn komputer_bramka_nakladka_i_dostepnosc() {
-        let py = sciezka(&["opt", "Python 3", "bin", "python3"]);
         let app = sciezka(&["program", "zażółć", "app"]);
-        let bramka = tekst_sciezki(&skrypt_bramki_komputera(&app));
-        let posix = komputer_bramka_nakladka(&py, &app, false);
+        let bramka = tekst_sciezki(&program_komputera(&app));
+        let posix = komputer_bramka_nakladka(&app, false);
         assert_eq!(
             posix,
             format!(
-                "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec '{}' -I -X utf8 '{}' \"$@\"\n",
-                tekst_sciezki(&py),
-                bramka
+                "#!/bin/sh\n# Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD); tworzy ją `jarvo komputer on`.\nexec {} bramka \"$@\"\n",
+                cytat_sh(&bramka)
             )
         );
-        let windows = komputer_bramka_nakladka(&py, &app, true);
+        let windows = komputer_bramka_nakladka(&app, true);
         assert_eq!(
             windows,
             format!(
-                "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{}\" -I -X utf8 \"{}\" %*\r\n",
-                tekst_sciezki(&py),
+                "@echo off\r\nrem Bramka Komputera Jarva dla Hermesa (HERMES_CUA_DRIVER_CMD), zapis: jarvo komputer on\r\n\"{}\" bramka %*\r\n",
                 bramka
             )
         );
@@ -406,8 +400,7 @@ mod testy {
         let katalog = t.sciezka().join("app");
         assert!(!komputer_usluga_dostepna(&katalog));
         assert!(!komputer_bramka_dostepna(&katalog));
-        napisz(&skrypt_uslugi_komputera(&katalog), "");
-        napisz(&skrypt_bramki_komputera(&katalog), "");
+        napisz(&program_komputera(&katalog), "");
         assert!(komputer_usluga_dostepna(&katalog));
         assert!(komputer_bramka_dostepna(&katalog));
     }

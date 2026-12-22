@@ -1,0 +1,457 @@
+{
+ "skrypt": true,
+ "prog": "ruchy.py",
+ "opis": "Losowanie ruchów z biblioteki 273 technik (cinetic, MIT), żeby filmy nie zbiegały się do tych samych kilku ruchów.",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "losuj",
+       "aliasy": [],
+       "pomoc": "plan ruchów na film albo kilka ruchów jednej kategorii",
+       "parser": {
+        "skrypt": true,
+        "prog": "ruchy.py losuj",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--rodzaj"
+            ],
+            "dest": "rodzaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "rodzaj filmu: promo, funkcja, petla, logo, aplikacja, pion (domyślnie promo)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "promo"
+           },
+           {
+            "flagi": [
+             "--energia"
+            ],
+            "dest": "energia",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "spokojna, srednia, wysoka, dowolna (domyślnie srednia; spokojna wyklucza ruchy o wysokiej energii)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "srednia"
+           },
+           {
+            "flagi": [
+             "--sekundy"
+            ],
+            "dest": "sekundy",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "długość filmu (domyślnie wg rodzaju)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--kategoria"
+            ],
+            "dest": "kategoria",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "tylko z tej kategorii: otwarcie, przejscie, kamera, typografia, choreografia-ui, dane, demo-produktu, logo-i-plansza, kolor-i-swiatlo, faktura, kompozycja, tempo-i-budowa, mikrointerakcje, glebia-3d",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--ile"
+            ],
+            "dest": "ile",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "ile z --kategoria (domyślnie 1)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 1
+           },
+           {
+            "flagi": [
+             "--ziarno"
+            ],
+            "dest": "ziarno",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "ziarno losowania (domyślnie losowe, wypisane)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez"
+            ],
+            "dest": "bez",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "id po przecinku, których nie losować (np. ponowne losowanie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": ""
+           },
+           {
+            "flagi": [
+             "--unikaj"
+            ],
+            "dest": "unikaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "JSON wcześniejszego losowania: jego ruchy odpadają",
+            "dzieci": [],
+            "akcja": "_AppendAction",
+            "typ": "str",
+            "domyslna": []
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zapisz losowanie także do tego pliku (do --unikaj w następnym filmie)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "md",
+             "json"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "md"
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "lista",
+       "aliasy": [],
+       "pomoc": "id i nazwy technik",
+       "parser": {
+        "skrypt": true,
+        "prog": "ruchy.py lista",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--kategoria"
+            ],
+            "dest": "kategoria",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--rodzaj"
+            ],
+            "dest": "rodzaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--energia"
+            ],
+            "dest": "energia",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--szukaj"
+            ],
+            "dest": "szukaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "słowo w nazwie, opisie albo przepisie",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "karta",
+       "aliasy": [],
+       "pomoc": "jedna technika w całości",
+       "parser": {
+        "skrypt": true,
+        "prog": "ruchy.py karta",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "kategorie",
+       "aliasy": [],
+       "pomoc": "kategorie i liczba technik",
+       "parser": {
+        "skrypt": true,
+        "prog": "ruchy.py kategorie",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": "sprawdź plik biblioteki",
+       "parser": {
+        "skrypt": true,
+        "prog": "ruchy.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "epilog": "    python3 ruchy.py losuj --rodzaj promo --sekundy 30             # plan na cały film (ok. 1 ruch na 2,5 s)\n    python3 ruchy.py losuj --rodzaj pion --energia spokojna         # spokojnie: bez ruchów o wysokiej energii\n    python3 ruchy.py losuj --rodzaj promo --ziarno 41               # ten sam plan jeszcze raz\n    python3 ruchy.py losuj --kategoria przejscie --ile 3 --rodzaj promo   # trzy przejścia\n    python3 ruchy.py losuj --unikaj out/wideo/ruchy-poprzednie.json --bez tr-mask-wipe-swap\n    python3 ruchy.py lista [--kategoria kamera] [--rodzaj petla] [--energia wysoka] [--szukaj counter]\n    python3 ruchy.py karta tr-mask-wipe-swap                        # jedna technika w całości\n    python3 ruchy.py kategorie                                      # 14 kategorii z liczbą technik\n    python3 ruchy.py sprawdz                                        # poprawność pliku biblioteki\n\nAgent sam, bez podpowiedzi, wybiera pierwszy znany ruch: ten sam fade-up, ten sam najazd, ta sama plansza końcowa.\nLosowanie bierze z biblioteki z wagami: rola (koń roboczy 3, akcent 2, podpis 1) × dowód (1 + dowody/4, najwyżej 3)\n× zgodność energii (ta sama 1,0, „dowolna” 0,7, inna 0,25). Spokojne losowanie nigdy nie bierze ruchu o wysokiej\nenergii. Technika bez naszego rodzaju filmu (ani „any”) nie wypada nigdy. Plan ma ok. 1 ruch na 2,5 s filmu\n(spokojny na 3,5 s), sloty wypełnia w kolejności potrzeb rodzaju (logo-intro najpierw plansza i hook, przejście\nprzez aplikację najpierw demo produktu), z 1 ruchem-podpisem (2, gdy ruchów jest 10 i więcej). Kategoria bez\nniczego przy tej energii oddaje slot następnej w kolejności. Ziarno jest wypisane: plan da się powtórzyć.\n\nZasady (skill losowanie-ruchow): losujesz przed projektowaniem; budujesz to, co koncept uniesie, opowiedziane\nprzedmiotami filmu; ruch, który walczy z konceptem, losujesz jeszcze raz (`--bez id`, ta sama `--kategoria`)\nnajwyżej 2 razy albo go odrzucasz z powodem; nie dodajesz ruchu, którego losowanie nie dało (dobierz `--kategoria`).\n\nPrzepisy są po angielsku i w języku Remotion (klatki przy 60 kl./s): tłumaczenie na nasz kontrakt HTML\n(`/_lib/jarvo/tokeny.js`, sekundy) jest w `references/przepisy.md`. Kod wyjścia: 0 dobrze, 1 nic nie pasuje,\n2 zły argument albo zepsuta biblioteka (opis po polsku).\n",
+ "surowy_opis": true
+}

@@ -292,12 +292,10 @@ fn kolor_looki_katalogi(plugin_dir: &Path) -> Vec<PathBuf> {
         }
     }
     if let Some(home) = plugin_dir.ancestors().nth(3)
-        && let Some(skrypt) = proces::wideo_skrypt(home, plugin_dir, "kolor.py")
+        && let Some(looki) = crate::jarvo_bin::katalog_lookow_wideografa(home, plugin_dir)
+        && !out.contains(&looki)
     {
-        let looki = zlacz(&rodzic_pathlib(&skrypt), "looki");
-        if !out.contains(&looki) {
-            out.push(looki);
-        }
+        out.push(looki);
     }
     out.push(zlacz(plugin_dir, "looki"));
     if let Some(p1) = plugin_dir.parent()

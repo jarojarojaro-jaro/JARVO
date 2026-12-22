@@ -84,7 +84,7 @@ rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadom
 Od 2026-11-14 Jarvo sam pracuje na ekranie (etap K3 z [KOMPUTER.md](KOMPUTER.md)); osobnego agenta ekranu nie ma:
 agent `jarvo-operator` wycofany 14.11 (decyzja właściciela), jego narzędzia i zasady ma Jarvo. Temat OPERATOR to
 dziś osobna sesja omp właściciela, nie agent floty.
-Narzędzie `computer_use` Hermesa idzie przez bramkę `komputer/jarvo_cua.py` do wejścia Komputera Jarva (twarde
+Narzędzie `computer_use` Hermesa idzie przez bramkę `jarvo-komputer bramka` do wejścia Komputera Jarva (twarde
 zasady, ukrywanie sekretów, dziennik); wtyczka `jarvo-komputer` daje narzędzie `komputer` (`stan`, `dziennik`,
 `oddaj`: prośba do właściciela jako pauza z powodem; natywnie także `idz`, `patrz`, `kroki`, `czekaj` i ścieżki
 `sciezki`, `zapisz_sciezke`, `odtworz`: zapamiętane przejścia stron odtwarzane jednym wywołaniem z samonaprawą).
@@ -160,8 +160,8 @@ Specjalista Ads Managera dla **Meta (FB/IG) i Google**. Planuje kampanie, robi t
 A/B, A/B/C), audytuje konta, optymalizuje i raportuje. Wyniki liczy **statystyką bayesowską**
 (P(best)). 8 skilli: `plan-kampanii`, `plan-testu`, `publikacja-reczna`,
 `audyt-konta`, `raport-reklam`, `wnioski-marki`, `sledzenie-konwersji`, `zgodnosc-reklam`.
-Skrypty: `planer.py`, `eksperyment.py`, `eksport.py`,
-`paczka.py` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
+Skrypty: `jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport`,
+`jarvo skrypt paczka` (paczka do publikacji: sprawdzenie limitów, budżetu ponad zgodę i daty końca, instrukcja krok po kroku).
 **Stan: BEZ kluczy, z wyboru.** Agent przygotowuje kampanię, właściciel ją publikuje.
 
 ### 2b. jarvo-wideo — szczegóły
@@ -336,13 +336,13 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   login.live.com, facebook.com/login), obchodzenia wykrywania automatu (`--user-agent`,
   `navigator.webdriver`, `xvfb-run`, `Xvfb`) i instalacji albo aktualizacji sterownika ekranu w locie
   (`computer-use install`, `trycua/cua`, `cua-driver`, `@@JARVO_DIR@@/komputer`).
-- **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `komputer/jarvo_cua.py`
+- **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `jarvo-komputer bramka`
   (`HERMES_CUA_DRIVER_CMD`), która odmawia aktualizacji, instalacji i trybu bez ograniczeń; walidator pozwala na
   `computer_use` i klucze `cua:*` tylko agentowi z `komputer: true` i zabrania `approvals.mode: off`.
-  Komputer Jarva działa natywnie (`komputer/sterownik_cdp.py`, `jarvo komputer on|off|status|wyczysc|odswiez`
+  Komputer Jarva działa natywnie (`rust/jarvo-komputer/src/sterownik`, `jarvo komputer on|off|status|wyczysc|odswiez`
   i `pauza|wznow|dziennik`): własna przeglądarka sterowana po CDP przez proxy filtrujące (internet tak, sieć lokalna,
-  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`infra/komputer/wejscie.py`, `zasady.py`,
-  `komputer/zasady_natywne.py`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
+  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`rust/jarvo-komputer/src/wejscie`,
+  `rust/jarvo-komputer/src/zasady.rs`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
   publikację, Enter w takim formularzu i wpisywanie haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie
   wpisuje i ukrywa je w odpowiedziach, wyłącza schowek i DevTools. Pauzę zdejmie tylko właściciel; każde zadanie ma
   własne okno przeglądarki (`cudze_okno`); dziennik bez treści.
@@ -423,7 +423,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
 | `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |
 | `knowledge/` | szablon brand kitu (`brands/_szablon`); szablon USER.md jest w skillu `onboarding-interview` Jarva |
-| `komputer/` | computer use: bramka sterownika ekranu `jarvo_cua.py` (`HERMES_CUA_DRIVER_CMD`), wtyczka Jarva `plugin/` (narzędzie `komputer`); projekt i etapy w [KOMPUTER.md](KOMPUTER.md) |
+| `komputer/` | Wtyczki Hermesa do przeglądarki i narzędzia `komputer`. Program `jarvo-komputer` obsługuje bramkę (`HERMES_CUA_DRIVER_CMD`) i sterownik ekranu. [Opis](KOMPUTER.md) |
 | `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `plugin/silnik.py` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
 | `wiedza/` | skarbiec wiedzy (drugi mózg): `wiedza.py` (zasiew, indeks FTS5, szukanie, szkice, orzeczenia, lint, graf, git), `SCHEMA.md`, zasiew księgi błędów `bledy/` i wtyczka (`plugin/`, w niej hak księgi błędów `ksiega_bledow.py`); projekt w [WIEDZA.md](WIEDZA.md) |
 | `branding/` | skórka Jarvo (banner, logo, motyw i tłumaczenie dashboardu), łatka powłoki `/jarvo` (`powloka.json`, `powloka.js`) |
@@ -450,7 +450,7 @@ SOURCES (licencje).
 - **Dokumentacja zawsze zgodna z kodem:** zmiana w kodzie aktualizuje w tym samym commicie każdy dokument, który ją
   opisuje (README, `docs/*.md` z tym plikiem włącznie, README i CHANGELOG profilu): nazwy, liczby, ścieżki, komendy, statusy.
   `validate.py` pilnuje linków i kotwic, pełnej listy floty w dokumentach przeglądowych i liczb skilli/evals w tabelach.
-- Przed commitem: `python -m pytest -q` i `python scripts/validate.py` bez błędów (na Windows i macOS z
+- Przed commitem: `python -m pytest -q` i `jarvo skrypt validate` bez błędów (na Windows i macOS z
   `PYTHONUTF8=1`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml i shellcheck z `requirements-dev.txt`).
 - **Instalacja natywna jednym poleceniem** (od etapu E13): nowa zależność do manifestu `vendor/natywne.yaml` (sumy na
   pięć platform, lock z `scripts/natywne.py generuj`), zmiany na komputerze tylko przez `jarvo/zmiany_hosta.py`, Hermes

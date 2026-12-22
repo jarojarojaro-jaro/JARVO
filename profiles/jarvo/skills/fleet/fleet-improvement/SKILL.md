@@ -22,7 +22,7 @@ Flota uczy się na własnych błędach, ale **repo jest źródłem prawdy**. Ule
 ## Źródła sygnałów
 - uwagi i korekty właściciela po odbiorze wyników,
 - blokady `capability` (luka w zakresie floty), awarie i porzucone zadania z przeglądu tygodnia,
-- skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`poczekalnia.py lista`, niżej),
+- skille, które agenci sami utworzyli albo poprawili: czekają w poczekalni (`jarvo skrypt poczekalnia lista`, niżej),
 - wynik evals (`evals` w przeglądzie tygodnia): spadek po wdrożeniu to sygnał, nie wyrok.
 
 Nauka z zewnątrz (link, paper) to nie lekcja z błędu: próba z miarą rusza od razu według `skrzynka-linkow` (krok 5),
@@ -51,13 +51,13 @@ Pojedynczy błąd to jeszcze nie reguła. Każdą obserwację zapisujesz w `@@KN
 ```
 Pola dopisywane później, tylko gdy są: `· waga: bezpieczeństwo|pieniądze|A2`, `· wdrożone: RRRR-MM-DD <commit>`
 (zmiana weszła do repo), `· powroty: t_…` (karty, na których błąd wrócił po wdrożeniu). Jedna linia = jeden wpis,
-pola rozdzielone „ · ”: tak czyta je `lekcje.py` (0 tokenów).
+pola rozdzielone „ · ”: tak czyta je `jarvo skrypt lekcje` (0 tokenów).
 - Ta sama lekcja wraca → dopisujesz kartę, zwiększasz licznik i datę `ostatnio` zamiast zakładać nowy wpis (najpierw
   sprawdź, czy podobna już jest, także w SOUL i skillach agenta: nie dubluj istniejących zasad).
 - **Propozycja zmiany dopiero przy 3 potwierdzeniach z różnych kart** (albo 1, gdy błąd dotyczy bezpieczeństwa,
   pieniędzy lub akcji A2). Mniej = lekcja czeka w księdze.
 - Lekcja bez nowego potwierdzenia przez 60 dni wypada z księgi (przegląd tygodnia). Wdrożonych nie przycinasz.
-- `@@PY@@ "$HERMES_HOME/scripts/lekcje.py"` liczy to za Ciebie: `gotowe` (do propozycji), `przeterminowane` (do usunięcia),
+- `jarvo skrypt lekcje` liczy to za Ciebie: `gotowe` (do propozycji), `przeterminowane` (do usunięcia),
   `wdrozone` ze `skutek` (za ACE: pomogło / zaszkodziło z wyniku evals przed i po dacie wdrożenia). `zaszkodziło` albo
   `uwaga` o powrotach → propozycja poprawki albo cofnięcia tej zmiany (dowód: wynik przed i po, commit, karty powrotów).
   `brak pomiaru` → nic nie wnioskuj, napisz, że brak przebiegu evals po wdrożeniu.
@@ -75,14 +75,14 @@ Ryzyko: <co może się pogorszyć>
 
 ## Poczekalnia skilli (zapisy agentów czekają na zgodę)
 Specjaliści mają `skills.write_approval: true`: skill, który agent sam utworzy albo poprawi, nie wchodzi od razu do
-profilu, tylko czeka w poczekalni. Zbiera je `@@PY@@ "$HERMES_HOME/scripts/poczekalnia.py" lista` (skan tymi samymi wzorcami
+profilu, tylko czeka w poczekalni. Zbiera je `jarvo skrypt poczekalnia lista` (skan tymi samymi wzorcami
 co skille zewnętrzne, odcisk każdej wersji, wiek wpisu).
 1. Każdy wpis oceń jak propozycję: czy dubluje istniejący skill albo SOUL, czy jest sprawdzalny, czy nie rozszerza
    uprawnień agenta. `blokuje: true` (ustalenie high/critical) → zaproponuj odrzucenie, nigdy zatwierdzenie.
 2. Zapytaj właściciela jedną kartą decyzji: agent, skill, co zmienia (jedno zdanie), skąd (`sam po zadaniu` /
    `w rozmowie`), odcisk. Zgoda dotyczy tego odcisku.
-3. Po „ok” właściciela: `poczekalnia.py zatwierdz <agent> <id> --odcisk <odcisk>`; po „nie”:
-   `poczekalnia.py odrzuc <agent> <id> --powod "…"`. Bez zgody nie zatwierdzasz niczego, także „drobnej poprawki”.
+3. Po „ok” właściciela: `jarvo skrypt poczekalnia zatwierdz <agent> <id> --odcisk <odcisk>`; po „nie”:
+   `jarvo skrypt poczekalnia odrzuc <agent> <id> --powod "…"`. Bez zgody nie zatwierdzasz niczego, także „drobnej poprawki”.
 4. Zatwierdzony skill działa lokalnie, ale repo jest źródłem prawdy: dopisz go do propozycji przeniesienia do repo,
    inaczej zniknie przy przebudowie profilu.
 - `brama_wylaczona` w liście = profil zapisuje skille z pominięciem poczekalni: zgłoś to właścicielowi od razu.
@@ -92,6 +92,6 @@ co skille zewnętrzne, odcisk każdej wersji, wiek wpisu).
 2. Zmiana trafia do repo Jarvo (profil agenta / skill) i przechodzi walidację (`make validate`).
 3. Wdrożenie przez aktualizację instalacji (`jarvo update`).
 4. Nowe scenariusze testowe w `evals/<agent>/`, żeby błąd nie wrócił.
-5. W księdze lekcji dopisz `· wdrożone: <data> <commit>`: od tej chwili `lekcje.py` mierzy skutek zmiany.
+5. W księdze lekcji dopisz `· wdrożone: <data> <commit>`: od tej chwili `jarvo skrypt lekcje` mierzy skutek zmiany.
 
 Do czasu wdrożenia możesz łagodzić problem w kartach, dopisując brakujący warunek do DoD i KONTEKSTU.

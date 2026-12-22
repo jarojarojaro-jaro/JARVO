@@ -1,9 +1,9 @@
 # Kolaż Vox (`vox`, w kodzie `y2_vox`)
 
-Argument leży na biurku z prawdziwymi materiałami (wycinki, zdjęcia, dokumenty, zrzuty ekranu), kamera jeździ po nim jak oko dziennikarza śledczego, a linie i zakreślacz rysują się skokowo; wiarygodność bierze się z tego, że te rzeczy naprawdę tu położono. Wzór: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" wzor vox --arkusz out/wideo/wzor-vox.jpg`; start: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" szablon vox [--format 9:16] -o out/wideo/src/klip-vox/spec.json`.
+Argument leży na biurku z prawdziwymi materiałami (wycinki, zdjęcia, dokumenty, zrzuty ekranu), kamera jeździ po nim jak oko dziennikarza śledczego, a linie i zakreślacz rysują się skokowo; wiarygodność bierze się z tego, że te rzeczy naprawdę tu położono. Wzór: `jarvo skrypt gramatyka wzor vox --arkusz out/wideo/wzor-vox.jpg`; start: `jarvo skrypt gramatyka szablon vox [--format 9:16] -o out/wideo/src/klip-vox/spec.json`.
 
 Kod: klip `$HUASHU/scripts/engine/clips/y2_vox.js`, przykład `$HUASHU/scripts/engine/examples/y2_vox.json` (tytuł, dwa zrzuty wykresów z `examples/assets/`, `highlight` z najazdem, fiszka), film pokazowy `$HUASHU/scripts/engine/demos/y2_vox/` (MIT). Film pokazowy ma 8 s, 3 ujęcia i 2 przejścia (ok. 2,5–3 razy gęściej niż prawdziwy film): bierz technikę, nie tempo. Jego fakty to prawdziwe liczby z pracy Google o rozpoznawaniu kotów z 2012 r. (arXiv:1112.6209 i blog Google).
-Potok: `szablon` → polskie teksty, prawdziwe zrzuty i `slowo` → `gramatyka.py sprawdz` → `gramatyka.py render … --klatki 0.5,2,4` (sprawdź `rect`) → pełny `render`.
+Potok: `szablon` → polskie teksty, prawdziwe zrzuty i `slowo` → `jarvo skrypt gramatyka sprawdz` → `jarvo skrypt gramatyka render … --klatki 0.5,2,4` (sprawdź `rect`) → pełny `render`.
 
 ## Kiedy
 - Prawdziwe archiwa, wiadomości, historia, mapy, ludzie: „jak do tego doszło”, „kto, kiedy i co powiedział”.
@@ -55,7 +55,7 @@ Potok: `szablon` → polskie teksty, prawdziwe zrzuty i `slowo` → `gramatyka.p
 | `highlight` | `data.rect=[x,y,w,h]` (0..1 względem **bieżącego obrazu**, czyli ostatniego `image` z `at` ≤ `at` tego cue) | Zakreślacz (0,6 s, 12 fps, multiply) → ręczne czerwone kółko (od +0,5 s) → najazd kamery na ten fragment (najwyżej 2,6 razy bliżej niż dotąd, kółko zostaje w kadrze). Gdy początek ramki jest poza kadrem, kamera najpierw tam jedzie i staje klatkę przed `at`. Następne kółko na tym samym obrazie przygasza poprzednie do 25%. Ramka szersza niż pół obrazu → bez najazdu bliżej niż na szerokość obrazu. Na kartach tekstowych nie działa; gdy po obrazie przyszła już karta, zakreślenie rysuje się na obrazie, ale kamera do niego nie wraca. | `{"at":2.5,"kind":"highlight","data":{"rect":[0.1,0.2,0.3,0.1]}}` |
 
 ## Minimalny spec (po polsku)
-Bez zrzutów też działa: tytuł i fiszki. Ostatni cue jest przypięty do słowa „cennik” w narracji: `gramatyka.py` liczy jego `at` z `os_czasu.json` (`film.py narracja`); `nth` (od 1) wybiera wystąpienie, `offset` przesuwa w sekundach.
+Bez zrzutów też działa: tytuł i fiszki. Ostatni cue jest przypięty do słowa „cennik” w narracji: `jarvo skrypt gramatyka` liczy jego `at` z `os_czasu.json` (`jarvo skrypt film narracja`); `nth` (od 1) wybiera wystąpienie, `offset` przesuwa w sekundach.
 
 ```json
 {"grammar":"y2_vox","duration":8,"cues":[
@@ -68,7 +68,7 @@ Bez zrzutów też działa: tytuł i fiszki. Ostatni cue jest przypięty do słow
 - **Wszystko płynnie w 60 fps** wygląda jak firmowa reklama; wszystko w 12 fps przyprawia kamerę o zawrót głowy. Kamera płynna, elementy skokowe. W scenie pisanej samodzielnie skok licz od `at` (`MO.step(t − at, 12)`), nie z bezwzględnej siatki 12 fps: inaczej element pokazuje się do jednego kroku za wcześnie (przy 30 fps 2 klatki).
 - **Chwyty z szablonów:** darty papier, wyskok każdego zdjęcia, faktura drgająca co klatkę. W pomiarach ich nie ma; zdjęcia są w kadrze od cięcia, papier stoi, przejścia to głównie cięcia i najazdy. Im więcej efektownych wejść, tym mniej „redakcyjnie”.
 - **Żółć logo Vox jako duże tło i za dużo kolorów.** Żółty to zakreślacz w tonie `#DACF08`, tylko do podkreśleń. Podstawa: czerń, papierowa biel, jedna czerwień i najwyżej jeden akcent.
-- **`rect` na oko myli się o 20–30%.** Najpierw stopklatki (`gramatyka.py render … --klatki`), potem poprawka.
+- **`rect` na oko myli się o 20–30%.** Najpierw stopklatki (`jarvo skrypt gramatyka render … --klatki`), potem poprawka.
 - **Pion: zakreślaj półzdanie, które lektor właśnie czyta.** Zrzut na biurku w pionie ma ok. 900 px szerokości; tekst strony 16 px trzeba przybliżyć 2–2,5 razy, żeby był czytelny. Ramka na prawie całą szerokość nie zmieści kółka i kamera nie najedzie. Zdanie na dwie linie rozbij na dwa `highlight`, każdy na jedno słowo kluczowe (pomiar: najazd 2,4×, wysokość liter ok. 50 px).
 - **Polskie karty są dłuższe.** Żeby pisanie zostało przy 13 znakach/s, odstęp do następnego cue ma wynosić co najmniej liczba znaków / 13 + 1,45 s; krótszy odstęp przyspiesza pisanie (najwyżej 40 znaków/s). Gęste cue każą też kamerze ruszać, zanim dojedzie.
 - **Prawdziwe materiały zostają prawdziwe.** Zrzuty proporcjonalnie, bez ucinania kluczowego UI; nie podrabiaj archiwum, którego nie ma.

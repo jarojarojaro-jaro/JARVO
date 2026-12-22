@@ -54,11 +54,15 @@ pub fn katalog_aplikacji(program: &Path, kod: &Path) -> Result<PathBuf, Awaria> 
     match biezace.get("app") {
         Some(Value::String(app)) if !app.is_empty() => {
             let app = system::pathlib(app.as_ref());
-            Ok(if app.join("jarvo").join("start.py").is_file() {
-                app
-            } else {
-                kod.to_path_buf()
-            })
+            Ok(
+                if app.join("vendor").join("natywne.lock.json").is_file()
+                    || app.join("jarvo").join("start.py").is_file()
+                {
+                    app
+                } else {
+                    kod.to_path_buf()
+                },
+            )
         }
         Some(inne) if prawdziwa(inne) => Err(Awaria {
             klasa: "TypeError",
@@ -273,6 +277,35 @@ mod testy {
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), app);
         fs::write(program.join("current.json"), "{\"app\": 5}").unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap_err().klasa, "TypeError");
+        fs::write(program.join("current.json"), "{\"app\": 1180591620717411303424}").unwrap();
+        let blad = katalog_aplikacji(&program, &kod).unwrap_err();
+        assert_eq!(blad.klasa, "TypeError");
+        assert!(blad.komunikat.ends_with("not 'int'"), "{}", blad.komunikat);
+        fs::write(program.join("current.json"), "{\"app\": 1.5}").unwrap();
+        assert!(
+            katalog_aplikacji(&program, &kod)
+                .unwrap_err()
+                .komunikat
+                .ends_with("not 'float'")
+        );
+        fs::write(program.join("current.json"), "{\"app\": 1e3}").unwrap();
+        assert!(
+            katalog_aplikacji(&program, &kod)
+                .unwrap_err()
+                .komunikat
+                .ends_with("not 'float'")
+        );
+        fs::write(
+            program.join("current.json"),
+            "{\"x\":{\"app\":1.5},\"\\u0061pp\":1180591620717411303424}",
+        )
+        .unwrap();
+        assert!(
+            katalog_aplikacji(&program, &kod)
+                .unwrap_err()
+                .komunikat
+                .ends_with("not 'int'")
+        );
         fs::write(program.join("current.json"), "[1]").unwrap();
         assert_eq!(katalog_aplikacji(&program, &kod).unwrap(), kod);
     }

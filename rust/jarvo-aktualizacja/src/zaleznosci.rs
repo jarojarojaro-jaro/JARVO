@@ -419,21 +419,15 @@ pub(crate) fn czytaj_magazyn_natywny(u: &Uklad) -> Result<Option<String>, BladAk
     }
     let plik = u.jarvo_dane().join("konfig").join("github-token");
     if plik.is_file() {
-        let ok_prawa = if cfg!(windows) {
-            true
-        } else {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                fs::metadata(&plik)
-                    .map(|m| m.permissions().mode() & 0o077 == 0)
-                    .unwrap_or(false)
-            }
-            #[cfg(not(unix))]
-            {
-                true
-            }
+        #[cfg(unix)]
+        let ok_prawa = {
+            use std::os::unix::fs::PermissionsExt;
+            fs::metadata(&plik)
+                .map(|m| m.permissions().mode() & 0o077 == 0)
+                .unwrap_or(false)
         };
+        #[cfg(not(unix))]
+        let ok_prawa = true;
         if ok_prawa && let Ok(tekst) = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10) {
             let pierwsza = jarvo_fundament::tekst::linie(&tekst).first().copied().unwrap_or("");
             return Ok(rdzen::klucz_dobry(Some(pierwsza)));

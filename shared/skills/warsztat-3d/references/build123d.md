@@ -15,7 +15,7 @@ scianka = 2.0          # ≥ 1,2 mm przy druku z dyszą 0,4
 with BuildPart() as czesc:
     Box(szer, gl, wys, align=(Align.CENTER, Align.CENTER, Align.MIN))   # stoi na podłodze
     ...
-wynik = czesc.part                 # obowiązkowo na końcu: to bierze cad.py
+wynik = czesc.part                 # obowiązkowo na końcu: to bierze jarvo skrypt cad
 ```
 
 ## Dwa style (można mieszać)
@@ -82,7 +82,7 @@ potem `extrude`). Z internetu nic nie pobierasz.
 
 ## Sprawdzenie w skrypcie (gdy trzeba)
 `czesc.part.volume`, `czesc.part.bounding_box().size`, `czesc.part.is_valid`, `len(czesc.part.solids())`;
-`print()` trafia do logu budowy, ale wynik i tak sprawdza raport `cad.py zbuduj`.
+`print()` trafia do logu budowy, ale wynik i tak sprawdza raport `jarvo skrypt cad zbuduj`.
 
 ## Częste błędy
 - `wynik` nie ustawiony → raport mówi, czego brakuje. Ustaw `wynik = czesc.part` na końcu.

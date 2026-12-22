@@ -294,7 +294,7 @@ fn rozpoznaj_11(s: &str) -> Option<()> {
         return Some(());
     }
     let mala = s.to_ascii_lowercase();
-    if matches!(mala.as_str(), "yes" | "no" | "on" | "off" | "y" | "n") {
+    if matches!(mala.as_str(), "yes" | "no" | "on" | "off") {
         return Some(());
     }
     // data albo znacznik czasu PyYAML (YYYY-MM-DD...)

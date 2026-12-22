@@ -2425,10 +2425,16 @@ pub fn sprawdz_porty(
     z: &dyn Zaplecze,
 ) -> Result<Vec<Value>, Blad> {
     let dziala = stan.is_some();
-    let nasze = match stan {
-        Some(s) => pidy_jarva(s),
-        None => HashSet::new(),
-    };
+    let mut nasze = HashSet::new();
+    if let Some(s) = stan {
+        nasze = pidy_jarva(s);
+        // Usługa `hermes-panel` nie jest w stanie dla właściciela, a trzyma port podglądu.
+        if let Ok(tekst) = std::fs::read_to_string(u.stan.join("nadzorca-ukryte.json"))
+            && let Ok(ukryte) = serde_json::from_str::<Value>(&tekst)
+        {
+            nasze.extend(pidy_jarva(&ukryte));
+        }
+    }
     let env = ot.env()?;
     let mut wyniki = Vec::new();
     for (nazwa, port) in porty(u, &env, z)? {
@@ -5043,6 +5049,18 @@ mod testy {
                 .as_str()
                 .unwrap()
                 .contains("używa go Jarvo (python.exe, PID 112)")
+        );
+        fs::create_dir_all(&u.stan).unwrap();
+        fs::write(
+            u.stan.join("nadzorca-ukryte.json"),
+            r#"{"uslugi": {"hermes-panel": {"pid": 113, "pidy": [113]}}}"#,
+        )
+        .unwrap();
+        *m.sluchacz.borrow_mut() = Some((113, "hermes".to_owned()));
+        let w = sprawdz_porty(&u, &m, Some(&stan), &m).unwrap();
+        assert!(
+            w.iter()
+                .any(|x| x["opis"].as_str().unwrap().contains("używa go Jarvo (hermes, PID 113)"))
         );
         *m.sluchacz.borrow_mut() = Some((999, "obcy.exe".to_owned()));
         let w = sprawdz_porty(&u, &m, Some(&stan), &m).unwrap();

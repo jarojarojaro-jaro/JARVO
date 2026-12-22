@@ -22,7 +22,7 @@ W nazwie, podtytule i krótkim opisie także „nowość”, „top”, „hit�
 **Adresy:** `privacyPolicyUrl` to ten sam adres co w aplikacji (ekran Prywatność); `supportUrl` ze stroną z e-mailem
 albo telefonem; w Google adres usuwania konta wpisuje właściciel w Data safety (`firma.usuwanie_konta_url`).
 
-**Notatki dla recenzenta, wzór** (szkic robi `pakiet.py szkic`):
+**Notatki dla recenzenta, wzór** (szkic robi `jarvo skrypt pakiet szkic`):
 ```
 Main features:
 - Booking a visit: choose a service, a stylist and a time slot (Home tab).

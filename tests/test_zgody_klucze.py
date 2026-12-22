@@ -13,10 +13,8 @@ import importlib.util
 import json
 import logging
 import os
-import random
-import string
+import re
 import sys
-import time
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import quote
@@ -42,6 +40,10 @@ ZMIENNE = ["HERMES_HOME", "TERMINAL_CWD", "JARVO_FOLDER_PROJEKTU", "JARVO_TRYB_Z
 KLUCZ_API = "sk-" + "test" + "A1b2C3d4" * 4
 TOKEN_GH = "gh" + "o_" + "Z9y8X7w6" * 4 + "q1"
 HASLO = "Haslo" + "-" + "x7Q" * 5 + "!z"
+# nazwy zmiennych z kluczami jak klucze.rs (ZMIENNA_SEKRETU_RE): otoczenie testów nie miesza się do wyników
+_ZMIENNA_SEKRETU = re.compile(
+    r"(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|PASS|PWD|CREDENTIALS?|AUTH|COOKIE|"
+    r"PRIVATE_KEY|WEBHOOK(?:_URL)?|DSN)(?:_|$)", re.I)
 
 
 @dataclass
@@ -85,6 +87,8 @@ def sr(tmp_path, monkeypatch):
         pass
     for k in ZMIENNE:
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("HOME", str(dom))
+    monkeypatch.delenv("USERPROFILE", raising=False)
     monkeypatch.setenv("HERMES_HOME", str(home))
     monkeypatch.setenv("TERMINAL_CWD", str(proj))
     monkeypatch.setenv("JARVO_TRYB_ZGOD", "auto")
@@ -103,23 +107,11 @@ def sr(tmp_path, monkeypatch):
     monkeypatch.setattr(z, "_baza", lambda task_id: os.environ.get("TERMINAL_CWD"))
     monkeypatch.setattr(z, "_terminal_cwd", lambda: os.environ.get("TERMINAL_CWD", ""))
     monkeypatch.setattr(z, "_dom", lambda: str(dom))
-    monkeypatch.setattr(z, "_domy", lambda: [str(dom)])
-    monkeypatch.setattr(z, "_tymczasowe", lambda: [str(tmp_path / "temp")])
     monkeypatch.setattr(z, "_podagent", lambda: bool(os.environ.get("HERMES_DELEGATED_CHILD_CONTEXT")))
     monkeypatch.setattr(z, "_env_sesji", lambda nazwa: os.environ.get(nazwa, ""))
-    monkeypatch.setattr(z, "_TRYB_W_PROCESIE", {})
-    monkeypatch.setattr(z, "_STAN_CACHE", {})
-    monkeypatch.setattr(z, "_PRZEPUSZCZONE", type(z._PRZEPUSZCZONE)())
-    monkeypatch.setattr(z, "_START", None)
-    monkeypatch.setattr(z, "_MIEJSCA_KLUCZY", {})
-    monkeypatch.setattr(K, "domy", lambda: [str(dom)])
-    monkeypatch.setattr(K, "_SEJF", [K.Sejf(zrodla=lambda: ([str(konfig), str(dom / ".config" / "gh")],
-                                                              [str(proj / ".env"), str(home / ".env")]),
-                                            miejsca=lambda: K.Miejsca([str(dom)], [str(konfig)]))])
     for nazwa in list(os.environ):              # klucze z otoczenia procesu testów nie mieszają się do wyników
-        if K._ZMIENNA_SEKRETU.search(nazwa):
+        if _ZMIENNA_SEKRETU.search(nazwa):
             monkeypatch.delenv(nazwa)
-    K._MASKOWANE.clear()
     z._zamroz()
     return Sr(dom, dane, home, konfig, proj)
 
@@ -359,7 +351,18 @@ def test_maskowanie_base64_url_i_json(sr):
 
 
 def test_wzorce_bez_sejfu(sr, monkeypatch):
-    monkeypatch.setattr(K, "_SEJF", [K.Sejf(zrodla=lambda: ([], []))])
+    puste = sr.dom.parent / "puste"
+    dom, home = puste / "dom", puste / "dane" / "profiles" / "jarvo"
+    for d in (dom, home):
+        d.mkdir(parents=True)
+    monkeypatch.setenv("HOME", str(dom))
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.delenv("JARVO_DIR", raising=False)
+    monkeypatch.setattr(z, "_hermes_home", lambda: home)
+    monkeypatch.setattr(z, "_dom", lambda: str(dom))
+    for nazwa in list(os.environ):
+        if _ZMIENNA_SEKRETU.search(nazwa):
+            monkeypatch.delenv(nazwa)
     klucz = "sk-" + "ant-" + "Q" * 30
     pem = "-----BEGIN " + "OPENSSH PRIVATE KEY-----\nabc\n-----END " + "OPENSSH PRIVATE KEY-----"
     nowy = K.hak_terminala(command="x", output=f"{klucz}\n{pem}\nAuthorization: Bearer abc123def456\n")
@@ -375,7 +378,6 @@ def test_odswiezenie_po_zmianie_pliku(sr):
     plik.write_text(f"OPENAI_API_KEY={nowy_klucz}\n", encoding="utf-8")
     st = plik.stat()
     os.utime(plik, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
-    K._MASKOWANE.clear()
     nowe = K.hak_terminala(command="x", output=f"v={nowy_klucz}")
     assert nowe and nowy_klucz not in nowe and "[klucz ukryty: OPENAI_API_KEY]" in nowe
     (sr.konfig / "drugi.env").write_text(f"DRUGI_TOKEN={nowy_klucz[::-1]}\n", encoding="utf-8")
@@ -402,48 +404,8 @@ def test_middleware_maskuje_przed_innymi_hakami(sr):
     assert K.hak_wyniku(tool_name="read_file", result=wynik) is None      # drugi raz nic do zmiany
 
 
-def test_blad_maskowania_nie_wywraca_narzedzia(sr, monkeypatch, caplog):
-    def zepsute(self):
-        raise RuntimeError("awaria")
-    monkeypatch.setattr(K.Sejf, "odswiez", zepsute)
-    klucz = "sk-" + "ant-" + "W" * 30
-    with caplog.at_level(logging.WARNING):
-        nowy = K.hak_terminala(command="x", output=f"a {klucz} b")
-        koperta = K.maskuj_wynik({"content": [{"type": "text", "text": f"a {klucz}"}]})
-    assert nowy is not None and klucz not in nowy                 # zostały wzorce
-    assert klucz not in json.dumps(koperta)
-    assert any("maskowanie" in r.getMessage() or "sejf" in r.getMessage() for r in caplog.records)
-
-
-def test_czas_maskowania_200_kb_150_wartosci(tmp_path, monkeypatch):
-    """Pomiar 4.12 na serwerze floty: ok. 12 ms (tekst) i 14 ms (JSON terminala) dla 200 KB i 150 wartości;
-    wymaganie < 20 ms, próg testu z zapasem na wolniejsze maszyny."""
-    los = random.Random(7)
-    znaki = string.ascii_letters + string.digits
-    wartosci = {f"KLUCZ_{i}": "".join(los.choice(znaki) for _ in range(los.randint(20, 60))) for i in range(150)}
-    plik = tmp_path / "sejf.env"
-    plik.write_text("\n".join(f"{n}={v}" for n, v in wartosci.items()), encoding="utf-8")
-    sejf = K.Sejf(zrodla=lambda: ([], [str(plik)]))
-    for nazwa in list(os.environ):
-        if K._ZMIENNA_SEKRETU.search(nazwa):
-            monkeypatch.delenv(nazwa)
-    slowa = ["def", "return", "self.value", "/home/x/dev/plik.py", "INFO", "2026-12-04", "error:", "ok", "{", "}"]
-    tekst = "\n".join(" ".join(los.choice(slowa) for _ in range(12)) for _ in range(4000))[:199_000]
-    tekst += f" {wartosci['KLUCZ_7']} " + base64.b64encode(f"KLUCZ_9={wartosci['KLUCZ_9']}".encode()).decode()
-    teksty = [tekst, json.dumps({"output": tekst, "exit_code": 0})]
-    for t in teksty:
-        K._MASKOWANE.clear()
-        K.maskuj_tekst(t, sejf)                   # rozgrzanie: pierwsze wczytanie sejfu
-        czasy = []
-        for _ in range(9):
-            K._MASKOWANE.clear()
-            t0 = time.perf_counter()
-            wynik = K.maskuj_tekst(t, sejf)
-            czasy.append(time.perf_counter() - t0)
-        assert wartosci["KLUCZ_7"] not in wynik and wartosci["KLUCZ_9"] not in wynik
-        # najlepszy z przebiegów: koszt samego algorytmu; mediana łapała obciążenie maszyny (21.12: 82 ms na InstaBoxie
-        # z kilkunastoma biegami naraz), a regresja algorytmu podnosi każdy przebieg
-        assert min(czasy) < 0.040, f"maskowanie {min(czasy) * 1000:.1f} ms"
+# test_blad_maskowania_nie_wywraca_narzedzia i test_czas_maskowania_200_kb_150_wartosci sprawdzają wnętrze Rusta
+# (Sejf z własnymi źródłami) i są w rust/jarvo-zgody/tests/k.rs.
 
 
 # ------------------------------------------------------------------------------------------------ zgodność list
@@ -467,12 +429,8 @@ PRZYKLADY_JAWNE = (
 
 
 def test_lista_miejsc_poufnych_zgodna_z_panelem():
-    """Jedna lista w klucze.py; panel (hq/plugin/ochrona.py: poufny_krok) rozpoznaje każdy przykład poufny."""
-    m = K.Miejsca(["/home/x"], ["/d/jarvo/konfig"])
-    for p in PRZYKLADY_POUFNE:
-        assert m.poufna(p), p
-    for p in PRZYKLADY_JAWNE:
-        assert not m.poufna(p), p
+    """Miejsca poufne (klucze.rs) sprawdza rust/jarvo-zgody/tests/k.rs; panel (hq/plugin/ochrona.py: poufny_krok)
+    rozpoznaje każdy przykład poufny."""
     ochrona = load_script("hq/plugin/ochrona.py", "jarvo_test_klucze_ochrona")
     for p in PRZYKLADY_POUFNE:
         assert ochrona.poufny_krok(p), p
@@ -481,9 +439,7 @@ def test_lista_miejsc_poufnych_zgodna_z_panelem():
         assert not ochrona.poufny_krok(p), p
 
 
-def test_sekrety_to_kopia_wzorcow_komputera():
-    zasady = load_script("infra/komputer/zasady.py", "jarvo_test_klucze_zasady")
-    assert "|".join(K._WZORY_SEKRETOW) == zasady.SEKRETY.pattern
+# test_sekrety_to_kopia_wzorcow_komputera porównuje WZORY_SEKRETOW z infra/komputer/zasady.py w rust/jarvo-zgody/tests/k.rs.
 
 
 def test_rejestracja_maskowania():
@@ -507,9 +463,10 @@ def test_rejestracja_maskowania():
     assert ctx.middleware["tool_execution"][0] is K.middleware          # zewnętrzne ogniwo
 
 
-def test_jawne_dane_konta_zostaja_widoczne():
+def test_jawne_dane_konta_zostaja_widoczne(sr):
     """Z pliku sejfu maskujemy klucze, nie dane, po których agent rozpoznaje konto i urządzenie (e-mail, adres telefonu,
-    domena, data, opis); wartość pod nazwą klucza i losowy ciąg bez nazwy klucza są maskowane."""
+    domena, data, opis); wartość pod nazwą klucza i losowy ciąg bez nazwy klucza są maskowane. Dokładne pary
+    wartosci_z_tekstu sprawdza rust/jarvo-zgody/tests/k.rs."""
     klucz = "nm" + "-" + "q7" * 14
     losowy = "Zx9" + "kLm2" * 6
     fraza = " ".join(["lampa", "rzeka", "okno", "zegar"] * 3)
@@ -517,8 +474,17 @@ def test_jawne_dane_konta_zostaja_widoczne():
         "GOOGLE_EMAIL=flota.trzecia@example.com", "ADB=100.64.10.20:5555", "PANEL=panel.example.com:8443",
         "ZALOZONE=2026-11-23T10:15:00", "OPIS=konto floty na trzecim telefonie", f"NUMES_API_KEY={klucz}",
         f"IDENTYFIKATOR={losowy}", f"SEED_PHRASE=\"{fraza}\"", "kodZapasowy=4821-9930-1177"])
-    pary = dict(K.wartosci_z_tekstu("third.env", env))
-    assert pary == {"NUMES_API_KEY": klucz, "IDENTYFIKATOR": losowy, "SEED_PHRASE": fraza, "kodZapasowy": "4821-9930-1177"}
+    (sr.konfig / "numes-konta" / "third.env").write_text(env + "\n", encoding="utf-8")
     dane = json.dumps({"email": "flota.trzecia@example.com", "host": "100.64.10.20:5555", "refreshToken": klucz,
                        "konto": {"nazwa": "trzecie konto floty", "id": losowy}})
-    assert sorted(v for _, v in K.wartosci_z_tekstu("auth.json", dane)) == sorted([klucz, losowy])
+    (sr.home / "auth.json").write_text(dane, encoding="utf-8")
+    widok = "\n".join(["flota.trzecia@example.com", "100.64.10.20:5555", "panel.example.com:8443",
+                       "2026-11-23T10:15:00", "konto floty na trzecim telefonie", klucz, losowy, fraza,
+                       "4821-9930-1177"])
+    nowy = K.hak_terminala(command="x", output=widok)
+    assert nowy is not None
+    for jawne in ("flota.trzecia@example.com", "100.64.10.20:5555", "panel.example.com:8443",
+                  "2026-11-23T10:15:00", "konto floty na trzecim telefonie"):
+        assert jawne in nowy, jawne
+    for tajne in (klucz, losowy, fraza, "4821-9930-1177"):
+        assert tajne not in nowy, tajne

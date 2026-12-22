@@ -112,10 +112,10 @@ wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 
 **Komendy:**
 ```bash
-python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
-python3 scripts/run-evals.py --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
-python3 scripts/evals-wyniki.py --wyniki <dane>/eval-results trend
-python3 scripts/evals-wyniki.py --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
+jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
+jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
+jarvo skrypt evals-wyniki --wyniki <dane>/eval-results trend
+jarvo skrypt evals-wyniki --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```
 
 **Naprawione przy okazji (2026-10-13):**
@@ -152,9 +152,9 @@ nie zapisuje ich od razu: każdy zapis `skill_manage` (nowy skill, poprawka, pli
 (`scripts/skan_skilli.py`: wstrzyknięcia, sekrety, pobierz-i-uruchom, ukryte znaki, groźny kod). Jarvo pokazuje je
 w przeglądzie tygodnia z odciskiem; właściciel decyduje:
 ```bash
-python3 $HERMES_HOME/scripts/poczekalnia.py lista
-python3 $HERMES_HOME/scripts/poczekalnia.py zatwierdz jarvo-web 3f9c0a1b --odcisk 1a2b3c4d5e6f   # po „ok”
-python3 $HERMES_HOME/scripts/poczekalnia.py odrzuc jarvo-web 3f9c0a1b --powod "dubluje nowa-strona"
+jarvo skrypt poczekalnia lista
+jarvo skrypt poczekalnia zatwierdz jarvo-web 3f9c0a1b --odcisk 1a2b3c4d5e6f   # po „ok”
+jarvo skrypt poczekalnia odrzuc jarvo-web 3f9c0a1b --powod "dubluje nowa-strona"
 ```
 - odcisk = SHA-256 agenta, id i treści zmiany: zgoda dotyczy tej wersji, inna treść wymaga nowej zgody,
 - ustalenie skanu `high`/`critical` blokuje zatwierdzenie,

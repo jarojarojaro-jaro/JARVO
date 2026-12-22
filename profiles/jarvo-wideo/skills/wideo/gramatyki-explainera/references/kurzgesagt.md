@@ -1,9 +1,9 @@
 # Kurzgesagt – płaska animacja popularnonaukowa (`kurzgesagt`, w kodzie `y1_kurzgesagt`)
 
-Pojęcie staje się świecącą planetą w świecie, który da się powiększać bez końca: kamera przechodzi między skalami, a w kadrze zawsze coś lekko się rusza. Wzór: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" wzor kurzgesagt --arkusz out/wideo/wzor-kurzgesagt.jpg`; start: `@@PY@@ "$HERMES_HOME/scripts/gramatyka.py" szablon kurzgesagt [--format 9:16] -o out/wideo/src/klip-kurzgesagt/spec.json`.
+Pojęcie staje się świecącą planetą w świecie, który da się powiększać bez końca: kamera przechodzi między skalami, a w kadrze zawsze coś lekko się rusza. Wzór: `jarvo skrypt gramatyka wzor kurzgesagt --arkusz out/wideo/wzor-kurzgesagt.jpg`; start: `jarvo skrypt gramatyka szablon kurzgesagt [--format 9:16] -o out/wideo/src/klip-kurzgesagt/spec.json`.
 
 Kod: klip `$HUASHU/scripts/engine/clips/y1_kurzgesagt.js`, przykład `$HUASHU/scripts/engine/examples/y1_kurzgesagt.json` (wnętrze dużego modelu: 3 punkty, `enter` w jedną warstwę, 2 punkty, `highlight`), film pokazowy `$HUASHU/scripts/engine/demos/y1_kurzgesagt/` (MIT). Film pokazowy ma 8 s, 3 ujęcia i 2 przejścia, czyli ok. 3 razy gęściej niż prawdziwy film: bierz technikę, nie tempo.
-Potok: `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gramatyka.py render … --klatki 0.5,2,4` (stopklatki) → pełny `render`.
+Potok: `szablon` → polskie teksty i `slowo` → `jarvo skrypt gramatyka sprawdz` → `jarvo skrypt gramatyka render … --klatki 0.5,2,4` (stopklatki) → pełny `render`.
 
 ## Kiedy
 - Skala i „co jest w środku”: od komórki do galaktyki, od piksela do modelu, „po powiększeniu widać…”. Przejście przez skalę to znak rozpoznawczy tej gramatyki.
@@ -58,7 +58,7 @@ Potok: `szablon` → polskie teksty i `slowo` → `gramatyka.py sprawdz` → `gr
 | `enter` | `data.index` (domyślnie najnowszy węzeł), `text` (nazwa nowego środka; domyślnie nazwa węzła), `dur` (domyślnie `1.6`) | Przejście skali: od `at` najazd, ok. `at + 0.55×dur` pełny ekran w kolorze węzła i nowa warstwa, do `at + dur` wyjazd z nowej planety. Kolejne `point` należą do nowej warstwy. | `{"at":4,"kind":"enter","data":{"index":0},"text":"Jedna warstwa"}` |
 
 ## Minimalny spec (po polsku)
-Lektor: „…najpierw pobieranie, potem indeks, na końcu ranking. To ranking decyduje, co zobaczysz.” Ostatni cue jest przypięty do drugiego „ranking” w narracji: `gramatyka.py` liczy jego `at` z `os_czasu.json` (`film.py narracja`). `slowo` piszesz w formie z narracji, `nth` liczy wystąpienia od 1, `offset` przesuwa w sekundach.
+Lektor: „…najpierw pobieranie, potem indeks, na końcu ranking. To ranking decyduje, co zobaczysz.” Ostatni cue jest przypięty do drugiego „ranking” w narracji: `jarvo skrypt gramatyka` liczy jego `at` z `os_czasu.json` (`jarvo skrypt film narracja`). `slowo` piszesz w formie z narracji, `nth` liczy wystąpienia od 1, `offset` przesuwa w sekundach.
 
 ```json
 {"grammar":"y1_kurzgesagt","duration":7,"data":{"center":"Wyszukiwarka","flow":true},"cues":[
@@ -80,7 +80,7 @@ Lektor: „…najpierw pobieranie, potem indeks, na końcu ranking. To ranking d
 - **Napisy wypalane.** Pod napisy ustaw `safe.bottom` (pion 1080×1920: 700, poziom: 250); klip układa węzły i etykiety tylko między `safe.top` a H − `safe.bottom`.
 
 ## Kontrola
-- Czy w każdym oknie 0,5 s coś się rusza (`qa_wideo.py`, pary identycznych klatek ok. 0%)?
+- Czy w każdym oknie 0,5 s coś się rusza (`jarvo skrypt qa_wideo`, pary identycznych klatek ok. 0%)?
 - Czy przejście skali jest płynne (logarytmiczne), bez mozaiki i bez przeskoku w pierwszej klatce?
 - Czy paleta to ciemne tło i 2–3 świecące akcenty, bez obrysów i szarych cieni?
 - Czy każda etykieta jest w kadrze i nad pasem napisów (stopklatki `--klatki` przy każdym `highlight` i po `enter`)?

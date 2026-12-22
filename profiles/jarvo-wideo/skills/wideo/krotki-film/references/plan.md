@@ -1,4 +1,4 @@
-# plan.json: format planu filmu (`film.py`)
+# plan.json: format planu filmu (`jarvo skrypt film`)
 
 Ścieżki względne liczą się od katalogu roboczego karty (albo od katalogu planu). Klucze po polsku, bez ogonków.
 
@@ -32,7 +32,7 @@
 | `lektor` | `{glos, tempo, glosnosc, wysokosc}`; `{plik: "nagranie.mp3"}` = własny lektor (napisy z transkrypcji); `false` = bez lektora | Matcha męski (`pl-PL-Matcha-Meski`), `+0%` |
 | `napisy.styl` | `karaoke` (aktywne słowo w kolorze akcentu) · `zwykle` · `brak` | `karaoke` |
 | `napisy` (reszta) | `font`, `font_plik` (TTF/OTF marki), `kolor`, `akcent`, `obrys`, `pozycja` (`dol`/`srodek`/`gora`), `wielkie`, `rozmiar` (mnożnik) | Inter, biały, #FFD400 |
-| `muzyka` | `{plik: ścieżka | "losowa" | "brak", glosnosc: 0–1, katalog}`; „losowa” = biblioteka `@@KNOWLEDGE_DIR@@/wideo/muzyka/` albo `brands/<marka>/muzyka/`, a gdy pusta: podkład CC0 z biblioteki edytora (`projekt.py dzwieki --muzyka`) | brak |
+| `muzyka` | `{plik: ścieżka | "losowa" | "brak", glosnosc: 0–1, katalog}`; „losowa” = biblioteka `@@KNOWLEDGE_DIR@@/wideo/muzyka/` albo `brands/<marka>/muzyka/`, a gdy pusta: podkład CC0 z biblioteki edytora (`jarvo skrypt projekt dzwieki --muzyka`) | brak |
 | `marka` | `{nazwa, logo, pozycja: gora-prawo | gora-lewo | dol-prawo | dol-lewo}` | brak logo |
 | `przejscie` | `ciecie` · `przenikanie` (0,35 s) | `ciecie` |
 | `sceny[].tekst` | zdanie lektora (1–2 zdania, ≤ 22 słowa) | wymagane z lektorem |
@@ -52,15 +52,15 @@
   w 2×); `sprawdz` ostrzega o mniejszym, a wtedy lepszy `ruch: brak` niż miękki obraz.
 - Nie wpisuj tekstu do obrazu AI: tekst idzie przez `tekst_ekranowy` albo napisy (ostre, poprawne litery).
   Bez emoji w napisach i tekstach ekranowych (renderer napisów pokazuje je jako puste kratki).
-- Bez klucza stock: `plik` (AI, własne) i `kolor`; `film.py sprawdz` powie, czego brakuje.
+- Bez klucza stock: `plik` (AI, własne) i `kolor`; `jarvo skrypt film sprawdz` powie, czego brakuje.
 
 ## Polecenia
 ```bash
-@@PY@@ "$HERMES_HOME/scripts/film.py" sprawdz out/wideo/src/plan.json
-@@PY@@ "$HERMES_HOME/scripts/film.py" scenorys out/wideo/src/plan.json [--format 16:9] [--wariant B]
-@@PY@@ "$HERMES_HOME/scripts/film.py" render out/wideo/src/plan.json --szkic
-@@PY@@ "$HERMES_HOME/scripts/film.py" render out/wideo/src/plan.json [--format 9:16,16:9] [--wariant B | --wszystkie]
-@@PY@@ "$HERMES_HOME/scripts/film.py" lektor "Tekst." -o out/wideo/src/lektor.mp3 --glos pl-PL-ZofiaNeural
-@@PY@@ "$HERMES_HOME/scripts/film.py" glosy
-@@PY@@ "$HERMES_HOME/scripts/film.py" cache [--starsze-niz 14]
+jarvo skrypt film sprawdz out/wideo/src/plan.json
+jarvo skrypt film scenorys out/wideo/src/plan.json [--format 16:9] [--wariant B]
+jarvo skrypt film render out/wideo/src/plan.json --szkic
+jarvo skrypt film render out/wideo/src/plan.json [--format 9:16,16:9] [--wariant B | --wszystkie]
+jarvo skrypt film lektor "Tekst." -o out/wideo/src/lektor.mp3 --glos pl-PL-ZofiaNeural
+jarvo skrypt film glosy
+jarvo skrypt film cache [--starsze-niz 14]
 ```

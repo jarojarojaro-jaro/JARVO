@@ -1,0 +1,162 @@
+{
+ "skrypt": true,
+ "prog": "rytm.py sprawdz",
+ "opis": "Po renderze: czy cięcia trafiają w bit.",
+ "skroty": true,
+ "wykluczenia": [
+  {
+   "wymagane": false,
+   "flagi": [
+    "--plan",
+    "--projekt",
+    "--ciecia"
+   ]
+  }
+ ],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "film",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    },
+    {
+     "flagi": [
+      "--plan"
+     ],
+     "dest": "plan",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "JSON z czasami (cues.json, plan cięć, rytm.json)",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--projekt"
+     ],
+     "dest": "projekt",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "film źródłowy projektu edytora albo <film>.edycja.json: granice klipów",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--ciecia"
+     ],
+     "dest": "ciecia",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "czasy cięć w s, po przecinku",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--fps"
+     ],
+     "dest": "fps",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "domyślnie z filmu",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--od"
+     ],
+     "dest": "od",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": 0.0
+    },
+    {
+     "flagi": [
+      "--do"
+     ],
+     "dest": "do",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": null,
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "float",
+     "domyslna": null
+    },
+    {
+     "flagi": [
+      "--json"
+     ],
+     "dest": "json",
+     "nargs": null,
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "zapisz raport do pliku JSON",
+     "dzieci": [],
+     "akcja": "_StoreAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  }
+ ]
+}

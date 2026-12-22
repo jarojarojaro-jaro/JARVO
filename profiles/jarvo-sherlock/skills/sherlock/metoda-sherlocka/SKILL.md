@@ -41,8 +41,8 @@ Limit: **maks. 5 wątków**. Więcej = źle zdefiniowane pytanie.
 Wątki niezależne → `delegate_task(tasks=[...])`. **Każdy subagent dostaje samowystarczalną instrukcję**
 (nie widzi Twojej rozmowy ani innych wątków), bez skrótów i akronimów, z:
 - dokładnym pytaniem wątku, zakresem czasu i geografii,
-- poleceniem użycia `web_search` + `"$HERMES_HOME/scripts/extract.py"` do czytania stron,
-- wspólnym rejestrem źródeł: w każdym wywołaniu `extract.py` i `sources.py` opcja `--rejestr <pełna ścieżka do
+- poleceniem użycia `web_search` + `jarvo skrypt extract` do czytania stron,
+- wspólnym rejestrem źródeł: w każdym wywołaniu `jarvo skrypt extract` i `jarvo skrypt sources` opcja `--rejestr <pełna ścieżka do
   out/zrodla.json>` (każda przeczytana strona dostaje wtedy numer w jednym rejestrze, a nie własne `[1]` w każdym wątku),
 - wymaganiem zwrotu w formacie „learnings” (niżej) + listy URL-i z datami,
 - budżetem: proste pytanie 2–3 wyszukiwania, złożone do 6, stop po 2 wyszukiwaniach bez nowych informacji,
@@ -73,8 +73,8 @@ Wybierz najważniejsze `pytania_pogłębiające` i zrób **jedną** rundę uzupe
 ## Faza 4. Weryfikacja
 Skill `weryfikacja-faktow` na **kluczowych twierdzeniach** (tych, od których zależy odpowiedź):
 ≥ 2 niezależne źródła, źródło pierwotne, aktualność, przeliczone liczby, sprawdzone cytaty.
-Każde przeczytane źródło jest już w rejestrze (`extract.py` rejestruje przy pobraniu, skill `cytowania`); dopisz mu
-ocenę: `sources.py add <url> --tier … --type …`. Kluczowe twierdzenia → cytat-dowód `sources.py quote <n> --text "…"`,
+Każde przeczytane źródło jest już w rejestrze (`jarvo skrypt extract` rejestruje przy pobraniu, skill `cytowania`); dopisz mu
+ocenę: `jarvo skrypt sources add <url> --tier … --type …`. Kluczowe twierdzenia → cytat-dowód `jarvo skrypt sources quote <n> --text "…"`,
 kluczowe strony → `--archive`.
 
 ## Faza 5. Synteza i raport
@@ -85,8 +85,8 @@ Skill `raport-sledztwa`. Zasady syntezy:
 - odpowiedź i rekomendacja na górze, szczegóły niżej.
 
 ## Faza 6. Oddanie
-Blok źródeł i sprawdzenie: `sources.py render --replace-in out/RAPORT.md`, potem
-`sources.py verify out/RAPORT.md --min-coverage 0.5` (z `--dowody`, gdy karta prosi o weryfikację) aż do „cytowania OK”.
+Blok źródeł i sprawdzenie: `jarvo skrypt sources render --replace-in out/RAPORT.md`, potem
+`jarvo skrypt sources verify out/RAPORT.md --min-coverage 0.5` (z `--dowody`, gdy karta prosi o weryfikację) aż do „cytowania OK”.
 Samokontrola DoD i zamknięcie zadania przez `kanban_complete(summary=…, metadata=…)` zgodnie z protokołem floty.
 `metadata.artifacts`: `out/RAPORT.md`, `out/zrodla.json`, `out/strony/`; `metadata.dod_check`: każdy punkt DoD z dowodem,
 w tym linia `info:` z `verify`.

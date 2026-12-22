@@ -1,0 +1,33 @@
+[package]
+name = "jarvo-skrypty"
+description = "Skrypty floty w programie Jarvo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+getrandom.workspace = true
+libc.workspace = true
+jarvo-argumenty.workspace = true
+jarvo-branding = { path = "../jarvo-branding" }
+jarvo-build = { path = "../jarvo-build" }
+jarvo-fundament.workspace = true
+jarvo-install-fleet = { path = "../jarvo-install-fleet" }
+jarvo-logika-instalacji.workspace = true
+jarvo-logika-komputera.workspace = true
+jarvo-logika-panelu.workspace = true
+jarvo-narzedzia.workspace = true
+jarvo-wideo = { path = "../jarvo-wideo" }
+chrono.workspace = true
+fancy-regex = "0.16"
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[lints]
+workspace = true

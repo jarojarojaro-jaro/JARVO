@@ -21,7 +21,7 @@ from conftest import REPO
 
 sys.path.insert(0, str(REPO))
 from jarvo import nadzorca  # noqa: E402
-from komputer import kanal  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
 
 sys.path.insert(0, str(REPO / "komputer" / "plugin"))
 
@@ -73,7 +73,8 @@ import json
 import os
 import sys
 from pathlib import Path
-from komputer import kanal, plugin
+from komputer import plugin
+from jarvo.jarvo_rdzen import komputer_kanal as kanal
 root = Path(sys.argv[1]) / ("x" * 130)
 os.environ["JARVO_ROOT"] = str(root)
 adres = kanal.adres(root, "ster")
@@ -170,7 +171,7 @@ def test_sigint_przerywa_klienta(korzen, operacja):
     Path(adres).parent.mkdir(parents=True)
     klient = """
 import sys
-from komputer import kanal
+from jarvo.jarvo_rdzen import komputer_kanal as kanal
 adres, operacja = sys.argv[1:]
 try:
     if operacja == "zapytaj":

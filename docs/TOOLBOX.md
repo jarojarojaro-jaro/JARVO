@@ -164,7 +164,7 @@ Odrzucone: ComfyUI self-host (GPL-3.0, wymaga GPU; generowanie idzie przez API),
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
 | Skarbiec (`jarvo-skarbiec`, własny) | tokeny Meta/Google, polityka budżetu, koperty i kody zgody; agent nie ma tokenów | MIT | n/d | sidecar (**w planie, jeszcze nie zbudowany**: brak usługi w `infra/docker-compose.yml`) |
-| `eksport.py`, `planer.py`, `eksperyment.py` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
+| `jarvo skrypt eksport`, `jarvo skrypt planer`, `jarvo skrypt eksperyment` | eksporty CSV z Ads Managera / Google Ads, planowanie budżetu testu, werdykt testu A/B/C | własny kod | n/d | skrypt |
 
 Bez Skarbca agent pracuje na eksportach CSV. Wydatki tylko na poziomie A2, w kopercie zatwierdzonej kodem ([ADS.md](ADS.md)).
 
@@ -219,8 +219,8 @@ Wszystkie źródła bez kluczy. Odmowa źródła = blokada, bez obchodzenia; opi
 | [Langfuse](https://github.com/langfuse/langfuse) | ślady przebiegów, koszty per agent | MIT (core) | 2026-09 | plugin `langfuse` + sidecar |
 | [promptfoo](https://github.com/promptfoo/promptfoo) | red team floty (`scripts/redteam.sh`, ataki z `security/redteam/`); evals z `evals/` robi `scripts/run-evals.py` | MIT | 2026-09 | CLI w kontenerze (0.123.1, instalowany przy pierwszym użyciu) |
 | [DeepEval](https://github.com/confident-ai/deepeval) | alternatywa dla promptfoo (metryki LLM-sędziego) | Apache-2.0 | 2026-09 | do oceny |
-| `computer_use` Hermesa | patrzenie (`capture`: drzewo dostępności, znaczniki na zrzucie, obraz) i działania na ekranie (klik, pisanie, klawisze, przewijanie, `set_value`) z werdyktem po działaniu | MIT | n/d | toolset `computer_use`; sterownik przez `HERMES_CUA_DRIVER_CMD` = bramka `komputer/jarvo_cua.py` |
-| Komputer Jarva (`komputer/sterownik_cdp.py`, `infra/komputer/zasady.py`) | osobna przeglądarka pod kontrolą CDP z wejściem i twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów dla człowieka), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | wtyczka `jarvo-komputer`, włącza właściciel: `jarvo komputer on` |
+| `computer_use` Hermesa | patrzenie (`capture`: drzewo dostępności, znaczniki na zrzucie, obraz) i działania na ekranie (klik, pisanie, klawisze, przewijanie, `set_value`) z werdyktem po działaniu | MIT | n/d | toolset `computer_use`; sterownik przez `HERMES_CUA_DRIVER_CMD` = bramka `jarvo-komputer bramka` |
+| Komputer Jarva (`rust/jarvo-komputer/src/sterownik`, `infra/komputer/zasady.py`) | osobna przeglądarka pod kontrolą CDP z wejściem i twardymi zasadami (płatność, wysyłka i publikacja tylko ze zgodą właściciela w karcie, pola kart i kodów dla człowieka), ukrywanie sekretów, dziennik | własny kod (MIT) | n/d | wtyczka `jarvo-komputer`, włącza właściciel: `jarvo komputer on` |
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 | sterownik ekranu w Komputerze (AT-SPI, zrzuty, wejście w tle); telemetria i aktualizacje wyłączone, suma SHA-256 w `vendor/zrodla.yaml` | MIT | 2026-10 | binarka w obrazie `jarvo-komputer` |
 | wtyczka `jarvo-komputer` (`komputer/plugin`) | narzędzie `komputer`: `stan` (czy Komputer działa, pauza, kto steruje), `dziennik` (ostatnie działania bez treści), `oddaj` (prośba do właściciela jako pauza z powodem); natywnie strony przez bramkę i wejście z twardymi zasadami: `idz` (navigate), `patrz` (drzewo z numerami), `kroki` (run_steps: do 20 działań, każdy krok oceniony), `czekaj` (wait_for do 30 s); wznowić nie umie | własny kod (MIT) | n/d | wtyczka Hermesa, healthcheck `komputer/plugin/__init__.py stan` (opcjonalny) |
 | [Pandoc](https://github.com/jgm/pandoc) | konwersje dokumentów (MD ↔ DOCX ↔ PDF ↔ HTML), skill `dokumenty` | GPL-2.0 | 2026-09 | CLI |
@@ -382,7 +382,6 @@ obraz i krótki filmik, Wideograf filmy do publikacji. Cztery podobne rzeczy, cz
 | [CrowdSec](https://github.com/crowdsecurity/crowdsec) | ochrona przed atakami | MIT | 2026-09 |
 | [cua-driver](https://github.com/trycua/cua) 0.21.0 (`cua-driver-rs`) | sterownik ekranu Komputera Jarva dla narzędzia `computer_use` (drzewo dostępności, zrzuty, klik, pisanie); sumy SHA-256 w `infra/komputer/Dockerfile` | MIT | 2026-10 |
 | [TigerVNC](https://github.com/TigerVNC/tigervnc) Xvnc + xfwm4 + Chromium (pakiety Debiana) | pulpit Komputera Jarva (`infra/komputer`, `jarvo komputer on`): ekran tylko na gnieździe unix, filtr ruchu do sieci lokalnej | GPL-2.0 / BSD-3 | 2026-10 |
-| [PyGObject](https://gitlab.gnome.org/GNOME/pygobject) `python3-gi` + `gir1.2-atspi-2.0` (pakiety Debiana) | wejście sterownika Komputera (`infra/komputer/wejscie.py`): fokus klawiatury i element w punkcie z AT-SPI dla twardych zasad | LGPL-2.1+ | 2026-10 |
 
 ---
 

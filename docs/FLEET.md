@@ -11,7 +11,7 @@ każdego agenta są w [TOOLBOX.md](TOOLBOX.md), a instalacja natywna w [INSTALER
 
 | Agent | Main prompt | Workflowy własne | Skille zewnętrzne | Skrypty | Evals |
 |---|---|---|---|---|---|
-| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 26: [16 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `komputer/jarvo_cua.py` | [63](../evals/jarvo/scenarios.yaml) |
+| `jarvo` | [SOUL](../profiles/jarvo/SOUL.md) (postać) + [ZASADY](../profiles/jarvo/ZASADY.md) | 26: [16 w `skills/fleet/`](../profiles/jarvo/skills/fleet) + generowany `roster`, [5 w `skills/ekran/`](../profiles/jarvo/skills/ekran), [1 w `skills/social/`](../profiles/jarvo/skills/social), [4 w `skills/warsztat/`](../profiles/jarvo/skills/warsztat) | 3 (`writing-for-agents`, mattpocock; wspólne `konwersja-plikow` i `odczyt-ekranu`) | patrol, brief, przegląd, raport floty, liczby floty, świeżość, prosty polski, księga lekcji, poczekalnia skilli, wgrywanie stron, skrzynka linków, kopalnia pomysłów, pack (pakiet misji), lista (lista do wyboru ze stemplem); wtyczka `jarvo-komputer` (stan, dziennik, oddanie ekranu; natywnie strony: idz, patrz, kroki, czekaj i ścieżki: sciezki, zapisz_sciezke, odtworz) + narzędzie `computer_use` Hermesa przez bramkę `jarvo-komputer bramka` | [63](../evals/jarvo/scenarios.yaml) |
 | `jarvo-sherlock` | [SOUL](../profiles/jarvo-sherlock/SOUL.md) | [9 w `skills/sherlock/`](../profiles/jarvo-sherlock/skills/sherlock) | 18 (Hermes, marketingskills, wspólne `transkrypcja-filmu`, `konwersja-plikow`, `odczyt-ekranu` i `ostrozna-przegladarka`) | search_fanout, extract, sources (rejestr cytowań), fakty (brief do filmu) | [16](../evals/jarvo-sherlock/scenarios.yaml) |
 | `jarvo-web` | [SOUL](../profiles/jarvo-web/SOUL.md) | [12 w `skills/web/`](../profiles/jarvo-web/skills/web) | 62 (web-quality, claude-seo, marketingskills, Anthropic, Hermes, getsentry, Trail of Bits, impeccable, GSAP, Three.js, motion, Lottie, wspólne `graf-kodu`, `izometria`, `warsztat-3d`, `konwersja-plikow` i `odczyt-ekranu`) | audit, szybki_audyt, seo_check, screenshots, a11y, favicons, images, brand_extract, hostile, security_check | [21](../evals/jarvo-web/scenarios.yaml) |
 | `jarvo-studio` | [SOUL](../profiles/jarvo-studio/SOUL.md) | [7 w `skills/studio/`](../profiles/jarvo-studio/skills/studio) | 28 (marketingskills, Anthropic, Hermes, impeccable, lemo-wake, wspólne `hooki`, `izometria`, `konwersja-plikow` i `odczyt-ekranu`) | render_html, check_media, lemo_wake | [15](../evals/jarvo-studio/scenarios.yaml) |
@@ -124,7 +124,7 @@ Mechanizm:
 **Jak zbudować własnego.** Jedno polecenie zakłada szkielet w prywatnej nakładce:
 
 ```bash
-python3 scripts/new-agent.py --marka sklep --title "Sklep: klienci sklepu internetowego"   # profil jarvo-sklep
+jarvo skrypt new-agent --marka sklep --title "Sklep: klienci sklepu internetowego"   # profil jarvo-sklep
 ```
 
 Domyślnie pisze do `JARVO_NAKLADKA`, a bez niej do `<root>/nakladka` instalacji (`--nakladka DIR` wskazuje inny
@@ -527,9 +527,9 @@ Pełna lista narzędzi: [TOOLBOX.md](TOOLBOX.md#jarvo-wideo-wideograf).
 
 Meta Ads i Google Ads od planu kampanii po raport: plan, testy A/B/C, paczka do publikacji, raporty z listą zmian
 do wyklikania, wnioski dla Studia i Wideografa. **Agent przygotowuje, Ty publikujesz:** `publikacja-reczna`
-(`paczka.py`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
+(`jarvo skrypt paczka`) daje wszystko do wklejenia w Menedżerze reklam albo Google Ads, krok po kroku, z budżetem nie
 wyższym niż Twoja zgoda i datą końca; „Opublikuj” klikasz Ty. Agent nie ma dostępu do kont.
-Praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`planer.py`, `eksperyment.py`, `eksport.py`, `paczka.py`).
+Praca `jarvo-ads` odbywa się na eksportach CSV, paczkach do publikacji i statystyce (`jarvo skrypt planer`, `jarvo skrypt eksperyment`, `jarvo skrypt eksport`, `jarvo skrypt paczka`).
 Pełny projekt: [ADS.md](ADS.md).
 
 ---

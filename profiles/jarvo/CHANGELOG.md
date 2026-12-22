@@ -3,6 +3,7 @@
 ## Niewydane
 - Panel Jarva działa na serwerze `jarvo-panel` w Ruście uruchamianym przez nadzorcę, a dashboard Hermesa stoi za nim na prywatnym porcie i jest ukryty w `jarvo status`; paczka, wydanie i `jarvo update` przenoszą `jarvo-panel` razem z sumą.
 - Polecenie `jarvo` i nadzorca działają jako program w Ruście, `doctor` sprawdza jego SQLite oraz Pythona i SQLite Hermesa, a `jarvo update` obsługuje przejście z wersji Python i powrót.
+- Komputer Jarva obsługuje przeglądarkę, zgody i narzędzia Hermesa jednym programem `jarvo-komputer`.
 - `jarvo update` zachowuje środowisko Hermesa także po `jarvo down` i wielowierszowe ustawienia profili przy powrocie do wersji Python. Na Windows `jarvo.cmd` przekazuje wynik polecenia także po wymianie pliku podczas aktualizacji.
 - Sprzątanie starych wersji po `jarvo update` nigdy nie usuwa działającego środowiska Hermesa.
 - W rozmowie o karcie graficznej słowo „karta” zostaje kartą.

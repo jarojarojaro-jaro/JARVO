@@ -1,0 +1,336 @@
+{
+ "skrypt": true,
+ "prog": "zywy_schemat.py",
+ "opis": "Żywy schemat: architektura, flota, przepływ zlecenia, który „działa” (kropki płyną po strzałkach, log się\nprzewija, liczniki rosną, kroki podświetlają się po kolei), z jednego pliku JSON. Układ stoi, każda klatka to cały\nschemat. Na posty X, Instagram, LinkedIn i do prezentacji, zamiast statycznego PNG.\n\n    zywy_schemat.py strona schemat.json [-o schemat.html]   # strona do podglądu i renderu (offline, kroje lokalnie)\n    zywy_schemat.py sprawdz schemat.html [--probki 120]      # układ w ~120 chwilach: tekst poza ramką, ramki na sobie,\n                                                             # błędy strony; kod 1 = do poprawy\n    zywy_schemat.py film schemat.html -o schemat.mp4         # html_wideo.py wideo (czas i fps z configu) + cicha\n                                                             # ścieżka AAC (komunikatory nie robią z niego GIF-a)\n    zywy_schemat.py formaty                                  # formaty platform i motywy Jarva\n\nKlatki do oceny i pomiar jak w każdej animacji HTML (`html_wideo.py`, preset `livepanel`):\n    html_wideo.py klatki schemat.html --preset livepanel --czasy 1,8,15,22 --arkusz arkusz.jpg\n    html_wideo.py pomiar schemat.html --preset livepanel --dlugosc 28\n\nSilnik strony to skill zewnętrzny `live-panel` (MIT): szablon `assets/template.html`, schemat pliku\n(`references/config-schema.md`) i gramatyka ruchu (`references/motion-grammar.md`). Jarvo dokłada formaty platform\n(`canvas.preset`: x, ig, pion, kwadrat, poziom), motywy w kolorach Jarva (`theme.preset`: jarvo-jasny,\njarvo-ciemny), polskie kroje OFL wstawione w stronę (bez Google Fonts) i tę kontrolę. Kod wyjścia: 0 ok,\n1 problemy w układzie, 2 złe wejście.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "strona",
+       "aliasy": [],
+       "pomoc": "config JSON → samodzielna strona HTML",
+       "parser": {
+        "skrypt": true,
+        "prog": "zywy_schemat.py strona",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "config",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o",
+             "--wyjscie"
+            ],
+            "dest": "wyjscie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "plik .html (domyślnie obok configu)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--szablon"
+            ],
+            "dest": "szablon",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "inny template.html live-panel",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "sprawdz",
+       "aliasy": [],
+       "pomoc": "układ strony w wielu chwilach (kod 1 = problemy)",
+       "parser": {
+        "skrypt": true,
+        "prog": "zywy_schemat.py sprawdz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "strona",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--probki"
+            ],
+            "dest": "probki",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 120
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "film",
+       "aliasy": [],
+       "pomoc": "strona → MP4 (html_wideo.py, preset livepanel) z cichą ścieżką AAC",
+       "parser": {
+        "skrypt": true,
+        "prog": "zywy_schemat.py film",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "strona",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o",
+             "--wyjscie"
+            ],
+            "dest": "wyjscie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez-audio"
+            ],
+            "dest": "bez_audio",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "bez cichej ścieżki (np. do dalszego montażu)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "formaty",
+       "aliasy": [],
+       "pomoc": "formaty platform i motywy Jarva",
+       "parser": {
+        "skrypt": true,
+        "prog": "zywy_schemat.py formaty",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

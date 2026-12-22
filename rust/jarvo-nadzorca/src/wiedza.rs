@@ -362,10 +362,8 @@ fn mozg_podlaczony(u: &Uklad, env_val: &Value) -> Result<bool, Blad> {
     if !python.is_file() {
         return Ok(false);
     }
-    let app = crate::katalog_aplikacji(u);
-    let plik = app.join("hq").join("plugin").join("aplikacja.py");
     let profil = wiedza_cli::profil(u);
-    if !plik.is_file() || !profil.is_dir() {
+    if !profil.is_dir() {
         return Ok(false);
     }
     let config = profil.join("config.yaml");

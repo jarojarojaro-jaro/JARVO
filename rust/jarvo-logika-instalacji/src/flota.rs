@@ -140,6 +140,13 @@ pub trait ZaleznosciProfili<E> {
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, E>;
 }
 
+/// Miejsce instalacji floty: układ instalacji i katalog kodu Jarva.
+#[derive(Debug)]
+pub struct MiejsceInstalacji<'a> {
+    pub u: &'a Uklad,
+    pub app: &'a Path,
+}
+
 /// Zależności `zainstaluj_flote`: funkcje modułu wołane przez wiązanie Pythona (monkeypatch działa jak w Pythonie).
 pub trait ZaleznosciFloty<E: From<Blad>> {
     fn katalog_kodu(&mut self, u: &Uklad) -> Result<PathBuf, E>;
@@ -218,8 +225,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     #[allow(clippy::too_many_arguments)] // sygnatura odwzorowuje wywołania Pythona: wejście, środowisko, log, czas i przerwanie
     fn wykonaj_instalacje(
         &mut self,
-        u: &Uklad,
-        _app: &Path,
+        miejsce: MiejsceInstalacji<'_>,
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), E>,
@@ -228,7 +234,7 @@ pub trait ZaleznosciFloty<E: From<Blad>> {
     ) -> Result<(i32, Vec<String>), E> {
         _strumien(
             argv,
-            &u.dane,
+            &miejsce.u.dane,
             env,
             log,
             czas,
@@ -672,7 +678,9 @@ pub fn katalog_kodu(u: &Uklad, app_domyslny: &Path) -> Result<PathBuf, Blad> {
         return match v {
             Value::String(s) => {
                 let app = sys::pathlib(PathBuf::from(s).as_os_str());
-                if zlacz_wiele(&app, &["scripts", "build.py"]).is_file() {
+                if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file()
+                    || zlacz_wiele(&app, &["scripts", "build.py"]).is_file()
+                {
                     Ok(app)
                 } else {
                     Ok(app_domyslny.to_path_buf())
@@ -1257,8 +1265,14 @@ pub fn zainstaluj_flote<E: From<Blad>, Z: ZaleznosciFloty<E>>(
     let start_instalacji = Instant::now();
     let argv_instalacji = z.argv_instalacji(u, &app, &python, pierwsza, opcje.wznow_rutyny, Some(&ustawienia))?;
     let czas_instalacji_limit = z.czas_instalacji();
-    let (kod_instalacji, ogon_instalacji) =
-        z.wykonaj_instalacje(u, &app, &argv_instalacji, &e, log, czas_instalacji_limit, przerwanie)?;
+    let (kod_instalacji, ogon_instalacji) = z.wykonaj_instalacje(
+        MiejsceInstalacji { u, app: &app },
+        &argv_instalacji,
+        &e,
+        log,
+        czas_instalacji_limit,
+        przerwanie,
+    )?;
     let wynik = wczytaj_json(&podsumowanie);
     let pusty = match &wynik {
         Value::Object(mapa) => mapa.is_empty(),

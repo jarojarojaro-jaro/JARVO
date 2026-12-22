@@ -686,6 +686,18 @@ def test_zgoda_odpowiedz_i_wygasniecie(swiat):
     swiat.do_stanu(drugi, "zatrzymane")
 
 
+def test_zgoda_numer_prosby_z_hermesa_1_0_8(swiat):
+    """Hermes 1.0.8 podaje numer prośby jako `prompt_id`: karta zgody ma numer, a przycisk działa."""
+    pid = swiat.nowy("@teste2ea [zgoda-1.0.8] usuń pliki")["przebiegi"][0]["id"]
+    swiat.do_stanu(pid, "czeka_na_zgode")
+    z = swiat.k.get(f"{P}/przebiegi/{pid}").json()["przebieg"]["zgoda"]
+    assert z["request_id"].startswith("req_") and z["wybory"] == ["once", "deny", "session", "always"]
+    r = swiat.k.post(f"{P}/przebiegi/{pid}/zgoda", json={"wybor": "once", "request_id": z["request_id"]})
+    assert r.status_code == 200, r.text
+    swiat.do_stanu(pid, "gotowe")
+    assert swiat.sil.rejestr.widok(swiat.p(pid))["tekst_dotad"].endswith("zgoda:once Odpowiedź: usuń pliki")
+
+
 def test_zgoda_brama_odmawia_pierwsza(swiat):
     # Hermes liczy ten sam approvals.timeout i zwykle odmawia przed kontrolą co 1 s (bez approval.responded):
     # zdarzenie pracy tuż przed wygasa_at to wygaśnięcie (zgoda.wygasla), a nie „pracuje” z wyczyszczoną zgodą

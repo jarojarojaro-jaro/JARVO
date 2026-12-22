@@ -57,8 +57,6 @@ mod profiles_brief_daily;
 mod profiles_briefy;
 mod profiles_ceidg;
 mod profiles_check_media;
-mod profiles_eksperyment;
-mod profiles_eksport;
 mod profiles_fakty;
 mod profiles_fleet_report;
 mod profiles_indexnow;
@@ -72,11 +70,9 @@ mod profiles_lowca_lib;
 mod profiles_mobile_lib;
 mod profiles_nagraj;
 mod profiles_pack;
-mod profiles_paczka;
 mod profiles_paczki;
 mod profiles_pakiet;
 mod profiles_patrol;
-mod profiles_planer;
 mod profiles_prosty;
 mod profiles_przetargi;
 mod profiles_raport_strona;
@@ -113,6 +109,7 @@ mod wiedza_ksiega_bledow;
 mod wiedza_linki;
 mod wiedza_styl;
 mod wspolne;
+mod wtyczki;
 mod zmiany_hosta;
 
 /// Moduły Jarva i narzędzi floty dostępne z Pythona.
@@ -305,13 +302,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
     wspolne::podmodul(m, "profiles_lista", profiles_lista::OPIS, profiles_lista::wypelnij)?;
     wspolne::podmodul(
         m,
-        "profiles_eksport",
-        profiles_eksport::OPIS,
-        profiles_eksport::wypelnij,
-    )?;
-    wspolne::podmodul(m, "profiles_paczka", profiles_paczka::OPIS, profiles_paczka::wypelnij)?;
-    wspolne::podmodul(
-        m,
         "profiles_lowca_lib",
         profiles_lowca_lib::OPIS,
         profiles_lowca_lib::wypelnij,
@@ -357,7 +347,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
         profiles_aplikacja::wypelnij,
     )?;
     wspolne::podmodul(m, "profiles_pakiet", profiles_pakiet::OPIS, profiles_pakiet::wypelnij)?;
-    wspolne::podmodul(m, "profiles_planer", profiles_planer::OPIS, profiles_planer::wypelnij)?;
     wspolne::podmodul(
         m,
         "profiles_indexnow",
@@ -378,12 +367,6 @@ fn jarvo_rdzen(m: &Bound<'_, PyModule>) -> PyResult<()> {
         "profiles_sklep_check",
         profiles_sklep_check::OPIS,
         profiles_sklep_check::wypelnij,
-    )?;
-    wspolne::podmodul(
-        m,
-        "profiles_eksperyment",
-        profiles_eksperyment::OPIS,
-        profiles_eksperyment::wypelnij,
     )?;
     wspolne::podmodul(m, "profiles_patrol", profiles_patrol::OPIS, profiles_patrol::wypelnij)?;
     wspolne::podmodul(

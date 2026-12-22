@@ -2311,11 +2311,11 @@ impl Podglad {
         };
         let root = PathBuf::from(root_raw);
         let app = PathBuf::from(app_raw);
-        if !app.join("jarvo").join("przy_uzyciu.py").is_file() {
+        if !crate::jarvo_bin::jest_katalog_jarva(&app) {
             return Self::pusty();
         }
         let telefony = Telefony::z_konfiguracji(&root.join("stan")).map(Arc::new);
-        let komputer = if app.join("komputer").join("kanal.py").is_file() {
+        let komputer = if crate::jarvo_bin::jest_katalog_jarva(&app) {
             Some(Arc::new(Komputer { root: root.clone() }))
         } else {
             None

@@ -1,0 +1,336 @@
+{
+ "skrypt": true,
+ "prog": "stock.py",
+ "opis": "Darmowe ujęcia i zdjęcia z Pexels i Pixabay oraz dźwięki z Openverse: szukanie, arkusz do oceny okiem, pobieranie\nz licencją.\n\n    python3 stock.py szukaj \"ziarna kawy makro\" [--format 9:16] [--typ wideo|zdjecie] [--ile 8] [--min-sek 4]\n                            [--arkusz out/wideo/arkusz.jpg] [--json]\n    python3 stock.py pobierz pexels:123456 [--format 9:16] [--typ wideo|zdjecie] [--do out/wideo/src]\n    python3 stock.py szukaj \"whoosh\" --typ dzwiek [--rodzaj efekt|tlo|muzyka] [--licencja cc0|by] [--arkusz fale.png]\n    python3 stock.py pobierz openverse:<id> --typ dzwiek [--do out/wideo/src/sfx]\n\nDźwięki: Openverse (api.openverse.org, bez klucza) i z niego tylko Freesound. Wikimedia w Openverse to głównie\nnagrania wymowy słów (hasło „thunder” daje słowo „thunder”), a strony utworów Jamendo nie dają się sprawdzić (404).\nDomyślnie tylko CC0 i domena publiczna (bez podpisu); `--licencja by` dokłada CC BY (podpis autora obowiązkowy:\n`atrybucja` w pliku `.json`). Nigdy NC (bez użytku komercyjnego), ND ani SA (cały film musiałby mieć tę licencję).\n`pobierz` czyta stronę pliku na Freesound: dźwięk usunięty przez autora (Openverse wciąż go pokazuje) albo z inną\nlicencją niż w indeksie = odmowa. Plik `.json` obok dźwięku ma też `szczyt` (s od początku do najgłośniejszych\n10 ms), więc efekt kładziesz szczytem w chwili T: `projekt.py dodaj-audio <film> <plik> --start <T − szczyt>`.\nBez klucza Openverse daje 20 zapytań na minutę i 200 na dzień (wyniki w cache 24 h, pobranie pliku nie zużywa\nlimitu); więcej po bezpłatnej rejestracji aplikacji: OPENVERSE_CLIENT_ID i OPENVERSE_CLIENT_SECRET.\n\nKlucze (darmowe): PEXELS_API_KEY (pexels.com/api), PIXABAY_API_KEY (pixabay.com/api/docs). Wystarczy jeden;\ndodaj w dashboardzie Keys (profil główny), Jarvo rozda go agentom. Zapytanie może być po polsku (locale pl-PL),\nale angielskie zwykle daje więcej trafień. Pobrane pliki lądują we wspólnym cache (drugi raz: bez pobierania),\na obok pliku `.json` z autorem, adresem strony i licencją (do RAPORT.md i opisu posta).\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "szukaj",
+       "aliasy": [],
+       "pomoc": "szukaj ujęć/zdjęć",
+       "parser": {
+        "skrypt": true,
+        "prog": "stock.py szukaj",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "zapytanie",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "9:16"
+           },
+           {
+            "flagi": [
+             "--typ"
+            ],
+            "dest": "typ",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "wideo",
+             "zdjecie",
+             "dzwiek"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "wideo"
+           },
+           {
+            "flagi": [
+             "--rodzaj"
+            ],
+            "dest": "rodzaj",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "efekt",
+             "muzyka",
+             "tlo"
+            ],
+            "wymagane": false,
+            "pomoc": "dźwięk: efekt (≤ 15 s), tlo, muzyka",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "efekt"
+           },
+           {
+            "flagi": [
+             "--licencja"
+            ],
+            "dest": "licencja",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "by",
+             "cc0"
+            ],
+            "wymagane": false,
+            "pomoc": "dźwięk: cc0 (bez podpisu) albo by (+ CC BY)",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "cc0"
+           },
+           {
+            "flagi": [
+             "--ile"
+            ],
+            "dest": "ile",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "int",
+            "domyslna": 8
+           },
+           {
+            "flagi": [
+             "--min-sek"
+            ],
+            "dest": "min_sek",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "float",
+            "domyslna": 4.0
+           },
+           {
+            "flagi": [
+             "--arkusz"
+            ],
+            "dest": "arkusz",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zapisz siatkę ponumerowanych podglądów (JPG) do oceny okiem",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--json"
+            ],
+            "dest": "json",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "pobierz",
+       "aliasy": [],
+       "pomoc": "pobierz ujęcie albo dźwięk po id (pexels:123 / pixabay:456 / openverse:<id>)",
+       "parser": {
+        "skrypt": true,
+        "prog": "stock.py pobierz",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "id",
+            "nargs": "+",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "--format"
+            ],
+            "dest": "format",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "9:16"
+           },
+           {
+            "flagi": [
+             "--typ"
+            ],
+            "dest": "typ",
+            "nargs": null,
+            "metavar": null,
+            "wybory": [
+             "wideo",
+             "zdjecie",
+             "dzwiek"
+            ],
+            "wymagane": false,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": "wideo"
+           },
+           {
+            "flagi": [
+             "--do"
+            ],
+            "dest": "do",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "katalog docelowy (np. out/wideo/src); domyślnie tylko cache",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

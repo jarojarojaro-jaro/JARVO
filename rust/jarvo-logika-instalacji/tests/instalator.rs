@@ -225,15 +225,19 @@ fn woluminy_core_wolumin_posix_windows_dyski() {
     #[cfg(windows)]
     let skrypt = {
         let p = t.p().join("mount-atrapa.cmd");
-        fs::write(&p, "@echo /dev/x on / (apfs, local)\r\n").unwrap();
+        let tmp = t.p().join("mount-atrapa.cmd.tmp");
+        fs::write(&tmp, "@echo /dev/x on / (apfs, local)\r\n").unwrap();
+        fs::rename(&tmp, &p).unwrap();
         p
     };
     #[cfg(unix)]
     let skrypt = {
         use std::os::unix::fs::PermissionsExt;
         let p = t.p().join("mount-atrapa");
-        fs::write(&p, "#!/bin/sh\nprintf '/dev/x on / (apfs, local)\\n'\n").unwrap();
-        fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        let tmp = t.p().join("mount-atrapa.tmp");
+        fs::write(&tmp, "#!/bin/sh\nprintf '/dev/x on / (apfs, local)\\n'\n").unwrap();
+        fs::set_permissions(&tmp, fs::Permissions::from_mode(0o755)).unwrap();
+        fs::rename(&tmp, &p).unwrap();
         p
     };
     let mut systemowy = |_n: &str| Ok(Some(skrypt.to_string_lossy().into_owned()));

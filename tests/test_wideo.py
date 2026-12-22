@@ -1748,7 +1748,7 @@ def test_rodzaje_index_matches_files_and_stays_lean():
         heads = [ln.split(" (")[0] for ln in text.splitlines() if ln.startswith("## ")]
         assert heads == SEKCJE, name
         assert len(text.splitlines()) <= 70, f"{name}: plik rodzaju ma być krótki"
-        assert f"inspiracje.py {name}" in text, name
+        assert f"jarvo skrypt inspiracje {name}" in text, name
     assert len(index.splitlines()) <= 70
 
 

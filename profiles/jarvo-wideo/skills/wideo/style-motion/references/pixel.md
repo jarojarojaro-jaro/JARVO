@@ -5,7 +5,7 @@ a całość świeci przez kineskop. Poznasz go po ostrych pikselach, ditheringu 
 Wzór: okładka `$MGSTYLES/videos/20-pixel.jpg`, kod `$MGSTYLES/demos/20-pixel/` (MIT), ocena jury 8,07;
 1920×1080 (bufor 320×180 × 6), 30 kl./s, 10 s. Klatki wzoru (6,4 s = otwarcie skrzyni; ok. 0,45 s na klatkę):
 ```
-@@PY@@ "$HERMES_HOME/scripts/html_wideo.py" klatki "@@TOOLS_DIR@@/mg-styles-15/demos/20-pixel/index.html" --preset mg \
+jarvo skrypt html_wideo klatki "@@TOOLS_DIR@@/mg-styles-15/demos/20-pixel/index.html" --preset mg \
   --czasy 0.2,2.4,4.6,6.4,7.4,9 --arkusz out/wideo/wzor-20-pixel.jpg
 ```
 `--query nocrt=1` pokazuje obraz bez kineskopu, `--query sheet=1` arkusz sprite'ów.
@@ -88,9 +88,9 @@ Wzór: okładka `$MGSTYLES/videos/20-pixel.jpg`, kod `$MGSTYLES/demos/20-pixel/`
   `crt.js` robi to samo co kod. Tabele klatek (włączenie, odbicie) zakładają 30 kl./s.
 
 ## Kontrola
-- `html_wideo.py klatki out/wideo/src/index.html --preset jarvo --czasy 0.2,2.4,4.6,6.4,6.5,7.4,9.5 --arkusz
+- `jarvo skrypt html_wideo klatki out/wideo/src/index.html --preset jarvo --czasy 0.2,2.4,4.6,6.4,6.5,7.4,9.5 --arkusz
   out/wideo/arkusz.jpg`: 6,4 s jedna biała klatka, 6,5 s promienie, 9,5 s logo stoi (miga tylko napis startu).
 - Klatka powiększona ×4: piksel bufora = 6×6 px wyjścia, krawędzie ostre, kolory tylko z palety; „Zażółć gęślą
   jaźń” w Press Start 2P z polskimi literami, nie w kroju zastępczym.
-- `html_wideo.py pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: czas czytania dialogu (10 znaków/s,
+- `jarvo skrypt html_wideo pomiar out/wideo/src/index.html --preset jarvo --dlugosc 15`: czas czytania dialogu (10 znaków/s,
   potem ≥ 1,5 s stania), `uderzenia_kadru` ≤ 3 (biała klatka się liczy, najazd bez powrotu nie).

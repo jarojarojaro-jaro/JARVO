@@ -17,7 +17,7 @@ metadata:
 Narzędzie `pulpit` steruje ekranem `:0` serwera myszą i klawiaturą jak człowiek; właściciel ogląda go na żywo przez VNC.
 
 ## Kiedy pulpit
-- Program ma API, skrypt albo wiersz poleceń (LibreOffice `soffice --headless`, GIMP batch, `melt`, `inkscape --export-type`, `projekt.py`): robisz to skryptem, a pulpit służy do obejrzenia i poprawek.
+- Program ma API, skrypt albo wiersz poleceń (LibreOffice `soffice --headless`, GIMP batch, `melt`, `inkscape --export-type`, `jarvo skrypt projekt`): robisz to skryptem, a pulpit służy do obejrzenia i poprawek.
 - Strona w internecie: narzędzie `komputer` (Jarvo) albo `browser_exec` (zasada 24 kontraktu); pulpit odmawia działań w oknie Komputera Jarva.
 - Polecenie powłoki: narzędzie `terminal`; pulpit nie działa w terminalach ani w oknie uruchamiania poleceń.
 - Program z oknem, którego nie da się obsłużyć skryptem, i ocena, jak wynik wygląda: pulpit.

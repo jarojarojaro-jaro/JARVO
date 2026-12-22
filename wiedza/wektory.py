@@ -42,7 +42,6 @@ import json
 import os
 import secrets
 import signal
-import sqlite3
 import sys
 import threading
 import time
@@ -157,9 +156,7 @@ class MacierzWektorow:
         self.baza, self.model, self.wymiar = Path(baza).resolve(), model, int(wymiar)
         self.np = _numpy()
         self._zamek = threading.Lock()
-        self._db: sqlite3.Connection | None = None
-        self._wersja = None                                    # PRAGMA data_version przy ostatnim sprawdzeniu
-        self._odcisk = None                                    # [(ścieżka, hash)] wczytanych wektorów
+        self._db = None
         self._sciezki: list[str] = []
         self._wektory = None                                   # macierz (numpy) albo [(ścieżka, bajty)]; None: brak wektorów
         self._zakresy: dict[tuple, object] = {}                # zakres → numery wierszy macierzy z zakresu
@@ -167,25 +164,26 @@ class MacierzWektorow:
     def _aktualne(self) -> None:
         """Pod zamkiem: wektory zgodne z bazą (połączenie przy pierwszym rankingu, bo bazę zakłada indeks)."""
         if self._db is None:
-            self._db = sqlite3.connect(self.baza.as_uri() + "?mode=ro", uri=True, timeout=5, check_same_thread=False)
-        wersja = self._db.execute("PRAGMA data_version").fetchone()[0]
-        if wersja == self._wersja:
+            self._db = _lib().wiedza({}, 'macierz.otworz', baza=str(self.baza), model=self.model)
+        zmiany = _lib().wiedza({}, 'macierz.aktualne', id=self._db)
+        if zmiany is None:
             return
-        zapytanie = "SELECT sciezka, hash{} FROM wektory WHERE model = ? ORDER BY sciezka"
-        if self._db.execute(zapytanie.format(""), (self.model,)).fetchall() != self._odcisk:
-            wiersze = self._db.execute(zapytanie.format(", wektor"), (self.model,)).fetchall()
-            self._odcisk = [(s, h) for s, h, _b in wiersze]
-            self._zakresy = {}
-            if not wiersze:
-                self._sciezki, self._wektory = [], None
-            elif self.np is None:
-                self._sciezki, self._wektory = [s for s, _h, _b in wiersze], [(s, b) for s, _h, b in wiersze]
-            else:                                              # wiersz innego wymiaru pominięty jak w najblizsze_wektory
-                dobre = [(s, b[:4 * self.wymiar]) for s, _h, b in wiersze if len(b) // 4 == self.wymiar]
-                self._sciezki = [s for s, _b in dobre]
-                self._wektory = self.np.frombuffer(b"".join(b for _s, b in dobre), dtype="<f4").reshape(
-                    len(dobre), self.wymiar).astype(self.np.float64)
-        self._wersja = wersja
+        self._zakresy.clear()
+        if not zmiany:
+            self._sciezki, self._wektory = [], None
+        elif self.np is None:
+            self._sciezki = [s for s, _ in zmiany]
+            self._wektory = [(s, base64.b64decode(b)) for s, b in zmiany]
+        else:
+            dane = bytearray()
+            self._sciezki = []
+            for s, zakodowany in zmiany:
+                wiersz = base64.b64decode(zakodowany)
+                if len(wiersz) // 4 == self.wymiar:
+                    self._sciezki.append(s)
+                    dane.extend(memoryview(wiersz)[:4 * self.wymiar])
+            self._wektory = self.np.frombuffer(dane, dtype="<f4").reshape(
+                len(self._sciezki), self.wymiar).astype(self.np.float64)
 
     def _numery(self, zakres: tuple):
         """Pod zamkiem: numery wierszy macierzy z zakresu, rosnąco (zapamiętane do następnego wczytania)."""
@@ -224,7 +222,7 @@ class MacierzWektorow:
     def zamknij(self) -> None:
         with self._zamek:
             if self._db is not None:
-                self._db.close()
+                _lib().wiedza({}, 'macierz.zamknij', id=self._db)
                 self._db = None
 
 

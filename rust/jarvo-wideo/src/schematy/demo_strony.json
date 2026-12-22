@@ -1,0 +1,254 @@
+{
+ "skrypt": true,
+ "prog": "demo_strony.py",
+ "opis": "Demo strony: nagranie przejścia po stronie z widocznym kursorem, tempem dla człowieka i napisami kroków.\n\nMetoda za affaan-m/ECC `ui-demo` (MIT): rozpoznanie → próba → nagranie, nigdy od razu nagranie.\n\n    demo_strony.py rozpoznaj <url> [<url>…] [-o elementy.json]   # co jest na stronie: pola, przyciski, linki\n    demo_strony.py proba <demo.json>                              # każdy krok bez nagrywania; kod 1 = zły selektor\n    demo_strony.py nagraj <demo.json> -o out/wideo/demo/demo.mp4 [--bez-paska]\n\nScenariusz `demo.json` (czasy w sekundach, pauzy mnożone przez `tempo`):\n    {\"url\": \"http://127.0.0.1:4321/\", \"rozmiar\": [1280, 720], \"skala\": 1, \"tempo\": 1.0, \"domeny\": [\"nova.pl\"],\n     \"kroki\": [\n       {\"napis\": \"Krok 1: strona główna\"},\n       {\"najedz\": \"section .card\", \"max\": 4},\n       {\"klik\": \"text=Cennik\", \"etykieta\": \"menu Cennik\"},\n       {\"wpisz\": \"#email\", \"tekst\": \"anna@example.com\", \"etykieta\": \"pole e-mail\"},\n       {\"wpisz\": \"#haslo\", \"tekst_env\": \"DEMO_HASLO\", \"etykieta\": \"hasło konta testowego\"},\n       {\"wybierz\": \"select#plan\", \"opcja\": \"Firma\"},\n       {\"przewin\": 600}, {\"przewin\": \"#kontakt\"},\n       {\"idz\": \"/blog\"}, {\"czekaj\": 2}, {\"napis\": \"\"}]}\n\nAdres startowy to nasz podgląd (localhost) albo strona użytkownika; przejście na domenę spoza `url` i `domeny`\nkończy się błędem. Hasło tylko ze zmiennej środowiskowej (`tekst_env`), nigdy w scenariuszu.\n`rozmiar` to rozmiar filmu; `skala` > 1 nagrywa mniejszą stronę ostrzej (pion Reels: [1080, 1920] + skala 1.5 =\nstrona 720×1280 w układzie telefonu). Wynik nagrania: MP4 (H.264, 30 kl./s), `<film>.srt` z napisami kroków (do `projekt.py napisy --srt`) i\n`<film>.kroki.json` (oś: kiedy który krok). `--bez-paska`: napisy tylko w SRT (edytowalne w HQ), nie w obrazie.\n",
+ "skroty": true,
+ "wykluczenia": [],
+ "grupy": [
+  {
+   "tytul": "positional arguments",
+   "akcje": [
+    {
+     "flagi": [],
+     "dest": "cmd",
+     "nargs": "A...",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": true,
+     "pomoc": null,
+     "dzieci": [
+      {
+       "nazwa": "rozpoznaj",
+       "aliasy": [],
+       "pomoc": "spis widocznych elementów na stronach",
+       "parser": {
+        "skrypt": true,
+        "prog": "demo_strony.py rozpoznaj",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "url",
+            "nargs": "+",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "zapisz JSON",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "proba",
+       "aliasy": [],
+       "pomoc": "przejście scenariusza bez nagrywania",
+       "parser": {
+        "skrypt": true,
+        "prog": "demo_strony.py proba",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "demo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "Path",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           }
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "nazwa": "nagraj",
+       "aliasy": [],
+       "pomoc": "próba, potem nagranie MP4 + SRT",
+       "parser": {
+        "skrypt": true,
+        "prog": "demo_strony.py nagraj",
+        "opis": null,
+        "skroty": true,
+        "wykluczenia": [],
+        "grupy": [
+         {
+          "tytul": "positional arguments",
+          "akcje": [
+           {
+            "flagi": [],
+            "dest": "demo",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": null,
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "Path",
+            "domyslna": null
+           }
+          ]
+         },
+         {
+          "tytul": "options",
+          "akcje": [
+           {
+            "flagi": [
+             "-h",
+             "--help"
+            ],
+            "dest": "help",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "show this help message and exit",
+            "dzieci": [],
+            "akcja": "_HelpAction",
+            "typ": "str",
+            "domyslna": "==SUPPRESS=="
+           },
+           {
+            "flagi": [
+             "-o"
+            ],
+            "dest": "o",
+            "nargs": null,
+            "metavar": null,
+            "wybory": null,
+            "wymagane": true,
+            "pomoc": "plik MP4",
+            "dzieci": [],
+            "akcja": "_StoreAction",
+            "typ": "str",
+            "domyslna": null
+           },
+           {
+            "flagi": [
+             "--bez-paska"
+            ],
+            "dest": "bez_paska",
+            "nargs": "0",
+            "metavar": null,
+            "wybory": null,
+            "wymagane": false,
+            "pomoc": "napisy kroków tylko w SRT (edytowalne w HQ)",
+            "dzieci": [],
+            "akcja": "_StoreTrueAction",
+            "typ": "str",
+            "domyslna": false
+           }
+          ]
+         }
+        ]
+       }
+      }
+     ],
+     "akcja": "_SubParsersAction",
+     "typ": "str",
+     "domyslna": null
+    }
+   ]
+  },
+  {
+   "tytul": "options",
+   "akcje": [
+    {
+     "flagi": [
+      "-h",
+      "--help"
+     ],
+     "dest": "help",
+     "nargs": "0",
+     "metavar": null,
+     "wybory": null,
+     "wymagane": false,
+     "pomoc": "show this help message and exit",
+     "dzieci": [],
+     "akcja": "_HelpAction",
+     "typ": "str",
+     "domyslna": "==SUPPRESS=="
+    }
+   ]
+  }
+ ],
+ "surowy_opis": true
+}

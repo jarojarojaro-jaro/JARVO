@@ -605,12 +605,11 @@ impl rdzen::Sasiedzi for PySasiedzi {
         })
     }
 
-    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path, python: &Path) -> Result<(), Blad> {
+    fn komputer_nakladka_bramki(&self, u: &Uklad, app: &Path) -> Result<(), Blad> {
         Python::attach(|py| {
             let u_py = uklad_do_py(py, u).map_err(|e| self.blad_tekstu(py, e))?;
             let app_py = sciezka_py(py, app).map_err(|e| self.blad_tekstu(py, e))?;
-            let py_py = sciezka_py(py, python).map_err(|e| self.blad_tekstu(py, e))?;
-            match wywolaj_funkcje(py, "jarvo.komputer", "nakladka_bramki", (u_py, app_py, py_py)) {
+            match wywolaj_funkcje(py, "jarvo.komputer", "nakladka_bramki", (u_py, app_py)) {
                 Ok(_) => Ok(()),
                 Err(e) if e.is_instance_of::<PyOSError>(py) => {
                     Err(Blad::komunikat(Rodzaj::System, err_strerror(py, &e)))

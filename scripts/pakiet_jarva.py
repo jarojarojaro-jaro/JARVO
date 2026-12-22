@@ -13,7 +13,8 @@ ZASOBY = ('README.md', 'fleet.yaml', 'branding', 'docs', 'dostawcy', 'evals', 'h
           'komputer', 'profiles', 'pulpit', 'scripts', 'sesje', 'shared', 'site/assets/logo.svg',
           'site/assets/fonts', 'site/style.css', 'styl', 'vendor', 'wiedza', 'zgody')
 POMIN = (':(exclude)**/*.env', ':(exclude)**/*.token', ':(exclude)**/auth.json', ':(exclude)**/state.db',
-         ':(exclude)**/*keystore*')
+         ':(exclude)**/*keystore*', ':(exclude)jarvo/jarvo-komputer-proby',
+         ':(exclude)jarvo/jarvo-komputer-proby.exe')
 
 
 def pakuj(cel: Path, panel: Path | None = None) -> None:
@@ -34,7 +35,8 @@ def pakuj(cel: Path, panel: Path | None = None) -> None:
             git.stdout.read()  # dopełnienie ostatniego bloku tar
             if git.wait():
                 raise SystemExit('Nie udało się przygotować archiwum kodu')
-        for plik in (rdzen.plik_modulu(repo), rdzen.plik_skrotu(repo)):
+        for plik in (rdzen.plik_modulu(repo), rdzen.plik_skrotu(repo),
+                     rdzen.plik_komputera(repo, rdzen.platforma())):
             pakiet.add(plik, arcname=plik.relative_to(repo))
         katalog = tarfile.TarInfo('bin')
         katalog.type = tarfile.DIRTYPE

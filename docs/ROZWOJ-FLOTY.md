@@ -118,7 +118,7 @@ raz. Działa, zanim ktokolwiek podłączy konto reklamowe.
 | 8 | Listy kontrolne z [claude-ads](https://github.com/AgriciDaniel/claude-ads) (MIT) | tylko wybrane: strona docelowa, konkurencja, śledzenie po stronie serwera, walidacja | S |
 
 Uczciwie: modele marketing mix (Meridian, PyMC-Marketing, Robyn) potrzebują 2–3 lat danych tygodniowych
-i są za ciężkie; `eksperyment.py` i `planer.py` wystarczą małej firmie. Odrzucone: scrapowanie bibliotek
+i są za ciężkie; `jarvo skrypt eksperyment` i `jarvo skrypt planer` wystarczą małej firmie. Odrzucone: scrapowanie bibliotek
 reklam, płatne API scraperów, nieoficjalne MCP z tokenami do zapisu, klucze mogące wydawać pieniądze w profilu agenta.
 
 ### 5.3 Jarvo: „osobiste biuro”
