@@ -341,7 +341,16 @@ fn uruchom_usluge(root: &Path, mut ust: Value) -> Result<bool, Box<dyn std::erro
             .stdout(log.try_clone()?)
             .stderr(log);
         #[cfg(unix)]
-        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
+        // SAFETY: setsid w procesie potomnym przed exec, bez użycia pamięci procesu nadrzędnego. Usługa zostaje, gdy
+        // znika sesja agenta, który ją obudził.
+        unsafe {
+            std::os::unix::process::CommandExt::pre_exec(&mut cmd, || {
+                if libc::setsid() == -1 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
         #[cfg(windows)]
         std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0200);
         Some(cmd.spawn()?)
