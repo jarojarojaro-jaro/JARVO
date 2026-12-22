@@ -97,11 +97,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "wyszukanie Pythona Hermesa dla serwera MCP telefonu",
     ),
     (
-        "jarvo-logika-instalacji/src/venvy.rs",
-        "Command::new(sciezka_tekst(py))",
-        "zakładanie i kontrola zewnętrznych venvów narzędzi Pythona",
-    ),
-    (
         "jarvo-logika-wiedzy/src/wiedza_cli.rs",
         "python_hermesa(",
         "kompilacja skarbca i klucze wymagają modelu LLM ze środowiska Hermesa",
@@ -114,7 +109,7 @@ const WYJATKI: &[(&str, &str, &str)] = &[
     (
         "jarvo-narzedzia-inne/src/manimgx.rs",
         "\"jarvo\", \"przy_uzyciu.py\"",
-        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
+        "program manimgx importuje ten moduł z aktywnej wersji",
     ),
     (
         "jarvo-narzedzia-profili-1/src/profiles_raport_strona.rs",

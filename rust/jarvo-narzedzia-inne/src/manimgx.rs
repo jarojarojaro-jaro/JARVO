@@ -188,9 +188,7 @@ pub fn sciezka_aplikacji(repo: Option<&str>, current_json: &Value) -> Option<Pat
         return None;
     }
     let app = system::pathlib(OsStr::new(&sciezka_app));
-    if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file()
-        || zlacz_wiele(&app, &["jarvo", "przy_uzyciu.py"]).is_file()
-    {
+    if zlacz_wiele(&app, &["jarvo", "przy_uzyciu.py"]).is_file() {
         Some(app)
     } else {
         None
