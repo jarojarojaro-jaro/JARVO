@@ -12,6 +12,8 @@ use serde_json::{Map, Value};
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
 use super::{Stan, proces, tor};
 
+mod twarze;
+
 const BOK: i64 = 480;
 const KLATEK: usize = 6;
 const EV_MAX: f64 = 0.7;
@@ -295,17 +297,13 @@ fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, Stri
     let do_ = klip.get("do").and_then(Value::as_f64);
     let ts = chwile(&info, od, do_, KLATEK);
     let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let (tw, uw) = if z_twarzami { twarze_z_uwaga(&fr) } else { (None, None) };
+    let (tw, uw) = if z_twarzami { twarze_z_uwaga(&fr, true) } else { (None, None) };
     Ok((fr, tw, uw))
 }
 
-/// Twarze z `twarze.py`: natywny detektor YuNet (ONNX) jest osobnym modułem (zlecony w zespol). Do czasu jego
-/// dołączenia pomiar działa bez skóry, z uwagą — tak jak `kolor.py` bez onnxruntime albo modelu.
-fn twarze_z_uwaga(_frames: &[Klatka]) -> (Option<Twarze>, Option<String>) {
-    (
-        None,
-        Some("bez wykrywania twarzy (brak natywnego detektora twarzy w Ruście)".to_owned()),
-    )
+/// Twarze z `twarze.py`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
+fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
+    twarze::twarze_z_uwaga(frames, pobierz)
 }
 
 fn y_of(r: f32, g: f32, b: f32) -> f32 {
