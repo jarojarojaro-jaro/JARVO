@@ -517,7 +517,7 @@ fn role_kolorow(s: &Value) -> Value {
         let mut najlepszy = kandydaci_kolorow[0].to_owned();
         let mut najlepszy_k = kontrast(&najlepszy, &akcent);
         for c in kandydaci_kolorow.iter().skip(1) {
-            let k = kontrast(*c, &akcent);
+            let k = kontrast(c, &akcent);
             if k > najlepszy_k {
                 najlepszy = (*c).to_owned();
                 najlepszy_k = k;
@@ -916,7 +916,7 @@ fn przygotuj(page: &mut Przegladarka, wys_max: i64) -> Result<Value, BladSkryptu
             .as_f64()
             .unwrap_or(0.0);
         let limit = scroll.min(wys_max as f64);
-        if !matches!((y as f64).partial_cmp(&limit), Some(std::cmp::Ordering::Less)) {
+        if !((y as f64) < limit) {
             break;
         }
         y += (h as f64 * 0.8) as i64;
@@ -1361,10 +1361,10 @@ fn zbierz(url: &str, out: &Path, podstrony: &[String]) -> Result<Value, BladSkry
             }
         }
     }
-    if let Some(og) = info.get("og_image").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        if let Some(f) = pobierz(og, &out.join("og.png")) {
-            wynik.insert("og".to_owned(), Value::String(f));
-        }
+    if let Some(og) = info.get("og_image").and_then(Value::as_str).filter(|s| !s.is_empty())
+        && let Some(f) = pobierz(og, &out.join("og.png"))
+    {
+        wynik.insert("og".to_owned(), Value::String(f));
     }
     let m = marka(&surowe);
     let marka_json = out.join("marka.json");

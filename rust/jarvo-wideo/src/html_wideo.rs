@@ -867,7 +867,7 @@ fn ile_przegladarek(klatek: i64, zadane: Option<i64>, rdzenie: Option<i64>, woln
 
 fn odcinki(times: &[f64], names: &[String], n: i64) -> Vec<(Vec<f64>, Vec<String>)> {
     let n = n.max(1) as usize;
-    let k = ((times.len() + n - 1) / n).max(1);
+    let k = times.len().div_ceil(n).max(1);
     let mut out = Vec::new();
     let mut i = 0usize;
     while i < times.len() {
@@ -1646,7 +1646,7 @@ fn zapisz_png_rgba(path: &Path, w: usize, h: usize, rgba: &[u8], alfa: bool) -> 
 
 fn zloz_na_szary(rgba: &[u8]) -> Vec<u8> {
     let mut rgb = Vec::with_capacity(rgba.len() / 4 * 3);
-    for px in rgba.chunks_exact(4) {
+    for px in rgba.as_chunks::<4>().0 {
         let (r, g, b, a) = (px[0] as u32, px[1] as u32, px[2] as u32, px[3] as u32);
         if a == 255 {
             rgb.extend_from_slice(&[px[0], px[1], px[2]]);
@@ -1671,7 +1671,7 @@ fn sheet(frames: &[PathBuf], labels: &[String], out: &Path, width: i64) -> Resul
             zloz_na_szary(&obraz.px)
         } else {
             let mut v = Vec::with_capacity(obraz.w * obraz.h * 3);
-            for px in obraz.px.chunks_exact(4) {
+            for px in obraz.px.as_chunks::<4>().0 {
                 v.extend_from_slice(&px[..3]);
             }
             v
@@ -1680,7 +1680,7 @@ fn sheet(frames: &[PathBuf], labels: &[String], out: &Path, width: i64) -> Resul
     }
     let n = ims.len();
     let cols = n.min(if ims[0].w >= ims[0].h { 4 } else { 6 });
-    let rows = (n + cols - 1) / cols;
+    let rows = n.div_ceil(cols);
     let cw = (width / cols as i64).max(0);
     let ch = 1i64.max(((cw as f64) * (ims[0].h as f64) / (ims[0].w as f64)) as i64);
     let lab = 24i64;
@@ -1716,7 +1716,7 @@ fn sheet(frames: &[PathBuf], labels: &[String], out: &Path, width: i64) -> Resul
     if edytor::sufiks_sciezki(out).to_lowercase() == ".png" {
         let z_tekstem = krytyka::z_tekstem(&canvas, &teksty, &tmp, &mut licznik)?;
         let mut rgba = Vec::with_capacity(z_tekstem.w * z_tekstem.h * 4);
-        for px in z_tekstem.data.chunks_exact(3) {
+        for px in z_tekstem.data.as_chunks::<3>().0 {
             rgba.extend_from_slice(&[px[0], px[1], px[2], 255]);
         }
         zapisz_png_rgba(out, z_tekstem.w, z_tekstem.h, &rgba, false)?;
@@ -2145,13 +2145,13 @@ fn guess_type(path: &Path) -> &'static str {
     let ext = edytor::sufiks_sciezki(path);
     for (e, t) in MAPA {
         if *e == ext.as_str() {
-            return *t;
+            return t;
         }
     }
     let ext_low = ext.to_lowercase();
     for (e, t) in MAPA {
         if e.to_lowercase() == ext_low && !ext_low.is_empty() {
-            return *t;
+            return t;
         }
     }
     "application/octet-stream"
@@ -2287,14 +2287,12 @@ fn obsluz_get(
         .unwrap_or(0);
     if !naglowki_zadania.contains_key("if-none-match")
         && let Some(ims) = naglowki_zadania.get("if-modified-since")
+        && let Ok(dt) = chrono::NaiveDateTime::parse_from_str(ims.trim(), "%a, %d %b %Y %H:%M:%S GMT")
+        && mtime <= dt.and_utc().timestamp()
     {
-        if let Ok(dt) = chrono::NaiveDateTime::parse_from_str(ims.trim(), "%a, %d %b %Y %H:%M:%S GMT")
-            && mtime <= dt.and_utc().timestamp()
-        {
-            let naglowki = naglowki_bazowe(304, "Not Modified");
-            stream.write_all(format!("{naglowki}\r\n").as_bytes())?;
-            return stream.flush();
-        }
+        let naglowki = naglowki_bazowe(304, "Not Modified");
+        stream.write_all(format!("{naglowki}\r\n").as_bytes())?;
+        return stream.flush();
     }
     let mut naglowki = naglowki_bazowe(200, "OK");
     naglowki.push_str(&format!("Content-type: {ctype}\r\n"));
@@ -2771,8 +2769,7 @@ fn raport_pomiaru(
             }
         }
     }
-    type GrupyChwil = BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>>;
-    let mut grupy: GrupyChwil = BTreeMap::new();
+    let mut grupy: BTreeMap<usize, Vec<(pm::IdTekstu, (f64, f64, f64, f64))>> = BTreeMap::new();
     for (tid, lista) in &chwile {
         let (i, x) = &lista[lista.len() / 2];
         let bbox = (
@@ -3393,10 +3390,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                 "html_wideo wideo",
                 2.0,
                 || -> Result<(Vec<PathBuf>, PathBuf), BladSkryptu> {
-                    let frames: Vec<PathBuf>;
-                    if n == 1 {
+                    let frames: Vec<PathBuf> = if n == 1 {
                         let names: Vec<String> = (0..times.len()).map(|i| format!("f{i:05}.png")).collect();
-                        frames = capture_rownolegle(
+                        capture_rownolegle(
                             &zrodlo,
                             &times,
                             &names,
@@ -3409,7 +3405,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                             alfa,
                             czekaj,
                             przegladarki,
-                        )?;
+                        )?
                     } else {
                         let sub_times = subframe_times(&times, fps, n);
                         let names: Vec<String> = (0..sub_times.len()).map(|i| format!("s{i:06}.png")).collect();
@@ -3434,8 +3430,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                             let dest = work.join(format!("f{i:05}.png"));
                             frames2.push(blend(&subs[start..end], &dest, alfa)?);
                         }
-                        frames = frames2;
-                    }
+                        frames2
+                    };
                     let out = encode(&work, fps, Path::new(&wyjscie), alfa)?;
                     Ok((frames, out))
                 },

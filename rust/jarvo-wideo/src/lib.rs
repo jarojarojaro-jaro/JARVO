@@ -19,6 +19,7 @@ pub mod kolor_math;
 pub mod krytyka;
 pub mod maska;
 pub mod montaz;
+pub mod muzyka;
 pub mod napisy;
 pub mod narzedzia;
 pub mod pil;
@@ -68,6 +69,7 @@ pub const NAZWY: &[&str] = &[
     "krytyka",
     "maska",
     "montaz",
+    "muzyka",
     "napisy",
     "narzedzia",
     "projekt",
@@ -92,6 +94,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "krytyka" => Some(krytyka::uruchom(argv)),
         "maska" => Some(maska::uruchom(argv)),
         "montaz" => Some(montaz::uruchom(argv)),
+        "muzyka" => Some(muzyka::uruchom(argv)),
         "napisy" => Some(napisy::uruchom(argv)),
         "narzedzia" => Some(narzedzia::uruchom(argv)),
         "projekt" => Some(projekt::uruchom(argv)),

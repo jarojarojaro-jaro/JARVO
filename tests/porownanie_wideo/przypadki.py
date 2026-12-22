@@ -99,6 +99,13 @@ PLAN_KLIPY = json.dumps({
 SLOWA_EDL = [
     [0.2, 0.5, "Dzień"], [0.5, 0.9, "dobry"], [1.0, 1.4, "To"], [1.4, 1.7, "krótki"], [1.7, 2.0, "film"],
 ]
+CUES = json.dumps({
+    "cues": [
+        {"sfx": "pop", "t": 1.0},
+        {"sfx": "thump", "t": 3.0, "vol": 0.5},
+        {"sfx": "chime", "t": 4.0},
+    ],
+}, ensure_ascii=False).encode()
 PROJEKT_TYPO = json.dumps({
     "version": 1, "format": "orig", "canvas": {"w": 320, "h": 180, "fps": 30},
     "clips": [{"id": "c1", "src": "film.mp4", "kind": "video", "in": 0, "out": 2, "speed": 1,
@@ -294,3 +301,23 @@ def przypadki():
     yield ("kadry", ["arkusz", "film.mp4", "-o", "arkusz.jpg"], {"film.mp4": film}, b"")
     yield ("kadry", ["wzor", "film.mp4", "--bez-ruchu", "-o", "wzor"], {"film.mp4": film}, b"")
     yield ("kadry", ["obejrzyj", "film.mp4", "--bez-mowy", "--bez-qa", "-o", "obejrzyj"], {"film.mp4": film}, b"")
+    yield ("muzyka", ["przepisy"], {}, b"")
+    yield ("muzyka", ["efekty"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5"], {}, b"")
+    yield ("muzyka", ["zrob", "film.mp4", "-o", "x.wav", "--dlugosc", "2"], {"film.mp4": film}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.mp4", "--dlugosc", "5"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--styl", "nie-ma"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--przepis", "polka"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--kulminacja", "7"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--kulminacja", "2", "--koniec", "1.5"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "cues.json"], {"cues.json": CUES}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "zly.json"], {"zly.json": b"{"}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "lista.json"], {"lista.json": b"[1]"}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--cues", "wpis.json"], {"wpis.json": b'[{"sfx": "pop"}]'}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--opcje", "zle"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--opcje", '{"keys": "rhodes"}'], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--lektor", "nie-ma.wav"], {}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "5", "--lektor", "lektor.wav"], {"lektor.wav": _wav()}, b"")
+    yield ("muzyka", ["zrob", "-o", "x.wav", "--dlugosc", "0", "--lektor", "lektor.wav"], {"lektor.wav": _wav()}, b"")
+    yield ("muzyka", ["sprawdz", "x.wav"], {}, b"")
