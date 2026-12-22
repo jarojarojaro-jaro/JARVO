@@ -16,7 +16,6 @@
 //! instalacja, uzupełnianie środowiska, sprzątanie obcego Pythona i rozpoznanie programu. Wiązanie `jarvo-py`
 //! dokłada tylko to, co zależy od Pythona: `sys.argv`, `sys.path`, `os.environ`, `runpy`, `subprocess` i `signal`.
 
-pub use crate::bin_floty::SKRYPTY;
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -30,6 +29,19 @@ use jarvo_fundament::przenosne::nowe_linie;
 use jarvo_fundament::system;
 
 /// Programy z instalacji wołane z tymi samymi argumentami.
+/// Programy z modelami w Pythonie: skrypt `<app>/infra/bin/<nazwa>` aktywnej wersji.
+pub const SKRYPTY: [&str; 2] = ["jarvo-tts", "jarvo-stt"];
+/// Programy wykonywane w całości przez Jarva.
+pub const NATYWNE: [&str; 2] = ["jarvo-model", "jarvo-ekran"];
+pub const NA_ZYWO: [&str; 5] = ["python3", "jarvo-tts", "jarvo-stt", "jarvo-model", "jarvo-ekran"];
+pub const WSZYSTKIE: [&str; 6] = [
+    "python3",
+    "jarvo-tts",
+    "jarvo-stt",
+    "jarvo-model",
+    "jarvo-ekran",
+    "tesseract",
+];
 pub const PROGRAMY: [&str; 2] = ["python3", "tesseract"];
 /// Tyle katalogów w górę szukamy current.json.
 pub const POZIOMY: usize = 5;
@@ -73,28 +85,6 @@ pub const DODATKI: [(&str, Dodatek); 3] = [
             ktorys: &[],
         },
     ),
-];
-
-/// Punkty wejścia koła (Windows: trampoliny uv `<nazwa>.exe`): program w bin-floty → funkcja w module.
-pub const PUNKTY_WEJSCIA: [(&str, &str); 7] = [
-    ("jarvo-tts", "jarvo_tts"),
-    ("jarvo-stt", "jarvo_stt"),
-    ("jarvo-klucz", "jarvo_klucz"),
-    ("jarvo-model", "jarvo_model"),
-    ("jarvo-ekran", "jarvo_ekran"),
-    ("jarvo-python3", "python3"),
-    ("jarvo-tesseract", "tesseract"),
-];
-
-/// Program w bin-floty → punkt wejścia koła (uv odrzuca nazwę `python3`: „Scripts must not use the reserved name”).
-pub const WEJSCIE_PROGRAMU: [(&str, &str); 7] = [
-    ("python3", "jarvo-python3"),
-    ("tesseract", "jarvo-tesseract"),
-    ("jarvo-tts", "jarvo-tts"),
-    ("jarvo-stt", "jarvo-stt"),
-    ("jarvo-klucz", "jarvo-klucz"),
-    ("jarvo-model", "jarvo-model"),
-    ("jarvo-ekran", "jarvo-ekran"),
 ];
 
 /// `os.pathsep`.
@@ -369,18 +359,11 @@ pub fn przygotuj_skrypt(nazwa: &str, poczatki: &[OsString]) -> Result<(PathBuf, 
     Ok((program, p))
 }
 
-/// Przygotowanie programu z instalacji: `<program>` i ścieżka programu narzędzia (try z `uruchom_program` w
-/// Pythonie).
-pub fn przygotuj_program(nazwa: &str, poczatki: &[OsString], python_domyslny: &str) -> Result<(PathBuf, String), Blad> {
-    let program = katalog_programu(poczatki)?;
-    let cel = program_narzedzia(nazwa, &program, python_domyslny)?;
-    Ok((program, cel))
-}
-
 /// Rodzaj programu floty.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RodzajProgramu {
     Skrypt,
+    Natywny,
     Program,
 }
 
@@ -388,6 +371,8 @@ pub enum RodzajProgramu {
 pub fn rodzaj_programu(nazwa: &str) -> Option<RodzajProgramu> {
     if SKRYPTY.contains(&nazwa) {
         Some(RodzajProgramu::Skrypt)
+    } else if NATYWNE.contains(&nazwa) {
+        Some(RodzajProgramu::Natywny)
     } else if PROGRAMY.contains(&nazwa) {
         Some(RodzajProgramu::Program)
     } else {
@@ -395,45 +380,20 @@ pub fn rodzaj_programu(nazwa: &str) -> Option<RodzajProgramu> {
     }
 }
 
+/// `<nazwa>` pliku programu na tym systemie.
+pub fn nazwa_pliku(nazwa: &str) -> String {
+    format!("{nazwa}{}", if cfg!(windows) { ".exe" } else { "" })
+}
+
 /// Komunikat o nieznanym programie floty.
 pub fn nieznany_program() -> String {
-    let nazwy: Vec<&str> = SKRYPTY.iter().chain(PROGRAMY.iter()).copied().collect();
+    let nazwy: Vec<&str> = SKRYPTY
+        .iter()
+        .chain(NATYWNE.iter())
+        .chain(PROGRAMY.iter())
+        .copied()
+        .collect();
     format!("nieznany program floty (są: {})", nazwy.join(", "))
-}
-
-/// `użycie: jarvo_programy_floty.py <programy> [argumenty…]` dla `main` bez argumentów.
-pub fn uzycie() -> String {
-    let nazwy: Vec<&str> = WEJSCIE_PROGRAMU.iter().map(|(nazwa, _)| *nazwa).collect();
-    format!("użycie: jarvo_programy_floty.py <{}> [argumenty…]", nazwy.join("|"))
-}
-
-/// Napis wypisywany przez `_blad`: `nazwa: e`.
-pub fn blad(nazwa: &str, e: &str) -> String {
-    format!("{nazwa}: {e}")
-}
-
-/// Obce katalogi z `PYTHONPATH`: `os.path.normcase(os.path.abspath(p))` dla niepustych elementów po `os.pathsep`.
-pub fn obce_pythona(pythonpath: &OsStr) -> Result<Vec<OsString>, Blad> {
-    let mut obce = Vec::new();
-    for czesc in system::bajty(pythonpath).split(|&b| b == PATHSEP_BAJT) {
-        if czesc.is_empty() {
-            continue;
-        }
-        let p = system::z_bajtow(czesc.to_vec());
-        let pelna = system::abspath(&p).map_err(Blad::bez_sciezki)?;
-        let znormalizowana = system::normcase(pelna.as_os_str());
-        if !obce.contains(&znormalizowana) {
-            obce.push(znormalizowana);
-        }
-    }
-    Ok(obce)
-}
-
-/// Czy wpis `sys.path` (albo `.`, gdy pusty) wskazuje obcy katalog z `obce`.
-pub fn czy_obca(p: Option<&OsStr>, obce: &[OsString]) -> Result<bool, Blad> {
-    let pelna = system::abspath(p.unwrap_or(OsStr::new("."))).map_err(Blad::bez_sciezki)?;
-    let znormalizowana = system::normcase(pelna.as_os_str());
-    Ok(obce.iter().any(|o| o == &znormalizowana))
 }
 
 #[cfg(test)]

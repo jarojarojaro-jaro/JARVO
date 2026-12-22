@@ -37,6 +37,7 @@ fn nazwa_z_argv0_dla(argv0: &OsStr, windows: bool) -> Option<&'static str> {
     };
     for nazwa in rdzen::SKRYPTY
         .iter()
+        .chain(rdzen::NATYWNE.iter())
         .chain(rdzen::PROGRAMY.iter())
         .copied()
         .chain(std::iter::once(crate::manimgx::NAZWA))
@@ -66,6 +67,7 @@ pub fn uruchom(nazwa: &str, argv: &[OsString]) -> Result<i32, Blad> {
         let poczatki = poczatki_programu();
         let mut env = Srodowisko::z_procesu();
         match rdzen::rodzaj_programu(nazwa) {
+            Some(RodzajProgramu::Natywny) => uruchom_natywny(nazwa, argv, &poczatki, &mut env),
             Some(RodzajProgramu::Skrypt) => uruchom_skrypt(nazwa, argv, &poczatki, &mut env),
             Some(RodzajProgramu::Program) => uruchom_program(nazwa, argv, &poczatki, &mut env),
             None => Err(Blad::komunikat(Rodzaj::Programy, rdzen::nieznany_program())),
@@ -185,6 +187,17 @@ impl Slownik for Srodowisko {
             self.pary.push((OsString::from(klucz), OsString::from(wartosc)));
         }
         Ok(())
+    }
+}
+
+fn uruchom_natywny(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &mut Srodowisko) -> Result<i32, Blad> {
+    let program = rdzen::katalog_programu(poczatki)?;
+    rdzen::uzupelnij_srodowisko(&program, env)?;
+    let argv: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
+    if nazwa == "jarvo-model" {
+        crate::model::uruchom(&argv, &program, &env.pary)
+    } else {
+        crate::ekran::uruchom(&argv, &env.pary)
     }
 }
 

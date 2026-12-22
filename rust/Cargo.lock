@@ -934,6 +934,7 @@ dependencies = [
  "jarvo-narzedzia",
  "libc",
  "serde_json",
+ "tempfile",
  "windows-sys 0.101.0",
 ]
 
