@@ -72,7 +72,7 @@ def proba():
     kontrola = temp / 'kontrola'
     with tarfile.open(paczka / 'kontrola.tar.gz') as tar:
         tar.extractall(kontrola, filter='data')
-    skrypt = [sys.executable, '-IB', str(kontrola / 'tests/live/natywnie_e2e.py')]
+    skrypt = [sys.executable, '-IB', '-X', 'utf8', str(kontrola / 'tests/live/natywnie_e2e.py')]
     start = temp / 'start'
     start.mkdir()
     instalator = start / EXE
@@ -182,9 +182,14 @@ def proba():
     finally:
         try:
             # Instalacja może się przerwać po zapisie spisu narzędzi, ale przed założeniem polecenia w PATH.
-            program = cli if cli.is_file() else root / 'program/app' / sha[:12] / 'bin' / EXE
-            if program.is_file() and (cli.is_file() or (root / 'stan/narzedzia.json').is_file()):
-                uruchom(program, 'uninstall', '--all', '--yes')
+            if cli.is_file() or (root / 'stan/narzedzia.json').is_file():
+                if cli.is_file():
+                    polecenie = [cli]
+                elif sys.argv[1:] == ['migracja']:
+                    polecenie = [Path(sys.executable), '-I', '-X', 'utf8', kontrola / 'jarvo/start.py']
+                else:
+                    polecenie = [root / 'program/app' / sha[:12] / 'bin' / EXE]
+                uruchom(*polecenie, 'uninstall', '--all', '--yes')
                 if WINDOWS:
                     # Proces sprzątający czeka na zwolnienie jarvo.exe i jarvo.cmd.
                     koniec = time.monotonic() + 120

@@ -10,7 +10,8 @@ import rdzen
 
 # Bez testów, narzędzi budowy Rusta, checkoutu i plików lokalnych operatora.
 ZASOBY = ('README.md', 'fleet.yaml', 'branding', 'docs', 'dostawcy', 'evals', 'hq', 'infra', 'jarvo', 'knowledge',
-          'komputer', 'profiles', 'pulpit', 'scripts', 'sesje', 'shared', 'styl', 'vendor', 'wiedza', 'zgody')
+          'komputer', 'profiles', 'pulpit', 'scripts', 'sesje', 'shared', 'site/assets/logo.svg',
+          'site/assets/fonts', 'site/style.css', 'styl', 'vendor', 'wiedza', 'zgody')
 POMIN = (':(exclude)**/*.env', ':(exclude)**/*.token', ':(exclude)**/auth.json', ':(exclude)**/state.db',
          ':(exclude)**/*keystore*')
 

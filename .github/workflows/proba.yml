@@ -63,7 +63,7 @@ jobs:
       - name: Testy programu i jego adapterów
         run: |
           cargo test --locked --no-fail-fast -p jarvo -p jarvo-argumenty -p jarvo-sesje -p jarvo-bin-floty -p jarvo-instalacja -p jarvo-os -p jarvo-build -p jarvo-install-fleet -p jarvo-aktualizacja -p jarvo-nadzorca -p jarvo-komputer -p jarvo-wiedza-cli -p jarvo-local-ai
-          cargo test --locked -p jarvo-rdzen --lib -- sqlite wywolania:: komputer::testy:: wiedza_cli::testy:: nadzorca::testy:: lokalny_instalator::testy:: cli::testy::test_sprawdz_python cli::testy::test_polecenie_doctor programy_floty::testy:: flota::testy::zainstaluj_flote
+          cargo test --locked -p jarvo-rdzen --lib -- sqlite wywolania:: komputer::testy:: wiedza_cli::testy:: nadzorca::testy:: lokalny_instalator::testy:: cli::testy::test_sprawdz_python cli::testy::test_polecenie_doctor programy_floty::testy:: flota::testy::zainstaluj_flote odinstalowanie::testy:: fundament::drzewo::
       - name: Wyrocznia CLI z c69cbc2b i próba bez Pythona w PATH
         if: runner.os == 'Linux' && !cancelled() && steps.budowa.outcome == 'success'
         working-directory: .
