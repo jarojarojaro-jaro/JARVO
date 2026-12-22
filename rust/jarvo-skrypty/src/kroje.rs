@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use jarvo_rdzen::fundament::json::dumps;
-use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
+use jarvo_rdzen::fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_rdzen::fundament::siec::Klient;
 use jarvo_rdzen::fundament::skrot::sha256_hex;
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;

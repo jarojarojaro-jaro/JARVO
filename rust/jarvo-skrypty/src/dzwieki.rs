@@ -528,7 +528,7 @@ fn pole<'a>(v: &'a Value, klucz: &str) -> Result<&'a Value, BladSkryptu> {
     }
 }
 
-fn pobierz<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, BladSkryptu> {
+fn pobierz_pole<'a>(v: &'a Value, klucz: &str) -> Result<Option<&'a Value>, BladSkryptu> {
     match v {
         Value::Object(m) => Ok(m.get(klucz)),
         inne => Err(blad_atrybutu(inne, "get")),
@@ -732,10 +732,10 @@ fn ff(args: &[String]) -> Result<String, BladSkryptu> {
 }
 
 fn grupa_liczby(re: &Regex, log: &str) -> Result<f64, BladSkryptu> {
-    let m = re
-        .find(log)
+    let caps = re
+        .captures(log)
         .ok_or_else(|| traceback("AttributeError", "'NoneType' object has no attribute 'group'"))?;
-    let tekst = m.get(1).map(|g| g.as_str()).unwrap_or("");
+    let tekst = caps.get(1).map(|g| g.as_str()).unwrap_or("");
     float_json(&Value::String(tekst.to_owned())).map_err(BladSkryptu::from)
 }
 
@@ -844,7 +844,7 @@ fn mono(path: &Path) -> Result<bool, BladSkryptu> {
         Some(v) if !prawdziwa(v) => Ok(true),
         Some(Value::Array(lista)) => {
             for s in lista {
-                let kanaly = pobierz(s, "channels")?;
+                let kanaly = pobierz_pole(s, "channels")?;
                 if !rowny_bool(kanaly, true) {
                     return Ok(false);
                 }
@@ -1134,8 +1134,8 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
             out.push(format!("{}: wpis w katalog.json niezgodny z DZWIEKI (zbuduj)", d.id));
         }
         if d.kat != "muzyka" {
-            let rola_w = pobierz(w, "rola")?;
-            let gra_w = pobierz(w, "gra")?;
+            let rola_w = pobierz_pole(w, "rola")?;
+            let gra_w = pobierz_pole(w, "gra")?;
             let rola_oczek = role_id(d.id);
             if !rowna_rola(rola_w, &rola_oczek) || !rowny_bool(gra_w, gra(&d)) {
                 out.push(format!(
@@ -1143,7 +1143,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
                     d.id
                 ));
             }
-            let szczyt_w = pobierz(w, "szczyt")?;
+            let szczyt_w = pobierz_pole(w, "szczyt")?;
             let szczyt_f = match szczyt_w {
                 Some(Value::Bool(b)) => Some(if *b { 1.0 } else { 0.0 }),
                 Some(Value::Number(n)) => Some(n.as_f64().unwrap_or(f64::INFINITY)),
@@ -1152,7 +1152,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
             let szczyt_ok = match szczyt_f {
                 Some(s) => {
                     if 0.0 <= s {
-                        let dl_f = float_lub_zero(pobierz(w, "dl")?)?;
+                        let dl_f = float_lub_zero(pobierz_pole(w, "dl")?)?;
                         s <= dl_f
                     } else {
                         false
@@ -1174,13 +1174,13 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
         } else {
             let dane = przenosne::czytaj(&p, 10)?;
             let hash = sha256_hex(&dane);
-            let sha_w = pobierz(w, "sha256")?;
+            let sha_w = pobierz_pole(w, "sha256")?;
             if sha_w.and_then(Value::as_str) != Some(hash.as_str()) {
                 out.push(format!("suma SHA-256 {plik_oczek} niezgodna z katalog.json"));
             }
         }
         let limit = if d.kat == "muzyka" { MUZYKA_MAX } else { EFEKT_MAX };
-        let dl_w = pobierz(w, "dl")?;
+        let dl_w = pobierz_pole(w, "dl")?;
         let dl_f = float_lub_zero(dl_w)?;
         if !(0.0 < dl_f && dl_f <= limit + 0.1) {
             out.push(format!(
@@ -1193,7 +1193,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
     }
     let mut sumy: HashMap<String, String> = HashMap::new();
     for w in &lista {
-        let sha_w = pobierz(w, "sha256")?;
+        let sha_w = pobierz_pole(w, "sha256")?;
         let klucz = klucz_sumy(sha_w)?;
         let id_w = pole(w, "id")?;
         let id_str = str_wartosci(Some(id_w));
@@ -1440,7 +1440,7 @@ fn zbuduj(cache: &Path) -> Result<i32, BladSkryptu> {
     let allowed: HashSet<String> = DZWIEKI.iter().map(|d| plik_wzgl(&dzwiek(d))).collect();
     for (rel, p) in glob_mp3(&dir)? {
         if !allowed.contains(&rel) {
-            fs::remove_file(&p).map_err(|e| Blad::systemu(e, &p).into())?;
+            fs::remove_file(&p).map_err(|e| BladSkryptu::from(Blad::systemu(e, &p)))?;
         }
     }
     let katalog_path = zlacz(&dir, "katalog.json");
