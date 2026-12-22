@@ -2165,15 +2165,11 @@ while True:
     #[cfg(unix)]
     #[test]
     fn proces_wait_timeout_terminate_i_kill() {
-        let python = python_path();
+        let program = "/bin/sleep".to_owned();
         let env: Vec<(String, String)> = std::env::vars().collect();
-        let argv = vec![
-            python.clone(),
-            "-c".to_owned(),
-            "import time; time.sleep(30)".to_owned(),
-        ];
+        let argv = vec![program.clone(), "30".to_owned()];
         let mut przerwanie = przerwanie();
-        let (proces, r_odp, w_pol) = uruchom_posix(&python, &argv, &env, None, &mut przerwanie).unwrap();
+        let (proces, r_odp, w_pol) = uruchom_posix(&program, &argv, &env, None, &mut przerwanie).unwrap();
         assert!(proces.pid() > 0);
         assert_eq!(proces.returncode(), None);
         assert_eq!(proces.poll().unwrap(), None);
@@ -2192,7 +2188,7 @@ while True:
             libc::close(w_pol as i32);
         }
 
-        let (proces2, r2, w2) = uruchom_posix(&python, &argv, &env, None, &mut przerwanie).unwrap();
+        let (proces2, r2, w2) = uruchom_posix(&program, &argv, &env, None, &mut przerwanie).unwrap();
         proces2.kill().unwrap();
         assert_eq!(proces2.wait(Some(2.0), &mut przerwanie).unwrap(), -9);
         // SAFETY: zamykamy deskryptory potoku.
