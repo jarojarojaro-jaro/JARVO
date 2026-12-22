@@ -498,7 +498,7 @@ impl Sterownik {
         if let Err(e) = self.b.wyslij(
             "Page.reload",
             json!({}),
-            sesja_wartosc(Some(&okno.sesja)),
+            sesja_wartosc(Some(okno.sesja.as_str())),
             Some(20.0),
             &mut bez,
         ) {

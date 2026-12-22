@@ -426,7 +426,7 @@ impl Sterownik {
             match self.b.wyslij(
                 "Page.navigate",
                 json!({"url": &url}),
-                sesja_wartosc(Some(&okno.sesja)),
+                sesja_wartosc(Some(okno.sesja.as_str())),
                 Some(CZAS_NAWIGACJI as f64),
                 &mut || Ok(()),
             ) {
@@ -623,12 +623,14 @@ impl Sterownik {
         let aktywne = self.aktywne_okno(wl);
         let mut okna: Vec<Value> = Vec::new();
         for o in self.okna() {
-            let pasuje = {
-                let d = o.stan();
-                wl.is_none() || d.wlasciciel.as_deref() == wl
-            };
-            if !pasuje {
-                continue;
+            if let Some(wl) = wl {
+                let pasuje = {
+                    let d = o.stan();
+                    d.wlasciciel.as_deref() == Some(wl)
+                };
+                if !pasuje {
+                    continue;
+                }
             }
             self.odswiez_tytul(&o);
             let (tytul, url, rozmiar) = {

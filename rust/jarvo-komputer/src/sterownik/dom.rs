@@ -261,10 +261,13 @@ impl Sterownik {
         }
         let mut result = wynik
             .get_mut("result")
-            .map(Value::take)
+            .map(|v| std::mem::take(v))
             .ok_or_else(|| Blad::nowy("js", "błąd odczytu strony"))?;
         if wartosc {
-            Ok(result.get_mut("value").map(Value::take).unwrap_or(Value::Null))
+            Ok(result
+                .get_mut("value")
+                .map(|v| std::mem::take(v))
+                .unwrap_or(Value::Null))
         } else {
             Ok(result)
         }

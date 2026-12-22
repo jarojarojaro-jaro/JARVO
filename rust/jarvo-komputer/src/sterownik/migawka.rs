@@ -586,7 +586,7 @@ impl Sterownik {
                 Ok(mut v) => v
                     .get_mut("nodes")
                     .and_then(Value::as_array_mut)
-                    .map(std::mem::take)
+                    .map(|nodes| std::mem::take(nodes))
                     .unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
