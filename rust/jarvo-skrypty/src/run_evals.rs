@@ -1320,7 +1320,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             let typ = pole_lub_none(jako_mapa_get(&scn)?, "type");
             let mut rec = Map::new();
             rec.insert("agent".to_owned(), Value::String(agent.clone()));
-            rec.insert("id".to_owned(), id);
+            rec.insert("id".to_owned(), id.clone());
             rec.insert("type".to_owned(), typ);
             rec.insert("zbior".to_owned(), Value::String(split.clone()));
             let scal = ev::scal(&runs).map_err(BladSkryptu::z_budowy)?;
