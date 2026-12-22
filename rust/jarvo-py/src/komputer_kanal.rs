@@ -603,7 +603,7 @@ fn polacz<'py>(
 
 /// PID procesu po drugiej stronie połączenia przyjętego przez Serwer (do dziennika; None, gdy nie wiadomo).
 #[pyfunction]
-fn pid_klienta(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
+fn pid_klienta(strumien: &Bound<'_, PyAny>) -> PyResult<Option<i32>> {
     #[cfg(windows)]
     {
         if let Ok(s) = strumien.cast::<Strumien>() {
@@ -620,6 +620,7 @@ fn pid_klienta(py: Python<'_>, strumien: &Bound<'_, PyAny>) -> PyResult<Option<i
     }
     #[cfg(unix)]
     {
+        let py = strumien.py();
         let socket = py.import("socket")?;
         if !socket.hasattr("SO_PEERCRED")? {
             return Ok(None);

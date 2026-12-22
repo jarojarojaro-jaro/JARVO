@@ -2635,9 +2635,10 @@ mod testy {
         .unwrap();
         assert_eq!(wynik, 7);
         let tekst = fs::read_to_string(&p).unwrap();
+        let koniec = if cfg!(windows) { "\r\n" } else { "\n" };
         assert_eq!(
             tekst,
-            "{\n \"wersja\": 1,\n \"sciezki\": {\n  \"x\": {\n   \"nazwa\": \"x\"\n  }\n }\n}"
+            "{\n \"wersja\": 1,\n \"sciezki\": {\n  \"x\": {\n   \"nazwa\": \"x\"\n  }\n }\n}".replace('\n', koniec)
         );
         assert_eq!(wczytaj(Some(&p)).unwrap().len(), 1);
         let mut przer = przerwanie();

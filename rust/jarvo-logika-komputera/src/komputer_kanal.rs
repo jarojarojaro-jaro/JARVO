@@ -1753,10 +1753,10 @@ mod testy {
             assert_eq!(cua, format!(r"\\.\pipe\jarvo-komputer-cua-{skrot1}"));
             assert!(ster.ends_with(&format!("jarvo-komputer-ster-{skrot1}")));
         } else {
-            assert_eq!(
-                cua,
-                root.join("stan").join("komputer").join("cua.sock").to_string_lossy()
-            );
+            // Katalog tymczasowy macOS bywa dłuższy od limitu gniazda. Tu testujemy krótki adres.
+            let krotki = Path::new("/tmp/j");
+            assert_eq!(adres(krotki, "cua").unwrap(), "/tmp/j/stan/komputer/cua.sock");
+            assert_ne!(cua, ster);
         }
         let blad = adres(&root, "inny").unwrap_err();
         assert_eq!(blad.to_string(), "inny");
