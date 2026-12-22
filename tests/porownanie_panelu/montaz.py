@@ -41,8 +41,15 @@ def przygotuj(home):
     skrypty.mkdir(parents=True)
     projekt = skrypty / 'projekt.py'
     projekt.write_text(f'''#!{sys.executable}
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
+def _diag(napis):
+    try:
+        with open(Path(os.environ['HERMES_HOME']).parent / 'diagnostyka.log', 'a', encoding='utf-8') as f:
+            f.write(f'{{time.monotonic():.3f}} projekt {{napis}}\\n')
+    except OSError:
+        pass
+_diag('start')
 args = sys.argv[1:]
 if args and args[0] == 'efekt':
     film, rodzaj = Path(args[1]), args[2]
@@ -52,6 +59,7 @@ if args and args[0] == 'efekt':
     dest.write_bytes(b'RIFF' + bytes(60) + b'WAVEfmt ')
     os.utime(dest, (1795853000, 1795853000))
     print(json.dumps({{'plik': str(dest), 'szczyt': 0.25}}))
+    _diag('koniec')
     sys.exit(0)
 if args and args[0] == 'popraw-ujecie':
     sys.exit(0)

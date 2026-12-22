@@ -1,8 +1,10 @@
 """Adapter HTTP/1.1 do oryginalnego routera z archiwum, bez startu bramy i zadań w tle."""
 import asyncio
 import os
+import subprocess
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +16,34 @@ import montaz
 import zasoby
 
 sys.path.insert(0, str(Path(sys.argv[1]) / 'hq/plugin'))
+def _diag(napis):
+    try:
+        with open(Path(os.environ['HERMES_HOME']).parent / 'diagnostyka.log', 'a', encoding='utf-8') as f:
+            f.write(f'{time.monotonic():.3f} {napis}\n')
+    except OSError:
+        pass
+_oryg_subprocess_run = subprocess.run
+def _subprocess_run_diag(*a, **kw):
+    t = time.monotonic()
+    try:
+        return _oryg_subprocess_run(*a, **kw)
+    finally:
+        czas = time.monotonic() - t
+        if czas > 2:
+            _diag(f'subprocess.run {a[0] if a else kw.get("args")} {czas:.2f}s')
+subprocess.run = _subprocess_run_diag
+import przenosne as _przenosne
+_oryg_uruchom = _przenosne.uruchom
+async def _uruchom_diag(argv, **kw):
+    t = time.monotonic()
+    _diag(f'uruchom start {argv}')
+    try:
+        return await _oryg_uruchom(argv, **kw)
+    finally:
+        czas = time.monotonic() - t
+        if czas > 2:
+            _diag(f'uruchom koniec {argv} {czas:.2f}s')
+_przenosne.uruchom = _uruchom_diag
 import agenci
 import brama
 import budzenia
@@ -113,15 +143,19 @@ class HTTP(BaseHTTPRequestHandler):
     disable_nagle_algorithm = True
 
     def obsluz(self):
+        start = time.monotonic()
         sil.dziala = lambda: self.headers.get('x-jarvo-silnik') != '0'
         if self.headers.get('Accept') == 'text/event-stream':
             return petla.run(zdarzenia.asgi(app, self))
         req = klient.build_request(self.command, self.path, headers=list(self.headers.items()),
                                    content=self.rfile.read(int(self.headers.get('content-length', 0))))
+        po_bodzie = time.monotonic()
         r = petla.run(klient.send(req, stream=True))
+        po_wyslaniu = time.monotonic()
         async def surowe():
             return b''.join([d async for d in r.aiter_raw()])
         dane = petla.run(surowe())
+        po_odczycie = time.monotonic()
         self.send_response_only(r.status_code)
         self.send_header('Date', self.date_time_string())
         for k, v in r.headers.multi_items():
@@ -129,6 +163,9 @@ class HTTP(BaseHTTPRequestHandler):
         self.end_headers()
         if self.command != 'HEAD':
             self.wfile.write(dane)
+        if time.monotonic() - start > 2:
+            _diag(f'{self.command} {self.path} body={po_bodzie-start:.2f} send={po_wyslaniu-po_bodzie:.2f} '
+                  f'read={po_odczycie-po_wyslaniu:.2f} write={time.monotonic()-po_odczycie:.2f}')
 
     do_GET = do_POST = do_DELETE = do_PATCH = do_HEAD = do_PUT = obsluz
 

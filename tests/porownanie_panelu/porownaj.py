@@ -189,14 +189,19 @@ def serwer(program, env, katalog, skutki=None, home=None):
             adres = proces.stdout.readline()
             if adres != f"127.0.0.1:{env['JARVO_PANEL_PORT']}\n".encode():
                 raise RuntimeError(adres, proces.communicate(timeout=5))
-            def przed(_r):
+            def przed(r):
                 nonlocal ostatni
+                przed.czas = time.monotonic()
+                przed.zadanie = (r.method, r.url.path)
                 if skutki is not None and home is not None:
                     ostatni = pliki(home)
             def nagraj(r):
                 nonlocal ostatni
                 if r.headers.get('content-type', '').startswith('text/event-stream'):
                     return
+                czas = time.monotonic() - getattr(przed, 'czas', time.monotonic())
+                if czas > 2:
+                    print(f'  wolne żądanie {przed.zadanie[0]} {przed.zadanie[1]}: {czas:.1f}s', file=sys.stderr)
                 if 'content-encoding' in r.headers:
                     wyniki.append((r.request, (r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw),
                                                 b''.join(r.iter_raw()))))
@@ -208,7 +213,7 @@ def serwer(program, env, katalog, skutki=None, home=None):
                     zmienione = sorted(p for p in ostatni.keys() | nowy.keys() if ostatni.get(p) != nowy.get(p))
                     skutki.append((r.request.method, r.request.url.raw_path, zmienione))
                     ostatni = nowy
-            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False, timeout=30.0,
+            with httpx.Client(base_url='http://' + adres.decode().strip(), trust_env=False, timeout=180.0,
                               headers={'X-Hermes-Session-Token': env['JARVO_PANEL_KEY'], 'X-Jarvo-Request': '1'},
                               event_hooks={'request': [przed], 'response': [nagraj]}) as klient:
                 klient.pid_serwera = proces.pid
@@ -218,6 +223,10 @@ def serwer(program, env, katalog, skutki=None, home=None):
             dziennik.seek(0)
             err = dziennik.read()
             wyniki.append((None, (proces.returncode, adres + out, err)))
+            diagnostyka = katalog / 'diagnostyka.log'
+            if diagnostyka.is_file():
+                print('DIAGNOSTYKA:\n' + diagnostyka.read_text(encoding='utf-8'), file=sys.stderr)
+                diagnostyka.unlink()
             if sys.exc_info()[0]:
                 print('Błąd po', len(wyniki) - 1, 'żądaniach:', program[0], proces.returncode, err[-3000:], file=sys.stderr)
 
