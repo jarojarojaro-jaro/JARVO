@@ -27,7 +27,10 @@ from conftest import REPO
 sys.path.insert(0, str(REPO))
 from jarvo import komputer as jk  # noqa: E402
 from jarvo import sciezki  # noqa: E402
-from komputer import kanal, wejscie_natywne, zgoda_karty  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
+from porownanie_komputera import natywny  # noqa: E402
+wejscie_natywne = natywny.wejscie_natywne
+zgoda_karty = natywny.zgoda_karty
 
 zasady = wejscie_natywne.zasady
 BRAMKA = REPO / "komputer" / "jarvo_cua.py"
@@ -50,134 +53,7 @@ def _elementy(zmiana: bool = False) -> list[dict]:
     return el
 
 
-class Sterownik:
-    """Atrapa sterownika CDP: te same metody, z których korzysta wejście (MCP i opis celu dla zasad), z oknami zadań
-    jak sterownik_cdp: pierwsze zadanie dostaje wolną kartę 3, każde następne własną (10, 11…), a `wl` każdego
-    wywołania trafia do `wywolania_wl`."""
-
-    pid = PID
-
-    def __init__(self) -> None:
-        self.wywolania: list[tuple[str, dict]] = []
-        self.wywolania_wl: list = []
-        self.fokus_pola: dict | None = None
-        self.zmiana = False
-        self.migawki: dict[str, list[dict]] = {}
-        self.n = 0
-        self.podglady: list[tuple] = []
-        self.wlasciciel: list[dict] = []
-        self.wolny_klik = 0.0                    # s: klik w sterowniku trwa (kolejka sesji)
-        self.koniec_kliku = 0.0
-        self.czasy_fokusu: list[float] = []
-        self.okna: dict[int, object] = {3: None}   # karta -> zadanie (None: wolna)
-        self.zwolnione: list = []
-        self._lock = threading.Lock()
-
-        class B:
-            @staticmethod
-            def dziala() -> bool:
-                return True
-        self.b = B()
-
-    def okno_dla(self, wl):
-        with self._lock:
-            for nr, w in self.okna.items():
-                if w == wl:
-                    return nr
-            nr = 3 if self.okna[3] is None else max(10, *self.okna) + 1
-            self.okna[nr] = wl
-            return nr
-
-    def nalezy(self, nr, wl):
-        with self._lock:
-            if nr not in self.okna:
-                return False
-            if wl is None or self.okna[nr] == wl:
-                return True
-            if self.okna[nr] is None and wl not in self.okna.values():
-                self.okna[nr] = wl
-                return True
-            return False
-
-    def zwolnij_okna(self, wl):
-        self.zwolnione.append(wl)
-        with self._lock:
-            for nr, w in self.okna.items():
-                if w == wl:
-                    self.okna[nr] = None
-
-    def aktywne_okno(self, wl=None):
-        if wl is None:
-            return 3
-        with self._lock:
-            return next((nr for nr, w in self.okna.items() if w == wl), None)
-
-    def okno(self, nr):
-        return types.SimpleNamespace(url="https://jarvo.test/", tytul="") if nr in self.okna else None
-
-    def obsluz_mcp(self, msg: dict, konfig: dict, wykonaj=None, wl=None) -> dict | None:
-        ident, metoda = msg.get("id"), msg.get("method")
-        if ident is None:
-            return None
-        if metoda == "initialize":
-            return {"jsonrpc": "2.0", "id": ident, "result": {"instructions": "sterownik", "capabilities": {}}}
-        if metoda == "tools/list":
-            return {"jsonrpc": "2.0", "id": ident, "result": {"tools": [{"name": n} for n in (
-                "click", "type_text", "press_key", "hotkey", "get_window_state", "page", "clipboard_read",
-                "mouse_button_down")]}}
-        nazwa, args = msg["params"]["name"], msg["params"].get("arguments") or {}
-        if wl is not None and nazwa not in ("start_session", "set_config", "set_agent_cursor_enabled"):
-            okno = args.get("window_id")
-            if okno is None:
-                args = {**args, "window_id": self.okno_dla(wl)}
-            elif not self.nalezy(okno, wl):                   # jak sterownik_cdp.wywolaj
-                return {"jsonrpc": "2.0", "id": ident, "result": {"isError": True, "structuredContent": {
-                    "ok": False, "code": "cudze_okno"}, "content": [{"type": "text", "text": "cudze okno"}]}}
-        self.wywolania.append((nazwa, args))
-        self.wywolania_wl.append(wl)
-        if nazwa == "click" and self.wolny_klik:
-            time.sleep(self.wolny_klik)
-            self.koniec_kliku = time.monotonic()
-        if nazwa == "get_window_state":
-            self.n += 1
-            sid = f"s{self.n}"
-            elementy = _elementy(self.zmiana and args.get("include_screenshot") is False)
-            for e in elementy:
-                e["element_token"] = f"{sid}:{e['element_index']}"
-            self.migawki[sid] = elementy
-            sc = {"snapshot_id": sid, "pid": PID, "window_id": args.get("window_id", 3), "elements": elementy}
-        elif nazwa == "list_windows":
-            sc = {"windows": [{"window_id": nr, "pid": PID} for nr, w in self.okna.items() if wl is None or w == wl]}
-        else:
-            sc = {"ok": True, "effect": "unverifiable", "path": "cdp", "window_id": args.get("window_id", 3)}
-        return {"jsonrpc": "2.0", "id": ident, "result": {
-            "content": [{"type": "text", "text": f"{nazwa} gotowe, {KLUCZ}"}], "structuredContent": sc}}
-
-    def opis_elementu(self, sid, indeks):
-        e = next((x for x in self.migawki.get(sid, []) if str(x["element_index"]) == str(indeks)), None)
-        if e is None:
-            return None
-        przyciski = [{"rola": x["role"], "nazwa": x["label"]} for x in self.migawki[sid] if x["role"] == "push button"]
-        return {"rola": e["role"], "nazwa": e["label"], "atrybuty": {}, "przodkowie": [{"rola": "form", "nazwa": ""}],
-                "w_formularzu": e.get("parent_index") == 1, "formularz": przyciski, "stany": ["editable"]}
-
-    def opis_w_punkcie(self, nr, x, y):
-        return None
-
-    def fokus(self, nr):
-        self.czasy_fokusu.append(time.monotonic())
-        return self.fokus_pola
-
-    def podglad(self, po=None, czekaj=1.0, jakosc=None, maks=None, klatki=None):
-        self.podglady.append((po, czekaj, jakosc, maks, klatki))
-        if po == 7:
-            return {"nr": 7, "okno": 3, "bez_zmian": True, "aktywne": 3}
-        return {"nr": 7, "okno": 3, "typ": "image/jpeg", "dane": "/9j/AA==", "szer_css": 1440, "wys_css": 900,
-                "aktywne": 3, "okna": [{"window_id": 3, "title": "Sklep", "url": "https://sklep.example/"}]}
-
-    def wejscie_wlasciciela(self, z):
-        self.wlasciciel.append(z)
-        return {"ok": True}
+Sterownik = natywny.Sterownik
 
 
 @pytest.fixture
@@ -188,22 +64,20 @@ def usluga():
     stan.mkdir(parents=True)
     token = "token-wlasciciela-testowy"
     (stan / "wlasciciel.klucz").write_text(token, encoding="utf-8")
-    (stan / "usluga.json").write_text(json.dumps({"pid": os.getpid()}), encoding="utf-8")
     polecenia: list = []
     w = wejscie_natywne.WejscieNatywne(root / "dane" / "jarvo" / "komputer", token,
                                        lambda co, p: polecenia.append(co) or {"ok": True, "co": co},
                                        kanban=root / "dane")
     w.sterownik = Sterownik()
-    serwery = [kanal.Serwer(kanal.adres(root, "ster"), w.obsluz_ster, "ster").start(),
-               kanal.Serwer(kanal.adres(root, "cua"), w.obsluz_cua, "cua").start()]
+    (stan / "usluga.json").write_text(json.dumps({"pid": w.pid_procesu}), encoding="utf-8")
+    w.uruchom_serwery(root)
 
     class U:
         pass
     u = U()
     u.root, u.wejscie, u.token, u.polecenia, u.sterownik = root, w, token, polecenia, w.sterownik
     yield u
-    for s in serwery:
-        s.zamknij()
+    w.zamknij_serwery()
     shutil.rmtree(root, ignore_errors=True)
 
 
@@ -224,7 +98,7 @@ class Klient:
             env["HERMES_KANBAN_TASK"] = karta              # karta pracownika kanbana (dispatcher Hermesa)
         if tablica:
             env["HERMES_KANBAN_BOARD"] = tablica
-        self.p = subprocess.Popen([sys.executable, "-I", str(BRAMKA), "mcp"], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([str(natywny.binarka()), "mcp"], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.n = 0
 
@@ -249,7 +123,7 @@ class Klient:
 
 
 def _bramka(*args, root: Path) -> subprocess.CompletedProcess:
-    return subprocess.run([sys.executable, "-I", str(BRAMKA), *args], capture_output=True, text=True,
+    return subprocess.run([str(natywny.binarka()), *args], capture_output=True, text=True,
                           encoding="utf-8", env=env_natywny(root), timeout=30)
 
 
@@ -633,12 +507,7 @@ def test_pauza_trwa_po_restarcie_wejscia(usluga):
 
 
 def _wtyczka():
-    import importlib.util
-    spec = importlib.util.spec_from_file_location("jarvo_test_wtyczka_natywna", REPO / "komputer" / "plugin" /
-                                                  "__init__.py")
-    m = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(m)
-    return m
+    return natywny.wtyczka()
 
 
 def test_wtyczka_jarva_natywnie(usluga, monkeypatch):
@@ -694,7 +563,7 @@ def test_uspiony_komputer_bramka_budzi_a_wylaczony_przez_wlasciciela_nie(tmp_pat
     ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
     env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")       # maszyna testów ma własną próbę przeglądarki w otoczeniu
-    bramka = lambda: subprocess.run([sys.executable, "-I", str(BRAMKA), "mcp"], capture_output=True, text=True,  # noqa: E731
+    bramka = lambda: subprocess.run([str(natywny.binarka()), "mcp"], capture_output=True, text=True,  # noqa: E731
                                     encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
     kod, tekst = _cli(["off", "--uspij"], tmp_path)
     assert kod == 0 and "Wstanie sam" in tekst and json.loads(ustawienia.read_text())["uspiony"] is True
@@ -713,7 +582,7 @@ def test_swieza_instalacja_komputer_wstaje_sam_przy_pierwszym_uzyciu(tmp_path):
     ustawienia = tmp_path / "stan" / "komputer" / "ustawienia.json"
     env = {k: v for k, v in env_natywny(tmp_path).items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     env[chrome.ZMIENNA_PROBY] = str(tmp_path / "nie-ma")
-    bramka = lambda czas: subprocess.run([sys.executable, "-I", str(BRAMKA), czas], capture_output=True, text=True,  # noqa: E731
+    bramka = lambda czas: subprocess.run([str(natywny.binarka()), czas], capture_output=True, text=True,  # noqa: E731
                                          encoding="utf-8", env=env, timeout=60, stdin=subprocess.DEVNULL)
     assert not ustawienia.exists()
     for czas in ("mcp", "obudz"):
@@ -992,7 +861,7 @@ def pracownicy(usluga, tmp_path, monkeypatch):
     monkeypatch.setenv("JARVO_KOMPUTER_GRUPA", "do-zastapienia-przez-brame")
     monkeypatch.setenv("JARVO_KOMPUTER_KARTA", "do-usuniecia-przez-brame")
     monkeypatch.delenv("HERMES_KANBAN_TASK", raising=False)         # brama nie pracuje nad kartą
-    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(jk.nakladka_bramki(_uklad(tmp_path), REPO, Path(sys.executable))))
+    monkeypatch.setenv("HERMES_CUA_DRIVER_CMD", str(natywny.binarka()))
     brama = _wtyczka().grupa_ekranu()                              # brama Hermesa: wtyczka przy ładowaniu
     assert "JARVO_KOMPUTER_KARTA" not in os.environ                 # brama nie ma karty
     procesy: list[subprocess.Popen] = []
@@ -1204,7 +1073,7 @@ def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
     przeglądarki w katalogu Komputera (bez ~/.config, ~/.local/share/pki, ~/.cache/fontconfig), na macOS i Windows
     wpis w dzienniku zmian hosta przed startem, gdy domyślnego katalogu jeszcze nie ma (uninstall go zdejmie)."""
     from jarvo import zmiany_hosta
-    from komputer import usluga
+    usluga = natywny.usluga
     u = sciezki.uklad({"JARVO_ROOT": str(tmp_path / "j")})
     monkeypatch.setenv("OPENAI_API_KEY", "sk-tajne-wlasciciela")
     monkeypatch.setenv("JARVO_DATA_DIR", "/x")
@@ -1237,7 +1106,7 @@ def test_przegladarka_bez_sladow_poza_jarvem(tmp_path, monkeypatch):
 ATRAPA_USLUGI = r'''
 import json, os, signal, sys, threading
 sys.path.insert(0, @@REPO@@)
-from komputer import kanal
+from jarvo.jarvo_rdzen import komputer_kanal as kanal
 korzen = sys.argv[sys.argv.index("--korzen") + 1]
 stan = kanal.katalog_stanu(korzen)
 os.makedirs(stan, exist_ok=True)
@@ -1329,7 +1198,7 @@ def test_postoj_po_ostatniej_sesji_a_nie_w_trakcie(usluga, monkeypatch):
     """Karty idą na pustą stronę dopiero, gdy nikt nie korzysta z ekranu przez POSTOJ_PO s: nie w trakcie sesji
     Jarva, nie przy podglądzie w HQ, nie przy pauzie (strona czeka na właściciela) i nie, gdy właściciel pracuje
     w oknie. Sesja otwarta, ale milcząca dłużej niż CISZA_SESJI, liczy się jak zakończona."""
-    from komputer import usluga as ku
+    ku = natywny.usluga
     st, wej, parkowania = usluga.sterownik, usluga.wejscie, []
     st.podglad_wlaczony, st.przy_oknie = False, False
     st.wlasciciel_przy_oknie = lambda: st.przy_oknie
@@ -1386,7 +1255,7 @@ def test_postoj_po_ostatniej_sesji_a_nie_w_trakcie(usluga, monkeypatch):
 def test_paczka_zla_forma_odrzucona_przed_pierwszym_krokiem(tmp_path):
     """run_steps sprawdza wszystkie kroki przed pierwszym (zły krok 2 nic nie zmienia), a bez wejścia (bez `wykonaj`,
     czyli bez oceny każdego kroku twardymi zasadami) sterownik paczki nie wykona wcale."""
-    from komputer import sterownik_cdp
+    sterownik_cdp = natywny.sterownik_cdp
     st = sterownik_cdp.Sterownik(None, pobrane=tmp_path)
     wykonane: list = []
 
@@ -1500,12 +1369,9 @@ def test_obudz_wyscig_dwoch_wywolan_naraz_i_wszystkie_stany(tmp_path, monkeypatc
     """Dwa zadania naraz wołają `obudz`: blokada `obudz.lock` uruchamia `jarvo komputer on` dokładnie raz,
     a drugie zadanie po zwolnieniu blokady widzi działający Komputer i wraca True. Testuje też stany:
     nigdy niewłączany, uśpiony, wyłączony przez właściciela, brak Chrome i nieczytelne ustawienia."""
-    import importlib.util
     import subprocess as sp
     from types import SimpleNamespace
-    spec = importlib.util.spec_from_file_location("jarvo_cua_test_wyscig", BRAMKA)
-    cua = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(cua)
+    cua = natywny.bramka_proby()
 
     stan = tmp_path / "stan" / "komputer"
     stan.mkdir(parents=True)
@@ -1605,7 +1471,7 @@ def test_domyslne_okno_na_kazdym_systemie_i_test_type(monkeypatch, tmp_path):
     assert jk.ma_pulpit({"WAYLAND_DISPLAY": "wayland-0"}) is True
 
     # Flaga --test-type tylko w trybie okna (chowa pasek ostrzeżenia o AutomationControlled)
-    from komputer import przegladarka
+    przegladarka = natywny.przegladarka
     f_okno = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=True)
     f_tlo = przegladarka.flagi(profil=tmp_path / "p", port_proxy=12345, okno=False)
     assert "--test-type" in f_okno and "--headless=new" not in f_okno
@@ -1615,7 +1481,7 @@ def test_domyslne_okno_na_kazdym_systemie_i_test_type(monkeypatch, tmp_path):
 def test_dziennik_decyzji_maskuje_haslo_z_sejfu_i_zachowuje_oceny_zasad(usluga):
     """Pozycja 16: klik w przycisk z hasłem z sejfu w etykiecie nie zapisuje hasła w dziennik.jsonl (także przy
     długiej etykiecie przycinanej w opis()), a ocena twardych zasad nadal widzi surowe dane elementu."""
-    from komputer import sterownik_cdp as sc
+    sc = natywny.sterownik_cdp
     haslo = "Ab1!Cd2@Ef3#Gh4$Ij5%"
     st = usluga.sterownik
     st._wpisane_hasla = {haslo}
