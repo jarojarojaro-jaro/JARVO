@@ -537,7 +537,7 @@ def punkt_restart(strona, base: str, u) -> dict:
     while time.monotonic() < koniec and kod != 200:
         time.sleep(1)
         try:
-            kod = strona.evaluate("""async () => { try { return (await fetch('/api/plugins/jarvo-hq/me',
+            kod = strona.evaluate("""async () => { try { return (await fetch('/api/plugins/jarvo-hq/update',
                 {headers: {'X-Hermes-Session-Token': window.__HERMES_SESSION_TOKEN__}})).status; } catch (e) { return 0; } }""")
         except Exception:                                           # noqa: BLE001 (karta właśnie się przeładowuje)
             kod = 0

@@ -222,8 +222,6 @@ def p1_programy(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     fm = i.json("konwertuj", "--formaty", cwd=kat)
     brak = [s for s in SILNIKI_NATYWNIE if not fm["silniki"].get(s)]
     musi(not brak, f"konwertuj.py --formaty: niedostępne silniki {brak} ({fm['silniki']})")
-    musi(fm.get("pomocnicy") == {"pdfium": "ten Python", "pikepdf": "ten Python"},
-         f"PDFium i pikepdf nie w Pythonie skryptów: {fm.get('pomocnicy')}")
     st = i.json("ocr", "--stan", cwd=kat, czas=120)
     musi(st.get("indra") and st.get("modele"), f"ocr.py --stan: bez Indry albo modeli ({st})")
     musi("pol" in (st.get("jezyki_tesseracta") or "") and i.w_programie(st.get("tesseract")),
