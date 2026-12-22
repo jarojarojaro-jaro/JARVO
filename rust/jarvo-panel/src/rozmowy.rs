@@ -23,7 +23,6 @@ use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_rozmowcy;
-use jarvo_logika_panelu::hq_rozmowcy::Zaleznosci as _;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value, json};

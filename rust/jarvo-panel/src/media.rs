@@ -28,7 +28,7 @@ use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst;
-use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
+use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
 use jarvo_logika_panelu::hq_sciezki;
 use regex::Regex;

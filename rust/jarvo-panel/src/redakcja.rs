@@ -11,7 +11,11 @@ use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 use jarvo_logika_komputera::infra_zasady;
 use regex::{Captures, Regex};
 
-fn zamien_fancy(re: &FancyRegex, tekst: &str, mut zamiana: impl FnMut(&fancy_regex::Captures<'_>) -> String) -> String {
+fn zamien_fancy(
+    re: &FancyRegex,
+    tekst: &str,
+    mut zamiana: impl FnMut(&fancy_regex::Captures<'_, str>) -> String,
+) -> String {
     let mut out = String::with_capacity(tekst.len());
     let mut ostatni = 0usize;
     for caps in re.captures_iter(tekst) {
