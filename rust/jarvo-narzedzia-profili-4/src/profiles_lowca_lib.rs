@@ -1767,53 +1767,55 @@ mod testy {
 
     #[test]
     fn blad_transportu_jak_urllib() {
-        let _zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
         let katalog = katalog_testowy("transport");
-        let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = gniazdo.local_addr().unwrap().port();
-        drop(gniazdo);
-        let url = format!("http://127.0.0.1:{port}/x");
-        let mut licznik = Licznik::nowy();
         {
-            let mut licznik_f = |pole| {
-                licznik.dodaj(pole);
-                Ok::<(), Blad>(())
-            };
-            let parametry = ParametryHttp {
-                metoda: "GET",
-                dane: None,
-                pamiec_h: 0.0,
-                naglowki: &[],
-                timeout: 5.0,
-                max_mb: 6,
-                pauza: Some(0.0),
-                pauza_s: 0.25,
-            };
-            let mut przerwanie = || Ok(());
-            let mut dekoduj = |bajty: &[u8], charset: &str| Ok::<String, Blad>(dekoduj_utf8(bajty, charset));
-            let blad = http(
-                &url,
-                &parametry,
-                &katalog,
-                &mut licznik_f,
-                &mut przerwanie,
-                &mut dekoduj,
-            )
-            .unwrap_err();
-            #[cfg(unix)]
-            assert_eq!(
-                blad.to_string(),
-                format!(
-                    "{url}: <urlopen error [Errno {}] Connection refused>",
-                    libc::ECONNREFUSED
+            let _zamek = jarvo_fundament::testowe::ZAMEK_GNIAZDA
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let gniazdo = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = gniazdo.local_addr().unwrap().port();
+            drop(gniazdo);
+            let url = format!("http://127.0.0.1:{port}/x");
+            let mut licznik = Licznik::nowy();
+            {
+                let mut licznik_f = |pole| {
+                    licznik.dodaj(pole);
+                    Ok::<(), Blad>(())
+                };
+                let parametry = ParametryHttp {
+                    metoda: "GET",
+                    dane: None,
+                    pamiec_h: 0.0,
+                    naglowki: &[],
+                    timeout: 5.0,
+                    max_mb: 6,
+                    pauza: Some(0.0),
+                    pauza_s: 0.25,
+                };
+                let mut przerwanie = || Ok(());
+                let mut dekoduj = |bajty: &[u8], charset: &str| Ok::<String, Blad>(dekoduj_utf8(bajty, charset));
+                let blad = http(
+                    &url,
+                    &parametry,
+                    &katalog,
+                    &mut licznik_f,
+                    &mut przerwanie,
+                    &mut dekoduj,
                 )
-            );
-            #[cfg(windows)]
-            assert!(blad.to_string().contains("WinError 10061"), "{blad}");
+                .unwrap_err();
+                #[cfg(unix)]
+                assert_eq!(
+                    blad.to_string(),
+                    format!(
+                        "{url}: <urlopen error [Errno {}] Connection refused>",
+                        libc::ECONNREFUSED
+                    )
+                );
+                #[cfg(windows)]
+                assert!(blad.to_string().contains("WinError 10061"), "{blad}");
+            }
+            assert_eq!(licznik.bledy, 1);
         }
-        assert_eq!(licznik.bledy, 1);
 
         let url = serwer_wolny(Duration::from_millis(600));
         let mut licznik = Licznik::nowy();
