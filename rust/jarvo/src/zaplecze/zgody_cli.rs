@@ -222,7 +222,7 @@ fn skanuj_ladowanie(u: &Uklad, start: f64, strefa: Option<Strefa>) -> (Vec<(Stri
                 }
             }
         }
-        if niepelny || ((ma_kopie || obciety_caly) && najstarszy.map_or(true, |n| n > prog)) {
+        if niepelny || ((ma_kopie || obciety_caly) && najstarszy.is_none_or(|n| n > prog)) {
             niepelne.push(imie);
         }
     }

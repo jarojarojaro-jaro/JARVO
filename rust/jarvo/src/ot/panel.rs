@@ -40,7 +40,7 @@ pub(super) fn stan_panelu<M: Moduly>(ot: &Otoczenie<M>, u: &Uklad) -> Result<(St
     if let Some(dom) = tresc
         .get("hermes_home")
         .and_then(Value::as_str)
-        .filter(|s| !system::py_strip(*s).is_empty())
+        .filter(|s| !system::py_strip(s).is_empty())
     {
         if instalator::ten_sam_katalog(Path::new(dom), u.dane.as_path()).map_err(pomoc::z_blad_i)? {
             return Ok(("nasz".to_owned(), String::new()));
@@ -55,7 +55,7 @@ pub(super) fn stan_panelu<M: Moduly>(ot: &Otoczenie<M>, u: &Uklad) -> Result<(St
     };
     let ich_id = tresc
         .get("install_id")
-        .filter(|v| prawdziwa(*v))
+        .filter(|v| prawdziwa(v))
         .map(tekst_pythona)
         .unwrap_or_default();
     if !nasz_id.is_empty() && system::py_strip(ich_id.as_str()).to_lowercase() == nasz_id {
@@ -136,7 +136,7 @@ pub(super) fn czekaj_na_panel<M: Moduly>(ot: &Otoczenie<M>, u: &Uklad) -> Result
                     .unwrap_or_else(|| "?".to_owned());
                 let powod_panel = panel
                     .get("powod")
-                    .filter(|v| prawdziwa(*v))
+                    .filter(|v| prawdziwa(v))
                     .map(tekst_pythona)
                     .unwrap_or_else(|| "bez powodu".to_owned());
                 return Err(BladInstalatora::Instalacji(format!(

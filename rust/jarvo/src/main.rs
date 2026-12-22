@@ -68,7 +68,7 @@ fn katalog_kodu() -> PathBuf {
     program
         .ancestors()
         .skip(1)
-        .find(|k| katalog_z_kodem(*k))
+        .find(|k| katalog_z_kodem(k))
         .or_else(|| program.parent())
         .map(Path::to_path_buf)
         .unwrap_or_default()

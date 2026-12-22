@@ -98,6 +98,15 @@ skrypty!(
     install_fleet,
     hqbuild,
     patch_dashboard,
+    dzwieki,
+    kroje,
+    merge_env,
+    merge_host_config,
+    profile_model,
+    enable_plugin,
+    install_themes,
+    share_keys,
+    security_check,
 );
 
 /// Po nazwie skryptu nie interpretujemy już żadnych opcji globalnych Jarva.

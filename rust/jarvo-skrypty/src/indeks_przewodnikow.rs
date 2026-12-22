@@ -346,6 +346,25 @@ fn opis_bledu_git(status: std::process::ExitStatus) -> String {
     }
 }
 
+fn blad_katalogu(klon: &Path) -> Option<BladSkryptu> {
+    if klon.is_dir() {
+        return None;
+    }
+    let klasa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
+    let opis = format!("{klasa}({})", system::repr_napisu(&tekst_sciezki(klon)));
+    if klon.exists() {
+        Some(BladSkryptu::wyjatek(
+            "NotADirectoryError",
+            format!("[Errno 20] Not a directory: {opis}"),
+        ))
+    } else {
+        Some(BladSkryptu::wyjatek(
+            "FileNotFoundError",
+            format!("[Errno 2] No such file or directory: {opis}"),
+        ))
+    }
+}
+
 fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     if argv.len() != 1 {
         wypisz_stdout(&format!("{OPIS}\n"));
@@ -363,6 +382,9 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         inne => (None, tekst_pythona(inne)),
     };
 
+    if let Some(blad) = blad_katalogu(&klon) {
+        return Err(blad);
+    }
     let mut cmd = Command::new("git");
     cmd.args(["rev-parse", "HEAD"])
         .current_dir(&klon)

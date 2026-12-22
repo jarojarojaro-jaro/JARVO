@@ -1,11 +1,13 @@
 """Próba całych procesów na Linuksie. Wymaga rozpakowanej wyroczni i bibliotek zegara oraz izolacji sieci."""
 from __future__ import annotations
 
+import hashlib
 import inspect
 import json
 import os
 import random
 import runpy
+import stat
 import subprocess
 import sys
 import tempfile
@@ -34,6 +36,29 @@ def przypadki(skrypty, kat):
         yield 'eksperyment', [], {}, dane
 
 
+def pliki_wyniku(kat):
+    """Hashe plików; w bazach SQLite pomijamy 4-bajtowy znacznik wersji biblioteki (offset 96)."""
+    wynik = {}
+    for p in (kat, *kat.rglob('*')):
+        tryb = p.lstat().st_mode
+        dane = None
+        if stat.S_ISLNK(tryb):
+            dane = os.readlink(p)
+        elif stat.S_ISREG(tryb):
+            with p.open('rb') as f:
+                if f.read(16) == b'SQLite format 3\x00':
+                    f.seek(0)
+                    bajty = bytearray(f.read())
+                    if len(bajty) >= 100:
+                        bajty[96:100] = b'\x00\x00\x00\x00'
+                    dane = hashlib.sha256(bajty).hexdigest()
+                else:
+                    f.seek(0)
+                    dane = hashlib.file_digest(f, 'sha256').hexdigest()
+        wynik[str(p.relative_to(kat))] = (tryb, dane)
+    return wynik
+
+
 def uruchom(kat, cmd, argv, pliki, stdin, env):
     with tempfile.TemporaryDirectory(dir=kat.parent) as tmp:
         Path(tmp).rename(kat)
@@ -55,7 +80,7 @@ def uruchom(kat, cmd, argv, pliki, stdin, env):
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proces:
                 stdout, stderr = proces.communicate(stdin)
             czas = (time.perf_counter_ns() - start) // 1000
-            return (dict(kod=proces.returncode, stdout=stdout, stderr=stderr, pliki=POMIAR['pliki'](kat)),
+            return (dict(kod=proces.returncode, stdout=stdout, stderr=stderr, pliki=pliki_wyniku(kat)),
                     czas, proces.rss_kib)
         finally:
             kat.rename(tmp)
@@ -98,7 +123,8 @@ def porownaj(oryginal, jarvo, biblioteki):
     with tempfile.TemporaryDirectory() as katalog:
         kat = Path(katalog) / 'proba'
         env = dict(PATH=str(kat / 'bin'), HOME=str(kat / 'home'), TMPDIR=str(kat / 'tmp'), JARVO_ROOT=str(kat / 'root'),
-                   HERMES_HOME=str(kat / 'dane'), JARVO_REPO=str(oryginal), LC_ALL='C.UTF-8', TZ='UTC', COLUMNS='80',
+                   HERMES_HOME=str(kat / 'dane'), JARVO_REPO=str(oryginal), JARVO_HERMES_PYTHON=sys.executable,
+                   LC_ALL='C.UTF-8', TZ='UTC', COLUMNS='80',
                    PYTHONHASHSEED='0', PYTHONDONTWRITEBYTECODE='1', LD_PRELOAD=biblioteki)
         lista = subprocess.check_output([jarvo, 'skrypt', '--help'], env=env, text=True)
         nazwy = {s.strip() for s in lista.splitlines() if s.startswith('  ')}

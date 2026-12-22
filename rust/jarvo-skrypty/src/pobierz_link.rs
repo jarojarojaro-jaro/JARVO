@@ -393,16 +393,57 @@ struct Info {
     shorts: bool,
 }
 
+fn ma_schemat(url: &str) -> bool {
+    let b = url.as_bytes();
+    if b.is_empty() || !b[0].is_ascii_alphabetic() {
+        return false;
+    }
+    let mut i = 1;
+    while i < b.len() && (b[i].is_ascii_alphanumeric() || matches!(b[i], b'+' | b'.' | b'-')) {
+        i += 1;
+    }
+    b.get(i..i + 3) == Some(b"://")
+}
+
+fn ma_domene(url: &str) -> bool {
+    let znaki: Vec<(usize, char)> = url.char_indices().collect();
+    for (indeks, &(bajt, znak)) in znaki.iter().enumerate().rev() {
+        if znak != '.' || indeks == 0 {
+            continue;
+        }
+        if !url[..bajt]
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        {
+            continue;
+        }
+        let mut iter = url[bajt + 1..].chars();
+        let mut liter = 0;
+        let ok = loop {
+            match iter.next() {
+                Some(c) if c.is_ascii_alphabetic() => liter += 1,
+                Some('/') => break liter >= 2,
+                Some(_) => break false,
+                None => break liter >= 2,
+            }
+        };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+fn ma_vid(v: &str) -> bool {
+    v.len() == 11 && v.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+}
+
 fn rozpoznaj(url: &str) -> Result<Info, BladLink> {
     let url = system::py_strip(url)
         .trim_matches(|c| c == '<' || c == '>')
         .to_owned();
-    static RE_SCHEME: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^[a-z][a-z0-9+.-]*://").expect("wzór schematu"));
-    static RE_DOMENA: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(?i)^[\w.-]+\.[a-z]{2,}(/|$)").expect("wzór domeny"));
-    let url = if !RE_SCHEME.is_match(&url) {
-        if !RE_DOMENA.is_match(&url) {
+    let url = if !ma_schemat(&url) {
+        if !ma_domene(&url) {
             return Err(BladLink::zwykly(format!("to nie jest link: {}", skroc(&url, 80))));
         }
         format!("https://{url}")
@@ -463,9 +504,7 @@ fn rozpoznaj(url: &str) -> Result<Info, BladLink> {
             krotki = sciezka[0] == "shorts";
         }
         if let Some(v) = vid {
-            static RE_VID: LazyLock<Regex> =
-                LazyLock::new(|| Regex::new(r"^[A-Za-z0-9_-]{11}$").expect("wzór id YouTube"));
-            if RE_VID.is_match(&v) {
+            if ma_vid(&v) {
                 let url = format!("https://www.youtube.com/watch?v={v}");
                 return Ok(Info {
                     rodzaj: "youtube",

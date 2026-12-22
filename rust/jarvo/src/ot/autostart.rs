@@ -16,6 +16,9 @@ use serde_json::{Map, Value};
 use super::pomoc;
 use super::{Moduly, Otoczenie};
 
+type WykonajCb = fn(&[String]) -> Result<(i32, String), Blad>;
+type LogWywolania<'a> = Option<&'a mut rdzen_autostart::Log<'a, Blad>>;
+
 /// Rejestr HKCU dla Windows: cienki adapter na funkcje `zmiany_hosta::rejestr_*`.
 #[derive(Debug, Clone, Copy)]
 struct RejestrNatywny;
@@ -89,13 +92,13 @@ pub(super) fn wlacz(
     let env_os = pomoc::env_os(env);
     let rejestr = RejestrNatywny;
     let rejestr_op = rejestr_dla(system.as_str(), &rejestr);
-    let mut wykonaj_cb: fn(&[String]) -> Result<(i32, String), Blad> = wykonaj;
+    let mut wykonaj_cb: WykonajCb = wykonaj;
     let mut przerwanie = || Ok::<(), io::Error>(());
     let mut log_cb = |tekst: &str| -> Result<(), Blad> {
         println!("{tekst}");
         Ok(())
     };
-    let log_op: Option<&mut rdzen_autostart::Log<'_, Blad>> = if z_logiem {
+    let log_op: LogWywolania<'_> = if z_logiem {
         Some(&mut log_cb as &mut rdzen_autostart::Log<'_, Blad>)
     } else {
         None
@@ -125,12 +128,12 @@ pub(super) fn wylacz(u: &Uklad, env: &HashMap<String, String>, z_logiem: bool) -
     let env_os = pomoc::env_os(env);
     let rejestr = RejestrNatywny;
     let rejestr_op = rejestr_dla(system.as_str(), &rejestr);
-    let mut wykonaj_cb: fn(&[String]) -> Result<(i32, String), Blad> = wykonaj;
+    let mut wykonaj_cb: WykonajCb = wykonaj;
     let mut log_cb = |tekst: &str| -> Result<(), Blad> {
         println!("{tekst}");
         Ok(())
     };
-    let log_op: Option<&mut rdzen_autostart::Log<'_, Blad>> = if z_logiem {
+    let log_op: LogWywolania<'_> = if z_logiem {
         Some(&mut log_cb as &mut rdzen_autostart::Log<'_, Blad>)
     } else {
         None
@@ -157,7 +160,7 @@ pub(super) fn stan(u: &Uklad, env: &HashMap<String, String>) -> Result<Value, Bl
     let env_os = pomoc::env_os(env);
     let rejestr = RejestrNatywny;
     let rejestr_op = rejestr_dla(system.as_str(), &rejestr);
-    let mut wykonaj_cb: fn(&[String]) -> Result<(i32, String), Blad> = wykonaj;
+    let mut wykonaj_cb: WykonajCb = wykonaj;
     rdzen_autostart::stan(
         u,
         &mut wykonaj_cb,

@@ -37,7 +37,7 @@ fn env_procesu() -> HashMap<String, String> {
 }
 
 /// Surowy namespace argparse z `jarvo_argumenty::Argumenty`.
-fn pola_argumentow<'a>(a: &'a dyn ArgumentyCli) -> Result<&'a Value, Blad> {
+fn pola_argumentow(a: &dyn ArgumentyCli) -> Result<&Value, Blad> {
     a.jako_any()
         .downcast_ref::<jarvo_argumenty::Argumenty>()
         .map(|argumenty| &argumenty.pola)

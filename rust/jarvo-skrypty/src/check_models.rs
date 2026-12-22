@@ -27,6 +27,12 @@ const URL_COMMANDCODE: &str = "https://api.commandcode.ai/provider/v1/models";
 enum BladSkryptu {
     SystemExit(String),
     Wyjatek { klasa: String, tekst: String },
+    WyjatekZKontekstem {
+        kontekst_klasa: String,
+        kontekst_tekst: String,
+        klasa: String,
+        tekst: String,
+    },
 }
 
 impl BladSkryptu {
@@ -77,6 +83,16 @@ fn wypisz_blad(blad: BladSkryptu) -> i32 {
         }
         BladSkryptu::Wyjatek { klasa, tekst } => {
             wypisz_stderr(&format!("Traceback (most recent call last):\n  {klasa}: {tekst}\n"));
+        }
+        BladSkryptu::WyjatekZKontekstem {
+            kontekst_klasa,
+            kontekst_tekst,
+            klasa,
+            tekst,
+        } => {
+            wypisz_stderr(&format!(
+                "Traceback (most recent call last):\n  {kontekst_klasa}: {kontekst_tekst}\nTraceback (most recent call last):\n  {klasa}: {tekst}\n"
+            ));
         }
     }
     1
@@ -129,28 +145,92 @@ fn url_dostawcy(provider: &str) -> Option<&'static str> {
     }
 }
 
+fn prefiks_errno() -> &'static str {
+    if cfg!(windows) { "WinError" } else { "Errno" }
+}
+
+/// Błąd `urllib.request.urlopen` z łańcuchem wyjątku, jak Python: `socket.gaierror`/`OSError` → `URLError`.
+fn blad_urlopen(tekst: &str) -> BladSkryptu {
+    let mala = tekst.to_lowercase();
+    let (kontekst_klasa, kontekst_tekst, urlopen) =
+        if mala.contains("name or service not known")
+            || mala.contains("failed to lookup address information")
+            || mala.contains("no address associated")
+        {
+            let (kod, opis) = if cfg!(windows) {
+                (11001, "getaddrinfo failed")
+            } else if mala.contains("no address associated") {
+                (-5, "No address associated with hostname")
+            } else {
+                (-2, "Name or service not known")
+            };
+            (
+                "socket.gaierror".to_owned(),
+                format!("[{} {kod}] {opis}", prefiks_errno()),
+                format!("<urlopen error [{} {kod}] {opis}>", prefiks_errno()),
+            )
+        } else if mala.contains("temporary failure in name resolution") {
+            let (kod, opis) = if cfg!(windows) {
+                (11002, "getaddrinfo failed")
+            } else {
+                (-3, "Temporary failure in name resolution")
+            };
+            (
+                "socket.gaierror".to_owned(),
+                format!("[{} {kod}] {opis}", prefiks_errno()),
+                format!("<urlopen error [{} {kod}] {opis}>", prefiks_errno()),
+            )
+        } else if mala.contains("connection refused") {
+            let kod = if cfg!(windows) { 10061 } else { 111 };
+            let opis = if cfg!(windows) {
+                "No connection could be made because the target machine actively refused it"
+            } else {
+                "Connection refused"
+            };
+            (
+                "ConnectionRefusedError".to_owned(),
+                format!("[{} {kod}] {opis}", prefiks_errno()),
+                format!("<urlopen error [{} {kod}] {opis}>", prefiks_errno()),
+            )
+        } else if mala.contains("timed out") || mala.contains("timeout") {
+            (
+                "TimeoutError".to_owned(),
+                "timed out".to_owned(),
+                "<urlopen error timed out>".to_owned(),
+            )
+        } else {
+            return BladSkryptu::wyjatek("urllib.error.URLError", format!("<urlopen error {tekst}>"));
+        };
+    BladSkryptu::WyjatekZKontekstem {
+        kontekst_klasa,
+        kontekst_tekst,
+        klasa: "urllib.error.URLError".to_owned(),
+        tekst: urlopen,
+    }
+}
+
 fn fetch(url: &str) -> Result<HashMap<String, Value>, BladSkryptu> {
     let klient = Klient::z_limitem(Duration::from_secs(30))
-        .map_err(|e| BladSkryptu::wyjatek("URLError", format!("<urlopen error {e}>")))?;
+        .map_err(|e| BladSkryptu::wyjatek("urllib.error.URLError", format!("<urlopen error {e}>")))?;
     let naglowki = [("Accept".to_owned(), "application/json".to_owned())];
     let odp = klient
         .odpowiedz(url, "jarvo-check-models/1.0", &naglowki, 0)
-        .map_err(|tekst| BladSkryptu::wyjatek("URLError", format!("<urlopen error {tekst}>")))?;
+        .map_err(|tekst| blad_urlopen(&tekst))?;
     let status = odp.status();
     if status >= 400 {
         let powod = odp.status_text().to_owned();
         return Err(BladSkryptu::wyjatek(
-            "HTTPError",
+            "urllib.error.HTTPError",
             format!("HTTP Error {status}: {powod}"),
         ));
     }
     let mut dane = Vec::new();
     odp.into_reader()
         .read_to_end(&mut dane)
-        .map_err(|e| BladSkryptu::wyjatek("URLError", format!("<urlopen error {e}>")))?;
+        .map_err(|e| blad_urlopen(&e.to_string()))?;
     let dane = dane.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&dane);
-    let wartosc: Value =
-        serde_json::from_slice(dane).map_err(|e| BladSkryptu::wyjatek("JSONDecodeError", e.to_string()))?;
+    let wartosc: Value = serde_json::from_slice(dane)
+        .map_err(|e| BladSkryptu::wyjatek("json.decoder.JSONDecodeError", e.to_string()))?;
     let korzen = wartosc.as_object().ok_or_else(|| {
         BladSkryptu::wyjatek(
             "TypeError",
