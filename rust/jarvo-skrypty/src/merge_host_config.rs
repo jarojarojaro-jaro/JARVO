@@ -6,7 +6,7 @@
 use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
 use std::ffi::OsStr;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_install_fleet::operacje;

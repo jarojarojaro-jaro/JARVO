@@ -6,7 +6,7 @@
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::katalog_repo;
 use std::ffi::OsStr;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use jarvo_install_fleet::operacje;

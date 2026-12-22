@@ -8,7 +8,7 @@
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
 use std::fmt;
-use std::io::{self, Write};
+use std::io;
 use std::path::Path;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
