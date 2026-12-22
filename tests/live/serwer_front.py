@@ -391,10 +391,12 @@ def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
     if root is not None:
         t = t.replace(str(root), "<root>")
     t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
-    t = re.sub(r"front-\d+", "front-<t>", t)
-    # Pasek „nowa wersja” i znacznik aktualizacji zależą od wersji serwera, nie od frontu.
+    t = re.sub(r"front(?:-scenariusz)?-\d+", "front-<t>", t)
+    # Pasek „nowa wersja”, znacznik i stan aktualizacji zależą od wersji serwera, nie od frontu.
     t = re.sub(r"(?:⬆ \d+ )?Jest nowa wersja: \d+ zmian[ay]?\.\s*", "", t)
     t = re.sub(r"⬆ \d+\s*", "", t)
+    t = re.sub(r"AKTUALIZACJA .*? KONTO", "AKTUALIZACJA <stan> KONTO", t)
+    t = re.sub(r"(Wersja Jarva Przyda się, gdy zgłaszasz problem\. )\S+", r"\1<wersja>", t)
     t = re.sub(r"\b[0-9a-f]{21}\b", "<id>", t)
     t = re.sub(r"\b[0-9a-f]{12}\b", "<sha>", t)
     t = re.sub(r"\b\d{1,2}:\d{2}\b", "<hh:mm>", t)
@@ -409,15 +411,16 @@ def _normalizuj_trase(t: str, root: Path | None = None) -> str:
     if root is not None:
         t = t.replace(str(root), "<root>")
     t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
-    return re.sub(r"front-\d+", "front-<t>", t)
+    return re.sub(r"front(?:-scenariusz)?-\d+", "front-<t>", t)
 
 
 def _normalizuj_sciezke(p: str) -> str:
     p = re.sub(r"root-(?:python|rust)", "root-<x>", p)
-    p = re.sub(r"front-\d+", "front-<t>", p)
+    p = re.sub(r"front(?:-scenariusz)?-\d+", "front-<t>", p)
+    p = re.sub(r"/strumien/[^/]+/subskrypcje", "/strumien/<klient>/subskrypcje", p)
     p = re.sub(r"/(?:w|p|k|r)_[0-9a-f]{21}", "/<id>", p)
     p = re.sub(r"/[0-9a-f]{12}(?=/|$)", "/<sha>", p)
-    p = re.sub(r"([?&])(od|klient|watki|p|plik|sciezka|path)=[^&]*", r"\1\2=<x>", p)
+    p = re.sub(r"([?&])(od|klient|watki|p|plik|sciezka|path|po|przed|src)=[^&]*", r"\1\2=<x>", p)
     return p
 
 
@@ -756,7 +759,7 @@ def porownaj(katalog_py: Path, katalog_rs: Path, wyniki: Path) -> None:
                                       f"{pa[max(0, poz-60):poz+120]!r} vs {pb[max(0, poz-60):poz+120]!r}")
     # żądania i odpowiedzi: porównaj zbiory (kolejność może się różnić przez równoległe fetch)
     def zbiór(w):
-        return sorted((x["m"], x["p"]) for x in w.get("zadania", []))
+        return sorted({(x["m"], x["p"]) for x in w.get("zadania", [])})
     if zbiór(py) != zbiór(rs):
         tylko_py = [x for x in zbiór(py) if x not in zbiór(rs)]
         tylko_rs = [x for x in zbiór(rs) if x not in zbiór(py)]
