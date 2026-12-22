@@ -857,16 +857,16 @@ fn odpal_straz_z(k: &Path, argv: &[OsString]) -> Result<(), Blad> {
 }
 
 /// Strażnik segmentu jako osobny proces w tle (przeżywa to wywołanie; ffmpeg jest jego dzieckiem).
-pub fn odpal_straz(k: &Path, nr: i64, python: &Path, skrypt: &Path) -> Result<(), Blad> {
-    let argv = vec![
-        python.as_os_str().to_os_string(),
-        skrypt.as_os_str().to_os_string(),
+fn odpal_straz(k: &Path, nr: i64, polecenie: &[&Path]) -> Result<(), Blad> {
+    let mut argv = Vec::with_capacity(polecenie.len() + 5);
+    argv.extend(polecenie.iter().map(|p| p.as_os_str().to_owned()));
+    argv.extend([
         OsString::from("_pilnuj"),
         OsString::from("--katalog"),
         OsString::from(tekst_sciezki(k)),
         OsString::from("--nr"),
         OsString::from(nr.to_string()),
-    ];
+    ]);
     odpal_straz_z(k, &argv)
 }
 
@@ -945,13 +945,12 @@ fn start_wewnatrz(
 pub fn start_z_przerwaniem(
     k: &Path,
     opis: &str,
-    python: &Path,
-    skrypt: &Path,
+    straznik: &[&Path],
     zegar: &mut dyn Zegar,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, Blad> {
     let mut znajdz = |nazwa: &str| program(nazwa);
-    let mut odpal = |k: &Path, nr: i64| odpal_straz(k, nr, python, skrypt);
+    let mut odpal = |k: &Path, nr: i64| odpal_straz(k, nr, straznik);
     start_wewnatrz(k, opis, &mut znajdz, &mut odpal, zegar, przerwanie)
 }
 
@@ -2002,8 +2001,7 @@ fn json_blad(tekst: &str) -> Value {
 pub fn main_z_przerwaniem(
     argv: &[String],
     prog: &str,
-    python: &Path,
-    skrypt: &Path,
+    straznik: &[&Path],
     zegar: &mut dyn Zegar,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<WynikCli, Blad> {
@@ -2017,8 +2015,7 @@ pub fn main_z_przerwaniem(
         "start" => start_z_przerwaniem(
             &katalog,
             polecenie.opis.as_deref().unwrap_or(""),
-            python,
-            skrypt,
+            straznik,
             zegar,
             przerwanie,
         )
@@ -2437,8 +2434,7 @@ mod testy {
         let pomoc = main_z_przerwaniem(
             &["--help".to_owned()],
             "nagraj.py",
-            python,
-            skrypt,
+            &[python, skrypt],
             &mut zegar,
             &mut brak,
         )
@@ -2455,14 +2451,13 @@ mod testy {
                 .stdout
                 .ends_with("  -h, --help            show this help message and exit\n")
         );
-        let blad = main_z_przerwaniem(&["x".to_owned()], "nagraj.py", python, skrypt, &mut zegar, &mut brak).unwrap();
+        let blad = main_z_przerwaniem(&["x".to_owned()], "nagraj.py", &[python, skrypt], &mut zegar, &mut brak).unwrap();
         assert_eq!(blad.kod, 2);
         assert!(blad.stderr.contains("invalid choice: 'x'"));
         let stan = main_z_przerwaniem(
             &["stan".to_owned(), "--katalog".to_owned(), tekst_sciezki(&katalog)],
             "nagraj.py",
-            python,
-            skrypt,
+            &[python, skrypt],
             &mut zegar,
             &mut brak,
         )

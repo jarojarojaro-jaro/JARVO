@@ -265,7 +265,7 @@ fn start<'py>(py: Python<'py>, k: &Bound<'py, PyAny>, opis: &str) -> PyResult<Bo
     let (python, skrypt) = python_i_skrypt(py)?;
     let wynik = z_przerwaniem(py, move |przerwanie| {
         let mut zegar = rdzen::ZegarSystemowy;
-        rdzen::start_z_przerwaniem(&k, &opis, &python, &skrypt, &mut zegar, przerwanie)
+        rdzen::start_z_przerwaniem(&k, &opis, &[&python, &skrypt], &mut zegar, przerwanie)
     })?;
     z_json(py, &wynik)
 }
@@ -360,7 +360,7 @@ fn main(py: Python<'_>, argv: Option<&Bound<'_, PyAny>>) -> PyResult<i32> {
     let (python, skrypt) = python_i_skrypt(py)?;
     let wynik = z_przerwaniem(py, move |przerwanie| {
         let mut zegar = rdzen::ZegarSystemowy;
-        rdzen::main_z_przerwaniem(&argv, &prog, &python, &skrypt, &mut zegar, przerwanie)
+        rdzen::main_z_przerwaniem(&argv, &prog, &[&python, &skrypt], &mut zegar, przerwanie)
     })?;
     wypisz(py, "stdout", &wynik.stdout)?;
     wypisz(py, "stderr", &wynik.stderr)?;
