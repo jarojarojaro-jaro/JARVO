@@ -984,30 +984,19 @@ impl Usluga {
     }
 
     fn zapisz_stan(&self) {
-        let mut dane = self.stan();
-        let cua = match kanal::adres(&self.u.root, "cua") {
-            Ok(s) => s,
-            Err(e) => {
-                proces::log(format!("BŁĄD: {e}"));
-                String::new()
-            }
-        };
-        let ster = match kanal::adres(&self.u.root, "ster") {
-            Ok(s) => s,
-            Err(e) => {
-                proces::log(format!("BŁĄD: {e}"));
-                String::new()
-            }
-        };
-        if let Some(obj) = dane.as_object_mut() {
-            obj.insert("cua".to_owned(), Value::String(cua));
-            obj.insert("ster".to_owned(), Value::String(ster));
-            obj.insert("zapisano".to_owned(), Value::String(proces::czas_iso()));
-        }
-        let tekst = format!("{}\n", dumps(&dane, false, false, Some(2)));
-        if let Err(e) = przenosne::zapisz_atomowo(&self.k.usluga, tekst.as_bytes(), None, 20) {
+        if let Err(e) = self.utrwal_stan() {
             proces::log(format!("BŁĄD: zapis stanu: {e}"));
+            self.stop.store(true, Ordering::SeqCst);
         }
+    }
+
+    fn utrwal_stan(&self) -> Result<(), jarvo_rdzen::Blad> {
+        let mut dane = self.stan();
+        dane["cua"] = Value::String(kanal::adres(&self.u.root, "cua")?);
+        dane["ster"] = Value::String(kanal::adres(&self.u.root, "ster")?);
+        dane["zapisano"] = Value::String(proces::czas_iso());
+        let tekst = format!("{}\n", dumps(&dane, false, false, Some(2)));
+        przenosne::zapisz_atomowo(&self.k.usluga, tekst.as_bytes(), None, 20)
     }
 
     // ------------------------------------------------------------------ cykl życia
@@ -1268,7 +1257,10 @@ impl Usluga {
                 .unwrap_or_else(|e| e.into_inner())
                 .push(serwer);
         }
-        self.zapisz_stan();
+        if let Err(e) = self.utrwal_stan() {
+            proces::log(format!("BŁĄD: zapis stanu: {e}"));
+            return KOD_BLAD;
+        }
         let wstrzymane = wejscie
             .stan()
             .get("wstrzymane")
@@ -1428,13 +1420,12 @@ impl Usluga {
         for serwer in serwery {
             serwer.zamknij();
         }
+        let wejscie = self.wejscie.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(wejscie) = wejscie {
+            wejscie.zamknij_sesje();
+        }
         let karty = self.zatrzymaj_przegladarke();
         self.zapisz_karty(&karty);
-        let _ = self
-            .wejscie
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
         let proxy = self.proxy.lock().unwrap_or_else(|e| e.into_inner()).take();
         if let Some(mut proxy) = proxy {
             proxy.zatrzymaj();
