@@ -234,7 +234,11 @@ async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -
     // nadejdzie w drugim pakiecie, porzucenie jej przez hyper zamknie połączenie HTTP/1.
     // Małe ciała o znanej długości odbieramy raz. Upload i strumienie pozostają strumieniami.
     const MALE_CIALO: usize = 64 * 1024;
-    let req = if req.body().size_hint().exact().is_some_and(|n| n > 0 && n <= MALE_CIALO as u64)
+    let req = if req
+        .body()
+        .size_hint()
+        .exact()
+        .is_some_and(|n| n > 0 && n <= MALE_CIALO as u64)
         && !req.headers().contains_key(header::EXPECT)
     {
         let (czesci, cialo) = req.into_parts();
@@ -242,8 +246,18 @@ async fn wymagaj_csrf(OriginalUri(uri): OriginalUri, req: Request, next: Next) -
         let dane = match tokio::time::timeout(std::time::Duration::from_secs(5), odbior).await {
             Ok(Ok(dane)) => dane,
             _ if odmowa.is_some() => return odpowiedz_csrf(),
-            Ok(Err(_)) => return Response::builder().status(StatusCode::BAD_REQUEST).body(Body::empty()).unwrap(),
-            Err(_) => return Response::builder().status(StatusCode::REQUEST_TIMEOUT).body(Body::empty()).unwrap(),
+            Ok(Err(_)) => {
+                return Response::builder()
+                    .status(StatusCode::BAD_REQUEST)
+                    .body(Body::empty())
+                    .unwrap();
+            }
+            Err(_) => {
+                return Response::builder()
+                    .status(StatusCode::REQUEST_TIMEOUT)
+                    .body(Body::empty())
+                    .unwrap();
+            }
         };
         Request::from_parts(czesci, Body::from(dane))
     } else {

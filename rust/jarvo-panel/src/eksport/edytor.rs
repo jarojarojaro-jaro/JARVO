@@ -314,8 +314,20 @@ pub fn round_liczba(l: Liczba, n: usize) -> Liczba {
 fn zanik_py(x: &Map<String, Value>, d: f64) -> (Liczba, Liczba) {
     let lim = Liczba::Float(0.0).max_py(Liczba::Float(ZANIK_MAX).min_py(Liczba::Float(d / 2.0)));
     (
-        num_py(x.get("fadeIn"), Liczba::Int(0), Liczba::Float(ZANIK_MAX), Liczba::Int(0)).min_py(lim),
-        num_py(x.get("fadeOut"), Liczba::Int(0), Liczba::Float(ZANIK_MAX), Liczba::Int(0)).min_py(lim),
+        num_py(
+            x.get("fadeIn"),
+            Liczba::Int(0),
+            Liczba::Float(ZANIK_MAX),
+            Liczba::Int(0),
+        )
+        .min_py(lim),
+        num_py(
+            x.get("fadeOut"),
+            Liczba::Int(0),
+            Liczba::Float(ZANIK_MAX),
+            Liczba::Int(0),
+        )
+        .min_py(lim),
     )
 }
 

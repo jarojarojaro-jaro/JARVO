@@ -488,7 +488,11 @@ fn krzywe_otio(raw: &Value) -> Option<Vec<Value>> {
     if prosta {
         return None;
     }
-    Some(pts.into_iter().map(|(x, y)| Value::Array(vec![x.wartosc(), y.wartosc()])).collect())
+    Some(
+        pts.into_iter()
+            .map(|(x, y)| Value::Array(vec![x.wartosc(), y.wartosc()]))
+            .collect(),
+    )
 }
 
 fn kolor_otio(raw: Option<&Value>, norm: &Value) -> Value {
@@ -512,7 +516,12 @@ fn kolor_otio(raw: Option<&Value>, norm: &Value) -> Value {
         && let Some(raw_look) = raw_obj.get("look").and_then(Value::as_object)
     {
         let s = round_liczba(
-            num_py(raw_look.get("sila"), Liczba::Int(0), Liczba::Int(1), Liczba::Float(0.35)),
+            num_py(
+                raw_look.get("sila"),
+                Liczba::Int(0),
+                Liczba::Int(1),
+                Liczba::Float(0.35),
+            ),
             3,
         );
         if s.f64() > 0.0 {

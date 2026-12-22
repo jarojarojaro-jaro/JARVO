@@ -282,11 +282,14 @@ def proba(archiwum, panel, zegar, katalog):
     oryginal = [sys.executable, str(Path(__file__).with_name('fastapi_hq.py').resolve()), str(archiwum)]
     for program in (oryginal, [str(panel)]):
         with serwer(program, env, katalog) as (klient, wyniki):
+            # Wyrocznia ma jedną pętlę ASGI. Zamknij osobne gniazdo przed otwarciem puli HTTPX.
+            dzielony_post(port, env['JARVO_PANEL_KEY'], wyniki)
             klient.get(P + '/karty?id=t_0000')
             klient.get(P + '/karty/t_0000')
             if program is oryginal:
+                przed_testem = len(wyniki)
                 test(SimpleNamespace(home=home, k=klient))
-                nagrane = [r for r, _ in wyniki[2:]]
+                nagrane = [r for r, _ in wyniki[przed_testem:]]
                 shutil.copy2(home / 'kanban.db', katalog / 'kanban.poczatkowy')
             else:
                 (katalog / 'kanban.poczatkowy').rename(home / 'kanban.db')
@@ -298,7 +301,6 @@ def proba(archiwum, panel, zegar, katalog):
             grupy.rozmowy(klient, P)
             zasoby.seria(klient, P, home)
             montaz.seria(klient, P, home)
-            dzielony_post(port, env['JARVO_PANEL_KEY'], wyniki)
             zrodla_mozgu(archiwum, home, klient)
             pomiar(klient, klient.pid_serwera, 'FastAPI' if program is oryginal else 'Axum')
         if program is oryginal:

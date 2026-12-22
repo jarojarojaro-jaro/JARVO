@@ -179,7 +179,10 @@ fn przypadki_wbudowane() -> Vec<Value> {
         przypadek("utajnij", json!(tekst_unicode), json!(tekst_unicode)),
         przypadek(
             "utajnij",
-            json!(concat!("-----BEGIN ", "PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----")),
+            json!(concat!(
+                "-----BEGIN ",
+                "PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"
+            )),
             json!("[REDACTED PRIVATE KEY]"),
         ),
         przypadek(
