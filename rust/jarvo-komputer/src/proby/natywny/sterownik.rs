@@ -586,7 +586,8 @@ pub(crate) fn obsluz(
                     if let Some(Value::Array(lista)) = w.get("wartosc") {
                         for h in lista {
                             if let Value::String(h) = h {
-                                s.maski.dodaj_maske_hasla(h);
+                                let mut maski = crate::sterownik::zamek(&s.maski);
+                                maski.dodaj(h, crate::sterownik::UKRYTE_HASLO);
                             }
                         }
                     }
