@@ -2,6 +2,7 @@
 //! Logika `hq/plugin/scalanie.py` bez Pythona; wartości JSON trzymają kolejność kluczy (`serde_json` preserve_order).
 
 pub use jarvo_fundament::wspolne::pole;
+use std::borrow::Borrow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
 use std::hash::Hash;
@@ -272,12 +273,34 @@ pub enum BladCzytnika<E> {
     Inny(E),
 }
 
+/// Wiersz sesji w pamięci jako zwarty JSON; długa rozmowa ma ich dziesiątki tysięcy, a potrzebny jest zwykle tylko ogon.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Wiersz(Arc<[u8]>);
+
+impl From<&Value> for Wiersz {
+    fn from(w: &Value) -> Self {
+        Wiersz(serde_json::to_vec(w).expect("wartość JSON zawsze się zapisuje").into())
+    }
+}
+
+impl Wiersz {
+    pub fn wartosc(&self) -> Value {
+        serde_json::from_slice(&self.0).expect("własny zapis JSON")
+    }
+
+    /// Czy wiersz może dotyczyć wywołania narzędzia; fałsz jest pewny, prawdę rozstrzyga treść.
+    pub fn moze_wywolanie(&self, id: &str) -> bool {
+        let zwykly = !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
+        !zwykly || self.0.windows(id.len()).any(|okno| okno == id.as_bytes())
+    }
+}
+
 /// Sesja czytnika z tożsamością listy wierszy i tożsamościami samych wierszy.
 #[derive(Debug, Clone)]
 pub struct SesjaLinii<K> {
     pub sesja_id: Value,
     pub stan: Value,
-    pub wiersze: Arc<Vec<Arc<Value>>>,
+    pub wiersze: Arc<Vec<Wiersz>>,
     pub id_wierszy: Option<K>,
     pub wiersze_id: Arc<Vec<usize>>,
 }
@@ -1473,7 +1496,8 @@ fn czlonek_wewnatrz<C: Kontekst>(
             Some(w) if si == w.si => w.j,
             _ => 0,
         };
-        for (j, m) in s.wiersze.iter().enumerate().skip(start_j) {
+        for (j, wiersz) in s.wiersze.iter().enumerate().skip(start_j) {
+            let m = &wiersz.wartosc();
             if grupa_idx.is_none() {
                 punkt = Some(Punkt {
                     si,
@@ -3365,9 +3389,10 @@ pub fn ostatnia_praca(pozycje: &[Value], koordynator: &str) -> Result<Option<Val
 }
 
 /// `krok_hermesa(linia, wywolanie)`: surowe szczegóły kroku członka Hermesa z kolejnych wierszy jego linii.
-pub fn krok_hermesa<'a>(wiersze: impl IntoIterator<Item = &'a Value>, wywolanie: &str) -> Result<Option<Value>, Blad> {
+pub fn krok_hermesa(wiersze: impl IntoIterator<Item: Borrow<Value>>, wywolanie: &str) -> Result<Option<Value>, Blad> {
     let mut out: Option<Map<String, Value>> = None;
     for m in wiersze {
+        let m: &Value = m.borrow();
         if !m.is_object() {
             continue;
         }
@@ -3954,7 +3979,7 @@ mod testy {
             sesje: vec![SesjaLinii {
                 sesja_id: json!("s1"),
                 stan: json!("ok"),
-                wiersze: Arc::new(wiersze.into_iter().map(Arc::new).collect()),
+                wiersze: Arc::new(wiersze.iter().map(Wiersz::from).collect()),
                 id_wierszy: Some(7),
                 wiersze_id: Arc::new(vec![1, 2, 3, 4]),
             }],

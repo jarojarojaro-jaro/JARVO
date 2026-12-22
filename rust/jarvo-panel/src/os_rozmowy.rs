@@ -1796,7 +1796,11 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
                 }
             };
             hq_scalanie::krok_hermesa(
-                linia.iter().flat_map(|s| s.wiersze.iter().map(AsRef::as_ref)),
+                linia
+                    .iter()
+                    .flat_map(|s| s.wiersze.iter())
+                    .filter(|w| w.moze_wywolanie(wywolanie))
+                    .map(hq_scalanie::Wiersz::wartosc),
                 wywolanie,
             )
             .map_err(|_| BladTrasy::Wewnetrzny)?
