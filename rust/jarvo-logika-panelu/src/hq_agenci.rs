@@ -2,9 +2,10 @@
 //! `JARVO_E2E=1`, agenci testowi z `<dane>/jarvo/state/agenci.json` (wpisy `"test": true`, profile `test-e2e-*`).
 //! Inne wpisy agenci.json są pomijane; własni agenci są w fleet.json. Kolejność kluczy JSON zostaje (preserve_order).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use serde_json::{Map, Value};
 
@@ -364,9 +365,15 @@ pub struct Agenci {
     pub fleet_json: PathBuf,
     pub agenci_json: PathBuf,
     pub klucz: Option<Klucz>,
-    pub lista: Vec<Value>,
-    odcisk: Option<(u64, Option<u64>)>,
+    pub lista: Arc<Vec<Value>>,
+    odcisk: Option<Odcisk>,
 }
+
+type Odcisk = (u64, Option<u64>);
+type ListaAgentow = (Klucz, Odcisk, Arc<Vec<Value>>);
+
+/// Ostatnia lista każdej pary plików w tym procesie: panel tworzy `Agenci` w wielu trasach, a plik floty czyta raz.
+static LISTY: LazyLock<Mutex<HashMap<(PathBuf, PathBuf, bool), ListaAgentow>>> = LazyLock::new(Mutex::default);
 
 impl Agenci {
     pub fn nowy(fleet_json: PathBuf, agenci_json: PathBuf) -> Self {
@@ -374,7 +381,7 @@ impl Agenci {
             fleet_json,
             agenci_json,
             klucz: None,
-            lista: Vec::new(),
+            lista: Arc::default(),
             odcisk: None,
         }
     }
@@ -384,6 +391,10 @@ impl Agenci {
     }
 
     pub fn lista(&mut self, tryb: bool) -> Wynik<Vec<Value>> {
+        Ok(self.odswiez(tryb)?.as_ref().clone())
+    }
+
+    fn odswiez(&mut self, tryb: bool) -> Wynik<Arc<Vec<Value>>> {
         let klucz = Klucz {
             fleet: mtime_sciezki(&self.fleet_json),
             agenci: tryb.then(|| mtime_sciezki(&self.agenci_json)),
@@ -394,6 +405,15 @@ impl Agenci {
             tryb.then(|| rozmiar_sciezki(&self.agenci_json)),
         );
         if self.klucz.as_ref() != Some(&klucz) || self.odcisk != Some(odcisk) {
+            let pliki = (self.fleet_json.clone(), self.agenci_json.clone(), tryb);
+            let znana = LISTY.lock().unwrap_or_else(|e| e.into_inner()).get(&pliki).cloned();
+            if let Some((k, o, lista)) = znana
+                && k == klucz
+                && o == odcisk
+            {
+                (self.klucz, self.odcisk, self.lista) = (Some(klucz), Some(odcisk), lista.clone());
+                return Ok(lista);
+            }
             let dane_floty = czytaj_json(&self.fleet_json).unwrap_or(Value::Null);
             let flota = z_floty(&dane_floty)?;
             let mut zajete = HashSet::new();
@@ -425,7 +445,11 @@ impl Agenci {
             };
             let mut nowa = flota;
             nowa.extend(testowi_lista);
-            self.lista = nowa;
+            self.lista = Arc::new(nowa);
+            LISTY
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(pliki, (klucz.clone(), odcisk, self.lista.clone()));
             self.klucz = Some(klucz);
             self.odcisk = Some(odcisk);
         }
@@ -433,17 +457,17 @@ impl Agenci {
     }
 
     pub fn nazwy(&mut self, tryb: bool) -> Wynik<Vec<Value>> {
-        let lista = self.lista(tryb)?;
+        let lista = self.odswiez(tryb)?;
         let mut wynik = Vec::with_capacity(lista.len());
-        for a in &lista {
+        for a in lista.iter() {
             wynik.push(wymagane(a, "name")?.clone());
         }
         Ok(wynik)
     }
 
     pub fn agent(&mut self, nazwa: &Value, tryb: bool) -> Wynik<Option<Value>> {
-        let lista = self.lista(tryb)?;
-        for a in &lista {
+        let lista = self.odswiez(tryb)?;
+        for a in lista.iter() {
             if wymagane(a, "name")? == nazwa {
                 return Ok(Some(a.clone()));
             }
@@ -474,9 +498,9 @@ impl Agenci {
     }
 
     pub fn nazwy_wyswietlane(&mut self, tryb: bool) -> Wynik<Map<String, Value>> {
-        let lista = self.lista(tryb)?;
+        let lista = self.odswiez(tryb)?;
         let mut mapa = Map::new();
-        for a in &lista {
+        for a in lista.iter() {
             let name = wymagane(a, "name")?;
             let nazwa = wymagane(a, "nazwa")?;
             mapa.insert(json::tekst_pythona(name), nazwa.clone());
@@ -500,8 +524,8 @@ impl Agenci {
     }
 
     pub fn rozmowcy(&mut self, wpisy_sesji: Option<&Value>, tryb: bool) -> Wynik<Vec<Value>> {
-        let lista = self.lista(tryb)?;
-        let flota = rozmowcy_floty(&Value::Array(lista))?;
+        let lista = self.odswiez(tryb)?;
+        let flota = rozmowcy_floty(&Value::Array(lista.as_ref().clone()))?;
         let wpisy = match wpisy_sesji {
             Some(v) if json::prawdziwa(v) => v.clone(),
             _ => Value::Array(Vec::new()),

@@ -394,7 +394,7 @@ impl AgenciPy {
     #[getter(_lista)]
     fn get_lista(&self, py: Python<'_>) -> PyResult<Py<PyAny>> {
         let r = zajmij(py, &self.rdzen)?;
-        wartosc_do_py(py, &Value::Array(r.lista.clone()))
+        wartosc_do_py(py, &Value::Array(r.lista.as_ref().clone()))
     }
 
     #[setter(_lista)]
@@ -404,7 +404,7 @@ impl AgenciPy {
             return Err(PyTypeError::new_err("Agenci._lista musi być listą"));
         };
         let mut r = zajmij(py, &self.rdzen)?;
-        r.lista = a;
+        r.lista = std::sync::Arc::new(a);
         Ok(())
     }
 }
