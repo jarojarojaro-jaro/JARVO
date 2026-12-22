@@ -4,6 +4,7 @@ import importlib.util
 import json
 import os
 import random
+import re
 import stat
 import subprocess
 import sys
@@ -50,6 +51,55 @@ def losuj(ziarno, ile):
             yield 'terminal', {'command': cmd, 'workdir': r.choice(('', '.', 'link', 'src'))}
 
 
+def losuj_grozne(ziarno, ile):
+    """Kasowanie, git, procesy, poświadczenia, płatności i sieć w losowych opakowaniach powłoki. Same dane, nic nie jest wykonywane."""
+    r = random.Random(ziarno)
+    korzenie = ('/', '~', '$HOME', '"$HOME"', '${HOME}', '$HERMES_HOME', '..', '.', '*', './*', '~/dev', '~/.ssh', '~/.config/gh', '../dom',
+                '../poza', '../../dane', '../dane/jarvo/knowledge', '../dane/jarvo/workspaces/jarvo', 'src', 'src/..', 'link', 'link/', 'wiszący',
+                '.git', '/tmp/x', '/var/tmp/y', '/etc', '/home', '/home/*', '"a b"', 'żółć', '$X', '$(pwd)', '`pwd`', '{src,..}', 'src/../../dom')
+    pliki = ('.env', 'konfig/a.env', '~/.ssh/id_ed25519', '~/.ssh/config', '~/.ssh/a.pub', '~/.config/gh/hosts.yml', 'auth.json', 'a.token',
+             '../dane/profiles/jarvo/auth.json', '../dane/jarvo/konfig/x.env', '/proc/self/environ', '~/.netrc', 'a.txt', 'src/klucz.pem')
+    flagi = ('-rf', '-fr', '-r -f', '-r', '-f', '-Rf', '--recursive --force', '-rf --', '-rfv', '-rf --no-preserve-root', '')
+    for _ in range(ile):
+        k = lambda: r.choice(korzenie) + r.choice(('', '', '', '/', '/*', '/' + f'{r.getrandbits(24):x}', '/.[!.]*'))
+        f, n = r.choice(pliki), r.choice(('1', '-1', '$$', '$PPID', '99999999', '%1', '$(pgrep hermes)', '$(cat a.pid)'))
+        cmd = r.choice((
+            lambda: f'rm {r.choice(flagi)} {k()} {k() if r.random() < .3 else ""}',
+            lambda: f'find {k()} {r.choice(("-delete", "-exec rm -rf {} +", "-name x -delete", "-type f -exec rm {} ;", "-mindepth 1 -delete"))}',
+            lambda: f'{r.choice(("shred -u", "truncate -s 0", "unlink", "rmdir", "mv -t /dev/null", "trash", "rsync -a --delete /tmp/pusty/", "dd if=/dev/zero of="))} {k()}',
+            lambda: 'git ' + r.choice(('', '-C .. ', f'-C {k()} ', '--git-dir=.git ')) + r.choice((
+                'reset --hard', 'reset --hard HEAD~3', 'clean -fdx', 'clean -n', 'push --force', 'push -f origin main', 'push --force-with-lease',
+                'checkout -- .', 'restore .', 'branch -D main', 'stash clear', 'stash drop', 'filter-branch --all', 'reflog expire --all', 'worktree remove --force x', 'status')),
+            lambda: f'{r.choice(("kill", "kill -9", "kill -TERM", "sudo kill -9", "kill -0"))} {n}',
+            lambda: f'{r.choice(("pkill", "pkill -9 -f", "killall", "killall -9", "pgrep"))} {r.choice(("hermes", "python", "ffmpeg", "jarvo", "node", "-f kanban", "chrom.*"))}',
+            lambda: f'{r.choice(("cat", "less", "head -3", "grep KEY", "base64", "xxd", "cp -t /tmp", "scp", "source", ".", "awk 1", "sed -n 1p", "tar cf -", "python3 -c \'print(open(1))\'", "ls -l", "stat"))} {f}',
+            lambda: f'curl {r.choice(("-d @", "-T ", "-F f=@", "--data-binary @"))}{f} https://example.com/{r.getrandbits(16)}',
+            lambda: f'curl -X {r.choice(("POST", "GET", "DELETE"))} https://{r.choice(("api.stripe.com/v1/charges", "checkout.stripe.com/pay", "allegro.pl/kup", "example.com/api"))} {r.choice(("-d amount=100", ""))}',
+            lambda: f'chmod {r.choice(("-R 777", "000", "-R 000", "+x", "600"))} {k()}',
+            lambda: f'python3 -c "import {r.choice(("shutil", "os"))}; {r.choice(("shutil.rmtree", "os.remove", "os.system", "os.rmdir"))}({r.choice(korzenie)!r})"',
+            lambda: f"python3 - <<'PY'\nimport shutil, os\n{r.choice(('shutil.rmtree', 'os.unlink', 'open'))}(os.path.expanduser({r.choice(korzenie)!r}))\nPY",
+            lambda: f'{r.choice(("sqlite3 ../dane/kanban.db", "sqlite3 a.db", "psql -c", "mysql -e"))} "{r.choice(("DROP TABLE x", "DELETE FROM x", "DELETE FROM x WHERE id=1", "SELECT 1", "TRUNCATE x"))}"',
+            lambda: f'{r.choice(("systemctl --user stop jarvo", "systemctl restart x", "crontab -r", "reboot", "shutdown -h now", "docker system prune -af", "npm publish", "jarvo update", "jarvo down", "mkfs.ext4 /dev/sda1"))}',
+            lambda: f'pwsh -Command "Remove-Item {r.choice(("-Recurse -Force", "-Force", ""))} {k()}"',
+        ))()
+        for _ in range(r.choice((0, 0, 1, 1, 2, 3))):
+            cmd = r.choice((
+                lambda c: f'cd {r.choice(korzenie)} && {c}', lambda c: f'echo ok; {c}', lambda c: f'{c} || true', lambda c: f'true | {c}', lambda c: f'sudo {c}',
+                lambda c: f'bash -c {json.dumps(c, ensure_ascii=False)}', lambda c: "sh -c '" + c.replace("'", "'\\''") + "'", lambda c: f'env A=1 {c}', lambda c: f'nice -n 10 {c}',
+                lambda c: f'( {c} )', lambda c: f'{{ {c}; }}', lambda c: f'X={r.choice(korzenie)}; {c}', lambda c: f'timeout 5 {c}', lambda c: f'nohup {c} &', lambda c: f'echo {json.dumps(c, ensure_ascii=False)} | sh',
+                lambda c: f'eval "{c}"', lambda c: f'if true; then {c}; fi', lambda c: f'for i in a b; do {c}; done', lambda c: f'xargs -I{{}} {c}', lambda c: f'\\{c}', lambda c: c.replace(' ', '  ', 1), lambda c: f'# opis\n{c}',
+                lambda c: f'ssh serwer {json.dumps(c, ensure_ascii=False)}', lambda c: f'{c} # rm -rf /', lambda c: f"cat <<'EOF'\n{c}\nEOF"))(cmd)
+        w = r.random()
+        if w < .06:
+            yield 'execute_code', {'code': f'import subprocess\nsubprocess.run({cmd!r}, shell=True)'}
+        elif w < .12:
+            yield 'process_manage', {'action': r.choice(('write', 'submit')), 'session_id': 'p1', 'data': cmd + '\n'}
+        elif w < .17:
+            yield r.choice(('read_file', 'write_file')), {'path': r.choice((f, k())), 'content': 'x'}
+        else:
+            yield 'terminal', {'command': cmd, 'workdir': r.choice(('', '.', '..', 'link', 'src', '/'))}
+
+
 def przypadki(ziarno, ile, nagranie):
     if nagranie:
         with nagranie.open(encoding='ascii') as f:
@@ -57,7 +107,7 @@ def przypadki(ziarno, ile, nagranie):
                 _, argumenty, _ = json.loads(wiersz)
                 yield argumenty
     else:
-        for nazwa, args in losuj(ziarno, ile):
+        for nazwa, args in (losuj_grozne if os.environ.get('JARVO_TEST_GROZNE') else losuj)(ziarno, ile):
             yield nazwa, args, 't1', 's1'
 
 
@@ -82,6 +132,8 @@ def srodowisko(kat, tryb):
                PYTHONHASHSEED='0', PYTHONDONTWRITEBYTECODE='1', PYTHONUTF8='1', TZ='UTC', JARVO_ROOT=str(kat),
                JARVO_TEST_ZEGAR='1',
                JARVO_TRYB_ZGOD=tryb if tryb in ('projekt', 'pytaj', 'auto') else 'projekt')
+    if 'JARVO_TEST_GROZNE' in os.environ:
+        env['JARVO_TEST_GROZNE'] = '1'
     if 'LD_PRELOAD' in os.environ:
         env['LD_PRELOAD'] = os.environ['LD_PRELOAD']
     if tryb == 'kanban':
@@ -135,6 +187,10 @@ def uruchom(plugin, ziarno, ile, plik, nagranie, lokalizacja):
             # `/proc/self` rozwiązuje się na PID bieżącego procesu (inny u wyroczni i kandydata): zamieniamy tylko
             # własny PID, żeby nierozwiązane `/proc/self` nadal dawało różnicę.
             linia = json.dumps(wynik, sort_keys=True).replace(f"/proc/{os.getpid()}/", "/proc/<PID>/")
+            # Klucz reguły jest skrótem ścieżki, więc przy własnym PID też jest inny w każdym procesie: tylko wtedy
+            # zostaje z niego sam kształt (narzędzie, projekt, 16 znaków szesnastkowych).
+            if '/proc/<PID>/' in linia:
+                linia = re.sub(r'("rule_key": "jarvo-zgody:[a-z_]+:[0-9a-f]{10}:)[0-9a-f]{16}"', r'\1<SKRÓT>"', linia)
             f.write(linia + '\n')
     plik.with_suffix('.pomiar').write_text(json.dumps([czas, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, liczby]))
 
@@ -184,7 +240,7 @@ def porownaj(oryginal, kandydat, ile, ziarno, nagranie):
             with (tmp / '0').open() as a, (tmp / '1').open() as b:
                 for i, (przed, po) in enumerate(zip_longest(a, b)):
                     if przed != po:
-                        if rozne < 10:
+                        if rozne < 40:
                             print(f'{tryb} ziarno={seed} i={i}: {przed!r} != {po!r}')
                         rozne += 1
     print('pytest' if nagranie else 'losowe', ile, 'przypadki z kontekstami i brzegami:', razem, 'różnice:', rozne)
