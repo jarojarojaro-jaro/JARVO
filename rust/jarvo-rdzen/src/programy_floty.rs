@@ -492,7 +492,9 @@ mod testy {
         zapisz(&p, b"");
         zapisz(
             &program.join("current.json"),
-            format!("{{\"app\": \"{}\"}}", app.display()).as_bytes(),
+            serde_json::to_string(&serde_json::json!({"app": app.display().to_string()}))
+                .unwrap()
+                .as_bytes(),
         );
         (program, p)
     }
@@ -659,7 +661,9 @@ mod testy {
         let app = t.sciezka().join("app-bez-skryptu");
         zapisz(
             &program2.join("current.json"),
-            format!("{{\"app\": \"{}\"}}", app.display()).as_bytes(),
+            serde_json::to_string(&serde_json::json!({"app": app.display().to_string()}))
+                .unwrap()
+                .as_bytes(),
         );
         let blad = skrypt("jarvo-tts", &program2).unwrap_err();
         assert_eq!(
@@ -792,7 +796,11 @@ mod testy {
         let stan = t.sciezka().join("stan");
         zapisz(
             &stan.join("narzedzia.json"),
-            format!("{{\"venv-narzedzia\": {{\"python\": \"{}\"}}}}", python.display()).as_bytes(),
+            serde_json::to_string(&serde_json::json!({
+                "venv-narzedzia": {"python": python.display().to_string()}
+            }))
+            .unwrap()
+            .as_bytes(),
         );
         let (znaleziony, cel) = przygotuj_program("python3", &poczatki, "/fallback").unwrap();
         assert_eq!(znaleziony, program);

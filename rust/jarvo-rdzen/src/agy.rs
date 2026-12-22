@@ -430,8 +430,10 @@ pub fn zajmij_blokade(
 #[cfg(test)]
 mod testy {
     use super::*;
+    #[cfg(unix)]
     use crate::testowe::Katalog;
 
+    #[cfg(unix)]
     fn bez_przerwania() -> io::Result<()> {
         Ok(())
     }
