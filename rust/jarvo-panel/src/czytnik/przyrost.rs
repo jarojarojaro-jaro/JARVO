@@ -27,7 +27,8 @@ struct Stan {
 /// Ile sesji pamięta stan odczytu: rodowód długiej rozmowy po kompresjach ma kilkanaście sesji.
 const STANOW: usize = 64;
 
-type Stany = Vec<((PathBuf, String), Stan)>;
+type Wpis = std::sync::Arc<Mutex<Option<Stan>>>;
+type Stany = Vec<((PathBuf, String), Wpis)>;
 static STANY: LazyLock<Mutex<Stany>> = LazyLock::new(Mutex::default);
 
 const DODATKI: [&str; 7] = [
@@ -237,6 +238,8 @@ fn pelny(
     kolumny: HashSet<String>,
     ma_trigger: bool,
 ) -> Result<Stan, Blad> {
+    #[cfg(test)]
+    testy::PELNE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     let (_, odcisk, max_id) = odciski(conn, sesja_id, &sql_odcisku(&kolumny, ma_trigger), i64::MAX)?;
     let indeks = ma_pelny_indeks(conn, sesja_id, &kolumny)?;
     let wiersze = wiersze_widoku(conn, sesja_id)?;
@@ -287,10 +290,21 @@ pub(super) fn czytaj(
     home: Option<&Path>,
 ) -> Result<SesjaCzytnika, Blad> {
     let klucz = (plik.to_owned(), sesja_id.to_owned());
-    let stary = {
+    let wpis = {
         let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
-        stany.iter().position(|(k, _)| *k == klucz).map(|i| stany.remove(i).1)
+        let wpis = match stany.iter().position(|(k, _)| *k == klucz) {
+            Some(i) => stany.remove(i).1,
+            None => Wpis::default(),
+        };
+        if stany.len() >= STANOW {
+            stany.remove(0);
+        }
+        stany.push((klucz, wpis.clone()));
+        wpis
     };
+    // równoległe odczyty tej samej sesji czekają na pierwszy i biorą jego wynik, zamiast czytać całość drugi raz
+    let mut miejsce = wpis.lock().unwrap_or_else(|e| e.into_inner());
+    let stary = miejsce.take();
     let istnieje = conn
         .query_row("SELECT 1 FROM sessions WHERE id = ?", [sesja_id], |_| Ok(()))
         .optional()?;
@@ -318,11 +332,44 @@ pub(super) fn czytaj(
     let _ = conn.execute_batch("ROLLBACK");
     let stan: Stan = stan.map_err(|e: Blad| e)?;
     let sesja = stan.sesja.clone();
-    let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
-    stany.retain(|(k, _)| *k != klucz);
-    if stany.len() >= STANOW {
-        stany.remove(0);
-    }
-    stany.push((klucz, stan));
+    *miejsce = Some(stan);
     Ok(sesja)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    pub(super) static PELNE: AtomicUsize = AtomicUsize::new(0);
+
+    #[test]
+    fn rownolegle_odczyty_czytaja_calosc_raz() {
+        let katalog = std::env::temp_dir().join(format!("jarvo-panel-przyrost-{}", std::process::id()));
+        std::fs::create_dir_all(&katalog).unwrap();
+        let plik = katalog.join("state.db");
+        let zapis = Connection::open(&plik).unwrap();
+        zapis
+            .execute_batch(
+                "PRAGMA journal_mode = WAL;
+                 CREATE TABLE sessions(id TEXT PRIMARY KEY);
+                 CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, timestamp REAL,
+                                       tool_calls TEXT, tool_call_id TEXT, tool_name TEXT, active INT, compacted INT);
+                 INSERT INTO sessions VALUES ('s');
+                 WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)
+                 INSERT INTO messages SELECT i, 's', 'user', 'tekst ' || i, i, NULL, NULL, NULL, 1, 0 FROM n;",
+            )
+            .unwrap();
+        std::thread::scope(|s| {
+            for _ in 0..4 {
+                s.spawn(|| {
+                    let conn = Connection::open(&plik).unwrap();
+                    czytaj(&conn, &plik, "s", None).unwrap();
+                });
+            }
+        });
+        assert_eq!(PELNE.load(Ordering::SeqCst), 1);
+        drop(zapis);
+        std::fs::remove_dir_all(&katalog).unwrap();
+    }
 }
