@@ -74,27 +74,74 @@ fn bez_podkreslen(t: &str) -> Option<String> {
     Some(out)
 }
 
-fn int_pythona(v: &Value) -> Option<i64> {
+fn int_pythona(v: &Value) -> Option<Option<i64>> {
     match v {
-        Value::Bool(b) => Some(if *b { 1 } else { 0 }),
+        Value::Bool(b) => Some(Some(if *b { 1 } else { 0 })),
         Value::Number(n) => {
             if let Some(i) = n.as_i64() {
-                Some(i)
+                Some(Some(i))
             } else if let Some(u) = n.as_u64() {
-                i64::try_from(u).ok()
+                Some(i64::try_from(u).ok())
             } else if let Some(f) = n.as_f64() {
-                if f.is_finite() {
-                    Some(f.trunc() as i64)
-                } else {
+                if !f.is_finite() {
                     None
+                } else {
+                    let t = f.trunc();
+                    if t >= -9223372036854775808.0 && t < 9223372036854775808.0 {
+                        Some(Some(t as i64))
+                    } else {
+                        Some(None)
+                    }
                 }
             } else {
                 None
             }
         }
         Value::String(s) => {
-            let t = bez_podkreslen(s.trim())?;
-            t.parse::<i64>().ok()
+            let t = s.trim();
+            let chars: Vec<char> = t.chars().collect();
+            if chars.is_empty() {
+                return None;
+            }
+            let mut out = String::with_capacity(t.len());
+            let mut i = 0;
+            if chars[0] == '+' || chars[0] == '-' {
+                out.push(chars[0]);
+                i = 1;
+            }
+            if i >= chars.len() {
+                return None;
+            }
+            let mut poprz_cyfra = false;
+            while i < chars.len() {
+                let c = chars[i];
+                if c.is_ascii_digit() {
+                    out.push(c);
+                    poprz_cyfra = true;
+                } else if c == '_' {
+                    if !poprz_cyfra
+                        || i + 1 >= chars.len()
+                        || !chars[i + 1].is_ascii_digit()
+                    {
+                        return None;
+                    }
+                    poprz_cyfra = false;
+                } else {
+                    return None;
+                }
+                i += 1;
+            }
+            if !poprz_cyfra {
+                return None;
+            }
+            match out.parse::<i64>() {
+                Ok(i) => Some(Some(i)),
+                Err(e) => match e.kind() {
+                    std::num::IntErrorKind::PosOverflow
+                    | std::num::IntErrorKind::NegOverflow => Some(None),
+                    _ => None,
+                },
+            }
         }
         _ => None,
     }
@@ -116,6 +163,8 @@ fn zaokraglij(x: f64) -> i64 {
     x.round_ties_even() as i64
 }
 
+// Styk ma (f64, String, i64), a Python trzyma też frameId; dla tego wariantu
+// pakujemy frameId do Stringa po \u{1f} (identyfikatory sesji go nie zawierają).
 trait WpisTrafienia: Sized {
     fn z_celu(czas: f64, cel: &Cel) -> Self;
     fn czas(&self) -> f64;
@@ -233,10 +282,16 @@ impl Sterownik {
                     "elementu nie ma w żadnej migawce; zrób get_window_state",
                 )
             })?;
-            let indeks = indeks_wart
-                .as_ref()
-                .and_then(int_pythona)
-                .ok_or_else(|| Blad::nowy("stale", "zły numer elementu"))?;
+            let indeks = match indeks_wart.as_ref().and_then(|v| int_pythona(v)) {
+                Some(Some(i)) => i,
+                Some(None) => {
+                    return Err(Blad::nowy(
+                        "stale",
+                        "element z innego okna albo spoza migawki; zrób get_window_state",
+                    ));
+                }
+                None => return Err(Blad::nowy("stale", "zły numer elementu")),
+            };
             if m.nr != okno.nr {
                 return Err(Blad::nowy(
                     "stale",
@@ -614,11 +669,11 @@ impl Sterownik {
         let tbid = traf.1;
         let tramka = traf.2.as_deref();
         let m = self.ostatnia_migawka(okno.nr);
-        let mut w_migawce: HashMap<(&str, i64), i64> = HashMap::new();
+        let mut w_migawce: HashMap<i64, i64> = HashMap::new();
         if let Some(m) = m.as_ref() {
             for (nr, c) in m.mapa.iter() {
                 if c.0.as_str() == ts {
-                    w_migawce.insert((c.0.as_str(), c.1), *nr);
+                    w_migawce.insert(c.1, *nr);
                 }
             }
         }
@@ -655,7 +710,7 @@ impl Sterownik {
                 let nr = node
                     .get("backendDOMNodeId")
                     .and_then(Value::as_i64)
-                    .and_then(|b| w_migawce.get(&(ts, b)).copied());
+                    .and_then(|b| w_migawce.get(&b).copied());
                 if let Some(nr) = nr {
                     opis.insert("element_index".to_owned(), json!(nr));
                     let (rola, napis_wart) = match m.as_ref().and_then(|m| {
