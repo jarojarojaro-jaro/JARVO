@@ -1858,7 +1858,7 @@ fn przebieg(root: &Path) -> Wynik<i32> {
     let wyniki = WYNIKI.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let zle: Vec<String> = wyniki
         .iter()
-        .filter(|(ok, _)| !ok)
+        .filter(|(ok, _)| !*ok)
         .map(|(_, opis)| opis.clone())
         .collect();
     let podsumowanie = format!(

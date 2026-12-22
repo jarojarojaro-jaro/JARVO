@@ -611,21 +611,28 @@ impl Tokenizer {
     fn skanuj_wyrazenie_fstring(&mut self) -> Result<String, ()> {
         let mut raw = String::new();
         let mut stos: Vec<char> = Vec::new();
+        let mut w_spec = false;
         loop {
             if self.i >= self.z.len() {
                 return Err(());
             }
-            if let Some((pref, dl)) = self.poczatek_stringa() {
+            if (!w_spec || !stos.is_empty())
+                && let Some((pref, dl)) = self.poczatek_stringa()
+            {
                 let start = self.i;
                 self.i += dl;
                 let _ = self.skanuj_string(pref)?;
-                for k in start..self.i {
-                    raw.push(self.z[k]);
-                }
+                raw.extend(self.z[start..self.i].iter().copied());
                 continue;
             }
             let c = self.z[self.i];
-            if c == '#' {
+            if c == ':' && stos.is_empty() {
+                w_spec = true;
+                raw.push(c);
+                self.i += 1;
+                continue;
+            }
+            if c == '#' && !w_spec {
                 while self.i < self.z.len() && self.z[self.i] != '\n' {
                     raw.push(self.z[self.i]);
                     self.i += 1;
@@ -633,6 +640,11 @@ impl Tokenizer {
                 continue;
             }
             if c == '\\' {
+                if w_spec && stos.is_empty() {
+                    raw.push(c);
+                    self.i += 1;
+                    continue;
+                }
                 raw.push(c);
                 self.i += 1;
                 if self.i >= self.z.len() {
@@ -651,7 +663,7 @@ impl Tokenizer {
                 self.i += 1;
                 continue;
             }
-            if c == '(' || c == '[' || c == '{' {
+            if c == '{' || ((!w_spec || !stos.is_empty()) && (c == '(' || c == '[')) {
                 stos.push(match c {
                     '(' => ')',
                     '[' => ']',
@@ -668,6 +680,11 @@ impl Tokenizer {
                 }
                 if stos.last() == Some(&c) {
                     stos.pop();
+                    raw.push(c);
+                    self.i += 1;
+                    continue;
+                }
+                if w_spec && stos.is_empty() && (c == ')' || c == ']') {
                     raw.push(c);
                     self.i += 1;
                     continue;
@@ -1147,9 +1164,7 @@ fn podziel_fstring_tekst(tekst: &str, start_line: u32) -> Result<Vec<FStrCzesc>,
                     let start = i;
                     i += dl;
                     i = pomin_string_znaki(&z, i, &pref, &mut line)?;
-                    for k in start..i {
-                        raw.push(z[k]);
-                    }
+                    raw.extend(z[start..i].iter().copied());
                     continue;
                 }
                 let c2 = z[i];
@@ -1945,7 +1960,7 @@ impl Parser {
         const AUG: [&str; 13] = [
             "+=", "-=", "*=", "/=", "//=", "%=", "**=", ">>=", "<<=", "&=", "|=", "^=", "@=",
         ];
-        if AUG.iter().any(|op| self.jest_op(op)) {
+        if AUG.iter().any(|op| self.jest_op(*op)) {
             self.naprzod();
             przekonwertuj_ctx(&mut lewa, Ctx::Store);
             let wartosc = self.parsuj_testlist()?;
@@ -2181,6 +2196,7 @@ impl Parser {
                     arg.dzieci.push(self.parsuj_wyrazenie()?);
                 }
                 vararg = Some(arg);
+                po_gwiazdce = true;
                 if self.zjedz_op(",") {
                     continue;
                 }
@@ -2321,7 +2337,7 @@ impl Parser {
     {
         let mut lewa = nastepny(self)?;
         loop {
-            if !ops.iter().any(|op| self.jest_op(op)) {
+            if !ops.iter().any(|op| self.jest_op(*op)) {
                 break;
             }
             self.naprzod();
@@ -3223,7 +3239,7 @@ fn sprawdz_moduly(korzen: &Path, pliki: &[PathBuf], cache: &mut Cache) -> Vec<St
                     for a in aliasy {
                         if a.asname.is_some() || !a.nazwa.contains('.') {
                             let nazwa = a.asname.clone().unwrap_or_else(|| a.nazwa.clone());
-                            let cel = plik_modulu(plik, 0, Some(&a.nazwa), None, korzen);
+                            let cel = plik_modulu(plik, 0, Some(a.nazwa.as_str()), None, korzen);
                             cele.entry(nazwa).or_default().insert(cel);
                         }
                     }
@@ -3236,7 +3252,7 @@ fn sprawdz_moduly(korzen: &Path, pliki: &[PathBuf], cache: &mut Cache) -> Vec<St
                     for a in aliasy {
                         if a.nazwa != "*" {
                             let nazwa = a.asname.clone().unwrap_or_else(|| a.nazwa.clone());
-                            let cel = plik_modulu(plik, *poziom, modul.as_deref(), Some(&a.nazwa), korzen);
+                            let cel = plik_modulu(plik, *poziom, modul.as_deref(), Some(a.nazwa.as_str()), korzen);
                             cele.entry(nazwa).or_default().insert(cel);
                         }
                     }
@@ -3271,7 +3287,7 @@ fn sprawdz_moduly(korzen: &Path, pliki: &[PathBuf], cache: &mut Cache) -> Vec<St
                 continue;
             }
             if nazwa_path(cel) == "__init__.py"
-                && plik_modulu(cel, 1, None, Some(&atr.nazwa), korzen).is_some()
+                && plik_modulu(cel, 1, None, Some(atr.nazwa.as_str()), korzen).is_some()
             {
                 continue;
             }
@@ -3363,7 +3379,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     if argv.first().map(String::as_str) == Some("--dopisz") {
         let nowe: Vec<String> = argv[1..]
             .iter()
-            .filter(|n| jest_identyfikatorem(n))
+            .filter(|n| jest_identyfikatorem(n.as_str()))
             .cloned()
             .collect();
         let stare: Vec<String> = if znane.is_file() {
