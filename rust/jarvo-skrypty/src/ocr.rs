@@ -29,7 +29,6 @@ use jarvo_rdzen::zmiany_hosta::casefold;
 
 const FILMY: [&str; 7] = [".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".gif"];
 const MAKS_STRON: usize = 50;
-const MAKS_PIKSELI: f64 = 100e6;
 const NAGLOWEK_PDF: usize = 1024;
 const OBRAZY_NA_POCZATKU: [&[u8]; 6] = [
     b"\x89PNG",
@@ -418,14 +417,10 @@ fn py_round_int(x: f64) -> i64 {
     }
     let podloga = x.floor();
     let reszta = x - podloga;
-    let wynik = if reszta > 0.5 {
+    let wynik = if reszta > 0.5 || (reszta == 0.5 && (podloga as i64) % 2 != 0) {
         podloga + 1.0
-    } else if reszta < 0.5 {
-        podloga
-    } else if (podloga as i64) % 2 == 0 {
-        podloga
     } else {
-        podloga + 1.0
+        podloga
     };
     wynik as i64
 }
@@ -566,7 +561,7 @@ fn pdf_plik(plik: &Path) -> bool {
     poczatek.truncate(n);
     if OBRAZY_NA_POCZATKU
         .iter()
-        .any(|sygnatura| poczatek.starts_with(*sygnatura))
+        .any(|sygnatura| poczatek.starts_with(sygnatura))
     {
         return false;
     }
@@ -1004,12 +999,14 @@ fn czytaj_indra(
     Ok(wynik)
 }
 
+type StronyPdf = Vec<(i64, Vec<u8>)>;
+
 fn pdfium_strony(
     plik: &Path,
     strony: Option<&str>,
     dpi: f64,
     tmp: &Path,
-) -> Option<Result<Vec<(i64, Vec<u8>)>, String>> {
+) -> Option<Result<StronyPdf, String>> {
     let st = model_stan();
     if !st.pdfium_ok {
         return None;
@@ -1268,7 +1265,7 @@ fn znajdz_znaki(hay: &str, needle: &str, od: usize) -> Option<usize> {
         return None;
     }
     for i in od..=h.len() - n.len() {
-        if &h[i..i + n.len()] == &n[..] {
+        if h[i..i + n.len()] == n[..] {
             return Some(i);
         }
     }

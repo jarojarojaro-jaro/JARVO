@@ -435,9 +435,9 @@ fn napisy(url: &str, tmp: &Path) -> Result<(Vec<Value>, Option<String>), String>
         url.to_owned(),
     ])?;
     let mut pliki = glob_pliki(tmp, "napisy", ".vtt");
-    pliki.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
+    pliki.sort_by_key(|a| tekst_sciezki(a));
     let mut srt = glob_pliki(tmp, "napisy", ".srt");
-    srt.sort_by(|a, b| tekst_sciezki(a).cmp(&tekst_sciezki(b)));
+    srt.sort_by_key(|a| tekst_sciezki(a));
     pliki.extend(srt);
     pliki.sort_by_key(|p| {
         let nazwa = nazwa_path(p);

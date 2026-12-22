@@ -152,11 +152,10 @@ fn zbuduj_raport(
     );
     r.insert("masa_g".to_owned(), r_round(objetosc / 1000.0 * gestosc_f, 1));
     r.insert("gestosc_g_cm3".to_owned(), gestosc.clone());
-    if bryly != 0 {
-        if let Some(srodek) = metryki.get("srodek_masy_mm") {
+    if bryly != 0
+        && let Some(srodek) = metryki.get("srodek_masy_mm") {
             r.insert("srodek_masy_mm".to_owned(), lista_round(Some(srodek), 2));
         }
-    }
     if dzieci.len() > 1 {
         let labels: Vec<String> = dzieci
             .iter()
@@ -445,11 +444,10 @@ fn czytaj_stage(
         }
         let tekst = String::from_utf8_lossy(&buf).into_owned();
         let obciete = tekst.trim();
-        if let Ok(v) = serde_json::from_str::<Value>(obciete) {
-            if v.get("stage").and_then(Value::as_str).is_some() {
+        if let Ok(v) = serde_json::from_str::<Value>(obciete)
+            && v.get("stage").and_then(Value::as_str).is_some() {
                 return Ok(Some(v));
             }
-        }
         stdout_capture.push_str(&tekst);
     }
 }

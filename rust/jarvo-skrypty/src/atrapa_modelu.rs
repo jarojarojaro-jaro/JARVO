@@ -14,15 +14,6 @@ use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::scripts_atrapa_modelu as rdzen;
 use serde_json::{Value, json};
 
-fn wypisz_stdout(tekst: &str) {
-    if tekst.is_empty() {
-        return;
-    }
-    let mut out = io::stdout().lock();
-    let _ = out.write_all(tekst.as_bytes());
-    let _ = out.flush();
-}
-
 fn wypisz_stderr(tekst: &str) {
     if tekst.is_empty() {
         return;

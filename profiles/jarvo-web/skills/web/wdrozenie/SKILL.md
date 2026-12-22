@@ -34,10 +34,10 @@ właściciela (2026-10-02 14:05): „wdrażaj na nova.pl”`). „Decyzja Jarva�
 Bez tego: `kanban_block(kind="needs_input", reason="Gotowe do wdrożenia na <cel> (wersja <odcisk dist/>). Potrzebna zgoda użytkownika.")`.
 
 Z zgodą:
-1. Sprawdź, czy build jest identyczny z zaakceptowanym: `@@PY@@ "@@REPO_DIR@@/scripts/odcisk.py" out/site/dist --sprawdz <odcisk ze zgody>`
+1. Sprawdź, czy build jest identyczny z zaakceptowanym: `jarvo skrypt odcisk out/site/dist --sprawdz <odcisk ze zgody>`
    (kod 1 = `dist/` zmienił się po zgodzie → nowa zgoda).
 2. Wdróż skillem `publish-site` (GitHub Pages / Cloudflare Pages / Netlify), zgodnie z celem ze zgody. Nic więcej.
-3. Po wdrożeniu: `seo_check.py <produkcyjny URL>` (bez `--podglad`: noindex i soft 404 to błędy) + Lighthouse, zrzuty, weryfikacja przekierowań i HTTPS.
+3. Po wdrożeniu: `jarvo skrypt seo_check <produkcyjny URL>` (bez `--podglad`: noindex i soft 404 to błędy) + Lighthouse, zrzuty, weryfikacja przekierowań i HTTPS.
    Nagłówki bezpieczeństwa mierzysz **tylko na domenie, którą właśnie wdrożyłeś**, jednym żądaniem: `curl -sI <produkcyjny URL>`
    (albo `security_check.py naglowki <produkcyjny URL>`, też jedno żądanie). Nigdy `security_check.py url` na produkcji
    (pełny skan tylko na podglądzie) i nigdy pętla po innych domenach: nagłówki zmienia wgranie, nie upływ czasu (seria

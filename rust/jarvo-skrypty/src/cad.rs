@@ -212,7 +212,7 @@ fn format_g(x: f64) -> String {
     let sci = format!("{x:.5e}");
     let (mant, exp_str) = sci.split_once('e').unwrap_or((sci.as_str(), "0"));
     let exp: i32 = exp_str.parse().unwrap_or(0);
-    if exp < -4 || exp >= 6 {
+    if !(-4..6).contains(&exp) {
         let mut m = mant.to_owned();
         if m.contains('.') {
             while m.ends_with('0') {
@@ -1072,8 +1072,8 @@ fn opis_stanu(r: &Value) -> String {
 
 fn wypisz_model(r: &Value) -> String {
     let mut out = String::new();
-    if let Some(wym) = r.get("wymiary_mm") {
-        if let Some(a) = wym.as_array() {
+    if let Some(wym) = r.get("wymiary_mm")
+        && let Some(a) = wym.as_array() {
             let null = Value::Null;
             let x = a.first().unwrap_or(&null);
             let y = a.get(1).unwrap_or(&null);
@@ -1105,7 +1105,6 @@ fn wypisz_model(r: &Value) -> String {
                 poprawny
             ));
         }
-    }
     if let Some(Value::Object(pliki)) = r.get("pliki") {
         for (_k, v) in pliki {
             if let Some(plik) = v.get("plik") {
@@ -1584,8 +1583,8 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         let limit = pola.get("limit").and_then(Value::as_i64).unwrap_or(300);
         let mut r = zbuduj(&zad, limit, None)?;
         let glb = r.get("pliki").and_then(|p| p.get("glb")).cloned();
-        if podglad_flag && glb.as_ref().map(prawdziwa).unwrap_or(false) {
-            if let Some(glb_obj) = glb.as_ref().and_then(Value::as_object) {
+        if podglad_flag && glb.as_ref().map(prawdziwa).unwrap_or(false)
+            && let Some(glb_obj) = glb.as_ref().and_then(Value::as_object) {
                 let plik_glb = glb_obj.get("plik").and_then(Value::as_str).unwrap_or("");
                 let out = zad.get("out").and_then(Value::as_str).unwrap_or("");
                 let nazwa = zad.get("nazwa").and_then(Value::as_str).unwrap_or("");
@@ -1625,7 +1624,6 @@ fn uruchom_pola(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
                     Err(inny) => return Err(inny),
                 }
             }
-        }
         if flag(pola, "json") {
             wypisz_stdout(&format!("{}\n", dumps(&r, false, false, Some(2))));
         } else {

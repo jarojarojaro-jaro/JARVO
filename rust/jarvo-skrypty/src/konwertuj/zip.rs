@@ -105,17 +105,15 @@ impl ArchiwumZip {
             .get(eocd + 22..eocd + 22 + clen)
             .unwrap_or(&[])
             .to_vec();
-        if wpisy_ile == 0xffff || cd_offset == 0xffff_ffff {
-            if eocd >= 20 && le32(&dane, eocd - 20) == Some(ZIP64_LOCATOR) {
-                if let Some(z64) = le64(&dane, eocd - 20 + 8) {
+        if (wpisy_ile == 0xffff || cd_offset == 0xffff_ffff)
+            && eocd >= 20 && le32(&dane, eocd - 20) == Some(ZIP64_LOCATOR)
+                && let Some(z64) = le64(&dane, eocd - 20 + 8) {
                     let z64 = z64 as usize;
                     if le32(&dane, z64) == Some(ZIP64_EOCD) {
                         wpisy_ile = le64(&dane, z64 + 32).unwrap_or(wpisy_ile);
                         cd_offset = le64(&dane, z64 + 48).unwrap_or(cd_offset);
                     }
                 }
-            }
-        }
         let mut wpisy = Vec::new();
         let mut pos = cd_offset as usize;
         for _ in 0..wpisy_ile {
@@ -463,21 +461,15 @@ fn drzewa_dynamiczne(bity: &mut Bity<'_>) -> Result<(Huffman, Huffman), String> 
                 let poprzednia = *dlugosci
                     .last()
                     .ok_or_else(|| "Error -3 while decompressing data: invalid repeat".to_owned())?;
-                for _ in 0..powtorz {
-                    dlugosci.push(poprzednia);
-                }
+                dlugosci.extend(std::iter::repeat_n(poprzednia, powtorz));
             }
             17 => {
                 let powtorz = bity.bity(3)? as usize + 3;
-                for _ in 0..powtorz {
-                    dlugosci.push(0);
-                }
+                dlugosci.extend(std::iter::repeat_n(0u8, powtorz));
             }
             18 => {
                 let powtorz = bity.bity(7)? as usize + 11;
-                for _ in 0..powtorz {
-                    dlugosci.push(0);
-                }
+                dlugosci.extend(std::iter::repeat_n(0u8, powtorz));
             }
             _ => return Err("Error -3 while decompressing data: invalid code".to_owned()),
         }
@@ -643,8 +635,6 @@ impl<'a> ParserXml<'a> {
                 self.pomalu(b"?>")?;
             } else if self.zaczyna(b"<!--") {
                 self.pomalu(b"-->")?;
-            } else if self.zaczyna(b"<!DOCTYPE") || self.zaczyna(b"<!doctype") {
-                self.pomalu(b">")?;
             } else if self.zaczyna(b"<!") {
                 self.pomalu(b">")?;
             } else {
