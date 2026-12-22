@@ -373,7 +373,7 @@ fn raport_tekst(report: &[WpisRaportu]) -> String {
                     Some(wartosc) => str_float(wartosc),
                     None => "None".to_owned(),
                 };
-                tekst.push_str(&format!(", ${}/{wyj} za 1M tok", str_float(wej)));
+                tekst.push_str(&format!(", ${}/${wyj} za 1M tok", str_float(wej)));
             }
             tekst
         } else {
