@@ -1516,6 +1516,11 @@ pub(crate) fn twarze_zrodla(
                 BladSkryptu::SystemExit(s) => s,
                 BladSkryptu::SystemExitKod(k) => k.to_string(),
                 BladSkryptu::Traceback { tekst, .. } => tekst,
+                BladSkryptu::Lancuch(ogniwa) => ogniwa
+                    .iter()
+                    .map(|(typ, tekst)| format!("{typ}: {tekst}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             };
             eprintln!("uwaga: wykrywanie twarzy niedostępne ({powod}); kadr z planu albo środek");
             None

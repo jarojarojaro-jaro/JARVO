@@ -2264,6 +2264,11 @@ fn tekst_bledu(e: &BladSkryptu) -> String {
         BladSkryptu::Traceback { typ, tekst } => {
             format!("Traceback (most recent call last):\n  {typ}: {tekst}")
         }
+        BladSkryptu::Lancuch(ogniwa) => ogniwa
+            .iter()
+            .map(|(typ, tekst)| format!("Traceback (most recent call last):\n  {typ}: {tekst}"))
+            .collect::<Vec<_>>()
+            .join("\n"),
     }
 }
 

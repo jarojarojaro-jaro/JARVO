@@ -748,6 +748,11 @@ pub(crate) fn wykryj_gdzies(src: &Path, odcinki: &[(f64, f64)], co: f64) -> Opti
                 BladSkryptu::SystemExit(s) => s,
                 BladSkryptu::SystemExitKod(k) => k.to_string(),
                 BladSkryptu::Traceback { tekst, .. } => tekst,
+                BladSkryptu::Lancuch(ogniwa) => ogniwa
+                    .iter()
+                    .map(|(typ, tekst)| format!("{typ}: {tekst}"))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
             };
             eprintln!("uwaga: wykrywanie twarzy niedostępne ({powod}); kadr ze stałego --x");
             None

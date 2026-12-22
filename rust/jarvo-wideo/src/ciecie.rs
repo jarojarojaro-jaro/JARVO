@@ -24,7 +24,7 @@ use jarvo_rdzen::system;
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor::{self, Dane, ZasadyNapisy};
 use crate::klipy;
-use crate::krytyka::{db, eval_fps, klatka, pcm, roznica, trzask, RgbImage, KLATKA_W};
+use crate::krytyka::{KLATKA_W, RgbImage, db, eval_fps, klatka, pcm, roznica, trzask};
 use crate::projekt;
 use crate::util;
 use crate::wideo_lib as wl;

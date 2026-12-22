@@ -26,10 +26,10 @@ use crate::projekt;
 
 static SCHEMAT: LazyLock<Value> =
     LazyLock::new(|| serde_json::from_str(include_str!("schematy/rytm.json")).expect("schemat rytm.json"));
-static SCHEMAT_SPRAWDZ: LazyLock<Value> =
-    LazyLock::new(|| serde_json::from_str(include_str!("schematy/rytm-sprawdz.json")).expect("schemat rytm-sprawdz.json"));
-static RE_PTS_TIME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
+static SCHEMAT_SPRAWDZ: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("schematy/rytm-sprawdz.json")).expect("schemat rytm-sprawdz.json")
+});
+static RE_PTS_TIME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"pts_time:([\d.]+)").expect("wzorzec pts_time"));
 
 pub const SR: i64 = 8000;
 pub const HOP: i64 = 80;
@@ -89,16 +89,8 @@ fn sort_float(v: &mut [f64]) {
 
 fn py_slice_bounds(len: usize, start: i64, end: i64) -> (usize, usize) {
     let l = len as i64;
-    let s = if start < 0 {
-        (l + start).max(0)
-    } else {
-        start.min(l)
-    };
-    let e = if end < 0 {
-        (l + end).max(0)
-    } else {
-        end.min(l)
-    };
+    let s = if start < 0 { (l + start).max(0) } else { start.min(l) };
+    let e = if end < 0 { (l + end).max(0) } else { end.min(l) };
     let e = e.max(s);
     (s as usize, e as usize)
 }
@@ -124,13 +116,7 @@ fn najblizszy(czasy: &[f64], t: f64) -> Option<f64> {
 
 // ---------------------------------------------------------------- obwiednia, uderzenia, tempo
 
-pub fn envelope(
-    path: &Path,
-    start: f64,
-    end: Option<f64>,
-    af: Option<&str>,
-    sr: i64,
-) -> Result<Vec<f64>, BladSkryptu> {
+pub fn envelope(path: &Path, start: f64, end: Option<f64>, af: Option<&str>, sr: i64) -> Result<Vec<f64>, BladSkryptu> {
     let mut cmd: Vec<String> = vec![
         "ffmpeg".to_owned(),
         "-nostdin".to_owned(),
@@ -316,11 +302,7 @@ pub fn refine(on: &[f64], first: f64, period: f64, dur: f64) -> (f64, f64) {
     let mut wart: Vec<f64> = pts.iter().map(|p| p.2).collect();
     sort_float(&mut wart);
     let top = wart[wart.len() / 2];
-    let pts: Vec<(i64, f64)> = pts
-        .into_iter()
-        .filter(|p| p.2 >= top)
-        .map(|p| (p.0, p.1))
-        .collect();
+    let pts: Vec<(i64, f64)> = pts.into_iter().filter(|p| p.2 >= top).map(|p| (p.0, p.1)).collect();
     let n = pts.len() as f64;
     let mk = pts.iter().map(|p| p.0 as f64).sum::<f64>() / n;
     let mt = pts.iter().map(|p| p.1).sum::<f64>() / n;
@@ -328,11 +310,7 @@ pub fn refine(on: &[f64], first: f64, period: f64, dur: f64) -> (f64, f64) {
     if var == 0.0 {
         return (first, period);
     }
-    let per = pts
-        .iter()
-        .map(|p| (p.0 as f64 - mk) * (p.1 - mt))
-        .sum::<f64>()
-        / var;
+    let per = pts.iter().map(|p| (p.0 as f64 - mk) * (p.1 - mt)).sum::<f64>() / var;
     if (per - period).abs() > period * 0.03 {
         return (first, period);
     }
@@ -479,12 +457,7 @@ fn gora(x: &[f64]) -> f64 {
     s[idx.min(s.len() - 1)]
 }
 
-pub fn uderzenia_pasm(
-    path: &Path,
-    env: &[f64],
-    start: f64,
-    end: Option<f64>,
-) -> Result<Vec<Uderzenie>, BladSkryptu> {
+pub fn uderzenia_pasm(path: &Path, env: &[f64], start: f64, end: Option<f64>) -> Result<Vec<Uderzenie>, BladSkryptu> {
     let caly = {
         let g = gora(env);
         if g == 0.0 { 1.0 } else { g }
@@ -495,10 +468,7 @@ pub fn uderzenia_pasm(
         for &f in pasmo.filtry {
             envs.push(envelope(path, start, end, Some(f), pasmo.sr)?);
         }
-        let min_gora = envs
-            .iter()
-            .map(|e| gora(e))
-            .fold(f64::INFINITY, f64::min);
+        let min_gora = envs.iter().map(|e| gora(e)).fold(f64::INFINITY, f64::min);
         let prog = if pasmo.nazwa == "talerz" { 0.01 } else { 0.05 };
         if min_gora < caly * prog {
             continue;
@@ -621,9 +591,7 @@ pub fn ocena_siatki(
         });
     }
     let n_bits = ((dur - first) / period) as i64 + 1;
-    let mut bity: Vec<f64> = (0..n_bits.max(0))
-        .map(|k| first + k as f64 * period)
-        .collect();
+    let mut bity: Vec<f64> = (0..n_bits.max(0)).map(|k| first + k as f64 * period).collect();
     let przefiltrowane: Vec<f64> = bity
         .iter()
         .copied()
@@ -688,11 +656,7 @@ pub fn ocena_siatki(
         let me = bledy.iter().map(|(_, e)| *e).sum::<f64>() / bledy.len() as f64;
         let var = bledy.iter().map(|(b, _)| (b - mb).powi(2)).sum::<f64>();
         let nach = if var != 0.0 {
-            bledy
-                .iter()
-                .map(|(b, e)| (b - mb) * (e - me))
-                .sum::<f64>()
-                / var
+            bledy.iter().map(|(b, e)| (b - mb) * (e - me)).sum::<f64>() / var
         } else {
             0.0
         };
@@ -719,13 +683,7 @@ pub fn ocena_siatki(
     })
 }
 
-pub fn dopasuj_siatke(
-    first: f64,
-    period: f64,
-    uderzenia: &[Uderzenie],
-    dur: f64,
-    start: f64,
-) -> (f64, f64) {
+pub fn dopasuj_siatke(first: f64, period: f64, uderzenia: &[Uderzenie], dur: f64, start: f64) -> (f64, f64) {
     let mut mocne: Vec<f64> = uderzenia
         .iter()
         .filter(|u| (u.k == "stopa" || u.k == "werbel") && u.s >= 0.3)
@@ -763,10 +721,7 @@ pub fn dopasuj_siatke(
             let mt = pts.iter().map(|p| p.1).sum::<f64>() / n as f64;
             let var = pts.iter().map(|p| (p.0 as f64 - mk).powi(2)).sum::<f64>();
             let nowy = if var != 0.0 {
-                pts.iter()
-                    .map(|p| (p.0 as f64 - mk) * (p.1 - mt))
-                    .sum::<f64>()
-                    / var
+                pts.iter().map(|p| (p.0 as f64 - mk) * (p.1 - mt)).sum::<f64>() / var
             } else {
                 t
             };
@@ -900,18 +855,10 @@ fn najmocniejsze(uderzenia: &[Uderzenie], bity: &[f64], okres: f64, ile: usize) 
     }
     let mut out: Vec<Kand> = Vec::new();
     for na_bicie in [true, false] {
-        let mut grupa: Vec<Kand> = kandydaci
-            .iter()
-            .filter(|k| k.na_bicie == na_bicie)
-            .cloned()
-            .collect();
+        let mut grupa: Vec<Kand> = kandydaci.iter().filter(|k| k.na_bicie == na_bicie).cloned().collect();
         grupa.sort_by(|a, b| b.s.partial_cmp(&a.s).unwrap_or(Ordering::Equal));
         for k in grupa {
-            if out.len() < ile
-                && out
-                    .iter()
-                    .all(|o| (k.t - o.t).abs() >= NAJ_ODSTEP as f64 * okres)
-            {
+            if out.len() < ile && out.iter().all(|o| (k.t - o.t).abs() >= NAJ_ODSTEP as f64 * okres) {
                 out.push(k);
             }
         }
@@ -929,13 +876,7 @@ fn najmocniejsze(uderzenia: &[Uderzenie], bity: &[f64], okres: f64, ile: usize) 
         .collect()
 }
 
-fn takty_info(
-    env: &[f64],
-    bars: &[f64],
-    uderzenia: &[Uderzenie],
-    start: f64,
-    dur: f64,
-) -> Vec<Value> {
+fn takty_info(env: &[f64], bars: &[f64], uderzenia: &[Uderzenie], start: f64, dur: f64) -> Vec<Value> {
     let mut granice: Vec<f64> = bars.to_vec();
     granice.push(start + dur);
     let mut srednie: Vec<f64> = Vec::new();
@@ -955,11 +896,7 @@ fn takty_info(
         let m = srednie.iter().copied().fold(f64::NEG_INFINITY, f64::max);
         if m == f64::NEG_INFINITY || m == 0.0 { 1.0 } else { m }
     };
-    let talerze: Vec<f64> = uderzenia
-        .iter()
-        .filter(|u| u.k == "talerz")
-        .map(|u| u.t)
-        .collect();
+    let talerze: Vec<f64> = uderzenia.iter().filter(|u| u.k == "talerz").map(|u| u.t).collect();
     let mut out = Vec::new();
     for i in 0..srednie.len() {
         let a = granice[i];
@@ -1008,10 +945,7 @@ pub fn opis_talerzy(info: &[Value]) -> Vec<String> {
         let t_i = info[i].get("t").and_then(Value::as_f64).unwrap_or(0.0);
         let do_j = info[j].get("do").and_then(Value::as_f64).unwrap_or(0.0);
         let n_i = info[i].get("talerze").and_then(Value::as_i64).unwrap_or(0);
-        out.push(format!(
-            "{nr} ({t_i:.1}–{do_j:.1} s): talerze {}",
-            klasa_talerzy(n_i)
-        ));
+        out.push(format!("{nr} ({t_i:.1}–{do_j:.1} s): talerze {}", klasa_talerzy(n_i)));
         i = j + 1;
     }
     out
@@ -1097,20 +1031,10 @@ fn analizuj(path: &Path, start: f64, end: Option<f64>) -> Result<Analiza, BladSk
         .collect();
     let rel: Vec<f64> = beats.iter().map(|b| b - start).collect();
     let db = downbeat(&on, &rel)? as usize;
-    let bars: Vec<f64> = beats
-        .iter()
-        .skip(db)
-        .step_by(4)
-        .copied()
-        .collect();
+    let bars: Vec<f64> = beats.iter().skip(db).step_by(4).copied().collect();
     let rel_bars: Vec<f64> = bars.iter().map(|b| b - start).collect();
     let d = drop(&env, &rel_bars);
-    let co_2_bity: Vec<f64> = beats
-        .iter()
-        .skip(db)
-        .step_by(2)
-        .copied()
-        .collect();
+    let co_2_bity: Vec<f64> = beats.iter().skip(db).step_by(2).copied().collect();
     let najmocniejsze = najmocniejsze(&uderzenia, &beats, period, 3);
     let ti = takty_info(&env, &bars, &uderzenia, start, dur);
     Ok(Analiza {
@@ -1162,7 +1086,10 @@ pub fn peak(path: &Path) -> Result<Value, BladSkryptu> {
     }
     let mut m = Map::new();
     m.insert("plik".to_owned(), Value::String(edytor::as_posix(path)));
-    m.insert("szczyt".to_owned(), f64_value(edytor::zaokraglij(top as f64 / ENV_SR, 3)));
+    m.insert(
+        "szczyt".to_owned(),
+        f64_value(edytor::zaokraglij(top as f64 / ENV_SR, 3)),
+    );
     m.insert(
         "poczatek".to_owned(),
         f64_value(edytor::zaokraglij(start as f64 / ENV_SR, 3)),
@@ -1177,10 +1104,7 @@ pub fn peak(path: &Path) -> Result<Value, BladSkryptu> {
 // ---------------------------------------------------------------- po renderze: sprawdz
 
 pub fn ciecia_obrazu(film: &Path, prog: f64) -> Result<Vec<f64>, BladSkryptu> {
-    let vf = format!(
-        "scale=320:-2,select='gt(scene,{})',showinfo",
-        py_float(prog)
-    );
+    let vf = format!("scale=320:-2,select='gt(scene,{})',showinfo", py_float(prog));
     let cmd = vec![
         "ffmpeg".to_owned(),
         "-nostdin".to_owned(),
@@ -1314,9 +1238,7 @@ pub fn czasy_projektu(sciezka: &Path) -> Result<Vec<f64>, BladSkryptu> {
     } else {
         projekt::load(sciezka)?
     };
-    let clips_d = proj
-        .get("clips")
-        .ok_or_else(|| traceback("KeyError", "'clips'"))?;
+    let clips_d = proj.get("clips").ok_or_else(|| traceback("KeyError", "'clips'"))?;
     let clips = clips_d
         .as_lista()
         .ok_or_else(|| traceback("TypeError", "clips nie jest listą"))?;
@@ -1330,13 +1252,7 @@ pub fn czasy_projektu(sciezka: &Path) -> Result<Vec<f64>, BladSkryptu> {
     Ok(out)
 }
 
-fn sprawdz(
-    film: &Path,
-    czasy: &[f64],
-    fps: f64,
-    start: f64,
-    end: Option<f64>,
-) -> Result<Value, BladSkryptu> {
+fn sprawdz(film: &Path, czasy: &[f64], fps: f64, start: f64, end: Option<f64>) -> Result<Value, BladSkryptu> {
     let a = analizuj(film, start, end)?;
     let bity = &a.bity;
     let okres = a.bit_s;
@@ -1470,8 +1386,7 @@ fn main_sprawdz(argv: &[String]) -> Result<i32, BladSkryptu> {
         let mut v = Vec::new();
         for x in ciecia_arg.split(',') {
             if !system::py_strip(x).is_empty() {
-                let f = edytor::float_z_dane(&Dane::Str(x.to_owned()))
-                    .map_err(BladSkryptu::from)?;
+                let f = edytor::float_z_dane(&Dane::Str(x.to_owned())).map_err(BladSkryptu::from)?;
                 v.push(f);
             }
         }
@@ -1581,12 +1496,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     let pliki: Vec<String> = pola
         .get("plik")
         .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(Value::as_str)
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|a| a.iter().filter_map(Value::as_str).map(str::to_owned).collect())
         .unwrap_or_default();
     let szczyt = pola.get("szczyt").is_some_and(fjson::prawdziwa);
     let od = pola.get("od").and_then(Value::as_f64).unwrap_or(0.0);
@@ -1650,12 +1560,9 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         }
         s
     };
-    let pierwszy_bit = a.pierwszy_bit.ok_or_else(|| {
-        traceback(
-            "TypeError",
-            "unsupported format string passed to NoneType.__format__",
-        )
-    })?;
+    let pierwszy_bit = a
+        .pierwszy_bit
+        .ok_or_else(|| traceback("TypeError", "unsupported format string passed to NoneType.__format__"))?;
     println!(
         "{}: {} BPM (bit co {:.3} s), pierwszy bit {:.2} s",
         edytor::nazwa_sciezki(&p),
@@ -1715,17 +1622,10 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
             .map(|o| {
                 let t = o.get("t").and_then(Value::as_f64).unwrap_or(0.0);
                 let na_bicie = o.get("na_bicie").is_some_and(fjson::prawdziwa);
-                format!(
-                    "{:.2} s{}",
-                    t,
-                    if na_bicie { "" } else { " (między bitami)" }
-                )
+                format!("{:.2} s{}", t, if na_bicie { "" } else { " (między bitami)" })
             })
             .collect();
-        println!(
-            "Najmocniejsze (tylko tu uderzenie całego kadru): {}",
-            czesci.join(", ")
-        );
+        println!("Najmocniejsze (tylko tu uderzenie całego kadru): {}", czesci.join(", "));
     }
     let talerz = ile
         .iter()
