@@ -6404,10 +6404,7 @@ fn wartosci_strony(strona: &Path) -> Option<Dane> {
     let Value::Object(m) = v else {
         return None;
     };
-    let pola = m.get("pola").and_then(Value::as_array);
-    let Some(pola) = pola else {
-        return None;
-    };
+    let pola = m.get("pola").and_then(Value::as_array)?;
     let mut out = Dane::pusty();
     for p in pola {
         let Value::Object(pm) = p else { continue };
