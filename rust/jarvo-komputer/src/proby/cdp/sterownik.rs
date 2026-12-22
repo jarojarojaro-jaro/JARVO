@@ -7,17 +7,14 @@ use serde_json::{json, Map, Value};
 
 use super::most::BladProby;
 use super::sciezki::SciezkiTestowe;
-use super::sluchacz::SluchaczProby;
+use super::sluchacz::HakFetchProby;
 use super::Probe;
 use crate::sterownik::{jako_i64_val, jako_nr, prawda, tekst_py, Blad, Cel, Okno, Sterownik};
 
 pub(crate) struct SterownikProby {
     pub(crate) st: Arc<Sterownik>,
-    pub(crate) b: Arc<crate::proces::Przegladarka>,
     pub(crate) sciezki: SciezkiTestowe,
     pub(crate) opoznienia: Arc<Mutex<Vec<(String, f64)>>>,
-    pub(crate) pobrane: PathBuf,
-    pub(crate) wysylane: PathBuf,
 }
 
 fn znajdz(probe: &Probe, msg: &Value) -> Result<Arc<SterownikProby>, BladProby> {
@@ -93,11 +90,8 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     );
     let wpis = SterownikProby {
         st,
-        b: Arc::clone(&b.p),
         sciezki,
         opoznienia: Arc::new(Mutex::new(Vec::new())),
-        pobrane,
-        wysylane: wysylane.clone(),
     };
     probe
         .sterowniki
@@ -112,16 +106,10 @@ pub(crate) fn nowy(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
 
 pub(crate) fn start(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let s = znajdz(probe, msg)?;
-    let sluchacz = SluchaczProby::nowy(
-        Arc::downgrade(&s.st),
-        Arc::clone(&s.st.b),
-        Arc::clone(&s.opoznienia),
-    );
-    let sluchacz: Arc<dyn jarvo_rdzen::komputer_cdp::Sluchacz> = Arc::new(sluchacz);
-    s.st
-        .b
-        .sluchaj(sluchacz, &mut || Ok(()))
-        .map_err(BladProby::z_cdp)?;
+    let hak: Arc<dyn crate::sterownik::HakProby> = Arc::new(HakFetchProby {
+        opoznienia: Arc::clone(&s.opoznienia),
+    });
+    s.st.ustaw_hak_proby(Some(hak));
     s.st.start().map_err(|e| BladProby::z_bladu(&e))?;
     Ok(json!({"pid": s.st.pid()}))
 }
@@ -703,7 +691,9 @@ fn unmask_snapshot(st: &Sterownik, wynik: &mut Value) {
         let Some(obj) = el.as_object_mut() else {
             continue;
         };
-        let maska = obj.get("value").and_then(Value::as_str) == Some(crate::sterownik::UKRYTA_KARTA);
+        let maska = obj.get("value").and_then(Value::as_str).is_some_and(|v| {
+            v.contains(crate::sterownik::UKRYTA_KARTA) || v.contains(crate::sterownik::UKRYTE_HASLO)
+        });
         if !maska {
             continue;
         }

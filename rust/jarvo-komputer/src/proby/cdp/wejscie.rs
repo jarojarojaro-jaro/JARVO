@@ -321,17 +321,49 @@ pub(crate) fn polecenie(probe: &Probe, msg: &Value) -> Result<Value, BladProby> 
 pub(crate) fn platnosci(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
     let w = znajdz(probe, msg)?;
     let plik = w.katalog.join("platnosci.json");
-    let tekst = match std::fs::read_to_string(&plik) {
-        Ok(t) => t,
+    let dane = match std::fs::read(&plik) {
+        Ok(d) => d,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
         Err(e) => return Err(BladProby::nowy("OSError", e.to_string())),
     };
-    let wartosc: Value = serde_json::from_str(&tekst)
-        .map_err(|_| BladProby::nowy("ValueError", "Niepoprawna historia prób płatności"))?;
-    if !wartosc.is_array() {
-        return Err(BladProby::nowy("ValueError", "Niepoprawna historia prób płatności"));
+    let tekst = String::from_utf8(dane)
+        .map_err(|_| BladProby::nowy("ValueError", "Niepoprawny JSON"))?;
+    let tekst = jarvo_rdzen::przenosne::nowe_linie(&tekst);
+    let wartosc = crate::zgoda::parsuj_json_python(&tekst).map_err(BladProby::z_zgody)?;
+    let Value::Array(lista) = wartosc else {
+        return Err(BladProby::nowy(
+            "ValueError",
+            "Niepoprawna historia prób płatności",
+        ));
+    };
+    let mut wynik = Vec::with_capacity(lista.len());
+    for wpis in lista {
+        let Some(mapa) = wpis.as_object() else {
+            return Err(BladProby::nowy(
+                "ValueError",
+                "Niepoprawna historia prób płatności",
+            ));
+        };
+        let t_ok = match mapa.get("t") {
+            Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f > 0.0 && f < 1e12),
+            _ => false,
+        };
+        let strona_ok = matches!(mapa.get("strona"), Some(Value::String(s)) if !s.is_empty());
+        let tytul_ok = matches!(mapa.get("tytul"), Some(Value::String(_)));
+        let stan_ok = match mapa.get("stan") {
+            None => true,
+            Some(Value::String(s)) => s == "wynik_nieznany",
+            Some(_) => false,
+        };
+        if !(t_ok && strona_ok && tytul_ok && stan_ok) {
+            return Err(BladProby::nowy(
+                "ValueError",
+                "Niepoprawna historia prób płatności",
+            ));
+        }
+        wynik.push(Value::Object(mapa.clone()));
     }
-    Ok(wartosc)
+    Ok(Value::Array(wynik))
 }
 
 pub(crate) fn zapisz_platnosc(probe: &Probe, msg: &Value) -> Result<Value, BladProby> {
