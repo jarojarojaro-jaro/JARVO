@@ -473,7 +473,7 @@ pub(crate) struct BladRejestru {
     pub kod: String,
     pub komunikat: String,
     pub komunikat_en: String,
-    pub dane: Map<String, Value>,
+    pub dane: Box<Map<String, Value>>,
 }
 
 impl BladRejestru {
@@ -483,7 +483,7 @@ impl BladRejestru {
             kod: kod.to_owned(),
             komunikat: pl.to_owned(),
             komunikat_en: en.to_owned(),
-            dane: Map::new(),
+            dane: Box::default(),
         }
     }
 
@@ -500,7 +500,7 @@ impl BladRejestru {
         wewnatrz.insert("kod".to_owned(), Value::String(self.kod.clone()));
         wewnatrz.insert("komunikat".to_owned(), Value::String(self.komunikat.clone()));
         wewnatrz.insert("komunikat_en".to_owned(), Value::String(self.komunikat_en.clone()));
-        for (k, v) in &self.dane {
+        for (k, v) in self.dane.iter() {
             wewnatrz.insert(k.clone(), v.clone());
         }
         let mut mapa = Map::new();
@@ -980,10 +980,6 @@ impl Rejestr {
             .as_deref()
             != Some("0")
     }
-
-    fn aktywny_limit(&self) -> usize {
-        self.limit()
-    }
 }
 
 fn mapa_z_pol(pola: Vec<(&str, Value)>) -> Map<String, Value> {
@@ -1005,6 +1001,14 @@ fn float_z(v: Option<&Value>) -> Option<f64> {
 
 fn st_txt(st: &Value, klucz: &str) -> String {
     st.get(klucz).map(hq_rozmowy::tekst_z_value).unwrap_or_default()
+}
+
+struct PrzejsciePoZmianie<'a> {
+    pid: &'a str,
+    biezacy: &'a Map<String, Value>,
+    stary: &'a str,
+    powod: Option<&'a str>,
+    zm: Map<String, Value>,
 }
 
 impl Rejestr {
@@ -1180,11 +1184,6 @@ impl Rejestr {
         self.wewn.hub.nadaj(typ, Value::Object(out), Some(wid.as_str()));
     }
 
-    fn nadaj(&self, p: &Map<String, Value>, typ: &str, dane: Map<String, Value>) {
-        let mut st = self.stan_lock();
-        self.nadaj_wew(&mut st, p, typ, dane);
-    }
-
     fn nadaj_stan_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) {
         let pid = jako_tekst(p.get("id"));
         self.flush_delta_wew(st, &pid, None);
@@ -1337,20 +1336,26 @@ impl Rejestr {
                     .or_insert_with(|| Value::String(typ.clone()));
             }
         }
-        self.przejdz_po_zmianie(db, st, &pid, &biezacy, &stary, powod, zm)
+        self.przejdz_po_zmianie(
+            db,
+            st,
+            PrzejsciePoZmianie {
+                pid: &pid,
+                biezacy: &biezacy,
+                stary: &stary,
+                powod,
+                zm,
+            },
+        )
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn przejdz_po_zmianie(
         &self,
         db: Arc<Rozmowy<BazaSqlite>>,
         st: &mut StanWewnetrzny,
-        pid: &str,
-        biezacy: &Map<String, Value>,
-        stary: &str,
-        powod: Option<&str>,
-        zm: Map<String, Value>,
+        zmiana: PrzejsciePoZmianie<'_>,
     ) -> Map<String, Value> {
+        let PrzejsciePoZmianie { pid, biezacy, stary, powod, zm } = zmiana;
         let nowy = match z_k(|k| db.zmien_przebieg(k, pid, zm)) {
             Ok(Some(n)) => n,
             Ok(None) => return biezacy.clone(),
@@ -2006,8 +2011,8 @@ impl Rejestr {
                     let mut ciecie = 0usize;
                     if granica > 0 {
                         let mut max = 0usize;
-                        for i in 0..granica {
-                            if chars[i] == ' ' || chars[i] == '\n' {
+                        for (i, c) in chars.iter().take(granica).enumerate() {
+                            if *c == ' ' || *c == '\n' {
                                 max = i + 1;
                             }
                         }
@@ -3108,15 +3113,6 @@ Settings › Model."
         }
         let mut st = self.stan_lock();
         self.koniec_ze_statusu_wew(&mut st, p, status_map, st_dost)
-    }
-
-    pub(crate) fn koniec_ze_statusu(
-        &self,
-        p: Option<&Map<String, Value>>,
-        status_map: &Value,
-    ) -> Option<Map<String, Value>> {
-        let mut st = self.stan_lock();
-        self.koniec_ze_statusu_wew(&mut st, p, status_map, None)
     }
 }
 
@@ -4255,9 +4251,7 @@ impl Rejestr {
         let n = linie.len();
         let k = teksty.len();
         let mut ile = vec![vec![0u8; k + 1]; n + 1];
-        for j in 0..=k {
-            ile[n][j] = 1;
-        }
+        ile[n].fill(1);
         for i in (0..n).rev() {
             for j in (0..k).rev() {
                 let t = &teksty[j];
@@ -6418,11 +6412,6 @@ impl Rejestr {
                 st.wygasle.remove(&k);
             }
         }
-    }
-
-    pub(crate) fn runda(&self) {
-        let mut st = self.stan_lock();
-        self.runda_wew(&mut st);
     }
 
     pub(crate) fn kontrola(&self) {

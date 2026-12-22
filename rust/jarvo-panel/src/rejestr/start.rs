@@ -86,11 +86,19 @@ async fn pozycje_kontekstu_async(home: PathBuf, db: Arc<Rozmowy<BazaSqlite>>, wi
     }
 }
 
-impl Rejestr {
-    pub(super) fn lokalne(&self) -> &crate::lokalne::Lokalne {
-        &self.wewn.lokalne
+struct BlokKontekstu<'a> {
+    db: &'a Arc<Rozmowy<BazaSqlite>>,
+    wid: &'a str,
+    watek: &'a Map<String, Value>,
+    p: &'a Map<String, Value>,
+    payload: &'a Map<String, Value>,
+    czl: &'a Map<String, Value>,
+    teraz: f64,
+    rola: &'a str,
+    agent: &'a str,
     }
 
+impl Rejestr {
     pub(super) fn model_z_profilu(&self, agent: &str) -> (String, String) {
         crate::komendy::profil_model(self.wewn.home.as_path(), agent)
     }
@@ -261,7 +269,17 @@ impl Rejestr {
                 .unwrap_or("pelny")
                 .to_owned();
             let blok = self
-                .zbuduj_blok_kontekstu(&db, &wid, &watek_ctx, &p, &payload, &czl, teraz, &rola, &agent)
+                .zbuduj_blok_kontekstu(BlokKontekstu {
+                    db: &db,
+                    wid: &wid,
+                    watek: &watek_ctx,
+                    p: &p,
+                    payload: &payload,
+                    czl: &czl,
+                    teraz,
+                    rola: &rola,
+                    agent: &agent,
+                })
                 .await;
             let prosba = payload
                 .get("prosba")
@@ -586,19 +604,18 @@ impl Rejestr {
         false
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn zbuduj_blok_kontekstu(
-        &self,
-        db: &Arc<Rozmowy<BazaSqlite>>,
-        wid: &str,
-        watek: &Map<String, Value>,
-        p: &Map<String, Value>,
-        payload: &Map<String, Value>,
-        czl: &Map<String, Value>,
-        teraz: f64,
-        rola: &str,
-        agent: &str,
-    ) -> String {
+    async fn zbuduj_blok_kontekstu(&self, dane: BlokKontekstu<'_>) -> String {
+        let BlokKontekstu {
+            db,
+            wid,
+            watek,
+            p,
+            payload,
+            czl,
+            teraz,
+            rola,
+            agent,
+        } = dane;
         let pid = jako_tekst(p.get("id"));
         let lekki = payload.get("tryb").and_then(Value::as_str) == Some("lekki");
         let rozmowca = jako_prawda(watek.get("rozmowca"));
@@ -889,11 +906,11 @@ impl Rejestr {
             let tok = m.get("tokeny").and_then(Value::as_f64);
             let sec = m.get("sekundy").and_then(Value::as_f64);
             if let Some(tok) = tok {
-                if baza.is_none() || tok < baza.unwrap().1 {
+                if let Some(b) = baza {
+                    if tok < b.1 {
                     nowa_baza = Some((teraz, tok, sec));
                     nowy_ost = Some((teraz, tok, sec));
                 } else {
-                    let b = baza.unwrap();
                     wygenerowane = (tok - b.1).round_ties_even() as i64;
                     let prev = ost_m.unwrap_or(b);
                     let dtok = tok - prev.1;
@@ -923,6 +940,10 @@ impl Rejestr {
                     if dtok > 0.0 {
                         nowy_ost = Some((teraz, tok, sec));
                     }
+                }
+                } else {
+                    nowa_baza = Some((teraz, tok, sec));
+                    nowy_ost = Some((teraz, tok, sec));
                 }
             } else if let Some(tempo) = m.get("tempo").and_then(Value::as_f64).filter(|v| *v > 0.0) {
                 tps = zaokr1(tempo);
