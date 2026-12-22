@@ -24,7 +24,10 @@ from conftest import REPO
 
 sys.path.insert(0, str(REPO))
 from jarvo import chrome  # noqa: E402
-from komputer import cdp, filtr, kanal, przegladarka, sterownik_cdp, wejscie_natywne, zasady_natywne, zgoda_karty  # noqa: E402
+from komputer import filtr, kanal, przegladarka, zasady_natywne, zgoda_karty  # noqa: E402
+from porownanie_komputera import cdp  # noqa: E402
+from porownanie_komputera import cdp as sterownik_cdp  # noqa: E402
+from porownanie_komputera import cdp as wejscie_natywne  # noqa: E402
 
 zasady = zasady_natywne.zasady
 PROGRAM = os.environ.get("JARVO_KOMPUTER_CHROME_PROBA") or ""
@@ -597,23 +600,39 @@ def test_skrypt_strony_przenosi_fokus_do_hasla(przegl):
     assert ocen(ctx, "press_key", {**cel, "key": "x"}).wolno
 
 
-def test_fokus_zmieniony_mowi_gdzie_jest_fokus(monkeypatch):
+def test_fokus_zmieniony_mowi_gdzie_jest_fokus(przegl, monkeypatch):
     """Odmowa pisania po kliknięciu rozróżnia trzy przypadki: fokus w innym polu, brak fokusu i brak odczytu (ten
     ostatni to kłopot z odczytem strony, nie skrypt strony, który zabrał fokus)."""
-    st = object.__new__(sterownik_cdp.Sterownik)
-    st._wpisane_hasla = set()
-    okno = type("Okno", (), {"dialog": None})()
-    cel = ("s", 5, "ramka")
-    monkeypatch.setattr(st, "_zawiera", lambda _o, a, b: a == b, raising=False)
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/formularz.html")
+    _, el = migawka(st, nr)
+    okno = st.okno(nr)
+    cel = st.cel_z_tokenu(el["Hasło do konta"]["element_token"])
+    assert cel is not None
     monkeypatch.setattr(st, "opis_wezla", lambda _o, *_w: {"rola": "pole tekstu", "napis": "E-mail"}, raising=False)
-    for fokus, fragment in ((("s", 9, None), "fokus ma pole tekstu „E-mail”"), (None, "żadne pole nie ma fokusu"),
-                            (False, "nie udało się odczytać, które pole ma fokus")):
-        monkeypatch.setattr(st, "_element_fokusu", lambda _o, f=fokus: f, raising=False)
-        with pytest.raises(sterownik_cdp.BladSterownika) as e:
-            st._sprawdz_fokus_w(okno, cel)
-        assert e.value.kod == "fokus_zmieniony" and fragment in e.value.tekst
-    monkeypatch.setattr(st, "_element_fokusu", lambda _o: cel, raising=False)
-    st._sprawdz_fokus_w(okno, cel)                                  # fokus w polu: bez błędu
+    js(st, nr, "document.querySelector('[name=email]').focus()")
+    with pytest.raises(sterownik_cdp.BladSterownika) as e:
+        st._sprawdz_fokus_w(okno, cel)
+    assert e.value.kod == "fokus_zmieniony" and "fokus ma pole tekstu „E-mail”" in e.value.tekst
+    js(st, nr, "document.activeElement.blur()")
+    with pytest.raises(sterownik_cdp.BladSterownika) as e:
+        st._sprawdz_fokus_w(okno, cel)
+    assert e.value.kod == "fokus_zmieniony" and "żadne pole nie ma fokusu" in e.value.tekst
+    target_id = okno.target_id
+    st.b.wyslij("Target.closeTarget", {"targetId": target_id}, czas=5)
+    for _ in range(40):
+        if st.okno(nr) is None:
+            break
+        time.sleep(0.05)
+    with pytest.raises(sterownik_cdp.BladSterownika) as e:
+        st._sprawdz_fokus_w(okno, cel)
+    assert e.value.kod == "fokus_zmieniony" and "nie udało się odczytać, które pole ma fokus" in e.value.tekst
+    nr2 = otworz(st, "https://sklep.jarvo.test/formularz.html")
+    _, el2 = migawka(st, nr2)
+    okno2 = st.okno(nr2)
+    cel2 = st.cel_z_tokenu(el2["Hasło do konta"]["element_token"])
+    js(st, nr2, "document.querySelector('[name=haslo]').focus()")
+    st._sprawdz_fokus_w(okno2, cel2)                                # fokus w polu: bez błędu
 
 
 def test_karta_gdy_pola_zjezdzaja_miedzy_dojazdem_a_wcisnieciem(przegl, wejscie, monkeypatch, tmp_path):
@@ -633,31 +652,34 @@ def test_karta_gdy_pola_zjezdzaja_miedzy_dojazdem_a_wcisnieciem(przegl, wejscie,
         assert not w["isError"] and "końcówka 4242" in calosc, calosc
 
 
-def test_fokus_po_kliknieciu_drugi_dojazd_tylko_gdy_pole_sie_przesunelo(monkeypatch):
+def test_fokus_po_kliknieciu_drugi_dojazd_tylko_gdy_pole_sie_przesunelo(przegl):
     """Pole, które zjechało między ostatnim sprawdzeniem środka a wciśnięciem (pod obciążeniem to okno się wydłuża),
     dostaje jeden nowy dojazd i kliknięcie; gdy pole stoi w miejscu, a fokus jest gdzie indziej, tekst nie idzie
     (`fokus_zmieniony`) i drugiego kliknięcia nie ma."""
-    st = object.__new__(sterownik_cdp.Sterownik)
-    st._wpisane_hasla = set()
-    okno = type("Okno", (), {"dialog": None})()
-    cel, inne = ("s", 5, "ramka"), ("s", 9, None)
-    klikniecia, fokus = [], [None]
-    monkeypatch.setattr(st, "_element_fokusu", lambda _o: fokus[0], raising=False)
-    monkeypatch.setattr(st, "_zawiera", lambda _o, a, b: a == b, raising=False)
-    monkeypatch.setattr(st, "opis_wezla", lambda _o, *_w: {"rola": "pole tekstu", "napis": "E-mail"}, raising=False)
-    monkeypatch.setattr(st, "_srodek", lambda _o, *_c: (100.0, 240.0), raising=False)
-    monkeypatch.setattr(st, "_dojedz", lambda _o, _c, x, y: (x, y), raising=False)
-
-    def mysz(_o, x, y, cel=None):
-        klikniecia.append((x, y))
-        fokus[0] = cel                                              # drugie kliknięcie trafia w pole
-    monkeypatch.setattr(st, "_mysz", mysz, raising=False)
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/sklep.html")
+    js(st, nr, """(() => {
+        document.body.innerHTML = '<label>Pole <input name="pole" style="position:fixed;left:50px;top:220px;' +
+            'width:100px;height:40px;margin:0;padding:0;border:0;box-sizing:border-box"></label>' +
+            '<label>Inny <input name="inny" style="position:fixed;left:10px;top:10px"></label>';
+        window.__klik = [];
+        document.addEventListener('mousedown', e => {
+            window.__klik.push([e.clientX, e.clientY]);
+            if (e.target && e.target.name === 'pole') e.target.focus();
+        }, true);
+        document.querySelector('[name=inny]').focus();
+        return true; })()""")
+    _, el = migawka(st, nr)
+    okno = st.okno(nr)
+    cel = st.cel_z_tokenu(el["Pole"]["element_token"])
+    assert cel is not None
     st._fokus_po_kliknieciu(okno, cel, 100.0, 200.0)                # pole zjechało o 40 px: nowy dojazd i kliknięcie
+    klikniecia = [(float(x), float(y)) for x, y in js(st, nr, "window.__klik")]
     assert klikniecia == [(100.0, 240.0)]
-    klikniecia.clear()
-    fokus[0] = inne
+    js(st, nr, "window.__klik = []; document.querySelector('[name=inny]').focus(); true")
     with pytest.raises(sterownik_cdp.BladSterownika) as e:          # pole na miejscu, fokus zabrany: bez drugiego kliknięcia
         st._fokus_po_kliknieciu(okno, cel, 100.0, 240.0)
+    klikniecia = [(float(x), float(y)) for x, y in js(st, nr, "window.__klik")]
     assert e.value.kod == "fokus_zmieniony" and klikniecia == []
 
 
@@ -764,11 +786,14 @@ def wejscie(przegl, tmp_path):
 class Mcp:
     """Agent na kanale `cua` (para gniazd): wiadomości MCP przez SesjaNatywna (zasady, dziennik) do sterownika."""
 
-    def __init__(self, wej, grupa: dict | None = None):
+    def __init__(self, wej, grupa: dict | None = None, karta: tuple[str, str] | None = None):
         self.a, b = socket.socketpair()
         self.a.settimeout(150)
         sesja = wejscie_natywne.SesjaNatywna(b, wej)
         wej.sesje.add(sesja)
+        if karta:
+            sesja._od_agenta(json.dumps({"jsonrpc": "2.0", "method": wejscie_natywne.wejscie.KARTA,
+                                         "params": {"karta": karta[0], "tablica": karta[1]}}).encode())
         if grupa:                                    # powiadomienie bramki: grupa ekranu, karta, rozmowa
             sesja._od_agenta(json.dumps({"jsonrpc": "2.0", "method": wejscie_natywne.wejscie.GRUPA,
                                          "params": grupa}).encode())
@@ -1133,13 +1158,7 @@ def test_paragon_przejscia_w_skrypcie_czeka_na_nowa_tresc(przegl, monkeypatch):
     później: paragon pokazał nowy adres ze starą stroną 404 i agent krążył navigate → klik → navigate. Paragon
     czeka na żądania zaczęte przez działanie, więc ma już nową treść."""
     st, _, _ = przegl
-    zwykly = st._plik_testowy
-
-    def wolny(url):
-        if url.endswith("/dane.json"):
-            time.sleep(1.5)                          # odpowiedź serwera aplikacji po chwili
-        return zwykly(url)
-    monkeypatch.setattr(st, "_plik_testowy", wolny)
+    st.opoznienie_pliku_testowego("/dane.json", 1.5)             # odpowiedź serwera aplikacji po chwili
     nr = otworz(st, "https://sklep.jarvo.test/spa.html")
     _, el = migawka(st, nr)
     w = st.wywolaj("click", {"pid": st.pid, "window_id": nr, "element_token": el["Menu konta"]["element_token"]}, {})
@@ -1565,7 +1584,7 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
                                             encoding="utf-8")
     monkeypatch.setattr(st, "sejf_kart", tmp_path)
     nr = otworz(st, "https://sklep.jarvo.test/checkout.html")
-    k = Mcp(wejscie)
+    k = Mcp(wejscie, karta=("t_test", "default"))
     try:
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
         assert w["structuredContent"]["decision"] == "czlowiek", w
@@ -1574,7 +1593,6 @@ def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(p
         # zgoda kliknięta przez właściciela w panelu, ale na inny sklep: karta dalej zostaje w sejfie
         wejscie.kanban = tmp_path / "dane"
         inna = zgoda_karty.zapisz_zgode_platnosci(wejscie.kanban, "14,76 USD", "inny-sklep.example", zrodlo="w_1:m_1")
-        k.sesja.ctx.karta = ("t_test", "default")
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"fill_card": {"card": "testowa"}}]})
         assert w["structuredContent"]["decision"] == "czlowiek", w
         assert "płatność w inny-sklep.example, a ta strona to jarvo.test" in json.dumps(w, ensure_ascii=False), w
@@ -1736,7 +1754,6 @@ def test_gmail_przed_wpisaniem_karty(przegl, wejscie, monkeypatch, tmp_path):
                                                 "cvc": "123", "imie": ""}), encoding="utf-8")
     (tmp_path / "gmail-3ds.json").write_text('{"test":"test@example.org"}', encoding="utf-8")
     monkeypatch.setattr(st, "sejf_kart", sejf)
-    monkeypatch.setattr(sterownik_cdp, "GMAIL", "https://poczta.jarvo.test/")
     (tmp_path / "mail").mkdir()
     strona = tmp_path / "mail/index.html"
     strona.write_text('<title>Inbox - test@example.org - Gmail</title><div role="main">Inbox</div>', encoding="utf-8")
@@ -1794,9 +1811,7 @@ def test_autoryzacja_jedna_runda_bez_starej_wiadomosci(przegl, wejscie, monkeypa
         location.href='/platnosc_3ds.html'}; true""")
     wejscie.kanban = tmp_path
     zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test", zrodlo="w:p")
-    poczta = otworz(st, "https://poczta.jarvo.test/checkout.html#inbox")
-    monkeypatch.setattr(sterownik_cdp, "GMAIL", "https://poczta.jarvo.test/")
-    monkeypatch.setattr(wt, "_GMAIL", "https://poczta.jarvo.test/")
+    poczta = otworz(st, "https://mail.google.com/mail/?authuser=test%40example.org#inbox")
     k = Mcp(wejscie)
     try:
         for nr in (sklep, poczta):
@@ -2137,7 +2152,7 @@ def test_fill_password_zrzut_ekranu_zamazuje_ujawnione_pole(przegl, wejscie, mon
     import base64
     import struct
     import zlib
-    from komputer import sterownik_cdp as sc
+    from porownanie_komputera import cdp as sc
 
     def _piksele(png: bytes) -> tuple[int, int, list[list[tuple[int, ...]]]]:
         i, idat, ihdr = 8, [], b""
@@ -2197,8 +2212,9 @@ def test_fill_password_zrzut_ekranu_zamazuje_ujawnione_pole(przegl, wejscie, mon
         obr_desk = next(c for c in desk["content"] if c.get("type") == "image")
         _, _, px_d = _piksele(base64.b64decode(obr_desk["data"]))
         assert px_d[cy][cx] == oczek
-        # 4. Gdy prostokąta nie da się ustalić: brak obrazu i jedno zdanie powodu
-        monkeypatch.setattr(st, "_pola_z_jawnym_haslem", lambda _o: ([], True))
+        # 4. Gdy prostokąta nie da się ustalić: pole z jawnym hasłem ma zerowy prostokąt (transform: scale(0))
+        js(st, nr, "document.forms[0].haslo.style.transform='scale(0)';"
+                   "document.forms[0].powtorz.style.transform='scale(0)'; true")
         bez_obr = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": True})
         assert not any(c.get("type") == "image" for c in bez_obr["content"])
         assert bez_obr["structuredContent"].get("screenshot_error") == sc.POWOD_ZRZUTU_HASLA
