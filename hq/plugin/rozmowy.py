@@ -1,6 +1,6 @@
 """Magazyn rozmów aplikacji Jarvo: re-eksport z modułu natywnego jarvo_rdzen.hq_rozmowy.
 
-Logika: rust/jarvo-rdzen/src/hq_rozmowy.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_rozmowy.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_rozmowy.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_rozmowy.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

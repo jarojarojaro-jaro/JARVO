@@ -1,5 +1,5 @@
 """ManimGX w Jarvie natywnie: program `manimgx` z instalacją przy pierwszym użyciu (docs/NATYWNIE.md M04, etap E11):
-re-eksport z modułu natywnego jarvo_rdzen.manimgx. Logika: rust/jarvo-rdzen/src/manimgx.rs, wiązanie z Pythonem:
+re-eksport z modułu natywnego jarvo_rdzen.manimgx. Logika: rust/jarvo-narzedzia/src/manimgx.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/manimgx.rs, budowa modułu: rust/README.md.
 
 Ten plik jest też wkładany jako __main__.py do programu w bin-floty, uruchamianego z `-I -S` (bez katalogu skryptu

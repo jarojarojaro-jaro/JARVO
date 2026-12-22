@@ -1,5 +1,5 @@
 """Oś rozmowy z pliku sesji omp (`*.jsonl`, wersja 3), tylko odczyt: re-eksport z modułu natywnego jarvo_rdzen.
-Logika: rust/jarvo-rdzen/src/hq_czytnik_omp.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_czytnik_omp.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_czytnik_omp.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_czytnik_omp.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

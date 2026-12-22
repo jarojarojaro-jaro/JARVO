@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.jarvo_rdzen.infra_node_floty`: narzędzia npm floty natywnie (jarvo-rdzen `infra_node_floty`).
+//! Wiązanie `jarvo.jarvo_rdzen.infra_node_floty`: narzędzia npm floty natywnie (jarvo-narzedzia `infra_node_floty`).
 
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
-use jarvo_rdzen::infra_node_floty as rdzen;
-use jarvo_rdzen::system;
+use jarvo_fundament::system;
+use jarvo_narzedzia::infra_node_floty as rdzen;
 use pyo3::exceptions::{PyOSError, PyRuntimeError, PySystemExit};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyModule, PyTuple};
@@ -12,8 +12,8 @@ use pyo3::types::{PyBool, PyDict, PyModule, PyTuple};
 use crate::wspolne::{BladWywolania, prawdziwa_sciezka, py_wynik, sciezka_py, sciezka_z, z_json};
 
 pub const OPIS: &str = "Narzędzia npm floty natywnie (docs/NATYWNIE.md P02, M02, I32): infra/node → \
-                        `<program>/node-floty/<skrót locka>`; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/infra_node_floty.rs).";
+                        `<program>/node-floty/<skrót locka>`; logika w jarvo-narzedzia \
+                        (rust/jarvo-narzedzia/src/infra_node_floty.rs).";
 
 pyo3::create_exception!(
     jarvo.jarvo_rdzen.infra_node_floty,

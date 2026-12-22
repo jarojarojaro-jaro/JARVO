@@ -53,7 +53,10 @@ def test_brief_z_20_11_bez_myslnikow():
     ("Numer karty. Karta przedpłacona.", "Numer karty. Karta przedpłacona."),
     ("Rozdane: 3 karty w toku, w kartach są dowody.", "Rozdane: 3 zadania w toku, w zadaniach są dowody."),
     ("Jak w karcie Łowcy.", "Jak w zadaniu Łowcy."),
+    ("Nową kartę 5713 mam, karta 0451 odpada.", "Nową kartę 5713 mam, karta 0451 odpada."),
     ("Karta graficzna Intela koduje, płacę kartą kredytową.", "Karta graficzna Intela koduje, płacę kartą kredytową."),
+    ("Do środka karty: lecisz w wielką kartę graficzną. Karta t9e43 jest w toku.",
+     "Do środka karty: lecisz w wielką kartę graficzną. Zadanie t9e43 jest w toku."),
     ("Plik `karta.md` i https://x.pl/karta zostają.", "Plik `karta.md` i https://x.pl/karta zostają."),
     # 19.12: odpowiedzi o zakupie z „zadaniem” zamiast karty płatniczej
     ("Karta SolCard jest wpisana. Nie ponawiam tej samej karty, bo dwie próby mają wynik nieznany.",

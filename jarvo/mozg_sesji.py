@@ -1,5 +1,5 @@
 """Mózg sesji omp: ten sam obieg wiedzy co u Jarva (docs/WIEDZA.md), podłączony do skrzynki sesji (jarvo/sesje_omp.py).
-Re-eksport z modułu natywnego jarvo_rdzen; logika i opis pól: rust/jarvo-rdzen/src/mozg_sesji.rs, wiązanie z
+Re-eksport z modułu natywnego jarvo_rdzen; logika i opis pól: rust/jarvo-logika-wiedzy/src/mozg_sesji.rs, wiązanie z
 Pythonem: rust/jarvo-py/src/mozg_sesji.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.mozg_sesji import (URL, BEZ_ANALIZY, BLOKADA, CZEKA, CZEKAJACE, DZIENNIK, DZIENNIK_MAX_B,  # noqa: F401

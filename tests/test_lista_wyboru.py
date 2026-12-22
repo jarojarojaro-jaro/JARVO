@@ -5,9 +5,7 @@ Bez sieci: atrapa HTTP."""
 
 from __future__ import annotations
 
-import io
 import json
-import urllib.error
 
 import pytest
 
@@ -27,11 +25,19 @@ def plik(tmp_path):
 
 
 @pytest.fixture
-def linki_ok(monkeypatch):
-    """Każdy link odpowiada 200 ze stroną „100% bawełna”, chyba że test wpisze inny stan do słownika."""
-    stany: dict[str, tuple[str, str, str]] = {}
-    monkeypatch.setattr(L, "status_linku", lambda url, timeout=L.TIMEOUT: stany.get(url, ("ok", "HTTP 200", STRONA)))
-    return stany
+def link(lokalne_http):
+    """Sklep testowy: URL jest stały, odpowiedź może się zmienić między sprawdzeniami."""
+    adres, odpowiedzi, _ = lokalne_http
+
+    def produkt(sklep, i, kod=None, tresc=STRONA):
+        sciezka = f"/{''.join(c for c in sklep.lower() if c.isalnum())}/p/{i}"
+        if kod is not None:
+            odpowiedzi[sciezka] = kod, tresc
+        else:
+            odpowiedzi.setdefault(sciezka, (200, STRONA))
+        return adres + sciezka
+
+    return produkt
 
 
 def cli(plik, *argv, capsys=None):
@@ -47,10 +53,6 @@ def start(plik, capsys, *extra, zrodla="Zalando,Zalando Lounge,inne", ile="16-20
     return out
 
 
-def link(sklep, i):
-    return f"https://{''.join(c for c in sklep.lower() if c.isalnum())}.example/p/{i}"
-
-
 def dodaj(plik, capsys, kategoria, sklep, model, url, kolor="", widziane=False, sklad="100% bawełna"):
     argv = ["dodaj", "--kategoria", kategoria, "--sklep", sklep, "--model", model, "--link", url, "--cena", "59,90 zł",
             "--sklad", sklad, "--rozmiar", "L"]
@@ -59,7 +61,7 @@ def dodaj(plik, capsys, kategoria, sklep, model, url, kolor="", widziane=False, 
     return cli(plik, *argv, capsys=capsys)
 
 
-def pelna_lista(plik, capsys, ile=16, sklepy=SKLEPY):
+def pelna_lista(plik, capsys, link, ile=16, sklepy=SKLEPY):
     kat = KATEGORIE.split(",")
     for i in range(ile):
         sklep = sklepy[i % len(sklepy)]
@@ -133,12 +135,12 @@ def test_sklad_procenty_w_obu_kierunkach():
     assert L.sklad_procenty(L.tekst_strony(strona)) == {"bawelna": {60.0}, "poliester": {40.0}}
 
 
-def test_sprawdz_wylapuje_liste_z_jednego_sklepu(plik, capsys, linki_ok):
+def test_sprawdz_wylapuje_liste_z_jednego_sklepu(plik, capsys, link):
     """Lista z jednego sklepu bez spodni i bez Zalando: braki w tabeli, wynik zablokowany."""
     start(plik, capsys)
     for i in range(17):
         assert dodaj(plik, capsys, ["longsleeve", "koszulka", "bluza"][i % 3], "Sinsay", f"Model {i}",
-                     f"https://sinsay.example/p/{i}")[0] == 0
+                     link("Sinsay", i))[0] == 0
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1 and "NIE PRZESZŁA" in out
     assert "| Każda kategoria z zamówienia | BRAK |" in out and "brak: spodenki, spodnie" in out
@@ -150,10 +152,10 @@ def test_sprawdz_wylapuje_liste_z_jednego_sklepu(plik, capsys, linki_ok):
     assert kod == 1 and "sprawdz" in err
 
 
-def test_cztery_sklepy_lpp_to_jedna_grupa(plik, capsys, linki_ok):
+def test_cztery_sklepy_lpp_to_jedna_grupa(plik, capsys, link):
     """19:45: lista przeszła z House, Reserved, Cropp i Sinsay, a to jedna grupa (LPP)."""
     start(plik, capsys, zrodla="Reserved,House,Cropp,Sinsay", ile="12")
-    pelna_lista(plik, capsys, 12, sklepy=["Reserved", "House", "Cropp", "Sinsay"])
+    pelna_lista(plik, capsys, link, 12, sklepy=["Reserved", "House", "Cropp", "Sinsay"])
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1
     assert "| Różne sklepy (grupa to jeden): co najmniej 4 | BRAK | 1: LPP (Reserved, House, Cropp, Sinsay) 12 |" in out
@@ -163,9 +165,9 @@ def test_cztery_sklepy_lpp_to_jedna_grupa(plik, capsys, linki_ok):
     assert L.grupa("Zalando") == "zalando"
 
 
-def test_sprawdz_przechodzi_i_wynik_ma_stempel(plik, capsys, linki_ok):
+def test_sprawdz_przechodzi_i_wynik_ma_stempel(plik, capsys, link):
     start(plik, capsys)
-    pelna_lista(plik, capsys, 16)
+    pelna_lista(plik, capsys, link, 16)
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 0, out
     assert "PRZESZŁA" in out and "BRAK" not in out
@@ -184,21 +186,21 @@ def test_sprawdz_przechodzi_i_wynik_ma_stempel(plik, capsys, linki_ok):
     assert cli(plik, "wynik", capsys=capsys)[0] == 1
 
 
-def test_za_duzo_pozycji_i_za_malo(plik, capsys, linki_ok):
+def test_za_duzo_pozycji_i_za_malo(plik, capsys, link):
     start(plik, capsys)
-    pelna_lista(plik, capsys, 15)
+    pelna_lista(plik, capsys, link, 15)
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1 and "| Różne modele: 16-20 | BRAK | 15 (brakuje 1) |" in out
-    pelna_lista(plik, capsys, 21)          # pierwsze 15 to te same modele: dochodzi 6
+    pelna_lista(plik, capsys, link, 21)          # pierwsze 15 to te same modele: dochodzi 6
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1 and "21 (o 1 za dużo)" in out
 
 
-def test_martwy_link_i_sklep_blokujacy_skrypty(plik, capsys, linki_ok):
+def test_martwy_link_i_sklep_blokujacy_skrypty(plik, capsys, link):
     start(plik, capsys)
-    pelna_lista(plik, capsys, 16)
-    linki_ok[link("Reserved", 2)] = ("martwy", "HTTP 404", "")
-    linki_ok[link("Zalando", 0)] = ("blokuje", "HTTP 403 (sklep blokuje skrypty)", "")
+    pelna_lista(plik, capsys, link, 16)
+    link("Reserved", 2, 404, "")
+    link("Zalando", 0, 403, "")
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1
     assert "nie działa: #3" in out and "brak `--widziane`: #1" in out
@@ -206,16 +208,16 @@ def test_martwy_link_i_sklep_blokujacy_skrypty(plik, capsys, linki_ok):
     assert "niepotwierdzony: #1, #3" in out
     # pozycja oglądana w przeglądarce przechodzi mimo 403 (link i skład z karty produktu); martwy link trzeba wymienić
     assert dodaj(plik, capsys, "longsleeve", "Zalando", "Model basic 0", link("Zalando", 0), widziane=True)[0] == 0
-    linki_ok[link("Reserved", 2)] = ("ok", "HTTP 200", STRONA)
+    link("Reserved", 2, 200)
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 0 and "(1 sprawdzone w przeglądarce)" in out and "15 potwierdzone na stronie, 1 z przeglądarki" in out
 
 
-def test_sklad_niezgodny_ze_strona(plik, capsys, linki_ok):
+def test_sklad_niezgodny_ze_strona(plik, capsys, link):
     """19:45: „100% bawełna” wpisane na ślepo, a na stronie produktu dużo poliestru."""
     start(plik, capsys)
-    pelna_lista(plik, capsys, 16)
-    linki_ok[link("Zara", 3)] = ("ok", "HTTP 200", "<p>Skład</p><p>60% bawełna, 40% poliester</p>")
+    pelna_lista(plik, capsys, link, 16)
+    link("Zara", 3, 200, "<p>Skład</p><p>60% bawełna, 40% poliester</p>")
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1 and "skład nie zgadza się ze stroną: #4" in out
     assert "a strona pokazuje 60% bawelna, 40% poliester" in out
@@ -224,17 +226,17 @@ def test_sklad_niezgodny_ze_strona(plik, capsys, linki_ok):
     assert cli(plik, "sprawdz", capsys=capsys)[0] == 1
 
 
-def test_sklad_bez_strony_tylko_z_widziane(plik, capsys, linki_ok):
+def test_sklad_bez_strony_tylko_z_widziane(plik, capsys, link):
     start(plik, capsys)
-    pelna_lista(plik, capsys, 16)
-    linki_ok[link("H&M", 4)] = ("ok", "HTTP 200", "<div id='app'></div><script src='app.js'></script>")
+    pelna_lista(plik, capsys, link, 16)
+    link("H&M", 4, 200, "<div id='app'></div><script src='app.js'></script>")
     kod, out, _ = cli(plik, "sprawdz", capsys=capsys)
     assert kod == 1 and "niepotwierdzony: #5" in out and "składu nie ma w kodzie strony" in out
     assert dodaj(plik, capsys, "spodenki", "H&M", "Model basic 4", link("H&M", 4), widziane=True)[0] == 0
     assert cli(plik, "sprawdz", capsys=capsys)[0] == 0
 
 
-def test_pomin_zrodlo_tylko_z_prawdziwym_powodem(plik, capsys, linki_ok):
+def test_pomin_zrodlo_tylko_z_prawdziwym_powodem(plik, capsys, link):
     """„Zajęłoby dziesiątki kroków” (29.11) nie jest powodem pominięcia źródła."""
     start(plik, capsys)
     kod, _, err = cli(plik, "pomin", "--zrodlo", "Zalando", "--powod", "zajęłoby dziesiątki kroków w przeglądarce",
@@ -245,7 +247,7 @@ def test_pomin_zrodlo_tylko_z_prawdziwym_powodem(plik, capsys, linki_ok):
     kod, out, _ = cli(plik, "pomin", "--zrodlo", "zalando lounge", "--powod", "wymaga zaproszenia, konta nie ma",
                       capsys=capsys)
     assert kod == 0 and "Zalando Lounge" in out
-    pelna_lista(plik, capsys, 16, sklepy=[s for s in SKLEPY if s != "Zalando Lounge"])
+    pelna_lista(plik, capsys, link, 16, sklepy=[s for s in SKLEPY if s != "Zalando Lounge"])
     assert cli(plik, "sprawdz", capsys=capsys)[0] == 0
     kod, out, _ = cli(plik, "wynik", capsys=capsys)
     assert kod == 0 and "Pominięte źródła: Zalando Lounge: wymaga zaproszenia, konta nie ma." in out
@@ -274,46 +276,19 @@ def test_start_podloga_sklepow_i_material(plik, capsys):
     assert kod == 0 and json.loads(plik.read_text(encoding="utf-8"))["material"] is None
 
 
-class _Odp(io.BytesIO):
-    def __init__(self, status, url, tresc=b""):
-        super().__init__(tresc)
-        self.status, self._url = status, url
-
-    def geturl(self):
-        return self._url
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *exc):
-        return False
-
-
-def test_status_linku_jak_przegladarka(monkeypatch):
-    """GET z nagłówkami przeglądarki i treścią strony; 403 to sklep blokujący skrypty, 404 i przekierowanie na stronę
-    główną to brak produktu, brak odpowiedzi to martwy link."""
-    zapytania = []
-
-    def urlopen(req, timeout):
-        zapytania.append((req.full_url, req.get_header("User-agent"), timeout))
-        url = req.full_url
-        if url.endswith("/403"):
-            raise urllib.error.HTTPError(url, 403, "Forbidden", {}, None)
-        if url.endswith("/404"):
-            raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
-        if url.endswith("/znikl"):
-            return _Odp(200, "https://sklep.example/")
-        if url.endswith("/cisza"):
-            raise urllib.error.URLError(TimeoutError("timed out"))
-        return _Odp(200, url, "<li>95% bawełna, 5% elastan</li>".encode())
-
-    monkeypatch.setattr(L.urllib.request, "urlopen", urlopen)
-    assert L.status_linku("https://sklep.example/p/1") == ("ok", "HTTP 200", "<li>95% bawełna, 5% elastan</li>")
-    assert L.status_linku("https://sklep.example/p/403")[0] == "blokuje"
-    assert L.status_linku("https://sklep.example/p/404")[:2] == ("martwy", "HTTP 404")
-    assert L.status_linku("https://sklep.example/p/znikl")[0] == "martwy"
-    assert L.status_linku("https://sklep.example/p/cisza")[:2] == ("martwy", "nie odpowiada (TimeoutError)")
-    assert all("Chrome/" in ua and t == L.TIMEOUT for _, ua, t in zapytania)
+def test_status_linku_jak_przegladarka(lokalne_http):
+    """Nagłówki, treść, blokada sklepu, brak produktu, przekierowanie i limit odpowiedzi."""
+    adres, odpowiedzi, zapytania = lokalne_http
+    tresc = "<li>95% bawełna, 5% elastan</li>"
+    odpowiedzi.update({"/p/1": (200, tresc), "/p/403": (403, ""), "/p/404": (404, ""),
+                       "/p/znikl": (302, "/"), "/": (200, "Sklep"), "/p/cisza": None})
+    assert L.status_linku(adres + "/p/1") == ("ok", "HTTP 200", tresc)
+    assert L.status_linku(adres + "/p/403")[0] == "blokuje"
+    assert L.status_linku(adres + "/p/404")[:2] == ("martwy", "HTTP 404")
+    assert L.status_linku(adres + "/p/znikl")[0] == "martwy"
+    assert L.status_linku(adres + "/p/cisza", timeout=0.25)[:2] == ("martwy", "nie odpowiada (TimeoutError)")
+    assert [p for p, _ in zapytania] == ["/p/1", "/p/403", "/p/404", "/p/znikl", "/", "/p/cisza"]
+    assert all("Chrome/" in ua for _, ua in zapytania)
 
 
 def test_linia_na_duze_rozmiary_odrzucona_gdy_zamowienie_jej_nie_chce(plik, capsys):

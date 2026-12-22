@@ -4,65 +4,35 @@ strażnik zamyka segment przy odmowie, pauzie i ciszy, film tylko z udanych. Bez
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
 
+import atrapy
 from conftest import load_script
 
 N = load_script("profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py")
 
 
-class Zegar:
-    def __init__(self, t: float = 1_000_000.0):
-        self.t = t
-        self.przy_spaniu = []              # funkcje wołane przy każdym _spij (np. dopisanie wpisu do dziennika)
-
-    def teraz(self) -> float:
-        return self.t
-
-    def spij(self, s: float) -> None:
-        self.t += s
-        for f in list(self.przy_spaniu):
-            f()
-
-
-class AtrapaFfmpeg:
-    def __init__(self, argv, plik: Path | None = None):
-        self.argv = argv
-        self.pid = 4242
-        self.kod = None
-        self.wejscie = b""
-        if plik is not None:
-            plik.write_bytes(b"\x1a\x45\xdf\xa3 nagranie")
-        atrapa = self
-
-        class Stdin:
-            def write(self, b):
-                atrapa.wejscie += b
-
-            def flush(self):
-                pass
-
-            def close(self):
-                if b"q" in atrapa.wejscie:
-                    atrapa.kod = 0
-
-        self.stdin = Stdin()
-
-    def poll(self):
-        return self.kod
-
-    def wait(self, _t=None):
-        return self.kod
-
-    def kill(self):
-        self.kod = -9
-
-
 @pytest.fixture
 def otoczenie(tmp_path, monkeypatch):
-    """Instalacja Jarva w tmp: Komputer z oknem na DISPLAY :7, ffmpeg „w PATH”, strażnik nieuruchamiany."""
+    """Prawdziwy strażnik, proces testowy w izolowanym PATH, bez dostępu do pulpitu."""
+    ffmpeg = atrapy.program(tmp_path, "ffmpeg", '''import json, sys
+from pathlib import Path
+cel = Path(sys.argv[-1])
+cel.with_suffix(".argv").write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+cel.write_bytes(b"segment")
+if cel.suffix == ".mkv":
+    cel.with_suffix(".stdin").write_bytes(sys.stdin.buffer.read(1))
+''')
+    if os.name != "nt":
+        (tmp_path / "nice").symlink_to(shutil.which("nice"))
+    monkeypatch.setenv("PATH", str(tmp_path))
     root = tmp_path / "root"
     dane = root / "dane" / "jarvo"
     (dane / "komputer").mkdir(parents=True)
@@ -71,17 +41,11 @@ def otoczenie(tmp_path, monkeypatch):
         {"wlaczony": True, "okno": True, "ekran": {"DISPLAY": ":7", "XAUTHORITY": "/tmp/xauth"}}), encoding="utf-8")
     monkeypatch.setenv("JARVO_ROOT", str(root))
     monkeypatch.setenv("JARVO_DATA_DIR", str(dane))
-    monkeypatch.setattr(N, "WINDOWS", False)
-    monkeypatch.setattr(N, "MACOS", False)
-    monkeypatch.setattr(N, "_program", lambda nazwa: f"/opt/bin/{nazwa}")
-    zegar = Zegar()
-    monkeypatch.setattr(N, "_teraz", zegar.teraz)
-    monkeypatch.setattr(N, "_spij", zegar.spij)
-    straze = []
-    monkeypatch.setattr(N, "_odpal_straz", lambda k, nr: straze.append(nr))
     k = tmp_path / "nagranie"
-    return {"k": k, "zegar": zegar, "straze": straze, "dziennik": dane / "komputer" / "dziennik.jsonl",
-            "pauza": dane / "komputer" / "pauza", "root": root}
+    yield {"k": k, "ffmpeg": ffmpeg, "dziennik": dane / "komputer" / "dziennik.jsonl",
+           "pauza": dane / "komputer" / "pauza", "root": root}
+    if any(s["status"] == "nagrywa" for s in N.wczytaj(k)["segmenty"]):
+        N.stop(k, nieudany=True)
 
 
 def _wpis(dziennik: Path, **w) -> None:
@@ -89,17 +53,26 @@ def _wpis(dziennik: Path, **w) -> None:
         f.write(json.dumps({"t": "2026-11-17T10:00:00+00:00", "sesja": 2, **w}) + "\n")
 
 
-def _pilnuj(o, monkeypatch, nr: int = 1) -> tuple[dict, AtrapaFfmpeg]:
-    ff = {}
+def _start(o, opis):
+    wynik = subprocess.run([sys.executable, N.__file__, "start", opis, "--katalog", str(o["k"])],
+                           capture_output=True, check=True, timeout=30)
+    w = json.loads(wynik.stdout)
+    plik = o["k"] / f"seg-{w['segment']:02d}.mkv"
+    koniec = time.monotonic() + 8
+    while not plik.exists():
+        if time.monotonic() > koniec:
+            pytest.fail(f"strażnik nie uruchomił procesu: {N.wczytaj(o['k'])}")
+        time.sleep(0.02)
+    return w
 
-    def uruchom(argv, env, log):
-        ff["p"] = AtrapaFfmpeg(argv, o["k"] / f"seg-{nr:02d}.mkv")
-        ff["env"] = env
-        return ff["p"]
 
-    monkeypatch.setattr(N, "_uruchom_ffmpeg", uruchom)
-    s = N.pilnuj(o["k"], nr)
-    return s, ff["p"]
+def _aktywny(o, wiek=0):
+    s = {"nr": 1, "opis": "Krok", "plik": "seg-01.mkv", "status": "nagrywa",
+         "dziennik": str(o["dziennik"]), "pauza": str(o["pauza"]), "dziennik_od": 0,
+         "ffmpeg": [str(o["ffmpeg"]), str(o["k"] / "seg-01.mkv")], "env": {},
+         "start_ts": time.time() - wiek}
+    N.zapisz(o["k"], {"segmenty": [s]})
+    return s
 
 
 # ------------------------------------------------------------------ segment: twardy limit i ekran Komputera
@@ -107,16 +80,22 @@ def _pilnuj(o, monkeypatch, nr: int = 1) -> tuple[dict, AtrapaFfmpeg]:
 def test_segment_ma_twardy_limit_ffmpeg(otoczenie):
     o = otoczenie
     _wpis(o["dziennik"], narzedzie="click", decyzja="tak")      # stary wpis sprzed startu: nie liczy się
-    w = N.start(o["k"], "Logowanie: formularz")
-    assert w["ok"] and w["segment"] == 1 and w["maks_s"] == N.MAKS_SEGMENT == 75 and o["straze"] == [1]
+    w = _start(o, "Logowanie: formularz")
+    assert w["ok"] and w["segment"] == 1 and w["maks_s"] == N.MAKS_SEGMENT == 75
     seg = N.wczytaj(o["k"])["segmenty"][0]
     argv = seg["ffmpeg"]
     assert argv[argv.index("-t") + 1] == str(N.MAKS_SEGMENT)
     assert argv.index("-t") > argv.index("-i")                   # limit wyjścia, nie wejścia
-    assert argv[argv.index("-f") + 1] == "x11grab" and argv[argv.index("-i") + 1] == ":7"
     assert argv[argv.index("-threads") + 1] == "2"
-    assert argv[argv.index("/opt/bin/ffmpeg") - 3:argv.index("/opt/bin/ffmpeg")] == ["/opt/bin/nice", "-n", "15"]
-    assert seg["env"] == {"DISPLAY": ":7", "XAUTHORITY": "/tmp/xauth"}
+    if sys.platform == "win32":
+        assert argv[argv.index("-f") + 1] == "gdigrab" and argv[argv.index("-i") + 1] == "desktop"
+    elif sys.platform == "darwin":
+        assert argv[argv.index("-f") + 1] == "avfoundation"
+    else:
+        assert argv[argv.index("-f") + 1] == "x11grab" and argv[argv.index("-i") + 1] == ":7"
+        assert seg["env"] == {"DISPLAY": ":7", "XAUTHORITY": "/tmp/xauth"}
+    if os.name != "nt":
+        assert argv[:4] == [str(o["ffmpeg"].with_name("nice")), "-n", "15", str(o["ffmpeg"])]
     assert seg["status"] == "nagrywa" and seg["dziennik_od"] == o["dziennik"].stat().st_size
 
 
@@ -130,91 +109,73 @@ def test_start_odmawia_bez_okna_komputera_i_przy_pauzie(otoczenie, capsys):
     o["pauza"].write_text("{}", encoding="utf-8")
     with pytest.raises(N.Blad, match="wstrzymany"):
         N.start(o["k"], "krok")
-    assert o["straze"] == []
+    assert not (o["k"] / "straz.log").exists() and not N.wczytaj(o["k"])["segmenty"]
 
 
 # ------------------------------------------------------------------ strażnik
 
-def test_straz_konczy_segment_jako_nieudany_przy_odmowie(otoczenie, monkeypatch):
+def test_straz_konczy_segment_jako_nieudany_przy_odmowie(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Rejestracja: weryfikacja")
-    wpisy = iter([{"narzedzie": "click", "decyzja": "tak", "cel": "Zarejestruj"},
-                  {"narzedzie": "click", "decyzja": "odmowa", "zasada": "weryfikacja_czlowieka"}])
-    o["zegar"].przy_spaniu.append(lambda: (w := next(wpisy, None)) and _wpis(o["dziennik"], **w))
-    s, ff = _pilnuj(o, monkeypatch)
+    _aktywny(o)
+    _wpis(o["dziennik"], narzedzie="click", decyzja="tak", cel="Zarejestruj")
+    _wpis(o["dziennik"], narzedzie="click", decyzja="odmowa", zasada="weryfikacja_czlowieka")
+    s = N.pilnuj(o["k"], 1)
     assert s["status"] == "nieudany" and "odmowa (weryfikacja_czlowieka)" in s["powod"]
     assert s["kroki_komputera"] == 1
-    assert ff.wejscie == b"q"                                    # ffmpeg zamknięty od razu
+    assert (o["k"] / "seg-01.stdin").read_bytes() == b"q"
     assert not (o["k"] / "seg-01.mkv").exists()                  # nagranie pętli nie zostaje
     assert not (o["k"] / "seg-01.straz").exists()
 
 
-def test_straz_konczy_segment_przy_ciszy_bez_krokow(otoczenie, monkeypatch):
+def test_straz_konczy_segment_przy_ciszy_bez_krokow(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Krok na telefonie zamiast w Komputerze")
-    s, ff = _pilnuj(o, monkeypatch)
+    _aktywny(o, N.CISZA)
+    s = N.pilnuj(o["k"], 1)
     assert s["status"] == "nieudany" and "brak kroków" in s["powod"]
-    assert N.CISZA <= s["dlugosc_s"] < N.CISZA + 1 and ff.wejscie == b"q"
+    assert N.CISZA <= s["dlugosc_s"] < N.CISZA + 1
+    assert (o["k"] / "seg-01.stdin").read_bytes() == b"q"
 
 
-def test_straz_cisza_po_krokach_zamyka_udany_bez_ogona(otoczenie, monkeypatch):
+def test_straz_cisza_po_krokach_zamyka_udany_bez_ogona(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Wyszukiwanie")
-    wpisy = iter([None, None, {"narzedzie": "type", "decyzja": "tak"}])
-    o["zegar"].przy_spaniu.append(lambda: (w := next(wpisy, None)) and _wpis(o["dziennik"], **w))
-    s, _ff = _pilnuj(o, monkeypatch)
+    seg = _aktywny(o, N.CISZA + 1.5)
+    (o["k"] / seg["plik"]).write_bytes(b"segment")
+    s = N.zakoncz_segment(o["k"], 1, "ok", f"cisza {N.CISZA} s po ostatnim kroku",
+                          ostatni_krok=seg["start_ts"] + 1.5, kroki=1)
     assert s["status"] == "ok" and s["powod"].startswith("cisza")
     assert s["uzyteczne_s"] == pytest.approx(1.5 + N.ZAPAS_PO_KROKU)
     assert (o["k"] / "seg-01.mkv").exists()
 
 
-def test_straz_pauza_i_ster_odmowa(otoczenie, monkeypatch):
+def test_straz_pauza_i_ster_odmowa(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Krok")
-    _wpis(o["dziennik"], narzedzie="ster", decyzja="odmowa", zasada="klatka_bez_tokenu")   # nie krok agenta
-    o["zegar"].przy_spaniu.append(lambda: o["pauza"].write_text("{}", encoding="utf-8"))
-    s, _ff = _pilnuj(o, monkeypatch)
+    _aktywny(o)
+    _wpis(o["dziennik"], narzedzie="ster", decyzja="odmowa", zasada="klatka_bez_tokenu")
+    o["pauza"].write_text("{}", encoding="utf-8")
+    s = N.pilnuj(o["k"], 1)
     assert s["status"] == "nieudany" and "pauza" in s["powod"]
 
 
-def test_straz_limit_ffmpeg_konczy_udany(otoczenie, monkeypatch):
+def test_straz_limit_ffmpeg_konczy_udany(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Długi krok")
-    ff = {}
-
-    def uruchom(argv, env, log):
-        ff["p"] = AtrapaFfmpeg(argv, o["k"] / "seg-01.mkv")
-        ff["p"].kod = 0                                          # ffmpeg sam skończył po -t
-        return ff["p"]
-
-    monkeypatch.setattr(N, "_uruchom_ffmpeg", uruchom)
+    seg = _aktywny(o)
+    seg["ffmpeg"] = [sys.executable, "-c", "import pathlib, sys; pathlib.Path(sys.argv[1]).write_bytes(b'x')",
+                     str(o["k"] / seg["plik"])]
+    N.zapisz(o["k"], {"segmenty": [seg]})
     s = N.pilnuj(o["k"], 1)
     assert s["status"] == "ok" and s["powod"] == f"limit {N.MAKS_SEGMENT} s"
 
 
 # ------------------------------------------------------------------ start/stop
 
-def _udawany_straz(o, wyniki: dict | None = None):
-    """Przy każdym _spij: segment z plikiem stop zamyka się tak, jak zamknąłby go strażnik."""
-    def krok():
-        for s in N.wczytaj(o["k"])["segmenty"]:
-            stop = o["k"] / f"seg-{s['nr']:02d}.stop"
-            if s["status"] == "nagrywa" and stop.exists():
-                (o["k"] / s["plik"]).write_bytes(b"x")
-                nieudany = json.loads(stop.read_text(encoding="utf-8"))["nieudany"]
-                N.zakoncz_segment(o["k"], s["nr"], "nieudany" if nieudany else "ok",
-                                  "stop --nieudany" if nieudany else "stop")
-    o["zegar"].przy_spaniu.append(krok)
-
-
 def test_nowy_start_zamyka_poprzedni_segment(otoczenie):
     o = otoczenie
-    _udawany_straz(o)
-    N.start(o["k"], "Krok 1")
-    w = N.start(o["k"], "Krok 2")
+    _start(o, "Krok 1")
+    w = _start(o, "Krok 2")
     assert w["segment"] == 2 and w["poprzedni"]["nr"] == 1 and w["poprzedni"]["status"] == "ok"
     seg = N.wczytaj(o["k"])["segmenty"]
-    assert [s["status"] for s in seg] == ["ok", "nagrywa"] and o["straze"] == [1, 2]
+    assert [s["status"] for s in seg] == ["ok", "nagrywa"]
+    assert (o["k"] / "seg-01.stdin").read_bytes() == b"q"
     w = N.stop(o["k"], nieudany=True)
     assert w["nr"] == 2 and w["status"] == "nieudany" and not w["do_filmu"]
     w = N.stop(o["k"], nieudany=False)                           # nic nie nagrywa: ostatni segment bez zmian
@@ -223,7 +184,7 @@ def test_nowy_start_zamyka_poprzedni_segment(otoczenie):
 
 def test_stop_nie_zmienia_segmentu_zamknietego_przez_straznika(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Krok")
+    _aktywny(o)
     N.zakoncz_segment(o["k"], 1, "nieudany", "Komputer: czlowiek (weryfikacja_czlowieka)")
     w = N.stop(o["k"], nieudany=False)
     assert w["status"] == "nieudany" and w["juz_zakonczony"] and not w["do_filmu"]
@@ -231,8 +192,7 @@ def test_stop_nie_zmienia_segmentu_zamknietego_przez_straznika(otoczenie):
 
 def test_martwy_straznik_konczy_segment(otoczenie):
     o = otoczenie
-    N.start(o["k"], "Krok")
-    o["zegar"].t += N.MARTWY + 1
+    _aktywny(o, N.MARTWY + 1)
     st = N.stan_nagrania(o["k"])
     assert st["nagrywa"] is None and st["segmenty"][0]["status"] == "nieudany"
 
@@ -259,19 +219,11 @@ def _segmenty(o, statusy: list[str]) -> None:
     N.zapisz(o["k"], {"segmenty": seg})
 
 
-def test_film_tylko_z_udanych_segmentow(otoczenie, monkeypatch):
+def test_film_tylko_z_udanych_segmentow(otoczenie):
     o = otoczenie
     _segmenty(o, ["ok", "nieudany", "ok"])
-    wywolania = []
-
-    def uruchom(argv):
-        wywolania.append(argv)
-        Path(argv[-1]).write_bytes(b"mp4")
-        return type("W", (), {"returncode": 0, "stderr": b""})()
-
-    monkeypatch.setattr(N, "_uruchom", uruchom)
     w = N.film(o["k"])
-    (argv,) = wywolania
+    argv = json.loads((o["k"] / "film.tmp.argv").read_text(encoding="utf-8"))
     wejscia = [argv[i + 1] for i, a in enumerate(argv) if a == "-i"]
     assert wejscia == [str(o["k"] / "seg-01.mkv"), str(o["k"] / "seg-03.mkv")]
     graf = argv[argv.index("-filter_complex") + 1]
@@ -282,13 +234,13 @@ def test_film_tylko_z_udanych_segmentow(otoczenie, monkeypatch):
     assert [u["nr"] for u in w["ujecia"]] == [1, 3] and [p["nr"] for p in w["pominiete"]] == [2]
 
 
-def test_film_bez_udanych_segmentow_to_blad(otoczenie, monkeypatch, capsys):
+def test_film_bez_udanych_segmentow_to_blad(otoczenie, capsys):
     o = otoczenie
     _segmenty(o, ["nieudany", "nieudany"])
-    monkeypatch.setattr(N, "_uruchom", lambda argv: pytest.fail("ffmpeg bez udanych segmentów"))
     assert N.main(["film", "--katalog", str(o["k"])]) == 1
     assert "brak udanych" in json.loads(capsys.readouterr().out)["blad"]
     assert not (o["k"] / "film.mp4").exists()
+    assert not (o["k"] / "film.tmp.argv").exists()
 
 
 def test_wyczysc_usuwa_robocze_nagrania(otoczenie):

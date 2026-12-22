@@ -1,0 +1,3893 @@
+{
+  "prog": "jarvo",
+  "opis": "Jarvo natywnie: flota agentów na Twoim komputerze. Samo `jarvo` otwiera rozmowę (jarvo chat).",
+  "skroty": true,
+  "wykluczenia": [],
+  "grupy": [
+    {
+      "tytul": "opcje",
+      "akcje": [
+        {
+          "flagi": [
+            "-h",
+            "--help"
+          ],
+          "dest": "help",
+          "nargs": "0",
+          "metavar": null,
+          "wybory": null,
+          "wymagane": false,
+          "pomoc": "pokaż tę pomoc i zakończ",
+          "dzieci": [],
+          "akcja": "_HelpAction",
+          "typ": "str",
+          "domyslna": "==SUPPRESS=="
+        },
+        {
+          "flagi": [
+            "--wersja"
+          ],
+          "dest": "wersja",
+          "nargs": "0",
+          "metavar": null,
+          "wybory": null,
+          "wymagane": false,
+          "pomoc": "wersja kodu Jarva i przypięty Hermes",
+          "dzieci": [],
+          "akcja": "_StoreTrueAction",
+          "typ": "str",
+          "domyslna": false
+        },
+        {
+          "flagi": [
+            "--korzen"
+          ],
+          "dest": "korzen",
+          "nargs": null,
+          "metavar": "KATALOG",
+          "wybory": null,
+          "wymagane": false,
+          "pomoc": "korzeń instalacji (jak JARVO_ROOT; tylko na początku)",
+          "dzieci": [],
+          "akcja": "_StoreAction",
+          "typ": "str",
+          "domyslna": null
+        }
+      ]
+    },
+    {
+      "tytul": "polecenia",
+      "akcje": [
+        {
+          "flagi": [],
+          "dest": "polecenie",
+          "nargs": "A...",
+          "metavar": "polecenie",
+          "wybory": null,
+          "wymagane": false,
+          "pomoc": null,
+          "dzieci": [
+            {
+              "nazwa": "instaluj",
+              "aliasy": [],
+              "pomoc": "instalacja albo naprawa (bootstrap woła ją sam)",
+              "parser": {
+                "prog": "jarvo instaluj",
+                "opis": "Instaluje albo naprawia Jarvo w katalogu z JARVO_ROOT (domyślnie %LOCALAPPDATA%\\Jarvo, ~/.jarvo albo ~/.local/share/jarvo). Drugi przebieg niczego nie zmienia.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--bez-autostartu"
+                        ],
+                        "dest": "bez_autostartu",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "bez startu nadzorcy po zalogowaniu",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--web-lokalnie"
+                        ],
+                        "dest": "web_lokalnie",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "zbuduj front panelu od nowa na tym komputerze (npm), także gdy jest gotowy",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--bez-startu"
+                        ],
+                        "dest": "bez_startu",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "nie uruchamiaj serwisu i nie czekaj na panel",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--bez-path"
+                        ],
+                        "dest": "bez_path",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "polecenie jarvo tylko w <korzeń>/bin, bez PATH i plików startowych powłoki (próby)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "serwis",
+              "aliasy": [],
+              "pomoc": "nadzorca bramy i panelu (pierwszy plan; autostart w tle)",
+              "parser": {
+                "prog": "jarvo serwis",
+                "opis": "Argumenty idą do nadzorcy (jarvo serwis --help).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": []
+              }
+            },
+            {
+              "nazwa": "up",
+              "aliasy": [],
+              "pomoc": "uruchom serwis w tle i poczekaj na panel",
+              "parser": {
+                "prog": "jarvo up",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "down",
+              "aliasy": [],
+              "pomoc": "zatrzymaj serwis (brama kończy trwające tury); wstanie dopiero po jarvo up",
+              "parser": {
+                "prog": "jarvo down",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "status",
+              "aliasy": [],
+              "pomoc": "czy serwis działa: brama, panel, wersje, autostart, porty",
+              "parser": {
+                "prog": "jarvo status",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--json"
+                        ],
+                        "dest": "json",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "wynik w JSON (CI, skrypty)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "panel",
+              "aliasy": [],
+              "pomoc": "otwiera panel w przeglądarce (startuje serwis, gdy trzeba); panel w sieci Tailscale: panel siec on|off|status|wyloguj, panel klucz",
+              "parser": {
+                "prog": "jarvo panel",
+                "opis": "Samo `jarvo panel` otwiera panel na 127.0.0.1 (bez hasła). `jarvo panel siec on` dokłada nasłuch na adresie Tailscale z logowaniem kluczem jednorazowym (`jarvo panel klucz`).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--bez-przegladarki"
+                        ],
+                        "dest": "bez_przegladarki",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "tylko uruchom i wypisz adres",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "panel w sieci Tailscale",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "panel_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "siec",
+                            "aliasy": [],
+                            "pomoc": "panel w sieci Tailscale: on, off, status, wyloguj",
+                            "parser": {
+                              "prog": "jarvo panel siec",
+                              "opis": "Drugi nasłuch panelu na adresie Tailscale z logowaniem kluczem jednorazowym; 127.0.0.1 zostaje bez hasła.",
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "polecenia",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "siec_polecenie",
+                                      "nargs": "A...",
+                                      "metavar": "polecenie",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [
+                                        {
+                                          "nazwa": "on",
+                                          "aliasy": [],
+                                          "pomoc": "włącz: adres z Tailscale, sekret sesji, panel zacznie słuchać sam",
+                                          "parser": {
+                                            "prog": "jarvo panel siec on",
+                                            "opis": null,
+                                            "skroty": true,
+                                            "wykluczenia": [],
+                                            "grupy": [
+                                              {
+                                                "tytul": "opcje",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [
+                                                      "-h",
+                                                      "--help"
+                                                    ],
+                                                    "dest": "help",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "pokaż tę pomoc i zakończ",
+                                                    "dzieci": [],
+                                                    "akcja": "_HelpAction",
+                                                    "typ": "str",
+                                                    "domyslna": "==SUPPRESS=="
+                                                  },
+                                                  {
+                                                    "flagi": [
+                                                      "--adres"
+                                                    ],
+                                                    "dest": "adres",
+                                                    "nargs": null,
+                                                    "metavar": "IP",
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "adres tego komputera zamiast wykrytego z Tailscale",
+                                                    "dzieci": [],
+                                                    "akcja": "_StoreAction",
+                                                    "typ": "str",
+                                                    "domyslna": null
+                                                  },
+                                                  {
+                                                    "flagi": [
+                                                      "--nazwa"
+                                                    ],
+                                                    "dest": "nazwa",
+                                                    "nargs": null,
+                                                    "metavar": "NAZWA",
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "nazwa hosta (MagicDNS) zamiast wykrytej z Tailscale",
+                                                    "dzieci": [],
+                                                    "akcja": "_StoreAction",
+                                                    "typ": "str",
+                                                    "domyslna": null
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "nazwa": "off",
+                                          "aliasy": [],
+                                          "pomoc": "wyłącz: panel zamyka nasłuch sieci",
+                                          "parser": {
+                                            "prog": "jarvo panel siec off",
+                                            "opis": null,
+                                            "skroty": true,
+                                            "wykluczenia": [],
+                                            "grupy": [
+                                              {
+                                                "tytul": "opcje",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [
+                                                      "-h",
+                                                      "--help"
+                                                    ],
+                                                    "dest": "help",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "pokaż tę pomoc i zakończ",
+                                                    "dzieci": [],
+                                                    "akcja": "_HelpAction",
+                                                    "typ": "str",
+                                                    "domyslna": "==SUPPRESS=="
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "nazwa": "status",
+                                          "aliasy": [],
+                                          "pomoc": "ustawienia, nasłuch, próba w sieci, klucze, adres Tailscale",
+                                          "parser": {
+                                            "prog": "jarvo panel siec status",
+                                            "opis": null,
+                                            "skroty": true,
+                                            "wykluczenia": [],
+                                            "grupy": [
+                                              {
+                                                "tytul": "opcje",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [
+                                                      "-h",
+                                                      "--help"
+                                                    ],
+                                                    "dest": "help",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "pokaż tę pomoc i zakończ",
+                                                    "dzieci": [],
+                                                    "akcja": "_HelpAction",
+                                                    "typ": "str",
+                                                    "domyslna": "==SUPPRESS=="
+                                                  },
+                                                  {
+                                                    "flagi": [
+                                                      "--json"
+                                                    ],
+                                                    "dest": "json",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": null,
+                                                    "dzieci": [],
+                                                    "akcja": "_StoreTrueAction",
+                                                    "typ": "str",
+                                                    "domyslna": false
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "nazwa": "wyloguj",
+                                          "aliasy": [],
+                                          "pomoc": "nowy sekret: wyloguj od razu wszystkie urządzenia",
+                                          "parser": {
+                                            "prog": "jarvo panel siec wyloguj",
+                                            "opis": null,
+                                            "skroty": true,
+                                            "wykluczenia": [],
+                                            "grupy": [
+                                              {
+                                                "tytul": "opcje",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [
+                                                      "-h",
+                                                      "--help"
+                                                    ],
+                                                    "dest": "help",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "pokaż tę pomoc i zakończ",
+                                                    "dzieci": [],
+                                                    "akcja": "_HelpAction",
+                                                    "typ": "str",
+                                                    "domyslna": "==SUPPRESS=="
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        },
+                                        {
+                                          "nazwa": "https",
+                                          "aliasy": [],
+                                          "pomoc": "panel też pod https://<nazwa MagicDNS>/ (tailscale serve), http przekierowuje",
+                                          "parser": {
+                                            "prog": "jarvo panel siec https",
+                                            "opis": null,
+                                            "skroty": true,
+                                            "wykluczenia": [],
+                                            "grupy": [
+                                              {
+                                                "tytul": "argumenty",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [],
+                                                    "dest": "stan",
+                                                    "nargs": null,
+                                                    "metavar": null,
+                                                    "wybory": [
+                                                      "on",
+                                                      "off"
+                                                    ],
+                                                    "wymagane": true,
+                                                    "pomoc": null,
+                                                    "dzieci": [],
+                                                    "akcja": "_StoreAction",
+                                                    "typ": "str",
+                                                    "domyslna": null
+                                                  }
+                                                ]
+                                              },
+                                              {
+                                                "tytul": "opcje",
+                                                "akcje": [
+                                                  {
+                                                    "flagi": [
+                                                      "-h",
+                                                      "--help"
+                                                    ],
+                                                    "dest": "help",
+                                                    "nargs": "0",
+                                                    "metavar": null,
+                                                    "wybory": null,
+                                                    "wymagane": false,
+                                                    "pomoc": "pokaż tę pomoc i zakończ",
+                                                    "dzieci": [],
+                                                    "akcja": "_HelpAction",
+                                                    "typ": "str",
+                                                    "domyslna": "==SUPPRESS=="
+                                                  }
+                                                ]
+                                              }
+                                            ]
+                                          }
+                                        }
+                                      ],
+                                      "akcja": "_SubParsersAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "klucz",
+                            "aliasy": [],
+                            "pomoc": "klucz jednorazowy i link logowania dla właściciela (panel w sieci)",
+                            "parser": {
+                              "prog": "jarvo panel klucz",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--waznosc"
+                                      ],
+                                      "dest": "waznosc",
+                                      "nargs": null,
+                                      "metavar": "CZAS",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "jak długo ważny: 30m, 1h (domyślnie), najwyżej 1d",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": "1h"
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "chat",
+              "aliasy": [],
+              "pomoc": "rozmowa z Jarvem w terminalu (domyślne polecenie)",
+              "parser": {
+                "prog": "jarvo chat",
+                "opis": "Rozmowa przez Hermesa w środowisku Jarva. Dodatkowe argumenty idą do `hermes chat` (np. --resume <id>).",
+                "skroty": false,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--tryb"
+                        ],
+                        "dest": "tryb",
+                        "nargs": null,
+                        "metavar": null,
+                        "wybory": [
+                          "auto",
+                          "projekt",
+                          "pytaj",
+                          "pelny"
+                        ],
+                        "wymagane": false,
+                        "pomoc": "zgody: auto = bez pytań poza chronionymi miejscami i płatnością na telefonie (domyślny), projekt = bez pytania w folderze projektu, pytaj = o każdy zapis i polecenie, pelny = bez pytań na tę sesję",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": "auto"
+                      },
+                      {
+                        "flagi": [
+                          "--profil"
+                        ],
+                        "dest": "profil",
+                        "nargs": null,
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "profil agenta (domyślnie jarvo)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "_profil",
+                        "domyslna": "jarvo"
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "logs",
+              "aliasy": [],
+              "pomoc": "logi nadzorcy i Hermesa",
+              "parser": {
+                "prog": "jarvo logs",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "usluga",
+                        "nargs": "?",
+                        "metavar": "usługa",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "brama, panel, nadzorca, instalacja albo hermes (Hermes: hermes-agent, hermes-gateway…)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "-f",
+                          "--sledz"
+                        ],
+                        "dest": "sledz",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokazuj nowe wiersze na bieżąco (Ctrl+C kończy)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "-n",
+                          "--wiersze"
+                        ],
+                        "dest": "wiersze",
+                        "nargs": null,
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "ile ostatnich wierszy (domyślnie 40)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "int",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "autostart",
+              "aliasy": [],
+              "pomoc": "start nadzorcy po zalogowaniu: on, off, status",
+              "parser": {
+                "prog": "jarvo autostart",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "akcja",
+                        "nargs": null,
+                        "metavar": "on|off|status",
+                        "wybory": [
+                          "on",
+                          "off",
+                          "status"
+                        ],
+                        "wymagane": true,
+                        "pomoc": null,
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "wiedza",
+              "aliasy": [],
+              "pomoc": "skarbiec wiedzy: kompilacja, lint, indeks, stan i diagnoza",
+              "parser": {
+                "prog": "jarvo wiedza",
+                "opis": "Skarbiec wiedzy floty (docs/WIEDZA.md) w tej instalacji.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "polecenia",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "wiedza_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": true,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "kompiluj",
+                            "aliasy": [],
+                            "pomoc": "kompilacja szkiców ze skrzynki modelem profilu jarvo (jak przycisk w panelu)",
+                            "parser": {
+                              "prog": "jarvo wiedza kompiluj",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--na-sucho"
+                                      ],
+                                      "dest": "na_sucho",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "tylko szkice i kandydaci, bez modelu i bez zapisu",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--limit"
+                                      ],
+                                      "dest": "limit",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "najwięcej szkiców w tym przebiegu (domyślnie 40)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "int",
+                                      "domyslna": 0
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "raport w JSON",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--skarbiec"
+                                      ],
+                                      "dest": "skarbiec",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "tylko sprawdzenie: inny skarbiec niż Jarva = odmowa (przekazanie z kompilacja.py)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": ""
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "klucze",
+                            "aliasy": [],
+                            "pomoc": "klucze notatek, które ich nie mają: pytania i słowa do wyszukiwania (model profilu jarvo)",
+                            "parser": {
+                              "prog": "jarvo wiedza klucze",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--limit"
+                                      ],
+                                      "dest": "limit",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "najwyżej tyle notatek w tym przebiegu (domyślnie wszystkie brakujące)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "int",
+                                      "domyslna": 0
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--watki"
+                                      ],
+                                      "dest": "watki",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wywołań modelu naraz (domyślnie 3)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "int",
+                                      "domyslna": 0
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "lint",
+                            "aliasy": [],
+                            "pomoc": "raport zdrowia skarbca (LINT.md), także nazwy nieprzenośne",
+                            "parser": {
+                              "prog": "jarvo wiedza lint",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--strict"
+                                      ],
+                                      "dest": "strict",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "kod 1 przy błędach",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "indeksuj",
+                            "aliasy": [],
+                            "pomoc": "indeks wyszukiwania, INDEX.md i listy w hubach",
+                            "parser": {
+                              "prog": "jarvo wiedza indeksuj",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--pelny"
+                                      ],
+                                      "dest": "pelny",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "przebuduj indeks od zera",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "status",
+                            "aliasy": [],
+                            "pomoc": "liczby, ostatnia kompilacja i lint",
+                            "parser": {
+                              "prog": "jarvo wiedza status",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "archiwizuj",
+                            "aliasy": [],
+                            "pomoc": "notatki albo katalogi do archiwum/ (linki do następcy albo do archiwum)",
+                            "parser": {
+                              "prog": "jarvo wiedza archiwizuj",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "sciezki",
+                                      "nargs": "+",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--powod"
+                                      ],
+                                      "dest": "powod",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--zastapiona-przez"
+                                      ],
+                                      "dest": "zastapiona_przez",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "notatka-następca: linki i stara ścieżka prowadzą do niej",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": ""
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "przenies",
+                            "aliasy": [],
+                            "pomoc": "notatka do innego folderu (ten sam tytuł), linki przepisane wszędzie",
+                            "parser": {
+                              "prog": "jarvo wiedza przenies",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "sciezka",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [],
+                                      "dest": "folder",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "streszczenie",
+                            "aliasy": [],
+                            "pomoc": "blok „najważniejsze” huba (do 1500 znaków), zasiew go nie rusza",
+                            "parser": {
+                              "prog": "jarvo wiedza streszczenie",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [
+                                {
+                                  "wymagane": true,
+                                  "flagi": [
+                                    "--plik",
+                                    "--tekst"
+                                  ]
+                                }
+                              ],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "hub",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "ścieżka huba albo folder (user, agenci/jarvo-web)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--plik"
+                                      ],
+                                      "dest": "plik",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--tekst"
+                                      ],
+                                      "dest": "tekst",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "napraw-huby",
+                            "aliasy": [],
+                            "pomoc": "linia `- hub:` każdej notatki wskazuje hub jej folderu (naprawa po przenosinach)",
+                            "parser": {
+                              "prog": "jarvo wiedza napraw-huby",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "pamiec",
+                            "aliasy": [],
+                            "pomoc": "lustro pamięci Jarva (MEMORY.md, USER.md) w skarbcu i szkic nowych wpisów",
+                            "parser": {
+                              "prog": "jarvo wiedza pamiec",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "doctor",
+                            "aliasy": [],
+                            "pomoc": "diagnoza skarbca i rutyn (część jarvo doctor)",
+                            "parser": {
+                              "prog": "jarvo wiedza doctor",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "rutyny",
+              "aliasy": [],
+              "pomoc": "rutyny Jarva (patrol, brief, przegląd, świeżość): status, on, off",
+              "parser": {
+                "prog": "jarvo rutyny",
+                "opis": "Rutyny Jarva działają w bramie. Włączają się same, gdy mózg jest podłączony; `jarvo rutyny off` wyłącza je na stałe, aż `jarvo rutyny on`.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "akcja",
+                        "nargs": "?",
+                        "metavar": "status|on|off",
+                        "wybory": [
+                          "status",
+                          "on",
+                          "off"
+                        ],
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": "status"
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--json"
+                        ],
+                        "dest": "json",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "android",
+              "aliasy": [],
+              "pomoc": "telefon testowy Twórcy aplikacji: status, on, off, ekran",
+              "parser": {
+                "prog": "jarvo android",
+                "opis": "Telefon testowy Twórcy aplikacji: Twój telefon z Androidem (USB albo Wi-Fi) albo emulator, przez adb z Android platform-tools; ekran w oknie scrcpy.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "polecenia",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "android_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "status",
+                            "aliasy": [],
+                            "pomoc": "adb, licencja, urządzenia, ekran",
+                            "parser": {
+                              "prog": "jarvo android status",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "on",
+                            "aliasy": [],
+                            "pomoc": "włącz: platform-tools (pierwszy raz po akceptacji licencji Google), serwer adb, urządzenie floty",
+                            "parser": {
+                              "prog": "jarvo android on",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--akceptuje-licencje"
+                                      ],
+                                      "dest": "akceptuje_licencje",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "akceptuję licencję Android SDK (bez pytania; do skryptów i CI)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--wifi"
+                                      ],
+                                      "dest": "wifi",
+                                      "nargs": null,
+                                      "metavar": "ADRES:PORT",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "połączenie przez Wi-Fi (adres z ekranu debugowania bezprzewodowego)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--paruj"
+                                      ],
+                                      "dest": "paruj",
+                                      "nargs": null,
+                                      "metavar": "ADRES:PORT",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "parowanie kodem (Android 11+, okno „Paruj urządzenie za pomocą kodu”)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--kod"
+                                      ],
+                                      "dest": "kod",
+                                      "nargs": null,
+                                      "metavar": "KOD",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "6 cyfr kodu parowania (bez niego: pytanie w terminalu)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--urzadzenie"
+                                      ],
+                                      "dest": "urzadzenie",
+                                      "nargs": null,
+                                      "metavar": "SERIAL",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "urządzenie floty, gdy jest ich kilka (numer z jarvo android status)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--telefon-testowy"
+                                      ],
+                                      "dest": "telefon_testowy",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "to urządzenie jest do testów: testy wrogie mogą czyścić dane testowanej aplikacji",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--telefon-prywatny"
+                                      ],
+                                      "dest": "telefon_prywatny",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "cofa --telefon-testowy (domyślnie: bez czyszczenia danych)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "off",
+                            "aliasy": [],
+                            "pomoc": "wyłącz: flota nie używa telefonu, serwer adb zatrzymany",
+                            "parser": {
+                              "prog": "jarvo android off",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--zostaw-adb"
+                                      ],
+                                      "dest": "zostaw_adb",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "bez zatrzymania serwera adb (np. dla Android Studio)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "ekran",
+                            "aliasy": [],
+                            "pomoc": "ekran telefonu w osobnym oknie (scrcpy)",
+                            "parser": {
+                              "prog": "jarvo android ekran",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--urzadzenie"
+                                      ],
+                                      "dest": "urzadzenie",
+                                      "nargs": null,
+                                      "metavar": "SERIAL",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "inne urządzenie niż urządzenie floty",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--bez-dzwieku"
+                                      ],
+                                      "dest": "bez_dzwieku",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "bez przekazywania dźwięku z telefonu",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--rozmiar"
+                                      ],
+                                      "dest": "rozmiar",
+                                      "nargs": null,
+                                      "metavar": "PIKSELE",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "najdłuższy bok okna (np. 1024)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "int",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--akceptuje-licencje"
+                                      ],
+                                      "dest": "akceptuje_licencje",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "==SUPPRESS==",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "telefon",
+              "aliasy": [],
+              "pomoc": "telefon przez PHONEUSE: status, on, off, przydziel, zabierz",
+              "parser": {
+                "prog": "jarvo telefon",
+                "opis": "Serwer MCP PHONEUSE (phone_mcp.py) w profilu jarvo (wszystkie narzędzia) i w profilach agentów biznesowych z przydziałem (jeden telefon).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "polecenia",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "telefon_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "status",
+                            "aliasy": [],
+                            "pomoc": "stan, pliki, SDK, adb, wpis w profilach",
+                            "parser": {
+                              "prog": "jarvo telefon status",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "on",
+                            "aliasy": [],
+                            "pomoc": "włącz: sprawdza PHONEUSE i SDK, wpis w profilach, restart bramy bez kart w toku",
+                            "parser": {
+                              "prog": "jarvo telefon on",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--phoneuse"
+                                      ],
+                                      "dest": "phoneuse",
+                                      "nargs": null,
+                                      "metavar": "KATALOG",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "katalog repo PHONEUSE (z tools/phone_mcp.py)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--python"
+                                      ],
+                                      "dest": "python",
+                                      "nargs": null,
+                                      "metavar": "PYTHON",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "Python z mcp>=2.3,<3 (domyślnie ~/.phoneuse/mcp-venv)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--telefon"
+                                      ],
+                                      "dest": "telefon",
+                                      "nargs": null,
+                                      "metavar": "NAZWA",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "domyślny telefon serwera (PHONEUSE_PHONE; domyślnie pierwszy)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "off",
+                            "aliasy": [],
+                            "pomoc": "wyłącz: enabled: false w profilach, restart bramy bez kart w toku",
+                            "parser": {
+                              "prog": "jarvo telefon off",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "przydziel",
+                            "aliasy": [],
+                            "pomoc": "jeden telefon dla agenta biznesowego (PHONEUSE_ONLY), restart bez kart w toku",
+                            "parser": {
+                              "prog": "jarvo telefon przydziel",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "profil",
+                                      "nargs": null,
+                                      "metavar": "PROFIL",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "agent biznesowy, np. jarvo-sklep",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [],
+                                      "dest": "telefon",
+                                      "nargs": null,
+                                      "metavar": "TELEFON",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "nazwa telefonu z PHONEUSE (list_phones)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "zabierz",
+                            "aliasy": [],
+                            "pomoc": "zdejmij przydział: enabled: false w profilu agenta",
+                            "parser": {
+                              "prog": "jarvo telefon zabierz",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "profil",
+                                      "nargs": null,
+                                      "metavar": "PROFIL",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": null,
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "spis",
+                            "aliasy": [],
+                            "pomoc": "spis telefonów floty z pomiaru adb do notatki fleet/telefony.md",
+                            "parser": {
+                              "prog": "jarvo telefon spis",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wypisz wynik pomiaru jako JSON",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--bez-zapisu"
+                                      ],
+                                      "dest": "bez_zapisu",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "nie zapisuj notatki",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "local-ai",
+              "aliasy": [],
+              "pomoc": "lokalne modele (wykrywanie, instalacja jednym kliknięciem): status, on, off, zainstaluj",
+              "parser": {
+                "prog": "jarvo local-ai",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "polecenia",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "local_ai_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "status",
+                            "aliasy": [],
+                            "pomoc": "ustawienie i modele z serwera",
+                            "parser": {
+                              "prog": "jarvo local-ai status",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "on",
+                            "aliasy": [],
+                            "pomoc": "dostawca Local AI w profilach Jarva, restart bramy bez kart w toku",
+                            "parser": {
+                              "prog": "jarvo local-ai on",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--adres"
+                                      ],
+                                      "dest": "adres",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "adres API zgodnego z OpenAI (domyślnie http://127.0.0.1:18080/v1)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--nazwa"
+                                      ],
+                                      "dest": "nazwa",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "nazwa w wyborze modelu (domyślnie Local AI)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "off",
+                            "aliasy": [],
+                            "pomoc": "wyłącz (enabled: false), restart bramy bez kart w toku",
+                            "parser": {
+                              "prog": "jarvo local-ai off",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "zainstaluj",
+                            "aliasy": [],
+                            "pomoc": "wykryj sprzęt, pobierz llama.cpp i model GGUF, uruchom usługę i podepnij",
+                            "parser": {
+                              "prog": "jarvo local-ai zainstaluj",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--model"
+                                      ],
+                                      "dest": "model",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wymuś model z manifestu (qwen4-35b-a3b, qwen3-8b, qwen3-4b, qwen3-1-7b)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": ""
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--hf"
+                                      ],
+                                      "dest": "hf",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "link albo nazwa repo Hugging Face z modelami GGUF (np. Qwen/Qwen3-8B-GGUF lub autor/repo:Q4_K_M)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": ""
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--plan"
+                                      ],
+                                      "dest": "plan",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż dobrany model i listę plików bez pobierania",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--domyslny"
+                                      ],
+                                      "dest": "domyslny",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "ustaw jako domyślny mózg wszystkich agentów",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "oddaj",
+              "aliasy": [],
+              "pomoc": "wiadomość agenta sesji omp do właściciela w trakcie tury (tekst z <<'EOF')",
+              "parser": {
+                "prog": "jarvo oddaj",
+                "opis": "Agent sesji omp (Operator, Kernel) oddaje właścicielowi skończoną sprawę albo odpowiedź w trakcie tury: `jarvo oddaj <<'EOF'`, tekst, `EOF`. Skrzynka sesji pokazuje ją w panelu od razu jako osobną wiadomość.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "tekst",
+                        "nargs": "*",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "tekst wiadomości (albo na wejściu)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "przed-restartem",
+              "aliasy": [],
+              "pomoc": "przed restartem serwera: czeka na apt i zadania agentów, zamyka sesje omp, naprawia ich koniec i podaje sudo reboot",
+              "parser": {
+                "prog": "jarvo przed-restartem",
+                "opis": "Czeka, aż skończą się apt/dpkg i zadania agentów, zamyka każdy proces omp (rozmowy zapisane), naprawia koniec plików sesji z sesje.json i wypisuje `sudo reboot` (nigdy `reboot -i`, które przerywa instalację pakietów).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "sesja",
+              "aliasy": [],
+              "pomoc": "sesja omp z sesje.json: stan, terminal, skrzynka (rozmówca panelu), wiedza, straz, napraw",
+              "parser": {
+                "prog": "jarvo sesja",
+                "opis": "Wykonawca sesji omp wpisu z panel.zaplecze = omp: terminal i skrzynka biorą tę samą blokadę, skrzynka prowadzi sesję w jednym procesie `omp --mode rpc` (tury z panelu, dopiski w trakcie tury, /compact, licznik). Argumenty po `terminal` idą do omp. `wiedza` (mózg sesji z panel.wiedza): stan, przypomnij <tekst>, ocena <zestaw.json>, indeksuj, tozsamosc; przed-tura i po-turze (stdin) woła wtyczka omp terminalu. `straz` (JSON) i `napraw`: procesy omp na sesji i koniec pliku sesji, klucz `wszystkie` = każdy wpis.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "klucz",
+                        "nargs": null,
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": true,
+                        "pomoc": "klucz wpisu w sesje.json (np. gpu)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      },
+                      {
+                        "flagi": [],
+                        "dest": "akcja",
+                        "nargs": "?",
+                        "metavar": null,
+                        "wybory": [
+                          "stan",
+                          "terminal",
+                          "skrzynka",
+                          "wiedza",
+                          "straz",
+                          "napraw",
+                          "silnik"
+                        ],
+                        "wymagane": false,
+                        "pomoc": "domyślnie stan",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "stan",
+              "aliasy": [],
+              "pomoc": "stan instalacji jednym poleceniem (tylko odczyt): godzina, serwis i panel, rutyny i zegary, wiedza, flota i zadania, sprzęt, porty, własne polecenia",
+              "parser": {
+                "prog": "jarvo stan",
+                "opis": "Bez tematu cały stan; z tematami tylko wybrane części: serwis, rutyny, raporty, wiedza, flota, poczekalnia, telefony, sprzet, porty, polecenia.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "tematy",
+                        "nargs": "*",
+                        "metavar": "temat",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "części do pokazania: serwis, rutyny, raporty, wiedza, flota, poczekalnia, telefony, sprzet, porty, polecenia",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "flota",
+              "aliasy": [],
+              "pomoc": "flota: oś zadań (flota os) i odwołanie zadania (flota stop)",
+              "parser": {
+                "prog": "jarvo flota",
+                "opis": "`jarvo flota os`: co zlecono flocie danego dnia, kto pracuje teraz i które urządzenia są zajęte (baza zbierana przez panel).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "flota_polecenie",
+                        "nargs": "A...",
+                        "metavar": "os",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "os",
+                            "aliasy": [],
+                            "pomoc": "oś zadań floty: dzień (domyślnie dziś), szukanie albo pełny wpis",
+                            "parser": {
+                              "prog": "jarvo flota os",
+                              "opis": "Skrót dnia: w toku i pytania na górze, potem skończone od najnowszego. --szukaj: wpisy wszystkich dni z tekstem w zleceniu, tytule albo wyniku, od najnowszego. Każda linia kończy się id do --pelne.",
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--dzien"
+                                      ],
+                                      "dest": "dzien",
+                                      "nargs": null,
+                                      "metavar": "RRRR-MM-DD",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "dzień (domyślnie dziś, strefa tego komputera)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--agent"
+                                      ],
+                                      "dest": "agent",
+                                      "nargs": null,
+                                      "metavar": "AGENT",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "tylko zadania jednego agenta (profil albo klucz sesji omp)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--szukaj"
+                                      ],
+                                      "dest": "szukaj",
+                                      "nargs": null,
+                                      "metavar": "TEKST",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "szukaj we wszystkich dniach (bez wielkości liter i polskich znaków, każde słowo musi wystąpić, ≤ 100 najnowszych)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--pelne"
+                                      ],
+                                      "dest": "pelne",
+                                      "nargs": null,
+                                      "metavar": "ID",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pełny wpis: prompt i wynik",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wynik w JSON",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "stop",
+                            "aliasy": [],
+                            "pomoc": "odwołanie zadania przez właściciela: archiwum i koniec wszystkich jego procesów",
+                            "parser": {
+                              "prog": "jarvo flota stop",
+                              "opis": "Zadanie odwołane przez właściciela: zapis odwołania, komentarz i archiwum na liście zadań, potem zatrzymanie wszystkich procesów zadania (także trwającego przebiegu).",
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "zadanie",
+                                      "nargs": null,
+                                      "metavar": "ZADANIE",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "numer zadania, np. t_5b554892",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [],
+                                      "dest": "powod",
+                                      "nargs": "+",
+                                      "metavar": "POWÓD",
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "powód słowami właściciela",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wynik w JSON (tak woła to polecenie panel)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "dodatki",
+              "aliasy": [],
+              "pomoc": "dodatki lekkiej instalacji: lista albo doinstalowanie (ocr, lektor, media…)",
+              "parser": {
+                "prog": "jarvo dodatki",
+                "opis": "Bez nazw: profil instalacji i dodatki z miejscem na dysku. Z nazwami albo --wszystkie: doinstalowanie bez ponownej instalacji (instalator aktywnej wersji z opcjami tej instalacji; wybór zostaje na `jarvo update`).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "nazwy",
+                        "nargs": "*",
+                        "metavar": "nazwa",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "dodatki do doinstalowania (lista: jarvo dodatki)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--wszystkie"
+                        ],
+                        "dest": "wszystkie",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "wszystkie dodatki (także te, które dojdą w nowych wersjach)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "agent",
+              "aliasy": [],
+              "pomoc": "własni agenci: nowy, lista, wdroz (ta sama droga co Nowy agent w panelu)",
+              "parser": {
+                "prog": "jarvo agent",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "polecenia",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "agent_polecenie",
+                        "nargs": "A...",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": null,
+                        "dzieci": [
+                          {
+                            "nazwa": "nowy",
+                            "aliasy": [],
+                            "pomoc": "nowy agent z własną rozmową w panelu (zapis w danych właściciela i wdrożenie)",
+                            "parser": {
+                              "prog": "jarvo agent nowy",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--nazwa"
+                                      ],
+                                      "dest": "nazwa",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "nazwa agenta w panelu, np. FutureDoze",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--rola"
+                                      ],
+                                      "dest": "rola",
+                                      "nargs": null,
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": true,
+                                      "pomoc": "krótki opis roli, jednym zdaniem",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--instrukcja"
+                                      ],
+                                      "dest": "instrukcja",
+                                      "nargs": null,
+                                      "metavar": "PLIK",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "instrukcja agenta z pliku (Markdown albo tekst); - = wejście",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--teraz"
+                                      ],
+                                      "dest": "teraz",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wdróż od razu w tym terminalu (domyślnie robi to pomocnik)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "lista",
+                            "aliasy": [],
+                            "pomoc": "agenci właściciela i stan wdrożenia",
+                            "parser": {
+                              "prog": "jarvo agent lista",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wynik w JSON",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "wdroz",
+                            "aliasy": [],
+                            "pomoc": "build i instalacja floty z agentami właściciela, gdy nic nie pracuje",
+                            "parser": {
+                              "prog": "jarvo agent wdroz",
+                              "opis": null,
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          }
+                        ],
+                        "akcja": "_SubParsersAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "komputer",
+              "aliasy": [],
+              "pomoc": "Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
+              "parser": {
+                "prog": "jarvo komputer",
+                "opis": "Argumenty idą do jarvo/komputer.py (jarvo komputer --help).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": []
+              }
+            },
+            {
+              "nazwa": "doctor",
+              "aliasy": [],
+              "pomoc": "diagnoza instalacji z radą przy każdym wyniku",
+              "parser": {
+                "prog": "jarvo doctor",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--json"
+                        ],
+                        "dest": "json",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "wynik w JSON (CI)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "update",
+              "aliasy": [],
+              "pomoc": "aktualizacja do nowej wersji z GitHuba (obok starej, powrót przy błędzie)",
+              "parser": {
+                "prog": "jarvo update",
+                "opis": "Sprawdza wersję na GitHubie (ref instalacji, zwykle main), pobiera ją do <program>/app obok bieżącej, uruchamia jej instalator i jarvo doctor; przy błędzie wraca do poprzedniej wersji. Ta sama wersja: nic nie zmienia. Prywatna kopia repo: JARVO_TOKEN albo klucz w magazynie systemu (jarvo-github).",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--sprawdz"
+                        ],
+                        "dest": "sprawdz",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "tylko sprawdź, czy jest nowa wersja",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--ref"
+                        ],
+                        "dest": "ref",
+                        "nargs": null,
+                        "metavar": "REF",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "gałąź, tag albo pełny SHA (zapamiętany dla następnych aktualizacji)",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      },
+                      {
+                        "flagi": [
+                          "--json"
+                        ],
+                        "dest": "json",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "wynik w JSON (CI); komunikaty na stderr",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--mimo-kart"
+                        ],
+                        "dest": "mimo_kart",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "aktualizuj mimo kart w toku (restart bramy je przerwie); bez tego update odmawia",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--po-kartach"
+                        ],
+                        "dest": "po_kartach",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "poczekaj na koniec kart w toku (tablica lokalnie, GitHub pytany raz) i aktualizuj",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--pomocnik"
+                        ],
+                        "dest": "pomocnik",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pomocnik aktualizacji dla panelu: prośby z <dane>/jarvo/state/update-request (uruchamia go nadzorca)",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--raz"
+                        ],
+                        "dest": "raz",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "==SUPPRESS==",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "uninstall",
+              "aliasy": [],
+              "pomoc": "odinstalowanie: stop, autostart, PATH i pliki Jarva; dane tylko z --all",
+              "parser": {
+                "prog": "jarvo uninstall",
+                "opis": "Zatrzymuje Jarvo, wyłącza autostart, cofa zmiany poza katalogiem Jarva (PATH, plik startowy powłoki, polecenie jarvo) i usuwa program, logi i cache. Dane (profile, rozmowy, skarbiec, klucze) zostają, chyba że podasz --all (wtedy po pytaniu). Na końcu skan śladów.",
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      },
+                      {
+                        "flagi": [
+                          "--all"
+                        ],
+                        "dest": "wszystko",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "usuń też dane (<dane>), po pytaniu",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--yes",
+                          "-y"
+                        ],
+                        "dest": "tak",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "bez pytań (CI, skrypty); z --all usuwa też dane",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      },
+                      {
+                        "flagi": [
+                          "--json"
+                        ],
+                        "dest": "json",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "raport w JSON (CI); komunikaty na stderr",
+                        "dzieci": [],
+                        "akcja": "_StoreTrueAction",
+                        "typ": "str",
+                        "domyslna": false
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "version",
+              "aliasy": [
+                "wersja"
+              ],
+              "pomoc": "wersja kodu Jarva i przypięty Hermes (jak --wersja)",
+              "parser": {
+                "prog": "jarvo version",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "nazwa": "help",
+              "aliasy": [
+                "pomoc"
+              ],
+              "pomoc": "pomoc: lista poleceń albo opis jednego (jarvo help status)",
+              "parser": {
+                "prog": "jarvo help",
+                "opis": null,
+                "skroty": true,
+                "wykluczenia": [],
+                "grupy": [
+                  {
+                    "tytul": "argumenty",
+                    "akcje": [
+                      {
+                        "flagi": [],
+                        "dest": "temat",
+                        "nargs": "?",
+                        "metavar": "polecenie",
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "polecenie, którego opis pokazać",
+                        "dzieci": [],
+                        "akcja": "_StoreAction",
+                        "typ": "str",
+                        "domyslna": null
+                      }
+                    ]
+                  },
+                  {
+                    "tytul": "opcje",
+                    "akcje": [
+                      {
+                        "flagi": [
+                          "-h",
+                          "--help"
+                        ],
+                        "dest": "help",
+                        "nargs": "0",
+                        "metavar": null,
+                        "wybory": null,
+                        "wymagane": false,
+                        "pomoc": "pokaż tę pomoc i zakończ",
+                        "dzieci": [],
+                        "akcja": "_HelpAction",
+                        "typ": "str",
+                        "domyslna": "==SUPPRESS=="
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ],
+          "akcja": "_SubParsersAction",
+          "typ": "str",
+          "domyslna": null
+        }
+      ]
+    }
+  ]
+}

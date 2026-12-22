@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-logika-panelu/src/lib.rs
 pub mod hq_scalanie;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,14 +8,14 @@ mod hq_scalanie;
 ## rust/README.md
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
 
 ## rust/jarvo-py/src/wspolne.rs
 
 ## rust/Cargo.toml
 chrono = "0.4"
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-logika-panelu/Cargo.toml
 chrono.workspace = true
 ## rust/jarvo-py/Cargo.toml
 

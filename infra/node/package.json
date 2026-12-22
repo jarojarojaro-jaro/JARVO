@@ -7,15 +7,15 @@
     "axe-core": "4.14.1",
     "dembrandt": "0.49.0",
     "favicons": "7.3.1",
-    "html-validate": "11.29.0",
-    "hyperframes": "0.10.49",
+    "html-validate": "11.30.0",
+    "hyperframes": "0.10.58",
     "inspo-mcp": "0.2.0",
     "lighthouse": "13.9.1",
     "linkinator": "8.1.0",
     "playwright-core": "1.63.0",
     "sharp": "0.35.6",
     "svgo": "4.1.0",
-    "three": "0.187.0"
+    "three": "0.188.0"
   },
   "overrides": {
     "css-what": "8.1.0",

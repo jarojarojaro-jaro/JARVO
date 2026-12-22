@@ -222,8 +222,9 @@ def test_postoj_po_kodzie_78_z_powodem_bez_sekretow(u, tmp_path):
         assert len(starty(plik)) == 1 and s["ostatni_kod"] == 78 and s["pid"] is None
         assert "kod 78" in s["powod"] and "inny profil" in s["powod"] and "AAHdq" not in s["powod"]
         n.restart("a")                                    # właściciel poprawił konfigurację
-        czekaj(lambda: len(starty(plik)) == 2 and usluga(n, "a").get("stan") == "postoj", opis="restart z postoju")
-        assert usluga(n, "a")["restarty"] == 1
+        # drugi start zapisuje plik, zanim nadzorca opublikuje migawkę, więc postój i licznik z tej samej migawki
+        czekaj(lambda: len(starty(plik)) == 2 and (x := usluga(n, "a")).get("restarty") == 1
+               and x.get("stan") == "postoj", opis="restart z postoju")
     plik_stanu = json.loads((u.stan / "nadzorca.json").read_text(encoding="utf-8"))
     assert plik_stanu["uslugi"]["a"]["stan"] == "postoj"
 
@@ -1022,13 +1023,17 @@ def test_komputer_dziala_tylko_wlaczony_i_z_przegladarka(u, tmp_path):
     i nie wraca, włączona znowu startuje bez restartu nadzorcy."""
     from jarvo import komputer as jk
     app, plik, chrome = tmp_path / "app", u.root / "komputer-starty.jsonl", tmp_path / "chrome"
-    (app / "komputer").mkdir(parents=True)
-    (app / "komputer" / "usluga.py").write_text(ATRAPA_KOMPUTERA, encoding="utf-8")
+    program = jk.program_komputera(app)
+    program.parent.mkdir(parents=True)
+    program.touch()
     u.root.mkdir(parents=True, exist_ok=True)
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVO_KOMPUTER_CHROME")}
     env["JARVO_CHROME_PROBA"] = str(chrome)                               # Google Chrome z systemu (jarvo/chrome.py)
     assert nadzorca.usluga_komputera(u, env, tmp_path / "bez-kodu") is None
-    n = nowy(u, [nadzorca.usluga_komputera(u, env, app)], co_ile_wlaczona=0.05)
+    us = nadzorca.usluga_komputera(u, env, app)
+    assert us.argv[:2] == [str(program), "usluga"]
+    us.argv = [PY, "-c", ATRAPA_KOMPUTERA, *us.argv[1:]]
+    n = nowy(u, [us], co_ile_wlaczona=0.05)
 
     def stan() -> dict:
         return usluga(n, nadzorca.KOMPUTER)
@@ -1058,14 +1063,15 @@ def test_nadzorca_przepina_bramke_komputera_na_biezaca_wersje(u, tmp_path):
     from jarvo import komputer as jk
     stara, nowa = tmp_path / "app-stara", tmp_path / "app-nowa"
     for app in (stara, nowa):
-        (app / "komputer").mkdir(parents=True)
-        (app / "komputer" / "usluga.py").write_text(ATRAPA_KOMPUTERA, encoding="utf-8")
+        program = jk.program_komputera(app)
+        program.parent.mkdir(parents=True)
+        program.touch()
     u.bin_floty.mkdir(parents=True, exist_ok=True)
-    nakladka = jk.nakladka_bramki(u, stara, tmp_path / "python")
+    nakladka = jk.nakladka_bramki(u, stara)
     shutil.rmtree(stara)                                       # sprzątanie starych wersji po aktualizacji
     assert nadzorca.usluga_komputera(u, dict(os.environ), nowa) is not None
     tresc = nakladka.read_text(encoding="utf-8")
-    assert str(nowa / "komputer" / "jarvo_cua.py") in tresc and str(stara) not in tresc
+    assert str(jk.program_komputera(nowa)) in tresc and str(stara) not in tresc
 
 
 @contextmanager

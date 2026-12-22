@@ -84,7 +84,7 @@ rozmowy nie mają: pracują przez Jarva (`@uchwyt` kieruje do nich jedną wiadom
 Od 2026-11-14 Jarvo sam pracuje na ekranie (etap K3 z [KOMPUTER.md](KOMPUTER.md)); osobnego agenta ekranu nie ma:
 agent `jarvo-operator` wycofany 14.11 (decyzja właściciela), jego narzędzia i zasady ma Jarvo. Temat OPERATOR to
 dziś osobna sesja omp właściciela, nie agent floty.
-Narzędzie `computer_use` Hermesa idzie przez bramkę `komputer/jarvo_cua.py` do wejścia Komputera Jarva (twarde
+Narzędzie `computer_use` Hermesa idzie przez bramkę `jarvo-komputer bramka` do wejścia Komputera Jarva (twarde
 zasady, ukrywanie sekretów, dziennik); wtyczka `jarvo-komputer` daje narzędzie `komputer` (`stan`, `dziennik`,
 `oddaj`: prośba do właściciela jako pauza z powodem; natywnie także `idz`, `patrz`, `kroki`, `czekaj` i ścieżki
 `sciezki`, `zapisz_sciezke`, `odtworz`: zapamiętane przejścia stron odtwarzane jednym wywołaniem z samonaprawą).
@@ -336,13 +336,13 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
   login.live.com, facebook.com/login), obchodzenia wykrywania automatu (`--user-agent`,
   `navigator.webdriver`, `xvfb-run`, `Xvfb`) i instalacji albo aktualizacji sterownika ekranu w locie
   (`computer-use install`, `trycua/cua`, `cua-driver`, `@@JARVO_DIR@@/komputer`).
-- **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `komputer/jarvo_cua.py`
+- **Computer use** (`docs/KOMPUTER.md`): Hermes woła sterownik ekranu tylko przez bramkę `jarvo-komputer bramka`
   (`HERMES_CUA_DRIVER_CMD`), która odmawia aktualizacji, instalacji i trybu bez ograniczeń; walidator pozwala na
   `computer_use` i klucze `cua:*` tylko agentowi z `komputer: true` i zabrania `approvals.mode: off`.
-  Komputer Jarva działa natywnie (`komputer/sterownik_cdp.py`, `jarvo komputer on|off|status|wyczysc|odswiez`
+  Komputer Jarva działa natywnie (`rust/jarvo-komputer/src/sterownik`, `jarvo komputer on|off|status|wyczysc|odswiez`
   i `pauza|wznow|dziennik`): własna przeglądarka sterowana po CDP przez proxy filtrujące (internet tak, sieć lokalna,
-  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`infra/komputer/wejscie.py`, `zasady.py`,
-  `komputer/zasady_natywne.py`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
+  metadane chmury, adresy hosta i port 25 nie). Wejście sterownika (`rust/jarvo-komputer/src/wejscie`,
+  `rust/jarvo-komputer/src/zasady.rs`) sprawdza każde wywołanie przed wysłaniem: płatności, zakupy, logowanie, wysyłkę,
   publikację, Enter w takim formularzu i wpisywanie haseł, kart, BLIK i kodów zostawia właścicielowi, sekretów nie
   wpisuje i ukrywa je w odpowiedziach, wyłącza schowek i DevTools. Pauzę zdejmie tylko właściciel; każde zadanie ma
   własne okno przeglądarki (`cudze_okno`); dziennik bez treści.
@@ -390,7 +390,8 @@ Widok **Mózg** w panelu pokazuje graf skarbca, notatki i wyszukiwarkę ([WIEDZA
 
 ## 7. Landing jarvo.pl (`site/`)
 
-Statyczna strona wgrywana na FTP. Ma: `.htaccess` (HSTS, CSP `frame-ancestors 'none'`, XFO DENY,
+Statyczna strona wgrywana na FTP: pikselowy świat, przez który Jarvo zjeżdża windą od pomysłu do gotowej latarni
+(PLAN, BUILD, REVIEW; opis w `site/README.md`). Ma: `.htaccess` (HSTS, CSP `frame-ancestors 'none'`, XFO DENY,
 nosniff, Referrer/Permissions-Policy, redirecty HTTPS i non-www, 404 dla dotfiles), `robots.txt`,
 `sitemap.xml`, `llms.txt`, `site.webmanifest`, favicon; `index.html` z canonical, JSON-LD, opisem
 130 znaków, width/height na obrazach; `app.js` bez innerHTML (DOM/DOMParser).
@@ -422,13 +423,13 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
 | `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |
 | `knowledge/` | szablon brand kitu (`brands/_szablon`); szablon USER.md jest w skillu `onboarding-interview` Jarva |
-| `komputer/` | computer use: bramka sterownika ekranu `jarvo_cua.py` (`HERMES_CUA_DRIVER_CMD`), wtyczka Jarva `plugin/` (narzędzie `komputer`); projekt i etapy w [KOMPUTER.md](KOMPUTER.md) |
+| `komputer/` | Wtyczki Hermesa do przeglądarki i narzędzia `komputer`. Program `jarvo-komputer` obsługuje bramkę (`HERMES_CUA_DRIVER_CMD`) i sterownik ekranu. [Opis](KOMPUTER.md) |
 | `pulpit/` | pulpit serwera dla agentów: wtyczka `plugin/` (narzędzie `pulpit`, zamek pulpitu) i silnik `plugin/silnik.py` w Pythonie systemu (AT-SPI, Wnck, Gdk, XTEST); projekt w [PULPIT.md](PULPIT.md) |
 | `wiedza/` | skarbiec wiedzy (drugi mózg): `wiedza.py` (zasiew, indeks FTS5, szukanie, szkice, orzeczenia, lint, graf, git), `SCHEMA.md`, zasiew księgi błędów `bledy/` i wtyczka (`plugin/`, w niej hak księgi błędów `ksiega_bledow.py`); projekt w [WIEDZA.md](WIEDZA.md) |
 | `branding/` | skórka Jarvo (banner, logo, motyw i tłumaczenie dashboardu), łatka powłoki `/jarvo` (`powloka.json`, `powloka.js`) |
 | `site/` | landing jarvo.pl |
 | `jarvo/` | Jarvo natywnie, w budowie ([NATYWNIE.md](NATYWNIE.md)): `sciezki.py` (katalogi i platforma na trzy systemy), `srodowisko.py` (zmienne procesów Jarva z narzędziami i modelami, bez sekretów i zmiennych obcych), `przenosne.py` (przenośne blokady, zapisy atomowe i ochrona dostępu), `manifest.py` (odczyt `vendor/natywne.lock.json`), `pobieracz.py` (pobieranie z sumą sha256, paskiem i wznawianiem, rozpakowanie z dowiązaniami, `usun` i `zmien_nazwe`), `hermes.py` (Hermes z przypięcia: checkout, środowisko menedżerem pm, front z pnpm i bezpieczna konfiguracja), `nadzorca.py` (`jarvo serwis`: brama i panel Hermesa, Komputer Jarva, gdy jest włączony, restart, logi z rotacją, kanał sterowania, trwałe zatrzymanie, co 5 min zatrzymuje na Linuksie scope'y skończonych kart: `sprzatanie_kart.py`), `autostart.py` (zadanie Harmonogramu `Jarvo-<SID>`, LaunchAgent `pl.jarvo.nadzorca`, `jarvo.service` w systemd --user), `zmiany_hosta.py` (dziennik `<stan>/zmiany-hosta.jsonl`, cofany od końca przy odinstalowaniu), `cli.py` (polecenie `jarvo`: instaluj, serwis, up, down, status, panel, chat, logs, autostart, doctor, wiedza, rutyny, update, uninstall, komputer, android, version, help), `instalator.py` (`jarvo instaluj` z paskiem: kroki składane z manifestu, na Windows dziś 42), `aktualizacja.py` (`jarvo update`: nowa wersja z GitHuba obok starej w `<program>/app/<sha12>`, jej instalator, doctor z rozgrzewką, powrót przy błędzie, sprzątanie starych wersji, pomocnik przycisku w panelu), `odinstalowanie.py` (`jarvo uninstall`: stop, autostart off, cofnięcie dziennika zmian hosta, usunięcie katalogów, dane tylko z `--all`, skan śladów), `komputer.py` (Komputer Jarva: ustawienia, przeglądarka z pinu, start przez nadzorcę albo w tle), `android.py` (telefon testowy przez adb i scrcpy), `przy_uzyciu.py` i `manimgx.py` (narzędzia przy pierwszym użyciu), `wiedza_cli.py` (skarbiec i rutyny w `jarvo` i `doctor`), `zgody_cli.py` (doctor: wtyczka zgód w każdym profilu bramy), `start.py` (launcher `python -I -X utf8` dla polecenia i autostartu), `bootstrap/` (instalacja jednym poleceniem: `install.ps1` i `install.sh`, domyślna od etapu E13) |
-| `rust/` | Jarvo w Ruście, w budowie ([rust/README.md](../rust/README.md)): `jarvo-rdzen` (logika bez Pythona), `jarvo-py` (moduł natywny `jarvo_rdzen`, którego podmoduły re-eksportują pliki w `jarvo/` wymienione w opisie Rusta), `jarvo` (binarka polecenia, na razie `jarvo version`) |
+| `rust/` | Jarvo w Ruście, w budowie ([rust/README.md](../rust/README.md)): `jarvo-fundament`, skrzynie logiki (`jarvo-logika-*`, `jarvo-narzedzia`), skrzynie programu `jarvo` (`jarvo-argumenty`, `jarvo-sesje`, `jarvo-instalacja`, `jarvo-build` i pozostałe), `jarvo-py` (moduł natywny `jarvo_rdzen`, którego podmoduły re-eksportują pliki w `jarvo/` wymienione w opisie Rusta) i binarka `jarvo` (polecenie CLI porównywane z wersją w Pythonie) |
 | `zgody/` | wtyczka zgód `jarvo-zgody` dla instalacji natywnej: tryby auto (domyślny), projekt, pytaj i pełny jak w Claude Code (hak `pre_tool_call`, polecenie `/tryb`) oraz strażnicy, którzy w każdym trybie, także z człowiekiem i pod YOLO, blokują masowe kasowanie i niszczenie danych, zabicie pracownika karty kanbana (`kill`, `pkill`, `killall`) i decyzję przypisaną właścicielowi bez jego cytatu i czasu; middleware `obraz.py` oddaje obraz z narzędzi MCP (np. `shot` telefonu) modelowi głównemu jako obraz; opis w `zgody/README.md`, budowa i instalacja we flocie w etapie E4 |
 | `install.sh`, `install.ps1` | `install.ps1` przekierowuje na `jarvo/bootstrap/install.ps1` (instalacja natywna); `install.sh` na macOS uruchamia instalację natywną, w WSL podaje polecenie PowerShella |
 | `requirements-dev.txt` | zależności testów/walidacji (`make dev-deps`: pytest, pyyaml, shellcheck) |

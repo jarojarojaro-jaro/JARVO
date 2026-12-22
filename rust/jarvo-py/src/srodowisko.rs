@@ -1,8 +1,8 @@
-//! Wiązanie `jarvo.srodowisko`: środowisko procesów Jarva (jarvo-rdzen `srodowisko`).
+//! Wiązanie `jarvo.srodowisko`: środowisko procesów Jarva (jarvo-logika-instalacji `srodowisko`).
 
 use std::path::Path;
 
-use jarvo_rdzen::srodowisko as rdzen;
+use jarvo_logika_instalacji::srodowisko as rdzen;
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 use serde_json::Value;
@@ -12,7 +12,7 @@ use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, slownik_py, z_json};
 
 pub const OPIS: &str = "Środowisko procesów Jarva (docs/NATYWNIE.md, S11 i c1): zmienne z otoczenia właściciela bez \
                         obcych i sekretów, katalogi narzędzi, modele, stałe ścieżki, znaczniki procesów floty i \
-                        zapis srodowisko.json; logika w jarvo-rdzen (rust/jarvo-rdzen/src/srodowisko.rs).";
+                        zapis srodowisko.json; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/srodowisko.rs).";
 
 fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Value>> {
     match obiekt {
@@ -25,7 +25,7 @@ fn opcjonalny_slownik(obiekt: Option<&Bound<'_, PyAny>>) -> PyResult<Option<Valu
 #[pyfunction]
 fn wczytaj_json<'py>(py: Python<'py>, p: &Bound<'py, PyAny>) -> PyResult<Bound<'py, PyAny>> {
     let p = sciezka_z(p)?;
-    z_json(py, &jarvo_rdzen::fundament::json::wczytaj_json(&p))
+    z_json(py, &jarvo_fundament::json::wczytaj_json(&p))
 }
 
 /// `<program>/current.json`: {"app", "hermes", "wersja", "web_dist"} albo `{}`.
@@ -200,10 +200,7 @@ fn zapisz<'py>(
 pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let py = m.py();
     let re = py.import("re")?;
-    let sekret = re.call_method1(
-        "compile",
-        (jarvo_rdzen::fundament::tekst::WZOR_SEKRETU, re.getattr("I")?),
-    )?;
+    let sekret = re.call_method1("compile", (jarvo_fundament::tekst::WZOR_SEKRETU, re.getattr("I")?))?;
     let nazwa_zmiennej = re.call_method1("compile", (rdzen::WZOR_NAZWY_ZMIENNEJ,))?;
     let frozenset = py.import("builtins")?.getattr("frozenset")?;
     let obce_upper: Vec<String> = rdzen::OBCE.iter().map(|o| o.to_uppercase()).collect();
@@ -229,7 +226,7 @@ pub fn wypelnij(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("TESSDATA", rdzen::TESSDATA)?;
     m.add("ZNACZNIK_HERMESA", rdzen::ZNACZNIK_HERMESA)?;
     m.add("PLIK_COMMITU_HERMESA", rdzen::PLIK_COMMITU_HERMESA)?;
-    m.add("WINDOWS", jarvo_rdzen::sciezki::WINDOWS)?;
+    m.add("WINDOWS", jarvo_fundament::sciezki::WINDOWS)?;
     m.add("_OBCE", frozenset.call1((PyTuple::new(py, obce_upper)?,))?)?;
     m.add("_POTRZEBNE", frozenset.call1((PyTuple::new(py, potrzebne_upper)?,))?)?;
     m.add_function(wrap_pyfunction!(wczytaj_json, m)?)?;

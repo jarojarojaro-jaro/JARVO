@@ -1,12 +1,13 @@
-//! Wiązanie `jarvo.modele`: modele z manifestu do `<dane>/jarvo/models` (jarvo-rdzen `modele`).
+//! Wiązanie `jarvo.modele`: modele z manifestu do `<dane>/jarvo/models` (jarvo-logika-instalacji `modele`).
 
-use jarvo_rdzen::modele as rdzen;
+use jarvo_logika_instalacji::modele as rdzen;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wartosc_py, z_json};
 
-pub const OPIS: &str = "Modele z manifestu do `<dane>/jarvo/models`; logika: rust/jarvo-rdzen/src/modele.rs.";
+pub const OPIS: &str =
+    "Modele z manifestu do `<dane>/jarvo/models`; logika: rust/jarvo-logika-instalacji/src/modele.rs.";
 
 pyo3::create_exception!(jarvo.modele, BladModelu, PyRuntimeError);
 

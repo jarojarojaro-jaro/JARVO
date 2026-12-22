@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import struct
+import urllib.parse
 import zipfile
 
 import pytest
@@ -101,7 +102,7 @@ class Serwer:
 
     def __call__(self, url, limit=5_000_000):
         self.adresy.append(url)
-        sp = seo.urllib.parse.urlsplit(url)
+        sp = urllib.parse.urlsplit(url)
         status, typ, tresc = self.pliki.get(sp.path, self.brak)
         return seo.Odpowiedz(status, typ, tresc, url)
 

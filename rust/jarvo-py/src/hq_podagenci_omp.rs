@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_podagenci_omp`: podagenci sesji omp (jarvo-rdzen `hq_podagenci_omp`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_podagenci_omp`: podagenci sesji omp (jarvo-logika-panelu `hq_podagenci_omp`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use jarvo_rdzen::hq_podagenci_omp as rdzen;
+use jarvo_logika_panelu::hq_podagenci_omp as rdzen;
 use pyo3::exceptions::{PyAttributeError, PyOSError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -18,7 +18,7 @@ fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 pub const OPIS: &str = "Podagenci sesji omp rozmówców (Operator, Kernel) na żywo w panelu (docs/HQ.md „Podagenci omp”); \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_podagenci_omp.rs).";
+                        logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_podagenci_omp.rs).";
 
 static ZEGAR: PyOnceLock<Py<PyAny>> = PyOnceLock::new();
 

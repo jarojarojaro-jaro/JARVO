@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowy`: magazyn rozmów aplikacji Jarvo (jarvo-rdzen `hq_rozmowy`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_rozmowy`: magazyn rozmów aplikacji Jarvo (jarvo-logika-panelu `hq_rozmowy`).
 
 #![allow(clippy::too_many_arguments)]
 
@@ -8,10 +8,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use jarvo_rdzen::fundament::sciezka::zlacz_wiele;
-use jarvo_rdzen::hq_rozmowy as rdzen;
-use jarvo_rdzen::hq_rozmowy::{Baza, BladSqlite, Otoczenie, Wartosc};
-use jarvo_rdzen::{Blad, Rodzaj, system};
+use jarvo_fundament::sciezka::zlacz_wiele;
+use jarvo_fundament::{Blad, Rodzaj, system};
+use jarvo_logika_panelu::hq_rozmowy as rdzen;
+use jarvo_logika_panelu::hq_rozmowy::{Baza, BladSqlite, Otoczenie, Wartosc};
 use pyo3::exceptions::{PyNameError, PyOSError, PyRuntimeError, PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -24,7 +24,7 @@ use crate::wspolne::{modul_sasiada, sciezka_py, sciezka_z, slownik_py, wartosc_p
 
 pub const OPIS: &str = "Magazyn rozmów aplikacji Jarvo: <dane>/jarvo/state/rozmowy.db (SQLite, tryb 0600); wątki, \
                         członkowie, rodowód sesji, wpisy, przebiegi, karty, migracje i import Bazy; logika w \
-                        jarvo-rdzen (rust/jarvo-rdzen/src/hq_rozmowy.rs).";
+                        jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_rozmowy.rs).";
 
 type KrotkaWersji = (i64, i64, i64, i64, i64);
 
@@ -512,7 +512,7 @@ impl<'py> Otoczenie for OtoczeniePy<'py> {
     }
 
     fn czy_sqlite(&self, blad: &Self::Blad) -> bool {
-        blad.rodzaj.is_some_and(jarvo_rdzen::fundament::sqlite::czy_blad_sqlite)
+        blad.rodzaj.is_some_and(jarvo_fundament::sqlite::czy_blad_sqlite)
     }
 
     fn czy_integrity(&self, blad: &Self::Blad) -> bool {

@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-narzedzia/src/lib.rs
 pub mod scripts_odswiez_prompt;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod scripts_odswiez_prompt;
 ## rust/README.md
 * `scripts/odswiez_prompt.py`: `jarvo.jarvo_rdzen.scripts_odswiez_prompt`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Sqlite,
     SqliteBaza,
     SqliteIntegralnosc,
@@ -20,6 +20,6 @@ mod scripts_odswiez_prompt;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-narzedzia/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml

@@ -8,7 +8,7 @@
 #
 # platformy: windows-x64, windows-arm64, macos-arm64, linux-x64, linux-arm64 (macOS Intel nie jest wspierany, I06).
 #   Windows arm64 bierze pliki x64 w emulacji (tylko Windows 11, I27), gdy nie ma natywnych albo brakuje im funkcji.
-#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.3 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.10 minos 15.7.4
+#   macOS: minimum 15. pandoc 3.12.1 i qpdf 12.4.4 mają w LC_BUILD_VERSION minos 15.0, Lightpanda 1.0.10 minos 15.7.4
 #   (pandoc 3.15 i Lightpanda: uruchomienie na macOS 15 sprawdza natywnie.yml).
 # pliki.<platforma>: url (https), sha256, rozmiar (B), format (zip | tar.gz | tar.xz | tar.bz2 | plik),
 #   usun_poziom (ile katalogów zdjąć z początku ścieżek w archiwum), bin (katalogi do PATH procesów Jarva,
@@ -365,7 +365,7 @@ narzedzia:
         rozmiar: 1717234
         format: zip
 
-  # Camoufox 159.0-beta.49 (digesty GitHuba): zapasowa przeglądarka ostrozna.py,
+  # Camoufox 159.0-beta.51 (digesty GitHuba): zapasowa przeglądarka ostrozna.py,
   # pobierana przy pierwszym użyciu (1,33–1,35 GB). JARVO_CAMOUFOX czyta ostrozna.py (executable_path biblioteki).
   # Repo, program, plik konfiguracji i pliki wydania nazywają się Camoucat (daijro/camoucat, camoucat-*.zip,
   # camoucat-bin, camoucat.exe, Camoucat.app, camoucat.cfg); biblioteka camoufox 0.5.6 zostaje pod dotychczasową nazwą.
@@ -376,38 +376,38 @@ narzedzia:
   # Windows arm64: build x86_64 w emulacji (tylko Windows 11). Paczki Windows i macOS zostają w całości.
   camoufox:
     zrodlo: camoufox
-    wersja: "159.0-beta.49"
+    wersja: "159.0-beta.51"
     kiedy: przy-uzyciu
     licencja: MPL-2.0 (Camoufox, Firefox) + fonty z paczki (OFL-1.1, Apache-2.0, CC-BY-4.0, GPL z wyjątkiem fontów, Adobe, Apple, Microsoft) + DLL Microsoftu
     rola: "zapasowa przeglądarka Łowcy i Sherlocka po odmowie strony (ostrozna.py, skill ostrozna-przegladarka)"
     pliki:
       windows-x64: &cf-win64
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-win.x86_64.zip
-        sha256: f6e368269c4b940960109161cf26b839aabfeeeee51b0b8fb91e694bb12df6cd
-        rozmiar: 1354292817
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-win.x86_64.zip
+        sha256: 2955b2c860a4fccf04df9ba052c3c666ce69fec2657e6577aa89a5ff5b7a292f
+        rozmiar: 1354279255
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/camoucat.exe"
       windows-arm64: *cf-win64
       macos-arm64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-mac.arm64.zip
-        sha256: 4ab79e177a6c9d55d42e3118ba311bc030935b7a00f8faf697eb2905f33eb5bf
-        rozmiar: 1329454307
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-mac.arm64.zip
+        sha256: 35bd1b02b0b474c9f687f7cb0d5dc53685304d8765bf08335e16864229d39ac9
+        rozmiar: 1329462007
         format: zip
         env:
           JARVO_CAMOUFOX: "{katalog}/Camoucat.app/Contents/MacOS/camoucat"
       linux-x64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.x86_64.zip
-        sha256: ea9c23558b425ef4cd23f46c26f54edd39740366bb54080bdd27d01492725e90
-        rozmiar: 1339306925
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-lin.x86_64.zip
+        sha256: 7076c29f16d28f913f2d1822b85a79f5fae45074319764dc65c6274a5050db22
+        rozmiar: 1339294262
         format: zip
         usun: &cf-usun-linux [fonts/M, fonts/MW, fonts/W]
         env:
           JARVO_CAMOUFOX: "{katalog}/camoucat-bin"
       linux-arm64:
-        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.49/camoucat-159.0-beta.49-lin.arm64.zip
-        sha256: d0ad4789ec19a7ad7d73d213eca96148112340c33698363049f6999492aaed7c
-        rozmiar: 1331766596
+        url: https://github.com/daijro/camoucat/releases/download/v159.0-beta.51/camoucat-159.0-beta.51-lin.arm64.zip
+        sha256: bfde823c028d2d8452b0e64ed58abe0e61530903ec0b9185428dc7e1c7326808
+        rozmiar: 1331774407
         format: zip
         usun: *cf-usun-linux
         env:
@@ -581,40 +581,40 @@ narzedzia:
   # macOS 15. Linux: glibc >= 2.34, libstdc++ z GLIBCXX_3.4.29, libz i libgmp z systemu.
   qpdf:
     zrodlo: qpdf
-    wersja: "12.4.3"
+    wersja: "12.4.4"
     licencja: Apache-2.0 (Windows statycznie zlib, libjpeg-turbo, OpenSSL; Linux z bibliotekami gnutls, nettle, libidn2, libunistring, libtasn1 na LGPL i p11-kit, libffi)
     rola: "PDF: łączenie, liczba stron, przepisanie pliku po usunięciu metadanych (konwertuj.py)"
     pliki:
       windows-x64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc64.zip
-        sha256: ca71e0cf021ba87613d791ac4c5ce735c10b6e21aee3ed1dae40a87f48cb7e30
-        rozmiar: 28114690
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-msvc64.zip
+        sha256: 1923ff288877af3ed67dcf3cfa2ef17eebb7e7b230f6775beeb2aa85dbd6cdad
+        rozmiar: 18505209
         format: zip
         usun_poziom: 1
         bin: ["bin"]
       windows-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-msvc-arm64.zip
-        sha256: b3dbb3a1e478b3cecdb9d0b35fefc5477e06eb3aeeede91443998c6885dc39b6
-        rozmiar: 29308453
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-msvc-arm64.zip
+        sha256: 8352ba7b6769ffdeadb8750b32d7e4a40003a92f4d88df995a4d8aaf92937ca0
+        rozmiar: 19696950
         format: zip
         usun_poziom: 1
         bin: ["bin"]
       macos-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-macos-arm64.zip
-        sha256: 037bd95c5ebce1fea87ee4da7e4c03a0fa1dd3aba048965e0fd666280154f7bb
-        rozmiar: 3230004
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-macos-arm64.zip
+        sha256: 135c637c7219a18d246360b31c4fde0d6bafb618efab39a19e9fa205bdfad1eb
+        rozmiar: 3238609
         format: zip
         bin: ["bin"]
       linux-x64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-x86_64.zip
-        sha256: 03de273657212297dd27d1c7d827e30b181a96dac7f0ce8466f20b38455c1781
-        rozmiar: 4045728
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-linux-x86_64.zip
+        sha256: 97a6a97d983827e9e89694b02936c41bd832af0646a7dd0058825cb4f6da4f04
+        rozmiar: 4050369
         format: zip
         bin: ["bin"]
       linux-arm64:
-        url: https://github.com/qpdf/qpdf/releases/download/v12.4.3/qpdf-12.4.3-bin-linux-aarch64.zip
-        sha256: 6141a6ab3e94f48de878748981c3a14601f56d504fca972fea642dc17595d67d
-        rozmiar: 3875582
+        url: https://github.com/qpdf/qpdf/releases/download/v12.4.4/qpdf-12.4.4-bin-linux-aarch64.zip
+        sha256: 4c727247c38776f1ba154322542e6c5f6b083a3dbfcbf61863d7fd3b570e328c
+        rozmiar: 3881532
         format: zip
         bin: ["bin"]
 

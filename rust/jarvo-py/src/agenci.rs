@@ -1,10 +1,10 @@
-//! Wiązanie `jarvo.agenci`: agenci właściciela (jarvo-rdzen `agenci`).
+//! Wiązanie `jarvo.agenci`: agenci właściciela (jarvo-logika-instalacji `agenci`).
 
 use std::io;
 use std::path::Path;
 
-use jarvo_rdzen::agenci as rdzen;
-use jarvo_rdzen::sciezki::Uklad;
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_logika_instalacji::agenci as rdzen;
 use pyo3::exceptions::{PyException, PyOSError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -14,8 +14,8 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Agenci właściciela: `jarvo agent nowy|lista|wdroz`, wpisy fleet.yaml, SOUL.md, stan \
-                        wdrożenia i pętla czekania z przerywanym zamkiem; logika w jarvo-rdzen \
-                        (rust/jarvo-rdzen/src/agenci.rs).";
+                        wdrożenia i pętla czekania z przerywanym zamkiem; logika w jarvo-logika-instalacji \
+                        (rust/jarvo-logika-instalacji/src/agenci.rs).";
 
 type P<'py> = Bound<'py, PyAny>;
 type O = Py<PyAny>;

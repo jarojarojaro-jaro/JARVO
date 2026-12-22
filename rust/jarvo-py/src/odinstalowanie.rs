@@ -1,4 +1,4 @@
-//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-rdzen `odinstalowanie`).
+//! Wiązanie `jarvo.odinstalowanie`: odinstalowanie Jarva natywnie (jarvo-logika-instalacji `odinstalowanie`).
 
 use std::any::Any;
 use std::cell::RefCell;
@@ -11,26 +11,26 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use jarvo_rdzen::odinstalowanie as rdzen;
-use jarvo_rdzen::odinstalowanie::{
+use jarvo_fundament::sciezki::Uklad;
+use jarvo_logika_instalacji::odinstalowanie as rdzen;
+use jarvo_logika_instalacji::odinstalowanie::{
     BladOd, Opcje, Otoczenie as OtoczenieRdzen, Sasiedzi, Wywolanie, Zaplecze as ZapleczeRdzen,
 };
-use jarvo_rdzen::sciezki::Uklad;
 use pyo3::exceptions::{
     PyAttributeError, PyBaseException, PyImportError, PyKeyboardInterrupt, PyOSError, PyOverflowError, PyRuntimeError,
     PyValueError,
 };
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
-use pyo3::types::{PyBool, PyBytes, PyCFunction, PyDict, PyList, PyModule, PySet, PyString, PyTuple, PyType};
+use pyo3::types::{PyCFunction, PyDict, PyList, PyModule, PySet, PyTuple, PyType};
 use serde_json::{Map, Value};
 
 use crate::sciezki::uklad_z;
-use crate::wspolne::{sciezka_py, sciezka_z, wyjatek, z_json};
+use crate::wspolne::{napis_py_do_rdzen, napis_rdzen_do_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Odinstalowanie Jarva natywnie: `jarvo uninstall [--all] [--yes] [--json]` (docs/NATYWNIE.md: \
                         N11, c4 „jarvo uninstall”, D08, T08, etap E13) i narzędzia wspólne z aktualizacją; logika w \
-                        jarvo-rdzen (rust/jarvo-rdzen/src/odinstalowanie.rs).";
+                        jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/odinstalowanie.rs).";
 
 pyo3::create_exception!(
     jarvo.odinstalowanie,
@@ -120,44 +120,6 @@ fn z_bledu(py: Python<'_>, blad: BladOd) -> PyErr {
     }
 }
 
-/// Pythonowy napis do postaci rdzenia (z samotnymi surrogatami).
-fn napis_py_do_rdzen(obj: &Bound<'_, PyAny>) -> PyResult<String> {
-    let s = obj.str()?;
-    let bajty = s.call_method1("encode", ("utf-8", "surrogatepass"))?;
-    let b = bajty.cast::<PyBytes>()?;
-    Ok(rdzen::napis_z_wtf8(b.as_bytes()))
-}
-
-/// Napis rdzenia do Pythona (samotne surrogaty wracają).
-fn napis_rdzen_do_py<'py>(py: Python<'py>, s: &str) -> PyResult<Bound<'py, PyAny>> {
-    if !s.contains('\u{fffe}') {
-        return Ok(PyString::new(py, s).into_any());
-    }
-    let bajty = rdzen::wtf8_z_napisu(s);
-    PyBytes::new(py, &bajty).call_method1("decode", ("utf-8", "surrogatepass"))
-}
-
-fn z_json_rdzen<'py>(py: Python<'py>, v: &Value) -> PyResult<Bound<'py, PyAny>> {
-    Ok(match v {
-        Value::String(s) => napis_rdzen_do_py(py, s)?,
-        Value::Array(lista) => {
-            let elementy: Vec<Bound<'py, PyAny>> = lista
-                .iter()
-                .map(|x| z_json_rdzen(py, x))
-                .collect::<PyResult<Vec<_>>>()?;
-            PyList::new(py, elementy)?.into_any()
-        }
-        Value::Object(mapa) => {
-            let slownik = PyDict::new(py);
-            for (k, x) in mapa {
-                slownik.set_item(napis_rdzen_do_py(py, k)?, z_json_rdzen(py, x)?)?;
-            }
-            slownik.into_any()
-        }
-        _ => z_json(py, v)?,
-    })
-}
-
 fn uruchom_z_przerwaniem<T>(
     py: Python<'_>,
     f: impl FnOnce(&mut dyn FnMut() -> io::Result<()>) -> Result<T, BladOd>,
@@ -186,46 +148,6 @@ fn uruchom_z_przerwaniem<T>(
     }
 }
 
-fn wartosc_py(obj: &Bound<'_, PyAny>) -> PyResult<Value> {
-    if obj.is_none() {
-        return Ok(Value::Null);
-    }
-    if let Ok(b) = obj.cast::<PyBool>() {
-        return Ok(Value::Bool(b.is_true()));
-    }
-    if let Ok(s) = obj.cast::<PyString>() {
-        return Ok(Value::String(napis_py_do_rdzen(s.as_any())?));
-    }
-    if let Ok(d) = obj.cast::<PyDict>() {
-        let mut mapa = Map::new();
-        for (k, v) in d.iter() {
-            mapa.insert(napis_py_do_rdzen(&k)?, wartosc_py(&v)?);
-        }
-        return Ok(Value::Object(mapa));
-    }
-    if let Ok(l) = obj.cast::<PyList>() {
-        let mut lista = Vec::new();
-        for x in l.iter() {
-            lista.push(wartosc_py(&x)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(t) = obj.cast::<PyTuple>() {
-        let mut lista = Vec::new();
-        for x in t.iter() {
-            lista.push(wartosc_py(&x)?);
-        }
-        return Ok(Value::Array(lista));
-    }
-    if let Ok(i) = obj.extract::<i64>() {
-        return Ok(Value::from(i));
-    }
-    if let Ok(f) = obj.extract::<f64>() {
-        return Ok(Value::from(f));
-    }
-    Ok(Value::String(napis_py_do_rdzen(obj)?))
-}
-
 fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
     let d = if let Ok(d) = obj.cast::<PyDict>() {
         d.clone()
@@ -242,7 +164,7 @@ fn slownik_py(obj: &Bound<'_, PyAny>) -> PyResult<Map<String, Value>> {
 fn mapa_do_py<'py>(py: Python<'py>, mapa: &Map<String, Value>) -> PyResult<Bound<'py, PyDict>> {
     let d = PyDict::new(py);
     for (k, v) in mapa {
-        d.set_item(napis_rdzen_do_py(py, k)?, z_json_rdzen(py, v)?)?;
+        d.set_item(napis_rdzen_do_py(py, k)?, z_json(py, v)?)?;
     }
     Ok(d)
 }
@@ -1004,7 +926,7 @@ impl Sasiedzi for SasiedziPy {
     }
 
     fn dom(&self) -> Result<PathBuf, BladOd> {
-        jarvo_rdzen::system::dom().map_err(BladOd::Blad)
+        jarvo_fundament::system::dom().map_err(BladOd::Blad)
     }
 }
 
@@ -1299,7 +1221,7 @@ fn _wpis_aplikacji<'py>(py: Python<'py>, nazwa: &str) -> PyResult<Option<Bound<'
         return Ok(None);
     }
     match rdzen::wpis_aplikacji(nazwa) {
-        Some(m) => Ok(Some(z_json_rdzen(py, &Value::Object(m))?)),
+        Some(m) => Ok(Some(z_json(py, &Value::Object(m))?)),
         None => Ok(None),
     }
 }
@@ -1326,7 +1248,7 @@ fn env_podprocesu<'py>(py: Python<'py>, u: &Bound<'py, PyAny>, env: &Bound<'py, 
     let u = uklad_z(u)?;
     let env = slownik_py(env)?;
     let wynik = rdzen::env_podprocesu_z(&u, &env, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
-    z_json_rdzen(py, &Value::Object(wynik))
+    z_json(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
@@ -1429,7 +1351,7 @@ fn skan_sladow<'py>(
         klucz_zostaje,
     )
     .map_err(|e| z_bledu(py, e))?;
-    z_json_rdzen(py, &Value::Object(wynik))
+    z_json(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
@@ -1447,7 +1369,7 @@ fn stan_autostartu<'py>(
         obj: z.clone().unbind(),
     };
     let wynik = rdzen::stan_autostartu_z(&u, &mut ot, &mut z, &SasiedziPy::nowy()).map_err(|e| z_bledu(py, e))?;
-    z_json_rdzen(py, &Value::Object(wynik))
+    z_json(py, &Value::Object(wynik))
 }
 
 #[pyfunction]
@@ -1601,7 +1523,7 @@ fn odinstaluj<'py>(
     let domyslny = domyslny_log(py, false)?;
     let log_py = log_albo_domyslny(log, domyslny)?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
-    let raport_py = z_json_rdzen(py, &raport)?;
+    let raport_py = z_json(py, &raport)?;
     Ok((kod, raport_py))
 }
 
@@ -1623,7 +1545,7 @@ fn polecenie(
     let log_py = log_albo_domyslny(None, domyslny)?;
     let (kod, raport) = odinstaluj_wewnatrz(py, u, &ot_py, &z_py, &log_py, wszystko, tak)?;
     if jako_json {
-        let raport_py = z_json_rdzen(py, &raport)?;
+        let raport_py = z_json(py, &raport)?;
         let json_mod = py.import("json")?;
         let kw = PyDict::new(py);
         kw.set_item("ensure_ascii", false)?;
@@ -1694,7 +1616,7 @@ impl OdinstalowaniePy {
     #[getter]
     fn raport<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyAny>> {
         let raport = self.stan.borrow().raport.clone();
-        z_json_rdzen(py, &Value::Object(raport))
+        z_json(py, &Value::Object(raport))
     }
 
     #[getter]

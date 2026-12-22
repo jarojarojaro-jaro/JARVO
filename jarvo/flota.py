@@ -1,5 +1,5 @@
 """Flota natywnie: build profili i instalacja floty w układzie instalacji (docs/NATYWNIE.md: S05, S06, S07, E4):
-re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-rdzen/src/flota.rs, wiązanie z Pythonem:
+re-eksport z modułu natywnego jarvo_rdzen. Logika i opis: rust/jarvo-logika-instalacji/src/flota.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/flota.rs, budowa modułu: rust/README.md.
 """
 from __future__ import annotations

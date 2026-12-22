@@ -92,6 +92,14 @@ def plik_modulu(app: Path, windows: bool = os.name == "nt") -> Path:
     return app / "jarvo" / ("jarvo_rdzen.pyd" if windows else "jarvo_rdzen.abi3.so")
 
 
+def plik_komputera(app: Path, plat: str) -> Path:
+    return app / "jarvo" / ("jarvo-komputer.exe" if plat.startswith("windows") else "jarvo-komputer")
+
+
+def paczka_komputera(plat: str) -> str:
+    return f"jarvo-komputer-{plat}" + (".exe" if plat.startswith("windows") else "")
+
+
 def plik_skrotu(app: Path) -> Path:
     return app / "jarvo" / "jarvo_rdzen.skrot"
 
@@ -208,11 +216,12 @@ def _zapisz_atomowo(cel: Path, dane: bytes, tryb: int) -> None:
         raise
 
 
-def poloz(app: Path, dane: bytes, skrot_rust: str, plat: str) -> None:
+def poloz(app: Path, dane: bytes, skrot_rust: str, plat: str, komputer: bytes) -> None:
     """Moduł platformy `plat` i plik skrótu (wiersz skrótu, wiersz platformy) w jarvo/, każdy atomowo; skrót po
     module (urwane w środku = pobranie od nowa)."""
     modul = plik_modulu(app, plat.startswith("windows"))
     try:
+        _zapisz_atomowo(plik_komputera(app, plat), komputer, 0o755)
         _zapisz_atomowo(modul, dane, 0o755)
         _zapisz_atomowo(plik_skrotu(app), f"{skrot_rust}\n{plat}\n".encode("utf-8"), 0o644)
     except PermissionError as e:
@@ -220,16 +229,10 @@ def poloz(app: Path, dane: bytes, skrot_rust: str, plat: str) -> None:
                           "katalogu) albo katalog jest tylko do odczytu") from None
 
 
-def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
-            log: Callable[[str], None] = print, plat: str | None = None) -> None:
-    """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
-    z SUMY.txt, inaczej stary plik zostaje bez zmian."""
-    skrot_rust = skrot_rust or skrot(app)
-    plat, wydanie = plat or platforma(), nazwa_wydania(skrot_rust)
-    paczka = nazwa_paczki(plat)
+def _z_wydania(wydanie: str, paczka: str, plat: str, env: Mapping[str, str], log: Callable[[str], None]) -> bytes:
     try:
         adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka], env)
-        log(f"moduł jarvo_rdzen: pobieram {paczka} z wydania {wydanie}")
+        log(f"pobieram {paczka} z wydania {wydanie}")
         sumy_wydania = {}
         for wiersz in _pobierz(adresy[SUMY], f"{SUMY} wydania {wydanie}", accept=accept,
                                klucz=klucz).decode("utf-8").splitlines():
@@ -244,7 +247,65 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
     if suma(dane) != sumy_wydania[paczka]:
         raise BladRdzenia(f"suma {paczka} z wydania {wydanie} się nie zgadza (plik {suma(dane)[:16]}…, {SUMY} "
                           f"{sumy_wydania[paczka][:16]}…): moduł zostaje bez zmian. Spróbuj jeszcze raz.")
-    poloz(app, dane, skrot_rust, plat)
+    return dane
+
+
+def program(app: Path, env: Mapping[str, str] = os.environ) -> Path:
+    """Wejście dla aktualizacji ze starszego Jarva: publikujemy binarkę dopiero po weryfikacji obu plików."""
+    plat = platforma()
+    rozszerzenie = ".exe" if plat.startswith("windows") else ""
+    katalog = app / "bin"
+    cel = katalog / f"jarvo{rozszerzenie}"
+    if katalog.is_symlink() or (hasattr(katalog, "is_junction") and katalog.is_junction()) or cel.is_symlink():
+        raise BladRdzenia(f"odmawiam instalacji przez dowiązanie: {cel}")
+    skrot_rust = skrot(app)
+    zgodny = aktualny(app, skrot_rust, plat)
+    if cel.is_file() and zgodny:
+        return cel
+
+    def log(tekst: str) -> None:
+        print(tekst, file=sys.stderr, flush=True)
+
+    dane = _z_wydania(nazwa_wydania(skrot_rust), f"jarvo-{plat}{rozszerzenie}", plat, env, log)
+    if not zgodny:
+        pobierz(app, skrot_rust, env, log, plat)
+    katalog.mkdir(exist_ok=True)
+    _zapisz_atomowo(cel, dane, 0o755)
+    return cel
+
+
+def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
+            log: Callable[[str], None] = print, plat: str | None = None) -> None:
+    """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
+    z SUMY.txt, inaczej stary plik zostaje bez zmian."""
+    skrot_rust = skrot_rust or skrot(app)
+    plat, wydanie = plat or platforma(), nazwa_wydania(skrot_rust)
+    paczka = nazwa_paczki(plat)
+    program = paczka_komputera(plat)
+    try:
+        adresy, accept, klucz = _adresy(wydanie, [SUMY, paczka, program], env)
+        log(f"moduł jarvo_rdzen: pobieram {paczka} z wydania {wydanie}")
+        sumy_wydania = {}
+        for wiersz in _pobierz(adresy[SUMY], f"{SUMY} wydania {wydanie}", accept=accept,
+                               klucz=klucz).decode("utf-8").splitlines():
+            czesci = wiersz.split()
+            if len(czesci) == 2:
+                sumy_wydania[czesci[1].lstrip("*")] = czesci[0].lower()
+        def sprawdzona(nazwa: str) -> bytes:
+            if nazwa not in sumy_wydania:
+                raise BrakWydania(f"{SUMY} wydania {wydanie} nie ma pliku {nazwa}")
+            plik = _pobierz(adresy[nazwa], f"{nazwa} z wydania {wydanie}", accept=accept, klucz=klucz)
+            skrot_pliku = suma(plik)
+            if skrot_pliku != sumy_wydania[nazwa]:
+                raise BladRdzenia(f"suma {nazwa} z wydania {wydanie} się nie zgadza (plik {skrot_pliku[:16]}…, "
+                                  f"{SUMY} {sumy_wydania[nazwa][:16]}…): moduł zostaje bez zmian. Spróbuj jeszcze raz.")
+            return plik
+
+        dane = sprawdzona(paczka)
+        komputer = sprawdzona(program)
+    except BrakWydania as e:
+        raise BrakWydania(f"brak wydania {wydanie} z modułem jarvo_rdzen dla {plat} ({e})") from None
+    poloz(app, dane, skrot_rust, plat, komputer)
     log(f"moduł jarvo_rdzen: {plik_modulu(app, plat.startswith('windows'))} ({len(dane)} B, {plat}, suma zgodna)")
 
 
@@ -291,9 +352,16 @@ def zbuduj(app: Path, argumenty: list[str] | None = None, log: Callable[[str], N
             if czlon not in kolo.namelist():
                 raise BladRdzenia(f"koło {znalezione[0].name} nie ma {czlon}")
             dane = kolo.read(czlon)
+    wynik = subprocess.run([cargo, "build", "--release", "--locked", "-p", "jarvo-komputer",
+                            "--message-format=json-render-diagnostics"], cwd=app / "rust", env=env,
+                           stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    program = next((w["executable"] for w in map(json.loads, wynik.stdout.splitlines())
+                    if w.get("executable") and w["target"]["name"] == "jarvo-komputer"), None)
+    if wynik.returncode or not program:
+        raise BladRdzenia(f"budowa jarvo-komputer zakończyła się kodem {wynik.returncode}")
     if skrot(app) != skrot_rust:
         raise BladRdzenia("rust/ zmienił się w trakcie budowy: uruchom polecenie jeszcze raz")
-    poloz(app, dane, skrot_rust, platforma())
+    poloz(app, dane, skrot_rust, platforma(), Path(program).read_bytes())
     log(f"moduł jarvo_rdzen: {plik_modulu(app)} ({len(dane)} B, zbudowany lokalnie)")
 
 
@@ -306,8 +374,8 @@ def zapisany(app: Path) -> tuple[str | None, str | None]:
 def aktualny(app: Path, skrot_rust: str | None = None, plat: str | None = None) -> bool:
     """Moduł platformy `plat` (domyślnie tego Pythona) jest, a jego skrót pasuje do rust/ tego drzewa."""
     plat = plat or platforma()
-    return plik_modulu(app, plat.startswith("windows")).is_file() and \
-        zapisany(app) == (skrot_rust or skrot(app), plat)
+    return (plik_modulu(app, plat.startswith("windows")).is_file() and plik_komputera(app, plat).is_file()
+            and zapisany(app) == (skrot_rust or skrot(app), plat))
 
 
 def zapewnij(app: Path, env: Mapping[str, str] = os.environ, log: Callable[[str], None] = print,

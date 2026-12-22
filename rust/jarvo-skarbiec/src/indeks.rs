@@ -1,6 +1,6 @@
 //! Indeks skarbca (`Indeks` z `wiedza/wiedza.py`): SQLite `state/wiedza.db` (FTS5), przyrostowe odświeżanie,
 //! status, klucze notatek i pokrycie wektorów. Cały dostęp do bazy przez `rusqlite` (ten sam SQLite co
-//! `jarvo_rdzen::fundament::sqlite`); odczyt w doctorze przez `fundament::sqlite::odczyt` w rdzeniu.
+//! `jarvo_fundament::sqlite`); odczyt w doctorze przez `fundament::sqlite::odczyt` w rdzeniu.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -14,13 +14,13 @@ use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::skrot::sha256_hex;
-use jarvo_rdzen::fundament::tekst::zloz;
-use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::skrot::sha256_hex;
+use jarvo_fundament::tekst::zloz;
+use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
 use crate::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, FOLDERY_SKARBCA, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, KSIEGA, MAX_PYTAN_KLUCZY,
@@ -33,11 +33,9 @@ use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
 static LOG_WPIS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[(\d{4}-\d{2}-\d{2})\] (\w+)").expect("LOG_WPIS_RE"));
 const TABELA_FTS: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2')";
-const SCHEMA: &str = r#"
-CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
-    typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
-CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze,
-    tokenize='unicode61 remove_diacritics 2');
+const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
+                typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
+CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS klucze(sciezka TEXT PRIMARY KEY, odcisk TEXT);
 CREATE TABLE IF NOT EXISTS linki(z TEXT, do_ TEXT, etykieta TEXT, auto INTEGER, rozwiazany INTEGER);
 CREATE INDEX IF NOT EXISTS linki_do ON linki(do_);
@@ -45,13 +43,13 @@ CREATE TABLE IF NOT EXISTS meta(klucz TEXT PRIMARY KEY, wartosc TEXT);
 CREATE TABLE IF NOT EXISTS aliasy(sciezka TEXT, alias TEXT, tytul TEXT);
 CREATE INDEX IF NOT EXISTS aliasy_sciezka ON aliasy(sciezka);
 CREATE TABLE IF NOT EXISTS wektory(sciezka TEXT PRIMARY KEY, hash TEXT, model TEXT, wektor BLOB, mtime REAL,
-    rozmiar INTEGER);
+                rozmiar INTEGER);
 CREATE TABLE IF NOT EXISTS sekcje(sciezka TEXT PRIMARY KEY, rodzic TEXT, mtime REAL, rozmiar INTEGER, tytul TEXT,
-    streszczenie TEXT, typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT);
+                streszczenie TEXT, typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT);
 CREATE INDEX IF NOT EXISTS sekcje_rodzic ON sekcje(rodzic);
 CREATE VIEW IF NOT EXISTS wpisy AS
-    SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM pliki
-    UNION ALL SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM sekcje;
+                SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM pliki
+                UNION ALL SELECT sciezka, mtime, rozmiar, tytul, streszczenie, typ, status, agent, folder, zmieniono FROM sekcje;
 "#;
 
 fn blad_sqlite(e: rusqlite::Error) -> Blad {
@@ -133,8 +131,29 @@ impl fmt::Debug for Indeks {
 
 impl Indeks {
     pub fn nowy(sk: Skarbiec) -> Result<Self, Blad> {
-        fs::create_dir_all(&sk.stan).map_err(|e| Blad::systemu(e, &sk.stan))?;
-        let db = Connection::open(sk.stan.join("wiedza.db")).map_err(blad_sqlite)?;
+        let mut indeks = Self::bez_bazy(sk);
+        indeks.otworz_baze()?;
+        Ok(indeks)
+    }
+
+    /// Indeks z samym skarbcem, bez otwierania `wiedza.db` (panel otwiera bazę dopiero przy odświeżeniu,
+    /// jak Python `Panel`: odczyt pamięci i uwaga do notatki nie zakładają indeksu).
+    pub fn bez_bazy(sk: Skarbiec) -> Self {
+        Self {
+            sk,
+            db: None,
+            przebuduj: false,
+            klucze_cache: None,
+            silnik: "slowa".to_owned(),
+        }
+    }
+
+    fn otworz_baze(&mut self) -> Result<(), Blad> {
+        if self.db.is_some() {
+            return Ok(());
+        }
+        fs::create_dir_all(&self.sk.stan).map_err(|e| Blad::systemu(e, &self.sk.stan))?;
+        let db = Connection::open(self.sk.stan.join("wiedza.db")).map_err(blad_sqlite)?;
         db.busy_timeout(Duration::from_secs(10)).map_err(blad_sqlite)?;
         db.execute_batch(SCHEMA).map_err(blad_sqlite)?;
         let wersja: Option<String> = db
@@ -144,14 +163,9 @@ impl Indeks {
             .optional()
             .map_err(blad_sqlite)?
             .flatten();
-        let przebuduj = wersja.as_deref() != Some(WERSJA_INDEKSU);
-        Ok(Self {
-            sk,
-            db: Some(db),
-            przebuduj,
-            klucze_cache: None,
-            silnik: "slowa".to_owned(),
-        })
+        self.przebuduj = wersja.as_deref() != Some(WERSJA_INDEKSU);
+        self.db = Some(db);
+        Ok(())
     }
 
     pub fn zamknij(&mut self) {
@@ -204,6 +218,7 @@ impl Indeks {
     }
 
     pub fn odswiez(&mut self, pelny: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+        self.otworz_baze()?;
         let db = self
             .db
             .take()

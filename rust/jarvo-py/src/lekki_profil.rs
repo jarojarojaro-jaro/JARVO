@@ -1,7 +1,7 @@
-//! Wiązanie `jarvo.lekki_profil`: lekki profil Jarva (jarvo-rdzen `lekki_profil`).
+//! Wiązanie `jarvo.lekki_profil`: lekki profil Jarva (jarvo-logika-instalacji `lekki_profil`).
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::lekki_profil::{self as rdzen, Sasiad};
+use jarvo_fundament::Blad;
+use jarvo_logika_instalacji::lekki_profil::{self as rdzen, Sasiad};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use serde_json::Value;
@@ -10,7 +10,7 @@ use crate::sciezki::uklad_z;
 use crate::wspolne::{sciezka_py, slownik_py, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Lekki profil Jarva (profiles/jarvo-lekki) dla małych modeli lokalnych: SOUL, config.yaml, \
-                        .env i wtyczka stylu; logika w jarvo-rdzen (rust/jarvo-rdzen/src/lekki_profil.rs).";
+                        .env i wtyczka stylu; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/lekki_profil.rs).";
 
 /// Błąd wiązania: wyjątek Pythona albo błąd rdzenia przetłumaczony na wyjątek Pythona.
 struct BladPy(PyErr);
@@ -75,7 +75,7 @@ impl Sasiad for SasiadPy {
         Python::attach(|py| lokalny_ai(py)?.getattr("KLUCZ")?.extract::<String>()).map_err(BladPy)
     }
 
-    fn ustawienie_local_ai(&mut self, _u: &jarvo_rdzen::sciezki::Uklad) -> Result<Value, BladPy> {
+    fn ustawienie_local_ai(&mut self, _u: &jarvo_fundament::sciezki::Uklad) -> Result<Value, BladPy> {
         Python::attach(|py| {
             let u = self.u(py)?;
             let wynik = lokalny_ai(py)?.call_method1("ustawienie", (u,))?;
@@ -86,7 +86,7 @@ impl Sasiad for SasiadPy {
 
     fn model_zapasowy_local_ai(
         &mut self,
-        _u: &jarvo_rdzen::sciezki::Uklad,
+        _u: &jarvo_fundament::sciezki::Uklad,
         d: &Value,
         lista: Option<&Value>,
     ) -> Result<Value, BladPy> {

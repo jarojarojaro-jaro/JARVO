@@ -1,0 +1,17 @@
+[package]
+name = "jarvo-agenci"
+description = "Natywny adapter polecenia `jarvo agent nowy|lista|wdroz` (jarvo-logika-instalacji agenci) bez PyO3"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-flota = { path = "../jarvo-flota" }
+jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

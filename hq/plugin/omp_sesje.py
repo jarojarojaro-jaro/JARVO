@@ -1,6 +1,6 @@
 """Sesje omp jako rozmówcy panelu: re-eksport z modułu natywnego jarvo_rdzen.hq_omp_sesje.
 
-Logika: rust/jarvo-rdzen/src/hq_omp_sesje.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_omp_sesje.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_omp_sesje.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_omp_sesje.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

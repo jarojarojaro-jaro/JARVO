@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.jarvo_rdzen.hq_omp_sesje`: sesje omp jako rozmówcy panelu (jarvo-rdzen `hq_omp_sesje`).
+//! Wiązanie `jarvo.jarvo_rdzen.hq_omp_sesje`: sesje omp jako rozmówcy panelu (jarvo-logika-panelu `hq_omp_sesje`).
 
 use std::cell::RefCell;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
+use jarvo_fundament::Blad;
+use jarvo_logika_panelu::hq_omp_sesje::{self as rdzen, Przerwanie, Wpis as WpisR, Wywolania};
 use pyo3::exceptions::{PyAttributeError, PyRuntimeError, PyTypeError};
 use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PyModule, PyString, PyTuple};
@@ -15,7 +15,7 @@ use serde_json::{Map, Value};
 use crate::wspolne::{prawdziwa_sciezka, przerwanie_py, sciezka_py, sciezka_z, wartosc_py, wyjatek, z_json};
 
 pub const OPIS: &str = "Sesje omp jako rozmówcy panelu: wpisy z sesje.json, skrzynka, blokada, dzierżawa, stan, ogon tury; \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/hq_omp_sesje.rs).";
+                        logika w jarvo-logika-panelu (rust/jarvo-logika-panelu/src/hq_omp_sesje.rs).";
 
 const NAZWY_NADPISAN: [&str; 7] = [
     "wpisy",
@@ -622,7 +622,7 @@ impl<'py> Kontekst<'py> {
     }
 
     fn sentinel(&self) -> Blad {
-        Blad::komunikat(jarvo_rdzen::Rodzaj::System, "błąd funkcji zwrotnej")
+        Blad::komunikat(jarvo_fundament::Rodzaj::System, "błąd funkcji zwrotnej")
     }
 
     fn nadpisanie(&self, nazwa: &str) -> Option<Py<PyAny>> {

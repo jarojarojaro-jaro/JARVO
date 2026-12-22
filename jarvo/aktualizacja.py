@@ -1,6 +1,6 @@
 """Aktualizacja Jarva natywnie: `jarvo update` i pomocnik aktualizacji dla panelu (docs/NATYWNIE.md: N09, c4
 „jarvo update”, S09, H16, D07, N15, I30, I40 „wersje obok siebie”). Re-eksport z modułu natywnego jarvo_rdzen;
-logika: rust/jarvo-rdzen/src/aktualizacja.rs, wiązanie z Pythonem: rust/jarvo-py/src/aktualizacja.rs, budowa
+logika: rust/jarvo-logika-instalacji/src/aktualizacja.rs, wiązanie z Pythonem: rust/jarvo-py/src/aktualizacja.rs, budowa
 modułu: rust/README.md.
 """
 from .jarvo_rdzen.aktualizacja import (API, BladAktualizacji, CZAS_STARTU, CZEKAJ_NA_KARTY_S,  # noqa: F401

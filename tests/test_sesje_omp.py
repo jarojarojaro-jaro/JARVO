@@ -1107,6 +1107,8 @@ def test_restart_skrzynki_w_trakcie_tury(w, at, tmp_path, po_zapisie_tury, stop)
 def test_sierota_po_padnietej_skrzynce(w, at):
     sierota = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "omp", "--session-dir", str(w.sesje)])
     threading.Thread(target=sierota.wait, daemon=True).start()     # jak init: zombie znika od razu
+    # pod obciążeniem exec jeszcze nie nastąpił i wiersz procesu to wiersz rodzica: skrzynka nie poznałaby omp
+    czekaj(lambda: om.proces_tury(w, sierota.pid, ""), czas=10, opis="sierota widoczna jako omp sesji")
     try:
         (w.tura / "20261117-120000-abcdef.jsonl").write_text('{"typ": "delta", "tekst": "A"}\n')
         om.zapisz_stan(w, rpc={"pid": sierota.pid, "skrzynka": 999999, "od": 1},

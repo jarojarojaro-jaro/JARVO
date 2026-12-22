@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Mapa kodu (graf wywołań) dla dużego, istniejącego repo. Re-eksport z modułu natywnego
-jarvo.jarvo_rdzen.shared_graf_kodu; logika: rust/jarvo-rdzen/src/shared_graf_kodu.rs, wiązanie:
+jarvo.jarvo_rdzen.shared_graf_kodu; logika: rust/jarvo-narzedzia/src/shared_graf_kodu.rs, wiązanie:
 rust/jarvo-py/src/shared_graf_kodu.rs.
 """
 

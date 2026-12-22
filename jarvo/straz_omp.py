@@ -1,5 +1,5 @@
 """Straż sesji omp: jeden proces na sesję i koniec pliku sesji tam, gdzie skończył ostatni prawdziwy proces.
-Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-rdzen/src/straz_omp.rs, wiązanie z Pythonem:
+Re-eksport z modułu natywnego jarvo_rdzen; logika: rust/jarvo-narzedzia/src/straz_omp.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/straz_omp.rs, budowa modułu: rust/README.md.
 """
 from .jarvo_rdzen.straz_omp import (TERMINALE, TYP_NAPRAWY, ZAMKNIJ_S, _APT, _CZAS, _ID_SESJI, _TYP, _WERSJA,  # noqa: F401

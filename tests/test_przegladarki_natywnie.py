@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import types
 from pathlib import Path
@@ -335,16 +336,21 @@ def test_fanout_bez_wyszukiwarki_radzi_web_search(monkeypatch, capsys):
 # ------------------------------------------------------------------ Łowca: pamięć HTTP i nagranie HAR
 
 def test_lowca_pamiec_w_danych_jarva(tmp_path, monkeypatch):
-    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "profiles" / "jarvo-lowca" / "scripts"))
-    import lowca_lib as ll
+    skrypty = Path(__file__).resolve().parent.parent / "profiles" / "jarvo-lowca" / "scripts"
+
+    def pamiec():
+        # CACHE jest ustalane przy imporcie, więc każdy wariant uruchamiamy osobno.
+        return Path(subprocess.check_output([sys.executable, "-B", "-c", "import lowca_lib; print(lowca_lib.CACHE)"],
+                                            cwd=skrypty, text=True).strip())
+
     monkeypatch.delenv("LOWCA_CACHE", raising=False)
     monkeypatch.setenv("JARVO_DATA_DIR", str(tmp_path / "dane" / "jarvo"))
-    assert ll._pamiec() == tmp_path / "dane" / "jarvo" / "cache" / "lowca"
+    assert pamiec() == tmp_path / "dane" / "jarvo" / "cache" / "lowca"
     monkeypatch.setenv("LOWCA_CACHE", str(tmp_path / "c"))
-    assert ll._pamiec() == tmp_path / "c"
+    assert pamiec() == tmp_path / "c"
     monkeypatch.delenv("LOWCA_CACHE")
     monkeypatch.delenv("JARVO_DATA_DIR")
-    assert ll._pamiec().parts[-2:] == (".cache", "jarvo-lowca")
+    assert pamiec().parts[-2:] == (".cache", "jarvo-lowca")
 
 
 def test_lowca_nagranie_har_przez_node_z_pelna_sciezka(tmp_path, monkeypatch, capsys):

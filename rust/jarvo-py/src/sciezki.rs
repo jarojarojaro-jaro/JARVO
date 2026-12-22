@@ -1,8 +1,8 @@
-//! Wiązanie `jarvo.sciezki`: katalogi instalacji (jarvo-rdzen `sciezki`).
+//! Wiązanie `jarvo.sciezki`: katalogi instalacji (jarvo-fundament `sciezki`).
 
 use std::path::PathBuf;
 
-use jarvo_rdzen::sciezki::{self as rdzen, Uklad};
+use jarvo_fundament::sciezki::{self as rdzen, Uklad};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::sync::PyOnceLock;
@@ -11,7 +11,7 @@ use pyo3::types::{PyDict, PyList, PyTuple, PyType};
 use crate::wspolne::{otoczenie, py_wynik, sciezka_py, sciezka_z};
 
 pub const OPIS: &str = "Katalogi instalacji natywnej na Windows, macOS i Linuksie (docs/NATYWNIE.md, sekcja c1); \
-                        logika w jarvo-rdzen (rust/jarvo-rdzen/src/sciezki.rs).";
+                        logika w jarvo-fundament (rust/jarvo-fundament/src/sciezki.rs).";
 
 pyo3::create_exception!(
     jarvo.sciezki,
@@ -23,7 +23,7 @@ pyo3::create_exception!(
 /// Klasa `Uklad` (dataclass), utworzona przy imporcie modułu.
 static UKLAD: PyOnceLock<Py<PyType>> = PyOnceLock::new();
 
-/// Baza dataclass `Uklad`: wyliczane katalogi i `katalogi()` z jarvo-rdzen. Pola (`root`, `program`, …) i resztę
+/// Baza dataclass `Uklad`: wyliczane katalogi i `katalogi()` z jarvo-fundament. Pola (`root`, `program`, …) i resztę
 /// zachowania dataclass (frozen, `==`, `hash`, `repr`, `dataclasses.replace`, `fields`) daje sama dataclass.
 #[pyclass(module = "jarvo.sciezki", name = "_UkladRdzen", subclass, frozen)]
 struct UkladRdzen;

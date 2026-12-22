@@ -12,11 +12,11 @@ use std::time::Duration;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_rdzen::fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_rdzen::fundament::proces;
-use jarvo_rdzen::fundament::tekst::linie;
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 
 pub const SEKCJE: [&str; 12] = [
     "Kim jestem",
@@ -735,7 +735,7 @@ pub fn zadania_cron_profili(profile: &Path) -> Vec<Map<String, Value>> {
             pliki.push(jobs);
         }
     }
-    pliki.sort_by_key(|p| jarvo_rdzen::fundament::sciezka::tekst_sciezki(p));
+    pliki.sort_by_key(|p| jarvo_fundament::sciezka::tekst_sciezki(p));
     let mut out = Vec::new();
     for plik in pliki {
         let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) else {
@@ -845,8 +845,8 @@ pub fn timery_systemd(katalog_user: Option<&Path>) -> Vec<Map<String, Value>> {
             }
         }
     }
-    pliki.sort_by_key(|p| jarvo_rdzen::fundament::sciezka::tekst_sciezki(p));
-    let katalog_str = jarvo_rdzen::fundament::sciezka::tekst_sciezki(&katalog);
+    pliki.sort_by_key(|p| jarvo_fundament::sciezka::tekst_sciezki(p));
+    let katalog_str = jarvo_fundament::sciezka::tekst_sciezki(&katalog);
     let mut out = Vec::new();
     for plik in pliki {
         let Some(nazwa_pliku) = plik.file_name() else {

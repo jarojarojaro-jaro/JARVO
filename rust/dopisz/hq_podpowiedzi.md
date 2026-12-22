@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-logika-panelu/src/lib.rs
 pub mod hq_podpowiedzi;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod hq_podpowiedzi;
 ## rust/README.md
 * `hq/plugin/podpowiedzi.py`: `jarvo.jarvo_rdzen.hq_podpowiedzi`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Nieznana,
     Sqlite,
     SqliteBaza,
@@ -31,7 +31,7 @@ mod hq_podpowiedzi;
 ## rust/Cargo.toml
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-logika-panelu/Cargo.toml
 rusqlite.workspace = true
 
 ## rust/jarvo-py/Cargo.toml

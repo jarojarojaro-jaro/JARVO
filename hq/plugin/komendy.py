@@ -578,7 +578,10 @@ def okno_modelu(profil: str, wybrany: Mapping | None = None) -> dict:
         info = {}
     model, provider = str(info.get("model") or ""), str(info.get("provider") or "")
     okno = int(info.get("effective_context_length") or 0)
-    if wybrany and (str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")) != (model, provider):
+    # wybór panelu bez nazwy modelu („auto”) to model profilu: z pustą nazwą Hermes dawał domyślne 256 000, a przy
+    # 237 tys. kontekstu panel pisał fałszywe „Streszcza historię” (21.12, rozmowa Jarva na oknie 1 mln)
+    if wybrany and str(wybrany.get("model") or "") and (
+            str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")) != (model, provider):
         model, provider = str(wybrany.get("model") or ""), str(wybrany.get("provider") or "")
         try:
             from agent.model_metadata import get_model_context_length  # noqa: PLC0415
@@ -953,7 +956,10 @@ class Wykonawca:
         # sumują oba rodowody (pełny i lekki), żeby zmiana trybu nie cofała licznika ani nie gubiła kosztu
         lekki = isinstance(tryb_info, dict) and tryb_info.get("tryb") == "lekki"
         z, u = (await asyncio.to_thread(self._zuzycie_hermes, k, lekki)) if wid else (dict(LICZNIK_ZERO), {})
-        kontekst = (int(z.get("znaki") or 0) + 3) // 4
+        # prawdziwe tokeny wejścia ostatniego wywołania modelu (instrukcje, narzędzia, obrazy i historia), a szacunek
+        # z treści sesji tylko, gdy wywołania jeszcze nie ma (21.12: szacunek pokazywał 356 tys. przy 695 tys.)
+        prawdziwy = int(z.get("prompt") or 0)
+        kontekst = prawdziwy or (int(z.get("znaki") or 0) + 3) // 4
         okno = int(m.get("okno") or 0)
         uruchomione = tryb_info.get("okno_uruchomione") if isinstance(tryb_info, dict) else None
         if isinstance(uruchomione, int) and not isinstance(uruchomione, bool) and uruchomione > 0:
@@ -961,7 +967,7 @@ class Wykonawca:
         # state.db liczy wszystko, co Hermes rozliczył w sesji (także w trakcie tury), `usage` przebiegów tylko
         # skończone tury panelu: większa z dwóch liczb, żeby licznik nie cofał się, gdy któreś źródło milczy
         o = self.m.przebiegi.opcje_czlonka(k.sil.db, wid, k.agent) if wid else {"wysilek": "", "fast": None, "tryb": ""}
-        return {**LICZNIK_ZERO, "zaplecze": "hermes", "szacunek": True, "model": str(m.get("model") or ""),
+        return {**LICZNIK_ZERO, "zaplecze": "hermes", "szacunek": not prawdziwy, "model": str(m.get("model") or ""),
                 "kontekst": kontekst, "okno": okno, "procent": round(100.0 * kontekst / okno, 1) if okno else 0.0,
                 **{x: max(int(z.get(x) or 0), int(u.get(x) or 0)) for x in ("wejscie", "wyjscie", "cache_odczyt", "cache_zapis")},
                 "koszt": float(z.get("koszt") or 0), "czas": time.time(), "wysilek": o["wysilek"], "fast": o["fast"],
@@ -976,6 +982,8 @@ class Wykonawca:
         aktywny = profil_lekki if lekki else k.agent
         rodowod = [s["sesja_id"] for s in k.sil.db.sesje_watku(wid, agent=aktywny, rola="rozmowa")]
         z = dict(k.sil.czytnik.zuzycie(aktywny, rodowod))
+        prompt = getattr(k.sil.czytnik, "prompt_z_logu", None)
+        z["prompt"] = int(prompt(aktywny, rodowod[-1]) or 0) if prompt and rodowod else 0
         if k.agent == "jarvo":
             drugi = k.agent if lekki else profil_lekki
             rodowod_drugi = [s["sesja_id"] for s in k.sil.db.sesje_watku(wid, agent=drugi, rola="rozmowa")]

@@ -33,7 +33,7 @@ tools:
   - name: camoufox
     source: https://github.com/daijro/camoucat
     license: MPL-2.0 (przeglądarka, niezmodyfikowana binarka), MIT (biblioteka camoufox)
-    version: "159.0-beta.49 (biblioteka 0.5.6)"
+    version: "159.0-beta.51 (biblioteka 0.5.6)"
     install: {method: binary, spec: "vendor/natywne.yaml (camoufox, przy pierwszym użyciu: Windows, macOS, Linux; JARVO_CAMOUFOX); camoufox==0.5.6 + playwright==1.62.0 w venvie narzędzi"}
     integration: skill-script
     used_by_skills: [ostrozna-przegladarka, metoda-sherlocka]

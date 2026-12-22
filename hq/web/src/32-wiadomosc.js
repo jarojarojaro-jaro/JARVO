@@ -139,10 +139,17 @@ const ZNACZNIK_TAK = "[[czeka-na-tak]]";
 // odpowiedzi; ta sama zamiana co wiedza/plugin/styl.py `bez_karty`: odmiana, czasownik -ła → -ło, kod w `…` bez zmian)
 const KARTA = { karta: "zadanie", karty: "zadania", "kartę": "zadanie", "kartą": "zadaniem", karcie: "zadaniu", kart: "zadań",
   kartom: "zadaniom", kartami: "zadaniami", kartach: "zadaniach" };
-const KARTA_RE = /(^|[^\p{L}`/.-])(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:graficzn|kredytow|płatnicz|debetow|SIM|pamięci|sieciow|przeglądark|telefon|NFC))(\s+\p{L}+ła(?![\p{L}]))?/giu;
+const KARTA_RE = /(^|[^\p{L}`/.-])(?:(\p{L}+a)(\s+))?(karta|karty|kartę|kartą|karcie|kartami|kartach|kartom|kart)(?![\p{L}])(?!\s+(?:\d{4}(?!\d)|graficzn|kredytow|płatnicz|debetow|SIM|pamięci|sieciow|przeglądark|telefon|NFC))(\s+\p{L}+ła(?![\p{L}]))?/giu;
 const zJak = (wzor, s) => (wzor[0] === wzor[0].toUpperCase() ? s[0].toUpperCase() + s.slice(1) : s);
-const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
-  (_, przed, r, czas) => przed + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
+// przymiotnik przed „karta” (nowa → nowe), jak _PRZYMIOTNIK w styl.py
+const PRZYMIOTNIK = { ta: "to", ona: "ono", moja: "moje", twoja: "twoje", nasza: "nasze", jego: "jego" };
+const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
+  return r.toLowerCase() !== "karta" || !(PRZYMIOTNIK[m] || /(owa|na|ta|ja|ia)$/.test(m)) ? p : zJak(p, PRZYMIOTNIK[m] || m.slice(0, -1) + "e"); };
+// w wiadomości o płatności „karta” to karta płatnicza, a w wiadomości o sprzęcie karta graficzna (22.12: „Do środka zadania”);
+// te same słowa co _PLATNOSC, _ROZMOWA_O_PLATNOSCI i _ROZMOWA_O_SPRZECIE w styl.py
+const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
+const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
+  (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
 // „[[oddaj]]” (jarvo/sesje_omp.py): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
 const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
   ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);
@@ -198,12 +205,16 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const tekst = bezZnacznika(x.tekst);
   const platnosc = tak ? Os.prosbaPlatnosci(x.tekst) : null;
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
+  // wcześniejsze teksty tury mają własne godziny (PracaTury): nagłówek nosi godzinę pierwszego, odpowiedź swoją
+  const pierwszy = ctx.jawne ? Os.pierwszyTekst(x.kroki) : null;
+  const naglowekTs = pierwszy ? pierwszy.ts : x.ts;
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
-    <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(x.ts)}</h3>
-    <${NaglowekAgenta} agent=${x.agent} ts=${x.ts} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
-    ${x.kroki && x.kroki.length > 0 && html`<${Kroki} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
+    <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(naglowekTs)}</h3>
+    <${NaglowekAgenta} agent=${x.agent} ts=${naglowekTs} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
     ${x.poprzedniRaport && html`<details class="j-msg-meta"><summary>${L("Wcześniejsza wersja raportu", "Earlier report")} · ${Czas.godzina(x.poprzedniRaport.ts)}</summary>
       <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst)} pomin=${pomin} klasa="j-msg-t"/></details>`}
+    ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
     ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
@@ -360,6 +371,17 @@ const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
     </button>
     <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/>`}</div>
   </div>`;
+});
+
+// Praca tury w wiadomości: u agentów Hermesa (`jawne`) teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi
+// grupami kroków (Os.czesciTury), na żywo jest tylko ostatnia grupa. W sesji omp (Operator, Kernel) taki tekst to
+// notatka robocza i zostaje w krokach: do właściciela pisze ona poleceniem `jarvo oddaj`.
+const PracaTury = React.memo(function PracaTuryW({ kroki, jawne, szczegoly, zywe, watek }) {
+  const czesci = useMemo(() => (jawne ? Os.czesciTury(kroki) : [{ kroki }]), [kroki, jawne]);
+  return czesci.map((c, i) => (c.kroki
+    ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek}/>`
+    : html`<${React.Fragment} key=${`t${i}`}><time class="j-msg-wt">${Czas.godzina(c.ts)}</time>
+        <${TrescMd} tekst=${bezZnacznika(c.tekst)} klasa="j-msg-t"/></${React.Fragment}>`));
 });
 
 // czas kroków w trakcie tury: skończone narzędzia + trwające liczone co sekundę (29.11 właściciel: „ma liczyć na
@@ -580,10 +602,12 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   const krokiP = useMemo(() => (odcinek && !ostatni ? odcinek.kroki
     : odTs != null ? krokiCale.filter((k) => (k.ts || 0) >= odTs) : krokiCale), [odcinek, ostatni, odTs, krokiCale]);
   const g = Os.ostatniaGranica(p.granice, od, tekstP.length), przed = tekstP.slice(0, g);
-  // odcinek zaczęty dopiskiem właściciela: pierwszy tekst to odpowiedź na niego (po wiadomości oddanej zwykły komentarz)
+  // odcinek zaczęty dopiskiem właściciela: pierwszy tekst to odpowiedź na niego (po wiadomości oddanej zwykły komentarz).
+  // Sesja omp ma ją już na osi jako osobną wiadomość; u agentów Hermesa (`ctx.jawne`) stoi tylko w dymku
   const poDopisku = !!(odcinek && odcinek.odTs != null && !odcinek.oddane);
-  const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, poDopisku) : { kroki: krokiP, oddane: [] }),
-    [g, przed, krokiP, p.granice, od, poDopisku]);
+  const naOsi = poDopisku && !ctx.jawne;
+  const podzial = useMemo(() => (g ? Os.podzialDymka(przed, krokiP, p.granice, od, naOsi) : { kroki: krokiP, oddane: [] }),
+    [g, przed, krokiP, p.granice, od, naOsi]);
   const kroki = podzial.kroki;
   const tekst = tekstP.slice(g);
   const z = p.zgoda;
@@ -611,7 +635,8 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
-    ${kroki.length > 0 && html`<${Kroki} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
+    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} jawne=${ctx.jawne} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
+    ${tresc && ctx.jawne && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : oczekiwanie ? html`<p class="j-msg-meta" role="status">${oczekiwanie}</p>`
       : czekaNaSlowo ? html`<div class="j-pisze-wrap"><${Pisze}/>${postepCzytania && html`<p class="j-msg-meta j-czyta">${postepCzytania}</p>`}</div>` : null}

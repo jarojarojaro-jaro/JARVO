@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-logika-instalacji/src/lib.rs
 pub mod modele;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod modele;
 ## rust/README.md
 * `jarvo/modele.py`: `jarvo.jarvo_rdzen.modele`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     Model,
 
 ## rust/jarvo-py/src/wspolne.rs
@@ -16,6 +16,6 @@ mod modele;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-logika-instalacji/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml

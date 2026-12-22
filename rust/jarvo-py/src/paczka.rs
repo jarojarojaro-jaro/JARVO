@@ -1,15 +1,15 @@
-//! Wiązanie `jarvo.paczka`: paczka przejęcia, blok powrotny i zapis obcej tury (jarvo-rdzen `paczka`).
+//! Wiązanie `jarvo.paczka`: paczka przejęcia, blok powrotny i zapis obcej tury (jarvo-logika-instalacji `paczka`).
 
 use std::path::PathBuf;
 
-use jarvo_rdzen::paczka::{self as rdzen, Sasiad};
+use jarvo_logika_instalacji::paczka::{self as rdzen, Sasiad};
 use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyString, PyTuple};
 
 use crate::wspolne::{BladWywolania, py_wynik, sciezka_z, wartosc_py, z_json};
 
 pub const OPIS: &str = "Paczka przejęcia dla obcego silnika, blok powrotny dla omp i zapis obcej tury do \
-                        `<skrzynka>/obce.jsonl`; logika w jarvo-rdzen (rust/jarvo-rdzen/src/paczka.rs).";
+                        `<skrzynka>/obce.jsonl`; logika w jarvo-logika-instalacji (rust/jarvo-logika-instalacji/src/paczka.rs).";
 
 /// Referencja do obiektu Pythona z `Clone` przez `clone_ref` (PyO3 bez cechy `py-clone` nie klonuje `Py`).
 #[derive(Debug)]

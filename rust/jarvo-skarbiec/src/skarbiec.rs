@@ -17,13 +17,13 @@ use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 use unicode_normalization::UnicodeNormalization;
 
-use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, zaokraglij};
-use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::tekst::{linie, zloz};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::sciezki::{MACOS, WINDOWS};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::{float_json, parsuj, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::sciezki::{MACOS, WINDOWS};
+use jarvo_fundament::system;
+use jarvo_fundament::tekst::{linie, zloz};
 
 #[cfg(test)]
 #[path = "zamiana_testy.rs"]
@@ -390,6 +390,10 @@ const ZAREZERWOWANE: [&str; 24] = [
 
 /// `time.time()`.
 pub fn czas_epoch() -> f64 {
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ZEGAR_PROBY").is_some() {
+        return 1_795_856_400.0;
+    }
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
@@ -416,6 +420,13 @@ pub fn dzis() -> String {
         && !v.is_empty()
     {
         return v;
+    }
+    #[cfg(debug_assertions)]
+    if std::env::var_os("ZEGAR_PROBY").is_some() {
+        use chrono::TimeZone;
+        if let Some(dt) = chrono::Local.timestamp_opt(1_795_856_400, 0).single() {
+            return dt.format("%Y-%m-%d").to_string();
+        }
     }
     dzis_lokalny()
 }
@@ -665,7 +676,10 @@ fn zamien_plik_z(
 ) -> Result<(), Blad> {
     for proba in 0..PROBY_ZAMIANY {
         match podmien(zrodlo, cel) {
-            Ok(()) => return Ok(()),
+            Ok(()) => {
+                ustaw_czas_proby(cel);
+                return Ok(());
+            }
             Err(e) if zajety_plik_z(&e, windows) && proba < PROBY_ZAMIANY - 1 => {
                 spij(Duration::from_millis(KROK_ZAMIANY_MS * (proba as u64 + 1)));
             }
@@ -673,6 +687,20 @@ fn zamien_plik_z(
         }
     }
     Ok(())
+}
+
+/// W próbie porównawczej (`ZEGAR_PROBY`) pliki zapisane przez skarbiec dostają czas próby,
+/// jak w `tests/porownanie_panelu/zegar/sitecustomize.py`; dzięki temu `mtime` notatek w `wiedza.db`
+/// i `zmieniono` pamięci nie zależą od tempa procesów.
+pub fn ustaw_czas_proby(p: &Path) {
+    if std::env::var_os("ZEGAR_PROBY").is_none() {
+        return;
+    }
+    let Ok(plik) = fs::OpenOptions::new().write(true).open(p) else {
+        return;
+    };
+    let czas = std::time::UNIX_EPOCH + Duration::from_secs(1_795_856_400);
+    let _ = plik.set_times(fs::FileTimes::new().set_accessed(czas).set_modified(czas));
 }
 
 /// `zamien_plik` z `wiedza.py`: `os.replace` z ponowieniami na Windows.

@@ -1,6 +1,6 @@
 """Wzmianki w rozmowie aplikacji Jarvo: re-eksport z modułu natywnego jarvo_rdzen.hq_wzmianki.
 
-Logika: rust/jarvo-rdzen/src/hq_wzmianki.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_wzmianki.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_wzmianki.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_wzmianki.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

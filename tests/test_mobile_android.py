@@ -595,13 +595,16 @@ def test_urzadzenie_bez_instalacji_bez_domyslnego_kontenera(monkeypatch, tmp_pat
 def telefon(inst, monkeypatch, tmp_path):
     """Telefon właściciela przez USB jako atrapa adb ze stanem w pliku (ustawienia inne niż domyślne, dane
     komórkowe wyłączone), urządzenie floty z `jarvo android on`."""
-    adb = atrapy.program(tmp_path / "tel", "adb", zywo.ATRAPA_TELEFONU)
+    adb = atrapy.program(tmp_path / "tel", "adb", '''
+import os, sys, time
+if sys.argv[-1] == os.environ.get("ATRAPA_BEZ_ODPOWIEDZI"):
+    time.sleep(22)
+''' + zywo.ATRAPA_TELEFONU)
     plik = tmp_path / "telefon.json"
     plik.write_text(json.dumps(zywo.TELEFON), encoding="utf-8")
     monkeypatch.setenv("ATRAPA_TELEFON", str(plik))
     monkeypatch.setattr(ur, "adb_natywny", lambda _k: str(adb))
     monkeypatch.setattr(ur, "CZEKAJ_S", 0)
-    monkeypatch.setattr(ur.time, "sleep", lambda s: None)
     android.zapisz_stan(inst.u, {"wlaczony": True, "serial": zywo.TELEFON["serial"]})
 
     def czytaj() -> dict:
@@ -704,29 +707,21 @@ def test_emulator_i_telefon_testowy_wlasciciela_pozwalaja_wyczyscic_dane(telefon
 def test_brak_odpowiedzi_adb_to_blad_a_ustawienie_wraca(telefon, tmp_path, monkeypatch):
     """subprocess.TimeoutExpired z adb nie przechodzi jako ślad stosu: test ma status blad, a zmienione wcześniej
     ustawienie wraca do wartości sprzed testu."""
-    prawdziwy = ur.subprocess.run
+    polecenie = "am force-stop pl.jarvo.proba"
+    monkeypatch.setenv("ATRAPA_BEZ_ODPOWIEDZI", polecenie)
 
-    def run(argv, **kw):
-        if argv[-1:] == ["am force-stop pl.jarvo.proba"]:
-            raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
-        return prawdziwy(argv, **kw)
+    class KrotkiLimit(ur.Adb):
+        def sh(self, komenda, timeout=60):
+            return super().sh(komenda, timeout=1 if komenda == polecenie else timeout)
 
-    monkeypatch.setattr(ur.subprocess, "run", run)
-    r = ur.wrogie(ur.Adb(), "pl.jarvo.proba", tmp_path / "w", ["duza-czcionka"])
+    r = ur.wrogie(KrotkiLimit(), "pl.jarvo.proba", tmp_path / "w", ["duza-czcionka"])
     w = r["wyniki"][0]
     assert w["status"] == "blad" and "brak odpowiedzi" in w["dlaczego"] and "nieprzywrocone" not in w
     assert telefon.czytaj()["font_scale"] == "1.15" and not telefon.dziennik.exists()
 
 
 def test_brak_odpowiedzi_adb_przy_laczeniu_to_kod_3(telefon, monkeypatch, capsys):
-    prawdziwy = ur.subprocess.run
-
-    def run(argv, **kw):
-        if argv[-1:] == ["get-state"]:
-            raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
-        return prawdziwy(argv, **kw)
-
-    monkeypatch.setattr(ur.subprocess, "run", run)
+    monkeypatch.setenv("ATRAPA_BEZ_ODPOWIEDZI", "get-state")
     assert ur.main(["status"]) == 3
     assert "brak odpowiedzi" in capsys.readouterr().err
 

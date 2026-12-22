@@ -1,5 +1,5 @@
 """Praca floty widziana z aplikacji Jarvo (docs/HQ.md „Rozmowy”): re-eksport z modułu natywnego
-jarvo.jarvo_rdzen.hq_prace. Logika: rust/jarvo-rdzen/src/hq_prace.rs, wiązanie z Pythonem:
+jarvo.jarvo_rdzen.hq_prace. Logika: rust/jarvo-logika-panelu/src/hq_prace.rs, wiązanie z Pythonem:
 rust/jarvo-py/src/hq_prace.rs, budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

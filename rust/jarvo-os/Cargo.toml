@@ -1,0 +1,25 @@
+[package]
+name = "jarvo-os"
+description = "jarvo flota os i flota stop w Ruście (oś zadań floty z os-floty.db, odwołanie zadania)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-narzedzia.workspace = true
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+regex.workspace = true
+rusqlite.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(not(unix))'.dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[lints]
+workspace = true

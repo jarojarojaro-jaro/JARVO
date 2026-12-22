@@ -1,0 +1,16 @@
+[package]
+name = "jarvo-argumenty"
+description = "Argumenty i pomoc polecenia jarvo"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+jarvo-fundament.workspace = true
+jarvo-logika-instalacji.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

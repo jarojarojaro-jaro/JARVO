@@ -1,6 +1,6 @@
 """Jarvo HQ: logika pluginu bez FastAPI i bez importów Hermesa: re-eksport z modułu natywnego jarvo_rdzen.
 
-Logika: rust/jarvo-rdzen/src/hq_hq_core.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_hq_core.rs,
+Logika: rust/jarvo-logika-panelu/src/hq_hq_core.rs, wiązanie z Pythonem: rust/jarvo-py/src/hq_hq_core.rs,
 budowa modułu: rust/README.md.
 """
 import os as _os, sys as _sys

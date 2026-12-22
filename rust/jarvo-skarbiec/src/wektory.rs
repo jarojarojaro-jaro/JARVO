@@ -10,10 +10,10 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use jarvo_rdzen::blad::Blad;
-use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona};
-use jarvo_rdzen::przenosne::{self, Kodowanie};
-use jarvo_rdzen::system;
+use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona};
+use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::system;
 
 use crate::skarbiec::{MAX_ZNAKOW_WEKTORA, pid_zyje};
 

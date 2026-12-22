@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+import atrapy
 from conftest import load_script
 
 pytestmark = pytest.mark.skipif(os.name == "nt" or not shutil.which("rsync") or not shutil.which("git"),
@@ -228,15 +229,15 @@ def test_lookbehind_przepuszcza_link_do_repo(strona, capsys):
 def test_weryfikacja_wykrywa_niezgodnosc(strona, capsys, monkeypatch):
     s = strona
     commit(s["repo"], {"index.html": "<h1>nowa</h1>\n"})
-    prawdziwy = subprocess.run
-
-    def run(argv, *a, **k):
-        r = prawdziwy(argv, *a, **k)
-        if argv[0] == "rsync":
-            (s["srv"] / "index.html").write_text("zepsute\n")
-        return r
-
-    monkeypatch.setattr(w.subprocess, "run", run)
+    bin_ = s["tmp"] / "bin"
+    # Uszkodzenie po rzeczywistym transferze do lokalnego katalogu, przed weryfikacją sum.
+    atrapy.program(bin_, "rsync", f"""
+import subprocess, sys
+from pathlib import Path
+subprocess.run([{shutil.which("rsync")!r}, *sys.argv[1:]], check=True)
+Path({str(s["srv"] / "index.html")!r}).write_bytes(b"zepsute\\n")
+""")
+    monkeypatch.setenv("PATH", atrapy.sciezka(bin_))
     kod, raport = uruchom(s, "wgraj", str(s["repo"]), "--odcisk", g(s["repo"], "rev-parse", "HEAD^{tree}"),
                           capsys=capsys)
     assert kod == w.KOD_WERYFIKACJI and raport["wynik"] == "blad" and raport["niezgodne"] == ["index.html"]

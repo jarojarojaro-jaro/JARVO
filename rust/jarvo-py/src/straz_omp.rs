@@ -1,12 +1,12 @@
-//! Wiązanie `jarvo.straz_omp`: straż sesji omp (jarvo-rdzen `straz_omp`).
+//! Wiązanie `jarvo.straz_omp`: straż sesji omp (jarvo-narzedzia `straz_omp`).
 
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 
-use jarvo_rdzen::Blad;
-use jarvo_rdzen::straz_omp::{self as rdzen, Proces, Sygnal};
-use jarvo_rdzen::system;
+use jarvo_fundament::Blad;
+use jarvo_fundament::system;
+use jarvo_narzedzia::straz_omp::{self as rdzen, Proces, Sygnal};
 use pyo3::exceptions::PyOSError;
 use pyo3::prelude::*;
 use pyo3::types::{PyBytes, PyDict, PyList, PySet, PyString, PyTuple};
@@ -14,7 +14,7 @@ use pyo3::types::{PyBytes, PyDict, PyList, PySet, PyString, PyTuple};
 use crate::wspolne::{py_wynik, sciezka_py, sciezka_z, wyjatek, z_json};
 
 pub const OPIS: &str = "Straż sesji omp: jeden proces na sesję i koniec pliku sesji tam, gdzie skończył ostatni \
-                        prawdziwy proces; logika w jarvo-rdzen (rust/jarvo-rdzen/src/straz_omp.rs).";
+                        prawdziwy proces; logika w jarvo-narzedzia (rust/jarvo-narzedzia/src/straz_omp.rs).";
 
 const ZAMKNIJ_S: f64 = rdzen::ZAMKNIJ_S;
 

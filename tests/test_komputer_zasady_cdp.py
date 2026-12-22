@@ -1,5 +1,5 @@
-"""Twarde zasady natywnie (docs/NATYWNIE.md J05): słownik ról CDP → zasady z kontenera (infra/komputer/zasady.py bez
-zmian) i zasady natywne (komputer/zasady_natywne.py): schowek, skróty okna przeglądarki, okna potwierdzeń
+"""Twarde zasady natywnie (docs/NATYWNIE.md J05): słownik ról CDP → zasady z kontenera (`jarvo_rdzen::infra_zasady`
+bez zmian) i zasady natywne (`rust/jarvo-komputer/src/zasady.rs`): schowek, skróty okna przeglądarki, okna potwierdzeń
 z wrażliwym tekstem, wybór pliku i znak po znaku w polu karty. Czyste funkcje na atrapie kontekstu: biegną na każdym
 systemie."""
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
+from porownanie_komputera.zasady import sterownik_cdp, wejscie_natywne, zasady_natywne  # noqa: E402
 
 zasady = zasady_natywne.zasady
 

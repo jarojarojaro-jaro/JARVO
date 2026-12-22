@@ -1,4 +1,4 @@
-## rust/jarvo-rdzen/src/lib.rs
+## rust/jarvo-narzedzia/src/lib.rs
 pub mod scripts_odcisk;
 
 ## rust/jarvo-py/src/lib.rs
@@ -8,7 +8,7 @@ mod scripts_odcisk;
 ## rust/README.md
 * `scripts/odcisk.py`: `jarvo.jarvo_rdzen.scripts_odcisk`.
 
-## rust/jarvo-rdzen/src/blad.rs
+## rust/jarvo-fundament/src/blad.rs
     SystemExit,
 
 ## rust/jarvo-py/src/wspolne.rs
@@ -16,7 +16,7 @@ mod scripts_odcisk;
 
 ## rust/Cargo.toml
 
-## rust/jarvo-rdzen/Cargo.toml
+## rust/jarvo-narzedzia/Cargo.toml
 
 ## rust/jarvo-py/Cargo.toml
 

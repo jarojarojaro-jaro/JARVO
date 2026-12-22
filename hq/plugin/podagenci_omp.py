@@ -1,4 +1,4 @@
-"""Podagenci sesji omp w panelu (docs/HQ.md „Podagenci omp”); logika: rust/jarvo-rdzen/src/hq_podagenci_omp.rs."""
+"""Podagenci sesji omp w panelu (docs/HQ.md „Podagenci omp”); logika: rust/jarvo-logika-panelu/src/hq_podagenci_omp.rs."""
 import os as _os, sys as _sys
 from pathlib import Path as _Path
 _app = _os.environ.get("JARVO_REPO")

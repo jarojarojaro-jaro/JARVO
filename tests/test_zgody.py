@@ -849,7 +849,7 @@ def test_telefon_confirm_na_karcie_z_zgoda_wlasciciela(sr, monkeypatch):
 
 def test_telefon_nie_przenosi_zgody_na_inne_zamowienie(sr, monkeypatch):
     """Zgoda dla sklepu nie zatwierdza niezweryfikowanej akcji w aplikacji."""
-    from komputer import zgoda_karty
+    from porownanie_komputera import zgoda as zgoda_karty
     import sqlite3
     bez_czlowieka(sr, monkeypatch, "kanban")
     sr.dane.mkdir(parents=True, exist_ok=True)

@@ -5,7 +5,10 @@ from __future__ import annotations
 
 import json
 import os
+import signal
+import socket
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -18,7 +21,7 @@ from conftest import REPO
 
 sys.path.insert(0, str(REPO))
 from jarvo import nadzorca  # noqa: E402
-from komputer import kanal  # noqa: E402
+from jarvo.jarvo_rdzen import komputer_kanal as kanal  # noqa: E402
 
 sys.path.insert(0, str(REPO / "komputer" / "plugin"))
 
@@ -51,6 +54,8 @@ def test_wtyczka_liczy_ten_sam_adres(korzen):
     wtyczka = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(wtyczka)
     assert wtyczka.adres_natywny(str(korzen)) == kanal.adres(korzen, "ster")
+    dlugi = korzen / ("ź" * 100)
+    assert wtyczka.adres_natywny(str(dlugi)) == kanal.adres(dlugi, "ster")
 
 
 @pytest.mark.posix_only
@@ -58,6 +63,39 @@ def test_dluga_sciezka_gniazda_w_katalogu_tymczasowym():
     dlugi = Path(tempfile.gettempdir()) / ("k" * 120)
     adres = kanal.adres(dlugi, "cua")
     assert len(os.fsencode(adres)) <= kanal.MAKS_GNIAZDA and f"jarvo-{os.getuid()}-" in adres
+
+
+@pytest.mark.posix_only
+@pytest.mark.parametrize("zmienna", ["TEMP", "TMP"])
+def test_wtyczka_laczy_sie_przy_niedostepnym_tmpdir(zmienna):
+    kod = r"""
+import json
+import os
+import sys
+from pathlib import Path
+from komputer import plugin
+from jarvo.jarvo_rdzen import komputer_kanal as kanal
+root = Path(sys.argv[1]) / ("x" * 130)
+os.environ["JARVO_ROOT"] = str(root)
+adres = kanal.adres(root, "ster")
+assert Path(adres).parent.parent == Path(sys.argv[1]), adres
+assert plugin.adres_natywny(str(root)) == adres
+
+def odpowiedz(s):
+    with s:
+        if json.loads(kanal.czytaj_wiersz(s))["polecenie"] == "stan":
+            s.sendall(b'{"ok": true, "sesje": 7}\n')
+
+serwer = kanal.Serwer(adres, odpowiedz, "ster").start()
+try:
+    assert json.loads(plugin.obsluz({"akcja": "stan"}))["sesje"] == 7
+finally:
+    serwer.zamknij()
+"""
+    with tempfile.TemporaryDirectory(dir="/tmp") as katalog:
+        env = dict(os.environ, TMPDIR=str(Path(katalog) / "brak"), TEMP="", TMP="")
+        env[zmienna] = katalog
+        subprocess.run([sys.executable, "-c", kod, katalog], cwd=REPO, env=env, check=True, timeout=15)
 
 
 def _echo_json(s):
@@ -123,6 +161,45 @@ def test_odczyt_i_zapis_naraz(korzen):
     finally:
         k.close()
         srv.zamknij()
+
+
+@pytest.mark.posix_only
+@pytest.mark.parametrize("operacja", ["polacz", "zapytaj"])
+def test_sigint_przerywa_klienta(korzen, operacja):
+    """Sygnał dostaje tylko klient. Serwer przyjmuje połączenie, ale nie odsyła odpowiedzi."""
+    adres = kanal.adres(korzen, "ster")
+    Path(adres).parent.mkdir(parents=True)
+    klient = """
+import sys
+from jarvo.jarvo_rdzen import komputer_kanal as kanal
+adres, operacja = sys.argv[1:]
+try:
+    if operacja == "zapytaj":
+        kanal.zapytaj(adres, {"polecenie": "stan"}, 30)
+    else:
+        while True:
+            kanal.polacz(adres, 30).close()
+except KeyboardInterrupt:
+    print("przerwano")
+"""
+    with socket.socket(socket.AF_UNIX) as serwer:
+        serwer.bind(adres)
+        serwer.listen()
+        serwer.settimeout(10)
+        with subprocess.Popen([sys.executable, "-c", klient, adres, operacja], cwd=REPO,
+                              stdout=subprocess.PIPE, text=True) as p:
+            try:
+                polaczenie, _ = serwer.accept()
+                with polaczenie:
+                    if operacja == "zapytaj":
+                        polaczenie.settimeout(5)
+                        assert json.loads(kanal.czytaj_wiersz(polaczenie)) == {"polecenie": "stan"}
+                    p.send_signal(signal.SIGINT)
+                    wynik, _ = p.communicate(timeout=5)
+                    assert p.returncode == 0 and wynik.strip() == "przerwano"
+            finally:
+                if p.poll() is None:
+                    p.kill()
 
 
 def test_pid_uslugi(korzen):

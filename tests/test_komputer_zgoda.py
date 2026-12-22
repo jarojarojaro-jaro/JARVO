@@ -1,5 +1,5 @@
-"""Zgoda właściciela z karty kanbana (komputer/zgoda_karty.py, docs/KOMPUTER.md §6) i jej powiadomienie z bramki
-(komputer/jarvo_cua.py)."""
+"""Zgoda właściciela z karty kanbana (rust/jarvo-komputer/src/zgoda.rs, docs/KOMPUTER.md §6) i jej powiadomienie z bramki
+(rust/jarvo-komputer/src/bramka.rs)."""
 from __future__ import annotations
 
 import json
@@ -11,8 +11,9 @@ import pytest
 from conftest import REPO
 
 sys.path.insert(0, str(REPO))
-from komputer import jarvo_cua, zgoda_karty  # noqa: E402
-from komputer.zgoda_karty import zgoda_z_tresci  # noqa: E402
+from porownanie_komputera import zgoda as jarvo_cua  # noqa: E402
+from porownanie_komputera import zgoda as zgoda_karty  # noqa: E402
+from porownanie_komputera.zgoda import zgoda_z_tresci  # noqa: E402
 
 WSZYSTKIE = frozenset({"wysylka", "publikacja", "usuniecie_konta", "konto"})       # linia w karcie nie daje płatności
 

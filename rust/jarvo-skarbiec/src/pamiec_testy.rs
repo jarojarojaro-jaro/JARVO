@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use serde_json::Value;
 
-use jarvo_rdzen::blad::Blad;
+use jarvo_fundament::blad::Blad;
 
 use super::{synchronizuj_pamiec_z, zapisz_jak_hermes};
 use crate::skarbiec::{ARCHIWUM_PAMIECI, SEPARATOR_PAMIECI, Skarbiec};
@@ -24,7 +24,7 @@ impl Katalog {
         let sciezka = std::env::temp_dir().join(format!("jarvo-skarbiec-pamiec-{}-{numer}", std::process::id()));
         let _ = fs::remove_dir_all(&sciezka);
         fs::create_dir_all(&sciezka).expect("katalog testu");
-        let sciezka = jarvo_rdzen::system::realpath(sciezka.as_os_str()).expect("realpath katalogu testu");
+        let sciezka = jarvo_fundament::system::realpath(sciezka.as_os_str()).expect("realpath katalogu testu");
         Self(sciezka)
     }
 
