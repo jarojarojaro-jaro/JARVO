@@ -24,6 +24,7 @@ use jarvo_rdzen::system;
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
 use crate::edytor::{self, Dane};
 use crate::film::arkusz::szerokosc_tekstu;
+use crate::pil;
 use crate::projekt;
 use crate::util;
 use crate::wideo_lib as wl;
@@ -533,6 +534,36 @@ fn qv_jakosci(jakosc: i64) -> &'static str {
     if jakosc >= 88 { "5" } else { "6" }
 }
 
+/// Nakłada napisy (z tłami jak `_podpis` z Pillow) natywnie; `false` = brak bibliotek albo kroju.
+pub(crate) fn naloz_teksty(obraz: &mut RgbImage, teksty: &[TekstRys]) -> bool {
+    if !pil::dostepny() {
+        return false;
+    }
+    for t in teksty {
+        if t.tekst.is_empty() {
+            continue;
+        }
+        if let Some((tlo, bx, by)) = t.tlo {
+            let Some((ox, oy, w0, h0)) = pil::wymiary_tekstu(&t.tekst, t.rozmiar, t.gruby) else {
+                return false;
+            };
+            let l = t.x + ox as f64;
+            let gora = t.y + oy as f64;
+            obraz.prostokat(
+                l - bx as f64,
+                gora - by as f64,
+                l + w0 as f64 + bx as f64,
+                gora + h0 as f64 + by as f64,
+                tlo,
+            );
+        }
+        if !pil::rysuj_tekst(obraz, t) {
+            return false;
+        }
+    }
+    true
+}
+
 pub(crate) fn zapisz_jpeg(
     canvas: &RgbImage,
     dest: &Path,
@@ -541,6 +572,14 @@ pub(crate) fn zapisz_jpeg(
     tmp: &KatalogTymczasowyGuard,
     licznik: &mut usize,
 ) -> Result<(), BladSkryptu> {
+    if pil::dostepny() {
+        let mut img = canvas.clone();
+        if naloz_teksty(&mut img, teksty)
+            && let Some(wynik) = pil::zapisz_jpeg(&img, dest, jakosc)
+        {
+            return wynik.map_err(|e| blad_sys(e, dest));
+        }
+    }
     let raw = tmp.sciezka.join(format!("c{}.rgb", *licznik));
     *licznik += 1;
     fs::write(&raw, &canvas.data).map_err(|e| blad_sys(e, &raw))?;
@@ -578,6 +617,12 @@ pub(crate) fn z_tekstem(
 ) -> Result<RgbImage, BladSkryptu> {
     if teksty.is_empty() {
         return Ok(canvas.clone());
+    }
+    if pil::dostepny() {
+        let mut img = canvas.clone();
+        if naloz_teksty(&mut img, teksty) {
+            return Ok(img);
+        }
     }
     let raw = tmp.sciezka.join(format!("c{}.rgb", *licznik));
     *licznik += 1;
@@ -1214,7 +1259,7 @@ fn tempo_z(d: &[f64], fps: f64, mowa: &[(f64, f64)]) -> Value {
         .iter()
         .filter(|&&(a, _)| a < dlugosc)
         .map(|&(a, b)| b.min(dlugosc) - a)
-        .sum();
+        .fold(0.0, |acc, x| acc + x);
     let nowe = zd.iter().filter(|i| !zd.contains(&(**i - 1))).count();
     let ok = !przestoje
         .iter()
@@ -1918,7 +1963,7 @@ fn obraz_ciecia(
     } else {
         "OK"
     };
-    let szer_stan = szerokosc_tekstu(stan, 18, false);
+    let szer_stan = pil::dlugosc_tekstu(stan, 18, false).unwrap_or_else(|| szerokosc_tekstu(stan, 18, false));
     teksty.push(TekstRys {
         x: w_img as f64 - pad as f64 - szer_stan,
         y: 10.0,
