@@ -152,11 +152,6 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "styk poczekalni z kodem Hermesa (HERMES_SRC)",
     ),
     (
-        "jarvo-skrypty/src/ostrozna.rs",
-        "\"jarvo\", \"przy_uzyciu.py\"",
-        "fallback dla starszej wersji obok sprawdzenia vendor/natywne.lock.json",
-    ),
-    (
         "jarvo-skrypty/src/poczekalnia.rs",
         "Command::new(&py)",
         "styk poczekalni z kodem Hermesa (HERMES_SRC)",
@@ -206,7 +201,21 @@ fn podejrzane_command_new(linia: &str) -> bool {
     let mut reszta = linia;
     while let Some(idx) = reszta.find("Command::new(") {
         let po = &reszta[idx + "Command::new(".len()..];
-        let koniec = po.find(')').unwrap_or(po.len());
+        let mut glebokosc = 1usize;
+        let mut koniec = po.len();
+        for (i, c) in po.char_indices() {
+            match c {
+                '(' => glebokosc += 1,
+                ')' => {
+                    glebokosc -= 1;
+                    if glebokosc == 0 {
+                        koniec = i;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
         let arg = &po[..koniec];
         let lower = arg.to_ascii_lowercase();
         if lower.contains("python")
