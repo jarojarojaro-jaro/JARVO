@@ -381,20 +381,34 @@ def _znajdz_ffmpeg(root: Path) -> str:
 
 # ----------------------------------------------------------------------------------------------- ekrany i scenariusze
 
-def _normalizuj_tekst(t: str) -> str:
+def _normalizuj_tekst(t: str, root: Path | None = None) -> str:
+    if root is not None:
+        t = t.replace(str(root), "<root>")
+    t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
+    t = re.sub(r"front-\d+", "front-<t>", t)
     t = re.sub(r"\b[0-9a-f]{21}\b", "<id>", t)
     t = re.sub(r"\b[0-9a-f]{12}\b", "<sha>", t)
     t = re.sub(r"\b\d{1,2}:\d{2}\b", "<hh:mm>", t)
     t = re.sub(r"\b\d{1,2}\.\d{1,2}\.\d{4}\b", "<data>", t)
     t = re.sub(r"\b\d{4}-\d{2}-\d{2}\b", "<data>", t)
-    t = re.sub(r"\b\d+ (?:ms|s)\b", "<czas>", t)
+    t = re.sub(r"\b\d+ (?:ms|s|min|godz|h)\b", "<czas>", t)
+    t = re.sub(r"\b\d+ (?:min|godz|godzin|dni|dzień|tyg|mies|miesięcy|lat|rok|lata) temu\b", "<temu>", t)
     return re.sub(r"\s+", " ", t).strip()
 
 
+def _normalizuj_trase(t: str, root: Path | None = None) -> str:
+    if root is not None:
+        t = t.replace(str(root), "<root>")
+    t = re.sub(r"root-(?:python|rust)", "root-<x>", t)
+    return re.sub(r"front-\d+", "front-<t>", t)
+
+
 def _normalizuj_sciezke(p: str) -> str:
+    p = re.sub(r"/root-(?:python|rust)", "/root-<x>", p)
+    p = re.sub(r"front-\d+", "front-<t>", p)
     p = re.sub(r"/(?:w|p|k|r)_[0-9a-f]{21}", "/<id>", p)
     p = re.sub(r"/[0-9a-f]{12}(?=/|$)", "/<sha>", p)
-    p = re.sub(r"(\?|&)(od|klient|watki)=[^&]*", r"\1\2=<x>", p)
+    p = re.sub(r"([?&])(od|klient|watki|p|plik|sciezka)=[^&]*", r"\1\2=<x>", p)
     return p
 
 
@@ -459,7 +473,7 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
             nazwa = stan or trasa
             zrzut = f"{nr:02d}-{re.sub(r'[^A-Za-z0-9_.-]+', '_', nazwa)[:60]}.jpg"
             bledy.clear()
-            wpis = {"nr": nr, "trasa": trasa, "stan": stan, "zrzut": zrzut, "bledy": []}
+            wpis = {"nr": nr, "trasa": _normalizuj_trase(trasa, root), "stan": stan, "zrzut": zrzut, "bledy": []}
             try:
                 if nr:
                     pg.keyboard.press("Escape")
@@ -477,7 +491,7 @@ def _zbierz_ekran(pg, root: Path, wynik: Path, meta: dict, chrome: str) -> dict:
                 widok = pg.evaluate("""() => ({tekst: document.body.innerText.length,
                   nadmiar: document.scrollingElement.scrollWidth - innerWidth,
                   arkusze: [...document.styleSheets].filter(s => s.href && s.href.includes('/app-')).length})""")
-                wpis.update(tekst=_normalizuj_tekst(tekst)[:20000], widok=widok, bledy=list(bledy))
+                wpis.update(tekst=_normalizuj_tekst(tekst, root)[:20000], widok=widok, bledy=list(bledy))
                 if widok["nadmiar"] > 2:
                     wpis["bledy"].append(f"przelewanie w bok: {widok['nadmiar']}")
             except Exception as e:  # noqa: BLE001
