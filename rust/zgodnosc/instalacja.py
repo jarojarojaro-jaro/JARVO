@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 from pathlib import Path
 
@@ -113,6 +114,25 @@ def proba():
         sprawdz('3.55.0 w ' in pola['SQLite']['opis'], 'Doctor nie pochodzi z binarki')
 
     opcje = ['--bez-autostartu'] if sys.platform == 'linux' else []
+
+    def sprawdz_odmowe():
+        with tempfile.TemporaryDirectory(dir=temp) as katalog:
+            obcy = Path(katalog)
+            dokument = obcy / 'dokument.txt'
+            dokument.write_bytes(b'dane')
+            for polecenie in ('instaluj', 'up'):
+                uruchom(instalator, '--korzen', obcy, polecenie, kod=1)
+                sprawdz(list(obcy.iterdir()) == [dokument] and dokument.read_bytes() == b'dane',
+                        'Instalator zmienił obcy katalog')
+            if not WINDOWS:
+                cel = obcy / 'cel'
+                cel.mkdir()
+                korzen = obcy / 'korzen'
+                korzen.mkdir()
+                (korzen / 'program').symlink_to(cel, target_is_directory=True)
+                uruchom(instalator, '--korzen', korzen, 'instaluj', kod=1)
+                sprawdz(not list(cel.iterdir()), 'Zapis przez dowiązanie katalogu programu')
+
     def migracja():
         nowa, wydania = przygotuj_wydanie(paczka, temp, sha)
         stara = root / 'program/app' / STARA[:12]
@@ -144,6 +164,7 @@ def proba():
     try:
         if sys.argv[1:] == ['migracja']:
             return migracja()
+        sprawdz_odmowe()
         uruchom(instalator, 'instaluj', *opcje)
         instalator.unlink()
         env['PATH'] = str(cli.parent) + os.pathsep + env['PATH']

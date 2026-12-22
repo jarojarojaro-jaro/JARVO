@@ -474,8 +474,7 @@ mod testy {
                 std::process::id(),
                 KOLEJNY.fetch_add(1, Ordering::Relaxed)
             ));
-            let _ = fs::remove_dir_all(&k);
-            fs::create_dir_all(&k).unwrap();
+            fs::create_dir(&k).unwrap();
             Katalog(k)
         }
     }
