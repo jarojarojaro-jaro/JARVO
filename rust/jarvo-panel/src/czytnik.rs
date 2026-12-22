@@ -107,15 +107,15 @@ pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Valu
 
 /// Tożsamość pliku i `PRAGMA data_version`.
 type WersjaBazy = ((u64, u64), i64);
-type KluczCzytnika = (PathBuf, Vec<String>);
+type Polaczenia = HashMap<PathBuf, ((u64, u64), Connection)>;
+/// Plik bazy i sesje rodowodu, wersja bazy, wiersze.
+type OdczytLinii = ((PathBuf, Vec<String>), WersjaBazy, Vec<Value>);
 
 /// Ile odczytów linii zostaje w pamięci; najdawniej użyte wypadają.
 const PAMIEC_ODCZYTOW: usize = 16;
 
-static WERSJE: LazyLock<Mutex<HashMap<PathBuf, ((u64, u64), Connection)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
-static PAMIEC_CZYTNIKA: LazyLock<Mutex<Vec<(KluczCzytnika, WersjaBazy, Vec<Value>)>>> =
-    LazyLock::new(|| Mutex::new(Vec::new()));
+static WERSJE: LazyLock<Mutex<Polaczenia>> = LazyLock::new(Mutex::default);
+static PAMIEC_CZYTNIKA: LazyLock<Mutex<Vec<OdczytLinii>>> = LazyLock::new(Mutex::default);
 
 /// `_Wersje.wersja`: `data_version` liczy zapisy innych połączeń tylko względem tego samego połączenia, więc na plik
 /// jest jedno stałe; ta sama liczba = te same wiersze, także po zmianie wiersza w miejscu.
