@@ -259,6 +259,112 @@ RYSO_SLOWA = json.dumps([
 ], ensure_ascii=False).encode()
 
 
+def _digest(url):
+    import hashlib
+    return hashlib.sha256((json.dumps(url, sort_keys=True, ensure_ascii=False) + "\0").encode()).hexdigest()[:20]
+
+
+def _png_rgb(w, h, piksel):
+    import struct
+    import zlib
+    raw = b"".join(b"\x00" + bytes(v for x in range(w) for v in piksel(x, y)) for y in range(h))
+
+    def chunk(t, d):
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xffffffff)
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(raw, 6)) + chunk(b"IEND", b""))
+
+
+def _mal_green(x, y):
+    if 4 <= x <= 6 and 3 <= y <= 5:
+        return (200, 50, 60)
+    if (x, y) in ((3, 3), (7, 4), (5, 6)):
+        return (100, 140, 100)
+    return (0, 255, 0)
+
+
+MAL_GREEN = _png_rgb(12, 10, _mal_green)
+MAL_GREEN2 = _png_rgb(6, 4, lambda x, y: (0, 255, 0))
+
+
+def _mal_sheet(x, y):
+    if 5 <= x <= 50 and 5 <= y <= 25:
+        return (180, 60, 70)
+    if 70 <= x <= 115 and 8 <= y <= 22:
+        return (60, 90, 180)
+    return (0, 250, 0)
+
+
+MAL_SHEET = _png_rgb(120, 30, _mal_sheet)
+
+
+def _mal_white(x, y):
+    if 10 <= x <= 55 and 4 <= y <= 20:
+        return (20, 20, 20)
+    return (250, 250, 250)
+
+
+MAL_WHITE = _png_rgb(90, 24, _mal_white)
+
+STOCK_OV_URL = ("https://api.openverse.org/v1/audio/?q=whoosh&license=cc0,pdm&source=freesound"
+                "&mature=false&page_size=20&page=1")
+STOCK_OV_BY_URL = ("https://api.openverse.org/v1/audio/?q=whoosh&license=cc0,pdm,by&source=freesound"
+                   "&mature=false&page_size=20&page=1")
+STOCK_OV = json.dumps({"results": [
+    {"id": "12345", "title": "Whoosh 1", "duration": 1200, "license": "cc0", "license_version": "1.0",
+     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution": "Whoosh by Alice",
+     "creator": "Alice", "creator_url": "https://freesound.org/people/Alice/",
+     "foreign_landing_url": "https://freesound.org/people/Alice/sounds/12345/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/123/12345_1-hq.mp3",
+     "tags": [{"name": "whoosh"}, {"name": "swoosh"}]},
+    {"id": "67890", "title": "Long by", "duration": 2500, "license": "by", "license_version": "4.0",
+     "license_url": "https://creativecommons.org/licenses/by/4.0/", "attribution": "Long by Bob",
+     "creator": "Bob", "creator_url": "https://freesound.org/people/Bob/",
+     "foreign_landing_url": "https://freesound.org/people/Bob/sounds/67890/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/678/67890_1-hq.mp3", "tags": []},
+    {"id": "33333", "title": "Ambient", "duration": 30000, "license": "cc0", "license_version": "1.0",
+     "license_url": "https://creativecommons.org/publicdomain/zero/1.0/", "attribution": "Ambient by Cy",
+     "creator": "Cy", "creator_url": "https://freesound.org/people/Cy/",
+     "foreign_landing_url": "https://freesound.org/people/Cy/sounds/33333/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/333/33333_1-hq.mp3", "tags": [{"name": "ambient"}]},
+    {"id": "44444", "title": "Pdm", "duration": 5000, "license": "pdm", "license_version": "",
+     "license_url": "https://creativecommons.org/publicdomain/mark/1.0/", "attribution": "Pdm by Dee",
+     "creator": "Dee", "creator_url": "https://freesound.org/people/Dee/",
+     "foreign_landing_url": "https://freesound.org/people/Dee/sounds/44444/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/444/44444_1-hq.mp3", "tags": []},
+    {"id": "55555", "title": "NC", "duration": 1500, "license": "by-nc", "license_version": "4.0",
+     "license_url": "", "attribution": "", "creator": "Eve", "creator_url": "",
+     "foreign_landing_url": "https://freesound.org/people/Eve/sounds/55555/", "source": "freesound",
+     "url": "https://cdn.freesound.org/previews/555/55555_1-hq.mp3", "tags": []},
+], "page_count": 1}, ensure_ascii=False).encode()
+STOCK_META = json.dumps({
+    "id": "openverse:999", "zrodlo": "openverse", "typ": "dzwiek", "tytul": "Whoosh 1", "sek": 1.2,
+    "autor": "Alice", "autor_url": "https://freesound.org/people/Alice/",
+    "strona": "https://freesound.org/people/Alice/sounds/999/", "serwis": "freesound",
+    "licencja_url": "https://creativecommons.org/publicdomain/zero/1.0/", "atrybucja": "Whoosh by Alice",
+    "plik": "openverse-999.mp3", "licencja": "CC0 1.0 (domena publiczna): bez podpisu, także komercyjnie",
+    "podpis_wymagany": False, "szczyt": 0.5, "sprawdzono": "2026-12-21",
+}, ensure_ascii=False, indent=1).encode()
+STOCK_META_BY = json.dumps({
+    "id": "openverse:998", "zrodlo": "openverse", "typ": "dzwiek", "tytul": "Long by", "sek": 2.5,
+    "autor": "Bob", "autor_url": "https://freesound.org/people/Bob/",
+    "strona": "https://freesound.org/people/Bob/sounds/998/", "serwis": "freesound",
+    "licencja_url": "https://creativecommons.org/licenses/by/4.0/", "atrybucja": "Long by Bob",
+    "plik": "openverse-998.mp3",
+    "licencja": "CC BY 4.0: także komercyjnie, podpis autora obowiązkowy (opis posta albo RAPORT/napisy końcowe)",
+    "podpis_wymagany": True, "szczyt": None, "sprawdzono": "2026-12-21",
+}, ensure_ascii=False, indent=1).encode()
+STOCK_CACHE = {
+    f"home/.cache/jarvo-wideo/stock/zapytania/{_digest(STOCK_OV_URL)}.json": STOCK_OV,
+    f"home/.cache/jarvo-wideo/stock/zapytania/{_digest(STOCK_OV_BY_URL)}.json": STOCK_OV,
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-999.mp3": b"ID3fake-mp3-bytes",
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-999.json": STOCK_META,
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-998.mp3": b"ID3fake-mp3-bytes-2",
+    "home/.cache/jarvo-wideo/stock/pliki/openverse-998.json": STOCK_META_BY,
+}
+
+
 def przypadki():
     yield ("narzedzia", [], {}, b"")
     yield ("narzedzia", ["sprawdz"], {}, b"")
@@ -507,3 +613,43 @@ def przypadki():
     yield ("rysowany", ["film", "brak", "-o", "x.mp4"], {}, b"")
     yield ("rysowany", ["wzor", "nie-ma"], {}, b"")
     yield ("rysowany", ["nowy", "x", "--styl", "chalk", "--"], {}, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--json"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--ile", "1"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "tlo"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--rodzaj", "muzyka", "--ile", "10"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--licencja", "by"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek", "--arkusz", "fale.png"], STOCK_CACHE, b"")
+    yield ("stock", ["szukaj", "whoosh", "--typ", "dzwiek"], {}, b"")
+    yield ("stock", ["szukaj", "kawa"], {}, b"")
+    yield ("stock", ["pobierz", "pexels:123"], {}, b"")
+    yield ("stock", ["pobierz", "pixabay:1"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:zly!"], {}, b"")
+    yield ("stock", ["pobierz", "openverse:999", "--do", "out"], STOCK_CACHE, b"")
+    yield ("stock", ["pobierz", "openverse:998"], STOCK_CACHE, b"")
+    yield ("malarz", ["style"], {}, b"")
+    yield ("malarz", ["style", "--json"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "noc"], {}, b"")
+    yield ("malarz", ["style", "--szukaj", "nie-ma"], {}, b"")
+    yield ("malarz", ["wzor", "zly"], {}, b"")
+    yield ("malarz", ["wzor", "99_nie_ma"], {}, b"")
+    yield ("malarz", ["nowy", "out/film", "--styl", "09_postimp,17_ink"], {}, b"")
+    yield ("malarz", ["nowy", "out/film2", "--styl", "09_postimp", "--osemki", "4", "--bpm", "100"], {}, b"")
+    yield ("malarz", ["nowy", "out/zle", "--styl", "nie-ma"], {}, b"")
+    yield ("malarz", ["nowy", "out/dup", "--styl", "09_postimp,09_postimp"], {}, b"")
+    yield ("malarz", ["nowy", "out/bad", "--styl", "09_postimp", "--osemki", "0"], {}, b"")
+    yield ("malarz", ["nowy", "jest", "--styl", "09_postimp"], {"jest/index.html": b"{}"}, b"")
+    yield ("malarz", ["nowy", "jest", "--styl", "09_postimp", "--nadpisz"], {"jest/index.html": b"{}"}, b"")
+    yield ("malarz", ["wytnij", "a.png", "-o", "out"], {"a.png": MAL_GREEN}, b"")
+    yield ("malarz", ["wytnij", "a.png", "b.png", "-o", "out"], {"a.png": MAL_GREEN, "b.png": MAL_GREEN2}, b"")
+    yield ("malarz", ["wytnij", "a.png", "-o", "out", "--soft", "40", "--hard", "80", "--pad", "2"],
+           {"a.png": MAL_GREEN}, b"")
+    yield ("malarz", ["wytnij", "a.png", "-o", "out"],
+           {"a.png": MAL_GREEN, "out/sprites.json": b'{"stary": {"x": 1}}'}, b"")
+    yield ("malarz", ["wytnij", "brak.png", "-o", "out"], {}, b"")
+    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod"], {"sheet.png": MAL_SHEET}, b"")
+    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod", "--pick", "1"], {"sheet.png": MAL_SHEET}, b"")
+    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod", "--white"], {"sheet.png": MAL_WHITE}, b"")
+    yield ("malarz", ["potnij", "brak.png", "-o", "out/chod"], {}, b"")
+    yield ("malarz", ["potnij", "sheet.png", "-o", "out/chod"], {"sheet.png": MAL_GREEN2}, b"")
+    yield ("malarz", ["galeria", "--t", "1.5"], {}, b"")
