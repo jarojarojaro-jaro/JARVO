@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 pub(crate) mod bramka;
 pub(crate) mod cdp;
@@ -37,10 +37,7 @@ pub(crate) fn tekst<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<&'a str, Bl
         .ok_or_else(|| blad_typu(format!("brak tekstu {klucz}")))
 }
 
-pub(crate) fn tekst_opcjonalny<'a>(
-    wiadomosc: &'a Value,
-    klucz: &str,
-) -> Result<Option<&'a str>, Blad> {
+pub(crate) fn tekst_opcjonalny<'a>(wiadomosc: &'a Value, klucz: &str) -> Result<Option<&'a str>, Blad> {
     match wiadomosc.get(klucz) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(s)) => Ok(Some(s.as_str())),
@@ -86,10 +83,7 @@ pub(crate) fn liczba_f64(wiadomosc: &Value, klucz: &str) -> Result<f64, Blad> {
         .ok_or_else(|| blad_typu(format!("brak liczby {klucz}")))
 }
 
-pub(crate) fn liczba_f64_opcjonalna(
-    wiadomosc: &Value,
-    klucz: &str,
-) -> Result<Option<f64>, Blad> {
+pub(crate) fn liczba_f64_opcjonalna(wiadomosc: &Value, klucz: &str) -> Result<Option<f64>, Blad> {
     match wiadomosc.get(klucz) {
         None | Some(Value::Null) => Ok(None),
         Some(Value::Number(n)) => n
@@ -101,10 +95,7 @@ pub(crate) fn liczba_f64_opcjonalna(
 }
 
 pub(crate) fn logiczna(wiadomosc: &Value, klucz: &str, domyslnie: bool) -> bool {
-    wiadomosc
-        .get(klucz)
-        .and_then(Value::as_bool)
-        .unwrap_or(domyslnie)
+    wiadomosc.get(klucz).and_then(Value::as_bool).unwrap_or(domyslnie)
 }
 
 pub(crate) fn prawda(v: &Value) -> bool {
@@ -115,13 +106,11 @@ pub(crate) fn prawda(v: &Value) -> bool {
 pub(crate) static OTOCZENIE: Mutex<()> = Mutex::new(());
 
 pub(crate) fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce() -> T) -> T {
-    let zapamietane: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> =
-        std::env::vars_os().collect();
+    let zapamietane: Vec<(std::ffi::OsString, Option<std::ffi::OsString>)> = std::env::vars_os().collect();
     // SAFETY: trzymamy blokadę OTOCZENIE (wołający trzyma ją wokół tej funkcji).
     unsafe {
         if let Some(mapa) = env {
-            let klucze: Vec<std::ffi::OsString> =
-                std::env::vars_os().map(|(k, _)| k).collect();
+            let klucze: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
             for klucz in klucze {
                 if !mapa.contains_key(klucz.to_string_lossy().as_ref()) {
                     std::env::remove_var(klucz);
@@ -137,8 +126,7 @@ pub(crate) fn z_otoczeniem<T>(env: Option<&Map<String, Value>>, f: impl FnOnce()
     let wynik = f();
     // SAFETY: przywracamy dokładnie zapamiętane otoczenie.
     unsafe {
-        let klucze: Vec<std::ffi::OsString> =
-            std::env::vars_os().map(|(k, _)| k).collect();
+        let klucze: Vec<std::ffi::OsString> = std::env::vars_os().map(|(k, _)| k).collect();
         for klucz in klucze {
             std::env::remove_var(&klucz);
         }
@@ -353,20 +341,12 @@ pub(crate) fn main() -> i32 {
             Ok(w) => w,
             Err(_) => continue,
         };
-        let typ = wiadomosc
-            .get("typ")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let typ = wiadomosc.get("typ").and_then(Value::as_str).unwrap_or("").to_owned();
         match typ.as_str() {
             "odpowiedz" => most.przyjmij_odpowiedz(&wiadomosc),
             "zadanie" => {
                 let id = wiadomosc.get("id").and_then(Value::as_u64).unwrap_or(0);
-                let op = wiadomosc
-                    .get("op")
-                    .and_then(Value::as_str)
-                    .unwrap_or("")
-                    .to_owned();
+                let op = wiadomosc.get("op").and_then(Value::as_str).unwrap_or("").to_owned();
                 if op == "koniec" {
                     most.zamknij_pytania();
                     most.odpowiedz(id, Value::Null);
@@ -375,11 +355,9 @@ pub(crate) fn main() -> i32 {
                 let most_k = Arc::clone(&most);
                 let stan_k = Arc::clone(&stan);
                 let w_k = wiadomosc.clone();
-                watki.push(thread::spawn(move || {
-                    match obsluz_zadanie(&op, &w_k, &stan_k) {
-                        Ok(wynik) => most_k.odpowiedz(id, wynik),
-                        Err((rodzaj, tekst)) => most_k.blad(id, &rodzaj, &tekst),
-                    }
+                watki.push(thread::spawn(move || match obsluz_zadanie(&op, &w_k, &stan_k) {
+                    Ok(wynik) => most_k.odpowiedz(id, wynik),
+                    Err((rodzaj, tekst)) => most_k.blad(id, &rodzaj, &tekst),
                 }));
             }
             _ => {}
@@ -391,4 +369,3 @@ pub(crate) fn main() -> i32 {
     }
     0
 }
-

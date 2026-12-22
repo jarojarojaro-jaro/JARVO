@@ -600,9 +600,7 @@ impl Sterownik {
                 continue;
             }
             let rodzic_sesja = self.rodzic(sesja_r.as_str());
-            let rodzic_w_snapy = rodzic_sesja
-                .as_deref()
-                .is_some_and(|r| snapy.contains_key(r));
+            let rodzic_w_snapy = rodzic_sesja.as_deref().is_some_and(|r| snapy.contains_key(r));
             for (sesja_rodzica, s) in snapy.iter() {
                 let pasuje = if rodzic_w_snapy {
                     rodzic_sesja.as_deref() == Some(sesja_rodzica.as_str())

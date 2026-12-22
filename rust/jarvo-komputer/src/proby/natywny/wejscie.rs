@@ -1,18 +1,18 @@
 //! Operacje prawdziwego `crate::wejscie` w styku `proba-natywny`.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use jarvo_rdzen::komputer_kanal as kanal;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::wejscie::{KluczEkranu, SesjaNatywna, SterownikWejscia, Wejscie};
 
-use super::{liczba_f64, liczba_f64_opcjonalna, liczba_u64, logiczna, tekst, tekst_opcjonalny, Blad, Stan};
+use super::{Blad, Stan, liczba_f64, liczba_f64_opcjonalna, liczba_u64, logiczna, tekst, tekst_opcjonalny};
 
 pub(crate) struct WejscieTest {
     pub(crate) wejscie: Arc<Wejscie>,
@@ -28,8 +28,7 @@ pub(crate) struct SesjaTest {
 type Strumien = kanal::Strumien;
 
 fn wejscie_z_id(stan: &Stan, id: u64) -> Result<Arc<WejscieTest>, Blad> {
-    stan
-        .wejscia
+    stan.wejscia
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -39,12 +38,8 @@ fn wejscie_z_id(stan: &Stan, id: u64) -> Result<Arc<WejscieTest>, Blad> {
 
 fn blad_zgody(blad: crate::zgoda::BladZgody) -> Blad {
     match blad {
-        crate::zgoda::BladZgody::RozstrzygnietaProsba => {
-            ("RozstrzygnietaProsba".to_owned(), String::new())
-        }
-        crate::zgoda::BladZgody::NieaktualnaProsba => {
-            ("NieaktualnaProsba".to_owned(), String::new())
-        }
+        crate::zgoda::BladZgody::RozstrzygnietaProsba => ("RozstrzygnietaProsba".to_owned(), String::new()),
+        crate::zgoda::BladZgody::NieaktualnaProsba => ("NieaktualnaProsba".to_owned(), String::new()),
         crate::zgoda::BladZgody::Wartosc(tekst) => ("ValueError".to_owned(), tekst),
         crate::zgoda::BladZgody::Io(tekst) => ("OSError".to_owned(), tekst),
     }
@@ -72,11 +67,7 @@ fn info_sesji(s: &SesjaNatywna) -> Value {
     })
 }
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    stan: &Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "wejscie_nowy" => {
             let katalog = PathBuf::from(tekst(w, "katalog")?);
@@ -84,19 +75,14 @@ pub(crate) fn obsluz(
             let kanban = tekst_opcjonalny(w, "kanban")?.map(PathBuf::from);
             let id = stan.nastepne_wejscie.fetch_add(1, Ordering::SeqCst);
             let most_k = Arc::clone(&stan.most);
-            let polecenie: Arc<dyn Fn(&str, &Value) -> Value + Send + Sync> =
-                Arc::new(move |co, p| {
-                    match most_k.pytanie(
-                        "polecenie_uslugi",
-                        json!({"wejscie_id": id, "co": co, "p": p}),
-                    ) {
-                        Some(v) => v,
-                        None => json!({"ok": false, "blad": "brak usługi"}),
-                    }
-                });
+            let polecenie: Arc<dyn Fn(&str, &Value) -> Value + Send + Sync> = Arc::new(move |co, p| {
+                match most_k.pytanie("polecenie_uslugi", json!({"wejscie_id": id, "co": co, "p": p})) {
+                    Some(v) => v,
+                    None => json!({"ok": false, "blad": "brak usługi"}),
+                }
+            });
             let wejscie = Wejscie::nowe(katalog, token, polecenie, kanban);
-            stan
-                .wejscia
+            stan.wejscia
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(id, Arc::new(WejscieTest { wejscie }));
@@ -115,9 +101,7 @@ pub(crate) fn obsluz(
                         .unwrap_or_else(|e| e.into_inner())
                         .get(&sid)
                         .cloned()
-                        .ok_or_else(|| {
-                            ("RuntimeError".to_owned(), "nie ma takiego sterownika".to_owned())
-                        })?;
+                        .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiego sterownika".to_owned()))?;
                     let dyn_s: Arc<dyn SterownikWejscia> = s;
                     wej.wejscie.ustaw_sterownik(Some(dyn_s));
                 }
@@ -161,28 +145,18 @@ pub(crate) fn obsluz(
         "wejscie_sesje" => {
             let id = liczba_u64(w, "wejscie_id")?;
             let wej = wejscie_z_id(stan, id)?;
-            let lista: Vec<Value> = wej
-                .wejscie
-                .sesje()
-                .iter()
-                .map(|s| info_sesji(s.as_ref()))
-                .collect();
+            let lista: Vec<Value> = wej.wejscie.sesje().iter().map(|s| info_sesji(s.as_ref())).collect();
             Ok(Value::Array(lista))
         }
         "sesja_test_nowa" => {
             let wejscie_id = liczba_u64(w, "wejscie_id")?;
             let wej = wejscie_z_id(stan, wejscie_id)?;
-            let przed: std::collections::HashSet<u64> =
-                wej.wejscie.sesje().iter().map(|s| s.numer()).collect();
+            let przed: std::collections::HashSet<u64> = wej.wejscie.sesje().iter().map(|s| s.numer()).collect();
             let tmp_id = stan.nastepne_sesja_tmp.fetch_add(1, Ordering::SeqCst);
-            let root = std::env::temp_dir().join(format!(
-                "jk-proba-sesja-{}-{tmp_id}",
-                std::process::id()
-            ));
+            let root = std::env::temp_dir().join(format!("jk-proba-sesja-{}-{tmp_id}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
             std::fs::create_dir_all(&root).map_err(|e| ("OSError".to_owned(), e.to_string()))?;
-            let adres = kanal::adres(&root, "cua")
-                .map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
+            let adres = kanal::adres(&root, "cua").map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
             let (tx, rx) = mpsc::channel::<Strumien>();
             let tx = Arc::new(std::sync::Mutex::new(tx));
             let serwer = crate::kanaly::Serwer::nowy(
@@ -194,9 +168,7 @@ pub(crate) fn obsluz(
                 }),
                 "cua",
             );
-            serwer
-                .start()
-                .map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
+            serwer.start().map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
             let mut przerwanie = || Ok::<(), std::io::Error>(());
             let client = kanal::polacz(&adres, 5.0, None, &mut przerwanie)
                 .map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
@@ -211,35 +183,24 @@ pub(crate) fn obsluz(
             let mut nowa: Option<Arc<SesjaNatywna>> = None;
             let deadline = Instant::now() + Duration::from_secs(5);
             while Instant::now() < deadline {
-                if let Some(s) = wej
-                    .wejscie
-                    .sesje()
-                    .into_iter()
-                    .find(|s| !przed.contains(&s.numer()))
-                {
+                if let Some(s) = wej.wejscie.sesje().into_iter().find(|s| !przed.contains(&s.numer())) {
                     nowa = Some(s);
                     break;
                 }
                 thread::sleep(Duration::from_millis(5));
             }
-            let sesja = nowa.ok_or_else(|| {
-                ("RuntimeError".to_owned(), "sesja się nie otworzyła".to_owned())
-            })?;
+            let sesja = nowa.ok_or_else(|| ("RuntimeError".to_owned(), "sesja się nie otworzyła".to_owned()))?;
             let info = info_sesji(sesja.as_ref());
             let nr = sesja.numer();
-            stan
-                .sesje_test
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(
-                    nr,
-                    SesjaTest {
-                        sesja,
-                        wejscie_id,
-                        client,
-                        root,
-                    },
-                );
+            stan.sesje_test.lock().unwrap_or_else(|e| e.into_inner()).insert(
+                nr,
+                SesjaTest {
+                    sesja,
+                    wejscie_id,
+                    client,
+                    root,
+                },
+            );
             Ok(info)
         }
         "sesja_od_agenta" => {
@@ -247,9 +208,9 @@ pub(crate) fn obsluz(
             let linia = tekst(w, "linia")?;
             let (sesja, przed) = {
                 let mapa = stan.sesje_test.lock().unwrap_or_else(|e| e.into_inner());
-                let st = mapa.get(&sesja_id).ok_or_else(|| {
-                    ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned())
-                })?;
+                let st = mapa
+                    .get(&sesja_id)
+                    .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned()))?;
                 let przed = st.sesja.klucz_ekranu().to_python_string();
                 let mut dane = linia.as_bytes().to_vec();
                 dane.push(b'\n');
@@ -291,9 +252,7 @@ pub(crate) fn obsluz(
                     .sesje()
                     .into_iter()
                     .find(|s| s.numer() == sesja_id)
-                    .ok_or_else(|| {
-                        ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned())
-                    })?,
+                    .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiej sesji".to_owned()))?,
             };
             wej.wejscie.koniec_sesji(sesja.as_ref());
             Ok(json!(null))
@@ -304,8 +263,7 @@ pub(crate) fn obsluz(
             let wej = wejscie_z_id(stan, wejscie_id)?;
             let mut nowe = Vec::new();
             for nazwa in ["ster", "cua"] {
-                let adres = kanal::adres(&root, nazwa)
-                    .map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
+                let adres = kanal::adres(&root, nazwa).map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
                 let wej_k = Arc::clone(&wej.wejscie);
                 let obsluga: Arc<dyn Fn(Strumien) + Send + Sync> = if nazwa == "ster" {
                     Arc::new(move |s| {
@@ -317,13 +275,10 @@ pub(crate) fn obsluz(
                     })
                 };
                 let serwer = crate::kanaly::Serwer::nowy(adres, obsluga, nazwa);
-                serwer
-                    .start()
-                    .map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
+                serwer.start().map_err(|e| ("RuntimeError".to_owned(), e.to_string()))?;
                 nowe.push(serwer);
             }
-            stan
-                .serwery
+            stan.serwery
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(wejscie_id, nowe);
@@ -349,8 +304,7 @@ pub(crate) fn obsluz(
             let nr = w.get("nr").and_then(Value::as_u64);
             let adres = tekst_opcjonalny(w, "adres")?.unwrap_or("");
             let klucz = key.and_then(|k| klucz_z_tekstu(&wej.wejscie, k));
-            wej.wejscie
-                .oznacz_bez_klikania(klucz.as_ref(), nr, adres);
+            wej.wejscie.oznacz_bez_klikania(klucz.as_ref(), nr, adres);
             Ok(json!(null))
         }
         "wejscie_karta_bez_klikania" => {
@@ -360,17 +314,13 @@ pub(crate) fn obsluz(
             let nr = w.get("nr").and_then(Value::as_u64);
             let adres = tekst_opcjonalny(w, "adres")?.unwrap_or("");
             let klucz = key.and_then(|k| klucz_z_tekstu(&wej.wejscie, k));
-            Ok(Value::Bool(
-                wej.wejscie.karta_bez_klikania(klucz.as_ref(), nr, adres),
-            ))
+            Ok(Value::Bool(wej.wejscie.karta_bez_klikania(klucz.as_ref(), nr, adres)))
         }
         "wejscie_platnosci" => {
             let wejscie_id = liczba_u64(w, "wejscie_id")?;
             let wej = wejscie_z_id(stan, wejscie_id)?;
             match wej.wejscie._platnosci() {
-                Ok(lista) => Ok(Value::Array(
-                    lista.into_iter().map(Value::Object).collect(),
-                )),
+                Ok(lista) => Ok(Value::Array(lista.into_iter().map(Value::Object).collect())),
                 Err(e) => Err(blad_zgody(e)),
             }
         }
@@ -401,15 +351,9 @@ pub(crate) fn obsluz(
             if let Some(aw) = w.get("awaria_utrwal").and_then(Value::as_bool) {
                 crate::zgoda::AWARIA_UTRWAL_KATALOGU.store(aw, Ordering::SeqCst);
             }
-            let wynik = wej.wejscie.zapisz_platnosc(
-                strona,
-                tytul,
-                karta,
-                z_sejfu,
-                zadanie,
-                zgoda.as_ref(),
-                polecenie,
-            );
+            let wynik = wej
+                .wejscie
+                .zapisz_platnosc(strona, tytul, karta, z_sejfu, zadanie, zgoda.as_ref(), polecenie);
             crate::zgoda::AWARIA_UTRWAL_KATALOGU.store(false, Ordering::SeqCst);
             match wynik {
                 Ok(()) => Ok(json!(null)),
@@ -439,8 +383,7 @@ pub(crate) fn obsluz(
             let wejscie_id = liczba_u64(w, "wejscie_id")?;
             let wej = wejscie_z_id(stan, wejscie_id)?;
             let cisza = liczba_f64(w, "cisza")?;
-            let teraz = liczba_f64_opcjonalna(w, "teraz")?
-                .unwrap_or_else(crate::sterownik::czas);
+            let teraz = liczba_f64_opcjonalna(w, "teraz")?.unwrap_or_else(crate::sterownik::czas);
             Ok(Value::Bool(wej.wejscie.w_uzyciu(cisza, teraz)))
         }
         "wejscie_platnosc_w_toku" => {
@@ -455,9 +398,7 @@ pub(crate) fn obsluz(
             let strona = tekst(w, "strona")?;
             let tytul = tekst(w, "tytul")?;
             match wej.wejscie.platnosci_strony(strona, tytul) {
-                Ok(lista) => Ok(Value::Array(
-                    lista.into_iter().map(Value::Object).collect(),
-                )),
+                Ok(lista) => Ok(Value::Array(lista.into_iter().map(Value::Object).collect())),
                 Err(e) => Err(blad_zgody(e)),
             }
         }

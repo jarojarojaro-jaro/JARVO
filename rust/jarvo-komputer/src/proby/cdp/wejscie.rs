@@ -111,7 +111,8 @@ pub(crate) fn ustaw_sterownik(probe: &Probe, msg: &Value) -> Result<Value, BladP
         }
         None => None,
     };
-    w.wej.ustaw_sterownik(st.map(|s| s as Arc<dyn crate::wejscie::SterownikWejscia>));
+    w.wej
+        .ustaw_sterownik(st.map(|s| s as Arc<dyn crate::wejscie::SterownikWejscia>));
     Ok(Value::Null)
 }
 
@@ -291,23 +292,16 @@ pub(crate) fn platnosci(probe: &Probe, msg: &Value) -> Result<Value, BladProby> 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(json!([])),
         Err(e) => return Err(BladProby::nowy("OSError", e.to_string())),
     };
-    let tekst = String::from_utf8(dane)
-        .map_err(|_| BladProby::nowy("ValueError", "Niepoprawny JSON"))?;
+    let tekst = String::from_utf8(dane).map_err(|_| BladProby::nowy("ValueError", "Niepoprawny JSON"))?;
     let tekst = jarvo_rdzen::przenosne::nowe_linie(&tekst);
     let wartosc = crate::zgoda::parsuj_json_python(&tekst).map_err(BladProby::z_zgody)?;
     let Value::Array(lista) = wartosc else {
-        return Err(BladProby::nowy(
-            "ValueError",
-            "Niepoprawna historia prób płatności",
-        ));
+        return Err(BladProby::nowy("ValueError", "Niepoprawna historia prób płatności"));
     };
     let mut wynik = Vec::with_capacity(lista.len());
     for wpis in lista {
         let Some(mapa) = wpis.as_object() else {
-            return Err(BladProby::nowy(
-                "ValueError",
-                "Niepoprawna historia prób płatności",
-            ));
+            return Err(BladProby::nowy("ValueError", "Niepoprawna historia prób płatności"));
         };
         let t_ok = match mapa.get("t") {
             Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f > 0.0 && f < 1e12),
@@ -321,10 +315,7 @@ pub(crate) fn platnosci(probe: &Probe, msg: &Value) -> Result<Value, BladProby> 
             Some(_) => false,
         };
         if !(t_ok && strona_ok && tytul_ok && stan_ok) {
-            return Err(BladProby::nowy(
-                "ValueError",
-                "Niepoprawna historia prób płatności",
-            ));
+            return Err(BladProby::nowy("ValueError", "Niepoprawna historia prób płatności"));
         }
         wynik.push(Value::Object(mapa.clone()));
     }

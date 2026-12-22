@@ -222,9 +222,7 @@ impl Sterownik {
             let mut wybor: Option<Okno> = None;
             for o in &okna {
                 let d = o.stan();
-                if d.wlasciciel.as_deref() == Some(wl)
-                    && wybor.as_ref().map(|w| w.nr < o.nr).unwrap_or(true)
-                {
+                if d.wlasciciel.as_deref() == Some(wl) && wybor.as_ref().map(|w| w.nr < o.nr).unwrap_or(true) {
                     wybor = Some(o.clone());
                 }
             }
@@ -590,10 +588,7 @@ impl Sterownik {
                         let mut it = o.keys();
                         let k1 = it.next().map(|s| s.to_string());
                         let k2 = it.next().map(|s| s.to_string());
-                        (
-                            k1.filter(|s| !s.is_empty()),
-                            k2.filter(|s| !s.is_empty()),
-                        )
+                        (k1.filter(|s| !s.is_empty()), k2.filter(|s| !s.is_empty()))
                     }
                     _ => {
                         let mut d = okno.stan();

@@ -13,7 +13,8 @@ use super::stale::*;
 use super::strona;
 
 pub(crate) fn stan(
-    kontekst: Option<&Value>, ma_korzen: bool,
+    kontekst: Option<&Value>,
+    ma_korzen: bool,
     mut ster: impl FnMut(&Value, f64) -> Result<Value, BladW>,
     obudz: impl FnOnce() -> String,
 ) -> Result<Value, BladW> {
@@ -98,8 +99,12 @@ pub(crate) fn obsluz(
         };
     }
     let wynik: Value = if akcja == "stan" {
-        stan(kontekst, env.get("JARVO_ROOT").is_some_and(|r| !r.is_empty()),
-            |p, czas| kanal::ster(p, czas, env), || kanal::obudz(env))?
+        stan(
+            kontekst,
+            env.get("JARVO_ROOT").is_some_and(|r| !r.is_empty()),
+            |p, czas| kanal::ster(p, czas, env),
+            || kanal::obudz(env),
+        )?
     } else if akcja == "dziennik" {
         let n = match args.get("n") {
             None => 20,

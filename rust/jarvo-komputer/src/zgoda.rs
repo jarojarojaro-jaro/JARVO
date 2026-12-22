@@ -856,12 +856,12 @@ pub(crate) fn utrwal_katalog(plik: &Path) -> Result<(), BladZgody> {
     }
     #[cfg(unix)]
     {
-    let katalog = plik
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let f = std::fs::File::open(katalog).map_err(|e| BladZgody::Io(e.to_string()))?;
-    f.sync_all().map_err(|e| BladZgody::Io(e.to_string()))?;
+        let katalog = plik
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let f = std::fs::File::open(katalog).map_err(|e| BladZgody::Io(e.to_string()))?;
+        f.sync_all().map_err(|e| BladZgody::Io(e.to_string()))?;
     }
     #[cfg(not(unix))]
     let _ = plik;

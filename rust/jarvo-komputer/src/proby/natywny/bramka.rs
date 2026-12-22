@@ -3,15 +3,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{logiczna, tekst, Blad, Stan};
+use super::{Blad, Stan, logiczna, tekst};
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    stan: &Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "bramka_obudz" => {
             let root = tekst(w, "root")?.to_owned();
@@ -25,10 +21,7 @@ pub(crate) fn obsluz(
             let most_u = Arc::clone(&stan.most);
             let mut uruchom = |root: &Path, _ust: Value| -> bool {
                 most_u
-                    .pytanie(
-                        "bramka_uruchom",
-                        json!({"root": root.to_string_lossy().into_owned()}),
-                    )
+                    .pytanie("bramka_uruchom", json!({"root": root.to_string_lossy().into_owned()}))
                     .map(|v| v.as_bool().unwrap_or(false))
                     .unwrap_or(false)
             };
@@ -40,10 +33,7 @@ pub(crate) fn obsluz(
             let most_s = Arc::clone(&stan.most);
             let mut ster = |polecenie: &Value, czas: f64| -> Value {
                 most_s
-                    .pytanie(
-                        "wtyczka_ster",
-                        json!({"polecenie": polecenie, "czas": czas}),
-                    )
+                    .pytanie("wtyczka_ster", json!({"polecenie": polecenie, "czas": czas}))
                     .unwrap_or_else(|| json!({"ok": false, "blad": "brak odpowiedzi"}))
             };
             let most_o = Arc::clone(&stan.most);
@@ -68,13 +58,17 @@ pub(crate) fn obsluz(
                 .and_then(|v| u16::try_from(v).ok());
             let okno = logiczna(w, "okno", false);
             let opcje = crate::przegladarka::OpcjeFlag {
-                profil: Path::new(profil), port_proxy: port, okno, ekran: crate::przegladarka::EKRAN,
-                bez_piaskownicy: false, jezyk: "pl", emulacja: false, program: None,
+                profil: Path::new(profil),
+                port_proxy: port,
+                okno,
+                ekran: crate::przegladarka::EKRAN,
+                bez_piaskownicy: false,
+                jezyk: "pl",
+                emulacja: false,
+                program: None,
             };
             let flagi = crate::przegladarka::flagi(&opcje);
-            Ok(Value::Array(
-                flagi.into_iter().map(Value::String).collect(),
-            ))
+            Ok(Value::Array(flagi.into_iter().map(Value::String).collect()))
         }
         _ => return Ok(None),
     };

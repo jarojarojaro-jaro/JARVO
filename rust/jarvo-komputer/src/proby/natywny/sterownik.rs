@@ -4,18 +4,18 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::sync::Mutex;
+use std::sync::atomic::Ordering;
 use std::thread;
 use std::time::Duration;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::sterownik::{Okno, Sterownik as RealnySterownik, Wynik as WynikS};
 use crate::wejscie::SterownikWejscia;
 
-use super::{blad_typu, liczba_f64, logiczna, tekst, Blad, Stan};
+use super::{Blad, Stan, blad_typu, liczba_f64, logiczna, tekst};
 
 const PID: i64 = 4242;
 const KLUCZ: &str = "sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234567890";
@@ -60,11 +60,7 @@ fn elementy(zmiana: bool) -> Vec<Value> {
         for e in el[2..].iter() {
             let mut e = e.clone();
             if let Some(mapa) = e.as_object_mut() {
-                let idx = mapa
-                    .get("element_index")
-                    .and_then(Value::as_i64)
-                    .unwrap_or(0)
-                    + 1;
+                let idx = mapa.get("element_index").and_then(Value::as_i64).unwrap_or(0) + 1;
                 mapa.insert("element_index".to_owned(), json!(idx));
             }
             nowe.push(e);
@@ -236,26 +232,16 @@ impl SterownikProby {
             let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             stan.n += 1;
             let sid = format!("s{}", stan.n);
-            let zmiana = stan.zmiana
-                && args.get("include_screenshot") == Some(&Value::Bool(false));
+            let zmiana = stan.zmiana && args.get("include_screenshot") == Some(&Value::Bool(false));
             let mut el = elementy(zmiana);
             for e in el.iter_mut() {
                 if let Some(mapa) = e.as_object_mut() {
-                    let idx = mapa
-                        .get("element_index")
-                        .and_then(Value::as_i64)
-                        .unwrap_or(0);
-                    mapa.insert(
-                        "element_token".to_owned(),
-                        Value::String(format!("{sid}:{idx}")),
-                    );
+                    let idx = mapa.get("element_index").and_then(Value::as_i64).unwrap_or(0);
+                    mapa.insert("element_token".to_owned(), Value::String(format!("{sid}:{idx}")));
                 }
             }
             stan.migawki.insert(sid.clone(), el.clone());
-            let wid = args
-                .get("window_id")
-                .cloned()
-                .unwrap_or_else(|| json!(3));
+            let wid = args.get("window_id").cloned().unwrap_or_else(|| json!(3));
             json!({
                 "snapshot_id": sid,
                 "pid": PID,
@@ -272,10 +258,7 @@ impl SterownikProby {
             }
             json!({"windows": lista})
         } else {
-            let wid = args
-                .get("window_id")
-                .cloned()
-                .unwrap_or_else(|| json!(3));
+            let wid = args.get("window_id").cloned().unwrap_or_else(|| json!(3));
             json!({
                 "ok": true,
                 "effect": "unverifiable",
@@ -329,11 +312,7 @@ impl SterownikWejscia for SterownikProby {
         }
         let puste = json!({});
         let params = msg.get("params").filter(|v| v.is_object()).unwrap_or(&puste);
-        let nazwa = params
-            .get("name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let nazwa = params.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
         let args = params
             .get("arguments")
             .filter(|v| v.is_object())
@@ -486,8 +465,7 @@ impl SterownikWejscia for SterownikProby {
 }
 
 fn sterownik_z_id(stan: &Stan, id: u64) -> Result<Arc<SterownikProby>, Blad> {
-    stan
-        .sterowniki
+    stan.sterowniki
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -495,17 +473,12 @@ fn sterownik_z_id(stan: &Stan, id: u64) -> Result<Arc<SterownikProby>, Blad> {
         .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiego sterownika".to_owned()))
 }
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    stan: &Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "sterownik_nowy" => {
             let id = stan.nastepne_sterownik.fetch_add(1, Ordering::SeqCst);
             let sterownik = Arc::new(SterownikProby::nowy(id, Arc::clone(&stan.most)));
-            stan
-                .sterowniki
+            stan.sterowniki
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
                 .insert(id, sterownik);
@@ -517,12 +490,7 @@ pub(crate) fn obsluz(
             let s = sterownik_z_id(stan, id)?;
             let f = s.stan.lock().unwrap_or_else(|e| e.into_inner());
             let v = match pole {
-                "wywolania" => Value::Array(
-                    f.wywolania
-                        .iter()
-                        .map(|(n, a)| json!([n, a]))
-                        .collect(),
-                ),
+                "wywolania" => Value::Array(f.wywolania.iter().map(|(n, a)| json!([n, a])).collect()),
                 "wywolania_wl" => Value::Array(
                     f.wywolania_wl
                         .iter()
@@ -553,12 +521,7 @@ pub(crate) fn obsluz(
                     }
                     Value::Object(mapa)
                 }
-                "zwolnione" => Value::Array(
-                    f.zwolnione
-                        .iter()
-                        .map(|s| Value::String(s.clone()))
-                        .collect(),
-                ),
+                "zwolnione" => Value::Array(f.zwolnione.iter().map(|s| Value::String(s.clone())).collect()),
                 "pid" => json!(PID),
                 _ => return Err(blad_typu(format!("nieznane pole {pole}"))),
             };

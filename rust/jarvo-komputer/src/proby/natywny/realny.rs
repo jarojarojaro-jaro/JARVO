@@ -1,16 +1,15 @@
 //! Operacje prawdziwego `crate::sterownik::Sterownik` w styku `proba-natywny`.
 
 use std::path::PathBuf;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{liczba_u64, logiczna, tekst, Blad, Stan};
+use super::{Blad, Stan, liczba_u64, logiczna, tekst};
 
 fn realny_z_id(stan: &Stan, id: u64) -> Result<Arc<crate::sterownik::Sterownik>, Blad> {
-    stan
-        .realne
+    stan.realne
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -18,11 +17,7 @@ fn realny_z_id(stan: &Stan, id: u64) -> Result<Arc<crate::sterownik::Sterownik>,
         .ok_or_else(|| ("RuntimeError".to_owned(), "nie ma takiego sterownika".to_owned()))
 }
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    stan: &Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "sterownik_realny_nowy" => {
             let pobrane = tekst(w, "pobrane")?;
@@ -37,11 +32,7 @@ pub(crate) fn obsluz(
                 None,
                 None,
             );
-            stan
-                .realne
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, st);
+            stan.realne.lock().unwrap_or_else(|e| e.into_inner()).insert(id, st);
             Ok(json!(id))
         }
         "sterownik_realny_wywolaj" => {
@@ -53,19 +44,12 @@ pub(crate) fn obsluz(
             let ma_wykonaj = logiczna(w, "ma_wykonaj", false);
             let most = Arc::clone(&stan.most);
             let mut cb = |n: &str, a: Value| -> Value {
-                match most.pytanie(
-                    "sterownik_wykonaj",
-                    json!({"sterownik_id": id, "nazwa": n, "args": a}),
-                ) {
+                match most.pytanie("sterownik_wykonaj", json!({"sterownik_id": id, "nazwa": n, "args": a})) {
                     Some(v) => v,
                     None => json!({}),
                 }
             };
-            let opt: Option<&mut dyn FnMut(&str, Value) -> Value> = if ma_wykonaj {
-                Some(&mut cb)
-            } else {
-                None
-            };
+            let opt: Option<&mut dyn FnMut(&str, Value) -> Value> = if ma_wykonaj { Some(&mut cb) } else { None };
             Ok(st.wywolaj(nazwa, &args, &mut konfig, opt, None))
         }
         "sterownik_plan_paczki" => {

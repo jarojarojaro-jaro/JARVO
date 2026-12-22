@@ -288,11 +288,7 @@ impl<'a> Budowa<'a> {
             .map(|v| tekst_lub_pusty(Some(v)).to_lowercase())
             .unwrap_or_default();
         let mut rola = rola_zasad(&r_cdp, &typ);
-        let mut fid = self
-            .wlasciciele
-            .get(sesja)
-            .and_then(|m| m.get(&bid))
-            .cloned();
+        let mut fid = self.wlasciciele.get(sesja).and_then(|m| m.get(&bid)).cloned();
         if rola == "document web" && rodzic.is_some() {
             rola = "document frame".to_owned();
         }
@@ -628,10 +624,7 @@ impl Sterownik {
                     if let Some(s) = wl[0].as_str() {
                         let bid = wl[1].as_i64();
                         let fid = r.get("ramka").and_then(Value::as_str).unwrap_or("");
-                        wlasciciele
-                            .entry(s.to_owned())
-                            .or_default()
-                            .insert(bid, fid.to_owned());
+                        wlasciciele.entry(s.to_owned()).or_default().insert(bid, fid.to_owned());
                     }
                 }
             }

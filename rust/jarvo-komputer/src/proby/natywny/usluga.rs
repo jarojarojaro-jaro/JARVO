@@ -7,12 +7,12 @@ use std::sync::{Arc, Mutex};
 
 use jarvo_rdzen::komputer_kanal as kanal;
 use jarvo_rdzen::sciezki::Uklad;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::sterownik::{Okno, Sterownik};
 use crate::usluga::Usluga;
 
-use super::{liczba_f64, liczba_u64, logiczna, tekst, Blad, Stan, OTOCZENIE};
+use super::{Blad, OTOCZENIE, Stan, liczba_f64, liczba_u64, logiczna, tekst};
 
 pub(crate) struct UslugaTest {
     pub(crate) usluga: Arc<Usluga>,
@@ -48,8 +48,7 @@ fn katalogi_mapa(u: &Uklad) -> HashMap<String, String> {
 }
 
 fn usluga_z_id(stan: &Stan, id: u64) -> Result<Arc<UslugaTest>, Blad> {
-    stan
-        .uslugi
+    stan.uslugi
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&id)
@@ -101,14 +100,7 @@ fn przygotuj_realny(test: &Arc<UslugaTest>, id: u64) -> Result<Arc<Sterownik>, B
     ];
     let mut przerwanie = || Ok::<(), std::io::Error>(());
     let proces = b
-        .start(
-            &exe,
-            &["proba-natywny".to_owned()],
-            &[],
-            &env,
-            None,
-            &mut przerwanie,
-        )
+        .start(&exe, &["proba-natywny".to_owned()], &[], &env, None, &mut przerwanie)
         .map_err(|e| ("OSError".to_owned(), e.to_string()))?;
     let st = Sterownik::nowy(
         Arc::clone(&b),
@@ -135,29 +127,17 @@ fn przygotuj_realny(test: &Arc<UslugaTest>, id: u64) -> Result<Arc<Sterownik>, B
     Ok(st)
 }
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    stan: &Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "usluga_nowy" => {
             let u = uklad_z(w)?;
             let program = tekst(w, "program")?.to_owned();
             let okno = logiczna(w, "okno", false);
             let id = stan.nastepne_usluga.fetch_add(1, Ordering::SeqCst);
-            let usluga = crate::usluga::Usluga::nowy(
-                u.clone(),
-                program,
-                okno,
-                None,
-                crate::usluga::PORT_PANELU,
-                0,
-                false,
-            );
+            let usluga =
+                crate::usluga::Usluga::nowy(u.clone(), program, okno, None, crate::usluga::PORT_PANELU, 0, false);
             let katalogi = katalogi_mapa(&u);
-            let fokus_path =
-                std::env::temp_dir().join(format!("jk-proba-fokus-{}-{id}", std::process::id()));
+            let fokus_path = std::env::temp_dir().join(format!("jk-proba-fokus-{}-{id}", std::process::id()));
             let test = Arc::new(UslugaTest {
                 usluga,
                 realny: Mutex::new(None),
@@ -165,11 +145,7 @@ pub(crate) fn obsluz(
                 przeglarka: Mutex::new(None),
                 proces_cdp: Mutex::new(None),
             });
-            stan
-                .uslugi
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .insert(id, test);
+            stan.uslugi.lock().unwrap_or_else(|e| e.into_inner()).insert(id, test);
             let mut kat = Map::new();
             for (k, v) in katalogi {
                 kat.insert(k, Value::String(v));
@@ -196,11 +172,7 @@ pub(crate) fn obsluz(
             let id = liczba_u64(w, "id")?;
             let test = usluga_z_id(stan, id)?;
             let dom = tekst(w, "dom")?.to_owned();
-            let mut env: Map<String, Value> = w
-                .get("env")
-                .and_then(Value::as_object)
-                .cloned()
-                .unwrap_or_default();
+            let mut env: Map<String, Value> = w.get("env").and_then(Value::as_object).cloned().unwrap_or_default();
             env.insert("HOME".to_owned(), Value::String(dom.clone()));
             env.insert("USERPROFILE".to_owned(), Value::String(dom));
             let _blokada = OTOCZENIE.lock().unwrap_or_else(|e| e.into_inner());
@@ -239,8 +211,7 @@ pub(crate) fn obsluz(
                     .get(&wid)
                     .cloned();
                 if let Some(wej) = wej_arc {
-                    *test.usluga.wejscie.lock().unwrap_or_else(|e| e.into_inner()) =
-                        Some(Arc::clone(&wej.wejscie));
+                    *test.usluga.wejscie.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&wej.wejscie));
                 }
             }
             let st = przygotuj_realny(&test, id)?;
@@ -248,10 +219,7 @@ pub(crate) fn obsluz(
             {
                 let mut p = st.podglad.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some(mapa) = p.as_object_mut() {
-                    mapa.insert(
-                        "okno".to_owned(),
-                        if podglad { json!(3) } else { Value::Null },
-                    );
+                    mapa.insert("okno".to_owned(), if podglad { json!(3) } else { Value::Null });
                 }
             }
             if let Some(okno) = st.okno(3) {
@@ -260,10 +228,7 @@ pub(crate) fn obsluz(
                 d.tytul.clear();
             }
             test.usluga.postoj(teraz);
-            let zaparkowane = st
-                .okno(3)
-                .map(|o| o.stan().url == "about:blank")
-                .unwrap_or(false);
+            let zaparkowane = st.okno(3).map(|o| o.stan().url == "about:blank").unwrap_or(false);
             Ok(json!({"ile": if zaparkowane { 1 } else { 0 }}))
         }
         _ => return Ok(None),

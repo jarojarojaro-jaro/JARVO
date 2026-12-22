@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::sterownik::{HakProby, Sterownik};
 
@@ -44,9 +44,7 @@ impl HakProby for HakFetchProby {
             return false;
         }
         let request_id = p.get("requestId").cloned().unwrap_or(Value::Null);
-        let reszta = url
-            .strip_prefix("https://mail.google.com/")
-            .unwrap_or("");
+        let reszta = url.strip_prefix("https://mail.google.com/").unwrap_or("");
         let bez_fragmentu = reszta.split('#').next().unwrap_or(reszta);
         let fake = format!("https://sklep.jarvo.test/{bez_fragmentu}");
         let (kod, naglowki, tresc) = match st.plik_testowy(&fake) {
@@ -54,21 +52,14 @@ impl HakProby for HakFetchProby {
             _ => (
                 200,
                 vec![
-                    (
-                        "Content-Type".to_owned(),
-                        "text/html; charset=utf-8".to_owned(),
-                    ),
+                    ("Content-Type".to_owned(), "text/html; charset=utf-8".to_owned()),
                     ("Cache-Control".to_owned(), "no-store".to_owned()),
                 ],
-                b"<html><head><title>Inbox</title></head><body><div role=\"main\">Inbox</div></body></html>"
-                    .to_vec(),
+                b"<html><head><title>Inbox</title></head><body><div role=\"main\">Inbox</div></body></html>".to_vec(),
             ),
         };
         let body = base64::engine::general_purpose::STANDARD.encode(&tresc);
-        let naglowki_json: Vec<Value> = naglowki
-            .iter()
-            .map(|(k, v)| json!({"name": k, "value": v}))
-            .collect();
+        let naglowki_json: Vec<Value> = naglowki.iter().map(|(k, v)| json!({"name": k, "value": v})).collect();
         let _ = st.cdp(
             sesja.unwrap_or(""),
             "Fetch.fulfillRequest",

@@ -1,7 +1,7 @@
 //! Minimalna atrapa CDP dla próby `postoj` (dziecko tego samego programu z `JARVO_PROBA_NATYWNY_CDP=1`).
 //! Odpowiada tylko na polecenia używane przez `Usluga::postoj` i `Sterownik::wlasciciel_przy_oknie`.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 pub(crate) fn main() -> i32 {
     use std::io::{Read, Write};
@@ -26,10 +26,7 @@ pub(crate) fn main() -> i32 {
                 Err(_) => continue,
             };
             let id = wiadomosc.get("id").cloned().unwrap_or(Value::Null);
-            let metoda = wiadomosc
-                .get("method")
-                .and_then(Value::as_str)
-                .unwrap_or("");
+            let metoda = wiadomosc.get("method").and_then(Value::as_str).unwrap_or("");
             let params = wiadomosc.get("params").cloned().unwrap_or_else(|| json!({}));
             let wynik = match metoda {
                 "Page.getFrameTree" => {
@@ -37,10 +34,7 @@ pub(crate) fn main() -> i32 {
                 }
                 "Page.createIsolatedWorld" => json!({"executionContextId": 1}),
                 "Runtime.evaluate" => {
-                    let wyrazenie = params
-                        .get("expression")
-                        .and_then(Value::as_str)
-                        .unwrap_or("");
+                    let wyrazenie = params.get("expression").and_then(Value::as_str).unwrap_or("");
                     if wyrazenie == "document.hasFocus()" {
                         let fokus = std::env::var("JARVO_PROBA_NATYWNY_CDP_FOKUS")
                             .ok()
@@ -68,4 +62,3 @@ pub(crate) fn main() -> i32 {
     }
     0
 }
-

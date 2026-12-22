@@ -241,19 +241,20 @@ pub(crate) fn manifest() -> Value {
 
 /// Zamek obejmuje odczyt decyzji właściciela, włączenie usługi i oczekiwanie na jej kanał.
 fn obudz(root: &str) -> bool {
-    obudz_z(root, || komputer_dostepny(Some(root)), |sciezka, ust| {
-        match uruchom_usluge(sciezka, ust) {
+    obudz_z(
+        root,
+        || komputer_dostepny(Some(root)),
+        |sciezka, ust| match uruchom_usluge(sciezka, ust) {
             Ok(gotowa) => gotowa,
             Err(e) => {
                 eprintln!("Komputer Jarva: {e}");
                 false
             }
-        }
-    })
+        },
+    )
 }
 
-pub(crate) fn obudz_z(root: &str, dostepny: impl FnOnce() -> bool,
-                      uruchom: impl FnOnce(&Path, Value) -> bool) -> bool {
+pub(crate) fn obudz_z(root: &str, dostepny: impl FnOnce() -> bool, uruchom: impl FnOnce(&Path, Value) -> bool) -> bool {
     let root_path = Path::new(root);
     let stan = kanal::katalog_stanu(root_path);
     let zamek = przenosne::Zamek::new(&stan.join("obudz.lock"), true);

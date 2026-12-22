@@ -3327,7 +3327,9 @@ pub fn usluga_komputera(
     let Some(app) = app.filter(|p| !p.as_os_str().is_empty()) else {
         return Ok(None);
     };
-    let program = app.join("jarvo").join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX));
+    let program = app
+        .join("jarvo")
+        .join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX));
     if !program.is_file() {
         return Ok(None);
     }
@@ -6449,7 +6451,11 @@ mod testy {
         assert!(!wek2);
 
         assert!(usluga_komputera(&z, &u, &env, Some(&app)).unwrap().is_none());
-        napisz(&app.join("jarvo").join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX)), "#\n");
+        napisz(
+            &app.join("jarvo")
+                .join(format!("jarvo-komputer{}", std::env::consts::EXE_SUFFIX)),
+            "#\n",
+        );
         let komp = usluga_komputera(&z, &u, &env, Some(&app)).unwrap().unwrap();
         assert_eq!(komp.nazwa, KOMPUTER);
         assert_eq!(komp.limit_stopu, Some(LIMIT_STOPU_KOMPUTERA));

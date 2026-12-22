@@ -3,28 +3,20 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
-use super::{blad_wartosci, liczba_f64_opcjonalna, logiczna, tekst, tekst_opcjonalny, Blad, Stan};
+use super::{Blad, Stan, blad_wartosci, liczba_f64_opcjonalna, logiczna, tekst, tekst_opcjonalny};
 
 fn blad_zgody(blad: crate::zgoda::BladZgody) -> Blad {
     match blad {
-        crate::zgoda::BladZgody::RozstrzygnietaProsba => {
-            ("RozstrzygnietaProsba".to_owned(), String::new())
-        }
-        crate::zgoda::BladZgody::NieaktualnaProsba => {
-            ("NieaktualnaProsba".to_owned(), String::new())
-        }
+        crate::zgoda::BladZgody::RozstrzygnietaProsba => ("RozstrzygnietaProsba".to_owned(), String::new()),
+        crate::zgoda::BladZgody::NieaktualnaProsba => ("NieaktualnaProsba".to_owned(), String::new()),
         crate::zgoda::BladZgody::Wartosc(tekst) => ("ValueError".to_owned(), tekst),
         crate::zgoda::BladZgody::Io(tekst) => ("OSError".to_owned(), tekst),
     }
 }
 
-pub(crate) fn obsluz(
-    op: &str,
-    w: &Value,
-    _stan: &std::sync::Arc<Stan>,
-) -> Result<Option<Value>, Blad> {
+pub(crate) fn obsluz(op: &str, w: &Value, _stan: &std::sync::Arc<Stan>) -> Result<Option<Value>, Blad> {
     let wynik = match op {
         "zgoda_z_tresci" => {
             let body = tekst_opcjonalny(w, "body")?;
@@ -53,9 +45,8 @@ pub(crate) fn obsluz(
             let prosba_at = liczba_f64_opcjonalna(w, "prosba_at")?;
             let adresat = tekst_opcjonalny(w, "adresat")?.unwrap_or("");
             let odmowa = logiczna(w, "odmowa", false);
-            match crate::zgoda::zapisz_zgode_platnosci(
-                dane, kwota, odbiorca, zrodlo, teraz, prosba_at, adresat, odmowa,
-            ) {
+            match crate::zgoda::zapisz_zgode_platnosci(dane, kwota, odbiorca, zrodlo, teraz, prosba_at, adresat, odmowa)
+            {
                 Ok(m) => Ok(Value::Object(m)),
                 Err(e) => Err(blad_zgody(e)),
             }

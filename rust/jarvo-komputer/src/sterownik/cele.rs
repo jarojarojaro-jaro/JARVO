@@ -299,8 +299,7 @@ impl Sterownik {
                     {
                         let mut d = okno.stan();
                         if let (Some(s), Some(r)) = (sesja, ramka) {
-                            d.swiaty
-                                .retain(|(ss, rr), _| !(ss.as_str() == s && rr.as_str() == r));
+                            d.swiaty.retain(|(ss, rr), _| !(ss.as_str() == s && rr.as_str() == r));
                         }
                         if Some(okno.sesja.as_str()) == sesja && !ma_rodzica {
                             d.pasek = None;
@@ -406,10 +405,7 @@ impl Sterownik {
             let opener_id = tekst_lub_pusty(info.and_then(|i| i.get("openerId")));
             let otwierajaca = {
                 let stan = self.stan();
-                stan.po_celu
-                    .get(&opener_id)
-                    .and_then(|n| stan.okna.get(n))
-                    .cloned()
+                stan.po_celu.get(&opener_id).and_then(|n| stan.okna.get(n)).cloned()
             };
             let wl_otwierajacej = match otwierajaca {
                 Some(otw) => {
@@ -665,8 +661,7 @@ impl Sterownik {
 
     fn wyslij_fetch(&self, sesja: Option<&str>, metoda: &str, params: Value) -> Result<Value, BladCdp> {
         let mut bez = || -> std::io::Result<()> { Ok(()) };
-        self.b
-            .wyslij(metoda, params, sesja_wartosc(sesja), None, &mut bez)
+        self.b.wyslij(metoda, params, sesja_wartosc(sesja), None, &mut bez)
     }
 
     fn wyslij_fetch_z_logiem(&self, sesja: Option<&str>, metoda: &str, params: Value, url: &str) {
@@ -731,12 +726,7 @@ impl Sterownik {
             }
             return;
         }
-        self.wyslij_fetch_z_logiem(
-            sesja,
-            "Fetch.continueRequest",
-            json!({"requestId": &ident}),
-            &url,
-        );
+        self.wyslij_fetch_z_logiem(sesja, "Fetch.continueRequest", json!({"requestId": &ident}), &url);
     }
 
     pub(crate) fn plik_testowy(&self, url: &str) -> Option<(i64, Vec<(String, String)>, Vec<u8>)> {
