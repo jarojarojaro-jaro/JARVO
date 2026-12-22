@@ -2190,7 +2190,7 @@ impl Wyciag {
             }
             "sprzatnij_bufory" | "_sprzatnij_bufory" => {
                 let stan = match arg(args, "stan") {
-                    Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s),
+                    Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
                     _ => crate::czuwanie::sciezki(&p.home).1,
                 };
                 sprzatnij_bufory(&stan);
@@ -2284,12 +2284,12 @@ fn blokada_bez_ciszy(
         Some(s) => Value::String(s),
         None => tekst.clone(),
     };
-    if let Value::String(s) = &wynik
+    let po_briefie = if let Value::String(s) = &wynik
         && s.contains("Brief B-")
         && briefy_dostepne(home)
     {
         let (skarbiec, _) = crate::czuwanie::sciezki(home);
-        if let Ok(Value::Array(arr)) = hermes(
+        match hermes(
             "briefy",
             json!([
                 "filtruj_brief",
@@ -2297,20 +2297,30 @@ fn blokada_bez_ciszy(
                 tekst_sciezki(&skarbiec),
                 tekst_sciezki(home)
             ]),
-        ) && let Some(Value::String(nowy)) = arr.first()
-        {
-            wynik = Value::String(nowy.clone());
+        ) {
+            Ok(Value::Array(arr)) => match arr.first() {
+                Some(Value::String(nowy)) => Some(nowy.clone()),
+                _ => None,
+            },
+            _ => None,
         }
+    } else {
+        None
+    };
+    if let Some(nowy) = po_briefie {
+        wynik = Value::String(nowy);
     }
-    if let Value::String(s) = &wynik {
+    let po_stylu = if let Value::String(s) = &wynik {
         let (skarbiec, _) = crate::czuwanie::sciezki(home);
-        if let Ok(v) = hermes(
-            "styl",
-            json!([s.clone(), tekst_sciezki(&skarbiec)]),
-        ) && !v.is_null()
-        {
-            wynik = v;
+        match hermes("styl", json!([s.clone(), tekst_sciezki(&skarbiec)])) {
+            Ok(v) if !v.is_null() => Some(v),
+            _ => None,
         }
+    } else {
+        None
+    };
+    if let Some(v) = po_stylu {
+        wynik = v;
     }
     let wynik_tekst = match &wynik {
         Value::String(s)
@@ -2542,7 +2552,7 @@ pub fn hak(
         }
         "_sprzatnij_bufory" | "sprzatnij_bufory" => {
             let stan = match arg(args, "stan") {
-                Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s),
+                Some(Value::String(s)) if !s.is_empty() => PathBuf::from(s.as_str()),
                 _ => crate::czuwanie::sciezki(home).1,
             };
             sprzatnij_bufory(&stan);
