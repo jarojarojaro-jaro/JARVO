@@ -90,10 +90,10 @@ def main(argv: list[str]) -> int:
         losowanie.write_bytes(random.Random(20261222).randbytes(1 << 20))
         model_zrodlo = Path.cwd() / "yunet.onnx"
         if model_zrodlo.is_file():
-            modele = katalog / "modele" / "yunet"
+            modele = Path(katalog) / "modele" / "yunet"
             modele.mkdir(parents=True, exist_ok=True)
             (modele / "face_detection_yunet_2023mar.onnx").write_bytes(model_zrodlo.read_bytes())
-            env["JARVO_MODELS_DIR"] = str(katalog / "modele")
+            env["JARVO_MODELS_DIR"] = str(Path(katalog) / "modele")
             os.environ["PROBA_WIDEO_MODEL"] = "1"
         if os.environ.get("PROBA_WIDEO_PYTHON"):
             env["JARVO_TOOLS_PYTHON"] = os.environ["PROBA_WIDEO_PYTHON"]
