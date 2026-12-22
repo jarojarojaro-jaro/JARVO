@@ -24,11 +24,11 @@ use jarvo_rdzen::przenosne::{self, Kodowanie};
 
 use crate::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, FOLDERY_SKARBCA, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, KSIEGA, MAX_PYTAN_KLUCZY,
-    MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, MAX_ZNAKOW_WEKTORA, PLIK_KLUCZY, PLIKI_SPECJALNE,
-    POZA_WYSZUKIWANIEM, SKILLE, Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, czas_epoch,
-    dzis, folder_info, podziel, sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
+    MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, PLIKI_SPECJALNE, POZA_WYSZUKIWANIEM, SKILLE,
+    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, czas_epoch, dzis, folder_info, podziel,
+    sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
 };
-use crate::wektory::KlientWektorow;
+use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
 
 static LOG_WPIS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[(\d{4}-\d{2}-\d{2})\] (\w+)").expect("LOG_WPIS_RE"));
@@ -538,7 +538,7 @@ impl Indeks {
     /// `Indeks.odswiez_wektory(osadzacz, czas_s, przerwa_s)`.
     pub fn odswiez_wektory(
         &mut self,
-        klient: &KlientWektorow,
+        osadzacz: &dyn Osadzacz,
         czas_s: Option<f64>,
         przerwa_s: f64,
     ) -> Result<Value, Blad> {
@@ -546,18 +546,18 @@ impl Indeks {
             .db
             .take()
             .ok_or_else(|| Blad::komunikat(Rodzaj::Sqlite, "baza indeksu jest zamknięta"))?;
-        let wynik = Self::odswiez_wektory_z(&db, klient, czas_s, przerwa_s);
+        let wynik = Self::odswiez_wektory_z(&db, osadzacz, czas_s, przerwa_s);
         self.db = Some(db);
         wynik
     }
 
     fn odswiez_wektory_z(
         db: &Connection,
-        klient: &KlientWektorow,
+        osadzacz: &dyn Osadzacz,
         czas_s: Option<f64>,
         przerwa_s: f64,
     ) -> Result<Value, Blad> {
-        let model = klient.model();
+        let model = osadzacz.model();
         let mut wynik = Map::new();
         wynik.insert("model".to_owned(), Value::String(model.clone()));
         wynik.insert("nowe".to_owned(), Value::from(0i64));
@@ -681,8 +681,7 @@ impl Indeks {
                 std::thread::sleep(std::time::Duration::from_secs_f64(przerwa_s));
             }
             let teksty: Vec<String> = paczka.iter().map(|x| x.4.clone()).collect();
-            let wektory = klient.osadz(&teksty, czas_s);
-            let Some(wektory) = wektory else {
+            let Some(wektory) = osadzacz.osadz(&teksty, czas_s)? else {
                 przerwane = true;
                 break;
             };
@@ -1018,7 +1017,7 @@ fn notatka_do_kluczy(rel: &str) -> bool {
     !rel.rsplit('/').next().unwrap_or(rel).starts_with("_hub-")
 }
 
-fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
+pub fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
     let z_kluczami: HashSet<String> = {
         let mut stmt = db.prepare("SELECT sciezka FROM klucze").map_err(blad_sqlite)?;
         let wiersze = stmt.query_map([], |r| r.get::<_, String>(0)).map_err(blad_sqlite)?;
@@ -1047,7 +1046,7 @@ fn stan_kluczy(db: &Connection) -> Result<Value, Blad> {
     Ok(Value::Object(m))
 }
 
-fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
+pub fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
     let mut stmt = db
         .prepare(
             "SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v \
@@ -1075,7 +1074,7 @@ fn pokrycie_wektorow(db: &Connection, model: &str) -> Result<(i64, i64), Blad> {
     Ok((aktualne, razem))
 }
 
-fn stan_wektorow(sk: &Skarbiec, db: &Connection) -> Result<Value, Blad> {
+pub fn stan_wektorow(sk: &Skarbiec, db: &Connection) -> Result<Value, Blad> {
     let klient = KlientWektorow::nowy(&sk.stan, None);
     let mut modele = Map::new();
     {
@@ -1422,19 +1421,6 @@ pub fn status(sk: &Skarbiec, ix: &mut Indeks, ostrzezenia: &mut dyn FnMut(&str))
     m.insert("wektory".to_owned(), wektory);
     m.insert("klucze".to_owned(), klucze);
     Ok(Value::Object(m))
-}
-
-fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
-    let poczatek: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
-    format!("passage: {tytul}. {streszczenie} {poczatek}")
-}
-
-fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    for x in v {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out
 }
 
 /// `opis_wektorow(w)` z `wiedza.py`.

@@ -18,12 +18,13 @@ use jarvo_rdzen::fundament::json::{parsuj, prawdziwa, repr_float, tekst_pythona,
 use jarvo_rdzen::system::{py_isspace, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{
-    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, MAX_ZNAKOW_WEKTORA, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM,
+    ARCHIWUM, DATA_RE, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, NOTATKI_PAMIECI, POZA_WYSZUKIWANIEM,
     PROFIL_TOZSAMOSCI, STOPSLOWA, Skarbiec, bez_ogonkow, czas_epoch, czytaj_tekst_zastepczo, podsumowanie_huba,
 };
-use jarvo_skarbiec::wektory::KlientWektorow;
+use jarvo_skarbiec::wektory::Osadzacz;
 
 pub use jarvo_skarbiec::skarbiec::aliasy_notatki;
+pub use jarvo_skarbiec::wektory::{tekst_wektora, wektor_do_bajtow, wektor_z_bajtow};
 
 /// Maksymalna liczba słów zapytania FTS5.
 pub const MAX_SLOW_ZAPYTANIA: usize = 12;
@@ -71,7 +72,7 @@ pub struct Szukanie<'a> {
     pub agent: Option<&'a str>,
     pub zrodla: bool,
     pub zakres: &'a [String],
-    pub wektory: Option<&'a KlientWektorow>,
+    pub wektory: Option<&'a dyn Osadzacz>,
     pub silnik: Option<&'a str>,
 }
 
@@ -308,32 +309,6 @@ fn podziel_zdania(q: &str) -> Vec<String> {
     out
 }
 
-/// `tekst_wektora(tytul, streszczenie, tresc)`: tekst notatki dla modelu e5.
-pub fn tekst_wektora(tytul: &str, streszczenie: &str, tresc: &str) -> String {
-    let poczatek: String = tresc.chars().take(MAX_ZNAKOW_WEKTORA).collect();
-    format!("passage: {tytul}. {streszczenie} {poczatek}")
-}
-
-/// `wektor_do_bajtow(v)`: float32 little-endian.
-pub fn wektor_do_bajtow(v: &[f32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(v.len() * 4);
-    for x in v {
-        out.extend_from_slice(&x.to_le_bytes());
-    }
-    out
-}
-
-/// `wektor_z_bajtow(b)`: float32 little-endian z bajtów, bez reszty niepełnego float-a.
-pub fn wektor_z_bajtow(b: &[u8]) -> Vec<f32> {
-    let dl = b.len() - b.len() % 4;
-    b[..dl]
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
-        .collect()
-}
-
 /// `math.sumprod` dla wektorów float32: iloczyn skalarny z podwójną precyzją (TwoSum).
 fn iloczyn(a: &[f32], b: &[f32]) -> f64 {
     let mut hi = 0.0f64;
@@ -537,7 +512,7 @@ pub fn rozszerz(ix: &Indeks, q: &str, zakres: &[String]) -> Result<String, Blad>
 
 fn szukaj_wektorami_z(
     ix: &Indeks,
-    klient: &KlientWektorow,
+    klient: &dyn Osadzacz,
     q: &str,
     n: usize,
     zakres: &[String],
@@ -551,8 +526,8 @@ fn szukaj_wektorami_z(
         .into_iter()
         .map(|z| format!("query: {}", rozszerz_aliasami(aliasy, &z, zakres)))
         .collect();
-    if klient.stan() == ix.sk.stan.as_path() {
-        return Ok(klient.najblizsze(&teksty, n, zakres, None));
+    if klient.ma_najblizsze() && klient.stan() == Some(ix.sk.stan.as_path()) {
+        return klient.najblizsze(&teksty, n, zakres, None);
     }
     let wiersze: Vec<(String, Vec<u8>)> = {
         let db = ix.baza()?;
@@ -569,7 +544,7 @@ fn szukaj_wektorami_z(
     if wiersze.is_empty() {
         return Ok(None);
     }
-    let Some(pytania) = klient.osadz(&teksty, None) else {
+    let Some(pytania) = klient.osadz(&teksty, None)? else {
         return Ok(None);
     };
     if pytania.is_empty() {
@@ -581,7 +556,7 @@ fn szukaj_wektorami_z(
 /// `Indeks.szukaj_wektorami(osadzacz, q, n, zakres)`.
 pub fn szukaj_wektorami(
     ix: &Indeks,
-    klient: &KlientWektorow,
+    klient: &dyn Osadzacz,
     q: &str,
     n: usize,
     zakres: &[String],
@@ -1243,22 +1218,14 @@ pub fn trafia(sciezka: &str, wzor: &[String]) -> bool {
                 .is_some_and(|(baza, _)| wzor.iter().any(|w| w.as_str() == baza)))
 }
 
-fn blad_zestawu() -> Blad {
+pub(crate) fn blad_zestawu() -> Blad {
     Blad::komunikat(
         Rodzaj::ZlaWartosc,
         "zestaw to lista [{\"pytanie\": \"...\", \"wzor\": [\"ścieżka notatki\", ...]}]",
     )
 }
 
-fn normalizuj_wzor(s: &Value) -> String {
-    let surowy = tekst_pythona(s);
-    let przyciety = py_strip(&surowy);
-    let bez_ukosnikow = przyciety.trim_matches('/');
-    bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow).to_owned()
-}
-
-/// `ocena(ix, zestaw, ...)`: trafność przypomnień (hit@k, MRR, czasy) na zestawie pytań.
-pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
+pub(crate) fn sprawdz_zestaw(zestaw: &[Value]) -> Result<(), Blad> {
     for p in zestaw {
         let Value::Object(obj) = p else {
             return Err(blad_zestawu());
@@ -1274,6 +1241,19 @@ pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsa
             return Err(blad_zestawu());
         }
     }
+    Ok(())
+}
+
+fn normalizuj_wzor(s: &Value) -> String {
+    let surowy = tekst_pythona(s);
+    let przyciety = py_strip(&surowy);
+    let bez_ukosnikow = przyciety.trim_matches('/');
+    bez_ukosnikow.strip_suffix(".md").unwrap_or(bez_ukosnikow).to_owned()
+}
+
+/// `ocena(ix, zestaw, ...)`: trafność przypomnień (hit@k, MRR, czasy) na zestawie pytań.
+pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsamosc: &str) -> Result<Value, Blad> {
+    sprawdz_zestaw(zestaw)?;
     odswiez_ix(ix)?;
     let mut pytania: Vec<Value> = Vec::new();
     let mut czasy: Vec<f64> = Vec::new();

@@ -11,30 +11,25 @@
 //! - `wektory_model []` -> model (gdy deskryptor nie ma `model`),
 //! - `wektory_osadz [teksty, czas_s]` -> lista wektorów albo `null`,
 //! - `wektory_najblizsze [teksty, n, zakres, czas_s]` -> lista par `[ścieżka, kosinus]` albo `null`.
+//! Sztuczny klient jest lokalnym [`Osadzacz`] z callbackiem `hermes`; nie tworzy serwera ani
+//! katalogu stanu.
 //!
 //! Baza `wiedza.db` jest otwierana wyłącznie przez `jarvo_skarbiec::indeks::Indeks` (rusqlite);
 //! moduł nie wykonuje SQL przekazanego z zewnątrz i nie otwiera baz Hermesa.
 
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::thread;
-use std::time::Duration;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{OptionalExtension, params};
 use serde_json::{Map, Value, json};
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
 use jarvo_rdzen::fundament::json::{float_json, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_rdzen::fundament::sciezka::tekst_sciezki;
-use jarvo_rdzen::fundament::skrot::sha256_hex;
 use jarvo_rdzen::fundament::sqlite::czy_blad_sqlite;
 use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_rdzen::system::py_strip;
 
 use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::lint;
@@ -44,10 +39,9 @@ use jarvo_skarbiec::skarbiec::{
     Notatka, PLIK_KLUCZY, POZA_WYSZUKIWANIEM, PROFIL_TOZSAMOSCI, SUROWE, Skarbiec, TOZSAMOSC,
     WEKTORY_CZAS_ZAPISU_S, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki,
 };
-use jarvo_skarbiec::wektory::KlientWektorow;
+use jarvo_skarbiec::wektory::{dekoduj_base64, KlientWektorow, Osadzacz};
 
 use crate::szukanie::{self, MAX_SLOW_ZAPYTANIA, SILNIK, SILNIKI, Szukanie};
-use crate::zapisy;
 
 macro_rules! szukanie_opcje {
     ($limit:expr, $folder:expr, $agent:expr, $zrodla:expr, $zakres:expr, $wektory:expr, $silnik:expr) => {
@@ -453,97 +447,6 @@ fn wiersze_linkow(ix: &Indeks) -> Result<Value, Blad> {
     Ok(Value::Array(out))
 }
 
-fn pokrycie_wektorow_db(ix: &Indeks, model: &str) -> Result<(i64, i64), Blad> {
-    let db = ix.baza()?;
-    let mut stmt = db.prepare(
-        "SELECT w.sciezka, v.sciezka IS NOT NULL FROM wpisy w LEFT JOIN wektory v \
-         ON v.sciezka=w.sciezka AND v.mtime=w.mtime AND v.rozmiar=w.rozmiar \
-         AND (?='' OR v.model=?) AND length(v.wektor)>0",
-    )?;
-    let mut rows = stmt.query(params![model, model])?;
-    let mut aktualne = 0i64;
-    let mut razem = 0i64;
-    while let Some(row) = rows.next()? {
-        let sciezka: String = row.get(0)?;
-        let pasuje: i64 = row.get(1)?;
-        if POZA_WYSZUKIWANIEM
-            .iter()
-            .any(|p| sciezka.starts_with(*p))
-        {
-            continue;
-        }
-        razem += 1;
-        if pasuje != 0 {
-            aktualne += 1;
-        }
-    }
-    Ok((aktualne, razem))
-}
-
-fn stan_kluczy_op(ix: &Indeks) -> Result<Value, Blad> {
-    let db = ix.baza()?;
-    let z_kluczami: HashSet<String> = {
-        let mut stmt = db.prepare("SELECT sciezka FROM klucze")?;
-        let mut rows = stmt.query([])?;
-        let mut set = HashSet::new();
-        while let Some(row) = rows.next()? {
-            set.insert(row.get::<_, String>(0)?);
-        }
-        set
-    };
-    let mut notatek = 0i64;
-    let mut z = 0i64;
-    {
-        let mut stmt = db.prepare("SELECT sciezka FROM pliki")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let rel: String = row.get(0)?;
-            if zapisy::notatka_do_kluczy(&rel) {
-                notatek += 1;
-                if z_kluczami.contains(&rel) {
-                    z += 1;
-                }
-            }
-        }
-    }
-    let mut m = Map::new();
-    m.insert("notatek".to_owned(), Value::from(notatek));
-    m.insert("z_kluczami".to_owned(), Value::from(z));
-    Ok(Value::Object(m))
-}
-
-fn stan_wektorow_op(ix: &Indeks, sk: &Skarbiec) -> Result<Value, Blad> {
-    let klient = KlientWektorow::nowy(&sk.stan, None);
-    let mut modele = Map::new();
-    {
-        let db = ix.baza()?;
-        let mut stmt = db.prepare("SELECT model, count(*) FROM wektory GROUP BY model")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let model: Option<String> = row.get(0)?;
-            let ile: i64 = row.get(1)?;
-            let klucz = model.unwrap_or_else(|| "null".to_owned());
-            modele.insert(klucz, Value::from(ile));
-        }
-    }
-    let (wektorow, notatek) = pokrycie_wektorow_db(ix, &klient.model())?;
-    let mut m = Map::new();
-    m.insert("usluga".to_owned(), Value::Bool(klient.dostepny()));
-    m.insert("model".to_owned(), Value::String(klient.model()));
-    m.insert(
-        "powod".to_owned(),
-        Value::String(if klient.dostepny() {
-            String::new()
-        } else {
-            klient.blad()
-        }),
-    );
-    m.insert("modele".to_owned(), Value::Object(modele));
-    m.insert("wektorow".to_owned(), Value::from(wektorow));
-    m.insert("notatek".to_owned(), Value::from(notatek));
-    Ok(Value::Object(m))
-}
-
 // ------------------------------------------------------------------------------------------------ wektory: bajty i JSON
 
 fn wektory_do_value(wynik: Option<Vec<Vec<f32>>>) -> Value {
@@ -588,44 +491,6 @@ fn parsuj_wektory(lista: &[Value]) -> Option<Vec<Vec<f32>>> {
     Some(out)
 }
 
-fn wektory_foremne(wektory: &[Vec<f32>]) -> bool {
-    let Some(pierwszy) = wektory.first() else {
-        return false;
-    };
-    !pierwszy.is_empty() && wektory.iter().all(|v| v.len() == pierwszy.len())
-}
-
-fn pary_z_wartosci(v: &Value) -> Result<Value, Blad> {
-    match v {
-        Value::Null => Ok(Value::Null),
-        Value::Array(lista) => {
-            let mut out = Vec::with_capacity(lista.len());
-            for para in lista {
-                let Value::Array(pola) = para else {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        "wektory_najblizsze: element nie jest parą",
-                    ));
-                };
-                if pola.len() != 2 {
-                    return Err(Blad::komunikat(
-                        Rodzaj::ZlyTyp,
-                        "wektory_najblizsze: para musi mieć dwa elementy",
-                    ));
-                }
-                let s = tekst_pythona(&pola[0]);
-                let x = float_json(&pola[1])?;
-                out.push(Value::Array(vec![Value::String(s), Value::from(x)]));
-            }
-            Ok(Value::Array(out))
-        }
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("wektory_najblizsze zwróciło {}", typ_pythona(inne)),
-        )),
-    }
-}
-
 fn bajty_z_wartosci(v: &Value) -> Result<Vec<u8>, Blad> {
     match v {
         Value::Array(lista) => {
@@ -640,78 +505,13 @@ fn bajty_z_wartosci(v: &Value) -> Result<Vec<u8>, Blad> {
             }
             Ok(out)
         }
-        Value::String(s) => base64_decode(s)
+        Value::String(s) => dekoduj_base64(s)
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zły zapis base64 bajtów")),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
             format!("bajty muszą być listą liczb albo base64, jest {}", typ_pythona(inne)),
         )),
     }
-}
-
-fn base64_encode(dane: &[u8]) -> String {
-    const ZNAKI: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::with_capacity(dane.len().div_ceil(3) * 4);
-    for chunk in dane.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = if chunk.len() > 1 { u32::from(chunk[1]) } else { 0 };
-        let b2 = if chunk.len() > 2 { u32::from(chunk[2]) } else { 0 };
-        let n = (b0 << 16) | (b1 << 8) | b2;
-        out.push(ZNAKI[((n >> 18) & 63) as usize] as char);
-        out.push(ZNAKI[((n >> 12) & 63) as usize] as char);
-        if chunk.len() > 1 {
-            out.push(ZNAKI[((n >> 6) & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(ZNAKI[(n & 63) as usize] as char);
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-fn base64_decode(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut buf: u32 = 0;
-    let mut bits: u32 = 0;
-    let mut pad = 0usize;
-    for c in s.bytes() {
-        if c.is_ascii_whitespace() {
-            continue;
-        }
-        if c == b'=' {
-            pad += 1;
-            if pad > 2 {
-                return None;
-            }
-            continue;
-        }
-        if pad > 0 {
-            return None;
-        }
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        } as u32;
-        buf = (buf << 6) | v;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-            buf &= (1 << bits) - 1;
-        }
-    }
-    if bits >= 6 {
-        return None;
-    }
-    Some(out)
 }
 
 // ------------------------------------------------------------------------------------------------ wektory: klient testowy
@@ -820,236 +620,128 @@ fn rodzaj_wektorow(v: Option<&Value>) -> Result<RodzajWektorow, Blad> {
     }
 }
 
-fn model_z_rodzaju(rodzaj: &RodzajWektorow, hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
-    match rodzaj {
-        RodzajWektorow::Hermes { model, .. } => match model {
-            Some(m) => Ok(m.clone()),
-            None => match hermes("wektory_model", json!([]))? {
-                Value::Null => Ok(String::new()),
-                Value::String(s) => Ok(s),
-                inne => Ok(tekst_pythona(&inne)),
-            },
-        },
-        _ => Ok(String::new()),
+fn model_hermesa(hermes: &crate::Hermes<'_>) -> Result<String, Blad> {
+    match hermes("wektory_model", json!([]))? {
+        Value::Null => Ok(String::new()),
+        Value::String(s) => Ok(s),
+        inne => Ok(tekst_pythona(&inne)),
     }
 }
 
-fn hermes_osadz(
-    hermes: &crate::Hermes<'_>,
-    teksty: &[String],
-    czas_s: Option<f64>,
-) -> Result<Option<Vec<Vec<f32>>>, Blad> {
-    let w = hermes("wektory_osadz", json!([teksty, czas_s]))?;
-    match w {
-        Value::Null => Ok(None),
-        Value::Array(lista) => {
-            if lista.is_empty() {
-                return Ok(None);
-            }
-            match parsuj_wektory(&lista) {
-                Some(v) => Ok(Some(v)),
-                None => Ok(None),
-            }
-        }
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("wektory_osadz zwróciło {}", typ_pythona(&inne)),
-        )),
+struct KlientHermes<'a, 'h>
+where
+    'h: 'a,
+{
+    model: String,
+    ma_najblizsze: bool,
+    stan: Option<PathBuf>,
+    hermes: &'a crate::Hermes<'h>,
+}
+
+impl<'a, 'h> std::fmt::Debug for KlientHermes<'a, 'h>
+where
+    'h: 'a,
+{
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KlientHermes")
+            .field("model", &self.model)
+            .field("ma_najblizsze", &self.ma_najblizsze)
+            .field("stan", &self.stan)
+            .finish()
     }
 }
 
-fn przygotuj_teksty(
-    ix: &Indeks,
-    q: &str,
-    zakres: &[String],
-) -> Result<Vec<String>, Blad> {
-    let mut out = Vec::new();
-    for z in szukanie::zdania_zapytania(q) {
-        let rozszerzone = szukanie::rozszerz(ix, &z, zakres)?;
-        out.push(format!("query: {rozszerzone}"));
+fn klient_hermes<'a, 'h>(
+    model: &Option<String>,
+    ma_najblizsze: bool,
+    stan: &Option<String>,
+    hermes: &'a crate::Hermes<'h>,
+) -> Result<KlientHermes<'a, 'h>, Blad>
+where
+    'h: 'a,
+{
+    let model = match model {
+        Some(m) => m.clone(),
+        None => model_hermesa(hermes)?,
+    };
+    Ok(KlientHermes {
+        model,
+        ma_najblizsze,
+        stan: stan.as_deref().map(PathBuf::from),
+        hermes,
+    })
+}
+
+impl<'a, 'h> Osadzacz for KlientHermes<'a, 'h>
+where
+    'h: 'a,
+{
+    fn model(&self) -> String {
+        self.model.clone()
     }
-    Ok(out)
-}
 
-fn czy_ma_wiersze(ix: &Indeks, model: &str) -> Result<bool, Blad> {
-    let db = ix.baza()?;
-    let wynik: Option<i64> = db
-        .query_row(
-            "SELECT 1 FROM wektory WHERE model = ? LIMIT 1",
-            params![model],
-            |r| r.get(0),
-        )
-        .optional()?;
-    Ok(wynik.is_some())
-}
-
-fn wiersze_wektorow(ix: &Indeks, model: &str) -> Result<Vec<(String, Vec<u8>)>, Blad> {
-    let db = ix.baza()?;
-    let mut stmt = db.prepare("SELECT sciezka, wektor FROM wektory WHERE model = ?")?;
-    let mut rows = stmt.query(params![model])?;
-    let mut out = Vec::new();
-    while let Some(row) = rows.next()? {
-        let s: String = row.get(0)?;
-        let blob: Option<Vec<u8>> = row.get(1)?;
-        out.push((s, blob.unwrap_or_default()));
-    }
-    Ok(out)
-}
-
-// ------------------------------------------------------------------------------------------------ proxy HTTP dla sztucznego klienta
-
-enum Plan {
-    Wektory(Vec<Vec<f32>>),
-    Brak,
-}
-
-struct ProxyWektorow {
-    klient: KlientWektorow,
-    katalog: PathBuf,
-    stop: Arc<AtomicBool>,
-    watek: Option<thread::JoinHandle<()>>,
-}
-
-impl ProxyWektorow {
-    fn nowy(model: &str, plany: Vec<Plan>) -> Result<Self, Blad> {
-        let katalog = std::env::temp_dir().join(format!(
-            "jarvo-wiedza-wektory-{}-{}",
-            std::process::id(),
-            nowy_id()
-        ));
-        std::fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
-        let listener = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| Blad::systemu(e, &katalog))?;
-        let port = listener
-            .local_addr()
-            .map_err(|e| Blad::systemu(e, &katalog))?
-            .port();
-        let stan = json!({"port": port, "token": "t", "model": model});
-        let plik = katalog.join("wektory.json");
-        let tekst = serde_json::to_string(&stan)
-            .map_err(|e| Blad::komunikat(Rodzaj::Runtime, e.to_string()))?;
-        std::fs::write(&plik, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &plik))?;
-        let _ = listener.set_nonblocking(true);
-        let stop = Arc::new(AtomicBool::new(false));
-        let stop_watku = Arc::clone(&stop);
-        let model_w = model.to_owned();
-        let watek = thread::spawn(move || {
-            let mut kolejka: VecDeque<Plan> = plany.into_iter().collect();
-            while !stop_watku.load(Ordering::Relaxed) {
-                match listener.accept() {
-                    Ok((mut strumien, _)) => {
-                        let _ = strumien.set_read_timeout(Some(Duration::from_secs(30)));
-                        let _ = strumien.set_write_timeout(Some(Duration::from_secs(30)));
-                        obsluz_zadanie(&mut strumien, &mut kolejka, &model_w);
-                    }
-                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                        thread::sleep(Duration::from_millis(1));
-                    }
-                    Err(_) => break,
+    fn osadz(&self, teksty: &[String], czas_s: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad> {
+        let w = (self.hermes)("wektory_osadz", json!([teksty, czas_s]))?;
+        match w {
+            Value::Null => Ok(None),
+            Value::Array(lista) => {
+                if lista.is_empty() {
+                    return Ok(None);
                 }
+                Ok(parsuj_wektory(&lista))
             }
-        });
-        let klient = KlientWektorow::nowy(&katalog, Some(30.0));
-        Ok(Self {
-            klient,
-            katalog,
-            stop,
-            watek: Some(watek),
-        })
+            inne => Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!("wektory_osadz zwróciło {}", typ_pythona(&inne)),
+            )),
+        }
     }
-}
 
-impl Drop for ProxyWektorow {
-    fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
-        if let Some(watek) = self.watek.take() {
-            let _ = watek.join();
-        }
-        let _ = std::fs::remove_dir_all(&self.katalog);
+    fn ma_najblizsze(&self) -> bool {
+        self.ma_najblizsze
     }
-}
 
-fn czytaj_zadanie(strumien: &mut TcpStream) -> Option<(String, String, Vec<u8>)> {
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 4096];
-    let koniec_naglowkow = loop {
-        if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-            break pos;
-        }
-        if buf.len() > 1 << 20 {
-            return None;
-        }
-        let n = strumien.read(&mut tmp).ok()?;
-        if n == 0 {
-            return None;
-        }
-        buf.extend_from_slice(&tmp[..n]);
-    };
-    let naglowki = String::from_utf8_lossy(&buf[..koniec_naglowkow]).into_owned();
-    let mut linie = naglowki.split("\r\n");
-    let pierwsza = linie.next()?;
-    let mut czesci = pierwsza.split_whitespace();
-    let metoda = czesci.next()?.to_owned();
-    let sciezka = czesci.next()?.to_owned();
-    let mut dlugosc = 0usize;
-    for linia in linie {
-        if let Some((nazwa, wartosc)) = linia.split_once(':')
-            && nazwa.trim().eq_ignore_ascii_case("content-length")
-        {
-            dlugosc = wartosc.trim().parse::<usize>().ok()?;
-        }
+    fn stan(&self) -> Option<&Path> {
+        self.stan.as_deref()
     }
-    let mut cialo = buf[koniec_naglowkow + 4..].to_vec();
-    while cialo.len() < dlugosc {
-        let n = strumien.read(&mut tmp).ok()?;
-        if n == 0 {
-            return None;
-        }
-        cialo.extend_from_slice(&tmp[..n]);
-    }
-    cialo.truncate(dlugosc);
-    Some((metoda, sciezka, cialo))
-}
 
-fn obsluz_zadanie(strumien: &mut TcpStream, kolejka: &mut VecDeque<Plan>, model: &str) {
-    let Some((metoda, sciezka, _cialo)) = czytaj_zadanie(strumien) else {
-        return;
-    };
-    let (status, powod, cialo) = if metoda == "POST" && sciezka == "/osadz" {
-        match kolejka.pop_front() {
-            Some(Plan::Wektory(wektory))
-                if !wektory.is_empty() && wektory.iter().all(|v| v.len() == wektory[0].len()) =>
-            {
-                let wymiar = wektory[0].len();
-                let mut bajty = Vec::with_capacity(wymiar * 4 * wektory.len());
-                for v in &wektory {
-                    for x in v {
-                        bajty.extend_from_slice(&x.to_le_bytes());
+    fn najblizsze(
+        &self,
+        teksty: &[String],
+        n: usize,
+        zakres: &[String],
+        czas_s: Option<f64>,
+    ) -> Result<Option<Vec<(String, f64)>>, Blad> {
+        let w = (self.hermes)("wektory_najblizsze", json!([teksty, n, zakres, czas_s]))?;
+        match w {
+            Value::Null => Ok(None),
+            Value::Array(lista) => {
+                let mut out = Vec::with_capacity(lista.len());
+                for para in lista {
+                    let Value::Array(pola) = para else {
+                        return Err(Blad::komunikat(
+                            Rodzaj::ZlyTyp,
+                            "wektory_najblizsze: element nie jest parą",
+                        ));
+                    };
+                    if pola.len() != 2 {
+                        return Err(Blad::komunikat(
+                            Rodzaj::ZlyTyp,
+                            "wektory_najblizsze: para musi mieć dwa elementy",
+                        ));
                     }
+                    let s = tekst_pythona(&pola[0]);
+                    let x = float_json(&pola[1])?;
+                    out.push((s, x));
                 }
-                let odp = json!({
-                    "model": model,
-                    "wymiar": wymiar,
-                    "wektory": base64_encode(&bajty),
-                });
-                (
-                    200u16,
-                    "OK",
-                    serde_json::to_string(&odp).unwrap_or_else(|_| "{}".to_owned()),
-                )
+                Ok(Some(out))
             }
-            _ => (500u16, "Internal Server Error", "{\"blad\":\"brak\"}".to_owned()),
+            inne => Err(Blad::komunikat(
+                Rodzaj::ZlyTyp,
+                format!("wektory_najblizsze zwróciło {}", typ_pythona(&inne)),
+            )),
         }
-    } else if metoda == "POST" && sciezka == "/szukaj" {
-        (500u16, "Internal Server Error", "{\"blad\":\"brak\"}".to_owned())
-    } else {
-        (404u16, "Not Found", "{\"blad\":\"nieznana ścieżka\"}".to_owned())
-    };
-    let odp = format!(
-        "HTTP/1.1 {status} {powod}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{cialo}",
-        cialo.len()
-    );
-    let _ = strumien.write_all(odp.as_bytes());
-    let _ = strumien.flush();
+    }
 }
 
 // ------------------------------------------------------------------------------------------------ wyszukiwanie i ocena
@@ -1088,6 +780,7 @@ fn szukaj_op(
         RodzajWektorow::Id(id) => {
             let arc = z_klient_arc(*id)?;
             let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
+            let osadzacz: &dyn Osadzacz = &*klient;
             szukaj_wynik(
                 ix,
                 q,
@@ -1097,13 +790,14 @@ fn szukaj_op(
                     agent.as_deref(),
                     zrodla,
                     &zakres,
-                    Some(&*klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
             )
         }
         RodzajWektorow::Nowy { stan, czas_s } => {
             let klient = KlientWektorow::nowy(stan, *czas_s);
+            let osadzacz: &dyn Osadzacz = &klient;
             szukaj_wynik(
                 ix,
                 q,
@@ -1113,79 +807,18 @@ fn szukaj_op(
                     agent.as_deref(),
                     zrodla,
                     &zakres,
-                    Some(&klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
             )
         }
-        RodzajWektorow::Hermes { .. } => {
-            let model = model_z_rodzaju(&rodzaj, hermes)?;
-            let efektywny = silnik
-                .as_deref()
-                .filter(|s| SILNIKI.iter().any(|x| x == s))
-                .unwrap_or(SILNIK);
-            if model.is_empty() || efektywny == "slowa" {
-                return szukaj_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(
-                        limit,
-                        folder.as_deref(),
-                        agent.as_deref(),
-                        zrodla,
-                        &zakres,
-                        None,
-                        silnik.as_deref()
-                    ),
-                );
-            }
-            let teksty = przygotuj_teksty(ix, q, &zakres)?;
-            if !czy_ma_wiersze(ix, &model)? {
-                return szukaj_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(
-                        limit,
-                        folder.as_deref(),
-                        agent.as_deref(),
-                        zrodla,
-                        &zakres,
-                        None,
-                        silnik.as_deref()
-                    ),
-                );
-            }
-            let Some(wektory) = hermes_osadz(hermes, &teksty, None)? else {
-                return szukaj_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(
-                        limit,
-                        folder.as_deref(),
-                        agent.as_deref(),
-                        zrodla,
-                        &zakres,
-                        None,
-                        silnik.as_deref()
-                    ),
-                );
-            };
-            if !wektory_foremne(&wektory) {
-                return szukaj_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(
-                        limit,
-                        folder.as_deref(),
-                        agent.as_deref(),
-                        zrodla,
-                        &zakres,
-                        None,
-                        silnik.as_deref()
-                    ),
-                );
-            }
-            let proxy = ProxyWektorow::nowy(&model, vec![Plan::Wektory(wektory)])?;
+        RodzajWektorow::Hermes {
+            model,
+            ma_najblizsze,
+            stan,
+        } => {
+            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
+            let osadzacz: &dyn Osadzacz = &klient;
             szukaj_wynik(
                 ix,
                 q,
@@ -1195,7 +828,7 @@ fn szukaj_op(
                     agent.as_deref(),
                     zrodla,
                     &zakres,
-                    Some(&proxy.klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
             )
@@ -1235,6 +868,7 @@ fn notatki_przypomnienia_op(
         RodzajWektorow::Id(id) => {
             let arc = z_klient_arc(*id)?;
             let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
+            let osadzacz: &dyn Osadzacz = &*klient;
             notatki_przypomnienia_wynik(
                 ix,
                 q,
@@ -1244,7 +878,7 @@ fn notatki_przypomnienia_op(
                     None,
                     false,
                     &zakres,
-                    Some(&*klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
@@ -1252,6 +886,7 @@ fn notatki_przypomnienia_op(
         }
         RodzajWektorow::Nowy { stan, czas_s } => {
             let klient = KlientWektorow::nowy(stan, *czas_s);
+            let osadzacz: &dyn Osadzacz = &klient;
             notatki_przypomnienia_wynik(
                 ix,
                 q,
@@ -1261,52 +896,19 @@ fn notatki_przypomnienia_op(
                     None,
                     false,
                     &zakres,
-                    Some(&klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
             )
         }
-        RodzajWektorow::Hermes { .. } => {
-            let model = model_z_rodzaju(&rodzaj, hermes)?;
-            let efektywny = silnik
-                .as_deref()
-                .filter(|s| SILNIKI.iter().any(|x| x == s))
-                .unwrap_or(SILNIK);
-            if model.is_empty() || efektywny == "slowa" {
-                return notatki_przypomnienia_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let teksty = przygotuj_teksty(ix, q, &zakres)?;
-            if !czy_ma_wiersze(ix, &model)? {
-                return notatki_przypomnienia_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let Some(wektory) = hermes_osadz(hermes, &teksty, None)? else {
-                return notatki_przypomnienia_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            };
-            if !wektory_foremne(&wektory) {
-                return notatki_przypomnienia_wynik(
-                    ix,
-                    q,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let proxy = ProxyWektorow::nowy(&model, vec![Plan::Wektory(wektory)])?;
+        RodzajWektorow::Hermes {
+            model,
+            ma_najblizsze,
+            stan,
+        } => {
+            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
+            let osadzacz: &dyn Osadzacz = &klient;
             notatki_przypomnienia_wynik(
                 ix,
                 q,
@@ -1316,39 +918,13 @@ fn notatki_przypomnienia_op(
                     None,
                     false,
                     &zakres,
-                    Some(&proxy.klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
             )
         }
     }
-}
-
-fn blad_zestawu() -> Blad {
-    Blad::komunikat(
-        Rodzaj::ZlaWartosc,
-        "zestaw to lista [{\"pytanie\": \"...\", \"wzor\": [\"ścieżka notatki\", ...]}]",
-    )
-}
-
-fn zestaw_poprawny(zestaw: &[Value]) -> bool {
-    for p in zestaw {
-        let Value::Object(obj) = p else {
-            return false;
-        };
-        let pytanie_ok = match obj.get("pytanie") {
-            Some(v) if prawdziwa(v) => {
-                let tekst = tekst_pythona(v);
-                !py_strip(&tekst).is_empty()
-            }
-            _ => false,
-        };
-        if !pytanie_ok || !matches!(obj.get("wzor"), Some(Value::Array(_))) {
-            return false;
-        }
-    }
-    true
 }
 
 fn ocena_wynik(
@@ -1366,14 +942,12 @@ fn ocena_op(
     hermes: &crate::Hermes<'_>,
 ) -> Result<Value, Blad> {
     let Some(zestaw_val) = mapa.get("zestaw") else {
-        return Err(blad_zestawu());
+        return Err(szukanie::blad_zestawu());
     };
     let Value::Array(zestaw) = zestaw_val else {
-        return Err(blad_zestawu());
+        return Err(szukanie::blad_zestawu());
     };
-    if !zestaw_poprawny(zestaw) {
-        return Err(blad_zestawu());
-    }
+    szukanie::sprawdz_zestaw(zestaw)?;
     let limit = usize::try_from(liczba_i64_arg(mapa, "limit", 5)?.max(0)).unwrap_or(usize::MAX);
     let silnik = tekst_opcjonalny(mapa, "silnik")?;
     let zakres = lista_tekstow_arg(mapa, "zakres")?;
@@ -1389,6 +963,7 @@ fn ocena_op(
         RodzajWektorow::Id(id) => {
             let arc = z_klient_arc(*id)?;
             let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
+            let osadzacz: &dyn Osadzacz = &*klient;
             ocena_wynik(
                 ix,
                 zestaw,
@@ -1398,7 +973,7 @@ fn ocena_op(
                     None,
                     false,
                     &zakres,
-                    Some(&*klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
@@ -1406,6 +981,7 @@ fn ocena_op(
         }
         RodzajWektorow::Nowy { stan, czas_s } => {
             let klient = KlientWektorow::nowy(stan, *czas_s);
+            let osadzacz: &dyn Osadzacz = &klient;
             ocena_wynik(
                 ix,
                 zestaw,
@@ -1415,58 +991,19 @@ fn ocena_op(
                     None,
                     false,
                     &zakres,
-                    Some(&klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
             )
         }
-        RodzajWektorow::Hermes { .. } => {
-            let model = model_z_rodzaju(&rodzaj, hermes)?;
-            let efektywny = silnik
-                .as_deref()
-                .filter(|s| SILNIKI.iter().any(|x| x == s))
-                .unwrap_or(SILNIK);
-            if model.is_empty() || efektywny == "slowa" {
-                return ocena_wynik(
-                    ix,
-                    zestaw,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
-            ix.odswiez(false, &mut ostrzezenia)?;
-            if !czy_ma_wiersze(ix, &model)? {
-                return ocena_wynik(
-                    ix,
-                    zestaw,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let mut plany = Vec::with_capacity(zestaw.len());
-            for p in zestaw {
-                let Value::Object(obj) = p else {
-                    return Err(blad_zestawu());
-                };
-                let pytanie = obj.get("pytanie").map(tekst_pythona).unwrap_or_default();
-                let teksty = przygotuj_teksty(ix, &pytanie, &zakres)?;
-                let wektory = hermes_osadz(hermes, &teksty, None)?;
-                match wektory {
-                    Some(w) if wektory_foremne(&w) => plany.push(Plan::Wektory(w)),
-                    _ => plany.push(Plan::Brak),
-                }
-            }
-            if !plany.iter().any(|p| matches!(p, Plan::Wektory(_))) {
-                return ocena_wynik(
-                    ix,
-                    zestaw,
-                    szukanie_opcje!(limit, None, None, false, &zakres, None, silnik.as_deref()),
-                    &pomin,
-                );
-            }
-            let proxy = ProxyWektorow::nowy(&model, plany)?;
+        RodzajWektorow::Hermes {
+            model,
+            ma_najblizsze,
+            stan,
+        } => {
+            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
+            let osadzacz: &dyn Osadzacz = &klient;
             ocena_wynik(
                 ix,
                 zestaw,
@@ -1476,7 +1013,7 @@ fn ocena_op(
                     None,
                     false,
                     &zakres,
-                    Some(&proxy.klient),
+                    Some(osadzacz),
                     silnik.as_deref()
                 ),
                 &pomin,
@@ -1497,51 +1034,41 @@ fn szukaj_wektorami_op(
         return Err(Blad::komunikat(Rodzaj::ZlyTyp, "brak argumentu: osadzacz"));
     }
     let rodzaj = rodzaj_wektorow(mapa.get("osadzacz"))?;
-    match &rodzaj {
-        RodzajWektorow::Brak => Ok(Value::Null),
+    let wynik = match &rodzaj {
+        RodzajWektorow::Brak => None,
         RodzajWektorow::Id(id) => {
             let arc = z_klient_arc(*id)?;
             let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
-            let wynik = szukanie::szukaj_wektorami(ix, &*klient, q, n, &zakres)?;
-            Ok(pary_do_value(wynik))
+            let osadzacz: &dyn Osadzacz = &*klient;
+            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
         }
         RodzajWektorow::Nowy { stan, czas_s } => {
             let klient = KlientWektorow::nowy(stan, *czas_s);
-            let wynik = szukanie::szukaj_wektorami(ix, &klient, q, n, &zakres)?;
-            Ok(pary_do_value(wynik))
+            let osadzacz: &dyn Osadzacz = &klient;
+            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
         }
         RodzajWektorow::Hermes {
+            model,
             ma_najblizsze,
             stan,
-            ..
         } => {
-            let model = model_z_rodzaju(&rodzaj, hermes)?;
-            if model.is_empty() {
-                return Ok(Value::Null);
-            }
-            let teksty = przygotuj_teksty(ix, q, &zakres)?;
-            let stan_ix = tekst_sciezki(&ix.sk.stan);
-            if *ma_najblizsze && stan.as_deref() == Some(stan_ix.as_str()) {
-                let wynik = hermes(
-                    "wektory_najblizsze",
-                    json!([teksty, n, zakres, Value::Null]),
-                )?;
-                return pary_z_wartosci(&wynik);
-            }
-            let wiersze = wiersze_wektorow(ix, &model)?;
-            if wiersze.is_empty() {
-                return Ok(Value::Null);
-            }
-            let Some(pytania) = hermes_osadz(hermes, &teksty, None)? else {
-                return Ok(Value::Null);
-            };
-            if pytania.is_empty() {
-                return Ok(Value::Null);
-            }
-            let lista = szukanie::najblizsze_wektory(&wiersze, &pytania, n, &zakres);
-            Ok(pary_do_value(Some(lista)))
+            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
+            let osadzacz: &dyn Osadzacz = &klient;
+            szukanie::szukaj_wektorami(ix, osadzacz, q, n, &zakres)?
         }
-    }
+    };
+    Ok(pary_do_value(wynik))
+}
+
+fn brak_wektorow() -> Value {
+    json!({
+        "model": "",
+        "nowe": 0,
+        "usuniete": 0,
+        "wektorow": 0,
+        "notatek": 0,
+        "przerwane": true
+    })
 }
 
 fn odswiez_wektory_op(
@@ -1556,132 +1083,31 @@ fn odswiez_wektory_op(
     }
     let rodzaj = rodzaj_wektorow(mapa.get("osadzacz"))?;
     match &rodzaj {
-        RodzajWektorow::Brak => {
-            let klient = KlientWektorow::nowy(&pusty_katalog(), None);
-            ix.odswiez_wektory(&klient, czas_s, przerwa_s)
-        }
+        RodzajWektorow::Brak => Ok(brak_wektorow()),
         RodzajWektorow::Id(id) => {
             let arc = z_klient_arc(*id)?;
             let klient = arc.lock().unwrap_or_else(|e| e.into_inner());
-            ix.odswiez_wektory(&*klient, czas_s, przerwa_s)
+            let osadzacz: &dyn Osadzacz = &*klient;
+            ix.odswiez_wektory(osadzacz, czas_s, przerwa_s)
         }
         RodzajWektorow::Nowy { stan, czas_s: c } => {
             let klient = KlientWektorow::nowy(stan, *c);
-            ix.odswiez_wektory(&klient, czas_s, przerwa_s)
+            let osadzacz: &dyn Osadzacz = &klient;
+            ix.odswiez_wektory(osadzacz, czas_s, przerwa_s)
         }
-        RodzajWektorow::Hermes { .. } => {
-            let model = model_z_rodzaju(&rodzaj, hermes)?;
-            if model.is_empty() {
-                let klient = KlientWektorow::nowy(&pusty_katalog(), None);
-                return ix.odswiez_wektory(&klient, czas_s, przerwa_s);
+        RodzajWektorow::Hermes {
+            model,
+            ma_najblizsze,
+            stan,
+        } => {
+            let klient = klient_hermes(model, *ma_najblizsze, stan, hermes)?;
+            if klient.model().is_empty() {
+                return Ok(brak_wektorow());
             }
-            let plany = zaplanuj_osadzanie(ix, &model, hermes, czas_s)?;
-            let proxy = ProxyWektorow::nowy(&model, plany)?;
-            ix.odswiez_wektory(&proxy.klient, czas_s, przerwa_s)
+            let osadzacz: &dyn Osadzacz = &klient;
+            ix.odswiez_wektory(osadzacz, czas_s, przerwa_s)
         }
     }
-}
-
-fn pusty_katalog() -> PathBuf {
-    std::env::temp_dir().join(format!(
-        "jarvo-wiedza-brak-{}-{}",
-        std::process::id(),
-        nowy_id()
-    ))
-}
-
-fn zaplanuj_osadzanie(
-    ix: &Indeks,
-    model: &str,
-    hermes: &crate::Hermes<'_>,
-    czas_s: Option<f64>,
-) -> Result<Vec<Plan>, Blad> {
-    let db = ix.baza()?;
-    let mut stare: HashMap<String, (f64, i64, Option<String>)> = HashMap::new();
-    {
-        let mut stmt = db.prepare(
-            "SELECT sciezka, mtime, rozmiar, hash FROM wektory \
-             WHERE (model = ? OR model IS NULL) AND sciezka IN (SELECT sciezka FROM wpisy)",
-        )?;
-        let mut rows = stmt.query(params![model])?;
-        while let Some(row) = rows.next()? {
-            let s: String = row.get(0)?;
-            let m: f64 = row.get::<_, Option<f64>>(1)?.unwrap_or(0.0);
-            let n: i64 = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
-            let h: Option<String> = row.get(3)?;
-            stare.insert(s, (m, n, h));
-        }
-    }
-    let mut szukane: Vec<(String, f64, i64)> = Vec::new();
-    {
-        let mut stmt = db.prepare("SELECT sciezka, mtime, rozmiar FROM wpisy")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let s: String = row.get(0)?;
-            let m: f64 = row.get::<_, Option<f64>>(1)?.unwrap_or(0.0);
-            let n: i64 = row.get::<_, Option<i64>>(2)?.unwrap_or(0);
-            if !POZA_WYSZUKIWANIEM.iter().any(|p| s.starts_with(*p)) {
-                szukane.push((s, m, n));
-            }
-        }
-    }
-    let zmienione: Vec<(String, f64, i64)> = szukane
-        .into_iter()
-        .filter(|(s, m, n)| {
-            stare
-                .get(s)
-                .map(|(sm, sn, _)| (*sm, *sn) != (*m, *n))
-                .unwrap_or(true)
-        })
-        .collect();
-    let zmienione_zbior: HashSet<&str> = zmienione.iter().map(|(s, _, _)| s.as_str()).collect();
-    let mut teksty: HashMap<String, String> = HashMap::new();
-    {
-        let mut stmt = db.prepare("SELECT sciezka, tytul, streszczenie, tresc FROM fts")?;
-        let mut rows = stmt.query([])?;
-        while let Some(row) = rows.next()? {
-            let s: String = row.get(0)?;
-            if zmienione_zbior.contains(s.as_str()) {
-                let t: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
-                let st: String = row.get::<_, Option<String>>(2)?.unwrap_or_default();
-                let tr: String = row.get::<_, Option<String>>(3)?.unwrap_or_default();
-                teksty.insert(s, szukanie::tekst_wektora(&t, &st, &tr));
-            }
-        }
-    }
-    let mut kolejka: Vec<String> = Vec::new();
-    for (s, _m, _n) in &zmienione {
-        let Some(tekst) = teksty.get(s) else {
-            continue;
-        };
-        let hex = sha256_hex(tekst.as_bytes());
-        let h = hex[..16].to_owned();
-        if let Some((_, _, Some(sh))) = stare.get(s)
-            && sh == &h
-        {
-            continue;
-        }
-        kolejka.push(tekst.clone());
-    }
-    let mut plany = Vec::new();
-    for paczka in kolejka.chunks(WEKTORY_PACZKA) {
-        let teksty_paczki: Vec<String> = paczka.to_vec();
-        let wynik = hermes("wektory_osadz", json!([teksty_paczki, czas_s]))?;
-        match wynik {
-            Value::Array(lista) if lista.len() == paczka.len() => match parsuj_wektory(&lista) {
-                Some(w) if wektory_foremne(&w) => plany.push(Plan::Wektory(w)),
-                _ => {
-                    plany.push(Plan::Brak);
-                    break;
-                }
-            },
-            _ => {
-                plany.push(Plan::Brak);
-                break;
-            }
-        }
-    }
-    Ok(plany)
 }
 
 // ------------------------------------------------------------------------------------------------ funkcje modułu
@@ -2382,7 +1808,7 @@ pub fn wywolaj(
             let model = tekst_wymagany(mapa, "model")?;
             let arc = z_indeks_arc(id)?;
             let ix = arc.lock().unwrap_or_else(|e| e.into_inner());
-            let (aktualne, razem) = pokrycie_wektorow_db(&*ix, model)?;
+            let (aktualne, razem) = indeks::pokrycie_wektorow(ix.baza()?, model)?;
             Ok(Value::Array(vec![
                 Value::from(aktualne),
                 Value::from(razem),
@@ -2400,10 +1826,10 @@ pub fn wywolaj(
             }
             Ok(Value::String(indeks::opis_wektorow(w)))
         }
-        "stan_kluczy" => z_indeksem(mapa, |ix| stan_kluczy_op(ix)),
+        "stan_kluczy" => z_indeksem(mapa, |ix| indeks::stan_kluczy(ix.baza()?)),
         "stan_wektorow" => z_indeksem(mapa, |ix| {
             let sk = skarbiec_dla(mapa, ix)?;
-            stan_wektorow_op(ix, &sk)
+            indeks::stan_wektorow(&sk, ix.baza()?)
         }),
         "stale" => stale_op(mapa),
         _ => Err(Blad::komunikat(
