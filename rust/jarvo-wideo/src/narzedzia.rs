@@ -404,7 +404,7 @@ fn zrealizuj(p: &Path) -> PathBuf {
 }
 
 /// Katalog skryptów profilu `jarvo-wideo` (odpowiednik `Path(__file__).resolve().parent`).
-fn katalog_skryptow_wideo() -> PathBuf {
+pub(crate) fn katalog_skryptow_wideo() -> PathBuf {
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         let p = zlacz_wiele(&PathBuf::from(repo), &["profiles", "jarvo-wideo", "scripts"]);
         if p.is_dir() {

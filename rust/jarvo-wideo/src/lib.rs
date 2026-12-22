@@ -11,7 +11,9 @@ pub mod ciecie;
 pub mod edytor;
 pub mod eksport_nle;
 pub mod film;
+pub mod gramatyka;
 pub mod html_wideo;
+pub mod inspiracje;
 pub mod kadry;
 pub mod klipy;
 pub mod kolor;
@@ -30,12 +32,14 @@ mod przegladarka;
 mod py;
 pub mod qa_wideo;
 pub mod retime;
+pub mod ruchy;
 pub mod rytm;
 mod tor;
 pub mod twarze;
 pub mod typografia;
 pub mod util;
 pub mod wideo_lib;
+mod wzor_py;
 pub mod zywy_schemat;
 
 pub(crate) struct Stan {
@@ -62,7 +66,9 @@ pub const NAZWY: &[&str] = &[
     "assety",
     "ciecie",
     "film",
+    "gramatyka",
     "html_wideo",
+    "inspiracje",
     "kadry",
     "klipy",
     "kolor",
@@ -75,6 +81,7 @@ pub const NAZWY: &[&str] = &[
     "projekt",
     "qa_wideo",
     "retime",
+    "ruchy",
     "rytm",
     "twarze",
     "typografia",
@@ -87,7 +94,9 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "assety" => Some(assety::uruchom(argv)),
         "ciecie" => Some(ciecie::uruchom(argv)),
         "film" => Some(film::uruchom(argv)),
+        "gramatyka" => Some(gramatyka::uruchom(argv)),
         "html_wideo" => Some(html_wideo::uruchom(argv)),
+        "inspiracje" => Some(inspiracje::uruchom(argv)),
         "kadry" => Some(kadry::uruchom(argv)),
         "klipy" => Some(klipy::uruchom(argv)),
         "kolor" => Some(kolor::uruchom(argv)),
@@ -100,6 +109,7 @@ pub fn uruchom(nazwa: &str, argv: &[String]) -> Option<i32> {
         "projekt" => Some(projekt::uruchom(argv)),
         "qa_wideo" => Some(qa_wideo::uruchom(argv)),
         "retime" => Some(retime::uruchom(argv)),
+        "ruchy" => Some(ruchy::uruchom(argv)),
         "rytm" => Some(rytm::uruchom(argv)),
         "twarze" => Some(twarze::uruchom(argv)),
         "typografia" => Some(typografia::uruchom(argv)),

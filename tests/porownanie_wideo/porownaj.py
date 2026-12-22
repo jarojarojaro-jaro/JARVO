@@ -86,6 +86,12 @@ def main(argv: list[str]) -> int:
         )
         if biblioteki:
             env["LD_PRELOAD"] = biblioteki
+        # Wspólne narzędzia próby (playwright node, silnikjava, huashu, mg, lottie) i przeglądarka: oba procesy
+        # widzą ten sam katalog JARVO_NARZEDZIA i ten sam CHROME_PATH.
+        if os.environ.get("PROBA_WIDEO_NARZEDZIA"):
+            env["JARVO_NARZEDZIA"] = os.environ["PROBA_WIDEO_NARZEDZIA"]
+        if os.environ.get("PROBA_WIDEO_CHROME"):
+            env["CHROME_PATH"] = os.environ["PROBA_WIDEO_CHROME"]
         losowanie = Path(katalog) / "losowanie.bin"
         losowanie.write_bytes(random.Random(20261222).randbytes(1 << 20))
         model_zrodlo = Path.cwd() / "yunet.onnx"

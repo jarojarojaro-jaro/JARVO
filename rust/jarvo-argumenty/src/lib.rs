@@ -1282,6 +1282,12 @@ pub fn blad_argumentow(tekst: &str) -> Result<i32, Blad> {
     Ok(2)
 }
 
+/// Błąd skryptu jak `parser.error(tekst)` dla schematu skryptu: wypisuje użycie i komunikat na stderr, zwraca kod 2.
+pub fn blad_argumentow_skryptu(schemat: &Value, tekst: &str) -> i32 {
+    wypisz_blad_tekst(&crate::pomoc::blad(schemat, tekst));
+    2
+}
+
 fn wypisz_tekst(tekst: &str) {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
