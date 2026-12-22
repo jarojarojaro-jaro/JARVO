@@ -1382,7 +1382,7 @@ fn zbuduj_url(strona: &Path, pary: &[(&str, Option<String>)]) -> String {
         if let Some(wartosc) = v
             && !wartosc.is_empty()
         {
-            query.push((*k, wartosc.clone()));
+            query.push((*k, wartosc.as_str().to_owned()));
         }
     }
     let mut wynik = as_uri(&rozwiazana);
@@ -2728,7 +2728,7 @@ fn wykonaj(pola: &Map<String, Value>, akcenty: &[String], figury_png: &[String],
         let dane = dane_floty(&agenci, przyklad.as_deref())?;
         let js = figura_floty(&dane, ctx)?;
         let wyjscie = pole_sciezka(pola, "wyjscie")?;
-        if nazwa_i_suffix(&wyjscie).1.to_lowercase() == ".js" {
+        if nazwa_i_suffix(&wyjscie).1.to_lowercase().as_str() == ".js" {
             let rodzic = rodzic_pathlib(&wyjscie);
             fs::create_dir_all(&rodzic).map_err(|e| Blad::systemu(e, &rodzic))?;
             zapisz_tekst_python(&wyjscie, &js)?;
@@ -2884,7 +2884,7 @@ fn wykonaj(pola: &Map<String, Value>, akcenty: &[String], figury_png: &[String],
             podpis,
             rownolegle,
         )?;
-        let status = Command::new(&cmd_w[0])
+        let status = Command::new(cmd_w[0].as_str())
             .args(&cmd_w[1..])
             .status()
             .map_err(|e| BladIso::Traceback {
