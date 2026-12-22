@@ -46,8 +46,7 @@ pub const MAX_ZNAKOW_SYGNATURY: usize = 200;
 
 static JAK_START_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?im)^\W*jak poprawnie\W*?:\**[ \t]*").expect("JAK_START_RE"));
-static JAK_BLANK_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").expect("JAK_BLANK_RE"));
+static JAK_BLANK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?s)\n[\s\x1c-\x1f]*\n").expect("JAK_BLANK_RE"));
 static JAK_ETYKIETA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)\n\W*(?:objaw|przyczyna)\W*?:").expect("JAK_ETYKIETA_RE"));
 static JAK_NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n#").expect("JAK_NAGLOWEK_RE"));
@@ -96,8 +95,29 @@ fn escape_regex_pythona(s: &str) -> String {
     for c in s.chars() {
         if matches!(
             c,
-            '\\' | '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' | '#'
-                | '&' | '-' | '~' | ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c'
+            '\\' | '.'
+                | '+'
+                | '*'
+                | '?'
+                | '('
+                | ')'
+                | '|'
+                | '['
+                | ']'
+                | '{'
+                | '}'
+                | '^'
+                | '$'
+                | '#'
+                | '&'
+                | '-'
+                | '~'
+                | ' '
+                | '\t'
+                | '\n'
+                | '\r'
+                | '\x0b'
+                | '\x0c'
         ) {
             out.push('\\');
         }
@@ -108,7 +128,10 @@ fn escape_regex_pythona(s: &str) -> String {
 
 /// Kompiluje wzorzec sygnatury z napisu (po `as_str()` z `wzorzec_sygnatury`) z `re.I`, jak w Pythonie.
 pub fn wzorzec_z_napisu(wzor: &str) -> Result<Wzorzec, Box<fancy_regex::Error>> {
-    FancyRegexBuilder::new(wzor).case_insensitive(true).build().map_err(Box::new)
+    FancyRegexBuilder::new(wzor)
+        .case_insensitive(true)
+        .build()
+        .map_err(Box::new)
 }
 
 /// `wzorzec_sygnatury(s)` z `wiedza.py`: `/…/` = wyrażenie regularne (`re.I`), inne = dosłowny fragment komunikatu

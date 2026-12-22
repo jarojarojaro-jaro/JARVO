@@ -792,7 +792,10 @@ fn notatka_z_json(v: &Value) -> Result<Notatka, Blad> {
                 let re = wzorzec_z_napisu(s).map_err(|_| {
                     Blad::komunikat(
                         Rodzaj::ZlaWartosc,
-                        format!("błędne wyrażenie w sygnaturze `{}`", s.chars().take(60).collect::<String>()),
+                        format!(
+                            "błędne wyrażenie w sygnaturze `{}`",
+                            s.chars().take(60).collect::<String>()
+                        ),
                     )
                 })?;
                 wynik.push(re);
@@ -1964,12 +1967,7 @@ mod testy {
             "wzorce": [wzor.as_str()],
         }]);
         let pozytywny = norm_komunikatu("Decyzja właściciela z 23:15");
-        let trafienie = wywolaj(
-            "dopasuj",
-            &json!({"lista": lista.clone(), "tekst": pozytywny}),
-            hermes,
-        )
-        .unwrap();
+        let trafienie = wywolaj("dopasuj", &json!({"lista": lista.clone(), "tekst": pozytywny}), hermes).unwrap();
         assert_eq!(trafienie.as_array().unwrap().len(), 1);
         let wykluczony = norm_komunikatu("Decyzja właściciela: „tak” 23:15");
         let brak = wywolaj("dopasuj", &json!({"lista": lista, "tekst": wykluczony}), hermes).unwrap();

@@ -1324,10 +1324,7 @@ pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, 
                 match serde_json::from_str::<Value>(&tekst) {
                     Ok(wartosc) => czat_w_wartosci(&wartosc),
                     Err(_) => {
-                        return Err(Blad::komunikat(
-                            Rodzaj::ZlaWartosc,
-                            "zepsuty JSON w wierszu czatu",
-                        ));
+                        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "zepsuty JSON w wierszu czatu"));
                     }
                 }
             }
@@ -1450,9 +1447,7 @@ mod testy_czatu {
 
     #[test]
     fn zepsuty_json_calego_wiersza_jest_bledem() {
-        let hermes = |_nazwa: &str, _argumenty: Value| -> Result<Value, Blad> {
-            Ok(json!(["{zepsuty"]))
-        };
+        let hermes = |_nazwa: &str, _argumenty: Value| -> Result<Value, Blad> { Ok(json!(["{zepsuty"])) };
         assert!(czat_sesji("sesja-czat", Path::new(STAN), &hermes).is_err());
     }
 

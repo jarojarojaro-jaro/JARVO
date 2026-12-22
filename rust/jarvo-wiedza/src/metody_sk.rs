@@ -867,7 +867,12 @@ fn wpisy_ksiegi_impl(sk: &Skarbiec) -> Result<Vec<Value>, Blad> {
         m.insert("wzorce".to_owned(), Value::Array(wzorce));
         m.insert(
             "narzedzia".to_owned(),
-            Value::Array(lint::lista_fm(n.fm.get("narzedzia")).into_iter().map(Value::String).collect()),
+            Value::Array(
+                lint::lista_fm(n.fm.get("narzedzia"))
+                    .into_iter()
+                    .map(Value::String)
+                    .collect(),
+            ),
         );
         out.push(Value::Object(m));
     }
@@ -2031,7 +2036,9 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         }
         "_lista_fm" => {
             let v = wymagany(obj, "v")?;
-            Ok(Value::Array(lint::lista_fm(Some(v)).into_iter().map(Value::String).collect()))
+            Ok(Value::Array(
+                lint::lista_fm(Some(v)).into_iter().map(Value::String).collect(),
+            ))
         }
         "sygnatury" => {
             let fm_val = wymagany(obj, "fm")?;

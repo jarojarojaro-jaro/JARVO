@@ -1290,15 +1290,18 @@ mod testy {
             json!({"sesja": "twoja inna rozmowa", "karta": "twoja karta"})
         );
 
-        let zadania = |klucz| wywolaj(
-            "w_toku",
-            &json!({
-                "baza": tekst_sciezki(&baza),
-                "wlasne": [klucz],
-                "teraz": teraz,
-            }),
-            &hermes,
-        ).unwrap();
+        let zadania = |klucz| {
+            wywolaj(
+                "w_toku",
+                &json!({
+                    "baza": tekst_sciezki(&baza),
+                    "wlasne": [klucz],
+                    "teraz": teraz,
+                }),
+                &hermes,
+            )
+            .unwrap()
+        };
         assert_eq!(zadania("karta:t1"), json!([]));
         let wynik = zadania("karta:t2");
         assert_eq!(wynik.as_array().unwrap().len(), 1);

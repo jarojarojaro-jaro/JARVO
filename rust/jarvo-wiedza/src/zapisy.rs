@@ -22,10 +22,10 @@ use jarvo_rdzen::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_rdzen::przenosne::{self, Kodowanie};
 
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::pamiec::hub_frontmatter;
 pub use jarvo_skarbiec::lint::{
     MAX_SYGNATUR, MAX_ZNAKOW_SYGNATURY, jak_poprawnie, norm_komunikatu, sygnatury, wzorzec_sygnatury,
 };
+use jarvo_skarbiec::pamiec::hub_frontmatter;
 pub use jarvo_skarbiec::skarbiec::{
     BEZ_KLUCZY, MAX_PYTAN_KLUCZY, MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, TYPY,
 };

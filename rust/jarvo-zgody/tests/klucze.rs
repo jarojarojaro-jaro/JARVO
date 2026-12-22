@@ -172,7 +172,10 @@ fn wzorce_bez_sejfu() {
     }));
     let sejf = Sejf::z_zrodlami(|| (Vec::new(), Vec::new()));
     let klucz = format!("sk-ant-{}", "Q".repeat(30));
-    let pem = format!("-----BEGIN {} PRIVATE KEY-----\nabc\n-----END {} PRIVATE KEY-----", "OPENSSH", "OPENSSH");
+    let pem = format!(
+        "-----BEGIN {} PRIVATE KEY-----\nabc\n-----END {} PRIVATE KEY-----",
+        "OPENSSH", "OPENSSH"
+    );
     let nowy = maskuj_tekst(
         &format!("{klucz}\n{pem}\nAuthorization: Bearer abc123def456\n"),
         Some(&sejf),
