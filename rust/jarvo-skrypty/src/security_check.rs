@@ -2593,7 +2593,7 @@ fn zdjecia_strony(base: &str, html: &str) -> Vec<String> {
     for caps in RE_IMG_SRCSET.captures_iter(html) {
         if let Some(g) = caps.get(1) {
             for kawalek in g.as_str().split(',') {
-                if let Some(pierwsze) = kawalek.trim().split_whitespace().next() {
+                if let Some(pierwsze) = kawalek.split_whitespace().next() {
                     adresy.push(pierwsze.to_owned());
                 }
             }
