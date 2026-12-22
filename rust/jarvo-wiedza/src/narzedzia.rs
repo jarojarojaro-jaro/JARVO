@@ -193,7 +193,7 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 
 /// `get_tool_schemas` z `__init__.py`: narzędzia skarbca i (dla Jarva) `schemat` oraz `pobierz_link`.
 pub fn schemas(p: &Profil, hermes: &Hermes<'_>) -> Result<Value, Blad> {
-    let marka = szukanie::sprawdz_marke(Some(p.moja_marka()))?;
+    let marka = p.moja_marka()?;
     let agent = p.agent.clone();
     let typy: Vec<Value> = TYPY_SZKICU.iter().map(|t| Value::String((*t).to_owned())).collect();
     let mut narzedzia = vec![
@@ -404,7 +404,8 @@ fn wykonaj_narzedzie(p: &mut Profil, sk: &Skarbiec, nazwa: &str, args: &Value) -
             a.insert("tagi".to_owned(), Value::Array(tagi));
             a.insert("linki".to_owned(), Value::Null);
             a.insert("skad".to_owned(), Value::String(format!("sesja {}", p.sid)));
-            a.insert("marka".to_owned(), Value::String(p.moja_marka().to_owned()));
+            let marka = p.moja_marka()?;
+            a.insert("marka".to_owned(), Value::String(marka));
             a.insert("sygnatury_bledu".to_owned(), Value::Array(sygnatury));
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
             let mut out = Map::new();
@@ -421,7 +422,7 @@ fn wykonaj_narzedzie(p: &mut Profil, sk: &Skarbiec, nazwa: &str, args: &Value) -
 }
 
 fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
-    let zakres = p.zakres();
+    let zakres = p.zakres()?;
     let folder_wart = args.get("folder").filter(|v| prawdziwa(v));
     let folder_tekst = folder_wart.map(tekst_pythona);
     if !zakres.is_empty()
@@ -433,9 +434,9 @@ fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             .map(|z| format!("`{}`", z.trim_end_matches('/')))
             .collect::<Vec<_>>()
             .join(", ");
+        let marka = p.moja_marka()?;
         return Ok(obiekt_bledu(format!(
-            "folder `{folder}` jest poza Twoim zakresem skarbca (agent marki `{}`); dozwolone foldery: {dozwolone} albo bez folderu",
-            p.moja_marka()
+            "folder `{folder}` jest poza Twoim zakresem skarbca (agent marki `{marka}`); dozwolone foldery: {dozwolone} albo bez folderu"
         )));
     }
     let mut ix = Indeks::nowy(sk.clone())?;
@@ -503,25 +504,19 @@ fn szukaj_w_indeksie(
 }
 
 fn _czytaj(p: &Profil, sk: &Skarbiec, sciezka: &str) -> Result<Value, Blad> {
-    let zakres = p.zakres();
+    let zakres = p.zakres()?;
     if !zakres.is_empty() {
         let plik = sk.plik(sciezka)?;
         let kanon = sk.rel(&plik);
         if !szukanie::w_zakresie(&kanon, &zakres) {
-            return Ok(obiekt_bledu(crate::przed::poza_zakresem(
-                &kanon,
-                p.moja_marka(),
-                &zakres,
-            )));
+            let marka = p.moja_marka()?;
+            return Ok(obiekt_bledu(crate::przed::poza_zakresem(&kanon, &marka, &zakres)));
         }
     }
     let n = sk.wczytaj(sciezka)?;
     if !zakres.is_empty() && !szukanie::w_zakresie(&n.sciezka, &zakres) {
-        return Ok(obiekt_bledu(crate::przed::poza_zakresem(
-            &n.sciezka,
-            p.moja_marka(),
-            &zakres,
-        )));
+        let marka = p.moja_marka()?;
+        return Ok(obiekt_bledu(crate::przed::poza_zakresem(&n.sciezka, &marka, &zakres)));
     }
     let mut m = Map::new();
     m.insert("sciezka".to_owned(), Value::String(n.sciezka));
@@ -557,7 +552,7 @@ fn _orzeczenie(p: &mut Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Bla
     if kogo == "ja" || kogo.is_empty() || kogo == "agent" || kogo == p.agent {
         kogo = p.agent.clone();
     }
-    let marka = p.moja_marka().to_owned();
+    let marka = p.moja_marka()?;
     if !marka.is_empty() {
         let moje = p.moje_orzeczenia();
         let krotka = moje.rsplit('/').next().unwrap_or("").to_lowercase();
@@ -800,8 +795,8 @@ fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Resul
         .map(tekst_pythona)
         .unwrap_or_default();
     let skad = py_strip(&format!("kanban {board} {run_id}")).to_owned();
-    let meta = Value::Object(zapisy::meta_agentow(&stan)?);
-    let marka = crate::przed::marka(&meta, &agent)?;
+    let meta = zapisy::meta_agentow(&stan)?;
+    let marka = crate::przed::marka_z_meta(&meta, &agent)?;
     let mut a = Map::new();
     a.insert("typ".to_owned(), Value::String("projekt".to_owned()));
     a.insert(

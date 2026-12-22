@@ -22,7 +22,7 @@ use sha1::{Digest, Sha1};
 use unicode_normalization::UnicodeNormalization;
 
 use jarvo_rdzen::blad::{Blad, Rodzaj};
-use jarvo_rdzen::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_rdzen::fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_rdzen::fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_rdzen::fundament::skrot::hex;
 use jarvo_rdzen::fundament::tekst::linie;
@@ -182,13 +182,24 @@ pub fn sciezki(hermes_home: &Path) -> (PathBuf, PathBuf) {
 }
 
 /// `_marka`: marka agenta biznesowego z `meta`; pusto = cały skarbiec.
-pub fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
+pub fn marka_z_meta(meta: &Map<String, Value>, agent: &str) -> Result<String, Blad> {
     match meta.get(agent) {
         None => szukanie::sprawdz_marke_wartosc(None),
         Some(Value::Object(wpis)) => szukanie::sprawdz_marke_wartosc(wpis.get("marka")),
-        Some(_) => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            "wpis agenta w wiedza-agenci.json nie jest słownikiem",
+        Some(v) => Err(Blad::komunikat(
+            Rodzaj::BrakAtrybutu,
+            format!("'{}' object has no attribute 'get'", typ_pythona(v)),
+        )),
+    }
+}
+
+/// `_marka` dla `Value` z JSON-a (wymagany obiekt przypisań).
+pub fn marka(meta: &Value, agent: &str) -> Result<String, Blad> {
+    match meta {
+        Value::Object(mapa) => marka_z_meta(mapa, agent),
+        v => Err(Blad::komunikat(
+            Rodzaj::BrakAtrybutu,
+            format!("'{}' object has no attribute 'get'", typ_pythona(v)),
         )),
     }
 }
@@ -669,6 +680,16 @@ pub fn orzeczenia_obowiazujace(sk: &Skarbiec, pliki: &[(String, usize)]) -> Resu
     Ok((wynik_linii, uchylenia_wynik))
 }
 
+/// Wartość pola `marka` dla wyciągów (pole publiczne `Profil::marka`): przy niepoprawnej marce zostaje niepusta,
+/// żeby żaden kod nie potraktował jej jak braku marki (pełnego zakresu).
+fn surowa_marka(meta: &Value, agent: &str) -> String {
+    match meta.get(agent).and_then(Value::as_object).and_then(|m| m.get("marka")) {
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Null) | None => String::new(),
+        Some(v) => format!("!{}", tekst_pythona(v)),
+    }
+}
+
 /// Stan profilu agenta dla stałego bloku promptu i przypomnienia przed turą.
 #[derive(Debug, Clone)]
 pub struct Profil {
@@ -709,7 +730,10 @@ impl Profil {
         let agent = profil(&home);
         let (skarbiec, stan) = sciezki(&home);
         let meta = Value::Object(meta_agentow(&stan)?);
-        let marka = marka(&meta, &agent)?;
+        let marka = match marka(&meta, &agent) {
+            Ok(m) => m,
+            Err(_) => surowa_marka(&meta, &agent),
+        };
         let sk = Skarbiec::nowy(&skarbiec, &stan)?;
         let kontekst = if kontekst.is_empty() { "primary" } else { kontekst };
         Ok(Self {
@@ -757,25 +781,24 @@ impl Profil {
         format!("orzeczenia/{}", self.agent)
     }
 
-    /// `_moja_marka`: marka agenta biznesowego (pusta = cały skarbiec).
-    pub fn moja_marka(&self) -> &str {
-        &self.marka
+    /// `_moja_marka`: marka agenta biznesowego (pusta = cały skarbiec); zła marka to błąd przy użyciu.
+    pub fn moja_marka(&self) -> Result<String, Blad> {
+        marka(&self.meta, &self.agent)
     }
 
     /// `_zakres`: zakres skarbca agenta biznesowego; pusta lista = cały skarbiec.
-    pub fn zakres(&self) -> Vec<String> {
-        match szukanie::zakres_marki(&self.marka, &self.agent, &self.moje_orzeczenia()) {
-            Ok(z) => z,
-            Err(_) => vec!["\u{0}".to_owned()],
-        }
+    pub fn zakres(&self) -> Result<Vec<String>, Blad> {
+        let marka = self.moja_marka()?;
+        szukanie::zakres_marki(&marka, &self.agent, &self.moje_orzeczenia())
     }
 
     /// `_orzeczenia`: obowiązujące orzeczenia własne, `wszyscy` i marek.
     pub fn orzeczenia(&self, sk: &Skarbiec) -> Result<(Vec<String>, Uchylenia), Blad> {
-        let marki: Vec<String> = if self.marka.is_empty() {
+        let marka = self.moja_marka()?;
+        let marki: Vec<String> = if marka.is_empty() {
             szukanie::marki_z_orzeczeniami(sk)
         } else {
-            vec![self.marka.clone()]
+            vec![marka]
         };
         let mut pliki: Vec<(String, usize)> = Vec::with_capacity(2 + marki.len());
         pliki.push((self.moje_orzeczenia(), MAX_ORZECZEN));
@@ -928,10 +951,10 @@ impl Profil {
         if self.skarbiec().is_none() {
             return Ok(String::new());
         }
-        let marka = self.marka.clone();
+        let marka = self.moja_marka()?;
         let naglowek = if !marka.is_empty() {
             let zakres = self
-                .zakres()
+                .zakres()?
                 .iter()
                 .map(|z| format!("`{z}`"))
                 .collect::<Vec<_>>()
@@ -1095,7 +1118,7 @@ impl Profil {
         let wynik = (|| -> Result<WynikPrzypomnienia, Blad> {
             szukanie::odswiez_przed_tura(&mut ix)?;
             let klient = KlientWektorow::nowy(&sk.stan, None);
-            let zakres = self.zakres();
+            let zakres = self.zakres()?;
             let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
                 if klient.dostepny() { Some(&klient) } else { None };
             let notatki = szukanie::notatki_przypomnienia(
