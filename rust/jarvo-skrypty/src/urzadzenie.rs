@@ -8,11 +8,10 @@
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::wydanie::{wypisz_blad};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_urzadzenie as rdzen;
 
 /// Błąd warstwy urządzenia przetłumaczony na wyjątek rdzenia (dla zależności, które go łapią).

@@ -4,7 +4,6 @@
 //! jak oryginalny skrypt i zwraca jego kod wyjścia.
 
 use crate::zgodnosc::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 
 use jarvo_narzedzia::profiles_eksport as rdzen;
 use jarvo_fundament::Blad;

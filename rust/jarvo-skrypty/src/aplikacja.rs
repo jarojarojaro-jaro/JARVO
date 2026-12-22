@@ -5,10 +5,9 @@
 //! oraz port profilu zgodności z `zgodnosc.py`), bez PyO3 i bez wywoływania Pythona. Wypisujemy te same teksty
 //! na stdout i stderr oraz zwracamy kod wyjścia jak `sys.exit(main())` w Pythonie.
 
-use crate::install_fleet::{zrealizuj};
 use crate::ios_ci::{katalog_skryptow, wypisz};
 use std::collections::{BTreeSet, HashMap};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 

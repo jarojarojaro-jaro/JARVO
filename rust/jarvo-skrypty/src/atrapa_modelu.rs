@@ -6,13 +6,12 @@
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr};
 use crate::odcisk::{nazwa_wyjatku};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::scripts_atrapa_modelu as rdzen;
 use serde_json::{Value, json};
 

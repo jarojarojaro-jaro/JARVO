@@ -18,7 +18,7 @@ use serde_json::{Map, Number, Value, json};
 
 use jarvo_fundament::blad::Blad as BladR;
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wczytaj_json, zaokraglij};
-use jarvo_fundament::sciezka::{tekst_sciezki, zlacz};
+use jarvo_fundament::sciezka::zlacz;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::system;

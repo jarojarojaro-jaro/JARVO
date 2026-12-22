@@ -12,7 +12,6 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_mobile_lib as ml;
 use jarvo_narzedzia::profiles_ze_strony as rdzen;
 use serde_json::Value;

@@ -5,7 +5,7 @@
 //! i zwraca jego kod wyjścia; `prog` to `krs.py`.
 
 use crate::przetargi::{ISO_8859_2, WIN_1250, WIN_1252, normalizuj_kodowanie, piszesz_stderr, piszesz_stdout, wypisz_blad};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -14,7 +14,6 @@ use serde_json::Value;
 use jarvo_fundament::Blad;
 use jarvo_fundament::Rodzaj;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_krs as rdzen;
 use jarvo_narzedzia::profiles_krs::Lowca;

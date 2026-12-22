@@ -9,7 +9,7 @@
 
 use crate::sources::{wypisz_stderr, wypisz_stdout};
 use crate::zgodnosc::{ZAWSZE_BLOKUJ};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 

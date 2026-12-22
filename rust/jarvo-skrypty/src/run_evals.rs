@@ -7,7 +7,7 @@ use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypi
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -18,7 +18,7 @@ use serde_json::{Map, Number, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_build::fleet;
-use jarvo_build::util::{BladBudowy, Env, rowne_py};
+use jarvo_build::util::{BladBudowy, rowne_py};
 use jarvo_fundament::Blad;
 use jarvo_fundament::blad::Rodzaj;
 use jarvo_fundament::json::{

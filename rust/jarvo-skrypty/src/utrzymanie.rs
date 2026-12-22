@@ -4,7 +4,7 @@
 //! (mobile_lib, wydanie, aplikacja, audyt_mobilny) i wypisanie wyniku jak w oryginale.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};

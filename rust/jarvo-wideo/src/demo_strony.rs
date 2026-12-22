@@ -17,7 +17,7 @@ use jarvo_fundament::system;
 use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 
 use crate::bledy::{BladSkryptu, traceback, wypisz_blad};
-use crate::edytor::{self, tekst_sciezki, zaokraglij, zaokraglij_do_int};
+use crate::edytor::{tekst_sciezki, zaokraglij, zaokraglij_do_int};
 use crate::html_wideo::{urljoin_py, urlsplit_py};
 use crate::narzedzia;
 use crate::przegladarka::{OpcjeStrony, Przegladarka, blad_przegladarki};

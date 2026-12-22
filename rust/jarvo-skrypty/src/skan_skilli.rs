@@ -8,16 +8,13 @@ use crate::poczekalnia::{wypisz_blad};
 use crate::zgodnosc::{akcja_flaga};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_build::skan::{self, Ustalenie};
 use jarvo_build::util::{BladBudowy, Env, as_posix};
-use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::sciezka::{nazwa_path, wzgledna, zlacz};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
 use serde_json::{Map, Value, json};
 

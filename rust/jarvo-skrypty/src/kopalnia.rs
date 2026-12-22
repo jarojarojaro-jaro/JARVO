@@ -5,7 +5,7 @@
 
 use crate::ios_ci::{wypisz};
 use std::collections::HashSet;
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 

@@ -5,7 +5,7 @@
 //! i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
 use crate::zrodlo::{pisz_strumien};
-use std::io::{self, Write};
+use std::io::{self};
 
 use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;

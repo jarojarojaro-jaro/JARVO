@@ -5,11 +5,9 @@
 
 use crate::swiezosc::{wypisz_blad};
 use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 use serde_json::Value;
 
 use jarvo_fundament::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_raport_strona as rdzen;
 

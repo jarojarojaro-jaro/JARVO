@@ -8,13 +8,11 @@ use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::profile_model::{nazwa_wyjatku};
 use std::collections::HashSet;
 use std::ffi::OsStr;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use jarvo_install_fleet::envfile;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
 
 fn wypisz_traceback(blad: &Blad) -> i32 {

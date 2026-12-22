@@ -7,7 +7,7 @@ use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::install_fleet::{zrealizuj};
 use std::collections::{BTreeSet, HashSet};
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
@@ -19,7 +19,6 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::system;
 use jarvo_fundament::Blad;
 
 const OPIS: &str = r##"Kroje do napisów i typografii (OFL, lokalnie): pobranie, CSS i sprawdzenie zgodności.

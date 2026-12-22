@@ -8,7 +8,6 @@ use crate::skan_skilli::{env_procesu};
 use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
@@ -19,7 +18,7 @@ use jarvo_fundament::wzor_py::wzor_py;
 use serde_json::Value;
 
 use jarvo_build::fleet;
-use jarvo_build::util::{BladBudowy, Env, as_posix};
+use jarvo_build::util::{BladBudowy, as_posix};
 use jarvo_fundament::Blad;
 use jarvo_fundament::Rodzaj;
 use jarvo_fundament::json::{tekst_pythona, typ_pythona};

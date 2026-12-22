@@ -4,7 +4,6 @@
 //! `jarvo_argumenty::parsuj_skrypt`. Moduł wypisuje teksty i zwraca kod wyjścia jak oryginał.
 
 use crate::zgodnosc::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_narzedzia::profiles_planer as rdzen;

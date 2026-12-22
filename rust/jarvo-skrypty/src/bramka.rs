@@ -4,9 +4,8 @@
 //! serwera SPA `jarvo_narzedzia::profiles_aplikacja::SerwerSpa`. Tutaj tylko wypisanie tych samych tekstów na stdout
 //! i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
-use crate::install_fleet::{zrealizuj};
 use crate::ios_ci::{katalog_skryptow, wypisz, wypisz_linie};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;

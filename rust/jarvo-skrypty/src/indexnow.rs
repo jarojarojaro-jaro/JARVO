@@ -2,10 +2,8 @@
 //! (`jarvo_narzedzia::profiles_indexnow`).
 
 use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 
 use jarvo_fundament::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_indexnow as rdzen;
 
 /// Uruchamia `indexnow.py` z argumentami bez nazwy programu; zwraca kod wyjścia.

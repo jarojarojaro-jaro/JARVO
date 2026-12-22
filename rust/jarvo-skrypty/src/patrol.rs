@@ -2,7 +2,7 @@
 //! (`jarvo_narzedzia::profiles_patrol`).
 
 use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_fundament::blad::Blad;

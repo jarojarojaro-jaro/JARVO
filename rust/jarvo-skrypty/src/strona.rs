@@ -6,7 +6,7 @@
 //! `sys.exit(main())` w Pythonie.
 
 use crate::zrodlo::{BladHttp, pisz_strumien, wypisz_traceback};
-use std::io::{self, Write};
+use std::io::{self};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;

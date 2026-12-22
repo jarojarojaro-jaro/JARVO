@@ -6,13 +6,12 @@
 
 use crate::swiezosc::{wypisz_blad};
 use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
 use jarvo_fundament::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_fleet_report as raport;
 use jarvo_narzedzia::profiles_lekcje;

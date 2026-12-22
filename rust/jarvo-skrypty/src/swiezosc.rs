@@ -4,7 +4,7 @@
 //! tych samych tekstów na stdout i stderr oraz kod wyjścia jak `sys.exit(main())` w Pythonie.
 
 use crate::transkrybuj::{wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_fundament::Blad;

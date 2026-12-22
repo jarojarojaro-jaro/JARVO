@@ -7,7 +7,7 @@
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::cmp::Ordering;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;

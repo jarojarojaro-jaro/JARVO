@@ -4,7 +4,7 @@
 //! zwróciło `profiles_briefy::main`: stdout, stderr i kod wyjścia. Bez nazwy programu w `argv`.
 
 use crate::ios_ci::{wypisz};
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_fundament::blad::Blad;

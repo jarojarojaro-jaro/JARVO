@@ -4,9 +4,9 @@
 
 use crate::maska::{
     Api, FnOrtGetApiBase, ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT, ORT_API_VERSION, ORT_DEVICE_ALLOCATOR,
-    ORT_LOGGING_LEVEL_ERROR, ORT_LOGGING_LEVEL_WARNING, ORT_MEM_TYPE_DEFAULT, OrtAllocator, OrtApi, OrtApiBase,
-    OrtChar, OrtEnv, OrtMemoryInfo, OrtRunOptions, OrtSession, OrtSessionOptions, OrtStatus, OrtTensorTypeAndShapeInfo,
-    OrtValue, dodaj_venvy_z_narzedzia, powod_http, typ_os, venv_z_pythona,
+    ORT_LOGGING_LEVEL_ERROR, ORT_LOGGING_LEVEL_WARNING, ORT_MEM_TYPE_DEFAULT, OrtAllocator, OrtChar, OrtEnv,
+    OrtMemoryInfo, OrtSession, OrtSessionOptions, OrtStatus, OrtTensorTypeAndShapeInfo, OrtValue,
+    dodaj_venvy_z_narzedzia, powod_http, typ_os, venv_z_pythona,
 };
 use jarvo_fundament::wspolne::{Tensor, katalog_bazowego_pythona, katalogi_site_packages, znajdz_biblioteki_w};
 pub(crate) use jarvo_fundament::wspolne::{katalog_modeli, rozmiar};
@@ -22,8 +22,7 @@ use std::time::Duration;
 use jarvo_fundament::json::wczytaj_json;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::siec::{BladHttp, Klient};
-use jarvo_fundament::{przenosne, sciezki, system};
-use serde_json::Value;
+use jarvo_fundament::{przenosne, sciezki};
 use sha2::{Digest, Sha256};
 
 use super::super::py::round_f64;

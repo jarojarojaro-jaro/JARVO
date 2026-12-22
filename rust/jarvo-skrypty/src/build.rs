@@ -4,14 +4,10 @@
 //! `jarvo_build::wykonaj`. Moduł wypisuje identyczny stdout, stderr i kod wyjścia jak `scripts/build.py`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
-use crate::install_fleet::{env_procesu, katalog_repo, wypisz_traceback, zrealizuj};
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use crate::install_fleet::{env_procesu, katalog_repo, wypisz_traceback};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_fundament::system;
 use serde_json::{Value, json};
 
 const OPIS_CLI: &str = r#"Buduje gotowe dystrybucje profili Hermesa z tego repo.

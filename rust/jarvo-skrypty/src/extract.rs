@@ -4,7 +4,6 @@
 //! `sources.rs`; ten moduł odtwarza argparse, wynik JSON/czytelny i kody wyjścia oryginału.
 
 use crate::sources::{TIERS, TYPY, akcja_opcji, akcja_pomocy, wypisz_blad, wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -13,7 +12,6 @@ use serde_json::{Map, Value, json};
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezka::rodzic_pathlib;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_strona::html_unescape;
 use jarvo_fundament::system;
 use jarvo_fundament::{Blad, Rodzaj};

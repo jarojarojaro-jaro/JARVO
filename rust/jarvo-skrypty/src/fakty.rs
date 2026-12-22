@@ -2,10 +2,7 @@
 //! (`jarvo_narzedzia::profiles_fakty`).
 
 use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 
-use jarvo_fundament::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_fakty as rdzen;
 
 /// Uruchamia `fakty.py` z argumentami bez nazwy programu; zwraca kod wyjścia.

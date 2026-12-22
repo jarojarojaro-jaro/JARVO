@@ -9,7 +9,6 @@ use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser};
 use crate::zgodnosc::{akcja_flaga, wypisz_stderr, wypisz_stdout};
 use std::collections::{BTreeSet, HashSet};
 use std::ffi::OsStr;
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 

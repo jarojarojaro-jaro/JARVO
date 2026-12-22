@@ -2,7 +2,7 @@
 //! ujęć, nauka looku) w Ruście: klatki czyta ffmpeg (`rgb48le`), reszta liczy się natywnie, bez Pythona.
 
 pub(crate) use crate::pomiar::ostatnie_znaki;
-pub(crate) use jarvo_fundament::wspolne::{Klatka, Skora, mean_f32, pairwise_sum_f32};
+pub(crate) use jarvo_fundament::wspolne::{Klatka, Skora, mean_f32};
 use jarvo_fundament::wspolne::{
     Lepiej, lab_ab, median_sorted, neutralne_mask, odleglosc, percentile_sorted, py_slice, sorted_f32, trojka_z_map,
 };
@@ -269,8 +269,6 @@ pub(crate) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze
 fn y_of(r: f32, g: f32, b: f32) -> f32 {
     r * 0.2126f32 + g * 0.7152f32 + b * 0.0722f32
 }
-
-const PW_BLOCKSIZE: usize = 128;
 
 fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
     if twarze.is_empty() {

@@ -10,7 +10,6 @@ use serde_json::{Map, Number, Value};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::Blad;
-use jarvo_fundament::blad::Rodzaj;
 use jarvo_fundament::json as fjson;
 use jarvo_fundament::przenosne::{Kodowanie, czytaj_tekst};
 use jarvo_fundament::system;

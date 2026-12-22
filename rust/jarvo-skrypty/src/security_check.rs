@@ -7,7 +7,7 @@ use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, wypisz_stderr, wypisz_stdou
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};

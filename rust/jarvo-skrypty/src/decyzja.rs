@@ -9,7 +9,6 @@ use crate::evals_wyniki::{akcja_pomocy, akcja_pozycyjna, podparser};
 use crate::zgodnosc::{akcja_flaga, lista_tekstow, wypisz_stderr, wypisz_stdout};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
-use std::io::{self, Write};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_build::yaml;

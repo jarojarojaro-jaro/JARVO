@@ -6,7 +6,7 @@
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
 use std::ffi::OsStr;
-use std::io::{self, Write};
+use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};

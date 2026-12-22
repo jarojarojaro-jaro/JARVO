@@ -12,7 +12,7 @@ use crate::transkrybuj::{TempDir, bez_zer, wypisz_stderr, wypisz_stdout};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;

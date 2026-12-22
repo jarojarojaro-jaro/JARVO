@@ -2,10 +2,9 @@
 //! (`jarvo_narzedzia::profiles_seo_check`).
 
 use crate::sources::{wypisz_blad, wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
+use std::io::{self};
 
 use jarvo_fundament::Blad;
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_seo_check as rdzen;
 
 /// Uruchamia `seo_check.py` z argumentami bez nazwy programu; zwraca kod wyjścia.

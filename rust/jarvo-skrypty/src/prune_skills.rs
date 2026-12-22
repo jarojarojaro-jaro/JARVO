@@ -6,10 +6,8 @@
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use crate::odcisk::{nazwa_wyjatku};
-use std::io::{self, Write};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::scripts_prune_skills as rdzen;
 
 fn wypisz_traceback(blad: &Blad) -> i32 {

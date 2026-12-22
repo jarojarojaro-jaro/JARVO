@@ -7,7 +7,7 @@ use crate::evals_wyniki::{akcja_flaga, akcja_opcji, akcja_pomocy, env_fleet, pod
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -20,7 +20,7 @@ use serde_json::{Map, Number, Value, json};
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_build::fleet;
 use jarvo_build::skan;
-use jarvo_build::util::{BladBudowy, Env};
+use jarvo_build::util::BladBudowy;
 use jarvo_fundament::Blad;
 use jarvo_fundament::blad::Rodzaj;
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};

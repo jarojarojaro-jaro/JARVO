@@ -5,13 +5,11 @@
 
 pub(crate) use jarvo_fundament::wspolne::{zrealizuj};
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr, wypisz_stdout};
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_fundament::system;
 use serde_json::{Value, json};
 
 fn akcja_opcji(

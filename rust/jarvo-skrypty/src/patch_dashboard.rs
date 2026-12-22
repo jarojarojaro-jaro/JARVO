@@ -5,14 +5,11 @@
 //! `branding/patch_dashboard.py`.
 
 use crate::evals_wyniki::{akcja_pomocy, wypisz_stderr};
-use crate::install_fleet::{katalog_repo, wypisz_traceback, zrealizuj};
-use std::io::{self, Write};
+use crate::install_fleet::{katalog_repo, wypisz_traceback};
 use std::path::{Path, PathBuf};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_fundament::system;
 use serde_json::{Value, json};
 
 fn schemat_argumentow() -> Value {

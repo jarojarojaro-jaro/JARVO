@@ -4,7 +4,7 @@
 //! Logika jest w `jarvo_install_fleet::operacje::enable_plugin`. Ten moduł wypisuje te same teksty na stdout
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `enable_plugin.py`.
 
-use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
+use crate::evals_wyniki::wypisz_stderr;
 use crate::profile_model::{nazwa_wyjatku, wypisz_linie};
 use std::ffi::OsStr;
 use std::io::{self, Write};
@@ -12,7 +12,6 @@ use std::path::{Path, PathBuf};
 
 use jarvo_install_fleet::operacje;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::system;
 
 fn wypisz_traceback(blad: &Blad) -> i32 {

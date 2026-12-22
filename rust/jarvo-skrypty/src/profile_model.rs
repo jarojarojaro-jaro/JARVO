@@ -4,7 +4,7 @@
 //! i stderr oraz zwraca kod wyjścia jak oryginalny skrypt; `prog` to `profile_model.py`.
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
-use crate::install_fleet::{katalog_repo, zrealizuj};
+use crate::install_fleet::katalog_repo;
 use std::ffi::OsStr;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
