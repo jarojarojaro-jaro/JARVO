@@ -1675,7 +1675,12 @@ mod testy {
         let brak = stan.join("nie-ma").join("bledy-licznik.json");
         assert_eq!(policz(&mut srodowisko2, &stan, &brak, "bledy/a").unwrap(), Some(0));
         assert_eq!(srodowisko2.logi.len(), 1);
-        assert!(srodowisko2.logi[0].contains("No such file or directory"));
+        let tmp_test = stan.join("tmp-test");
+        fs::write(&tmp_test, "x").unwrap();
+        let blad_os = fs::rename(&tmp_test, &brak).unwrap_err();
+        let _ = fs::remove_file(&tmp_test);
+        let opis_os = system::opis_bledu(blad_os.raw_os_error().unwrap_or(0));
+        assert!(srodowisko2.logi[0].contains(&opis_os));
         let mut srodowisko3 = SrodowiskoTest::nowy(json!({}));
         srodowisko3.zamien = Box::new(|_tmp: &Path, _plik: &Path| {
             Err(BladPolicz::Inny(Blad::komunikat(Rodzaj::ZlaWartosc, "inny blad")))

@@ -1683,6 +1683,7 @@ struct StanSejfu {
     pliki: HashMap<String, (Sygnatura, Vec<(String, String)>)>,
     odcisk: Option<Vec<(String, String)>>,
     teksty: Vec<(String, String, bool)>,
+    wzorce_tekstow: Vec<Regex>,
     b64: Vec<(String, String)>,
 }
 
@@ -1953,6 +1954,11 @@ impl Sejf {
         wynik_teksty.sort_by_cached_key(|(x, _, _)| Reverse(x.chars().count()));
         b64.sort_by_cached_key(|(x, _)| Reverse(x.chars().count()));
         stan.teksty = wynik_teksty;
+        stan.wzorce_tekstow = stan
+            .teksty
+            .iter()
+            .map(|(igla, _, _)| Regex::new(&regex::escape(igla)).expect("wzór wartości klucza"))
+            .collect();
         stan.b64 = b64;
         stan.odcisk = Some(nowy_odcisk);
         maskowane_wyczysc();
@@ -2019,12 +2025,13 @@ fn ostrzez(tresc: &str) {
 pub fn maskuj_wartosci(tekst: &str, sejf: &Sejf, json_tekst: bool) -> String {
     let stan = zablokuj(&sejf.stan);
     let mut wynik = tekst.to_owned();
-    for (igla, zam, json_ok) in &stan.teksty {
+    for (i, (_, zam, json_ok)) in stan.teksty.iter().enumerate() {
         if json_tekst && !*json_ok {
             continue;
         }
-        if wynik.contains(igla.as_str()) {
-            wynik = wynik.replace(igla.as_str(), zam.as_str());
+        let wzor = &stan.wzorce_tekstow[i];
+        if wzor.is_match(&wynik) {
+            wynik = wzor.replace_all(&wynik, regex::NoExpand(zam.as_str())).into_owned();
         }
     }
     if !stan.b64.is_empty() {

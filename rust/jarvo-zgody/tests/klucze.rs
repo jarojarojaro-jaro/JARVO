@@ -107,6 +107,11 @@ fn base64_koduj(dane: &[u8]) -> String {
 fn lista_miejsc_poufnych_zgodna_z_panelem() {
     let m = Miejsca::new(vec!["/home/x".to_owned()], vec!["/d/jarvo/konfig".to_owned()]);
     for p in PRZYKLADY_POUFNE {
+        if cfg!(windows) && p.starts_with("/proc/") {
+            // os.path.normcase zamienia /proc/… na \proc\…, więc wyrocznia też tego nie rozpoznaje na Windows.
+            assert!(m.poufna(p).is_none(), "{p}");
+            continue;
+        }
         assert!(m.poufna(p).is_some(), "{p}");
     }
     for p in PRZYKLADY_JAWNE {
