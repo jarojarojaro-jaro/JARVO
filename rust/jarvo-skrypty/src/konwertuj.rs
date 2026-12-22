@@ -3,6 +3,7 @@
 //! Logika formatów, tras, silników, metadanych i pakietów Office/ODF jest w modułach pod `konwertuj/`;
 //! tutaj argparse (przez `jarvo_argumenty::parsuj_skrypt`), wyjście JSON i kody wyjścia oryginału.
 
+mod biblioteki;
 mod dokumenty;
 mod ffmpeg;
 mod formaty;
@@ -16,14 +17,13 @@ mod zip;
 use crate::evals_wyniki::{akcja_pomocy};
 use crate::run_evals::{akcja_opcji};
 use std::fs;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use serde_json::{Map, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
-use jarvo_fundament::json::{dumps, prawdziwa};
+use jarvo_fundament::json::dumps;
 
 use formaty::{
     baza_kroku, cel_sciezka, format_info, format_znany, norm, parse_rozmiar, rdzen, rozmiar_plikow,
@@ -52,11 +52,9 @@ i SVG → PNG, bez sieci), LibreOffice (Excel, PowerPoint, stare .doc/.xls/.ppt:
 LibreOffice zainstalowany na tym komputerze).
 Trasa: najtańsza przez najwyżej 3 kroki (np. DOCX → HTML → PDF, XLSX → PDF → PNG).
 Natywnie (docs/NATYWNIE.md E04, E07, E09): programy z instalacji Jarva pełną ścieżką z PATH procesów Jarva (pandoc,
-qpdf, exiftool, ffmpeg; Chromium z CHROME_PATH), na Windows bez okna konsoli. Venv narzędzi floty ma Pillow,
-pillow-heif, pypdfium2 i pikepdf; w Pythonie bez Pillow (np. starszy venv) skrypt sam przechodzi do Pythona Hermesa
-z instalacji, a gdzie brak pypdfium2 albo pikepdf (Konwerter panelu w Pythonie Hermesa), strony PDF renderuje Python
-venvu OCR (JARVO_OCR_PYTHON), a mniejszy PDF robi Python venvu narzędzi
-(JARVO_TOOLS_PYTHON), ten sam skrypt z zadaniem JSON na wejściu. Domyślne ścieżki obrazu tylko na Linuksie i macOS.
+qpdf, exiftool, ffmpeg; Chromium z CHROME_PATH), na Windows bez okna konsoli. Zdjęcia przelicza Pillow z pillow-heif
+z venvu narzędzi (JARVO_TOOLS_PYTHON), a bez niego z Pythona Hermesa; mniejszy PDF pikepdf z venvu narzędzi; strony PDF
+PDFium z venvu OCR (JARVO_OCR_PYTHON).
 Wynik obok pliku (albo -o / --katalog); istniejącego pliku nie nadpisuje: nazwa-2.ext.
 --rozmiar: 1080 = dłuższy bok najwyżej 1080 px, 720p = krótszy bok 720, 50% = połowa, 1920x1080 = zmieść w polu;
 nigdy nie powiększa. --jakosc: zdjęcia (domyślnie 85), film (domyślnie 75), audio (kb/s ≈ 3,2 × jakość),
@@ -70,8 +68,6 @@ ODP (właściwości dokumentu: autor, firma, program, szablon, daty, historia zm
 Komentarze i śledzone zmiany z nazwiskami to treść: skrypt je wskazuje (`uwagi`), ale nie usuwa.
 Wynik: JSON {pliki, trasa, rozmiar_przed, rozmiar_po, sek}; kod 1 = błąd z opisem po polsku.
 "#;
-
-const POMOCNICY: &[&str] = &["--pdfium-zadanie", "--pikepdf-zadanie"];
 
 fn akcja_flaga(flagi: &[&str], dest: &str, pomoc: &str) -> Value {
     json!({
@@ -235,42 +231,6 @@ fn niepusty(s: &Option<String>) -> bool {
 
 fn dump(v: &Value) {
     wypisz_stdout(&format!("{}\n", dumps(v, false, false, Some(1))));
-}
-
-fn main_zadanie(flaga: &str) -> i32 {
-    let mut tekst = String::new();
-    let _ = std::io::stdin().read_to_string(&mut tekst);
-    let silnik = if flaga == "--pdfium-zadanie" {
-        "PDFium"
-    } else {
-        "pikepdf"
-    };
-    let wynik = match serde_json::from_str::<Value>(&tekst) {
-        Ok(z) => {
-            if flaga == "--pdfium-zadanie" {
-                pdf::wykonaj_pdfium(&z)
-            } else {
-                pdf::wykonaj_pikepdf(&z)
-            }
-        }
-        Err(e) => {
-            let mut m = Map::new();
-            m.insert(
-                "blad".to_owned(),
-                Value::String(format!("{silnik}: JSONDecodeError: {e}")),
-            );
-            Value::Object(m)
-        }
-    };
-    wypisz_stdout(&format!("{}\n", dumps(&wynik, false, false, None)));
-    if wynik
-        .get("blad")
-        .is_some_and(prawdziwa)
-    {
-        1
-    } else {
-        0
-    }
 }
 
 fn pliki_z_pola(pola: &Map<String, Value>) -> Vec<String> {
@@ -698,11 +658,6 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
 
 /// Uruchamia `jarvo skrypt konwertuj` z argumentami bez nazwy programu. Zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
-    if let Some(pierwszy) = argv.first()
-        && POMOCNICY.contains(&pierwszy.as_str())
-    {
-        return main_zadanie(pierwszy);
-    }
     match glowny(argv) {
         Ok(kod) => kod,
         Err(e) => {

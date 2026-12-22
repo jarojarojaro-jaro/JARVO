@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use super::biblioteki;
 use super::dokumenty;
 use super::ffmpeg;
 use super::formaty::{
@@ -33,10 +34,10 @@ const TYLKO_PIERWSZY: &[(&str, &str)] = &[("pdf", "txt")];
 
 pub fn dostepny(nazwa: &str) -> bool {
     match nazwa {
-        "pillow" => ffmpeg::pillow_dostepny(),
+        "pillow" => biblioteki::pillow_dostepny(),
         "ffmpeg" => ffmpeg::ffmpeg_dostepny(),
         "pdfium" => pdf::pdfium_dostepny(),
-        "pikepdf" => pdf::pikepdf_dostepny(),
+        "pikepdf" => biblioteki::pikepdf_dostepny(),
         "ghostscript" => pdf::gs_dostepny(),
         "qpdf" => pdf::qpdf_dostepny(),
         "pandoc" => dokumenty::pandoc_dostepny(),
@@ -48,10 +49,10 @@ pub fn dostepny(nazwa: &str) -> bool {
 
 fn krawedzie(nazwa: &str) -> Vec<(String, String, f64)> {
     match nazwa {
-        "pillow" => ffmpeg::pillow_krawedzie(),
+        "pillow" => biblioteki::pillow_krawedzie(),
         "ffmpeg" => ffmpeg::ffmpeg_krawedzie(),
         "pdfium" => pdf::pdfium_krawedzie(),
-        "pikepdf" => pdf::pikepdf_krawedzie(),
+        "pikepdf" => biblioteki::pikepdf_krawedzie(),
         "ghostscript" => pdf::gs_krawedzie(),
         "qpdf" => pdf::qpdf_krawedzie(),
         "pandoc" => dokumenty::pandoc_krawedzie(),
@@ -324,10 +325,10 @@ pub fn zamien(
     tmp: &Path,
 ) -> Result<Vec<PathBuf>, Blad> {
     match sil {
-        "pillow" => ffmpeg::pillow_zamien(src, dst, z, na, opt, tmp),
+        "pillow" => biblioteki::pillow_zamien(src, dst, na, opt),
         "ffmpeg" => ffmpeg::ffmpeg_zamien(src, dst, z, na, opt, tmp),
         "pdfium" => pdf::pdfium_zamien(src, dst, z, na, opt, tmp),
-        "pikepdf" => pdf::pikepdf_zamien(src, dst, z, na, opt, tmp),
+        "pikepdf" => biblioteki::pikepdf_zamien(src, dst, opt),
         "ghostscript" => pdf::gs_zamien(src, dst, z, na, opt, tmp),
         "qpdf" => pdf::qpdf_zamien(src, dst, z, na, opt, tmp),
         "pandoc" => dokumenty::pandoc_zamien(src, dst, z, na, opt, tmp),
@@ -338,13 +339,13 @@ pub fn zamien(
 }
 
 pub fn pillow_otwiera(fmt: &str) -> bool {
-    ffmpeg::pillow_otwiera(fmt)
+    biblioteki::pillow_otwiera(fmt)
 }
 
 pub fn silnik_pillow_dostepny() -> bool {
-    ffmpeg::pillow_dostepny()
+    biblioteki::pillow_dostepny()
 }
 
 pub fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Blad> {
-    ffmpeg::pil_obrazy_do_pdf(srcs, dst, opt)
+    biblioteki::obrazy_do_pdf(srcs, dst, opt)
 }
