@@ -1319,7 +1319,7 @@ fn pobierz_plik(rest: &str) -> Result<Vec<u8>, BladSkryptu> {
         }
         procent_odkoduj(path)
     };
-    let p = PathBuf::from(&sciezka);
+    let p = PathBuf::from(sciezka);
     let meta = match fs::metadata(&p) {
         Ok(m) => m,
         Err(e) => {
