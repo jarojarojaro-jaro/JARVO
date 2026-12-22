@@ -103,6 +103,14 @@ def pliki(home):
     return {str(p.relative_to(home)): (p.lstat().st_mode, dane(p)) for p in home.rglob('*')}
 
 
+def roznica(a, b):
+    if isinstance(a, bytes) and isinstance(b, bytes):
+        i = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+        start = max(i - 55, 0)
+        return f'bajt {i}, rozmiary {len(a)}, {len(b)}: {a[start:i+95]!r} / {b[start:i+95]!r}'
+    return f'{str(a)[:500]} / {str(b)[:500]}'
+
+
 def odpowiedz(r):
     return r.status_code, sorted((k.lower(), v) for k, v in r.headers.raw), r.content
 
@@ -344,8 +352,9 @@ def proba(archiwum, panel, zegar, katalog):
             (katalog / 'drugi').rename(home)
     roznice = 0
     for n, ((req, a), (req_b, b)) in enumerate(zip(wzor, wyniki, strict=True)):
-        if req:
-            assert (req.method, req.url, req.headers, req.content) == (req_b.method, req_b.url, req_b.headers, req_b.content)
+        if req and (req.method, req.url, req.headers, req.content) != (req_b.method, req_b.url, req_b.headers, req_b.content):
+            print(n, 'różne żądania', req.method, req.url.path, req_b.method, req_b.url.path)
+            roznice += 1
         if a != b:
             roznice += 1
             if roznice <= 15:
@@ -358,7 +367,7 @@ def proba(archiwum, panel, zegar, katalog):
                                       x.filename == y.filename, 'długości:', x.compress_size, y.compress_size)
                 for pole, stare, nowe in zip(('status', 'nagłówki', 'ciało') if req else ('kod', 'stdout', 'stderr'), a, b):
                     if stare != nowe:
-                        print(pole, str(stare)[:500], str(nowe)[:500])
+                        print(pole, roznica(stare, nowe))
     if 'PROGRAM_FOLDERU' in env:
         plik = home / 'jarvo/workspaces/raport Łódź/wynik.txt'
         if os.name == 'nt':
@@ -369,6 +378,10 @@ def proba(archiwum, panel, zegar, katalog):
     drugi = pliki(home)
     zmiany = [p for p in dysk.keys() | drugi.keys() if dysk.get(p) != drugi.get(p)]
     for p in zmiany:
+        if p in dysk and p in drugi and not p.endswith('.db'):
+            print(p, 'tryby', oct(dysk[p][0]), oct(drugi[p][0]))
+            if Path(p).suffix in {'.fcpxml', '.otio', '.srt', '.vtt'} and not (home / p).is_symlink():
+                print(roznica((katalog / 'pierwszy' / p).read_bytes(), (home / p).read_bytes()))
         if p == 'jarvo/workspaces/montaż/klip.otio' and p in dysk and p in drugi:
             from difflib import unified_diff
             a = (katalog / 'pierwszy' / p).read_text().splitlines()

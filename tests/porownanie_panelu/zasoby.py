@@ -111,7 +111,7 @@ printf '%s\\n' "$@" > "$HERMES_HOME/folder.argv"
     (raport / 'poza.txt').symlink_to(plugin / 'fleet.json')
     (raport / 'podgląd #1.html').write_text('<html><body><script>window.__seek=()=>0</script></body></html>')
     (home / 'jarvo/state/preview-links.json').write_text(json.dumps({
-        'abcdefgh0123456789ABCDEF': {'root': str(raport), 'exp': 1796856400.0}}))
+        'abcdefgh0123456789ABCDEF': {'root': raport.as_posix(), 'exp': 1796856400.0}}))
     zasoby = plugin / 'dist/zasoby'
     zasoby.mkdir(parents=True)
     js = zasoby / 'app-123456abcdef.js'
