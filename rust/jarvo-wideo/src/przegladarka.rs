@@ -35,7 +35,7 @@ const DRIVER_JS: &str = r##"
 const readline = require('readline');
 const fs = require('fs');
 let chromium;
-try { ({ chromium } = require('playwright')); } catch (e) { console.error(String(e && e.stack ? e.stack : e)); process.exit(1); }
+try { ({ chromium } = require(require('fs').existsSync(process.env.NODE_PATH + '/playwright') ? 'playwright' : 'playwright-core')); } catch (e) { console.error(String(e && e.stack ? e.stack : e)); process.exit(1); }
 const errText = (e) => {
   let s = (e && e.message) ? e.message : String(e);
   s = s.replace(/^page\.waitForFunction:/, 'Page.wait_for_function:')
@@ -314,9 +314,9 @@ pub(crate) struct Przegladarka {
 }
 
 impl Przegladarka {
-    /// Uruchamia Chrome headless przez Playwright z Node (wspólny `narzedzia::NODE/node_modules`).
+    /// Uruchamia Chrome headless przez Playwright z Node (`narzedzia::node_z_playwrightem`).
     pub(crate) fn start() -> Result<Self, BladSkryptu> {
-        let exe = projekt::ensure_playwright_komunikat("brak playwright w Pythonie")?;
+        let exe = projekt::ensure_playwright_komunikat("brak Playwrighta")?;
         let env_krojow = wl::env_krojow(None)?;
         let env_map = wl::env_przegladarki(Some(&env_krojow))?;
         let mut env_val = Map::new();
@@ -324,7 +324,7 @@ impl Przegladarka {
             env_val.insert(k, Value::String(v));
         }
         let node = narzedzia::node_program();
-        let node_modules = narzedzia::NODE.join("node_modules");
+        let node_modules = narzedzia::node_z_playwrightem().unwrap_or_default();
         let mut dziecko = Command::new(node.as_str())
             .arg("-e")
             .arg(DRIVER_JS)

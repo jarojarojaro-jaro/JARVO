@@ -41,7 +41,7 @@ static DATA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DATA_WZOR).unwrap());
 pub const OPIS_CLI: &str = r#"Księga lekcji floty bez modelu (0 tokenów): co jest gotowe do propozycji, co wypada i czy wdrożona zmiana
 pomogła (docs/RSI.md §R1, skill `fleet-improvement`).
 
-    python3 lekcje.py [--plik <knowledge>/fleet/lekcje.md] [--evals <jarvo>/evals/historia.jsonl] [--json]
+    jarvo skrypt lekcje [--plik <knowledge>/fleet/lekcje.md] [--evals <jarvo>/evals/historia.jsonl] [--json]
 
 Format wpisu (jedna linia, pola po „ · ”):
     - [jarvo-web] <reguła> · potwierdzenia: 3 · karty: t_1, t_2, t_3 · od: 2026-10-01 · ostatnio: 2026-10-12

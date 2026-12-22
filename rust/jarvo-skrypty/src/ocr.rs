@@ -708,6 +708,43 @@ fn oblicz_model_stan() -> ModelStan {
     wynik
 }
 
+/// Python i styk bibliotek PDF z instalacji Jarva (venv OCR).
+fn styk() -> Option<(PathBuf, PathBuf)> {
+    let python = std::env::var_os("JARVO_OCR_PYTHON")
+        .filter(|v| !v.is_empty())
+        .map(|v| system::pathlib(v.as_os_str()))
+        .filter(|p| wykonywalny(p))?;
+    Some((python, znajdz_helper()?))
+}
+
+pub(crate) fn styk_pdf_gotowy() -> bool {
+    styk().is_some()
+}
+
+/// Polecenie `pdf` styku (PDFium): `argumenty` to pary `--opcja wartość`.
+pub(crate) fn styk_pdf(argumenty: &[&str]) -> Result<Value, String> {
+    let (python, helper) = styk().ok_or_else(|| {
+        "brak czytnika PDF (venv OCR z instalacji Jarva); lekka instalacja Jarva: doinstaluj `jarvo dodatki ocr`".to_owned()
+    })?;
+    let mut cmd = vec![
+        tekst_sciezki(&python),
+        "-I".to_owned(),
+        "-X".to_owned(),
+        "utf8".to_owned(),
+        tekst_sciezki(&helper),
+        "pdf".to_owned(),
+    ];
+    cmd.extend(argumenty.iter().map(|a| (*a).to_owned()));
+    let r = uruchom_program(&cmd, 600.0, None, false)?;
+    let tekst = String::from_utf8_lossy(&r.stdout);
+    let v: Value = serde_json::from_str(tekst.trim())
+        .map_err(|_| format!("czytnik PDF: {}", String::from_utf8_lossy(&r.stderr).trim()))?;
+    match v.get("blad").and_then(Value::as_str) {
+        Some(blad) => Err(blad.to_owned()),
+        None => Ok(v),
+    }
+}
+
 fn python_rodzica() -> Option<String> {
     #[cfg(target_os = "linux")]
     {

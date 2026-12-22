@@ -259,7 +259,7 @@ fn odcinki(js: &str) -> Vec<Value> {
 fn silnik() -> Result<PathBuf, BladSkryptu> {
     if !nz::huashu_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnika huashu-art-motion: python3 $HERMES_HOME/scripts/narzedzia.py instaluj huashu".to_owned(),
+            "✗ brak silnika huashu-art-motion: jarvo skrypt narzedzia instaluj huashu".to_owned(),
         ));
     }
     Ok(nz::HUASHU.join("scripts").join("engine"))
@@ -862,10 +862,10 @@ fn cmd_nowy(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         "dalej".to_owned(),
         Value::Array(vec![
             Value::String(format!(
-                "python3 $HERMES_HOME/scripts/html_wideo.py klatki {kat_posix}/index.html --preset jarvo --czasy 0.5,1.5 --arkusz out/wideo/klatki-{kat_nazwa}.jpg"
+                "jarvo skrypt html_wideo klatki {kat_posix}/index.html --preset jarvo --czasy 0.5,1.5 --arkusz out/wideo/klatki-{kat_nazwa}.jpg"
             )),
             Value::String(format!(
-                "python3 $HERMES_HOME/scripts/html_wideo.py wideo {kat_posix}/index.html --preset jarvo --dlugosc {} -o out/wideo/{kat_nazwa}.mp4",
+                "jarvo skrypt html_wideo wideo {kat_posix}/index.html --preset jarvo --dlugosc {} -o out/wideo/{kat_nazwa}.mp4",
                 py_g(dlugosc)
             )),
         ]),

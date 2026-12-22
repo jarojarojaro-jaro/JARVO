@@ -28,8 +28,8 @@ use jarvo_fundament::system;
 
 const OPIS: &str = r#"Manifest narzędzi instalacji natywnej (docs/NATYWNIE.md, L03): vendor/natywne.yaml → vendor/natywne.lock.json.
 
-    python scripts/natywne.py sprawdz      # kompletność wpisów (url https, sha256, rozmiar, format, źródło w spisie)
-    python scripts/natywne.py generuj      # zapis vendor/natywne.lock.json (czyta go instalator bez YAML)
+    jarvo skrypt natywne sprawdz      # kompletność wpisów (url https, sha256, rozmiar, format, źródło w spisie)
+    jarvo skrypt natywne generuj      # zapis vendor/natywne.lock.json (czyta go instalator bez YAML)
 
 Lock trzyma też sumę każdego locka venvu (sekcja `venvy`), więc zmiana manifestu albo locka venvu bez nowego
 natywne.lock.json nie przejdzie `sprawdz` ani testu tests/test_natywne.py. Sekcja `lekka` (rdzeń i dodatki lekkiej
@@ -159,7 +159,6 @@ fn korzen_repo() -> PathBuf {
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
             || p.join("vendor").join("natywne.yaml").is_file()
-            || p.join("scripts").join("natywne.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {
@@ -1335,7 +1334,7 @@ fn glowny(argv: &[String]) -> Wynik<i32> {
             if aktualny {
                 ""
             } else {
-                "; lock nieaktualny: python scripts/natywne.py generuj"
+                "; lock nieaktualny: jarvo skrypt natywne generuj"
             }
         ));
         return Ok(if aktualny { 0 } else { 1 });

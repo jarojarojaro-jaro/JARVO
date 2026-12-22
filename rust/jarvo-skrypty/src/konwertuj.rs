@@ -36,12 +36,12 @@ use narzedzia::{
 
 const OPIS: &str = r#"Konwerter plików Jarva: plik → inny format na serwerze, bez wysyłania gdziekolwiek (wzór: convt, kod własny).
 
-    python3 konwertuj.py <plik…|katalog> --na <format> [-o wynik | --katalog DIR] [--jakosc 1-100]
+    jarvo skrypt konwertuj <plik…|katalog> --na <format> [-o wynik | --katalog DIR] [--jakosc 1-100]
                          [--rozmiar 1080|720p|50%|1920x1080] [--strony 1-3,5] [--dpi 150] [--polacz] [-r]
-    python3 konwertuj.py <plik> --cele          # na co można zamienić ten plik (JSON)
-    python3 konwertuj.py <plik…> --metadane     # co plik mówi o człowieku: miejsce GPS, telefon, data, autor, firma (JSON)
-    python3 konwertuj.py <plik…|katalog> --usun-metadane [-o wynik | --katalog DIR]   # ten sam plik bez metadanych
-    python3 konwertuj.py --formaty              # formaty i silniki dostępne tutaj (JSON)
+    jarvo skrypt konwertuj <plik> --cele          # na co można zamienić ten plik (JSON)
+    jarvo skrypt konwertuj <plik…> --metadane     # co plik mówi o człowieku: miejsce GPS, telefon, data, autor, firma (JSON)
+    jarvo skrypt konwertuj <plik…|katalog> --usun-metadane [-o wynik | --katalog DIR]   # ten sam plik bez metadanych
+    jarvo skrypt konwertuj --formaty              # formaty i silniki dostępne tutaj (JSON)
 
 Silniki (co jest w instalacji, to działa; bez silnika trasa znika): Pillow (zdjęcia, HEIC z iPhone'a, AVIF, PSD,
 zdjęcia → PDF), FFmpeg (wideo, audio, GIF, SVG → PNG z librsvg), PDFium przez pypdfium2 (PDF → obrazy stron i tekst),
@@ -371,7 +371,7 @@ fn konwertuj(
     let na = norm(na);
     if !format_znany(&na) {
         return Err(Blad(format!(
-            "Nie znam formatu „{na}”. Formaty: python3 konwertuj.py --formaty"
+            "Nie znam formatu „{na}”. Formaty: jarvo skrypt konwertuj --formaty"
         )));
     }
     parse_rozmiar(opt.rozmiar.as_deref())?;

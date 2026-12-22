@@ -27,9 +27,9 @@ Pliki woff2 z pakietów Fontsource (npm, wersje przypięte w KROJE) leżą w hq/
 OFL i kroje.css (@font-face, generowany). Edytor HQ ładuje kroje.css ze style.css, a render agenta i eksport
 typografii wstawiają te same pliki jako data: URL (edytor.kroje_css), więc nic nie idzie do Google Fonts.
 
-    python3 scripts/kroje.py pobierz     # pobierz brakujące pliki i licencje (sieć: cdn.jsdelivr.net)
-    python3 scripts/kroje.py css         # wygeneruj kroje.css z KROJE
-    python3 scripts/kroje.py sprawdz     # pliki, sumy SHA-256 i kroje.css zgodne z KROJE (test i CI)
+    jarvo skrypt kroje pobierz     # pobierz brakujące pliki i licencje (sieć: cdn.jsdelivr.net)
+    jarvo skrypt kroje css         # wygeneruj kroje.css z KROJE
+    jarvo skrypt kroje sprawdz     # pliki, sumy SHA-256 i kroje.css zgodne z KROJE (test i CI)
 "##;
 
 const CDN: &str = "https://cdn.jsdelivr.net/npm";
@@ -186,8 +186,7 @@ fn katalog_repo() -> PathBuf {
         korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
     }
     for korzen in korzenie {
-        if zlacz_wiele(&korzen, &["scripts", "kroje.py"]).is_file()
-            || zlacz_wiele(&korzen, &["hq", "web", "fonts", "kroje"]).is_dir()
+        if zlacz_wiele(&korzen, &["hq", "web", "fonts", "kroje"]).is_dir()
         {
             return zrealizuj(&korzen);
         }
@@ -284,7 +283,7 @@ fn licencja(k: &Kroj) -> String {
 }
 
 fn css() -> String {
-    let head = "/* Kroje OFL do napisów i typografii (Fontsource, wersje w scripts/kroje.py). Plik generowany:\n   python3 scripts/kroje.py css. Polskie znaki: podzbiór latin-ext. */\n";
+    let head = "/* Kroje OFL do napisów i typografii (Fontsource, wersje w scripts/kroje.py). Plik generowany:\n   jarvo skrypt kroje css. Polskie znaki: podzbiór latin-ext. */\n";
     let mut out = String::from(head);
     for (i, p) in pliki().iter().enumerate() {
         if i > 0 {
@@ -387,7 +386,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
     for name in &potrzebne {
         let p = zlacz(&dir, name);
         if !p.is_file() {
-            out.push(format!("brak pliku {name} (python3 scripts/kroje.py pobierz)"));
+            out.push(format!("brak pliku {name} (jarvo skrypt kroje pobierz)"));
         } else {
             let dane = przenosne::czytaj(&p, 10)?;
             let hash = sha256_hex(&dane);
@@ -410,7 +409,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
     }
     let cssp = zlacz(&dir, "kroje.css");
     if !cssp.is_file() || czytaj_tekst(&cssp)? != css() {
-        out.push("kroje.css niezgodny z KROJE (python3 scripts/kroje.py css)".to_owned());
+        out.push("kroje.css niezgodny z KROJE (jarvo skrypt kroje css)".to_owned());
     }
     Ok(out)
 }

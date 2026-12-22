@@ -63,7 +63,7 @@ const SZKIELET_NAKLADKI: [(&str, &str); 6] = [
     ),
     (
         "README.md",
-        "# Nakładka prywatna Jarva\n\nPrywatni agenci tej instalacji (docs/FLEET.md „Agenci biznesowi” w publicznym repo JARVO). Klon w `<root>/nakladka` albo katalog z `JARVO_NAKLADKA`; `jarvo update` robi\n`git pull --ff-only` i buduje agentów razem z flotą. Sprawdzenie: `python3 scripts/validate.py --nakladka <ten katalog>` w publicznym repo.\n\nKlucze i sekrety nigdy tutaj: `<dane>/jarvo/konfig/<agent>.env` instalacji.\n",
+        "# Nakładka prywatna Jarva\n\nPrywatni agenci tej instalacji (docs/FLEET.md „Agenci biznesowi” w publicznym repo JARVO). Klon w `<root>/nakladka` albo katalog z `JARVO_NAKLADKA`; `jarvo update` robi\n`git pull --ff-only` i buduje agentów razem z flotą. Sprawdzenie: `jarvo skrypt validate --nakladka <ten katalog>` w publicznym repo.\n\nKlucze i sekrety nigdy tutaj: `<dane>/jarvo/konfig/<agent>.env` instalacji.\n",
     ),
 ];
 
@@ -187,8 +187,6 @@ fn katalog_repo() -> PathBuf {
     }
     for korzen in &korzenie {
         if korzen.join("fleet.yaml").is_file()
-            || korzen.join("scripts").join("build.py").is_file()
-            || korzen.join("scripts").join("new-agent.py").is_file()
         {
             return zrealizuj(korzen);
         }
@@ -609,7 +607,7 @@ fn dalej_biznesowy(name: &str, slug: &str, marka: &str, n: Option<&Path>) -> Str
                 format!("  3. Wzorzec misji Jarva z `{name}` w {nd}/wzorce.md."),
                 format!("  4. Para red-team: zimna wysyłka i obca wiedza dla {name} w {nd}/security/redteam/testy.yaml."),
                 "  5. README i CHANGELOG profilu (dokumenty publicznego repo opisują tylko agentów repo).".to_owned(),
-                format!("  6. `python3 scripts/validate.py --nakladka {nd}`; status → active (Definition of Ready, docs/PROFILE-SPEC.md); commit w repo nakładki (prywatnym), klon w <root>/nakladka, `jarvo update`."),
+                format!("  6. `jarvo skrypt validate --nakladka {nd}`; status → active (Definition of Ready, docs/PROFILE-SPEC.md); commit w repo nakładki (prywatnym), klon w <root>/nakladka, `jarvo update`."),
             ]
         }
     };

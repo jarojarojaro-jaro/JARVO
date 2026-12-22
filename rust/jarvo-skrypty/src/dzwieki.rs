@@ -41,10 +41,10 @@ leżą w hq/web/dzwieki/<kategoria>/<id>.mp3 razem z katalog.json (generowany). 
 (Efekty, Muzyka) z odsłuchem, a Wideograf ma je w `projekt.py dzwieki` i `dodaj-dzwiek`. Dodanie kopiuje plik
 obok filmu (<katalog filmu>/dzwieki/), więc projekt działa bez biblioteki i po jej zmianie.
 
-    python3 scripts/dzwieki.py pobierz [--cache KAT]   # surowe pliki do pamięci podręcznej (sieć: kenney.nl, freesound.org)
-    python3 scripts/dzwieki.py zbuduj [--cache KAT]    # ffmpeg: przycięcie ciszy, głośność, mp3, katalog.json
-    python3 scripts/dzwieki.py zmierz                  # ffmpeg: tylko szczyty, role i flagi w katalog.json (pliki bez zmian)
-    python3 scripts/dzwieki.py sprawdz                 # pliki, sumy SHA-256 i katalog zgodne z DZWIEKI (test i CI)
+    jarvo skrypt dzwieki pobierz [--cache KAT]   # surowe pliki do pamięci podręcznej (sieć: kenney.nl, freesound.org)
+    jarvo skrypt dzwieki zbuduj [--cache KAT]    # ffmpeg: przycięcie ciszy, głośność, mp3, katalog.json
+    jarvo skrypt dzwieki zmierz                  # ffmpeg: tylko szczyty, role i flagi w katalog.json (pliki bez zmian)
+    jarvo skrypt dzwieki sprawdz                 # pliki, sumy SHA-256 i katalog zgodne z DZWIEKI (test i CI)
 
 Każdy efekt ma w katalogu `szczyt` (s od początku pliku do najgłośniejszych 10 ms: narastanie ma go na końcu, więc
 start = chwila zdarzenia − szczyt), `rola` (do czego służy w zdaniu dźwiękowym i serii, ROLE niżej) i `gra`
@@ -386,8 +386,7 @@ fn katalog_repo() -> PathBuf {
         korzenie.extend(cwd.ancestors().map(Path::to_path_buf));
     }
     for korzen in korzenie {
-        if zlacz_wiele(&korzen, &["scripts", "dzwieki.py"]).is_file()
-            || zlacz_wiele(&korzen, &["hq", "web", "dzwieki"]).is_dir()
+        if zlacz_wiele(&korzen, &["hq", "web", "dzwieki"]).is_dir()
         {
             return zrealizuj(&korzen);
         }
@@ -957,7 +956,7 @@ fn licencje() -> String {
     let mut out = String::from(
         "# Licencje dźwięków\n\nWszystkie pliki w tym katalogu są na licencji **CC0 1.0** (domena publiczna,\n\
          https://creativecommons.org/publicdomain/zero/1.0/): wolno ich używać w filmach, także komercyjnie,\n\
-         bez podawania autora. Autorów wymieniamy z wdzięczności. Plik generowany: `python3 scripts/dzwieki.py zbuduj`.\n\n\
+         bez podawania autora. Autorów wymieniamy z wdzięczności. Plik generowany: `jarvo skrypt dzwieki zbuduj`.\n\n\
          | Plik | Nazwa | Autor i źródło |\n|---|---|---|\n",
     );
     for d in DZWIEKI {
@@ -1031,7 +1030,7 @@ fn bledy() -> Result<Vec<String>, BladSkryptu> {
     let dir = katalog_dzwiekow();
     let katalog_path = zlacz(&dir, "katalog.json");
     if !katalog_path.is_file() {
-        out.push("brak katalog.json (python3 scripts/dzwieki.py zbuduj)".to_owned());
+        out.push("brak katalog.json (jarvo skrypt dzwieki zbuduj)".to_owned());
         return Ok(out);
     }
     let kat = {

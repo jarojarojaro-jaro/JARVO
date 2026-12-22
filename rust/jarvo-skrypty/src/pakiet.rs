@@ -72,8 +72,7 @@ fn blad_aplikacji(blad: profiles_aplikacja::BladAplikacji) -> Blad {
 }
 
 fn ma_skrypty(kat: &Path) -> bool {
-    kat.join("pakiet.py").is_file()
-        || (kat.join("kadry.cjs").is_file() && kat.join("zrzuty.cjs").is_file())
+    kat.join("kadry.cjs").is_file() && kat.join("zrzuty.cjs").is_file()
 }
 
 /// Katalog skryptów profilu `jarvo-mobile` (`profiles/jarvo-mobile/scripts`).

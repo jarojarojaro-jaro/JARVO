@@ -24,7 +24,7 @@ use jarvo_fundament::system;
 pub const OPIS_MODULU: &str = "\
 Składa wyniki kart misji w jeden pakiet.
 
-    python3 pack.py <katalog-misji> --out <katalog-wyjściowy> [--skip zlozenie]
+    jarvo skrypt pack <katalog-misji> --out <katalog-wyjściowy> [--skip zlozenie]
 
 Zbiera <katalog-misji>/<rola>/out/ (każda karta misji ma własny katalog roboczy), kopiuje do
 <out>/pakiet/<rola>/, zapisuje MANIFEST.json (pliki, rozmiary, sha256) i tworzy <out>/pakiet.zip.

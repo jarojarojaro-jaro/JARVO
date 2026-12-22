@@ -3026,11 +3026,9 @@ fn edytowana_recznie(film: &Path) -> Result<bool, BladSkryptu> {
 }
 
 fn ensure_render_env() -> Result<(), BladSkryptu> {
-    let node_ok = narzedzia::node_dostepny();
-    let playwright_ok = narzedzia::NODE.join("node_modules").join("playwright").exists();
-    if !node_ok || !playwright_ok {
+    if !narzedzia::node_dostepny() || narzedzia::node_z_playwrightem().is_none() {
         return Err(BladSkryptu::SystemExit(
-            "render napisów potrzebuje przeglądarki: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html (albo zbuduj z --bez-renderu i wyrenderuj w edytorze HQ)".to_owned(),
+            "render napisów potrzebuje przeglądarki: jarvo skrypt narzedzia instaluj html (albo zbuduj z --bez-renderu i wyrenderuj w edytorze HQ)".to_owned(),
         ));
     }
     narzedzia::wymagaj_przegladarki().map(|_| ())

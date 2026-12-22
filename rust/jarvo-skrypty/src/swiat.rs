@@ -2608,14 +2608,14 @@ fn znajdz_most() -> Option<PathBuf> {
 fn katalog_tools() -> PathBuf {
     if let Some(repo) = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty()) {
         let p = PathBuf::from(repo).join("site").join("tools");
-        if p.join("swiat.py").is_file() || p.is_dir() {
+        if p.is_dir() {
             return p;
         }
     }
     if let Ok(cwd) = std::env::current_dir() {
         for przodek in cwd.ancestors() {
             let p = przodek.join("site").join("tools");
-            if p.join("swiat.py").is_file() {
+            if p.join("swiat_model.py").is_file() {
                 return p;
             }
         }
@@ -2623,7 +2623,7 @@ fn katalog_tools() -> PathBuf {
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {
             let p = przodek.join("site").join("tools");
-            if p.join("swiat.py").is_file() {
+            if p.join("swiat_model.py").is_file() {
                 return p;
             }
         }

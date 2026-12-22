@@ -672,7 +672,6 @@ pub fn katalog_kodu(u: &Uklad, app_domyslny: &Path) -> Result<PathBuf, Blad> {
             Value::String(s) => {
                 let app = sys::pathlib(PathBuf::from(s).as_os_str());
                 if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file()
-                    || zlacz_wiele(&app, &["scripts", "build.py"]).is_file()
                 {
                     Ok(app)
                 } else {

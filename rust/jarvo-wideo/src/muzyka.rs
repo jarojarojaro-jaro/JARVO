@@ -1190,7 +1190,7 @@ fn przygotuj_mgaudio() -> Result<PathBuf, BladSkryptu> {
     let mgdir = narzedzia::MGSTYLES.join("lib/audio/mgaudio");
     if !venv_py.exists() || !mgdir.is_dir() {
         return Err(BladSkryptu::SystemExit(
-            "brak mgaudio: python3 $HERMES_HOME/scripts/narzedzia.py instaluj mgaudio \
+            "brak mgaudio: jarvo skrypt narzedzia instaluj mgaudio \
              (raz, pakiety ok. 390 MB i sample 56 MB)"
                 .to_owned(),
         ));

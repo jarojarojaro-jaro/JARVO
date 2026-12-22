@@ -330,7 +330,7 @@ fn czas_s(shape: &Value, done: &Value) -> Value {
     Value::Object(m)
 }
 
-fn katalog_bridge() -> Option<PathBuf> {
+fn plik_biblioteki() -> Option<PathBuf> {
     let plik = "cad_model_biblioteka.py";
     let dodaj = |k: &Path| {
         k.join("shared")
@@ -369,7 +369,7 @@ fn katalog_bridge() -> Option<PathBuf> {
     }
     for k in kandydaci {
         if k.join(plik).is_file() {
-            return Some(zrealizuj(&k));
+            return Some(zrealizuj(&k).join(plik));
         }
     }
     None
@@ -503,7 +503,7 @@ fn uruchom_zadanie(argv: &[String]) -> Result<i32, BladP> {
         Err(BladSkryptu::Blad(m)) => return Err(BladP::nowy("Blad", m)),
         Err(BladSkryptu::Inny { typ, tekst }) => return Err(BladP::nowy(&typ, tekst)),
     };
-    let bridge = katalog_bridge().ok_or_else(|| {
+    let bridge = plik_biblioteki().ok_or_else(|| {
         BladP::nowy(
             "FileNotFoundError",
             "[Errno 2] No such file or directory: 'cad_model_biblioteka.py'",

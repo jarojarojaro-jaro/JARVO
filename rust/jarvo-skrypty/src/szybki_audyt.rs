@@ -59,7 +59,7 @@ const POMIJANE_KATALOGI: [&str; 2] = ["node_modules", "cgi-bin"];
 
 const OPIS_CLI: &str = r#"Szybki audyt strony z lokalnej kopii (pierwszy audyt, podstawy): wynik w kilkadziesiąt sekund, raport na stronę.
 
-    python3 szybki_audyt.py <katalog strony> [--out DIR] [--domena D] [--bez-zrzutow] [--json]
+    jarvo skrypt szybki_audyt <katalog strony> [--out DIR] [--domena D] [--bez-zrzutow] [--json]
 
 Bez sieci i bez Lighthouse/axe. Sprawdza:
   SEO      `seo_check.check_dir` (bez --base-url, bez sieci): title, description, H1, alt, canonical, lang, viewport,

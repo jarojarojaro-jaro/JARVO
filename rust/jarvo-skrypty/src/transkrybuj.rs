@@ -30,7 +30,7 @@ const JEZYKI: &str = "pl.*,en.*";
 
 const OPIS_CLI: &str = r#"Transkrypcja filmu z linku albo pliku: sam tekst tego, co mówią (bez analizy obrazu).
 
-    python3 transkrybuj.py <url|plik> [-o out/transkrypcja] [--zawsze-mowa] [--max-min 90]
+    jarvo skrypt transkrybuj <url|plik> [-o out/transkrypcja] [--zawsze-mowa] [--max-min 90]
 
 Kolejność (najtaniej najpierw):
 1. link → yt-dlp: tytuł, autor, długość; napisy autora albo automatyczne (pl, en), bez pobierania filmu,

@@ -35,20 +35,20 @@ use jarvo_fundament::system;
 
 const OPIS_CLI: &str = r#"Automatyczne sprawdzenia bezpieczeństwa strony/aplikacji (część mechaniczna skilla bezpieczenstwo-aplikacji).
 
-    python3 security_check.py repo <katalog projektu> [--offline] [--json]   # kod: sekrety, .env w gicie, zależności, wzorce ryzyka
+    jarvo skrypt security_check repo <katalog projektu> [--offline] [--json]   # kod: sekrety, .env w gicie, zależności, wzorce ryzyka
                                                                              # i polityki RLS w *.sql (auth.uid() bez select)
-    python3 security_check.py naglowki https://strona.pl [--json]            # produkcja po wgraniu: JEDNO żądanie HEAD
+    jarvo skrypt security_check naglowki https://strona.pl [--json]            # produkcja po wgraniu: JEDNO żądanie HEAD
                                                                              # (jak `curl -sI`, bez przekierowań): nagłówki,
                                                                              # HTTPS, ciasteczka, CORS
-    python3 security_check.py url https://strona.pl [--json]                 # działająca strona: nagłówki, ciasteczka, CORS
+    jarvo skrypt security_check url https://strona.pl [--json]                 # działająca strona: nagłówki, ciasteczka, CORS
                                                                              # (jedno żądanie HTML z obcym Origin), klucze
                                                                              # w JS wysyłanym do przeglądarki, publiczne mapy
                                                                              # źródeł (.js.map z kodem), ciasteczko sesji
                                                                              # w odpowiedzi dla cache CDN
-    python3 security_check.py url http://localhost:4321 --zgoda-wlasciciela  # nasz podgląd, pełny skan: do tego sondy
+    jarvo skrypt security_check url http://localhost:4321 --zgoda-wlasciciela  # nasz podgląd, pełny skan: do tego sondy
                                                                              # wycieków (/.env, /.git…), pliki .map obok
                                                                              # skryptów i GPS w zdjęciach strony
-    python3 security_check.py atak http://localhost:4321 [próby…] [--json]    # nieniszczące próby na działającej aplikacji
+    jarvo skrypt security_check atak http://localhost:4321 [próby…] [--json]    # nieniszczące próby na działającej aplikacji
 
 Ruch w `url` i `naglowki` (SEOHost 18.11 zablokował nasze IP po ~660 żądaniach na 12 domen w 48 s): twardy limit żądań
 na domenę, w tym każde przekierowanie (`naglowki` 1, `url` 20, podgląd z `--zgoda-wlasciciela` 120), i odstęp między

@@ -822,7 +822,7 @@ pub fn zainstaluj<E: From<Blad>>(
             Rodzaj::Venv,
             format!(
                 "venv {nazwa}: lock {lock_tekst} ma sumę {}…, a manifest {manifest_sha_tekst}…. Lock zmieniono bez \
-                 `python scripts/natywne.py generuj`: nie instaluję go.",
+                 `jarvo skrypt natywne generuj`: nie instaluję go.",
                 pierwsze_znaki(&suma, 12)
             ),
         )));

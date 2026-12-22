@@ -103,7 +103,7 @@ const ELEMENTY_JS: &str = r#"() => {
 }"#;
 
 fn ensure_playwright() -> Result<(), BladSkryptu> {
-    narzedzia::wymagaj_playwright("", "JARVO_DEMO_REEXEC", "brak playwright w Pythonie", "")
+    narzedzia::wymagaj_playwright("", "JARVO_DEMO_REEXEC", "brak Playwrighta", "")
 }
 
 fn tekst_val(v: &Value) -> String {

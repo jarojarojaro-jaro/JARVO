@@ -455,7 +455,7 @@ fn ff_err(e: Blad) -> BladSkryptu {
 }
 
 pub(crate) fn ensure_playwright() -> Result<(), BladSkryptu> {
-    projekt::ensure_playwright_komunikat("brak playwright w Pythonie").map(|_| ())
+    projekt::ensure_playwright_komunikat("brak Playwrighta").map(|_| ())
 }
 
 // ---------------------------------------------------------------- czyste funkcje
@@ -2420,7 +2420,7 @@ fn lottie_render(
     let ck = nz::canvaskit_dir();
     if !ck.join("canvaskit.js").exists() {
         return Err(BladSkryptu::SystemExit(
-            "brak playera Lottie (canvaskit): python3 $HERMES_HOME/scripts/narzedzia.py instaluj lottie".to_owned(),
+            "brak playera Lottie (canvaskit): jarvo skrypt narzedzia instaluj lottie".to_owned(),
         ));
     }
     let tekst = czytaj_tekst_py(src)?;

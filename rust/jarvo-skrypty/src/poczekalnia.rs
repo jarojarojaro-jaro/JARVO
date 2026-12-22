@@ -45,9 +45,9 @@ Specjaliści mają w config.yaml `skills.write_approval: true`: zapis `skill_man
 skanuje treść tymi samymi wzorcami co skille zewnętrzne (`scripts/skan_skilli.py`: wstrzyknięcia, sekrety,
 pobierz-i-uruchom, ukryte znaki, groźny kod) i zatwierdza albo odrzuca wpis po decyzji właściciela.
 
-    python3 poczekalnia.py lista [--json]
-    python3 poczekalnia.py zatwierdz <agent> <id> --odcisk <12 znaków z listy>
-    python3 poczekalnia.py odrzuc <agent> <id> [--powod "…"]
+    jarvo skrypt poczekalnia lista [--json]
+    jarvo skrypt poczekalnia zatwierdz <agent> <id> --odcisk <12 znaków z listy>
+    jarvo skrypt poczekalnia odrzuc <agent> <id> [--powod "…"]
 
 - Odcisk = SHA-256 agenta, id i treści zmiany. Zgoda dotyczy dokładnie tej wersji: inna treść = inny odcisk = brak zgody.
 - Ustalenie skanu `high`/`critical` blokuje zatwierdzenie (wpis do odrzucenia albo do przeglądu w repo).

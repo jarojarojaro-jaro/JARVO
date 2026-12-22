@@ -29,12 +29,12 @@ use crate::edytor::as_posix;
 
 const OPIS: &str = r##"Narzędzia „wideo z kodu”: sprawdzenie i instalacja raz, we wspólnym katalogu.
 
-    python3 narzedzia.py sprawdz                 # co jest gotowe, czego brak (JSON)
-    python3 narzedzia.py instaluj [motion|lemo|anidoodle|animacja|remotion|shotcraft|html|lottie|mg|mgaudio|earshot|huashu|silnikjava|wszystko]
-    python3 narzedzia.py env <narzedzie>         # zmienne środowiska do wklejenia: eval "$(python3 narzedzia.py env motion)"
-    python3 narzedzia.py uruchom <narzedzie> -- <polecenie> [argumenty]   # to samo bez eval (każda powłoka i system)
-    python3 narzedzia.py link <katalog>          # <katalog>/node_modules → wspólne (skrypty .mjs nie czytają NODE_PATH)
-    python3 narzedzia.py kroje <katalog>         # brakujące kroje z <katalog>/fonts.css: google/fonts (OFL) + polskie znaki
+    jarvo skrypt narzedzia sprawdz                 # co jest gotowe, czego brak (JSON)
+    jarvo skrypt narzedzia instaluj [motion|lemo|anidoodle|animacja|remotion|shotcraft|html|lottie|mg|mgaudio|earshot|huashu|silnikjava|wszystko]
+    jarvo skrypt narzedzia env <narzedzie>         # zmienne środowiska do wklejenia: eval "$(jarvo skrypt narzedzia env motion)"
+    jarvo skrypt narzedzia uruchom <narzedzie> -- <polecenie> [argumenty]   # to samo bez eval (każda powłoka i system)
+    jarvo skrypt narzedzia link <katalog>          # <katalog>/node_modules → wspólne (skrypty .mjs nie czytają NODE_PATH)
+    jarvo skrypt narzedzia kroje <katalog>         # brakujące kroje z <katalog>/fonts.css: google/fonts (OFL) + polskie znaki
 
 Narzędzia: motion (motion-broll), lemo (lemo-opuscar), anidoodle, remotion (skill remotion-best-practices, iart),
 shotcraft (video-shotcraft na Remotion), html (html_wideo.py: animacja HTML → klatki / MP4; pixel2motion, iart,
@@ -79,6 +79,16 @@ pub static ROOT: LazyLock<PathBuf> = LazyLock::new(|| {
     system::pathlib(surowa.as_os_str())
 });
 pub static NODE: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "node"));
+
+/// Moduły Node z Playwrightem: narzędzia npm floty z instalacji (NODE_PATH), a gdy ich nie ma, wspólne `instaluj html`.
+/// `None`: nie ma go nigdzie.
+pub(crate) fn node_z_playwrightem() -> Option<PathBuf> {
+    let z_instalacji = std::env::var_os("NODE_PATH").unwrap_or_default();
+    std::env::split_paths(&z_instalacji)
+        .chain([NODE.join("node_modules")])
+        .find(|k| k.join("playwright").is_dir() || k.join("playwright-core").is_dir())
+}
+
 pub static VENV: LazyLock<PathBuf> = LazyLock::new(|| zlacz(ROOT.as_path(), "venv"));
 pub const PW_VERSION: &str = "1.63.0";
 
@@ -841,14 +851,10 @@ pub fn node_dostepny() -> bool {
 }
 
 pub fn wymagaj_playwright(_skrypt: &str, _flaga: &str, komunikat: &str, dopisek: &str) -> Result<(), BladSkryptu> {
-    // W Ruście nie importujemy Pythona: warunkiem jest node z playwright w ROOT/node (to instaluje `instaluj html`),
-    // a bez niego ten sam komunikat co `narzedzia.py wymagaj_playwright`. Chrome sprawdza dopiero start przeglądarki
-    // (`wymagaj_przegladarki`), tak jak Python (import playwright przechodzi bez Chrome).
-    let node_ok = node_dostepny();
-    let playwright_ok = NODE.join("node_modules").join("playwright").exists();
-    if !node_ok || !playwright_ok {
+    // Chrome sprawdza dopiero start przeglądarki (`wymagaj_przegladarki`).
+    if !node_dostepny() || node_z_playwrightem().is_none() {
         return Err(BladSkryptu::SystemExit(format!(
-            "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html{dopisek}"
+            "{komunikat}: jarvo skrypt narzedzia instaluj html{dopisek}"
         )));
     }
     Ok(())

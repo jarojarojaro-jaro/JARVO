@@ -28,7 +28,7 @@ pub const SWIEZOSC_DNI: i64 = 120;
 pub const OPIS_CLI: &str = r#"Rutyna „Świeżość wiedzy” bez modelu: skille floty z `metadata.jarvo.reviewed` starszym niż 120 dni oraz notatki
 skarbca po terminie `wazne_do` albo ze `status: do-sprawdzenia` (docs/WIEDZA.md).
 
-    python3 swiezosc.py [--build <build floty>] [--skarbiec <dane>/jarvo/knowledge] [--dzis RRRR-MM-DD]
+    jarvo skrypt swiezosc [--build <build floty>] [--skarbiec <dane>/jarvo/knowledge] [--dzis RRRR-MM-DD]
 
 Cron uruchamia go jako zadanie bez agenta (no_agent): wyjście trafia do właściciela tak, jak jest, a puste
 wyjście to cisza. Ten sam próg co ostrzeżenie walidatora (fleetlib.SWIEZOSC_DNI). Domyślne katalogi z HERMES_HOME

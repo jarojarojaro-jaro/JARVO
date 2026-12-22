@@ -127,7 +127,7 @@ fn z_pola(pola: &Map<String, Value>) -> Argumenty {
 fn przygotuj(obraz: &Path, a: &Argumenty) -> Result<PathBuf, BladSkryptu> {
     if !nz::silnikjava_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnikjava: python3 $HERMES_HOME/scripts/narzedzia.py instaluj silnikjava".to_owned(),
+            "✗ brak silnikjava: jarvo skrypt narzedzia instaluj silnikjava".to_owned(),
         ));
     }
     if !obraz.is_file() {
@@ -205,7 +205,7 @@ fn czas_filmu(html: &Path) -> Result<f64, BladSkryptu> {
 }
 
 fn cmd_klatki(a: &Argumenty) -> Result<i32, BladSkryptu> {
-    nz::wymagaj_playwright("", "JARVO_PRACOWNIA_REEXEC", "brak playwright w Pythonie", "")?;
+    nz::wymagaj_playwright("", "JARVO_PRACOWNIA_REEXEC", "brak Playwrighta", "")?;
     let html = przygotuj(Path::new(&a.obraz), a)?;
     let czasy = match &a.czasy {
         Some(c) if !c.is_empty() => c.clone(),
@@ -236,7 +236,7 @@ fn cmd_klatki(a: &Argumenty) -> Result<i32, BladSkryptu> {
 }
 
 fn cmd_film(a: &Argumenty, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
-    nz::wymagaj_playwright("", "JARVO_PRACOWNIA_REEXEC", "brak playwright w Pythonie", "")?;
+    nz::wymagaj_playwright("", "JARVO_PRACOWNIA_REEXEC", "brak Playwrighta", "")?;
     let html = przygotuj(Path::new(&a.obraz), a)?;
     let dl = czas_filmu(&html)?;
     let obraz_mp4 = html.parent().unwrap_or_else(|| Path::new(".")).join("pracownia.mp4");

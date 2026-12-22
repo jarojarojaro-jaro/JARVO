@@ -109,7 +109,6 @@ fn korzen_repo() -> PathBuf {
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
             || p.join("vendor").join("zrodla.yaml").is_file()
-            || p.join("scripts").join("zrodla.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {
@@ -1459,7 +1458,7 @@ fn raport(wyniki: &[Value], pelny: bool) -> String {
     }
     if !zmienione.is_empty() {
         out.push(
-            "Po przeglądzie: `python3 scripts/zrodla.py przejrzane <nazwa>` (zapisuje obecny commit jako przejrzany). Wdrożenie czegokolwiek tylko po zgodzie właściciela."
+            "Po przeglądzie: `jarvo skrypt zrodla przejrzane <nazwa>` (zapisuje obecny commit jako przejrzany). Wdrożenie czegokolwiek tylko po zgodzie właściciela."
                 .to_owned(),
         );
     }

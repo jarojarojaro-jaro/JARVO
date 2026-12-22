@@ -61,7 +61,7 @@ const SLUCH_CZYSTE_NA: f64 = 30.0;
 const SLUCH_PRZESUN: [&str; 5] = ["ruch", "przejscie", "pojawienie", "klik", "pisanie"];
 const EFEKT_DL: (f64, f64) = (0.1, 4.0);
 const EARSHOT_BRAK: &str = "earshot niedostępny: zainstaluj go raz poleceniem \
-`python3 $HERMES_HOME/scripts/narzedzia.py instaluj earshot` (ok. 480 MB, bez modeli).";
+`jarvo skrypt narzedzia instaluj earshot` (ok. 480 MB, bez modeli).";
 
 const EFEKTY_KODEM: [(&str, &str, Option<f64>, bool); 12] = [
     ("whoosh", "whoosh_fast/crisp", Some(0.6), true),
@@ -173,7 +173,7 @@ const ARKUSZ_JS: &str = r##"async ([P, W, H, kadry, cols]) => {
 const NODE_DRIVER_JS: &str = r##"
 const readline = require('readline');
 let chromium;
-try { ({ chromium } = require('playwright')); } catch (e) { console.error(String(e && e.stack ? e.stack : e)); process.exit(1); }
+try { ({ chromium } = require(require('fs').existsSync(process.env.NODE_PATH + '/playwright') ? 'playwright' : 'playwright-core')); } catch (e) { console.error(String(e && e.stack ? e.stack : e)); process.exit(1); }
 (async () => {
   let browser = null, page = null, cbId = 0;
   const pending = new Map();
@@ -4529,11 +4529,9 @@ fn cmd_sprawdz(film: &Path, _pola: &Map<String, Value>) -> Result<i32, BladSkryp
 // ------------------------------------------------------------------ render (ten sam silnik co „Eksportuj”)
 
 pub(crate) fn ensure_playwright_komunikat(komunikat: &str) -> Result<String, BladSkryptu> {
-    let node_ok = narzedzia::node_dostepny();
-    let playwright_ok = narzedzia::NODE.join("node_modules").join("playwright").exists();
-    if !node_ok || !playwright_ok {
+    if !narzedzia::node_dostepny() || narzedzia::node_z_playwrightem().is_none() {
         return Err(BladSkryptu::SystemExit(format!(
-            "{komunikat}: python3 $HERMES_HOME/scripts/narzedzia.py instaluj html"
+            "{komunikat}: jarvo skrypt narzedzia instaluj html"
         )));
     }
     narzedzia::wymagaj_przegladarki()
@@ -4694,7 +4692,7 @@ pub(crate) fn strona(plany: Option<&[Dane]>) -> Result<Strona, BladSkryptu> {
         None => Value::Null,
     };
     let node = narzedzia::node_program();
-    let node_modules = narzedzia::NODE.join("node_modules");
+    let node_modules = narzedzia::node_z_playwrightem().unwrap_or_default();
     let mut dziecko = Command::new(node.as_str())
         .arg("-e")
         .arg(NODE_DRIVER_JS)

@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 const OPIS_CLI: &str = r#"Build Jarvo HQ (pluginu dashboardu Hermesa).
 
-    python3 scripts/hqbuild.py --out build/plugins/jarvo-hq     # plugin (wołane też przez scripts/build.py)
+    jarvo skrypt hqbuild --out build/plugins/jarvo-hq     # plugin (wołane też przez scripts/build.py)
 
 Plugin: <out>/dashboard/{manifest.json, plugin_api.py, hq_core.py, przenosne.py, sciezki.py, ochrona.py, edytor.py,
 animacja.py, rozmowy.py, czytnik.py, wzmianki.py, kontekst.py, agenci.py, brama.py, strumien.py, przebiegi.py, scalanie.py,

@@ -45,14 +45,14 @@ Rejestr nadaje numer w chwili pobrania strony i nigdy go nie zmienia, więc [3] 
 tę samą stronę. Agent wpisuje w tekst tylko numery, które dostał od rejestru; listę „Źródła” generuje
 `render`, a `verify` sprawdza raport przed oddaniem.
 
-    python3 sources.py reset                                 # czysty rejestr na nowe zlecenie
-    python3 sources.py add <url> [<url>…] [--tier A|B|C|D] [--type pierwotne|wtorne|dane|opinia]         [--date RRRR-MM-DD] [--title "..."] [--note "..."] [--tekst plik.txt] [--archive] [--json]
-    python3 sources.py ingest wyniki.json|-                  # każdy URL z wyniku narzędzia (np. web_search)
-    python3 sources.py quote <n> --text "dokładne słowa" [--from plik.txt|-]
-    python3 sources.py list [--min-tier B] [--json]
-    python3 sources.py render [--cited-in RAPORT.md | --replace-in RAPORT.md] [--only 1,3-5] [--styl lista|dowody]
-    python3 sources.py cite …                                # to samo co render
-    python3 sources.py verify RAPORT.md [--min-coverage 0.5] [--dowody] [--strict]
+    jarvo skrypt sources reset                                 # czysty rejestr na nowe zlecenie
+    jarvo skrypt sources add <url> [<url>…] [--tier A|B|C|D] [--type pierwotne|wtorne|dane|opinia]         [--date RRRR-MM-DD] [--title "..."] [--note "..."] [--tekst plik.txt] [--archive] [--json]
+    jarvo skrypt sources ingest wyniki.json|-                  # każdy URL z wyniku narzędzia (np. web_search)
+    jarvo skrypt sources quote <n> --text "dokładne słowa" [--from plik.txt|-]
+    jarvo skrypt sources list [--min-tier B] [--json]
+    jarvo skrypt sources render [--cited-in RAPORT.md | --replace-in RAPORT.md] [--only 1,3-5] [--styl lista|dowody]
+    jarvo skrypt sources cite …                                # to samo co render
+    jarvo skrypt sources verify RAPORT.md [--min-coverage 0.5] [--dowody] [--strict]
 
 Strony czyta `extract.py`: rejestruje źródło i zapisuje cały tekst w `strony/<n>.txt` obok rejestru.
 `quote` przyjmuje tylko słowa, które naprawdę są w zapisanym tekście (bez znaczenia: odstępy, wielkość liter,

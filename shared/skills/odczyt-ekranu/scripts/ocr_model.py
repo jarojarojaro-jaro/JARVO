@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Cienki styk bibliotek OCR (Indra, OpenCV, NumPy, pypdfium2, onnxruntime) dla natywnego ocr.rs.
+"""Cienki styk bibliotek OCR i PDF (Indra, OpenCV, NumPy, pypdfium2, onnxruntime) dla `jarvo skrypt ocr` i `konwertuj`.
 
 Trzy proby przeniesienia tych bibliotek do Rusta sa w raporcie modele-1.md i `zespol notka 337`.
 Tutaj nie ma logiki CLI, Tesseracta, wyszukiwania ani formatowania wynikow: tylko wywolania bibliotek
-i wymiana JSON z `ocr.rs`. Uruchamiany przez JARVO_OCR_PYTHON.
+i wymiana JSON z programem. Uruchamiany przez JARVO_OCR_PYTHON.
 """
 
 from __future__ import annotations
@@ -89,7 +89,7 @@ def _stan() -> dict:
         indra_ok = False
     try:
         import pypdfium2  # type: ignore[import-not-found]
-        pdfium = getattr(pypdfium2, "PYPDFIUM_INFO", "")
+        pdfium = str(getattr(pypdfium2, "PYPDFIUM_INFO", ""))
         pdfium_ok = True
     except ImportError:
         pdfium = None
@@ -173,6 +173,45 @@ def _czytaj_indra(opcje: dict[str, str]) -> dict:
     return {"strony": wynik}
 
 
+def _otworz_pdf(plik: Path):
+    import pypdfium2 as pdfium  # type: ignore[import-not-found]
+    try:
+        return pdfium.PdfDocument(str(plik))
+    except pdfium.PdfiumError as e:
+        if "password" in str(e).lower():
+            raise Blad("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz") from None
+        raise Blad(f"nie otworzę PDF {plik.name} (uszkodzony albo to nie PDF): {e}") from None
+
+
+def _pdf(opcje: dict[str, str]) -> dict:
+    """Liczba stron, tekst stron albo strony jako obrazy w katalogu (`--rodzaj info|tekst|obrazy`)."""
+    doc = _otworz_pdf(Path(opcje["plik"]))
+    try:
+        numery = [int(n) for n in opcje.get("strony", "").split(",") if n]
+        if opcje["rodzaj"] == "info":
+            return {"liczba": len(doc)}
+        if opcje["rodzaj"] == "tekst":
+            return {"teksty": [doc[n - 1].get_textpage().get_text_bounded() for n in numery]}
+        import cv2  # type: ignore[import-not-found]
+        na, jakosc = opcje["na"], int(opcje["jakosc"])
+        pliki = []
+        for n in numery:
+            strona = doc[n - 1]
+            w, h = strona.get_size()
+            skala = min(float(opcje["dpi"]) / 72.0, (MAKS_PIKSELI / max(w * h, 1.0)) ** 0.5)
+            ok, dane = cv2.imencode(f".{na}", strona.render(scale=skala).to_numpy(),
+                                    [cv2.IMWRITE_JPEG_QUALITY, jakosc] if na == "jpg" else [])
+            if not ok:
+                raise Blad(f"nie zapiszę strony {n} jako {na.upper()}")
+            cel = Path(opcje["katalog"]) / f"s-{n:04}.{na}"
+            cel.write_bytes(dane.tobytes())
+            pliki.append([n, str(cel)])
+            strona.close()
+        return {"pliki": pliki}
+    finally:
+        doc.close()
+
+
 def _pdf_strony(opcje: dict[str, str]) -> dict:
     try:
         import pypdfium2 as pdfium  # type: ignore[import-not-found]
@@ -183,12 +222,7 @@ def _pdf_strony(opcje: dict[str, str]) -> dict:
     strony = opcje.get("strony") or None
     dpi = float(opcje.get("dpi", "200"))
     tmp = Path(opcje["tmp"])
-    try:
-        doc = pdfium.PdfDocument(str(plik))
-    except pdfium.PdfiumError as e:
-        if "password" in str(e).lower():
-            raise Blad("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz") from None
-        raise Blad(f"nie otworzę PDF {plik.name}: {e}") from None
+    doc = _otworz_pdf(plik)
     out = []
     try:
         for i in _zakres_stron(strony, len(doc)):
@@ -218,6 +252,8 @@ def main() -> int:
             _wypisz(_stan())
         elif polecenie == "czytaj-indra":
             _wypisz(_czytaj_indra(_opcje(sys.argv[2:])))
+        elif polecenie == "pdf":
+            _wypisz(_pdf(_opcje(sys.argv[2:])))
         elif polecenie == "pdf-strony":
             _wypisz(_pdf_strony(_opcje(sys.argv[2:])))
         else:

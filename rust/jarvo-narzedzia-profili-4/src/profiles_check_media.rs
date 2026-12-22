@@ -25,7 +25,7 @@ use jarvo_fundament::system;
 pub const OPIS_MODULU: &str = "\
 Kontrola plików mediów względem specyfikacji platform (ffprobe; bez dodatkowych bibliotek).
 
-    python3 check_media.py <plik|katalog> [--spec ig-post] [--auto] [--max-mb 8] [--json]
+    jarvo skrypt check_media <plik|katalog> [--spec ig-post] [--auto] [--max-mb 8] [--json]
 
 --spec   sprawdza wszystkie pliki względem jednego klucza z tabeli SPECS
 --auto   dobiera spec po wymiarach pliku (i ostrzega, gdy żaden nie pasuje)

@@ -22,10 +22,10 @@ use crate::evalslib as ev;
 
 const OPIS_CLI: &str = r#"Wyniki evals floty: trend, punkt odniesienia i porównanie dwóch przebiegów (docs/RSI.md §R0).
 
-    python3 scripts/evals-wyniki.py trend [--agent jarvo-web] [--n 8] [--json]
-    python3 scripts/evals-wyniki.py odniesienie --agent jarvo-web --przebieg 20261013-2210
-    python3 scripts/evals-wyniki.py porownaj <przebieg A> <przebieg B> --agent jarvo-web [--json]
-    python3 scripts/evals-wyniki.py porownaj odniesienie <przebieg B> --agent jarvo-web
+    jarvo skrypt evals-wyniki trend [--agent jarvo-web] [--n 8] [--json]
+    jarvo skrypt evals-wyniki odniesienie --agent jarvo-web --przebieg 20261013-2210
+    jarvo skrypt evals-wyniki porownaj <przebieg A> <przebieg B> --agent jarvo-web [--json]
+    jarvo skrypt evals-wyniki porownaj odniesienie <przebieg B> --agent jarvo-web
 
 Katalog wyników (--wyniki): domyślnie <dane>/jarvo/evals (JARVO_EVAL_RESULTS albo JARVO_DATA_DIR/evals),
 inaczej evals/results w repo. Przebieg to nazwa katalogu <data> albo ścieżka do niego.

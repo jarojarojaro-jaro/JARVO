@@ -272,7 +272,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
     }
     if !nz::silnikjava_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnikjava: python3 $HERMES_HOME/scripts/narzedzia.py instaluj silnikjava".to_owned(),
+            "✗ brak silnikjava: jarvo skrypt narzedzia instaluj silnikjava".to_owned(),
         ));
     }
     let voxel = nz::VOXEL.as_path();

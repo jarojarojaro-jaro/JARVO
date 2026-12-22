@@ -35,7 +35,7 @@ je przejrzeć na nowo. `medium`/`low` to ostrzeżenia w raporcie.
 każdym systemie: ten sam skill daje ten sam wynik na Linuksie, macOS i Windows.
 
 Ręcznie (np. przed dodaniem nowego źródła do locka):
-  python3 scripts/skan_skilli.py <katalog skilla albo katalog z wieloma skillami> [--hermes-src <checkout>] [--json]
+  jarvo skrypt skan_skilli <katalog skilla albo katalog z wieloma skillami> [--hermes-src <checkout>] [--json]
 "#;
 
 fn waga(regula: &str) -> i64 {

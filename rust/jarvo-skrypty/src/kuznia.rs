@@ -45,10 +45,10 @@ const OPIS_CLI: &str = r#"Kuźnia skilli (docs/RSI.md §6): poprawka jednego ski
 
 Skrypt wykonuje kolejne kroki kuźni bez dostępu do produkcji:
 
-    python3 scripts/kuznia.py proponuj --agent jarvo-web --skill web/nowa-strona --przebieg <agent>.jsonl --out kandydat.md
-    python3 scripts/kuznia.py sprawdz  --agent jarvo-web --skill web/nowa-strona --kandydat kandydat.md --out <katalog>
-    python3 scripts/kuznia.py start    --agent jarvo-web --skill web/nowa-strona --powtorzenia 3 --budzet 5 --out <katalog>
-    python3 scripts/kuznia.py ocen     --agent jarvo-web --skill web/nowa-strona --baza <agent>.jsonl --kandydat-wyniki <agent>.jsonl --out <katalog>
+    jarvo skrypt kuznia proponuj --agent jarvo-web --skill web/nowa-strona --przebieg <agent>.jsonl --out kandydat.md
+    jarvo skrypt kuznia sprawdz  --agent jarvo-web --skill web/nowa-strona --kandydat kandydat.md --out <katalog>
+    jarvo skrypt kuznia start    --agent jarvo-web --skill web/nowa-strona --powtorzenia 3 --budzet 5 --out <katalog>
+    jarvo skrypt kuznia ocen     --agent jarvo-web --skill web/nowa-strona --baza <agent>.jsonl --kandydat-wyniki <agent>.jsonl --out <katalog>
 
 Zasady (docs/RSI.md §1): proponujący widzi tylko nieudane scenariusze zbioru ROBOCZEGO (bez odłożonego, bez kanarków);
 jest z innej rodziny modeli niż sędzia; limity sprawdzamy, zanim wydamy cokolwiek na evals; bramki: poprawa na

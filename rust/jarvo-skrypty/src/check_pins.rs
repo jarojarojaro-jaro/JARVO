@@ -32,7 +32,7 @@ use jarvo_fundament::system;
 
 const OPIS_CLI: &str = r#"Sprawdza przypięte pakiety narzędzi obrazu (npm i Python) względem zasad obrazu Hermesa.
 
-    python3 scripts/check-pins.py [--node 26.5.1] [--python 3.12]
+    jarvo skrypt check-pins [--node 26.5.1] [--python 3.12]
 
 Czy przypięte wersje istnieją i pasują do obrazu: npm `engines.node` względem Node obrazu (`engine-strict` wywraca
 budowę), Python `requires_python` względem venv narzędzi (ManimGX: venv na 3.13). Wiek wersji to tylko informacja: o dodaniu decyduje
@@ -126,7 +126,6 @@ fn korzen_repo() -> PathBuf {
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
             || p.join("vendor").join("skills.lock.yaml").is_file()
-            || p.join("scripts").join("check-pins.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {

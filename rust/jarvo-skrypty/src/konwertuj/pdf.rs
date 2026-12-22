@@ -231,12 +231,10 @@ pub fn gs_zamien(
     le_path_z_wpisow(pary, dst)
 }
 
-// --------------------------------------------------------------------------- PDFium (poppler-utils)
+// --------------------------------------------------------------------------- PDFium
 
 pub fn pdfium_dostepny() -> bool {
-    program("pdftoppm").is_some()
-        && program("pdftotext").is_some()
-        && program("pdfinfo").is_some()
+    crate::ocr::styk_pdf_gotowy()
 }
 
 pub fn pdfium_krawedzie() -> Vec<(String, String, f64)> {
@@ -248,38 +246,18 @@ pub fn pdfium_krawedzie() -> Vec<(String, String, f64)> {
 }
 
 fn pdfium_liczba_stron(pdf: &str) -> Result<i64, Blad> {
-    let cmd = vec!["pdfinfo".to_owned(), pdf.to_owned()];
-    let r = super::narzedzia::proc(&cmd, Some(120.0), None, None).map_err(|_| {
-        Blad("Nie otworzę PDF (uszkodzony albo to nie PDF): nie uruchomię pdfinfo".to_owned())
-    })?;
-    if r.returncode != 0 {
-        let wszystko = format!("{} {}", r.stderr, r.stdout).to_lowercase();
-        if wszystko.contains("password") {
-            return Err(Blad(
-                "PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz."
-                    .to_owned(),
-            ));
-        }
-        let pierwsza = r
-            .stderr
-            .lines()
-            .chain(r.stdout.lines())
-            .find(|l| !jarvo_fundament::system::py_strip(l).is_empty())
-            .unwrap_or("nieczytelny PDF");
-        return Err(Blad(format!(
-            "Nie otworzę PDF (uszkodzony albo to nie PDF): {}",
-            jarvo_fundament::system::py_strip(pierwsza)
-        )));
-    }
-    for linia in r.stdout.lines() {
-        if let Some(wartosc) = linia.strip_prefix("Pages:")
-            && let Ok(n) = jarvo_fundament::system::py_strip(wartosc).parse::<i64>() {
-                return Ok(n);
-            }
-    }
-    Err(Blad(
-        "Nie otworzę PDF (uszkodzony albo to nie PDF): brak liczby stron".to_owned(),
-    ))
+    crate::ocr::styk_pdf(&["--rodzaj", "info", "--plik", pdf])
+        .map_err(Blad)?
+        .get("liczba")
+        .and_then(Value::as_i64)
+        .ok_or_else(|| Blad("PDFium: brak liczby stron".to_owned()))
+}
+
+fn numery_stron(lista: Option<Vec<i64>>, liczba: i64) -> String {
+    let numery = lista
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| (1..=liczba).collect());
+    numery.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
 }
 
 fn pole_tekst<'a>(z: &'a Map<String, Value>, klucz: &str) -> Result<&'a str, Blad> {
@@ -297,30 +275,21 @@ fn zadanie_pdfium(z: &Map<String, Value>) -> Result<Value, Blad> {
     let rodzaj = pole_tekst(z, "rodzaj")?.to_owned();
     if rodzaj == "tekst" {
         let wyjscie = pole_tekst(z, "wyjscie")?.to_owned();
-        let numery: Vec<i64> = lista
-            .filter(|l| !l.is_empty())
-            .unwrap_or_else(|| (1..=liczba).collect());
-        let mut teksty: Vec<String> = Vec::new();
-        for nr in numery {
-            let cmd = vec![
-                "pdftotext".to_owned(),
-                "-enc".to_owned(),
-                "UTF-8".to_owned(),
-                "-f".to_owned(),
-                nr.to_string(),
-                "-l".to_owned(),
-                nr.to_string(),
-                pdf.clone(),
-                "-".to_owned(),
-            ];
-            let r = run(&cmd, "PDFium", 300, None, &[0], None)?;
-            let tekst = r
-                .stdout
-                .replace("\r\n", "\n")
-                .replace('\r', "\n");
-            let tekst = tekst.trim_matches('\n').to_owned();
-            teksty.push(tekst);
-        }
+        let numery = numery_stron(lista, liczba);
+        let odp = crate::ocr::styk_pdf(&["--rodzaj", "tekst", "--plik", &pdf, "--strony", &numery]).map_err(Blad)?;
+        let teksty: Vec<String> = odp
+            .get("teksty")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|t| {
+                t.replace("\r\n", "\n")
+                    .replace('\r', "\n")
+                    .trim_matches('\n')
+                    .to_owned()
+            })
+            .collect();
         let wynik = format!("{}\n", teksty.join("\n\n"));
         zapisz_tekst(Path::new(&wyjscie), &wynik)?;
         let mut mapa = Map::new();
@@ -352,47 +321,25 @@ fn zadanie_pdfium(z: &Map<String, Value>) -> Result<Value, Blad> {
         .unwrap_or(90);
     let katalog = pole_tekst(z, "katalog")?.to_owned();
     let na = pole_tekst(z, "na")?.to_owned();
-    let numery: Vec<i64> = lista
-        .filter(|l| !l.is_empty())
-        .unwrap_or_else(|| (1..=liczba).collect());
-    let mut pliki: Vec<Value> = Vec::new();
-    let katalog_path = Path::new(&katalog);
-    for nr in numery {
-        let prefix = dolacz(katalog_path, &format!("s-{nr:04}"));
-        let mut cmd = vec!["pdftoppm".to_owned()];
-        if na == "jpg" {
-            cmd.extend([
-                "-jpeg".to_owned(),
-                "-jpegopt".to_owned(),
-                format!("quality={jakosc}"),
-            ]);
-        } else {
-            cmd.push("-png".to_owned());
-        }
-        cmd.extend([
-            "-r".to_owned(),
-            format!("{dpi}"),
-            "-f".to_owned(),
-            nr.to_string(),
-            "-l".to_owned(),
-            nr.to_string(),
-            "-singlefile".to_owned(),
-            pdf.clone(),
-            prefix.to_string_lossy().into_owned(),
-        ]);
-        run(&cmd, "PDFium", 600, None, &[0], None)?;
-        let cel = dolacz(katalog_path, &format!("s-{nr:04}.{na}"));
-        if !cel.is_file() {
-            return Err(Blad(format!(
-                "Nie zapiszę strony jako {}.",
-                na.to_uppercase()
-            )));
-        }
-        pliki.push(Value::Array(vec![
-            Value::from(nr),
-            Value::String(cel.to_string_lossy().into_owned()),
-        ]));
-    }
+    let numery = numery_stron(lista, liczba);
+    let odp = crate::ocr::styk_pdf(&[
+        "--rodzaj",
+        "obrazy",
+        "--plik",
+        &pdf,
+        "--strony",
+        &numery,
+        "--dpi",
+        &dpi.to_string(),
+        "--na",
+        &na,
+        "--jakosc",
+        &jakosc.to_string(),
+        "--katalog",
+        &katalog,
+    ])
+    .map_err(Blad)?;
+    let pliki = odp.get("pliki").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut mapa = Map::new();
     mapa.insert("liczba".to_owned(), Value::from(liczba));
     mapa.insert("pliki".to_owned(), Value::Array(pliki));

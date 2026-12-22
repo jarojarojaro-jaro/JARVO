@@ -37,16 +37,16 @@ use jarvo_fundament::system;
 
 const OPIS: &str = r##"Figury izometryczne ze świeceniem (iso-glow) po polsku: strona HTML, kontrola, PNG i film.
 
-    python3 iso.py zbuduj fig.js [fig2.js …] -o strona.html [--tytul "Ekspres"] [--paleta ember|city]
+    jarvo skrypt iso zbuduj fig.js [fig2.js …] -o strona.html [--tytul "Ekspres"] [--paleta ember|city]
                           [--akcent "#E4572E" | --akcent "Marka=#E4572E,#FFB27A" …] [--motyw auto|ciemny|jasny]
                           [--kadr] [--podpis] [--demo] [--bez-stopki] [--kroj osadz|systemowy]
-    python3 iso.py sprawdz fig.js|strona.html [--przegladarka [--czas 3]] [--json]
-    python3 iso.py figury strona.html
-    python3 iso.py png strona.html -o fig.png [--figura ID | --wszystkie] [--czas 1.5] [--rozmiar 1600x1200]
+    jarvo skrypt iso sprawdz fig.js|strona.html [--przegladarka [--czas 3]] [--json]
+    jarvo skrypt iso figury strona.html
+    jarvo skrypt iso png strona.html -o fig.png [--figura ID | --wszystkie] [--czas 1.5] [--rozmiar 1600x1200]
                        [--skala 2] [--motyw ciemny] [--akcent NAZWA] [--przezroczyste] [--podpis]
-    python3 iso.py wideo strona.html -o film.mp4 [--figura ID] [--dlugosc 6] [--fps 30] [--rozmiar 1920x1080]
+    jarvo skrypt iso wideo strona.html -o film.mp4 [--figura ID] [--dlugosc 6] [--fps 30] [--rozmiar 1920x1080]
                          [--motyw ciemny] [--podpis] [--rownolegle N]
-    python3 iso.py flota -o flota.html|flota.js [--fleet fleet.yaml] [--przyklad sherlock,web,studio]
+    jarvo skrypt iso flota -o flota.html|flota.js [--fleet fleet.yaml] [--przyklad sherlock,web,studio]
                          [opcje jak w zbuduj]   # wieża floty z fleet.yaml: „jak działa usługa”
 
 Szablon i kernel: iso-glow (April Zhu) na iso-figure (Tolga Cohce), MIT, kopia w assets/iso-glow. Nakładka Jarva:

@@ -449,7 +449,7 @@ fn katalog_ujec() -> Result<Vec<Map<String, Value>>, BladSkryptu> {
     let lib = root.join("gallery").join("api").join("library.json");
     if !lib.exists() {
         return Err(BladSkryptu::SystemExit(format!(
-            "brak katalogu kart ({}): python3 $HERMES_HOME/scripts/narzedzia.py instaluj shotcraft",
+            "brak katalogu kart ({}): jarvo skrypt narzedzia instaluj shotcraft",
             lib.display()
         )));
     }

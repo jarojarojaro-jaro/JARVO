@@ -21,7 +21,7 @@ use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
 
 /// Pomoc polecenia `jarvo skrypt jarvo_link -h` (dawny `__doc__.strip()`).
-pub const POMOC: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120).\n\n    python3 scripts/jarvo_link.py <plik albo katalog> [...]\n\nWypisuje adres, który działa w przeglądarce użytkownika: strona HTML z CSS/JS/obrazkami obok, obraz, PDF, wideo, tekst.\nKatalog oznacza jego index.html. Tylko pliki z <JARVO_DIR>/{workspaces,missions,knowledge,inbox}.\nLink jest ważny 7 dni; ten sam katalog dostaje ten sam link.\nPodgląd stron słucha na 127.0.0.1 i, gdy panel jest w sieci Tailscale, także na jego adresie w sieci (wtedy link\nma ten adres). Ekran telefonu pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`).";
+pub const POMOC: &str = "Link do obejrzenia wyniku w przeglądarce użytkownika (serwer podglądu Jarvo HQ, port 9120).\n\n    jarvo skrypt jarvo_link <plik albo katalog> [...]\n\nWypisuje adres, który działa w przeglądarce użytkownika: strona HTML z CSS/JS/obrazkami obok, obraz, PDF, wideo, tekst.\nKatalog oznacza jego index.html. Tylko pliki z <JARVO_DIR>/{workspaces,missions,knowledge,inbox}.\nLink jest ważny 7 dni; ten sam katalog dostaje ten sam link.\nPodgląd stron słucha na 127.0.0.1 i, gdy panel jest w sieci Tailscale, także na jego adresie w sieci (wtedy link\nma ten adres). Ekran telefonu pokazuje okno scrcpy na komputerze właściciela (`jarvo android ekran`).";
 
 /// Adres podglądu, gdy nie ma zmiennej i pliku `state/preview.json`.
 pub const DOMYSLNY_URL: &str = "http://127.0.0.1:9120";

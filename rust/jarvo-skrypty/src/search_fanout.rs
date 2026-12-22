@@ -14,7 +14,7 @@ use jarvo_fundament::json::dumps;
 const BEZ_WYSZUKIWARKI: &str = "brak wyszukiwarki dla search_fanout.py: nie ma paczki ddgs w tym Pythonie; szukaj narzędziem web_search (Hermes sam wybiera najlepszą dostępną wyszukiwarkę)";
 const OPIS_CLI: &str = r#"Jedno zapytanie → wiele kategorii i języków, deduplikacja URL-i, wynik JSON.
 
-    python3 search_fanout.py "zapytanie" [--lang pl] [--lang en] [--category general --category news]
+    jarvo skrypt search_fanout "zapytanie" [--lang pl] [--lang en] [--category general --category news]
                             [--time day|week|month|year] [--limit 20]
 
 Wyszukiwarka (docs/NATYWNIE.md U01, decyzja I14 „najlepsza dostępna”):

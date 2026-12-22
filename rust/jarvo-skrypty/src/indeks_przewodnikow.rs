@@ -34,7 +34,7 @@ const LIMIT_OPISU: usize = 220;
 
 const OPIS: &str = r#"INDEX.tsv nakładki `modern-web-guidance` (jarvo-web): lokalna wyszukiwarka przewodników Modern Web Guidance.
 
-    python3 scripts/indeks_przewodnikow.py <klon modern-web-guidance na commicie z locka>
+    jarvo skrypt indeks_przewodnikow <klon modern-web-guidance na commicie z locka>
 
 Wejście: klon repo dystrybucji (https://github.com/GoogleChrome/modern-web-guidance) na commicie `rev` źródła
 `modern-web-guidance` z vendor/skills.lock.yaml (skrypt sprawdza HEAD). Wyjście: INDEX.tsv w skillu własnym, nad
@@ -107,7 +107,6 @@ fn korzen_repo() -> PathBuf {
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
             || p.join("vendor").join("skills.lock.yaml").is_file()
-            || p.join("scripts").join("indeks_przewodnikow.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {

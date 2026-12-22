@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 const OPIS_CLI: &str = r#"Buduje gotowe dystrybucje profili Hermesa z tego repo.
 
-    python scripts/build.py --dane <HERMES_HOME> --hermes-src <checkout Hermesa> --out <root>/build
+    jarvo skrypt build --dane <HERMES_HOME> --hermes-src <checkout Hermesa> --out <root>/build
         [--repo-dir <kod Jarva>] [--bin-dir <program>/bin-floty] [--tools-dir <program>/narzedzia-floty] [--py <python>]
         [--system windows|macos|linux] [--node-modules <narzędzia npm>] [--chrome <Google Chrome z systemu>]
 

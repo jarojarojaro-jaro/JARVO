@@ -188,7 +188,7 @@ pub fn sciezka_aplikacji(repo: Option<&str>, current_json: &Value) -> Option<Pat
         return None;
     }
     let app = system::pathlib(OsStr::new(&sciezka_app));
-    if zlacz_wiele(&app, &["jarvo", "przy_uzyciu.py"]).is_file() {
+    if zlacz_wiele(&app, &["vendor", "natywne.lock.json"]).is_file() {
         Some(app)
     } else {
         None
@@ -999,8 +999,8 @@ mod testy {
     fn sciezka_aplikacji_tylko_bezwzgledna_z_przy_uzyciu() {
         let t = Katalog::nowy();
         let app = t.sciezka().join("app");
-        fs::create_dir_all(app.join("jarvo")).unwrap();
-        fs::write(app.join("jarvo").join("przy_uzyciu.py"), b"").unwrap();
+        fs::create_dir_all(app.join("vendor")).unwrap();
+        fs::write(app.join("vendor").join("natywne.lock.json"), b"{}").unwrap();
         let biezace = json!({"app": app.to_string_lossy()});
         assert_eq!(sciezka_aplikacji(None, &biezace), Some(app.clone()));
         assert_eq!(sciezka_aplikacji(Some("app"), &biezace), None);

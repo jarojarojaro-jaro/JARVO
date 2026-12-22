@@ -59,8 +59,9 @@ pub const PROBY_GIT: i32 = 3;
 /// Przerwa przed kolejną próbą gita (sekundy).
 pub const PRZERWA_GIT_S: f64 = 10.0;
 /// Pliki brandingu, od których zależy łatana kopia dista.
-pub const PLIKI_BRANDINGU: [&str; 6] = [
-    "patch_dashboard.py",
+pub const PLIKI_BRANDINGU: [&str; 7] = [
+    "../rust/jarvo-branding/src/lib.rs",
+    "../rust/jarvo-branding/src/wzory.rs",
     "powloka.json",
     "powloka.js",
     "i18n/pl.json",

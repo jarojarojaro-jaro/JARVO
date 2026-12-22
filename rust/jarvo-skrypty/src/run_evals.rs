@@ -36,7 +36,7 @@ use crate::evalslib as ev;
 const OPIS_CLI: &str = r#"Runner evals floty Jarvo. Uruchamiaj WYŁĄCZNIE w środowisku staging (bez dispatchera kanbana),
 bo scenariusze routingu tworzą karty.
 
-    python3 scripts/run-evals.py [--agent jarvo] [--id jarvo-route-landing] [--zbior roboczy|odlozony]
+    jarvo skrypt run-evals [--agent jarvo] [--id jarvo-route-landing] [--zbior roboczy|odlozony]
                                  [--powtorzenia 3] [--judge-model anthropic/claude-sonnet-5.5]
                                  [--ustaw-odniesienie] [--dry-run] [--out evals/results]
 

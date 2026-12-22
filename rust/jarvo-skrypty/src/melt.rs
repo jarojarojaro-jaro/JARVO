@@ -29,9 +29,9 @@ use jarvo_logika_instalacji::venvy;
 
 const OPIS: &str = r#"melt (MLT 7) z AppImage Kdenlive: render i sprawdzenie projektu `.kdenlive` / `.mlt` bez okna.
 
-    python3 melt.py projekt.kdenlive -consumer avformat:film.mp4 vcodec=libx264 acodec=aac
-    python3 melt.py film.mp4 -profile vertical_hd_30 -filter crop center=1         -attach dynamictext:"Napis" geometry=0%/75%:100%x15% halign=center size=72         -consumer avformat:pion.mp4 vcodec=libx264 acodec=aac preset=veryfast threads=2
-    python3 melt.py --program          # ścieżka AppImage Kdenlive (pobiera ją przy pierwszym użyciu)
+    jarvo skrypt melt projekt.kdenlive -consumer avformat:film.mp4 vcodec=libx264 acodec=aac
+    jarvo skrypt melt film.mp4 -profile vertical_hd_30 -filter crop center=1         -attach dynamictext:"Napis" geometry=0%/75%:100%x15% halign=center size=72         -consumer avformat:pion.mp4 vcodec=libx264 acodec=aac preset=veryfast threads=2
+    jarvo skrypt melt --program          # ścieżka AppImage Kdenlive (pobiera ją przy pierwszym użyciu)
 
 AppImage Kdenlive (vendor/natywne.yaml `kdenlive`) ma w środku melt, ffmpeg i moduły MLT; skrypt montuje go
 (FUSE 2), ustawia otoczenie jak AppRun paczki (moduły MLT, Qt bez ekranu) i uruchamia melt z podanymi argumentami.

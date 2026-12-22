@@ -106,7 +106,6 @@ fn katalog_kodu() -> PathBuf {
     let ma_kod = |k: &Path| {
         k.join("jarvo").join("start.py").is_file()
             || k.join("vendor").join("natywne.lock.json").is_file()
-            || k.join("scripts").join("build.py").is_file()
     };
     if let Some(k) = program.ancestors().skip(1).find(|k| ma_kod(k)) {
         return k.to_path_buf();

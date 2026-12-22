@@ -28,8 +28,8 @@ use jarvo_fundament::system;
 /// Opis modułu z `jarvo skrypt seo_check` (treść pomocy CLI).
 pub const OPIS_MODULU: &str = r#"Kontrola SEO on-page, „head” i widoczności: jedna strona albo cały build (tylko biblioteka standardowa).
 
-    python3 seo_check.py <url|plik.html> [--json] [--base-url https://domena.pl] [--podglad]
-    python3 seo_check.py --dir dist [--base-url https://domena.pl] [--json]
+    jarvo skrypt seo_check <url|plik.html> [--json] [--base-url https://domena.pl] [--podglad]
+    jarvo skrypt seo_check --dir dist [--base-url https://domena.pl] [--json]
 
 Jedna strona, sekcje:
   head     title, description, canonical (bezwzględny, ten sam host co strona), lang, viewport, noindex,

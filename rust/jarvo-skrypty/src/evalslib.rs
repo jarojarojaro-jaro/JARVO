@@ -84,8 +84,6 @@ pub fn korzen_repo() -> PathBuf {
     }
     for korzen in &korzenie {
         if korzen.join("fleet.yaml").is_file()
-            || korzen.join("scripts").join("build.py").is_file()
-            || korzen.join("scripts").join("new-agent.py").is_file()
         {
             return zrealizuj(korzen);
         }

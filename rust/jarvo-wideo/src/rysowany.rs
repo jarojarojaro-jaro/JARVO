@@ -479,7 +479,7 @@ fn scena(styl: &str, pion: bool, tytul: &str) -> String {
 fn silnik() -> Result<PathBuf, BladSkryptu> {
     if !nz::silnikjava_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnikjava: python3 $HERMES_HOME/scripts/narzedzia.py instaluj silnikjava".to_owned(),
+            "✗ brak silnikjava: jarvo skrypt narzedzia instaluj silnikjava".to_owned(),
         ));
     }
     Ok(nz::SILNIKJAVA.clone())
@@ -941,7 +941,7 @@ fn cmd_glos(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 
 fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     silnik()?;
-    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak playwright w Pythonie", "")?;
+    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak Playwrighta", "")?;
     let katalog = PathBuf::from(pole_tekst(pola, "katalog").unwrap_or_default());
     let strona_html = katalog.join("index.html");
     if !strona_html.is_file() {
@@ -1067,7 +1067,7 @@ fn cmd_sprawdz(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 
 fn cmd_film(pola: &Map<String, Value>, z_kodu: &[String]) -> Result<i32, BladSkryptu> {
     silnik()?;
-    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak playwright w Pythonie", "")?;
+    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak Playwrighta", "")?;
     let katalog = PathBuf::from(pole_tekst(pola, "katalog").unwrap_or_default());
     let strona_html = katalog.join("index.html");
     if !strona_html.is_file() {
@@ -1225,7 +1225,7 @@ fn cmd_style(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
 
 fn cmd_wzor(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     let sj = silnik()?;
-    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak playwright w Pythonie", "")?;
+    nz::wymagaj_playwright("", "JARVO_RYSOWANY_REEXEC", "brak Playwrighta", "")?;
     let styl_arg = pole_tekst(pola, "styl").unwrap_or_default();
     let lista = style(&sj)?;
     if !lista

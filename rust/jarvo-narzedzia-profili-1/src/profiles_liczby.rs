@@ -41,7 +41,7 @@ pub const START_PRACOWNIKA_S: i64 = 120;
 /// Opis CLI: dokładnie dawny docstring modułu `liczby.py`, używany w `--help`.
 pub const OPIS_CLI: &str = r#"Liczby floty bez modelu (0 tokenów): jakość, eskalacje, awarie, cisza i tokeny z kanban.db i state.db.
 
-    python3 liczby.py [--dni 7] [--dane /opt/data] [--json]
+    jarvo skrypt liczby [--dni 7] [--dane /opt/data] [--json]
 
 Jedna definicja dla przeglądu tygodnia (fleet_report.py) i Jarvo HQ (hqbuild kopiuje ten plik do pluginu):
 karta zakończona za 1. razem = zakończona bez żadnego `changes_requested` (zarówno nowa zamykana samodzielnie przez

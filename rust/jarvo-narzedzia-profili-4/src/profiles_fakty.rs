@@ -45,8 +45,8 @@ pub const WZOR_ZNACZNIKA: &str = r"<[^<>]{3,}>";
 pub const OPIS_CLI: &str = "\
 Brief do filmu (`out/fakty.json`): fakty, liczby ze źródłem, analogie i słowniczek dla Wideografa.
 
-    python3 fakty.py szablon [-o out/fakty.json] [--temat \"Jak działa kolejka\"] [--dlugosc 90]
-    python3 fakty.py sprawdz out/fakty.json [--rejestr out/zrodla.json] [--dlugosc 90] [--json]
+    jarvo skrypt fakty szablon [-o out/fakty.json] [--temat \"Jak działa kolejka\"] [--dlugosc 90]
+    jarvo skrypt fakty sprawdz out/fakty.json [--rejestr out/zrodla.json] [--dlugosc 90] [--json]
 
 Wideograf czyta brief przy `film.py narracja` (liczba lektora z listy niepewnych zatrzymuje syntezę, liczba bez
 pokrycia daje ostrzeżenie, `slowniczek[].wymowa` mówi lektorowi, jak czytać termin) i przy pomiarze animacji

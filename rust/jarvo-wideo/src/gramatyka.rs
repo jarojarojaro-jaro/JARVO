@@ -977,7 +977,7 @@ fn html_wideo(args: &[String]) -> i32 {
 fn wymagaj_silnika() -> Result<(), BladSkryptu> {
     if !narzedzia::huashu_gotowe()? {
         return Err(BladSkryptu::SystemExit(
-            "✗ brak silnika huashu-art-motion: python3 $HERMES_HOME/scripts/narzedzia.py instaluj huashu".to_owned(),
+            "✗ brak silnika huashu-art-motion: jarvo skrypt narzedzia instaluj huashu".to_owned(),
         ));
     }
     Ok(())

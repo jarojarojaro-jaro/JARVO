@@ -46,8 +46,8 @@ const OPIS_CLI: &str = r#"Prosty polski bez modelu (skill `prosty-polski`, wzór
 strona bierna i łańcuchy rzeczowników w tekście do właściciela. Długości zdań nie liczymy: właściciel 15.11 („ma być
 same potrzebne info, nie robimy jednej reguły krótkości”), kryterium to treść, nie liczba słów.
 
-    python3 prosty.py plik.md [...]            # albo --tekst "…", albo - (stdin)
-    python3 prosty.py --tydzien                # wiadomości Jarva do właściciela z 7 dni (state.db), jak w przeglądzie tygodnia
+    jarvo skrypt prosty plik.md [...]            # albo --tekst "…", albo - (stdin)
+    jarvo skrypt prosty --tydzien                # wiadomości Jarva do właściciela z 7 dni (state.db), jak w przeglądzie tygodnia
 
 Słownik zamienników: skills/fleet/prosty-polski/references/slownik.md (jedno źródło dla skilla i skryptu).
 Kod: 0 = bez potknięć, 1 = są potknięcia. Ostatnia linia wyjścia to JSON."#;

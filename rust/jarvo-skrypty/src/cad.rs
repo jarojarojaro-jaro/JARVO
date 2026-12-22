@@ -51,18 +51,18 @@ const WYBORY_MATERIALU: [&str; 9] = [
 ];
 const OPIS_CLI: &str = r##"Warsztat 3D floty: model z kodu build123d → STEP, STL, GLB, 3MF + raport, podgląd PNG i film obrotu.
 
-    python3 cad.py zbuduj model.py -o out/ [--nazwa czesc] [--formaty step,stl,glb,3mf] [--dokladnosc 0.05]
+    jarvo skrypt cad zbuduj model.py -o out/ [--nazwa czesc] [--formaty step,stl,glb,3mf] [--dokladnosc 0.05]
                           [--material pla|petg|abs|asa|tpu|nylon|aluminium|stal|drewno | --gestosc 1.24]
                           [--podglad] [--mimo-bledow] [--limit 300] [--json]
-    python3 cad.py podglad czesc.glb -o czesc.png [--rozmiar 1600x1200] [--kat 35] [--wysokosc 25] [--kolor "#9AA4B2"]
+    jarvo skrypt cad podglad czesc.glb -o czesc.png [--rozmiar 1600x1200] [--kat 35] [--wysokosc 25] [--kolor "#9AA4B2"]
                            [--tlo "#F4F4F2" | --przezroczyste] [--siatka] [--bez-krawedzi] [--skala 1]
-    python3 cad.py obrot czesc.glb -o obrot.mp4 [--sekundy 6] [--fps 30] [--rozmiar 1080x1080] [opcje jak w podglad]
-    python3 cad.py stan [--json]
-    python3 cad.py zainstaluj [--json]      # instalacja natywna: silnik CAD teraz, zamiast przy pierwszym `zbuduj`
+    jarvo skrypt cad obrot czesc.glb -o obrot.mp4 [--sekundy 6] [--fps 30] [--rozmiar 1080x1080] [opcje jak w podglad]
+    jarvo skrypt cad stan [--json]
+    jarvo skrypt cad zainstaluj [--json]      # instalacja natywna: silnik CAD teraz, zamiast przy pierwszym `zbuduj`
 
 Silnik: build123d (Apache-2.0) na OpenCascade (cadquery-ocp, LGPL-2.1) w osobnym venvie: w obrazie /opt/jarvo/venvs/cad,
 w instalacji natywnej venv `cad` z manifestu (vendor/natywne.yaml, `kiedy: przy-uzyciu`: pierwsze `zbuduj` instaluje
-go przez jarvo/przy_uzyciu.py z locka z sumami, ok. 215 MB pobrania), albo JARVO_CAD_PYTHON. Skrypt modelu przypisuje
+go z locka z sumami, ok. 215 MB pobrania), albo JARVO_CAD_PYTHON. Skrypt modelu przypisuje
 gotowy kształt do zmiennej `wynik`, wymiary w milimetrach. Budowa idzie bez sieci (cad_model.py blokuje gniazda).
 Podgląd i film: Three.js (MIT) na stronie cad_podglad.html, WebGL na CPU przez SwiftShader, film sklejany ffmpeg.
 Paczki three i playwright-core to narzędzia npm floty z infra/node/package-lock.json: w obrazie /opt/jarvo/node,

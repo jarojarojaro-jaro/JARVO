@@ -37,7 +37,7 @@ stronę HTML z kaflami, paskami jakości i tokenów na agenta oraz listami kart.
 `<dane>/jarvo/workspaces/jarvo/raporty/tydzien-RRRR-MM-DD.html` (podgląd w Jarvo HQ) i link na 7 dni z `jarvo_link.py`
 (np. na telefonie). Strona statyczna: CSP bez skryptów i sieci, tytuły kart escapowane (to dane od agentów).
 
-    python3 raport_strona.py --fixture dane.json [--out strona.html]   # podgląd z zapisanych danych"#;
+    jarvo skrypt raport_strona --fixture dane.json [--out strona.html]   # podgląd z zapisanych danych"#;
 
 /// Błąd operacji modułu: błąd rdzenia albo przerwanie sygnałem Pythona.
 #[derive(Debug)]

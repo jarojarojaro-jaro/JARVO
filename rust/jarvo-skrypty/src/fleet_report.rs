@@ -60,7 +60,6 @@ fn ma_korzen_profilu(korzen: &Path) -> bool {
         .join("references")
         .join("slownik.md")
         .is_file()
-        || profil.join("scripts").join("fleet_report.py").is_file()
 }
 
 fn plik_skryptu_fleet_report() -> Option<PathBuf> {

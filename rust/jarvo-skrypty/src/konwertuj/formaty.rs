@@ -205,7 +205,7 @@ pub fn format_pliku(p: &Path) -> Result<String, Blad> {
             s
         };
         return Err(Blad(format!(
-            "Nie znam formatu „{opis}”. Formaty: python3 konwertuj.py --formaty"
+            "Nie znam formatu „{opis}”. Formaty: jarvo skrypt konwertuj --formaty"
         )));
     }
     Ok(f)

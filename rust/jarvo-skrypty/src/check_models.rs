@@ -89,7 +89,6 @@ fn korzen_repo() -> PathBuf {
     let wyglada = |p: &Path| {
         p.join("fleet.yaml").is_file()
             || p.join("vendor").join("skills.lock.yaml").is_file()
-            || p.join("scripts").join("check-models.py").is_file()
     };
     if let Ok(exe) = std::env::current_exe() {
         for przodek in exe.ancestors().skip(1) {

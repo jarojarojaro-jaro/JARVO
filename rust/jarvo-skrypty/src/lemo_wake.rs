@@ -51,10 +51,10 @@ const ZNAKI_CMD: &str = "&|<>^%!\"\r\n";
 
 const OPIS: &str = r#"lemo-wake dla Studia: jedno zdjęcie albo grafika → pętla ok. 5 s (MP4, GIF, WebP) i rozbicie na warstwy (PSD).
 
-    python3 lemo_wake.py sprawdz        # co gotowe (JSON): biblioteka, Python, playwright, przeglądarka, modele, zgoda
-    python3 lemo_wake.py instaluj       # raz: klon na przypiętym commicie + pakiety (ok. 350 MB, bez modeli)
-    python3 lemo_wake.py env            # eval "$(python3 lemo_wake.py env)": LW, LW_WARSTWY, LW_PY, LEMO_WAKE_MODELS, LW_HISTORIA
-    python3 lemo_wake.py uruchom -- <polecenie> [argumenty]   # to samo bez eval; {LW}, {LW_PY}… w argumentach
+    jarvo skrypt lemo_wake sprawdz        # co gotowe (JSON): biblioteka, Python, playwright, przeglądarka, modele, zgoda
+    jarvo skrypt lemo_wake instaluj       # raz: klon na przypiętym commicie + pakiety (ok. 350 MB, bez modeli)
+    jarvo skrypt lemo_wake env            # eval "$(jarvo skrypt lemo_wake env)": LW, LW_WARSTWY, LW_PY, LEMO_WAKE_MODELS, LW_HISTORIA
+    jarvo skrypt lemo_wake uruchom -- <polecenie> [argumenty]   # to samo bez eval; {LW}, {LW_PY}… w argumentach
 
 Biblioteka to sam skill z github.com/lemomo-ai/lemo-wake (wake + layers, bez upload: publikuje w cudzej galerii),
 na tym samym commicie co kopia skilla w profilu (vendor/skills.lock.yaml → lemo-wake). Zasady jak narzedzia.py
