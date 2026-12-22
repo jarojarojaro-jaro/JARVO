@@ -5,17 +5,20 @@ use std::cmp::Ordering;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
-use jarvo_rdzen::fundament::json::{dumps, prawdziwa};
-use jarvo_rdzen::system;
+use jarvo_rdzen::blad::{Blad, Rodzaj};
+use jarvo_rdzen::fundament::json::{prawdziwa, typ_pythona};
+use jarvo_rdzen::profiles_eksperyment::parsuj_json;
+use jarvo_rdzen::przenosne::{self, Kodowanie};
 use serde_json::{Map, Value};
 
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
 use super::{Stan, proces, tor};
+use crate::bledy::{BladSkryptu, traceback};
 
 mod twarze;
 
-const BOK: i64 = 480;
-const KLATEK: usize = 6;
+pub(crate) const BOK: i64 = 480;
+pub(crate) const KLATEK: usize = 6;
 const EV_MAX: f64 = 0.7;
 const SRODEK_MIN: f64 = 0.75;
 const ZYSK_MAX: f64 = 0.15;
@@ -23,8 +26,6 @@ const KONTRAST_MAX: f64 = 0.15;
 const SZAROSC_18: f64 = 0.49;
 const KOLOR_LUT_N: usize = 33;
 
-const P_PRZEPALENIA: f64 = 2.0;
-const P_CZERNIE: f64 = 5.0;
 const P_JASNOSC: (f64, f64) = (0.36, 0.55);
 const P_NOC: (f64, f64) = (0.22, 0.55);
 const P_NOC_JASNOSC: (f64, f64) = (0.06, 0.30);
@@ -34,49 +35,25 @@ const P_DOMINANTA: f64 = 4.0;
 const P_NASYCENIE: (f64, f64) = (14.0, 45.0);
 const P_KOLEC: f64 = 75.0;
 const P_SKORA_ODCIEN: (f64, f64) = (105.0, 138.0);
-const P_SKOK_JASNOSCI: f64 = 0.12;
-const P_SKOK_BARWY: f64 = 6.0;
 
 fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
-fn para(a: f64, b: f64) -> Value {
-    Value::Array(vec![f64_value(a), f64_value(b)])
-}
-
-fn progi_value() -> Value {
-    let mut m = Map::new();
-    m.insert("przepalenia".to_owned(), f64_value(P_PRZEPALENIA));
-    m.insert("czernie".to_owned(), f64_value(P_CZERNIE));
-    m.insert("jasnosc".to_owned(), para(P_JASNOSC.0, P_JASNOSC.1));
-    m.insert("noc".to_owned(), para(P_NOC.0, P_NOC.1));
-    m.insert("noc_jasnosc".to_owned(), para(P_NOC_JASNOSC.0, P_NOC_JASNOSC.1));
-    m.insert("twarz".to_owned(), para(P_TWARZ.0, P_TWARZ.1));
-    m.insert("kontrast".to_owned(), para(P_KONTRAST.0, P_KONTRAST.1));
-    m.insert("dominanta".to_owned(), f64_value(P_DOMINANTA));
-    m.insert("nasycenie".to_owned(), para(P_NASYCENIE.0, P_NASYCENIE.1));
-    m.insert("kolec".to_owned(), f64_value(P_KOLEC));
-    m.insert("skora_odcien".to_owned(), para(P_SKORA_ODCIEN.0, P_SKORA_ODCIEN.1));
-    m.insert("skok_jasnosci".to_owned(), f64_value(P_SKOK_JASNOSCI));
-    m.insert("skok_barwy".to_owned(), f64_value(P_SKOK_BARWY));
-    Value::Object(m)
-}
-
-type Twarze = Vec<Vec<[f64; 4]>>;
+pub(crate) type Twarze = Vec<Vec<[f64; 4]>>;
 
 #[derive(Clone, Debug)]
-struct Klatka {
-    w: usize,
-    h: usize,
-    px: Vec<f32>,
+pub(crate) struct Klatka {
+    pub(crate) w: usize,
+    pub(crate) h: usize,
+    pub(crate) px: Vec<f32>,
 }
 
 #[derive(Clone, Debug)]
-struct Skora {
-    odcien: f64,
-    jasnosc: f64,
-    nasycenie: f64,
+pub(crate) struct Skora {
+    pub(crate) odcien: f64,
+    pub(crate) jasnosc: f64,
+    pub(crate) nasycenie: f64,
 }
 
 impl Skora {
@@ -90,25 +67,25 @@ impl Skora {
 }
 
 #[derive(Clone, Debug)]
-struct Pomiar {
-    jasnosc: f64,
-    p10: f64,
-    p90: f64,
-    kontrast: f64,
-    przepalenia: f64,
-    czernie: f64,
-    a: f64,
-    b: f64,
-    dominanta: f64,
-    nasycenie: f64,
-    nasycenie_p95: f64,
-    skora: Option<Skora>,
-    noc: bool,
-    klatek: usize,
+pub(crate) struct Pomiar {
+    pub(crate) jasnosc: f64,
+    pub(crate) p10: f64,
+    pub(crate) p90: f64,
+    pub(crate) kontrast: f64,
+    pub(crate) przepalenia: f64,
+    pub(crate) czernie: f64,
+    pub(crate) a: f64,
+    pub(crate) b: f64,
+    pub(crate) dominanta: f64,
+    pub(crate) nasycenie: f64,
+    pub(crate) nasycenie_p95: f64,
+    pub(crate) skora: Option<Skora>,
+    pub(crate) noc: bool,
+    pub(crate) klatek: usize,
 }
 
 impl Pomiar {
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         let mut m = Map::new();
         m.insert("jasnosc".to_owned(), f64_value(self.jasnosc));
         m.insert("p10".to_owned(), f64_value(self.p10));
@@ -134,30 +111,54 @@ impl Pomiar {
     }
 }
 
-struct Info {
-    duration: f64,
-    w: i64,
-    h: i64,
-    sdr: String,
+#[derive(Clone, Debug)]
+pub(crate) struct Info {
+    pub(crate) duration: f64,
+    pub(crate) w: i64,
+    pub(crate) h: i64,
+    pub(crate) sdr: String,
 }
 
-fn info(stan: &Stan, src: &Path) -> Result<Info, String> {
-    let v = super::probe_cache(stan, src).map_err(|_| "nie można odczytać pliku".to_owned())?;
-    let duration = v.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
-    let w = super::int_z_value(v.get("w"));
-    let h = super::int_z_value(v.get("h"));
-    let sdr = match v.get("sdr") {
-        Some(Value::String(s)) => s.clone(),
-        _ => String::new(),
+fn blad_ff(e: Blad) -> BladSkryptu {
+    match e {
+        Blad::Komunikat {
+            rodzaj: Rodzaj::Runtime,
+            tekst,
+        } => traceback("FFError", tekst),
+        inne => inne.into(),
+    }
+}
+
+pub(crate) fn info(stan: &Stan, src: &Path) -> Result<Info, BladSkryptu> {
+    let v = if src.is_file() {
+        super::probe_cache(stan, src)?
+    } else {
+        Value::Null
     };
+    if v.get("ok").and_then(Value::as_bool).unwrap_or(false) {
+        let duration = v.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+        let w = super::int_z_value(v.get("w"));
+        let h = super::int_z_value(v.get("h"));
+        let sdr = match v.get("sdr") {
+            Some(Value::String(s)) => s.clone(),
+            _ => String::new(),
+        };
+        return Ok(Info { duration, w, h, sdr });
+    }
+    let p = crate::wideo_lib::probe(src).map_err(blad_ff)?;
+    let duration = p.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
+    let video = p.get("video").and_then(Value::as_object);
+    let w = video.and_then(|m| m.get("width")).and_then(Value::as_i64).unwrap_or(0);
+    let h = video.and_then(|m| m.get("height")).and_then(Value::as_i64).unwrap_or(0);
+    let sdr = video
+        .and_then(|m| m.get("sdr"))
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_owned();
     Ok(Info { duration, w, h, sdr })
 }
 
-fn brak_ffmpeg() -> String {
-    "Brak ffmpeg w PATH (instalacja Jarva ma FFmpeg z manifestu, obraz Hermesa w /usr/bin).".to_owned()
-}
-
-fn ostatnie_znaki(s: &str, limit: usize) -> String {
+pub(crate) fn ostatnie_znaki(s: &str, limit: usize) -> String {
     let znaki: Vec<char> = s.chars().collect();
     if znaki.len() <= limit {
         s.to_owned()
@@ -172,12 +173,12 @@ fn wl_even(n: f64) -> i64 {
     (r * 2).max(2)
 }
 
-fn rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
+pub(crate) fn rozmiar(w: i64, h: i64, bok: i64) -> (usize, usize) {
     let k = bok as f64 / w.max(h) as f64;
     (wl_even(w as f64 * k) as usize, wl_even(h as f64 * k) as usize)
 }
 
-fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: usize) -> Vec<f64> {
+pub(crate) fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: i64) -> Vec<f64> {
     let dur = info.duration;
     let a = max_f64(0.0, od.unwrap_or(0.0));
     let b = match do_ {
@@ -192,7 +193,7 @@ fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: usize) -> Vec<f64> 
         .collect()
 }
 
-fn klatka_rgb(
+pub(crate) fn klatka_rgb(
     ffmpeg: &OsStr,
     plugin_dir: &Path,
     src: &Path,
@@ -200,15 +201,16 @@ fn klatka_rgb(
     t: f64,
     wymiary: (usize, usize),
     grade: Option<&Map<String, Value>>,
-) -> Result<Vec<f32>, String> {
+) -> Result<Vec<f32>, BladSkryptu> {
     let (w, h) = wymiary;
     let mut czesci = vec![format!("scale={w}:{h}:flags=area")];
-    if let Some(g) = grade {
-        let lanc = tor::kolor_lancuch(&Value::Object(g.clone()), &info.sdr, w.min(h) as i64, "k", plugin_dir)
-            .map_err(|_| "zły grade koloru".to_owned())?;
-        if !lanc.is_empty() {
-            czesci.push(lanc);
-        }
+    let raw_grade = match grade {
+        Some(g) => Value::Object(g.clone()),
+        None => Value::Null,
+    };
+    let lanc = tor::kolor_lancuch(&raw_grade, &info.sdr, w.min(h) as i64, "k", plugin_dir)?;
+    if !lanc.is_empty() {
+        czesci.push(lanc);
     }
     czesci.push("format=rgb48le".to_owned());
     let vf = czesci.join(",");
@@ -237,15 +239,15 @@ fn klatka_rgb(
         "rawvideo".into(),
         "-".into(),
     ];
-    let wynik = proces::uruchom_sync(args, 120.0).map_err(|_| "ffmpeg: błąd".to_owned())?;
+    let wynik = proces::uruchom_sync(args, 120.0).map_err(|e| traceback("OSError", e))?;
     let potrzebne = w * h * 6;
     if wynik.kod != 0 || wynik.out.len() < potrzebne {
         let err = proces::stderr_tekst(&wynik.err);
         let ogon = ostatnie_znaki(&err, 300);
-        return Err(format!(
+        return Err(BladSkryptu::SystemExit(format!(
             "{} @ {t:.2} s: ffmpeg nie dał klatki ({ogon})",
             py::nazwa_pliku(src)
-        ));
+        )));
     }
     let mut px = Vec::with_capacity(w * h * 3);
     for chunk in wynik.out[..potrzebne].as_chunks::<6>().0 {
@@ -259,54 +261,29 @@ fn klatka_rgb(
     Ok(px)
 }
 
-fn klatki_info(
+pub(crate) fn klatki_info(
     stan: &Stan,
     src: &Path,
     info: &Info,
     ts: &[f64],
     bok: i64,
     grade: Option<&Map<String, Value>>,
-) -> Result<Vec<Klatka>, String> {
+) -> Result<Vec<Klatka>, BladSkryptu> {
     if info.w <= 0 || info.h <= 0 {
-        return Err("brak obrazu".to_owned());
+        return Err(traceback("KeyError", "'width'"));
     }
     let (w, h) = rozmiar(info.w, info.h, bok);
-    let ffmpeg = proces::tools().ffmpeg.ok_or_else(brak_ffmpeg)?;
+    let ffmpeg = crate::wideo_lib::need("ffmpeg")?;
     let mut out = Vec::with_capacity(ts.len());
     for t in ts {
-        let px = klatka_rgb(ffmpeg.as_os_str(), &stan.plugin_dir, src, info, *t, (w, h), grade)?;
+        let px = klatka_rgb(OsStr::new(ffmpeg.as_str()), &stan.plugin_dir, src, info, *t, (w, h), grade)?;
         out.push(Klatka { w, h, px });
     }
     Ok(out)
 }
 
-fn klip_src(klip: &Value) -> Result<PathBuf, String> {
-    let s = klip
-        .get("src")
-        .and_then(Value::as_str)
-        .ok_or_else(|| "brak src klipu".to_owned())?;
-    Ok(system::pathlib(OsStr::new(s)))
-}
-
-type Zmierzone = (Vec<Klatka>, Option<Twarze>, Option<String>);
-
-fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, String> {
-    let src = klip_src(klip)?;
-    let info = info(stan, &src)?;
-    let od = klip.get("od").and_then(Value::as_f64);
-    let do_ = klip.get("do").and_then(Value::as_f64);
-    let ts = chwile(&info, od, do_, KLATEK);
-    let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let (tw, uw) = if z_twarzami {
-        twarze_z_uwaga(&fr, true)
-    } else {
-        (None, None)
-    };
-    Ok((fr, tw, uw))
-}
-
 /// Twarze z `twarze.py`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
-fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
+pub(crate) fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
     twarze::twarze_z_uwaga(frames, pobierz)
 }
 
@@ -528,7 +505,7 @@ fn piksele_skory(frame: &Klatka, twarze: &[[f64; 4]]) -> Option<Vec<f32>> {
     if ok.len() / 3 >= 30 { Some(ok) } else { None }
 }
 
-fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> {
+pub(crate) fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> {
     let total: usize = frames.iter().map(|f| f.w * f.h).sum();
     if total == 0 {
         return Err("brak klatek".to_owned());
@@ -638,8 +615,7 @@ fn pomiar(frames: &[Klatka], twarze: Option<&Twarze>) -> Result<Pomiar, String> 
     })
 }
 
-fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
-    let n = KOLOR_LUT_N;
+pub(crate) fn zastosuj_tab(tab: &[[f32; 3]], n: usize, frame: &Klatka) -> Klatka {
     let n_i = n as i32;
     let skala = (n - 1) as f32;
     let mut out = Vec::with_capacity(frame.px.len());
@@ -683,16 +659,19 @@ fn zastosuj_tab(tab: &[[f32; 3]], frame: &Klatka) -> Klatka {
     }
 }
 
-fn po_frames(frames: &[Klatka], grade: &Value, plugin_dir: &Path) -> Result<Option<Vec<Klatka>>, String> {
-    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir).map_err(|_| "zły grade koloru".to_owned())?;
-    Ok(lut.map(|lut| {
-        let tab: Vec<[f32; 3]> = lut.iter().map(|&(r, g, b)| [r as f32, g as f32, b as f32]).collect();
-        frames.iter().map(|f| zastosuj_tab(&tab, f)).collect()
-    }))
+pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, plugin_dir: &Path) -> Option<Vec<Klatka>> {
+    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir)?;
+    let tab: Vec<[f32; 3]> = lut.iter().map(|&(r, g, b)| [r as f32, g as f32, b as f32]).collect();
+    Some(frames.iter().map(|f| zastosuj_tab(&tab, KOLOR_LUT_N, f)).collect())
 }
 
-fn pomiar_po(frames: &[Klatka], grade: &Value, twarze: Option<&Twarze>, plugin_dir: &Path) -> Result<Pomiar, String> {
-    let zm = po_frames(frames, grade, plugin_dir)?;
+pub(crate) fn pomiar_po(
+    frames: &[Klatka],
+    grade: &Value,
+    twarze: Option<&Twarze>,
+    plugin_dir: &Path,
+) -> Result<Pomiar, String> {
+    let zm = po_frames(frames, grade, plugin_dir);
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
 
@@ -744,8 +723,8 @@ fn balans_zysk(
     grade: &Map<String, Value>,
     sila: f64,
     plugin_dir: &Path,
-) -> Result<[f64; 3], String> {
-    let zm = po_frames(frames, &Value::Object(grade.clone()), plugin_dir)?;
+) -> [f64; 3] {
+    let zm = po_frames(frames, &Value::Object(grade.clone()), plugin_dir);
     let f = zm.as_deref().unwrap_or(frames);
     let total: usize = f.iter().map(|x| x.w * x.h).sum();
     let mut ys = Vec::with_capacity(total);
@@ -774,7 +753,7 @@ fn balans_zysk(
         }
     }
     if ch0.is_empty() {
-        return Ok([1.0, 1.0, 1.0]);
+        return [1.0, 1.0, 1.0];
     }
     let lin = [mean_f32(&ch0), mean_f32(&ch1), mean_f32(&ch2)];
     let lin1 = lin[1];
@@ -792,7 +771,7 @@ fn balans_zysk(
         let clamped = v.min(1.0f32 + ZYSK_MAX as f32).max(1.0f32 - ZYSK_MAX as f32);
         out[i] = round_f64(clamped as f64, 4);
     }
-    Ok(out)
+    out
 }
 
 #[derive(Clone, Copy)]
@@ -894,14 +873,15 @@ impl AutoStan<'_> {
     }
 }
 
-struct WynikAuto {
-    grade: Map<String, Value>,
-    przed: Pomiar,
-    po: Pomiar,
-    kroki: Vec<Value>,
+#[derive(Debug)]
+pub(crate) struct WynikAuto {
+    pub(crate) grade: Map<String, Value>,
+    pub(crate) przed: Pomiar,
+    pub(crate) po: Pomiar,
+    pub(crate) kroki: Vec<Value>,
 }
 
-fn auto(
+pub(crate) fn auto(
     frames: &[Klatka],
     twarze: Option<&Twarze>,
     baza: &Map<String, Value>,
@@ -977,7 +957,7 @@ fn auto(
     if st.m.dominanta > P_DOMINANTA && !noc {
         let cieplo = st.m.b > 4.0 && st.m.b > 2.0 * st.m.a.abs();
         let sila = if cieplo { 0.3 } else { 0.7 };
-        let z = balans_zysk(frames, &st.g, sila, plugin_dir)?;
+        let z = balans_zysk(frames, &st.g, sila, plugin_dir);
         let stary = trojka_z_map(&st.g, "balans", [1.0, 1.0, 1.0]);
         let nowe: Vec<Value> = stary
             .iter()
@@ -1066,16 +1046,17 @@ impl DopasujStan<'_> {
     }
 }
 
-struct WynikDopasuj {
-    grade: Map<String, Value>,
-    wzor: Pomiar,
-    przed: Pomiar,
-    po: Pomiar,
-    kroki: Vec<Value>,
+#[derive(Debug)]
+pub(crate) struct WynikDopasuj {
+    pub(crate) grade: Map<String, Value>,
+    pub(crate) wzor: Pomiar,
+    pub(crate) przed: Pomiar,
+    pub(crate) po: Pomiar,
+    pub(crate) kroki: Vec<Value>,
 }
 
 impl WynikDopasuj {
-    fn to_map(&self) -> Map<String, Value> {
+    pub(crate) fn to_map(&self) -> Map<String, Value> {
         let mut m = Map::new();
         m.insert("grade".to_owned(), Value::Object(self.grade.clone()));
         m.insert("wzor".to_owned(), self.wzor.to_value());
@@ -1086,7 +1067,7 @@ impl WynikDopasuj {
     }
 }
 
-fn dopasuj(
+pub(crate) fn dopasuj(
     wzor: &Pomiar,
     frames: &[Klatka],
     twarze: Option<&Twarze>,
@@ -1180,14 +1161,15 @@ fn dopasuj(
     })
 }
 
-struct WzorStat {
+#[derive(Debug)]
+pub(crate) struct WzorStat {
     q: [f64; 7],
     cienie: [f64; 2],
     swiatla: [f64; 2],
     chroma: f64,
 }
 
-fn wzor_stat(frames: &[Klatka]) -> Result<WzorStat, String> {
+pub(crate) fn wzor_stat(frames: &[Klatka]) -> Result<WzorStat, String> {
     let total: usize = frames.iter().map(|f| f.w * f.h).sum();
     if total == 0 {
         return Err("brak klatek".to_owned());
@@ -1301,7 +1283,7 @@ fn lab_na_rgb(l: f64, a: f64, b: f64) -> [f64; 3] {
     [f(lin[0]), f(lin[1]), f(lin[2])]
 }
 
-fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<String, Value>, String> {
+pub(crate) fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<String, Value>, String> {
     let w = wzor_stat(wzor)?;
     let z = match zrodlo {
         Some(f) if !f.is_empty() => Some(wzor_stat(f)?),
@@ -1380,170 +1362,70 @@ fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<Strin
     Ok(tor::kolor_norm(&Value::Object(g)).unwrap_or_default())
 }
 
-fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<(), String> {
-    let rd = std::fs::read_dir(kat).map_err(|e| e.to_string())?;
+pub(crate) fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf>, BladSkryptu> {
+    if !kat.is_dir() {
+        return Ok(Vec::new());
+    }
+    let rd = match std::fs::read_dir(kat) {
+        Ok(rd) => rd,
+        Err(e) => return Err(Blad::systemu(e, kat).into()),
+    };
     let mut pliki: Vec<PathBuf> = Vec::new();
     for e in rd.flatten() {
         let p = e.path();
-        if p.is_file() && p.extension().and_then(|s| s.to_str()) == Some("json") {
+        if p.extension().and_then(|s| s.to_str()) == Some("json") {
             pliki.push(p);
         }
     }
     pliki.sort();
+    let mut out = Vec::with_capacity(pliki.len());
     for p in pliki {
-        let tekst = std::fs::read_to_string(&p).map_err(|e| e.to_string())?;
-        let val = py::parsuj_json_tekst(&tekst).ok_or_else(|| "zły JSON looku".to_owned())?;
-        let rec = val.as_object().ok_or_else(|| "look to nie obiekt".to_owned())?;
+        let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10)?;
+        let val = parsuj_json(&tekst)?;
+        let Some(rec) = val.as_object() else {
+            return Err(traceback(
+                "AttributeError",
+                format!("'{}' object has no attribute 'get'", typ_pythona(&val)),
+            ));
+        };
         let mut g = Map::new();
         if let Some(grade) = rec.get("grade")
             && prawdziwa(grade)
         {
-            let gm = grade.as_object().ok_or_else(|| "grade to nie obiekt".to_owned())?;
+            let Some(gm) = grade.as_object() else {
+                return Err(traceback(
+                    "AttributeError",
+                    format!("'{}' object has no attribute 'items'", typ_pythona(grade)),
+                ));
+            };
             for (k, v) in gm {
                 if k != "look" && k != "wykonczenie" {
                     g.insert(k.clone(), v.clone());
                 }
             }
         }
-        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, plugin_dir)
-            .map_err(|_| "zły grade w looku".to_owned())?
-        {
+        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, plugin_dir) {
             Some(l) => l,
             None => {
-                let mut out = Vec::with_capacity(KOLOR_LUT_N * KOLOR_LUT_N * KOLOR_LUT_N);
-                for bi in 0..KOLOR_LUT_N {
-                    let b = bi as f64 / (KOLOR_LUT_N - 1) as f64;
-                    for gi in 0..KOLOR_LUT_N {
-                        let gg = gi as f64 / (KOLOR_LUT_N - 1) as f64;
-                        for ri in 0..KOLOR_LUT_N {
-                            let r = ri as f64 / (KOLOR_LUT_N - 1) as f64;
-                            out.push((r, gg, b));
+                let s: Vec<f64> = (0..KOLOR_LUT_N)
+                    .map(|i| i as f64 / (KOLOR_LUT_N - 1) as f64)
+                    .collect();
+                let mut identity = Vec::with_capacity(KOLOR_LUT_N * KOLOR_LUT_N * KOLOR_LUT_N);
+                for &b in &s {
+                    for &gg in &s {
+                        for &r in &s {
+                            identity.push((r, gg, b));
                         }
                     }
                 }
-                out
+                identity
             }
         };
         let cube = p.with_extension("cube");
         let tytul = py::stem_pythona(&p);
         let tekst_cube = tor::kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
-        std::fs::write(&cube, tekst_cube.as_bytes()).map_err(|e| e.to_string())?;
+        przenosne::zapisz_platformowo(&cube, &tekst_cube)?;
+        out.push(cube);
     }
-    Ok(())
-}
-
-fn zaokragl_3(x: f64) -> f64 {
-    format!("{x:.3}").parse::<f64>().unwrap_or(x)
-}
-
-fn klip_zaokraglony(klip: &Value) -> Value {
-    let mut m = klip.as_object().cloned().unwrap_or_default();
-    for k in ["od", "do"] {
-        if let Some(x) = m.get(k).and_then(Value::as_f64) {
-            m.insert(k.to_owned(), f64_value(zaokragl_3(x)));
-        }
-    }
-    Value::Object(m)
-}
-
-pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String> {
-    let mut wynik = Map::new();
-    wynik.insert("progi".to_owned(), progi_value());
-    let rodzaj = zad.get("rodzaj").and_then(Value::as_str).unwrap_or("");
-    if rodzaj == "pomiar" {
-        let klip = zad.get("klip").ok_or_else(|| "brak klipu".to_owned())?;
-        let (fr, tw, uw) = zmierz(stan, klip, true)?;
-        let przed = pomiar(&fr, tw.as_ref())?;
-        let grade = klip.get("grade").cloned().unwrap_or(Value::Null);
-        let po = pomiar_po(&fr, &grade, tw.as_ref(), &stan.plugin_dir)?;
-        wynik.insert("przed".to_owned(), przed.to_value());
-        wynik.insert("po".to_owned(), po.to_value());
-        wynik.insert(
-            "skora_uwaga".to_owned(),
-            match uw {
-                Some(s) => Value::String(s),
-                None => Value::Null,
-            },
-        );
-        if let Some(sas) = zad.get("sasiad")
-            && prawdziwa(sas)
-        {
-            let (fs, tws, _) = zmierz(stan, sas, true)?;
-            let grade_s = sas.get("grade").cloned().unwrap_or(Value::Null);
-            let ms = pomiar_po(&fs, &grade_s, tws.as_ref(), &stan.plugin_dir)?;
-            wynik.insert("sasiad".to_owned(), ms.to_value());
-        }
-    } else {
-        let wzor_klip = zad.get("wzor").ok_or_else(|| "brak wzorca".to_owned())?;
-        let (fr, tw, _) = zmierz(stan, wzor_klip, true)?;
-        let grade_w = wzor_klip.get("grade").cloned().unwrap_or(Value::Null);
-        let wzor = pomiar_po(&fr, &grade_w, tw.as_ref(), &stan.plugin_dir)?;
-        wynik.insert("wzor".to_owned(), wzor.to_value());
-        let sila = zad.get("sila").and_then(Value::as_f64).unwrap_or(0.7);
-        let mut ujecia = Vec::new();
-        if let Some(Value::Array(lista)) = zad.get("ujecia") {
-            for u in lista {
-                let id = u.get("id").cloned().unwrap_or_else(|| Value::String(String::new()));
-                let (fu, tu, _) = zmierz(stan, u, true)?;
-                let baza = match u.get("grade") {
-                    Some(v) => tor::kolor_norm(v).unwrap_or_default(),
-                    None => Map::new(),
-                };
-                let dop = dopasuj(&wzor, &fu, tu.as_ref(), &baza, sila, &stan.plugin_dir)?;
-                let mut wpis = Map::new();
-                wpis.insert("id".to_owned(), id);
-                for (k, v) in dop.to_map() {
-                    wpis.insert(k, v);
-                }
-                ujecia.push(Value::Object(wpis));
-            }
-        }
-        wynik.insert("ujecia".to_owned(), Value::Array(ujecia));
-    }
-    Ok(Value::Object(wynik))
-}
-
-pub(super) fn auto_klip(stan: &Stan, klip: &Value, baza: &Map<String, Value>) -> Result<Value, String> {
-    let klip = klip_zaokraglony(klip);
-    let (fr, tw, uw) = zmierz(stan, &klip, true)?;
-    let w = auto(&fr, tw.as_ref(), baza, &stan.plugin_dir)?;
-    let color = match tor::kolor_norm(&Value::Object(w.grade)) {
-        Some(m) => Value::Object(m),
-        None => Value::Null,
-    };
-    let mut out = Map::new();
-    out.insert("color".to_owned(), color);
-    out.insert("przed".to_owned(), w.przed.to_value());
-    out.insert("po".to_owned(), w.po.to_value());
-    out.insert("kroki".to_owned(), Value::Array(w.kroki));
-    out.insert(
-        "skora_uwaga".to_owned(),
-        match uw {
-            Some(s) => Value::String(s),
-            None => Value::Null,
-        },
-    );
-    out.insert("droga".to_owned(), Value::String("kolor.py".to_owned()));
-    Ok(Value::Object(out))
-}
-
-pub(super) fn naucz_klip(stan: &Stan, klip: &Value, kat: &Path, nazwa: &str) -> Result<(), String> {
-    let src = klip_src(klip)?;
-    let info = info(stan, &src)?;
-    let od = klip.get("od").and_then(Value::as_f64).map(zaokragl_3);
-    let do_ = klip.get("do").and_then(Value::as_f64).map(zaokragl_3);
-    let ts = chwile(&info, od, do_, KLATEK);
-    let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
-    let g = naucz_przepis(&fr, None)?;
-    let mut rec = Map::new();
-    rec.insert(
-        "do_czego".to_owned(),
-        Value::String(format!("nauczony z {}", py::nazwa_pliku(&src))),
-    );
-    rec.insert("grade".to_owned(), Value::Object(g));
-    let tekst = dumps(&Value::Object(rec), false, false, Some(1));
-    let plik = kat.join(format!("{nazwa}.json"));
-    std::fs::write(&plik, tekst.as_bytes()).map_err(|e| e.to_string())?;
-    wypiecz_looki(kat, &stan.plugin_dir)?;
-    Ok(())
+    Ok(out)
 }
