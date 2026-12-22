@@ -31,14 +31,18 @@ fn czy_drukowalny(znak: char) -> bool {
     !NIEDRUKOWALNY.is_match(napis)
 }
 
-/// `Path.resolve()` z Pythona (strict=False): rozwiązuje dowiązania istniejących części i normalizuje `..` i `.`.
+/// `Path.resolve()` z Pythona (strict=False): rozwiązuje dowiązania (także na nieistniejący cel) i normalizuje `..` i `.`.
 fn rozwin_sciezke(p: &Path) -> PathBuf {
+    use std::collections::VecDeque;
+    use std::ffi::OsString;
     use std::path::Component;
+
     let mut biezacy = if p.is_absolute() {
         PathBuf::new()
     } else {
         std::env::current_dir().unwrap_or_default()
     };
+    let mut kolejka: VecDeque<OsString> = VecDeque::new();
     for czesc in p.components() {
         match czesc {
             Component::Prefix(pref) => {
@@ -47,25 +51,74 @@ fn rozwin_sciezke(p: &Path) -> PathBuf {
             Component::RootDir => {
                 let sep = std::path::MAIN_SEPARATOR.to_string();
                 if biezacy.as_os_str().is_empty() {
-                    biezacy = PathBuf::from(sep);
+                    biezacy = PathBuf::from(sep.as_str());
                 } else if !biezacy
                     .as_os_str()
                     .to_string_lossy()
                     .ends_with(std::path::MAIN_SEPARATOR)
                 {
-                    biezacy.push(sep);
+                    biezacy.push(sep.as_str());
                 }
             }
             Component::CurDir => {}
-            Component::ParentDir => {
+            Component::ParentDir => kolejka.push_back(OsString::from("..")),
+            Component::Normal(czesc) => kolejka.push_back(czesc.to_os_string()),
+        }
+    }
+    let mut dowiazan = 0usize;
+    while let Some(czesc) = kolejka.pop_front() {
+        if czesc.to_str() == Some("..") {
+            biezacy.pop();
+            continue;
+        }
+        if czesc.is_empty() || czesc.to_str() == Some(".") {
+            continue;
+        }
+        biezacy.push(czesc.as_os_str());
+        match std::fs::symlink_metadata(&biezacy) {
+            Ok(meta) if meta.file_type().is_symlink() && dowiazan < 40 => {
+                let Ok(cel) = std::fs::read_link(&biezacy) else {
+                    continue;
+                };
+                dowiazan += 1;
                 biezacy.pop();
+                let absolutny = cel.is_absolute();
+                let mut czesci_celu: Vec<OsString> = Vec::new();
+                if absolutny {
+                    biezacy = PathBuf::new();
+                }
+                for czesc_celu in cel.components() {
+                    match czesc_celu {
+                        Component::Prefix(pref) => {
+                            biezacy = PathBuf::from(pref.as_os_str());
+                        }
+                        Component::RootDir => {
+                            let sep = std::path::MAIN_SEPARATOR.to_string();
+                            if biezacy.as_os_str().is_empty() {
+                                biezacy = PathBuf::from(sep.as_str());
+                            } else if !biezacy
+                                .as_os_str()
+                                .to_string_lossy()
+                                .ends_with(std::path::MAIN_SEPARATOR)
+                            {
+                                biezacy.push(sep.as_str());
+                            }
+                        }
+                        Component::CurDir => {}
+                        Component::ParentDir => czesci_celu.push(OsString::from("..")),
+                        Component::Normal(cz) => czesci_celu.push(cz.to_os_string()),
+                    }
+                }
+                for czesc_celu in czesci_celu.into_iter().rev() {
+                    kolejka.push_front(czesc_celu);
+                }
             }
-            Component::Normal(czesc) => {
-                biezacy.push(czesc);
+            Ok(_) => {
                 if let Ok(kanon) = std::fs::canonicalize(&biezacy) {
                     biezacy = kanon;
                 }
             }
+            Err(_) => {}
         }
     }
     biezacy
@@ -120,16 +173,12 @@ fn klawisz_backspace(sterownik: &Sterownik, okno: &Okno) -> Wynik<()> {
 impl Sterownik {
     /// Bezpieczna nazwa domeny z adresu http(s) karty (bez ścieżek, `..` i nazw urządzeń Windows).
     pub(crate) fn domena_hasla(url: &str) -> Option<String> {
-        let oczyszczony;
-        let url = if url.bytes().any(|b| matches!(b, b'\t' | b'\r' | b'\n')) {
-            oczyszczony = url
-                .chars()
-                .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
-                .collect::<String>();
-            oczyszczony.as_str()
-        } else {
-            url
-        };
+        // Python 3.14 `urlsplit`: usuwa \t, \r, \n i wiodące znaki C0 oraz spację.
+        let oczyszczony: String = url
+            .chars()
+            .filter(|c| !matches!(c, '\t' | '\r' | '\n'))
+            .collect();
+        let url = oczyszczony.trim_start_matches(|c: char| c <= ' ');
         let mut reszta = url;
         let mut scheme = "";
         if let Some(i) = url.find(':') {
@@ -236,7 +285,7 @@ impl Sterownik {
         }
     }
 
-    fn plik_sejfu_hasel(&self, domena: &str) -> Wynik<PathBuf> {
+    pub(crate) fn plik_sejfu_hasel(&self, domena: &str) -> Wynik<PathBuf> {
         let Some(sejf) = self.sejf_hasel.as_ref() else {
             return Err(Blad::nowy(
                 "strona",
@@ -254,7 +303,7 @@ impl Sterownik {
         Ok(plik)
     }
 
-    fn czytaj_wpis_hasla(plik: &Path, domena: &str) -> Wynik<Option<Map<String, Value>>> {
+    pub(crate) fn czytaj_wpis_hasla(plik: &Path, domena: &str) -> Wynik<Option<Map<String, Value>>> {
         let tekst = match czytaj_tekst(plik, Kodowanie::Utf8, 10) {
             Ok(t) => t,
             Err(jarvo_rdzen::Blad::System { zrodlo, .. })
@@ -291,7 +340,7 @@ impl Sterownik {
         Ok(Some(dane))
     }
 
-    fn generuj_haslo(dlugosc: usize, grupy: &[&str]) -> Wynik<String> {
+    pub(crate) fn generuj_haslo(dlugosc: usize, grupy: &[&str]) -> Wynik<String> {
         let dlugosc = dlugosc.min(64).max(grupy.len());
         let znaki: Vec<char> = grupy.join("").chars().collect();
         let mut haslo: Vec<char> = Vec::with_capacity(dlugosc);
@@ -323,7 +372,7 @@ impl Sterownik {
     /// Hasło konta w tej domenie (albo pokrewnej subdomenie tej samej witryny) z sejfu albo nowe (losowe,
     /// zapisane przed wpisaniem pod blokadą, więc dwa zadania naraz nie nadpiszą sobie hasła);
     /// zwraca `(hasło, czy nowe, klucz domeny w sejfie)`.
-    fn haslo_z_sejfu(
+    pub(crate) fn haslo_z_sejfu(
         &self,
         domena: &str,
         login: Option<&Value>,
@@ -409,7 +458,7 @@ impl Sterownik {
         if pasujace.len() > 1 && !login.is_empty() {
             let wybrane: Vec<(String, Map<String, Value>)> = pasujace
                 .iter()
-                .filter(|(host, _)| host.as_str() == domena)
+                .filter(|wpis| wpis.0.as_str() == domena)
                 .cloned()
                 .collect();
             if !wybrane.is_empty() {
@@ -453,7 +502,7 @@ impl Sterownik {
         Ok((haslo, true, domena.to_owned()))
     }
 
-    fn zapisz_haslo(plik: &Path, dane: &Value, domena: &str) -> Wynik<()> {
+    pub(crate) fn zapisz_haslo(plik: &Path, dane: &Value, domena: &str) -> Wynik<()> {
         let rodzic = match plik.parent() {
             Some(p) if !p.as_os_str().is_empty() => p,
             _ => Path::new("."),
@@ -480,7 +529,7 @@ impl Sterownik {
         Ok(())
     }
 
-    fn zbierz_pola_hasla(
+    pub(crate) fn zbierz_pola_hasla(
         &self,
         okno: &Okno,
         zasloniete: bool,
@@ -558,7 +607,7 @@ impl Sterownik {
     /// Widoczne pola hasła strony i jej ramek (nowe hasło i jego powtórzenie): `(lista (cel, el, cechy),
     /// czy_wszystkie_przykryte)`. Najpierw nieprzykryte; jeśli nie ma żadnego, zwraca przykryte, żeby dojazd zgłosił
     /// `element_przesloniety` z zasłoną.
-    fn pola_hasla(&self, okno: &Okno) -> Wynik<(Vec<(Cel, Value, Value)>, bool)> {
+    pub(crate) fn pola_hasla(&self, okno: &Okno) -> Wynik<(Vec<(Cel, Value, Value)>, bool)> {
         let pola = self.zbierz_pola_hasla(okno, true)?;
         if !pola.is_empty() {
             return Ok((pola, false));
@@ -569,20 +618,21 @@ impl Sterownik {
     }
 
     /// Długość i grupy znaków nowego hasła zgodne z `minlength`, `maxlength` i `pattern` pól formularza.
-    fn wymagania_hasla(
+    pub(crate) fn wymagania_hasla(
         &self,
         okno: &Okno,
         pola: &[(Cel, Value, Value)],
     ) -> Wynik<(usize, Vec<&'static str>)> {
-        let mut min_dl: i64 = 0;
+        let mut min_dl_opcja: Option<i64> = None;
         let mut max_dl_opcja: Option<i64> = None;
         for (_, _, cechy) in pola {
             if let Some(v) = cechy.get("minlength") {
                 if prawda(v) {
                     let n = jako_i64_val(v).unwrap_or(0);
-                    if n > min_dl {
-                        min_dl = n;
-                    }
+                    min_dl_opcja = Some(match min_dl_opcja {
+                        Some(m) => m.max(n),
+                        None => n,
+                    });
                 }
             }
             if let Some(v) = cechy.get("maxlength") {
@@ -595,6 +645,7 @@ impl Sterownik {
                 }
             }
         }
+        let min_dl = min_dl_opcja.unwrap_or(0);
         let max_dl = max_dl_opcja.unwrap_or(0);
         let mut dlugosc: i64 = if min_dl > DLUGOSC_HASLA as i64 {
             min_dl.min(64)

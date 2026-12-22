@@ -112,7 +112,7 @@ impl Sterownik {
     }
 
     /// Rekurencyjnie maskuje hasła z sejfu we wszystkich napisach struktury odpowiedzi.
-    fn bez_hasla_w_strukturze(&self, wartosc: Value) -> Value {
+    pub(crate) fn bez_hasla_w_strukturze(&self, wartosc: Value) -> Value {
         let puste = {
             let wpisane = zamek(&self.wpisane_hasla);
             wpisane.is_empty()
