@@ -190,7 +190,7 @@ def uruchom(plugin, ziarno, ile, plik, nagranie, lokalizacja):
             # Klucz reguły jest skrótem ścieżki, więc przy własnym PID też jest inny w każdym procesie: tylko wtedy
             # zostaje z niego sam kształt (narzędzie, projekt, 16 znaków szesnastkowych).
             if '/proc/<PID>/' in linia:
-                linia = re.sub(r'("rule_key": "jarvo-zgody:[a-z_]+:[0-9a-f]{10}:)[0-9a-f]{16}"', r'\1<SKRÓT>"', linia)
+                linia = re.sub(r'("rule_key": "jarvo-zgody:[a-z_]+:[0-9a-f]{10}:)[0-9a-f]{16}"', r'\1<SKROT>"', linia)
             f.write(linia + '\n')
     plik.with_suffix('.pomiar').write_text(json.dumps([czas, resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, liczby]))
 
