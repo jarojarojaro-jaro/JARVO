@@ -564,8 +564,10 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
             dodaj_flote(&mut flota, k_realny(&zlacz(jr, n)), "program Jarva");
         }
     }
-    dodaj_flote(&mut flota, k_realny_opcja(env_hermes_src.as_deref()), "kod Hermesa");
-    dodaj_flote(&mut flota, k_realny_opcja(env_jarvo_repo.as_deref()), "kod Jarva");
+    let hermes_src_k = k_realny_opcja(env_hermes_src.as_deref());
+    dodaj_flote(&mut flota, hermes_src_k.clone(), "kod Hermesa");
+    let jarvo_repo_k = k_realny_opcja(env_jarvo_repo.as_deref());
+    dodaj_flote(&mut flota, jarvo_repo_k.clone(), "kod Jarva");
     let here_k = k_realny(&here);
     dodaj_flote(&mut flota, here_k.clone(), "kod wtyczki zgód");
     m.flota = flota;
@@ -575,8 +577,8 @@ pub fn miejsca(tryb: &str, bez_czl: Option<&str>, yolo: bool) -> Miejsca {
         k_realny(&home),
         k_realny(&root),
         k_realny_opcja(env_jarvo_root.as_deref()),
-        k_realny_opcja(env_hermes_src.as_deref()),
-        k_realny_opcja(env_jarvo_repo.as_deref()),
+        hermes_src_k,
+        jarvo_repo_k,
         here_k,
     ] {
         dodaj_do_listy(&mut dane, opt);

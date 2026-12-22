@@ -2,8 +2,10 @@
 //! Port `zgody/plugin/__init__.py` (c69cbc2b), wiersze 3170-3217 (oprócz `_blok`), 3577-3758, 3844-4036,
 //! 4744-4865 oraz potrzebne stałe.
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
+use std::rc::Rc;
 use std::sync::LazyLock;
 
 use fancy_regex::Regex as FancyRegex;
@@ -363,13 +365,13 @@ pub fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, task_id: &
         return None;
     }
     let baza = crate::kontekst::baza(task_id);
-    let mut werdykty: Vec<Werdykt> = sciezki
-        .iter()
-        .map(|s| {
-            let r = realna(s, baza.as_deref(), false, None);
-            ocen_sciezke(r.as_deref(), s, m, true, task_id)
-        })
-        .collect();
+    let mut realne: Vec<Option<String>> = Vec::with_capacity(sciezki.len());
+    let mut werdykty: Vec<Werdykt> = Vec::with_capacity(sciezki.len());
+    for s in sciezki {
+        let r = realna(s, baza.as_deref(), false, None);
+        werdykty.push(ocen_sciezke(r.as_deref(), s, m, true, task_id));
+        realne.push(r);
+    }
     if niepuste(m.bez_czl.as_deref()) {
         for w in &mut werdykty {
             if w.rodzaj == "nieznana" {
@@ -396,8 +398,8 @@ pub fn zapis_plikow(narzedzie: &str, sciezki: &[String], m: &Miejsca, task_id: &
     };
     let mut klucze: Vec<String> = sciezki
         .iter()
-        .map(|s| {
-            let r = realna(s, baza.as_deref(), false, None);
+        .zip(realne.iter())
+        .map(|(s, r)| {
             let podstawa = match r.as_deref().filter(|x| !x.is_empty()) {
                 Some(rr) => rr,
                 None => s.as_str(),
@@ -1036,10 +1038,9 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
     }
     let mut kasowania: Vec<Kasowanie> = Vec::new();
     if KOD_PYTHONA.contains(&tool_name) {
-        let kod = tekst_pola(args, "code");
         let baza = crate::kontekst::baza(task_id);
         let dom = crate::kontekst::dom();
-        crate::python::kasowania_pythona(&kod, baza.as_deref(), &dom, &mut kasowania, 0);
+        crate::python::kasowania_pythona(&tekst_nagrywania, baza.as_deref(), &dom, &mut kasowania, 0);
     } else if tool_name == "process_manage"
         && let Some(data) = args.get("data").and_then(Value::as_str)
     {
@@ -1061,16 +1062,15 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
             );
             return Some(crate::blok(&tekst));
         }
-        let kod = tekst_pola(args, "code");
         if m.tryb == "auto" {
-            return if yolo { None } else { bez_czekania(tool_name, &kod, &m) };
+            return if yolo { None } else { bez_czekania(tool_name, &tekst_nagrywania, &m) };
         }
         if crate::kontekst::hermes_pyta_o_kod() && !yolo {
             return None;
         }
-        let linie_kodu = kod.matches('\n').count() + 1;
+        let linie_kodu = tekst_nagrywania.matches('\n').count() + 1;
         let opis = format!("uruchomienie kodu Pythona (execute_code, {linie_kodu} linii)");
-        return Some(prosba(tool_name, &m, &opis, &kod, false));
+        return Some(prosba(tool_name, &m, &opis, &tekst_nagrywania, false));
     }
     let akcja = system::py_strip(&tekst_pola(args, "action")).to_lowercase();
     if tool_name == "process_manage" {
@@ -1139,7 +1139,105 @@ pub fn bez_czlowieka() -> Option<String> {
     None
 }
 
+/// Pamięć jednego wywołania strażnika: powtarzane czyste odczyty i obliczenia Pythona liczymy raz.
+/// Nie przeżywa wywołania strażnika i nie buforuje `ktos_odpowie` ani `yolo`.
+#[derive(Debug, Default)]
+struct PamiecZgod {
+    stale: HashMap<&'static str, Value>,
+    tekstowe: HashMap<&'static str, HashMap<String, Value>>,
+    ast: Vec<(Value, Value)>,
+}
+
+fn klucz_staly(nazwa: &str) -> Option<&'static str> {
+    match nazwa {
+        "hermes_home" => Some("hermes_home"),
+        "here" => Some("here"),
+        "dom" => Some("dom"),
+        "terminal_cwd" => Some("terminal_cwd"),
+        "plik_konfigu" => Some("plik_konfigu"),
+        "podagent" => Some("podagent"),
+        _ => None,
+    }
+}
+
+fn klucz_tekstowy(nazwa: &str) -> Option<&'static str> {
+    match nazwa {
+        "env_sesji" => Some("env_sesji"),
+        "baza" => Some("baza"),
+        "redaguj" => Some("redaguj"),
+        "surogaty" => Some("surogaty"),
+        _ => None,
+    }
+}
+
+fn z_pamieci_zgod(pamiec: &RefCell<PamiecZgod>, nazwa: &str, argumenty: Value) -> Result<Value, String> {
+    if let Some(klucz) = klucz_staly(nazwa)
+        && argumenty.as_array().is_some_and(|a| a.is_empty())
+    {
+        let gotowe = {
+            let p = pamiec.borrow();
+            p.stale.get(klucz).cloned()
+        };
+        if let Some(wynik) = gotowe {
+            return Ok(wynik);
+        }
+        let wynik = crate::wywolaj(nazwa, argumenty);
+        pamiec.borrow_mut().stale.insert(klucz, wynik.clone());
+        return Ok(wynik);
+    }
+    if let Some(grupa) = klucz_tekstowy(nazwa) {
+        let klucz = {
+            let klucz_tekst = argumenty
+                .as_array()
+                .filter(|a| a.len() == 1)
+                .and_then(|a| a.first())
+                .and_then(Value::as_str);
+            if let Some(tekst) = klucz_tekst {
+                let gotowe = {
+                    let p = pamiec.borrow();
+                    p.tekstowe.get(grupa).and_then(|m| m.get(tekst)).cloned()
+                };
+                if let Some(wynik) = gotowe {
+                    return Ok(wynik);
+                }
+            }
+            klucz_tekst.map(str::to_owned)
+        };
+        let wynik = crate::wywolaj(nazwa, argumenty);
+        if let Some(klucz) = klucz {
+            pamiec
+                .borrow_mut()
+                .tekstowe
+                .entry(grupa)
+                .or_default()
+                .insert(klucz, wynik.clone());
+        }
+        return Ok(wynik);
+    }
+    if nazwa == "ast" {
+        let gotowe = {
+            let p = pamiec.borrow();
+            p.ast
+                .iter()
+                .find(|(zapytanie, _)| zapytanie == &argumenty)
+                .map(|(_, wynik)| wynik.clone())
+        };
+        if let Some(wynik) = gotowe {
+            return Ok(wynik);
+        }
+        let zapytanie = argumenty.clone();
+        let wynik = crate::wywolaj(nazwa, argumenty);
+        pamiec.borrow_mut().ast.push((zapytanie, wynik.clone()));
+        return Ok(wynik);
+    }
+    Ok(crate::wywolaj(nazwa, argumenty))
+}
+
 pub fn straznik_zgod(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
+    let pamiec_zgod = Rc::new(RefCell::new(PamiecZgod::default()));
+    let _pamiec_zgod = crate::ustaw_zwrotny(Box::new(move |nazwa: &str, argumenty: Value| -> Result<Value, String> {
+        z_pamieci_zgod(pamiec_zgod.as_ref(), nazwa, argumenty)
+    }));
     let puste = Value::Object(Map::new());
     let args = if args.is_object() { args } else { &puste };
     let wynik = crate::odczyty::straznik_kluczy(tool_name, args, task_id)

@@ -1650,10 +1650,11 @@ pub fn kl_narzedzie(tool_name: &str, args: &Value, task_id: &str, mk: &Miejsca) 
         String::new()
     };
     if !tekst.is_empty() {
+        let mut baza_mediow: Option<Option<String>> = None;
         for caps in MEDIA.captures_iter(&tekst) {
             if let Some(m) = caps.get(1) {
                 let kandydat = m.as_str().replace("\\\\", "\\");
-                let baza = crate::kontekst::baza(task_id);
+                let baza = baza_mediow.get_or_insert_with(|| crate::kontekst::baza(task_id));
                 let r = crate::sciezki::realna(&kandydat, baza.as_deref(), false, None);
                 if let Some(rr) = r.as_deref().filter(|x| !x.is_empty())
                     && let Some(opis) = mk.poufna(rr).filter(|x| !x.is_empty())
