@@ -297,6 +297,7 @@ effect_noise
 einsum
 element_handle
 ellipse
+empty
 enable_padding
 enable_truncation
 encode_batch
@@ -379,6 +380,7 @@ get_class_group_name
 get_class_instance_name
 get_close_matches
 get_component_iface
+get_content_charset
 get_current_value
 get_data_path
 get_default
@@ -432,6 +434,7 @@ getpgid
 getpid
 getppid
 getpwuid
+getresponse
 getroot
 getsampwidth
 getsignal
@@ -538,6 +541,7 @@ makedirs
 makefile
 maketrans
 median
+merge
 meshgrid
 mkfifo
 mkstemp
@@ -759,6 +763,7 @@ unparse
 unravel_index
 unroute
 update_system_prompt
+upper
 urandom
 urlparse
 urlsafe_b64decode
@@ -789,5 +794,6 @@ writerows
 writestr
 wstring_at
 x11_get_server_time
+z_linku
 zeros
 zeros_like

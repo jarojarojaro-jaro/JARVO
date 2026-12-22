@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["jarvo-rdzen", "jarvo-py", "jarvo"]
+members = ["jarvo-rdzen", "jarvo-py", "jarvo", "jarvo-argumenty"]
 
 [workspace.package]
 version = "0.1.0"
@@ -9,11 +9,15 @@ rust-version = "1.100"
 publish = false
 
 [workspace.dependencies]
+htmlize = { version = "1.1", features = ["unescape"] }
+markup5ever = "0.40"
+entities = "1.0.1"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 # Koło programów floty musi być identyczne bajtowo z zipfile Pythona.
 flate2 = { version = "1", default-features = false, features = ["zlib"] }
 getrandom = "0.2"
+jarvo-argumenty = { path = "jarvo-argumenty" }
 jarvo-rdzen = { path = "jarvo-rdzen" }
 libc = "0.2.192"
 liblzma = "0.4"

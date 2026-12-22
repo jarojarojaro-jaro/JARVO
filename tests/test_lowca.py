@@ -233,16 +233,11 @@ def test_hidden_data_parsers():
     assert z["nazwa"] is None and z["emaile"] == [("anna@x.pl", "Anna")]
 
 
-def test_blocked_source_is_a_stop(monkeypatch):
-    class R:
-        status = 200
-        headers = type("H", (), {"get_content_charset": staticmethod(lambda: "utf-8")})()
-        def read(self, n): return b"<html><title>Dost\xc4\x99p zablokowany / Access Blocked</title></html>"
-        def __enter__(self): return self
-        def __exit__(self, *a): return False
-    monkeypatch.setattr(ll.urllib.request, "urlopen", lambda req, timeout: R())
-    with pytest.raises(ll.Blokada):
-        ll.http("https://ezamowienia.gov.pl/x", pamiec_h=0)
+def test_blocked_source_is_a_stop(lokalne_http):
+    adres, odpowiedzi, _ = lokalne_http
+    odpowiedzi["/x"] = 200, "<html><title>Dostęp zablokowany / Access Blocked</title></html>"
+    with pytest.raises(ll.Blokada, match="odmówił [(]200[)]"):
+        ll.http(adres + "/x", pamiec_h=0)
 
 
 def _projekt(tmp_path: Path) -> Path:

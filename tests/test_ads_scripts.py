@@ -1,4 +1,5 @@
 """Skrypty jarvo-ads: statystyka testów, planer mocy, eksport CSV, klient Skarbca bez Skarbca."""
+import datetime as dt
 import json
 import os
 import subprocess
@@ -74,7 +75,7 @@ def _meta(tmp_path, **kampania):
 
 
 def test_paczka_budzet_ponad_zgode_i_bez_daty_konca(tmp_path):
-    dzis = paczka.dt.date(2026, 10, 11)
+    dzis = dt.date(2026, 10, 11)
     w, b, _ = paczka.sprawdz(_meta(tmp_path), tmp_path, 600, dzis)
     assert b["laczny"] == 700 and any("700.00" in e and "600.00" in e for e in w.bledy)
     w, _, _ = paczka.sprawdz(_meta(tmp_path), tmp_path, 700, dzis)
@@ -87,7 +88,7 @@ def test_paczka_meta_bledy_tresci(tmp_path):
     spec = _meta(tmp_path)
     r = spec["reklamy"][0]
     r.update(url="http://jarvo.pl", cta="KUP", naglowek="", pliki=["kreacje/brak.mp4"], tekst="x" * 200)
-    w, _, _ = paczka.sprawdz(spec, tmp_path, None, paczka.dt.date(2026, 10, 1))
+    w, _, _ = paczka.sprawdz(spec, tmp_path, None, dt.date(2026, 10, 1))
     txt = " | ".join(w.bledy)
     for frag in ("https://", "CTA", "pusty `naglowek`", "brak pliku"):
         assert frag in txt, frag
@@ -101,7 +102,7 @@ def test_paczka_google_limity_twarde(tmp_path):
             "zestawy": [{"nazwa": "asystent", "slowa_kluczowe": ["[asystent ai]"],
                          "reklama": {"naglowki": ["Asystent AI dla firmy", "x" * 31], "opisy": ["Opis jeden.", "Opis jeden."],
                                      "url": "https://jarvo.pl"}}]}
-    w, b, _ = paczka.sprawdz(spec, tmp_path, None, paczka.dt.date(2026, 10, 11))
+    w, b, _ = paczka.sprawdz(spec, tmp_path, None, dt.date(2026, 10, 11))
     txt = " | ".join(w.bledy)
     assert "`naglowki`: 2" in txt and "31 znaków > 30" in txt and "`opisy` się powtarzają" in txt
     assert b["laczny"] == 400 and any("wykluczających" in u for u in w.uwagi)

@@ -68,6 +68,21 @@ cargo fmt --check
 
 Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 
+## Skrypty agentów
+* `profiles/jarvo-studio/scripts/check_media.py`: `jarvo.jarvo_rdzen.profiles_check_media`.
+* `profiles/jarvo/scripts/briefy.py`: `jarvo.jarvo_rdzen.profiles_briefy`.
+* `profiles/jarvo/scripts/liczby.py`: `jarvo.jarvo_rdzen.profiles_liczby`.
+* `profiles/jarvo/scripts/swiezosc.py`: `jarvo.jarvo_rdzen.profiles_swiezosc`.
+* `profiles/jarvo-lowca/scripts/ceidg.py`: `jarvo.jarvo_rdzen.profiles_ceidg`.
+* `profiles/jarvo-lowca/scripts/krs.py`: `jarvo.jarvo_rdzen.profiles_krs`.
+* `profiles/jarvo-mobile/scripts/paczki.py`: `jarvo.jarvo_rdzen.profiles_paczki`.
+* `profiles/jarvo-mobile/scripts/ze_strony.py`: `jarvo.jarvo_rdzen.profiles_ze_strony`.
+* `profiles/jarvo/scripts/kopalnia.py`: `jarvo.jarvo_rdzen.profiles_kopalnia`.
+* `profiles/jarvo-mobile/scripts/bramka.py`: `jarvo.jarvo_rdzen.profiles_bramka`.
+* `profiles/jarvo/scripts/brief_daily.py`: `jarvo.jarvo_rdzen.profiles_brief_daily`.
+* `profiles/jarvo/scripts/review_weekly.py`: `jarvo.jarvo_rdzen.profiles_review_weekly`.
+* `profiles/jarvo-mobile/scripts/utrzymanie.py`: `jarvo.jarvo_rdzen.profiles_utrzymanie`.
+
 ## Narzędzia i skrypty
 * `infra/bin/jarvo_tts_pl.py`: `jarvo.jarvo_rdzen.infra_jarvo_tts_pl`.
 * `infra/komputer/okna.py`: `jarvo.jarvo_rdzen.infra_okna`.
@@ -121,3 +136,35 @@ Binarka: `cargo build --release -p jarvo`, potem `target/release/jarvo version`.
 * `hq/plugin/kontekst.py`: `jarvo.jarvo_rdzen.hq_kontekst`.
 * `hq/plugin/rozmowy.py`: `jarvo.jarvo_rdzen.hq_rozmowy`.
 * `hq/plugin/scalanie.py`: `jarvo.jarvo_rdzen.hq_scalanie`.
+
+* `profiles/jarvo/scripts/_sciezki.py`: `jarvo.jarvo_rdzen.profiles__sciezki`.
+* `profiles/jarvo/scripts/pack.py`: `jarvo.jarvo_rdzen.profiles_pack`.
+* `profiles/jarvo/skills/ekran/praca-na-ekranie/scripts/nagraj.py`: `jarvo.jarvo_rdzen.profiles_nagraj`.
+* `profiles/jarvo/skills/warsztat/lista-wyboru/scripts/lista.py`: `jarvo.jarvo_rdzen.profiles_lista`.
+* `profiles/jarvo-ads/scripts/eksport.py`: `jarvo.jarvo_rdzen.profiles_eksport`.
+* `profiles/jarvo-ads/scripts/paczka.py`: `jarvo.jarvo_rdzen.profiles_paczka`.
+* `profiles/jarvo-lowca/scripts/lowca_lib.py`: `jarvo.jarvo_rdzen.profiles_lowca_lib`.
+* `profiles/jarvo-mobile/scripts/ios_ci.py`: `jarvo.jarvo_rdzen.profiles_ios_ci`.
+* `profiles/jarvo-mobile/scripts/mobile_lib.py`: `jarvo.jarvo_rdzen.profiles_mobile_lib`.
+* `profiles/jarvo-mobile/scripts/urzadzenie.py`: `jarvo.jarvo_rdzen.profiles_urzadzenie`.
+* `profiles/jarvo-sherlock/scripts/fakty.py`: `jarvo.jarvo_rdzen.profiles_fakty`.
+* `profiles/jarvo-web/scripts/seo_check.py`: `jarvo.jarvo_rdzen.profiles_seo_check`.
+* `profiles/jarvo/scripts/raport_strona.py`: `jarvo.jarvo_rdzen.profiles_raport_strona`.
+* `profiles/jarvo-lowca/scripts/strona.py`: `jarvo.jarvo_rdzen.profiles_strona`.
+* `profiles/jarvo-mobile/scripts/audyt_mobilny.py`: `jarvo.jarvo_rdzen.profiles_audyt_mobilny`.
+* `profiles/jarvo/scripts/prosty.py`: `jarvo.jarvo_rdzen.profiles_prosty`.
+* `profiles/jarvo-mobile/scripts/aplikacja.py`: `jarvo.jarvo_rdzen.profiles_aplikacja`.
+* `profiles/jarvo-mobile/scripts/pakiet.py`: `jarvo.jarvo_rdzen.profiles_pakiet`.
+
+* `profiles/jarvo-ads/scripts/planer.py`: `jarvo.jarvo_rdzen.profiles_planer`.
+* `profiles/jarvo-web/scripts/indexnow.py`: `jarvo.jarvo_rdzen.profiles_indexnow`.
+* `profiles/jarvo/scripts/lekcje.py`: `jarvo.jarvo_rdzen.profiles_lekcje`.
+* `profiles/jarvo/scripts/wgraj.py`: `jarvo.jarvo_rdzen.profiles_wgraj`.
+* `profiles/jarvo-lowca/scripts/przetargi.py`: `jarvo.jarvo_rdzen.profiles_przetargi`.
+* `profiles/jarvo-lowca/scripts/zrodlo.py`: `jarvo.jarvo_rdzen.profiles_zrodlo`.
+* `profiles/jarvo-mobile/scripts/sklep_check.py`: `jarvo.jarvo_rdzen.profiles_sklep_check`.
+
+* `profiles/jarvo-ads/scripts/eksperyment.py`: `jarvo.jarvo_rdzen.profiles_eksperyment`.
+* `profiles/jarvo/scripts/patrol.py`: `jarvo.jarvo_rdzen.profiles_patrol`.
+* `profiles/jarvo/scripts/fleet_report.py`: `jarvo.jarvo_rdzen.profiles_fleet_report`.
+* `profiles/jarvo-mobile/scripts/wydanie.py`: `jarvo.jarvo_rdzen.profiles_wydanie`.

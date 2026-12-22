@@ -9,7 +9,9 @@ import json
 import os
 import sys
 import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 
 import pytest
 
@@ -73,12 +75,31 @@ PELNE = {
 
 
 class FakeAPI:
-    """Podmiana `ceidg._http`: dwie strony `/firmy`, szczegóły `/firma?ids=…`, wszystko zapisane do sprawdzenia."""
+    """Dwie strony firm, szczegóły i sterowany zegar dla klienta z rzeczywistym transportem HTTP."""
 
     def __init__(self, odpowiedzi=None, max_ids=25):
         self.wywolania: list[tuple[str, str]] = []
         self.odpowiedzi = list(odpowiedzi or [])         # (kod, treść, nagłówki) przed normalnymi odpowiedziami
         self.max_ids = max_ids
+        self.pauzy = []
+        self.czas = 0.0
+
+    def main(self, argv):
+        return ceidg.main(argv, kontekst=self)
+
+    def adres(self, url):
+        assert url.startswith(API + "/")
+        return self.serwer + url.removeprefix("https://dane.biznes.gov.pl")
+
+    def zegar(self):
+        return self.czas
+
+    def sen(self, sekundy):
+        self.pauzy.append(sekundy)
+        self.czas += sekundy
+
+    def dzis(self):
+        return dt.date(2026, 10, 5)
 
     def __call__(self, url, tok, timeout=60):
         self.wywolania.append((url, tok))
@@ -116,13 +137,34 @@ class FakeAPI:
 @pytest.fixture
 def api(monkeypatch):
     fake = FakeAPI()
-    pauzy: list[float] = []
-    monkeypatch.setenv("CEIDG_TOKEN", f"Bearer {TOKEN}\n")              # wklejony z prefiksem i końcem linii
-    monkeypatch.setattr(ceidg, "_http", fake)
-    monkeypatch.setattr(ceidg, "_spij", pauzy.append)
-    monkeypatch.setattr(ceidg, "_dzis", lambda: dt.date(2026, 10, 5))
-    fake.pauzy = pauzy
-    return fake
+    monkeypatch.setenv("CEIDG_TOKEN", f"Bearer {TOKEN}\n")
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+
+    class Odpowiedz(BaseHTTPRequestHandler):
+        def do_GET(self):
+            naglowek = self.headers.get("Authorization", "")
+            assert naglowek.startswith("Bearer ")
+            try:
+                kod, tresc, pola = fake("https://dane.biznes.gov.pl" + self.path, naglowek[7:])
+            except ConnectionError:
+                self.close_connection = True
+                return
+            self.send_response(kod)
+            for nazwa, wartosc in pola.items():
+                self.send_header(nazwa, wartosc)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(tresc.encode())
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Odpowiedz) as serwer:
+        fake.serwer = f"http://127.0.0.1:{serwer.server_port}"
+        watek = Thread(target=serwer.serve_forever, args=(0.02,))
+        watek.start()
+        try:
+            yield fake
+        finally:
+            serwer.shutdown()
+            watek.join()
 
 
 def _bez_tokenu(*teksty):
@@ -132,7 +174,7 @@ def _bez_tokenu(*teksty):
 
 def test_search_paginates_and_maps_to_leads(api, tmp_path, capsys):
     out = tmp_path / "ceidg.jsonl"
-    assert ceidg.main(["szukaj", "--pkd", "43.31.Z,4334Z", "--miasto", "Gliwice", "--woj", "PL24", "--limit", "10", "-o", str(out)]) == 0
+    assert api.main(["szukaj", "--pkd", "43.31.Z,4334Z", "--miasto", "Gliwice", "--woj", "PL24", "--limit", "10", "-o", str(out)]) == 0
     urle = [u for u, _ in api.wywolania]
     pierwsze = urllib.parse.parse_qs(urllib.parse.urlsplit(urle[0]).query)
     assert pierwsze == {"pkd": ["4331Z", "4334Z"], "miasto": ["Gliwice"], "wojewodztwo": ["śląskie"], "status": ["AKTYWNY"],
@@ -185,43 +227,43 @@ def test_private_data_never_leaves_the_script():
     assert f["miejscowosc"] == "Gliwice" and f["powiat"] == "Gliwice"
 
 
-def test_offline_from_file_without_token(tmp_path, monkeypatch, capsys):
+def test_offline_from_file_without_token(api, tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("CEIDG_TOKEN", raising=False)
-    monkeypatch.setattr(ceidg, "_http", lambda *a, **k: pytest.fail("tryb offline nie może pytać sieci"))
     plik = tmp_path / "odpowiedz.json"
     plik.write_text(json.dumps({"firma": list(PELNE.values())}, ensure_ascii=False), encoding="utf-8")
     t = dt.datetime(2026, 10, 5, 12).timestamp()
     os.utime(plik, (t, t))
-    assert ceidg.main(["szukaj", "--z-pliku", str(plik), "--pkd", "43.34.Z"]) == 0
+    assert api.main(["szukaj", "--z-pliku", str(plik), "--pkd", "43.34.Z"]) == 0
     out, err = capsys.readouterr()
     wiersze = [json.loads(x) for x in out.splitlines()]
     assert [w["firma"]["nazwa"] for w in wiersze] == ["TYNK-MISTRZ USŁUGI REMONTOWE", "MALARZ GLIWICE"]   # 43.34.Z jako PKD dodatkowe
     assert all(w["stan_na"] == "2026-10-05" for w in wiersze) and "stan na 2026-10-05" in err
-    assert ceidg.main(["firma", "--z-pliku", str(plik), "--json"]) == 0
+    assert api.main(["firma", "--z-pliku", str(plik), "--json"]) == 0
     rekordy = [json.loads(x) for x in capsys.readouterr().out.splitlines()]
     assert len(rekordy) == 3 and all("pelne" not in r for r in rekordy)
-    assert ceidg.main(["szukaj", "--z-pliku", str(tmp_path / "brak.json"), "--miasto", "X"]) == 2
+    assert api.main(["szukaj", "--z-pliku", str(tmp_path / "brak.json"), "--miasto", "X"]) == 2
+    assert api.wywolania == []
 
 
-def test_missing_token_exit_2_without_network(tmp_path, monkeypatch, capsys):
+def test_missing_token_exit_2_without_network(api, monkeypatch, capsys):
     monkeypatch.delenv("CEIDG_TOKEN", raising=False)
-    monkeypatch.setattr(ceidg, "_http", lambda *a, **k: pytest.fail("bez tokenu nie pytamy API"))
     for argv in (["szukaj", "--pkd", "43.31.Z", "--miasto", "Gliwice"], ["firma", "--nip", "5250000251"], ["sprawdz"]):
-        assert ceidg.main(argv) == 2
+        assert api.main(argv) == 2
         err = capsys.readouterr().err
         assert "brak CEIDG_TOKEN" in err and "Klucze" in err and "jarvo-lowca" in err
     monkeypatch.setenv("CEIDG_TOKEN", "  ")
-    assert ceidg.main(["sprawdz"]) == 2
+    assert api.main(["sprawdz"]) == 2
+    assert api.wywolania == []
 
 
 def test_bad_input_exit_2_without_network(api, capsys):
-    assert ceidg.main(["szukaj", "--pkd", "43", "--miasto", "Gliwice"]) == 2
+    assert api.main(["szukaj", "--pkd", "43", "--miasto", "Gliwice"]) == 2
     assert "pełne kody podklas" in capsys.readouterr().err
-    assert ceidg.main(["szukaj", "--status", "AKTYWNY"]) == 2                     # sam status = cały rejestr
-    assert ceidg.main(["szukaj", "--miasto", "Gliwice", "--status", "CZYNNY"]) == 2
-    assert ceidg.main(["szukaj", "--miasto", "Gliwice", "--od-daty", "5.10.2026"]) == 2
-    assert ceidg.main(["firma", "--nip", "5250000252"]) == 2                        # zła suma kontrolna
-    assert ceidg.main(["firma", "--id", "../raporty"]) == 2
+    assert api.main(["szukaj", "--status", "AKTYWNY"]) == 2                     # sam status = cały rejestr
+    assert api.main(["szukaj", "--miasto", "Gliwice", "--status", "CZYNNY"]) == 2
+    assert api.main(["szukaj", "--miasto", "Gliwice", "--od-daty", "5.10.2026"]) == 2
+    assert api.main(["firma", "--nip", "5250000252"]) == 2                        # zła suma kontrolna
+    assert api.main(["firma", "--id", "../raporty"]) == 2
     assert api.wywolania == []
 
 
@@ -229,69 +271,72 @@ def test_401_retried_once_then_exit_2(api, monkeypatch, capsys):
     stary = _jwt(1_700_000_000)
     monkeypatch.setenv("CEIDG_TOKEN", stary)
     api.odpowiedzi = [(401, '{"message":"Unauthorized","http_status_code":401}', {})] * 2
-    assert ceidg.main(["szukaj", "--pkd", "43.31.Z", "--miasto", "Gliwice"]) == 2
+    assert api.main(["szukaj", "--pkd", "43.31.Z", "--miasto", "Gliwice"]) == 2
     assert len(api.wywolania) == 2 and all(t == stary for _, t in api.wywolania)
     err = capsys.readouterr().err
     assert "401" in err and "wygasł 2023-11-14" in err and "CEIDG_TOKEN" in err and stary not in err
     api.wywolania.clear()
     api.odpowiedzi = [(401, "", {})]                                               # chwilowe 401, potem normalnie
     monkeypatch.setenv("CEIDG_TOKEN", TOKEN)
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 0 and len(api.wywolania) == 2
+    assert api.main(["firma", "--nip", "5250000251"]) == 0 and len(api.wywolania) == 2
     api.wywolania.clear()
     api.odpowiedzi = [(403, "", {})]
-    assert ceidg.main(["sprawdz"]) == 2 and len(api.wywolania) == 1               # 403: bez ponawiania
+    assert api.main(["sprawdz"]) == 2 and len(api.wywolania) == 1               # 403: bez ponawiania
     assert "uprawnień" in capsys.readouterr().err
 
 
 def test_429_waits_and_retries_then_stops(api, capsys):
     api.odpowiedzi = [(429, "", {"retry-after": "5"})]
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 0
+    assert api.main(["firma", "--nip", "5250000251"]) == 0
     assert len(api.wywolania) == 2 and ceidg.PAUZA_429_S in api.pauzy             # min. 180 s, nie 5 s z nagłówka
     capsys.readouterr()
     api.wywolania.clear()
     api.pauzy.clear()
     api.odpowiedzi = [(429, "", {})] * 3
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 3
+    assert api.main(["firma", "--nip", "5250000251"]) == 3
     assert len(api.wywolania) == 3 and api.pauzy.count(ceidg.PAUZA_429_S) == 2
     assert "limit zapytań (429)" in capsys.readouterr().err
     api.wywolania.clear()
     api.odpowiedzi = [(429, "", {"retry-after": "3600"})]                         # limit godzinowy: od razu stop
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 3 and len(api.wywolania) == 1
+    assert api.main(["firma", "--nip", "5250000251"]) == 3 and len(api.wywolania) == 1
 
 
 def test_5xx_and_network_errors_retried(api, capsys):
     api.odpowiedzi = [(503, "", {}), ConnectionError("dane.biznes.gov.pl: timed out")]
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 0
+    assert api.main(["firma", "--nip", "5250000251"]) == 0
     assert len(api.wywolania) == 3 and [p for p in api.pauzy if p > ceidg.ODSTEP_S] == list(ceidg.PAUZY_5XX)
     assert "TYNK-MISTRZ" in capsys.readouterr().out
     api.odpowiedzi = [(500, "", {})] * 3
-    assert ceidg.main(["firma", "--nip", "5250000251"]) == 1
+    assert api.main(["firma", "--nip", "5250000251"]) == 1
     assert "po 3 próbach" in capsys.readouterr().err
 
 
 def test_token_never_in_output_even_if_api_echoes_it(api, capsys):
     api.odpowiedzi = [(400, json.dumps({"code": "NIEPOPRAWNA_LISTA_PARAMETROW", "message": f"zły nagłówek Bearer {TOKEN}"}), {})]
-    assert ceidg.main(["szukaj", "--pkd", "43.31.Z", "--miasto", "Gliwice"]) == 1
+    assert api.main(["szukaj", "--pkd", "43.31.Z", "--miasto", "Gliwice"]) == 1
     out, err = capsys.readouterr()
     assert "NIEPOPRAWNA_LISTA_PARAMETROW" in err and "***" in err
     _bez_tokenu(out, err, repr(ceidg.Klient(TOKEN)))
     kl = ceidg.Klient(TOKEN)                                                      # linki z odpowiedzi tylko na host API
     assert kl.z_linku("https://zly.example.com/api/ceidg/v3/firmy?page=2") == f"{API}/firmy?page=2"
     assert kl.z_linku("https://dane.biznes.gov.pl/inne?page=2") is None and kl.z_linku(None) is None
-    assert ceidg._BezPrzekierowan().redirect_request(None, None, 302, "", {}, "https://zly.example.com") is None
+    api.wywolania.clear()
+    api.odpowiedzi = [(302, "", {"Location": api.serwer + "/inna-sciezka"})]
+    assert api.main(["firma", "--nip", "5250000251"]) == 1
+    assert len(api.wywolania) == 1
 
 
 def test_details_batch_split_when_api_refuses_count(api):
     api.max_ids = 2
     kl = ceidg.Klient(TOKEN)
-    dane = ceidg.szczegoly(kl, [ID1, ID2, ID3])
+    dane = ceidg.szczegoly(kl, [ID1, ID2, ID3], kontekst=api)
     assert set(dane) == {ID1.lower(), ID2.lower(), ID3.lower()}
     ids = [len(urllib.parse.parse_qs(urllib.parse.urlsplit(u).query)["ids"]) for u, _ in api.wywolania]
     assert ids == [3, 1, 1, 1]                                                     # 25 → … → 1: podział do skutku
 
 
 def test_search_respects_limit_and_new_firm_rules(api, capsys):
-    assert ceidg.main(["szukaj", "--miasto", "Gliwice", "--limit", "2", "--bez-szczegolow"]) == 0
+    assert api.main(["szukaj", "--miasto", "Gliwice", "--limit", "2", "--bez-szczegolow"]) == 0
     out, err = capsys.readouterr()
     assert len(out.splitlines()) == 2 and len(api.wywolania) == 1                  # limit 2: jedna strona, bez szczegółów
     assert "więcej niż --limit 2" in err and "--bez-szczegolow" in err
@@ -301,4 +346,5 @@ def test_search_respects_limit_and_new_firm_rules(api, capsys):
     planowana = ceidg.sygnal(ceidg.normalizuj({**PELNE[ID1.lower()], "dataRozpoczecia": "2026-10-12",
                                                "status": "OCZEKUJE_NA_ROZPOCZECIE_DZIALANOSCI"}, "2026-10-05"))
     assert planowana["typ"] == "ceidg-nowa-firma" and planowana["opis"].startswith("rozpocznie działalność 2026-10-12")
-    assert ceidg._pkd("4331Z") == "43.31.Z" and ceidg._pkd(" 43.31.z ") == "43.31.Z"
+    for kod in ("4331Z", " 43.31.z "):
+        assert ceidg.normalizuj(_pelny(ID1, "Firma", "2026-09-20", kod=kod), "2026-10-05")["pkd"] == "43.31.Z"

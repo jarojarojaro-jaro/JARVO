@@ -7,6 +7,9 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+htmlize.workspace = true
+markup5ever.workspace = true
+entities.workspace = true
 bzip2.workspace = true
 caseless = "0.2"
 chrono.workspace = true
