@@ -2097,12 +2097,21 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   szukanie i strony notatek działają.
 - **Telefon (≤ 700 px kontenera):** mapa na cały ekran, szukanie i karta poziomu węższe, strona notatki na cały
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
-### Podagenci omp i pomocnicy z innych narzędzi
+### Podagenci omp i prace w tle
 
-Rozmówca omp (Operator, Kernel) pokazuje w pasku podagentów sesji omp (`hq_podagenci_omp.rs`, transkrypty w katalogu
-sesji) oraz pomocników uruchomionych innym narzędziem (np. Gemini przez agy). Pomocnika zgłasza wpis
-`<skrzynka>/w-tle/<pid>.json` z polem `pomocnik` `{"nazwa", "model", "poziom", "narzedzie"}` (`omp_sesje.pomocnicy`);
-stoi na liście jako „pracuje”, dopóki żyje proces wpisu. Skrzynka jest czytana co 2 s.
+Rozmówca omp (Operator, Kernel) pokazuje w pasku nad kompozytorem jedną listę: podagentów sesji omp
+(`hq_podagenci_omp.rs`, transkrypty w katalogu sesji) i prace puszczone poza nią (`hq_prace_w_tle.rs`): osobny
+`omp -p`, pomocnik innym narzędziem, budowa, wgranie. Wiersz ma nazwę i opis, stan, to, co praca robi teraz, model
+i poziom, liczbę kroków, zużycie i czas; otwarty pokazuje kroki i wiadomości agenta albo koniec logu programu
+(`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna tylko serwer).
+
+Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy
+wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`
+`{"nazwa", "model", "poziom", "narzedzie"}`. Opis „Nazwa: co robi” dzieli się na nazwę i opis. Resztę serwer czyta sam
+z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
+od 6.15; bez niego „skończone” bez wyniku). Wynik zostaje na liście 10 min. Odczyt co 2 s; bez prac to jeden `stat`.
+
+Wiadomość zaczynająca się od „[… nie JARO]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
 
 ### Podagenci w tle (delegate_task)
 

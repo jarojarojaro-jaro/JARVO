@@ -115,7 +115,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     let pyta = null;
     for (const x of pozycje) {
       if (x.rodzaj === "agent" && czekaNaTak(x)) pyta = x.id;
-      else if (x.rodzaj === "wlasciciel" && pyta) { m[pyta] = String(x.tekst || "").slice(0, 90); pyta = null; }
+      else if (x.rodzaj === "wlasciciel" && pyta && !Os.automat(x.tekst)) { m[pyta] = String(x.tekst || "").slice(0, 90); pyta = null; }
     }
     if (pyta) m[pyta] = "czeka";
     return m;
@@ -240,7 +240,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
       ${pokazDol && html`<button type="button" class="j-dodolu" onClick=${() => naDol(true)} aria-label=${T("watek.na_dol")}>
         <${Ikona} n="down" r=${18}/></button>`}
       ${rozmowca && html`<${BanerRozmowcy} klucz=${rozmowca}/>`}
-      ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca}/>`}
+      ${rozmowca && html`<${PasekPodagentow} klucz=${rozmowca} watek=${id}/>`}
       ${!wKoszu && html`<${BanerTrybu} watek=${id}/>`}
       ${!wKoszu && nadKompozytorem}
       ${wKoszu ? html`<div class="j-kosz-uwaga"><${Ikona} n="trash" r=${16}/><span>${T("watek.w_koszu_opis")}</span>

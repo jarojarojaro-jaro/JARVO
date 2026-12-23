@@ -329,7 +329,7 @@ fn aplikacja(
         .merge(klucze_omp::router(home.clone(), hub.clone()))
         .merge(diagnostyka::router(rej.clone(), obserwator.clone()))
         .merge(ustawienia::router(home.clone(), hub.clone()))
-        .merge(os_rozmowy::router(home.clone()))
+        .merge(os_rozmowy::router(home.clone(), rej.clone()))
         .merge(zapisy::router(rej.clone()))
         .merge(aplikacje::router(home.clone()))
         .merge(aplikacja::router(rej.clone()))

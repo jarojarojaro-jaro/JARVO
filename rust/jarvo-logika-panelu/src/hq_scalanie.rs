@@ -2763,6 +2763,19 @@ pub fn pozycje_omp<C: Kontekst>(
     Ok(out)
 }
 
+/// Sesja omp spoza rozmów (podagent, praca w tle) jako gotowe pozycje osi.
+pub fn pozycje_sesji_omp<C: Kontekst>(
+    c: &mut C,
+    pamieci: &Pamieci<C::Klucz>,
+    os_: &Value,
+    plik: PlikArg,
+) -> Result<Vec<Value>, C::Blad> {
+    let r = wartosc_z_par(vec![("klucz", Value::String("praca".to_owned()))]);
+    let zwarte = zwarte(&pozycje_omp(c, pamieci, &r, os_, &[], &[])?);
+    let strona: Vec<(&str, &Zwarta)> = zwarte.iter().map(|p| ("praca", p)).collect();
+    gotowa_strona(c, pamieci, &strona, plik)
+}
+
 /// `_scal(zr)`: scalanie k-drożne źródeł po czasie następnej pozycji.
 pub fn scal_listy(zr: &[(String, Vec<Zwarta>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
     let mut idx = vec![0usize; zr.len()];
