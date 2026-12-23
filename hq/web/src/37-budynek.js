@@ -389,7 +389,7 @@ function budUlica(W, H, cx0, szeroko, swit) {
     B.dot(x, y, duza ? "w0" : ["m5", "n5", "m7", "m5"][i % 4]);
   }
   if (!swit) {                                 // księżyc z kraterami
-    const x = szeroko ? cx0 - 20 : 30, y = Math.max(30, f - 262);
+    const x = szeroko ? cx0 - 20 : 30, y = Math.max(54, f - 262);
     B.blask(x, y, 34, 0.5, "n2"); B.disc(x, y, 12, "w3"); B.disc(x - 1, y - 1, 10.6, "w1"); B.disc(x - 3, y - 3, 6, "w0"); for (const [a, b, r] of [[-4, 3, 2.2], [4, -3, 1.6], [3, 6, 1.4], [-6, -4, 1.2]]) B.disc(x + a, y + b, r, "w3");
   } else B.slonce = (S, y) => {
     const r = 100, x0 = cx0 - (szeroko ? 67 : 50), pas = ["c6", "c6", "c7", "c8", "y3", "y3"].map(budK);
@@ -473,7 +473,7 @@ function budPlan(imie, lista, w, h, waski, { px = 2, dotyk = false } = {}) {
     const ile = Math.min(3, Math.floor((h - y - wys - 2) / wiersz)), n = !e.stala || ile < 1 ? maly(e, M, y, w - 2 * M) : duzyWpis(e, M, y, w - 2 * M, ile);
     return { firet, wiersz, imie: im, wezly: [{ ...n, kreska: od[0] + 14 < w ? [...od, od[0] + 13, y - 2] : null }], reszta: lista.length - 1 };
   }
-  const pol = (w >> 1) - M - 3, ry = (ih >> 1) + 6, cx = w >> 1, gorne = Math.max(1, Math.min(3, Math.floor((h * 0.45 - ry - 8 - M - wys) / wiersz)));
+  const pol = (w >> 1) - M - 3, ry = (ih >> 1) + 6, cx = w >> 1, gorne = Math.max(2, Math.min(3, Math.floor((h * 0.45 - ry - 8 - M - wys) / wiersz)));
   const cy = Math.max(Math.round(h * 0.45), M + wys + Math.min(2, gorne) * wiersz + ry + 6), im = { napis, x: cx - (iw >> 1), y: cy - (ih >> 1), w: iw, h: ih, rx: (iw >> 1) + 13, ry, firet: duzy }, wezly = [];
   const dol = cy + ry + 8, podzial = Math.round(w * 0.46), jest = (r) => stale.find((e) => e.rodzaj === r), stopka = h - wiersz - 4;      // na dole miejsce na „Od czego zaczniemy”
   if (jest("zajecie")) { const n = duzyWpis(jest("zajecie"), M, M, pol, gorne); wezly.push({ ...n, kreska: [cx - im.rx * 0.6, cy - ry + 1, M + pol * 0.5, n.y + n.h + 2] }); }
@@ -485,9 +485,9 @@ function budPlan(imie, lista, w, h, waski, { px = 2, dotyk = false } = {}) {
     wezly.push({ ...n, kreska: [cx - im.rx * 0.6, cy + ry - 1, x + 22, dol - 3] });
   }
   // dopiski z opowieści: kolumna po prawej u dołu, a bez „celu” także po lewej
-  const rz = Math.max(17, wiersz + 3), m = Math.max(1, Math.floor((stopka - dol) / rz)), kol = jest("cel") || dol + rz > h - 34 ? 1 : 2, ile = m * kol, widac = dodatki.length > ile ? dodatki.slice(-Math.max(0, ile - 1)).slice(0, ile - 1) : dodatki, px0 = podzial + 6;
-  widac.forEach((e, i) => { const k = Math.floor(i / m), x = k === 0 ? px0 : M, y = dol + (i % m) * rz; wezly.push({ ...maly(e, x, y, k === 0 ? w - M - px0 : podzial - M), kreska: i % m === 0 ? [cx + (k ? -1 : 1) * im.rx * 0.55, cy + ry - 1, x + 7, y - 3] : null }); });
-  const n = widac.length, resztaXY = [n < m ? px0 : M, dol + (n % m) * rz];
+  const rz = Math.max(17, wiersz + 3), m = Math.max(1, Math.floor((stopka - dol) / rz)), kol = jest("cel") || dol + rz > h - 34 ? 1 : 2, ile = m * kol, jeden = ile === 1 && dodatki.length > 1, widac = jeden ? dodatki.slice(-1) : dodatki.length > ile ? dodatki.slice(1 - ile) : dodatki, px0 = podzial + 6;
+  widac.forEach((e, i) => { const k = Math.floor(i / m), x = k === 0 ? px0 : M, y = dol + (i % m) * rz; wezly.push({ ...maly(e, x, y, (k === 0 ? w - M - px0 : podzial - M) - (jeden ? 32 : 0)), kreska: i % m === 0 ? [cx + (k ? -1 : 1) * im.rx * 0.55, cy + ry - 1, x + 7, y - 3] : null }); });
+  const n = widac.length, resztaXY = jeden ? [w - M - 24, dol + 1] : [n < m ? px0 : M, dol + (n % m) * rz];
   return { firet, wiersz, imie: im, wezly, reszta: dodatki.length - n, resztaXY };
 }
 // rysunki markerem w polu 15 × 15: łamane [x, y, x, y…], rysowane kreska po kresce

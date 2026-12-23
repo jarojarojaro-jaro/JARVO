@@ -1440,6 +1440,57 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz .j-poz-blad { font-size: 16px; font-weight: 500; }
 .j-poz-akcje > .j-poz-blad { flex-basis: 100%; }
 .j-poz-znacznik { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--j-tekst); }
+@media (max-height: 730px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-o { display: none; } }
+@media (max-width: 1023px) and (max-height: 860px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-o { display: none; } }
+@media (max-width: 640px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-napis { --n: 2px !important; }
+  .j-mozg-panel .j-mozg-kroki { grid-template-columns: minmax(0, 1fr) !important; } .j-mozg-panel .j-mozg-kroki li { flex-wrap: nowrap !important; justify-content: space-between; } .j-mozg-panel .j-mozg-kroki li > span:first-child { flex: 0 1 auto !important; }
+  .j-mozg-panel .j-mozg-kod { padding: 3px 8px !important; font-size: 19px !important; letter-spacing: .03em; }
+  .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga) { font-size: 13.5px !important; } .j-mozg-panel [data-lokalny-slaby] .j-btn { padding-inline: 12px !important; font-size: 15px !important; } .j-mozg-panel [data-lokalny-slaby] .j-poz-akcje { flex-wrap: nowrap; }
+  .j-poz .is-zwarta .j-poz-kupon b { gap: 7px !important; font-size: 15px !important; } .jarvo-app .j-poz .is-zwarta .j-poz-kupon { padding-inline: 14px 8px !important; } }
+/* spotkanie, krok „mózg”: jeden ekran bez przewijania. Wiersze wyboru, pod nimi panel stałej wysokości, na dole odnośniki */
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc { height: var(--j-vh, 100dvh); min-height: 0; gap: 10px; padding-block: 66px 8px; }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-napis { --n: clamp(3px, .26vw, 5px); }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { gap: 4px 22px; }
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje .j-link { min-height: 40px; }
+.j-poz .is-zwarta { display: flex; flex-direction: column; gap: 10px; min-height: 0; max-width: 640px; }
+.j-poz .is-zwarta .j-poz-kupony { gap: 7px; }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon { display: block; min-height: 48px; padding: 5px 14px 6px 18px; background: var(--j-tlo-karta); box-shadow: 0 0 0 2px var(--m0), inset 0 0 0 2px var(--j-tlo-3); }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon:hover { background: var(--j-tlo-hover); }
+.jarvo-app .j-poz .is-zwarta .j-poz-kupon.is-wybrany { background: var(--j-tlo-3); box-shadow: 0 0 0 2px var(--m0), inset 6px 0 0 var(--j-akcent), inset 0 0 0 2px var(--j-linia-2); }
+.j-poz .is-zwarta .j-poz-kupon b { flex-wrap: nowrap; gap: 10px; font-size: 16.5px; white-space: nowrap; }
+.j-poz .is-zwarta .j-poz-kupon em { padding: 0 7px; font-size: 13px; line-height: 17px; }
+.j-poz .is-zwarta .j-poz-kupon small { display: block; overflow: hidden; font-size: 14px; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.j-mozg-panel { box-sizing: border-box; display: flex; flex-direction: column; height: 236px; margin: 3px; padding: 14px 18px; overflow: hidden auto; background: var(--j-tlo-karta); box-shadow: 0 0 0 2px var(--m0), inset 0 0 0 2px var(--j-tlo-3); }
+.j-mozg-panel .j-mozg-tresc { flex: 1; min-height: 0; gap: 9px; }
+.jarvo-app .j-mozg-panel .j-btn { min-height: 44px; padding-block: 0; font-size: 16px; }
+.jarvo-app .j-poz .j-mozg-panel .j-btn-glowny { min-height: 46px; padding: 0 20px; font-size: 17px; }
+.j-poz .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga, .j-mozg-czeka, .j-poz-blad) { font-size: 14.5px; line-height: 1.4; }
+.j-mozg-panel .j-mozg-cli-uwaga { padding: 7px 10px; }
+.j-mozg-panel .j-poz-akcje { gap: 8px 12px; }
+.j-mozg-panel .j-mozg-kroki { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 20px; }
+.j-mozg-panel .j-mozg-kroki li { align-content: start; gap: 6px 10px; }
+.j-mozg-panel .j-mozg-kroki li > span:first-child { font-size: 14.5px; }
+.j-mozg-panel .j-mozg-kod { padding: 3px 12px; font-size: 24px; white-space: nowrap; }
+/* program z subskrypcją: przyciski obok siebie, a pytanie zajmuje ich miejsce */
+.j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) { flex-flow: row wrap; align-content: flex-start; }
+.j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) > :not([data-narzedzie]) { flex: 0 0 100%; box-sizing: border-box; }
+.j-mozg-panel .j-mozg-tresc:has(.j-mozg-potw) > .j-mozg-o { display: none; }
+.j-mozg-panel [data-narzedzie]:has(.j-mozg-potw) { flex: 1; }
+.j-mozg-panel .j-mozg-potw { padding: 9px 12px; gap: 8px; }
+/* klucz i dostawca obok siebie */
+.j-mozg-panel .j-mozg-tresc:has([data-klucz]) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-content: start; gap: 9px 14px; }
+.j-mozg-panel .j-mozg-tresc:has([data-klucz]) > :not(.j-poz-pole) { grid-column: 1 / -1; }
+.jarvo-app .j-poz .j-mozg-panel .j-poz-pole { gap: 4px; }
+.jarvo-app .j-poz .j-mozg-panel .j-poz-pole :is(input, select) { box-sizing: border-box; width: 100%; height: 44px; min-height: 44px; padding: 0 12px; font-size: 16px; }
+.j-poz .j-mozg-panel .j-poz-e { font-size: 13.5px; }
+/* własny model: przewija się tylko lista wariantów */
+.j-mozg-panel .is-hf { position: relative; }
+.jarvo-app .j-mozg-panel .j-mozg-hf-x { position: absolute; right: 0; top: -14px; z-index: 1; min-height: 44px; }
+.j-mozg-panel .is-hf :is(.j-mozg-hf-t, .j-mozg-hf-wynik) { align-self: stretch; display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 7px; }
+.j-mozg-panel .j-mozg-hf-lista { flex: 1 1 60px; min-height: 48px; max-height: none; }
+.j-mozg-panel [data-hf-uwaga] { display: none; }
+.j-mozg-panel .j-mozg-kroki-inst { margin: 0; }
+.j-mozg-panel [data-instalacja-trwa] { justify-content: center; }
 .j-mozg-tresc { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 2px; animation: j-poz-wejdz .2s steps(3) both; }
 .j-mozg-lok { align-self: stretch; }
 .j-mozg-zdanie { color: var(--j-tekst); font-weight: 500; }
@@ -1534,6 +1585,14 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz.is-niski .j-poz-akcje { flex-wrap: nowrap; gap: 18px; }
   .j-poz.is-niski .j-poz-akcje:has(> .j-poz-blad) { flex-wrap: wrap; }
   .j-poz.is-niski .j-poz-akcje > .j-btn-glowny { min-height: 48px; padding: 0 20px; font-size: 18px; }
+  /* krok „mózg” mieści się na ekranie: treść ma swoją wysokość, a scena bierze resztę */
+  .j-poz[data-krok="mozg"]:not(.is-final) { height: var(--j-vh, 100dvh); grid-template-rows: auto minmax(0, 1fr) auto; }
+  .j-poz[data-krok="mozg"]:not(.is-final) > .j-bud { height: auto; min-height: 0; }
+  .j-poz[data-krok="mozg"]:not(.is-final) > .j-poz-tresc { height: auto; gap: 8px; padding-block: 12px max(4px, env(safe-area-inset-bottom)); }
+  .j-poz .is-zwarta { max-width: none; gap: 8px; }
+  .j-mozg-panel { height: 226px; padding: 12px 14px; }
+  .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { margin: 0; padding: 0; justify-content: space-between; }
+  .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje .j-link { min-height: 44px; font-size: 14.5px; }
   /* mały albo mocno powiększony ekran: scena ustępuje odpowiedzi, a pasek jedzie z treścią, zamiast zasłaniać pół ekranu */
   .j-poz.is-maly:not(.is-final) > .j-bud { height: clamp(96px, calc(var(--j-vh, 100dvh) * .26), 150px); }
   .j-poz.is-maly:not(.is-final) > .j-poz-tresc { gap: 12px; padding-top: 16px; }
@@ -1582,6 +1641,58 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @container app (max-width: 420px) { .j-poz-gora .j-poz-pomin { width: min-content; font-size: 14px; line-height: 1.15; text-align: right; } }
 @container app (max-width: 385px) { .j-napis { --n: 2.5px; } .j-poz-kroki { gap: 3px; } .j-poz-kroki li { width: 8px; height: 8px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
 @container app (max-width: 345px) { .j-poz-gora .j-poz-kroki { display: none; } .jarvo-app .j-poz .j-btn-glowny { padding: 0 18px; font-size: 18px; } }
+/* każdy krok na jednym ekranie, bez przewijania: niskie okna komputera i telefony (miary: 1280 × 600, 1366 × 640, 390 × 664, 360 × 640) */
+@media (min-width: 1024px) and (max-height: 790px) {
+  .j-poz:not(.is-final, [data-krok="mozg"]) .j-poz-tresc { gap: 14px; padding-block: 66px 60px; }
+  .j-poz:not(.is-final) .j-napis { --n: 3px; }
+  .j-poz-o { font-size: 17px; }
+  .jarvo-app .j-poz .j-poz-imie :is(input, textarea) { min-height: 58px; padding: 12px 20px 14px; font-size: 24px; }
+  .jarvo-app .j-poz .j-poz-mniejsze :is(input, textarea) { min-height: 48px; padding-block: 9px 12px; font-size: 17px; }
+  .j-poz-wybory { gap: 10px 12px; }
+  .j-poz-wybory button { min-height: 44px; padding: 5px 15px 8px; font-size: 16.5px; }
+  .j-poz-tak-nie { gap: 24px; max-width: 520px; padding-top: 34px; }
+  .j-poz-tak-nie button { padding: 12px 12px 14px; }
+  .j-poz-tak-nie button::before { height: 18px; }
+  .j-poz-tak-nie b { font-size: 20px; }
+  .j-poz-tak-nie small { font-size: 15px; }
+  .j-poz-tak-nie .j-poz-rys { width: 120px; }
+  .j-poz[data-krok="historia"] .j-poz-tresc { gap: 8px; }
+  .j-poz[data-krok="historia"] .j-poz-kartka { flex: 1 1 84px; min-height: 84px; }
+}
+@media (min-width: 1024px) and (max-height: 680px) {
+  .j-poz[data-krok="historia"] :is(.j-poz-zdania p, .j-poz-drobne) { display: none; }
+  .j-poz:is([data-krok="cel"], [data-krok="historia"]) .j-poz-tresc { gap: 9px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-btn-glowny { min-height: 50px; }
+}
+@media (max-width: 640px) and (max-height: 900px) {
+  .j-poz:not(.is-final) .j-napis { --n: 3px; }
+  .j-poz:not(.is-final, [data-krok="mozg"]) > .j-poz-tresc { gap: 12px; padding-block: 16px 10px; }
+  .j-poz-o { font-size: 16px; line-height: 1.4; }
+  .j-poz-wybory { gap: 9px 10px; margin: 3px; }
+  .j-poz-wybory button { min-height: 44px; padding: 5px 12px 8px; font-size: 16px; }
+  .jarvo-app .j-poz .j-poz-imie :is(input, textarea) { min-height: 52px; padding: 10px 14px 13px; font-size: 20px; }
+  .jarvo-app .j-poz .j-poz-mniejsze :is(input, textarea) { min-height: 46px; padding-block: 9px 11px; font-size: 16px; }
+  .j-poz-tak-nie { padding-top: 30px; }
+  .j-poz-tak-nie button { padding: 10px 8px 13px; }
+  .j-poz-tak-nie button::before { height: 14px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { padding-block: 7px max(7px, env(safe-area-inset-bottom)); }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-btn-glowny { min-height: 48px; }
+  .j-poz[data-krok="historia"] > .j-poz-tresc { gap: 9px; }
+  .j-poz .j-poz-kartka { flex: 1 1 110px; min-height: 110px; }
+  .j-poz[data-krok="historia"] .j-poz-zdania p { display: none; }
+  /* początki zdań w jednym rzędzie, który jedzie w bok */
+  .j-poz-zdania { flex-wrap: nowrap; align-self: stretch; margin-inline: calc(var(--bok) * -1); padding-inline: var(--bok); overflow: auto hidden; scrollbar-width: none; white-space: nowrap; }
+  .j-poz-zdania button { flex: none; }
+}
+@media (max-width: 640px) and (max-height: 720px) {
+  .j-poz:not(.is-final, [data-krok="witaj"], [data-krok="imie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-o, .j-poz[data-krok="historia"] .j-poz-drobne { display: none; }
+  .j-poz:is([data-krok="witaj"], [data-krok="imie"]) > .j-bud { height: calc(var(--j-vh, 100dvh) * .37); }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: 118px; }
+  .j-poz[data-krok="cel"] > .j-bud { height: 96px; }
+  .j-poz[data-krok="cel"] .j-poz-wybory { gap: 8px; }
+  .j-poz[data-krok="cel"] .j-poz-wybory button { padding-inline: 10px; font-size: 15px; }
+  .j-poz-tak-nie .j-poz-rys { width: 96px; }
+}
 @media (prefers-reduced-motion: reduce) {
   .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-tab > ul > li, .j-tab-obrys, .j-mozg-tresc { animation: none !important; }
 }

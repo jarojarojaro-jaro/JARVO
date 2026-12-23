@@ -88,6 +88,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.kupon_lokalny_o": "Pobiorę model na ten komputer. Działa bez opłat i bez konta, a rozmowy z nim nie wychodzą do sieci.",
   "poz.kupon_lokalny_z": "Za darmo", "poz.kupon_klucz": "Mam klucz API",
   "poz.kupon_klucz_o": "To długi kod od dostawcy modeli, na przykład OpenAI albo OpenRouter. Płacisz za użycie. Nie wiesz, co to? Wybierz coś wyżej.",
+  "poz.kupon_chatgpt_k": "Logujesz się na stronie OpenAI i gotowe.", "poz.kupon_lokalny_k": "Model na tym komputerze, bez opłat.", "poz.kupon_klucz_k": "Kod od dostawcy, płacisz za użycie.", "poz.kupon_slaby_k": "Ten komputer jest na to za słaby.", "poz.kupon_cli_k": "{co}, ze swoimi narzędziami.", "poz.hf_zamknij": "Wróć",
   "poz.kupon_klucz_u": "To długi kod od dostawcy modeli, na przykład OpenAI albo OpenRouter. Płacisz za użycie.",
   "poz.kupon_cli": "Mam program z subskrypcją",
   "poz.kupon_cli_o": "Na tym komputerze działa: {co}. Może odpowiadać za mnie, ale własnymi narzędziami.", "poz.zapisane": "Zapisane. Przeczytam wszystko, gdy dostanę mózg.",
@@ -175,11 +176,12 @@ Object.assign(SLOWNIK.en, {
   "poz.dymek_duzo": "Lots of good stuff. I'll read every word once I have a brain.", "poz.dymek_link": "The link is on the board.", "poz.dymek_miejsce": "The city is on the board too.", "poz.dymek_narzedzie": "I know that tool by name. Noting it down.",
   "poz.mozg_o": "The brain is an AI model. It lets me read, write and think, and without it the whole team is asleep. What do you have?",
   "poz.kupon_chatgpt": "I have a ChatGPT account",
-  "poz.kupon_chatgpt_o": "You sign in on OpenAI's page and that's it. I use the plan you already have.", "poz.kupon_chatgpt_z": "Easiest",
+  "poz.kupon_chatgpt_o": "Sign in on OpenAI's page, that's it. I use the plan you already have.", "poz.kupon_chatgpt_z": "Easiest",
   "poz.kupon_lokalny": "I have nothing, I want it free",
   "poz.kupon_lokalny_o": "I'll download a model to this computer. No fees, no account, and what you say to it stays off the internet.",
   "poz.kupon_lokalny_z": "Free", "poz.kupon_klucz": "I have an API key",
   "poz.kupon_klucz_o": "It's a long code from a model provider such as OpenAI or OpenRouter. You pay per use. Not sure what that is? Pick something above.",
+  "poz.kupon_chatgpt_k": "You sign in on OpenAI's page and that's it.", "poz.kupon_lokalny_k": "A model on this computer, no fees.", "poz.kupon_klucz_k": "A code from a provider, pay per use.", "poz.kupon_slaby_k": "This computer is too weak for that.", "poz.kupon_cli_k": "{co}, with its own tools.", "poz.hf_zamknij": "Back",
   "poz.kupon_klucz_u": "It's a long code from a model provider such as OpenAI or OpenRouter. You pay per use.",
   "poz.kupon_cli": "I have a program with a subscription",
   "poz.kupon_cli_o": "Running on this computer: {co}. It can answer for me, but with its own tools.", "poz.zapisane": "Saved. I'll read all of it once I have a brain.",
@@ -486,7 +488,7 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
 }
 
 // własne narzędzie z subskrypcją: tylko programy, z którymi Hermes już zrobił sesję próbną (GET /app/klucz `narzedzia`)
-function MozgNarzedzie({ gotowe, narzedzia }) {
+function MozgNarzedzie({ gotowe, narzedzia, zwarta = false }) {
   const [st, setSt] = useState({ trwa: "", blad: null });
   const [potw, setPotw] = useState(null);
   const podlacz = async (n) => {
@@ -502,7 +504,7 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
   return html`<div class="j-mozg-tresc">
     <p class="j-mozg-cli-uwaga" role="note">${T("poz.cli_uwaga")}</p>
     <p class="j-mozg-o">${T("poz.cli_jak")}</p>
-    ${narzedzia.map((n) => html`<div key=${n.id} class="j-poz-akcje" data-narzedzie=${n.id}>
+    ${narzedzia.filter((n) => !zwarta || !potw || potw.id === n.id).map((n) => html`<div key=${n.id} class="j-poz-akcje" data-narzedzie=${n.id}>
       ${potw && potw.id === n.id
         ? html`<div class="j-mozg-potw" role="alertdialog" aria-label=${T("poz.cli_potw", { nazwa: n.nazwa })}>
             <p class="j-mozg-potw-t">${T("poz.cli_potw", { nazwa: n.nazwa })}</p>
@@ -513,7 +515,7 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
           </div>`
         : html`<button type="button" class="j-btn j-btn-glowny" disabled=${!!st.trwa} onClick=${() => setPotw(n)}>
             ${st.trwa === n.id ? html`<${Spinner}/>${T("poz.cli_sprawdzam", { nazwa: n.nazwa })}` : T("poz.cli_podlacz", { nazwa: n.nazwa })}</button>
-          <small class="j-mozg-o">${T("poz.cli_dziala")}</small>`}
+          ${!zwarta && html`<small class="j-mozg-o">${T("poz.cli_dziala")}</small>`}`}
     </div>`)}
     ${st.blad && html`<p class="j-poz-blad" role="alert">${bladTekst(st.blad)}</p>`}
   </div>`;
@@ -567,7 +569,8 @@ function mozgLokalnyEta(sek) {
   return m > 0 ? T("poz.lokalny_eta_hm", { h, m }) : T("poz.lokalny_eta_h", { h });
 }
 
-function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny = true, naChmure }) {
+function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny = true, naChmure, zwarta = false }) {
+  const [hfOtwarte, setHfOtwarte] = useState(false);
   const [blad, setBlad] = useState("");
   const [laczy, setLaczy] = useState(false);
   const [hfLink, setHfLink] = useState("");
@@ -704,6 +707,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
           </li>`;
         })}
       </ol>
+      ${zwarta && html`<p class="j-mozg-o" data-w-tle="">${T("poz.w_tle")}</p>`}
     </div>`;
   }
 
@@ -712,7 +716,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
     <button type="button" class="j-btn" data-lokalny-ponow="" onClick=${() => pobierz(ostatnieCialo.current)}>${T("poz.ponow")}</button>
   </div>` : null;
 
-  const blokHf = html`<details class="j-mozg-hf" data-hf-sekcja=""><summary>${T("poz.hf_rozwin")}</summary><div class="j-mozg-hf-t">
+  const poleHf = html`<div class="j-mozg-hf-t">
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.hf_etykieta")}</span>
       <div class="j-mozg-hf-wiersz">
         <input type="text" inputmode="url" value=${hfLink} maxLength="300" autoComplete="off" spellCheck="false"
@@ -748,7 +752,11 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
       ${hfDane.obslugiwany !== false && wybKwant && html`<div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" data-pobierz-hf="" onClick=${pobierzHf}>
         ${T("poz.hf_pobierz", { kwant: wybKwant.kwantyzacja, rozmiar: isPL() ? wybKwant.rozmiar_tekst : wybKwant.rozmiar_tekst_en })}<${Ikona} n="right" r=${16}/></button></div>`}
     </div>`}
-  </div></details>`;
+  </div>`;
+  // w spotkaniu własny model zajmuje miejsce propozycji, więc strona się nie wydłuża; w Ustawieniach rozwija się pod nią
+  if (zwarta && hfOtwarte) return html`<div class="j-mozg-tresc j-mozg-lok is-hf" data-hf-sekcja=""><button type="button" class="j-link j-mozg-hf-x" onClick=${() => setHfOtwarte(false)}>${T("poz.hf_zamknij")}</button>${poleHf}${blokBledu}</div>`;
+  const blokHf = zwarta ? html`<button type="button" class="j-link" data-hf-otworz="" onClick=${() => setHfOtwarte(true)}>${T("poz.hf_rozwin")}</button>`
+    : html`<details class="j-mozg-hf" data-hf-sekcja=""><summary>${T("poz.hf_rozwin")}</summary>${poleHf}</details>`;
 
   if (!plan.mozliwy && !serwery.length) {
     return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-slaby="">
@@ -757,11 +765,11 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
         <button type="button" class="j-btn j-btn-glowny" onClick=${() => naChmure("chatgpt")}>${T("poz.kupon_chatgpt")}</button>
         <button type="button" class="j-btn" onClick=${() => naChmure("klucz")}>${T("poz.kupon_klucz")}</button>
       </div>
-      <div class="j-mozg-konto" data-konto=""><b>${T("poz.konto_t")}</b>
+      ${zwarta ? html`<p class="j-mozg-o" data-konto="">${T("poz.konto_t")}: <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">chatgpt.com</a></p>` : html`<div class="j-mozg-konto" data-konto=""><b>${T("poz.konto_t")}</b>
         <ol><li>${T("poz.konto_1")} <a href="https://chatgpt.com/" target="_blank" rel="noopener noreferrer">chatgpt.com</a></li>
           <li>${T("poz.konto_2")}</li>
           <li>${T("poz.konto_3")} <button type="button" class="j-link" onClick=${() => naChmure("chatgpt")}>${T("poz.chatgpt_zaloguj")}</button></li></ol>
-        <p class="j-mozg-o">${T("poz.konto_o")}</p></div>
+        <p class="j-mozg-o">${T("poz.konto_o")}</p></div>`}
       ${blokHf}
       ${blokBledu}
     </div>`;
@@ -784,7 +792,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
 // W pierwszym spotkaniu od razu otwarta najprostsza droga (`otwarta`); w Ustawieniach › Model karta stoi zwinięta i bez
 // modelu lokalnego (pod spodem jest tam pełna karta ModelLokalny z instalatorem i wykrytymi serwerami). `naPostep`
 // dostaje postęp pobierania modelu 0..1 (kostka na dłoni Jarva napełnia się razem z nim).
-function KartaMozgu({ gotowe, wejscie, otwarta = null, bezLokalnego = false, naPostep }) {
+function KartaMozgu({ gotowe, wejscie, otwarta = null, bezLokalnego = false, zwarta = false, naPostep }) {
   const [tryb, setTryb] = useState(otwarta);
   const [lista, setLista] = useState(null);
   const [narzedzia, setNarzedzia] = useState([]);
@@ -812,21 +820,29 @@ function KartaMozgu({ gotowe, wejscie, otwarta = null, bezLokalnego = false, naP
   useEffect(() => { if (inst.trwa) setTryb("lokalny"); }, [!!inst.trwa]);
   useEffect(() => { if (naPostep) naPostep(inst.trwa ? Math.max(0.04, Math.min(1, Number(inst.procent || 0) / 100)) : 0); }, [inst.trwa, inst.procent]);
   const slaby = plan !== null && !plan.mozliwy && !(plan.serwery || []).length;
-  const opcja = (t, opis, znacznik, tresc) => html`<div class=${cx("j-poz-opcja", tryb === t && "is-wybrany")}>
-    <button type="button" class="j-poz-kupon" aria-expanded=${tryb === t} aria-controls=${`${id}-${t}`} data-kupon=${t} onClick=${() => setTryb(tryb === t ? null : t)}>
-      <span class="j-poz-kupon-t"><b>${T(`poz.kupon_${t}`)}${znacznik && html`<em>${znacznik}</em>`}</b><small>${opis}</small></span><${Ikona} n="down" r=${20}/></button>
-    <div id=${`${id}-${t}`} hidden=${tryb !== t}>${tryb === t && tresc()}</div></div>`;
+  const co = narzedzia.map((n) => n.nazwa).join(", ");
+  const opcje = [{ t: "chatgpt", opis: "poz.kupon_chatgpt_o", znacznik: T("poz.kupon_chatgpt_z"), tresc: () => html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>` },
+    !bezLokalnego && { t: "lokalny", opis: slaby ? "poz.lokalny_slaby_krotko" : "poz.kupon_lokalny_o", znacznik: !slaby && T("poz.kupon_lokalny_z"),
+      tresc: () => html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan} zwarta=${zwarta}
+        ustawInstalacje=${(i) => setPlan((p) => (p ? { ...p, instalacja: i } : { mozliwy: true, serwery: [], instalacja: i }))}
+        domyslny=${true} naChmure=${setTryb}/>` },
+    narzedzia.length > 0 && { t: "cli", opis: "poz.kupon_cli_o", tresc: () => html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia} zwarta=${zwarta}/>` },
+    { t: "klucz", opis: bezLokalnego ? "poz.kupon_klucz_u" : "poz.kupon_klucz_o", tresc: () => html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>` }].filter(Boolean);
+  // spotkanie: zwarte wiersze, a szczegóły wybranego zawsze w tym samym miejscu pod nimi, więc strona nie zmienia wysokości
+  if (zwarta) {
+    const teraz = opcje.find((o) => o.t === tryb) || opcje[0];
+    return html`<div class="j-mozg-karta is-zwarta" data-tryb=${teraz.t}>
+      <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>${opcje.map((o) => html`<button type="button" key=${o.t} class=${cx("j-poz-kupon", o === teraz && "is-wybrany")} aria-pressed=${o === teraz}
+        aria-controls=${`${id}-panel`} data-kupon=${o.t} onClick=${() => setTryb(o.t)}><b>${T(`poz.kupon_${o.t}`)}${o.znacznik && html`<em>${o.znacznik}</em>`}</b>
+        <small>${T(`poz.kupon_${o.t === "lokalny" && slaby ? "slaby" : o.t}_k`, { co })}</small></button>`)}</div>
+      <div id=${`${id}-panel`} key=${teraz.t} class="j-mozg-panel" role="region" aria-label=${T(`poz.kupon_${teraz.t}`)}>${teraz.tresc()}</div>
+    </div>`;
+  }
   return html`<div class="j-mozg-karta" data-tryb=${tryb || ""}>
-    <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>
-      ${opcja("chatgpt", T("poz.kupon_chatgpt_o"), T("poz.kupon_chatgpt_z"), () => html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`)}
-      ${!bezLokalnego && opcja("lokalny", slaby ? T("poz.lokalny_slaby_krotko") : T("poz.kupon_lokalny_o"), !slaby && T("poz.kupon_lokalny_z"),
-        () => html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan}
-          ustawInstalacje=${(i) => setPlan((p) => (p ? { ...p, instalacja: i } : { mozliwy: true, serwery: [], instalacja: i }))}
-          domyslny=${true} naChmure=${setTryb}/>`)}
-      ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli_o", { co: narzedzia.map((n) => n.nazwa).join(", ") }), null,
-        () => html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`)}
-      ${opcja("klucz", T(bezLokalnego ? "poz.kupon_klucz_u" : "poz.kupon_klucz_o"), null, () => html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`)}
-    </div>
+    <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>${opcje.map(({ t, opis, znacznik, tresc }) => html`<div key=${t} class=${cx("j-poz-opcja", tryb === t && "is-wybrany")}>
+      <button type="button" class="j-poz-kupon" aria-expanded=${tryb === t} aria-controls=${`${id}-${t}`} data-kupon=${t} onClick=${() => setTryb(tryb === t ? null : t)}>
+        <span class="j-poz-kupon-t"><b>${T(`poz.kupon_${t}`)}${znacznik && html`<em>${znacznik}</em>`}</b><small>${T(opis, { co })}</small></span><${Ikona} n="down" r=${20}/></button>
+      <div id=${`${id}-${t}`} hidden=${tryb !== t}>${tryb === t && tresc()}</div></div>`)}</div>
   </div>`;
 }
 
@@ -1251,8 +1267,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
         <p class="j-sr" role="status">${T(`mowa.pokaz_${POZNANIE_POKAZ[d.pokaz]}`)}</p>`}
       ${krok === "mozg" && !final && html`${naglowek(T("poz.h_mozg"))}
         <p class="j-poz-o">${T("poz.mozg_o")}</p>
-        <${KartaMozgu} gotowe=${podlaczony} otwarta="chatgpt" wejscie=${wejscie} naPostep=${setPostep}/>
-        ${postep > 0 && html`<p class="j-poz-o" data-w-tle="">${T("poz.w_tle")}</p>`}
+        <${KartaMozgu} gotowe=${podlaczony} otwarta="chatgpt" zwarta=${true} wejscie=${wejscie} naPostep=${setPostep}/>
         <div class="j-poz-akcje">
           ${!odMozgu && wroc}
           ${profil && html`<button type="button" class="j-link" data-popraw="" onClick=${() => { poprawka.current = !brakuje; idz(brakuje || "historia"); }}>${odMozgu && html`<${Ikona} n="back" r=${16}/>`}${T(brakuje ? "poz.dokoncz" : "poz.popraw")}</button>`}

@@ -1237,7 +1237,9 @@ innych kanałów etap 6.
   przez kilka krótkich pytań **bez modelu**. To ciąg dalszy pikselowego budynku z jarvo.pl, już w środku; jedno pytanie
   na ekran, Enter prowadzi dalej, **Wróć** cofa:
   1. **Powitanie** w ciemnym holu, świecą tylko oczy i antena Jarva. **Zapal światło** (też Enter) zapala lampy.
-  2. **Imię**: w trakcie pisania staje na szyldzie nad drzwiami. Jedyne wymagane pytanie.
+  2. **Imię**: w trakcie pisania staje na szyldzie nad drzwiami. Jedyne wymagane pytanie. Po **Dalej** Jarvo otwiera te
+     drzwi i wchodzi do swojego biura (ok. 2 s): pole następnego pytania działa od razu, a klawisz albo dotknięcie
+     przeskakuje na koniec ruchu.
   3. **Czym się zajmujesz?**: pole, które rośnie z tekstem, albo jedna z pięciu gotowych odpowiedzi (wybór od razu
      prowadzi dalej). „Prowadzę firmę” pomija pytanie „Masz swoją firmę?”.
   4. **Masz swoją firmę?**: dwa szyldy. **Tak, mam** = nazwa i jedno pole na stronę, Instagram albo link do Map Google;
@@ -1264,26 +1266,38 @@ innych kanałów etap 6.
   po angielsku stoi tam „angielski: pisz do mnie i oddawaj wyniki po angielsku”, każdy agent ma to w stałym bloku
   promptu, a następne urządzenie właściciela od razu otwiera panel po angielsku (`wlasciciel.jezyk` w `GET /app`).
 
-  Odpowiedzi Jarvo przypina na ścianie pracowni, a z opowieści także to, co rozpozna bez modelu (`Poznanie.znaki`): linki,
-  konta, większe miasta i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Rozpoznaną kartkę zdejmuje
-  kliknięcie (np. link do konkurencji); zdjęty link nie idzie do zapisu. Na telefonie przy trzech i więcej kartkach
-  wiszą dwie ostatnie (na niskim ekranie jedna), a reszta leży w stosiku z licznikiem. Nic z wpisanego nie ginie: czego
-  w polu firmy nie da się rozpoznać jako linku, idzie słowo w słowo na kartkę i do opowieści (`Poznanie.wpisyPola`),
+  Zatwierdzone odpowiedzi Jarvo zapisuje w biurze na **tablicy**: imię w obwódce, od niego gałęzie „zajęcie”, „firma”
+  i „cel”, a z opowieści krótkie dopiski z tego, co rozpozna bez modelu (`Poznanie.znaki`): linki, konta, większe miasta
+  i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Obok staje mały rysunek markerem do tematu
+  (`Poznanie.temat`, bez dopasowania kropka). Dopisek ściera kliknięcie (np. link do konkurencji); starty link nie idzie
+  do zapisu. Miejsca liczy `budPlan`: słowa łamią się na wiersze i pokazują tyle, ile się mieści, całość jest w podpowiedzi
+  i dla czytnika ekranu, a reszta dopisków czeka pod licznikiem. Telefon pokazuje imię i ostatni zapis. Po opowieści
+  Jarvo obrysowuje plan i dopisuje „Od czego zaczniemy”. Nic z wpisanego nie ginie: czego
+  w polu firmy nie da się rozpoznać jako linku, idzie słowo w słowo na tablicę i do opowieści (`Poznanie.wpisyPola`),
   a gotowa odpowiedź o zajęciu staje obok własnego opisu. **Dokończę później** zapisuje to, co jest (wystarczy imię),
   a po powrocie od **Podłącz** krok „mózg” ma **Dokończ odpowiedzi**. Kliknięcia do 400 ms po zmianie kroku nie liczą się,
   więc dwuklik nie przeskakuje pytania. Pole, w którym ktoś pisze, stoi zawsze nad dolnym paskiem (`odslon`), a na małym
   albo mocno powiększonym ekranie (`is-maly`) pasek jedzie z treścią. Odpowiedzi i krok są w `localStorage`
   (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
-  - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia, pokoje pokazu
-    (`37-budynek-pokaz.js`: każdy pokój to funkcja postępu 0..1, gotowy wynik rysuje się raz) i wieża zespołu rysowane kodem
-    w buforze pikseli na `<canvas>`, bez obrazów. Piksel rysunku to całkowita liczba pikseli ekranu, jak na stronie. Jarvo stoi na
-    scenie w gęstszej siatce: warstwy (głowa, oczy, sylwetka w pozie) z atlasu `37-budynek-postac.js`, który
-    `hq/web/postac/warstwy.py` składa z rysunków póz. Nagłówki to ten sam pikselowy krój z polskimi znakami
+  - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, biuro Jarva z tablicą, pokoje pokazu
+    (`37-budynek-pokaz.js`: ekran w pokoju to funkcja postępu 0..1, gotowy wynik rysuje się raz) i ulica z wieżą zespołu,
+    wszystko w stylu 16-bit w jednym buforze pikseli na `<canvas>`. Jeden piksel rysunku to całkowita liczba pikseli ekranu
+    i ten sam piksel ma Jarvo, meble i miasto: nic nie jest skalowane (test pilnuje). Jarvo to warstwy (głowa, oczy,
+    sylwetka w pozie) z atlasu `37-budynek-postac.js`, który `hq/web/postac/warstwy.py` składa z rysunków póz; chód
+    i pisanie markerem biorą się z tych samych pikseli. Meble, pokoje i domy to PNG w `hq/web/postac/rekwizyty/`,
+    które razem z krojem markera (Pixelify Sans, OFL) `hq/web/postac/rekwizyty.py` wkłada do `37-budynek-rekwizyty.js`,
+    a drzwi, okna, światło, niebo i wszystko, co się rusza, rysuje kod w tej samej palecie (`BUD_K`). Tło piętra liczy się
+    przy pierwszym wejściu. Nagłówki to ten sam pikselowy krój z polskimi znakami
     (`Napis`; czytnik ekranu dostaje zwykłe zdanie). Gdy pakiet się nie wczyta, kroki działają bez obrazu. Przy
     `prefers-reduced-motion` stoją gotowe kadry i nic się nie rusza. Kroje DM Sans i JetBrains Mono są lokalne (`hq/web/fonts`).
 
-  Karta mózgu pyta „Co masz pod ręką?”, a szczegóły rozwijają się pod wybraną odpowiedzią. W spotkaniu od razu otwarte
+  **Bez przewijania**: każdy krok, także mózg w każdym stanie, mieści się na jednym ekranie od 1280 × 600 na komputerze
+  i od 360 × 640 na telefonie; niskie okna mają ciaśniejsze odstępy i mniejszą scenę.
+
+  Karta mózgu pyta „Co masz pod ręką?”. W spotkaniu (`zwarta`) odpowiedzi to krótkie wiersze, a szczegóły wybranej stoją
+  zawsze w tym samym polu pod nimi, więc strona nie zmienia wysokości (przewija się w nim najwyżej lista wariantów
+  własnego modelu); w Ustawieniach rozwijają się pod odpowiedzią. W spotkaniu od razu otwarte
   jest **Mam konto ChatGPT**; są też **Nie mam nic, chcę za darmo** (model na tym komputerze), **Mam program
   z subskrypcją** (gdy coś działa) i **Mam klucz API**, a pod kartą **Zrobię to później** i **Popraw opowieść**:
   - **Mam konto ChatGPT**: kod urządzenia przez trasy Hermesa (`POST /api/providers/oauth/openai-codex/start`,

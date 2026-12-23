@@ -3,6 +3,7 @@
 ## Niewydane
 - Pierwsze spotkanie od pierwszej chwili mówi językiem przeglądarki (polski albo angielski, zmiana jednym kliknięciem PL / EN), a wybrany język trafia do `USER.md`, więc pierwsza sesja, zadania i wyniki są w tym samym języku.
 - Instalator mówi językiem komputera, polskim albo angielskim, także w błędach, i przerysowuje się czysto po zmianie rozmiaru okna.
+- Pierwsze spotkanie ma nową oprawę w 16-bit: Jarvo wchodzi przez drzwi do swojego biura, zapisuje odpowiedzi na tablicy, a cały krok zawsze mieści się na jednym ekranie bez przewijania.
 - W pierwszym spotkaniu Jarvo oprowadza po czterech pokojach, w których na oczach powstają strona, film, notatka ze źródeł i wypełniony formularz.
 - Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z tego, co podał i napisał o sobie, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).
 - Kto podał w pierwszym spotkaniu prawie samo imię, dostaje w pierwszej sesji jedno pytanie zamiast przypadkowych zadań; brak firmy to zwykły przypadek.
