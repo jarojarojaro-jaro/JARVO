@@ -2,7 +2,7 @@
 //! Plik czytany przyrostowo; linie `toolResult` w zapisie zwartym idą szybką ścieżką bez parsowania JSON.
 //! W pamięci stoi szkielet pliku (id, rodzic, offset, cechy) i skróty ostatnich wpisów; reszta wraca z pliku.
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
-use indexmap::IndexMap;
+use indexmap::IndexSet;
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
@@ -11,6 +11,7 @@ use regex::Regex;
 use regex::bytes::Regex as BytesRegex;
 use serde::de::{self, Deserialize, DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
 use std::fs::File;
@@ -2087,6 +2088,85 @@ struct WpisStan {
     flagi: u8,
 }
 
+/// Wpisy pliku w kolejności: numer to miejsce na liście. Sesja ma ich setki tysięcy, a id omp to zwykle 8 znaków ASCII,
+/// więc leży w jednej liczbie; dłuższe id są osobno.
+#[derive(Debug, Default)]
+struct Wpisy {
+    klucze: Vec<u64>,
+    stany: Vec<WpisStan>,
+    dlugie: IndexSet<Box<str>>,
+    /// Numery po kluczu, tylko na czas czytania dużego kawałka pliku; poza nim wystarcza przejście listy.
+    indeks: Option<HashMap<u64, u32>>,
+}
+
+/// Klucz z tym bitem to miejsce na liście `dlugie` (ASCII go nie ustawia).
+const DLUGIE_ID: u64 = 1 << 63;
+
+impl Wpisy {
+    fn klucz(&self, id: &str) -> Option<u64> {
+        match <[u8; 8]>::try_from(id.as_bytes()) {
+            Ok(b) if id.is_ascii() => Some(u64::from_be_bytes(b)),
+            _ => self.dlugie.get_index_of(id).map(|i| DLUGIE_ID | i as u64),
+        }
+    }
+
+    fn numer(&self, id: &str) -> Option<u32> {
+        let klucz = self.klucz(id)?;
+        match &self.indeks {
+            Some(indeks) => indeks.get(&klucz).copied(),
+            None => self.klucze.iter().rposition(|k| *k == klucz).map(|n| n as u32),
+        }
+    }
+
+    /// Numer wpisu i czy id już było (wtedy zostaje na swoim miejscu z nowym stanem).
+    fn wstaw(&mut self, id: String, stan: WpisStan) -> (u32, bool) {
+        if let Some(nr) = self.numer(&id) {
+            self.stany[nr as usize] = stan;
+            return (nr, true);
+        }
+        let klucz = match self.klucz(&id) {
+            Some(k) => k,
+            None => DLUGIE_ID | self.dlugie.insert_full(id.into_boxed_str()).0 as u64,
+        };
+        let nr = self.klucze.len() as u32;
+        self.klucze.push(klucz);
+        self.stany.push(stan);
+        if let Some(indeks) = &mut self.indeks {
+            indeks.insert(klucz, nr);
+        }
+        (nr, false)
+    }
+
+    fn wpis(&self, nr: u32) -> Option<(Cow<'_, str>, &WpisStan)> {
+        let klucz = *self.klucze.get(nr as usize)?;
+        let id = if klucz & DLUGIE_ID == 0 {
+            Cow::Owned(String::from_utf8_lossy(&klucz.to_be_bytes()).into_owned())
+        } else {
+            Cow::Borrowed(&**self.dlugie.get_index((klucz & !DLUGIE_ID) as usize)?)
+        };
+        Some((id, self.stany.get(nr as usize)?))
+    }
+
+    fn duzy_odczyt(&mut self) {
+        self.indeks = Some(self.klucze.iter().zip(0..).map(|(k, nr)| (*k, nr)).collect());
+    }
+
+    fn po_odczycie(&mut self) {
+        if self.indeks.take().is_some() {
+            self.klucze.shrink_to_fit();
+            self.stany.shrink_to_fit();
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.klucze.len()
+    }
+
+    fn is_empty(&self) -> bool {
+        self.klucze.is_empty()
+    }
+}
+
 type Skrot = Arc<Map<String, Value>>;
 
 /// Skrót identyfikatora wywołania narzędzia (tylko do wyszukiwania w pamięci procesu).
@@ -2146,8 +2226,7 @@ struct Stan {
     ino: u64,
     od: u64,
     naglowek: Option<Map<String, Value>>,
-    /// Klucz to id wpisu, a pozycja to jego numer w pliku.
-    wpisy: IndexMap<Box<str>, WpisStan>,
+    wpisy: Wpisy,
     skroty: HashMap<u32, Skrot>,
     kolejnosc: VecDeque<u32>,
     lisc: Option<u32>,
@@ -2164,14 +2243,11 @@ impl Stan {
     fn dodaj(&mut self, id: String, rodzic: Option<&str>, od: u64, skrot: Option<Map<String, Value>>) {
         let rodzic = rodzic
             .filter(|r| !r.is_empty())
-            .and_then(|r| self.wpisy.get_index_of(r))
-            .map_or(BEZ_RODZICA, |n| n as u32);
+            .and_then(|r| self.wpisy.numer(r))
+            .unwrap_or(BEZ_RODZICA);
         let flagi = skrot.as_ref().map_or(0, flagi_skrotu);
-        let (nr, stary) = self
-            .wpisy
-            .insert_full(id.into_boxed_str(), WpisStan { od, rodzic, flagi });
-        let nr = nr as u32;
-        if stary.is_some() {
+        let (nr, stary) = self.wpisy.wstaw(id, WpisStan { od, rodzic, flagi });
+        if stary {
             self.skroty.remove(&nr);
         }
         if let Some(sk) = skrot.filter(|_| flagi & F_SKROT != 0) {
@@ -2204,11 +2280,8 @@ impl Stan {
         }
     }
 
-    fn wpis(&self, nr: u32) -> Option<(&str, &WpisStan)> {
-        self.wpisy
-            .get_index(nr as usize)
-            .map(|(id, w)| (&**id, w))
-            .filter(|(id, _)| !id.is_empty())
+    fn wpis(&self, nr: u32) -> Option<(Cow<'_, str>, &WpisStan)> {
+        self.wpisy.wpis(nr).filter(|(id, _)| !id.is_empty())
     }
 
     /// Czy najbliższa wiadomość właściciela nad wpisem przyszła z panelu.
@@ -2354,6 +2427,18 @@ impl Czytnik {
 
     /// Czyta dopisane linie pliku kawałkami po 1 MB od zapamiętanego offsetu; ciężkich pól nie buduje w `Value`.
     fn czytaj(&mut self, plik: &Path) -> Result<(), Blad> {
+        let wynik = self.czytaj_dopisane(plik);
+        if let Some(p) = self.pamiec.get_mut(&klucz_pliku(plik))
+            && p.wpisy.indeks.is_some()
+        {
+            p.wpisy.po_odczycie();
+            p.wyniki.shrink_to_fit();
+            p.wywolania.shrink_to_fit();
+        }
+        wynik
+    }
+
+    fn czytaj_dopisane(&mut self, plik: &Path) -> Result<(), Blad> {
         let (_, ino, rozmiar) = system::stat_pliku(plik).map_err(|e| Blad::systemu(e, plik))?;
         let klucz = klucz_pliku(plik);
         let nowy = self.pamiec.get(&klucz).is_none_or(|p| p.ino != ino || rozmiar < p.od);
@@ -2365,6 +2450,9 @@ impl Czytnik {
             return Ok(());
         }
         let stary_od = p.od;
+        if rozmiar - p.od > BUFOR_CZYTANIA as u64 {
+            p.wpisy.duzy_odczyt();
+        }
         let mut f = File::open(plik).map_err(|e| Blad::systemu(e, plik))?;
         f.seek(SeekFrom::Start(p.od)).map_err(|e| Blad::systemu(e, plik))?;
         let mut we = f.take(rozmiar - p.od);
@@ -2613,7 +2701,7 @@ impl Czytnik {
             i = w.rodzic;
         }
         // skróty spoza pamięci (po powrocie do starszej gałęzi) wracają z pliku
-        let mut galaz: Vec<(&str, i64, Skrot)> = Vec::with_capacity(numery.len());
+        let mut galaz: Vec<(Cow<'_, str>, i64, Skrot)> = Vec::with_capacity(numery.len());
         for nr in numery {
             let Some((id, w)) = p.wpis(nr) else { continue };
             let Some(sk) = p.skroty.get(&nr).cloned().or_else(|| skrot_z_pliku(plik, w.od)) else {
@@ -2629,7 +2717,7 @@ impl Czytnik {
         for (nr, (id, n_val, sk)) in galaz.into_iter().enumerate() {
             let typ = sk.get("typ").and_then(Value::as_str).unwrap_or("");
             let mut w = Map::with_capacity(sk.len() + 2);
-            w.insert("id".into(), Value::String(id.to_owned()));
+            w.insert("id".into(), Value::String(id.to_string()));
             for (k, v) in sk.iter() {
                 if k == "kroki" || (typ == "uzytkownik" && k == "dopisek") {
                     continue;
@@ -2767,7 +2855,7 @@ impl Czytnik {
                 let nr = p.wywolania.iter().rev().find(|(s, _)| *s == skrot_wyw)?.1;
                 p.wpis(nr)?
             } else {
-                p.wpisy.get_key_value(wpis).map(|(id, w)| (&**id, w))?
+                p.wpis(p.wpisy.numer(wpis)?)?
             };
             if w.flagi & F_KROKI == 0 {
                 return None;
@@ -2777,7 +2865,7 @@ impl Czytnik {
                 .iter()
                 .find(|(s, od_w)| *s == skrot_wyw && *od_w > w.od)
                 .map(|(_, od_w)| *od_w);
-            (id.to_owned(), w.od, od_w)
+            (id.into_owned(), w.od, od_w)
         };
         let e = match linia(plik, od) {
             Ok(Some(v)) => v,
@@ -2979,6 +3067,49 @@ mod testy {
         std::fs::write(&p, format!("{}\n", serde_json::to_string(&naglowek()).unwrap())).unwrap();
         assert_eq!(cz.odpowiedzi(&p), Some(0));
         assert_eq!(cz.nr_liscia(Some(&p)), -1);
+    }
+
+    #[test]
+    fn wpisy_z_indeksem_i_bez_numeruja_tak_samo() {
+        let ids = [
+            "1a2b3c4d",
+            "",
+            "żółć",
+            "dluzsze-niz-osiem",
+            "1a2b3c4e",
+            "1a2b3c4d",
+            "żółć",
+        ];
+        for duzy in [false, true] {
+            let mut w = Wpisy::default();
+            if duzy {
+                w.duzy_odczyt();
+            }
+            let stan = |od| WpisStan {
+                od,
+                rodzic: BEZ_RODZICA,
+                flagi: 0,
+            };
+            let numery: Vec<_> = (ids.iter().zip(0..))
+                .map(|(id, od)| w.wstaw((*id).to_owned(), stan(od)))
+                .collect();
+            w.po_odczycie();
+            let nowe = [
+                (0, false),
+                (1, false),
+                (2, false),
+                (3, false),
+                (4, false),
+                (0, true),
+                (2, true),
+            ];
+            assert_eq!(numery, nowe, "duży odczyt: {duzy}");
+            for (nr, id) in (0..).zip(&ids[..5]) {
+                assert_eq!((w.numer(id), &*w.wpis(nr).unwrap().0), (Some(nr), *id));
+            }
+            assert_eq!(w.wpis(0).unwrap().1.od, 5, "powtórzone id bierze nowy stan");
+            assert_eq!((w.numer("nieznane"), w.len()), (None, 5));
+        }
     }
 
     #[test]
