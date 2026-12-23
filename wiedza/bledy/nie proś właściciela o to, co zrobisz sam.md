@@ -21,6 +21,7 @@ wystapienia: 3
 
 ## Powiązane
 - hub: [[bledy/_hub-bledy|Księga błędów]]
+- [[bledy/rutyna bez narzędzia kończy się jednym zdaniem, nie obejściem|Rutyna bez narzędzia kończy się jednym zdaniem]]
 - [[bledy/cloudflare nie przepuszcza komputera, krok na telefonie floty|Cloudflare nie przepuszcza Komputera]]
 - [[bledy/treść zastępcza w wyniku wraca do wykonawcy|Treść zastępcza w wyniku]]
 - [[bledy/pytanie do właściciela tylko o to, co nas dotyczy|Pytanie tylko o to, co nas dotyczy]]
