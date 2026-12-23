@@ -5,8 +5,7 @@
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
 use crate::aplikacja::{
-    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z,
-    watek_krotki,
+    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z, watek_krotki,
 };
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
@@ -2796,7 +2795,9 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(201, &Value::Object(wynik))
 }
 
-pub(crate) async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
+pub(crate) async fn w_tle<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static,
+) -> Result<T, BladAkcji> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),

@@ -182,9 +182,10 @@ mod linux {
                     "--kontrola" => o.kontrola = true,
                     "--serwis" => {
                         let port = wartosc()?;
-                        o.serwis = Some(port.parse().ok().filter(|p| *p > 1023).ok_or_else(|| {
-                            zle(format!("--serwis {port}: potrzebny numer portu od 1024 do 65535"))
-                        })?);
+                        o.serwis =
+                            Some(port.parse().ok().filter(|p| *p > 1023).ok_or_else(|| {
+                                zle(format!("--serwis {port}: potrzebny numer portu od 1024 do 65535"))
+                            })?);
                     }
                     "--host" => o.hosty.push(wartosc()?.to_lowercase()),
                     "--zapis" => {
@@ -252,7 +253,9 @@ mod linux {
             return Los::Klucz(false);
         }
         if nazwa.starts_with(".env.")
-            || [".bak", ".tmp", "-wal", "-shm", ".pid"].iter().any(|k| nazwa.contains(k))
+            || [".bak", ".tmp", "-wal", "-shm", ".pid"]
+                .iter()
+                .any(|k| nazwa.contains(k))
             || nazwa.contains(".lock")
             || nazwa.ends_with(".zamek")
         {
@@ -307,7 +310,9 @@ mod linux {
         for wpis in fs::read_dir(z).map_err(|e| Blad::systemu(e, z))?.flatten() {
             przerwij()?;
             let (zrodlo, cel, rel) = (wpis.path(), na.join(wpis.file_name()), rel.join(wpis.file_name()));
-            let Ok(meta) = fs::symlink_metadata(&zrodlo) else { continue };
+            let Ok(meta) = fs::symlink_metadata(&zrodlo) else {
+                continue;
+            };
             let typ = meta.file_type();
             if typ.is_symlink() {
                 if los(&rel, false) == Los::Kopiuj
@@ -332,7 +337,9 @@ mod linux {
                     k.podpiecia.push((zrodlo, zapis));
                 }
                 Los::Pomin => {}
-                Los::Kopiuj | Los::Baza if meta.len() > MAKS_PLIK && !BAZY_HISTORII.iter().any(|b| rel.ends_with(b)) => {
+                Los::Kopiuj | Los::Baza
+                    if meta.len() > MAKS_PLIK && !BAZY_HISTORII.iter().any(|b| rel.ends_with(b)) =>
+                {
                     k.za_duze.push(rel);
                 }
                 Los::Baza => {
@@ -412,7 +419,10 @@ mod linux {
             }
             thread::sleep(Duration::from_millis(100));
         }
-        eprintln!("piaskownica: nie skasowałem {}; zrobi to następne uruchomienie", p.display());
+        eprintln!(
+            "piaskownica: nie skasowałem {}; zrobi to następne uruchomienie",
+            p.display()
+        );
     }
 
     /// Kopie po procesach, których już nie ma (kill -9, restart komputera).
@@ -435,7 +445,9 @@ mod linux {
 
     /// Dwa kierunki naraz; koniec jednego zamyka zapis drugiego.
     fn polacz_tcp_unix(a: TcpStream, b: UnixStream) {
-        let (Ok(a2), Ok(b2)) = (a.try_clone(), b.try_clone()) else { return };
+        let (Ok(a2), Ok(b2)) = (a.try_clone(), b.try_clone()) else {
+            return;
+        };
         let watek = thread::spawn(move || {
             przelej(&a2, &b2);
             let _ = b2.shutdown(Shutdown::Write);
@@ -472,7 +484,13 @@ mod linux {
         let cel = match (metoda, adres.rsplit_once(':')) {
             ("CONNECT", Some((host, "443"))) if dozwolony(host, dodatkowe) => TcpStream::connect(adres),
             _ => {
-                let nazwa = adres.split("://").last().unwrap_or(adres).split('/').next().unwrap_or(adres);
+                let nazwa = adres
+                    .split("://")
+                    .last()
+                    .unwrap_or(adres)
+                    .split('/')
+                    .next()
+                    .unwrap_or(adres);
                 *odmowy
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
@@ -560,7 +578,10 @@ mod linux {
             let start = Instant::now();
             while !panel_odpowiada(port) {
                 if let Ok(Some(status)) = dziecko.try_wait() {
-                    return Err(zle(format!("usługi Jarva zakończyły się przy starcie (kod {})", proces::kod(status))));
+                    return Err(zle(format!(
+                        "usługi Jarva zakończyły się przy starcie (kod {})",
+                        proces::kod(status)
+                    )));
                 }
                 if start.elapsed() > START_PANELU {
                     return Err(zle(format!("panel nie odpowiedział w {} s", START_PANELU.as_secs())));
@@ -604,7 +625,12 @@ mod linux {
             // programy bez kopiowania; to, co proces do nich dopisze, zostaje w pamięci piaskownicy
             dodaj(&[&"--overlay-src", &u.program, &"--tmp-overlay", &u.program]);
         }
-        for (nazwa, cel) in [("dane", &u.dane), ("stan", &u.stan), ("logi", &u.logi), ("cache", &u.cache)] {
+        for (nazwa, cel) in [
+            ("dane", &u.dane),
+            ("stan", &u.stan),
+            ("logi", &u.logi),
+            ("cache", &u.cache),
+        ] {
             if cel.is_dir() {
                 dodaj(&[&"--bind", &m.join(nazwa), cel]);
             }
@@ -616,10 +642,24 @@ mod linux {
         for p in &o.zapis {
             dodaj(&[&"--bind", p, p]);
         }
-        dodaj(&[&"--unshare-net", &"--unshare-pid", &"--unshare-ipc", &"--die-with-parent"]);
+        dodaj(&[
+            &"--unshare-net",
+            &"--unshare-pid",
+            &"--unshare-ipc",
+            &"--die-with-parent",
+        ]);
         let port = o.serwis.map_or_else(|| "-".to_owned(), |p| p.to_string());
         let jarvo = u.program.join("app").join("current").join("bin").join("jarvo");
-        dodaj(&[&"--", &"/run/jarvo-piaskownica", &"skrypt", &"piaskownica", &WEWNATRZ, &m.join("gniazda"), &port, &jarvo]);
+        dodaj(&[
+            &"--",
+            &"/run/jarvo-piaskownica",
+            &"skrypt",
+            &"piaskownica",
+            &WEWNATRZ,
+            &m.join("gniazda"),
+            &port,
+            &jarvo,
+        ]);
         a.extend(o.polecenie.iter().map(OsString::from));
         Ok(a)
     }
@@ -655,15 +695,29 @@ mod linux {
         }
         let mut kopia = Kopia::default();
         let dane = m.katalog.join("dane");
-        kopiuj(&u.dane, &dane, Path::new(""), &mut kopia, &|rel, katalog| los(rel, katalog, o.historia))?;
+        kopiuj(&u.dane, &dane, Path::new(""), &mut kopia, &|rel, katalog| {
+            los(rel, katalog, o.historia)
+        })?;
         przerwij_tury(&dane.join("jarvo").join("state").join("rozmowy.db"))?;
         if u.stan.is_dir() {
             // stan nadzorcy opisuje żywe procesy, a jego klucz otwiera żywe gniazdo
-            kopiuj(&u.stan, &m.katalog.join("stan"), Path::new(""), &mut kopia, &|rel, _| {
-                let nazwa = system::nazwa(rel).to_string_lossy();
-                let zywy = ["nadzorca", "gateway-locks", "telefon-zadania"].iter().any(|n| nazwa.starts_with(n));
-                if zywy || nazwa.contains(".lock") { Los::Pomin } else { Los::Kopiuj }
-            })?;
+            kopiuj(
+                &u.stan,
+                &m.katalog.join("stan"),
+                Path::new(""),
+                &mut kopia,
+                &|rel, _| {
+                    let nazwa = system::nazwa(rel).to_string_lossy();
+                    let zywy = ["nadzorca", "gateway-locks", "telefon-zadania"]
+                        .iter()
+                        .any(|n| nazwa.starts_with(n));
+                    if zywy || nazwa.contains(".lock") {
+                        Los::Pomin
+                    } else {
+                        Los::Kopiuj
+                    }
+                },
+            )?;
         }
         eprintln!(
             "piaskownica: kopia {} MB, {} plików, {:.1} s{}",
@@ -676,10 +730,16 @@ mod linux {
                 format!("; bez plików ponad {} MB: {}", MAKS_PLIK >> 20, kopia.za_duze.len())
             }
         );
-        let przed = if o.kontrola { Some(crate::przyrost::migawka(&dane)?) } else { None };
+        let przed = if o.kontrola {
+            Some(crate::przyrost::migawka(&dane)?)
+        } else {
+            None
+        };
         let odmowy = Odmowy::default();
         let (hosty, odmowy2) = (o.hosty.clone(), Arc::clone(&odmowy));
-        sluchaj_unix(&m.katalog.join("gniazda").join("wyjscie"), move |s| wyjscie(s, &hosty, &odmowy2))?;
+        sluchaj_unix(&m.katalog.join("gniazda").join("wyjscie"), move |s| {
+            wyjscie(s, &hosty, &odmowy2)
+        })?;
         if let Some(port) = o.serwis {
             sluchaj_tcp(port, m.katalog.join("gniazda").join("panel"))?;
         }
@@ -688,7 +748,16 @@ mod linux {
         for (nazwa, _) in std::env::vars_os() {
             // piaskownica nie jest dalszym ciągiem sesji ani karty, z której ją uruchomiono
             let n = nazwa.to_string_lossy();
-            if ["HERMES_KANBAN_", "HERMES_SESSION_", "DBUS_", "SSH_AUTH", "INVOCATION_ID"].iter().any(|p| n.starts_with(p)) {
+            if [
+                "HERMES_KANBAN_",
+                "HERMES_SESSION_",
+                "DBUS_",
+                "SSH_AUTH",
+                "INVOCATION_ID",
+            ]
+            .iter()
+            .any(|p| n.starts_with(p))
+            {
                 cmd.env_remove(&nazwa);
             }
         }
@@ -754,21 +823,45 @@ mod linux {
         fn historia_kolejki_i_poswiadczenia_nie_trafiaja_do_kopii() {
             let plik = |p: &str| los(Path::new(p), false, false);
             let katalog = |p: &str| los(Path::new(p), true, false);
-            for p in ["kanban.db", "state.db", "profiles/jarvo/state.db", "jarvo/state/rozmowy.db", "gateway.lock", ".env.bak-2"] {
+            for p in [
+                "kanban.db",
+                "state.db",
+                "profiles/jarvo/state.db",
+                "jarvo/state/rozmowy.db",
+                "gateway.lock",
+                ".env.bak-2",
+            ] {
                 assert_eq!(plik(p), Los::Pomin, "{p}");
             }
             assert_eq!(los(Path::new("jarvo/state/rozmowy.db"), false, true), Los::Baza);
             assert_eq!(los(Path::new("kanban.db"), false, true), Los::Pomin);
             assert_eq!(plik("jarvo/state/wiedza.db"), Los::Baza);
-            for p in ["cron", "profiles/jarvo/cron", "kanban", "profiles/jarvo/home", "jarvo/konfig", "jarvo/state/wiedza-bufor"] {
+            for p in [
+                "cron",
+                "profiles/jarvo/cron",
+                "kanban",
+                "profiles/jarvo/home",
+                "jarvo/konfig",
+                "jarvo/state/wiedza-bufor",
+            ] {
                 assert_eq!(katalog(p), Los::Pusty, "{p}");
             }
             assert_eq!(katalog("profiles/.usuniete"), Los::Pomin);
             assert_eq!(katalog("jarvo/models"), Los::Podepnij);
-            for p in ["jarvo/knowledge", "jarvo/state", "profiles/jarvo/memories", "profiles/jarvo/skills/cache"] {
+            for p in [
+                "jarvo/knowledge",
+                "jarvo/state",
+                "profiles/jarvo/memories",
+                "profiles/jarvo/skills/cache",
+            ] {
                 assert_eq!(katalog(p), Los::Kopiuj, "{p}");
             }
-            for p in [".env", "profiles/jarvo/.env", ".jarvo-shared-keys.json", "jarvo/state/x.token"] {
+            for p in [
+                ".env",
+                "profiles/jarvo/.env",
+                ".jarvo-shared-keys.json",
+                "jarvo/state/x.token",
+            ] {
                 assert_eq!(plik(p), Los::Klucz(false), "{p}");
             }
             assert_eq!(plik("profiles/jarvo/auth.json"), Los::Klucz(true));
@@ -777,10 +870,23 @@ mod linux {
         #[test]
         fn wyjscie_tylko_do_dostawcow_modeli() {
             let dodatkowe = ["example.org".to_owned()];
-            for h in ["api.deepseek.com", "openrouter.ai", "API.OpenAI.com", "example.org", "a.example.org"] {
+            for h in [
+                "api.deepseek.com",
+                "openrouter.ai",
+                "API.OpenAI.com",
+                "example.org",
+                "a.example.org",
+            ] {
                 assert!(dozwolony(h, &dodatkowe), "{h}");
             }
-            for h in ["api.telegram.org", "gmail.googleapis.com", "github.com", "evilopenrouter.ai", "openrouter.ai.evil.com", ""] {
+            for h in [
+                "api.telegram.org",
+                "gmail.googleapis.com",
+                "github.com",
+                "evilopenrouter.ai",
+                "openrouter.ai.evil.com",
+                "",
+            ] {
                 assert!(!dozwolony(h, &dodatkowe), "{h}");
             }
         }
@@ -791,7 +897,10 @@ mod linux {
             for (zapytanie, nazwa) in [
                 ("CONNECT api.telegram.org:443 HTTP/1.1\r\n\r\n", "api.telegram.org:443"),
                 ("CONNECT openrouter.ai:25 HTTP/1.1\r\n\r\n", "openrouter.ai:25"),
-                ("GET http://example.com/x HTTP/1.1\r\nHost: example.com\r\n\r\n", "example.com"),
+                (
+                    "GET http://example.com/x HTTP/1.1\r\nHost: example.com\r\n\r\n",
+                    "example.com",
+                ),
             ] {
                 let (mut klient, serwer) = UnixStream::pair().unwrap();
                 klient.write_all(zapytanie.as_bytes()).unwrap();
@@ -823,8 +932,12 @@ mod linux {
             let kopia = na.join("jarvo/state/rozmowy.db");
             przerwij_tury(&kopia).unwrap();
             let stany = |db: &Connection| -> String {
-                db.query_row("SELECT group_concat(stan) FROM (SELECT stan FROM przebiegi ORDER BY id)", [], |w| w.get(0))
-                    .unwrap()
+                db.query_row(
+                    "SELECT group_concat(stan) FROM (SELECT stan FROM przebiegi ORDER BY id)",
+                    [],
+                    |w| w.get(0),
+                )
+                .unwrap()
             };
             assert_eq!(stany(&Connection::open(kopia).unwrap()), "gotowe,przerwane,przerwane");
             assert_eq!(stany(&db), "gotowe,pracuje,kolejka");

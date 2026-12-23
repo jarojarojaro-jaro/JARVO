@@ -16,7 +16,8 @@ use jarvo_fundament::{proces, przenosne, sciezki, sqlite};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
-const POMOC: &str = "Co przybyło w danych Jarva: sesje, rozmowy, notatki, szkice, wyciągi, pamięć, karty, rutyny, skille, oś floty.
+const POMOC: &str =
+    "Co przybyło w danych Jarva: sesje, rozmowy, notatki, szkice, wyciągi, pamięć, karty, rutyny, skille, oś floty.
 
     jarvo skrypt przyrost zapisz PRZED.json       migawka przed testem
     jarvo skrypt przyrost porownaj PRZED.json     co przybyło do teraz (albo do drugiej migawki: PRZED.json PO.json)
@@ -76,7 +77,10 @@ fn katalogi(p: &Path) -> Vec<PathBuf> {
 }
 
 fn odcisk_pliku(p: &Path) -> String {
-    fs::read(p).map_or_else(|_| "nieczytelny".to_owned(), |b| sha256_hex(&b).chars().take(16).collect())
+    fs::read(p).map_or_else(
+        |_| "nieczytelny".to_owned(),
+        |b| sha256_hex(&b).chars().take(16).collect(),
+    )
 }
 
 /// Pliki drzewa, które przechodzą `wybor(ścieżka względna)`, z odciskiem treści. Ukryte katalogi (`.git`) pomija.
@@ -159,8 +163,18 @@ pub(crate) fn migawka(dane: &Path) -> Result<Migawka, Blad> {
          UNION ALL SELECT 'sesja ' || agent || ' ' || sesja_id, '', 'po usuniętej rozmowie' FROM sesje \
          WHERE watek_id IS NULL",
     )?;
-    z_bazy(&mut os, &stan.join("os-floty.db"), "", "SELECT id, stan, tytul FROM zadania")?;
-    z_bazy(&mut raporty, &stan.join("raporty.db"), "", "SELECT id, '', nazwa FROM raporty")?;
+    z_bazy(
+        &mut os,
+        &stan.join("os-floty.db"),
+        "",
+        "SELECT id, stan, tytul FROM zadania",
+    )?;
+    z_bazy(
+        &mut raporty,
+        &stan.join("raporty.db"),
+        "",
+        "SELECT id, '', nazwa FROM raporty",
+    )?;
     z_plikow(&stan.join("wiedza-bufor"), &mut |rel, plik| {
         if rel.ends_with(".json") {
             bufor.insert(rel.to_owned(), (odcisk_pliku(plik), String::new()));
@@ -168,7 +182,10 @@ pub(crate) fn migawka(dane: &Path) -> Result<Migawka, Blad> {
     });
     if let Ok(tekst) = fs::read(stan.join("wiedza-przypomnienia.jsonl")) {
         let ile = tekst.iter().filter(|b| **b == b'\n').count();
-        przypomnienia.insert("wiedza-przypomnienia.jsonl".to_owned(), (ile.to_string(), String::new()));
+        przypomnienia.insert(
+            "wiedza-przypomnienia.jsonl".to_owned(),
+            (ile.to_string(), String::new()),
+        );
     }
     let [mut szkice, mut wyciagi, mut notatki, mut pliki] = [const { Pozycje::new() }; 4];
     z_plikow(&dane.join("jarvo").join("knowledge"), &mut |rel, plik| {
@@ -303,7 +320,11 @@ fn wykonaj(argv: &[String]) -> Result<i32, Blad> {
         (Some((co, [cel])), None) if co == Path::new("zapisz") => {
             let m = migawka(&dane)?;
             przenosne::zapisz_tekst(cel, &do_json(&m).to_string(), Some(0o600))?;
-            println!("{}: {} pozycji", cel.display(), m.values().map(BTreeMap::len).sum::<usize>());
+            println!(
+                "{}: {} pozycji",
+                cel.display(),
+                m.values().map(BTreeMap::len).sum::<usize>()
+            );
             return Ok(0);
         }
         (Some((co, [przed])), None) if co == Path::new("porownaj") => (z_pliku(przed)?, migawka(&dane)?, 0),
@@ -326,7 +347,12 @@ fn wykonaj(argv: &[String]) -> Result<i32, Blad> {
         let lista = |l: &[(String, String)]| l.iter().map(|(k, o)| json!([k, o])).collect::<Vec<_>>();
         let kategorie: Map<String, Value> = r
             .iter()
-            .map(|(k, d)| (k.clone(), json!({"nowe": lista(&d.nowe), "dopisane": lista(&d.dopisane), "usuniete": d.zniklo})))
+            .map(|(k, d)| {
+                (
+                    k.clone(),
+                    json!({"nowe": lista(&d.nowe), "dopisane": lista(&d.dopisane), "usuniete": d.zniklo}),
+                )
+            })
             .collect();
         println!("{}", json!({"przybylo": przybylo(&r), "kategorie": kategorie}));
     } else {
@@ -396,7 +422,10 @@ mod testy {
             profil.join("state.db"),
             "UPDATE sessions SET message_count = 4; INSERT INTO sessions VALUES ('nowa', 'tool', 2, 2);",
         );
-        wykonaj_sql(dane.join("kanban.db"), "INSERT INTO tasks VALUES ('t_1', 'ready', 'jarvo-web', 'Test');");
+        wykonaj_sql(
+            dane.join("kanban.db"),
+            "INSERT INTO tasks VALUES ('t_1', 'ready', 'jarvo-web', 'Test');",
+        );
         wykonaj_sql(
             jarvo.join("state/rozmowy.db"),
             "INSERT INTO watki VALUES ('w_1', 'T'); INSERT INTO sesje VALUES ('jarvo', 's', NULL);",
@@ -416,7 +445,10 @@ mod testy {
         assert_eq!(r["karty"].nowe, [("t_1".to_owned(), "jarvo-web: Test".to_owned())]);
         assert_eq!(klucze(&r["rozmowy panelu"].nowe), ["sesja jarvo s", "w_1"]);
         assert_eq!(klucze(&r["pamięć agentów"].nowe), ["jarvo/MEMORY.md"]);
-        assert_eq!((klucze(&r["szkice"].nowe), r["szkice"].zniklo), (vec!["skrzynka/nowy.md".to_owned()], 1));
+        assert_eq!(
+            (klucze(&r["szkice"].nowe), r["szkice"].zniklo),
+            (vec!["skrzynka/nowy.md".to_owned()], 1)
+        );
         assert_eq!(klucze(&r["wyciągi"].nowe), ["zrodla/rozmowy/w.md"]);
         assert_eq!(przybylo(&r), 8);
     }
@@ -425,7 +457,11 @@ mod testy {
     fn nieczytelna_baza_nie_udaje_zera() {
         let t = Katalog::nowy();
         fs::create_dir_all(t.sciezka().join("jarvo")).unwrap();
-        fs::write(t.sciezka().join("state.db"), "to nie jest baza, tylko tekst dłuższy niż nagłówek".repeat(40)).unwrap();
+        fs::write(
+            t.sciezka().join("state.db"),
+            "to nie jest baza, tylko tekst dłuższy niż nagłówek".repeat(40),
+        )
+        .unwrap();
         assert!(migawka(t.sciezka()).is_err());
     }
 }

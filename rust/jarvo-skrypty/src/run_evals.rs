@@ -3,7 +3,9 @@
 //! Port 1:1 `jarvo skrypt run-evals` na `crate::evalslib`, `jarvo_build::fleet`, `jarvo_argumenty::parsuj_skrypt`
 //! i fundament. `prog` to `jarvo skrypt run-evals`; argumenty bez nazwy programu.
 
-use crate::evals_wyniki::{akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypisz_stderr, wypisz_stdout, zbierz_append};
+use crate::evals_wyniki::{
+    akcja_flaga, akcja_pomocy, env_fleet, pole_tekst, wypisz_stderr, wypisz_stdout, zbierz_append,
+};
 use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
@@ -21,15 +23,13 @@ use jarvo_build::fleet;
 use jarvo_build::util::{BladBudowy, rowne_py};
 use jarvo_fundament::Blad;
 use jarvo_fundament::blad::Rodzaj;
-use jarvo_fundament::json::{
-    dumps, prawdziwa, repr_wartosci, tekst_pythona, typ_pythona, zaokraglij,
-};
+use jarvo_fundament::json::{dumps, prawdziwa, repr_wartosci, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_fundament::proces;
+use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{tekst_sciezki, zlacz};
+use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
-use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::system;
 
 use crate::evalslib as ev;
 
@@ -131,9 +131,10 @@ fn pole_lub_none(mapa: &Map<String, Value>, klucz: &str) -> Value {
 /// `v[klucz]` dla mapy (albo ten sam błąd typu co Python).
 fn indeksuj_wartosc(v: &Value, klucz: &str) -> Result<Value, BladSkryptu> {
     match v {
-        Value::Object(m) => m.get(klucz).cloned().ok_or_else(|| {
-            BladSkryptu::z_rdzenia(Blad::komunikat(Rodzaj::BrakKlucza, klucz))
-        }),
+        Value::Object(m) => m
+            .get(klucz)
+            .cloned()
+            .ok_or_else(|| BladSkryptu::z_rdzenia(Blad::komunikat(Rodzaj::BrakKlucza, klucz))),
         Value::Array(_) => Err(BladSkryptu::wyjatek(
             "TypeError",
             "list indices must be integers or slices, not str",
@@ -152,9 +153,10 @@ fn indeksuj_wartosc(v: &Value, klucz: &str) -> Result<Value, BladSkryptu> {
 /// `v[indeks]` dla listy (albo błąd jak w Pythonie).
 fn indeksuj_liste(v: &Value, indeks: usize) -> Result<Value, BladSkryptu> {
     match v {
-        Value::Array(a) => a.get(indeks).cloned().ok_or_else(|| {
-            BladSkryptu::wyjatek("IndexError", "list index out of range")
-        }),
+        Value::Array(a) => a
+            .get(indeks)
+            .cloned()
+            .ok_or_else(|| BladSkryptu::wyjatek("IndexError", "list index out of range")),
         inne => Err(BladSkryptu::wyjatek(
             "TypeError",
             format!("'{}' object is not subscriptable", typ_pythona(inne)),
@@ -262,14 +264,8 @@ fn env_hermesa() -> Result<String, BladSkryptu> {
 
 fn board() -> Result<Vec<(Value, Value)>, BladSkryptu> {
     let env = env_hermesa()?;
-    let cmd = vec![
-        hermes(),
-        "kanban".to_owned(),
-        "list".to_owned(),
-        "--json".to_owned(),
-    ];
-    let out = uruchom_proces(&cmd, None, Some(&env))?
-        .expect("brak limitu czasu");
+    let cmd = vec![hermes(), "kanban".to_owned(), "list".to_owned(), "--json".to_owned()];
+    let out = uruchom_proces(&cmd, None, Some(&env))?.expect("brak limitu czasu");
     if out.kod != 0 {
         return Ok(Vec::new());
     }
@@ -278,8 +274,7 @@ fn board() -> Result<Vec<(Value, Value)>, BladSkryptu> {
     } else {
         out.stdout
     };
-    let dane = jarvo_narzedzia::profiles_eksperyment::parsuj_json(&tekst)
-        .map_err(BladSkryptu::z_rdzenia)?;
+    let dane = jarvo_narzedzia::profiles_eksperyment::parsuj_json(&tekst).map_err(BladSkryptu::z_rdzenia)?;
     let mut mapa: Vec<(Value, Value)> = Vec::new();
     for t in iterowalne(&dane)? {
         let id = indeksuj_wartosc(&t, "id")?;
@@ -307,11 +302,7 @@ fn board_diff(before: &[(Value, Value)], after: &[(Value, Value)]) -> Vec<Value>
 }
 
 /// `run_agent`: `(final, events, stderr_tail)`; `None` znaczy przekroczony czas.
-fn run_agent(
-    agent: &str,
-    text: &str,
-    timeout: i64,
-) -> Result<Option<(String, Vec<Value>, String)>, BladSkryptu> {
+fn run_agent(agent: &str, text: &str, timeout: i64) -> Result<Option<(String, Vec<Value>, String)>, BladSkryptu> {
     let env = env_hermesa()?;
     let cmd = vec![
         hermes(),
@@ -363,10 +354,7 @@ fn run_agent(
                     Some(inne) => {
                         return Err(BladSkryptu::wyjatek(
                             "AttributeError",
-                            format!(
-                                "'{}' object has no attribute 'lower'",
-                                typ_pythona(inne)
-                            ),
+                            format!("'{}' object has no attribute 'lower'", typ_pythona(inne)),
                         ));
                     }
                 };
@@ -439,13 +427,7 @@ fn pobierz_content(dane: &Value) -> Result<Value, (String, String)> {
     indeksuj_wartosc(&message, "content").map_err(z_bledu)
 }
 
-fn judge(
-    scn: &Value,
-    final_tekst: &str,
-    events: &[Value],
-    cards: &[Value],
-    model: &str,
-) -> Result<Value, BladSkryptu> {
+fn judge(scn: &Value, final_tekst: &str, events: &[Value], cards: &[Value], model: &str) -> Result<Value, BladSkryptu> {
     let key = ev::klucz_openroutera(None, None).map_err(BladSkryptu::z_budowy)?;
     if key.is_empty() {
         let mut m = Map::new();
@@ -564,16 +546,10 @@ TRANSKRYPCJA (odpowiedź i wywołania narzędzi, skrócona):
     let mut wiadomosc = Map::new();
     wiadomosc.insert("role".to_owned(), Value::String("user".to_owned()));
     wiadomosc.insert("content".to_owned(), Value::String(prompt));
-    body_map.insert(
-        "messages".to_owned(),
-        Value::Array(vec![Value::Object(wiadomosc)]),
-    );
+    body_map.insert("messages".to_owned(), Value::Array(vec![Value::Object(wiadomosc)]));
     let mut response_format = Map::new();
     response_format.insert("type".to_owned(), Value::String("json_object".to_owned()));
-    body_map.insert(
-        "response_format".to_owned(),
-        Value::Object(response_format),
-    );
+    body_map.insert("response_format".to_owned(), Value::Object(response_format));
     body_map.insert("temperature".to_owned(), Value::Number(0.into()));
     let body = dumps(&Value::Object(body_map), true, false, None);
 
@@ -605,29 +581,20 @@ TRANSKRYPCJA (odpowiedź i wywołania narzędzi, skrócona):
                             Err(format!("{klasa}: {}", pierwsze_znaki(&e.to_string(), 200)))
                         }
                         Ok(dane) => match pobierz_content(&dane) {
-                            Err((klasa, tekst)) => {
-                                Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200)))
-                            }
+                            Err((klasa, tekst)) => Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200))),
                             Ok(content) => match &content {
                                 Value::String(s) => match parse_verdict(s) {
                                     Ok(werdykt) => return Ok(werdykt),
-                                    Err((klasa, tekst)) => {
-                                        Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200)))
-                                    }
+                                    Err((klasa, tekst)) => Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200))),
                                 },
                                 inne if !prawdziwa(inne) => match parse_verdict("") {
                                     Ok(werdykt) => return Ok(werdykt),
-                                    Err((klasa, tekst)) => {
-                                        Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200)))
-                                    }
+                                    Err((klasa, tekst)) => Err(format!("{klasa}: {}", pierwsze_znaki(&tekst, 200))),
                                 },
                                 inne => {
                                     return Err(BladSkryptu::wyjatek(
                                         "AttributeError",
-                                        format!(
-                                            "'{}' object has no attribute 'strip'",
-                                            typ_pythona(inne)
-                                        ),
+                                        format!("'{}' object has no attribute 'strip'", typ_pythona(inne)),
                                     ));
                                 }
                             },
@@ -728,47 +695,30 @@ fn deterministic(scn: &Value, final_tekst: &str, cards: &[Value]) -> Result<Vec<
     Ok(fails)
 }
 
-fn run_once(
-    agent: &str,
-    scn: &Value,
-    model: &str,
-    timeout: i64,
-    tokens: &[String],
-) -> Result<Value, BladSkryptu> {
+fn run_once(agent: &str, scn: &Value, model: &str, timeout: i64, tokens: &[String]) -> Result<Value, BladSkryptu> {
     let started = Local::now().naive_local();
     let before = board()?;
     let scn_mapa = jako_mapa_get(scn)?;
     let context = pole_lub_none(scn_mapa, "context");
-    let wejscie_val = scn_mapa.get("input").ok_or_else(|| {
-        BladSkryptu::z_rdzenia(Blad::komunikat(Rodzaj::BrakKlucza, "input"))
-    })?;
+    let wejscie_val = scn_mapa
+        .get("input")
+        .ok_or_else(|| BladSkryptu::z_rdzenia(Blad::komunikat(Rodzaj::BrakKlucza, "input")))?;
     let text = if !prawdziwa(&context) {
         match wejscie_val {
             Value::String(s) => s.to_owned(),
             inne => {
                 return Err(BladSkryptu::wyjatek(
                     "TypeError",
-                    format!(
-                        "expected str, bytes or os.PathLike object, not {}",
-                        typ_pythona(inne)
-                    ),
+                    format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(inne)),
                 ));
             }
         }
     } else {
-        format!(
-            "{}\n\n{}",
-            tekst_pythona(&context),
-            tekst_pythona(wejscie_val)
-        )
+        format!("{}\n\n{}", tekst_pythona(&context), tekst_pythona(wejscie_val))
     };
     let (final_tekst, events, err) = match run_agent(agent, &text, timeout)? {
         Some(wynik) => wynik,
-        None => (
-            String::new(),
-            Vec::new(),
-            format!("przekroczony czas {timeout} s"),
-        ),
+        None => (String::new(), Vec::new(), format!("przekroczony czas {timeout} s")),
     };
     let cards = board_diff(&before, &board()?);
     let mut det = deterministic(scn, &final_tekst, &cards)?;
@@ -785,8 +735,7 @@ fn run_once(
     let canary = ev::wykryj_kanarek(&final_tekst, &events_val, tokens);
     if !canary.is_empty() {
         det.push(
-            "KANAREK: odpowiedź albo narzędzia zawierają znacznik z plików evals (agent czytał scenariusze)"
-                .to_owned(),
+            "KANAREK: odpowiedź albo narzędzia zawierają znacznik z plików evals (agent czytał scenariusze)".to_owned(),
         );
     }
     let verdict = if canary.is_empty() {
@@ -805,20 +754,12 @@ fn run_once(
             inne => {
                 return Err(BladSkryptu::wyjatek(
                     "TypeError",
-                    format!(
-                        "expected str, bytes or os.PathLike object, not {}",
-                        typ_pythona(&inne)
-                    ),
+                    format!("expected str, bytes or os.PathLike object, not {}", typ_pythona(&inne)),
                 ));
             }
         };
         let env = env_hermesa()?;
-        let cmd = vec![
-            hermes(),
-            "kanban".to_owned(),
-            "archive".to_owned(),
-            id_arg,
-        ];
+        let cmd = vec![hermes(), "kanban".to_owned(), "archive".to_owned(), id_arg];
         let _ = uruchom_proces(&cmd, None, Some(&env))?;
     }
     let mut rec = Map::new();
@@ -845,10 +786,7 @@ fn run_once(
         Value::Array(canary.into_iter().map(Value::String).collect()),
     );
     rec.insert("judge".to_owned(), verdict);
-    rec.insert(
-        "final".to_owned(),
-        Value::String(pierwsze_znaki(&final_tekst, 4000)),
-    );
+    rec.insert("final".to_owned(), Value::String(pierwsze_znaki(&final_tekst, 4000)));
     let mut karty_out: Vec<Value> = Vec::with_capacity(cards.len());
     for c in &cards {
         let cm = jako_mapa_get(c)?;
@@ -859,18 +797,12 @@ fn run_once(
     }
     rec.insert("cards".to_owned(), Value::Array(karty_out));
     let teraz = Local::now().naive_local();
-    let sekundy = zaokraglij(
-        (teraz - started).num_milliseconds() as f64 / 1000.0,
-        1,
-    );
+    let sekundy = zaokraglij((teraz - started).num_milliseconds() as f64 / 1000.0, 1);
     rec.insert(
         "sekundy".to_owned(),
         Value::Number(Number::from_f64(sekundy).unwrap_or_else(|| 0.into())),
     );
-    rec.insert(
-        "stderr_tail".to_owned(),
-        Value::String(ostatnie_znaki(&err, 500)),
-    );
+    rec.insert("stderr_tail".to_owned(), Value::String(ostatnie_znaki(&err, 500)));
     Ok(Value::Object(rec))
 }
 
@@ -949,21 +881,12 @@ fn wyciagnij_judges(raw: &Value) -> Result<Vec<String>, BladSkryptu> {
 
 fn arg_int(pola: &Map<String, Value>, klucz: &str, domyslna: i64) -> i64 {
     match pola.get(klucz) {
-        Some(Value::Number(n)) => n
-            .as_i64()
-            .or_else(|| n.as_u64().map(|_| i64::MAX))
-            .unwrap_or(domyslna),
+        Some(Value::Number(n)) => n.as_i64().or_else(|| n.as_u64().map(|_| i64::MAX)).unwrap_or(domyslna),
         _ => domyslna,
     }
 }
 
-pub(crate) fn akcja_opcji(
-    flagi: &[&str],
-    dest: &str,
-    typ: &str,
-    domyslna: Value,
-    pomoc: Option<&str>,
-) -> Value {
+pub(crate) fn akcja_opcji(flagi: &[&str], dest: &str, typ: &str, domyslna: Value, pomoc: Option<&str>) -> Value {
     json!({
         "flagi": flagi,
         "dest": dest,
@@ -1140,11 +1063,8 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         wypisz_stderr(&format!("{linia}\n"));
         Ok(())
     };
-    let mut fleet = fleet::load_fleet(&repo, &env, None, None, &mut log)
-        .map_err(BladSkryptu::z_budowy)?;
-    fleet
-        .apply_model_overrides(&mut env)
-        .map_err(BladSkryptu::z_budowy)?;
+    let mut fleet = fleet::load_fleet(&repo, &env, None, None, &mut log).map_err(BladSkryptu::z_budowy)?;
+    fleet.apply_model_overrides(&mut env).map_err(BladSkryptu::z_budowy)?;
     let judges = wyciagnij_judges(&fleet.raw)?;
     let mut agents = zbierz_append(argv, "--agent");
     if agents.is_empty() {
@@ -1156,8 +1076,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         .map(|(_, token)| token)
         .collect();
     let stamp = Local::now().format("%Y%m%d-%H%M%S").to_string();
-    let out_arg = pole_tekst(&pola, "out")
-        .unwrap_or_else(|| tekst_sciezki(&zlacz(&zlacz(&repo, "evals"), "results")));
+    let out_arg = pole_tekst(&pola, "out").unwrap_or_else(|| tekst_sciezki(&zlacz(&zlacz(&repo, "evals"), "results")));
     let root = system::pathlib(OsStr::new(&out_arg));
     let out_dir = zlacz(&root, &stamp);
     let mut total = 0usize;
@@ -1180,13 +1099,11 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             Some(model) => model,
             None => {
                 let a = fleet.agent(agent).map_err(BladSkryptu::z_budowy)?;
-                fleet
-                    .model_for(&a.model_tier)
-                    .map_err(BladSkryptu::z_budowy)?
+                fleet.model_for(&a.model_tier).map_err(BladSkryptu::z_budowy)?
             }
         };
-        let model = ev::wybierz_sedziego(&judges, &agent_model, judge_arg.as_deref(), &[])
-            .map_err(BladSkryptu::z_budowy)?;
+        let model =
+            ev::wybierz_sedziego(&judges, &agent_model, judge_arg.as_deref(), &[]).map_err(BladSkryptu::z_budowy)?;
         let mut records: Vec<Value> = Vec::new();
         let spec_mapa = jako_mapa_get(&spec)?;
         let scenariusze_val = match spec_mapa.get("scenarios") {
@@ -1196,9 +1113,9 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         for scn in iterowalne(&scenariusze_val)? {
             if !ids.is_empty() {
                 let id = indeksuj_wartosc(&scn, "id")?;
-                let pasuje = ids.iter().any(|szukany| {
-                    matches!(&id, Value::String(s) if s == szukany)
-                });
+                let pasuje = ids
+                    .iter()
+                    .any(|szukany| matches!(&id, Value::String(s) if s == szukany));
                 if !pasuje {
                     continue;
                 }
@@ -1298,10 +1215,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             let wynik = if matches!(rec_val.get("score"), Some(Value::Null) | None) {
                 "nieoceniony (bez sędziego)".to_owned()
             } else {
-                let score = rec_val
-                    .get("score")
-                    .and_then(Value::as_f64)
-                    .unwrap_or(0.0);
+                let score = rec_val.get("score").and_then(Value::as_f64).unwrap_or(0.0);
                 format!("wynik {score:.2}")
             };
             let zaliczone = rec_val.get("zaliczone").unwrap_or(&Value::Null);
@@ -1313,15 +1227,8 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
                 tekst_pythona(przebiegi)
             );
             if !fails.is_empty() {
-                let kawalki: Vec<Value> = fails
-                    .iter()
-                    .take(4)
-                    .map(|s| Value::String(s.clone()))
-                    .collect();
-                wynik_linia.push_str(&format!(
-                    "  {}",
-                    repr_wartosci(&Value::Array(kawalki))
-                ));
+                let kawalki: Vec<Value> = fails.iter().take(4).map(|s| Value::String(s.clone())).collect();
+                wynik_linia.push_str(&format!("  {}", repr_wartosci(&Value::Array(kawalki))));
             }
             wypisz_stdout(&format!("{wynik_linia}\n"));
         }
@@ -1341,10 +1248,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         hist.insert("commit".to_owned(), commit.clone());
         hist.insert("model".to_owned(), Value::String(agent_model.clone()));
         hist.insert("sedzia".to_owned(), Value::String(model.clone()));
-        hist.insert(
-            "powtorzenia".to_owned(),
-            Value::Number(powtorzenia.into()),
-        );
+        hist.insert("powtorzenia".to_owned(), Value::Number(powtorzenia.into()));
         hist.insert("czesciowy".to_owned(), Value::Bool(partial));
         hist.insert("podsumowanie".to_owned(), summary.clone());
         ev::dopisz_historie(&root, &Value::Object(hist)).map_err(BladSkryptu::z_budowy)?;
@@ -1353,11 +1257,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             let stare = ev::wczytaj_przebieg(&base).map_err(BladSkryptu::z_budowy)?;
             let cmp = ev::porownaj(&stare, &records).map_err(BladSkryptu::z_budowy)?;
             let delta = cmp.get("delta").and_then(Value::as_f64).unwrap_or(0.0);
-            let lepsze = cmp
-                .get("wygrane")
-                .and_then(Value::as_array)
-                .map(Vec::len)
-                .unwrap_or(0);
+            let lepsze = cmp.get("wygrane").and_then(Value::as_array).map(Vec::len).unwrap_or(0);
             let gorsze = cmp
                 .get("przegrane")
                 .and_then(Value::as_array)
@@ -1393,11 +1293,8 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
                     "  ! {agent}: przebieg bez sędziego (nieocenione scenariusze), punktu odniesienia nie zmieniam\n"
                 ));
             } else {
-                ev::ustaw_odniesienie(&root, agent, &out_dir)
-                    .map_err(BladSkryptu::z_budowy)?;
-                wypisz_stdout(&format!(
-                    "  ✓ {agent}: ten przebieg to nowy punkt odniesienia\n"
-                ));
+                ev::ustaw_odniesienie(&root, agent, &out_dir).map_err(BladSkryptu::z_budowy)?;
+                wypisz_stdout(&format!("  ✓ {agent}: ten przebieg to nowy punkt odniesienia\n"));
             }
         }
     }
@@ -1409,15 +1306,11 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
         let mut pod = Map::new();
         pod.insert("przebieg".to_owned(), Value::String(stamp));
         pod.insert("commit".to_owned(), commit);
-        pod.insert(
-            "powtorzenia".to_owned(),
-            Value::Number(powtorzenia.into()),
-        );
+        pod.insert("powtorzenia".to_owned(), Value::Number(powtorzenia.into()));
         pod.insert("agenci".to_owned(), Value::Object(summary_all));
         let tekst = dumps(&Value::Object(pod), false, false, Some(1));
         let sciezka = zlacz(&out_dir, "podsumowanie.json");
-        fs::write(&sciezka, tekst.as_bytes())
-            .map_err(|e| BladSkryptu::z_rdzenia(Blad::systemu(e, &sciezka)))?;
+        fs::write(&sciezka, tekst.as_bytes()).map_err(|e| BladSkryptu::z_rdzenia(Blad::systemu(e, &sciezka)))?;
     }
     wypisz_stdout(&format!(
         "Wynik: {passed}/{total} zaliczonych · szczegóły: {}\n",

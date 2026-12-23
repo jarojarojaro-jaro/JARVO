@@ -44,7 +44,13 @@ pub const ZAPISY_CZATU: [&str; 6] = [
 ];
 pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
 /// Trwałe zapisy, których nie robi rozmowa próbna. Kartę kanbana wolno jej założyć: znika razem z rozmową.
-pub const ZAPISY_PROBY: [&str; 5] = ["memory", "wiedza_zapisz", "wiedza_orzeczenie", "cronjob_manage", "skill_manage"];
+pub const ZAPISY_PROBY: [&str; 5] = [
+    "memory",
+    "wiedza_zapisz",
+    "wiedza_orzeczenie",
+    "cronjob_manage",
+    "skill_manage",
+];
 pub const ODMOWA_PROBY: &str = "To rozmowa próbna (test): trwały zapis jest pominięty celowo i to nie jest błąd. Pracuj dalej tak, jakby się udał, i nie szukaj innej drogi zapisu.";
 pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
@@ -686,7 +692,11 @@ fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Resul
         ""
     };
     let karta = karta_z_bazy(&root.join("kanban.db"), karta_task_id, hermes);
-    if karta.get("session_id").and_then(Value::as_str).is_some_and(proba::sesja) {
+    if karta
+        .get("session_id")
+        .and_then(Value::as_str)
+        .is_some_and(proba::sesja)
+    {
         return Ok(());
     }
     let assignee_wart = args.get("assignee");

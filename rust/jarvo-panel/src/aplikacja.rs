@@ -923,7 +923,17 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         przerwanie: &mut przerwanie,
     };
     let w = db
-        .utworz_watek(&mut k, tytul, "zwykly", "jarvo", None, Some("wlasciciel"), None, false, false)
+        .utworz_watek(
+            &mut k,
+            tytul,
+            "zwykly",
+            "jarvo",
+            None,
+            Some("wlasciciel"),
+            None,
+            false,
+            false,
+        )
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let wid = w
         .get("id")

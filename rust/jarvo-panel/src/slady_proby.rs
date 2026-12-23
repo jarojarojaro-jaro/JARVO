@@ -15,7 +15,8 @@ use crate::rejestr::Rejestr;
 use crate::zapisy::BladAkcji;
 
 const SLADY_PL: &str = "Nie usunąłem rozmowy próbnej: Hermes nie skasował jej sesji albo kart. Spróbuj za chwilę.";
-const SLADY_EN: &str = "The trial conversation was not deleted: Hermes did not remove its sessions or cards. Try again shortly.";
+const SLADY_EN: &str =
+    "The trial conversation was not deleted: Hermes did not remove its sessions or cards. Try again shortly.";
 /// Ile razy co `ODSTEP` ponawiamy kasowanie sesji, której zatrzymana tura jeszcze się kończy (409).
 const PROBY: u32 = 40;
 const ODSTEP: Duration = Duration::from_millis(500);
@@ -178,7 +179,8 @@ mod testy {
         std::fs::create_dir_all(&druga).unwrap();
         for (baza, sid) in [(t.path().join("kanban.db"), "inna"), (druga.join("kanban.db"), "s1")] {
             let conn = Connection::open(baza).unwrap();
-            conn.execute_batch("CREATE TABLE tasks (id TEXT, session_id TEXT)").unwrap();
+            conn.execute_batch("CREATE TABLE tasks (id TEXT, session_id TEXT)")
+                .unwrap();
             conn.execute("INSERT INTO tasks VALUES ('t', ?)", [sid]).unwrap();
         }
         assert!(sa_karty(t.path(), &sesje).unwrap());

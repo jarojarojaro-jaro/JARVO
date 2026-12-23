@@ -53,7 +53,6 @@ fn blad_systemu(e: io::Error, p: &Path) -> BladSwiat {
     BladSwiat::traceback(typ, BladR::systemu(e, p).to_string())
 }
 
-
 // ------------------------------------------------------------------ kolory i płótno (px.py)
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,12 +91,11 @@ fn k(s: &str) -> Kolor {
             let mut out = [0u8; 3];
             for (i, slot) in out.iter_mut().enumerate() {
                 let start = i * 2;
-                let czesc = h.get(start..start + 2).unwrap_or_else(|| {
-                    panic!("invalid literal for int() with base 16: {s:?}")
-                });
-                *slot = u8::from_str_radix(czesc, 16).unwrap_or_else(|_| {
-                    panic!("invalid literal for int() with base 16: {czesc:?}")
-                });
+                let czesc = h
+                    .get(start..start + 2)
+                    .unwrap_or_else(|| panic!("invalid literal for int() with base 16: {s:?}"));
+                *slot = u8::from_str_radix(czesc, 16)
+                    .unwrap_or_else(|_| panic!("invalid literal for int() with base 16: {czesc:?}"));
             }
             out
         }
@@ -141,9 +139,7 @@ impl Px {
     }
 
     fn get(&self, x: i32, y: i32) -> Kolor {
-        self.idx(x, y)
-            .map(|i| self.px[i])
-            .unwrap_or(Kolor([0, 0, 0, 0]))
+        self.idx(x, y).map(|i| self.px[i]).unwrap_or(Kolor([0, 0, 0, 0]))
     }
 
     fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: Kolor) {
@@ -160,17 +156,7 @@ impl Px {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn box_(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        c: Kolor,
-        line: Kolor,
-        hi: Option<Kolor>,
-        lo: Option<Kolor>,
-    ) {
+    fn box_(&mut self, x: i32, y: i32, w: i32, h: i32, c: Kolor, line: Kolor, hi: Option<Kolor>, lo: Option<Kolor>) {
         self.rect(x, y, w, h, line);
         self.rect(x + 1, y + 1, w - 2, h - 2, c);
         if let Some(hi) = hi {
@@ -183,15 +169,7 @@ impl Px {
         }
     }
 
-    fn dith<F: FnMut(i32, i32) -> f64>(
-        &mut self,
-        x: i32,
-        y: i32,
-        w: i32,
-        h: i32,
-        c: Kolor,
-        mut lvl: F,
-    ) {
+    fn dith<F: FnMut(i32, i32) -> f64>(&mut self, x: i32, y: i32, w: i32, h: i32, c: Kolor, mut lvl: F) {
         let j0 = y.max(0);
         let j1 = (y + h).min(self.h);
         let i0 = x.max(0);
@@ -354,10 +332,7 @@ impl Px {
             for x in 0..w {
                 let idx = (y * w + x) as usize;
                 if src[idx].0[3] == 0
-                    && (get(x + 1, y) != 0
-                        || get(x - 1, y) != 0
-                        || get(x, y + 1) != 0
-                        || get(x, y - 1) != 0)
+                    && (get(x + 1, y) != 0 || get(x - 1, y) != 0 || get(x, y + 1) != 0 || get(x, y - 1) != 0)
                 {
                     self.px[idx] = c;
                 }
@@ -508,8 +483,13 @@ fn py_mod_f(a: f64, b: f64) -> f64 {
 /// Części robota z site/tools/robot-czesci.png (rysuje je site/tools/robot.js): początek atlasu.
 const ROBOT_W: i32 = 256;
 const ROBOT_H: i32 = 72;
-const ROBOT_CZESCI: [(&str, i32, i32); 5] =
-    [("head", 56, 43), ("body", 56, 48), ("bare", 56, 48), ("up", 44, 72), ("out", 44, 72)];
+const ROBOT_CZESCI: [(&str, i32, i32); 5] = [
+    ("head", 56, 43),
+    ("body", 56, 48),
+    ("bare", 56, 48),
+    ("up", 44, 72),
+    ("out", 44, 72),
+];
 const LW: i32 = 64;
 const LH: i32 = 152;
 const CX: i32 = 32;
@@ -672,10 +652,7 @@ fn latarnia() -> (Px, BTreeMap<(i32, i32), &'static str>) {
             if y < 124 && srodek.abs() > f64::from(y - 119) * 1.5 {
                 continue;
             }
-            let edge = x == CX - 6
-                || x == CX + 5
-                || y < 122
-                || (y < 124 && srodek.abs() > f64::from(y - 120) * 1.5);
+            let edge = x == CX - 6 || x == CX + 5 || y < 122 || (y < 124 && srodek.abs() > f64::from(y - 120) * 1.5);
             let c = if edge {
                 k("m4")
             } else if x % 3 != 0 {
@@ -762,9 +739,7 @@ fn rysunek(mat: &BTreeMap<(i32, i32), &'static str>) -> (Px, Px) {
 
 fn shaft(a: &mut Px, y0: i32, h: i32, back: Kolor, rail: Kolor, hi: Kolor, lo: Kolor) {
     a.rect(C - S, y0, 2 * S, h, back);
-    a.dith(C - S, y0, 26, h, lo, |x, _y| {
-        0.75 - f64::from(x - (C - S)) / 30.0
-    });
+    a.dith(C - S, y0, 26, h, lo, |x, _y| 0.75 - f64::from(x - (C - S)) / 30.0);
     for x in [C - S, C + S - 5] {
         a.rect(x, y0, 5, h, rail);
         a.rect(x, y0, 1, h, hi);
@@ -823,9 +798,7 @@ fn hero(rng: &mut PyRandom) -> Px {
                 let t = f64::from(y - (sy - r)) / f64::from(2 * r) * 3.4;
                 let kk = py_int(t);
                 let ramp = [k("c5"), k("c6"), k("c7"), k("FFD9AE"), k("FFD9AE")];
-                let dodaj = if (t - f64::from(kk)) * 16.0
-                    > f64::from(BAYER[(y & 3) as usize][(x & 3) as usize]) + 0.5
-                {
+                let dodaj = if (t - f64::from(kk)) * 16.0 > f64::from(BAYER[(y & 3) as usize][(x & 3) as usize]) + 0.5 {
                     1
                 } else {
                     0
@@ -901,17 +874,7 @@ fn hero(rng: &mut PyRandom) -> Px {
         }
     }
 
-    city(
-        &mut a,
-        base,
-        26,
-        62,
-        k("c2"),
-        &[k("c3"), k("c4")],
-        0.16,
-        3,
-        (10, 26),
-    );
+    city(&mut a, base, 26, 62, k("c2"), &[k("c3"), k("c4")], 0.16, 3, (10, 26));
     city(
         &mut a,
         base,
@@ -931,16 +894,7 @@ fn hero(rng: &mut PyRandom) -> Px {
         }
         a.line(x + 2, base - 1, x + 22, base - 17, k("m0"), 1);
         a.line(x + 22, base - 1, x + 2, base - 17, k("m0"), 1);
-        a.box_(
-            x - 3,
-            base - 46,
-            30,
-            29,
-            k("m3"),
-            k("m0"),
-            None,
-            None,
-        );
+        a.box_(x - 3, base - 46, 30, 29, k("m3"), k("m0"), None, None);
         for kk in (1..28).step_by(4) {
             a.rect(x - 3 + kk, base - 45, 1, 27, k("m2"));
         }
@@ -955,28 +909,10 @@ fn hero(rng: &mut PyRandom) -> Px {
     }
 
     tank(&mut a, base, 120);
-    a.box_(
-        214,
-        base - 22,
-        16,
-        22,
-        k("m2"),
-        k("m0"),
-        None,
-        None,
-    );
+    a.box_(214, base - 22, 16, 22, k("m2"), k("m0"), None, None);
     a.rect(211, base - 26, 22, 5, k("m0"));
     a.rect(212, base - 25, 20, 2, k("m3"));
-    a.box_(
-        236,
-        base - 14,
-        11,
-        14,
-        k("m2"),
-        k("m0"),
-        None,
-        None,
-    );
+    a.box_(236, base - 14, 11, 14, k("m2"), k("m0"), None, None);
     for j in 0..13 {
         let w = py_round((169.0 - f64::from(j).powf(2.0)).powf(0.5));
         a.rect(286 - w, base - 26 + j, w * 2, 1, k("m0"));
@@ -991,16 +927,7 @@ fn hero(rng: &mut PyRandom) -> Px {
     a.rect(285, base - 34, 1, 9, k("m0"));
     a.rect(284, base - 36, 3, 3, k("c4"));
     a.rect(284, base - 14, 4, 14, k("m0"));
-    a.box_(
-        508,
-        base - 30,
-        34,
-        30,
-        k("m2"),
-        k("m0"),
-        None,
-        None,
-    );
+    a.box_(508, base - 30, 34, 30, k("m2"), k("m0"), None, None);
     a.disc(525.0, f64::from(base - 15), 11.0, k("m0"));
     a.disc(525.0, f64::from(base - 15), 9.0, k("m1"));
     for kk in 0..4 {
@@ -1082,25 +1009,14 @@ fn term(rng: &mut PyRandom) -> (Px, Px) {
         for x in (150 + kk as i32 * 14)..(C - S) {
             let yy = f - 74
                 + kk as i32 * 5
-                + py_round(
-                    8.0 * (f64::from(x) / 38.0 + kk as f64).sin() * if x < 300 { 1.0 } else { 0.4 },
-                );
+                + py_round(8.0 * (f64::from(x) / 38.0 + kk as f64).sin() * if x < 300 { 1.0 } else { 0.4 });
             a.rect(x, yy, 1, 2, k(c));
             a.dot(x, yy + 2, k("m1"));
         }
     }
     for (x, n) in [(490, 11), (532, 9), (574, 11)] {
         let h = 10 + n * 12;
-        a.box_(
-            x,
-            f - h,
-            38,
-            h,
-            k("m3"),
-            k("m0"),
-            Some(k("m5")),
-            Some(k("m1")),
-        );
+        a.box_(x, f - h, 38, h, k("m3"), k("m0"), Some(k("m5")), Some(k("m1")));
         for j in 0..n {
             let y = f - h + 6 + j * 12;
             a.rect(x + 4, y, 30, 9, k("m1"));
@@ -1121,28 +1037,10 @@ fn term(rng: &mut PyRandom) -> (Px, Px) {
         a.rect(x, t + 5, 6, 29, k("m4"));
         a.rect(x + 5, t + 5, 1, 29, k("m1"));
     }
-    a.box_(
-        70,
-        t + 8,
-        82,
-        24,
-        k("m3"),
-        k("m0"),
-        Some(k("m4")),
-        None,
-    );
+    a.box_(70, t + 8, 82, 24, k("m3"), k("m0"), Some(k("m4")), None);
     a.rect(104, t + 18, 14, 2, k("m6"));
     a.rect(70, t + 13, 82, 1, k("m1"));
-    a.box_(
-        180,
-        t + 10,
-        40,
-        24,
-        k("m3"),
-        k("m0"),
-        Some(k("m5")),
-        Some(k("m1")),
-    );
+    a.box_(180, t + 10, 40, 24, k("m3"), k("m0"), Some(k("m5")), Some(k("m1")));
     a.rect(186, t + 16, 28, 1, k("m1"));
     a.rect(186, t + 19, 28, 1, k("m1"));
     a.rect(188, t + 26, 3, 3, k("l3"));
@@ -1155,16 +1053,7 @@ fn term(rng: &mut PyRandom) -> (Px, Px) {
         a.rect(x + 5, y + 4, 18 - j as i32 * 2, 2, k("w1"));
     }
     a.box_(222, t - 12, 5, 8, k("m2"), k("w2"), None, None);
-    a.box_(
-        208,
-        t - 15,
-        15,
-        15,
-        k("w1"),
-        k("m0"),
-        Some(k("w0")),
-        Some(k("w3")),
-    );
+    a.box_(208, t - 15, 15, 15, k("w1"), k("m0"), Some(k("w0")), Some(k("w3")));
     for (x, d) in [(212, 1), (219, -1)] {
         a.rect(x, t - 10, 1, 6, k("m1"));
         a.dot(x + d, t - 10, k("m1"));
@@ -1193,16 +1082,7 @@ fn term(rng: &mut PyRandom) -> (Px, Px) {
         pl.paste(&lf, 0, 0);
     }
     a.paste(&pl, 87, t - 49);
-    a.box_(
-        106,
-        t - 12,
-        22,
-        12,
-        k("m6"),
-        k("m0"),
-        Some(k("m7")),
-        Some(k("m4")),
-    );
+    a.box_(106, t - 12, 22, 12, k("m6"), k("m0"), Some(k("m7")), Some(k("m4")));
     a.rect(104, t - 14, 26, 4, k("m0"));
     a.rect(105, t - 13, 24, 2, k("m7"));
     a.box_(144, t - 5, 50, 6, k("m4"), k("m0"), Some(k("m6")), None);
@@ -1216,16 +1096,7 @@ fn term_tel(a: &mut Px) {
     let f = PH - 16;
     let mut q = PyRandom::new(5);
     let (x, h) = (C + 6, 184);
-    a.box_(
-        x,
-        f - h,
-        60,
-        h,
-        k("m3"),
-        k("m0"),
-        Some(k("m5")),
-        Some(k("m1")),
-    );
+    a.box_(x, f - h, 60, h, k("m3"), k("m0"), Some(k("m5")), Some(k("m1")));
     for j in 0..13 {
         let y = f - h + 7 + j * 13;
         a.rect(x + 5, y, 50, 10, k("m1"));
@@ -1252,22 +1123,14 @@ fn term_tel(a: &mut Px) {
     });
     a.rect(lx - 1, 0, 2, ly, k("m0"));
     for j in 0..10 {
-        a.rect(
-            lx - 4 - j,
-            ly + j,
-            8 + j * 2,
-            1,
-            if j < 8 { k("c4") } else { k("c3") },
-        );
+        a.rect(lx - 4 - j, ly + j, 8 + j * 2, 1, if j < 8 { k("c4") } else { k("c3") });
     }
     a.rect(lx - 9, ly + 10, 18, 2, k("l3"));
 }
 
 fn cien() -> Px {
     let mut a = Px::new(W, 12, None);
-    a.dith(0, 0, W, 12, Kolor([10, 13, 20, 90]), |_x, y| {
-        0.95 - f64::from(y) / 12.0
-    });
+    a.dith(0, 0, W, 12, Kolor([10, 13, 20, 90]), |_x, y| 0.95 - f64::from(y) / 12.0);
     a
 }
 
@@ -1308,22 +1171,10 @@ fn plan() -> (Px, Px) {
     let mut a = Px::new(W, PH, Some(k("w1")));
     let f = PH - 16;
     for x in (0..W).step_by(8) {
-        a.rect(
-            x,
-            0,
-            1,
-            f,
-            if x % 40 != 0 { k("E6E4D9") } else { k("D3D0C3") },
-        );
+        a.rect(x, 0, 1, f, if x % 40 != 0 { k("E6E4D9") } else { k("D3D0C3") });
     }
     for y in ((f % 8)..f).step_by(8) {
-        a.rect(
-            0,
-            y,
-            W,
-            1,
-            if (f - y) % 40 != 0 { k("E6E4D9") } else { k("D3D0C3") },
-        );
+        a.rect(0, y, W, 1, if (f - y) % 40 != 0 { k("E6E4D9") } else { k("D3D0C3") });
     }
     a.rect(C - S, 0, 2 * S, f, k("w0"));
     for y in ((f % 8)..f).step_by(8) {
@@ -1379,29 +1230,14 @@ fn plan() -> (Px, Px) {
     a.line(224, t - 18, 204, t - 30, k("m2"), 2);
     a.disc(224.0, f64::from(t - 18), 3.0, k("c4"));
     for j in 0..9 {
-        a.rect(
-            198 - j,
-            t - 34 + j,
-            8 + j * 2,
-            1,
-            if j < 7 { k("c4") } else { k("c3") },
-        );
+        a.rect(198 - j, t - 34 + j, 8 + j * 2, 1, if j < 7 { k("c4") } else { k("c3") });
     }
     a.rect(194, t - 25, 16, 2, k("l3"));
     for (x, h, c) in [(271, 46, "w0"), (279, 58, "w2"), (287, 42, "w0"), (295, 52, "c4")] {
         a.box_(x, f - h, 9, h, k(c), k("m3"), None, None);
         a.rect(x + 3, f - h + 2, 3, 2, k("m3"));
     }
-    a.box_(
-        267,
-        f - 28,
-        41,
-        28,
-        k("m4"),
-        k("m1"),
-        Some(k("m6")),
-        Some(k("m2")),
-    );
+    a.box_(267, f - 28, 41, 28, k("m4"), k("m1"), Some(k("m6")), Some(k("m2")));
     for x in (272..306).step_by(6) {
         a.rect(x, f - 24, 2, 20, k("m3"));
     }
@@ -1434,27 +1270,9 @@ fn plan() -> (Px, Px) {
     for kk in 0..7 {
         a.rect(510 + kk, y + 48 + kk, 2, 15 - 2 * kk + 1, k("l3"));
     }
-    a.box_(
-        490,
-        f - 60,
-        104,
-        60,
-        k("w3"),
-        k("m3"),
-        Some(k("w0")),
-        Some(k("w4")),
-    );
+    a.box_(490, f - 60, 104, 60, k("w3"), k("m3"), Some(k("w0")), Some(k("w4")));
     for j in 0..4 {
-        a.box_(
-            494,
-            f - 56 + j * 14,
-            96,
-            13,
-            k("w2"),
-            k("w4"),
-            Some(k("w0")),
-            None,
-        );
+        a.box_(494, f - 56 + j * 14, 96, 13, k("w2"), k("w4"), Some(k("w0")), None);
         a.rect(530, f - 51 + j * 14, 16, 2, k("m4"));
     }
     a.disc(546.0, f64::from(f - 78), 13.0, k("m3"));
@@ -1499,9 +1317,7 @@ fn gear(a: &mut Px, cx: f64, cy: f64, r: f64, n: i32, c: Kolor, hi: Kolor, hole:
             let t = py_mod_f(ang / (2.0 * std::f64::consts::PI) * f64::from(n) + ph, 1.0);
             if d < r || (d < r + 5.0 && t > 0.22 && t < 0.72) {
                 let hole_cond = d < r * 0.28
-                    || (d > r * 0.5
-                        && d < r * 0.76
-                        && py_mod_f(ang / std::f64::consts::PI * 2.5 + ph, 1.0) > 0.26);
+                    || (d > r * 0.5 && d < r * 0.76 && py_mod_f(ang / std::f64::consts::PI * 2.5 + ph, 1.0) > 0.26);
                 if hole_cond {
                     a.dot(x, y, hole);
                 } else {
@@ -1535,8 +1351,28 @@ fn build(rng: &mut PyRandom) -> (Px, Px) {
         }
     }
     shaft(&mut a, 0, f, k("c1"), k("m3"), k("m5"), k("m0"));
-    gear(&mut a, 62.0, f64::from(f - 40), 34.0, 12, k("c1"), k("c3"), k("c0"), 0.0);
-    gear(&mut a, 114.0, f64::from(f - 24), 17.0, 8, k("c3"), k("c5"), k("c1"), 0.3);
+    gear(
+        &mut a,
+        62.0,
+        f64::from(f - 40),
+        34.0,
+        12,
+        k("c1"),
+        k("c3"),
+        k("c0"),
+        0.0,
+    );
+    gear(
+        &mut a,
+        114.0,
+        f64::from(f - 24),
+        17.0,
+        8,
+        k("c3"),
+        k("c5"),
+        k("c1"),
+        0.3,
+    );
     for (x, c, hi) in [(560, "m4", "m6"), (576, "m3", "m5")] {
         a.rect(x, 0, 9, f - 90, k(c));
         a.rect(x + 1, 0, 2, f - 90, k(hi));
@@ -1549,52 +1385,16 @@ fn build(rng: &mut PyRandom) -> (Px, Px) {
     a.rect(484, y, 116, 7, k("m3"));
     a.rect(484, y, 116, 1, k("m6"));
     a.rect(484, y + 6, 116, 1, k("m0"));
-    a.box_(
-        510,
-        y + 4,
-        18,
-        11,
-        k("l3"),
-        k("m0"),
-        Some(k("l4")),
-        Some(k("l2")),
-    );
+    a.box_(510, y + 4, 18, 11, k("l3"), k("m0"), Some(k("l4")), Some(k("l2")));
     a.rect(518, y + 15, 2, 40, k("m0"));
-    a.box_(
-        513,
-        y + 54,
-        12,
-        10,
-        k("l3"),
-        k("m0"),
-        Some(k("l4")),
-        Some(k("l2")),
-    );
+    a.box_(513, y + 54, 12, 10, k("l3"), k("m0"), Some(k("l4")), Some(k("l2")));
     a.rect(518, y + 64, 2, 5, k("m6"));
     for (x, yy, w, h) in [(522, 68, 3, 8), (516, 75, 8, 3), (514, 71, 3, 5)] {
         a.rect(x, y + yy, w, h, k("m6"));
     }
     let h = 92;
-    a.box_(
-        488,
-        f - h,
-        74,
-        h,
-        k("m2"),
-        k("m0"),
-        Some(k("m4")),
-        Some(k("m1")),
-    );
-    a.box_(
-        494,
-        f - h + 6,
-        62,
-        12,
-        k("m3"),
-        k("m0"),
-        Some(k("m5")),
-        None,
-    );
+    a.box_(488, f - h, 74, h, k("m2"), k("m0"), Some(k("m4")), Some(k("m1")));
+    a.box_(494, f - h + 6, 62, 12, k("m3"), k("m0"), Some(k("m5")), None);
     for kk in 0..3 {
         a.rect(499 + kk * 7, f - h + 10, 4, 4, k(["l3", "l3", "c4"][kk as usize]));
     }
@@ -1628,16 +1428,7 @@ fn build(rng: &mut PyRandom) -> (Px, Px) {
         cube(&mut a, x, t - s, s, kk);
     }
     cube(&mut a, 148, t - 26, 11, "w");
-    a.box_(
-        270,
-        f - 168,
-        44,
-        88,
-        k("c1"),
-        k("m0"),
-        Some(k("c3")),
-        None,
-    );
+    a.box_(270, f - 168, 44, 88, k("c1"), k("m0"), Some(k("c3")), None);
     for x in (274..312).step_by(6) {
         for yy in ((f - 164)..(f - 84)).step_by(6) {
             a.dot(x, yy, k("c2"));
@@ -1694,16 +1485,7 @@ fn review() -> (Px, Px) {
         }
     }
     let top = f - 172;
-    a.box_(
-        490,
-        top,
-        76,
-        68,
-        k("w1"),
-        k("m1"),
-        Some(k("w0")),
-        Some(k("w3")),
-    );
+    a.box_(490, top, 76, 68, k("w1"), k("m1"), Some(k("w0")), Some(k("w3")));
     for (kk, &s) in [13, 9, 6, 4].iter().enumerate() {
         let y = top + 8 + [0, 19, 34, 46][kk];
         let n = [1, 2, 4, 6][kk];
@@ -1750,19 +1532,11 @@ fn review() -> (Px, Px) {
         a.rect(x, f - 68, 2, 4, k("m1"));
         let cy = f - 64 + r;
         a.disc(f64::from(x) + 0.5, f64::from(cy), f64::from(r), k("m1"));
-        a.disc(
-            f64::from(x) + 0.5,
-            f64::from(cy),
-            f64::from(r) - 2.4,
-            k("E9FFB9"),
-        );
+        a.disc(f64::from(x) + 0.5, f64::from(cy), f64::from(r) - 2.4, k("E9FFB9"));
         for j in 0..r {
             for i in -r..r {
                 let d = f64::from(i).hypot(f64::from(j - r + r / 2));
-                if d < f64::from(r) * 0.55
-                    && f64::from(i + j) < f64::from(r) * 0.3
-                    && (i + j) % 2 != 0
-                {
+                if d < f64::from(r) * 0.55 && f64::from(i + j) < f64::from(r) * 0.3 && (i + j) % 2 != 0 {
                     a.dot(x + i, cy - r + j + 3, k("w0"));
                 }
             }
@@ -1771,28 +1545,10 @@ fn review() -> (Px, Px) {
         a.rect(x - 1, cy + r - 1, 1, 5 + r / 4, k("c6"));
     }
     for (x, w, h) in [(104, 34, 22), (144, 22, 15)] {
-        a.box_(
-            x,
-            f - h,
-            w,
-            h,
-            k("w2"),
-            k("m1"),
-            Some(k("w0")),
-            Some(k("w3")),
-        );
+        a.box_(x, f - h, w, h, k("w2"), k("m1"), Some(k("w0")), Some(k("w3")));
         a.rect(x + w / 2 - 2, f - h + 1, 5, h - 2, k("c4"));
     }
-    a.box_(
-        291,
-        f - 104,
-        16,
-        104,
-        k("w1"),
-        k("m1"),
-        Some(k("w0")),
-        Some(k("w3")),
-    );
+    a.box_(291, f - 104, 16, 104, k("w1"), k("m1"), Some(k("w0")), Some(k("w3")));
     for y in (6..100).step_by(4) {
         let w = if y % 20 == 6 {
             9
@@ -1803,16 +1559,7 @@ fn review() -> (Px, Px) {
         };
         a.rect(293, f - y, w, 1, k("m1"));
     }
-    a.box_(
-        284,
-        f - 78,
-        30,
-        7,
-        k("c4"),
-        k("m1"),
-        Some(k("c6")),
-        Some(k("c3")),
-    );
+    a.box_(284, f - 78, 30, 7, k("c4"), k("m1"), Some(k("c6")), Some(k("c3")));
     let mut b = belka(k("m2"), k("m4"), k("m1"), false);
     for x in (10..W).step_by(40) {
         b.rect(x, 5, 14, 3, k("l3"));
@@ -1855,10 +1602,7 @@ fn sea(rng: &mut PyRandom) -> Px {
         (560, 60, 12, "10142A"),
     ] {
         for x in 0..w {
-            let wartosc = f64::from(hh)
-                * (f64::from(x) / f64::from(w) * std::f64::consts::PI)
-                    .sin()
-                    .powf(0.7)
+            let wartosc = f64::from(hh) * (f64::from(x) / f64::from(w) * std::f64::consts::PI).sin().powf(0.7)
                 + 1.6 * (f64::from(x) * 0.7).sin();
             let wysokosc = py_round(wartosc).max(0);
             a.rect(x0 + x, hz - wysokosc, 1, wysokosc, k(c));
@@ -1869,14 +1613,7 @@ fn sea(rng: &mut PyRandom) -> Px {
         hz,
         W,
         h - hz,
-        &[
-            k("4A2F5E"),
-            k("2A2A56"),
-            k("1A2142"),
-            k("141B33"),
-            k("m2"),
-            k("m1"),
-        ],
+        &[k("4A2F5E"), k("2A2A56"), k("1A2142"), k("141B33"), k("m2"), k("m1")],
     );
     let pal_woda = [
         [k("8C3A5C"), k("c5"), k("5A4A86")],
@@ -1912,13 +1649,7 @@ fn sea(rng: &mut PyRandom) -> Px {
     }
     for (x, l) in [(40, 44), (66, 26), (268, 34), (512, 52), (540, 24)] {
         for y in (30..(30 + l)).step_by(4) {
-            a.rect(
-                x,
-                y,
-                2,
-                3,
-                if y % 8 != 0 { k("m4") } else { k("m5") },
-            );
+            a.rect(x, y, 2, 3, if y % 8 != 0 { k("m4") } else { k("m5") });
         }
         a.rect(x - 1, 30 + l, 4, 3, k("c4"));
     }
@@ -1945,13 +1676,7 @@ fn skala(rng: &mut PyRandom) -> Px {
     }
     for x in (C - 118)..(C + 112) {
         let y = prof[&x];
-        a.rect(
-            x,
-            y,
-            1,
-            2,
-            if (x - C).abs() < 84 { k("m7") } else { k("m6") },
-        );
+        a.rect(x, y, 1, 2, if (x - C).abs() < 84 { k("m7") } else { k("m6") });
         a.rect(x, y + 2, 1, 1, k("m5"));
     }
     for _ in 0..70 {
@@ -1990,17 +1715,12 @@ fn skala(rng: &mut PyRandom) -> Px {
     }
     a.rect(C - 200, top - 4, 3, 10, k("4A2A25"));
     a.rect(C - 200, top - 4, 3, 2, k("c4"));
-    for (kk, &(y0, c, hi, am)) in [
-        (38, "1A2142", "m6", 1.6),
-        (46, "m2", "m6", 2.0),
-        (53, "m1", "m4", 1.6),
-    ]
-    .iter()
-    .enumerate()
+    for (kk, &(y0, c, hi, am)) in [(38, "1A2142", "m6", 1.6), (46, "m2", "m6", 2.0), (53, "m1", "m4", 1.6)]
+        .iter()
+        .enumerate()
     {
         for x in 0..W {
-            let wartosc = am
-                * (f64::from(x) / (9.0 + kk as f64 * 3.0) + kk as f64 * 2.0).sin()
+            let wartosc = am * (f64::from(x) / (9.0 + kk as f64 * 3.0) + kk as f64 * 2.0).sin()
                 + (f64::from(x) / 23.0 + kk as f64).sin();
             let y = y0 + py_round(wartosc);
             a.rect(x, y, 1, h - y, k(c));
@@ -2010,10 +1730,7 @@ fn skala(rng: &mut PyRandom) -> Px {
         }
     }
     for x in (C - 122)..(C + 118) {
-        let y = 38
-            + py_round(
-                1.6 * (f64::from(x) / 9.0).sin() + (f64::from(x) / 23.0).sin(),
-            );
+        let y = 38 + py_round(1.6 * (f64::from(x) / 9.0).sin() + (f64::from(x) / 23.0).sin());
         if (x * 7) % 11 < 7 {
             a.rect(x, y - 1, 1, 1 + (x * 5) % 2, k("w1"));
         }
@@ -2024,115 +1741,35 @@ fn skala(rng: &mut PyRandom) -> Px {
 fn gl(ch: char) -> &'static [&'static str] {
     match ch {
         'P' => &[
-            "#######.",
-            "########",
-            "###..###",
-            "###..###",
-            "########",
-            "#######.",
-            "###.....",
-            "###.....",
-            "###.....",
+            "#######.", "########", "###..###", "###..###", "########", "#######.", "###.....", "###.....", "###.....",
         ],
         'L' => &[
-            "###....",
-            "###....",
-            "###....",
-            "###....",
-            "###....",
-            "###....",
-            "###....",
-            "#######",
-            "#######",
+            "###....", "###....", "###....", "###....", "###....", "###....", "###....", "#######", "#######",
         ],
         'A' => &[
-            "..####..",
-            ".######.",
-            "###..###",
-            "###..###",
-            "########",
-            "########",
-            "###..###",
-            "###..###",
-            "###..###",
+            "..####..", ".######.", "###..###", "###..###", "########", "########", "###..###", "###..###", "###..###",
         ],
         'N' => &[
-            "###..###",
-            "####.###",
-            "########",
-            "########",
-            "########",
-            "###.####",
-            "###..###",
-            "###..###",
-            "###..###",
+            "###..###", "####.###", "########", "########", "########", "###.####", "###..###", "###..###", "###..###",
         ],
         'B' => &[
-            "#######.",
-            "########",
-            "###..###",
-            "#######.",
-            "########",
-            "###..###",
-            "###..###",
-            "########",
-            "#######.",
+            "#######.", "########", "###..###", "#######.", "########", "###..###", "###..###", "########", "#######.",
         ],
         'U' => &[
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "########",
-            ".######.",
+            "###..###", "###..###", "###..###", "###..###", "###..###", "###..###", "###..###", "########", ".######.",
         ],
         'I' => &["###", "###", "###", "###", "###", "###", "###", "###", "###"],
         'D' => &[
-            "#######.",
-            "########",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "########",
-            "#######.",
+            "#######.", "########", "###..###", "###..###", "###..###", "###..###", "###..###", "########", "#######.",
         ],
         'R' => &[
-            "#######.",
-            "########",
-            "###..###",
-            "###..###",
-            "#######.",
-            "########",
-            "###..###",
-            "###..###",
-            "###..###",
+            "#######.", "########", "###..###", "###..###", "#######.", "########", "###..###", "###..###", "###..###",
         ],
         'E' => &[
-            "#######",
-            "#######",
-            "###....",
-            "######.",
-            "######.",
-            "###....",
-            "###....",
-            "#######",
-            "#######",
+            "#######", "#######", "###....", "######.", "######.", "###....", "###....", "#######", "#######",
         ],
         'V' => &[
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            "###..###",
-            ".######.",
-            "..####..",
-            "...##...",
+            "###..###", "###..###", "###..###", "###..###", "###..###", "###..###", ".######.", "..####..", "...##...",
         ],
         'W' => &[
             "###...###",
@@ -2173,13 +1810,7 @@ fn napis(word: &str, color: &str, out: &Path) -> Result<i32, BladSwiat> {
                         i += 1;
                     }
                     let n = i - start;
-                    rects.push_str(&format!(
-                        "M{} {}h{}v1h-{}z",
-                        x + start as i32,
-                        j,
-                        n,
-                        n
-                    ));
+                    rects.push_str(&format!("M{} {}h{}v1h-{}z", x + start as i32, j, n, n));
                 } else {
                     i += 1;
                 }
@@ -2303,9 +1934,7 @@ impl Most {
                 }
             }
         }
-        Err(ostatni.unwrap_or_else(|| {
-            BladSwiat::traceback("ModuleNotFoundError", "No module named 'PIL'")
-        }))
+        Err(ostatni.unwrap_or_else(|| BladSwiat::traceback("ModuleNotFoundError", "No module named 'PIL'")))
     }
 
     fn uruchom(python: &OsString, helper: &Path) -> Result<Self, BladSwiat> {
@@ -2316,9 +1945,9 @@ impl Most {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit());
-        let mut dziecko = cmd.spawn().map_err(|e| {
-            BladSwiat::traceback("FileNotFoundError", format!("{e}: {}", python.to_string_lossy()))
-        })?;
+        let mut dziecko = cmd
+            .spawn()
+            .map_err(|e| BladSwiat::traceback("FileNotFoundError", format!("{e}: {}", python.to_string_lossy())))?;
         let wejscie = dziecko
             .stdin
             .take()
@@ -2335,8 +1964,8 @@ impl Most {
     }
 
     fn wyslij(&mut self, polecenie: &Value) -> Result<(), BladSwiat> {
-        let mut linia = serde_json::to_string(polecenie)
-            .map_err(|e| BladSwiat::traceback("RuntimeError", e.to_string()))?;
+        let mut linia =
+            serde_json::to_string(polecenie).map_err(|e| BladSwiat::traceback("RuntimeError", e.to_string()))?;
         linia.push('\n');
         self.wejscie
             .write_all(linia.as_bytes())
@@ -2353,10 +1982,7 @@ impl Most {
             .read_line(&mut linia)
             .map_err(|e| BladSwiat::traceback("OSError", e.to_string()))?;
         if n == 0 {
-            return Err(BladSwiat::traceback(
-                "RuntimeError",
-                "styk obrazu zamknął wyjście",
-            ));
+            return Err(BladSwiat::traceback("RuntimeError", "styk obrazu zamknął wyjście"));
         }
         Ok(linia.trim_end_matches(['\r', '\n']).to_owned())
     }
@@ -2372,10 +1998,7 @@ impl Most {
             let tekst = czesci.next().unwrap_or("");
             return Err(BladSwiat::traceback(typ, tekst));
         }
-        Err(BladSwiat::traceback(
-            "RuntimeError",
-            format!("styk obrazu: {linia}"),
-        ))
+        Err(BladSwiat::traceback("RuntimeError", format!("styk obrazu: {linia}")))
     }
 
     fn ping(&mut self) -> Result<(), BladSwiat> {
@@ -2540,10 +2163,7 @@ fn atlas(out: &Path, most: &mut Most) -> Result<(), BladSwiat> {
     let mut pos = Map::new();
     for (nazwa, p) in &parts {
         im.paste_replace(p, x, 0);
-        pos.insert(
-            (*nazwa).to_owned(),
-            json!([x, 0, p.w, p.h]),
-        );
+        pos.insert((*nazwa).to_owned(), json!([x, 0, p.w, p.h]));
         x += p.w;
     }
     save(&im, "atlas", out, most)?;
@@ -2576,11 +2196,7 @@ fn glowny() -> Result<(), BladSwiat> {
     save(&cien(), "cien", &out, &mut most)?;
     save(&sea(&mut rng), "morze-tlo", &out, &mut most)?;
     save(&skala(&mut rng), "morze-przod", &out, &mut most)?;
-    for (word, color) in [
-        ("PLAN", "#0E121A"),
-        ("BUILD", "#F2F1E8"),
-        ("REVIEW", "#0E121A"),
-    ] {
+    for (word, color) in [("PLAN", "#0E121A"), ("BUILD", "#F2F1E8"), ("REVIEW", "#0E121A")] {
         let szerokosc = napis(word, color, &out)?;
         wypisz_stdout(&format!("{word} {szerokosc}\n"));
     }
