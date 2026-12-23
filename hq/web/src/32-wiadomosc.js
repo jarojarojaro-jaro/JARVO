@@ -119,6 +119,15 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
   </article>`;
 }
 
+// Meldunek programu w wątku (Os.automat): jedna szara linia z pierwszym zdaniem, całość po stuknięciu
+function WiadomoscAutomatu({ x, a }) {
+  const [otwarte, setOtwarte] = useState(false);
+  return html`<div class=${cx("j-msg-auto", otwarte && "is-otwarte")} data-wpis=${x.id}>
+    <button type="button" aria-expanded=${String(otwarte)} onClick=${() => setOtwarte(!otwarte)}>
+      <time>${Czas.godzina(x.ts)}</time><span>${a.zdanie}</span><${Ikona} n="right" r=${12}/></button>
+    ${otwarte && html`<${TrescMd} tekst=${a.tekst} klasa="j-msg-t"/>`}</div>`;
+}
+
 // Stan wysyłki dotyczy żądania z przeglądarki, nie pracy modelu.
 function StanWysylki({ o, k }) {
   if (o.stan === "blad") {
@@ -708,6 +717,8 @@ function BladTury({ x }) {
 // jedna pozycja osi (widok z Os.widok): rodzaj → komponent. React.memo: długa rozmowa nie renderuje się cała przy
 // każdym zdarzeniu strumienia, tylko pozycje, których dane się zmieniły (Os.widok zachowuje obiekty bez zmian)
 const ElementOsi = React.memo(function ElementOsiW({ x, ctx, ostatniaPrzebiegu, tak }) {
+  const a = (x.rodzaj === "wlasciciel" || x.rodzaj === "obca") && !x.oczekuje && Os.automat(x.tekst);
+  if (a) return html`<${WiadomoscAutomatu} x=${x} a=${a}/>`;
   switch (x.rodzaj) {
     case "wlasciciel": return html`<${WiadomoscWlasciciela} x=${x} k=${ctx.k} rozmowca=${ctx.rozmowca}/>`;
     case "agent": return html`<${WiadomoscAgenta} x=${x} ctx=${ctx} ostatniaPrzebiegu=${ostatniaPrzebiegu} tak=${tak}/>`;

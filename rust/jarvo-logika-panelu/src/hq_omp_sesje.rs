@@ -2723,75 +2723,6 @@ pub fn w_tle(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
     Ok(out)
 }
 
-/// Pomocnicy sesji z innych narzędzi (wpis w-tle z polem pomocnik).
-pub fn pomocnicy(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
-    let Some(skrzynka) = &w.skrzynka else {
-        return Ok(Vec::new());
-    };
-    let k = skrzynka.join("w-tle");
-    if !is_dir(&k) {
-        return Ok(Vec::new());
-    }
-    let pliki = pliki_json(&k)?;
-    let mut out: Vec<Value> = Vec::new();
-    let null = Value::Null;
-    for p in pliki {
-        let Ok(Some(Value::Object(d))) = wczytaj_json(&p) else {
-            continue;
-        };
-        let Some(Value::Object(pom)) = d.get("pomocnik") else {
-            continue;
-        };
-        if !z.zyje(d.get("pid").unwrap_or(&null)) {
-            continue;
-        }
-        let nazwa = match pom.get("nazwa") {
-            Some(v) if prawdziwa(v) => tekst_pythona(v),
-            _ => match d.get("opis") {
-                Some(v) if prawdziwa(v) => tekst_pythona(v),
-                _ => "pomocnik".to_owned(),
-            },
-        };
-        let nazwa: String = nazwa.chars().take(60).collect();
-        let narzedzie = match pom.get("narzedzie") {
-            Some(v) if prawdziwa(v) => tekst_pythona(v),
-            _ => String::new(),
-        };
-        let narzedzie: String = narzedzie.chars().take(40).collect();
-        let od = match d.get("od") {
-            Some(v @ Value::Number(_)) | Some(v @ Value::Bool(_)) => v.clone(),
-            _ => Value::Null,
-        };
-        let mut widok = Map::new();
-        widok.insert("nazwa".to_owned(), Value::String(nazwa));
-        widok.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
-        widok.insert("faza".to_owned(), Value::String("narzedzie".to_owned()));
-        widok.insert("narzedzie".to_owned(), Value::String(narzedzie));
-        widok.insert("od".to_owned(), od);
-        widok.insert("koniec".to_owned(), Value::Null);
-        if let Some(model) = pom.get("model").filter(|v| prawdziwa(v)) {
-            let model: String = tekst_pythona(model).chars().take(80).collect();
-            widok.insert("model".to_owned(), Value::String(model));
-            if let Some(poziom) = pom.get("poziom").filter(|v| prawdziwa(v)) {
-                let poziom: String = tekst_pythona(poziom).chars().take(20).collect();
-                widok.insert("poziom".to_owned(), Value::String(poziom));
-            }
-        }
-        out.push(Value::Object(widok));
-    }
-    out.sort_by(|a, b| {
-        let oa = a.get("od").and_then(float_z_value).unwrap_or(0.0);
-        let ob = b.get("od").and_then(float_z_value).unwrap_or(0.0);
-        oa.partial_cmp(&ob).unwrap_or(std::cmp::Ordering::Equal).then_with(|| {
-            a.get("nazwa")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .cmp(b.get("nazwa").and_then(Value::as_str).unwrap_or(""))
-        })
-    });
-    Ok(out)
-}
-
 /// `_plik_klucza(klucz)`.
 pub fn plik_klucza(klucz: &str) -> Result<String, Blad> {
     if !pelny_klucz(klucz) {
@@ -4880,7 +4811,7 @@ mod testy_drugie {
     }
 
     #[test]
-    fn test_w_tle_i_pomocnicy() {
+    fn test_w_tle() {
         let k = Katalog::nowy();
         let w = wpis_testowy(&k);
         let katalog = skrzynka_path(&w).unwrap().join("w-tle");
@@ -4897,17 +4828,6 @@ mod testy_drugie {
         let tlo = w_tle(&w, &BrakZaleznosci).unwrap();
         assert_eq!(tlo.len(), 1);
         assert!(!katalog.join("0.json").exists());
-        zapisz_json(
-            &katalog.join(format!("{pid}.json")),
-            &json!({"pid": pid, "opis": "Neon", "od": 2,
-                    "pomocnik": {"nazwa": "Neon: przegląd", "model": "gemini-4-neon", "poziom": "high", "narzedzie": "agy"}}),
-        );
-        let pom = pomocnicy(&w, &BrakZaleznosci).unwrap();
-        assert_eq!(pom.len(), 1);
-        assert_eq!(pom[0].get("nazwa").and_then(Value::as_str), Some("Neon: przegląd"));
-        assert_eq!(pom[0].get("model").and_then(Value::as_str), Some("gemini-4-neon"));
-        assert_eq!(pom[0].get("poziom").and_then(Value::as_str), Some("high"));
-        assert_eq!(pom[0].get("narzedzie").and_then(Value::as_str), Some("agy"));
     }
 
     #[test]
