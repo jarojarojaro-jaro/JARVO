@@ -943,6 +943,8 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny));
   };
 
+  // wyjście dźwięku wstaje już przy naciśnięciu, a nie dopiero przy kliknięciu, więc pierwsza kwestia nie czeka
+  const wczesnyDzwiek = () => { if (navigator.userActivation && navigator.userActivation.isActive) Glos.odblokuj(); };
   const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setKrok(nastepny); };
   const pisanie = () => { ruszone.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
   const zapisz = async () => {
@@ -999,7 +1001,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = d.cel && !cele.some(([, t]) => t === d.cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
-  return html`<div class=${cx("j-poz", final && "is-final", niski && "is-niski")} data-krok=${krok} ref=${korzen}>
+  return html`<div class=${cx("j-poz", final && "is-final", niski && "is-niski")} data-krok=${krok} ref=${korzen} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
     <header class="j-poz-gora">
       <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
       <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
