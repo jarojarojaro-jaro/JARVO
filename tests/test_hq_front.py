@@ -1,6 +1,8 @@
 """Aplikacja Jarvo, etapy 3a i 3b (docs/HQ.md „Aplikacja”): testy node czystych modułów (tests/js/hq_front.test.cjs),
 jednoznaczne nazwy w pakiecie, teksty PL/EN (te same klucze, użyte klucze istnieją, neutralne szablony z agentem),
 kontrast tokenów obu motywów, klasy j-* mają style, brak innerHTML i składnia sklejonego pakietu."""
+import ast
+import json
 import os
 import re
 import shutil
@@ -20,7 +22,7 @@ NODE = shutil.which("node")
 APLIKACJA = ("02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "11-strumien.js", "12-wzmianki.js",
              "13-markdown.js", "14-czas.js", "15-os.js", "16-akcje.js", "17-aplikacje-pamiec.js", "20-ui.js", "21-ikony.js", "30-pasek.js", "31-watek.js",
              "32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js", "34-pliki.js", "38-start.js", "62-ustawienia.js", "90-app.js", "22-figurka.js",
-             "23-robot.js", "36-glos.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js", "66-aplikacje.js")
+             "23-robot.js", "36-glos.js", "37-budynek.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js", "66-aplikacje.js")
 
 
 def _tekst(nazwa: str) -> str:
@@ -468,3 +470,17 @@ def test_cele_dotyku_na_telefonie_co_najmniej_32px():
             if przycisk.search(s) and telefon.get(s, 0) < 32:
                 zle.append(f"{s}: {wys:g}px, telefon {telefon.get(s)}")
     assert not zle, zle
+
+
+def test_nagrania_jarva_mowia_dokladnie_tekst_z_ekranu():
+    """Każda stała kwestia ma nagranie w obu językach, a skrypt nagrań ma ten sam tekst co SLOWNIK (bez [gry aktorskiej])."""
+    zrodlo = _tekst("37-poznajmy.js")
+    glos = REPO / "hq" / "web" / "glos"
+    skrypt = ast.parse((glos / "narzedzia" / "nagraj_jarvo.py").read_text(encoding="utf-8"))
+    kwestie = next(ast.literal_eval(w.value) for w in skrypt.body if isinstance(w, ast.Assign) and w.targets[0].id == "K")
+    teksty = re.findall(r'"mowa\.(\w+)": ("(?:[^"\\]|\\.)*")', zrodlo)
+    ekran = {j: {k: json.loads(t) for k, t in teksty[i * len(kwestie):(i + 1) * len(kwestie)]} for i, j in enumerate(("pl", "en"))}
+    for i, jezyk in enumerate(("pl", "en")):
+        mowione = {k: re.sub(r"\s+", " ", re.sub(r"\[[^\]]*\]", "", t[i])).strip() for k, t in kwestie.items()}
+        assert mowione == ekran[jezyk]
+        assert {p.stem for p in (glos / jezyk).glob("*.mp3")} == set(kwestie)

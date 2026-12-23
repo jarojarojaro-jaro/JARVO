@@ -636,8 +636,6 @@ def obchod(browser, root, out, wynik, tel):
                     odwroc = ODWROC.get(k['klasa'])
                     if odwroc and k.get('klik') and pg.locator(odwroc).first.is_visible():
                         pg.locator(odwroc).first.click()
-                    if k['klasa'] == 'j-link.j-glos-b' and pg.locator('.j-glos-p').count():
-                        pg.locator('.j-glos-b').click()
                     if pg.locator('.j-uklad.is-zwiniety .j-menu-btn:visible').count() and not tel:
                         pg.locator('.j-menu-btn:visible').first.click()
                     if not stan.startswith('edytor:') and stan not in ('menu', 'model', 'Do', 'licznik', 'pasek') and pg.locator(

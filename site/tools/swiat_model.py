@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cienki styk PIL (Pillow) dla natywnego swiat.rs: odczyt/resize robot-front.png i zapis WebP.
+"""Cienki styk PIL (Pillow) dla natywnego swiat.rs: odczyt robot-czesci.png i zapis WebP.
 
 Protokół: linie JSON na stdin (op: stan/robot/save/koniec); przy save surowe RGBA tuż za linią;
 odpowiedź na stdout: "ok\\n" (przy robot dodatkowo surowe RGBA) albo "blad\\tTyp\\ttekst\\n".
@@ -23,7 +23,7 @@ for linia in iter(i.readline, b""):
         if c["op"] == "koniec":
             break
         if c["op"] == "robot":
-            d = Image.open(c["src"]).convert("RGBA").resize((56, 91), Image.BOX).tobytes()
+            d = Image.open(c["src"]).convert("RGBA").tobytes()
             o.write(b"ok\n" + d)
         elif c["op"] == "save":
             w, h = c["w"], c["h"]

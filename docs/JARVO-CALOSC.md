@@ -286,12 +286,12 @@ Dostawcę zmienia karta „Mózg” w panelu (`mozg.rs`: klucz albo logowanie Ch
 Przed dashboardem **strona logowania** jak strona tytułowa magazynu: winieta „Jarvo” z robotem CRT, dymek, wejście.
 Instalator i `jarvo open` otwierają ją z **kluczem jednorazowym** w adresie (15 min, jedno użycie, tylko
 skrót): klucz wpisuje się sam i użytkownik od razu jest w środku ([HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
-Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: robot Jarvo mówi lokalnym głosem
-(Matcha męski albo damski, „Zmień mój głos”), pyta bez modelu o imię, firmę, strony i konta oraz cele, a po lewej
-rośnie zdanie „Bohater: Kuba.” z podkreślonymi odpowiedziami. Odpowiedzi idą do `USER.md` w skarbcu (pola szablonu
-`onboarding-interview`), na końcu „Brakuje mi tylko mózgu” z kartą na miejscu: konto ChatGPT (kod urządzenia) albo
-klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli tego dostawcy,
-`mozg.rs`). W chwili podłączenia Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera wątek
+Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: pikselowy budynek z jarvo.pl
+od środka, najpierw ciemny. Jarvo pyta bez modelu o imię (staje na szyldzie nad drzwiami), zajęcie, firmę z linkami i to, co
+najważniejsze, a kto chce, dopisuje własną opowieść; odpowiedzi przypina na ścianie. Trafiają do `USER.md` w skarbcu (pola
+szablonu `onboarding-interview`). Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,
+program z subskrypcją albo klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli
+tego dostawcy, `mozg.rs`). Podłączenie zapala cały budynek, Jarvo mówi „O, tak lepiej! Mam mózg, no to do roboty.” i otwiera wątek
 **Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Jarvo czyta, co właściciel o sobie podał
 (`USER.md` i nieobowiązkowa `user/opowieść właściciela` w skarbcu), mówi krótko, jak go rozumie, i zakłada trzy zadania
 dobrane do niego; firma ze stroną dostaje audyt strony, 3 konkurentów i do 10 firm, które mogą kupić ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).

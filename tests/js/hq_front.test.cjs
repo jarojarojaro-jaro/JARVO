@@ -15,12 +15,12 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiePoznania, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
+const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
-const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiePoznania, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
+const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
 const { kolejkaPrzegladu, kluczOznaczenia, otwarteKarty } = M;
 
@@ -879,62 +879,64 @@ test("Poznanie.link: rodzaj linku z wpisu", () => {
   eq(Poznanie.link(""), null);
 });
 
-test("Poznanie.linki: z tekstu, bez powtórek, najwyżej 6", () => {
-  eq(Poznanie.linki("kometapizza.pl, @kometa.pizza\nKometapizza.pl i coś").map((l) => l.wartosc), ["kometapizza.pl", "@kometa.pizza"]);
-  eq(Poznanie.linki(Array.from({ length: 9 }, (_, i) => `s${i}.pl`).join(" ")).length, 6);
-});
-
-test("Poznanie.zdanie: rośnie z odpowiedzi, notki pod podkreśleniami", () => {
-  eq(Poznanie.zdanie({ imie: "" }), []);
-  const tekst = (k) => k.map((x) => x.t).join("");
-  eq(tekst(Poznanie.zdanie({ imie: "Kuba" })), "Cześć, jestem Kuba.");
-  const pelne = Poznanie.zdanie({ imie: "Kuba", firma: "Pizzeria Kometa", zajecie: "pizzeria w Krakowie",
-    linki: [{ rodzaj: "strona", wartosc: "kometapizza.pl" }, { rodzaj: "instagram", wartosc: "@kometa.pizza" }],
-    cele: ["Więcej klientów", "Rolki i filmy", "Nowa strona"] });
-  eq(tekst(pelne), "Cześć, jestem Kuba. Mam firmę Pizzeria Kometa: pizzeria w Krakowie. Znajdziesz mnie tu: kometapizza.pl i "
-    + "@kometa.pizza. Zależy mi na: Więcej klientów, Rolki i filmy i Nowa strona.");
-  eq(pelne.filter((x) => x.notka).map((x) => x.notka), ["imie", "firma", "zajecie", "strona", "instagram", "cel", "cel", "cel"]);
-  eq(tekst(Poznanie.zdanie({ imie: "Ola", zajecie: "fotografia" }, false)), "Hi, I'm Ola. What I do: fotografia.");
+test("Poznanie.linkiPola i linki: pole firmy, opowieść i wcześniej zapisane, bez powtórek, najwyżej 6", () => {
+  const pole = Poznanie.linkiPola("kometapizza.pl, @kometa.pizza\nKometapizza.pl i coś");
+  eq(pole.map((l) => [l.rodzaj, l.wartosc]), [["strona", "kometapizza.pl"], ["instagram", "@kometa.pizza"], ["strona", "Kometapizza.pl"]]);
+  eq(Poznanie.linki(pole, Poznanie.znaki("Jestem też na tiktok.com/@kometa w Krakowie")),
+    [{ rodzaj: "strona", wartosc: "kometapizza.pl" }, { rodzaj: "instagram", wartosc: "@kometa.pizza" }, { rodzaj: "tiktok", wartosc: "@kometa" }]);
+  eq(Poznanie.linki(Poznanie.linkiPola(Array.from({ length: 9 }, (_, i) => `s${i}.pl`).join(" "))).length, 6);
   eq(Poznanie.imie("  Kuba!  "), "Kuba");
-  eq(Poznanie.pole("a\u0000b\n  c", 80), "a b c");
+  eq(Poznanie.imie("Ola\u0000\n Maria"), "Ola Maria");
 });
 
-test("kwestiePoznania: każdy krok ma tekst w obu językach, notki mają klucze", () => {
+test("Poznanie.znaki: z opowieści tylko to, co pewne (linki, konta, miejsca i narzędzia w odmianie)", () => {
+  T.wymus = "pl";
+  const z = (t) => Poznanie.znaki(t).map((x) => `${x.profil ? "profil" : x.rodzaj}:${x.wartosc}`);
+  eq(z("Pizzeria w Krakowie, grafik w Excelu, plakaty w Canvie. Strona: kometapizza.pl, na TikToku @kometa.pizza"),
+    ["miejsce:Kraków", "narzedzie:Excel", "narzedzie:Canva", "strona:kometapizza.pl", "tiktok:@kometa.pizza"]);
+  eq(z("Mieszkam w Nowym Sączu, pracuję z Łodzi i Bielska-Białej, sprzedaję na Allegro"),
+    ["miejsce:Nowy Sącz", "miejsce:Łódź", "miejsce:Bielsko-Biała", "narzedzie:Allegro"]);
+  eq(z("Piszcie do mnie: @ola_gra"), ["profil:@ola_gra"]);                      // bez nazwy serwisu nie zgadujemy
+  eq(z("Kraków, Krakowa, w Krakowie"), ["miejsce:Kraków"]);
+  // zwykłe słowa, sklejone zdania, adresy e-mail i nazwy w adresach to nie są znaki
+  eq(z("I excel at notion, gram allegro i adagio. Tych rzeczy nie lubię, piła leży w szopie."), []);
+  eq(z("Byłem w domu.Potem poszedłem np.do kina, mail: kontakt@kometa.pl"), []);
+  eq(z("Mam sklep na mojkrakow.pl i discordowy kanał"), ["strona:mojkrakow.pl"]);
+  eq(z("https://moja-strona.studio/oferta."), ["strona:moja-strona.studio/oferta"]);
+  eq(z(""), []);
+  T.wymus = "en";
+  eq(z("I live in Warsaw and use Google Sheets"), ["miejsce:Warsaw", "narzedzie:Google Sheets"]);
+  T.wymus = "pl";
+  const dlugi = "Pracuję w Krakowie i w Excelu. ".repeat(650), t0 = Date.now();
+  eq(Poznanie.znaki(dlugi).length, 2);
+  assert.ok(Date.now() - t0 < 250, `20 000 znaków: ${Date.now() - t0} ms`);      // liczone po każdej literze
+});
+
+test("Poznanie.dopisz: początek zdania w nowym akapicie, bez pustych linii na początku", () => {
+  eq(Poznanie.dopisz("", "Na co dzień"), "Na co dzień ");
+  eq(Poznanie.dopisz("Mam psa.\n", "Na co dzień"), "Mam psa.\n\nNa co dzień ");
+});
+
+test("kwestiaPoznania: stała kwestia na każdy krok, tekst w obu językach, bez wstawek (gotowe nagrania)", () => {
+  eq(kwestiaPoznania("witaj", {}), null);
+  eq(["imie", "zajecie", "firma", "cel", "historia", "mozg"].map((k) => kwestiaPoznania(k, {})), ["imie", "zajecie", "firma", "cel", "historia", "mozg"]);
+  eq(kwestiaPoznania("firma", { maFirme: true }), "firma_nazwa");
+  eq([{ zapisane: true }, { model: true }, { model: true, start: true }, { start: true }].map((d) => kwestiaPoznania("mozg", d)), ["mozg_zapisane", "gotowe", "mam_mozg", "mam_mozg"]);
   for (const jezyk of ["pl", "en"]) {
     T.wymus = jezyk;
-    for (const k of ["witaj", "imie", "firma", "linki", "cele", "mozg"]) {
-      for (const [model, zapisane, start] of [[true, false, false], [false, false, false], [false, true, false], [true, true, true]]) {
-        const z = kwestiePoznania(k, { imie: "Kuba", model, zapisane, start }, 9);
-        assert.ok(z.length && z.every((x) => x && !/^poz\./.test(x) && !/\{/.test(x)), `${jezyk} ${k}: ${z}`);
-      }
+    for (const k of POZNANIE_MOWA) {
+      const m = mowaPoznania(k);
+      assert.ok(m.nagranie === k && !/^mowa\./.test(m.tekst) && !/[{}*]/.test(m.tekst), `${jezyk} ${k}: ${m.tekst}`);
     }
-    for (const n of ["imie", "firma", "zajecie", "strona", "instagram", "facebook", "tiktok", "youtube", "linkedin", "mapy", "inne", "cel"])
-      assert.ok(!/^poz\./.test(T(`poz.notka.${n}`)), n);
-    for (const c of ["klienci", "rolki", "strona", "reklamy", "papiery"]) assert.ok(!/^poz\./.test(T(`poz.cel.${c}`)), c);
-  }
-  T.wymus = "pl";
-  eq(kwestiePoznania("witaj", {}, 9)[1].startsWith("Szefuję zespołowi 9 agentów."), true);
-});
-
-test("kwestiePoznania mózg: zapis, brak mózgu, start pierwszej sesji; teksty karty mózgu w obu językach", () => {
-  T.wymus = "pl";
-  eq(kwestiePoznania("mozg", { zapisane: true }, 9), ["Zapisałem. Teraz wiem, dla kogo pracuję.", T("poz.mozg")]);
-  eq(kwestiePoznania("mozg", {}, 9), [T("poz.mozg")]);
-  eq(kwestiePoznania("mozg", { model: true, start: true }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
-  eq(T("poz.rutyny"), "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.");
-  for (const jezyk of ["pl", "en"]) {
-    T.wymus = jezyk;
-    for (const k of ["mam_mozg", "otwieram", "etykieta", "mozg_wybor", "ponow", "chatgpt_zaloguj", "chatgpt_jak", "chatgpt_krok1",
-      "chatgpt_otworz", "chatgpt_krok2", "chatgpt_kopiuj", "chatgpt_skopiowane", "chatgpt_czekam", "chatgpt_laczy", "chatgpt_wygasl",
-      "chatgpt_blad", "klucz_etykieta", "klucz_przyklad", "klucz_podlacz", "klucz_nieznany", "klucz_brak", "klucz_dostawca",
-      "klucz_wybierz", "kupon_cli", "kupon_cli_o", "cli_jak", "cli_dziala"])
-      assert.ok(!/^poz\./.test(T(`poz.${k}`)), `${jezyk} poz.${k}`);
-    assert.ok(!/\{/.test(T("poz.klucz_sprawdzam", { nazwa: "OpenAI" })), jezyk);
-    assert.ok(!/\{/.test(T("poz.cli_podlacz", { nazwa: "agy" }) + T("poz.cli_sprawdzam", { nazwa: "agy" })), jezyk);
     assert.ok(/ jarvo rutyny off\.$/.test(T("poz.rutyny")) && !/[—–]/.test(T("poz.rutyny")), `${jezyk} poz.rutyny`);   // jedno zdanie o rutynach
     for (const k of ["model_sesja", "pierwsza", "pierwsza_zacznij", "pierwsza_nie"]) assert.ok(!/^gotowosc\./.test(T(`gotowosc.${k}`)), `${jezyk} gotowosc.${k}`);
   }
   T.wymus = "pl";
+  // te same klucze w obu językach (pakiet „en” ich nie ma) i żaden użyty w pliku nie zostaje bez tekstu
+  const klucze = (j) => Object.keys(SLOWNIK[j]).filter((k) => /^(poz|mowa|glos)\./.test(k)).sort();
+  eq(klucze("pl"), klucze("en"));
+  const plik = fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8");
+  for (const [, k] of plik.matchAll(/T\("(poz\.[\w.]+)"/g)) assert.ok(SLOWNIK.pl[k] !== undefined, k);
 });
 
 test("Poznanie.dostawca: przedrostki z serwera (mozg.PRZEDROSTKI), od najdłuższego, kształt jak mozg.KLUCZ_RE", () => {
@@ -2874,7 +2876,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.strictEqual(M.mozgLokalnyEta(45), "zostało ok. 45 s");
   assert.strictEqual(M.mozgLokalnyJednoZdanie("Błąd sieci — sprawdź połączenie. Więcej szczegółów."), "Błąd sieci: sprawdź połączenie.");
 
-  // pełne przejście w MozgLokalny i kwestia „Mam mózg. Zaczynam pierwszą sesję.”
+  // pełne przejście w MozgLokalny i kwestia „O, tak lepiej! Mam mózg, no to do roboty.”
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
   let stany = [], refs = [], efekty = [], idx = 0, ridx = 0;
   const gotoweWywolania = [], wyslanePost = [];
@@ -2888,7 +2890,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
     zadanie: (m, u, c) => { wyslanePost.push([m, u, c]); return Promise.resolve({ instalacja: { trwa: true, etap: "silnik", procent: 0 } }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiePoznania };", ctx, { filename: "37-poznajmy.js" });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiaPoznania };", ctx, { filename: "37-poznajmy.js" });
   const planGotowy = {
     mozliwy: true, serwery: [],
     instalacja: {
@@ -2900,7 +2902,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   efekty.forEach((f) => f());
   assert.ok(w.some((x) => x.s.includes("data-lokalny-gotowe")), "po gotowe nie miga formularz pobierania");
   eq(gotoweWywolania, [{ dostawca: "local-ai", nazwa: "MiniCPM5", gotowosc: { model: { dostawca: "local-ai", polaczony: true }, rutyny: true } }]);
-  eq(ctx.P.kwestiePoznania("mozg", { start: true, model: false }, 9), ["Mam mózg. Zaczynam pierwszą sesję."]);
+  eq(ctx.P.kwestiaPoznania("mozg", { start: true, model: false }), "mam_mozg");
 });
 
 test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon) i blokada na innym systemie", () => {
@@ -3055,36 +3057,42 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
 
-test("Glos (36-glos.js): gdy funkcje.glos === false, nie pyta POST /app/glos ani /app/glos/przygotuj", () => {
+test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a przy funkcje.glos === false żadnego POST", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "36-glos.js"), "utf8");
-  const wywolania = [];
-  const ctx = vm.createContext({
-    React: { useSyncExternalStore: (_s, g) => g() },
-    window: {},
-    Pamiec: { wez: () => null, daj: () => {} },
-    sklep: { stan: () => ({ funkcje: { glos: false } }) },
-    api: {
-      glos: (c) => { wywolania.push(["glos", c]); return Promise.resolve(new ArrayBuffer(0)); },
-      glosPrzygotuj: (c) => { wywolania.push(["przygotuj", c]); return Promise.resolve({}); },
-    },
-    isPL: () => true,
-    T: (k) => k,
-    html: (s, ...v) => ({ s: s.join("|"), v }),
-    cx: (...x) => x.filter(Boolean).join(" "),
-    useState: (v) => [true, () => {}],
-    useRef: (v) => ({ current: v }),
-    useEffect: () => {},
-    useIdJarvo: () => "g1",
-    Ikona: () => null,
-    Set, Map, Array, Promise, String, Object, Math, Date,
-  });
-  vm.runInContext(zrodlo + "\n;globalThis.GL = { Glos, ZmienGlos };", ctx, { filename: "36-glos.js" });
-  ctx.GL.Glos.przygotuj(["Cześć."]);
-  ASYNC.push(ctx.GL.Glos.powiedz(["Cześć.", "Jestem Jarvo."]).then(() => {
-    eq(wywolania, []);
-    const widok = JSON.stringify(ctx.GL.ZmienGlos({ probka: "Próba." }));
-    assert.ok(widok.includes("glos.brak"), "ZmienGlos pokazuje komunikat o braku lokalnego lektora");
-  }));
+  const uruchom = (nagrania, lektor) => {
+    const w = [], bufor = () => Promise.resolve(new ArrayBuffer(0));
+    const ctx = vm.createContext({
+      React: { useSyncExternalStore: (_s, g) => g() }, navigator: { userActivation: { hasBeenActive: false } },
+      window: { OfflineAudioContext: class { decodeAudioData() { return Promise.resolve({ sampleRate: 24000, getChannelData: () => [0, 0, 1] }); } } }, Pamiec: { wez: () => null, daj: () => {} },
+      sklep: { stan: () => ({ funkcje: { glos: lektor } }) }, Zasoby: { adres: (p) => `/z/${p}` },
+      fetch: (u) => { w.push(["nagranie", u]); return Promise.resolve({ ok: true, arrayBuffer: bufor }); },
+      api: { glos: (c) => { w.push(["glos", c.tekst]); return bufor(); }, glosPrzygotuj: (c) => { w.push(["przygotuj", c.teksty]); return Promise.resolve({}); } },
+      isPL: () => true, T: (k) => k, Set, Map, Array, Promise, String, Object, Math, Date, Error, setTimeout,
+    });
+    vm.runInContext(zrodlo.replace('"@@NAGRANIA@@"', JSON.stringify(nagrania)) + "\n;globalThis.GL = Glos;", ctx, { filename: "36-glos.js" });
+    return [ctx.GL, w];
+  };
+  const imie = { nagranie: "imie", tekst: "Cześć." }, cel = { nagranie: "cel", tekst: "Co najważniejsze?" };
+  const mapa = { pl: { imie: "glos-pl-imie-0123456789ab.mp3" }, en: { cel: "glos-en-cel-0123456789ab.mp3" } };
+  ASYNC.push((async () => {
+    const [bez, wBez] = uruchom({}, false);
+    const chwila = () => new Promise((r) => setTimeout(r, 5));
+    bez.przygotuj([imie, cel]);
+    bez.powiedz(imie);
+    await chwila();
+    eq(wBez, []);
+    const [g, w] = uruchom(mapa, true);
+    g.przygotuj([imie, cel]);
+    g.powiedz(imie);
+    g.powiedz(cel);                                                   // nagranie jest tylko po angielsku
+    await chwila();
+    eq(w, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"], ["przygotuj", ["Co najważniejsze?"]], ["glos", "Co najważniejsze?"]]);
+    const [n, wN] = uruchom(mapa, false);                                   // instalacja bez lektora: nagranie i tak gra
+    n.powiedz(imie);
+    n.powiedz(imie);
+    await chwila();
+    eq(wN, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"]]);
+  })());
 });
 
 test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przycisk Sprawdź i dodaj wyłączony do wpisania adresu", () => {

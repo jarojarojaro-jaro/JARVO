@@ -393,11 +393,11 @@
     const bodyFor = (side) => side === "hip" ? spr.body : spr.bare;
     blit(bodyFor(l), x, bodyY, false, 0, 28); blit(bodyFor(r), x, bodyY, false, 28, 56);
     const sway = (now / 170 | 0) % 2, up = Math.min(0, -sway);
-    if (l === "up") { blit(spr.up, x - 20, bodyY - 46 + up, true); hands.l = [x - 4, bodyY - 24]; }
-    if (r === "up") { blit(spr.up, x + 32, bodyY - 46 - up - 1, false); hands.r = [x + 58, bodyY - 24]; }
-    if (r === "out") { blit(spr.out, x + 32, bodyY - 25, false); hands.r = [x + 66, bodyY - 1]; }
+    if (l === "up") { blit(spr.up, x - 20, bodyY - 46 + up, true); hands.l = [x - 3, bodyY - 10]; }
+    if (r === "up") { blit(spr.up, x + 32, bodyY - 46 - up - 1, false); hands.r = [x + 58, bodyY - 10]; }
+    if (r === "out") { blit(spr.out, x + 32, bodyY - 25, false); hands.r = [x + 62, bodyY + 3]; }
     if (l !== "up") hands.l = hands.r;
-    if (r === "hip") hands.r = [x + 50, bodyY + 20];
+    if (r === "hip") hands.r = [x + 41, bodyY + 21];
     blit(spr.head, x, headY);
     eyes(x, headY, now);
   }

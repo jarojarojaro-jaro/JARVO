@@ -251,7 +251,13 @@ przekrojami modeli z klocków, bez użycia znaków towarowych ani zasobów produ
 
 | Projekt | Rola | Licencja |
 |---|---|---|
-| DM Sans, JetBrains Mono | kroje landingu, dołączone w `site/assets/fonts/` (serwowane lokalnie) | OFL-1.1 |
+| DM Sans, JetBrains Mono | kroje landingu, dołączone w `site/assets/fonts/`, w panelu `hq/web/fonts/` (pierwsze spotkanie); serwowane lokalnie | OFL-1.1 |
+
+### Głos Jarva (`hq/web/glos/`)
+
+| Projekt | Rola | Licencja |
+|---|---|---|
+| [ElevenLabs](https://elevenlabs.io) (Voice Design, plan Starter) | nagrania stałych kwestii pierwszego spotkania po polsku i angielsku: własny głos zaprojektowany dla Jarva, obróbka własna (`narzedzia/robot.py`); Jarvo nie łączy się z tą usługą | prawo do użytku komercyjnego z płatnego planu; szczegóły w `hq/web/glos/LICENCJE.md` |
 
 ## 5. Obowiązki licencyjne w skrócie
 
