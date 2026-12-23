@@ -12,6 +12,8 @@ function podagenciRozmowcy(s, klucz) {
   const w = z && (!a || z.at >= a.at) ? z : a;
   return w && w.lista.length ? w.lista : BEZ_PODAGENTOW;
 }
+// pasek ma tylko prace, które trwają albo czekają na swoją godzinę; skończona znika od razu, jej ślad jest na Osi floty
+const trwajacePrace = (l) => l.filter((p) => p.stan === "pracuje" || p.stan === "czeka");
 const pracujacychPodagentow = (l) => l.filter((p) => p.stan === "pracuje").length;
 
 if (typeof Strumien !== "undefined") {
@@ -20,7 +22,7 @@ if (typeof Strumien !== "undefined") {
 }
 
 function PasekPodagentow({ klucz, watek }) {
-  const lista = useSklep((s) => podagenciRozmowcy(s, klucz));
+  const lista = trwajacePrace(useSklep((s) => podagenciRozmowcy(s, klucz)));
   return lista.length ? html`<${Leniwy} pakiet="podagenci" nazwa="PasekPodagentowOmp" klucz=${klucz} watek=${watek} lista=${lista}/>` : null;
 }
 
