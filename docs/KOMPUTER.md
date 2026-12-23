@@ -524,7 +524,7 @@ zadania. Agent biznesowy ma ekran (`computer_use`, `komputer`) tylko w `cli`: na
 pracownika z własnym kluczem i kartą) i w `hermes -p <profil> chat`; w rozmowie pracę na ekranie zleca sobie kartą
 (toolset `kanban`). Karta agenta biznesowego i karta albo rozmowa Jarva to zawsze różne zadania przy ekranie. Agent ma
 te same twarde zasady, dziennik, pauzę i zgody z karty, ten sam zestaw stałych zgód co Jarvo (bez okna na
-wierzch), bez `code_execution`, w rutynie (cron) bez ekranu; pod YOLO ekran i telefon są zablokowane w każdym profilu
+wierzch), bez `code_execution`, w swojej rutynie z repo (cron) bez ekranu; pod YOLO ekran i telefon są zablokowane w każdym profilu
 (wtyczka `jarvo-zgody`).
 Czego okna zadań nie dają: profil przeglądarki jest wspólny (te same zalogowane konta, ciasteczka i historia), a w
 kontenerze agent biznesowy **może zobaczyć** karty Jarva na wspólnym pulpicie i odwrotnie. Podział wiedzy agenta

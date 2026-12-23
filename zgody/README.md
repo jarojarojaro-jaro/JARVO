@@ -52,6 +52,11 @@ Zawsze, w każdym trybie:
   ([strażnik pracowników kart](#strażnik-pracowników-kart));
 - decyzja przypisana właścicielowi bez jego cytatu i czasu (tekst narzędzi kanbana, zapis w misjach i skarbcu) =
   blokada z radą ([decyzja właściciela tylko z cytatem](#decyzja-właściciela-tylko-z-cytatem));
+- `pulpit` w sesji, w której model nie dostał terminala: tylko `zobacz`, `okna` i `czekaj`, reszta = blokada, bo makro,
+  konsola albo menedżer plików uruchamia polecenia systemu tak samo jak terminal;
+- rutyna założona w rozmowie (`cronjob_manage`, [plugin/przypomnienia.py](plugin/przypomnienia.py)) dostaje narzędzia tej
+  rozmowy, cel `local`, nadrobienie spóźnionego startu i `origin` z sesją, do której panel wpisze wynik; gdy polecenie
+  mówi o narzędziu, którego rutyna nie dostanie, wynik wywołania ma od razu `uwaga` z tym, czego brakuje;
 - telefon (serwer MCP `phone` z PHONEUSE po `jarvo telefon on`, [docs/MOBILE.md](../docs/MOBILE.md)):
   `mcp__phone__act` i `mcp__phone__batch` z `confirm: true` (na wierzchu, w `args` albo w kroku `batch`) omijają
   bramkę `needs_confirm` telefonu, więc z człowiekiem to prośba z treścią akcji (zgoda = „tak” dla tej jednej akcji;

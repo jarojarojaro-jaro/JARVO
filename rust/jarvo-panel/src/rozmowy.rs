@@ -431,6 +431,10 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         Err(nie_obslugiwane())
     }
 
+    fn db_watek_sesji(&mut self, _agent: &str, _sesja: &str) -> Result<Option<String>, BladZ> {
+        Err(nie_obslugiwane())
+    }
+
     fn db_dodaj_raport(&mut self, _wid: &str, _raport: hq_rozmowcy::RaportDoDodania) -> Result<Value, BladZ> {
         Err(nie_obslugiwane())
     }

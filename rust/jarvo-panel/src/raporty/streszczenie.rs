@@ -11,6 +11,8 @@ use serde_json::{Map, Value};
 
 pub(super) const WERSJA: i64 = 2;
 
+/// Zapis Hermesa, gdy model skończył turę bez tekstu.
+const BEZ_ODPOWIEDZI: &str = "(No response generated)";
 const PUNKTY_MAKS: usize = 3;
 const SEDNO_MAKS: usize = 160;
 const WARTOSC_MAKS: usize = 48;
@@ -160,6 +162,13 @@ fn obiekt_raportu(nazwa: &str, tekst: &str, blad: bool) -> Value {
     Value::Object(mapa)
 }
 
+/// Cichy wynik jednorazowego przypomnienia: właściciel prosił o sprawdzenie, więc słyszy też, że nic nie przyszło.
+pub(super) fn nic_nowego(tresc: &str, nazwa: &str) -> Option<Value> {
+    tresc
+        .contains("## Response\n")
+        .then(|| obiekt_raportu(nazwa, "Sprawdziłem: nic nowego.", false))
+}
+
 pub(super) fn raport(tresc: &str) -> Option<Value> {
     let nazwa = match NAGLOWEK.captures(tresc) {
         Some(m) => {
@@ -173,6 +182,9 @@ pub(super) fn raport(tresc: &str) -> Option<Value> {
             .rfind("## Response\n")
             .map_or(tresc.len(), |i| i + "## Response\n".len());
         let tekst = py_strip(&tresc[po..]);
+        if tekst == BEZ_ODPOWIEDZI {
+            return Some(obiekt_raportu(&nazwa, tekst, true));
+        }
         if cisza(tekst) {
             return None;
         }

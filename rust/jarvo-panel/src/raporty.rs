@@ -6,6 +6,7 @@
 mod streszczenie;
 
 use crate::pliki::{MSG_MISSING, blad_pola, parametry_zapytania};
+use crate::przypomnienia::{self, Zadanie};
 use crate::zbieracz::TEKST_MAKS;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -450,6 +451,12 @@ impl Archiwum {
                 db.execute(&format!("ALTER TABLE raporty ADD COLUMN {kolumna} TEXT"), [])?;
             }
         }
+        if !kolumny.contains("sesja") {
+            db.execute_batch(
+                "ALTER TABLE raporty ADD COLUMN sesja TEXT;
+                 ALTER TABLE raporty ADD COLUMN jednorazowa INTEGER NOT NULL DEFAULT 0;",
+            )?;
+        }
         Ok(db)
     }
 
@@ -613,25 +620,24 @@ impl Archiwum {
     }
 
     // ------------------------------------------------------------------------------------------- zbieranie
-    fn katalogi_zadan(&self) -> Vec<(String, PathBuf)> {
-        let mut out = Vec::new();
+    /// Katalogi profili z rutynami: (nazwa, ścieżka).
+    fn profile_rutyn(&self) -> Vec<(String, PathBuf)> {
         let profiles = self.dane.join("profiles");
         let Ok(wejscie) = std::fs::read_dir(&profiles) else {
-            return out;
+            return Vec::new();
         };
-        let mut profile_dirs: Vec<PathBuf> = wejscie
+        let mut profile_dirs: Vec<(String, PathBuf)> = wejscie
             .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| {
-                let nazwa = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                !nazwa.starts_with('.') && p.join("cron").join("output").is_dir()
-            })
+            .filter_map(|e| Some((e.file_name().to_str()?.to_owned(), e.path())))
+            .filter(|(nazwa, p)| !nazwa.starts_with('.') && p.join("cron").join("output").is_dir())
             .collect();
         profile_dirs.sort();
-        for wyjscie in profile_dirs {
-            let Some(profil) = wyjscie.file_name().and_then(|n| n.to_str()).map(str::to_owned) else {
-                continue;
-            };
+        profile_dirs
+    }
+
+    fn katalogi_zadan(profile: &[(String, PathBuf)]) -> Vec<(String, PathBuf)> {
+        let mut out = Vec::new();
+        for (profil, wyjscie) in profile {
             let output = wyjscie.join("cron").join("output");
             let Ok(wejscie) = std::fs::read_dir(&output) else {
                 continue;
@@ -674,7 +680,12 @@ impl Archiwum {
         }
         let Wnetrze { db, katalogi, .. } = &mut *guard;
         let polaczenie = db.as_ref().expect("baza otwarta");
-        for (profil, kat) in self.katalogi_zadan() {
+        let profile = self.profile_rutyn();
+        let zadania: HashMap<String, HashMap<String, Zadanie>> = profile
+            .iter()
+            .map(|(profil, kat)| (profil.clone(), przypomnienia::zadania(kat)))
+            .collect();
+        for (profil, kat) in Self::katalogi_zadan(&profile) {
             let Ok(meta) = std::fs::metadata(&kat) else {
                 continue;
             };
@@ -730,7 +741,12 @@ impl Archiwum {
                     komplet = false;
                     continue;
                 }
-                let r = streszczenie::raport(&tresc);
+                let zadanie = zadania.get(&profil).and_then(|z| z.get(&nazwa_kat));
+                let r = streszczenie::raport(&tresc).or_else(|| {
+                    zadanie
+                        .filter(|z| z.jednorazowe)
+                        .and_then(|z| streszczenie::nic_nowego(&tresc, &z.nazwa))
+                });
                 polaczenie.execute(
                     "INSERT OR IGNORE INTO widziane (id) VALUES (?)",
                     rusqlite::params![rid.as_str()],
@@ -741,49 +757,82 @@ impl Archiwum {
                 let nazwa_oryg = r.get("nazwa").and_then(Value::as_str).unwrap_or("");
                 let tekst_oryg = r.get("tekst").and_then(Value::as_str).unwrap_or("");
                 let blad = r.get("blad").is_some_and(json::prawdziwa);
-                let utajnij: &dyn Fn(&str) -> String = &*self.utajnij;
-                let tekst: String = utajnij(tekst_oryg).chars().take(TEKST_MAKS).collect();
-                let nazwa = if nazwa_oryg.is_empty() {
-                    nazwa_kat.clone()
-                } else {
-                    nazwa_oryg.to_owned()
-                };
-                let zapis = streszczenie::zapis(&tekst, blad);
-                let blad_i = if blad { 1i64 } else { 0i64 };
-                polaczenie.execute(
-                    "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie) \
-                     VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    rusqlite::params![
-                        rid.as_str(),
-                        profil.as_str(),
-                        nazwa_kat.as_str(),
-                        nazwa.as_str(),
-                        ts,
-                        tekst.as_str(),
-                        blad_i,
-                        zapis.as_str(),
-                    ],
-                )?;
-                polaczenie.execute(
-                    "INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)",
-                    rusqlite::params![rid.as_str()],
-                )?;
-                let mut wpis = Map::new();
-                wpis.insert("id".to_owned(), Value::String(rid.clone()));
-                wpis.insert("profil".to_owned(), Value::String(profil.clone()));
-                wpis.insert("rodzaj".to_owned(), Value::String(nazwa_kat.clone()));
-                wpis.insert("nazwa".to_owned(), Value::String(nazwa));
-                wpis.insert("ts".to_owned(), Value::from(ts));
-                wpis.insert("tekst".to_owned(), Value::String(tekst));
-                wpis.insert("blad".to_owned(), Value::Bool(blad));
-                wpis.insert("streszczenie".to_owned(), Value::String(zapis));
-                nowe.push(Value::Object(wpis));
+                let nazwa = if nazwa_oryg.is_empty() { &nazwa_kat } else { nazwa_oryg };
+                nowe.push(self.wpisz(polaczenie, rid, nazwa, ts, tekst_oryg, blad, zadanie)?);
             }
             if komplet {
                 katalogi.insert(kat, znak);
             }
         }
+        let teraz = self.zegar();
+        for (profil, kat) in &profile {
+            // zajęta baza wykonań nie zatrzymuje raportów: następna runda sprawdzi jeszcze raz
+            for p in przypomnienia::przepadle(kat, &zadania[profil], teraz).unwrap_or_default() {
+                let rid = format!("{profil}/{}/{}", p.zadanie, p.klucz);
+                let nowy = polaczenie.execute(
+                    "INSERT OR IGNORE INTO widziane (id) VALUES (?)",
+                    rusqlite::params![rid.as_str()],
+                )?;
+                if nowy > 0 {
+                    let zadanie = zadania[profil].get(&p.zadanie);
+                    nowe.push(self.wpisz(polaczenie, &rid, &p.nazwa, teraz, &p.powod, true, zadanie)?);
+                }
+            }
+        }
         Ok(nowe)
+    }
+
+    /// Nowy raport (`rid` = profil/zadanie/zapis) w archiwum i w kolejce do rozmowy.
+    #[allow(clippy::too_many_arguments)]
+    fn wpisz(
+        &self,
+        db: &Connection,
+        rid: &str,
+        nazwa: &str,
+        ts: f64,
+        tekst: &str,
+        blad: bool,
+        zadanie: Option<&Zadanie>,
+    ) -> Result<Value, BladArchiwum> {
+        let mut czesci = rid.splitn(3, '/');
+        let (profil, rodzaj) = (czesci.next().unwrap_or(""), czesci.next().unwrap_or(""));
+        let utajnij: &dyn Fn(&str) -> String = &*self.utajnij;
+        let tekst: String = utajnij(tekst).chars().take(TEKST_MAKS).collect();
+        let zapis = streszczenie::zapis(&tekst, blad);
+        db.execute(
+            "INSERT OR IGNORE INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, blad, streszczenie, sesja, jednorazowa) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rusqlite::params![
+                rid,
+                profil,
+                rodzaj,
+                nazwa,
+                ts,
+                tekst.as_str(),
+                blad,
+                zapis.as_str(),
+                zadanie.and_then(|z| z.sesja.as_deref()),
+                zadanie.is_some_and(|z| z.jednorazowe),
+            ],
+        )?;
+        db.execute(
+            "INSERT OR IGNORE INTO do_rozmow (id) VALUES (?)",
+            rusqlite::params![rid],
+        )?;
+        Ok(serde_json::json!({
+            "id": rid, "profil": profil, "rodzaj": rodzaj, "nazwa": nazwa, "ts": ts,
+            "tekst": tekst, "blad": blad, "streszczenie": zapis,
+        }))
+    }
+
+    /// Raporty od podanej chwili w kształcie dla wątków rozmów (po starcie panelu; wpisane już wracają bez zmian).
+    pub(crate) fn dla_rozmow_od(&self, od: f64) -> Result<Vec<Value>, BladArchiwum> {
+        let mut wewn = self.blokada();
+        if wewn.db.is_none() && !self.plik.exists() {
+            return Ok(Vec::new());
+        }
+        let db = self.baza(&mut wewn.db)?;
+        raporty_dla_rozmow(db, "WHERE r.ts >= ?", &[SqlValue::Real(od)])
     }
 
     /// Wątek tła silnika: zbiera co RUNDA_S; zwraca {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
@@ -803,7 +852,7 @@ impl Archiwum {
             let oczekujace = {
                 let mut wewn = self.blokada();
                 let db = self.baza(&mut wewn.db)?;
-                pobierz_do_rozmow(db)?
+                raporty_dla_rozmow(db, "JOIN do_rozmow d ON d.id = r.id", &[])?
             };
             if !oczekujace.is_empty() && po_nowych(&oczekujace) {
                 let mut wewn = self.blokada();
@@ -1164,12 +1213,12 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     Value::Object(m)
 }
 
-fn pobierz_do_rozmow(db: &Connection) -> Result<Vec<Value>, BladArchiwum> {
-    let mut stmt = db.prepare(
-        "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad \
-         FROM do_rozmow d JOIN raporty r ON r.id=d.id ORDER BY r.ts",
-    )?;
-    let wiersze = stmt.query_map([], |r| {
+fn raporty_dla_rozmow(db: &Connection, wybor: &str, arg: &[SqlValue]) -> Result<Vec<Value>, BladArchiwum> {
+    let mut stmt = db.prepare(&format!(
+        "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.blad, r.sesja, r.jednorazowa \
+         FROM raporty r {wybor} ORDER BY r.ts"
+    ))?;
+    let wiersze = stmt.query_map(rusqlite::params_from_iter(arg.iter()), |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
@@ -1178,11 +1227,13 @@ fn pobierz_do_rozmow(db: &Connection) -> Result<Vec<Value>, BladArchiwum> {
             r.get::<_, f64>(4)?,
             r.get::<_, String>(5)?,
             r.get::<_, i64>(6)?,
+            r.get::<_, Option<String>>(7)?,
+            r.get::<_, bool>(8)?,
         ))
     })?;
     let mut out = Vec::new();
     for w in wiersze {
-        let (id, profil, rodzaj, nazwa, ts, tekst, blad) = w?;
+        let (id, profil, rodzaj, nazwa, ts, tekst, blad, sesja, jednorazowa) = w?;
         let mut m = Map::new();
         m.insert("id".to_owned(), Value::String(id));
         m.insert("profil".to_owned(), Value::String(profil));
@@ -1191,6 +1242,8 @@ fn pobierz_do_rozmow(db: &Connection) -> Result<Vec<Value>, BladArchiwum> {
         m.insert("ts".to_owned(), Value::from(ts));
         m.insert("tekst".to_owned(), Value::String(tekst));
         m.insert("blad".to_owned(), Value::from(blad));
+        m.insert("sesja".to_owned(), sesja.map_or(Value::Null, Value::String));
+        m.insert("jednorazowa".to_owned(), Value::Bool(jednorazowa));
         out.push(Value::Object(m));
     }
     Ok(out)
@@ -1672,11 +1725,10 @@ async fn raporty_oznacz(State(stan): State<Stan>, request: Request) -> Response 
 pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) -> axum::Router {
     let archiwum = archiwum(&home);
     if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
-        if let Ok(lista) = archiwum.lista(None, None, Some(archiwum.zegar() - RAPORTY_WSTECZ_S), 100)
-            && let Some(raporty) = lista.get("raporty").and_then(Value::as_array)
+        if let Ok(raporty) = archiwum.dla_rozmow_od(archiwum.zegar() - RAPORTY_WSTECZ_S)
             && !raporty.is_empty()
         {
-            let _ = rej.wstrzyknij_raporty(raporty);
+            let _ = rej.wstrzyknij_raporty(&raporty);
         }
         let archiwum_obs = archiwum.clone();
         let hub_obs = hub.clone();
@@ -1688,4 +1740,88 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejes
         .route("/raporty/przeczytane", post(raporty_przeczytane))
         .route("/raporty/przeglad", get(raporty_przeglad).post(raporty_oznacz))
         .with_state(Stan { archiwum, hub })
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::przypomnienia::proby::{przypomnienie, wykonanie, zapisz_zadania};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    fn raporty_dla_panelu(a: &Archiwum) -> Vec<(String, String, bool, String)> {
+        let mut wpisane = Vec::new();
+        a.runda(Some(&mut |lista: &[Value]| {
+            for r in lista {
+                wpisane.push((
+                    tekst_z(r, "rodzaj").to_owned(),
+                    tekst_z(r, "tekst").to_owned(),
+                    prawda_z(r, "blad"),
+                    tekst_z(r, "sesja").to_owned(),
+                ));
+            }
+            true
+        }))
+        .unwrap();
+        wpisane.sort();
+        wpisane
+    }
+
+    #[test]
+    fn przypomnienie_zawsze_konczy_sie_wiadomoscia_w_swojej_rozmowie() {
+        let kat = tempfile::tempdir().unwrap();
+        let profil = kat.path().join("profiles/jarvo");
+        let teraz = czas_teraz().floor();
+        let mut patrol = przypomnienie("patrol", teraz, true, "s-patrol");
+        patrol["schedule"]["kind"] = Value::from("interval");
+        zapisz_zadania(
+            &profil,
+            &[
+                przypomnienie("wynik", teraz, false, "s-1"),
+                przypomnienie("cisza", teraz, false, "s-2"),
+                przypomnienie("padlo", teraz, false, "s-3"),
+                przypomnienie("milczy", teraz, false, "s-4"),
+                patrol,
+            ],
+        );
+        for (id, tresc) in [
+            ("wynik", "Andre odpisał."),
+            ("cisza", "[SILENT]"),
+            ("patrol", "[SILENT]"),
+            ("milczy", "(No response generated)"),
+        ] {
+            let wyjscie = profil.join("cron/output").join(id);
+            std::fs::create_dir_all(&wyjscie).unwrap();
+            std::fs::write(
+                wyjscie.join("2026-12-23_20-00-00.md"),
+                format!("# Cron Job: {id}\n\n## Prompt\n\nx\n\n## Response\n\n{tresc}\n"),
+            )
+            .unwrap();
+        }
+        wykonanie(&profil, "e3", "padlo", "failed", teraz, Some(teraz + 10.0));
+        let zegar = Arc::new(AtomicU64::new(teraz as u64 + 60));
+        let czytany = zegar.clone();
+        let a = Archiwum::z_parametrami(
+            kat.path().to_path_buf(),
+            kat.path().join("raporty.db"),
+            str::to_owned,
+            move || czytany.load(Ordering::Relaxed) as f64,
+        );
+        let w =
+            |id: &str, tekst: &str, blad: bool, sesja: &str| (id.to_owned(), tekst.to_owned(), blad, sesja.to_owned());
+        assert_eq!(
+            raporty_dla_panelu(&a),
+            [
+                w("cisza", "Sprawdziłem: nic nowego.", false, "s-2"),
+                w("milczy", "(No response generated)", true, "s-4"),
+                w("wynik", "Andre odpisał.", false, "s-1"),
+            ]
+        );
+        zegar.fetch_add(600, Ordering::Relaxed);
+        assert_eq!(
+            raporty_dla_panelu(&a),
+            [w("padlo", "praca przerwała się w trakcie", true, "s-3")]
+        );
+        zegar.fetch_add(600, Ordering::Relaxed);
+        assert!(raporty_dla_panelu(&a).is_empty(), "jedno zdanie, bez powtórek");
+    }
 }

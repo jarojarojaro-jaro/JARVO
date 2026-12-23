@@ -1961,6 +1961,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
     `rodzic` z `task_links`, a bez niego przebieg, w którego sesji karta powstała; wynik z `task_runs.summary`
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
   - rutyny (`raporty.db`, `r:<id>`): raport = wpis `gotowe` albo `blad`, start = koniec = czas raportu, kanał `cron`;
+    rutyna, która trwa dłużej niż 5 minut, jest na osi od razu jako `w_toku` (`w:<wykonanie>` z `cron/executions.db`
+    profilu), a raport zamyka ten sam wpis; bez raportu zamyka go stan wykonania (`gotowe`, `przerwane`, `blad`);
   - sesje omp (`o:<klucz>:<plik>`): `zrobione/` i `bledy/` skrzynki bez wiadomości panelu (te są przebiegami),
     czas → start, start tury z id tury + `sekundy` → koniec, `odpowiedz` → wynik; stare wpisy bez `zrodlo` (Telegram) → JARO, `operator` i
     `reczne` → Operator (terminal), skrypty (czuwanie, zwiad, turbo, vast) → rutyna; tura w toku z `stan.json`
@@ -2043,6 +2045,8 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   30 s czyta nowe zapisy `<dane>/profiles/<profil>/cron/output/<zadanie>/*.md` (Hermes trzyma 50 na zadanie) i przepisuje
   raporty do `<jarvo>/state/raporty.db`. Raport = odpowiedź po `## Response`, wyjście skryptu `no_agent` albo błąd;
   cisza (`[SILENT]`, `**Status:** silent`, `wakeAgent=false`) nie jest raportem. Treść przez `utajnij`.
+  Jednorazowe przypomnienie zawsze daje raport (`przypomnienia.rs`): cisza to „Sprawdziłem: nic nowego.”, a brak startu
+  3 minuty po terminie i praca przerwana bez zapisu to jedno zdanie o błędzie (raz, tylko dla terminów z ostatniej doby).
 - **Streszczenie** (`raporty.streszczenie`, kolumna `streszczenie` z wersją; liczone przy zapisie i leniwie dla
   starszych wierszy): `sedno`, `punkty` (≤ 5 `{etykieta, wartosc}`), `stan` (`decyzja`: raport czeka na odpowiedź,
   `problem`: błąd rutyny, `ok`, `info`), `decyzje` i `pytania` (sekcje „Czeka na Ciebie”, „Decyzje dla …”, „Do
@@ -2064,8 +2068,8 @@ prowadzą); Historia bez dnia otwiera ostatni dzień z raportami (tego rodzaju p
   (albo w tle po starcie razem z osią floty). Ostatnie odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) są
   w pamięci karty: ponowne wejście i powrót do dnia rysują się od razu, świeże dane podmieniają je w tle; raport to
   `React.memo`, nazwy dni i formaty dat z pamięci.
-- **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do wątku rozmówcy
-  (`rozmowcy.raporty`, niżej); oś (`hq_scalanie.rs`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
+- **Raport w rozmowie**: raport rutyny (cel `local`, zapis w `cron/output/`) silnik wpisuje do rozmowy, w której rutyna
+  powstała (`origin.chat_id` zadania to sesja tej rozmowy), a gdy jej nie ma, do wątku rozmówcy (`rozmowcy.raporty`, niżej); oś (`hq_scalanie.rs`, rodzaj `rutyna`) pokazuje go jako wiadomość agenta ze znacznikiem
   „↻ <rutyna>”, a podgląd w lewej kolumnie jako „<agent> · <rutyna>: …”.
   Patrol floty (`rozmowcy.TYLKO_DECYZJE`) zostaje w Aktualizacjach,
   a do rozmowy z Jarvem idzie tylko jego linia „Do decyzji: …”; bez niej raport patrolu do rozmowy nie trafia.

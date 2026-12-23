@@ -43,6 +43,7 @@ mod podglad_zywo;
 #[cfg(test)]
 mod porownanie;
 mod przebiegi;
+mod przypomnienia;
 mod raporty;
 mod redakcja;
 mod rejestr;
