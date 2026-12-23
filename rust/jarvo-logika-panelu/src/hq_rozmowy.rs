@@ -30,7 +30,7 @@ use jarvo_fundament::json::{
     dumps as json_dumps, parsuj, prawdziwa as value_prawdziwa, tekst_pythona, typ_pythona as typ_json,
 };
 use jarvo_fundament::system;
-use jarvo_fundament::{sen_z_przerwaniem, sqlite};
+use jarvo_fundament::{proba, sen_z_przerwaniem, sqlite};
 
 use crate::hq_pamiec::{PamiecBajtow, rozmiar};
 use crate::hq_scalanie::{Wiersz, WpisyOsi};
@@ -1557,7 +1557,7 @@ impl<B: Baza> Rozmowy<B> {
         self.watek_baza(baza, wid)
     }
 
-    /// `utworz_watek`: nowy wątek w transakcji; zwraca jego słownik.
+    /// `utworz_watek`: nowy wątek w transakcji; zwraca jego słownik. `proba`: rozmowa próbna (`fundament::proba`).
     pub fn utworz_watek<O: Otoczenie<Baza = B, Blad = B::Blad>>(
         &self,
         k: &mut Kontekst<'_, O>,
@@ -1568,12 +1568,13 @@ impl<B: Baza> Rozmowy<B> {
         tytul_zrodlo: Option<&str>,
         at: Option<f64>,
         czat: bool,
+        proba: bool,
     ) -> Result<Map<String, Value>, O::Blad> {
         let teraz = match at {
             Some(a) => a,
             None => k.ot.zegar()?,
         };
-        let wid = k.ot.nowe_id("w", teraz)?;
+        let wid = k.ot.nowe_id(if proba { proba::PREFIKS } else { "w" }, teraz)?;
         let tytul: String = tytul.chars().take(TYTUL_MAX as usize).collect();
         let zrodlo = match tytul_zrodlo {
             Some(z) if !z.is_empty() => z.to_owned(),
@@ -1779,6 +1780,12 @@ impl<B: Baza> Rozmowy<B> {
                 sesje.push(wiersz_z_wyniku("sesje", &wynik, i));
             }
             if trwale {
+                if proba::watek(&wid_own) {
+                    self.conn.wykonaj(
+                        "DELETE FROM sesje WHERE watek_id = ?",
+                        &[Wartosc::Text(wid_own.clone())],
+                    )?;
+                }
                 self.conn
                     .wykonaj("DELETE FROM watki WHERE id = ?", &[Wartosc::Text(wid_own.clone())])?;
                 let klucz = format!("{MODEL_PREFIX}{wid_own}:");
@@ -3517,7 +3524,7 @@ impl<B: Baza> Rozmowy<B> {
             "SELECT p.id, p.agent, p.stan, p.watek_id, w.tytul, \
              COALESCE(p.zakonczony_at, p.ostatnie_zdarzenie_at, p.utworzony_at) AS at FROM przebiegi p \
              JOIN watki w ON w.id = p.watek_id \
-             WHERE w.usuniety_at IS NULL AND w.archiwum = 0 AND w.rodzaj != 'test' AND p.rola = 'rozmowa' AND (\
+             WHERE w.usuniety_at IS NULL AND w.archiwum = 0 AND w.rodzaj != 'test' AND substr(w.id, 1, 3) != 'wp_' AND p.rola = 'rozmowa' AND (\
              p.stan = 'czeka_na_zgode' OR (p.stan = 'blad' AND COALESCE(p.zakonczony_at, p.utworzony_at) >= ? \
              AND NOT EXISTS (SELECT 1 FROM przebiegi n WHERE n.watek_id = p.watek_id AND n.agent = p.agent \
              AND n.rola = 'rozmowa' AND n.utworzony_at > p.utworzony_at))) \
@@ -3545,7 +3552,7 @@ impl<B: Baza> Rozmowy<B> {
     /// `watki_z_odpowiedzia`: ile wątków przed `przed` ma choć jedną skończoną turę.
     pub fn watki_z_odpowiedzia(&self, baza: &B, przed: f64, ile: i64) -> Result<i64, B::Blad> {
         let wynik = baza.zapytanie(
-            "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND w.utworzony_at < ? \
+            "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND substr(w.id, 1, 3) != 'wp_' AND w.utworzony_at < ? \
              AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id AND p.stan = 'gotowe') LIMIT ?)",
             &[Wartosc::Real(przed), Wartosc::Int(ile.max(1))],
         )?;
@@ -4393,7 +4400,7 @@ mod testy {
             )
             .unwrap();
         let w = z_ot!(&mut ot3, |k| baza
-            .utworz_watek(k, "Stary", "zwykly", "jarvo", None, None, None, false))
+            .utworz_watek(k, "Stary", "zwykly", "jarvo", None, None, None, false, false))
         .unwrap();
         let baza_wersja = MIGRACJE.len() as i64;
         for dodatek in ["CREATE TABLE x4 (a);", "CREATE TABLE x5 (a);", "CREATE TABLE x6 (a);"] {
@@ -4466,7 +4473,7 @@ mod testy {
         let mut ot = OtoczenieTest::nowy();
         let db = nowa_baza(&dir, &mut ot);
         let w = z_ot!(&mut ot, |k| db
-            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false))
+            .utworz_watek(k, "W", "zwykly", "jarvo", None, None, None, false, false))
         .unwrap();
         let wid = w["id"].as_str().unwrap().to_owned();
         let e1 = z_ot!(&mut ot, |k| db.dodaj_wpis(
@@ -4860,6 +4867,31 @@ mod testy {
             });
         });
         assert_eq!(db.wolne.lock().unwrap().len(), 1);
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn trwale_usunieta_proba_nie_zostawia_rodowodu_sesji() {
+        let dir = katalog("proba");
+        let mut ot = OtoczenieTest::nowy();
+        let db = nowa_baza(&dir, &mut ot);
+        for (proba, zostaje) in [(true, 0), (false, 1)] {
+            let w = z_ot!(&mut ot, |k| db
+                .utworz_watek(k, "Test", "zwykly", "jarvo", None, None, None, false, proba))
+            .unwrap();
+            let wid = w["id"].as_str().unwrap().to_owned();
+            assert_eq!(proba::watek(&wid), proba);
+            let sesja = format!("jarvo_{wid}_jarvo");
+            z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo", &sesja, "rozmowa", "start", None, false)).unwrap();
+            let oddane = z_ot!(&mut ot, |k| db.usun(k, &wid, true)).unwrap();
+            assert_eq!(oddane.len(), 1); // panel kasuje po nich sesje Hermesa
+            let wynik = db
+                .polaczenie()
+                .zapytanie("SELECT count(*) FROM sesje WHERE sesja_id = ?", &[Wartosc::Text(sesja)])
+                .unwrap();
+            assert_eq!(pierwsza_i64(&wynik), zostaje);
+        }
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }

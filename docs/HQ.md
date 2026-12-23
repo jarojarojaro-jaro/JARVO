@@ -981,7 +981,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   | Trasa | Co robi |
   |---|---|
   | `GET /rozmowy?filtr=rozmowy\|przypiete\|archiwum\|kosz&q=&limit=&przed=` | lista wątków z kursorem |
-  | `POST /rozmowy {tytul, koordynator, wiadomosc?}` | nowy wątek (201); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
+  | `POST /rozmowy {tytul, koordynator, proba?, wiadomosc?}` | nowy wątek (201); `proba`: rozmowa próbna (niżej); koordynator: Jarvo, a z `JARVO_E2E=1` także testowy `test-e2e-j`; z wiadomością: ten sam `wiadomosc.klucz` = ten sam wątek, wpis i przebiegi (powtórka po zerwanym połączeniu, też dwa żądania naraz), a nieudana pierwsza wysyłka nie zostawia pustego wątku |
   | `GET /rozmowy/<id>`, `PATCH` (`tytul`, `przypiety`, `archiwum`, `praca`), `DELETE ?trwale&praca=` | wątek; archiwum i kosz z pracą w toku = 409 `praca_trwa`, aż wybierzesz `praca=zatrzymaj\|zostaw` |
   | `POST /rozmowy/<id>/przywroc`, `/przeczytane` | z kosza; licznik nieprzeczytanych |
   | `GET /rozmowy/<id>/os` | oś czasu (wyżej) |
@@ -1202,6 +1202,21 @@ innych kanałów etap 6.
   urządzeniu (`localStorage` `jarvo.do.v1`: zwykła rozmowa albo agent, który dalej jest we flocie; × i Esc cofają
   wybór agenta do Jarva); świeża instalacja = Jarvo. `#/nowa/<agent>` (też „Napisz” u Jarva w Ustawieniach › Zespół)
   ustawia tego agenta bez zmiany pamięci; skrót nowej rozmowy bez zmian.
+- **Rozmowa próbna** (23.12 właściciel: „testy powinny być usuwane, żeby ta pamięć się nie zapisywała”): test na żywym
+  panelu, telefonie albo Komputerze, po którym nic nie zostaje. Zakładanie: menu ⋯ przy szukaniu rozmów › **Rozmowa
+  próbna** (`#/nowa?proba=1`) albo `POST /rozmowy {proba: true}`. Znacznikiem jest samo id wątku, `wp_…` zamiast `w_…`
+  (`rust/jarvo-fundament/src/proba.rs`), a przez nie id sesji Hermesa `jarvo_wp_…`: nie da się go zmienić w trakcie,
+  nie wymaga pytania bazy i działa także wtedy, gdy rozmowy już nie ma, a brama dopiero kończy jej sesję. Panel daje
+  w wątku `proba: true`: znaczek „próba” na liście i w nagłówku oraz opis pod polem wiadomości. Agent pracuje jak
+  zwykle, tylko trwały zapis (`memory`, `wiedza_zapisz`, `wiedza_orzeczenie`, `cronjob_manage`, `skill_manage`) wraca
+  z informacją, że pominięto go celowo. Nie powstaje wyciąg, szkic, notatka z karty, wpis w dzienniku przypomnień
+  ani w księdze błędów; tury i karty nie trafiają do Osi floty, a rutyny i `session_search` innych rozmów ich nie
+  czytają. To samo dotyczy sesji po kompresji, podagentów (rodowód w state.db) i pracowników kart, które próba założyła
+  (karta karty dziedziczy sesję). **Usunięcie** (`slady_proby.rs`) jest od razu trwałe, bez kosza: najpierw karty
+  z pracownikami i ich plikami, potem sesje Hermesa (`DELETE /api/sessions/<id>`, z potomnymi) i pliki z inboxu
+  wskazane tylko w tej rozmowie, na końcu wątek razem z rodowodem sesji. Gdy brama nie odpowiada, wraca 503 `slady`,
+  a rozmowa zostaje, więc usunięcie można powtórzyć. **Granica:** pliki, które agent zapisał poza inboxem i kartą, oraz
+  to, co zrobił na telefonie, na stronie albo poleceniem w terminalu, zostaje; sprawdza to `jarvo skrypt przyrost`.
 - **Wybór modelu:** na górze widać wybrany model i dostawcę rozmowy, a plan pochodzi z właściwego konta Hermesa albo omp. Wybór nie potwierdza, że ostatnią odpowiedź obsłużył główny dostawca. Po zapisie w **Mózgu floty** można sprawdzić użycie lub zmienić dostawcę.
 - **Model na starcie** (1.12 właściciel: „chcę wysłać lokalnemu modelowi, a nie mogę wybrać”): na starcie i w `#/nowa`
   obok „Do:” pigułka modelu (`ModelStartu` w pakiecie „stopka”, ten sam `ModelWybor` i ta sama wysuwka co w stopce

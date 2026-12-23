@@ -15,6 +15,7 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use chrono::{DateTime, Local, LocalResult, NaiveDate, NaiveDateTime, TimeZone};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::sqlite;
@@ -1462,7 +1463,10 @@ impl Zbieracz {
             if lancuch.starts_with("tura:") && zrodlo == "system" && !r.get("wpis_id").is_some_and(prawdziwa) {
                 continue;
             }
-            if czy_czat(r.get("payload")) || czy_czat(r.get("wpis_dane")) {
+            if czy_czat(r.get("payload"))
+                || czy_czat(r.get("wpis_dane"))
+                || proba::watek(&tekst_lub_pusty(r.get("watek_id")))
+            {
                 continue;
             }
             let id_ = format!("p:{}", tekst_pythona(r.get("id").unwrap_or(&Value::Null)));
@@ -1800,6 +1804,9 @@ impl Zbieracz {
                 );
             }
             for r in zadania_rows {
+                if proba::sesja(&tekst_lub_pusty(r.get("session_id"))) {
+                    continue;
+                }
                 let id = tekst_lub_pusty(r.get("id"));
                 let rodzic = rodzice.get(&id).cloned();
                 let bieg = biegi.get(&id).cloned().unwrap_or_default();

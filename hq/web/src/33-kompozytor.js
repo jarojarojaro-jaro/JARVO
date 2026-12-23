@@ -163,8 +163,8 @@ const stanPracy = (p) => (p.tlo && p.stan === "pracuje" ? opisTla(p) : p.stan ==
 // memo: wątek rysuje się przy każdej delcie strumienia, a pole z paskiem pracy nie ma po co (jego dane to props i sklep)
 // `staly`: rozmowa z rozmówcą (Operator, Jarvo, Kernel…) idzie zawsze do niego: bez wyboru „Do:” i bez kierowania
 // wzmianką (23.11 właściciel: „w tych czatach wybór, do kogo wiadomość, wypierdolmy; zawsze jest do danego agenta”).
-// `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
-const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false }) {
+// `proba`: rozmowa próbna (test bez śladu, docs/HQ.md); `czat`: zwykła rozmowa: bez wyboru wiadomość idzie do modelu (DO_CZAT), agenta woła wybór albo wiodąca @wzmianka
+const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, koordynator = "jarvo", start = false, staly = false, czat: czatWatku = false, proba = false }) {
   const k = watek || "nowa";
   const kluczA = `${panel}:${k}`;
   const brama = useSklep((s) => (s.gotowosc && s.gotowosc.brama) || null);
@@ -328,7 +328,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
     // powyżej progu WIELU (hq_wzmianki.rs i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
-    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat });
+    akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };
     zapiszSzkic(k, "", []);
@@ -399,6 +399,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   else if (a.zrodlo === "wybor") pod = { t: T("kompozytor.wybor_opis") };
   // na starcie stan bramy pokazuje karta gotowości (jedno miejsce, nie dwa)
   else if (!start && (brama === "startuje" || brama === "niedostepna")) pod = { t: T(`kompozytor.brama_${brama}`) };
+  else if (proba) pod = { t: T("proba.opis") };
   else if (czat && !a.zrodlo) pod = { t: `${T("czat.opis")} ${T("czat.wezwij")}` };
   const placeholder = T(start ? "kompozytor.ph_start" : "kompozytor.ph");
   const aktywnaWzm = wzm && podp.length ? `${id}-w-${wzm.i || 0}` : !wzm && podpKom.length ? `${id}-k-${iK}` : undefined;

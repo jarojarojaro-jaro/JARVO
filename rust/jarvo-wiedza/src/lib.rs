@@ -167,7 +167,8 @@ fn init_instancja(args: &Value, mapa: &Map<String, Value>, hermes: &Hermes<'_>) 
         if t.is_empty() { "primary".to_owned() } else { t }
     };
     let platforma = tekst_opcjonalny(mapa, "platforma");
-    let profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
+    let mut profil = przed::Profil::nowy(Path::new(home.as_str()), &sid, &kontekst, &platforma)?;
+    profil.proba = przed::proba_sesji(&profil.home, &sid, hermes);
     let wyciag = Mutex::new(wyciag::Wyciag::default());
     wyciag::Wyciag::hak(&wyciag, &profil, "initialize", args, hermes)?;
     let id = NASTEPNY_ID.fetch_add(1, Ordering::Relaxed);
@@ -240,7 +241,7 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
         }
         "on_session_switch" => {
             let nowa = tekst_opcjonalny(args_metody, "new_session_id");
-            profil().on_session_switch(nowa.as_str());
+            profil().on_session_switch(nowa.as_str(), hermes);
             Ok(Value::Null)
         }
         _ => {

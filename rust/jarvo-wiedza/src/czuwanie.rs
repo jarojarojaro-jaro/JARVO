@@ -4,7 +4,7 @@
 //! (wiersze 1793-2246) z wyroczni c69cbc2b. Bazy Hermesa nie są otwierane przez `rusqlite`: odczyty
 //! idą przez przekazany styk `hermes(nazwa, argumenty)` (zasada 15).
 
-pub use crate::narzedzia::{ODMOWA_CZATU, ZAPISY_CZATU};
+pub use crate::narzedzia::{ODMOWA_CZATU, ODMOWA_PROBY, ZAPISY_CZATU, ZAPISY_PROBY};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fmt;
@@ -1551,6 +1551,9 @@ fn straznik_wewnatrz(
 ) -> Result<Option<Value>, Blad> {
     if ZAPISY_CZATU.contains(&tool_name) && czat_sesji(home, session_id, hermes).1 {
         return Ok(Some(blok_komunikat(ODMOWA_CZATU)));
+    }
+    if ZAPISY_PROBY.contains(&tool_name) && crate::przed::proba_sesji(home, session_id, hermes) {
+        return Ok(Some(blok_komunikat(ODMOWA_PROBY)));
     }
     if tool_name == "memory" {
         for tekst in teksty_pamieci(args) {

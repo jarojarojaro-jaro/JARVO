@@ -31,5 +31,8 @@ sha2.workspace = true
 ureq.workspace = true
 url.workspace = true
 
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
+
 [lints]
 workspace = true

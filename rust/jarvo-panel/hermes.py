@@ -76,6 +76,47 @@ def stan_cli(pid):
     return p.sprawdz(30.0) if hasattr(p, 'sprawdz') else p.fetch_models(timeout=30.0)
 
 
+def sesje_karty(profil, karta, od):
+    """Sesje pracownika karty w state.db jego profilu: Hermes zaczyna je od „# Kanban task <id>”."""
+    import sqlite3
+    baza = Path(os.environ['HERMES_HOME']).resolve() / 'profiles' / (profil or '-') / 'state.db'
+    if not baza.is_file():
+        return []
+    conn = sqlite3.connect(baza.as_uri() + '?mode=ro', uri=True, timeout=5)
+    with contextlib.closing(conn):
+        return [s for (s,) in conn.execute(
+            "SELECT DISTINCT s.id FROM sessions s JOIN messages m ON m.session_id = s.id "
+            "WHERE s.source = 'kanban' AND s.started_at >= ? AND m.role = 'user' AND instr(substr(m.content, 1, 200), ?)",
+            (od, karta))]
+
+
+def usun_karty_sesji(sesje):
+    """Karty założone w tych sesjach: archiwum (zatrzymuje pracownika), potem trwałe usunięcie z plikami karty.
+    Zwraca [profil, sesja] pracowników; ich sesje kasuje brama."""
+    import shutil
+    from hermes_cli import kanban_db as kb
+    from hermes_cli.kanban_db_boards import list_boards
+    from hermes_cli.kanban_db_connect import connect_closing
+    pracownicy = []
+    znaki = ','.join('?' * len(sesje))
+    for tablica in list_boards():
+        slug = tablica['slug']
+        with connect_closing(board=slug) as conn:
+            karty = conn.execute(f'SELECT id, assignee, created_at FROM tasks WHERE session_id IN ({znaki})',
+                                 list(sesje)).fetchall()
+            for karta, profil, utworzona in karty:
+                profile = {profil} | {p for (p,) in conn.execute('SELECT profile FROM task_runs WHERE task_id = ?', (karta,))}
+                kb.archive_task(conn, karta)
+                conn.execute('DELETE FROM task_attachments WHERE task_id = ?', (karta,))
+                kb.delete_archived_task(conn, karta)
+                for p in sorted(filter(None, profile)):
+                    pracownicy.extend([p, s] for s in sesje_karty(p, karta, utworzona))
+                for katalog in (kb.task_attachments_dir(karta, slug), kb.workspaces_root(slug) / karta):
+                    shutil.rmtree(katalog, ignore_errors=True)
+                kb.worker_log_path(karta, board=slug).unlink(missing_ok=True)
+    return pracownicy
+
+
 # operacje czytające sekrety poza własnym zakresem profilu
 Z_SEKRETAMI = {'mozg_narzedzia', 'mozg_sprawdz_cli', 'mozg_status', 'status', 'dostawca', 'plan', 'model_info'}
 
@@ -185,6 +226,8 @@ def wywolaj(operacja, dane):
         from hermes_cli.web_routers.profiles import _write_profile_model
         _write_profile_model(katalog_profilu(dane['profil']), dostawca, dane['model'])
         return True
+    if operacja == 'usun_karty_sesji':
+        return {'sesje': usun_karty_sesji(dane['sesje'])}
     if operacja == 'first_threat_message':
         try:
             from tools.threat_patterns import first_threat_message

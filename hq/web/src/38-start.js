@@ -162,7 +162,7 @@ function NaPoczatek({ lista, koordynator }) {
 }
 
 // ---- start: #/ i #/nowa/<agent> (wybrany adresat na pierwszą wiadomość)
-function EkranStartu({ agent }) {
+function EkranStartu({ agent, proba = false }) {
   const wlasciciel = useSklep((s) => s.wlasciciel);
   const got = useSklep((s) => s.gotowosc);
   const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length);
@@ -201,7 +201,7 @@ function EkranStartu({ agent }) {
         ${got && html`<${LiniaGotowosci} got=${got}/>`}
       </div>
       ${pozycje.length > 0 && html`<div class="j-start-os">${pozycje.map((x) => html`<${WiadomoscWlasciciela} key=${x.id} x=${x} k="nowa"/>`)}</div>`}
-      <${Kompozytor} key=${agent || "nowa"} start=${true} koordynator=${koordynator}/>
+      <${Kompozytor} key=${agent || "nowa"} start=${true} koordynator=${koordynator} proba=${proba}/>
       ${(czeka.length > 0 || startery.length > 0) && html`<div class="j-start-pod">
         <${CzekaNaCiebie} wiersze=${czeka} koordynator=${koordynator}/>
         <${NaPoczatek} lista=${startery} koordynator=${koordynator}/>

@@ -114,6 +114,7 @@ wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 ```bash
 jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
 jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
+# sesje scenariuszy (`--source eval`) runner usuwa z historii agenta; cały przebieg bez śladu: jarvo skrypt piaskownica -- …
 jarvo skrypt evals-wyniki --wyniki <dane>/eval-results trend
 jarvo skrypt evals-wyniki --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```

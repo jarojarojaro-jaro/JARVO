@@ -3,7 +3,6 @@
 //! routing po wątkach, reset po przepełnieniu kolejki, limit strumieni, pamięć subskrypcji i 25 s życia ramki.
 
 use crate::aplikacja::CIALO_MAKS;
-use crate::zapisy::poprawny_watek;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,6 +17,7 @@ use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use jarvo_fundament::json::{parsuj, tekst_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::system::py_strip;
 use serde_json::{Map, Number, Value};
 use tokio::sync::Notify;
@@ -1116,7 +1116,7 @@ async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
     }
     let ws: Vec<String> = watki
         .split(',')
-        .filter(|w| poprawny_watek(w))
+        .filter(|w| proba::id_watku(w))
         .take(200)
         .map(str::to_owned)
         .collect();
@@ -1162,7 +1162,7 @@ async fn subskrypcje(State(hub): State<Hub>, request: Request) -> Response {
         Ok(body) => body,
         Err(odp) => return odp,
     };
-    let ws: Vec<String> = body.watki.into_iter().filter(|w| poprawny_watek(w)).collect();
+    let ws: Vec<String> = body.watki.into_iter().filter(|w| proba::id_watku(w)).collect();
     let sesje: Vec<Value> = body.sesje.into_iter().filter(sesja_pasuje).collect();
     hub.subskrybuj(&klient, ws, body.panele, sesje);
     let mut odp = Response::new(Body::empty());

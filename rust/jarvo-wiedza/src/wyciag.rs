@@ -32,6 +32,7 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::skrot::sha256_hex;
@@ -461,6 +462,13 @@ fn czat_sesji_z(home: &Path, sid: &str, stan_opt: Option<&Path>, hermes: &crate:
     crate::przed::czat_sesji(sid, &stan, hermes).unwrap_or((false, false))
 }
 
+/// Zwykła rozmowa i rozmowa próbna: żaden wyciąg ani bufor tur.
+fn bez_wyciagu(p: &crate::przed::Profil, sid: &str, hermes: &crate::Hermes<'_>) -> bool {
+    (p.proba && sid == p.sid)
+        || crate::przed::proba_sesji(&p.home, sid, hermes)
+        || czat_sesji_z(&p.home, sid, None, hermes).0
+}
+
 fn sesje_czatu(home: &Path, stan_opt: Option<&Path>, hermes: &crate::Hermes<'_>) -> HashSet<String> {
     let (_, domyslny_stan) = crate::czuwanie::sciezki(home);
     let stan = stan_opt.map(Path::to_path_buf).unwrap_or(domyslny_stan);
@@ -485,9 +493,6 @@ fn bez_zwyklych_rozmow(
     let mut dane = wartosc;
     let mut czat = sesje_czatu(home, None, hermes);
     czat.remove(session_id);
-    if czat.is_empty() {
-        return Ok(None);
-    }
     let mut zmiana = false;
     {
         let mapa = dane.as_object_mut().expect("obiekt");
@@ -504,7 +509,7 @@ fn bez_zwyklych_rozmow(
                 {
                     match sid_val {
                         Value::String(s) => {
-                            if czat.contains(s) {
+                            if czat.contains(s) || (s != session_id && proba::sesja(s)) {
                                 usun = true;
                             }
                         }
@@ -1527,7 +1532,7 @@ impl Wyciag {
             .map(tekst_pythona)
             .unwrap_or_default();
         let sid = if sid_arg.is_empty() { p.sid.clone() } else { sid_arg };
-        if czat_sesji_z(&p.home, &sid, None, hermes).0 {
+        if bez_wyciagu(p, &sid, hermes) {
             return Ok(());
         }
         let messages = arg(args, "messages").cloned().unwrap_or(Value::Null);
@@ -1609,7 +1614,7 @@ impl Wyciag {
         powod: &str,
         hermes: &crate::Hermes<'_>,
     ) -> Result<Option<WynikWyciagu>, Blad> {
-        if czat_sesji_z(&p.home, sid, None, hermes).0 {
+        if bez_wyciagu(p, sid, hermes) {
             return Ok(None);
         }
         if !p.sk.root.is_dir() {
@@ -2090,12 +2095,13 @@ fn blokada_bez_ciszy(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> R
     Ok(wynik_tekst.map(Value::String).unwrap_or(Value::Null))
 }
 
-fn odpowiedz_na_brief(home: &Path, args: &Value) -> Result<Value, Blad> {
+fn odpowiedz_na_brief(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Result<Value, Blad> {
     let user_message = match arg(args, "user_message") {
         Some(Value::String(s)) if !system::py_strip(s).is_empty() => s.clone(),
         _ => return Ok(Value::Null),
     };
-    if !briefy_dostepne(home) {
+    let session_id = arg(args, "session_id").and_then(Value::as_str).unwrap_or_default();
+    if !briefy_dostepne(home) || crate::przed::proba_sesji(home, session_id, hermes) {
         return Ok(Value::Null);
     }
     let mut poprzednia = String::new();
@@ -2181,7 +2187,7 @@ fn przypomnienie_bledu(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) ->
     let dopisek = match crate::ksiega_bledow::wywolaj(
         "dopisek",
         &json!({"narzedzie": tool_name, "result": result, "status": status, "sesja": sesja,
-                "skarbiec": tekst_sciezki(&skarbiec), "stan": tekst_sciezki(&stan)}),
+                "bez_licznika": crate::przed::proba_sesji(home, &sesja, hermes), "skarbiec": tekst_sciezki(&skarbiec), "stan": tekst_sciezki(&stan)}),
         hermes,
     ) {
         Ok(Value::String(s)) => s,
@@ -2201,7 +2207,7 @@ pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -
         "blokada_przed_tura" => blokada_przed_tura(home, args, hermes),
         "teraz_we_flocie" => teraz_we_flocie(home, args, hermes),
         "blokada_bez_ciszy" => blokada_bez_ciszy(home, args, hermes),
-        "odpowiedz_na_brief" => odpowiedz_na_brief(home, args),
+        "odpowiedz_na_brief" => odpowiedz_na_brief(home, args, hermes),
         "przypomnienie_bledu" => przypomnienie_bledu(home, args, hermes),
         "_dosc_tresci" | "dosc_tresci" => {
             let teksty: Vec<String> = match args {

@@ -3800,7 +3800,7 @@ fn historia_jest(pierwsza: &Path, jarvo_dir: &Path) -> bool {
     };
     let przed = czas_teraz() - 7.0 * 86400.0;
     let wynik: Result<i64, _> = conn.query_row(
-        "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 \
+        "SELECT count(*) FROM (SELECT 1 FROM watki w WHERE w.rodzaj != 'test' AND w.czat = 0 AND substr(w.id, 1, 3) != 'wp_' \
          AND w.utworzony_at < ?1 AND EXISTS (SELECT 1 FROM przebiegi p WHERE p.watek_id = w.id \
          AND p.stan = 'gotowe') LIMIT ?2)",
         rusqlite::params![przed, 5i64],

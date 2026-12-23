@@ -25,6 +25,7 @@ use chrono::{Local, TimeZone};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json as fjson;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
@@ -922,7 +923,7 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         przerwanie: &mut przerwanie,
     };
     let w = db
-        .utworz_watek(&mut k, tytul, "zwykly", "jarvo", None, Some("wlasciciel"), None, false)
+        .utworz_watek(&mut k, tytul, "zwykly", "jarvo", None, Some("wlasciciel"), None, false, false)
         .map_err(|_| BladPierwsza::Wewnetrzny)?;
     let wid = w
         .get("id")
@@ -1135,6 +1136,9 @@ pub(crate) fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
         "czat",
     ] {
         out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
+    }
+    if w.get("id").and_then(Value::as_str).is_some_and(proba::watek) {
+        out.insert("proba".to_owned(), Value::Bool(true));
     }
     out
 }

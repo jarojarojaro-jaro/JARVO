@@ -4,11 +4,11 @@
 //! globalny CSRF zapisu. Akcje, przejścia i widok wykonuje `Rejestr`; tu jest tylko walidacja HTTP,
 //! tempo, zapis nowego wpisu dopisku i odpowiedź.
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL};
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, watek_krotki};
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
-    W_KOSZU_EN, W_KOSZU_PL, blad_pole, watek_krotki,
+    W_KOSZU_EN, W_KOSZU_PL, blad_pole,
 };
 use std::io;
 use std::path::Path;

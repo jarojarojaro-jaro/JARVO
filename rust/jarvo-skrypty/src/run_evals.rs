@@ -47,7 +47,7 @@ Dla każdego scenariusza (i każdego powtórzenia):
   4. ocena LLM-sędziego (OpenRouter, OPENROUTER_API_KEY ze środowiska albo z <katalog danych>/.env)
      wobec expect.should / should_not → PASS/FAIL;
      sędzia z `fleet.yaml` → `evals.judges`, pierwszy z innej rodziny niż model agenta,
-  5. sprzątanie: archiwizacja kart utworzonych przez scenariusz.
+  5. sprzątanie: archiwizacja kart utworzonych przez scenariusz i usunięcie jego sesji z historii agenta.
 Scenariusz z powtórzeniami jest zaliczony, gdy przeszła większość przebiegów.
 Wyniki: <out>/<data>/<agent>.jsonl i podsumowanie.json, dopisek do <out>/historia.jsonl, porównanie z punktem
 odniesienia <out>/odniesienie/<agent>.jsonl (gdy jest; --ustaw-odniesienie zapisuje ten przebieg jako nowy).
@@ -381,6 +381,14 @@ fn run_agent(
         events,
         ostatnie_znaki(&out.stderr, 2000),
     )))
+}
+
+/// Sesje scenariuszy (`--source eval`) znikają z historii agenta: usuwa je sam Hermes, przez działającą bramę.
+fn usun_sesje_evals(agent: &str) -> Result<(), BladSkryptu> {
+    let env = env_hermesa()?;
+    let cmd = [&hermes(), "-p", agent, "sessions", "prune", "--source", "eval", "--yes"].map(str::to_owned);
+    let _ = uruchom_proces(&cmd, None, Some(&env))?;
+    Ok(())
 }
 
 fn parse_verdict(content: &str) -> Result<Value, (String, String)> {
@@ -1220,6 +1228,7 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             for _ in 0..powtorzenia {
                 runs.push(run_once(agent, &scn, &model, timeout, &tokens)?);
             }
+            usun_sesje_evals(agent)?;
             let id = indeksuj_wartosc(&scn, "id")?;
             let typ = pole_lub_none(jako_mapa_get(&scn)?, "type");
             let mut rec = Map::new();

@@ -6,6 +6,9 @@
 - Gdy model odmówi w pierwszej sesji (za dużo zapytań, brak środków, zły klucz, brak sieci), panel mówi po polsku albo angielsku, co się stało i co zrobić. Przy chwilowym limicie próbuje sam, w reszcie wystarczy Ponów, a sesja nie przepada.
 - Opowieść właściciela leży w skarbcu słowo w słowo (`user/opowieść właściciela`), bez wklejonych haseł i kluczy, a kompilacja wiedzy jej nie zmienia.
 - Przed odpowiedzią agent dostaje do dziesięciu pasujących notatek zamiast pięciu (pierwsze pięć ze streszczeniem), a szukanie po znaczeniu działa także wtedy, gdy skarbiec właśnie przelicza notatki.
+- Rozmowa próbna w panelu (⋯ › Rozmowa próbna): nic z niej nie trafia do pamięci ani notatek, a usunięcie zabiera też sesje i karty, które z niej powstały.
+- `jarvo skrypt piaskownica` uruchamia polecenie albo całego Jarva na kopii danych, która po końcu znika, a `jarvo skrypt przyrost` pokazuje, co test zostawił w danych.
+- `jarvo-model` nie zapisuje pytań w historii sesji (`--zapisz` zapisuje).
 - Po restarcie serwera w trakcie pracy Operator i Kernel kończą przerwane zlecenie i nie dostają drugi raz wiadomości, które już do nich doszły.
 - Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.
 - Wykonawca kroków na telefonie pyta najpierw szybkich dostawców z `konfig/telefon-wykonawcy.json`, a dostawca głównego modelu jest zapasem.

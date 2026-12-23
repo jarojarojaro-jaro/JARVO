@@ -363,6 +363,15 @@ impl Brama {
         Ok(Value::Object(Map::new()))
     }
 
+    /// Kasuje sesję z jej sesjami potomnymi (kompresja, podagenci). Sesja, której już nie ma, to też sukces.
+    pub(crate) async fn usun_sesje(&self, agent: &str, sid: &str) -> Result<(), BladBramy> {
+        sprawdz_sesje(sid)?;
+        let sciezka = format!("/api/sessions/{sid}");
+        self.zadanie(Method::DELETE, agent, &sciezka, CialoZadania::Brak, &[], &[200, 404])
+            .await
+            .map(drop)
+    }
+
     // ------------------------------------------------------------------------------------------- przebiegi
     pub(crate) async fn start(&self, agent: &str, cialo_: &Value, idem: &str) -> Result<Value, BladBramy> {
         let tresc = cialo_json(cialo_);

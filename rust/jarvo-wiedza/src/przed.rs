@@ -26,6 +26,7 @@ use unicode_normalization::UnicodeNormalization;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, float_json, prawdziwa, tekst_pythona, typ_pythona, zaokraglij};
 use jarvo_fundament::otoczenie::Proces;
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::sciezki::WINDOWS;
@@ -703,6 +704,8 @@ pub struct Profil {
     pub meta: Value,
     pub kontekst: String,
     pub platforma: String,
+    /// Sesja rozmowy próbnej (`proba_sesji`): nic z niej nie trafia do skarbca, pamięci ani dzienników.
+    pub proba: bool,
     pub w_prompcie: Option<HashSet<String>>,
     pub cache: Option<(String, f64, String)>,
     biezace: HashMap<String, String>,
@@ -747,6 +750,7 @@ impl Profil {
             meta,
             kontekst: kontekst.to_owned(),
             platforma: platforma.to_owned(),
+            proba: proba::sesja(sid),
             w_prompcie: None,
             cache: None,
             biezace: HashMap::new(),
@@ -858,7 +862,9 @@ impl Profil {
     }
 
     /// Po kompresji nowa sesja dostaje odciski orzeczeń z bloku poprzedniej.
-    pub fn on_session_switch(&mut self, new_sid: &str) {
+    pub fn on_session_switch(&mut self, new_sid: &str, hermes: &Hermes<'_>) {
+        // sesja po kompresji ma własne id, a jej rodowód mógł już zniknąć razem z rozmową
+        self.proba |= proba_sesji(&self.home, new_sid, hermes);
         let stara = std::mem::replace(&mut self.sid, new_sid.to_owned());
         let odciski = self.w_prompcie.clone();
         if let Some(odciski) = odciski
@@ -872,7 +878,7 @@ impl Profil {
 
     /// `_zapisz_odciski`: zapis odcisków orzeczeń sesji w `state/` (błąd tylko w logu, jak w oryginale).
     pub fn zapisz_odciski(&self, sid: &str, odciski: &HashSet<String>, nadpisz: bool) {
-        if sid.is_empty() || self.sk.stan.as_os_str().is_empty() || self.kontekst != "primary" {
+        if sid.is_empty() || self.sk.stan.as_os_str().is_empty() || self.kontekst != "primary" || self.proba {
             return;
         }
         let _ = self.zapisz_odciski_wewnetrznie(sid, odciski, nadpisz);
@@ -1251,7 +1257,7 @@ impl Profil {
         }
         let ms = zaokraglij(start.elapsed().as_secs_f64() * 1000.0, 1);
         self.cache = Some((q.to_owned(), czas_epoch(), wynik.clone()));
-        if !wynik.is_empty() {
+        if !wynik.is_empty() && !self.proba {
             let (czat, _) = czat_sesji(&sid_do, &self.sk.stan, hermes)?;
             if !czat {
                 let wpis = WpisPrzypomnienia {
@@ -1328,6 +1334,30 @@ pub fn czat_sesji(sid: &str, stan: &Path, hermes: &Hermes<'_>) -> Result<(bool, 
         _ => false,
     };
     Ok((true, tura))
+}
+
+/// Czy sesja należy do rozmowy próbnej (`fundament::proba`): jest jej sesją, wyrosła z niej (kompresja, podagent)
+/// albo wykonuje kartę, którą próba założyła.
+pub fn proba_sesji(home: &Path, sid: &str, hermes: &Hermes<'_>) -> bool {
+    if proba::sesja(sid) {
+        return true;
+    }
+    if let Some(karta) = env_os("HERMES_KANBAN_TASK").filter(|k| !k.is_empty()) {
+        let baza = env_os("HERMES_KANBAN_DB").map_or_else(|| korzen(home).join("kanban.db"), PathBuf::from);
+        if let Ok(k) = hermes("karta_z_bazy", json!([tekst_sciezki(&baza), karta.to_string_lossy()]))
+            && k.get("session_id").and_then(Value::as_str).is_some_and(proba::sesja)
+        {
+            return true;
+        }
+    }
+    // własna sesja zwykłej rozmowy panelu: rodowodu nie trzeba czytać
+    if sid.is_empty() || sid.starts_with("jarvo_") {
+        return false;
+    }
+    let Ok(Value::Array(rodowod)) = hermes("rodowod_sesji", json!([tekst_sciezki(home), sid])) else {
+        return false;
+    };
+    rodowod.iter().filter_map(Value::as_str).any(proba::sesja)
 }
 
 enum KluczTs {

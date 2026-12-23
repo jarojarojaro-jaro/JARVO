@@ -1,6 +1,6 @@
 // Trasy w aplikacji (docs/HQ.md „Aplikacja”): ścieżka dashboardu to dokładnie /jarvo, więc widok niesie hash.
 //   #/                     start          #/nowa[/<agent>]           nowa rozmowa (bez agenta: „Do:” ostatni wybór z tego
-//                          urządzenia, także „Zwykła rozmowa”; na świeżej instalacji Jarvo)
+//                          urządzenia, także „Zwykła rozmowa”; na świeżej instalacji Jarvo); …?proba=1: rozmowa próbna
 //   #/o/<rozmówca>         stała rozmowa z rozmówcą (klucz f:<profil> albo s:<wpis>, centrum §4)
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
@@ -16,7 +16,7 @@
 // parsuj/zbuduj są czyste (testy node); reszta dotyka location i sessionStorage.
 
 const Trasa = (() => {
-  const WATEK = /^w_[0-9a-f]{21}$/, PROFIL = /^[a-z0-9-]{1,64}$/;
+  const WATEK = /^wp?_[0-9a-f]{21}$/, PROFIL = /^[a-z0-9-]{1,64}$/;
   const SEKCJA = /^[a-z0-9-]{1,32}$/, ROZMOWCA = /^[fs]:[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
   const RODZAJ = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/, DZIEN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
   const NARZEDZIA = ["edytor"];
@@ -59,6 +59,7 @@ const Trasa = (() => {
       t = { widok: "app", agent: b };
       if (SEKCJA.test(c || "")) t.zakladka = c;
     }
+    if (t.widok === "nowa" && q.get("proba") === "1") t.proba = true;
     const n = q.get("n");
     if (NARZEDZIA.includes(n)) {
       t.n = n;
@@ -81,7 +82,7 @@ const Trasa = (() => {
       : (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : ""));
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
     else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
-    const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : [];
+    const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : t.widok === "nowa" && t.proba ? ["proba=1"] : [];
     if (t.n) { q.push(`n=${e(t.n)}`); if (t.p) q.push(`p=${e(t.p)}`); if (t.z) q.push(`z=${e(t.z)}`); }
     return q.length ? `${s}?${q.join("&")}` : s;
   }

@@ -4,7 +4,10 @@
 //! klucz panelu i globalny CSRF zapisu. Wysyłka trafia do kolejki silnika rozmów w bazie `hq_rozmowy`
 //! (`wpisy` + `przebiegi`), odbiera ją oddzielny dyspozytor.
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z};
+use crate::aplikacja::{
+    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z,
+    watek_krotki,
+};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -24,6 +27,7 @@ use base64::Engine as _;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -212,6 +216,7 @@ struct NowyWatekBody {
     tytul: String,
     koordynator: String,
     czat: bool,
+    proba: bool,
     model: Option<ModelStartuBody>,
     wiadomosc: Option<WyslijBody>,
 }
@@ -803,6 +808,10 @@ fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
         None => false,
         Some(x) => waliduj_bool(x).ok_or_else(|| "czat".to_owned())?,
     };
+    let proba = match mapa.get("proba") {
+        None => false,
+        Some(x) => waliduj_bool(x).ok_or_else(|| "proba".to_owned())?,
+    };
     let model = match mapa.get("model") {
         None | Some(Value::Null) => None,
         Some(v @ Value::Object(_)) => {
@@ -830,6 +839,7 @@ fn waliduj_nowy_watek(v: &Value) -> Result<NowyWatekBody, String> {
         tytul,
         koordynator,
         czat,
+        proba,
         model,
         wiadomosc,
     })
@@ -914,13 +924,6 @@ fn waliduj_przeczytane(v: &Value) -> Result<PrzeczytaneBody, String> {
         return Err("do_at".to_owned());
     };
     Ok(PrzeczytaneBody { do_at })
-}
-
-pub(crate) fn poprawny_watek(s: &str) -> bool {
-    let Some(ogon) = s.strip_prefix("w_") else {
-        return false;
-    };
-    ogon.len() == 21 && ogon.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn poprawny_wpis(s: &str) -> bool {
@@ -1502,6 +1505,9 @@ fn wartosc_nowego(b: &NowyWatekBody) -> Value {
     m.insert("tytul".to_owned(), Value::String(b.tytul.clone()));
     m.insert("koordynator".to_owned(), Value::String(b.koordynator.clone()));
     m.insert("czat".to_owned(), Value::Bool(b.czat));
+    if b.proba {
+        m.insert("proba".to_owned(), Value::Bool(true));
+    }
     m.insert(
         "model".to_owned(),
         match &b.model {
@@ -1543,30 +1549,6 @@ fn odcisk_wyslij(b: &WyslijBody) -> String {
 fn odcisk_nowego(b: &NowyWatekBody) -> String {
     let tekst = hq_rozmowy::json_wartosc(&wartosc_nowego(b)).unwrap_or_default();
     sha256_hex(tekst.as_bytes())
-}
-
-pub(crate) fn watek_krotki(w: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "tytul",
-        "przypiety",
-        "archiwum",
-        "usuniety_at",
-        "rodzaj",
-        "kanal",
-        "czlonkowie",
-        "ostatni_agenci",
-        "aktywnosc_at",
-        "nieprzeczytane",
-        "status",
-        "podglad",
-        "koordynator",
-        "czat",
-    ] {
-        out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out
 }
 
 fn watek_pelny(
@@ -1634,7 +1616,7 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
 }
 
 fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
-    if !poprawny_watek(wid) {
+    if !proba::id_watku(wid) {
         return Err(BladAkcji::Http(crate::blad(
             404,
             "brak",
@@ -2655,6 +2637,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
                     tytul_zrodlo,
                     None,
                     body_klon.czat,
+                    body_klon.proba,
                 )?;
                 if let Some(cel) = cel_klon.as_ref() {
                     let wid = w.get("id").map(wartosc_jako_napis).unwrap_or_default();
@@ -2813,7 +2796,7 @@ async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(201, &Value::Object(wynik))
 }
 
-async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
+pub(crate) async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladAkcji> + Send + 'static) -> Result<T, BladAkcji> {
     match tokio::task::spawn_blocking(f).await {
         Ok(v) => v,
         Err(_) => Err(BladAkcji::Http(blad_wewnetrzny())),
@@ -3172,6 +3155,13 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     }
     let praca_opt = if praca.is_empty() { None } else { Some(praca.as_str()) };
     if let Err(e) = porzadek_pracy(&stan, &wid, praca_opt).await {
+        return blad_z_akcji(e);
+    }
+    // rozmowa próbna nie ma kosza: znika od razu, razem ze wszystkim, co z niej powstało
+    let trwale = trwale || proba::watek(&wid);
+    if proba::watek(&wid)
+        && let Err(e) = crate::slady_proby::usun(&stan.rej, &stan.jarvo_dir, &wid).await
+    {
         return blad_z_akcji(e);
     }
     let wid_klon = wid.clone();

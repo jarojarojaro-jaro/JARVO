@@ -1,7 +1,8 @@
 //! `jarvo-model`: pytanie do innego modelu z kont podłączonych w Jarvie, bez zmiany modelu agenta.
 //!
-//! Jedna tura Hermesa (`hermes chat -Q --oneshot`) w profilu agenta, bez narzędzi, zasad i pamięci. Pytanie idzie
-//! plikiem, więc nie uderza w limit długości polecenia. Logowanie i klucze bierze Hermes.
+//! Jedno wywołanie modelu przez klienta pomocniczego Hermesa w profilu agenta: bez narzędzi, zasad, pamięci i sesji
+//! w historii. `--zapisz` zamiast tego prowadzi zwykłą turę (`hermes chat -Q --oneshot`), która zostaje w historii.
+//! Pytanie idzie plikiem, więc nie uderza w limit długości polecenia. Logowanie i klucze bierze Hermes.
 
 use std::fs;
 use std::io::Write;
@@ -48,6 +49,30 @@ for p in d.get("providers") or []:
 print(json.dumps(out))
 "#;
 
+/// Pytanie bez sesji: plik pytania, model, dostawca, wysiłek (może być pusty), limit czasu w sekundach. Klient sam
+/// ponawia i odświeża logowanie; odpowiedzi innego modelu (dostawca zapasowy) nie podajemy za tę, o którą proszono.
+const PYTANIE_PY: &str = r#"
+import sys
+from pathlib import Path
+plik, model, dostawca, wysilek, czas = sys.argv[1:6]
+from hermes_cli.env_loader import load_hermes_dotenv
+load_hermes_dotenv()
+from agent.auxiliary_client import aux_progress_hook, call_llm, extract_content_or_reasoning
+from hermes_constants import parse_reasoning_effort
+trasa = {}
+try:
+    with aux_progress_hook(lambda: None):
+        odpowiedz = call_llm(
+            provider=dostawca, model=model, timeout=float(czas), route_info=trasa,
+            messages=[{"role": "user", "content": Path(plik).read_text(encoding="utf-8")}],
+            reasoning_config=parse_reasoning_effort(wysilek))
+except Exception as e:
+    sys.exit(f"{type(e).__name__}: {e}")
+if (uzyty := str(trasa.get("model") or model)).rsplit("/", 1)[-1] != model.rsplit("/", 1)[-1]:
+    sys.exit(f"zamiast {model} odpowiedział {uzyty}")
+print(extract_content_or_reasoning(odpowiedz))
+"#;
+
 const OPIS: Opis = Opis {
     opcje: &[
         (&["--model", "-m"], true),
@@ -56,8 +81,9 @@ const OPIS: Opis = Opis {
         (&["--plik"], true),
         (&["--timeout"], true),
         (&["--lista"], false),
+        (&["--zapisz"], false),
     ],
-    pomoc: "Pytanie do innego modelu z kont Jarva; na stdout sama odpowiedź.
+    pomoc: "Pytanie do innego modelu z kont Jarva; na stdout sama odpowiedź. Nic nie zostaje w historii sesji.
 
     jarvo-model -m gpt-6.3-astra --effort high \"Wymyśl 5 pomysłów na …\"
     jarvo-model -m gpt-6.3-astra --plik notatki.md \"Oceń ten plan\"
@@ -68,6 +94,7 @@ const OPIS: Opis = Opis {
   --effort POZIOM     wysiłek myślenia: none, minimal, low, medium, high, xhigh, max, ultra
   --plik PLIK         plik tekstowy dołączony do pytania (można kilka)
   --timeout SEKUNDY   limit czasu odpowiedzi (domyślnie 1800)
+  --zapisz            zostaw pytanie i odpowiedź w historii sesji (domyślnie nie)
   --lista             modele kont podłączonych w tym profilu
 ",
 };
@@ -273,32 +300,44 @@ pub(crate) fn uruchom(
     let plik = PlikPytania::nowy(&tresc)?;
     let sciezka = plik.0.to_string_lossy();
     let budzet = czas.to_string();
-    let mut polecenie = vec![
-        "chat",
-        "-Q",
-        "--oneshot",
-        "--query-file",
-        &sciezka,
-        "-m",
-        model,
-        "--provider",
-        &dostawca,
-        "-t",
-        BEZ_NARZEDZI,
-        "--ignore-rules",
-        "--source",
-        "tool",
-        "--max-turns",
-        "12",
-        "--run-budget",
-        &budzet,
-    ];
-    if let Some(w) = wysilek {
-        polecenie.extend(["--reasoning", w]);
-    }
-    let wynik = hermes
-        .wykonaj(&hermes.program, &polecenie, czas)?
-        .ok_or_else(|| blad(format!("{model} nie odpowiedział w {czas} s")))?;
+    let wynik = if a.jest("--zapisz") {
+        let mut polecenie = vec![
+            "chat",
+            "-Q",
+            "--oneshot",
+            "--query-file",
+            &sciezka,
+            "-m",
+            model,
+            "--provider",
+            &dostawca,
+            "-t",
+            BEZ_NARZEDZI,
+            "--ignore-rules",
+            "--source",
+            "tool",
+            "--max-turns",
+            "12",
+            "--run-budget",
+            &budzet,
+        ];
+        if let Some(w) = wysilek {
+            polecenie.extend(["--reasoning", w]);
+        }
+        hermes.wykonaj(&hermes.program, &polecenie, czas)?
+    } else {
+        let polecenie = [
+            "-c",
+            PYTANIE_PY,
+            &sciezka,
+            model,
+            &dostawca,
+            wysilek.unwrap_or_default(),
+            &budzet,
+        ];
+        hermes.wykonaj(&hermes.python, &polecenie, czas)?
+    };
+    let wynik = wynik.ok_or_else(|| blad(format!("{model} nie odpowiedział w {czas} s")))?;
     let tekst = odpowiedz(&String::from_utf8_lossy(&wynik.stdout));
     if !wynik.status.success() || tekst.is_empty() {
         let szczegoly = koniec(&wynik, 500);

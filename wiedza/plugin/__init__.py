@@ -164,7 +164,7 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
         conn.row_factory = sqlite3.Row
         try:
             cols = {r[1] for r in conn.execute("PRAGMA table_info(tasks)")}
-            chce = [c for c in ("title", "body", "workspace_path", "result", "assignee", "skills") if c in cols]
+            chce = [c for c in ("title", "body", "workspace_path", "result", "assignee", "skills", "session_id") if c in cols]
             if not chce:
                 return {}
             row = conn.execute(f"SELECT {', '.join(chce)} FROM tasks WHERE id = ?", (task_id,)).fetchone()
@@ -175,12 +175,30 @@ def _karta_z_bazy(db: Path, task_id: str) -> Dict[str, Any]:
         return {}
 
 
+def _rodowod_sesji(home: str, sid: str) -> list:
+    """Id sesji nadrzędnych (kompresja, podagent) ze state.db profilu, od najbliższej; błąd = pusta lista."""
+    baza = Path(home) / "state.db"
+    if not sid or not baza.is_file():
+        return []
+    try:
+        conn = sqlite3.connect(baza.absolute().as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            return [x for (x,) in conn.execute(
+                "WITH RECURSIVE r(id, n) AS (SELECT parent_session_id, 1 FROM sessions WHERE id = ? "
+                "UNION SELECT s.parent_session_id, r.n + 1 FROM sessions s JOIN r ON s.id = r.id WHERE r.n < 50) "
+                "SELECT id FROM r WHERE id IS NOT NULL ORDER BY n", (sid,))]
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+
+
 def _modele(argumenty):
     return _modul("jarvo_wiedza_model", "model.py").rownolegle(wywolaj_model, argumenty)
 
 
 _HERMES = {
-    "karta_z_bazy": _karta_z_bazy, "czat_sesji": _czat_sesji, "wiersz_czatu": _wiersz_czatu,
+    "karta_z_bazy": _karta_z_bazy, "rodowod_sesji": _rodowod_sesji, "czat_sesji": _czat_sesji, "wiersz_czatu": _wiersz_czatu,
     "sesje_czatu": lambda stan: list(_sesje_czatu(stan)),
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),
@@ -330,8 +348,9 @@ def blokada_przed_tura(session_id="", turn_id="", user_message=None, **_):
     return _hak("blokada_przed_tura", session_id=session_id, turn_id=turn_id, user_message=user_message)
 
 
-def odpowiedz_na_brief(user_message=None, conversation_history=None, **_):
-    return _hak("odpowiedz_na_brief", user_message=user_message, conversation_history=conversation_history)
+def odpowiedz_na_brief(user_message=None, conversation_history=None, session_id="", **_):
+    return _hak("odpowiedz_na_brief", user_message=user_message, conversation_history=conversation_history,
+                session_id=session_id)
 
 
 def teraz_we_flocie(session_id="", **_):
