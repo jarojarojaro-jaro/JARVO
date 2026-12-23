@@ -37,6 +37,8 @@ pub const WYJSCIE_S: f64 = 0.3;
 pub const ZATRZYMAJ_S: f64 = 5.0;
 pub const ZATRZYMAJ_FORCE_S: f64 = 8.0;
 pub const PRZERWANIA_PONOW: i64 = 1;
+/// Dopisek, który doszedł do przerwanej tury dawniej, jest już w historii sesji i nie wraca do kolejki.
+pub const DOPISEK_WRACA_S: f64 = 600.0;
 /// Zdarzenia sesji omp, które czyta skrzynka (`obsluz` i `zdarzenie`).
 const ZDARZENIA_OMP: [&str; 8] = [
     "agent_start",
@@ -1340,7 +1342,7 @@ fn dokoncz_stop_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
             let mut bez = Map::new();
             if let Value::Object(mapa) = m {
                 for (k, v) in mapa {
-                    if k != "wlaczony" {
+                    if k != "wlaczony" && k != "wlaczony_o" {
                         bez.insert(k, v);
                     }
                 }
@@ -2863,6 +2865,7 @@ fn wlacz_locked<W: Swiat>(sw: &W, st: &mut TuraStan<W>, nazwa: &str) -> Result<(
     d.stan = "wlaczony".into();
     if let Value::Object(mapa) = &mut d.m {
         mapa.insert("wlaczony".into(), Value::String(id.clone()));
+        mapa.insert("wlaczony_o".into(), Value::from(sw.teraz()));
     }
     if d.p.exists() {
         zapisz_json_atomowo(sw, &d.p, d.m.clone())?;
@@ -3440,9 +3443,9 @@ impl<W: Swiat> TuraRdzen<W> {
         wlacz_locked(sw, &mut st, nazwa)
     }
 
-    pub fn do_ponowienia(&self, _sw: &W) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
+    pub fn do_ponowienia(&self, sw: &W) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
         let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(do_ponowienia_stanu(&st))
+        Ok(do_ponowienia_stanu(&st, sw.teraz()))
     }
 
     pub fn zamknij(&self, sw: &W, ponowi: bool) -> Result<bool, W::Blad> {
@@ -3517,7 +3520,7 @@ impl<W: Swiat> TuraRdzen<W> {
             mapa.insert("ponowi".into(), Value::Bool(true));
         } else if !ok && st.zatrzymana.is_some() {
             mapa.insert("zatrzymana".into(), Value::Bool(true));
-        } else if !ok && st.przerwanie.is_some() && !do_ponowienia_stanu(&st).is_empty() {
+        } else if !ok && st.przerwanie.is_some() && !do_ponowienia_stanu(&st, sw.teraz()).is_empty() {
             mapa.insert("ponowi".into(), Value::Bool(true));
         }
         tura_zapisz_locked(sw, &mut st, Value::Object(mapa))?;
@@ -3562,17 +3565,81 @@ impl<W: Swiat> TuraRdzen<W> {
     }
 }
 
-fn do_ponowienia_stanu<W: Swiat>(st: &TuraStan<W>) -> Vec<(PathBuf, Value)> {
-    let mut wszystkie: Vec<(PathBuf, Value)> = st.partia.clone();
-    for d in &st.dopiski {
-        if d.stan == "wlaczony" {
-            wszystkie.push((d.p.clone(), d.m.clone()));
+fn do_ponowienia_stanu<W: Swiat>(st: &TuraStan<W>, teraz: f64) -> Vec<(PathBuf, Value)> {
+    let dopiski: Vec<(PathBuf, Value)> = st
+        .dopiski
+        .iter()
+        .filter(|d| d.stan == "wlaczony")
+        .map(|d| (d.p.clone(), d.m.clone()))
+        .collect();
+    wybierz_do_ponowienia(&st.partia, &dopiski, teraz)
+        .into_iter()
+        .filter(|(p, _)| p.exists())
+        .collect()
+}
+
+/// Po przerwaniu wracają wiadomości, od których tura ruszyła, i dopiski z ostatnich `DOPISEK_WRACA_S` sekund, każda
+/// najwyżej `PRZERWANIA_PONOW` razy. Gdy nic z tego nie zostaje, wraca ostatni dopisek, żeby praca ruszyła dalej.
+fn wybierz_do_ponowienia(
+    partia: &[(PathBuf, Value)],
+    dopiski: &[(PathBuf, Value)],
+    teraz: f64,
+) -> Vec<(PathBuf, Value)> {
+    let moze = |m: &Value| get(m, "przerwania").map(val_i64).unwrap_or(0) < PRZERWANIA_PONOW;
+    let swiezy = |m: &Value| get(m, "wlaczony_o").is_none_or(|o| teraz - val_f64(o) <= DOPISEK_WRACA_S);
+    let mut wynik: Vec<(PathBuf, Value)> = partia
+        .iter()
+        .filter(|(_, m)| moze(m))
+        .chain(dopiski.iter().filter(|(_, m)| moze(m) && swiezy(m)))
+        .cloned()
+        .collect();
+    if wynik.is_empty() {
+        wynik.extend(dopiski.iter().rev().find(|(_, m)| moze(m)).cloned());
+    }
+    wynik
+}
+
+/// Dopiski, które doszły do tury ubitej razem ze skrzynką, leżą dalej w `nowe/`: dawne są już w historii sesji
+/// i idą do `zrobione/`, świeże wracają jako ponowienie.
+fn po_ubitej_turze<W: Swiat>(
+    sw: &W,
+    w: &W::Obiekt,
+    wszystkie: &[(PathBuf, Value)],
+) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
+    let (doszly, nowe): (Vec<_>, Vec<_>) = wszystkie
+        .iter()
+        .cloned()
+        .partition(|(_, m)| get(m, "wlaczony_o").is_some());
+    if doszly.is_empty() {
+        return Ok(nowe);
+    }
+    let wracaja = wybierz_do_ponowienia(&nowe, &doszly, sw.teraz());
+    for (p, m) in &doszly {
+        if p.exists() && !wracaja.iter().any(|(q, _)| q == p) {
+            przenies_core(sw, p, m, &w_zrobione(sw, w)?, obj(vec![]))?;
         }
     }
-    wszystkie
-        .into_iter()
-        .filter(|(p, m)| p.exists() && get(m, "przerwania").map(val_i64).unwrap_or(0) < PRZERWANIA_PONOW)
-        .collect()
+    let mut wynik = Vec::with_capacity(wracaja.len());
+    for (p, m) in wszystkie {
+        if get(m, "wlaczony_o").is_none() {
+            wynik.push((p.clone(), m.clone()));
+        } else if wracaja.iter().any(|(q, _)| q == p) {
+            let nowy = jako_ponowienie(m);
+            zapisz_json_atomowo(sw, p, nowy.clone())?;
+            wynik.push((p.clone(), nowy));
+        }
+    }
+    Ok(wynik)
+}
+
+/// Wiadomość wracająca do kolejki po przerwanej turze: bez śladu tamtej tury, z licznikiem przerwań.
+fn jako_ponowienie(m: &Value) -> Value {
+    let mut nowy = m.as_object().cloned().unwrap_or_default();
+    nowy.shift_remove("wlaczony");
+    nowy.shift_remove("wlaczony_o");
+    let ile = nowy.get("przerwania").map(val_i64).unwrap_or(0);
+    nowy.insert("przerwania".into(), Value::from(ile + 1));
+    Value::Object(nowy)
 }
 
 // ---------------------------------------------------------------- skrzynka (Sesja)
@@ -4328,6 +4395,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         blokady: &Arc<Mutex<Blokady>>,
     ) -> Result<(), W::Blad> {
         let w = self.w.clone();
+        let wszystkie = &po_ubitej_turze(sw, &w, wszystkie)?;
         if wszystkie.is_empty() {
             return Ok(());
         }
@@ -4833,7 +4901,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut bez = Map::new();
                 if let Value::Object(mapa) = m {
                     for (k, v) in mapa {
-                        if k != "wlaczony" {
+                        if k != "wlaczony" && k != "wlaczony_o" {
                             bez.insert(k.clone(), v.clone());
                         }
                     }
@@ -5082,19 +5150,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             let wracaja_v = sw.wywolaj_metode(t, "do_ponowienia", vec![], None)?;
             let wracaja = partia_z_wartosci(&wracaja_v);
             for (p, m) in &wracaja {
-                let mut nowy = Map::new();
-                if let Value::Object(mapa) = m {
-                    for (k, v) in mapa {
-                        if k != "wlaczony" {
-                            nowy.insert(k.clone(), v.clone());
-                        }
-                    }
-                }
-                nowy.insert(
-                    "przerwania".into(),
-                    Value::from(val_i64(get(m, "przerwania").unwrap_or(&Value::Null)) + 1),
-                );
-                zapisz_json_atomowo(sw, p, Value::Object(nowy))?;
+                zapisz_json_atomowo(sw, p, jako_ponowienie(m))?;
             }
             if !wracaja.is_empty() {
                 rdzen_zapisz_stan(sw, &w, obj(vec![("ostatni_blad", Value::from(sw.teraz()))]))?;
@@ -5111,9 +5167,25 @@ impl<W: Swiat> SesjaRdzen<W> {
                 )?;
                 let ponowione: std::collections::HashSet<PathBuf> = wracaja.iter().map(|(p, _)| p.clone()).collect();
                 wszystkie.retain(|(p, _)| !ponowione.contains(p));
-                if wszystkie.is_empty() {
-                    return Ok(());
-                }
+            }
+            let (dawne, reszta): (Vec<_>, Vec<_>) =
+                wszystkie.into_iter().partition(|(_, m)| get(m, "wlaczony_o").is_some());
+            for (p, m) in &dawne {
+                przenies_core(
+                    sw,
+                    p,
+                    m,
+                    &w_zrobione(sw, &w)?,
+                    obj(vec![
+                        ("odpowiedz", Value::String(pelna.clone())),
+                        ("sekundy", Value::from(sekundy)),
+                        ("tura", Value::String(t_id.clone())),
+                    ]),
+                )?;
+            }
+            wszystkie = reszta;
+            if wszystkie.is_empty() {
+                return Ok(());
             }
         }
         if !ok {
@@ -6626,6 +6698,31 @@ pub fn wez_blokade_fd(_fd: i32, _przerwanie: &mut dyn FnMut() -> io::Result<()>)
 mod testy {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn po_przerwaniu_nie_wracaja_dopiski_juz_obsluzone() {
+        let w = |n: &str, m: Value| (PathBuf::from(n), m);
+        let nazwy = |x: Vec<(PathBuf, Value)>| -> Vec<String> {
+            x.iter().map(|(p, _)| p.to_string_lossy().into_owned()).collect()
+        };
+        let partia = [w("zlecenie", json!({}))];
+        let dopiski = [
+            w("dawny", json!({"wlaczony_o": 1000.0})),
+            w("swiezy", json!({"wlaczony_o": 9500.0})),
+            w("swiezy-drugi-raz", json!({"wlaczony_o": 9900.0, "przerwania": 1})),
+        ];
+        assert_eq!(
+            nazwy(wybierz_do_ponowienia(&partia, &dopiski, 10_000.0)),
+            ["zlecenie", "swiezy"]
+        );
+        // drugie przerwanie: zlecenie już raz wróciło, świeżych nie ma, a praca i tak rusza dalej
+        let partia = [w("zlecenie", json!({"przerwania": 1}))];
+        assert_eq!(
+            nazwy(wybierz_do_ponowienia(&partia, &dopiski[..2], 99_000.0)),
+            ["swiezy"]
+        );
+        assert!(wybierz_do_ponowienia(&partia, &[], 99_000.0).is_empty());
+    }
 
     #[test]
     fn koniec_limitu_i_godzina() {
