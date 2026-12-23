@@ -25,13 +25,17 @@ on:
         description: "macOS zbudowany poza GitHubem (własny Mac): bez maszyn macOS i bez publikacji, wydanie składa właściciel"
         type: boolean
         default: false
+      tylko_macos:
+        description: "Sam macOS do gotowego wydania: bez testów i bez publikacji, plik dołącza właściciel"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 # jedna kolejka na całe repo: dwa przebiegi z tym samym skrótem (push na main i na rust) nie budują jednego wydania
 concurrency:
-  group: rdzen
+  group: rdzen${{ inputs.tylko_macos && '-macos' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -55,6 +59,7 @@ jobs:
         run: |
           tag="rdzen-$(python3 scripts/rdzen.py skrot | cut -c1-12)"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "${{ inputs.tylko_macos }}" = true ]; then echo "budowa=1" >> "$GITHUB_OUTPUT"; exit 0; fi
           szkic="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo brak)"
           if [ "$szkic" = false ]; then
             echo "Wydanie $tag już jest: nic do zrobienia."
@@ -74,12 +79,13 @@ jobs:
             {"platforma":"windows-x64","os":"windows-2025","cel":"x86_64-pc-windows-msvc"},
             {"platforma":"windows-arm64","os":"windows-11-arm","cel":"aarch64-pc-windows-msvc"}]'
           if [ "${{ inputs.macos_osobno }}" = true ]; then lista="$(jq '[.[] | select(.platforma != "macos-arm64")]' <<< "$lista")"; fi
+          if [ "${{ inputs.tylko_macos }}" = true ]; then lista="$(jq '[.[] | select(.platforma == "macos-arm64")]' <<< "$lista")"; fi
           echo "lista=$(jq -c . <<< "$lista")" >> "$GITHUB_OUTPUT"
 
   testy:
     name: testy ${{ matrix.os }}
     needs: wydanie
-    if: needs.wydanie.outputs.budowa == '1'
+    if: needs.wydanie.outputs.budowa == '1' && !inputs.tylko_macos
     strategy:
       fail-fast: false
       matrix:
@@ -171,7 +177,7 @@ jobs:
   publikuj:
     name: Wydanie z sumami
     needs: [wydanie, testy, buduj]
-    if: needs.wydanie.outputs.budowa == '1' && !inputs.macos_osobno
+    if: needs.wydanie.outputs.budowa == '1' && !inputs.macos_osobno && !inputs.tylko_macos
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
