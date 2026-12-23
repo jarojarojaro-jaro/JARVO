@@ -43,9 +43,9 @@ pub const PRZED_REDAKCJA: usize = 262_144;
 /// Znacznik ukrytej treści pliku z poświadczeniami.
 pub const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]";
 /// Ile bajtów osi sesji omp trzyma proces (każda najwyżej 200 wpisów).
-pub const PAMIEC_OSI_OMP: usize = 8 << 20;
+pub const PAMIEC_OSI_OMP: usize = 6 << 20;
 /// Ile bajtów pozycji członków trzyma proces.
-pub const PAMIEC_CZLONKOW: usize = 24 << 20;
+pub const PAMIEC_CZLONKOW: usize = 16 << 20;
 /// Wzór początku błędu narzędzia.
 pub const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)"#;
 /// Wzór linii cichej odpowiedzi agenta.

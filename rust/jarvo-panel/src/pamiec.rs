@@ -25,15 +25,18 @@ mod alokator {
 mod alokator {
     use std::sync::OnceLock;
     use std::thread::Thread;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Areny bez limitu (8 na rdzeń) trzymałyby osobne wolne strony dla każdego wątku.
     const ARENY: libc::c_int = 2;
     /// Większe bloki dostają własne mapowanie i wracają do systemu od razu po zwolnieniu.
     const WLASNE_MAPOWANIE: libc::c_int = 256 * 1024;
     const CO_ILE: Duration = Duration::from_secs(5);
-    /// O tyle musi urosnąć proces od ostatniego sprzątania, żeby opłacało się przejść całą stertę.
+    /// O tyle musi urosnąć proces od ostatniego sprzątania, żeby opłacało się od razu przejść całą stertę.
     const PRZYROST: usize = 16 << 20;
+    /// Mniejszy przyrost wraca do systemu przy rzadszym sprzątaniu.
+    const MALY_PRZYROST: usize = 4 << 20;
+    const RZADZIEJ: Duration = Duration::from_secs(30);
 
     static SPRZATACZ: OnceLock<Thread> = OnceLock::new();
 
@@ -59,14 +62,19 @@ mod alokator {
     }
 
     fn sprzataj() {
-        let mut po_sprzataniu = 0;
+        let (mut po_sprzataniu, mut kiedy) = (0, Instant::now());
         loop {
             std::thread::park_timeout(CO_ILE);
             let Some(teraz) = anonimowa() else { return };
-            if teraz > po_sprzataniu + PRZYROST {
+            let prog = if kiedy.elapsed() < RZADZIEJ {
+                PRZYROST
+            } else {
+                MALY_PRZYROST
+            };
+            if teraz > po_sprzataniu + prog {
                 // SAFETY: malloc_trim nie przyjmuje wskaźników i sam blokuje areny.
                 unsafe { libc::malloc_trim(0) };
-                po_sprzataniu = anonimowa().unwrap_or(teraz);
+                (po_sprzataniu, kiedy) = (anonimowa().unwrap_or(teraz), Instant::now());
             } else {
                 po_sprzataniu = po_sprzataniu.min(teraz);
             }

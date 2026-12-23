@@ -72,7 +72,7 @@ impl Stan {
 }
 
 /// Bajty wierszy rozmów w pamięci: najdłuższa rozmowa po spakowaniu ma ich ok. 20 MB.
-const PAMIEC_WIERSZY: usize = 48 << 20;
+const PAMIEC_WIERSZY: usize = 32 << 20;
 
 type Wpis = std::sync::Arc<Mutex<Option<Stan>>>;
 type KluczSesji = (PathBuf, String);
