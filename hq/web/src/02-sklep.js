@@ -76,7 +76,7 @@ function stanPoczatkowy() {
     okno_aktualizacji: false,   // okno „Agenci pracują” (62-ustawienia.js) w korzeniu aplikacji, obok OknoPytania
     funkcje: {}, blad_aplikacji: false,
     podpowiedzi: null,  // ekran startu: {tryb, podpowiedzi, czeka, wersja} z GET /podpowiedzi
-    poznanie: null,     // „trwa”: pierwsze spotkanie otwarte (37-poznajmy.js) do „Do pracy”, „Pomiń” albo „Zrobię to później”
+    poznanie: null,     // „trwa”: pierwsze spotkanie otwarte (37-poznajmy.js) do „Do pracy”, „Dokończę później” albo „Zrobię to później”
   };
 }
 

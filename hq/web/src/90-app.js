@@ -374,7 +374,7 @@ function AplikacjaJarvo() {
     if (przed === false && polaczony && got.profil_wlasciciela && got.pierwsza_sesja === "" && !poznanie) {
       akcje.zacznijPierwszaSesje().catch(() => {});
     }
-  }, [polaczony]);
+  }, [polaczony, !!got]);
 
   // przejście w inne miejsce zamyka wysunięty pasek (telefon); ostatni wątek i rozmówca zostają w pamięci przeglądarki
   useEffect(() => {

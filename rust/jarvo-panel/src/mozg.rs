@@ -911,7 +911,7 @@ fn blad_mozgu(kod: &str, nazwa: &str) -> Response {
         "klucz_odrzucony" => crate::blad(
             422,
             kod,
-            &format!("{pl_n} nie przyjął tego klucza. Sprawdź, czy wkleiłeś go w całości i czy jest aktywny."),
+            &format!("{pl_n} nie przyjął tego klucza. Sprawdź, czy jest cały i aktywny."),
             &format!("{en_n} did not accept this key. Check that you pasted all of it and that it is active."),
         ),
         "brak_polaczenia" => crate::blad(

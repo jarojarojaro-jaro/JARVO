@@ -459,7 +459,7 @@ pub struct Obraz {
     ostatni: String,
     nowosci: Vec<String>,
     brak_chrome: bool,
-    uwagi: usize,
+    uwagi: Vec<String>,
 }
 
 impl Obraz {
@@ -488,7 +488,7 @@ impl Obraz {
             ostatni: String::new(),
             nowosci: Vec::new(),
             brak_chrome: false,
-            uwagi: 0,
+            uwagi: Vec::new(),
         }
     }
 
@@ -557,7 +557,7 @@ impl Obraz {
             if uwaga.starts_with("Brak Google Chrome") {
                 self.brak_chrome = true;
             } else {
-                self.uwagi += 1;
+                self.uwagi.push(uwaga.to_owned());
             }
         } else if tresc.starts_with("[Powrót do wersji") {
             self.powrot = true;
@@ -811,11 +811,20 @@ impl Obraz {
                     .map(|x| format!("  {}", w.szary(x))),
             );
         }
-        if self.uwagi > 0 {
-            wynik.push(format!(
-                "  {}",
-                w.szary(&format!("{} ({}): {log}", self.t(("Uwagi", "Notes")), self.uwagi))
-            ));
+        // treść uwagi od razu, bez szukania jej w dzienniku; przy wielu dwie pierwsze, a reszta zostaje w pliku
+        for uwaga in self.uwagi.iter().take(2) {
+            wynik.extend(
+                zawin(
+                    &format!("{} {uwaga}", self.t(("Uwaga:", "Note:"))),
+                    kolumny.saturating_sub(3),
+                )
+                .iter()
+                .map(|x| format!("  {}", w.szary(x))),
+            );
+        }
+        if self.uwagi.len() > 2 {
+            let reszta = format!("{} {log}", self.t(("Pozostałe uwagi:", "More notes:")));
+            wynik.push(format!("  {}", w.szary(&reszta)));
         }
         wynik.push(String::new());
         wynik
@@ -2096,6 +2105,27 @@ mod testy {
         o.wiersz("Na tablicy pracuje agent (1 kart): aktualizuję po ich końcu.", 2.0);
         let linie = czysto(&o.niepowodzenie("jarvo update", "LOG", 80, 24)).join("\n");
         assert!(linie.contains("jarvo update --po-kartach"), "{linie}");
+    }
+
+    #[test]
+    fn uwagi_widac_z_trescia_a_nadmiar_zostaje_w_dzienniku() {
+        let mut o = Obraz::nowy(PL, Tryb::Instalacja, true, 0.0);
+        o.wiersz(
+            "Uwaga: autostart nie ruszył, włącz go poleceniem jarvo autostart wlacz",
+            1.0,
+        );
+        let jedna = czysto(&o.sukces(2.0, &Sukces::default(), "~/dziennik", 80, 24)).join("\n");
+        assert!(
+            jedna.contains("Uwaga: autostart nie ruszył") && !jedna.contains("~/dziennik"),
+            "{jedna}"
+        );
+        o.wiersz("Uwaga: druga", 1.0);
+        o.wiersz("Uwaga: trzecia", 1.0);
+        let trzy = czysto(&o.sukces(3.0, &Sukces::default(), "~/dziennik", 80, 24)).join("\n");
+        assert!(
+            trzy.contains("Uwaga: druga") && !trzy.contains("trzecia") && trzy.contains("~/dziennik"),
+            "{trzy}"
+        );
     }
 
     #[test]

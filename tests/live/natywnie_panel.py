@@ -400,8 +400,7 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     musi(strona.locator(".j-mozg-tresc .j-btn-glowny").is_disabled(), "„Podłącz” aktywne przy nieznanym kluczu")
     ctx.route("**/api/plugins/jarvo-hq/app/klucz", lambda r: r.fulfill(
         status=422, content_type="application/json", body=json.dumps({"blad": {
-            "kod": "klucz_odrzucony", "komunikat": "OpenRouter nie przyjął tego klucza. Sprawdź, czy wkleiłeś go "
-            "w całości i czy jest aktywny.", "komunikat_en": "OpenRouter did not accept this key."}})))
+            "kod": "klucz_odrzucony", "komunikat": "OpenRouter nie przyjął tego klucza. Sprawdź, czy jest cały i aktywny.", "komunikat_en": "OpenRouter did not accept this key."}})))
     pole.fill(KLUCZE[1][0])
     strona.click(".j-mozg-tresc .j-btn-glowny")
     strona.wait_for_selector(".j-mozg-karta .j-poz-blad", timeout=15000)

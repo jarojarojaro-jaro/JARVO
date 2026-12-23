@@ -532,7 +532,7 @@ def obchod(browser, root, out, wynik, tel):
             kontrolki = [(i, k) for i, f in enumerate(pg.frames) if i == 0 or f.frame_element().is_visible()
                          for k in f.evaluate('() => spis()')]
             ekran['kontrolki'] = len(kontrolki)
-            # Najpierw wnętrze, potem nawigacja. Pomiń zamyka ekran tylko raz.
+            # Najpierw wnętrze, potem nawigacja. „Dokończę później” zamyka ekran tylko raz.
             def kolejnosc(para):
                 i, k = para
                 zamyka = any(x in k['klasa'] for x in ('j-poz-pomin', 'j-zwin', 'j-menu-btn', 'j-mozg-x', 'j-got-b'))
@@ -652,7 +652,7 @@ def obchod(browser, root, out, wynik, tel):
             if pg.locator('.j-poz-pomin').is_visible():
                 pg.locator('.j-poz-pomin').click()
                 if stan == 'spotkanie':
-                    ekran['bledy'].append('Pomiń wymagało drugiej próby')
+                    ekran['bledy'].append('„Dokończę później” wymagało drugiej próby')
         except PlaywrightTimeout as e:
             ekran['brak'] = str(e).splitlines()[0]
             print(tryb, nazwa, 'brak:', ekran['brak'], flush=True)
