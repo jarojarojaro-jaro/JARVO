@@ -202,16 +202,20 @@ naglowek() {
   printf '\n'
 }
 
+rozmiar_okna() {   # ustawia WIERSZE i KOLUMNY
+  local rozmiar
+  rozmiar="$(stty size 2>/dev/null < /dev/tty || true)"
+  case "$rozmiar" in [1-9]*' '[1-9]*) ;; *) rozmiar='24 80' ;; esac
+  WIERSZE="${rozmiar% *}"; KOLUMNY="${rozmiar#* }"
+}
+
 ekran_start() {   # żywy ekran tylko tam, gdzie terminal go umie; inaczej zostaje linia po linii
-  local rozmiar wiersze
   if [ "$DRY" = 1 ] || [ ! -t 1 ] || [ "${JARVO_EKRAN:-}" = 0 ] || [ -n "${NO_COLOR:-}" ] || [ -n "${CI:-}" ]; then
     return 0
   fi
   case "${TERM:-}" in ''|dumb) return 0 ;; esac
-  rozmiar="$(stty size 2>/dev/null < /dev/tty || true)"
-  case "$rozmiar" in [1-9]*' '[1-9]*) ;; *) rozmiar='24 80' ;; esac
-  wiersze="${rozmiar% *}"; KOLUMNY="${rozmiar#* }"
-  if [ "$KOLUMNY" -lt 50 ] || [ "$wiersze" -lt 12 ]; then return 0; fi
+  rozmiar_okna
+  if [ "$KOLUMNY" -lt 50 ] || [ "$WIERSZE" -lt 12 ]; then return 0; fi
   mkdir -p "$LOGI" 2>/dev/null && : 2>/dev/null >> "$LOGI/instalacja.log" || return 0
   LOG="$LOGI/instalacja.log"
   case "$PLATFORMA:${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
@@ -228,10 +232,12 @@ ekran_start() {   # żywy ekran tylko tam, gdzie terminal go umie; inaczej zosta
   PID_TLA=''
   LINIA=''
   TYKNIEC=0
+  OKNO=''                          # 1 = okno zmieniło rozmiar, więc linia rysuje ekran od nowa
   # wciskane klawisze nie psują rysunku; ustawienie terminala wraca przy każdym końcu skryptu
   STTY="$(stty -g 2>/dev/null < /dev/tty || true)"
   trap ekran_koniec EXIT
   trap ekran_przerwane INT TERM
+  trap 'OKNO=1' WINCH
   stty -echo 2>/dev/null < /dev/tty || true
   naglowek
   printf '\n'
@@ -256,6 +262,13 @@ krok() {   # <która część z 4> <sekunda przebiegu> <ile zwykle trwa>
 }
 
 linia() {   # żywa linia: pasek, procent, etap i czas do końca (jak Obraz::region w ekran.rs)
+  if [ -n "$OKNO" ]; then          # terminal zawinął stare wiersze po swojemu: czysty ekran zamiast liczenia wierszy
+    OKNO=''; LINIA=''
+    rozmiar_okna
+    printf '%s[2;1H%s[J%s[H%s[2K' "$ESC" "$ESC" "$ESC" "$ESC"      # nie [2J: część terminali odkłada wtedy ekran do historii
+    naglowek
+    printf '\n'
+  fi
   local szer=18 prawa=$((KOLUMNY - 2)) minelo=$((SECONDS - K_START)) reszta procent pelne czas tekst miejsce pasek i
   if [ "$KOLUMNY" -lt 70 ]; then szer=10; elif [ "$KOLUMNY" -ge 100 ]; then szer=26; fi
   if [ "$prawa" -gt 96 ]; then prawa=96; fi
@@ -281,7 +294,7 @@ linia() {   # żywa linia: pasek, procent, etap i czas do końca (jak Obraz::reg
     pasek="$pasek${ESC}[0m"
   fi
   i="$(printf '  %s  %3d%%  %-*s  %s' "$pasek" "$procent" "$miejsce" "$tekst" "${ESC}[38;5;245m$czas${ESC}[0m")"
-  if [ "$i" != "$LINIA" ]; then LINIA="$i"; printf '%s[1A\r%s%s[K\n' "$ESC" "$i" "$ESC"; fi
+  if [ "$i" != "$LINIA" ]; then LINIA="$i"; printf '%s[?7l%s[1A\r%s%s[K\n%s[?7h' "$ESC" "$ESC" "$i" "$ESC" "$ESC"; fi
 }
 
 wykonaj() {   # program z wyjściem na ekran, a przy żywym ekranie do logu, z odświeżaną linią
@@ -291,6 +304,7 @@ wykonaj() {   # program z wyjściem na ekran, a przy żywym ekranie do logu, z o
   PID_TLA=$!
   while kill -0 "$PID_TLA" 2>/dev/null; do linia; sleep 0.1; done
   wait "$PID_TLA" || kod=$?
+  if [ "$kod" = 156 ]; then kod=0; wait "$PID_TLA" || kod=$?; fi       # czekanie przerwał sygnał zmiany okna
   PID_TLA=''
   return "$kod"
 }
@@ -566,7 +580,7 @@ instalator() {   # python -I -X utf8 <app>/jarvo/start.py instaluj [opcje]
   # bez JARVO_TOKEN: klucz był potrzebny tylko do pobrania kodu, a z otoczenia instalatora przeszedłby do gita, uv,
   # npm i serwisu Jarva (skrypt działa we własnym procesie, więc powłoka właściciela go nie traci)
   unset JARVO_TOKEN
-  if [ "$EKRAN" = 1 ]; then export JARVO_EKRAN="$START $JEZYK $KOLORY $ZNAKI 1"; fi
+  if [ "$EKRAN" = 1 ]; then export JARVO_EKRAN="$START $JEZYK $KOLORY $ZNAKI 1 $KOLUMNY"; fi
   # przy `curl | bash` wejściem jest sam skrypt: pytania instalatora czytają z terminala, a bez niego z /dev/null
   KOD=0
   if [ -t 0 ]; then

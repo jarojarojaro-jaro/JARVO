@@ -7,8 +7,10 @@
 //! odświeża żywą linię.
 //!
 //! Bootstrap (`install.sh`, `install.ps1`) rysuje początek sam i oddaje ekran zmienną `JARVO_EKRAN`:
-//! `<start: sekundy od 1970> <pl|en> <24|256> <utf8|ascii> <linie żywej części>`; `JARVO_EKRAN=0` wyłącza ekran.
+//! `<start: sekundy od 1970> <pl|en> <24|256> <utf8|ascii> <linie żywej części> <kolumny>`; `JARVO_EKRAN=0` wyłącza ekran.
 //! Robot, napis i czasy są w trzech plikach takie same (pilnuje `tests/test_natywne_cli.py`).
+
+mod angielski;
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
@@ -416,6 +418,8 @@ fn rozpoznaj(wiersz: &str, jezyk: Jezyk) -> Option<(usize, String)> {
         .position(|p| matches!(p.wzor, Wzor::Dodatki | Wzor::Narzedzia) && szukany(p))?;
     let opis = if dodatek(krok) {
         wybierz(opis_dodatku(krok))
+    } else if jezyk == Jezyk::En {
+        krok.replace(" i ", " and ").replace("fonty", "fonts")
     } else {
         krok.to_owned()
     };
@@ -494,6 +498,14 @@ impl Obraz {
 
     fn t(&self, d: Dwa) -> &'static str {
         if self.wyglad.jezyk == Jezyk::Pl { d.0 } else { d.1 }
+    }
+
+    /// Powód albo uwaga instalatora w języku ekranu; `None` = znamy to tylko po polsku, a ekran mówi po angielsku.
+    fn po_ludzku(&self, tekst: &str) -> Option<String> {
+        match self.wyglad.jezyk {
+            Jezyk::Pl => Some(tekst.to_owned()),
+            Jezyk::En => angielski::przetlumacz(tekst),
+        }
     }
 
     /// Kolumna czasów tego przebiegu.
@@ -813,6 +825,9 @@ impl Obraz {
         }
         // treść uwagi od razu, bez szukania jej w dzienniku; przy wielu dwie pierwsze, a reszta zostaje w pliku
         for uwaga in self.uwagi.iter().take(2) {
+            let uwaga = self
+                .po_ludzku(uwaga)
+                .unwrap_or_else(|| format!("one more thing to check, described in {log}"));
             wynik.extend(
                 zawin(
                     &format!("{} {uwaga}", self.t(("Uwaga:", "Note:"))),
@@ -851,9 +866,10 @@ impl Obraz {
                     czas_trwania(t)
                 )),
             ];
-            if !self.nowosci.is_empty() {
+            // tematy zmian są po polsku, więc po angielsku zostaje sama nowa wersja
+            if !self.nowosci.is_empty() && w.jezyk == Jezyk::Pl {
                 tekst.push(String::new());
-                tekst.push(w.tekst(self.t(("Co nowego:", "What's new:"))));
+                tekst.push(w.tekst("Co nowego:"));
                 let szer = kolumny.saturating_sub(if kolumny >= 72 { 34 } else { 4 }).min(66);
                 tekst.extend(
                     self.nowosci
@@ -1049,7 +1065,10 @@ impl Opis {
         ]
         .iter()
         .any(|x| male.contains(x));
-        let szczegoly = surowe.lines().map(str::to_owned).collect();
+        let powod = o
+            .po_ludzku(surowe)
+            .unwrap_or_else(|| "The exact reason is in the log, in Polish.".to_owned());
+        let szczegoly = powod.lines().map(str::to_owned).collect();
         if siec {
             return Opis {
                 naglowek: o.t(("Nie udało się pobrać plików.", "The download failed.")).to_owned(),
@@ -1291,6 +1310,8 @@ impl Wyglad {
         Wyglad {
             jezyk: if WINDOWS {
                 jezyk_windows()
+            } else if MACOS {
+                jezyk_z_apple(&jezyki_macos())
             } else {
                 jezyk_z_locale(&pierwsza(&["LC_ALL", "LC_MESSAGES", "LANG"]))
             },
@@ -1300,14 +1321,32 @@ impl Wyglad {
     }
 }
 
-/// `pl_PL.UTF-8` i brak ustawienia (`C`, `POSIX`): polski jak reszta wypisów; inny język: angielski.
+/// `pl_PL.UTF-8` = polski; inny język i brak ustawienia (puste, `C`, `POSIX`) = angielski. Tak samo w `install.sh`.
 fn jezyk_z_locale(locale: &str) -> Jezyk {
-    let kod = locale.split(['.', '_', '@']).next().unwrap_or("").to_lowercase();
-    if matches!(kod.as_str(), "" | "c" | "posix" | "pl") {
+    if locale.split(['.', '_', '-', '@']).next() == Some("pl") {
         Jezyk::Pl
     } else {
         Jezyk::En
     }
+}
+
+/// Pierwszy język z ustawień systemu macOS (wypis `defaults read -g AppleLanguages`); `LANG` go nie zna.
+fn jezyk_z_apple(wypis: &str) -> Jezyk {
+    jezyk_z_locale(
+        wypis
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .find(|x| !x.is_empty())
+            .unwrap_or(""),
+    )
+}
+
+fn jezyki_macos() -> String {
+    let argv = ["/usr/bin/defaults", "read", "-g", "AppleLanguages"].map(str::to_owned);
+    let mut przerwanie = || Ok::<(), io::Error>(());
+    crate::zmiany_hosta::uruchom_domyslnie(&argv, 5.0, &mut przerwanie)
+        .ok()
+        .filter(|(kod, _)| *kod == 0)
+        .map_or_else(String::new, |(_, wypis)| wypis)
 }
 
 #[cfg(windows)]
@@ -1335,8 +1374,9 @@ pub fn mozliwy(env: &dyn Fn(&str) -> Option<String>, terminal: bool) -> bool {
         && (WINDOWS || !term.is_empty())
 }
 
-/// Ekran oddany przez bootstrap: sekundy od wklejenia polecenia, wygląd i linie żywej części.
-fn oddany(wartosc: &str, teraz: f64) -> Option<(f64, Wyglad, usize)> {
+/// Ekran oddany przez bootstrap: sekundy od wklejenia polecenia, wygląd, linie żywej części i kolumny, na które je
+/// narysował (starszy bootstrap ich nie podaje).
+fn oddany(wartosc: &str, teraz: f64) -> Option<(f64, Wyglad, usize, Option<usize>)> {
     let mut x = wartosc.split_whitespace();
     let minelo = teraz - x.next()?.parse::<f64>().ok()?;
     let jezyk = match x.next()? {
@@ -1347,6 +1387,7 @@ fn oddany(wartosc: &str, teraz: f64) -> Option<(f64, Wyglad, usize)> {
     let pelne_kolory = x.next()? == "24";
     let znaki = x.next()? == "utf8";
     let linie = x.next()?.parse().ok()?;
+    let kolumny = x.next().and_then(|k| k.parse().ok());
     // starsza wartość to zmienna odziedziczona po innej instalacji, a nie ten przebieg
     (0.0..7200.0).contains(&minelo).then_some((
         minelo,
@@ -1356,6 +1397,7 @@ fn oddany(wartosc: &str, teraz: f64) -> Option<(f64, Wyglad, usize)> {
             pelne_kolory,
         },
         linie,
+        kolumny,
     ))
 }
 
@@ -1522,6 +1564,22 @@ struct Wnetrze {
     przedtem: f64,
     linie: usize,
     ostatnio: Vec<String>,
+    /// Rozmiar okna przy ostatnim rysowaniu (kolumny, wiersze).
+    okno: (usize, usize),
+    /// Panel otworzy się w przeglądarce tego komputera (zdanie w nagłówku).
+    przegladarka: bool,
+}
+
+/// Początek ekranu po zmianie rozmiaru okna. Terminal zawija wtedy stare wiersze po swojemu (jedne tak, inne nie), więc
+/// nie da się policzyć, o ile wierszy wrócić: czyścimy okno i rysujemy nagłówek od nowa. Od drugiego wiersza w dół,
+/// a pierwszy osobno, bo po skasowaniu całego ekranu naraz część terminali odkłada go do historii przewijania.
+fn od_nowa(naglowek: &[String]) -> String {
+    let mut w = "\x1b[2;1H\x1b[J\x1b[H\x1b[2K".to_owned();
+    for l in naglowek {
+        w.push_str(l);
+        w.push_str("\r\n");
+    }
+    w
 }
 
 impl Wnetrze {
@@ -1529,9 +1587,13 @@ impl Wnetrze {
         self.przedtem + self.start.elapsed().as_secs_f64()
     }
 
-    fn zamaluj(&mut self, linie: &[String]) {
-        let mut w = String::new();
-        if self.linie > 0 {
+    fn zamaluj(&mut self, linie: &[String], okno: (usize, usize)) {
+        // bez zawijania: okno mogło się zwęzić po odczycie rozmiaru
+        let mut w = "\x1b[?7l".to_owned();
+        if okno != self.okno {
+            self.okno = okno;
+            w.push_str(&od_nowa(&self.obraz.naglowek(okno.0, self.przegladarka)));
+        } else if self.linie > 0 {
             w.push_str(&format!("\x1b[{}A", self.linie));
         }
         w.push('\r');
@@ -1539,17 +1601,17 @@ impl Wnetrze {
             w.push_str(l);
             w.push_str("\x1b[K\r\n");
         }
-        w.push_str("\x1b[J");
+        w.push_str("\x1b[J\x1b[?7h");
         self.konsola.pisz(&w);
         self.linie = linie.len();
     }
 
     fn maluj(&mut self) {
-        let (kolumny, wiersze) = self.konsola.rozmiar();
+        let okno = self.konsola.rozmiar();
         let t = self.t();
-        let linie = self.obraz.region(t, kolumny, wiersze);
-        if linie != self.ostatnio {
-            self.zamaluj(&linie);
+        let linie = self.obraz.region(t, okno.0, okno.1);
+        if linie != self.ostatnio || okno != self.okno {
+            self.zamaluj(&linie, okno);
             self.ostatnio = linie;
         }
     }
@@ -1583,7 +1645,7 @@ impl Ekran {
         if przejete.is_none() && (kolumny < MIN_KOLUMN || wiersze < MIN_WIERSZY) {
             return None;
         }
-        let (przedtem, wyglad, linie) = przejete.unwrap_or_else(|| (0.0, Wyglad::z_otoczenia(env), 0));
+        let (przedtem, wyglad, linie, rysowane) = przejete.unwrap_or_else(|| (0.0, Wyglad::z_otoczenia(env), 0, None));
         let mut w = Wnetrze {
             obraz: Obraz::nowy(wyglad, tryb, lekka, przedtem),
             konsola,
@@ -1591,10 +1653,12 @@ impl Ekran {
             przedtem,
             linie,
             ostatnio: Vec::new(),
+            okno: (rysowane.unwrap_or(kolumny), wiersze),
+            przegladarka: przegladarka_mozliwa(env),
         };
         if przejete.is_none() {
-            let naglowek = w.obraz.naglowek(kolumny, przegladarka_mozliwa(env));
-            w.zamaluj(&naglowek);
+            let naglowek = w.obraz.naglowek(kolumny, w.przegladarka);
+            w.zamaluj(&naglowek, (kolumny, wiersze));
             w.linie = 0;
         }
         w.maluj();
@@ -1631,10 +1695,10 @@ impl Ekran {
         let mut w = zamek(&self.wnetrze);
         // pod blokadą: wątek nie zamaluje już ekranu końcowego
         self.koniec.store(true, Ordering::Relaxed);
-        let (kolumny, wiersze) = w.konsola.rozmiar();
+        let okno = w.konsola.rozmiar();
         let t = w.t();
-        let linie = napisz(&mut w.obraz, t, kolumny, wiersze);
-        w.zamaluj(&linie);
+        let linie = napisz(&mut w.obraz, t, okno.0, okno.1);
+        w.zamaluj(&linie, okno);
         w.ostatnio = linie;
         w.linie = 0;
     }
@@ -2158,13 +2222,78 @@ mod testy {
         assert!(!mozliwy(&env(&[("TERM", "xterm"), ("CI", "true")]), true));
         assert!(!mozliwy(&env(&[("TERM", "xterm"), ("JARVO_EKRAN", "0")]), true));
         assert_eq!(
-            oddany("100 en 256 utf8 1", 120.0).map(|x| (x.0, x.1.jezyk, x.2)),
-            Some((20.0, Jezyk::En, 1))
+            oddany("100 en 256 utf8 1 80", 120.0).map(|x| (x.0, x.1.jezyk, x.2, x.3)),
+            Some((20.0, Jezyk::En, 1, Some(80)))
         );
+        // bootstrap sprzed szóstego pola
+        assert_eq!(oddany("100 en 256 utf8 1", 120.0).map(|x| (x.2, x.3)), Some((1, None)));
         assert!(oddany("100 en 256 utf8 1", 9000.0).is_none() && oddany("0", 9000.0).is_none());
-        assert_eq!(jezyk_z_locale("pl_PL.UTF-8"), Jezyk::Pl);
-        assert_eq!(jezyk_z_locale("C.UTF-8"), Jezyk::Pl);
-        assert_eq!(jezyk_z_locale("en_US.UTF-8"), Jezyk::En);
+    }
+
+    #[test]
+    fn jezyk_komputera_a_bez_ustawienia_angielski() {
+        for pl in ["pl_PL.UTF-8", "pl", "pl_PL@euro"] {
+            assert_eq!(jezyk_z_locale(pl), Jezyk::Pl, "{pl}");
+        }
+        for en in ["", "C", "C.UTF-8", "POSIX", "en_US.UTF-8", "de_DE.UTF-8"] {
+            assert_eq!(jezyk_z_locale(en), Jezyk::En, "{en}");
+        }
+        assert_eq!(jezyk_z_apple("(\n    \"en-US\",\n    \"pl-PL\"\n)\n"), Jezyk::En);
+        assert_eq!(jezyk_z_apple("(\n    \"pl-PL\",\n    \"en-US\"\n)\n"), Jezyk::Pl);
+        assert_eq!(jezyk_z_apple("(\n    pl\n)\n"), Jezyk::Pl);
+        assert_eq!(jezyk_z_apple(""), Jezyk::En);
+    }
+
+    #[test]
+    fn angielski_ekran_nie_pokazuje_polskich_powodow() {
+        let en = Wyglad { jezyk: Jezyk::En, ..PL };
+        let ekran = |tryb: Tryb, blad: &str| {
+            let mut o = Obraz::nowy(en, tryb, true, 0.0);
+            o.wiersz("[###---] 10/20  Hermes", 1.0);
+            o.wiersz(blad, 2.0);
+            let linie = czysto(&o.niepowodzenie("POLECENIE", "~/log", 100, 40)).join(" ");
+            linie.split_whitespace().collect::<Vec<_>>().join(" ")
+        };
+        for (blad, jest) in [
+            (
+                "BŁĄD w kroku „Panel”: serwis Jarva nie działa (nie działa), więc panel http://127.0.0.1:9119/ nie wstanie. \
+                 Zobacz `jarvo logs serwis-start` i `jarvo logs nadzorca`, potem uruchom `jarvo up`.",
+                "Jarvo's service isn't running (not running), so the panel http://127.0.0.1:9119/ can't start.",
+            ),
+            (
+                "BŁĄD w kroku „uv”: uv 0.14.0: nie udało się pobrać (połączenie przerwane)",
+                "uv 0.14.0: the download failed (connection lost)",
+            ),
+            (
+                "BŁĄD w kroku „Hermes”: git clone https://github.com/x nie przeszedł (kod 128):\nfatal: early EOF",
+                "git clone https://github.com/x failed (code 128):",
+            ),
+            (
+                "BŁĄD w kroku „Hermes”: git clone: Could not resolve host: github.com",
+                "Could not resolve host",
+            ),
+            (
+                "BŁĄD w kroku „Hermes”: coś zupełnie nowego poszło nie tak",
+                "The exact reason is in the log, in Polish.",
+            ),
+        ] {
+            let tekst = ekran(Tryb::Instalacja, blad);
+            assert!(tekst.contains(jest), "{tekst}");
+            assert!(!tekst.contains(|c| "ąćęłńóśźż".contains(c)), "{tekst}");
+        }
+        let mut o = Obraz::nowy(en, Tryb::Instalacja, true, 0.0);
+        o.wiersz(
+            "Uwaga: w PATH wcześniej jest inne polecenie jarvo (/usr/bin/jarvo); to uruchomisz pełną ścieżką /x/bin/jarvo",
+            1.0,
+        );
+        o.wiersz("Uwaga: czego nikt nie przetłumaczył", 1.0);
+        let tekst = czysto(&o.sukces(2.0, &Sukces::default(), "~/log", 200, 40)).join("\n");
+        assert!(
+            tekst.contains("Note: another jarvo command comes first in PATH (/usr/bin/jarvo); start this one with its full path /x/bin/jarvo")
+                && tekst.contains("described in ~/log")
+                && !tekst.contains("nikt"),
+            "{tekst}"
+        );
     }
 
     #[test]

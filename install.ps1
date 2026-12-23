@@ -21,7 +21,10 @@
   try {
     $skrypt = Invoke-RestMethod -Uri $adres -Headers $naglowki -UseBasicParsing
   } catch {
-    throw "JARVO: nie pobralem instalatora z $adres ($($_.Exception.Message)). Sprawdz siec i uruchom polecenie ponownie."
+    if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'pl*') {
+      throw "JARVO: nie pobralem instalatora z $adres ($($_.Exception.Message)). Sprawdz siec i uruchom polecenie ponownie."
+    }
+    throw "JARVO: could not download the installer from $adres ($($_.Exception.Message)). Check your connection and run the command again."
   }
   Invoke-Expression $skrypt
 }

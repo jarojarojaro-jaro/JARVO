@@ -205,7 +205,7 @@ def test_bootstrap_ps1_na_sucho_x64_arm64_i_odmowa_x86(tmp_path):
     assert "x86_64-pc-windows-msvc-install_only" in r.stdout                         # Python x64 (I27)
     assert "instaluj --bez-autostartu" in r.stdout
     r = _ps_na_sucho(tmp_path, JARVO_FAKE_ARCH="x86")
-    assert r.returncode != 0 and "64-bitowego Windowsa" in r.stdout + r.stderr
+    assert r.returncode != 0 and re.search("64-bitowego Windowsa|64-bit Windows", r.stdout + r.stderr)
 
 
 @pytest.mark.windows_only
@@ -304,11 +304,12 @@ def test_bootstrap_ps1_instalator_bez_jarvo_token(tmp_path):
             "'PO2=' + $env:JARVO_TOKEN\n"
             f"try {{ JarvoUruchomInstalator '{atrapa}' @('blad3') }} catch {{ 'BLAD3=' + $_.Exception.Message }}\n")
     assert r.returncode == 0, r.stdout + r.stderr
-    assert "BLAD3=JARVO: instalator Jarva zakonczyl sie bledem" in r.stdout
+    padl = "JARVO: (instalator Jarva zakonczyl sie bledem|the installer of Jarvo failed)"        # język Windowsa z próby
+    assert re.search("BLAD3=" + padl, r.stdout)
     assert r.stdout.count("TOKEN-BRAK") == 3 and "TOKEN-JEST" not in r.stdout and "tajny" not in r.stdout.split("PO=")[0]
     assert "ARGV=instaluj --bez-path" in r.stdout
     assert "PO=tajny-klucz-0123456789" in r.stdout and "PO2=tajny-klucz-0123456789" in r.stdout
-    assert "BLAD=JARVO: instalator Jarva zakonczyl sie bledem" in r.stdout
+    assert re.search("BLAD=" + padl, r.stdout)
 
 
 # ---------------------------------------------------------------- bootstrap macOS i Linux
@@ -543,8 +544,10 @@ def test_robot_napis_i_czasy_takie_same_w_trzech_plikach():
         assert f"\n{nazwa}={czas}\n" in sh and f"${w_ps} = {czas}\n" in ps
 
 
-def _w_terminalu(skrypt: str, tmp_path: Path, kolumny: int = 80, **env) -> tuple[int, str]:
-    """Skrypt basha w pseudoterminalu: (kod wyjścia, wszystko, co poszło na ekran)."""
+def _w_terminalu(skrypt: str, tmp_path: Path, kolumny: int = 80, zmiana: tuple[str, int] | None = None,
+                 **env) -> tuple[int, str]:
+    """Skrypt basha w pseudoterminalu: (kod wyjścia, wszystko, co poszło na ekran). `zmiana` = (tekst, kolumny): okno
+    zmienia szerokość, gdy tekst pojawi się na ekranie."""
     import fcntl
     import pty
     import struct
@@ -566,6 +569,9 @@ def _w_terminalu(skrypt: str, tmp_path: Path, kolumny: int = 80, **env) -> tuple
         if not porcja:
             break
         dane += porcja
+        if zmiana and zmiana[0].encode() in dane:
+            fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, zmiana[1], 0, 0))
+            zmiana = None
     return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), dane.decode("utf-8")
 
 
@@ -608,6 +614,23 @@ def test_bootstrap_sh_zywy_ekran_a_szczegoly_w_logu(tmp_path, serwer):
     kod, ekran = _w_terminalu(skrypt("0" * 64), tmp_path, LANG="en_US.UTF-8")
     assert kod == 1 and "This step failed: Downloading Jarvo." in ekran and "doesn't match" in ekran
     assert not re.search(r"[ąćęłńóśźż]|\b(plik|pobieram|nie)\b", ekran, re.I), ekran
+
+
+@pytest.mark.linux_only
+@pytest.mark.parametrize("przed,po", [(80, 116), (116, 62)])
+def test_bootstrap_sh_zmiana_szerokosci_okna_rysuje_ekran_od_nowa(tmp_path, przed, po):
+    """Terminal zawija stare wiersze po swojemu, więc po zmianie okna ekran jest czyszczony, a linia ma nową szerokość."""
+    skrypt = (f'sleep 0.2; source "{SH}"\n'
+              "DRY=0; platforma; katalogi; ekran_start; krok 1 0 5; wykonaj sleep 1.5; echo KONIEC\n")
+    kod, ekran = _w_terminalu(skrypt, tmp_path, kolumny=przed, zmiana=("1 z 4", po))
+    assert kod == 0 and ekran.rstrip().endswith("KONIEC"), ekran
+    stare, nowe = ekran.split("\x1b[2;1H\x1b[J\x1b[H\x1b[2K")
+    dlugosc = {}
+    for nazwa, tekst in (("stare", stare), ("nowe", nowe)):
+        linie = [re.sub(r"\x1b\[[?0-9;]*[A-Za-z]", "", w).strip("\r") for w in tekst.split("\n") if "1 z 4" in w]
+        dlugosc[nazwa] = max(len(w) for w in linie)
+    assert dlugosc == {"stare": min(przed - 2, 96), "nowe": min(po - 2, 96)}
+    assert "Wprowadzam się na Twój komputer." in nowe
 
 
 # ---------------------------------------------------------------- launcher i parser
