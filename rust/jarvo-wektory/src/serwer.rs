@@ -88,7 +88,7 @@ impl Serwer {
                 Ok(strumien) => {
                     let wspolne = self.wspolne.clone();
                     thread::spawn(move || {
-                        // zerwane połączenie to zwykła rzecz: klient przypomnień czeka najwyżej 0,3 s
+                        // zerwane połączenie to zwykła rzecz: klient przypomnień czeka najwyżej `WEKTORY_CZAS_S`
                         let _ = wspolne.obsluz(strumien);
                     });
                 }
@@ -192,12 +192,13 @@ impl Wspolne {
             }
         }
         if !szukaj {
-            let bajty: Vec<u8> = self
-                .model
-                .osadz(&teksty)?
-                .iter()
-                .flat_map(|v| wektor_do_bajtow(v))
-                .collect();
+            // mózg sesji omp pyta tą trasą o wektor pytania, indeks o wektory notatek
+            let wektory = if teksty.iter().all(|t| t.starts_with("query: ")) {
+                self.model.osadz_pytanie(&teksty)?
+            } else {
+                self.model.osadz_notatki(&teksty)?
+            };
+            let bajty: Vec<u8> = wektory.iter().flat_map(|v| wektor_do_bajtow(v)).collect();
             return Ok((
                 200,
                 json!({"model": id, "wymiar": wymiar, "wektory": STANDARD.encode(bajty)}),
@@ -210,7 +211,7 @@ impl Wspolne {
         };
         let wyniki = self
             .macierz
-            .najblizsze(&self.model.osadz(&teksty)?, n as usize, &zakres)?;
+            .najblizsze(&self.model.osadz_pytanie(&teksty)?, n as usize, &zakres)?;
         Ok((200, json!({"model": id, "wymiar": wymiar, "wyniki": wyniki})))
     }
 }

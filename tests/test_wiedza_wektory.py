@@ -151,6 +151,18 @@ def test_szukanie_wektorami_i_powrot_do_slow(sk):
         ix.zamknij()
 
 
+def test_przypomnienie_bez_uslugi_wektorow_stawia_temat_przed_wzmianka(sk):
+    notatka(sk, "projekty/atlas zdjęć", "Atlas zdjęć", "Archiwum rodzinne.", "Skany i odbitki. " * 60)
+    notatka(sk, "projekty/katalog", "Katalog", "Spis zleceń.", "atlas zdjęć " * 40)
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        przyp = w.notatki_przypomnienia(ix, "gdzie jest atlas zdjęć", wektory=AtrapaWektorow(padnij=True))
+        assert ix.silnik == "slowa" and przyp[0]["sciezka"] == "projekty/atlas zdjęć"
+    finally:
+        ix.zamknij()
+
+
 def test_przypomnienie_odroznia_temat_od_wzmianki_po_zmianie_kluczy(sk):
     notatka(sk, "projekty/atlas", "Atlas", "Archiwum zdjęć.", "Atlas " * 20)
     notatka(sk, "projekty/katalog", "Katalog", "Spis zleceń.", "Atlas " * 40)

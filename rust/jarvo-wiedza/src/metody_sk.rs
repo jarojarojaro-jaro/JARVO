@@ -1418,7 +1418,10 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::from(szukanie::MAX_SLOW_OCENIANYCH as i64),
     );
     m.insert("WEKTORY_STAN".to_owned(), Value::String("wektory.json".to_owned()));
-    m.insert("WEKTORY_CZAS_S".to_owned(), Value::from(0.3f64));
+    m.insert(
+        "WEKTORY_CZAS_S".to_owned(),
+        Value::from(jarvo_skarbiec::wektory::WEKTORY_CZAS_S),
+    );
     m.insert("WEKTORY_CZAS_NARZEDZIA_S".to_owned(), Value::from(2.0f64));
     m.insert(
         "WEKTORY_CZAS_ZAPISU_S".to_owned(),
