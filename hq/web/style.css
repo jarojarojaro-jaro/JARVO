@@ -1445,7 +1445,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @media (max-width: 640px) { .j-poz[data-krok="mozg"]:not(.is-final) .j-napis { --n: 2px !important; }
   .j-mozg-panel .j-mozg-kroki { grid-template-columns: minmax(0, 1fr) !important; } .j-mozg-panel .j-mozg-kroki li { flex-wrap: nowrap !important; justify-content: space-between; } .j-mozg-panel .j-mozg-kroki li > span:first-child { flex: 0 1 auto !important; }
   .j-mozg-panel .j-mozg-kod { padding: 3px 8px !important; font-size: 19px !important; letter-spacing: .03em; }
-  .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga) { font-size: 13.5px !important; } .j-mozg-panel [data-lokalny-slaby] .j-btn { padding-inline: 12px !important; font-size: 15px !important; } .j-mozg-panel [data-lokalny-slaby] .j-poz-akcje { flex-wrap: nowrap; }
+  .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga) { font-size: 13.5px !important; } .j-mozg-panel :is([data-lokalny-slaby], [data-narzedzie], .j-mozg-kroki) .j-btn { padding-inline: 12px !important; font-size: 15px !important; white-space: nowrap; } .j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) > .j-mozg-o { display: none; }
+  .j-mozg-panel .j-mozg-tresc { gap: 7px !important; } .j-poz .j-mozg-panel .j-poz-blad { font-size: 13.5px !important; } .j-mozg-panel [data-lokalny-slaby] .j-poz-akcje { flex-wrap: nowrap; }
   .j-poz .is-zwarta .j-poz-kupon b { gap: 7px !important; font-size: 15px !important; } .jarvo-app .j-poz .is-zwarta .j-poz-kupon { padding-inline: 14px 8px !important; } }
 /* spotkanie, krok „mózg”: jeden ekran bez przewijania. Wiersze wyboru, pod nimi panel stałej wysokości, na dole odnośniki */
 .j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc { height: var(--j-vh, 100dvh); min-height: 0; gap: 10px; padding-block: 66px 8px; }
@@ -1467,10 +1468,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz .j-mozg-panel :is(.j-mozg-o, .j-mozg-cli-uwaga, .j-mozg-czeka, .j-poz-blad) { font-size: 14.5px; line-height: 1.4; }
 .j-mozg-panel .j-mozg-cli-uwaga { padding: 7px 10px; }
 .j-mozg-panel .j-poz-akcje { gap: 8px 12px; }
-.j-mozg-panel .j-mozg-kroki { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 8px 20px; }
+.j-mozg-panel .j-mozg-kroki { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 8px 16px; }
 .j-mozg-panel .j-mozg-kroki li { align-content: start; gap: 6px 10px; }
 .j-mozg-panel .j-mozg-kroki li > span:first-child { font-size: 14.5px; }
-.j-mozg-panel .j-mozg-kod { padding: 3px 12px; font-size: 24px; white-space: nowrap; }
+.j-mozg-panel .j-mozg-kod { padding: 3px 10px; font-size: 22px; white-space: nowrap; }
 /* program z subskrypcją: przyciski obok siebie, a pytanie zajmuje ich miejsce */
 .j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) { flex-flow: row wrap; align-content: flex-start; }
 .j-mozg-panel .j-mozg-tresc:has([data-narzedzie]) > :not([data-narzedzie]) { flex: 0 0 100%; box-sizing: border-box; }
@@ -1489,6 +1490,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-mozg-panel .is-hf :is(.j-mozg-hf-t, .j-mozg-hf-wynik) { align-self: stretch; display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 7px; }
 .j-mozg-panel .j-mozg-hf-lista { flex: 1 1 60px; min-height: 48px; max-height: none; }
 .j-mozg-panel [data-hf-uwaga] { display: none; }
+.j-mozg-panel :is(.j-mozg-hf-tag, .j-mozg-hf-r, .j-mozg-hf-stan, .j-mozg-hf-k small) { font-size: 13px; }
+.j-mozg-panel .j-mozg-hf-nagl { flex-wrap: nowrap; } .j-mozg-panel .j-mozg-hf-nagl b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .j-mozg-panel .j-mozg-kroki-inst { margin: 0; }
 .j-mozg-panel [data-instalacja-trwa] { justify-content: center; }
 .j-mozg-tresc { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding-top: 2px; animation: j-poz-wejdz .2s steps(3) both; }
