@@ -1,29 +1,18 @@
-// Pierwsze spotkanie (docs/HQ.md „Pierwsze spotkanie”): rozmowa z Jarvem bez modelu, zaraz po instalacji, na całym
-// ekranie (bez paska rozmów i górnej belki, 90-app.js). Jarvo mówi (36-glos.js), pyta o imię, firmę, linki i cel,
-// a z odpowiedzi rośnie zdanie z czerwonymi podkreśleniami i notkami („Bohater: Kuba.”). Zapis: POST /app/poznanie →
-// USER.md (pola skillu onboarding-interview), więc cała flota wie, dla kogo pracuje. Potem „Brakuje mi tylko mózgu”
-// w tej samej karcie: konto ChatGPT (kod urządzenia przez trasy Hermesa) albo klucz API (POST /app/klucz, dostawca
-// po przedrostku). W chwili podłączenia: „Mam mózg. Zaczynam pierwszą sesję.” i przejście do wątku „Pierwsza sesja”
-// (POST /app/pierwsza-sesja, raz na instalację); gdy rutyny Jarva działają (gotowosc.rutyny: włączają się same po
-// podłączeniu mózgu), pod spodem stoi jedno zdanie o porannym briefie i o tym, jak to wyłączyć, a wątek otwiera się
-// po 6 s zamiast 1,6 s, żeby dało się je przeczytać. Pokazuje się sam, dopóki USER.md nie ma imienia i właściciel nie
-// kliknął „Pomiń”; z linii gotowości na starcie otwiera się od razu na kroku „mózg” (sklep.poznanie = "mozg").
+// Pierwsze spotkanie (docs/HQ.md „Pierwsze spotkanie”): pierwszy dzień w budynku Jarva, zaraz po instalacji, na całym
+// ekranie (bez paska rozmów i górnej belki, 90-app.js) i bez modelu. Cztery kroki: powitanie w ciemnym holu („Zapal
+// światło”), imię (staje na szyldzie nad drzwiami), opowieść (swobodny tekst; linki, miejsca i narzędzia rozpoznane
+// w tekście Jarvo przypina na ścianie) i mózg (konto ChatGPT, model na tym komputerze, klucz API, program
+// z subskrypcją). Scenę rysuje pakiet „budynek” (37-budynek.js); bez niego kroki działają tak samo, tylko bez obrazu.
+// Zapis: POST /app/poznanie → USER.md i opowieść w skarbcu. Szkic żyje w przeglądarce, dopóki się nie zapisze.
+// Podłączenie mózgu zapala budynek, Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera się wątek „Pierwsza
+// sesja” (POST /app/pierwsza-sesja, raz na instalację). Spotkanie pokazuje się samo, dopóki USER.md nie ma imienia
+// i właściciel nie kliknął „Pomiń”; z linii gotowości na starcie otwiera się od razu na kroku „mózg”
+// (sklep.poznanie = "mozg"). Głos: 36-glos.js.
 
 // Teksty pierwszego spotkania i głosu idą z pakietem (30.11: rdzeń ponad budżetem gzip); w rdzeniu (04-i18n.js)
-// zostaje tylko „poz.etykieta”. Oba języki tutaj: pakiet „en” ich nie ma.
+// zostają „poz.etykieta” i „poz.intro_zespol”. Oba języki tutaj: pakiet „en” ich nie ma.
 Object.assign(SLOWNIK.pl, {
-  "poz.kicker": "Pierwsze spotkanie", "poz.arkusz": "Co Jarvo już o Tobie wie", "poz.bohater": "Bohater:",
-  "poz.zdanie_puste": "Tu zapiszę, co mi powiesz.", "poz.witaj1": "Cześć. Jestem Jarvo.", "poz.imie": "Jak się nazywasz?",
-  "poz.imie_przyklad": "np. Kuba", "poz.intro_czesc": "Cześć.", "poz.intro_jestem": "Jestem", "poz.intro_dalej": "Kliknij albo naciśnij Enter",
-  "poz.milo": "Miło mi, {imie}.", "poz.firma": "Czym się zajmujesz? Podaj nazwę firmy i powiedz w skrócie, co robicie.",
-  "poz.firma_nazwa": "Nazwa firmy", "poz.firma_przyklad": "np. Pizzeria Kometa", "poz.zajecie": "Czym się zajmujecie",
-  "poz.zajecie_przyklad": "np. pizzeria w Krakowie, dowóz i sala na 40 osób",
-  "poz.linki": "Gdzie Cię znajdę? Wklej stronę, Instagram albo link do Map Google.", "poz.linki_przyklad": "np. kometapizza.pl @kometa.pizza",
-  "poz.cele": "Na czym Ci najbardziej zależy?", "poz.cel.klienci": "Więcej klientów", "poz.cel.rolki": "Rolki i filmy",
-  "poz.cel.strona": "Nowa strona", "poz.cel.reklamy": "Reklamy w sieci", "poz.cel.papiery": "Mniej papierologii", "poz.cel_inny": "Coś innego",
-  "poz.cel_inny_przyklad": "np. pełna sala w tygodniu", "poz.zapisane": "Zapisałem. Teraz wiem, dla kogo pracuję.",
-  "poz.mozg": "Brakuje mi tylko mózgu. Możesz pobrać model na ten komputer za darmo, zalogować się kontem ChatGPT albo wkleić klucz API.",
-  "poz.gotowe": "Mam już mózg. Możemy zaczynać.", "poz.mam_mozg": "Mam mózg. Zaczynam pierwszą sesję.", "poz.otwieram": "Otwieram pierwszą sesję…",
+  "poz.sesja_o": "Zespół siada do pracy, a ja zaczynam pierwszą sesję.", "poz.otwieram": "Otwieram pierwszą sesję…",
   "poz.rutyny": "Od teraz codziennie rano piszę Ci brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.",
   "poz.mozg_wybor": "Jak podłączyć mózg", "poz.ponow": "Spróbuj jeszcze raz", "poz.chatgpt_zaloguj": "Zaloguj się",
   "poz.chatgpt_jak": "Otworzy się strona OpenAI. Wpiszesz tam kod, który tu pokażę.", "poz.chatgpt_krok1": "1. Otwórz stronę logowania OpenAI",
@@ -31,60 +20,82 @@ Object.assign(SLOWNIK.pl, {
   "poz.chatgpt_skopiowane": "Skopiowano", "poz.chatgpt_czekam": "Czekam, aż się zalogujesz…", "poz.chatgpt_laczy": "Zalogowano. Podłączam zespół…",
   "poz.chatgpt_wygasl": "Kod wygasł. Spróbuj jeszcze raz.", "poz.chatgpt_blad": "Logowanie się nie udało. Spróbuj jeszcze raz.",
   "poz.klucz_etykieta": "Klucz API", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Podłącz",
-  "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…",
-  "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
+  "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…", "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
   "poz.klucz_dostawca": "Dostawca", "poz.klucz_wybierz": "Wybierz dostawcę",
-  "poz.kupon_cli": "Własne narzędzie z subskrypcją", "poz.kupon_cli_o": "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
   "poz.cli_jak": "Hermes będzie pytał ten program o każdą odpowiedź. Program musi być zalogowany na tym komputerze.",
   "poz.cli_uwaga": "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
   "poz.cli_potw": "Przełączyć flotę na {nazwa}?", "poz.cli_potw_tak": "Tak, przełącz", "poz.cli_potw_nie": "Anuluj",
-  "poz.cli_podlacz": "Podłącz {nazwa}", "poz.cli_sprawdzam": "Sprawdzam {nazwa}…",
-  "poz.cli_dziala": "Działa i jest zalogowany.",
-  "poz.klucz_brak": "Nie masz klucza? Najprościej założyć go na", "poz.kupon_chatgpt": "Zaloguj się kontem ChatGPT",
-  "poz.kupon_chatgpt_o": "Korzystasz z abonamentu, który już masz.", "poz.kupon_klucz": "Wklej klucz API",
-  "poz.kupon_klucz_o": "Command Code, OpenRouter, OpenAI, Anthropic i inni. Płacisz za użycie.",
-  "poz.kupon_lokalny": "Model na tym komputerze (za darmo)",
-  "poz.kupon_lokalny_o": "Działa prywatnie u Ciebie, bez abonamentu i opłat za tokeny.",
-  "poz.lokalny_pobierz": "Pobierz", "poz.lokalny_uruchom": "Uruchom model lokalny",
+  "poz.cli_podlacz": "Podłącz {nazwa}", "poz.cli_sprawdzam": "Sprawdzam {nazwa}…", "poz.cli_dziala": "Działa i jest zalogowany.",
+  "poz.klucz_brak": "Nie masz klucza? Najprościej założyć go na", "poz.lokalny_pobierz": "Pobierz", "poz.lokalny_uruchom": "Uruchom model lokalny",
   "poz.lokalny_podlacz": "Podłącz działający model", "poz.lokalny_sprawdzam": "Sprawdzam sprzęt…",
-  "poz.lokalny_slaby_krotko": "Sprzęt za słaby na model lokalny. Wybierz opcję w chmurze.",
-  "poz.lokalny_krok_silnik": "Pobieram silnik", "poz.lokalny_krok_model": "Pobieram model",
-  "poz.lokalny_krok_uruchamianie": "Uruchamiam", "poz.lokalny_krok_podpinanie": "Podpinam",
-  "poz.lokalny_z": "{pob} z {raz}",
-  "poz.lokalny_eta_s": "zostało ok. {s} s", "poz.lokalny_eta_m": "zostało ok. {m} min",
+  "poz.lokalny_slaby_krotko": "Sprzęt za słaby na model lokalny. Wybierz opcję w chmurze.", "poz.lokalny_krok_silnik": "Pobieram silnik",
+  "poz.lokalny_krok_model": "Pobieram model", "poz.lokalny_krok_uruchamianie": "Uruchamiam", "poz.lokalny_krok_podpinanie": "Podpinam",
+  "poz.lokalny_z": "{pob} z {raz}", "poz.lokalny_eta_s": "zostało ok. {s} s", "poz.lokalny_eta_m": "zostało ok. {m} min",
   "poz.lokalny_eta_ms": "zostało ok. {m} min {s} s", "poz.lokalny_eta_h": "zostało ok. {h} godz.",
-  "poz.lokalny_eta_hm": "zostało ok. {h} godz. {m} min",
-  "poz.hf_etykieta": "Link do modelu (Hugging Face)",
+  "poz.lokalny_eta_hm": "zostało ok. {h} godz. {m} min", "poz.hf_rozwin": "Mam własny model z Hugging Face", "poz.hf_etykieta": "Link do modelu (Hugging Face)",
   "poz.hf_przyklad": "np. Qwen/Qwen3-8B-GGUF albo link z huggingface.co",
-  "poz.hf_podpowiedz": "Adres repo (GGUF albo MLX), link do pliku .gguf albo autor/repo:Q4_K_M.",
-  "poz.hf_sprawdz": "Sprawdź", "poz.hf_lista": "Kwantyzacje modelu", "poz.hf_wizja": "z wizją",
-  "poz.hf_pobierz": "Pobierz {kwant} ({rozmiar})",
-  "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.",
-  "poz.hf_blad": "Nie udało się sprawdzić linku Hugging Face.",
-  "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy",
-  "poz.dalej": "Dalej", "poz.zapisz": "Zapisz", "poz.pomin": "Pomiń", "poz.pomin_pytanie": "Pomiń to pytanie",
-  "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.postep": "Krok {n} z {z}", "poz.notka.imie": "imię",
-  "poz.notka.firma": "firma", "poz.notka.zajecie": "czym się zajmuję", "poz.notka.strona": "strona", "poz.notka.instagram": "Instagram",
-  "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn",
-  "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link", "poz.notka.cel": "cel", "glos.zmien": "Zmień mój głos", "glos.glos": "Głos",
+  "poz.hf_podpowiedz": "Adres repo (GGUF albo MLX), link do pliku .gguf albo autor/repo:Q4_K_M.", "poz.hf_sprawdz": "Sprawdź",
+  "poz.hf_lista": "Kwantyzacje modelu", "poz.hf_wizja": "z wizją", "poz.hf_pobierz": "Pobierz {kwant} ({rozmiar})",
+  "poz.hf_za_duzy": "Ten wariant może nie zmieścić się w pamięci tego komputera.", "poz.hf_blad": "Nie udało się sprawdzić linku Hugging Face.",
+  "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy", "poz.dalej": "Dalej", "poz.pomin": "Pomiń",
+  "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.postep": "Krok {n} z {z}", "poz.notka.strona": "strona",
+  "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube",
+  "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link", "glos.zmien": "Zmień mój głos", "glos.glos": "Głos",
   "glos.meski": "Męski", "glos.damski": "Damski", "glos.tempo": "Tempo", "glos.spokojnie": "Spokojnie", "glos.normalnie": "Normalnie",
   "glos.zwawo": "Żwawo", "glos.wycisz": "Wycisz", "glos.wlacz": "Włącz głos", "glos.probka": "Tak brzmię teraz. Pasuje?",
   "glos.info": "Głos powstaje na Twoim komputerze. Tekst nie wychodzi do sieci.",
   "glos.brak": "Lokalny lektor nie jest zainstalowany (doinstaluj: jarvo dodatki lektor). Działa głos przeglądarki.",
+  "poz.h_witaj": "Cześć. Jestem *Jarvo.*", "poz.h_imie": "Jak masz na *imię?*", "poz.h_zajecie": "Czym się *zajmujesz?*", "poz.h_firma": "Masz swoją *firmę?*",
+  "poz.h_firma_nazwa": "Jak nazywa się *Twoja firma?*", "poz.h_cel": "Co jest teraz *najważniejsze?*",
+  "poz.zajecie_o": "Praca, nauka, dom, pasja. Napisz po swojemu albo wybierz.", "poz.zajecie": "Czym się zajmujesz", "poz.zajecie_przyklad": "np. piekę chleb na zakwasie",
+  "poz.zaj.firma": "Prowadzę firmę", "poz.zaj.etat": "Pracuję na etacie", "poz.zaj.nauka": "Uczę się", "poz.zaj.tworze": "Tworzę", "poz.zaj.emerytura": "Jestem na emeryturze",
+  "poz.firma_o": "Jeśli nie, to też dobrze. Zespół pracuje tak samo dla firmy, szkoły i pasji.", "poz.firma_nazwa_o": "Powieszę ją na ścianie i będę pamiętać, dla kogo pracujemy.",
+  "poz.firma_tak": "Tak, mam", "poz.firma_tak_o": "Mam firmę albo markę", "poz.firma_nie": "Nie mam", "poz.firma_nie_o": "Działam dla siebie", "poz.firma_nazwa": "Nazwa firmy", "poz.firma_przyklad": "np. Pizzeria Kometa",
+  "poz.firma_linki": "Strona, Instagram albo link do Map Google, jeśli są", "poz.firma_linki_przyklad": "np. kometapizza.pl @kometa.pizza",
+  "poz.cel_o": "Wybierz jedno, od tego zaczniemy. O reszcie opowiesz za chwilę.", "poz.cel_inny": "Coś innego", "poz.cel_inny_przyklad": "Coś innego? Napisz",
+  "poz.cel.klienci": "Więcej klientów", "poz.cel.czas": "Mniej papierów i wiadomości", "poz.cel.rolki": "Rolki i filmy", "poz.cel.strona": "Nowa strona", "poz.cel.reklamy": "Reklamy w sieci",
+  "poz.cel.nauka": "Nauczyć się czegoś", "poz.cel.projekt": "Skończyć projekt", "poz.cel.wolne": "Mieć więcej czasu", "poz.cel.pokazac": "Pokazać światu, co robię", "poz.cel.porzadek": "Porządek w sprawach",
+  "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "najważniejsze", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie kartki: {n}", "poz.mniej_kartek": "Zwiń kartki",
+  "poz.h_historia": "Opowiesz mi *więcej?*",
+  "poz.h_mozg": "Brakuje mi *mózgu.*", "poz.h_mam_mozg": "Mam *mózg!*", "poz.h_final": "Budynek *działa.*",
+  "poz.witaj_o": "{zespol}, a to nasz budynek. Na razie jest w nim ciemno i pusto, bo jeszcze się nie znamy.",
+  "poz.witaj_kroki": "Kilka krótkich pytań i zaczynamy.", "poz.pomin_pytanie": "Pomiń pytanie", "poz.swiatlo": "Zapal światło",
+  "poz.imie_o": "Powieszę je na szyldzie nad drzwiami.", "poz.imie": "Imię", "poz.imie_przyklad": "np. Ola", "poz.milo": "Miło mi, {imie}.",
+ 
+  "poz.historia_o": "To dodatek, nie obowiązek. Kim jesteś, co Cię cieszy, a co zabiera czas. Jedno zdanie albo dwie strony.",
+  "poz.historia": "Twoja opowieść",
+  "poz.historia_p1": "Np. Prowadzę z siostrą małą pizzerię w Krakowie. Najwięcej czasu zjada mi odpisywanie na wiadomości i grafik. Chcę, żeby w tygodniu też było pełno. Strona: kometapizza.pl",
+  "poz.historia_p2": "Np. Jestem w drugiej klasie liceum. Gram na basie, nagrywam w Abletonie i za rok zdaję maturę z matematyki, której nie cierpię.",
+  "poz.historia_p3": "Np. Od dwóch lat na emeryturze. Mam ogród, troje wnuków i pudło starych zdjęć, z których chcę zrobić album dla rodziny.",
+  "poz.historia_p4": "Np. Piszę programy po godzinach. Mam trzy zaczęte projekty i żadnego skończonego. Pomóż mi wybrać jeden i dowieźć go do końca.",
+  "poz.zacznij": "Nie wiesz, od czego zacząć? Dokończ jedno z tych zdań.", "poz.zacznij2": "Możesz też dokończyć któreś z tych zdań.", "poz.zdanie1": "Na co dzień", "poz.zdanie2": "Najwięcej czasu zabiera mi",
+  "poz.zdanie3": "Chcę, żeby za rok", "poz.zdanie4": "Najbardziej lubię", "poz.zdanie5": "Znajdziesz mnie tu:",
+  "poz.szkic": "Szkic zapisuje się sam. Opowieść zostanie na tym komputerze, a przeczyta ją mózg, który za chwilę wybierzesz.",
+  "poz.limit": "Zostało {n} znaków.", "poz.zapisuje": "Zapisuję…", "poz.wroc": "Wróć",
+  "poz.popraw": "Popraw opowieść", "poz.sciana": "Rozpoznane w Twojej opowieści", "poz.zdejmij": "Zdejmij ze ściany: {co}",
+  "poz.notka.miejsce": "miejsce", "poz.notka.narzedzie": "narzędzie", "poz.notka.profil": "profil",
+  "poz.dymek_start": "Rozpoznane linki, miasta i narzędzia też przypnę na ścianie.", "poz.dymek_wroc": "Twój szkic czeka. Pisz dalej.",
+  "poz.dymek_pisze": "Czytam tylko nazwy i linki. Całość przeczytam, gdy dostanę mózg.",
+  "poz.dymek_duzo": "Dużo dobrego. Przeczytam każde słowo, gdy dostanę mózg.", "poz.dymek_link": "Link już wisi na ścianie.", "poz.dymek_miejsce": "Miasto też mam na ścianie.", "poz.dymek_narzedzie": "To narzędzie znam z nazwy. Przypinam.",
+ 
+  "poz.mozg_o": "Mózg to model AI. Dzięki niemu czytam, piszę i myślę, a bez niego cały zespół śpi. Co masz pod ręką?",
+  "poz.kupon_chatgpt": "Mam konto ChatGPT", "poz.kupon_chatgpt_o": "Logujesz się na stronie OpenAI i gotowe. Korzystam z abonamentu, który już masz.",
+  "poz.kupon_chatgpt_z": "Najprościej", "poz.kupon_lokalny": "Nie mam nic, chcę za darmo",
+  "poz.kupon_lokalny_o": "Pobiorę model na ten komputer. Działa bez opłat i bez konta, a rozmowy z nim nie wychodzą do sieci.",
+  "poz.kupon_lokalny_z": "Za darmo", "poz.kupon_klucz": "Mam klucz API",
+  "poz.kupon_klucz_o": "To długi kod od dostawcy modeli, na przykład OpenAI albo OpenRouter. Płacisz za użycie. Nie wiesz, co to? Wybierz coś wyżej.",
+  "poz.kupon_klucz_u": "To długi kod od dostawcy modeli, na przykład OpenAI albo OpenRouter. Płacisz za użycie.",
+  "poz.kupon_cli": "Mam program z subskrypcją",
+  "poz.kupon_cli_o": "Na tym komputerze działa: {co}. Może odpowiadać za mnie, ale własnymi narzędziami.", "poz.zapisane": "Zapisane. Przeczytam wszystko, gdy dostanę mózg.",
+  "mowa.imie": "Cześć. Jestem Jarvo. A Ty? Jak masz na imię?", "mowa.zajecie": "Miło mi Cię poznać. Czym się zajmujesz?", "mowa.firma": "Masz swoją firmę?",
+  "mowa.firma_nazwa": "Jak nazywa się Twoja firma?", "mowa.cel": "Co jest teraz dla Ciebie najważniejsze?",
+  "mowa.historia": "Jeśli masz ochotę, opowiedz mi o sobie więcej. Możesz to też pominąć.", "mowa.mozg": "Brakuje mi tylko mózgu. Skąd mam go wziąć?",
+  "mowa.mozg_zapisane": "Zapisane. Teraz brakuje mi tylko mózgu. Skąd mam go wziąć?", "mowa.mam_mozg": "Mam mózg. Zaczynam pierwszą sesję.", "mowa.gotowe": "Zespół siada do pracy.",
+  "poz.final_o": "Zespół siada do pracy.",
+  "poz.przejdz": "Przejdź od razu",
 });
 Object.assign(SLOWNIK.en, {
-  "poz.kicker": "First meeting", "poz.arkusz": "What Jarvo knows about you", "poz.bohater": "Starring:",
-  "poz.zdanie_puste": "I'll write down what you tell me here.", "poz.witaj1": "Hi. I'm Jarvo.", "poz.imie": "What's your name?",
-  "poz.imie_przyklad": "e.g. Kuba", "poz.intro_czesc": "Hi.", "poz.intro_jestem": "I'm", "poz.intro_dalej": "Click or press Enter",
-  "poz.milo": "Nice to meet you, {imie}.", "poz.firma": "What do you do? Give me your business name and a few words about it.",
-  "poz.firma_nazwa": "Business name", "poz.firma_przyklad": "e.g. Kometa Pizza", "poz.zajecie": "What you do",
-  "poz.zajecie_przyklad": "e.g. a pizzeria in Kraków, delivery and 40 seats",
-  "poz.linki": "Where can I find you? Paste your website, Instagram or a Google Maps link.",
-  "poz.linki_przyklad": "e.g. kometapizza.pl @kometa.pizza", "poz.cele": "What matters most to you?", "poz.cel.klienci": "More customers",
-  "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads", "poz.cel.papiery": "Less paperwork",
-  "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "e.g. a full house on weekdays", "poz.zapisane": "Saved. Now I know who I work for.",
-  "poz.mozg": "All I need now is a brain. Download a free model on this computer, sign in with ChatGPT, or paste an API key.",
-  "poz.gotowe": "I have a brain now. Let's get started.", "poz.mam_mozg": "I have a brain. Starting the first session.",
+  "poz.sesja_o": "The team is getting to work and I'm starting the first session.",
   "poz.rutyny": "From now on I write you a brief every morning and keep an eye on the work myself, and you can turn this off with the command jarvo rutyny off.",
   "poz.otwieram": "Opening the first session…", "poz.mozg_wybor": "How to connect a brain", "poz.ponow": "Try again",
   "poz.chatgpt_zaloguj": "Sign in", "poz.chatgpt_jak": "An OpenAI page will open. You'll type in the code I show here.",
@@ -93,55 +104,127 @@ Object.assign(SLOWNIK.en, {
   "poz.chatgpt_laczy": "Signed in. Connecting the team…", "poz.chatgpt_wygasl": "The code expired. Try again.",
   "poz.chatgpt_blad": "Sign-in failed. Try again.", "poz.klucz_etykieta": "API key", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Connect",
   "poz.klucz_sprawdzam": "Checking the key with {nazwa}…",
-  "poz.klucz_nieznany": "I don't recognise this key by its prefix. Pick the provider from the list below.",
-  "poz.klucz_dostawca": "Provider", "poz.klucz_wybierz": "Pick a provider",
-  "poz.kupon_cli": "Your own tool with a subscription", "poz.kupon_cli_o": "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)",
+  "poz.klucz_nieznany": "I don't recognise this key by its prefix. Pick the provider from the list below.", "poz.klucz_dostawca": "Provider",
+  "poz.klucz_wybierz": "Pick a provider",
   "poz.cli_jak": "Hermes will ask this program for every answer. The program must be signed in on this computer.",
   "poz.cli_uwaga": "External agent: works with its own tools, without fleet tools (Jarvo terminal, phones, Computer, task list)",
   "poz.cli_potw": "Switch the fleet to {nazwa}?", "poz.cli_potw_tak": "Yes, switch", "poz.cli_potw_nie": "Cancel",
-  "poz.cli_podlacz": "Connect {nazwa}", "poz.cli_sprawdzam": "Checking {nazwa}…",
-  "poz.cli_dziala": "Works and is signed in.",
-  "poz.klucz_brak": "No key? The easiest place to get one is", "poz.kupon_chatgpt": "Sign in with ChatGPT",
-  "poz.kupon_chatgpt_o": "Uses the plan you already have.", "poz.kupon_klucz": "Paste an API key",
-  "poz.kupon_klucz_o": "Command Code, OpenRouter, OpenAI, Anthropic and others. Pay per use.",
-  "poz.kupon_lokalny": "Model on this computer (free)",
-  "poz.kupon_lokalny_o": "Runs privately on your machine, with no subscription or token fees.",
-  "poz.lokalny_pobierz": "Download", "poz.lokalny_uruchom": "Start local model",
+  "poz.cli_podlacz": "Connect {nazwa}", "poz.cli_sprawdzam": "Checking {nazwa}…", "poz.cli_dziala": "Works and is signed in.",
+  "poz.klucz_brak": "No key? The easiest place to get one is", "poz.lokalny_pobierz": "Download", "poz.lokalny_uruchom": "Start local model",
   "poz.lokalny_podlacz": "Connect running model", "poz.lokalny_sprawdzam": "Checking hardware…",
-  "poz.lokalny_slaby_krotko": "Hardware is too weak for a local model. Pick a cloud option.",
-  "poz.lokalny_krok_silnik": "Downloading engine", "poz.lokalny_krok_model": "Downloading model",
-  "poz.lokalny_krok_uruchamianie": "Starting", "poz.lokalny_krok_podpinanie": "Connecting",
-  "poz.lokalny_z": "{pob} of {raz}",
-  "poz.lokalny_eta_s": "about {s} s left", "poz.lokalny_eta_m": "about {m} min left",
-  "poz.lokalny_eta_ms": "about {m} min {s} s left", "poz.lokalny_eta_h": "about {h} h left",
-  "poz.lokalny_eta_hm": "about {h} h {m} min left",
-  "poz.hf_etykieta": "Model link (Hugging Face)",
-  "poz.hf_przyklad": "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link",
-  "poz.hf_podpowiedz": "Repo URL (GGUF or MLX), .gguf file link, or owner/repo:Q4_K_M.",
-  "poz.hf_sprawdz": "Check", "poz.hf_lista": "Model quantizations", "poz.hf_wizja": "vision",
-  "poz.hf_pobierz": "Download {kwant} ({rozmiar})",
-  "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.",
-  "poz.hf_blad": "Could not check the Hugging Face link.",
-  "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work",
-  "poz.dalej": "Next", "poz.zapisz": "Save", "poz.pomin": "Skip", "poz.pomin_pytanie": "Skip this question",
-  "poz.blad_zapisu": "Could not save. Try again.", "poz.postep": "Step {n} of {z}", "poz.notka.imie": "name", "poz.notka.firma": "business",
-  "poz.notka.zajecie": "what I do", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook",
-  "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Google Maps",
-  "poz.notka.inne": "link", "poz.notka.cel": "goal", "glos.zmien": "Change my voice", "glos.glos": "Voice", "glos.meski": "Male",
+  "poz.lokalny_slaby_krotko": "Hardware is too weak for a local model. Pick a cloud option.", "poz.lokalny_krok_silnik": "Downloading engine",
+  "poz.lokalny_krok_model": "Downloading model", "poz.lokalny_krok_uruchamianie": "Starting", "poz.lokalny_krok_podpinanie": "Connecting",
+  "poz.lokalny_z": "{pob} of {raz}", "poz.lokalny_eta_s": "about {s} s left", "poz.lokalny_eta_m": "about {m} min left",
+  "poz.lokalny_eta_ms": "about {m} min {s} s left", "poz.lokalny_eta_h": "about {h} h left", "poz.lokalny_eta_hm": "about {h} h {m} min left",
+  "poz.hf_rozwin": "I have my own model from Hugging Face", "poz.hf_etykieta": "Model link (Hugging Face)", "poz.hf_przyklad": "e.g. Qwen/Qwen3-8B-GGUF or huggingface.co link",
+  "poz.hf_podpowiedz": "Repo URL (GGUF or MLX), .gguf file link, or owner/repo:Q4_K_M.", "poz.hf_sprawdz": "Check",
+  "poz.hf_lista": "Model quantizations", "poz.hf_wizja": "vision", "poz.hf_pobierz": "Download {kwant} ({rozmiar})",
+  "poz.hf_za_duzy": "This quantization may not fit in this computer's memory.", "poz.hf_blad": "Could not check the Hugging Face link.",
+  "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work", "poz.dalej": "Next", "poz.pomin": "Skip",
+  "poz.blad_zapisu": "Could not save. Try again.", "poz.postep": "Step {n} of {z}", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram",
+  "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn",
+  "poz.notka.mapy": "Google Maps", "poz.notka.inne": "link", "glos.zmien": "Change my voice", "glos.glos": "Voice", "glos.meski": "Male",
   "glos.damski": "Female", "glos.tempo": "Pace", "glos.spokojnie": "Calm", "glos.normalnie": "Normal", "glos.zwawo": "Brisk", "glos.wycisz": "Mute",
   "glos.wlacz": "Turn on voice", "glos.probka": "This is how I sound now. Good?",
   "glos.info": "The voice is made on your computer. The text never leaves it.",
-  "glos.brak": "Local voice is not installed (install: jarvo dodatki lektor). Using browser voice.",
+  "glos.brak": "Local voice is not installed (install: jarvo dodatki lektor). Using browser voice.", "poz.h_witaj": "Hi. I'm *Jarvo.*",
+  "poz.h_imie": "What's your *name?*", "poz.h_zajecie": "What do *you do?*", "poz.h_firma": "Do you have *a business?*",
+  "poz.h_firma_nazwa": "What's your *business called?*", "poz.h_cel": "What matters *most now?*",
+  "poz.zajecie_o": "Work, school, home, a passion. Say it your way or pick one.", "poz.zajecie": "What you do", "poz.zajecie_przyklad": "e.g. I bake sourdough bread",
+  "poz.zaj.firma": "I run a business", "poz.zaj.etat": "I have a job", "poz.zaj.nauka": "I'm studying", "poz.zaj.tworze": "I make things", "poz.zaj.emerytura": "I'm retired",
+  "poz.firma_o": "If not, that's fine too. The team works just as well for a business, school or a passion.", "poz.firma_nazwa_o": "I'll put it on the wall and remember who we work for.",
+  "poz.firma_tak": "Yes, I do", "poz.firma_tak_o": "A business or a brand", "poz.firma_nie": "No, I don't", "poz.firma_nie_o": "It's just me", "poz.firma_nazwa": "Business name", "poz.firma_przyklad": "e.g. Kometa Pizza",
+  "poz.firma_linki": "Website, Instagram or a Google Maps link, if you have them", "poz.firma_linki_przyklad": "e.g. kometapizza.pl @kometa.pizza",
+  "poz.cel_o": "Pick one and we'll start there. You can tell me the rest in a moment.", "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "Something else? Type it",
+  "poz.cel.klienci": "More customers", "poz.cel.czas": "Less paperwork and messages", "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads",
+  "poz.cel.nauka": "Learning something", "poz.cel.projekt": "Finishing a project", "poz.cel.wolne": "Having more time", "poz.cel.pokazac": "Showing my work to the world", "poz.cel.porzadek": "Getting organised",
+  "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "matters most", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all cards: {n}", "poz.mniej_kartek": "Collapse the cards",
+  "poz.h_historia": "Want to tell me *more?*", "poz.h_mozg": "I need a *brain.*", "poz.h_mam_mozg": "I have a *brain!*", "poz.h_final": "We're *open.*",
+  "poz.witaj_o": "{zespol}, and this is our building. It's dark and empty for now, because we haven't met yet.",
+  "poz.witaj_kroki": "A few short questions and we're off.", "poz.pomin_pytanie": "Skip this question", "poz.swiatlo": "Turn on the light",
+  "poz.imie_o": "I'll hang it on the sign above the door.", "poz.imie": "Name", "poz.imie_przyklad": "e.g. Ola",
+  "poz.milo": "Nice to meet you, {imie}.",
+  "poz.historia_o": "This one is optional. Who you are, what you enjoy and what eats your time. One sentence or two pages.",
+  "poz.historia": "Your story",
+  "poz.historia_p1": "E.g. I run a small pizzeria in Kraków with my sister. Replying to messages and planning shifts eats most of my time. I want a full house on weekdays too. Website: kometapizza.pl",
+  "poz.historia_p2": "E.g. I'm in my second year of high school. I play bass, record in Ableton, and next year I have a maths exam I dread.",
+  "poz.historia_p3": "E.g. Retired for two years. I have a garden, three grandchildren and a box of old photos I want to turn into a family album.",
+  "poz.historia_p4": "E.g. I write software after hours. I have three projects started and none finished. Help me pick one and see it through.",
+  "poz.zacznij": "Not sure where to start? Finish one of these sentences.", "poz.zacznij2": "You can also finish one of these.", "poz.zdanie1": "Most days I",
+  "poz.zdanie2": "What takes most of my time is", "poz.zdanie3": "A year from now I want", "poz.zdanie4": "I really enjoy",
+  "poz.zdanie5": "You can find me at:",
+  "poz.szkic": "Your draft saves itself. The story stays on this computer, and the brain you're about to choose will read it.",
+  "poz.limit": "{n} characters left.", "poz.zapisuje": "Saving…", "poz.wroc": "Back",
+  "poz.popraw": "Edit your story", "poz.sciana": "Recognised in your story", "poz.zdejmij": "Take off the wall: {co}", "poz.notka.miejsce": "place",
+  "poz.notka.narzedzie": "tool", "poz.notka.profil": "profile", "poz.dymek_start": "Links, cities and tools I recognise go up on the wall too.",
+  "poz.dymek_wroc": "Your draft is waiting. Carry on.",
+  "poz.dymek_pisze": "I only pick out names and links for now. I'll read the rest once I have a brain.",
+  "poz.dymek_duzo": "Lots of good stuff. I'll read every word once I have a brain.", "poz.dymek_link": "The link is up on the wall.", "poz.dymek_miejsce": "The city is on the wall too.", "poz.dymek_narzedzie": "I know that tool by name. Pinning it.",
+ 
+  "poz.mozg_o": "The brain is an AI model. It lets me read, write and think, and without it the whole team is asleep. What do you have?",
+  "poz.kupon_chatgpt": "I have a ChatGPT account",
+  "poz.kupon_chatgpt_o": "You sign in on OpenAI's page and that's it. I use the plan you already have.", "poz.kupon_chatgpt_z": "Easiest",
+  "poz.kupon_lokalny": "I have nothing, I want it free",
+  "poz.kupon_lokalny_o": "I'll download a model to this computer. No fees, no account, and what you say to it stays off the internet.",
+  "poz.kupon_lokalny_z": "Free", "poz.kupon_klucz": "I have an API key",
+  "poz.kupon_klucz_o": "It's a long code from a model provider such as OpenAI or OpenRouter. You pay per use. Not sure what that is? Pick something above.",
+  "poz.kupon_klucz_u": "It's a long code from a model provider such as OpenAI or OpenRouter. You pay per use.",
+  "poz.kupon_cli": "I have a program with a subscription",
+  "poz.kupon_cli_o": "Running on this computer: {co}. It can answer for me, but with its own tools.", "poz.zapisane": "Saved. I'll read all of it once I have a brain.",
+  "mowa.imie": "Hi. I'm Jarvo. And you? What's your name?", "mowa.zajecie": "Nice to meet you. What do you do?", "mowa.firma": "Do you have a business?",
+  "mowa.firma_nazwa": "What's your business called?", "mowa.cel": "What matters most to you right now?",
+  "mowa.historia": "If you feel like it, tell me more about you. You can skip this too.", "mowa.mozg": "All I need now is a brain. Where should I get one?",
+  "mowa.mozg_zapisane": "Saved. All I need now is a brain. Where should I get one?", "mowa.mam_mozg": "I have a brain. Starting the first session.", "mowa.gotowe": "The team is getting to work.",
+  "poz.final_o": "The team is getting to work.",
+  "poz.przejdz": "Go there now",
 });
 
-const POZNANIE_KROKI = ["witaj", "imie", "firma", "linki", "cele", "mozg"];
-const POZNANIE_CELE = ["klienci", "rolki", "strona", "reklamy", "papiery"];
+const POZNANIE_KROKI = ["witaj", "imie", "zajecie", "firma", "cel", "historia", "mozg"];
+const POZNANIE_ZAJECIA = ["firma", "etat", "nauka", "tworze", "emerytura"];
+// co najważniejsze: inne odpowiedzi dla firmy, inne dla ucznia, twórcy, pracownika i hobby
+const POZNANIE_CELE = { firma: ["klienci", "czas", "rolki", "strona", "reklamy"], inne: ["nauka", "projekt", "wolne", "pokazac", "porzadek"] };
+const POZNANIE_SZKIC = "jarvo.poznanie.szkic.v1";      // odpowiedzi i krok w tej przeglądarce, do zapisu na serwerze
+const POZNANIE_PUSTE = { imie: "", zajecie: "", maFirme: null, firma: "", linki: "", cel: "", historia: "", zdjete: [] };
+const HISTORIA_MAKS = 20000, KARTKI_MAKS = 12, LINKI_MAKS = 6;
+
+// Miejsca i narzędzia rozpoznawane w opowieści: tylko jednoznaczne nazwy, z polską odmianą, wielką literą tam, gdzie mała
+// znaczy coś innego (excel at, notion). Czego tu nie ma albo co bywa zwykłym słowem (Word, Allegro bez „na”, Hel, Piła),
+// tego nie przypinamy: lepiej mniej kartek niż kartka z błędem.
+const POZNANIE_MIEJSCA = [["Warszawa", "Warsaw", "Warszaw(?:a|y|ie|ę|ą)|Warsaw"], ["Kraków", "Kraków", "Krak(?:ów|owa|owie|owem|owowi)|Krakow|Cracow"],
+  ["Łódź", "Łódź", "Łódź|Łodzi|Łodzią"], ["Wrocław", "Wrocław", "Wrocław(?:ia|iu|iem|iowi)?"], ["Poznań", "Poznań", "Pozna(?:ń|nia|niu|niem|niowi)"],
+  ["Gdańsk", "Gdańsk", "Gdańsk(?:a|u|iem|owi)?"], ["Gdynia", "Gdynia", "Gdyn(?:ia|i|ię|ią)"], ["Sopot", "Sopot", "Sopo(?:t|tu|cie|tem)"],
+  ["Trójmiasto", "Tricity", "Trójmi(?:asto|asta|eście|astem)"], ["Szczecin", "Szczecin", "Szczecin(?:a|ie|em|owi)?"], ["Bydgoszcz", "Bydgoszcz", "Bydgoszcz(?:y|ą)?"],
+  ["Lublin", "Lublin", "Lublin(?:a|ie|em|owi)?"], ["Białystok", "Białystok", "Białystok|Białegostoku|Białymstoku|Białymstokiem"], ["Katowice", "Katowice", "Katowic(?:e|ach|ami|om)?"],
+  ["Gliwice", "Gliwice", "Gliwic(?:e|ach|ami|om)?"], ["Zabrze", "Zabrze", "Zabrz(?:e|a|u|em)"], ["Tychy", "Tychy", "Tychy|Tychach|Tychami"], ["Bytom", "Bytom", "Bytom(?:ia|iu|iem)?"],
+  ["Sosnowiec", "Sosnowiec", "Sosnow(?:iec|ca|cu|cem)"], ["Rybnik", "Rybnik", "Rybnik(?:a|u|iem)?"], ["Bielsko-Biała", "Bielsko-Biała", "Bielsk[oau]-Biał(?:a|ej|ą)"],
+  ["Częstochowa", "Częstochowa", "Częstochow(?:a|y|ie|ę|ą)"], ["Radom", "Radom", "Radom(?:ia|iu|iem)?"], ["Toruń", "Toruń", "Toru(?:ń|nia|niu|niem)"], ["Kielce", "Kielce", "Kielc(?:e|ach|ami)?"],
+  ["Rzeszów", "Rzeszów", "Rzesz(?:ów|owa|owie|owem)"], ["Olsztyn", "Olsztyn", "Olsztyn(?:a|ie|em)?"], ["Opole", "Opole", "Opol(?:e|a|u|em)"], ["Zakopane", "Zakopane", "Zakopan(?:e|ego|em)"],
+  ["Płock", "Płock", "Płock(?:a|u|iem)?"], ["Tarnów", "Tarnów", "Tarn(?:ów|owa|owie|owem)"], ["Koszalin", "Koszalin", "Koszalin(?:a|ie|em)?"], ["Kalisz", "Kalisz", "Kalisz(?:a|u|em)?"],
+  ["Legnica", "Legnica", "Legnic(?:a|y|ę|ą)"], ["Zielona Góra", "Zielona Góra", "Zielon(?:a|ej|ą) Gór(?:a|y|ze|ę|ą)"], ["Nowy Sącz", "Nowy Sącz", "Now(?:y|ego|ym) Sącz(?:a|u|em)?"],
+  ["Elbląg", "Elbląg", "Elbląg(?:a|u|iem)?"], ["Wałbrzych", "Wałbrzych", "Wałbrzych(?:a|u|em)?"], ["Londyn", "London", "Londyn(?:u|ie|em)?|London"], ["Berlin", "Berlin", "Berlin(?:a|ie|em)?"],
+  ["Paryż", "Paris", "Paryż(?:a|u|em)?"], ["Wiedeń", "Vienna", "Wied(?:eń|nia|niu|niem)"], ["Nowy Jork", "New York", "Now(?:y|ego|ym) Jork(?:u|iem)?|New York"], ["Rzym", "Rome", "Rzym(?:u|ie|em)?"],
+  ["Barcelona", "Barcelona", "Barcelon(?:a|y|ie|ę|ą)"], ["Amsterdam", "Amsterdam", "Amsterdam(?:u|ie|em)?"], ["Dublin", "Dublin", "Dublin(?:a|ie|em)?"], ["Oslo", "Oslo", "Oslo"]]
+  .map(([pl, en, w]) => ({ rodzaj: "miejsce", pl, en, w }));
+const POZNANIE_NARZEDZIA = [["Canva", "canv(?:a|y|ie|ę|ą)", "i"], ["Excel", "Excel(?:a|u|em|owi)?"], ["PowerPoint", "power ?point(?:a|cie|em)?", "i"], ["Photoshop", "photoshop(?:a|ie|em)?", "i"],
+  ["Lightroom", "lightroom(?:a|ie|em)?", "i"], ["Figma", "figm(?:a|y|ie|ę|ą)", "i"], ["Notion", "Notion(?:a|ie|em)?"], ["Trello", "trello", "i"], ["Slack", "Slack(?:a|u|iem)?"],
+  ["WhatsApp", "whats ?app(?:a|ie|em)?", "i"], ["Messenger", "Messenger(?:a|ze|em)?"], ["Gmail", "gmail(?:a|u|em)?", "i"], ["Outlook", "Outlook(?:a|u|iem)?"], ["Allegro", "(?<=\\b(?:na|przez|from|on) )Allegro"],
+  ["OLX", "OLX(?:-?ie|-?u)?"], ["Vinted", "Vinted"], ["Etsy", "Etsy"], ["Airbnb", "airbnb", "i"], ["Shopify", "shopify", "i"], ["WooCommerce", "woo ?commerce", "i"], ["WordPress", "word ?press(?:a|ie|em)?", "i"],
+  ["Shoper", "Shoper(?:a|ze|em)?"], ["PrestaShop", "presta ?shop(?:a|ie|em)?", "i"], ["BaseLinker", "base ?linker(?:a|ze|em)?", "i"], ["Fakturownia", "Fakturown(?:ia|i|ię|ią)"], ["inFakt", "inFak(?:t|cie|tu|tem)"],
+  ["wFirma", "wFirm(?:a|y|ie|ę|ą)"], ["KSeF", "KSeF(?:u|ie|em)?"], ["GitHub", "github(?:a|ie|em)?", "i"], ["VS Code", "VS ?Code|Visual Studio Code"], ["Python", "Python(?:a|ie|em)?"], ["JavaScript", "java ?script(?:u|cie|em)?", "i"],
+  ["Ableton", "ableton(?:a|ie|em)?", "i"], ["FL Studio", "FL Studio"], ["Logic Pro", "Logic Pro"], ["Premiere Pro", "Premiere Pro"], ["DaVinci Resolve", "da ?vinci resolve", "i"], ["CapCut", "cap ?cu(?:t|ta|cie|tem)", "i"],
+  ["ChatGPT", "chat ?gpt", "i"], ["Discord", "Discor(?:d|da|dzie|dem)"], ["Arkusze Google", "Google Sheets|Arkusz(?:e|a|ach|u|y)? Google"], ["Dokumenty Google", "Google Docs|Dokument(?:y|ach|ów)? Google"],
+  ["Kalendarz Google", "Google Calendar|Kalendarz(?:a|u)? Google"], ["Google Ads", "Google Ads"], ["Meta Ads", "Meta Ads|Facebook Ads"], ["AutoCAD", "auto ?ca(?:d|da|dzie|dem)", "i"], ["SketchUp", "sketch ?up(?:a|ie)?", "i"], ["Revit", "Revi(?:t|ta|cie)"],
+  ["Librus", "Librus(?:a|ie|em)?"], ["Duolingo", "duolingo", "i"], ["Strava", "Strav(?:a|y|ie|ę|ą)"], ["Uber Eats", "Uber ?Eats"], ["Glovo", "Glovo"], ["Spotify", "spotify", "i"], ["Instagram", "instagram(?:a|ie|em)?", "i"],
+  ["Facebook", "facebook(?:a|u|iem)?", "i"], ["TikTok", "tik ?tok(?:a|u|iem)?", "i"], ["YouTube", "you ?tub(?:e|a|ie|em)", "i"], ["LinkedIn", "linkedin(?:a|ie|em)?", "i"], ["Pinterest", "Pinterest(?:a|cie|em)?"]]
+  .map(([pl, w, f]) => ({ rodzaj: "narzedzie", pl, en: { "Arkusze Google": "Google Sheets", "Dokumenty Google": "Google Docs", "Kalendarz Google": "Google Calendar" }[pl] || pl, w, f }));
+// końcówki adresów wpisanych bez https:// (kometapizza.pl); reszta to najczęściej brak spacji po kropce („w domu.co dalej”)
+const POZNANIE_KONCOWKI = /\.(?:pl|com|eu|net|org|io|dev|app|shop|store|info|biz|de|uk|fr|es|it|cz|studio|online|site|blog|art|tv)$/;
 
 // czyste pomocniki (testy: tests/js/hq_front.test.cjs)
 const Poznanie = {
   // rodzaj linku z wpisu: @konto = Instagram, domeny serwisów, Mapy Google, inna domena = strona; null = nie link
   link(wpis) {
-    const w = String(wpis || "").trim().replace(/^[<(]+|[>),.;]+$/g, "");
+    const w = String(wpis || "").trim().replace(/^[<("„']+|[>),.;:!?"”']+$/g, "");
     if (!w || w.length > 200 || /\s/.test(w)) return null;
     if (/^@[A-Za-z0-9._]{2,30}$/.test(w)) return { rodzaj: "instagram", wartosc: w };
     const bez = w.replace(/^https?:\/\//i, "").replace(/^www\./i, "").replace(/\/+$/, "");
@@ -159,15 +242,51 @@ const Poznanie = {
       return { rodzaj: "mapy", wartosc: bez };
     return { rodzaj: "strona", wartosc: bez };
   },
-  // wszystkie linki z tekstu (spacje, przecinki, nowe linie), bez powtórek, najwyżej 6
-  linki(tekst) {
-    const out = [];
-    for (const k of String(tekst || "").split(/[\s,;]+/)) {
-      const l = Poznanie.link(k);
-      if (l && !out.some((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase())) out.push(l);
-      if (out.length >= 6) break;
+  // co da się pewnie rozpoznać w opowieści, w kolejności z tekstu, bez powtórek: linki i konta, miejsca, narzędzia.
+  // Konto @nazwa dostaje serwis ze słowa tuż przed nim („na TikToku @kometa”), a bez niego jest po prostu profilem.
+  znaki(tekst) {
+    const t = String(tekst || ""), out = [], linki = [];
+    const dodaj = (z) => { if (!out.some((x) => x.klucz === z.klucz)) out.push(z); };
+    for (const m of t.matchAll(/[^\s,;]+/g)) {
+      const l = Poznanie.link(m[0]);
+      if (!l) continue;
+      const adres = /^[<("„']*(https?:\/\/|www\.)/i.test(m[0]);
+      if (m[0].includes("@") && l.wartosc.startsWith("@") && !adres && !/\.com\//i.test(m[0])) {
+        const przed = t.slice(Math.max(0, m.index - 30), m.index).toLowerCase();
+        const serwis = [["tiktok", /tik ?tok/g], ["facebook", /facebook|\bfb\b/g], ["youtube", /you ?tub/g], ["linkedin", /linkedin/g], ["instagram", /insta|\big\b/g]]
+          .map(([r, w]) => [r, [...przed.matchAll(w)].reduce((_, x) => x.index, -1)]).filter(([, i]) => i >= 0).sort((a, b) => b[1] - a[1])[0];
+        l.rodzaj = serwis ? serwis[0] : "inne";
+        l.profil = !serwis;
+      } else if (l.rodzaj === "strona" && !adres && !POZNANIE_KONCOWKI.test(l.wartosc.split("/")[0].toLowerCase())) continue;
+      linki.push([m.index, m.index + m[0].length]);
+      dodaj({ ...l, link: true, klucz: `l:${l.wartosc.toLowerCase()}`, i: m.index });
     }
-    return out;
+    for (const s of [...POZNANIE_MIEJSCA, ...POZNANIE_NARZEDZIA]) {
+      if (out.some((x) => x.link && x.rodzaj === s.pl.toLowerCase())) continue;       // „na TikToku @kometa” to jedna kartka
+      s.re = s.re || new RegExp(`(?<![\\p{L}\\p{N}@./-])(?:${s.w})(?![\\p{L}\\p{N}]|[.-][\\p{L}\\p{N}])`, `gu${s.f || ""}`);
+      for (const m of t.matchAll(s.re)) {
+        if (linki.some(([a, b]) => m.index >= a && m.index < b)) continue;
+        dodaj({ rodzaj: s.rodzaj, wartosc: isPL() ? s.pl : s.en, klucz: `${s.rodzaj[0]}:${s.pl}`, i: m.index });
+        break;
+      }
+    }
+    return out.sort((a, b) => a.i - b.i).slice(0, KARTKI_MAKS);
+  },
+  // pole „strona, Instagram albo mapa”: każde słowo, które jest adresem albo @kontem (tu @konto = Instagram)
+  linkiPola(tekst) {
+    return String(tekst || "").split(/[\s,;]+/).map(Poznanie.link).filter(Boolean).map((l, i) => ({ ...l, link: true, klucz: `l:${l.wartosc.toLowerCase()}`, i }));
+  },
+  // linki do zapisu z kolejnych źródeł (pole firmy, opowieść), bez powtórek, najwyżej 6
+  linki(...listy) {
+    const out = [];
+    for (const l of listy.flat().filter((z) => z.link))
+      if (!out.some((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase())) out.push({ rodzaj: l.rodzaj, wartosc: l.wartosc });
+    return out.slice(0, LINKI_MAKS);
+  },
+  // początek zdania dopisany do opowieści: w nowym akapicie, gdy coś już jest
+  dopisz(tekst, poczatek) {
+    const t = String(tekst || "").replace(/\s+$/, "");
+    return `${t ? `${t}\n\n` : ""}${poczatek} `;
   },
   // dostawca klucza API zgadnięty po przedrostku (lista [[przedrostek, id]] z GET /app/klucz, ta sama co
   // mozg.PRZEDROSTKI na serwerze): id dostawcy albo null (zły kształt, nieznany przedrostek)
@@ -177,50 +296,21 @@ const Poznanie = {
     const p = przedrostki.find(([pr]) => k.startsWith(pr));
     return p ? p[1] : null;
   },
-  // jedna linia: bez znaków sterujących, spacje złączone, przycięta
-  pole(s, maks = 80) { return String(s || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, maks).trim(); },
-  imie(s) { return Poznanie.pole(s, 40).replace(/[.,;:!?]+$/, ""); },
-  // rosnące zdanie: kawałki {t} (zwykły tekst) i {t, notka} (podkreślone, z notką pod spodem)
-  zdanie(d, pl = true) {
-    const W = pl ? { hej: "Cześć, jestem ", firma: "Mam firmę ", zaj: "Zajmuję się: ", linki: "Znajdziesz mnie tu: ", cele: "Zależy mi na: ", i: "i" }
-      : { hej: "Hi, I'm ", firma: "I run ", zaj: "What I do: ", linki: "Find me at: ", cele: "What matters most: ", i: "and" };
-    const k = [];
-    if (!d.imie) return k;
-    k.push({ t: W.hej }, { t: d.imie, notka: "imie" }, { t: ". " });
-    if (d.firma) {
-      k.push({ t: W.firma }, { t: d.firma, notka: "firma" });
-      if (d.zajecie) k.push({ t: ": " }, { t: d.zajecie, notka: "zajecie" });
-      k.push({ t: ". " });
-    } else if (d.zajecie) k.push({ t: W.zaj }, { t: d.zajecie, notka: "zajecie" }, { t: ". " });
-    const lista = (napis, el) => {
-      if (!el.length) return;
-      k.push({ t: napis });
-      el.forEach((e, n) => {
-        if (n > 0) k.push({ t: n === el.length - 1 ? ` ${W.i} ` : ", " });
-        k.push(e);
-      });
-      k.push({ t: ". " });
-    };
-    lista(W.linki, (d.linki || []).map((l) => ({ t: l.wartosc, notka: l.rodzaj })));
-    lista(W.cele, (d.cele || []).map((c) => ({ t: c, notka: "cel" })));
-    if (k.length) k[k.length - 1] = { t: k[k.length - 1].t.trimEnd() };
-    return k;
-  },
+  // jedna linia: bez znaków sterujących, spacje złączone, bez kropki na końcu
+  imie(s) { return String(s || "").replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 40).trim().replace(/[.,;:!?]+$/, ""); },
 };
 
-// kwestie Jarva na każdy krok (to samo idzie na ekran i do lektora)
-function kwestiePoznania(krok, d, n) {
-  if (krok === "witaj") return [T("poz.witaj1"), `${T("poz.intro_zespol", { n })}.`];
-  if (krok === "imie") return [T("poz.imie")];
-  if (krok === "firma") return [T("poz.milo", { imie: d.imie }), T("poz.firma")];
-  if (krok === "linki") return [T("poz.linki")];
-  if (krok === "cele") return [T("poz.cele")];
-  if (krok === "mozg") {
-    if (d.start) return [T("poz.mam_mozg")];
-    if (d.model) return [T("poz.gotowe")];
-    return d.zapisane ? [T("poz.zapisane"), T("poz.mozg")] : [T("poz.mozg")];
-  }
-  return [];
+// Mówione kwestie: stałe, bez imienia w środku (imię jest tylko na ekranie), bo mogą mieć gotowe nagranie
+// hq/web/glos/<język>/<klucz>.mp3. Tekst kwestii to „mowa.<klucz>”; zmiana tekstu wymaga nowego nagrania.
+const POZNANIE_MOWA = ["imie", "zajecie", "firma", "firma_nazwa", "cel", "historia", "mozg", "mozg_zapisane", "mam_mozg", "gotowe"];
+const mowaPoznania = (klucz) => ({ nagranie: klucz, tekst: T(`mowa.${klucz}`) });
+// klucz kwestii na dany krok. W ciemnym holu Jarvo milczy: przeglądarka nie gra dźwięku przed pierwszym kliknięciem,
+// więc „Cześć” pada dopiero po zapaleniu światła.
+function kwestiaPoznania(krok, d) {
+  if (krok === "witaj") return null;
+  if (krok === "firma" && d.maFirme) return "firma_nazwa";
+  if (krok !== "mozg") return krok;
+  return d.start ? "mam_mozg" : d.model ? "gotowe" : d.zapisane ? "mozg_zapisane" : "mozg";
 }
 
 // ---- karta „Mózg”: konto ChatGPT (kod urządzenia: otwórz stronę, wpisz kod, czekamy na zalogowanie), klucz API
@@ -566,7 +656,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
     <button type="button" class="j-btn" data-lokalny-ponow="" onClick=${() => pobierz(ostatnieCialo.current)}>${T("poz.ponow")}</button>
   </div>` : null;
 
-  const blokHf = html`<div class="j-mozg-hf" data-hf-sekcja="">
+  const blokHf = html`<details class="j-mozg-hf" data-hf-sekcja=""><summary>${T("poz.hf_rozwin")}</summary><div class="j-mozg-hf-t">
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.hf_etykieta")}</span>
       <div class="j-mozg-hf-wiersz">
         <input type="text" inputmode="url" value=${hfLink} maxLength="300" autoComplete="off" spellCheck="false"
@@ -602,7 +692,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
       ${hfDane.obslugiwany !== false && wybKwant && html`<div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" data-pobierz-hf="" onClick=${pobierzHf}>
         ${T("poz.hf_pobierz", { kwant: wybKwant.kwantyzacja, rozmiar: isPL() ? wybKwant.rozmiar_tekst : wybKwant.rozmiar_tekst_en })}<${Ikona} n="right" r=${16}/></button></div>`}
     </div>`}
-  </div>`;
+  </div></details>`;
 
   if (!plan.mozliwy && !serwery.length) {
     return html`<div class="j-mozg-tresc j-mozg-lok" data-lokalny-slaby="">
@@ -629,13 +719,16 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
   </div>`;
 }
 
-// `pozniej` tylko w pierwszym spotkaniu; w Ustawieniach › Model karta stoi bez „Zrobię to później” i bez kuponu
-// lokalnego (bo pod spodem jest pełna karta ModelLokalny z instalatorem i wykrytymi serwerami).
-function KartaMozgu({ gotowe, pozniej, wejscie, bezLokalnego = false }) {
-  const [tryb, setTryb] = useState(pozniej && !bezLokalnego ? "lokalny" : null);
+// Karta mózgu: jedno pytanie („Co masz pod ręką?”) i odpowiedzi zwykłymi słowami; szczegóły rozwijają się pod wybraną.
+// W pierwszym spotkaniu od razu otwarta najprostsza droga (`otwarta`); w Ustawieniach › Model karta stoi zwinięta i bez
+// modelu lokalnego (pod spodem jest tam pełna karta ModelLokalny z instalatorem i wykrytymi serwerami). `naPostep`
+// dostaje postęp pobierania modelu 0..1 (kostka na dłoni Jarva napełnia się razem z nim).
+function KartaMozgu({ gotowe, wejscie, otwarta = null, bezLokalnego = false, naPostep }) {
+  const [tryb, setTryb] = useState(otwarta);
   const [lista, setLista] = useState(null);
   const [narzedzia, setNarzedzia] = useState([]);
   const [plan, setPlan] = useState(null);
+  const id = useIdJarvo();
   const odswiezPlan = () => zadanie("GET", "/app/lokalne/plan").then((r) => { setPlan(r); return r; },
     () => { setPlan({ mozliwy: false, serwery: [], instalacja: {}, powod: T("poz.lokalny_slaby_krotko") }); });
   useEffect(() => {
@@ -643,7 +736,7 @@ function KartaMozgu({ gotowe, pozniej, wejscie, bezLokalnego = false }) {
     api.kluczDostawcy().then((r) => { if (!stop) setLista(r); }, () => { if (!stop) setLista({ dostawcy: [], przedrostki: [] }); });
     if (!bezLokalnego) odswiezPlan().catch(() => {});
     // programy z subskrypcją: panel sprawdza je w tle; dopóki pierwszej próby nie ma (`sprawdzam`), pytamy co 3 s,
-    // a kupon pokazuje się, gdy wynik dojdzie
+    // a odpowiedź pokazuje się, gdy wynik dojdzie
     let t = 0;
     const narz = () => api.mozgNarzedzia().then((r) => {
       if (stop) return;
@@ -653,140 +746,191 @@ function KartaMozgu({ gotowe, pozniej, wejscie, bezLokalnego = false }) {
     narz();
     return () => { stop = true; clearTimeout(t); };
   }, []);
-  const opisLokalny = plan !== null && !plan.mozliwy && !(plan.serwery || []).length
-    ? T("poz.lokalny_slaby_krotko")
-    : T("poz.kupon_lokalny_o");
-  const opcja = (t, tytul, opis, klasa) => html`<button type="button" class=${cx("j-poz-kupon", klasa, tryb === t && "is-wybrany")}
-      aria-pressed=${tryb === t} data-kupon=${t} ref=${t === "lokalny" && !tryb ? wejscie : undefined} onClick=${() => setTryb(t)}>
-    <b>${tytul}</b><small>${opis}</small></button>`;
-  return html`<div class="j-mozg" data-tryb=${tryb || ""}>
+  // model już się pobiera (odświeżona strona, druga karta): od razu widać postęp
+  const inst = (plan && plan.instalacja) || {};
+  useEffect(() => { if (inst.trwa) setTryb("lokalny"); }, [!!inst.trwa]);
+  useEffect(() => { if (naPostep) naPostep(inst.trwa ? Math.max(0.04, Math.min(1, Number(inst.procent || 0) / 100)) : 0); }, [inst.trwa, inst.procent]);
+  const slaby = plan !== null && !plan.mozliwy && !(plan.serwery || []).length;
+  const opcja = (t, opis, znacznik, tresc) => html`<div class=${cx("j-poz-opcja", tryb === t && "is-wybrany")}>
+    <button type="button" class="j-poz-kupon" aria-expanded=${tryb === t} aria-controls=${`${id}-${t}`} data-kupon=${t} onClick=${() => setTryb(tryb === t ? null : t)}>
+      <span class="j-poz-kupon-t"><b>${T(`poz.kupon_${t}`)}${znacznik && html`<em>${znacznik}</em>`}</b><small>${opis}</small></span><${Ikona} n="down" r=${20}/></button>
+    <div id=${`${id}-${t}`} hidden=${tryb !== t}>${tryb === t && tresc()}</div></div>`;
+  return html`<div class="j-mozg-karta" data-tryb=${tryb || ""}>
     <div class="j-poz-kupony" role="group" aria-label=${T("poz.mozg_wybor")}>
-      ${!bezLokalnego && opcja("lokalny", T("poz.kupon_lokalny"), opisLokalny, "is-pierwszy")}
-      ${opcja("chatgpt", T("poz.kupon_chatgpt"), T("poz.kupon_chatgpt_o"))}
-      ${opcja("klucz", T("poz.kupon_klucz"), T("poz.kupon_klucz_o"))}
-      ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli"), T("poz.kupon_cli_o"))}
+      ${opcja("chatgpt", T("poz.kupon_chatgpt_o"), T("poz.kupon_chatgpt_z"), () => html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`)}
+      ${!bezLokalnego && opcja("lokalny", slaby ? T("poz.lokalny_slaby_krotko") : T("poz.kupon_lokalny_o"), !slaby && T("poz.kupon_lokalny_z"),
+        () => html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan}
+          ustawInstalacje=${(i) => setPlan((p) => (p ? { ...p, instalacja: i } : { mozliwy: true, serwery: [], instalacja: i }))}
+          domyslny=${true} naChmure=${setTryb}/>`)}
+      ${narzedzia.length > 0 && opcja("cli", T("poz.kupon_cli_o", { co: narzedzia.map((n) => n.nazwa).join(", ") }), null,
+        () => html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`)}
+      ${opcja("klucz", T(bezLokalnego ? "poz.kupon_klucz_u" : "poz.kupon_klucz_o"), null, () => html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`)}
     </div>
-    ${tryb === "lokalny" && html`<${MozgLokalny} gotowe=${gotowe} wejscie=${wejscie} plan=${plan} odswiez=${odswiezPlan}
-      ustawInstalacje=${(inst) => setPlan((p) => (p ? { ...p, instalacja: inst } : { mozliwy: true, serwery: [], instalacja: inst }))}
-      domyslny=${true} naChmure=${setTryb}/>`}
-    ${tryb === "chatgpt" && html`<${MozgChatgpt} gotowe=${gotowe} wejscie=${wejscie}/>`}
-    ${tryb === "klucz" && html`<${MozgKlucz} gotowe=${gotowe} wejscie=${wejscie} lista=${lista}/>`}
-    ${tryb === "cli" && html`<${MozgNarzedzie} gotowe=${gotowe} narzedzia=${narzedzia}/>`}
-    ${pozniej && html`<button type="button" class="j-link j-poz-pozniej" onClick=${pozniej}>${T("poz.pozniej")}</button>`}
   </div>`;
 }
 
-function ZdaniePoznania({ d }) {
-  const k = Poznanie.zdanie(d, isPL());
-  if (!k.length) return html`<p class="j-poz-zd is-puste">${T("poz.zdanie_puste")}</p>`;
-  // znak po podkreślonym kawałku (dwukropek, kropka, przecinek) idzie razem z nim: sam spadał do osobnej linii, gdy
-  // długa nazwa zajęła całą szerokość (telefon)
-  const znak = (i) => (k[i] && !k[i].notka && /^[:.,;]+/.exec(k[i].t) || [""])[0];
-  return html`<p class="j-poz-zd">${k.map((x, i) => (x.notka
-    ? html`<span key=${i} class="j-poz-u" data-notka=${x.notka}>${x.t}${znak(i + 1) && html`<i class="j-poz-zn">${znak(i + 1)}</i>`}<small>${T(`poz.notka.${x.notka}`)}</small></span>`
-    : html`<span key=${i}>${i && k[i - 1].notka ? x.t.slice(znak(i).length) : x.t}</span>`))}</p>`;
+// pole na jedną odpowiedź, które rośnie na kolejną linię zamiast uciekać w bok; Enter wysyła formularz
+function PoleRosnace({ pole, ustaw, ...p }) {
+  const wlasne = useRef(null), ref = pole || wlasne;
+  React.useLayoutEffect(() => {
+    const el = ref.current;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [p.value]);
+  return html`<textarea ref=${ref} rows="1" enterKeyHint="next" ...${p} onInput=${(e) => ustaw(e.target.value.replace(/\s*\n\s*/g, " "))}
+    onKeyDown=${(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}></textarea>`;
 }
 
-// Powitanie (krok „witaj”): robot i „Cześć. Jestem Jarvo.” wchodzą animacją, a po chwili (albo po kliknięciu,
-// Enter, spacji) zjeżdżają w górę i zaczyna się rozmowa od pytania o imię. Bez ruchu (prefers-reduced-motion)
-// od razu cały tekst i krótsza pauza.
-const INTRO_MS = 3600, INTRO_BEZ_RUCHU_MS = 1200, INTRO_WYJSCIE_MS = 420;
-function PoznanieIntro({ n, mowi, dalej }) {
-  const ruch = !(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  const [wyjscie, setWyjscie] = useState(false);
-  const raz = useRef(false);
-  const idz = () => {
-    if (raz.current) return;
-    raz.current = true;
-    Glos.odblokuj();
-    setWyjscie(true);
-    setTimeout(dalej, ruch ? INTRO_WYJSCIE_MS : 0);
-  };
+// ---- opowieść: duża kartka na swobodny tekst, początki zdań dla kogoś, kto nie wie, od czego zacząć
+const HISTORIA_ZDANIA = [1, 2, 3, 4, 5];
+function Opowiesc({ tekst, ustaw, pole, pisze }) {
+  const [przyklad, setPrzyklad] = useState(1);
+  // przykłady zmieniają się tylko nad pustą kartką: raz pizzeria, raz uczeń, raz emeryt, raz programista
   useEffect(() => {
-    const t = setTimeout(idz, ruch ? INTRO_MS : INTRO_BEZ_RUCHU_MS);
-    const klawisz = (e) => { if (["Enter", " ", "Escape"].includes(e.key)) { e.preventDefault(); idz(); } };
-    window.addEventListener("keydown", klawisz);
-    return () => { clearTimeout(t); window.removeEventListener("keydown", klawisz); };
-  }, []);
-  const slowa = (tekst, od) => tekst.split(" ").map((s, i) => html`<span key=${`${od}:${i}`} class="j-intro-s"
-    style=${{ "--i": od + i }}>${s}</span>`);
-  const czesc = T("poz.intro_czesc").split(" ");
-  return html`<div class=${cx("j-intro", wyjscie && "is-wyjscie")} onClick=${idz} data-intro="">
-    <${Robot} r=${132} mowi=${mowi} klasa="j-intro-robot"/>
-    <h1 class="j-intro-t">${slowa(czesc.join(" "), 0)}<br/>${slowa(T("poz.intro_jestem"), czesc.length)}${" "}<em
-      class="j-intro-s j-intro-imie" style=${{ "--i": czesc.length + 1 }}>Jarvo.</em></h1>
-    <p class="j-intro-o">${T("poz.intro_zespol", { n })}</p>
-    <p class="j-intro-d">${T("poz.intro_dalej")}</p>
-  </div>`;
+    if (tekst || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return undefined;
+    const t = setInterval(() => setPrzyklad((n) => n % 4 + 1), 7000);
+    return () => clearInterval(t);
+  }, [!tekst]);
+  const zacznij = (n) => {
+    const nowy = Poznanie.dopisz(tekst, T(`poz.zdanie${n}`)).slice(0, HISTORIA_MAKS);
+    ustaw(nowy);
+    requestAnimationFrame(() => { const p = pole.current; if (p) { p.focus({ preventScroll: true }); p.setSelectionRange(nowy.length, nowy.length); p.scrollTop = p.scrollHeight; } });
+  };
+  const wolne = HISTORIA_ZDANIA.filter((n) => !tekst.includes(T(`poz.zdanie${n}`)));
+  return html`<label class="j-poz-kartka"><span class="j-sr">${T("poz.historia")}</span>
+      <textarea ref=${pole} value=${tekst} maxLength=${HISTORIA_MAKS} placeholder=${T(`poz.historia_p${przyklad}`)} data-historia=""
+        onInput=${(e) => { ustaw(e.target.value); pisze(); }}></textarea></label>
+    ${wolne.length > 0 && html`<div class="j-poz-zdania" role="group" aria-label=${T("poz.zacznij")}><p>${T(tekst.trim() ? "poz.zacznij2" : "poz.zacznij")}</p>
+      ${wolne.map((n) => html`<button type="button" key=${n} onClick=${() => zacznij(n)}>${T(`poz.zdanie${n}`)}…</button>`)}</div>`}`;
+}
+
+// kartki na ścianie: tylko to, co naprawdę rozpoznane; kliknięcie zdejmuje kartkę (np. link do konkurencji)
+// Na telefonie ściana jest mała: przy trzech i więcej wiszą dwie najnowsze, a reszta leży w stosiku z licznikiem.
+function ScianaKartki({ znaki: wszystkie, zdejmij }) {
+  const waski = useWaskiEkran();
+  const [rozwin, setRozwin] = useState(false);
+  const stos = waski && wszystkie.length > 2, znaki = stos && !rozwin ? wszystkie.slice(-2) : wszystkie;
+  return html`<ul class=${cx("j-poz-sciana", rozwin && stos && "is-rozwinieta")} aria-label=${T("poz.sciana")}>${stos && html`<li key="stos"><button type="button" class="j-poz-stos" aria-expanded=${rozwin} aria-label=${rozwin ? T("poz.mniej_kartek") : T("poz.wiecej_kartek", { n: wszystkie.length })}
+      onClick=${() => setRozwin(!rozwin)}>${rozwin ? html`<${Ikona} n="down" r=${18}/>` : html`<b>+${wszystkie.length - 2}</b>`}</button></li>`}${znaki.map((z) => html`<li key=${z.klucz}>${z.stala
+    ? html`<div data-kartka=${z.rodzaj}><small>${T(`poz.notka.${z.rodzaj}`)}</small><b>${z.wartosc}</b></div>`
+    : html`<button type="button" data-kartka=${z.rodzaj} aria-label=${T("poz.zdejmij", { co: z.wartosc })} onClick=${() => zdejmij(z.klucz)}>
+      <small>${T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`)}</small><b>${z.wartosc}</b><${Ikona} n="x" r=${14}/></button>`}</li>`)}</ul>`;
 }
 
 function Poznajmy({ koniec, poczatek = "witaj" }) {
   const got = useSklep((s) => s.gotowosc);
   const wlasciciel = useSklep((s) => s.wlasciciel);
-  const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length);
+  const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length) || 9;
   const { mowi } = useGlos();
-  const [krok, setKrok] = useState(poczatek);
-  const [d, setD] = useState(() => ({ imie: (poczatek === "mozg" && wlasciciel && wlasciciel.imie) || "",
-    firma: (poczatek === "mozg" && wlasciciel && wlasciciel.firma) || "", zajecie: "", linki: [], cele: [] }));
+  const obraz = usePakiet("budynek");
+  const [Budynek, Napis, Rysunek] = ["Budynek", "Napis", "Rysunek"].map((n) => (obraz === "ok" ? Zasoby.wez(n) : null));
+  const [szkic] = useState(() => (poczatek === "mozg" ? null : Pamiec.wez(POZNANIE_SZKIC, null)));
+  const wznow = !!(szkic && szkic.imie && POZNANIE_KROKI.indexOf(szkic.krok) > 1);
+  const [krok, setKrok] = useState(wznow ? szkic.krok : poczatek);
+  const [d, setD] = useState(() => ({ ...POZNANIE_PUSTE, imie: (poczatek === "mozg" && wlasciciel && wlasciciel.imie) || "", ...(szkic || {}) }));
+  const zmien = (n) => setD((x) => ({ ...x, ...n }));
+  const { historia, zdjete } = d;
+  const [serwer, setSerwer] = useState(null);             // GET /app/poznanie: to, co już zapisane
   const [zapisane, setZapisane] = useState(false);
-  const [sesja, setSesja] = useState({ start: false, blad: null });   // „Mam mózg. Zaczynam pierwszą sesję.”
-  const [pole, setPole] = useState("");
-  const [pole2, setPole2] = useState("");
-  const [inny, setInny] = useState("");
   const [zapis, setZapis] = useState({ trwa: false, blad: null });
-  const wejscie = useRef(null);
+  const [sesja, setSesja] = useState({ start: false, blad: null });   // „Mam mózg. Zaczynam pierwszą sesję.”
+  const [postep, setPostep] = useState(0);
+  const [pisze, setPisze] = useState(false);
+  const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
+  const [dymek, setDymek] = useState("");
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
+  const profil = !!(got && got.profil_wlasciciela);
   const rutyny = !!(got && got.rutyny);
-  const kwestie = kwestiePoznania(krok, { ...d, model, zapisane, start: sesja.start }, ileAgentow || 9);
+  const final = krok === "mozg" && (model || sesja.start);
+  const bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const czyste = Poznanie.imie(d.imie);
+  // ściana: odpowiedzi (stałe kartki) i to, co rozpoznane w polu firmy i w opowieści
+  const linkiFirmy = useMemo(() => (d.maFirme ? Poznanie.linkiPola(d.linki) : []).filter((z) => !zdjete.includes(z.klucz)), [d.linki, d.maFirme, zdjete]);
+  const zOpowiesci = useMemo(() => Poznanie.znaki(historia).filter((z) => !zdjete.includes(z.klucz) && !linkiFirmy.some((l) => l.klucz === z.klucz)), [historia, zdjete, linkiFirmy]);
+  const odpowiedzi = [["zajecie", d.zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", d.cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) >= POZNANIE_KROKI.indexOf(k))
+    .map(([rodzaj, v]) => ({ rodzaj, wartosc: v.trim(), klucz: `o:${rodzaj}`, stala: true }));
+  const znaki = [...odpowiedzi, ...linkiFirmy, ...zOpowiesci];
+  const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane, start: sesja.start });
 
-  // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania
+  // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania; zapisana opowieść do poprawienia
   useEffect(() => {
     if (poczatek !== "mozg") sklep.ustaw({ poznanie: "trwa" });
-    Glos.przygotuj([T("poz.witaj1"), `${T("poz.intro_zespol", { n: ileAgentow || 9 })}.`, T("poz.imie"), T("poz.firma"), T("poz.linki"),
-      T("poz.cele"), T("poz.zapisane"), T("poz.mozg"), T("poz.mam_mozg")]);
-    return () => Glos.ucisz();
+    Glos.przygotuj(POZNANIE_MOWA.map(mowaPoznania));
+    zadanie("GET", "/app/poznanie").then((r) => {
+      if (!r) return;
+      setSerwer(r);
+      // wpisane tutaj wygrywa z zapisanym wcześniej
+      setD((x) => ({ ...x, imie: x.imie || r.imie || "", zajecie: x.zajecie || r.zajecie || "", firma: x.firma || r.firma || "", maFirme: x.maFirme === null && r.firma ? true : x.maFirme,
+        linki: x.linki || (r.linki || []).map((l) => l.wartosc).join(" "), cel: x.cel || (r.cele || [])[0] || "", historia: ruszone.current ? x.historia : r.historia || "" }));
+    }, () => { /* starszy panel albo brak sieci: spotkanie idzie od pustej kartki */ });
+    return () => { Glos.ucisz(); clearTimeout(czas.current); clearTimeout(czasPisania.current); };
   }, []);
-  // każdy krok: Jarvo mówi, fokus na polu odpowiedzi
+  // szkic w przeglądarce do zapisu na serwerze
   useEffect(() => {
-    Glos.powiedz(kwestie);
-    // bez zabierania kursora z pola, w którym właściciel już pisze (inaczej reszta tekstu wpadłaby do pierwszego pola)
+    if (!zapisane && krok !== "witaj" && krok !== "mozg" && d.imie) Pamiec.daj(POZNANIE_SZKIC, { ...d, krok });
+  }, [d, krok, zapisane]);
+  // każdy krok: Jarvo mówi, fokus na polu odpowiedzi (na telefonie nie: klawiatura zasłoniłaby scenę)
+  useEffect(() => {
+    if (kwestia && !final) Glos.powiedz(mowaPoznania(kwestia));
+    if (korzen.current) korzen.current.parentElement.scrollTop = 0;
     const t = setTimeout(() => {
       const a = document.activeElement;
-      if (wejscie.current && !(a && /^(INPUT|TEXTAREA)$/.test(a.tagName))) wejscie.current.focus({ preventScroll: true });
+      if (krok !== "witaj" && wejscie.current && !window.matchMedia("(pointer: coarse)").matches && !(a && /^(INPUT|TEXTAREA)$/.test(a.tagName))) wejscie.current.focus({ preventScroll: true });
     }, 60);
     return () => clearTimeout(t);
-  }, [krok]);
-  // imię wpisane: „Miło mi, Kuba.” robi się w tle, zanim padnie
+  }, [krok, obraz, krok === "firma" && !!d.maFirme]);
+  // powitanie: Enter zapala światło, także gdy nic nie ma fokusu
   useEffect(() => {
-    if (krok !== "imie") return undefined;
-    const imie = Poznanie.imie(pole);
-    if (!imie) return undefined;
-    const t = setTimeout(() => Glos.pobierz(T("poz.milo", { imie })).catch(() => {}), 700);
-    return () => clearTimeout(t);
-  }, [pole, krok]);
+    if (krok !== "witaj") return undefined;
+    const klawisz = (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); idz("imie"); } };
+    window.addEventListener("keydown", klawisz);
+    return () => window.removeEventListener("keydown", klawisz);
+  }, [krok]);
+  // dymek przy opowieści: co właśnie przypięte, a po dłuższym tekście jedno spokojne zdanie
+  useEffect(() => {
+    const klucze = znaki.map((z) => z.klucz), przed = znane.current;
+    znane.current = klucze;
+    const nowy = krok !== "mozg" && przed && znaki.find((z) => !przed.includes(z.klucz) && !z.stala);
+    if (nowy) setDymek(T(`poz.dymek_${nowy.link ? "link" : nowy.rodzaj}`));
+  }, [znaki.map((z) => z.klucz).join()]);
+  const mile = T("poz.milo", { imie: czyste });
+  const dymekTeraz = krok === "imie" ? (czyste.length > 1 ? mile : T("mowa.imie"))
+    : krok === "zajecie" ? dymek || (d.zajecie ? "" : mile)
+      : krok === "firma" ? dymek || (d.zajecie ? T("poz.dymek_zajecie") : "")
+      : krok === "cel" ? dymek || T(d.maFirme ? "poz.dymek_firma" : "poz.dymek_bez_firmy")
+        : krok === "mozg" ? T(zapisane ? "poz.zapisane" : "mowa.mozg")
+          : dymek || (historia.length > 600 ? T("poz.dymek_duzo") : historia.length > 80 ? T("poz.dymek_pisze") : wznow && historia ? T("poz.dymek_wroc") : T("poz.dymek_start"));
+
   // „Brakuje mi tylko mózgu”: gotowość odświeżana co 5 s (model mógł zostać podłączony w innej karcie albo w panelu)
   useEffect(() => {
     if (krok !== "mozg" || model) return undefined;
     const t = setInterval(() => { if (document.visibilityState !== "hidden") akcje.wczytajAplikacje(); }, 5000);
     return () => clearInterval(t);
   }, [krok, model]);
-  // mózg jest, a pierwszej sesji jeszcze nie było: Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i po chwili
-  // (lektor zaczyna mówić) przechodzi do wątku; błąd zostawia „Do pracy”. Bez profilu (spotkanie pominięte, mózg
-// z linii gotowości) sesji nie ma: serwer chce imienia z USER.md, więc zostaje „Do pracy”.
-  const profil = !!(got && got.profil_wlasciciela);
+  // mózg jest, a pierwszej sesji jeszcze nie było: budynek się zapala, Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.”
+  // i po chwili przechodzi do wątku; błąd zostawia „Do pracy”. Bez profilu (spotkanie pominięte, mózg z linii
+  // gotowości) sesji nie ma: serwer chce imienia z USER.md, więc zostaje „Do pracy”.
+  const otworzSesje = () => {
+    clearTimeout(czas.current);
+    akcje.zacznijPierwszaSesje().catch((e) => setSesja({ start: false, blad: e.status ? e.tekst() : T("blad.siec") }));
+  };
   const zacznijSesje = (zRutynami = rutyny) => {
     if (sesja.start || !profil) return;
     setSesja({ start: true, blad: null });
-    setTimeout(() => {
-      akcje.zacznijPierwszaSesje().catch((e) => setSesja({ start: false, blad: e.status ? e.tekst() : T("blad.siec") }));
-    }, zRutynami ? 6000 : 1600);
+    clearTimeout(czas.current);
+    czas.current = setTimeout(otworzSesje, zRutynami ? 9000 : bezRuchu ? 2500 : 7000);
   };
   useEffect(() => {
-    if (krok !== "mozg" || !model) return;
-    if (!bylaSesja && !sesja.blad) zacznijSesje();
+    if (krok === "mozg" && model && !bylaSesja && !sesja.blad) zacznijSesje();
   }, [krok, model, profil]);
-  useEffect(() => { if (sesja.start) Glos.powiedz([T("poz.mam_mozg")]); }, [sesja.start]);
+  useEffect(() => {
+    if (!final) return undefined;
+    const t = setTimeout(() => setZapalony(true), bezRuchu ? 0 : 3700);
+    return () => clearTimeout(t);
+  }, [final]);
+  useEffect(() => { if (final) Glos.powiedz(mowaPoznania(kwestia)); }, [final, sesja.start]);
   const podlaczony = (r) => {
     if (r && r.gotowosc && r.gotowosc.model) {
       sklep.ustaw((s) => ({ ...s, gotowosc: r.gotowosc }));
@@ -797,21 +941,27 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny));
   };
 
-  const dalej = (nastepny, zmiana) => {
-    Glos.odblokuj();
-    if (zmiana) setD((x) => ({ ...x, ...zmiana }));
-    setPole(""); setPole2("");
-    setKrok(nastepny);
-  };
-  const zapisz = async (dane) => {
+  const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setKrok(nastepny); };
+  const pisanie = () => { ruszone.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
+  const zapisz = async () => {
+    if (zapis.trwa) return;
     Glos.odblokuj();
     setZapis({ trwa: true, blad: null });
+    const s = serwer || {}, jedna = (t, n) => t.replace(/\s+/g, " ").trim().slice(0, n);
+    // linki zapisane wcześniej przez kogoś bez firmy nie mają tu pola, więc zostają
+    const zostaja = d.maFirme || s.firma ? [] : (s.linki || []).filter((l) => !zdjete.includes(`l:${l.wartosc.toLowerCase()}`)).map((l) => ({ ...l, link: true }));
+    const linki = Poznanie.linki(linkiFirmy, zOpowiesci, zostaja).map((l) => (s.linki || []).find((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase()) || l);
+    const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(d.zajecie, 120), linki, cele: d.cel && d.cel === (s.cele || [])[0] ? s.cele : d.cel ? [jedna(d.cel, 120)] : [], historia: historia.trim() };
+    // puste pole czyści to, co zapisane, więc puste idą tylko wtedy, gdy zapisane dane były tu wczytane i widoczne
+    const cialo = { imie: czyste, ...Object.fromEntries(Object.entries(wpisane).filter(([, v]) => serwer || v.length)) };
     try {
-      const w = await api.poznanie({ imie: dane.imie, firma: dane.firma, zajecie: dane.zajecie, linki: dane.linki, cele: dane.cele });
+      const w = await api.poznanie(cialo);
       sklep.ustaw({ wlasciciel: w.wlasciciel || null, gotowosc: w.gotowosc || got });
+      Pamiec.daj(POZNANIE_SZKIC, null);
+      setSerwer((x) => ({ ...(x || {}), ...cialo }));
       setZapis({ trwa: false, blad: null });
-      setD(dane);
       setZapisane(true);
+      setDymek("");
       setKrok("mozg");
     } catch (e) {
       setZapis({ trwa: false, blad: e.status ? T("poz.blad_zapisu") : T("blad.siec") });
@@ -820,77 +970,106 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const pomin = () => { Pamiec.daj(POZNANIE_POMINIETE, true); Glos.ucisz(); koniec(); };
   const wyslij = (e) => {
     e.preventDefault();
-    if (krok === "imie") { const imie = Poznanie.imie(pole); return imie ? dalej("firma", { imie }) : null; }
-    if (krok === "firma") return dalej("linki", { firma: Poznanie.pole(pole), zajecie: Poznanie.pole(pole2, 120) });
-    if (krok === "linki") return dalej("cele", { linki: Poznanie.linki(pole) });
-    if (krok === "cele") {
-      const cele = [...d.cele, ...(Poznanie.pole(inny) ? [Poznanie.pole(inny)] : [])].slice(0, 6);
-      return zapisz({ ...d, cele });
-    }
-    return null;
+    if (krok === "witaj") idz("imie");
+    else if (krok === "imie") { if (czyste) { zmien({ imie: czyste }); idz("zajecie"); } }
+    else if (krok === "historia") zapisz();
+    else if (krok === "firma" && !d.maFirme) return;
+    else if (krok === "zajecie") { ustawZajecie(d.zajecie.trim()); dalej(); }
+    else dalej();
   };
-  const przelaczCel = (c) => setD((x) => ({ ...x, cele: x.cele.includes(c) ? x.cele.filter((y) => y !== c) : [...x.cele, c].slice(0, 6) }));
-  const nr = POZNANIE_KROKI.indexOf(krok);
-  const linkiTeraz = krok === "linki" ? Poznanie.linki(pole) : [];
-  const podglad = krok === "linki" ? { ...d, linki: linkiTeraz } : krok === "imie" ? { ...d, imie: Poznanie.imie(pole) }
-    : krok === "firma" ? { ...d, firma: Poznanie.pole(pole), zajecie: Poznanie.pole(pole2, 120) } : d;
+  const dalej = () => idz(POZNANIE_KROKI[POZNANIE_KROKI.indexOf(krok) + 1]);
+  // „Prowadzę firmę” to już odpowiedź na „Masz swoją firmę?”: od razu pytamy o nazwę. Inne zajęcie cofa tylko tę
+  // odpowiedź, nigdy „tak” wybrane samemu albo wpisaną nazwę
+  const zFirmy = T("poz.zaj.firma"), toFirma = (t) => t.trim().toLowerCase() === zFirmy.toLowerCase();
+  const ustawZajecie = (t) => zmien({ zajecie: t, ...(toFirma(t) ? { maFirme: true } : toFirma(d.zajecie) && !d.firma ? { maFirme: null } : {}) });
+  // odpowiedź jednym ruchem: wybrane na chwilę się podświetla, kartka ląduje na ścianie i idziemy dalej
+  const wybierz = (zrob) => { zrob(); clearTimeout(czas.current); czas.current = setTimeout(dalej, bezRuchu ? 0 : 650); };
+  const nr = POZNANIE_KROKI.indexOf(krok), zostalo = HISTORIA_MAKS - historia.length;
+  const naglowek = (t) => (Napis ? html`<${Napis} tekst=${t}/>` : html`<h1 class="j-napis is-tekst">${t.replace(/\*/g, "")}</h1>`);
+  const glowny = (tekst, reszta) => html`<button type="submit" class="j-btn j-btn-glowny" ...${reszta}>${zapis.trwa ? html`<${Spinner}/>${T("poz.zapisuje")}` : html`${tekst}<i class="j-poz-strz" aria-hidden="true"></i>`}</button>`;
+  const wybory = (klucze, teraz, klik) => html`<div class="j-poz-wybory" role="group">${klucze.map(([k, t], i) => html`<button type="button" key=${k} data-wybor=${k}
+      class=${cx(teraz === t && "is-wybrany")} aria-pressed=${teraz === t} ref=${i === 0 && krok !== "zajecie" ? wejscie : undefined} onClick=${() => klik(k, t)}>${t}</button>`)}</div>`;
+  const bezOdpowiedzi = html`<button type="button" class="j-link" data-pomin-pytanie="" onClick=${dalej}>${T("poz.pomin_pytanie")}</button>`;
+  // „Masz swoją firmę?”: dwa szyldy na łańcuchach; dla klawiatury i czytnika to dwa zwykłe przyciski
+  const szyld = (k, rys, klik, ref) => html`<button type="button" data-firma=${k} ref=${ref} class=${cx(k === "nie" && d.maFirme === false && "is-wybrany")} onClick=${klik}>
+    ${Rysunek && html`<${Rysunek} co=${rys}/>`}<b>${T(`poz.firma_${k}`)}</b><small>${T(`poz.firma_${k}_o`)}</small></button>`;
+  const wroc = html`<button type="button" class="j-link j-poz-wroc" data-wroc="" onClick=${() => (krok === "firma" && d.maFirme && !toFirma(d.zajecie) ? zmien({ maFirme: null }) : idz(POZNANIE_KROKI[nr - 1]))}><${Ikona} n="back" r=${16}/>${T("poz.wroc")}</button>`;
+  const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = d.cel && !cele.some(([, t]) => t === d.cel);
+  if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
-  return html`<div class="j-poz" data-krok=${krok}>
+  return html`<div class=${cx("j-poz", final && "is-final")} data-krok=${krok} ref=${korzen}>
     <header class="j-poz-gora">
-      <${Robot} r=${52} mowi=${mowi}/>
-      <div class="j-poz-kto"><b>Jarvo</b><${GlosFala}/></div>
-      <${ZmienGlos} probka=${T("glos.probka")}/>
+      <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
+      <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
+        ${POZNANIE_KROKI.map((k, i) => html`<li key=${k} class=${cx((i < nr || final) && "is-zrobiony", i === nr && "is-teraz")}></li>`)}</ol>
+      <${ZmienGlos} probka=${{ nagranie: "probka", tekst: T("glos.probka") }}/>
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
-    ${krok === "witaj" ? html`<${PoznanieIntro} n=${ileAgentow || 9} mowi=${mowi} dalej=${() => dalej("imie")}/>` : html`
-    <div class="j-poz-in">
-      <section class="j-poz-arkusz" aria-label=${T("poz.arkusz")}>
-        <p class="j-poz-kicker">${T("poz.kicker")}</p>
-        <h1 class="j-poz-boh">${T("poz.bohater")} <em class=${cx(!podglad.imie && "is-puste")}>${podglad.imie ? `${podglad.imie}.` : ""}</em></h1>
-        <${ZdaniePoznania} d=${podglad}/>
-      </section>
-      <form class="j-poz-rozm" onSubmit=${wyslij} aria-live="polite">
-        <div class="j-poz-mowa">${kwestie.map((z, i) => html`<p key=${`${krok}:${i}`} class=${cx(i === kwestie.length - 1 && "is-pytanie")}>${z}</p>`)}</div>
-        ${krok === "imie" && html`<label class="j-poz-pole"><span class="j-sr">${T("poz.imie")}</span>
-          <input ref=${wejscie} value=${pole} maxLength="40" autoComplete="given-name" placeholder=${T("poz.imie_przyklad")}
-            onInput=${(e) => setPole(e.target.value)}/></label>`}
-        ${krok === "firma" && html`<label class="j-poz-pole"><span class="j-poz-e">${T("poz.firma_nazwa")}</span>
-            <input ref=${wejscie} value=${pole} maxLength="80" autoComplete="organization" placeholder=${T("poz.firma_przyklad")}
-              onInput=${(e) => setPole(e.target.value)}/></label>
-          <label class="j-poz-pole"><span class="j-poz-e">${T("poz.zajecie")}</span>
-            <input value=${pole2} maxLength="120" placeholder=${T("poz.zajecie_przyklad")} onInput=${(e) => setPole2(e.target.value)}/></label>`}
-        ${krok === "linki" && html`<label class="j-poz-pole"><span class="j-sr">${T("poz.linki")}</span>
-            <textarea ref=${wejscie} value=${pole} rows="2" maxLength="600" placeholder=${T("poz.linki_przyklad")}
-              onInput=${(e) => setPole(e.target.value)}
-              onKeyDown=${(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}></textarea></label>
-          ${linkiTeraz.length > 0 && html`<p class="j-poz-rozpoznane">${linkiTeraz.map((l) => html`<span key=${l.wartosc} class="j-poz-znacznik">
-            <${Ikona} n="check" r=${13}/>${T(`poz.notka.${l.rodzaj}`)}</span>`)}</p>`}`}
-        ${krok === "cele" && html`<div class="j-poz-cele" role="group" aria-label=${T("poz.cele")}>
-            ${POZNANIE_CELE.map((c) => { const t = T(`poz.cel.${c}`); return html`<button type="button" key=${c} aria-pressed=${d.cele.includes(t)}
-              class=${cx("j-poz-cel", d.cele.includes(t) && "is-wybrany")} ref=${c === POZNANIE_CELE[0] ? wejscie : undefined}
-              onClick=${() => przelaczCel(t)}>${t}</button>`; })}
-          </div>
-          <label class="j-poz-pole"><span class="j-poz-e">${T("poz.cel_inny")}</span>
-            <input value=${inny} maxLength="80" placeholder=${T("poz.cel_inny_przyklad")} onInput=${(e) => setInny(e.target.value)}/></label>`}
-        ${krok === "mozg" && (sesja.start
-          ? html`<p class="j-mozg-czeka" role="status"><${Spinner}/>${T("poz.otwieram")}</p>`
-          : model || sesja.blad
-            ? html`${sesja.blad && html`<p class="j-poz-blad" role="alert">${sesja.blad}</p>`}
-                <div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" ref=${wejscie} onClick=${() => koniec()}>${T("poz.do_pracy")}<${Ikona} n="right" r=${16}/></button></div>`
-            : html`<${KartaMozgu} gotowe=${podlaczony} pozniej=${() => koniec()} wejscie=${wejscie}/>`)}
-        ${krok === "mozg" && model && rutyny && html`<p class="j-mozg-o" data-rutyny="">${T("poz.rutyny")}</p>`}
+    ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
+        kartki=${znaki.length} mowi=${mowi} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg") ? [-1, 0.2] : null}>
+      ${!final && krok !== "witaj" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
+      ${nr > 1 && krok !== "mozg" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
+    </${Budynek}>`}
+    <form class="j-poz-tresc" key=${final ? "final" : krok === "firma" && d.maFirme ? "firma-tak" : krok} onSubmit=${wyslij}>
+      ${krok === "witaj" && html`${naglowek(T("poz.h_witaj"))}
+        <p class="j-poz-o">${T("poz.witaj_o", { zespol: T("poz.intro_zespol", { n: ileAgentow }) })}</p>
+        <div class="j-poz-akcje">${glowny(T("poz.swiatlo"), { ref: wejscie, "data-swiatlo": "" })}</div>
+        <p class="j-poz-drobne">${T("poz.witaj_kroki")}</p>`}
+      ${krok === "imie" && html`${naglowek(T("poz.h_imie"))}
+        <p class="j-poz-o">${T("poz.imie_o")}</p>
+        <label class="j-poz-pole j-poz-imie"><span class="j-sr">${T("poz.imie")}</span>
+          <input ref=${wejscie} value=${d.imie} maxLength="40" autoComplete="given-name" enterKeyHint="next" placeholder=${T("poz.imie_przyklad")} data-imie=""
+            onInput=${(e) => zmien({ imie: e.target.value })}/></label>
+        <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !czyste })}</div>`}
+      ${krok === "zajecie" && html`${naglowek(T("poz.h_zajecie"))}
+        <p class="j-poz-o">${T("poz.zajecie_o")}</p>
+        <label class="j-poz-pole j-poz-imie"><span class="j-sr">${T("poz.zajecie")}</span>
+          <${PoleRosnace} pole=${wejscie} value=${d.zajecie} maxLength="120" placeholder=${T("poz.zajecie_przyklad")} data-zajecie="" ustaw=${ustawZajecie}/></label>
+        ${wybory(POZNANIE_ZAJECIA.map((k) => [k, T(`poz.zaj.${k}`)]), d.zajecie, (k, t) => wybierz(() => ustawZajecie(t)))}
+        <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !d.zajecie.trim() })}${!d.zajecie.trim() && bezOdpowiedzi}${wroc}</div>`}
+      ${krok === "firma" && !d.maFirme && html`${naglowek(T("poz.h_firma"))}
+        <p class="j-poz-o">${T("poz.firma_o")}</p>
+        <div class="j-poz-tak-nie" role="group" aria-label=${T("poz.h_firma").replace(/\*/g, "")}>
+          ${szyld("tak", "sklep", () => zmien({ maFirme: true }), wejscie)}${szyld("nie", "biurko", () => { zmien({ maFirme: false }); dalej(); })}</div>
+        <div class="j-poz-akcje">${wroc}</div>`}
+      ${krok === "firma" && d.maFirme && html`${naglowek(T("poz.h_firma_nazwa"))}
+        <p class="j-poz-o">${T("poz.firma_nazwa_o")}</p>
+        <label class="j-poz-pole j-poz-imie"><span class="j-sr">${T("poz.firma_nazwa")}</span>
+          <input ref=${wejscie} autoFocus=${!window.matchMedia("(pointer: coarse)").matches} value=${d.firma} maxLength="80" autoComplete="organization" enterKeyHint="next" placeholder=${T("poz.firma_przyklad")} data-firma-nazwa=""
+            onInput=${(e) => zmien({ firma: e.target.value })}/></label>
+        <label class="j-poz-pole j-poz-imie j-poz-mniejsze"><span class="j-poz-e">${T("poz.firma_linki")}</span>
+          <input value=${d.linki} maxLength="600" enterKeyHint="next" autoCapitalize="off" spellCheck="false" placeholder=${T("poz.firma_linki_przyklad")} data-firma-linki="" onInput=${(e) => zmien({ linki: e.target.value })}/></label>
+        <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !d.firma.trim() && !linkiFirmy.length })}
+          <button type="button" class="j-link" data-firma="nie" onClick=${() => { zmien({ maFirme: false }); dalej(); }}>${T("poz.firma_nie")}</button>${wroc}</div>`}
+      ${krok === "cel" && html`${naglowek(T("poz.h_cel"))}
+        <p class="j-poz-o">${T("poz.cel_o")}</p>
+        ${wybory(cele, d.cel, (k, t) => { setDymek(T("poz.dymek_cel")); wybierz(() => zmien({ cel: t })); })}
+        <label class="j-poz-pole j-poz-imie j-poz-mniejsze"><span class="j-sr">${T("poz.cel_inny")}</span>
+          <${PoleRosnace} value=${wlasnyCel ? d.cel : ""} maxLength="120" placeholder=${T("poz.cel_inny_przyklad")} data-cel-inny="" ustaw=${(t) => zmien({ cel: t })}/></label>
+        <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !d.cel.trim() })}${!d.cel.trim() && bezOdpowiedzi}${wroc}</div>`}
+      ${krok === "historia" && html`${naglowek(T("poz.h_historia"))}
+        <p class="j-poz-o">${T("poz.historia_o")}</p>
+        <${Opowiesc} tekst=${historia} ustaw=${(t) => { ruszone.current = true; zmien({ historia: t }); }} pole=${wejscie} pisze=${pisanie}/>
         ${zapis.blad && html`<p class="j-poz-blad" role="alert">${zapis.blad}</p>`}
-        ${krok !== "mozg" && html`<div class="j-poz-akcje">
-          <button type="submit" class="j-btn j-btn-glowny" disabled=${(krok === "imie" && !Poznanie.imie(pole)) || zapis.trwa}>
-            ${krok === "cele" ? T("poz.zapisz") : T("poz.dalej")}<${Ikona} n="right" r=${16}/></button>
-          ${["firma", "linki", "cele"].includes(krok) && html`<button type="button" class="j-link"
-              onClick=${() => (krok === "cele" ? zapisz(d) : dalej(krok === "firma" ? "linki" : "cele"))}>${T("poz.pomin_pytanie")}</button>`}
+        <div class="j-poz-akcje">
+          ${glowny(T(historia.trim() ? "poz.dalej" : "poz.pomin_historie"), { disabled: zapis.trwa })}${wroc}
+        </div>
+        <p class="j-poz-drobne">${zostalo < 2000 ? T("poz.limit", { n: zostalo }) : T("poz.szkic")}</p>`}
+      ${krok === "mozg" && !final && html`${naglowek(T("poz.h_mozg"))}
+        <p class="j-poz-o">${T("poz.mozg_o")}</p>
+        <${KartaMozgu} gotowe=${podlaczony} otwarta="chatgpt" wejscie=${wejscie} naPostep=${setPostep}/>
+        <div class="j-poz-akcje">
+          ${profil && html`<button type="button" class="j-link j-poz-wroc" data-popraw="" onClick=${() => idz("historia")}><${Ikona} n="back" r=${16}/>${T("poz.popraw")}</button>`}
+          <button type="button" class="j-link j-poz-pozniej" onClick=${() => koniec()}>${T("poz.pozniej")}</button>
         </div>`}
-        <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
-          ${POZNANIE_KROKI.map((k, i) => html`<li key=${k} class=${cx(i < nr && "is-zrobiony", i === nr && "is-teraz")}>${String(i + 1).padStart(2, "0")}</li>`)}
-        </ol>
-      </form>
-    </div>`}
+      ${final && html`<div key=${zapalony} class="j-poz-haslo">${naglowek(T(zapalony ? "poz.h_final" : "poz.h_mam_mozg"))}</div>
+        <p class="j-poz-o" role="status">${T(sesja.start ? "poz.sesja_o" : "poz.final_o")}</p>
+        ${rutyny && html`<p class="j-poz-drobne" data-rutyny="">${T("poz.rutyny")}</p>`}
+        ${sesja.blad && html`<p class="j-poz-blad" role="alert">${sesja.blad}</p>`}
+        <div class="j-poz-akcje">${sesja.start
+          ? html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} data-przejdz="" onClick=${otworzSesje}>${T("poz.przejdz")}<i class="j-poz-strz" aria-hidden="true"></i></button>`
+          : html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} onClick=${() => koniec()}>${T("poz.do_pracy")}<i class="j-poz-strz" aria-hidden="true"></i></button>`}</div>`}
+    </form>
   </div>`;
 }
 

@@ -26,7 +26,7 @@ pub struct PakietDef {
     pub zalezy: &'static [&'static str],
 }
 
-pub const PAKIETY: [PakietDef; 13] = [
+pub const PAKIETY: [PakietDef; 14] = [
     PakietDef {
         nazwa: "edytor",
         pliki: &[
@@ -37,6 +37,11 @@ pub const PAKIETY: [PakietDef; 13] = [
     PakietDef {
         nazwa: "poznajmy",
         pliki: &["36-glos.js", "37-poznajmy.js"],
+        zalezy: &[],
+    },
+    PakietDef {
+        nazwa: "budynek",
+        pliki: &["37-budynek.js"],
         zalezy: &[],
     },
     PakietDef {
@@ -103,6 +108,8 @@ pub const BUDZET_GZIP: [(&str, i64); 3] = [
 ];
 pub const ZAPAS_GZIP: f64 = 1.02;
 pub const ZNACZNIK_PAKIETOW: &str = "\"@@PAKIETY@@\"";
+/// Miejsce w pakiecie „poznajmy” na mapę gotowych nagrań głosu Jarva (hq/web/glos/<język>/<kwestia>.mp3).
+pub const ZNACZNIK_NAGRAN: &str = "\"@@NAGRANIA@@\"";
 pub const LOADER_MAX: usize = 4096;
 pub const LOGOWANIE_SIECI: &str = "logowanie.html";
 pub const DO_DIST: &str = "../../../../dashboard-plugins/jarvo-hq/dist/";
@@ -861,6 +868,42 @@ fn zasob(katalog: &Path, prefiks: &str, dane: &[u8], rozszerzenie: &str) -> Wyni
     Ok(nazwa)
 }
 
+/// Gotowe nagrania stałych kwestii Jarva: hq/web/glos/<pl|en>/<kwestia>.mp3 → zasoby/glos-<język>-<kwestia>-<hash>.mp3.
+/// Zwraca mapę JSON {język: {kwestia: plik}}; bez katalogu mapa jest pusta i mówi lektor.
+fn nagrania(app: &Path, zasoby: &Path) -> Wynik<String> {
+    let mut mapa = Map::new();
+    for jezyk in ["pl", "en"] {
+        let katalog = app.join("hq").join("web").join("glos").join(jezyk);
+        let mut wpisy = Map::new();
+        let mut pliki: Vec<PathBuf> = fs::read_dir(&katalog)
+            .map(|d| d.flatten().map(|w| w.path()).collect())
+            .unwrap_or_default();
+        pliki.sort();
+        for plik in pliki {
+            if plik.extension().and_then(|e| e.to_str()) != Some("mp3") {
+                continue;
+            }
+            let kwestia = plik
+                .file_stem()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            if kwestia.is_empty() || !kwestia.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                return wyjscie(format!(
+                    "hq/web/glos/{jezyk}/{kwestia}.mp3: nazwa kwestii to małe litery i „_”"
+                ));
+            }
+            let dane = fs::read(&plik).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &plik)))?;
+            let nazwa = format!("glos-{jezyk}-{kwestia}-{}.mp3", &sha256_hex(&dane)[..12]);
+            let cel = zasoby.join(&nazwa);
+            fs::write(&cel, &dane).map_err(|e| BladBudowy::Rdzen(Blad::systemu(e, &cel)))?;
+            wpisy.insert(kwestia, Value::String(nazwa));
+        }
+        mapa.insert(jezyk.to_owned(), Value::Object(wpisy));
+    }
+    serde_json::to_string(&Value::Object(mapa))
+        .map_err(|e| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::ZlaWartosc, format!("mapa nagrań: {e}"))))
+}
+
 fn gzip_rozmiar(dane: &[u8]) -> Wynik<usize> {
     Ok(gzip_dane(dane, 9)?.len())
 }
@@ -876,6 +919,7 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
             format!("app-{p}")
         }
     };
+    let mapa_nagran = nagrania(app, zasoby)?;
     let mut mapa = Map::new();
     let mut kolejnosc: Vec<String> = Vec::new();
     for (k, _) in &js.wpisy {
@@ -897,6 +941,7 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
         let mut wpis = Map::new();
         wpis.insert("zalezy".to_owned(), Value::Array(zalezy));
         if let Some(kod) = js.get(&p) {
+            let kod = kod.replacen(ZNACZNIK_NAGRAN, &mapa_nagran, 1);
             let nazwa = zasob(zasoby, &prefiks(&p), kod.as_bytes(), "js")?;
             wpis.insert("js".to_owned(), Value::String(nazwa));
         }

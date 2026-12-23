@@ -1,10 +1,13 @@
-// Głos Jarva (docs/HQ.md „Pierwsze spotkanie”): zdania z lokalnego lektora (POST /app/glos: Matcha-TTS-PL, bez sieci)
-// grane przez Web Audio z analizatorem, więc fala przy robocie idzie za prawdziwym dźwiękiem. Gdy instalacja nie ma
-// lektora (503, stary obraz), mówi głos przeglądarki (speechSynthesis) w języku aplikacji, a bez niego zostaje tekst.
+// Głos Jarva (docs/HQ.md „Pierwsze spotkanie”). Kwestia to {tekst, nagranie}: najpierw gotowe nagranie z zasobów
+// (hq/web/glos/<język>/<nagranie>.mp3, mapę wstawia build), bez niego lokalny lektor (POST /app/glos: Matcha-TTS-PL, bez
+// sieci), a gdy instalacja go nie ma (503, stary obraz), głos przeglądarki (speechSynthesis) w języku aplikacji; bez
+// niczego zostaje tekst. Nagranie i lektor grają przez Web Audio z analizatorem, więc fala idzie za prawdziwym dźwiękiem.
+// Nagrania są jednym głosem: ktoś, kto wybrał inny głos albo tempo, słyszy lektora, o ile instalacja go ma.
 // Wybór głosu (męski / damski), tempa i wyciszenie: localStorage tej przeglądarki („jarvo.glos.v1”).
 // Przeglądarka nie gra dźwięku przed pierwszym kliknięciem: wtedy `zablokowany` i przycisk „Włącz głos”.
 
 const GLOS_DOMYSLNY = { glos: "meski", tempo: "normalnie", cisza: false };
+const GLOS_NAGRANIA = ((m) => (typeof m === "object" ? m : {}))("@@NAGRANIA@@");
 const GLOS_TEMPO_MOWY = { spokojnie: 0.92, normalnie: 1.0, zwawo: 1.12 };   // speechSynthesis.rate
 
 const Glos = {
@@ -43,6 +46,22 @@ const Glos = {
   _bezLektora() { return Glos._brakLektora || (typeof sklep !== "undefined" && !!(sklep.stan().funkcje && sklep.stan().funkcje.glos === false)); },
   _oznaczBrak() { if (!Glos._brakLektora) { Glos._brakLektora = true; Glos._ustaw({ wersja: Glos._stan.wersja + 1 }); } },
 
+  // plik nagrania kwestii albo null
+  _nagranie(k) {
+    const u = Glos.ustawienia(), plik = k.nagranie && (GLOS_NAGRANIA[isPL() ? "pl" : "en"] || {})[k.nagranie];
+    return plik && (Glos._bezLektora() || (u.glos === GLOS_DOMYSLNY.glos && u.tempo === GLOS_DOMYSLNY.tempo)) ? plik : null;
+  },
+  _dzwiek(k) {
+    const plik = Glos._nagranie(k);
+    if (!plik) return Glos._bezLektora() ? Promise.resolve(null) : Glos.pobierz(k.tekst);
+    if (!Glos._bufory.has(plik)) {
+      const p = fetch(Zasoby.adres(plik), { credentials: "include" }).then((r) => { if (!r.ok) throw new Error(`nagranie ${r.status}`); return r.arrayBuffer(); });
+      p.catch(() => Glos._bufory.delete(plik));
+      Glos._bufory.set(plik, p);
+    }
+    return Glos._bufory.get(plik);
+  },
+
   // dźwięk zdania (Promise<ArrayBuffer>), raz na tekst i głos w tej karcie; 503 = instalacja bez lektora
   pobierz(tekst) {
     const u = Glos.ustawienia();
@@ -56,9 +75,12 @@ const Glos = {
     return Glos._bufory.get(k);
   },
 
-  // stałe kwestie rozmowy: serwer robi je jednym wsadem w tle, zanim padną
-  przygotuj(teksty) {
-    if (Glos._bezLektora() || Glos.ustawienia().cisza) return;
+  // stałe kwestie rozmowy: nagrania do pamięci, resztę serwer robi jednym wsadem w tle, zanim padną
+  przygotuj(kwestie) {
+    if (Glos.ustawienia().cisza) return;
+    kwestie.filter(Glos._nagranie).forEach((k) => Glos._dzwiek(k).catch(() => {}));
+    const teksty = kwestie.filter((k) => !Glos._nagranie(k)).map((k) => k.tekst);
+    if (Glos._bezLektora() || !teksty.length) return;
     const u = Glos.ustawienia();
     api.glosPrzygotuj({ teksty: teksty.slice(0, 12), glos: u.glos, tempo: u.tempo, jezyk: isPL() ? "pl" : "en" })
       .catch((e) => { if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
@@ -74,24 +96,25 @@ const Glos = {
 
   // zdania po kolei; nowe powiedz() przerywa poprzednie. Zwraca Promise, który kończy się po ostatnim zdaniu.
   async powiedz(zdania) {
-    const lista = (Array.isArray(zdania) ? zdania : [zdania]).map((z) => String(z || "").trim()).filter(Boolean);
+    const lista = (Array.isArray(zdania) ? zdania : [zdania]).map((z) => (z && z.tekst ? z : { tekst: String(z || "").trim() })).filter((z) => z.tekst);
     Glos.ucisz();
     Glos._ostatnie = lista;
     if (!lista.length || Glos.ustawienia().cisza) return;
     const nr = Glos._nr;
-    if (!Glos._bezLektora()) lista.forEach((z) => Glos.pobierz(z).catch(() => {}));
+    lista.forEach((z) => Glos._dzwiek(z).catch(() => {}));
     for (const z of lista) {
       if (nr !== Glos._nr) return;
-      const ok = Glos._bezLektora() ? false : await Glos._grajLektor(z, nr);
+      const ok = await Glos._grajDzwiek(z, nr);
       if (nr !== Glos._nr) return;
-      if (!ok && Glos._bezLektora()) await Glos._grajPrzegladarka(z, nr);
+      if (!ok && Glos._bezLektora()) await Glos._grajPrzegladarka(z.tekst, nr);
     }
   },
   powtorz() { Glos.odblokuj(); if (Glos._ostatnie) Glos.powiedz(Glos._ostatnie); },
 
-  async _grajLektor(tekst, nr) {
+  async _grajDzwiek(kwestia, nr) {
     let dane;
-    try { dane = await Glos.pobierz(tekst); } catch (_) { return false; }
+    try { dane = await Glos._dzwiek(kwestia); } catch (_) { return false; }
+    if (!dane) return false;
     if (nr !== Glos._nr) return true;
     Glos.odblokuj();
     const ctx = Glos._ctx;

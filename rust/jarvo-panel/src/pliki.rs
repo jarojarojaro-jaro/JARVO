@@ -54,7 +54,7 @@ const LIMIT_ZAKRESOW: usize = 100;
 
 static ZASOB_WZOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\A(?:(?:app(?:-[a-z]+)?|narzedzia|mozg)-[0-9a-f]{12}\.(?:js|css)|kroje/[A-Za-z0-9_.-]+\.(?:woff2|ttf))\n?\z",
+        r"\A(?:(?:app(?:-[a-z]+)?|narzedzia|mozg)-[0-9a-f]{12}\.(?:js|css)|glos-(?:pl|en)-[a-z_]+-[0-9a-f]{12}\.mp3|kroje/[A-Za-z0-9_.-]+\.(?:woff2|ttf))\n?\z",
     )
     .unwrap()
 });
@@ -843,6 +843,7 @@ fn typ_zasobu(nazwa: &str) -> Option<&'static str> {
         ".css" => Some("text/css; charset=utf-8"),
         ".woff2" => Some("font/woff2"),
         ".ttf" => Some("font/ttf"),
+        ".mp3" => Some("audio/mpeg"),
         _ => None,
     }
 }
@@ -1434,3 +1435,22 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".yml", "application/yaml"),
     (".zip", "application/zip"),
 ];
+
+#[cfg(test)]
+mod testy_zasobow {
+    use super::{ZASOB_WZOR, typ_zasobu};
+
+    #[test]
+    fn nagranie_glosu_ma_trase_i_typ() {
+        let plik = "glos-pl-firma_nazwa-0123456789ab.mp3";
+        assert!(ZASOB_WZOR.is_match(plik));
+        assert_eq!(typ_zasobu(plik), Some("audio/mpeg"));
+        for zly in [
+            "glos-de-imie-0123456789ab.mp3",
+            "glos-pl-imie.mp3",
+            "glos-pl-../imie-0123456789ab.mp3",
+        ] {
+            assert!(!ZASOB_WZOR.is_match(zly), "{zly}");
+        }
+    }
+}

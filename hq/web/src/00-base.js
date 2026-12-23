@@ -67,6 +67,7 @@ const Zasoby = (() => {
     },
     daj: (nazwy) => Object.assign(W, nazwy),
     wez: (nazwa) => W[nazwa],
+    adres: (nazwa) => baza + nazwa,
     // pakiety widoków po kolei w bezczynności (bez oszczędzania danych): pierwsze wejście w widok bez czekania na pakiet
     wTle(nazwy) {
       const c = navigator.connection, bezczynnie = window.requestIdleCallback || ((f) => setTimeout(f, 50));
