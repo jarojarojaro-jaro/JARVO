@@ -184,13 +184,13 @@ function budPlansza(w, h, d) {
   };
   B.napis = (n, x, y, c, s = 1) => { for (const [a, b, d2] of n.rz) B.rect(x + a * s, y + b * s, d2 * s, s, c); };
   // kawałek atlasu 1:1 (przezroczysty albo pełny piksel): `kol` = Map zamian kolorów, `moc` = przyciemnienie
-  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem, `gest` < 1 = tylko część pikseli w kratkę (przenikanie), `tnij` = [od x, do x] widocznego pasa
+  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem, `gest` < 1 = tylko część pikseli w kratkę (przenikanie; tablica = osobno dla każdego rzędu planszy), `tnij` = [od x, do x] widocznego pasa
   B.klocek = (A, sx, sy, sw, sh, x, y, { kol = null, moc = null, cien = null, gest = 1, tnij = null } = {}) => {
     if (!A) return;
     const pam = moc && (BUD_MOCE.get(moc) || BUD_MOCE.set(moc, new Map()).get(moc));      // kolory rysunków są z palety, więc wynik mnożenia wystarczy policzyć raz
-    for (let j = Math.max(0, -y), e = Math.min(sh, h - y); j < e; j++) for (let i = Math.max(0, tnij ? tnij[0] - x : 0, -x), k = Math.min(sw, w - x, tnij ? tnij[1] - x : sw); i < k; i++) {
+    for (let j = Math.max(0, -y), e = Math.min(sh, h - y); j < e; j++) for (let g = typeof gest === "number" ? gest : gest[y + j], i = g > 0 ? Math.max(0, tnij ? tnij[0] - x : 0, -x) : sw, k = Math.min(sw, w - x, tnij ? tnij[1] - x : sw); i < k; i++) {
       let c = A.d[(sy + j) * A.w + sx + i];
-      if (!(c >>> 24) || (gest < 1 && gest <= BUD_BAYER[((y + j) & 3) * 4 + ((x + i) & 3)])) continue;
+      if (!(c >>> 24) || (g < 1 && g <= BUD_BAYER[((y + j) & 3) * 4 + ((x + i) & 3)])) continue;
       if (cien) { B.d[(y + j) * w + x + i] = budRazy(B.d[(y + j) * w + x + i], cien); continue; }
       if (kol && kol.has(c)) c = kol.get(c);
       if (moc) { let q = pam.get(c); if (q === undefined) pam.set(c, q = budRazy(c, moc)); c = q; }
@@ -265,6 +265,8 @@ function budMiasto(B, base, od, [ciem, dom, kraw], okna, gest, ziarno, [hMin, hM
   }
 }
 
+// lampy w holu: [x, dół żarówki, moc]. Pierwsza wisi nad Jarvem, a gdy scena jest niska (telefon), obok jego głowy, nad włącznikiem
+const budHolLampy = (gy, cx0, szeroko) => { const y = Math.max(gy - 190, 30); return [[y < gy - 124 ? cx0 - 57 : cx0 - 9, y, 1], ...(szeroko ? [[cx0 + 160, gy - 214, 0.75]] : [])]; };
 function budHol(W, H, cx0, szeroko) {
   const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB, q = budLos(19);
   let miasto = null;
@@ -288,14 +290,14 @@ function budHol(W, H, cx0, szeroko) {
   budDrzwi(B, dx, f - 133);
   B.rect(dx - 9, f, 96, 1, "d0"); B.cien(dx - 7, f, 92, 3);
   B.rect(dx - 4, gy - 4, 88, 7, "m0"); B.rect(dx - 3, gy - 3, 86, 5, "c2"); B.rect(dx - 3, gy - 3, 86, 1, "c3"); for (let i = 0; i < 86; i += 4) B.rect(dx - 3 + i, gy - 1, 2, 1, "c4"); B.rect(dx - 1, gy - 2, 82, 1, "y2"); B.rect(dx - 1, gy + 1, 82, 1, "y1");
-  // włącznik przy ręce Jarva i rurka z kablem do sufitu
-  const wx = cx0 - 11, wy = gy - 69;
-  B.cien(wx + 15, wy + 2, 3, 20); B.cien(wx + 9, 0, 2, wy);
-  B.rect(wx + 5, 0, 4, wy, "m0"); B.rect(wx + 6, 0, 2, wy, "m5"); B.rect(wx + 6, 0, 1, wy, "m7");
-  for (let y = wy - 14; y > 0; y -= 46) { budPlyta(B, wx + 2, y, 10, 5, ["m2", "m3", "m4", "m5", "m7"]); }
-  budPlyta(B, wx, wy, 15, 22, ["m3", "m4", "m5", "m6", "m7"]);
-  B.dot(wx + 3, wy + 3, "m3"); B.dot(wx + 11, wy + 3, "m3"); B.dot(wx + 3, wy + 18, "m3"); B.dot(wx + 11, wy + 18, "m3");
-  B.rect(wx + 4, wy + 6, 7, 10, "m0"); B.rect(wx + 5, wy + 7, 5, 4, "w2"); B.rect(wx + 5, wy + 7, 5, 1, "w0"); B.rect(wx + 5, wy + 11, 5, 4, "w4");
+  // skrzynka włącznika przy ręce Jarva i rurka z kablem do sufitu; dźwignię rysuje scena, bo przeskakuje
+  const wx = cx0 - 17, wy = gy - 75;
+  B.cien(wx + 19, wy + 3, 3, 31); B.cien(wx + 16, 0, 2, wy);
+  B.rect(wx + 12, 0, 4, wy, "m0"); B.rect(wx + 13, 0, 2, wy, "m5"); B.rect(wx + 13, 0, 1, wy, "m7");
+  for (let y = wy - 8; y > 0; y -= 46) budPlyta(B, wx + 9, y, 10, 5, ["m2", "m3", "m4", "m5", "m7"]);
+  budPlyta(B, wx, wy, 19, 33, ["m3", "m4", "m5", "m6", "m7"]);
+  for (const [a, b] of [[2, 2], [16, 2], [2, 30], [16, 30]]) B.dot(wx + a, wy + b, "m2");
+  B.rect(wx + 6, wy + 4, 7, 21, "m0"); B.rect(wx + 7, wy + 5, 5, 19, "m1"); B.rect(wx + 7, wy + 23, 5, 1, "m3"); B.rect(wx + 13, wy + 5, 1, 20, "m7");
   if (szeroko) {
     // okno na miasto o zmierzchu, pod nim rzeczy po przeprowadzce
     const S = budPlansza(66, 98);
@@ -308,7 +310,7 @@ function budHol(W, H, cx0, szeroko) {
     budMonstera(B, cx0 + 191, f + 5);
     budWieszak(B, cx0 - 138, f + 4); budGasnica(B, cx0 - 176, f - 62);
   }
-  for (const [x, y] of szeroko ? [[cx0 - 57, gy - 190], [cx0 + 160, gy - 214]] : [[cx0 - 57, gy - 190]]) budLampa(B, x, y);
+  for (const [x, y] of budHolLampy(gy, cx0, szeroko)) budLampa(B, x, y);
   // szyby bez przyciemnienia: wieczorne miasto widać także w ciemnym holu
   B.okno = (d) => {
     if (!miasto) return;
@@ -612,11 +614,19 @@ function budMury({ x, w, h, szyb, pokoje }, swit) {
 // ---------------------------------------------------------------- scena
 const BUD_PIETRA = { witaj: 0, imie: 0, zajecie: 1, firma: 1, cel: 1, historia: 1, pokaz: 2, mozg: 3 };
 
-function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
+// zapalanie światła, ms od kliknięcia: poza od której chwili, przeskok dźwigni, mignięcia i zapłon lamp, szyld, dłoń z powrotem
+// w kieszeni. `jasno` = pada pierwsza kwestia, `koniec` = wchodzi pytanie o imię
+const BUD_ZAPAL = {
+  pozy: [[0, "kieszenie"], [110, "wyjmuje"], [190, "lokiec"], [270, "unosi"], [350, "wskazuje"], [460, "wciska"], [1180, "wskazuje"], [1270, "unosi"], [1360, "lokiec"], [1450, "wyjmuje"], [1540, "kieszenie"]],
+  pstryk: 460, migi: [[528, 624, 0.7], [672, 768, 0.85]], jasno: 864, druga: [[1056, 1104, 0.7]], druga_od: 1152, szyld: 1392, usmiech: 1500, koniec: 1880, kurz: 6500,
+};
+
+function budScena(plotno, dom, naUklad, naPrzejscie = () => {}, naSwiatlo = () => {}) {
   const ctx = plotno.getContext("2d"), bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null, pokaz: null, nazwa: "", tablica: null };
+  const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null, pokaz: null, nazwa: "", tablica: null, zapala: false };
   let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, wieza = null, swiatlo = null;
-  let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, lampaOd = -1e9, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
+  let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, zapalOd = null, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
+  let lampy = [], zrodla = [], szyldY = 0, szyldWisi = false, powiedziano = 2, rysowane = 0, blaskSzyldu = {};      // hol: lampy, ich bieżące światło [moc, zasięg] i szyld (na telefonie wisi przed drzwiami)
   let okoX = 0, okoY = 0, jasnosc = 0, szyld = 0, lampkiTeraz = 0, pradTeraz = 0, klucz = "";
   let sale = null, biuro = null, plansze = [];                // pokoje pokazu: miejsce na ekranie i ostatnio narysowane plansze
   const rob = { x: 0, y: 0, ox: 0, oy: 0, dx: 0, dy: 0, od: -1e9, ms: 1 };      // Jarvo: gdzie stoi (y < 0 = na windzie przy górnych pokojach)
@@ -654,7 +664,9 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     sale = budSaleUklad(W, H, szeroko);
     plansze = [];
     pietra = [null, null, null, null, null];
-    swiatlo = { moc: -1, d: new Uint32Array(W * H), rozklad: rozkladSwiatla() };
+    swiatlo = { cel: [], nr: 0, pas: 3, d: new Uint32Array(W * H), nowe: null, pola: null, suma: null };
+    lampy = budHolLampy(gy, cx0, szeroko); szyldY = Math.max(gy - 183, 9); szyldWisi = gy - 183 < 14;
+    zrodla = lampySwieca(performance.now()); jasnosc = Math.min(1, zrodla[0][0]);
     // wieża: tyle pięter, ile mieści cały ekran (na telefonie finał rośnie z paska na cały ekran)
     biuro = budBiuroUklad(W, H, cx0, szeroko); drugi = null;
     const pelna = Math.ceil((szeroko ? vh : Math.max(vh, cale - 270)) / P);
@@ -684,48 +696,124 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     if (t < 0 || !ruch()) { rob.x = rob.ox = dx; rob.y = rob.oy = dy; }
   }
 
-  // światło w holu: półmrok i stożki lamp w 8 poziomach (kolor × mnożnik), na granicy poziomów wąski pas kratki.
-  // Rozkład liczy się raz na rozmiar, miganie lamp tylko go przemnaża. Miasto za oknem świeci samo.
+  // światło w holu: każda lampa i szyld to osobne źródło [moc, zasięg]. Zasięg rośnie od lampy, a jasność ma 8 poziomów
+  // (kolor × mnożnik) z wąskim pasem kratki na granicy. Rozkład źródeł liczy się raz na rozmiar i znika po zapaleniu. Miasto za
+  // oknem świeci samo.
   const POZIOMY = [[34, 38, 66], [62, 68, 100], [96, 102, 134], [132, 138, 164], [172, 176, 190], [212, 212, 214], [254, 248, 240, 6, 6, 6], [276, 264, 242, 17, 16, 13]];
+  const ODCIENIE = Uint8ClampedArray.from(POZIOMY.flatMap(([r, g, b, ...dodaj]) => [r, g, b].flatMap((m, k) => Array.from({ length: 256 }, (_, v) => (v * m >> 8) + (dodaj[k] || 0)))));      // poziom → kanał → wartość
   const przyciemnij = (c, p) => budRazy(c, POZIOMY[p]);
-  function rozkladSwiatla() {
-    const L = new Float32Array(W * H), lampy = [[cx0 - 57, gy - 190, 1], [cx0 + 59, gy - 172, 0.55]];
-    if (szeroko) lampy.push([cx0 + 160, gy - 214, 0.75]);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      let l = 0.3 + 0.1 * y / H;
-      for (const [lx, ly, moc] of lampy) {
-        const dy = y - ly, q = 1 - Math.abs(x - lx) / (22 + Math.max(0, dy) * 0.55), r = 1 - Math.hypot(x - lx, dy * 1.2) / 300;
-        if (q > 0 && dy > -3) l += moc * Math.min(0.56, q * 1.7) * (1 - Math.max(0, dy) / 520);
-        if (r > 0) l += moc * r * 0.36;
+  const MIEKKO = 64, ZASIEG = 30000;           // na ilu pikselach światło dochodzi do pełnej mocy; ZASIEG = cała scena
+  function rozkladSwiatla() {                  // L = siła światła w pikselu × 1024, D = odległość od źródła
+    const zr = [...lampy.map(([x, y, moc], i) => [x, y, moc, i ? 0.25 : szeroko ? 0.55 : 0.8]), [cx0 + 59, szyldY + 11, 0.55, 0.2]];
+    return zr.map(([lx, ly, moc, tlo]) => {
+      const L = new Int16Array(W * H), D = new Int16Array(W * H);
+      for (let y = 0, i = 0; y < H; y++) {
+        const dy = y - ly, dy2 = dy * dy * 1.44, szer = 22 + Math.max(0, dy) * 0.55, stozek = dy > -3 ? moc * (1 - Math.max(0, dy) / 520) : 0, baza = tlo * (0.3 + 0.1 * y / H);
+        for (let x = 0; x < W; x++, i++) {
+          const dx = x - lx, d = Math.sqrt(dx * dx + dy2), q = 1 - Math.abs(dx) / szer, r = 1 - d / 300;
+          L[i] = (baza + (q > 0 ? stozek * Math.min(0.56, q * 1.7) : 0) + (r > 0 ? moc * r * 0.36 : 0)) * 1024; D[i] = d;
+        }
       }
-      L[y * W + x] = l;
-    }
-    return L;
+      return { L, D };
+    });
   }
-  function oswietl(moc) {
-    const m = Math.round(moc * 24) / 24;
-    if (swiatlo.moc === m) return;
-    swiatlo.moc = m;
-    const src = pietro(0).d, d = swiatlo.d, L = swiatlo.rozklad;
-    for (let y = 0, i = 0; y < H; y++) for (let x = 0; x < W; x++, i++) {
-      const t = Math.min(6.999, m * L[i] * 7), k = t | 0, prog = (BUD_BAYER[(y & 3) * 4 + (x & 3)] - 0.5) * 0.4 + 0.5;
-      d[i] = przyciemnij(src[i], t - k > prog ? k + 1 : k);
+  const SWIATLO_MS = 48;                       // światło zmienia się skokami, co trzy klatki
+  const odZapalenia = (t) => (zapalOd === null ? -1 : ruch() ? t - zapalOd : 1e9);
+  // stan źródeł w chwili t: ciemno, mignięcia, zapłon z krótkim nadmiarem blasku i zasięg, który biegnie po ścianie
+  function lampySwieca(t) {
+    const e = Math.floor(odZapalenia(t) / SWIATLO_MS) * SWIATLO_MS, Z = BUD_ZAPAL, krokami = (v) => Math.ceil(v * 4) / 4;
+    const lampa = (migi, od) => {
+      const m = migi.find(([a, b]) => e >= a && e < b);
+      if (m) return [m[2], 150];
+      if (e < od) return [0, 0];
+      const q = Math.min(1.1, (e - od + SWIATLO_MS) / 480);
+      return q > 1 ? [1 + krokami(Math.max(0, 1 - (e - od - 480) / 300)) * 0.24, ZASIEG] : [1.24, 90 + Math.round(q ** 1.3 * (Math.max(cx0, W - cx0) + H))];
+    };
+    return [lampa(Z.migi, Z.jasno), ...(szeroko ? [lampa(Z.druga, Z.druga_od)] : []), lampa([], Z.szyld)];
+  }
+  const SWIECI = [1, ZASIEG];
+  // ile światła pierwszej lampy (0..1) dochodzi do punktu
+  const doszlo = (x, y) => { const [m, z] = zrodla[0], [lx, ly] = lampy[0]; return m ? Math.min(1, m) * Math.max(0, Math.min(1, (z - Math.hypot(x - lx, (y - ly) * 1.2)) / MIEKKO)) : 0; };
+  const PROGI = Int32Array.from(BUD_BAYER, (v) => ((v - 0.5) * 0.4 + 0.5) * 1024);
+  // piksele tła w rzędach y0..y1 × jasność z sumy źródeł; same liczby całkowite i tabela, bo w czasie zapalania idzie to na okrągło
+  function przelicz(cel, src, d, suma, pola, y0, y1) {
+    const i0 = y0 * W, i1 = y1 * W;
+    suma.fill(0, i0, i1);
+    cel.forEach(([m, z], n) => {
+      const { L, D } = pola[n], f = Math.round(m * 64);
+      if (!f) return;
+      if (z >= ZASIEG) for (let i = i0; i < i1; i++) suma[i] += L[i] * f * MIEKKO;
+      else for (let i = i0; i < i1; i++) { const q = z - D[i]; if (q > 0) suma[i] += L[i] * f * (q < MIEKKO ? q : MIEKKO); }
+    });
+    for (let y = y0; y < y1; y++) for (let x = 0, i = y * W, by = (y & 3) * 4; x < W; x++, i++) {
+      const l = (suma[i] >> 12) * 7, k = l >> 10, p = (k > 6 ? 7 : l - (k << 10) > PROGI[by + (x & 3)] ? k + 1 : k) * 768, c = src[i];      // 12 bitów = moc × 64 i MIEKKO
+      d[i] = 0xff000000 | ODCIENIE[p + 512 + (c >>> 16 & 255)] << 16 | ODCIENIE[p + 256 + (c >>> 8 & 255)] << 8 | ODCIENIE[p + (c & 255)];
     }
-    pietro(0).okno(d);
+  }
+  // nowy stan świateł wchodzi od razu albo, gdy Jarvo je zapala, liczy się po jednej trzeciej na klatkę w drugim buforze i wchodzi
+  // cały naraz: `zrodla` i `jasnosc` to zawsze to, co widać na ścianie
+  function oswietl(cel, ile = 3) {
+    const o = swiatlo;
+    if (o.pas === 3) {
+      if (o.cel.join("|") === cel.join("|")) return;
+      o.cel = cel; o.pas = 0;
+      if (!o.pola) { o.pola = rozkladSwiatla(); o.suma = new Int32Array(W * H); o.nowe = new Uint32Array(W * H); }
+    }
+    for (; ile > 0 && o.pas < 3; ile--, o.pas++) przelicz(o.cel, pietro(0).d, o.nowe, o.suma, o.pola, Math.round(H * o.pas / 3), Math.round(H * (o.pas + 1) / 3));
+    if (o.pas < 3) return;
+    pietro(0).okno(o.nowe);
+    [o.d, o.nowe] = [o.nowe, o.d];
+    zrodla = o.cel; jasnosc = Math.min(1, zrodla[0][0]); o.nr++;
+    if (zrodla.every(([m, z]) => m === 1 && z === ZASIEG)) o.pola = o.suma = o.nowe = null;
+  }
+  // dźwignia włącznika: 0 = w górze (ciemno), 1 = na dole; palec Jarva kończy się na lewym brzegu gałki
+  const dzwignia = (t) => { const e = odZapalenia(t) - BUD_ZAPAL.pstryk; return e < 0 ? 0 : e < 40 ? 0.5 : 1; };
+  function rysujDzwignie(q) {
+    const x = cx0 - 11, y = gy - 67 + Math.round(q * 7), l = doszlo(cx0 - 9, gy - 62), k = (c) => (l > 0.7 ? budK(c) : przyciemnij(budK(c), l > 0.35 ? 4 : 3));
+    buf.rect(x + 2, Math.min(y + 3, gy - 60), 3, Math.abs(gy - 60 - y - 3) + 3, k("m7")); buf.rect(x + 4, Math.min(y + 3, gy - 60), 1, Math.abs(gy - 60 - y - 3) + 3, k("m4"));
+    buf.rect(x, y, 7, 7, k("m0")); buf.rect(x + 1, y + 1, 5, 5, k("c4")); buf.rect(x + 1, y + 1, 5, 1, k("c6")); buf.dot(x + 1, y + 1, k("w0")); buf.dot(x + 2, y + 1, k("c7")); buf.rect(x + 1, y + 5, 5, 1, k("c2")); buf.rect(x + 5, y + 2, 1, 3, k("c3"));
+  }
+  // lampka pod dźwignią: po ciemku pulsuje w czterech stopniach, po przeskoku świeci stale
+  function rysujLampke(t) {
+    const e = odZapalenia(t), n = e >= BUD_ZAPAL.pstryk ? 3 : ruch() ? Math.round((0.5 - 0.5 * Math.cos(t / 420)) * 3) : 2, x = cx0 - 11, y = gy - 48;
+    buf.rect(x - 1, y - 1, 8, 4, "m0"); buf.rect(x, y, 6, 2, ["l1", "l2", "l3", "l4"][n]);
+    if (jasnosc < 0.5 && n) buf.blask(x + 3, y + 1, 15, 0.3 + n * 0.18, "l2");
+  }
+  // iskierka na styku, blask żarówek przy zapłonie i kurz, który pływa w stożkach
+  function rysujZaplon(t) {
+    const e = odZapalenia(t), Z = BUD_ZAPAL;
+    if (e < 0 || e > Z.kurz || !ruch()) return;
+    lampy.forEach(([lx, ly], i) => { const [m] = zrodla[i], po = Math.floor((e - (i ? Z.druga_od : Z.jasno) - 500) / 140); if (m > 0 && po < 6) buf.blask(lx, ly - 4, 34, po > 0 ? 0.9 - po * 0.14 : m > 1 ? 0.9 : 0.7 * m, "y3"); });
+    const ile = Math.round(26 * Math.min(1, (e - Z.jasno) / 300, (Z.kurz - e) / 2500));
+    lampy.forEach(([lx, ly], n) => {
+      if (n && e < Z.druga_od + 200) return;
+      for (let i = 0; i < ile; i++) {
+        const a = (i * 0.618 + n * 0.31) % 1, h = gy - ly - 14, dy = 6 + (i * 0.377 * h + t * (0.006 + a * 0.008)) % h, x = Math.round(lx + (a * 2 - 1) * (15 + dy * 0.5) + Math.sin(t / 900 + i * 2.1) * 4), y = Math.round(ly + dy), s = 2 + (i + (t / 400 | 0)) % 4;
+        if (x >= 0 && x < W && y >= 0 && y < H) buf.d[y * W + x] = budDodaj(buf.d[y * W + x], BUD_K.y3, s);
+      }
+    });
+  }
+  function rysujIskre(t) {
+    const e = odZapalenia(t) - BUD_ZAPAL.pstryk, x = cx0 - 3, y = gy - 58;
+    if (e < 0 || e > 130 || !ruch()) return;
+    const r = e < 45 ? 3 : e < 90 ? 5 : 7;
+    if (e < 90) buf.blask(x - 4, y, 20, 0.9, "y2");
+    for (const [a, b] of [[1, 0], [0.7, 0.7], [0.7, -0.7], [0, 1], [0, -1], [-0.7, -0.7]]) { const p = Math.round(x + a * r), q = Math.round(y + b * r); buf.rect(p, q, 2, 2, e < 90 ? "w0" : "y3"); if (e < 90) buf.dot(Math.round(x + a * (r - 2)), Math.round(y + b * (r - 2)), "y3"); }
   }
 
   // Jarvo: warstwy z atlasu (sylwetka w pozie, głowa, oczy) prosto do bufora sceny. Rusza się w 10 klatkach na sekundę:
   // oddycha, kiwa anteną, przy zmianie pozy lekko przysiada. Oczy i antena świecą same, także w ciemnym holu.
   const TALIA = Math.round(A.h * 0.64);
-  let taktRobota = -1, taktUst = -1e9, poza = "luz", pozaOd = -1e9, antena = 0, podskok = 0, oddech = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
+  let taktRobota = -1, taktUst = -1e9, poza = "luz", pozaOd = -1e9, antena = 0, podskok = 0, oddech = 0, pochyl = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
   function pozaTeraz(t) {
     const f = S.final ? t - finalOd : -1, kiw = ruch() && (t / 260 | 0) % 2;
     if (f >= 0) return f < 700 ? "trzyma" : f > 2100 && (f < 5600 || !ruch()) ? "radosc" : f < 2100 ? "luz" : "biodro";
-    if (S.krok === "witaj" || t - lampaOd < 320 ) return "wskazuje";
+    const e = odZapalenia(t);
+    if (ruch() && e >= 0 && e < BUD_ZAPAL.usmiech + 60) return BUD_ZAPAL.pozy.findLast(([od]) => e >= od)[1];
     if (t >= przypina && t - przypina < PISZE_MS && Math.round(poz) === 1) return (t / 150 | 0) % 2 ? "macha" : "macha2";
     if (t - macha < 1500) return kiw ? "macha" : "macha2";
     if (S.krok === "pokaz" && S.pokaz) { const q = postep(S.pokaz.nr, t); return q > 0.02 && q < 0.93 ? "wskazuje" : "luz"; }
-    return S.krok === "mozg" && poz > 2.6 ? "trzyma" : "luz";
+    return S.krok === "mozg" && poz > 2.6 ? "trzyma" : ku === 0 ? "kieszenie" : "luz";
   }
   const srodekJarva = () => Math.round(rob.x) + 36;
   // chód z pikseli sylwetki: każda noga (na lewo i na prawo od KROK) pochyla się od biodra, a stopa w przodzie się unosi
@@ -739,16 +827,17 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
   // `ch` (przejście przez drzwi): { x: środek, y: ile nad linią podłogi, poza, faza: klatka chodu albo -1, tnij }
   function robot(t0, ch = null) {
     if (!BUD_ATLAS.postac) return;
-    const t = ruch() ? Math.floor(t0 / 100) * 100 : t0, f = S.final ? t - finalOd : -1;
-    const ciemno = !ch && poz < 0.5 ? jasnosc : 1, moc = ciemno > 0.7 ? null : POZIOMY[ciemno > 0.35 ? 3 : 1];
+    const e = ch ? -1 : odZapalenia(t0), zapala = ruch() && e >= 0 && e < BUD_ZAPAL.koniec;      // zapalanie światła idzie w pełnym tempie
+    const t = ruch() && !zapala ? Math.floor(t0 / 100) * 100 : t0, f = S.final ? t - finalOd : -1;
     if (t !== taktRobota) {
       const przed = podskok, teraz = ch ? ch.poza : pozaTeraz(t);
       taktRobota = t;
-      if (teraz !== poza) { if (teraz.slice(0, 5) !== poza.slice(0, 5)) pozaOd = t; poza = teraz; }
+      if (teraz !== poza) { if (!zapala && teraz.slice(0, 5) !== poza.slice(0, 5)) pozaOd = t; poza = teraz; }
       if (ch) pozaOd = -1e9;
       const skacze = f > 2100 && f < 5600 && ruch() ? Math.abs(Math.sin((f - 2100) / 260)) * 5 : 0;
       podskok = Math.round(t - hop < 460 ? Math.sin((t - hop) / 460 * Math.PI) * 13 : skacze);
-      oddech = !ruch() ? 0 : t - pozaOd < 100 ? 2 : Math.sin(t / 620) > 0.35 ? 1 : 0;
+      oddech = !ruch() ? 0 : t - pozaOd < 100 ? 2 : zapala ? (e > BUD_ZAPAL.pstryk - 40 && e < BUD_ZAPAL.jasno ? 1 : 0) : Math.sin(t / 620) > 0.35 ? 1 : 0;
+      pochyl = !zapala || poza !== "wciska" && poza !== "wskazuje" ? 0 : poza === "wciska" && e < BUD_ZAPAL.jasno ? 2 : 1;
       antena = !ruch() ? 0 : podskok !== przed ? Math.sign(przed - podskok) : (t / 100 | 0) % 37 < 2 ? 1 : (t / 100 | 0) % 37 < 4 ? -1 : 0;
     }
     // usta co 40 ms, żeby szły równo z dźwiękiem, a nie z klatką postaci
@@ -757,20 +846,27 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
       if (S.mowi && S.widmo) { const w = S.widmo(3).map((v) => Math.max(1, Math.round(v * 7))); ustaRys = [w[2], w[1], w[0], w[1], w[2]]; glosno = Math.max(...ustaRys); } else glosno = 0;
     }
     if (ch) { podskok = ch.faza >= 0 && ch.faza % 2 === 0 ? 1 : 0; poza = ch.poza; }
-    const stoi = gy + Math.round(ch ? ch.y : rob.y), X = (ch ? Math.round(ch.x) : srodekJarva()) - A.srodek, Y = stoi - podskok - A.h, gx = Math.round(okoX / 3), tnij = ch ? ch.tnij : null;
+    const stoi = gy + Math.round(ch ? ch.y : rob.y), X = (ch ? Math.round(ch.x) : srodekJarva()) - A.srodek, Y = stoi - podskok - A.h, gx = Math.round(okoX / 3) + pochyl, tnij = ch ? ch.tnij : null;
     const warstwa = (co, y, h, dx, dy, o) => { const n = A.klatki.indexOf(co); buf.klocek(BUD_ATLAS.postac, (n % A.kolumny) * A.w, (n / A.kolumny | 0) * A.h + y, A.w, h, X + dx, Y + y + dy, { tnij, ...o }); };
     const wKolumnach = (co, y, h, dx, dy, { kolumny: [a, b], ...o }) => { const n = A.klatki.indexOf(co); buf.klocek(BUD_ATLAS.postac, (n % A.kolumny) * A.w + a, (n / A.kolumny | 0) * A.h + y, b - a, h, X + a + dx, Y + y + dy, { tnij, ...o }); };
     // cień na podłodze i, gdy za plecami jest ściana, na ścianie
     if (!tnij) buf.cienPod(X + A.srodek + 4, stoi + 1, 27 - (podskok >> 1), 4, poz > 0.5 && poz < 1.5 ? BUD_CIEN_JASNY : BUD_CIEN);
-    if (!moc && poz < 2.5 && !tnij) for (const [co, y, h] of [[poza, A.szyja, stoi - BUD_GLAB - Y - A.szyja - 4], ["glowa", 0, A.szyja]]) warstwa(co, y, h, 10, 4, { cien: poz > 0.5 && poz < 1.5 ? BUD_CIEN_JASNY : BUD_CIEN });
-    if (ch && ch.faza >= 0) nogi(wKolumnach, ch.faza, { moc }); else warstwa(poza, TALIA, A.h - TALIA, 0, 0, { moc });
-    warstwa(poza, 0, TALIA, 0, oddech, { moc });
-    warstwa("glowa", A.antena, A.szyja - A.antena, gx, oddech, { moc });
+    // po ciemku: ciemna sylwetka, na niej zielone światło ekranu i anteny; światło lampy schodzi po niej z góry w kratkę
+    const hol = !ch && poz < 0.5 && (jasnosc < 1 || zapala), swiatloLampy = hol ? rzedy(0, (y) => Math.min(1, doszlo(X + A.srodek, y) / jasnosc * 2.4 - 0.7 || 0)) : null, ciemno = hol && swiatloLampy[Math.max(0, stoi - 3)] < 1;
+    const pochylony = (o) => { if (!pochyl) { warstwa(poza, 0, TALIA, 0, oddech, o); return; } warstwa(poza, 0, 70, pochyl, oddech, o); warstwa(poza, 70, TALIA - 70, pochyl >> 1, oddech, o); };
+    const cialo = (o) => { if (ch && ch.faza >= 0) nogi(wKolumnach, ch.faza, o); else warstwa(poza, TALIA, A.h - TALIA, 0, 0, o); pochylony(o); warstwa("glowa", A.antena, A.szyja - A.antena, gx, oddech, o); };
+    if (!ciemno && poz < 2.5 && !tnij) for (const [co, y, h] of [[poza, A.szyja, stoi - BUD_GLAB - Y - A.szyja - 4], ["glowa", 0, A.szyja]]) warstwa(co, y, h, 10, 4, { cien: poz > 0.5 && poz < 1.5 ? BUD_CIEN_JASNY : BUD_CIEN });
+    if (ciemno) {
+      // od najmocniejszego: rząd zakryty w całości nie rysuje się drugi raz pod spodem
+      const pasy = [[jasnosc < 1 ? MIGNIECIE : null, swiatloLampy], ...OD_EKRANU.map(([dol, moc], i) => [moc, rzedy(i + 1, (y) => (Y + dol - y) / 7)]), [PO_CIEMKU, rzedy(4, () => 1)]];
+      for (let y = 0; y < H; y++) for (let i = 0, pelny = false; i < pasy.length; i++) { const g = pasy[i][1]; if (pelny) g[y] = 0; else pelny = g[y] >= 1; }
+      for (const [moc, gest] of pasy.reverse()) cialo({ moc, gest });
+    } else cialo({});
     warstwa("glowa", 0, A.antena, gx + antena, oddech, { kol: glosno > 3 ? JASNA : null });
     // oczy: kierunek spojrzenia, mrugnięcie, radość; przy mówieniu rosną z głośnością, a pod nimi idzie fala dźwięku
     const ox = gx + Math.round(okoX * 0.8), oy = oddech + Math.round(okoY * 0.8) - (glosno ? 4 : 0), [lx, ly, lx2, ly2] = A.oko_l, [px, , px2] = A.oko_p, sr = (ly + ly2) >> 1;
     const okno = (x, y, w, h) => { const a = X + x, b = tnij ? Math.min(a + w, tnij[1]) : a + w; if (!tnij || a >= tnij[0]) buf.rect(a, Y + y, b - a, h, "l3"); };
-    const cieszy = f > 700 || t - hop < 800 || (t >= przypina + PISZE_MS && t - przypina < PISZE_MS + 500) || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1);
+    const cieszy = f > 700 || (zapalOd !== null && t0 - zapalOd > BUD_ZAPAL.usmiech && t0 - zapalOd < BUD_ZAPAL.usmiech + 1500 && poz < 0.5 && ruch()) || t - hop < 800 || (t >= przypina + PISZE_MS && t - przypina < PISZE_MS + 500) || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1);
     if (cieszy) for (const x of [lx - 2, px]) for (let k = 0; k < 5; k++) { okno(x + k + ox, sr + 2 - k + oy, 2, 3); okno(x + 8 - k + ox, sr + 2 - k + oy, 2, 3); }
     else if (ruch() && t > mrugnij && t < mrugnij + 130) { okno(lx - 1 + ox, sr - 1 + oy, lx2 - lx + 2, 2); okno(px + ox, sr - 1 + oy, px2 - px, 2); }
     else for (let g = 0; g <= (glosno > 4 ? 1 : 0); g++) warstwa("oczy", ly, ly2 - ly, ox, oy - g);
@@ -784,6 +880,11 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     buf.rect(x - 5, y + 4, 5, 4, "w0"); buf.rect(x - 5, y + 8, 5, 1, "w3");
   }
   const PISZE_MS = 1100;
+  const PO_CIEMKU = [78, 86, 116], MIGNIECIE = [206, 208, 222], RZEDY = [];
+  // światło ekranu i anteny po ciemku: do którego rzędu klatki sięga i jaki daje kolor, od najmocniejszego
+  const OD_EKRANU = [[24, [172, 210, 160, 0, 8, 2]], [62, [136, 164, 142, 0, 6, 2]], [80, [104, 122, 122, 0, 4, 0]]];
+  // wartość dla każdego rzędu planszy, w tablicy używanej w każdej klatce od nowa
+  const rzedy = (nr, f) => { const r = RZEDY[nr] && RZEDY[nr].length === H ? RZEDY[nr] : (RZEDY[nr] = new Float32Array(H)); for (let y = 0; y < H; y++) r[y] = f(y); return r; };
   const JASNA = new Map([[BUD_K.l3, BUD_K.l4]]);
   // poświata za Jarvem w ciemnym holu: ekran i antena oświetlają ścianę i podłogę
   function poswiata() {
@@ -792,20 +893,25 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     if (glosno > 3 || pm) buf.blask(x + 16, y + 6, pm ? 19 : 14, 0.5, "l2");
   }
 
-  // szyld nad drzwiami: puste miejsce na imię, a po pierwszej literze zapalają się lampki
+  // szyld nad drzwiami (na telefonie wisi na łańcuchach przed nimi): puste miejsce na imię, lampki zapalają się jako ostatnie
   function rysujSzyld(oy) {
     const sx = cx0 + 59, max = szeroko ? 150 : 2 * Math.min(W - sx - 3, 76), pierwsze = S.imie.split(/\s+/)[0];
     // całe imię; gdy się nie mieści, węższe litery, potem samo pierwsze słowo
     const proby = S.imie ? [budNapis(S.imie), budNapis(S.imie, true), budNapis(pierwsze), budNapis(pierwsze, true)] : [];
-    const n = proby.find((p) => p && p.w <= max - 16) || proby[3], w = Math.max(86, n ? Math.min(max, n.w + 24) : 86), h = 26, x = sx - (w >> 1), y = oy + gy - 183, on = szyld > 0.5, k = jasnosc > 0.5 ? 6 : 0;
-    const q = (c) => (k ? budK(c) : przyciemnij(budK(c), 0));
+    const n = proby.find((p) => p && p.w <= max - 16) || proby[3], w = Math.max(86, n ? Math.min(max, n.w + 24) : 86), h = 26, x = sx - (w >> 1), y = oy + szyldY, on = szyld > 0.5, k = zrodla[zrodla.length - 1][0] > 0;
+    const zLampy = doszlo(sx, szyldY), q = (c) => (k ? budK(c) : przyciemnij(budK(c), zLampy > 0.7 ? 4 : zLampy > 0.3 ? 2 : 0));
+    if (szyldWisi) for (const lx of [x + 12, x + w - 13]) for (let j = -1; j < y; j += 4) { buf.rect(lx - 1, j, 3, 4, q("m0")); buf.rect(lx, j + 1, 1, 2, q("m7")); }
     if (k) buf.cien(x + 4, y + 4, w + 2, h);
-    if (on && k) {
-      for (const lx of [x + 14, x + w - 15]) {                     // dwie lampki na wysięgnikach
-        buf.rect(lx - 1, y - 11, 3, 11, "m0"); buf.rect(lx, y - 11, 1, 11, "m5");
-        buf.rect(lx - 5, y - 13, 11, 5, "m0"); buf.rect(lx - 4, y - 12, 9, 2, "c4"); buf.rect(lx - 4, y - 12, 4, 1, "c6"); buf.rect(lx - 4, y - 10, 9, 1, "c2"); buf.rect(lx - 3, y - 8, 7, 2, "y3"); buf.rect(lx - 2, y - 8, 4, 1, "w0");
-      }
-      buf.swiec(x - 26, y - 10, w + 52, h + 44, "y1", (i, j) => 0.8 - Math.hypot(Math.max(0, x - i, i - x - w), Math.max(0, y - j, j - y - h)) / 34);
+    if (!szyldWisi) for (const lx of [x + 14, x + w - 15]) {       // dwie lampki na wysięgnikach
+      buf.rect(lx - 1, y - 11, 3, 11, q("m0")); buf.rect(lx, y - 11, 1, 11, q("m5"));
+      buf.rect(lx - 5, y - 13, 11, 5, q("m0")); buf.rect(lx - 4, y - 12, 9, 2, q("c4")); buf.rect(lx - 4, y - 12, 4, 1, q("c6")); buf.rect(lx - 4, y - 10, 9, 1, q("c2"));
+      buf.rect(lx - 3, y - 8, 7, 2, k ? "y3" : q("m6")); buf.rect(lx - 2, y - 8, 4, 1, k ? "w0" : q("m7"));
+    }
+    if (k) {
+      // stopnie poświaty liczą się raz na szerokość szyldu
+      const px = x - 26, py = y - 10, pw = w + 52, ph = h + 44, kl = `${w}|${px}|${py}`;
+      if (blaskSzyldu.kl !== kl) blaskSzyldu = { kl, s: Uint8Array.from({ length: pw * ph }, (_, n) => { const i = px + n % pw, j = py + (n / pw | 0); return budStopien(0.8 - Math.hypot(Math.max(0, x - i, i - x - w), Math.max(0, y - j, j - y - h)) / 34, i, j); }) };
+      for (let j = Math.max(0, -py); j < ph && py + j < H; j++) for (let i = Math.max(0, -px); i < pw && px + i < W; i++) { const n = blaskSzyldu.s[j * pw + i], o = (py + j) * W + px + i; if (n) buf.d[o] = budDodaj(buf.d[o], BUD_K.y1, n); }
     }
     // rama z nitami i tabliczka
     budPlyta(buf, x, y, w, h, ["m1", "m3", "m4", "m5", "m7"].map(q), q("m0"));
@@ -866,7 +972,7 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     gotowe[nr] = { kl, z: tlo, d };
     return d;
   }
-  const holGotowy = () => zPamieci(0, [swiatlo.moc, S.imie, szyld > 0.5, jasnosc > 0.5, ruch() && (ostatni / 500 | 0) % 2, W].join(), swiatlo.d, () => rysujSzyld(0));
+  const holGotowy = () => zPamieci(0, [swiatlo.nr, S.imie, szyld > 0.5, dzwignia(ostatni), ruch() && (ostatni / 500 | 0) % 2, W].join(), swiatlo.d, () => { rysujDzwignie(dzwignia(ostatni)); rysujSzyld(0); });
   function biuroGotowe(t) {
     const swieze = starte.length > 0 || [...spisane.values()].some((e) => t - e.od < 1500) || !S.tablica || S.tablica.lista.length + (S.tablica.obrys ? 1 : 0) + 1 !== spisane.size;
     return zPamieci(1, swieze && ruch() ? "" : [S.imie, lampkiTeraz.toFixed(3), S.tablica ? JSON.stringify(S.tablica) : "", W].join(), pietro(1).d, () => { rysujBiuro(0, t); rysujLampki(0); });
@@ -901,7 +1007,8 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     } else if (e > 470) {                       // klamka w dół
       buf.rect(dx + 53, dy + 55, 13, 9, "c3"); buf.rect(dx + 53, dy + 58, 13, 1, "c2"); buf.line(dx + 57, dy + 66, dx + 69, dy + 60, "m0", 5); buf.line(dx + 57, dy + 66, dx + 69, dy + 60, "m6", 3); buf.line(dx + 57, dy + 65, dx + 69, dy + 59, "w0", 1);
     }
-    if (e < 470) robot(t, { x: start + (kl - start) * lin(0, 450), y: 0, poza: "luz", faza: e < 450 ? faza(0) : -1, tnij: null });
+    if (szyldWisi) rysujSzyld(0);
+    if (e < 470) robot(t, { x: start + (kl - start) * lin(0, 450), y: 0, poza: "kieszenie", faza: e < 450 ? faza(0) : -1, tnij: null });
     else if (e < 860) robot(t, { x: kl, y: 0, poza: "wskazuje", faza: -1, tnij: null });
     else {
       const a = lin(860, 1080), b = lin(1080, 1480), x = kl + (dx + 39 - kl) * a + 86 * b;
@@ -1005,9 +1112,10 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     if (!W) return;
     const napisy = dom.querySelector(".j-tab");
     if (napisy) { const y = `translateY(${Math.round((1 - poz) * H) * P}px)`; if (napisy.style.transform !== y) napisy.style.transform = y; napisy.style.visibility = wejscie === null && Math.abs(poz - 1) >= 1 ? "hidden" : ""; }
-    if (wejscie !== null) { if (t - wejscie >= WEJSCIE_MS) { wejscie = null; poz = z = ku = 1; naPrzejscie(false); } else { const q = poz; oswietl(1); rysujWejscie(t); poz = q; ctx.putImageData(obraz, 0, 0); return; } }
+    if (wejscie !== null) { if (t - wejscie >= WEJSCIE_MS) { wejscie = null; poz = z = ku = 1; naPrzejscie(false); } else { const q = poz; oswietl(zrodla.map(() => SWIECI)); rysujWejscie(t); poz = q; ctx.putImageData(obraz, 0, 0); return; } }
     const f = S.final ? t - finalOd : -1, swit = f < 0 ? 0 : ruch() ? gladko((f - 1500) / 2600) : 1;
-    oswietl(jasnosc);
+    oswietl(lampySwieca(t), ruch() && odZapalenia(t) >= 0 && odZapalenia(t) < BUD_ZAPAL.kurz ? Math.max(1, Math.round((t - rysowane) / 16)) : 3);
+    rysowane = t;
     // piętra pod kamerą, górne na końcu: zasłania wieżę, która na telefonie jest wyższa niż jej piętro
     const p0 = Math.min(3, Math.floor(poz)), przes = Math.round((poz - p0) * H);
     for (const [nr, oy] of [[p0 + 1, H - przes], [p0, -przes]]) {
@@ -1038,9 +1146,10 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
       buf.rect(x0, y0 - 4, 84, 14, "m0"); buf.rect(x0 + 1, y0 - 3, 82, 5, "m5"); buf.rect(x0 + 1, y0 - 3, 82, 1, "m7"); for (let x = x0 + 4; x < x0 + 80; x += 5) buf.rect(x, y0 - 1, 3, 1, "m6");
       buf.rect(x0 + 1, y0 + 2, 82, 6, "m3"); buf.rect(x0 + 1, y0 + 2, 82, 1, "m6"); for (let x = x0 + 5; x < x0 + 77; x += 9) { buf.rect(x, y0 + 4, 6, 2, "l2"); buf.rect(x, y0 + 4, 6, 1, "l3"); }
     }
-    if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 6, gy - 62, 5, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 4, gy - 61, 13, 0.7, "l2"); }
+    if (poz === 0) { rysujLampke(t); rysujZaplon(t); }
     poswiata();
     robot(t);
+    if (poz === 0) rysujIskre(t);
     marker(t);
     rysujKostke(t, f);
     rysujFinal(t, f);
@@ -1052,21 +1161,27 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
 
   // stan goni cel: jazda windy, zapalanie lamp, oczy, iskry; zwraca, czy coś się jeszcze rusza
   function krok(t, dt) {
-    if (!ruch()) { rob.x = rob.dx; rob.y = rob.dy; poz = ku; jasnosc = S.krok === "witaj" ? 0 : 1; szyld = S.imie ? 1 : 0; lampkiTeraz = S.lampki; pradTeraz = S.prad; return false; }
+    if (!ruch()) { rob.x = rob.dx; rob.y = rob.dy; poz = ku; szyld = S.imie ? 1 : 0; lampkiTeraz = S.lampki; pradTeraz = S.prad; mowZeSwieci(odZapalenia(t)); return false; }
     const j = (t - jazda) / (380 + 380 * Math.abs(ku - z));
     poz = j >= 1 ? ku : z + (ku - z) * gladko(j);
     const jr = gladko((t - rob.od) / rob.ms);
     rob.x = rob.ox + (rob.dx - rob.ox) * jr; rob.y = rob.oy + (rob.dy - rob.oy) * jr;
-    const bl = t - lampaOd - 90;              // palec dochodzi do włącznika, świetlówka: mignie dwa razy i świeci
-    jasnosc = S.krok === "witaj" || bl < 0 ? 0 : bl < 60 ? 0.8 : bl < 140 ? 0.1 : bl < 220 ? 1 : bl < 330 ? 0.25 : 1;
+    const e = odZapalenia(t), zapala = e >= 0 && e < BUD_ZAPAL.koniec;
+    mowZeSwieci(e);
+    if (zapala && e >= BUD_ZAPAL.pstryk && e - dt * 1000 < BUD_ZAPAL.pstryk) iskra(cx0 - 4, gy - 58, 9, ["y3", "w0", "c7"], 34);
     szyld = S.imie ? 1 : 0;
     lampkiTeraz += Math.sign(S.lampki - lampkiTeraz) * Math.min(Math.abs(S.lampki - lampkiTeraz), dt * 0.5);
     pradTeraz += (S.prad - pradTeraz) * Math.min(1, dt * 4);
     for (let i = iskry.length - 1; i >= 0; i--) { const s = iskry[i]; s.t -= dt; s.vy += 116 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.t <= 0) iskry.splice(i, 1); }
-    const widac = t - ptr.t < 2200, gx = rob.x + 38, ox = widac ? ptr.x - gx : S.patrz ? S.patrz[0] * 100 : 0, oy = widac ? ptr.y - (gy + rob.y - 84) : S.patrz ? S.patrz[1] * 100 : 0, q = 1 - Math.exp(-dt * 9);
-    okoX += (Math.max(-3, Math.min(3, ox / 34)) - okoX) * q; okoY += (Math.max(-3, Math.min(3, oy / 40)) - okoY) * q;
+    const naWlacznik = zapala && e < BUD_ZAPAL.jasno, widac = !zapala && t - ptr.t < 2200, gx = rob.x + 38, ox = naWlacznik ? 125 : zapala ? 0 : widac ? ptr.x - gx : S.patrz ? S.patrz[0] * 100 : 0, oy = naWlacznik ? 70 : zapala ? 0 : widac ? ptr.y - (gy + rob.y - 84) : S.patrz ? S.patrz[1] * 100 : 0, q = 1 - Math.exp(-dt * (zapala ? 22 : 9));
+    okoX += (Math.max(-3, Math.min(naWlacznik ? 3.6 : 3, ox / 34)) - okoX) * q; okoY += (Math.max(-3, Math.min(3, oy / 40)) - okoY) * q;
     if (t > mrugnij + 130) mrugnij = t + 2200 + Math.random() * 3800;
-    return starte.length > 0 || wejscie !== null || zanik !== null || t - przypina < PISZE_MS + 600 || S.mowi || j < 1 || jr < 1 || (S.krok === "pokaz" && S.pokaz && t < S.pokaz.od + S.pokaz.ms + 200) || bl < 400 || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
+    return starte.length > 0 || wejscie !== null || zanik !== null || t - przypina < PISZE_MS + 600 || S.mowi || j < 1 || jr < 1 || (S.krok === "pokaz" && S.pokaz && t < S.pokaz.od + S.pokaz.ms + 200) || (e >= 0 && e < BUD_ZAPAL.kurz) || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
+  }
+  // światło już jest (pada pierwsza kwestia), potem koniec sceny (wchodzi pytanie); każde raz
+  function mowZeSwieci(e) {
+    if (powiedziano < 1 && e >= BUD_ZAPAL.jasno) { powiedziano = 1; naSwiatlo("jasno"); }
+    if (powiedziano < 2 && e >= BUD_ZAPAL.koniec) { powiedziano = 2; naSwiatlo("koniec"); }
   }
   function klatka(t) {
     raf = 0;
@@ -1078,6 +1193,8 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
     const ruszaSie = krok(t, dt);
     if (ruszaSie) zajety = t + 200;
     rysuj(t);
+    // po ciemku: mignięcie i poświata szyldu liczą się raz na zapas (następna klatka i tak rysuje całość), żeby po kliknięciu nic nie czekało
+    if (W && zapalOd === null && !swiatlo.gotowe) { swiatlo.gotowe = true; for (const m of [0.7, 1.24, 0]) { oswietl(zrodla.map(() => [m, m && 150])); if (m) rysujSzyld(0); } }
     // nikt nic nie robi: przygotuj następne piętro, jedno na klatkę
     if (W && wejscie === null && (!ruszaSie || (S.mowi && poz === ku && t - jazda > 1500))) { const n = pietra.findIndex((q, i) => !q && i <= (ku < 2 ? ku + 1 : 4) && i >= ku); if (n >= 0) pietro(n); else if (ku === 3) mury(1); }
   }
@@ -1096,11 +1213,12 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
       if (n.agenci !== undefined && n.agenci !== S.agenci) { S.agenci = n.agenci; klucz = ""; zmierz(); }
       if (n.krok && n.krok !== S.krok) {
         const cel = BUD_PIETRA[n.krok];
-        if (S.krok === "witaj") { lampaOd = t; }
+        if (S.krok === "witaj" && zapalOd === null) zapalOd = -1e9;
         if (cel === 1 && ku === 0 && ruch() && W) { wejscie = t; naPrzejscie(true); }
         else if (cel === 0 && ku === 1 && ruch() && W) { pomin(); zanik = { od: t, ms: 420, d: buf.d.slice() }; poz = z = ku = 0; }
         else if (cel !== ku) { pomin(); z = poz; ku = cel; jazda = t; }
       }
+      if (n.zapala && !S.zapala && zapalOd === null) { zapalOd = t; powiedziano = 0; mrugnij = t + 3400; }
       if (n.final && !S.final) { wystrzelone = 0; finalOd = ruch() ? Math.max(t, jazda + 900) : -1e9; hop = finalOd + 2200; }
       if (n.imie && !S.imie) { hop = t; macha = t; }
       const pokaz = n.pokaz === null ? S.pokaz : n.pokaz;       // po wyjściu z pokazu pokoje jadą dalej z ostatnim wynikiem
@@ -1111,8 +1229,9 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
       if (W) ustawRobota(t, Math.abs(ku - z) && t - jazda < 60 ? 380 + 380 * Math.abs(ku - z) : 460);
       budz();
     },
-    odRazu(k) { poz = z = ku = BUD_PIETRA[k]; lampaOd = -1e9; S.krok = k; if (W) ustawRobota(-1e9); },
+    odRazu(k) { poz = z = ku = BUD_PIETRA[k]; zapalOd = k === "witaj" ? null : -1e9; S.krok = k; if (W) ustawRobota(-1e9); },
     pomin,
+    swieci() { if (zapalOd === null) return; zapalOd = Math.min(zapalOd, performance.now() - BUD_ZAPAL.koniec); mowZeSwieci(BUD_ZAPAL.koniec); budz(); },
     pisze() { przypina = Math.max(performance.now(), wejscie === null ? 0 : wejscie + WEJSCIE_MS - 250); budz(); },
     koniec() { zyje = false; if (raf) cancelAnimationFrame(raf); obs.disconnect(); window.removeEventListener("pointermove", wskaznik); document.removeEventListener("visibilitychange", budz); bezRuchu.removeEventListener("change", budz); },
   };
@@ -1124,9 +1243,11 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
 // (wysokość podłogi) w pikselach CSS, a --sale i --tresc to lewy brzeg pokojów pokazu i miejsce na tekst obok nich; --sala-…
 // to rozmiar pokoju i odstęp. `pokaz` = { nr, gotowe, od, ms }: pokój, w którym trwa praca, ile pokojów skończyło, kiedy
 // zaczęła się scena (performance.now) i ile trwa; `nazwa` trafia na stronę w pokoju. W czasie wejścia do biura rodzic ma
-// atrybut data-wchodzi, a klawisz albo dotknięcie przeskakuje na koniec.
-function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, tablica = null, mowi = false, agenci = 9, patrz = null, pokaz = null, nazwa = "", widmo, children }) {
-  const dom = useRef(null), plotno = useRef(null), scena = useRef(null), [uklad, setUklad] = useState(null);
+// atrybut data-wchodzi, a klawisz albo dotknięcie przeskakuje na koniec. `zapala` = kliknięto „Zapal światło”: Jarvo zapala je
+// sam (BUD_ZAPAL), a `naSwiatlo` dostaje „jasno”, gdy lampa świeci, i „koniec”, gdy dłoń wróciła do kieszeni.
+function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, tablica = null, mowi = false, agenci = 9, patrz = null, pokaz = null, nazwa = "", widmo, zapala = false, naSwiatlo, children }) {
+  const dom = useRef(null), plotno = useRef(null), scena = useRef(null), [uklad, setUklad] = useState(null), swieci = useRef(null);
+  swieci.current = naSwiatlo;
   // w windzie do pokazu plan jedzie razem ze ścianą, już tylko do patrzenia
   const ostatnia = useRef(null), zywa = tablica;
   if (tablica) ostatnia.current = tablica; else if (krok !== "pokaz") ostatnia.current = null;
@@ -1142,13 +1263,23 @@ function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, tablica = nu
     }, (trwa) => {
       zdejmij();
       if (trwa) { poz.dataset.wchodzi = ""; setTimeout(() => { if ("wchodzi" in poz.dataset) for (const n of ["pointerdown", "keydown"]) window.addEventListener(n, pomin, true); }, 0); } else delete poz.dataset.wchodzi;
-    });
+    }, (co) => swieci.current(co));
     s.stan({ widmo });
     s.odRazu(krok);
     return () => { zdejmij(); s.koniec(); };
   }, []);
-  useEffect(() => { scena.current.stan({ krok, imie, lampki, prad, final, mowi, agenci, patrz, pokaz, nazwa, tablica }); },
-    [krok, imie, lampki, prad, final, mowi, agenci, patrz && patrz.join(), pokaz && Object.values(pokaz).join(), nazwa, zapis]);
+  useEffect(() => { scena.current.stan({ krok, imie, lampki, prad, final, mowi, agenci, patrz, pokaz, nazwa, tablica, zapala }); },
+    [krok, zapala, imie, lampki, prad, final, mowi, agenci, patrz && patrz.join(), pokaz && Object.values(pokaz).join(), nazwa, zapis]);
+  // zapalanie światła: Enter, spacja, Escape albo dotknięcie sceny przeskakuje na koniec; górny pasek działa jak zawsze
+  useEffect(() => {
+    if (!zapala || krok !== "witaj") return undefined;
+    const pomin = (e) => {
+      if (e.type === "keydown" ? e.repeat || !["Enter", " ", "Escape"].includes(e.key) : e.target.closest && e.target.closest(".j-poz-gora")) return;
+      e.preventDefault(); e.stopPropagation(); scena.current.swieci();
+    };
+    const t = setTimeout(() => { for (const n of ["pointerdown", "keydown"]) window.addEventListener(n, pomin, true); }, 0);
+    return () => { clearTimeout(t); for (const n of ["pointerdown", "keydown"]) window.removeEventListener(n, pomin, true); };
+  }, [zapala, krok]);
   useEffect(() => { if (zapis.length > bylo.current.length) scena.current.pisze(); bylo.current = zapis; }, [zapis]);
   return html`<div class="j-bud" ref=${dom}><canvas ref=${plotno} aria-hidden="true"></canvas>${tablica && uklad && html`<${Tablica} ...${tablica} uklad=${uklad} martwa=${!zywa}/>`}${children}</div>`;
 }

@@ -79,9 +79,9 @@ test("scena: jeden piksel atlasu to jeden piksel sceny, a rekwizyty z kodu są w
   // atlasy czyta jedno drawImage bez rozmiaru, a na ekran idzie tylko putImageData
   assert.deepStrictEqual(BUDYNEK.match(/drawImage\([^)]*\)/g), ["drawImage(im, 0, 0)"]);
   assert.ok(!/imageSmoothing|\.scale\(|createImageBitmap/.test(BUDYNEK));
-  const { rekw, postac } = budynek("rekw: BUD_REKWIZYTY, postac: BUD_POSTAC");
+  const { rekw, postac, zapal } = budynek("rekw: BUD_REKWIZYTY, postac: BUD_POSTAC, zapal: BUD_ZAPAL");
   for (const [, n] of BUDYNEK.matchAll(/\b(?:stoi|rekw)\("([a-z-]+)"\s*(\+)?/g)) assert.ok(Object.keys(rekw.pola).some((k) => k === n || k.startsWith(`${n}-`)), `brak rekwizytu ${n}`);
-  for (const k of ["glowa", "oczy", "luz", "wskazuje", "trzyma", "macha", "macha2", "radosc", "biodro"]) assert.ok(postac.klatki.includes(k), k);
+  for (const k of ["glowa", "oczy", "luz", "wskazuje", "trzyma", "macha", "macha2", "radosc", "biodro", ...zapal.pozy.map(([, poza]) => poza)]) assert.ok(postac.klatki.includes(k), k);
 });
 
 test("tablica w biurze: każdy napis, ikona i krzyżyk mieści się w polu i nie wchodzi na inny", () => {
