@@ -2,7 +2,11 @@
 
 use std::fmt;
 use std::path::Path;
+use std::slice;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
 
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::wczytaj_json;
@@ -27,6 +31,31 @@ pub(crate) struct Model {
     tokenizer: Tokenizer,
     typy_tokenow: bool,
     sesja: Mutex<Session>,
+    pytania: Pierwszenstwo,
+}
+
+/// Licznik pytań, na które ktoś czeka przed turą: wektory notatek ustępują im po każdym tekście.
+#[derive(Default)]
+struct Pierwszenstwo(AtomicUsize);
+
+impl Pierwszenstwo {
+    fn pytanie<T>(&self, licz: impl FnOnce() -> T) -> T {
+        struct Zwolnij<'a>(&'a AtomicUsize);
+        impl Drop for Zwolnij<'_> {
+            fn drop(&mut self) {
+                self.0.fetch_sub(1, Ordering::Release);
+            }
+        }
+        self.0.fetch_add(1, Ordering::Release);
+        let _zwolnij = Zwolnij(&self.0);
+        licz()
+    }
+
+    fn ustap(&self) {
+        while self.0.load(Ordering::Acquire) > 0 {
+            thread::sleep(Duration::from_millis(1));
+        }
+    }
 }
 
 impl fmt::Debug for Model {
@@ -82,6 +111,7 @@ impl Model {
             typy_tokenow: sesja.inputs().iter().any(|w| w.name() == "token_type_ids"),
             tokenizer,
             sesja: Mutex::new(sesja),
+            pytania: Pierwszenstwo::default(),
         };
         model.wymiar = model.osadz(&["query: test".to_owned()])?[0].len();
         Ok(model)
@@ -95,8 +125,23 @@ impl Model {
         self.wymiar
     }
 
+    /// Wektory pytania, na które czeka przypomnienie: wyprzedzają wektory notatek.
+    pub fn osadz_pytanie(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
+        self.pytania.pytanie(|| self.osadz(teksty))
+    }
+
+    /// Wektory notatek po jednym tekście, żeby pytanie czekało najwyżej na jeden.
+    pub fn osadz_notatki(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
+        let mut wektory = Vec::with_capacity(teksty.len());
+        for tekst in teksty {
+            self.pytania.ustap();
+            wektory.append(&mut self.osadz(slice::from_ref(tekst))?);
+        }
+        Ok(wektory)
+    }
+
     /// Średnia ukrytych stanów po tokenach z maską, znormalizowana do długości 1.
-    pub fn osadz(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
+    fn osadz(&self, teksty: &[String]) -> Result<Vec<Vec<f32>>, Blad> {
         if teksty.is_empty() {
             return Ok(Vec::new());
         }
@@ -153,7 +198,7 @@ impl Osadzacz for Model {
     }
 
     fn osadz(&self, teksty: &[String], _czas_s: Option<f64>) -> Result<Option<Vec<Vec<f32>>>, Blad> {
-        Model::osadz(self, teksty).map(Some)
+        self.osadz_notatki(teksty).map(Some)
     }
 }
 
@@ -165,5 +210,26 @@ mod testy {
     fn srednia_pomija_dopelnienie_i_ma_dlugosc_jeden() {
         let v = srednia(&[3.0, 0.0, 3.0, 8.0, 100.0, 100.0], &[1, 1, 0], 2);
         assert_eq!(v, [0.6, 0.8]);
+    }
+
+    #[test]
+    fn notatki_ustepuja_pytaniu_i_ruszaja_po_nim() {
+        let p = Pierwszenstwo::default();
+        let kolejnosc = Mutex::new(Vec::new());
+        thread::scope(|s| {
+            p.pytanie(|| {
+                s.spawn(|| {
+                    p.ustap();
+                    kolejnosc.lock().unwrap().push("notatki");
+                });
+                thread::sleep(Duration::from_millis(50));
+                kolejnosc.lock().unwrap().push("pytanie");
+            });
+        });
+        assert_eq!(*kolejnosc.lock().unwrap(), ["pytanie", "notatki"]);
+        // błąd albo panika w pytaniu nie zatrzymuje notatek
+        let panika = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| p.pytanie(|| panic!("model"))));
+        assert!(panika.is_err());
+        p.ustap();
     }
 }

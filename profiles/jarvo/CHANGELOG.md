@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Przed odpowiedzią agent dostaje do dziesięciu pasujących notatek zamiast pięciu (pierwsze pięć ze streszczeniem), a szukanie po znaczeniu działa także wtedy, gdy skarbiec właśnie przelicza notatki.
 - Po restarcie serwera w trakcie pracy Operator i Kernel kończą przerwane zlecenie i nie dostają drugi raz wiadomości, które już do nich doszły.
 - Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.
 - Wykonawca kroków na telefonie pyta najpierw szybkich dostawców z `konfig/telefon-wykonawcy.json`, a dostawca głównego modelu jest zapasem.

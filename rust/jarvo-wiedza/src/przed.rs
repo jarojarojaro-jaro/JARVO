@@ -50,9 +50,11 @@ pub const ODCISKI_PROMPTU: &str = "wiedza-orzeczenia-promptu.json";
 pub const ODCISKI_MAX_SESJI: usize = 400;
 pub const ODCISKI_MAX_S: f64 = 30.0 * 86400.0;
 pub const LIMIT_NOTATEK: usize = 5;
+/// Dalsze notatki przypomnienia: sama ścieżka, bo nazwa pliku jest tytułem.
+pub const LIMIT_DALSZYCH: usize = 5;
 pub const DZIENNIK_PRZYPOMNIEN: &str = "wiedza-przypomnienia.jsonl";
 pub const DZIENNIK_MAX_B: u64 = 5_000_000;
-pub const MAX_PRZYPOMNIENIA: usize = 1_500;
+pub const MAX_PRZYPOMNIENIA: usize = 1_900;
 pub const MAX_STRESZCZENIA: usize = 140;
 pub const ARSENAL: &str = "fleet/arsenal.md";
 pub const MAX_ARSENAL: usize = 1_600;
@@ -1125,7 +1127,7 @@ impl Profil {
                 &mut ix,
                 query,
                 Szukanie {
-                    limit: LIMIT_NOTATEK,
+                    limit: LIMIT_NOTATEK + LIMIT_DALSZYCH,
                     wektory,
                     zakres: &zakres,
                     ..Default::default()
@@ -1175,7 +1177,7 @@ impl Profil {
         }
         let dzis = dzis();
         let mut notatki_linie: Vec<String> = vec!["## Skarbiec wiedzy: może się przydać".to_owned()];
-        for t in &notatki {
+        for (i, t) in notatki.iter().enumerate() {
             let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
             if sciezka == "fleet/arsenal" {
                 continue;
@@ -1184,10 +1186,11 @@ impl Profil {
             let s = str_or_empty(t.get("streszczenie"));
             let ostatni = sciezka.rsplit('/').next().unwrap_or(sciezka);
             let mut linia = format!("- `{sciezka}`");
-            if rdzen(&tytul) != rdzen(ostatni) {
+            let dalsza = i >= LIMIT_NOTATEK;
+            if !dalsza && rdzen(&tytul) != rdzen(ostatni) {
                 linia.push_str(&format!(" · {tytul}"));
             }
-            if !py_strip(&s).is_empty() {
+            if !dalsza && !py_strip(&s).is_empty() {
                 let streszczenie = przytnij(&s, MAX_STRESZCZENIA);
                 linia.push_str(&format!(": {streszczenie}"));
             }

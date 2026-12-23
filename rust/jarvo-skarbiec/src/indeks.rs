@@ -32,6 +32,8 @@ use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
 
 static LOG_WPIS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[(\d{4}-\d{2}-\d{2})\] (\w+)").expect("LOG_WPIS_RE"));
+/// Wartość `meta.linki`, której nie ma żadna lista plików specjalnych.
+const LINKI_DO_PRZELICZENIA: &str = "?";
 const TABELA_FTS: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2')";
 const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
                 typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
@@ -218,13 +220,23 @@ impl Indeks {
     }
 
     pub fn odswiez(&mut self, pelny: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+        self.odswiez_wybrane(pelny, true, ostrzezenia)
+    }
+
+    /// Odświeżenie przed turą: szukanie nie czyta tabeli `linki`, więc po zmianie notatki nie czekamy na odczyt
+    /// całego skarbca; linki przelicza najbliższe `odswiez`.
+    pub fn odswiez_bez_linkow(&mut self, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
+        self.odswiez_wybrane(false, false, ostrzezenia)
+    }
+
+    fn odswiez_wybrane(&mut self, pelny: bool, linki: bool, ostrzezenia: &mut dyn FnMut(&str)) -> Result<Value, Blad> {
         self.otworz_baze()?;
         let db = self
             .db
             .take()
             .ok_or_else(|| Blad::komunikat(Rodzaj::Sqlite, "baza indeksu jest zamknięta"))?;
         let sk = self.sk.clone();
-        let wynik = self.odswiez_z(&db, pelny, ostrzezenia, |rel| sk.wczytaj(rel));
+        let wynik = self.odswiez_z(&db, pelny, linki, ostrzezenia, |rel| sk.wczytaj(rel));
         self.db = Some(db);
         wynik
     }
@@ -233,6 +245,7 @@ impl Indeks {
         &mut self,
         db: &Connection,
         pelny: bool,
+        linki: bool,
         ostrzezenia: &mut dyn FnMut(&str),
         mut wczytaj: F,
     ) -> Result<Value, Blad>
@@ -397,12 +410,16 @@ impl Indeks {
                 .optional()
                 .map_err(blad_sqlite)?
                 .flatten();
-            if pelny
-                || nowe > 0
-                || zmienione > 0
-                || !usuniete.is_empty()
-                || stan_linkow.as_deref() != Some(specjalne.as_str())
-            {
+            let zmiana = pelny || nowe > 0 || zmienione > 0 || !usuniete.is_empty();
+            if !linki {
+                if zmiana {
+                    db.execute(
+                        "INSERT OR REPLACE INTO meta (klucz, wartosc) VALUES ('linki', ?)",
+                        params![LINKI_DO_PRZELICZENIA],
+                    )
+                    .map_err(blad_sqlite)?;
+                }
+            } else if zmiana || stan_linkow.as_deref() != Some(specjalne.as_str()) {
                 let lista = pliki.clone();
                 let mut znikniete = Vec::new();
                 for rel in lista {

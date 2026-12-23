@@ -261,7 +261,7 @@ ale wszystkie instancje wskazują ten sam skarbiec. Wzorzec kodu: wbudowany loka
 | Hak Hermesa | Co robi `jarvo-wiedza` | Koszt |
 |---|---|---|
 | `system_prompt_block()` | stały blok (raz na sesję, od nowa przy kompresji; agent mówi o sobie „ja”, o właścicielu „JARO”): jak korzystać ze skarbca (`wiedza_szukaj`, `wiedza_czytaj`, `wiedza_zapisz`, `wiedza_orzeczenie`, księga błędów, bez sekretów), potem sekcja **„Właściciel i ja”** z `user/USER.md` (imię właściciela i zakaz przedstawiania się nim, nazwa agenta, czym jest Jarvo; agent bez marki dodatkowo: czym zajmuje się właściciel, jego firmy i marki oraz odesłanie do sekcji „Dane do formularzy i kont”, gdy plik ją ma), potem **obowiązujące orzeczenia**: agenta i `wszyscy` (po 20 ostatnich z każdego pliku), marek (agent bez marki: każdej marki z `orzeczenia/marki/`, po 10; agent marki: tylko swojej), bez uchylonych linii i samych uchyleń, bez „(źródło: …)”, najwyżej 400 znaków na linię; potem indeks Arsenału (`fleet/arsenal.md` „## Zasoby”: jedna linia na zasób „nazwa: co; kiedy”, bez adresów e-mail, cała sekcja ≤ 1 600 znaków, skracana na granicy słowa; pełny wpis `wiedza_czytaj`); na końcu dosłownie ostatni blok `<critical>…</critical>` z `SOUL.md` profilu (najważniejsze zasady na obu krawędziach promptu). Odciski orzeczeń z budowy lądują w `state/wiedza-orzeczenia-promptu.json` (sesja → linie w jej prompcie), bo brama bierze prompt sesji z bazy | ~2 900 tokenów u Jarva (20.11), raz na sesję |
-| `prefetch(query)` / `queue_prefetch` | przed turą: wyszukiwanie w FTS5 po tym, czego tura naprawdę dotyczy: wiadomość użytkownika; u pracownika kanbana (prompt to dosłownie `work kanban task <id>`, id też w `HERMES_KANBAN_TASK`) tytuł i treść karty z bazy kanbana (`HERMES_KANBAN_DB` albo `<dane>/kanban.db`, tylko odczyt; brak karty = bez notatek); w rutynie (cron) sam prompt zadania bez regułki harmonogramu Hermesa, notatnika, bloków danych i `## Run Context`. Długie zapytanie zostawia 12 słów najrzadszych w skarbcu (§7). Zwraca ≤ 5 notatek jako `ścieżka: streszczenie` (tytuł tylko, gdy różni się od ścieżki; bez hubów folderów, bez Arsenału i bez hubów agentów `agenci/*/_hub-*`, chyba że pytanie nazywa agenta), całe linie do 1 500 znaków. Orzeczeń tu nie ma (stoją w prompcie), poza dopisanymi albo uchylonymi po budowie promptu tej sesji („## Nowe orzeczenia”); sesja bez zapisanych odcisków (sprzed 20.11) dostaje wszystkie jak dawniej. Do 20.11 orzeczenia szły tu co turę: 25 linii, ok. 7 000 znaków na każdą wiadomość, a Hermes zostawia przypomnienie w historii rozmowy. Każde przypomnienie zapisuje jedną linią w `state/wiedza-przypomnienia.jsonl` (agent, sesja, pytanie, `szukano` i `zrodlo_zapytania`: `wiadomosc`, `kanban`, `kanban-brak`, `cron`, notatki, liczba orzeczeń, `ms` budowy), do wglądu w zakładce Wiedza → Dziennik → „Co dostali agenci” | ≤ ~400 tokenów, w tle (Hermes woła `queue_prefetch` po turze, `prefetch` konsumuje cache) |
+| `prefetch(query)` / `queue_prefetch` | przed turą: wyszukiwanie w FTS5 po tym, czego tura naprawdę dotyczy: wiadomość użytkownika; u pracownika kanbana (prompt to dosłownie `work kanban task <id>`, id też w `HERMES_KANBAN_TASK`) tytuł i treść karty z bazy kanbana (`HERMES_KANBAN_DB` albo `<dane>/kanban.db`, tylko odczyt; brak karty = bez notatek); w rutynie (cron) sam prompt zadania bez regułki harmonogramu Hermesa, notatnika, bloków danych i `## Run Context`. Długie zapytanie zostawia 12 słów najrzadszych w skarbcu (§7). Zwraca ≤ 5 notatek jako `ścieżka: streszczenie` i do 5 dalszych samą ścieżką (tytuł tylko, gdy różni się od ścieżki; bez hubów folderów, bez Arsenału i bez hubów agentów `agenci/*/_hub-*`, chyba że pytanie nazywa agenta), całe linie do 1 500 znaków. Orzeczeń tu nie ma (stoją w prompcie), poza dopisanymi albo uchylonymi po budowie promptu tej sesji („## Nowe orzeczenia”); sesja bez zapisanych odcisków (sprzed 20.11) dostaje wszystkie jak dawniej. Do 20.11 orzeczenia szły tu co turę: 25 linii, ok. 7 000 znaków na każdą wiadomość, a Hermes zostawia przypomnienie w historii rozmowy. Każde przypomnienie zapisuje jedną linią w `state/wiedza-przypomnienia.jsonl` (agent, sesja, pytanie, `szukano` i `zrodlo_zapytania`: `wiadomosc`, `kanban`, `kanban-brak`, `cron`, notatki, liczba orzeczeń, `ms` budowy), do wglądu w zakładce Wiedza → Dziennik → „Co dostali agenci” | ≤ ~400 tokenów, w tle (Hermes woła `queue_prefetch` po turze, `prefetch` konsumuje cache) |
 | `get_tool_schemas()` / `handle_tool_call()` | 4 narzędzia: `wiedza_szukaj(zapytanie, folder?, agent?, limit)`, `wiedza_czytaj(sciezka)` (cała notatka, pay-per-read), `wiedza_zapisz(typ, tytul, tresc, zrodlo, linki?)` (szkic do `skrzynka/`), `wiedza_orzeczenie(kogo, tresc)` (linia w `orzeczenia/`, tylko po słowach użytkownika) | ~250 tokenów schematów; wywołania na żądanie |
 | `on_session_end(messages)` | wyciąg z sesji głównym modelem (zadanie pomocnicze `auxiliary.jarvo_wiedza`, model poziomu `frontier`, jak Jarvo), gdy sesja ma kontekst `primary` i nowe wiadomości właściciela albo operatora warte wyciągu (komunikaty programów się nie liczą): ≥ 2 albo jedna od 300 znaków (jedno krótkie pytanie nie kosztuje wywołania): zasady właściciela z cytatem, decyzje, fakty, stan na koniec, pytania otwarte, pliki → `zrodla/rozmowy/<data>-<agent>-s<skrót sesji>-t<pierwsza tura>-<tytuł>.md` (surowy wyciąg) + szkic w `skrzynka/`; to samo po 10 min ciszy w sesji (wątek wtyczki, sprawdza co minutę), zawsze tylko dla tur jeszcze niewyciągniętych | 1 wywołanie głównego modelu na sesję, w długiej na każdą część zapisu do 24 000 znaków |
 | `on_pre_compress(messages)` | to samo dla części rozmowy, która zaraz zniknie w kompresji: nic nie ginie między „turą 40” a streszczeniem | 1 wywołanie głównego modelu na kompresję, na każdą część zapisu do 24 000 znaków |
@@ -551,12 +551,13 @@ prompt rutyny, szkic w kompilacji) zostawia 12 najrzadszych w skarbcu (liczba no
 rozwiązywane w pamięci (jedno przejście po dysku). Zmierzone przy 5 000 notatek: pełna przebudowa ~1,6 s, odświeżenie bez zmian
 ~0,3 s; lint przy 1 500 notatkach ~0,7 s. Przypomnienie przed turą pomija przegląd plików, gdy dowolny proces odświeżył
 indeks w ostatnich 20 s (każde odświeżenie zapisuje czas końca w tabeli `meta`, `Indeks.odswiez_przed_tura`), więc notatka
-zmieniona w tym czasie wraca w przypomnieniu najpóźniej po 20 s; reszta (`wiedza_szukaj`, kompilacja, panel, CLI) odświeża
+zmieniona w tym czasie wraca w przypomnieniu najpóźniej po 20 s. Po zmianie notatki przypomnienie odświeża treść bez
+przeliczania linków (szukanie ich nie czyta), linki liczy najbliższe pełne odświeżenie; reszta (`wiedza_szukaj`, kompilacja, panel, CLI) odświeża
 jak dotąd. Wynik rozszerzany o 1 krok po
 linkach z hubów (notatka o marce X pociąga orzeczenia marki X). Karpathy: przy ~100 źródłach i setkach stron wystarczy INDEX
 i wyszukiwarka tekstowa; second-brain-os: „no vector database until you need one”. Hermes szuka tak samo w sesjach (FTS5).
 
-Przed turą wyszukiwarka hybrydowa ponownie porządkuje znalezione notatki według pokrycia słów pytania w tytule,
+Przed turą wyszukiwarka hybrydowa, a bez usługi wektorów także słowna, ponownie porządkuje znalezione notatki według pokrycia słów pytania w tytule,
 streszczeniu i kluczach. Tytuł ma większą wagę, a wielokrotne użycie tego samego słowa nie daje dodatkowych punktów.
 Ta zmiana kolejności dotyczy przypomnień i ich oceny, nie wyszukiwania przy scalaniu notatek.
 
@@ -599,8 +600,17 @@ przypomnienie słowami; indeks z innego katalogu stanu niż usługa (mózg sesji
 (`najblizsze_wektory`). **Aliasy** z frontmattera `aliasy: [...]` (SCHEMA)
 dopisują do pytania tytuł notatki, także w odmianie; alias wpisany w więcej niż dwie notatki (słowo ogólne, np. imię
 właściciela) pytania nie rozszerza. **Długie pytanie** (> 25 słów: karta, prompt rutyny) idzie
-zdaniami (do 8), wynik notatki = najlepsze zdanie. Brak modelu, usługi albo odpowiedzi w 0,3 s = przypomnienie
+zdaniami (do 8), wynik notatki = najlepsze zdanie. Pytanie wyprzedza w usłudze wektory notatek (te idą po jednej), więc
+indeksowanie i kompilacja go nie wstrzymują. Brak modelu, usługi albo odpowiedzi w 0,7 s = przypomnienie
 słowami jak wcześniej, bez błędu w turze; dziennik przypomnień ma pole `silnik` (wektory | hybryda | slowa) i `ms`.
+**Pomiar 23.12.2026** (205 pytań: 91 starych, 52 potoczne z 14.12, 62 wiadomości właściciela z 13–23.12): trafienia w piątce 157,
+w dziesiątce 168, dlatego przypomnienie podaje pięć dalszych notatek samą ścieżką. Zmiany dobrane na 91 pytaniach nie
+utrzymały się na pozostałych: wektory `bekko-embedding-v1-a25m` 72 → 76, ale na potocznych 28 → 18 i na kontrolnych 56 → 52;
+małe rerankery (`multilingual-reranker-small`, `mmarco-mMiniLMv2`, `hs-rerank-1`) dają na 91 od 2 do 5 pytań więcej, na
+potocznych od 1 do 5 mniej i kosztują 1–6 s na tym procesorze; pytania z kluczy jako osobne wektory, granite-97m,
+porównanie token po tokenie, usuwanie słów potocznych, `ł` = `l` w indeksie i wagi z rzadkości słów też nie pomogły.
+Ranking uczony na 17 cechach (z wektorami obu modeli) daje w walidacji krzyżowej 152–158 trafień wobec 156 obecnego w tej samej próbie.
+
 **Wybór silnika pomiarem** (`jarvo skrypt wiedza ocena --silnik`, zestaw syntetyczny `tests/data/wiedza-ocena.json`, 33 pytania,
 2026-11-08): wektory hit@5 32/33, MRR 0,83; hybryda RRF (k=60) z BM25 28/33, 0,77; słowa 25/33, 0,66; mediana ok.
 10 ms na pytanie. Pomiar operatora (7–8.11): wektory 29/30, słowa 23/30. **Od 10.12.2026 domyślnie hybryda**: na żywym
@@ -614,7 +624,7 @@ i liczbę wektorów. `qmd` odpada (3 modele GGUF ~2 GB), zewnętrzni dostawcy z 
 | Mechanizm | Model | Ile |
 |---|---|---|
 | blok stały + schematy narzędzi | (kontekst) | ~370 tokenów / zapytanie |
-| przypomnienia przed turą | (kontekst) | ≤ 400 tokenów / tura, tylko gdy coś pasuje; pomijane dla powitań i komend |
+| przypomnienia przed turą | (kontekst) | ≤ 550 tokenów / tura, tylko gdy coś pasuje; pomijane dla powitań i komend |
 | `wiedza_czytaj` | (kontekst) | ~200–400 tokenów / notatka, na żądanie |
 | wyciąg z sesji / przed kompresją | `frontier` | 1 wywołanie ≈ 3–8 tys. tokenów wejścia / sesja (długa: 1 na każdą część zapisu do 24 000 znaków) |
 | kompilacja | `frontier` | ≈ 2–4 tys. tokenów / szkic (wyszukanie + notatka) |

@@ -223,6 +223,21 @@ def test_blok_promptu_i_przypomnienie(srodowisko):
     assert p.prefetch("o niczym konkretnym xyzzy") == ""                           # bez trafień: nic przed turą
 
 
+def test_przypomnienie_piec_ze_streszczeniem_i_piec_samych_sciezek(srodowisko):
+    root, home, sk, p = srodowisko
+    for i in range(12):
+        sk.zapisz_plik(f"pojecia/kurier paczka {i}", w.sklej(
+            {"typ": "fakt", "tagi": ["kurier"], "utworzono": "2026-09-30", "zmieniono": "2026-09-30", "status": "aktualna", "zrodlo": "karta t_1"},
+            f"# Kurier paczka {i}\n\n**{'Kurier odbiera paczkę z magazynu. ' * 8}**\n"))
+    _odswiez(sk)
+    r = p.prefetch("kiedy kurier odbiera paczkę?")
+    linie = [x for x in r.splitlines() if x.startswith("- `")]
+    assert len(linie) == 10 and len(r) <= pl.MAX_PRZYPOMNIENIA
+    assert all("`: " in x for x in linie[:5]) and all(x.endswith("`") for x in linie[5:])
+    wpis = json.loads((root / "jarvo" / "state" / "wiedza-przypomnienia.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert len(wpis["notatki"]) == 10
+
+
 def test_orzeczenie_dopisane_w_sesji_przed_tura_i_w_nowej_instancji(srodowisko):
     """Prompt jest zamrożony na sesję: orzeczenie dopisane po jego budowie idzie przed turą (tylko ono), także gdy
     brama tworzy agenta od nowa na turę i bierze prompt z bazy (odciski w state/), a po kompresji (nowa sesja,

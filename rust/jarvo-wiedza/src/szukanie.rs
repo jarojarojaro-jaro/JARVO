@@ -952,7 +952,8 @@ fn odswiez_ix(ix: &mut Indeks) -> Result<Value, Blad> {
     ix.odswiez(false, &mut ostrzezenia)
 }
 
-/// `Indeks.odswiez_przed_tura()`: pomija przegląd plików, gdy dowolny proces odświeżył indeks niedawno.
+/// `Indeks.odswiez_przed_tura()`: pomija przegląd plików, gdy dowolny proces odświeżył indeks niedawno;
+/// po zmianie notatek nie przelicza linków (szukanie ich nie czyta).
 pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
     if !ix.przebuduj() {
         let delta = czas_epoch() - odswiezono(ix);
@@ -960,7 +961,8 @@ pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
             return Ok(None);
         }
     }
-    Ok(Some(odswiez_ix(ix)?))
+    let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
+    Ok(Some(ix.odswiez_bez_linkow(&mut ostrzezenia)?))
 }
 
 fn rdzenie(tekst: &str) -> HashSet<String> {
@@ -970,7 +972,8 @@ fn rdzenie(tekst: &str) -> HashSet<String> {
         .collect()
 }
 
-/// `_ustaw_przypomnienia(ix, q, wyniki)`: dopasowanie do krótkiego kontekstu rozstrzyga między kandydatami hybrydy.
+/// `_ustaw_przypomnienia(ix, q, wyniki)`: dopasowanie do krótkiego kontekstu rozstrzyga między kandydatami hybrydy
+/// i słów (gdy usługa wektorów nie odpowie).
 pub fn ustaw_przypomnienia(ix: &Indeks, q: &str, wyniki: &mut [Value]) -> Result<(), Blad> {
     if wyniki.len() < 2 || ix.przebuduj() {
         return Ok(());
@@ -1142,7 +1145,7 @@ pub fn notatki_przypomnienia(
         silnik: opcje.silnik,
     };
     let mut wyniki = szukaj(ix, q, wewnetrzne)?;
-    if ix.silnik == "hybryda" {
+    if ix.silnik != "wektory" {
         ustaw_przypomnienia(ix, q, &mut wyniki)?;
     }
     let mut out = Vec::new();

@@ -18,7 +18,8 @@ use jarvo_fundament::system;
 use crate::skarbiec::{MAX_ZNAKOW_WEKTORA, pid_zyje};
 
 const WEKTORY_STAN: &str = "wektory.json";
-const WEKTORY_CZAS_S: f64 = 0.3;
+/// Tyle przypomnienie czeka na usługę wektorów, zanim poszuka samymi słowami.
+pub const WEKTORY_CZAS_S: f64 = 0.7;
 const MAX_ODPOWIEDZI: usize = 32 << 20;
 
 /// Wspólny styk osadzacza wektorów: `KlientWektorow` i klient z `hermes` w `jarvo-wiedza`.

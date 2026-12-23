@@ -105,7 +105,7 @@ where
 {
     let db = ix.db.take().expect("baza indeksu jest zamknięta");
     let mut ostrzezenia = |_: &str| {};
-    let wynik = ix.odswiez_z(&db, pelny, &mut ostrzezenia, wczytaj);
+    let wynik = ix.odswiez_z(&db, pelny, true, &mut ostrzezenia, wczytaj);
     ix.db = Some(db);
     wynik
 }
@@ -284,6 +284,44 @@ fn test_notatka_znika_w_drugim_przebiegu_indeksu_zostaje_spojny() {
         assert_eq!(link, Some(0));
     }
     ix.zamknij();
+}
+
+#[test]
+fn test_odswiezenie_przed_tura_ma_nowa_tresc_a_linki_liczy_nastepne() {
+    let (_katalog, sk) = skarbiec_testowy();
+    notatka(&sk, "pojecia/cel", "Cel", "Cel linku.", "fakt", &[]);
+    notatka(&sk, "pojecia/skad", "Skąd", "Bez linku.", "fakt", &[]);
+    let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
+    odswiez(&mut ix, false);
+    notatka(
+        &sk,
+        "pojecia/skad",
+        "Skąd",
+        "Prowadzi do [[pojecia/cel]] dzisiaj.",
+        "fakt",
+        &[],
+    );
+    let wynik = ix
+        .odswiez_bez_linkow(&mut |_: &str| {})
+        .expect("odświeżenie przed turą");
+    assert_eq!(wynik["zmienione"], json!(1));
+    let trafienia: i64 = ix
+        .baza()
+        .expect("baza")
+        .query_row("SELECT count(*) FROM fts WHERE fts MATCH 'dzisiaj'", [], |r| r.get(0))
+        .expect("fts");
+    assert_eq!(trafienia, 1);
+    let do_celu = |ix: &Indeks| {
+        ix.linki()
+            .expect("linki")
+            .iter()
+            .filter(|l| l.do_ == "pojecia/cel")
+            .count()
+    };
+    assert_eq!(do_celu(&ix), 0);
+    // żaden plik się już nie zmienił, a linki i tak się przeliczają
+    assert_eq!(odswiez(&mut ix, false)["zmienione"], json!(0));
+    assert_eq!(do_celu(&ix), 1);
 }
 
 #[test]

@@ -116,7 +116,7 @@ fn sprawdz(o: Opcje) -> Result<(), Blad> {
     let zaladowanie = od.elapsed().as_secs_f64();
     let teksty: Vec<String> = o.teksty.iter().map(|t| format!("query: {t}")).collect();
     let od = Instant::now();
-    let wektory = model.osadz(&teksty)?;
+    let wektory = model.osadz_pytanie(&teksty)?;
     println!(
         "{}",
         json!({"model": model.id(), "wymiar": model.wymiar(), "zaladowanie_s": zaladowanie,
