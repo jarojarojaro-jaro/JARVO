@@ -1346,7 +1346,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app :is(.j-poz-wybory, .j-poz-tak-nie) button:focus-visible { outline: 3px solid #D4213D !important; outline-offset: 5px; }
 
 /* opowieść: duża kartka i początki zdań */
-.j-poz[data-krok="historia"] .j-poz-tresc { justify-content: flex-start; gap: 14px; padding-block: 84px 62px; }
+.j-poz[data-krok="historia"] .j-poz-tresc { justify-content: flex-start; gap: 14px; padding-block: 84px 92px; }
 .j-poz-kartka { align-self: stretch; flex: 1 1 150px; display: flex; min-height: 150px; margin: 4px; padding-top: 14px; border-top: 8px solid #D4213D; background: #FFFDF4; box-shadow: 0 0 0 4px #0E121A; }
 .j-poz-kartka:focus-within { outline: 3px solid #D4213D; outline-offset: 6px; }
 /* odstęp pod czerwonym paskiem trzyma kartka, nie pole, więc przewijany tekst nie wchodzi pod pasek */
@@ -1358,42 +1358,36 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-zdania p { width: 100%; font-size: 16px; color: var(--j-tekst-2); }
 .j-poz-zdania button { min-height: 44px; font-size: 17px; font-weight: 600; color: #98162C; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: #C2BDAC; }
 .jarvo-app .j-poz-zdania button:hover { text-decoration-color: currentColor; }
-/* kartki na ścianie nad Jarvem: przypięte czerwoną pinezką, zdejmowane kliknięciem */
-.j-poz-sciana { position: absolute; z-index: 2; left: calc(var(--os) - var(--p) * 100); right: 28px; top: calc(var(--p) * 48); bottom: calc(var(--grunt) + var(--p) * 102); display: flex; flex-wrap: wrap; align-content: flex-end; gap: 20px 18px;
-  margin: 0; padding: 8px 6px 14px 6px; list-style: none; overflow: hidden auto; }
-.j-poz-sciana li { max-width: 100%; animation: j-poz-przypnij .32s steps(5) both; }
-.j-poz-sciana li:nth-child(3n + 2) { translate: 0 6px; }
-.j-poz-sciana :is(button, li > div) { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 12px; max-width: 100%; min-height: 58px; padding: 12px 12px 8px 16px; background: #FFFDF4; color: #0E121A;
-  box-shadow: 0 0 0 3px #0E121A, 5px 5px 0 3px #C2BDAC; }
-.j-poz-sciana :is(button, li > div)::before { content: ""; position: absolute; left: 50%; top: -8px; width: 11px; height: 11px; margin-left: -6px; background: #D4213D; box-shadow: 0 0 0 3px #0E121A, inset 3px 3px 0 #FF7E6B; }
-.j-poz-sciana small { font: 500 12.5px/16px var(--j-font-mono); color: #525C72; }
-.j-poz-sciana b { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; line-height: 1.35; font-weight: 700; }
-.j-poz-sciana .j-i { grid-area: 1 / 2 / 3 / 3; color: #747D90; stroke-width: 3; }
-.jarvo-app .j-poz-sciana button:hover .j-i { color: #D4213D; }
-.j-poz-sciana [data-kartka="firma"] { background: #D4213D; color: #FFFDF4; }
-.j-poz-sciana [data-kartka="firma"] small { color: #FFFDF4; }
-.j-poz-sciana [data-kartka="cel"] { background: #B8FF3D; }
-.j-poz-sciana [data-kartka="cel"] small { color: #232B3B; }
-.j-poz-sciana [data-kartka="miejsce"] { background: #E2FF9E; }
-.j-poz-sciana [data-kartka="narzedzie"] { background: #DEDBCD; }
-@keyframes j-poz-przypnij { from { opacity: 0; transform: translateY(-18px); } 60% { opacity: 1; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.jarvo-app .j-poz-sciana .j-poz-stos { display: grid; grid-template-columns: auto; place-items: center; min-width: 48px; padding: 8px 12px; box-shadow: 0 0 0 3px #0E121A, 4px 4px 0 #FFFDF4, 4px 4px 0 3px #0E121A, 8px 8px 0 #FFFDF4, 8px 8px 0 3px #0E121A; }
-.j-poz-sciana .j-poz-stos .j-i { grid-area: auto; transform: rotate(180deg); }
-/* bardzo niska ściana: stosik i jedna kartka obok siebie, kartka skraca tekst */
-.j-poz-sciana.is-rzad { flex-wrap: nowrap; }
-.j-poz-sciana.is-rzad li:first-child { flex: none; }
-.j-poz-sciana.is-rzad li + li { min-width: 0; }
-.j-poz-sciana.is-rzad small { display: none; }
+/* tablica w biurze: ramę, kreski i rysunki maluje scena, a słowa to prawdziwy tekst krojem markera; 14 pikseli rysunku na firet */
+.j-tab { --tab-c4: #D4213D; --tab-n4: #3F5FB8; --tab-l1: #4A6E12; position: absolute; z-index: 2; font: 500 calc(var(--px) * 14)/calc(var(--px) * 15) "Jarvo Marker", var(--j-font-mono); color: #0E121A; -webkit-font-smoothing: none; }
+.j-tab ul { list-style: none; margin: 0; padding: 0; }
+.j-tab > ul > li { position: absolute; animation: j-tab-pisz .55s steps(14) .12s both; }
+.j-tab-imie b { display: block; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.j-tab :is(small, b) { font: inherit; }
+.j-tab small { display: block; padding-left: calc(var(--px) * 20); white-space: nowrap; color: var(--kolor); }
+.j-tab div > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--wiersze, 2); overflow: hidden; overflow-wrap: anywhere; }
+.jarvo-app .j-tab button { position: relative; display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; font: inherit; color: inherit; text-align: left; }
+.jarvo-app .j-tab button::after { content: ""; position: absolute; inset: -5px -8px; }
+.j-tab button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-tab button .j-i { flex: none; color: #747D90; stroke-width: 3; }
+.jarvo-app .j-tab button:hover b { text-decoration: line-through; text-decoration-color: #D4213D; text-decoration-thickness: calc(var(--px) * 1.5); }
+.jarvo-app .j-tab button:hover .j-i { color: #D4213D; }
+.jarvo-app .j-tab .j-tab-stos > button { padding: 0 8px; font: 800 15px/22px var(--j-font-ui); background: #0E121A; color: #B8FF3D; }
+.j-tab .j-tab-stos { z-index: 2; }
+.j-tab > ul > .j-tab-lista { inset: calc(var(--px) * 26) calc(var(--px) * 4) calc(var(--px) * 4); padding: 8px 10px; background: #FFFDF4; box-shadow: 0 0 0 3px #0E121A; overflow: hidden auto; }
+.j-tab-lista ul { display: flex; flex-wrap: wrap; gap: 12px 22px; }
+.j-tab-lista li { max-width: 100%; }
+.j-tab-obrys { position: absolute; left: 50%; bottom: calc(var(--px) * 1); margin: 0; padding: 0 calc(var(--px) * 5); transform: translateX(-50%); background: #FFFDF4; color: #D4213D; white-space: nowrap; animation: j-tab-pisz .5s steps(12) .75s both; }
+@keyframes j-tab-pisz { from { clip-path: inset(-6px 100% -6px -8px); } to { clip-path: inset(-6px -80px -6px -8px); } }
+/* wejście do biura: pytanie i zapiski pokazują się pod koniec ruchu, ale pole działa od razu; klawisz albo dotknięcie przeskakuje */
+.j-poz[data-wchodzi] .j-poz-tresc { animation-delay: 1.55s !important; }
+.j-poz[data-wchodzi] .j-tab > ul > li { animation-delay: 1.85s; }
+.j-poz[data-wchodzi] .j-poz-mowa { animation-delay: 2s; }
 /* dymek Jarva jak na jarvo.pl */
-.j-poz-mowa { position: absolute; z-index: 3; left: calc(var(--os) - var(--p) * 96); bottom: calc(var(--grunt) + var(--p) * 102); max-width: 300px; padding: 11px 15px 12px; background: #FFFDF4; color: #0E121A; font: 500 15px/1.45 var(--j-font-mono);
+.j-poz-mowa { position: absolute; z-index: 3; left: var(--dym-x); bottom: var(--dym-d); box-sizing: border-box; min-width: calc(var(--dym-ogon) + 34px); max-width: max(var(--dym-w), var(--dym-ogon) + 34px); padding: 11px 15px 12px; background: #FFFDF4; color: #0E121A; font: 500 15px/1.45 var(--j-font-mono);
   box-shadow: 0 0 0 3px var(--m0); animation: j-poz-wejdz .2s steps(3) .15s both; }
-.j-poz-mowa::after { content: ""; position: absolute; left: calc(var(--p) * 40); top: 100%; width: 18px; height: 18px; background: #FFFDF4; clip-path: polygon(0 0, 100% 0, 66% 0, 66% 33%, 33% 33%, 33% 66%, 0 66%); }
-.j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa { left: calc(var(--os) - var(--p) * 8); bottom: calc(var(--grunt) + var(--p) * 62); max-width: min(320px, 100% - var(--os)); }
-.j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa::after { left: calc(var(--p) * 2); }
-
-/* przy imieniu szyld nad drzwiami musi zostać widoczny: dymek kończy się przed nim */
-.j-poz[data-krok="imie"] .j-poz-mowa { left: calc(var(--os) - var(--p) * 130); max-width: min(300px, calc(var(--p) * 102)); }
-.j-poz[data-krok="imie"] .j-poz-mowa::after { left: calc(var(--p) * 58); }
+.j-poz-mowa::before { content: ""; position: absolute; left: calc(var(--dym-ogon) - 3px); top: 100%; width: 24px; height: 21px; background: var(--m0); clip-path: polygon(0 0, 100% 0, 100% 9px, 75% 9px, 75% 15px, 50% 15px, 50% 21px, 0 21px); }
+.j-poz-mowa::after { content: ""; position: absolute; left: var(--dym-ogon); top: 100%; width: 18px; height: 18px; background: #FFFDF4; clip-path: polygon(0 0, 100% 0, 100% 6px, 66% 6px, 66% 12px, 33% 12px, 33% 18px, 0 18px); }
 
 /* pokaz „co umiemy”: teksty czterech pokojów leżą na sobie, więc nic nie skacze przy zmianie; na szerokim ekranie sam pokój
    też jest przyciskiem (--sale i --grunt wpisuje Budynek, pokój ma 100 × 84 piksele rysunku i 3 piksele ściany) */
@@ -1408,7 +1402,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-pokaz-kropki button.is-teraz::before { background: #B8FF3D; box-shadow: 0 0 0 3px var(--m0), 0 0 0 5px #B8FF3D; }
 .jarvo-app .j-pokaz-kropki button:hover { color: var(--j-tekst); }
 .j-poz[data-krok="pokaz"] .j-poz-tresc { width: min(47%, var(--tresc, 47%)); }
-.j-pokaz-sale button { position: absolute; left: calc(var(--sale) + var(--p) * 103 * var(--k)); bottom: calc(var(--grunt) + var(--p) * (1 + 87 * var(--r))); width: calc(var(--p) * 100); height: calc(var(--p) * 84); }
+.j-poz[data-jedna-sala] .j-pokaz-sale { display: none; }
+.j-pokaz-sale button { position: absolute; left: calc(var(--sale) + var(--sala-kx) * var(--k)); bottom: calc(var(--grunt) + 2px + var(--sala-ky) * var(--r)); width: var(--sala-w); height: var(--sala-h); }
 
 /* karta mózgu (także w Ustawieniach › Model): pytanie i odpowiedzi, szczegóły pod wybraną */
 .j-mozg-karta { align-self: stretch; }
@@ -1521,15 +1516,11 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { position: sticky; z-index: 3; bottom: 0; align-self: stretch; margin-inline: calc(var(--bok) * -1); padding: 10px var(--bok) max(10px, env(safe-area-inset-bottom)); background: #F2F1E8; box-shadow: 0 -3px 0 #C2BDAC; }
   .j-napis { --n: 4px; }
   .j-poz-mowa { display: none; }
-  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa:not(.ma-kartki) { display: block; left: calc(var(--os) - var(--p) * 10); right: 14px; bottom: calc(var(--grunt) + var(--p) * 44); max-width: 340px; }
-  .j-poz-sciana { left: calc(var(--os) - var(--p) * 13); right: 6px; top: calc(var(--p) * 17); bottom: calc(var(--grunt) + 4px); gap: 14px; align-content: flex-start; padding: 12px 8px 8px 6px; }
-  .j-poz-sciana.is-rozwinieta { left: 8px; background: #F2F1E8; }
   .j-poz-kartka { flex-basis: 200px; min-height: 200px; }
   .j-poz.is-niski:not(.is-final, [data-krok="witaj"]) > .j-bud { height: 118px; }
   .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) > .j-poz-tresc { padding-top: 12px; gap: 10px; }
   .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) :is(.j-poz-o, .j-poz-zdania, .j-poz-drobne) { display: none; }
   .j-poz.is-niski .j-poz-kartka { min-height: 120px; flex-basis: 120px; }
-  .j-poz.is-niski .j-poz-sciana { top: 4px; }
   .j-poz.is-niski .j-poz-akcje { flex-wrap: nowrap; gap: 18px; }
   .j-poz.is-niski .j-poz-akcje:has(> .j-poz-blad) { flex-wrap: wrap; }
   .j-poz.is-niski .j-poz-akcje > .j-btn-glowny { min-height: 48px; padding: 0 20px; font-size: 18px; }
@@ -1576,16 +1567,13 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz .j-poz-opcja > div { padding: 0 18px 18px; }
   .j-poz-opcja > div { padding-inline: 16px; }
   .j-mozg-kroki-inst { grid-template-columns: minmax(0, 1fr); }
-  .j-poz-sciana :is(button, li > div) { min-height: 44px; padding: 8px 8px 6px 11px; gap: 0 8px; }
-  .j-poz-sciana :is([data-kartka="miejsce"], [data-kartka="narzedzie"]) small { display: none; }
-  .j-poz-sciana b { font-size: 15px; }
   .j-poz-mowa { font-size: 13.5px; }
 }
 @container app (max-width: 420px) { .j-poz-gora .j-poz-pomin { width: min-content; font-size: 14px; line-height: 1.15; text-align: right; } }
 @container app (max-width: 385px) { .j-napis { --n: 2.5px; } .j-poz-kroki { gap: 3px; } .j-poz-kroki li { width: 8px; height: 8px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
 @container app (max-width: 345px) { .j-poz-gora .j-poz-kroki { display: none; } .jarvo-app .j-poz .j-btn-glowny { padding: 0 18px; font-size: 18px; } }
 @media (prefers-reduced-motion: reduce) {
-  .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-poz-sciana li, .j-mozg-tresc { animation: none !important; }
+  .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-tab > ul > li, .j-tab-obrys, .j-mozg-tresc { animation: none !important; }
 }
 /* @@pakiet rdzen */
 .j-czeka, .j-podp { min-width: 0; }

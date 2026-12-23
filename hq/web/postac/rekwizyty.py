@@ -1,7 +1,8 @@
 """Rekwizyty sceny 16-bit: PNG z katalogu rekwizyty/ (1:1, przezroczystość 0 albo 255) → atlas w hq/web/src/37-budynek-rekwizyty.js.
 
 Nowy rekwizyt: plik PNG w siatce postaci (1 piksel = 1 piksel Jarva), nazwa pliku = nazwa w kodzie (`B.rekw("nazwa", x, dół)`).
-Uruchomienie: python3 hq/web/postac/rekwizyty.py (Pillow). Zmienia w pliku tylko wiersz `const BUD_REKWIZYTY`.
+Uruchomienie: python3 hq/web/postac/rekwizyty.py (Pillow). Zmienia w pliku tylko wiersze `const BUD_REKWIZYTY` i
+`const BUD_KROJ` (krój markera z katalogu kroj/).
 """
 import base64
 import io
@@ -36,5 +37,7 @@ if __name__ == "__main__":
     tekst, ile = re.subn(r"^const BUD_REKWIZYTY = .*;$", lambda _: wiersz, CEL.read_text(), flags=re.M)
     if ile != 1:
         raise SystemExit("brak wiersza const BUD_REKWIZYTY")
+    kroj = base64.b64encode((K / "kroj/pixelify-sans-500.woff2").read_bytes()).decode()
+    tekst = re.sub(r"^const BUD_KROJ = .*;$", lambda _: f'const BUD_KROJ = "data:font/woff2;base64,{kroj}";', tekst, flags=re.M)
     CEL.write_text(tekst)
     print(len(rys), "rekwizytów", atlas.size, len(buf.getvalue()), "bajtów")

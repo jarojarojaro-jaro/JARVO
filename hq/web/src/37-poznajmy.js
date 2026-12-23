@@ -52,13 +52,13 @@ Object.assign(SLOWNIK.pl, {
   "poz.h_firma_nazwa": "Jak nazywa się *Twoja firma?*", "poz.h_cel": "Co jest teraz *najważniejsze?*",
   "poz.zajecie_o": "Praca, nauka, dom, pasja. Napisz po swojemu albo wybierz.", "poz.zajecie": "Czym się zajmujesz", "poz.zajecie_przyklad": "np. piekę chleb na zakwasie",
   "poz.zaj.firma": "Prowadzę firmę", "poz.zaj.etat": "Pracuję na etacie", "poz.zaj.nauka": "Uczę się", "poz.zaj.tworze": "Tworzę", "poz.zaj.emerytura": "Jestem na emeryturze",
-  "poz.firma_o": "Jeśli nie, to też dobrze. Zespół pracuje tak samo dla firmy, szkoły i pasji.", "poz.firma_nazwa_o": "Powieszę ją na ścianie i będę pamiętać, dla kogo pracujemy.",
+  "poz.firma_o": "Jeśli nie, to też dobrze. Zespół pracuje tak samo dla firmy, szkoły i pasji.", "poz.firma_nazwa_o": "Zapiszę ją na tablicy i będę pamiętać, dla kogo pracujemy.",
   "poz.firma_tak": "Tak, mam", "poz.firma_tak_o": "Mam firmę albo markę", "poz.firma_nie": "Nie mam", "poz.firma_nie_o": "Działam dla siebie", "poz.firma_nazwa": "Nazwa firmy", "poz.firma_przyklad": "np. Pizzeria Kometa",
   "poz.firma_linki": "Strona, Instagram albo link do Map Google, jeśli są", "poz.firma_linki_przyklad": "np. kometapizza.pl @kometa.pizza",
   "poz.cel_o": "Wybierz jedno, od tego zaczniemy. O reszcie opowiesz za chwilę.", "poz.cel_inny": "Coś innego", "poz.cel_inny_przyklad": "Coś innego? Napisz",
   "poz.cel.klienci": "Więcej klientów", "poz.cel.czas": "Mniej papierów i wiadomości", "poz.cel.rolki": "Rolki i filmy", "poz.cel.strona": "Nowa strona", "poz.cel.reklamy": "Reklamy w sieci",
   "poz.cel.nauka": "Nauczyć się czegoś", "poz.cel.projekt": "Skończyć projekt", "poz.cel.wolne": "Mieć więcej czasu", "poz.cel.pokazac": "Pokazać światu, co robię", "poz.cel.porzadek": "Porządek w sprawach",
-  "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "najważniejsze", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie kartki: {n}", "poz.mniej_kartek": "Zwiń kartki",
+  "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "najważniejsze", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie zapiski: {n}", "poz.mniej_kartek": "Zwiń zapiski",
   "poz.h_historia": "Opowiesz mi *więcej?*",
   "poz.h_pokaz_strona": "Twoja *strona*", "poz.h_pokaz_film": "Złożymy Ci *film*", "poz.h_pokaz_research": "Sprawdzimy *źródła*", "poz.h_pokaz_komputer": "Kliknę *za Ciebie*",
   "poz.pokaz": "Co umiemy", "poz.pokaz_strona": "Strona", "poz.pokaz_film": "Film", "poz.pokaz_research": "Źródła", "poz.pokaz_komputer": "Komputer",
@@ -77,11 +77,11 @@ Object.assign(SLOWNIK.pl, {
   "poz.szkic": "Szkic zapisuje się sam. Opowieść zostanie na tym komputerze, a przeczyta ją mózg, który za chwilę wybierzesz.",
   "poz.limit": "Zostało {n} znaków.", "poz.uciete": "Mieści się {maks} znaków, a tekst był dłuższy. Koniec się nie zmieścił (brakuje znaków: {n}).",
   "poz.wpis_prefiks": "Strona i profile:", "poz.notka.wpis": "z Twojego wpisu", "poz.dymek_wpis": "Mam to słowo w słowo.", "poz.dokoncz": "Dokończ odpowiedzi", "poz.zapisuje": "Zapisuję…", "poz.wroc": "Wróć",
-  "poz.popraw": "Popraw opowieść", "poz.sciana": "Rozpoznane w Twojej opowieści", "poz.zdejmij": "Zdejmij ze ściany: {co}",
+  "poz.popraw": "Popraw opowieść", "poz.sciana": "Plan na tablicy", "poz.zdejmij": "Zetrzyj z tablicy: {co}", "poz.obrys": "Od czego zaczniemy",
   "poz.notka.miejsce": "miejsce", "poz.notka.narzedzie": "narzędzie", "poz.notka.profil": "profil",
-  "poz.dymek_start": "Rozpoznane linki, miasta i narzędzia też przypnę na ścianie.", "poz.dymek_wroc": "Twój szkic czeka. Pisz dalej.",
+  "poz.dymek_start": "Rozpoznane linki, miasta i narzędzia też zapiszę na tablicy.", "poz.dymek_wroc": "Twój szkic czeka. Pisz dalej.",
   "poz.dymek_pisze": "Czytam tylko nazwy i linki. Całość przeczytam, gdy dostanę mózg.",
-  "poz.dymek_duzo": "Dużo dobrego. Przeczytam każde słowo, gdy dostanę mózg.", "poz.dymek_link": "Link już wisi na ścianie.", "poz.dymek_miejsce": "Miasto też mam na ścianie.", "poz.dymek_narzedzie": "To narzędzie znam z nazwy. Przypinam.",
+  "poz.dymek_duzo": "Dużo dobrego. Przeczytam każde słowo, gdy dostanę mózg.", "poz.dymek_link": "Link jest na tablicy.", "poz.dymek_miejsce": "Miasto też mam na tablicy.", "poz.dymek_narzedzie": "To narzędzie znam z nazwy. Zapisuję.",
   "poz.mozg_o": "Mózg to model AI. Dzięki niemu czytam, piszę i myślę, a bez niego cały zespół śpi. Co masz pod ręką?",
   "poz.kupon_chatgpt": "Mam konto ChatGPT", "poz.kupon_chatgpt_o": "Logujesz się na stronie OpenAI i gotowe. Korzystam z abonamentu, który już masz.",
   "poz.kupon_chatgpt_z": "Najprościej", "poz.kupon_lokalny": "Nie mam nic, chcę za darmo",
@@ -142,13 +142,13 @@ Object.assign(SLOWNIK.en, {
   "poz.h_firma_nazwa": "What's your *business called?*", "poz.h_cel": "What matters *most now?*",
   "poz.zajecie_o": "Work, school, home, a passion. Say it your way or pick one.", "poz.zajecie": "What you do", "poz.zajecie_przyklad": "e.g. I bake sourdough bread",
   "poz.zaj.firma": "I run a business", "poz.zaj.etat": "I have a job", "poz.zaj.nauka": "I'm studying", "poz.zaj.tworze": "I make things", "poz.zaj.emerytura": "I'm retired",
-  "poz.firma_o": "If not, that's fine too. The team works just as well for a business, school or a passion.", "poz.firma_nazwa_o": "I'll put it on the wall and remember who we work for.",
+  "poz.firma_o": "If not, that's fine too. The team works just as well for a business, school or a passion.", "poz.firma_nazwa_o": "I'll write it on the board and remember who we work for.",
   "poz.firma_tak": "Yes, I do", "poz.firma_tak_o": "A business or a brand", "poz.firma_nie": "No, I don't", "poz.firma_nie_o": "It's just me", "poz.firma_nazwa": "Business name", "poz.firma_przyklad": "e.g. Comet Pizza",
   "poz.firma_linki": "Website, Instagram or a Google Maps link, if you have them", "poz.firma_linki_przyklad": "e.g. cometpizza.com @comet.pizza",
   "poz.cel_o": "Pick one and we'll start there. You can tell me the rest in a moment.", "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "Something else? Type it",
   "poz.cel.klienci": "More customers", "poz.cel.czas": "Less paperwork and messages", "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads",
   "poz.cel.nauka": "Learning something", "poz.cel.projekt": "Finishing a project", "poz.cel.wolne": "Having more time", "poz.cel.pokazac": "Showing my work to the world", "poz.cel.porzadek": "Getting organised",
-  "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "matters most", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all cards: {n}", "poz.mniej_kartek": "Collapse the cards",
+  "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "matters most", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all notes: {n}", "poz.mniej_kartek": "Collapse the notes",
   "poz.h_pokaz_strona": "Your own *website*", "poz.h_pokaz_film": "We'll make your *video*", "poz.h_pokaz_research": "We'll check the *sources*", "poz.h_pokaz_komputer": "I'll click *for you*",
   "poz.pokaz": "What we can do", "poz.pokaz_strona": "Website", "poz.pokaz_film": "Video", "poz.pokaz_research": "Sources", "poz.pokaz_komputer": "Computer",
   "poz.h_historia": "Want to tell me *more?*", "poz.h_mozg": "I need a *brain.*", "poz.h_mam_mozg": "I have a *brain!*", "poz.h_final": "We're *open.*",
@@ -168,11 +168,11 @@ Object.assign(SLOWNIK.en, {
   "poz.szkic": "Your draft saves itself. The story stays on this computer, and the brain you're about to choose will read it.",
   "poz.limit": "{n} characters left.", "poz.uciete": "There's room for {maks} characters and your text was longer. The end didn't fit (characters missing: {n}).",
   "poz.wpis_prefiks": "Website and profiles:", "poz.notka.wpis": "as you typed it", "poz.dymek_wpis": "Got it, word for word.", "poz.dokoncz": "Finish the questions", "poz.zapisuje": "Saving…", "poz.wroc": "Back",
-  "poz.popraw": "Edit your story", "poz.sciana": "Recognised in your story", "poz.zdejmij": "Take off the wall: {co}", "poz.notka.miejsce": "place",
-  "poz.notka.narzedzie": "tool", "poz.notka.profil": "profile", "poz.dymek_start": "Links, cities and tools I recognise go up on the wall too.",
+  "poz.popraw": "Edit your story", "poz.sciana": "The plan on the board", "poz.zdejmij": "Wipe off the board: {co}", "poz.obrys": "Where we start", "poz.notka.miejsce": "place",
+  "poz.notka.narzedzie": "tool", "poz.notka.profil": "profile", "poz.dymek_start": "Links, cities and tools I recognise go on the board too.",
   "poz.dymek_wroc": "Your draft is waiting. Carry on.",
   "poz.dymek_pisze": "I only pick out names and links for now. I'll read the rest once I have a brain.",
-  "poz.dymek_duzo": "Lots of good stuff. I'll read every word once I have a brain.", "poz.dymek_link": "The link is up on the wall.", "poz.dymek_miejsce": "The city is on the wall too.", "poz.dymek_narzedzie": "I know that tool by name. Pinning it.",
+  "poz.dymek_duzo": "Lots of good stuff. I'll read every word once I have a brain.", "poz.dymek_link": "The link is on the board.", "poz.dymek_miejsce": "The city is on the board too.", "poz.dymek_narzedzie": "I know that tool by name. Noting it down.",
   "poz.mozg_o": "The brain is an AI model. It lets me read, write and think, and without it the whole team is asleep. What do you have?",
   "poz.kupon_chatgpt": "I have a ChatGPT account",
   "poz.kupon_chatgpt_o": "You sign in on OpenAI's page and that's it. I use the plan you already have.", "poz.kupon_chatgpt_z": "Easiest",
@@ -236,10 +236,20 @@ const POZNANIE_NARZEDZIA = [["Canva", "canv(?:a|y|ie|ę|ą)", "i"], ["Excel", "E
   ["Facebook", "facebook(?:a|u|iem)?", "i"], ["TikTok", "tik ?tok(?:a|u|iem)?", "i"], ["YouTube", "you ?tub(?:e|a|ie|em)", "i"], ["LinkedIn", "linkedin(?:a|ie|em)?", "i"], ["Pinterest", "Pinterest(?:a|cie|em)?"]]
   .map(([pl, w, f]) => ({ rodzaj: "narzedzie", pl, en: { "Arkusze Google": "Google Sheets", "Dokumenty Google": "Google Docs", "Kalendarz Google": "Google Calendar" }[pl] || pl, w, f }));
 // końcówki adresów wpisanych bez https:// (kometapizza.pl); reszta to najczęściej brak spacji po kropce („w domu.co dalej”)
+// temat odpowiedzi → rysunek markerem na tablicy (BUD_IKONY); pierwszy pasujący, bez dopasowania zwykła kropka
+const POZNANIE_TEMATY = [["jedzenie", "pizz|restaur|gastro|kawiar|kuchar|gotuj|piekar|ciast|cukier|jedzen|catering|food|cook|bak(?:e|ing)|coffee|kaw[aęy]"],
+  ["aparat", "fot(?:o|k)|zdję|kamer|film|wideo|video|rolk|photo|reel|youtub|tiktok|instagr"], ["muzyka", "muzy|śpiew|gitar|pian(?:in|ist)|koncert|music|sing(?:er|ing)|band|podcast"],
+  ["sport", "sport|trener|treningi|fitness|siłowni|bieg(?:am|ani)|joga|yoga|piłk|football|soccer|gym|coach|rower"], ["zdrowie", "zdrow|lekar|pielęgniar|dentyst|stomatolog|fizjoterap|psycholog|terapeut|medyc|health|doctor|nurse|therap|kosmety|fryzj|salon|beauty"],
+  ["auto", "samoch|auto(?!r|m)|mechanik|kierowc|transport|taxi|taks|warsztat|car(?:s)?\\b|driver|garage"], ["dom", "nieruchom|budow|remont|mieszkan|archite|wnętrz|ogrod|hotel|noclegi|real estate|build|interior|garden|home"],
+  ["nauka", "ucz(?:ę|eń|ennic|y)|stud(?:ent|iuj|ia)|szkoł|matur|egzamin|lekcj|korepet|kurs|learn|student|school|teach|exam|course"], ["ksiazka", "książ|pisz[ęe]|pisar|autor|redak|blog|tekst|book|writ(?:e|er|ing)|copy"],
+  ["komputer", "program|komput|informaty|stron[ęay]|aplikacj|develop|kod(?:uj|er)|IT\\b|softw|websit|web|design|grafik|projekt|gr[ayę]\\b|game|app"], ["pieniadze", "księgow|finans|pieni|sprzeda|zarabi|inwest|bank|reklam|marketing|account|financ|sales|sell|money|ads\\b|advert"],
+  ["sklep", "sklep|firm|butik|handel|e-?commerce|shop|store|business|compan"], ["ludzie", "klien|zesp|rodzin|dzieci|ludzi|emeryt|wolontar|client|customer|team|famil|kids|people|retir"], ["czas", "czas|porząd|organiz|plan|grafik|wolne|time|tidy|order|schedul"]]
+  .map(([temat, wzor]) => [temat, new RegExp(`(?<![\\p{L}])(?:${wzor})`, "iu")]);
 const POZNANIE_KONCOWKI = /\.(?:pl|com|eu|net|org|io|dev|app|shop|store|info|biz|de|uk|fr|es|it|cz|studio|online|site|blog|art|tv)$/;
 
 // czyste pomocniki (testy: tests/js/hq_front.test.cjs)
 const Poznanie = {
+  temat: (tekst) => (POZNANIE_TEMATY.find(([, w]) => w.test(String(tekst || ""))) || ["kropka"])[0],
   // rodzaj linku z wpisu: @konto = Instagram, domeny serwisów, Mapy Google, inna domena = strona; null = nie link
   link(wpis) {
     const w = String(wpis || "").trim().replace(/^[<("„']+|[>),.;:!?"”']+$/g, "");
@@ -855,28 +865,6 @@ function Opowiesc({ tekst, ustaw, pole, pisze, maks }) {
       ${wolne.map((n) => html`<button type="button" key=${n} onClick=${() => zacznij(n)}>${T(`poz.zdanie${n}`)}…</button>`)}</div>`}`;
 }
 
-// kartki na ścianie: tylko to, co naprawdę rozpoznane; kliknięcie zdejmuje kartkę (np. link do konkurencji)
-// Wisi tyle najnowszych, ile mieści ściana (na telefonie jedna albo dwie), a reszta leży w stosiku z licznikiem.
-function ScianaKartki({ znaki: wszystkie, zdejmij }) {
-  const waski = useWaskiEkran();
-  const [rozwin, setRozwin] = useState(false);
-  const [miejsc, setMiejsc] = useState(2), lista = useRef(null);
-  useEffect(() => {
-    const obs = new ResizeObserver(([w]) => {
-      const h = w.contentRect.height;
-      setMiejsc(waski ? (h < 164 ? 1 : 2) : Math.max(2, Math.floor((h + 20) / 78) * 2));       // telefon: stosik i kartki jedna pod drugą; komputer: rzędy po 78 px
-    });
-    obs.observe(lista.current);
-    return () => obs.disconnect();
-  }, [waski]);
-  const stos = wszystkie.length > miejsc, znaki = stos && !rozwin ? wszystkie.slice(-miejsc) : wszystkie;
-  return html`<ul ref=${lista} class=${cx("j-poz-sciana", rozwin && stos && "is-rozwinieta", stos && miejsc === 1 && !rozwin && "is-rzad")} aria-label=${T("poz.sciana")}>${stos && html`<li key="stos"><button type="button" class="j-poz-stos" aria-expanded=${rozwin} aria-label=${rozwin ? T("poz.mniej_kartek") : T("poz.wiecej_kartek", { n: wszystkie.length })}
-      onClick=${() => setRozwin(!rozwin)}>${rozwin ? html`<${Ikona} n="down" r=${18}/>` : html`<b>+${wszystkie.length - miejsc}</b>`}</button></li>`}${znaki.map((z) => html`<li key=${z.klucz}>${z.stala
-    ? html`<div data-kartka=${z.rodzaj}><small>${T(`poz.notka.${z.rodzaj}`)}</small><b>${z.wartosc}</b></div>`
-    : html`<button type="button" data-kartka=${z.rodzaj} aria-label=${T("poz.zdejmij", { co: z.wartosc })} onClick=${() => zdejmij(z.klucz)}>
-      <small>${T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`)}</small><b>${z.wartosc}</b><${Ikona} n="x" r=${14}/></button>`}</li>`)}</ul>`;
-}
-
 // PL / EN w górnym pasku: jeden przycisk, który przełącza na drugi język; jego nazwa jest już w tym drugim języku,
 // żeby zrozumiał ją ten, kto go szuka
 function PrzelacznikJezyka({ teraz, zmien }) {
@@ -895,7 +883,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const odMozgu = poczatek === "mozg";
   const [szkic] = useState(() => (odMozgu && got && got.profil_wlasciciela ? null : Pamiec.wez(POZNANIE_SZKIC, null)));
   const wznow = !!(!odMozgu && szkic && szkic.imie && POZNANIE_KROKI.indexOf(szkic.krok) > 1);
-  const [krok, setKrok] = useState(wznow ? szkic.krok : poczatek);
+  const [krok, setKrok] = useState(wznow ? szkic.krok : poczatek), [obrys, setObrys] = useState(false);
   const [d, setD] = useState(() => ({ ...POZNANIE_PUSTE, imie: (poczatek === "mozg" && wlasciciel && wlasciciel.imie) || "", ...(szkic || {}) }));
   const zmien = (n) => setD((x) => ({ ...x, ...n }));
   const { historia, zdjete } = d, jezyk = isPL() ? "pl" : "en", cel = celPoznania(d.cel);
@@ -921,17 +909,21 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const final = krok === "mozg" && (model || sesja.start);
   const bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   const czyste = Poznanie.imie(d.imie);
-  // ściana: odpowiedzi (stałe kartki) i to, co rozpoznane w polu firmy i w opowieści
+  // tablica w biurze: zatwierdzone odpowiedzi i to, co rozpoznane w polu firmy i w opowieści
   const linkiFirmy = useMemo(() => (d.maFirme ? Poznanie.linkiPola(d.linki) : []).filter((z) => !zdjete.includes(z.klucz)), [d.linki, d.maFirme, zdjete]);
   const zOpowiesci = useMemo(() => Poznanie.znaki(historia).filter((z) => !zdjete.includes(z.klucz) && !linkiFirmy.some((l) => l.klucz === z.klucz)), [historia, zdjete, linkiFirmy, jezyk]);
-  // czego nie rozpoznaję w polu firmy, idzie słowo w słowo do opowieści; kartka dopiero po wyjściu z pola, bez migania
+  // czego nie rozpoznaję w polu firmy, idzie słowo w słowo do opowieści; zapis dopiero po wyjściu z pola, bez migania
   const wpisy = useMemo(() => (d.maFirme ? Poznanie.wpisyPola(d.linki) : []).filter((z) => !zdjete.includes(z.klucz)), [d.linki, d.maFirme, zdjete]);
   const wpisyTekst = wpisy.length ? `${T("poz.wpis_prefiks")} ${wpisy.map((z) => z.wartosc).join(", ")}` : "";
   const historiaMaks = HISTORIA_MAKS - (wpisyTekst ? wpisyTekst.length + 2 : 0);
   const zajecie = Poznanie.zajecie(d.zajecie, d.status && T(`poz.zaj.${d.status}`), d.status === "firma");
-  const odpowiedzi = [["zajecie", zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) >= POZNANIE_KROKI.indexOf(k))
+  const odpowiedzi = [["zajecie", zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) > POZNANIE_KROKI.indexOf(k))
     .map(([rodzaj, v]) => ({ rodzaj, wartosc: v.trim(), klucz: `o:${rodzaj}`, stala: true }));
   const znaki = [...odpowiedzi, ...linkiFirmy, ...(krok === "firma" ? [] : wpisy), ...zOpowiesci];
+  const naTablicy = POZNANIE_KROKI.indexOf(krok) > 1 && krok !== "mozg" && krok !== "pokaz" ? { imie: czyste, obrys: obrys ? T("poz.obrys") : "",
+    lista: znaki.map((z) => ({ klucz: z.klucz, rodzaj: z.rodzaj, stala: !!z.stala, tekst: z.wartosc, opis: T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`), zdejmij: T("poz.zdejmij", { co: z.wartosc }),
+      temat: z.rodzaj === "firma" ? "sklep" : z.stala ? Poznanie.temat(z.wartosc) : z.rodzaj === "miejsce" || z.rodzaj === "narzedzie" ? z.rodzaj : z.link ? "link" : "kropka" })),
+    napisy: { sciana: T("poz.sciana"), wiecej: T("poz.wiecej_kartek", { n: znaki.length }), mniej: T("poz.mniej_kartek") }, zdejmij: (k) => zmien({ zdjete: [...zdjete, k] }) } : null;
   const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
 
   // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania; zapisana opowieść do poprawienia
@@ -1126,8 +1118,11 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       setDymek("");
       setKlikPokaz(0);
       setProsto(poprawka.current);
-      setKrok(poprawka.current ? "mozg" : "pokaz");
+      const cel = poprawka.current ? "mozg" : "pokaz";
       poprawka.current = false;
+      // Jarvo obrysowuje plan i dopisuje „Od czego zaczniemy”, dopiero potem jedziemy dalej
+      if (!bezRuchu && znaki.length) { setObrys(true); await new Promise((r) => { czas.current = setTimeout(r, 1500); }); setObrys(false); }
+      setKrok(cel);
     } catch (e) {
       setZapis({ trwa: false, blad: e.status ? "poz.blad_zapisu" : "blad.siec" });
     }
@@ -1197,12 +1192,11 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" disabled=${zapis.trwa} onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
     ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
-        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj" && krok !== "pokaz") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : krok === "pokaz" ? [1, 0] : null}
+        tablica=${naTablicy} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj" && krok !== "pokaz") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : krok === "pokaz" ? [1, 0] : null}
         pokaz=${krok === "pokaz" ? { nr: d.pokaz, gotowe: d.pokazane, od: scena.od, ms: scena.ms } : null} nazwa=${(d.maFirme && d.firma.trim()) || czyste}>
-      ${!final && krok !== "witaj" && krok !== "pokaz" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
+      ${!final && krok !== "witaj" && krok !== "pokaz" && dymekTeraz && html`<p class="j-poz-mowa" aria-live="polite">${dymekTeraz}</p>`}
       ${krok === "pokaz" && !waski && html`<div class="j-pokaz-sale" aria-hidden="true">${POZNANIE_POKAZ.map((k, i) => html`<button type="button" key=${k} tabIndex="-1" data-sala=${k}
         style=${{ "--k": i % 2, "--r": i < 2 ? 1 : 0 }} onClick=${() => wejdzDoPokoju(i)}></button>`)}</div>`}
-      ${nr > 1 && krok !== "mozg" && krok !== "pokaz" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
     </${Budynek}>`}
     <form class="j-poz-tresc" key=${etap} onSubmit=${wyslij} onClickCapture=${(e) => { if (zaSzybko(e)) { e.preventDefault(); e.stopPropagation(); } }}
       onKeyDownCapture=${(e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") e.preventDefault(); }}>

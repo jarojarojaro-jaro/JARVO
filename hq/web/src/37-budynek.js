@@ -175,10 +175,10 @@ function budPlansza(w, h, d) {
   };
   B.napis = (n, x, y, c, s = 1) => { for (const [a, b, d2] of n.rz) B.rect(x + a * s, y + b * s, d2 * s, s, c); };
   // kawałek atlasu 1:1 (przezroczysty albo pełny piksel): `lustro` odbija, `kol` = Map zamian kolorów, `moc` = przyciemnienie
-  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem, `gest` < 1 = tylko część pikseli w kratkę (przenikanie)
-  B.klocek = (A, sx, sy, sw, sh, x, y, { lustro = false, kol = null, moc = null, cien = null, gest = 1 } = {}) => {
+  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem, `gest` < 1 = tylko część pikseli w kratkę (przenikanie), `tnij` = [od x, do x] widocznego pasa
+  B.klocek = (A, sx, sy, sw, sh, x, y, { lustro = false, kol = null, moc = null, cien = null, gest = 1, tnij = null } = {}) => {
     if (!A) return;
-    for (let j = Math.max(0, -y), e = Math.min(sh, h - y); j < e; j++) for (let i = Math.max(0, -x), k = Math.min(sw, w - x); i < k; i++) {
+    for (let j = Math.max(0, -y), e = Math.min(sh, h - y); j < e; j++) for (let i = Math.max(0, tnij ? tnij[0] - x : 0, -x), k = Math.min(sw, w - x, tnij ? tnij[1] - x : sw); i < k; i++) {
       let c = A.d[(sy + j) * A.w + sx + (lustro ? sw - 1 - i : i)];
       if (!(c >>> 24) || (gest < 1 && gest <= BUD_BAYER[((y + j) & 3) * 4 + ((x + i) & 3)])) continue;
       if (cien) { B.d[(y + j) * w + x + i] = budRazy(B.d[(y + j) * w + x + i], cien); continue; }
@@ -211,7 +211,7 @@ function budPlansza(w, h, d) {
 }
 // kolor × [r, g, b] / 256, a trzy następne liczby (ciepłe światło) dodają się na końcu
 const budRazy = (c, [r, g, b, dr = 0, dg = 0, db = 0]) => (255 << 24 | Math.min(255, ((c >> 16 & 255) * b >> 8) + db) << 16 | Math.min(255, ((c >> 8 & 255) * g >> 8) + dg) << 8 | Math.min(255, ((c & 255) * r >> 8) + dr)) >>> 0;
-const BUD_CIEN = [150, 156, 186];
+const BUD_CIEN = [150, 156, 186], BUD_CIEN_JASNY = [206, 204, 208];
 const budLos = (s) => () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
 
 // ---------------------------------------------------------------- piętra: tła rysowane raz na rozmiar ekranu
@@ -296,25 +296,60 @@ function budHol(W, H, cx0, szeroko) {
   };
   return B;
 }
+// biuro Jarva: gdzie są drzwi do holu (lewy brzeg skrzydła) i tablica (powierzchnia do pisania)
+function budBiuroUklad(W, H, cx0, szeroko) {
+  const gy = H - BUD_PODLOGA, x = cx0 - (szeroko ? 14 : 20), y = szeroko ? 62 : Math.max(8, Math.min(24, gy - 128));
+  return { drzwi: szeroko ? Math.max(Math.ceil(W * 0.47) + 6, cx0 - 152) : cx0 - 152, tab: { x, y, w: W - (szeroko ? 18 : 9) - x, h: gy - (szeroko ? 92 : 34) - y } };
+}
 function budPracownia(W, H, cx0, szeroko) {
-  const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB;
+  const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB, { drzwi, tab } = budBiuroUklad(W, H, cx0, szeroko);
   budTynk(B, 0, 0, W, f, "w1", "w0", "E6E2D6", 21, 60);
-  for (const y of [f - 178, f - 292]) { B.rect(0, y - 1, W, 1, "w0"); B.rect(0, y, W, 3, "w2"); B.rect(0, y + 3, W, 1, "w3"); B.cien(0, y + 4, W, 1, [236, 234, 230]); }
+  for (const y of [f - 292]) { B.rect(0, y - 1, W, 1, "w0"); B.rect(0, y, W, 3, "w2"); B.rect(0, y + 3, W, 1, "w3"); B.cien(0, y + 4, W, 1, [236, 234, 230]); }
   // boazeria z kremowych desek
-  B.rect(0, f - 50, W, 50, "w2");
-  for (let x = cx0 % 13 - 13; x < W; x += 13) { B.rect(x, f - 45, 1, 37, "w4"); B.rect(x + 1, f - 45, 1, 37, "w0"); B.rect(x + 11, f - 45, 2, 37, "D0CBBC"); for (let k = 0; k < 3; k++) B.rect(x + 3 + (k * 5 + x) % 7, f - 40 + k * 11, 1, 5, "w3"); }
-  budPlyta(B, -2, f - 52, W + 4, 7, ["w4", "w3", "w2", "w0", "w0"], "w4"); budPlyta(B, -2, f - 9, W + 4, 10, ["w4", "w3", "w2", "w1", "w0"], "w4");
+  const od = szeroko ? drzwi - 2 : 0;           // pod pytaniem ściana jest gładka
+  B.rect(od, f - 50, W, 50, "w2");
+  for (let x = od + 4; x < W; x += 13) { B.rect(x, f - 45, 1, 37, "w4"); B.rect(x + 1, f - 45, 1, 37, "w0"); B.rect(x + 11, f - 45, 2, 37, "D0CBBC"); for (let k = 0; k < 3; k++) B.rect(x + 3 + (k * 5 + x) % 7, f - 40 + k * 11, 1, 5, "w3"); }
+  budPlyta(B, od - 2, f - 52, W + 4, 7, ["w4", "w3", "w2", "w0", "w0"], "w4"); budPlyta(B, -2, f - 9, W + 4, 10, ["w4", "w3", "w2", "w1", "w0"], "w4");
   budPodloga(B, ["d2", "d3", "d4", "d5"], ["w4", "w3", "w0", "w1"]);
-  if (szeroko) {                               // na telefonie całą ścianę biorą kartki
-    const stoi = (n, x, y = f + 4) => { const r = BUD_REKWIZYTY.pola[n]; if (!r) return; B.klocek(BUD_ATLAS.rekw, r[0], r[1], r[2], r[3] - 6, x + 5, y - r[3] + 3, { cien: [208, 206, 208] }); B.cienPod(x + (r[2] >> 1) + 3, y, (r[2] >> 1) + 4, 3); B.rekw(n, x, y); };
-    stoi("roslina", cx0 - 142); stoi("rolki", cx0 + 4); stoi("regal", cx0 + 140);
-    stoi("biurko", cx0 + 36);
-    for (const [n, x] of [["lampka", 42], ["globus", 100], ["puszki", 66]]) B.rekw(n, cx0 + x, f - 30);
-    B.swiec(cx0 + 34, f - 58, 44, 30, "y1", (i, j) => 0.4 - Math.hypot((i - cx0 - 56) / 22, (j - f + 32) / 22) * 0.4);
-    stoi("krzeslo", cx0 + 74, f + 10);
-    B.rekw("skrzynia", cx0 + 150, f - 97);
-  }
+  budDrzwi(B, drzwi, f - 133, BUD_CIEN_JASNY);
+  B.rect(drzwi - 9, f, 96, 1, "d1"); B.cien(drzwi - 7, f, 92, 3, BUD_CIEN_JASNY);
+  budTablica(B, tab);
+  const stoi = (n, x, y = f + 4) => { const r = BUD_REKWIZYTY.pola[n]; if (!r) return; B.klocek(BUD_ATLAS.rekw, r[0], r[1], r[2], r[3] - 6, x + 5, y - r[3] + 3, { cien: BUD_CIEN_JASNY }); B.cienPod(x + (r[2] >> 1) + 3, y, (r[2] >> 1) + 4, 3); B.rekw(n, x, y); };
+  if (szeroko) {
+    // okno nad drzwiami: to samo miasto o zmierzchu, co w holu
+    const S = budPlansza(58, 42);
+    S.vgrad(0, 42, ["c1", "c2", "c3", "c4", "c6", "c7"]); budMiasto(S, 42, -3, ["c0", "c1", "c2"], ["c4", "c6"], 0.18, 5, [14, 28], [9, 18]); budMiasto(S, 42, -5, ["m0", "s0", "2C1A28"], ["c8", "y3", "c6"], 0.26, 9, [6, 18], [11, 20]);
+    budOkno(B, drzwi + 10, f - 214, S, ["w4", "w3", "w2", "w0", "w0"], BUD_CIEN_JASNY);
+    // biurko z monitorem, krzesło, niska półka ze zdjęciami i rośliny
+    stoi("regal-maly", cx0 + 134); stoi("biurko", cx0 + 18);
+    B.rekw("lampka", cx0 + 22, f - 30); B.swiec(cx0 + 12, f - 60, 46, 30, "y1", (i, j) => 0.3 - Math.hypot((i - cx0 - 35) / 22, (j - f + 32) / 22) * 0.3);
+    budMonitor(B, cx0 + 54, f - 30); B.rekw("globus", cx0 + 136, f - 42);
+    for (const [a, k] of [[164, "c4"], [177, "n4"]]) { B.rect(cx0 + a, f - 57, 12, 15, "m0"); B.rect(cx0 + a + 1, f - 56, 10, 13, "d4"); B.rect(cx0 + a + 1, f - 56, 10, 1, "d5"); B.rect(cx0 + a + 3, f - 54, 6, 9, "n6"); B.rect(cx0 + a + 4, f - 52, 4, 4, "w1"); B.rect(cx0 + a + 5, f - 51, 2, 2, "m0"); B.rect(cx0 + a + 3, f - 48, 6, 3, k); }
+    stoi("krzeslo", cx0 + 98, f + 11);
+  } else if (gy - 34 > tab.y + 60 && W - cx0 > 120) stoi("roslina-jasna", W - 34, f + 5);
+  B.uklad = { drzwi, tab };
   return B;
+}
+// tablica suchościeralna: rama z aluminium, narożniki, połysk, półka z markerami i gąbką
+function budTablica(B, { x, y, w, h }) {
+  B.cien(x - 4, y + h + 6, w + 14, 9, BUD_CIEN_JASNY); B.cien(x + w + 6, y, 6, h + 6, BUD_CIEN_JASNY);
+  budPlyta(B, x - 6, y - 6, w + 12, h + 12, ["m5", "m6", "m7", "w1", "w0"]);
+  B.rect(x - 2, y - 2, w + 4, h + 4, "m5"); B.rect(x - 1, y - 1, w + 2, h + 2, "m0"); B.rect(x, y, w, h, "w0");
+  B.rect(x, y, w, 2, "w2"); B.rect(x, y, 2, h, "w2");
+  B.dith(x + 2, y + 2, w - 2, h - 2, "F4F1E6", (i, j) => (((i + j) % 150) < 34 || (i + j) % 150 > 44 && (i + j) % 150 < 52 ? 0.55 : 0));
+  for (const [a, b] of [[x - 6, y - 6], [x + w, y - 6], [x - 6, y + h], [x + w, y + h]]) budPlyta(B, a, b, 6, 6, ["m2", "m3", "m4", "m5", "m7"]);
+  const s = Math.min(92, w - 20), px = x + w - s - 8, py = y + h + 5;
+  budPlyta(B, px, py, s, 6, ["m4", "m5", "m6", "m7", "w0"]);
+  [["c3", "c4", "c6"], ["n3", "n4", "n5"], ["l0", "l1", "l2"]].forEach(([lo, c, hi], i) => { const a = px + 5 + i * 17; B.rect(a, py - 3, 14, 4, "m0"); B.rect(a + 1, py - 2, 8, 2, c); B.rect(a + 1, py - 2, 8, 1, hi); B.rect(a + 9, py - 2, 4, 2, lo); });
+  B.rect(px + s - 26, py - 5, 18, 6, "m0"); B.rect(px + s - 25, py - 4, 16, 2, "y2"); B.rect(px + s - 25, py - 4, 16, 1, "y3"); B.rect(px + s - 25, py - 2, 16, 2, "m4");
+}
+// monitor na biurku Jarva: na ekranie jego oczy
+function budMonitor(B, x, y) {
+  B.rect(x + 12, y - 2, 16, 2, "m0"); B.rect(x + 17, y - 7, 6, 6, "m0"); B.rect(x + 18, y - 7, 2, 5, "m5"); B.rect(x + 20, y - 7, 2, 5, "m3");
+  budPlyta(B, x, y - 36, 40, 30, ["m1", "m2", "m3", "m4", "m6"]); B.rect(x + 3, y - 33, 34, 22, "m0"); B.rect(x + 4, y - 32, 32, 20, "m1");
+  for (let k = 0; k < 5; k++) B.rect(x + 6 + k, y - 26 - k, 2, 1, "m3");
+  B.rect(x + 13, y - 27, 3, 10, "l3"); for (let k = 0; k < 5; k++) { B.rect(x + 21 + k, y - 27 + k, 3, 1, "l3"); B.rect(x + 21 + k, y - 18 - k, 3, 1, "l3"); }
+  B.rect(x + 32, y - 9, 3, 1, "l3"); B.swiec(x - 6, y - 40, 52, 44, "l1", (i, j) => 0.34 - Math.hypot((i - x - 20) / 30, (j - y + 22) / 26) * 0.34);
 }
 
 // piętro pokojów z pokazu i ulica: tło bez ruchomych rzeczy
@@ -373,6 +408,63 @@ function budChodnik(M, swit) {
   M.rect(0, y, W, 1, Z[3]); M.rect(0, y + 1, W, 4, Z[2]); M.rect(0, y + 5, W, 1, "m0"); M.rect(0, y + 6, W, M.h - y - 6, Z[0]);
   for (let x = 14; x < W; x += 34) M.rect(x, y + 1, 1, 4, Z[0]);
 }
+
+// ---------------------------------------------------------------- plan na tablicy: te same miejsca biorą kreski (piksele) i tekst (HTML)
+// lista: [{ klucz, rodzaj, tekst, stala }]; w, h = powierzchnia tablicy w pikselach rysunku. Zwraca imię i gałęzie:
+// { klucz, x, y, w, wiersze, ikona: [x, y] | null, kreska: [x0, y0, x1, y1] | null, kolor }. `reszta` = ile się nie zmieściło.
+const BUD_FIRET = 14, BUD_WIERSZ = 15;
+const budTekstW = (t) => Math.ceil([...String(t)].reduce((a, z) => a + (/[iljIŁł.,:;'!| ]/.test(z) ? 4.6 : /[mwMW@]/.test(z) ? 10 : 7.7), 0));
+const budLinii = (t, w, maks) => Math.max(1, Math.min(maks, Math.ceil(budTekstW(t) / w * 1.12)));
+function budPlan(imie, lista, w, h, waski) {
+  const kolory = { zajecie: "c4", firma: "n4", cel: "l1" }, stale = lista.filter((e) => e.stala), dodatki = lista.filter((e) => !e.stala), iw = Math.min(waski ? w - 20 : Math.round(w * 0.5), budTekstW(imie || "Ty"));
+  if (waski) {                                 // telefon: imię u góry i ostatnia gałąź pod nim
+    const e = lista[lista.length - 1], im = { x: 10, y: 8, w: iw, rx: (iw >> 1) + 9, ry: 11 };
+    if (!e) return { imie: im, wezly: [], reszta: 0 };
+    const y = 33, maks = Math.max(1, Math.min(3, Math.floor((h - y - 2) / BUD_WIERSZ) - 1)), ww = w - 14;
+    return { imie: im, wezly: [{ ...e, x: e.stala ? 8 : 26, y, w: e.stala ? ww : ww - 18, wiersze: maks, ikona: [7, y - 1], kreska: [im.x + im.w + 11, 16, im.x + im.w + 24, y - 1], kolor: kolory[e.rodzaj] || "c4" }], reszta: lista.length - 1 };
+  }
+  const cx = w >> 1, cy = Math.round(h * 0.45), im = { x: cx - (iw >> 1), y: cy - 7, w: iw, rx: (iw >> 1) + 13, ry: 14 }, pol = (w >> 1) - 8, wezly = [];
+  const maks = Math.max(1, Math.min(3, Math.floor((cy - 22) / BUD_WIERSZ) - 1)), dolny = Math.round(h * 0.6);
+  const miejsca = { zajecie: [6, 6, 0], firma: [w - pol + 2, 6, 1], cel: [6, dolny, 2] };
+  for (const e of stale) {
+    const [x, y, r] = miejsca[e.rodzaj], ww = pol, wr = budLinii(e.tekst, ww, maks), dol = y + (1 + wr) * BUD_WIERSZ + 2;
+    wezly.push({ ...e, x, y, w: ww, wiersze: maks, ikona: [x, y - 1], kolor: kolory[e.rodzaj],
+      kreska: r === 0 ? [cx - im.rx * 0.6, cy - im.ry + 1, x + pol * 0.5, dol] : r === 1 ? [cx + im.rx * 0.6, cy - im.ry + 1, x + pol * 0.45, dol] : [cx - im.rx * 0.6, cy + im.ry - 1, x + pol * 0.42, y - 5] });
+  }
+  // dopiski z opowieści: kolumna po prawej u dołu, każdy z kropką; bez „najważniejszego” także po lewej
+  const gora = dolny + BUD_WIERSZ, m = Math.max(1, Math.floor((h - gora - 16) / 17)), kol = stale.some((e) => e.rodzaj === "cel") ? 1 : 2, ile = m * kol, widac = dodatki.length > ile ? dodatki.slice(-(ile - 1)) : dodatki;
+  widac.forEach((e, i) => { const k = Math.floor(i / m), x = k === 0 ? w - pol + 4 : 8, y = gora + (i % m) * 17; wezly.push({ ...e, x: x + 16, y, w: pol - 18, wiersze: 1, ikona: [x - 1, y - 1], kreska: i % m === 0 ? [cx + (k ? -1 : 1) * im.rx * 0.55, cy + im.ry - 1, x + 7, y - 4] : null, kolor: "c4", maly: true }); });
+  return { imie: im, wezly, reszta: dodatki.length - widac.length, resztaXY: [w - pol + 4 + 14, gora + (m - 1) * 17] };
+}
+// rysunki markerem w polu 15 × 15: łamane [x, y, x, y…], rysowane kreska po kresce
+const BUD_IKONY = {
+  sklep: [[1, 6, 3, 1, 11, 1, 13, 6, 1, 6], [2, 6, 2, 13, 12, 13, 12, 6], [5, 13, 5, 9, 8, 9, 8, 13]],
+  aparat: [[1, 4, 4, 4, 5, 2, 9, 2, 10, 4, 13, 4, 13, 12, 1, 12, 1, 4], [5, 7, 7, 6, 9, 7, 9, 9, 7, 10, 5, 9, 5, 7]],
+  komputer: [[1, 2, 13, 2, 13, 10, 1, 10, 1, 2], [7, 10, 7, 13], [4, 13, 10, 13], [4, 5, 6, 6, 4, 7]],
+  ksiazka: [[7, 3, 5, 2, 1, 2, 1, 11, 5, 11, 7, 12, 9, 11, 13, 11, 13, 2, 9, 2, 7, 3, 7, 12]],
+  jedzenie: [[7, 13, 1, 3, 4, 1, 10, 1, 13, 3, 7, 13], [2, 4, 12, 4], [6, 6, 6, 7], [9, 6, 9, 7]],
+  sport: [[7, 1, 11, 3, 13, 7, 11, 11, 7, 13, 3, 11, 1, 7, 3, 3, 7, 1], [7, 4, 10, 6, 9, 10, 5, 10, 4, 6, 7, 4]],
+  muzyka: [[5, 11, 5, 2, 12, 1, 12, 9], [5, 11, 3, 12, 2, 11, 3, 10, 5, 10], [12, 9, 10, 10, 9, 9, 10, 8, 12, 8]],
+  dom: [[1, 7, 7, 1, 13, 7], [3, 6, 3, 13, 11, 13, 11, 6], [6, 13, 6, 9, 8, 9, 8, 13]],
+  auto: [[1, 10, 1, 7, 3, 6, 5, 3, 10, 3, 12, 6, 13, 7, 13, 10, 1, 10], [3, 11, 4, 12, 5, 11], [9, 11, 10, 12, 11, 11], [4, 6, 11, 6]],
+  zdrowie: [[7, 12, 2, 7, 1, 4, 3, 2, 5, 2, 7, 4, 9, 2, 11, 2, 13, 4, 12, 7, 7, 12]],
+  pieniadze: [[7, 1, 11, 3, 13, 7, 11, 11, 7, 13, 3, 11, 1, 7, 3, 3, 7, 1], [9, 5, 6, 4, 5, 6, 9, 8, 8, 10, 5, 9], [7, 3, 7, 11]],
+  ludzie: [[5, 1, 7, 3, 5, 5, 3, 3, 5, 1], [1, 12, 2, 7, 5, 6, 8, 7, 9, 12], [10, 3, 12, 4, 10, 6], [10, 7, 12, 8, 13, 12]],
+  nauka: [[1, 5, 7, 2, 13, 5, 7, 8, 1, 5], [4, 7, 4, 11, 7, 12, 10, 11, 10, 7], [13, 5, 13, 10]],
+  czas: [[7, 1, 11, 3, 13, 7, 11, 11, 7, 13, 3, 11, 1, 7, 3, 3, 7, 1], [7, 3, 7, 7, 10, 9]],
+  link: [[6, 4, 9, 1, 12, 2, 12, 5, 9, 8], [8, 10, 5, 13, 2, 12, 2, 9, 5, 6], [5, 9, 9, 5]],
+  miejsce: [[7, 13, 3, 7, 3, 3, 7, 1, 11, 3, 11, 7, 7, 13], [6, 4, 8, 4, 8, 6, 6, 6, 6, 4]],
+  narzedzie: [[2, 12, 8, 6], [8, 6, 8, 3, 10, 1], [8, 6, 11, 6, 13, 4], [3, 13, 9, 7]],
+  kropka: [[6, 6, 8, 6, 8, 8, 6, 8, 6, 6], [7, 7, 7, 7]],
+};
+// łamana markerem: tylko pierwsza część długości `ile` (0..1)
+function budKreskaMarkera(B, x, y, lamane, ile, c, g = 2) {
+  const odc = lamane.flatMap((l) => l.slice(2).map((_, i) => i).filter((i) => i % 2 === 0).map((i) => [l[i], l[i + 1], l[i + 2], l[i + 3]])), dl = odc.map(([a, b, d, e]) => Math.hypot(d - a, e - b) + 1);
+  let zost = dl.reduce((a, b) => a + b, 0) * ile;
+  odc.forEach(([a, b, d, e], i) => { if (zost <= 0) return; const q = Math.min(1, zost / dl[i]); B.line(Math.round(x + a), Math.round(y + b), Math.round(x + a + (d - a) * q), Math.round(y + b + (e - b) * q), c, g); zost -= dl[i]; });
+}
+const budLukPunkty = ([x0, y0, x1, y1], wyg) => { const l = [], mx = (x0 + x1) / 2 + (y1 - y0) * wyg, my = (y0 + y1) / 2 - (x1 - x0) * wyg; for (let k = 0; k <= 12; k++) { const t = k / 12; l.push(x0 * (1 - t) ** 2 + 2 * mx * t * (1 - t) + x1 * t * t, y0 * (1 - t) ** 2 + 2 * my * t * (1 - t) + y1 * t * t); } return l; };
+const budOwalPunkty = (cx, cy, rx, ry, od = -2.3, obrot = 6.7, kant = 1) => { const l = [], q = (v) => Math.sign(v) * Math.abs(v) ** kant; for (let k = 0; k <= 48; k++) { const a = od + k / 48 * obrot, r = 1 + (k / 48) * (kant < 1 ? 0.015 : 0.05); l.push(cx + q(Math.cos(a)) * rx * r, cy + q(Math.sin(a)) * ry * r); } return l; };
 
 // ---------------------------------------------------------------- wieża zespołu: pole pokoju 48 × 40, w środku wnętrze 44 × 34
 const BUD_POKOJ = { w: 48, h: 40 }, BUD_WNETRZE = { w: 44, h: 34 };
@@ -458,14 +550,19 @@ function budMury({ x, w, h, szyb, pokoje }, swit) {
 // ---------------------------------------------------------------- scena
 const BUD_PIETRA = { witaj: 0, imie: 0, zajecie: 1, firma: 1, cel: 1, historia: 1, pokaz: 2, mozg: 3 };
 
-function budScena(plotno, dom, naUklad) {
+function budScena(plotno, dom, naUklad, naPrzejscie = () => {}) {
   const ctx = plotno.getContext("2d"), bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null, pokaz: null, nazwa: "" };
+  const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null, pokaz: null, nazwa: "", tablica: null };
   let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, wieza = null, swiatlo = null;
   let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, lampaOd = -1e9, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
   let okoX = 0, okoY = 0, jasnosc = 0, szyld = 0, lampkiTeraz = 0, pradTeraz = 0, klucz = "";
-  let sale = null, plansze = [];                // pokoje pokazu: miejsce na ekranie i ostatnio narysowane plansze
+  let sale = null, biuro = null, plansze = [];                // pokoje pokazu: miejsce na ekranie i ostatnio narysowane plansze
   const rob = { x: 0, y: 0, ox: 0, oy: 0, dx: 0, dy: 0, od: -1e9, ms: 1 };      // Jarvo: gdzie stoi (y < 0 = na windzie przy górnych pokojach)
+  // przejście holu w biuro: wejscie = kiedy ruszyło (albo null); zanik = poprzedni kadr, który rozpływa się w kratkę
+  let wejscie = null, zanik = null, drugi = null;
+  const A = BUD_POSTAC;
+  const narysowane = new Map(), starte = [];    // co wisi na tablicy i smugi po gąbce
+  const spisane = new Map();                    // klucz zapisu na tablicy → { od, tekst }
   const iskry = [];
   const ptr = { x: 0, y: 0, t: -1e9 };
   const ruch = () => !bezRuchu.matches;
@@ -481,7 +578,7 @@ function budScena(plotno, dom, naUklad) {
     klucz = k0;
     szeroko = vw >= 1024;
     // telefon w pokazie: Jarvo i jeden pokój na całą szerokość; reszta kroków ma stałą szerokość rysunku
-    const k = jedenPokoj ? Math.max(1, Math.floor(Math.min(vw / 205, vh / 152) * dpr)) : Math.max(1, Math.min(Math.round((szeroko ? vw / 617 : vw < 560 ? vw / 250 : vw / 320) * dpr), Math.floor(vh / (szeroko ? 275 : 178) * dpr)));
+    const k = jedenPokoj ? Math.max(1, Math.floor(Math.min(vw / 205, vh / 152) * dpr)) : Math.max(1, Math.min(Math.round((szeroko ? vw / 617 : vw < 560 ? vw / 250 : vw / 320) * dpr), Math.floor(vh / (szeroko ? 275 : 143) * dpr)));
     P = k / dpr;
     W = Math.ceil(vw / P); H = Math.ceil(vh / P); gy = H - BUD_PODLOGA;
     cx0 = Math.round(szeroko ? W * 0.7 : Math.min(W / 2, W / 2));
@@ -493,6 +590,7 @@ function budScena(plotno, dom, naUklad) {
     pietra = [budHol(W, H, cx0, szeroko), budPracownia(W, H, cx0, szeroko), budPokazPietro(W, H, sale), budUlica(W, H, cx0, szeroko, false), budUlica(W, H, cx0, szeroko, true)];
     swiatlo = { moc: -1, d: new Uint32Array(W * H), rozklad: rozkladSwiatla() };
     // wieża: tyle pięter, ile mieści cały ekran (na telefonie finał rośnie z paska na cały ekran)
+    biuro = budBiuroUklad(W, H, cx0, szeroko); drugi = null;
     const pelna = Math.ceil((szeroko ? vh : Math.max(vh, cale - 270)) / P);
     const kol = szeroko ? 3 : 2, n = Math.max(3, Math.min(szeroko ? 7 : 8, Math.floor((pelna - BUD_PODLOGA - 92) / BUD_POKOJ.h)));
     const w = kol * BUD_POKOJ.w + 28, x = Math.min(cx0 + (szeroko ? 14 : 2), W - w - (szeroko ? 8 : 3));
@@ -505,7 +603,10 @@ function budScena(plotno, dom, naUklad) {
     wieza = { x, w, n, szyb: x + 6 + (kol - 1) * BUD_POKOJ.w, h: n * BUD_POKOJ.h, pokoje };
     wieza.mury = [false, true].map((swit) => budMury(wieza, swit));
     ustawRobota(-1e9);
-    naUklad({ p: P * 9 / 7, os: cx0 * P, grunt: vh - (gy * P), szeroko, sale: sale.x * P, tresc: szeroko ? (sale.robot - 7) * P - 20 : vw });
+    // dymek stoi nad głową Jarva: od końca kolumny z pytaniem do pierwszej rzeczy po prawej, ogonek wypada nad jego głową
+    const nadGlowa = (cx0 - 59) * P, dymX = S.krok === "imie" || S.krok === "mozg" ? Math.max(vw * 0.47 + 18, nadGlowa - 130) : vw * 0.47 + 18;
+    const dymR = S.krok === "imie" ? cx0 + 12 : S.krok === "mozg" ? cx0 + 8 : biuro.tab.x - 10;
+    naUklad({ dym: { x: dymX, w: dymR * P - dymX, ogon: nadGlowa - 4 - dymX, d: vh - gy * P + (A.h + 9) * P }, px: P, tab: biuro.tab, waski: !szeroko, p: P * 9 / 7, os: cx0 * P, grunt: vh - (gy * P), szeroko, sale: sale.x * P, tresc: szeroko ? (sale.robot - 9) * P - 20 : vw, siatka: sale.siatka, kx: sale.kx * P, ky: sale.ky * P });
   }
 
   // miejsce Jarva: na środku sceny, a w pokazie przy pokoju, o którym mówi (górny rząd = winda na wysokości tego rzędu)
@@ -549,25 +650,35 @@ function budScena(plotno, dom, naUklad) {
 
   // Jarvo: warstwy z atlasu (sylwetka w pozie, głowa, oczy) prosto do bufora sceny. Rusza się w 10 klatkach na sekundę:
   // oddycha, kiwa anteną, przy zmianie pozy lekko przysiada. Oczy i antena świecą same, także w ciemnym holu.
-  const A = BUD_POSTAC, TALIA = Math.round(A.h * 0.64);
+  const TALIA = Math.round(A.h * 0.64);
   let taktRobota = -1, taktUst = -1e9, poza = "luz", pozaOd = -1e9, antena = 0, podskok = 0, oddech = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
   function pozaTeraz(t) {
     const f = S.final ? t - finalOd : -1, kiw = ruch() && (t / 260 | 0) % 2;
     if (f >= 0) return f < 700 ? "trzyma" : f > 2100 && (f < 5600 || !ruch()) ? "radosc" : f < 2100 ? "luz" : "biodro";
-    if (S.krok === "witaj" || t - lampaOd < 320 || t - przypina < 1100) return "wskazuje";
+    if (S.krok === "witaj" || t - lampaOd < 320 || (S.krok !== "imie" && t >= przypina && t - przypina < 900)) return "wskazuje";
     if (t - macha < 1500) return kiw ? "macha" : "macha2";
     if (S.krok === "pokaz" && S.pokaz) { const q = postep(S.pokaz.nr, t); return q > 0.02 && q < 0.93 ? "wskazuje" : "luz"; }
     return S.krok === "mozg" && poz > 2.6 ? "trzyma" : "luz";
   }
   const srodekJarva = () => Math.round(rob.x) + 36;
-  function robot(t0) {
+  // chód z pikseli sylwetki: każda noga (na lewo i na prawo od KROK) pochyla się od biodra, a stopa w przodzie się unosi
+  const KROK = 45, CHOD_MS = 105;
+  function nogi(warstwa, faza, o) {
+    for (const [a, b, f] of [[0, KROK, faza], [KROK, A.w, faza + 2]]) {
+      const wych = [0, 5, 0, -5][f % 4], unies = f % 4 === 0 ? 4 : f % 4 === 1 ? 1 : 0;
+      for (let y = TALIA; y < A.h; y++) { const u = (y - TALIA) / (A.h - TALIA); if (unies && y > TALIA + 12 && y < TALIA + 12 + unies) continue; warstwa(poza, y, 1, Math.round(wych * u), y > TALIA + 12 ? -unies : 0, { ...o, kolumny: [a, b] }); }
+    }
+  }
+  // `ch` (przejście przez drzwi): { x: środek, y: ile nad linią podłogi, poza, faza: klatka chodu albo -1, tnij }
+  function robot(t0, ch = null) {
     if (!BUD_ATLAS.postac) return;
     const t = ruch() ? Math.floor(t0 / 100) * 100 : t0, f = S.final ? t - finalOd : -1;
-    const ciemno = poz < 0.5 ? jasnosc : 1, moc = ciemno > 0.7 ? null : POZIOMY[ciemno > 0.35 ? 3 : 1];
+    const ciemno = !ch && poz < 0.5 ? jasnosc : 1, moc = ciemno > 0.7 ? null : POZIOMY[ciemno > 0.35 ? 3 : 1];
     if (t !== taktRobota) {
-      const przed = podskok, teraz = pozaTeraz(t);
+      const przed = podskok, teraz = ch ? ch.poza : pozaTeraz(t);
       taktRobota = t;
       if (teraz !== poza) { if (teraz.slice(0, 5) !== poza.slice(0, 5)) pozaOd = t; poza = teraz; }
+      if (ch) pozaOd = -1e9;
       const skacze = f > 2100 && f < 5600 && ruch() ? Math.abs(Math.sin((f - 2100) / 260)) * 5 : 0;
       podskok = Math.round(t - hop < 460 ? Math.sin((t - hop) / 460 * Math.PI) * 13 : skacze);
       oddech = !ruch() ? 0 : t - pozaOd < 100 ? 2 : Math.sin(t / 620) > 0.35 ? 1 : 0;
@@ -578,23 +689,31 @@ function budScena(plotno, dom, naUklad) {
       taktUst = t0;
       if (S.mowi && S.widmo) { const w = S.widmo(3).map((v) => Math.max(1, Math.round(v * 7))); ustaRys = [w[2], w[1], w[0], w[1], w[2]]; glosno = Math.max(...ustaRys); } else glosno = 0;
     }
-    const stoi = gy + Math.round(rob.y), X = srodekJarva() - A.srodek, Y = stoi - podskok - A.h, gx = Math.round(okoX / 3);
-    const warstwa = (co, y, h, dx, dy, o) => { const n = A.klatki.indexOf(co); buf.klocek(BUD_ATLAS.postac, (n % A.kolumny) * A.w, (n / A.kolumny | 0) * A.h + y, A.w, h, X + dx, Y + y + dy, o); };
+    if (ch) { podskok = ch.faza >= 0 && ch.faza % 2 === 0 ? 1 : 0; poza = ch.poza; }
+    const stoi = gy + Math.round(ch ? ch.y : rob.y), X = (ch ? Math.round(ch.x) : srodekJarva()) - A.srodek, Y = stoi - podskok - A.h, gx = Math.round(okoX / 3), tnij = ch ? ch.tnij : null;
+    const warstwa = (co, y, h, dx, dy, o) => { const n = A.klatki.indexOf(co); buf.klocek(BUD_ATLAS.postac, (n % A.kolumny) * A.w, (n / A.kolumny | 0) * A.h + y, A.w, h, X + dx, Y + y + dy, { tnij, ...o }); };
+    const wKolumnach = (co, y, h, dx, dy, { kolumny: [a, b], ...o }) => { const n = A.klatki.indexOf(co); buf.klocek(BUD_ATLAS.postac, (n % A.kolumny) * A.w + a, (n / A.kolumny | 0) * A.h + y, b - a, h, X + a + dx, Y + y + dy, { tnij, ...o }); };
     // cień na podłodze i, gdy za plecami jest ściana, na ścianie
-    buf.cienPod(X + A.srodek + 4, stoi + 1, 27 - (podskok >> 1), 4);
-    if (!moc && poz < 2.5) for (const [co, y, h] of [[poza, A.szyja, stoi - BUD_GLAB - Y - A.szyja - 4], ["glowa", 0, A.szyja]]) warstwa(co, y, h, 10, 4, { cien: BUD_CIEN });
-    warstwa(poza, TALIA, A.h - TALIA, 0, 0, { moc });
+    if (!tnij) buf.cienPod(X + A.srodek + 4, stoi + 1, 27 - (podskok >> 1), 4, poz > 0.5 && poz < 1.5 ? BUD_CIEN_JASNY : BUD_CIEN);
+    if (!moc && poz < 2.5 && !tnij) for (const [co, y, h] of [[poza, A.szyja, stoi - BUD_GLAB - Y - A.szyja - 4], ["glowa", 0, A.szyja]]) warstwa(co, y, h, 10, 4, { cien: poz > 0.5 && poz < 1.5 ? BUD_CIEN_JASNY : BUD_CIEN });
+    if (ch && ch.faza >= 0) nogi(wKolumnach, ch.faza, { moc }); else warstwa(poza, TALIA, A.h - TALIA, 0, 0, { moc });
     warstwa(poza, 0, TALIA, 0, oddech, { moc });
     warstwa("glowa", A.antena, A.szyja - A.antena, gx, oddech, { moc });
     warstwa("glowa", 0, A.antena, gx + antena, oddech, { kol: glosno > 3 ? JASNA : null });
     // oczy: kierunek spojrzenia, mrugnięcie, radość; przy mówieniu rosną z głośnością, a pod nimi idzie fala dźwięku
     const ox = gx + Math.round(okoX * 0.8), oy = oddech + Math.round(okoY * 0.8) - (glosno ? 4 : 0), [lx, ly, lx2, ly2] = A.oko_l, [px, , px2] = A.oko_p, sr = (ly + ly2) >> 1;
-    const okno = (x, y, w, h) => buf.rect(X + x, Y + y, w, h, "l3");
-    const cieszy = f > 700 || t - hop < 800 || t - przypina < 900 || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1);
+    const okno = (x, y, w, h) => { const a = X + x, b = tnij ? Math.min(a + w, tnij[1]) : a + w; if (!tnij || a >= tnij[0]) buf.rect(a, Y + y, b - a, h, "l3"); };
+    const cieszy = f > 700 || t - hop < 800 || (t >= przypina + 900 && t - przypina < 1500) || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1);
     if (cieszy) for (const x of [lx - 2, px]) for (let k = 0; k < 5; k++) { okno(x + k + ox, sr + 2 - k + oy, 2, 3); okno(x + 8 - k + ox, sr + 2 - k + oy, 2, 3); }
     else if (ruch() && t > mrugnij && t < mrugnij + 130) { okno(lx - 1 + ox, sr - 1 + oy, lx2 - lx + 2, 2); okno(px + ox, sr - 1 + oy, px2 - px, 2); }
     else for (let g = 0; g <= (glosno > 4 ? 1 : 0); g++) warstwa("oczy", ly, ly2 - ly, ox, oy - g);
     if (glosno) ustaRys.forEach((h, i) => okno(lx + i * 5 + ox, ly2 + 2 - (h >> 1) + oddech, 3, h));
+  }
+  // marker w palcach, gdy Jarvo pisze po tablicy
+  function marker(t) {
+    if (Math.round(poz) !== 1 || poza !== "wskazuje") return;
+    const x = srodekJarva() - A.srodek + 94, y = gy - A.h + 53 + (ruch() ? [0, -1, 0, 1][(t / 70 | 0) % 4] : 0);
+    buf.rect(x - 7, y - 3, 11, 4, "m0"); buf.rect(x - 6, y - 2, 8, 2, "c4"); buf.rect(x - 6, y - 2, 8, 1, "c6"); buf.rect(x + 2, y - 2, 2, 2, "m2");
   }
   const JASNA = new Map([[BUD_K.l3, BUD_K.l4]]);
   // poświata za Jarvem w ciemnym holu: ekran i antena oświetlają ścianę i podłogę
@@ -630,8 +749,96 @@ function budScena(plotno, dom, naUklad) {
       for (const [a, b, d2] of n.rz) if (a < dl && b === 3) buf.rect(nx + a, y + 5 + b, Math.min(d2, dl - a), 1, "c4");
     } else for (let i = 0; i < 5; i++) { const pal = ruch() && (ostatni / 500 | 0) % 2 && i === 0 && k; buf.rect(x + (w >> 1) - 31 + i * 13, y + 17, 9, 2, q(pal ? "l3" : "m5")); }
   }
+  // od środka na drzwiach wisi drewniana tabliczka z imieniem, a na tablicy plan: imię w obwódce, gałęzie i rysunki markerem
+  function rysujBiuro(oy, t) {
+    const { drzwi, tab } = biuro, dx = drzwi + 39, dy = oy + gy - BUD_GLAB - 121, pierwsze = S.imie.split(/\s+/)[0], n = [budNapis(pierwsze), budNapis(pierwsze, true)].find((q) => q && q.w > 0 && q.w <= 66);
+    if (n) { const w = n.w + 12; buf.line(dx - 8, dy + 4, dx, dy - 3, "m0"); buf.line(dx + 8, dy + 4, dx, dy - 3, "m0"); buf.cien(dx - (w >> 1) + 2, dy + 6, w, 18); budPlyta(buf, dx - (w >> 1), dy + 4, w, 18, ["d1", "d2", "d4", "d5", "w0"]); buf.napis(n, dx - (n.w >> 1), dy + 5, "d0"); }
+    if (!S.tablica) return;
+    const { imie, lista, obrys } = S.tablica, plan = budPlan(imie, lista, tab.w, tab.h, !szeroko), y0 = tab.y + oy, r = ruch();
+    const wiek = (k, tekst = "") => { let e = spisane.get(k); if (!e || e.tekst !== tekst) { e = { od: Math.max(t, wejscie === null ? 0 : wejscie + WEJSCIE_MS - 250), tekst }; spisane.set(k, e); } return r ? t - e.od : 1e9; };
+    const im = plan.imie, wi = wiek("imie");
+    budKreskaMarkera(buf, tab.x, y0, [budOwalPunkty(im.x + im.w / 2, im.y + 8, im.rx, im.ry)], gladko(wi / 520), "m2");
+    for (const e of plan.wezly) {
+      const w = wiek(e.klucz, e.maly ? "" : e.tekst);
+      if (e.kreska) { const l = budLukPunkty(e.kreska, szeroko ? 0.12 : 0.2), q = gladko(w / 380); budKreskaMarkera(buf, tab.x, y0, [l], q, e.kolor); }
+      if (e.ikona) budKreskaMarkera(buf, tab.x + e.ikona[0], y0 + e.ikona[1], BUD_IKONY[e.temat] || BUD_IKONY.kropka, gladko((w - 300) / 480), e.maly ? "m3" : e.kolor, 1);
+    }
+    // zdjęte zapisy: smuga po gąbce, która znika
+    const teraz = new Set(plan.wezly.map((e) => e.klucz));
+    for (const [k, e] of narysowane) if (!teraz.has(k) && lista.every((l) => l.klucz !== k)) { if (r) starte.push({ ...e, od: t }); narysowane.delete(k); spisane.delete(k); }
+    for (const e of plan.wezly) narysowane.set(e.klucz, e);
+    for (let i = starte.length - 1; i >= 0; i--) {
+      const e = starte[i], q = (t - e.od) / 520, hh = e.maly ? 15 : 46;
+      if (q >= 1) { starte.splice(i, 1); continue; }
+      buf.dith(tab.x + e.x - 4, y0 + e.y, Math.round((e.w + 8) * Math.min(1, q * 2.4)), hh, "w3", (a, b) => (1 - q) * (0.75 - Math.abs(((a * 0.35 + b) % 9) - 4.5) / 7));
+      if (q < 0.45) { const gx = tab.x + e.x - 4 + Math.round((e.w + 8) * q * 2.2), gy2 = y0 + e.y + (hh >> 1) - 5 + Math.round(Math.sin(q * 28) * 5); budPlyta(buf, gx, gy2, 18, 10, ["m3", "m4", "y2", "y3", "w0"]); }
+    }
+    if (obrys) { const w = wiek("obrys"); budKreskaMarkera(buf, tab.x, y0, [budOwalPunkty(tab.w / 2, (tab.h - 15) / 2, tab.w / 2 - 5, (tab.h - 15) / 2 - 3, -1.9, 6.6, 0.32)], gladko(w / 700), "c4", 3); }
+  }
+  const WEJSCIE_MS = 2050;
+  // skrzydło drzwi w czterech położeniach (otw 0..1), zawiasy z lewej, otwiera się od widza: bliżej zawiasów wyższe
+  function skrzydlo(B, zr, x, y, otw) {
+    const k = Math.min(4, Math.round(otw * 4)), w = [78, 58, 36, 18, 9][k], skos = [0, 4, 8, 10, 11][k], moc = [[256, 256, 256], [226, 222, 226], [196, 190, 202], [164, 158, 178], [146, 142, 166]][k];
+    for (let i = 0; i < w; i++) {
+      const sx = Math.min(77, Math.floor((i + 0.5) / w * 78)), a = Math.round(skos * i / w), h = 133 - a - Math.round(a * 0.6);
+      for (let j = 0; j < h; j++) B.dot(x + i, y + a + j, budRazy(zr[Math.min(132, Math.floor((j + 0.5) / h * 133)) * 78 + sx], moc));
+    }
+    if (k) { const a = skos; B.rect(x + w, y + a, 2, 133 - a - Math.round(a * 0.6), "m0"); }
+  }
+  const wytnijDrzwi = (zr, x, y) => { const o = new Uint32Array(78 * 133); for (let j = 0; j < 133; j++) for (let i = 0; i < 78; i++) if (x + i >= 0 && x + i < W) o[j * 78 + i] = zr[(y + j) * W + x + i]; return o; };
+
+  // hol → biuro: Jarvo podchodzi, naciska klamkę, drzwi otwierają się w głąb, wchodzi w światło, a prostokąt biura rośnie od progu na cały ekran
+  function rysujWejscie(t) {
+    const e = t - wejscie, f = gy - BUD_GLAB, dx = cx0 + 20, dy = f - 133, lin = (a, b) => Math.max(0, Math.min(1, (e - a) / (b - a))), start = cx0 - 59, kl = cx0 + 22;
+    const otw = lin(620, 900), wzrost = gladko(lin(1120, 1700)), faza = (od) => Math.max(0, (e - od) / CHOD_MS | 0) % 4, caly = wzrost >= 1;
+    // biuro w drugim buforze: widać je najpierw w świetle drzwi
+    if (!drugi) drugi = budPlansza(W, H);
+    const hol = buf;
+    if (e > 600) {
+      buf = drugi; buf.d.set(pietra[1].d); poz = 1;
+      if (e > 1380) {
+        const { drzwi } = biuro, q = lin(1420, 1980), ot2 = 1 - lin(1880, 2050), w0 = wytnijDrzwi(pietra[1].d, drzwi, dy);
+        if (ot2 > 0) { buf.rect(drzwi, dy, 78, 133, "m1"); buf.dith(drzwi, dy, 78, 133, "m3", (i, j) => 0.7 - (j - dy) / 200); buf.rect(drzwi, f - 6, 78, 6, "d1"); skrzydlo(buf, w0, drzwi, dy, ot2); }
+        rysujBiuro(0, t); rysujLampki(0);
+        const x = drzwi + 39 + (start - drzwi - 39) * q;
+        robot(t, { x, y: -8 * (1 - lin(1420, 1620)), poza: "luz", faza: q < 1 ? faza(1420) : -1, tnij: null });
+      } else { rysujBiuro(0, t); rysujLampki(0); }
+      buf = hol; poz = 0;
+    }
+    if (caly) { buf.d.set(drugi.d); return; }
+    buf.d.set(swiatlo.d); rysujSzyld(0);
+    if (otw > 0) {
+      for (let j = dy; j < f; j++) if (j >= 0) buf.d.set(drugi.d.subarray(j * W + dx, j * W + Math.min(W, dx + 78)), j * W + dx);
+      buf.swiec(dx, Math.max(0, dy), 78, 133, "y1", (i, j) => 0.5 * otw - Math.hypot((i - dx - 39) / 90, (j - f) / 260) * 0.3);
+      if (otw >= 1) { buf.rect(dx, f - 1, 78, 1, "w1"); }
+      skrzydlo(buf, wytnijDrzwi(swiatlo.d, dx, Math.max(0, dy)), dx, dy, otw);
+      // światło z progu na podłodze i ścianie: trapez, im bliżej, tym szerszy
+      buf.swiec(dx - 40, f, 158, BUD_GLAB + 12, "d4", (i, j) => (Math.abs(i - dx - 39) < 40 + (j - f) * 1.8 ? 0.75 * otw : 0)); buf.swiec(dx - 60, dy - 40, 198, 180, "y1", (i, j) => { const a = Math.max(0, dx - i, i - dx - 78), b = Math.max(0, dy - j); return a || b ? otw * (0.5 - Math.hypot(a, b) / 90) : 0; });
+    } else if (e > 470) {                       // klamka w dół
+      buf.rect(dx + 53, dy + 55, 13, 9, "c3"); buf.rect(dx + 53, dy + 58, 13, 1, "c2"); buf.line(dx + 57, dy + 66, dx + 69, dy + 60, "m0", 5); buf.line(dx + 57, dy + 66, dx + 69, dy + 60, "m6", 3); buf.line(dx + 57, dy + 65, dx + 69, dy + 59, "w0", 1);
+    }
+    if (e < 470) robot(t, { x: start + (kl - start) * lin(0, 450), y: 0, poza: "luz", faza: e < 450 ? faza(0) : -1, tnij: null });
+    else if (e < 860) robot(t, { x: kl, y: 0, poza: "wskazuje", faza: -1, tnij: null });
+    else {
+      const a = lin(860, 1080), b = lin(1080, 1480), x = kl + (dx + 39 - kl) * a + 86 * b;
+      if (b < 1) robot(t, { x, y: -9 * a, poza: "luz", faza: faza(860), tnij: a < 1 ? null : [dx, dx + 78] });
+    }
+    if (wzrost > 0) {                           // kamera wchodzi za nim
+      const x0 = Math.round(dx * (1 - wzrost)), x1 = Math.round(dx + 78 + (W - dx - 78) * wzrost), y0 = Math.round(dy * (1 - wzrost)), y1 = Math.round(f + (H - f) * wzrost), pas = 10;
+      for (let j = y0; j < y1; j++) {
+        if (j < 0) continue;
+        for (let i = x0; i < x1; i++) {
+          const kr = Math.min(i - x0, x1 - 1 - i, j - y0, y1 - 1 - j);
+          if (kr >= pas) { const m = x1 - pas - i; if (m > 0) { buf.d.set(drugi.d.subarray(j * W + i, j * W + i + m), j * W + i); i += m - 1; } continue; }
+          if ((kr + 1) / pas > BUD_BAYER[(j & 3) * 4 + (i & 3)]) buf.d[j * W + i] = kr < 3 ? BUD_K.w0 : drugi.d[j * W + i];
+        }
+      }
+    }
+  }
+  function pomin() { if (wejscie === null) return; wejscie = null; poz = z = ku = 1; for (const e of spisane.values()) e.od = Math.min(e.od, performance.now()); naPrzejscie(false); budz(); }
+
   function rysujLampki(oy) {
-    const x0 = szeroko ? cx0 - 134 : -10, x1 = W + 8, n = szeroko ? 14 : 12, zap = lampkiTeraz * n, lina = (x) => { const t = ((x - x0) / (x1 - x0) * 2) % 1; return oy + (szeroko ? 34 : 2) + Math.round(34 * t * (1 - t) * (szeroko ? 2 : 0.9)); };
+    const x0 = szeroko ? cx0 - 134 : -10, x1 = W + 8, n = szeroko ? 14 : 12, zap = lampkiTeraz * n, lina = (x) => { const t = ((x - x0) / (x1 - x0) * 2) % 1; return oy + (szeroko ? 34 : -9) + Math.round(34 * t * (1 - t) * (szeroko ? 2 : 0.9)); };
     for (let x = x0, py = lina(x0); x < x1; x++) { const y = lina(x), a = Math.min(y, py), d = Math.max(2, Math.abs(y - py) + 1); buf.rect(x, a, 1, d, "m2"); buf.rect(x, a + 5, 1, d, "w3"); py = y; }      // kabel i jego cień na ścianie
     for (let i = 0; i < n; i++) {
       const x = Math.round(x0 + (i + 0.5) * (x1 - x0) / n), y = lina(x), on = i < zap, [lo, c, hi, bl] = on ? [["c3", "c4", "c6", "c5"], ["l1", "l3", "l4", "l1"], ["y1", "y2", "y3", "y1"]][i % 3] : ["w4", "w2", "w0", null];
@@ -712,6 +919,9 @@ function budScena(plotno, dom, naUklad) {
 
   function rysuj(t) {
     if (!W) return;
+    const napisy = dom.querySelector(".j-tab");
+    if (napisy) { const y = `translateY(${Math.round((1 - poz) * H) * P}px)`; if (napisy.style.transform !== y) napisy.style.transform = y; napisy.style.visibility = wejscie === null && Math.abs(poz - 1) >= 1 ? "hidden" : ""; }
+    if (wejscie !== null) { if (t - wejscie >= WEJSCIE_MS) { wejscie = null; poz = z = ku = 1; naPrzejscie(false); } else { const q = poz; oswietl(1); rysujWejscie(t); poz = q; ctx.putImageData(obraz, 0, 0); return; } }
     const f = S.final ? t - finalOd : -1, swit = f < 0 ? 0 : ruch() ? gladko((f - 1500) / 2600) : 1;
     oswietl(jasnosc);
     // piętra pod kamerą, górne na końcu: zasłania wieżę, która na telefonie jest wyższa niż jej piętro
@@ -721,7 +931,7 @@ function budScena(plotno, dom, naUklad) {
       const src = nr === 0 ? swiatlo.d : pietra[nr].d, od = Math.max(0, -oy), ile = H - Math.max(0, -oy) - Math.max(0, oy);
       buf.d.set(src.subarray(od * W, (od + ile) * W), Math.max(0, oy) * W);
       if (nr === 0) rysujSzyld(oy);
-      if (nr === 1) rysujLampki(oy);
+      if (nr === 1) { rysujBiuro(oy, t); rysujLampki(oy); }
       if (nr === 2) rysujSale(oy, t);
       if (nr === 3) {
         const noc = pietra[3], dzien = pietra[4], wschod = swit > 0 ? (ruch() ? gladko((f - 1800) / 3200) : 1) : 0;
@@ -748,10 +958,12 @@ function budScena(plotno, dom, naUklad) {
     if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 6, gy - 62, 5, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 4, gy - 61, 13, 0.7, "l2"); }
     poswiata();
     robot(t);
+    marker(t);
     rysujKostke(t, f);
     rysujFinal(t, f);
     for (const s of iskry) buf.rect(Math.round(s.x), Math.round(s.y), 2, 2, s.c);
     const wstrzas = ruch() && f > START_OKIEN && f < START_OKIEN + 240 ? ((f / 40 | 0) % 2 ? 1 : -1) : 0;
+    if (zanik) { const q = (t - zanik.od) / zanik.ms; if (q >= 1 || zanik.d.length !== buf.d.length) zanik = null; else for (let i = 0; i < zanik.d.length; i++) if (q < BUD_BAYER[((i / W | 0) & 3) * 4 + (i % W & 3)]) buf.d[i] = zanik.d[i]; }
     ctx.putImageData(obraz, 0, wstrzas);
   }
 
@@ -771,7 +983,7 @@ function budScena(plotno, dom, naUklad) {
     const widac = t - ptr.t < 2200, gx = rob.x + 38, ox = widac ? ptr.x - gx : S.patrz ? S.patrz[0] * 100 : 0, oy = widac ? ptr.y - (gy + rob.y - 84) : S.patrz ? S.patrz[1] * 100 : 0, q = 1 - Math.exp(-dt * 9);
     okoX += (Math.max(-3, Math.min(3, ox / 34)) - okoX) * q; okoY += (Math.max(-3, Math.min(3, oy / 40)) - okoY) * q;
     if (t > mrugnij + 130) mrugnij = t + 2200 + Math.random() * 3800;
-    return S.mowi || j < 1 || jr < 1 || (S.krok === "pokaz" && S.pokaz && t < S.pokaz.od + S.pokaz.ms + 200) || bl < 400 || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
+    return starte.length > 0 || wejscie !== null || zanik !== null || t - przypina < 1500 || S.mowi || j < 1 || jr < 1 || (S.krok === "pokaz" && S.pokaz && t < S.pokaz.od + S.pokaz.ms + 200) || bl < 400 || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
   }
   function klatka(t) {
     raf = 0;
@@ -799,7 +1011,9 @@ function budScena(plotno, dom, naUklad) {
       if (n.krok && n.krok !== S.krok) {
         const cel = BUD_PIETRA[n.krok];
         if (S.krok === "witaj") { lampaOd = t; }
-        if (cel !== ku) { z = poz; ku = cel; jazda = t; }
+        if (cel === 1 && ku === 0 && ruch() && W) { wejscie = t; naPrzejscie(true); }
+        else if (cel === 0 && ku === 1 && ruch() && W) { pomin(); zanik = { od: t, ms: 420, d: buf.d.slice() }; poz = z = ku = 0; }
+        else if (cel !== ku) { pomin(); z = poz; ku = cel; jazda = t; }
       }
       if (n.final && !S.final) { wystrzelone = 0; finalOd = ruch() ? Math.max(t, jazda + 900) : -1e9; hop = finalOd + 2200; }
       if (n.imie && !S.imie) { hop = t; macha = t; }
@@ -812,32 +1026,63 @@ function budScena(plotno, dom, naUklad) {
       budz();
     },
     odRazu(k) { poz = z = ku = BUD_PIETRA[k]; lampaOd = -1e9; S.krok = k; if (W) ustawRobota(-1e9); },
-    przypnij() { przypina = performance.now(); budz(); },
+    pomin,
+    pisze() { przypina = Math.max(performance.now(), wejscie === null ? 0 : wejscie + WEJSCIE_MS - 250); budz(); },
     koniec() { zyje = false; if (raf) cancelAnimationFrame(raf); obs.disconnect(); window.removeEventListener("pointermove", wskaznik); document.removeEventListener("visibilitychange", budz); bezRuchu.removeEventListener("change", budz); },
   };
 }
 
 // Scena w React: `krok`, `imie`, `lampki` (0..1 z długości opowieści), `prad` (0..1 pobierania modelu), `final` (mózg
-// podłączony), `kartki` (ile wisi na ścianie: nowa = Jarvo ją przypina), `patrz` ([x, y] kierunek oczu). Dzieci (dymek,
-// kartki) dostają w stylu --p (piksel rysunku), --os (oś sceny) i --grunt (wysokość podłogi) w pikselach CSS, a --sale
-// i --tresc to lewy brzeg pokojów pokazu i miejsce na tekst obok nich. `pokaz` = { nr, gotowe, od, ms }: pokój, w którym
-// trwa praca, ile pokojów skończyło, kiedy zaczęła się scena (performance.now) i ile trwa; `nazwa` trafia na stronę w pokoju.
-function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, kartki = 0, mowi = false, agenci = 9, patrz = null, pokaz = null, nazwa = "", widmo, children }) {
-  const dom = useRef(null), plotno = useRef(null), scena = useRef(null), bylo = useRef(kartki);
+// podłączony), `patrz` ([x, y] kierunek oczu), `tablica` (plan w biurze: { imie, lista: [{ klucz, rodzaj, temat, opis,
+// tekst, stala, zdejmij }], obrys, napisy, zdejmij }). Dzieci (dymek) dostają w stylu --p, --os (oś sceny) i --grunt
+// (wysokość podłogi) w pikselach CSS, a --sale i --tresc to lewy brzeg pokojów pokazu i miejsce na tekst obok nich; --sala-…
+// to rozmiar pokoju i odstęp. `pokaz` = { nr, gotowe, od, ms }: pokój, w którym trwa praca, ile pokojów skończyło, kiedy
+// zaczęła się scena (performance.now) i ile trwa; `nazwa` trafia na stronę w pokoju. W czasie wejścia do biura rodzic ma
+// atrybut data-wchodzi, a klawisz albo dotknięcie przeskakuje na koniec.
+function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, tablica = null, mowi = false, agenci = 9, patrz = null, pokaz = null, nazwa = "", widmo, children }) {
+  const dom = useRef(null), plotno = useRef(null), scena = useRef(null), [uklad, setUklad] = useState(null);
+  // w windzie do pokazu plan jedzie razem ze ścianą, już tylko do patrzenia
+  const ostatnia = useRef(null), zywa = tablica;
+  if (tablica) ostatnia.current = tablica; else if (krok !== "pokaz") ostatnia.current = null;
+  tablica = tablica || ostatnia.current;
+  const zapis = tablica ? tablica.lista.map((e) => `${e.klucz}:${e.stala ? e.tekst : ""}`).join("|") + (tablica.obrys || "") : "", bylo = useRef(zapis);
   useEffect(() => {
+    const poz = dom.current.parentElement, zdejmij = () => { for (const n of ["pointerdown", "keydown"]) window.removeEventListener(n, pomin, true); };
+    const pomin = (e) => { if (!e.repeat) scena.current.pomin(); };
     const s = scena.current = budScena(plotno.current, dom.current, (u) => {
-      const st = dom.current.parentElement.style;
-      st.setProperty("--sale", `${u.sale}px`); st.setProperty("--tresc", `${u.tresc}px`);
-      st.setProperty("--p", `${u.p}px`); st.setProperty("--os", `${u.os}px`); st.setProperty("--grunt", `${u.grunt}px`);
+      for (const [k, v] of Object.entries({ sale: u.sale, tresc: u.tresc, p: u.p, os: u.os, grunt: u.grunt, px: u.px, "dym-x": u.dym.x, "dym-w": u.dym.w, "dym-ogon": u.dym.ogon, "dym-d": u.dym.d, "sala-w": BUD_SALA.w * u.px, "sala-h": BUD_SALA.h * u.px, "sala-kx": u.kx, "sala-ky": u.ky })) poz.style.setProperty(`--${k}`, `${v}px`);
+      if (u.siatka) delete poz.dataset.jednaSala; else poz.dataset.jednaSala = "";
+      setUklad((b) => (b && ["px", "waski"].every((k) => b[k] === u[k]) && ["x", "y", "w", "h"].every((k) => b.tab[k] === u.tab[k]) ? b : { px: u.px, waski: u.waski, tab: u.tab }));
+    }, (trwa) => {
+      zdejmij();
+      if (trwa) { poz.dataset.wchodzi = ""; setTimeout(() => { if ("wchodzi" in poz.dataset) for (const n of ["pointerdown", "keydown"]) window.addEventListener(n, pomin, true); }, 0); } else delete poz.dataset.wchodzi;
     });
     s.stan({ widmo });
     s.odRazu(krok);
-    return () => s.koniec();
+    return () => { zdejmij(); s.koniec(); };
   }, []);
-  useEffect(() => { scena.current.stan({ krok, imie, lampki, prad, final, mowi, agenci, patrz, pokaz, nazwa }); },
-    [krok, imie, lampki, prad, final, mowi, agenci, patrz && patrz.join(), pokaz && Object.values(pokaz).join(), nazwa]);
-  useEffect(() => { if (kartki > bylo.current) scena.current.przypnij(); bylo.current = kartki; }, [kartki]);
-  return html`<div class="j-bud" ref=${dom}><canvas ref=${plotno} aria-hidden="true"></canvas>${children}</div>`;
+  useEffect(() => { scena.current.stan({ krok, imie, lampki, prad, final, mowi, agenci, patrz, pokaz, nazwa, tablica }); },
+    [krok, imie, lampki, prad, final, mowi, agenci, patrz && patrz.join(), pokaz && Object.values(pokaz).join(), nazwa, zapis]);
+  useEffect(() => { if (zapis.length > bylo.current.length) scena.current.pisze(); bylo.current = zapis; }, [zapis]);
+  return html`<div class="j-bud" ref=${dom}><canvas ref=${plotno} aria-hidden="true"></canvas>${tablica && uklad && html`<${Tablica} ...${tablica} uklad=${uklad} martwa=${!zywa}/>`}${children}</div>`;
+}
+
+// tekst na tablicy: prawdziwy tekst krojem markera, w miejscach z budPlan; kreski i rysunki maluje scena pod spodem
+let budKrojGotowy = null;
+function Tablica({ imie, lista, obrys, napisy, zdejmij, martwa = false, uklad: { px, waski, tab } }) {
+  const [rozwin, setRozwin] = useState(false);
+  useEffect(() => { if (!budKrojGotowy && window.FontFace) { budKrojGotowy = new FontFace("Jarvo Marker", `url(${BUD_KROJ})`); document.fonts.add(budKrojGotowy); budKrojGotowy.load().catch(() => {}); } }, []);
+  const plan = budPlan(imie, lista, tab.w, tab.h, waski), dodatki = lista.filter((e) => !e.stala), stos = plan.reszta > 0;
+  const miejsce = (x, y, w) => ({ left: `${x * px}px`, top: `${y * px}px`, width: `${w * px}px` });
+  const wpis = (e) => (e.stala ? html`<div data-kartka=${e.rodzaj} title=${e.tekst}><small>${e.opis}</small><b>${e.tekst}</b></div>`
+    : html`<button type="button" data-kartka=${e.rodzaj} title=${e.tekst} aria-label=${e.zdejmij} onClick=${() => zdejmij(e.klucz)}><b>${e.tekst}</b><${Ikona} n="x" r=${14}/></button>`);
+  return html`<div class="j-tab" inert=${martwa} aria-hidden=${martwa || undefined} style=${{ left: `${tab.x * px}px`, top: `${tab.y * px}px`, width: `${tab.w * px}px`, height: `${tab.h * px}px` }}>
+    <ul aria-label=${napisy.sciana}>
+      <li key="imie" class="j-tab-imie" style=${miejsce(plan.imie.x - 6, plan.imie.y, plan.imie.w + 12)}><b title=${imie}>${imie}</b></li>
+      ${!rozwin && plan.wezly.map((e) => html`<li key=${`${e.klucz}:${e.stala ? e.tekst : ""}`} class=${cx(e.maly && "is-maly")} style=${{ ...miejsce(e.x, e.y, e.w), "--wiersze": e.wiersze, "--kolor": `var(--tab-${e.kolor})` }}>${wpis(e)}</li>`)}
+      ${stos && html`<li key="stos" class="j-tab-stos" style=${waski ? { right: `${3 * px}px`, top: `${3 * px}px` } : miejsce(...plan.resztaXY, 40)}><button type="button" aria-expanded=${rozwin} aria-label=${rozwin ? napisy.mniej : napisy.wiecej} onClick=${() => setRozwin(!rozwin)}>${rozwin ? html`<${Ikona} n="x" r=${16}/>` : `+${plan.reszta}`}</button></li>`}
+      ${rozwin && stos && html`<li key="lista" class="j-tab-lista"><ul>${(waski ? lista : dodatki).map((e) => html`<li key=${e.klucz}>${wpis(e)}</li>`)}</ul></li>`}
+    </ul>${obrys && html`<p class="j-tab-obrys">${obrys}</p>`}</div>`;
 }
 
 Zasoby.daj({ Budynek, Napis, Rysunek });
