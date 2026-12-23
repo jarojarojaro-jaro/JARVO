@@ -1,7 +1,8 @@
 // Pierwsze spotkanie (docs/HQ.md „Pierwsze spotkanie”): pierwszy dzień w budynku Jarva, zaraz po instalacji, na całym
-// ekranie (bez paska rozmów i górnej belki, 90-app.js) i bez modelu. Cztery kroki: powitanie w ciemnym holu („Zapal
-// światło”), imię (staje na szyldzie nad drzwiami), opowieść (swobodny tekst; linki, miejsca i narzędzia rozpoznane
-// w tekście Jarvo przypina na ścianie) i mózg (konto ChatGPT, model na tym komputerze, klucz API, program
+// ekranie (bez paska rozmów i górnej belki, 90-app.js) i bez modelu. Kroki: powitanie w ciemnym holu („Zapal światło”),
+// imię (staje na szyldzie nad drzwiami), zajęcie, firma, co najważniejsze, opowieść (swobodny tekst; linki, miejsca
+// i narzędzia rozpoznane w tekście Jarvo przypina na ścianie), pokaz (cztery pokoje, w których praca dzieje się na
+// oczach: strona, film, źródła, komputer; odpowiedzi są już wtedy zapisane) i mózg (konto ChatGPT, model na tym komputerze, klucz API, program
 // z subskrypcją). Scenę rysuje pakiet „budynek” (37-budynek.js); bez niego kroki działają tak samo, tylko bez obrazu.
 // Zapis: POST /app/poznanie → USER.md i opowieść w skarbcu. Szkic żyje w przeglądarce, dopóki się nie zapisze.
 // Podłączenie mózgu zapala budynek, Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera się wątek „Pierwsza
@@ -59,6 +60,8 @@ Object.assign(SLOWNIK.pl, {
   "poz.cel.nauka": "Nauczyć się czegoś", "poz.cel.projekt": "Skończyć projekt", "poz.cel.wolne": "Mieć więcej czasu", "poz.cel.pokazac": "Pokazać światu, co robię", "poz.cel.porzadek": "Porządek w sprawach",
   "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "najważniejsze", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie kartki: {n}", "poz.mniej_kartek": "Zwiń kartki",
   "poz.h_historia": "Opowiesz mi *więcej?*",
+  "poz.h_pokaz_strona": "Twoja *strona*", "poz.h_pokaz_film": "Złożymy Ci *film*", "poz.h_pokaz_research": "Sprawdzimy *źródła*", "poz.h_pokaz_komputer": "Kliknę *za Ciebie*",
+  "poz.pokaz": "Co umiemy", "poz.pokaz_strona": "Strona", "poz.pokaz_film": "Film", "poz.pokaz_research": "Źródła", "poz.pokaz_komputer": "Komputer",
   "poz.h_mozg": "Brakuje mi *mózgu.*", "poz.h_mam_mozg": "Mam *mózg!*", "poz.h_final": "Budynek *działa.*",
   "poz.witaj_o": "{zespol}, a to nasz budynek. Na razie jest w nim ciemno i pusto, bo jeszcze się nie znamy.",
   "poz.witaj_kroki": "Kilka krótkich pytań i zaczynamy.", "poz.pomin_pytanie": "Pomiń pytanie", "poz.swiatlo": "Zapal światło",
@@ -90,7 +93,9 @@ Object.assign(SLOWNIK.pl, {
   "poz.kupon_cli_o": "Na tym komputerze działa: {co}. Może odpowiadać za mnie, ale własnymi narzędziami.", "poz.zapisane": "Zapisane. Przeczytam wszystko, gdy dostanę mózg.",
   "mowa.imie": "Cześć, jestem Jarvo. A Ty, jak masz na imię?", "mowa.zajecie": "Miło mi! To powiedz, czym się zajmujesz?", "mowa.firma": "A masz swoją firmę? Jak nie, to też dobrze.",
   "mowa.firma_nazwa": "O, świetnie, a jak się nazywa?", "mowa.cel": "Dobra, i co jest teraz dla Ciebie najważniejsze?",
-  "mowa.historia": "A jak masz chwilę, opowiedz mi o sobie coś więcej, co tylko chcesz. Możesz też pominąć, nie obrażę się.", "mowa.mozg": "No dobrze, zostaje jeden drobiazg: mózg. Skąd go bierzemy?",
+  "mowa.historia": "A jak masz chwilę, opowiedz mi o sobie coś więcej, co tylko chcesz. Możesz też pominąć, nie obrażę się.", "mowa.pokaz_strona": "Zbudujemy Ci stronę. Mówisz, jaka ma być, i już powstaje.", "mowa.pokaz_film": "Z Twoich nagrań albo z samego pomysłu złożymy film.",
+  "mowa.pokaz_research": "Przeczytamy źródła i zbierzemy to, co ważne, w jednej notatce z linkami.", "mowa.pokaz_komputer": "A gdy trzeba coś wyklikać, siadam do komputera i robię to za Ciebie.",
+  "mowa.mozg": "No dobrze, zostaje jeden drobiazg: mózg. Skąd go bierzemy?",
   "mowa.mozg_zapisane": "Zapisane, zostaje jeden drobiazg: mózg. Skąd go bierzemy?", "mowa.mam_mozg": "O, tak lepiej! Mam mózg, no to do roboty.", "mowa.gotowe": "Zespół już siada do pracy.",
   "poz.final_o": "Zespół siada do pracy.",
   "poz.przejdz": "Przejdź od razu",
@@ -144,6 +149,8 @@ Object.assign(SLOWNIK.en, {
   "poz.cel.klienci": "More customers", "poz.cel.czas": "Less paperwork and messages", "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads",
   "poz.cel.nauka": "Learning something", "poz.cel.projekt": "Finishing a project", "poz.cel.wolne": "Having more time", "poz.cel.pokazac": "Showing my work to the world", "poz.cel.porzadek": "Getting organised",
   "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "matters most", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all cards: {n}", "poz.mniej_kartek": "Collapse the cards",
+  "poz.h_pokaz_strona": "Your own *website*", "poz.h_pokaz_film": "We'll make your *video*", "poz.h_pokaz_research": "We'll check the *sources*", "poz.h_pokaz_komputer": "I'll click *for you*",
+  "poz.pokaz": "What we can do", "poz.pokaz_strona": "Website", "poz.pokaz_film": "Video", "poz.pokaz_research": "Sources", "poz.pokaz_komputer": "Computer",
   "poz.h_historia": "Want to tell me *more?*", "poz.h_mozg": "I need a *brain.*", "poz.h_mam_mozg": "I have a *brain!*", "poz.h_final": "We're *open.*",
   "poz.witaj_o": "{zespol}, and this is our building. It's dark and empty for now, because we haven't met yet.",
   "poz.witaj_kroki": "A few short questions and we're off.", "poz.pomin_pytanie": "Skip this question", "poz.swiatlo": "Turn on the light",
@@ -178,18 +185,21 @@ Object.assign(SLOWNIK.en, {
   "poz.kupon_cli_o": "Running on this computer: {co}. It can answer for me, but with its own tools.", "poz.zapisane": "Saved. I'll read all of it once I have a brain.",
   "mowa.imie": "Hi, I'm Jarvo. And you, what's your name?", "mowa.zajecie": "Nice to meet you! So tell me, what do you do?", "mowa.firma": "Do you have your own business? If not, that's fine too.",
   "mowa.firma_nazwa": "Oh, great, and what's it called?", "mowa.cel": "All right, and what matters most to you right now?",
-  "mowa.historia": "If you have a moment, tell me a bit more about you, anything you like. Or skip it, no hard feelings.", "mowa.mozg": "All right, just one small thing left: a brain. Where do we get one?",
+  "mowa.historia": "If you have a moment, tell me a bit more about you, anything you like. Or skip it, no hard feelings.", "mowa.pokaz_strona": "We can build you a website. You tell us what it should be, and we make it.", "mowa.pokaz_film": "From your footage, or just an idea, we put together a video.",
+  "mowa.pokaz_research": "We read the sources and gather what matters in one note, with links.", "mowa.pokaz_komputer": "And when something needs clicking, I sit down at the computer and do it for you.",
+  "mowa.mozg": "All right, just one small thing left: a brain. Where do we get one?",
   "mowa.mozg_zapisane": "Saved, just one small thing left: a brain. Where do we get one?", "mowa.mam_mozg": "Oh, much better! I've got a brain, let's get to work.", "mowa.gotowe": "The team is getting to work.",
   "poz.final_o": "The team is getting to work.",
   "poz.przejdz": "Go there now",
 });
 
-const POZNANIE_KROKI = ["witaj", "imie", "zajecie", "firma", "cel", "historia", "mozg"];
+const POZNANIE_KROKI = ["witaj", "imie", "zajecie", "firma", "cel", "historia", "pokaz", "mozg"];
+const POZNANIE_POKAZ = ["strona", "film", "research", "komputer"];
+const POKAZ_WJAZD_MS = 700, POKAZ_BEZ_GLOSU_MS = 4700, POKAZ_MIN_MS = 3100;   // zanim ruszy pierwsza praca (jedzie winda); scena bez głosu; najkrótsza praca
 const POZNANIE_ZAJECIA = ["firma", "etat", "nauka", "tworze", "emerytura"];
 // co najważniejsze: inne odpowiedzi dla firmy, inne dla ucznia, twórcy, pracownika i hobby
 const POZNANIE_CELE = { firma: ["klienci", "czas", "rolki", "strona", "reklamy"], inne: ["nauka", "projekt", "wolne", "pokazac", "porzadek"] };
-const POZNANIE_SZKIC = "jarvo.poznanie.szkic.v1";      // odpowiedzi i krok w tej przeglądarce, do zapisu na serwerze
-const POZNANIE_PUSTE = { imie: "", zajecie: "", status: "", maFirme: null, firma: "", linki: "", cel: "", historia: "", zdjete: [] };
+const POZNANIE_PUSTE = { imie: "", zajecie: "", status: "", maFirme: null, firma: "", linki: "", cel: "", historia: "", zdjete: [], pokaz: 0, pokazane: 0 };
 const HISTORIA_MAKS = 20000, KARTKI_MAKS = 12, LINKI_MAKS = 6;
 const PO_ZMIANIE_MS = 400;                                // drugi klik dwukliku trafia już w następny ekran, więc go nie liczymy
 // słowa, które przy rozpoznanym linku nic nie dodają („mój insta @kometa”); bez linku zostają, jak je ktoś wpisał
@@ -323,14 +333,14 @@ const Poznanie = {
 
 // Mówione kwestie: stałe, bez imienia w środku (imię jest tylko na ekranie), bo mogą mieć gotowe nagranie
 // hq/web/glos/<język>/<klucz>.mp3. Tekst kwestii to „mowa.<klucz>”; zmiana tekstu wymaga nowego nagrania.
-const POZNANIE_MOWA = ["imie", "zajecie", "firma", "firma_nazwa", "cel", "historia", "mozg", "mozg_zapisane", "mam_mozg", "gotowe"];
+const POZNANIE_MOWA = ["imie", "zajecie", "firma", "firma_nazwa", "cel", "historia", "pokaz_strona", "pokaz_film", "pokaz_research", "pokaz_komputer", "mozg", "mozg_zapisane", "mam_mozg", "gotowe"];
 // zapisane wcześniej zajęcie: gotowa odpowiedź wraca jako wybór, reszta jako własny opis
 const zajecieZTekstu = (t) => { const status = POZNANIE_ZAJECIA.find((k) => T(`poz.zaj.${k}`) === t); return status ? { status } : { zajecie: t }; };
 const mowaPoznania = (klucz) => ({ nagranie: klucz, tekst: T(`mowa.${klucz}`) });
 // klucz kwestii na dany krok. W ciemnym holu Jarvo milczy: przeglądarka nie gra dźwięku przed pierwszym kliknięciem,
 // więc „Cześć” pada dopiero po zapaleniu światła.
 function kwestiaPoznania(krok, d) {
-  if (krok === "witaj") return null;
+  if (krok === "witaj" || krok === "pokaz") return null;      // w pokazie każdy pokój ma własną kwestię (`pokaz_<pokój>`)
   if (krok === "firma" && d.maFirme) return "firma_nazwa";
   if (krok !== "mozg") return krok;
   return d.start ? "mam_mozg" : d.model ? "gotowe" : d.zapisane ? "mozg_zapisane" : "mozg";
@@ -875,7 +885,10 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const zmien = (n) => setD((x) => ({ ...x, ...n }));
   const { historia, zdjete } = d;
   const [serwer, setSerwer] = useState(null);             // GET /app/poznanie: to, co już zapisane
-  const [zapisane, setZapisane] = useState(false);
+  const [zapisane, setZapisane] = useState(krok === "pokaz");          // pokaz przychodzi po zapisie, także po odświeżeniu
+  const [prosto, setProsto] = useState(false);           // z opowieści prosto do mózgu („Popraw opowieść”), bez pokazu
+  const [scena, setScena] = useState({ od: 0, ms: 1 });  // pokaz: kiedy ruszyła praca w pokoju i ile trwa
+  const [klikPokaz, setKlikPokaz] = useState(0);         // pokój wybrany ręcznie gra jeszcze raz
   const [zapis, setZapis] = useState({ trwa: false, blad: null });
   const [sesja, setSesja] = useState({ start: false, blad: null });   // „Mam mózg. Zaczynam pierwszą sesję.”
   const [postep, setPostep] = useState(0);
@@ -885,7 +898,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [uciete, setUciete] = useState(0);                // ile znaków opowieści się nie zmieściło
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
   const [dymek, setDymek] = useState("");
-  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null);
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null), poprawka = useRef(false);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
   const profil = !!(got && got.profil_wlasciciela);
@@ -904,7 +917,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const odpowiedzi = [["zajecie", zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", d.cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) >= POZNANIE_KROKI.indexOf(k))
     .map(([rodzaj, v]) => ({ rodzaj, wartosc: v.trim(), klucz: `o:${rodzaj}`, stala: true }));
   const znaki = [...odpowiedzi, ...linkiFirmy, ...(krok === "firma" ? [] : wpisy), ...zOpowiesci];
-  const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane, start: sesja.start });
+  const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
 
   // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania; zapisana opowieść do poprawienia
   useEffect(() => {
@@ -953,8 +966,9 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const zaSzybko = (e) => e.detail > 0 && performance.now() - zmiana.current < PO_ZMIANIE_MS;
   // szkic w przeglądarce do zapisu na serwerze
   useEffect(() => {
-    if (!zapisane && krok !== "witaj" && krok !== "mozg" && d.imie) Pamiec.daj(POZNANIE_SZKIC, { ...d, krok });
-  }, [d, krok, zapisane]);
+    if (krok === "witaj" || !d.imie) return;
+    if (krok !== "mozg") Pamiec.daj(POZNANIE_SZKIC, { ...d, krok }); else if (zapisane) Pamiec.daj(POZNANIE_SZKIC, null);
+  }, [d, krok]);
   // każdy krok: Jarvo mówi, fokus na polu odpowiedzi (na telefonie nie: klawiatura zasłoniłaby scenę)
   useEffect(() => {
     if (kwestia && !final) Glos.powiedz(mowaPoznania(kwestia));
@@ -965,6 +979,25 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     }, 60);
     return () => clearTimeout(t);
   }, [krok, obraz, krok === "firma" && !!d.maFirme]);
+  // pokaz: Jarvo mówi, a praca w pokoju trwa tyle co jego zdanie; potem następny pokój, którego jeszcze nie było. Po
+  // ostatnim nic się samo nie dzieje. Bez ruchu wszystkie prace stoją gotowe, a dalej prowadzi tylko głos albo wybór
+  useEffect(() => {
+    if (krok !== "pokaz") return undefined;
+    if (d.pokazane >= POZNANIE_POKAZ.length && !klikPokaz) { setScena({ od: -1e9, ms: 1 }); return undefined; }
+    const nr = d.pokaz, k = mowaPoznania(`pokaz_${POZNANIE_POKAZ[nr]}`);
+    Glos.powiedz(k);
+    // nagranie ma na końcu krótką ciszę, więc następne zdanie rusza zaraz po nim, bez dodatkowej pauzy
+    const slychac = Glos.dlugosc(k) * 1000, wjazd = nr || klikPokaz ? 120 : POKAZ_WJAZD_MS, ms = slychac ? Math.max(POKAZ_MIN_MS, slychac - wjazd) : POKAZ_BEZ_GLOSU_MS;
+    setScena({ od: performance.now() + wjazd, ms });
+    if (bezRuchu && !slychac) return undefined;
+    const t = setTimeout(() => setD((x) => {
+      const nast = nr + 1;
+      return { ...x, pokazane: Math.max(x.pokazane, nast), pokaz: nast < POZNANIE_POKAZ.length && nast >= x.pokazane ? nast : nr };
+    }), wjazd + ms + 80);
+    return () => clearTimeout(t);
+  }, [krok, d.pokaz, klikPokaz]);
+  // wybrany pokój gra od razu, a opuszczany i pominięte stoją gotowe
+  const wejdzDoPokoju = (nr) => { Glos.odblokuj(); setKlikPokaz((n) => n + 1); setD((x) => ({ ...x, pokaz: nr, pokazane: Math.max(x.pokazane, x.pokaz + 1, nr) })); };
   // powitanie: Enter zapala światło, także gdy nic nie ma fokusu
   useEffect(() => {
     if (krok !== "witaj") return undefined;
@@ -988,7 +1021,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     : krok === "firma" ? (zajecie ? T("poz.dymek_zajecie") : "")
       : krok === "cel" ? T(d.maFirme ? "poz.dymek_firma" : "poz.dymek_bez_firmy")
         : krok === "historia" ? T(wznow && historia ? "poz.dymek_wroc" : "poz.dymek_start")
-          : krok === "mozg" && zapisane ? T("poz.zapisane") : kwestia ? T(`mowa.${kwestia}`) : "";
+          : krok === "mozg" && prosto ? T("poz.zapisane") : kwestia ? T(`mowa.${kwestia}`) : "";
   const dymekTeraz = (!mowi && reakcja) || (kwestia && !milczy ? T(`mowa.${kwestia}`) : poCichu);
 
   // „Brakuje mi tylko mózgu”: gotowość odświeżana co 5 s (model mógł zostać podłączony w innej karcie albo w panelu)
@@ -1035,7 +1068,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
 
   // wyjście dźwięku wstaje już przy naciśnięciu, a nie dopiero przy kliknięciu, więc pierwsza kwestia nie czeka
   const wczesnyDzwiek = () => { if (navigator.userActivation && navigator.userActivation.isActive) Glos.odblokuj(); };
-  const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setKrok(nastepny); };
+  const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setProsto(false); setKlikPokaz(0); setKrok(nastepny); };
   const pisanie = () => { ruszone.current = pisane.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
   const zapiszDane = async () => {
     const s = serwer || {}, jedna = (t, n) => t.replace(/\s+/g, " ").trim().slice(0, n);
@@ -1060,7 +1093,10 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       await zapiszDane();
       setZapis({ trwa: false, blad: null });
       setDymek("");
-      setKrok("mozg");
+      setKlikPokaz(0);
+      setProsto(poprawka.current);
+      setKrok(poprawka.current ? "mozg" : "pokaz");
+      poprawka.current = false;
     } catch (e) {
       setZapis({ trwa: false, blad: e.status ? T("poz.blad_zapisu") : T("blad.siec") });
     }
@@ -1110,6 +1146,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const szyld = (k, rys, klik, ref) => html`<button type="button" data-firma=${k} ref=${ref} class=${cx(k === "nie" && d.maFirme === false && "is-wybrany")} onClick=${klik}>
     ${Rysunek && html`<${Rysunek} co=${rys}/>`}<b>${T(`poz.firma_${k}`)}</b><small>${T(`poz.firma_${k}_o`)}</small></button>`;
   const wroc = html`<button type="button" class="j-link" data-wroc="" onClick=${() => (krok === "firma" && d.maFirme && !prowadzi(d.status, d.zajecie) ? zmien({ maFirme: null }) : idz(POZNANIE_KROKI[nr - 1]))}><${Ikona} n="back" r=${16}/>${T("poz.wroc")}</button>`;
+  // kropki pokazu z nazwami pokojów; strzałki przechodzą między nimi
+  const kropki = html`<div class="j-pokaz-kropki" role="group" aria-label=${T("poz.pokaz")} onKeyDown=${(e) => {
+      const n = d.pokaz + ({ ArrowRight: 1, ArrowLeft: -1 }[e.key] || 0);
+      if (n === d.pokaz || !POZNANIE_POKAZ[n]) return;
+      e.preventDefault(); wejdzDoPokoju(n); e.currentTarget.children[n].focus();
+    }}>${POZNANIE_POKAZ.map((k, i) => html`<button type="button" key=${k} data-pokaz=${k} aria-current=${i === d.pokaz ? "step" : undefined}
+      class=${cx(i === d.pokaz && "is-teraz", (i < d.pokazane || bezRuchu) && "is-zrobiony")} onClick=${() => wejdzDoPokoju(i)}>${T(`poz.pokaz_${k}`)}</button>`)}</div>`;
   const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = d.cel && !cele.some(([, t]) => t === d.cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
@@ -1122,9 +1165,12 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" disabled=${zapis.trwa} onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
     ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
-        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : null}>
-      ${!final && krok !== "witaj" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
-      ${nr > 1 && krok !== "mozg" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
+        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj" && krok !== "pokaz") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : krok === "pokaz" ? [1, 0] : null}
+        pokaz=${krok === "pokaz" ? { nr: d.pokaz, gotowe: d.pokazane, od: scena.od, ms: scena.ms } : null} nazwa=${(d.maFirme && d.firma.trim()) || czyste}>
+      ${!final && krok !== "witaj" && krok !== "pokaz" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
+      ${krok === "pokaz" && !waski && html`<div class="j-pokaz-sale" aria-hidden="true">${POZNANIE_POKAZ.map((k, i) => html`<button type="button" key=${k} tabIndex="-1" data-sala=${k}
+        style=${{ "--k": i % 2, "--r": i < 2 ? 1 : 0 }} onClick=${() => wejdzDoPokoju(i)}></button>`)}</div>`}
+      ${nr > 1 && krok !== "mozg" && krok !== "pokaz" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
     </${Budynek}>`}
     <form class="j-poz-tresc" key=${etap} onSubmit=${wyslij} onClickCapture=${(e) => { if (zaSzybko(e)) { e.preventDefault(); e.stopPropagation(); } }}
       onKeyDownCapture=${(e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") e.preventDefault(); }}>
@@ -1172,12 +1218,18 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
           ${glowny(T(historia.trim() ? "poz.dalej" : "poz.pomin_historie"), { disabled: zapis.trwa })}${wroc}
         </div>
         <p class="j-poz-drobne">${zostalo < 2000 ? T("poz.limit", { n: zostalo }) : T("poz.szkic")}</p>`}
+      ${krok === "pokaz" && html`<div class="j-pokaz-teksty">${POZNANIE_POKAZ.map((k, i) => html`<div key=${k} class=${cx(i === d.pokaz && "is-teraz")}>
+          ${naglowek(T(`poz.h_pokaz_${k}`))}<p class="j-poz-o">${T(`mowa.pokaz_${k}`)}</p></div>`)}</div>
+        ${kropki}
+        <div class="j-poz-akcje">${glowny(T("poz.dalej"), { ref: wejscie })}${wroc}</div>
+        <p class="j-sr" role="status">${T(`mowa.pokaz_${POZNANIE_POKAZ[d.pokaz]}`)}</p>`}
       ${krok === "mozg" && !final && html`${naglowek(T("poz.h_mozg"))}
         <p class="j-poz-o">${T("poz.mozg_o")}</p>
         <${KartaMozgu} gotowe=${podlaczony} otwarta="chatgpt" wejscie=${wejscie} naPostep=${setPostep}/>
         ${postep > 0 && html`<p class="j-poz-o" data-w-tle="">${T("poz.w_tle")}</p>`}
         <div class="j-poz-akcje">
-          ${profil && html`<button type="button" class="j-link" data-popraw="" onClick=${() => idz(brakuje || "historia")}><${Ikona} n="back" r=${16}/>${T(brakuje ? "poz.dokoncz" : "poz.popraw")}</button>`}
+          ${!odMozgu && wroc}
+          ${profil && html`<button type="button" class="j-link" data-popraw="" onClick=${() => { poprawka.current = !brakuje; idz(brakuje || "historia"); }}>${odMozgu && html`<${Ikona} n="back" r=${16}/>`}${T(brakuje ? "poz.dokoncz" : "poz.popraw")}</button>`}
           <button type="button" class="j-link" data-pozniej="" onClick=${() => koniec()}>${T("poz.pozniej")}</button>
         </div>`}
       ${final && html`<div key=${zapalony} class="j-poz-haslo">${naglowek(T(zapalony ? "poz.h_final" : "poz.h_mam_mozg"))}</div>

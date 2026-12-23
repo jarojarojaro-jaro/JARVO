@@ -107,6 +107,11 @@ const Glos = {
     w.p.then((d) => { if (nr === Glos._nr) { if (d) Glos._graj(d, nr); else Glos._grajPrzegladarka(k.tekst, nr); } },
       () => { if (nr === Glos._nr && Glos._bezLektora()) Glos._grajPrzegladarka(k.tekst, nr); });
   },
+  // ile sekund potrwa kwestia, która właśnie ruszyła; 0 = nie słychać jej (wyciszona, bez zgody przeglądarki, bez nagrania)
+  dlugosc(k) {
+    const w = Glos.ustawienia().cisza || Glos._stan.zablokowany ? null : Glos._dzwiek(k).gotowy;
+    return w ? w.b.duration - w.od : 0;
+  },
   powtorz() { Glos.odblokuj(); if (Glos._ostatnia) Glos.powiedz(Glos._ostatnia); },
 
   _graj({ b, od }, nr) {

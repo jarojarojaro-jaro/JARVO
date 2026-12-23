@@ -1604,6 +1604,9 @@ async function etap3(browser) {
       await page.waitForSelector('.j-poz-sciana [data-kartka="miejsce"]', { timeout: 5000 });
       out.poznanie = await korzen(() => ({ kartki: [...document.querySelectorAll(".j-poz-sciana b")].map((e) => e.textContent) }));
       await page.click(dalej);
+      await page.waitForSelector('.j-poz[data-krok="pokaz"] [data-pokaz="komputer"]', { timeout: 10000 });
+      await page.waitForTimeout(600);                                    // kliknięcia tuż po zmianie kroku się nie liczą
+      await page.click(dalej);
       await page.waitForSelector('.j-poz[data-krok="mozg"]', { timeout: 10000 });
       out.poznanie.kupony = await korzen(() => [...document.querySelectorAll(".j-poz-kupon")].map((e) => e.dataset.kupon));
       const plik = fs.readFileSync(userMd, "utf8");

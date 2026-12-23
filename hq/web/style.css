@@ -1286,7 +1286,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-tresc { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 22px;
   width: min(47%, 720px + var(--bok)); min-height: var(--j-vh, 100dvh); padding: 84px 0 64px var(--bok); animation: j-poz-wejdz .2s steps(3) both; }
 /* tylko przejazd windą: treść wchodzi, gdy nowe piętro jest już pod napisami */
-.j-poz:is([data-krok="zajecie"], [data-krok="mozg"]) .j-poz-tresc { animation-delay: .3s; }
+.j-poz:is([data-krok="zajecie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-tresc { animation-delay: .3s; }
 @keyframes j-poz-wejdz { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .j-napis { --n: clamp(3px, .3vw, 6px); display: flex; flex-wrap: wrap; gap: calc(var(--n) * 1) calc(var(--n) * 5); margin: 0 0 calc(var(--n) * -1); color: var(--j-tekst); }
 .j-napis svg { display: block; width: calc(var(--w) * var(--n)); max-width: 100%; height: auto; overflow: visible; }
@@ -1391,6 +1391,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz[data-krok="imie"] .j-poz-mowa { left: calc(var(--os) - var(--p) * 130); max-width: min(300px, calc(var(--p) * 102)); }
 .j-poz[data-krok="imie"] .j-poz-mowa::after { left: calc(var(--p) * 58); }
 
+/* pokaz „co umiemy”: teksty czterech pokojów leżą na sobie, więc nic nie skacze przy zmianie; na szerokim ekranie sam pokój
+   też jest przyciskiem (--sale i --grunt wpisuje Budynek, pokój ma 100 × 84 piksele rysunku i 3 piksele ściany) */
+.j-pokaz-teksty { display: grid; align-self: stretch; }
+.j-pokaz-teksty > div { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; visibility: hidden; }
+.j-pokaz-teksty > .is-teraz { visibility: visible; animation: j-poz-wejdz .2s steps(3) both; }
+.j-pokaz-kropki { display: flex; gap: 4px 10px; margin-left: -8px; }
+.j-pokaz-kropki button { position: relative; display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 8px; font: 500 16px/1.2 var(--j-font-ui); color: var(--j-tekst-3); }
+.j-pokaz-kropki button::before { content: ""; flex: none; width: 12px; height: 12px; background: var(--j-linia-2); }
+.j-pokaz-kropki button.is-zrobiony::before { background: #8FCB26; }
+.j-pokaz-kropki button.is-teraz { color: var(--j-tekst); font-weight: 700; }
+.j-pokaz-kropki button.is-teraz::before { background: #B8FF3D; box-shadow: 0 0 0 3px var(--m0), 0 0 0 5px #B8FF3D; }
+.jarvo-app .j-pokaz-kropki button:hover { color: var(--j-tekst); }
+.j-poz[data-krok="pokaz"] .j-poz-tresc { width: min(47%, var(--tresc, 47%)); }
+.j-pokaz-sale button { position: absolute; left: calc(var(--sale) + var(--p) * 103 * var(--k)); bottom: calc(var(--grunt) + var(--p) * (1 + 87 * var(--r))); width: calc(var(--p) * 100); height: calc(var(--p) * 84); }
+
 /* karta mózgu (także w Ustawieniach › Model): pytanie i odpowiedzi, szczegóły pod wybraną */
 .j-mozg-karta { align-self: stretch; }
 .j-poz-kupony { display: flex; flex-direction: column; gap: 8px; }
@@ -1481,6 +1496,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz.is-final .j-poz-drobne { color: #DEDBCD; }
 .j-poz.is-final .j-poz-tresc { animation-delay: .1s; }
 
+@container app (max-width: 1279px) { .j-pokaz-kropki { align-self: stretch; gap: 0; } .j-pokaz-kropki button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 8px; min-height: 52px; padding: 0; font-size: 14.5px; } }
 /* wąski ekran: scena nad treścią, przycisk zawsze pod ręką. Reguły stoją w pakiecie, bo jego styl wchodzi po rdzeniu
    i przy tej samej wadze selektora wygrywa */
 @container app (max-width: 1023px) {
@@ -1491,6 +1507,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz > .j-bud { grid-area: 2 / 1; position: relative; height: clamp(150px, calc(var(--j-vh, 100dvh) * .44), 520px); }
   .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) * .6 - 253px), 400px); }
   .j-poz[data-krok="historia"] > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) * .6 - 290px), 400px); }
+  .j-poz[data-krok="pokaz"] > .j-bud { height: clamp(150px, calc(var(--j-vh, 100dvh) - 448px), 340px); }
+  .j-poz[data-krok="pokaz"] > .j-poz-tresc { width: 100%; gap: 14px; padding-top: 22px; }
+  .j-pokaz-teksty > div { gap: 12px; }
+  .j-pokaz-kropki { margin: 0; max-width: 480px; }
   .j-poz[data-krok="mozg"] > .j-bud { height: clamp(120px, calc(var(--j-vh, 100dvh) * .33), 440px); }
   .j-poz > .j-poz-tresc { grid-area: 3 / 1; width: 100%; min-height: 0; justify-content: flex-start; gap: 16px; padding: 26px var(--bok) 22px; box-shadow: 0 -4px 0 var(--m0); }
   .j-poz[data-krok="historia"] > .j-poz-tresc { padding-block: 20px 12px; gap: 12px; }
@@ -1557,10 +1577,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-sciana b { font-size: 15px; }
   .j-poz-mowa { font-size: 13.5px; }
 }
-@container app (max-width: 385px) { .j-napis { --n: 2.5px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
+@container app (max-width: 385px) { .j-napis { --n: 2.5px; } .j-poz-kroki { gap: 3px; } .j-poz-kroki li { width: 8px; height: 8px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
 @container app (max-width: 345px) { .j-poz-gora .j-poz-kroki { display: none; } .jarvo-app .j-poz .j-btn-glowny { padding: 0 18px; font-size: 18px; } }
 @media (prefers-reduced-motion: reduce) {
-  .j-poz-tresc, .j-poz-haslo, .j-poz-mowa, .j-poz-sciana li, .j-mozg-tresc { animation: none !important; }
+  .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-poz-sciana li, .j-mozg-tresc { animation: none !important; }
 }
 /* @@pakiet rdzen */
 .j-czeka, .j-podp { min-width: 0; }

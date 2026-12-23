@@ -348,6 +348,11 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
     strona.wait_for_selector("[data-historia]", timeout=30000)
     musi(strona.input_value("[data-historia]") == OSOBA["historia"], "szkic opowieści zginął po odświeżeniu")
     strona.click(dalej)
+    # pokaz „co umiemy”: cztery pokoje, odpowiedzi są już zapisane, „Dalej” działa od razu
+    strona.wait_for_selector('.j-poz[data-krok="pokaz"] [data-pokaz="komputer"]', timeout=15000)
+    strona.wait_for_timeout(600)
+    zrzuty.append(zrzut(strona, wyniki, "poznanie-pokaz"))
+    strona.click(dalej)
     strona.wait_for_selector('.j-poz[data-krok="mozg"]', timeout=15000)
     plik = stan.pliki["user_md"].read_text(encoding="utf-8")
     brak = [x for x in (f"Imię / jak się zwracać: {OSOBA['imie']}", f"Czym się zajmuję: {OSOBA['zajecie']}",

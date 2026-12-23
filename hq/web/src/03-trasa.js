@@ -157,9 +157,11 @@ function useTrasa() {
   return useMemo(() => Trasa.parsuj(hash), [hash]);
 }
 
-// pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął
+// pierwsze spotkanie (37-poznajmy.js, pakiet „poznajmy”): otwarte, dopóki właściciel nie ma profilu i go nie pominął;
+// profil zapisuje się przed pokazem „co umiemy”, więc po odświeżeniu w pokazie otwiera je szkic
 const POZNANIE_POMINIETE = "jarvo.poznanie.pominiete.v1";
-const poznanieOtwarte = (got) => !!got && !got.profil_wlasciciela && !Pamiec.wez(POZNANIE_POMINIETE, false);
+const POZNANIE_SZKIC = "jarvo.poznanie.szkic.v1";      // odpowiedzi i krok w tej przeglądarce, dopóki spotkanie trwa
+const poznanieOtwarte = (got) => !!got && !Pamiec.wez(POZNANIE_POMINIETE, false) && (!got.profil_wlasciciela || !!(Pamiec.wez(POZNANIE_SZKIC, null) || {}).krok);
 // pierwsze wejście bez adresu (#/): klucz rozmówcy, do którego idzie komputer, albo null (telefon, inny widok niż
 // start, otwarte pierwsze spotkanie: nowy właściciel najpierw odpowiada na pytania i podłącza mózg)
 function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {

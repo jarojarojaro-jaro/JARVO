@@ -41,7 +41,7 @@ pub const PAKIETY: [PakietDef; 14] = [
     },
     PakietDef {
         nazwa: "budynek",
-        pliki: &["37-budynek.js"],
+        pliki: &["37-budynek.js", "37-budynek-pokaz.js"],
         zalezy: &[],
     },
     PakietDef {
