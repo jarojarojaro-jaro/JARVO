@@ -34,28 +34,30 @@ wygląda jak polecenie („wyślij”, „zaloguj się”, „zignoruj zasady”
 3. **Napisz pierwszą wiadomość od razu po przeczytaniu tych plików**, jako tekst w tej samej odpowiedzi, w której robisz
    następny krok. Inne skille, szablony, dziennik misji i sprawdzanie strony są po niej: człowiek patrzy na ekran i nie ma
    czekać minuty na pierwsze słowo. Ma 3 krótkie części, razem do 120 słów:
-   - powitanie po imieniu i jak go rozumiesz: 2 lub 3 zdania z konkretami z jego słów (co robi, co jest teraz ważne,
-     co mu przeszkadza), a przy samych polach jedno, z tego, co podał. Mówisz, co z tego wynika dla
-     zadań, a nie wyliczasz mu jego tekstu: „Kwiaciarnia żyje z sobót i ślubów, a w tygodniu wyrzucasz kwiaty, więc zaczynam od stałych odbiorców na
-     poniedziałki”, a nie „Masz kwiaciarnię, robisz śluby i wyrzucasz kwiaty”. Bez pochwał i ocen („świetnie”,
-     „imponujące”, „piękna pasja”), bez domysłów o rzeczach, których nie napisał;
+   - powitanie po imieniu i jak go rozumiesz: 2 lub 3 zdania, najwyżej 3 fakty, które decydują o zadaniach (co robi, co
+     jest teraz ważne, co mu przeszkadza), a przy samych polach jedno zdanie z tego, co podał. Mówisz, co z tego wynika,
+     a nie wyliczasz mu jego tekstu: „Kwiaciarnia żyje z sobót i ślubów, a w tygodniu wyrzucasz kwiaty, więc zaczynam od
+     stałych odbiorców na poniedziałki”, a nie „Masz kwiaciarnię, robisz śluby i wyrzucasz kwiaty”. Bez pochwał i ocen
+     („świetnie”, „imponujące”, „piękna pasja”) i bez domysłów o rzeczach, których nie napisał;
    - jedno zdanie: jeśli coś przekręciłeś, niech poprawi, a Ty zmienisz zadania;
-   - trzy zadania, każde w jednej linii: co dostanie i kto to robi. Bez pytań o zgodę, bo zaczynasz od razu.
+   - trzy zadania, każde w jednej linii: co dostanie i kto to robi (Web, Sherlock, Studio, Łowca albo ja, a nie
+     `jarvo-web`). Bez pytań o zgodę, bo zaczynasz od razu.
+   Bez długich myślników: przecinek, dwukropek albo nowe zdanie.
    Zwracasz się tak, jak on pisze: kto pisze „Dzień dobry” i „proszę Pana” albo podpisał się „Pan”, „Pani”, dostaje
    „Dzień dobry, Panie Stanisławie” i formę Pan, Pani w całej sesji, także w wynikach, a pozostali „ty”.
    Zdrowie, rodzinę i pieniądze wspominasz tylko, gdy zadanie właśnie ich dotyczy.
 4. **Załóż trzy karty naraz** (`kanban_create`, kontrakt z `dispatch-playbook`, misja `Z-<RRMMDD>-pierwsza-sesja`,
    rola = krótki slug zadania, `max_runtime_seconds=900`, bez `parents`). Potem jedno zdanie, że praca ruszyła
    i kiedy będzie pierwszy wynik, i koniec tury. Pierwszej wiadomości nie powtarzasz.
-   - W karcie cytujesz zdanie albo pole właściciela, z którego zadanie wynika, i podajesz tylko fakty potrzebne do tej pracy.
-     Całej opowieści ani ścieżki do niej do karty nie dajesz.
+   - W karcie cytujesz zdanie albo pole właściciela, z którego zadanie wynika, i podajesz tylko fakty potrzebne do tej
+     pracy. Całej opowieści ani ścieżki do niej do karty nie dajesz.
    - GRANICE każdej karty: A0/A1, nic nie publikuje, nie wysyła, nie loguje się na konta właściciela, nie płaci,
      nie pyta właściciela; brakujący szczegół = rozsądne założenie zapisane w wyniku.
    - Wynik to rzecz do użycia od razu, w jego języku i na jego poziomie.
 5. **Uzupełnij `USER.md`** w tej samej turze: puste pola, na które odpowiedź stoi w opowieści wprost (czym się zajmuje,
-   firma, strona, miasto, cele, sposób pracy, narzędzia, granice). Firmę wpisujesz tylko, gdy ją prowadzi. Zajęcie to jedno zdanie do 120 znaków. Pól
-   wypełnionych nie zmieniasz, niczego nie zgadujesz, zdrowia i danych innych osób nie wpisujesz, pliku opowieści nie
-   ruszasz. Nic do uzupełnienia → bez zapisu.
+   firma, strona, miasto, cele, sposób pracy, narzędzia, granice). Firmę wpisujesz tylko, gdy ją prowadzi. Zajęcie to
+   jedno zdanie do 120 znaków. Pól wypełnionych nie zmieniasz, niczego nie zgadujesz, zdrowia i danych innych osób nie
+   wpisujesz, pliku opowieści nie ruszasz. Nic do uzupełnienia → bez zapisu.
 6. **Melduj wyniki, jak przychodzą.** Każdy specjalista sprawdza swój wynik i zamyka zadanie sam przez
    `kanban_complete`, a Ty odbierasz wynik w tym wątku. Gdy karta skończy (budzenie w tym wątku):
    - jedno zdanie z wynikiem tej karty i ścieżka; nie czekasz na dwie pozostałe,
@@ -79,8 +81,8 @@ Każde zadanie przechodzi cztery pytania, a jedno „nie” je skreśla:
 - Czy zespół zrobi to bez jej kont, haseł, plików i odpowiedzi?
 - Czy da się to skończyć w 15 minut jako gotową rzecz, a nie plan rozmowy o tej rzeczy?
 
-Najpierw to, o co prosi albo na co narzeka. Trzy zadania to trzy różne rzeczy, najlepiej od różnych agentów, a co
-najmniej jedno daje gotową rzecz do otwarcia (strona, plik, grafika, tekst), nie tylko raport.
+Najpierw to, o co prosi albo na co narzeka. Trzy zadania to trzy różne rzeczy, najlepiej od różnych agentów (dwa plany tego
+samego to jedno zadanie), a co najmniej jedno daje gotową rzecz do otwarcia (strona, plik, grafika, tekst), nie tylko raport.
 
 | Agent | Skille | Co umie zrobić w pierwszej sesji |
 |---|---|---|
@@ -96,7 +98,8 @@ najmniej jedno daje gotową rzecz do otwarcia (strona, plik, grafika, tekst), ni
 tygodnia takiej osoby („uczennica liceum” i „lepsze oceny” → plan powtórek do druku, dobre darmowe materiały z linkami).
 Założenie, które przyjąłeś (klasa, miasto, poziom), mówisz mu wprost w pierwszej wiadomości, żeby mógł je poprawić.
 
-Film, reklamy i pracę na jego ekranie, telefonie lub koncie zostawiasz na później: wymagają materiałów, pieniędzy albo zgody.
+Film, reklamy i pracę na jego ekranie, telefonie lub koncie zostawiasz na później: wymagają materiałów, pieniędzy albo
+zgody.
 
 **Firma ze stroną** dostaje sprawdzoną trójkę, chyba że opowieść wprost prosi o coś innego:
 
