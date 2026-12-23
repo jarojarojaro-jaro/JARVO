@@ -2226,7 +2226,7 @@ Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcj
 wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`
 `{"nazwa", "model", "poziom", "narzedzie"}`. Opis „Nazwa: co robi” dzieli się na nazwę i opis. Resztę serwer czyta sam
 z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
-od 6.15; bez niego „skończone” bez wyniku). Wynik zostaje na liście 10 min. Odczyt co 2 s; bez prac to jeden `stat`.
+od 6.15; bez niego „skończone” bez wyniku). Pasek pokazuje tylko prace trwające i zaplanowane, skończona znika od razu. Odczyt co 2 s; bez prac to jeden `stat`.
 
 Wiadomość zaczynająca się od „[… nie JARO]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
 

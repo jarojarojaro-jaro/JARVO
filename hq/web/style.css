@@ -3590,15 +3590,11 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
-.j-po.is-koniec { box-shadow: inset 2px 0 0 var(--j-wolny); }
 .j-po-g { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
   color: var(--j-tresc); font: inherit; text-align: left; cursor: pointer; }
 .j-po-g:hover, .j-po-g:focus-visible { background: var(--j-tlo-hover); }
 .j-po-k { flex: none; width: 6px; height: 6px; background: var(--j-tekst-3); }
 .j-po.is-pracuje .j-po-g .j-po-k, .j-po-l li.is-pracuje .j-po-k { background: var(--j-praca); animation: j-sygnal 2.8s ease-in-out infinite; }
-.j-po.is-koniec .j-po-g .j-po-k, .j-po-l li.is-gotowe .j-po-k { background: var(--j-wolny); }
-.j-po-l li.is-przerwany .j-po-k { background: var(--j-uwaga); }
-.j-po-l li.is-blad .j-po-k { background: var(--j-blad); }
 .j-po-t { flex: none; font: 600 11px/16px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-wolny); }
 .j-po.is-pracuje .j-po-t { color: var(--j-praca); }
 .j-po-d { flex: none; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2); }
@@ -3615,9 +3611,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po-nazwa { grid-area: nazwa; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--j-tekst); }
 .j-po-st { grid-area: st; font: 500 10px/16px var(--j-font-mono); font-style: normal; letter-spacing: .09em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-po-l li.is-pracuje .j-po-st { color: var(--j-praca); }
-.j-po-l li.is-gotowe .j-po-st { color: var(--j-wolny); }
-.j-po-l li.is-przerwany .j-po-st { color: var(--j-uwaga); }
-.j-po-l li.is-blad .j-po-st { color: var(--j-blad); }
 .j-po-op { grid-area: op; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tresc); }
 .j-po-z { grid-area: z; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-cz { grid-area: cz; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
