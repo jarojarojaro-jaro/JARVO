@@ -24,10 +24,14 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::types::{Type, Value as SqlValue, ValueRef};
-use rusqlite::{Connection, params, params_from_iter};
+use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Number, Value};
 
+use crate::redakcja::utajnij_krok;
+
 const RUNDA_S: f64 = 5.0;
+/// Wersja ukrywania sekretów w tekstach osi; po jej zmianie baza jest raz przepisywana na nowo.
+const UKRYWANIE: &str = "2";
 const TYTUL_MAKS: usize = 120;
 const WYNIK_MAKS: usize = 300;
 pub(crate) const TEKST_MAKS: usize = 20_000;
@@ -363,7 +367,7 @@ fn rowne_py(a: &Value, b: &Value) -> bool {
 }
 
 fn tekst_utajniony(t: &str, maks: usize) -> String {
-    let u = crate::utajnij(t);
+    let u = utajnij_krok(t);
     if u.chars().count() <= maks {
         u
     } else {
@@ -726,6 +730,52 @@ fn kolumny_tabeli(conn: &Connection, tabela: &str) -> rusqlite::Result<HashSet<S
     Ok(wynik)
 }
 
+/// Wpisy zapisane przed zmianą `UKRYWANIE` dostają bieżące ukrywanie sekretów, a stare teksty znikają też z wolnych
+/// stron pliku i z dziennika WAL.
+fn ukryj_w_starych_wpisach(conn: &Connection) -> rusqlite::Result<()> {
+    let wersja = conn
+        .query_row("SELECT wartosc FROM stan WHERE klucz = 'ukrywanie'", [], |r| {
+            r.get::<_, String>(0)
+        })
+        .optional()?;
+    if wersja.as_deref() == Some(UKRYWANIE) {
+        return Ok(());
+    }
+    let mut zmiany = Vec::new();
+    let mut zapytanie = conn.prepare("SELECT id, tytul, prompt, wynik, wynik_pelny FROM zadania")?;
+    let mut wiersze = zapytanie.query([])?;
+    while let Some(w) = wiersze.next()? {
+        let mut zmieniony = false;
+        let mut pola = Vec::with_capacity(5);
+        for i in 0..5 {
+            let tekst = String::from_utf8_lossy(w.get_ref(i)?.as_bytes()?).into_owned();
+            let nowy = if i == 0 { tekst.clone() } else { utajnij_krok(&tekst) };
+            zmieniony |= nowy != tekst;
+            pola.push(nowy);
+        }
+        if zmieniony {
+            zmiany.push(pola);
+        }
+    }
+    drop(wiersze);
+    drop(zapytanie);
+    conn.execute_batch("PRAGMA secure_delete=ON")?;
+    let tx = conn.unchecked_transaction()?;
+    for pola in &zmiany {
+        tx.execute(
+            "UPDATE zadania SET tytul = ?2, prompt = ?3, wynik = ?4, wynik_pelny = ?5, szukaj = normuj(?2, ?3, ?5) \
+             WHERE id = ?1",
+            params_from_iter(pola),
+        )?;
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO stan (klucz, wartosc) VALUES ('ukrywanie', ?)",
+        [UKRYWANIE],
+    )?;
+    tx.commit()?;
+    conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+}
+
 fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
     if let Some(rodzic) = plik.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(rodzic)?;
@@ -786,6 +836,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
     match wynik {
         Ok(()) => {
             conn.execute_batch("COMMIT")?;
+            ukryj_w_starych_wpisach(&conn)?;
             Ok(conn)
         }
         Err(e) => {
@@ -1149,7 +1200,7 @@ impl Zbieracz {
         let prompt = tekst_utajniony(&raw.prompt, TEKST_MAKS);
         let wynik_pelny = tekst_utajniony(&raw.wynik, TEKST_MAKS);
         let tytul = if !raw.tytul.is_empty() {
-            tytul_z(&crate::utajnij(&raw.tytul))
+            tytul_z(&utajnij_krok(&raw.tytul))
         } else {
             tytul_z(&prompt)
         };
@@ -2377,4 +2428,58 @@ pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub) {
             tokio::time::sleep(Duration::from_secs_f64(RUNDA_S)).await;
         }
     });
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn wklejony_klucz() -> String {
+        format!("apikey_{}", "q7_x2k".repeat(16))
+    }
+
+    #[test]
+    fn klucz_wklejony_przez_wlasciciela_nie_trafia_na_os() {
+        let kat = tempfile::tempdir().unwrap();
+        let klucz = wklejony_klucz();
+        let z = Zbieracz::nowy(kat.path().to_path_buf());
+        let w = z.zbuduj_wpis(WpisDanych {
+            id: "o:jarvo:1".to_owned(),
+            prompt: format!("masz klucz {klucz} i hasło: password=tajne1234 użyj"),
+            wynik: format!("zapisany {klucz}"),
+            ..Default::default()
+        });
+        for tekst in [&w.tytul, &w.prompt, &w.wynik, &w.wynik_pelny] {
+            assert!(!tekst.contains("q7_x2k") && !tekst.contains("tajne1234"), "{tekst}");
+        }
+        assert!(w.tytul.starts_with("masz klucz [ukryte]"), "{}", w.tytul);
+    }
+
+    #[test]
+    fn stare_wpisy_osi_traca_klucz_takze_z_plikow_bazy() {
+        let kat = tempfile::tempdir().unwrap();
+        let plik = kat.path().join("os-floty.db");
+        let klucz = wklejony_klucz();
+        let tresc = format!("masz klucz {klucz}");
+        {
+            let conn = otworz_baze_glowna(&plik).unwrap();
+            conn.execute("DELETE FROM stan", []).unwrap();
+            conn.execute(
+                "INSERT INTO zadania (id, rodzaj, agent, zlecil, kanal, tytul, prompt, stan, zmieniono_at, szukaj) \
+                 VALUES ('a', 'omp', 'jarvo', 'JARO', 'telegram', ?1, ?1, 'gotowe', 1.0, ?1)",
+                [&tresc],
+            )
+            .unwrap();
+        }
+        let conn = otworz_baze_glowna(&plik).unwrap();
+        let (tytul, szukaj): (String, String) = conn
+            .query_row("SELECT tytul, szukaj FROM zadania", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(tytul, "masz klucz [ukryte]");
+        assert!(!szukaj.contains("q7"), "{szukaj}");
+        for wpis in fs::read_dir(kat.path()).unwrap() {
+            let bajty = fs::read(wpis.unwrap().path()).unwrap();
+            assert!(!bajty.windows(6).any(|o| o == b"q7_x2k"));
+        }
+    }
 }

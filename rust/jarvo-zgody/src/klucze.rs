@@ -174,6 +174,7 @@ pub const BRAMKI: &[&[&str]] = &[
     &["_live_"],
     &["eyJ"],
     &[":AA"],
+    &["apikey_"],
 ];
 
 pub const HERMES_DO: usize = 64 * 1024;
