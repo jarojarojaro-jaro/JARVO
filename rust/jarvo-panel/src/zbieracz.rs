@@ -1,6 +1,6 @@
 //! Oś zadań floty (`hq/plugin/os_floty.py`): zbieracz wpisów do `<dane>/jarvo/state/os-floty.db`.
-//! Zbiera przebiegi panelu (`rozmowy.db`), karty (`kanban.db`), rutyny (`raporty.db`), sesje omp
-//! (skrzynka i `sesje.json`) oraz zasoby z `telefon-zadania.json`; zmienione wpisy nadaje zdarzeniem
+//! Zbiera przebiegi panelu (`rozmowy.db`), karty (`kanban.db`), rutyny (`raporty.db`, a w toku
+//! `cron/executions.db` profili), sesje omp (skrzynka i `sesje.json`) oraz zasoby z `telefon-zadania.json`; zmienione wpisy nadaje zdarzeniem
 //! `flota.os`. Logika w Ruście na `rusqlite`, `jarvo_fundament`, `hq_omp_sesje`, `os_floty::normuj`
 //! i `czytnik::odpowiedz_tury`, bez Pythona.
 
@@ -28,6 +28,7 @@ use rusqlite::types::{Type, Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Number, Value};
 
+use crate::przypomnienia;
 use crate::redakcja::utajnij_krok;
 
 const RUNDA_S: f64 = 5.0;
@@ -39,6 +40,8 @@ pub(crate) const TEKST_MAKS: usize = 20_000;
 const ZAKLADKA_S: f64 = 120.0;
 const WYNIK_WSTECZ_S: f64 = 2.0 * 86400.0;
 const ZAJETY_S: f64 = 600.0;
+/// Rutyna dłuższa niż tyle jest na osi jako praca w toku; krótsza pojawia się dopiero z raportem.
+const RUTYNA_W_TOKU_S: f64 = 300.0;
 const ZDARZENIE_MAKS: usize = 100;
 
 const KOLUMNY: [&str; 17] = [
@@ -1277,11 +1280,12 @@ impl Zbieracz {
             self.stan_zrodel.insert("t:".to_owned(), StanZrodla::Flaga);
         }
 
-        for nazwa in ["przebiegi", "karty", "rutyny", "omp", "zasoby"] {
+        for nazwa in ["przebiegi", "karty", "rutyny_w_toku", "rutyny", "omp", "zasoby"] {
             self.do_zatwierdzenia.clear();
             let wynik = match nazwa {
                 "przebiegi" => self.przebiegi(teraz),
                 "karty" => self.karty(teraz),
+                "rutyny_w_toku" => self.rutyny_w_toku(teraz),
                 "rutyny" => self.rutyny(teraz),
                 "omp" => self.omp(teraz),
                 "zasoby" => self.zasoby(teraz),
@@ -1990,6 +1994,96 @@ impl Zbieracz {
 
     // ---- rutyny
 
+    /// Rutyny, które trwają dłużej niż `RUTYNA_W_TOKU_S` (`w:<wykonanie>`). Wpis zamyka raport (`rutyny`), a gdy
+    /// raportu nie ma, stan wykonania z księgi harmonogramu.
+    fn rutyny_w_toku(&mut self, teraz: f64) -> Wynik<()> {
+        let mut otwarte: HashMap<String, Map<String, Value>> = self
+            .otwarte_wpisy("w:")?
+            .into_iter()
+            .map(|w| (tekst_lub_pusty(w.get("id")), w))
+            .collect();
+        let Ok(profile) = fs::read_dir(self.dane.join("profiles")) else {
+            return Ok(());
+        };
+        for profil in profile.filter_map(Result::ok) {
+            let kat = profil.path();
+            let agent = profil.file_name().to_string_lossy().into_owned();
+            let (_, Some(conn)) = self.zrodlo_db(&przypomnienia::plik_wykonan(&kat)) else {
+                continue;
+            };
+            let dlugie: Vec<_> = przypomnienia::trwajace(&zablokuj(conn.as_ref()))?
+                .into_iter()
+                .filter(|w| w.start.is_some_and(|s| teraz - s >= RUTYNA_W_TOKU_S))
+                .collect();
+            if !dlugie.is_empty() {
+                let zadania = przypomnienia::zadania(&kat);
+                for w in dlugie {
+                    let id = format!("w:{}", w.id);
+                    if otwarte.remove(&id).is_some() {
+                        continue;
+                    }
+                    let zadanie = zadania.get(&w.zadanie).cloned().unwrap_or_default();
+                    let nowy = self.zbuduj_wpis(WpisDanych {
+                        id,
+                        rodzaj: "rutyna".to_owned(),
+                        agent: agent.clone(),
+                        zlecil: "rutyna".to_owned(),
+                        kanal: "cron".to_owned(),
+                        tytul: if zadanie.nazwa.is_empty() {
+                            w.zadanie.clone()
+                        } else {
+                            zadanie.nazwa
+                        },
+                        prompt: zadanie.prompt,
+                        stan: "w_toku".to_owned(),
+                        start_at: w.start,
+                        klucz: Some(klucz_rutyny(&agent, &w.zadanie)),
+                        ..Default::default()
+                    });
+                    self.zapisz_wpis(&nowy, None, false)?;
+                }
+            }
+            for (id, stary) in otwarte.iter().filter(|(_, w)| tekst_lub_pusty(w.get("agent")) == agent) {
+                let wykonanie = przypomnienia::wykonanie(&zablokuj(conn.as_ref()), &id[2..])?;
+                let (stan, koniec) = match &wykonanie {
+                    Some(w) if w.stan == "claimed" || w.stan == "running" => continue,
+                    // raport trafia do archiwum chwilę po końcu pracy i to on zamyka wpis
+                    Some(w) if w.koniec.is_some_and(|k| teraz - k < przypomnienia::ZAPIS_S) => continue,
+                    Some(w) => (
+                        match w.stan.as_str() {
+                            "completed" => "gotowe",
+                            "cancelled" => "przerwane",
+                            _ => "blad",
+                        },
+                        w.koniec,
+                    ),
+                    None => ("przerwane", None),
+                };
+                let mut nowy = WpisDanych::z_wiersza(stary);
+                nowy.stan = stan.to_owned();
+                nowy.koniec_at = koniec.or(Some(teraz));
+                self.zapisz_wpis(&nowy, Some(stary), true)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Wpis `w:` tej rutyny, który czeka na raport z chwili `ts`.
+    fn w_toku_do_raportu(&mut self, klucz: &str, ts: Option<f64>) -> Wynik<Option<Map<String, Value>>> {
+        let db = self.baza()?;
+        let g = zablokuj(db.as_ref());
+        let wiersze = zapytanie_conn(
+            &g,
+            "SELECT * FROM zadania WHERE klucz = ? AND id LIKE 'w:%' AND wynik = '' AND start_at <= ? \
+             ORDER BY start_at DESC LIMIT 1",
+            &[
+                SqlValue::Text(klucz.to_owned()),
+                ts.map_or(SqlValue::Null, SqlValue::Real),
+            ],
+        )?;
+        Ok(wiersze.into_iter().next())
+    }
+
     fn rutyny(&mut self, _teraz: f64) -> Wynik<()> {
         let sciezka = self.raporty_db.clone();
         let (vr, conn) = self.zrodlo_db(&sciezka);
@@ -2016,7 +2110,6 @@ impl Zbieracz {
             if rowid > nowy_znak {
                 nowy_znak = rowid;
             }
-            let id_ = format!("r:{}", tekst_pythona(r.get("id").unwrap_or(&Value::Null)));
             let nazwa = tekst_lub_pusty(r.get("nazwa"));
             let rodzaj = tekst_lub_pusty(r.get("rodzaj"));
             let tytul = if !nazwa.is_empty() { nazwa } else { rodzaj };
@@ -2028,8 +2121,13 @@ impl Zbieracz {
             let ts = liczba_opcjonalna(r.get("ts"))?;
             let wynik = tekst_lub_pusty(r.get("tekst"));
             let agent = tekst_lub_pusty(r.get("profil"));
+            let w_toku = self.w_toku_do_raportu(&klucz_rutyny(&agent, &tekst_lub_pusty(r.get("rodzaj"))), ts)?;
+            let id = match &w_toku {
+                Some(w) => tekst_lub_pusty(w.get("id")),
+                None => format!("r:{}", tekst_pythona(r.get("id").unwrap_or(&Value::Null))),
+            };
             let nowy = self.zbuduj_wpis(WpisDanych {
-                id: id_,
+                id,
                 rodzaj: "rutyna".to_owned(),
                 agent,
                 zlecil: "rutyna".to_owned(),
@@ -2037,7 +2135,9 @@ impl Zbieracz {
                 tytul,
                 prompt: String::new(),
                 stan: stan.to_owned(),
-                start_at: ts,
+                start_at: w_toku
+                    .as_ref()
+                    .map_or(ts, |w| liczba_opcjonalna_bez_bledu(w.get("start_at"))),
                 koniec_at: ts,
                 wynik,
                 ..Default::default()
@@ -2400,6 +2500,10 @@ impl Zbieracz {
     }
 }
 
+fn klucz_rutyny(profil: &str, zadanie: &str) -> String {
+    format!("rutyna:{profil}/{zadanie}")
+}
+
 fn liczba_sekund(v: &Value) -> Option<f64> {
     match v {
         Value::Number(n) => n.as_f64(),
@@ -2460,6 +2564,70 @@ mod testy {
             assert!(!tekst.contains("q7_x2k") && !tekst.contains("tajne1234"), "{tekst}");
         }
         assert!(w.tytul.starts_with("masz klucz [ukryte]"), "{}", w.tytul);
+    }
+
+    /// Wiersz osi: tytuł, stan, start, koniec, wynik.
+    type Wiersz = (String, String, Option<f64>, Option<f64>, String);
+
+    fn os(z: &mut Zbieracz, teraz: f64) -> Vec<Wiersz> {
+        z.zbierz(Some(teraz)).unwrap();
+        let db = z.baza().unwrap();
+        let g = zablokuj(db.as_ref());
+        g.prepare("SELECT tytul, stan, start_at, koniec_at, wynik FROM zadania ORDER BY start_at")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn dluga_rutyna_jest_w_toku_a_raport_zamyka_ten_sam_wpis() {
+        use crate::przypomnienia::proby::{przypomnienie, wykonanie, zapisz_zadania};
+        const T: f64 = 1_798_052_100.0;
+        let kat = tempfile::tempdir().unwrap();
+        let profil = kat.path().join("profiles/jarvo");
+        zapisz_zadania(&profil, &[przypomnienie("dm", T, true, "s")]);
+        wykonanie(&profil, "e1", "dm", "running", T, None);
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        fs::create_dir_all(z.plik.parent().unwrap()).unwrap();
+        assert!(os(&mut z, T + 299.0).is_empty());
+        let w_toku = (
+            "Sprawdź DM".to_owned(),
+            "w_toku".to_owned(),
+            Some(T),
+            None,
+            String::new(),
+        );
+        assert_eq!(os(&mut z, T + 300.0), std::slice::from_ref(&w_toku));
+
+        wykonanie(&profil, "e1", "dm", "completed", T, Some(T + 400.0));
+        assert_eq!(os(&mut z, T + 410.0), [w_toku], "czeka na raport");
+        let raporty = Connection::open(&z.raporty_db).unwrap();
+        raporty
+            .execute_batch(&format!(
+                "CREATE TABLE raporty (id TEXT PRIMARY KEY, profil TEXT, rodzaj TEXT, nazwa TEXT, ts REAL, tekst TEXT, \
+                 blad INTEGER);
+                 INSERT INTO raporty VALUES ('jarvo/dm/x', 'jarvo', 'dm', 'Sprawdź DM', {}, 'Odpisał.', 0);",
+                T + 401.0
+            ))
+            .unwrap();
+        assert_eq!(
+            os(&mut z, T + 420.0),
+            [(
+                "Sprawdź DM".to_owned(),
+                "gotowe".to_owned(),
+                Some(T),
+                Some(T + 401.0),
+                "Odpisał.".to_owned()
+            )]
+        );
+
+        wykonanie(&profil, "e2", "dm", "running", T + 1000.0, None);
+        assert_eq!(os(&mut z, T + 1400.0)[1].1, "w_toku");
+        wykonanie(&profil, "e2", "dm", "failed", T + 1000.0, Some(T + 1500.0));
+        let zamkniete = &os(&mut z, T + 1700.0)[1];
+        assert_eq!((zamkniete.1.as_str(), zamkniete.3), ("blad", Some(T + 1500.0)));
     }
 
     #[test]

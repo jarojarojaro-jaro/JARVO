@@ -256,6 +256,7 @@ fn przybylo(r: &BTreeMap<String, Roznica>) -> usize {
 }
 
 /// Różnica dwóch migawek dla człowieka.
+#[cfg(target_os = "linux")]
 pub(crate) fn pokaz(przed: &Migawka, po: &Migawka) {
     wypisz(&roznice(przed, po), po);
 }

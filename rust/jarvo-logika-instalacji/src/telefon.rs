@@ -412,7 +412,7 @@ pub fn wpis_serwera(
     wpis.insert("timeout".to_owned(), Value::Number(360.into()));
     wpis.insert("connect_timeout".to_owned(), Value::Number(60.into()));
     wpis.insert("lazy".to_owned(), Value::Bool(true));
-    wpis.insert("idle_timeout_seconds".to_owned(), Value::Number(900.into()));
+    // bez idle_timeout_seconds: Hermes 1.0.8 po uśpieniu serwera zabiera sesjom jego narzędzia
     let mut tools = Map::new();
     tools.insert("resources".to_owned(), Value::Bool(false));
     tools.insert("prompts".to_owned(), Value::Bool(false));

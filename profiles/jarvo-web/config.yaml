@@ -60,7 +60,7 @@ mcp_servers:
       # Node bierze magazyn certyfikatów systemu (proxy z własnym certyfikatem działa jak w przeglądarce właściciela)
       NODE_USE_SYSTEM_CA: "1"
     lazy: true
-    idle_timeout_seconds: 900
+    # bez idle_timeout_seconds: Hermes 1.0.8 po uśpieniu serwera zabiera sesjom jego narzędzia
     connect_timeout: 60
     timeout: 90
     # trust: full (domyślne), nie untrusted: Hermes 0.21.5 z SDK mcp 2.0 czyta adnotację jako readOnlyHint, a SDK ma

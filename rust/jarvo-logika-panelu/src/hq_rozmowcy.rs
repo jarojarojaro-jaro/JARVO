@@ -91,6 +91,7 @@ pub trait Zaleznosci {
     fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, Self::Blad>;
     fn db_przebiegi_watku(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad>;
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, Self::Blad>;
+    fn db_watek_sesji(&mut self, agent: &str, sesja: &str) -> Result<Option<String>, Self::Blad>;
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad>;
     fn db_aktywnosc(&mut self, wid: &str, at: f64, plus: i64) -> Result<Value, Self::Blad>;
     fn hub_nadaj(&mut self, typ: &str, dane: &Value, watek_id: Option<&Value>) -> Result<(), Self::Blad>;
@@ -302,7 +303,7 @@ fn stat_lub_none<Z: Zaleznosci>(z: &mut Z, p: &Path) -> Result<Option<Stat>, Z::
         Err(e) => Err(e),
     }
 }
-pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
+pub fn zdanie_bledu(tekst: &str, nazwa: &str, jednorazowa: bool) -> String {
     let linie: Vec<&str> = splitlines_py(tekst)
         .into_iter()
         .map(strip_py)
@@ -324,7 +325,12 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
     };
     ostatnia = strip_py(&MYSLNIK.replace_all(&ostatnia, ": ")).to_string();
     if MODEL_MILCZY.is_match(&ostatnia) {
-        return format!("{nazwa}: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie.");
+        let dalej = if jednorazowa {
+            ""
+        } else {
+            " Spróbuję przy następnym terminie."
+        };
+        return format!("{nazwa}: nie zrobiłem jej, bo model nie odpowiadał.{dalej}");
     }
     if ostatnia.is_empty() {
         return format!("{nazwa}: nie zrobiłem jej.");
@@ -332,10 +338,10 @@ pub fn zdanie_bledu(tekst: &str, nazwa: &str) -> String {
     let skrot = ostatnia.chars().take(160).collect::<String>();
     format!("{nazwa}: nie zrobiłem jej ({}).", skrot.trim_end_matches(['.', ' ']))
 }
-pub fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool) -> String {
+pub fn do_rozmowy(tekst: &str, nazwa: &str, rodzaj: &str, blad: bool, jednorazowa: bool) -> String {
     if !TYLKO_DECYZJE.contains(&rodzaj) {
         return match blad {
-            true => zdanie_bledu(tekst, nazwa),
+            true => zdanie_bledu(tekst, nazwa, jednorazowa),
             false => tekst.to_string(),
         };
     }
@@ -471,6 +477,22 @@ pub fn lista<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<
     }
     Ok(out)
 }
+/// Rozmowa, w której powstała rutyna (`sesja` raportu); bez niej albo po jej usunięciu główna rozmowa agenta.
+fn rozmowa_raportu<Z: Zaleznosci>(z: &mut Z, rap: &Value, r: &Value) -> Result<Value, Z::Blad> {
+    let glowna = wymagany(z, r, "watek_id")?.clone();
+    let Some(sesja) = rap.get("sesja").and_then(jako_tekst).filter(|s| !s.is_empty()) else {
+        return Ok(glowna);
+    };
+    let agent = wymagany_tekst(z, r, "cel")?;
+    let Some(wid) = z.db_watek_sesji(&agent, sesja)? else {
+        return Ok(glowna);
+    };
+    let watek = z.db_watek(&wid)?;
+    if prawda(Some(&watek)) && !prawda(watek.get("usuniety_at")) {
+        return Ok(Value::String(wid));
+    }
+    Ok(glowna)
+}
 pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[Value]) -> Result<i64, Z::Blad> {
     let mut rozmowcy = Map::new();
     for r in &stan.lista {
@@ -502,11 +524,17 @@ pub fn raporty<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, raporty: &[V
         let tekst_rap = tekst_or(rap.get("tekst"), "");
         let nazwa_rap_str = tekst_or(rap.get("nazwa"), "Rutyna");
         let blad_rap = prawda(rap.get("blad"));
-        let tekst = do_rozmowy(&tekst_rap, &nazwa_rap_str, &tekst_or(rap.get("rodzaj"), ""), blad_rap);
+        let tekst = do_rozmowy(
+            &tekst_rap,
+            &nazwa_rap_str,
+            &tekst_or(rap.get("rodzaj"), ""),
+            blad_rap,
+            prawda(rap.get("jednorazowa")),
+        );
         if tekst.is_empty() {
             continue;
         }
-        let wid_val = wymagany(z, &r, "watek_id")?.clone();
+        let wid_val = rozmowa_raportu(z, &rap, &r)?;
         let wid = tekst_py(&wid_val);
         let ts_val = wymagany(z, &rap, "ts")?.clone();
         let mut at = liczba_f64(z, &ts_val)?;
@@ -947,9 +975,11 @@ mod testy {
         db_rozmowca: HashMap<String, Value>,
         db_wpisy: HashMap<String, Vec<Value>>,
         db_dodane: Vec<RaportDoDodania>,
+        db_dodane_do: Vec<String>,
         db_dodaj_wynik: Value,
         db_przebiegi: HashMap<String, Vec<Value>>,
         db_sesje: HashMap<String, Vec<Value>>,
+        db_watek_sesji: HashMap<String, String>,
         db_zmienione: Vec<(String, String)>,
         db_zmien_wynik: HashMap<String, Value>,
         db_aktywnosci: Vec<(String, f64, i64)>,
@@ -987,9 +1017,11 @@ mod testy {
                 db_rozmowca: HashMap::new(),
                 db_wpisy: HashMap::new(),
                 db_dodane: Vec::new(),
+                db_dodane_do: Vec::new(),
                 db_dodaj_wynik: Value::Null,
                 db_przebiegi: HashMap::new(),
                 db_sesje: HashMap::new(),
+                db_watek_sesji: HashMap::new(),
                 db_zmienione: Vec::new(),
                 db_zmien_wynik: HashMap::new(),
                 db_aktywnosci: Vec::new(),
@@ -1062,7 +1094,8 @@ mod testy {
         fn db_wpisy(&mut self, wid: &str, _limit: usize) -> Result<Vec<Value>, Self::Blad> {
             Ok(self.db_wpisy.get(wid).cloned().unwrap_or_default())
         }
-        fn db_dodaj_raport(&mut self, _wid: &str, raport: RaportDoDodania) -> Result<Value, Self::Blad> {
+        fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, Self::Blad> {
+            self.db_dodane_do.push(wid.to_string());
             self.db_dodane.push(raport);
             Ok(self.db_dodaj_wynik.clone())
         }
@@ -1071,6 +1104,9 @@ mod testy {
         }
         fn db_sesje_watku(&mut self, wid: &str, _agent: &str) -> Result<Vec<Value>, Self::Blad> {
             Ok(self.db_sesje.get(wid).cloned().unwrap_or_default())
+        }
+        fn db_watek_sesji(&mut self, _agent: &str, sesja: &str) -> Result<Option<String>, Self::Blad> {
+            Ok(self.db_watek_sesji.get(sesja).cloned())
         }
         fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad> {
             self.db_zmienione.push((klucz.to_string(), stan.to_string()));
@@ -1167,22 +1203,23 @@ mod testy {
     fn zdanie_bledu_skraca_blad_i_usuwa_slad() {
         let slad = "Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 2530, in run_job\n    raise RuntimeError(...)\nRuntimeError: Provider has been unresponsive (no response received) for 5\nconsecutive stale attempts. Switch models or start a new session.";
         assert_eq!(
-            zdanie_bledu(slad, "Poranny brief"),
+            zdanie_bledu(slad, "Poranny brief", false),
             "Poranny brief: nie zrobiłem jej, bo model nie odpowiadał. Spróbuję przy następnym terminie."
         );
         assert_eq!(
-            zdanie_bledu("ValueError: zły plik", "Brief"),
+            zdanie_bledu("ValueError: zły plik", "Brief", false),
             "Brief: nie zrobiłem jej (zły plik)."
         );
-        let z_myslnikiem = zdanie_bledu("RuntimeError: Provider failed — check key", "Brief");
+        let z_myslnikiem = zdanie_bledu("RuntimeError: Provider failed — check key", "Brief", false);
         assert!(!z_myslnikiem.contains('—') && z_myslnikiem.contains("Provider failed"));
         let uciety = zdanie_bledu(
             "Traceback (most recent call last):\n  File \"/x/cron/scheduler.py\", line 10, in run",
             "Brief",
+            false,
         );
         assert_eq!(uciety, "Brief: nie zrobiłem jej.");
         assert_eq!(
-            zdanie_bledu("pierwsza linia\nostatnia linia", "Brief"),
+            zdanie_bledu("pierwsza linia\nostatnia linia", "Brief", false),
             "Brief: nie zrobiłem jej (ostatnia linia)."
         );
     }
@@ -1228,29 +1265,36 @@ mod testy {
 
     #[test]
     fn do_rozmowy_wybiera_tekst_albo_decyzje_patrolu() {
-        assert_eq!(do_rozmowy("☀️ Brief", "Brief", "jarvo-daily-brief", false), "☀️ Brief");
+        assert_eq!(
+            do_rozmowy("☀️ Brief", "Brief", "jarvo-daily-brief", false, false),
+            "☀️ Brief"
+        );
         assert_eq!(
             do_rozmowy(
                 "Odblokowałem dwa zadania.\n\n**Do decyzji:** Czy film może mieć muzykę?",
                 "Patrol",
                 "jarvo-patrol",
-                false
+                false,
+                false,
             ),
             "Czy film może mieć muzykę?"
         );
-        assert_eq!(do_rozmowy("Do decyzji: x", "Patrol", "jarvo-patrol", true), "");
-        assert_eq!(do_rozmowy("decision needed: y", "Patrol", "jarvo-patrol", false), "y");
+        assert_eq!(do_rozmowy("Do decyzji: x", "Patrol", "jarvo-patrol", true, false), "");
         assert_eq!(
-            do_rozmowy("**Do decyzji:** **ważne**  ", "Patrol", "jarvo-patrol", false),
+            do_rozmowy("decision needed: y", "Patrol", "jarvo-patrol", false, false),
+            "y"
+        );
+        assert_eq!(
+            do_rozmowy("**Do decyzji:** **ważne**  ", "Patrol", "jarvo-patrol", false, false),
             "**ważne**"
         );
         assert_eq!(
-            do_rozmowy("**Do decyzji: **  abc  ", "Patrol", "jarvo-patrol", false),
+            do_rozmowy("**Do decyzji: **  abc  ", "Patrol", "jarvo-patrol", false, false),
             "**  abc"
         );
-        assert_eq!(do_rozmowy("Do decyzji:   ", "Patrol", "jarvo-patrol", false), "");
+        assert_eq!(do_rozmowy("Do decyzji:   ", "Patrol", "jarvo-patrol", false, false), "");
         assert_eq!(
-            do_rozmowy("\u{1c}**Do decyzji:** **abc**", "Patrol", "jarvo-patrol", false),
+            do_rozmowy("\u{1c}**Do decyzji:** **abc**", "Patrol", "jarvo-patrol", false, false),
             "**abc**"
         );
     }
@@ -1449,6 +1493,65 @@ mod testy {
         let blad = raporty(&mut stan, &mut fake, &[zly]).unwrap_err();
         assert_eq!(blad.nazwa, "ValueError");
         assert_eq!(blad.tekst, "not enough values to unpack (expected 3, got 2)");
+    }
+
+    #[test]
+    fn raport_wraca_do_rozmowy_w_ktorej_powstala_rutyna() {
+        let mut fake = Fake::nowy();
+        let mut stan = Stan::nowy(PathBuf::from("dane"));
+        stan.lista = vec![obj(vec![
+            ("klucz", t("f:jarvo")),
+            ("zaplecze", t("hermes")),
+            ("profil", t("jarvo")),
+        ])];
+        fake.db_rozmowca.insert(
+            "f:jarvo".to_string(),
+            obj(vec![
+                ("watek_id", t("glowna")),
+                ("nazwa", t("Jarvo")),
+                ("cel", t("jarvo")),
+            ]),
+        );
+        fake.db_watek_sesji
+            .insert("s-poboczna".to_string(), "poboczna".to_string());
+        fake.db_watek_sesji
+            .insert("s-usunieta".to_string(), "usunieta".to_string());
+        fake.db_watek
+            .insert("poboczna".to_string(), obj(vec![("id", t("poboczna"))]));
+        fake.db_watek.insert(
+            "usunieta".to_string(),
+            obj(vec![("id", t("usunieta")), ("usuniety_at", Value::from(5.0))]),
+        );
+        let raport = |nr: i64, sesja: Value| {
+            obj(vec![
+                ("id", t(&format!("jarvo/z{nr}/x"))),
+                ("profil", t("jarvo")),
+                ("nazwa", t("DM")),
+                ("ts", Value::from(nr)),
+                ("tekst", t("wynik")),
+                ("sesja", sesja),
+            ])
+        };
+        raporty(
+            &mut stan,
+            &mut fake,
+            &[
+                raport(1, t("s-poboczna")),
+                raport(2, t("s-usunieta")),
+                raport(3, t("s-nieznana")),
+                raport(4, Value::Null),
+            ],
+        )
+        .unwrap();
+        assert_eq!(fake.db_dodane_do, ["poboczna", "glowna", "glowna", "glowna"]);
+    }
+
+    #[test]
+    fn jednorazowe_przypomnienie_nie_obiecuje_nastepnego_terminu() {
+        assert_eq!(
+            zdanie_bledu("RuntimeError: no response", "DM", true),
+            "DM: nie zrobiłem jej, bo model nie odpowiadał."
+        );
     }
 
     #[test]

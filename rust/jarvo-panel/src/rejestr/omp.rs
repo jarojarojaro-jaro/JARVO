@@ -393,6 +393,12 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
+    fn db_watek_sesji(&mut self, agent: &str, sesja: &str) -> Result<Option<String>, BladOmp> {
+        let db = self.db;
+        let wynik = db.watek_sesji(db.polaczenie(), agent, sesja).map_err(BladOmp::from)?;
+        Ok(wynik.map(|(watek, _)| watek))
+    }
+
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, BladOmp> {
         let db = self.db;
         let wynik = z_k(|k| db.zmien_rozmowce(k, klucz, None, Some(stan.to_owned()))).map_err(BladOmp::from)?;
