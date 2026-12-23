@@ -2,10 +2,10 @@
 //! Logika `hq/plugin/scalanie.py` bez Pythona; wartości JSON trzymają kolejność kluczy (`serde_json` preserve_order).
 
 pub use jarvo_fundament::wspolne::pole;
-use std::borrow::Borrow;
+use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Write as _;
-use std::hash::Hash;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 use std::time::Duration;
@@ -18,6 +18,9 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
+use sha2::{Digest, Sha256};
+
+use crate::hq_pamiec::{Blok, PamiecBajtow, koniec_pakowania, rozmiar};
 
 /// Domyślny limit pozycji strony osi.
 pub const LIMIT: i64 = 80;
@@ -32,15 +35,17 @@ pub const PODGLADY_MAKS: usize = 8192;
 /// Ile znaków intencji kroku sesji omp pokazuje podgląd.
 pub const INTENCJA_KROKU: usize = 140;
 /// Najwięcej gotowych intencji w pamięci procesu.
-pub const INTENCJE_MAKS: usize = 32768;
+pub const INTENCJE_MAKS: usize = 8192;
 /// Okno czasu między wysłaniem prośby a jej kopią w sesji.
 pub const OKNO_SHA: f64 = 2.0;
 /// Ile znaków najwyżej idzie do redakcji w widoku kroku.
 pub const PRZED_REDAKCJA: usize = 262_144;
 /// Znacznik ukrytej treści pliku z poświadczeniami.
 pub const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]";
-/// Ile wpisów pamięci pozycji członka trzyma proces.
-pub const PAMIEC_CZLONKOW: usize = 8;
+/// Ile bajtów osi sesji omp trzyma proces (każda najwyżej 200 wpisów).
+pub const PAMIEC_OSI_OMP: usize = 8 << 20;
+/// Ile bajtów pozycji członków trzyma proces.
+pub const PAMIEC_CZLONKOW: usize = 24 << 20;
 /// Wzór początku błędu narzędzia.
 pub const WZOR_BLAD_NARZEDZIA: &str = r#"^\s*(?:\{\s*"(?:error|blad)"|Error\b|ERROR\b|Traceback\b)"#;
 /// Wzór linii cichej odpowiedzi agenta.
@@ -275,39 +280,86 @@ pub enum BladCzytnika<E> {
 }
 
 /// Ile wierszy trzyma jedna paczka historii.
-const PACZKA_WIERSZY: usize = 256;
+const PACZKA_WIERSZY: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]
 struct Paczka {
-    json: Box<[u8]>,
+    json: Blok,
     konce: Box<[u32]>,
+    /// Posortowane skróty id wywołań narzędzi z tych wierszy: krok szuka swoich bez rozpakowania historii.
+    wywolania: Box<[u32]>,
 }
 
-/// Wiersze sesji w pamięci jako zwarty JSON: starsze w dużych paczkach, ostatnie osobno. Długa rozmowa ma ich
+#[derive(Debug, PartialEq, Eq)]
+struct Swiezy {
+    json: Box<[u8]>,
+    wywolania: Box<[u32]>,
+}
+
+/// Wiersze sesji w pamięci jako zwarty JSON: starsze w spakowanych paczkach, ostatnie osobno. Długa rozmowa ma ich
 /// dziesiątki tysięcy, a do osi po kroku agenta potrzebny jest sam ogon.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Wiersze {
     paczki: Vec<Arc<Paczka>>,
-    ogon: Vec<Arc<[u8]>>,
+    ogon: Vec<Arc<Swiezy>>,
+    bajty: usize,
+}
+
+fn skrot_wywolania(id: &str) -> u32 {
+    let mut h = DefaultHasher::new();
+    id.hash(&mut h);
+    h.finish() as u32
+}
+
+fn wywolania_wiersza(w: &Value) -> Box<[u32]> {
+    let wlasne = pole(w, "tool_call_id").into_iter();
+    let zlecone = tablica(pole(w, "tool_calls")).iter().filter_map(|t| pole(t, "id"));
+    wlasne
+        .chain(zlecone)
+        .filter(|id| prawdziwa(id))
+        .map(|id| skrot_wywolania(&tekst_pythona(id)))
+        .collect()
 }
 
 impl Wiersze {
     pub fn dopisz<'a>(&mut self, nowe: impl IntoIterator<Item = &'a Value>) {
         for w in nowe {
             let json = serde_json::to_vec(w).expect("wartość JSON zawsze się zapisuje");
-            self.ogon.push(json.into());
+            self.bajty += json.len();
+            self.ogon.push(Arc::new(Swiezy {
+                json: json.into(),
+                wywolania: wywolania_wiersza(w),
+            }));
             if self.ogon.len() == 2 * PACZKA_WIERSZY {
-                let stare: Vec<Arc<[u8]>> = self.ogon.drain(..PACZKA_WIERSZY).collect();
-                let konce = stare.iter().scan(0, |koniec, w| {
-                    *koniec += w.len() as u32;
-                    Some(*koniec)
-                });
-                self.paczki.push(Arc::new(Paczka {
-                    konce: konce.collect(),
-                    json: stare.concat().into(),
-                }));
+                self.spakuj_starsze();
             }
         }
+        koniec_pakowania();
+    }
+
+    fn spakuj_starsze(&mut self) {
+        let mut json = Vec::with_capacity(self.ogon[..PACZKA_WIERSZY].iter().map(|w| w.json.len()).sum());
+        let mut konce = Vec::with_capacity(PACZKA_WIERSZY);
+        let mut wywolania = Vec::new();
+        for w in self.ogon.drain(..PACZKA_WIERSZY) {
+            json.extend_from_slice(&w.json);
+            konce.push(json.len() as u32);
+            wywolania.extend_from_slice(&w.wywolania);
+        }
+        wywolania.sort_unstable();
+        wywolania.dedup();
+        let blok = Blok::spakowany(&json);
+        self.bajty = self.bajty - json.len() + blok.bajty();
+        self.paczki.push(Arc::new(Paczka {
+            json: blok,
+            konce: konce.into(),
+            wywolania: wywolania.into(),
+        }));
+    }
+
+    /// Pamięć zajęta przez treść wierszy.
+    pub fn bajty(&self) -> usize {
+        self.bajty
     }
 
     pub fn len(&self) -> usize {
@@ -318,31 +370,40 @@ impl Wiersze {
         self.len() == 0
     }
 
-    fn surowe(&self, od: usize) -> impl Iterator<Item = &[u8]> {
-        let (paczka, w_paczce) = (od / PACZKA_WIERSZY, od % PACZKA_WIERSZY);
-        let z_paczek = self.paczki.iter().skip(paczka).enumerate().flat_map(move |(i, p)| {
-            let pierwszy = if i == 0 { w_paczce } else { 0 };
-            (pierwszy..PACZKA_WIERSZY).map(move |n| {
-                let poczatek = if n == 0 { 0 } else { p.konce[n - 1] };
-                &p.json[poczatek as usize..p.konce[n] as usize]
-            })
-        });
-        let w_ogonie = od.saturating_sub(self.paczki.len() * PACZKA_WIERSZY);
-        z_paczek.chain(self.ogon.iter().skip(w_ogonie).map(AsRef::as_ref))
-    }
-
     /// Wiersze od numeru `od`.
     pub fn od(&self, od: usize) -> impl Iterator<Item = Value> {
-        self.surowe(od).map(z_jsona)
+        let (paczka, w_paczce) = (od / PACZKA_WIERSZY, od % PACZKA_WIERSZY);
+        let z_paczek = self.paczki.iter().skip(paczka).enumerate().flat_map(move |(i, p)| {
+            let json = p.json.rozpakuj();
+            (if i == 0 { w_paczce } else { 0 }..PACZKA_WIERSZY).map(move |n| z_jsona(p.wiersz(json.as_deref(), n)))
+        });
+        let w_ogonie = od.saturating_sub(self.paczki.len() * PACZKA_WIERSZY);
+        z_paczek.chain(self.ogon.iter().skip(w_ogonie).map(|w| z_jsona(&w.json)))
     }
 
-    /// Wiersze, w których stoi id wywołania narzędzia (treść rozstrzyga odbiorca).
+    /// Wiersze zlecenia i wyniku wywołania narzędzia o tym id, w kolejności sesji.
     pub fn z_wywolaniem(&self, id: &str) -> impl Iterator<Item = Value> {
-        let zwykly = !id.is_empty() && id.bytes().all(|b| b.is_ascii_graphic() && b != b'"' && b != b'\\');
-        let szukane = memchr::memmem::Finder::new(id.as_bytes()).into_owned();
-        self.surowe(0)
-            .filter(move |w| !zwykly || szukane.find(w).is_some())
-            .map(z_jsona)
+        let skrot = skrot_wywolania(id);
+        let ma = move |w: &Value| wywolania_wiersza(w).contains(&skrot);
+        let z_paczek = self
+            .paczki
+            .iter()
+            .filter(move |p| p.wywolania.binary_search(&skrot).is_ok())
+            .flat_map(|p| {
+                let json = p.json.rozpakuj();
+                (0..PACZKA_WIERSZY).map(move |n| z_jsona(p.wiersz(json.as_deref(), n)))
+            })
+            .filter(ma);
+        let z_ogona = self.ogon.iter().filter(move |w| w.wywolania.contains(&skrot));
+        z_paczek.chain(z_ogona.map(|w| z_jsona(&w.json)))
+    }
+}
+
+impl Paczka {
+    fn wiersz<'a>(&'a self, rozpakowane: Option<&'a [u8]>, n: usize) -> &'a [u8] {
+        let json = rozpakowane.or(self.json.wprost()).unwrap_or_default();
+        let poczatek = if n == 0 { 0 } else { self.konce[n - 1] };
+        &json[poczatek as usize..self.konce[n] as usize]
     }
 }
 
@@ -356,15 +417,41 @@ pub struct Zwarta {
     ts: Option<f64>,
     nr: Option<i64>,
     pliki_krotka: bool,
-    /// Zapis całej partii pozycji i miejsce tej jednej: tysiące małych bloków dzieliłyby strony pamięci
+    /// Zapis partii sąsiednich pozycji i miejsce tej jednej: tysiące małych bloków dzieliłyby strony pamięci
     /// z danymi roboczymi odczytu i nie wracałyby do systemu.
-    partia: Arc<[u8]>,
+    partia: Arc<Blok>,
     zakres: Range<u32>,
 }
 
+/// Ile bajtów JSON-a trzyma jedna partia pozycji; strona osi rozpakowuje kilka.
+const PARTIA_BAJTOW: usize = 64 * 1024;
+
+/// Ostatnio rozpakowane partie: sąsiednie pozycje strony leżą w tych samych.
+#[derive(Debug, Default)]
+pub struct Rozpakowane(Vec<(Arc<Blok>, Vec<u8>)>);
+
+impl Rozpakowane {
+    fn partia<'a>(&'a mut self, blok: &'a Arc<Blok>) -> &'a [u8] {
+        if let Some(wprost) = blok.wprost() {
+            return wprost;
+        }
+        let i = match self.0.iter().position(|(b, _)| Arc::ptr_eq(b, blok)) {
+            Some(i) => i,
+            None => {
+                if self.0.len() == 4 {
+                    self.0.remove(0);
+                }
+                self.0.push((blok.clone(), blok.rozpakuj().unwrap_or_default()));
+                self.0.len() - 1
+            }
+        };
+        &self.0[i].1
+    }
+}
+
 impl Zwarta {
-    pub fn rozpakuj(&self) -> Pozycja {
-        let json = &self.partia[self.zakres.start as usize..self.zakres.end as usize];
+    pub fn rozpakuj(&self, partie: &mut Rozpakowane) -> Pozycja {
+        let json = &partie.partia(&self.partia)[self.zakres.start as usize..self.zakres.end as usize];
         Pozycja::z_mapy(
             serde_json::from_slice(json).expect("własny zapis JSON"),
             self.pliki_krotka,
@@ -376,28 +463,97 @@ impl Zwarta {
     }
 }
 
-fn zwarte(pozycje: &[Pozycja]) -> Vec<Zwarta> {
+/// Pozycje w zwartych partiach; `pakuj` zmienia bajty na partię w pamięci (pozycje do pamięci podręcznej pakują się,
+/// a te na jedną odpowiedź nie).
+fn zwarte(pozycje: &[Pozycja], pakuj: fn(&[u8]) -> Blok) -> Vec<Zwarta> {
+    let mut out = Vec::with_capacity(pozycje.len());
     let mut json = Vec::new();
-    let zakresy: Vec<Range<u32>> = pozycje
-        .iter()
-        .map(|p| {
-            let poczatek = json.len() as u32;
-            serde_json::to_writer(&mut json, p.pola()).expect("wartość JSON zawsze się zapisuje");
-            poczatek..json.len() as u32
-        })
-        .collect();
-    let partia: Arc<[u8]> = json.into();
-    pozycje
-        .iter()
-        .zip(zakresy)
-        .map(|(p, zakres)| Zwarta {
+    let mut zakresy: Vec<Range<u32>> = Vec::new();
+    let mut reszta = pozycje;
+    for (i, p) in pozycje.iter().enumerate() {
+        let poczatek = json.len() as u32;
+        serde_json::to_writer(&mut json, p.pola()).expect("wartość JSON zawsze się zapisuje");
+        zakresy.push(poczatek..json.len() as u32);
+        if json.len() < PARTIA_BAJTOW && i + 1 < pozycje.len() {
+            continue;
+        }
+        let partia = Arc::new(pakuj(&json));
+        let (te, dalsze) = reszta.split_at(zakresy.len());
+        out.extend(te.iter().zip(zakresy.drain(..)).map(|(p, zakres)| Zwarta {
             ts: p.pole("ts").and_then(Value::as_f64),
             nr: p.pole("_i").and_then(|v| jako_i64(v).ok()),
             pliki_krotka: p.pliki_krotka,
             partia: partia.clone(),
             zakres,
-        })
-        .collect()
+        }));
+        reszta = dalsze;
+        json.clear();
+    }
+    koniec_pakowania();
+    out
+}
+
+/// Pamięć zajęta przez pozycje: każda partia raz.
+fn bajty_zwartych(pozycje: &[Zwarta]) -> usize {
+    let partie = pozycje.chunk_by(|a, b| Arc::ptr_eq(&a.partia, &b.partia));
+    size_of_val(pozycje) + partie.map(|p| p[0].partia.bajty()).sum::<usize>()
+}
+
+/// Wiersz z rozmowy.db: niezmieniony dzielą kolejne odczyty i pamięć pozycji.
+pub type Wiersz = Arc<Value>;
+
+/// Wpisy wątku dla osi: pola, z których korzystają pozycje członków, a całe wpisy raz, w pozycjach źródła `w`.
+#[derive(Debug, Default)]
+pub struct WpisyOsi {
+    pub lista: Arc<Vec<Wiersz>>,
+    stan: Mutex<StanWpisow>,
+}
+
+#[derive(Debug)]
+enum StanWpisow {
+    Cale(Vec<Value>),
+    /// Skrót obiektów kontekstu, dla których policzono pozycje.
+    Pozycje(u64, Arc<Vec<Zwarta>>),
+}
+
+impl Default for StanWpisow {
+    fn default() -> Self {
+        StanWpisow::Cale(Vec::new())
+    }
+}
+
+impl WpisyOsi {
+    pub fn nowe(cale: Vec<Value>) -> Self {
+        let lista = cale
+            .iter()
+            .map(|w| Arc::new(wybrane_pola(w, &["id", "tryb", "dane"])))
+            .collect();
+        WpisyOsi {
+            lista: Arc::new(lista),
+            stan: Mutex::new(StanWpisow::Cale(cale)),
+        }
+    }
+
+    /// Pamięć listy i wpisów (całych, dopóki pozycje nie są policzone i spakowane).
+    pub fn bajty(&self) -> usize {
+        let lista: usize = self.lista.iter().map(|w| rozmiar(w)).sum();
+        lista
+            + match &*self.stan.lock().unwrap_or_else(|e| e.into_inner()) {
+                StanWpisow::Cale(w) => w.iter().map(rozmiar).sum(),
+                StanWpisow::Pozycje(_, p) => bajty_zwartych(p),
+            }
+    }
+}
+
+fn wybrane_pola(w: &Value, pola: &[&str]) -> Value {
+    let Value::Object(w) = w else { return w.clone() };
+    let mut m = Map::with_capacity(pola.len());
+    for k in pola {
+        if let Some(v) = w.get(*k) {
+            m.insert((*k).to_owned(), v.clone());
+        }
+    }
+    Value::Object(m)
 }
 
 /// Sesja czytnika z tożsamością listy wierszy i tożsamościami samych wierszy.
@@ -445,22 +601,26 @@ impl<K: Clone> SesjaCache<K> {
 /// Indeks `wpisy_id` z `zrodla` i `_czlonek`.
 #[derive(Debug)]
 pub struct WpisyId<'a> {
-    pub lista: &'a [Value],
-    pub mapa: HashMap<String, usize>,
+    pub lista: &'a [Wiersz],
+    pub mapa: HashMap<Cow<'a, str>, usize>,
 }
 
 impl<'a> WpisyId<'a> {
-    pub fn nowy(lista: &'a [Value]) -> Result<Self, Blad> {
+    pub fn nowy(lista: &'a [Wiersz]) -> Result<Self, Blad> {
         let mut mapa = HashMap::new();
         for (i, w) in lista.iter().enumerate() {
             let id = pole(w, "id").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
-            mapa.insert(tekst_pythona(id), i);
+            let id = match id {
+                Value::String(s) => Cow::Borrowed(s.as_str()),
+                inne => Cow::Owned(tekst_pythona(inne)),
+            };
+            mapa.insert(id, i);
         }
         Ok(WpisyId { lista, mapa })
     }
 
     pub fn pobierz(&self, klucz: &str) -> Option<&Value> {
-        self.mapa.get(klucz).and_then(|i| self.lista.get(*i))
+        self.mapa.get(klucz).and_then(|i| self.lista.get(*i)).map(|w| &**w)
     }
 }
 
@@ -529,85 +689,63 @@ pub struct Wznow {
 pub struct WpisCache<K> {
     pub obiekty: [K; 4],
     pub wartosci: [Value; 2],
-    pub przebiegi: Arc<Vec<Value>>,
-    pub wpisy: Arc<Vec<Value>>,
+    pub przebiegi: Arc<Vec<Wiersz>>,
+    pub wpisy: Arc<Vec<Wiersz>>,
     pub linia: Vec<SesjaCache<K>>,
-    pub pozycje: Vec<Zwarta>,
+    pub pozycje: Arc<Vec<Zwarta>>,
     pub inf: Value,
     pub wznow: Option<Wznow>,
 }
 
-/// Pamięć pozycji członków (LRU, najwyżej `PAMIEC_CZLONKOW` wpisów).
-#[derive(Debug)]
-pub struct PamiecCzlonkow<K> {
-    wpisy: Vec<(String, String, String, WpisCache<K>)>,
-}
-
-impl<K> Default for PamiecCzlonkow<K> {
-    fn default() -> Self {
-        PamiecCzlonkow { wpisy: Vec::new() }
+impl<K> WpisCache<K> {
+    fn bajty(&self) -> usize {
+        const NAPIS: usize = 64;
+        let slady = self.wznow.as_ref().map_or(0, |w| w.licznik.len() + w.wywolania.len());
+        let przebiegi: usize = self.przebiegi.iter().map(|p| rozmiar(p)).sum();
+        bajty_zwartych(&self.pozycje) + slady * NAPIS + przebiegi
     }
 }
 
-impl<K: Clone> PamiecCzlonkow<K> {
-    pub fn nowa() -> Self {
-        PamiecCzlonkow::default()
-    }
-
-    pub fn zabierz(&mut self, slot: &(String, String, String)) -> Option<WpisCache<K>> {
-        let i = self
-            .wpisy
-            .iter()
-            .position(|(w, a, r, _)| w == &slot.0 && a == &slot.1 && r == &slot.2)?;
-        Some(self.wpisy.remove(i).3)
-    }
-
-    pub fn zapisz(&mut self, slot: (String, String, String), wpis: WpisCache<K>) {
-        if let Some(i) = self
-            .wpisy
-            .iter()
-            .position(|(w, a, r, _)| w == &slot.0 && a == &slot.1 && r == &slot.2)
-        {
-            self.wpisy.remove(i);
-        }
-        self.wpisy.push((slot.0, slot.1, slot.2, wpis));
-        while self.wpisy.len() > PAMIEC_CZLONKOW {
-            self.wpisy.remove(0);
-        }
-    }
-
-    pub fn clear(&mut self) {
-        self.wpisy.clear();
-    }
-
-    pub fn len(&self) -> usize {
-        self.wpisy.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.wpisy.is_empty()
-    }
-}
+/// Wątek, agent i rola.
+pub type SlotCzlonka = (String, String, String);
 
 /// Wspólne pamięci procesu.
 #[derive(Debug)]
 pub struct Pamieci<K: Clone + Eq + Hash> {
-    pub podglady: Mutex<Lru<(K, String), String>>,
-    pub intencje: Mutex<Lru<(K, String), String>>,
-    pub czlonkowie: Mutex<PamiecCzlonkow<K>>,
-    /// Pozycje wpisów tej samej listy z pamięci odczytu (`pozycje_wpisow`).
-    wpisy: Mutex<Vec<PozycjeWpisow<K>>>,
+    pub podglady: Mutex<Lru<(K, Skrot), String>>,
+    pub intencje: Mutex<Lru<(K, Skrot), String>>,
+    pub czlonkowie: Mutex<PamiecBajtow<SlotCzlonka, WpisCache<K>>>,
+    omp: Mutex<PamiecBajtow<String, OsOmp<K>>>,
 }
 
-type PozycjeWpisow<K> = ([K; 4], Arc<Vec<Value>>, Vec<Zwarta>);
+/// Pozycje osi sesji omp i dane, z których powstały.
+#[derive(Debug)]
+struct OsOmp<K> {
+    utajnij: Option<K>,
+    agent: Option<Value>,
+    os: Arc<Value>,
+    tury: Vec<TuraTla>,
+    dopisane: Vec<(String, String)>,
+    pozycje: Arc<Vec<Zwarta>>,
+}
+
+/// Początek, koniec i id przebiegu tury spoza panelu.
+type TuraTla = (f64, Option<f64>, String);
+
+/// SHA-256 tekstu jako klucz pamięci: sam tekst zajmowałby więcej niż wynik.
+type Skrot = [u8; 32];
+
+fn skrot_tekstu(tekst: &str) -> Skrot {
+    Sha256::digest(tekst).into()
+}
 
 impl<K: Clone + Eq + Hash> Pamieci<K> {
     pub fn nowe() -> Self {
         Pamieci {
             podglady: Mutex::new(Lru::nowa()),
             intencje: Mutex::new(Lru::nowa()),
-            czlonkowie: Mutex::new(PamiecCzlonkow::nowa()),
-            wpisy: Mutex::default(),
+            czlonkowie: Mutex::new(PamiecBajtow::nowa(PAMIEC_CZLONKOW)),
+            omp: Mutex::new(PamiecBajtow::nowa(PAMIEC_OSI_OMP)),
         }
     }
 }
@@ -704,12 +842,12 @@ pub trait Kontekst: Sized {
         Ok(None)
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<Vec<Value>>, Self::Blad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<WpisyOsi>, Self::Blad> {
         let _ = (wid, limit);
         Ok(Arc::default())
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Arc<Vec<Value>>, Self::Blad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<Arc<Vec<Wiersz>>, Self::Blad> {
         let _ = wid;
         Ok(Arc::default())
     }
@@ -734,9 +872,9 @@ pub trait Kontekst: Sized {
         Err(BladCzytnika::Wartosc)
     }
 
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, Self::Blad> {
+    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, Self::Blad> {
         let _ = r;
-        Ok(brak_czytnika_omp())
+        Ok(Arc::new(brak_czytnika_omp()))
     }
 
     fn linie_niezmienne(&self) -> bool {
@@ -1321,7 +1459,7 @@ pub fn podglad<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tresc: &str)
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(&poczatek, PODGLAD_KROKU));
     };
-    let klucz = (id, sha_hex(&poczatek));
+    let klucz = (id, skrot_tekstu(&poczatek));
     {
         let guard = zablokuj(&pamieci.podglady, c)?;
         if let Some(gotowe) = guard.pobierz(&klucz) {
@@ -1342,7 +1480,7 @@ pub fn intencja<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, tekst: &str
     let Some(id) = c.utajnij_klucz() else {
         return Ok(poczatek_znakow(tekst, INTENCJA_KROKU));
     };
-    let klucz = (id, tekst.to_owned());
+    let klucz = (id, skrot_tekstu(tekst));
     {
         let guard = zablokuj(&pamieci.intencje, c)?;
         if let Some(gotowe) = guard.pobierz(&klucz) {
@@ -1363,7 +1501,7 @@ fn ts_float(m: &Value) -> Result<f64, Blad> {
     jako_f64(ts)
 }
 
-fn id_biezacego(przebiegi: &[Value], biezacy: Option<usize>) -> Result<Value, Blad> {
+fn id_biezacego(przebiegi: &[Wiersz], biezacy: Option<usize>) -> Result<Value, Blad> {
     match biezacy {
         Some(i) => pole(&przebiegi[i], "id")
             .cloned()
@@ -1374,7 +1512,7 @@ fn id_biezacego(przebiegi: &[Value], biezacy: Option<usize>) -> Result<Value, Bl
 
 #[allow(clippy::too_many_arguments)]
 fn wspolne(
-    przebiegi: &[Value],
+    przebiegi: &[Wiersz],
     wpisy_id: &WpisyId<'_>,
     agent: &str,
     rola: &str,
@@ -1423,7 +1561,7 @@ fn tekst_lub_pusty_val(v: &Value) -> String {
     if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
-fn tryb_biezacego(przebiegi: &[Value], wpisy_id: &WpisyId<'_>, biezacy: Option<usize>) -> Option<Value> {
+fn tryb_biezacego(przebiegi: &[Wiersz], wpisy_id: &WpisyId<'_>, biezacy: Option<usize>) -> Option<Value> {
     let i = biezacy?;
     if pole(&przebiegi[i], "zrodlo") == Some(&Value::String("przekaz".to_owned())) {
         return Some(Value::String("przekaz".to_owned()));
@@ -1468,7 +1606,7 @@ struct Punkt {
     znane: usize,
 }
 
-fn id_biezacego_opt(przebiegi: &[Value], biezacy: Option<usize>) -> Option<Value> {
+fn id_biezacego_opt(przebiegi: &[Wiersz], biezacy: Option<usize>) -> Option<Value> {
     biezacy
         .and_then(|i| pole(&przebiegi[i], "id").cloned())
         .filter(|v| !v.is_null())
@@ -1550,6 +1688,7 @@ fn czlonek_wewnatrz<C: Kontekst>(
     let mut dziennik: Vec<String> = Vec::new();
     let mut znane: Vec<String> = Vec::new();
     let mut stare_id: HashSet<String> = HashSet::new();
+    let mut kroki_biezacego: Option<(usize, Cow<'_, [Value]>)> = None;
     if let Some(w) = wznow {
         i = w.i;
         od_ponownie = w.od_ponownie;
@@ -2015,10 +2154,10 @@ fn czlonek_wewnatrz<C: Kontekst>(
                     out.push(pozycja(pola));
                     grupa_idx = Some(out.len() - 1);
                 }
-                let zapisane = biezacy
-                    .and_then(|b| pole(&przebiegi[b], "kroki"))
-                    .and_then(Value::as_array)
-                    .map_or(&[][..], Vec::as_slice);
+                if kroki_biezacego.as_ref().map(|(b, _)| *b) != biezacy {
+                    kroki_biezacego = biezacy.map(|b| (b, kroki_przebiegu(&przebiegi[b])));
+                }
+                let zapisane = kroki_biezacego.as_ref().map_or(&[][..], |(_, k)| k);
                 let tool_calls: Vec<Value> = match pole(m, "tool_calls") {
                     Some(Value::Array(v)) => v.clone(),
                     _ => Vec::new(),
@@ -2253,8 +2392,21 @@ pub fn czlonek<C: Kontekst>(
 }
 
 /// Te same wiersze: ten sam obiekt z pamięci odczytu albo równe wartości.
-fn te_same(a: &Arc<Vec<Value>>, b: &Arc<Vec<Value>>) -> bool {
+fn te_same(a: &Arc<Vec<Wiersz>>, b: &Arc<Vec<Wiersz>>) -> bool {
     Arc::ptr_eq(a, b) || a == b
+}
+
+/// Kroki przebiegu: lista albo jej zapis JSON (`przebiegi_osi` trzyma zapis, bo rozpakowane kroki zajmują wielokrotnie
+/// więcej, a potrzebne są tylko przy liczeniu pozycji).
+fn kroki_przebiegu(p: &Value) -> Cow<'_, [Value]> {
+    match pole(p, "kroki") {
+        Some(Value::Array(a)) => Cow::Borrowed(a),
+        Some(Value::String(s)) => match jarvo_fundament::json::loads(s) {
+            Ok(Value::Array(a)) => Cow::Owned(a),
+            _ => Cow::Borrowed(&[]),
+        },
+        _ => Cow::Borrowed(&[]),
+    }
 }
 
 /// Czy przebieg na pewno nie dotyczy wierszy sprzed granicy wznowienia: jeszcze nie wysłany albo wysłany po niej.
@@ -2270,7 +2422,7 @@ fn po_granicy(p: &Value, granica: &Wznow) -> bool {
 
 /// Przebiegi, przy których pozycje sprzed granicy wznowienia zostają takie same: doszły albo zmieniły się tylko
 /// przebiegi zza granicy, a w tym, który trwa, tylko kroki policzone już za nią.
-fn te_same_przed_granica(stare: &[Value], nowe: &[Value], granica: &Wznow) -> bool {
+fn te_same_przed_granica(stare: &[Wiersz], nowe: &[Wiersz], granica: &Wznow) -> bool {
     let id = |p: &Value| pole(p, "id").map(tekst_lub_pusty_val).unwrap_or_default();
     let bez_krokow = |p: &Value, q: &Value| match (p, q) {
         (Value::Object(p), Value::Object(q)) => {
@@ -2280,10 +2432,10 @@ fn te_same_przed_granica(stare: &[Value], nowe: &[Value], granica: &Wznow) -> bo
     };
     let te_same_kroki = |p: &Value, q: &Value| {
         let ile = granica.licznik.get(&id(q)).map_or(0, |n| *n as usize);
-        let (stare, nowe) = (tablica(pole(p, "kroki")), tablica(pole(q, "kroki")));
+        let (stare, nowe) = (kroki_przebiegu(p), kroki_przebiegu(q));
         (0..ile).all(|n| stare.get(n) == nowe.get(n))
     };
-    let znane: HashMap<String, &Value> = stare.iter().map(|p| (id(p), p)).collect();
+    let znane: HashMap<String, &Wiersz> = stare.iter().map(|p| (id(p), p)).collect();
     let mut wspolnych = 0;
     let zgodne = nowe.iter().all(|q| match znane.get(&id(q)) {
         Some(p) => {
@@ -2356,9 +2508,9 @@ fn ogon<C: Kontekst>(
     agent: &str,
     rola: &str,
     linia: &Linia<C::Klucz>,
-    przebiegi: &Arc<Vec<Value>>,
+    przebiegi: &Arc<Vec<Wiersz>>,
     wpisy_id: &WpisyId<'_>,
-    wpisy_lista: &Arc<Vec<Value>>,
+    wpisy_lista: &Arc<Vec<Wiersz>>,
     obiekty: &[C::Klucz; 4],
     wartosci: &[Value; 2],
     nadpisz: Option<&Value>,
@@ -2393,7 +2545,7 @@ fn ogon<C: Kontekst>(
                 let pref = w.out.min(stara_pozycje.len());
                 let mut wynik = Vec::with_capacity(pref + ogon.len());
                 wynik.extend_from_slice(&stara_pozycje[..pref]);
-                wynik.extend(zwarte(&ogon));
+                wynik.extend(zwarte(&ogon, Blok::spakowany));
                 return Ok((wynik, inf, slad));
             }
             Err(BladCzlonka::BezWznowienia) => {}
@@ -2418,7 +2570,7 @@ fn ogon<C: Kontekst>(
         }
     };
     apply_nadpisz(&mut pozycje, nadpisz);
-    Ok((zwarte(&pozycje), inf, slad))
+    Ok((zwarte(&pozycje, Blok::spakowany), inf, slad))
 }
 
 /// `_wydanie(agent, rola, ...)`: wynik `_czlonek` z pamięci procesu, gdy dane wejściowe są te same.
@@ -2429,14 +2581,14 @@ pub fn wydanie<C: Kontekst>(
     agent: &str,
     rola: &str,
     linia: &Linia<C::Klucz>,
-    przebiegi: &Arc<Vec<Value>>,
+    przebiegi: &Arc<Vec<Wiersz>>,
     wpisy_id: &WpisyId<'_>,
     wid: &str,
-    wpisy_lista: &Arc<Vec<Value>>,
+    wpisy_lista: &Arc<Vec<Wiersz>>,
     nadpisz: Option<&Value>,
     import_: bool,
     zrodlo_obcej: Option<&str>,
-) -> Result<(Vec<Zwarta>, Value), C::Blad> {
+) -> Result<(Arc<Vec<Zwarta>>, Value), C::Blad> {
     if !c.linie_niezmienne() {
         let wejscie = CzlonekWejscie {
             agent,
@@ -2450,7 +2602,7 @@ pub fn wydanie<C: Kontekst>(
         };
         let (mut pozycje, inf) = czlonek(c, wejscie)?;
         apply_nadpisz(&mut pozycje, nadpisz);
-        return Ok((zwarte(&pozycje), inf));
+        return Ok((Arc::new(zwarte(&pozycje, Blok::surowy)), inf));
     }
     let slot = (wid.to_owned(), agent.to_owned(), rola.to_owned());
     let obiekty = c.id_obiekty()?;
@@ -2472,8 +2624,8 @@ pub fn wydanie<C: Kontekst>(
     if zgodny && let Some(j) = stary.take() {
         let wynik = (j.pozycje.clone(), j.inf.clone());
         {
-            let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
-            guard.zapisz(slot.clone(), j);
+            let bajty = j.bajty();
+            zablokuj(&pamieci.czlonkowie, c)?.zapisz(slot.clone(), j, bajty);
         }
         return Ok(wynik);
     }
@@ -2493,6 +2645,7 @@ pub fn wydanie<C: Kontekst>(
         zrodlo_obcej,
     ) {
         Ok((pozycje, inf, slad)) => {
+            let pozycje = Arc::new(pozycje);
             let nowy = WpisCache {
                 obiekty,
                 wartosci,
@@ -2504,18 +2657,51 @@ pub fn wydanie<C: Kontekst>(
                 wznow: slad,
             };
             {
-                let mut guard = zablokuj(&pamieci.czlonkowie, c)?;
-                guard.zapisz(slot, nowy);
+                let bajty = nowy.bajty();
+                zablokuj(&pamieci.czlonkowie, c)?.zapisz(slot, nowy, bajty);
             }
             Ok((pozycje, inf))
         }
         Err(e) => {
             if let Some(j) = stary {
-                let _ = zablokuj(&pamieci.czlonkowie, c).map(|mut guard| guard.zapisz(slot, j));
+                let bajty = j.bajty();
+                let _ = zablokuj(&pamieci.czlonkowie, c).map(|mut guard| guard.zapisz(slot, j, bajty));
             }
             Err(e)
         }
     }
+}
+
+/// Pozycje sesji omp z pamięci procesu, gdy sesja, tury i dopiski są te same.
+fn os_omp<C: Kontekst>(
+    c: &mut C,
+    pamieci: &Pamieci<C::Klucz>,
+    wid: &str,
+    r: &Value,
+    os: &Arc<Value>,
+    tury: Vec<TuraTla>,
+    dopisane: Vec<(String, String)>,
+) -> Result<Arc<Vec<Zwarta>>, C::Blad> {
+    let (utajnij, agent) = (c.utajnij_klucz(), pole(r, "klucz").cloned());
+    if let Some(j) = zablokuj(&pamieci.omp, c)?.pobierz(&wid.to_owned())
+        && Arc::ptr_eq(&j.os, os)
+        && (&j.utajnij, &j.agent) == (&utajnij, &agent)
+        && (&j.tury, &j.dopisane) == (&tury, &dopisane)
+    {
+        return Ok(j.pozycje.clone());
+    }
+    let pozycje = Arc::new(zwarte(&pozycje_omp(c, pamieci, r, os, &tury, &dopisane)?, Blok::surowy));
+    let bajty = rozmiar(os) + bajty_zwartych(&pozycje);
+    let nowa = OsOmp {
+        utajnij,
+        agent,
+        os: os.clone(),
+        tury,
+        dopisane,
+        pozycje: pozycje.clone(),
+    };
+    zablokuj(&pamieci.omp, c)?.zapisz(wid.to_owned(), nowa, bajty);
+    Ok(pozycje)
 }
 
 /// `pozycje_omp(r, os_, utajnij, tury, dopisane)`: oś sesji omp jako pozycje osi.
@@ -2524,7 +2710,7 @@ pub fn pozycje_omp<C: Kontekst>(
     pamieci: &Pamieci<C::Klucz>,
     r: &Value,
     os_: &Value,
-    tury: &[(f64, Option<f64>, String)],
+    tury: &[TuraTla],
     dopisane: &[(String, String)],
 ) -> Result<Vec<Pozycja>, C::Blad> {
     let mut out = Vec::new();
@@ -2534,7 +2720,7 @@ pub fn pozycje_omp<C: Kontekst>(
     let agent = tekst_pythona(&agent_val);
     let mut tura: Vec<String> = Vec::new();
     let mut tura_ts: f64 = 0.0;
-    let mut tla: Vec<(f64, Option<f64>, String)> = tury.to_vec();
+    let mut tla: Vec<TuraTla> = tury.to_vec();
     tla.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let starty: Vec<f64> = tla.iter().map(|t| t.0).collect();
     let wpisy_os = tablica(pole(os_, "wpisy"));
@@ -2777,7 +2963,7 @@ pub fn pozycje_sesji_omp<C: Kontekst>(
 }
 
 /// `_scal(zr)`: scalanie k-drożne źródeł po czasie następnej pozycji.
-pub fn scal_listy(zr: &[(String, Vec<Zwarta>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
+pub fn scal_listy(zr: &[(String, Arc<Vec<Zwarta>>)]) -> Result<Vec<(&str, &Zwarta)>, Blad> {
     let mut idx = vec![0usize; zr.len()];
     let mut out = Vec::with_capacity(zr.iter().map(|(_, pozycje)| pozycje.len()).sum());
     loop {
@@ -2804,19 +2990,25 @@ pub fn gotowa_strona<C: Kontekst>(
     plik: PlikArg,
 ) -> Result<Vec<Value>, C::Blad> {
     let mut out = Vec::with_capacity(strona.len());
+    let mut partie = Rozpakowane::default();
     for (_, p) in strona {
-        let p = p.rozpakuj();
-        let mut poz = Map::new();
-        for (k, v) in p.pola() {
+        let p = p.rozpakuj(&mut partie);
+        let pliki_krotka = p.pliki_krotka();
+        let pola = Arc::unwrap_or_clone(p.pola);
+        let mut poz = Map::with_capacity(pola.len());
+        let mut kroki_we = Vec::new();
+        for (k, v) in pola {
             if k == "kroki" {
-                poz.insert(k.clone(), Value::Null);
+                poz.insert(k, Value::Null);
+                if let Value::Array(a) = v {
+                    kroki_we = a;
+                }
             } else if !k.starts_with('_') {
-                poz.insert(k.clone(), v.clone());
+                poz.insert(k, v);
             }
         }
-        let kroki_we = tablica(p.pole("kroki"));
         let mut kroki_out = Vec::with_capacity(kroki_we.len());
-        for k in kroki_we.iter().cloned() {
+        for k in kroki_we {
             let mut kd = match k {
                 Value::Object(m) => m,
                 _ => Map::new(),
@@ -2843,10 +3035,10 @@ pub fn gotowa_strona<C: Kontekst>(
         }
         poz.insert("kroki".to_owned(), Value::Array(kroki_out));
         let pliki_old = poz
-            .get("pliki")
-            .cloned()
+            .get_mut("pliki")
+            .map(Value::take)
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "pliki"))?;
-        let pliki_new = rozwiaz_pliki(c, &pliki_old, p.pliki_krotka(), plik)?;
+        let pliki_new = rozwiaz_pliki(c, &pliki_old, pliki_krotka, plik)?;
         poz.insert("pliki".to_owned(), Value::Array(pliki_new));
         out.push(Value::Object(poz));
     }
@@ -2864,7 +3056,7 @@ fn aktywny(p: &Value) -> bool {
 /// Wynik `zrodla` (słowniki `zrodla` i `info`, pokolenie `g`, błędy członków).
 #[derive(Debug)]
 pub struct ZrodlaWynik {
-    pub zrodla: Vec<(String, Vec<Zwarta>)>,
+    pub zrodla: Vec<(String, Arc<Vec<Zwarta>>)>,
     pub info: Vec<(String, Value)>,
     pub g: i64,
     pub bledy: Vec<Value>,
@@ -2894,13 +3086,14 @@ fn info_skompaktowane(inf: &Value) -> Result<i64, Blad> {
 /// `zrodla(db, czytnik, wid, ...)`: źródła osi i informacje do kursora.
 pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) -> Result<ZrodlaWynik, C::Blad> {
     let watek = c.watek(wid)?.filter(prawdziwa).unwrap_or_else(pusty);
-    let wpisy_lista = c.wpisy_db(wid, 10_000)?;
+    let wpisy_osi = c.wpisy_db(wid, 10_000)?;
+    let wpisy_lista = &wpisy_osi.lista;
     let przebiegi = c.przebiegi_db(wid)?;
     if przebiegi.iter().any(|p| pole(p, "stan").is_none()) {
         return Err(Blad::komunikat(Rodzaj::BrakKlucza, "stan").into());
     }
-    let wpisy_id = WpisyId::nowy(&wpisy_lista)?;
-    let mut out_zrodla: Vec<(String, Vec<Zwarta>)> = vec![("w".to_owned(), pozycje_wpisow(c, pamieci, &wpisy_lista)?)];
+    let wpisy_id = WpisyId::nowy(wpisy_lista)?;
+    let mut out_zrodla = vec![("w".to_owned(), pozycje_wpisow(c, &wpisy_osi)?)];
     let mut out_info: Vec<(String, Value)> = vec![(
         "w".to_owned(),
         wartosc_z_par(vec![
@@ -2926,7 +3119,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 ("blad", Value::String(tekst_pythona(blad_val))),
             ]));
         } else {
-            let mut tury: Vec<(f64, Option<f64>, String)> = Vec::new();
+            let mut tury: Vec<TuraTla> = Vec::new();
             for p in przebiegi.iter() {
                 let lancuch = pole(p, "lancuch_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let zrodlo = pole(p, "zrodlo") == Some(&Value::String("system".to_owned()));
@@ -3016,18 +3209,20 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                     }
                 }
             }
-            let pozycje_omp_wynik =
-                pozycje_omp(c, pamieci, r.as_ref().unwrap_or(&Value::Null), &os_, &tury, &dopisane)?;
+            let pozycje = os_omp(
+                c,
+                pamieci,
+                wid,
+                r.as_ref().unwrap_or(&Value::Null),
+                &os_,
+                tury,
+                dopisane,
+            )?;
             let ost = match pole(&os_, "wpisy") {
                 Some(Value::Array(v)) if !v.is_empty() => v.last().cloned().unwrap_or_else(pusty),
                 _ => pusty(),
             };
-            let koniec = pozycje_omp_wynik
-                .iter()
-                .filter_map(|p| p.pole("_i").and_then(Value::as_i64))
-                .map(|i| i + 1)
-                .max()
-                .unwrap_or(0);
+            let koniec = pozycje.iter().filter_map(|p| p.nr).map(|i| i + 1).max().unwrap_or(0);
             let od_ponownie = if pole(&ost, "typ") == Some(&Value::String("kroki".to_owned()))
                 && matches!(pole(&ost, "n"), Some(Value::Number(n)) if n.is_i64() || n.is_u64())
             {
@@ -3035,7 +3230,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
             } else {
                 None
             };
-            out_zrodla.push(("omp".to_owned(), zwarte(&pozycje_omp_wynik)));
+            out_zrodla.push(("omp".to_owned(), pozycje));
             out_info.push((
                 "omp".to_owned(),
                 wartosc_z_par(vec![
@@ -3101,7 +3296,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
             &przebiegi,
             &wpisy_id,
             wid,
-            &wpisy_lista,
+            wpisy_lista,
             None,
             import_,
             zrodlo_obcej,
@@ -3153,9 +3348,9 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                     Some(_) => false,
                 };
                 if sesja_ok {
-                    let mut kopia = p.clone();
+                    let mut kopia = Value::clone(p);
                     ustaw(&mut kopia, "agent", Value::String("jarvo-lekki".to_owned()));
-                    przeb_l.push(kopia);
+                    przeb_l.push(Arc::new(kopia));
                 }
             }
             let import_ = pole(&watek, "rodzaj") == Some(&Value::String("import".to_owned()));
@@ -3172,7 +3367,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 &Arc::new(przeb_l),
                 &wpisy_id,
                 wid,
-                &wpisy_lista,
+                wpisy_lista,
                 Some(&nadpisz),
                 import_,
                 None,
@@ -3353,8 +3548,9 @@ pub fn pozycje_kontekstu<C: Kontekst>(
     let dane = zrodla(c, pamieci, wid)?;
     let scalone = scal_listy(&dane.zrodla)?;
     let mut out = Vec::new();
+    let mut partie = Rozpakowane::default();
     for (_, p) in &scalone {
-        let p = p.rozpakuj();
+        let p = p.rozpakuj(&mut partie);
         let rodzaj = p
             .pole("rodzaj")
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "rodzaj"))?;
@@ -3731,32 +3927,27 @@ pub fn widok_kroku<C: Kontekst>(c: &mut C, surowy: &Value, wiecej: bool) -> Resu
     ]))
 }
 
-/// `wpisy` z pamięci procesu, gdy lista jest tym samym obiektem co poprzednio (baza bez zmian).
-fn pozycje_wpisow<C: Kontekst>(
-    c: &mut C,
-    pamieci: &Pamieci<C::Klucz>,
-    lista: &Arc<Vec<Value>>,
-) -> Result<Vec<Zwarta>, C::Blad> {
-    if !c.linie_niezmienne() {
-        return Ok(zwarte(&wpisy(c, lista)?));
-    }
-    let obiekty = c.id_obiekty()?;
-    let znane = zablokuj(&pamieci.wpisy, c)?
-        .iter()
-        .find(|(o, l, _)| Arc::ptr_eq(l, lista) && *o == obiekty)
-        .map(|(_, _, pozycje)| pozycje.clone());
-    if let Some(pozycje) = znane {
-        return Ok(pozycje);
-    }
-    let pozycje = zwarte(&wpisy(c, lista)?);
-    let id_watku = |l: &[Value]| l.first().and_then(|w| pole(w, "watek_id")).cloned();
-    let watek = id_watku(lista);
-    let mut pamiec = zablokuj(&pamieci.wpisy, c)?;
-    pamiec.retain(|(_, l, _)| id_watku(l) != watek);
-    pamiec.push((obiekty, lista.clone(), pozycje.clone()));
-    if pamiec.len() > PAMIEC_CZLONKOW {
-        pamiec.remove(0);
-    }
+/// Pozycje wpisów: policzone raz dla tej samej listy i tych samych obiektów kontekstu. Po policzeniu całe wpisy zostają
+/// tylko w polu `wpis` pozycji.
+fn pozycje_wpisow<C: Kontekst>(c: &mut C, osi: &WpisyOsi) -> Result<Arc<Vec<Zwarta>>, C::Blad> {
+    let mut h = DefaultHasher::new();
+    c.id_obiekty()?.hash(&mut h);
+    let obiekty = h.finish();
+    let mut stan = zablokuj(&osi.stan, c)?;
+    let pozycje = match &*stan {
+        StanWpisow::Pozycje(o, p) if *o == obiekty => return Ok(p.clone()),
+        StanWpisow::Pozycje(_, p) => {
+            let mut partie = Rozpakowane::default();
+            let cale: Vec<Value> = p
+                .iter()
+                .map(|p| p.rozpakuj(&mut partie).pole("wpis").cloned().unwrap_or(Value::Null))
+                .collect();
+            wpisy(c, &cale)?
+        }
+        StanWpisow::Cale(cale) => wpisy(c, cale)?,
+    };
+    let pozycje = Arc::new(zwarte(&pozycje, Blok::spakowany));
+    *stan = StanWpisow::Pozycje(obiekty, pozycje.clone());
     Ok(pozycje)
 }
 
@@ -3830,7 +4021,7 @@ pub struct CzlonekWejscie<'a, K: Clone + Eq + Hash + std::fmt::Debug + Send + Sy
     pub agent: &'a str,
     pub rola: &'a str,
     pub linia: &'a Linia<K>,
-    pub przebiegi: &'a [Value],
+    pub przebiegi: &'a [Wiersz],
     pub wpisy_id: &'a WpisyId<'a>,
     pub import_: bool,
     pub zrodlo_obcej: Option<&'a str>,
@@ -4043,7 +4234,7 @@ mod testy {
             ("_wynik", Value::String("sekret w wyniku".to_owned())),
         ]);
         p.ustaw("kroki", Value::Array(vec![krok]));
-        let zwarta = zwarte(&[p]);
+        let zwarta = zwarte(&[p], Blok::spakowany);
         let strona = vec![("w", &zwarta[0])];
         let wynik = gotowa_strona(&mut c, &pamieci, &strona, PlikArg::Funkcja).unwrap();
         let poz = wynik[0].as_object().unwrap();
@@ -4083,13 +4274,19 @@ mod testy {
             w.dopisz(porcja);
             assert_eq!(w.len(), wszystkie.len().min((i + 1) * 7));
         }
-        for od in [0, 1, 255, 256, 257, 511, 512, 1023, 1024, 1025, 1299, 1300, 5000] {
+        for od in [0, 1, 63, 64, 65, 127, 128, 1023, 1024, 1025, 1299, 1300, 5000] {
             assert_eq!(w.od(od).collect::<Vec<_>>(), wszystkie[od.min(1300)..], "od {od}");
         }
         assert_eq!(w.z_wywolaniem("call_1299").collect::<Vec<_>>(), wszystkie[1299..]);
         assert_eq!(w.z_wywolaniem("call_300").collect::<Vec<_>>(), wszystkie[300..301]);
-        assert_eq!(w.z_wywolaniem("").count(), 1300);
-        assert_eq!(w.z_wywolaniem("z \"cudzysłowem\"").count(), 1300);
+        assert_eq!(w.z_wywolaniem("call_30000").count(), 0);
+        let mut w = Wiersze::default();
+        let zlecenie = json!({"tool_calls": [{"id": "a"}, {"id": "z \"cudzysłowem\""}]});
+        w.dopisz(&[
+            zlecenie.clone(),
+            json!({"tool_call_id": "a", "tresc": "z \"cudzysłowem\""}),
+        ]);
+        assert_eq!(w.z_wywolaniem("z \"cudzysłowem\"").collect::<Vec<_>>(), [zlecenie]);
     }
 
     #[test]
@@ -4114,7 +4311,7 @@ mod testy {
         wpis.insert("utworzony_at".to_owned(), Value::from(100.0));
         wpis.insert("tekst".to_owned(), Value::String("zrób".to_owned()));
         let wpis = Value::Object(wpis);
-        let wpisy_lista = vec![wpis];
+        let wpisy_lista = vec![Arc::new(wpis)];
         let wpisy_id = WpisyId::nowy(&wpisy_lista).unwrap();
         let mut przebieg = Map::new();
         przebieg.insert("id".to_owned(), Value::String("p1".to_owned()));
@@ -4123,7 +4320,7 @@ mod testy {
         przebieg.insert("stan".to_owned(), Value::String("pracuje".to_owned()));
         przebieg.insert("aktywny".to_owned(), Value::Bool(true));
         przebieg.insert("user_msg_id".to_owned(), Value::from(1i64));
-        let przebiegi = vec![Value::Object(przebieg)];
+        let przebiegi = vec![Arc::new(Value::Object(przebieg))];
         let wiersze = vec![
             wiersz(1, "user", "zrób", 100.0, vec![]),
             wiersz(
@@ -4251,7 +4448,8 @@ mod testy {
                         wiersze_id: Arc::new((0..wiersze.len()).collect()),
                     }],
                 };
-                let (przebiegi, wpisy) = (Arc::new(przebiegi.clone()), Arc::new(wpisy.clone()));
+                let wspolne = |w: &[Value]| Arc::new(w.iter().cloned().map(Arc::new).collect::<Vec<_>>());
+                let (przebiegi, wpisy) = (wspolne(&przebiegi), wspolne(&wpisy));
                 let wpisy_id = WpisyId::nowy(&wpisy).unwrap();
                 let mut os = |pamieci: &Pamieci<u64>| {
                     let (pozycje, inf) = wydanie(
@@ -4259,7 +4457,8 @@ mod testy {
                         None,
                     )
                     .unwrap();
-                    let pozycje: Vec<Value> = pozycje.iter().map(|p| p.rozpakuj().do_value()).collect();
+                    let mut partie = Rozpakowane::default();
+                    let pozycje: Vec<Value> = pozycje.iter().map(|p| p.rozpakuj(&mut partie).do_value()).collect();
                     (pozycje, inf)
                 };
                 assert_eq!(os(&pamieci), os(&Pamieci::nowe()), "ziarno {ziarno}, zdarzenie {krok}");

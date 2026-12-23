@@ -22,7 +22,8 @@ struct Stan {
     tozsamosci: HashSet<Odcisk>,
     /// Bez indeksu: wiadomość użytkownika ze streszczeniem kompresji ma tożsamość zależną od rozpakowanej treści.
     nosnik: bool,
-    uids: HashSet<String>,
+    /// Skróty `message_uid`; powtórka (także skrótu) znaczy tylko pełny odczyt.
+    uids: HashSet<u64>,
     sesja: SesjaCzytnika,
 }
 
@@ -63,12 +64,33 @@ fn znak(conn: &Connection, sesja_id: &str, granica: i64) -> Result<Option<Znak>,
         .optional()?)
 }
 
-/// Ile sesji pamięta stan odczytu: rodowód długiej rozmowy po kompresjach ma kilkanaście sesji.
-const STANOW: usize = 64;
+impl Stan {
+    fn bajty(&self) -> usize {
+        let skroty = (self.sesja.skroty.len() + self.uids.capacity()) * size_of::<u64>();
+        self.sesja.wiersze.bajty() + skroty + self.tozsamosci.capacity() * size_of::<Odcisk>()
+    }
+}
+
+/// Bajty wierszy rozmów w pamięci: najdłuższa rozmowa po spakowaniu ma ich ok. 20 MB.
+const PAMIEC_WIERSZY: usize = 48 << 20;
 
 type Wpis = std::sync::Arc<Mutex<Option<Stan>>>;
-type Stany = Vec<((PathBuf, String), Wpis)>;
-static STANY: LazyLock<Mutex<Stany>> = LazyLock::new(Mutex::default);
+type KluczSesji = (PathBuf, String);
+static STANY: Mutex<PamiecBajtow<KluczSesji, Wpis>> = Mutex::new(PamiecBajtow::nowa(PAMIEC_WIERSZY));
+
+fn skrot_uid(uid: &Value) -> u64 {
+    let mut h = DefaultHasher::new();
+    tekst_pythona(uid).hash(&mut h);
+    h.finish()
+}
+
+/// Sesje linii oddanej z `PAMIEC_CZYTNIKA` są w użyciu: nie wypadają przed dawniej otwartymi.
+pub(super) fn odswiez(plik: &Path, sesje: &[String]) {
+    let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
+    for sid in sesje {
+        stany.znajdz(|(p, s), _| s == sid && p == plik);
+    }
+}
 
 const DODATKI: [&str; 7] = [
     "display_kind",
@@ -186,7 +208,7 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
             return None;
         }
         if let Some(uid) = niepuste(&r, "message_uid")
-            && !stan.uids.insert(tekst_pythona(uid))
+            && !stan.uids.insert(skrot_uid(uid))
         {
             return None;
         }
@@ -314,7 +336,7 @@ fn pelny(
         )?;
         let mut rows = stmt.query([sesja_id])?;
         while let Some(row) = rows.next()? {
-            uids.insert(tekst_pythona(&wartosc_z_ref(row.get_ref(0)?)?));
+            uids.insert(skrot_uid(&wartosc_z_ref(row.get_ref(0)?)?));
         }
     }
     Ok(Stan {
@@ -342,15 +364,14 @@ pub(super) fn czytaj(
     let klucz = (plik.to_owned(), sesja_id.to_owned());
     let wpis = {
         let mut stany = STANY.lock().unwrap_or_else(|e| e.into_inner());
-        let wpis = match stany.iter().position(|(k, _)| *k == klucz) {
-            Some(i) => stany.remove(i).1,
-            None => Wpis::default(),
-        };
-        if stany.len() >= STANOW {
-            stany.remove(0);
+        match stany.pobierz(&klucz) {
+            Some(wpis) => wpis.clone(),
+            None => {
+                let wpis = Wpis::default();
+                stany.zapisz(klucz.clone(), wpis.clone(), 0);
+                wpis
+            }
         }
-        stany.push((klucz, wpis.clone()));
-        wpis
     };
     // równoległe odczyty tej samej sesji czekają na pierwszy i biorą jego wynik, zamiast czytać całość drugi raz
     let mut miejsce = wpis.lock().unwrap_or_else(|e| e.into_inner());
@@ -382,7 +403,17 @@ pub(super) fn czytaj(
     let _ = conn.execute_batch("ROLLBACK");
     let stan: Stan = stan.map_err(|e: Blad| e)?;
     let sesja = stan.sesja.clone();
+    let bajty = stan.bajty();
     *miejsce = Some(stan);
+    let wypadly = STANY
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .zapisz(klucz, wpis.clone(), bajty);
+    if !wypadly.is_empty() {
+        // gotowe linie dzielą wiersze ze stanami: bez tego wypchnięta sesja dalej zajmowałaby pamięć
+        let mut linie = PAMIEC_CZYTNIKA.lock().unwrap_or_else(|e| e.into_inner());
+        linie.retain(|((p, sesje), _, _)| !wypadly.iter().any(|(w, s)| w == p && sesje.contains(s)));
+    }
     Ok(sesja)
 }
 

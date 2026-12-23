@@ -22,7 +22,7 @@ fn main() {
             let t = Instant::now();
             let w = cz.os_sesji(Some(p), n, &[], false);
             println!("os {n} {:?} {}", t.elapsed(), rss());
-            out += &format!("{}\n", serde_json::to_string(&w).unwrap());
+            out += &format!("{}\n", serde_json::to_string(&*w).unwrap());
             for k in w["wpisy"]
                 .as_array()
                 .unwrap()
@@ -34,8 +34,7 @@ fn main() {
                     if n == 200 {
                         out += &format!(
                             "{:?}\n",
-                            cz.szczegoly(p, wpis, k["id"].as_str().unwrap())
-                                .map(|s| s.wartosc.to_string())
+                            cz.szczegoly(p, wpis, k["id"].as_str().unwrap()).map(|s| s.to_string())
                         );
                     }
                 }

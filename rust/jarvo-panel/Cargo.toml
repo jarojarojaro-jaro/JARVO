@@ -30,7 +30,6 @@ jarvo-logika-panelu.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 libc.workspace = true
-mimalloc.workspace = true
 percent-encoding.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["blocking"] }
@@ -45,6 +44,9 @@ tokio-util.workspace = true
 tower.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
+
+[target.'cfg(not(all(target_os = "linux", target_env = "gnu")))'.dependencies]
+mimalloc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys.workspace = true

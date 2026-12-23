@@ -30,6 +30,7 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_pamiec::PamiecBajtow;
 use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersze};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -257,6 +258,8 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
             let wpis = pamiec.remove(i);
             let wiersze = wpis.2.clone();
             pamiec.push(wpis);
+            drop(pamiec);
+            przyrost::odswiez(&sciezka, sesje);
             return Ok(wiersze);
         }
     }

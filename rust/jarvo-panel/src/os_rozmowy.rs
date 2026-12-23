@@ -39,8 +39,8 @@ use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_prace_w_tle::{self, Zrodlo};
-use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, Rozmowy, Wartosc, Wiersze};
-use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg};
+use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, PrzebiegiOsi, Rozmowy, Wartosc, Wiersze};
+use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
@@ -386,13 +386,13 @@ fn plik_omp(home: &Path, r: &Value) -> Result<PlikOmp, Blad> {
     }
 }
 
-fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, Blad> {
+fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Arc<Value>, Blad> {
     let Some(r) = r.filter(|v| prawdziwa(v)) else {
-        return Ok(z_bladem("brak czytnika"));
+        return Ok(Arc::new(z_bladem("brak czytnika")));
     };
     let dane = plik_omp(home, r)?;
     let Some(plik) = dane.plik else {
-        return Ok(z_bladem(&dane.blad));
+        return Ok(Arc::new(z_bladem(&dane.blad)));
     };
     let obce = match dane.wpis.as_ref() {
         Some(w) => hq_omp_sesje::obce_tury(w)?,
@@ -501,7 +501,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         Ok(self.db.watek(self.baza, wid)?.map(Value::Object))
     }
 
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Wiersze, Blad> {
+    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<WpisyOsi>, Blad> {
         let lim = limit.max(1) as i64;
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
@@ -510,12 +510,10 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
             przerwanie: &mut przerwanie,
         };
         let wersja = self.db.wersja_danych(&mut k)?;
-        Ok(self
-            .db
-            .wpisy(&mut k, self.baza, wid, None, None, lim, wersja.as_ref())?)
+        Ok(self.db.wpisy_osi(&mut k, self.baza, wid, lim, wersja.as_ref())?)
     }
 
-    fn przebiegi_db(&mut self, wid: &str) -> Result<Wiersze, Blad> {
+    fn przebiegi_db(&mut self, wid: &str) -> Result<PrzebiegiOsi, Blad> {
         let mut system = crate::rozmowy::System;
         let mut przerwanie = || Ok::<(), std::io::Error>(());
         let mut k = hq_rozmowy::Kontekst {
@@ -560,7 +558,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         })
     }
 
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, Blad> {
+    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, Blad> {
         omp_os_z(self.home, r)
     }
 
@@ -1664,7 +1662,7 @@ fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Resu
     let od = std::time::Instant::now();
     let strona = strona_osi_z_pamieci(stan, wid, przed, po, limit);
     if od.elapsed() > std::time::Duration::from_millis(300) {
-        crate::oddaj_pamiec(); // cała historia czytana od zera
+        crate::pamiec::oddaj(); // cała historia czytana od zera
     }
     strona
 }
@@ -1799,7 +1797,7 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
             match plik {
                 Some(plik) => {
                     let mut czyt = CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
-                    czyt.szczegoly(&plik, &czesci[0], &czesci[1]).map(|s| s.wartosc)
+                    czyt.szczegoly(&plik, &czesci[0], &czesci[1])
                 }
                 None => None,
             }
