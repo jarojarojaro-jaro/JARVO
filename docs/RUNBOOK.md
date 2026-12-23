@@ -53,6 +53,27 @@ W panelu HQ:
 Aktualizację można też zlecić przyciskiem w panelu HQ (Ustawienia › Aktualizacja); wykonuje ją usługa
 `aktualizacje` nadzorcy (`jarvo update --pomocnik`).
 
+### Testy bez śladu
+
+Test nie może zostawić niczego w historii, pamięci ani notatkach. Wybór drogi:
+
+| Co testujesz | Jak |
+|---|---|
+| polecenie, skrypt, model, nowa wersja, cały Jarvo | **piaskownica**: `jarvo skrypt piaskownica -- <polecenie>` albo `--serwis 19119` (panel na `http://127.0.0.1:19119/jarvo`) |
+| agent na prawdziwym telefonie, Komputerze albo w panelu | **rozmowa próbna**: `POST /rozmowy {"proba": true, …}` albo w panelu ⋯ › Rozmowa próbna; na końcu `DELETE /rozmowy/<id>?praca=zatrzymaj` |
+| pytanie do modelu | `jarvo-model -m <model> "…"`: domyślnie nic nie zapisuje (`--zapisz` zostawia sesję) |
+
+Dowód: `jarvo skrypt przyrost zapisz przed.json` przed testem i `jarvo skrypt przyrost porownaj przed.json` po nim.
+`ZERO PRZYROSTU` i kod 0 znaczą, że nic nie zostało; kod 3 znaczy, że coś przybyło, a lista nazywa każdą pozycję.
+
+- **Piaskownica** (Linux, pakiet `bubblewrap`) robi kopię danych w ok. 10 s bez historii rozmów, modeli, plików roboczych, rutyn
+  i kart (`--historia` dokłada sesje i rozmowy). Dysk jest tylko do odczytu, więc wyniki zapisuj w `/tmp` albo w katalogu
+  z `--zapis`. Sieć wychodzi tylko do dostawców modeli (`--host` dokłada serwer): Telegram, poczta, publikacja,
+  telefony i żywy Jarvo są nieosiągalne. Kopia znika po końcu, po Ctrl+C i po `kill`; po `kill -9` kasuje ją następne
+  uruchomienie.
+- Kluczy piaskownica nie kopiuje, tylko podpina żywe pliki do odczytu. Jedyny zapis poza kopią to odnowiony token
+  logowania w magazynie Hermesa: bez niego żywy Jarvo straciłby konto.
+
 ## 4. Kopie zapasowe
 
 Dane użytkownika i floty leżą w `<dane>` (Linux: `~/.local/share/jarvo/dane`, macOS: `~/.jarvo/dane`,

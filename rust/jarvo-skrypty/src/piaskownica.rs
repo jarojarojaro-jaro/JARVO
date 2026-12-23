@@ -235,6 +235,7 @@ mod linux {
         };
         if katalog {
             return match w_profilu {
+                _ if matches!(czesci.as_slice(), ["profiles", p] if p.starts_with('.')) => Los::Pomin,
                 [k] if PUSTE_PROFILU.contains(k) => Los::Pusty,
                 _ if PUSTE_JARVO.contains(&w_jarvo.as_str()) => Los::Pusty,
                 _ if PODPIETE_JARVO.contains(&w_jarvo.as_str()) => Los::Podepnij,
@@ -341,6 +342,10 @@ mod linux {
                 }
                 Los::Kopiuj => match fs::copy(&zrodlo, &cel) {
                     Ok(n) => {
+                        // indeks i lustro pamięci poznają zmianę po czasie pliku: z nowym czasem przebudowałyby wszystko
+                        if let (Ok(czas), Ok(plik)) = (meta.modified(), fs::File::options().append(true).open(&cel)) {
+                            let _ = plik.set_modified(czas);
+                        }
                         k.pliki += 1;
                         k.bajty += n;
                     }
@@ -592,7 +597,7 @@ mod linux {
         let mut a: Vec<OsString> = Vec::new();
         let mut dodaj = |czesci: &[&dyn AsRef<std::ffi::OsStr>]| a.extend(czesci.iter().map(|c| c.as_ref().to_owned()));
         dodaj(&[&"--ro-bind", &"/", &"/", &"--dev", &"/dev", &"--proc", &"/proc"]);
-        dodaj(&[&"--tmpfs", &"/tmp", &"--tmpfs", &"/run"]);
+        dodaj(&[&"--tmpfs", &"/tmp", &"--tmpfs", &"/var/tmp", &"--tmpfs", &"/run"]);
         dodaj(&[&"--perms", &"0700", &"--dir", &format!("/run/user/{uid}")]);
         dodaj(&[&"--ro-bind", &exe, &"/run/jarvo-piaskownica"]);
         if u.program.is_dir() {
@@ -683,7 +688,7 @@ mod linux {
         for (nazwa, _) in std::env::vars_os() {
             // piaskownica nie jest dalszym ciągiem sesji ani karty, z której ją uruchomiono
             let n = nazwa.to_string_lossy();
-            if ["HERMES_KANBAN_", "HERMES_SESSION_", "DBUS_", "SSH_AUTH"].iter().any(|p| n.starts_with(p)) {
+            if ["HERMES_KANBAN_", "HERMES_SESSION_", "DBUS_", "SSH_AUTH", "INVOCATION_ID"].iter().any(|p| n.starts_with(p)) {
                 cmd.env_remove(&nazwa);
             }
         }
@@ -699,7 +704,8 @@ mod linux {
             sciezka.push(":");
             sciezka.push(p);
         }
-        cmd.env("PATH", sciezka).env("PYTHONDONTWRITEBYTECODE", "1").env("JARVO_PIASKOWNICA", "1");
+        cmd.env("PATH", sciezka).env("TMPDIR", "/tmp");
+        cmd.env("PYTHONDONTWRITEBYTECODE", "1").env("JARVO_PIASKOWNICA", "1");
         przerwij()?;
         let kod = czekaj(&mut cmd.spawn().map_err(|e| match e.kind() {
             io::ErrorKind::NotFound => zle("brak programu bwrap (pakiet bubblewrap)"),
@@ -736,6 +742,92 @@ mod linux {
                 eprintln!("piaskownica: {e}");
                 2
             }
+        }
+    }
+
+    #[cfg(test)]
+    mod testy {
+        use super::*;
+        use jarvo_fundament::testowe::Katalog;
+
+        #[test]
+        fn historia_kolejki_i_poswiadczenia_nie_trafiaja_do_kopii() {
+            let plik = |p: &str| los(Path::new(p), false, false);
+            let katalog = |p: &str| los(Path::new(p), true, false);
+            for p in ["kanban.db", "state.db", "profiles/jarvo/state.db", "jarvo/state/rozmowy.db", "gateway.lock", ".env.bak-2"] {
+                assert_eq!(plik(p), Los::Pomin, "{p}");
+            }
+            assert_eq!(los(Path::new("jarvo/state/rozmowy.db"), false, true), Los::Baza);
+            assert_eq!(los(Path::new("kanban.db"), false, true), Los::Pomin);
+            assert_eq!(plik("jarvo/state/wiedza.db"), Los::Baza);
+            for p in ["cron", "profiles/jarvo/cron", "kanban", "profiles/jarvo/home", "jarvo/konfig", "jarvo/state/wiedza-bufor"] {
+                assert_eq!(katalog(p), Los::Pusty, "{p}");
+            }
+            assert_eq!(katalog("profiles/.usuniete"), Los::Pomin);
+            assert_eq!(katalog("jarvo/models"), Los::Podepnij);
+            for p in ["jarvo/knowledge", "jarvo/state", "profiles/jarvo/memories", "profiles/jarvo/skills/cache"] {
+                assert_eq!(katalog(p), Los::Kopiuj, "{p}");
+            }
+            for p in [".env", "profiles/jarvo/.env", ".jarvo-shared-keys.json", "jarvo/state/x.token"] {
+                assert_eq!(plik(p), Los::Klucz(false), "{p}");
+            }
+            assert_eq!(plik("profiles/jarvo/auth.json"), Los::Klucz(true));
+        }
+
+        #[test]
+        fn wyjscie_tylko_do_dostawcow_modeli() {
+            let dodatkowe = ["example.org".to_owned()];
+            for h in ["api.deepseek.com", "openrouter.ai", "API.OpenAI.com", "example.org", "a.example.org"] {
+                assert!(dozwolony(h, &dodatkowe), "{h}");
+            }
+            for h in ["api.telegram.org", "gmail.googleapis.com", "github.com", "evilopenrouter.ai", "openrouter.ai.evil.com", ""] {
+                assert!(!dozwolony(h, &dodatkowe), "{h}");
+            }
+        }
+
+        #[test]
+        fn posrednik_odmawia_i_zapisuje_nazwe() {
+            let odmowy = Odmowy::default();
+            for (zapytanie, nazwa) in [
+                ("CONNECT api.telegram.org:443 HTTP/1.1\r\n\r\n", "api.telegram.org:443"),
+                ("CONNECT openrouter.ai:25 HTTP/1.1\r\n\r\n", "openrouter.ai:25"),
+                ("GET http://example.com/x HTTP/1.1\r\nHost: example.com\r\n\r\n", "example.com"),
+            ] {
+                let (mut klient, serwer) = UnixStream::pair().unwrap();
+                klient.write_all(zapytanie.as_bytes()).unwrap();
+                wyjscie(serwer, &[], &odmowy);
+                let mut odp = String::new();
+                klient.read_to_string(&mut odp).unwrap();
+                assert!(odp.starts_with("HTTP/1.1 403 "), "{odp}");
+                assert_eq!(odmowy.lock().unwrap()[nazwa], 1);
+            }
+        }
+
+        #[test]
+        fn kopia_z_historia_nie_wykona_cudzych_tur() {
+            let t = Katalog::nowy();
+            let (z, na) = (t.sciezka().join("z"), t.sciezka().join("na"));
+            let stan = z.join("jarvo/state");
+            fs::create_dir_all(&stan).unwrap();
+            fs::write(z.join(".env"), "KLUCZ=tajne").unwrap();
+            let db = Connection::open(stan.join("rozmowy.db")).unwrap();
+            db.execute_batch(
+                "PRAGMA journal_mode=WAL; CREATE TABLE przebiegi (id TEXT, stan TEXT);
+                 INSERT INTO przebiegi VALUES ('a', 'gotowe'), ('b', 'pracuje'), ('c', 'kolejka');",
+            )
+            .unwrap();
+            let mut k = Kopia::default();
+            kopiuj(&z, &na, Path::new(""), &mut k, &|rel, katalog| los(rel, katalog, true)).unwrap();
+            assert_eq!(fs::read_to_string(na.join(".env")).unwrap(), ""); // treść klucza zostaje w żywym pliku
+            assert_eq!(k.podpiecia, [(z.join(".env"), false)]);
+            let kopia = na.join("jarvo/state/rozmowy.db");
+            przerwij_tury(&kopia).unwrap();
+            let stany = |db: &Connection| -> String {
+                db.query_row("SELECT group_concat(stan) FROM (SELECT stan FROM przebiegi ORDER BY id)", [], |w| w.get(0))
+                    .unwrap()
+            };
+            assert_eq!(stany(&Connection::open(kopia).unwrap()), "gotowe,przerwane,przerwane");
+            assert_eq!(stany(&db), "gotowe,pracuje,kolejka");
         }
     }
 }

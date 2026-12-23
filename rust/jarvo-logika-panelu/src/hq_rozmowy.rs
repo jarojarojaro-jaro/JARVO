@@ -4870,4 +4870,29 @@ mod testy {
         z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn trwale_usunieta_proba_nie_zostawia_rodowodu_sesji() {
+        let dir = katalog("proba");
+        let mut ot = OtoczenieTest::nowy();
+        let db = nowa_baza(&dir, &mut ot);
+        for (proba, zostaje) in [(true, 0), (false, 1)] {
+            let w = z_ot!(&mut ot, |k| db
+                .utworz_watek(k, "Test", "zwykly", "jarvo", None, None, None, false, proba))
+            .unwrap();
+            let wid = w["id"].as_str().unwrap().to_owned();
+            assert_eq!(proba::watek(&wid), proba);
+            let sesja = format!("jarvo_{wid}_jarvo");
+            z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo", &sesja, "rozmowa", "start", None, false)).unwrap();
+            let oddane = z_ot!(&mut ot, |k| db.usun(k, &wid, true)).unwrap();
+            assert_eq!(oddane.len(), 1); // panel kasuje po nich sesje Hermesa
+            let wynik = db
+                .polaczenie()
+                .zapytanie("SELECT count(*) FROM sesje WHERE sesja_id = ?", &[Wartosc::Text(sesja)])
+                .unwrap();
+            assert_eq!(pierwsza_i64(&wynik), zostaje);
+        }
+        z_ot!(&mut ot, |k| db.zamknij(k)).unwrap();
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

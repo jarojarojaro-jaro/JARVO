@@ -209,8 +209,8 @@ mod testy {
              CREATE TABLE sesje (agent TEXT NOT NULL, sesja_id TEXT NOT NULL, watek_id TEXT);
              CREATE TABLE przebiegi (sesja_id TEXT, watek_id TEXT);
              INSERT INTO watki VALUES ('w1', 1), ('w2', 0), ('wp_1', 0);
-             INSERT INTO sesje VALUES ('jarvo', 's1', 'w1'), ('jarvo', 's2', 'w2'), ('jarvo', 's3', 'wp_1');
-             INSERT INTO przebiegi VALUES ('p1', 'w1'), ('p2', 'w2'), (NULL, 'w1'), ('p3', 'wp_1');",
+             INSERT INTO sesje VALUES ('jarvo', 's1', 'w1'), ('jarvo', 's2', 'w2'), ('jarvo', 'sp', 'wp_1');
+             INSERT INTO przebiegi VALUES ('p1', 'w1'), ('p2', 'w2'), (NULL, 'w1'), ('pp', 'wp_1');",
         )
         .unwrap();
         baza
@@ -276,7 +276,7 @@ mod testy {
         let env = srodowisko(&[]);
         let mut przerwanie = || Ok::<(), &'static str>(());
         let sesje = sesje_zwyklej_rozmowy(&dane_, &env, None, &mut przerwanie).unwrap();
-        assert_eq!(sesje, HashSet::from(["s1", "p1", "s3", "p3"].map(str::to_owned)));
+        assert_eq!(sesje, HashSet::from(["s1", "p1", "sp", "pp"].map(str::to_owned)));
         assert!(baza.is_file());
 
         // JARVO_STATE_DIR wskazuje inną bazę, a brak pliku daje pusty zbiór
@@ -339,7 +339,7 @@ mod testy {
         let sesje = sesje_zwyklej_rozmowy(&dane_, &env, Some(&mut atrapa), &mut przerwanie).unwrap();
         assert_eq!(
             sesje,
-            HashSet::from(["s1".to_owned(), "p1".to_owned(), "s2".to_owned(), "s3".to_owned()])
+            HashSet::from(["s1", "p1", "sp", "pp", "s2", "s3"].map(str::to_owned))
         );
         assert_eq!(atrapa.wywolania.len(), 3);
 
@@ -348,7 +348,7 @@ mod testy {
             wywolania: Vec::new(),
         };
         let sesje = sesje_zwyklej_rozmowy(&dane_, &env, Some(&mut blad_sqlite), &mut przerwanie).unwrap();
-        assert_eq!(sesje, HashSet::from(["s1", "p1", "s3", "p3"].map(str::to_owned)));
+        assert_eq!(sesje, HashSet::from(["s1", "p1", "sp", "pp"].map(str::to_owned)));
 
         let mut inny_blad = AtrapaDzieci {
             odpowiedzi: vec![Err(BladDzieci::Inne("boom"))],
