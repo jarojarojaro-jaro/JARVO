@@ -39,6 +39,8 @@ async function rawFetch(path, init) {
 }
 
 const api = {
+  // przez /zasoby/ panelu: ścieżka statyczna Hermesa nie wydaje plików mp3
+  nagranie: (plik) => rawFetch(`${API_ROOT}/zasoby/${plik}`).then((r) => r.arrayBuffer()),
   async upload(file) {
     const res = await rawFetch(`${API_ROOT}/upload`, {
       method: "POST", headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name || "plik") }, body: file,

@@ -3162,9 +3162,8 @@ test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a p
     const ctx = vm.createContext({
       React: { useSyncExternalStore: (_s, g) => g() }, navigator: { userActivation: { hasBeenActive: false } },
       window: { OfflineAudioContext: class { decodeAudioData() { return Promise.resolve({ sampleRate: 24000, getChannelData: () => [0, 0, 1] }); } } }, Pamiec: { wez: () => null, daj: () => {} },
-      sklep: { stan: () => ({ funkcje: { glos: lektor } }) }, Zasoby: { adres: (p) => `/z/${p}` },
-      fetch: (u) => { w.push(["nagranie", u]); return Promise.resolve({ ok: true, arrayBuffer: bufor }); },
-      api: { glos: (c) => { w.push(["glos", c.tekst]); return bufor(); }, glosPrzygotuj: (c) => { w.push(["przygotuj", c.teksty]); return Promise.resolve({}); } },
+      sklep: { stan: () => ({ funkcje: { glos: lektor } }) },
+      api: { nagranie: (p) => { w.push(["nagranie", p]); return bufor(); }, glos: (c) => { w.push(["glos", c.tekst]); return bufor(); }, glosPrzygotuj: (c) => { w.push(["przygotuj", c.teksty]); return Promise.resolve({}); } },
       isPL: () => true, T: (k) => k, Set, Map, Array, Promise, String, Object, Math, Date, Error, setTimeout,
     });
     vm.runInContext(zrodlo.replace('"@@NAGRANIA@@"', JSON.stringify(nagrania)) + "\n;globalThis.GL = Glos;", ctx, { filename: "36-glos.js" });
@@ -3184,12 +3183,12 @@ test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a p
     g.powiedz(imie);
     g.powiedz(cel);                                                   // nagranie jest tylko po angielsku
     await chwila();
-    eq(w, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"], ["przygotuj", ["Co najważniejsze?"]], ["glos", "Co najważniejsze?"]]);
+    eq(w, [["nagranie", "glos-pl-imie-0123456789ab.mp3"], ["przygotuj", ["Co najważniejsze?"]], ["glos", "Co najważniejsze?"]]);
     const [n, wN] = uruchom(mapa, false);                                   // instalacja bez lektora: nagranie i tak gra
     n.powiedz(imie);
     n.powiedz(imie);
     await chwila();
-    eq(wN, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"]]);
+    eq(wN, [["nagranie", "glos-pl-imie-0123456789ab.mp3"]]);
   })());
 });
 

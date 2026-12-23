@@ -56,7 +56,7 @@ const Glos = {
     if (Glos._bufory.has(klucz)) return Glos._bufory.get(klucz);
     if (!plik && Glos._bezLektora()) return { p: Promise.resolve(null), gotowy: null };
     const w = { gotowy: undefined };
-    const dane = plik ? fetch(Zasoby.adres(plik), { credentials: "include" }).then((r) => { if (!r.ok) throw new Error(`nagranie ${r.status}`); return r.arrayBuffer(); })
+    const dane = plik ? api.nagranie(plik)
       : api.glos({ tekst: k.tekst, ...GLOS_LEKTORA, jezyk });
     w.p = dane.then(Glos._dekoduj).then((d) => { w.gotowy = d; return d; });
     w.p.catch((e) => { Glos._bufory.delete(klucz); if (!plik && e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
