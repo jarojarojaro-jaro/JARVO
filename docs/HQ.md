@@ -1267,8 +1267,9 @@ innych kanałów etap 6.
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
   - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia, pokoje pokazu
     (`37-budynek-pokaz.js`: każdy pokój to funkcja postępu 0..1, gotowy wynik rysuje się raz) i wieża zespołu rysowane kodem
-    w buforze pikseli na `<canvas>`, bez obrazów, razem z Jarvem (`BUD_GLOWA`, `BUD_TULOW`, ręce `budReka` w pozach
-    `BUD_POZY`; z tego samego kodu `site/tools/robot.js` robi części atlasu strony). Piksel rysunku to całkowita liczba pikseli ekranu, jak na stronie. Nagłówki to ten sam pikselowy krój z polskimi znakami
+    w buforze pikseli na `<canvas>`, bez obrazów. Piksel rysunku to całkowita liczba pikseli ekranu, jak na stronie. Jarvo stoi na
+    scenie w gęstszej siatce: warstwy (głowa, oczy, sylwetka w pozie) z atlasu `37-budynek-postac.js`, który
+    `hq/web/postac/warstwy.py` składa z rysunków póz. Nagłówki to ten sam pikselowy krój z polskimi znakami
     (`Napis`; czytnik ekranu dostaje zwykłe zdanie). Gdy pakiet się nie wczyta, kroki działają bez obrazu. Przy
     `prefers-reduced-motion` stoją gotowe kadry i nic się nie rusza. Kroje DM Sans i JetBrains Mono są lokalne (`hq/web/fonts`).
 

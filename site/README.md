@@ -33,7 +33,7 @@ i stronę, `index.html` na końcu, bez `tools/` i README. Nie kasuje starych pli
   (`https://jarvo.pl`); `.htaccess` przekierowuje `install.sh` i `install.ps1` na bootstrap z publicznego repo (gałąź `main`),
   więc `scripts/deploy-site.sh` ich nie wysyła i po zmianie instalatora nic nie trzeba wgrywać.
 - **Grafika:** `python3 site/tools/swiat.py` (Pillow) rysuje tła, stropy, napisy pięter i atlas postaci; robot powstaje
-  w `tools/robot.js` (ten sam rysunek co w pierwszym spotkaniu panelu, `hq/web/src/37-budynek.js`; najpierw
+  w `tools/robot.js` (najpierw
   `bun site/tools/robot.js`, wzorem jest grafika marki `tools/robot-front.png`). Potem `bun site/tools/kadry.js` (Chrome) odświeża kadry i `og.png`
   (układ w `tools/og.html`).
 - Czcionki: DM Sans i JetBrains Mono (SIL OFL 1.1, licencje obok plików), serwowane lokalnie. Bloki `@font-face`

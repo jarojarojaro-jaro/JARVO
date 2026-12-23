@@ -3,7 +3,7 @@
 // ktoś nie zapali światła; imię staje na szyldzie nad drzwiami), jasna pracownia (lampki zapalają się razem z opowieścią),
 // cztery pokoje z pokazem pracy (37-budynek-pokaz.js) i ulica z wieżą zespołu (śpi, dopóki nie ma mózgu; po podłączeniu zapala się okno po oknie i wschodzi słońce).
 // Jarvo stoi na windzie, a świat przesuwa się za nim, jak na stronie. Wszystko rysuje kod w buforze Uint32 (1 piksel
-// rysunku = całkowita liczba pikseli ekranu), także Jarvo: głowa i tułów to mapy pikseli niżej, a ręce liczy budReka.
+// rysunku = całkowita liczba pikseli ekranu). Jarvo stoi na niej w gęstszej siatce, z atlasu w 37-budynek-postac.js.
 // Bez ruchu (prefers-reduced-motion) stoją gotowe kadry: rysujemy tylko po zmianie stanu.
 
 const budKolor = (h) => (255 << 24 | parseInt(h.slice(4, 6), 16) << 16 | parseInt(h.slice(2, 4), 16) << 8 | parseInt(h.slice(0, 2), 16)) >>> 0;
@@ -326,126 +326,20 @@ function budPokoj(B, x, y, nr, agent, jasno, t, ruch) {
   if (jasno) { B.rect(gx + 10, zie - 9 + (sk ? 1 : 0), 3, 2, "w0"); B.rect(gx + 2, zie - 9 + (sk ? 0 : 1), 3, 2, "w0"); }
 }
 
-// ---------------------------------------------------------------- Jarvo: źródło postaci, z którego site/tools/robot.js robi też atlas strony
-const BUD_PALETA = { "#": "m0", "@": "m1", "%": "m2", "&": "m3", "=": "m4", "-": "m5", "~": "m6", "^": "m7", W: "w0", w: "w1", v: "w2", u: "w3",
-  1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", L: "l3", l: "l2", M: "l4" };
-// głowa 56 × 43 (antena osobno się kiwa) i tułów z nogami 56 × 48, bez rąk
-const BUD_GLOWA = (""
-  + "...........................................#######....../...........................................#MMMMM#....../"
-  + "...........................................#LLLLL#....../...........................................#LLLLL#....../"
-  + "...........................................#LLLLL#....../...........................................#LLLLL#....../"
-  + "...........................................###l###....../.............................................#l#......../"
-  + "..............#############################..#l#......../............##WWWWWWWWWWWWWWWWWWWWWWWWWWwvu##.........../"
-  + "..........##WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWwvu##........./.........#uWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWwvuu#......../"
-  + ".........#WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWwvu#......../........#WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWwvu#......./"
-  + "........#WWWWWWuuuuuuuuuuuuuuuuuuuuuuuuuWWWWWwvu#......./.......#WWWWWuu#########################uuWWWWwvu#....../"
-  + ".......#WWWWw#############################wWWWwvu#....../....####WWWWw######@@#####################wWWWwvu###..../"
-  + "..##443#WWWu######@@##@####################wWWwvu#44##../.#45553#WWWu#####@@##@#####################wWWwvu#4553#./"
-  + ".#44443#WWWu####@@##@######################wWWwvu#4543#./#455443#WWWu####@##@#######################wWWwvu#45433#/"
-  + "#455443#WWWu######@########################wWWwvu#45433#/#455443#WWWu#####@#########################wWWwvu#45413#/"
-  + "#455443#WWWu###############################wWWwvu#44413#/#455443#WWWu###############################wWWwvu#44413#/"
-  + "#444443#WWWu###############################wWWwvu#44413#/#444443#WWWu###############################wWWwvu#44413#/"
-  + "#444443#WWWu###############################wWWwvu#44413#/#444443#WWWu###############################wWWwvu#44413#/"
-  + "#444443#WWWu###############################wWWwvu#44433#/#444443#WWWu###############################wWWwvu#44433#/"
-  + "#444443#WWWu###############################wWWwvu#44433#/.#33333#wWWu###############################wWwwvu#3333#./"
-  + ".#33333#vWWWw#############################wWWwvvu#3333#./..##333#uwWWw#############################wWwwvuu#33##../"
-  + "....###.#vwWWww#########################wwWwwvvu####..../........#uvwWWWwwwwwwwwwwwwwwwwwwwwwwwwwWWwwvvuu#......./"
-  + ".........#uvwwWWWWWWWWWWWWWWWWWWWWWWWWWWwwwvvuu#......../.........#uuvvwwwwwwwwwwwwwwwwwwwwwwwwwwwvvvuuu#......../"
-  + "..........##uuvvvvvvvvvvvvvvvvvvvvvvvvvvvvuuu##........./............##uuuuuuuuuuuuuuuuuuuuuuuuuuuuu##.........../"
-  + "..............#############################............."
-).split("/");
-const BUD_TULOW = (""
-  + "................#1444441@@@@@1444433331#................/...............#155444441@@@144444443331#.............../"
-  + "...............#1554444431@@144444443331#.............../..............#144333444431%%1344433332221#............./"
-  + "..............#443222344431@@1344332234443#............./..............#444443234431@@1344323344443#............./"
-  + "..............#44444444431@@@1344444444443#............./..............#55444444431@@@1355444444443#............./"
-  + "..............#54444444431@@@@135444444443#............./..............#44444444431@@@@13lLLLL44443#............./"
-  + "..............#44444444431@@@@13lLLLL44443#............./..............#44444444431@@@@133333344443#............./"
-  + "..............#44444444431@@@@134444444443#............./..............#44444444431@%@@134444444443#............./"
-  + "..............#44444434431@%@@134434444443#............./..............#44444324431@@@@134423444443#............./"
-  + "..............#44443244431@@@@134442344443#............./..............#44432444431@@@@134444234443#............./"
-  + "..............#44444444431@@@@134444444443#............./..............#44444444331@@@@134444444433#............./"
-  + "..............#33333333321@@@@123333333332#............./..............#42424242421@@@@124242424242#............./"
-  + "..............#32323232321@@@@123232323232#............./..............#############################............./"
-  + "...............#%%%%%%%%%%%%%%%%%%%%%%%%%#............../...............#=========&&&%==========&&#............../"
-  + "...............#--%-=====&&&%-----====%&&#............../...............#-%--=====&&&%-----=====%&#............../"
-  + "...............#%---=====&&&%-----=====&%#............../...............#----=====&&&%-----=====&&#............../"
-  + "...............#----=====&&#.#----=====&&#............../...............#----=====&&#.#----=====&&#............../"
-  + "...............#~~--==&&&&&#.#~~--==&&&&&#............../...............#~---&&&==&&#.#~---&&&==&&#............../"
-  + "...............#----=====&#...#---=====&&#............../...............#----==&&&&#...#---==&&&&&#............../"
-  + "...............#~-&&&&&==&#...~-&&&&&==&&#............../...............#&&&&&&&&&&#...#&&&&&&&&&&#............../"
-  + "................#=&=&=&=&#.....#=&=&=&=&#.............../................#&%&%&%&%#.....#&%&%&%&%#.............../"
-  + ".................##vWWWWu#.....#uWWWWv##................/................##W44WWWv#.....#vWWW44W##.............../"
-  + "...............#W44WWWWWv3#...#3vWWWWW44W#............../..............#wWWWWWWW344#...#443WWWWWWWw#............./"
-  + ".............#vwWWWWWw3444#...#4443wWWWWWwv#............/.............#uuuuuuuuuuuv#...#vuuuuuuuuuuu#............/"
-  + ".............#wWWWWWWWWWWW#...#WWWWWWWWWWWw#............/..............############.....############............."
-).split("/");
-// dłonie kreskowane ręcznie: [rzędy, x i y nadgarstka]
-const BUD_DLONIE = {
-  biodro: [["..#####..", ".#vWWWu#.", "#uWWWWWu#", "#=wuwuwu#", "#=wuwuwu#", ".#vuvuv#.", "..#####.."], 6, 1],
-  palec: [[".#####......", "#vWWWW#####.", "#wWWWWWWWWW#", "#wWWuuvvvvu#", "#vWWWWu####.", "#uwuuuu#....", ".#vWWv#.....", "..####......"], 0, 3],
-  skos: [[".......##.", "......#WW#", ".....#WWv#", ".###.#Wwu#", "#wWW#WWv#.", "#WuWWWWu#.", "#WWuWWwu#.", "#vWWuWu#..", ".#uvvu#...", "..####...."], 2, 8],
-  spod: [["..........##.", "##......##Wv#", "#Ww#..##WWwu#", "#WWW##WWWwu#.", "#vWWWWWWwu#..", ".#uWWWWwu#...", "..#uvvuu#....", "...#####....."], 3, 7],
-  otwarta: [["..##.##.....", ".#Ww#Wv###..", ".#Ww#Wv#Wv#.", ".#Ww#Wv#Wv#.", ".#WwuWvuWv##", ".#WWWWWWWvW#", "#WWWWWWWWWw#", "#wWWWWWWWwu#", ".#vWWWWWwu#.", "..#uvvvuu#..", "...######..."], 5, 10],
-  luzna: [["#######.", "#vWWWu#.", "#wWWWWu#", "#wWuWuu#", "#vWuWuv#", ".#uvuv#.", "..####.."], 3, 0],
-  kieszen: [["1.", "#1", "##", "#1", "1."], 1, 1],
-  piesc: [[".######..", "#vWWWWv#.", "#WWuWuWu#", "#WWuWuWu#", "#vWWWWwu#", ".#uvvuu#.", "..#####.."], 1, 4],
-};
-// pozy prawej ręki (na ekranie) w układzie tułowia: bark, łokieć, nadgarstek, dłoń; lewa to odbicie
-const BUD_POZY = {
-  luz: [[41, 7], [44, 14], [44, 20], "luzna"], kieszen: [[41, 7], [45, 14], [41, 18], "kieszen"], biodro: [[41, 7], [47, 14], [42, 19], "biodro"],
-  siega: [[41, 7], [48, 13], [57, 6], "palec"], naciska: [[41, 7], [49, 12], [59, 6], "palec"], wskazuje: [[41, 7], [51, 8], [57, 0], "skos"],
-  trzyma: [[41, 7], [47, 15], [56, 12], "spod"], unosi: [[41, 7], [51, 9], [57, 0], "spod"], macha: [[41, 7], [51, 10], [57, 2], "otwarta"], macha2: [[41, 7], [51, 10], [60, 4], "otwarta"],
-  radosc: [[41, 6], [52, 5], [58, -4], "otwarta"], radosc2: [[41, 6], [52, 4], [59, -6], "otwarta"],
-};
-// jedna ręka: luźny rękaw kurtki równej szerokości od barku do ściągacza, fałdy przy łokciu, obrys i dłoń; światło
-// zawsze z lewej z góry. Zwraca [x, y, znak palety] w układzie tułowia.
-const BUD_REKAW = 3.7;
-function budReka([S, E, H, dlon], lewa) {
-  if (lewa) [S, E, H] = [S, E, H].map(([x, y]) => [55 - x, y]);
-  const pola = new Map(), klucz = (x, y) => (x + 40) * 200 + y + 80, out = [];
-  const L = [Math.hypot(E[0] - S[0], E[1] - S[1]) || 1, Math.hypot(H[0] - E[0], H[1] - E[1]) || 1];
-  const zgiecie = Math.sign((E[0] - S[0]) * (H[1] - E[1]) - (E[1] - S[1]) * (H[0] - E[0]));
-  const x0 = Math.floor(Math.min(S[0], E[0], H[0])) - 7, x1 = Math.ceil(Math.max(S[0], E[0], H[0])) + 7, y0 = Math.floor(Math.min(S[1], E[1], H[1])) - 7, y1 = Math.ceil(Math.max(S[1], E[1], H[1])) + 7;
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    let n = null;
-    for (const [k, A, B] of [[0, S, E], [1, E, H]]) {
-      const ux = (B[0] - A[0]) / L[k], uy = (B[1] - A[1]) / L[k], al = (x - A[0]) * ux + (y - A[1]) * uy;
-      if (k && al > L[1]) continue;                                   // rękaw kończy się prosto, dalej jest dłoń
-      const t = Math.max(0, Math.min(1, al / L[k])), r = BUD_REKAW, dx = x - A[0] - ux * t * L[k], dy = y - A[1] - uy * t * L[k], q = Math.hypot(dx, dy) - r;
-      if (q < 0 && (!n || q < n.q)) n = { q, k, al, jasno: -(0.6 * dx + 0.8 * dy) / r, bok: (ux * dy - uy * dx) / r };
-    }
-    if (!n) continue;
-    const { k, al, jasno, bok } = n, wew = Math.sign(bok) === zgiecie, s = Math.abs(bok);
-    let c = jasno > 0.62 && (al + k * 3) % 5 < 2.6 ? "5" : jasno > -0.42 ? "4" : jasno > -0.8 ? "3" : "2";
-    if (!k && !wew && Math.abs(al - L[0] * 0.52) < 0.55 && s > 0.1 && s < 0.85) c = "3";
-    if (wew && s > 0.15 && (k ? al > 1.6 && al < 2.7 : al > L[0] - 1.6 && al < L[0] - 0.4)) c = s > 0.55 ? "2" : "3";
-    if (k && al > L[1] - 2.2) c = al > L[1] - 1.1 ? "2" : jasno > 0 ? "4" : "3";
-    pola.set(klucz(x, y), 1); out.push([x, y, c]);
-  }
-  const obrys = [];
-  for (const [x, y] of out) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-    if (pola.has(klucz(x + i, y + j))) continue;
-    pola.set(klucz(x + i, y + j), 1);
-    const t = (BUD_TULOW[y + j] || "")[x + i] || ".";
-    obrys.push([x + i, y + j, t === "." || t === "#" ? "#" : "1"]);        // na kurtce szew, poza nią obrys
-  }
-  const [rz, ax, ay] = BUD_DLONIE[dlon], hx = Math.round(H[0]), hy = Math.round(H[1]), palce = [];
-  rz.forEach((r, j) => [...r].forEach((c, i) => c !== "." && palce.push([hx + (lewa ? ax - i : i - ax), hy + j - ay, c])));
-  return [...out, ...obrys, ...palce];
-}
-
 // ---------------------------------------------------------------- scena
 const BUD_PIETRA = { witaj: 0, imie: 0, zajecie: 1, firma: 1, cel: 1, historia: 1, pokaz: 2, mozg: 3 };
 
 function budScena(plotno, dom, naUklad) {
   const ctx = plotno.getContext("2d"), bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)");
   const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null, pokaz: null, nazwa: "" };
-  let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, wieza = null, swiatlo = null;
+  let P = 2, K = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, wieza = null, swiatlo = null;
   let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, lampaOd = -1e9, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
   let okoX = 0, okoY = 0, jasnosc = 0, szyld = 0, lampkiTeraz = 0, pradTeraz = 0, klucz = "";
   let sale = null, plansze = [];                // pokoje pokazu: miejsce na ekranie i ostatnio narysowane plansze
   const rob = { x: 0, y: 0, ox: 0, oy: 0, dx: 0, dy: 0, od: -1e9, ms: 1 };      // Jarvo: gdzie stoi (y < 0 = na windzie przy górnych pokojach)
+  // scena w swojej siatce (tyl), na niej Jarvo w gęstszej, przed nim kostka i iskry (przod)
+  const tyl = document.createElement("canvas"), przod = document.createElement("canvas");
+  let obrazPrzod = null, scenaBuf = null, przodBuf = null;
   const iskry = [];
   const ptr = { x: 0, y: 0, t: -1e9 };
   const ruch = () => !bezRuchu.matches;
@@ -462,12 +356,12 @@ function budScena(plotno, dom, naUklad) {
     szeroko = vw >= 1024;
     // telefon w pokazie: Jarvo i jeden pokój na całą szerokość; reszta kroków ma stałą szerokość rysunku
     const k = jedenPokoj ? Math.max(1, Math.floor(Math.min(vw / 166, vh / 118) * dpr)) : Math.max(1, Math.min(Math.round((szeroko ? vw / 480 : vw < 560 ? vw / 195 : vw / 250) * dpr), Math.floor(vh / (szeroko ? 214 : 138) * dpr)));
-    P = k / dpr;
+    P = k / dpr; K = k;
     W = Math.ceil(vw / P); H = Math.ceil(vh / P); gy = H - BUD_PODLOGA;
     cx0 = Math.round(szeroko ? W * 0.7 : Math.min(W / 2, W / 2));
-    plotno.width = W; plotno.height = H; plotno.style.width = `${W * P}px`; plotno.style.height = `${H * P}px`;
-    obraz = ctx.createImageData(W, H);
-    buf = budPlansza(W, H, new Uint32Array(obraz.data.buffer));
+    tyl.width = przod.width = W; tyl.height = przod.height = H; plotno.width = W * K; plotno.height = H * K; plotno.style.width = `${W * P}px`; plotno.style.height = `${H * P}px`;
+    obraz = ctx.createImageData(W, H); obrazPrzod = ctx.createImageData(W, H);
+    scenaBuf = buf = budPlansza(W, H, new Uint32Array(obraz.data.buffer)); przodBuf = budPlansza(W, H, new Uint32Array(obrazPrzod.data.buffer));
     sale = budSaleUklad(W, H, szeroko);
     plansze = [];
     pietra = [budHol(W, H, cx0, szeroko), budPracownia(W, H, cx0, szeroko), budPokazPietro(W, H, sale), budUlica(W, H, cx0, szeroko, false), budUlica(W, H, cx0, szeroko, true)];
@@ -518,68 +412,85 @@ function budScena(plotno, dom, naUklad) {
     }
   }
 
-  // Jarvo rusza się w 10 klatkach na sekundę: ręce przechodzą między pozami przez klatki pośrednie, klatka piersiowa
-  // oddycha, antena kiwa się po ruchu. Oczy i antena świecą same, także w ciemnym holu.
-  const dlon = [0, 0], RUCH = { r: null, l: null };
-  let taktRobota = -1, taktUst = -1e9, rece = null, antena = 0, podskok = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
-  function pozy(t) {
+  // Jarvo: warstwy z atlasu 37-budynek-postac.js (sylwetka w pozie, głowa, oczy) w gęstszej siatce niż scena. Rusza się
+  // w 10 klatkach na sekundę: oddycha, kiwa anteną, przy zmianie pozy lekko przysiada. Oczy i antena świecą same,
+  // także w ciemnym holu.
+  const A = BUD_POSTAC, SKALA = A.h / 91;        // Jarvo ma 91 pikseli sceny od anteny do podłogi
+  const DLON = { trzyma: [53, 6] };              // gdzie leży kostka: od lewego brzegu miejsca Jarva i od linii barków
+  const atlas = new Image(), warstwa = document.createElement("canvas"), duza = document.createElement("canvas");
+  warstwa.width = A.w; warstwa.height = A.h;
+  const rys = warstwa.getContext("2d");
+  let taktRobota = -1, taktUst = -1e9, poza = "luz", pozaOd = -1e9, antena = 0, podskok = 0, oddech = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
+  atlas.onload = () => { if (zyje) { rysuj(performance.now()); budz(); } };
+  atlas.src = A.obraz;
+  function pozaTeraz(t) {
     const f = S.final ? t - finalOd : -1, kiw = ruch() && (t / 260 | 0) % 2;
-    if (f >= 0) {
-      if (f < 700) return ["unosi", "kieszen"];
-      if (f > 2100 && (f < 5600 || !ruch())) return kiw ? ["radosc", "radosc2"] : ["radosc2", "radosc"];
-      return f < 2100 ? ["luz", "kieszen"] : ["biodro", "biodro"];
-    }
-    if (S.krok === "witaj") return ["siega", "kieszen"];
-    if (t - lampaOd < 320) return ["naciska", "kieszen"];
-    if (t - przypina < 1100) return ["wskazuje", "kieszen"];
-    if (t - macha < 1500) return [kiw ? "macha" : "macha2", "kieszen"];
-    if (S.krok === "pokaz" && S.pokaz) { const q = postep(S.pokaz.nr, t); return q > 0.02 && q < 0.93 ? [(q * 5 | 0) % 2 ? "wskazuje" : "siega", "kieszen"] : ["luz", "kieszen"]; }
-    if (S.krok === "mozg" && poz > 2.6) return ["trzyma", "kieszen"];
-    return ["luz", "kieszen"];            // na luzie: jedna ręka swobodnie, druga w kieszeni
+    if (f >= 0) return f < 700 ? "trzyma" : f > 2100 && (f < 5600 || !ruch()) ? "radosc" : f < 2100 ? "luz" : "biodro";
+    if (S.krok === "witaj" || t - lampaOd < 320 || t - przypina < 1100) return "wskazuje";
+    if (t - macha < 1500) return kiw ? "macha" : "macha2";
+    if (S.krok === "pokaz" && S.pokaz) { const q = postep(S.pokaz.nr, t); return q > 0.02 && q < 0.93 ? "wskazuje" : "luz"; }
+    return S.krok === "mozg" && poz > 2.6 ? "trzyma" : "luz";
   }
-  function reka(ktora, cel, t, oddech) {
-    const m = RUCH[ktora], q = BUD_POZY[cel];
-    if (!m || !ruch()) RUCH[ktora] = { cel, od: q, teraz: q, start: -1e9 };
-    else if (m.cel !== cel) { m.od = m.teraz; m.cel = cel; m.start = t; }
-    const n = RUCH[ktora], e = gladko((t - n.start) / 340);
-    n.teraz = q.map((p, i) => (i === 3 ? (e > 0.45 ? p : n.od[3]) : p.map((v, j) => n.od[i][j] + (v - n.od[i][j]) * e)));
-    // ręka idzie z oddechem, tylko dłoń oparta na biodrze albo w kieszeni stoi
-    const oparta = cel === "biodro" || cel === "kieszen";
-    return budReka(n.teraz.map((p, i) => (i === 3 ? p : [p[0], p[1] + (i === 2 && oparta ? 0 : oddech)])), ktora === "l");
-  }
-  const kropka = (x, y, c, poziom) => { if (x >= 0 && y >= 0 && x < W && y < H) buf.d[y * W + x] = poziom < 4 ? przyciemnij(BUD_K[BUD_PALETA[c]], poziom) : BUD_K[BUD_PALETA[c]]; };
+  const klatkaAtlasu = (co, y, h, dx, dy) => { const n = A.klatki.indexOf(co); rys.drawImage(atlas, (n % A.kolumny) * A.w, (n / A.kolumny | 0) * A.h + y, A.w, h, dx, dy + y, A.w, h); };
+  const okno = (x, y, w, h) => { rys.fillStyle = "#B8FF3D"; rys.fillRect(x, y, w, h); };
   function robot(t0) {
-    const t = ruch() ? Math.floor(t0 / 100) * 100 : t0, x = Math.round(rob.x), f = S.final ? t - finalOd : -1;
+    if (!atlas.complete || !atlas.naturalWidth) return;
+    const t = ruch() ? Math.floor(t0 / 100) * 100 : t0, f = S.final ? t - finalOd : -1;
     const ciemno = poz < 0.5 ? jasnosc : 1, pm = ciemno > 0.7 ? 4 : ciemno > 0.35 ? 2 : 1;
     if (t !== taktRobota) {
-      const przed = podskok, oddech = ruch() && Math.sin(t / 620) > 0.35 ? 1 : 0, [r, l] = pozy(t);
+      const przed = podskok, teraz = pozaTeraz(t);
       taktRobota = t;
-      podskok = t - hop < 460 ? Math.round(Math.sin((t - hop) / 460 * Math.PI) * 10) : 0;
-      rece = [reka("l", l, t, oddech), reka("r", r, t, oddech), oddech];
-      const [, , H0] = RUCH.r.teraz;
-      dlon[0] = H0[0]; dlon[1] = H0[1];
-      antena = !ruch() ? 0 : podskok !== przed ? Math.sign(przed - podskok) : (t / 100 | 0) % 37 < 2 ? 1 : (t / 100 | 0) % 37 < 4 ? -1 : 0;
+      if (teraz !== poza) { if (teraz.slice(0, 5) !== poza.slice(0, 5)) pozaOd = t; poza = teraz; }
+      const skacze = f > 2100 && f < 5600 && ruch() ? Math.abs(Math.sin((f - 2100) / 260)) * 4 : 0;
+      podskok = t - hop < 460 ? Math.sin((t - hop) / 460 * Math.PI) * 10 : skacze;
+      oddech = !ruch() ? 0 : t - pozaOd < 100 ? 4 : Math.sin(t / 620) > 0.35 ? 2 : 0;
+      antena = !ruch() ? 0 : podskok !== przed ? 2 * Math.sign(przed - podskok) : (t / 100 | 0) % 37 < 2 ? 2 : (t / 100 | 0) % 37 < 4 ? -2 : 0;
     }
     // usta co 40 ms, żeby szły równo z dźwiękiem, a nie z klatką postaci
     if (t0 - taktUst >= 40) {
       taktUst = t0;
       if (S.mowi && S.widmo) { const w = S.widmo(3).map((v) => Math.max(1, Math.round(v * 7))); ustaRys = [w[2], w[1], w[0], w[1], w[2]]; glosno = Math.max(...ustaRys); } else glosno = 0;
     }
-    const by = gy + Math.round(rob.y) - podskok - 48, [lewa, prawa, oddech] = rece, gx = x + Math.round(okoX / 3.4), gl = by - 43 + oddech;
-    if (pm === 1) buf.blask(x + 28, gl + 26, 58, 0.42, "0F2410");
-    BUD_TULOW.forEach((rz, j) => { const jj = j < 22 ? j + oddech : j; if (j === 22 && oddech) return; for (let i = 0; i < 56; i++) if (rz[i] !== ".") kropka(x + i, by + jj, rz[i], pm); });
-    for (const [i, j, c] of lewa) kropka(x + i, by + j, c, pm);
-    for (const [i, j, c] of prawa) kropka(x + i, by + j, c, pm);
-    BUD_GLOWA.forEach((rz, j) => { for (let i = 0; i < 56; i++) if (rz[i] !== "." && !(j < 9 && i > 42 && i < 50)) kropka(gx + i, gl + j, rz[i], pm); });
-    const puls = glosno > 3, ax = gx + antena;
-    for (let j = 0; j < 9; j++) for (let i = 43; i < 50; i++) if (BUD_GLOWA[j][i] !== ".") kropka((j < 6 ? ax : gx) + i, gl + j, puls && BUD_GLOWA[j][i] === "L" ? "W" : BUD_GLOWA[j][i], 4);
-    if (puls || pm < 4) buf.blask(ax + 46, gl + 3, pm < 4 ? 15 : 11, 0.5, "l2");
+    const gx = Math.round(okoX / 1.7), gy0 = oddech, PAS = 150, puls = glosno > 3;
+    rys.clearRect(0, 0, A.w, A.h);
+    klatkaAtlasu(poza, PAS, A.h - PAS, 0, 0);
+    klatkaAtlasu(poza, 0, PAS, 0, oddech);
+    klatkaAtlasu("glowa", A.antena, A.szyja - A.antena, gx, gy0);
+    if (pm < 4) {                                  // ciemny hol: mnożenie kolorów, przezroczystość bez zmian
+      const [r, g, b] = POZIOMY[pm];
+      rys.globalCompositeOperation = "source-atop"; rys.globalAlpha = 1 - g / 256; rys.fillStyle = `rgb(${r >> 2},${g >> 3},${b >> 2})`; rys.fillRect(0, 0, A.w, A.h);
+      rys.globalAlpha = 1; rys.globalCompositeOperation = "source-over";
+    }
+    klatkaAtlasu("glowa", 0, A.antena, gx + antena, gy0);
+    if (puls) { rys.globalCompositeOperation = "source-atop"; rys.fillStyle = "rgba(255,255,255,.5)"; rys.fillRect(A.w / 2, 0, A.w / 2, A.antena - 6); rys.globalCompositeOperation = "source-over"; }
     // oczy: kierunek spojrzenia, mrugnięcie, radość; przy mówieniu rosną z głośnością, a pod nimi idzie fala dźwięku
-    const ox = Math.round(okoX), g = glosno > 4 ? 1 : 0, oy = Math.round(okoY) - (glosno ? 3 : 0), L0 = gx + 17 + ox, R0 = gx + 29 + ox, T0 = gl + 20 + oy, c = BUD_K.l3;
-    if (f > 700 || t - hop < 800 || t - przypina < 900 || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1)) for (const X of [L0 - 1, R0]) for (let k = 0; k < 4; k++) { buf.rect(X + k, T0 + 6 - k, 2, 3, c); buf.rect(X + 7 - k, T0 + 6 - k, 2, 3, c); }
-    else if (ruch() && t > mrugnij && t < mrugnij + 130) { buf.rect(L0, T0 + 5, 4, 2, c); buf.rect(R0, T0 + 5, 8, 2, c); }
-    else { buf.rect(L0, T0 - g, 4, 12 + g, c); for (let k = 0; k < 6; k++) buf.rect(R0 + (k < 3 ? k * 2 : (5 - k) * 2), T0 + k * 2, 4 + g, 2, c); }
-    if (glosno) ustaRys.forEach((h, i) => buf.rect(gx + 17 + i * 4 + ox, gl + 35 - (h >> 1), 3, h, c));
+    const ox = gx + Math.round(okoX * 1.7), oy = gy0 + Math.round(okoY * 1.7) - (glosno ? 7 : 0), [lx, ly, lx2, ly2] = A.oko_l, [px, , px2] = A.oko_p, sr = (ly + ly2) >> 1;
+    const cieszy = f > 700 || t - hop < 800 || t - przypina < 900 || (S.krok === "pokaz" && S.pokaz && ruch() && postep(S.pokaz.nr, t) > 0.93 && postep(S.pokaz.nr, t) < 1);
+    if (cieszy) for (const X of [lx - 5, px]) for (let k = 0; k < 9; k++) { okno(X + k + ox, sr + 5 - k + oy, 4, 6); okno(X + 17 - k + ox, sr + 5 - k + oy, 4, 6); }
+    else if (ruch() && t > mrugnij && t < mrugnij + 130) { okno(lx + ox, sr - 2 + oy, lx2 - lx, 4); okno(px + ox, sr - 2 + oy, px2 - px, 4); }
+    else {
+      const n = A.klatki.indexOf("oczy"), y = ly - 4, h = ly2 - ly + 8, g = glosno > 4 ? 3 : 0;
+      rys.drawImage(atlas, (n % A.kolumny) * A.w, (n / A.kolumny | 0) * A.h + y, A.w, h, ox, y - g + oy, A.w, h + g);
+    }
+    if (glosno) ustaRys.forEach((h, i) => { const q = Math.round(h * 2.2); okno(lx - 1 + i * 10 + ox, ly2 + 5 - (q >> 1) + gy0, 7, q); });
+    // najpierw całkowita krotność bez wygładzania, potem dopasowanie do ekranu: piksele zostają ostre przy każdej skali
+    const s = K / SKALA, n = Math.max(1, Math.ceil(s - 0.02)), x = (Math.round(rob.x) + 28) * K - A.srodek * s, y = (gy + Math.round(rob.y)) * K - Math.round(podskok * K) - A.h * s;
+    let zr = warstwa;
+    if (n > 1) {
+      if (duza.width !== A.w * n) { duza.width = A.w * n; duza.height = A.h * n; }
+      const d = duza.getContext("2d");
+      d.imageSmoothingEnabled = false; d.clearRect(0, 0, duza.width, duza.height); d.drawImage(warstwa, 0, 0, duza.width, duza.height);
+      zr = duza;
+    }
+    ctx.imageSmoothingEnabled = Math.abs(s - n) > 0.02; ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(zr, Math.round(x), Math.round(y), Math.round(A.w * s), Math.round(A.h * s));
+    ctx.imageSmoothingEnabled = false;
+  }
+  // poświata za Jarvem w ciemnym holu: ekran i antena oświetlają tło sceny
+  function poswiata() {
+    const x = Math.round(rob.x), y = gy + Math.round(rob.y - podskok) - 91, pm = poz < 0.5 && jasnosc <= 0.7;
+    if (poz < 0.5 && jasnosc <= 0.35) buf.blask(x + 28, y + 26, 58, 0.42, "0F2410");
+    if (glosno > 3 || pm) buf.blask(x + 40, y + 4, pm ? 15 : 11, 0.5, "l2");
   }
 
   // szyld nad drzwiami: puste miejsce na imię, a po pierwszej literze zapala się lampka
@@ -620,7 +531,7 @@ function budScena(plotno, dom, naUklad) {
   function rysujKostke(t, f) {
     if (S.krok !== "mozg" || poz < 2.6 || f > 1100) return;
     const s = 13, cel = [wieza.szyb + 7, gy - 20];
-    let x = Math.round(rob.x) + dlon[0] + 4, y = gy - 48 - podskok + dlon[1] - 15 + (ruch() ? Math.round(Math.sin(t / 420) * 1.6) : 0);
+    let x = Math.round(rob.x) + DLON.trzyma[0] + 4, y = gy - 48 - Math.round(podskok) + DLON.trzyma[1] - 15 + (ruch() ? Math.round(Math.sin(t / 420) * 1.6) : 0);
     if (f > 450) { const e = gladko((f - 450) / 600); x += (cel[0] - x) * e; y += (cel[1] - y) * e - Math.sin(e * Math.PI) * 34; }
     x = Math.round(x) - 6; y = Math.round(y) - 6;
     const pelne = f >= 0 ? s : Math.round(s * pradTeraz);
@@ -716,12 +627,20 @@ function budScena(plotno, dom, naUklad) {
       buf.rect(x0 + 27, y0 + 7, 12, H, "m0"); buf.rect(x0 + 28, y0 + 7, 10, H, "m5"); buf.rect(x0 + 29, y0 + 7, 2, H, "m7");
     }
     if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 5, gy - 50, 4, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 3, gy - 49, 9, 0.7, "l2"); }
+    poswiata();
+    const wstrzas = ruch() && f > START_OKIEN && f < START_OKIEN + 240 ? ((f / 40 | 0) % 2 ? K : -K) : 0;
+    ctx.imageSmoothingEnabled = false;
+    tyl.getContext("2d").putImageData(obraz, 0, 0);
+    ctx.drawImage(tyl, 0, wstrzas, W * K, H * K);
     robot(t);
+    if (S.krok !== "mozg" && f < 0 && !iskry.length) return;
+    buf = przodBuf; buf.d.fill(0);
     rysujKostke(t, f);
     rysujFinal(t, f);
     for (const s of iskry) buf.rect(Math.round(s.x), Math.round(s.y), 2, 2, s.c);
-    const wstrzas = ruch() && f > START_OKIEN && f < START_OKIEN + 240 ? ((f / 40 | 0) % 2 ? 1 : -1) : 0;
-    ctx.putImageData(obraz, 0, wstrzas);
+    buf = scenaBuf;
+    przod.getContext("2d").putImageData(obrazPrzod, 0, 0);
+    ctx.drawImage(przod, 0, wstrzas, W * K, H * K);
   }
 
   // stan goni cel: jazda windy, zapalanie lamp, oczy, iskry; zwraca, czy coś się jeszcze rusza
