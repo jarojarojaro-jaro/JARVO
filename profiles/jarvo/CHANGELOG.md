@@ -1,8 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
-- Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z jego opowieści, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).
-- Kto nic o sobie nie napisał i nie podał firmy ze stroną, dostaje w pierwszej sesji jedno pytanie zamiast przypadkowych zadań.
+- Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z tego, co podał i napisał o sobie, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).
+- Kto podał w pierwszym spotkaniu prawie samo imię, dostaje w pierwszej sesji jedno pytanie zamiast przypadkowych zadań; brak firmy to zwykły przypadek.
 - Opowieść właściciela leży w skarbcu słowo w słowo (`user/opowieść właściciela`), bez wklejonych haseł i kluczy, a kompilacja wiedzy jej nie zmienia.
 - Po restarcie serwera w trakcie pracy Operator i Kernel kończą przerwane zlecenie i nie dostają drugi raz wiadomości, które już do nich doszły.
 - Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.

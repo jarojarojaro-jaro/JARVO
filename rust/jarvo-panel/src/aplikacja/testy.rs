@@ -85,7 +85,7 @@ async fn opowiesc_wraca_slowo_w_slowo_i_nie_dubluje_sie_przy_poprawce() {
     assert!(!p.tekst("USER.md").contains("Kazimierzu"));
 
     // druga wersja zastępuje pierwszą, cel i konto usunięte na ekranie znikają też z pliku
-    let nowe = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
+    let mut nowe = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
         "linki": [{"rodzaj": "strona", "wartosc": "kometa.pl"}], "cele": ["Mniej papierów"], "historia": "Sprzedałam piec."});
     assert_eq!(p.zapisz(nowe.clone()).await.0, 200);
     assert_eq!(p.odczyt().await, nowe);
@@ -93,6 +93,19 @@ async fn opowiesc_wraca_slowo_w_slowo_i_nie_dubluje_sie_przy_poprawce() {
     let user = p.tekst("USER.md");
     assert_eq!(user.matches(opowiesc::ODESLANIE).count(), 1);
     assert!(user.contains("Kometa → kometa.pl") && !user.contains("kometapizza.pl"));
+
+    // nie ma już firmy ani celów: puste pola czyszczą zapisane, brak pól niczego nie zmienia
+    nowe["firma"] = json!("");
+    nowe["linki"] = json!([]);
+    nowe["cele"] = json!([]);
+    assert_eq!(p.zapisz(nowe.clone()).await.0, 200);
+    assert_eq!(p.odczyt().await, nowe);
+    assert!(
+        p.tekst("USER.md")
+            .contains("- Firma / marki (nazwa → strona → brand kit):\n")
+    );
+    assert_eq!(p.zapisz(json!({"imie": "Ania"})).await.0, 200);
+    assert_eq!(p.odczyt().await, nowe);
 }
 
 #[tokio::test]
@@ -124,6 +137,24 @@ async fn dlugosc_opowiesci_w_znakach() {
     let (status, _) = p.zapisz(json!({"imie": "Ola", "historia": ["a"]})).await;
     assert_eq!(status, 422);
     assert_eq!(p.odczyt().await["historia"], calosc);
+}
+
+#[test]
+fn pierwszy_zapis_z_pustymi_polami_nie_rusza_tego_co_w_pliku() {
+    let dom = tempfile::tempdir().unwrap();
+    let user = dom.path().join("USER.md");
+    let tekst = SZABLON_USER
+        .replace("zajmuję:", "zajmuję: uczę gry na wiolonczeli")
+        .replace("miesiące)\n-", "miesiące)\n- trasa wiosną");
+    fs::write(&user, tekst).unwrap();
+    let dane = json!({"imie": "Kaja", "firma": "", "zajecie": "", "linki": [], "cele": []});
+    zapisz_poznanie_sciezka(&user, &waliduj_poznanie(&dane).unwrap(), DZIS).unwrap();
+    let po = poznanie_zapisane(&user);
+    assert_eq!(
+        (&po["imie"], &po["zajecie"]),
+        (&json!("Kaja"), &json!("uczę gry na wiolonczeli"))
+    );
+    assert_eq!(po["cele"], json!(["trasa wiosną"]));
 }
 
 #[test]
@@ -192,6 +223,6 @@ fn prosba_pierwszej_sesji_zalezy_od_opowiesci_i_jezyka() {
     let z = pierwsza_prosba(true, "pl");
     let bez = pierwsza_prosba(false, "en");
     assert!(z.starts_with("[Pierwsza sesja] ") && bez.starts_with("[Pierwsza sesja] "));
-    assert!(z.contains("user/opowieść właściciela.md") && !z.contains("Bez opowieści") && !z.contains("angielsk"));
-    assert!(bez.contains("„Bez opowieści”") && bez.contains("po angielsku"));
+    assert!(z.contains("user/opowieść właściciela.md") && !z.contains("angielsk"));
+    assert!(!bez.contains("opowieść właściciela.md") && bez.contains("USER.md") && bez.contains("po angielsku"));
 }

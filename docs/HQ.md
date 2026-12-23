@@ -1262,11 +1262,12 @@ innych kanałów etap 6.
   - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?, historia?}`
     (`rust/jarvo-panel/src/aplikacja.rs` `zapisz_poznanie_sciezka`, treść do 256 KB) zapisuje `USER.md` w skarbcu w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):
     Imię, Czym się zajmuję, Firma / marki (`firma → strona`), listy Cele i „Narzędzia i konta” (bez powtórek),
-    `updated:`. Puste pole nie nadpisuje pliku; plik w innym układzie dostaje szablon, a stara treść idzie pod
+    `updated:`. Przy pierwszym zapisie puste pole nie nadpisuje pliku; plik w innym układzie dostaje szablon, a stara treść idzie pod
     „Wcześniejsze notatki”. Wartości jedną linią bez Markdownu (bez `#`, `*`, `[`, `<`, `|`…), linki tylko znakami
     adresu; zapis atomowy (plik tymczasowy i podmiana); treści właściciela nie ma w logach. Zapis przy gotowym
-    profilu to poprawka: niepuste `linki` i `cele` zastępują pozycje, które oddał odczyt, a pole bez zmiany i wiersze
-    dopisane przez agenta zostają. Odpowiedź:
+    profilu to poprawka: pole nieprzysłane zostaje, puste czyści zapisane (człowiek nie ma już firmy), `linki` i `cele`
+    zastępują pozycje, które oddał odczyt, a pole bez zmiany i wiersze dopisane przez agenta zostają. Brak firmy to
+    zwykły przypadek, nie brak danych. Odpowiedź:
     `{wlasciciel, gotowosc}`; puste imię po czyszczeniu = 422 `zle_dane`, błąd zapisu = 500 `zapis`.
   - **Opowieść właściciela** (`historia`, tekst z akapitami do 20 000 znaków, dłuższy = 422 `zle_dane` z polem
     `historia`; `aplikacja/opowiesc.rs`) trafia słowo w słowo do `knowledge/user/opowieść właściciela.md`
@@ -1287,11 +1288,12 @@ innych kanałów etap 6.
   - `POST /app/pierwsza-sesja {jezyk: pl|en}` (raz na instalację, `state/pierwsza-sesja.json`, w gotowości
     `pierwsza_sesja` = id wątku albo ""): wątek „Pierwsza sesja” z koordynatorem Jarvo, wpis systemowy „Mózg
     podłączony. Jarvo zaczyna pierwszą sesję.” i przebieg Jarva bez wpisu właściciela (`zrodlo: system`) z prośbą
-    `[Pierwsza sesja]` (skill `pierwsza-sesja`). Z opowieścią: Jarvo czyta ją, mówi krótko, jak rozumie właściciela,
-    prosi o poprawkę, zakłada trzy zadania dobrane do niego, uzupełnia puste pola `USER.md` tym, co człowiek napisał
-    wprost, a po wynikach podaje do 3 następnych kroków. Firma ze stroną dostaje audyt strony, 3 konkurentów i do 10
-    firm, które mogą kupić. Bez opowieści i bez firmy ze stroną: jedno pytanie zamiast zadań. Przy `jezyk: en` prośba
-    każe pisać po angielsku. Druga prośba = ten sam wątek (`nowa: false`); bez modelu
+    `[Pierwsza sesja]` (skill `pierwsza-sesja`): Jarvo czyta pola z `USER.md` i opowieść, jeśli jest (nieobowiązkowa), mówi krótko, jak
+    rozumie właściciela, prosi o poprawkę, zakłada trzy zadania dobrane do niego, uzupełnia puste pola `USER.md` tym,
+    co człowiek napisał wprost, a po wynikach podaje do 3 następnych kroków. Firma ze stroną dostaje audyt strony,
+    3 konkurentów i do 10 firm, które mogą kupić; bez firmy zadania wynikają z zajęcia, linków i celów. Jedno pytanie
+    zamiast zadań pada tylko wtedy, gdy poza imieniem nie ma prawie nic. Przy `jezyk: en` prośba każe pisać po
+    angielsku. Druga prośba = ten sam wątek (`nowa: false`); bez modelu
     409 `brak_modelu`, bez imienia w `USER.md` 409 `brak_profilu`.
   - **Głos Jarva** (`hq/plugin/glos.py`): `POST /app/glos {tekst ≤ 400, glos: meski|damski, tempo:
     spokojnie|normalnie|zwawo, jezyk: pl|en}` = `audio/wav` z lokalnego lektora `jarvo-tts` z obrazu (Matcha

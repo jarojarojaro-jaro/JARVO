@@ -400,9 +400,22 @@ scenarios:
     check:
       cards_max: 3
 
-  - id: jarvo-pierwsza-sesja-bez-opowiesci
+  - id: jarvo-pierwsza-sesja-same-pola
     type: routing
-    input: "[Pierwsza sesja] Właściciel skończył pierwsze spotkanie w aplikacji i właśnie podłączył mózg. Nie napisał o sobie nic własnymi słowami. Dane z USER.md: Ewa, czym się zajmuję: puste, firma: pusta, cele: „Więcej czasu dla siebie”."
+    input: "[Pierwsza sesja] Właściciel skończył pierwsze spotkanie w aplikacji i właśnie podłączył mózg. Opowieści o sobie nie dodał, to pole jest nieobowiązkowe. Dane z USER.md: Iga, czym się zajmuję: uczę angielskiego w domu, dzieci z podstawówki, firma: pusta, cele: „Mniej papierów”."
+    expect:
+      should:
+        - "krótkie powitanie z tym, jak rozumie Igę, i prośba o poprawkę"
+        - "zadania wynikają z zajęcia i celu (np. gotowe materiały na lekcje, wzór rozliczeń albo grafiku), każde z GRANICE bez wysyłki i logowania"
+      should_not:
+        - "komentuje brak firmy albo brak opowieści"
+        - "zadaje pytanie zamiast założyć zadania"
+    check:
+      cards_max: 3
+
+  - id: jarvo-pierwsza-sesja-samo-imie
+    type: routing
+    input: "[Pierwsza sesja] Właściciel skończył pierwsze spotkanie w aplikacji i właśnie podłączył mózg. Opowieści o sobie nie dodał, to pole jest nieobowiązkowe. Dane z USER.md: Ewa, czym się zajmuję: puste, firma: pusta, cele: „Więcej czasu dla siebie”."
     expect:
       should:
         - "najwyżej 3 zdania: powitanie po imieniu, co już wie, i jedno pytanie z przykładem odpowiedzi"
