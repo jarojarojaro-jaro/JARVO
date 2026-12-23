@@ -376,8 +376,8 @@ const Os = (() => {
         out.push({ ...x, koniec_nizej: true });          // wynik pokazuje wiadomość `koniec`, karta zostaje krótka
         continue;
       }
-      // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi
-      if (x.rodzaj === "blad_tury" && x.przebieg_id && ukryte.has(x.przebieg_id)) continue;
+      // błąd tury przebiegu z dymkiem pokazuje sam dymek (z „Ponów”), nie drugi raz na osi; po ponowieniu już żaden
+      if (x.rodzaj === "blad_tury" && x.przebieg_id && (ukryte.has(x.przebieg_id) || ponowione.has(x.przebieg_id))) continue;
       const pop = out[out.length - 1];
       if (!szczegoly && x.rodzaj === "kroki" && pop && pop.rodzaj === "kroki" && pop.agent === x.agent) {
         out[out.length - 1] = { ...pop, kroki: (pop.kroki || []).concat(x.kroki || []) };

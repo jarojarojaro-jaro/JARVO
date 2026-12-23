@@ -1,5 +1,7 @@
 //! Pierwsze spotkanie i opowieść właściciela: trasy na `Router::oneshot` w katalogu tymczasowym. Osoby są zmyślone.
 
+use std::collections::HashSet;
+
 use super::*;
 use jarvo_skarbiec::skarbiec::zawiera_sekret;
 use serde_json::json;
@@ -230,4 +232,121 @@ fn prosba_pierwszej_sesji_zalezy_od_opowiesci_i_jezyka() {
     assert!(z.starts_with("[Pierwsza sesja] ") && bez.starts_with("[Pierwsza sesja] "));
     assert!(z.contains("user/opowieść właściciela.md") && !z.contains("angielsk"));
     assert!(!bez.contains("opowieść właściciela.md") && bez.contains("USER.md") && bez.contains("po angielsku"));
+}
+
+fn przebiegi_sesji(stan: &Stan, wid: &str) -> Vec<Map<String, Value>> {
+    let db = crate::rozmowy::baza(&stan.home).expect("baza rozmów");
+    let mut lista = db.przebiegi_watku(db.polaczenie(), wid, false).expect("przebiegi");
+    let utworzony = |p: &Map<String, Value>| p["utworzony_at"].as_f64().unwrap();
+    lista.sort_by(|a, b| utworzony(a).total_cmp(&utworzony(b)));
+    lista
+}
+
+fn sesja_w_gotowosci(stan: &Stan) -> String {
+    let db = crate::rozmowy::baza(&stan.home).ok();
+    let (_, got) = gotowosc_calosc(&stan.gotowosc, true, db.as_ref());
+    got["pierwsza_sesja"].as_str().unwrap_or("").to_owned()
+}
+
+/// Odmowa modelu nie kończy pierwszej sesji: przy 429 rusza sama, po złym kluczu na jeden ruch, a „była” dopiero po
+/// odpowiedzi.
+#[tokio::test]
+async fn odmowa_modelu_nie_zuzywa_pierwszej_sesji() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    let profil = home.join("profiles/jarvo");
+    fs::create_dir_all(&profil).unwrap();
+    fs::write(
+        profil.join("config.yaml"),
+        "model:\n  provider: custom\n  base_url: http://127.0.0.1:9/v1\n",
+    )
+    .unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne);
+    let stan = nowy_stan(rej.clone());
+    let dane = waliduj_poznanie(&json!({"imie": "Olek", "historia": "Uczę się w technikum."})).unwrap();
+    zapisz_poznanie_sciezka(&stan.user_md, &dane, DZIS).unwrap();
+    let zacznij = || pierwsza_sesja_start(&stan, "pl").ok().expect("start sesji");
+
+    let w = zacznij();
+    let wid = w["watek_id"].as_str().unwrap().to_owned();
+    assert_eq!(w["nowa"], true);
+    assert!(pierwsza_sesja(&stan.pierwsza).is_none());
+    assert_eq!(sesja_w_gotowosci(&stan), wid);
+    assert_eq!(zacznij()["watek_id"], wid.as_str());
+    assert_eq!(przebiegi_sesji(&stan, &wid).len(), 1);
+
+    let ostatni = || przebiegi_sesji(&stan, &wid).pop().unwrap();
+    let odmow = |blad: &str| {
+        let pid = ostatni()["id"].as_str().unwrap().to_owned();
+        rej.zakoncz_w_tescie(&pid, &json!({"status": "failed", "error": blad}));
+        let p = ostatni();
+        assert_eq!(p["stan"], "blad");
+        assert_eq!(sesja_w_gotowosci(&stan), "");
+        assert!(pierwsza_sesja(&stan.pierwsza).is_none());
+        p["blad"].clone()
+    };
+    let limit = "Error code: 429 - {'error': {'message': 'Too Many Requests'}}";
+    for (nr, za) in [(2, "30 s"), (3, "60 s"), (4, "120 s")] {
+        let b = odmow(limit);
+        assert!(
+            b["komunikat"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("sam jeszcze raz za {za}")),
+            "{b}"
+        );
+        assert!(
+            b["komunikat_en"]
+                .as_str()
+                .unwrap()
+                .contains(&format!("by myself in {za}")),
+            "{b}"
+        );
+        rej.po_czasie_w_tescie(1.0);
+        assert_eq!(przebiegi_sesji(&stan, &wid).len(), nr - 1);
+        rej.po_czasie_w_tescie(500.0);
+        assert_eq!(przebiegi_sesji(&stan, &wid).len(), nr);
+        assert!(ostatni()["payload"].to_string().contains("[Pierwsza sesja]"));
+    }
+    assert!(odmow(limit)["komunikat"].as_str().unwrap().contains("kliknij Ponów"));
+    rej.po_czasie_w_tescie(5000.0);
+    assert_eq!(przebiegi_sesji(&stan, &wid).len(), 4);
+
+    // jeden ruch człowieka: ta sama prośba w tym samym wątku
+    assert_eq!(zacznij(), json!({"watek_id": wid, "nowa": false}));
+    assert_eq!(
+        odmow("Error code: 401 - {'error': {'message': 'Invalid API key'}}")["kod"],
+        "klucz"
+    );
+    rej.po_czasie_w_tescie(5000.0);
+    assert_eq!(przebiegi_sesji(&stan, &wid).len(), 5);
+    assert_eq!(zacznij()["watek_id"], wid.as_str());
+    assert_eq!(przebiegi_sesji(&stan, &wid).len(), 6);
+
+    // bez sieci Hermes czekałby godzinami, a człowiek dostaje komunikat od razu
+    let pid = ostatni()["id"].as_str().unwrap().to_owned();
+    rej.w_pracy_w_tescie(&pid);
+    assert!(rej.zdarzenie(&pid, &json!({"event": "run.bez_sieci"})));
+    assert_eq!(ostatni()["blad"]["kod"], "siec_modelu");
+    assert_eq!(sesja_w_gotowosci(&stan), "");
+    zacznij();
+    let prosby: HashSet<String> = przebiegi_sesji(&stan, &wid)
+        .iter()
+        .map(|p| p["payload"]["prosba"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(prosby.len(), 7, "ta sama treść dwa razy dubluje odpowiedź na osi");
+
+    let pid = ostatni()["id"].as_str().unwrap().to_owned();
+    rej.zakoncz_w_tescie(
+        &pid,
+        &json!({"status": "completed", "output": "Olek, zaczynam od SQL."}),
+    );
+    assert_eq!(ostatni()["stan"], "gotowe");
+    assert!(pierwsza_sesja(&stan.pierwsza).is_some());
+    assert_eq!(sesja_w_gotowosci(&stan), wid);
+    assert_eq!(zacznij(), json!({"watek_id": wid, "nowa": false}));
+    assert_eq!(przebiegi_sesji(&stan, &wid).len(), 7);
 }

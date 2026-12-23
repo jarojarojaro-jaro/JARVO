@@ -612,6 +612,9 @@ test("Os.widok: wiadomości w drodze za osią, znikają po wpisie z tym kluczem;
   const blad = { id: "p1", wpis_id: "m1", stan: "blad", tekst: "", blad: { kod: "x" } };
   eq(Os.widok(poz, [blad]).map((x) => x.id), ["m1", "z:p1"]);
   eq(Os.widok(poz, [blad, { id: "p2", wpis_id: "m1", stan: "pracuje", ponowienie_z: "p1" }]).map((x) => x.id), ["m1", "z:p2"]);
+  // odmowa zapisana w sesji Hermesa po Ponów też znika, a błąd bez ponowienia zostaje
+  const zBledami = [...poz, p("t1", { rodzaj: "blad_tury", przebieg_id: "p1" }), p("t0", { rodzaj: "blad_tury", przebieg_id: "p0" })];
+  eq(Os.widok(zBledami, [blad, { id: "p2", wpis_id: "m1", stan: "pracuje", ponowienie_z: "p1" }]).map((x) => x.id), ["m1", "t0", "z:p2"]);
   eq(Os.widok(poz, [{ id: "p3", wpis_id: "m1", stan: "przerwane", tekst: "" }]).map((x) => x.id), ["m1", "z:p3"]);
 });
 test("Os.dodajPrzebiegi: nowy z odpowiedzi, znany zostaje z tekstem ze strumienia", () => {

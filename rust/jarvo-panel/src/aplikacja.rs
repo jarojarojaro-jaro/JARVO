@@ -62,6 +62,7 @@ const CIALO_POZNANIA_MAKS: usize = 262_144;
 const CIALO_PIERWSZEJ_MAKS: usize = 256;
 const UPLOAD_MAX: i64 = 52_428_800;
 const ZALACZNIKI_MAKS: i64 = 8;
+const STANY_NIEUDANE: [&str; 4] = ["blad", "przerwane", "zgubione", "zatrzymane"];
 const OBRAZY_MAKS: i64 = 4;
 const OBRAZY_BAJTY: i64 = 7_000_000;
 const PODPOWIEDZ_MAKS: usize = 96;
@@ -308,12 +309,12 @@ enum BladPoznania {
     Zapis,
 }
 
-pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
+fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
     let home = system::pathlib(rej.home().as_os_str());
     let jarvo_dir = hq_hq_core::jarvo_dir(&home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
     let profil = system::pathlib(home.join("profiles").join("jarvo").as_os_str());
     let user_md = system::pathlib(jarvo_dir.join("knowledge").join("user").join("USER.md").as_os_str());
-    let pierwsza = system::pathlib(home.join("jarvo").join("state").join("pierwsza-sesja.json").as_os_str());
+    let pierwsza = plik_pierwszej(&home);
     let api_base = api_base_z_otoczenia();
     let wersja = Arc::new(WersjaStan::nowa(wersja_paczki(&home)));
     let dziala = rej.dziala_flaga();
@@ -335,7 +336,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
         api_base.clone(),
     ));
     let nawyki = Arc::new(Nawyki::new(&jarvo_dir.join("state").join("nawyki.db")));
-    let stan = Stan {
+    Stan {
         home: Arc::new(home),
         jarvo_dir: Arc::new(jarvo_dir),
         user_md: Arc::new(user_md),
@@ -346,7 +347,11 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
         nawyki,
         decyzje: Arc::new(Mutex::new(None)),
         pierwsza_zamek: Arc::new(Mutex::new(())),
-    };
+    }
+}
+
+pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
+    let stan = nowy_stan(rej);
     let mut router = Router::new()
         .route("/app", get(trasa_app))
         .route("/podpowiedzi", get(trasa_podpowiedzi))
@@ -897,6 +902,9 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         let wid = istniejacy_watek(&db, &istniejacy).map_err(|_| BladPierwsza::Wewnetrzny)?;
         return Ok(wynik_pierwszej(wid, false));
     }
+    if let Some(wid) = pierwsza_jeszcze_raz(stan, &db).map_err(|_| BladPierwsza::Wewnetrzny)? {
+        return Ok(wynik_pierwszej(wid, false));
+    }
     let tytul = if jezyk == "en" {
         PIERWSZA_TYTUL_EN
     } else {
@@ -948,7 +956,11 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         .get("utworzony_at")
         .and_then(Value::as_f64)
         .ok_or(BladPierwsza::Wewnetrzny)?;
-    if zapisz_pierwsza_sesja(stan.pierwsza.as_path(), &wid, at).is_err() {
+    let proba = Proba {
+        watek_id: wid.clone(),
+        wpis_id: wpis_id.clone(),
+    };
+    if zapisz_probe(stan.pierwsza.as_path(), &proba).is_err() {
         return Err(BladPierwsza::Zapis);
     }
     let mut dane_wpisu_zd = Map::new();
@@ -998,6 +1010,43 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
     dane_zmiany.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
     stan.rej.hub().nadaj("watek.zmiana", Value::Object(dane_zmiany), None);
     Ok(wynik_pierwszej(wid, true))
+}
+
+/// Wątek zaczętej, ale nieudanej pierwszej sesji: trwająca próba zostaje, nieudana rusza jeszcze raz w tym samym wątku.
+/// `None` = nie ma czego wznawiać, sesja zaczyna się od nowa.
+fn pierwsza_jeszcze_raz(
+    stan: &Stan,
+    db: &Rozmowy<BazaSqlite>,
+) -> Result<Option<String>, jarvo_logika_panelu::hq_rozmowy::BladSqlite> {
+    let Some(proba) = proba_pierwszej(&stan.pierwsza) else {
+        return Ok(None);
+    };
+    if istniejacy_watek(db, &proba.watek_id)?.is_empty() {
+        return Ok(None);
+    }
+    let Some(p) = ostatni_przebieg_proby(db, &proba)? else {
+        return Ok(None);
+    };
+    let pole = |nazwa: &str| p.get(nazwa).and_then(Value::as_str).unwrap_or("");
+    if STANY_NIEUDANE.contains(&pole("stan")) && stan.rej.ponow_od_razu(pole("id")).is_err() {
+        return Ok(None);
+    }
+    if pole("stan") == "gotowe" {
+        let _ = zapisz_pierwsza_sesja(&stan.pierwsza, &proba.watek_id, czas_teraz());
+    }
+    Ok(Some(proba.watek_id))
+}
+
+fn ostatni_przebieg_proby(
+    db: &Rozmowy<BazaSqlite>,
+    proba: &Proba,
+) -> Result<Option<Map<String, Value>>, jarvo_logika_panelu::hq_rozmowy::BladSqlite> {
+    let utworzony = |p: &Map<String, Value>| p.get("utworzony_at").and_then(Value::as_f64).unwrap_or(0.0);
+    Ok(db
+        .przebiegi_lancucha(db.polaczenie(), &proba.wpis_id)?
+        .into_iter()
+        .filter(|p| p.get("zrodlo").and_then(Value::as_str) == Some("system"))
+        .max_by(|a, b| utworzony(a).total_cmp(&utworzony(b))))
 }
 
 fn pierwsza_prosba(ma_opowiesc: bool, jezyk: &str) -> String {
@@ -1636,8 +1685,9 @@ fn gotowosc_calosc(g: &Arc<Gotowosc>, engine_on: bool, db: Option<&Rozmowy<BazaS
         .as_ref()
         .and_then(|m| m.get("watek_id"))
         .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_owned();
+        .map(str::to_owned)
+        .or_else(|| trwajaca_proba(&g.pierwsza, db?))
+        .unwrap_or_default();
     let rutyny = rutyny_dzialaja();
     let historia = g.historia(engine_on, db);
     let mut got = Map::new();
@@ -1648,6 +1698,14 @@ fn gotowosc_calosc(g: &Arc<Gotowosc>, engine_on: bool, db: Option<&Rozmowy<BazaS
     got.insert("rutyny".to_owned(), Value::Bool(rutyny));
     got.insert("historia".to_owned(), Value::Bool(historia));
     (w, Value::Object(got))
+}
+
+/// Wątek pierwszej sesji w toku; nieudana próba = `None`, więc start znowu proponuje pierwszą sesję.
+fn trwajaca_proba(sciezka: &Path, db: &Rozmowy<BazaSqlite>) -> Option<String> {
+    let proba = proba_pierwszej(sciezka)?;
+    let p = ostatni_przebieg_proby(db, &proba).ok()??;
+    let stan = p.get("stan").and_then(Value::as_str).unwrap_or("");
+    (!STANY_NIEUDANE.contains(&stan) && stan != "anulowane").then_some(proba.watek_id)
 }
 
 fn czas_teraz() -> f64 {
@@ -2065,17 +2123,59 @@ fn pierwsza_sesja(sciezka: &Path) -> Option<Map<String, Value>> {
     Some(out)
 }
 
+/// Pierwsza sesja, która jeszcze nie dostała odpowiedzi. Znacznik „była” (`watek_id` w tym samym pliku) stawia dopiero
+/// udana tura, więc nieudaną da się zacząć jeszcze raz.
+#[derive(Debug)]
+pub(crate) struct Proba {
+    pub(crate) watek_id: String,
+    pub(crate) wpis_id: String,
+}
+
+fn proba_pierwszej(sciezka: &Path) -> Option<Proba> {
+    let tekst = przenosne::czytaj_tekst(sciezka, Kodowanie::Utf8, 1).ok()?;
+    let d = serde_json::from_str::<Value>(&tekst).ok()?;
+    let pole = |nazwa: &str| d.get("proba")?.get(nazwa)?.as_str().map(str::to_owned);
+    Some(Proba {
+        watek_id: pole("watek_id")?,
+        wpis_id: pole("wpis_id")?,
+    })
+}
+
+fn plik_pierwszej(home: &Path) -> PathBuf {
+    system::pathlib(home.join("jarvo").join("state").join("pierwsza-sesja.json").as_os_str())
+}
+
+/// Czy przebieg należy do pierwszej sesji, która czeka na udaną odpowiedź.
+pub(crate) fn przebieg_pierwszej(home: &Path, p: &Map<String, Value>) -> Option<Proba> {
+    if p.get("zrodlo").and_then(Value::as_str) != Some("system") {
+        return None;
+    }
+    let lancuch = p.get("lancuch_id").and_then(Value::as_str)?;
+    proba_pierwszej(&plik_pierwszej(home)).filter(|proba| proba.wpis_id == lancuch)
+}
+
+/// Pierwsza sesja dostała odpowiedź: od teraz „była” i nie zaczyna się drugi raz.
+pub(crate) fn pierwsza_udana(home: &Path, proba: &Proba) -> io::Result<()> {
+    zapisz_pierwsza_sesja(&plik_pierwszej(home), &proba.watek_id, czas_teraz())
+}
+
+fn zapisz_probe(sciezka: &Path, proba: &Proba) -> io::Result<()> {
+    let dane = serde_json::json!({"proba": {"watek_id": proba.watek_id, "wpis_id": proba.wpis_id}});
+    zapisz_stan_pierwszej(sciezka, &dane)
+}
+
 fn zapisz_pierwsza_sesja(sciezka: &Path, watek_id: &str, at: f64) -> io::Result<()> {
+    zapisz_stan_pierwszej(sciezka, &serde_json::json!({"watek_id": watek_id, "at": at}))
+}
+
+fn zapisz_stan_pierwszej(sciezka: &Path, dane: &Value) -> io::Result<()> {
     let rodzic = rodzic_pathlib(sciezka);
     fs::create_dir_all(&rodzic)?;
     let nazwa = sciezka.file_name().unwrap_or_default();
     let mut tmp_nazwa = nazwa.to_os_string();
     tmp_nazwa.push(".tmp");
     let tmp = sciezka.with_file_name(tmp_nazwa);
-    let mut m = Map::new();
-    m.insert("watek_id".to_owned(), Value::String(watek_id.to_owned()));
-    m.insert("at".to_owned(), Value::from(at));
-    let tekst = fjson::dumps(&Value::Object(m), true, false, None);
+    let tekst = fjson::dumps(dane, true, false, None);
     zapisz_i_zastap(&tmp, sciezka, tekst.as_bytes())
 }
 

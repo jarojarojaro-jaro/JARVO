@@ -17,6 +17,7 @@ import os
 import sqlite3
 import sys
 import threading
+import time
 from pathlib import Path
 from typing import Any, Optional
 
@@ -102,6 +103,7 @@ def wycisz_budzenia_panelu(modul: Any = None) -> bool:
 ZNACZNIK_STRUMIEN = "_jarvo_panel_strumien"
 _PETLE_ZAMEK = threading.Lock()
 _PETLE_PRZEBIEGOW: dict[str, Any] = {}
+_PRZEBIEGI_SESJI: dict[str, tuple[Any, Any]] = {}      # sesja -> (przebieg /v1/runs, jego pętla)
 _WATEK_STRUMIENIA = threading.local()  # odbiorca kawałków argumentów w wątku, który czyta strumień modelu
 _NUMERY_AKUMULATOROW = itertools.count(1)
 
@@ -181,6 +183,34 @@ def _podlacz_strumien_przebiegu(adapter: Any, run: Any, agent: Any, loop: Any) -
     agent._jarvo_argumenty = lambda slot, narzedzie, delta: _krok(
         "argumenty", slot=slot, narzedzie=narzedzie, delta=delta, tokeny=_tokeny_sesji(agent))
     return lambda: _krok("zamknij")
+
+
+def wlacz_brak_sieci(modul: Any = None) -> bool:
+    """Bez sieci Hermes czeka z turą do 6 godzin i mówi o tym tylko w swoim statusie, którego `/v1/runs` nie niesie:
+    owija `agent.turn_recovery_autorecover._announce_wait`, żeby panel dostał `run.bez_sieci` przebiegu tej sesji
+    (`_PRZEBIEGI_SESJI`; tura z kolejki sesji Hermesa nie podaje przebiegowi agenta). True = nałożono (idempotentne)."""
+    if modul is None:
+        try:
+            from agent import turn_recovery_autorecover as modul
+        except Exception:
+            return False
+    oryg = getattr(modul, "_announce_wait", None)
+    if not callable(oryg) or getattr(oryg, ZNACZNIK_STRUMIEN, False):
+        return False
+
+    def _owiniete(agent: Any, *a: Any, **kw: Any) -> Any:
+        try:
+            with _PETLE_ZAMEK:
+                run, loop = _PRZEBIEGI_SESJI.get(getattr(agent, "session_id", None)) or (None, None)
+            if run is not None:
+                loop.call_soon_threadsafe(
+                    run.put_event, {"event": "run.bez_sieci", "run_id": run.run_id, "timestamp": time.time()})
+        except Exception:
+            logger.debug("jarvo-sesje: brak sieci nie doszedł do panelu", exc_info=True)
+        return oryg(agent, *a, **kw)
+    setattr(_owiniete, ZNACZNIK_STRUMIEN, True)
+    modul._announce_wait = _owiniete
+    return True
 
 
 def wlacz_argumenty_na_zywo(modul: Any = None, klasy: Any = None) -> bool:
@@ -263,17 +293,21 @@ def wlacz_strumien_panelu(modul: Any = None) -> bool:
         return False
 
     async def _exec_owiniety(self: Any, run: Any, *args: Any, **kwargs: Any) -> Any:
-        rid = getattr(run, "run_id", None)
+        rid, sesja = getattr(run, "run_id", None), getattr(run, "session_id", None)
         loop = asyncio.get_running_loop()
         if rid:
             with _PETLE_ZAMEK:
                 _PETLE_PRZEBIEGOW[rid] = loop
+                if sesja:
+                    _PRZEBIEGI_SESJI[sesja] = (run, loop)
         try:
             return await oryg_exec(self, run, *args, **kwargs)
         finally:
             if rid:
                 with _PETLE_ZAMEK:
                     _PETLE_PRZEBIEGOW.pop(rid, None)
+                    if (_PRZEBIEGI_SESJI.get(sesja) or (None,))[0] is run:
+                        del _PRZEBIEGI_SESJI[sesja]
 
     def _sync_owiniety(self: Any, run: Any, agent: Any, *args: Any, **kwargs: Any) -> Any:
         rid = getattr(run, "run_id", None)
@@ -306,6 +340,8 @@ def register(ctx) -> None:
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():
         logger.info("jarvo-sesje: strumień myślenia i argumentów narzędzi w /v1/runs aktywny")
+    if wlacz_brak_sieci():
+        logger.info("jarvo-sesje: panel wie, gdy tura czeka na sieć")
     if wlacz_argumenty_na_zywo():
         logger.info("jarvo-sesje: kod pisany w argumentach narzędzi płynie do panelu na żywo")
     try:                                      # zakres menedżera wtyczek: host (<dane>) albo profil (ładowany przy 1. wiadomości)

@@ -98,6 +98,26 @@ def test_wlacz_strumien_panelu_wysyla_mysl_i_tool_generating():
     assert s._PETLE_PRZEBIEGOW == {}
 
 
+def test_brak_sieci_dochodzi_do_panelu_tylko_w_trakcie_przebiegu():
+    """Hermes bez sieci czeka z turą godzinami: `_announce_wait` daje przebiegowi tej sesji `run.bez_sieci`."""
+    s = load()
+    ogloszone, zdarzenia = [], []
+    siec = SimpleNamespace(_announce_wait=lambda agent, hop, cap, waited: ogloszone.append(waited))
+    assert s.wlacz_brak_sieci(siec) is True and s.wlacz_brak_sieci(siec) is False
+    agent, obcy = SimpleNamespace(session_id="s1"), SimpleNamespace(session_id="s2")
+
+    async def _execute_run(_adapter, _run):
+        await asyncio.to_thread(siec._announce_wait, obcy, ("model", 443), 60.0, 1.0)
+        await asyncio.to_thread(siec._announce_wait, agent, ("model", 443), 60.0, 2.0)
+        await asyncio.sleep(0)
+    przebiegi = SimpleNamespace(_execute_run=_execute_run, _run_agent_sync=lambda *_: None)
+    assert s.wlacz_strumien_panelu(przebiegi) is True
+    asyncio.run(przebiegi._execute_run(None, SimpleNamespace(run_id="r1", session_id="s1", put_event=zdarzenia.append)))
+    siec._announce_wait(agent, ("model", 443), 60.0, 3.0)                   # po przebiegu już nie
+    assert [(e["event"], e["run_id"]) for e in zdarzenia] == [("run.bez_sieci", "r1")]
+    assert ogloszone == [1.0, 2.0, 3.0] and s._PRZEBIEGI_SESJI == {}
+
+
 def _kawalki(tekst: str, rozmiary: tuple[int, ...]):
     i = k = 0
     while i < len(tekst):

@@ -292,7 +292,7 @@ najważniejsze, a kto chce, dopisuje własną opowieść; odpowiedzi przypina na
 szablonu `onboarding-interview`). Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,
 program z subskrypcją albo klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli
 tego dostawcy, `mozg.rs`). Podłączenie zapala cały budynek, Jarvo mówi „O, tak lepiej! Mam mózg, no to do roboty.” i otwiera wątek
-**Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Jarvo czyta, co właściciel o sobie podał
+**Pierwsza sesja** (raz na instalację, liczona dopiero po udanej odpowiedzi modelu, skill `pierwsza-sesja`): Jarvo czyta, co właściciel o sobie podał
 (`USER.md` i nieobowiązkowa `user/opowieść właściciela` w skarbcu), mówi krótko, jak go rozumie, i zakłada trzy zadania
 dobrane do niego; firma ze stroną dostaje audyt strony, 3 konkurentów i do 10 firm, które mogą kupić ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
 Plugin dashboardu Hermesa (`hq/`), zakładka **Jarvo** pod `/jarvo` (pierwsza w menu; `/` i stary adres Bazy prowadzą tam

@@ -1142,8 +1142,8 @@ innych kanałów etap 6.
   jest `pierwsza-sesja.json` albo co najmniej 5 wątków z odpowiedzią agenta starszych niż 7 dni; jedno zapytanie do
   `rozmowy.db`, „nie” w pamięci 10 min, „tak” na zawsze) nie dostaje linii „Pierwsza sesja” ani starterów
   (`GET /podpowiedzi` zwraca pustą listę); świeża instalacja bez zmian. Bez profilu właściciela start ustępuje
-  **pierwszemu spotkaniu** (niżej); po „Pomiń” zostaje linia z **Poznajmy się**, która je otwiera. Brama, która wstaje = „Jarvo się uruchamia…” ze wskaźnikiem (`role=status`), dłużej bez
-  odpowiedzi = „Jarvo chwilowo nie odpowiada. Spróbuję ponownie.”; czerwonego paska nie ma. Opis zespołu i lista
+  **pierwszemu spotkaniu** (niżej); po „Pomiń” zostaje linia z **Poznajmy się**, która je otwiera. Brama, która
+  wstaje = „Jarvo się uruchamia…” ze wskaźnikiem (`role=status`), dłużej bez odpowiedzi = „Jarvo chwilowo nie odpowiada. Spróbuję ponownie.”; czerwonego paska nie ma. Opis zespołu i lista
   agentów są w Ustawieniach › Zespół, nie na starcie. Wiadomość wysłana ze startu, zanim brama wstanie, czeka w kolejce. Koordynator nowej rozmowy to Jarvo; tylko
   w instalacji testu (`funkcje.e2e`) test podmienia go na `test-e2e-j` (`localStorage` `jarvo.e2e.koordynator`).
   - `GET /app` (`hq/plugin/trasy_aplikacji.py`, `jarvo skrypt aplikacja`): `wersja`, `silnik`, `agenci` (z krótką `rola`
@@ -1308,15 +1308,22 @@ innych kanałów etap 6.
   - `POST /app/mozg/chatgpt` (po zalogowaniu kodem urządzenia): status logowania `openai-codex` w Hermesie, potem
     flota na zestaw `openai-codex`; bez zalogowania 409 `brak_logowania`.
   - `POST /app/pierwsza-sesja {jezyk: pl|en}` (raz na instalację, `state/pierwsza-sesja.json`, w gotowości
-    `pierwsza_sesja` = id wątku albo ""): wątek „Pierwsza sesja” z koordynatorem Jarvo, wpis systemowy „Mózg
+    `pierwsza_sesja` = id wątku, także w toku, albo "" przed startem i po odmowie): wątek „Pierwsza sesja” z koordynatorem Jarvo, wpis systemowy „Mózg
     podłączony. Jarvo zaczyna pierwszą sesję.” i przebieg Jarva bez wpisu właściciela (`zrodlo: system`) z prośbą
-    `[Pierwsza sesja]` (skill `pierwsza-sesja`): Jarvo czyta pola z `USER.md` i opowieść, jeśli jest (nieobowiązkowa), mówi krótko, jak
-    rozumie właściciela, prosi o poprawkę, zakłada trzy zadania dobrane do niego, uzupełnia puste pola `USER.md` tym,
+    `[Pierwsza sesja]` (skill `pierwsza-sesja`): Jarvo czyta pola z `USER.md` i opowieść, jeśli jest
+    (nieobowiązkowa), mówi krótko, jak rozumie właściciela, prosi o poprawkę, zakłada trzy zadania dobrane do niego, uzupełnia puste pola `USER.md` tym,
     co człowiek napisał wprost, a po wynikach podaje do 3 następnych kroków. Firma ze stroną dostaje audyt strony,
     3 konkurentów i do 10 firm, które mogą kupić; bez firmy zadania wynikają z zajęcia, linków i celów. Jedno pytanie
     zamiast zadań pada tylko wtedy, gdy poza imieniem nie ma prawie nic. Przy `jezyk: en` prośba każe pisać po
     angielsku. Druga prośba = ten sam wątek (`nowa: false`); bez modelu
-    409 `brak_modelu`, bez imienia w `USER.md` 409 `brak_profilu`.
+    409 `brak_modelu`, bez imienia w `USER.md` 409 `brak_profilu`. **Odmowa modelu nie zużywa sesji:** plik ma w
+    trakcie tylko `{proba: {watek_id, wpis_id}}`, a `{watek_id, at}` dostaje dopiero po udanej odpowiedzi. Błąd mówi po
+    polsku i angielsku, co się stało i co zrobić (`blad.kod`: `limit_modelu`, `klucz`, `model` = brak środków,
+    `awaria_modelu`, `siec_modelu`). Przy `limit_modelu` i `awaria_modelu` panel ponawia sam po 30, 60 i 120 s, dopóki
+    Jarvo nic nie zrobił, a człowiek nie napisał ani nie kliknął; plan ginie z restartem panelu. **Ponów** pod błędem
+    i ponowny `POST` ruszają w tym samym wątku. Bez sieci Hermes czeka z turą do 6 godzin (`agent.offline_wait_minutes`),
+    więc wtyczka `jarvo-sesje` daje panelowi `run.bez_sieci`, a panel kończy pierwszą sesję błędem `siec_modelu`
+    i zatrzymuje przebieg w bramie; w innych rozmowach tura dalej czeka na sieć.
   - **Mówione kwestie** są stałe i bez imienia w środku (`mowa.<klucz>`, lista `POZNANIE_MOWA`), bo każda może mieć gotowe
     nagranie: `hq/web/glos/<pl|en>/<klucz>.mp3`. Build kopiuje je do `zasoby/glos-<język>-<klucz>-<hash>.mp3` i wstawia
     mapę do pakietu `poznajmy`; brak pliku nic nie psuje. Kolejność: nagranie, lokalny lektor, głos przeglądarki. Fala
@@ -1390,7 +1397,8 @@ innych kanałów etap 6.
   odpowiadać”, inaczej „Praca się nie udała”), surowy komunikat zwinięty pod **Szczegóły** (`blad.szczegoly`),
   przyciski **Ponów** (`POST /przebiegi/<id>/ponow`) i, gdy to wina klucza albo modelu, Klucze/Modele. Karta błędu
   przeżywa przeładowanie: `GET /rozmowy/<id>` niesie `przebiegi_do_ponowienia` (ostatnie nieudane przebiegi
-  wątku, po których ten agent już w nim nie pracował, do 5), a po **Ponów** lista jest pusta. Po odpowiedzi na zgodę fokus idzie na
+  wątku, po których ten agent już w nim nie pracował, do 5), a po **Ponów** lista jest pusta i stary błąd znika
+  z osi (`bez_ponowionych_bledow` w `os_rozmowy.rs`). Po odpowiedzi na zgodę fokus idzie na
   zdanie z wynikiem pod kartą (`[data-zgoda-po]`), gdy był w karcie.
 - **Zgoda** (`Zgoda` w `32-wiadomosc.js`): karta w wątku pokazuje dokładnie wybory z wydarzenia `przebieg.zgoda`:
   **Zezwól raz**, **Zezwól do końca tej odpowiedzi** (`session`), **Odmów**, a **Zawsze** tylko pod **Więcej**.

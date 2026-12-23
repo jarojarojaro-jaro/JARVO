@@ -1678,13 +1678,37 @@ fn strona_osi_z_pamieci(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i6
     let przed_opt = if przed.is_empty() { None } else { Some(przed) };
     let po_opt = if po.is_empty() { None } else { Some(po) };
     match hq_scalanie::os_watku(&mut kontekst, &PAMIECI, wid, przed_opt, po_opt, limit, PlikArg::Funkcja) {
-        Ok(v) => Ok(v),
+        Ok(mut v) => {
+            bez_ponowionych_bledow(&db, wid, &mut v).map_err(|_| BladTrasy::Wewnetrzny)?;
+            Ok(v)
+        }
         Err(Blad::Komunikat {
             rodzaj: Rodzaj::ZlaWartosc,
             ..
         }) => Err(BladTrasy::ZlyKursor),
         Err(_) => Err(BladTrasy::Wewnetrzny),
     }
+}
+
+/// Błąd tury, którą ponowiono, znika z osi: stan pokazuje ponowienie, a nie rząd starych odmów.
+fn bez_ponowionych_bledow(
+    db: &Rozmowy<BazaSqlite>,
+    wid: &str,
+    strona: &mut Value,
+) -> Result<(), hq_rozmowy::BladSqlite> {
+    let Some(Value::Array(pozycje)) = strona.get_mut("pozycje") else {
+        return Ok(());
+    };
+    if !pozycje.iter().any(|x| x["rodzaj"] == "blad_tury") {
+        return Ok(());
+    }
+    let ponowienia = db.przebiegi_gdzie(
+        db.polaczenie(),
+        "watek_id = ? AND ponowienie_z IS NOT NULL",
+        &[Wartosc::Text(wid.to_owned())],
+    )?;
+    pozycje.retain(|x| x["rodzaj"] != "blad_tury" || !ponowienia.iter().any(|p| p["ponowienie_z"] == x["przebieg_id"]));
+    Ok(())
 }
 
 /// Główne rozmowy przeczytane w tle chwilę po starcie panelu: pierwsze otwarcie nie czeka na całą historię.

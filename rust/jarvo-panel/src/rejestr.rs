@@ -72,6 +72,8 @@ const STOP_PROBY: i64 = 5;
 const STOP_PONOW_WOLNO_S: f64 = 30.0;
 const STOP_SIEROTA_S: f64 = 3600.0;
 const PRZERWA_429_S: f64 = 60.0;
+/// Pierwsza sesja po odmowie, która sama mija (za dużo zapytań, awaria dostawcy): kolejne próby po tylu sekundach.
+const PIERWSZA_ODSTEPY_S: [i64; 3] = [30, 60, 120];
 const PONOW_WEWN_S: f64 = 2.0;
 const DLUGO_S: f64 = 7200.0;
 const OKNO_SHA: f64 = 2.0;
@@ -246,6 +248,32 @@ static LOK_POLACZENIE_RE: LazyLock<Regex> = LazyLock::new(|| {
         r"server disconnected|remoteprotocolerror|cannot connect|nie odpowiada"
     ))
     .expect("wzór")
+});
+static ODMOWA_SRODKI_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(?:error code|http|status)\D{0,12}(?:402|412)\b|insufficient[_ ](?:quota|funds|credits?|balance)|",
+        r"(?:spending|usage|credit|billing) limit|payment required|out of credits|no credits|",
+        r"exceeded your current quota|account\b.{0,80}\bsuspended"
+    ))
+    .expect("wzór braku środków")
+});
+static ODMOWA_KLUCZ_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(?:error code|http|status)\D{0,12}(?:401|403)\b|unauthorized|forbidden|",
+        r"(?:invalid|incorrect|wrong|expired)[_ ]api[_ ]key|api key (?:is )?(?:invalid|expired)"
+    ))
+    .expect("wzór złego klucza")
+});
+static ODMOWA_LIMIT_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:error code|http|status)\D{0,12}429\b|rate[_ -]?limit|too many requests")
+        .expect("wzór limitu zapytań")
+});
+static ODMOWA_AWARIA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)\b(?:error code|http|status)\D{0,12}5\d\d\b|overloaded|bad gateway|service unavailable|",
+        r"internal server error"
+    ))
+    .expect("wzór awarii dostawcy")
 });
 static LOK_PAMIEC_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -422,6 +450,23 @@ fn tura_tla(p: &Map<String, Value>) -> String {
         .strip_prefix(TURA_OMP)
         .unwrap_or("")
         .to_owned()
+}
+
+#[cfg(test)]
+mod testy;
+
+/// Prośba pierwszej sesji z numerem próby. Oś łączy wiersz sesji z przebiegiem po skrócie treści, więc ta sama treść
+/// drugi raz pokazałaby odpowiedź podwójnie.
+fn kolejna_proba(prosba: &str) -> String {
+    const PROBA: &str = " To kolejna próba, numer ";
+    let (tresc, numer) = prosba.rsplit_once(PROBA).map_or((prosba, 1), |(tresc, n)| {
+        (tresc, n.trim_end_matches('.').parse::<u32>().unwrap_or(1))
+    });
+    format!("{tresc}{PROBA}{}.", numer + 1)
+}
+
+fn bez_krokow(p: &Map<String, Value>) -> bool {
+    !p.get("kroki").is_some_and(prawdziwa)
 }
 
 fn czy_budzenie(p: &Map<String, Value>) -> bool {
@@ -609,6 +654,7 @@ struct StanWewnetrzny {
     ponowione_wewn: HashSet<String>,
     pierwszy_429: HashMap<String, (f64, f64)>,
     stop_ponowiony: HashSet<String>,
+    pierwsza_o: HashMap<String, f64>,
     stop_proby: HashMap<String, StopProby>,
     stop_w_locie: HashSet<String>,
     brak_404: HashMap<String, f64>,
@@ -2475,6 +2521,10 @@ impl Rejestr {
                 ("krok", Value::Object(krok)),
             ]);
             self.nadaj_wew(st, &p, "przebieg.narzedzie", dane);
+        } else if typ == "run.bez_sieci" {
+            if self.pierwsza_bez_sieci_wew(st, &p) {
+                return true;
+            }
         } else if typ == "run.steered" {
             let dane = mapa_z_pol(vec![
                 ("tekst", Value::String(String::new())),
@@ -2825,6 +2875,12 @@ impl Rejestr {
                 .unwrap_or_else(|| "Compute error".to_owned());
             self.samonapraw_lokalny(&powod);
         }
+        if stan == "gotowe"
+            && let Some(proba) = crate::aplikacja::przebieg_pierwszej(self.home(), &p2)
+            && let Err(e) = crate::aplikacja::pierwsza_udana(self.home(), &proba)
+        {
+            self.loguj(&format!("jarvo-hq: znacznik pierwszej sesji niezapisany: {e}"));
+        }
         if let Some(dz) = st.dzienniki.get_mut(&pid) {
             dz.koniec_at = Some(zegar());
         }
@@ -2903,8 +2959,7 @@ impl Rejestr {
             let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
             let dostawca = self.dostawca_przebiegu(&p);
             let (model, adres) = self.lokalny_kontekst(&p);
-            let b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
-                .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dostawca, &model, &adres));
+            let b_auth = blad_modelu(&surowy, powod_str.as_str(), &dostawca, &model, &adres);
             let klucz = if let Some(i) = powod_str.find('(') {
                 let po = &powod_str[i..];
                 match po.find('\n') {
@@ -2953,10 +3008,11 @@ impl Rejestr {
                     );
                 }
                 blad = Some(b);
-            } else if PRZYCZYNY.iter().any(|(k, _)| *k == klucz.as_str()) {
+            } else if PRZYCZYNY.iter().any(|(k, _, _)| *k == klucz.as_str()) {
                 blad = Some(Value::Object(mapa_z_pol(vec![
                     ("kod", Value::String("model".to_owned())),
                     ("komunikat", Value::String(przyczyna(Some(klucz.as_str())).to_owned())),
+                    ("komunikat_en", Value::String(przyczyna_en(klucz.as_str()).to_owned())),
                     ("szczegoly", Value::String(surowy.clone())),
                 ])));
             } else if (klucz.is_empty() || klucz == "unknown")
@@ -3032,8 +3088,7 @@ impl Rejestr {
                 let surowy = skroc(&crate::utajnij(&st_txt(status_map, "error")), 300);
                 let dost = self.dostawca_przebiegu(&p);
                 let (model, adres) = self.lokalny_kontekst(&p);
-                let mut b_auth = blad_za_duzej_rozmowy(&surowy, Some(powod_str.as_str()))
-                    .or_else(|| blad_uwierzytelnienia(&surowy, Some(powod_str.as_str()), &dost, &model, &adres));
+                let mut b_auth = blad_modelu(&surowy, powod_str.as_str(), &dost, &model, &adres);
                 if b_auth.is_none()
                     && !dost.is_empty()
                     && let Some(st_d) = st_dost.as_ref()
@@ -3102,8 +3157,15 @@ Settings › Model."
                 .filter(prawdziwa)
                 .unwrap_or_else(|| Value::String(String::new())),
         );
+        let wykonane = st.dzienniki.get(&pid).map_or(0, |d| d.liczba_krokow);
+        let za_s = blad.as_mut().and_then(|b| self.pierwsza_sama(&p, wykonane, b));
         let p2 = self.koniec_wew(st, Some(&p), stan, blad.clone(), pending, uzycie);
         let p2 = p2?;
+        if let Some(za_s) = za_s
+            && jako_tekst(p2.get("stan")) == "blad"
+        {
+            st.pierwsza_o.insert(pid.clone(), zegar() + za_s as f64);
+        }
         if jako_prawda(p2.get("stop_lokalny"))
             || jako_tekst(p.get("stan")) == "zatrzymywanie"
             || jako_tekst(p2.get("stan")) == "zatrzymywanie"
@@ -3141,6 +3203,88 @@ Settings › Model."
             let _ = self.ponow_wew(st, &pid);
         }
         Some(p2)
+    }
+
+    /// Pierwszą sesję po odmowie, która sama mija, Jarvo zaczyna jeszcze raz sam: dopisuje to do komunikatu i oddaje
+    /// liczbę sekund do próby. `None` = człowiek klika Ponów (inny błąd, praca już zaczęta albo próby się skończyły).
+    fn pierwsza_sama(&self, p: &Map<String, Value>, kroki: i64, blad: &mut Value) -> Option<i64> {
+        let kod = blad.get("kod").and_then(Value::as_str).unwrap_or("");
+        if !matches!(kod, "limit_modelu" | "awaria_modelu") || kroki > 0 {
+            return None;
+        }
+        crate::aplikacja::przebieg_pierwszej(self.home(), p)?;
+        let db = self.db().ok()?;
+        let lancuch = db
+            .przebiegi_lancucha(db.polaczenie(), &jako_tekst(p.get("lancuch_id")))
+            .ok()?;
+        let bylo = lancuch.iter().filter(|q| jako_prawda(q.get("ponowienie_z"))).count();
+        let za_s = *PIERWSZA_ODSTEPY_S.get(bylo)?;
+        for (pole, zdanie) in [
+            (
+                "komunikat",
+                format!("Spróbuję sam jeszcze raz za {za_s} s, nic nie musisz robić."),
+            ),
+            (
+                "komunikat_en",
+                format!("I'll try again by myself in {za_s} s, there is nothing you need to do."),
+            ),
+        ] {
+            let przyczyna = blad.get(pole).and_then(Value::as_str).unwrap_or("");
+            let pierwsze = przyczyna.split_inclusive(". ").next().unwrap_or("").trim_end();
+            blad[pole] = Value::String(format!("{pierwsze} {zdanie}"));
+        }
+        Some(za_s)
+    }
+
+    /// Hermes bez sieci czeka z turą do 6 godzin. Pierwsza sesja, która jeszcze nic nie zrobiła, kończy się od razu
+    /// komunikatem i przyciskiem Ponów, zamiast zostawić człowieka przed kropkami pisania.
+    fn pierwsza_bez_sieci_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
+        let pid = jako_tekst(p.get("id"));
+        if st.dzienniki.get(&pid).is_some_and(|d| d.liczba_krokow > 0)
+            || crate::aplikacja::przebieg_pierwszej(self.home(), p).is_none()
+        {
+            return false;
+        }
+        let dostawca = self.dostawca_przebiegu(p);
+        let (model, adres) = self.lokalny_kontekst(p);
+        let blad = blad_modelu("Connection error.", "", &dostawca, &model, &adres);
+        self.koniec_wew(st, Some(p), "blad", blad, Pending::Nieznane, None);
+        let run_id = jako_tekst(p.get("run_id"));
+        if !run_id.is_empty() {
+            let rej = self.clone();
+            let profil = self.profil_bramy(p);
+            self.spawn(async move { rej.stop_w_bramie(&pid, &profil, &run_id, true).await });
+        }
+        true
+    }
+
+    fn pierwsze_sesje_wew(&self, st: &mut StanWewnetrzny, teraz: f64) {
+        let pora: Vec<String> = st
+            .pierwsza_o
+            .iter()
+            .filter(|(_, o)| **o <= teraz)
+            .map(|(pid, _)| pid.clone())
+            .collect();
+        for pid in pora {
+            st.pierwsza_o.remove(&pid);
+            // właściciel mógł w tym czasie sam kliknąć Ponów, napisać coś w wątku albo go usunąć
+            let nadal = self.przebieg(&pid).is_some_and(|p| {
+                let wid = jako_tekst(p.get("watek_id"));
+                self.db().is_ok_and(|db| {
+                    let watek = db.watek(db.polaczenie(), &wid).ok().flatten();
+                    watek.is_some_and(|w| !w.get("usuniety_at").is_some_and(prawdziwa))
+                        && db
+                            .przebiegi_do_ponowienia(db.polaczenie(), &wid, 5)
+                            .is_ok_and(|l| l.iter().any(|q| jako_tekst(q.get("id")) == pid))
+                })
+            });
+            if nadal {
+                self.loguj(&format!(
+                    "jarvo-hq: przebieg {pid}: pierwsza sesja, próbuję jeszcze raz sam"
+                ));
+                let _ = self.ponow_wew(st, &pid);
+            }
+        }
     }
 
     fn potrzebny_sprawdz_dostawcy_w_koncu(
@@ -5400,7 +5544,10 @@ impl Rejestr {
         let lancuch_id = p.get("lancuch_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let hop = jako_i64(p.get("hop"));
         let czat = jako_prawda(payload.get("czat"));
-        let q = if jest.is_some() || blad_kod == "bez_odpowiedzi" {
+        // pierwsza sesja, która nie ruszyła, dostaje swoją prośbę od nowa: „odpowiedz na ostatnią wiadomość” nie ma do
+        // czego się odnieść, a skill rozpoznaje sesję po tej prośbie
+        let od_nowa = bez_krokow(&p) && crate::aplikacja::przebieg_pierwszej(self.home(), &p).is_some();
+        let q = if !od_nowa && (jest.is_some() || blad_kod == "bez_odpowiedzi") {
             let powod = match stan.as_str() {
                 "przerwane" => "praca przerwana".to_owned(),
                 "zgubione" => "połączenie z pracą zerwane".to_owned(),
@@ -5439,11 +5586,14 @@ impl Rejestr {
                 },
             )?
         } else {
-            let prosba = payload
+            let mut prosba = payload
                 .get("prosba")
                 .filter(|v| prawdziwa(v))
                 .map(hq_rozmowy::tekst_z_value)
                 .unwrap_or_default();
+            if od_nowa {
+                prosba = kolejna_proba(&prosba);
+            }
             let obrazy: Vec<Value> = payload
                 .get("obrazy")
                 .and_then(Value::as_array)
@@ -5473,13 +5623,44 @@ impl Rejestr {
         self.loguj(&format!(
             "jarvo-hq: przebieg {}: ponowienie {pid} ({})",
             jako_tekst(q.get("id")),
-            if jest.is_some() { "kontynuacja" } else { "cała treść" }
+            if jest.is_some() && !od_nowa {
+                "kontynuacja"
+            } else {
+                "cała treść"
+            }
         ));
         self.oglos_zlecenia_wew(st, &wid, std::slice::from_ref(&q));
         Ok(q)
     }
 
     pub(crate) async fn ponow(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
+        self.ponow_od_razu(pid)
+    }
+
+    /// Koniec tury bez bramy: ten sam kod, który dostaje status przebiegu od Hermesa.
+    #[cfg(test)]
+    pub(crate) fn zakoncz_w_tescie(&self, pid: &str, status: &Value) {
+        self.w_pracy_w_tescie(pid);
+        let mut st = self.stan_lock();
+        let p = self.przebieg(pid);
+        self.koniec_ze_statusu_wew(&mut st, p.as_ref(), status, None);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn w_pracy_w_tescie(&self, pid: &str) {
+        let mut st = self.stan_lock();
+        for stan in ["wysylanie", "przyjety", "pracuje"] {
+            let p = self.przebieg(pid).expect("przebieg");
+            self.przejdz_wew(&mut st, &p, stan, None, false, Map::new());
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn po_czasie_w_tescie(&self, sekund: f64) {
+        self.pierwsze_sesje_wew(&mut self.stan_lock(), zegar() + sekund);
+    }
+
+    pub(crate) fn ponow_od_razu(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
         let mut st = self.stan_lock();
         self.ponow_wew(&mut st, pid)
     }
@@ -6068,6 +6249,7 @@ impl Rejestr {
     fn kontrola_wew(&self, st: &mut StanWewnetrzny) {
         let teraz = zegar();
         self.ponow_stopy_wew(st, teraz);
+        self.pierwsze_sesje_wew(st, teraz);
         let Ok(db) = self.db() else {
             return;
         };
@@ -6563,22 +6745,62 @@ fn powod_dopisku(powod: &str) -> (&'static str, &'static str) {
     (POWODY_DOPISKU[0].1, POWODY_DOPISKU[0].2)
 }
 
-const PRZYCZYNY: [(&str, &str); 15] = [
-    ("max_iterations", "Skończył się limit kroków"),
-    ("max_iterations_reached", "Skończył się limit kroków"),
-    ("iteration_budget", "Skończył się limit kroków"),
-    ("iteration_budget_exhausted", "Skończył się limit kroków"),
-    ("budget_exhausted", "Skończył się limit kroków"),
-    ("provider_error", "Model przestał odpowiadać"),
-    ("model_error", "Model przestał odpowiadać"),
-    ("empty_response", "Model nic nie odpowiedział"),
-    ("timeout", "Model przestał odpowiadać"),
-    ("context_overflow", "Rozmowa jest za długa dla modelu"),
-    ("context_length_exceeded", "Rozmowa jest za długa dla modelu"),
-    ("auth_error", "Brak klucza albo zły klucz modelu"),
-    ("credentials", "Brak klucza albo zły klucz modelu"),
-    ("rate_limited", "Dostawca modelu ogranicza zapytania"),
-    ("interrupted", "Tura przerwana"),
+const PRZYCZYNY: [(&str, &str, &str); 15] = [
+    ("max_iterations", "Skończył się limit kroków", "Step limit reached"),
+    (
+        "max_iterations_reached",
+        "Skończył się limit kroków",
+        "Step limit reached",
+    ),
+    ("iteration_budget", "Skończył się limit kroków", "Step limit reached"),
+    (
+        "iteration_budget_exhausted",
+        "Skończył się limit kroków",
+        "Step limit reached",
+    ),
+    ("budget_exhausted", "Skończył się limit kroków", "Step limit reached"),
+    (
+        "provider_error",
+        "Model przestał odpowiadać",
+        "The model stopped responding",
+    ),
+    (
+        "model_error",
+        "Model przestał odpowiadać",
+        "The model stopped responding",
+    ),
+    (
+        "empty_response",
+        "Model nic nie odpowiedział",
+        "The model returned nothing",
+    ),
+    ("timeout", "Model przestał odpowiadać", "The model stopped responding"),
+    (
+        "context_overflow",
+        "Rozmowa jest za długa dla modelu",
+        "The conversation is too long for the model",
+    ),
+    (
+        "context_length_exceeded",
+        "Rozmowa jest za długa dla modelu",
+        "The conversation is too long for the model",
+    ),
+    (
+        "auth_error",
+        "Brak klucza albo zły klucz modelu",
+        "The model key is missing or wrong",
+    ),
+    (
+        "credentials",
+        "Brak klucza albo zły klucz modelu",
+        "The model key is missing or wrong",
+    ),
+    (
+        "rate_limited",
+        "Dostawca modelu ogranicza zapytania",
+        "The model provider is limiting requests",
+    ),
+    ("interrupted", "Tura przerwana", "The turn was interrupted"),
 ];
 const OAUTH_DOSTAWCY: [&str; 6] = [
     "openai-codex",
@@ -6627,12 +6849,17 @@ static ZAPOWIEDZ_OSOBA_RE: LazyLock<FancyRegex> =
 
 fn przyczyna(powod: Option<&str>) -> &'static str {
     let szukany = powod.unwrap_or("");
-    for (k, v) in PRZYCZYNY {
-        if k == szukany {
-            return v;
-        }
-    }
-    "Nieznana przyczyna"
+    PRZYCZYNY
+        .iter()
+        .find(|(k, _, _)| *k == szukany)
+        .map_or("Nieznana przyczyna", |(_, pl, _)| pl)
+}
+
+fn przyczyna_en(powod: &str) -> &'static str {
+    PRZYCZYNY
+        .iter()
+        .find(|(k, _, _)| *k == powod)
+        .map_or("Unknown cause", |(_, _, en)| en)
 }
 
 fn bez_odpowiedzi(kroki: i64, powod: Option<&str>) -> Value {
@@ -6935,6 +7162,73 @@ fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, mode
         "oauth"
     };
     Some(blad_braku_logowania(&slug, sposob, tekst, false))
+}
+
+fn blad_modelu(surowy: &str, powod: &str, dostawca: &str, model: &str, adres: &str) -> Option<Value> {
+    blad_za_duzej_rozmowy(surowy, Some(powod))
+        .or_else(|| odmowa_dostawcy(surowy, powod, dostawca))
+        .or_else(|| blad_uwierzytelnienia(surowy, Some(powod), dostawca, model, adres))
+}
+
+/// Odmowa dostawcy w sieci zwykłym zdaniem: co się stało i co zrobić. Model na tym komputerze i konta z logowaniem mają
+/// własne komunikaty (`blad_uwierzytelnienia`).
+fn odmowa_dostawcy(surowy: &str, powod: &str, dostawca: &str) -> Option<Value> {
+    if czy_lokalny(dostawca) {
+        return None;
+    }
+    let slug = dostawca.trim().to_lowercase();
+    let (nazwa, nazwa_en) = if slug.is_empty() || slug == "custom" {
+        ("Dostawca modelu".to_owned(), "The model provider".to_owned())
+    } else {
+        (nazwa_dostawcy(&slug), nazwa_dostawcy(&slug))
+    };
+    let (kod, pl, en) = if ODMOWA_SRODKI_RE.is_match(surowy) {
+        (
+            "model",
+            format!(
+                "{nazwa}: na koncie skończyły się środki albo limit. Doładuj konto, poczekaj na odnowienie limitu albo wybierz inny model w Ustawienia › Model, potem kliknij Ponów."
+            ),
+            format!(
+                "{nazwa_en}: the account has run out of credits or hit its limit. Top it up, wait for the limit to reset or pick another model in Settings › Model, then click Retry."
+            ),
+        )
+    } else if ODMOWA_LIMIT_RE.is_match(surowy) || powod == "rate_limited" {
+        (
+            "limit_modelu",
+            format!("{nazwa}: za dużo zapytań naraz, model na chwilę odmawia. Odczekaj kilka minut i kliknij Ponów."),
+            format!(
+                "{nazwa_en}: too many requests, the model is refusing for a moment. Wait a few minutes and click Retry."
+            ),
+        )
+    } else if ODMOWA_KLUCZ_RE.is_match(surowy) && !OAUTH_DOSTAWCY.contains(&slug.as_str()) {
+        (
+            "klucz",
+            format!("{nazwa}: klucz API jest zły albo wygasł. Wklej nowy w Ustawienia › Model, potem kliknij Ponów."),
+            format!(
+                "{nazwa_en}: the API key is wrong or has expired. Paste a new one in Settings › Model, then click Retry."
+            ),
+        )
+    } else if ODMOWA_AWARIA_RE.is_match(surowy) {
+        (
+            "awaria_modelu",
+            format!("{nazwa}: awaria po stronie dostawcy. Odczekaj kilka minut i kliknij Ponów."),
+            format!("{nazwa_en}: the provider is having an outage. Wait a few minutes and click Retry."),
+        )
+    } else if LOK_POLACZENIE_RE.is_match(surowy) {
+        (
+            "siec_modelu",
+            format!("{nazwa}: brak połączenia. Sprawdź internet na tym komputerze i kliknij Ponów."),
+            format!("{nazwa_en}: no connection. Check this computer's internet connection and click Retry."),
+        )
+    } else {
+        return None;
+    };
+    Some(Value::Object(mapa_z_pol(vec![
+        ("kod", Value::String(kod.to_owned())),
+        ("komunikat", Value::String(pl)),
+        ("komunikat_en", Value::String(en)),
+        ("szczegoly", Value::String(surowy.to_owned())),
+    ])))
 }
 
 fn para_dostawcy(d: Option<&Value>) -> Option<(String, String)> {

@@ -3,6 +3,7 @@
 ## Niewydane
 - Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z tego, co podał i napisał o sobie, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).
 - Kto podał w pierwszym spotkaniu prawie samo imię, dostaje w pierwszej sesji jedno pytanie zamiast przypadkowych zadań; brak firmy to zwykły przypadek.
+- Gdy model odmówi w pierwszej sesji (za dużo zapytań, brak środków, zły klucz, brak sieci), panel mówi po polsku albo angielsku, co się stało i co zrobić. Przy chwilowym limicie próbuje sam, w reszcie wystarczy Ponów, a sesja nie przepada.
 - Opowieść właściciela leży w skarbcu słowo w słowo (`user/opowieść właściciela`), bez wklejonych haseł i kluczy, a kompilacja wiedzy jej nie zmienia.
 - Po restarcie serwera w trakcie pracy Operator i Kernel kończą przerwane zlecenie i nie dostają drugi raz wiadomości, które już do nich doszły.
 - Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.
