@@ -815,7 +815,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const got = useSklep((s) => s.gotowosc);
   const wlasciciel = useSklep((s) => s.wlasciciel);
   const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length) || 9;
-  const { mowi } = useGlos();
+  const { mowi } = useGlos(), waski = useWaskiEkran();
   const obraz = usePakiet("budynek");
   const [Budynek, Napis, Rysunek] = ["Budynek", "Napis", "Rysunek"].map((n) => (obraz === "ok" ? Zasoby.wez(n) : null));
   const [szkic] = useState(() => (poczatek === "mozg" ? null : Pamiec.wez(POZNANIE_SZKIC, null)));
@@ -1008,7 +1008,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
     ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
-        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg") ? [-1, 0.2] : null}>
+        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : null}>
       ${!final && krok !== "witaj" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
       ${nr > 1 && krok !== "mozg" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
     </${Budynek}>`}

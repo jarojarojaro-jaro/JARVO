@@ -3057,36 +3057,36 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
 
-test("Glos (36-glos.js): gdy funkcje.glos === false, nie pyta POST /app/glos ani /app/glos/przygotuj", () => {
+test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a przy funkcje.glos === false żadnego POST", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "36-glos.js"), "utf8");
-  const wywolania = [];
-  const ctx = vm.createContext({
-    React: { useSyncExternalStore: (_s, g) => g() },
-    window: {},
-    Pamiec: { wez: () => null, daj: () => {} },
-    sklep: { stan: () => ({ funkcje: { glos: false } }) },
-    api: {
-      glos: (c) => { wywolania.push(["glos", c]); return Promise.resolve(new ArrayBuffer(0)); },
-      glosPrzygotuj: (c) => { wywolania.push(["przygotuj", c]); return Promise.resolve({}); },
-    },
-    isPL: () => true,
-    T: (k) => k,
-    html: (s, ...v) => ({ s: s.join("|"), v }),
-    cx: (...x) => x.filter(Boolean).join(" "),
-    useState: (v) => [true, () => {}],
-    useRef: (v) => ({ current: v }),
-    useEffect: () => {},
-    useIdJarvo: () => "g1",
-    Ikona: () => null,
-    Set, Map, Array, Promise, String, Object, Math, Date,
-  });
-  vm.runInContext(zrodlo + "\n;globalThis.GL = { Glos, ZmienGlos };", ctx, { filename: "36-glos.js" });
-  ctx.GL.Glos.przygotuj(["Cześć."]);
-  ASYNC.push(ctx.GL.Glos.powiedz(["Cześć.", "Jestem Jarvo."]).then(() => {
-    eq(wywolania, []);
-    const widok = JSON.stringify(ctx.GL.ZmienGlos({ probka: "Próba." }));
-    assert.ok(widok.includes("glos.brak"), "ZmienGlos pokazuje komunikat o braku lokalnego lektora");
-  }));
+  const uruchom = (nagrania, lektor) => {
+    const w = [], bufor = () => Promise.resolve(new ArrayBuffer(0));
+    const ctx = vm.createContext({
+      React: { useSyncExternalStore: (_s, g) => g() }, window: {}, Pamiec: { wez: () => null, daj: () => {} },
+      sklep: { stan: () => ({ funkcje: { glos: lektor } }) }, Zasoby: { adres: (p) => `/z/${p}` },
+      fetch: (u) => { w.push(["nagranie", u]); return Promise.resolve({ ok: true, arrayBuffer: bufor }); },
+      api: { glos: (c) => { w.push(["glos", c.tekst]); return bufor(); }, glosPrzygotuj: (c) => { w.push(["przygotuj", c.teksty]); return Promise.resolve({}); } },
+      isPL: () => true, T: (k) => k, Set, Map, Array, Promise, String, Object, Math, Date, Error,
+    });
+    vm.runInContext(zrodlo.replace('"@@NAGRANIA@@"', JSON.stringify(nagrania)) + "\n;globalThis.GL = Glos;", ctx, { filename: "36-glos.js" });
+    return [ctx.GL, w];
+  };
+  const imie = { nagranie: "imie", tekst: "Cześć." }, cel = { nagranie: "cel", tekst: "Co najważniejsze?" };
+  const mapa = { pl: { imie: "glos-pl-imie-0123456789ab.mp3" }, en: { cel: "glos-en-cel-0123456789ab.mp3" } };
+  ASYNC.push((async () => {
+    const [bez, wBez] = uruchom({}, false);
+    bez.przygotuj([imie, cel]);
+    await bez.powiedz([imie, cel]);
+    eq(wBez, []);
+    const [g, w] = uruchom(mapa, true);
+    g.przygotuj([imie, cel]);
+    await g.powiedz(imie);
+    await g.powiedz(cel);                                                   // nagranie jest tylko po angielsku
+    eq(w, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"], ["przygotuj", ["Co najważniejsze?"]], ["glos", "Co najważniejsze?"]]);
+    const [n, wN] = uruchom(mapa, false);                                   // instalacja bez lektora: nagranie i tak gra
+    await n.powiedz(imie);
+    eq(wN, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"]]);
+  })());
 });
 
 test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przycisk Sprawdź i dodaj wyłączony do wpisania adresu", () => {

@@ -1505,6 +1505,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-gora .j-poz-pomin { min-width: 44px; justify-content: flex-end; }
   .j-napis { --n: 3px; }
   .j-poz-o { font-size: 17px; }
+  .j-poz-haslo { display: flex; align-items: flex-end; min-height: 87px; }          /* jedna i dwie linie: scena nie skacze */
   .jarvo-app .j-poz-kartka textarea { padding: 24px 16px 14px; font-size: 17px; line-height: 1.55; }
   .j-poz-zdania { gap: 0 16px; }
   .j-poz-zdania button { font-size: 16px; }

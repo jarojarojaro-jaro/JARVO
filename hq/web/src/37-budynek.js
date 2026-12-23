@@ -3,11 +3,9 @@
 // ktoś nie zapali światła; imię staje na szyldzie nad drzwiami), jasna pracownia (lampki zapalają się razem z opowieścią)
 // i ulica z wieżą zespołu (śpi, dopóki nie ma mózgu; po podłączeniu zapala się okno po oknie i wschodzi słońce).
 // Jarvo stoi na windzie, a świat przesuwa się za nim, jak na stronie. Wszystko rysuje kod w buforze Uint32 (1 piksel
-// rysunku = całkowita liczba pikseli ekranu); jedyny obraz to robot z site/assets/atlas.webp, wklejony jako data:.
+// rysunku = całkowita liczba pikseli ekranu), także Jarvo: głowa i tułów to mapy pikseli niżej, a ręce liczy budReka.
 // Bez ruchu (prefers-reduced-motion) stoją gotowe kadry: rysujemy tylko po zmianie stanu.
 
-const BUD_ROBOT = "data:image/webp;base64,UklGRuoFAABXRUJQVlA4TN4FAAAv/8AREIegJpKt5v8PtAwOshUqPCMFAdQ5+WATAEAa3KlADCLQmghOAdnOfXtNaSRbzY9IVEZSJl1SBB1k1PzH/+d2T/UaAunytGRqkjROv/5YREP3+ZT1eHTKCaIvdni0q0BJAJCwgVQdBhUZtf//rSJB0rR724j+Q5AkuW0zS4BJdK3OSAT0grenSMpsKvNUKktEpRRkXNJs+vv9QqI/S1Yo4yJXEcAFLyEm2pO/32/EvyUzibk1RqxCJSE3ASq4+/225FxEAeJcaCqzLD4pE+VD0Oz320IpYUpphawuyeCljJhPaxDZ/X5bRGOZRATLJLN0sewwn4WQzH6/FER/jY8lbCLA66NcSi2ZRfCYWX6unHDg9+lUmhI9gR6ziekJ2XNuzQcvt9KEAqd8cGLy+2j6mAKLxhjFTMkycBJcEDK3JcbEcjvJzH6fSanjZVMQn6tENhK3dg0z//03xbh3JPkAs99HQu/XmULsvZsCx3rGXFTaDieyY/T7SMYYIZylEMfUddxER4mcMm9QKbXhVn84JZYtKZIZu9/HUUBGVyrqmj6UW+MqHDmJKFHKO0iF8mS3kdP+mWLF7BefRo0yttpnQVOM8oH1DwG66DXWEWLOhLK9ZKyFiJHbHk5KiCc7i9+n0kWKl73NyvdbVniqNU7UtuYzTTKjsqdljA848Ps8ROWCUsisIf4vMQ4D61BrPjIR8Q4m2RwfYfb7QESjUk6gEUWdhGLIOI/CKpoJzA6Y/T6UcgbBAoaFNCArlFJIIdXR8ZQDv+Q6G3Q7iGnyetGhYA09ICNiuhhzpw6QtKzqwCtk3NNpVnWY3TKi1Rx4b5ezZzkxox8jideIi/fmESBdZqjwWk5RDDxdMlTxO/LfSIwrlAPC5gkU2c9o37OkPMLIuLTCRlTKRCrPLPTEJ3MPZPW78IrgvnmjWs3Nl7z1s+pGI4798oLU+jNWY9Ux09uO2a8j4UakV+LG/jDrbwXUYegnKkgjBui5vA+w+3XPHDei16YbYUbO+lcZY5ulKJRLrZSliApVgFFXOjgx+61Ol6N7IkK8hu8gX/Amom5QrXU910c9DMSBX6dIkjNEDRHj5vUWIpR9lsgQvjHPRh+7ehdWDOXHza9bhjGu0bAX1JqJ5gyZ2YJ2IWHkGj+/bsxNJI8BGcm0b/EzGX1bPql1K0kGPP36pF0b12FucqVQsSE69qv/FfGH0Wsh0QwNMw5+fWkHaQszs3xUsYFSctx142W2cBWvcsCx34+CVckjZRM1Uif5ECbZzF5dNmjYOffrTduw7flKGqI5usQti8VON9IN3OrXGlz73npkcZl8ATKvI5Ra5aChqMMJU/d5q197cD2RTxkab18qml+iiwiWUqHFQLRWw5DT068X5uxNzf6UaeHI87J8w0qmRLVfVZZlZHKVefr1Ot9naF12Rz9myTkvAoyzJObdoOecTdPWMFV7LVcjaphSl2q8/Xqe298wzq/qX/a1BCcMOScPw1bIc48xBKgXUI2vEKOyUuPv9060KoyIqFw9nncWS2sHEq/qViivGgAvKGppKaPXEJo643aHX6/zM38ktLW3hxVgxHC46Lgxum3w1AAiQ4QQNGCqNQAAWYJu8eu2/5Cp2TJiOFWEaGwNcmoxtNbEvKTC6qYaL6uyqt7k93a8Z2PreMcjAQCYukOSay/Qwqq2OmsdBxojrjnXu/x6/dUPW3sGu8bopqMqPDHDtmapzLL0xQu4wZii+/ye/9UPS7RL/gZSShohY92lAbK/4hZErwTQ69Z8xNVPc5O1GUa5z6/D+bN/iTW21erGLUYRiLyBzBBbg63ZBrrPr7mAbOcPhyoEKbDCbf8tA9T7/FrvNe380UCMUVaQuDtQ6490s5kadJ9f/Yp+j78ABbTf5EQZr9BJCW14vZROe/IJfomUe98CpZcaiurGdQ826AP80nblkl8lv3dJ+qlp8t9ij/jTwf1l8rdu+j0kefRjd8q97crP3Ui597Ml7v18/c80bw==";
-const BUD_ATLAS = { head: [0, 0, 56, 43], body: [56, 0, 56, 48], bare: [112, 0, 56, 48], up: [168, 0, 44, 72], out: [212, 0, 44, 72] };
 const budKolor = (h) => (255 << 24 | parseInt(h.slice(4, 6), 16) << 16 | parseInt(h.slice(2, 4), 16) << 8 | parseInt(h.slice(0, 2), 16)) >>> 0;
 const BUD_K = Object.fromEntries(Object.entries({ m0: "0A0D14", m1: "0E121A", m2: "171D29", m3: "232B3B", m4: "343D50", m5: "525C72", m6: "747D90",
   m7: "A7AEBE", w0: "FFFDF4", w1: "F2F1E8", w2: "DEDBCD", w3: "C2BDAC", w4: "9A9484", c0: "24090F", c1: "3D0D19", c2: "6A1024", c3: "98162C",
@@ -200,7 +198,7 @@ function budHol(W, H, cx0, szeroko) {
   B.box(dx + 50, dg + 48, 6, 10, "m6", "m0", "m7"); B.rect(dx + 51, dg + 51, 4, 2, "w1");
   B.rect(dx - 5, f - 2, 70, 2, "m6");
   // skrzynka z włącznikiem przy ręce Jarva
-  B.box(cx0 - 6, f - 66, 10, 14, "m5", "m0", "m7", "m4"); B.rect(cx0 - 3, f - 62, 4, 6, "m1");
+  B.box(cx0 - 8, f - 52, 10, 14, "m5", "m0", "m7", "m4"); B.rect(cx0 - 5, f - 48, 4, 6, "m1");
   if (szeroko) {
     // okno na miasto o zmierzchu i kartony po przeprowadzce
     const ox = cx0 + 94, oy = f - 146, ow = 48, oh = 78;
@@ -321,17 +319,120 @@ function budPokoj(B, x, y, nr, agent, jasno, t, ruch) {
   if (jasno) { B.rect(gx + 10, zie - 9 + (sk ? 1 : 0), 3, 2, "w0"); B.rect(gx + 2, zie - 9 + (sk ? 0 : 1), 3, 2, "w0"); }
 }
 
+// ---------------------------------------------------------------- Jarvo: źródło postaci, z którego site/tools/robot.js robi też atlas strony
+const BUD_PALETA = { "#": "m0", "@": "m1", "%": "m2", "&": "m3", "=": "m4", "-": "m5", "~": "m6", "^": "m7", W: "w0", w: "w1", v: "w2", u: "w3",
+  1: "c1", 2: "c2", 3: "c3", 4: "c4", 5: "c5", L: "l3", l: "l2", M: "l4" };
+// głowa 56 × 43 (antena osobno się kiwa) i tułów z nogami 56 × 48, bez rąk
+const BUD_GLOWA = (""
+  + "...........................................#######....../...........................................#MMMMM#....../"
+  + "...........................................#LLLLL#....../...........................................#LLLLL#....../"
+  + "...........................................#LLLLL#....../...........................................#LLLLL#....../"
+  + "...........................................###l###....../.......................%####@@@#@@...........#l#......../"
+  + "..............=----uuuuuuuuuuuuuuuuuuu---@...#l#......../............@%-WWWWWWWWWWWWWWWWWWWWWwWWWWw%###l#......../"
+  + "...........#.WWWWWWWWWWWWWWWWWWWWWWWWWWWWWwv===........./.........---wwWWWWWWWWWWWWWWWWWWWWWWWWWWWwwv----......../"
+  + "........@uWWWWWwwwwwwwvvvvvvvvvvvvvwwwWWWWWWWww-#......./.......%vwWWWWWwwvvvvvvvvuuuuuuuuuuuvvWWwWWWwwwvu#....../"
+  + ".......=wWWWWvuuuuuuuuuuuuuu-u-u-uuuuuuuvWWWwwwvu#....../.......=wwwWWu@@########################-WWWWvvv-#....../"
+  + ".......=WWww-@@@#########################-vwwvvvu@....../.......=WWww@@@@##########################uwwvvu-@....../"
+  + "....332=WWWW##############################uWWwvu13332.../..12443=WWWW##############################uWWwv-244421../"
+  + ".#35443=WWWW##############################uWWwu@444554#./.155443=WWWW##############################uWWwu14445542#/"
+  + "#454443=WWWW##############################uWWwu14445444#/#454443=WWWW##############################uWWwu144444341/"
+  + "#444443=WWWW##############################uWWwu144444141/#444443=WWWW##############################uWWvu@4444414#/"
+  + "#544443=WWWW##############################uWWvu#4444414#/#544443=WWWW##############################uWWvu#4444414#/"
+  + "#444443=WWWW##############################uWWvu#4444414#/#444443=WWWW##############################uWWvu@4444444#/"
+  + "#444442=WWWW##############################uwWvu14444444#/#444442=WWWW##############################uWWvv@4444444#/"
+  + ".244442=WWWW##############################uWWvu#4444442./.#34442=WWWW##############################uWWvu%344443#./"
+  + "..@1442=WWWW##############################uwWvv-14442#../....111=WWWwu-###########################uvwwvvu=111..../"
+  + "......#=WWWWWu##########################-WWwwvvu-#....../.......=wwWWWwvvvvvvvvvvvvvvvvvvvvvvvvvvwWWWvvvu-#....../"
+  + ".......%-vwWWWWWWWWWWWWWWWWWWWWWWWWWWWWwwWWWvvv-=......./........@-vwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwvuvuu=......../"
+  + ".........#%-.vvvvvvvvvvvvvvvvvvvvvvvvvvvvuuuu%@........./.............---uuuuuuuuuuuuuuuuuuuuuuuuu--=@.........../"
+  + "............#########@@@@#@@@@@@@#####@#####............"
+).split("/");
+const BUD_TULOW = (""
+  + "................#144442@@@@@##@@@3433333#.............../..............#41344441%@@@@@#@@@44444332#............../"
+  + ".............#4424455433%%%%%%@23454443333#............./............#4443@3444441@####1444444321333#............/"
+  + "............#443232224443%%%%%4444322133313#............/............#442333222244@%%%14332222343323#............/"
+  + "............#443334443334@@%@14222344443423#............/............#443234444414#@@@23444444443423#............/"
+  + "............#443334444434#@@#34455555432413#............/............#443334444434#@@#444lLLLL431423#............/"
+  + "............#442334444444@@@#444lLLLL531423#............/............#443344444444#@@%53455555442223#............/"
+  + "............#443344444443#@#153444444443313#............/.............#43355554343%@##4345444444332#............./"
+  + ".............#43544444342%@#14344444443132#............./.............#42444444441###44344444432132#............./"
+  + ".............#43444444441##@44444444431131#............./.............#4344444444@@@#44444444424432#............./"
+  + ".............#43444444441%@#44444444424432#............./..............#344444444@@@#44344444424432............../"
+  + "..............#233334344##@@44333333314431............../..............#444444444####44444444424433............../"
+  + "..............#444444444@@##4444444443#433............../..............##3#@@@@#1@%%#1111111##@#%%#............../"
+  + "..............#===================%%%===%=#............./.............#==-==--=-----------====-==%%#............./"
+  + ".............#------================---==%#............./.............#-------=%%%%%%%%@%%=------=%#............./"
+  + ".............#-------==%@######==-------=%#............./.............#--------=%#.....@@=-------=%#............./"
+  + ".............#=------==%#......#--------=%#............./.............#==-----==%#......#-------==%#............./"
+  + "..............@%%====%%@.......#=======%%#............../...............@==%%####........####@%%%@.............../"
+  + "..............@#%===%#............#%==%%@#............../.............%uuuu%=%@............#===uuuu=............./"
+  + "...........#1=vvwwu%%@............##%vWwvv-............./..........#15554uWu@uu=..........@-=%ww54443#.........../"
+  + "..........#-5uuv4uvuww=..........@uuuu55uuuu-.........../.........125vw555uWWwv=..........#uWW54uvuuu-#........../"
+  + ".......##24445u5wWWwvv=..........#uwWWuu543331........../.....#%uuuuu44uWWWwwvv-%.........=uwWWWu45u----#......../"
+  + "....#-uWWWWWu45wwwvvuuu=%.......@uvvwwv45vwwwwwu-@....../....#-wWWWWWw545vv544441%.......@344uv55uWWWWWWwu#....../"
+  + "...#%uwwwwwwwu45vv544441%.......@344uv45WWWWwwwwu%....../...#uvvvvwwwwwvvvvvwwww=%.......@uvvwwvvvvwwwvvvv-#...../"
+  + "...@uWWWWWWWwwvvvvwwvvw=#.......#uvvwWWwwwwwwwwwv-#...../...@-uuuuuuuu----------%#.......#--uuuuuuuuuuuuuu-#....."
+).split("/");
+// dłonie kreskowane ręcznie: [rzędy, x i y nadgarstka]
+const BUD_DLONIE = {
+  biodro: [["..#####..", ".#vWWWu#.", "#uWWWWWu#", "#=wuwuwu#", "#=wuwuwu#", ".#vuvuv#.", "..#####.."], 6, 1],
+  palec: [[".#####......", "#vWWWW#####.", "#wWWWWWWWWW#", "#wWWuuvvvvu#", "#vWWWWu####.", "#uwuuuu#....", ".#vWWv#.....", "..####......"], 0, 3],
+  skos: [[".......##.", "......#WW#", ".....#WWv#", ".###.#Wwu#", "#wWW#WWv#.", "#WuWWWWu#.", "#WWuWWwu#.", "#vWWuWu#..", ".#uvvu#...", "..####...."], 2, 8],
+  spod: [["..........##.", "##......##Wv#", "#Ww#..##WWwu#", "#WWW##WWWwu#.", "#vWWWWWWwu#..", ".#uWWWWwu#...", "..#uvvuu#....", "...#####....."], 3, 7],
+  otwarta: [["..##.##.....", ".#Ww#Wv###..", ".#Ww#Wv#Wv#.", ".#Ww#Wv#Wv#.", ".#WwuWvuWv##", ".#WWWWWWWvW#", "#WWWWWWWWWw#", "#wWWWWWWWwu#", ".#vWWWWWwu#.", "..#uvvvuu#..", "...######..."], 5, 10],
+  piesc: [[".######..", "#vWWWWv#.", "#WWuWuWu#", "#WWuWuWu#", "#vWWWWwu#", ".#uvvuu#.", "..#####.."], 1, 4],
+};
+// pozy prawej ręki (na ekranie) w układzie tułowia: bark, łokieć, nadgarstek, dłoń; lewa to odbicie
+const BUD_POZY = {
+  biodro: [[44, 7], [51, 14], [44, 19], "biodro"], siega: [[44, 7], [51, 12], [58, 5], "palec"], naciska: [[44, 7], [52, 11], [60, 5], "palec"],
+  wskazuje: [[44, 7], [53, 8], [59, -1], "skos"], trzyma: [[44, 7], [51, 15], [59, 11], "spod"], unosi: [[44, 7], [54, 8], [59, -2], "spod"],
+  macha: [[44, 7], [54, 9], [59, 0], "otwarta"], macha2: [[44, 7], [54, 9], [62, 2], "otwarta"], radosc: [[44, 6], [55, 4], [60, -6], "otwarta"], radosc2: [[44, 6], [55, 3], [61, -8], "otwarta"],
+};
+// jedna ręka: rękaw kurtki (dwa odcinki z puchem), fałdy przy łokciu, ściągacz, obrys i dłoń; światło zawsze z lewej
+// z góry. Zwraca [x, y, znak palety] w układzie tułowia.
+function budReka([S, E, H, dlon], lewa) {
+  if (lewa) [S, E, H] = [S, E, H].map(([x, y]) => [55 - x, y]);
+  const pola = new Map(), klucz = (x, y) => (x + 40) * 200 + y + 80, out = [];
+  const L = [Math.hypot(E[0] - S[0], E[1] - S[1]) || 1, Math.hypot(H[0] - E[0], H[1] - E[1]) || 1];
+  const zgiecie = Math.sign((E[0] - S[0]) * (H[1] - E[1]) - (E[1] - S[1]) * (H[0] - E[0]));
+  const x0 = Math.floor(Math.min(S[0], E[0], H[0])) - 7, x1 = Math.ceil(Math.max(S[0], E[0], H[0])) + 7, y0 = Math.floor(Math.min(S[1], E[1], H[1])) - 7, y1 = Math.ceil(Math.max(S[1], E[1], H[1])) + 7;
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    let n = null;
+    for (const [k, A, B, r0, r1] of [[0, S, E, 5.4, 4.8], [1, E, H, 4.8, 3.8]]) {
+      const ux = (B[0] - A[0]) / L[k], uy = (B[1] - A[1]) / L[k], al = (x - A[0]) * ux + (y - A[1]) * uy;
+      if (k && al > L[1]) continue;                                   // rękaw kończy się prosto, dalej jest dłoń
+      const t = Math.max(0, Math.min(1, al / L[k])), r = r0 + (r1 - r0) * t, dx = x - A[0] - ux * t * L[k], dy = y - A[1] - uy * t * L[k], q = Math.hypot(dx, dy) - r;
+      if (q < 0 && (!n || q < n.q)) n = { q, k, al, jasno: -(0.6 * dx + 0.8 * dy) / r, bok: (ux * dy - uy * dx) / r };
+    }
+    if (!n) continue;
+    const { k, al, jasno, bok } = n, wew = Math.sign(bok) === zgiecie, s = Math.abs(bok);
+    let c = jasno > 0.62 && (al + k * 3) % 5 < 2.6 ? "5" : jasno > -0.42 ? "4" : jasno > -0.8 ? "3" : "2";
+    if (!k && !wew && Math.abs(al - L[0] * 0.52) < 0.55 && s > 0.1 && s < 0.85) c = "3";
+    if (wew && s > 0.15 && (k ? al > 1.6 && al < 2.7 : al > L[0] - 1.6 && al < L[0] - 0.4)) c = s > 0.55 ? "2" : "3";
+    if (k && al > L[1] - 2.2) c = al > L[1] - 1.1 ? "2" : jasno > 0 ? "4" : "3";
+    pola.set(klucz(x, y), 1); out.push([x, y, c]);
+  }
+  const obrys = [];
+  for (const [x, y] of out) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    if (pola.has(klucz(x + i, y + j))) continue;
+    pola.set(klucz(x + i, y + j), 1);
+    const t = (BUD_TULOW[y + j] || "")[x + i] || ".";
+    obrys.push([x + i, y + j, t === "." || t === "#" ? "#" : "1"]);        // na kurtce szew, poza nią obrys
+  }
+  const [rz, ax, ay] = BUD_DLONIE[dlon], hx = Math.round(H[0]), hy = Math.round(H[1]), palce = [];
+  rz.forEach((r, j) => [...r].forEach((c, i) => c !== "." && palce.push([hx + (lewa ? ax - i : i - ax), hy + j - ay, c])));
+  return [...out, ...obrys, ...palce];
+}
+
 // ---------------------------------------------------------------- scena
 const BUD_PIETRA = { witaj: 0, imie: 0, zajecie: 1, firma: 1, cel: 1, historia: 1, mozg: 2 };
 
 function budScena(plotno, dom, naUklad) {
   const ctx = plotno.getContext("2d"), bezRuchu = window.matchMedia("(prefers-reduced-motion: reduce)");
   const S = { krok: "witaj", imie: "", lampki: 0, prad: 0, final: false, mowi: false, agenci: 9, patrz: null };
-  let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, spr = null, wieza = null, swiatlo = null;
+  let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, wieza = null, swiatlo = null;
   let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, lampaOd = -1e9, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
   let okoX = 0, okoY = 0, jasnosc = 0, szyld = 0, lampkiTeraz = 0, pradTeraz = 0, klucz = "";
-  let usta = 0;
-  const ustaRys = [1, 1, 1, 1, 1];
   const iskry = [];
   const ptr = { x: 0, y: 0, t: -1e9 };
   const ruch = () => !bezRuchu.matches;
@@ -391,43 +492,62 @@ function budScena(plotno, dom, naUklad) {
     }
   }
 
-  const naklej = (s, x, y, odwr, sx0, sx1, poziom) => {
-    for (let j = Math.max(0, -y); j < s.h && y + j < H; j++) for (let i = sx0; i < sx1; i++) {
-      const c = s.d[j * s.w + (odwr ? s.w - 1 - i : i)];
-      if (c >>> 24 && x + i >= 0 && x + i < W) buf.d[(y + j) * W + x + i] = poziom < 4 ? przyciemnij(c, poziom) : c;
+  // Jarvo rusza się w 10 klatkach na sekundę: ręce przechodzą między pozami przez klatki pośrednie, klatka piersiowa
+  // oddycha, antena kiwa się po ruchu. Oczy i antena świecą same, także w ciemnym holu.
+  const dlon = [0, 0], RUCH = { r: null, l: null };
+  let taktRobota = -1, rece = null, antena = 0, podskok = 0, ustaRys = [0, 0, 0, 0, 0], glosno = 0;
+  function pozy(t) {
+    const f = S.final ? t - finalOd : -1, kiw = ruch() && (t / 260 | 0) % 2;
+    if (f >= 0) {
+      if (f < 700) return ["unosi", "biodro"];
+      if (f > 2100 && (f < 5600 || !ruch())) return kiw ? ["radosc", "radosc2"] : ["radosc2", "radosc"];
+      return ["biodro", "biodro"];
     }
-  };
-
-  // Jarvo: głowa, ciało i ręce z atlasu strony; oczy rysowane osobno
-  const dlon = [0, 0];
-  function robot(t) {
-    const x = cx0 - 74, skok = t - hop < 460 ? Math.round(Math.sin((t - hop) / 460 * Math.PI) * 10) : 0, fy = gy - skok;
-    const ciemno = poz < 0.5 ? jasnosc : 1, pm = ciemno > 0.7 ? 4 : ciemno > 0.35 ? 2 : 1, by = fy - 48, gl = fy - 91 + (ruch() && Math.sin(t / 520) > 0.2 ? 1 : 0);
-    const f = S.final ? t - finalOd : -1;
-    let l = "biodro", r = "biodro";
-    if (S.krok === "mozg" && poz > 1.6) r = f < 0 ? "bok" : f < 700 ? "gora" : "biodro";
-    if (f > 2100 && (f < 5200 || !ruch())) l = r = "gora";
-    if (t - przypina < 620) r = "gora";
-    if (t - macha < 1300 && r === "biodro") r = "gora";
-    if (S.krok === "imie" && !S.imie && r === "biodro" && jasnosc > 0.8) r = "bok";
-    // usta: pięć pasków z prawdziwego widma dźwięku, który właśnie gra
-    if (S.mowi && S.widmo) { const w = S.widmo(5); usta = Math.max(...w); w.forEach((v, i) => { const hw = Math.max(1, Math.round(v * 7)); ustaRys[i] = hw; }); } else usta = 0;
+    if (S.krok === "witaj") return ["siega", "biodro"];
+    if (t - lampaOd < 320) return ["naciska", "biodro"];
+    if (t - przypina < 1100) return ["wskazuje", "biodro"];
+    if (t - macha < 1500) return [kiw ? "macha" : "macha2", "biodro"];
+    if (S.krok === "mozg" && poz > 1.6) return ["trzyma", "biodro"];
+    return ["biodro", "biodro"];
+  }
+  function reka(ktora, cel, t, oddech) {
+    const m = RUCH[ktora], q = BUD_POZY[cel];
+    if (!m || !ruch()) RUCH[ktora] = { cel, od: q, teraz: q, start: -1e9 };
+    else if (m.cel !== cel) { m.od = m.teraz; m.cel = cel; m.start = t; }
+    const n = RUCH[ktora], e = gladko((t - n.start) / 340);
+    n.teraz = q.map((p, i) => (i === 3 ? (e > 0.45 ? p : n.od[3]) : p.map((v, j) => n.od[i][j] + (v - n.od[i][j]) * e)));
+    // barki i łokcie idą z oddechem, dłoń oparta na biodrze stoi
+    return budReka(n.teraz.map((p, i) => (i === 3 ? p : [p[0], p[1] + (i < 2 || p !== q[2] || cel !== "biodro" ? oddech : 0)])), ktora === "l");
+  }
+  const kropka = (x, y, c, poziom) => { if (x >= 0 && y >= 0 && x < W && y < H) buf.d[y * W + x] = poziom < 4 ? przyciemnij(BUD_K[BUD_PALETA[c]], poziom) : BUD_K[BUD_PALETA[c]]; };
+  function robot(t0) {
+    const t = ruch() ? Math.floor(t0 / 100) * 100 : t0, x = cx0 - 74, f = S.final ? t - finalOd : -1;
+    const ciemno = poz < 0.5 ? jasnosc : 1, pm = ciemno > 0.7 ? 4 : ciemno > 0.35 ? 2 : 1;
+    if (t !== taktRobota) {
+      const przed = podskok, oddech = ruch() && Math.sin(t / 620) > 0.35 ? 1 : 0, [r, l] = pozy(t);
+      taktRobota = t;
+      podskok = t - hop < 460 ? Math.round(Math.sin((t - hop) / 460 * Math.PI) * 10) : 0;
+      rece = [reka("l", l, t, oddech), reka("r", r, t, oddech), oddech];
+      const [, , H0] = RUCH.r.teraz;
+      dlon[0] = H0[0]; dlon[1] = H0[1];
+      antena = !ruch() ? 0 : podskok !== przed ? Math.sign(przed - podskok) : (t / 100 | 0) % 37 < 2 ? 1 : (t / 100 | 0) % 37 < 4 ? -1 : 0;
+      if (S.mowi && S.widmo) { const w = S.widmo(3).map((v) => Math.max(1, Math.round(v * 7))); ustaRys = [w[2], w[1], w[0], w[1], w[2]]; glosno = Math.max(...ustaRys); } else glosno = 0;
+    }
+    const by = gy - podskok - 48, [lewa, prawa, oddech] = rece, gx = x + Math.round(okoX / 3.4), gl = by - 43 + oddech;
     if (pm === 1) buf.blask(x + 28, gl + 26, 58, 0.42, "0F2410");
-    naklej(l === "biodro" ? spr.body : spr.bare, x, by, false, 0, 28, pm); naklej(r === "biodro" ? spr.body : spr.bare, x, by, false, 28, 56, pm);
-    const kol = ruch() ? (t / 170 | 0) % 2 : 0;
-    if (l === "gora") naklej(spr.up, x - 20, by - 46 - kol, true, 0, 44, pm);
-    if (r === "gora") { naklej(spr.up, x + 32, by - 46 - (kol ? 0 : 1), false, 0, 44, pm); dlon[0] = x + 58; dlon[1] = by - 26; }
-    if (r === "bok") { naklej(spr.out, x + 32, by - 25, false, 0, 44, pm); dlon[0] = x + 66; dlon[1] = by - 3; }
-    naklej(spr.head, x, gl, false, 0, 56, pm);
-    // antena i oczy świecą same, także w ciemnym holu
-    const puls = S.mowi && ruch() && (t / 140 | 0) % 2;
-    buf.rect(x + 44, gl + 1, 5, 5, puls ? "w0" : "l3"); buf.rect(x + 44, gl + 1, 5, 1, "l4");
-    if (puls || pm < 4) buf.blask(x + 46, gl + 3, pm < 4 ? 15 : 11, 0.5, "l2");
-    const ox = Math.round(okoX), oy = Math.round(okoY) - (usta > 0.02 ? 3 : 0), L0 = x + 17 + ox, R0 = x + 29 + ox, T0 = gl + 20 + oy, c = BUD_K.l3;
-    if (f > 700 || t - hop < 700 || t - przypina < 500) for (const X of [L0 - 1, R0]) for (let k = 0; k < 4; k++) { buf.rect(X + k, T0 + 6 - k, 2, 3, c); buf.rect(X + 7 - k, T0 + 6 - k, 2, 3, c); }
+    BUD_TULOW.forEach((rz, j) => { const jj = j < 22 ? j + oddech : j; if (j === 22 && oddech) return; for (let i = 0; i < 56; i++) if (rz[i] !== ".") kropka(x + i, by + jj, rz[i], pm); });
+    for (const [i, j, c] of lewa) kropka(x + i, by + j, c, pm);
+    for (const [i, j, c] of prawa) kropka(x + i, by + j, c, pm);
+    BUD_GLOWA.forEach((rz, j) => { for (let i = 0; i < 56; i++) if (rz[i] !== "." && !(j < 9 && i > 42 && i < 50)) kropka(gx + i, gl + j, rz[i], pm); });
+    const puls = glosno > 3, ax = gx + antena;
+    for (let j = 0; j < 9; j++) for (let i = 43; i < 50; i++) if (BUD_GLOWA[j][i] !== ".") kropka((j < 6 ? ax : gx) + i, gl + j, puls && BUD_GLOWA[j][i] === "L" ? "W" : BUD_GLOWA[j][i], 4);
+    if (puls || pm < 4) buf.blask(ax + 46, gl + 3, pm < 4 ? 15 : 11, 0.5, "l2");
+    // oczy: kierunek spojrzenia, mrugnięcie, radość; przy mówieniu rosną z głośnością, a pod nimi idzie fala dźwięku
+    const ox = Math.round(okoX), g = glosno > 4 ? 1 : 0, oy = Math.round(okoY) - (glosno ? 3 : 0), L0 = gx + 17 + ox, R0 = gx + 29 + ox, T0 = gl + 20 + oy, c = BUD_K.l3;
+    if (f > 700 || t - hop < 800 || t - przypina < 900) for (const X of [L0 - 1, R0]) for (let k = 0; k < 4; k++) { buf.rect(X + k, T0 + 6 - k, 2, 3, c); buf.rect(X + 7 - k, T0 + 6 - k, 2, 3, c); }
     else if (ruch() && t > mrugnij && t < mrugnij + 130) { buf.rect(L0, T0 + 5, 4, 2, c); buf.rect(R0, T0 + 5, 8, 2, c); }
-    else { buf.rect(L0, T0, 4, 12, c); for (let k = 0; k < 6; k++) buf.rect(R0 + (k < 3 ? k * 2 : (5 - k) * 2), T0 + k * 2, 4, 2, c); }
-    if (usta > 0.02) ustaRys.forEach((hw, i) => buf.rect(x + 17 + i * 4 + ox, gl + 34 - (hw >> 1), 3, hw, c));
+    else { buf.rect(L0, T0 - g, 4, 12 + g, c); for (let k = 0; k < 6; k++) buf.rect(R0 + (k < 3 ? k * 2 : (5 - k) * 2), T0 + k * 2, 4 + g, 2, c); }
+    if (glosno) ustaRys.forEach((h, i) => buf.rect(gx + 17 + i * 4 + ox, gl + 35 - (h >> 1), 3, h, c));
   }
 
   // szyld nad drzwiami: puste miejsce na imię, a po pierwszej literze zapala się lampka
@@ -465,7 +585,7 @@ function budScena(plotno, dom, naUklad) {
   function rysujKostke(t, f) {
     if (S.krok !== "mozg" || poz < 1.6 || f > 1100) return;
     const s = 13, cel = [wieza.szyb + 7, gy - 20];
-    let x = dlon[0], y = dlon[1] - 14 + (ruch() ? Math.round(Math.sin(t / 420) * 1.6) : 0);
+    let x = cx0 - 74 + dlon[0] + 4, y = gy - 48 - podskok + dlon[1] - 15 + (ruch() ? Math.round(Math.sin(t / 420) * 1.6) : 0);
     if (f > 450) { const e = gladko((f - 450) / 600); x += (cel[0] - x) * e; y += (cel[1] - y) * e - Math.sin(e * Math.PI) * 34; }
     x = Math.round(x) - 6; y = Math.round(y) - 6;
     const pelne = f >= 0 ? s : Math.round(s * pradTeraz);
@@ -510,7 +630,7 @@ function budScena(plotno, dom, naUklad) {
   }
 
   function rysuj(t) {
-    if (!W || !spr) return;
+    if (!W) return;
     const f = S.final ? t - finalOd : -1, swit = f < 0 ? 0 : ruch() ? gladko((f - 1500) / 2600) : 1;
     oswietl(jasnosc);
     // piętra pod kamerą
@@ -540,7 +660,7 @@ function budScena(plotno, dom, naUklad) {
       for (let x = cx0 - 80; x < cx0 - 10; x += 8) buf.rect(x, gy + 3, 4, 1, "l3");
       buf.rect(cx0 - 51, gy + 7, 12, H, "m0"); buf.rect(cx0 - 50, gy + 7, 10, H, "m5"); buf.rect(cx0 - 49, gy + 7, 2, H, "m7");
     }
-    if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 2, gy - 60, 2, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 1, gy - 59, 9, 0.7, "l2"); }
+    if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 5, gy - 50, 4, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 3, gy - 49, 9, 0.7, "l2"); }
     robot(t);
     rysujKostke(t, f);
     rysujFinal(t, f);
@@ -554,8 +674,8 @@ function budScena(plotno, dom, naUklad) {
     if (!ruch()) { poz = ku; jasnosc = S.krok === "witaj" ? 0 : 1; szyld = S.imie ? 1 : 0; lampkiTeraz = S.lampki; pradTeraz = S.prad; return false; }
     const j = (t - jazda) / (560 + 420 * Math.abs(ku - z));
     poz = j >= 1 ? ku : z + (ku - z) * gladko(j);
-    const bl = t - lampaOd;                    // świetlówka: mignie dwa razy i świeci
-    jasnosc = S.krok === "witaj" ? 0 : bl < 60 ? 0.8 : bl < 140 ? 0.1 : bl < 220 ? 1 : bl < 330 ? 0.25 : 1;
+    const bl = t - lampaOd - 170;              // palec dochodzi do włącznika, świetlówka: mignie dwa razy i świeci
+    jasnosc = S.krok === "witaj" || bl < 0 ? 0 : bl < 60 ? 0.8 : bl < 140 ? 0.1 : bl < 220 ? 1 : bl < 330 ? 0.25 : 1;
     szyld = S.imie ? 1 : 0;
     lampkiTeraz += Math.sign(S.lampki - lampkiTeraz) * Math.min(Math.abs(S.lampki - lampkiTeraz), dt * 0.5);
     pradTeraz += (S.prad - pradTeraz) * Math.min(1, dt * 4);
@@ -578,18 +698,7 @@ function budScena(plotno, dom, naUklad) {
   const budz = () => { zajety = performance.now() + 300; if (zyje && !raf) raf = requestAnimationFrame(klatka); };
 
   const wskaznik = (e) => { const r = plotno.getBoundingClientRect(); ptr.x = (e.clientX - r.left) / P; ptr.y = (e.clientY - r.top) / P; ptr.t = performance.now(); if (e.pointerType === "mouse") budz(); };
-  const obs = new ResizeObserver(() => { zmierz(); if (spr) rysuj(performance.now()); budz(); });
-  const img = new Image();
-  img.onload = () => {
-    if (!zyje) return;
-    const c = document.createElement("canvas");
-    c.width = img.width; c.height = img.height;
-    const g = c.getContext("2d", { willReadFrequently: true });
-    g.drawImage(img, 0, 0);
-    spr = Object.fromEntries(Object.entries(BUD_ATLAS).map(([k, [x, y, w, h]]) => [k, { w, h, d: new Uint32Array(g.getImageData(x, y, w, h).data.buffer) }]));
-    budz();
-  };
-  img.src = BUD_ROBOT;
+  const obs = new ResizeObserver(() => { zmierz(); rysuj(performance.now()); budz(); });
   zmierz();
   obs.observe(dom);
   window.addEventListener("pointermove", wskaznik, { passive: true });
@@ -602,11 +711,11 @@ function budScena(plotno, dom, naUklad) {
       if (n.agenci !== undefined && n.agenci !== S.agenci) { S.agenci = n.agenci; klucz = ""; zmierz(); }
       if (n.krok && n.krok !== S.krok) {
         const cel = BUD_PIETRA[n.krok];
-        if (S.krok === "witaj") { lampaOd = t; macha = t + 250; }
+        if (S.krok === "witaj") { lampaOd = t; }
         if (cel !== ku) { z = poz; ku = cel; jazda = t; }
       }
       if (n.final && !S.final) { wystrzelone = 0; finalOd = ruch() ? Math.max(t, jazda + 900) : -1e9; hop = finalOd + 2200; }
-      if (n.imie && !S.imie) hop = t;
+      if (n.imie && !S.imie) { hop = t; macha = t; }
       Object.assign(S, n);
       budz();
     },
