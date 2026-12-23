@@ -278,16 +278,20 @@ function budPokazKomputer(R, p, t) {
   budPieczatka(R, 1, 37, budLin(p, 0.93, 0.98));
 }
 
+const BUD_SALE_TLA = new Map();
 const BUD_POKAZ = [budPokazStrona, budPokazFilm, budPokazResearch, budPokazKomputer];
 
 // cały pokój: rysunek z atlasu, ekran z pracą i jego światło, ktoś za biurkiem; ciemny, dopóki nikt tu nie zajrzał
 function budSala(nr, p, t, zyje, o) {
   const { w, h, ex, ey, ew, eh } = BUD_SALA, R = budPlansza(w, h), jasno = p >= 0, [rys, kto] = BUD_SALE[nr], praca = zyje && p > 0 && p < 1, blat = h - 26, moc = jasno ? null : BUD_NOC, k = (c) => (moc ? budRazy(budK(c), moc) : budK(c));
-  R.rekw(rys, 0, h, { moc });
-  if (jasno) {
-    const E = budPlansza(ew, eh); BUD_POKAZ[nr](E, p, t, o); R.wklej(E, ex, ey);
-    R.rect(ex, ey, ew, 1, "m0"); R.swiec(ex - 14, ey + eh + 4, ew + 28, 38, ["n3", "c2", "y1", "l0"][nr], (i, j) => 0.8 - Math.abs(i - w / 2) / 110 - (j - ey - eh) / 46);      // poświata ekranu pod nim
-  } else { R.rect(ex + ew - 7, ey + eh - 5, 4, 2, "c3"); R.rect(ex + ew - 7, ey + eh - 5, 2, 1, "c5"); }
+  let tlo = BUD_SALE_TLA.get(`${nr}${jasno}`);
+  if (!tlo || !tlo.rys) {                      // pokój z poświatą ekranu liczony raz
+    BUD_SALE_TLA.set(`${nr}${jasno}`, tlo = budPlansza(w, h)); tlo.rys = !!BUD_ATLAS.rekw; tlo.rekw(rys, 0, h, { moc });
+    if (jasno) tlo.swiec(ex - 14, ey + eh + 4, ew + 28, 38, ["n3", "c2", "y1", "l0"][nr], (i, j) => 0.8 - Math.abs(i - w / 2) / 110 - (j - ey - eh) / 46);
+  }
+  R.kafel(tlo, 0, 0);
+  if (jasno) { const E = budPlansza(ew, eh); BUD_POKAZ[nr](E, p, t, o); R.kafel(E, ex, ey); R.rect(ex, ey, ew, 1, "m0"); }
+  else { R.rect(ex + ew - 7, ey + eh - 5, 4, 2, "c3"); R.rect(ex + ew - 7, ey + eh - 5, 2, 1, "c5"); }
   if (kto >= 0) {
     const sk = praca && Math.sin(t / 130) > 0;
     budAgent(R, 38, blat, kto, { jasno, dy: jasno ? (sk ? 1 : 0) : 3, oczy: jasno && !(praca && (t / 130 | 0) % 27 === 0) });

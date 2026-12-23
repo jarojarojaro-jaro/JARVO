@@ -1347,6 +1347,13 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 
 /* opowieść: duża kartka i początki zdań */
 .j-poz[data-krok="historia"] .j-poz-tresc { justify-content: flex-start; gap: 14px; padding-block: 84px 92px; }
+/* odnośniki pod wyborem mózgu wypadają na chodniku sceny, więc mają własne tło */
+.j-poz[data-krok="mozg"]:not(.is-final) .j-poz-tresc > .j-poz-akcje:last-child { margin-left: -12px; padding: 0 12px; background: var(--tlo-kroku); }
+/* niski ekran: opowieść kończy się nad podłogą biura, a drobny tekst zawsze ma pod sobą kolor ściany */
+.j-poz[data-krok="historia"] .j-poz-drobne { padding: 3px 10px 4px 0; background: var(--tlo-kroku); }
+@media (min-width: 1024px) and (max-height: 820px) {
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-akcje { padding-right: 14px; background: var(--tlo-kroku); }
+  .j-poz[data-krok="historia"] .j-poz-tresc { gap: 10px; } .j-poz[data-krok="historia"] .j-poz-kartka { flex-basis: 110px; min-height: 110px; } }
 .j-poz-kartka { align-self: stretch; flex: 1 1 150px; display: flex; min-height: 150px; margin: 4px; padding-top: 14px; border-top: 8px solid #D4213D; background: #FFFDF4; box-shadow: 0 0 0 4px #0E121A; }
 .j-poz-kartka:focus-within { outline: 3px solid #D4213D; outline-offset: 6px; }
 /* odstęp pod czerwonym paskiem trzyma kartka, nie pole, więc przewijany tekst nie wchodzi pod pasek */
@@ -1359,25 +1366,28 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-zdania button { min-height: 44px; font-size: 17px; font-weight: 600; color: #98162C; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: #C2BDAC; }
 .jarvo-app .j-poz-zdania button:hover { text-decoration-color: currentColor; }
 /* tablica w biurze: ramę, kreski i rysunki maluje scena, a słowa to prawdziwy tekst krojem markera; 14 pikseli rysunku na firet */
-.j-tab { --tab-c4: #D4213D; --tab-n4: #3F5FB8; --tab-l1: #4A6E12; position: absolute; z-index: 2; font: 500 calc(var(--px) * 14)/calc(var(--px) * 15) "Jarvo Marker", var(--j-font-mono); color: #0E121A; -webkit-font-smoothing: none; }
+.j-tab { --tab-c4: #D4213D; --tab-n4: #3F5FB8; --tab-l1: #4A6E12; position: absolute; z-index: 2; overflow: hidden; font-family: "Jarvo Marker", var(--j-font-mono); font-weight: 500; color: #0E121A; }
 .j-tab ul { list-style: none; margin: 0; padding: 0; }
 .j-tab > ul > li { position: absolute; animation: j-tab-pisz .55s steps(14) .12s both; }
-.j-tab-imie b { display: block; overflow: hidden; text-align: center; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .j-tab :is(small, b) { font: inherit; }
-.j-tab small { display: block; padding-left: calc(var(--px) * 20); white-space: nowrap; color: var(--kolor); }
-.j-tab div > b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: var(--wiersze, 2); overflow: hidden; overflow-wrap: anywhere; }
-.jarvo-app .j-tab button { position: relative; display: flex; align-items: center; gap: 6px; max-width: 100%; padding: 0; font: inherit; color: inherit; text-align: left; }
+.j-tab-imie b { display: block; text-align: center; white-space: nowrap; }
+.j-tab small { display: block; padding-left: calc(var(--px) * 19); white-space: nowrap; color: var(--kolor); }
+.j-tab b > span:not(.j-sr) { display: block; white-space: pre; }
+.jarvo-app .j-tab button { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 100%; padding: 0 0 0 var(--dx, 0px); font: inherit; color: inherit; text-align: left; }
 .jarvo-app .j-tab button::after { content: ""; position: absolute; inset: -5px -8px; }
-.j-tab button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* na szerokim ekranie krzyżyk pokazuje się po najechaniu, żeby nie zabierał miejsca słowom; dotyk widzi go zawsze */
 .j-tab button .j-i { flex: none; color: #747D90; stroke-width: 3; }
+@media (hover: hover) { .j-tab .is-maly button .j-i { position: absolute; right: 0; opacity: 0; background: #FFFDF4; } .j-tab .is-maly button:is(:hover, :focus-visible) .j-i { opacity: 1; } }
 .jarvo-app .j-tab button:hover b { text-decoration: line-through; text-decoration-color: #D4213D; text-decoration-thickness: calc(var(--px) * 1.5); }
 .jarvo-app .j-tab button:hover .j-i { color: #D4213D; }
-.jarvo-app .j-tab .j-tab-stos > button { padding: 0 8px; font: 800 15px/22px var(--j-font-ui); background: #0E121A; color: #B8FF3D; }
+.jarvo-app .j-tab .j-tab-stos > button { height: auto; padding: 0 8px; font: 800 15px/22px var(--j-font-ui); background: #0E121A; color: #B8FF3D; }
 .j-tab .j-tab-stos { z-index: 2; }
-.j-tab > ul > .j-tab-lista { inset: calc(var(--px) * 26) calc(var(--px) * 4) calc(var(--px) * 4); padding: 8px 10px; background: #FFFDF4; box-shadow: 0 0 0 3px #0E121A; overflow: hidden auto; }
+.j-tab > ul > .j-tab-lista { inset: 34px 4px 4px; padding: 8px 10px; background: #FFFDF4; box-shadow: 0 0 0 3px #0E121A; overflow: hidden auto; }
 .j-tab-lista ul { display: flex; flex-wrap: wrap; gap: 12px 22px; }
 .j-tab-lista li { max-width: 100%; }
-.j-tab-obrys { position: absolute; left: 50%; bottom: calc(var(--px) * 1); margin: 0; padding: 0 calc(var(--px) * 5); transform: translateX(-50%); background: #FFFDF4; color: #D4213D; white-space: nowrap; animation: j-tab-pisz .5s steps(12) .75s both; }
+.j-tab-lista b > span:not(.j-sr) { white-space: normal; overflow-wrap: anywhere; }
+.j-tab-lista small { padding: 0; }
+.j-tab-obrys { position: absolute; left: 50%; bottom: 0; margin: 0; padding: 0 calc(var(--px) * 5); transform: translateX(-50%); background: #FFFDF4; color: #D4213D; white-space: nowrap; animation: j-tab-pisz .5s steps(12) .75s both; }
 @keyframes j-tab-pisz { from { clip-path: inset(-6px 100% -6px -8px); } to { clip-path: inset(-6px -80px -6px -8px); } }
 /* wejście do biura: pytanie i zapiski pokazują się pod koniec ruchu, ale pole działa od razu; klawisz albo dotknięcie przeskakuje */
 .j-poz[data-wchodzi] .j-poz-tresc { animation-delay: 1.55s !important; }

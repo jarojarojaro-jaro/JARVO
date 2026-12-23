@@ -71,9 +71,44 @@ test("zmiana języka w połowie spotkania: gotowe odpowiedzi i błędy mówią w
   assert.strictEqual(M.celPoznania("More customers"), "Więcej klientów");
 });
 
+// scena 16-bit bez przeglądarki: pakiet „budynek” w jednym zakresie, jak w zbudowanym pliku
+const BUDYNEK = ["37-budynek.js", "37-budynek-pokaz.js", "37-budynek-postac.js", "37-budynek-rekwizyty.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
+const budynek = (co) => vm.runInContext(`(() => { ${BUDYNEK}\n;return { ${co} }; })()`, vm.createContext({ Zasoby: { daj() {} } }));
+
+test("scena: jeden piksel atlasu to jeden piksel sceny, a rekwizyty z kodu są w atlasie", () => {
+  // atlasy czyta jedno drawImage bez rozmiaru, a na ekran idzie tylko putImageData
+  assert.deepStrictEqual(BUDYNEK.match(/drawImage\([^)]*\)/g), ["drawImage(im, 0, 0)"]);
+  assert.ok(!/imageSmoothing|\.scale\(|createImageBitmap/.test(BUDYNEK));
+  const { rekw, postac } = budynek("rekw: BUD_REKWIZYTY, postac: BUD_POSTAC");
+  for (const [, n] of BUDYNEK.matchAll(/\b(?:stoi|rekw)\("([a-z-]+)"\s*(\+)?/g)) assert.ok(Object.keys(rekw.pola).some((k) => k === n || k.startsWith(`${n}-`)), `brak rekwizytu ${n}`);
+  for (const k of ["glowa", "oczy", "luz", "wskazuje", "trzyma", "macha", "macha2", "radosc", "biodro"]) assert.ok(postac.klatki.includes(k), k);
+});
+
+test("tablica w biurze: każdy napis, ikona i krzyżyk mieści się w polu i nie wchodzi na inny", () => {
+  const { plan, ikony, lamanie } = budynek("plan: budPlan, ikony: BUD_IKONY, lamanie: budLamanie");
+  const e = (rodzaj, opis, tekst, stala = true) => ({ klucz: `${rodzaj}:${tekst}`, rodzaj, opis, tekst, stala });
+  const zestawy = [["zajęcie", "firma", "cel", "Buduję własną flotę agentów i uczę innych, jak to robić"], ["what I do", "business", "goal", "I'm building my own fleet of agents and teaching others how to do it"],
+    ["zajęcie", "firma", "cel", "Konstantynopolitańczykowianeczka"], ["zajęcie", "firma", "cel", "Szef"]].map(([a, b, c, t]) => [e("zajecie", a, t), e("firma", b, t), e("cel", c, t)]);
+  const dodatki = ["enigmalabz.com", "bardzo-dlugi-adres-sklepu-internetowego.example.com", "Kraków", "Excel", "@kometa.pizza"].map((t) => e("link", "", t, false));
+  // powierzchnia tablicy i piksel rysunku: 1568×745 @2×, 1366×768, 1366×640, 1024×768, telefony 390 i 360
+  for (const [w, h, waski, px] of [[268, 201, false, 2], [201, 212, false, 2], [201, 148, false, 2], [130, 212, false, 2], [128, 86, true, 5 / 3], [191, 93, true, 1], [287, 111, true, 2 / 3]]) for (const dotyk of [false, true]) for (const stale of zestawy)
+    for (const lista of [[], stale.slice(0, 1), stale.slice(0, 2), stale, [...stale.slice(0, 1), ...dodatki], [...stale, ...dodatki.slice(0, 2)], [...stale, ...dodatki]]) {
+      const p = plan("Aleksandra", lista, w, h, waski, { px, dotyk }), im = p.imie, gdzie = `${w}×${h} px ${px} „${stale[0].tekst.slice(0, 12)}” ${lista.length}`;
+      const ramki = [[im.x + im.w / 2 - im.rx, im.y + im.h / 2 - im.ry, im.x + im.w / 2 + im.rx, im.y + im.h / 2 + im.ry], ...p.wezly.map((n) => [n.x, n.y, n.x + n.w, n.y + n.h]), ...(p.reszta && !waski ? [[p.resztaXY[0], p.resztaXY[1], p.resztaXY[0] + 24, p.resztaXY[1] + 12]] : [])];
+      assert.strictEqual(p.wezly.length + p.reszta, lista.length);
+      for (const [a, b, c, d] of ramki) assert.ok(a >= 0 && b >= 0 && c <= w - 2 && d <= h, `${gdzie}: ${[a, b, c, d]} poza tablicą`);
+      ramki.forEach((r, i) => ramki.slice(0, i).forEach((q) => assert.ok(r[0] >= q[2] || q[0] >= r[2] || r[1] >= q[3] || q[1] >= r[3], `${gdzie}: ${r.map(Math.round)} na ${q.map(Math.round)}`)));
+      for (const n of p.wezly) assert.ok(n.linie.length && n.linie.every((l) => l.replace("…", "").length > 1 || n.tekst.length < 3 || n.linie.length > 1), `${gdzie}: ${n.linie}`);
+    }
+  // nigdy samo krótkie słowo, gdy jest więcej: pokazuje tyle, ile się mieści
+  assert.match(lamanie("I program computers", 60, 1, 10.5)[0], /^I \w{3,}.*…$/);
+  assert.deepStrictEqual([...lamanie("Szef kuchni", 200, 2, 10.5)], ["Szef kuchni"]);
+  assert.ok(lamanie("I Konstantynopolitańczykowianeczka", 70, 2, 10.5)[0].length > 5);
+  for (const [tekst, temat] of [["Piekę pizzę w Krakowie", "jedzenie"], ["Uczę się do matury", "nauka"], ["Robię zdjęcia ślubne", "aparat"], ["Księgowość dla firm", "pieniadze"], ["I run a bakery", "jedzenie"], ["cokolwiek", "kropka"]]) { assert.strictEqual(Poznanie.temat(tekst), temat, tekst); assert.ok(ikony[temat], temat); }
+});
+
 test("pokoje pokazu: wynik stoi, praca się rusza, nazwa firmy zawsze się mieści", () => {
-  const { sala, zmiesc } = vm.runInContext(`(() => { ${fs.readFileSync(path.join(SRC, "37-budynek.js"), "utf8")}\n${fs.readFileSync(path.join(SRC, "37-budynek-pokaz.js"), "utf8")}
-    ;return { sala: budSala, zmiesc: budZmiesc }; })()`, vm.createContext({ Zasoby: { daj() {} } }));
+  const { sala, zmiesc } = budynek("sala: budSala, zmiesc: budZmiesc");
   const obraz = (nr, p, t, nazwa = "Kometa") => [...sala(nr, p, t, true, { nazwa }).d].join();
   for (let nr = 0; nr < 4; nr++) {
     assert.ok(obraz(nr, 1, 100) === obraz(nr, 1, 987654), `pokój ${nr}: gotowy wynik mruga`);       // rysowany raz i trzymany w pamięci

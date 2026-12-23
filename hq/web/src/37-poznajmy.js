@@ -58,7 +58,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.cel_o": "Wybierz jedno, od tego zaczniemy. O reszcie opowiesz za chwilę.", "poz.cel_inny": "Coś innego", "poz.cel_inny_przyklad": "Coś innego? Napisz",
   "poz.cel.klienci": "Więcej klientów", "poz.cel.czas": "Mniej papierów i wiadomości", "poz.cel.rolki": "Rolki i filmy", "poz.cel.strona": "Nowa strona", "poz.cel.reklamy": "Reklamy w sieci",
   "poz.cel.nauka": "Nauczyć się czegoś", "poz.cel.projekt": "Skończyć projekt", "poz.cel.wolne": "Mieć więcej czasu", "poz.cel.pokazac": "Pokazać światu, co robię", "poz.cel.porzadek": "Porządek w sprawach",
-  "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "najważniejsze", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie zapiski: {n}", "poz.mniej_kartek": "Zwiń zapiski",
+  "poz.notka.zajecie": "zajęcie", "poz.notka.firma": "firma", "poz.notka.cel": "cel", "poz.pomin_historie": "Na razie pomiń", "poz.dymek_cel": "Od tego zaczniemy.", "poz.dymek_zajecie": "Dobrze wiedzieć.", "poz.dymek_firma": "Dobrze brzmi.", "poz.dymek_bez_firmy": "Jasne. Działamy dla Ciebie.", "poz.wiecej_kartek": "Pokaż wszystkie zapiski: {n}", "poz.mniej_kartek": "Zwiń zapiski",
   "poz.h_historia": "Opowiesz mi *więcej?*",
   "poz.h_pokaz_strona": "Twoja *strona*", "poz.h_pokaz_film": "Złożymy Ci *film*", "poz.h_pokaz_research": "Sprawdzimy *źródła*", "poz.h_pokaz_komputer": "Kliknę *za Ciebie*",
   "poz.pokaz": "Co umiemy", "poz.pokaz_strona": "Strona", "poz.pokaz_film": "Film", "poz.pokaz_research": "Źródła", "poz.pokaz_komputer": "Komputer",
@@ -148,7 +148,7 @@ Object.assign(SLOWNIK.en, {
   "poz.cel_o": "Pick one and we'll start there. You can tell me the rest in a moment.", "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "Something else? Type it",
   "poz.cel.klienci": "More customers", "poz.cel.czas": "Less paperwork and messages", "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads",
   "poz.cel.nauka": "Learning something", "poz.cel.projekt": "Finishing a project", "poz.cel.wolne": "Having more time", "poz.cel.pokazac": "Showing my work to the world", "poz.cel.porzadek": "Getting organised",
-  "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "matters most", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all notes: {n}", "poz.mniej_kartek": "Collapse the notes",
+  "poz.notka.zajecie": "what I do", "poz.notka.firma": "business", "poz.notka.cel": "goal", "poz.pomin_historie": "Skip for now", "poz.dymek_cel": "That's where we'll start.", "poz.dymek_zajecie": "Good to know.", "poz.dymek_firma": "Sounds good.", "poz.dymek_bez_firmy": "Sure. We work for you.", "poz.wiecej_kartek": "Show all notes: {n}", "poz.mniej_kartek": "Collapse the notes",
   "poz.h_pokaz_strona": "Your own *website*", "poz.h_pokaz_film": "We'll make your *video*", "poz.h_pokaz_research": "We'll check the *sources*", "poz.h_pokaz_komputer": "I'll click *for you*",
   "poz.pokaz": "What we can do", "poz.pokaz_strona": "Website", "poz.pokaz_film": "Video", "poz.pokaz_research": "Sources", "poz.pokaz_komputer": "Computer",
   "poz.h_historia": "Want to tell me *more?*", "poz.h_mozg": "I need a *brain.*", "poz.h_mam_mozg": "I have a *brain!*", "poz.h_final": "We're *open.*",
@@ -921,7 +921,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     .map(([rodzaj, v]) => ({ rodzaj, wartosc: v.trim(), klucz: `o:${rodzaj}`, stala: true }));
   const znaki = [...odpowiedzi, ...linkiFirmy, ...(krok === "firma" ? [] : wpisy), ...zOpowiesci];
   const naTablicy = POZNANIE_KROKI.indexOf(krok) > 1 && krok !== "mozg" && krok !== "pokaz" ? { imie: czyste, obrys: obrys ? T("poz.obrys") : "",
-    lista: znaki.map((z) => ({ klucz: z.klucz, rodzaj: z.rodzaj, stala: !!z.stala, tekst: z.wartosc, opis: T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`), zdejmij: T("poz.zdejmij", { co: z.wartosc }),
+    lista: znaki.map((z) => ({ klucz: z.klucz, rodzaj: z.rodzaj, stala: !!z.stala, pelny: z.wartosc, tekst: z.link && z.rodzaj === "strona" ? z.wartosc.split("/")[0] : z.wartosc, opis: T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`), zdejmij: T("poz.zdejmij", { co: z.wartosc }),
       temat: z.rodzaj === "firma" ? "sklep" : z.stala ? Poznanie.temat(z.wartosc) : z.rodzaj === "miejsce" || z.rodzaj === "narzedzie" ? z.rodzaj : z.link ? "link" : "kropka" })),
     napisy: { sciana: T("poz.sciana"), wiecej: T("poz.wiecej_kartek", { n: znaki.length }), mniej: T("poz.mniej_kartek") }, zdejmij: (k) => zmien({ zdjete: [...zdjete, k] }) } : null;
   const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
