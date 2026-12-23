@@ -8,11 +8,11 @@
 // Bez ruchu (prefers-reduced-motion) stoją gotowe kadry: rysujemy tylko po zmianie stanu.
 
 const budKolor = (h) => (255 << 24 | parseInt(h.slice(4, 6), 16) << 16 | parseInt(h.slice(2, 4), 16) << 8 | parseInt(h.slice(0, 2), 16)) >>> 0;
-const BUD_K = Object.fromEntries(Object.entries({ m0: "0A0D14", m1: "11151F", m2: "1A2130", m3: "242D3F", m4: "343D50", m5: "525C72", m6: "747D90",
+const BUD_K = Object.fromEntries(Object.entries({ m0: "0A0D14", m1: "0E121A", m2: "171D29", m3: "232B3B", m4: "343D50", m5: "525C72", m6: "747D90",
   m7: "A7AEBE", w0: "FFFDF4", w1: "F2F1E8", w2: "DEDBCD", w3: "C2BDAC", w4: "9A9484", c0: "24090F", c1: "3D0D19", c2: "6A1024", c3: "98162C",
-  c4: "D4213D", c5: "EE4457", c6: "FF7E6B", c7: "FFB58F", c8: "FFD9AE", l0: "2E4A12", l1: "5C8518", l2: "8FCB26", l3: "B8FF3D", l4: "E2FF9E",
-  d0: "2E1C16", d1: "4A2E20", d2: "74492E", d3: "A06C42", d4: "C99562", d5: "E8C08C", n0: "121A30", n1: "1E2750", n2: "2F3C64", n3: "435590",
-  n4: "5B7BD0", n5: "9BBBF2", t1: "1F5C58", t2: "3FA095", t3: "8AD8CB", v1: "4B3A78", v2: "8A72C4", v3: "C3B0EC", y1: "8C5A1E", y2: "E8A33D", y3: "FFD978", s0: "17111F" })
+  c4: "D4213D", c5: "EE4457", c6: "FF7E6B", c7: "FFB58F", c8: "FFD9AE", l0: "2C3F10", l1: "5C8518", l2: "8FCB26", l3: "B8FF3D", l4: "E2FF9E",
+  d0: "2E1B18", d1: "4A2C22", d2: "6E4430", d3: "93603F", d4: "B98A5E", d5: "D9B07E", n0: "10162E", n1: "1C2547", n2: "2F3C64", n3: "3B4A78",
+  n4: "5B7BD0", n5: "8DBBE8", n6: "C9E4F6", t1: "1F5C58", t2: "3FA095", t3: "8AD8CB", v1: "4B3A78", v2: "8A72C4", v3: "C3B0EC", y1: "8C5A1E", y2: "E8A33D", y3: "FFD978", s0: "17111F" })
   .map(([k, v]) => [k, budKolor(v)]));
 const budK = (c) => (typeof c === "number" ? c : BUD_K[c] || budKolor(c));
 const BUD_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
@@ -175,12 +175,12 @@ function budPlansza(w, h, d) {
   };
   B.napis = (n, x, y, c, s = 1) => { for (const [a, b, d2] of n.rz) B.rect(x + a * s, y + b * s, d2 * s, s, c); };
   // kawałek atlasu 1:1 (przezroczysty albo pełny piksel): `lustro` odbija, `kol` = Map zamian kolorów, `moc` = przyciemnienie
-  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem
-  B.klocek = (A, sx, sy, sw, sh, x, y, { lustro = false, kol = null, moc = null, cien = null } = {}) => {
+  // rysunku, `cien` zamiast rysować przyciemnia to, co pod spodem, `gest` < 1 = tylko część pikseli w kratkę (przenikanie)
+  B.klocek = (A, sx, sy, sw, sh, x, y, { lustro = false, kol = null, moc = null, cien = null, gest = 1 } = {}) => {
     if (!A) return;
     for (let j = Math.max(0, -y), e = Math.min(sh, h - y); j < e; j++) for (let i = Math.max(0, -x), k = Math.min(sw, w - x); i < k; i++) {
       let c = A.d[(sy + j) * A.w + sx + (lustro ? sw - 1 - i : i)];
-      if (!(c >>> 24)) continue;
+      if (!(c >>> 24) || (gest < 1 && gest <= BUD_BAYER[((y + j) & 3) * 4 + ((x + i) & 3)])) continue;
       if (cien) { B.d[(y + j) * w + x + i] = budRazy(B.d[(y + j) * w + x + i], cien); continue; }
       if (kol && kol.has(c)) c = kol.get(c);
       B.d[(y + j) * w + x + i] = moc ? budRazy(c, moc) : c;
@@ -188,6 +188,7 @@ function budPlansza(w, h, d) {
   };
   // rekwizyt z atlasu: x to lewy brzeg, y to podłoga pod nim
   B.rekw = (nazwa, x, y, o) => { const r = BUD_REKWIZYTY.pola[nazwa]; if (r) B.klocek(BUD_ATLAS.rekw, r[0], r[1], r[2], r[3], x, y - r[3], o); };
+  B.wklej = (S, x, y, o) => B.klocek(S, 0, 0, S.w, S.h, x, y, o);
   // cień: kolory pod prostokątem × mnożnik; f(i, j) wybiera piksele
   B.cien = (x, y, ww, hh, moc = BUD_CIEN, f = null) => {
     for (let j = Math.max(0, y); j < Math.min(h, y + hh); j++) for (let i = Math.max(0, x); i < Math.min(w, x + ww); i++)
@@ -231,20 +232,14 @@ function budPodloga(B, [lo, c, hi, kraw], [s2, s, s1, s0]) {
   for (let x = 9; x < B.w; x += 26) budSruba(B, x, y + 3, s0, s1, s2);
 }
 
-function budStrop(B, c, hi, lo) {
-  const y = B.h - BUD_PODLOGA;
-  B.rect(0, y, B.w, 24, c); B.rect(0, y, B.w, 2, hi); B.rect(0, y + 17, B.w, 7, lo); B.rect(0, y + 23, B.w, 1, "m0");
-}
-
-function budMiasto(B, base, od, kol, okna, gest, ziarno, [hMin, hMax], [wMin, wMax], os) {
+// dalekie miasto: sylwety z jaśniejszą krawędzią od lewej i oknami; [ciemny, dom, światło krawędzi]
+function budMiasto(B, base, od, [ciem, dom, kraw], okna, gest, ziarno, [hMin, hMax], [wMin, wMax]) {
   const q = budLos(ziarno);
   for (let x = od; x < B.w;) {
-    const w = wMin + Math.floor(q() * (wMax - wMin)), k = q();
-    let h = hMin + Math.floor(q() * (hMax - hMin));
-    if (Math.abs(x + w / 2 - os) < 60) h = Math.round(h * 0.5);
-    B.rect(x, base - h, w, h, kol);
-    if (k < 0.25) B.rect(x + (w >> 1), base - h - 7, 1, 7, kol); else if (k < 0.45) B.rect(x + 3, base - h - 3, Math.max(2, w - 6), 3, kol);
-    for (let y = base - h + 4; y < base - 2; y += 5) for (let i = x + 2; i < x + w - 2; i += 4) if (q() < gest) B.rect(i, y, 2, 2, okna[Math.floor(q() * okna.length)]);
+    const w = wMin + Math.floor(q() * (wMax - wMin)), h = hMin + Math.floor(q() * (hMax - hMin)), k = q(), y = base - h;
+    B.rect(x, y, w, h, dom); B.rect(x, y, 1, h, kraw); B.rect(x, y, w, 1, kraw); B.rect(x + w - 2, y, 2, h, ciem);
+    if (k < 0.3) { B.rect(x + (w >> 1), y - 11, 1, 11, dom); B.dot(x + (w >> 1), y - 12, okna[0]); } else if (k < 0.6) { B.rect(x + 3, y - 4, Math.max(3, w - 8), 4, dom); B.rect(x + 3, y - 4, Math.max(3, w - 8), 1, kraw); }
+    for (let j = y + 5; j < base - 3; j += 6) for (let i = x + 3; i < x + w - 4; i += 5) if (q() < gest) { const c = okna[Math.floor(q() * okna.length)]; B.rect(i, j, 2, 3, c); }
     x += w;
   }
 }
@@ -284,8 +279,8 @@ function budHol(W, H, cx0, szeroko) {
     // okno na miasto o zmierzchu, pod nim rzeczy po przeprowadzce
     const S = budPlansza(66, 98);
     S.vgrad(0, 98, ["m1", "s0", "c0", "c1", "c2", "c3", "c4", "c6", "c7"]);
-    budMiasto(S, 98, -3, budKolor("3D0D19"), ["c4", "c6"], 0.18, 5, [26, 52], [9, 18], 999);
-    budMiasto(S, 98, -5, budKolor("19101C"), ["c8", "y3", "c6"], 0.26, 9, [10, 36], [11, 20], 999);
+    budMiasto(S, 98, -3, ["c0", "c1", "c2"], ["c4", "c6"], 0.18, 5, [26, 52], [9, 18]);
+    budMiasto(S, 98, -5, ["m0", "s0", "2C1A28"], ["c8", "y3", "c6"], 0.26, 9, [10, 36], [11, 20]);
     budOkno(B, cx0 + 132, gy - 188, S, ["m2", "m3", "m4", "m5", "m7"]);
     miasto = [cx0 + 132, gy - 188, B.d.slice()];
     budSkrzynka(B, cx0 + 124, f + 4, 46, 33); budSkrzynka(B, cx0 + 131, f - 29, 33, 23);
@@ -302,103 +297,162 @@ function budHol(W, H, cx0, szeroko) {
   return B;
 }
 function budPracownia(W, H, cx0, szeroko) {
-  const B = budPlansza(W, H), f = H - BUD_PODLOGA;
-  B.rect(0, 0, W, H, "w1");
-  for (let x = cx0 % 8; x < W; x += 8) B.rect(x, 0, 1, f, (x - cx0) % 40 ? "E9E7DC" : "DAD7CA");
-  for (let y = f % 8; y < f; y += 8) B.rect(0, y, W, 1, (f - y) % 40 ? "E9E7DC" : "DAD7CA");
-  B.rect(0, f - 3, W, 3, "w3");
-  if (szeroko) {
-    // szafka na rysunki, globus i kosz z rulonami
-    const x = cx0 + 44;
-    B.box(x, f - 46, 92, 46, "w3", "m3", "w0", "w4");
-    for (let j = 0; j < 3; j++) { B.box(x + 4, f - 42 + j * 14, 84, 13, "w2", "w4", "w0"); B.rect(x + 38, f - 37 + j * 14, 14, 2, "m4"); }
-    B.disc(x + 72, f - 64, 13, "m3"); B.disc(x + 72, f - 64, 11.6, "m6");
-    for (const [a, b, c, d] of [[64, 72, 7, 4], [67, 68, 6, 5], [74, 64, 7, 6], [71, 58, 5, 4]]) B.rect(x + a, f - b, c, d, "l2");
-    B.rect(x + 71, f - 51, 3, 3, "m3"); B.rect(x + 65, f - 49, 15, 3, "m3");
-    [["c4", 30], ["m5", 26], ["c3", 32]].forEach(([c, w], j) => { B.box(x + 8 + (j % 2) * 2, f - 73 + j * 9, w + 8, 9, "m2", "m0", "m4"); B.rect(x + w + 8, f - 71 + j * 9, 6, 5, c); B.rect(x + 13, f - 69 + j * 9, 14, 2, "w1"); });
-  }
+  const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB;
+  budTynk(B, 0, 0, W, f, "w1", "w0", "E6E2D6", 21, 60);
+  for (const y of [f - 178, f - 292]) { B.rect(0, y - 1, W, 1, "w0"); B.rect(0, y, W, 3, "w2"); B.rect(0, y + 3, W, 1, "w3"); B.cien(0, y + 4, W, 1, [236, 234, 230]); }
+  // boazeria z kremowych desek
+  B.rect(0, f - 50, W, 50, "w2");
+  for (let x = cx0 % 13 - 13; x < W; x += 13) { B.rect(x, f - 45, 1, 37, "w4"); B.rect(x + 1, f - 45, 1, 37, "w0"); B.rect(x + 11, f - 45, 2, 37, "D0CBBC"); for (let k = 0; k < 3; k++) B.rect(x + 3 + (k * 5 + x) % 7, f - 40 + k * 11, 1, 5, "w3"); }
+  budPlyta(B, -2, f - 52, W + 4, 7, ["w4", "w3", "w2", "w0", "w0"], "w4"); budPlyta(B, -2, f - 9, W + 4, 10, ["w4", "w3", "w2", "w1", "w0"], "w4");
+  budPodloga(B, ["d2", "d3", "d4", "d5"], ["w4", "w3", "w0", "w1"]);
   if (szeroko) {                               // na telefonie całą ścianę biorą kartki
-    [[0, 40, "w0"], [8, 50, "w2"], [16, 36, "w0"], [23, 45, "c4"]].forEach(([a, h, c]) => { B.box(cx0 + 8 + a, f - h, 9, h, c, "m3"); B.rect(cx0 + 11 + a, f - h + 2, 3, 2, "m3"); });
-    B.box(cx0 + 5, f - 25, 38, 25, "m4", "m1", "m6", "m2");
-    for (let q = cx0 + 9; q < cx0 + 41; q += 6) B.rect(q, f - 21, 2, 17, "m3");
+    const stoi = (n, x, y = f + 4) => { const r = BUD_REKWIZYTY.pola[n]; if (!r) return; B.klocek(BUD_ATLAS.rekw, r[0], r[1], r[2], r[3] - 6, x + 5, y - r[3] + 3, { cien: [208, 206, 208] }); B.cienPod(x + (r[2] >> 1) + 3, y, (r[2] >> 1) + 4, 3); B.rekw(n, x, y); };
+    stoi("roslina", cx0 - 142); stoi("rolki", cx0 + 4); stoi("regal", cx0 + 140);
+    stoi("biurko", cx0 + 36);
+    for (const [n, x] of [["lampka", 42], ["globus", 100], ["puszki", 66]]) B.rekw(n, cx0 + x, f - 30);
+    B.swiec(cx0 + 34, f - 58, 44, 30, "y1", (i, j) => 0.4 - Math.hypot((i - cx0 - 56) / 22, (j - f + 32) / 22) * 0.4);
+    stoi("krzeslo", cx0 + 74, f + 10);
+    B.rekw("skrzynia", cx0 + 150, f - 97);
   }
-  budStrop(B, "w3", "w0", "w4");
   return B;
 }
 
+// piętro pokojów z pokazu i ulica: tło bez ruchomych rzeczy
+const budSlonceGora = (gy) => gy - 64;            // środek słońca po wschodzie
 function budUlica(W, H, cx0, szeroko, swit) {
-  const B = budPlansza(W, H), f = H - BUD_PODLOGA, hz = Math.min(f, 230);
-  B.rect(0, 0, W, H, "m0");
-  B.vgrad(f - hz, hz, swit ? ["m1", "17111F", "c0", "c1", "c2", "c3", "c4", "c6"] : ["m0", "m0", "m1", "m1", "121A30", "16203E", "1E2750"]);
-  if (swit) B.rect(0, 0, W, Math.max(0, f - hz), "m1");
+  const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB, hz = Math.min(f, 320), s = swit ? "-swit" : "-noc";
+  const niebo = swit ? ["m1", "s0", "c0", "c1", "c2", "c3", "c4", "c5", "c6", "c7"] : ["070B18", "070B18", "0D1330", "15193C", "1B1C46", "3D1734", "5A1430"];
+  B.rect(0, 0, W, H, budK(niebo[0])); B.vgrad(f - hz, hz, niebo);
   const q = budLos(41);
   for (let i = 0; i < W * H / 900; i++) {
-    const x = Math.floor(q() * W), y = Math.floor(q() * (f - 70)), duza = i % 17 === 0;
-    if (swit && y > f - 200) continue;
+    const x = Math.floor(q() * W), y = Math.floor(q() * (f - 110)), duza = i % 19 === 0;
+    if (swit && y > f - 250) continue;
     if (szeroko && x < W * 0.48) { if (i % 3 === 0) B.dot(x, y, "m4"); continue; }      // pod napisami prawie bez gwiazd
-    if (duza) { B.rect(x - 1, y, 3, 1, "m6"); B.rect(x, y - 1, 1, 3, "m6"); }
-    B.dot(x, y, duza ? "w0" : ["m5", "m6", "m7", "m5"][i % 4]);
+    if (duza) { B.rect(x - 1, y, 3, 1, "n4"); B.rect(x, y - 1, 1, 3, "n4"); }
+    B.dot(x, y, duza ? "w0" : ["m5", "n5", "m7", "m5"][i % 4]);
   }
-  if (swit) { B.slonce = (S, y) => {
-    const r = 80, x0 = cx0 - (szeroko ? 52 : 40);
+  if (!swit) {                                 // księżyc z kraterami
+    const x = szeroko ? cx0 - 20 : 30, y = Math.max(30, f - 262);
+    B.blask(x, y, 34, 0.5, "n2"); B.disc(x, y, 12, "w3"); B.disc(x - 1, y - 1, 10.6, "w1"); B.disc(x - 3, y - 3, 6, "w0"); for (const [a, b, r] of [[-4, 3, 2.2], [4, -3, 1.6], [3, 6, 1.4], [-6, -4, 1.2]]) B.disc(x + a, y + b, r, "w3");
+  } else B.slonce = (S, y) => {
+    const r = 100, x0 = cx0 - (szeroko ? 67 : 50), pas = ["c6", "c6", "c7", "c8", "y3", "y3"].map(budK);
     for (let j = Math.max(0, y - r); j < Math.min(f, y + r); j++) for (let i = Math.max(0, x0 - r); i < Math.min(W, x0 + r + 1); i++) {
-      const d = Math.hypot(i - x0, j - y);
-      if (d > r) continue;
-      const t = (j - y + r) / (2 * r) * 3.4, k = t | 0;
-      S.d[j * W + i] = [BUD_K.c5, BUD_K.c6, BUD_K.c7, BUD_K.c8, BUD_K.c8][Math.min(4, k + (t - k > BUD_BAYER[(j & 3) * 4 + (i & 3)] ? 1 : 0))];
+      if (Math.hypot(i - x0, j - y) > r) continue;
+      const t = (j - y + r) / (2 * r) * 4.4, k = t | 0;
+      S.d[j * W + i] = pas[Math.min(5, k + (t - k > (BUD_BAYER[(j & 3) * 4 + (i & 3)] - 0.5) * 0.6 + 0.5 ? 1 : 0))];
     }
-  }; }
-  // miasto osobno: słońce wschodzi za nim
-  const M = budPlansza(W, H);
-  budMiasto(M, f, -6, budKolor(swit ? "6A1024" : "131A2C"), swit ? ["c4", "c3"] : ["m4", "1E2750"], 0.16, 3, [28, 62], [10, 26], cx0 - 20);
-  budMiasto(M, f, -4, budKolor(swit ? "19101C" : "0C101A"), swit ? ["c6", "c8", "c3"] : ["m3", "m4", "4A3A2C"], 0.2, 11, [12, 40], [14, 30], cx0 - 20);
-  M.rect(0, f, W, 16, "m4"); M.rect(0, f, W, 1, swit ? "c6" : "m6"); M.rect(0, f + 1, W, 1, "m5"); M.rect(0, f + 7, W, 9, "m2"); M.rect(0, f + 6, W, 1, "m1");
-  for (let x = cx0 % 26; x < W; x += 26) M.rect(x, f + 2, 1, 4, "m2");
+  };
+  for (const [x, y] of szeroko ? [[cx0 - 128, f - 214], [cx0 + 128, f - 296], [cx0 + 20, f - 322]] : [[8, f - 210], [150, f - 330]]) B.rekw("chmura" + s, x, y);
+  // miasto osobno, bo słońce wschodzi za nim: dwa plany sylwet, kamienice, chodnik, latarnie i drzewo
+  const M = budPlansza(W, H), od = szeroko ? cx0 - 150 : -10;
+  budMiasto(M, f, -6, swit ? ["581020", "c2", "c3"] : ["0D1024", "151A38", "20264C"], swit ? ["c5", "c6"] : ["n3", "y2", "n3"], 0.13, 3, [36, 78], [16, 34]);
+  budMiasto(M, f, -4, swit ? ["s0", "2E1424", "581020"] : ["m0", "0C1020", "171C34"], swit ? ["c6", "c8", "c7"] : ["n2", "y2", "n3"], 0.12, 11, [18, 50], [18, 38]);
+  let x = od;
+  for (const n of szeroko ? [2, 1, 0, 1, 2, 0] : [1, 0, 2, 1]) { const r = BUD_REKWIZYTY.pola[`dom-${n}${s}`]; if (!r) break; M.rekw(`dom-${n}${s}`, x, f + 1); x += r[2] - 3; }
+  budChodnik(M, swit); if (swit) M.dith(0, f, W, 5, "c6", (i, j) => 0.5 - (j - f) / 12);
+  for (const [n, a] of szeroko ? [["drzewo", cx0 - 162], ["latarnia", cx0 - 22], ["drzewo", cx0 + 166]] : [["drzewo", -24], ["latarnia", cx0 - 16]]) { M.cienPod(a + 34, f + 6, 16, 2); M.rekw(n + s, a, f + 6); }
+  if (szeroko) M.rekw("hydrant", cx0 - 116, f + 7);
   B.miasto = M;
+  // gotowy kadr do kopiowania co klatkę: noc z latarnią, a o świcie słońce już w swoim miejscu
+  const C = B.calosc = budPlansza(W, H, B.d.slice());
+  if (swit) B.slonce(C, budSlonceGora(gy));
+  C.wklej(M, 0, 0);
+  if (!swit) for (const b of [4, 23]) C.blask((szeroko ? cx0 - 22 : cx0 - 16) + b, f - 89, 24, 0.8, "y1");
   return B;
 }
-
-// ---------------------------------------------------------------- wieża zespołu: pokoje 32 × 26, w każdym agent przy biurku
-const BUD_POKOJ = { w: 34, h: 28 };
-const BUD_SCIANY = [["c2", "581020"], ["m4", "m3"], ["w2", "w3"], ["l1", "4A6C12"], ["3B4A78", "2F3C64"], ["c3", "c2"]];
-const BUD_OBRAZKI = [                          // plakat na ścianie pokoju: czym się tu pracuje
-  "...../..#../.###./#####/.....", "#..../##.../###../##.../#....", "####./#..#./####./#..../#....", ".###./#...#/#...#/.###./....#",
-  "....#/..#.#/#.#.#/#.#.#/.....", ".#.#./#####/#####/.###./..#..", ".#.../#..../.#.#./....#/...#.", "#####/#.#.#/#####/#.#.#/#####"];
-
-// głowa agenta 13 × 10 z anteną: ta sama w wieży i w pokojach pokazu; śpi albo mruga = kreska zamiast oczu
-function budGlowaMala(B, gx, gy, kurtka, skor, patrzy, jasno = true) {
-  B.rect(gx, gy + 1, 13, 8, "m0"); B.rect(gx + 1, gy, 11, 10, "m0"); B.rect(gx + 1, gy + 1, 11, 8, skor); B.rect(gx + 2, gy + 2, 9, 6, "m0");
-  B.rect(gx - 1, gy + 3, 2, 4, jasno ? kurtka : "m4"); B.rect(gx + 12, gy + 3, 2, 4, jasno ? kurtka : "m4");
-  B.rect(gx + 9, gy - 2, 1, 2, "m5"); B.rect(gx + 9, gy - 3, 2, 2, jasno ? "l3" : "m4");
-  if (patrzy) { B.rect(gx + 4, gy + 3, 1, 3, "l3"); B.dot(gx + 7, gy + 3, "l3"); B.dot(gx + 8, gy + 4, "l3"); B.dot(gx + 7, gy + 5, "l3"); }
-  else B.rect(gx + 4, gy + 5, 5, 1, jasno ? "l3" : "m4");
+// chodnik z płyt w skrócie, krawężnik i mokry połysk; pod nim czoło jezdni
+function budChodnik(M, swit) {
+  const gy = M.h - BUD_PODLOGA, W = M.w, Z = swit ? ["4A2A40", "7E5060", "9C6870", "DCA08C"] : ["10142A", "1A2040", "232B50", "35406C"], q = budLos(8);
+  let y = gy - BUD_GLAB;
+  for (const [n, h] of [[0, 3], [1, 4], [2, 5], [3, 6]]) {
+    M.rect(0, y, W, h, Z[n % 2 ? 1 : 2]); M.rect(0, y, W, 1, Z[n % 2 ? 2 : 3]); M.rect(0, y + h - 1, W, 1, Z[0]);
+    for (let x = (n * 11) % 23; x < W; x += 22 + n * 5) { M.rect(x, y, 1, h, Z[0]); M.rect(x + 1, y, 1, h - 1, Z[3]); }
+    for (let i = 0; i < W / 26; i++) M.rect(Math.floor(q() * W), y + 1 + Math.floor(q() * (h - 2)), 3 + Math.floor(q() * 9), 1, q() < 0.3 ? (swit ? "c8" : "y1") : Z[3]);
+    y += h;
+  }
+  M.rect(0, y, W, 1, Z[3]); M.rect(0, y + 1, W, 4, Z[2]); M.rect(0, y + 5, W, 1, "m0"); M.rect(0, y + 6, W, M.h - y - 6, Z[0]);
+  for (let x = 14; x < W; x += 34) M.rect(x, y + 1, 1, 4, Z[0]);
 }
 
-function budPokoj(B, x, y, nr, agent, jasno, t, ruch) {
-  const [sc, sc2] = BUD_SCIANY[(nr * 7 + (nr * nr >> 2)) % BUD_SCIANY.length], w = 32, h = 26, zie = y + h;
-  B.rect(x, y, w, h, jasno ? sc : "m1");
-  if (jasno) for (let j = 5; j < h; j += 6) B.rect(x, y + j, w, 1, sc2); else B.rect(x, y, w, 1, "m0");
-  if (jasno) B.dith(x + 6, y, 20, 8, "w0", (i, j) => 0.5 - (j - y) / 16 - Math.abs(i - x - 16) / 30);
-  B.rect(x + 13, y, 6, 1, jasno ? "w0" : "m3");
-  if (agent < 0) {                             // pokoje bez agenta: serwerownia, kuchnia, archiwum
+// ---------------------------------------------------------------- wieża zespołu: pole pokoju 48 × 40, w środku wnętrze 44 × 34
+const BUD_POKOJ = { w: 48, h: 40 }, BUD_WNETRZE = { w: 44, h: 34 };
+const BUD_NOC = [44, 48, 82];
+const BUD_WNETRZA = new Map();
+
+// samo wnętrze bez agenta, z pamięci: sześć ścian, lampa, coś na ścianie, biurko albo wspólny pokój
+function budWnetrze(nr, agent) {
+  const kl = `${nr}|${agent}`, bylo = BUD_WNETRZA.get(kl);
+  if (bylo) return bylo;
+  const { w, h } = BUD_WNETRZE, B = budPlansza(w, h), pod = h - 5, sc = (nr * 7 + (nr * nr >> 2)) % 6, los = budLos(nr * 97 + 5);
+  const [lo, c, hi] = [["n1", "n2", "n3"], ["c1", "c2", "c3"], ["w3", "w2", "w1"], ["l0", "4C6B26", "l1"], ["332753", "v1", "5E4A92"], ["143E3C", "t1", "2C7A74"]][sc];
+  B.rect(0, 0, w, pod, c);
+  if (sc === 0) for (let y = 0; y < pod; y += 5) for (let x = -(y % 10); x < w; x += 10) { B.rect(x, y, 9, 4, los() < 0.4 ? hi : c); B.rect(x, y + 4, 10, 1, lo); B.rect(x + 9, y, 1, 4, lo); }
+  else if (sc === 1 || sc === 4) for (let x = 0; x < w; x += sc === 1 ? 9 : 6) { B.rect(x, 0, 1, pod, lo); B.rect(x + 1, 0, sc === 1 ? 1 : 2, pod, hi); }
+  else budTynk(B, 0, 0, w, pod, c, hi, lo, nr + 3, 26);
+  if (sc !== 0) { B.rect(0, pod - 11, w, 1, hi); B.rect(0, pod - 10, w, 1, lo); }
+  B.dith(0, 0, w, 7, lo, (i, j) => 0.8 - j / 7); B.rect(0, pod - 2, w, 1, hi); B.rect(0, pod - 1, w, 1, "m0");
+  B.rect(0, pod, w, 5, "d2"); B.rect(0, pod, w, 1, "d4"); B.rect(0, pod + 2, w, 1, "d1"); B.rect(0, pod + 4, w, 1, "d1"); for (let x = nr * 5 % 13; x < w; x += 15) B.rect(x, pod, 1, 5, "d1");
+  if (agent < 0) {                             // pokoje wspólne: serwerownia, kuchnia, archiwum
     const typ = (nr * 7 + (nr >> 2) * 2) % 3;
-    if (typ === 0) for (const q of [3, 13, 23]) { B.box(x + q, y + 5, 8, 21, jasno ? "m2" : "m0", "m0"); for (let j = 0; j < 6; j++) B.rect(x + q + 2, y + 7 + j * 3, 3, 1, jasno && (ruch ? (t / 200 + j * 3 + q) % 5 < 3.4 : 1) ? (j + q) % 4 ? "l3" : "c5" : "m3"); }
-    else if (typ === 1) { B.rect(x + 3, zie - 9, 26, 9, jasno ? "w3" : "m2"); B.rect(x + 3, zie - 10, 26, 1, jasno ? "w0" : "m3"); B.box(x + 6, zie - 18, 8, 8, jasno ? "m5" : "m2", "m0"); B.rect(x + 8, zie - 13, 3, 3, jasno ? "c6" : "m1"); B.rect(x + 19, zie - 14, 5, 4, jasno ? "c4" : "m3"); if (jasno && ruch) B.rect(x + 20 + ((t / 400 | 0) % 2), zie - 17, 1, 2, "w1"); }
-    else for (const j of [6, 13, 20]) { B.rect(x + 3, y + j + 5, 26, 1, jasno ? "w4" : "m2"); for (let q = 0; q < 8; q++) B.rect(x + 4 + q * 3, y + j + (q * 7 + j) % 3, 2, 5 - (q * 7 + j) % 3, jasno ? ["c4", "w1", "m5", "l2"][(q + j) % 4] : "m3"); }
+    if (typ === 0) for (const x of [2, 16, 30]) { budPlyta(B, x, 3, 12, pod - 2, ["m0", "m1", "m2", "m4", "m6"]); for (let y = 6; y < pod - 4; y += 4) { B.rect(x + 2, y, 8, 3, "m0"); B.rect(x + 3, y + 1, 3, 1, "m5"); } }
+    else if (typ === 1) {
+      budPlyta(B, 32, 6, 11, pod - 5, ["w4", "w3", "w2", "w1", "w0"]); B.rect(33, 13, 9, 1, "w4"); B.rect(34, 9, 1, 3, "m5"); B.rect(34, 15, 1, 5, "m5");
+      budPlyta(B, 1, pod - 11, 31, 12, ["d1", "d2", "d3", "d4", "d5"]); B.rect(1, pod - 12, 31, 3, "m0"); B.rect(2, pod - 11, 29, 1, "w1"); for (const x of [10, 21]) B.rect(x, pod - 8, 1, 8, "d1");
+      budPlyta(B, 5, pod - 23, 11, 12, ["m1", "m2", "m4", "m5", "m7"]); B.rect(8, pod - 17, 5, 4, "m0"); B.rect(9, pod - 15, 3, 2, "c4"); B.rect(7, pod - 21, 2, 1, "l3");
+      B.rect(20, pod - 16, 5, 4, "m0"); B.rect(21, pod - 16, 3, 3, "c4"); B.rect(1, 5, 26, 2, "d4"); B.rect(1, 7, 26, 1, "m0"); [["c4", 4], ["w1", 9], ["l2", 14], ["n4", 19]].forEach(([k, x]) => { B.rect(x, 1, 4, 4, "m0"); B.rect(x + 1, 1, 2, 4, k); });
+    } else for (const y of [2, 11, 20]) {
+      B.rect(1, y, 42, 9, "m0"); B.rect(2, y, 40, 7, "d0"); B.rect(1, y + 7, 42, 2, "d3"); B.rect(1, y + 7, 42, 1, "d5");
+      for (let x = 3; x < 40;) { const s = 2 + Math.floor(los() * 3), hh = 4 + Math.floor(los() * 3); if (los() < 0.85) { B.rect(x, y + 7 - hh, s, hh, ["c4", "n4", "l2", "w1", "y2", "m6", "c7", "v2"][Math.floor(los() * 8)]); B.rect(x, y + 7 - hh, 1, hh, "w0"); } x += s + 1; }
+    }
+  } else {
+    // półka z książkami albo okno, plakat z ikoną zawodu
+    if (nr % 3 === 0) { B.rect(25, 9, 17, 2, "m0"); B.rect(25, 9, 17, 1, "d5"); [["c4", 5], ["w1", 4], ["n4", 6], ["l2", 4], ["y2", 5]].forEach(([k, hh], i) => { B.rect(26 + i * 3, 9 - hh, 3, hh, "m0"); B.rect(26 + i * 3, 10 - hh, 2, hh - 1, k); }); }
+    else if (nr % 3 === 1) { B.rect(28, 2, 12, 10, "m0"); B.rect(29, 3, 10, 8, "w1"); B.rect(30, 4, 8, 6, "n1"); B.rect(30, 8, 8, 2, "c2"); B.rect(31, 7, 2, 3, "m0"); B.rect(35, 6, 2, 4, "m0"); B.dot(36, 7, "y3"); B.rect(34, 3, 1, 8, "w1"); }
+    else { B.rect(28, 2, 11, 11, "m0"); B.rect(29, 3, 9, 9, "l3"); B.rect(29, 11, 9, 1, "l2"); }
+    if (nr % 3 !== 1) BUD_OBRAZKI[agent % BUD_OBRAZKI.length].split("/").forEach((r, j) => [...r].forEach((k, i) => k === "#" && (nr % 3 === 2) && B.dot(31 + i, 5 + j, "m0")));
+    if (nr % 4 === 2) { B.rect(1, pod - 7, 6, 7, "m0"); B.rect(2, pod - 6, 4, 6, "w2"); B.rect(2, pod - 6, 1, 6, "w0"); budLisc(B, 4, pod - 7, -2.2, 8, 2, BUD_ZIELEN); budLisc(B, 4, pod - 7, -1.2, 9, 2, BUD_ZIELEN); }
+  }
+  // lampa i jej światło
+  B.swiec(4, 0, 36, 26, "y1", (i, j) => 0.75 - Math.hypot((i - 21) / 24, j / 26));
+  B.rect(21, 0, 1, 1, "m0"); B.rect(18, 0, 7, 3, "m0"); B.rect(19, 1, 5, 1, "c4"); B.rect(18, 2, 7, 1, "y3");
+  BUD_WNETRZA.set(kl, B);
+  return B;
+}
+function budPokoj(B, x, y, nr, agent, jasno, t, ruch) {
+  const S = budWnetrze(nr, agent), { w, h } = BUD_WNETRZE, pod = y + h - 5, moc = jasno ? null : BUD_NOC;
+  B.wklej(S, x, y, { moc });
+  if (agent < 0) {
+    if (jasno && (nr * 7 + (nr >> 2) * 2) % 3 === 0) for (const q of [2, 16, 30]) for (let j = 0; j < 5; j++) if (!ruch || (t / 200 + j * 3 + q) % 5 < 3.4) B.rect(x + q + 8, y + 7 + j * 4, 1, 1, (j + q) % 4 ? "l3" : "c5");
     return;
   }
-  const ob = BUD_OBRAZKI[agent % BUD_OBRAZKI.length].split("/");
-  B.rect(x + 22, y + 3, 7, 7, jasno ? "m1" : "m2");
-  if (jasno) ob.forEach((r, j) => [...r].forEach((c, i) => c === "#" && B.dot(x + 23 + i, y + 4 + j, "l3")));
-  // agent: ta sama głowa co Jarvo, kurtka w swoim kolorze; bez prądu śpi z opuszczoną głową
-  const kurtka = jasno ? budKolor(BUD_KURTKI[agent % BUD_KURTKI.length]) : BUD_K.m3, sk = ruch && jasno ? Math.sin(t / 260 + nr * 2) > 0.2 : false;
-  const gx = x + 4, gy = zie - 21 + (jasno ? (sk ? 1 : 0) : 3), skor = jasno ? "w1" : "m5";
-  B.rect(gx + 2, zie - 12, 9, 6, "m0"); B.rect(gx + 3, zie - 12, 7, 6, kurtka);
-  budGlowaMala(B, gx, gy, kurtka, skor, jasno && !(ruch && (t / 130 + nr * 11 | 0) % 29 === 0), jasno);
-  B.rect(x + 2, zie - 7, 28, 2, jasno ? "w4" : "m3"); B.rect(x + 2, zie - 7, 28, 1, jasno ? "w0" : "m4"); B.rect(x + 4, zie - 5, 2, 5, jasno ? "m5" : "m2"); B.rect(x + 26, zie - 5, 2, 5, jasno ? "m5" : "m2");
-  B.box(x + 19, zie - 14, 9, 7, jasno ? "l4" : "m0", jasno ? "m1" : "m3");
-  if (jasno) for (let j = 0; j < 3; j++) B.rect(x + 21, zie - 12 + j * 2, ruch ? 2 + ((t / 180 + j * 3 + nr) | 0) % 4 : 4, 1, "m2");
-  if (jasno) { B.rect(gx + 10, zie - 9 + (sk ? 1 : 0), 3, 2, "w0"); B.rect(gx + 2, zie - 9 + (sk ? 0 : 1), 3, 2, "w0"); }
+  const blat = pod - 8, sk = ruch && jasno ? Math.sin(t / 260 + nr * 2) > 0.2 : false;
+  budAgent(B, x + 7, blat, agent, { jasno, dy: jasno ? (sk ? 1 : 0) : 3, oczy: jasno && !(ruch && (t / 130 + nr * 11 | 0) % 29 === 0) });
+  // biurko z monitorem i rzecz od zawodu; światło ekranu na blacie
+  const k = (c) => (moc ? budRazy(budK(c), moc) : budK(c));
+  B.rect(x + 1, blat, 41, 5, k("m0")); B.rect(x + 2, blat + 1, 39, 1, k("d5")); B.rect(x + 2, blat + 2, 39, 2, k("d3"));
+  for (const q of [3, 36]) { B.rect(x + q, blat + 5, 4, 6, k("m0")); B.rect(x + q + 1, blat + 4, 2, 6, k("d2")); }
+  B.rect(x + 26, blat - 11, 14, 10, k("m0")); B.rect(x + 27, blat - 10, 12, 8, k(jasno ? "n1" : "m1")); B.rect(x + 31, blat - 1, 4, 1, k("m5"));
+  if (jasno) for (let j = 0; j < 3; j++) B.rect(x + 28, blat - 9 + j * 2, ruch ? 3 + ((t / 180 + j * 3 + nr) | 0) % 7 : 7, 1, ["l3", "n5", "c6"][j]); else B.dot(x + 38, blat - 3, "c4");
+  if (jasno) { B.rect(x + 9, blat - 1 + (sk ? 0 : 1), 3, 2, "w0"); B.rect(x + 19, blat - 1 + (sk ? 1 : 0), 3, 2, "w0"); }
+  budPrzybor(B, x + 21, blat - 5, agent, k);
+}
+
+// mury wieży bez wnętrz: cegła, ramy okien, stropy, szyb i gzyms; plansza zaczyna się 6 px w lewo i 14 px nad pokojami
+function budMury({ x, w, h, szyb, pokoje }, swit) {
+  const B = budPlansza(w + 12, h + 16), [fuga, c0, c1, c2] = swit ? ["6E1E28", "A83A44", "BC4A52", "D8707A"] : ["2C0C1A", "571528", "6E1C32", "8E2E44"], q = budLos(23), dol = h + 14;
+  B.rect(5, 12, w + 2, h + 4, "m0"); B.rect(6, 13, w, h + 3, fuga);
+  for (let y = 13, r = 0; y < h + 16; y += 6, r++) for (let i = -(r % 2) * 7; i < w; i += 14) { const v = q(), a = Math.max(0, i), b = Math.min(w, i + 13); B.rect(6 + a, y, b - a, 5, v < 0.14 ? c2 : v < 0.5 ? c1 : c0); if (v < 0.5) B.rect(6 + a, y, b - a, 1, c2); }
+  B.cien(w - 1, 13, 7, h + 3); B.rect(6, 13, 1, h, c2);
+  for (let y = dol - BUD_POKOJ.h; y >= 14; y -= BUD_POKOJ.h) { B.rect(5, y - 2, w + 2, 4, "m0"); B.rect(6, y - 1, w, 2, swit ? "D8A890" : "m5"); B.rect(6, y - 1, w, 1, swit ? "c8" : "m7"); }
+  for (const [px, py] of pokoje) {              // rama okna na całą szerokość pokoju
+    const X = px - x + 6, Y = dol - py + 3;
+    B.rect(X - 3, Y - 3, 50, 40, "m0"); B.rect(X - 2, Y - 2, 48, 38, swit ? "w3" : "m5"); B.rect(X - 2, Y - 2, 48, 1, swit ? "w0" : "m7"); B.rect(X - 2, Y - 2, 1, 38, swit ? "w0" : "m7"); B.rect(X - 1, Y - 1, 46, 36, "m0");
+  }
+  const s = szyb - x + 6; B.rect(s, 14, 16, h, "m0"); B.rect(s + 1, 14, 14, h, "m1"); for (const a of [3, 12]) { B.rect(s + a, 14, 1, h, "m4"); } for (let y = 18; y < h + 14; y += 8) B.rect(s + 1, y, 14, 1, "m2");
+  // gzyms i dach
+  B.rect(0, 2, w + 12, 11, "m0"); B.rect(1, 3, w + 10, 9, swit ? "C98A74" : "m5"); B.rect(1, 3, w + 10, 2, swit ? "c8" : "m7"); B.rect(1, 10, w + 10, 2, swit ? "8A5A5C" : "m3");
+  for (let i = 5; i < w + 6; i += 8) { B.rect(i, 7, 4, 3, swit ? "8A5A5C" : "m3"); B.rect(i, 7, 4, 1, "m0"); }
+  return B;
 }
 
 // ---------------------------------------------------------------- scena
@@ -416,7 +470,7 @@ function budScena(plotno, dom, naUklad) {
   const ptr = { x: 0, y: 0, t: -1e9 };
   const ruch = () => !bezRuchu.matches;
   const gladko = (t) => (t < 0 ? 0 : t > 1 ? 1 : t * t * (3 - 2 * t));
-  const iskra = (x, y, n, kol, moc = 60) => { if (ruch()) for (let i = 0; i < n && iskry.length < 260; i++) { const a = Math.random() * 6.283, v = 14 + Math.random() * moc; iskry.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 30, t: 0.5 + Math.random() * 0.8, c: budK(kol[i % kol.length]) }); } };
+  const iskra = (x, y, n, kol, moc = 60) => { if (ruch()) for (let i = 0; i < n && iskry.length < 260; i++) { const a = Math.random() * 6.283, v = 18 + Math.random() * moc; iskry.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 38, t: 0.5 + Math.random() * 0.8, c: budK(kol[i % kol.length]) }); } };
 
   function zmierz() {
     const r = dom.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, vw = r.width, vh = r.height;
@@ -440,15 +494,16 @@ function budScena(plotno, dom, naUklad) {
     swiatlo = { moc: -1, d: new Uint32Array(W * H), rozklad: rozkladSwiatla() };
     // wieża: tyle pięter, ile mieści cały ekran (na telefonie finał rośnie z paska na cały ekran)
     const pelna = Math.ceil((szeroko ? vh : Math.max(vh, cale - 270)) / P);
-    const kol = szeroko ? 3 : 2, n = Math.max(3, Math.min(szeroko ? 7 : 8, Math.floor((pelna - BUD_PODLOGA - 78) / BUD_POKOJ.h)));
-    const w = kol * BUD_POKOJ.w + 18, x = szeroko ? cx0 + 8 : Math.min(cx0 + 2, W - w - 4);
+    const kol = szeroko ? 3 : 2, n = Math.max(3, Math.min(szeroko ? 7 : 8, Math.floor((pelna - BUD_PODLOGA - 92) / BUD_POKOJ.h)));
+    const w = kol * BUD_POKOJ.w + 28, x = Math.min(cx0 + (szeroko ? 14 : 2), W - w - (szeroko ? 8 : 3));
     const pokoje = [];
-    for (let j = 0; j < n; j++) for (let i = 0; i < kol; i++) pokoje.push([x + 2 + i * BUD_POKOJ.w + (i >= kol - 1 ? 14 : 0), (j + 1) * BUD_POKOJ.h, pokoje.length]);
+    for (let j = 0; j < n; j++) for (let i = 0; i < kol; i++) pokoje.push([x + 8 + i * BUD_POKOJ.w + (i >= kol - 1 ? 16 : 0), (j + 1) * BUD_POKOJ.h, pokoje.length]);
     // agenci od dołu, co któryś pokój wspólny
     const ile = Math.min(S.agenci, pokoje.length), wolne = pokoje.length - ile, co = wolne > 0 ? pokoje.length / wolne : Infinity;
     let a = 0, nast = co / 2;
     pokoje.forEach((p, i) => { if (i >= nast && pokoje.length - i > ile - a) { p.push(-1); nast += co; } else p.push(a < ile ? a++ : -1); });
-    wieza = { x, w, n, szyb: x + 2 + (kol - 1) * BUD_POKOJ.w, h: n * BUD_POKOJ.h, pokoje };
+    wieza = { x, w, n, szyb: x + 6 + (kol - 1) * BUD_POKOJ.w, h: n * BUD_POKOJ.h, pokoje };
+    wieza.mury = [false, true].map((swit) => budMury(wieza, swit));
     ustawRobota(-1e9);
     naUklad({ p: P * 9 / 7, os: cx0 * P, grunt: vh - (gy * P), szeroko, sale: sale.x * P, tresc: szeroko ? (sale.robot - 7) * P - 20 : vw });
   }
@@ -576,65 +631,65 @@ function budScena(plotno, dom, naUklad) {
     } else for (let i = 0; i < 5; i++) { const pal = ruch() && (ostatni / 500 | 0) % 2 && i === 0 && k; buf.rect(x + (w >> 1) - 31 + i * 13, y + 17, 9, 2, q(pal ? "l3" : "m5")); }
   }
   function rysujLampki(oy) {
-    const x0 = szeroko ? cx0 - 104 : -8, x1 = W + 6, n = szeroko ? 14 : 12, zap = lampkiTeraz * n;
-    let py = 0;
-    for (let x = x0; x < x1; x++) {
-      const t = ((x - x0) / (x1 - x0) * 2) % 1, y = oy + (szeroko ? 24 : 0) + Math.round(26 * t * (1 - t) * (szeroko ? 2 : 0.9));
-      buf.rect(x, Math.min(y, py || y), 1, Math.max(1, Math.abs(y - (py || y))), "m3"); py = y;
-      const i = (x - x0) * n / (x1 - x0), nr = i | 0;
-      if (Math.abs(i - nr - 0.5) * (x1 - x0) / n < 0.5) {
-        const on = nr < zap, c = ["c4", "l2", "c6"][nr % 3];
-        buf.rect(x, y + 1, 1, 2, "m3"); buf.box(x - 2, y + 3, 5, 6, on ? c : "w2", "m3", on ? "w0" : "w1");
-        if (on) buf.blask(x, y + 6, 9, 0.5, ["c7", "l3", "c8"][nr % 3]);
-      }
+    const x0 = szeroko ? cx0 - 134 : -10, x1 = W + 8, n = szeroko ? 14 : 12, zap = lampkiTeraz * n, lina = (x) => { const t = ((x - x0) / (x1 - x0) * 2) % 1; return oy + (szeroko ? 34 : 2) + Math.round(34 * t * (1 - t) * (szeroko ? 2 : 0.9)); };
+    for (let x = x0, py = lina(x0); x < x1; x++) { const y = lina(x), a = Math.min(y, py), d = Math.max(2, Math.abs(y - py) + 1); buf.rect(x, a, 1, d, "m2"); buf.rect(x, a + 5, 1, d, "w3"); py = y; }      // kabel i jego cień na ścianie
+    for (let i = 0; i < n; i++) {
+      const x = Math.round(x0 + (i + 0.5) * (x1 - x0) / n), y = lina(x), on = i < zap, [lo, c, hi, bl] = on ? [["c3", "c4", "c6", "c5"], ["l1", "l3", "l4", "l1"], ["y1", "y2", "y3", "y1"]][i % 3] : ["w4", "w2", "w0", null];
+      if (on) buf.blask(x, y + 9, 13, 0.5, bl);
+      buf.rect(x - 2, y + 1, 5, 4, "m0"); buf.rect(x - 1, y + 2, 3, 2, "m5"); buf.rect(x - 1, y + 2, 1, 2, "m7");
+      buf.rect(x - 2, y + 5, 5, 9, "m0"); buf.rect(x - 3, y + 6, 7, 6, "m0"); buf.rect(x - 1, y + 5, 3, 8, c); buf.rect(x - 2, y + 6, 5, 5, c); buf.rect(x + 1, y + 6, 1, 6, lo); buf.rect(x + 2, y + 7, 1, 4, lo); buf.rect(x - 1, y + 12, 3, 1, lo); buf.rect(x - 2, y + 7, 1, 3, hi); buf.rect(x - 1, y + 6, 1, 2, "w0");
     }
   }
-  // kostka = mózg: pusta ramka na dłoni, napełnia się z pobieraniem modelu, po podłączeniu leci do wieży
+  // kostka = mózg: szklany sześcian na dłoni, napełnia się z pobieraniem modelu, po podłączeniu leci do wieży
   function rysujKostke(t, f) {
     if (S.krok !== "mozg" || poz < 2.6 || f > 1100) return;
-    const s = 13, cel = [wieza.szyb + 7, gy - 20];
-    let x = Math.round(rob.x) + DLON.trzyma[0] + 4, y = gy - 48 - Math.round(podskok) + DLON.trzyma[1] - 15 + (ruch() ? Math.round(Math.sin(t / 420) * 1.6) : 0);
-    if (f > 450) { const e = gladko((f - 450) / 600); x += (cel[0] - x) * e; y += (cel[1] - y) * e - Math.sin(e * Math.PI) * 34; }
-    x = Math.round(x) - 6; y = Math.round(y) - 6;
-    const pelne = f >= 0 ? s : Math.round(s * pradTeraz);
-    if (f >= 0) buf.blask(x + 6, y + 6, 34, 0.9, "l3");
-    buf.rect(x - 1, y - 1, s + 2, s + 2, "m0");
-    for (let i = 0; i < s; i++) if (f >= 0 || ((i + (ruch() ? t / 160 | 0 : 0)) % 4) < 2) { for (const [a, b] of [[i, 0], [s - 1 - i, s - 1], [0, s - 1 - i], [s - 1, i]]) buf.dot(x + a, y + b, "l3"); }
-    if (pelne) { buf.rect(x + 1, y + s - pelne, s - 2, pelne - 1, "l3"); buf.rect(x + 1, y + s - pelne, s - 2, 1, "l4"); }
-    if (f >= 0) { buf.rect(x + 1, y + 1, s - 2, s - 2, "l3"); buf.rect(x + 1, y + 1, s - 2, 3, "l4"); buf.rect(x + 1, y + 1, 3, s - 2, "l4"); }
+    const s = 17, cel = [wieza.szyb + 8, gy - 26];
+    let x = srodekJarva() - A.srodek + A.dlon[0], y = gy - podskok - A.h + A.dlon[1] - 13 + (ruch() ? Math.round(Math.sin(t / 420) * 2) : 0);
+    if (f > 450) { const e = gladko((f - 450) / 600); x += (cel[0] - x) * e; y += (cel[1] - y) * e - Math.sin(e * Math.PI) * 44; }
+    x = Math.round(x) - 8; y = Math.round(y) - 8;
+    const pelne = f >= 0 ? s : Math.round(s * pradTeraz), faza = ruch() ? t / 160 | 0 : 0;
+    buf.blask(x + 8, y + 8, f >= 0 ? 44 : 20, f >= 0 ? 0.9 : 0.4 + pradTeraz * 0.4, "l2");
+    buf.rect(x - 1, y - 1, s + 2, s + 2, "m0"); buf.rect(x, y, s, s, "l0"); buf.dith(x + 1, y + 1, s - 2, s - 2, "m1", (i, j) => 0.7 - (j - y) / s);
+    if (pelne) { buf.rect(x, y + s - pelne, s, pelne, "l2"); buf.rect(x + 2, y + s - pelne, s - 4, Math.max(0, pelne - 2), "l3"); buf.rect(x, y + s - pelne, s, 1, "l4"); if (pelne < s) for (let i = 1; i < s; i += 4) buf.dot(x + (i + faza) % s, y + s - pelne + 2 + i % 3, "w0"); }
+    for (let i = 0; i < s; i++) if (f >= 0 || (i + faza) % 4 < 2) for (const [a, b] of [[i, 0], [s - 1 - i, s - 1], [0, s - 1 - i], [s - 1, i]]) buf.dot(x + a, y + b, "l3");
+    for (const [a, b] of [[0, 0], [s - 3, 0], [0, s - 3], [s - 3, s - 3]]) { buf.rect(x + a, y + b, 3, 3, "l3"); buf.dot(x + a, y + b, "l4"); }
+    buf.rect(x + 3, y + 3, 4, 1, "w0"); buf.rect(x + 3, y + 3, 1, 4, "w0"); buf.dot(x + 9, y + 3, "w0");
+    // w środku wzór połączeń
+    const c = pelne > s / 2 ? "m0" : "l2"; for (const [a, b, w, h] of [[7, 6, 3, 1], [7, 10, 3, 1], [7, 6, 1, 5], [9, 6, 1, 5], [5, 8, 2, 1], [10, 8, 2, 1]]) buf.rect(x + a, y + b, w, h, c);
   }
   // finał w czasie (ms od podłączenia): kostka wpada do wieży, okna zapalają się od dołu, potem szyld i trzy fajerwerki
   const START_OKIEN = 1050, NA_OKNO = 110;
   let wystrzelone = 0;
   function rysujFinal(t, f) {
     if (f < 0 || !ruch()) return;
-    const okna = START_OKIEN + wieza.pokoje.length * NA_OKNO, wx = wieza.szyb + 7, zdarzenia = [[START_OKIEN, () => iskra(wx, gy - 20, 46, ["l3", "l4", "w0"], 110)],
-      [okna + 40, () => { for (const q of [0.1, 0.4, 0.6, 0.9]) iskra(wieza.x + wieza.w * q, gy - wieza.h - 34, 12, ["l3", "c5", "w0", "c7"], 70); }],
-      ...[[500, -0.3, 0.72, "l3"], [1150, 0.5, 0.86, "c7"], [1750, -0.62, 0.56, "c5"]].map(([o, x, y, c]) => [okna + o, () => { const px = cx0 + x * (szeroko ? 130 : 60) - 40, py = gy * (1 - y); iskra(px, py, 34, [c, "w0", c], 90); }])];
+    const okna = START_OKIEN + wieza.pokoje.length * NA_OKNO, wx = wieza.szyb + 8, zdarzenia = [[START_OKIEN, () => iskra(wx, gy - 26, 60, ["l3", "l4", "w0"], 110)],
+      [okna + 40, () => { for (const q of [0.1, 0.4, 0.6, 0.9]) iskra(wieza.x + wieza.w * q, gy - wieza.h - 44, 14, ["l3", "c5", "w0", "c7"], 70); }],
+      ...[[500, -0.3, 0.72, "l3"], [1150, 0.5, 0.86, "c7"], [1750, -0.62, 0.56, "c5"]].map(([o, x, y, c]) => [okna + o, () => { const px = cx0 + x * (szeroko ? 167 : 77) - 51, py = gy * (1 - y); iskra(px, py, 44, [c, "w0", c], 116); }])];
     while (wystrzelone < zdarzenia.length && f > zdarzenia[wystrzelone][0]) { if (f < zdarzenia[wystrzelone][0] + 300) zdarzenia[wystrzelone][1](); wystrzelone++; }
     // błysk i krótki wstrząs, gdy kostka trafia w bezpieczniki
-    if (f > START_OKIEN && f < START_OKIEN + 340) buf.blask(wx, gy - 20, 70, 1.1 - (f - START_OKIEN) / 340, "l4");
+    if (f > START_OKIEN && f < START_OKIEN + 340) buf.blask(wx, gy - 26, 90, 1.1 - (f - START_OKIEN) / 340, "l4");
   }
-  function rysujWieze(oy, t, f) {
-    const { x, w, n, h, szyb, pokoje } = wieza, dol = oy + gy, gora = dol - h, zap = f < 0 ? 0 : (f - START_OKIEN) / NA_OKNO, caly = zap >= pokoje.length;
-    buf.rect(x - 2, gora - 4, w + 4, h + 4, "m0"); buf.rect(x - 1, gora - 3, w + 2, h + 3, "m5"); buf.rect(x - 1, gora - 3, 1, h + 3, "m7"); buf.rect(x + w, gora - 3, 1, h + 3, "m3");
-    buf.rect(x, gora - 1, w, h + 1, "m4");
-    pokoje.forEach(([px, py, nr, agent]) => budPokoj(buf, px, dol - py + 1, nr, agent, nr < zap && !(ruch() && zap - nr < 1.6 && (t / 45 | 0) % 2), t, ruch()));
-    // szyb windy z kabiną
-    buf.rect(szyb, gora, 12, h, "m1"); buf.rect(szyb + 5, gora, 1, h, "m3"); buf.rect(szyb + 7, gora, 1, h, "m3");
-    if (zap > 0) for (let j = 0; j < Math.min(h, zap / pokoje.length * h); j += 4) buf.rect(szyb + 1, dol - 3 - j, 1, 2, "l2");
-    const kab = caly && ruch() ? Math.round((0.5 - 0.5 * Math.cos((t - finalOd) / 1900)) * (h - 26)) : 0;
-    buf.box(szyb + 1, dol - 23 - kab, 11, 21, caly ? "c8" : "m2", "m0", caly ? "w0" : "m4");
-    if (caly) { buf.rect(szyb + 4, dol - 11 - kab, 5, 9, "c4"); buf.rect(szyb + 3, dol - 18 - kab, 7, 6, "w1"); buf.rect(szyb + 4, dol - 17 - kab, 5, 4, "m0"); buf.dot(szyb + 5, dol - 16 - kab, "l3"); buf.dot(szyb + 7, dol - 16 - kab, "l3"); }
-    // dach i szyld: imię właściciela, pod nim Jarvo
-    buf.rect(x - 4, gora - 7, w + 8, 4, "m0"); buf.rect(x - 3, gora - 6, w + 6, 2, "m5"); buf.rect(x - 3, gora - 6, w + 6, 1, "m7");
-    const imie = (S.imie || "JARVO").split(/\s+/)[0], nap = budNapis(imie) || budNapis("JARVO"), s = nap.w * 2 + 12 <= w + 8 ? 2 : 1, sw = Math.min(nap.w * s, W - 8), sx = Math.max(3, Math.min(W - 3 - sw, x + (w >> 1) - (sw >> 1))), sh = 14 * s;
-    const od = START_OKIEN + pokoje.length * NA_OKNO, on = f > od, blysk = on && ruch() && f - od < 700 && (t / 60 | 0) % 3 === 0, y = gora - 15 - sh;
-    for (const q of [0.15, 0.5, 0.85]) buf.rect(Math.round(sx + sw * q), y + sh - 2, 2, gora - 7 - y - sh + 2, "m0");
-    buf.rect(sx - 5, gora - 11, sw + 10, 2, "m0"); buf.rect(sx - 5, gora - 11, sw + 10, 1, "m5");
-    if (on && !blysk) buf.dith(sx - 14, y - 8, sw + 28, sh + 18, "c4", (i, j) => 0.42 - Math.max(0, sx - i, i - sx - sw) / 34 - Math.max(0, y - j + 4, j - y - sh) / 30);
-    buf.napis(nap, sx + 1, y + 1, "m0", s);
-    buf.napis(nap, sx, y, on && !blysk ? "w0" : "m4", s);
+  function rysujWieze(oy, t, f, swit) {
+    const { x, w, n, h, szyb, pokoje, mury } = wieza, dol = oy + gy - BUD_GLAB + 2, gora = dol - h, zap = f < 0 ? 0 : (f - START_OKIEN) / NA_OKNO, caly = zap >= pokoje.length, r = ruch();
+    if (swit < 1) buf.wklej(mury[0], x - 6, gora - 14); if (swit > 0) buf.wklej(mury[1], x - 6, gora - 14, { gest: swit });
+    for (const [px, py, nr, agent] of pokoje) if (dol - py < H && dol - py + BUD_POKOJ.h > 0) budPokoj(buf, px, dol - py + 3, nr, agent, nr < zap && !(r && zap - nr < 1.6 && (t / 45 | 0) % 2), t, r);
+    // szyb windy z kabiną: prąd idzie po szynach, po zapaleniu wszystkich okien winda rusza
+    if (zap > 0) for (let j = 0; j < Math.min(h, zap / pokoje.length * h); j += 5) { buf.rect(szyb + 1, dol - 4 - j, 1, 3, "l2"); buf.rect(szyb + 14, dol - 4 - j, 1, 3, "l2"); }
+    const kab = caly && r ? Math.round((0.5 - 0.5 * Math.cos((t - finalOd) / 1900)) * (h - 38)) : 0, ky = dol - 32 - kab;
+    buf.rect(szyb + 7, gora + 2, 2, Math.max(0, ky - gora - 2), "m0"); buf.rect(szyb + 7, gora + 2, 1, Math.max(0, ky - gora - 2), "m6");
+    budPlyta(buf, szyb + 2, ky, 12, 28, caly ? ["d3", "c7", "c8", "w0", "w0"] : ["m0", "m1", "m2", "m3", "m4"]);
+    if (caly) { buf.rect(szyb + 5, ky + 18, 6, 7, "c4"); buf.rect(szyb + 5, ky + 18, 1, 7, "c5"); buf.rect(szyb + 3, ky + 9, 10, 9, "m0"); buf.rect(szyb + 4, ky + 10, 8, 7, "w1"); buf.rect(szyb + 5, ky + 11, 6, 5, "m1"); buf.rect(szyb + 6, ky + 12, 1, 3, "l3"); buf.rect(szyb + 9, ky + 12, 1, 1, "l3"); buf.rect(szyb + 10, ky + 13, 1, 1, "l3"); buf.rect(szyb + 9, ky + 14, 1, 1, "l3"); buf.rect(szyb + 10, ky + 5, 2, 2, "l3"); }
+    // rzeczy na dachu i szyld: imię właściciela, pod nim Jarvo
+    const dach = gora - 12, dz = swit > 0.5 ? "-swit" : "-noc";
+    buf.rekw("zbiornik" + dz, x + w - 30, dach);
+    buf.rect(x + 8, dach - 30, 3, 30, "m0"); buf.rect(x + 9, dach - 30, 1, 30, "m7"); buf.rect(x + 5, dach - 38, 9, 9, "m0"); buf.rect(x + 6, dach - 37, 7, 7, zap > 0 ? "l3" : "l1"); buf.rect(x + 6, dach - 37, 7, 1, zap > 0 ? "l4" : "l2"); if (zap > 0 && swit < 0.5 && (!r || (t / 900 | 0) % 2)) buf.blask(x + 9, dach - 34, 18, 0.7, "l2");
+    const imie = (S.imie || "JARVO").split(/\s+/)[0], nap = budNapis(imie) || budNapis("JARVO"), s = nap.w * 2 + 24 <= w + 8 ? 2 : 1, sw = Math.min(nap.w * s, W - 16), sx = Math.max(7, Math.min(W - 9 - sw, x + (w >> 1) - (sw >> 1))), sh = 12 * s + 8;
+    const od = START_OKIEN + pokoje.length * NA_OKNO, on = f > od, blysk = on && r && f - od < 700 && (t / 60 | 0) % 3 === 0, y = dach - 9 - sh, swieci = on && !blysk;
+    for (const q of [0.12, 0.5, 0.88]) { const a = Math.round(sx + sw * q); buf.rect(a, y + sh, 4, 9, "m0"); buf.rect(a + 1, y + sh, 1, 9, "m6"); buf.rect(a + 2, y + sh, 1, 9, "m4"); }
+    if (swieci) buf.swiec(sx - 34, y - 22, sw + 68, sh + 50, "c3", (i, j) => 0.9 - Math.hypot(Math.max(0, sx - 6 - i, i - sx - sw - 6), Math.max(0, y - j, j - y - sh)) / 26);
+    budPlyta(buf, sx - 7, y, sw + 14, sh, swieci ? ["c0", "c1", "c2", "c3", "c5"] : ["m0", "m1", "m2", "m3", "m5"]);
+    for (const [dx, dy, k] of swieci ? [[1, 1, "c0"], [0, 0, "w1"]] : [[1, 1, "m0"], [0, 0, "m5"]]) buf.napis(nap, sx + dx * s, y + 4 + (dy - 2) * s + (s === 1 ? 1 : 0), k, s);
+    if (swieci && s === 2) for (const [a, b, d2] of nap.rz) if (b === 3) buf.rect(sx + a * 2, y + 4 + (b - 2) * 2, d2 * 2, 1, "w0");
   }
 
   // pokaz: pokój nr w trakcie pracy ma postęp 0..1, wcześniejsze stoją gotowe, dalsze czekają po ciemku (-1)
@@ -669,24 +724,26 @@ function budScena(plotno, dom, naUklad) {
       if (nr === 1) rysujLampki(oy);
       if (nr === 2) rysujSale(oy, t);
       if (nr === 3) {
-        const noc = pietra[3], dzien = pietra[4];
-        if (swit > 0) for (let i = 0; i < W * H; i++) if (swit > BUD_BAYER[((i / W | 0) & 3) * 4 + (i % W & 3)]) buf.d[i] = dzien.d[i];
-        if (swit > 0) dzien.slonce(buf, Math.round(gy + 78 - 128 * (ruch() ? gladko((f - 1800) / 3200) : 1)));
-        for (let j = Math.max(0, gy - 72); j < H; j++) for (let i = 0; i < W; i++) {
-          const y = j + oy;
-          if (y < 0 || y >= H) continue;
-          const c = (swit > BUD_BAYER[(j & 3) * 4 + (i & 3)] ? dzien : noc).miasto.d[j * W + i];
-          if (c) buf.d[y * W + i] = c;
+        const noc = pietra[3], dzien = pietra[4], wschod = swit > 0 ? (ruch() ? gladko((f - 1800) / 3200) : 1) : 0;
+        const kopiuj = (d) => buf.d.set(d.subarray(od * W, (od + ile) * W), Math.max(0, oy) * W);
+        if (swit <= 0) kopiuj(noc.calosc.d);
+        else if (wschod >= 1) kopiuj(dzien.calosc.d);
+        else {
+          if (swit >= 1) kopiuj(dzien.d);
+          else for (let i = 0; i < W * H; i++) buf.d[i] = (swit > BUD_BAYER[((i / W | 0) & 3) * 4 + (i % W & 3)] ? dzien : noc).d[i];
+          dzien.slonce(buf, Math.round(budSlonceGora(gy) + 164 * (1 - wschod)));
+          if (swit < 1) buf.wklej(noc.miasto, 0, oy);
+          buf.wklej(dzien.miasto, 0, oy, { gest: swit });
         }
-        rysujWieze(oy, t, f);
+        rysujWieze(oy, t, f, swit);
       }
     }
     // platformę windy widać w drodze i wtedy, gdy Jarvo stoi przy górnych pokojach
     if (Math.abs(poz - ku) > 0.004 || rob.y < -0.5) {
-      const x0 = Math.round(rob.x) - 5, y0 = gy + Math.round(rob.y);
-      buf.rect(x0, y0, 66, 7, "m0"); buf.rect(x0 + 1, y0, 64, 2, "m6"); buf.rect(x0 + 1, y0 + 2, 64, 3, "m4");
-      for (let x = x0 + 5; x < x0 + 60; x += 8) buf.rect(x, y0 + 3, 4, 1, "l3");
-      buf.rect(x0 + 27, y0 + 7, 12, H, "m0"); buf.rect(x0 + 28, y0 + 7, 10, H, "m5"); buf.rect(x0 + 29, y0 + 7, 2, H, "m7");
+      const x0 = Math.round(rob.x) - 6, y0 = gy + Math.round(rob.y) + 2;
+      buf.rect(x0 + 35, y0 + 9, 14, H, "m0"); buf.rect(x0 + 36, y0 + 9, 12, H, "m5"); buf.rect(x0 + 37, y0 + 9, 2, H, "m7"); buf.rect(x0 + 45, y0 + 9, 3, H, "m3"); for (let y = y0 + 16; y < H; y += 12) buf.rect(x0 + 36, y, 12, 1, "m3");
+      buf.rect(x0, y0 - 4, 84, 14, "m0"); buf.rect(x0 + 1, y0 - 3, 82, 5, "m5"); buf.rect(x0 + 1, y0 - 3, 82, 1, "m7"); for (let x = x0 + 4; x < x0 + 80; x += 5) buf.rect(x, y0 - 1, 3, 1, "m6");
+      buf.rect(x0 + 1, y0 + 2, 82, 6, "m3"); buf.rect(x0 + 1, y0 + 2, 82, 1, "m6"); for (let x = x0 + 5; x < x0 + 77; x += 9) { buf.rect(x, y0 + 4, 6, 2, "l2"); buf.rect(x, y0 + 4, 6, 1, "l3"); }
     }
     if (poz < 0.5 && jasnosc < 0.5) { buf.rect(cx0 - 6, gy - 62, 5, 2, "l3"); if (ruch() && (t / 600 | 0) % 2) buf.blask(cx0 - 4, gy - 61, 13, 0.7, "l2"); }
     poswiata();
@@ -710,7 +767,7 @@ function budScena(plotno, dom, naUklad) {
     szyld = S.imie ? 1 : 0;
     lampkiTeraz += Math.sign(S.lampki - lampkiTeraz) * Math.min(Math.abs(S.lampki - lampkiTeraz), dt * 0.5);
     pradTeraz += (S.prad - pradTeraz) * Math.min(1, dt * 4);
-    for (let i = iskry.length - 1; i >= 0; i--) { const s = iskry[i]; s.t -= dt; s.vy += 90 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.t <= 0) iskry.splice(i, 1); }
+    for (let i = iskry.length - 1; i >= 0; i--) { const s = iskry[i]; s.t -= dt; s.vy += 116 * dt; s.x += s.vx * dt; s.y += s.vy * dt; if (s.t <= 0) iskry.splice(i, 1); }
     const widac = t - ptr.t < 2200, gx = rob.x + 38, ox = widac ? ptr.x - gx : S.patrz ? S.patrz[0] * 100 : 0, oy = widac ? ptr.y - (gy + rob.y - 84) : S.patrz ? S.patrz[1] * 100 : 0, q = 1 - Math.exp(-dt * 9);
     okoX += (Math.max(-3, Math.min(3, ox / 34)) - okoX) * q; okoY += (Math.max(-3, Math.min(3, oy / 40)) - okoY) * q;
     if (t > mrugnij + 130) mrugnij = t + 2200 + Math.random() * 3800;
