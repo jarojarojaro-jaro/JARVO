@@ -811,7 +811,10 @@ fn koniec_z_ogona(czytnik: &mut fs::File) -> Option<Value> {
     }
     let lisc = stan.kolejnosc.last()?;
     let najnowsza = match stan.wyjscia.get(lisc) {
-        Some(w) => w.przed.clone().filter(|przed| sciezka(&stan.rodzic, lisc).contains(przed))?,
+        Some(w) => w
+            .przed
+            .clone()
+            .filter(|przed| sciezka(&stan.rodzic, lisc).contains(przed))?,
         None => stan.wiadomosc.clone()?,
     };
     let mut wynik = mapa_konca();
@@ -842,7 +845,10 @@ pub fn koniec_z_przerwaniem(plik: &Path, przerwanie: &mut dyn FnMut() -> io::Res
     }
     if let Err(e) = czytnik.rewind() {
         wynik.insert("ok".into(), Value::Bool(false));
-        wynik.insert("powod".into(), Value::String(format!("brak pliku sesji: {}", opis_bledu(&e))));
+        wynik.insert(
+            "powod".into(),
+            Value::String(format!("brak pliku sesji: {}", opis_bledu(&e))),
+        );
         return Ok(Value::Object(wynik));
     }
     let mut bufor = vec![0u8; PORCJA_ODCZYTU];
