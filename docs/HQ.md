@@ -1259,13 +1259,22 @@ innych kanałów etap 6.
     kwestią Jarva stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci brief i sam
     pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy po 6 s
     zamiast 1,6 s. Ustawienia nie mają przełącznika rutyn, więc zdanie podaje samo polecenie.
-  - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?}` (`aplikacja.zapisz_poznanie`)
-    zapisuje `USER.md` w skarbcu w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):
+  - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?, historia?}`
+    (`rust/jarvo-panel/src/aplikacja.rs` `zapisz_poznanie_sciezka`, treść do 256 KB) zapisuje `USER.md` w skarbcu w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):
     Imię, Czym się zajmuję, Firma / marki (`firma → strona`), listy Cele i „Narzędzia i konta” (bez powtórek),
     `updated:`. Puste pole nie nadpisuje pliku; plik w innym układzie dostaje szablon, a stara treść idzie pod
     „Wcześniejsze notatki”. Wartości jedną linią bez Markdownu (bez `#`, `*`, `[`, `<`, `|`…), linki tylko znakami
-    adresu; zapis atomowy (plik tymczasowy + `os.replace`); treści właściciela nie ma w logach. Odpowiedź:
+    adresu; zapis atomowy (plik tymczasowy i podmiana); treści właściciela nie ma w logach. Zapis przy gotowym
+    profilu to poprawka: niepuste `linki` i `cele` zastępują pozycje, które oddał odczyt, a pole bez zmiany i wiersze
+    dopisane przez agenta zostają. Odpowiedź:
     `{wlasciciel, gotowosc}`; puste imię po czyszczeniu = 422 `zle_dane`, błąd zapisu = 500 `zapis`.
+  - **Opowieść właściciela** (`historia`, tekst z akapitami do 20 000 znaków, dłuższy = 422 `zle_dane` z polem
+    `historia`; `aplikacja/opowiesc.rs`) trafia słowo w słowo do `knowledge/user/opowieść właściciela.md`
+    ([WIEDZA.md §3](WIEDZA.md#3-notatka)), a `USER.md` dostaje w „Kim jestem” jeden wiersz odesłania. Klucze, hasła
+    i numery kart są przed zapisem zamienione na „[ukryte]” (redakcja panelu i hasła podane zwykłym zdaniem). Nowa
+    wersja zastępuje całą opowieść, brak pola (starszy klient) albo `null` jej nie rusza, pusty tekst usuwa plik i odesłanie.
+  - `GET /app/poznanie` = `{imie, firma, zajecie, linki, cele, historia}` z tego, co zapisane, w postaci, którą przyjmuje
+    zapis (puste pola = "" i []); klient wypełnia nim ekran przy powrocie, zanim cokolwiek wyśle.
   - `POST /app/klucz {klucz ≤ 400}` (`mozg.rs`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do
     niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys.sync`),
     przełączenie profili floty na zestaw dostawcy z `fleet.yaml` (`modele`: `anthropic`, `openai-api`, `openrouter`;
@@ -1278,8 +1287,11 @@ innych kanałów etap 6.
   - `POST /app/pierwsza-sesja {jezyk: pl|en}` (raz na instalację, `state/pierwsza-sesja.json`, w gotowości
     `pierwsza_sesja` = id wątku albo ""): wątek „Pierwsza sesja” z koordynatorem Jarvo, wpis systemowy „Mózg
     podłączony. Jarvo zaczyna pierwszą sesję.” i przebieg Jarva bez wpisu właściciela (`zrodlo: system`) z prośbą
-    `[Pierwsza sesja]` (skill `pierwsza-sesja`: Web szybki audyt strony, Sherlock 3 konkurentów, Łowca 10 firm
-    z okolicy, potem 3 najważniejsze ruchy na ten tydzień). Druga prośba = ten sam wątek (`nowa: false`); bez modelu
+    `[Pierwsza sesja]` (skill `pierwsza-sesja`). Z opowieścią: Jarvo czyta ją, mówi krótko, jak rozumie właściciela,
+    prosi o poprawkę, zakłada trzy zadania dobrane do niego, uzupełnia puste pola `USER.md` tym, co człowiek napisał
+    wprost, a po wynikach podaje do 3 następnych kroków. Firma ze stroną dostaje audyt strony, 3 konkurentów i do 10
+    firm, które mogą kupić. Bez opowieści i bez firmy ze stroną: jedno pytanie zamiast zadań. Przy `jezyk: en` prośba
+    każe pisać po angielsku. Druga prośba = ten sam wątek (`nowa: false`); bez modelu
     409 `brak_modelu`, bez imienia w `USER.md` 409 `brak_profilu`.
   - **Głos Jarva** (`hq/plugin/glos.py`): `POST /app/glos {tekst ≤ 400, glos: meski|damski, tempo:
     spokojnie|normalnie|zwawo, jezyk: pl|en}` = `audio/wav` z lokalnego lektora `jarvo-tts` z obrazu (Matcha

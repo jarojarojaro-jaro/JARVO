@@ -580,7 +580,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         if rel.starts_with("agenci/") {
             Ok(matches!(typ, Some(Value::String(s)) if s.as_str() == "tozsamosc"))
         } else {
-            Ok(!typ.is_some_and(prawdziwa))
+            // źródło w user/ to słowa właściciela (jego opowieść): kompilacja nigdy ich nie poprawia ani nie dopisuje
+            let zrodlo = rel.starts_with("user/") && matches!(typ, Some(Value::String(s)) if s.as_str() == "zrodlo");
+            Ok(zrodlo || !typ.is_some_and(prawdziwa))
         }
     }
 

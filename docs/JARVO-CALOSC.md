@@ -292,8 +292,9 @@ rośnie zdanie „Bohater: Kuba.” z podkreślonymi odpowiedziami. Odpowiedzi i
 `onboarding-interview`), na końcu „Brakuje mi tylko mózgu” z kartą na miejscu: konto ChatGPT (kod urządzenia) albo
 klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli tego dostawcy,
 `mozg.rs`). W chwili podłączenia Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera wątek
-**Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Web szybki audyt strony, Sherlock 3 konkurentów,
-Łowca 10 firm z okolicy, potem 3 najważniejsze ruchy na ten tydzień ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
+**Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Jarvo czyta, co właściciel o sobie napisał
+(`user/opowieść właściciela` w skarbcu), mówi krótko, jak go rozumie, i zakłada trzy zadania dobrane do niego; firma ze
+stroną dostaje audyt strony, 3 konkurentów i do 10 firm, które mogą kupić, a kto nic nie napisał, jedno pytanie ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
 Plugin dashboardu Hermesa (`hq/`), zakładka **Jarvo** pod `/jarvo` (pierwsza w menu; `/` i stary adres Bazy prowadzą tam
 same, łatka powłoki `branding/powloka.json` + `powloka.js`, loader ≤ 4 KB, pakiet z `/zasoby` tylko na `/jarvo`,
 ochrona zapisu `ochrona.rs` w obu wtyczkach; [HQ.md §2c](HQ.md#2c-powłoka-jarvo-osadzanie-zasoby)).

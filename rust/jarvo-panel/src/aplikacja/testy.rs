@@ -1,0 +1,197 @@
+//! Pierwsze spotkanie i opowieść właściciela: trasy na `Router::oneshot` w katalogu tymczasowym. Osoby są zmyślone.
+
+use super::*;
+use jarvo_skarbiec::skarbiec::zawiera_sekret;
+use serde_json::json;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+const DZIS: &str = "2026-12-23";
+
+struct Proba {
+    dom: TempDir,
+    router: axum::Router,
+}
+
+impl Proba {
+    fn nowa() -> Self {
+        let dom = tempfile::tempdir().expect("katalog próby");
+        let home = dom.path().to_path_buf();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let router = router(crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne));
+        Self { dom, router }
+    }
+
+    fn plik(&self, nazwa: &str) -> PathBuf {
+        self.dom.path().join("jarvo/knowledge/user").join(nazwa)
+    }
+
+    fn tekst(&self, nazwa: &str) -> String {
+        fs::read_to_string(self.plik(nazwa)).unwrap_or_default()
+    }
+
+    async fn popros(&self, metoda: &str, sciezka: &str, cialo: Option<Value>) -> (u16, Value) {
+        let mut b = Request::builder().method(metoda).uri(sciezka);
+        if cialo.is_some() {
+            b = b.header("content-type", "application/json");
+        }
+        let cialo = cialo.map_or_else(Body::empty, |c| Body::from(c.to_string()));
+        let odp = self.router.clone().oneshot(b.body(cialo).unwrap()).await.unwrap();
+        let status = odp.status().as_u16();
+        let dane = to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+        (status, serde_json::from_slice(&dane).unwrap_or(Value::Null))
+    }
+
+    async fn zapisz(&self, cialo: Value) -> (u16, Value) {
+        self.popros("POST", "/app/poznanie", Some(cialo)).await
+    }
+
+    async fn odczyt(&self) -> Value {
+        let (status, dane) = self.popros("GET", "/app/poznanie", None).await;
+        assert_eq!(status, 200);
+        dane
+    }
+}
+
+#[test]
+fn szablon_jest_ten_sam_co_w_skillu() {
+    let szablon =
+        include_str!("../../../../profiles/jarvo/skills/fleet/onboarding-interview/references/USER.template.md");
+    assert_eq!(SZABLON_USER, przenosne::nowe_linie(szablon));
+}
+
+#[tokio::test]
+async fn opowiesc_wraca_slowo_w_slowo_i_nie_dubluje_sie_przy_poprawce() {
+    let p = Proba::nowa();
+    let puste = p.odczyt().await;
+    assert_eq!(
+        puste,
+        json!({"imie": "", "firma": "", "zajecie": "", "linki": [], "cele": [], "historia": ""})
+    );
+    let historia = "Mam pizzerię „Kometa” na Kazimierzu.\n\n## Słowo w słowo\n\n- piec z Neapolu\n- *dowóz* do 5 km, tel. +48 600 700 800";
+    let dane = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
+        "linki": [{"rodzaj": "strona", "wartosc": "kometapizza.pl"}, {"rodzaj": "instagram", "wartosc": "@kometa"}],
+        "cele": ["Więcej klientów", "Mniej papierów"], "historia": format!("  {}\r\n", historia.replace('\n', "\r\n"))});
+    assert_eq!(p.zapisz(dane.clone()).await.0, 200);
+    let mut oczekiwane = dane.clone();
+    oczekiwane["historia"] = json!(historia);
+    assert_eq!(p.odczyt().await, oczekiwane);
+    let notatka = p.tekst("opowieść właściciela.md");
+    assert!(notatka.starts_with("---\ntyp: zrodlo\nutworzono: "));
+    assert!(notatka.ends_with(&format!("{historia}\n")));
+    assert_eq!(p.tekst("USER.md").matches(opowiesc::ODESLANIE).count(), 1);
+    assert!(!p.tekst("USER.md").contains("Kazimierzu"));
+
+    // druga wersja zastępuje pierwszą, cel i konto usunięte na ekranie znikają też z pliku
+    let nowe = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
+        "linki": [{"rodzaj": "strona", "wartosc": "kometa.pl"}], "cele": ["Mniej papierów"], "historia": "Sprzedałam piec."});
+    assert_eq!(p.zapisz(nowe.clone()).await.0, 200);
+    assert_eq!(p.odczyt().await, nowe);
+    assert!(!p.tekst("opowieść właściciela.md").contains("Neapolu"));
+    let user = p.tekst("USER.md");
+    assert_eq!(user.matches(opowiesc::ODESLANIE).count(), 1);
+    assert!(user.contains("Kometa → kometa.pl") && !user.contains("kometapizza.pl"));
+}
+
+#[tokio::test]
+async fn stary_klient_bez_pola_nie_rusza_opowiesci_a_pusta_ja_usuwa() {
+    let p = Proba::nowa();
+    assert_eq!(p.zapisz(json!({"imie": "Ola"})).await.0, 200);
+    assert!(!p.plik("opowieść właściciela.md").exists());
+    assert!(!p.tekst("USER.md").contains(opowiesc::ODESLANIE));
+    p.zapisz(json!({"imie": "Ola", "historia": "Uczę się w technikum."}))
+        .await;
+    for bez_pola in [json!({"imie": "Ola"}), json!({"imie": "Ola", "historia": null})] {
+        assert_eq!(p.zapisz(bez_pola).await.0, 200);
+        assert_eq!(p.odczyt().await["historia"], "Uczę się w technikum.");
+    }
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "historia": " \n "})).await.0, 200);
+    assert!(!p.plik("opowieść właściciela.md").exists());
+    assert!(!p.tekst("USER.md").contains(opowiesc::ODESLANIE));
+}
+
+#[tokio::test]
+async fn dlugosc_opowiesci_w_znakach() {
+    let p = Proba::nowa();
+    // ciało większe niż 64 000 B: 20 000 znaków spoza ASCII
+    let calosc = "🍕".repeat(20_000);
+    assert_eq!(p.zapisz(json!({"imie": "Ola", "historia": calosc})).await.0, 200);
+    assert_eq!(p.odczyt().await["historia"], calosc);
+    let (status, blad) = p.zapisz(json!({"imie": "Ola", "historia": format!("{calosc}!")})).await;
+    assert_eq!((status, &blad["blad"]["pole"]), (422, &json!("historia")));
+    let (status, _) = p.zapisz(json!({"imie": "Ola", "historia": ["a"]})).await;
+    assert_eq!(status, 422);
+    assert_eq!(p.odczyt().await["historia"], calosc);
+}
+
+#[test]
+fn poprawka_zostawia_to_co_dopisal_agent() {
+    let dom = tempfile::tempdir().unwrap();
+    let user = dom.path().join("USER.md");
+    let tekst = SZABLON_USER
+        .replace("zwracać:", "zwracać: Kuba (wołacz: Kubo)")
+        .replace("brand kit):", "brand kit): Kometa → kometapizza.pl → brand kit gotowy")
+        .replace(
+            "## Narzędzia i konta\n-",
+            "## Narzędzia i konta\n- Strona: kometapizza.pl\n- Notion: menu",
+        );
+    fs::write(&user, tekst).unwrap();
+    let dane = waliduj_poznanie(&json!({"imie": "Kuba", "firma": "Kometa",
+        "linki": [{"rodzaj": "instagram", "wartosc": "@kometa"}]}))
+    .unwrap();
+    zapisz_poznanie_sciezka(&user, &dane, DZIS).unwrap();
+    let po = fs::read_to_string(&user).unwrap();
+    assert!(po.contains("Kuba (wołacz: Kubo)") && po.contains("→ brand kit gotowy") && po.contains("- Notion: menu"));
+    assert!(po.contains("- Instagram: @kometa") && !po.contains("- Strona:"));
+}
+
+#[test]
+fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
+    let dom = tempfile::tempdir().unwrap();
+    let user = dom.path().join("USER.md");
+    // klucze sklejane w teście, żeby skan sekretów repo ich nie zgłaszał
+    let sekrety = [
+        ["sk-", "proj-abcdefghij0123456789ABCDEFGH"].concat(),
+        ["ghp", "_abcdefghijklmnopqrstuvwxyz0123456789"].concat(),
+        "Kotek!2024".to_owned(),
+        "zielonysloniczek".to_owned(),
+        "sezam77".to_owned(),
+        "4111 1111 1111 1111".to_owned(),
+        "abcd1234efgh5678ijkl".to_owned(),
+    ];
+    let tekst = format!(
+        "Klucz do OpenAI {}, a GitHub {}.\nHasło do poczty: {}\nhasło: {}\nHasło do wifi to {}. Karta {}\napi key: {}\n\
+         Nasze hasło reklamowe to smak z pieca. Token wdzięczności to uśmiech. Zamówienia: +48 600 700 800, www.kometa.pl/menu",
+        sekrety[0], sekrety[1], sekrety[2], sekrety[3], sekrety[4], sekrety[5], sekrety[6]
+    );
+    assert!(opowiesc::zapisz(&user, &tekst, DZIS).unwrap());
+    let plik = fs::read_to_string(user.with_file_name("opowieść właściciela.md")).unwrap();
+    for s in &sekrety {
+        assert!(!plik.contains(s.as_str()), "{s} został w pliku:\n{plik}");
+    }
+    assert_eq!(zawiera_sekret(&plik), None, "{plik}");
+    for zostaje in [
+        "Nasze hasło reklamowe to smak z pieca.",
+        "Token wdzięczności to uśmiech.",
+        "+48 600 700 800, www.kometa.pl/menu",
+    ] {
+        assert!(plik.contains(zostaje), "brak „{zostaje}”:\n{plik}");
+    }
+    // zapis tego, co oddał odczyt, niczego już nie zmienia
+    opowiesc::zapisz(&user, &opowiesc::czytaj(&user), DZIS).unwrap();
+    assert_eq!(
+        fs::read_to_string(user.with_file_name("opowieść właściciela.md")).unwrap(),
+        plik
+    );
+}
+
+#[test]
+fn prosba_pierwszej_sesji_zalezy_od_opowiesci_i_jezyka() {
+    let z = pierwsza_prosba(true, "pl");
+    let bez = pierwsza_prosba(false, "en");
+    assert!(z.starts_with("[Pierwsza sesja] ") && bez.starts_with("[Pierwsza sesja] "));
+    assert!(z.contains("user/opowieść właściciela.md") && !z.contains("Bez opowieści") && !z.contains("angielsk"));
+    assert!(bez.contains("„Bez opowieści”") && bez.contains("po angielsku"));
+}

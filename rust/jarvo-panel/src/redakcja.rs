@@ -32,9 +32,9 @@ fn zamien_fancy(
     out
 }
 
-const UKRYTE: &str = "[ukryte]";
+pub(crate) const UKRYTE: &str = "[ukryte]";
 const REDACTED_KEY: &str = "[REDACTED PRIVATE KEY]";
-const REDACTION_UNAVAILABLE: &str = "[redaction-unavailable]";
+pub(crate) const REDACTION_UNAVAILABLE: &str = "[redaction-unavailable]";
 
 pub(crate) fn rozgrzej() {
     let _ = (

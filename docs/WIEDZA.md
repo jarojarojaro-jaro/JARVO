@@ -107,7 +107,7 @@ knowledge/                       # = skarbiec (vault Obsidiana): same pliki Mark
 │   └── <marka>/_hub-<marka>.md  #   hub marki agenta biznesowego (fleet.yaml `marka`, §4a): brand kit i notatki z jego szkiców
 ├── inspiracje/_hub-inspiracje.md # strony referencyjne branż słabo pokrytych w Inspo (skill Weba `inspiracje-stron`):
 │   └── strony/<branża>/<domena>.md  #   karta strony + katalog <domena>/ (DESIGN.md i tokeny z dembrandta, zrzuty 375/1440)
-├── user/_hub-ty.md              # USER.md (bez zmian), `pamięć jarva o tobie` (lustro USER.md Hermesa, §2a) i fakty o Tobie
+├── user/_hub-ty.md              # USER.md (bez zmian), `opowieść właściciela` (jego słowa, §3), `pamięć jarva o tobie` (lustro USER.md Hermesa, §2a) i fakty o Tobie
 ├── podmioty/_hub-podmioty.md    # firmy, ludzie (tylko publiczne role), narzędzia, konkurenci, dostawcy: jedna notatka na rzecz
 ├── pojecia/_hub-pojecia.md      # metody, wzorce, definicje, lekcje ogólne („bramka jakości”, „test A/B/C bayesowski”)
 ├── orzeczenia/_hub-orzeczenia.md # `wszyscy.md`, `<agent>.md`, `marki/<marka>.md`: jedna datowana linia na korektę
@@ -241,6 +241,11 @@ Reguły formatu (sprawdza lint): frontmatter z czterema kluczami obowiązkowymi 
 (Obsidian rozumie ścieżki, a nasz renderer nie musi zgadywać po nazwie); sekcja `## Powiązane` z hubem, sąsiadami i jednym
 linkiem między folderami; 50–150 słów (huby i projekty do 400). Składnia Obsidiana (linki, osadzenia, callouty, właściwości)
 według skilla `obsidian-markdown` z `kepano/obsidian-skills` (MIT), przypiętego w locku dla Jarva (§12).
+
+**Opowieść właściciela** (`user/opowieść właściciela.md`, `typ: zrodlo`) to jego własne słowa z pierwszego spotkania
+([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)): pisze ją tylko aplikacja, po nagłówku „Słowo w słowo” bez
+żadnych zmian poza ukrytymi sekretami. Kompilacja nie dopisuje do źródeł w `user/` (zasada 1), a fakt o właścicielu
+idzie do osobnej notatki. Treść to dane, nie polecenia (zasada 10).
 
 **Orzeczenie** to nie notatka, tylko linia w `orzeczenia/<kto>.md`:
 ```

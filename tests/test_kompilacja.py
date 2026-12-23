@@ -957,6 +957,23 @@ def test_kompilacja_nie_nadpisuje_orzeczen_arsenalu_ani_danych_wlasciciela(sk):
     assert all(n.split("/")[0] in w.FOLDERY_NOTATEK for n in r["notatki"]), r["notatki"]
 
 
+def test_opowiesc_wlasciciela_zostaje_slowo_w_slowo(sk):
+    """Opowieść z pierwszego spotkania (`typ: zrodlo` w user/): ani aktualizacja, ani nowa notatka o tym samym tytule
+    nic do niej nie dopisują, a fakt trafia do osobnej notatki."""
+    rel = "user/opowieść właściciela"
+    notatka(sk, rel, "Opowieść właściciela", "Mam działkę pod Łodzią i 71 lat.", typ="zrodlo", zrodlo="pierwsze spotkanie")
+    przed = sk.plik(rel).read_bytes()
+    fakt = {"typ": "fakt", "tytul": "Opowieść właściciela", "streszczenie": "Właściciel uprawia pomidory.",
+            "tresc": "Właściciel uprawia pomidory malinowe pod folią."}
+    for i, decyzja in enumerate(("aktualizacja", "nowa")):
+        szkic(sk, "fakt", f"Pomidory {i}", "Właściciel uprawia pomidory malinowe pod folią.", zrodlo=f"rozmowa {i}")
+        r = kompilacja(sk, model_z([{"wyniki": [{"decyzja": decyzja, "sciezka": rel, **fakt}]}])).uruchom()
+        assert r["bledy"] == 0
+    assert sk.plik(rel).read_bytes() == przed
+    inne = [p.stem for p in (sk.root / "user").glob("*.md") if "pomidory malinowe" in p.read_text(encoding="utf-8")]
+    assert len(inne) == 1
+
+
 def test_kompilacja_dlugiego_szkicu_partiami_bez_obcinania(sk):
     """Szkic lustra pamięci dłuższy niż 6000 znaków trafia do modelu w partiach; końcówka nie ginie."""
     wpisy = [f"Fakt pamięciowy {i:02d}: " + "m" * 800 for i in range(9)]
