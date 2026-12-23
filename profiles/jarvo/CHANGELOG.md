@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.
 - Wykonawca kroków na telefonie pyta najpierw szybkich dostawców z `konfig/telefon-wykonawcy.json`, a dostawca głównego modelu jest zapasem.
 - Gdy serwerowi zabraknie pamięci, ginie tylko proces, który ją zajął, a Jarvo i rozmowy działają dalej.
 - Lista nad polem pisania u Operatora i Kernela pokazuje też prace puszczone osobno (agent, pomocnik, budowa, wgranie) z modelem, krokami, zużyciem i wynikiem, a kliknięcie otwiera kroki agenta albo log programu; meldunek automatu jest zwiniętą szarą linią.
