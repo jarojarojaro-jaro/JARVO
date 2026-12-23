@@ -270,6 +270,12 @@ def enter(strona, selektor: str) -> None:
     strona.locator(selektor).press("Enter", timeout=15000)
 
 
+def ustoi(strona) -> None:
+    """Czeka na koniec animacji wejścia (treść ekranu wjeżdża razem z windą); animacje bez końca się nie liczą."""
+    strona.wait_for_function("""() => document.getAnimations().every((a) => a.playState !== 'running'
+        || a.effect.getTiming().iterations === Infinity)""", timeout=15000)
+
+
 def zrzut(strona, katalog: Path, nazwa: str) -> str:
     plik = katalog / f"{nazwa}.jpg"
     strona.screenshot(path=str(plik), type="jpeg", quality=85)
@@ -329,7 +335,7 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
     strona.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
     jezyk = strona.get_attribute(".j-poz [data-jezyk]", "data-jezyk")
     musi(jezyk == "pl", f"spotkanie w przeglądarce pl-PL nie jest po polsku: {jezyk}")
-    strona.wait_for_timeout(800)
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "poznanie-witaj"))
     strona.click("[data-swiatlo]")
     strona.wait_for_selector('.j-poz[data-krok="imie"] [data-imie]', timeout=15000)
@@ -348,7 +354,7 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
     strona.fill("[data-historia]", OSOBA["historia"], timeout=10000)
     for rodzaj in ("miejsce", "narzedzie"):
         strona.wait_for_selector(f'.j-tab [data-kartka="{rodzaj}"]', timeout=10000)
-    strona.wait_for_timeout(600)
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "poznanie-opowiesc"))
     # `title` ma cały wpis: na tablicy długi wpis stoi w kilku wierszach
     kartki = strona.locator(".j-tab [data-kartka] b").evaluate_all("(wpisy) => wpisy.map((b) => b.title)")
@@ -360,7 +366,7 @@ def punkt_poznanie(strona, base: str, token: str, stan: Stan, wyniki: Path, zrzu
     enter(strona, dalej)
     # pokaz „co umiemy”: cztery pokoje, odpowiedzi są już zapisane, „Dalej” działa od razu
     strona.wait_for_selector('.j-poz[data-krok="pokaz"] [data-pokaz="komputer"]', timeout=15000)
-    strona.wait_for_timeout(600)
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "poznanie-pokaz"))
     enter(strona, dalej)
     strona.wait_for_selector('.j-poz[data-krok="mozg"]', timeout=15000)
@@ -379,6 +385,7 @@ def punkt_mozg(ctx, strona, wyniki: Path, zrzuty: list, prawdziwy: bool) -> dict
     musi([kupony.nth(i).get_attribute("data-kupon") for i in range(min(kupony.count(), 3))] ==
          ["chatgpt", "lokalny", "klucz"] or kupony.nth(2).get_attribute("data-kupon") == "cli",
          "karta mózgu bez odpowiedzi: konto ChatGPT, model na tym komputerze, klucz API")
+    ustoi(strona)
     zrzuty.append(zrzut(strona, wyniki, "mozg-karta"))
     out = {}
     # ChatGPT kodem urządzenia: do ekranu z kodem; atrapa tras Hermesa albo (--prawdziwy-chatgpt) prawdziwe OpenAI
@@ -596,7 +603,7 @@ def punkt_zrzuty(browser, ctx, base: str, watek: str | None, wyniki: Path, zrzut
                     try:
                         s.goto(base + "/jarvo#/")
                         s.wait_for_selector('.j-poz[data-krok="witaj"] [data-swiatlo]', timeout=30000)
-                        s.wait_for_timeout(800)
+                        ustoi(s)
                         zrzuty.append(zrzut(s, wyniki, f"poznanie-{motyw}-{szer}"))
                     finally:
                         user_md.write_bytes(po_tescie)
