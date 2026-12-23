@@ -46,6 +46,20 @@ test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany
   assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", [], null), null);
 });
 
+test("pokoje pokazu: wynik stoi, praca się rusza, nazwa firmy zawsze się mieści", () => {
+  const { sala, zmiesc } = vm.runInContext(`(() => { ${fs.readFileSync(path.join(SRC, "37-budynek.js"), "utf8")}\n${fs.readFileSync(path.join(SRC, "37-budynek-pokaz.js"), "utf8")}
+    ;return { sala: budSala, zmiesc: budZmiesc }; })()`, vm.createContext({ Zasoby: { daj() {} } }));
+  const obraz = (nr, p, t, nazwa = "Kometa") => [...sala(nr, p, t, true, { nazwa }).d].join();
+  for (let nr = 0; nr < 4; nr++) {
+    assert.ok(obraz(nr, 1, 100) === obraz(nr, 1, 987654), `pokój ${nr}: gotowy wynik mruga`);       // rysowany raz i trzymany w pamięci
+    assert.strictEqual(new Set([-1, 0.1, 0.35, 0.6, 0.85, 1].map((p) => obraz(nr, p, 100))).size, 6, `pokój ${nr}: praca stoi`);
+    for (const nazwa of ["", "Ола", "Przedsiębiorstwo Wielobranżowe Konstantynopolitańczykowianeczka"]) obraz(nr, 0.95, 5, nazwa);      // bez nazwy w kroju: zwykłe linie
+  }
+  assert.strictEqual(zmiesc("Pizzeria Kometa", 80).w, zmiesc("Kometa", 80).w);                      // samo słowo, które coś mówi
+  for (const [nazwa, maks] of [["Ola", 80], ["Studio Ola", 80], ["Salon Loki Radom", 80], ["Kometa", 44]]) assert.ok(zmiesc(nazwa, maks).w <= maks, nazwa);
+  assert.strictEqual(zmiesc("Ола", 80), null);
+});
+
 test("Trasa: link do notatki Mózgu przeżywa przywrócenie adresu po starcie", () => {
   // 30.11: adres #/mozg?o=<notatka> otwarty w nowej karcie kończył na samym #/mozg, bo trasa gubiła zapytanie
   const h = "#/mozg?k=zespol&o=agenci%2Fjarvo-web%2Fzasady%20pracy";
@@ -939,7 +953,7 @@ test("Poznanie.dopisz: początek zdania w nowym akapicie, bez pustych linii na p
 });
 
 test("kwestiaPoznania: stała kwestia na każdy krok, tekst w obu językach, bez wstawek (gotowe nagrania)", () => {
-  eq(kwestiaPoznania("witaj", {}), null);
+  eq([kwestiaPoznania("witaj", {}), kwestiaPoznania("pokaz", {})], [null, null]);                       // w pokazie mówi każdy pokój osobno
   eq(["imie", "zajecie", "firma", "cel", "historia", "mozg"].map((k) => kwestiaPoznania(k, {})), ["imie", "zajecie", "firma", "cel", "historia", "mozg"]);
   eq(kwestiaPoznania("firma", { maFirme: true }), "firma_nazwa");
   eq([{ zapisane: true }, { model: true }, { model: true, start: true }, { start: true }].map((d) => kwestiaPoznania("mozg", d)), ["mozg_zapisane", "gotowe", "mam_mozg", "mam_mozg"]);

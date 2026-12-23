@@ -1244,7 +1244,15 @@ innych kanałów etap 6.
   5. **Co jest teraz najważniejsze?**: jedna odpowiedź, inne propozycje dla firmy, inne dla reszty, albo własna.
   6. **Opowiesz mi więcej?**: nieobowiązkowy dodatek, duża kartka na swobodny tekst (do 20 000 znaków) i początki zdań
      dla kogoś, kto nie wie, od czego zacząć. Puste = **Na razie pomiń**.
-  7. **Mózg** (niżej).
+  7. **Co umiemy** (pokaz, ok. 20 s): Jarvo oprowadza po czterech pokojach, a w każdym na ekranie powstaje jedna praca od
+     pustego ekranu do gotowego wyniku: strona (z nazwą firmy albo imieniem), film, notatka ze źródeł i wypełniony
+     formularz. Do każdej nagłówek i zdanie, które Jarvo mówi (`mowa.pokaz_<pokój>`). Szeroki ekran ma pokoje 2 × 2,
+     a Jarvo jeździ windą między rzędami; na węższym jest jeden pokój na raz. Scena trwa tyle co nagranie (`Glos.dlugosc`),
+     a bez głosu 4,7 s, więc podmiana mp3 nie wymaga zmian w kodzie. Pokój, kropka z nazwą i strzałki przechodzą od razu,
+     **Dalej** działa od pierwszej chwili, a po ostatnim pokoju krok czeka. Przy `prefers-reduced-motion` stoją cztery
+     gotowe wyniki. Odpowiedzi są już zapisane, więc odświeżenie wraca do pokazu dzięki szkicowi; **Popraw opowieść**
+     z mózgu wraca prosto do mózgu.
+  8. **Mózg** (niżej).
 
   Odpowiedzi Jarvo przypina na ścianie pracowni, a z opowieści także to, co rozpozna bez modelu (`Poznanie.znaki`): linki,
   konta, większe miasta i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Rozpoznaną kartkę zdejmuje
@@ -1257,7 +1265,8 @@ innych kanałów etap 6.
   albo mocno powiększonym ekranie (`is-maly`) pasek jedzie z treścią. Odpowiedzi i krok są w `localStorage`
   (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
-  - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia i wieża zespołu rysowane kodem
+  - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia, pokoje pokazu
+    (`37-budynek-pokaz.js`: każdy pokój to funkcja postępu 0..1, gotowy wynik rysuje się raz) i wieża zespołu rysowane kodem
     w buforze pikseli na `<canvas>`, bez obrazów, razem z Jarvem (`BUD_GLOWA`, `BUD_TULOW`, ręce `budReka` w pozach
     `BUD_POZY`; z tego samego kodu `site/tools/robot.js` robi części atlasu strony). Piksel rysunku to całkowita liczba pikseli ekranu, jak na stronie. Nagłówki to ten sam pikselowy krój z polskimi znakami
     (`Napis`; czytnik ekranu dostaje zwykłe zdanie). Gdy pakiet się nie wczyta, kroki działają bez obrazu. Przy

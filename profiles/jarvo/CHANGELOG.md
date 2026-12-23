@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W pierwszym spotkaniu Jarvo oprowadza po czterech pokojach, w których na oczach powstają strona, film, notatka ze źródeł i wypełniony formularz.
 - Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z tego, co podał i napisał o sobie, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).
 - Kto podał w pierwszym spotkaniu prawie samo imię, dostaje w pierwszej sesji jedno pytanie zamiast przypadkowych zadań; brak firmy to zwykły przypadek.
 - Gdy model odmówi w pierwszej sesji (za dużo zapytań, brak środków, zły klucz, brak sieci), panel mówi po polsku albo angielsku, co się stało i co zrobić. Przy chwilowym limicie próbuje sam, w reszcie wystarczy Ponów, a sesja nie przepada.

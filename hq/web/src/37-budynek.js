@@ -686,9 +686,9 @@ function budScena(plotno, dom, naUklad) {
     if (!W) return;
     const f = S.final ? t - finalOd : -1, swit = f < 0 ? 0 : ruch() ? gladko((f - 1500) / 2600) : 1;
     oswietl(jasnosc);
-    // piętra pod kamerą
+    // piętra pod kamerą, górne na końcu: zasłania wieżę, która na telefonie jest wyższa niż jej piętro
     const p0 = Math.min(3, Math.floor(poz)), przes = Math.round((poz - p0) * H);
-    for (const [nr, oy] of [[p0, -przes], [p0 + 1, H - przes]]) {
+    for (const [nr, oy] of [[p0 + 1, H - przes], [p0, -przes]]) {
       if (nr > 3 || oy >= H) continue;
       const src = nr === 0 ? swiatlo.d : pietra[nr].d, od = Math.max(0, -oy), ile = H - Math.max(0, -oy) - Math.max(0, oy);
       buf.d.set(src.subarray(od * W, (od + ile) * W), Math.max(0, oy) * W);

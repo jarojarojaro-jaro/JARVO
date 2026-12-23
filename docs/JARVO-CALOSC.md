@@ -289,7 +289,8 @@ skrót): klucz wpisuje się sam i użytkownik od razu jest w środku ([HQ.md §5
 Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: pikselowy budynek z jarvo.pl
 od środka, najpierw ciemny. Jarvo pyta bez modelu o imię (staje na szyldzie nad drzwiami), zajęcie, firmę z linkami i to, co
 najważniejsze, a kto chce, dopisuje własną opowieść; odpowiedzi przypina na ścianie. Trafiają do `USER.md` w skarbcu (pola
-szablonu `onboarding-interview`). Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,
+szablonu `onboarding-interview`). Potem w czterech pokojach na oczach powstają strona, film, notatka ze źródeł i wypełniony
+formularz, czyli krótko to, co zespół umie. Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,
 program z subskrypcją albo klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli
 tego dostawcy, `mozg.rs`). Podłączenie zapala cały budynek, Jarvo mówi „O, tak lepiej! Mam mózg, no to do roboty.” i otwiera wątek
 **Pierwsza sesja** (raz na instalację, liczona dopiero po udanej odpowiedzi modelu, skill `pierwsza-sesja`): Jarvo czyta, co właściciel o sobie podał

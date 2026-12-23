@@ -213,7 +213,7 @@ function budPokazKomputer(R, p, t) {
   const k = Math.max(1, droga.findIndex(([q]) => p < q)), [a, ax, ay] = droga[p >= 1 ? 8 : k - 1], [b, bx, by] = droga[p >= 1 ? 9 : k], e = budE(p, a, b);
   const klik = [0.13, 0.36, 0.61, 0.78].map((q) => budLin(p, q, q + 0.07)).find((q) => q > 0 && q < 1) || 0;
   budKursor(R, ax + (bx - ax) * e, ay + (by - ay) * e, klik);
-  budPieczatka(R, 63, 28, budLin(p, 0.93, 0.98));
+  budPieczatka(R, 68, 27, budLin(p, 0.93, 0.98));
 }
 
 const BUD_POKAZ = [budPokazStrona, budPokazFilm, budPokazResearch, budPokazKomputer];
