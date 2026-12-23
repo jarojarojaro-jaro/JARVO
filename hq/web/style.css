@@ -1280,6 +1280,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-fala i { display: block; width: 3px; height: 16px; background: currentColor; opacity: .35; transform: scaleY(.18); transform-origin: 50% 50%; transition: transform .08s linear; }
 .j-fala.is-mowi i { background: var(--j-uwaga); opacity: 1; }
 .j-glos-b { gap: 9px; }
+.j-poz-gora .j-jezyk-b { flex: none; gap: 0; font: 700 14px/1 var(--j-font-ui); letter-spacing: .04em; }
+.jarvo-app .j-poz-gora .j-jezyk-b:hover { text-decoration: none; }
+.j-jezyk-b span { padding: 6px 7px; }
+.j-jezyk-b .is-teraz { background: #B8FF3D; color: #0E121A; }
 .j-glos-b svg { flex: none; }
 
 /* treść na ścianie; wchodzi, gdy winda stanie na piętrze */
@@ -1577,6 +1581,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-sciana b { font-size: 15px; }
   .j-poz-mowa { font-size: 13.5px; }
 }
+@container app (max-width: 420px) { .j-poz-gora .j-poz-pomin { width: min-content; font-size: 14px; line-height: 1.15; text-align: right; } }
 @container app (max-width: 385px) { .j-napis { --n: 2.5px; } .j-poz-kroki { gap: 3px; } .j-poz-kroki li { width: 8px; height: 8px; } .jarvo-app .j-poz .j-poz-akcje > .j-btn-glowny { padding: 0 18px; font-size: 19px; gap: 14px; } .j-poz .j-poz-akcje { gap: 10px 20px; } }
 @container app (max-width: 345px) { .j-poz-gora .j-poz-kroki { display: none; } .jarvo-app .j-poz .j-btn-glowny { padding: 0 18px; font-size: 18px; } }
 @media (prefers-reduced-motion: reduce) {

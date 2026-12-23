@@ -11,11 +11,12 @@ const PLUGIN = "jarvo-hq";
 const cx = (...xs) => xs.filter(Boolean).join(" ");
 
 // Język HQ = język dashboardu Hermesa (przełącznik w lewym dolnym rogu). Polski albo angielski:
-// każdy inny język dashboardu dostaje angielskie HQ. Bez jawnego wyboru w przełączniku: polski.
-// App ustawia HQ_LANG z kontekstu i18n przy każdym renderze (<html lang> zmienia się dopiero po renderze).
-let HQ_LANG = null;
+// każdy inny język dashboardu dostaje angielskie HQ. Bez jawnego wyboru: polski, a nowej osobie wybiera język
+// przeglądarka, zanim zobaczy pierwszy ekran (jezykNaStart w 03-trasa.js).
+// App ustawia HQ_LANG i HQ_I18N z kontekstu i18n przy każdym renderze (<html lang> zmienia się dopiero po renderze).
+let HQ_LANG = null, HQ_I18N = null, HQ_WYBRANY = null;      // HQ_WYBRANY: wybór w tej karcie, gdy localStorage jest zablokowany
 function chosenLocale() {
-  try { return localStorage.getItem("hermes-locale"); } catch (_) { return null; }
+  try { return localStorage.getItem("hermes-locale") || HQ_WYBRANY; } catch (_) { return HQ_WYBRANY; }
 }
 const isPL = () => {
   const chosen = chosenLocale();
@@ -24,6 +25,16 @@ const isPL = () => {
 const L = (pl, en) => (isPL() ? pl : en);
 // język dashboardu Hermesa (kontekst i18n)
 const useHostI18n = (SDK && SDK.useI18n) || (() => null);
+// Zmiana języka całego panelu: przez i18n dashboardu, więc klasyczne strony Hermesa mówią tak samo; bez niego
+// hermes-locale w localStorage i odświeżenie. Angielski słownik (osobny pakiet) wchodzi wcześniej, więc otwarty widok
+// zostaje na miejscu i nie miga drugim językiem.
+async function ustawJezyk(j) {
+  if (j !== "pl") await Zasoby.wczytaj("en");
+  HQ_LANG = HQ_WYBRANY = j;
+  if (HQ_I18N && HQ_I18N.setLocale) { HQ_I18N.setLocale(j); return; }
+  try { localStorage.setItem("hermes-locale", j); } catch (_) { /* zablokowane */ }
+  location.reload();
+}
 
 // Pakiety na żądanie (docs/HQ.md §2f): build (jarvo skrypt hqbuild) wstawia mapę {nazwa: {js, css, zalezy}} w miejsce
 // znacznika; w pełnym pakiecie (demo, testy) mapy nie ma i wszystko jest już wczytane. Pakiet rejestruje swoje nazwy

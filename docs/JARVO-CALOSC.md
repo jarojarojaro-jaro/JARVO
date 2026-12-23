@@ -287,7 +287,7 @@ Przed dashboardem **strona logowania** jak strona tytułowa magazynu: winieta �
 Instalator i `jarvo open` otwierają ją z **kluczem jednorazowym** w adresie (15 min, jedno użycie, tylko
 skrót): klucz wpisuje się sam i użytkownik od razu jest w środku ([HQ.md §5](HQ.md#5-motyw-fosfor-wygląd-całego-dashboardu)).
 Przy pierwszym wejściu (w `USER.md` nie ma imienia) czeka **pierwsze spotkanie** na całym ekranie: pikselowy budynek z jarvo.pl
-od środka, najpierw ciemny. Jarvo pyta bez modelu o imię (staje na szyldzie nad drzwiami), zajęcie, firmę z linkami i to, co
+od środka, najpierw ciemny, w języku przeglądarki (polski albo angielski, przełącznik PL / EN). Jarvo pyta bez modelu o imię (staje na szyldzie nad drzwiami), zajęcie, firmę z linkami i to, co
 najważniejsze, a kto chce, dopisuje własną opowieść; odpowiedzi przypina na ścianie. Trafiają do `USER.md` w skarbcu (pola
 szablonu `onboarding-interview`). Potem w czterech pokojach na oczach powstają strona, film, notatka ze źródeł i wypełniony
 formularz, czyli krótko to, co zespół umie. Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,

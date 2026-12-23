@@ -143,8 +143,8 @@ Object.assign(SLOWNIK.en, {
   "poz.zajecie_o": "Work, school, home, a passion. Say it your way or pick one.", "poz.zajecie": "What you do", "poz.zajecie_przyklad": "e.g. I bake sourdough bread",
   "poz.zaj.firma": "I run a business", "poz.zaj.etat": "I have a job", "poz.zaj.nauka": "I'm studying", "poz.zaj.tworze": "I make things", "poz.zaj.emerytura": "I'm retired",
   "poz.firma_o": "If not, that's fine too. The team works just as well for a business, school or a passion.", "poz.firma_nazwa_o": "I'll put it on the wall and remember who we work for.",
-  "poz.firma_tak": "Yes, I do", "poz.firma_tak_o": "A business or a brand", "poz.firma_nie": "No, I don't", "poz.firma_nie_o": "It's just me", "poz.firma_nazwa": "Business name", "poz.firma_przyklad": "e.g. Kometa Pizza",
-  "poz.firma_linki": "Website, Instagram or a Google Maps link, if you have them", "poz.firma_linki_przyklad": "e.g. kometapizza.pl @kometa.pizza",
+  "poz.firma_tak": "Yes, I do", "poz.firma_tak_o": "A business or a brand", "poz.firma_nie": "No, I don't", "poz.firma_nie_o": "It's just me", "poz.firma_nazwa": "Business name", "poz.firma_przyklad": "e.g. Comet Pizza",
+  "poz.firma_linki": "Website, Instagram or a Google Maps link, if you have them", "poz.firma_linki_przyklad": "e.g. cometpizza.com @comet.pizza",
   "poz.cel_o": "Pick one and we'll start there. You can tell me the rest in a moment.", "poz.cel_inny": "Something else", "poz.cel_inny_przyklad": "Something else? Type it",
   "poz.cel.klienci": "More customers", "poz.cel.czas": "Less paperwork and messages", "poz.cel.rolki": "Reels and videos", "poz.cel.strona": "A new website", "poz.cel.reklamy": "Online ads",
   "poz.cel.nauka": "Learning something", "poz.cel.projekt": "Finishing a project", "poz.cel.wolne": "Having more time", "poz.cel.pokazac": "Showing my work to the world", "poz.cel.porzadek": "Getting organised",
@@ -158,7 +158,7 @@ Object.assign(SLOWNIK.en, {
   "poz.milo": "Nice to meet you, {imie}.",
   "poz.historia_o": "This one is optional. Who you are, what you enjoy and what eats your time. One sentence or two pages.",
   "poz.historia": "Your story",
-  "poz.historia_p1": "E.g. I run a small pizzeria in Kraków with my sister. Replying to messages and planning shifts eats most of my time. I want a full house on weekdays too. Website: kometapizza.pl",
+  "poz.historia_p1": "E.g. I run a small pizzeria in Bristol with my sister. Replying to messages and planning shifts eats most of my time. I want a full house on weekdays too. Website: cometpizza.com",
   "poz.historia_p2": "E.g. I'm in my second year of high school. I play bass, record in Ableton, and next year I have a maths exam I dread.",
   "poz.historia_p3": "E.g. Retired for two years. I have a garden, three grandchildren and a box of old photos I want to turn into a family album.",
   "poz.historia_p4": "E.g. I write software after hours. I have three projects started and none finished. Help me pick one and see it through.",
@@ -334,9 +334,16 @@ const Poznanie = {
 // Mówione kwestie: stałe, bez imienia w środku (imię jest tylko na ekranie), bo mogą mieć gotowe nagranie
 // hq/web/glos/<język>/<klucz>.mp3. Tekst kwestii to „mowa.<klucz>”; zmiana tekstu wymaga nowego nagrania.
 const POZNANIE_MOWA = ["imie", "zajecie", "firma", "firma_nazwa", "cel", "historia", "pokaz_strona", "pokaz_film", "pokaz_research", "pokaz_komputer", "mozg", "mozg_zapisane", "mam_mozg", "gotowe"];
+// tekst w obu językach: po zmianie języka gotowa odpowiedź dalej jest gotową odpowiedzią, a nie czyimś opisem
+const wObuJezykach = (klucz) => [SLOWNIK.pl[klucz], SLOWNIK.en[klucz]];
+const gotowaOdpowiedz = (grupa, klucze, t) => klucze.find((k) => wObuJezykach(`poz.${grupa}.${k}`).includes(t));
 // zapisane wcześniej zajęcie: gotowa odpowiedź wraca jako wybór, reszta jako własny opis
-const zajecieZTekstu = (t) => { const status = POZNANIE_ZAJECIA.find((k) => T(`poz.zaj.${k}`) === t); return status ? { status } : { zajecie: t }; };
+const zajecieZTekstu = (t) => { const status = gotowaOdpowiedz("zaj", POZNANIE_ZAJECIA, t); return status ? { status } : { zajecie: t }; };
+// wybrany cel w bieżącym języku; własne słowa zostają, jakie są
+const celPoznania = (t) => { const k = gotowaOdpowiedz("cel", [...POZNANIE_CELE.firma, ...POZNANIE_CELE.inne], t); return k ? T(`poz.cel.${k}`) : t; };
 const mowaPoznania = (klucz) => ({ nagranie: klucz, tekst: T(`mowa.${klucz}`) });
+// błąd trzymany jako klucz tekstu albo błąd API, więc po zmianie języka mówi już w nowym
+const bladTekst = (b) => (!b ? "" : typeof b === "string" ? T(b) : b.status ? b.tekst() : T("blad.siec"));
 // klucz kwestii na dany krok. W ciemnym holu Jarvo milczy: przeglądarka nie gra dźwięku przed pierwszym kliknięciem,
 // więc „Cześć” pada dopiero po zapaleniu światła.
 function kwestiaPoznania(krok, d) {
@@ -372,11 +379,11 @@ function MozgChatgpt({ gotowe, wejscie }) {
           if (!stop) gotowe(mozg);
           return;
         }
-        if (r.status !== "pending") { sid.current = ""; setSt((x) => ({ ...x, etap: "blad", blad: T(r.status === "expired" ? "poz.chatgpt_wygasl" : "poz.chatgpt_blad") })); return; }
+        if (r.status !== "pending") { sid.current = ""; setSt((x) => ({ ...x, etap: "blad", blad: r.status === "expired" ? "poz.chatgpt_wygasl" : "poz.chatgpt_blad" })); return; }
       } catch (e) {
         if (stop) return;
-        if (e.status === 404) { sid.current = ""; setSt((x) => ({ ...x, etap: "blad", blad: T("poz.chatgpt_wygasl") })); return; }
-        if (e.status && e.status !== 0) { setSt((x) => ({ ...x, etap: "blad", blad: e.tekst() })); return; }
+        if (e.status === 404) { sid.current = ""; setSt((x) => ({ ...x, etap: "blad", blad: "poz.chatgpt_wygasl" })); return; }
+        if (e.status && e.status !== 0) { setSt((x) => ({ ...x, etap: "blad", blad: e })); return; }
       }
       t = setTimeout(krok, Math.max(3, st.co) * 1000);
     };
@@ -391,7 +398,7 @@ function MozgChatgpt({ gotowe, wejscie }) {
       setSt({ etap: "czeka", kod: r.user_code, url: r.verification_url, sid: r.session_id, co: r.poll_interval || 5, blad: null });
       try { window.open(r.verification_url, "_blank", "noopener"); } catch (_) { /* blokada okien: zostaje przycisk */ }
     } catch (e) {
-      setSt({ etap: "blad", kod: "", url: "", sid: "", co: 5, blad: e.status ? e.tekst() : T("blad.siec") });
+      setSt({ etap: "blad", kod: "", url: "", sid: "", co: 5, blad: e });
     }
   };
   // panel po http pod adresem IP nie ma schowka: copyText próbuje starszą drogą, a gdy i ta odmówi, zaznaczamy kod
@@ -405,7 +412,7 @@ function MozgChatgpt({ gotowe, wejscie }) {
       <p class="j-mozg-o">${T("poz.chatgpt_jak")}</p></div>`;
   }
   if (st.etap === "blad") {
-    return html`<div class="j-mozg-tresc"><p class="j-poz-blad" role="alert">${st.blad}</p>
+    return html`<div class="j-mozg-tresc"><p class="j-poz-blad" role="alert">${bladTekst(st.blad)}</p>
       <button type="button" class="j-btn" ref=${wejscie} onClick=${zacznij}>${T("poz.ponow")}</button></div>`;
   }
   return html`<div class="j-mozg-tresc">
@@ -442,7 +449,7 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
       setKlucz("");
       gotowe(r);
     } catch (err) {
-      setSt({ trwa: false, blad: err.status ? err.tekst() : T("blad.siec") });
+      setSt({ trwa: false, blad: err });
     }
   };
   const rejestracja = (dostawcy.find((d) => d.id === id) || {}).rejestracja;
@@ -462,7 +469,7 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
       : (rejestracja
         ? html`${T("poz.klucz_brak")} <a href=${rejestracja} target="_blank" rel="noopener noreferrer">${rejestracja.replace(/^https?:\/\//, "").replace(/\/$/, "")}</a>`
         : html`${T("poz.klucz_brak")} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a>`)}</p>
-    ${st.blad && html`<p class="j-poz-blad" role="alert">${st.blad}</p>`}
+    ${st.blad && html`<p class="j-poz-blad" role="alert">${bladTekst(st.blad)}</p>`}
     <div class="j-poz-akcje"><button type="button" class="j-btn j-btn-glowny" disabled=${!id || !ksztalt || st.trwa} onClick=${wyslij}>
       ${st.trwa ? html`<${Spinner}/>${T("poz.klucz_sprawdzam", { nazwa })}` : T("poz.klucz_podlacz")}${st.trwa ? null : html`<${Ikona} n="right" r=${16}/>`}</button></div>
   </div>`;
@@ -479,7 +486,7 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
     try {
       gotowe(await api.mozgCli(n.id));
     } catch (err) {
-      setSt({ trwa: "", blad: err.status ? err.tekst() : T("blad.siec") });
+      setSt({ trwa: "", blad: err });
     }
   };
   return html`<div class="j-mozg-tresc">
@@ -498,7 +505,7 @@ function MozgNarzedzie({ gotowe, narzedzia }) {
             ${st.trwa === n.id ? html`<${Spinner}/>${T("poz.cli_sprawdzam", { nazwa: n.nazwa })}` : T("poz.cli_podlacz", { nazwa: n.nazwa })}</button>
           <small class="j-mozg-o">${T("poz.cli_dziala")}</small>`}
     </div>`)}
-    ${st.blad && html`<p class="j-poz-blad" role="alert">${st.blad}</p>`}
+    ${st.blad && html`<p class="j-poz-blad" role="alert">${bladTekst(st.blad)}</p>`}
   </div>`;
 }
 
@@ -593,7 +600,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
       if (ustawInstalacje && r && r.instalacja) ustawInstalacje(r.instalacja);
       odswiez().catch(() => {});
     } catch (er) {
-      setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
+      setBlad(er);
     }
   };
 
@@ -608,7 +615,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
       setHfDane(r);
       setHfWybrana(r.wybrana || r.domyslna || (r.kwantyzacje && r.kwantyzacje[0] && r.kwantyzacje[0].id) || "");
     } catch (er) {
-      setHfBlad(er && er.tekst ? er.tekst() : T("poz.hf_blad"));
+      setHfBlad(er && er.tekst ? er : "poz.hf_blad");
     } finally {
       setHfLaduje(false);
     }
@@ -631,7 +638,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
       const r = await zadanie("POST", "/app/lokalne", { adres, domyslny: !!domyslny });
       gotowe({ dostawca: "local-ai", nazwa: r.adres, gotowosc: r.gotowosc || { rutyny: false } });
     } catch (er) {
-      setBlad(er && er.tekst ? er.tekst() : T("blad.siec"));
+      setBlad(er);
       setLaczy(false);
     }
   };
@@ -641,7 +648,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
 
   const proc = Math.max(0, Math.min(100, Number(inst.procent || 0)));
   const fmt = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace(".", isPL() ? "," : ".")} GB` : b >= 1e6 ? `${Math.round(b / 1e6)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : "");
-  const tekstBledu = mozgLokalnyJednoZdanie(blad || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : ""));
+  const tekstBledu = mozgLokalnyJednoZdanie(bladTekst(blad) || (inst.etap === "blad" ? (isPL() ? inst.blad : (inst.blad_en || inst.blad)) : ""));
   const serwery = plan.serwery || [];
   const plikiTxt = (n) => (isPL() ? `${n} ${n === 1 ? "plik" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? "pliki" : "plików"}`
     : `${n} file${n === 1 ? "" : "s"}`);
@@ -706,7 +713,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
           ${hfLaduje ? html`<${Spinner}/>` : null}${T("poz.hf_sprawdz")}</button>
       </div></label>
     ${!hfDane && !hfBlad && html`<p class="j-mozg-o">${T("poz.hf_podpowiedz")}</p>`}
-    ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${mozgLokalnyJednoZdanie(hfBlad)}</p>`}
+    ${hfBlad && html`<p class="j-poz-blad" role="alert" data-hf-blad="">${mozgLokalnyJednoZdanie(bladTekst(hfBlad))}</p>`}
     ${hfDane && html`<div class="j-mozg-hf-wynik" data-hf-wynik="">
       <div class="j-mozg-hf-nagl"><b>${hfDane.repo_id}</b>${(hfDane.format === "mlx" || hfDane.format_etykieta)
         && html`<span class="j-mozg-hf-tag" data-hf-format=${hfDane.format || ""}>${hfDane.format === "mlx"
@@ -774,7 +781,7 @@ function KartaMozgu({ gotowe, wejscie, otwarta = null, bezLokalnego = false, naP
   const [plan, setPlan] = useState(null);
   const id = useIdJarvo();
   const odswiezPlan = () => zadanie("GET", "/app/lokalne/plan").then((r) => { setPlan(r); return r; },
-    () => { setPlan({ mozliwy: false, serwery: [], instalacja: {}, powod: T("poz.lokalny_slaby_krotko") }); });
+    () => { setPlan({ mozliwy: false, serwery: [], instalacja: {}, powod: SLOWNIK.pl["poz.lokalny_slaby_krotko"], powod_en: SLOWNIK.en["poz.lokalny_slaby_krotko"] }); });
   useEffect(() => {
     let stop = false;
     api.kluczDostawcy().then((r) => { if (!stop) setLista(r); }, () => { if (!stop) setLista({ dostawcy: [], przedrostki: [] }); });
@@ -840,7 +847,7 @@ function Opowiesc({ tekst, ustaw, pole, pisze, maks }) {
     ustaw(nowy);
     requestAnimationFrame(() => { const p = pole.current; if (p) { p.focus({ preventScroll: true }); p.setSelectionRange(nowy.length, nowy.length); p.scrollTop = p.scrollHeight; } });
   };
-  const wolne = HISTORIA_ZDANIA.filter((n) => !tekst.includes(T(`poz.zdanie${n}`)));
+  const wolne = HISTORIA_ZDANIA.filter((n) => !wObuJezykach(`poz.zdanie${n}`).some((z) => tekst.includes(z)));
   return html`<label class="j-poz-kartka"><span class="j-sr">${T("poz.historia")}</span>
       <textarea ref=${pole} value=${tekst} placeholder=${T(`poz.historia_p${przyklad}`)} data-historia=""
         onInput=${(e) => { ustaw(e.target.value); pisze(); }}></textarea></label>
@@ -870,6 +877,14 @@ function ScianaKartki({ znaki: wszystkie, zdejmij }) {
       <small>${T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`)}</small><b>${z.wartosc}</b><${Ikona} n="x" r=${14}/></button>`}</li>`)}</ul>`;
 }
 
+// PL / EN w górnym pasku: jeden przycisk, który przełącza na drugi język; jego nazwa jest już w tym drugim języku,
+// żeby zrozumiał ją ten, kto go szuka
+function PrzelacznikJezyka({ teraz, zmien }) {
+  const drugi = teraz === "pl" ? "en" : "pl";
+  return html`<button type="button" class="j-link j-jezyk-b" data-jezyk=${teraz} lang=${drugi} onClick=${() => zmien(drugi)}
+    aria-label=${drugi === "en" ? "EN, switch to English" : "PL, przełącz na polski"}>${["pl", "en"].map((j) => html`<span key=${j} class=${cx(j === teraz && "is-teraz")}>${j.toUpperCase()}</span>`)}</button>`;
+}
+
 function Poznajmy({ koniec, poczatek = "witaj" }) {
   const got = useSklep((s) => s.gotowosc);
   const wlasciciel = useSklep((s) => s.wlasciciel);
@@ -883,7 +898,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [krok, setKrok] = useState(wznow ? szkic.krok : poczatek);
   const [d, setD] = useState(() => ({ ...POZNANIE_PUSTE, imie: (poczatek === "mozg" && wlasciciel && wlasciciel.imie) || "", ...(szkic || {}) }));
   const zmien = (n) => setD((x) => ({ ...x, ...n }));
-  const { historia, zdjete } = d;
+  const { historia, zdjete } = d, jezyk = isPL() ? "pl" : "en", cel = celPoznania(d.cel);
   const [serwer, setSerwer] = useState(null);             // GET /app/poznanie: to, co już zapisane
   const [zapisane, setZapisane] = useState(krok === "pokaz");          // pokaz przychodzi po zapisie, także po odświeżeniu
   const [prosto, setProsto] = useState(false);           // z opowieści prosto do mózgu („Popraw opowieść”), bez pokazu
@@ -897,8 +912,8 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [przewiniete, setPrzewiniete] = useState(false);  // górna belka dostaje tło, gdy treść wjeżdża pod nią
   const [uciete, setUciete] = useState(0);                // ile znaków opowieści się nie zmieściło
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
-  const [dymek, setDymek] = useState("");
-  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null), poprawka = useRef(false);
+  const [dymek, setDymek] = useState("");                 // „poz.dymek_<…>”
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null), mowiony = useRef(jezyk), poprawka = useRef(false);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
   const profil = !!(got && got.profil_wlasciciela);
@@ -908,13 +923,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const czyste = Poznanie.imie(d.imie);
   // ściana: odpowiedzi (stałe kartki) i to, co rozpoznane w polu firmy i w opowieści
   const linkiFirmy = useMemo(() => (d.maFirme ? Poznanie.linkiPola(d.linki) : []).filter((z) => !zdjete.includes(z.klucz)), [d.linki, d.maFirme, zdjete]);
-  const zOpowiesci = useMemo(() => Poznanie.znaki(historia).filter((z) => !zdjete.includes(z.klucz) && !linkiFirmy.some((l) => l.klucz === z.klucz)), [historia, zdjete, linkiFirmy]);
+  const zOpowiesci = useMemo(() => Poznanie.znaki(historia).filter((z) => !zdjete.includes(z.klucz) && !linkiFirmy.some((l) => l.klucz === z.klucz)), [historia, zdjete, linkiFirmy, jezyk]);
   // czego nie rozpoznaję w polu firmy, idzie słowo w słowo do opowieści; kartka dopiero po wyjściu z pola, bez migania
   const wpisy = useMemo(() => (d.maFirme ? Poznanie.wpisyPola(d.linki) : []).filter((z) => !zdjete.includes(z.klucz)), [d.linki, d.maFirme, zdjete]);
   const wpisyTekst = wpisy.length ? `${T("poz.wpis_prefiks")} ${wpisy.map((z) => z.wartosc).join(", ")}` : "";
   const historiaMaks = HISTORIA_MAKS - (wpisyTekst ? wpisyTekst.length + 2 : 0);
   const zajecie = Poznanie.zajecie(d.zajecie, d.status && T(`poz.zaj.${d.status}`), d.status === "firma");
-  const odpowiedzi = [["zajecie", zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", d.cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) >= POZNANIE_KROKI.indexOf(k))
+  const odpowiedzi = [["zajecie", zajecie], ["firma", d.maFirme ? d.firma : ""], ["cel", cel]].filter(([k, v]) => v.trim() && POZNANIE_KROKI.indexOf(krok) >= POZNANIE_KROKI.indexOf(k))
     .map(([rodzaj, v]) => ({ rodzaj, wartosc: v.trim(), klucz: `o:${rodzaj}`, stala: true }));
   const znaki = [...odpowiedzi, ...linkiFirmy, ...(krok === "firma" ? [] : wpisy), ...zOpowiesci];
   const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
@@ -979,6 +994,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     }, 60);
     return () => clearTimeout(t);
   }, [krok, obraz, krok === "firma" && !!d.maFirme]);
+  // zmiana języka: ta sama kwestia jeszcze raz, już po nowemu; krok, odpowiedzi i fokus zostają
+  useEffect(() => {
+    if (mowiony.current === jezyk) return;
+    mowiony.current = jezyk;
+    Glos.przygotuj(POZNANIE_MOWA.map(mowaPoznania));
+    if (kwestia) Glos.powiedz(mowaPoznania(kwestia));
+  }, [jezyk]);
   // pokaz: Jarvo mówi, a praca w pokoju trwa tyle co jego zdanie; potem następny pokój, którego jeszcze nie było. Po
   // ostatnim nic się samo nie dzieje. Bez ruchu wszystkie prace stoją gotowe, a dalej prowadzi tylko głos albo wybór
   useEffect(() => {
@@ -995,7 +1017,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       return { ...x, pokazane: Math.max(x.pokazane, nast), pokaz: nast < POZNANIE_POKAZ.length && nast >= x.pokazane ? nast : nr };
     }), wjazd + ms + 80);
     return () => clearTimeout(t);
-  }, [krok, d.pokaz, klikPokaz]);
+  }, [krok, d.pokaz, klikPokaz, jezyk]);
   // wybrany pokój gra od razu, a opuszczany i pominięte stoją gotowe
   const wejdzDoPokoju = (nr) => { Glos.odblokuj(); setKlikPokaz((n) => n + 1); setD((x) => ({ ...x, pokaz: nr, pokazane: Math.max(x.pokazane, x.pokaz + 1, nr) })); };
   // powitanie: Enter zapala światło, także gdy nic nie ma fokusu
@@ -1010,13 +1032,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     const klucze = znaki.map((z) => z.klucz), przed = znane.current;
     znane.current = klucze;
     const nowy = krok !== "mozg" && przed && znaki.find((z) => !przed.includes(z.klucz) && !z.stala);
-    if (nowy) setDymek(T(`poz.dymek_${nowy.link ? "link" : nowy.rodzaj}`));      // link, miejsce, narzedzie, wpis
+    if (nowy) setDymek(nowy.link ? "link" : nowy.rodzaj);      // link, miejsce, narzedzie, wpis
   }, [znaki.map((z) => z.klucz).join()]);
-  const mile = T("poz.milo", { imie: czyste });
+  const mile = T("poz.milo", { imie: czyste }), przypiete = dymek && T(`poz.dymek_${dymek}`);
   // dymek nie kłóci się z głosem: gdy Jarvo mówi, stoi w nim ta sama kwestia, potem reakcja na to, co ktoś właśnie wpisał,
   // a bez reakcji dalej kwestia. Przywitanie kroku samym napisem widać tylko przy wyciszonym głosie
   const reakcja = krok === "imie" ? (czyste.length > 1 ? mile : "")
-    : krok === "historia" ? dymek || (pisane.current && historia.length > 600 ? T("poz.dymek_duzo") : pisane.current && historia.length > 80 ? T("poz.dymek_pisze") : "") : dymek;
+    : krok === "historia" ? przypiete || (pisane.current && historia.length > 600 ? T("poz.dymek_duzo") : pisane.current && historia.length > 80 ? T("poz.dymek_pisze") : "") : przypiete;
   const poCichu = krok === "zajecie" ? (zajecie ? "" : mile)
     : krok === "firma" ? (zajecie ? T("poz.dymek_zajecie") : "")
       : krok === "cel" ? T(d.maFirme ? "poz.dymek_firma" : "poz.dymek_bez_firmy")
@@ -1035,7 +1057,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   // gotowości) sesji nie ma: serwer chce imienia z USER.md, więc zostaje „Do pracy”.
   const otworzSesje = () => {
     clearTimeout(czas.current);
-    akcje.zacznijPierwszaSesje().catch((e) => setSesja({ start: false, blad: e.status ? e.tekst() : T("blad.siec") }));
+    akcje.zacznijPierwszaSesje().catch((e) => setSesja({ start: false, blad: e }));
   };
   const zacznijSesje = (zRutynami = rutyny) => {
     if (sesja.start || !profil) return;
@@ -1066,6 +1088,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny));
   };
 
+  // drugi język: najpierw jego słownik i nagranie tej kwestii, potem cały ekran i głos w jednej chwili
+  const zmienJezyk = async (j) => {
+    Glos.odblokuj();
+    const k = krok === "pokaz" ? `pokaz_${POZNANIE_POKAZ[d.pokaz]}` : kwestia;
+    if (k) await Glos.gotowy({ nagranie: k, tekst: SLOWNIK[j][`mowa.${k}`] }, j);
+    ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
+  };
   // wyjście dźwięku wstaje już przy naciśnięciu, a nie dopiero przy kliknięciu, więc pierwsza kwestia nie czeka
   const wczesnyDzwiek = () => { if (navigator.userActivation && navigator.userActivation.isActive) Glos.odblokuj(); };
   const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setProsto(false); setKlikPokaz(0); setKrok(nastepny); };
@@ -1075,10 +1104,10 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     // linki zapisane wcześniej przez kogoś bez firmy nie mają tu pola, więc zostają
     const zostaja = d.maFirme || s.firma ? [] : (s.linki || []).filter((l) => !zdjete.includes(`l:${l.wartosc.toLowerCase()}`)).map((l) => ({ ...l, link: true }));
     const linki = Poznanie.linki(linkiFirmy, zOpowiesci, zostaja).map((l) => (s.linki || []).find((x) => x.wartosc.toLowerCase() === l.wartosc.toLowerCase()) || l);
-    const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(zajecie, 120), linki, cele: d.cel && d.cel === (s.cele || [])[0] ? s.cele : d.cel ? [jedna(d.cel, 120)] : [],
+    const wpisane = { firma: d.maFirme ? jedna(d.firma, 80) : "", zajecie: jedna(zajecie, 120), linki, cele: d.cel && d.cel === (s.cele || [])[0] ? [jedna(cel, 120), ...s.cele.slice(1)] : cel ? [jedna(cel, 120)] : [],
       historia: [historia.trim(), historia.includes(wpisyTekst) ? "" : wpisyTekst].filter(Boolean).join("\n\n") };
     // puste pole czyści to, co zapisane, więc puste idą tylko wtedy, gdy zapisane dane były tu wczytane i widoczne
-    const cialo = { imie: czyste, ...Object.fromEntries(Object.entries(wpisane).filter(([, v]) => serwer || v.length)) };
+    const cialo = { imie: czyste, jezyk, ...Object.fromEntries(Object.entries(wpisane).filter(([, v]) => serwer || v.length)) };
     const w = await api.poznanie(cialo);
     sklep.ustaw({ wlasciciel: w.wlasciciel || null, gotowosc: w.gotowosc || got });
     Pamiec.daj(POZNANIE_SZKIC, null);
@@ -1098,7 +1127,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       setKrok(poprawka.current ? "mozg" : "pokaz");
       poprawka.current = false;
     } catch (e) {
-      setZapis({ trwa: false, blad: e.status ? T("poz.blad_zapisu") : T("blad.siec") });
+      setZapis({ trwa: false, blad: e.status ? "poz.blad_zapisu" : "blad.siec" });
     }
   };
   // wyjście w połowie: samo imię wystarczy, żeby zapisać to, co już jest; bez zapisu szkic czeka w przeglądarce
@@ -1124,7 +1153,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const dalej = () => idz(POZNANIE_KROKI[POZNANIE_KROKI.indexOf(krok) + 1]);
   // „Prowadzę firmę” to już odpowiedź na „Masz swoją firmę?”: od razu pytamy o nazwę. Inne zajęcie cofa tylko tę
   // odpowiedź, nigdy „tak” wybrane samemu albo wpisaną nazwę. Gotowa odpowiedź staje obok własnego opisu, nie zamiast.
-  const prowadzi = (status, opis) => status === "firma" || opis.trim().toLowerCase() === T("poz.zaj.firma").toLowerCase();
+  const prowadzi = (status, opis) => status === "firma" || wObuJezykach("poz.zaj.firma").some((t) => t.toLowerCase() === opis.trim().toLowerCase());
   const wybierzZajecie = (status) => zmien({ status, ...(status === "firma" ? { maFirme: true } : prowadzi(d.status, d.zajecie) && !d.firma ? { maFirme: null } : {}) });
   const ustawHistorie = (t) => {
     const ponad = t.length - historiaMaks;
@@ -1153,7 +1182,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       e.preventDefault(); wejdzDoPokoju(n); e.currentTarget.children[n].focus();
     }}>${POZNANIE_POKAZ.map((k, i) => html`<button type="button" key=${k} data-pokaz=${k} aria-current=${i === d.pokaz ? "step" : undefined}
       class=${cx(i === d.pokaz && "is-teraz", (i < d.pokazane || bezRuchu) && "is-zrobiony")} onClick=${() => wejdzDoPokoju(i)}>${T(`poz.pokaz_${k}`)}</button>`)}</div>`;
-  const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = d.cel && !cele.some(([, t]) => t === d.cel);
+  const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = cel && !cele.some(([, t]) => t === cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
   return html`<div class=${cx("j-poz", final && "is-final", niski && `is-${niski}`, przewiniete && "is-przewiniete")} data-krok=${krok} ref=${korzen} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
@@ -1161,6 +1190,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
       <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
         ${POZNANIE_KROKI.map((k, i) => html`<li key=${k} class=${cx((i < nr || final) && "is-zrobiony", i === nr && "is-teraz")}></li>`)}</ol>
+      <${PrzelacznikJezyka} teraz=${jezyk} zmien=${zmienJezyk}/>
       <${WylacznikGlosu}/>
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" disabled=${zapis.trwa} onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
@@ -1206,15 +1236,15 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
           <button type="button" class="j-link" data-firma="nie" onClick=${() => { zmien({ maFirme: false }); dalej(); }}>${T("poz.firma_nie")}</button>${wroc}</div>`}
       ${krok === "cel" && html`${naglowek(T("poz.h_cel"))}
         <p class="j-poz-o">${T("poz.cel_o")}</p>
-        ${wybory(cele, d.cel, (k, t) => { setDymek(T("poz.dymek_cel")); wybierz(() => zmien({ cel: t })); })}
+        ${wybory(cele, cel, (k, t) => { setDymek("cel"); wybierz(() => zmien({ cel: t })); })}
         <label class="j-poz-pole j-poz-imie j-poz-mniejsze"><span class="j-sr">${T("poz.cel_inny")}</span>
-          <${PoleRosnace} value=${wlasnyCel ? d.cel : ""} maxLength="120" placeholder=${T("poz.cel_inny_przyklad")} data-cel-inny="" ustaw=${(t) => zmien({ cel: t })}/></label>
+          <${PoleRosnace} value=${wlasnyCel ? cel : ""} maxLength="120" placeholder=${T("poz.cel_inny_przyklad")} data-cel-inny="" ustaw=${(t) => zmien({ cel: t })}/></label>
         <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !d.cel.trim() })}${!d.cel.trim() && bezOdpowiedzi}${wroc}</div>`}
       ${krok === "historia" && html`${naglowek(T("poz.h_historia"))}
         <p class="j-poz-o">${T("poz.historia_o")}</p>
         <${Opowiesc} tekst=${historia} ustaw=${ustawHistorie} pole=${wejscie} pisze=${pisanie} maks=${historiaMaks}/>
         <div class="j-poz-akcje">
-          ${(zapis.blad || uciete > 0) && html`<p class="j-poz-blad" role="alert">${zapis.blad || T("poz.uciete", { maks: historiaMaks.toLocaleString(isPL() ? "pl-PL" : "en-US"), n: uciete.toLocaleString(isPL() ? "pl-PL" : "en-US") })}</p>`}
+          ${(zapis.blad || uciete > 0) && html`<p class="j-poz-blad" role="alert">${zapis.blad ? T(zapis.blad) : T("poz.uciete", { maks: historiaMaks.toLocaleString(isPL() ? "pl-PL" : "en-US"), n: uciete.toLocaleString(isPL() ? "pl-PL" : "en-US") })}</p>`}
           ${glowny(T(historia.trim() ? "poz.dalej" : "poz.pomin_historie"), { disabled: zapis.trwa })}${wroc}
         </div>
         <p class="j-poz-drobne">${zostalo < 2000 ? T("poz.limit", { n: zostalo }) : T("poz.szkic")}</p>`}
@@ -1235,7 +1265,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${final && html`<div key=${zapalony} class="j-poz-haslo">${naglowek(T(zapalony ? "poz.h_final" : "poz.h_mam_mozg"))}</div>
         <p class="j-poz-o" role="status">${T(sesja.start ? "poz.sesja_o" : "poz.final_o")}</p>
         ${rutyny && html`<p class="j-poz-drobne" data-rutyny="">${T("poz.rutyny")}</p>`}
-        ${sesja.blad && html`<p class="j-poz-blad" role="alert">${sesja.blad}</p>`}
+        ${sesja.blad && html`<p class="j-poz-blad" role="alert">${bladTekst(sesja.blad)}</p>`}
         <div class="j-poz-akcje">${sesja.start
           ? html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} data-przejdz="" onClick=${otworzSesje}>${T("poz.przejdz")}<i class="j-poz-strz" aria-hidden="true"></i></button>`
           : html`<button type="button" class="j-btn j-btn-glowny" ref=${wejscie} onClick=${() => koniec()}>${T("poz.do_pracy")}<i class="j-poz-strz" aria-hidden="true"></i></button>`}</div>`}

@@ -15,7 +15,7 @@ const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-t
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
+const PO = "\n;({ jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -44,6 +44,31 @@ test("pierwsze wejście: nowy właściciel zostaje na pierwszym spotkaniu, znany
   assert.strictEqual(M.rozmowcaNaStart(znany, true, "start", lista, null), null);          // telefon: nowa rozmowa
   assert.strictEqual(M.rozmowcaNaStart(znany, false, "ustawienia", lista, null), null);    // wejście z adresem
   assert.strictEqual(M.rozmowcaNaStart(znany, false, "start", [], null), null);
+});
+
+test("język na start: nowej osobie wybiera przeglądarka, a kto ma panel albo wybrał język, temu nic się nie zmienia", () => {
+  const nowa = { gotowosc: { profil_wlasciciela: false }, wlasciciel: { imie: "", jezyk: "pl" } };
+  const ma = (jezyk) => ({ gotowosc: { profil_wlasciciela: true }, wlasciciel: { imie: "Ola", jezyk } });
+  for (const [jezyki, jest] of [[["pl-PL", "en-US"], "pl"], [["pl"], "pl"], [["en-US", "pl-PL"], "en"], [["de-DE"], "en"], [[undefined], "en"]]) assert.strictEqual(M.jezykNaStart(nowa, null, jezyki), jest, String(jezyki));
+  assert.strictEqual(M.jezykNaStart(nowa, "pl", ["en-US"]), null);                 // wybrany wcześniej
+  assert.strictEqual(M.jezykNaStart(ma("pl"), null, ["en-US"]), null);             // spotkanie już było
+  assert.strictEqual(M.jezykNaStart({ ...ma(), wlasciciel: { imie: "Ola" } }, null, ["en-US"]), null);      // starszy serwer
+  assert.strictEqual(M.jezykNaStart(ma("en"), null, ["pl-PL"]), "en");             // drugie urządzenie po spotkaniu po angielsku
+  assert.strictEqual(M.jezykNaStart(ma("en"), "pl", ["en-US"]), null);
+  assert.strictEqual(M.jezykNaStart({ gotowosc: null }, null, ["en-US"]), null);
+});
+
+test("zmiana języka w połowie spotkania: gotowe odpowiedzi i błędy mówią w nowym, własne słowa zostają", () => {
+  T.wymus = "en";
+  assert.strictEqual(M.celPoznania("Więcej klientów"), "More customers");
+  assert.strictEqual(M.celPoznania("otworzyć drugi lokal"), "otworzyć drugi lokal");
+  eq(M.zajecieZTekstu("Uczę się"), { status: "nauka" });
+  eq(M.zajecieZTekstu("piekę chleb"), { zajecie: "piekę chleb" });
+  const blad = { status: 500, tekst: () => T("poz.blad_zapisu") };
+  const po = [M.bladTekst(blad), M.bladTekst("poz.chatgpt_wygasl"), M.bladTekst({ status: 0 }), M.bladTekst(null)];
+  T.wymus = "pl";
+  eq(po, [SLOWNIK.en["poz.blad_zapisu"], SLOWNIK.en["poz.chatgpt_wygasl"], SLOWNIK.en["blad.siec"], ""]);
+  assert.strictEqual(M.celPoznania("More customers"), "Więcej klientów");
 });
 
 test("pokoje pokazu: wynik stoi, praca się rusza, nazwa firmy zawsze się mieści", () => {

@@ -162,6 +162,13 @@ function useTrasa() {
 const POZNANIE_POMINIETE = "jarvo.poznanie.pominiete.v1";
 const POZNANIE_SZKIC = "jarvo.poznanie.szkic.v1";      // odpowiedzi i krok w tej przeglądarce, dopóki spotkanie trwa
 const poznanieOtwarte = (got) => !!got && !Pamiec.wez(POZNANIE_POMINIETE, false) && (!got.profil_wlasciciela || !!(Pamiec.wez(POZNANIE_SZKIC, null) || {}).krok);
+// Język, który panel ustawia sam: nowej osobie pierwszy język przeglądarki (pl* = polski, każdy inny = angielski), a na
+// jej następnym urządzeniu ten z pierwszego spotkania. null = nic do zmiany: wybrany wcześniej albo spotkanie już było.
+function jezykNaStart({ gotowosc, wlasciciel }, wybrany, przegladarki) {
+  if (wybrany || !gotowosc) return null;
+  if (gotowosc.profil_wlasciciela) return wlasciciel && wlasciciel.jezyk === "en" ? "en" : null;
+  return poznanieOtwarte(gotowosc) ? (/^pl/i.test(przegladarki[0] || "") ? "pl" : "en") : null;
+}
 // pierwsze wejście bez adresu (#/): klucz rozmówcy, do którego idzie komputer, albo null (telefon, inny widok niż
 // start, otwarte pierwsze spotkanie: nowy właściciel najpierw odpowiada na pytania i podłącza mózg)
 function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {

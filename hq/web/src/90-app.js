@@ -263,6 +263,7 @@ function useGestPaska(wlaczony, otwarty) {
 // niego pod zasłoną startową, żeby nie mignąć polskimi tekstami.
 function AppJarvo() {
   const i18n = useHostI18n();
+  HQ_I18N = i18n;
   HQ_LANG = (i18n && i18n.locale) || null;
   const jezyk = usePakiet(isPL() ? null : "en");
   return jezyk === "laduje" ? null : html`<${AplikacjaJarvo}/>`;
@@ -354,13 +355,17 @@ function AplikacjaJarvo() {
   }, []);
 
   // zasłona startowa schodzi, gdy wiadomo, co pokazać (gotowość wczytana: pierwsze spotkanie na całym ekranie albo
-  // układ z paskiem), najpóźniej po 2,5 s; bez tego nowa instalacja mignęłaby paskiem rozmów przed pytaniami
+  // układ z paskiem), najpóźniej po 2,5 s; bez tego nowa instalacja mignęłaby paskiem rozmów przed pytaniami. Bez
+  // wybranego języka nie rysuje jeszcze nic (`bezJezyka`): dopiero gotowość mówi, czy to nowa osoba, której język wybiera
+  // przeglądarka; po błędzie wczytania albo 8 s rysuje się tak jak zawsze
   const znanyStart = got !== null;
+  const bladStartu = useSklep((s) => s.blad_aplikacji);
+  const [bezJezyka, setBezJezyka] = useState(() => !chosenLocale());
   useEffect(() => {
     const d = document.documentElement;
-    const t = setTimeout(() => d.removeAttribute("data-jarvo-wstepnie"), znanyStart ? 200 : 2500);
+    const t = setTimeout(() => { d.removeAttribute("data-jarvo-wstepnie"); setBezJezyka(false); }, znanyStart ? 200 : bezJezyka && !bladStartu ? 8000 : 2500);
     return () => clearTimeout(t);
-  }, [znanyStart]);
+  }, [znanyStart, bladStartu]);
   // pakiety widoków w tle 3 s po starcie: pierwsze wejście w Oś floty, Aktualizacje, Ustawienia, rozmowę i Mózg bez
   // czekania na pobranie i wykonanie pakietu (28.11 pomiar: 200–230 ms na telefonie)
   useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
@@ -432,6 +437,7 @@ function AplikacjaJarvo() {
     return () => el && el.removeEventListener("selectstart", stop);
   }, []);
 
+  if (bezJezyka && !znanyStart && !bladStartu) return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} ref=${korzen}></div>`;
   // pierwsze spotkanie na całym ekranie: same pytania, bez paska rozmów i górnej belki; samo z siebie tylko na starcie,
   // bo #/nowa to jawne otwarcie rozmowy (Ustawienia › „Rozmawiaj z tym modelem”, „Nowa rozmowa”)
   if (!["watek", "ustawienia", "rozmowca", "aktualizacje", "os", "app"].includes(trasa.widok) && (poznanie === "trwa" || poznanie === "mozg" || (trasa.widok !== "nowa" && poznanieOtwarte(got)))) {

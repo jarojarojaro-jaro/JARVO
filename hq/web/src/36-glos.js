@@ -46,13 +46,13 @@ const Glos = {
   _oznaczBrak() { if (!Glos._brakLektora) { Glos._brakLektora = true; Glos._ustaw({ wersja: Glos._stan.wersja + 1 }); } },
 
   // plik nagrania kwestii albo null
-  _nagranie(k) {
-    return (k.nagranie && (GLOS_NAGRANIA[isPL() ? "pl" : "en"] || {})[k.nagranie]) || null;
+  _nagranie(k, jezyk = isPL() ? "pl" : "en") {
+    return (k.nagranie && (GLOS_NAGRANIA[jezyk] || {})[k.nagranie]) || null;
   },
   // dźwięk kwestii gotowy do zagrania: { b: AudioBuffer, od: s ciszy na początku }, null = nie ma skąd go wziąć. Raz na
   // plik albo tekst w tej karcie; `gotowy` w zapamiętanym wpisie pozwala ruszyć bez żadnego czekania
-  _dzwiek(k) {
-    const plik = Glos._nagranie(k), jezyk = isPL() ? "pl" : "en", klucz = plik || `${jezyk}|${k.tekst}`;
+  _dzwiek(k, jezyk = isPL() ? "pl" : "en") {
+    const plik = Glos._nagranie(k, jezyk), klucz = plik || `${jezyk}|${k.tekst}`;
     if (Glos._bufory.has(klucz)) return Glos._bufory.get(klucz);
     if (!plik && Glos._bezLektora()) return { p: Promise.resolve(null), gotowy: null };
     const w = { gotowy: undefined };
@@ -72,10 +72,12 @@ const Glos = {
     return { b, od: i < d.length ? Math.max(0, i / b.sampleRate - 0.015) : 0 };
   },
 
+  // dźwięk kwestii w innym języku gotowy, zanim panel się na niego przełączy (wyciszony głos i brak pliku: od razu)
+  gotowy: (k, jezyk) => (Glos.ustawienia().cisza ? Promise.resolve() : Glos._dzwiek(k, jezyk).p.catch(() => {})),
   // stałe kwestie rozmowy z góry: nagrania pobrane i zdekodowane, resztę serwer robi jednym wsadem w tle, zanim padną
   przygotuj(kwestie) {
     if (Glos.ustawienia().cisza) return;
-    kwestie.filter(Glos._nagranie).forEach((k) => Glos._dzwiek(k));
+    kwestie.filter((k) => Glos._nagranie(k)).forEach((k) => Glos._dzwiek(k));
     const teksty = kwestie.filter((k) => !Glos._nagranie(k)).map((k) => k.tekst);
     if (Glos._bezLektora() || !teksty.length) return;
     api.glosPrzygotuj({ teksty: teksty.slice(0, 12), ...GLOS_LEKTORA, jezyk: isPL() ? "pl" : "en" })

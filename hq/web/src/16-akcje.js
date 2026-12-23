@@ -78,6 +78,8 @@ const akcje = {
     try {
       const a = await api.aplikacja();
       akcje._appProba = 0;
+      const jezyk = jezykNaStart(a, chosenLocale(), navigator.languages || [navigator.language]);
+      if (jezyk) await ustawJezyk(jezyk).catch(() => {});         // bez angielskiego słownika zostaje polski
       if (a.katalog_danych) Sciezki.ustaw(a.katalog_danych);      // ścieżki floty w tekście (07-sciezki.js)
       akcje.ustawRozmowcow(a.rozmowcy);
       akcje.ustawAgentow(a.agenci);

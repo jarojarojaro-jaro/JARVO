@@ -418,17 +418,10 @@ function SekcjaWyglad() {
     <p class="j-sz-uwaga">${T("ust.paleta_opis")}</p>`;
 }
 
-// język: przez i18n dashboardu (setLocale), więc klasyczne strony Hermesa mówią tym samym językiem; bez niego
-// hermes-locale w localStorage i odświeżenie
 function SekcjaJezyk() {
-  const i18n = useHostI18n();
-  const ustawJezyk = (j) => {
-    if (i18n && i18n.setLocale) { i18n.setLocale(j); return; }
-    try { localStorage.setItem("hermes-locale", j); } catch (_) { /* zablokowane */ }
-    location.reload();
-  };
+  const wybierz = (j) => ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
   return html`<${Naglowek} id="jezyk"/>
-    <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${ustawJezyk} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
+    <${Wybor} etykieta=${T("ust.jezyk")} wartosc=${isPL() ? "pl" : "en"} onWybierz=${wybierz} opcje=${[["pl", "Polski"], ["en", "English"]]}/>
     <p class="j-sz-uwaga">${T("szuflada.jezyk_opis")}</p>`;
 }
 
