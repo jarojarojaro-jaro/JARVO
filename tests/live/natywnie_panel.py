@@ -35,7 +35,7 @@ Punkty:
      czyli prawdziwe okno Eksploratora, Findera albo menedżera plików)
   7. (--restart-panelu) restart panelu przez nadzorcę: nowy token sesji, otwarta karta dostaje 401 i sama przeładowuje
      się raz (bez strony logowania), potem działa dalej
-W całym biegu: żadnej odpowiedzi 401 i żadnego błędu w konsoli (przed restartem panelu z punktu 7) ani wyjątku JS.
+W całym biegu: żadnej odpowiedzi 401 i żadnego błędu panelu w konsoli (do restartu z punktu 7) ani wyjątku JS.
 Sprzątanie także po błędzie i Ctrl+C: USER.md, config.yaml profilu jarvo, state/pierwsza-sesja.json i nawyki.db
 wracają do stanu sprzed testu, wątki testu i pliki z inbox znikają, atrapa kończy pracę (--zostaw: stan zostaje do
 obejrzenia). Kod 0 = wszystkie punkty przeszły; raport JSON na stdout i w <wyniki>/raport.json (bez tokenu i kodu).
@@ -697,8 +697,10 @@ def main(argv=None) -> int:
             strona.on("pageerror", lambda e: sledz["bledy"].append(str(e)[:200]))
 
             def konsola(m):
+                # poza błędami panelu: zerwane pobranie spoza niego (kroje z Google) i 422 z atrapy klucza (punkt 3)
                 adres = (m.location or {}).get("url") or ""
-                if m.type == "error" and not adres.endswith("/app/klucz"):      # 422 z atrapy odrzuconego klucza (punkt 3)
+                pobranie = m.text.startswith("Failed to load resource")
+                if m.type == "error" and not (pobranie and (not adres.startswith(base) or adres.endswith("/app/klucz"))):
                     sledz["konsola"].append(f"{m.text[:200]} ({adres.split('?')[0]})")
             strona.on("console", konsola)
 
