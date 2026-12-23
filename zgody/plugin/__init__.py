@@ -355,6 +355,7 @@ def _wczytaj_obok(nazwa: str) -> Any:
 
 _K = _wczytaj_obok("klucze")
 _rozbior = _wczytaj_obok("rozbior")
+_przypomnienia = _wczytaj_obok("przypomnienia")
 _HERMES = {
     "hermes_home": lambda: str(_hermes_home()), "here": lambda: str(_HERE),
     "warning": logger.warning, "ast": _rozbior.rozbierz, "zgoda_karty": _zgoda_karty_kanbana,
@@ -374,7 +375,11 @@ def _hak(nazwa, *args):
 
 def straznik_zgod(tool_name="", args=None, task_id="", session_id="", **_kw):
     try:
-        return _hak("straznik_zgod", str(tool_name or ""), args if isinstance(args, dict) else {},
+        args = args if isinstance(args, dict) else {}
+        pulpit = _przypomnienia.straznik_pulpitu(str(tool_name or ""), args, str(session_id or ""))
+        if pulpit is not None:
+            return pulpit
+        return _hak("straznik_zgod", str(tool_name or ""), args,
                     str(task_id or ""), str(session_id or ""))
     except Exception as e:
         logger.warning("jarvo-zgody: błąd oceny %s (%s); blokuję", tool_name, type(e).__name__)
@@ -467,6 +472,10 @@ def register(ctx) -> None:
         ctx.register_middleware("tool_execution", krotkie_osascript)
     except Exception as e:
         logger.warning("jarvo-zgody: AppleScript bez limitu czasu: %s", e)
+    try:
+        _przypomnienia.zarejestruj(ctx, bez_czlowieka)
+    except Exception as e:
+        logger.warning("jarvo-zgody: rutyny z rozmowy bez narzędzi tej rozmowy: %s", e)
     try:
         ctx.register_command("tryb", polecenie_tryb,
                              description="Tryb zgód Jarva: auto (domyślny), projekt, pytaj albo pelny (= /yolo na sesję)",

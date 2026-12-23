@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Przypomnienie ustawione w rozmowie ma te same narzędzia co ta rozmowa, zawsze oddaje w niej wynik albo jedno zdanie, czego zabrakło, a dłuższe niż 5 minut widać na Osi floty.
+- Rutyny i rozmowy widzą telefony także po dłuższej przerwie w ich używaniu.
 - Pierwsze spotkanie od pierwszej chwili mówi językiem przeglądarki (polski albo angielski, zmiana jednym kliknięciem PL / EN), a wybrany język trafia do `USER.md`, więc pierwsza sesja, zadania i wyniki są w tym samym języku.
 - Instalator mówi językiem komputera, polskim albo angielskim, także w błędach, i przerysowuje się czysto po zmianie rozmiaru okna.
 - W pierwszym spotkaniu Jarvo oprowadza po czterech pokojach, w których na oczach powstają strona, film, notatka ze źródeł i wypełniony formularz.

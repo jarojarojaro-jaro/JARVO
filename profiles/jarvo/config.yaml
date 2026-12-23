@@ -40,7 +40,8 @@ skills:
 platform_toolsets:
   api_server: [kanban, memory, file, terminal, computer_use, komputer, web, vision, session_search, todo, skills, cronjob, delegation]
   cli: [kanban, memory, file, terminal, computer_use, komputer, web, browser, vision, session_search, todo, skills, cronjob, delegation]
-  cron: [kanban, memory, file, skills, session_search]
+  # Rutyna bez własnej listy (przypomnienie z rozmowy) ma to, co rozmowa; rutyny z cron/jobs.yaml mają własne listy.
+  cron: [kanban, memory, file, terminal, computer_use, komputer, web, vision, session_search, todo, skills, delegation]
 
 # Czat aplikacji Jarvo idzie przez platformę api_server (`POST /v1/runs`), a domyślny hint Hermesa dla niej mówi
 # „assume plain text, no markdown” i „runs endpoint intercepts nothing — MEDIA: renders as literal text”. Panel
