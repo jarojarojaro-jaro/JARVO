@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W pierwszej sesji Jarvo nawiązuje do planu, który zapisał na tablicy w pierwszym spotkaniu.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.
 - Przypomnienie ustawione w rozmowie ma te same narzędzia co ta rozmowa, zawsze oddaje w niej wynik albo jedno zdanie, czego zabrakło, a dłuższe niż 5 minut widać na Osi floty.
 - Rutyny i rozmowy widzą telefony także po dłuższej przerwie w ich używaniu.
