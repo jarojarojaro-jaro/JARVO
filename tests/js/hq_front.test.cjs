@@ -129,6 +129,11 @@ test("Trasa.parsuj", () => {
   eq(Trasa.parsuj("#/r/w_zle"), { widok: "start" });
   eq(Trasa.parsuj("#/nowa"), { widok: "nowa" });
   eq(Trasa.parsuj("#/nowa/jarvo-web"), { widok: "nowa", agent: "jarvo-web" });
+  // rozmowa próbna: wejście z trasy i adres jej wątku (`wp_`), a `?proba` poza nową rozmową nic nie znaczy
+  eq(Trasa.parsuj("#/nowa/jarvo-web?proba=1"), { widok: "nowa", agent: "jarvo-web", proba: true });
+  eq(Trasa.zbuduj({ widok: "nowa", proba: true }), "#/nowa?proba=1");
+  eq(Trasa.parsuj("#/r/wp_0123456789abcdef01234"), { widok: "watek", watek: "wp_0123456789abcdef01234" });
+  eq(Trasa.parsuj("#/r/w_0123456789abcdef01234?proba=1"), { widok: "watek", watek: "w_0123456789abcdef01234" });
   eq(Trasa.parsuj("#/nowa/Zly!"), { widok: "start" });
   eq(Trasa.parsuj("#/ustawienia/model/klucze"), { widok: "ustawienia", sekcja: "model", pod: "klucze" });
   eq(Trasa.parsuj("#/ustawienia"), { widok: "ustawienia" });

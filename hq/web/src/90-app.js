@@ -141,6 +141,7 @@ function Gora({ trasa }) {
     ${wWatku && watek && edycja ? html`<${EdycjaTytulu} watek=${watek} onKoniec=${() => setEdycja(false)} klasa="j-gora-pole" fokusPo=".j-gora-t"/>`
       : tytul ? html`<h1 class="j-gora-t" tabIndex="-1" onDoubleClick=${() => watek && !watek.usuniety_at && setEdycja(true)}>${tytul}</h1>` : null}
     ${wWatku && watek && watek.usuniety_at && html`<span class="j-tag">${T("watek.w_koszu_tag")}</span>`}
+    ${(wWatku ? watek && watek.proba : trasa.proba) && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
     <span class="j-rozpych"></span>
     ${wWatku && watek && html`<${MenuWatku} watek=${watek} onZmienNazwe=${() => setEdycja(true)}/>`}
   </header>`;
@@ -456,7 +457,7 @@ function AplikacjaJarvo() {
   // tylko ją pokazuje
   else if (trasa.widok === "app") widok = ramkaApl ? null : html`<${Leniwy} pakiet="aplikacje" nazwa="AplikacjaAgenta" key=${trasa.agent}
     agent=${trasa.agent} zakladka=${trasa.zakladka || null} zastepczy=${zastepczy}/>`;
-  else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null}/>`;
+  else widok = html`<${EkranStartu} key=${trasa.agent || "start"} agent=${trasa.widok === "nowa" ? trasa.agent : null} proba=${!!trasa.proba}/>`;
   return html`<div class="jarvo-app" data-jarvo-korzen="" data-motyw=${motyw} data-paleta=${paleta} lang=${isPL() ? "pl" : "en"} ref=${korzen}>
     <div class=${cx("j-uklad", pasek.zwiniety && "is-zwiniety", pasek.otwarty && "is-wysuniety")} ref=${uklad}>
       <${Pasek} trasa=${trasa} warstwa=${pasekWarstwa}/>

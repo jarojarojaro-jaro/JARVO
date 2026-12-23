@@ -28,6 +28,7 @@ use axum::routing::get;
 use chrono::{Datelike, TimeZone, Timelike};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::proba;
 use jarvo_fundament::proces;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
@@ -296,11 +297,6 @@ fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
 fn parametr_sciezki(request: &Request, od_konca: usize) -> String {
     let raw = request.uri().path().rsplit('/').nth(od_konca).unwrap_or("");
     percent_decode_str(raw).decode_utf8_lossy().into_owned()
-}
-
-fn id_watku_poprawny(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 23 && b.starts_with(b"w_") && b[2..].iter().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(c))
 }
 
 fn blad_pydantic(typ: &str, komunikat: &str, parametr: &str, wartosc: &str) -> Response {
@@ -1724,7 +1720,7 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let przed = parametr(&pary, "przed").unwrap_or("").to_owned();
@@ -1758,7 +1754,7 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
@@ -1922,7 +1918,7 @@ async fn podglad_pracy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
@@ -1956,7 +1952,7 @@ async fn podagenci_watku(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
@@ -1997,7 +1993,7 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
@@ -2069,7 +2065,7 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_watku_poprawny(&wid) {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<(String, String), BladTrasy> {

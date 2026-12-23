@@ -22,10 +22,11 @@ use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::{KROK_PRZERWANIA, limit_czasu};
 
-/// Sesje z wątków `czat` panelu: rodowód `sesje` i sesje przebiegów.
-const ZAPYTANIE_SESJE: &str = "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id WHERE w.czat = 1 \
+/// Sesje z wątków `czat` i rozmów próbnych (`fundament::proba`) panelu: rodowód `sesje` i sesje przebiegów.
+const ZAPYTANIE_SESJE: &str = "SELECT s.sesja_id FROM sesje s JOIN watki w ON w.id = s.watek_id \
+WHERE w.czat = 1 OR substr(w.id, 1, 3) = 'wp_' \
 UNION SELECT p.sesja_id FROM przebiegi p JOIN watki w ON w.id = p.watek_id \
-WHERE w.czat = 1 AND p.sesja_id IS NOT NULL";
+WHERE (w.czat = 1 OR substr(w.id, 1, 3) = 'wp_') AND p.sesja_id IS NOT NULL";
 
 /// Błąd zapytania o dzieci sesji: błąd SQLite (`sqlite3.Error`) jest łapany jak w Pythonie, inne idą dalej.
 #[derive(Debug)]
@@ -207,9 +208,9 @@ mod testy {
             "CREATE TABLE watki (id TEXT PRIMARY KEY, czat INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE sesje (agent TEXT NOT NULL, sesja_id TEXT NOT NULL, watek_id TEXT);
              CREATE TABLE przebiegi (sesja_id TEXT, watek_id TEXT);
-             INSERT INTO watki VALUES ('w1', 1), ('w2', 0);
-             INSERT INTO sesje VALUES ('jarvo', 's1', 'w1'), ('jarvo', 's2', 'w2');
-             INSERT INTO przebiegi VALUES ('p1', 'w1'), ('p2', 'w2'), (NULL, 'w1');",
+             INSERT INTO watki VALUES ('w1', 1), ('w2', 0), ('wp_1', 0);
+             INSERT INTO sesje VALUES ('jarvo', 's1', 'w1'), ('jarvo', 's2', 'w2'), ('jarvo', 's3', 'wp_1');
+             INSERT INTO przebiegi VALUES ('p1', 'w1'), ('p2', 'w2'), (NULL, 'w1'), ('p3', 'wp_1');",
         )
         .unwrap();
         baza
@@ -275,7 +276,7 @@ mod testy {
         let env = srodowisko(&[]);
         let mut przerwanie = || Ok::<(), &'static str>(());
         let sesje = sesje_zwyklej_rozmowy(&dane_, &env, None, &mut przerwanie).unwrap();
-        assert_eq!(sesje, HashSet::from(["s1".to_owned(), "p1".to_owned()]));
+        assert_eq!(sesje, HashSet::from(["s1", "p1", "s3", "p3"].map(str::to_owned)));
         assert!(baza.is_file());
 
         // JARVO_STATE_DIR wskazuje inną bazę, a brak pliku daje pusty zbiór
@@ -347,7 +348,7 @@ mod testy {
             wywolania: Vec::new(),
         };
         let sesje = sesje_zwyklej_rozmowy(&dane_, &env, Some(&mut blad_sqlite), &mut przerwanie).unwrap();
-        assert_eq!(sesje, HashSet::from(["s1".to_owned(), "p1".to_owned()]));
+        assert_eq!(sesje, HashSet::from(["s1", "p1", "s3", "p3"].map(str::to_owned)));
 
         let mut inny_blad = AtrapaDzieci {
             odpowiedzi: vec![Err(BladDzieci::Inne("boom"))],

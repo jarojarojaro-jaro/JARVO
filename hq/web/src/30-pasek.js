@@ -23,7 +23,8 @@ function pozycjeMenuWatku(w, { onZmienNazwe } = {}) {
   }
   p.push({ id: "archiwum", ikona: "folder", tekst: T(w.archiwum ? "watek.z_archiwum" : "watek.archiwizuj"),
     akcja: () => akcje.archiwizuj(w.id, !w.archiwum) });
-  p.push({ oddzielnik: true }, { id: "kosz", ikona: "trash", tekst: T("watek.usun"), niebezpieczna: true, akcja: () => akcje.doKosza(w.id) });
+  p.push({ oddzielnik: true }, { id: "kosz", ikona: "trash", tekst: T("watek.usun"), niebezpieczna: true,
+    akcja: () => (w.proba ? akcje.usunNaZawsze(w.id, { pytaj: false }) : akcje.doKosza(w.id)) });
   return p;
 }
 
@@ -52,6 +53,7 @@ function WierszWatku({ w, aktywny, edycja, onMenu, onKoniecEdycji }) {
         aria-current=${aktywny ? "page" : undefined} data-watek=${w.id} ...${dotyk}>
       <span class="j-wiersz-zr" title=${w.czat ? T("czat.nazwa") : undefined}><${Ikona} n=${w.przypiety ? "pin" : w.kanal === "telegram" ? "tg" : w.czat ? "spark" : "msg"} r=${16}/></span>
       <span class="j-wiersz-tyt">${w.tytul || T("watek.bez_tytulu")}</span>
+      ${w.proba && html`<span class="j-tag" title=${T("proba.opis")}>${T("proba.tag")}</span>`}
       <span class="j-wiersz-st"><${ZnakStanu} stan=${w.status}/>${w.nieprzeczytane > 0
         && html`<span class="j-sr">${T("watek.nieprzeczytane", { n: w.nieprzeczytane })}</span>`}</span>
     </a>
@@ -378,6 +380,7 @@ function Pasek({ trasa, warstwa = false }) {
       <${Przycisk} rodzaj="cichy" ikona="more" etykieta=${T("pasek.wiecej_list")} klasa="j-szukaj-m" aria-haspopup="menu"
         aria-expanded=${wiecej ? "true" : "false"} onClick=${(e) => setWiecej(e.currentTarget)}/></div>
     ${wiecej && html`<${Menu} kotwica=${wiecej} etykieta=${T("pasek.wiecej_list")} onZamknij=${() => setWiecej(null)} pozycje=${[
+      { id: "proba", ikona: "spark", tekst: T("proba.nowa"), akcja: () => { Fokus.odloz("kompozytor"); Trasa.idz({ widok: "nowa", proba: true }); } },
       { id: "archiwum", ikona: "folder", tekst: T("pasek.filtr_archiwum"), akcja: () => akcje.filtrListy("archiwum") },
       { id: "kosz", ikona: "trash", tekst: T("pasek.filtr_kosz"), akcja: () => akcje.filtrListy("kosz") }]}/>`}
     ${filtr !== "rozmowy" && html`<div class="j-filtr">

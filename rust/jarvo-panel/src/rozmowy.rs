@@ -20,6 +20,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -650,7 +651,7 @@ async fn rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
-    if !id_poprawny(&wid, "w_") {
+    if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
     let seq = stan.rej.hub().kursor();

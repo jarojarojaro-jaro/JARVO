@@ -47,6 +47,7 @@ mod raporty;
 mod redakcja;
 mod rejestr;
 mod rozmowy;
+mod slady_proby;
 mod strumien;
 mod ustawienia;
 mod wejscie;

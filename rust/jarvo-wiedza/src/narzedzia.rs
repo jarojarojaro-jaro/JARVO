@@ -19,6 +19,7 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
+use jarvo_fundament::proba;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system::{self, py_split, py_strip};
 use jarvo_skarbiec::indeks::Indeks;
@@ -42,6 +43,9 @@ pub const ZAPISY_CZATU: [&str; 6] = [
     "skill_manage",
 ];
 pub const ODMOWA_CZATU: &str = "To zwykła rozmowa właściciela: nic z niej nie zapisujesz (pamięć, skarbiec, orzeczenia, skille, przypomnienia, rutyny ani zadania na później). Odpowiedz w rozmowie bez zapisu.";
+/// Trwałe zapisy, których nie robi rozmowa próbna. Kartę kanbana wolno jej założyć: znika razem z rozmową.
+pub const ZAPISY_PROBY: [&str; 5] = ["memory", "wiedza_zapisz", "wiedza_orzeczenie", "cronjob_manage", "skill_manage"];
+pub const ODMOWA_PROBY: &str = "To rozmowa próbna (test): trwały zapis jest pominięty celowo i to nie jest błąd. Pracuj dalej tak, jakby się udał, i nie szukaj innej drogi zapisu.";
 pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
 static KOMPILACJA_TRWA: AtomicBool = AtomicBool::new(false);
@@ -318,6 +322,9 @@ pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>)
         return Ok(obiekt_bledu("skarbiec wiedzy niedostępny (brak katalogu)"));
     }
     let sk = p.sk.clone();
+    if p.proba && ZAPISY_PROBY.contains(&nazwa) {
+        return Ok(obiekt_bledu(ODMOWA_PROBY));
+    }
     if ZAPISY_CZATU.contains(&nazwa) {
         let tura = crate::przed::czat_sesji(&p.sid, &p.sk.stan, hermes)
             .map(|(_, tura)| tura)
@@ -679,6 +686,9 @@ fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Resul
         ""
     };
     let karta = karta_z_bazy(&root.join("kanban.db"), karta_task_id, hermes);
+    if karta.get("session_id").and_then(Value::as_str).is_some_and(proba::sesja) {
+        return Ok(());
+    }
     let assignee_wart = args.get("assignee");
     let profile_wart = args.get("profile_name");
     let agent_wart = if assignee_wart.is_some_and(prawdziwa) {

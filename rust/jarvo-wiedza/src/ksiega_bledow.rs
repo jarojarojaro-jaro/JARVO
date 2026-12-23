@@ -695,6 +695,8 @@ where
     'h: 'a,
 {
     hermes: &'a crate::Hermes<'h>,
+    /// `false`: rozmowa próbna, przypomnienie nie podbija licznika księgi.
+    licz: bool,
 }
 
 impl<'a, 'h> ZrodloWpisow for ZrodloRust<'a, 'h>
@@ -717,6 +719,9 @@ where
     }
 
     fn policz(&mut self, stan: &Path, rel: &str) -> Result<i64, Blad> {
+        if !self.licz {
+            return Ok(1);
+        }
         let plik = stan.join(LICZNIK_BLEDOW);
         let mut srodowisko = SrodowiskoRust { hermes: self.hermes };
         match policz(&mut srodowisko, stan, &plik, rel)? {
@@ -886,7 +891,10 @@ pub fn wywolaj(
             };
             let skarbiec = sciezka_arg(obj, "skarbiec")?;
             let stan = sciezka_arg(obj, "stan")?;
-            let mut zrodlo = ZrodloRust { hermes };
+            let mut zrodlo = ZrodloRust {
+                hermes,
+                licz: !obj.get("bez_licznika").is_some_and(prawdziwa),
+            };
             let wynik = dopisek(
                 &mut zrodlo,
                 &narzedzie,

@@ -623,6 +623,90 @@ def test_wyciag_szkic_i_notatka_bez_zamiany_karty(srodowisko, monkeypatch):
     assert fakt in sk.wczytaj("pojecia/stan operacji").tresc
 
 
+PROBA = "jarvo_wp_001a1ea6a581b8ccb70c1_jarvo"
+ZWYKLA = "jarvo_w_001a1ea6a581b8ccb70c1_jarvo"
+FAKT_PROBY = "Zapamiętaj na stałe, że dostawca opakowań Fikcja zmienia cennik w każdy drugi wtorek miesiąca."
+
+
+def _dostawca(home, sid):
+    p = pl.SkarbiecProvider()
+    p.initialize(sid, hermes_home=str(home), platform="api_server", agent_context="primary")
+    return p
+
+
+def _przyrost(sk, root):
+    """Pliki skarbca, bufory tur i dziennik przypomnień: wszystko, co rozmowa może po sobie zostawić."""
+    stan = root / "jarvo" / "state"
+    return {str(p): p.read_bytes() for d in (sk.root / "skrzynka", sk.root / "zrodla", sk.root / "orzeczenia", stan / "wiedza-bufor")
+            for p in d.rglob("*") if p.is_file()} | {
+        n: (stan / n).read_bytes() for n in ("wiedza-przypomnienia.jsonl", "wiedza-orzeczenia-promptu.json", "bledy-licznik.json")
+        if (stan / n).is_file()}
+
+
+def _rozmowa_z_zapisem(p, sid):
+    """Tura, w której właściciel każe coś zapamiętać, agent woła wszystkie trwałe zapisy, a na końcu jest cisza i koniec."""
+    p.system_prompt_block()
+    p.on_turn_start(1, FAKT_PROBY)
+    p.prefetch("lightpanda three.js", session_id=sid)
+    odp = [json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "fakt", "tytul": "Cennik Fikcja", "tresc": FAKT_PROBY, "zrodlo": "rozmowa"})),
+           json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": "Cennik Fikcji sprawdzaj we wtorki", "cytat": FAKT_PROBY}))]
+    p.sync_turn(FAKT_PROBY, "Zapamiętałem.", session_id=sid)
+    p.sync_turn(FAKT_PROBY.replace("wtorek", "czwartek"), "Poprawione.", session_id=sid)
+    p._obieg_ciszy(time.time() + 600)
+    p.on_pre_compress([m for _ in range(3) for m in ({"role": "user", "content": FAKT_PROBY}, {"role": "assistant", "content": "ok"})])
+    p.on_session_end([m for _ in range(3) for m in ({"role": "user", "content": FAKT_PROBY}, {"role": "assistant", "content": "ok"})])
+    return odp
+
+
+def test_rozmowa_probna_nic_nie_zostawia_a_zwykla_zapisuje_jak_dotad(srodowisko, monkeypatch):
+    root, home, sk, _ = srodowisko
+    monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: f"## Fakty\n- {FAKT_PROBY}\nTytuł: Cennik Fikcja")
+    przed = _przyrost(sk, root)
+    odp = _rozmowa_z_zapisem(_dostawca(home, PROBA), PROBA)
+    assert all("rozmowa próbna" in o["error"] for o in odp)
+    assert _przyrost(sk, root) == przed
+    for narzedzie in ("memory", "skill_manage", "cronjob_manage"):
+        assert "rozmowa próbna" in pl.straznik(narzedzie, {"action": "add", "content": "x"}, session_id=PROBA)["message"]
+    assert not pl.straznik("kanban_create", {"title": "x"}, session_id=PROBA)      # karta znika razem z rozmową
+    # ta sama rozmowa bez trybu próbnego: szkic z narzędzia, orzeczenie, wyciąg i jego szkic
+    odp = _rozmowa_z_zapisem(_dostawca(home, ZWYKLA), ZWYKLA)
+    assert "szkic" in odp[0] and not pl.straznik("memory", {"action": "add", "content": "x"}, session_id=ZWYKLA)
+    nowe = "".join(k for k in _przyrost(sk, root) if k not in przed)
+    assert "zrodla/rozmowy" in nowe.replace(os.sep, "/") and "skrzynka" in nowe
+
+
+def test_sesje_i_karty_wyrosle_z_rozmowy_probnej_tez_sa_probne(srodowisko, monkeypatch):
+    """Kompresja i podagent mają własne id (rodowód w state.db), pracownik karty tylko kartę (kanban.db)."""
+    root, home, sk, _ = srodowisko
+    db = sqlite3.connect(home / "state.db")
+    db.executescript("CREATE TABLE IF NOT EXISTS sessions (id TEXT, parent_session_id TEXT);")
+    db.executemany("INSERT INTO sessions (id, parent_session_id) VALUES (?, ?)",
+                   [(PROBA, None), ("po-kompresji", PROBA), ("podagent", "po-kompresji"), ("obca", None)])
+    db.commit(); db.close()
+    zapis = ("memory", {"action": "add", "content": "x"})
+    assert pl.straznik(*zapis, session_id="podagent") and not pl.straznik(*zapis, session_id="obca")
+    # rozmowa usunięta, zanim brama skończyła jej sesję po kompresji: dostawca pamięta, że to próba
+    p = _dostawca(home, PROBA)
+    p.on_session_switch("po-kompresji-2")
+    monkeypatch.setattr(pl, "wywolaj_model", lambda *a, **k: "## Fakty\n- " + "x " * 40)
+    przed = _przyrost(sk, root)
+    p.on_session_end([m for _ in range(3) for m in ({"role": "user", "content": FAKT_PROBY}, {"role": "assistant", "content": "ok"})])
+    assert _przyrost(sk, root) == przed
+    kanban = sqlite3.connect(root / "kanban.db")
+    kanban.execute("CREATE TABLE IF NOT EXISTS tasks (id TEXT, title TEXT, body TEXT, session_id TEXT)")
+    kanban.executemany("INSERT INTO tasks (id, title, body, session_id) VALUES (?, 'Karta próby', 'x', ?)",
+                       [("t_probna", PROBA), ("t_zwykla", ZWYKLA)])
+    kanban.commit(); kanban.close()
+    pl.karta_zamknieta(task_id="t_probna", assignee="jarvo-web", summary="Gotowe, wszystko działa.")
+    assert _przyrost(sk, root) == przed
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_probna")
+    assert pl.straznik(*zapis, session_id="local-pracownik")
+    monkeypatch.setenv("HERMES_KANBAN_TASK", "t_zwykla")
+    assert not pl.straznik(*zapis, session_id="local-pracownik")
+    pl.karta_zamknieta(task_id="t_zwykla", assignee="jarvo-web", summary="Gotowe, wszystko działa.")
+    assert _przyrost(sk, root) != przed
+
+
 def test_tura_z_ekranem_albo_telefonem_daje_do_wyciagu_tylko_slowa_wlasciciela(srodowisko, monkeypatch):
     """Tura z narzędziem ekranu albo telefonu (computer_use, komputer, mcp__phone__*; docs/KOMPUTER.md §7): wyniki
     narzędzi to treść ekranu, więc do wyciągu idzie z niej tylko wiadomość właściciela. 9.12: jedno użycie ekranu

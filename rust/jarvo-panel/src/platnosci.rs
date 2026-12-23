@@ -4,12 +4,11 @@
 //! globalny CSRF zapisu. Zgoda trafia do `<HERMES_HOME>/jarvo/state/zgody-platnosci.json`, a kliknięcie
 //! wysyła wiadomość do silnika rozmów w bazie `hq_rozmowy` (`wpisy` i `przebiegi`).
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file};
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, watek_krotki};
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, KOMENDA_EN, KOMENDA_PL, KOMENDA_RE, PUSTA_TRESC_EN, PUSTA_TRESC_PL,
     ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, ZAPIS_WIADOMOSCI_EN,
-    ZAPIS_WIADOMOSCI_PL, blad_pole, data_lokalna, domyslny_404_po_slaszu, poprawny_watek, segment_sciezki,
-    watek_krotki,
+    ZAPIS_WIADOMOSCI_PL, blad_pole, data_lokalna, domyslny_404_po_slaszu, segment_sciezki,
 };
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -29,6 +28,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
+use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
@@ -989,7 +989,7 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
 }
 
 fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
-    if !poprawny_watek(wid) {
+    if !proba::id_watku(wid) {
         return Err(BladAkcji::Http(crate::blad(
             404,
             "brak",
