@@ -2,8 +2,8 @@
 //!
 //! Wyrocznia: `site/tools/{swiat,px,postacie}.py` z commita `0a30e08f` (grafika strony z main).
 //! Cała logika rysowania, paleta, dithering, postacie, latarnia, napisy i atlas są tutaj. PIL (Pillow)
-//! jest używany wyłącznie w cienkim styku `site/tools/swiat_model.py`: odczyt i resize `robot-front.png`
-//! oraz zapis gotowych pikseli RGBA do bezstratnego WebP (`lossless=True, quality=100, method=6`).
+//! jest używany wyłącznie w cienkim styku `site/tools/swiat_model.py`: odczyt `robot-czesci.png`
+//! (robot z `site/tools/robot.js`) oraz zapis gotowych pikseli RGBA do bezstratnego WebP (`lossless=True, quality=100, method=6`).
 
 use crate::evals_wyniki::{wypisz_stderr, wypisz_stdout};
 use std::collections::BTreeMap;
@@ -505,150 +505,22 @@ fn py_mod_f(a: f64, b: f64) -> f64 {
 
 // ------------------------------------------------------------------ postacie.py
 
-const RW: i32 = 56;
-const RH: i32 = 91;
-const HEAD: i32 = 43;
+/// Części robota z site/tools/robot-czesci.png (rysuje je site/tools/robot.js): początek atlasu.
+const ROBOT_W: i32 = 256;
+const ROBOT_H: i32 = 72;
+const ROBOT_CZESCI: [(&str, i32, i32); 5] =
+    [("head", 56, 43), ("body", 56, 48), ("bare", 56, 48), ("up", 44, 72), ("out", 44, 72)];
 const LW: i32 = 64;
 const LH: i32 = 152;
 const CX: i32 = 32;
 
-fn pal_postaci() -> Vec<Kolor> {
-    ["m0", "m1", "m2", "m4", "m5", "w0", "w1", "w2", "w3", "c1", "c2", "c3", "c4", "c5", "l3", "l2"]
-        .iter()
-        .map(|nazwa| k(nazwa))
-        .collect()
-}
-
-fn near(c: Kolor, pal: &[Kolor]) -> Kolor {
-    let mut best = pal[0];
-    let mut best_key = i64::MAX;
-    for q in pal {
-        let dr = i64::from(q.0[0]) - i64::from(c.0[0]);
-        let dg = i64::from(q.0[1]) - i64::from(c.0[1]);
-        let db = i64::from(q.0[2]) - i64::from(c.0[2]);
-        let key = 2 * dr * dr + 4 * dg * dg + 3 * db * db;
-        if key < best_key {
-            best_key = key;
-            best = *q;
-        }
-    }
-    best
-}
-
 fn robot(dane: &[u8]) -> Px {
-    let pal = pal_postaci();
-    let mut r = Px::new(RW, RH, None);
-    for y in 0..RH {
-        for x in 0..RW {
-            let i = ((y * RW + x) * 4) as usize;
-            let c = Kolor([dane[i], dane[i + 1], dane[i + 2], dane[i + 3]]);
-            if c.0[3] >= 120 {
-                r.dot(x, y, near(c, &pal));
-            }
-        }
-    }
-    for y in 0..9 {
-        for x in 42..52 {
-            r.ustaw(x, y, Kolor([0, 0, 0, 0]));
-        }
-    }
-    r.rect(43, 0, 7, 7, k("m0"));
-    r.rect(44, 1, 5, 5, k("l3"));
-    r.rect(44, 1, 5, 1, k("l4"));
-    r.rect(45, 7, 3, 3, k("m0"));
-    r.rect(46, 6, 1, 4, k("l2"));
-    for y in 15..38 {
-        for x in 11..44 {
-            let c = r.get(x, y);
-            if c.0[3] != 0 && u32::from(c.0[0]) + u32::from(c.0[1]) + u32::from(c.0[2]) < 200 {
-                let kolor = if y > 17 || x > 20 - y / 3 { k("m0") } else { k("m1") };
-                r.dot(x, y, kolor);
-            }
-        }
+    let mut r = Px::new(ROBOT_W, ROBOT_H, None);
+    for (i, c) in dane.chunks_exact(4).enumerate() {
+        let i = i as i32;
+        r.ustaw(i % ROBOT_W, i / ROBOT_W, Kolor([c[0], c[1], c[2], c[3]]));
     }
     r
-}
-
-fn split(r: &Px) -> (Px, Px, Px) {
-    let mut head = Px::new(RW, RH, None);
-    let mut body = Px::new(RW, RH, None);
-    for y in 0..RH {
-        for x in 0..RW {
-            let c = r.get(x, y);
-            if y < HEAD {
-                head.ustaw(x, y, c);
-            } else {
-                body.ustaw(x, y, c);
-            }
-        }
-    }
-    let mut bare = Px::new(RW, RH, None);
-    for y in HEAD..RH {
-        for x in 0..RW {
-            if y >= 68 || (15..=41).contains(&x) {
-                bare.ustaw(x, y, body.get(x, y));
-            }
-        }
-    }
-    for y in (HEAD + 3)..68 {
-        for (x, inn) in [(15, 16), (41, 40)] {
-            bare.dot(x, y, k("m0"));
-            let c = bare.get(inn, y);
-            let suma = u32::from(c.0[0]) + u32::from(c.0[1]) + u32::from(c.0[2]);
-            if c.0[3] == 0 || !(120..=600).contains(&suma) {
-                bare.dot(inn, y, k("c3"));
-            }
-        }
-    }
-    for y in 58..68 {
-        for x in [16, 17, 18, 38, 39, 40] {
-            let c = bare.get(x, y);
-            if c.0[3] != 0 && c.0[0] > 180 && c.0[1] > 150 {
-                bare.dot(x, y, if y < 65 { k("c4") } else { k("m2") });
-            }
-        }
-    }
-    (head, body, bare)
-}
-
-fn cap(a: &mut Px, p: (f64, f64), q: (f64, f64), r0: f64, c: Kolor) {
-    let n = (q.0 - p.0).abs().max((q.1 - p.1).abs()) * 2.0 + 1.0;
-    let n_i = py_int(n);
-    for kk in 0..=n_i {
-        let t = f64::from(kk) / n;
-        let x = p.0 + (q.0 - p.0) * t;
-        let y = p.1 + (q.1 - p.1) * t;
-        a.disc(x, y, r0, c);
-    }
-}
-
-fn arm(pts: [(f64, f64); 3], _up: bool) -> (Px, (i32, i32)) {
-    let mut a = Px::new(44, 72, None);
-    let (s, e, h) = (pts[0], pts[1], pts[2]);
-    cap(&mut a, s, e, 4.4, k("c4"));
-    cap(&mut a, e, h, 3.9, k("c4"));
-    let base = a.clone();
-    for y in 0..a.h {
-        for x in 0..a.w {
-            if base.get(x, y).0[3] != 0 {
-                if x + 2 >= a.w || base.get((a.w - 1).min(x + 2), (a.h - 1).min(y + 1)).0[3] == 0 {
-                    a.dot(x, y, k("c3"));
-                } else if x < 2 || base.get((x - 2).max(0), (y - 1).max(0)).0[3] == 0 {
-                    a.dot(x, y, k("c5"));
-                }
-            }
-        }
-    }
-    let d = (h.0 - e.0).hypot(h.1 - e.1);
-    let ux = (h.0 - e.0) / d;
-    let uy = (h.1 - e.1) / d;
-    a.disc(h.0, h.1, 4.0, k("c3"));
-    let g = (h.0 + ux * 5.0, h.1 + uy * 5.0);
-    a.disc(g.0, g.1, 4.6, k("w2"));
-    a.disc(g.0 - 0.8, g.1 - 0.8, 3.7, k("w0"));
-    a.disc(g.0 + uy * 4.2, g.1 - ux * 4.2, 1.8, k("w1"));
-    a.outline(k("m0"));
-    (a, (py_round(g.0), py_round(g.1)))
 }
 
 fn shade(dx: f64, hw: f64, x: i32, y: i32, ramp: &[Kolor]) -> Kolor {
@@ -2516,7 +2388,7 @@ impl Most {
         self.wyslij(&json!({"op": "robot", "src": tekst_sciezki(src)}))?;
         let linia = self.czytaj_linie()?;
         Self::sprawdz_odpowiedz(&linia)?;
-        let mut dane = vec![0u8; (RW * RH * 4) as usize];
+        let mut dane = vec![0u8; (ROBOT_W * ROBOT_H * 4) as usize];
         self.wyjscie
             .read_exact(&mut dane)
             .map_err(|e| BladSwiat::traceback("OSError", e.to_string()))?;
@@ -2651,24 +2523,16 @@ fn save(a: &Px, name: &str, out: &Path, most: &mut Most) -> Result<(), BladSwiat
 
 fn atlas(out: &Path, most: &mut Most) -> Result<(), BladSwiat> {
     let tools = katalog_tools();
-    let robot_png = tools.join("robot-front.png");
-    let surowe = most.robot(&robot_png)?;
-    let r = robot(&surowe);
-    let (head, body, bare) = split(&r);
+    let r = robot(&most.robot(&tools.join("robot-czesci.png"))?);
     let (t, mat) = latarnia();
     let (ink, ex) = rysunek(&mat);
-    let (up, gu) = arm([(7.0, 50.0), (19.0, 47.0), (25.0, 27.0)], true);
-    let (out_arm, go) = arm([(7.0, 31.0), (18.0, 33.0), (30.0, 26.0)], true);
-    let parts = [
-        ("head", head.crop(0, 0, 56, 43)),
-        ("body", body.crop(0, 43, 56, 91)),
-        ("bare", bare.crop(0, 43, 56, 91)),
-        ("up", up),
-        ("out", out_arm),
-        ("tower", t),
-        ("ink", ink),
-        ("extra", ex),
-    ];
+    let mut parts: Vec<(&str, Px)> = Vec::new();
+    let mut od = 0;
+    for (nazwa, w, h) in ROBOT_CZESCI {
+        parts.push((nazwa, r.crop(od, 0, od + w, h)));
+        od += w;
+    }
+    parts.extend([("tower", t), ("ink", ink), ("extra", ex)]);
     let total_w: i32 = parts.iter().map(|(_, p)| p.w).sum();
     let max_h: i32 = parts.iter().map(|(_, p)| p.h).max().unwrap_or(0);
     let mut im = Px::new(total_w, max_h, None);
@@ -2683,14 +2547,7 @@ fn atlas(out: &Path, most: &mut Most) -> Result<(), BladSwiat> {
         x += p.w;
     }
     save(&im, "atlas", out, most)?;
-    wypisz_stdout(&format!(
-        "{} dłoń w górze ({}, {}) dłoń w bok ({}, {})\n",
-        dumps(&Value::Object(pos), false, false, None),
-        gu.0,
-        gu.1,
-        go.0,
-        go.1
-    ));
+    wypisz_stdout(&format!("{}\n", dumps(&Value::Object(pos), false, false, None)));
     Ok(())
 }
 

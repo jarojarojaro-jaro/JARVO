@@ -1,6 +1,6 @@
 // Postać Jarva dla strony i dla oka: źródłem jest hq/web/src/37-budynek.js (mapy pikseli głowy i tułowia, ręce liczone
 // z póz), ten sam rysunek co w pierwszym spotkaniu panelu. Uruchomienie: bun site/tools/robot.js [plansza.png]
-//   → site/tools/robot-czesci.png  części do atlasu strony (body, bare, up, out; rozmiary jak w swiat.rs)
+//   → site/tools/robot-czesci.png  części do atlasu strony (head, body, bare, up, out), czyta je jarvo skrypt swiat
 //   → plansza.png                  wszystkie pozy i klatki pośrednie ×4, do obejrzenia obok siebie
 import fs from "fs"; import path from "path"; import vm from "vm"; import zlib from "zlib";
 const KAT = import.meta.dir, c = vm.createContext({ Zasoby: { daj() {} } });
@@ -26,11 +26,12 @@ const reka = (p, poza, lewa, x, y) => budReka(poza, lewa).forEach(([i, j, zn]) =
 const posrednia = (a, b, e) => a.map((v, i) => (i === 3 ? (e > 0.45 ? b[3] : v) : v.map((q, j) => q + (b[i][j] - q) * e)));
 
 // części do atlasu: na stronie ciało z rękami na biodrach albo bez rąk, ręka w górze i ręka w bok
-const cz = plotno(200, 72);
-mapa(cz, BUD_TULOW, 0, 0); reka(cz, BUD_POZY.biodro, true, 0, 0); reka(cz, BUD_POZY.biodro, false, 0, 0);
-mapa(cz, BUD_TULOW, 56, 0);
-reka(cz, BUD_POZY.radosc, false, 112 - 32, 46);
-reka(cz, [[44, 7], [52, 11], [60, 3], "piesc"], false, 156 - 32, 25);
+const cz = plotno(256, 72);
+mapa(cz, BUD_GLOWA, 0, 0);
+mapa(cz, BUD_TULOW, 56, 0); reka(cz, BUD_POZY.biodro, true, 56, 0); reka(cz, BUD_POZY.biodro, false, 56, 0);
+mapa(cz, BUD_TULOW, 112, 0);
+reka(cz, BUD_POZY.radosc, false, 168 - 32, 46);
+reka(cz, [[44, 7], [52, 11], [60, 3], "piesc"], false, 212 - 32, 25);
 fs.writeFileSync(path.join(KAT, "robot-czesci.png"), png(cz));
 
 if (process.argv[2]) {
