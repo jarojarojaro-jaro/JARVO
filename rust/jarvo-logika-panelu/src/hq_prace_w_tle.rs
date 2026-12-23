@@ -600,12 +600,22 @@ impl Praca {
         if let Some(l) = &self.log {
             return Some(Zrodlo::Log(l.plik.clone()));
         }
-        self.wpis.jednostka.clone().map(Zrodlo::Dziennik)
+        // jednostka, która czeka na zegar, nie ma jeszcze czego pokazać
+        self.wpis
+            .jednostka
+            .clone()
+            .filter(|_| !self.wpis.zegar)
+            .map(Zrodlo::Dziennik)
+    }
+
+    /// Czujka dopisuje do opisu pracy z zegarem jej start: „Kopia danych; ruszy o 02:00”.
+    fn kiedy_ruszy(&self) -> Option<(&str, &str)> {
+        self.wpis.opis.rsplit_once("; ").filter(|_| self.wpis.zegar)
     }
 
     /// „Astra: przegląd panelu” to nazwa i opis; bez dwukropka opisem agenta jest nagłówek jego zlecenia.
     fn podpis(&self) -> (&str, &str) {
-        let calosc = self.wpis.opis.as_str();
+        let calosc = self.kiedy_ruszy().map_or(self.wpis.opis.as_str(), |(opis, _)| opis);
         let (nazwa, opis) = match calosc.split_once(": ") {
             Some((n, o)) if n.chars().count() <= 40 && !o.trim().is_empty() => (n, o.trim()),
             _ => (calosc, ""),
@@ -670,10 +680,13 @@ impl Praca {
         if !opis.is_empty() {
             m.insert("opis".to_owned(), napis(opis));
         }
-        if self.agent.is_none()
-            && let Some(l) = self.log.as_ref().filter(|l| !l.teraz.is_empty())
-        {
-            m.insert("teraz".to_owned(), napis(&l.teraz));
+        let teraz = match &self.log {
+            _ if self.agent.is_some() => "",
+            Some(l) => &l.teraz,
+            None => self.kiedy_ruszy().map_or("", |(_, kiedy)| kiedy),
+        };
+        if !teraz.is_empty() {
+            m.insert("teraz".to_owned(), napis(teraz));
         }
         if let Some(kod) = self.koniec.and_then(|k| k.kod).filter(|k| *k != 0) {
             m.insert("kod".to_owned(), Value::from(kod));
@@ -1005,18 +1018,23 @@ mod testy {
         let pid = std::process::id();
         s.wpis(
             1,
-            serde_json::json!({"pid": pid, "opis": "jednostka: ruszy o 12:40", "od": od, "zegar": true}),
+            serde_json::json!({"pid": pid, "opis": "Kopia: skarbiec; ruszy o 12:40", "od": od, "zegar": true, "jednostka": "x.service"}),
         );
         let mut prace = s.prace();
         let mut t = teraz();
         let lista = az(&mut prace, &mut t, |l| l.len() == 1);
         assert_eq!(lista[0]["stan"], "czeka");
+        assert_eq!(lista[0]["nazwa"], "Kopia");
+        assert_eq!(lista[0]["opis"], "skarbiec");
+        assert_eq!(lista[0]["teraz"], "ruszy o 12:40");
+        assert_eq!(lista[0]["podglad"], false);
         assert!(lista[0]["od"].is_null());
         s.wpis(
             1,
-            serde_json::json!({"pid": pid, "praca": praca.id(), "opis": "jednostka", "od": od + 5}),
+            serde_json::json!({"pid": pid, "praca": praca.id(), "opis": "jednostka", "od": od + 5, "jednostka": "x.service"}),
         );
-        az(&mut prace, &mut t, |l| l.len() == 1 && l[0]["stan"] == "pracuje");
+        let lista = az(&mut prace, &mut t, |l| l.len() == 1 && l[0]["stan"] == "pracuje");
+        assert_eq!(lista[0]["podglad"], true);
         s.wpis(
             2,
             serde_json::json!({"pid": praca.id(), "opis": "wgranie 301", "od": od + 6}),

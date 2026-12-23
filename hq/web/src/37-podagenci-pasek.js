@@ -13,7 +13,7 @@ Object.assign(SLOWNIK.pl, {
   "pod.gotowe_n": "gotowe {n}", "pod.przerwane_n": "przerwane {n}", "pod.nieudane_n": "nieudane {n}", "pod.czeka_n": "zaplanowane {n}",
   "pod.st_pracuje": "pracuje", "pod.st_gotowe": "gotowy", "pod.st_przerwany": "przerwany", "pod.st_blad": "błąd",
   "pod.w_gotowe": "udane", "pod.w_przerwany": "przerwane", "pod.w_blad": "nieudane", "pod.w_koniec": "skończone", "pod.w_czeka": "zaplanowane",
-  "pod.kod": "kod {n}", "pod.log_pusty": "Program jeszcze nic nie napisał.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
+  "pod.kod": "kod {n}", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_podgladu": "Nie wczytano podglądu.", "pod.pusto": "Agent dopiero zaczyna.",
   "pod.zuzycie": "Nowe tokeny {we}, z pamięci {pam}, odpowiedzi {wy}. Koszt w cenach API to równoważnik, przy subskrypcji nie jest rachunkiem.",
 });
@@ -25,7 +25,7 @@ Object.assign(SLOWNIK.en, {
   "pod.gotowe_n": "done {n}", "pod.przerwane_n": "interrupted {n}", "pod.nieudane_n": "failed {n}", "pod.czeka_n": "scheduled {n}",
   "pod.st_pracuje": "working", "pod.st_gotowe": "done", "pod.st_przerwany": "interrupted", "pod.st_blad": "error",
   "pod.w_gotowe": "succeeded", "pod.w_przerwany": "interrupted", "pod.w_blad": "failed", "pod.w_koniec": "finished", "pod.w_czeka": "scheduled",
-  "pod.kod": "code {n}", "pod.log_pusty": "The program has not written anything yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
+  "pod.kod": "code {n}", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_podgladu": "Preview not loaded.", "pod.pusto": "The agent is just starting.",
   "pod.zuzycie": "New tokens {we}, cached {pam}, output {wy}. Cost at API prices is an equivalent, not a bill on a subscription.",
 });

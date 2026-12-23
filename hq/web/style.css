@@ -3312,7 +3312,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po-s { flex: none; color: var(--j-tekst-3); }
 .j-po-l { list-style: none; margin: 0; padding: 2px 0 6px; max-height: 56vh; overflow: auto; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-po-w { width: 100%; display: grid; grid-template-columns: 6px auto minmax(0, 1fr) auto;
-  grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz cz" ". m z z";
+  grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz cz" ". m m z";
   align-items: center; gap: 2px 10px; padding: 7px 12px 7px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 button.j-po-w { cursor: pointer; }
 button.j-po-w:hover, button.j-po-w:focus-visible, .j-po-l li.is-otwarty > .j-po-w { background: var(--j-tlo-hover); }
@@ -3328,7 +3328,7 @@ button.j-po-w:hover, button.j-po-w:focus-visible, .j-po-l li.is-otwarty > .j-po-
 .j-po-z { grid-area: z; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-cz { grid-area: cz; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
 .j-po-m { grid-area: m; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-po-czas { grid-area: czas; font: 500 11px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
+.j-po-czas { grid-area: czas; text-align: right; font: 500 11px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
 /* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
 .j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: 38vh; overflow: auto; overscroll-behavior: contain; }
 .j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); padding-top: 8px; }
@@ -3338,8 +3338,8 @@ button.j-po-w:hover, button.j-po-w:focus-visible, .j-po-l li.is-otwarty > .j-po-
 .j-po-zl { margin: 0 0 8px; color: var(--j-tekst-2); }
 .j-po-zl > summary { cursor: pointer; min-height: 28px; line-height: 28px; }
 @media (min-width: 640px) {
-  .j-po-w { grid-template-columns: 6px minmax(0, 1.2fr) minmax(11ch, auto) minmax(0, 1fr) auto 7ch; grid-template-areas: "k nazwa st cz m czas" ". op op op z z"; }
-  .j-po-czas { text-align: right; }
+  .j-po-w { grid-template-columns: 6px minmax(0, 1.1fr) 15ch minmax(0, 1fr) 21ch 6ch; grid-template-areas: "k nazwa st cz m czas" ". op op op z z"; }
+  .j-po-w:not(:has(.j-po-m)) .j-po-cz { grid-column-end: czas-start; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* @@pakiet reaktor */
