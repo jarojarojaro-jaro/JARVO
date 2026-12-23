@@ -1212,24 +1212,43 @@ innych kanałów etap 6.
   i członek, nie profil) w tej samej korutynie, zanim powstanie pierwszy przebieg, więc pierwsza tura już na nim
   idzie. Działa w zwykłej rozmowie i w rozmowie z Jarvem; wiadomość wybrana w „Do:” do innego agenta idzie na jego
   domyślnym modelu, jak w otwartej rozmowie. Przy Local AI REACTOR obok rozmowy z licznika stopki jak w innych.
-- **Pierwsze spotkanie** (`37-poznajmy.js`, głos `36-glos.js`, robot `23-robot.js`; kierunek „arkusz”): gdy w `USER.md`
-  nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Pomiń** (`localStorage`
-  `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów i górnej belki;
-  zasłona startowa schodzi dopiero po wczytaniu gotowości, najpóźniej po 2,5 s, więc pasek nie mignie) krótką rozmowę
-  **bez modelu**, 6 kroków: powitanie (animacja na całym ekranie: robot, potem słowa „Cześć.” i „Jestem *Jarvo.*”
-  wchodzą z rozmycia, pod imieniem rysuje się kreska, pod spodem „Szefuję zespołowi N agentów”; po ok. 3,6 s albo po
-  kliknięciu, Enter, spacji całość zjeżdża w górę, bez ruchu przy `prefers-reduced-motion`), imię („Jak się
-  nazywasz?”, arkusz i karta rozmowy wchodzą z boków), firma i czym się zajmuje, strony
-  i konta (jedno pole; adres, `@konto`, Instagram, Facebook, TikTok, YouTube, LinkedIn i Mapy Google rozpoznane
-  od razu, znaczniki pod polem), cele (5 gotowych i „coś innego”), mózg. Po lewej rośnie zdanie „Bohater: Kuba.”
-  i „Cześć, jestem Kuba. Mam firmę…”: każda odpowiedź podkreślona z odręczną notką (imię, firma, strona…). Każdy
-  krok ma **Pomiń to pytanie**; na końcu „Zapisałem. Teraz wiem, dla kogo pracuję.” i bez modelu „Brakuje mi tylko
-  mózgu…” z kartą mózgu w tym samym miejscu (dwa kupony i **Zrobię to później**):
-  - **Zaloguj się kontem ChatGPT**: kod urządzenia przez trasy Hermesa (`POST /api/providers/oauth/openai-codex/start`,
+- **Pierwsze spotkanie** (`37-poznajmy.js`, scena `37-budynek.js`, głos `36-glos.js`; kierunek „pierwszy dzień w budynku
+  Jarva”): gdy w `USER.md` nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Pomiń**
+  (`localStorage` `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów
+  i górnej belki; zasłona startowa schodzi dopiero po wczytaniu gotowości, najpóźniej po 2,5 s, więc pasek nie mignie)
+  przez kilka krótkich pytań **bez modelu**. To ciąg dalszy pikselowego budynku z jarvo.pl, już w środku; jedno pytanie
+  na ekran, Enter prowadzi dalej, **Wróć** cofa:
+  1. **Powitanie** w ciemnym holu, świecą tylko oczy i antena Jarva. **Zapal światło** (też Enter) zapala lampy.
+  2. **Imię**: w trakcie pisania staje na szyldzie nad drzwiami. Jedyne wymagane pytanie.
+  3. **Czym się zajmujesz?**: pole, które rośnie z tekstem, albo jedna z pięciu gotowych odpowiedzi (wybór od razu
+     prowadzi dalej). „Prowadzę firmę” pomija pytanie „Masz swoją firmę?”.
+  4. **Masz swoją firmę?**: dwa szyldy. **Tak, mam** = nazwa i jedno pole na stronę, Instagram albo link do Map Google;
+     **Nie mam** = od razu dalej, bez pustych pól.
+  5. **Co jest teraz najważniejsze?**: jedna odpowiedź, inne propozycje dla firmy, inne dla reszty, albo własna.
+  6. **Opowiesz mi więcej?**: nieobowiązkowy dodatek, duża kartka na swobodny tekst (do 20 000 znaków) i początki zdań
+     dla kogoś, kto nie wie, od czego zacząć. Puste = **Na razie pomiń**.
+  7. **Mózg** (niżej).
+
+  Odpowiedzi Jarvo przypina na ścianie pracowni, a z opowieści także to, co rozpozna bez modelu (`Poznanie.znaki`): linki,
+  konta, większe miasta i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Rozpoznaną kartkę zdejmuje
+  kliknięcie (np. link do konkurencji); zdjęty link nie idzie do zapisu. Na telefonie przy trzech i więcej kartkach
+  wiszą dwie ostatnie, a reszta leży w stosiku z licznikiem. Odpowiedzi i krok są w `localStorage`
+  (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
+  /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
+  - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia i wieża zespołu rysowane kodem
+    w buforze pikseli na `<canvas>`, bez obrazów poza robotem z `site/assets/atlas.webp` wklejonym jako `data:`. Piksel
+    rysunku to całkowita liczba pikseli ekranu, jak na stronie. Nagłówki to ten sam pikselowy krój z polskimi znakami
+    (`Napis`; czytnik ekranu dostaje zwykłe zdanie). Gdy pakiet się nie wczyta, kroki działają bez obrazu. Przy
+    `prefers-reduced-motion` stoją gotowe kadry i nic się nie rusza. Kroje DM Sans i JetBrains Mono są lokalne (`hq/web/fonts`).
+
+  Karta mózgu pyta „Co masz pod ręką?”, a szczegóły rozwijają się pod wybraną odpowiedzią. W spotkaniu od razu otwarte
+  jest **Mam konto ChatGPT**; są też **Nie mam nic, chcę za darmo** (model na tym komputerze), **Mam program
+  z subskrypcją** (gdy coś działa) i **Mam klucz API**, a pod kartą **Zrobię to później** i **Popraw opowieść**:
+  - **Mam konto ChatGPT**: kod urządzenia przez trasy Hermesa (`POST /api/providers/oauth/openai-codex/start`,
     odpytanie `…/poll/{sid}` co `poll_interval`, najmniej 3 s; wyjście z karty = `DELETE …/sessions/{sid}`). Karta
     otwiera stronę OpenAI w nowej karcie i pokazuje duży kod z **Kopiuj**; po zalogowaniu `POST /app/mozg/chatgpt`
     przełącza flotę na `openai-codex`. Kod wygasł albo błąd = komunikat i **Spróbuj jeszcze raz**.
-  - **Wklej klucz API**: pole hasła (bez podpowiedzi przeglądarki) i lista dostawców z rejestru Hermesa (`GET /app/klucz`:
+  - **Mam klucz API**: pole hasła (bez podpowiedzi przeglądarki) i lista dostawców z rejestru Hermesa (`GET /app/klucz`:
     `mozg.katalog`, czyli `PROVIDER_REGISTRY` i profile `providers.list_providers()` z kluczem API i publicznym adresem,
     tylko ci, dla których flota ma model: zestaw z `fleet.yaml` albo domyślny model Hermesa). Dostawca zgadnięty po
     przedrostku (`mozg.PRZEDROSTKI`: `sk-or-` OpenRouter, `sk-ant-` Anthropic, `AIza` Google AI Studio, `sk-kimi-` Kimi,
@@ -1240,7 +1259,7 @@ innych kanałów etap 6.
     następnego buildu. Odrzucony klucz, brak sieci albo brak dostawcy = komunikat pod polem. Klucz nie zostaje w stanie
     strony po wysłaniu. Klucz wybrany w panelu dla całej floty ma pierwszeństwo przy aktualizacji nad kopiami
     z konfiguracji hosta i agentów.
-  - **Własne narzędzie z subskrypcją** (kupon tylko, gdy coś działa): program zalogowany na tym komputerze, którego
+  - **Mam program z subskrypcją** (odpowiedź widać tylko, gdy coś działa): program zalogowany na tym komputerze, którego
     Hermes używa jako modelu przez ACP (dostawca `auth_type: external_process`: wbudowany `copilot-acp` i `agy-acp`
     (`agy acp`, konto główne: `agyr` trzyma wyjście agy w buforze do końca procesu, więc ACP przez niego nie działa),
     `omp-acp` (`omp acp`) z wtyczki modeli `jarvo-dostawcy`, `dostawcy/plugin`). `GET /app/mozg/narzedzia` od ręki
@@ -1248,17 +1267,19 @@ innych kanałów etap 6.
     (z pamięcią na 5 min) i po podłączeniu (`sprawdzam: true`, dopóki pierwszej nie ma; karta pyta wtedy co 3 s), `POST /app/mozg/cli`
     sprawdza jeszcze raz i przełącza flotę na model domyślny programu. Poświadczeń programu nikt nie czyta.
   - Ta sama karta stoi w **Ustawieniach › Model** („Mózg floty”, pakiet `poznajmy`, bez „Zrobię to później”).
-  - W chwili podłączenia (którąkolwiek drogą, też w innej karcie: gotowość co 5 s) Jarvo mówi „Mam mózg. Zaczynam
-    pierwszą sesję.”, po 1,6 s `POST /app/pierwsza-sesja` i aplikacja przechodzi do wątku **Pierwsza sesja** (po lewej
+  - W chwili podłączenia (którąkolwiek drogą, też w innej karcie: gotowość co 5 s) scena zajmuje cały ekran: kostka
+    z dłoni Jarva wpada do wieży, okna zapalają się piętro po piętrze, agenci siadają do pracy, na dachu zapala się imię
+    właściciela i wschodzi słońce. Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.”, a po 7 s (albo po **Przejdź od razu**;
+    bez ruchu po 2,5 s) idzie `POST /app/pierwsza-sesja` i aplikacja przechodzi do wątku **Pierwsza sesja** (po lewej
     w pasku rozmów). Mózg podłączony już wcześniej: to samo od razu po zapisie profilu. Bez profilu (spotkanie
     pominięte, mózg z linii gotowości) sesji nie ma, zostaje **Do pracy**. Mózg podłączony poza spotkaniem (szuflada
     Połączeń) przy gotowym profilu też zaczyna sesję sam, raz.
   - **Rutyny po podłączeniu mózgu.** Udane `POST /app/klucz` i `POST /app/mozg/chatgpt` włączają rutyny Jarva, które
     czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `rust/jarvo-logika-wiedzy/src/wiedza_cli.rs` `wlacz_po_mozgu`: raz na instalację, nigdy
-    po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, pod
-    kwestią Jarva stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci brief i sam
-    pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy po 6 s
-    zamiast 1,6 s. Ustawienia nie mają przełącznika rutyn, więc zdanie podaje samo polecenie.
+    po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, na
+    ekranie z zapalonym budynkiem stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci
+    brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy
+    po 9 s. Ustawienia nie mają przełącznika rutyn, więc zdanie podaje samo polecenie.
   - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?}` (`aplikacja.zapisz_poznanie`)
     zapisuje `USER.md` w skarbcu w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):
     Imię, Czym się zajmuję, Firma / marki (`firma → strona`), listy Cele i „Narzędzia i konta” (bez powtórek),
@@ -1281,6 +1302,10 @@ innych kanałów etap 6.
     `[Pierwsza sesja]` (skill `pierwsza-sesja`: Web szybki audyt strony, Sherlock 3 konkurentów, Łowca 10 firm
     z okolicy, potem 3 najważniejsze ruchy na ten tydzień). Druga prośba = ten sam wątek (`nowa: false`); bez modelu
     409 `brak_modelu`, bez imienia w `USER.md` 409 `brak_profilu`.
+  - **Mówione kwestie** są stałe i bez imienia w środku (`mowa.<klucz>`, lista `POZNANIE_MOWA`), bo każda może mieć gotowe
+    nagranie: `hq/web/glos/<pl|en>/<klucz>.mp3`. Build kopiuje je do `zasoby/glos-<język>-<klucz>-<hash>.mp3` i wstawia
+    mapę do pakietu `poznajmy`; brak pliku nic nie psuje. Kolejność: nagranie, lokalny lektor, głos przeglądarki. Fala
+    przy robocie i jego usta idą za widmem dźwięku, który właśnie gra. Zmiana tekstu kwestii wymaga nowego nagrania.
   - **Głos Jarva** (`hq/plugin/glos.py`): `POST /app/glos {tekst ≤ 400, glos: meski|damski, tempo:
     spokojnie|normalnie|zwawo, jezyk: pl|en}` = `audio/wav` z lokalnego lektora `jarvo-tts` z obrazu (Matcha
     `pl-PL-Matcha-Meski` / `pl-PL-Matcha-Damski`, po angielsku `en-US-Paradee`; bez sieci i klucza). Pliki w
@@ -1289,8 +1314,7 @@ innych kanałów etap 6.
     zanim padną. Obraz bez lektora = 503 `brak_glosu` i wtedy mówi głos przeglądarki (`speechSynthesis`), błąd
     lektora = 502 `glos_blad`. Przeglądarka gra przez Web Audio z analizatorem: fala przy imieniu i antena robota
     idą za prawdziwym dźwiękiem; przed pierwszym kliknięciem przeglądarka nie gra, wtedy przycisk **Włącz głos**.
-    **Zmień mój głos**: Męski / Damski, Spokojnie / Normalnie / Żwawo, Wycisz (`localStorage` `jarvo.glos.v1`),
-    po zmianie Jarvo mówi próbkę nowym głosem.
+    Jarvo ma jeden głos, w spotkaniu jest tylko **Wycisz głos** / **Włącz głos** (`localStorage` `jarvo.glos.v1`).
 - **Aktualizacja** (spec §15.3; Ustawienia › System, `SekcjaSystem` w `62-ustawienia.js`): stan z `GET /update` (co
   minutę, co 5 s w trakcie i przy czekaniu na koniec pracy; `online` = pomocnik hosta odezwał się w ciągu 5 min,
   `praca` = `praca.json`, `po_pracy` = czas prośby). **Aktualizuj** najpierw odświeża stan; przy pracy agentów okno
@@ -1588,7 +1612,7 @@ innych kanałów etap 6.
   **Odmów** (katalog zostaje), druga prośba wygasa po ok. 20 s z „Czas minął” i **Poproś ponownie**.
   Punkty 14–23 (etap 3c, kryteria akceptacji etapu 3): ekran startu (linia gotowości bez modelu: **Połącz**
   otwiera Klucze albo Modele, **Poznajmy się** otwiera pierwsze spotkanie; `POST /app/glos` = WAV albo 503; pierwsze
-  spotkanie od pustego `USER.md` (imię, firma, linki, cel → pola w `USER.md`, ekran „mózg”, start z imieniem);
+  spotkanie od pustego `USER.md` (imię, zajęcie, firma z linkami, cel i opowieść → pola w `USER.md`, ekran „mózg”, start z imieniem);
   `USER.md` z imieniem i firmą = powitanie;
   brama „startuje” przez `POST /e2e/gotowosc` = „Jarvo się uruchamia…” bez czerwonego paska); nowy wątek ze startu
   („Hej” Enterem, dymek od razu, odpowiedź strumieniem, tura w dzienniku atrapy pod `/p/test-e2e-j/`); bez
@@ -1627,7 +1651,7 @@ innych kanałów etap 6.
 - **Rozmiar i pakiety (centrum, krok 1a).** Build dzieli aplikację na pakiety (`jarvo skrypt hqbuild` `PAKIETY`):
   rdzeń `app-rdzen-<h>.js` (powłoka, pasek, wątek, kompozytor, Markdown, strumień, API, i18n PL, znaki agentów, okna
   plików, podgląd pracy Wideografa) i na żądanie `app-edytor` (edytor filmów i animacja ujęcia wraz z klientem API),
-  `app-poznajmy` (pierwsze spotkanie z lektorem), `app-ustawienia`, `app-stopka` (stopka bloczka
+  `app-poznajmy` (pierwsze spotkanie z lektorem), `app-budynek` (jego scena), `app-ustawienia`, `app-stopka` (stopka bloczka
   wpisywania), `app-kluczomp` (formularz klucza API sesji omp z „Dodaj model”), `app-en` (angielski słownik, tylko przy
   angielskim dashboardzie) i `mozg-<h>.js`. CSS dzielą znaczniki `/* @@pakiet <nazwa> */` w `style.css`; Google
   Fonts i biblioteka krojów edytora (`@import`) idą z pakietem Bazy i edytora, nie z pierwszym wejściem. Rdzeń zna

@@ -1577,7 +1577,7 @@ async function etap3(browser) {
     });
     musi((out.glos.s === 200 && /audio\/wav/.test(out.glos.typ) && out.glos.riff === "RIFF" && out.glos.bajty > 1000) || out.glos.s === 503,
       `POST /app/glos: ${JSON.stringify(out.glos)}`);
-    // pierwsze spotkanie bez modelu: USER.md bez imienia → rozmowa (imię, firma, linki, cele) → pola w USER.md →
+    // pierwsze spotkanie bez modelu: USER.md bez imienia → imię, zajęcie, firma, cel i opowieść → pola w USER.md →
     // „Brakuje mi tylko mózgu” (albo „Do pracy”) → start z imieniem; plik wraca do poprzedniej treści
     const userMd = path.join(KNOWLEDGE, "user", "USER.md");
     let staryUser = null;
@@ -1589,31 +1589,30 @@ async function etap3(browser) {
       await page.evaluate(() => { sessionStorage.setItem("jarvo.e2e.poznanie", "1"); localStorage.removeItem("jarvo.poznanie.pominiete.v1"); });
       await przeladuj();
       await page.waitForSelector('.j-poz[data-krok="witaj"]', { timeout: 10000 });
-      await page.click('.j-poz button[type="submit"]');
-      await page.waitForSelector('.j-poz[data-krok="imie"]', { timeout: 5000 });
-      await page.fill(".j-poz-pole input", "Ola");
+      const T10 = { timeout: 10000 }, dalej = '.j-poz-tresc button[type="submit"]';
+      await page.click("[data-swiatlo]");
+      await page.fill("[data-imie]", "Ola", T10);
       await page.keyboard.press("Enter");
-      await page.waitForSelector('.j-poz[data-krok="firma"]', { timeout: 5000 });
-      await page.locator(".j-poz-pole input").nth(0).fill("Piekarnia Testowa");
-      await page.locator(".j-poz-pole input").nth(1).fill("chleb na zakwasie");
-      await page.click('.j-poz button[type="submit"]');
-      await page.waitForSelector('.j-poz[data-krok="linki"]', { timeout: 5000 });
-      await page.fill(".j-poz-pole textarea", "piekarnia-testowa.pl @piekarnia.testowa");
-      await page.waitForSelector(".j-poz-znacznik", { timeout: 5000 });
+      await page.fill("[data-zajecie]", "chleb na zakwasie", T10);
       await page.keyboard.press("Enter");
-      await page.waitForSelector('.j-poz[data-krok="cele"]', { timeout: 5000 });
-      await page.click(".j-poz-cel >> nth=0");
-      await page.click('.j-poz button[type="submit"]');
+      await page.click('[data-firma="tak"]', T10);
+      await page.fill("[data-firma-nazwa]", "Piekarnia Testowa", T10);
+      await page.fill("[data-firma-linki]", "piekarnia-testowa.pl @piekarnia.testowa");
+      await page.click(dalej);
+      await page.click('[data-wybor="klienci"]', T10);
+      await page.fill("[data-historia]", "Piekarnia w Gdańsku, grafik w Excelu.", T10);
+      await page.waitForSelector('.j-poz-sciana [data-kartka="miejsce"]', { timeout: 5000 });
+      out.poznanie = await korzen(() => ({ kartki: [...document.querySelectorAll(".j-poz-sciana b")].map((e) => e.textContent) }));
+      await page.click(dalej);
       await page.waitForSelector('.j-poz[data-krok="mozg"]', { timeout: 10000 });
-      out.poznanie = await korzen(() => ({ zdanie: document.querySelector(".j-poz-zd").textContent,
-        mowa: document.querySelector(".j-poz-mowa").textContent, kupony: document.querySelectorAll(".j-poz-kupon").length }));
+      out.poznanie.kupony = await korzen(() => [...document.querySelectorAll(".j-poz-kupon")].map((e) => e.dataset.kupon));
       const plik = fs.readFileSync(userMd, "utf8");
       out.user_md = ["Imię / jak się zwracać: Ola", "Czym się zajmuję: chleb na zakwasie", "Piekarnia Testowa → piekarnia-testowa.pl",
         "- Strona: piekarnia-testowa.pl", "- Instagram: @piekarnia.testowa"].filter((f) => !plik.includes(f));
       musi(!out.user_md.length && /\n## Cele[^\n]*\n- \S/.test(plik), `USER.md po pierwszym spotkaniu bez: ${out.user_md}`);
-      musi(/Piekarnia Testowa/.test(out.poznanie.zdanie) && /chleb na zakwasie/.test(out.poznanie.zdanie)
-        && (got.model.polaczony || (/mózgu/.test(out.poznanie.mowa) && out.poznanie.kupony === 2)), `ekran „mózg”: ${JSON.stringify(out.poznanie)}`);
-      await page.click(got.model.polaczony ? ".j-poz .j-btn-glowny" : ".j-poz-pozniej");
+      musi(["Piekarnia Testowa", "piekarnia-testowa.pl", "Gdańsk", "Excel"].every((k) => out.poznanie.kartki.includes(k))
+        && (got.model.polaczony || ["chatgpt", "lokalny", "klucz"].every((k) => out.poznanie.kupony.includes(k))), `pierwsze spotkanie: ${JSON.stringify(out.poznanie)}`);
+      await page.click(got.model.polaczony ? ".j-poz.is-final .j-btn-glowny" : "[data-pozniej]");
       await page.waitForSelector(".j-witaj", { timeout: 10000 });
       out.poznanie.start = await korzen(() => document.querySelector(".j-witaj").textContent.trim());
       musi(/Ola/.test(out.poznanie.start), `start po pierwszym spotkaniu: ${out.poznanie.start}`);

@@ -330,6 +330,8 @@ function budScena(plotno, dom, naUklad) {
   let P = 2, W = 0, H = 0, cx0 = 0, gy = 0, szeroko = false, buf = null, obraz = null, pietra = null, spr = null, wieza = null, swiatlo = null;
   let poz = 0, z = 0, ku = 0, jazda = -1e9, finalOd = 0, lampaOd = -1e9, zyje = true, raf = 0, ostatni = 0, zajety = 0, mrugnij = 1500, hop = -1e9, macha = -1e9, przypina = -1e9;
   let okoX = 0, okoY = 0, jasnosc = 0, szyld = 0, lampkiTeraz = 0, pradTeraz = 0, klucz = "";
+  let usta = 0;
+  const ustaRys = [1, 1, 1, 1, 1];
   const iskry = [];
   const ptr = { x: 0, y: 0, t: -1e9 };
   const ruch = () => !bezRuchu.matches;
@@ -408,6 +410,8 @@ function budScena(plotno, dom, naUklad) {
     if (t - przypina < 620) r = "gora";
     if (t - macha < 1300 && r === "biodro") r = "gora";
     if (S.krok === "imie" && !S.imie && r === "biodro" && jasnosc > 0.8) r = "bok";
+    // usta: pięć pasków z prawdziwego widma dźwięku, który właśnie gra
+    if (S.mowi && S.widmo) { const w = S.widmo(5); usta = Math.max(...w); w.forEach((v, i) => { const hw = Math.max(1, Math.round(v * 7)); ustaRys[i] = hw; }); } else usta = 0;
     if (pm === 1) buf.blask(x + 28, gl + 26, 58, 0.42, "0F2410");
     naklej(l === "biodro" ? spr.body : spr.bare, x, by, false, 0, 28, pm); naklej(r === "biodro" ? spr.body : spr.bare, x, by, false, 28, 56, pm);
     const kol = ruch() ? (t / 170 | 0) % 2 : 0;
@@ -419,10 +423,11 @@ function budScena(plotno, dom, naUklad) {
     const puls = S.mowi && ruch() && (t / 140 | 0) % 2;
     buf.rect(x + 44, gl + 1, 5, 5, puls ? "w0" : "l3"); buf.rect(x + 44, gl + 1, 5, 1, "l4");
     if (puls || pm < 4) buf.blask(x + 46, gl + 3, pm < 4 ? 15 : 11, 0.5, "l2");
-    const ox = Math.round(okoX), oy = Math.round(okoY), L0 = x + 17 + ox, R0 = x + 29 + ox, T0 = gl + 20 + oy, c = BUD_K.l3;
+    const ox = Math.round(okoX), oy = Math.round(okoY) - (usta > 0.02 ? 3 : 0), L0 = x + 17 + ox, R0 = x + 29 + ox, T0 = gl + 20 + oy, c = BUD_K.l3;
     if (f > 700 || t - hop < 700 || t - przypina < 500) for (const X of [L0 - 1, R0]) for (let k = 0; k < 4; k++) { buf.rect(X + k, T0 + 6 - k, 2, 3, c); buf.rect(X + 7 - k, T0 + 6 - k, 2, 3, c); }
     else if (ruch() && t > mrugnij && t < mrugnij + 130) { buf.rect(L0, T0 + 5, 4, 2, c); buf.rect(R0, T0 + 5, 8, 2, c); }
     else { buf.rect(L0, T0, 4, 12, c); for (let k = 0; k < 6; k++) buf.rect(R0 + (k < 3 ? k * 2 : (5 - k) * 2), T0 + k * 2, 4, 2, c); }
+    if (usta > 0.02) ustaRys.forEach((hw, i) => buf.rect(x + 17 + i * 4 + ox, gl + 34 - (hw >> 1), 3, hw, c));
   }
 
   // szyld nad drzwiami: puste miejsce na imię, a po pierwszej literze zapala się lampka
@@ -558,7 +563,7 @@ function budScena(plotno, dom, naUklad) {
     const widac = t - ptr.t < 2200, gx = cx0 - 45, ox = widac ? ptr.x - gx : S.patrz ? S.patrz[0] * 100 : 0, oy = widac ? ptr.y - (gy - 64) : S.patrz ? S.patrz[1] * 100 : 0, q = 1 - Math.exp(-dt * 9);
     okoX += (Math.max(-3, Math.min(3, ox / 34)) - okoX) * q; okoY += (Math.max(-3, Math.min(3, oy / 40)) - okoY) * q;
     if (t > mrugnij + 130) mrugnij = t + 2200 + Math.random() * 3800;
-    return j < 1 || bl < 400 || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
+    return S.mowi || j < 1 || bl < 400 || iskry.length > 0 || widac || t - hop < 700 || (S.final && t - finalOd < 9000) || Math.abs(S.lampki - lampkiTeraz) > 0.001;
   }
   function klatka(t) {
     raf = 0;
@@ -614,13 +619,14 @@ function budScena(plotno, dom, naUklad) {
 // Scena w React: `krok`, `imie`, `lampki` (0..1 z długości opowieści), `prad` (0..1 pobierania modelu), `final` (mózg
 // podłączony), `kartki` (ile wisi na ścianie: nowa = Jarvo ją przypina), `patrz` ([x, y] kierunek oczu). Dzieci (dymek,
 // kartki) dostają w stylu --p (piksel rysunku), --os (oś sceny) i --grunt (wysokość podłogi) w pikselach CSS.
-function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, kartki = 0, mowi = false, agenci = 9, patrz = null, children }) {
+function Budynek({ krok, imie, lampki = 0, prad = 0, final = false, kartki = 0, mowi = false, agenci = 9, patrz = null, widmo, children }) {
   const dom = useRef(null), plotno = useRef(null), scena = useRef(null), bylo = useRef(kartki);
   useEffect(() => {
     const s = scena.current = budScena(plotno.current, dom.current, (u) => {
       const st = dom.current.style;
       st.setProperty("--p", `${u.p}px`); st.setProperty("--os", `${u.os}px`); st.setProperty("--grunt", `${u.grunt}px`);
     });
+    s.stan({ widmo });
     s.odRazu(krok);
     return () => s.koniec();
   }, []);

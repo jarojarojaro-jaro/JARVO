@@ -1278,16 +1278,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-fala { display: inline-flex; align-items: center; gap: 3px; height: 16px; }
 .j-fala i { display: block; width: 3px; height: 16px; background: currentColor; opacity: .35; transform: scaleY(.18); transform-origin: 50% 50%; transition: transform .08s linear; }
 .j-fala.is-mowi i { background: var(--j-uwaga); opacity: 1; }
-.j-glos { position: relative; display: flex; align-items: center; gap: 12px; }
-.j-glos-b { color: inherit; }
-.j-glos-wlacz { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; background: var(--j-akcent); color: var(--j-akcent-na); font-size: 15px; font-weight: 600; }
-.j-glos-p { position: absolute; z-index: 5; top: calc(100% + 8px); right: 0; width: 290px; padding: 16px; display: flex; flex-direction: column;
-  gap: 14px; align-items: flex-start; background: var(--j-tlo-pop); color: var(--j-tekst); box-shadow: var(--obrys); }
-.j-glos-w { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.j-glos-e { width: 100%; font: 500 13px/20px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-glos-o { min-height: 44px; padding: 0 12px; background: var(--j-tlo-3); font-size: 14px; color: var(--j-tekst-2); }
-.j-glos-o.is-wybrany { background: var(--j-akcent); color: var(--j-akcent-na); font-weight: 600; }
-.j-glos-i { font-size: 13px; line-height: 1.45; color: var(--j-tekst-2); }
+.j-glos-b { gap: 9px; }
+.j-glos-b svg { flex: none; }
 
 /* treść na ścianie; wchodzi, gdy winda stanie na piętrze */
 .j-poz-tresc { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 22px;
@@ -1349,7 +1341,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 
 /* opowieść: duża kartka i początki zdań */
 .j-poz[data-krok="historia"] .j-poz-tresc { justify-content: flex-start; gap: 14px; padding-block: 84px 62px; }
-.j-poz-kartka { align-self: stretch; flex: 1 1 240px; display: flex; min-height: 220px; margin: 4px; border-top: 8px solid #D4213D; box-shadow: 0 0 0 4px #0E121A; }
+.j-poz-kartka { align-self: stretch; flex: 1 1 150px; display: flex; min-height: 150px; margin: 4px; border-top: 8px solid #D4213D; box-shadow: 0 0 0 4px #0E121A; }
 .j-poz-kartka:focus-within { outline: 3px solid #D4213D; outline-offset: 6px; }
 .jarvo-app .j-poz-kartka textarea { flex: 1; width: 100%; padding: 20px 24px; border: 0; resize: none; background: #FFFDF4 !important; color: #0E121A; font: 400 19px/1.6 var(--j-font-ui);
   caret-color: #D4213D; scrollbar-color: #A7AEBE transparent; }
@@ -1488,6 +1480,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa:not(.ma-kartki) { display: block; left: calc(var(--os) - var(--p) * 10); right: 14px; bottom: calc(var(--grunt) + var(--p) * 44); max-width: 340px; }
   .j-poz-sciana { left: calc(var(--os) - var(--p) * 13); right: 6px; top: calc(var(--p) * 17); bottom: calc(var(--grunt) + 4px); gap: 14px; align-content: flex-start; padding: 12px 8px 8px 6px; }
   .j-poz-sciana.is-rozwinieta { left: 8px; background: #F2F1E8; }
+  .j-poz-kartka { flex-basis: 200px; min-height: 200px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"]) > .j-bud { height: 118px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) > .j-poz-tresc { padding-top: 12px; gap: 10px; }
+  .j-poz.is-niski:not(.is-final, [data-krok="witaj"], [data-krok="mozg"]) :is(.j-poz-o, .j-poz-zdania, .j-poz-drobne) { display: none; }
+  .j-poz.is-niski .j-poz-kartka { min-height: 120px; flex-basis: 120px; }
+  .j-poz.is-niski .j-poz-sciana { top: 4px; }
   /* finał: scena rośnie na cały ekran, treść zostaje pod nią */
   .j-poz.is-final { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); height: 100%; }
   .j-poz.is-final > .j-poz-gora { grid-area: 1 / 1; }
@@ -1496,7 +1494,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 }
 @container app (max-width: 639px) {
   .jarvo-app .j-poz { --bok: 20px; font-size: 16px; }
-  .j-poz-gora .j-glos-b { font-size: 0; gap: 0; min-width: 44px; justify-content: center; }
+  .j-poz-gora .j-glos-b { min-width: 44px; justify-content: center; }
+  .j-glos-b span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .j-poz-kto .j-fala { display: none; }
   .j-poz-kto b { font-size: 16px; }
   .j-poz-kto { gap: 8px; }
@@ -1506,7 +1505,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-gora .j-poz-pomin { min-width: 44px; justify-content: flex-end; }
   .j-napis { --n: 3px; }
   .j-poz-o { font-size: 17px; }
-  .j-glos-p { right: -60px; width: min(290px, calc(100vw - 32px)); }
   .jarvo-app .j-poz-kartka textarea { padding: 24px 16px 14px; font-size: 17px; line-height: 1.55; }
   .j-poz-zdania { gap: 0 16px; }
   .j-poz-zdania button { font-size: 16px; }

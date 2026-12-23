@@ -2,20 +2,18 @@
 // (hq/web/glos/<język>/<nagranie>.mp3, mapę wstawia build), bez niego lokalny lektor (POST /app/glos: Matcha-TTS-PL, bez
 // sieci), a gdy instalacja go nie ma (503, stary obraz), głos przeglądarki (speechSynthesis) w języku aplikacji; bez
 // niczego zostaje tekst. Nagranie i lektor grają przez Web Audio z analizatorem, więc fala idzie za prawdziwym dźwiękiem.
-// Nagrania są jednym głosem: ktoś, kto wybrał inny głos albo tempo, słyszy lektora, o ile instalacja go ma.
-// Wybór głosu (męski / damski), tempa i wyciszenie: localStorage tej przeglądarki („jarvo.glos.v1”).
+// Jarvo ma jeden głos; właściciel może go tylko wyciszyć (localStorage tej przeglądarki, „jarvo.glos.v1”).
 // Przeglądarka nie gra dźwięku przed pierwszym kliknięciem: wtedy `zablokowany` i przycisk „Włącz głos”.
 
-const GLOS_DOMYSLNY = { glos: "meski", tempo: "normalnie", cisza: false };
+const GLOS_LEKTORA = { glos: "meski", tempo: "normalnie" };
 const GLOS_NAGRANIA = ((m) => (typeof m === "object" ? m : {}))("@@NAGRANIA@@");
-const GLOS_TEMPO_MOWY = { spokojnie: 0.92, normalnie: 1.0, zwawo: 1.12 };   // speechSynthesis.rate
 
 const Glos = {
   _sl: new Set(),
   _stan: { mowi: false, zablokowany: false, wersja: 0 },
   _ctx: null, _an: null, _zrodlo: null, _nr: 0, _bufory: new Map(), _brakLektora: false, _ostatnie: null,
 
-  ustawienia() { return { ...GLOS_DOMYSLNY, ...(Pamiec.wez("jarvo.glos.v1", null) || {}) }; },
+  ustawienia() { return { cisza: false, ...(Pamiec.wez("jarvo.glos.v1", null) || {}) }; },
   zmien(zmiana) {
     Pamiec.daj("jarvo.glos.v1", { ...Glos.ustawienia(), ...zmiana });
     if (zmiana.cisza) Glos.ucisz();
@@ -41,15 +39,12 @@ const Glos = {
     } catch (_) { /* bez Web Audio: głos przeglądarki */ }
   },
 
-  _klucz(tekst, u) { return `${u.glos}|${u.tempo}|${isPL() ? "pl" : "en"}|${tekst}`; },
-  _cialo(tekst, u) { return { tekst, glos: u.glos, tempo: u.tempo, jezyk: isPL() ? "pl" : "en" }; },
   _bezLektora() { return Glos._brakLektora || (typeof sklep !== "undefined" && !!(sklep.stan().funkcje && sklep.stan().funkcje.glos === false)); },
   _oznaczBrak() { if (!Glos._brakLektora) { Glos._brakLektora = true; Glos._ustaw({ wersja: Glos._stan.wersja + 1 }); } },
 
   // plik nagrania kwestii albo null
   _nagranie(k) {
-    const u = Glos.ustawienia(), plik = k.nagranie && (GLOS_NAGRANIA[isPL() ? "pl" : "en"] || {})[k.nagranie];
-    return plik && (Glos._bezLektora() || (u.glos === GLOS_DOMYSLNY.glos && u.tempo === GLOS_DOMYSLNY.tempo)) ? plik : null;
+    return (k.nagranie && (GLOS_NAGRANIA[isPL() ? "pl" : "en"] || {})[k.nagranie]) || null;
   },
   _dzwiek(k) {
     const plik = Glos._nagranie(k);
@@ -62,13 +57,12 @@ const Glos = {
     return Glos._bufory.get(plik);
   },
 
-  // dźwięk zdania (Promise<ArrayBuffer>), raz na tekst i głos w tej karcie; 503 = instalacja bez lektora
+  // dźwięk zdania (Promise<ArrayBuffer>), raz na tekst w tej karcie; 503 = instalacja bez lektora
   pobierz(tekst) {
-    const u = Glos.ustawienia();
-    const k = Glos._klucz(tekst, u);
+    const jezyk = isPL() ? "pl" : "en", k = `${jezyk}|${tekst}`;
     if (!Glos._bufory.has(k)) {
       if (Glos._bufory.size > 40) Glos._bufory.delete(Glos._bufory.keys().next().value);
-      const p = api.glos(Glos._cialo(tekst, u));
+      const p = api.glos({ tekst, ...GLOS_LEKTORA, jezyk });
       p.catch((e) => { Glos._bufory.delete(k); if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
       Glos._bufory.set(k, p);
     }
@@ -81,8 +75,7 @@ const Glos = {
     kwestie.filter(Glos._nagranie).forEach((k) => Glos._dzwiek(k).catch(() => {}));
     const teksty = kwestie.filter((k) => !Glos._nagranie(k)).map((k) => k.tekst);
     if (Glos._bezLektora() || !teksty.length) return;
-    const u = Glos.ustawienia();
-    api.glosPrzygotuj({ teksty: teksty.slice(0, 12), glos: u.glos, tempo: u.tempo, jezyk: isPL() ? "pl" : "en" })
+    api.glosPrzygotuj({ teksty: teksty.slice(0, 12), ...GLOS_LEKTORA, jezyk: isPL() ? "pl" : "en" })
       .catch((e) => { if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
   },
 
@@ -138,14 +131,12 @@ const Glos = {
     const s = window.speechSynthesis;
     if (!s || !window.SpeechSynthesisUtterance) return Promise.resolve(false);
     const jezyk = isPL() ? "pl" : "en";
-    const u = Glos.ustawienia();
     return new Promise((gotowe) => {
       const w = new SpeechSynthesisUtterance(tekst);
       w.lang = jezyk === "pl" ? "pl-PL" : "en-US";
-      w.rate = GLOS_TEMPO_MOWY[u.tempo] || 1;
       const glosy = (s.getVoices() || []).filter((v) => (v.lang || "").toLowerCase().startsWith(jezyk));
       const zenski = /zofia|paulina|ewa|female|kobiet|woman|samantha|ava/i;
-      const wybrany = glosy.find((v) => (u.glos === "damski") === zenski.test(v.name)) || glosy[0];
+      const wybrany = glosy.find((v) => !zenski.test(v.name)) || glosy[0];
       if (wybrany) w.voice = wybrany;
       w.onstart = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: true, zablokowany: false }); };
       w.onend = w.onerror = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: false }); gotowe(true); };
@@ -198,32 +189,12 @@ function GlosFala({ n = 9 }) {
     ${Array.from({ length: n }, (_, i) => html`<i key=${i}></i>`)}</span>`;
 }
 
-// „Zmień mój głos”: głos, tempo i wyciszenie; po zmianie Jarvo mówi próbkę nowym głosem
-function ZmienGlos({ probka }) {
-  const [otwarty, setOtwarty] = useState(false);
+// wyciszenie głosu; gdy przeglądarka wstrzymała dźwięk do pierwszego kliknięcia, przycisk go włącza
+function WylacznikGlosu() {
   const { zablokowany } = useGlos();
-  const u = Glos.ustawienia();
-  const id = useIdJarvo();
-  const ustaw = (z) => {
-    Glos.odblokuj();
-    Glos.zmien(z);
-    if (!z.cisza && probka) Glos.powiedz(probka);
-  };
-  const wybor = (nazwa, pole, opcje) => html`<div class="j-glos-w" role="radiogroup" aria-label=${nazwa}>
-    <span class="j-glos-e">${nazwa}</span>
-    ${opcje.map(([v, etykieta]) => html`<button type="button" key=${v} role="radio" aria-checked=${u[pole] === v}
-        class=${cx("j-glos-o", u[pole] === v && "is-wybrany")} onClick=${() => ustaw({ [pole]: v, cisza: false })}>${etykieta}</button>`)}
-  </div>`;
-  return html`<div class="j-glos">
-    ${zablokowany && !u.cisza && html`<button type="button" class="j-glos-wlacz" onClick=${() => Glos.powtorz()}>
-      <${Ikona} n="play" r=${14}/>${T("glos.wlacz")}</button>`}
-    <button type="button" class="j-link j-glos-b" aria-expanded=${otwarty} aria-controls=${`${id}-g`}
-      onClick=${() => setOtwarty((o) => !o)}><${Ikona} n="mic" r=${15}/>${T("glos.zmien")}</button>
-    ${otwarty && html`<div class="j-glos-p" id=${`${id}-g`}>
-      ${wybor(T("glos.glos"), "glos", [["meski", T("glos.meski")], ["damski", T("glos.damski")]])}
-      ${wybor(T("glos.tempo"), "tempo", [["spokojnie", T("glos.spokojnie")], ["normalnie", T("glos.normalnie")], ["zwawo", T("glos.zwawo")]])}
-      <button type="button" class="j-link" onClick=${() => ustaw({ cisza: !u.cisza })}>${u.cisza ? T("glos.wlacz") : T("glos.wycisz")}</button>
-      <p class="j-glos-i">${Glos._bezLektora() ? T("glos.brak") : T("glos.info")}</p>
-    </div>`}
-  </div>`;
+  const gra = !Glos.ustawienia().cisza && !zablokowany;
+  const klik = () => { Glos.odblokuj(); if (gra) Glos.zmien({ cisza: true }); else { Glos.zmien({ cisza: false }); Glos.powtorz(); } };
+  return html`<button type="button" class="j-link j-glos-b" data-glos=${gra ? "gra" : "cisza"} onClick=${klik}>
+    <svg viewBox="0 0 12 10" width="22" height="18" shape-rendering="crispEdges" aria-hidden="true" focusable="false"><path fill="currentColor" d=${`M0 3h2v-1h1v-1h1v-1h2v10h-2v-1h-1v-1h-1v-1h-2z${gra ? "M7 3h1v4h-1zM9 1h1v1h1v6h-1v1h-1v-1h1v-6h-1z" : "M7 3h1v1h1v1h1v-1h1v-1h1v1h-1v1h-1v1h1v1h1v1h-1v-1h-1v-1h-1v1h-1v1h-1v-1h1v-1h1v-1h-1v-1h-1z"}`}/></svg>
+    <span>${gra ? T("glos.wycisz") : T("glos.wlacz")}</span></button>`;
 }

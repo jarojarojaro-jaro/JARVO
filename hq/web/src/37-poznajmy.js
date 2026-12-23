@@ -40,11 +40,9 @@ Object.assign(SLOWNIK.pl, {
   "poz.pozniej": "Zrobię to później", "poz.do_pracy": "Do pracy", "poz.dalej": "Dalej", "poz.pomin": "Pomiń",
   "poz.blad_zapisu": "Nie udało się zapisać. Spróbuj jeszcze raz.", "poz.postep": "Krok {n} z {z}", "poz.notka.strona": "strona",
   "poz.notka.instagram": "Instagram", "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube",
-  "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link", "glos.zmien": "Zmień mój głos", "glos.glos": "Głos",
-  "glos.meski": "Męski", "glos.damski": "Damski", "glos.tempo": "Tempo", "glos.spokojnie": "Spokojnie", "glos.normalnie": "Normalnie",
-  "glos.zwawo": "Żwawo", "glos.wycisz": "Wycisz", "glos.wlacz": "Włącz głos", "glos.probka": "Tak brzmię teraz. Pasuje?",
-  "glos.info": "Głos powstaje na Twoim komputerze. Tekst nie wychodzi do sieci.",
-  "glos.brak": "Lokalny lektor nie jest zainstalowany (doinstaluj: jarvo dodatki lektor). Działa głos przeglądarki.",
+  "poz.notka.linkedin": "LinkedIn", "poz.notka.mapy": "Mapy Google", "poz.notka.inne": "link",
+  "glos.wycisz": "Wycisz głos", "glos.wlacz": "Włącz głos",
+ 
   "poz.h_witaj": "Cześć. Jestem *Jarvo.*", "poz.h_imie": "Jak masz na *imię?*", "poz.h_zajecie": "Czym się *zajmujesz?*", "poz.h_firma": "Masz swoją *firmę?*",
   "poz.h_firma_nazwa": "Jak nazywa się *Twoja firma?*", "poz.h_cel": "Co jest teraz *najważniejsze?*",
   "poz.zajecie_o": "Praca, nauka, dom, pasja. Napisz po swojemu albo wybierz.", "poz.zajecie": "Czym się zajmujesz", "poz.zajecie_przyklad": "np. piekę chleb na zakwasie",
@@ -61,7 +59,6 @@ Object.assign(SLOWNIK.pl, {
   "poz.witaj_o": "{zespol}, a to nasz budynek. Na razie jest w nim ciemno i pusto, bo jeszcze się nie znamy.",
   "poz.witaj_kroki": "Kilka krótkich pytań i zaczynamy.", "poz.pomin_pytanie": "Pomiń pytanie", "poz.swiatlo": "Zapal światło",
   "poz.imie_o": "Powieszę je na szyldzie nad drzwiami.", "poz.imie": "Imię", "poz.imie_przyklad": "np. Ola", "poz.milo": "Miło mi, {imie}.",
- 
   "poz.historia_o": "To dodatek, nie obowiązek. Kim jesteś, co Cię cieszy, a co zabiera czas. Jedno zdanie albo dwie strony.",
   "poz.historia": "Twoja opowieść",
   "poz.historia_p1": "Np. Prowadzę z siostrą małą pizzerię w Krakowie. Najwięcej czasu zjada mi odpisywanie na wiadomości i grafik. Chcę, żeby w tygodniu też było pełno. Strona: kometapizza.pl",
@@ -77,7 +74,6 @@ Object.assign(SLOWNIK.pl, {
   "poz.dymek_start": "Rozpoznane linki, miasta i narzędzia też przypnę na ścianie.", "poz.dymek_wroc": "Twój szkic czeka. Pisz dalej.",
   "poz.dymek_pisze": "Czytam tylko nazwy i linki. Całość przeczytam, gdy dostanę mózg.",
   "poz.dymek_duzo": "Dużo dobrego. Przeczytam każde słowo, gdy dostanę mózg.", "poz.dymek_link": "Link już wisi na ścianie.", "poz.dymek_miejsce": "Miasto też mam na ścianie.", "poz.dymek_narzedzie": "To narzędzie znam z nazwy. Przypinam.",
- 
   "poz.mozg_o": "Mózg to model AI. Dzięki niemu czytam, piszę i myślę, a bez niego cały zespół śpi. Co masz pod ręką?",
   "poz.kupon_chatgpt": "Mam konto ChatGPT", "poz.kupon_chatgpt_o": "Logujesz się na stronie OpenAI i gotowe. Korzystam z abonamentu, który już masz.",
   "poz.kupon_chatgpt_z": "Najprościej", "poz.kupon_lokalny": "Nie mam nic, chcę za darmo",
@@ -123,11 +119,10 @@ Object.assign(SLOWNIK.en, {
   "poz.pozniej": "I'll do it later", "poz.do_pracy": "Get to work", "poz.dalej": "Next", "poz.pomin": "Skip",
   "poz.blad_zapisu": "Could not save. Try again.", "poz.postep": "Step {n} of {z}", "poz.notka.strona": "website", "poz.notka.instagram": "Instagram",
   "poz.notka.facebook": "Facebook", "poz.notka.tiktok": "TikTok", "poz.notka.youtube": "YouTube", "poz.notka.linkedin": "LinkedIn",
-  "poz.notka.mapy": "Google Maps", "poz.notka.inne": "link", "glos.zmien": "Change my voice", "glos.glos": "Voice", "glos.meski": "Male",
-  "glos.damski": "Female", "glos.tempo": "Pace", "glos.spokojnie": "Calm", "glos.normalnie": "Normal", "glos.zwawo": "Brisk", "glos.wycisz": "Mute",
-  "glos.wlacz": "Turn on voice", "glos.probka": "This is how I sound now. Good?",
-  "glos.info": "The voice is made on your computer. The text never leaves it.",
-  "glos.brak": "Local voice is not installed (install: jarvo dodatki lektor). Using browser voice.", "poz.h_witaj": "Hi. I'm *Jarvo.*",
+  "poz.notka.mapy": "Google Maps", "poz.notka.inne": "link",
+  "glos.wycisz": "Mute voice",
+  "glos.wlacz": "Turn on voice",
+  "poz.h_witaj": "Hi. I'm *Jarvo.*",
   "poz.h_imie": "What's your *name?*", "poz.h_zajecie": "What do *you do?*", "poz.h_firma": "Do you have *a business?*",
   "poz.h_firma_nazwa": "What's your *business called?*", "poz.h_cel": "What matters *most now?*",
   "poz.zajecie_o": "Work, school, home, a passion. Say it your way or pick one.", "poz.zajecie": "What you do", "poz.zajecie_przyklad": "e.g. I bake sourdough bread",
@@ -160,7 +155,6 @@ Object.assign(SLOWNIK.en, {
   "poz.dymek_wroc": "Your draft is waiting. Carry on.",
   "poz.dymek_pisze": "I only pick out names and links for now. I'll read the rest once I have a brain.",
   "poz.dymek_duzo": "Lots of good stuff. I'll read every word once I have a brain.", "poz.dymek_link": "The link is up on the wall.", "poz.dymek_miejsce": "The city is on the wall too.", "poz.dymek_narzedzie": "I know that tool by name. Pinning it.",
- 
   "poz.mozg_o": "The brain is an AI model. It lets me read, write and think, and without it the whole team is asleep. What do you have?",
   "poz.kupon_chatgpt": "I have a ChatGPT account",
   "poz.kupon_chatgpt_o": "You sign in on OpenAI's page and that's it. I use the plan you already have.", "poz.kupon_chatgpt_z": "Easiest",
@@ -836,6 +830,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [sesja, setSesja] = useState({ start: false, blad: null });   // „Mam mózg. Zaczynam pierwszą sesję.”
   const [postep, setPostep] = useState(0);
   const [pisze, setPisze] = useState(false);
+  const [niski, setNiski] = useState(false);              // mało miejsca w pionie (klawiatura telefonu): scena i opis ustępują polu
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
   const [dymek, setDymek] = useState("");
   const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null);
@@ -867,6 +862,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     }, () => { /* starszy panel albo brak sieci: spotkanie idzie od pustej kartki */ });
     return () => { Glos.ucisz(); clearTimeout(czas.current); clearTimeout(czasPisania.current); };
   }, []);
+  useEffect(() => {
+    const ekran = korzen.current && korzen.current.parentElement;
+    if (!ekran) return undefined;
+    const obs = new ResizeObserver(() => setNiski(ekran.clientHeight < 560 && ekran.clientWidth < 1024));
+    obs.observe(ekran);
+    return () => obs.disconnect();
+  }, [obraz]);
   // szkic w przeglądarce do zapisu na serwerze
   useEffect(() => {
     if (!zapisane && krok !== "witaj" && krok !== "mozg" && d.imie) Pamiec.daj(POZNANIE_SZKIC, { ...d, krok });
@@ -993,20 +995,20 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   // „Masz swoją firmę?”: dwa szyldy na łańcuchach; dla klawiatury i czytnika to dwa zwykłe przyciski
   const szyld = (k, rys, klik, ref) => html`<button type="button" data-firma=${k} ref=${ref} class=${cx(k === "nie" && d.maFirme === false && "is-wybrany")} onClick=${klik}>
     ${Rysunek && html`<${Rysunek} co=${rys}/>`}<b>${T(`poz.firma_${k}`)}</b><small>${T(`poz.firma_${k}_o`)}</small></button>`;
-  const wroc = html`<button type="button" class="j-link j-poz-wroc" data-wroc="" onClick=${() => (krok === "firma" && d.maFirme && !toFirma(d.zajecie) ? zmien({ maFirme: null }) : idz(POZNANIE_KROKI[nr - 1]))}><${Ikona} n="back" r=${16}/>${T("poz.wroc")}</button>`;
+  const wroc = html`<button type="button" class="j-link" data-wroc="" onClick=${() => (krok === "firma" && d.maFirme && !toFirma(d.zajecie) ? zmien({ maFirme: null }) : idz(POZNANIE_KROKI[nr - 1]))}><${Ikona} n="back" r=${16}/>${T("poz.wroc")}</button>`;
   const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = d.cel && !cele.some(([, t]) => t === d.cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
-  return html`<div class=${cx("j-poz", final && "is-final")} data-krok=${krok} ref=${korzen}>
+  return html`<div class=${cx("j-poz", final && "is-final", niski && "is-niski")} data-krok=${krok} ref=${korzen}>
     <header class="j-poz-gora">
       <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
       <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
         ${POZNANIE_KROKI.map((k, i) => html`<li key=${k} class=${cx((i < nr || final) && "is-zrobiony", i === nr && "is-teraz")}></li>`)}</ol>
-      <${ZmienGlos} probka=${{ nagranie: "probka", tekst: T("glos.probka") }}/>
+      <${WylacznikGlosu}/>
       ${krok !== "mozg" && html`<button type="button" class="j-link j-poz-pomin" onClick=${pomin}>${T("poz.pomin")}</button>`}
     </header>
     ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
-        kartki=${znaki.length} mowi=${mowi} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg") ? [-1, 0.2] : null}>
+        kartki=${znaki.length} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg") ? [-1, 0.2] : null}>
       ${!final && krok !== "witaj" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
       ${nr > 1 && krok !== "mozg" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
     </${Budynek}>`}
@@ -1059,8 +1061,8 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
         <p class="j-poz-o">${T("poz.mozg_o")}</p>
         <${KartaMozgu} gotowe=${podlaczony} otwarta="chatgpt" wejscie=${wejscie} naPostep=${setPostep}/>
         <div class="j-poz-akcje">
-          ${profil && html`<button type="button" class="j-link j-poz-wroc" data-popraw="" onClick=${() => idz("historia")}><${Ikona} n="back" r=${16}/>${T("poz.popraw")}</button>`}
-          <button type="button" class="j-link j-poz-pozniej" onClick=${() => koniec()}>${T("poz.pozniej")}</button>
+          ${profil && html`<button type="button" class="j-link" data-popraw="" onClick=${() => idz("historia")}><${Ikona} n="back" r=${16}/>${T("poz.popraw")}</button>`}
+          <button type="button" class="j-link" data-pozniej="" onClick=${() => koniec()}>${T("poz.pozniej")}</button>
         </div>`}
       ${final && html`<div key=${zapalony} class="j-poz-haslo">${naglowek(T(zapalony ? "poz.h_final" : "poz.h_mam_mozg"))}</div>
         <p class="j-poz-o" role="status">${T(sesja.start ? "poz.sesja_o" : "poz.final_o")}</p>

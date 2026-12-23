@@ -251,7 +251,7 @@ przekrojami modeli z klocków, bez użycia znaków towarowych ani zasobów produ
 
 | Projekt | Rola | Licencja |
 |---|---|---|
-| DM Sans, JetBrains Mono | kroje landingu, dołączone w `site/assets/fonts/` (serwowane lokalnie) | OFL-1.1 |
+| DM Sans, JetBrains Mono | kroje landingu, dołączone w `site/assets/fonts/`, w panelu `hq/web/fonts/` (pierwsze spotkanie); serwowane lokalnie | OFL-1.1 |
 
 ## 5. Obowiązki licencyjne w skrócie
 
