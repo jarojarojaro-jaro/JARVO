@@ -1372,6 +1372,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-tab :is(small, b) { font: inherit; }
 .j-tab-imie b { display: block; text-align: center; white-space: nowrap; }
 .j-tab small { display: block; padding-left: calc(var(--px) * 19); white-space: nowrap; color: var(--kolor); }
+.j-tab li > div { padding-left: var(--dx, 0px); }
 .j-tab b > span:not(.j-sr) { display: block; white-space: pre; }
 .jarvo-app .j-tab button { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; height: 100%; padding: 0 0 0 var(--dx, 0px); font: inherit; color: inherit; text-align: left; }
 .jarvo-app .j-tab button::after { content: ""; position: absolute; inset: -5px -8px; }
@@ -1692,8 +1693,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @media (max-width: 640px) and (max-height: 720px) {
   .j-poz:not(.is-final, [data-krok="witaj"], [data-krok="imie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-o, .j-poz[data-krok="historia"] .j-poz-drobne { display: none; }
   .j-poz:is([data-krok="witaj"], [data-krok="imie"]) > .j-bud { height: calc(var(--j-vh, 100dvh) * .37); }
-  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: 118px; }
-  .j-poz[data-krok="cel"] > .j-bud { height: 96px; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) > .j-bud { height: clamp(118px, calc(var(--j-vh, 100dvh) - 522px), 170px); }
+  .j-poz[data-krok="cel"] > .j-bud { height: clamp(66px, calc(var(--j-vh, 100dvh) - 574px), 150px); }
   .j-poz[data-krok="cel"] .j-poz-wybory { gap: 8px; }
   .j-poz[data-krok="cel"] .j-poz-wybory button { padding-inline: 10px; font-size: 15px; }
   .j-poz-tak-nie .j-poz-rys { width: 96px; }

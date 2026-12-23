@@ -91,7 +91,7 @@ test("tablica w biurze: każdy napis, ikona i krzyżyk mieści się w polu i nie
     ["zajęcie", "firma", "cel", "Konstantynopolitańczykowianeczka"], ["zajęcie", "firma", "cel", "Szef"]].map(([a, b, c, t]) => [e("zajecie", a, t), e("firma", b, t), e("cel", c, t)]);
   const dodatki = ["enigmalabz.com", "bardzo-dlugi-adres-sklepu-internetowego.example.com", "Kraków", "Excel", "@kometa.pizza"].map((t) => e("link", "", t, false));
   // powierzchnia tablicy i piksel rysunku: 1568×745 @2×, 1366×768, 1366×640, 1024×768, telefony 390 i 360
-  for (const [w, h, waski, px] of [[268, 201, false, 2], [201, 212, false, 2], [201, 148, false, 2], [189, 128, false, 2], [130, 212, false, 2], [128, 86, true, 5 / 3], [191, 93, true, 1], [287, 111, true, 2 / 3]]) for (const dotyk of [false, true]) for (const stale of zestawy)
+  for (const [w, h, waski, px] of [[268, 201, false, 2], [201, 212, false, 2], [201, 148, false, 2], [189, 128, false, 2], [130, 212, false, 2], [128, 86, true, 5 / 3], [191, 93, true, 1], [287, 111, true, 2 / 3], [287, 95, true, 2 / 3]]) for (const dotyk of [false, true]) for (const stale of zestawy)
     for (const lista of [[], stale.slice(0, 1), stale.slice(0, 2), stale, [...stale.slice(0, 1), ...dodatki], [...stale, ...dodatki.slice(0, 2)], [...stale, ...dodatki]]) {
       const p = plan("Aleksandra", lista, w, h, waski, { px, dotyk }), im = p.imie, gdzie = `${w}×${h} px ${px} „${stale[0].tekst.slice(0, 12)}” ${lista.length}`;
       const ramki = [[im.x + im.w / 2 - im.rx, im.y + im.h / 2 - im.ry, im.x + im.w / 2 + im.rx, im.y + im.h / 2 + im.ry], ...p.wezly.map((n) => [n.x, n.y, n.x + n.w, n.y + n.h]), ...(p.reszta && !waski ? [[p.resztaXY[0], p.resztaXY[1], p.resztaXY[0] + 24, p.resztaXY[1] + 12]] : [])];

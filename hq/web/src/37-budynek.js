@@ -1162,7 +1162,7 @@ function Tablica({ imie, lista, obrys, napisy, zdejmij, martwa = false, uklad: {
   const miejsce = (x, y, w, h) => ({ left: `${x * px}px`, top: `${y * px}px`, width: `${w * px}px`, height: h ? `${h * px}px` : undefined });
   const pismo = (firet, wiersz) => ({ fontSize: `${firet * px}px`, lineHeight: `${wiersz * px}px` });
   const tresc = (e) => html`<b title=${e.pelny || e.tekst}><span class="j-sr">${e.pelny || e.tekst}</span>${(e.linie || [e.tekst]).map((l, i) => html`<span key=${i} aria-hidden="true">${l}</span>`)}</b>`;
-  const wpis = (e) => (e.stala ? html`<div data-kartka=${e.rodzaj}><small style=${e.wys ? { height: `${e.wys * px}px`, lineHeight: `${e.wys * px}px` } : undefined}>${e.opis}</small>${tresc(e)}</div>`
+  const wpis = (e) => (e.stala ? html`<div data-kartka=${e.rodzaj}>${!e.maly && html`<small style=${e.wys ? { height: `${e.wys * px}px`, lineHeight: `${e.wys * px}px` } : undefined}>${e.opis}</small>`}${tresc(e)}</div>`
     : html`<button type="button" data-kartka=${e.rodzaj} aria-label=${e.zdejmij} onClick=${() => zdejmij(e.klucz)}>${tresc(e)}<${Ikona} n="x" r=${14}/></button>`);
   return html`<div class="j-tab" inert=${martwa} aria-hidden=${martwa || undefined} style=${{ left: `${tab.x * px}px`, top: `${tab.y * px}px`, width: `${tab.w * px}px`, height: `${tab.h * px}px`, ...pismo(plan.firet, plan.wiersz) }}>
     <ul aria-label=${napisy.sciana}>
