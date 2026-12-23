@@ -68,9 +68,13 @@ impl SrodowiskoWydan {
 }
 
 /// Zapewnia binarkę `jarvo`, moduł wtyczek Hermesa i znacznik w katalogu kodu `app` z wydania `rdzen-<skrót12>`.
-/// Zwraca ścieżkę binarki `app/bin/jarvo` (Windows `jarvo.exe`).
-pub(crate) fn zapewnij(app: &Path) -> Result<PathBuf, BladAkt> {
-    let srodowisko = SrodowiskoWydan::z_procesu();
+/// Zwraca ścieżkę binarki `app/bin/jarvo` (Windows `jarvo.exe`). `klucz`: klucz GitHuba aktualizacji (magazyn systemu),
+/// gdy nie ma JARVO_TOKEN.
+pub(crate) fn zapewnij(app: &Path, klucz: Option<&str>) -> Result<PathBuf, BladAkt> {
+    let mut srodowisko = SrodowiskoWydan::z_procesu();
+    if srodowisko.baza.is_none() && srodowisko.klucz.is_none() {
+        srodowisko.klucz = klucz.filter(|k| !k.is_empty()).map(str::to_owned);
+    }
     zapewnij_wewnetrznie(app, &srodowisko).map_err(|e| oczysc_blad(e, srodowisko.klucz.as_deref()))
 }
 
@@ -654,9 +658,8 @@ fn pobierz_raz(
 fn z_wydania_err(e: BladPobrania, wydanie: &str, plat: &str) -> BladAkt {
     match e {
         BladPobrania::BrakWydania(detail) => BladAkt::akt(format!(
-            "brak wydania {wydanie} z programami jarvo, jarvo-panel, jarvo-komputer i modułem jarvo_rdzen dla {plat} ({detail}). Rada: poczekaj, aż \
-             GitHub Actions (workflow rdzen) opublikuje wydanie {wydanie} (kilkanaście minut po pushu), i uruchom \
-             polecenie jeszcze raz."
+            "programy tej wersji dla {plat} jeszcze się budują na GitHubie (brak wydania {wydanie}). Rada: uruchom \
+             aktualizację jeszcze raz za kilkanaście minut ({detail})."
         )),
         BladPobrania::Blad(detail) | BladPobrania::Ponow(detail) => BladAkt::akt(detail),
     }

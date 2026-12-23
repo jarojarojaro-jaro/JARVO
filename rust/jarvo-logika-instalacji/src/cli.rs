@@ -42,9 +42,9 @@ pub const Z_RESZTA: [&str; 4] = ["chat", "serwis", "komputer", "sesja"];
 pub const BOOTSTRAP: &str = "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap";
 /// Rada instalacji zależna od systemu.
 pub const RADA_INSTALACJI: &str = if WINDOWS {
-    "Zainstaluj Jarvo jednym poleceniem: irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.ps1 | iex (PowerShell); w kopii repo: python -m jarvo instaluj. Inny katalog: ustaw JARVO_ROOT."
+    "Zainstaluj Jarvo jednym poleceniem: irm https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.ps1 | iex (PowerShell); w kopii repo: python jarvo\\start.py instaluj. Inny katalog: ustaw JARVO_ROOT."
 } else {
-    "Zainstaluj Jarvo jednym poleceniem: curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | bash; w kopii repo: python -m jarvo instaluj. Inny katalog: ustaw JARVO_ROOT."
+    "Zainstaluj Jarvo jednym poleceniem: curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/main/jarvo/bootstrap/install.sh | bash; w kopii repo: python3 jarvo/start.py instaluj. Inny katalog: ustaw JARVO_ROOT."
 };
 
 /// Tłumaczenia argparse (użycie, opcje, błędy) po polsku.
@@ -301,7 +301,7 @@ pub fn specyfikacja_parsera() -> OpisParsera {
     let mut komputer = polecenie(
         "komputer",
         "Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
-        Some("Argumenty idą do jarvo/komputer.py (jarvo komputer --help)."),
+        Some("Argumenty idą do polecenia Komputera (jarvo komputer --help)."),
         Vec::new(),
         NazwaFunkcji::Komputer,
     );

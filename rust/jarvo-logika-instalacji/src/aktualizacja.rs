@@ -390,8 +390,15 @@ pub trait Zaleznosci {
         Ok(argv)
     }
 
-    /// Wykonanie instalatora wersji `app` natywnie; `None` = uruchom polecenie z `polecenie_wersji`.
-    fn zainstaluj_wersje(&mut self, _u: &Uklad, _app: &Path, _opcje: &[String]) -> Result<Option<i32>, BladAkt> {
+    /// Wykonanie instalatora wersji `app` natywnie; `None` = uruchom polecenie z `polecenie_wersji`. `klucz` GitHuba
+    /// (JARVO_TOKEN albo magazyn systemu) jest dla prywatnej kopii repo.
+    fn zainstaluj_wersje(
+        &mut self,
+        _u: &Uklad,
+        _app: &Path,
+        _opcje: &[String],
+        _klucz: Option<&str>,
+    ) -> Result<Option<i32>, BladAkt> {
         Ok(None)
     }
 
@@ -3457,7 +3464,7 @@ pub fn przebieg_instalator(
     opcje: &[String],
 ) -> Result<i32, BladAkt> {
     let env = ot.env()?;
-    match ctx.d.zainstaluj_wersje(&p.u, app, opcje) {
+    match ctx.d.zainstaluj_wersje(&p.u, app, opcje, przebieg_klucz(p).as_deref()) {
         Ok(Some(kod)) => return Ok(kod),
         Ok(None) => {}
         Err(e) if czy_oserror(&e) => {
@@ -3752,7 +3759,21 @@ pub fn przebieg_kroki(
         }
     }
     przebieg_log(p, &format!("[Instalator wersji {}]", skroc_znaki(zdalna, 12)))?;
-    let kod = przebieg_instalator(p, ctx, ot, z, &nowa, &opcje)?;
+    let kod = match przebieg_instalator(p, ctx, ot, z, &nowa, &opcje) {
+        Ok(kod) => kod,
+        // Wersja jeszcze bez programów w wydaniu: rada w całości na ekranie i w panelu, nic się nie przełączyło.
+        Err(e) if czy_aktualizacja(&e) => {
+            let dane = DaneNieudanej {
+                powod: e.tekst().trim_end_matches('.').to_owned(),
+                stara: stara.to_path_buf(),
+                opcje: opcje.clone(),
+                migawka: migawka.clone(),
+                wycofaj: false,
+            };
+            return przebieg_nieudana(p, ctx, ot, z, &dane);
+        }
+        Err(e) => return Err(e),
+    };
     if kod != 0 {
         let log_instalatora = sciezka_join(&u.logi, "instalacja.log");
         let dane = DaneNieudanej {

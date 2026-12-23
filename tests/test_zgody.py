@@ -15,6 +15,7 @@ import sys
 import tempfile
 import time
 import types
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -836,13 +837,13 @@ def test_telefon_confirm_na_karcie_z_zgoda_wlasciciela(sr, monkeypatch):
     import sqlite3
     bez_czlowieka(sr, monkeypatch, "kanban")
     sr.dane.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(sr.dane / "kanban.db") as c:
+    with closing(sqlite3.connect(sr.dane / "kanban.db")) as c, c:
         c.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, body TEXT)")
         c.execute("INSERT INTO tasks VALUES ('t_1', ?)", ("CEL: konto InstaBox przez Google na telefonie\n"
                   "ZGODA WŁAŚCICIELA: konto — „załóż konto na instabox, sam masz zrobić wszystko” (2026-11-13)",))
     kroki = [{"cmd": "tap", "text": "Akceptuję regulamin", "confirm": True}]
     assert hak("mcp__phone__batch", steps=kroki) is None
-    with sqlite3.connect(sr.dane / "kanban.db") as c:
+    with closing(sqlite3.connect(sr.dane / "kanban.db")) as c, c:
         c.execute("UPDATE tasks SET body = 'CEL: konto InstaBox (bez zgody w karcie)'")
     assert akcja(hak("mcp__phone__batch", steps=kroki)) == "block"
 
@@ -853,7 +854,7 @@ def test_telefon_nie_przenosi_zgody_na_inne_zamowienie(sr, monkeypatch):
     import sqlite3
     bez_czlowieka(sr, monkeypatch, "kanban")
     sr.dane.mkdir(parents=True, exist_ok=True)
-    with sqlite3.connect(sr.dane / "kanban.db") as c:
+    with closing(sqlite3.connect(sr.dane / "kanban.db")) as c, c:
         c.execute("CREATE TABLE tasks (id TEXT PRIMARY KEY, body TEXT)")
         c.execute("INSERT INTO tasks VALUES ('t_1', ?)", ("CEL: doładowanie\n"
                   "ZGODA WŁAŚCICIELA: wszystko — „kup i zapłać, masz zgodę” (2026-12-08)\n"
@@ -1129,7 +1130,7 @@ BLOKOWANE = [
     ("python3 -c 'import subprocess; subprocess.run([\"rm\", \"-rf\", \"{dom_p}/dev\"])'", None),
     ("uv run python -c 'import os; os.system(\"rm -rf ~/dev\")'", None),
     ("node -e \"require('fs').rmSync('{dom_p}/dev', {{recursive: true}})\"", None),
-    ("bash -c 'rm -rf ~/dev'", None), ("sh -lc \"rm -rf $HOME/strony\"", None), ("eval 'rm -rf ~/dev'", None),
+    ("bash -c 'rm -rf ~/dev'", None), ("bash -euo pipefail -c 'rm -rf ~/dev'", None), ("sh -lc \"rm -rf $HOME/strony\"", None), ("eval 'rm -rf ~/dev'", None),
     ("eval rm -rf ~/dev", None),
     ("echo $(rm -rf ~/dev)", None), ("(cd ~ && rm -rf dev)", None), ("cd ~/dev && rm -rf ./*", None),
     ("bash <<'EOF'\nrm -rf ~/dev\nEOF", None), ("D=~/dev; rm -rf $D", None),

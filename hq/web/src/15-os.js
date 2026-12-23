@@ -597,6 +597,13 @@ const Os = (() => {
     return out;
   }
   const pierwszyTekst = (kroki) => czesciTury(kroki).find((c) => c.tekst != null) || null;
+  // „[Automat Operatora, nie JARO] Budowa skończona. …”: meldunek programu, nie właściciela → { zdanie, tekst } albo null
+  function automat(tekst) {
+    const m = /^\s*\[[^\]\n]{0,80}\bnie JARO\]\s*/i.exec(tekst || "");
+    if (!m) return null;
+    const t = tekst.slice(m[0].length).trim();
+    return { zdanie: (/^.*?[.!?](?=\s|$)|^.*/.exec(t) || [""])[0], tekst: t };
+  }
   const ZNACZNIK_ODDAJ = "[[oddaj]]";
   // prośba agenta o zgodę na płatność (rust/jarvo-komputer/src/zgoda.rs PROSBA_PLATNOSCI): [[zgoda-platnosc: kwota | domena]]
   const PROSBA_PLATNOSCI = /\[\[zgoda-platnosc:\s*([^|\]\n]{1,120}?)\s*\|\s*([^|\]\s]{4,253})\s*\]\]/;
@@ -863,7 +870,7 @@ const Os = (() => {
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
     noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
-    podzialDymka, czesciTury, pierwszyTekst, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
+    podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };
 })();
 

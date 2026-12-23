@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Narzędzia Node czytające obce strony mają poprawki bezpieczeństwa `domutils` 4.1.2 i `hono` 4.13.26.
+- Wykonawca kroków na telefonie pyta najpierw szybkich dostawców z `konfig/telefon-wykonawcy.json`, a dostawca głównego modelu jest zapasem.
+- Gdy serwerowi zabraknie pamięci, ginie tylko proces, który ją zajął, a Jarvo i rozmowy działają dalej.
+- Lista nad polem pisania u Operatora i Kernela pokazuje też prace puszczone osobno (agent, pomocnik, budowa, wgranie) z modelem, krokami, zużyciem i wynikiem, a kliknięcie otwiera kroki agenta albo log programu; meldunek automatu jest zwiniętą szarą linią.
+- Operator i Kernel robią pracę do końca bez pytania o zgodę (pytają o płatność, publikację na żywej stronie i rzecz nieodwracalną), a wiadomość automatu nie udaje już dopisku właściciela.
 - Wiadomość właściciela wysłana, gdy agent właśnie kończy, zaczyna od razu następną turę.
 - Jarvo pracuje nad zadaniem bez limitu liczby działań; po trzech nieudanych próbach tego samego kroku zmienia drogę.
 - Agenci floty wykonują polecenia terminala bez pytania właściciela; zgody wymaga skasowanie dysku lub systemu, wyniesienie kluczy, zatrzymanie samego agenta oraz płatność.

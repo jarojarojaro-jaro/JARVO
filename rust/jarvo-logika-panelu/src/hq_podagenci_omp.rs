@@ -3,7 +3,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -13,6 +13,8 @@ use serde_json::{Map, Number, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::zaokraglij;
 use jarvo_fundament::system;
+
+use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
 pub type WspolnyPodagent = Arc<Mutex<Podagent>>;
@@ -28,7 +30,6 @@ fn zablokuj<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 pub const GORACE_S: f64 = 600.0;
 pub const ZIMNE_OBIEG_S: f64 = 1.0;
 pub const PO_KONCU_S: f64 = 20.0;
-pub const POMOCNICY_S: f64 = 2.0;
 pub const STARY_S: f64 = 6.0 * 3600.0;
 pub const CISZA_S: f64 = 120.0;
 pub const SPRAWDZ_S: f64 = 60.0;
@@ -59,8 +60,45 @@ pub struct Syg {
     pub mtime_ns: i64,
 }
 
-fn liczba(v: f64) -> Value {
+pub(crate) fn liczba(v: f64) -> Value {
     Number::from_f64(v).map_or(Value::Null, Value::Number)
+}
+
+/// Tokeny i koszt (ceny API) zsumowane z wpisów `usage` transkryptu.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Zuzycie {
+    pub wejscie: u64,
+    pub wyjscie: u64,
+    pub pamiec: u64,
+    pub koszt: f64,
+}
+
+impl Zuzycie {
+    /// Pole `usage` stoi na końcu wpisu asystenta; ostatnie wystąpienie, bo treść wiadomości może mieć własne.
+    fn dodaj(&mut self, tyl: &[u8]) {
+        let pole = b"\"usage\":";
+        let Some(i) = memchr::memmem::rfind(tyl, pole) else {
+            return;
+        };
+        let dane = &tyl[i + pole.len()..];
+        let Some(Ok(u)) = serde_json::Deserializer::from_slice(dane).into_iter::<Value>().next() else {
+            return;
+        };
+        let ile = |klucz: &str| u[klucz].as_u64().unwrap_or(0);
+        self.wejscie += ile("input") + ile("cacheWrite");
+        self.wyjscie += ile("output");
+        self.pamiec += ile("cacheRead");
+        self.koszt += u["cost"]["total"].as_f64().unwrap_or(0.0);
+    }
+
+    fn json(&self) -> Value {
+        let mut mapa = Map::new();
+        mapa.insert("wejscie".to_owned(), Value::from(self.wejscie));
+        mapa.insert("wyjscie".to_owned(), Value::from(self.wyjscie));
+        mapa.insert("pamiec".to_owned(), Value::from(self.pamiec));
+        mapa.insert("koszt".to_owned(), liczba(zaokraglij(self.koszt, 4)));
+        Value::Object(mapa)
+    }
 }
 
 /// Widok podagenta do panelu: pola w kolejności słownika z Pythona.
@@ -74,6 +112,8 @@ pub struct Widok {
     pub koniec: Option<f64>,
     pub model: Option<String>,
     pub poziom: Option<String>,
+    /// Liczba kroków i zużycie; brak, gdy transkrypt nie był policzony od początku.
+    pub licznik: Option<(u32, Zuzycie)>,
 }
 
 impl Widok {
@@ -93,6 +133,10 @@ impl Widok {
             if let Some(poziom) = &self.poziom {
                 mapa.insert("poziom".to_owned(), Value::String(poziom.clone()));
             }
+        }
+        if let Some((kroki, zuzycie)) = &self.licznik {
+            mapa.insert("kroki".to_owned(), Value::from(*kroki));
+            mapa.insert("zuzycie".to_owned(), zuzycie.json());
         }
         Value::Object(mapa)
     }
@@ -115,6 +159,10 @@ pub struct Podagent {
     pub zauwazony: f64,
     pub model: String,
     pub poziom: String,
+    pub kroki: u32,
+    pub zuzycie: Zuzycie,
+    /// Licznik obejmuje cały transkrypt do `bajt`.
+    pub policzone: bool,
 }
 
 impl Podagent {
@@ -134,7 +182,37 @@ impl Podagent {
             zauwazony: 0.0,
             model: String::new(),
             poziom: String::new(),
+            kroki: 0,
+            zuzycie: Zuzycie::default(),
+            policzone: true,
         }
+    }
+
+    fn licz(&mut self, rola: &[u8], ln: &[u8]) {
+        if rola == b"toolResult" {
+            self.kroki += 1;
+        } else if rola == b"assistant" {
+            self.zuzycie.dodaj(&ln[ln.len().saturating_sub(TYL)..]);
+        }
+    }
+
+    /// Licznik z całego transkryptu; stan czyta się z ogona, więc długi plik wymaga osobnego przejścia.
+    fn policz_od_poczatku(&mut self) {
+        let Ok(plik) = fs::File::open(&self.sciezka) else {
+            return;
+        };
+        self.kroki = 0;
+        self.zuzycie = Zuzycie::default();
+        let mut dane = BufReader::with_capacity(1 << 16, plik.take(self.bajt.max(0) as u64));
+        let mut ln = Vec::new();
+        while dane.read_until(b'\n', &mut ln).is_ok_and(|n| n > 0) {
+            let przod = &ln[..ln.len().min(PRZOD)];
+            if dopasuj_typ(przod).is_some_and(|(typ, _)| typ == b"message") {
+                self.licz(szukaj_rola(przod).unwrap_or(b""), &ln);
+            }
+            ln.clear();
+        }
+        self.policzone = true;
     }
 
     /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu: tylko początek i koniec linii.
@@ -190,6 +268,7 @@ impl Podagent {
             return;
         }
         let rola = szukaj_rola(przod).unwrap_or(b"");
+        self.licz(rola, ln);
         if rola != b"assistant" {
             if rola == b"toolResult" || rola == b"user" || rola == b"developer" || rola == b"bashExecution" {
                 self.pracuje("model", None);
@@ -261,6 +340,7 @@ impl Podagent {
             koniec,
             model,
             poziom,
+            licznik: self.policzone.then_some((self.kroki, self.zuzycie)),
         }
     }
 }
@@ -517,13 +597,13 @@ fn nazwa_ok(nazwa: &str) -> bool {
     true
 }
 
-struct InfoPliku {
-    syg: Syg,
-    ruch: f64,
+pub(crate) struct InfoPliku {
+    pub(crate) syg: Syg,
+    pub(crate) ruch: f64,
 }
 
 #[cfg(unix)]
-fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
+pub(crate) fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
     use std::os::unix::fs::MetadataExt;
     let meta = fs::metadata(sciezka)?;
     let mtime_ns = meta.mtime() * 1_000_000_000 + meta.mtime_nsec();
@@ -538,7 +618,7 @@ fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
 }
 
 #[cfg(windows)]
-fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
+pub(crate) fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
     use system::windows::{informacje_pliku, zloz_u64};
     let info = informacje_pliku(std::path::Path::new(sciezka), true)?;
     let czas = info.ftLastWriteTime;
@@ -555,14 +635,14 @@ fn stat_plik(sciezka: &str) -> io::Result<InfoPliku> {
 }
 
 #[cfg(unix)]
-fn stat_mtime_ns(sciezka: &str) -> io::Result<i64> {
+pub(crate) fn stat_mtime_ns(sciezka: &str) -> io::Result<i64> {
     use std::os::unix::fs::MetadataExt;
     let meta = fs::metadata(sciezka)?;
     Ok(meta.mtime() * 1_000_000_000 + meta.mtime_nsec())
 }
 
 #[cfg(windows)]
-fn stat_mtime_ns(sciezka: &str) -> io::Result<i64> {
+pub(crate) fn stat_mtime_ns(sciezka: &str) -> io::Result<i64> {
     use std::os::windows::fs::MetadataExt;
     let meta = fs::metadata(sciezka)?;
     let ft = meta.last_write_time() as i128;
@@ -596,6 +676,32 @@ fn czytaj_bajty(plik: &mut fs::File, start: usize, ile: u64) -> Option<Vec<u8>> 
     Some(dane)
 }
 
+/// Nowe linie transkryptu, gdy plik się zmienił: `Some(czy zmienił się widok)`, bez zmiany pliku `None`.
+pub(crate) fn odswiez(p: &mut Podagent) -> Option<bool> {
+    let info = stat_plik(&p.sciezka).ok()?;
+    let syg = info.syg;
+    if p.syg == Some(syg) {
+        return None;
+    }
+    let przed = p.widok();
+    if p.syg.is_none_or(|s| s.ino != syg.ino) || syg.rozmiar < p.bajt {
+        p.bajt = -1;
+        p.stan = None;
+        p.faza.clear();
+        p.koniec = None;
+    }
+    p.syg = Some(syg);
+    p.ruch = info.ruch;
+    czytaj_podagenta(p, syg.rozmiar);
+    if !p.glowa && p.stan.is_some() {
+        glowa_podagenta(p);
+    }
+    if !p.policzone && p.stan.as_deref() == Some("pracuje") {
+        p.policz_od_poczatku();
+    }
+    Some(p.widok() != przed)
+}
+
 fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
     let mut plik = match fs::File::open(&p.sciezka) {
         Ok(f) => f,
@@ -612,6 +718,9 @@ fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
         (l, i, start)
     } else {
         let start1 = (rozmiar - OKNO_START as i64).max(0) as usize;
+        p.kroki = 0;
+        p.zuzycie = Zuzycie::default();
+        p.policzone = start1 == 0;
         let ile1 = (rozmiar - start1 as i64).max(0) as u64;
         let Some(dane1) = czytaj_bajty(&mut plik, start1, ile1) else {
             return;
@@ -732,32 +841,14 @@ fn sprawdz_jednego(
     zimne: &mut Vec<String>,
 ) -> bool {
     let mut p = zablokuj(uchwyt);
-    let Ok(info) = stat_plik(&p.sciezka) else {
+    let Some(zmiana) = odswiez(&mut p) else {
         return false;
     };
-    let syg = info.syg;
-    if p.syg == Some(syg) {
-        return false;
+    if !gorace.iter().any(|(n, _)| n == &p.nazwa) {
+        gorace.push((p.nazwa.clone(), Arc::clone(uchwyt)));
+        zimne.retain(|n| n != &p.nazwa);
     }
-    let przed = p.widok();
-    if p.syg.is_none_or(|s| s.ino != syg.ino) || syg.rozmiar < p.bajt {
-        p.bajt = -1;
-        p.stan = None;
-        p.faza.clear();
-        p.koniec = None;
-    }
-    p.syg = Some(syg);
-    p.ruch = info.ruch;
-    let nazwa = p.nazwa.clone();
-    if !gorace.iter().any(|(n, _)| n == &nazwa) {
-        gorace.push((nazwa.clone(), Arc::clone(uchwyt)));
-        zimne.retain(|n| n != &nazwa);
-    }
-    czytaj_podagenta(&mut p, syg.rozmiar);
-    if !p.glowa && p.stan.is_some() {
-        glowa_podagenta(&mut p);
-    }
-    p.widok() != przed
+    zmiana
 }
 
 /// Zmiany plików jednego katalogu przez inotify (Linux, libc).
@@ -1153,6 +1244,7 @@ impl Katalog {
                         let mut p = zablokuj(&p);
                         p.syg = Some(info.syg);
                         p.bajt = info.syg.rozmiar;
+                        p.policzone = false;
                         p.ruch = info.ruch;
                     } else {
                         self.wstaw_goracego(n.clone(), p);
@@ -1387,8 +1479,8 @@ pub trait BladOtoczenia {
     fn nazwa_wyjatku(&self) -> String;
 }
 
-/// Operacje otoczenia czujnika (Python albo atrapa w testach).
-pub trait OtoczenieCzujnika {
+/// Operacje otoczenia czujnika (panel albo atrapa w testach).
+pub trait OtoczenieCzujnika: Ochrona {
     type Wpis;
     type Blad: BladOtoczenia;
 
@@ -1397,8 +1489,8 @@ pub trait OtoczenieCzujnika {
     fn klucz(&mut self, w: &Self::Wpis) -> Result<String, Self::Blad>;
     fn sygnatura_katalogu(&mut self, w: &Self::Wpis) -> Result<Option<SygKatalogu>, Self::Blad>;
     fn plik_sesji(&mut self, w: &Self::Wpis) -> Result<Option<String>, Self::Blad>;
-    fn ma_pomocnikow(&self) -> bool;
-    fn pomocnicy(&mut self, w: &Self::Wpis) -> Result<Vec<Value>, Self::Blad>;
+    /// Rejestr prac w tle sesji (`<skrzynka>/w-tle`).
+    fn katalog_prac(&mut self, w: &Self::Wpis) -> Option<PathBuf>;
     fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad>;
     fn nadaj(&mut self, typ: &str, zdarzenie: &Zdarzenie) -> Result<(), Self::Blad>;
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad>;
@@ -1407,7 +1499,7 @@ pub trait OtoczenieCzujnika {
 /// Podagenci sesji wszystkich rozmówców omp.
 #[derive(Debug)]
 pub struct Czujnik {
-    pub pomocnicy: HashMap<String, (f64, Vec<Value>)>,
+    pub prace: HashMap<String, Prace>,
     pub katalogi: HashMap<String, WspolnyKatalog>,
     pub pliki: HashMap<String, (Option<SygKatalogu>, Option<String>)>,
     pub stan: HashMap<String, StanCzujnika>,
@@ -1416,7 +1508,7 @@ pub struct Czujnik {
 impl Czujnik {
     pub fn nowy() -> Self {
         Czujnik {
-            pomocnicy: HashMap::new(),
+            prace: HashMap::new(),
             katalogi: HashMap::new(),
             pliki: HashMap::new(),
             stan: HashMap::new(),
@@ -1445,7 +1537,7 @@ impl Czujnik {
         }
         let mut klucze = BTreeSet::new();
         klucze.extend(self.katalogi.keys().cloned());
-        klucze.extend(self.pomocnicy.keys().cloned());
+        klucze.extend(self.prace.keys().cloned());
         for klucz in klucze {
             if widziane.contains(&klucz) {
                 continue;
@@ -1453,7 +1545,7 @@ impl Czujnik {
             if let Some(k) = self.katalogi.remove(&klucz) {
                 zablokuj(&k).zamknij();
             }
-            self.pomocnicy.remove(&klucz);
+            self.prace.remove(&klucz);
             if let Some(z) = self.nadaj(&klucz, Vec::new(), teraz) {
                 ot.nadaj("rozmowca.podagenci", &z)?;
                 zdarzenia.push(z);
@@ -1493,7 +1585,7 @@ impl Czujnik {
         ot: &mut O,
     ) -> Result<Vec<Zdarzenie>, O::Blad> {
         let mut zdarzenia = Vec::new();
-        let (inni, mut zmiana) = self.inni(klucz, w, teraz, ot)?;
+        let (inni, mut zmiana) = self.prace_w_tle(klucz, w, teraz, ot)?;
         let Some(katalog) = katalog else {
             if self.katalogi.contains_key(klucz) {
                 if let Some(k) = self.katalogi.remove(klucz) {
@@ -1541,27 +1633,38 @@ impl Czujnik {
         Ok(zdarzenia)
     }
 
-    pub fn inni<O: OtoczenieCzujnika>(
+    /// Prace puszczone poza listą podagentów (osobne programy) w tym samym kształcie co podagenci.
+    fn prace_w_tle<O: OtoczenieCzujnika>(
         &mut self,
         klucz: &str,
         w: &O::Wpis,
         teraz: f64,
         ot: &mut O,
     ) -> Result<(Vec<Value>, bool), O::Blad> {
-        if !ot.ma_pomocnikow() {
-            return Ok((Vec::new(), false));
-        }
-        let (kiedy, lista) = match self.pomocnicy.get(klucz) {
-            Some((k, l)) => (*k, l.clone()),
-            None => (0.0, Vec::new()),
+        let Some(katalog) = ot.katalog_prac(w) else {
+            let bylo = self.prace.remove(klucz).is_some_and(|p| !p.lista().is_empty());
+            return Ok((Vec::new(), bylo));
         };
-        if teraz - kiedy < POMOCNICY_S {
-            return Ok((lista, false));
+        if self.prace.get(klucz).is_none_or(|p| p.katalog() != katalog) {
+            let proc = ot.proc_katalogu()?;
+            self.prace.insert(klucz.to_string(), Prace::nowe(katalog, proc));
         }
-        let nowa = ot.pomocnicy(w)?;
-        self.pomocnicy.insert(klucz.to_string(), (teraz, nowa.clone()));
-        let zmiana = nowa != lista;
-        Ok((nowa, zmiana))
+        let Some(prace) = self.prace.get_mut(klucz) else {
+            return Ok((Vec::new(), false));
+        };
+        let zmiana = prace.tik(teraz, ot);
+        Ok((prace.lista().to_vec(), zmiana))
+    }
+
+    /// Skąd czytać podgląd wiersza listy: `p.<nazwa>` to podagent, reszta to praca w tle.
+    pub fn zrodlo(&self, klucz: &str, id: &str) -> Option<Zrodlo> {
+        if let Some(nazwa) = id.strip_prefix("p.") {
+            let k = zablokuj(self.katalogi.get(klucz)?);
+            let p = k.znajdz_uchwyt(nazwa)?;
+            let sciezka = PathBuf::from(&zablokuj(&p).sciezka);
+            return Some(Zrodlo::Sesja(sciezka));
+        }
+        self.prace.get(klucz)?.zrodlo(id)
     }
 
     pub fn nadaj(&mut self, klucz: &str, lista: Vec<Value>, teraz: f64) -> Option<Zdarzenie> {
@@ -1712,7 +1815,18 @@ mod testy {
         let klucze: Vec<&str> = widok.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(
             klucze,
-            vec!["nazwa", "stan", "faza", "narzedzie", "od", "koniec", "model", "poziom"]
+            vec![
+                "nazwa",
+                "stan",
+                "faza",
+                "narzedzie",
+                "od",
+                "koniec",
+                "model",
+                "poziom",
+                "kroki",
+                "zuzycie"
+            ]
         );
         assert_eq!(widok["nazwa"].as_str(), Some("P"));
         assert!((widok["od"].as_f64().unwrap() - (t - 30.0)).abs() < 1e-3);
@@ -1729,6 +1843,38 @@ mod testy {
             t,
         );
         assert_eq!(p.stan.as_deref(), Some("blad"));
+    }
+
+    #[test]
+    fn kroki_i_zuzycie_takie_same_z_calosci_i_z_ogona() {
+        let katalog = TempKatalog::nowy("licznik");
+        let plik = nowy_plik(&katalog, "Licznik");
+        let odpowiedz = r#"{"type":"message","message":{"role":"assistant","content":[{"type":"text","text":"\"usage\":{\"input\":9}"}],"usage":{"input":2,"output":10,"cacheRead":100,"cacheWrite":5,"cost":{"total":0.25}},"stopReason":"toolUse"}}"#;
+        let wynik = r#"{"type":"message","message":{"role":"toolResult","content":[]}}"#;
+        for _ in 0..3 {
+            dopisz(&plik, odpowiedz);
+            dopisz(&plik, wynik);
+        }
+        let oczekiwane = Zuzycie {
+            wejscie: 21,
+            wyjscie: 30,
+            pamiec: 300,
+            koszt: 0.75,
+        };
+        let sciezka = plik.to_string_lossy().into_owned();
+        let mut p = Podagent::nowy("Licznik".to_owned(), sciezka.clone());
+        assert_eq!(odswiez(&mut p), Some(true));
+        assert_eq!(p.widok().licznik, Some((3, oczekiwane)));
+        assert_eq!(odswiez(&mut p), None);
+        // plik większy niż okno ogona: stan z ogona, licznik z osobnego przejścia
+        let dopisek = format!(r#"{{"type":"custom_message","content":"{}"}}"#, "x".repeat(OKNO_START));
+        dopisz(&plik, &dopisek);
+        dopisz(&plik, wynik);
+        let mut z_ogona = Podagent::nowy("Licznik".to_owned(), sciezka);
+        assert_eq!(odswiez(&mut z_ogona), Some(true));
+        assert_eq!(z_ogona.widok().licznik, Some((4, oczekiwane)));
+        odswiez(&mut p);
+        assert_eq!(p.widok().licznik, Some((4, oczekiwane)));
     }
 
     #[test]
@@ -1782,6 +1928,16 @@ mod testy {
         }
     }
 
+    impl Ochrona for AtrapaOtoczenia {
+        fn utajnij(&mut self, tekst: &str) -> String {
+            tekst.to_owned()
+        }
+
+        fn poufny(&mut self, _tekst: &str) -> bool {
+            false
+        }
+    }
+
     impl OtoczenieCzujnika for AtrapaOtoczenia {
         type Wpis = AtrapaWpis;
         type Blad = BladAtrapy;
@@ -1810,12 +1966,8 @@ mod testy {
             Ok(Some(self.plik.clone()))
         }
 
-        fn ma_pomocnikow(&self) -> bool {
-            false
-        }
-
-        fn pomocnicy(&mut self, _w: &Self::Wpis) -> Result<Vec<Value>, Self::Blad> {
-            Ok(Vec::new())
+        fn katalog_prac(&mut self, _w: &Self::Wpis) -> Option<PathBuf> {
+            None
         }
 
         fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad> {

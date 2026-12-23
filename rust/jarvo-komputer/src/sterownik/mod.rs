@@ -554,7 +554,7 @@ impl Sterownik {
 
     pub(crate) fn log(&self, tekst: impl AsRef<str>) {
         let tekst = self.bez_karty(tekst.as_ref());
-        eprintln!("{}", jarvo_logika_komputera::infra_zasady::ukryj_sekrety(&tekst).0);
+        crate::proces::log(jarvo_logika_komputera::infra_zasady::ukryj_sekrety(&tekst).0);
     }
 
     pub(crate) fn wyslij_w_tle(&self, metoda: &str, params: Value, sesja: Option<&str>) {

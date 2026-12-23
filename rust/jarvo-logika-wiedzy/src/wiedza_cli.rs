@@ -356,7 +356,7 @@ pub fn profil(u: &Uklad) -> PathBuf {
 }
 
 pub fn instalator_rada() -> &'static str {
-    "Zainstaluj Jarvo jednym poleceniem (README, „Instalacja”); w kopii repo: python -m jarvo instaluj. Inny katalog: ustaw JARVO_ROOT."
+    "Zainstaluj Jarvo jednym poleceniem (README, „Instalacja”); w kopii repo: python3 jarvo/start.py instaluj. Inny katalog: ustaw JARVO_ROOT."
 }
 
 pub fn checkout(u: &Uklad) -> Option<PathBuf> {

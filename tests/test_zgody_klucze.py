@@ -187,6 +187,8 @@ ZABLOKOWANE = [
     ("timeout", T, lambda s: {"command": "timeout 5 cat .env"}),
     ("xargs z jawnym plikiem", T, lambda s: {"command": "echo x | xargs cat .env"}),
     ("bash -c", T, lambda s: {"command": "bash -c 'cat ~/.ssh/id_ed25519'"}),
+    ("bash -euo pipefail -c", T, lambda s: {"command": "bash -euo pipefail -c 'cat ~/.ssh/id_ed25519'"}),
+    ("bash -o pipefail -c", T, lambda s: {"command": "bash -o pipefail -c 'cat ~/.ssh/id_ed25519'"}),
     ("eval", T, lambda s: {"command": "eval 'cat .env'"}),
     ("glob ssh", T, lambda s: {"command": "cat ~/.ssh/*"}),
     ("glob sejfu", T, lambda s: {"command": f"cat {s.konfig}/*.env"}),

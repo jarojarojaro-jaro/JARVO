@@ -594,6 +594,7 @@ pub const WZORY_SEKRETOW: &[&str] = &[
     r"\b(?:rk|sk|pk)_live_[A-Za-z0-9]{20,}",
     r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}",
     r"\b\d{6,12}:AA[A-Za-z0-9_-]{30,}",
+    r"\bapikey_[A-Za-z0-9_-]{30,}",
 ];
 
 /// Długość napisu jak `len(s)` w Pythonie (znaki Unicode, nie bajty).

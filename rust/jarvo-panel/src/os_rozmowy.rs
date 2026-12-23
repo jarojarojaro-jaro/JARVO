@@ -28,6 +28,7 @@ use axum::routing::get;
 use chrono::{Datelike, TimeZone, Timelike};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
+use jarvo_fundament::proces;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::zloz;
@@ -37,6 +38,7 @@ use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
+use jarvo_logika_panelu::hq_prace_w_tle::{self, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, PrzebiegiOsi, Rozmowy, Wartosc};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
 use jarvo_logika_panelu::hq_sciezki;
@@ -74,6 +76,15 @@ const ROZGRZANE_ROZMOWY: i64 = 6;
 static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe);
 
 pub(crate) static CZYTNIK_OMP: LazyLock<Mutex<CzytnikOmp>> = LazyLock::new(|| Mutex::new(CzytnikOmp::new()));
+
+/// Podgląd podagenta albo pracy w tle: osobny czytnik jednej, ostatnio otwartej sesji, żeby długi obcy transkrypt nie
+/// zajmował czytnika rozmów ani pamięci po zamknięciu podglądu innej pracy.
+static CZYTNIK_PODGLADU: LazyLock<Mutex<(PathBuf, CzytnikOmp)>> =
+    LazyLock::new(|| Mutex::new((PathBuf::new(), CzytnikOmp::new())));
+
+const PODGLAD_WPISOW: i64 = 120;
+const PODGLAD_LOGU: u64 = 48 * 1024;
+const PODGLAD_LINII: usize = 200;
 
 static DELEGACJA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 
@@ -198,6 +209,7 @@ impl<'a> KontekstRozmow<'a> {
 #[derive(Clone, Debug)]
 struct Stan {
     home: Arc<PathBuf>,
+    rej: crate::rejestr::Rejestr,
     db: Arc<Mutex<Option<Arc<Rozmowy<BazaSqlite>>>>>,
     sciezka_re: Arc<Regex>,
 }
@@ -215,11 +227,12 @@ impl Stan {
 }
 
 /// Trasy bez prefiksu wtyczki; `home` to już korzeń danych (znormalizowany w main).
-pub(crate) fn router(home: PathBuf) -> Router {
+pub(crate) fn router(home: PathBuf, rej: crate::rejestr::Rejestr) -> Router {
     let sciezka_re = zbuduj_re_sciezek(&home);
     let db = crate::rozmowy::baza(&home).ok().map(Arc::new);
     let stan = Stan {
         home: Arc::new(home),
+        rej,
         db: Arc::new(Mutex::new(db)),
         sciezka_re: Arc::new(sciezka_re),
     };
@@ -229,6 +242,7 @@ pub(crate) fn router(home: PathBuf) -> Router {
     Router::new()
         .route("/rozmowy/{wid}/os", get(os_rozmowy))
         .route("/rozmowy/{wid}/krok", get(krok_rozmowy))
+        .route("/rozmowy/{wid}/praca/{id}", get(podglad_pracy))
         .route("/rozmowy/{wid}/podagenci", get(podagenci_watku))
         .route("/rozmowy/{wid}/podagenci/{did}/{nr}", get(dziennik_podagenta))
         .route("/rozmowy/{wid}/eksport", get(eksport_rozmowy))
@@ -1754,8 +1768,18 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
         let Some(w) = w else {
             return Err(BladTrasy::BrakWatku);
         };
-        let (rodzaj, czesci) = hq_scalanie::czytaj_ref(&ref_).map_err(|_| BladTrasy::BrakKroku)?;
-        let surowy = if rodzaj == "o" {
+        let obcy = ref_.strip_prefix(REF_PRACY).and_then(|r| r.split_once('~'));
+        let adres = obcy.map_or(ref_.as_str(), |(_, adres)| adres);
+        let (rodzaj, czesci) = hq_scalanie::czytaj_ref(adres).map_err(|_| BladTrasy::BrakKroku)?;
+        let surowy = if let Some((id, _)) = obcy {
+            match zrodlo_pracy(&stan, &db, baza, &wid, id)? {
+                Zrodlo::Sesja(plik) if rodzaj == "o" => {
+                    let mut g = CZYTNIK_PODGLADU.lock().unwrap_or_else(|e| e.into_inner());
+                    czytnik_podgladu(&mut g, &plik).szczegoly(&plik, &czesci[0], &czesci[1])
+                }
+                _ => None,
+            }
+        } else if rodzaj == "o" {
             let plik = if w.get("zaplecze").and_then(Value::as_str) == Some("omp") {
                 let r = db.rozmowca_watku(baza, &wid).map_err(|_| BladTrasy::Wewnetrzny)?;
                 if let Some(r) = r.filter(|m| !m.is_empty()) {
@@ -1818,6 +1842,100 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
         let mut out = Map::new();
         out.insert("krok".to_owned(), Value::Object(mapa));
         Ok(Value::Object(out))
+    })
+    .await;
+    match wynik {
+        Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
+        Ok(Err(b)) => na_odpowiedz(b),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
+/// Adres kroku z podglądu: `p:<id pracy>~<adres kroku>`.
+const REF_PRACY: &str = "p:";
+
+/// Plik podglądu zna tylko czujnik; z zapytania przychodzi sam identyfikator wiersza listy.
+fn zrodlo_pracy(
+    stan: &Stan,
+    db: &Rozmowy<BazaSqlite>,
+    baza: &BazaSqlite,
+    wid: &str,
+    id: &str,
+) -> Result<Zrodlo, BladTrasy> {
+    let r = db.rozmowca_watku(baza, wid).map_err(|_| BladTrasy::Wewnetrzny)?;
+    let klucz = r
+        .as_ref()
+        .and_then(|r| r.get("klucz")?.as_str())
+        .ok_or(BladTrasy::BrakPodagenta)?;
+    let zrodlo = stan.rej.zrodlo_pracy(klucz, id).ok_or(BladTrasy::BrakPodagenta)?;
+    match &zrodlo {
+        Zrodlo::Sesja(plik) | Zrodlo::Log(plik) if poufny_krok(&plik.to_string_lossy()) => {
+            Err(BladTrasy::BrakPodagenta)
+        }
+        _ => Ok(zrodlo),
+    }
+}
+
+fn czytnik_podgladu<'a>(g: &'a mut (PathBuf, CzytnikOmp), plik: &Path) -> &'a mut CzytnikOmp {
+    if g.0 != plik {
+        *g = (plik.to_owned(), CzytnikOmp::new());
+    }
+    &mut g.1
+}
+
+fn dziennik_jednostki(jednostka: &str) -> Vec<String> {
+    let mut cmd = std::process::Command::new("journalctl");
+    cmd.args(["--user", "--no-pager", "--output=cat"])
+        .arg(format!("--lines={PODGLAD_LINII}"))
+        .arg(format!("--unit={jednostka}"))
+        .stdin(std::process::Stdio::null());
+    match proces::proba(&mut cmd, std::time::Duration::from_secs(5)) {
+        Ok(Some(out)) => hq_prace_w_tle::wiersze_logu(&String::from_utf8_lossy(&out.stdout)),
+        _ => Vec::new(),
+    }
+}
+
+fn podglad_sesji(stan: &Stan, db: &Rozmowy<BazaSqlite>, id: &str, plik: &Path) -> Result<Value, Blad> {
+    let os = {
+        let mut g = CZYTNIK_PODGLADU.lock().unwrap_or_else(|e| e.into_inner());
+        czytnik_podgladu(&mut g, plik).os_sesji(Some(plik), PODGLAD_WPISOW, &[], false)
+    };
+    let mut k = KontekstRozmow::nowy(stan.home.as_path(), db, db.polaczenie(), &stan.sciezka_re, true, true);
+    let mut pozycje = hq_scalanie::pozycje_sesji_omp(&mut k, &PAMIECI, &os, PlikArg::Funkcja)?;
+    for p in &mut pozycje {
+        if let Some(Value::String(tekst)) = p.get_mut("tekst") {
+            *tekst = utajnij_krok(tekst);
+        }
+        for krok in p.get_mut("kroki").and_then(Value::as_array_mut).into_iter().flatten() {
+            if let Some(Value::String(adres)) = krok.get_mut("ref") {
+                *adres = format!("{REF_PRACY}{id}~{adres}");
+            }
+        }
+    }
+    Ok(json!({"rodzaj": "sesja", "pozycje": pozycje}))
+}
+
+/// `GET /rozmowy/{wid}/praca/{id}`: podagent albo praca w tle z listy rozmówcy, kroki agenta albo koniec logu programu.
+async fn podglad_pracy(State(stan): State<Stan>, request: Request) -> Response {
+    let wid = parametr_sciezki(&request, 2);
+    let id = parametr_sciezki(&request, 0);
+    if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
+        return odp;
+    }
+    if !id_watku_poprawny(&wid) {
+        return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
+    }
+    let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladTrasy> {
+        let db = stan.wspolna_baza().map_err(|_| BladTrasy::Wewnetrzny)?;
+        let linie = match zrodlo_pracy(&stan, &db, db.polaczenie(), &wid, &id)? {
+            Zrodlo::Sesja(plik) => {
+                return podglad_sesji(&stan, &db, &id, &plik).map_err(|_| BladTrasy::Wewnetrzny);
+            }
+            Zrodlo::Log(plik) => hq_prace_w_tle::ogon_logu(&plik, PODGLAD_LOGU),
+            Zrodlo::Dziennik(jednostka) => dziennik_jednostki(&jednostka),
+        };
+        let ostatnie = &linie[linie.len().saturating_sub(PODGLAD_LINII)..];
+        Ok(json!({"rodzaj": "log", "tekst": utajnij_krok(&ostatnie.join("\n"))}))
     })
     .await;
     match wynik {

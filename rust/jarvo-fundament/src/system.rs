@@ -637,6 +637,45 @@ pub fn opis_bledu(kod: i32) -> String {
     }
 }
 
+/// Szerokość terminala jak `shutil.get_terminal_size().columns`: `COLUMNS`, potem terminal na wyjściu, inaczej 80.
+pub fn kolumny_terminala() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|tekst| py_strip(&tekst).parse::<usize>().ok())
+        .filter(|&n| n > 0)
+        .or_else(kolumny_wyjscia)
+        .unwrap_or(80)
+}
+
+#[cfg(unix)]
+fn kolumny_wyjscia() -> Option<usize> {
+    // SAFETY: `winsize` z samych zer jest poprawną wartością, a ioctl zapisuje tylko do niej.
+    let (wynik, okno) = unsafe {
+        let mut okno: libc::winsize = std::mem::zeroed();
+        (libc::ioctl(libc::STDOUT_FILENO, libc::TIOCGWINSZ, &mut okno), okno)
+    };
+    (wynik == 0 && okno.ws_col > 0).then_some(usize::from(okno.ws_col))
+}
+
+#[cfg(windows)]
+fn kolumny_wyjscia() -> Option<usize> {
+    use windows_sys::Win32::System::Console::{
+        CONSOLE_SCREEN_BUFFER_INFO, GetConsoleScreenBufferInfo, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    // SAFETY: struktura z samych zer jest poprawną wartością, a funkcja zapisuje tylko do niej.
+    let (wynik, okno) = unsafe {
+        let mut okno: CONSOLE_SCREEN_BUFFER_INFO = std::mem::zeroed();
+        (
+            GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &mut okno),
+            okno,
+        )
+    };
+    let kolumny = i32::from(okno.srWindow.Right) - i32::from(okno.srWindow.Left) + 1;
+    (wynik != 0)
+        .then(|| usize::try_from(kolumny).ok())
+        .flatten()
+        .filter(|&n| n > 0)
+}
 #[cfg(test)]
 mod testy {
     use super::*;

@@ -59,12 +59,15 @@ pub const MIME: [(&str, &str); 4] = [
 ];
 pub const DIALOGI: [&str; 5] = ["select", "confirm", "input", "editor", "ask"];
 pub const URL_WZOR: &str = r#"https?://[^\s<>"')\]]+"#;
-pub const POTWIERDZENIA: &str = "Zasada potwierdzeń: wdrożenie (jarvo update, restart bramy), publikacja na żywe strony, \
-sudo, rzeczy płatne i kasowanie danych = najpierw plan w odpowiedzi, na jego końcu znacznik [[czeka-na-tak]], i stop. \
-Wykonujesz dopiero po odpowiedzi „tak” w następnej wiadomości.";
+pub const POTWIERDZENIA: &str = "Zasada potwierdzeń: pracę robisz do końca bez pytania, także wdrożenie i restart. \
+Zgody właściciela wymaga tylko płatność, publikacja na żywej stronie i rzecz, której nie da się cofnąć (kasowanie danych): \
+plan oddajesz właścicielowi ze znacznikiem [[czeka-na-tak]] na końcu, tę jedną rzecz wykonujesz dopiero po odpowiedzi \
+„tak”, a do tego czasu bierzesz następne otwarte polecenie; turę kończysz, gdy żadnego nie ma.";
 pub const WSTEP_DOPISKU: &str = "Dopisek od właściciela w trakcie Twojej pracy: zanim zrobisz następny krok, napisz mu \
 jedno zdanie, co z nim robisz, poleceniem `jarvo oddaj <<'EOF'` (widzi je od razu w panelu), potem zmień plan według \
 dopisku, a odpowiedź na dopisek też oddaj tym poleceniem.";
+pub const WSTEP_AUTOMATU: &str = "Wiadomość automatu w trakcie Twojej pracy, nie od właściciela: uwzględnij ją \
+w planie i pracuj dalej, a do właściciela pisz tylko wtedy, gdy zmienia jego stan albo wymaga jego decyzji.";
 pub const LIMIT_RE: &str = r"rate_limit_error|exceed your account's rate limit|usage limit|\b429\b";
 pub const PONOW_RE: &str = r"retry-after-ms=(\d+)";
 pub const LIMIT_DOMYSLNIE_S: f64 = 1800.0;
@@ -5605,12 +5608,27 @@ pub fn prompt<W: Swiat>(
     Ok((wynik, obrazy))
 }
 
+/// Wiadomość skryptu, nie właściciela: zaczyna się nagłówkiem „[<kto>, nie <właściciel>]”.
+fn wiadomosc_automatu(m: &Value) -> bool {
+    m.get("tekst")
+        .and_then(Value::as_str)
+        .and_then(|t| t.trim_start().strip_prefix('['))
+        .and_then(|t| t.split_once(']'))
+        .is_some_and(|(naglowek, _)| naglowek.chars().count() <= 80 && naglowek.contains(", nie "))
+}
+
 pub fn dopisek<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, Vec<String>), W::Blad> {
     let mut linki = Vec::new();
     let (b, obrazy) = blok(sw, w, m, 1, 1, &mut linki)?;
-    let pamiec = pamiec_tury_core(sw, w, &Value::Array(vec![m.clone()]), &linki, false)?;
+    let automat = wiadomosc_automatu(m);
+    let pamiec = if automat {
+        String::new()
+    } else {
+        pamiec_tury_core(sw, w, &Value::Array(vec![m.clone()]), &linki, false)?
+    };
     let wynik = format!(
-        "{WSTEP_DOPISKU}\n\n{}{}",
+        "{}\n\n{}{}",
+        if automat { WSTEP_AUTOMATU } else { WSTEP_DOPISKU },
         if pamiec.is_empty() {
             String::new()
         } else {

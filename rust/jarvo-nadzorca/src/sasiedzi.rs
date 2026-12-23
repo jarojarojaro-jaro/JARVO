@@ -25,6 +25,15 @@ fn pary_do_mapy(env: &[(String, String)]) -> HashMap<String, String> {
     env.iter().cloned().collect()
 }
 
+/// Prywatny port dashboardu Hermesa za panelem: od 9121 pierwszy wolny, inny niż port panelu. Druga instalacja obok
+/// i dashboard innego Hermesa mogą trzymać 9121, a panel połączyłby się wtedy z cudzym Hermesem.
+fn wolny_port_hermesa(port_panelu: i64) -> i64 {
+    (9121..9141u16)
+        .filter(|&p| i64::from(p) != port_panelu)
+        .find(|&p| lokalny_instalator::port_wolny_rdzen("127.0.0.1", p))
+        .map_or(if port_panelu == 9121 { 9122 } else { 9121 }, i64::from)
+}
+
 fn losowe_bajty(ile: usize) -> Result<Vec<u8>, Blad> {
     let mut bajty = vec![0u8; ile];
     #[cfg(unix)]
@@ -244,13 +253,7 @@ impl Sasiedzi for Zaleznosci {
                     )));
                 }
             },
-            None => {
-                if port == 9121 {
-                    9122
-                } else {
-                    9121
-                }
-            }
+            None => wolny_port_hermesa(port),
         };
         if hermes_port == port {
             return Err(nadzorca::blad_nadzorcy(format!(

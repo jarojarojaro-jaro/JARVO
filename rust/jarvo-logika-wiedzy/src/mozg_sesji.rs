@@ -2347,7 +2347,18 @@ pub fn po_turze<W: Wiedza>(
     Ok(Value::Object(wynik))
 }
 
-/// `_arsenal`: blok arsenału floty z sekcji `## Zasoby`.
+/// Wpis arsenału jako pozycja spisu: nazwa i do czego służy, bez instrukcji i pomiarów.
+fn skrot_zasobu(linia: &str) -> String {
+    let mut czesci = linia.split(" · ");
+    let nazwa = czesci.next().unwrap_or_default();
+    let reszta: Vec<&str> = czesci.collect();
+    match reszta.iter().find(|c| c.starts_with("kiedy:") || c.starts_with("co:")).or(reszta.first()) {
+        Some(opis) => format!("{nazwa} · {opis}"),
+        None => nazwa.to_owned(),
+    }
+}
+
+/// `_arsenal`: spis zasobów floty z sekcji `## Zasoby`; szczegóły sesja czyta z pliku.
 pub fn arsenal<W: Wiedza>(w: &W, plik: Option<&Path>) -> Result<String, W::Blad> {
     let Some(p) = plik else {
         return Ok(String::new());
@@ -2361,8 +2372,10 @@ pub fn arsenal<W: Wiedza>(w: &W, plik: Option<&Path>) -> Result<String, W::Blad>
     if linie.is_empty() {
         return Ok(String::new());
     }
+    let spis = linie.lines().map(skrot_zasobu).collect::<Vec<_>>().join("\n");
     Ok(format!(
-        "\n# Arsenał floty (co możesz wykorzystać; lista prowadzi Jarvo)\nTesty na CPU, kilka rzeczy naraz albo zajęty serwer: najpierw sprawdź, czy któryś zasób pasuje.\n{linie}\n"
+        "\n# Arsenał floty (spis; prowadzi go Jarvo)\nTesty na CPU, kilka rzeczy naraz albo zajęty serwer: najpierw sprawdź, czy któryś zasób pasuje. Jak użyć, limity i konta: `grep '<nazwa>' {}`.\n{spis}\n",
+        p.display()
     ))
 }
 

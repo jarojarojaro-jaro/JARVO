@@ -9,7 +9,7 @@
 
 ### Orkiestrator
 - Niezależne karty misji rozdaję od razu równolegle; zależne łączę rodzicami.
-- Nie zakładam kart, których jedynym celem jest sprawdzenie mojej własnej pracy: od tego jest tor recenzji.
+- Nie zakładam kart, których jedynym celem jest sprawdzenie cudzej albo mojej pracy: wykonawca sprawdza swój wynik sam.
 - Turę kończę wykonanym krokiem albo odpowiedzią, nie zapowiedzią kolejnego kroku.
 
 ### Wykonawca

@@ -3,12 +3,11 @@
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus};
+use std::process::Command;
 
 use serde_json::Value;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::proces::kod as kod_procesu;
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
@@ -56,8 +55,8 @@ fn nazwa_z_argv0_dla(argv0: &OsStr, windows: bool) -> Option<&'static str> {
 
 /// Program floty `nazwa` z argumentami `argv`: skrypty `<app>/infra/bin/<nazwa>` aktywną wersją Pythona z
 /// instalacji, `python3` i `tesseract` jako programy z `<stan>/narzedzia.json`, `manimgx` natywnym launcheriem
-/// ManimGX. Dziedziczy wejście, wyjście i błędy potomka; zwraca jego kod wyjścia (na POSIX ujemny numer sygnału,
-/// jak `subprocess.call`). Błędy dziedziny (`Rodzaj::Programy`, np. brak `current.json`, skryptu, lekkiej instalacji,
+/// ManimGX. Program dziedziczy wejście, wyjście i błędy; na POSIX zastępuje ten proces, na Windows wraca jego kod
+/// wyjścia. Błędy dziedziny (`Rodzaj::Programy`, np. brak `current.json`, skryptu, lekkiej instalacji,
 /// programu narzędzia) i błąd startu procesu wypisuje jako `nazwa: komunikat` na stderr i zwraca `Ok(1)`; inne błędy
 /// zwraca jako `Err`.
 pub fn uruchom(nazwa: &str, argv: &[OsString]) -> Result<i32, Blad> {
@@ -209,13 +208,7 @@ fn uruchom_skrypt(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &m
     cmd.arg(p.as_os_str());
     cmd.args(argv);
     ustaw_env(&mut cmd, env);
-    match czekaj(&mut cmd) {
-        Ok(status) => Ok(kod_procesu(status)),
-        Err(e) => {
-            wypisz_blad(nazwa, &Blad::systemu(e, Path::new(&python)).to_string());
-            Ok(1)
-        }
-    }
+    przekaz(nazwa, &python, &mut cmd)
 }
 
 fn uruchom_program(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &mut Srodowisko) -> Result<i32, Blad> {
@@ -233,13 +226,7 @@ fn uruchom_program(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &
     let mut cmd = Command::new(cel.as_str());
     cmd.args(argv);
     ustaw_env(&mut cmd, env);
-    match czekaj(&mut cmd) {
-        Ok(status) => Ok(kod_procesu(status)),
-        Err(e) => {
-            wypisz_blad(nazwa, &Blad::systemu(e, Path::new(&cel)).to_string());
-            Ok(1)
-        }
-    }
+    przekaz(nazwa, &cel, &mut cmd)
 }
 
 fn katalog_programu_python(poczatki: &[OsString]) -> Result<PathBuf, Blad> {
@@ -380,59 +367,48 @@ fn wypisz_blad(nazwa: &str, tekst: &str) {
     let _ = writeln!(blad, "{nazwa}: {tekst}");
 }
 
-fn czekaj(cmd: &mut Command) -> io::Result<ExitStatus> {
-    let _straz = StrazSigint::now();
-    cmd.status()
+/// Oddaje sterowanie programowi. Na POSIX ten proces staje się programem (sygnały i kod wyjścia idą wprost, więc
+/// przerwanie nie zostawia sieroty), na Windows czeka na potomka.
+fn przekaz(nazwa: &str, program: &str, cmd: &mut Command) -> Result<i32, Blad> {
+    #[cfg(unix)]
+    let e = std::os::unix::process::CommandExt::exec(cmd);
+    #[cfg(not(unix))]
+    let e = {
+        #[cfg(windows)]
+        let _straz = StrazSigint::now();
+        match cmd.status() {
+            Ok(status) => return Ok(jarvo_fundament::proces::kod(status)),
+            Err(e) => e,
+        }
+    };
+    wypisz_blad(nazwa, &Blad::systemu(e, Path::new(program)).to_string());
+    Ok(1)
 }
 
+/// Ctrl+C z konsoli obsługuje potomek, a nie czekający na niego program.
+#[cfg(windows)]
 pub(crate) struct StrazSigint {
-    #[cfg(unix)]
-    stary: libc::sighandler_t,
-    #[cfg(windows)]
     ok: bool,
 }
 
+#[cfg(windows)]
 impl StrazSigint {
     pub(crate) fn now() -> Self {
-        #[cfg(unix)]
-        {
-            // SAFETY: ustawienie obsługi SIGINT w bieżącym procesie na czas czekania na potomka.
-            let stary = unsafe { libc::signal(libc::SIGINT, libc::SIG_IGN) };
-            StrazSigint { stary }
-        }
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-            // SAFETY: wywołanie Win32 bez wskaźników i bez wątków; przywracane w Drop.
-            let ok = unsafe { SetConsoleCtrlHandler(None, 1) } != 0;
-            StrazSigint { ok }
-        }
-        #[cfg(not(any(unix, windows)))]
-        {
-            StrazSigint {}
-        }
+        use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+        // SAFETY: wywołanie Win32 bez wskaźników i bez wątków; przywracane w Drop.
+        let ok = unsafe { SetConsoleCtrlHandler(None, 1) } != 0;
+        StrazSigint { ok }
     }
 }
 
+#[cfg(windows)]
 impl Drop for StrazSigint {
     fn drop(&mut self) {
-        #[cfg(unix)]
-        {
-            if self.stary != libc::SIG_ERR {
-                // SAFETY: przywrócenie poprzedniej obsługi SIGINT w bieżącym procesie.
-                unsafe {
-                    libc::signal(libc::SIGINT, self.stary);
-                }
-            }
-        }
-        #[cfg(windows)]
-        {
-            if self.ok {
-                use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
-                // SAFETY: przywrócenie domyślnej obsługi Ctrl+C; brak wskaźników i wątków.
-                unsafe {
-                    SetConsoleCtrlHandler(None, 0);
-                }
+        if self.ok {
+            use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
+            // SAFETY: przywrócenie domyślnej obsługi Ctrl+C; brak wskaźników i wątków.
+            unsafe {
+                SetConsoleCtrlHandler(None, 0);
             }
         }
     }

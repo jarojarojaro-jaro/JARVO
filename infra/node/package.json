@@ -22,6 +22,8 @@
     "glob": "14.0.6",
     "dembrandt": {
       "playwright-core": "$playwright-core"
-    }
+    },
+    "domutils": "4.1.2",
+    "hono": "4.13.26"
   }
 }

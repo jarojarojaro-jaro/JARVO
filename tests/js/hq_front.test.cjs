@@ -354,6 +354,14 @@ test("Os.zastosujZdarzenie", () => {
 });
 
 // ------------------------------------------------------------------------------------------------ widok osi
+test("Os.automat: meldunek programu to pierwsze zdanie i całość, słowa właściciela zostają dymkiem", () => {
+  eq(Os.automat("[Automat Operatora, nie JARO] Budowa 0.301 skończona: UDANE. Log: /tmp/a.log\nogon"),
+    { zdanie: "Budowa 0.301 skończona: UDANE.", tekst: "Budowa 0.301 skończona: UDANE. Log: /tmp/a.log\nogon" });
+  eq(Os.automat("[Automat Operatora, nie JARO] bez kropki\ndruga linia"), { zdanie: "bez kropki", tekst: "bez kropki\ndruga linia" });
+  assert.strictEqual(Os.automat("to pisał automat, nie JARO"), null);
+  assert.strictEqual(Os.automat("[JARO] pilne"), null);
+  assert.strictEqual(Os.automat(undefined), null);
+});
 test("Os.widok: kroki zwinięte w trybie Prosty, pełne w Szczegółach", () => {
   const poz = [p("m1", { rodzaj: "wlasciciel" }), p("k1", { rodzaj: "kroki", agent: "jarvo", kroki: [1] }),
     p("k2", { rodzaj: "kroki", agent: "jarvo", kroki: [2, 3] }), p("k3", { rodzaj: "kroki", agent: "jarvo-web", kroki: [4] }),
@@ -2168,7 +2176,8 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const POD = ["02-sklep.js", "04-i18n.js", "14-czas.js", "37-podagenci.js", "37-podagenci-pasek.js"];
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, czynnoscPodagenta, czasPodagenta, modelPodagenta });";
+    + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, pracujacychPodagentow, podsumowaniePodagentow, naglowekPaska, czynnoscPodagenta, stanPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -2190,7 +2199,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   test("podagenci omp: podsumowanie, czynność jednym słowem, czas pracy", () => {
     T.wymus = "pl";
     const l = [pa("A", "pracuje"), pa("B", "pracuje", { faza: "model" }), pa("C", "gotowe", { koniec: 1300 }), pa("D", "przerwany")];
-    eq(P.podsumowaniePodagentow(l), { pracuje: 2, gotowe: 1, przerwane: 1, razem: 4 });
+    eq(P.podsumowaniePodagentow(l), { pracuje: 2, gotowe: 1, przerwane: 1, nieudane: 0, czeka: 0, razem: 4 });
     assert.strictEqual(P.czynnoscPodagenta(l[0]), "terminal");
     assert.strictEqual(P.czynnoscPodagenta(l[1]), "myśli");
     assert.strictEqual(P.czynnoscPodagenta(pa("E", "pracuje", { narzedzie: "mcp__phone_act" })), "phone act");
@@ -2207,6 +2216,33 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     P.T.wymus = "en";
     assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
     P.T.wymus = "pl";
+  });
+
+  test("prace w tle: agent, pomocnik i program obok podagentów, z wynikiem po końcu (23.12: „a nie niewiadoma”)", () => {
+    P.T.wymus = "pl";
+    const agent = pa("zawodnik-a", "pracuje", { id: "w.1.1", rodzaj: "agent", podglad: true, kroki: 12,
+      zuzycie: { wejscie: 20000, pamiec: 900000, wyjscie: 5000, koszt: 0.844 } });
+    const program = { id: "w.2.1", nazwa: "budowa wersji 301", rodzaj: "program", stan: "pracuje", faza: "", narzedzie: "", teraz: "krok 3 z 7", podglad: true };
+    const zegar = { ...program, id: "w.3.1", stan: "czeka", teraz: undefined, podglad: false };
+    const napis = (l) => P.naglowekPaska(l, P.podsumowaniePodagentow(l));
+    assert.strictEqual(napis([pa("A", "pracuje")]), "1 podagent pracuje");
+    assert.strictEqual(napis([pa("A", "pracuje"), agent, program]), "3 prace trwają");
+    assert.strictEqual(napis([zegar]), "Zaplanowane");
+    assert.strictEqual(napis([pa("A", "gotowe")]), "Podagenci skończyli");
+    // skończona praca nie zmienia liczby podagentów, którzy jeszcze pracują, w „prace”
+    assert.strictEqual(napis([pa("A", "pracuje"), { ...program, stan: "gotowe" }]), "1 podagent pracuje");
+    assert.strictEqual(P.czynnoscPodagenta(agent), "terminal");
+    assert.strictEqual(P.czynnoscPodagenta({ ...agent, faza: "czeka" }), "czeka na wynik");
+    assert.strictEqual(P.czynnoscPodagenta(program), "krok 3 z 7");
+    assert.strictEqual(P.zuzyciePodagenta(agent), "12 kroków · 925k tok. · $0.84");
+    assert.strictEqual(P.zuzyciePodagenta(program), "");
+    assert.strictEqual(P.stanPodagenta(program), "pracuje");
+    assert.strictEqual(P.stanPodagenta({ ...program, stan: "gotowe" }), "udane");
+    assert.strictEqual(P.stanPodagenta({ ...program, stan: "blad", kod: 4 }), "nieudane, kod 4");
+    assert.strictEqual(P.stanPodagenta({ ...program, stan: "koniec" }), "skończone");
+    assert.strictEqual(P.stanPodagenta(pa("A", "gotowe")), "gotowy");
+    eq([agent, zegar, pa("A", "pracuje")].map(P.maPodglad), [true, false, true]);
+    eq([agent, pa("A", "pracuje")].map(P.idPodagenta), ["w.1.1", "p.A"]);
   });
 }
 

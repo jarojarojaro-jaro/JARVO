@@ -186,6 +186,7 @@ pub(crate) struct Usluga {
     serwery: Mutex<Vec<Arc<kanaly::Serwer>>>,
     bez_piaskownicy: AtomicBool,
     bez_limitu_cpu: AtomicBool,
+    glowny_ograniczony: AtomicBool,
     samotest: Mutex<Value>,
     od: String,
     restarty: AtomicU64,
@@ -429,6 +430,7 @@ impl Usluga {
             serwery: Mutex::new(Vec::new()),
             bez_piaskownicy: AtomicBool::new(false),
             bez_limitu_cpu: AtomicBool::new(false),
+            glowny_ograniczony: AtomicBool::new(false),
             samotest: Mutex::new(json!({})),
             od: proces::czas_iso(),
             restarty: AtomicU64::new(0),
@@ -618,6 +620,7 @@ impl Usluga {
             return Err(BladUslugi::Runtime("przeglądarka Jarva nie wstała".to_owned()));
         };
         let glowny = przegladarka::ogranicz_cpu(b.pid());
+        self.glowny_ograniczony.store(!glowny.is_empty(), Ordering::SeqCst);
         let czesc_limit = if !limit_wynik.is_empty() {
             let jednostka = limit_wynik
                 .get(limit_wynik.len().saturating_sub(2))
@@ -1223,12 +1226,35 @@ impl Usluga {
             }
             if czas() - ostatni_zapis > 30.0 {
                 przerwa = 2.0_f64.max(przerwa / 2.0);
+                self.dogon_limit_glownego();
                 self.zapisz_stan();
                 ostatni_zapis = czas();
             }
         }
         proces::log("zatrzymanie");
         0
+    }
+
+    /// Chrome przenosi swój proces główny do własnej jednostki chwilę po starcie, czasem już po próbie nałożenia
+    /// limitu, i wtedy działałby bez niego.
+    fn dogon_limit_glownego(&self) {
+        if self.glowny_ograniczony.load(Ordering::SeqCst) {
+            return;
+        }
+        let pid = self
+            .przegl
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .and_then(|p| p.pid());
+        let glowny = przegladarka::ogranicz_cpu(pid);
+        if !glowny.is_empty() {
+            self.glowny_ograniczony.store(true, Ordering::SeqCst);
+            proces::log(format!(
+                "limit CPU przeglądarki: proces główny {} ({glowny})",
+                przegladarka::LIMIT_CPU_GLOWNY
+            ));
+        }
     }
 
     pub(crate) fn postoj(&self, teraz: f64) {

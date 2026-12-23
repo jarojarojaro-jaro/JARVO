@@ -3,6 +3,7 @@
 //! `hq_rozmowcy` i `hq_podagenci_omp`; bez Pythona i bez atrap.
 
 use crate::aplikacja::fleet_file;
+use crate::redakcja::{poufny_krok, utajnij_krok};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -17,6 +18,7 @@ use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_logika_panelu::hq_podagenci_omp::{
     BladOtoczenia as BladCzujnika, Czujnik, OtoczenieCzujnika, SygKatalogu, Zdarzenie,
 };
+use jarvo_logika_panelu::hq_prace_w_tle::{Ochrona, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowcy::{
     self, BladOtoczenia as BladRozmowcow, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
 };
@@ -525,6 +527,16 @@ struct OtoczenieOmp<'a> {
     rej: &'a Rejestr,
 }
 
+impl Ochrona for OtoczenieOmp<'_> {
+    fn utajnij(&mut self, tekst: &str) -> String {
+        utajnij_krok(tekst)
+    }
+
+    fn poufny(&mut self, tekst: &str) -> bool {
+        poufny_krok(tekst)
+    }
+}
+
 impl OtoczenieCzujnika for OtoczenieOmp<'_> {
     type Wpis = Wpis;
     type Blad = BladOmp;
@@ -563,12 +575,8 @@ impl OtoczenieCzujnika for OtoczenieOmp<'_> {
             .map_err(BladOmp::from)
     }
 
-    fn ma_pomocnikow(&self) -> bool {
-        true
-    }
-
-    fn pomocnicy(&mut self, w: &Wpis) -> Result<Vec<Value>, BladOmp> {
-        hq_omp_sesje::pomocnicy(w, &BrakZaleznosci).map_err(BladOmp::from)
+    fn katalog_prac(&mut self, w: &Wpis) -> Option<PathBuf> {
+        Some(w.skrzynka.as_ref()?.join("w-tle"))
     }
 
     fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, BladOmp> {
@@ -1561,6 +1569,11 @@ impl Rejestr {
             self.loguj(&format!("jarvo-hq: rozmowcy: {}", e.nazwa()));
         }
         hq_rozmowcy::tury_omp(&stan)
+    }
+
+    /// Skąd czytać podgląd wiersza z listy podagentów i prac w tle rozmówcy.
+    pub(crate) fn zrodlo_pracy(&self, klucz: &str, id: &str) -> Option<Zrodlo> {
+        zablokuj(&self.wewn.omp.podagenci).zrodlo(klucz, id)
     }
 
     fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
