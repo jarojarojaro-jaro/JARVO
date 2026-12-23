@@ -839,18 +839,21 @@ function Opowiesc({ tekst, ustaw, pole, pisze, maks }) {
 }
 
 // kartki na ścianie: tylko to, co naprawdę rozpoznane; kliknięcie zdejmuje kartkę (np. link do konkurencji)
-// Na telefonie ściana jest mała: wisi tyle najnowszych, ile się mieści (jedna albo dwie), a reszta leży w stosiku z licznikiem.
+// Wisi tyle najnowszych, ile mieści ściana (na telefonie jedna albo dwie), a reszta leży w stosiku z licznikiem.
 function ScianaKartki({ znaki: wszystkie, zdejmij }) {
   const waski = useWaskiEkran();
   const [rozwin, setRozwin] = useState(false);
   const [miejsc, setMiejsc] = useState(2), lista = useRef(null);
   useEffect(() => {
-    const obs = new ResizeObserver(([w]) => setMiejsc(w.contentRect.height < 164 ? 1 : 2));       // stosik i dwie kartki jedna pod drugą
+    const obs = new ResizeObserver(([w]) => {
+      const h = w.contentRect.height;
+      setMiejsc(waski ? (h < 164 ? 1 : 2) : Math.max(2, Math.floor((h + 20) / 78) * 2));       // telefon: stosik i kartki jedna pod drugą; komputer: rzędy po 78 px
+    });
     obs.observe(lista.current);
     return () => obs.disconnect();
-  }, []);
-  const stos = waski && wszystkie.length > miejsc, znaki = stos && !rozwin ? wszystkie.slice(-miejsc) : wszystkie;
-  return html`<ul ref=${lista} class=${cx("j-poz-sciana", rozwin && stos && "is-rozwinieta")} aria-label=${T("poz.sciana")}>${stos && html`<li key="stos"><button type="button" class="j-poz-stos" aria-expanded=${rozwin} aria-label=${rozwin ? T("poz.mniej_kartek") : T("poz.wiecej_kartek", { n: wszystkie.length })}
+  }, [waski]);
+  const stos = wszystkie.length > miejsc, znaki = stos && !rozwin ? wszystkie.slice(-miejsc) : wszystkie;
+  return html`<ul ref=${lista} class=${cx("j-poz-sciana", rozwin && stos && "is-rozwinieta", stos && miejsc === 1 && !rozwin && "is-rzad")} aria-label=${T("poz.sciana")}>${stos && html`<li key="stos"><button type="button" class="j-poz-stos" aria-expanded=${rozwin} aria-label=${rozwin ? T("poz.mniej_kartek") : T("poz.wiecej_kartek", { n: wszystkie.length })}
       onClick=${() => setRozwin(!rozwin)}>${rozwin ? html`<${Ikona} n="down" r=${18}/>` : html`<b>+${wszystkie.length - miejsc}</b>`}</button></li>`}${znaki.map((z) => html`<li key=${z.klucz}>${z.stala
     ? html`<div data-kartka=${z.rodzaj}><small>${T(`poz.notka.${z.rodzaj}`)}</small><b>${z.wartosc}</b></div>`
     : html`<button type="button" data-kartka=${z.rodzaj} aria-label=${T("poz.zdejmij", { co: z.wartosc })} onClick=${() => zdejmij(z.klucz)}>
@@ -882,7 +885,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [uciete, setUciete] = useState(0);                // ile znaków opowieści się nie zmieściło
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
   const [dymek, setDymek] = useState("");
-  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(0);
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null), zmiana = useRef(null);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
   const profil = !!(got && got.profil_wlasciciela);
@@ -945,8 +948,9 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   };
   useEffect(odslon, [d, zapis.blad, uciete, niski]);
   const etap = final ? "final" : krok === "firma" && d.maFirme ? "firma-tak" : krok;
-  React.useLayoutEffect(() => { zmiana.current = performance.now(); }, [etap]);
-  const zaSzybko = () => performance.now() - zmiana.current < PO_ZMIANIE_MS;
+  React.useLayoutEffect(() => { zmiana.current = zmiana.current === null ? -PO_ZMIANIE_MS : performance.now(); }, [etap]);      // pierwszy ekran klika się od razu
+  // tylko mysz i dotyk: kliknięcie z klawiatury ma detail 0
+  const zaSzybko = (e) => e.detail > 0 && performance.now() - zmiana.current < PO_ZMIANIE_MS;
   // szkic w przeglądarce do zapisu na serwerze
   useEffect(() => {
     if (!zapisane && krok !== "witaj" && krok !== "mozg" && d.imie) Pamiec.daj(POZNANIE_SZKIC, { ...d, krok });
@@ -1074,7 +1078,6 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   };
   const wyslij = (e) => {
     e.preventDefault();
-    if (zaSzybko()) return;
     if (krok === "witaj") idz("imie");
     else if (krok === "imie") { if (czyste) { zmien({ imie: czyste }); idz("zajecie"); } }
     else if (krok === "historia") zapisz();
@@ -1123,7 +1126,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${!final && krok !== "witaj" && dymekTeraz && html`<p class=${cx("j-poz-mowa", znaki.length > 0 && "ma-kartki")} aria-live="polite">${dymekTeraz}</p>`}
       ${nr > 1 && krok !== "mozg" && html`<${ScianaKartki} znaki=${znaki} zdejmij=${(k) => zmien({ zdjete: [...zdjete, k] })}/>`}
     </${Budynek}>`}
-    <form class="j-poz-tresc" key=${etap} onSubmit=${wyslij} onClickCapture=${(e) => { if (zaSzybko()) { e.preventDefault(); e.stopPropagation(); } }}
+    <form class="j-poz-tresc" key=${etap} onSubmit=${wyslij} onClickCapture=${(e) => { if (zaSzybko(e)) { e.preventDefault(); e.stopPropagation(); } }}
       onKeyDownCapture=${(e) => { if (e.repeat && e.key === "Enter" && e.target.tagName !== "TEXTAREA") e.preventDefault(); }}>
       ${krok === "witaj" && html`${naglowek(T("poz.h_witaj"))}
         <p class="j-poz-o">${T("poz.witaj_o", { zespol: T("poz.intro_zespol", { n: ileAgentow }) })}</p>

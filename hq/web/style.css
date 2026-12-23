@@ -1375,6 +1375,11 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @keyframes j-poz-przypnij { from { opacity: 0; transform: translateY(-18px); } 60% { opacity: 1; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 .jarvo-app .j-poz-sciana .j-poz-stos { display: grid; grid-template-columns: auto; place-items: center; min-width: 48px; padding: 8px 12px; box-shadow: 0 0 0 3px #0E121A, 4px 4px 0 #FFFDF4, 4px 4px 0 3px #0E121A, 8px 8px 0 #FFFDF4, 8px 8px 0 3px #0E121A; }
 .j-poz-sciana .j-poz-stos .j-i { grid-area: auto; transform: rotate(180deg); }
+/* bardzo niska ściana: stosik i jedna kartka obok siebie, kartka skraca tekst */
+.j-poz-sciana.is-rzad { flex-wrap: nowrap; }
+.j-poz-sciana.is-rzad li:first-child { flex: none; }
+.j-poz-sciana.is-rzad li + li { min-width: 0; }
+.j-poz-sciana.is-rzad small { display: none; }
 /* dymek Jarva jak na jarvo.pl */
 .j-poz-mowa { position: absolute; z-index: 3; left: calc(var(--os) - var(--p) * 96); bottom: calc(var(--grunt) + var(--p) * 102); max-width: 300px; padding: 11px 15px 12px; background: #FFFDF4; color: #0E121A; font: 500 15px/1.45 var(--j-font-mono);
   box-shadow: 0 0 0 3px var(--m0); animation: j-poz-wejdz .2s steps(3) .15s both; }
