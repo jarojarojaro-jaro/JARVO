@@ -1088,11 +1088,13 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     zacznijSesje(!!(r && r.gotowosc && r.gotowosc.rutyny));
   };
 
-  // drugi język: najpierw jego słownik i nagranie tej kwestii, potem cały ekran i głos w jednej chwili
+  // drugi język: nagranie tej kwestii pobiera się od razu, a ekran na nie nie czeka; tylko pokaz (najwyżej pół sekundy),
+  // bo praca w pokoju trwa tyle co nagrane zdanie
   const zmienJezyk = async (j) => {
     Glos.odblokuj();
     const k = krok === "pokaz" ? `pokaz_${POZNANIE_POKAZ[d.pokaz]}` : kwestia;
-    if (k) await Glos.gotowy({ nagranie: k, tekst: SLOWNIK[j][`mowa.${k}`] }, j);
+    const nagranie = k && Glos.gotowy({ nagranie: k, tekst: SLOWNIK[j][`mowa.${k}`] }, j);
+    if (krok === "pokaz") await Promise.race([nagranie, new Promise((ok) => setTimeout(ok, 500))]);
     ustawJezyk(j).catch(() => Komunikaty.pokaz(T("blad.siec"), { rodzaj: "blad" }));
   };
   // wyjście dźwięku wstaje już przy naciśnięciu, a nie dopiero przy kliknięciu, więc pierwsza kwestia nie czeka

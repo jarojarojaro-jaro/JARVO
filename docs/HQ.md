@@ -1258,8 +1258,8 @@ innych kanałów etap 6.
   **Język** (`jezykNaStart` w `03-trasa.js`): kto nie wybierał jeszcze języka i nie był na spotkaniu, dostaje pierwszy
   język przeglądarki (`pl*` = polski, każdy inny = angielski), zapisany jak wybór w Ustawieniach, zanim pokaże się
   pierwszy ekran. Kto ma już profil albo wybrany język, temu nic się nie zmienia. **PL / EN** w górnym pasku przełącza
-  w każdym kroku: najpierw wczytuje się angielski słownik i nagranie bieżącej kwestii, potem ekran i głos zmieniają się
-  razem, a krok, odpowiedzi i fokus zostają. Gotowe odpowiedzi idą do zapisu w bieżącym języku, własne słowa bez zmian.
+  w każdym kroku od razu: ekran zmienia się na miejscu, Jarvo mówi bieżącą kwestię jeszcze raz, a krok, odpowiedzi i fokus
+  zostają. Gotowe odpowiedzi idą do zapisu w bieżącym języku, własne słowa bez zmian.
   Język spotkania trafia do pola „Język” w `USER.md` (`POST /app/poznanie` i `POST /app/pierwsza-sesja`, pole `jezyk`):
   po angielsku stoi tam „angielski: pisz do mnie i oddawaj wyniki po angielsku”, każdy agent ma to w stałym bloku
   promptu, a następne urządzenie właściciela od razu otwiera panel po angielsku (`wlasciciel.jezyk` w `GET /app`).
