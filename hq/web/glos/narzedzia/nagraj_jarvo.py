@@ -1,4 +1,4 @@
-"""nagraj_jarvo.py KATALOG DAWKA [klucz…]: głos Jarva (własny głos z ElevenLabs + robot.py poklad:DAWKA) do KATALOG/<pl|en>/<klucz>.mp3.
+"""nagraj_jarvo.py KATALOG DAWKA [klucz…]: głos Jarva (własny głos z ElevenLabs „Jarvo Android”, wybór JARO 23.12, dawka 0.6: niższy o 10% + robot.py poklad:DAWKA) do KATALOG/<pl|en>/<klucz>.mp3.
 Gra aktorska w [nawiasach]; bez nich tekst ma być słowo w słowo taki jak mowa.<klucz> w hq/web/src/37-poznajmy.js (pilnuje test).
 Potrzeba ELEVENLABS_API_KEY w środowisku, ffmpeg oraz numpy, scipy, soundfile, pyworld."""
 import sys,subprocess
@@ -25,6 +25,6 @@ if __name__=="__main__":
         if tylko and k not in tylko: continue
         for j,t in(("pl",pl),("en",en)):
             s=ROB/f"{k}-{j}.mp3"; mow(t,s,j,stab=.45); c=kat/j/f"{k}.mp3"; c.parent.mkdir(parents=True,exist_ok=True)
-            r=s.with_suffix(".r.mp3"); subprocess.run(["ffmpeg","-v","error","-y","-i",s,"-af","silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.24:stop_threshold=-38dB:stop_silence=0.17","-b:a","160k",r],check=True); r.replace(s)
+            r=s.with_suffix(".r.mp3"); subprocess.run(["ffmpeg","-v","error","-y","-i",s,"-af","rubberband=pitch=0.9:formant=shifted,silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.24:stop_threshold=-38dB:stop_silence=0.17","-b:a","160k",r],check=True); r.replace(s)
             subprocess.run([sys.executable,"-W","ignore",str(B/"robot.py"),str(s),str(c),f"poklad:{u}"],check=True)
             t2=c.with_suffix(".t.mp3"); subprocess.run(["ffmpeg","-v","error","-y","-i",c,"-af","silenceremove=start_periods=1:start_threshold=-46dB,apad=pad_dur=0.1","-ac","1","-ar","24000","-b:a","56k",t2],check=True); t2.replace(c); print(k,j,c.stat().st_size,flush=True)
