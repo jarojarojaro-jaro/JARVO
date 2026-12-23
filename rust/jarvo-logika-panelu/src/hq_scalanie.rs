@@ -42,6 +42,8 @@ pub const OKNO_SHA: f64 = 2.0;
 pub const PRZED_REDAKCJA: usize = 262_144;
 /// Znacznik ukrytej treści pliku z poświadczeniami.
 pub const UKRYTE_POSWIADCZENIA: &str = "[ukryte: plik z poświadczeniami]";
+/// Ile bajtów osi sesji omp trzyma proces (każda najwyżej 200 wpisów).
+pub const PAMIEC_OSI_OMP: usize = 8 << 20;
 /// Ile bajtów pozycji członków trzyma proces.
 pub const PAMIEC_CZLONKOW: usize = 24 << 20;
 /// Wzór początku błędu narzędzia.
@@ -600,7 +602,7 @@ impl<K: Clone> SesjaCache<K> {
 #[derive(Debug)]
 pub struct WpisyId<'a> {
     pub lista: &'a [Wiersz],
-    pub mapa: HashMap<String, usize>,
+    pub mapa: HashMap<Cow<'a, str>, usize>,
 }
 
 impl<'a> WpisyId<'a> {
@@ -608,7 +610,11 @@ impl<'a> WpisyId<'a> {
         let mut mapa = HashMap::new();
         for (i, w) in lista.iter().enumerate() {
             let id = pole(w, "id").ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "id"))?;
-            mapa.insert(tekst_pythona(id), i);
+            let id = match id {
+                Value::String(s) => Cow::Borrowed(s.as_str()),
+                inne => Cow::Owned(tekst_pythona(inne)),
+            };
+            mapa.insert(id, i);
         }
         Ok(WpisyId { lista, mapa })
     }
@@ -709,7 +715,22 @@ pub struct Pamieci<K: Clone + Eq + Hash> {
     pub podglady: Mutex<Lru<(K, Skrot), String>>,
     pub intencje: Mutex<Lru<(K, Skrot), String>>,
     pub czlonkowie: Mutex<PamiecBajtow<SlotCzlonka, WpisCache<K>>>,
+    omp: Mutex<PamiecBajtow<String, OsOmp<K>>>,
 }
+
+/// Pozycje osi sesji omp i dane, z których powstały.
+#[derive(Debug)]
+struct OsOmp<K> {
+    utajnij: Option<K>,
+    agent: Option<Value>,
+    os: Arc<Value>,
+    tury: Vec<TuraTla>,
+    dopisane: Vec<(String, String)>,
+    pozycje: Arc<Vec<Zwarta>>,
+}
+
+/// Początek, koniec i id przebiegu tury spoza panelu.
+type TuraTla = (f64, Option<f64>, String);
 
 /// SHA-256 tekstu jako klucz pamięci: sam tekst zajmowałby więcej niż wynik.
 type Skrot = [u8; 32];
@@ -724,6 +745,7 @@ impl<K: Clone + Eq + Hash> Pamieci<K> {
             podglady: Mutex::new(Lru::nowa()),
             intencje: Mutex::new(Lru::nowa()),
             czlonkowie: Mutex::new(PamiecBajtow::nowa(PAMIEC_CZLONKOW)),
+            omp: Mutex::new(PamiecBajtow::nowa(PAMIEC_OSI_OMP)),
         }
     }
 }
@@ -850,9 +872,9 @@ pub trait Kontekst: Sized {
         Err(BladCzytnika::Wartosc)
     }
 
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, Self::Blad> {
+    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, Self::Blad> {
         let _ = r;
-        Ok(brak_czytnika_omp())
+        Ok(Arc::new(brak_czytnika_omp()))
     }
 
     fn linie_niezmienne(&self) -> bool {
@@ -2650,13 +2672,45 @@ pub fn wydanie<C: Kontekst>(
     }
 }
 
+/// Pozycje sesji omp z pamięci procesu, gdy sesja, tury i dopiski są te same.
+fn os_omp<C: Kontekst>(
+    c: &mut C,
+    pamieci: &Pamieci<C::Klucz>,
+    wid: &str,
+    r: &Value,
+    os: &Arc<Value>,
+    tury: Vec<TuraTla>,
+    dopisane: Vec<(String, String)>,
+) -> Result<Arc<Vec<Zwarta>>, C::Blad> {
+    let (utajnij, agent) = (c.utajnij_klucz(), pole(r, "klucz").cloned());
+    if let Some(j) = zablokuj(&pamieci.omp, c)?.pobierz(&wid.to_owned())
+        && Arc::ptr_eq(&j.os, os)
+        && (&j.utajnij, &j.agent) == (&utajnij, &agent)
+        && (&j.tury, &j.dopisane) == (&tury, &dopisane)
+    {
+        return Ok(j.pozycje.clone());
+    }
+    let pozycje = Arc::new(zwarte(&pozycje_omp(c, pamieci, r, os, &tury, &dopisane)?, Blok::surowy));
+    let bajty = rozmiar(os) + bajty_zwartych(&pozycje);
+    let nowa = OsOmp {
+        utajnij,
+        agent,
+        os: os.clone(),
+        tury,
+        dopisane,
+        pozycje: pozycje.clone(),
+    };
+    zablokuj(&pamieci.omp, c)?.zapisz(wid.to_owned(), nowa, bajty);
+    Ok(pozycje)
+}
+
 /// `pozycje_omp(r, os_, utajnij, tury, dopisane)`: oś sesji omp jako pozycje osi.
 pub fn pozycje_omp<C: Kontekst>(
     c: &mut C,
     pamieci: &Pamieci<C::Klucz>,
     r: &Value,
     os_: &Value,
-    tury: &[(f64, Option<f64>, String)],
+    tury: &[TuraTla],
     dopisane: &[(String, String)],
 ) -> Result<Vec<Pozycja>, C::Blad> {
     let mut out = Vec::new();
@@ -2666,7 +2720,7 @@ pub fn pozycje_omp<C: Kontekst>(
     let agent = tekst_pythona(&agent_val);
     let mut tura: Vec<String> = Vec::new();
     let mut tura_ts: f64 = 0.0;
-    let mut tla: Vec<(f64, Option<f64>, String)> = tury.to_vec();
+    let mut tla: Vec<TuraTla> = tury.to_vec();
     tla.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
     let starty: Vec<f64> = tla.iter().map(|t| t.0).collect();
     let wpisy_os = tablica(pole(os_, "wpisy"));
@@ -2926,17 +2980,22 @@ pub fn gotowa_strona<C: Kontekst>(
     let mut partie = Rozpakowane::default();
     for (_, p) in strona {
         let p = p.rozpakuj(&mut partie);
-        let mut poz = Map::new();
-        for (k, v) in p.pola() {
+        let pliki_krotka = p.pliki_krotka();
+        let pola = Arc::unwrap_or_clone(p.pola);
+        let mut poz = Map::with_capacity(pola.len());
+        let mut kroki_we = Vec::new();
+        for (k, v) in pola {
             if k == "kroki" {
-                poz.insert(k.clone(), Value::Null);
+                poz.insert(k, Value::Null);
+                if let Value::Array(a) = v {
+                    kroki_we = a;
+                }
             } else if !k.starts_with('_') {
-                poz.insert(k.clone(), v.clone());
+                poz.insert(k, v);
             }
         }
-        let kroki_we = tablica(p.pole("kroki"));
         let mut kroki_out = Vec::with_capacity(kroki_we.len());
-        for k in kroki_we.iter().cloned() {
+        for k in kroki_we {
             let mut kd = match k {
                 Value::Object(m) => m,
                 _ => Map::new(),
@@ -2963,10 +3022,10 @@ pub fn gotowa_strona<C: Kontekst>(
         }
         poz.insert("kroki".to_owned(), Value::Array(kroki_out));
         let pliki_old = poz
-            .get("pliki")
-            .cloned()
+            .get_mut("pliki")
+            .map(Value::take)
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, "pliki"))?;
-        let pliki_new = rozwiaz_pliki(c, &pliki_old, p.pliki_krotka(), plik)?;
+        let pliki_new = rozwiaz_pliki(c, &pliki_old, pliki_krotka, plik)?;
         poz.insert("pliki".to_owned(), Value::Array(pliki_new));
         out.push(Value::Object(poz));
     }
@@ -3047,7 +3106,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                 ("blad", Value::String(tekst_pythona(blad_val))),
             ]));
         } else {
-            let mut tury: Vec<(f64, Option<f64>, String)> = Vec::new();
+            let mut tury: Vec<TuraTla> = Vec::new();
             for p in przebiegi.iter() {
                 let lancuch = pole(p, "lancuch_id").map(tekst_lub_pusty_val).unwrap_or_default();
                 let zrodlo = pole(p, "zrodlo") == Some(&Value::String("system".to_owned()));
@@ -3137,18 +3196,20 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
                     }
                 }
             }
-            let pozycje_omp_wynik =
-                pozycje_omp(c, pamieci, r.as_ref().unwrap_or(&Value::Null), &os_, &tury, &dopisane)?;
+            let pozycje = os_omp(
+                c,
+                pamieci,
+                wid,
+                r.as_ref().unwrap_or(&Value::Null),
+                &os_,
+                tury,
+                dopisane,
+            )?;
             let ost = match pole(&os_, "wpisy") {
                 Some(Value::Array(v)) if !v.is_empty() => v.last().cloned().unwrap_or_else(pusty),
                 _ => pusty(),
             };
-            let koniec = pozycje_omp_wynik
-                .iter()
-                .filter_map(|p| p.pole("_i").and_then(Value::as_i64))
-                .map(|i| i + 1)
-                .max()
-                .unwrap_or(0);
+            let koniec = pozycje.iter().filter_map(|p| p.nr).map(|i| i + 1).max().unwrap_or(0);
             let od_ponownie = if pole(&ost, "typ") == Some(&Value::String("kroki".to_owned()))
                 && matches!(pole(&ost, "n"), Some(Value::Number(n)) if n.is_i64() || n.is_u64())
             {
@@ -3156,7 +3217,7 @@ pub fn zrodla<C: Kontekst>(c: &mut C, pamieci: &Pamieci<C::Klucz>, wid: &str) ->
             } else {
                 None
             };
-            out_zrodla.push(("omp".to_owned(), Arc::new(zwarte(&pozycje_omp_wynik, Blok::surowy))));
+            out_zrodla.push(("omp".to_owned(), pozycje));
             out_info.push((
                 "omp".to_owned(),
                 wartosc_z_par(vec![

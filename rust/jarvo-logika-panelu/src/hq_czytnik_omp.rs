@@ -2137,7 +2137,7 @@ struct OdpOsCache {
     ostatnie: i64,
     obce_prawda: bool,
     obce: Vec<Value>,
-    odpowiedz: Value,
+    odpowiedz: Arc<Value>,
 }
 
 /// Stan jednego pliku sesji w pamięci czytnika.
@@ -2569,9 +2569,9 @@ impl Czytnik {
         p.lisc.filter(|nr| p.wpis(*nr).is_some()).map_or(-1, i64::from)
     }
     /// `os_sesji(plik, ostatnie=200, obce=())`: aktywna gałąź sesji jako wpisy osi.
-    pub fn os_sesji(&mut self, plik: Option<&Path>, ostatnie: i64, obce: &[Value], obce_prawda: bool) -> Value {
-        fn pusty(blad: Option<&str>) -> Value {
-            serde_json::json!({"wpisy": [], "pelny": false, "sesja": null, "blad": blad})
+    pub fn os_sesji(&mut self, plik: Option<&Path>, ostatnie: i64, obce: &[Value], obce_prawda: bool) -> Arc<Value> {
+        fn pusty(blad: Option<&str>) -> Arc<Value> {
+            Arc::new(serde_json::json!({"wpisy": [], "pelny": false, "sesja": null, "blad": blad}))
         }
         let Some(plik) = plik else {
             return pusty(Some("brak pliku sesji"));
@@ -2730,7 +2730,7 @@ impl Czytnik {
                 .unwrap_or(usize::MAX)
                 .min(wpisy.len()),
         };
-        let wpisy_koncowe = wpisy[start..].to_vec();
+        let wpisy_koncowe = wpisy.split_off(start);
         let n_obj = p.naglowek.as_ref();
         let pelny = n_obj.and_then(|m| m.get("parentSession")).is_some_and(prawdziwa);
         let sesja = n_obj.and_then(|m| m.get("id")).cloned().unwrap_or(Value::Null);
@@ -2739,7 +2739,7 @@ impl Czytnik {
         wynik.insert("pelny".into(), Value::Bool(pelny));
         wynik.insert("sesja".into(), sesja);
         wynik.insert("blad".into(), Value::Null);
-        let odpowiedz = Value::Object(wynik);
+        let odpowiedz = Arc::new(Value::Object(wynik));
         if p.os_cache.len() >= OS_CACHE_MAKS {
             p.os_cache.pop_front();
         }

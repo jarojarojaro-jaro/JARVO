@@ -36,6 +36,7 @@ mod mozg_zrodla;
 mod obserwator;
 mod os_floty;
 mod os_rozmowy;
+mod pamiec;
 mod platnosci;
 mod pliki;
 mod podglad_zywo;
@@ -97,17 +98,6 @@ use tokio::io::AsyncReadExt;
 use tokio::net::TcpListener;
 
 static ODMOWY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-#[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
-
-/// Pamięć roboczą po dużym odczycie oddaje systemowi od razu; alokator robi to sam dopiero przy kolejnej pracy.
-pub(crate) fn oddaj_pamiec() {
-    unsafe extern "C" {
-        fn mi_collect(force: bool);
-    }
-    // SAFETY: funkcja mimalloca bez wskaźników, porządkuje stertę bieżącego wątku.
-    unsafe { mi_collect(true) }
-}
 const PREFIX_WTYCZKI: &str = "/api/plugins/jarvo-hq";
 const PREFIX_WIEDZA: &str = "/api/plugins/jarvo-wiedza";
 const PORT_DOMYSLNY: u16 = 9119;
@@ -118,8 +108,13 @@ const METODY_ZAPISU: [&str; 4] = ["POST", "PUT", "PATCH", "DELETE"];
 const CSRF_ODCZYT_PL: &str = "Odmowa odczytu: żądanie nie przyszło z panelu Jarvo.";
 const CSRF_ODCZYT_EN: &str = "Read refused: the request did not come from the Jarvo dashboard.";
 
+fn main() {
+    pamiec::uruchom();
+    serwuj();
+}
+
 #[tokio::main]
-async fn main() {
+async fn serwuj() {
     if let Err(blad) = uruchom().await {
         eprintln!("jarvo-panel: {blad}");
         std::process::exit(1);

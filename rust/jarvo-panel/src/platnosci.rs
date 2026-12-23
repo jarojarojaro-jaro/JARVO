@@ -1969,13 +1969,13 @@ fn plik_omp(home: &Path, r: &Value) -> Result<PlikOmp, RdzBlad> {
     }
 }
 
-fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, RdzBlad> {
+fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Arc<Value>, RdzBlad> {
     let Some(r) = r.filter(|v| prawdziwa(v)) else {
-        return Ok(z_bladem("brak czytnika"));
+        return Ok(Arc::new(z_bladem("brak czytnika")));
     };
     let dane = plik_omp(home, r)?;
     let Some(plik) = dane.plik else {
-        return Ok(z_bladem(&dane.blad));
+        return Ok(Arc::new(z_bladem(&dane.blad)));
     };
     let obce = match dane.wpis.as_ref() {
         Some(w) => hq_omp_sesje::obce_tury(w)?,
@@ -2143,7 +2143,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         })
     }
 
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, RdzBlad> {
+    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, RdzBlad> {
         omp_os_z(self.home, r)
     }
 
