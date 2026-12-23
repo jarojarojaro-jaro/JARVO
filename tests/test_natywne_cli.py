@@ -540,7 +540,7 @@ def test_bootstrap_sh_zywy_ekran_a_szczegoly_w_logu(tmp_path, serwer):
     # błąd: po ludzku, z jednym poleceniem (z ustawieniami tego przebiegu) i logiem
     shutil.rmtree(tmp_path / "root")
     kod, ekran = _w_terminalu(skrypt("0" * 64), tmp_path, JARVO_LEKKA="1", JARVO_TOKEN="tajny-klucz")
-    assert kod == 1 and "Coś się nie udało" in ekran and "Suma sha256" in ekran
+    assert kod == 1 and "Nie udał się etap „Pobieram Jarva”." in ekran and "Suma sha256" in ekran
     assert f"JARVO_ROOT={tmp_path / 'root'} JARVO_LEKKA=1 bash" in ekran and "instalacja.log" in ekran
     assert "tajny-klucz" not in ekran
     # bez kolorów, w CI i na prostym terminalu: sam tekst linia po linii

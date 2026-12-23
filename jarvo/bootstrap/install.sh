@@ -90,11 +90,13 @@ ROBOT_ASCII='   .---------.o
 dziennik() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"; }
 
 t() {   # <po polsku> <po angielsku>: ustawia T
+  local q='"'
   if [ "$JEZYK" = en ]; then T="$2"; return 0; fi
   T="$1"
   if [ "$ZNAKI" = ascii ]; then
     T="${T//ą/a}"; T="${T//ć/c}"; T="${T//ę/e}"; T="${T//ł/l}"; T="${T//ń/n}"; T="${T//ó/o}"; T="${T//ś/s}"
     T="${T//ż/z}"; T="${T//ź/z}"; T="${T//Ż/Z}"; T="${T//Ś/S}"; T="${T//Ł/L}"
+    T="${T//„/$q}"; T="${T//”/$q}"
   fi
 }
 
@@ -104,7 +106,7 @@ barwa() {   # <litera z rysunku> <38 tekst | 48 tło>: ustawia B
     k) rgb='35;43;59' p=235 ;;
     w) rgb='242;241;232' p=255 ;;
     s) rgb='201;197;182' p=250 ;;
-    r) rgb='212;33;61' p=161 ;;
+    r) rgb='212;33;61' p=160 ;;
     d) rgb='152;22;44' p=88 ;;
     b) rgb='14;18;26' p=233 ;;
     g) rgb='184;255;61' p=155 ;;
@@ -124,10 +126,10 @@ piksele() {   # <górny wiersz> <dolny wiersz>: ustawia W (dwa wiersze pikseli w
     elif [ "$g" = . ]; then barwa "$d" 38; znak='▄' styl="$B"
     elif [ "$g" = "$d" ]; then barwa "$g" 38; znak='█' styl="$B"
     else barwa "$g" 38; styl="$B"; barwa "$d" 48; styl="$styl;$B"; znak='▀'; fi
-    if [ "$styl" != "$teraz" ]; then W="$W$ESC[0m${styl:+$ESC[${styl}m}"; teraz="$styl"; fi
+    if [ "$styl" != "$teraz" ]; then W="$W${ESC}[0m${styl:+${ESC}[${styl}m}"; teraz="$styl"; fi
     W="$W$znak"
   done
-  W="$W$ESC[0m"
+  W="$W${ESC}[0m"
 }
 
 obraz() {   # <rysunek>: ustawia tablicę O (wiersz na element)
@@ -255,14 +257,14 @@ linia() {   # żywa linia: pasek, procent, etap i czas do końca (jak Obraz::reg
     while [ "$i" -lt $((szer - 2)) ]; do if [ "$i" -lt "$pelne" ]; then pasek="$pasek#"; else pasek="$pasek-"; fi; i=$((i + 1)); done
     pasek="$pasek]"
   else
-    barwa r 38; pasek="$ESC[${B}m"; i=0
+    barwa r 38; pasek="${ESC}[${B}m"; i=0
     while [ "$i" -lt "$pelne" ]; do pasek="$pasek▄"; i=$((i + 1)); done
     if [ "$TYKNIEC" -lt 5 ]; then barwa g 38; else B='38;5;107'; fi
-    pasek="$pasek$ESC[${B}m▄$ESC[38;5;240m"; i=$((i + 1))
+    pasek="$pasek${ESC}[${B}m▄${ESC}[38;5;240m"; i=$((i + 1))
     while [ "$i" -lt "$szer" ]; do pasek="$pasek▄"; i=$((i + 1)); done
-    pasek="$pasek$ESC[0m"
+    pasek="$pasek${ESC}[0m"
   fi
-  i="$(printf '  %s  %3d%%  %-*s  %s' "$pasek" "$procent" "$miejsce" "$tekst" "$ESC[38;5;245m$czas$ESC[0m")"
+  i="$(printf '  %s  %3d%%  %-*s  %s' "$pasek" "$procent" "$miejsce" "$tekst" "${ESC}[38;5;245m$czas${ESC}[0m")"
   if [ "$i" != "$LINIA" ]; then LINIA="$i"; printf '%s[1A\r%s%s[K\n' "$ESC" "$i" "$ESC"; fi
 }
 
@@ -294,9 +296,9 @@ ekran_blad() {   # <pełny komunikat> [siec]: co się stało, co zrobić (jedno 
   powod="$(tail -n 5 "$LOG" | grep -E '^(BŁĄD|curl:|tar:)' | tail -n 1 || true)"
   barwa r 38
   if [ "$2" = siec ]; then t "Nie udało się pobrać plików." "The download failed."
-  else t "Coś się nie udało: pobieram Jarva." "Something went wrong: downloading Jarvo."; fi
+  else t "Nie udał się etap „Pobieram Jarva”." "This step failed: Downloading Jarvo."; fi
   w='■'; if [ "$ZNAKI" = ascii ]; then w='!'; fi
-  printf '%s[1A\r%s[J\n  %s %s\n' "$ESC" "$ESC" "$ESC[${B}m$w$ESC[0m" "$ESC[1m$T$ESC[0m"
+  printf '%s[1A\r%s[J\n  %s %s\n' "$ESC" "$ESC" "${ESC}[${B}m$w${ESC}[0m" "${ESC}[1m$T${ESC}[0m"
   t "${powod:-$1}" "${powod:-$1}"
   printf '%s\n' "$T" | fold -s -w "$((KOLUMNY > 96 ? 90 : KOLUMNY - 6))" | while IFS= read -r w; do
     printf '    %s[38;5;245m%s%s[0m\n' "$ESC" "$w" "$ESC"
@@ -306,7 +308,7 @@ ekran_blad() {   # <pełny komunikat> [siec]: co się stało, co zrobić (jedno 
       "Check your connection and run it again (finished parts are kept):"
   else t "Uruchom jeszcze raz (gotowe części zostają):" "Run it again (finished parts are kept):"; fi
   polecenie_ponowne
-  printf '\n    %s\n      %s\n' "$T" "$ESC[1m$P$ESC[0m"
+  printf '\n    %s\n      %s\n' "$T" "${ESC}[1m$P${ESC}[0m"
   t "Szczegóły:" "Details:"
   printf '\n    %s[38;5;245m%s %s%s[0m\n\n' "$ESC" "$T" "$log" "$ESC"
 }

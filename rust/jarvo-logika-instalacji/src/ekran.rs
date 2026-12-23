@@ -218,13 +218,13 @@ enum Wzor {
     Dodatki,
 }
 
-/// Punkt przebiegu: po czym go poznać, ile zwykle trwa (s: lekka instalacja, pełna, aktualizacja) i co widać obok etapu.
+/// Punkt przebiegu: po czym go poznać, ile zwykle trwa (s: lekka instalacja, pełna, aktualizacja albo naprawa) i co widać obok etapu.
 #[derive(Debug)]
 struct Punkt {
     wzor: Wzor,
     etap: Etap,
     czas: [f64; 3],
-    /// Tylko przy nowej wersji Hermesa: aktualizacja liczy go dopiero, gdy się pojawi.
+    /// Tylko przy nowej wersji Hermesa: aktualizacja i naprawa liczą go dopiero, gdy się pojawi.
     hermes: bool,
     opis: Dwa,
 }
@@ -261,7 +261,7 @@ static PUNKTY: [Punkt; 43] = {
     use Wzor::{Krok as K, Wiersz as W};
     [
         p(W("Jarvo update:"), Nowosci, [0.0, 0.0, 3.0], BEZ),
-        p(W("opcje instalacji:"), Nowosci, [0.0, 0.0, 6.0], BEZ),
+        p(W("opcje instalacji:"), Nowosci, [0.0, 0.0, 2.0], BEZ),
         p(W("[Kod wersji "), Pobieranie, [0.0, 0.0, 4.0], BEZ),
         p(W("[Moduł natywny "), Pobieranie, [0.0, 0.0, 5.0], BEZ),
         p(W("[Instalator wersji "), Pobieranie, [0.0, 0.0, 1.0], BEZ),
@@ -288,14 +288,9 @@ static PUNKTY: [Punkt; 43] = {
             W("Hermes: narzędzia i zależności"),
             Silnik,
             42.0,
-            ("dokładam biblioteki", "adding libraries"),
+            ("biblioteki", "libraries"),
         ),
-        h(
-            W("Hermes: dodatki"),
-            Silnik,
-            17.0,
-            ("łączę komunikatory", "wiring messengers"),
-        ),
+        h(W("Hermes: dodatki"), Silnik, 17.0, ("komunikatory", "messengers")),
         p(K("Front panelu"), Panel, r(1.0), BEZ),
         h(
             W("Hermes: zależności frontu"),
@@ -319,39 +314,49 @@ static PUNKTY: [Punkt; 43] = {
         p(K("Przełączenie wersji"), Panel, [0.0, 0.0, 3.0], BEZ),
         p(K("Programy floty"), Panel, r(0.0), BEZ),
         p(K("Flota"), Zespol, r(0.5), BEZ),
-        p(W("Build floty"), Zespol, r(3.0), ("Jarvo", "Jarvo")),
-        p(W("✓ jarvo:"), Zespol, r(4.0), ("Sherlock", "Sherlock")),
-        p(W("✓ jarvo-sherlock:"), Zespol, r(26.0), ("Web", "Web")),
-        p(W("✓ jarvo-web:"), Zespol, r(5.0), ("Studio", "Studio")),
-        p(W("✓ jarvo-studio:"), Zespol, r(33.0), ("Wideograf", "Video")),
-        p(W("✓ jarvo-wideo:"), Zespol, r(1.0), ("Ads", "Ads")),
-        p(W("✓ jarvo-ads:"), Zespol, r(0.5), ("Łowca", "Lead Hunter")),
-        p(W("✓ jarvo-lowca:"), Zespol, r(6.0), ("Mobile", "Mobile")),
+        p(W("Build floty"), Zespol, [3.0, 3.0, 1.0], ("Jarvo", "Jarvo")),
+        p(W("✓ jarvo:"), Zespol, [4.0, 4.0, 0.2], ("Sherlock", "Sherlock")),
+        p(W("✓ jarvo-sherlock:"), Zespol, [26.0, 26.0, 0.5], ("Web", "Web")),
+        p(W("✓ jarvo-web:"), Zespol, [5.0, 5.0, 0.2], ("Studio", "Studio")),
+        p(W("✓ jarvo-studio:"), Zespol, [33.0, 33.0, 0.5], ("Wideograf", "Video")),
+        p(W("✓ jarvo-wideo:"), Zespol, [1.0, 1.0, 0.1], ("Ads", "Ads")),
+        p(W("✓ jarvo-ads:"), Zespol, [0.5, 0.5, 0.1], ("Łowca", "Lead Hunter")),
+        p(W("✓ jarvo-lowca:"), Zespol, [6.0, 6.0, 0.2], ("Mobile", "Mobile")),
         p(
             W("Instalacja floty"),
             Zespol,
-            r(8.0),
+            [8.0, 8.0, 4.0],
             ("rozdaję biurka", "assigning desks"),
         ),
         p(
             W("▶ Skarbiec wiedzy"),
             Zespol,
-            r(2.0),
+            [2.0, 2.0, 1.0],
             ("układam pamięć", "arranging memory"),
         ),
-        p(W("▶ Wtyczka "), Zespol, r(4.0), ("ostatnie poprawki", "final touches")),
+        p(
+            W("▶ Wtyczka "),
+            Zespol,
+            [4.0, 4.0, 1.0],
+            ("ostatnie poprawki", "final touches"),
+        ),
         p(K("Środowisko procesów"), Start, r(0.0), BEZ),
         p(K("Polecenie jarvo"), Start, r(0.0), BEZ),
         p(K("Autostart"), Start, r(1.0), BEZ),
         p(K("Serwis"), Start, r(1.0), BEZ),
-        p(K("Panel"), Start, r(31.0), ("czekam na panel", "waiting for the panel")),
+        p(
+            K("Panel"),
+            Start,
+            [31.0, 31.0, 20.0],
+            ("czekam na panel", "waiting for the panel"),
+        ),
         p(
             W("panel Jarva odpowiada"),
             Start,
             r(4.0),
             ("sprzątam po sobie", "tidying up"),
         ),
-        p(W("[Diagnoza nowej wersji]"), Diagnoza, [0.0, 0.0, 15.0], BEZ),
+        p(W("[Diagnoza nowej wersji]"), Diagnoza, [0.0, 0.0, 4.0], BEZ),
         p(
             W("[Sprzątanie starych wersji]"),
             Diagnoza,
@@ -466,7 +471,7 @@ impl Obraz {
             punkt: None,
             od: t,
             opis: String::new(),
-            hermes: tryb != Tryb::Aktualizacja,
+            hermes: tryb == Tryb::Instalacja,
             etap: if tryb == Tryb::Aktualizacja {
                 Etap::Nowosci
             } else {
@@ -494,7 +499,7 @@ impl Obraz {
     /// Kolumna czasów tego przebiegu.
     fn plan(&self) -> usize {
         match (self.tryb, self.lekka) {
-            (Tryb::Aktualizacja, _) => 2,
+            (Tryb::Aktualizacja | Tryb::Naprawa, _) => 2,
             (_, true) => 0,
             (_, false) => 1,
         }
@@ -612,8 +617,8 @@ impl Obraz {
             bylo += tu;
             zwykle += ten;
         }
-        // 30 s zwykłego tempa na start: pojedynczy szybki albo wolny punkt nie przestawia zegara
-        let tempo = ((bylo + 30.0) / (zwykle + 30.0)).clamp(0.2, 20.0);
+        // 90 s zwykłego tempa na start: pojedynczy szybki albo wolny punkt nie przestawia zegara
+        let tempo = ((bylo + 90.0) / (zwykle + 90.0)).clamp(0.2, 20.0);
         let ten = ten * tempo;
         let reszta = if tu <= 0.85 * ten {
             ten - tu
@@ -796,13 +801,15 @@ impl Obraz {
             wynik.push(format!("  {} {}", w.szary(gdzie), w.gruby(polecenie)));
         }
         if self.brak_chrome {
-            wynik.push(format!(
-                "  {}",
-                w.szary(self.t((
-                    "Zainstaluj Google Chrome, a będę też korzystać ze stron: google.com/chrome",
-                    "Install Google Chrome and I can use websites too: google.com/chrome"
-                )))
+            let rada = self.t((
+                "Dodaj Google Chrome, a wejdę też na strony: google.com/chrome",
+                "Add Google Chrome and I can use websites: google.com/chrome",
             ));
+            wynik.extend(
+                zawin(rada, kolumny.saturating_sub(3))
+                    .iter()
+                    .map(|x| format!("  {}", w.szary(x))),
+            );
         }
         if self.uwagi > 0 {
             wynik.push(format!(
@@ -819,7 +826,6 @@ impl Obraz {
         let w = self.wyglad;
         let nowa = self.ostatni.strip_prefix("Gotowe: Jarvo ").map(str::to_owned);
         let mut wynik = Vec::new();
-        let mut tekst;
         if let Some(nowa) = nowa {
             self.zamknij_etap(t);
             wynik = self.gotowe_etapy(wiersze);
@@ -827,7 +833,7 @@ impl Obraz {
                 .trim_end_matches(").")
                 .split_once(" (było ")
                 .unwrap_or((nowa.as_str(), ""));
-            tekst = vec![
+            let mut tekst = vec![
                 w.gruby(self.t(("Mam nową wersję.", "I'm on the new version."))),
                 w.szary(&format!(
                     "{wersja}, {} {byla}. {} {}.",
@@ -847,18 +853,21 @@ impl Obraz {
                         .map(|n| w.szary(&przytnij(&format!("- {n}"), szer))),
                 );
             }
+            wynik.extend(w.obok_robota(true, kolumny, false, &tekst));
         } else {
-            tekst = vec![
+            wynik.push(format!(
+                "  {} {} {}",
+                w.barwa('g', if w.znaki { "■" } else { "+" }),
                 w.gruby(self.t(("Masz najnowszą wersję.", "You have the latest version."))),
-                w.szary(self.t(("Nic nie trzeba robić.", "Nothing to do."))),
-            ];
+                w.szary(self.t(("Nic nie trzeba robić.", "Nothing to do.")))
+            ));
+            wynik.push(String::new());
         }
-        wynik.extend(w.obok_robota(true, kolumny, false, &tekst));
         wynik
     }
 
     /// Ekran błędu: co się stało, co zrobić (jedno polecenie) i gdzie jest log.
-    pub fn niepowodzenie(&mut self, t: f64, polecenie: &str, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
+    pub fn niepowodzenie(&mut self, polecenie: &str, log: &str, kolumny: usize, wiersze: usize) -> Vec<String> {
         let w = self.wyglad;
         let pl = w.jezyk == Jezyk::Pl;
         let szer = kolumny.saturating_sub(6).min(90);
@@ -893,7 +902,8 @@ impl Obraz {
         wynik.push(format!("    {}", w.tekst(&b.rada)));
         // polecenia nie zawijamy: ma się dać skopiować w całości
         wynik.push(format!("      {}", w.gruby(&b.polecenie)));
-        if self.stoi {
+        // po nieudanej aktualizacji poprzednia wersja wstaje sama
+        if self.stoi && self.tryb != Tryb::Aktualizacja {
             wynik.push(format!(
                 "    {} {}",
                 w.tekst(self.t(("Jarvo teraz stoi. Włączysz go:", "Jarvo is stopped. Start it with:"))),
@@ -988,13 +998,21 @@ impl Opis {
                     ponow.to_owned(),
                 ),
             };
+            let stan = o.t(if o.tryb == Tryb::Instalacja {
+                ("Niczego jeszcze nie zainstalowałem.", "Nothing is installed yet.")
+            } else {
+                (
+                    "Działająca wersja zostaje bez zmian.",
+                    "The running version stays as it is.",
+                )
+            });
             return Opis {
                 naglowek: o.t(("Za mało miejsca na dysku.", "Not enough disk space.")).to_owned(),
                 akapity: vec![if pl {
-                    format!("Wolne jest {wolne} GB, a potrzeba około {potrzeba} GB. Nic nie zostało zmienione.")
+                    format!("Wolne jest {wolne} GB, a potrzeba około {potrzeba} GB. {stan}")
                 } else {
                     format!(
-                        "{} GB is free and about {} GB is needed. Nothing was changed.",
+                        "{} GB is free and about {} GB is needed. {stan}",
                         wolne.replace(',', "."),
                         potrzeba.replace(',', ".")
                     )
@@ -1041,9 +1059,9 @@ impl Opis {
         let etap = o.t(o.etap.napisy(o.tryb).0);
         Opis {
             naglowek: if pl {
-                format!("Coś się nie udało: {}.", mala_litera(etap))
+                format!("Nie udał się etap „{etap}”.")
             } else {
-                format!("Something went wrong: {}.", mala_litera(etap))
+                format!("This step failed: {etap}.")
             },
             akapity: Vec::new(),
             szczegoly,
@@ -1057,13 +1075,6 @@ impl Opis {
             wlasne: false,
         }
     }
-}
-
-fn mala_litera(s: &str) -> String {
-    let mut znaki = s.chars();
-    znaki
-        .next()
-        .map_or_else(String::new, |z| z.to_lowercase().chain(znaki).collect())
 }
 
 /// `4 min 52 s`, `52 s`; krócej niż sekunda: nic.
@@ -1136,7 +1147,7 @@ impl Wyglad {
             'k' => (0x23, 0x2B, 0x3B, 235),
             'w' => (0xF2, 0xF1, 0xE8, 255),
             's' => (0xC9, 0xC5, 0xB6, 250),
-            'r' => (0xD4, 0x21, 0x3D, 161),
+            'r' => (0xD4, 0x21, 0x3D, 160),
             'd' => (0x98, 0x16, 0x2C, 88),
             'b' => (0x0E, 0x12, 0x1A, 233),
             'g' => (0xB8, 0xFF, 0x3D, 155),
@@ -1624,7 +1635,7 @@ impl Ekran {
     }
 
     pub fn niepowodzenie(&self, polecenie: &str, log: &str) {
-        self.zakoncz(|o, t, k, w| o.niepowodzenie(t, polecenie, log, k, w));
+        self.zakoncz(|o, _, k, w| o.niepowodzenie(polecenie, log, k, w));
     }
 
     /// Koniec `jarvo update`: kod 0 = nowa albo aktualna wersja, 130 = przerwane przez człowieka.
@@ -1638,7 +1649,7 @@ impl Ekran {
                 ));
                 vec![String::new(), format!("  {}", o.wyglad.tekst(tekst)), String::new()]
             }
-            _ => o.niepowodzenie(t, "jarvo update", log, k, w),
+            _ => o.niepowodzenie("jarvo update", log, k, w),
         });
     }
 }
@@ -1988,7 +1999,7 @@ mod testy {
             &format!("{blad}Nie znalazłem innego dysku lokalnego z ok. 13,7 GB wolnego: podłącz inny dysk, np.:\n    curl -fsSL https://x/install.sh | JARVO_ROOT=/mnt/dysk/jarvo bash"),
             7.0,
         );
-        let linie = czysto(&o.niepowodzenie(8.0, "POLECENIE", "~/log", 80, 24)).join("\n");
+        let linie = czysto(&o.niepowodzenie("POLECENIE", "~/log", 80, 24)).join("\n");
         assert!(linie.contains("Za mało miejsca na dysku."), "{linie}");
         assert!(linie.contains("Wolne jest 11,0 GB, a potrzeba około 13,7 GB."));
         assert!(linie.contains("Zwolnij co najmniej 2,7 GB") && linie.contains("POLECENIE") && linie.contains("~/log"));
@@ -2007,7 +2018,7 @@ mod testy {
             7.0,
         );
         o.wiersz("    JARVO: koniec", 7.0);
-        let linie = czysto(&o.niepowodzenie(8.0, "POLECENIE", "~/log", 80, 24)).join("\n");
+        let linie = czysto(&o.niepowodzenie("POLECENIE", "~/log", 80, 24)).join("\n");
         assert!(
             linie.contains("JARVO_ROOT=/mnt/d/jarvo bash") && !linie.contains("POLECENIE"),
             "{linie}"
@@ -2023,7 +2034,7 @@ mod testy {
             ),
             (
                 "BŁĄD w kroku „Hermes”: uv sync zakończył się kodem 2",
-                "Coś się nie udało: składam silnik rozmów.",
+                "Nie udał się etap „Składam silnik rozmów”.",
             ),
         ] {
             let mut o = Obraz::nowy(PL, Tryb::Instalacja, true, 0.0);
@@ -2037,7 +2048,7 @@ mod testy {
                 "Instalację można uruchomić ponownie: gotowe kroki zostaną pominięte.",
                 2.0,
             );
-            let linie = czysto(&o.niepowodzenie(3.0, "POLECENIE", "LOG", 80, 24)).join("\n");
+            let linie = czysto(&o.niepowodzenie("POLECENIE", "LOG", 80, 24)).join("\n");
             assert!(linie.contains(naglowek), "{linie}");
             assert!(linie.contains(blad.split_once("”: ").unwrap().1));
             assert!(linie.contains("POLECENIE") && linie.contains("LOG") && linie.contains("jarvo up"));
@@ -2083,7 +2094,7 @@ mod testy {
                 .contains("Masz najnowszą wersję.")
         );
         o.wiersz("Na tablicy pracuje agent (1 kart): aktualizuję po ich końcu.", 2.0);
-        let linie = czysto(&o.niepowodzenie(2.0, "jarvo update", "LOG", 80, 24)).join("\n");
+        let linie = czysto(&o.niepowodzenie("jarvo update", "LOG", 80, 24)).join("\n");
         assert!(linie.contains("jarvo update --po-kartach"), "{linie}");
     }
 
