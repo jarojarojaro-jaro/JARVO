@@ -1236,8 +1236,11 @@ innych kanałów etap 6.
   8 s, więc nie mignie ani pasek, ani drugi język)
   przez kilka krótkich pytań **bez modelu**. To ciąg dalszy pikselowego budynku z jarvo.pl, już w środku; jedno pytanie
   na ekran, Enter prowadzi dalej, **Wróć** cofa:
-  1. **Powitanie** w ciemnym holu, świecą tylko oczy i antena Jarva. **Zapal światło** (też Enter) zapala lampy.
-  2. **Imię**: w trakcie pisania staje na szyldzie nad drzwiami. Jedyne wymagane pytanie. Po **Dalej** Jarvo otwiera te
+  1. **Powitanie** w ciemnym holu: świecą tylko oczy i antena Jarva, a on stoi z rękami w kieszeniach. Po **Zapal światło**
+     (też Enter) wyjmuje rękę, wciska dźwignię włącznika, lampy migają i zapalają się po kolei, a na końcu szyld (ok. 2 s,
+     `BUD_ZAPAL`). „Cześć” pada razem ze światłem, a pytanie o imię wchodzi, gdy ręka wróci do kieszeni. Drugi klik, Enter,
+     spacja albo Escape przeskakuje na koniec, a bez ruchu od razu jest jasno.
+  2. **Imię**: w trakcie pisania staje na szyldzie nad drzwiami (na telefonie szyld wisi na łańcuchach przed nimi). Jedyne wymagane pytanie. Po **Dalej** Jarvo otwiera te
      drzwi i wchodzi do swojego biura (ok. 2 s): pole następnego pytania działa od razu, a klawisz albo dotknięcie
      przeskakuje na koniec ruchu.
   3. **Czym się zajmujesz?**: pole, które rośnie z tekstem, albo jedna z pięciu gotowych odpowiedzi (wybór od razu
@@ -1284,8 +1287,8 @@ innych kanałów etap 6.
     (`37-budynek-pokaz.js`: ekran w pokoju to funkcja postępu 0..1, gotowy wynik rysuje się raz) i ulica z wieżą zespołu,
     wszystko w stylu 16-bit w jednym buforze pikseli na `<canvas>`. Jeden piksel rysunku to całkowita liczba pikseli ekranu
     i ten sam piksel ma Jarvo, meble i miasto: nic nie jest skalowane (test pilnuje). Jarvo to warstwy (głowa, oczy,
-    sylwetka w pozie) z atlasu `37-budynek-postac.js`, który `hq/web/postac/warstwy.py` składa z rysunków póz; chód
-    i pisanie markerem biorą się z tych samych pikseli. Meble, pokoje i domy to PNG w `hq/web/postac/rekwizyty/`,
+    sylwetka w pozie) z atlasu `37-budynek-postac.js`, który `hq/web/postac/warstwy.py` składa z rysunków póz; chód,
+    pisanie markerem i sięganie do włącznika biorą się z tych samych pikseli. Meble, pokoje i domy to PNG w `hq/web/postac/rekwizyty/`,
     które razem z krojem markera (Pixelify Sans, OFL) `hq/web/postac/rekwizyty.py` wkłada do `37-budynek-rekwizyty.js`,
     a drzwi, okna, światło, niebo i wszystko, co się rusza, rysuje kod w tej samej palecie (`BUD_K`). Tło piętra liczy się
     przy pierwszym wejściu. Nagłówki to ten sam pikselowy krój z polskimi znakami

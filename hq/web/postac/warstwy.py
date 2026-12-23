@@ -1,7 +1,8 @@
 """Jarvo 16-bit: pozy z tego katalogu (128 × 128, jednolite tło) → hq/web/src/37-budynek-postac.js.
 
 Atlas ma wspólną paletę i warstwy: głowa bez oczu, oczy i sylwetka w każdej pozie. Nowa poza: plik PNG z tą samą głową
-w tym samym miejscu i nazwa w POZY. Uruchomienie: python3 hq/web/postac/warstwy.py (Pillow).
+w tym samym miejscu i nazwa w POZY. ZLOZONE to klatki ruchu ręki (96 × 118, bez głowy) ułożone z pikseli gotowego atlasu:
+mają już jego paletę, więc wchodzą bez zmian i nie ruszają kolorów pozostałych. Uruchomienie: python3 hq/web/postac/warstwy.py (Pillow).
 """
 import base64
 import io
@@ -11,6 +12,7 @@ from pathlib import Path
 from PIL import Image
 K = Path(__file__).parent; N = 128
 POZY=["luz","wskazuje","trzyma","macha","macha2","radosc","biodro"]
+ZLOZONE=["kieszenie","wyjmuje","lokiec","unosi","wciska"]      # sięganie do włącznika: między „unosi” a „wciska” stoi „wskazuje”
 def d2(a,b): return sum((i-j)**2 for i,j in zip(a,b))
 def wytnij(im):
     q=im.load(); n=[q[x,y] for x,y in((1,1),(126,1),(1,126),(126,126),(8,64),(120,14))]; bg=tuple(sorted(c[k] for c in n)[3] for k in range(3))
@@ -113,7 +115,10 @@ if __name__=="__main__":
             c=r[x,y]
             if c[3] and c[1]>228 and c[2]<130 and c[0]<215: r[x,y]=(0xB8,0xFF,0x3D,255)
             elif not c[3]: r[x,y]=(0,0,0,0)
-    buf=io.BytesIO(); R.save(buf,"WEBP",lossless=True,quality=100,method=6)
+    pelny=Image.new("RGBA",(w*kol,h*((len(naz)+len(ZLOZONE)+kol-1)//kol))); pelny.paste(R,(0,0))
+    for k in ZLOZONE:
+        n=len(naz); naz.append(k); pelny.paste(Image.open(K/f"{k}.png").convert("RGBA"),((n%kol)*w,(n//kol)*h))
+    R=pelny; buf=io.BytesIO(); R.save(buf,"WEBP",lossless=True,quality=100,method=6)
     m={"w":w,"h":h,"kolumny":kol,"klatki":naz,"oko_l":[bb(L)[0]-x0,bb(L)[1]-y0,bb(L)[2]-x0,bb(L)[3]-y0],"oko_p":[bb(P)[0]-x0,bb(P)[1]-y0,bb(P)[2]-x0,bb(P)[3]-y0],"szyja":SZYJA-y0,"antena":11,"srodek":47,"dlon":[80,60]}
     (K.parent/"src/37-budynek-postac.js").write_text("// Jarvo 16-bit: atlas warstw postaci (WebP bez strat) i miejsca, których szuka 37-budynek.js. Składa go\n"
         "// hq/web/postac/warstwy.py; pola: rozmiar klatki, kolejność klatek, ramki oczu, linia szyi, dół anteny i środek stóp w pikselach klatki.\n"

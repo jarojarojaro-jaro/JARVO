@@ -940,7 +940,9 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     lista: znaki.map((z) => ({ klucz: z.klucz, rodzaj: z.rodzaj, stala: !!z.stala, pelny: z.wartosc, tekst: z.link && z.rodzaj === "strona" ? z.wartosc.split("/")[0] : z.wartosc, opis: T(`poz.notka.${z.profil ? "profil" : z.rodzaj}`), zdejmij: T("poz.zdejmij", { co: z.wartosc }),
       temat: z.rodzaj === "firma" ? "sklep" : z.stala ? Poznanie.temat(z.wartosc) : z.rodzaj === "miejsce" || z.rodzaj === "narzedzie" ? z.rodzaj : z.link ? "link" : "kropka" })),
     napisy: { sciana: T("poz.sciana"), wiecej: T("poz.wiecej_kartek", { n: znaki.length }), mniej: T("poz.mniej_kartek") }, zdejmij: (k) => zmien({ zdjete: [...zdjete, k] }) } : null;
-  const kwestia = kwestiaPoznania(krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
+  // powitanie: "" = ciemno, „zapala” = Jarvo sięga do włącznika, „jasno” = lampa świeci i pada pierwsza kwestia
+  const [swiatlo, setSwiatlo] = useState(""), przywitany = useRef(false), jasno = swiatlo === "jasno";
+  const kwestia = kwestiaPoznania(krok === "witaj" && jasno ? "imie" : krok, { maFirme: d.maFirme, model, zapisane: prosto, start: sesja.start });
 
   // stałe kwestie do lektora od razu (wsad w tle), żeby grały bez czekania; zapisana opowieść do poprawienia
   useEffect(() => {
@@ -994,7 +996,8 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   }, [d, krok]);
   // każdy krok: Jarvo mówi, fokus na polu odpowiedzi (na telefonie nie: klawiatura zasłoniłaby scenę)
   useEffect(() => {
-    if (kwestia && !final) Glos.powiedz(mowaPoznania(kwestia));
+    if (kwestia && !final && !przywitany.current) Glos.powiedz(mowaPoznania(kwestia));
+    przywitany.current = false;
     if (korzen.current) korzen.current.parentElement.scrollTop = 0;
     const t = setTimeout(() => {
       const a = document.activeElement;
@@ -1028,13 +1031,19 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   }, [krok, d.pokaz, klikPokaz, jezyk]);
   // wybrany pokój gra od razu, a opuszczany i pominięte stoją gotowe
   const wejdzDoPokoju = (nr) => { Glos.odblokuj(); setKlikPokaz((n) => n + 1); setD((x) => ({ ...x, pokaz: nr, pokazane: Math.max(x.pokazane, x.pokaz + 1, nr) })); };
+  // światło zapala Jarvo w scenie; bez obrazu albo bez ruchu od razu jest jasno i stoi pytanie o imię
+  const zapal = () => { Glos.odblokuj(); if (!Budynek || bezRuchu) idz("imie"); else setSwiatlo((s) => s || "zapala"); };
+  const naSwiatlo = (co) => {
+    if (co === "koniec") { idz("imie"); return; }
+    setSwiatlo("jasno"); przywitany.current = true; Glos.powiedz(mowaPoznania("imie"));
+  };
   // powitanie: Enter zapala światło, także gdy nic nie ma fokusu
   useEffect(() => {
     if (krok !== "witaj") return undefined;
-    const klawisz = (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); idz("imie"); } };
+    const klawisz = (e) => { if (e.key === "Enter" && document.activeElement === document.body) { e.preventDefault(); zapal(); } };
     window.addEventListener("keydown", klawisz);
     return () => window.removeEventListener("keydown", klawisz);
-  }, [krok]);
+  }, [krok, obraz]);
   // dymek przy opowieści: co właśnie przypięte, a po dłuższym tekście jedno spokojne zdanie
   useEffect(() => {
     const klucze = znaki.map((z) => z.klucz), przed = znane.current;
@@ -1156,7 +1165,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   };
   const wyslij = (e) => {
     e.preventDefault();
-    if (krok === "witaj") idz("imie");
+    if (krok === "witaj") zapal();
     else if (krok === "imie") { if (czyste) { zmien({ imie: czyste }); idz("zajecie"); } }
     else if (krok === "historia") zapisz();
     else if (krok === "firma" && !d.maFirme) return;
@@ -1198,7 +1207,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = cel && !cele.some(([, t]) => t === cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
-  return html`<div class=${cx("j-poz", final && "is-final", niski && `is-${niski}`, przewiniete && "is-przewiniete")} data-krok=${krok} ref=${korzen} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
+  return html`<div class=${cx("j-poz", final && "is-final", niski && `is-${niski}`, przewiniete && "is-przewiniete")} data-krok=${krok} data-zapala=${krok === "witaj" && swiatlo ? swiatlo : undefined} ref=${korzen} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
     <header class="j-poz-gora">
       <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
       <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
@@ -1209,8 +1218,9 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     </header>
     ${Budynek && html`<${Budynek} krok=${krok} imie=${czyste} lampki=${Math.min(1, odpowiedzi.length * 0.12 + linkiFirmy.length * 0.05 + historia.trim().length / 900)} prad=${postep} final=${final}
         tablica=${naTablicy} mowi=${mowi} widmo=${Glos.widmo} agenci=${ileAgentow} patrz=${pisze || (krok !== "historia" && krok !== "mozg" && krok !== "witaj" && krok !== "pokaz") ? (waski ? [0.1, 0.9] : [-1, 0.2]) : krok === "pokaz" ? [1, 0] : null}
-        pokaz=${krok === "pokaz" ? { nr: d.pokaz, gotowe: d.pokazane, od: scena.od, ms: scena.ms } : null} nazwa=${(d.maFirme && d.firma.trim()) || czyste}>
-      ${!final && krok !== "witaj" && krok !== "pokaz" && dymekTeraz && html`<p class="j-poz-mowa" aria-live="polite">${dymekTeraz}</p>`}
+        pokaz=${krok === "pokaz" ? { nr: d.pokaz, gotowe: d.pokazane, od: scena.od, ms: scena.ms } : null} nazwa=${(d.maFirme && d.firma.trim()) || czyste}
+        zapala=${swiatlo !== ""} naSwiatlo=${naSwiatlo}>
+      ${!final && (krok !== "witaj" || jasno) && krok !== "pokaz" && dymekTeraz && html`<p class="j-poz-mowa" aria-live="polite">${dymekTeraz}</p>`}
       ${krok === "pokaz" && !waski && html`<div class="j-pokaz-sale" aria-hidden="true">${POZNANIE_POKAZ.map((k, i) => html`<button type="button" key=${k} tabIndex="-1" data-sala=${k}
         style=${{ "--k": i % 2, "--r": i < 2 ? 1 : 0 }} onClick=${() => wejdzDoPokoju(i)}></button>`)}</div>`}
     </${Budynek}>`}

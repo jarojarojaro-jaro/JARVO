@@ -1291,6 +1291,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   width: min(47%, 720px + var(--bok)); min-height: var(--j-vh, 100dvh); padding: 84px 0 64px var(--bok); animation: j-poz-wejdz .2s steps(3) both; }
 /* tylko przejazd windą: treść wchodzi, gdy nowe piętro jest już pod napisami */
 .j-poz:is([data-krok="zajecie"], [data-krok="pokaz"], [data-krok="mozg"]) .j-poz-tresc { animation-delay: .3s; }
+/* Jarvo zapala światło: przycisk wciska się i znika z resztą, nagłówek zostaje do pytania o imię */
+.j-poz[data-zapala] .j-poz-tresc { pointer-events: none; }
+.j-poz[data-zapala] .j-poz-tresc > :not(.j-napis) { opacity: 0; transition: opacity .15s steps(3) .09s; }
 @keyframes j-poz-wejdz { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .j-napis { --n: clamp(3px, .3vw, 6px); display: flex; flex-wrap: wrap; gap: calc(var(--n) * 1) calc(var(--n) * 5); margin: 0 0 calc(var(--n) * -1); color: var(--j-tekst); }
 .j-napis svg { display: block; width: calc(var(--w) * var(--n)); max-width: 100%; height: auto; overflow: visible; }
