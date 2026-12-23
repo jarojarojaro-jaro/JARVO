@@ -70,10 +70,10 @@ async fn opowiesc_wraca_slowo_w_slowo_i_nie_dubluje_sie_przy_poprawce() {
     let puste = p.odczyt().await;
     assert_eq!(
         puste,
-        json!({"imie": "", "firma": "", "zajecie": "", "linki": [], "cele": [], "historia": ""})
+        json!({"imie": "", "firma": "", "jezyk": "pl", "zajecie": "", "linki": [], "cele": [], "historia": ""})
     );
     let historia = "Mam pizzerię „Kometa” na Kazimierzu.\n\n## Słowo w słowo\n\n- piec z Neapolu\n- *dowóz* do 5 km, tel. +48 600 700 800";
-    let dane = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
+    let dane = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria", "jezyk": "pl",
         "linki": [{"rodzaj": "strona", "wartosc": "kometapizza.pl"}, {"rodzaj": "instagram", "wartosc": "@kometa"}],
         "cele": ["Więcej klientów", "Mniej papierów"], "historia": format!("  {}\r\n", historia.replace('\n', "\r\n"))});
     assert_eq!(p.zapisz(dane.clone()).await.0, 200);
@@ -87,7 +87,7 @@ async fn opowiesc_wraca_slowo_w_slowo_i_nie_dubluje_sie_przy_poprawce() {
     assert!(!p.tekst("USER.md").contains("Kazimierzu"));
 
     // druga wersja zastępuje pierwszą, cel i konto usunięte na ekranie znikają też z pliku
-    let mut nowe = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria",
+    let mut nowe = json!({"imie": "Ania", "firma": "Kometa", "zajecie": "pizzeria", "jezyk": "pl",
         "linki": [{"rodzaj": "strona", "wartosc": "kometa.pl"}], "cele": ["Mniej papierów"], "historia": "Sprzedałam piec."});
     assert_eq!(p.zapisz(nowe.clone()).await.0, 200);
     assert_eq!(p.odczyt().await, nowe);
@@ -222,6 +222,38 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
     assert_eq!(
         fs::read_to_string(user.with_file_name("opowieść właściciela.md")).unwrap(),
         plik
+    );
+}
+
+#[tokio::test]
+async fn jezyk_spotkania_zostaje_w_profilu_a_cudzy_wpis_zostaje() {
+    let p = Proba::nowa();
+    let user = p.plik("USER.md");
+    assert_eq!(jezyk_logowania(&user), "nowy");
+    assert_eq!(p.zapisz(json!({"imie": "Emma", "jezyk": "en"})).await.0, 200);
+    assert_eq!(
+        (p.odczyt().await["jezyk"].clone(), jezyk_logowania(&user)),
+        (json!("en"), "en")
+    );
+    assert_eq!(p.tekst("USER.md").matches("- Język: ").count(), 1);
+    assert!(p.tekst("USER.md").contains(&format!("- Język: {JEZYK_ANGIELSKI}\n")));
+    // zapis bez języka (starszy panel) nic nie zmienia, a pierwsza sesja zapisuje ten, w którym rusza
+    assert_eq!(p.zapisz(json!({"imie": "Emma"})).await.0, 200);
+    assert_eq!(p.odczyt().await["jezyk"], "en");
+    zapisz_jezyk(&user, "pl").unwrap();
+    assert!(p.tekst("USER.md").contains("- Język: polski\n"));
+    assert_eq!(jezyk_logowania(&user), "");
+    assert_eq!(p.zapisz(json!({"imie": "Emma", "jezyk": "de"})).await.0, 422);
+    // ktoś, kto wpisał język sam, zanim panel go pytał: panel zostaje po polsku, a jego słowa w pliku
+    let wlasne = p
+        .tekst("USER.md")
+        .replace("- Język: polski", "- Język: angielski w pracy");
+    fs::write(&user, wlasne).unwrap();
+    zapisz_jezyk(&user, "pl").unwrap();
+    assert!(p.tekst("USER.md").contains("- Język: angielski w pracy\n"));
+    assert_eq!(
+        (p.odczyt().await["jezyk"].clone(), jezyk_logowania(&user)),
+        (json!("pl"), "")
     );
 }
 

@@ -167,6 +167,7 @@ struct Sciezki {
     sekret: PathBuf,
     klucze: PathBuf,
     stan: PathBuf,
+    user_md: PathBuf,
 }
 
 impl Sciezki {
@@ -176,11 +177,13 @@ impl Sciezki {
         let sekret = system::pathlib(jarvo.join("konfig").join(SEKRET).as_os_str());
         let klucze = system::pathlib(jarvo.join(KLUCZE).as_os_str());
         let stan = system::pathlib(jarvo.join("state").join(STAN).as_os_str());
+        let user_md = jarvo.join("knowledge").join("user").join("USER.md");
         Self {
             ustawienia,
             sekret,
             klucze,
             stan,
+            user_md,
         }
     }
 }
@@ -847,6 +850,15 @@ fn ze_znaczniki(html: &[u8]) -> Vec<u8> {
     html.to_vec()
 }
 
+/// Strona logowania z `data-jezyk` na `<html>`: przeglądarka bez wybranego języka nie wie, czy to nowa osoba.
+fn z_jezykiem(html: &[u8], jezyk: &str) -> Vec<u8> {
+    let Some(i) = znajdz(html, b"<html").filter(|_| !jezyk.is_empty()) else {
+        return html.to_vec();
+    };
+    let (przed, po) = html.split_at(i + 5);
+    [przed, format!(" data-jezyk=\"{jezyk}\"").as_bytes(), po].concat()
+}
+
 // ----------------------------------------------------------------------------------------------- odpowiedzi
 
 fn pusta(status: StatusCode) -> Response {
@@ -1294,7 +1306,7 @@ async fn obsluz_logowanie(
                 Ok(b) if !b.is_empty() => b,
                 _ => PROSTE_LOGOWANIE.as_bytes().to_vec(),
             };
-            let html = ze_znaczniki(&html);
+            let html = z_jezykiem(&ze_znaczniki(&html), crate::aplikacja::jezyk_logowania(&stan.user_md));
             let odp = odpowiedz(200, html, "text/html; charset=utf-8", Vec::new());
             moze_gzip(odp, gzip).await
         }
@@ -1427,6 +1439,7 @@ struct BramkaStan {
     sesje: Arc<Mutex<Sesje>>,
     zle_klucze: Mutex<HashMap<String, Vec<Instant>>>,
     katalog_wtyczki: PathBuf,
+    user_md: PathBuf,
 }
 
 struct Nasluch {
@@ -1541,6 +1554,7 @@ impl Petla {
             sesje: self.sesje.clone(),
             zle_klucze: Mutex::new(HashMap::new()),
             katalog_wtyczki: self.katalog_wtyczki.clone(),
+            user_md: self.sc.user_md.clone(),
         });
         let app = Router::new().fallback(obsluz).with_state(stan);
         let (stop, stop_rx) = oneshot::channel::<()>();

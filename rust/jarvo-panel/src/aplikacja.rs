@@ -162,7 +162,13 @@ const PIERWSZA_BEZ_OPOWIESCI: &str = concat!(
     "Opowieści o sobie nie dodał, to pole jest nieobowiązkowe. Użyj skilla `pierwsza-sesja`: przeczytaj USER.md, ",
     "powiedz mu krótko, jak go rozumiesz, i od razu załóż zadania dobrane do tego, co podał."
 );
-const PIERWSZA_PO_ANGIELSKU: &str = " Panel ma po angielsku: pisz do niego i zlecaj wyniki po angielsku.";
+const PIERWSZA_PO_ANGIELSKU: &str = concat!(
+    " Panel ma po angielsku: pisz do niego po angielsku, a tytuły zadań i wyniki też mają być po angielsku, ",
+    "także w następnych turach tej sesji."
+);
+/// Wartość pola „Język” w `USER.md` u kogoś, kto przeszedł pierwsze spotkanie po angielsku. Czytają ją agenci, a panel
+/// poznaje po niej język na następnym urządzeniu; każda inna wartość nic w panelu nie zmienia.
+const JEZYK_ANGIELSKI: &str = "angielski: pisz do mnie i oddawaj wyniki po angielsku";
 
 pub(crate) const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
 pub(crate) const ZLY_TYP_EN: &str = "The body must be JSON.";
@@ -287,6 +293,8 @@ struct PoznanieDane {
     linki: Option<Vec<LinkDane>>,
     cele: Option<Vec<String>>,
     historia: Option<String>,
+    /// Język pierwszego spotkania: `pl` albo `en`.
+    jezyk: Option<String>,
 }
 
 #[derive(Debug)]
@@ -898,6 +906,8 @@ fn pierwsza_sesja_start(stan: &Stan, jezyk: &str) -> Result<Value, BladPierwsza>
         return Err(BladPierwsza::BrakProfilu);
     }
     let _guard = stan.pierwsza_zamek.lock().unwrap_or_else(|e| e.into_inner());
+    // język mógł się zmienić po zapisie odpowiedzi; bez zapisu zostaje prośba, która też go podaje
+    let _ = zapisz_jezyk(stan.user_md.as_path(), jezyk);
     if let Some(jest) = pierwsza_sesja(stan.pierwsza.as_path()) {
         let istniejacy = jest.get("watek_id").and_then(Value::as_str).unwrap_or("").to_owned();
         let wid = istniejacy_watek(&db, &istniejacy).map_err(|_| BladPierwsza::Wewnetrzny)?;
@@ -1793,6 +1803,7 @@ pub(crate) fn _czysty(s: &str, maks: usize) -> String {
 fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     let mut imie = String::new();
     let mut firma = String::new();
+    let mut jezyk = "pl";
     if let Ok(tekst) = czytaj_lossy(sciezka) {
         let tekst: String = tekst.chars().take(20_000).collect();
         let imie_raw = _pole(&tekst, "Imię / jak się zwracać").unwrap_or_default();
@@ -1804,11 +1815,55 @@ fn wlasciciel_sciezka(sciezka: &Path) -> Value {
         };
         let pierwsza = FIRMA_SPLIT_RE.split(&firma_raw).next().unwrap_or("");
         firma = _czysty(pierwsza, FIRMA_MAKS);
+        if po_angielsku(&tekst) {
+            jezyk = "en";
+        }
     }
     let mut out = Map::new();
     out.insert("imie".to_owned(), Value::String(imie));
     out.insert("firma".to_owned(), Value::String(firma));
+    out.insert("jezyk".to_owned(), Value::from(jezyk));
     Value::Object(out)
+}
+
+fn po_angielsku(user_md: &str) -> bool {
+    _pole(user_md, "Język").is_some_and(|j| system::py_strip(&j) == JEZYK_ANGIELSKI)
+}
+
+/// Język spotkania w polu „Język”. Polski cofa tylko nasz wpis: co właściciel albo agent wpisał tam sam, zostaje.
+fn ustaw_jezyk(linie: &mut Vec<String>, jezyk: &str) {
+    let teraz = po_angielsku(&linie.join("\n"));
+    if jezyk == "en" && !teraz {
+        if !_ustaw_pole(linie, "Język", JEZYK_ANGIELSKI) {
+            _dopisz_liste(linie, "Jak ze mną pracować", &[format!("Język: {JEZYK_ANGIELSKI}")]);
+        }
+    } else if jezyk == "pl" && teraz {
+        _ustaw_pole(linie, "Język", "polski");
+    }
+}
+
+fn zapisz_jezyk(user_md: &Path, jezyk: &str) -> io::Result<()> {
+    let tekst = czytaj_lossy(user_md)?;
+    let bylo: Vec<String> = ftekst::linie(&tekst).into_iter().map(str::to_owned).collect();
+    let mut linie = bylo.clone();
+    ustaw_jezyk(&mut linie, jezyk);
+    if linie == bylo {
+        return Ok(());
+    }
+    zapisz_atomowo(user_md, &format!("{}\n", linie.join("\n").trim_end_matches('\n')))
+}
+
+/// Język strony logowania dla przeglądarki bez własnego wyboru: `nowy` = spotkania jeszcze nie było, więc język
+/// przeglądarki; `en` = spotkanie po angielsku; pusty = polski, jak dotąd.
+pub(crate) fn jezyk_logowania(user_md: &Path) -> &'static str {
+    let w = wlasciciel_sciezka(user_md);
+    if w["imie"] == "" {
+        "nowy"
+    } else if w["jezyk"] == "en" {
+        "en"
+    } else {
+        ""
+    }
 }
 
 fn wiersz_poznania(s: &str, maks: usize) -> String {
@@ -2079,6 +2134,9 @@ fn zapisz_poznanie_sciezka(sciezka: &Path, dane: &PoznanieDane, dzis: &str) -> i
         Some(true) => _dopisz_liste(&mut linie, "Kim jestem", &[opowiesc::ODESLANIE.to_owned()]),
         Some(false) => linie.retain(|l| _pozycja(l) != Some(opowiesc::ODESLANIE)),
         None => {}
+    }
+    if let Some(jezyk) = &dane.jezyk {
+        ustaw_jezyk(&mut linie, jezyk);
     }
     for linia in linie.iter_mut() {
         if linia.starts_with("updated:") {
@@ -2880,6 +2938,11 @@ fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
         }
         Some(_) => return Err("cele".to_owned()),
     };
+    let jezyk = match mapa.get("jezyk") {
+        None => None,
+        Some(Value::String(s)) if s == "pl" || s == "en" => Some(s.clone()),
+        Some(_) => return Err("jezyk".to_owned()),
+    };
     Ok(PoznanieDane {
         imie,
         firma,
@@ -2887,6 +2950,7 @@ fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
         linki,
         cele,
         historia,
+        jezyk,
     })
 }
 

@@ -1232,7 +1232,8 @@ innych kanałów etap 6.
 - **Pierwsze spotkanie** (`37-poznajmy.js`, scena `37-budynek.js`, głos `36-glos.js`; kierunek „pierwszy dzień w budynku
   Jarva”): gdy w `USER.md` nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Dokończę później**
   (`localStorage` `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów
-  i górnej belki; zasłona startowa schodzi dopiero po wczytaniu gotowości, najpóźniej po 2,5 s, więc pasek nie mignie)
+  i górnej belki; zasłona startowa schodzi dopiero po wczytaniu gotowości, najpóźniej po 2,5 s, a bez wybranego języka po
+  8 s, więc nie mignie ani pasek, ani drugi język)
   przez kilka krótkich pytań **bez modelu**. To ciąg dalszy pikselowego budynku z jarvo.pl, już w środku; jedno pytanie
   na ekran, Enter prowadzi dalej, **Wróć** cofa:
   1. **Powitanie** w ciemnym holu, świecą tylko oczy i antena Jarva. **Zapal światło** (też Enter) zapala lampy.
@@ -1253,6 +1254,15 @@ innych kanałów etap 6.
      gotowe wyniki. Odpowiedzi są już zapisane, więc odświeżenie wraca do pokazu dzięki szkicowi; **Popraw opowieść**
      z mózgu wraca prosto do mózgu.
   8. **Mózg** (niżej).
+
+  **Język** (`jezykNaStart` w `03-trasa.js`): kto nie wybierał jeszcze języka i nie był na spotkaniu, dostaje pierwszy
+  język przeglądarki (`pl*` = polski, każdy inny = angielski), zapisany jak wybór w Ustawieniach, zanim pokaże się
+  pierwszy ekran. Kto ma już profil albo wybrany język, temu nic się nie zmienia. **PL / EN** w górnym pasku przełącza
+  w każdym kroku: najpierw wczytuje się angielski słownik i nagranie bieżącej kwestii, potem ekran i głos zmieniają się
+  razem, a krok, odpowiedzi i fokus zostają. Gotowe odpowiedzi idą do zapisu w bieżącym języku, własne słowa bez zmian.
+  Język spotkania trafia do pola „Język” w `USER.md` (`POST /app/poznanie` i `POST /app/pierwsza-sesja`, pole `jezyk`):
+  po angielsku stoi tam „angielski: pisz do mnie i oddawaj wyniki po angielsku”, każdy agent ma to w stałym bloku
+  promptu, a następne urządzenie właściciela od razu otwiera panel po angielsku (`wlasciciel.jezyk` w `GET /app`).
 
   Odpowiedzi Jarvo przypina na ścianie pracowni, a z opowieści także to, co rozpozna bez modelu (`Poznanie.znaki`): linki,
   konta, większe miasta i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Rozpoznaną kartkę zdejmuje
@@ -2659,14 +2669,16 @@ brutalistyczny minimalizm). Jedno miejsce prawdy to blok tokenów na początku s
 
 Dashboard ma pełny polski (tłumaczenie `branding/i18n/pl.json`, ~750 tekstów i całe menu) i jest domyślnie po
 polsku. Na klasycznych stronach język zmienia przełącznik w lewym dolnym rogu (**POLSKI** / **EN** / …), w aplikacji
-Jarvo **Ustawienia › Konto › Język** (ten sam klucz `hermes-locale`, więc strony Hermesa idą za wyborem). Aplikacja
+Jarvo **Ustawienia › Konto › Język** (ten sam klucz `hermes-locale`, więc strony Hermesa idą za wyborem). Nowej osobie
+język wybiera przeglądarka, zanim zacznie się pierwsze spotkanie (sekcja 2f); strona logowania panelu w sieci robi tak
+samo (`data-jezyk` od serwera: `nowy` = nie było spotkania, `en` = spotkanie po angielsku). Aplikacja
 mówią po polsku albo po angielsku (każdy inny język = angielski); nazwy pokoi, role i opisy agentów po angielsku są w
 `fleet.yaml` (`en:`). Tłumaczenie wstrzykuje `rust/jarvo-branding/src` przy budowie obrazu (brakujący klucz =
 tekst angielski), więc zmiana `branding/` przebudowuje tylko ostatnią warstwę obrazu (sekundy, ta sama wersja
 Hermesa). Etykiety wpisane w kod po angielsku na stronie Sesje (liczniki, „Import sessions”) tłumaczy łatka
 (`patch_sessions`, klucze `sessions.*` w `pl.json`); inne takie etykiety Hermesa zostają po angielsku.
 
-Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL).
+Agenci rozmawiają po polsku niezależnie od języka panelu (SOUL), chyba że pole „Język” w `USER.md` mówi co innego.
 
 ## 7. Rozwiązywanie problemów
 

@@ -94,7 +94,7 @@ static SLOWO_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+"
 static SOUL_CRITICAL_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?s)<critical>.*?</critical>").expect("wzór bloku critical"));
 static POLE_WLASCICIELA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^-[\s\x1c-\x1f]*(Imię / jak się zwracać|Czym się zajmuję|Firma / marki)[^:\n]*:[ \t]*(.*)$")
+    Regex::new(r"(?m)^-[\s\x1c-\x1f]*(Imię / jak się zwracać|Czym się zajmuję|Firma / marki|Język)[^:\n]*:[ \t]*(.*)$")
         .expect("wzór pól właściciela")
 });
 static IMIE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}_ -]").expect("wzór znaków imienia"));
@@ -452,7 +452,7 @@ pub(crate) fn kapitalizuj(s: &str) -> String {
     }
 }
 
-/// `_pola_wlasciciela`: `{imie, zajecie, marki, formularze}` z `user/USER.md`.
+/// `_pola_wlasciciela`: `{imie, zajecie, marki, jezyk, formularze}` z `user/USER.md`; `jezyk` pusty = polski.
 pub fn pola_wlasciciela(skarbiec: Option<&Path>) -> Value {
     let tekst = skarbiec
         .and_then(|p| czytaj_tekst_zastepczo(&p.join(PROFIL_WLASCICIELA)).ok())
@@ -485,6 +485,8 @@ pub fn pola_wlasciciela(skarbiec: Option<&Path>) -> Value {
     wynik.insert("imie".to_owned(), Value::String(imie));
     wynik.insert("zajecie".to_owned(), Value::String(czysc("Czym się zajmuję")));
     wynik.insert("marki".to_owned(), Value::String(czysc("Firma / marki")));
+    let jezyk = Some(czysc("Język")).filter(|j| !j.to_lowercase().starts_with("polsk"));
+    wynik.insert("jezyk".to_owned(), Value::String(jezyk.unwrap_or_default()));
     wynik.insert("formularze".to_owned(), Value::Bool(formularze));
     Value::Object(wynik)
 }
@@ -509,6 +511,12 @@ pub fn wlasciciel_i_ja(skarbiec: Option<&Path>, nazwa: &str, marka: &str) -> Str
         format!("{poczatek}{kim}"),
         "- Jarvo to osobisty agent AI właściciela, jego cyfrowa prawa ręka: flota agentów, która prowadzi za niego firmy i projekty.".to_owned(),
     ];
+    if let Some(jezyk) = pola.get("jezyk").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        let jezyk = przytnij(jezyk, 120);
+        linie.push(format!(
+            "- Język właściciela: {jezyk}. W rozmowie z nim, w tytułach i treści zadań i w wynikach ma pierwszeństwo przed polskim z moich zasad."
+        ));
+    }
     if marka.is_empty() {
         if let Some(zajecie) = pola.get("zajecie").and_then(Value::as_str).filter(|s| !s.is_empty()) {
             let zajecie = przytnij(zajecie, 240);
@@ -1415,6 +1423,29 @@ fn zamien_z_ponowieniem(zrodlo: &Path, cel: &Path) -> io::Result<()> {
         }
     }
     unreachable!()
+}
+
+#[cfg(test)]
+mod testy_wlasciciela {
+    use super::wlasciciel_i_ja;
+
+    #[test]
+    fn jezyk_wlasciciela_stoi_w_prompcie_tylko_gdy_nie_jest_polski() {
+        let dom = std::env::temp_dir().join(format!("jarvo-jezyk-{}", std::process::id()));
+        std::fs::create_dir_all(dom.join("user")).expect("katalog user");
+        let blok = |jezyk: &str| {
+            let tekst = format!("- Imię / jak się zwracać: Emma\n- Język: {jezyk}\n");
+            std::fs::write(dom.join("user/USER.md"), tekst).expect("USER.md");
+            wlasciciel_i_ja(Some(&dom), "Web", "")
+        };
+        assert!(
+            blok("angielski: pisz do mnie i oddawaj wyniki po angielsku").contains(
+                "- Język właściciela: angielski: pisz do mnie i oddawaj wyniki po angielsku. W rozmowie z nim"
+            )
+        );
+        assert!(!blok("polski").contains("Język właściciela") && !blok("").contains("Język właściciela"));
+        let _ = std::fs::remove_dir_all(&dom);
+    }
 }
 
 #[cfg(test)]

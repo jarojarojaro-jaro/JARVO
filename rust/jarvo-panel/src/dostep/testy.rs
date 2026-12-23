@@ -99,6 +99,7 @@ fn brama_test(
         sesje: Arc::new(Mutex::new(Sesje::new(&sc))),
         zle_klucze: Mutex::new(HashMap::new()),
         katalog_wtyczki: katalog.path().join("dashboard"),
+        user_md: sc.user_md.clone(),
     });
     let app = Router::new().fallback(obsluz).with_state(stan.clone());
     Some(BramaTest {
@@ -1195,4 +1196,30 @@ fn przypadki_wbudowane() -> Vec<(usize, Value)> {
         .enumerate()
         .map(|(indeks, przypadek)| (indeks + 1, przypadek))
         .collect()
+}
+
+#[tokio::test]
+async fn strona_logowania_wie_czy_to_nowa_osoba() {
+    let stan = nowy_stan("");
+    let host = format!("{ADRES}:{PORT}");
+    let strona = || async {
+        let (status, _, tresc) = zapytaj(
+            &stan.app,
+            "GET",
+            "/login",
+            &[("host", host.as_str())],
+            b"",
+            "192.0.2.10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        String::from_utf8(tresc).unwrap()
+    };
+    assert!(strona().await.contains("<html data-jezyk=\"nowy\""));
+    fs::create_dir_all(stan.sc.user_md.parent().unwrap()).unwrap();
+    fs::write(&stan.sc.user_md, "- Imię / jak się zwracać: Ola\n- Język: polski\n").unwrap();
+    assert!(
+        !strona().await.contains("data-jezyk"),
+        "kto ma panel, widzi logowanie jak dotąd"
+    );
 }

@@ -4,7 +4,8 @@
      kroje jako data: URL i logo z site/assets/logo.svg (znaczniki w <style> i w <header>), więc strona nie potrzebuje
      innych plików. Wejście: POST /auth/password-login Hermesa z dostawcą „jarvo” (hasło = klucz jednorazowy z
      `jarvo panel klucz`); link z #klucz=… wpisuje klucz i wchodzi sam. Język jak w panelu: localStorage
-     „hermes-locale”, bez wyboru polski. -->
+     „hermes-locale”, a bez wyboru `data-jezyk` od serwera: „nowy” (nie było jeszcze pierwszego spotkania) = język
+     przeglądarki, „en” = spotkanie po angielsku, brak = polski. -->
 <html lang="pl">
 <head>
 <meta charset="utf-8">
@@ -13,6 +14,16 @@
 <meta name="robots" content="noindex">
 <title>Wejście · Jarvo</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<script>
+(function (d) {
+  var j = null, tu = d.getAttribute('data-jezyk');
+  try { j = localStorage.getItem('hermes-locale'); } catch (e) {}
+  if (!j) j = tu === 'nowy' ? (navigator.languages || [])[0] || navigator.language || 'en' : tu || 'pl';
+  if (/^pl/i.test(j)) return;
+  d.lang = 'en';
+  d.style.visibility = 'hidden';      // polski tekst strony nie mignie, zanim skrypt na końcu go podmieni
+})(document.documentElement);
+</script>
 <style>
 @@FONTY@@
 :root {
@@ -171,15 +182,13 @@ code { font: 500 14px var(--mono); color: var(--ink); background: #161B25; paddi
     duzo: 'Za dużo prób. Odczekaj chwilę i spróbuj jeszcze raz.', inny: 'Nie udało się wejść. Spróbuj jeszcze raz.',
     siec: 'Brak połączenia z Jarvem. Sprawdź sieć i spróbuj jeszcze raz.', znowu: 'Hmm, ten klucz mnie nie wpuści.'
   };
-  var wybor = null;
-  try { wybor = localStorage.getItem('hermes-locale'); } catch (e) {}
-  var en = !!wybor && !/^pl/i.test(wybor);
+  var en = document.documentElement.lang === 'en';
   var T = en ? EN : PL;
   if (en) {
-    document.documentElement.lang = 'en';
     document.title = 'Sign in \u00b7 Jarvo';
     var el = document.querySelectorAll('[data-t]');
     for (var i = 0; i < el.length; i++) { var k = el[i].getAttribute('data-t'); if (EN[k]) el[i].textContent = EN[k]; }
+    document.documentElement.style.visibility = '';
   }
 
   var form = document.getElementById('wejscie');
