@@ -119,6 +119,11 @@ function PodgladPracy({ watek, p, tyk }) {
   const pozycje = useMemo(() => (d && d.pozycje ? Os.widok(d.pozycje, []) : []), [d]);
   const zywe = p.stan === "pracuje";
   const przewin = useKoniecKroku(d);
+  // otwarty ostatni wiersz: cały podgląd w widocznej części listy (bez scrollIntoView, który ruszyłby całą aplikację)
+  useEffect(() => {
+    const el = przewin.ref.current, l = d && el.closest(".j-po-l");
+    if (l) l.scrollTop += Math.max(0, el.getBoundingClientRect().bottom - l.getBoundingClientRect().bottom);
+  }, [!!d]);
   if (!d || d.rodzaj === "blad") {
     return html`<p class="j-po-p j-krok-sz-n" role="status" ref=${przewin.ref}>${d ? T("pod.bez_podgladu") : html`<${Spinner}/> ${T("krok.wczytuje")}`}</p>`;
   }
