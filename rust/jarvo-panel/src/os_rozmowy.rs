@@ -39,7 +39,7 @@ use jarvo_logika_panelu::hq_czytnik_omp::{self, Czytnik as CzytnikOmp};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
 use jarvo_logika_panelu::hq_prace_w_tle::{self, Zrodlo};
-use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, PrzebiegiOsi, Rozmowy, Wartosc, Wiersze};
+use jarvo_logika_panelu::hq_rozmowy::{self, Baza, BazaSqlite, BladSqlite, PrzebiegiOsi, Rozmowy, Wartosc};
 use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
 use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
@@ -1775,9 +1775,7 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
             match zrodlo_pracy(&stan, &db, baza, &wid, id)? {
                 Zrodlo::Sesja(plik) if rodzaj == "o" => {
                     let mut g = CZYTNIK_PODGLADU.lock().unwrap_or_else(|e| e.into_inner());
-                    czytnik_podgladu(&mut g, &plik)
-                        .szczegoly(&plik, &czesci[0], &czesci[1])
-                        .map(|s| s.wartosc)
+                    czytnik_podgladu(&mut g, &plik).szczegoly(&plik, &czesci[0], &czesci[1])
                 }
                 _ => None,
             }
