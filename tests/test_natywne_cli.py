@@ -428,8 +428,8 @@ def test_bootstrap_sh_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
     assert (kat / ".jarvo-suma").read_text(encoding="utf-8").strip() == _sha(tgz)
     assert "uv 1.0: już jest" in r.stdout
     shutil.rmtree(kat)
-    r = _sh(skrypt("0" * 64), LC_ALL="pl_PL.UTF-8")
-    assert r.returncode == 1 and "Suma sha256" in r.stderr
+    r = _sh(skrypt("0" * 64))
+    assert r.returncode == 1 and re.search("Suma sha256|The sha256", r.stderr)
     assert not kat.exists() and not list(pobrane.glob("*.czesc"))
 
 

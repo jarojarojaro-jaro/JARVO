@@ -64,7 +64,7 @@ def test_polecenie_widzi_kopie_a_zywe_dane_i_dysk_zostaja(instalacja, tmp_path):
     assert _stan(instalacja) == przed and _kopie() == kopie
 
 
-@pytest.mark.parametrize("sygnal", [signal.SIGINT, signal.SIGTERM, signal.SIGKILL])
+@pytest.mark.parametrize("sygnal", ["SIGINT", "SIGTERM", "SIGKILL"])
 def test_przerwana_nie_zostawia_kopii_ani_procesow(instalacja, tmp_path, sygnal):
     kopie, znak = _kopie(), tmp_path / "znak"
     znak.mkdir()
@@ -75,9 +75,9 @@ def test_przerwana_nie_zostawia_kopii_ani_procesow(instalacja, tmp_path, sygnal)
             break
         time.sleep(0.1)
     assert len(_kopie() - kopie) == 1
-    p.send_signal(sygnal)
+    p.send_signal(getattr(signal, sygnal))
     p.wait(timeout=30)
-    if sygnal == signal.SIGKILL:                        # sprząta następne uruchomienie
+    if sygnal == "SIGKILL":                        # sprząta następne uruchomienie
         polecenie, env = _polecenie(instalacja, "--", "true")
         assert subprocess.run(polecenie, env=env, capture_output=True, timeout=60).returncode == 0
     for _ in range(50):
