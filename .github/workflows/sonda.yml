@@ -1,0 +1,60 @@
+# tymczasowa sonda maszyn GitHuba (gałąź testy-szybciej), znika przed scaleniem
+name: sonda
+on:
+  push:
+    branches: [testy-szybciej]
+    paths: [".github/workflows/sonda.yml"]
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, macos-15, macos-26]
+        nr: [1, 2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - run: sw_vers; sysctl -n hw.ncpu; defaults read -g AppleLanguages; date
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Maszyna
+        run: |
+          (Get-CimInstance Win32_Processor | Select-Object Name, NumberOfLogicalProcessors | Out-String)
+          Get-PSDrive -PSProvider FileSystem | Out-String
+          Get-Volume | Out-String
+          try { Get-MpComputerStatus | Select-Object RealTimeProtectionEnabled, AntivirusEnabled, BehaviorMonitorEnabled, OnAccessProtectionEnabled | Out-String } catch { "bez Defendera: $_" }
+          try { Get-MpPreference | Select-Object ExclusionPath, DisableRealtimeMonitoring | Out-String } catch { "$_" }
+          "TEMP=$env:TEMP RUNNER_TEMP=$env:RUNNER_TEMP WORKSPACE=$env:GITHUB_WORKSPACE"
+          vcpkg version; Test-Path C:\vcpkg\installed
+      - name: 20 tys. małych plików na C i w RUNNER_TEMP
+        run: |
+          $py = @'
+          import os, sys, time, shutil
+          for kat in (os.path.join(os.environ["LOCALAPPDATA"], "proba"), os.path.join(os.environ["RUNNER_TEMP"], "proba")):
+              t = time.time()
+              for i in range(20000):
+                  d = os.path.join(kat, str(i // 200))
+                  if i % 200 == 0: os.makedirs(d)
+                  with open(os.path.join(d, f"{i}.py"), "w") as f: f.write("x = 1\n" * 500)
+              t1 = time.time(); n = 0
+              for k, _, pp in os.walk(kat):
+                  for p in pp: n += len(open(os.path.join(k, p)).read())
+              t2 = time.time(); shutil.rmtree(kat)
+              print(kat, "zapis", round(t1 - t, 1), "odczyt", round(t2 - t1, 1), "usuwanie", round(time.time() - t2, 1), flush=True)
+          '@
+          Set-Content proba.py $py
+          python proba.py
+          try { Set-MpPreference -DisableRealtimeMonitoring $true -ErrorAction Stop; "Defender: ochrona w czasie rzeczywistym wyłączona" } catch { "$_" }
+          try { Add-MpPreference -ExclusionPath C:\ -ErrorAction Stop } catch { "$_" }
+          python proba.py
