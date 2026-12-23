@@ -18,6 +18,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 import wiedza_lib as w  # noqa: E402
 import kompilacja_lib as k  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 
 GIT = shutil.which("git") is not None
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -31,20 +32,24 @@ def notatka(sk, rel, tytul, tresc, typ="fakt", zrodlo="karta t_1", linki=(), **f
     sk.zapisz_plik(rel, w.sklej(front, f"# {tytul}\n\n**{tresc}**\n\n## Powiązane\n{pow}\n"))
 
 
-@pytest.fixture
-def sk(tmp_path, monkeypatch):
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
-    root = tmp_path / "knowledge"
-    fleet = tmp_path / "fleet.json"
+def _zasiany(kat):
+    root = kat / "knowledge"
+    fleet = kat / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
-    _w_main(["--skarbiec", str(root), "--stan", str(tmp_path / "state"), "zasiej", "--fleet", str(fleet)])
-    sk = w.Skarbiec(root, tmp_path / "state")
+    _w_main(["--skarbiec", str(root), "--stan", str(kat / "state"), "zasiej", "--fleet", str(fleet)])
+    sk = w.Skarbiec(root, kat / "state")
     notatka(sk, "pojecia/audyt strony", "Audyt strony", "Audyt strony to Lighthouse, axe i linkinator.", typ="pojecie",
             linki=["pojecia/_hub-pojecia", "agenci/jarvo-web/_hub-web"])
     notatka(sk, "agenci/jarvo-web/lightpanda nie renderuje three.js", "Lightpanda nie renderuje three.js",
             "Zrzuty stron z WebGL robimy Chromium.", linki=["agenci/jarvo-web/_hub-web", "pojecia/audyt strony"], agent="jarvo-web")
-    _w_main(["--skarbiec", str(root), "--stan", str(tmp_path / "state"), "indeksuj"])
-    return sk
+    _w_main(["--skarbiec", str(root), "--stan", str(kat / "state"), "indeksuj"])
+
+
+@pytest.fixture
+def sk(tmp_path, monkeypatch):
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
+    z_szablonu("kompilacja", tmp_path, _zasiany)
+    return w.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
 
 
 _KOLEJNY = itertools.count()

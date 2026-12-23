@@ -15,6 +15,7 @@ import pytest
 REPO = Path(__file__).resolve().parents[1]
 import kompilacja_lib as k  # noqa: E402
 import wiedza_lib as w  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 from test_wiedza_plugin import pl  # noqa: E402  (stub interfejsu Hermesa i moduł wtyczki)
 
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -44,13 +45,8 @@ def _hermes_python() -> str | None:
     return None
 
 
-@pytest.fixture
-def dane(tmp_path, monkeypatch):
-    """Układ danych natywnych: <dane>/jarvo/{knowledge,state}, <dane>/profiles/jarvo/memories, build/wiedza/tozsamosc."""
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-20")
-    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
-    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
-    d = tmp_path / "dane"
+def _zasiany_mozg(kat):
+    d = kat / "dane"
     profil = d / "profiles" / "jarvo"
     (profil / "memories").mkdir(parents=True)
     (profil / "config.yaml").write_text("model:\n  default: x\nmemory:\n  memory_char_limit: 300\n  user_char_limit: 200\n"
@@ -63,7 +59,7 @@ def dane(tmp_path, monkeypatch):
          "deliver": "telegram:-1:1"},
         {"id": "jarvo-dzien", "name": "Dzień Jarodev", "enabled": False, "schedule": {"kind": "cron", "expr": "40 8 * * 1-6"}}]}),
         encoding="utf-8")
-    toz = tmp_path / "build" / "wiedza" / "tozsamosc"
+    toz = kat / "build" / "wiedza" / "tozsamosc"
     toz.mkdir(parents=True)
     for nazwa, tekst in (("SOUL.md", SOUL), ("ZASADY.md", ZASADY.rsplit("<critical>", 1)[0]),
                          ("KRYTYCZNE.md", "<critical>\nDowód albo „(przypuszczam)”.\n</critical>\n"), ("MAPA.md", MAPA),
@@ -72,12 +68,23 @@ def dane(tmp_path, monkeypatch):
     (toz / "zrodla.json").write_text(json.dumps({"SOUL.md": {"plik": "profiles/jarvo/SOUL.md", "zmieniono": "2026-11-20"},
                                                  "MAPA.md": {"plik": "profiles/jarvo/MAPA.md", "zmieniono": "2026-11-19"}}),
                                      encoding="utf-8")
-    fleet = tmp_path / "build" / "wiedza" / "fleet.json"
+    fleet = kat / "build" / "wiedza" / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
     root, stan = d / "jarvo" / "knowledge", d / "jarvo" / "state"
     root.mkdir(parents=True)
     assert w.main(["--skarbiec", str(root), "--stan", str(stan), "zasiej", "--fleet", str(fleet), "--tozsamosc", str(toz)]) == 0
-    return {"dane": d, "profil": profil, "sk": w.Skarbiec(root, stan), "toz": toz, "fleet": fleet, "tmp": tmp_path}
+
+
+@pytest.fixture
+def dane(tmp_path, monkeypatch):
+    """Układ danych natywnych: <dane>/jarvo/{knowledge,state}, <dane>/profiles/jarvo/memories, build/wiedza/tozsamosc."""
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-20")
+    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
+    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    z_szablonu("mozg", tmp_path, _zasiany_mozg)
+    d, wiedza = tmp_path / "dane", tmp_path / "build" / "wiedza"
+    return {"dane": d, "profil": d / "profiles" / "jarvo", "sk": w.Skarbiec(d / "jarvo" / "knowledge", d / "jarvo" / "state"),
+            "toz": wiedza / "tozsamosc", "fleet": wiedza / "fleet.json", "tmp": tmp_path}
 
 
 def _cli(dane, *args) -> int:

@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 import wiedza_lib as w  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
 
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -37,21 +38,25 @@ def notatka(sk, rel, tytul, tresc, typ="fakt", zrodlo="karta t_1", linki=(), **f
     sk.zapisz_plik(rel, w.sklej(front, f"# {tytul}\n\n**{tresc}**\n\n## Powiązane\n{pow}\n"))
 
 
-@pytest.fixture
-def skarbiec(tmp_path, monkeypatch):
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
-    root = tmp_path / "knowledge"
+def _zasiany(kat):
+    root = kat / "knowledge"
     (root / "brands" / "acme").mkdir(parents=True)
     (root / "brands" / "acme" / "BRAND.md").write_text("# Acme\nKolory: czerwony.\n", encoding="utf-8")
     (root / "user").mkdir()
     (root / "user" / "USER.md").write_text("# Użytkownik\nMiki prowadzi agencję.\n", encoding="utf-8")
-    docs = tmp_path / "docs"
+    docs = kat / "docs"
     docs.mkdir()
     (docs / "PLAN.md").write_text("# Plan\nTreść.\n", encoding="utf-8")
-    fleet = tmp_path / "fleet.json"
+    fleet = kat / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
-    assert w.main(["--skarbiec", str(root), "--stan", str(tmp_path / "state"), "zasiej", "--fleet", str(fleet), "--docs", str(docs)]) == 0
-    return w.Skarbiec(root, tmp_path / "state")
+    assert w.main(["--skarbiec", str(root), "--stan", str(kat / "state"), "zasiej", "--fleet", str(fleet), "--docs", str(docs)]) == 0
+
+
+@pytest.fixture
+def skarbiec(tmp_path, monkeypatch):
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
+    z_szablonu("wiedza", tmp_path, _zasiany)
+    return w.Skarbiec(tmp_path / "knowledge", tmp_path / "state")
 
 
 def test_zasiew_huby_orzeczenia_docs_git(skarbiec, tmp_path):

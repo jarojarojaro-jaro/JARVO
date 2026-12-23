@@ -12,6 +12,7 @@ import pytest
 
 REPO = Path(__file__).resolve().parents[1]
 import wiedza_lib as w  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 import kompilacja_lib as k  # noqa: E402
 
 # stub interfejsu Hermesa (jak w test_wiedza_plugin.py): agent/memory_provider.py bez importu Hermesa
@@ -57,17 +58,12 @@ def notatka(sk, rel, tytul, tresc, typ="fakt", **fm):
     sk.zapisz_plik(rel, w.sklej(front, f"# {tytul}\n\n**{tresc}**\n\n## Powiązane\n- [[brands/_hub-marki|Marki]]\n"))
 
 
-@pytest.fixture
-def skarbiec(tmp_path, monkeypatch):
-    """Dane floty jak natywnie: <root>/jarvo/knowledge i state, profile <root>/profiles/<agent>."""
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-14")
-    for zmienna in ("JARVO_KNOWLEDGE_DIR", "JARVO_STATE_DIR", "HERMES_HOME"):
-        monkeypatch.delenv(zmienna, raising=False)
-    root = tmp_path / "data"
+def _zasiane_marki(kat):
+    root = kat / "data"
     kn, stan = root / "jarvo" / "knowledge", root / "jarvo" / "state"
     for a in FLEET["agents"]:
         (root / "profiles" / a["name"]).mkdir(parents=True)
-    fleet = tmp_path / "fleet.json"
+    fleet = kat / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
     assert w.main(["--skarbiec", str(kn), "--stan", str(stan), "zasiej", "--fleet", str(fleet)]) == 0
     sk = w.Skarbiec(kn, stan)
@@ -86,7 +82,17 @@ def skarbiec(tmp_path, monkeypatch):
     w.dodaj_orzeczenie(sk, "marki/enigmalabz", "Kernel nazywaj silnikiem Enigmy", "człowiek")
     w.dodaj_orzeczenie(sk, "jarvo-sklep", "Posty publikuj dopiero po tak właściciela", "człowiek")
     assert w.main(["--skarbiec", str(kn), "--stan", str(stan), "indeksuj"]) == 0
-    return root, sk
+
+
+@pytest.fixture
+def skarbiec(tmp_path, monkeypatch):
+    """Dane floty jak natywnie: <root>/jarvo/knowledge i state, profile <root>/profiles/<agent>."""
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-11-14")
+    for zmienna in ("JARVO_KNOWLEDGE_DIR", "JARVO_STATE_DIR", "HERMES_HOME"):
+        monkeypatch.delenv(zmienna, raising=False)
+    root = tmp_path / "data"
+    z_szablonu("marki", tmp_path, _zasiane_marki)
+    return root, w.Skarbiec(root / "jarvo" / "knowledge", root / "jarvo" / "state")
 
 
 def provider(root, agent):
