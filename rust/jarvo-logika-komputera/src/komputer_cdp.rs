@@ -1922,8 +1922,9 @@ while True:
         let mut przerwanie = przerwanie();
         p.sluchaj(zdarzenia.clone() as Arc<dyn Sluchacz>, &mut przerwanie)
             .unwrap();
+        // pierwszy start atrapy w Pythonie na zimnej maszynie Windows trwa ponad 10 s
         let w = p
-            .wyslij("Browser.getVersion", json!({"a": 1}), None, Some(10.0), &mut przerwanie)
+            .wyslij("Browser.getVersion", json!({"a": 1}), None, Some(60.0), &mut przerwanie)
             .unwrap();
         assert_eq!(w["echo"], json!("Browser.getVersion"));
         assert_eq!(w["params"], json!({"a": 1}));
