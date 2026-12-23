@@ -516,9 +516,9 @@ const CX: i32 = 32;
 
 fn robot(dane: &[u8]) -> Px {
     let mut r = Px::new(ROBOT_W, ROBOT_H, None);
-    for (i, c) in dane.chunks_exact(4).enumerate() {
+    for (i, c) in dane.as_chunks::<4>().0.iter().enumerate() {
         let i = i as i32;
-        r.ustaw(i % ROBOT_W, i / ROBOT_W, Kolor([c[0], c[1], c[2], c[3]]));
+        r.ustaw(i % ROBOT_W, i / ROBOT_W, Kolor(*c));
     }
     r
 }

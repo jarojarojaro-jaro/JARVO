@@ -1236,8 +1236,8 @@ innych kanałów etap 6.
   (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
   - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia i wieża zespołu rysowane kodem
-    w buforze pikseli na `<canvas>`, bez obrazów poza robotem z `site/assets/atlas.webp` wklejonym jako `data:`. Piksel
-    rysunku to całkowita liczba pikseli ekranu, jak na stronie. Nagłówki to ten sam pikselowy krój z polskimi znakami
+    w buforze pikseli na `<canvas>`, bez obrazów, razem z Jarvem (`BUD_GLOWA`, `BUD_TULOW`, ręce `budReka` w pozach
+    `BUD_POZY`; z tego samego kodu `site/tools/robot.js` robi części atlasu strony). Piksel rysunku to całkowita liczba pikseli ekranu, jak na stronie. Nagłówki to ten sam pikselowy krój z polskimi znakami
     (`Napis`; czytnik ekranu dostaje zwykłe zdanie). Gdy pakiet się nie wczyta, kroki działają bez obrazu. Przy
     `prefers-reduced-motion` stoją gotowe kadry i nic się nie rusza. Kroje DM Sans i JetBrains Mono są lokalne (`hq/web/fonts`).
 
@@ -1269,7 +1269,7 @@ innych kanałów etap 6.
   - Ta sama karta stoi w **Ustawieniach › Model** („Mózg floty”, pakiet `poznajmy`, bez „Zrobię to później”).
   - W chwili podłączenia (którąkolwiek drogą, też w innej karcie: gotowość co 5 s) scena zajmuje cały ekran: kostka
     z dłoni Jarva wpada do wieży, okna zapalają się piętro po piętrze, agenci siadają do pracy, na dachu zapala się imię
-    właściciela i wschodzi słońce. Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.”, a po 7 s (albo po **Przejdź od razu**;
+    właściciela i wschodzi słońce. Jarvo mówi „O, tak lepiej! Mam mózg, no to do roboty.”, a po 7 s (albo po **Przejdź od razu**;
     bez ruchu po 2,5 s) idzie `POST /app/pierwsza-sesja` i aplikacja przechodzi do wątku **Pierwsza sesja** (po lewej
     w pasku rozmów). Mózg podłączony już wcześniej: to samo od razu po zapisie profilu. Bez profilu (spotkanie
     pominięte, mózg z linii gotowości) sesji nie ma, zostaje **Do pracy**. Mózg podłączony poza spotkaniem (szuflada
@@ -1305,7 +1305,9 @@ innych kanałów etap 6.
   - **Mówione kwestie** są stałe i bez imienia w środku (`mowa.<klucz>`, lista `POZNANIE_MOWA`), bo każda może mieć gotowe
     nagranie: `hq/web/glos/<pl|en>/<klucz>.mp3`. Build kopiuje je do `zasoby/glos-<język>-<klucz>-<hash>.mp3` i wstawia
     mapę do pakietu `poznajmy`; brak pliku nic nie psuje. Kolejność: nagranie, lokalny lektor, głos przeglądarki. Fala
-    przy robocie i jego usta idą za widmem dźwięku, który właśnie gra. Zmiana tekstu kwestii wymaga nowego nagrania.
+    przy robocie i jego usta idą za widmem dźwięku, który właśnie gra. Zmiana tekstu kwestii wymaga nowego nagrania
+    (`hq/web/glos/narzedzia/nagraj_jarvo.py`; pochodzenie głosu: `hq/web/glos/LICENCJE.md`). Nagrania są pobierane
+    i dekodowane przy otwarciu spotkania, więc kwestia rusza razem z krokiem, a przerwana cichnie w 70 ms.
   - **Głos Jarva** (`hq/plugin/glos.py`): `POST /app/glos {tekst ≤ 400, glos: meski|damski, tempo:
     spokojnie|normalnie|zwawo, jezyk: pl|en}` = `audio/wav` z lokalnego lektora `jarvo-tts` z obrazu (Matcha
     `pl-PL-Matcha-Meski` / `pl-PL-Matcha-Damski`, po angielsku `en-US-Paradee`; bez sieci i klucza). Pliki w

@@ -31,16 +31,16 @@ mapa(cz, BUD_GLOWA, 0, 0);
 mapa(cz, BUD_TULOW, 56, 0); reka(cz, BUD_POZY.biodro, true, 56, 0); reka(cz, BUD_POZY.biodro, false, 56, 0);
 mapa(cz, BUD_TULOW, 112, 0);
 reka(cz, BUD_POZY.radosc, false, 168 - 32, 46);
-reka(cz, [[44, 7], [52, 11], [60, 3], "piesc"], false, 212 - 32, 25);
+reka(cz, [[41, 7], [49, 11], [58, 4], "piesc"], false, 212 - 32, 25);
 fs.writeFileSync(path.join(KAT, "robot-czesci.png"), png(cz));
 
 if (process.argv[2]) {
-  const P = BUD_POZY, b = P.biodro, rzedy = [["na biodrach", [b, b, 0], [b, b, 1]], ["włącznik", ...[0.3, 0.7].map((e) => [posrednia(b, P.siega, e), b, 0]), [P.siega, b, 0], [P.naciska, b, 0]],
-    ["wskazuje", ...[0.3, 0.7].map((e) => [posrednia(b, P.wskazuje, e), b, 0]), [P.wskazuje, b, 0]], ["trzyma i unosi mózg", ...[0.3, 0.7].map((e) => [posrednia(b, P.trzyma, e), b, 0]), [P.trzyma, b, 0], [P.unosi, b, 0]],
-    ["macha", [posrednia(b, P.macha, 0.5), b, 0], [P.macha, b, 0], [P.macha2, b, 0]], ["radość", [posrednia(b, P.radosc, 0.5), posrednia(b, P.radosc, 0.5), 0], [P.radosc, P.radosc2, 0], [P.radosc2, P.radosc, 1]]];
+  const P = BUD_POZY, b = P.luz, k = P.kieszen, rzedy = [["na luzie i na biodrach", [b, k, 0], [b, k, 1], [posrednia(b, P.biodro, 0.5), posrednia(k, P.biodro, 0.5), 0], [P.biodro, P.biodro, 0]], ["włącznik", ...[0.3, 0.7].map((e) => [posrednia(b, P.siega, e), k, 0]), [P.siega, k, 0], [P.naciska, k, 0]],
+    ["wskazuje", ...[0.3, 0.7].map((e) => [posrednia(b, P.wskazuje, e), k, 0]), [P.wskazuje, k, 0]], ["trzyma i unosi mózg", ...[0.3, 0.7].map((e) => [posrednia(b, P.trzyma, e), k, 0]), [P.trzyma, k, 0], [P.unosi, k, 0]],
+    ["macha", [posrednia(b, P.macha, 0.5), k, 0], [P.macha, k, 0], [P.macha2, k, 0]], ["radość", [posrednia(b, P.radosc, 0.5), posrednia(k, P.radosc, 0.5), 0], [P.radosc, P.radosc2, 0], [P.radosc2, P.radosc, 1]]];
   const s = 4, cw = 100, ch = 100, m = plotno(cw * 5, ch * rzedy.length, [82, 92, 114]);
-  rzedy.forEach(([, ...kl], n) => kl.forEach(([r, l, oddech], k) => {
-    const x = k * cw + 22, y = n * ch + 49;
+  rzedy.forEach(([, ...kl], n) => kl.forEach(([r, l, oddech], nr) => {
+    const x = nr * cw + 22, y = n * ch + 49;
     BUD_TULOW.forEach((rz, j) => (j === 22 && oddech ? 0 : mapa(m, [rz], x, y + j + (j < 22 ? oddech : 0))));
     reka(m, l.map((p, i) => (i < 2 ? [p[0], p[1] + oddech] : p)), true, x, y); reka(m, r.map((p, i) => (i < 2 ? [p[0], p[1] + oddech] : p)), false, x, y);
     mapa(m, BUD_GLOWA, x, y - 43 + oddech);

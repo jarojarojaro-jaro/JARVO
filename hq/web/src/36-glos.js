@@ -3,15 +3,18 @@
 // sieci), a gdy instalacja go nie ma (503, stary obraz), głos przeglądarki (speechSynthesis) w języku aplikacji; bez
 // niczego zostaje tekst. Nagranie i lektor grają przez Web Audio z analizatorem, więc fala idzie za prawdziwym dźwiękiem.
 // Jarvo ma jeden głos; właściciel może go tylko wyciszyć (localStorage tej przeglądarki, „jarvo.glos.v1”).
-// Przeglądarka nie gra dźwięku przed pierwszym kliknięciem: wtedy `zablokowany` i przycisk „Włącz głos”.
+// Bez przestojów: nagrania są pobrane i zdekodowane z góry, więc kwestia rusza w tej samej klatce, w której wchodzi krok,
+// a przerwana cichnie w 70 ms, bez trzasku i bez czekania następnej. Przeglądarka nie gra dźwięku przed pierwszym
+// kliknięciem: wtedy `zablokowany` i przycisk „Włącz głos”.
 
 const GLOS_LEKTORA = { glos: "meski", tempo: "normalnie" };
+const GLOS_SCISZENIE = 0.07;               // s: tyle cichnie przerwana kwestia
 const GLOS_NAGRANIA = ((m) => (typeof m === "object" ? m : {}))("@@NAGRANIA@@");
 
 const Glos = {
   _sl: new Set(),
   _stan: { mowi: false, zablokowany: false, wersja: 0 },
-  _ctx: null, _an: null, _zrodlo: null, _nr: 0, _bufory: new Map(), _brakLektora: false, _ostatnie: null,
+  _ctx: null, _an: null, _zrodlo: null, _glosnosc: null, _nr: 0, _bufory: new Map(), _brakLektora: false, _ostatnia: null,
 
   ustawienia() { return { cisza: false, ...(Pamiec.wez("jarvo.glos.v1", null) || {}) }; },
   zmien(zmiana) {
@@ -32,7 +35,7 @@ const Glos = {
         Glos._ctx = new AC();
         Glos._an = Glos._ctx.createAnalyser();
         Glos._an.fftSize = 256;
-        Glos._an.smoothingTimeConstant = 0.7;
+        Glos._an.smoothingTimeConstant = 0.45;
         Glos._an.connect(Glos._ctx.destination);
       }
       if (Glos._ctx.state === "suspended") Glos._ctx.resume().catch(() => {});
@@ -46,33 +49,33 @@ const Glos = {
   _nagranie(k) {
     return (k.nagranie && (GLOS_NAGRANIA[isPL() ? "pl" : "en"] || {})[k.nagranie]) || null;
   },
+  // dźwięk kwestii gotowy do zagrania: { b: AudioBuffer, od: s ciszy na początku }, null = nie ma skąd go wziąć. Raz na
+  // plik albo tekst w tej karcie; `gotowy` w zapamiętanym wpisie pozwala ruszyć bez żadnego czekania
   _dzwiek(k) {
-    const plik = Glos._nagranie(k);
-    if (!plik) return Glos._bezLektora() ? Promise.resolve(null) : Glos.pobierz(k.tekst);
-    if (!Glos._bufory.has(plik)) {
-      const p = fetch(Zasoby.adres(plik), { credentials: "include" }).then((r) => { if (!r.ok) throw new Error(`nagranie ${r.status}`); return r.arrayBuffer(); });
-      p.catch(() => Glos._bufory.delete(plik));
-      Glos._bufory.set(plik, p);
-    }
-    return Glos._bufory.get(plik);
+    const plik = Glos._nagranie(k), jezyk = isPL() ? "pl" : "en", klucz = plik || `${jezyk}|${k.tekst}`;
+    if (Glos._bufory.has(klucz)) return Glos._bufory.get(klucz);
+    if (!plik && Glos._bezLektora()) return { p: Promise.resolve(null), gotowy: null };
+    const w = { gotowy: undefined };
+    const dane = plik ? fetch(Zasoby.adres(plik), { credentials: "include" }).then((r) => { if (!r.ok) throw new Error(`nagranie ${r.status}`); return r.arrayBuffer(); })
+      : api.glos({ tekst: k.tekst, ...GLOS_LEKTORA, jezyk });
+    w.p = dane.then(Glos._dekoduj).then((d) => { w.gotowy = d; return d; });
+    w.p.catch((e) => { Glos._bufory.delete(klucz); if (!plik && e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
+    Glos._bufory.set(klucz, w);
+    return w;
+  },
+  // dekodowanie bez gestu właściciela (OfflineAudioContext); cisza z początku pliku nie opóźnia mowy
+  async _dekoduj(dane) {
+    const OC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const b = await new OC(1, 1, 24000).decodeAudioData(dane), d = b.getChannelData(0);
+    let i = 0;
+    while (i < d.length && Math.abs(d[i]) < 0.006) i++;
+    return { b, od: i < d.length ? Math.max(0, i / b.sampleRate - 0.015) : 0 };
   },
 
-  // dźwięk zdania (Promise<ArrayBuffer>), raz na tekst w tej karcie; 503 = instalacja bez lektora
-  pobierz(tekst) {
-    const jezyk = isPL() ? "pl" : "en", k = `${jezyk}|${tekst}`;
-    if (!Glos._bufory.has(k)) {
-      if (Glos._bufory.size > 40) Glos._bufory.delete(Glos._bufory.keys().next().value);
-      const p = api.glos({ tekst, ...GLOS_LEKTORA, jezyk });
-      p.catch((e) => { Glos._bufory.delete(k); if (e && (e.status === 503 || e.status === 404)) Glos._oznaczBrak(); });
-      Glos._bufory.set(k, p);
-    }
-    return Glos._bufory.get(k);
-  },
-
-  // stałe kwestie rozmowy: nagrania do pamięci, resztę serwer robi jednym wsadem w tle, zanim padną
+  // stałe kwestie rozmowy z góry: nagrania pobrane i zdekodowane, resztę serwer robi jednym wsadem w tle, zanim padną
   przygotuj(kwestie) {
     if (Glos.ustawienia().cisza) return;
-    kwestie.filter(Glos._nagranie).forEach((k) => Glos._dzwiek(k).catch(() => {}));
+    kwestie.filter(Glos._nagranie).forEach((k) => Glos._dzwiek(k));
     const teksty = kwestie.filter((k) => !Glos._nagranie(k)).map((k) => k.tekst);
     if (Glos._bezLektora() || !teksty.length) return;
     api.glosPrzygotuj({ teksty: teksty.slice(0, 12), ...GLOS_LEKTORA, jezyk: isPL() ? "pl" : "en" })
@@ -81,67 +84,62 @@ const Glos = {
 
   ucisz() {
     Glos._nr++;
-    try { if (Glos._zrodlo) Glos._zrodlo.stop(); } catch (_) { /* już skończone */ }
+    const zr = Glos._zrodlo, g = Glos._glosnosc;
     Glos._zrodlo = null;
+    if (zr) {
+      const t = Glos._ctx.currentTime;
+      g.gain.cancelScheduledValues(t);
+      g.gain.setValueAtTime(g.gain.value, t);
+      g.gain.linearRampToValueAtTime(0, t + GLOS_SCISZENIE);
+      try { zr.stop(t + GLOS_SCISZENIE + 0.01); } catch (_) { /* już skończone */ }
+    }
     try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (_) { /* brak */ }
     if (Glos._stan.mowi) Glos._ustaw({ mowi: false });
   },
 
-  // zdania po kolei; nowe powiedz() przerywa poprzednie. Zwraca Promise, który kończy się po ostatnim zdaniu.
-  async powiedz(zdania) {
-    const lista = (Array.isArray(zdania) ? zdania : [zdania]).map((z) => (z && z.tekst ? z : { tekst: String(z || "").trim() })).filter((z) => z.tekst);
+  // jedna kwestia {tekst, nagranie}; nowa ucisza poprzednią. Gotowy dźwięk rusza od razu, bez oddawania sterowania.
+  powiedz(k) {
     Glos.ucisz();
-    Glos._ostatnie = lista;
-    if (!lista.length || Glos.ustawienia().cisza) return;
-    const nr = Glos._nr;
-    lista.forEach((z) => Glos._dzwiek(z).catch(() => {}));
-    for (const z of lista) {
-      if (nr !== Glos._nr) return;
-      const ok = await Glos._grajDzwiek(z, nr);
-      if (nr !== Glos._nr) return;
-      if (!ok && Glos._bezLektora()) await Glos._grajPrzegladarka(z.tekst, nr);
-    }
+    Glos._ostatnia = k;
+    if (Glos.ustawienia().cisza) return;
+    const nr = Glos._nr, w = Glos._dzwiek(k);
+    if (w.gotowy) { Glos._graj(w.gotowy, nr); return; }
+    w.p.then((d) => { if (nr === Glos._nr) { if (d) Glos._graj(d, nr); else Glos._grajPrzegladarka(k.tekst, nr); } },
+      () => { if (nr === Glos._nr && Glos._bezLektora()) Glos._grajPrzegladarka(k.tekst, nr); });
   },
-  powtorz() { Glos.odblokuj(); if (Glos._ostatnie) Glos.powiedz(Glos._ostatnie); },
+  powtorz() { Glos.odblokuj(); if (Glos._ostatnia) Glos.powiedz(Glos._ostatnia); },
 
-  async _grajDzwiek(kwestia, nr) {
-    let dane;
-    try { dane = await Glos._dzwiek(kwestia); } catch (_) { return false; }
-    if (!dane) return false;
-    if (nr !== Glos._nr) return true;
+  _graj({ b, od }, nr) {
+    // strona odświeżona i jeszcze nikt nie kliknął: bez próby grania, od razu „Włącz głos”
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) { Glos._ustaw({ zablokowany: true }); return; }
     Glos.odblokuj();
     const ctx = Glos._ctx;
-    if (!ctx) return false;
-    if (ctx.state !== "running") { Glos._ustaw({ zablokowany: true, mowi: false }); Glos._nr++; return true; }
-    let bufor;
-    try { bufor = await ctx.decodeAudioData(dane.slice(0)); } catch (_) { return false; }
-    if (nr !== Glos._nr) return true;
-    return new Promise((gotowe) => {
-      const zr = ctx.createBufferSource();
-      zr.buffer = bufor;
-      zr.connect(Glos._an);
-      zr.onended = () => { if (Glos._zrodlo === zr) { Glos._zrodlo = null; Glos._ustaw({ mowi: false }); } gotowe(true); };
-      Glos._zrodlo = zr;
-      Glos._ustaw({ mowi: true, zablokowany: false });
-      zr.start();
-    });
+    if (!ctx) return;
+    const zr = ctx.createBufferSource(), g = ctx.createGain();
+    zr.buffer = b;
+    zr.connect(g);
+    g.connect(Glos._an);
+    zr.onended = () => { if (Glos._zrodlo === zr) { Glos._zrodlo = null; Glos._ustaw({ mowi: false }); } };
+    Glos._zrodlo = zr;
+    Glos._glosnosc = g;
+    zr.start(0, od);
+    Glos._ustaw({ mowi: true, zablokowany: false });
+    // kontekst dopiero wstaje po kliknięciu: dźwięk rusza razem z nim, a gdy przeglądarka go trzyma, zostaje przycisk
+    if (ctx.state !== "running") setTimeout(() => { if (nr === Glos._nr && ctx.state !== "running") { Glos.ucisz(); Glos._ustaw({ zablokowany: true }); } }, 600);
   },
 
   _grajPrzegladarka(tekst, nr) {
     const s = window.speechSynthesis;
-    if (!s || !window.SpeechSynthesisUtterance) return Promise.resolve(false);
-    const jezyk = isPL() ? "pl" : "en";
-    return new Promise((gotowe) => {
-      const w = new SpeechSynthesisUtterance(tekst);
-      w.lang = jezyk === "pl" ? "pl-PL" : "en-US";
-      const glosy = (s.getVoices() || []).filter((v) => (v.lang || "").toLowerCase().startsWith(jezyk));
-      const zenski = /zofia|paulina|ewa|female|kobiet|woman|samantha|ava/i;
-      const wybrany = glosy.find((v) => !zenski.test(v.name)) || glosy[0];
-      if (wybrany) w.voice = wybrany;
-      w.onstart = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: true, zablokowany: false }); };
-      w.onend = w.onerror = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: false }); gotowe(true); };
-      try { s.speak(w); } catch (_) { gotowe(false); }
-    });
+    if (!s || !window.SpeechSynthesisUtterance) return;
+    const jezyk = isPL() ? "pl" : "en", w = new SpeechSynthesisUtterance(tekst);
+    w.lang = jezyk === "pl" ? "pl-PL" : "en-US";
+    const glosy = (s.getVoices() || []).filter((v) => (v.lang || "").toLowerCase().startsWith(jezyk));
+    const zenski = /zofia|paulina|ewa|female|kobiet|woman|samantha|ava/i;
+    const wybrany = glosy.find((v) => !zenski.test(v.name)) || glosy[0];
+    if (wybrany) w.voice = wybrany;
+    w.onstart = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: true, zablokowany: false }); };
+    w.onend = w.onerror = () => { if (nr === Glos._nr) Glos._ustaw({ mowi: false }); };
+    try { s.speak(w); } catch (_) { /* zostaje tekst */ }
   },
 
   // poziomy pasm 0..1 do fali (n pasków); bez analizatora (głos przeglądarki) fala z czasu, gdy Jarvo mówi

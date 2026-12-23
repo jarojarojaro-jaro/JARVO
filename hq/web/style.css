@@ -1283,8 +1283,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 
 /* treść na ścianie; wchodzi, gdy winda stanie na piętrze */
 .j-poz-tresc { position: relative; z-index: 2; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 22px;
-  width: min(47%, 720px + var(--bok)); min-height: var(--j-vh, 100dvh); padding: 84px 0 64px var(--bok); animation: j-poz-wejdz .3s steps(4) .42s both; }
-.j-poz[data-krok="witaj"] .j-poz-tresc { animation-delay: 0s; }
+  width: min(47%, 720px + var(--bok)); min-height: var(--j-vh, 100dvh); padding: 84px 0 64px var(--bok); animation: j-poz-wejdz .2s steps(3) both; }
+/* tylko przejazd windą: treść wchodzi, gdy nowe piętro jest już pod napisami */
+.j-poz:is([data-krok="zajecie"], [data-krok="mozg"]) .j-poz-tresc { animation-delay: .3s; }
 @keyframes j-poz-wejdz { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
 .j-napis { --n: clamp(3px, .3vw, 6px); display: flex; flex-wrap: wrap; gap: calc(var(--n) * 1) calc(var(--n) * 5); margin: 0 0 calc(var(--n) * -1); color: var(--j-tekst); }
 .j-napis svg { display: block; width: calc(var(--w) * var(--n)); height: calc(var(--n) * 14); overflow: visible; }
@@ -1374,7 +1375,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-poz-sciana .j-poz-stos .j-i { grid-area: auto; transform: rotate(180deg); }
 /* dymek Jarva jak na jarvo.pl */
 .j-poz-mowa { position: absolute; z-index: 3; left: calc(var(--os) - var(--p) * 96); bottom: calc(var(--grunt) + var(--p) * 102); max-width: 300px; padding: 11px 15px 12px; background: #FFFDF4; color: #0E121A; font: 500 15px/1.45 var(--j-font-mono);
-  box-shadow: 0 0 0 3px var(--m0); animation: j-poz-wejdz .2s steps(3) .5s both; }
+  box-shadow: 0 0 0 3px var(--m0); animation: j-poz-wejdz .2s steps(3) .15s both; }
 .j-poz-mowa::after { content: ""; position: absolute; left: calc(var(--p) * 40); top: 100%; width: 18px; height: 18px; background: #FFFDF4; clip-path: polygon(0 0, 100% 0, 66% 0, 66% 33%, 33% 33%, 33% 66%, 0 66%); }
 .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa { left: calc(var(--os) - var(--p) * 8); bottom: calc(var(--grunt) + var(--p) * 62); max-width: min(320px, 100% - var(--os)); }
 .j-poz:is([data-krok="zajecie"], [data-krok="firma"], [data-krok="cel"], [data-krok="historia"]) .j-poz-mowa::after { left: calc(var(--p) * 2); }
@@ -1497,6 +1498,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz-gora .j-glos-b { min-width: 44px; justify-content: center; }
   .j-glos-b span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .j-poz-kto .j-fala { display: none; }
+  .j-poz:is([data-krok="zajecie"], [data-krok="cel"]) .j-poz-akcje .j-btn-glowny:disabled { display: none; }      /* zostaje „Pomiń pytanie” i „Wróć” w jednym rzędzie */
   .j-poz-kto b { font-size: 16px; }
   .j-poz-kto { gap: 8px; }
   .j-poz-gora { gap: 6px; }

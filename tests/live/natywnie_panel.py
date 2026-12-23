@@ -23,7 +23,7 @@ Punkty:
      OpenAI, bez logowania i bez konta); klucz API z rozpoznaniem dostawcy (sk-or-, sk-ant-, sk-, nieznany) i klucz
      odrzucony (atrapa trasy /app/klucz: 422 klucz_odrzucony z komunikatem pod polem)
   4. mózg z atrapy modelu (scripts/atrapa_modelu.py; profil jarvo: provider custom przez `hermes config set`) →
-     „Mam mózg. Zaczynam pierwszą sesję.” → wątek „Pierwsza sesja” z wpisem systemowym i odpowiedzią Jarva, a tura
+     „O, tak lepiej! Mam mózg, no to do roboty.” → wątek „Pierwsza sesja” z wpisem systemowym i odpowiedzią Jarva, a tura
      w dzienniku atrapy pod /p/jarvo/
   5. zrzuty: jasny i ciemny, 1440 i 390 px: pierwsze spotkanie, ekran startu i wątek „Pierwsza sesja”
      (poznanie-<motyw>-<szerokość>.jpg, start-…, sesja-…), z punktów 2–4 poznanie-witaj, poznanie-opowiesc,

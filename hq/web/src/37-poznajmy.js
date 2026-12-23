@@ -20,7 +20,7 @@ Object.assign(SLOWNIK.pl, {
   "poz.chatgpt_skopiowane": "Skopiowano", "poz.chatgpt_czekam": "Czekam, aż się zalogujesz…", "poz.chatgpt_laczy": "Zalogowano. Podłączam zespół…",
   "poz.chatgpt_wygasl": "Kod wygasł. Spróbuj jeszcze raz.", "poz.chatgpt_blad": "Logowanie się nie udało. Spróbuj jeszcze raz.",
   "poz.klucz_etykieta": "Klucz API", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Podłącz",
-  "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…", "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
+  "poz.klucz_lista": "Wczytuję listę dostawców…", "poz.klucz_sprawdzam": "Sprawdzam klucz u {nazwa}…", "poz.klucz_nieznany": "Nie poznaję tego klucza po początku. Wybierz dostawcę z listy poniżej.",
   "poz.klucz_dostawca": "Dostawca", "poz.klucz_wybierz": "Wybierz dostawcę",
   "poz.cli_jak": "Hermes będzie pytał ten program o każdą odpowiedź. Program musi być zalogowany na tym komputerze.",
   "poz.cli_uwaga": "Zewnętrzny agent: pracuje własnymi narzędziami, bez narzędzi floty (terminal Jarva, telefony, Komputer, lista zadań)",
@@ -83,10 +83,10 @@ Object.assign(SLOWNIK.pl, {
   "poz.kupon_klucz_u": "To długi kod od dostawcy modeli, na przykład OpenAI albo OpenRouter. Płacisz za użycie.",
   "poz.kupon_cli": "Mam program z subskrypcją",
   "poz.kupon_cli_o": "Na tym komputerze działa: {co}. Może odpowiadać za mnie, ale własnymi narzędziami.", "poz.zapisane": "Zapisane. Przeczytam wszystko, gdy dostanę mózg.",
-  "mowa.imie": "Cześć. Jestem Jarvo. A Ty? Jak masz na imię?", "mowa.zajecie": "Miło mi Cię poznać. Czym się zajmujesz?", "mowa.firma": "Masz swoją firmę?",
-  "mowa.firma_nazwa": "Jak nazywa się Twoja firma?", "mowa.cel": "Co jest teraz dla Ciebie najważniejsze?",
-  "mowa.historia": "Jeśli masz ochotę, opowiedz mi o sobie więcej. Możesz to też pominąć.", "mowa.mozg": "Brakuje mi tylko mózgu. Skąd mam go wziąć?",
-  "mowa.mozg_zapisane": "Zapisane. Teraz brakuje mi tylko mózgu. Skąd mam go wziąć?", "mowa.mam_mozg": "Mam mózg. Zaczynam pierwszą sesję.", "mowa.gotowe": "Zespół siada do pracy.",
+  "mowa.imie": "Cześć, jestem Jarvo. A Ty, jak masz na imię?", "mowa.zajecie": "Miło mi! To powiedz, czym się zajmujesz?", "mowa.firma": "A masz swoją firmę? Jak nie, to też dobrze.",
+  "mowa.firma_nazwa": "O, świetnie, a jak się nazywa?", "mowa.cel": "Dobra, i co jest teraz dla Ciebie najważniejsze?",
+  "mowa.historia": "A jak masz chwilę, opowiedz mi o sobie coś więcej, co tylko chcesz. Możesz też pominąć, nie obrażę się.", "mowa.mozg": "No dobrze, zostaje jeden drobiazg: mózg. Skąd go bierzemy?",
+  "mowa.mozg_zapisane": "Zapisane, zostaje jeden drobiazg: mózg. Skąd go bierzemy?", "mowa.mam_mozg": "O, tak lepiej! Mam mózg, no to do roboty.", "mowa.gotowe": "Zespół już siada do pracy.",
   "poz.final_o": "Zespół siada do pracy.",
   "poz.przejdz": "Przejdź od razu",
 });
@@ -99,7 +99,7 @@ Object.assign(SLOWNIK.en, {
   "poz.chatgpt_kopiuj": "Copy", "poz.chatgpt_skopiowane": "Copied", "poz.chatgpt_czekam": "Waiting for you to sign in…",
   "poz.chatgpt_laczy": "Signed in. Connecting the team…", "poz.chatgpt_wygasl": "The code expired. Try again.",
   "poz.chatgpt_blad": "Sign-in failed. Try again.", "poz.klucz_etykieta": "API key", "poz.klucz_przyklad": "sk-…", "poz.klucz_podlacz": "Connect",
-  "poz.klucz_sprawdzam": "Checking the key with {nazwa}…",
+  "poz.klucz_lista": "Loading the provider list…", "poz.klucz_sprawdzam": "Checking the key with {nazwa}…",
   "poz.klucz_nieznany": "I don't recognise this key by its prefix. Pick the provider from the list below.", "poz.klucz_dostawca": "Provider",
   "poz.klucz_wybierz": "Pick a provider",
   "poz.cli_jak": "Hermes will ask this program for every answer. The program must be signed in on this computer.",
@@ -165,10 +165,10 @@ Object.assign(SLOWNIK.en, {
   "poz.kupon_klucz_u": "It's a long code from a model provider such as OpenAI or OpenRouter. You pay per use.",
   "poz.kupon_cli": "I have a program with a subscription",
   "poz.kupon_cli_o": "Running on this computer: {co}. It can answer for me, but with its own tools.", "poz.zapisane": "Saved. I'll read all of it once I have a brain.",
-  "mowa.imie": "Hi. I'm Jarvo. And you? What's your name?", "mowa.zajecie": "Nice to meet you. What do you do?", "mowa.firma": "Do you have a business?",
-  "mowa.firma_nazwa": "What's your business called?", "mowa.cel": "What matters most to you right now?",
-  "mowa.historia": "If you feel like it, tell me more about you. You can skip this too.", "mowa.mozg": "All I need now is a brain. Where should I get one?",
-  "mowa.mozg_zapisane": "Saved. All I need now is a brain. Where should I get one?", "mowa.mam_mozg": "I have a brain. Starting the first session.", "mowa.gotowe": "The team is getting to work.",
+  "mowa.imie": "Hi, I'm Jarvo. And you, what's your name?", "mowa.zajecie": "Nice to meet you! So tell me, what do you do?", "mowa.firma": "Do you have your own business? If not, that's fine too.",
+  "mowa.firma_nazwa": "Oh, great, and what's it called?", "mowa.cel": "All right, and what matters most to you right now?",
+  "mowa.historia": "If you have a moment, tell me a bit more about you, anything you like. Or skip it, no hard feelings.", "mowa.mozg": "All right, just one small thing left: a brain. Where do we get one?",
+  "mowa.mozg_zapisane": "Saved, just one small thing left: a brain. Where do we get one?", "mowa.mam_mozg": "Oh, much better! I've got a brain, let's get to work.", "mowa.gotowe": "The team is getting to work.",
   "poz.final_o": "The team is getting to work.",
   "poz.przejdz": "Go there now",
 });
@@ -413,7 +413,7 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
         <option value="">${T("poz.klucz_wybierz")}</option>
         ${dostawcy.map((d) => html`<option key=${d.id} value=${d.id}>${d.nazwa}</option>`)}</select></label>
     <p class="j-mozg-o" aria-live="polite">${klucz.trim()
-      ? (nazwa ? html`<span class="j-poz-znacznik"><${Ikona} n="check" r=${13}/>${nazwa}</span>` : T("poz.klucz_nieznany"))
+      ? (nazwa ? html`<span class="j-poz-znacznik"><${Ikona} n="check" r=${13}/>${nazwa}</span>` : T(lista ? "poz.klucz_nieznany" : "poz.klucz_lista"))
       : (rejestracja
         ? html`${T("poz.klucz_brak")} <a href=${rejestracja} target="_blank" rel="noopener noreferrer">${rejestracja.replace(/^https?:\/\//, "").replace(/\/$/, "")}</a>`
         : html`${T("poz.klucz_brak")} <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a>`)}</p>
@@ -985,7 +985,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const zFirmy = T("poz.zaj.firma"), toFirma = (t) => t.trim().toLowerCase() === zFirmy.toLowerCase();
   const ustawZajecie = (t) => zmien({ zajecie: t, ...(toFirma(t) ? { maFirme: true } : toFirma(d.zajecie) && !d.firma ? { maFirme: null } : {}) });
   // odpowiedź jednym ruchem: wybrane na chwilę się podświetla, kartka ląduje na ścianie i idziemy dalej
-  const wybierz = (zrob) => { zrob(); clearTimeout(czas.current); czas.current = setTimeout(dalej, bezRuchu ? 0 : 650); };
+  const wybierz = (zrob) => { zrob(); clearTimeout(czas.current); czas.current = setTimeout(dalej, bezRuchu ? 0 : 160); };
   const nr = POZNANIE_KROKI.indexOf(krok), zostalo = HISTORIA_MAKS - historia.length;
   const naglowek = (t) => (Napis ? html`<${Napis} tekst=${t}/>` : html`<h1 class="j-napis is-tekst">${t.replace(/\*/g, "")}</h1>`);
   const glowny = (tekst, reszta) => html`<button type="submit" class="j-btn j-btn-glowny" ...${reszta}>${zapis.trwa ? html`<${Spinner}/>${T("poz.zapisuje")}` : html`${tekst}<i class="j-poz-strz" aria-hidden="true"></i>`}</button>`;

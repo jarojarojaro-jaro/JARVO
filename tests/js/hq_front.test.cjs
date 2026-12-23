@@ -2876,7 +2876,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.strictEqual(M.mozgLokalnyEta(45), "zostało ok. 45 s");
   assert.strictEqual(M.mozgLokalnyJednoZdanie("Błąd sieci — sprawdź połączenie. Więcej szczegółów."), "Błąd sieci: sprawdź połączenie.");
 
-  // pełne przejście w MozgLokalny i kwestia „Mam mózg. Zaczynam pierwszą sesję.”
+  // pełne przejście w MozgLokalny i kwestia „O, tak lepiej! Mam mózg, no to do roboty.”
   const drzewo = (x, out = []) => { if (Array.isArray(x)) x.forEach((y) => drzewo(y, out)); else if (x && x.s) { out.push(x); drzewo(x.v, out); } return out; };
   let stany = [], refs = [], efekty = [], idx = 0, ridx = 0;
   const gotoweWywolania = [], wyslanePost = [];
@@ -3062,11 +3062,12 @@ test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a p
   const uruchom = (nagrania, lektor) => {
     const w = [], bufor = () => Promise.resolve(new ArrayBuffer(0));
     const ctx = vm.createContext({
-      React: { useSyncExternalStore: (_s, g) => g() }, window: {}, Pamiec: { wez: () => null, daj: () => {} },
+      React: { useSyncExternalStore: (_s, g) => g() }, navigator: { userActivation: { hasBeenActive: false } },
+      window: { OfflineAudioContext: class { decodeAudioData() { return Promise.resolve({ sampleRate: 24000, getChannelData: () => [0, 0, 1] }); } } }, Pamiec: { wez: () => null, daj: () => {} },
       sklep: { stan: () => ({ funkcje: { glos: lektor } }) }, Zasoby: { adres: (p) => `/z/${p}` },
       fetch: (u) => { w.push(["nagranie", u]); return Promise.resolve({ ok: true, arrayBuffer: bufor }); },
       api: { glos: (c) => { w.push(["glos", c.tekst]); return bufor(); }, glosPrzygotuj: (c) => { w.push(["przygotuj", c.teksty]); return Promise.resolve({}); } },
-      isPL: () => true, T: (k) => k, Set, Map, Array, Promise, String, Object, Math, Date, Error,
+      isPL: () => true, T: (k) => k, Set, Map, Array, Promise, String, Object, Math, Date, Error, setTimeout,
     });
     vm.runInContext(zrodlo.replace('"@@NAGRANIA@@"', JSON.stringify(nagrania)) + "\n;globalThis.GL = Glos;", ctx, { filename: "36-glos.js" });
     return [ctx.GL, w];
@@ -3075,16 +3076,21 @@ test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a p
   const mapa = { pl: { imie: "glos-pl-imie-0123456789ab.mp3" }, en: { cel: "glos-en-cel-0123456789ab.mp3" } };
   ASYNC.push((async () => {
     const [bez, wBez] = uruchom({}, false);
+    const chwila = () => new Promise((r) => setTimeout(r, 5));
     bez.przygotuj([imie, cel]);
-    await bez.powiedz([imie, cel]);
+    bez.powiedz(imie);
+    await chwila();
     eq(wBez, []);
     const [g, w] = uruchom(mapa, true);
     g.przygotuj([imie, cel]);
-    await g.powiedz(imie);
-    await g.powiedz(cel);                                                   // nagranie jest tylko po angielsku
+    g.powiedz(imie);
+    g.powiedz(cel);                                                   // nagranie jest tylko po angielsku
+    await chwila();
     eq(w, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"], ["przygotuj", ["Co najważniejsze?"]], ["glos", "Co najważniejsze?"]]);
     const [n, wN] = uruchom(mapa, false);                                   // instalacja bez lektora: nagranie i tak gra
-    await n.powiedz(imie);
+    n.powiedz(imie);
+    n.powiedz(imie);
+    await chwila();
     eq(wN, [["nagranie", "/z/glos-pl-imie-0123456789ab.mp3"]]);
   })());
 });

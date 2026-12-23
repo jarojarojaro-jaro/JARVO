@@ -291,7 +291,7 @@ od środka, najpierw ciemny. Jarvo pyta bez modelu o imię (staje na szyldzie na
 najważniejsze, a kto chce, dopisuje własną opowieść; odpowiedzi przypina na ścianie. Trafiają do `USER.md` w skarbcu (pola
 szablonu `onboarding-interview`). Na końcu brakuje mózgu: konto ChatGPT (kod urządzenia), darmowy model na tym komputerze,
 program z subskrypcją albo klucz API (dostawca po przedrostku, sprawdzony u dostawcy; cała flota przechodzi na zestaw modeli
-tego dostawcy, `mozg.rs`). Podłączenie zapala cały budynek, Jarvo mówi „Mam mózg. Zaczynam pierwszą sesję.” i otwiera wątek
+tego dostawcy, `mozg.rs`). Podłączenie zapala cały budynek, Jarvo mówi „O, tak lepiej! Mam mózg, no to do roboty.” i otwiera wątek
 **Pierwsza sesja** (raz na instalację, skill `pierwsza-sesja`): Web szybki audyt strony, Sherlock 3 konkurentów,
 Łowca 10 firm z okolicy, potem 3 najważniejsze ruchy na ten tydzień ([HQ.md §2f](HQ.md#2f-aplikacja-rozmowa-pasek-szuflada)).
 Plugin dashboardu Hermesa (`hq/`), zakładka **Jarvo** pod `/jarvo` (pierwsza w menu; `/` i stary adres Bazy prowadzą tam
