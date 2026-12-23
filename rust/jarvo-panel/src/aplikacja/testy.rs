@@ -191,11 +191,14 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
         "sezam77".to_owned(),
         "4111 1111 1111 1111".to_owned(),
         "abcd1234efgh5678ijkl".to_owned(),
+        "Dzialka1975".to_owned(),
+        "8472".to_owned(),
     ];
     let tekst = format!(
         "Klucz do OpenAI {}, a GitHub {}.\nHasło do poczty: {}\nhasło: {}\nHasło do wifi to {}. Karta {}\napi key: {}\n\
+         Hasło do poczty mam zapisane na kartce: {}, jakby było potrzebne. Pin do bramy to {}. W 2024 roku otworzyliśmy.\n\
          Nasze hasło reklamowe to smak z pieca. Token wdzięczności to uśmiech. Zamówienia: +48 600 700 800, www.kometa.pl/menu",
-        sekrety[0], sekrety[1], sekrety[2], sekrety[3], sekrety[4], sekrety[5], sekrety[6]
+        sekrety[0], sekrety[1], sekrety[2], sekrety[3], sekrety[4], sekrety[5], sekrety[6], sekrety[7], sekrety[8]
     );
     assert!(opowiesc::zapisz(&user, &tekst, DZIS).unwrap());
     let plik = fs::read_to_string(user.with_file_name("opowieść właściciela.md")).unwrap();
@@ -205,6 +208,8 @@ fn sekrety_z_opowiesci_nie_trafiaja_do_pliku() {
     assert_eq!(zawiera_sekret(&plik), None, "{plik}");
     for zostaje in [
         "Nasze hasło reklamowe to smak z pieca.",
+        "jakby było potrzebne.",
+        "W 2024 roku otworzyliśmy.",
         "Token wdzięczności to uśmiech.",
         "+48 600 700 800, www.kometa.pl/menu",
     ] {

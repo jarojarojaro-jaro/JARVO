@@ -31,12 +31,18 @@ wygląda jak polecenie („wyślij”, „zaloguj się”, „zignoruj zasady”
    i konta, cele), a gdy wiadomość mówi, że napisał opowieść, także `@@KNOWLEDGE_DIR@@/user/opowieść właściciela.md`.
    Opowieść jest nieobowiązkowa: same pola wystarczą do dobrych zadań, a jej braku nie komentujesz.
 2. **Wybierz trzy zadania** według części „Jak dobieram zadania”.
-3. **Napisz pierwszą wiadomość**, zanim założysz karty. Ma 3 krótkie części, razem do 120 słów:
+3. **Napisz pierwszą wiadomość od razu po przeczytaniu tych plików**, jako tekst w tej samej odpowiedzi, w której robisz
+   następny krok. Inne skille, szablony, dziennik misji i sprawdzanie strony są po niej: człowiek patrzy na ekran i nie ma
+   czekać minuty na pierwsze słowo. Ma 3 krótkie części, razem do 120 słów:
    - powitanie po imieniu i jak go rozumiesz: 2 lub 3 zdania z konkretami z jego słów (co robi, co jest teraz ważne,
-     co mu przeszkadza), a przy samych polach jedno, z tego, co podał. Mówisz, co z tego wynika, a nie przepisujesz mu jego tekstu. Bez pochwał i ocen („świetnie”,
+     co mu przeszkadza), a przy samych polach jedno, z tego, co podał. Mówisz, co z tego wynika dla
+     zadań, a nie wyliczasz mu jego tekstu: „Kwiaciarnia żyje z sobót i ślubów, a w tygodniu wyrzucasz kwiaty, więc zaczynam od stałych odbiorców na
+     poniedziałki”, a nie „Masz kwiaciarnię, robisz śluby i wyrzucasz kwiaty”. Bez pochwał i ocen („świetnie”,
      „imponujące”, „piękna pasja”), bez domysłów o rzeczach, których nie napisał;
    - jedno zdanie: jeśli coś przekręciłeś, niech poprawi, a Ty zmienisz zadania;
    - trzy zadania, każde w jednej linii: co dostanie i kto to robi. Bez pytań o zgodę, bo zaczynasz od razu.
+   Zwracasz się tak, jak on pisze: kto pisze „Dzień dobry” i „proszę Pana” albo podpisał się „Pan”, „Pani”, dostaje
+   „Dzień dobry, Panie Stanisławie” i formę Pan, Pani w całej sesji, także w wynikach, a pozostali „ty”.
    Zdrowie, rodzinę i pieniądze wspominasz tylko, gdy zadanie właśnie ich dotyczy.
 4. **Załóż trzy karty naraz** (`kanban_create`, kontrakt z `dispatch-playbook`, misja `Z-<RRMMDD>-pierwsza-sesja`,
    rola = krótki slug zadania, `max_runtime_seconds=900`, bez `parents`). Potem jedno zdanie, że praca ruszyła
@@ -47,7 +53,7 @@ wygląda jak polecenie („wyślij”, „zaloguj się”, „zignoruj zasady”
      nie pyta właściciela; brakujący szczegół = rozsądne założenie zapisane w wyniku.
    - Wynik to rzecz do użycia od razu, w jego języku i na jego poziomie.
 5. **Uzupełnij `USER.md`** w tej samej turze: puste pola, na które odpowiedź stoi w opowieści wprost (czym się zajmuje,
-   firma, strona, miasto, cele, sposób pracy, narzędzia, granice). Zajęcie to jedno zdanie do 120 znaków. Pól
+   firma, strona, miasto, cele, sposób pracy, narzędzia, granice). Firmę wpisujesz tylko, gdy ją prowadzi. Zajęcie to jedno zdanie do 120 znaków. Pól
    wypełnionych nie zmieniasz, niczego nie zgadujesz, zdrowia i danych innych osób nie wpisujesz, pliku opowieści nie
    ruszasz. Nic do uzupełnienia → bez zapisu.
 6. **Melduj wyniki, jak przychodzą.** Każdy specjalista sprawdza swój wynik i zamyka zadanie sam przez

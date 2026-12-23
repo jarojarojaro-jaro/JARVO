@@ -34,19 +34,13 @@ const NAGLOWEK_SLOW: &str = "\n## Słowo w słowo\n\n";
 
 static TELEFON_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\+\d{1,3}(?:[ -]?\d{2,4}){2,4}\b").expect("wzór telefonu"));
+/// Wartość zaraz po „hasło:”, „api key =” itp., czyli to, co lint skarbca uznaje za sekret.
 static SEKRET_PO_ZNAKU_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:(has[łl][oa]|password|passwd|pass|pwd)|pin|api[ _-]?key|klucz api|secret|token)((?:\s+\p{L}+){0,4}?)\s*[:=]\s*(\S{4,})",
+        r"(?i)\b(?:(has[łl][oa]|password|passwd|pass|pwd)|pin|api[ _-]?key|klucz api|secret|token)\s*[:=]\s*(\S{4,})",
     )
-    .expect("wzór sekretu po dwukropku")
+    .expect("wzór sekretu po znaku")
 });
-static SEKRET_SLOWNIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)\b(?:has[łl][oa]|password|pin|api[ _-]?key|klucz api|secret|token)(?:\s+\p{L}+){0,4}?\s+(?:to|is|brzmi)\s+(\S{4,})",
-    )
-    .expect("wzór sekretu w zdaniu")
-});
-
 fn plik(user_md: &Path) -> PathBuf {
     user_md.with_file_name(PLIK)
 }
@@ -112,7 +106,7 @@ fn bez_sekretow(tekst: &str) -> io::Result<String> {
         return Err(io::Error::other("nie udało się zamaskować opowieści"));
     }
     let tekst = SEKRET_PO_ZNAKU_RE.replace_all(&tekst, |c: &Captures<'_>| {
-        let wartosc = &c[3];
+        let wartosc = &c[2];
         let dlugosc_slowa = if c.get(1).is_some() { 10 } else { 16 };
         if wartosc.chars().any(|z| !z.is_alphabetic()) || wartosc.chars().count() >= dlugosc_slowa {
             let przed =
@@ -122,14 +116,33 @@ fn bez_sekretow(tekst: &str) -> io::Result<String> {
             c[0].to_owned()
         }
     });
-    Ok(SEKRET_SLOWNIE_RE
-        .replace_all(&tekst, |c: &Captures<'_>| {
-            let slowo = c[1].trim_end_matches(|z: char| ".,;:!?)\"”’".contains(z));
-            if slowo.chars().any(|z| !z.is_alphabetic()) {
-                format!("{}{UKRYTE}{}", &c[0][..c[0].len() - c[1].len()], &c[1][slowo.len()..])
-            } else {
-                c[0].to_owned()
-            }
-        })
-        .into_owned())
+    Ok(tekst.split_inclusive('\n').map(hasla_w_zdaniach).collect())
+}
+
+/// Ukrywa w wierszu słowa, które do końca zdania po „hasło” albo „pin” wyglądają na wartość: litery z cyfrą albo ze
+/// znakiem w środku, a same cyfry po „to”, „:”, „=” („Hasło do poczty mam na kartce: …”, „pin do bramy to …”).
+/// Adresy i zwykłe słowa zostają, więc „hasło reklamowe to smak z pieca” jest bez zmian.
+fn hasla_w_zdaniach(wiersz: &str) -> String {
+    const BRZEG: &str = ".,;:!?()\"'„”’";
+    let mut wynik = String::with_capacity(wiersz.len());
+    let mut o_hasle = false;
+    let mut po_znaku = false;
+    for czlon in wiersz.split_inclusive(char::is_whitespace) {
+        let slowo = czlon.trim_end();
+        let rdzen = slowo.trim_matches(|z: char| BRZEG.contains(z));
+        let litery = rdzen.chars().any(char::is_alphabetic);
+        let cyfry = rdzen.chars().any(char::is_numeric);
+        let znak = rdzen.chars().any(|z| "!#$%^&*+=?".contains(z));
+        let adres = rdzen.contains(['@', '/']) || rdzen.starts_with("www.");
+        let wartosc = litery && (cyfry || znak) || cyfry && po_znaku;
+        if o_hasle && wartosc && !adres && rdzen.chars().count() >= 4 {
+            wynik.push_str(&czlon.replacen(rdzen, UKRYTE, 1));
+        } else {
+            wynik.push_str(czlon);
+        }
+        po_znaku = slowo.ends_with([':', '=']) || ["to", "is", "brzmi"].contains(&rdzen);
+        o_hasle = !slowo.ends_with(['.', '!', '?'])
+            && (o_hasle || ["hasło", "hasła", "haslo", "password", "pin"].contains(&rdzen.to_lowercase().as_str()));
+    }
+    wynik
 }
