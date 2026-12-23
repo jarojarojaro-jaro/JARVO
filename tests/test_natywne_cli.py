@@ -127,7 +127,8 @@ def _sh(skrypt: str, **env) -> subprocess.CompletedProcess:
 
 
 ATRAPA_UNAME = ('uname() { case "${1:-}" in -m) echo "$FAKE_M" ;; *) echo "$FAKE_S" ;; esac; }\n'
-                'sysctl() { echo "${FAKE_ARM64:-0}"; }\n')
+                'sysctl() { echo "${FAKE_ARM64:-0}"; }\n'
+                'defaults() { [ -n "${FAKE_JEZYKI:-}" ] && printf "(\\n%s\\n)\\n" "$FAKE_JEZYKI"; }\n')
 
 
 def _sh_na_sucho(tmp_path: Path, system: str, maszyna: str, **env) -> subprocess.CompletedProcess:
@@ -223,8 +224,10 @@ def test_bootstrap_sh_pod_dash_odmawia_czytelnie():
     dash = shutil.which("dash")
     if dash is None:
         pytest.skip("brak dash")
-    r = subprocess.run([dash, str(SH)], capture_output=True, text=True, encoding="utf-8", timeout=30)
-    assert r.returncode == 1 and "przez bash" in r.stderr
+    for locale, tekst in (("pl_PL.UTF-8", "przez bash"), ("C.UTF-8", "with bash")):
+        r = subprocess.run([dash, str(SH)], capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           env={**os.environ, "LC_ALL": locale})
+        assert r.returncode == 1 and tekst in r.stderr
 
 
 @pytest.mark.windows_only
@@ -333,9 +336,54 @@ def test_bootstrap_sh_na_sucho_wybiera_pliki_platformy(tmp_path, system, maszyna
 
 @pytest.mark.wymaga_bash
 def test_bootstrap_sh_odmawia_maca_z_intelem(tmp_path):
-    r = _sh_na_sucho(tmp_path, "Darwin", "x86_64", FAKE_ARM64="0")
+    r = _sh_na_sucho(tmp_path, "Darwin", "x86_64", FAKE_ARM64="0", FAKE_JEZYKI='    "pl-PL"')
     assert r.returncode == 1 and "Intel" in r.stderr and "I06" in r.stderr
     assert "pobierz" not in r.stdout
+
+
+SH_GLOWNY = REPO / "install.sh"
+
+
+@pytest.mark.wymaga_bash
+@pytest.mark.parametrize("system,jezyki,env,jezyk", [
+    ("Darwin", '    "en-US",\n    "pl-PL"', {"LC_ALL": "", "LANG": "pl_PL.UTF-8"}, "en"),      # macOS: system, nie LANG
+    ("Darwin", '    "pl-PL",\n    "en-US"', {"LC_ALL": "", "LANG": "C.UTF-8"}, "pl"),
+    ("Darwin", "    pl", {"LC_ALL": "", "LANG": "en_US.UTF-8"}, "pl"),
+    ("Darwin", "", {"LC_ALL": "", "LANG": "pl_PL.UTF-8"}, "en"),
+    ("Linux", "", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "pl_PL.UTF-8"}, "pl"),
+    ("Linux", "", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": ""}, "en"),
+    ("Linux", "", {"LC_ALL": "", "LC_MESSAGES": "", "LANG": "C.UTF-8"}, "en"),
+    ("Linux", "", {"LC_ALL": "POSIX", "LANG": "pl_PL.UTF-8"}, "en"),
+    ("Linux", "", {"LC_ALL": "", "LC_MESSAGES": "de_DE.UTF-8", "LANG": "pl_PL.UTF-8"}, "en"),
+])
+def test_bootstrap_sh_mowi_jezykiem_komputera(system, jezyki, env, jezyk):
+    r = _sh(ATRAPA_UNAME + f'source "{_msys(SH)}"\ndie "po polsku" "in English"\n', FAKE_S=system, FAKE_M="arm64",
+            FAKE_JEZYKI=jezyki.replace("\\n", "\n"), **env)
+    assert r.returncode == 1 and r.stderr.strip() == f"JARVO: {'po polsku' if jezyk == 'pl' else 'in English'}", r.stderr
+    # główny install.sh: ta sama reguła
+    funkcja = re.search(r"^jezyk\(\) \{.*?^\}\n", SH_GLOWNY.read_text(encoding="utf-8"), re.S | re.M).group(0)
+    r = _sh(ATRAPA_UNAME + "set -euo pipefail\n" + funkcja + 'jezyk; echo "$JEZYK"\n', FAKE_S=system,
+            FAKE_JEZYKI=jezyki.replace("\\n", "\n"), **env)
+    assert r.stdout.strip() == jezyk, r.stderr
+
+
+@pytest.mark.parametrize("plik", [SH, SH_GLOWNY], ids=["bootstrap", "glowny"])
+def test_sh_bez_zmiennej_przyklejonej_do_znaku_spoza_ascii(plik):
+    """bash 3.2 od Apple czyta „$pasek▄” jako nazwę razem z bajtem znaku i pada na `set -u`: tylko „${pasek}▄”."""
+    zle = [f"{nr}: {w.strip()}" for nr, w in enumerate(plik.read_text(encoding="utf-8").splitlines(), 1)
+           if not w.lstrip().startswith("#") and re.search(r"\$[A-Za-z_][A-Za-z0-9_]*[^\x00-\x7F]", w)]
+    assert not zle, zle
+
+
+@pytest.mark.linux_only
+def test_glowny_install_sh_na_zywym_ekranie_milczy(tmp_path):
+    """Od pierwszej chwili rysuje bootstrap; bez żywego ekranu jedno zdanie w języku komputera."""
+    skrypt = f'curl() {{ cat > /dev/null; echo "echo BOOTSTRAP"; }}; export -f curl; bash "{SH_GLOWNY}"'
+    kod, ekran = _w_terminalu(skrypt, tmp_path, JARVO_BEZ_PATH="1")
+    assert kod == 0 and ekran.split() == ["BOOTSTRAP"], ekran
+    for locale, zdanie in (("pl_PL.UTF-8", "Jarvo na Linuksie działa natywnie"), ("C.UTF-8", "Jarvo runs natively on Linux")):
+        kod, ekran = _w_terminalu(skrypt, tmp_path, JARVO_BEZ_PATH="1", NO_COLOR="1", LANG=locale)
+        assert kod == 0 and zdanie in ekran and "BOOTSTRAP" in ekran, ekran
 
 
 @pytest.mark.wymaga_bash
@@ -357,7 +405,7 @@ def test_bootstrap_sh_instalator_bez_jarvo_token(tmp_path):
         r = _sh(f'source "{_msys(SH)}"\nPY_KAT="{_msys(py_kat)}"; APP=/x/app; DRY=0\n'
                 'instalator\necho "KOD=$KOD"\n')
         assert r.returncode == 1, r.stdout + r.stderr
-        assert "KOD=" not in r.stdout and "błędem" in r.stderr
+        assert "KOD=" not in r.stdout and re.search("błędem|failed", r.stderr)
 
 
 @pytest.mark.wymaga_bash
@@ -379,7 +427,7 @@ def test_bootstrap_sh_pobiera_sprawdza_sume_i_rozpakowuje(tmp_path, serwer):
     assert (kat / ".jarvo-suma").read_text(encoding="utf-8").strip() == _sha(tgz)
     assert "uv 1.0: już jest" in r.stdout
     shutil.rmtree(kat)
-    r = _sh(skrypt("0" * 64))
+    r = _sh(skrypt("0" * 64), LC_ALL="pl_PL.UTF-8")
     assert r.returncode == 1 and "Suma sha256" in r.stderr
     assert not kat.exists() and not list(pobrane.glob("*.czesc"))
 
@@ -551,7 +599,15 @@ def test_bootstrap_sh_zywy_ekran_a_szczegoly_w_logu(tmp_path, serwer):
     # konsola bez UTF-8: ASCII zamiast bloków i polskich liter
     shutil.rmtree(tmp_path / "root")
     kod, ekran = _w_terminalu(skrypt(_sha(tgz)), tmp_path, LANG="C")
-    assert kod == 0 and ekran.isascii() and "Za okolo 8 minut" in ekran and "J A R V O" in ekran
+    assert kod == 0 and ekran.isascii() and "J A R V O" in ekran and "Downloading Jarvo: 2 of 4" in ekran
+    shutil.rmtree(tmp_path / "root")
+    kod, ekran = _w_terminalu(skrypt(_sha(tgz)), tmp_path, LANG="pl_PL")
+    assert kod == 0 and ekran.isascii() and "Za okolo 8 minut" in ekran
+    # angielski ekran błędu bez polskich słów
+    shutil.rmtree(tmp_path / "root")
+    kod, ekran = _w_terminalu(skrypt("0" * 64), tmp_path, LANG="en_US.UTF-8")
+    assert kod == 1 and "This step failed: Downloading Jarvo." in ekran and "doesn't match" in ekran
+    assert not re.search(r"[ąćęłńóśźż]|\b(plik|pobieram|nie)\b", ekran, re.I), ekran
 
 
 # ---------------------------------------------------------------- launcher i parser

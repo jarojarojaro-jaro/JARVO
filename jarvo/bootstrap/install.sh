@@ -26,11 +26,16 @@
 # curl … | JARVO_LEKKA=1 bash.
 # Na terminalu skrypt pokazuje robota i jedną żywą linię postępu, a szczegóły pisze do <logi>/instalacja.log; potem
 # oddaje ekran instalatorowi zmienną JARVO_EKRAN (rust/jarvo-logika-instalacji/src/ekran.rs). W potoku, w CI, przy
-# TERM=dumb i NO_COLOR: zwykły tekst linia po linii.
+# TERM=dumb i NO_COLOR: zwykły tekst linia po linii (zawsze po polsku: czyta go CI i `jarvo update`).
+# Ekran i błędy mówią językiem komputera (funkcja jezyk): polski albo, przy każdym innym, angielski.
+# Zmienna tuż przed znakiem spoza ASCII zawsze w klamrach (${x}▄): bash 3.2 od Apple bierze bajty znaku za część nazwy.
 # Bash 3.2 (macOS): bez tablic asocjacyjnych, ${x,,} i mapfile. Całość siedzi w funkcji main, więc ucięty transfer
 # `curl | bash` niczego nie uruchomi; wczytany przez `source` (testy) skrypt tylko definiuje funkcje.
 if [ -z "${BASH_VERSION:-}" ]; then              # `curl … | sh` (dash): czytelna odmowa zamiast błędu pipefail
-  echo "JARVO: uruchom ten skrypt przez bash: curl -fsSL <adres>/install.sh | bash" >&2
+  case "${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}" in
+    pl*) echo "JARVO: uruchom ten skrypt przez bash: curl -fsSL https://jarvo.pl/install.sh | bash" >&2 ;;
+    *) echo "JARVO: run this script with bash: curl -fsSL https://jarvo.pl/install.sh | bash" >&2 ;;
+  esac
   exit 1
 fi
 set -euo pipefail
@@ -38,13 +43,16 @@ set -euo pipefail
 REPO_GH="jarojarojaro-jaro/JARVO"
 ZNACZNIK="Jarvo natywnie (jarvo instaluj)"      # ten sam co w rust/jarvo-logika-instalacji/src/instalator.rs
 
+JEZYK=''                 # pl | en, ustawia go jezyk przy pierwszym tekście
+ZNAKI=utf8               # ascii = konsola bez UTF-8 (ekran_start)
 EKRAN=0                  # 1 = żywy ekran (ekran_start), 0 = linia po linii
 CURL_POSTEP=-#           # pasek curl; na żywym ekranie cisza (-sS), bo postęp rysuje linia
 
 say() { if [ "$EKRAN" = 1 ]; then dziennik "$*"; else printf '[jarvo] %s\n' "$*"; fi; }
 plan() { printf '  (na sucho) %s\n' "$*"; }
-die() {   # <pełny komunikat> [siec]
-  if [ "$EKRAN" = 1 ]; then ekran_blad "$1" "${2:-}"; else printf 'JARVO: %s\n' "$1" >&2; fi
+die() {   # <komunikat po polsku> <po angielsku> [siec]
+  t "$1" "$2"
+  if [ "$EKRAN" = 1 ]; then ekran_blad "$T" "${3:-}"; else printf 'JARVO: %s\n' "$T" >&2; fi
   exit 1
 }
 
@@ -89,8 +97,19 @@ ROBOT_ASCII='   .---------.o
 
 dziennik() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$LOG"; }
 
+jezyk() {   # ustawia JEZYK jak ekran.rs: macOS z ustawień systemu (pierwszy z AppleLanguages), Linux z locale
+  local l
+  if [ "$(uname -s)" = Darwin ]; then
+    l="$(defaults read -g AppleLanguages 2>/dev/null | sed -n 's/^[^A-Za-z]*\([A-Za-z][A-Za-z-]*\).*/\1/p' | head -n 1 || true)"
+  else
+    l="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
+  fi
+  case "$l" in pl|pl[-_.@]*) JEZYK=pl ;; *) JEZYK=en ;; esac
+}
+
 t() {   # <po polsku> <po angielsku>: ustawia T
   local q='"'
+  if [ -z "$JEZYK" ]; then jezyk; fi
   if [ "$JEZYK" = en ]; then T="$2"; return 0; fi
   T="$1"
   if [ "$ZNAKI" = ascii ]; then
@@ -184,7 +203,7 @@ naglowek() {
 }
 
 ekran_start() {   # żywy ekran tylko tam, gdzie terminal go umie; inaczej zostaje linia po linii
-  local rozmiar wiersze locale
+  local rozmiar wiersze
   if [ "$DRY" = 1 ] || [ ! -t 1 ] || [ "${JARVO_EKRAN:-}" = 0 ] || [ -n "${NO_COLOR:-}" ] || [ -n "${CI:-}" ]; then
     return 0
   fi
@@ -195,9 +214,6 @@ ekran_start() {   # żywy ekran tylko tam, gdzie terminal go umie; inaczej zosta
   if [ "$KOLUMNY" -lt 50 ] || [ "$wiersze" -lt 12 ]; then return 0; fi
   mkdir -p "$LOGI" 2>/dev/null && : 2>/dev/null >> "$LOGI/instalacja.log" || return 0
   LOG="$LOGI/instalacja.log"
-  locale="${LC_ALL:-${LC_MESSAGES:-${LANG:-}}}"
-  case "$locale" in ''|C|C.*|POSIX|pl|pl[_.@]*) JEZYK=pl ;; *) JEZYK=en ;; esac
-  ZNAKI=utf8
   case "$PLATFORMA:${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
     macos-*|*[Uu][Tt][Ff]8*|*[Uu][Tt][Ff]-8*) ;;
     *) ZNAKI=ascii ;;
@@ -258,10 +274,10 @@ linia() {   # żywa linia: pasek, procent, etap i czas do końca (jak Obraz::reg
     pasek="$pasek]"
   else
     barwa r 38; pasek="${ESC}[${B}m"; i=0
-    while [ "$i" -lt "$pelne" ]; do pasek="$pasek▄"; i=$((i + 1)); done
+    while [ "$i" -lt "$pelne" ]; do pasek="${pasek}▄"; i=$((i + 1)); done
     if [ "$TYKNIEC" -lt 5 ]; then barwa g 38; else B='38;5;107'; fi
     pasek="$pasek${ESC}[${B}m▄${ESC}[38;5;240m"; i=$((i + 1))
-    while [ "$i" -lt "$szer" ]; do pasek="$pasek▄"; i=$((i + 1)); done
+    while [ "$i" -lt "$szer" ]; do pasek="${pasek}▄"; i=$((i + 1)); done
     pasek="$pasek${ESC}[0m"
   fi
   i="$(printf '  %s  %3d%%  %-*s  %s' "$pasek" "$procent" "$miejsce" "$tekst" "${ESC}[38;5;245m$czas${ESC}[0m")"
@@ -289,18 +305,18 @@ polecenie_ponowne() {   # ustawia P: to samo polecenie z ustawieniami, z którym
   P="curl -fsSL https://jarvo.pl/install.sh | ${P}bash"
 }
 
-ekran_blad() {   # <pełny komunikat> [siec]: co się stało, co zrobić (jedno polecenie), gdzie log
-  local powod w log="$LOG"
+ekran_blad() {   # <komunikat> [siec]: co się stało, co zrobić (jedno polecenie), gdzie log
+  local powod w log="$LOG" wzor='^(BŁĄD|curl:|tar:)'
+  if [ "$JEZYK" = en ]; then wzor='^(curl:|tar:)'; fi       # wiersze BŁĄD są po polsku: zostają w logu
   case "$log" in "$HOME"/*) log="~/${log#"$HOME"/}" ;; esac
   dziennik "BŁĄD: $1"
-  powod="$(tail -n 5 "$LOG" | grep -E '^(BŁĄD|curl:|tar:)' | tail -n 1 || true)"
+  powod="$(tail -n 5 "$LOG" | grep -E "$wzor" | tail -n 1 || true)"
   barwa r 38
   if [ "$2" = siec ]; then t "Nie udało się pobrać plików." "The download failed."
   else t "Nie udał się etap „Pobieram Jarva”." "This step failed: Downloading Jarvo."; fi
   w='■'; if [ "$ZNAKI" = ascii ]; then w='!'; fi
   printf '%s[1A\r%s[J\n  %s %s\n' "$ESC" "$ESC" "${ESC}[${B}m$w${ESC}[0m" "${ESC}[1m$T${ESC}[0m"
-  t "${powod:-$1}" "${powod:-$1}"
-  printf '%s\n' "$T" | fold -s -w "$((KOLUMNY > 96 ? 90 : KOLUMNY - 6))" | while IFS= read -r w; do
+  printf '%s\n' "${powod:-$1}" | fold -s -w "$((KOLUMNY > 96 ? 90 : KOLUMNY - 6))" | while IFS= read -r w; do
     printf '    %s[38;5;245m%s%s[0m\n' "$ESC" "$w" "$ESC"
   done
   if [ "$2" = siec ]; then
@@ -351,18 +367,22 @@ platforma() {   # ustawia PLATFORMA
       if [ "$(sysctl -n hw.optional.arm64 2>/dev/null || true)" = "1" ]; then m=arm64; fi
       case "$m" in
         arm64|aarch64) PLATFORMA=macos-arm64 ;;
-        *) die "Jarvo nie działa na Macach z procesorem Intel: Hermes ich nie wspiera (docs/NATYWNIE.md, decyzja I06). Potrzebny Mac z Apple Silicon (M1 i nowsze)." ;;
+        *) die "Jarvo nie działa na Macach z procesorem Intel: Hermes ich nie wspiera (docs/NATYWNIE.md, decyzja I06). Potrzebny Mac z Apple Silicon (M1 i nowsze)." \
+             "Jarvo doesn't run on Intel Macs: Hermes doesn't support them. You need a Mac with Apple Silicon (M1 or newer)." ;;
       esac ;;
     Linux)
       case "$m" in
         x86_64|amd64) PLATFORMA=linux-x64 ;;
         aarch64|arm64) PLATFORMA=linux-arm64 ;;
-        *) die "Jarvo na Linuksie działa na x86_64 i aarch64, a ten komputer ma $m." ;;
+        *) die "Jarvo na Linuksie działa na x86_64 i aarch64, a ten komputer ma $m." \
+             "Jarvo on Linux runs on x86_64 and aarch64, and this computer is $m." ;;
       esac
       if ls /lib/ld-musl-* >/dev/null 2>&1 && ! ls /lib/ld-linux* /lib64/ld-linux* >/dev/null 2>&1; then
-        die "Ten Linux używa biblioteki musl (np. Alpine), a Python Jarva potrzebuje glibc."
+        die "Ten Linux używa biblioteki musl (np. Alpine), a Python Jarva potrzebuje glibc." \
+          "This Linux uses musl (e.g. Alpine), and Jarvo's Python needs glibc."
       fi ;;
-    *) die "Ten skrypt jest dla macOS i Linuksa (system: $s). Na Windows: irm https://raw.githubusercontent.com/$REPO_GH/main/jarvo/bootstrap/install.ps1 | iex" ;;
+    *) die "Ten skrypt jest dla macOS i Linuksa (system: $s). Na Windows: irm https://raw.githubusercontent.com/$REPO_GH/main/jarvo/bootstrap/install.ps1 | iex" \
+         "This script is for macOS and Linux (system: $s). On Windows: irm https://raw.githubusercontent.com/$REPO_GH/main/jarvo/bootstrap/install.ps1 | iex" ;;
   esac
 }
 
@@ -400,18 +420,21 @@ pobierz() {   # <adres> <cel> <sha256>: plik z dobrą sumą zostaje; zła suma =
   mkdir -p "$(dirname "$cel")"
   rm -f "$cel.czesc"
   wykonaj curl -fL "$CURL_POSTEP" --retry 3 --retry-delay 2 -o "$cel.czesc" "$url" \
-    || die "Nie udało się pobrać $url (sieć?). Uruchom polecenie ponownie." siec
+    || die "Nie udało się pobrać $url (sieć?). Uruchom polecenie ponownie." \
+           "Could not download $url (network?). Run the command again." siec
   jest="$(suma "$cel.czesc")"
   if [ "$jest" != "$sha" ]; then
     rm -f "$cel.czesc"
-    die "Suma sha256 pliku $url się nie zgadza (jest ${jest:0:12}…, ma być ${sha:0:12}…). Plik usunięty, niczego nie uruchomiłem."
+    die "Suma sha256 pliku $url się nie zgadza (jest ${jest:0:12}…, ma być ${sha:0:12}…). Plik usunięty, niczego nie uruchomiłem." \
+      "The sha256 of $url doesn't match (got ${jest:0:12}…, expected ${sha:0:12}…). The file was removed and nothing was run."
   fi
   mv -f "$cel.czesc" "$cel"
 }
 
 narzedzie() {   # <nazwa>: do $PROGRAM/narzedzia/<nazwa>/<wersja>; ustawia KAT
   local nazwa="$1" arch
-  plik "$PLATFORMA" "$nazwa" || die "Brak pliku $nazwa dla $PLATFORMA w tym skrypcie."
+  plik "$PLATFORMA" "$nazwa" || die "Brak pliku $nazwa dla $PLATFORMA w tym skrypcie." \
+    "This script has no $nazwa file for $PLATFORMA."
   KAT="$PROGRAM/narzedzia/$nazwa/$K"
   if [ -f "$KAT/.jarvo-suma" ] && [ "$(tr -d '[:space:]' < "$KAT/.jarvo-suma")" = "$S" ]; then
     say "$nazwa $K: już jest"
@@ -428,7 +451,7 @@ narzedzie() {   # <nazwa>: do $PROGRAM/narzedzia/<nazwa>/<wersja>; ustawia KAT
   pobierz "$U" "$arch" "$S"
   rm -rf "$KAT.new"
   mkdir -p "$KAT.new"
-  wykonaj tar -xzf "$arch" -C "$KAT.new" --strip-components="$P" || die "Nie udało się rozpakować $arch."
+  wykonaj tar -xzf "$arch" -C "$KAT.new" --strip-components="$P" || die "Nie udało się rozpakować $arch." "Could not unpack $arch."
   printf '%s\n' "$S" > "$KAT.new/.jarvo-suma"
   rm -rf "$KAT"
   mv "$KAT.new" "$KAT"
@@ -457,8 +480,10 @@ wersja() {   # ustawia SHA: pełny SHA z JARVO_REF albo z API (Accept: applicati
     return 0
   fi
   if [ "$EKRAN" = 1 ]; then SHA="$(sha_z_api "$adres" 2>> "$LOG")"; else SHA="$(sha_z_api "$adres")"; fi \
-    || die "Nie znalazłem wersji '$ref' w $REPO_GH. Prywatna kopia repo: ustaw JARVO_TOKEN; kopia bez gałęzi stabilna: JARVO_REF=main." siec
-  printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || die "API GitHuba nie podało SHA dla '$ref'."
+    || die "Nie znalazłem wersji '$ref' w $REPO_GH. Prywatna kopia repo: ustaw JARVO_TOKEN; kopia bez gałęzi stabilna: JARVO_REF=main." \
+           "Version '$ref' not found in $REPO_GH. Private copy of the repo: set JARVO_TOKEN; copy without the stabilna branch: JARVO_REF=main." siec
+  printf '%s' "$SHA" | grep -Eq '^[0-9a-f]{40}$' || die "API GitHuba nie podało SHA dla '$ref'." \
+    "The GitHub API returned no SHA for '$ref'."
 }
 
 adres_kodu() {   # archiwum commitu $1. Prywatna kopia: API przekierowuje na jednorazowy adres codeload; curl od 7.58
@@ -487,11 +512,14 @@ kod() {   # kod Jarva z commitu $SHA do $PROGRAM/app/<sha12> (bez .git); ustawia
   mkdir -p "$POBRANE"
   rm -f "$arch"
   wykonaj pobierz_kod "$arch" "$adres" \
-    || die "Nie udało się pobrać kodu Jarva ($adres). Uruchom polecenie ponownie." siec
+    || die "Nie udało się pobrać kodu Jarva ($adres). Uruchom polecenie ponownie." \
+           "Could not download Jarvo's code ($adres). Run the command again." siec
   rm -rf "$APP.new"
   mkdir -p "$APP.new"
-  wykonaj tar -xzf "$arch" -C "$APP.new" --strip-components=1 || die "Nie udało się rozpakować kodu Jarva."
-  [ -f "$APP.new/jarvo/start.py" ] || die "Archiwum $adres nie ma jarvo/start.py (zły ref? ustaw JARVO_REF)."
+  wykonaj tar -xzf "$arch" -C "$APP.new" --strip-components=1 || die "Nie udało się rozpakować kodu Jarva." \
+    "Could not unpack Jarvo's code."
+  [ -f "$APP.new/jarvo/start.py" ] || die "Archiwum $adres nie ma jarvo/start.py (zły ref? ustaw JARVO_REF)." \
+    "The archive $adres has no jarvo/start.py (wrong ref? set JARVO_REF)."
   printf '%s\n' "$SHA" > "$APP.new/.jarvo-wersja"
   if [ -n "${REF:-}" ]; then printf '%s\n' "$REF" > "$APP.new/.jarvo-ref"; fi
   rm -rf "$APP"                    # niepełny katalog po przerwanej próbie: mv wsunąłby nowy do środka
@@ -511,7 +539,8 @@ rdzen() {
   [ -f "$APP/scripts/rdzen.py" ] || return 0
   say "moduł natywny Jarva (jarvo_rdzen)"
   wykonaj "$py" -I -X utf8 "$APP/scripts/rdzen.py" zapewnij \
-    || die "Nie ma modułu natywnego Jarva (opis wyżej). Uruchom polecenie ponownie za kilka minut." siec
+    || die "Nie ma modułu natywnego Jarva (opis wyżej). Uruchom polecenie ponownie za kilka minut." \
+           "Jarvo's native module isn't available yet. Run the command again in a few minutes." siec
   if [ "$EKRAN" != 1 ]; then return 0; fi
   if [ ! -f "$APP/rust/jarvo-logika-instalacji/src/ekran.rs" ]; then
     EKRAN=0                        # starsza wersja (JARVO_REF) nie zna żywego ekranu: dalej linia po linii
@@ -520,7 +549,8 @@ rdzen() {
   fi
   krok 4 18 2                      # start.py pobiera programy przy pierwszym wywołaniu: teraz, z postępem
   wykonaj "$py" -I -X utf8 "$APP/jarvo/start.py" --wersja \
-    || die "Nie udało się pobrać programów Jarva (opis wyżej). Uruchom polecenie ponownie." siec
+    || die "Nie udało się pobrać programów Jarva (opis wyżej). Uruchom polecenie ponownie." \
+           "Could not download Jarvo's programs. Run the command again." siec
 }
 
 instalator() {   # python -I -X utf8 <app>/jarvo/start.py instaluj [opcje]
@@ -549,16 +579,18 @@ instalator() {   # python -I -X utf8 <app>/jarvo/start.py instaluj [opcje]
   case "$KOD" in
     0) ;;
     1) if [ "$EKRAN" = 1 ]; then exit 1; fi      # instalator pokazał już błąd, radę i log
-       die "Instalator Jarva zakończył się błędem (opis wyżej)." ;;
-    *) die "Instalator Jarva zakończył się błędem (opis wyżej)." ;;
+       die "Instalator Jarva zakończył się błędem (opis wyżej)." "Jarvo's installer failed (details above)." ;;
+    *) die "Instalator Jarva zakończył się błędem (opis wyżej)." "Jarvo's installer failed (details above)." ;;
   esac
 }
 
 main() {
   DRY="${JARVO_DRY_RUN:-0}"
   KOD=0
-  command -v curl >/dev/null 2>&1 || die "Brak programu curl: zainstaluj go menedżerem pakietów i uruchom polecenie ponownie."
-  command -v tar >/dev/null 2>&1 || die "Brak programu tar: zainstaluj go menedżerem pakietów i uruchom polecenie ponownie."
+  command -v curl >/dev/null 2>&1 || die "Brak programu curl: zainstaluj go menedżerem pakietów i uruchom polecenie ponownie." \
+    "curl is missing: install it with your package manager and run the command again."
+  command -v tar >/dev/null 2>&1 || die "Brak programu tar: zainstaluj go menedżerem pakietów i uruchom polecenie ponownie." \
+    "tar is missing: install it with your package manager and run the command again."
   platforma
   katalogi
   ekran_start

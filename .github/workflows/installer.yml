@@ -30,7 +30,7 @@ jobs:
       - name: Próba na sucho na prawdziwym macOS (przekazanie do instalacji natywnej)
         run: |
           out="$(JARVO_DRY_RUN=1 /bin/bash install.sh 2>&1)"; echo "$out"
-          grep -q "Jarvo na macOS działa natywnie" <<<"$out"
+          grep -q "Jarvo runs natively on macOS" <<<"$out"
           grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
           ! grep -q "apt-get\|get.docker.com\|colima\|brew install\|przeniesie" <<<"$out"
 
@@ -43,6 +43,6 @@ jobs:
         run: |
           bash -n install.sh
           out="$(JARVO_DRY_RUN=1 bash install.sh 2>&1)"; echo "$out"
-          grep -q "Jarvo na Linuksie działa natywnie" <<<"$out"
+          grep -q "Jarvo runs natively on Linux" <<<"$out"
           grep -qF "curl -fsSL https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/stabilna/jarvo/bootstrap/install.sh | bash" <<<"$out"
           ! grep -q "apt-get\|get.docker.com\|bin/jarvo\|przeniesie" <<<"$out"
