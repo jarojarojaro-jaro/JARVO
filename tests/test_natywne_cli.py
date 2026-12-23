@@ -473,6 +473,87 @@ def test_bootstrap_sh_kod_jarva_z_archiwum(tmp_path, serwer):
     assert not (app / "resztka").exists() and "już jest" in r.stdout
 
 
+# ---------------------------------------------------------------- żywy ekran
+
+EKRAN_RS = REPO / "rust" / "jarvo-logika-instalacji" / "src" / "ekran.rs"
+
+
+def test_robot_napis_i_czasy_takie_same_w_trzech_plikach():
+    """Bootstrap rysuje początek, instalator resztę tego samego ekranu: rysunek i czasy nie mogą się rozjechać."""
+    rs, sh, ps = (p.read_text(encoding="utf-8") for p in (EKRAN_RS, SH, PS1))
+
+    def tablica(nazwa: str) -> list[str]:
+        cialo = re.search(rf"const {nazwa}: \[&str; \d+\] = \[(.*?)\];", rs, re.S).group(1)
+        return [w.replace("\\\\", "\\") for w in re.findall(r'"(.*)",', cialo)]
+    for nazwa, w_ps in (("ROBOT", "JarvoRobot"), ("NAPIS", "JarvoNapis"), ("ROBOT_ASCII", None)):
+        wzor = tablica(nazwa)
+        assert wzor and re.search(rf"^{nazwa}='(.*?)'$", sh, re.S | re.M).group(1).split("\n") == wzor
+        if w_ps:
+            assert re.search(rf"\${w_ps} = @'\n(.*?)\n'@", ps, re.S).group(1).split("\n") == wzor
+    for nazwa, w_ps in (("CZAS_LEKKA", "JarvoCzasLekka"), ("CZAS_PELNA", "JarvoCzasPelna")):
+        czas = re.search(rf"const {nazwa}: u32 = (\d+);", rs).group(1)
+        assert f"\n{nazwa}={czas}\n" in sh and f"${w_ps} = {czas}\n" in ps
+
+
+def _w_terminalu(skrypt: str, tmp_path: Path, kolumny: int = 80, **env) -> tuple[int, str]:
+    """Skrypt basha w pseudoterminalu: (kod wyjścia, wszystko, co poszło na ekran)."""
+    import fcntl
+    import pty
+    import struct
+    import termios
+    czyste = {k: v for k, v in os.environ.items()
+              if not k.startswith(("JARVO_", "LC_", "SSH_")) and k not in ("CI", "NO_COLOR", "COLORTERM")}
+    czyste.update({"TERM": "xterm-256color", "LANG": "pl_PL.UTF-8", "HOME": str(tmp_path / "dom"),
+                   "JARVO_ROOT": str(tmp_path / "root"), **env})
+    pid, fd = pty.fork()
+    if pid == 0:
+        os.execvpe("bash", ["bash", "-c", skrypt], czyste)
+    fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 24, kolumny, 0, 0))
+    dane = b""
+    while True:
+        try:
+            porcja = os.read(fd, 65536)
+        except OSError:                          # Linux: EIO po zamknięciu drugiej strony
+            break
+        if not porcja:
+            break
+        dane += porcja
+    return os.waitstatus_to_exitcode(os.waitpid(pid, 0)[1]), dane.decode("utf-8")
+
+
+@pytest.mark.linux_only
+def test_bootstrap_sh_zywy_ekran_a_szczegoly_w_logu(tmp_path, serwer):
+    www, adres = serwer
+    tgz = _tar_gz({"uv-x/uv": b"atrapa-uv"})
+    (www / "uv.tar.gz").write_bytes(tgz)
+
+    def skrypt(sha: str) -> str:
+        return (f'sleep 0.2; source "{SH}"\n'
+                f"plik() {{ K=1.0; P=1; F=tar.gz; U='{adres}/uv.tar.gz'; S={sha}; }}\n"
+                "DRY=0; platforma; katalogi; ekran_start; krok 1 0 5; narzedzie uv; krok 2 5 7; narzedzie uv\n")
+    kod, ekran = _w_terminalu(skrypt(_sha(tgz)), tmp_path, JARVO_LEKKA="1")
+    assert kod == 0, ekran
+    assert "▀" in ekran and "Za około 5 minut" in ekran and "Pobieram Jarva: 2 z 4" in ekran
+    assert "[jarvo]" not in ekran and str(tmp_path / "root" / "program") not in ekran
+    log = (tmp_path / "root" / "logi" / "instalacja.log").read_text(encoding="utf-8")
+    assert "pobieram uv 1.0" in log and "uv 1.0: już jest" in log
+    # błąd: po ludzku, z jednym poleceniem (z ustawieniami tego przebiegu) i logiem
+    shutil.rmtree(tmp_path / "root")
+    kod, ekran = _w_terminalu(skrypt("0" * 64), tmp_path, JARVO_LEKKA="1", JARVO_TOKEN="tajny-klucz")
+    assert kod == 1 and "Coś się nie udało" in ekran and "Suma sha256" in ekran
+    assert f"JARVO_ROOT={tmp_path / 'root'} JARVO_LEKKA=1 bash" in ekran and "instalacja.log" in ekran
+    assert "tajny-klucz" not in ekran
+    # bez kolorów, w CI i na prostym terminalu: sam tekst linia po linii
+    for env in ({"NO_COLOR": "1"}, {"CI": "true"}, {"TERM": "dumb"}, {"JARVO_EKRAN": "0"}):
+        shutil.rmtree(tmp_path / "root")
+        kod, ekran = _w_terminalu(skrypt(_sha(tgz)), tmp_path, **env)
+        assert kod == 0 and "[jarvo] pobieram uv 1.0" in ekran and "\x1b" not in ekran, ekran
+    # konsola bez UTF-8: ASCII zamiast bloków i polskich liter
+    shutil.rmtree(tmp_path / "root")
+    kod, ekran = _w_terminalu(skrypt(_sha(tgz)), tmp_path, LANG="C")
+    assert kod == 0 and ekran.isascii() and "Za okolo 8 minut" in ekran and "J A R V O" in ekran
+
+
 # ---------------------------------------------------------------- launcher i parser
 
 # ---------------------------------------------------------------- instalator

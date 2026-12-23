@@ -21,6 +21,7 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::autostart;
 use jarvo_logika_instalacji::cli;
+use jarvo_logika_instalacji::ekran;
 use jarvo_logika_instalacji::hermes;
 use jarvo_logika_instalacji::instalator::{self, BladI, NodeFloty, Swiat, Wolumin, WynikAutostartu};
 use jarvo_logika_instalacji::manifest;
@@ -50,7 +51,7 @@ impl SwiatNatywny {
     fn z_czesciami(app: PathBuf, log: Option<Rc<RefCell<Log>>>) -> Self {
         SwiatNatywny {
             app,
-            env: std::env::vars().collect(),
+            env: std::env::vars().filter(|(k, _)| k != ekran::ZMIENNA).collect(),
             log,
             python_biezacy: None,
         }

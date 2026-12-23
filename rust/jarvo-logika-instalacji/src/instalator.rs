@@ -5636,6 +5636,30 @@ impl Stan {
         Ok(())
     }
 
+    /// Czy katalog polecenia `jarvo` jest już w PATH tego terminala.
+    fn polecenie_w_path(&self, path: &str, windows: bool) -> bool {
+        self.cel_polecenia.as_ref().is_some_and(|cel| {
+            let katalog = tekst_sciezki(&rodzic_pathlib(cel));
+            path.split(if windows { ';' } else { ':' }).any(|p| p == katalog)
+        })
+    }
+
+    /// Polecenie rozmowy, które działa od razu w tym terminalu: `jarvo` albo pełna ścieżka. Na Windows bootstrap
+    /// dopisuje katalog do PATH otwartego okna, więc wystarcza nazwa.
+    pub fn polecenie_rozmowy(&self, swiat: &dyn Swiat) -> Result<Option<PathBuf>, BladI> {
+        let Some(cel) = &self.cel_polecenia else {
+            return Ok(None);
+        };
+        let env = mapa_z_par(&swiat.env()?);
+        let path = env.get("PATH").map_or("", String::as_str);
+        let sama_nazwa = !self.bez_path && (swiat.windows() || self.polecenie_w_path(path, false));
+        Ok(Some(if sama_nazwa {
+            PathBuf::from("jarvo")
+        } else {
+            cel.clone()
+        }))
+    }
+
     pub fn polecenia(&mut self, swiat: &dyn Swiat) -> Result<String, BladI> {
         let chat = if self.u.dane.join("profiles").join("jarvo").is_dir() {
             "jarvo chat"
@@ -5644,16 +5668,13 @@ impl Stan {
         };
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
-        let path = env_map.get("PATH").cloned().unwrap_or_default();
-        let sep = if swiat.windows() { ';' } else { ':' };
+        let path = env_map.get("PATH").map_or("", String::as_str);
         let gdzie = if self.bez_path {
             match &self.cel_polecenia {
                 Some(cel) => format!("pełną ścieżką {}", tekst_sciezki(cel)),
                 None => "pełną ścieżką".to_owned(),
             }
-        } else if let Some(cel) = &self.cel_polecenia
-            && path.split(sep).any(|p| p == tekst_sciezki(&rodzic_pathlib(cel)))
-        {
+        } else if self.polecenie_w_path(path, swiat.windows()) {
             "działają już w tym terminalu".to_owned()
         } else {
             let mut gdzie = kiedy_dziala_path(swiat.windows(), MACOS);

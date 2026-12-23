@@ -22,7 +22,11 @@
 # Zmienne (opcjonalne): JARVO_ROOT, JARVO_REF (galaz, tag albo pelny SHA), JARVO_TOKEN (klucz do prywatnej kopii
 # repo: idzie tylko w naglowku do api.github.com, nigdy na ekran), JARVO_NO_AUTOSTART=1, JARVO_WEB_LOKALNIE=1,
 # JARVO_BEZ_PATH=1 (polecenie jarvo tylko w <root>\bin, PATH uzytkownika bez zmian: proby),
+# JARVO_LEKKA=1 i JARVO_DODATKI (jak w install.sh), JARVO_EKRAN=0 (bez zywego ekranu),
 # JARVO_DRY_RUN=1 (tylko plan, bez pobierania i zapisu; JARVO_FAKE_ARCH udaje wtedy architekture).
+# W oknie konsoli skrypt pokazuje robota i jedna zywa linie postepu, a szczegoly pisze do <root>\logi\instalacja.log;
+# potem oddaje ekran instalatorowi zmienna JARVO_EKRAN (rust/jarvo-logika-instalacji/src/ekran.rs). Przy
+# przekierowaniu, w CI, w ISE i przy NO_COLOR: zwykly tekst linia po linii.
 # Ten sam skrypt pod krotszym adresem: install.ps1 z katalogu glownego repo przekazuje tutaj (stare linki).
 #
 # Plik tylko ASCII i bez BOM: Windows PowerShell 5.1 czyta skrypt bez BOM w stronie kodowej ANSI, a `irm | iex`
@@ -57,21 +61,255 @@
        sha256 = '56cde3b1a1dcc36576753cb408ee0c3568d211baafa0eee40423adc147c480f2' }
   )
 
-  function JarvoKrok([string]$Tekst) { Write-Host "[jarvo] $Tekst" }
+  function JarvoKrok([string]$Tekst) {
+    if ($JarvoEkran.wlaczony) { JarvoDziennik $Tekst } else { Write-Host "[jarvo] $Tekst" }
+  }
   function JarvoPlan([string]$Tekst) { Write-Host "  (na sucho) $Tekst" -ForegroundColor DarkGray }
   function JarvoBlad([string]$Tekst) { throw "JARVO: $Tekst" }
+
+  # ---------------------------------------------------------------- zywy ekran
+  # Robot, napis i czasy te same co w rust/jarvo-logika-instalacji/src/ekran.rs (pilnuje tests/test_natywne_cli.py).
+  $JarvoCzasLekka = 310
+  $JarvoCzasPelna = 460
+  $JarvoRobot = @'
+................kk....
+...............kggk...
+...............kggk...
+...kkkkkkkkkkkkksk....
+..kwwwwwwwwwwwwwwwk...
+.kwwwwwwwwwwwwwwwwwk..
+krwwbbbbbbbbbbbbbwwrk.
+rrwwbbbbbbbbbbbbbwwrr.
+rrwwbbggbbggbbbbbwwrr.
+rrwwbbggbbbbggbbbwwrr.
+rrwwbbggbbggbbbbbwwrr.
+rrwwbbbbbbbbbbbbbwwrr.
+krwwwwwwwwwwwwwwwwsrk.
+.kwsssssssssssssssk...
+..kkkkrrrbbbrrrkkkk...
+...krrrrrbbbrrrrrk....
+..krrkrrrbbbrggkrrk...
+..kddkrrrbbbrrrkddk...
+..kwwkdddbbbdddkwwk...
+...kkknnnnnnnnnkkk....
+....kwwwrk..krwwwk....
+....kkkkkk..kkkkkk....
+'@
+  $JarvoNapis = @'
+..##...##...###...#..#...##....
+...#..#..#..#..#..#..#..#..#...
+...#..####..###...#..#..#..#...
+#..#..#..#..#.#....##...#..#.gg
+.##...#..#..#..#...##....##..gg
+...............................
+'@
+  $JarvoBarwy = @{ k = '35;43;59'; w = '242;241;232'; s = '201;197;182'; r = '212;33;61'; d = '152;22;44'
+                   b = '14;18;26'; g = '184;255;61'; n = '82;92;114' }
+  # stan ekranu: wspolny dla funkcji, bo hashtable idzie przez referencje
+  $JarvoEkran = @{ wlaczony = $false }
+
+  # polskie litery jako \uXXXX, bo plik jest w ASCII
+  function JarvoTekst([string]$Pl, [string]$En) {
+    if ($JarvoEkran.jezyk -eq 'en') { return $En }
+    return [regex]::Unescape($Pl)
+  }
+
+  function JarvoDziennik([string]$Tekst) {
+    $wiersz = "$([DateTime]::Now.ToString('yyyy-MM-dd HH:mm:ss')) $Tekst`n"
+    [IO.File]::AppendAllText($JarvoEkran.log, $wiersz, (New-Object System.Text.UTF8Encoding $false))
+  }
+
+  function JarvoBarwa([string]$Znak, [int]$Rodzaj) {
+    if ($JarvoBarwy.ContainsKey($Znak)) { return "$Rodzaj;2;$($JarvoBarwy[$Znak])" }
+    return [string]($Rodzaj + 1)
+  }
+
+  # dwa wiersze rysunku w jednym wierszu znakow: polbloki U+2580, U+2584 i pelny U+2588
+  function JarvoPiksele([string]$Rysunek) {
+    $wiersze = @($Rysunek -split "`r?`n")
+    $e = [string][char]27
+    for ($y = 0; $y -lt $wiersze.Count; $y += 2) {
+      $w = New-Object System.Text.StringBuilder
+      $teraz = ''
+      for ($x = 0; $x -lt $wiersze[$y].Length; $x++) {
+        $g = [string]$wiersze[$y][$x]
+        $d = [string]$wiersze[$y + 1][$x]
+        $styl = ''
+        $znak = ' '
+        if ($g -eq '.' -and $d -ne '.') { $znak = [char]0x2584; $styl = JarvoBarwa $d 38 }
+        elseif ($g -ne '.' -and $d -eq '.') { $znak = [char]0x2580; $styl = JarvoBarwa $g 38 }
+        elseif ($g -ne '.' -and $g -eq $d) { $znak = [char]0x2588; $styl = JarvoBarwa $g 38 }
+        elseif ($g -ne '.') { $znak = [char]0x2580; $styl = (JarvoBarwa $g 38) + ';' + (JarvoBarwa $d 48) }
+        if ($styl -ne $teraz) {
+          [void]$w.Append("$e[0m")
+          if ($styl) { [void]$w.Append("$e[${styl}m") }
+          $teraz = $styl
+        }
+        [void]$w.Append($znak)
+      }
+      [void]$w.Append("$e[0m")
+      $w.ToString()
+    }
+  }
+
+  # Zywy ekran tylko w oknie konsoli z kodami sterujacymi; inaczej zostaje linia po linii
+  function JarvoEkranStart([string]$Korzen, [string]$Program) {
+    if ($JarvoNaSucho -or $env:JARVO_EKRAN -eq '0' -or $env:NO_COLOR -or $env:CI) { return }
+    if ($Host.Name -ne 'ConsoleHost' -or -not $Host.UI.SupportsVirtualTerminal) { return }
+    try {
+      if ([Console]::IsOutputRedirected) { return }
+      $JarvoEkran.kolumny = [Console]::WindowWidth
+      if ($JarvoEkran.kolumny -lt 50 -or [Console]::WindowHeight -lt 12) { return }
+      $logi = Join-Path $Korzen 'logi'
+      New-Item -ItemType Directory -Force -Path $logi | Out-Null
+      $JarvoEkran.log = Join-Path $logi 'instalacja.log'
+      JarvoDziennik 'install.ps1'
+    } catch {
+      Write-Verbose "zywy ekran: $_"
+      return
+    }
+    $JarvoEkran.jezyk = 'en'
+    if ([Globalization.CultureInfo]::CurrentUICulture.Name -like 'pl*') { $JarvoEkran.jezyk = 'pl' }
+    $JarvoEkran.razem = $JarvoCzasPelna
+    if ($env:JARVO_LEKKA -eq '1') { $JarvoEkran.razem = $JarvoCzasLekka }
+    $JarvoEkran.start = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $JarvoEkran.zegar = [Diagnostics.Stopwatch]::StartNew()
+    $JarvoEkran.linia = ''
+    $JarvoEkran.wlaczony = $true
+
+    $minuty = [math]::Floor(($JarvoEkran.razem + 30) / 60)
+    $obok = @(JarvoPiksele $JarvoNapis) + ''
+    if (Test-Path -LiteralPath (Join-Path $Program 'current.json')) {
+      $obok += JarvoTekst 'Sprawdzam t\u0119 instalacj\u0119' 'Checking this installation'
+      $obok += JarvoTekst 'i dok\u0142adam, czego brakuje.' 'and adding what''s missing.'
+    } else {
+      $obok += JarvoTekst 'Wprowadzam si\u0119 na Tw\u00F3j komputer.' 'I''m moving into your computer.'
+      if ($env:SSH_CONNECTION) {
+        $obok += JarvoTekst "Za oko\u0142o $minuty minut b\u0119d\u0119 gotowy." "I'll be ready in $minuty min or so."
+      } else {
+        $obok += JarvoTekst "Za oko\u0142o $minuty minut otworz\u0119 panel." "Panel opens in $minuty minutes or so."
+      }
+    }
+    Write-Host ''
+    if ($JarvoEkran.kolumny -lt 60) {
+      foreach ($w in $obok) { Write-Host "  $w" }
+    } else {
+      $robot = @(JarvoPiksele $JarvoRobot)
+      $gora = [int][math]::Floor(($robot.Count - $obok.Count + 1) / 2)
+      for ($i = 0; $i -lt $robot.Count; $i++) {
+        $prawa = ''
+        if ($i -ge $gora -and ($i - $gora) -lt $obok.Count) { $prawa = $obok[$i - $gora] }
+        Write-Host "  $($robot[$i])   $prawa"
+      }
+    }
+    Write-Host ''
+    Write-Host ''
+  }
+
+  # Nastepna czesc pobierania: ktora z 4, sekunda przebiegu, ile zwykle trwa
+  function JarvoCzesc([int]$Ktora, [int]$Od, [int]$Ile) {
+    if (-not $JarvoEkran.wlaczony) { return }
+    $JarvoEkran.ktora = $Ktora
+    $JarvoEkran.od = $Od
+    $JarvoEkran.ile = $Ile
+    $JarvoEkran.kiedy = $JarvoEkran.zegar.Elapsed.TotalSeconds
+    JarvoLinia
+  }
+
+  # Zywa linia: pasek, procent, etap i czas do konca (jak Obraz::region w ekran.rs)
+  function JarvoLinia {
+    $e = [string][char]27
+    $t = $JarvoEkran.zegar.Elapsed.TotalSeconds
+    $reszta = $JarvoEkran.razem - $JarvoEkran.od - [math]::Min($t - $JarvoEkran.kiedy, $JarvoEkran.ile)
+    $procent = [int][math]::Floor($t * 100 / ($t + $reszta))
+    $szer = 18
+    if ($JarvoEkran.kolumny -lt 70) { $szer = 10 } elseif ($JarvoEkran.kolumny -ge 100) { $szer = 26 }
+    $minuty = [math]::Max(1, [int][math]::Round($reszta / 60))
+    $czas = JarvoTekst "ok. $minuty min" "about $minuty min"
+    $tekst = JarvoTekst "Pobieram Jarva: $($JarvoEkran.ktora) z 4" "Downloading Jarvo: $($JarvoEkran.ktora) of 4"
+    $miejsce = [math]::Min($JarvoEkran.kolumny - 2, 96) - 2 - $szer - 10 - $czas.Length
+    if ($tekst.Length -gt $miejsce) { $tekst = $tekst.Substring(0, $tekst.IndexOf(':')) }
+    $pelne = [int][math]::Floor($procent * $szer / 100)
+    $piksel = '38;5;107'
+    if ([int][math]::Floor($t * 2) % 2 -eq 0) { $piksel = JarvoBarwa 'g' 38 }
+    $blok = [string][char]0x2584
+    $w = "  $e[$(JarvoBarwa 'r' 38)m$($blok * $pelne)$e[${piksel}m$blok$e[38;5;240m$($blok * ($szer - $pelne - 1))$e[0m" +
+         "  $("$procent".PadLeft(3))%  $($tekst.PadRight($miejsce))  $e[38;5;245m$czas$e[0m"
+    if ($w -ne $JarvoEkran.linia) {
+      $JarvoEkran.linia = $w
+      Write-Host "$e[1A`r$w$e[K"
+    }
+  }
+
+  # Program przy zywym ekranie: wyjscie do logu, a linia zyje w trakcie. Proces z .NET, bo Start-Process gubi w 5.1
+  # kod wyjscia; argument z odstepem w cudzyslowie (cudzyslowow w argumentach nie ma, pilnuje test).
+  function JarvoWTle([string]$Plik, [string[]]$Argumenty) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $Plik
+    $psi.Arguments = (@($Argumenty | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+    $psi.WorkingDirectory = [Environment]::SystemDirectory
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [Text.Encoding]::UTF8
+    $psi.StandardErrorEncoding = [Text.Encoding]::UTF8
+    $proces = [Diagnostics.Process]::Start($psi)
+    $wyjscie = $proces.StandardOutput.ReadToEndAsync()
+    $bledy = $proces.StandardError.ReadToEndAsync()
+    while (-not $proces.WaitForExit(120)) { JarvoLinia }
+    foreach ($tekst in @($wyjscie.Result, $bledy.Result)) {
+      if ($tekst.Trim()) {
+        JarvoDziennik $tekst.TrimEnd()
+        $JarvoEkran.powod = @($tekst.Trim() -split "`r?`n")[-1]
+      }
+    }
+    return $proces.ExitCode
+  }
+
+  # To samo polecenie z ustawieniami, z ktorymi ruszylo (bez klucza JARVO_TOKEN)
+  function JarvoPonownie {
+    $w = ''
+    foreach ($n in 'JARVO_ROOT', 'JARVO_REF', 'JARVO_LEKKA', 'JARVO_DODATKI', 'JARVO_NO_AUTOSTART',
+                   'JARVO_WEB_LOKALNIE', 'JARVO_BEZ_PATH') {
+      $x = [Environment]::GetEnvironmentVariable($n)
+      if ($x) { $w += "`$env:$n = '$($x.Replace("'", "''"))'; " }
+    }
+    return $w + 'irm https://jarvo.pl/install.ps1 | iex'
+  }
+
+  # Blad na zywym ekranie: co sie stalo, co zrobic (jedno polecenie), gdzie log
+  function JarvoEkranBlad([string]$Tekst) {
+    $e = [string][char]27
+    JarvoDziennik "BLAD: $Tekst"
+    if ($JarvoEkran.powod) { $Tekst = $JarvoEkran.powod }
+    Write-Host "$e[1A`r$e[J"
+    Write-Host ("  $e[$(JarvoBarwa 'r' 38)m$([char]0x25A0)$e[0m $e[1m" +
+                (JarvoTekst 'Nie uda\u0142o si\u0119 pobra\u0107 Jarva.' 'Jarvo could not be downloaded.') + "$e[0m")
+    Write-Host "    $e[38;5;245m$($Tekst -replace '^JARVO: ', '')$e[0m"
+    Write-Host ''
+    Write-Host ('    ' + (JarvoTekst 'Sprawd\u017A internet i uruchom jeszcze raz (pobrane cz\u0119\u015Bci zostaj\u0105):' `
+                                     'Check your connection and run it again (finished parts are kept):'))
+    Write-Host "      $e[1m$(JarvoPonownie)$e[0m"
+    Write-Host ''
+    Write-Host "    $e[38;5;245m$(JarvoTekst 'Szczeg\u00F3\u0142y:' 'Details:') $($JarvoEkran.log)$e[0m"
+    Write-Host ''
+  }
 
   # Program spoza PowerShella. W Windows PowerShell 5.1 wiersz na stderr przy przekierowaniu staje sie bledem,
   # a przy ErrorActionPreference=Stop przerywa skrypt (curl.exe pisze tam pasek postepu): decyduje kod wyjscia.
   # Wywolanie bez przechwycenia, wiec program pisze wprost do konsoli (pasek, kolory, polskie znaki).
   function JarvoProgram([string]$Plik, [string[]]$Argumenty, [string]$Blad, [int[]]$Dozwolone = @(0)) {
-    $stary = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-      & $Plik @Argumenty
-      $kod = $LASTEXITCODE
-    } finally {
-      $ErrorActionPreference = $stary
+    if ($JarvoEkran.wlaczony) {
+      $kod = JarvoWTle $Plik $Argumenty
+    } else {
+      $stary = $ErrorActionPreference
+      $ErrorActionPreference = 'Continue'
+      try {
+        & $Plik @Argumenty
+        $kod = $LASTEXITCODE
+      } finally {
+        $ErrorActionPreference = $stary
+      }
     }
     if ($Dozwolone -notcontains $kod) { JarvoBlad "$Blad (kod $kod)" }
   }
@@ -179,11 +417,12 @@
     Move-Item -LiteralPath $czesc -Destination $Cel -Force
   }
 
-  # curl.exe (Windows 10 1803+) z paskiem postepu; bez niego Invoke-WebRequest
+  # curl.exe (Windows 10 1803+) z paskiem postepu (na zywym ekranie bez niego); bez niego Invoke-WebRequest
   function JarvoSciagnij([string]$Url, [string]$Cel) {
     $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
     if (Test-Path -LiteralPath $curl) {
-      JarvoProgram $curl @('-fL', '--retry', '3', '--retry-delay', '2', '--progress-bar', '-o', $Cel, $Url) "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie"
+      $postep = $(if ($JarvoEkran.wlaczony) { '-sS' } else { '--progress-bar' })
+      JarvoProgram $curl @('-fL', '--retry', '3', '--retry-delay', '2', $postep, '-o', $Cel, $Url) "nie udalo sie pobrac $Url (siec?). Uruchom polecenie ponownie"
     } else {
       Invoke-WebRequest -UseBasicParsing -Uri $Url -OutFile $Cel
     }
@@ -316,9 +555,16 @@
   function JarvoUruchomInstalator([string]$Python, [string[]]$Argumenty) {
     $klucz = $env:JARVO_TOKEN
     Remove-Item -LiteralPath 'Env:JARVO_TOKEN' -ErrorAction SilentlyContinue
+    if ($JarvoEkran.wlaczony) {
+      # instalator rysuje dalej w tym oknie, wiec bez przechwycenia; blad, rade i log pokazuje sam
+      $env:JARVO_EKRAN = "$($JarvoEkran.start) $($JarvoEkran.jezyk) 24 utf8 1"
+      $JarvoEkran.wlaczony = $false
+      $JarvoEkran.oddany = $true
+    }
     try {
       JarvoProgram $Python $Argumenty 'instalator Jarva zakonczyl sie bledem (opis wyzej)'
     } finally {
+      if ($JarvoEkran.oddany) { Remove-Item -LiteralPath 'Env:JARVO_EKRAN' -ErrorAction SilentlyContinue }
       if ($klucz) { $env:JARVO_TOKEN = $klucz }
     }
   }
@@ -335,27 +581,38 @@
     if (-not (Test-Path -LiteralPath $skrypt)) { return }
     JarvoKrok 'modul natywny Jarva (jarvo_rdzen)'
     JarvoProgram $Python @('-I', '-X', 'utf8', $skrypt, 'zapewnij') 'nie ma modulu natywnego Jarva (opis wyzej); uruchom polecenie ponownie za kilka minut'
+    if (-not $JarvoEkran.wlaczony) { return }
+    if (-not (Test-Path -LiteralPath (Join-Path $App 'rust\jarvo-logika-instalacji\src\ekran.rs'))) {
+      $JarvoEkran.wlaczony = $false               # starsza wersja (JARVO_REF) nie zna zywego ekranu
+      return
+    }
+    JarvoCzesc 4 18 2                             # start.py pobiera programy przy pierwszym wywolaniu: teraz, z postepem
+    JarvoProgram $Python @('-I', '-X', 'utf8', (Join-Path $App 'jarvo\start.py'), '--wersja') 'nie udalo sie pobrac programow Jarva'
   }
 
   function JarvoInstaluj {
-    JarvoKrok 'Jarvo natywnie: instalacja bez WSL i bez Dockera'
     $platforma = JarvoPlatforma (JarvoArchitektura)
     $korzen = JarvoKorzen
     $program = JarvoKatalogProgramu $korzen
+    JarvoEkranStart $korzen $program
+    JarvoKrok 'Jarvo natywnie: instalacja bez WSL i bez Dockera'
     $pobrane = Join-Path $korzen 'cache\pobrane'
     JarvoKrok "platforma $platforma, katalog $korzen"
     $python = $null
     foreach ($wpis in @($JarvoPliki | Where-Object { $_.platforma -eq $platforma })) {
       $cel = JarvoKatalogNarzedzia $program $wpis
+      if ($wpis.nazwa -eq 'uv') { JarvoCzesc 1 0 5 } else { JarvoCzesc 2 5 7 }
       JarvoNarzedzie $wpis $cel $pobrane
       if ($wpis.nazwa -eq 'python313') { $python = Join-Path $cel 'python.exe' }
     }
     $ref = $env:JARVO_REF
     if (-not $ref) { $ref = 'stabilna' }
+    JarvoCzesc 3 12 4
     $sha = JarvoWersja $ref
     if (-not $sha) { $sha = 'SHA-z-' + ($ref -replace '[^\w.-]', '_') }     # tylko na sucho: SHA zna dopiero API
     $app = Join-Path $program ('app\' + $sha.Substring(0, [math]::Min(12, $sha.Length)))
     JarvoKod $sha $app $pobrane $python $ref
+    JarvoCzesc 4 16 2
     JarvoRdzen $python $app
     $argumenty = @('-I', '-X', 'utf8', (Join-Path $app 'jarvo\start.py'), 'instaluj')
     if ($env:JARVO_NO_AUTOSTART -eq '1') { $argumenty += '--bez-autostartu' }
@@ -368,13 +625,23 @@
     JarvoUruchomInstalator $python $argumenty
     $bin = Join-Path $korzen 'bin'
     if ($env:JARVO_BEZ_PATH -eq '1') {
-      JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel."
+      if (-not $JarvoEkran.oddany) {
+        JarvoKrok "Gotowe. Polecenie: $bin\jarvo.cmd (PATH bez zmian: JARVO_BEZ_PATH=1), np. $bin\jarvo.cmd panel."
+      }
       return
     }
     if (-not (@($env:Path -split ';') -contains $bin)) { $env:Path = "$env:Path;$bin" }   # to okno tez
+    if ($JarvoEkran.oddany) { return }              # koniec pokazal instalator
     JarvoKrok ('Gotowe. Polecenie jarvo dziala w tym oknie i w kazdym nowym (Windows Terminal: po zamknieciu ' +
                'wszystkich jego okien): jarvo (rozmowa w terminalu), jarvo panel, jarvo status, jarvo doctor.')
   }
 
-  JarvoInstaluj
+  try {
+    JarvoInstaluj
+  } catch {
+    if ($JarvoEkran.wlaczony) { JarvoEkranBlad $_.Exception.Message }
+    elseif (-not ($JarvoEkran.oddany -and $LASTEXITCODE -eq 1)) { throw }
+    # blad jest juz na ekranie po ludzku, bez czerwonego sladu; z pliku kod wyjscia 1, a `irm | iex` nie zamyka okna
+    if ($PSCommandPath) { exit 1 }
+  }
 }
