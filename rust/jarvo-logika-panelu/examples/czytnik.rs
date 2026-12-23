@@ -22,7 +22,7 @@ fn main() {
             let t = Instant::now();
             let w = cz.os_sesji(Some(p), n, &[], false);
             println!("os {n} {:?} {}", t.elapsed(), rss());
-            out += &format!("{}\n", serde_json::to_string(&w).unwrap());
+            out += &format!("{}\n", serde_json::to_string(&*w).unwrap());
             for k in w["wpisy"]
                 .as_array()
                 .unwrap()

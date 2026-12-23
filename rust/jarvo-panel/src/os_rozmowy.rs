@@ -372,13 +372,13 @@ fn plik_omp(home: &Path, r: &Value) -> Result<PlikOmp, Blad> {
     }
 }
 
-fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Value, Blad> {
+fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Arc<Value>, Blad> {
     let Some(r) = r.filter(|v| prawdziwa(v)) else {
-        return Ok(z_bladem("brak czytnika"));
+        return Ok(Arc::new(z_bladem("brak czytnika")));
     };
     let dane = plik_omp(home, r)?;
     let Some(plik) = dane.plik else {
-        return Ok(z_bladem(&dane.blad));
+        return Ok(Arc::new(z_bladem(&dane.blad)));
     };
     let obce = match dane.wpis.as_ref() {
         Some(w) => hq_omp_sesje::obce_tury(w)?,
@@ -544,7 +544,7 @@ impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
         })
     }
 
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Value, Blad> {
+    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, Blad> {
         omp_os_z(self.home, r)
     }
 
@@ -1648,7 +1648,7 @@ fn strona_osi(stan: &Stan, wid: &str, przed: &str, po: &str, limit: i64) -> Resu
     let od = std::time::Instant::now();
     let strona = strona_osi_z_pamieci(stan, wid, przed, po, limit);
     if od.elapsed() > std::time::Duration::from_millis(300) {
-        crate::oddaj_pamiec(); // cała historia czytana od zera
+        crate::pamiec::oddaj(); // cała historia czytana od zera
     }
     strona
 }

@@ -1897,7 +1897,7 @@ impl Sasiad for SwiatNatywny {
             _ => Vec::new(),
         };
         let mut c = self.czytnik.lock().unwrap_or_else(|e| e.into_inner());
-        Ok(c.os_sesji(plik, ostatnie, &lista, prawda))
+        Ok(Arc::unwrap_or_clone(c.os_sesji(plik, ostatnie, &lista, prawda)))
     }
 
     fn szczegoly(&self, plik: &Path, wpis: &str, id: &str) -> Result<Option<Value>, Self::Blad> {
