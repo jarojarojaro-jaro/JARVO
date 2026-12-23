@@ -13,6 +13,7 @@ mod zaleznosci;
 
 use std::collections::HashMap;
 use std::io::{self, Write};
+use std::rc::Rc;
 
 use serde_json::Value;
 
@@ -22,6 +23,7 @@ use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::aktualizacja::{
     self as rdzen, BladAkt, Kontekst, LogBox, MagazynBox, OpcjePolecenia, WyjsciePolecenia,
 };
+use jarvo_logika_instalacji::ekran::{self, Ekran, Tryb};
 
 use crate::otoczenie::{OtoczenieNatywne, ZapleczeNatywne};
 use crate::zaleznosci::{ZaleznosciNatywne, czytaj_magazyn_natywny};
@@ -108,8 +110,17 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
         d: &mut d,
         przerwanie: &mut przerwanie,
     };
+    // człowiek przy terminalu widzi ekran jak przy instalacji; potok, panel, --json i --sprawdz: linia po linii
+    let zywy = (!opcje.json && !opcje.pomocnik && !opcje.sprawdz)
+        .then(|| Ekran::otworz(Tryb::Aktualizacja, false, &|n| env.get(n).cloned()))
+        .flatten()
+        .map(Rc::new);
+    let ekran = zywy.clone();
     let log: LogBox = Box::new(move |tekst: &str| {
-        pisz_bezpiecznie(jako_json, tekst);
+        match &ekran {
+            Some(e) => e.wiersz(tekst),
+            None => pisz_bezpiecznie(jako_json, tekst),
+        }
         Ok(())
     });
     let magazyn: MagazynBox = Box::new(|u: &Uklad| czytaj_magazyn_natywny(u));
@@ -129,9 +140,19 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
             wypisz: &mut wypisz,
         },
     );
-    match wynik {
+    let wynik = match wynik {
         Ok(kod) => Ok(kod),
         Err(BladAkt::Przerwanie) => Ok(130),
         Err(e) => Err(blad_akt_do_bledu(e)),
-    }
+    };
+    let Some(zywy) = zywy else {
+        return wynik;
+    };
+    let kod = wynik.unwrap_or_else(|e| {
+        zywy.wiersz(&format!("BŁĄD: {e}"));
+        1
+    });
+    let dom = jarvo_fundament::system::dom().unwrap_or_default();
+    zywy.koniec_aktualizacji(kod, &ekran::skrocona_sciezka(&u.logi.join("aktualizacja.log"), &dom));
+    Ok(kod)
 }

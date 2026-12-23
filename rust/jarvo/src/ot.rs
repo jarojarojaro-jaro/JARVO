@@ -155,7 +155,8 @@ impl<M: Moduly> OtoczenieCli for Otoczenie<M> {
     }
 
     fn otworz(&self, adres: &str) -> Result<(), Blad> {
-        pomoc::otworz(adres, &self.zmienne())
+        jarvo_logika_instalacji::ekran::otworz_w_przegladarce(adres, &self.zmienne());
+        Ok(())
     }
 
     fn na_pierwszym_planie(&self, _argv: &[String], _env: &Value) -> Result<Option<i32>, Blad> {

@@ -1,4 +1,4 @@
-//! Wspólne wykonanie natywne dla `OtoczenieCli`: środowisko, procesy, HTTP, porty, przeglądarka i czas.
+//! Wspólne wykonanie natywne dla `OtoczenieCli`: środowisko, procesy, HTTP, porty i czas.
 //! Wszystko idzie przez skrzynie logiki i bibliotekę standardową.
 
 use std::collections::HashMap;
@@ -189,46 +189,6 @@ pub(super) fn program_bezwzgledny(nazwa: &str, env: &HashMap<String, String>) ->
         return Ok(None);
     }
     Ok(Some(p.to_string_lossy().into_owned()))
-}
-
-/// Otwarcie adresu w przeglądarce systemu (jak `webbrowser.open`, bez wywracania polecenia brakiem przeglądarki).
-pub(super) fn otworz(adres: &str, env: &HashMap<String, String>) -> Result<(), Blad> {
-    let mut przerwanie = || Ok::<(), io::Error>(());
-    if instalator::WINDOWS {
-        let cmd = instalator::systemowy_core("cmd", true, env).unwrap_or_else(|| "cmd".to_owned());
-        let argv = vec![
-            cmd,
-            "/C".to_owned(),
-            "start".to_owned(),
-            String::new(),
-            adres.to_owned(),
-        ];
-        let _ = jarvo_logika_instalacji::zmiany_hosta::uruchom_domyslnie(&argv, 20.0, &mut przerwanie);
-        return Ok(());
-    }
-    if instalator::MACOS {
-        let argv = vec!["/usr/bin/open".to_owned(), adres.to_owned()];
-        let _ = jarvo_logika_instalacji::zmiany_hosta::uruchom_domyslnie(&argv, 20.0, &mut przerwanie);
-        return Ok(());
-    }
-    let path = env.get("PATH").map(|s| OsString::from(s.as_str()));
-    let programy: [(&str, &[&str]); 4] = [
-        ("xdg-open", &[] as &[&str]),
-        ("gio", &["open"]),
-        ("gvfs-open", &[] as &[&str]),
-        ("kde-open", &[] as &[&str]),
-    ];
-    for (program, prefiks) in programy {
-        let Some(p) = system::ktory(OsStr::new(program), path.as_deref()) else {
-            continue;
-        };
-        let mut argv = vec![p.to_string_lossy().into_owned()];
-        argv.extend(prefiks.iter().map(|s| (*s).to_owned()));
-        argv.push(adres.to_owned());
-        let _ = jarvo_logika_instalacji::zmiany_hosta::uruchom_domyslnie(&argv, 20.0, &mut przerwanie);
-        break;
-    }
-    Ok(())
 }
 
 /// Odłączony proces w tle z wyjściem dopisywanym do `log`, w otoczeniu bez sekretów (jak `env_floty`).

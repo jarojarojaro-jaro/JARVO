@@ -29,7 +29,12 @@ Krótszy adres po wgraniu strony: `curl -fsSL https://jarvo.pl/install.sh | bash
   instalacji bez pytań),
   `JARVO_NO_AUTOSTART=1`, `JARVO_WEB_LOKALNIE=1` (front panelu od nowa), `JARVO_BEZ_PATH=1` (polecenie `jarvo` tylko
   w `<root>/bin`), `JARVO_LEKKA=1` (lekka instalacja: sam rdzeń, niżej „Lekka instalacja”), `JARVO_DODATKI` (dodatki
-  lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`).
+  lekkiej instalacji od razu, np. `ocr,lektor`), `JARVO_DRY_RUN=1` (sam plan; w install.ps1 razem z `JARVO_FAKE_ARCH`),
+  `JARVO_EKRAN=0` (bez żywego ekranu).
+- Na terminalu widać robota, jedną żywą linię (etap, procent, czas do końca) i gotowe etapy, a na końcu adres panelu,
+  który otwiera się sam, gdy jest przeglądarka. Po błędzie: co się stało, jedno polecenie i ścieżka logu. Szczegóły są
+  w `instalacja.log` (`jarvo update`: `aktualizacja.log`) w katalogu logów. Potok, plik, CI, `TERM=dumb` i `NO_COLOR`
+  dostają zwykły tekst linia po linii ([NATYWNIE.md](NATYWNIE.md), wiersz L03a).
 - Programy przypięte w manifeście (`vendor/natywne.yaml`) instalator pobiera sam, z sumą sha256: uv, Python, Node.js,
   git (Windows), ffmpeg, przeglądarki, lektory, OCR, model wektorów skarbca wiedzy i inne. Na macOS i Linuksie
   potrzebny jest systemowy git (bez niego krok kończy się radą: `xcode-select --install` albo menedżer pakietów).

@@ -38,7 +38,7 @@ pub const WZOR_NAZWY_ZMIENNEJ: &str = r"[A-Z][A-Z0-9_]{0,63}";
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
 /// os.environ są wielkimi literami (NPM_CONFIG_PREFIX).
-pub const OBCE: [&str; 18] = [
+pub const OBCE: [&str; 19] = [
     "HERMES_HOME",
     "HERMES_GATEWAY_LOCK_DIR",
     "PYTHONHOME",
@@ -57,6 +57,7 @@ pub const OBCE: [&str; 18] = [
     "PIP_EXTRA_INDEX_URL",
     "RIPGREP_CONFIG_PATH",
     "JARVO_HERMES_BIN",
+    crate::ekran::ZMIENNA,
 ];
 
 /// Zmienne otoczenia, które wyglądają na sekrety właściciela (klucze, tokeny, agent ssh), też nie przechodzą: flota

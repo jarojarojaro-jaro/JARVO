@@ -8,6 +8,7 @@ pub mod autostart;
 pub mod chrome;
 pub mod cli;
 pub mod dodatki;
+pub mod ekran;
 pub mod flota;
 pub mod grok;
 pub mod hermes;
