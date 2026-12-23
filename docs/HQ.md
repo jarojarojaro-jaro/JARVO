@@ -1142,7 +1142,8 @@ innych kanałów etap 6.
   jest `pierwsza-sesja.json` albo co najmniej 5 wątków z odpowiedzią agenta starszych niż 7 dni; jedno zapytanie do
   `rozmowy.db`, „nie” w pamięci 10 min, „tak” na zawsze) nie dostaje linii „Pierwsza sesja” ani starterów
   (`GET /podpowiedzi` zwraca pustą listę); świeża instalacja bez zmian. Bez profilu właściciela start ustępuje
-  **pierwszemu spotkaniu** (niżej); po „Pomiń” zostaje linia z **Poznajmy się**, która je otwiera. Brama, która wstaje = „Jarvo się uruchamia…” ze wskaźnikiem (`role=status`), dłużej bez
+  **pierwszemu spotkaniu** (niżej); po „Dokończę później” na powitaniu zostaje linia z **Poznajmy się**, która je otwiera.
+  Gdy w tle pobiera się model lokalny, linia o mózgu pokazuje procent (`GET /app/lokalne/plan` co 3 s). Brama, która wstaje = „Jarvo się uruchamia…” ze wskaźnikiem (`role=status`), dłużej bez
   odpowiedzi = „Jarvo chwilowo nie odpowiada. Spróbuję ponownie.”; czerwonego paska nie ma. Opis zespołu i lista
   agentów są w Ustawieniach › Zespół, nie na starcie. Wiadomość wysłana ze startu, zanim brama wstanie, czeka w kolejce. Koordynator nowej rozmowy to Jarvo; tylko
   w instalacji testu (`funkcje.e2e`) test podmienia go na `test-e2e-j` (`localStorage` `jarvo.e2e.koordynator`).
@@ -1213,7 +1214,7 @@ innych kanałów etap 6.
   idzie. Działa w zwykłej rozmowie i w rozmowie z Jarvem; wiadomość wybrana w „Do:” do innego agenta idzie na jego
   domyślnym modelu, jak w otwartej rozmowie. Przy Local AI REACTOR obok rozmowy z licznika stopki jak w innych.
 - **Pierwsze spotkanie** (`37-poznajmy.js`, scena `37-budynek.js`, głos `36-glos.js`; kierunek „pierwszy dzień w budynku
-  Jarva”): gdy w `USER.md` nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Pomiń**
+  Jarva”): gdy w `USER.md` nie ma imienia (`gotowosc.profil_wlasciciela` = false) i właściciel nie kliknął **Dokończę później**
   (`localStorage` `jarvo.poznanie.pominiete.v1`), aplikacja zamiast startu prowadzi na całym ekranie (bez paska rozmów
   i górnej belki; zasłona startowa schodzi dopiero po wczytaniu gotowości, najpóźniej po 2,5 s, więc pasek nie mignie)
   przez kilka krótkich pytań **bez modelu**. To ciąg dalszy pikselowego budynku z jarvo.pl, już w środku; jedno pytanie
@@ -1232,7 +1233,12 @@ innych kanałów etap 6.
   Odpowiedzi Jarvo przypina na ścianie pracowni, a z opowieści także to, co rozpozna bez modelu (`Poznanie.znaki`): linki,
   konta, większe miasta i popularne narzędzia, tylko jednoznaczne nazwy, z polską odmianą. Rozpoznaną kartkę zdejmuje
   kliknięcie (np. link do konkurencji); zdjęty link nie idzie do zapisu. Na telefonie przy trzech i więcej kartkach
-  wiszą dwie ostatnie, a reszta leży w stosiku z licznikiem. Odpowiedzi i krok są w `localStorage`
+  wiszą dwie ostatnie (na niskim ekranie jedna), a reszta leży w stosiku z licznikiem. Nic z wpisanego nie ginie: czego
+  w polu firmy nie da się rozpoznać jako linku, idzie słowo w słowo na kartkę i do opowieści (`Poznanie.wpisyPola`),
+  a gotowa odpowiedź o zajęciu staje obok własnego opisu. **Dokończę później** zapisuje to, co jest (wystarczy imię),
+  a po powrocie od **Podłącz** krok „mózg” ma **Dokończ odpowiedzi**. Kliknięcia do 400 ms po zmianie kroku nie liczą się,
+  więc dwuklik nie przeskakuje pytania. Pole, w którym ktoś pisze, stoi zawsze nad dolnym paskiem (`odslon`), a na małym
+  albo mocno powiększonym ekranie (`is-maly`) pasek jedzie z treścią. Odpowiedzi i krok są w `localStorage`
   (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
   - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, pracownia i wieża zespołu rysowane kodem
@@ -1246,8 +1252,12 @@ innych kanałów etap 6.
   z subskrypcją** (gdy coś działa) i **Mam klucz API**, a pod kartą **Zrobię to później** i **Popraw opowieść**:
   - **Mam konto ChatGPT**: kod urządzenia przez trasy Hermesa (`POST /api/providers/oauth/openai-codex/start`,
     odpytanie `…/poll/{sid}` co `poll_interval`, najmniej 3 s; wyjście z karty = `DELETE …/sessions/{sid}`). Karta
-    otwiera stronę OpenAI w nowej karcie i pokazuje duży kod z **Kopiuj**; po zalogowaniu `POST /app/mozg/chatgpt`
-    przełącza flotę na `openai-codex`. Kod wygasł albo błąd = komunikat i **Spróbuj jeszcze raz**.
+    otwiera stronę OpenAI w nowej karcie i pokazuje duży kod z **Kopiuj** (bez schowka, np. po http pod adresem IP: starsza droga, a na końcu
+    zaznaczony kod i „Przytrzymaj kod i skopiuj”); po zalogowaniu `POST /app/mozg/chatgpt`
+    przełącza flotę na `openai-codex`. Kod wygasł albo błąd = komunikat i **Spróbuj jeszcze raz**. Konto musi mieć
+    włączone logowanie kodem urządzenia (ChatGPT › Ustawienia › Bezpieczeństwo; wymóg OpenAI), więc karta to mówi.
+  - Na za słabym komputerze **Nie mam nic, chcę za darmo** prowadzi w trzech krokach do darmowego konta ChatGPT: Codex
+    jest według OpenAI w każdym planie, także darmowym, z małym limitem, a flota używa modelu dostępnego w tym planie.
   - **Mam klucz API**: pole hasła (bez podpowiedzi przeglądarki) i lista dostawców z rejestru Hermesa (`GET /app/klucz`:
     `mozg.katalog`, czyli `PROVIDER_REGISTRY` i profile `providers.list_providers()` z kluczem API i publicznym adresem,
     tylko ci, dla których flota ma model: zestaw z `fleet.yaml` albo domyślny model Hermesa). Dostawca zgadnięty po
@@ -1278,8 +1288,8 @@ innych kanałów etap 6.
     czekały na mózg (`aplikacja.Rutyny.po_mozgu` → `rust/jarvo-logika-wiedzy/src/wiedza_cli.rs` `wlacz_po_mozgu`: raz na instalację, nigdy
     po `jarvo rutyny off`; [BOSS.md §4](BOSS.md#4-pilnowanie-nic-nie-ginie)). Gdy `gotowosc.rutyny` jest prawdą, na
     ekranie z zapalonym budynkiem stoi jedno zdanie (`poz.rutyny`, pakiet `poznajmy`): „Od teraz codziennie rano piszę Ci
-    brief i sam pilnuję pracy, a wyłączysz to poleceniem jarvo rutyny off.”, a wątek **Pierwsza sesja** otwiera się wtedy
-    po 9 s. Ustawienia nie mają przełącznika rutyn, więc zdanie podaje samo polecenie.
+    brief i sam pilnuję pracy. Jeśli zechcesz to wyłączyć, zapytaj mnie, jak.”, a wątek **Pierwsza sesja** otwiera się wtedy
+    po 9 s. Ustawienia nie mają przełącznika rutyn; Jarvo zna polecenie z `profiles/jarvo/MAPA.md` i podaje je w rozmowie.
   - `POST /app/poznanie {imie, firma?, zajecie?, linki?: [{rodzaj, wartosc}], cele?, historia?}`
     (`rust/jarvo-panel/src/aplikacja.rs` `zapisz_poznanie_sciezka`, treść do 256 KB) zapisuje `USER.md` w skarbcu
     w układzie szablonu `onboarding-interview` (`SZABLON_USER`, test pilnuje zgodności):

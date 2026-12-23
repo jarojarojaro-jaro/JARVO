@@ -1560,7 +1560,7 @@ async function etap3(browser) {
       await page.waitForSelector("[data-region=ustawienia]", { state: "detached", timeout: 5000 });
     }
     if (!got.profil_wlasciciela && got.model.polaczony) {
-      // linia „Poznajmy się” otwiera pierwsze spotkanie (37-poznajmy.js), „Pomiń” wraca na start
+      // linia „Poznajmy się” otwiera pierwsze spotkanie (37-poznajmy.js), „Dokończę później” wraca na start
       musi(linie[0] === "poznajmy", `bez USER.md nie ma linii „Poznajmy się”: ${linie}`);
       await page.click('.j-gotowosc[data-gotowosc="poznajmy"] .j-got-b');
       await page.waitForSelector('.j-poz[data-krok="witaj"]', { timeout: 5000 });

@@ -40,6 +40,20 @@ function LiniaGotowosci({ got }) {
   const [, odswiez] = useState(0);
   const [blad, setBlad] = useState(null);
   const klucz = stanGotowosci(got);
+  // model lokalny pobiera się w tle także po wyjściu ze spotkania: procent tutaj, a po końcu świeża gotowość
+  const [procent, setProcent] = useState(null);
+  useEffect(() => {
+    if (klucz !== "model") return undefined;
+    let t = 0, stop = false, trwalo = false;
+    const pytaj = () => zadanie("GET", "/app/lokalne/plan").then((r) => {
+      const i = r.instalacja || {};
+      if (stop) return;
+      setProcent(i.trwa ? Math.round(Number(i.procent || 0)) : null);
+      if (i.trwa) { trwalo = true; t = setTimeout(pytaj, 3000); } else if (trwalo) akcje.wczytajAplikacje();
+    }, () => {});
+    pytaj();
+    return () => { stop = true; clearTimeout(t); };
+  }, [klucz]);
   if (!klucz) return null;
   const sesja = !!got.profil_wlasciciela && got.pierwsza_sesja === "";
   const akcja = {
@@ -50,13 +64,14 @@ function LiniaGotowosci({ got }) {
       akcje.zacznijPierwszaSesje().catch((e) => setBlad(e.status ? e.tekst() : T("blad.siec")));
     }],
   }[klucz];
-  const ikona = klucz === "startuje" ? html`<${Spinner}/>`
+  const ikona = klucz === "startuje" || (klucz === "model" && procent !== null) ? html`<${Spinner}/>`
     : html`<${Ikona} n=${klucz === "model" ? "plug" : klucz === "poznajmy" ? "msg" : klucz === "pierwsza" ? "spark" : "alert"} r=${16}/>`;
-  const tekst = klucz === "model" && sesja ? T("gotowosc.model_sesja") : T(`gotowosc.${klucz}`);
+  const pobiera = klucz === "model" && procent !== null;
+  const tekst = pobiera ? T("gotowosc.pobieram", { p: procent }) : klucz === "model" && sesja ? T("gotowosc.model_sesja") : T(`gotowosc.${klucz}`);
   return html`<p class="j-gotowosc" data-gotowosc=${klucz} data-brama=${got.brama || ""}
       role=${klucz === "startuje" || klucz === "niedostepna" ? "status" : undefined}>
     ${ikona}<span>${blad || tekst}</span>
-    ${akcja && html`<button type="button" class="j-link j-got-b" onClick=${akcja[1]}>${akcja[0]}</button>`}
+    ${akcja && html`<button type="button" class="j-link j-got-b" onClick=${akcja[1]}>${pobiera ? T("gotowosc.pokaz") : akcja[0]}</button>`}
     ${klucz === "pierwsza" && html`<button type="button" class="j-got-x" aria-label=${T("gotowosc.pierwsza_nie")} title=${T("gotowosc.pierwsza_nie")}
       onClick=${() => { Pamiec.daj(PIERWSZA_ODRZUCONA, true); odswiez((n) => n + 1); }}><${Ikona} n="x" r=${14}/></button>`}</p>`;
 }

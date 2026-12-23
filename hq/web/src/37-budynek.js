@@ -64,7 +64,8 @@ BUD_LITERY[0] = BUD_LITERY.O;
 const BUD_WYS_LITER = 14;          // 3 rzędy na znaki nad literą, 9 litery, 2 na ogonek
 
 // napis → { w, rz: [[x, y, długość]] } w pikselach albo null, gdy krój nie ma któregoś znaku (cyrylica, emoji)
-function budNapis(tekst) {
+// wasko: pnie liter o piksel cieńsze (długie imię na szyldzie)
+function budNapis(tekst, wasko = false) {
   const rz = [];
   let x = 0;
   const t = String(tekst).toUpperCase().replace(/[’‘`]/g, "'").replace(/Ø/g, "O").replace(/Đ/g, "D").replace(/Æ/g, "AE").normalize("NFD");
@@ -82,7 +83,7 @@ function budNapis(tekst) {
     }
     const g = BUD_LITERY[z];
     if (!g) return null;
-    const rzedy = g.split("/");
+    const rzedy = g.split("/").map((r) => (!wasko ? r : r.length > 6 ? r[0] + r.slice(2, -2) + r.slice(-1) : r[0] + r.slice(2)));
     rzedy.forEach((r, j) => { for (const m of r.matchAll(/#+/g)) rz.push([x + m.index, j + 3, m[0].length]); });
     ost = { x, w: rzedy[0].length };
     x += ost.w + 1;
@@ -562,7 +563,10 @@ function budScena(plotno, dom, naUklad) {
 
   // szyld nad drzwiami: puste miejsce na imię, a po pierwszej literze zapala się lampka
   function rysujSzyld(oy) {
-    const n = S.imie && budNapis(S.imie), max = szeroko ? 132 : 2 * Math.min(W - cx0 - 46 - 3, 60), w = Math.max(64, n ? Math.min(max, n.w + 12) : 64), x = cx0 + 46 - (w >> 1), y = oy + gy - 125, on = szyld > 0.5, k = jasnosc > 0.5 ? 4 : 0;
+    const max = szeroko ? 132 : 2 * Math.min(W - cx0 - 46 - 3, 60), pierwsze = S.imie.split(/\s+/)[0];
+    // całe imię; gdy się nie mieści, węższe litery, potem samo pierwsze słowo
+    const proby = S.imie ? [budNapis(S.imie), budNapis(S.imie, true), budNapis(pierwsze), budNapis(pierwsze, true)] : [];
+    const n = proby.find((p) => p && p.w <= max - 8) || proby[3], w = Math.max(64, n ? Math.min(max, n.w + 12) : 64), x = cx0 + 46 - (w >> 1), y = oy + gy - 125, on = szyld > 0.5, k = jasnosc > 0.5 ? 4 : 0;
     const q = (c) => (k === 4 ? budK(c) : przyciemnij(budK(c), 0));
     if (on && k) for (const lx of [x + 10, x + w - 13]) {          // dwie lampki nad szyldem
       buf.rect(lx, y - 7, 1, 7, "m0"); buf.rect(lx - 3, y - 9, 7, 3, "m0"); buf.rect(lx - 2, y - 8, 5, 1, "c5"); buf.rect(lx - 2, y - 6, 5, 1, "c8");

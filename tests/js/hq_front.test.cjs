@@ -912,6 +912,19 @@ test("Poznanie.znaki: z opowieści tylko to, co pewne (linki, konta, miejsca i n
   assert.ok(Date.now() - t0 < 250, `20 000 znaków: ${Date.now() - t0} ms`);      // liczone po każdej literze
 });
 
+test("Poznanie.wpisyPola i zajecie: nic, co ktoś wpisał, nie znika", () => {
+  const w = (t) => Poznanie.wpisyPola(t).map((x) => x.wartosc);
+  eq(w("Salon Loki Radom na Facebooku, instagram: loki_radom"), ["Salon Loki Radom na Facebooku", "instagram: loki_radom"]);
+  eq(w("studio ola na insta"), ["studio ola na insta"]);
+  eq(w("kometapizza.pl, mój insta @kometa.pizza"), []);                // same linki: wiszą już jako linki
+  eq(w("kometapizza.pl ale nieaktualna"), ["kometapizza.pl ale nieaktualna"]);
+  eq(w("instagram"), ["instagram"]);
+  eq(w(" , ;"), []);
+  eq(Poznanie.zajecie("mam salon", "Prowadzę firmę", true), "mam salon");
+  eq(Poznanie.zajecie("piekę chleb", "Pracuję na etacie", false), "piekę chleb (Pracuję na etacie)");
+  eq([Poznanie.zajecie("", "Uczę się", false), Poznanie.zajecie(" gram ", "", false), Poznanie.zajecie("", "", false)], ["Uczę się", "gram", ""]);
+});
+
 test("Poznanie.dopisz: początek zdania w nowym akapicie, bez pustych linii na początku", () => {
   eq(Poznanie.dopisz("", "Na co dzień"), "Na co dzień ");
   eq(Poznanie.dopisz("Mam psa.\n", "Na co dzień"), "Mam psa.\n\nNa co dzień ");
@@ -928,7 +941,9 @@ test("kwestiaPoznania: stała kwestia na każdy krok, tekst w obu językach, bez
       const m = mowaPoznania(k);
       assert.ok(m.nagranie === k && !/^mowa\./.test(m.tekst) && !/[{}*]/.test(m.tekst), `${jezyk} ${k}: ${m.tekst}`);
     }
-    assert.ok(/ jarvo rutyny off\.$/.test(T("poz.rutyny")) && !/[—–]/.test(T("poz.rutyny")), `${jezyk} poz.rutyny`);   // jedno zdanie o rutynach
+    // zwykłe słowa: bez poleceń i nazw od środka, bez formy męskiej albo żeńskiej („wkleiłeś”)
+    for (const [k, t] of Object.entries(SLOWNIK[jezyk]))
+      if (/^(poz|mowa)\./.test(k)) assert.ok(!/[—–]|Hermes|jarvo rutyny|\bacp\b|narzędzi floty|\bfleet\b|(?:łeś|łaś)(?![a-ząćęłńóśźż])/i.test(t), `${jezyk} ${k}: ${t}`);
     for (const k of ["model_sesja", "pierwsza", "pierwsza_zacznij", "pierwsza_nie"]) assert.ok(!/^gotowosc\./.test(T(`gotowosc.${k}`)), `${jezyk} gotowosc.${k}`);
   }
   T.wymus = "pl";
