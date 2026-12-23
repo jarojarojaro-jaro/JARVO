@@ -815,7 +815,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const got = useSklep((s) => s.gotowosc);
   const wlasciciel = useSklep((s) => s.wlasciciel);
   const ileAgentow = useSklep((s) => s.kolejnosc.filter((n) => n !== "jarvo").length) || 9;
-  const { mowi } = useGlos(), waski = useWaskiEkran();
+  const { mowi, zablokowany } = useGlos(), milczy = zablokowany || Glos.ustawienia().cisza, waski = useWaskiEkran();
   const obraz = usePakiet("budynek");
   const [Budynek, Napis, Rysunek] = ["Budynek", "Napis", "Rysunek"].map((n) => (obraz === "ok" ? Zasoby.wez(n) : null));
   const [szkic] = useState(() => (poczatek === "mozg" ? null : Pamiec.wez(POZNANIE_SZKIC, null)));
@@ -833,7 +833,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [niski, setNiski] = useState(false);              // mało miejsca w pionie (klawiatura telefonu): scena i opis ustępują polu
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
   const [dymek, setDymek] = useState("");
-  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null);
+  const korzen = useRef(null), wejscie = useRef(null), ruszone = useRef(!!(szkic && szkic.historia)), pisane = useRef(false), czas = useRef(0), czasPisania = useRef(0), znane = useRef(null);
   const model = !!(got && got.model && got.model.polaczony);
   const bylaSesja = !!(got && got.pierwsza_sesja);
   const profil = !!(got && got.profil_wlasciciela);
@@ -898,12 +898,16 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
     if (nowy) setDymek(T(`poz.dymek_${nowy.link ? "link" : nowy.rodzaj}`));
   }, [znaki.map((z) => z.klucz).join()]);
   const mile = T("poz.milo", { imie: czyste });
-  const dymekTeraz = krok === "imie" ? (czyste.length > 1 ? mile : T("mowa.imie"))
-    : krok === "zajecie" ? dymek || (d.zajecie ? "" : mile)
-      : krok === "firma" ? dymek || (d.zajecie ? T("poz.dymek_zajecie") : "")
-      : krok === "cel" ? dymek || T(d.maFirme ? "poz.dymek_firma" : "poz.dymek_bez_firmy")
-        : krok === "mozg" ? T(zapisane ? "poz.zapisane" : "mowa.mozg")
-          : dymek || (historia.length > 600 ? T("poz.dymek_duzo") : historia.length > 80 ? T("poz.dymek_pisze") : wznow && historia ? T("poz.dymek_wroc") : T("poz.dymek_start"));
+  // dymek nie kłóci się z głosem: gdy Jarvo mówi, stoi w nim ta sama kwestia, potem reakcja na to, co ktoś właśnie wpisał,
+  // a bez reakcji dalej kwestia. Przywitanie kroku samym napisem widać tylko przy wyciszonym głosie
+  const reakcja = krok === "imie" ? (czyste.length > 1 ? mile : "")
+    : krok === "historia" ? dymek || (pisane.current && historia.length > 600 ? T("poz.dymek_duzo") : pisane.current && historia.length > 80 ? T("poz.dymek_pisze") : "") : dymek;
+  const poCichu = krok === "zajecie" ? (d.zajecie ? "" : mile)
+    : krok === "firma" ? (d.zajecie ? T("poz.dymek_zajecie") : "")
+      : krok === "cel" ? T(d.maFirme ? "poz.dymek_firma" : "poz.dymek_bez_firmy")
+        : krok === "historia" ? T(wznow && historia ? "poz.dymek_wroc" : "poz.dymek_start")
+          : krok === "mozg" && zapisane ? T("poz.zapisane") : kwestia ? T(`mowa.${kwestia}`) : "";
+  const dymekTeraz = (!mowi && reakcja) || (kwestia && !milczy ? T(`mowa.${kwestia}`) : poCichu);
 
   // „Brakuje mi tylko mózgu”: gotowość odświeżana co 5 s (model mógł zostać podłączony w innej karcie albo w panelu)
   useEffect(() => {
@@ -946,7 +950,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   // wyjście dźwięku wstaje już przy naciśnięciu, a nie dopiero przy kliknięciu, więc pierwsza kwestia nie czeka
   const wczesnyDzwiek = () => { if (navigator.userActivation && navigator.userActivation.isActive) Glos.odblokuj(); };
   const idz = (nastepny) => { Glos.odblokuj(); setZapis({ trwa: false, blad: null }); setDymek(""); setKrok(nastepny); };
-  const pisanie = () => { ruszone.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
+  const pisanie = () => { ruszone.current = pisane.current = true; setPisze(true); clearTimeout(czasPisania.current); czasPisania.current = setTimeout(() => setPisze(false), 1500); };
   const zapisz = async () => {
     if (zapis.trwa) return;
     Glos.odblokuj();

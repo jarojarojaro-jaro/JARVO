@@ -1308,6 +1308,7 @@ innych kanałów etap 6.
     przy robocie i jego usta idą za widmem dźwięku, który właśnie gra. Zmiana tekstu kwestii wymaga nowego nagrania
     (`hq/web/glos/narzedzia/nagraj_jarvo.py`; pochodzenie głosu: `hq/web/glos/LICENCJE.md`). Nagrania są pobierane
     i dekodowane przy otwarciu spotkania, więc kwestia rusza razem z krokiem, a przerwana cichnie w 70 ms.
+    Dymek pokazuje to samo, co Jarvo mówi; reakcja na wpisany tekst pojawia się dopiero, gdy skończy.
   - **Głos Jarva** (`hq/plugin/glos.py`): `POST /app/glos {tekst ≤ 400, glos: meski|damski, tempo:
     spokojnie|normalnie|zwawo, jezyk: pl|en}` = `audio/wav` z lokalnego lektora `jarvo-tts` z obrazu (Matcha
     `pl-PL-Matcha-Meski` / `pl-PL-Matcha-Damski`, po angielsku `en-US-Paradee`; bez sieci i klucza). Pliki w
