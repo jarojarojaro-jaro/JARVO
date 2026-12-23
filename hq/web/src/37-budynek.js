@@ -325,8 +325,6 @@ function budBiuroUklad(W, H, cx0, szeroko) {
 function budPracownia(W, H, cx0, szeroko) {
   const B = budPlansza(W, H), gy = H - BUD_PODLOGA, f = gy - BUD_GLAB, { drzwi, tab } = budBiuroUklad(W, H, cx0, szeroko);
   budTynk(B, 0, 0, W, f, "w1", "w0", "E6E2D6", 21, 60);
-  for (const y of [f - 292]) if (y > 48) {      // nigdy za górnym paskiem
-    B.rect(0, y - 1, W, 1, "w0"); B.rect(0, y, W, 3, "w2"); B.rect(0, y + 3, W, 1, "w3"); B.cien(0, y + 4, W, 1, [236, 234, 230]); }
   // boazeria z kremowych desek
   const od = szeroko ? drzwi - 2 : 0;           // pod pytaniem ściana jest gładka
   B.rect(od, f - 50, W, 50, "w2");
