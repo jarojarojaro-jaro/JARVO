@@ -2352,7 +2352,11 @@ fn skrot_zasobu(linia: &str) -> String {
     let mut czesci = linia.split(" · ");
     let nazwa = czesci.next().unwrap_or_default();
     let reszta: Vec<&str> = czesci.collect();
-    match reszta.iter().find(|c| c.starts_with("kiedy:") || c.starts_with("co:")).or(reszta.first()) {
+    match reszta
+        .iter()
+        .find(|c| c.starts_with("kiedy:") || c.starts_with("co:"))
+        .or(reszta.first())
+    {
         Some(opis) => format!("{nazwa} · {opis}"),
         None => nazwa.to_owned(),
     }

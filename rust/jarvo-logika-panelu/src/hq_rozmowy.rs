@@ -4883,7 +4883,9 @@ mod testy {
             let wid = w["id"].as_str().unwrap().to_owned();
             assert_eq!(proba::watek(&wid), proba);
             let sesja = format!("jarvo_{wid}_jarvo");
-            z_ot!(&mut ot, |k| db.ustaw_sesje(k, &wid, "jarvo", &sesja, "rozmowa", "start", None, false)).unwrap();
+            z_ot!(&mut ot, |k| db
+                .ustaw_sesje(k, &wid, "jarvo", &sesja, "rozmowa", "start", None, false))
+            .unwrap();
             let oddane = z_ot!(&mut ot, |k| db.usun(k, &wid, true)).unwrap();
             assert_eq!(oddane.len(), 1); // panel kasuje po nich sesje Hermesa
             let wynik = db
