@@ -2957,7 +2957,7 @@ pub fn pozycje_sesji_omp<C: Kontekst>(
     plik: PlikArg,
 ) -> Result<Vec<Value>, C::Blad> {
     let r = wartosc_z_par(vec![("klucz", Value::String("praca".to_owned()))]);
-    let zwarte = zwarte(&pozycje_omp(c, pamieci, &r, os_, &[], &[])?);
+    let zwarte = zwarte(&pozycje_omp(c, pamieci, &r, os_, &[], &[])?, Blok::surowy);
     let strona: Vec<(&str, &Zwarta)> = zwarte.iter().map(|p| ("praca", p)).collect();
     gotowa_strona(c, pamieci, &strona, plik)
 }

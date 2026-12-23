@@ -13,6 +13,7 @@ flate2.workspace = true
 getrandom.workspace = true
 indexmap = "2"
 jarvo-fundament.workspace = true
+memchr = "2"
 regex.workspace = true
 rusqlite = { workspace = true, features = ["backup"] }
 serde.workspace = true

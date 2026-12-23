@@ -1341,6 +1341,7 @@ dependencies = [
  "getrandom 0.2.17",
  "indexmap",
  "jarvo-fundament",
+ "memchr",
  "libc",
  "regex",
  "rusqlite",
