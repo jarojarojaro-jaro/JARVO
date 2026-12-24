@@ -263,7 +263,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokowan|blokad)\w* ekran\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad)\w* .{0,12}ekran\w*|telefony (?:są )?zablokowan\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });
@@ -378,6 +378,8 @@ static DATA_WPISU: LazyLock<Regex> =
 static DATA_I_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.\d{4})?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
 });
+static ZOSTALO_GODZIN: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\((?:[^()]{0,40}, )?(\d{1,3}) h\b").expect("stały wzorzec"));
 static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
 static DZISIAJ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"dzi[sś]|\b\d{1,2}:\d\d\b").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
@@ -418,6 +420,9 @@ pub static TRYB_PAPIER: LazyLock<Regex> =
 static OCZYWISTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:znasz|mówisz|poziom\w*) (?:po )?polsk").expect("stały wzorzec"));
 static CAPTCHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bh?captch(?:a|ę|y|ą)\b").expect("stały wzorzec"));
+static LICZNIK_KONKURSOW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\d+ (?:z \d+ )?(?:pilnych|pilne|konkurs|hackathon|hakaton|termin)").expect("stały wzorzec")
+});
 static LICZNIK: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\d+ (?:z \d+ )?(?:pilnych|pilne|konkurs|hackathon|hakaton|termin)|(?:dwie|trzy|cztery|pięć|\d+) (?:spraw|pyta[nń]|decyzj)|wysłał (?:jedną|dwie|trzy|\d+) aplikac").expect("stały wzorzec")
 });
@@ -749,7 +754,11 @@ pub fn bez_odpuszczonych(k: &Karta, dopiski: &[Dopisek], zrodla: &[&str]) -> Opt
     }
     let mut k = k.clone();
     let odpuszczone = |t: &str| odpuszczone(t, dopiski) || temat(t, zrodla).is_some_and(|n| odpuszczone(&n, dopiski));
-    k.zdania.retain(|z| !odpuszczone(&z.t.pl));
+    let znane = |t: &str| {
+        let t = bez_ogonkow(t);
+        dopiski.iter().any(|d| podal(d, &t).is_some())
+    };
+    k.zdania.retain(|z| !odpuszczone(&z.t.pl) && !znane(&z.t.pl));
     let bylo = k.pytania.len();
     k.pytania
         .retain(|p| p.odp.is_some() || !(odpuszczone(&p.t.pl) || odpowiedziane(p, dopiski)));
@@ -758,6 +767,12 @@ pub fn bez_odpuszczonych(k: &Karta, dopiski: &[Dopisek], zrodla: &[&str]) -> Opt
         if bylo == 1 || k.pytania.len() < bylo && k.pytania.is_empty() {
             return None;
         }
+        k.tytul = Tekst {
+            pl: "Kilka pytań do Ciebie".to_owned(),
+            en: "A few questions for you".to_owned(),
+        };
+    }
+    if znane(&k.tytul.pl) {
         k.tytul = Tekst {
             pl: "Kilka pytań do Ciebie".to_owned(),
             en: "A few questions for you".to_owned(),
@@ -1284,6 +1299,53 @@ fn godzina_dnia(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> Option<NaiveTi
         })
 }
 
+/// Termin z wiersza źródła, który najwięcej mówi o tym pytaniu: jedyna data z godziną („krok 20.12 13:00”) albo ile
+/// godzin zostało („Fireworks (24 h, pula…)”). Tylko w przód od chwili wpisu.
+fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
+    let slowa = slowa_od(pytanie, 4);
+    let nazwy = nazwy_od_poczatku(pytanie);
+    let mut wpis: Option<NaiveDateTime> = None;
+    // wspólna nazwa i jedno słowo to już ta sprawa, bez nazwy trzeba trzech słów
+    let prog = if nazwy.is_empty() { 3 } else { 2 };
+    let mut najlepszy: (usize, Option<NaiveDateTime>, &str) = (prog, None, "");
+    for l in zrodlo.lines() {
+        if let Some(w) = poczatek_wpisu(l) {
+            wpis = Some(w);
+            continue;
+        }
+        let w_wierszu = slowa_od(l, 4);
+        let ile = w_wierszu.intersection(&slowa).count();
+        if ile >= najlepszy.0 && (nazwy.is_empty() || !nazwy.is_disjoint(&w_wierszu)) {
+            najlepszy = (ile, wpis, l);
+        }
+    }
+    let (_, wpis, l) = najlepszy;
+    let wpis = wpis?;
+    let mut daty = DATA_I_GODZINA.captures_iter(l);
+    let chwila = match (daty.next(), daty.next()) {
+        (Some(c), None) => {
+            let dzien = NaiveDate::from_ymd_opt(wpis.year(), c[2].parse().ok()?, c[1].parse().ok()?)?;
+            Some(dzien.and_time(NaiveTime::parse_from_str(&c[3], "%H:%M").ok()?))
+        }
+        (None, _) => ZOSTALO_GODZIN
+            .captures(l)
+            .and_then(|c| Some(wpis + TimeDelta::hours(c[1].parse().ok()?))),
+        _ => None,
+    }
+    .filter(|c| *c > wpis)?;
+    Local
+        .from_local_datetime(&chwila)
+        .earliest()
+        .map(|d| d.timestamp() as f64)
+}
+
+/// Chwila z wiersza, który `z_data` stawia nad wpisem.
+fn poczatek_wpisu(l: &str) -> Option<NaiveDateTime> {
+    DATA_WPISU
+        .is_match(l)
+        .then(|| NaiveDateTime::parse_from_str(&format!("{} {}", &l[..10], &l[l.len() - 5..]), "%Y-%m-%d %H:%M").ok())?
+}
+
 /// Czy źródło podaje ten dzień w wierszu o tej sprawie (albo pod jej nagłówkiem). Bez tego termin jednego konkursu
 /// ląduje przy drugim.
 fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
@@ -1310,9 +1372,9 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
     let mut wpis: Option<NaiveDateTime> = None;
     let mut temat = false;
     zrodlo.lines().any(|l| {
-        if DATA_WPISU.is_match(l) {
-            wpis = NaiveDateTime::parse_from_str(&format!("{} {}", &l[..10], &l[l.len() - 5..]), "%Y-%m-%d %H:%M").ok();
-            z_dnia = wpis.is_some_and(|w| w.date() == dzien);
+        if let Some(w) = poczatek_wpisu(l) {
+            wpis = Some(w);
+            z_dnia = w.date() == dzien;
             temat = false;
             return false;
         }
@@ -1411,11 +1473,13 @@ pub fn przyjmij(
                 }
                 if let Some(t) = sp.tekst(p, &zrodla, 180) {
                     let podstawa = sp.podstawa(&zrodla);
-                    let termin = termin(p, &podstawa);
-                    if termin.is_none() && !pole(p, "termin").is_empty() {
+                    let z_modelu = termin(p, &podstawa);
+                    if z_modelu.is_none() && !pole(p, "termin").is_empty() {
                         sp.odrzucone
                             .push(format!("termin {} bez pokrycia: {tresc}", pole(p, "termin")));
                     }
+                    // termin, którego model nie wpisał, a źródło podaje: bez niego pytanie wisi po czasie
+                    let termin = z_modelu.or_else(|| termin_ze_zrodla(tresc, &podstawa.male));
                     let po_tak = p.get("po_tak").and_then(|t| sp.tekst(t, &zrodla, 160));
                     karta.pytania.push(Pytanie {
                         t,
@@ -2069,7 +2133,8 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
         };
     }
     // zdanie, którego model nie umiał napisać po ludzku mimo dwóch poprawek, lepiej pominąć
-    k.zdania.retain(|z| zargon(&z.t.pl).is_empty());
+    k.zdania
+        .retain(|z| zargon(&z.t.pl).is_empty() && !LICZNIK_KONKURSOW.is_match(&z.t.pl));
     for p in &mut k.pytania {
         p.po_tak = p.po_tak.take().filter(|t| zargon(&t.pl).is_empty());
     }
@@ -2083,7 +2148,7 @@ const ZAMIANY: [(&str, &str); 8] = [
     (" jest offline", " nie odpowiada"),
     (" offline", " bez połączenia"),
     (" w Tailscale", ""),
-    ("Miejskiego Rzecznika", "rzecznika"),
+    ("Miejskiego Rzecznika Konsumentów", "rzecznika konsumentów"),
 ];
 
 /// Dwa pytania o jego dane pokrywają się, gdy dzielą co najmniej 2 dłuższe słowa („lata doświadczenia”).
@@ -2829,6 +2894,24 @@ mod testy {
             ["Czy przejdziesz test na stronie Fireworks?"],
             "wykształcenie już podał"
         );
+    }
+
+    #[test]
+    fn termin_z_wiersza_o_tym_pytaniu_gdy_model_go_nie_podal() {
+        let z = "2026-12-13 13.12 08:34\n2. merry shipmas: kod logowania wysłany na maila, podaj go, dokończę zapis.\n3. fireworks ultra-fast buildathon (24 h, pula 100 tys. usd) czeka na przejście testu na formularzu.\n4. pi next (200 000 usdt, krok 20.12 13:00): rejestracja wymaga konta pi, weryfikacja w pi browser.\n5. halas: odmowa z 8.12.2026 00:32, wniosek o zwrot do rzecznika?";
+        let termin = |p: &str| {
+            termin_ze_zrodla(p, z).map(|t| lokalnie(t).format("%d.%m %H:%M").to_string())
+        };
+        assert_eq!(
+            termin("Czy przejdziesz test na formularzu Fireworks Buildathon?").as_deref(),
+            Some("14.12 08:34")
+        );
+        assert_eq!(
+            termin("Czy założysz konto Pi w Pi Browser i przejdziesz weryfikację?").as_deref(),
+            Some("20.12 13:00")
+        );
+        assert_eq!(termin("Czy podasz kod logowania z maila do Merry Shipmas?"), None);
+        assert_eq!(termin("Czy złożyć wniosek o zwrot do rzecznika HALAS?"), None, "data z przeszłości");
     }
 
     #[test]

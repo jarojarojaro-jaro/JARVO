@@ -2121,12 +2121,12 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      zamówione przypomnienia (`nie_do_pominiecia`) wytyka mu za każdym razem.
   3. **Sprawdzenie w kodzie**: zdanie i pytanie muszą mieć istniejące źródło, a każda liczba i nazwa własna musi w nim
      stać; link i godzina terminu też, a dzień terminu w wierszu o tej
-     samej sprawie. Rzecz, którą właściciel odpuścił po imieniu (`odpuszczone`), nie wraca, a fakt, który o sobie podał,
+     samej sprawie; terminu, którego model nie podał, kod szuka tam sam (`termin_ze_zrodla`). Rzecz, którą właściciel odpuścił po imieniu (`odpuszczone`), nie wraca, a fakt, który o sobie podał,
      idzie do agenta (`znane_fakty`). Pytanie, na które właściciel odpowiedział, nie wraca. `nalezy_do_niego` pilnuje,
      żeby do właściciela szły tylko płatności, zakupy, gust, cele firmy, rzeczy nieodwracalne, jego dane i ruch jego ręką.
   4. **Sędzia**, osobne pytanie do modelu: sprawdza z pełnymi wpisami i tłem każdą nową kartę i wszystkie, które już stoją.
      Zdanie bez pokrycia, sprawa rozstrzygnięta, nieaktualna albo praca agenta schodzi z listy; odrzucenie musi wskazać
-     istniejący dowód, a z karty z decyzją schodzi tylko to, co zdjęło dwóch sędziów (`niezgodne`). Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
+     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
      biegach stają karty słowami agentów.
   5. **Zlecenia**: pytanie, które rozstrzyga zasada właściciela („robisz bez pytania…”), wraca do agenta jako wiadomość
      z tą zasadą (`zlecenia` w `raporty.db`, `zapisy::wyslij_automat`), najwyżej 6 w dobie i raz na to samo pytanie.

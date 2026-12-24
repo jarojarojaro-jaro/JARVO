@@ -117,11 +117,11 @@ pub struct Ocena {
     pub karta: Option<Karta>,
     pub zlecenia: Vec<Zlecenie>,
     pub powody: Vec<String>,
-    /// Numery zdjętych pytań karty z decyzją; 0 to cała karta.
+    /// Numery zdjętych pytań; 0 to cała karta.
     pub zdjete: Vec<usize>,
 }
 
-/// Zdjęcia z kart z decyzją, których drugi sędzia nie powtórzył. Zdjęta cała karta zgadza się z każdym zdjętym na niej
+/// Zdjęcia, których drugi sędzia nie powtórzył. Zdjęta cała karta zgadza się z każdym zdjętym na niej
 /// pytaniem.
 pub fn niezgodne(pierwszy: &[Ocena], drugi: &[Ocena]) -> HashSet<(usize, usize)> {
     pierwszy
@@ -185,19 +185,16 @@ pub fn zastosuj(
         .map(|(i, d)| {
             let mut o = Ocena::default();
             let mut k = d.karta.clone();
-            let Some(v) = werdykty.get(&(i + 1)) else {
+            let Some(v) = werdykty.get(&(i + 1)).filter(|_| !utrzymane.contains(&(i + 1, 0))) else {
                 o.karta = Some(k);
                 return o;
             };
             if v.get("zostaje").and_then(Value::as_bool) == Some(false)
                 && dowod(v, &tekst_karty(&k))
                 && !d.przypomnienie
-                && !utrzymane.contains(&(i + 1, 0))
                 && !(k.rodzaj == "zepsute" && dalej_nie_dziala(v))
             {
-                if k.rodzaj == "decyzja" {
-                    o.zdjete.push(0);
-                }
+                o.zdjete.push(0);
                 o.powody.push(format!("{}: {}", k.tytul.pl, pole(v, "powod")));
                 return o;
             }
@@ -291,6 +288,9 @@ pub fn zastosuj(
                 k.zdania.is_empty()
             };
             if pusta && !d.przypomnienie {
+                if k.rodzaj != "decyzja" {
+                    o.zdjete.push(0);
+                }
                 o.powody
                     .push(format!("karta bez treści po sprawdzeniu: {}", k.tytul.pl));
             } else {

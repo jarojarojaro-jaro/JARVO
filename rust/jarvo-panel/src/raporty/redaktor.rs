@@ -297,7 +297,7 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
     };
     let mut raz = || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| Ok((zastosuj(&o, &HashSet::new())?, o)));
     let (mut oceny, odpowiedz) = raz().or_else(|_| raz())?;
-    // zdjęcie decyzji to możliwa zgubiona sprawa, więc schodzi dopiero, gdy drugi sędzia zdejmie to samo
+    // zdjęcie to możliwa zgubiona sprawa, więc schodzi dopiero, gdy drugi sędzia zdejmie to samo
     if oceny.iter().any(|o| !o.zdjete.is_empty()) {
         let (drugie, _) = raz().or_else(|_| raz())?;
         let utrzymane = sedzia::niezgodne(&oceny, &drugie);
