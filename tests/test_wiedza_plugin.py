@@ -1483,8 +1483,9 @@ def test_prosba_w_obu_jezykach(srodowisko, monkeypatch, zdanie, prosba):
 
 
 def test_progi_wyciagu(srodowisko, monkeypatch):
-    """Wyciąg po 10 min ciszy, także z krótkiej sesji: od 2 wiadomości użytkownika albo z jednej od 80 znaków
-    (24.12: „wigilia do 13, 25 i 26 zamkniete. napisz maila…” nie trafiła do pamięci); jedno krótkie pytanie nie kosztuje wywołania modelu."""
+    """Wyciąg po 10 min ciszy, także z krótkiej sesji: od 2 wiadomości użytkownika, z jednej od 300 znaków albo z krótszej,
+    która poza prośbą mówi fakt (24.12: „wigilia do 13, 25 i 26 zamkniete. napisz maila…” nie trafiła do pamięci);
+    jedno krótkie pytanie nie kosztuje wywołania modelu."""
     root, home, sk, p = srodowisko
     assert pl.CISZA_S == 600 and pl.MIN_TUR == 2
     wywolania = []
