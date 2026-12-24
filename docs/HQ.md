@@ -2057,7 +2057,8 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   są osobną pozycją i nie liczą się jako wolne.
 - **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
 - **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
-  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
+  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a pracujący z nowej roboty dosłanej w trakcie
+  (`opis_w_trakcie`); sesja omp ostatnią wiadomość właściciela, która
   mówi, nad czym pracuje.
 
 #### Miejsce na ciężką pracę: `jarvo flota miejsce`
@@ -2314,7 +2315,12 @@ narzędziem; `hq_prace_w_tle.rs`). Wiersz ma pełną nazwę, model i wysiłek (�
 co agent robi teraz, kroki, koszt i czas; nazwa skraca się dopiero, gdy sama nie mieści się w wierszu. Model pochodzi
 z transkryptu (`model_change`, `thinking_level_change`, zapasowo `resolvedModel` zlecenia), a nieznanego nie ma wcale.
 Zdanie wyjmuje z `session_init` `hq_opis_zlecenia.rs`: nagłówek zlecenia (od 4 słów), potem rozdział „Cel” albo „Zadanie”
-zlecenia i wspólnego kontekstu, bez cytatów, ścieżek i Markdownu. Pod subagentami jedna zwinięta linia „8 procesów w tle”
+zlecenia, a na końcu cel wspólnego kontekstu, bez cytatów, ścieżek i Markdownu. Czas, kroki, koszt i zdanie są
+z bieżącego zlecenia, a od początku podagenta tylko w dymku czasu (`razem`). Nowe zlecenie to każda wiadomość, która
+budzi podagenta po końcu, a w trakcie pracy tylko nowa robota od zlecającego (co najmniej 300 znaków, `opis_w_trakcie`):
+krótka odpowiedź, zgoda, pytanie o postęp (`?progress`) i ogłoszenie do wszystkich nią nie są. Gdy podagent nie zrobił
+kroku od 15 minut, wiersz na pasku i na Osi mówi „stoi od 18 min”, przy `wait` „czeka od 18 min”, a przy ośmiu takich
+samych poleceniach pod rząd „powtarza to samo”; w rozmowie nie ma o tym nic. Pod subagentami jedna zwinięta linia „8 procesów w tle”
 rozwija programy (budowa, wgranie, tunel, most, podgląd) i prace zaplanowane; nie liczą się do pracujących, a bez
 subagentów to one są napisem paska. Z logu programu wiersz pokazuje tylko postęp („krok 3 z 7”, „45%”). Otwarty wiersz
 pokazuje kroki i wiadomości agenta albo koniec logu programu (`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna

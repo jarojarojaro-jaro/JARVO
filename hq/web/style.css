@@ -3744,6 +3744,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-op { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--j-tresc); }
 .j-po-cz { grid-column: 2 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 12px; color: var(--j-tekst-2); }
 .j-po-cz > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-po-zastoj { color: var(--j-uwaga); }
 .j-po-z { flex: none; font: 500 10.5px/18px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po.is-otwarte .j-po-g > .j-po-s, .j-po-procesy > [aria-expanded="true"] > .j-po-s { transform: rotate(180deg); }
 .j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
