@@ -372,7 +372,7 @@ mod testy {
             "kiedy": T + 60.0, "okolo": false, "do": T + 1000.0, "okna": []}]);
         przenosne::zapisz_atomowo(&p, stan.to_string().as_bytes(), Some(0o600), 3).unwrap();
         drop(blokada);
-        let _ = watek.join().unwrap();
+        watek.join().unwrap();
         assert_eq!(
             wczytaj(&p).len(),
             1,
