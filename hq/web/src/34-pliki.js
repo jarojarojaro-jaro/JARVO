@@ -41,14 +41,29 @@ function MiniaturaPliku({ plik, src }) {
   return html`<span class=${cx("j-plik-mini", `is-${plik.kind}`, src === false && "is-brak")}><${Ikona} n=${src === false ? "x" : IKONA_RODZAJU[plik.kind] || "clip"} r=${20}/></span>`;
 }
 
+// Rozmiary filmu i jego lżejszej wersji, pytane dopiero przy otwartym menu albo podglądzie
+function useWersje(plik, otwarte) {
+  const [wersje, setWersje] = useState(null);
+  const path = otwarte && plik && plik.kind === "video" ? plik.path : null;
+  useEffect(() => {
+    if (!path) return undefined;
+    let zywy = true;
+    api.wersjePliku(path).then((w) => zywy && setWersje(w), () => {});   // bez rozmiarów menu nadal działa
+    return () => { zywy = false; };
+  }, [path]);
+  return wersje;
+}
+
 // akcje pliku jako lista (menu karty i stopka podglądu); `uwaga` pokazuje wynik (skopiowano, błąd)
-function akcjePliku(plik, host, uwaga) {
+function akcjePliku(plik, host, uwaga, wersje) {
   const wykonaj = (fn, ok) => async () => {
     try { const wynik = await fn(); if (ok || typeof wynik === "string") uwaga(ok || wynik); } catch (e) { uwaga(e.message || String(e), true); }
   };
   const p = [
     { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(plik) },
     { id: "pobierz", ikona: "dl", tekst: T("plik.pobierz"), akcja: wykonaj(() => downloadFile(plik)) },
+    ...(wersje && wersje.lekka ? [{ id: "oryginal", ikona: "dl", tekst: T("plik.pobierz_oryginal", { rozmiar: bytes(wersje.oryginal) }),
+      akcja: wykonaj(() => downloadFile(plik, true)) }] : []),
     { id: "kopiuj", ikona: "copy", tekst: T("plik.kopiuj_sciezke"),
       akcja: wykonaj(() => copyText(hostPathOf(plik.path, host)), T("plik.skopiowano")) },
   ];
@@ -92,7 +107,7 @@ function KartaPliku({ plik, kompakt = false, obraz = null }) {
   const src = obraz || zDysku;
   if (!plik || (!plik.path && !obraz)) return null;
   const wDrodze = !plik.path;
-  const pozycje = akcjePliku(plik, host, pokazUwage);
+  const pozycje = akcjePliku(plik, host, pokazUwage, useWersje(plik, !!menu));
   const glowna = pozycje.find((x) => x.id === ({ html: "odpal", video: "edytuj" }[plik.kind] || "pobierz"));
   const opis = src === false ? T("plik.nie_wczytano")
     : [T(`plik.r_${plik.kind || "other"}`), plik.size != null ? bytes(plik.size) : null].filter(Boolean).join(" · ");
@@ -185,7 +200,7 @@ function OknoPodgladu({ plik }) {
     return () => { zywy = false; };
   }, [plik.path]);
   const zamknij = () => akcje.podglad(null);
-  const pozycje = akcjePliku(plik, host, pokazUwage).filter((x) => x.id !== "podglad");
+  const pozycje = akcjePliku(plik, host, pokazUwage, useWersje(plik, true)).filter((x) => x.id !== "podglad");
   if (tekst) pozycje.push({ id: "kopiuj-calosc", ikona: "copy", tekst: T("plik.kopiuj_calosc"), akcja: async () => {
     try { await copyText(tekst); pokazUwage(T("plik.skopiowano_calosc", { n: tekst.length.toLocaleString() })); }
     catch (e) { pokazUwage(e.message || String(e), true); }

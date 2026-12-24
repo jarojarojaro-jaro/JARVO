@@ -3090,7 +3090,7 @@ function ExportBox({ job, onClose, onOpen }) {
       ${job.id && html`<button type="button" class="thq-ed-btn" onClick=${() => api.editCancel(job.id).catch(() => {})}>${L("Przerwij", "Cancel")}</button>`}`}
     ${done && html`<p class="thq-ed-subi">${ED_ICON.check}<span><strong>${L("Gotowe", "Done")}</strong> · ${file.name} · ${bytes(job.size)}</span></p>
       <div class="thq-ed-row"><button type="button" class="thq-ed-btn is-main" onClick=${() => onOpen(file)}>${L("Obejrzyj", "Watch")}</button>
-        <button type="button" class="thq-ed-btn" onClick=${() => downloadFile(file)}>${L("Pobierz", "Download")}</button>
+        <button type="button" class="thq-ed-btn" onClick=${() => downloadFile(file, true)}>${L("Pobierz", "Download")}</button>
         <button type="button" class="thq-ed-btn is-ghost" onClick=${onClose}>${L("Edytuj dalej", "Keep editing")}</button></div>`}
     ${bad && html`<p class="thq-ed-bad">${job.state === "cancelled" ? L("Przerwano eksport.", "Export cancelled.") : `${L("Eksport nie wyszedł", "Export failed")}: ${job.error || ""}`}</p>
       <button type="button" class="thq-ed-btn" onClick=${onClose}>OK</button>`}

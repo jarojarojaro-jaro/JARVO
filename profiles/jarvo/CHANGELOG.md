@@ -2,6 +2,7 @@
 
 ## Niewydane
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
+- Każdy oddany film dostaje w tle lżejszą wersję o tej samej jakości na oko, ale wyraźnie mniejszą; to ona gra w podglądzie i idzie przez „Pobierz”, a oryginał zostaje na dysku i w menu jako „Pobierz oryginał”.
 - Film i dźwięk w podglądzie grają od razu, bez czekania na cały plik, „Pobierz” rusza natychmiast z postępem przeglądarki, a na iPhonie z ikony otwiera Safari; gdy łącze milczy albo się zerwie, okno to mówi i wznawia od tego samego miejsca.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.

@@ -3558,6 +3558,8 @@ ASYNC.push((async () => {
   assert.deepStrictEqual(zwykla.klikniete, [adres]);
   assert.strictEqual(zwykla.zadania.length, 1, "sam plik pobiera przeglądarka, nie skrypt");
   assert.deepStrictEqual(zwykla.zadania[0].slice(0, 2), ["POST", "/api/plugins/jarvo-hq/file/bilet"]);
+  await zwykla.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }, true);
+  assert.deepStrictEqual(zwykla.zadania.map((z) => JSON.parse(z[2]).oryginal), [false, true]);
   // ikona na ekranie głównym iPhone'a: plik idzie do Safari, a gdy się nie otworzy, panel to mówi
   const ikona = zApi({ standalone: true, maxTouchPoints: 5 }, "hidden");
   assert.match(await ikona.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }), /w Safari/);

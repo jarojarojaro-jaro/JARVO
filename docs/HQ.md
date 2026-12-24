@@ -37,6 +37,7 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
         ├─ GET  /api/plugins/jarvo-hq/zasoby/<plik> pakiet aplikacji app-<skrót>.js/.css i kroje (gzip, cache na rok)
         ├─ GET  /api/plugins/jarvo-hq/file?path=   podgląd pliku z katalogów floty
         ├─ POST /api/plugins/jarvo-hq/file/bilet  bilet na jeden plik: film i pobranie bez nagłówka z tokenem
+        ├─ GET  /api/plugins/jarvo-hq/file/wersje?path=  rozmiar filmu i jego lżejszej wersji
         ├─ POST /api/plugins/jarvo-hq/site        link „Odpal” (token) ─► :9120 serwer podglądu stron w pluginie
         ├─ POST /api/plugins/jarvo-hq/reveal      prośba „Pokaż w folderze” ─► pomocnik hosta (explorer.exe)
         ├─ GET  /api/plugins/jarvo-hq/host        czy działa „Pokaż w folderze” (WSL), ścieżki hosta, port podglądu,
@@ -1557,6 +1558,14 @@ innych kanałów etap 6.
   W panelu z ikony na iPhonie (`navigator.standalone`) pobranie i „Otwórz w nowej karcie” idą do Safari adresem
   `x-safari-http(s)://` (iOS 17+), bo w oknie z ikony systemowy podgląd nie ma powrotu do panelu; gdy Safari się nie
   otworzy, panel to mówi. Miniatura filmu w rozmowie to ikona, bez pobierania pliku.
+- **Lżejsza wersja filmu** (`lekka.rs`): każdy film oddany właścicielowi (`MEDIA:` albo ścieżka w odpowiedzi, wynik
+  i załącznik skończonego zadania) dostaje w tle drugą wersję w `jarvo/state/filmy/`: libx264 medium, CRF 20, yuv420p,
+  faststart, dźwięk AAC bez zmian, inny do AAC 192 kbit/s. Starszy film dostaje ją przy pierwszym otwarciu. Jeden film
+  naraz, `nice 15`, 3 wątki. Wersji nie ma, gdy nie jest mniejsza o co najmniej 25%, film ma mniej niż 1 MB, już mało
+  bitów na piksel albo HDR. Gra ją podgląd i daje „Pobierz”; zanim jest gotowa, idzie oryginał. Oryginał zostaje
+  nietknięty pod swoją ścieżką (agent wgrywa na zewnątrz właśnie jego) i jest w menu jako „Pobierz oryginał”
+  z rozmiarem z `GET /file/wersje`; „Pobierz” po eksporcie w edytorze też daje oryginał. Zmiana filmu unieważnia
+  wersję, a po 30 dniach plik odchodzi i wraca przy otwarciu.
 - **Markdown** (`13-markdown.js`): czysty tokenizer `Md.parsuj` (akapity, nagłówki 1–4, listy do 3 poziomów
   z zadaniami, cytaty, bloki kodu, tabele GFM, linie, pliki `MEDIA:`/📎) i `Md.inline` (pogrubienie, kursywa,
   przekreślenie, kod, linki, gołe adresy, ścieżki floty, obrazy `data:image`). Render tylko przez React, surowy HTML ze
