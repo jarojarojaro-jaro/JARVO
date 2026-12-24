@@ -161,6 +161,7 @@
 - Na polecenie właściciela Komputer nie zatrzymuje żadnego kliknięcia płatności, a CVV po 3-D Secure wpisuje z sejfu.
 - Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
+- Przed płatnością albo zakupem przez dowolną podłączoną wtyczkę Jarvo pyta raz o „tak” i podaje kwotę oraz odbiorcę; odczyty i darmowe rzeczy robi bez pytania.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

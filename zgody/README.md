@@ -64,6 +64,12 @@ Zawsze, w każdym trybie:
   człowieka i w trybie pełnym blokada (na karcie bez tej linii z poradą `kanban_block(kind="needs_input")`). Pozostałe
   narzędzia telefonu wtyczka zostawia Hermesowi. Pod YOLO
   każdy profil ma zablokowany telefon tak jak `computer_use` i `komputer` (od 14.11; wcześniej tylko `jarvo`).
+- płatność i zakup narzędziem bez własnej bramki (każda wtyczka MCP poza `phone` i każde inne narzędzie, którego ta
+  lista nie obejmuje) to jedna prośba z kwotą i odbiorcą, a bez człowieka i pod YOLO blokada z radą
+  (`rust/jarvo-zgody/src/platnosci.rs`); rozpoznanie bez modelu bierze nazwę, czynność, argumenty (kwota z odbiorcą,
+  numer karty, adres API) i opis narzędzia po polsku i angielsku, a odczyty, listy, wyceny, faktury i anulowania
+  przechodzą bez pytania. „Zawsze” niczego nie zapamiętuje, a tryb `platnosci-na-polecenie` tu nie działa, bo obce
+  narzędzie nie pokazuje Jarvowi kasy;
 - prywatny numer właściciela (sumy SHA-256 ostatnich 9 cyfr w `<dane>/jarvo/konfig/prywatne-numery.json`) w tekście
   narzędzi i telefonu = blokada także pod YOLO; w rozmowie z właścicielem Jarvo wpisuje numer, który właściciel
   podał, a poza rozmową wpisują go tylko agenci z `prywatny_numer: true`
