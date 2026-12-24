@@ -22,16 +22,15 @@ Punkty:
   3. docx → pdf: DOCX z pandoca, potem PDF trasą pandoc → Chromium (bez LibreOffice), a z LibreOffice jego trasą;
      tekst PDF z polskimi znakami
   5. metadane zdjęcia w „Michał Żółć”: JPG z GPS i telefonem (exiftool), `--metadane` je pokazuje, `--usun-metadane`
-     daje plik bez nich (sprawdzone też samym exiftoolem), a zamiana PNG → JPG (Pillow) wychodzi bez metadanych
-  6. PDF: qpdf --linearize i --check-linearization, `--polacz` (liczba stron), PDF → PNG stron (PDFium); mniejszy PDF
+     daje plik bez nich (sprawdzone też samym exiftoolem), a zamiana PNG → JPG (wbudowana) wychodzi bez metadanych
+  6. PDF: qpdf --linearize i --check-linearization, `--polacz` (liczba stron), PDF → PNG stron (wbudowane); mniejszy PDF
      (`--na pdf --jakosc 40`) ze zdjęciem 1600×1200 w środku: wynik mniejszy, natywnie przez pikepdf
   7. OCR: zrzut ekranu (Chromium) z polskim tekstem i przyciskiem „Zapisz zmiany”: Indra i Tesseract czytają polskie
      litery, `--szukaj Zapisz` daje środek napisu; „faktura_październik.png” w „Michał Żółć”: oba silniki czytają
      fakturę; PDF z punktu 2: Indra z warstwy tekstu, Tesseract ze strony wyrenderowanej przez pypdfium2; ten sam PDF
      z „\\r\\n\\r\\n” przed nagłówkiem (jak z poczty) czytają oba silniki
   8. pack.py: pakiet misji z polskimi nazwami, MANIFEST.json ze ścieżkami z „/”, pakiet.zip z nazwami UTF-8
- 10. SVG → PNG (E09): `konwertuj.py logo.svg --na png` w wymiarach SVG i z `--rozmiar 50%` (FFmpeg z librsvg albo
-     Chromium, gdzie librsvg brak, np. macOS), a do tego silnik Chromium wprost: PNG z przezroczystym tłem
+ 10. SVG → PNG (wbudowane): `jarvo skrypt konwertuj logo.svg --na png` w wymiarach SVG i z `--rozmiar 50%`
 Wynik: kod 0 = wszystkie wybrane punkty przeszły, 1 = któryś nie przeszedł albo nie ma instalacji, 2 = złe argumenty.
 Raport JSON na stdout i w <wyniki>/raport.json: punkty z wynikiem albo błędem i czasem (`sek`), czas całości,
 tryb, system i Python skryptów; postęp linia po linii na stderr. Na komputerze z instalacją natywną trwa ok. 1–2 min
@@ -308,16 +307,16 @@ def p5_metadane(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     png = _obraz_ffmpeg(i, kat / "obraz_ż.png", kat, "800x600")
     z = i.json("konwertuj", str(png), "--na", "jpg", "--rozmiar", "200", cwd=kat)
     wynik = Path(z["pliki"][0])
-    musi(z["trasa"] == ["png→jpg (pillow)"] and wynik.read_bytes()[:3] == b"\xff\xd8\xff", f"PNG → JPG: {z}")
+    musi(z["trasa"] == ["png→jpg (wbudowany)"] and wynik.read_bytes()[:3] == b"\xff\xd8\xff", f"PNG → JPG: {z}")
     return {"usuniete": sorted(w["usuniete"]), "wpisow": w["wpisow_usunietych"], "png_jpg": z["rozmiar_po"]}
 
 
 def _pdf_ze_zdjeciem(i: Srodowisko, kat: Path, ctx: dict) -> Path:
-    """PDF z dużym zdjęciem (PNG 1600×1200 z ffmpeg → PDF przez Pillow, jak skan z telefonu)."""
+    """PDF z dużym zdjęciem (PNG 1600×1200 z ffmpeg → PDF, jak skan z telefonu)."""
     if ctx.get("skan") is None:
         png = _obraz_ffmpeg(i, kat / "skan_ż.png", kat, "1600x1200")
         w = i.json("konwertuj", str(png), "--na", "pdf", cwd=kat)
-        musi(w["trasa"] == ["png→pdf (pillow)"], f"PNG → PDF nie przez Pillow: {w['trasa']}")
+        musi(w["trasa"] == ["png→pdf (wbudowany)"], f"PNG → PDF: {w['trasa']}")
         ctx["skan"] = Path(w["pliki"][0])
     return ctx["skan"]
 
@@ -334,7 +333,7 @@ def p6_pdf(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     r = i.uruchom(["qpdf", "--show-npages", w["pliki"][0]], kat, 60)
     musi(r.stdout.strip() == "2", f"--polacz: {r.stdout.strip()} stron zamiast 2")
     s = i.json("konwertuj", str(razem), "--na", "png", "--dpi", "100", "--katalog", str(kat / "strony"), cwd=kat)
-    musi(s["trasa"] == ["pdf→png (pdfium)"] and len(s["pliki"]) == 2, f"PDF → PNG: {s}")
+    musi(s["trasa"] == ["pdf→png (wbudowany)"] and len(s["pliki"]) == 2, f"PDF → PNG: {s}")
     musi(all(Path(p).read_bytes()[:8] == PNG for p in s["pliki"]), "strony to nie PNG")
     skan = _pdf_ze_zdjeciem(i, kat, ctx)
     m = i.json("konwertuj", str(skan), "--na", "pdf", "--jakosc", "40", "-o", str(kat / "mniejszy_ż.pdf"), cwd=kat)
@@ -426,7 +425,7 @@ def p10_svg(i: Srodowisko, kat: Path, ctx: dict) -> dict:
     svg.write_text(SVG, encoding="utf-8")
     w = i.json("konwertuj", str(svg), "--na", "png", cwd=kat)
     png = Path(w["pliki"][0])
-    musi(w["trasa"][0] in ("svg→png (ffmpeg)", "svg→png (chromium)"), f"SVG → PNG: {w['trasa']}")
+    musi(w["trasa"] == ["svg→png (wbudowany)"], f"SVG → PNG: {w['trasa']}")
     musi(png_wymiary(png)[:2] == (400, 200), f"SVG → PNG: wymiary {png_wymiary(png)[:2]} zamiast 400×200")
     m = i.json("konwertuj", str(svg), "--na", "png", "--rozmiar", "50%", "-o", str(kat / "logo-polowa.png"), cwd=kat)
     musi(png_wymiary(Path(m["pliki"][0]))[:2] == (200, 100), f"SVG → PNG --rozmiar 50%: {m}")
@@ -435,9 +434,9 @@ def p10_svg(i: Srodowisko, kat: Path, ctx: dict) -> dict:
 
 PUNKTY = [(1, "programy z instalacji i silniki", p1_programy), (2, "md → pdf z polskim tekstem", p2_md_pdf),
           (3, "docx → pdf (pandoc + Chromium albo LibreOffice)", p3_docx_pdf),
-          (5, "metadane zdjęcia (exiftool) i Pillow", p5_metadane), (6, "qpdf, PDFium i mniejszy PDF", p6_pdf),
+          (5, "metadane zdjęcia (exiftool) i PNG → JPG", p5_metadane), (6, "qpdf, PDFium i mniejszy PDF", p6_pdf),
           (7, "OCR: zrzut, faktura_październik.png, PDF", p7_ocr), (8, "pack.py jarvo", p8_pack),
-          (10, "SVG → PNG (FFmpeg albo Chromium)", p10_svg)]
+          (10, "SVG → PNG", p10_svg)]
 
 
 def _sprzatnij(sciezki_: list[Path], skrzynka: Path | None = None) -> list[str]:

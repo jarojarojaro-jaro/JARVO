@@ -16,10 +16,12 @@ jarvo-build = { path = "../jarvo-build" }
 jarvo-fundament.workspace = true
 jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-komputer-polecenie = { path = "../jarvo-komputer-polecenie" }
+jarvo-konwerter = { path = "../jarvo-konwerter" }
 jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 jarvo-wektory = { path = "../jarvo-wektory" }
 jarvo-wideo = { path = "../jarvo-wideo" }
@@ -33,6 +35,7 @@ ureq.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]

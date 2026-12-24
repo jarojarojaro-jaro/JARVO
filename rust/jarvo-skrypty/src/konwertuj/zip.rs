@@ -235,14 +235,14 @@ pub fn crc32(dane: &[u8]) -> u32 {
 fn deflate_raw(dane: &[u8]) -> Result<Vec<u8>, String> {
     let gz = jarvo_build::util::gzip_dane(dane, 6).map_err(|e| e.to_string())?;
     if gz.len() < 18 {
-        return Err("błąd kompresji ZIP".to_owned());
+        return Err(dw!("błąd kompresji ZIP", "ZIP compression error"));
     }
     Ok(gz[10..gz.len() - 8].to_vec())
 }
 
 pub fn zbuduj_zip(wpisy: &[WpisDoZapisu]) -> Result<Vec<u8>, String> {
     if wpisy.len() > 0xffff {
-        return Err("zbyt wiele wpisów ZIP".to_owned());
+        return Err(dw!("zbyt wiele wpisów ZIP", "too many ZIP entries"));
     }
     let mut wynik: Vec<u8> = Vec::new();
     let mut centralne: Vec<u8> = Vec::new();
@@ -593,7 +593,7 @@ impl<'a> ParserXml<'a> {
     fn pomalu(&mut self, pat: &[u8]) -> Result<(), String> {
         let p = self
             .szukaj(pat, self.i)
-            .ok_or_else(|| "brak końca znacznika XML".to_owned())?;
+            .ok_or_else(|| dw!("brak końca znacznika XML", "unterminated XML tag"))?;
         self.i = p + pat.len();
         Ok(())
     }
@@ -618,10 +618,10 @@ impl<'a> ParserXml<'a> {
             self.i += 1;
         }
         if start == self.i {
-            return Err("brak nazwy w XML".to_owned());
+            return Err(dw!("brak nazwy w XML", "missing name in XML"));
         }
         let s = std::str::from_utf8(&self.d[start..self.i])
-            .map_err(|_| "zły UTF-8 w XML".to_owned())?;
+            .map_err(|_| dw!("zły UTF-8 w XML", "bad UTF-8 in XML"))?;
         Ok(s.to_owned())
     }
 
@@ -629,7 +629,7 @@ impl<'a> ParserXml<'a> {
         loop {
             self.pomin_biale();
             if self.na_koncu() {
-                return Err("pusty XML".to_owned());
+                return Err(dw!("pusty XML", "empty XML"));
             }
             if self.zaczyna(b"<?") {
                 self.pomalu(b"?>")?;
@@ -652,7 +652,7 @@ impl<'a> ParserXml<'a> {
             } else if self.zaczyna(b"<!--") {
                 self.pomalu(b"-->")?;
             } else {
-                return Err("dodatkowa treść po korzeniu XML".to_owned());
+                return Err(dw!("dodatkowa treść po korzeniu XML", "extra content after the XML root"));
             }
         }
         Ok(root)
@@ -660,7 +660,7 @@ impl<'a> ParserXml<'a> {
 
     fn element(&mut self) -> Result<Element, String> {
         if !self.zaczyna(b"<") {
-            return Err("oczekiwano < w XML".to_owned());
+            return Err(dw!("oczekiwano < w XML", "expected < in XML"));
         }
         self.i += 1;
         let nazwa_surowa = self.nazwa()?;
@@ -670,7 +670,7 @@ impl<'a> ParserXml<'a> {
         loop {
             self.pomin_biale();
             if self.na_koncu() {
-                return Err("niezamknięty znacznik XML".to_owned());
+                return Err(dw!("niezamknięty znacznik XML", "unclosed XML tag"));
             }
             if self.zaczyna(b"/>") {
                 self.i += 2;
@@ -684,16 +684,16 @@ impl<'a> ParserXml<'a> {
             let anazwa = self.nazwa()?;
             self.pomin_biale();
             if !self.zaczyna(b"=") {
-                return Err("brak = w atrybucie XML".to_owned());
+                return Err(dw!("brak = w atrybucie XML", "missing = in an XML attribute"));
             }
             self.i += 1;
             self.pomin_biale();
             let cudzyslow = *self
                 .d
                 .get(self.i)
-                .ok_or_else(|| "brak wartości atrybutu".to_owned())?;
+                .ok_or_else(|| dw!("brak wartości atrybutu", "missing attribute value"))?;
             if cudzyslow != b'"' && cudzyslow != b'\'' {
-                return Err("zły cudzysłów w atrybucie XML".to_owned());
+                return Err(dw!("zły cudzysłów w atrybucie XML", "bad quote in an XML attribute"));
             }
             self.i += 1;
             let start = self.i;
@@ -701,10 +701,10 @@ impl<'a> ParserXml<'a> {
                 self.i += 1;
             }
             if self.na_koncu() {
-                return Err("niezamknięty atrybut XML".to_owned());
+                return Err(dw!("niezamknięty atrybut XML", "unclosed XML attribute"));
             }
             let surowa = std::str::from_utf8(&self.d[start..self.i])
-                .map_err(|_| "zły UTF-8 w XML".to_owned())?;
+                .map_err(|_| dw!("zły UTF-8 w XML", "bad UTF-8 in XML"))?;
             let wartosc = dekoduj_encje(surowa)?;
             self.i += 1;
             if anazwa == "xmlns" || anazwa.starts_with("xmlns:") {
@@ -731,11 +731,11 @@ impl<'a> ParserXml<'a> {
                 let zamk = self.nazwa()?;
                 self.pomin_biale();
                 if !self.zaczyna(b">") {
-                    return Err("zły koniec znacznika XML".to_owned());
+                    return Err(dw!("zły koniec znacznika XML", "bad end of an XML tag"));
                 }
                 self.i += 1;
                 if lokalna(&zamk) != el.nazwa {
-                    return Err("niedopasowane znaczniki XML".to_owned());
+                    return Err(dw!("niedopasowane znaczniki XML", "mismatched XML tags"));
                 }
                 return Ok(el);
             }
@@ -747,9 +747,9 @@ impl<'a> ParserXml<'a> {
                 self.i += 9;
                 let p = self
                     .szukaj(b"]]>", self.i)
-                    .ok_or_else(|| "niezamknięte CDATA".to_owned())?;
+                    .ok_or_else(|| dw!("niezamknięte CDATA", "unclosed CDATA"))?;
                 let s = std::str::from_utf8(&self.d[self.i..p])
-                    .map_err(|_| "zły UTF-8 w XML".to_owned())?
+                    .map_err(|_| dw!("zły UTF-8 w XML", "bad UTF-8 in XML"))?
                     .to_owned();
                 self.i = p + 3;
                 if el.dzieci.is_empty() {
@@ -777,7 +777,7 @@ impl<'a> ParserXml<'a> {
                 self.i += 1;
             }
             let surowa = std::str::from_utf8(&self.d[start..self.i])
-                .map_err(|_| "zły UTF-8 w XML".to_owned())?;
+                .map_err(|_| dw!("zły UTF-8 w XML", "bad UTF-8 in XML"))?;
             let wartosc = dekoduj_encje(surowa)?;
             if el.dzieci.is_empty() {
                 el.tekst.push_str(&wartosc);
@@ -811,7 +811,7 @@ fn dekoduj_encje(s: &str) -> Result<String, String> {
         let koniec = s[i..]
             .find(';')
             .map(|p| i + p)
-            .ok_or_else(|| "zła encja XML".to_owned())?;
+            .ok_or_else(|| dw!("zła encja XML", "bad XML entity"))?;
         let encja = &s[i + 1..koniec];
         match encja {
             "amp" => out.push('&'),
@@ -821,16 +821,16 @@ fn dekoduj_encje(s: &str) -> Result<String, String> {
             "apos" => out.push('\''),
             _ if encja.starts_with("#x") || encja.starts_with("#X") => {
                 let v = u32::from_str_radix(&encja[2..], 16)
-                    .map_err(|_| "zła encja XML".to_owned())?;
-                out.push(char::from_u32(v).ok_or_else(|| "zła encja XML".to_owned())?);
+                    .map_err(|_| dw!("zła encja XML", "bad XML entity"))?;
+                out.push(char::from_u32(v).ok_or_else(|| dw!("zła encja XML", "bad XML entity"))?);
             }
             _ if encja.starts_with('#') => {
                 let v: u32 = encja[1..]
                     .parse()
-                    .map_err(|_| "zła encja XML".to_owned())?;
-                out.push(char::from_u32(v).ok_or_else(|| "zła encja XML".to_owned())?);
+                    .map_err(|_| dw!("zła encja XML", "bad XML entity"))?;
+                out.push(char::from_u32(v).ok_or_else(|| dw!("zła encja XML", "bad XML entity"))?);
             }
-            _ => return Err("nieznana encja XML".to_owned()),
+            _ => return Err(dw!("nieznana encja XML", "unknown XML entity")),
         }
         i = koniec + 1;
     }

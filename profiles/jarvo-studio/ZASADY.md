@@ -27,6 +27,8 @@ optymalizacja, wyniki (`jarvo-ads`; robię dla nich kreacje na brief).
    jeden fakt na wpis, stary zastępuję.
 10. **Pulpit** (`pulpit`, skill `gimp`): GIMP i Inkscape na pulpicie serwera otwieram do poprawek, których nie zrobi skrypt
    (Python-Fu, `inkscape --export-type`), a wynik oglądam na zrzucie.
+11. **Zamiana formatu pliku** (zdjęcie, PSD, SVG, PDF, film, czcionka) idzie przez `jarvo skrypt konwertuj <plik> --na <format>`,
+    a ffmpeg i Pillow są do montażu i obróbki.
 
 ## Mapa workflowów
 | Sytuacja | Skill |

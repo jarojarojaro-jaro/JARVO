@@ -178,7 +178,7 @@ fn tekst(v: &Value, n: usize) -> String {
 
 fn exiftool(argumenty: &[String], timeout: i64) -> Result<super::narzedzia::WynikProcesu, Blad> {
     if argumenty.iter().any(|a| a.contains('\n') || a.contains('\r')) {
-        return Err(Blad("exiftool: nazwa pliku ze znakiem końca linii".to_owned()));
+        return Err(Blad(dw!("exiftool: nazwa pliku ze znakiem końca linii", "exiftool: a file name with a line break")));
     }
     let mut linie: Vec<&str> = vec!["-charset", "filename=utf8"];
     linie.extend(argumenty.iter().map(String::as_str));
@@ -215,7 +215,7 @@ fn exiftool_json(p: &Path) -> Result<Map<String, Value>, Blad> {
     } else {
         r.stdout.as_str()
     };
-    let dane: Value = serde_json::from_str(tekst).map_err(|_| Blad("exiftool: nieczytelny wynik".to_owned()))?;
+    let dane: Value = serde_json::from_str(tekst).map_err(|_| Blad(dw!("exiftool: nieczytelny wynik", "exiftool: unreadable result")))?;
     if let Some(arr) = dane.as_array()
         && let Some(pierwszy) = arr.first()
             && let Some(m) = pierwszy.as_object()
@@ -274,27 +274,27 @@ fn czytaj_xml(z: &ArchiwumZip, nazwa: &str, plik: &Path) -> Result<Option<Elemen
         return Ok(None);
     };
     if wpis.rozmiar > MAX_XML {
-        return Err(Blad(format!(
-            "{nazwa} w dokumencie ma {} MB: to nie wygląda na zwykły dokument.",
+        return Err(Blad(dw!(
+            "{nazwa} w dokumencie ma {} MB: to nie wygląda na zwykły dokument.", "{nazwa} in the document has {} MB: this does not look like an ordinary document.",
             wpis.rozmiar >> 20
         )));
     }
     let dane = z.odczyt(wpis).map_err(|e| {
-        Blad(format!(
-            "Uszkodzony dokument ({}): {e}",
+        Blad(dw!(
+            "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
             super::formaty::nazwa_pliku(plik)
         ))
     })?;
     let tekst = std::str::from_utf8(&dane)
-        .map_err(|_| Blad(format!("Uszkodzony dokument: nieczytelny {nazwa}.")))?;
+        .map_err(|_| Blad(dw!("Uszkodzony dokument: nieczytelny {nazwa}.", "Damaged document: unreadable {nazwa}.")))?;
     let element = parsuj_xml(tekst)
-        .map_err(|_| Blad(format!("Uszkodzony dokument: nieczytelny {nazwa}.")))?;
+        .map_err(|_| Blad(dw!("Uszkodzony dokument: nieczytelny {nazwa}.", "Damaged document: unreadable {nazwa}.")))?;
     Ok(Some(element))
 }
 
 fn pakiet_json(p: &Path) -> Result<Map<String, Value>, Blad> {
     let z = ArchiwumZip::otworz(p)
-        .map_err(|e| Blad(format!("Uszkodzony dokument ({}): {e}", super::formaty::nazwa_pliku(p))))?;
+        .map_err(|e| Blad(dw!("Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}", super::formaty::nazwa_pliku(p))))?;
     let mut tagi: Map<String, Value> = Map::new();
     for nazwa in OOXML_META.iter().chain(ODF_META.iter()) {
         let Some(mut root) = czytaj_xml(&z, nazwa, p)? else {
@@ -608,12 +608,12 @@ pub fn opisz(tagi: &Map<String, Value>) -> Map<String, Value> {
 pub fn metadane(src: &Path) -> Result<Map<String, Value>, Blad> {
     let src = jarvo_fundament::system::pathlib(src.as_os_str());
     if !src.is_file() {
-        return Err(Blad(format!("Nie ma pliku: {}", src.to_string_lossy())));
+        return Err(Blad(dw!("Nie ma pliku: {}", "No such file: {}", src.to_string_lossy())));
     }
     let z = format_pliku(&src)?;
     if !jest_pakiet(&z) && program("exiftool").is_none() {
         return Err(Blad(
-            "Odczyt metadanych wymaga exiftool (jest w instalacji Jarva).".to_owned(),
+            dw!("Odczyt metadanych wymaga exiftool (jest w instalacji Jarva).", "Reading metadata needs exiftool (it comes with the Jarvo installation)."),
         ));
     }
     let w = opisz(&odczyt(&src)?);
@@ -644,7 +644,7 @@ fn wyczysc(src: &Path, dst: &Path, z: &str) -> Result<(), Blad> {
     }
     if z == "pdf" {
         let tmp = TempDir::nowy("pdf-meta-")
-            .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+            .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
         let posredni = dolacz(tmp.sciezka(), "bez-info.pdf");
         let argumenty = vec![
             "-m".to_owned(),
@@ -717,8 +717,8 @@ fn wyczysc(src: &Path, dst: &Path, z: &str) -> Result<(), Blad> {
 
 fn wyczysc_pakiet(src: &Path, dst: &Path) -> Result<(), Blad> {
     let z = ArchiwumZip::otworz(src).map_err(|e| {
-        Blad(format!(
-            "Uszkodzony dokument ({}): {e}",
+        Blad(dw!(
+            "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
             super::formaty::nazwa_pliku(src)
         ))
     })?;
@@ -728,8 +728,8 @@ fn wyczysc_pakiet(src: &Path, dst: &Path) -> Result<(), Blad> {
             puste.as_bytes().to_vec()
         } else if wpis.nazwa == "meta.xml" {
             let pelne = z.odczyt(wpis).map_err(|e| {
-                Blad(format!(
-                    "Uszkodzony dokument ({}): {e}",
+                Blad(dw!(
+                    "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
                     super::formaty::nazwa_pliku(src)
                 ))
             })?;
@@ -745,8 +745,8 @@ fn wyczysc_pakiet(src: &Path, dst: &Path) -> Result<(), Blad> {
             .into_bytes()
         } else {
             z.odczyt(wpis).map_err(|e| {
-                Blad(format!(
-                    "Uszkodzony dokument ({}): {e}",
+                Blad(dw!(
+                    "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
                     super::formaty::nazwa_pliku(src)
                 ))
             })?
@@ -759,8 +759,8 @@ fn wyczysc_pakiet(src: &Path, dst: &Path) -> Result<(), Blad> {
         });
     }
     let dane = zbuduj_zip(&wpisy_out).map_err(|e| {
-        Blad(format!(
-            "Uszkodzony dokument ({}): {e}",
+        Blad(dw!(
+            "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
             super::formaty::nazwa_pliku(src)
         ))
     })?;
@@ -777,8 +777,8 @@ fn sprawdz(p: &Path) -> Result<Map<String, Value>, Blad> {
             .filter_map(|v| v.get("opis").and_then(Value::as_str))
             .map(str::to_owned)
             .collect();
-        return Err(Blad(format!(
-            "Nie udało się usunąć wszystkiego ({}). Pliku nie oddaję.",
+        return Err(Blad(dw!(
+            "Nie udało się usunąć wszystkiego ({}). Pliku nie oddaję.", "Not everything could be removed ({}). No file is returned.",
             opisy.join(", ")
         )));
     }
@@ -793,7 +793,7 @@ pub fn usun_metadane(
     let t0 = Instant::now();
     let src = jarvo_fundament::system::pathlib(src.as_os_str());
     if !src.is_file() {
-        return Err(Blad(format!("Nie ma pliku: {}", src.to_string_lossy())));
+        return Err(Blad(dw!("Nie ma pliku: {}", "No such file: {}", src.to_string_lossy())));
     }
     let z = format_pliku(&src)?;
     let dozwolony = jest_foto(&z)
@@ -809,12 +809,12 @@ pub fn usun_metadane(
             _ => None,
         };
         let nazwa = format_info(&z).map_or(z.as_str(), |(_, n, _)| n);
-        let mut msg = format!(
-            "Metadane usuwam ze zdjęć (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), filmów, dźwięku, PDF i dokumentów (DOCX, XLSX, PPTX, ODT, ODS, ODP), nie z {nazwa}."
+        let mut msg = dw!(
+            "Metadane usuwam ze zdjęć (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), filmów, dźwięku, PDF i dokumentów (DOCX, XLSX, PPTX, ODT, ODS, ODP), nie z {nazwa}.", "Metadata can be removed from photos (JPG, PNG, WebP, HEIC, AVIF, TIFF, GIF), videos, sound, PDF and documents (DOCX, XLSX, PPTX, ODT, ODS, ODP), not from {nazwa}."
         );
         if let Some(stary) = stary {
-            msg.push_str(&format!(
-                " Zamień go najpierw na {stary} (--na {}).",
+            msg.push_str(&dw!(
+                " Zamień go najpierw na {stary} (--na {}).", " Convert it to {stary} first (--na {}).",
                 stary.to_lowercase()
             ));
         }
@@ -822,18 +822,18 @@ pub fn usun_metadane(
     }
     if !jest_pakiet(&z) && program("exiftool").is_none() {
         return Err(Blad(
-            "Usuwanie metadanych wymaga exiftool (jest w instalacji Jarva).".to_owned(),
+            dw!("Usuwanie metadanych wymaga exiftool (jest w instalacji Jarva).", "Removing metadata needs exiftool (it comes with the Jarvo installation)."),
         ));
     }
     if (jest_wideo(&z) || jest_audio(&z)) && program("ffmpeg").is_none() {
         return Err(Blad(
-            "Film i dźwięk czyści FFmpeg (jest w instalacji Jarva).".to_owned(),
+            dw!("Film i dźwięk czyści FFmpeg (jest w instalacji Jarva).", "Video and sound are cleaned by FFmpeg (it comes with the Jarvo installation)."),
         ));
     }
     if z == "pdf" {
         if program("qpdf").is_none() {
             return Err(Blad(
-                "PDF czyści qpdf (jest w instalacji Jarva).".to_owned(),
+                dw!("PDF czyści qpdf (jest w instalacji Jarva).", "PDFs are cleaned by qpdf (it comes with the Jarvo installation)."),
             ));
         }
         let cmd = vec![
@@ -845,8 +845,7 @@ pub fn usun_metadane(
             && r.returncode == 0
         {
             return Err(Blad(
-                "PDF jest zabezpieczony hasłem albo blokadą edycji: zdejmij zabezpieczenie i spróbuj jeszcze raz."
-                    .to_owned(),
+                dw!("PDF jest zabezpieczony hasłem albo blokadą edycji: zdejmij zabezpieczenie i spróbuj jeszcze raz.", "The PDF is protected with a password or against editing: remove the protection and try again."),
             ));
         }
     }
@@ -858,13 +857,13 @@ pub fn usun_metadane(
     };
     if super::narzedzia::realpath(&out) == super::narzedzia::realpath(&src) {
         return Err(Blad(
-            "Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).".to_owned(),
+            dw!("Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).", "The result would overwrite the source file: give another name (-o)."),
         ));
     }
     mkdir_p(&rodzic(&out))?;
     let przed = odczyt(&src)?;
     let tmpdir = TempDir::nowy("metadane-")
-        .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+        .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
     let tmp = dolacz(tmpdir.sciezka(), &format!("czysty.{z}"));
     wyczysc(&src, &tmp, &z)?;
     let po = sprawdz(&tmp)?;
@@ -911,7 +910,7 @@ pub fn usun_metadane(
     if usuniete.is_empty() && wpisow_usunietych == 0 {
         wynik.insert(
             "uwaga".to_owned(),
-            Value::String("w pliku nie było metadanych do usunięcia".to_owned()),
+            Value::String(dw!("w pliku nie było metadanych do usunięcia", "the file had no metadata to remove")),
         );
     }
     if jest_pakiet(&z) {
@@ -922,8 +921,8 @@ pub fn usun_metadane(
                 Value::Array(
                     u.into_iter()
                         .map(|x| {
-                            Value::String(format!(
-                                "zostało w treści: {x} (usuń je w edytorze, jeśli plik idzie do kogoś)"
+                            Value::String(dw!(
+                                "zostało w treści: {x} (usuń je w edytorze, jeśli plik idzie do kogoś)", "left in the content: {x} (remove it in an editor if the file goes to someone)"
                             ))
                         })
                         .collect(),

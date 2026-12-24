@@ -3,6 +3,13 @@
 //! Logika formatów, tras, silników, metadanych i pakietów Office/ODF jest w modułach pod `konwertuj/`;
 //! tutaj argparse (przez `jarvo_argumenty::parsuj_skrypt`), wyjście JSON i kody wyjścia oryginału.
 
+/// Komunikat w języku właściciela: po polsku albo po angielsku.
+macro_rules! dw {
+    ($pl:literal, $en:literal $(, $a:expr)* $(,)?) => {
+        if $crate::konwertuj::narzedzia::angielski() { format!($en $(, $a)*) } else { format!($pl $(, $a)*) }
+    };
+}
+
 mod biblioteki;
 mod dokumenty;
 mod ffmpeg;
@@ -12,6 +19,7 @@ mod metadane;
 mod narzedzia;
 mod pdf;
 mod svg;
+mod wbudowane;
 mod zip;
 
 use crate::evals_wyniki::{akcja_pomocy};
@@ -43,8 +51,11 @@ const OPIS: &str = r#"Konwerter plików Jarva: plik → inny format na serwerze,
     jarvo skrypt konwertuj <plik…|katalog> --usun-metadane [-o wynik | --katalog DIR]   # ten sam plik bez metadanych
     jarvo skrypt konwertuj --formaty              # formaty i silniki dostępne tutaj (JSON)
 
-Silniki (co jest w instalacji, to działa; bez silnika trasa znika): Pillow (zdjęcia, HEIC z iPhone'a, AVIF, PSD,
-zdjęcia → PDF), FFmpeg (wideo, audio, GIF, SVG → PNG z librsvg), PDFium przez pypdfium2 (PDF → obrazy stron i tekst),
+Najpierw zamiany wbudowane w program (działają zawsze, bez doinstalowywania): zdjęcia (JPG, PNG, WebP, GIF, BMP, TIFF,
+ICO, TGA, PPM, QOI), PSD i SVG → obraz albo PDF, strony PDF → PNG i JPG, model GLB → STL i OBJ, napisy SRT, VTT i ASS
+między sobą. Wynik jest czytany od nowa i porównywany ze źródłem: nie zgadza się = błąd, nie plik.
+Potem silniki (co jest w instalacji, to działa; bez silnika trasa znika): Pillow (HEIC z iPhone'a, AVIF, animacje),
+FFmpeg (wideo, audio, GIF), PDFium przez pypdfium2 (tekst z PDF, w zapasie obrazy stron),
 pikepdf (mniejszy PDF: obrazy zmniejszone do dpi jakości i przeliczone na JPEG), qpdf (łączenie PDF, mniejszy PDF:
 obrazy przeliczone na JPEG w jakości --jakosc, gdy wychodzi mniej, bez zmiany liczby pikseli), Ghostscript tylko
 tam, gdzie już jest (obraz Jarva: mniejszy PDF), pandoc (Word, ODT, Markdown, HTML, EPUB, RTF), Chromium (HTML → PDF
@@ -321,7 +332,7 @@ fn konwertuj(
     let t0 = Instant::now();
     let src = jarvo_fundament::system::pathlib(src.as_os_str());
     if !src.is_file() {
-        return Err(Blad(format!("Nie ma pliku: {}", src.to_string_lossy())));
+        return Err(Blad(dw!("Nie ma pliku: {}", "No such file: {}", src.to_string_lossy())));
     }
     let mut opt = opt.cloned().unwrap_or_else(Opcje::domyslne);
     if opt.zasoby.is_none() {
@@ -330,38 +341,39 @@ fn konwertuj(
     let z = formaty::format_pliku(&src)?;
     let na = norm(na);
     if !format_znany(&na) {
-        return Err(Blad(format!(
-            "Nie znam formatu „{na}”. Formaty: jarvo skrypt konwertuj --formaty"
+        return Err(Blad(dw!(
+            "Nie znam formatu „{na}”. Formaty: jarvo skrypt konwertuj --formaty", "Unknown format “{na}”. Formats: jarvo skrypt konwertuj --formaty"
         )));
     }
     parse_rozmiar(opt.rozmiar.as_deref())?;
-    let kroki = graf::trasa(&z, &na, Some(&opt));
+    let kroki = graf::trasa(&z, &na, Some(&opt), None);
     let Some(kroki) = kroki else {
         if z == na {
             let nazwa = format_info(&na).map_or(na.as_str(), |(_, n, _)| n);
-            return Err(Blad(format!(
-                "Plik już jest w formacie {nazwa}. Żeby go zmniejszyć, podaj --rozmiar albo --jakosc."
+            return Err(Blad(dw!(
+                "Plik już jest w formacie {nazwa}. Żeby go zmniejszyć, podaj --rozmiar albo --jakosc.", "The file is already in {nazwa} format. To make it smaller, give --rozmiar (size) or --jakosc (quality)."
             )));
         }
         let z_nazwa = format_info(&z).map_or(z.as_str(), |(_, n, _)| n);
         let na_nazwa = format_info(&na).map_or(na.as_str(), |(_, n, _)| n);
-        return Err(Blad(format!(
-            "Nie umiem zamienić {z_nazwa} na {na_nazwa}.{}",
+        return Err(Blad(dw!(
+            "Nie umiem zamienić {z_nazwa} na {na_nazwa}.{}", "Cannot convert {z_nazwa} to {na_nazwa}.{}",
             graf::podpowiedz(&z, &na)
         )));
     };
     let out = cel_sciezka(&src, &na, dst, katalog)?;
     if realpath(&out) == realpath(&src) {
         return Err(Blad(
-            "Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).".to_owned(),
+            dw!("Wynik nadpisałby plik źródłowy: podaj inną nazwę (-o).", "The result would overwrite the source file: give another name (-o)."),
         ));
     }
     mkdir_p(&rodzic(&out))?;
     let tmpdir = narzedzia::TempDir::nowy("konwertuj-")
-        .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+        .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
     let tmp = tmpdir.sciezka().to_path_buf();
     let mut biezace: Vec<PathBuf> = vec![src.clone()];
-    for (i, (a, b, sil)) in kroki.iter().enumerate() {
+    let mut wykonane: Vec<graf::Krok> = Vec::new();
+    for (i, k) in kroki.iter().enumerate() {
         let mut nastepne: Vec<PathBuf> = Vec::new();
         for (nr, plik) in biezace.iter().enumerate() {
             let baza = if i == 0 {
@@ -369,8 +381,12 @@ fn konwertuj(
             } else {
                 baza_kroku(plik)
             };
-            let cel = dolacz(&tmp, &format!("krok{i}-{nr}-{baza}.{b}"));
-            nastepne.extend(graf::zamien(sil, plik, &cel, a, b, &opt, &tmp)?);
+            let cel = dolacz(&tmp, &format!("krok{i}-{nr}-{baza}.{}", k.1));
+            let (nowe, zrobione) = graf::krok(k, plik, &cel, &opt, &tmp)?;
+            nastepne.extend(nowe);
+            if nr == 0 {
+                wykonane.extend(zrobione);
+            }
         }
         biezace = nastepne;
     }
@@ -387,13 +403,16 @@ fn konwertuj(
         wyniki.push(q);
     }
     drop(tmpdir);
-    if format_info(&z).is_some_and(|(g, _, _)| matches!(g, "obraz" | "wideo" | "audio")) {
+    // zamiana wbudowana zapisuje same piksele i profil kolorów: nie ma czego doczyszczać
+    if wykonane.last().is_some_and(|(_, _, sil)| sil != wbudowane::SILNIK)
+        && format_info(&z).is_some_and(|(g, _, _)| matches!(g, "obraz" | "wideo" | "audio"))
+    {
         metadane::dopilnuj(&wyniki)?;
     }
     let przed = fs::metadata(&src).map_or(0, |m| m.len() as i64);
     let po = rozmiar_plikow(&wyniki);
     let sek = py_round2(t0.elapsed().as_secs_f64());
-    let trasa_lista: Vec<Value> = kroki
+    let trasa_lista: Vec<Value> = wykonane
         .iter()
         .map(|(a, b, s)| Value::String(format!("{a}→{b} ({s})")))
         .collect();
@@ -412,7 +431,7 @@ fn konwertuj(
     if z == na && po >= przed {
         wynik.insert(
             "uwaga".to_owned(),
-            Value::String("wynik nie jest mniejszy od oryginału: zostaw oryginał".to_owned()),
+            Value::String(dw!("wynik nie jest mniejszy od oryginału: zostaw oryginał", "the result is not smaller than the original: keep the original")),
         );
     }
     Ok(wynik)
@@ -430,36 +449,30 @@ fn polacz(
         .map(|p| jarvo_fundament::system::pathlib(p.as_os_str()))
         .collect();
     if srcs.len() < 2 {
-        return Err(Blad("Do łączenia potrzeba co najmniej dwóch plików.".to_owned()));
+        return Err(Blad(dw!("Do łączenia potrzeba co najmniej dwóch plików.", "Joining needs at least two files.")));
     }
     for s in &srcs {
         if !s.is_file() {
-            return Err(Blad(format!("Nie ma pliku: {}", s.to_string_lossy())));
+            return Err(Blad(dw!("Nie ma pliku: {}", "No such file: {}", s.to_string_lossy())));
         }
     }
     let dst = wolna_sciezka(&ze_sufiksem(dst, ".pdf")?);
     mkdir_p(&rodzic(&dst))?;
-    let mut formaty_lista = Vec::new();
+    let mut z_formatem = Vec::new();
     for s in &srcs {
-        formaty_lista.push(formaty::format_pliku(s)?);
+        z_formatem.push((s.clone(), formaty::format_pliku(s)?));
     }
-    let wszystkie_obraz = formaty_lista
-        .iter()
-        .all(|f| graf::pillow_otwiera(f))
-        && graf::silnik_pillow_dostepny();
-    if wszystkie_obraz {
-        graf::obrazy_do_pdf(&srcs, &dst, &opt)?;
-    } else {
+    if !graf::obrazy_do_pdf(&z_formatem, &dst, &opt)? {
         if program("qpdf").is_none() {
             return Err(Blad(
-                "Łączenie PDF wymaga qpdf (jest w instalacji Jarva).".to_owned(),
+                dw!("Łączenie PDF wymaga qpdf (jest w instalacji Jarva).", "Joining PDFs needs qpdf (it comes with the Jarvo installation)."),
             ));
         }
         let tmpdir = narzedzia::TempDir::nowy("polacz-")
-            .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+            .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
         let tmp = tmpdir.sciezka().to_path_buf();
         let mut czesci: Vec<PathBuf> = Vec::new();
-        for (i, (s, f)) in srcs.iter().zip(formaty_lista.iter()).enumerate() {
+        for (i, (s, f)) in z_formatem.iter().enumerate() {
             if f == "pdf" {
                 czesci.push(s.clone());
                 continue;
@@ -534,13 +547,13 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
     if let Some(j) = jakosc
         && !(1..=100).contains(&j)
     {
-        return Err(Blad("--jakosc od 1 do 100".to_owned()));
+        return Err(Blad(dw!("--jakosc od 1 do 100", "--jakosc (quality) from 1 to 100")));
     }
     let wejscia = pliki_z_pola(&pola);
     let rekursywnie = pole_bool(&pola, "rekursywnie");
     let pliki = pliki(&wejscia, rekursywnie);
     if pliki.is_empty() {
-        return Ok(blad_argumentow("podaj plik (albo --formaty)"));
+        return Ok(blad_argumentow(&dw!("podaj plik (albo --formaty)", "give a file (or --formaty)")));
     }
     if pole_bool(&pola, "cele") {
         let f = formaty::format_pliku(&pliki[0])?;
@@ -571,14 +584,11 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
     let polacz_flaga = pole_bool(&pola, "polacz");
     if usun_metadane && (niepusty(&na) || polacz_flaga) {
         return Err(Blad(
-            "--usun-metadane zostawia format: bez --na i --polacz (zamiana na inny format też je usuwa)."
-                .to_owned(),
+            dw!("--usun-metadane zostawia format: bez --na i --polacz (zamiana na inny format też je usuwa).", "--usun-metadane keeps the format: use it without --na and --polacz (converting to another format removes metadata too)."),
         ));
     }
     if !niepusty(&na) && !polacz_flaga && !usun_metadane {
-        return Ok(blad_argumentow(
-            "podaj --na <format> (albo --cele, --polacz, --metadane, --usun-metadane)",
-        ));
+        return Ok(blad_argumentow(&dw!("podaj --na <format> (albo --cele, --polacz, --metadane, --usun-metadane)", "give --na <format> (or --cele, --polacz, --metadane, --usun-metadane)")));
     }
     let opt = Opcje {
         jakosc,
@@ -605,7 +615,7 @@ fn glowny(argv: &[String]) -> Result<i32, Blad> {
     }
     if niepusty(&wyjscie) && pliki.len() > 1 {
         return Err(Blad(
-            "-o tylko dla jednego pliku; dla wielu użyj --katalog.".to_owned(),
+            dw!("-o tylko dla jednego pliku; dla wielu użyj --katalog.", "-o is for a single file; for many files use --katalog."),
         ));
     }
     let mut wyniki: Vec<Map<String, Value>> = Vec::new();
@@ -663,6 +673,55 @@ pub fn uruchom(argv: &[String]) -> i32 {
         Err(e) => {
             wypisz_stderr(&format!("✗ {e}\n"));
             1
+        }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn w_katalogu(nazwa: &str, tresc: &[u8], argumenty: &[&str]) -> (tempfile::TempDir, i32) {
+        let k = tempfile::tempdir().unwrap();
+        let p = k.path().join(nazwa);
+        fs::write(&p, tresc).unwrap();
+        let mut a = vec![p.to_string_lossy().into_owned()];
+        a.extend(argumenty.iter().map(|x| (*x).to_owned()));
+        let kod = uruchom(&a);
+        (k, kod)
+    }
+
+    #[test]
+    fn zamiany_wbudowane_ida_przed_programami_z_zewnatrz() {
+        for (z, na) in [("jpg", "png"), ("svg", "png"), ("psd", "jpg"), ("pdf", "png"), ("png", "pdf"), ("glb", "stl"), ("srt", "vtt")] {
+            let t = graf::trasa(z, na, None, None).unwrap();
+            assert_eq!(t, [(z.to_owned(), na.to_owned(), wbudowane::SILNIK.to_owned())]);
+        }
+        // tego nie umiemy sami: zostaje program z zewnątrz albo nic
+        for (z, na) in [("heic", "jpg"), ("mp4", "mp3"), ("docx", "txt")] {
+            assert!(graf::trasa(z, na, None, None).is_none_or(|t| t[0].2 != wbudowane::SILNIK));
+        }
+    }
+
+    #[test]
+    fn polska_nazwa_pliku_i_wynik_ktory_juz_istnieje() {
+        let srt = "1\n00:00:01,000 --> 00:00:02,000\nCześć\n";
+        let (k, kod) = w_katalogu("żółte napisy.srt", srt.as_bytes(), &["--na", "vtt"]);
+        assert_eq!(kod, 0);
+        let vtt = k.path().join("żółte napisy.vtt");
+        assert_eq!(fs::read_to_string(&vtt).unwrap(), "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nCześć\n\n");
+        fs::write(&vtt, "moje").unwrap();
+        assert_eq!(uruchom(&[k.path().join("żółte napisy.srt").to_string_lossy().into_owned(), "--na".to_owned(), "vtt".to_owned()]), 0);
+        assert_eq!(fs::read_to_string(&vtt).unwrap(), "moje");
+        assert!(k.path().join("żółte napisy-2.vtt").is_file());
+    }
+
+    #[test]
+    fn uszkodzony_plik_to_kod_1_i_zadnego_wyniku() {
+        for (nazwa, na) in [("broken photo.jpg", "png"), ("broken model.glb", "stl"), ("broken subtitles.srt", "vtt"), ("broken.pdf", "png")] {
+            let (k, kod) = w_katalogu(nazwa, b"<html>404 Not Found</html>", &["--na", na]);
+            assert_eq!(kod, 1, "{nazwa}");
+            assert_eq!(fs::read_dir(k.path()).unwrap().count(), 1, "{nazwa}");
         }
     }
 }

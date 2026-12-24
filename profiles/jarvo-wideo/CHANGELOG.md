@@ -1,6 +1,7 @@
 # Changelog: jarvo-wideo
 
 ## Niewydane
+- Zamiana formatu filmu, dźwięku albo napisów idzie jednym sprawdzonym poleceniem `jarvo skrypt konwertuj`, a ffmpeg i Pillow zostają do montażu i obróbki.
 - Na Windows ARM64 `jarvo skrypt maska`, `twarze` i `kolor` biorą bibliotekę ONNX Runtime dla ARM64, tę samą co usługa wektorów.
 - `jarvo skrypt film scenorys` w kilka sekund robi przed renderem arkusze z klatką każdej sceny, kwestią lektora, czasem i źródłem (też film z kodu); `jarvo skrypt kadry obejrzyj` daje pakiet do oceny gotowego filmu: klatki na cięciach i co kilka sekund, transkrypcja i `jarvo skrypt qa_wideo`.
 - Analiza mowy w edytorze HQ i `jarvo skrypt ciecie plan` wyrównuje czasy słów polskiej mowy modelem CTC (wav2vec2 XLSR-53, ONNX int8, 0,36 GB pobierane przy pierwszym użyciu), więc granica słów w ciągłej mowie trafia w dźwięk z błędem ok. 10 ms.

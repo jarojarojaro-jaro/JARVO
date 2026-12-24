@@ -71,9 +71,9 @@ narzędziowe jak `graf-kodu` i `izometria` (figury izometryczne ze świeceniem u
 film; `jarvo skrypt iso flota` rysuje flotę z rejestru, ta sama figura jest w HQ: Centrala → Jak działa usługa), `warsztat-3d`
 (u Weba, Wideografa i Mobile: część albo produkt 3D z kodu build123d, pliki STEP, STL, GLB i 3MF, podgląd PNG
 i film obrotu) i metodyczne jak `hooki`, oraz te same skille zewnętrzne z locka). Dwa skille ma każdy agent:
-`konwersja-plikow` (plik → inny format na serwerze: zdjęcia z HEIC, wideo, audio, PDF, Word; usuwa też metadane:
-miejsce GPS, telefon, daty, autor, a z PDF i dokumentów Office także firmę, program i historię zmian; ten sam
-konwerter masz w HQ: Centrala → Konwerter) i `odczyt-ekranu` (tekst ze zrzutu ekranu, skanu, zdjęcia, PDF albo
+`konwersja-plikow` (plik → inny format na serwerze: zdjęcia z HEIC, PSD, SVG, wideo, audio, PDF, Word, napisy, model
+GLB na STL; usuwa też metadane: miejsce GPS, telefon, daty, autor, a z PDF i dokumentów Office także firmę, program
+i historię zmian) i `odczyt-ekranu` (tekst ze zrzutu ekranu, skanu, zdjęcia, PDF albo
 klatki filmu w ułamku sekundy, z miejscem napisu do kliknięcia: Indra OCR, w zapasie Tesseract; bez sieci i tokenów).
 Wszyscy znają też **Ciebie**:
 - **profil użytkownika**: kim jesteś, czym się zajmujesz, preferencje (MVP: `knowledge/user/USER.md`
