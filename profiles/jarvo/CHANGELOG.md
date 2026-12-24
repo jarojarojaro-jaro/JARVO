@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.
