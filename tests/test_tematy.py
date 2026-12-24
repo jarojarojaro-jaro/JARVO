@@ -128,7 +128,7 @@ def test_caly_obieg_rozmowa_temat_nastepna_rozmowa(sk, monkeypatch):
     assert "Kopia skarbca trafia na dysk zewnętrzny co 6 godzin." in dziennik and "raport.md" not in dziennik
     # następna rozmowa to wie: temat stoi pierwszy, ze stanem i decyzją
     t = przypomnienie(sk, monkeypatch, "na czym stoimy z pamięcią?")
-    assert t.startswith("## Główny temat: Pamięć i Mózg (całość: wiedza_czytaj `tematy/pamięć i mózg`)\nStan teraz:\n")
+    assert t.startswith("## Główny temat: Pamięć i Mózg (całość: wiedza_czytaj `tematy/pamięć i mózg`)\nTrafność przypomnień wynosi 72 z 91 pytań.\nStan teraz:\n")
     assert "72 z 91" in t and "po 5 minutach ciszy" in t
     assert "Główny temat" not in przypomnienie(sk, monkeypatch, "jaka jutro pogoda", "druga")
 
@@ -180,7 +180,7 @@ def test_temat_zaklada_sie_sam_i_drugi_raz_nie_powstaje(sk):
     szkic(sk, "fakt", "Szum 2", "Szum bez znaczenia dla nikogo innego.", agent="jarvo")
     assert kompiluj(sk, m)["nowe_tematy"] == 1 and m.ile("nowe") == 1
     stan = sekcja(sk, "tematy/ogród", "Stan teraz")
-    assert len(stan) == 8 and all("[[projekty/ogród krok" in x for x in stan) and "2026-10-08" in stan[0]
+    assert len(stan) == 5 and all("[[projekty/ogród krok" in x for x in stan) and "2026-10-08" in stan[0]
     # te same notatki i nowe rozmowy: bez drugiego pytania i bez drugiego tematu
     rozmowy_o_ogrodzie(sk, 8, 4)
     szkic(sk, "fakt", "Szum 3", "Szum bez znaczenia dla nikogo trzeciego.", agent="jarvo")
@@ -215,21 +215,46 @@ def test_pelna_sekcja_oddaje_najstarsze_linie_do_dziennika_miesiaca(sk):
     for a in range(0, 130, 65):
         szkic(sk, "fakt", f"Pomiary {a}", " ".join(zdania[a:a + 65]), zrodlo=f"rozmowa {a}", agent="jarvo")
         kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania[a:a + 65]]}]))
-    assert len(sekcja(sk, t, "Stan teraz")) == 25 and len(sekcja(sk, t, "Dziennik")) == 60
+    assert len(sekcja(sk, t, "Stan teraz")) == 5 and len(sekcja(sk, t, "Dziennik")) == 60
     calosc = "".join(p.read_text(encoding="utf-8") for p in (sk.root / "tematy").rglob("*.md"))
     assert [z for z in zdania if z not in calosc] == []
     assert "[[tematy/dziennik/pamięć i mózg 2026-10]]" in (sk.root / f"{t}.md").read_text(encoding="utf-8")
 
 
-def test_dlugi_stan_model_skraca_a_reszta_idzie_do_dziennika(sk):
+def test_stan_ma_piec_linii_a_zdanie_w_skrocie_mowi_na_czym_stoimy(sk, monkeypatch):
+    """„Stan teraz” czyta się w 10 sekund; „W skrócie” pisze się od nowa z każdą zmianą, a liczba spoza tematu go nie zmieni;
+    linia, której od miesiąca nic nie potwierdziło, schodzi do Dziennika bez żadnego szkicu o temacie."""
     zaloz(sk)
     t = "tematy/pamięć i mózg"
-    zdania = [f"Moduł {x} skarbca działa na porcie {8000 + i}." for i, x in enumerate("abcdefghijklmnopqr")]
+    p = sk.root / f"{t}.md"
+    zdania = [f"Moduł {x} skarbca działa na porcie {8000 + i}." for i, x in enumerate("abcdefgh")]
+    odp = {"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania]}
+    skrot = "Osiem modułów działa na portach od 8000."
     szkic(sk, "fakt", "Moduły skarbca", " ".join(zdania), zrodlo="rozmowa", agent="jarvo")
-    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania]}],
-                       pary=lambda u: {"stan": re.findall(r"^\[([0-9a-f]{6})\]", u, re.M)[:12]}))
+    kompiluj(sk, Model([odp], pary=lambda u: {"stan": re.findall(r"^\[([0-9a-f]{6})\]", u, re.M)[:9], "skrot": skrot}))
     stan, dziennik = sekcja(sk, t, "Stan teraz"), "\n".join(sekcja(sk, t, "Dziennik"))
-    assert len(stan) == 12 and [z for z in zdania if z not in "\n".join(stan) + dziennik] == []
+    assert len(stan) == 5 and [z for z in zdania if z not in "\n".join(stan) + dziennik] == []
+    assert f"\n**{skrot}**\n" in p.read_text(encoding="utf-8") and "opis: Jak Jarvo pamięta rozmowy." in p.read_text(encoding="utf-8")
+    szkic(sk, "fakt", "Moduł z skarbca", "Moduł z skarbca działa od rana.", zrodlo="rozmowa 2", agent="jarvo")
+    kompiluj(sk, Model([{**odp, "wpisy": [{"sekcja": "stan", "tekst": "Moduł z skarbca działa od rana."}]}],
+                       pary=lambda u: {"stan": re.findall(r"^\[([0-9a-f]{6})\]", u, re.M)[:1], "skrot": "Działa 77 modułów."}))
+    assert "77" not in p.read_text(encoding="utf-8") and "**Moduł z skarbca działa od rana.**" in p.read_text(encoding="utf-8")
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-12-01")
+    szkic(sk, "fakt", "Szum", "Szum bez znaczenia dla nikogo.", agent="jarvo")
+    kompiluj(sk, Model())
+    assert sekcja(sk, t, "Stan teraz") == [] and "Moduł z skarbca działa od rana." in "\n".join(sekcja(sk, t, "Dziennik"))
+
+
+def test_do_tematu_wchodza_tylko_zdania_o_nim(sk):
+    """Rozmowa zahaczyła o pamięć, ale jedno zdanie jest o czym innym: temat go nie dostaje, a fakt nie ginie."""
+    zaloz(sk)
+    t = "tematy/pamięć i mózg"
+    o_tym, obce = "Skarbiec ma 1144 notatki.", "Spotkanie w kawiarni jest 27 grudnia o 8:30."
+    szkic(sk, "rozmowa", "Skarbiec i spotkanie", f"## Fakty\n- {o_tym}\n- {obce}\n", zrodlo="rozmowa 5", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": o_tym}, {"sekcja": "dziennik", "tekst": obce}]}],
+                       o_temacie=lambda u: {"tak": [int(n) for n in re.findall(r"^\[(\d+)\] Skarbiec", u, re.M)]}))
+    assert o_tym in "\n".join(sekcja(sk, t, "Stan teraz")) and obce not in (sk.root / f"{t}.md").read_text(encoding="utf-8")
+    assert obce in (sk.root / "rozmowy/skarbiec i spotkanie.md").read_text(encoding="utf-8")
 
 
 def test_licznik_w_statusie_i_temat_ktory_stoi(sk):

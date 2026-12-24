@@ -1165,7 +1165,7 @@ def test_tik_dyspozytora_kompiluje_bez_rozmowy_w_bramie(srodowisko, monkeypatch)
     monkeypatch.setattr(pl, "spawn_context_thread", lambda target, *, name, daemon=True: _Watek(target, name))
     wywolania, wszedl, moze = [], threading.Event(), threading.Event()
 
-    def model(system, user, max_tokens=1200):
+    def model(system, user, max_tokens=1200, szybko=False):
         wywolania.append(user)
         wszedl.set()
         assert moze.wait(10)

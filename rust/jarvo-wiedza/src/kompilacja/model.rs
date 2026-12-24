@@ -40,6 +40,7 @@ fn argumenty_modelu(system: &str, user: &str, max_tokens: i64) -> Value {
         Value::String(system.to_owned()),
         Value::String(user.to_owned()),
         Value::from(max_tokens),
+        Value::Bool(true), // bez myślenia modelu
     ])
 }
 
