@@ -23,7 +23,7 @@ pub const PLIK_TEMATOW: &str = ".tematy.json";
 pub const STOI_ROZMOW: i64 = 3;
 const LICZNIK_DNI: f64 = 7.0;
 
-/// Stała sekcja tematu: klucz we wpisie modelu, nagłówek i limit linii.
+/// Stała sekcja tematu: klucz we wpisie modelu, nagłówek i limit linii (nadmiar idzie do Dziennika).
 #[derive(Debug, Clone, Copy)]
 pub struct Sekcja {
     pub klucz: &'static str,
@@ -32,12 +32,12 @@ pub struct Sekcja {
 }
 
 pub static SEKCJE: [Sekcja; 7] = [
-    Sekcja { klucz: "stan", tytul: "Stan teraz", limit: 30 },
+    Sekcja { klucz: "stan", tytul: "Stan teraz", limit: 25 },
     Sekcja { klucz: "decyzja", tytul: "Decyzje właściciela", limit: 60 },
-    Sekcja { klucz: "plan", tytul: "Plan", limit: 30 },
+    Sekcja { klucz: "plan", tytul: "Plan", limit: 25 },
     Sekcja { klucz: "nauka", tytul: "Czego się nauczyliśmy", limit: 50 },
     Sekcja { klucz: "link", tytul: "Linki i badania", limit: 50 },
-    Sekcja { klucz: "pytanie", tytul: "Otwarte pytania", limit: 20 },
+    Sekcja { klucz: "pytanie", tytul: "Otwarte pytania", limit: 15 },
     Sekcja { klucz: "dziennik", tytul: "Dziennik", limit: 60 },
 ];
 

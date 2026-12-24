@@ -112,7 +112,8 @@ pub fn zrodlo_linii(sk: &Skarbiec, zrodlo: &str) -> Result<String, Blad> {
             } else if baza.starts_with("zrodla/karty/") {
                 "karta".to_owned()
             } else {
-                z.rsplit('/').next().unwrap_or(z).replace('#', ": ")
+                // sekcja mówi więcej niż nazwa notatki, a długi napis zasłania sam fakt
+                przytnij(z.rsplit(['/', '#']).next().unwrap_or(z), 45).replace(['|', '[', ']'], " ")
             };
             linki.push(format!("[[{z}|{napis}]]"));
         } else {

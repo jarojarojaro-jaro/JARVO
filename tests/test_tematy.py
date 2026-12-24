@@ -29,13 +29,13 @@ def sk(tmp_path, monkeypatch):
 class Model:
     """Atrapa modelu: rozpoznaje pytanie po poleceniu systemowym i pamięta wszystkie wywołania."""
 
-    def __init__(self, szkice=(), wypelnij=None, nowe=None, pary=()):
-        self.szkice, self.wypelnij, self.nowe, self.pary = list(szkice), wypelnij, nowe, list(pary)
+    def __init__(self, szkice=(), wypelnij=None, nowe=None, pary=None):
+        self.szkice, self.wypelnij, self.nowe, self.pary = list(szkice), wypelnij, nowe, pary
         self.wolane = []
 
     def __call__(self, system, user):
         rodzaj = ("wypelnij" if system.startswith("Budujesz główny temat") else "nowe" if system.startswith("Pilnujesz listy")
-                  else "pary" if "pary" in system[-80:] else "szkic")
+                  else "pary" if system.startswith("Porządkujesz") else "szkic")
         self.wolane.append((rodzaj, system, user))
         if rodzaj == "szkic":
             odp = self.szkice.pop(0) if self.szkice else {"decyzja": "odrzuc", "powod": "szum"}
@@ -48,7 +48,7 @@ class Model:
         elif rodzaj == "nowe":
             odp = self.nowe(user) if self.nowe else {"tagi": []}
         else:
-            odp = {"pary": self.pary}
+            odp = self.pary(user) if callable(self.pary) else {}
         return json.dumps(odp, ensure_ascii=False)
 
     def ile(self, rodzaj):
@@ -206,10 +206,21 @@ def test_pelna_sekcja_oddaje_najstarsze_linie_do_dziennika_miesiaca(sk):
     for a in range(0, 130, 65):
         szkic(sk, "fakt", f"Pomiary {a}", " ".join(zdania[a:a + 65]), zrodlo=f"rozmowa {a}", agent="jarvo")
         kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania[a:a + 65]]}]))
-    assert len(sekcja(sk, t, "Stan teraz")) == 30 and len(sekcja(sk, t, "Dziennik")) == 60
+    assert len(sekcja(sk, t, "Stan teraz")) == 25 and len(sekcja(sk, t, "Dziennik")) == 60
     calosc = "".join(p.read_text(encoding="utf-8") for p in (sk.root / "tematy").rglob("*.md"))
     assert [z for z in zdania if z not in calosc] == []
     assert "[[tematy/dziennik/pamięć i mózg 2026-10]]" in (sk.root / f"{t}.md").read_text(encoding="utf-8")
+
+
+def test_dlugi_stan_model_skraca_a_reszta_idzie_do_dziennika(sk):
+    zaloz(sk)
+    t = "tematy/pamięć i mózg"
+    zdania = [f"Moduł {x} skarbca działa na porcie {8000 + i}." for i, x in enumerate("abcdefghijklmnopqr")]
+    szkic(sk, "fakt", "Moduły skarbca", " ".join(zdania), zrodlo="rozmowa", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania]}],
+                       pary=lambda u: {"stan": re.findall(r"^\[([0-9a-f]{6})\]", u, re.M)[:12]}))
+    stan, dziennik = sekcja(sk, t, "Stan teraz"), "\n".join(sekcja(sk, t, "Dziennik"))
+    assert len(stan) == 12 and [z for z in zdania if z not in "\n".join(stan) + dziennik] == []
 
 
 def test_licznik_w_statusie_i_temat_ktory_stoi(sk):
