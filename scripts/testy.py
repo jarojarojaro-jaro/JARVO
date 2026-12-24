@@ -362,10 +362,11 @@ def polecenie_plan(a) -> int:
     else:
         # pełny SHA zamiast nazwy gałęzi: o nazwę bootstrap pyta API GitHuba, które odmawia wspólnym adresom runnerów
         baza = git("rev-parse", f"origin/{BAZA}").strip()
-        if git("diff", "--name-only", baza, sha, "--", *PLIKI_BAZY.split()).strip():
+        if a.zakres == "pelny" or git("diff", "--name-only", baza, sha, "--", *PLIKI_BAZY.split()).strip():
             baza = ""
         for z in macierz:
             z["baza"] = baza if z["czesc"] not in ("od-zera", "wszystko", "szybka") else ""
+            z["gotowe"] = "" if a.zakres == "pelny" else "1"        # pełny komplet: bez gotowych paczek z pamięci podręcznej
         _wyjscie({"macierz": [z for z in macierz if z["baza"]], "macierz_zimna": [z for z in macierz if not z["baza"]],
                   "nogi": " ".join(sorted({z["noga"] for z in macierz}))}, opis)
     return 0

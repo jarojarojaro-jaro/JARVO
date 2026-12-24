@@ -175,9 +175,10 @@ jobs:
           else { "LOCALAPPDATA=$lokalne" | Add-Content $env:GITHUB_ENV }
 
       # OpenSSL, który Hermes na Windows ARM64 buduje z vcpkg (6 min). Klucz to wersja Hermesa i reszta manifestu: po ich
-      # zmianie każda noga buduje go od zera, a zmianę kompilatora vcpkg rozpoznaje sam
+      # zmianie każda noga buduje go od zera, a zmianę kompilatora vcpkg rozpoznaje sam. Pełny komplet (ręczny i przy tagu)
+      # nie bierze niczego gotowego
       - name: OpenSSL z vcpkg między przebiegami (Windows ARM64)
-        if: matrix.os == 'windows-11-arm'
+        if: matrix.gotowe != '' && matrix.os == 'windows-11-arm'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: C:\vcpkg\installed
@@ -187,7 +188,7 @@ jobs:
       # Klucz ten sam: nowa wersja Hermesa to budowa od zera w każdej nodze
       - name: Paczki Pythona ze źródeł między przebiegami (Windows ARM64)
         id: paczki
-        if: matrix.os == 'windows-11-arm'
+        if: matrix.gotowe != '' && matrix.os == 'windows-11-arm'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: D:\paczki-uv
@@ -254,7 +255,7 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-1.log"
 
       - name: Zbudowane paczki Pythona do pamięci podręcznej (Windows ARM64)
-        if: matrix.os == 'windows-11-arm' && steps.paczki.outputs.cache-hit != 'true'
+        if: matrix.gotowe != '' && matrix.os == 'windows-11-arm' && steps.paczki.outputs.cache-hit != 'true'
         shell: pwsh
         run: |
           $korzen = $env:JARVO_ROOT ? $env:JARVO_ROOT : "$env:LOCALAPPDATA\Jarvo"
