@@ -44,7 +44,7 @@ function MiniaturaPliku({ plik, src }) {
 // akcje pliku jako lista (menu karty i stopka podglądu); `uwaga` pokazuje wynik (skopiowano, błąd)
 function akcjePliku(plik, host, uwaga) {
   const wykonaj = (fn, ok) => async () => {
-    try { await fn(); if (ok) uwaga(ok); } catch (e) { uwaga(e.message || String(e), true); }
+    try { const wynik = await fn(); if (ok || typeof wynik === "string") uwaga(ok || wynik); } catch (e) { uwaga(e.message || String(e), true); }
   };
   const p = [
     { id: "podglad", ikona: "ext", tekst: T("plik.podglad"), akcja: () => akcje.podglad(plik) },
@@ -116,6 +116,52 @@ function KartaPliku({ plik, kompakt = false, obraz = null }) {
   </div>`;
 }
 
+// Film i dźwięk z dysku floty strumieniem: przeglądarka prosi o kolejne kawałki (Range) i gra, zanim przyjdzie cały plik.
+// 24.12 właściciel: film na iPhonie wisiał na kółku, bo podgląd ściągał najpierw całość. Cisza na łączu przez 10 s
+// i każdy błąd mówią, co się dzieje; ponowienie wraca do tego samego miejsca z nowym biletem.
+const CISZA_MEDIOW_MS = 10_000;
+// czeka na sieć: element pobiera, a nie ma czego pokazać; wstrzymany film z gotową klatką nie czeka na nic
+const czekaNaDane = (el) => el.networkState === 2 && el.readyState < 3 && (!el.paused || el.readyState < 2);
+function Odtwarzacz({ plik }) {
+  const [url, setUrl] = useState(null);
+  const [stan, setStan] = useState("laczy");                 // laczy | gotowy | cisza | siec | format | brak
+  const [proba, setProba] = useState(0);
+  const el = useRef(null), ruch = useRef(0), miejsce = useRef(0);
+  useEffect(() => {
+    let zywy = true;
+    setStan("laczy"); setUrl(null);
+    ruch.current = Date.now();
+    adresZBiletem(plik.path).then((u) => zywy && setUrl(u), (e) => zywy && setStan(e.status === 404 ? "brak" : "siec"));
+    const zegar = setInterval(() => {
+      const v = el.current;
+      if (Date.now() - ruch.current > CISZA_MEDIOW_MS && (!v || czekaNaDane(v))) setStan((s) => (s === "laczy" || s === "gotowy" ? "cisza" : s));
+    }, 1000);
+    return () => { zywy = false; clearInterval(zegar); };
+  }, [plik.path, proba]);
+  const naRuch = () => {
+    const v = el.current;
+    ruch.current = Date.now();
+    if (!v) return;
+    if (v.currentTime > 0.1) miejsce.current = v.currentTime;
+    if (v.readyState >= 2) setStan("gotowy");
+    else setStan((s) => (s === "cisza" ? "laczy" : s));
+  };
+  const naStart = () => { if (miejsce.current) el.current.currentTime = miejsce.current; naRuch(); };
+  // kod 4 bez danych to zły format albo odmowa serwera; jedno małe pytanie mówi, które z nich
+  const naBlad = async () => {
+    const e = el.current && el.current.error;
+    const ok = await fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then((r) => r.ok, () => false);
+    setStan(ok && e && e.code >= 3 ? "format" : "siec");
+  };
+  const zdarzenia = { ref: el, src: url && `${url}#t=0.001`, controls: true, preload: "metadata", onLoadedMetadata: naStart, onLoadedData: naRuch,
+    onProgress: naRuch, onTimeUpdate: naRuch, onPlay: naRuch, onError: naBlad };
+  const gra = url && !["siec", "format", "brak"].includes(stan);
+  return html`${gra && (plik.kind === "audio" ? html`<audio class="j-podglad-audio" ...${zdarzenia}></audio>`
+      : html`<video class=${cx("j-podglad-obraz", stan === "laczy" && "is-laczy")} playsinline ...${zdarzenia}></video>`)}
+    ${stan !== "gotowy" && html`<p class="j-podglad-uwaga" role="status">${(stan === "laczy" || stan === "cisza") && html`<${Spinner}/> `}${T(`plik.media_${stan}`)}</p>`}
+    ${(stan === "cisza" || stan === "siec") && html`<${Przycisk} maly ikona="repeat" onClick=${() => setProba((n) => n + 1)}>${T("ui.ponow")}</${Przycisk}>`}`;
+}
+
 // okno podglądu (sklep.podglad): obraz, wideo, dźwięk, PDF, tekst i kod HTML (jako tekst, bez wykonywania)
 function PodgladPliku() {
   const plik = useSklep((s) => s.podglad);
@@ -128,9 +174,7 @@ const PODGLAD_TEKST_MAKS = 2_000_000;
 function OknoPodgladu({ plik }) {
   const host = useHost();
   const [uwaga, pokazUwage] = useUwaga();
-  const media = ["image", "video", "audio"].includes(plik.kind);
   const src = useObrazPliku(plik.kind === "image" ? plik.path : null);
-  const blob = useBlobUrl(media && plik.kind !== "image" ? plik.path : null);
   const pdf = useAdresPliku(plik.kind === "pdf" ? plik.path : null);
   const [tekst, setTekst] = useState(null);
   const [blad, setBlad] = useState(false);
@@ -151,8 +195,7 @@ function OknoPodgladu({ plik }) {
     ${uwaga && html`<span class=${cx("j-plik-uwaga", uwaga.zle && "is-zle")} role="status">${uwaga.tekst}</span>`}</div>`;
   let tresc;
   if (plik.kind === "image") tresc = src ? html`<img class="j-podglad-obraz" src=${src} alt=${plik.name}/>` : src === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "video") tresc = blob ? html`<video class="j-podglad-obraz" src=${blob} controls playsinline></video>` : blob === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "audio") tresc = blob ? html`<audio class="j-podglad-audio" src=${blob} controls></audio>` : blob === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
+  else if (plik.kind === "video" || plik.kind === "audio") tresc = html`<${Odtwarzacz} plik=${plik}/>`;
   else if (plik.kind === "pdf") {
     // /file (to samo pochodzenie co panel) tylko w <iframe sandbox>; link podglądu :9120 to inne pochodzenie z CSP
     // sandbox z serwera, więc ramka bez atrybutu sandbox (z nim Chrome blokuje przeglądarkę PDF w każdej ramce)

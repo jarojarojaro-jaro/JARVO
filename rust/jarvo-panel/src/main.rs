@@ -750,6 +750,104 @@ mod testy {
     }
 
     #[tokio::test]
+    async fn bilet_otwiera_bez_sesji_tylko_swoj_plik() {
+        let klucz = "0123456789abcdef0123456789abcdef";
+        let home = std::env::temp_dir().join(format!("jarvo-panel-test-{}-bilet", std::process::id()));
+        let _ = std::fs::remove_dir_all(&home);
+        let katalog = home.join("jarvo/workspaces/jarvo");
+        std::fs::create_dir_all(&katalog).unwrap();
+        std::fs::write(katalog.join("film.mp4"), b"0123456789").unwrap();
+        std::fs::write(katalog.join("inny.mp4"), b"x").unwrap();
+        let hub = strumien::Hub::default();
+        let app = aplikacja(home.clone(), Arc::new(klucz.to_owned()), hub, 9121, 9119, false)
+            .unwrap()
+            .0;
+        let film = katalog.join("film.mp4").to_string_lossy().into_owned();
+        let trasa = "/api/plugins/jarvo-hq/file";
+        let zapytaj = |metoda: &str, uri: String, naglowki: Vec<(&'static str, String)>, cialo: String| {
+            let mut b = Request::builder()
+                .method(metoda)
+                .uri(uri)
+                .header("host", "localhost:9119");
+            for (n, w) in naglowki {
+                b = b.header(n, w);
+            }
+            app.clone().oneshot(b.body(Body::from(cialo)).unwrap())
+        };
+        let z_kluczem = || {
+            vec![
+                ("x-hermes-session-token", klucz.to_owned()),
+                ("x-jarvo-request", "1".to_owned()),
+                ("content-type", "application/json".to_owned()),
+            ]
+        };
+        let wydaj = |sciezka: &str, naglowki| {
+            zapytaj(
+                "POST",
+                format!("{trasa}/bilet"),
+                naglowki,
+                json!({"path": sciezka}).to_string(),
+            )
+        };
+        assert_eq!(wydaj(&film, vec![]).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(
+            wydaj("/etc/passwd", z_kluczem()).await.unwrap().status(),
+            StatusCode::NOT_FOUND
+        );
+        let odp = wydaj(&film, z_kluczem()).await.unwrap();
+        let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+        let bilet = serde_json::from_slice::<serde_json::Value>(&cialo).unwrap()["bilet"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        // kawałki filmu i pobranie bez sesji, kilka razy
+        for zakres in ["bytes=0-3", "bytes=4-9"] {
+            let odp = zapytaj(
+                "GET",
+                format!("{trasa}?bilet={bilet}"),
+                vec![("range", zakres.to_owned())],
+                String::new(),
+            );
+            assert_eq!(odp.await.unwrap().status(), StatusCode::PARTIAL_CONTENT);
+        }
+        let odp = zapytaj(
+            "GET",
+            format!("{trasa}?bilet={bilet}&download=1"),
+            vec![],
+            String::new(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            odp.headers()["content-disposition"],
+            "attachment; filename=\"film.mp4\""
+        );
+        // bilet nie otwiera innego pliku, innej trasy ani zapisu, a zmyślony niczego
+        let inny = katalog.join("inny.mp4");
+        let odp = zapytaj(
+            "GET",
+            format!("{trasa}?bilet={bilet}&path={}", inny.display()),
+            vec![],
+            String::new(),
+        );
+        assert_eq!(
+            to_bytes(odp.await.unwrap().into_body(), 99).await.unwrap(),
+            "0123456789"
+        );
+        for (metoda, uri) in [
+            ("GET", format!("{trasa}?bilet=0123")),
+            ("GET", format!("{trasa}?path={film}")),
+            ("GET", format!("/api/plugins/jarvo-hq/karty?bilet={bilet}")),
+            ("POST", format!("{trasa}/bilet?bilet={bilet}")),
+        ] {
+            let odp = zapytaj(metoda, uri.clone(), vec![], String::new()).await.unwrap();
+            assert_eq!(odp.status(), StatusCode::UNAUTHORIZED, "{uri}");
+        }
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[tokio::test]
     async fn autoryzacja_nieutf8_odrzucona() {
         let app = aplikacja_testowa("0123456789abcdef0123456789abcdef");
         for (nazwa, bajty) in [

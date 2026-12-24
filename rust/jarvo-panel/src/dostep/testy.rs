@@ -1223,3 +1223,20 @@ async fn strona_logowania_wie_czy_to_nowa_osoba() {
         "kto ma panel, widzi logowanie jak dotąd"
     );
 }
+
+/// Safari otwarte z ikony panelu nie ma ciasteczka: do jednego pliku wpuszcza je bilet, do reszty nic.
+#[tokio::test]
+async fn bilet_przechodzi_brame_bez_ciasteczka() {
+    let stan = nowy_stan("");
+    let bilet = crate::pliki::wydaj_bilet("/x/film.mp4", teraz_za(0)).expect("bilet");
+    let trasa = "/api/plugins/jarvo-hq";
+    for (uri, oczekiwany) in [
+        (format!("{trasa}/file?bilet={bilet}&download=1"), true),
+        (format!("{trasa}/file?bilet=zmyslony"), false),
+        (format!("{trasa}/file?path=/x/film.mp4"), false),
+        (format!("{trasa}/rozmowy?bilet={bilet}"), false),
+    ] {
+        let (status, _, _) = zapytaj(&stan.app, "GET", &uri, &[("host", ADRES)], b"", "100.64.0.9").await;
+        assert_eq!(status != StatusCode::UNAUTHORIZED, oczekiwany, "{uri}");
+    }
+}

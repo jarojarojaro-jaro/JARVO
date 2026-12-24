@@ -1416,7 +1416,7 @@ async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
         let mut sesje = zablokuj(&stan.sesje);
         sesja_z_naglowkow(&mut sesje, req.headers(), true)
     };
-    if !wazna {
+    if !wazna && !crate::pliki::wpuszcza_bilet(req.method(), &sciezka, req.uri().query()) {
         return bez_sesji(&sciezka, &query, &metoda);
     }
     let req = jak_lokalne(req, &stan.lokalny_autorytet);
