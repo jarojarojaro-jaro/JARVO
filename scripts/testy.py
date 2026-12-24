@@ -8,6 +8,7 @@
                                  [--zakres zmiany|pelny]
     python scripts/testy.py komplet SHA [--czekaj S]  czy każda noga obu przebiegów jest zielona dla kodu, który jej
                                  [--przebieg P]     dotyczy: kod 0 = commit może iść do ludzi
+    python scripts/testy.py ponow BIEG              zadania, dla których GitHub nie znalazł maszyny, jeszcze raz
 
 Zasada: noga biegnie, gdy od jej ostatniego zielonego przebiegu zmienił się plik, który jej dotyczy (NOGI, CZESCI).
 Czerwona, przerwana i nigdy nieuruchomiona noga nie liczy się jako sprawdzona, więc następny commit ją powtórzy, nawet
@@ -45,9 +46,9 @@ CZESCI = (
     ("panel", "hq/* tests/live/natywnie_panel.py tests/live/klik_panelu.py"),
     ("zywe", "tests/live/*"),
     ("testy", "tests/* pytest.ini requirements-dev.txt scripts/testy.py scripts/validate.py scripts/hooks/* "
-              ".github/workflows/ci.yml"),
+              ".github/workflows/ci.yml .github/actions/*"),
     ("opisy", "docs/* site/* README.md CLAUDE.md AGENTS.md Makefile .gitignore scripts/deploy-site.sh "
-              ".github/workflows/rdzen.yml .github/workflows/installer.yml"),
+              ".github/workflows/rdzen.yml .github/workflows/installer.yml .github/workflows/ponow.yml"),
     ("windows", "install.ps1 jarvo/bootstrap/install.ps1"),
     ("posix", "install.sh jarvo/bootstrap/install.sh"),
     ("skille", "profiles/*.md profiles/*.yaml shared/*.md shared/*.yaml wiedza/*.md knowledge/* evals/* security/*"),
@@ -60,10 +61,10 @@ SYSTEMY = {"W64": "windows-2025", "WARM": "windows-11-arm", "MARM": "macos-15", 
            "LARM": "ubuntu-24.04-arm"}
 WINDOWS = ("W64", "WARM")
 KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja bez-sieci"
-# Windows ma trzy instalacje obok siebie (jedna po drugiej trwały 57 do 79 min): od zera dokładnie jak u ludzi, a dwie
-# pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
-CZESCI_WINDOWS = {"od-zera": "sprawdz panel komputer", "funkcje": "media dokumenty miejsce telefon drugi bez-sieci",
-                  "aktualizacja": "aktualizacja"}
+# Windows ma trzy instalacje obok siebie (jedna po drugiej trwały 57 do 79 min): od zera dokładnie jak u ludzi (na ARM64
+# sama trwa do 31 min), a dwie pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
+CZESCI_WINDOWS = {"od-zera": "sprawdz", "funkcje": "media dokumenty miejsce panel komputer telefon drugi",
+                  "aktualizacja": "aktualizacja bez-sieci"}
 SZYBKA = "szybka"            # L64: instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
 KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* security/* tests/live/natywnie_e2e.py "
                               "tests/live/natywnie_wspolne.py"),
@@ -129,11 +130,11 @@ def zmienione(od: str, do: str) -> list[str]:
     return [p for p in git("diff", "--name-only", "--no-renames", "-z", od, do).split("\0") if p]
 
 
-def api(sciezka: str) -> dict:
+def api(sciezka: str, metoda: str = "GET") -> dict:
     for proba in range(3):
-        r = subprocess.run(["gh", "api", f"repos/{REPO_GH}/{sciezka}"], capture_output=True, encoding="utf-8")
+        r = subprocess.run(["gh", "api", "-X", metoda, f"repos/{REPO_GH}/{sciezka}"], capture_output=True, encoding="utf-8")
         if r.returncode == 0:
-            return json.loads(r.stdout)
+            return json.loads(r.stdout or "{}")
         time.sleep(5 * (proba + 1))
     raise SystemExit(f"API GitHuba ({sciezka}): {r.stderr.strip()[-300:]}")
 
@@ -240,6 +241,28 @@ def polecenie_komplet(a) -> int:
     return 0
 
 
+PROBY_MASZYNY = 4            # GitHub od grudnia 2026 nie ma dość maszyn macOS: zadanie czeka 15 min i jest anulowane
+
+
+def polecenie_ponow(a) -> int:
+    """Zadania, dla których GitHub nie znalazł maszyny (anulowane, zanim ruszyły), jeszcze raz; to nie wynik testów."""
+    bieg = api(f"actions/runs/{a.bieg}")
+    if bieg["status"] != "completed" or bieg["run_attempt"] >= PROBY_MASZYNY:
+        print(f"bez ponowienia: {bieg['status']}, próba {bieg['run_attempt']}")
+        return 0
+    zadania = api(f"actions/runs/{a.bieg}/jobs?per_page=60")["jobs"]
+    bez_maszyny = [z for z in zadania if z["conclusion"] == "cancelled" and not z["steps"]]
+    if not bez_maszyny:
+        print("bez ponowienia: każde zadanie miało maszynę")
+        return 0
+    print("bez maszyny: " + ", ".join(z["name"] for z in bez_maszyny))
+    if len(bez_maszyny) > 1 and not any(z["conclusion"] == "failure" for z in zadania):
+        api(f"actions/runs/{a.bieg}/rerun-failed-jobs", "POST")
+    else:                                          # czerwone testy zostają: powtarzamy samo zadanie bez maszyny
+        api(f"actions/jobs/{bez_maszyny[0]['id']}/rerun", "POST")
+    return 0
+
+
 # ---------------------------------------------------------------- szybka kontrola przed wypchnięciem
 
 LIMIT_S = 58                 # całość do 60 s: testy, które nie zdążą, robi ci
@@ -339,7 +362,8 @@ class Kontrola:
         with self.blokada:
             if padly or p.returncode not in (0, 5) and not (przerwane and przerywalne):
                 self.bledy.append(nazwa)
-                print(f"✗ {nazwa} ({time.monotonic() - t:.0f} s)\n" + "\n".join("    " + w[:240] for w in tekst.splitlines()[-25:]))
+                opis = [w[:240] for w in tekst.splitlines() if not re.fullmatch(r"\S+\.py: \d+|", w)]
+                print(f"✗ {nazwa} ({time.monotonic() - t:.0f} s)\n" + "\n".join("    " + w for w in opis)[-6000:])
             elif przerwane:
                 self.uwagi.append(f"{nazwa}: nie wszystkie zdążyły w {LIMIT_S} s, resztę zrobi ci")
             else:
@@ -365,7 +389,7 @@ def polecenie_szybko(a) -> int:
                                                      (REPO / t).read_text(encoding="utf-8")]):
         testy = [t for t in testy if t not in bez]
         k.uwagi.append(f"bez {', '.join(bez)}: potrzebny program prób (rust/README.md, JARVO_KOMPUTER_PROBY)")
-    powloka = [t for t in testy if re.search(r"\.sh\b|\bbash\b", (REPO / t).read_text(encoding="utf-8"))]
+    powloka = [t for t in testy if "wymaga_bash" in (REPO / t).read_text(encoding="utf-8")]
     with tempfile.TemporaryDirectory(prefix="jarvo-mac-") as kat:
         tory: list[list[tuple]] = [[], []]
         for system in ("windows", "macos"):
@@ -378,7 +402,7 @@ def polecenie_szybko(a) -> int:
             k.uwagi.append("bez validate: brak programu jarvo")
         if testy and "JARVO_TEST_BIN" in env:
             if powloka and os.name != "nt":
-                tory[0].append(("skrypty powłoki jak na angielskim Macu", [*pytest, "-q", "-p", "udawany_system", *powloka],
+                tory[0].append(("skrypty powłoki jak na angielskim Macu", [*pytest, "-q", "-p", "udawany_system", "-m", "wymaga_bash", *powloka],
                                 {**env, "JARVO_UDAWANY_SYSTEM": "macos", "PATH": _mac(Path(kat))}, True))
             tory[1].append((f"testy zmiany ({len(testy)} plików)", [*pytest, "-q", *testy], env, True))
         watki = [threading.Thread(target=lambda tor=tor: [k.uruchom(x[0], x[1], x[2], przerywalne=len(x) > 3) for x in tor])
@@ -413,6 +437,9 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("--czekaj", type=float, default=0, help="sekundy na nogi, które jeszcze trwają")
     x.add_argument("--przebieg", choices=tuple(NOGI))
     x.set_defaults(f=polecenie_komplet)
+    x = s.add_parser("ponow", help="zadania bez maszyny GitHuba jeszcze raz (ponow.yml)")
+    x.add_argument("bieg")
+    x.set_defaults(f=polecenie_ponow)
     a = p.parse_args(argv)
     for strumien in (sys.stdout, sys.stderr):
         strumien.reconfigure(encoding="utf-8")

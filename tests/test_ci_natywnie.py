@@ -191,7 +191,7 @@ def test_instalacja_poleceniem_z_readme_z_tego_commitu(kroki):
 
 
 def test_instalacja_od_zera_jak_u_ludzi(nogi, kroki):
-    """Na każdym systemie jedna instalacja z doctorem, czatem i panelem idzie na domyślny korzeń i bez pamięci
+    """Na każdym systemie jedna instalacja z doctorem i czatem idzie na domyślny korzeń i bez pamięci
     podręcznej; inny korzeń i gotowe pobrania mają tylko dodatkowe instalacje Windowsa."""
     for n in nogi:
         assert not (n["korzen"] and "sprawdz" in n["kroki"].split()), n["nazwa"]
