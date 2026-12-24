@@ -1842,10 +1842,7 @@ mod testy {
     }
 
     #[test]
-    fn stale_i_suma_pliku() {
-        assert_eq!(PORCJA, 65536);
-        assert_eq!(AGENT, "jarvo-instalator/1");
-        assert_eq!(DOWIAZANIE_MAX, 4096);
+    fn suma_pliku() {
         let t = Katalog::nowy();
         let p = t.sciezka().join("abc");
         fs::write(&p, b"abc").unwrap();

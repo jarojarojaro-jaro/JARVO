@@ -200,7 +200,7 @@ def test_instalacja_od_zera_jak_u_ludzi(nogi, kroki):
     baza = [k for k in kroki if "matrix.baza != ''" in str(k.get("if"))]
     adresy = _adresy_z_dokumentow()
     assert [adresy["windows"], adresy["posix"]] == [
-        re.sub(r"\$(env:)?BAZA", "main", re.search(r'"(https://\S+)"', k["run"])[1]) for k in baza], "ta sama instalacja, którą mają ludzie"
+        re.sub(r"\$(env:)?JARVO_REF", "main", re.search(r'"(https://\S+)"', k["run"])[1]) for k in baza], "ta sama instalacja, którą mają ludzie"
 
 
 def test_autostart_wylaczony_tylko_na_linuksie(nogi, kroki):

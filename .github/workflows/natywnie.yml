@@ -192,20 +192,20 @@ jobs:
         shell: powershell
         timeout-minutes: 60
         env:
-          BAZA: ${{ matrix.baza }}
+          JARVO_REF: ${{ matrix.baza }}
         run: |
           try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { Write-Verbose "OutputEncoding: $_" }
           $log = Join-Path $env:RUNNER_TEMP 'natywnie-artefakty\instalacja-0.log'
-          irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:BAZA/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
+          irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
 
       - name: Wersja stabilna przed aktualizacją (Linux, curl | bash)
         if: matrix.baza != '' && runner.os != 'Windows'
         timeout-minutes: 60
         env:
-          BAZA: ${{ matrix.baza }}
+          JARVO_REF: ${{ matrix.baza }}
           JARVO_NO_AUTOSTART: ${{ matrix.bez_autostartu }}
         run: |
-          curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$BAZA/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-0.log"
+          curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-0.log"
 
       # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap bierze go z wydania rdzen-<skrót12> tego kodu; moduł w
       # checkoucie potrzebują też skrypty tests/live (import pakietu jarvo)

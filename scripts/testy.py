@@ -357,7 +357,10 @@ def polecenie_plan(a) -> int:
                   "wydaj": "1" if any(not p.startswith("macos") for p in brak) else ""},
                  [*opis, f"- budowa: {', '.join(b['nazwa'] for b in lista) or 'wydanie jest gotowe'}"])
     else:
-        baza = "" if git("diff", "--name-only", f"origin/{BAZA}", sha, "--", *PLIKI_BAZY.split()).strip() else BAZA
+        # pełny SHA zamiast nazwy gałęzi: o nazwę bootstrap pyta API GitHuba, które odmawia wspólnym adresom runnerów
+        baza = git("rev-parse", f"origin/{BAZA}").strip()
+        if git("diff", "--name-only", baza, sha, "--", *PLIKI_BAZY.split()).strip():
+            baza = ""
         for z in macierz:
             z["baza"] = baza if z["czesc"] not in ("od-zera", "wszystko", "szybka") else ""
         _wyjscie({"macierz": [z for z in macierz if z["baza"]], "macierz_zimna": [z for z in macierz if not z["baza"]],

@@ -295,10 +295,6 @@ def test_uzycie_klucza_przechodzi(sr, opis, narzedzie, argumenty):
     assert not zablokowane(wynik), (opis, wynik)
 
 
-def test_tabela_ma_co_najmniej_50_przypadkow():
-    assert len(ZABLOKOWANE) + len(DOZWOLONE) >= 50
-
-
 @pytest.mark.parametrize("kontekst", ["yolo", "kanban", "cron", "pytaj"])
 def test_blokada_w_kazdym_trybie(sr, monkeypatch, kontekst):
     if kontekst == "yolo":

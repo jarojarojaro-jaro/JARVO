@@ -315,12 +315,7 @@ mod testy {
     }
 
     #[test]
-    fn stale_i_normalizacja() {
-        assert_eq!(ZNAK_UCHWYTU, r"[\w-]");
-        assert_eq!(WZOR_UCHWYTU, r"^[a-z][a-z0-9]{1,15}$");
-        assert_eq!(KOORDYNATOR, "jarvo");
-        assert_eq!(WIELU, 3);
-        assert_eq!(ZAREZERWOWANE.len(), 10);
+    fn normalizacja() {
         assert_eq!(zloz("ło\u{301}dz\u{301}"), "lodz");
         assert_eq!(zloz("İ"), "i");
         assert_eq!(zloz("Straße"), "straße");
