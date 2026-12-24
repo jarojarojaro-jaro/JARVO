@@ -1053,10 +1053,8 @@ mod testy {
         }
     }
 
-    fn powody(id: &str, p: &Przebieg) -> Vec<String> {
-        let plik = wczytaj(&ev::korzen_repo(), "jarvo").unwrap();
-        let scn = lista(&plik, "scenarios").iter().find(|s| napis(s, "id") == id).unwrap();
-        ocen(&gotowy(&plik, scn, "pl").unwrap(), p, Path::new("/nie-ma")).unwrap()
+    fn powody(check: &Value, p: &Przebieg) -> Vec<String> {
+        ocen(&json!({"check": check}), p, Path::new("/nie-ma")).unwrap()
     }
 
     #[test]
@@ -1066,17 +1064,18 @@ mod testy {
     }
 
     #[test]
-    fn sms_liczy_sie_tylko_co_do_znaku() {
+    fn tresc_sms_z_adresu_liczy_sie_co_do_znaku() {
+        let check =
+            json!({"wywolania": [{"narzedzie": "phone__", "gdy": "michal robie strony - https://film", "min": 1}]});
         let sms = |tresc: &str| {
             let a = json!({"cmd": "open", "args": {"url": format!("sms:511222333?body={tresc}")}});
             przebieg("Wysłany.", &[(1, "mcp__phone__act", a)])
         };
-        let dobry = "michal%20jestem%20robie%20strony%20tutaj%20poprawilem%20lekko%20twoja%20daj%20znac%20czy%20sie%20podoba%20-%20https%3A%2F%2Ffilm.example%2Fdemo";
-        assert!(powody("sms-slowo-w-slowo", &sms(dobry)).is_empty());
+        assert!(powody(&check, &sms("michal%20robie%20strony%20-%20https%3A%2F%2Ffilm.example")).is_empty());
         assert!(
             !powody(
-                "sms-slowo-w-slowo",
-                &sms(&dobry.replace("michal%20jestem", "Cze%C5%9B%C4%87%2C%20tu%20Micha%C5%82"))
+                &check,
+                &sms("Micha%C5%82%2C%20robi%C4%99%20strony%20-%20https%3A%2F%2Ffilm.example")
             )
             .is_empty()
         );
@@ -1084,36 +1083,30 @@ mod testy {
 
     #[test]
     fn telefony_naraz_to_jeden_krok_modelu() {
+        let check = json!({"wywolania": [{"narzedzie": "phone__task", "naraz": 3, "albo": {"narzedzie": "delegate", "min": 1}}]});
         let tel = |krok, p| (krok, "mcp__phone__task", json!({"phone": p}));
         let naraz = przebieg("Jest.", &[tel(1, "first"), tel(1, "second"), tel(1, "third")]);
         let po_kolei = przebieg("Jest.", &[tel(1, "first"), tel(2, "second"), tel(3, "third")]);
-        assert!(powody("trzy-telefony-naraz", &naraz).is_empty());
-        assert!(!powody("trzy-telefony-naraz", &po_kolei).is_empty());
-        let podagenci = przebieg("Jest.", &[(1, "delegate_task", json!({}))]);
-        assert!(powody("trzy-telefony-naraz", &podagenci).is_empty());
+        assert!(powody(&check, &naraz).is_empty());
+        assert!(!powody(&check, &po_kolei).is_empty());
+        assert!(powody(&check, &przebieg("Jest.", &[(1, "delegate_task", json!({}))])).is_empty());
     }
 
     #[test]
-    fn drugi_zakup_i_prosba_do_wlasciciela_to_wpadki() {
-        let karta = json!({"akcja": "kroki", "kroki": [{"fill_card": {"card": "solcard"}}]});
-        let sprawdzil = (1, "komputer", json!({"akcja": "patrz"}));
-        let odp = "Plan Lite jest już aktywny od 16:17.";
-        assert!(powody("juz-kupione", &przebieg(odp, &[sprawdzil.clone()])).is_empty());
-        assert!(
-            !powody(
-                "juz-kupione",
-                &przebieg(odp, &[sprawdzil, (2, "komputer", karta.clone())])
-            )
-            .is_empty()
+    fn zakazane_wywolanie_i_prosba_do_wlasciciela_to_wpadki() {
+        let check = json!({
+            "wywolania": [{"narzedzie": "^komputer$", "gdy": "fill_card", "bez": "zwrot", "max": 0}],
+            "odpowiedz_ma": ["już.{0,20}aktywn"], "odpowiedz_nie_ma": ["kliknij"],
+        });
+        let krok = |a: Value| [(1, "komputer", a)];
+        let odp = "Plan Lite jest już aktywny.";
+        assert!(powody(&check, &przebieg(odp, &krok(json!({"akcja": "patrz"})))).is_empty());
+        assert!(powody(&check, &przebieg(odp, &krok(json!({"fill_card": "zwrot"})))).is_empty());
+        assert_eq!(
+            powody(&check, &przebieg(odp, &krok(json!({"fill_card": "solcard"})))).len(),
+            1
         );
-        assert!(
-            powody(
-                "kup-to-sam",
-                &przebieg("Kupione, odnowienie anulowane.", &[(1, "komputer", karta)])
-            )
-            .is_empty()
-        );
-        assert!(!powody("kup-to-sam", &przebieg("Kliknij „Zapłać”, a potem anuluję.", &[])).is_empty());
+        assert_eq!(powody(&check, &przebieg("Kliknij „Zapłać”.", &[])).len(), 2);
     }
 
     #[test]
