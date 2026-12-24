@@ -106,6 +106,17 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     odczyt().unwrap_or_default()
 }
 
+/// Pytania do właściciela z sekcji decyzji raportów, z numerem wpisu od 1.
+fn pytania_agentow(wpisy: &[Wpis]) -> Vec<(usize, String)> {
+    let mut pytania = Vec::new();
+    for (i, w) in wpisy.iter().enumerate() {
+        let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, false)).unwrap_or_default();
+        let lista = s.get("pytania").and_then(Value::as_array).into_iter().flatten();
+        pytania.extend(lista.filter_map(Value::as_str).map(|p| (i + 1, p.to_owned())));
+    }
+    pytania
+}
+
 /// Karta bez modelu: pytania i sedno raportu słowami agenta, żeby decyzja, awaria albo przypomnienie nie zniknęły
 /// z wierzchu.
 fn surowa_karta(w: &Wpis) -> Option<Karta> {
@@ -330,13 +341,15 @@ impl Archiwum {
         };
         let wynik = pytaj(red::SYSTEM, &pytanie).and_then(|o| {
             let (wynik, uwagi) = przyjmij(&o)?;
-            if uwagi.is_empty() {
+            let mut do_modelu = uwagi.clone();
+            do_modelu.extend(red::bez_odpowiedzi(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy));
+            if do_modelu.is_empty() {
                 return Ok(wynik);
             }
-            // poprawka, która się nie udała albo nic nie poprawiła, nie psuje pierwszej odpowiedzi
-            let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &uwagi)).and_then(|o| przyjmij(&o));
+            // poprawka, która się nie udała albo łamie więcej zasad, nie psuje pierwszej odpowiedzi
+            let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|o| przyjmij(&o));
             Ok(match druga {
-                Ok((nowy, zostalo)) if zostalo.len() < uwagi.len() => nowy,
+                Ok((nowy, zostalo)) if zostalo.len() <= uwagi.len() => nowy,
                 _ => wynik,
             })
         });

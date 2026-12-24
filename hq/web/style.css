@@ -2980,6 +2980,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap .j-gora-ikona, .j-rap .j-gora-rozm, .j-rap .j-rozpych { display: none; }
   .j-rap-nawig { flex: 1; min-width: 0; box-shadow: none; }
   .j-rap-data { flex: 1; width: auto; justify-content: center; text-align: center; }
+  .j-rap-data b { white-space: nowrap; }
+  .j-rap-nawig:has(.j-rap-data) > .j-btn.j-rap-najnowsze { display: none; }
   .j-rap-data small { grid-column: 1; }
   .j-osf .j-rap-data { cursor: pointer; }
   .j-osf .j-rap-data-i { display: block; }
@@ -3002,12 +3004,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 }
 /* Lista spraw (64-raporty.js Lista): jedno zdanie na górze, pod nim karty w grupach (czeka na Ciebie, nie działa,
    gotowe, warto wiedzieć) z paskiem w kolorze grupy; odpowiedź to rząd przycisków 44 px pod pytaniem, reszta ruchów
-   cicho w stopce karty. Szeroko (≥ 1000 px) karty stoją w dwóch kolumnach, żeby całość zmieściła się na ekranie. */
+   cicho w stopce karty. Załatwiona karta zostaje linią (.j-akt-slad) do wyjścia z listy. Szeroko (≥ 1000 px) po lewej
+   stoi to, co czeka na właściciela, po prawej reszta. */
 .j-akt-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 0 40px; }
 .j-akt-zdanie { margin: 0; font: 600 22px/30px var(--j-font-ui); color: var(--j-tekst); text-wrap: pretty; }
-.j-akt-zdanie button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-  text-decoration: underline; text-decoration-color: var(--j-linia-mocna); text-decoration-thickness: 2px; text-underline-offset: 5px; }
-.j-akt-zdanie button:hover { text-decoration-color: currentColor; }
 .j-akt-pod { margin: -12px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-g { --j-akt: var(--j-tekst-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-akt-g > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
@@ -3034,9 +3034,12 @@ a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3
 .j-akt-p.is-odp > p:first-child { font-weight: 400; color: var(--j-tekst-2); }
 .j-akt-pb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 8px; }
 .jarvo-app .j-akt-pb .j-btn { width: auto; height: 44px; padding: 0 8px; font-size: 15px; }
-.j-akt-pb small { font: 400 12.5px/16px var(--j-font-ui); opacity: .75; }
+.jarvo-app .j-akt-pb .j-btn:has(small) { flex-direction: column; gap: 0; line-height: 18px; }
+.j-akt-pb small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; font: 400 12px/15px var(--j-font-ui); opacity: .8; }
 .j-akt-odp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst); }
-.j-akt-odp .j-i { color: var(--j-wolny); }
+.j-akt-odp .j-i { flex: none; color: var(--j-tekst-2); }
+.j-akt-odp.is-tak .j-i { color: var(--j-wolny); }
+.j-akt-odp > b { min-width: 0; max-width: calc(100% - 28px); overflow-wrap: anywhere; }
 .j-akt-odp small { font: 400 13.5px/20px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-odp .j-btn { margin-left: auto; min-height: 44px; color: var(--j-tekst); }
 .j-akt-pisz { display: grid; gap: 8px; }
@@ -3049,6 +3052,12 @@ a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3
 .jarvo-app .j-akt > footer .j-btn { min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; }
 .jarvo-app .j-akt > footer :is(.j-btn-glowny, .j-btn-zwykly) { min-height: 44px; margin: 4px 0; font-weight: 600; }
 .j-akt > footer > :is(.j-btn-glowny, .j-btn-zwykly):first-child { margin-left: 10px; }
+.j-akt-slad { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; padding: 4px 6px 4px 14px; background: var(--j-tlo-pasek); font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-akt-slad .j-i { flex: none; }
+.j-akt-slad > span { flex: 1; min-width: 0; }
+.j-akt-slad b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
+.j-akt-slad .j-btn { flex: none; min-height: 44px; color: var(--j-tekst); }
+.j-akt-kol, .j-akt-kol > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; }
 .j-akt-w { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-rap-system > .j-akt-w { padding: 0 8px 8px; }
 .j-rap-system .j-akt { background: var(--j-tlo-pasek); }
@@ -3062,8 +3071,8 @@ a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3
 .j-akt-zr .j-rap-r-t .j-msg-t { font-size: 14px; line-height: 1.5; }
 @container app (min-width: 1000px) {
   .j-akt-lista { max-width: 1120px; margin: 0; }
-  .j-akt-w { display: block; columns: 2; column-gap: 8px; }
-  .j-akt-w > .j-akt { break-inside: avoid; margin-bottom: 8px; }
+  .j-akt-kol.is-dwie { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
+  .j-akt-kol:not(.is-dwie) { max-width: 720px; }
 }
 /* zwinięta grupa: dawne, odłożone i załatwione sprawy, powtórki dnia w Historii */
 .j-rap-system { margin-top: 8px; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }

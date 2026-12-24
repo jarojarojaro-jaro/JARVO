@@ -26,9 +26,11 @@ const WPIS_MAKS: usize = 2600;
 const ZDAN_MAKS: usize = 2;
 /// Dłuższy tytuł na telefonie zajmuje trzy wiersze.
 const TYTUL_MAKS: usize = 70;
-const PYTAN_MAKS: usize = 3;
+const PYTAN_MAKS: usize = 4;
 /// Tyle pytań najwyżej ma karta złożona z kilku.
 const PYTAN_RAZEM: usize = 5;
+/// Taka część słów pytania stoi już na karcie: pytanie agenta jest pokryte.
+const POKRYTE: f64 = 0.4;
 const DZIEN_S: f64 = 86400.0;
 /// Wynik i wiadomość schodzą z wierzchu po tym czasie, awaria bez nowego wpisu później, decyzja bez odpowiedzi
 /// przechodzi do „Czeka od dawna”.
@@ -49,8 +51,8 @@ Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyn
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
-- Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 3 pytaniami: najpierw te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę. Kilka drobnych zgód z jednego raportu (na przykład zmiany w instrukcjach agentów) to też jedna karta.
-- Gdy agent ma już na liście S kartę z pytaniami, nowe pytania wchodzą do niej, pod jej numerem: razem najwyżej 3, nieaktualne wypadają.
+- Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 4 pytaniami: najpierw pieniądze i te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę. Kilka drobnych zgód z jednego raportu (na przykład zmiany w instrukcjach agentów) to też jedna karta.
+- Gdy agent ma już na liście S kartę z pytaniami, nowe pytania wchodzą do niej, pod jej numerem: razem najwyżej 4, nieaktualne wypadają.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa, razem z pytaniami, które dalej są aktualne. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona albo naprawiona.
@@ -59,8 +61,8 @@ JAK PISZESZ
 - Do niego na „Ty”, zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, ścieżek plików, nazw stref czasu i myślników.
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, brand kit to „opis marki”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, blokada oferty to „agent ją pomija”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze.
-- zdania: jedno albo dwa, każde do 140 znaków: co się stało i co z tego wynika dla niego.
-- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy klikniesz” i podobnie. Gdy potrzebny jest od niego ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co. Gdy potrzebna jest od niego informacja (miasto, stawka, kod), zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
+- zdania: jedno albo dwa, każde do 140 znaków: co się stało i co z tego wynika dla niego. Karta decyzji ma zawsze co najmniej jedno: czego dotyczą pytania, co z tego będzie miał (nagroda, praca, pieniądze) i co się stanie bez odpowiedzi. Nazwę, której może nie znać, tłumaczysz od razu: „Terminal 3, konkurs z nagrodą 1 800 USD”.
+- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy klikniesz” i podobnie. Gdy potrzebny jest od niego ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co i gdzie, a gdy agentowi brakuje dostępu, zapytaj wprost, czy mu go da. Kwota w pytaniu o pieniądze jest obowiązkowa. Gdy potrzebna jest od niego informacja (miasto, stawka, kod), zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - en: to samo po angielsku, prosto, godziny w zapisie 24 h.
 
 ŹRÓDŁA
@@ -806,6 +808,9 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
         if pole(k, "rodzaj") != "decyzja" {
             continue;
         }
+        if lista(k, "zdania").is_empty() {
+            u.push(format!("karta bez zdania: napisz jednym, czego dotyczą pytania i co z tego będzie miał: {tytul}"));
+        }
         let profil = lista(k, "zdania")
             .iter()
             .chain(lista(k, "pytania"))
@@ -816,7 +821,7 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
             continue;
         }
         if !agenci.insert(profil) {
-            u.push(format!("{profil} ma w odpowiedzi dwie karty „decyzja”, złóż je w jedną z najwyżej 3 pytaniami"));
+            u.push(format!("{profil} ma w odpowiedzi dwie karty „decyzja”, złóż je w jedną z najwyżej 4 pytaniami"));
         }
         if let Some(s) = sprawy
             .iter()
@@ -824,7 +829,7 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
             && k.get("sprawa").and_then(|n| numer(n, 'S')).map(|n| n as i64) != Some(s.id)
         {
             u.push(format!(
-                "{profil} ma już kartę S{}: podaj jej numer i zostaw w niej najwyżej 3 pytania, które dalej mają sens",
+                "{profil} ma już kartę S{}: podaj jej numer i zostaw w niej najwyżej 4 pytania, które dalej mają sens",
                 s.id
             ));
         }
@@ -839,6 +844,37 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
     u
 }
 
+/// Pytania agentów (`pytane`: numer wpisu od 1 i tekst), których odpowiedź modelu ani otwarte sprawy nie obejmują.
+/// Pominąć wolno, ale świadomie: model dostaje je jeszcze raz przed oczy.
+pub fn bez_odpowiedzi(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa]) -> Vec<String> {
+    let znane: Vec<HashSet<String>> = wynik
+        .karty
+        .iter()
+        .map(|(_, k)| k)
+        .chain(sprawy.iter().map(|s| &s.karta))
+        .map(|k| {
+            let pytania = k.pytania.iter().chain(&k.dawne).map(|p| p.t.pl.as_str());
+            let mut slowa = rdzenie(&k.tytul.pl);
+            pytania.chain(k.zdania.iter().map(|z| z.t.pl.as_str())).for_each(|t| slowa.extend(rdzenie(t)));
+            slowa
+        })
+        .collect();
+    pytane
+        .iter()
+        .filter(|(_, t)| {
+            let slowa = rdzenie(t);
+            !znane.iter().any(|z| slowa.intersection(z).count() as f64 >= POKRYTE * slowa.len() as f64)
+        })
+        .map(|(n, t)| {
+            format!(
+                "W{n} pyta: „{}”. Dodaj to, jeśli rozstrzygnąć może tylko on, a najpierw to, co dotyczy pieniędzy. Zostaw, \
+                 jeśli już to odłożył, termin minął albo agent poradzi sobie sam",
+                skroc(t, 200)
+            )
+        })
+        .collect()
+}
+
 /// Drugie pytanie w tym samym biegu: ta sama treść, odpowiedź modelu i lista tego, co w niej poprawić.
 pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
     let mut t = format!(
@@ -848,7 +884,7 @@ pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
     for u in uwagi {
         let _ = writeln!(t, "- {u}");
     }
-    t.push_str("\nOddaj cały JSON jeszcze raz, z tymi samymi kartami i z poprawkami. Niczego innego nie zmieniaj.");
+    t.push_str("\nOddaj cały JSON jeszcze raz, z tymi samymi kartami i z poprawkami. Reszty nie zmieniaj.");
     t
 }
 
@@ -1170,8 +1206,13 @@ mod testy {
         for szukane in ["bez „Build”", "bez „dziś”", "dwie karty", "nie ma odpowiedzi", "999"] {
             assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
         }
-        assert_eq!(u.len(), 5, "nazwa Build Week nie jest żargonem: {u:?}");
+        assert_eq!(u.len(), 6, "druga karta nie ma zdania, a nazwa Build Week nie jest żargonem: {u:?}");
         assert!(wynik.karty[0].1.pytania.iter().any(|p| p.dane), "pytanie na dwie odpowiedzi dostaje pole do pisania");
+
+        let pytane = [(1, "Zasilić portfel agenta 20 USDC?".to_owned()), (1, "OpenClaw: budujemy agenta?".to_owned())];
+        let b = bez_odpowiedzi(&pytane, &wynik, &[]);
+        assert_eq!(b.len(), 1);
+        assert!(b[0].starts_with("W1 pyta: „Zasilić portfel"), "{b:?}");
 
         let czysta = r#"{"karty":[]}"#;
         let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], 0).unwrap();

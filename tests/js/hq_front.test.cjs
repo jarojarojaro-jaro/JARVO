@@ -1127,9 +1127,8 @@ test("Aktualizacje: grupy rutyn dnia (decyzja i problem na górze, najnowszy na 
 test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do agenta", () => {
   const k = (rodzaj) => ({ rodzaj });
   T.wymus = "pl";
-  eq(zdanieListy({ wierzch: [k("decyzja"), k("decyzja"), k("zepsute"), k("wiedz")] }), [{ t: "2 sprawy czekają na Ciebie", grupa: "decyzja" },
-    { t: "1 rzecz nie działa", grupa: "zepsute" }, { t: "1 nowość do zobaczenia", grupa: "wiedz" }]);
-  eq(zdanieListy({ wierzch: [] }), [{ t: "Nic nie czeka na Ciebie." }]);
+  eq(zdanieListy({ wierzch: [k("decyzja"), k("decyzja"), k("zepsute"), k("wiedz")] }), "2 sprawy czekają na Ciebie, 1 rzecz nie działa, 1 nowość do zobaczenia.");
+  eq(zdanieListy({ wierzch: [] }), "Nic nie czeka na Ciebie.");
   const teraz = ts("2026-12-24T09:40");
   eq([kiedyAkt(ts("2026-12-24T08:48"), teraz), kiedyAkt(ts("2026-12-23T23:59"), teraz), kiedyAkt(ts("2026-12-12T08:00"), teraz)], ["dziś 08:48", "wczoraj 23:59", "12 gru"]);
   // termin bez godziny (23:59) nie udaje dokładnej godziny
