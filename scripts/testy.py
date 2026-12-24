@@ -230,7 +230,7 @@ def polecenie_komplet(a) -> int:
         while brakuje := do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, z_trwajacymi=False)):
             trwaja = [n for n, (_, stan) in podstawy(przebieg, sha, z_trwajacymi=True).items()
                       if n in brakuje and stan == "trwa"]
-            if set(trwaja) != set(brakuje) or time.monotonic() > koniec:
+            if set(trwaja) != set(brakuje) or time.monotonic() >= koniec:
                 for noga, pliki in brakuje.items():
                     print(f"{przebieg} {noga}: bez zielonego przebiegu dla {', '.join(pliki[:5])}"
                           + (" (jeszcze trwa)" if noga in trwaja else ""))
