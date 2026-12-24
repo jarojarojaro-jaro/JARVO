@@ -3570,12 +3570,13 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
     }
 
     /// Czy wiersz z numerem dopisku stoi w zapisie rozmowy, obojętnie jako steer w turze czy jako następna tura.
-    fn dopisek_w_sesji(&self, q: &Map<String, Value>) -> bool {
-        let sesje = self.rodowod(q);
+    fn dopisek_w_sesji(&self, q: &Map<String, Value>, cel: Option<&Map<String, Value>>) -> bool {
+        let wzor = cel.unwrap_or(q);
+        let sesje = self.rodowod(wzor);
         if sesje.is_empty() {
             return false;
         }
-        let Some(conn) = self.otworz_state(&self.profil_bramy(q)) else {
+        let Some(conn) = self.otworz_state(&self.profil_bramy(wzor)) else {
             return false;
         };
         let miejsca = vec!["?"; sesje.len()].join(", ");
@@ -4428,7 +4429,7 @@ impl Rejestr {
         if st.w_locie.contains(&pid) || jako_tekst(q.get("zaplecze")) == "omp" {
             return q.clone();
         }
-        if self.dopisek_w_sesji(q) {
+        if self.dopisek_w_sesji(q, cel) {
             return self.dopisek_wszedl_wew(st, q, cel);
         }
         if !st.steer_wyslany.contains(&pid) && !st.sprzed_startu.contains(&pid) {
@@ -4453,7 +4454,7 @@ impl Rejestr {
         };
         let cel = self.przebieg(&jako_tekst(q.get("dopisany_do")));
         // zapis czytany po odpowiedzi bramy: od tej chwili dopisek nie może już wejść
-        let wszedl = los.as_ref().is_ok_and(|l| l == "weszla") || self.dopisek_w_sesji(&q);
+        let wszedl = los.as_ref().is_ok_and(|l| l == "weszla") || self.dopisek_w_sesji(&q, cel.as_ref());
         match los {
             _ if wszedl => {
                 self.dopisek_wszedl_wew(&mut st, &q, cel.as_ref());
@@ -6174,7 +6175,7 @@ impl Rejestr {
                         && jako_tekst(c.get("zaplecze")) != "omp"
                 });
                 if cel_aktywny {
-                    if self.dopisek_w_sesji(&p) {
+                    if self.dopisek_w_sesji(&p, cel.as_ref()) {
                         st.steer_wyslany.insert(pid.clone());
                         st.dopisany_widziane.remove(&pid);
                         continue;

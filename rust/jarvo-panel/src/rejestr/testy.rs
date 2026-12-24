@@ -269,11 +269,24 @@ impl BramaKonca {
 
 /// Ile razy dopisek zostanie wykonany: wiersze w rozmowie, bufor bramy i ponowna wysyłka z kolejki panelu.
 async fn dopisek_na_koncu_tury(los: Los, zna_dopiski: bool, koniec: &str) -> (usize, String) {
+    dopisek_na_koncu_tury_w_trybie(los, zna_dopiski, koniec, false).await
+}
+
+async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &str, lekki: bool) -> (usize, String) {
     let dom = tempfile::tempdir().unwrap();
     let home = dom.path().to_path_buf();
-    let profil = home.join("profiles/jarvo");
+    let nazwa_profilu = if lekki { PROFIL_LEKKI } else { "jarvo" };
+    let profil = home.join("profiles").join(nazwa_profilu);
     std::fs::create_dir_all(&profil).unwrap();
     std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    if lekki {
+        let zwykly = home.join("profiles/jarvo");
+        std::fs::create_dir_all(&zwykly).unwrap();
+        Connection::open(zwykly.join("state.db"))
+            .unwrap()
+            .execute_batch(include_str!("../../../../tests/data/hermes_state_schema.sql"))
+            .unwrap();
+    }
     let baza = profil.join("state.db");
     Connection::open(&baza)
         .unwrap()
@@ -309,21 +322,25 @@ async fn dopisek_na_koncu_tury(los: Los, zna_dopiski: bool, koniec: &str) -> (us
     let db = rej.db().unwrap();
     let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
     let wid = jako_tekst(wid.get("id"));
-    z_k(|k| db.ustaw_sesje(k, &wid, "jarvo", "s1", "rozmowa", "start", None, false)).unwrap();
-    let nowy = |prosba: &str| {
+    z_k(|k| db.ustaw_sesje(k, &wid, nazwa_profilu, "s1", "rozmowa", "start", None, false)).unwrap();
+    let nowy = |prosba: &str, w_lekkim: bool| {
+        let mut payload = serde_json::json!({"prosba": prosba, "obrazy": []});
+        if w_lekkim {
+            payload["tryb"] = Value::String("lekki".to_owned());
+        }
         let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
-            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": {"prosba": prosba, "obrazy": []}, "zaplecze": "hermes"});
+            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": payload, "zaplecze": "hermes"});
         let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
         jako_tekst(p.get("id"))
     };
-    let tura = nowy("zrób plik");
+    let tura = nowy("zrób plik", lekki);
     rej.w_pracy_w_tescie(&tura);
     let p = rej.przebieg(&tura).unwrap();
     rej.zmien(&p, mapa_z_pol(vec![("run_id", Value::String("run_1".to_owned()))]));
     // ta sama treść przyszła już wcześniej: nie wolno pomylić jej z nowym dopiskiem
     atrapa.wiersz("dopisz linię", Some("steer"));
 
-    let dopisek = nowy("dopisz linię");
+    let dopisek = nowy("dopisz linię", false);
     let _ = rej.dopisz_z_kolejki(&dopisek, &tura, None, true).await;
     {
         let mut st = rej.stan_lock();
@@ -349,6 +366,17 @@ async fn dopisek_na_koncu_tury(los: Los, zna_dopiski: bool, koniec: &str) -> (us
     let kolejka = usize::from(jako_tekst(q.get("stan")) == "kolejka");
     let stan = format!("{}({})", jako_tekst(q.get("stan")), jako_tekst(q.get("powod")));
     (wiersze as usize + kolejka + atrapa.bufor.lock().unwrap().len(), stan)
+}
+
+#[tokio::test]
+async fn dopisek_w_trybie_lekkim_szuka_w_sesji_tury() {
+    for los in [Los::Krok, Los::NastepnaTura, Los::KrokBezOdpowiedzi] {
+        assert_eq!(
+            dopisek_na_koncu_tury_w_trybie(los, true, "gotowe", true).await,
+            (1, "wlaczony()".to_owned()),
+            "{los:?}"
+        );
+    }
 }
 
 #[tokio::test]
