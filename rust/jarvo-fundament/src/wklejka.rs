@@ -415,12 +415,35 @@ fn dolacz_linie(
         .collect();
     let skopiowane_dymki = linie.iter().zip(&dymki).any(|(r, d)| {
         let l = &m.tekst[r.clone()];
-        d.is_some() && l.contains(':') && l.contains(',')
+        *d == Some(true) && l.contains(':') && l.contains(',')
     });
     if skopiowane_dymki {
-        // między nagłówkami stoi treść cudzych dymków; sama godzina lub nazwa agenta kończy zakres tylko pod cytatem albo nagłówkiem
-        let ma_cytat = |r: &Range<usize>| {
-            cytaty.iter().any(|c| naklada(c, r)) || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end)
+        // między nagłówkami stoi treść cudzych dymków; sama godzina lub nazwa agenta otwiera/zamyka zakres tylko przy cytacie albo nagłówku
+        let cytat_do_konca = |r: &Range<usize>| {
+            let end = m.litery(r).end;
+            cytaty.iter().any(|c| naklada(c, r) && m.litery(&c.gdzie).end >= end)
+                || dawne
+                    .iter()
+                    .any(|(d, _)| d.start < r.end && r.start < d.end && m.litery(d).end >= end)
+        };
+        let cytat_od_poczatku = |r: &Range<usize>| {
+            let start = m.litery(r).start;
+            cytaty
+                .iter()
+                .any(|c| naklada(c, r) && m.litery(&c.gdzie).start <= start)
+                || dawne
+                    .iter()
+                    .any(|(d, _)| d.start < r.end && r.start < d.end && m.litery(d).start <= start)
+        };
+        let poczatek_dymka = |mut j: usize| match dymki[j] {
+            Some(true) => true,
+            Some(false) => {
+                while j + 1 < linie.len() && dymki[j] == Some(false) {
+                    j += 1;
+                }
+                dymki[j] == Some(true) || cytat_od_poczatku(&linie[j])
+            }
+            None => false,
         };
         let koniec_dymka = |mut j: usize| match dymki[j] {
             Some(true) => true,
@@ -428,13 +451,12 @@ fn dolacz_linie(
                 while j > 0 && dymki[j] == Some(false) {
                     j -= 1;
                 }
-                dymki[j] == Some(true) || ma_cytat(&linie[j])
+                dymki[j] == Some(true) || cytat_do_konca(&linie[j])
             }
             None => false,
         };
-        let zakres = dymki
-            .iter()
-            .position(Option::is_some)
+        let zakres = (0..linie.len())
+            .find(|&j| poczatek_dymka(j))
             .zip((0..linie.len()).rfind(|&j| koniec_dymka(j)));
         let panel = zakres
             .into_iter()
@@ -534,12 +556,13 @@ fn naglowek_dymka(linia: &str, nazwy: &[String]) -> Option<bool> {
         return Some(true);
     }
     let (kto, godzina) = l.split_at(l.find(|c: char| c.is_ascii_digit()).unwrap_or(l.len()));
-    let kto = kto.trim().trim_end_matches(',');
+    let przed = kto.trim();
+    let kto = przed.trim_end_matches(',');
     let agent = nazwy.iter().any(|n| n == kto);
     let czas = |t: &str| t.contains(':') && t.len() <= 10 && t.chars().all(|c| c.is_ascii_digit() || c == ':');
     if (agent || matches!(kto, "Ty" | "You")) && czas(godzina) {
         Some(true)
-    } else if kto.is_empty() && czas(godzina) || agent && godzina.is_empty() {
+    } else if przed.is_empty() && czas(godzina) || agent && godzina.is_empty() {
         Some(false)
     } else {
         None
@@ -839,6 +862,24 @@ mod testy {
         // Dymek zakończony samą godziną pod rozpoznanym cytatem nadal jest w całości cytatem.
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\n16:40\nco o tym sądzisz";
         assert_eq!(podzial(w).1, "co o tym sądzisz");
+
+        // Sama nazwa agenta albo godzina przed zdaniem właściciela nie otwiera zakresu cytatu.
+        let w = "Operator\nprześlij fakturę Kowalskiemu\nOperator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.";
+        assert_eq!(podzial(w).1, "Operator\nprześlij fakturę Kowalskiemu");
+
+        let w = "14:30\nprześlij fakturę Kowalskiemu\nOperator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.";
+        assert_eq!(podzial(w).1, "14:30\nprześlij fakturę Kowalskiemu");
+
+        // `, 14:30` nie jest nagłówkiem dymka.
+        let w = "wrzuć proszę tort bezowy z malinami na stronę główną sklepu jeszcze dziś\n, 14:30";
+        assert_eq!(podzial(w).1, w);
+
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwrzuć proszę tort bezowy z malinami na stronę główną sklepu jeszcze dziś\n, 14:30";
+        assert_eq!(podzial(w).1, ", 14:30");
+
+        // Dopisek właściciela na końcu linii z cytatem odcina kolejną linię z samą godziną.
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone. prześlij fakturę najpóźniej o\n14:30";
+        assert_eq!(podzial(w).1, "prześlij fakturę najpóźniej o\n14:30");
     }
 
     #[test]
