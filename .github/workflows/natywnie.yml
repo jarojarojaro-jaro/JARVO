@@ -39,6 +39,10 @@ on:
         type: choice
         options: [pelny, zmiany]
         default: pelny
+      noga:
+        description: "tylko ta noga, np. WARM od-zera (puste: według zakresu); Komplet zostaje wtedy czerwony, dopóki reszta nie jest zielona"
+        type: string
+        default: ""
   push:
     tags: ["v*"]
     branches: [main]
@@ -67,7 +71,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ZAKRES: ${{ github.ref_type == 'tag' && 'pelny' || inputs.zakres || 'zmiany' }}
-        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES"
+          NOGA: ${{ inputs.noga }}
+        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES" --noga "$NOGA"
 
   instalacja:
     name: ${{ matrix.nazwa }}

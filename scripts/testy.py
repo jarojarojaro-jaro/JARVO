@@ -5,7 +5,7 @@
                                                     zrobi to Windows i macOS, testy zmienionych części, testy skryptów
                                                     powłoki jak na angielskim Macu i `jarvo skrypt validate`
     python scripts/testy.py plan ci|natywnie        (GitHub Actions) nogi do uruchomienia: macierz w $GITHUB_OUTPUT
-                                 [--zakres zmiany|pelny]
+                                 [--zakres zmiany|pelny] [--noga NOGA]
     python scripts/testy.py komplet SHA [--czekaj S]  czy każda noga obu przebiegów jest zielona dla kodu, który jej
                                  [--przebieg P]     dotyczy: kod 0 = commit może iść do ludzi
     python scripts/testy.py ponow BIEG              zadania, dla których GitHub nie znalazł maszyny, jeszcze raz
@@ -208,7 +208,9 @@ def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
 
 def polecenie_plan(a) -> int:
     sha = a.sha or git("rev-parse", "HEAD").strip()
-    if a.zakres == "pelny":
+    if a.noga:
+        nogi = {a.noga: ["(wybrana ręcznie)"]}
+    elif a.zakres == "pelny":
         nogi = {n: ["(pełny komplet)"] for n in NOGI[a.przebieg] if n != SZYBKA}
     else:
         # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w `natywnie` pilnuje go `komplet`
@@ -447,6 +449,7 @@ def main(argv: list[str] | None = None) -> int:
     x = s.add_parser("plan", help="nogi do uruchomienia (GitHub Actions)")
     x.add_argument("przebieg", choices=tuple(NOGI))
     x.add_argument("--zakres", choices=("zmiany", "pelny"), default="zmiany")
+    x.add_argument("--noga", help="tylko ta noga, np. „WARM od-zera”")
     x.add_argument("--sha")
     x.set_defaults(f=polecenie_plan)
     x = s.add_parser("komplet", help="czy commit może iść do ludzi")
@@ -458,6 +461,8 @@ def main(argv: list[str] | None = None) -> int:
     x.add_argument("bieg")
     x.set_defaults(f=polecenie_ponow)
     a = p.parse_args(argv)
+    if getattr(a, "noga", None) and a.noga not in NOGI[a.przebieg]:
+        p.error(f"nie ma nogi {a.noga!r}, są: {', '.join(NOGI[a.przebieg])}")
     for strumien in (sys.stdout, sys.stderr):
         strumien.reconfigure(encoding="utf-8")
     return a.f(a)
