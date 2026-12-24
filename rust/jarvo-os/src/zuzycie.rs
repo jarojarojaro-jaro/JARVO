@@ -835,6 +835,12 @@ mod linux {
             );
         }
 
+        /// Prace rozdziela się w drzewie menedżera użytkownika; usługa systemowa (maszyna GitHuba) uruchamia testy poza
+        /// nim, więc ich procesy są tam częścią „system”.
+        fn w_drzewie_uzytkownika() -> bool {
+            fs::read_to_string("/proc/self/cgroup").is_ok_and(|t| t.contains("/user@"))
+        }
+
         /// Takty zabrane tej maszynie przez hosta: grupy liczą je jako pracę, a `/proc/stat` nie.
         fn zabrane() -> u64 {
             let t = fs::read_to_string("/proc/stat").unwrap();
@@ -845,7 +851,9 @@ mod linux {
         /// zgadza się z tym, co mówi system.
         #[test]
         fn zuzycie_idzie_do_podagenta_a_suma_zgadza_sie_z_systemem() {
-            let Some(mut p) = Pomiar::nowy() else { return };
+            let Some(mut p) = Pomiar::nowy().filter(|_| w_drzewie_uzytkownika()) else {
+                return;
+            };
             let reguly = Reguly {
                 sesje: vec![Sesja {
                     klucz: "op".into(),
@@ -876,7 +884,9 @@ mod linux {
         /// Program żyjący krócej niż przerwa między pomiarami też jest policzony właścicielowi.
         #[test]
         fn krotkie_polecenia_powloki_nie_gina() {
-            let Some(mut p) = Pomiar::nowy() else { return };
+            let Some(mut p) = Pomiar::nowy().filter(|_| w_drzewie_uzytkownika()) else {
+                return;
+            };
             let reguly = Reguly {
                 sesje: vec![Sesja {
                     klucz: "op".into(),

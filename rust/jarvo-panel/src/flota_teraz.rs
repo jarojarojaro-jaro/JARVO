@@ -553,6 +553,7 @@ mod testy {
     /// Podgląd na prawdziwych procesach i danych bez żywego panelu: zbiera do `OSF_DANE` (dowiązania do baz tylko do
     /// odczytu, własna oś), listy sesji czyta przez `OSF_REJESTR` (osobna kopia) i co rundę odkłada odpowiedzi tras do
     /// `OSF_WYJSCIE`. Na końcu mówi, ile kosztowało zbieranie i o ile suma prac różniła się od systemu.
+    #[cfg(target_os = "linux")]
     #[tokio::test]
     #[ignore = "podgląd ręczny: OSF_DANE, OSF_REJESTR, OSF_WYJSCIE, OSF_RUND"]
     async fn podglad_na_prawdziwych_danych() {
