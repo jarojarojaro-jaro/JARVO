@@ -217,7 +217,15 @@ Przejęte z kontraktu firstmate i dostosowane do nas:
   i plik sesji. Dopisek z panelu w trakcie tury trafia do niej jako `steer`
   (niedostarczony wraca jako następna tura); `/compact` z panelu idzie przez `komendy/` (w trakcie tury czeka na jej
   koniec); zużycie (model, kontekst i % okna, tokeny, cache, koszt) skrzynka zapisuje na bieżąco w `licznik.json`.
-  Proces omp bez pracy przez `zamykaj_bezczynna_min` (domyślnie 5 min) kończy się i zwalnia sesję; terminal, który
+  **Sesja gotowa przed „Wyślij”** (24.12: Kernel ruszał 56 s po wiadomości): panel, w którym właściciel otworzył rozmowę
+  albo zaczął pisać, zapisuje w skrzynce `przygotuj` (`POST /rozmowcy/s:<klucz>/gotowosc`), a skrzynka uruchamia proces
+  omp bez wiadomości, jeśli pamięci jest dość. Po `zamykaj_bezczynna_min` (domyślnie 5 min) bez pracy proces zostaje w
+  gotowości do 24 h, dopóki wolna jest co najmniej ćwierć pamięci i 4 GB; inaczej (i zawsze poza Linuksem) kończy się i
+  zwalnia sesję. Limitu konta to nie zużywa: omp odświeża pamięć podręczną modelu najwyżej 30 min po ostatnim zapytaniu.
+  Pełny licznik (`get_session_stats`) czyta przy pierwszym pytaniu zapisy wszystkich podagentów i wstrzymuje następne
+  polecenia omp, więc idzie dopiero po `zamykaj_bezczynna_min` ciszy; do tego czasu skrzynka dolicza zużycie z każdej
+  odpowiedzi, a kontekst bierze z `get_state`. Po starcie panelu (aktualizacja, restart) sesje używane w ostatniej dobie
+  wstają same. Terminal, który
   czeka na sesję, prosi skrzynkę o nią (`zwolnij`) i dostaje ją po bieżącej turze. `przed_tura` (lista argumentów)
   skrzynka uruchamia przed każdą turą: Kernel (`kernel.py skrzynka` przekazuje pracę `jarvo sesja gpu skrzynka`) ma tam
   `kernel.py system`, który składa system.md z arsenałem floty; zmieniony plik z `omp_arg` = nowy proces omp między turami.

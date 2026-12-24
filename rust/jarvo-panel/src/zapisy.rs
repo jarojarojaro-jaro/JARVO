@@ -15,7 +15,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::{Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::body::{Body, to_bytes};
@@ -53,6 +53,8 @@ const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
 const BRAK_ROZMOWCY_EN: &str = "No such partner.";
 pub(crate) const W_KOSZU_PL: &str = "Ta rozmowa jest w koszu: przywróć ją, żeby pisać dalej.";
 pub(crate) const W_KOSZU_EN: &str = "This conversation is in the trash: restore it to keep writing.";
+/// Otwarcie rozmowy i pierwszy znak przychodzą tuż po sobie; jedna prośba wystarczy.
+const GOTOWOSC_CO: Duration = Duration::from_secs(20);
 const ROZMOWCA_DELETE_PL: &str = "Rozmowy z rozmówcą nie da się usunąć.";
 const ROZMOWCA_DELETE_EN: &str = "A partner conversation cannot be deleted.";
 const ROZMOWCA_ARCHIVE_PL: &str = "Rozmowy z rozmówcą nie da się zarchiwizować.";
@@ -3031,6 +3033,35 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(202, &Value::Object(wynik))
 }
 
+/// Właściciel otworzył rozmowę z sesją omp albo zaczął w niej pisać: jej proces ma czekać, zanim naciśnie „Wyślij”.
+/// Zawsze 204, bo wiadomość i tak pójdzie, najwyżej wolniej.
+async fn gotowosc(State(stan): State<Stan>, axum::extract::Path(klucz): axum::extract::Path<String>) -> Response {
+    static OSTATNIO: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+    let Some(klucz) = klucz.strip_prefix("s:").map(str::to_owned) else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    {
+        let mut ostatnio = OSTATNIO.lock().unwrap_or_else(|e| e.into_inner());
+        if ostatnio.get(&klucz).is_some_and(|t| t.elapsed() < GOTOWOSC_CO) {
+            return StatusCode::NO_CONTENT.into_response();
+        }
+        ostatnio.insert(klucz.clone(), Instant::now());
+    }
+    let home = stan.rej.home().to_owned();
+    let wynik = tokio::task::spawn_blocking(move || -> Result<(), RdzBlad> {
+        let wpisy = hq_omp_sesje::wpisy(&home, None, &BrakZaleznosci)?;
+        match wpisy.iter().find(|(k, w)| *k == klucz && w.blad.is_empty()) {
+            Some((_, w)) => hq_omp_sesje::przygotuj(w),
+            None => Ok(()),
+        }
+    })
+    .await;
+    if let Ok(Err(e)) = wynik {
+        log_hq!("sesja na zapas: {e:?}");
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 /// Szkic pisanej wiadomości: panel sprawdza kształt i odpowiada od razu, a szkic oddaje bramie w tle, więc wysłanie
 /// wiadomości nigdy na niego nie czeka. Resztę robi wtyczka `jarvo-sesje`. Treść nie trafia do bazy ani dziennika.
 async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
@@ -3794,6 +3825,7 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
         .route("/rozmowy/{wid}/przywroc", post(przywroc_rozmowe))
         .route("/rozmowy/{wid}/przeczytane", post(przeczytane))
         .route("/rozmowcy/{klucz}", patch(zmien_rozmowce))
+        .route("/rozmowcy/{klucz}/gotowosc", post(gotowosc))
         .route("/szkic", post(szkic))
         .with_state(stan)
 }

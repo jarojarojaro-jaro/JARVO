@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
 - „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.
 - Szerokie zdjęcie w rzędzie widać w całości, a przy zbyt wielu zdjęciach panel mówi, które nie weszły.

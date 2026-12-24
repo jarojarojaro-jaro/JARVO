@@ -32,6 +32,7 @@ use super::{
     payload_map, skroc, tura_tla, z_k, zablokuj, zegar,
 };
 
+const DOBA: Duration = Duration::from_secs(86400);
 const OMP_ODSTEP_S: f64 = 0.5;
 const OMP_SZYBKO_S: f64 = 0.05;
 const OMP_BRAK_S: f64 = 10.0;
@@ -1748,6 +1749,30 @@ impl Rejestr {
                 self.omp_tura_z_value(&t);
             }
             tokio::time::sleep(Duration::from_secs_f64(2.0)).await;
+        }
+    }
+
+    /// Start panelu to zwykle aktualizacja albo restart, po których procesy omp śpią: sesje używane w ostatniej dobie
+    /// wstają same. Druga prośba jest dla skrzynki ze starym kodem, która przy pierwszej dopiero kończy.
+    pub(super) async fn omp_po_starcie(&self) {
+        for za_s in [20, 70] {
+            tokio::time::sleep(Duration::from_secs(za_s)).await;
+            if !self.wewn.dziala.load(Ordering::SeqCst) {
+                return;
+            }
+            let rej = self.clone();
+            let _ = tokio::task::spawn_blocking(move || {
+                let wpisy = hq_omp_sesje::wpisy(&rej.wewn.home, None, &BrakZaleznosci).unwrap_or_default();
+                for (klucz, w) in wpisy {
+                    if w.blad.is_empty()
+                        && hq_omp_sesje::uzywana_od(&w, DOBA)
+                        && let Err(e) = hq_omp_sesje::przygotuj(&w)
+                    {
+                        rej.loguj(&format!("jarvo-hq: sesja {klucz} na zapas: {e}"));
+                    }
+                }
+            })
+            .await;
         }
     }
 

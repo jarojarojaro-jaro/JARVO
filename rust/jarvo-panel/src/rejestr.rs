@@ -5803,6 +5803,8 @@ impl Rejestr {
         self.spawn(async move {
             r5.omp_czujnik_petla().await;
         });
+        let r6 = self.clone();
+        self.spawn(async move { r6.omp_po_starcie().await });
     }
 
     async fn dyspozytor(&self) {

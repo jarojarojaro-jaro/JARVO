@@ -29,6 +29,15 @@ use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const NA_RAZ: usize = 6;
 pub const BEZCZYNNA_S: f64 = 300.0;
+/// Po `bezczynna_s` proces omp zostaje w gotowości najwyżej tyle: start dużej sesji trwa kilkanaście sekund, a jej
+/// spoczynek kosztuje tylko pamięć (24.12: Kernel 1,1 GB, Operator 2,3 GB, po 1% rdzenia).
+pub const CZUWANIE_S: f64 = 24.0 * 3600.0;
+pub const CZUWANIE_SPRAWDZ_S: f64 = 60.0;
+/// Pamięć, która musi zostać wolna, żeby proces mógł czekać: część całej i tyle bajtów.
+const CZUWANIE_WOLNE: f64 = 0.25;
+const CZUWANIE_WOLNE_B: u64 = 4 << 30;
+/// Prośba panelu o proces na zapas (właściciel otworzył rozmowę albo zaczął pisać); starsza już nic nie znaczy.
+pub const PRZYGOTUJ_WAZNE_S: f64 = 120.0;
 pub const PODAGENCI_RUCH_S: f64 = 3.0 * 3600.0;
 pub const PODAGENCI_PO_KONCU_S: f64 = 60.0;
 pub const PODAGENCI_SPRAWDZ_S: f64 = 60.0;
@@ -101,6 +110,7 @@ streszczenie.) Niżej aktualny stan: przeczytaj go, zanim zrobisz następny krok
 pub const PLIK_LICZNIKA: &str = "licznik.json";
 pub const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
 pub const PLIK_ZWOLNIJ: &str = "zwolnij";
+pub const PLIK_PRZYGOTUJ: &str = "przygotuj";
 pub const PLIK_OBCYCH: &str = "obce.jsonl";
 pub const PLIK_MODELU: &str = "model.json";
 static LIMIT_RE_RX: LazyLock<FancyRegex> =
@@ -3741,6 +3751,12 @@ pub struct SesjaStan<W: Swiat> {
     pub tura: Option<W::Obiekt>,
     pub komendy: Vec<(String, Komenda)>,
     pub statystyki: Option<String>,
+    /// Ten proces omp podał już pełny licznik, następny jest tani. Pierwsze `get_session_stats` czyta zapisy wszystkich
+    /// podagentów (24.12: 1,1 GB, 17 do 87 s) i wstrzymuje następne polecenia, także wiadomość i Stop, więc idzie
+    /// dopiero po `bezczynna_s`; do tego czasu skrzynka dolicza zużycie z odpowiedzi (`dolicz`).
+    pub zliczony: bool,
+    /// Do kiedy nie sprawdzać znowu, czy proces może zostać w gotowości.
+    pub czuwa_do: f64,
     pub stan_id: Option<String>,
     pub model: String,
     pub okno: i64,
@@ -3778,6 +3794,8 @@ impl<W: Swiat> SesjaRdzen<W> {
                 tura: None,
                 komendy: Vec::new(),
                 statystyki: None,
+                zliczony: false,
+                czuwa_do: 0.0,
                 stan_id: None,
                 model: String::new(),
                 okno: 0,
@@ -3889,7 +3907,6 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 st.stan_id = Some(id);
             }
-            self.licz(sw)?;
             r
         };
         self.zastosuj_opcje(sw)?;
@@ -3953,11 +3970,49 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 st.rpc = None;
                 st.statystyki = None;
+                st.zliczony = false;
                 st.stan_id = None;
             }
             rdzen_zapisz_stan(sw, &self.w, obj(vec![("rpc", Value::Null)]))?;
         }
         Ok(())
+    }
+
+    /// Licznik po odpowiedzi i po turze: pełny, gdy ten proces już raz go policzył, inaczej zajęty kontekst.
+    fn odswiez_licznik(&self, sw: &W) -> Result<(), W::Blad> {
+        if self.stan.lock().unwrap_or_else(|e| e.into_inner()).zliczony {
+            return self.licz(sw);
+        }
+        let Some(rpc) = self.rpc_klon() else {
+            return Ok(());
+        };
+        if attr_opt_string(sw, &rpc, "nazwa")?.is_some_and(|n| n != "omp") {
+            return Ok(());
+        }
+        let id = rpc_wyslij(sw, &rpc, "get_state", empty_obj())?;
+        self.stan.lock().unwrap_or_else(|e| e.into_inner()).stan_id = Some(id);
+        Ok(())
+    }
+
+    /// Prośba panelu `przygotuj`: proces omp wstaje, zanim właściciel wyśle wiadomość. `true`, gdy proces czeka.
+    pub fn przygotuj(&self, sw: &W, ja: &W::Obiekt) -> Result<bool, W::Blad> {
+        if !prosba_przygotuj(sw, &self.w)? {
+            return Ok(false);
+        }
+        let plik = w_skrzynka(sw, &self.w)?.join(PLIK_PRZYGOTUJ);
+        fs::remove_file(&plik).map_err(|e| W::Blad::from(Blad::systemu(e, &plik)))?;
+        let miejsce = pamiec_systemu().is_none_or(|(cala, wolna)| starczy_na_czuwanie(cala, wolna));
+        if self.silnik_tury(sw)? != "omp" || (self.rpc_klon().is_none() && !miejsce) {
+            return Ok(false);
+        }
+        if self.rpc_klon().is_some() {
+            przed_tura_core(sw, &self.w)?;
+        } else {
+            log(sw, &self.w, "proces omp startuje na zapas, zanim przyjdzie wiadomość")?;
+        }
+        self.proces(sw, ja, false)?;
+        self.stan.lock().unwrap_or_else(|e| e.into_inner()).ruch = sw.teraz();
+        Ok(true)
     }
 
     pub fn licz(&self, sw: &W) -> Result<(), W::Blad> {
@@ -3999,6 +4054,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                 let r = st.rpc.take();
                 st.statystyki = None;
+                st.zliczony = false;
                 st.stan_id = None;
                 r
             };
@@ -4085,6 +4141,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 if truthy_opt(get(&e, "success"))
                     && let Some(dane) = get(&e, "data").filter(|v| v.is_object())
                 {
+                    self.stan.lock().unwrap_or_else(|e| e.into_inner()).zliczony = true;
                     self.zapisz_licznik(sw, dane)?;
                 }
             } else if id_e.is_some() && id_e == stan_id {
@@ -4138,6 +4195,9 @@ impl<W: Swiat> SesjaRdzen<W> {
                         st.fast = Some(f);
                     }
                 }
+                if get(&dane, "contextUsage").is_some_and(Value::is_object) {
+                    self.zapisz_kontekst(sw, &dane)?;
+                }
             } else {
                 let w_komendach = {
                     let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4160,7 +4220,11 @@ impl<W: Swiat> SesjaRdzen<W> {
                 .and_then(Value::as_str)
                 == Some("assistant")
         {
-            self.licz(sw)?;
+            let zliczony = self.stan.lock().unwrap_or_else(|e| e.into_inner()).zliczony;
+            if !zliczony && let Some(m) = get(&e, "message") {
+                self.dolicz(sw, m)?;
+            }
+            self.odswiez_licznik(sw)?;
         } else if typ == "agent_start" && self.tura_klon().is_none() {
             let t = sw.tura_nowa(ja, &[], None)?;
             let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -4242,6 +4306,70 @@ impl<W: Swiat> SesjaRdzen<W> {
         ]);
         let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
         zapisz_json_atomowo(sw, &plik, zapis)
+    }
+
+    /// Zmiana w `licznik.json`. Pierwszy zapis zaczyna od sumy z pliku sesji (`licznik`), a ta ma już bieżącą odpowiedź,
+    /// więc doliczać można tylko do istniejącego pliku.
+    fn popraw_licznik(&self, sw: &W, zaloz: bool, zmien: impl FnOnce(&mut Map<String, Value>)) -> Result<(), W::Blad> {
+        let plik = w_skrzynka(sw, &self.w)?.join(PLIK_LICZNIKA);
+        let dotad = fs::read(&plik)
+            .ok()
+            .and_then(|b| jarvo_fundament::json::z_bajtow(&b).ok());
+        let mut licznik = match dotad {
+            Some(Value::Object(l)) => l,
+            _ if !zaloz => return Ok(()),
+            _ => match rdzen_licznik(sw, &self.w)? {
+                Value::Object(l) => l,
+                _ => return Ok(()),
+            },
+        };
+        // kompresję panel dokłada z zapisu sesji, w pliku jej nie ma
+        licznik.remove("kompresja");
+        zmien(&mut licznik);
+        licznik.insert("czas".into(), Value::from(sw.teraz()));
+        zapisz_json_atomowo(sw, &plik, Value::Object(licznik))
+    }
+
+    /// Zużycie z jednej odpowiedzi modelu (`usage` z `message_end`) dodane do licznika.
+    fn dolicz(&self, sw: &W, wiadomosc: &Value) -> Result<(), W::Blad> {
+        let Some(u) = get(wiadomosc, "usage").filter(|v| v.is_object()) else {
+            return Ok(());
+        };
+        self.popraw_licznik(sw, false, |l| {
+            for (nasze, omp) in [
+                ("wejscie", "input"),
+                ("wyjscie", "output"),
+                ("cache_odczyt", "cacheRead"),
+                ("cache_zapis", "cacheWrite"),
+            ] {
+                let dotad = _liczba(l.get(nasze).unwrap_or(&Value::Null));
+                l.insert(
+                    nasze.into(),
+                    Value::from(dotad + _liczba(get(u, omp).unwrap_or(&Value::Null))),
+                );
+            }
+            let koszt = get(u, "cost").and_then(|c| get(c, "total")).and_then(Value::as_f64);
+            let dotad = l.get("koszt").and_then(Value::as_f64).unwrap_or(0.0);
+            l.insert("koszt".into(), Value::from(zaokraglij(dotad + koszt.unwrap_or(0.0), 6)));
+        })
+    }
+
+    /// Zajęty kontekst z `get_state`.
+    fn zapisz_kontekst(&self, sw: &W, stan_omp: &Value) -> Result<(), W::Blad> {
+        let u = get(stan_omp, "contextUsage").cloned().unwrap_or(empty_obj());
+        let kontekst = _liczba(get(&u, "tokens").unwrap_or(&Value::Null));
+        let okno = _liczba(get(&u, "contextWindow").unwrap_or(&Value::Null));
+        if kontekst == 0 || okno == 0 {
+            return Ok(());
+        }
+        let procent = zaokraglij(kontekst as f64 * 100.0 / okno as f64, 1);
+        let model = self.model_stanu();
+        self.popraw_licznik(sw, true, |l| {
+            l.insert("model".into(), Value::String(model));
+            l.insert("kontekst".into(), Value::from(kontekst));
+            l.insert("okno".into(), Value::from(okno));
+            l.insert("procent".into(), Value::from(procent));
+        })
     }
 
     pub fn komendy_z_plikow(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
@@ -4800,7 +4928,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             st.ruch = teraz;
         }
         self.po_turze(sw, ja, t, ok, (teraz - start).round() as i64)?;
-        self.licz(sw)?;
+        self.odswiez_licznik(sw)?;
         Ok(())
     }
 
@@ -5403,6 +5531,9 @@ impl<W: Swiat> SesjaRdzen<W> {
                     continue;
                 }
                 if self.rpc_klon().is_none() {
+                    if self.przygotuj(sw, ja)? {
+                        continue;
+                    }
                     return Ok(0);
                 }
                 if kod_nieaktualny_core(sw)? && !podagenci_pracuja_core(sw, &self.w, None)? {
@@ -5413,17 +5544,34 @@ impl<W: Swiat> SesjaRdzen<W> {
                     )?;
                     return Ok(0);
                 }
-                let (bezczynna, ruch, statystyki) = {
+                if self.przygotuj(sw, ja)? {
+                    continue;
+                }
+                let (bezczynna, ruch, statystyki, zliczony, czuwa_do) = {
                     let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                    (st.bezczynna_s, st.ruch, st.statystyki.is_some())
+                    let stat = st.statystyki.is_some();
+                    (st.bezczynna_s, st.ruch, stat, st.zliczony, st.czuwa_do)
                 };
                 let teraz = sw.teraz();
                 let bez_pracy = teraz - ruch;
-                if bez_pracy >= bezczynna && (!statystyki || bez_pracy >= bezczynna + 10.0) {
+                if !zliczony && bez_pracy >= bezczynna {
+                    self.licz(sw)?;
+                }
+                if bez_pracy >= bezczynna && teraz >= czuwa_do && (!statystyki || bez_pracy >= bezczynna + 10.0) {
                     if podagenci_pracuja_core(sw, &self.w, Some(teraz))? {
                         log(sw, &self.w, "proces omp bez tury, ale podagenci pracują: zostaje")?;
                         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
                         st.ruch = teraz - bezczynna + podagenci_sprawdz_s(sw);
+                    } else if bez_pracy < CZUWANIE_S && pamiec_systemu().is_some_and(|(r, w)| starczy_na_czuwanie(r, w))
+                    {
+                        if czuwa_do < ruch {
+                            log(
+                                sw,
+                                &self.w,
+                                "proces omp bez pracy zostaje w gotowości: pamięci jest dość",
+                            )?;
+                        }
+                        self.stan.lock().unwrap_or_else(|e| e.into_inner()).czuwa_do = teraz + CZUWANIE_SPRAWDZ_S;
                     } else {
                         log(
                             sw,
@@ -5475,6 +5623,26 @@ impl Bliskie for Option<f64> {
 }
 
 // ---------------------------------------------------------------- funkcje modułu
+
+/// `(cała, wolna)` pamięć w bajtach; `None` poza Linuksem, gdzie proces zamyka się po staremu.
+fn pamiec_systemu() -> Option<(u64, u64)> {
+    let tekst = fs::read_to_string("/proc/meminfo").ok()?;
+    let kb = |nazwa: &str| -> Option<u64> {
+        let l = tekst.lines().find_map(|l| l.strip_prefix(nazwa))?;
+        Some(l.trim().trim_end_matches(" kB").parse::<u64>().ok()? * 1024)
+    };
+    Some((kb("MemTotal:")?, kb("MemAvailable:")?))
+}
+
+fn starczy_na_czuwanie(cala: u64, wolna: u64) -> bool {
+    wolna >= CZUWANIE_WOLNE_B && wolna as f64 >= cala as f64 * CZUWANIE_WOLNE
+}
+
+fn prosba_przygotuj<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<bool, W::Blad> {
+    let kiedy = fs::metadata(w_skrzynka(sw, w)?.join(PLIK_PRZYGOTUJ)).and_then(|m| m.modified());
+    let kiedy = kiedy.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok());
+    Ok(kiedy.is_some_and(|t| sw.teraz() - t.as_secs_f64() < PRZYGOTUJ_WAZNE_S))
+}
 
 pub fn koniec_limitu(blad: &str, teraz: f64, reset: Option<f64>) -> Option<f64> {
     koniec_limitu_core(blad, teraz, reset)
@@ -6165,6 +6333,7 @@ pub fn skrzynka<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
         && rdzen_komendy_czekajace(sw, w)?.is_empty()
         && !truthy_opt(get(&stan, "limit"))
         && !wznow
+        && !prosba_przygotuj(sw, w)?
     {
         return Ok(0);
     }
@@ -6824,6 +6993,14 @@ mod testy {
             ["swiezy"]
         );
         assert!(wybierz_do_ponowienia(&partia, &[], 99_000.0).is_empty());
+    }
+
+    #[test]
+    fn proces_czeka_w_gotowosci_tylko_przy_wolnej_pamieci() {
+        let gb = |n: u64| n << 30;
+        assert!(starczy_na_czuwanie(gb(31), gb(18)));
+        assert!(!starczy_na_czuwanie(gb(31), gb(7)), "mniej niż ćwierć");
+        assert!(!starczy_na_czuwanie(gb(8), gb(3)), "mały komputer potrzebuje reszty");
     }
 
     #[test]
