@@ -37,35 +37,37 @@ pub const SYSTEM: &str = r#"Układasz sekcję „Aktualizacje” dla właścicie
 CO WCHODZI NA LISTĘ
 - decyzja: rzecz, której bez niego nie da się ruszyć: zgoda na wysłanie, publikację albo wydatek, dane o nim samym, kod, captcha albo kliknięcie, podłączenie telefonu.
 - zepsute: coś, z czego korzysta, nie działa i samo się nie naprawiło, także rutyna, która nie może zrobić swojej pracy.
-- gotowe: skończony wynik, który może obejrzeć, albo odpowiedź, na którą czekał.
+- gotowe: skończony wynik, który może obejrzeć, albo odpowiedź, na którą czekał. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
 - wiedz: fakt, który zmienia jego plany, pieniądze albo prawa.
 
 CO POMIJASZ
-Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”, salda na niby), listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
+Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyniki i salda handlu na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
 - Pytania jednego agenta o ten sam rodzaj rzeczy (na przykład kilka konkursów albo kilka zgłoszeń o pracę) to jedna karta z najwyżej 3 pytaniami: najpierw te z najbliższym terminem.
-- Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Bez zmiany jej nie zwracaj.
+- Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa, razem z pytaniami, które dalej są aktualne. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona albo naprawiona.
 
 JAK PISZESZ
 - Do niego na „Ty”, zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, ścieżek plików, nazw stref czasu i myślników.
-- Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „zapisane hasła”, lejek to „lista klientów”, brand kit to „opis marki”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, blokada oferty to „agent ją pomija”.
+- Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, brand kit to „opis marki”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, blokada oferty to „agent ją pomija”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze.
 - zdania: jedno albo dwa, każde do 140 znaków: co się stało i co z tego wynika dla niego.
-- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”. Gdy potrzebna jest od niego informacja albo ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
+- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy potrzebny jest od niego ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co. Gdy potrzebna jest od niego informacja (miasto, stawka, kod), zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - en: to samo po angielsku, prosto, godziny w zapisie 24 h.
 
 ŹRÓDŁA
-- Każde zdanie i pytanie ma w „z” numery wpisów, z których pochodzi. Pisz tylko to, co w nich stoi.
-- Liczby, kwoty, daty i nazwy przepisuj dokładnie. Niczego nie licz i nie podawaj, od ilu dni coś trwa.
+- Każde zdanie i pytanie ma w „z” numery wpisów, z których pochodzi. Pisz tylko to, co w nich stoi. Zdanie albo pytanie, które zostaje ze starej karty bez zmian, ma w „z” jej numer, na przykład „S3”.
+- Liczby, kwoty, daty i nazwy przepisuj dokładnie. Niczego nie licz i nie podawaj, od ilu dni coś trwa. Karta może stać kilka dni, więc zamiast „dziś”, „jutro” i „wczoraj” podaj datę („24 grudnia”) albo nic.
 - link: jeden pełny adres (https://…) albo pełna ścieżka pliku (/…), przepisane znak w znak ze źródła karty, gdy jest co otworzyć. Inaczej null.
-- termin: „RRRR-MM-DD GG:MM” albo „RRRR-MM-DD”, gdy źródło podaje, do kiedy trzeba odpowiedzieć. Inaczej null.
+- termin pytania: „RRRR-MM-DD GG:MM” albo „RRRR-MM-DD”, gdy źródło podaje, do kiedy odpowiedź ma sens. Inaczej null. Terminu nie powtarzaj w treści.
+
+Zanim oddasz, przeczytaj swoje teksty jak ktoś, kto widzi je pierwszy raz. Popraw każdy, w którym zostało: skarbiec, sejf, lejek, brand kit, submisja, captcha, repo, cron, rutyna, follow-up, build, lead, offline, backtest, „dziś”, „jutro”.
 
 Odpowiadasz samym JSON-em:
-{"karty":[{"sprawa":null,"rodzaj":"decyzja","tytul":{"pl":"","en":""},"zdania":[{"pl":"","en":"","z":["W1"]}],"pytania":[{"pl":"","en":"","z":["W1"],"radzi":null}],"link":null,"termin":null}],"zamknij":[{"sprawa":3,"powod":"zalatwione","z":["J1"]}]}"#;
+{"karty":[{"sprawa":null,"rodzaj":"decyzja","tytul":{"pl":"","en":""},"zdania":[{"pl":"","en":"","z":["W1"]}],"pytania":[{"pl":"","en":"","z":["W1"],"radzi":null,"dane":false,"termin":null}],"link":null}],"zamknij":[{"sprawa":3,"powod":"zalatwione","z":["J1"]}]}"#;
 
 /// Wpis agenta: raport rutyny, wynik zadania z tablicy albo koniec pracy.
 #[derive(Debug, Clone, Default)]
@@ -75,6 +77,8 @@ pub struct Wpis {
     pub nazwa: String,
     pub ts: f64,
     pub tekst: String,
+    /// Jednorazowe przypomnienie, o które prosił właściciel: zawsze trafia na listę.
+    pub przypomnienie: bool,
 }
 
 /// Wiadomość właściciela, która może rozstrzygać otwartą sprawę.
@@ -106,6 +110,11 @@ pub struct Pytanie {
     pub z: Vec<String>,
     #[serde(default)]
     pub radzi: Option<String>,
+    /// Pytanie o informację: właściciel pisze odpowiedź zamiast „tak” i „nie”.
+    #[serde(default)]
+    pub dane: bool,
+    #[serde(default)]
+    pub termin: Option<f64>,
     #[serde(default)]
     pub odp: Option<String>,
     #[serde(default)]
@@ -122,8 +131,6 @@ pub struct Karta {
     pub pytania: Vec<Pytanie>,
     #[serde(default)]
     pub link: Option<String>,
-    #[serde(default)]
-    pub termin: Option<f64>,
     /// Agent, do którego idzie odpowiedź.
     pub profil: String,
     /// Wszystkie wpisy sprawy, od najstarszego.
@@ -138,6 +145,20 @@ pub enum Stan {
     Otwarta,
     Odlozona,
     Zalatwiona,
+}
+
+impl Karta {
+    /// Pytania, na które odpowiedź jeszcze ma sens.
+    fn otwarte(&self, teraz: f64) -> impl Iterator<Item = &Pytanie> {
+        self.pytania
+            .iter()
+            .filter(move |p| p.odp.is_none() && p.termin.is_none_or(|t| t >= teraz))
+    }
+
+    /// Najbliższy termin otwartego pytania.
+    fn termin(&self, teraz: f64) -> Option<f64> {
+        self.otwarte(teraz).filter_map(|p| p.termin).min_by(f64::total_cmp)
+    }
 }
 
 impl Stan {
@@ -247,6 +268,11 @@ fn lokalnie(ts: f64) -> DateTime<Local> {
         .unwrap_or_else(|| DateTime::from_timestamp(0, 0).expect("1970").with_timezone(&Local))
 }
 
+/// Treść wpisu do sprawdzania zdań: z datą wpisu, na którą karta może się powołać („24 grudnia”).
+pub fn z_data(ts: f64, tekst: &str) -> String {
+    format!("{}\n{tekst}", lokalnie(ts).format("%Y-%m-%d %-d.%m %H:%M"))
+}
+
 fn skroc(tekst: &str, maks: usize) -> String {
     if tekst.chars().count() <= maks {
         return tekst.to_owned();
@@ -335,11 +361,12 @@ pub fn pytanie(teraz: f64, wpisy: &[Wpis], sprawy: &[Sprawa], dopiski: &[Dopisek
     for (i, w) in wpisy.iter().enumerate() {
         let _ = write!(
             u,
-            "\nW{} · {} · {} · {}\n{}\n",
+            "\nW{} · {} · {} · {}{}\n{}\n",
             i + 1,
             lokalnie(w.ts).format("%Y-%m-%d %H:%M"),
             w.profil,
             w.nazwa,
+            if w.przypomnienie { " · JEGO PRZYPOMNIENIE" } else { "" },
             skroc(&w.tekst, WPIS_MAKS)
         );
     }
@@ -434,7 +461,7 @@ impl Podstawa {
 
 /// Słowa z wielkiej litery, które nie są nazwą ze źródła.
 const ZNANE: [&str; 14] = [
-    "jarvo", "operat", "kernel", "twoj", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker", "stevej", "trader",
+    "jarv", "operat", "kernel", "twoj", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker", "stevej", "trader",
 ];
 
 fn same_cyfry(s: &str) -> String {
@@ -476,14 +503,20 @@ struct Sprawdzanie<'a> {
 }
 
 impl Sprawdzanie<'_> {
-    /// Identyfikatory wpisów z numerów „W1”; sprawa z listy dokłada swoje wcześniejsze źródła, bo jej zdania model widział.
+    /// Identyfikatory wpisów z numerów „W1”; numer sprawy („S3”) oznacza jej wcześniejsze źródła.
     fn zrodla(&self, v: &Value) -> Vec<String> {
-        lista(v, "z")
-            .iter()
-            .filter_map(|z| numer(z, 'W'))
-            .filter_map(|n| self.wpisy.get(n.checked_sub(1)?))
-            .map(|w| w.id.clone())
-            .collect()
+        let mut out = Vec::new();
+        for z in lista(v, "z") {
+            if let Some(s) = self.sprawa
+                && z.as_str().is_some_and(|z| z.trim().starts_with('S'))
+                && numer(z, 'S') == usize::try_from(s.id).ok()
+            {
+                out.extend(s.karta.zrodla.iter().cloned());
+            } else if let Some(w) = numer(z, 'W').and_then(|n| self.wpisy.get(n.checked_sub(1)?)) {
+                out.push(w.id.clone());
+            }
+        }
+        out
     }
 
     fn podstawa(&self, zrodla: &[String]) -> Podstawa {
@@ -591,10 +624,13 @@ pub fn przyjmij(
             for p in lista(v, "pytania").iter().take(PYTAN_MAKS) {
                 let zrodla = sp.zrodla(p);
                 if let Some(t) = sp.tekst(p, &zrodla, 180) {
+                    let podstawa = sp.podstawa(&zrodla);
                     karta.pytania.push(Pytanie {
                         t,
+                        termin: termin(p, &podstawa),
                         z: zrodla,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
+                        dane: p.get("dane").and_then(Value::as_bool) == Some(true),
                         ..Pytanie::default()
                     });
                 }
@@ -626,15 +662,15 @@ pub fn przyjmij(
             .filter(|l| l.starts_with("https://") || l.starts_with("http://") || Path::new(l).is_absolute())
             .filter(|l| podstawa.male.contains(&l.to_lowercase()))
             .map(str::to_owned);
-        karta.termin = termin(v, &podstawa);
-        karta.profil = wpisy
+        karta.profil = zrodla
             .iter()
-            .find(|w| w.id == zrodla[0])
+            .find_map(|z| wpisy.iter().find(|w| w.id == *z))
             .map(|w| w.profil.clone())
+            .or_else(|| sprawa.map(|s| s.karta.profil.clone()))
             .unwrap_or_default();
         karta.zrodla = zrodla;
         wynik.odrzucone.append(&mut sp.odrzucone);
-        if karta.termin.is_some_and(|t| t < teraz) {
+        if rodzaj == "decyzja" && karta.otwarte(teraz).next().is_none() {
             wynik.odrzucone.push(format!("po terminie: {}", karta.tytul.pl));
             continue;
         }
@@ -723,12 +759,12 @@ pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
     match s.stan {
         Stan::Zalatwiona => Miejsce::Historia,
         Stan::Odlozona if s.odlozona_do.is_none_or(|t| t > teraz) => Miejsce::Odlozone,
-        _ if k.termin.is_some_and(|t| t < teraz) => Miejsce::Historia,
+        _ if k.rodzaj == "decyzja" && k.otwarte(teraz).next().is_none() => Miejsce::Historia,
         Stan::Odlozona => Miejsce::Wierzch,
         Stan::Otwarta => {
             let wiek = teraz - s.zmieniona;
             match k.rodzaj.as_str() {
-                "decyzja" if teraz - s.od > DECYZJA_NA_WIERZCHU_S && k.termin.is_none_or(|t| t - teraz > DZIEN_S) => {
+                "decyzja" if teraz - s.od > DECYZJA_NA_WIERZCHU_S && k.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S) => {
                     Miejsce::Dawno
                 }
                 "decyzja" => Miejsce::Wierzch,
@@ -743,7 +779,7 @@ pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
 /// Kolejność na wierzchu: decyzje z terminem w dobie, awarie, inne decyzje, wyniki, wiadomości; dalej najnowsze.
 pub fn kolejnosc(sprawy: &mut [&Sprawa], teraz: f64) {
     let waga = |s: &Sprawa| match s.karta.rodzaj.as_str() {
-        "decyzja" if s.karta.termin.is_some_and(|t| t - teraz <= DZIEN_S) => 0,
+        "decyzja" if s.karta.termin(teraz).is_some_and(|t| t - teraz <= DZIEN_S) => 0,
         "zepsute" => 1,
         "decyzja" => 2,
         "gotowe" => 3,
@@ -753,7 +789,7 @@ pub fn kolejnosc(sprawy: &mut [&Sprawa], teraz: f64) {
         waga(a)
             .cmp(&waga(b))
             .then_with(|| {
-                let t = |s: &Sprawa| s.karta.termin.unwrap_or(f64::MAX);
+                let t = |s: &Sprawa| s.karta.termin(teraz).unwrap_or(f64::MAX);
                 t(a).total_cmp(&t(b))
             })
             .then_with(|| b.zmieniona.total_cmp(&a.zmieniona))
@@ -771,6 +807,7 @@ mod testy {
             nazwa: profil.to_owned(),
             ts: 1_798_100_000.0,
             tekst: tekst.to_owned(),
+            przypomnienie: false,
         }
     }
 
@@ -781,7 +818,7 @@ mod testy {
     fn odpowiedz(zdanie: &str, pytanie: &str) -> String {
         serde_json::json!({"karty": [{"sprawa": null, "rodzaj": "decyzja", "tytul": {"pl": "Zgłoszenie do ALBERT", "en": "ALBERT application"},
             "zdania": [{"pl": zdanie, "en": "The email is ready.", "z": ["W1"]}],
-            "pytania": [{"pl": pytanie, "en": "Send it?", "z": ["W1"], "radzi": "tak"}], "link": "https://zmyslony.pl", "termin": null}], "zamknij": []})
+            "pytania": [{"pl": pytanie, "en": "Send it?", "z": ["W1"], "radzi": "tak", "termin": null}], "link": "https://zmyslony.pl"}], "zamknij": []})
         .to_string()
     }
 
@@ -874,6 +911,25 @@ mod testy {
     }
 
     #[test]
+    fn pytanie_ze_starej_karty_zostaje_ze_swoimi_zrodlami() {
+        let w = [wpis("b", "jarvo-hacker", "Starlight zamyka się 17.12 o 08:59.")];
+        let mut s = sprawa(3, Stan::Otwarta, Karta::default());
+        s.karta.zrodla = vec!["a".to_owned()];
+        let mut p = pelne(&w);
+        p.insert("a".to_owned(), "Burn The Chat: zgłoszenie do 21.12, wysłać?".to_owned());
+        let o = |z: &str| {
+            format!(
+                r#"{{"karty":[{{"sprawa":3,"rodzaj":"decyzja","tytul":{{"pl":"Konkursy","en":"Contests"}},
+                "zdania":[{{"pl":"Starlight zamyka się 17.12 o 08:59.","en":"Starlight closes.","z":["W1"]}}],
+                "pytania":[{{"pl":"Czy wysłać zgłoszenie do Burn The Chat do 21.12?","en":"Send it?","z":["{z}"]}}]}}]}}"#
+            )
+        };
+        let karty = |z: &str| przyjmij(&o(z), TERAZ, &w, &p, std::slice::from_ref(&s), 0).unwrap().karty;
+        assert_eq!(karty("S3")[0].1.pytania[0].z, ["a"]);
+        assert!(karty("S4").is_empty(), "cudza sprawa nie jest źródłem");
+    }
+
+    #[test]
     fn slowa_wlasciciela_zamykaja_sprawe_tylko_z_prawdziwym_zrodlem() {
         let s = sprawa(3, Stan::Otwarta, Karta::default());
         let o = |z: &str| format!(r#"{{"karty":[],"zamknij":[{{"sprawa":3,"powod":"odlozone","z":["{z}"]}}]}}"#);
@@ -884,10 +940,14 @@ mod testy {
 
     #[test]
     fn miejsce_sprawy_zalezy_od_terminu_wieku_i_odlozenia() {
-        let karta = |rodzaj: &str, termin| Karta { rodzaj: rodzaj.to_owned(), termin, ..Karta::default() };
+        let pytanie = |termin| Pytanie { termin, ..Pytanie::default() };
+        let karta = |rodzaj: &str, termin| Karta { rodzaj: rodzaj.to_owned(), pytania: vec![pytanie(termin)], ..Karta::default() };
         let m = |s: &Sprawa| miejsce(s, TERAZ);
         assert_eq!(m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ + 60.0)))), Miejsce::Wierzch);
         assert_eq!(m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ - 60.0)))), Miejsce::Historia);
+        let mut dwa = karta("decyzja", Some(TERAZ - 60.0));
+        dwa.pytania.push(pytanie(Some(TERAZ + 3600.0)));
+        assert_eq!(m(&sprawa(1, Stan::Otwarta, dwa)), Miejsce::Wierzch, "jedno pytanie po terminie nie chowa drugiego");
         let mut dawna = sprawa(1, Stan::Otwarta, karta("decyzja", None));
         dawna.od = TERAZ - 6.0 * DZIEN_S;
         assert_eq!(m(&dawna), Miejsce::Dawno);

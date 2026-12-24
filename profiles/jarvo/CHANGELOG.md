@@ -1,6 +1,10 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje pokazują krótką listę spraw zamiast raportów: co czeka na Ciebie, co nie działa i co gotowe, najwyżej 7 naraz. Powtórki i stan agentów zostają w Historii.
+- W Aktualizacjach odpowiadasz jednym dotknięciem: Tak, Nie, Napisz, Napraw to, Otwórz, Mam to albo Odłóż. Odpowiedź idzie do rozmowy agenta, a przez 5 sekund możesz ją cofnąć.
+- Każde zdanie w Aktualizacjach pochodzi z wpisów agentów i da się je sprawdzić pod „Skąd to wiem”; liczby i nazwy, których we wpisie nie ma, program odrzuca. Lista jest po polsku i po angielsku.
+- Sprawa, na którą odpowiedziałeś albo którą odłożyłeś w rozmowie, nie wraca w Aktualizacjach z każdym porannym raportem.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.

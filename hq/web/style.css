@@ -3001,36 +3001,37 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap-r-t .j-md > .j-md-h4 + ul { margin: 0 0 10px 14px; }
 }
 /* Lista spraw (64-raporty.js Lista): jedno zdanie na górze, pod nim karty w grupach (czeka na Ciebie, nie działa,
-   gotowe, warto wiedzieć) z paskiem w kolorze grupy; odpowiedź to rząd przycisków 48 px pod pytaniem, reszta ruchów
-   cicho w stopce karty. Szeroko (≥ 1180 px): po prawej wpisy agentów, z których powstała wybrana karta. */
-.j-akt-uklad { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+   gotowe, warto wiedzieć) z paskiem w kolorze grupy; odpowiedź to rząd przycisków 44 px pod pytaniem, reszta ruchów
+   cicho w stopce karty. Szeroko (≥ 1000 px) karty stoją w dwóch kolumnach, żeby całość zmieściła się na ekranie. */
 .j-akt-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 0 40px; }
 .j-akt-zdanie { margin: 0; font: 600 22px/30px var(--j-font-ui); color: var(--j-tekst); text-wrap: pretty; }
 .j-akt-pod { margin: -12px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-g { --j-akt: var(--j-tekst-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-.j-akt-g > h2, .j-akt-bok > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
+.j-akt-g > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-akt-g > h2::before { content: ""; width: 8px; height: 8px; background: var(--j-akt); }
 .j-akt.is-decyzja, h2.is-decyzja { --j-akt: var(--j-uwaga); }
 .j-akt.is-zepsute, h2.is-zepsute { --j-akt: var(--j-blad); }
 .j-akt.is-gotowe, h2.is-gotowe { --j-akt: var(--j-wolny); }
-.j-akt { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 12px 16px 6px 20px; background: var(--j-tlo-karta);
+.j-akt { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding: 8px 14px 2px 18px; background: var(--j-tlo-karta);
   box-shadow: inset 4px 0 0 var(--j-akt, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
 .j-akt > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: 32px; }
 .j-akt-kto { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--j-tekst-2); font: 500 13.5px/20px var(--j-font-ui); text-decoration: none; }
+a.j-akt-kto { min-height: 44px; margin: -6px 0; }
 a.j-akt-kto:hover { color: var(--j-tekst); }
 a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3px; }
 .j-akt > header time { flex: none; color: var(--j-tekst-2); font: 400 13px/20px var(--j-font-ui); font-variant-numeric: tabular-nums; }
 .j-akt-termin { flex: none; padding: 1px 8px; background: var(--j-uwaga); color: var(--j-tlo-karta); font: 700 12.5px/20px var(--j-font-ui); font-variant-numeric: tabular-nums; }
+.j-akt-p .j-akt-termin { display: inline-block; vertical-align: 1px; white-space: nowrap; }
 .j-akt > h3 { margin: 0; font: 650 17.5px/24px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere; text-wrap: pretty; }
 .j-akt.is-nowa > h3::before { content: ""; display: inline-block; width: 8px; height: 8px; margin: 0 8px 2px 0; border-radius: 50%; background: var(--j-link); }
 .j-akt-z { margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
-.j-akt-p { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 4px; padding: 12px 0 4px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-akt-pyt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 6px; padding: 12px 0 6px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-akt-p { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-akt-p > p:first-child { margin: 0; font: 600 15.5px/22px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere; }
 .j-akt-p.is-odp > p:first-child { font-weight: 400; color: var(--j-tekst-2); }
-.j-akt-pb { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.jarvo-app .j-akt-pb .j-btn { height: auto; min-height: 48px; padding: 4px 8px; font-size: 15px; line-height: 18px; }
-.j-akt-pb .j-btn { flex-direction: row; flex-wrap: wrap; gap: 2px 8px; }
-.j-akt-pb small { flex-basis: 100%; font: 400 11.5px/14px var(--j-font-ui); opacity: .72; }
+.j-akt-pb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 8px; }
+.jarvo-app .j-akt-pb .j-btn { width: auto; height: 44px; padding: 0 8px; font-size: 15px; }
+.j-akt-pb small { font: 400 12.5px/16px var(--j-font-ui); opacity: .75; }
 .j-akt-odp { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst); }
 .j-akt-odp .j-i { color: var(--j-wolny); }
 .j-akt-odp small { font: 400 13.5px/20px var(--j-font-ui); color: var(--j-tekst-2); }
@@ -3043,24 +3044,24 @@ a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3
 .j-akt-pisz .j-btn { min-height: 44px; }
 .j-akt > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-left: -10px; }
 .jarvo-app .j-akt > footer .j-btn { min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; }
-.jarvo-app .j-akt > footer :is(.j-btn-glowny, .j-btn-zwykly) { min-height: 40px; font-weight: 600; }
+.jarvo-app .j-akt > footer :is(.j-btn-glowny, .j-btn-zwykly) { min-height: 44px; margin: 4px 0; font-weight: 600; }
 .j-akt > footer > :is(.j-btn-glowny, .j-btn-zwykly):first-child { margin-left: 10px; }
-.j-akt-w { display: grid; gap: 8px; padding: 0 8px 8px; }
-.j-akt-w .j-akt { background: var(--j-tlo-pasek); }
+.j-akt-w { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.j-rap-system > .j-akt-w { padding: 0 8px 8px; }
+.j-rap-system .j-akt { background: var(--j-tlo-pasek); }
 .j-akt-stopka { justify-self: start; min-height: 44px; display: inline-flex; align-items: center; color: var(--j-tekst-2); font: 400 14px/20px var(--j-font-ui); text-decoration: none; }
 .j-akt-stopka:hover { color: var(--j-tekst); }
-/* wpisy agentów pod kartą albo w prawej kolumnie */
+/* wpisy agentów pod kartą */
 .j-akt-zr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; padding: 4px 0 8px; }
 .j-akt-zr > article { min-width: 0; padding: 12px 14px 2px; background: var(--j-tlo-2); }
 .j-akt-zr h4 { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 6px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .06em; color: var(--j-tekst-2); }
 .j-akt-zr time { flex: none; font-weight: 400; letter-spacing: 0; }
 .j-akt-zr .j-rap-r-t .j-msg-t { font-size: 14px; line-height: 1.5; }
-.j-akt-uklad.is-szeroki { grid-template-columns: minmax(0, 620px) minmax(0, 1fr); align-items: start; }
-.j-akt-uklad.is-szeroki > .j-akt-lista { max-width: none; }
-.j-akt-uklad.is-szeroki .j-akt { cursor: pointer; }
-.j-akt.is-wybrana { background: var(--j-tlo-3); }
-.j-akt-bok { position: sticky; top: 0; min-width: 0; max-height: 100cqh; box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 16px 20px 24px; background: var(--j-tlo-karta); }
-.j-akt-bok > h3 { margin: 6px 0 10px; font: 650 17.5px/24px var(--j-font-ui); color: var(--j-tekst); }
+@container app (min-width: 1000px) {
+  .j-akt-lista { max-width: 1120px; margin: 0; }
+  .j-akt-w { display: block; columns: 2; column-gap: 8px; }
+  .j-akt-w > .j-akt { break-inside: avoid; margin-bottom: 8px; }
+}
 /* zwinięta grupa: dawne, odłożone i załatwione sprawy, powtórki dnia w Historii */
 .j-rap-system { margin-top: 8px; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }
 .j-rap-system summary { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 14px; list-style: none; cursor: pointer; color: var(--j-tekst-2); }

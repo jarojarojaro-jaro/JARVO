@@ -36,7 +36,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.przejrzane": { one: "Dziś {n} wpis od agentów", few: "Dziś {n} wpisy od agentów", many: "Dziś {n} wpisów od agentów", other: "Dziś {n} wpisu od agentów" },
   "akt.w_tym": "w tym {n}", "akt.ulozone": "Ułożone {kiedy}",
   "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Gotowe", "akt.wiedz": "Warto wiedzieć",
-  "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.radzi": "agent radzi", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
+  "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.radzi": "agent radzi", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.wyslane": "Wysłane do: {kto}", "akt.cofnij": "Cofnij",
   "akt.blad_wysylki": "Odpowiedź nie poszła. Spróbuj jeszcze raz.",
   "akt.otworz": "Otwórz", "akt.mam": "Mam to", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
@@ -73,7 +73,7 @@ Object.assign(SLOWNIK.en, {
   "akt.przejrzane": { one: "{n} post from your agents today", other: "{n} posts from your agents today" },
   "akt.w_tym": "including {n}", "akt.ulozone": "Sorted {kiedy}",
   "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Done", "akt.wiedz": "Good to know",
-  "akt.tak": "Yes", "akt.nie": "No", "akt.napisz": "Write", "akt.radzi": "agent suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
+  "akt.tak": "Yes", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.radzi": "agent suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.wyslane": "Sent to: {kto}", "akt.cofnij": "Undo",
   "akt.blad_wysylki": "The answer was not sent. Try again.",
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
@@ -212,17 +212,15 @@ function ukladRaportu(tekst) {
 }
 
 // ------------------------------------------------------------------------------------------------- odpowiedź
-// „Odpowiedz”: cytat raportu na początek szkicu rozmowy (bez dubla przy drugim kliknięciu), potem rozmowa z kursorem;
-// `dopisek` (tekst z pola Przeglądu dnia, gdy rozmówca nie ma jeszcze rozmowy) idzie za cytatem
-function odpowiedzNaRaport(r, rozmowca, dopisek = "") {
+// „Odpowiedz”: cytat raportu na początek szkicu rozmowy (bez dubla przy drugim kliknięciu), potem rozmowa z kursorem
+function odpowiedzNaRaport(r, rozmowca) {
   const k = rozmowca.watek_id || "nowa";
   const cytat = cytatRaportu(r);
   sklep.ustaw((s) => {
     const byl = s.szkice[k] || {};
     const tekst = String(byl.tekst || "");
-    if (tekst.startsWith(cytat) && !dopisek) return s;
-    const reszta = tekst.startsWith(cytat) ? tekst.slice(cytat.length) : tekst;
-    return { ...s, szkice: { ...s.szkice, [k]: { tekst: cytat + dopisek + reszta, pliki: byl.pliki || [], ts: Date.now() / 1000 } } };
+    if (tekst.startsWith(cytat)) return s;
+    return { ...s, szkice: { ...s.szkice, [k]: { tekst: cytat + tekst, pliki: byl.pliki || [], ts: Date.now() / 1000 } } };
   });
   Fokus.odloz("kompozytor");
   Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz });
@@ -468,7 +466,10 @@ async function zmienSprawe(id, zmiana) {
   catch (e) { Komunikaty.pokaz(e.tekst ? e.tekst() : String(e), { rodzaj: "blad" }); return false; }
 }
 
-function PytanieAkt({ k, nr, rozmowca }) {
+// pytanie po terminie bez odpowiedzi znika z karty (zostaje we wpisach agenta)
+const zyjePytanie = (p, teraz = Date.now() / 1000) => p.odp || !p.termin || p.termin >= teraz;
+
+function PytanieAkt({ k, nr, rozmowca, termin }) {
   const p = k.pytania[nr], wDrodze = Odpowiedzi.daj(k.id, nr), odp = wDrodze ? wDrodze.odp : p.odp;
   const [pisze, setPisze] = useState(false);
   const [tekst, setTekst] = useState("");
@@ -477,7 +478,7 @@ function PytanieAkt({ k, nr, rozmowca }) {
   const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nr, o, rozmowca); };
   const id = `akt-p-${k.id}-${nr}`;
   return html`<div class=${cx("j-akt-p", odp && "is-odp")} role="group" aria-labelledby=${id}>
-    <p id=${id}>${jezykAkt(p)}</p>
+    <p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>
     ${odp ? html`<p class="j-akt-odp" role="status"><${Ikona} n="check" r=${16}/><b>${odp === "tak" || odp === "nie" ? T(`akt.${odp}`) : odp}</b>
         <small>${wDrodze ? T("akt.wysylam", { kto: nazwaRozmowcy(rozmowca) }) : ""}</small>
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nr)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
@@ -487,15 +488,16 @@ function PytanieAkt({ k, nr, rozmowca }) {
           <div><${Przycisk} rodzaj="cichy" onClick=${() => setPisze(false)}>${T("akt.anuluj")}</${Przycisk}>
             <${Przycisk} rodzaj="glowny" type="submit" disabled=${!tekst.trim()}>${T("akt.wyslij")}</${Przycisk}></div></form>`
       : rozmowca && html`<div class="j-akt-pb">
-          ${["tak", "nie"].map((o) => html`<${Przycisk} key=${o} rodzaj=${p.radzi === o ? "glowny" : "zwykly"} data-odp=${o} onClick=${() => daj(o)}>
+          ${p.dane && html`<${Przycisk} rodzaj="glowny" ikona="pen" onClick=${() => setPisze(true)}>${T("akt.podaj")}</${Przycisk}>`}
+          ${(p.dane ? ["nie"] : ["tak", "nie"]).map((o) => html`<${Przycisk} key=${o} rodzaj=${p.radzi === o ? "glowny" : "zwykly"} data-odp=${o} onClick=${() => daj(o)}>
             ${T(`akt.${o}`)}${p.radzi === o && html`<small>${T("akt.radzi")}</small>`}</${Przycisk}>`)}
-          <${Przycisk} rodzaj="zwykly" ikona="pen" onClick=${() => setPisze(true)}>${T("akt.napisz")}</${Przycisk}></div>`}
+          ${!p.dane && html`<${Przycisk} rodzaj="zwykly" ikona="pen" etykieta=${T("akt.napisz")} onClick=${() => setPisze(true)}/>`}</div>`}
   </div>`;
 }
 
-const LinkAkt = ({ link }) => (/^https?:/.test(link)
-  ? html`<a class="j-btn j-btn-glowny" href=${link} target="_blank" rel="noopener noreferrer"><${Ikona} n="ext" r=${18}/>${T("akt.otworz")}</a>`
-  : html`<${Przycisk} rodzaj="glowny" ikona="ext" onClick=${() => akcje.podglad(fileFromPath(link))}>${T("akt.otworz")}</${Przycisk}>`);
+const LinkAkt = ({ link, rodzaj }) => (/^https?:/.test(link)
+  ? html`<a class=${`j-btn j-btn-${rodzaj}`} href=${link} target="_blank" rel="noopener noreferrer"><${Ikona} n="ext" r=${18}/>${T("akt.otworz")}</a>`
+  : html`<${Przycisk} rodzaj=${rodzaj} ikona="ext" onClick=${() => akcje.podglad(fileFromPath(link))}>${T("akt.otworz")}</${Przycisk}>`);
 
 // wpisy, z których powstała karta: pełny tekst agenta, od najnowszego
 function ZrodlaAkt({ id }) {
@@ -513,10 +515,10 @@ function ZrodlaAkt({ id }) {
     <div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.tekst)} klasa="j-msg-t"/></div></article>`)}</div>`;
 }
 
-function KartaAkt({ k, rozmowca, szeroki, wybrana, onWybierz, cicha }) {
+function KartaAkt({ k, rozmowca, cicha, nowosc }) {
   const [zrodla, setZrodla] = useState(false);
   const [menu, setMenu] = useState(null);
-  const agent = useSklep((s) => s.agenci.find((a) => a.name === k.profil));
+  const agent = useSklep((s) => s.agenci[k.profil]);
   const teraz = Date.now() / 1000, dni = dniMiedzy(k.od, teraz), naprawa = Odpowiedzi.daj(k.id, null);
   const kto = rozmowca ? nazwaRozmowcy(rozmowca) : nazwaRaportu(k.profil);
   const zmien = async (zmiana, komunikat) => {
@@ -524,29 +526,31 @@ function KartaAkt({ k, rozmowca, szeroki, wybrana, onWybierz, cicha }) {
   };
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, "akt.odlozone_ok");
   const id = `akt-${k.id}`;
-  return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, k.nowa && "is-nowa", szeroki && wybrana && "is-wybrana")} aria-labelledby=${id} data-sprawa=${k.id}
-      onClick=${szeroki ? (e) => { if (!e.target.closest("button, a, textarea")) onWybierz(k.id); } : undefined}>
+  const pytania = k.pytania.map((p, i) => [p, i]).filter(([p]) => zyjePytanie(p, teraz));
+  const termin = Math.min(...pytania.filter(([p]) => p.termin && !p.odp).map(([p]) => p.termin));
+  const ostatni = k.wpisy.reduce((m, w) => Math.max(m, w.ts), 0) || k.zmieniona;
+  return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, nowosc && k.nowa && "is-nowa")} aria-labelledby=${id} data-sprawa=${k.id}>
     <header>
       ${rozmowca ? html`<a class="j-akt-kto" href=${Trasa.zbuduj({ widok: "rozmowca", rozmowca: rozmowca.klucz })} title=${T("akt.rozmowa_tip", { kto })}>
           <${Awatar} agent=${agent || { name: agentRozmowcy(rozmowca) }} r=${22}/>${kto}<${Ikona} n="right" r=${14}/></a>`
         : html`<span class="j-akt-kto">${kto}</span>`}
-      ${k.termin ? html`<span class="j-akt-termin">${terminAkt(k.termin, teraz)}</span>`
-        : html`<time datetime=${new Date(k.zmieniona * 1000).toISOString()}>${k.rodzaj === "decyzja" && dni > 0 ? T("akt.czeka_dni", { n: dni }) : kiedyAkt(k.zmieniona, teraz)}</time>`}
+      ${pytania.length === 1 && Number.isFinite(termin) ? html`<span class="j-akt-termin">${terminAkt(termin, teraz)}</span>`
+        : html`<time datetime=${new Date(ostatni * 1000).toISOString()}>${k.rodzaj === "decyzja" && dni > 0 ? T("akt.czeka_dni", { n: dni }) : kiedyAkt(ostatni, teraz)}</time>`}
     </header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
     ${k.zdania.map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
     ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
-    ${k.pytania.map((p, i) => html`<${PytanieAkt} key=${i} k=${k} nr=${i} rozmowca=${rozmowca}/>`)}
+    ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map(([, i]) => html`<${PytanieAkt} key=${i} k=${k} nr=${i} rozmowca=${rozmowca} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
-      ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link}/>`}
+      ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
       ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, "akt.zalatwione_ok")}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="cichy" aria-haspopup="menu" aria-expanded=${String(!!menu)} onClick=${(e) => setMenu(menu ? null : e.currentTarget)}>${T("akt.odloz")}<${Ikona} n="down" r=${14}/></${Przycisk}>`}
-      ${!szeroki && html`<${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>`}
+      <${Przycisk} rodzaj="cichy" aria-expanded=${String(zrodla)} onClick=${() => setZrodla(!zrodla)}>${T(zrodla ? "akt.zrodla_zwin" : "akt.zrodla")}</${Przycisk}>
     </footer>
-    ${zrodla && !szeroki && html`<${ZrodlaAkt} id=${k.id}/>`}
+    ${zrodla && html`<${ZrodlaAkt} id=${k.id}/>`}
     ${menu && html`<${Menu} kotwica=${menu} etykieta=${T("akt.odloz")} onZamknij=${() => setMenu(null)} pozycje=${[
       { tekst: T("akt.jutro"), akcja: () => odloz(jutroRano()) }, { tekst: T("akt.tydzien"), akcja: () => odloz(jutroRano() + 6 * 86400) },
       { tekst: T("akt.zmiana"), akcja: () => odloz(null) }, { oddzielnik: true },
@@ -563,8 +567,6 @@ function Lista() {
   const [d, setD] = useState(ListaAkt.dane);
   const [blad, setBlad] = useState(null);
   const [, odswiez] = useState(0);
-  const [wybranaId, setWybranaId] = useState(null);
-  const szeroki = useMedia("(min-width: 1180px)");
   useEffect(() => { ListaAkt.sluchacze.add(setD); return () => ListaAkt.sluchacze.delete(setD); }, []);
   useEffect(() => Odpowiedzi.sluchaj(() => odswiez((n) => n + 1)), []);
   const wczytaj = () => wczytajListe().then((n) => {
@@ -574,9 +576,9 @@ function Lista() {
   useEffect(() => { wczytaj(); }, [wersja]);
   // rozmowa agenta karty; agent bez własnej rozmowy odpowiada przez Jarva
   const rozmowcaKarty = (k) => rozmowcy.find((x) => x.cel === k.profil && x.watek_id) || rozmowcy.find((x) => x.cel === "jarvo" && x.watek_id) || null;
-  const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)} szeroki=${szeroki} wybrana=${wybrana && wybrana.id === k.id} onWybierz=${setWybranaId}/>`;
-  const wszystkie = d ? [...d.wierzch, ...d.dawno, ...d.odlozone, ...d.zalatwione] : [];
-  const wybrana = szeroki && d ? wszystkie.find((k) => k.id === wybranaId) || d.wierzch[0] || null : null;
+  const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)} nowosc=${stare}/>`;
+  const stare = !!d && d.wierzch.some((k) => !k.nowa);   // kropka „nowe” tylko wtedy, gdy coś na liście już było
+  const grupy = d ? GRUPY_AKT.map((g) => [g, d.wierzch.filter((k) => k.rodzaj === g)]).filter(([, l]) => l.length) : [];
   const reszta = d ? [["dawno", false], ["odlozone", true], ["zalatwione", true]].filter(([n]) => d[n].length) : [];
   return html`<section class="j-rap is-lista" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${d && d.ulozone_at ? T("akt.ulozone", { kiedy: kiedyAkt(d.ulozone_at) }) : null}>
@@ -586,17 +588,14 @@ function Lista() {
     <div class="j-rap-tresc">
       ${blad && html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${wczytaj}>${T("ui.ponow")}</button></p>`}
       ${!d && !blad && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
-      ${d && html`<div class=${cx("j-akt-uklad", wybrana && "is-szeroki")}>
-        <div class="j-akt-lista">
+      ${d && html`<div class="j-akt-lista">
           <p class="j-akt-zdanie">${zdanieListy(d)}</p>
-          ${d.wierzch.length === 0 && html`<p class="j-akt-pod">${T("akt.nic_pod")}</p>`}
-          ${GRUPY_AKT.map((g) => [g, d.wierzch.filter((k) => k.rodzaj === g)]).filter(([, l]) => l.length).map(([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
-            <h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>${l.map((k) => karta(k, false))}</section>`)}
+          ${!grupy.length && html`<p class="j-akt-pod">${T("akt.nic_pod")}</p>`}
+          ${grupy.map(([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
+            ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}<div class="j-akt-w">${l.map((k) => karta(k, false))}</div></section>`)}
           ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
           <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a>
-        </div>
-        ${wybrana && html`<aside class="j-akt-bok" aria-label=${T("akt.zrodla")}><h2>${T("akt.zrodla")}</h2><h3>${jezykAkt(wybrana.tytul)}</h3><${ZrodlaAkt} id=${wybrana.id}/></aside>`}
-      </div>`}
+        </div>`}
     </div>
   </section>`;
 }

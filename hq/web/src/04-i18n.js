@@ -521,12 +521,12 @@ const T = (() => {
   T.wymus = null;           // testy: "pl" albo "en" bez dashboardu
   return T;
 })();
-/* === Aktualizacje: nazwa w pasku, licznik kart Przeglądu dnia i rutyna na osi rozmowy (reszta w 64-raporty.js) === */
+/* === Aktualizacje: nazwa w pasku, licznik nowych kart i rutyna na osi rozmowy (reszta w 64-raporty.js) === */
 Object.assign(SLOWNIK.pl, {
   "rap.tytul": "Aktualizacje", "rap.rutyna": "Rutyna",
-  "rap.do_przejrzenia": { one: "{n} karta do przejrzenia", few: "{n} karty do przejrzenia", many: "{n} kart do przejrzenia", other: "{n} karty do przejrzenia" },
+  "rap.do_przejrzenia": { one: "{n} nowa karta", few: "{n} nowe karty", many: "{n} nowych kart", other: "{n} nowej karty" },
 });
 Object.assign(SLOWNIK.en, {
   "rap.tytul": "Updates", "rap.rutyna": "Routine",
-  "rap.do_przejrzenia": { one: "{n} card to review", other: "{n} cards to review" },
+  "rap.do_przejrzenia": { one: "{n} new card", other: "{n} new cards" },
 });

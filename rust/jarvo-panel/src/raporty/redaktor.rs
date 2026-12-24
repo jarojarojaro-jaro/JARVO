@@ -105,13 +105,15 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     odczyt().unwrap_or_default()
 }
 
-/// Karta bez modelu: pytania i sedno raportu słowami agenta, żeby decyzja albo awaria nie zniknęła z wierzchu.
-fn surowa_karta(w: &Wpis, blad: bool) -> Option<Karta> {
-    let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, blad)).ok()?;
+/// Karta bez modelu: pytania i sedno raportu słowami agenta, żeby decyzja, awaria albo przypomnienie nie zniknęły
+/// z wierzchu.
+fn surowa_karta(w: &Wpis) -> Option<Karta> {
+    let s: Value = serde_json::from_str(&streszczenie::zapis(&w.tekst, false)).ok()?;
     let stan = s.get("stan").and_then(Value::as_str)?;
     let rodzaj = match stan {
         "decyzja" => "decyzja",
         "problem" => "zepsute",
+        _ if w.przypomnienie => "wiedz",
         _ => return None,
     };
     let sam = |t: &str| Tekst {
@@ -168,7 +170,7 @@ impl Archiwum {
              ON CONFLICT(raport_id) DO NOTHING",
             params![teraz, teraz - SWIEZE_S],
         )?;
-        let nowe: Vec<(Wpis, String, bool)> = {
+        let nowe: Vec<(Wpis, String)> = {
             let mut stmt = tx.prepare(
                 "SELECT r.id, r.profil, r.rodzaj, r.nazwa, r.ts, r.tekst, r.jednorazowa FROM raporty r \
                  WHERE r.ts <= ? AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id) ORDER BY r.ts",
@@ -181,17 +183,17 @@ impl Archiwum {
                         nazwa: r.get(3)?,
                         ts: r.get(4)?,
                         tekst: red::oczysc(&r.get::<_, String>(5)?),
+                        przypomnienie: r.get(6)?,
                     },
                     r.get(2)?,
-                    r.get(6)?,
                 ))
             })?;
             wiersze.collect::<Result<_, _>>()?
         };
         let mut wpisy = Vec::new();
         let mut pelne = HashMap::new();
-        for (mut w, rodzaj, jednorazowa) in nowe {
-            let poprzednie: Vec<String> = if jednorazowa || matches!(rodzaj.as_str(), "karta" | "praca") {
+        for (mut w, rodzaj) in nowe {
+            let poprzednie: Vec<String> = if w.przypomnienie || matches!(rodzaj.as_str(), "karta" | "praca") {
                 Vec::new()
             } else {
                 let mut stmt = tx.prepare(
@@ -203,7 +205,7 @@ impl Archiwum {
             match red::nowe_linie(&w.tekst, &poprzednie) {
                 None => los(&tx, &w.id, "powtorka", None, teraz)?,
                 Some(nowe) => {
-                    pelne.insert(w.id.clone(), std::mem::replace(&mut w.tekst, nowe));
+                    pelne.insert(w.id.clone(), red::z_data(w.ts, &std::mem::replace(&mut w.tekst, nowe)));
                     wpisy.push(w);
                 }
             }
@@ -212,7 +214,9 @@ impl Archiwum {
         for id in sprawy.iter().flat_map(|s| &s.karta.zrodla) {
             if !pelne.contains_key(id)
                 && let Some(t) = tx
-                    .query_row("SELECT tekst FROM raporty WHERE id = ?", [id], |r| r.get::<_, String>(0))
+                    .query_row("SELECT ts, tekst FROM raporty WHERE id = ?", [id], |r| {
+                        Ok(red::z_data(r.get(0)?, &r.get::<_, String>(1)?))
+                    })
                     .optional()?
             {
                 pelne.insert(id.clone(), t);
@@ -327,7 +331,7 @@ impl Archiwum {
                 let karty = w
                     .wpisy
                     .iter()
-                    .filter_map(|x| surowa_karta(x, false))
+                    .filter_map(surowa_karta)
                     .map(|k| (None, k))
                     .collect();
                 (
@@ -340,6 +344,12 @@ impl Archiwum {
             }
             Err(e) => return Ok(Some(e)),
         };
+        let mut wynik = wynik;
+        for x in w.wpisy.iter().filter(|x| x.przypomnienie) {
+            if !wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&x.id)) {
+                wynik.karty.extend(surowa_karta(x).map(|k| (None, k)));
+            }
+        }
         for o in &wynik.odrzucone {
             log_hq!("jarvo-hq: redaktor odrzucił: {o}");
         }
@@ -618,6 +628,7 @@ Pliki:
 {wynik}{pliki}"),
                 nazwa: tytul,
                 ts: kiedy,
+                przypomnienie: false,
             },
             rodzaj: "karta",
             blad: false,
@@ -664,6 +675,7 @@ fn prace_skonczone(rozmowy: &Path, od: f64) -> rusqlite::Result<Vec<Praca>> {
                 .to_owned(),
                 nazwa: pole("nazwa"),
                 ts: kiedy,
+                przypomnienie: false,
             },
             rodzaj: "praca",
             blad,
@@ -762,6 +774,183 @@ pub(super) fn petla(archiwum: &Archiwum, gotowe: impl Fn()) -> ! {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    const TERAZ: f64 = 1_798_104_000.0;
+
+    struct Proba {
+        kat: tempfile::TempDir,
+        a: Archiwum,
+        zegar: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    }
+
+    impl Proba {
+        fn nowa() -> Self {
+            let kat = tempfile::tempdir().unwrap();
+            let zegar = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(TERAZ as u64));
+            let czytany = zegar.clone();
+            let a = Archiwum::z_parametrami(
+                kat.path().to_path_buf(),
+                kat.path().join("raporty.db"),
+                |t: &str| t.replace("sk-tajne", "[ukryte]"),
+                move || czytany.load(std::sync::atomic::Ordering::Relaxed) as f64,
+            );
+            Self { kat, a, zegar }
+        }
+
+        fn czas(&self, ts: f64) {
+            self.zegar.store(ts as u64, std::sync::atomic::Ordering::Relaxed);
+        }
+
+        fn wpis(&self, id: &str, ts: f64, tekst: &str, przypomnienie: bool) {
+            let mut wewn = self.a.blokada();
+            let db = self.a.baza(&mut wewn.db).unwrap();
+            db.execute(
+                "INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst, jednorazowa) VALUES (?, 'jarvo-hacker', 'hacker', 'HACKER', ?, ?, ?)",
+                params![id, ts, tekst, przypomnienie],
+            )
+            .unwrap();
+        }
+
+        fn los(&self, id: &str) -> String {
+            let mut wewn = self.a.blokada();
+            let db = self.a.baza(&mut wewn.db).unwrap();
+            db.query_row("SELECT los FROM losy WHERE raport_id = ?", [id], |r| r.get(0)).unwrap()
+        }
+
+        fn grupa(&self, nazwa: &str) -> Vec<Value> {
+            self.a.aktualizacje().unwrap()[nazwa].as_array().unwrap().clone()
+        }
+
+        fn nieprzeczytane(&self) -> i64 {
+            self.a.licznik().unwrap()["nieprzeczytane"].as_i64().unwrap()
+        }
+    }
+
+    fn decyzja(sprawa: Value, z: &str) -> String {
+        json!({"karty": [{"sprawa": sprawa, "rodzaj": "decyzja", "tytul": {"pl": "Konkurs OOBE", "en": "OOBE contest"},
+            "zdania": [{"pl": "Bez portfela nie startujemy.", "en": "No wallet, no start.", "z": [z]}],
+            "pytania": [{"pl": "Zasilić portfel agenta 20 USDC?", "en": "Fund the wallet with 20 USDC?", "z": [z], "radzi": null}], "link": null}],
+            "zamknij": []})
+        .to_string()
+    }
+
+    #[test]
+    fn wpis_staje_sie_sprawa_odpowiedz_ja_zamyka_a_powtorka_nie_budzi_modelu() {
+        let p = Proba::nowa();
+        let tresc = "OOBE do 23:59: zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
+        p.wpis("w1", TERAZ - 60.0, tresc, false);
+        let blad = p.a.redaguj(TERAZ, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1"))).unwrap();
+        assert_eq!(blad, None);
+        let karta = &p.grupa("wierzch")[0];
+        assert_eq!(karta["wpisy"][0]["id"], "w1");
+        assert_eq!((p.los("w1").as_str(), p.nieprzeczytane()), ("sprawa", 1));
+        p.a.obejrzane().unwrap();
+        assert_eq!(p.nieprzeczytane(), 0, "zobaczona karta zostaje, licznik nie");
+        let id = karta["id"].as_i64().unwrap();
+
+        // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
+        p.wpis("w2", TERAZ + 100.0, &tresc.replace("23:59", "22:59"), false);
+        assert_eq!(p.a.redaguj(TERAZ + 200.0, false, &mut |_, _, _| panic!("powtórka nie idzie do modelu")).unwrap(), None);
+        assert_eq!(p.los("w2"), "powtorka");
+
+        assert!(p.a.zmien_sprawe(id, Akcja::Odpowiedz(0, Some("nie".to_owned()))).unwrap());
+        assert!(p.grupa("wierzch").is_empty());
+        assert_eq!(p.grupa("zalatwione")[0]["pytania"][0]["odp"], "nie");
+        // agent pyta o to samo innymi słowami, a model gubi numer sprawy: odpowiedź dalej obowiązuje
+        p.wpis("w3", TERAZ + 300.0, "Przypominam o portfelu na OOBE: potrzebne 20 USDC, bez tego nie wejdziemy.", false);
+        p.a.redaguj(TERAZ + 400.0, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1"))).unwrap();
+        assert!(p.grupa("wierzch").is_empty());
+        assert!(!p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap());
+    }
+
+    #[test]
+    fn odlozona_wraca_o_swojej_porze_a_wyciszony_temat_trafia_do_pytania() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy.", false);
+        p.a.redaguj(TERAZ, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1"))).unwrap();
+        let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
+        p.a.zmien_sprawe(id, Akcja::Odloz(Some(TERAZ + 3600.0))).unwrap();
+        assert_eq!((p.grupa("wierzch").len(), p.grupa("odlozone").len()), (0, 1));
+        p.czas(TERAZ + 3601.0);
+        assert_eq!(p.grupa("wierzch").len(), 1);
+        p.a.zmien_sprawe(id, Akcja::Wycisz).unwrap();
+        p.wpis("w2", TERAZ + 3700.0, "Nowy konkurs Sarvam rusza jutro, rejestracja otwarta.", false);
+        let mut pytanie = String::new();
+        p.a.redaguj(TERAZ + 3900.0, false, &mut |_, t, _| {
+            pytanie = t.to_owned();
+            Ok(r#"{"karty":[]}"#.to_owned())
+        })
+        .unwrap();
+        assert!(pytanie.contains("jarvo-hacker: Konkurs OOBE"), "{pytanie}");
+        assert_eq!(p.los("w2"), "reszta");
+    }
+
+    #[test]
+    fn bez_modelu_decyzja_i_przypomnienie_stoja_slowami_agenta() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, "SEDNO: konkurs kończy się dziś.\n\nDo decyzji:\n1. Zasilić portfel agenta?", false);
+        p.wpis("w2", TERAZ - 50.0, "Piotr nie odpisał na SMS.", true);
+        let mut proby = Vec::new();
+        let mut zepsuty = |_: &str, _: &str, szybko: bool| {
+            proby.push(szybko);
+            Err::<String, _>("limit".to_owned())
+        };
+        assert_eq!(p.a.redaguj(TERAZ, false, &mut zepsuty).unwrap().as_deref(), Some("limit"));
+        assert!(p.grupa("wierzch").is_empty(), "pierwszy błąd czeka na drugą próbę");
+        assert!(p.a.redaguj(TERAZ, true, &mut zepsuty).unwrap().is_some());
+        assert_eq!(proby, [false, true, false, true]);
+        let karty = p.grupa("wierzch");
+        assert_eq!(karty[0]["pytania"][0]["pl"], "Zasilić portfel agenta?");
+        assert_eq!(karty[1]["tytul"]["pl"], "Piotr nie odpisał na SMS.");
+        // przypomnienie, które model pominął, i tak trafia na listę
+        p.wpis("w3", TERAZ + 1.0, "Dysk: 75 GB wolne.", true);
+        p.a.redaguj(TERAZ + 2.0, false, &mut |_, _, _| Ok(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert_eq!(p.grupa("wierzch").len(), 3);
+    }
+
+    #[test]
+    fn skonczone_zadania_i_prace_sa_wpisami_raz_i_nie_wracaja_do_rozmow() {
+        let p = Proba::nowa();
+        let kanban = Connection::open(p.kat.path().join("kanban.db")).unwrap();
+        kanban
+            .execute_batch(&format!(
+                "CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, completed_at INTEGER, result TEXT);
+                 CREATE TABLE task_runs (id INTEGER, task_id TEXT, summary TEXT);
+                 CREATE TABLE task_attachments (task_id TEXT, stored_path TEXT);
+                 INSERT INTO tasks VALUES ('t1', 'Plan przeprowadzki', 'jarvo-web', 'done', {0}, NULL), ('t2', 'W toku', 'jarvo', 'running', NULL, NULL),
+                   ('t3', 'Dawne', 'jarvo', 'done', {0} - 400000, NULL);
+                 INSERT INTO task_runs VALUES (1, 't1', 'Pakiet gotowy, klucz sk-tajne.');
+                 INSERT INTO task_attachments VALUES ('t1', '/dane/INDEX.md');",
+                TERAZ as i64 - 100
+            ))
+            .unwrap();
+        let rozmowy = Connection::open(p.kat.path().join("rozmowy.db")).unwrap();
+        let dane = json!({"typ": "koniec_pracy", "nazwa": "Silnik 3D", "opis": "", "stan": "blad", "skrot": "Zabrakło pamięci.", "linki": []});
+        rozmowy
+            .execute_batch("CREATE TABLE rozmowcy (cel TEXT, watek_id TEXT); CREATE TABLE wpisy (watek_id TEXT, klucz TEXT, rodzaj TEXT, dane TEXT, utworzony_at REAL);
+                INSERT INTO rozmowcy VALUES ('op', 'w');")
+            .unwrap();
+        rozmowy
+            .execute("INSERT INTO wpisy VALUES ('w', 'k1', 'system', ?, ?)", params![dane.to_string(), TERAZ - 50.0])
+            .unwrap();
+        p.a.zbierz_prace().unwrap();
+        p.a.zbierz_prace().unwrap();
+        let v = p.a.lista(None, None, None, 10).unwrap();
+        let teksty: Vec<(&str, &str)> = v["raporty"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (r["profil"].as_str().unwrap(), r["tekst"].as_str().unwrap()))
+            .collect();
+        assert_eq!(
+            teksty,
+            [
+                ("op", "Praca padła: Silnik 3D\n\n\nZabrakło pamięci."),
+                ("jarvo-web", "Skończone zadanie: Plan przeprowadzki\n\nPakiet gotowy, klucz [ukryte].\n\nPliki:\n/dane/INDEX.md")
+            ]
+        );
+        assert!(p.a.dla_rozmow_od(0.0).unwrap().is_empty());
+    }
 
     /// Próba na prawdziwych wpisach: `JARVO_PROBA_RAPORTY` (kopia raporty.db, obok rozmowy.db), `JARVO_PROBA_OD` i
     /// `JARVO_PROBA_DO` (sekundy), `JARVO_PROBA_WYJSCIE` (jsonl). Dwa biegi dziennie: 10:00 i 23:59.
