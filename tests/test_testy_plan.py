@@ -153,7 +153,7 @@ def wydanie(historia, zegar, monkeypatch):
     def pobierz(adres, co):
         if zegar.teraz < czekaj.od:
             raise rdzen.BrakWydania(co)
-        return "\n".join(f"0 jarvo-panel-{p}" for p in testy.PLATFORMY.values()).encode()
+        return "\n".join(f"0 {n}" for p in testy.PLATFORMY.values() for n in testy.pliki_wydania(p)).encode()
     monkeypatch.setattr(rdzen, "_pobierz", pobierz)
     monkeypatch.setattr(rdzen, "skrot", lambda app: "0" * 64)
 
@@ -181,9 +181,9 @@ def test_budowa_innego_rust_to_nie_ta(historia, zegar, wydanie):
 
 def test_programy_czekaja_na_ponowienie_bez_maszyny(historia, zegar, wydanie):
     """24.12, 308: macos-arm64 nie dostał maszyny, `ponow` puścił go od nowa, a plan (51543918112) skończył się błędem
-    w przerwie między próbami."""
+    w przerwie między próbami. Czerwone testy cargo też nie znaczą, że wydania nie będzie: ono na nie nie czeka."""
     sha = historia.commit("rust/x.rs")
-    b = historia.przebieg(sha, {"windows-x64": "success", "macos-arm64": testy.BEZ_MASZYNY, "Wydanie z sumami": "skipped"})
+    b = historia.przebieg(sha, {"windows-x64": "success", "macos-arm64": testy.BEZ_MASZYNY, "testy windows-2025": "failure"})
     b["conclusion"] = "failure"
     zegar.potem = [(90, lambda: (b.update(status="in_progress"), b["zadania"].update({"macos-arm64": None})))]
     wydanie.od = 900
@@ -204,12 +204,31 @@ def test_programy_czerwona_budowa_konczy_od_razu(historia, zegar, wydanie):
 
 def test_kazdy_plik_repo_ma_znana_czesc():
     """Pliki, od których zależy instalacja, nie wpadają do części, która jej nie uruchamia."""
-    for plik in ("fleet.yaml", "vendor/natywne.yaml", "rust/README.md", "scripts/rdzen.py", "infra/node/package.json",
+    for plik in ("fleet.yaml", "vendor/natywne.yaml", "scripts/rdzen.py", "infra/node/package.json",
                  "zgody/plugin.yaml", "jarvo/start.py", ".github/workflows/natywnie.yml",
                  "profiles/jarvo-wideo/scripts/film.py", "shared/skills/warsztat-3d/scripts/cad.py"):
         assert testy.czesc(plik) == "instalacja", plik
     assert testy.czesc("tests/live/natywnie_panel.py") == "panel"
     assert testy.czesc("tests/live/natywnie_update.py") == "zywe" and testy.czesc("tests/test_site.py") == "testy"
+
+
+def test_brak_maszyny_macos_nie_wstrzymuje_linuksa_i_windowsa(historia):
+    """24.12: macOS stał w kolejce ponad 40 min, a z nim gotowe wgranie na serwer z Linuksem. `stabilna` dalej czeka."""
+    sha = historia.commit("rust/x.rs")
+    historia.bieg(sha, *(n for n in PELNE if not n.startswith("MARM")))
+    assert testy.main(["komplet", sha, "--przebieg", "natywnie", "--systemy", "linux-windows"]) == 0
+    assert not historia.komplet(sha)
+
+
+def test_macierz_budowy_daje_wszystkie_pliki_wydania():
+    """Każdy program wydania buduje dokładnie jedno zadanie, a publikacja liczy pliki Linuksa i Windowsa."""
+    lista = testy.budowy(sorted(testy.PLATFORMY.values()))
+    for p in testy.PLATFORMY.values():
+        programy = sorted(x for b in lista if b["platforma"] == p for x in b["programy"].split())
+        assert programy == ["jarvo", "jarvo-komputer", "jarvo-panel", "jarvo-wtyczki"], p
+        assert sum(bool(b["proby"]) for b in lista if b["platforma"] == p) == (p in testy.PROBY)
+    ile = sum(len(testy.pliki_wydania(p)) for p in testy.PLATFORMY.values() if not p.startswith("macos"))
+    assert f'"$n" != {ile} ' in (REPO / ".github" / "workflows" / "rdzen.yml").read_text(encoding="utf-8")
 
 
 def test_nazwy_plikow_dla_windowsa_i_maca():

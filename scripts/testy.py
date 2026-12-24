@@ -4,10 +4,15 @@
     python scripts/testy.py szybko [--od REF]       do 60 s przed każdym pushem: nazwy plików, zebranie testów tak, jak
                                                     zrobi to Windows i macOS, testy zmienionych części, testy skryptów
                                                     powłoki jak na angielskim Macu i `jarvo skrypt validate`
-    python scripts/testy.py plan ci|natywnie        (GitHub Actions) nogi do uruchomienia: macierz w $GITHUB_OUTPUT
-                                 [--zakres zmiany|pelny]
-    python scripts/testy.py komplet SHA [--czekaj S]  czy każda noga obu przebiegów jest zielona dla kodu, który jej
-                                 [--przebieg P]     dotyczy: kod 0 = commit może iść do ludzi
+    python scripts/testy.py droga GAŁĄŹ             cała droga wypchniętej gałęzi jednym poleceniem: rdzen, natywnie i ci
+                                                    naraz, macOS w osobnych przebiegach; każde czerwone zadanie od razu
+                                                    z poleceniem, które powtarza tylko je; kod 0 = Linux i Windows zielone
+    python scripts/testy.py plan rdzen|ci|natywnie  (GitHub Actions) nogi do uruchomienia: macierze w $GITHUB_OUTPUT
+                                 [--zakres zmiany|pelny] [--systemy wszystkie|linux-windows|macos]
+    python scripts/testy.py programy                (GitHub Actions) czeka na wydanie programów z rust/ tego kodu
+    python scripts/testy.py komplet SHA [--czekaj S]  czy każda noga wszystkich przebiegów jest zielona dla kodu, który
+                                 [--przebieg P]     jej dotyczy: kod 0 = commit może iść do ludzi (z --systemy
+                                 [--systemy S]      linux-windows: na nasz serwer, `stabilna` czeka też na macOS)
     python scripts/testy.py ponow BIEG              zadania, dla których GitHub nie znalazł maszyny, jeszcze raz
 
 Zasada: noga biegnie, gdy od jej ostatniego zielonego przebiegu zmienił się plik, który jej dotyczy (NOGI, CZESCI).
@@ -44,12 +49,14 @@ REPO_GH = os.environ.get("GITHUB_REPOSITORY") or rdzen.REPO_GH
 
 # Pierwszy pasujący wzór (fnmatch, `*` obejmuje też „/”); bez wzoru: „instalacja”.
 CZESCI = (
+    ("rust", "rust/*"),
     ("panel", "hq/* tests/live/natywnie_panel.py tests/live/klik_panelu.py"),
     ("zywe", "tests/live/*"),
     ("testy", "tests/* pytest.ini requirements-dev.txt scripts/testy.py scripts/validate.py scripts/hooks/* "
               ".github/workflows/ci.yml .github/actions/*"),
+    ("budowa", "scripts/pamiec_cargo.py .github/workflows/rdzen.yml"),
     ("opisy", "docs/* site/* README.md CLAUDE.md AGENTS.md Makefile .gitignore scripts/deploy-site.sh "
-              ".github/workflows/rdzen.yml .github/workflows/installer.yml .github/workflows/ponow.yml"),
+              ".github/workflows/installer.yml .github/workflows/ponow.yml"),
     ("windows", "install.ps1 jarvo/bootstrap/install.ps1"),
     ("posix", "install.sh jarvo/bootstrap/install.sh"),
     ("skille", "profiles/*.md profiles/*.yaml shared/*.md shared/*.yaml wiedza/*.md knowledge/* evals/* security/*"),
@@ -61,11 +68,20 @@ CZESCI = (
 SYSTEMY = {"W64": "windows-2025", "WARM": "windows-11-arm", "MARM": "macos-15", "L64": "ubuntu-24.04",
            "LARM": "ubuntu-24.04-arm"}
 WINDOWS = ("W64", "WARM")
-KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja bez-sieci"
-# Windows ma trzy instalacje obok siebie (jedna po drugiej trwały 57 do 79 min): od zera dokładnie jak u ludzi (na ARM64
-# sama trwa do 31 min), a dwie pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
-CZESCI_WINDOWS = {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
-                  "aktualizacja": "aktualizacja bez-sieci"}
+MAC = "MARM"
+KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja przycisk bez-sieci"
+# Instalacje obok siebie, każda na swojej maszynie. „od-zera”: polecenie z README na czystym komputerze. Pozostałe zaczynają
+# od wersji `stabilna` (BAZA) jeszcze w czasie budowy programów i przechodzą na ten kod tym samym poleceniem, jak każdy, kto
+# już ma Jarva. macOS ma jedną, bo maszyn macOS GitHubowi brakuje.
+CZESCI_SYSTEMU = {
+    **dict.fromkeys(WINDOWS, {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
+                              "aktualizacja": "aktualizacja bez-sieci", "przycisk": "przycisk"}),
+    **dict.fromkeys(("L64", "LARM"), {"od-zera": "sprawdz komputer",
+                                      "reszta": "media dokumenty miejsce panel telefon drugi aktualizacja przycisk bez-sieci"}),
+    MAC: {"wszystko": KROKI}}
+BAZA = "stabilna"
+# przy zmianie tych plików instalacja pobiera inne programy niż `stabilna`, więc wszystkie nogi instalują od zera
+PLIKI_BAZY = "vendor/natywne.yaml vendor/natywne.lock.json vendor/pixi/* infra/*"
 SZYBKA = "L64 szybka"        # instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
 KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* security/* tests/live/natywnie_e2e.py "
                               "tests/live/natywnie_wspolne.py"),
@@ -73,14 +89,16 @@ KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* 
                   ("media", "tests/live/natywnie_media.py"), ("dokumenty", "tests/live/natywnie_dokumenty.py"),
                   ("miejsce", "tests/live/natywnie_miejsce.py"), ("telefon", "tests/live/natywnie_telefon_3d.py"),
                   ("aktualizacja", "tests/live/natywnie_update.py"))
-# noga = jedno zadanie GitHuba: „W64 od-zera”, „L64 wszystko”, „L64 szybka”
+# noga = jedno zadanie GitHuba: „W64 od-zera”, „MARM wszystko”, „L64 szybka”
 NOGI = {
-    "natywnie": {**{f"{s} {c}": {"instalacja", "windows" if s in WINDOWS else "posix"} for s in SYSTEMY
-                    for c in (CZESCI_WINDOWS if s in WINDOWS else ("wszystko",))},
+    "rdzen": {s: {"rust"} for s in SYSTEMY},
+    "natywnie": {**{f"{s} {c}": {"instalacja", "rust", "windows" if s in WINDOWS else "posix"} for s in SYSTEMY
+                    for c in CZESCI_SYSTEMU[s]},
                  SZYBKA: {"panel", "skille", "skrypty", "zywe"}},
-    "ci": {"windows": {"instalacja", "windows", "posix", "panel", "skille", "skrypty", "zywe", "testy"},
-           "macos": {"instalacja", "posix", "skrypty", "zywe", "testy"}},
+    "ci": {"windows": {"instalacja", "rust", "windows", "posix", "panel", "skille", "skrypty", "zywe", "testy"},
+           "macos": {"instalacja", "rust", "posix", "skrypty", "zywe", "testy"}},
 }
+SYSTEMY_BIEGU = ("wszystkie", "linux-windows", "macos")
 CI_OS = {"windows": "windows-2025", "macos": "macos-15"}
 # jawne wyjątki doctora i funkcji na runnerach (NAZWA=stan:powód; …), docs/NATYWNIE.md (g)
 DOPUSC = ("wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego; "
@@ -109,13 +127,23 @@ def zadanie(przebieg: str, noga: str, pliki: list[str] = ()) -> dict:
     """Wiersz macierzy nogi; `nazwa` to nazwa zadania na GitHubie, po niej `komplet` je rozpoznaje."""
     if przebieg == "ci":
         return {"nazwa": f"testy ({CI_OS[noga]})", "os": CI_OS[noga]}
+    if przebieg == "rdzen":
+        return {"nazwa": f"testy {SYSTEMY[noga]}", "os": SYSTEMY[noga], "platforma": PLATFORMY[noga]}
     system, czesc_nogi = noga.split()
-    kroki = kroki_szybkiej(pliki) if noga == SZYBKA else CZESCI_WINDOWS.get(czesc_nogi, KROKI)
+    kroki = kroki_szybkiej(pliki) if noga == SZYBKA else CZESCI_SYSTEMU[system][czesc_nogi]
     linux = system in ("L64", "LARM")
     return {"nazwa": f"{noga} ({SYSTEMY[system]})", "noga": system, "czesc": czesc_nogi, "os": SYSTEMY[system],
-            "kroki": kroki, "korzen": "D:\\Jarvo" if czesc_nogi in ("funkcje", "aktualizacja") else "",
+            "kroki": kroki, "korzen": "D:\\Jarvo" if system in WINDOWS and czesc_nogi != "od-zera" else "",
             "bez_autostartu": "1" if linux else "", "dopusc": DOPUSC + (DOPUSC_LINUX if linux else ""),
-            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, "")}
+            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, ""),
+            "aktualizacja": " ".join(f for krok, f in (("aktualizacja", "--bez-wycofania"), ("przycisk", "--bez-panelu"))
+                                     if krok not in kroki.split())}
+
+
+def na_systemach(przebieg: str, systemy: str) -> list[str]:
+    """Nogi przebiegu na wybranych systemach: `linux-windows`, `macos` albo `wszystkie`."""
+    mac = {n for n in NOGI[przebieg] if n.split()[0] in (MAC, "macos")}
+    return [n for n in NOGI[przebieg] if systemy == "wszystkie" or (n in mac) == (systemy == "macos")]
 
 
 # ---------------------------------------------------------------- GitHub: co jest sprawdzone
@@ -162,11 +190,14 @@ def zadania_biegu(bieg: dict, pamiec: dict) -> dict[str, str | None]:
 
 
 def stan_nogi(przebieg: str, noga: str, zadania: dict[str, str | None]) -> str | None:
-    """„zielona”, „trwa”, BEZ_MASZYNY, „czerwona” albo None (nie biegła). Pełna noga L64 sprawdza też wszystko, co
-    sprawdza szybka."""
+    """„zielona”, „trwa”, BEZ_MASZYNY, „czerwona” albo None (nie biegła). Pełne nogi L64 sprawdzają razem wszystko, co
+    szybka."""
     nazwa = zadanie(przebieg, noga)["nazwa"]
     if nazwa not in zadania:
-        return stan_nogi(przebieg, "L64 wszystko", zadania) if noga == SZYBKA else None
+        if noga == SZYBKA:
+            stany = [stan_nogi(przebieg, f"L64 {c}", zadania) for c in CZESCI_SYSTEMU["L64"]]
+            return next((s for s in ("czerwona", None, BEZ_MASZYNY, "trwa") if s in stany), "zielona")
+        return None
     return {"success": "zielona", None: "trwa", BEZ_MASZYNY: BEZ_MASZYNY}.get(zadania[nazwa], "czerwona")
 
 
@@ -194,10 +225,11 @@ def podstawy(przebieg: str, sha: str, stany: tuple[str, ...] = ("zielona",),
     return wynik
 
 
-def do_uruchomienia(przebieg: str, sha: str, baza: dict[str, tuple[str, str]]) -> dict[str, list[str]]:
+def do_uruchomienia(przebieg: str, sha: str, baza: dict[str, tuple[str, str]],
+                    systemy: str = "wszystkie") -> dict[str, list[str]]:
     """Noga → pliki, przez które ma pobiec (noga bez sprawdzonej podstawy: ["(nigdy nie była zielona)"])."""
     wynik = {}
-    for noga in NOGI[przebieg]:
+    for noga in na_systemach(przebieg, systemy):
         if noga not in baza:
             wynik[noga] = ["(nigdy nie była zielona)"]
         elif pliki := dotyczace(przebieg, noga, zmienione(baza[noga][0], sha)):
@@ -206,6 +238,38 @@ def do_uruchomienia(przebieg: str, sha: str, baza: dict[str, tuple[str, str]]) -
 
 
 PLATFORMY = {"W64": "windows-x64", "WARM": "windows-arm64", "MARM": "macos-arm64", "L64": "linux-x64", "LARM": "linux-arm64"}
+CELE = {"windows-x64": "x86_64-pc-windows-msvc", "windows-arm64": "aarch64-pc-windows-msvc",
+        "macos-arm64": "aarch64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu",
+        "linux-arm64": "aarch64-unknown-linux-gnu"}
+# Budowa wydania na kilku maszynach: każdy duży program to osobny przebieg LTO na jednym rdzeniu, a razem na czterech
+# rdzeniach czekały na siebie nawzajem. macOS buduje wszystko na jednej maszynie.
+CZESCI_BUDOWY = {"panel": "jarvo-panel", "jarvo": "jarvo", "reszta": "jarvo-komputer jarvo-wtyczki"}
+PROBY = ("linux-x64", "windows-x64", "macos-arm64")        # platformy ci: także jarvo-komputer ze stykami prób
+
+
+def pliki_wydania(plat: str) -> list[str]:
+    x = ".exe" if plat.startswith("windows") else ""
+    return [f"jarvo-{plat}{x}", f"jarvo-panel-{plat}{x}", f"jarvo-komputer-{plat}{x}", rdzen.nazwa_paczki(plat),
+            *([rdzen.nazwa_prob(plat)] if plat in PROBY else [])]
+
+
+def budowy(platformy: list[str]) -> list[dict]:
+    """Wiersze macierzy budowy w rdzen.yml."""
+    system = {p: SYSTEMY[s] for s, p in PLATFORMY.items()}
+    czesci = {"wszystko": " ".join(CZESCI_BUDOWY.values())}
+    return [{"nazwa": f"{p} {c}", "platforma": p, "czesc": c, "os": system[p], "cel": CELE[p], "programy": programy,
+             "proby": "1" if p in PROBY and "jarvo-komputer" in programy.split() else ""}
+            for p in platformy for c, programy in (czesci if p.startswith("macos") else CZESCI_BUDOWY).items()]
+
+
+def brak_w_wydaniu(platformy: list[str]) -> list[str]:
+    """Platformy, których plików nie ma w wydaniu programów z rust/ tego drzewa."""
+    wydanie = rdzen.nazwa_wydania(rdzen.skrot(REPO))
+    try:
+        sumy = rdzen._pobierz(f"{rdzen.WYDANIA}/{wydanie}/{rdzen.SUMY}", f"wydanie {wydanie}").decode("utf-8").split()
+    except rdzen.BrakWydania:
+        return list(platformy)
+    return [p for p in platformy if not set(pliki_wydania(p)) <= set(sumy)]
 
 
 def drzewo_rust(sha: str) -> str | None:
@@ -217,11 +281,12 @@ def drzewo_rust(sha: str) -> str | None:
 
 
 def budowa_przepadla(biegi: list[dict]) -> bool:
-    """Żaden z przebiegów rdzen nie odda już wydania: w każdym, który trwa (a gdy nie trwa żaden, w najnowszym), jakieś
-    zadanie jest czerwone. Anulowane bez maszyny wraca samo (`ponow`), a zielony przebieg bez wydania znaczy, że właściciel
-    składa je z Maciem spoza GitHuba (macos_osobno): w obu wypadkach czekamy."""
+    """Żaden z przebiegów rdzen nie odda już wydania: w każdym, który trwa (a gdy nie trwa żaden, w najnowszym), budowa
+    albo publikacja jest czerwona. Testy cargo nie wstrzymują wydania, a zadanie anulowane bez maszyny wraca samo
+    (`ponow`)."""
     zywe = [b for b in biegi if b["status"] != "completed"] or biegi[:1]
-    return bool(zywe) and all(any(z["conclusion"] in ("failure", "timed_out") for z in
+    testy_cargo = {zadanie("rdzen", n)["nazwa"] for n in NOGI["rdzen"]}
+    return bool(zywe) and all(any(z["conclusion"] in ("failure", "timed_out") and z["name"] not in testy_cargo for z in
                                   api(f"actions/runs/{b['id']}/jobs?per_page=60")["jobs"]) for b in zywe)
 
 
@@ -230,15 +295,7 @@ def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
     commita z tym samym rust/. Gdy nikt go już nie buduje, koniec od razu: wcześniej każda noga stała na nim 50 min,
     a potem sprawdzała instalację, której nie było."""
     wydanie, start, rust = rdzen.nazwa_wydania(rdzen.skrot(REPO)), time.monotonic(), drzewo_rust(sha)
-    while True:
-        try:
-            sumy = rdzen._pobierz(f"{rdzen.WYDANIA}/{wydanie}/{rdzen.SUMY}", f"wydanie {wydanie}").decode("utf-8")
-            brak = sorted(p for n, p in PLATFORMY.items() if n in nogi and f"jarvo-panel-{p}" not in sumy)
-        except rdzen.BrakWydania:
-            brak = ["całego wydania"]
-        if not brak:
-            print(f"wydanie {wydanie}: jest", flush=True)
-            return
+    while brak := brak_w_wydaniu(sorted(PLATFORMY[n] for n in nogi)):
         czeka = time.monotonic() - start
         biegi = [b for b in api("actions/workflows/rdzen.yml/runs?per_page=30")["workflow_runs"]
                  if b["head_sha"] == sha or drzewo_rust(b["head_sha"]) == rust]
@@ -249,48 +306,115 @@ def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
             raise SystemExit(f"wydanie {wydanie}: brak {', '.join(brak)}, a workflow rdzen {powod}"
                              + (f" ({biegi[0]['html_url']})" if biegi else ": gh workflow run rdzen.yml --ref <gałąź>"))
         print(f"czekam na wydanie {wydanie} (brak {', '.join(brak)})", flush=True)
-        time.sleep(30)
+        time.sleep(15)
+    print(f"wydanie {wydanie}: jest", flush=True)
+
+
+def polecenie_programy(a) -> int:
+    """Czekanie na programy w osobnym zadaniu: nogi, które ich potrzebują, zaczynają zaraz po wydaniu."""
+    czekaj_na_rdzen(git("rev-parse", "HEAD").strip(), set(a.nogi.split()), 3300)
+    return 0
+
+
+def _wyjscie(zmienne: dict[str, object], opis: list[str]) -> None:
+    """Wynik planu na ekran, do podsumowania i do wyjść zadania (listy jako JSON macierzy)."""
+    print("\n".join(opis), flush=True)
+    wiersze = [f"{k}={w if isinstance(w, str) else json.dumps(w, ensure_ascii=False)}" for k, w in zmienne.items()]
+    for zmienna, tekst in (("GITHUB_STEP_SUMMARY", opis), ("GITHUB_OUTPUT", wiersze)):
+        if os.environ.get(zmienna):
+            with open(os.environ[zmienna], "a", encoding="utf-8") as f:
+                f.write("\n".join(tekst) + "\n")
 
 
 def polecenie_plan(a) -> int:
     sha = a.sha or git("rev-parse", "HEAD").strip()
     if a.zakres == "pelny":
-        nogi = {n: ["(pełny komplet)"] for n in NOGI[a.przebieg] if n != SZYBKA}
+        nogi = {n: ["(pełny komplet)"] for n in na_systemach(a.przebieg, a.systemy) if n != SZYBKA}
     else:
-        # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w `natywnie` pilnuje go `komplet`
+        # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w pozostałych pilnuje go `komplet`
         nogi = do_uruchomienia(a.przebieg, sha, podstawy(
-            a.przebieg, sha, ("zielona", "trwa") if a.przebieg == "natywnie" else ("zielona",)))
-        if "L64 wszystko" in nogi:
+            a.przebieg, sha, ("zielona",) if a.przebieg == "ci" else ("zielona", "trwa")), a.systemy)
+        if any(f"L64 {c}" in nogi for c in CZESCI_SYSTEMU["L64"]):
             nogi.pop(SZYBKA, None)
     macierz = [zadanie(a.przebieg, noga, pliki) for noga, pliki in nogi.items()]
     opis = [f"- **{noga}**: {', '.join(pliki[:6])}" + (f" i {len(pliki) - 6} innych" if len(pliki) > 6 else "")
             for noga, pliki in nogi.items()] or ["Zmiana nie dotyczy żadnej nogi: wszystko jest już sprawdzone."]
-    print("\n".join(opis), flush=True)
-    for zmienna, tekst in (("GITHUB_STEP_SUMMARY", "\n".join(opis) + "\n"),
-                           ("GITHUB_OUTPUT", f"macierz={json.dumps(macierz, ensure_ascii=False)}\n")):
-        if os.environ.get(zmienna):
-            with open(os.environ[zmienna], "a", encoding="utf-8") as f:
-                f.write(tekst)
-    if a.przebieg == "natywnie" and macierz:
-        czekaj_na_rdzen(sha, {z["noga"] for z in macierz}, 3300)
+    if a.przebieg == "ci":
+        # na programy macOS czeka sama noga macOS (.github/actions/programy), żeby nie wstrzymywać Linuksa i Windowsa
+        systemy = {"L64", *("W64" for z in macierz if z["os"] == CI_OS["windows"])} if a.systemy != "macos" else {MAC for _ in macierz}
+        # pull request nie ma przebiegu rdzen: programy buduje sobie sam (.github/actions/programy)
+        sam = os.environ.get("GITHUB_EVENT_NAME") == "pull_request" and brak_w_wydaniu([PLATFORMY[s] for s in systemy])
+        _wyjscie({"macierz": macierz, "nogi": " ".join(sorted(systemy)), "buduj": "1" if sam else ""}, opis)
+    elif a.przebieg == "rdzen":
+        platformy = [p for s, p in PLATFORMY.items() if a.systemy == "wszystkie" or (s == MAC) == (a.systemy == "macos")]
+        brak = brak_w_wydaniu(platformy)
+        # push na main buduje też przy gotowym wydaniu: pamięć podręczną z main widzi każda gałąź, z gałęzi tylko ona sama
+        rozgrzewka = os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF_NAME") == "main"
+        lista = budowy([p for p in platformy if p in brak or rozgrzewka and not p.startswith("macos")])
+        _wyjscie({"testy": macierz, "tag": rdzen.nazwa_wydania(rdzen.skrot(REPO)),
+                  "buduj": [b for b in lista if not b["platforma"].startswith("macos")],
+                  "macos": [b for b in lista if b["platforma"].startswith("macos")],
+                  "wydaj": "1" if any(not p.startswith("macos") for p in brak) else ""},
+                 [*opis, f"- budowa: {', '.join(b['nazwa'] for b in lista) or 'wydanie jest gotowe'}"])
+    else:
+        baza = "" if git("diff", "--name-only", f"origin/{BAZA}", sha, "--", *PLIKI_BAZY.split()).strip() else BAZA
+        for z in macierz:
+            z["baza"] = baza if z["czesc"] not in ("od-zera", "wszystko", "szybka") else ""
+        _wyjscie({"macierz": [z for z in macierz if z["baza"]], "macierz_zimna": [z for z in macierz if not z["baza"]],
+                  "nogi": " ".join(sorted({z["noga"] for z in macierz}))}, opis)
     return 0
 
 
 def polecenie_komplet(a) -> int:
     sha, koniec, pamiec = git("rev-list", "-1", a.sha).strip(), time.monotonic() + a.czekaj, {}
     for przebieg in (a.przebieg,) if a.przebieg else tuple(NOGI):
-        while brakuje := do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, pamiec=pamiec)):
+        while brakuje := do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, pamiec=pamiec), a.systemy):
             # nogi, których nie sprawdzi nawet to, co jeszcze trwa albo wróci po ponowieniu
-            przepadly = do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, ("zielona", "trwa", BEZ_MASZYNY), pamiec))
+            przepadly = do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, ("zielona", "trwa", BEZ_MASZYNY), pamiec),
+                                        a.systemy)
             if przepadly or time.monotonic() >= koniec:
                 for noga, pliki in brakuje.items():
                     print(f"{przebieg} {noga}: bez zielonego przebiegu dla {', '.join(pliki[:5])}"
                           + ("" if noga in przepadly else " (jeszcze trwa)"))
                 return 1
             print(f"{przebieg}: czekam na {', '.join(brakuje)} z innego przebiegu", flush=True)
-            time.sleep(60)
+            time.sleep(30)
         print(f"{przebieg}: każda noga zielona dla kodu, który jej dotyczy ({sha[:12]})", flush=True)
     return 0
+
+
+def polecenie_droga(a) -> int:
+    """Puszcza wszystkie przebiegi wypchniętej gałęzi i pokazuje wyniki, gdy tylko są. macOS ma osobne przebiegi, więc
+    zadanie, które czeka na maszynę Apple, nie wstrzymuje wyniku ani ponowienia Linuksa i Windowsa."""
+    sha, start = git("ls-remote", "origin", f"refs/heads/{a.galaz}").split("\t")[0], time.time()
+    if not sha:
+        raise SystemExit(f"nie ma gałęzi {a.galaz} na GitHubie")
+    for systemy in SYSTEMY_BIEGU[1:]:
+        for przebieg in NOGI:
+            subprocess.run(["gh", "workflow", "run", f"{przebieg}.yml", "-R", REPO_GH, "--ref", a.galaz, "-f",
+                            f"systemy={systemy}", *(["-f", "zakres=zmiany"] if przebieg == "natywnie" else [])], check=True)
+    znane: set[tuple] = set()
+    while True:
+        time.sleep(20)
+        biegi = [b for b in api(f"actions/runs?head_sha={sha}&event=workflow_dispatch&per_page=30")["workflow_runs"]
+                 if datetime.fromisoformat(b["created_at"].replace("Z", "+00:00")).timestamp() > start - 60
+                 and b["display_title"].endswith("linux-windows")]
+        for b in biegi:
+            for z in api(f"actions/runs/{b['id']}/jobs?per_page=60")["jobs"]:
+                klucz = (z["id"], z["conclusion"])
+                if z["conclusion"] in (None, "skipped") or klucz in znane:
+                    continue
+                znane.add(klucz)
+                zle = z["conclusion"] != "success"
+                print(f"{(time.time() - start) / 60:5.1f} min  {'✗' if zle else '✓'} {b['name']}: {z['name']}"
+                      + (f"\n           {z['html_url']}\n           samo to zadanie jeszcze raz, gdy przebieg się skończy: "
+                         f"gh run rerun -R {REPO_GH} --job {z['id']}" if zle else ""), flush=True)
+        if len(biegi) >= len(NOGI) and all(b["status"] == "completed" for b in biegi):
+            break
+    a.sha, a.czekaj, a.przebieg, a.systemy = sha, 0, None, "linux-windows"
+    kod = polecenie_komplet(a)
+    print(f"{(time.time() - start) / 60:.1f} min: Linux i Windows " + ("zielone" if kod == 0 else "z błędem"))
+    return kod
 
 
 def polecenie_ponow(a) -> int:
@@ -398,7 +522,7 @@ class Kontrola:
                                  stderr=subprocess.STDOUT)
             przerwane = False
             try:
-                p.wait(max(5.0, LIMIT_S - (t - self.t0)) if przerywalne else 300)
+                p.wait(max(5.0, LIMIT_S - (t - self.t0)) if przerywalne else 900)
             except subprocess.TimeoutExpired:
                 przerwane = True
                 p.send_signal(signal.SIGINT if os.name != "nt" else signal.SIGTERM)
@@ -491,13 +615,21 @@ def main(argv: list[str] | None = None) -> int:
     x = s.add_parser("plan", help="nogi do uruchomienia (GitHub Actions)")
     x.add_argument("przebieg", choices=tuple(NOGI))
     x.add_argument("--zakres", choices=("zmiany", "pelny"), default="zmiany")
+    x.add_argument("--systemy", choices=SYSTEMY_BIEGU, default="wszystkie")
     x.add_argument("--sha")
     x.set_defaults(f=polecenie_plan)
     x = s.add_parser("komplet", help="czy commit może iść do ludzi")
     x.add_argument("sha")
     x.add_argument("--czekaj", type=float, default=0, help="sekundy na nogi, które jeszcze trwają")
     x.add_argument("--przebieg", choices=tuple(NOGI))
+    x.add_argument("--systemy", choices=SYSTEMY_BIEGU, default="wszystkie")
     x.set_defaults(f=polecenie_komplet)
+    x = s.add_parser("programy", help="czekanie na wydanie programów z rust/ (GitHub Actions)")
+    x.add_argument("nogi", help="systemy, np. „W64 L64”")
+    x.set_defaults(f=polecenie_programy)
+    x = s.add_parser("droga", help="wszystkie przebiegi wypchniętej gałęzi naraz, macOS osobno")
+    x.add_argument("galaz")
+    x.set_defaults(f=polecenie_droga)
     x = s.add_parser("ponow", help="zadania bez maszyny GitHuba jeszcze raz (ponow.yml)")
     x.add_argument("bieg")
     x.set_defaults(f=polecenie_ponow)

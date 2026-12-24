@@ -49,6 +49,8 @@ pub const OPISY: [(&str, &str); 5] = [
     ("node", "Node.js i npm"),
 ];
 pub const CZAS_PANELU: f64 = 180.0;
+/// Padnięcia panelu z rzędu (nadzorca ponawia po 5, 10 i 20 s), po których instalator już na niego nie czeka.
+pub const PADNIEC_PANELU: i64 = 4;
 pub const CZAS_TUR: f64 = 1800.0;
 pub const CZAS_NADZORCY: f64 = 30.0;
 pub const CZAS_STOPU: f64 = 120.0;
@@ -4950,6 +4952,19 @@ pub fn czekaj_na_panel(
                     .unwrap_or_else(|| "bez powodu".to_owned());
                 return Err(BladI::Instalator(format!(
                     "nadzorca zatrzymał panel (kod {kod}: {powod_p}). Zobacz `jarvo logs panel`, popraw przyczynę, \
+                     potem `jarvo down` i `jarvo up`."
+                )));
+            }
+            // panel, który nadzorca uruchamiał i który padł tyle razy z rzędu, już nie wstanie: aktualizacja wraca
+            // do poprzedniej wersji po ok. 40 s zamiast po całym limicie
+            let bledy = pobierz(&panel, "bledy_z_rzedu").and_then(Value::as_i64).unwrap_or(0);
+            if bledy >= PADNIEC_PANELU && pobierz(&panel, "stan").and_then(Value::as_str) == Some("ponowienie") {
+                let powod_p = pobierz(&panel, "powod")
+                    .filter(|v| prawdziwa(v))
+                    .map(tekst_pythona)
+                    .unwrap_or_else(|| "bez powodu".to_owned());
+                return Err(BladI::Instalator(format!(
+                    "panel nie wstaje ({bledy} razy z rzędu: {powod_p}). Zobacz `jarvo logs panel`, popraw przyczynę, \
                      potem `jarvo down` i `jarvo up`."
                 )));
             }

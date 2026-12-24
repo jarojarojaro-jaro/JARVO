@@ -21,8 +21,11 @@
 # krok przed migawką instaluje go poleceniem z rady `jarvo doctor`, jak właściciel takiego komputera.
 # Co biegnie, liczy scripts/testy.py plan (tam też macierz nóg): noga rusza, gdy od jej ostatniego zielonego przebiegu
 # zmienił się plik, który jej dotyczy. Zmiana samego panelu, skilla albo testu na żywo to jedna szybka noga L64 z krokami
-# tej części. Windows ma trzy instalacje obok siebie: od zera (dokładnie jak u ludzi, na C:), funkcje i aktualizacja (na
-# D: runnera). Zadanie „Komplet” jest zielone dopiero, gdy na każdym systemie pełna instalacja przeszła dla kodu, który
+# tej części. Każdy system poza macOS ma kilka instalacji obok siebie: „od-zera” na czystym komputerze i pozostałe, które
+# zaczynają od wersji `stabilna` (matrix.baza), zanim rdzen.yml skończy budowę programów, a potem przechodzą na ten commit
+# tym samym poleceniem instalacji. Gdy zmiana dotyczy pobieranych programów (vendor/natywne.yaml, infra/), wszystkie nogi
+# instalują od zera. Windows pracuje na dysku D: runnera, bo C: zapisuje małe pliki 3 do 6 razy wolniej: „od-zera” ma tam
+# LOCALAPPDATA o tej samej długości ścieżki co u ludzi, więc korzeń jest domyślny. Zadanie „Komplet” jest zielone dopiero, gdy na każdym systemie pełna instalacja przeszła dla kodu, który
 # tego systemu dotyczy, także w przebiegu wcześniejszego commita: zielony przebieg = commit może iść do ludzi.
 # Linux: runner nie ma sesji systemd użytkownika (user bus), więc instalacja z JARVO_NO_AUTOSTART=1 (oba przebiegi,
 # inaczej drugi włączałby autostart). Artefakty (logi instalacji i usług, doctor.json, raport, różnica migawek, zrzuty
@@ -30,10 +33,16 @@
 # i artefakty repo publicznego widzi każdy. Pełny komplet ręcznie: gh workflow run natywnie.yml --ref <gałąź>; tak samo
 # przy tagach v*. Akcje przypięte pełnym SHA (T17); tests/test_ci_natywnie.py pilnuje struktury tego pliku.
 name: natywnie
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('natywnie {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      systemy:
+        description: "linux-windows i macos puszczone osobno: brak maszyny macOS nie wstrzymuje reszty"
+        type: choice
+        options: [wszystkie, linux-windows, macos]
+        default: wszystkie
       zakres:
         description: "pelny: wszystkie nogi; zmiany: tylko te, których dotyczy zmiana od ich ostatniego zielonego przebiegu"
         type: choice
@@ -50,24 +59,48 @@ jobs:
   plan:
     name: Plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 65
+    timeout-minutes: 10
     permissions:
       contents: read
       actions: read
     outputs:
       macierz: ${{ steps.plan.outputs.macierz }}
+      macierz_zimna: ${{ steps.plan.outputs.macierz_zimna }}
+      nogi: ${{ steps.plan.outputs.nogi }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
           filter: blob:none
-      # plan czeka też na programy z rust/ (workflow rdzen tego samego pushu): jedna maszyna zamiast wszystkich nóg
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           ZAKRES: ${{ github.ref_type == 'tag' && 'pelny' || inputs.zakres || 'zmiany' }}
-        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES"
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES" --systemy "$SYSTEMY"
+
+  # programy z rust/ buduje workflow rdzen tego samego kodu; czeka na nie jedna maszyna zamiast wszystkich nóg od zera
+  programy:
+    name: Programy z rust/
+    needs: plan
+    if: needs.plan.outputs.nogi != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      - name: Wydanie z programami tego kodu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOGI: ${{ needs.plan.outputs.nogi }}
+        run: python3 scripts/testy.py programy "$NOGI"
 
   instalacja:
     name: ${{ matrix.nazwa }}
@@ -79,14 +112,14 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.macierz) }}
-    env:
+    env: &noga_env
       JARVO_E2E_NOGA: ${{ matrix.nazwa }}
       # tylko „tak” albo „nie”: sama wartość sekretu nie trafia do otoczenia zadania (instalatora, usług, kroków)
       JARVO_E2E_KLUCZ: ${{ secrets.JARVO_TEST_OPENROUTER_KEY != '' && 'tak' || 'nie' }}
-    defaults:
+    defaults: &noga_domyslne
       run:
         shell: bash
-    steps:
+    steps: &noga_kroki
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -127,33 +160,58 @@ jobs:
           command -v google-chrome-stable
           dpkg-query -W google-chrome-stable
 
-      # Funkcje i aktualizacja na Windowsie: korzeń na D: (małe pliki zapisuje 3 do 6 razy szybciej niż C:)
+      # Windows na dysku D: (małe pliki zapisuje 3 do 6 razy szybciej niż C:): noga od zera z domyślnym korzeniem w
+      # LOCALAPPDATA, pozostałe z JARVO_ROOT
       - name: Instalacja na dysku D (Windows)
-        if: matrix.korzen != ''
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           KORZEN: ${{ matrix.korzen }}
         run: |
-          New-Item -ItemType Directory -Force D:\t | Out-Null
-          "JARVO_ROOT=$env:KORZEN", "TEMP=D:\t", "TMP=D:\t" | Add-Content $env:GITHUB_ENV
+          $lokalne = "D:" + $env:LOCALAPPDATA.Substring(2)
+          New-Item -ItemType Directory -Force D:\t, $lokalne | Out-Null
+          "TEMP=D:\t", "TMP=D:\t" | Add-Content $env:GITHUB_ENV
+          if ($env:KORZEN) { "JARVO_ROOT=$env:KORZEN" | Add-Content $env:GITHUB_ENV }
+          else { "LOCALAPPDATA=$lokalne" | Add-Content $env:GITHUB_ENV }
 
-      # OpenSSL, który Hermes na Windows ARM64 buduje z vcpkg (6 min): noga od zera buduje go zawsze sama, dwie pozostałe
-      # biorą gotowy; zmiana wersji Hermesa zmienia klucz, a zmianę kompilatora vcpkg rozpoznaje sam
+      # OpenSSL, który Hermes na Windows ARM64 buduje z vcpkg (6 min). Klucz to wersja Hermesa i reszta manifestu: po ich
+      # zmianie każda noga buduje go od zera, a zmianę kompilatora vcpkg rozpoznaje sam
       - name: OpenSSL z vcpkg między przebiegami (Windows ARM64)
-        if: matrix.korzen != '' && matrix.os == 'windows-11-arm'
+        if: matrix.os == 'windows-11-arm'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: C:\vcpkg\installed
           key: vcpkg-arm64-${{ hashFiles('vendor/natywne.yaml') }}
 
-      # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap bierze go z wydania rdzen-<skrót12> tego kodu (na wydanie
-      # czekał plan); moduł w checkoucie potrzebują też skrypty tests/live (import pakietu jarvo)
-      - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
-        timeout-minutes: 5
-        run: python scripts/rdzen.py pobierz --czekaj 120
-
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"
+
+      # --- nogi, które zaczynają od wersji `stabilna`: dokładnie polecenie z README, w czasie gdy powstają programy tego kodu
+      - name: Wersja stabilna przed aktualizacją (Windows, irm | iex)
+        if: matrix.baza != '' && runner.os == 'Windows'
+        shell: powershell
+        timeout-minutes: 60
+        env:
+          BAZA: ${{ matrix.baza }}
+        run: |
+          try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { Write-Verbose "OutputEncoding: $_" }
+          $log = Join-Path $env:RUNNER_TEMP 'natywnie-artefakty\instalacja-0.log'
+          irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:BAZA/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
+
+      - name: Wersja stabilna przed aktualizacją (Linux, curl | bash)
+        if: matrix.baza != '' && runner.os != 'Windows'
+        timeout-minutes: 60
+        env:
+          BAZA: ${{ matrix.baza }}
+          JARVO_NO_AUTOSTART: ${{ matrix.bez_autostartu }}
+        run: |
+          curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$BAZA/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-0.log"
+
+      # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap bierze go z wydania rdzen-<skrót12> tego kodu; moduł w
+      # checkoucie potrzebują też skrypty tests/live (import pakietu jarvo)
+      - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
+        timeout-minutes: 60
+        run: python scripts/rdzen.py pobierz --czekaj 3000
 
       # --- instalacja poleceniem z README (Windows PowerShell 5.1 jak u zwykłego użytkownika; macOS i Linux bash)
       - name: Instalacja (Windows, irm | iex)
@@ -271,9 +329,11 @@ jobs:
 
       # --- aktualizacja na żywo: jarvo update i przycisk w panelu (pomocnik pod nadzorcą)
       - name: Aktualizacja na żywo (jarvo update, przycisk w panelu)
-        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'aktualizacja') }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && (contains(matrix.kroki, 'aktualizacja') || contains(matrix.kroki, 'przycisk')) }}
         timeout-minutes: 80
-        run: python -X utf8 -B tests/live/natywnie_update.py aktualizacja --limit 4500
+        env:
+          BEZ: ${{ matrix.aktualizacja }}
+        run: python -X utf8 -B tests/live/natywnie_update.py aktualizacja --limit 4500 $BEZ
 
       # --- miejsce: przebieg bez sieci
       - name: Przebieg instalacji bez sieci (HTTPS_PROXY na martwy port)
@@ -321,9 +381,23 @@ jobs:
           if-no-files-found: warn
           include-hidden-files: false
 
+  od-zera:
+    name: ${{ matrix.nazwa }}
+    needs: [plan, programy]
+    if: needs.plan.outputs.macierz_zimna != '[]'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macierz_zimna) }}
+    env: *noga_env
+    defaults: *noga_domyslne
+    steps: *noga_kroki
+
   komplet:
     name: Komplet dla ludzi
-    needs: [plan, instalacja]
+    needs: [plan, instalacja, od-zera]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
@@ -340,4 +414,5 @@ jobs:
       - name: Każdy system sprawdzony dla kodu, który go dotyczy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/testy.py komplet "$GITHUB_SHA" --przebieg natywnie --czekaj 13000
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py komplet "$GITHUB_SHA" --przebieg natywnie --systemy "$SYSTEMY" --czekaj 13000

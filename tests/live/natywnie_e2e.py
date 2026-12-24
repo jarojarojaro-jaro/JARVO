@@ -646,6 +646,8 @@ def miejsca(env: dict | None = None) -> list[tuple[str, Path, int, str]]:
              ("gh-cli", lad / "GitHub CLI", 1, "nazwy")]
         odciski = [lad / "uv", lad / "npm-cache", rad / "npm-cache", rad / "npm", lad / "pip", lad / "ms-playwright",
                    lad / "hermes", dom / ".hermes", dom / ".cache", dom / ".npm", rad / "uv", lad / "Programs"]
+        if (profil := dom / "AppData" / "Local") != lad:      # LOCALAPPDATA na innym dysku (CI): śladów szukamy w obu
+            m.append(("localappdata-profil", profil, 1, "nazwy"))
     else:
         dom = Path.home()
         m = [("dom", dom, 1, "nazwy"), ("local", dom / ".local", 3, "nazwy"), ("config", dom / ".config", 2, "nazwy"),
