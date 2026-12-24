@@ -583,15 +583,9 @@ mod linux {
             self.runda += 1;
             if self.reguly != *reguly {
                 // zgłoszona właśnie praca zmienia właściciela procesów, które już działają
-                let zmiana = self.reguly.jednostki != reguly.jednostki
-                    || self.reguly.korzenie != reguly.korzenie
-                    || self.reguly.sesje != reguly.sesje
-                    || self.reguly.zdalne != reguly.zdalne;
                 self.reguly = reguly.clone();
-                if zmiana {
-                    for p in self.procesy.values_mut() {
-                        p.nazwa.clear();
-                    }
+                for p in self.procesy.values_mut() {
+                    p.nazwa.clear();
                 }
             }
             let teraz = Instant::now();
