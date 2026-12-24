@@ -29,8 +29,9 @@ const LUSTRO_REPO: &str = "zrodla/jarvo-repo";
 const TOZSAMOSC: &str = "jarvo";
 const KSIEGA: &str = "bledy";
 const MAX_STRESZCZENIA_HUBA: usize = 1500;
-/// Tyle czekamy, aż brama odda gotowy wybór ze szkicu; ma go w pamięci, więc odpowiada od razu albo wcale.
-const CZAS_BRAMY_S: f64 = 0.3;
+/// Tyle najdłużej czekamy na gotowy wybór ze szkicu. Brama ma go w pamięci i oddaje w kilka ms; zapas jest na chwilę
+/// obciążonego procesora (przy 0,3 s pod obciążeniem przepadało 15 z 40 gotowych wyborów).
+const CZAS_BRAMY_S: f64 = 1.0;
 
 fn blad_sqlite(e: rusqlite::Error) -> Blad {
     Blad::komunikat(Rodzaj::Sqlite, e.to_string())
