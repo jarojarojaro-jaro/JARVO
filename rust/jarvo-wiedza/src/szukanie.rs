@@ -57,6 +57,10 @@ pub const MAX_NOTATEK_ALIASU: usize = 2;
 pub const WAGA_KLUCZY: f64 = 1.0;
 /// Wspólne katalogi widoczne dla każdej marki.
 pub const WSPOLNE_DLA_MAREK: [&str; 3] = ["fleet/", "inspiracje/", "bledy/"];
+/// Od tylu punktów notatka księgi błędów wchodzi do przypomnienia, osobno dla skali hybrydy i samych słów.
+/// Bez progu na świeżej instalacji zajmowała ponad połowę miejsc.
+const PROG_BLEDU_HYBRYDY: f64 = 0.045;
+const PROG_BLEDU_SLOW: f64 = 6.0;
 const MAPA_AGENTA_PREFIKS: &str = "jak działa ";
 const KOLUMNY: &str = "p.sciezka, p.tytul, p.streszczenie, p.typ, p.status, p.folder, p.agent, p.zmieniono";
 
@@ -1231,6 +1235,11 @@ pub fn przypomnienie_z_tematem(
     if ix.silnik != "wektory" {
         ustaw_przypomnienia(ix, q, &mut wyniki)?;
     }
+    let prog_bledu = match ix.silnik.as_str() {
+        "hybryda" => PROG_BLEDU_HYBRYDY,
+        "slowa" => PROG_BLEDU_SLOW,
+        _ => 0.0,
+    };
     let mut out = Vec::new();
     for t in wyniki {
         let typ = t.get("typ").and_then(Value::as_str).unwrap_or("");
@@ -1239,6 +1248,9 @@ pub fn przypomnienie_z_tematem(
             continue;
         }
         if sciezka.starts_with("briefy/") {
+            continue;
+        }
+        if sciezka.starts_with("bledy/") && t.get("wynik").and_then(Value::as_f64).unwrap_or(0.0) < prog_bledu {
             continue;
         }
         if !agent.is_empty() && tozsamosc_obca(&sciezka, agent, &slowa_pytania) {

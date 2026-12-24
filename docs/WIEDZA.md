@@ -268,7 +268,7 @@ ale wszystkie instancje wskazują ten sam skarbiec. Wzorzec kodu: wbudowany loka
 | Hak Hermesa | Co robi `jarvo-wiedza` | Koszt |
 |---|---|---|
 | `system_prompt_block()` | stały blok (raz na sesję, od nowa przy kompresji; agent mówi o sobie „ja”, o właścicielu „JARO”): jak korzystać ze skarbca (`wiedza_szukaj`, `wiedza_czytaj`, `wiedza_zapisz`, `wiedza_orzeczenie`, księga błędów, bez sekretów), potem sekcja **„Właściciel i ja”** z `user/USER.md` (imię właściciela i zakaz przedstawiania się nim, nazwa agenta, czym jest Jarvo; agent bez marki dodatkowo: czym zajmuje się właściciel, jego firmy i marki oraz odesłanie do sekcji „Dane do formularzy i kont”, gdy plik ją ma), potem **obowiązujące orzeczenia**: agenta i `wszyscy` (po 20 ostatnich z każdego pliku), marek (agent bez marki: każdej marki z `orzeczenia/marki/`, po 10; agent marki: tylko swojej), bez uchylonych linii i samych uchyleń, bez „(źródło: …)”, najwyżej 400 znaków na linię; potem indeks Arsenału (`fleet/arsenal.md` „## Zasoby”: jedna linia na zasób „nazwa: co; kiedy”, bez adresów e-mail, cała sekcja ≤ 1 600 znaków, skracana na granicy słowa; pełny wpis `wiedza_czytaj`); na końcu dosłownie ostatni blok `<critical>…</critical>` z `SOUL.md` profilu (najważniejsze zasady na obu krawędziach promptu). Odciski orzeczeń z budowy lądują w `state/wiedza-orzeczenia-promptu.json` (sesja → linie w jej prompcie), bo brama bierze prompt sesji z bazy | ~2 900 tokenów u Jarva (20.11), raz na sesję |
-| `prefetch(query)` / `queue_prefetch` | przed turą: wyszukiwanie w FTS5 po tym, czego tura naprawdę dotyczy: wiadomość użytkownika; u pracownika kanbana (prompt to dosłownie `work kanban task <id>`, id też w `HERMES_KANBAN_TASK`) tytuł i treść karty z bazy kanbana (`HERMES_KANBAN_DB` albo `<dane>/kanban.db`, tylko odczyt; brak karty = bez notatek); w rutynie (cron) sam prompt zadania bez regułki harmonogramu Hermesa, notatnika, bloków danych i `## Run Context`. Długie zapytanie zostawia 12 słów najrzadszych w skarbcu (§7). Zwraca ≤ 5 notatek jako `ścieżka (data): streszczenie` i do 5 dalszych samą ścieżką z datą; data to najnowszy dzień z pola `zrodlo` notatki, a bez niego `utworzono` (nie `zmieniono`), z zasadą, że przy sprzeczności obowiązuje nowsza (tytuł tylko, gdy różni się od ścieżki; bez hubów folderów, bez Arsenału i bez hubów agentów `agenci/*/_hub-*`, chyba że pytanie nazywa agenta), całe linie do 1 500 znaków. Orzeczeń tu nie ma (stoją w prompcie), poza dopisanymi albo uchylonymi po budowie promptu tej sesji („## Nowe orzeczenia”); sesja bez zapisanych odcisków (sprzed 20.11) dostaje wszystkie jak dawniej. Do 20.11 orzeczenia szły tu co turę: 25 linii, ok. 7 000 znaków na każdą wiadomość, a Hermes zostawia przypomnienie w historii rozmowy. Każde przypomnienie zapisuje jedną linią w `state/wiedza-przypomnienia.jsonl` (agent, sesja, pytanie, `szukano` i `zrodlo_zapytania`: `wiadomosc`, `kanban`, `kanban-brak`, `cron`, notatki, liczba orzeczeń, `ms` budowy), do wglądu w zakładce Wiedza → Dziennik → „Co dostali agenci” | ≤ ~400 tokenów, w tle (Hermes woła `queue_prefetch` po turze, `prefetch` konsumuje cache) |
+| `prefetch(query)` / `queue_prefetch` | przed turą: wyszukiwanie w FTS5 po tym, czego tura naprawdę dotyczy: wiadomość użytkownika; u pracownika kanbana (prompt to dosłownie `work kanban task <id>`, id też w `HERMES_KANBAN_TASK`) tytuł i treść karty z bazy kanbana (`HERMES_KANBAN_DB` albo `<dane>/kanban.db`, tylko odczyt; brak karty = bez notatek); w rutynie (cron) sam prompt zadania bez regułki harmonogramu Hermesa, notatnika, bloków danych i `## Run Context`. Długie zapytanie zostawia 12 słów najrzadszych w skarbcu (§7). Zwraca ≤ 5 notatek jako `ścieżka (data): streszczenie`, a pod nimi zdania z treści, które pasują do pytania (§7), i do 5 dalszych samą ścieżką z datą; data to najnowszy dzień z pola `zrodlo` notatki, a bez niego `utworzono` (nie `zmieniono`), z zasadą, że przy sprzeczności obowiązuje nowsza (tytuł tylko, gdy różni się od ścieżki; bez hubów folderów, bez Arsenału i bez hubów agentów `agenci/*/_hub-*`, chyba że pytanie nazywa agenta), całe linie do 1 500 znaków. Orzeczeń tu nie ma (stoją w prompcie), poza dopisanymi albo uchylonymi po budowie promptu tej sesji („## Nowe orzeczenia”); sesja bez zapisanych odcisków (sprzed 20.11) dostaje wszystkie jak dawniej. Do 20.11 orzeczenia szły tu co turę: 25 linii, ok. 7 000 znaków na każdą wiadomość, a Hermes zostawia przypomnienie w historii rozmowy. Każde przypomnienie zapisuje jedną linią w `state/wiedza-przypomnienia.jsonl` (agent, sesja, pytanie, `szukano` i `zrodlo_zapytania`: `wiadomosc`, `kanban`, `kanban-brak`, `cron`, notatki, liczba orzeczeń, `ms` budowy), do wglądu w zakładce Wiedza → Dziennik → „Co dostali agenci” | ≤ ~400 tokenów, w tle (Hermes woła `queue_prefetch` po turze, `prefetch` konsumuje cache) |
 | `get_tool_schemas()` / `handle_tool_call()` | 4 narzędzia: `wiedza_szukaj(zapytanie, folder?, agent?, limit)`, `wiedza_czytaj(sciezka)` (cała notatka, pay-per-read), `wiedza_zapisz(typ, tytul, tresc, zrodlo, linki?)` (szkic do `skrzynka/`), `wiedza_orzeczenie(kogo, tresc)` (linia w `orzeczenia/`, tylko po słowach użytkownika) | ~250 tokenów schematów; wywołania na żądanie |
 | `on_session_end(messages)` | wyciąg z sesji głównym modelem (zadanie pomocnicze `auxiliary.jarvo_wiedza`, model poziomu `frontier`, jak Jarvo), gdy sesja ma kontekst `primary` i nowe wiadomości właściciela albo operatora warte wyciągu (komunikaty programów się nie liczą): ≥ 2 albo jedna od 300 znaków (jedno krótkie pytanie nie kosztuje wywołania): zasady właściciela z cytatem, decyzje, fakty, stan na koniec, pytania otwarte, pliki → `zrodla/rozmowy/<data>-<agent>-s<skrót sesji>-t<pierwsza tura>-<tytuł>.md` (surowy wyciąg) + szkic w `skrzynka/`; to samo po 10 min ciszy w sesji (wątek wtyczki, sprawdza co minutę), zawsze tylko dla tur jeszcze niewyciągniętych | 1 wywołanie głównego modelu na sesję, w długiej na każdą część zapisu do 24 000 znaków |
 | `on_pre_compress(messages)` | to samo dla części rozmowy, która zaraz zniknie w kompresji: nic nie ginie między „turą 40” a streszczeniem | 1 wywołanie głównego modelu na kompresję, na każdą część zapisu do 24 000 znaków |
@@ -293,7 +293,7 @@ rutyn i testów (te same funkcje z linii poleceń, 0 tokenów).
 (model `fast`) z poleceniem „przeczytaj notatki z `podmioty/` i `projekty/` o X, oddaj jeden akapit z linkami”; do drogiego
 kontekstu Jarva wraca akapit, nie biblioteka. To samo robi Sherlock przed nowym researchem: najpierw skarbiec, potem sieć.
 
-Budżet kontekstu na turę: blok stały (~120) + przypomnienia (notatki ≤ ~550, orzeczenia ~1 000–1 500) + schematy (~250) ≈ **≤ 2 500 tokenów**, porównywalnie
+Budżet kontekstu na turę: blok stały (~120) + przypomnienia (notatki ≤ ~1 000, orzeczenia ~1 000–1 500) + schematy (~250) ≈ **≤ 3 000 tokenów**, porównywalnie
 z jednym średnim skillem. Dla porównania MEMORY.md+USER.md to dziś do ~1400 tokenów.
 
 ### 4a. Agenci biznesowi (zakres marki)
@@ -644,6 +644,12 @@ wskazującym („to”, „tam”, „ten”, „dalej”) szuka dwa razy: sama 
 z ostatnich 12 godzin (`jarvo/rozmowy.py`, tylko odczyt `state/rozmowy.db`), a listy łączą się po miejscach. Samo „dzięki”,
 „ok”, „tak” albo „super” szukania nie uruchamia.
 
+**Zdania pasujące do pytania** (`rust/jarvo-wiedza/src/zdanie.rs`). Streszczenie mówi, o czym jest notatka, a odpowiedź stoi zwykle
+niżej. Pierwsza notatka przypomnienia pokazuje do 4 takich zdań, druga do 2, dalsze po jednym, z nazwą sekcji. Liczą się słowa
+pytania (rzadkie w notatce ważą więcej), przy równych wygrywa rozstrzygnięcie („zasada”, „decyzja”, „ustalono”) i miejsce bliżej
+początku. Zdania widocznego w streszczeniu ani linii „Wcześniej: …” (wersja zastąpiona przez kompilację) nie ma. Bez modelu
+i bez wektorów. Pierwsza notatka bez trafionego zdania pokazuje swój początek, pozostałe samo streszczenie.
+
 **Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
 powstaje, zanim naciśnie „Wyślij”:
 1. Kompozytor pokazuje szkic od trzech znaczących słów, po 0,4 s przerwy albo od razu, gdy słów wyraźnie przybyło. Kolejny
@@ -651,8 +657,8 @@ powstaje, zanim naciśnie „Wyślij”:
    (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator, Kernel i inne sesje omp, zwykła rozmowa, komendy,
    wiadomość do kilku agentów i tekst ponad 4000 znaków.
 2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem pyta
-   szybki model dostawcy podagentów, które z 30 notatek wybrać; model widzi też do trzech poprzednich wiadomości właściciela.
-   Limit 8 s, bez myślenia. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
+   szybki model dostawcy podagentów, które z 30 notatek wybrać; model widzi też do trzech poprzednich wiadomości właściciela
+   i po jednym pasującym zdaniu z każdej notatki. Limit 8 s, bez myślenia. Po błędzie dostawcy nikt go nie zastępuje: szkic przepada. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
    komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
 3. Tura bierze gotowy wybór tylko wtedy, gdy jest aktualny (`rust/jarvo-wiedza/src/szkic.rs`): każde słowo szkicu jest
    w wiadomości (z tolerancją na literówkę i niedopisaną końcówkę), a szkic ma co najmniej połowę jej słów. Podmienione słowo
@@ -713,7 +719,8 @@ Ranking uczony na 17 cechach (z wektorami obu modeli) daje w walidacji krzyżowe
 skarbcu (909 notatek, 56 pytań z trzech zestawów właściciela) wektory trafiały 34, hybryda z rdzeniami słów 38; zapytanie
 FTS5 bierze słowo od 5 liter bez 3 ostatnich (co najmniej 4), więc słowa trafiają w polskiej odmianie, a na zestawie
 syntetycznym hybryda ma 32/33 (MRR 0,82), wektory 31/33, słowa 28/33. Stare poranne briefy (`briefy/`) nie wchodzą do
-przypomnień przed turą (zostają w `wiedza_szukaj`).
+przypomnień przed turą (zostają w `wiedza_szukaj`). Notatka księgi
+błędów (`bledy/`) wchodzi do przypomnienia tylko przy mocnym trafieniu (próg wyniku osobny dla hybrydy i samych słów).
 VPS (obraz Dockera) nie ma jeszcze usługi: tam przypomnienia idą słowami. `jarvo doctor` pokazuje model, usługę
 i liczbę wektorów. `qmd` odpada (3 modele GGUF ~2 GB), zewnętrzni dostawcy z chmurą odpadają (dane wychodzą z komputera).
 

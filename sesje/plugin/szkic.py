@@ -36,8 +36,20 @@ def _trasa():
 
 
 async def _zapytaj(trasa, pytanie):
-    from agent.auxiliary_client import async_call_llm
-    odp = await async_call_llm(messages=[{"role": "user", "content": pytanie}], max_tokens=60, timeout=CZAS_WYBORU_S, **trasa)
+    """Pytanie wprost do dostawcy podagentów. `async_call_llm` po błędzie podstawia po cichu główny model agenta, a szkic
+    niewysłanej wiadomości ma wtedy po prostu przepaść."""
+    from agent.auxiliary_client import _build_call_kwargs, _get_cached_client, _validate_llm_response
+    dostawca = trasa["provider"]
+    klient, model = _get_cached_client(dostawca, trasa["model"], async_mode=True)
+    if klient is None:
+        raise RuntimeError("dostawca podagentów niedostępny")
+    adres = str(getattr(klient, "base_url", "") or "")
+    zapytanie = _build_call_kwargs(dostawca, model, [{"role": "user", "content": pytanie}], max_tokens=60,
+                                   timeout=CZAS_WYBORU_S, base_url=adres, extra_body=trasa.get("extra_body"),
+                                   reasoning_config=trasa.get("reasoning_config"))
+    async with asyncio.timeout(CZAS_WYBORU_S):
+        odp = await klient.chat.completions.create(**zapytanie)
+    odp = await asyncio.to_thread(_validate_llm_response, odp, provider=dostawca, base_url=adres, client=klient)
     numery = (odp.choices[0].message.content or "").strip()
     if not _NUMERY.fullmatch(numery):
         raise ValueError("odpowiedź bez numerów")
