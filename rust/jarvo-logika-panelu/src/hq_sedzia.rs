@@ -16,15 +16,16 @@ Dla każdego pytania wybierz jeden werdykt:
 - agent: agent może to zrobić sam i żadna zasada nie każe pytać. Start albo koniec całego biznesu to nie jest praca agenta. Zapis, rejestracja, darmowa oferta, formularz, sesja w przeglądarce, budowa zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, zmiana instrukcji agentów, wysłanie gotowej aplikacji, granie w konkursie, wybór drogi. W „z” podaj zasadę Z, z której to wynika.
 - rozstrzygniete: właściciel już zdecydował, odpuścił albo to już zrobione. Machnął ręką („jebać to”, „narazie odpuszczamy”) to też decyzja. W „z” podaj J, Z, T albo W, które to mówi, nowsze niż pytanie.
 - nieaktualne: termin minął albo nowszy wpis mówi co innego. W „z” podaj W.
-- bez_pokrycia: wpisy tego nie mówią albo sobie przeczą.
+- bez_pokrycia: wpisy z tej karty tego nie mówią albo sobie przeczą.
 
 Dla każdej karty:
+- tytul: false, gdy mówi co innego niż wpisy, na przykład myli nagrodę z ceną. Inaczej true.
 - zdania: numery zdań, które wpisy potwierdzają co do słowa (fakt, kwota, nazwa, termin, także „nie ma”). Zdania, których nie potwierdzają, pomiń. Pomiń też zdanie, które mówi tylko o pytaniu z werdyktem innym niż „jego”.
-- zostaje: false, gdy cała karta jest nieprawdziwa, nieaktualna albo rozstrzygnięta, albo gdy nic z niej dla niego nie wynika: ani ruch, ani pieniądze, ani wynik do obejrzenia, ani awaria czegoś, z czego korzysta. W „z” podaj dowód, a w „powod” jedno zdanie.
+- zostaje: false, gdy cała karta jest nieprawdziwa, nieaktualna albo rozstrzygnięta, albo gdy nic z niej dla niego nie wynika: ani ruch, ani pieniądze, ani wynik do obejrzenia, ani awaria czegoś, z czego korzysta. Awarię odwołuje nowszy wpis, w którym to samo działa, choćby częściowo. W „z” podaj dowód, a w „powod” jedno zdanie.
 Karty z dopiskiem PRZYPOMNIENIE właściciel zamówił sam: zostają, jeśli zdania są prawdziwe.
 
 Odpowiadasz samym JSON-em, po jednym wpisie na każdą kartę:
-{"karty":[{"k":"K1","zostaje":true,"powod":"","z":[],"zdania":[1,2],"pytania":[{"p":"P1","werdykt":"jego","z":[]}]}]}"#;
+{"karty":[{"k":"K1","zostaje":true,"powod":"","z":[],"tytul":true,"zdania":[1,2],"pytania":[{"p":"P1","werdykt":"jego","z":[]}]}]}"#;
 
 /// Karta do sprawdzenia.
 #[derive(Debug)]
@@ -131,6 +132,13 @@ pub fn zastosuj(odpowiedz: &str, karty: &[DoOceny<'_>], wpisy: &[Wpis], dopiski:
                     }
                     ok
                 });
+            }
+            if v.get("tytul").and_then(Value::as_bool) == Some(false) {
+                o.powody.push(format!("tytuł bez pokrycia: {}", k.tytul.pl));
+                if let Some(t) = k.zdania.first().map(|z| z.t.clone()).or_else(|| k.pytania.first().map(|p| p.t.clone())) {
+                    k.tytul = t;
+                    k.zdania.drain(..k.zdania.len().min(1));
+                }
             }
             let mut nr = 0;
             let profil = k.profil.clone();

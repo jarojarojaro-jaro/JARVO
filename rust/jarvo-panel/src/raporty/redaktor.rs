@@ -50,7 +50,7 @@ pub(super) struct Wejscie {
     dopiski: Vec<Dopisek>,
     wyciszone: Vec<String>,
     tlo: Tlo,
-    /// Najnowsze wpisy źródłowe otwartych spraw: sędzia sprawdza stare karty razem z nowymi.
+    /// Wpisy, z których pochodzą zdania i pytania otwartych spraw: sędzia sprawdza stare karty razem z nowymi.
     dawne: Vec<Wpis>,
 }
 
@@ -180,6 +180,12 @@ fn osadz(
         .filter(|s| !zamkniete.contains(&s.id) && !nowe.iter().any(|(id, _)| *id == Some(s.id)))
         .filter_map(|s| Some((s.id, red::aktualna(&s.karta, teraz)?)))
         .collect();
+    // zadanie, które po awarii oddało normalny raport, działa: bez pytania modelu
+    let (minely, stare): (Vec<_>, Vec<_>) = stare.into_iter().partition(|(_, k)| {
+        let zrodla: Vec<&Wpis> = w.dawne.iter().filter(|x| k.zrodla.contains(&x.id)).collect();
+        red::awaria_minela(k, &zrodla, &w.wpisy)
+    });
+    wynik.zamkniete.extend(minely.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
     let mut nowe: Vec<(Option<i64>, Karta)> = nowe
         .into_iter()
         .filter_map(|(id, k)| {
@@ -479,7 +485,11 @@ impl Archiwum {
             let mut widziane = std::collections::HashSet::new();
             otwarte
                 .iter()
-                .flat_map(|s| s.karta.zrodla.iter().rev().take(2))
+                .flat_map(|s| {
+                    let zdania = s.karta.zdania.iter().map(|z| &z.z);
+                    let pytania = s.karta.pytania.iter().filter(|p| p.odp.is_none()).map(|p| &p.z);
+                    zdania.chain(pytania).flat_map(|z| z.iter().rev().take(2))
+                })
                 .filter(|id| widziane.insert(id.as_str()) && !wpisy.iter().any(|w| w.id == **id))
                 .filter_map(|id| {
                     tx.query_row("SELECT profil, nazwa, ts, jednorazowa FROM raporty WHERE id = ?", [id], |r| {
@@ -656,7 +666,14 @@ impl Archiwum {
         let mut poprawione = Vec::new();
         if blad.is_none() {
             match osadz(&w, &mut wynik, teraz, pytaj) {
-                Ok(p) => poprawione = p,
+                Ok(p) => {
+                    poprawione = p;
+                    let pytane: Vec<(String, String)> = pytania_agentow(&w.wpisy)
+                        .into_iter()
+                        .filter_map(|(n, t)| Some((w.wpisy.get(n.checked_sub(1)?)?.id.clone(), t)))
+                        .collect();
+                    wynik.zlecenia.retain(|z| red::zlecenie_dozwolone(z, &pytane));
+                }
                 Err(e) if ostatnia_proba => blad = Some(e),
                 Err(e) => return Ok(Some(e)),
             }
@@ -689,8 +706,10 @@ impl Archiwum {
             }
             // numer pytania to jego miejsce w zapisanej karcie, więc widok ukrywa tylko zdania po terminie
             let mut karta = s.karta.clone();
-            if s.stan == Stan::Otwarta {
-                karta.zdania.retain(|z| !red::po_terminie(&z.t.pl, teraz));
+            if s.stan == Stan::Otwarta
+                && let Some(a) = red::aktualna(&karta, teraz)
+            {
+                (karta.tytul, karta.zdania) = (a.tytul, a.zdania);
             }
             let mut v = serde_json::to_value(&karta).map_err(|e| BladArchiwum::Inne(e.to_string()))?;
             if red::miejsce(s, teraz) == Miejsce::WToku {
@@ -1515,7 +1534,7 @@ mod testy {
         let a = Archiwum::z_parametrami(p.kat.path().to_path_buf(), jarvo.join("state/raporty.db"), str::to_owned, || TERAZ);
         let p = Proba { a, ..p };
         for (id, ts) in [("w1", TERAZ - 60.0), ("w2", TERAZ - 50.0)] {
-            p.wpis(id, ts, &format!("Sarvam ma otwartą rejestrację ({id}), zapisać nas?"), true);
+            p.wpis(id, ts, &format!("Sarvam ma otwartą rejestrację ({id}).\n\nDo decyzji:\n1. Zapisać nas na Sarvam?"), true);
         }
         let odp = r#"{"karty":[],"zlecenia":[{"pytanie":"Czy zapisać nas na Sarvam?","z":["W1"],"zasada":"Z1"},{"pytanie":"Czy zapisać nas na Sarvam teraz?","z":["W2"],"zasada":"Z1"}]}"#;
         p.a.redaguj(TERAZ, false, &mut model(odp.to_owned())).unwrap();

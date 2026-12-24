@@ -35,7 +35,7 @@ const DZIEN_S: f64 = 86400.0;
 /// Wynik i wiadomość schodzą z wierzchu po tym czasie, awaria bez nowego wpisu później, decyzja bez odpowiedzi
 /// przechodzi do „Czeka od dawna”.
 const WYNIK_ZYJE_S: f64 = 1.5 * DZIEN_S;
-const AWARIA_ZYJE_S: f64 = 3.0 * DZIEN_S;
+const AWARIA_ZYJE_S: f64 = 1.5 * DZIEN_S;
 /// Praca po jego odpowiedzi stoi na liście do obejrzenia wyniku, najwyżej tyle.
 const PRACA_ZYJE_S: f64 = 2.0 * DZIEN_S;
 const DECYZJA_NA_WIERZCHU_S: f64 = 4.0 * DZIEN_S;
@@ -44,15 +44,15 @@ pub const SYSTEM: &str = r#"Układasz sekcję „Aktualizacje” dla właścicie
 
 CO WCHODZI NA LISTĘ
 - gotowe: dobra wiadomość. Zarobione albo otrzymane pieniądze, wygrana, dobra odpowiedź, na którą czekał, skończony wynik do obejrzenia, duża skończona praca. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
-- decyzja: tylko to, czego nie może zrobić nikt poza nim. „powod” to jedno z: platnosc (zapłata, wpłata, portfel z pieniędzmi), zakup, gust (wygląd, styl, wybór tego, co mu się podoba), cel (start albo koniec całego biznesu, zmiana priorytetów firmy), nieodwracalne (kasowanie, umowa, urzędowe pismo w jego imieniu, publikacja na jego stronie), dane (fakty o nim, których nie ma w notatkach), reka (fizyczny ruch: podłączenie telefonu do ładowarki, jego dokument tożsamości, test, że nie jest się robotem, którego agent nie przeszedł, kod, który przyszedł na jego prywatny numer). Kliknięcie na telefonie agentów i mail w skrzynce agentów to praca agenta.
+- decyzja: tylko to, czego nie może zrobić nikt poza nim. „powod” to jedno z: platnosc (zapłata, wpłata, portfel z pieniędzmi), zakup, gust (wygląd, styl, wybór tego, co mu się podoba), cel (start albo koniec całego biznesu, zmiana priorytetów firmy), nieodwracalne (kasowanie, umowa, rejestracja firmy, urzędowe pismo w jego imieniu, publikacja na jego stronie), dane (fakty o nim, których nie ma w notatkach), reka (fizyczny ruch: podłączenie telefonu do ładowarki, jego dokument tożsamości, test, że nie jest się robotem, którego agent nie przeszedł, kod, który przyszedł na jego prywatny numer). Kliknięcie na telefonie agentów i mail w skrzynce agentów to praca agenta.
 - zepsute: coś, z czego korzysta, nie działa, a wpis nie mówi, że już naprawione. Zadanie, które nic nie zrobiło, bo zabrakło mu telefonu, narzędzi albo danych, jest zepsute już za pierwszym razem.
-- wiedz: fakt, który zmienia jego plany, pieniądze albo prawa.
+- wiedz: tylko jego pieniądze (wpłynęły, zniknęły, zostaną pobrane) albo prawo i kara, które go dotyczą. Nic innego, także żadne „przydatne” wiadomości z pracy agentów.
 
 CO ROBI AGENT SAM
-Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach, zasadach i umiejętnościach agentów, wysłanie gotowej aplikacji albo maila w ramach swojej pracy, granie w konkursie. O to właściciela nie pytasz. Gdy agent pyta o coś takiego, wpisz to w „zlecenia” pełnym zdaniem, z nazwą rzeczy, i z numerem zasady Z, z której to wynika. Zlecenia nie mają karty.
+Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach, zasadach i umiejętnościach agentów, wysłanie gotowej aplikacji albo maila w ramach swojej pracy, granie w konkursie. O to właściciela nie pytasz. Gdy agent w swoim wpisie pyta właściciela o coś takiego, wpisz to jego pytanie w „zlecenia” pełnym zdaniem, z nazwą rzeczy, i z numerem zasady Z, z której to wynika. Zlecenia nie mają karty. Sam poleceń nie wymyślasz i zasad nie przepisujesz: bez pytania agenta nie ma zlecenia.
 
 CO POMIJASZ
-Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), odmowy z pojedynczych firm, przegapione konkursy, szczegóły techniczne i sprawy, których termin już minął. Pomijasz też wszystko, co rozstrzygnął w J albo Z i co w T jest już zrobione. Zwykle z jednego dnia zostaje od zera do czterech kart. Pusta lista to dobra odpowiedź.
+Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), odmowy z pojedynczych firm i wysłane pojedyncze aplikacje, przegapione konkursy, szczegóły techniczne i sprawy, których termin już minął. Pomijasz też wszystko, co rozstrzygnął w J albo Z i co w T jest już zrobione. Zwykle z jednego dnia zostaje od zera do czterech kart. Pusta lista to dobra odpowiedź.
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
@@ -77,7 +77,7 @@ JAK PISZESZ
 - Gdy wpisy sobie przeczą, liczy się nowszy. Gdy nie wiesz, który ma rację, nie pisz tego.
 - Liczby, kwoty, daty i nazwy przepisuj dokładnie. Niczego nie licz i nie podawaj, od ilu dni coś trwa. Karta może stać kilka dni, więc zamiast „dziś”, „jutro” i „wczoraj” podaj datę („24 grudnia”) albo nic.
 - link: jeden pełny adres (https://…) albo pełna ścieżka pliku (/…), przepisane znak w znak ze źródła karty, gdy jest co otworzyć. Inaczej null.
-- termin pytania: „RRRR-MM-DD GG:MM” albo „RRRR-MM-DD”, gdy źródło podaje, do kiedy odpowiedź ma sens. Inaczej null. Terminu nie powtarzaj w treści.
+- termin pytania: „RRRR-MM-DD GG:MM”, a gdy źródło nie podaje godziny, „RRRR-MM-DD”, gdy źródło podaje, do kiedy odpowiedź ma sens. Inaczej null. Terminu nie powtarzaj w treści.
 
 Zanim oddasz, przeczytaj swoje teksty jak ktoś, kto widzi je pierwszy raz, i przy każdym pytaniu sprawdź: czy naprawdę nikt poza nim nie może tego zrobić?
 
@@ -302,9 +302,13 @@ static BEZ_PYTANIA: LazyLock<Regex> =
 /// Czynność, którą wykonuje agent („Czy zbudować…”, „Czy mam wysłać…”, „Czy budujemy…”), a nie właściciel („Czy podłączysz…”).
 static PRACA_AGENTA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)^czy (?:mam |mamy |hacker ma |dać |od razu )?(?:zapisa\w*|zarejestrowa\w*|zbudowa\w*|budujemy|zgłosi\w*|zgłaszamy|wysła\w*|wysyłamy|opublikowa\w*|publikowa\w*|publikujemy|klikną\w*|założy[ćc]|wypełni[ćc]|dokończy\w*|szukać|gramy|wracamy|robimy|strzel\w*|startujemy|uruchomi\w*|odda[ćc]|zostawi\w*|zostawiamy|wchodzimy|zleci[ćc]|przydzieli[ćc]|zrobi[ćc]|hackerowi\w*)\b",
+        r"(?i)^czy (?:mam |mamy |\w+ (?:i \w+ )?maj?ą? |dać |od razu |o \d+:\d+ |zacząć )*(?:zapisa\w*|zarejestrowa\w*|(?:z)?budowa\w*|budujemy|zgłosi\w*|zgłaszamy|wysła[ćc]\w*|wysyła\w*|opublikowa\w*|publikowa\w*|publikujemy|klikną\w*|wypełni[ćc]|dokończy\w*|szuka[ćc]|gra[ćc]|gramy|wracamy|robimy|strzel\w*|startujemy|uruchomi\w*|odda[ćc]|zostawi\w*|zostawiamy|wchodzimy|zleci[ćc]|przydzieli[ćc]|zrobi[ćc]|rzuci[ćc]|przejść|użyć|sprawdzi[ćc]|(?:na)?pisa[ćc] (?:komentarz|wiadomoś|mail)\w*|hackerowi\w*)\b",
     )
     .expect("stały wzorzec")
+});
+/// Start albo koniec biznesu i priorytety: jedyne „cele”, które rozstrzyga właściciel.
+static O_BIZNESIE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)rusz(?:y|a)|start|biznes|firm|priorytet|zamkną|zamyka|wstrzyma|odpuści|odpuszcz|pierwsz").expect("stały wzorzec")
 });
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
@@ -320,8 +324,18 @@ static O_INSTRUKCJACH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)")
         .expect("stały wzorzec")
 });
+static TOZSAMOSC: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz").expect("stały wzorzec"));
+static NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|/home/|~/").expect("stały wzorzec")
+});
+/// Jego pieniądze i prawo: tylko takie „warto wiedzieć” wchodzi na listę.
+static O_PIENIADZACH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)wpłyn|wpłat|przyszł|pobra|obciąż|zapłac|zwró|zwrot|saldo|kredyt|mandat|\bkar[aęy]\b|podat|faktur|umow|pozew|sąd")
+        .expect("stały wzorzec")
+});
 static NIEODWRACALNE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:skasowa|usun|umow|podpis|urzęd|rzeczni|sąd|wniosek|wniosk|pism|zamkn)\w*|\w\.(?:com|pl|app|dev|ai)\b")
+    Regex::new(r"(?i)\b(?:skasowa|usun|umow|podpis|urzęd|rzeczni|sąd|wniosek|wniosk|pism|zamkn|ceidg|działalnoś|regon)\w*|\w\.(?:com|pl|app|dev|ai)\b")
         .expect("stały wzorzec")
 });
 /// Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
@@ -551,6 +565,19 @@ pub fn pasujace_zadania(zadania: Vec<String>, wpisy: &[Wpis], sprawy: &[Sprawa])
     wybrane
 }
 
+/// Zlecenie wychodzi tylko wtedy, gdy agent naprawdę o to zapytał we wpisie, a rzecz nie wymaga właściciela: jego
+/// tożsamości, firmy, pisma ani publikacji na jego stronie.
+pub fn zlecenie_dozwolone(z: &Zlecenie, pytane: &[(String, String)]) -> bool {
+    let slowa = znaczace(&z.pytanie);
+    !NIEODWRACALNE.is_match(&z.pytanie)
+        && !PIENIADZE.is_match(&z.pytanie)
+        && !TOZSAMOSC.is_match(&z.pytanie)
+        && !slowa.is_empty()
+        && pytane.iter().any(|(wpis, t)| {
+            z.zrodla.contains(wpis) && slowa.intersection(&znaczace(t)).count() as f64 >= POKRYTE * slowa.len() as f64
+        })
+}
+
 /// Czy agent dostał już takie polecenie.
 pub fn juz_zlecone(pytanie: &str, wczesniejsze: &[String]) -> bool {
     let slowa = rdzenie(pytanie);
@@ -573,7 +600,9 @@ pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
         "platnosc" | "zakup" | "gust" => true,
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
-        "cel" => !PRACA_AGENTA.is_match(pytanie) && !O_INSTRUKCJACH.is_match(pytanie),
+        "cel" => {
+            O_BIZNESIE.is_match(pytanie) && !PRACA_AGENTA.is_match(pytanie) && !O_INSTRUKCJACH.is_match(pytanie)
+        }
         "nieodwracalne" => !O_INSTRUKCJACH.is_match(pytanie) && NIEODWRACALNE.is_match(pytanie),
         _ => false,
     }
@@ -858,7 +887,8 @@ struct Sprawdzanie<'a> {
 }
 
 impl Sprawdzanie<'_> {
-    /// Identyfikatory wpisów z numerów „W1”; numer sprawy („S3”) oznacza jej wcześniejsze źródła.
+    /// Identyfikatory wpisów z numerów „W1”. Numer sprawy („S3”) oznacza źródła jej podobnego zdania albo pytania,
+    /// a gdy takiego nie ma, wszystkie: sędzia ma dostać wpis, w którym to stoi, a nie całą historię sprawy.
     fn zrodla(&self, v: &Value) -> Vec<String> {
         let mut out = Vec::new();
         for z in lista(v, "z") {
@@ -866,7 +896,13 @@ impl Sprawdzanie<'_> {
                 && z.as_str().is_some_and(|z| z.trim().starts_with('S'))
                 && numer(z, 'S') == usize::try_from(s.id).ok()
             {
-                out.extend(s.karta.zrodla.iter().cloned());
+                let slowa = rdzenie(pole(v, "pl"));
+                let stare = s.karta.zdania.iter().map(|z| (&z.t, &z.z)).chain(s.karta.pytania.iter().map(|p| (&p.t, &p.z)));
+                let podobne = stare
+                    .map(|(t, z)| (podobienstwo(&slowa, &rdzenie(&t.pl)), z))
+                    .filter(|(p, _)| *p >= TA_SAMA_SPRAWA)
+                    .max_by(|a, b| a.0.total_cmp(&b.0));
+                out.extend(podobne.map_or(&s.karta.zrodla, |(_, z)| z).iter().cloned());
             } else if let Some(w) = numer(z, 'W').and_then(|n| self.wpisy.get(n.checked_sub(1)?)) {
                 out.push(w.id.clone());
             }
@@ -896,6 +932,8 @@ impl Sprawdzanie<'_> {
         let podstawa = self.podstawa(zrodla);
         let powod = if zrodla.is_empty() {
             Some("bez źródła".to_owned())
+        } else if NAZWA_PLIKU.is_match(&t.pl) {
+            Some("nazwa pliku".to_owned())
         } else if t.pl.chars().count() > maks {
             Some("za długie".to_owned())
         } else if let Some(l) = podstawa.obca_liczba(&t.pl).or_else(|| podstawa.obca_liczba(&t.en)) {
@@ -1062,6 +1100,13 @@ pub fn przyjmij(
             None if karta.zdania.is_empty() => karta.pytania[0].t.clone(),
             None => karta.zdania.remove(0).t,
         };
+        let zamowiona = zrodla.iter().any(|z| wpisy.iter().any(|w| w.id == *z && w.przypomnienie));
+        if rodzaj == "wiedz" && !zamowiona && !O_PIENIADZACH.is_match(&tekst_karty(&karta)) {
+            wynik.odrzucone.append(&mut sp.odrzucone);
+            wynik.odrzucone.push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
+            continue;
+        }
+        doprecyzuj_terminy(&mut karta, teraz);
         let podstawa = sp.podstawa(&zrodla);
         karta.link = Some(pole(v, "link"))
             .filter(|l| l.starts_with("https://") || l.starts_with("http://") || Path::new(l).is_absolute())
@@ -1144,34 +1189,64 @@ pub fn przyjmij(
     Ok(wynik)
 }
 
+/// Chwile zapisane słownie w tekście („24 grudnia 16:59”); druga wartość: czy była godzina.
+fn chwile(tekst: &str, teraz: f64) -> Vec<(f64, bool)> {
+    let rok = lokalnie(teraz).year();
+    DATA_SLOWNIE
+        .captures_iter(tekst)
+        .filter_map(|c| {
+            let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
+            let d = NaiveDate::from_ymd_opt(rok, miesiac, c[1].parse().ok()?)?;
+            let godzina = GODZINA_PO_DACIE
+                .captures(&tekst[c.get(0)?.end()..])
+                .and_then(|g| d.and_hms_opt(g[1].parse().ok()?, g[2].parse().ok()?, 0));
+            let t = Local.from_local_datetime(&godzina.or_else(|| d.and_hms_opt(23, 59, 0))?).earliest()?;
+            Some((t.timestamp() as f64, godzina.is_some()))
+        })
+        .collect()
+}
+
+/// Pytanie z terminem bez godziny bierze ją ze zdania karty o tym samym dniu: „do 14 grudnia 08:59” to nie cały dzień.
+fn doprecyzuj_terminy(k: &mut Karta, teraz: f64) {
+    let dokladne: Vec<f64> = k
+        .zdania
+        .iter()
+        .flat_map(|z| chwile(&z.t.pl, teraz))
+        .filter_map(|(t, z_godzina)| z_godzina.then_some(t))
+        .collect();
+    for p in &mut k.pytania {
+        if let Some(t) = p.termin
+            && let Some(d) = dokladne.iter().find(|d| (0.0..DZIEN_S).contains(&(t - **d)) && lokalnie(t).day() == lokalnie(**d).day())
+        {
+            p.termin = Some(*d);
+        }
+    }
+}
+
 /// Termin zapisany w zdaniu („do 24 grudnia 16:59”) już minął: zdanie znika z karty samo, bez czekania na redaktora.
 /// Data bez godziny liczy się do końca dnia, a data zdarzenia („wpłynęło 22 grudnia”) terminem nie jest.
 pub fn po_terminie(tekst: &str, teraz: f64) -> bool {
     if !O_TERMINIE.is_match(tekst) {
         return false;
     }
-    let rok = lokalnie(teraz).year();
-    let terminy: Vec<f64> = DATA_SLOWNIE
-        .captures_iter(tekst)
-        .filter_map(|c| {
-            let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
-            let d = NaiveDate::from_ymd_opt(rok, miesiac, c[1].parse().ok()?)?;
-            let po = &tekst[c.get(0)?.end()..];
-            let godzina = GODZINA_PO_DACIE
-                .captures(po)
-                .and_then(|g| d.and_hms_opt(g[1].parse().ok()?, g[2].parse().ok()?, 0));
-            let t = Local.from_local_datetime(&godzina.or_else(|| d.and_hms_opt(23, 59, 0))?).earliest()?;
-            Some(t.timestamp() as f64)
-        })
-        .collect();
+    let terminy = chwile(tekst, teraz);
     // rok w tekście nie stoi: data ponad pół roku wstecz to przyszły rok
-    !terminy.is_empty() && terminy.iter().all(|t| *t < teraz && teraz - t < 180.0 * DZIEN_S)
+    !terminy.is_empty() && terminy.iter().all(|(t, _)| *t < teraz && teraz - t < 180.0 * DZIEN_S)
 }
 
 /// Karta w tej chwili: bez zdań i pytań, których termin minął. `None`, gdy decyzja nie ma już o co pytać.
 pub fn aktualna(k: &Karta, teraz: f64) -> Option<Karta> {
     let mut k = k.clone();
+    let mut wygasle = Vec::new();
+    k.pytania.retain(|p| {
+        let zyje = p.odp.is_some() || p.termin.is_none_or(|t| t >= teraz);
+        if !zyje {
+            wygasle.push(p.t.pl.clone());
+        }
+        zyje
+    });
     k.zdania.retain(|z| !po_terminie(&z.t.pl, teraz));
+    bez_osieroconych(&mut k, &wygasle);
     (k.rodzaj != "decyzja" || k.otwarte(teraz).next().is_some()).then_some(k)
 }
 
@@ -1270,7 +1345,7 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
             .odrzucone
             .iter()
             .filter(|o| {
-                ["po terminie", "karta bez treści", AGENT_SAM]
+                ["po terminie", "karta bez treści", "nic dla niego", AGENT_SAM]
                     .iter()
                     .all(|p| !o.starts_with(p))
             })
@@ -1341,6 +1416,22 @@ pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
     t
 }
 
+/// Dwa pytania o jego dane pokrywają się, gdy dzielą co najmniej 2 dłuższe słowa („lata doświadczenia”).
+fn o_tym_samym(a: &Pytanie, b: &Pytanie) -> bool {
+    znaczace(&a.t.pl).intersection(&znaczace(&b.t.pl)).count() >= 2
+}
+
+/// Awaria minęła: to samo zadanie oddało później normalny raport.
+pub fn awaria_minela(k: &Karta, zrodla: &[&Wpis], nowe: &[Wpis]) -> bool {
+    k.rodzaj == "zepsute"
+        && nowe.iter().any(|n| {
+            !NIE_ZROBIONE.is_match(&n.tekst)
+                && zrodla
+                    .iter()
+                    .any(|z| z.profil == n.profil && z.nazwa == n.nazwa && z.ts < n.ts && z.id != n.id)
+        })
+}
+
 /// Agent poza Jarvem ma jedną kartę z pytaniami: pięć osobnych kart od Hackera spycha resztę z wierzchu.
 fn jedna_na_agenta(a: &Karta, b: &Karta) -> bool {
     a.rodzaj == "decyzja" && b.rodzaj == "decyzja" && a.profil == b.profil && a.profil != "jarvo"
@@ -1376,6 +1467,8 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         }
         if s.odp.is_some() {
             nowa.dawne.push(s.clone());
+        } else if s.powod == "dane" && nowa.pytania[..bylo].iter().any(|p| p.powod == "dane" && o_tym_samym(p, s)) {
+            // agent zebrał swoje braki w nowym pytaniu
         } else if dokladaj && s.termin.is_none_or(|t| t >= teraz) && nowa.pytania.len() < PYTAN_RAZEM {
             nowa.pytania.push(s.clone());
         }
@@ -1693,10 +1786,10 @@ mod testy {
         let odp = serde_json::json!({"karty": [
             {"rodzaj": "decyzja", "tytul": {"pl": "Night Shift i Build Week", "en": "Night Shift"},
              "zdania": [{"pl": "Build jest gotowy za 999 USD.", "en": "Ready.", "z": ["W1"]}],
-             "pytania": [{"pl": "Czy zaczynamy dziś?", "en": "Start?", "z": ["W1"], "powod": "cel"},
+             "pytania": [{"pl": "Czy firma rusza dziś?", "en": "Start?", "z": ["W1"], "powod": "cel"},
                          {"pl": "Czy zapisać nas na OpenClaw?", "en": "Sign up?", "z": ["W1"], "powod": "zapis"}]},
             {"rodzaj": "decyzja", "tytul": {"pl": "OpenClaw", "en": "OpenClaw"},
-             "pytania": [{"pl": "Czy wolisz OpenClaw czy Night Shift?", "en": "Which?", "z": ["W1"], "powod": "cel"}]},
+             "pytania": [{"pl": "Czy wolisz OpenClaw czy Night Shift?", "en": "Which?", "z": ["W1"], "powod": "gust"}]},
         ]})
         .to_string();
         let wynik = przyjmij(&odp, TERAZ, &w, &pelne(&w), &[], 0, Some(1)).unwrap();
@@ -1817,6 +1910,8 @@ mod testy {
             ("cel", "Czy startujemy z biznesem Jarodev?", false),
             ("cel", "Czy Jarodev ma ruszyć jako osobny biznes?", true),
             ("cel", "Czy budujemy agenta na Terminal 3?", false),
+            ("cel", "Czy Hacker ma zacząć budować projekt na Codegeist?", false),
+            ("cel", "Czy przy ofertach z Recruitee mam najpierw szukać maila?", false),
             ("cel", "Czy zatwierdzasz wymóg dowodu w raportach agentów?", false),
             ("reka", "Czy wysłać szkic maila do ALBERT?", false),
             ("reka", "Czy potwierdzisz wysłanie aplikacji do GitLab na telefonie first?", false),
@@ -1830,6 +1925,53 @@ mod testy {
         ] {
             assert_eq!(nalezy_do_niego(powod, pytanie), jego, "{powod}: {pytanie}");
         }
+    }
+
+    #[test]
+    fn zlecenie_musi_byc_pytaniem_agenta_i_nie_wymagac_wlasciciela() {
+        let pytane = [
+            ("a".to_owned(), "Zapisać nas na Sarvam przez przeglądarkę?".to_owned()),
+            ("a".to_owned(), "Założyć konto Pi z weryfikacją tożsamości?".to_owned()),
+        ];
+        let wolno = |pytanie: &str| {
+            let z = Zlecenie {
+                profil: "jarvo-hacker".to_owned(),
+                pytanie: pytanie.to_owned(),
+                zrodla: vec!["a".to_owned()],
+                zasada: 1,
+            };
+            zlecenie_dozwolone(&z, &pytane)
+        };
+        assert!(wolno("Czy zapisać nas na Sarvam?"));
+        assert!(!wolno("Hacker ma zakładać konta na każdej platformie konkursów."), "nikt o to nie pytał");
+        assert!(!wolno("Czy założyć konto Pi z weryfikacją tożsamości?"));
+    }
+
+    #[test]
+    fn wygasle_pytanie_zabiera_swoje_zdanie_a_termin_bierze_godzine_ze_zdania() {
+        let t = |pl: &str| Tekst {
+            pl: pl.to_owned(),
+            en: pl.to_owned(),
+        };
+        let mut k = Karta {
+            rodzaj: "decyzja".to_owned(),
+            tytul: t("Konkursy Hackera"),
+            zdania: vec![
+                Zdanie { t: t("Zgłoszenie do konkursu Fireworks przyjmują do 24 grudnia 08:59."), z: vec![] },
+                Zdanie { t: t("Pula w konkursie Fireworks to 100 000 USD."), z: vec![] },
+                Zdanie { t: t("Konkurs OOBE wymaga portfela."), z: vec![] },
+            ],
+            pytania: vec![
+                Pytanie { t: t("Czy przejdziesz test na stronie Fireworks?"), termin: Some(TERAZ + 36_000.0), ..Pytanie::default() },
+                Pytanie { t: t("Czy mam wpłacić 20 USDC do OOBE?"), ..Pytanie::default() },
+            ],
+            ..Karta::default()
+        };
+        k.pytania[0].termin = Some(chwile("24 grudnia", TERAZ)[0].0);
+        doprecyzuj_terminy(&mut k, TERAZ);
+        let k = aktualna(&k, TERAZ).unwrap();
+        assert_eq!((k.pytania.len(), k.zdania.len()), (1, 1), "{:?}", k.zdania);
+        assert!(k.zdania[0].t.pl.contains("OOBE"));
     }
 
     #[test]
