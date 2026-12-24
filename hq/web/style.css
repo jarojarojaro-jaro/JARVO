@@ -3012,6 +3012,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-g > h2::before { content: ""; width: 8px; height: 8px; background: var(--j-akt); }
 .j-akt.is-decyzja, .j-akt-g > h2.is-decyzja { --j-akt: var(--j-uwaga); }
 .j-akt.is-zepsute, .j-akt-g > h2.is-zepsute { --j-akt: var(--j-blad); }
+.j-akt.is-w_toku, .j-akt-g > h2.is-w_toku { --j-akt: var(--j-link); }
 .j-akt.is-gotowe, .j-akt-g > h2.is-gotowe { --j-akt: var(--j-wolny); }
 .j-akt { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding: 8px 14px 2px 18px; background: var(--j-tlo-karta);
   box-shadow: inset 4px 0 0 var(--j-akt, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
@@ -3050,6 +3051,18 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .jarvo-app .j-akt > footer .j-btn { min-height: 44px; padding: 0 12px; font-size: 14px; font-weight: 500; }
 .jarvo-app .j-akt > footer :is(.j-btn-glowny, .j-btn-zwykly) { min-height: 44px; margin: 4px 0; font-weight: 600; }
 .j-akt > footer > :is(.j-btn-glowny, .j-btn-zwykly):first-child { margin-left: 10px; }
+.j-akt-potem { margin: -2px 0 0; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); overflow-wrap: anywhere; }
+.j-akt-z.is-odp b { color: var(--j-tekst); font-weight: 600; }
+.j-akt-praca { display: flex; align-items: center; gap: 8px; min-height: 32px; margin: 0; font: 500 15px/22px var(--j-font-ui); color: var(--j-tekst); }
+.j-akt.is-gotowe .j-akt-praca .j-i { color: var(--j-wolny); }
+.j-akt.is-blad .j-akt-praca .j-i { color: var(--j-blad); }
+.j-akt-wynik { min-width: 0; padding: 10px 12px; background: var(--j-tlo-2); }
+.j-akt-wynik .j-msg-t { font-size: 14.5px; line-height: 1.5; }
+/* palcem w lewo: karta jedzie za palcem, po progu puszczenie odkłada ją do jutra */
+.j-akt { position: relative; touch-action: pan-y; transition: transform .2s var(--j-serwo); }
+.j-akt.is-gest { transition: none; }
+.j-akt-gest { position: absolute; left: calc(100% + 12px); top: 50%; translate: 0 -50%; white-space: nowrap; font: 600 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-akt.is-prog .j-akt-gest { color: var(--j-uwaga); }
 .j-akt-slad { display: flex; align-items: center; gap: 10px; min-height: 48px; margin: 0; padding: 4px 6px 4px 14px; background: var(--j-tlo-pasek); font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-slad .j-i { flex: none; }
 .j-akt-slad > span { flex: 1; min-width: 0; }

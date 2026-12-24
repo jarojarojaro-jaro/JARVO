@@ -154,6 +154,13 @@ fn lokalny_poczatek(data: NaiveDate) -> f64 {
 }
 
 /// Północ dnia `ts` i następna północ w czasie lokalnym serwera (zmiana czasu: lokalny czas dla obu dat).
+/// Dzień lokalny „RRRR-MM-DD”.
+fn dzien_iso(ts: f64) -> String {
+    DateTime::from_timestamp(ts as i64, 0)
+        .map(|d| d.with_timezone(&Local).format("%Y-%m-%d").to_string())
+        .unwrap_or_default()
+}
+
 fn granice_dnia(ts: f64) -> (f64, f64) {
     let sekundy = ts.trunc() as i64;
     let dt = DateTime::from_timestamp(sekundy, 0)
@@ -1111,10 +1118,17 @@ fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub, rej: 
         });
 }
 
-fn uruchom_redaktora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub) {
+fn uruchom_redaktora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub, zapisy: crate::zapisy::Stan) {
+    let tokio = tokio::runtime::Handle::current();
     let _ = std::thread::Builder::new()
         .name("jarvo-redaktor".to_owned())
-        .spawn(move || redaktor::petla(&archiwum, || odswiez_liste(&archiwum, &hub)));
+        .spawn(move || {
+            redaktor::petla(
+                &archiwum,
+                || odswiez_liste(&archiwum, &hub),
+                |agent, tekst, klucz| tokio.block_on(crate::zapisy::wyslij_automat(&zapisy, agent, tekst, klucz)),
+            )
+        });
 }
 
 pub(crate) const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
@@ -1519,7 +1533,8 @@ async fn aktualizacje_obejrzane(State(stan): State<Stan>) -> Response {
     odpowiedz_archiwum(wynik)
 }
 
-pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) -> axum::Router {
+pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::zapisy::Stan) -> axum::Router {
+    let rej = zapisy.rejestr();
     let archiwum = archiwum(&home);
     if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         if let Ok(raporty) = archiwum.dla_rozmow_od(archiwum.zegar() - RAPORTY_WSTECZ_S)
@@ -1530,7 +1545,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejes
         let archiwum_obs = archiwum.clone();
         let hub_obs = hub.clone();
         OBSERWATOR.call_once(move || {
-            uruchom_redaktora(archiwum_obs.clone(), hub_obs.clone());
+            uruchom_redaktora(archiwum_obs.clone(), hub_obs.clone(), zapisy);
             uruchom_obserwatora(archiwum_obs, hub_obs, rej);
         });
     }

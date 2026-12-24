@@ -7,7 +7,10 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-use jarvo_logika_panelu::hq_redaktor::{self as red, Dopisek, Karta, Miejsce, Pytanie, Sprawa, Stan, Tekst, Wpis};
+use jarvo_logika_panelu::hq_redaktor::{
+    self as red, Dopisek, Karta, Miejsce, Praca as PracaPoOdpowiedzi, Pytanie, Sprawa, Stan, Tekst, Tlo, Wpis,
+};
+use jarvo_logika_panelu::hq_sedzia as sedzia;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde_json::{Value, json};
 
@@ -19,6 +22,9 @@ CREATE TABLE IF NOT EXISTS sprawy (
   odlozona_do REAL, obejrzana REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS losy (raport_id TEXT PRIMARY KEY, los TEXT NOT NULL, sprawa INTEGER, at REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS losy_sprawa ON losy (sprawa);
+CREATE TABLE IF NOT EXISTS zlecenia (
+  id INTEGER PRIMARY KEY, profil TEXT NOT NULL, pytanie TEXT NOT NULL, zasada TEXT NOT NULL, at REAL NOT NULL,
+  klucz TEXT NOT NULL, wyslane REAL);
 CREATE TABLE IF NOT EXISTS wyciszone (id INTEGER PRIMARY KEY, tekst TEXT NOT NULL, at REAL NOT NULL);
 "#;
 
@@ -34,6 +40,8 @@ const TOKENY: i64 = 12_000;
 const CISZA_S: f64 = 180.0;
 const CZEKA_MAKS_S: f64 = 1200.0;
 const PONOW_S: f64 = 600.0;
+/// Tyle poleceń najwyżej w dobie idzie do agentów bez właściciela.
+const ZLECEN_DZIENNIE: i64 = 6;
 
 pub(super) struct Wejscie {
     wpisy: Vec<Wpis>,
@@ -41,6 +49,9 @@ pub(super) struct Wejscie {
     sprawy: Vec<Sprawa>,
     dopiski: Vec<Dopisek>,
     wyciszone: Vec<String>,
+    tlo: Tlo,
+    /// Najnowsze wpisy źródłowe otwartych spraw: sędzia sprawdza stare karty razem z nowymi.
+    dawne: Vec<Wpis>,
 }
 
 fn sprawy(db: &Connection, od: f64) -> Result<Vec<(Sprawa, f64)>, BladArchiwum> {
@@ -64,6 +75,14 @@ fn sprawy(db: &Connection, od: f64) -> Result<Vec<(Sprawa, f64)>, BladArchiwum> 
     Ok(wiersze.collect::<Result<_, _>>()?)
 }
 
+/// Kiedy redaktor ostatnio ułożył listę.
+fn ulozone_at(db: &Connection) -> Result<Option<f64>, BladArchiwum> {
+    let t: Option<String> = db
+        .query_row("SELECT wartosc FROM stan WHERE klucz = 'ulozone_at'", [], |r| r.get(0))
+        .optional()?;
+    Ok(t.and_then(|t| t.parse().ok()))
+}
+
 fn los(db: &Connection, id: &str, los: &str, sprawa: Option<i64>, at: f64) -> Result<(), BladArchiwum> {
     db.execute(
         "INSERT INTO losy (raport_id, los, sprawa, at) VALUES (?, ?, ?, ?) \
@@ -85,14 +104,15 @@ fn zapisz_sprawe(db: &Connection, s: &Sprawa) -> Result<i64, BladArchiwum> {
     Ok(id.unwrap_or_else(|| db.last_insert_rowid()))
 }
 
-/// Wiadomości właściciela z rozmów panelu od podanej chwili (bez wiadomości automatów w nawiasie kwadratowym).
+/// Wiadomości właściciela z rozmów panelu od podanej chwili i jego decyzje, które przekazał Operator (bez wiadomości
+/// automatów w nawiasie kwadratowym).
 fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     let odczyt = || -> rusqlite::Result<Vec<Dopisek>> {
         let db = do_odczytu(rozmowy)?;
         let mut stmt = db.prepare(
             "SELECT w.utworzony_at, t.koordynator, w.tekst FROM wpisy w JOIN watki t ON t.id = w.watek_id \
-             WHERE w.rodzaj = 'wlasciciel' AND w.utworzony_at >= ? AND w.tekst NOT LIKE '[%' \
-             ORDER BY w.utworzony_at DESC LIMIT 2000",
+             WHERE w.rodzaj = 'wlasciciel' AND w.utworzony_at >= ? AND (w.tekst NOT LIKE '[%' OR w.tekst LIKE '[Operator%') \
+             ORDER BY w.utworzony_at DESC LIMIT 4000",
         )?;
         let wiersze = stmt.query_map([od], |r| {
             Ok(Dopisek {
@@ -100,6 +120,158 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
                 do_kogo: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 tekst: r.get(2)?,
             })
+        })?;
+        wiersze.collect()
+    };
+    odczyt().unwrap_or_default()
+}
+
+/// Co agenci dostali do zrobienia zamiast pytać właściciela, najnowsze pierwsze.
+fn zlecone(db: &Connection, od: f64, stan: impl Fn(&str) -> Value) -> Result<Value, BladArchiwum> {
+    let mut stmt =
+        db.prepare("SELECT profil, pytanie, at, klucz FROM zlecenia WHERE wyslane >= ? ORDER BY id DESC LIMIT 12")?;
+    let wiersze: Vec<(String, String, f64, String)> = stmt
+        .query_map([od], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
+        .collect::<Result<_, _>>()?;
+    Ok(wiersze
+        .into_iter()
+        .map(|(profil, pytanie, at, klucz)| json!({"profil": profil, "pytanie": pytanie, "at": at, "praca": stan(&klucz)}))
+        .collect())
+}
+
+type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
+
+/// Karty z nowych wpisów, po sprawdzeniu przez kod i jednej poprawce modelu.
+fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String> {
+    let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone, &w.tlo);
+    let przyjmij = |o: &str| {
+        let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len())?;
+        let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
+        Ok::<_, String>((wynik, uwagi))
+    };
+    let o = pytaj(red::SYSTEM, &pytanie)?;
+    let (wynik, uwagi) = przyjmij(&o)?;
+    let mut do_modelu = uwagi.clone();
+    do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
+    if do_modelu.is_empty() {
+        return Ok(wynik);
+    }
+    // poprawka, która się nie udała albo łamie więcej zasad, nie psuje pierwszej odpowiedzi
+    let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|o| przyjmij(&o));
+    Ok(match druga {
+        Ok((nowy, zostalo)) if zostalo.len() <= uwagi.len() => nowy,
+        _ => wynik,
+    })
+}
+
+/// Sędzia nad nowymi kartami i tymi, które już stoją. Zwraca stare karty, z których coś zdjął.
+fn osadz(
+    w: &Wejscie,
+    wynik: &mut red::Wynik,
+    teraz: f64,
+    pytaj: Pytaj<'_>,
+) -> Result<Vec<(i64, Karta)>, String> {
+    let nowe = std::mem::take(&mut wynik.karty);
+    let zamkniete: Vec<i64> = wynik.zamkniete.iter().map(|(id, _)| *id).collect();
+    let stare: Vec<(i64, Karta)> = w
+        .sprawy
+        .iter()
+        .filter(|s| matches!(red::miejsce(s, teraz), Miejsce::Wierzch | Miejsce::Dawno))
+        .filter(|s| !zamkniete.contains(&s.id) && !nowe.iter().any(|(id, _)| *id == Some(s.id)))
+        .filter_map(|s| Some((s.id, red::aktualna(&s.karta, teraz)?)))
+        .collect();
+    let mut nowe: Vec<(Option<i64>, Karta)> = nowe
+        .into_iter()
+        .filter_map(|(id, k)| {
+            let aktualna = red::aktualna(&k, teraz);
+            if aktualna.is_none() {
+                wynik.odrzucone.push(format!("po terminie: {}", k.tytul.pl));
+            }
+            Some((id, aktualna?))
+        })
+        .collect();
+    if nowe.is_empty() && stare.is_empty() {
+        return Ok(Vec::new());
+    }
+    let wpisy: Vec<Wpis> = w
+        .wpisy
+        .iter()
+        .chain(&w.dawne)
+        .map(|x| Wpis {
+            tekst: w.pelne.get(&x.id).cloned().unwrap_or_default(),
+            ..x.clone()
+        })
+        .collect();
+    let zamowiona = |k: &Karta| k.zrodla.iter().any(|z| wpisy.iter().any(|x| x.id == *z && x.przypomnienie));
+    let karty: Vec<sedzia::DoOceny<'_>> = nowe
+        .iter()
+        .map(|(_, k)| k)
+        .chain(stare.iter().map(|(_, k)| k))
+        .map(|k| sedzia::DoOceny {
+            karta: k,
+            przypomnienie: zamowiona(k),
+        })
+        .collect();
+    let pytanie = sedzia::pytanie(teraz, &karty, &wpisy, &w.dopiski, &w.tlo);
+    let mut raz = || {
+        pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| sedzia::zastosuj(&o, &karty, &wpisy, w.dopiski.len(), &w.tlo))
+    };
+    let mut oceny = raz().or_else(|_| raz())?;
+    let stare_oceny = oceny.split_off(nowe.len());
+    for ((id, _), o) in nowe.drain(..).zip(oceny) {
+        match (o.karta, id) {
+            (Some(k), id) => wynik.karty.push((id, k)),
+            (None, Some(id)) => wynik.zamkniete.push((id, Stan::Zalatwiona)),
+            (None, None) => {}
+        }
+        wynik.zlecenia.extend(o.zlecenia);
+        wynik.odrzucone.extend(o.powody.into_iter().map(|p| format!("sędzia: {p}")));
+    }
+    let mut poprawione = Vec::new();
+    for ((id, stara), o) in stare.iter().zip(stare_oceny) {
+        match o.karta {
+            None => wynik.zamkniete.push((*id, Stan::Zalatwiona)),
+            Some(k) if k != *stara => poprawione.push((*id, k)),
+            Some(_) => {}
+        }
+        wynik.zlecenia.extend(o.zlecenia);
+        wynik.odrzucone.extend(o.powody.into_iter().map(|p| format!("sędzia (stara karta): {p}")));
+    }
+    Ok(poprawione)
+}
+
+fn dane_zlecenia(db: &Connection, profil: &str, od: f64) -> Result<Vec<String>, BladArchiwum> {
+    let mut stmt = db.prepare("SELECT pytanie FROM zlecenia WHERE profil = ? AND at >= ?")?;
+    let wiersze = stmt.query_map(params![profil, od], |r| r.get(0))?;
+    Ok(wiersze.collect::<Result<_, _>>()?)
+}
+
+/// Klucz wiadomości: po nim panel znajduje pracę agenta, a powtórne wysłanie nie robi drugiej wiadomości.
+fn klucz_wiadomosci() -> String {
+    let mut b = [0u8; 16];
+    // bez źródła losowości nie ruszyłby cały panel (klucze sesji), więc błędu tu nie ma
+    let _ = getrandom::getrandom(&mut b);
+    format!("akt-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
+/// Zadania z tablicy, które istniały o tej porze: stan, agent i tytuł.
+fn zadania(kanban: &Path, teraz: f64) -> Vec<String> {
+    let odczyt = || -> rusqlite::Result<Vec<String>> {
+        let db = do_odczytu(kanban)?;
+        let mut stmt = db.prepare(
+            "SELECT title, COALESCE(assignee, ''), status, created_at, completed_at FROM tasks \
+             WHERE created_at <= ? AND created_at >= ? ORDER BY created_at DESC LIMIT 400",
+        )?;
+        let wiersze = stmt.query_map([teraz, teraz - 3.0 * PAMIEC_SPRAW_S], |r| {
+            let (tytul, kto, stan, koniec): (String, String, String, Option<f64>) =
+                (r.get(0)?, r.get(1)?, r.get(2)?, r.get(4)?);
+            let stan = match koniec {
+                Some(t) if t <= teraz => format!("zrobione {}", super::dzien_iso(t)),
+                _ if stan == "archived" => "zarchiwizowane".to_owned(),
+                _ if stan == "scheduled" => "odłożone".to_owned(),
+                _ => "w toku".to_owned(),
+            };
+            Ok(format!("{stan} · {kto} · {tytul}"))
         })?;
         wiersze.collect()
     };
@@ -160,6 +332,7 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
 
 impl Archiwum {
     /// Wpisy bez rozstrzygnięcia: (najstarszy, najnowszy) czas albo `None`.
+    /// Nowe wpisy, których redaktor jeszcze nie widział: najstarszy i najnowszy.
     fn czekajace(&self) -> Result<Option<(f64, f64)>, BladArchiwum> {
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
@@ -169,6 +342,49 @@ impl Archiwum {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(a.zip(b))
+    }
+
+    /// Wiadomości właściciela po ostatnim ułożeniu, które mogą rozstrzygać sprawę z listy: najstarsza i najnowsza.
+    fn slowa_czekaja(&self) -> Result<Option<(f64, f64)>, BladArchiwum> {
+        let (otwarte, ulozone) = {
+            let mut wewn = self.blokada();
+            let db = self.baza(&mut wewn.db)?;
+            let otwarte: Vec<Sprawa> = sprawy(db, f64::MAX)?.into_iter().map(|(s, _)| s).collect();
+            (otwarte, ulozone_at(db)?.unwrap_or(0.0))
+        };
+        if otwarte.is_empty() {
+            return Ok(None);
+        }
+        let nowe = red::pasujace_dopiski(
+            dopiski(&self.plik.with_file_name("rozmowy.db"), ulozone.next_up()),
+            &[],
+            &otwarte,
+        );
+        Ok(nowe.first().zip(nowe.last()).map(|(a, b)| (a.ts, b.ts)))
+    }
+
+    /// Stałe zasady właściciela: orzeczenia całej floty, Jarva i agentów, o których są wpisy albo sprawy.
+    fn zasady(&self, agenci: &[&str], teraz: f64) -> Vec<String> {
+        let Some(jarvo) = self.plik.parent().and_then(Path::parent) else {
+            return Vec::new();
+        };
+        let Ok(sk) = jarvo_skarbiec::skarbiec::Skarbiec::nowy(&jarvo.join("knowledge"), &jarvo.join("state")) else {
+            return Vec::new();
+        };
+        let mut pliki: Vec<(String, usize)> = Vec::new();
+        for a in ["wszyscy", "jarvo"].iter().chain(agenci) {
+            let rel = format!("orzeczenia/{}.md", a.strip_prefix("jarvo-").unwrap_or(a));
+            if sk.istnieje(&rel).unwrap_or(false) && !pliki.iter().any(|(r, _)| *r == rel) {
+                pliki.push((rel, 200));
+            }
+        }
+        let dzis = super::dzien_iso(teraz);
+        let (linie, _) = jarvo_wiedza::przed::orzeczenia_obowiazujace(&sk, &pliki).unwrap_or_default();
+        linie
+            .into_iter()
+            .map(|l| l.trim_start_matches("- ").to_owned())
+            .filter(|l| l.get(..10).is_none_or(|d| d <= dzis.as_str()))
+            .collect()
     }
 
     /// Sito: powtórki i stare wpisy dostają los od razu, reszta wraca jako wejście dla modelu.
@@ -241,25 +457,70 @@ impl Archiwum {
             let wiersze = stmt.query_map([], |r| r.get(0))?;
             wiersze.collect::<Result<_, _>>()?
         };
+        let ulozone = ulozone_at(&tx)?.unwrap_or(0.0);
+        let otwarte: Vec<&Sprawa> = sprawy.iter().filter(|s| s.stan != Stan::Zalatwiona).collect();
+        let dawne: Vec<Wpis> = {
+            let mut widziane = std::collections::HashSet::new();
+            otwarte
+                .iter()
+                .flat_map(|s| s.karta.zrodla.iter().rev().take(2))
+                .filter(|id| widziane.insert(id.as_str()) && !wpisy.iter().any(|w| w.id == **id))
+                .filter_map(|id| {
+                    tx.query_row("SELECT profil, nazwa, ts, jednorazowa FROM raporty WHERE id = ?", [id], |r| {
+                        Ok(Wpis {
+                            id: id.clone(),
+                            profil: r.get(0)?,
+                            nazwa: r.get(1)?,
+                            ts: r.get(2)?,
+                            tekst: String::new(),
+                            przypomnienie: r.get(3)?,
+                        })
+                    })
+                    .ok()
+                })
+                .collect()
+        };
         tx.commit()?;
-        if wpisy.is_empty() {
+        let mut wszystkie = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
+        wszystkie.retain(|d| d.ts <= teraz);
+        if wpisy.is_empty() && !self.nowe_slowa(&wszystkie, &sprawy, ulozone) {
             return Ok(None);
         }
-        let od = sprawy.iter().map(|s| s.od).fold(teraz, f64::min);
-        let rozmowy = self.plik.with_file_name("rozmowy.db");
-        let mut dopiski = dopiski(&rozmowy, od);
-        dopiski.retain(|d| d.ts <= teraz);
-        let dopiski = red::pasujace_dopiski(dopiski, &sprawy);
+        let dopiski = red::pasujace_dopiski(wszystkie, &wpisy, &sprawy);
+        let agenci: Vec<&str> = wpisy
+            .iter()
+            .map(|w| w.profil.as_str())
+            .chain(otwarte.iter().map(|s| s.karta.profil.as_str()))
+            .collect();
+        let tlo = Tlo {
+            zasady: red::pasujace_zasady(self.zasady(&agenci, teraz), &wpisy, &sprawy),
+            zadania: red::pasujace_zadania(zadania(&self.dane.join("kanban.db"), teraz), &wpisy, &sprawy),
+        };
         Ok(Some(Wejscie {
             wpisy,
             pelne,
             sprawy,
             dopiski,
             wyciszone,
+            tlo,
+            dawne,
         }))
     }
 
-    fn zapisz_wynik(&self, w: &Wejscie, wynik: red::Wynik, teraz: f64) -> Result<(), BladArchiwum> {
+    /// Właściciel napisał po ostatnim ułożeniu coś, co może rozstrzygać sprawę z listy.
+    fn nowe_slowa(&self, dopiski: &[Dopisek], sprawy: &[Sprawa], ulozone: f64) -> bool {
+        let nowe: Vec<Dopisek> = dopiski.iter().filter(|d| d.ts > ulozone).cloned().collect();
+        !red::pasujace_dopiski(nowe, &[], sprawy).is_empty()
+    }
+
+    /// `poprawione`: karty, z których sędzia zdjął część; nie wracają przez to na górę jako nowe.
+    fn zapisz_wynik(
+        &self,
+        w: &Wejscie,
+        wynik: red::Wynik,
+        poprawione: Vec<(i64, Karta)>,
+        teraz: f64,
+    ) -> Result<(), BladArchiwum> {
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
         let tx = db.unchecked_transaction()?;
@@ -306,6 +567,28 @@ impl Archiwum {
                 los(&tx, z, "sprawa", Some(id), teraz)?;
             }
         }
+        for (id, karta) in poprawione {
+            if let Some(s) = teraz_w_bazie.get(&id).filter(|s| s.karta.pytania.iter().all(|p| p.odp.is_none())) {
+                zapisz_sprawe(&tx, &Sprawa { karta, ..s.clone() })?;
+            }
+        }
+        for z in wynik.zlecenia {
+            let zasada = z.zasada.checked_sub(1).and_then(|n| w.tlo.zasady.get(n));
+            for id in &z.zrodla {
+                tx.execute(
+                    "UPDATE losy SET los = 'zlecenie', at = ? WHERE raport_id = ? AND los = 'reszta'",
+                    params![teraz, id],
+                )?;
+            }
+            if let Some(zasada) = zasada
+                && !red::juz_zlecone(&z.pytanie, &dane_zlecenia(&tx, &z.profil, teraz - PAMIEC_SPRAW_S)?)
+            {
+                tx.execute(
+                    "INSERT INTO zlecenia (profil, pytanie, zasada, at, klucz) VALUES (?, ?, ?, ?, ?)",
+                    params![z.profil, z.pytanie, zasada, teraz, klucz_wiadomosci()],
+                )?;
+            }
+        }
         for (id, stan) in wynik.zamkniete {
             tx.execute(
                 "UPDATE sprawy SET stan = ?, zmieniona = ?, odlozona_do = NULL WHERE id = ? AND stan = 'otwarta'",
@@ -322,8 +605,11 @@ impl Archiwum {
     }
 
     /// Jeden bieg redaktora. `pytaj(system, treść)` woła model; blokada bazy nie trwa w czasie jego pracy.
-    /// Gdy odpowiedź łamie zasady, które umie sprawdzić kod, model dostaje listę uwag i poprawia ją raz. Dwa nieudane biegi pod rząd zostawiają karty słowami agentów zamiast
-    /// pustej listy (`ostatnia_proba`).
+    /// 1. Model układa karty z nowych wpisów, a gdy odpowiedź łamie zasady, które umie sprawdzić kod, poprawia ją raz.
+    /// 2. Sędzia (osobne pytanie) sprawdza nowe karty i wszystkie, które już stoją: po sprawie rozstrzygniętej,
+    ///    nieaktualnej albo takiej, którą agent robi sam, karta znika.
+    ///
+    /// Błąd modelu odkłada bieg. Dwa nieudane pod rząd (`ostatnia_proba`) zostawiają karty słowami agentów.
     pub(super) fn redaguj(
         &self,
         teraz: f64,
@@ -333,50 +619,35 @@ impl Archiwum {
         let Some(w) = self.przesiej(teraz)? else {
             return Ok(None);
         };
-        let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone);
-        let przyjmij = |o: &str| {
-            let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len())?;
-            let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
-            Ok::<_, String>((wynik, uwagi))
-        };
-        let wynik = pytaj(red::SYSTEM, &pytanie).and_then(|o| {
-            let (wynik, uwagi) = przyjmij(&o)?;
-            let mut do_modelu = uwagi.clone();
-            do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
-            if do_modelu.is_empty() {
-                return Ok(wynik);
+        let mut blad = None;
+        let mut wynik = red::Wynik::default();
+        if !w.wpisy.is_empty() {
+            match uloz(&w, teraz, pytaj) {
+                Ok(u) => wynik = u,
+                Err(e) if ostatnia_proba => {
+                    wynik.karty = w.wpisy.iter().filter_map(surowa_karta).map(|k| (None, k)).collect();
+                    blad = Some(e);
+                }
+                Err(e) => return Ok(Some(e)),
             }
-            // poprawka, która się nie udała albo łamie więcej zasad, nie psuje pierwszej odpowiedzi
-            let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|o| przyjmij(&o));
-            Ok(match druga {
-                Ok((nowy, zostalo)) if zostalo.len() <= uwagi.len() => nowy,
-                _ => wynik,
-            })
-        });
-        let (wynik, blad) = match wynik {
-            Ok(wynik) => (wynik, None),
-            Err(e) if ostatnia_proba => {
-                let karty = w.wpisy.iter().filter_map(surowa_karta).map(|k| (None, k)).collect();
-                (
-                    red::Wynik {
-                        karty,
-                        ..red::Wynik::default()
-                    },
-                    Some(e),
-                )
-            }
-            Err(e) => return Ok(Some(e)),
-        };
-        let mut wynik = wynik;
+        }
         for x in w.wpisy.iter().filter(|x| x.przypomnienie) {
             if !wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&x.id)) {
                 wynik.karty.extend(surowa_karta(x).map(|k| (None, k)));
             }
         }
+        let mut poprawione = Vec::new();
+        if blad.is_none() {
+            match osadz(&w, &mut wynik, teraz, pytaj) {
+                Ok(p) => poprawione = p,
+                Err(e) if ostatnia_proba => blad = Some(e),
+                Err(e) => return Ok(Some(e)),
+            }
+        }
         for o in &wynik.odrzucone {
             log_hq!("jarvo-hq: redaktor odrzucił: {o}");
         }
-        self.zapisz_wynik(&w, wynik, teraz)?;
+        self.zapisz_wynik(&w, wynik, poprawione, teraz)?;
         Ok(blad)
     }
 
@@ -399,7 +670,15 @@ impl Archiwum {
                     .optional()?;
                 zrodla.extend(z);
             }
-            let mut v = serde_json::to_value(&s.karta).map_err(|e| BladArchiwum::Inne(e.to_string()))?;
+            // numer pytania to jego miejsce w zapisanej karcie, więc widok ukrywa tylko zdania po terminie
+            let mut karta = s.karta.clone();
+            if s.stan == Stan::Otwarta {
+                karta.zdania.retain(|z| !red::po_terminie(&z.t.pl, teraz));
+            }
+            let mut v = serde_json::to_value(&karta).map_err(|e| BladArchiwum::Inne(e.to_string()))?;
+            if red::miejsce(s, teraz) == Miejsce::WToku {
+                v["prace"] = karta.praca.iter().map(|p| self.stan_pracy(&p.klucz)).collect();
+            }
             v["id"] = json!(s.id);
             v["stan"] = json!(s.stan.nazwa());
             v["od"] = json!(s.od);
@@ -413,6 +692,7 @@ impl Archiwum {
         // ponad limit wierzchu: na początek starszych
         let mut nadmiar = Vec::new();
         for (nazwa, m) in [
+            ("w_toku", Miejsce::WToku),
             ("wierzch", Miejsce::Wierzch),
             ("dawno", Miejsce::Dawno),
             ("odlozone", Miejsce::Odlozone),
@@ -438,10 +718,8 @@ impl Archiwum {
             }
             wynik[nazwa] = Value::Array(lista.into_iter().map(&mut widok).collect::<Result<_, _>>()?);
         }
-        let ulozone: Option<String> = db
-            .query_row("SELECT wartosc FROM stan WHERE klucz = 'ulozone_at'", [], |r| r.get(0))
-            .optional()?;
-        wynik["ulozone_at"] = json!(ulozone.and_then(|t| t.parse::<f64>().ok()));
+        wynik["zlecone"] = zlecone(db, teraz - 2.0 * DZIEN_S, |klucz| self.stan_pracy(klucz))?;
+        wynik["ulozone_at"] = json!(ulozone_at(db)?);
         let (razem, powtorki): (i64, i64) = db.query_row(
             "SELECT COUNT(*), COALESCE(SUM(l.los = 'powtorka'), 0) FROM raporty r LEFT JOIN losy l ON l.raport_id = r.id \
              WHERE r.ts >= ? AND r.ts <= ?",
@@ -455,14 +733,25 @@ impl Archiwum {
 
 /// Odpowiedź właściciela na kartę z widoku.
 pub(super) enum Akcja {
-    /// Numer pytania i odpowiedź; `None` cofa.
-    Odpowiedz(usize, Option<String>),
+    /// Numer pytania, odpowiedź (`None` cofa) i klucz wiadomości, którą poszła do agenta.
+    Odpowiedz(usize, Option<String>, Option<String>),
     /// Do tej chwili albo (`None`) do nowego wpisu w tej sprawie.
     Odloz(Option<f64>),
+    /// „Napraw to”: polecenie poszło do agenta wiadomością o tym kluczu.
+    Zlecone(String),
+    /// Przeczytane, także wynik pracy po jego odpowiedzi.
     Zalatwione,
     Przywroc,
     /// Załatwione i żadnych podobnych na wierzchu.
     Wycisz,
+}
+
+/// Klucz wiadomości z panelu (16 bajtów zapisane tekstem) albo automatu.
+fn klucz(v: &Value) -> Option<String> {
+    v.get("klucz")
+        .and_then(Value::as_str)
+        .filter(|k| (8..=80).contains(&k.len()) && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'))
+        .map(str::to_owned)
 }
 
 impl Akcja {
@@ -474,13 +763,13 @@ impl Akcja {
                     Value::String(s) if !s.trim().is_empty() && s.chars().count() <= 4000 => Some(s.trim().to_owned()),
                     _ => return None,
                 };
-                Some(Self::Odpowiedz(usize::try_from(v.get("pytanie")?.as_u64()?).ok()?, odp))
+                Some(Self::Odpowiedz(usize::try_from(v.get("pytanie")?.as_u64()?).ok()?, odp, klucz(v)))
             }
             "odloz" => match v.get("do")? {
                 Value::Null => Some(Self::Odloz(None)),
                 t => t.as_f64().map(|t| Self::Odloz(Some(t))),
             },
-            "zalatwione" => Some(Self::Zalatwione),
+            "zalatwione" => Some(klucz(v).map_or(Self::Zalatwione, Self::Zlecone)),
             "przywroc" => Some(Self::Przywroc),
             "wycisz" => Some(Self::Wycisz),
             _ => None,
@@ -500,12 +789,14 @@ impl Archiwum {
         };
         s.odlozona_do = None;
         match akcja {
-            Akcja::Odpowiedz(nr, odp) => {
+            Akcja::Odpowiedz(nr, odp, klucz) => {
                 let Some(p) = s.karta.pytania.get_mut(nr) else {
                     return Ok(false);
                 };
                 p.odp_at = odp.is_some().then_some(teraz);
                 p.odp = odp;
+                s.karta.praca.extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
+                s.karta.odebrana = false;
                 let wszystkie = s.karta.pytania.iter().all(|p| p.odp.is_some());
                 s.stan = if wszystkie { Stan::Zalatwiona } else { Stan::Otwarta };
             }
@@ -513,14 +804,24 @@ impl Archiwum {
                 s.stan = Stan::Odlozona;
                 s.odlozona_do = kiedy;
             }
-            Akcja::Zalatwione => s.stan = Stan::Zalatwiona,
+            Akcja::Zlecone(klucz) => {
+                s.stan = Stan::Zalatwiona;
+                s.karta.praca.push(PracaPoOdpowiedzi { klucz, at: teraz });
+                s.karta.odebrana = false;
+            }
+            Akcja::Zalatwione => {
+                s.stan = Stan::Zalatwiona;
+                s.karta.odebrana = true;
+            }
             Akcja::Przywroc => {
                 s.stan = Stan::Otwarta;
+                s.karta.odebrana = true;
                 s.od = teraz;
                 tx.execute("UPDATE sprawy SET od = ? WHERE id = ?", params![teraz, id])?;
             }
             Akcja::Wycisz => {
                 s.stan = Stan::Zalatwiona;
+                s.karta.odebrana = true;
                 tx.execute(
                     "INSERT INTO wyciszone (tekst, at) VALUES (?, ?)",
                     params![format!("{}: {}", s.karta.profil, s.karta.tytul.pl), teraz],
@@ -532,6 +833,107 @@ impl Archiwum {
         tx.execute("UPDATE sprawy SET obejrzana = ? WHERE id = ?", params![teraz, id])?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Co dzieje się po wiadomości o tym kluczu: `{stan: czeka | pracuje | gotowe | blad, kto, od, do, wynik}`.
+    fn stan_pracy(&self, klucz: &str) -> Value {
+        let odczyt = || -> rusqlite::Result<Option<Value>> {
+            let db = do_odczytu(&self.plik.with_file_name("rozmowy.db"))?;
+            const POLA: &str = "SELECT p.id, p.agent, p.stan, p.sesja_id, p.user_msg_id, p.utworzony_at, p.zakonczony_at, \
+                                p.dopisany_do FROM przebiegi p";
+            let wiersz = |r: &rusqlite::Row<'_>| -> rusqlite::Result<_> {
+                Ok((
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                    r.get::<_, Option<String>>(3)?,
+                    r.get::<_, Option<i64>>(4)?,
+                    r.get::<_, f64>(5)?,
+                    r.get::<_, Option<f64>>(6)?,
+                    r.get::<_, Option<String>>(7)?,
+                ))
+            };
+            let Some(mut p) = db
+                .query_row(
+                    &format!(
+                        "{POLA} JOIN wpisy w ON w.id = p.wpis_id WHERE w.klucz = ? ORDER BY p.utworzony_at DESC LIMIT 1"
+                    ),
+                    [klucz],
+                    wiersz,
+                )
+                .optional()?
+            else {
+                return Ok(None);
+            };
+            let od = p.4;
+            // wiadomość dopisana do trwającej pracy: liczy się tamta
+            if let Some(cel) = &p.6
+                && let Some(q) = db.query_row(&format!("{POLA} WHERE p.id = ?"), [cel], wiersz).optional()?
+            {
+                p = q;
+            }
+            let (agent, stan, sesja, wiersz_id, _, koniec, _) = p;
+            let stan = match stan.as_str() {
+                "gotowe" | "wlaczony" => "gotowe",
+                "blad" | "przerwane" | "zgubione" | "zatrzymane" | "anulowane" => "blad",
+                "kolejka" => "czeka",
+                _ => "pracuje",
+            };
+            let wynik = match (stan, sesja, wiersz_id) {
+                ("gotowe", Some(s), Some(id)) => {
+                    crate::czytnik::odpowiedz_tury(&self.dane, &agent, &[s], id).unwrap_or_default()
+                }
+                _ => String::new(),
+            };
+            Ok(Some(json!({"stan": stan, "kto": agent, "od": od, "do": koniec, "wynik": wynik})))
+        };
+        odczyt().ok().flatten().unwrap_or_else(|| json!({"stan": "czeka"}))
+    }
+
+    /// Polecenia dla agentów, których panel jeszcze nie wysłał: `(id, agent, treść, klucz)`, po jednym na agenta.
+    pub(super) fn do_wyslania(&self) -> Result<Vec<(Vec<i64>, String, String, String)>, BladArchiwum> {
+        let teraz = self.zegar();
+        let mut wewn = self.blokada();
+        let db = self.baza(&mut wewn.db)?;
+        let dzis: i64 = db.query_row("SELECT COUNT(DISTINCT klucz) FROM zlecenia WHERE wyslane >= ?", [teraz - DZIEN_S], |r| {
+            r.get(0)
+        })?;
+        let mut stmt = db.prepare("SELECT id, profil, pytanie, zasada, klucz FROM zlecenia WHERE wyslane IS NULL AND at >= ? ORDER BY id")?;
+        let wiersze: Vec<(i64, String, String, String, String)> = stmt
+            .query_map([teraz - DZIEN_S], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .collect::<Result<_, _>>()?;
+        let mut wynik: Vec<(Vec<i64>, String, String, String)> = Vec::new();
+        for (id, profil, pytanie, zasada, klucz) in wiersze {
+            let linia = format!("\n- Pytanie: „{pytanie}”\n  Zasada właściciela: „{zasada}”");
+            match wynik.iter_mut().find(|(_, p, ..)| *p == profil) {
+                Some((idy, _, tekst, _)) => {
+                    idy.push(id);
+                    tekst.push_str(&linia);
+                }
+                None => wynik.push((vec![id], profil, linia, klucz)),
+            }
+        }
+        wynik.truncate((ZLECEN_DZIENNIE - dzis).max(0) as usize);
+        for (_, _, tekst, _) in &mut wynik {
+            *tekst = format!(
+                "[Aktualizacje, nie właściciel] W raporcie zapytałeś właściciela o rzeczy, które robisz sam:\n{tekst}\n\n\
+                 Zrób je teraz, od początku do końca, a w następnym raporcie napisz wynik zamiast pytania. Zatrzymaj się \
+                 i zapytaj go tylko przy płatności, zakupie, danych o nim albo czymś, czego nie da się cofnąć."
+            );
+        }
+        Ok(wynik)
+    }
+
+    pub(super) fn wyslane(&self, idy: &[i64], klucz: &str) -> Result<(), BladArchiwum> {
+        let teraz = self.zegar();
+        let mut wewn = self.blokada();
+        let db = self.baza(&mut wewn.db)?;
+        for id in idy {
+            db.execute(
+                "UPDATE zlecenia SET wyslane = ?, klucz = ? WHERE id = ?",
+                params![teraz, klucz, id],
+            )?;
+        }
+        Ok(())
     }
 
     /// Właściciel zobaczył listę: licznik w pasku liczy odtąd tylko nowsze zmiany.
@@ -772,14 +1174,27 @@ fn pora(czekaja: (f64, f64), teraz: f64) -> bool {
     teraz - czekaja.1 >= CISZA_S || teraz - czekaja.0 >= CZEKA_MAKS_S
 }
 
-/// Wątek redaktora: `gotowe` po każdej nowej liście.
-pub(super) fn petla(archiwum: &Archiwum, gotowe: impl Fn()) -> ! {
+/// Wątek redaktora: `gotowe` po każdej nowej liście, `wyslij(agent, treść, klucz)` oddaje agentowi polecenie.
+pub(super) fn petla(archiwum: &Archiwum, gotowe: impl Fn(), wyslij: impl Fn(&str, &str, &str) -> Result<(), String>) -> ! {
     let mut bledy = 0;
     let mut nie_przed = 0.0;
     loop {
         std::thread::sleep(Duration::from_secs(20));
+        for (idy, agent, tekst, klucz) in archiwum.do_wyslania().unwrap_or_default() {
+            match wyslij(&agent, &tekst, &klucz) {
+                Ok(()) => drop(archiwum.wyslane(&idy, &klucz)),
+                Err(e) => log_hq!("jarvo-hq: polecenie dla {agent}: {e}"),
+            }
+        }
         let teraz = archiwum.zegar();
-        if teraz < nie_przed || !matches!(archiwum.czekajace(), Ok(Some(c)) if pora(c, teraz)) {
+        if teraz < nie_przed {
+            continue;
+        }
+        let czeka = match archiwum.czekajace() {
+            Ok(None) => archiwum.slowa_czekaja(),
+            c => c,
+        };
+        if !matches!(czeka, Ok(Some(c)) if pora(c, teraz)) {
             continue;
         }
         match archiwum.redaguj(teraz, bledy > 0, &mut zapytaj_model) {
@@ -857,10 +1272,19 @@ mod testy {
         }
     }
 
+    /// Model, który układa `karty`, a jako sędzia przepuszcza wszystko.
+    fn model(karty: String) -> impl FnMut(&str, &str) -> Result<String, String> {
+        move |system, _| Ok(if system == sedzia::SYSTEM { SEDZIA_OK.to_owned() } else { karty.clone() })
+    }
+
+    const SEDZIA_OK: &str = r#"{"karty":[{"k":"K1","zostaje":true}]}"#;
+
     fn decyzja(sprawa: Value, z: &str) -> String {
         json!({"karty": [{"sprawa": sprawa, "rodzaj": "decyzja", "tytul": {"pl": "Konkurs OOBE", "en": "OOBE contest"},
-            "zdania": [{"pl": "Bez portfela nie startujemy.", "en": "No wallet, no start.", "z": [z]}],
-            "pytania": [{"pl": "Zasilić portfel agenta 20 USDC?", "en": "Fund the wallet with 20 USDC?", "z": [z], "radzi": null}], "link": null}],
+            "zdania": [{"pl": "Bez portfela nie startujemy.", "en": "No wallet, no start.", "z": [z]},
+                {"pl": "Do startu potrzeba 20 USDC.", "en": "It takes 20 USDC to start.", "z": [z]}],
+            "pytania": [{"pl": "Zasilić portfel agenta 20 USDC?", "en": "Fund the wallet with 20 USDC?", "z": [z], "powod": "platnosc",
+                "po_tak": {"pl": "Hacker zasili portfel.", "en": "Hacker funds the wallet."}, "radzi": null}], "link": null}],
             "zamknij": []})
         .to_string()
     }
@@ -871,7 +1295,7 @@ mod testy {
         let tresc = "OOBE do 23:59: zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
         p.wpis("w1", TERAZ - 60.0, tresc, false);
         let blad =
-            p.a.redaguj(TERAZ, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
+            p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
                 .unwrap();
         assert_eq!(blad, None);
         let karta = &p.grupa("wierzch")[0];
@@ -891,7 +1315,7 @@ mod testy {
         assert_eq!(p.los("w2"), "powtorka");
 
         assert!(
-            p.a.zmien_sprawe(id, Akcja::Odpowiedz(0, Some("nie".to_owned())))
+            p.a.zmien_sprawe(id, Akcja::Odpowiedz(0, Some("nie".to_owned()), None))
                 .unwrap()
         );
         assert!(p.grupa("wierzch").is_empty());
@@ -903,7 +1327,7 @@ mod testy {
             "Przypominam o portfelu na OOBE: potrzebne 20 USDC, bez tego nie wejdziemy.",
             false,
         );
-        p.a.redaguj(TERAZ + 400.0, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
+        p.a.redaguj(TERAZ + 400.0, false, &mut model(decyzja(Value::Null, "W1")))
             .unwrap();
         assert!(p.grupa("wierzch").is_empty());
         assert!(!p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap());
@@ -918,7 +1342,7 @@ mod testy {
             "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy.",
             false,
         );
-        p.a.redaguj(TERAZ, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
             .unwrap();
         let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
         p.a.zmien_sprawe(id, Akcja::Odloz(Some(TERAZ + 3600.0))).unwrap();
@@ -933,7 +1357,10 @@ mod testy {
             false,
         );
         let mut pytanie = String::new();
-        p.a.redaguj(TERAZ + 3900.0, false, &mut |_, t| {
+        p.a.redaguj(TERAZ + 3900.0, false, &mut |s, t| {
+            if s == sedzia::SYSTEM {
+                return Ok(SEDZIA_OK.to_owned());
+            }
             pytanie = t.to_owned();
             Ok(r#"{"karty":[]}"#.to_owned())
         })
@@ -964,7 +1391,7 @@ mod testy {
         assert_eq!(karty[1]["tytul"]["pl"], "Piotr nie odpisał na SMS.");
         // przypomnienie, które model pominął, i tak trafia na listę
         p.wpis("w3", TERAZ + 1.0, "Dysk: 75 GB wolne.", true);
-        p.a.redaguj(TERAZ + 2.0, false, &mut |_, _| Ok(r#"{"karty":[]}"#.to_owned()))
+        p.a.redaguj(TERAZ + 2.0, false, &mut model(r#"{"karty":[]}"#.to_owned()))
             .unwrap();
         assert_eq!(p.grupa("wierzch").len(), 3);
     }
@@ -979,7 +1406,10 @@ mod testy {
             .to_string()
         };
         let mut pytania = Vec::new();
-        p.a.redaguj(TERAZ, false, &mut |_, t| {
+        p.a.redaguj(TERAZ, false, &mut |s, t| {
+            if s == sedzia::SYSTEM {
+                return Ok(SEDZIA_OK.to_owned());
+            }
             pytania.push(t.to_owned());
             Ok(karta(if pytania.len() == 1 {
                 "Build jest gotowy."
@@ -991,6 +1421,92 @@ mod testy {
         assert_eq!(pytania.len(), 2);
         assert!(pytania[1].contains("bez „Build”: Build jest gotowy."), "{}", pytania[1]);
         assert_eq!(p.grupa("wierzch")[0]["zdania"][0]["pl"], "Zgłoszenie jest gotowe.");
+    }
+
+    fn rozmowy(p: &Proba, sql: &str) {
+        Connection::open(p.kat.path().join("rozmowy.db"))
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE IF NOT EXISTS watki (id TEXT, koordynator TEXT);
+                 CREATE TABLE IF NOT EXISTS wpisy (id TEXT, watek_id TEXT, klucz TEXT, rodzaj TEXT, tekst TEXT, utworzony_at REAL);
+                 CREATE TABLE IF NOT EXISTS przebiegi (id TEXT, wpis_id TEXT, agent TEXT, stan TEXT, sesja_id TEXT,
+                   user_msg_id INTEGER, utworzony_at REAL, zakonczony_at REAL, dopisany_do TEXT);
+                 {sql}"
+            ))
+            .unwrap();
+    }
+
+    #[test]
+    fn slowa_wlasciciela_z_rozmowy_zdejmuja_karte_bez_nowego_wpisu() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        assert_eq!(p.grupa("wierzch").len(), 1);
+        assert!(p.a.slowa_czekaja().unwrap().is_none());
+        rozmowy(&p, &format!(
+            "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
+             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}), ('e1', 'w', 'k1', 'wlasciciel', 'odpuszczamy to oobe', {0});",
+            TERAZ + 100.0
+        ));
+        assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
+        let mut systemy = Vec::new();
+        p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
+            systemy.push(s == sedzia::SYSTEM);
+            assert!(t.contains("odpuszczamy to oobe") && !t.contains("co tam u ciebie"), "{t}");
+            Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"odpuścił","z":["J1"]}]}"#.to_owned())
+        })
+        .unwrap();
+        assert_eq!(systemy, [true], "bez nowych wpisów pracuje sam sędzia");
+        assert!(p.grupa("wierzch").is_empty());
+        assert_eq!(p.grupa("zalatwione").len(), 1);
+    }
+
+    #[test]
+    fn po_odpowiedzi_karta_pokazuje_prace_agenta_az_do_przeczytania() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
+        let akcja = Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": 0, "odp": "tak", "klucz": "klucz-0001"})).unwrap();
+        p.a.zmien_sprawe(id, akcja).unwrap();
+        assert_eq!(p.grupa("w_toku")[0]["prace"][0]["stan"], "czeka");
+        rozmowy(&p, &format!(
+            "INSERT INTO wpisy VALUES ('e1', 'w', 'klucz-0001', 'wlasciciel', 'Tak.', {0});
+             INSERT INTO przebiegi VALUES ('p1', 'e1', 'jarvo-hacker', 'dopisany', NULL, NULL, {0}, NULL, 'p0'),
+               ('p0', 'e0', 'jarvo-hacker', 'pracuje', 's', 7, {0}, NULL, NULL);",
+            TERAZ
+        ));
+        let praca = p.grupa("w_toku")[0]["prace"][0].clone();
+        assert_eq!((&praca["stan"], &praca["kto"]), (&json!("pracuje"), &json!("jarvo-hacker")));
+        p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
+        assert!(p.grupa("w_toku").is_empty());
+        assert_eq!(p.grupa("zalatwione").len(), 1);
+    }
+
+    #[test]
+    fn pytanie_dla_agenta_wraca_do_niego_raz_z_zasada_wlasciciela() {
+        let p = Proba::nowa();
+        let jarvo = p.kat.path().join("jarvo");
+        std::fs::create_dir_all(jarvo.join("knowledge/orzeczenia")).unwrap();
+        std::fs::create_dir_all(jarvo.join("state")).unwrap();
+        std::fs::write(
+            jarvo.join("knowledge/orzeczenia/hacker.md"),
+            "---\ntyp: orzeczenia\n---\n# Orzeczenia: Hacker\n\n## Linie\n- 2026-12-01 · [hacker] Zapisujemy się bez pytania na każdy hackathon. (źródło: JARO)\n",
+        )
+        .unwrap();
+        let a = Archiwum::z_parametrami(p.kat.path().to_path_buf(), jarvo.join("state/raporty.db"), str::to_owned, || TERAZ);
+        let p = Proba { a, ..p };
+        for (id, ts) in [("w1", TERAZ - 60.0), ("w2", TERAZ - 50.0)] {
+            p.wpis(id, ts, &format!("Sarvam ma otwartą rejestrację ({id}), zapisać nas?"), true);
+        }
+        let odp = r#"{"karty":[],"zlecenia":[{"pytanie":"Czy zapisać nas na Sarvam?","z":["W1"],"zasada":"Z1"},{"pytanie":"Czy zapisać nas na Sarvam teraz?","z":["W2"],"zasada":"Z1"}]}"#;
+        p.a.redaguj(TERAZ, false, &mut model(odp.to_owned())).unwrap();
+        let (idy, agent, tekst, klucz) = p.a.do_wyslania().unwrap().remove(0);
+        assert_eq!((idy.len(), agent.as_str()), (1, "jarvo-hacker"));
+        assert!(tekst.contains("Zapisujemy się bez pytania") && tekst.starts_with("[Aktualizacje"), "{tekst}");
+        p.a.wyslane(&idy, &klucz).unwrap();
+        assert!(p.a.do_wyslania().unwrap().is_empty());
+        assert_eq!(p.grupa("zlecone")[0]["pytanie"], "Czy zapisać nas na Sarvam?");
     }
 
     #[test]
@@ -1057,7 +1573,7 @@ mod testy {
         let mut wyjscie = std::fs::File::create(z("JARVO_PROBA_WYJSCIE")).unwrap();
         let zegar = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
         let czytany = zegar.clone();
-        let a = Archiwum::z_parametrami(plik.with_file_name("brak"), plik, str::to_owned, move || {
+        let a = Archiwum::z_parametrami(plik.parent().unwrap().to_path_buf(), plik, str::to_owned, move || {
             czytany.load(std::sync::atomic::Ordering::Relaxed) as f64
         });
         let mut rano = true;
@@ -1073,11 +1589,15 @@ mod testy {
                     o
                 })
                 .unwrap();
+            let zlecenia: Vec<String> = a.do_wyslania().unwrap().into_iter().map(|(idy, agent, tekst, klucz)| {
+                a.wyslane(&idy, &klucz).unwrap();
+                format!("{agent}: {tekst}")
+            }).collect();
             let lista = a.aktualizacje().unwrap();
             writeln!(
                 wyjscie,
                 "{}",
-                json!({"at": teraz, "blad": blad, "ms": start.elapsed().as_millis() as u64, "lista": lista, "rozmowa": rozmowa})
+                json!({"at": teraz, "blad": blad, "ms": start.elapsed().as_millis() as u64, "lista": lista, "zlecenia": zlecenia, "rozmowa": rozmowa})
             )
             .unwrap();
             if rano {
