@@ -250,12 +250,18 @@ Metadane (miejsce GPS, telefon, daty, autor, opisy) nie przechodzą przez żadn�
 a `--usun-metadane` daje ten sam plik bez nich, bez przekodowania; `--metadane` pokazuje, co plik mówi o człowieku.
 Dokumenty też: PDF (exiftool + qpdf przepisuje plik) i DOCX, XLSX, PPTX, ODT, ODS, ODP (właściwości w XML czyści
 sam skrypt: autor, firma, program, szablon, daty, historia zmian, własne pola); komentarze i śledzone zmiany
-z nazwiskami skrypt tylko wskazuje.
+z nazwiskami skrypt tylko wskazuje. Najpierw idą zamiany wbudowane w program (skrzynia `rust/jarvo-konwerter`, biblioteki
+w tabeli niżej): działają na każdym systemie od razu po instalacji, a wynik jest czytany od nowa i porównywany ze źródłem.
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [Pillow](https://github.com/python-pillow/Pillow) + [pillow-heif](https://github.com/bigcat88/pillow_heif) (z obrazu Hermesa) | zdjęcia: HEIC z iPhone'a, AVIF, WebP, PNG, JPG, TIFF, ICO, PSD (odczyt); zdjęcia → PDF | MIT-CMU / BSD-3 | 2026-09 | skrypt |
-| FFmpeg (z obrazu Hermesa) | wideo, audio, GIF, SVG → PNG; H.264 z MOV do MP4 samym przepakowaniem | LGPL/GPL | n/d | skrypt |
+| [image](https://github.com/image-rs/image) 0.25, [zune-jpeg](https://github.com/etemesi254/zune-image) 0.5, [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) 0.7, [webp](https://github.com/jaredforth/webp) 0.3 z libwebp Google, [pic-scale](https://github.com/awxkee/pic-scale) 0.7 | wbudowane: JPG, PNG, WebP, GIF, BMP, TIFF, ICO, TGA, PPM, QOI, PSD, zmniejszanie | MIT / Apache-2.0 (jpeg-encoder także IJG, libwebp i pic-scale BSD-3) | 2026-12 | biblioteka |
+| [resvg](https://github.com/linebender/resvg) 0.51 | wbudowane: SVG → obraz z czcionkami systemu | Apache-2.0 / MIT | 2026-12 | biblioteka |
+| [hayro](https://github.com/LaurenzV/hayro) 0.10 i [pdf-writer](https://github.com/typst/pdf-writer) 0.16 | wbudowane: strony PDF → PNG i JPG, zdjęcia → PDF | Apache-2.0 / MIT | 2026-12 | biblioteka |
+| [draco-core](https://github.com/Filyus/draco-rust) 2.7 | wbudowane: siatki GLB spakowane Draco (GLB → STL, OBJ); siatki [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT) rozpakowuje własny kod według wzorcowego dekodera | Apache-2.0 | 2026-12 | biblioteka |
+| [brotli](https://github.com/dropbox/rust-brotli) 8, [wuff](https://github.com/nicoburns/wuff) 0.2.9 i [skrifa](https://github.com/googlefonts/fontations) 0.50 | wbudowane: czcionki TTF i OTF ↔ WOFF2, odczyt WOFF; skrifa porównuje kształt liter przed i po (wydania, które dzielą brotli i skrifę z hayro) | BSD-3 / MIT / Apache-2.0 | 2026-12 | biblioteka |
+| [Pillow](https://github.com/python-pillow/Pillow) + [pillow-heif](https://github.com/bigcat88/pillow_heif) (z obrazu Hermesa) | zdjęcia: HEIC z iPhone'a, AVIF, animacje; reszta w zapasie za zamianami wbudowanymi | MIT-CMU / BSD-3 | 2026-09 | skrypt |
+| FFmpeg (z obrazu Hermesa) | wideo, audio, GIF; H.264 z MOV do MP4 samym przepakowaniem | LGPL/GPL | n/d | skrypt |
 | [Ghostscript](https://www.ghostscript.com) (z OCRmyPDF) | PDF → obrazy stron, tekst, mniejszy PDF | AGPL-3.0 (osobny program) | 2026-09 | CLI |
 | [qpdf](https://github.com/qpdf/qpdf) (natywnie 12.4.4: zip z wydania, [`vendor/natywne.yaml`](../vendor/natywne.yaml); przegląd 2026-10-24) | łączenie PDF, liczba stron, przepisanie PDF po usunięciu metadanych | Apache-2.0 | 2026-09 | CLI |
 | [Pandoc](https://github.com/jgm/pandoc) (natywnie 3.15: zip lub tar.gz z wydania; przegląd 2026-10-24) | DOCX, ODT, Markdown, HTML, EPUB, RTF między sobą (filtr Lua bez plików z dysku i z sieci; natywnie z `--data-dir`, bez katalogu danych pandoca właściciela) | GPL-2.0-or-later | 2026-10 | CLI |

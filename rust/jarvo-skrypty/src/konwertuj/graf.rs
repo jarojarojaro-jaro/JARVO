@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 
+use super::wbudowane::Powod;
 use serde_json::{Map, Value};
 
 use super::biblioteki;
@@ -17,8 +18,10 @@ use super::narzedzia::{
     as_posix, brak_chrome, chromium, program, soffice, ze_snapa, Blad,
 };
 use super::pdf;
+use super::wbudowane;
 
 pub const SILNIKI: &[&str] = &[
+    wbudowane::SILNIK,
     "pillow",
     "ffmpeg",
     "pdfium",
@@ -34,6 +37,7 @@ const TYLKO_PIERWSZY: &[(&str, &str)] = &[("pdf", "txt")];
 
 pub fn dostepny(nazwa: &str) -> bool {
     match nazwa {
+        wbudowane::SILNIK => true,
         "pillow" => biblioteki::pillow_dostepny(),
         "ffmpeg" => ffmpeg::ffmpeg_dostepny(),
         "pdfium" => pdf::pdfium_dostepny(),
@@ -49,6 +53,7 @@ pub fn dostepny(nazwa: &str) -> bool {
 
 fn krawedzie(nazwa: &str) -> Vec<(String, String, f64)> {
     match nazwa {
+        wbudowane::SILNIK => wbudowane::krawedzie(),
         "pillow" => biblioteki::pillow_krawedzie(),
         "ffmpeg" => ffmpeg::ffmpeg_krawedzie(),
         "pdfium" => pdf::pdfium_krawedzie(),
@@ -64,10 +69,14 @@ fn krawedzie(nazwa: &str) -> Vec<(String, String, f64)> {
 
 pub type Krawedz = (String, f64, &'static str);
 
-fn graf() -> HashMap<String, Vec<Krawedz>> {
+/// (z, na, silnik)
+pub type Krok = (String, String, String);
+
+/// Krawędzie dostępnych silników oprócz `bez`.
+fn graf(bez: Option<&str>) -> HashMap<String, Vec<Krawedz>> {
     let mut g: HashMap<String, Vec<Krawedz>> = HashMap::new();
     for &sil in SILNIKI {
-        if !dostepny(sil) {
+        if bez == Some(sil) || !dostepny(sil) {
             continue;
         }
         for (a, b, koszt) in krawedzie(sil) {
@@ -82,7 +91,7 @@ struct Wezel {
     koszt: f64,
     n: usize,
     f: String,
-    droga: Vec<(String, String, String)>,
+    droga: Vec<Krok>,
 }
 
 impl PartialEq for Wezel {
@@ -112,9 +121,9 @@ impl Ord for Wezel {
     }
 }
 
-pub fn trasy(z: &str) -> HashMap<String, Vec<(String, String, String)>> {
-    let g = graf();
-    let mut best: HashMap<String, Vec<(String, String, String)>> = HashMap::new();
+fn trasy(z: &str, bez: Option<&str>) -> HashMap<String, Vec<Krok>> {
+    let g = graf(bez);
+    let mut best: HashMap<String, Vec<Krok>> = HashMap::new();
     let mut kolejka: BinaryHeap<std::cmp::Reverse<Wezel>> = BinaryHeap::new();
     kolejka.push(std::cmp::Reverse(Wezel {
         koszt: 0.0,
@@ -162,16 +171,18 @@ pub fn trasy(z: &str) -> HashMap<String, Vec<(String, String, String)>> {
     best
 }
 
+/// Najtańsza droga z `z` na `na`; `bez` pomija silnik, który ten plik już odrzucił.
 pub fn trasa(
     z: &str,
     na: &str,
     opt: Option<&Opcje>,
-) -> Option<Vec<(String, String, String)>> {
+    bez: Option<&str>,
+) -> Option<Vec<Krok>> {
     if z == na {
         if !opt.is_some_and(Opcje::zmienia) {
             return None;
         }
-        let g = graf();
+        let g = graf(bez);
         let mut najlepsza: Option<(f64, usize, String)> = None;
         if let Some(lista) = g.get(z) {
             for (i, (b, k, sil)) in lista.iter().enumerate() {
@@ -192,7 +203,7 @@ pub fn trasa(
         }
         return najlepsza.map(|(_, _, sil)| vec![(z.to_owned(), z.to_owned(), sil)]);
     }
-    trasy(z).remove(na)
+    trasy(z, bez).remove(na)
 }
 
 pub fn podpowiedz(z: &str, na: &str) -> String {
@@ -203,8 +214,8 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
         )
     };
     if (wymaga_lo(na) || wymaga_lo(z)) && soffice().is_none() {
-        return format!(
-            " Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {}",
+        return dw!(
+            " Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {}", " Spreadsheets, presentations and old Office files need LibreOffice: {}",
             rada_libreoffice()
         );
     }
@@ -213,17 +224,17 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
             matches!(g, "dokument" | "tekst" | "arkusz" | "prezentacja")
         })
     {
-        return " Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, jarvo skrypt ocr).".to_owned();
+        return dw!(" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, jarvo skrypt ocr).", " A PDF cannot become a Word file or a spreadsheet: --na txt gives plain text (a scan without text: skill odczyt-ekranu, jarvo skrypt ocr).");
     }
     if format_info(z).is_some_and(|(g, _, _)| matches!(g, "wideo" | "audio"))
         && format_info(na).is_some_and(|(g, _, _)| {
             matches!(g, "obraz" | "pdf" | "dokument" | "tekst")
         })
     {
-        return " Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk.".to_owned();
+        return dw!(" Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk.", " Video and sound can only become another video, a GIF or sound.");
     }
     if chromium().is_none() && (na == "pdf" || (z == "svg" && na == "png")) {
-        return format!(" Druk do PDF i SVG przez przeglądarkę: {}", brak_chrome());
+        return dw!(" Druk do PDF i SVG przez przeglądarkę: {}", " Printing to PDF and SVG through the browser: {}", brak_chrome());
     }
     String::new()
 }
@@ -233,18 +244,18 @@ pub fn rada_libreoffice() -> String {
         if let Some(p) = program(nazwa)
             && ze_snapa(&p)
         {
-            return "ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów systemu (np. apt install libreoffice) albo z libreoffice.org.".to_owned();
+            return dw!("ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów systemu (np. apt install libreoffice) albo z libreoffice.org.", "the snap version cannot see Jarvo's files (snap sandbox), so install LibreOffice from system packages (e.g. apt install libreoffice) or from libreoffice.org.");
         }
     }
-    "zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam (Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.".to_owned()
+    dw!("zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam (Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.", "install it on this computer with the regular installer from libreoffice.org; Jarvo will find it on its own (Program Files, Applications, a system package or /opt), no settings needed.")
 }
 
 pub fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
     let z = norm(src_fmt);
     if !format_znany(&z) {
-        return Err(Blad(format!("Nie znam formatu „{src_fmt}”.")));
+        return Err(Blad(dw!("Nie znam formatu „{src_fmt}”.", "Unknown format “{src_fmt}”.")));
     }
-    let t = trasy(&z);
+    let t = trasy(&z, None);
     let mut cele_fmt: Vec<String> = t.keys().cloned().collect();
     cele_fmt.sort_by_key(|f| {
         let grupa = format_info(f).and_then(|(g, _, _)| indeks_grupy(g)).unwrap_or(usize::MAX);
@@ -274,7 +285,7 @@ pub fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
 }
 
 pub fn formaty() -> Value {
-    let g = graf();
+    let g = graf(None);
     let wej: BTreeSet<&str> = g.keys().map(String::as_str).collect();
     let wyj: BTreeSet<&str> = g
         .values()
@@ -315,7 +326,41 @@ pub fn formaty() -> Value {
     Value::Object(wynik)
 }
 
-pub fn zamien(
+/// Jeden krok trasy: pliki wyniku i kroki, które naprawdę je zrobiły. Gdy zamiana wbudowana mówi, że pliku nie umie,
+/// ten sam krok idzie programem z zewnątrz, o ile jest zainstalowany.
+pub fn krok(
+    (z, na, sil): &Krok,
+    src: &Path,
+    dst: &Path,
+    opt: &Opcje,
+    tmp: &Path,
+) -> Result<(Vec<PathBuf>, Vec<Krok>), Blad> {
+    let wykonany = || vec![(z.clone(), na.clone(), sil.clone())];
+    if sil != wbudowane::SILNIK {
+        return Ok((zamien(sil, src, dst, z, na, opt, tmp)?, wykonany()));
+    }
+    let powod = match wbudowane::zamien(src, dst, z, na, opt, tmp) {
+        Ok(p) => return Ok((p, wykonany())),
+        Err(Powod::Zly(e)) => return Err(Blad(e)),
+        Err(Powod::Nie(e)) => e,
+    };
+    let Some(zapas) = trasa(z, na, Some(opt), Some(wbudowane::SILNIK)) else {
+        return Err(Blad(powod));
+    };
+    let mut pliki = vec![src.to_path_buf()];
+    let ile = zapas.len();
+    for (i, (a, b, s)) in zapas.iter().enumerate() {
+        let mut nast = Vec::new();
+        for p in &pliki {
+            let cel = if i + 1 == ile { dst.to_path_buf() } else { super::formaty::ze_sufiksem(dst, &format!(".{i}.{b}"))? };
+            nast.extend(zamien(s, p, &cel, a, b, opt, tmp).map_err(|e| Blad(format!("{powod}; {e}")))?);
+        }
+        pliki = nast;
+    }
+    Ok((pliki, zapas))
+}
+
+fn zamien(
     sil: &str,
     src: &Path,
     dst: &Path,
@@ -334,18 +379,26 @@ pub fn zamien(
         "pandoc" => dokumenty::pandoc_zamien(src, dst, z, na, opt, tmp),
         "chromium" => dokumenty::chromium_zamien(src, dst, z, na, opt, tmp),
         "libreoffice" => dokumenty::lo_zamien(src, dst, z, na, opt, tmp),
-        _ => Err(Blad(format!("Nieznany silnik: {sil}"))),
+        _ => Err(Blad(dw!("Nieznany silnik: {sil}", "Unknown engine: {sil}"))),
     }
 }
 
-pub fn pillow_otwiera(fmt: &str) -> bool {
-    biblioteki::pillow_otwiera(fmt)
-}
-
-pub fn silnik_pillow_dostepny() -> bool {
-    biblioteki::pillow_dostepny()
-}
-
-pub fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Blad> {
-    biblioteki::obrazy_do_pdf(srcs, dst, opt)
+/// Obrazy jako strony jednego PDF; `false`, gdy któryś plik nie jest obrazem.
+pub fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Result<bool, Blad> {
+    let pillow = biblioteki::pillow_dostepny();
+    if !srcs.iter().all(|(_, f)| wbudowane::otwiera_obraz(f) || (pillow && biblioteki::pillow_otwiera(f))) {
+        return Ok(false);
+    }
+    if srcs.iter().all(|(_, f)| wbudowane::otwiera_obraz(f)) {
+        match wbudowane::obrazy_do_pdf(srcs, dst, opt) {
+            Ok(()) => return Ok(true),
+            Err(Powod::Nie(_)) if pillow && srcs.iter().all(|(_, f)| biblioteki::pillow_otwiera(f)) => {}
+            Err(Powod::Zly(e) | Powod::Nie(e)) => return Err(Blad(e)),
+        }
+    }
+    if !srcs.iter().all(|(_, f)| biblioteki::pillow_otwiera(f)) {
+        return Ok(false);
+    }
+    let pliki: Vec<PathBuf> = srcs.iter().map(|(p, _)| p.clone()).collect();
+    biblioteki::obrazy_do_pdf(&pliki, dst, opt).map(|()| true)
 }

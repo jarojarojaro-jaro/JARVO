@@ -33,6 +33,7 @@ pub const START_S: f64 = 30.0;
 pub const PLIK_LICZNIKA: &str = "licznik.json";
 pub const PLIK_ZATRZYMAJ: &str = "zatrzymaj";
 pub const PLIK_ZWOLNIJ: &str = "zwolnij";
+pub const PLIK_PRZYGOTUJ: &str = "przygotuj";
 pub const BUDZIK: &str = ".budzik";
 pub const OPIS_KOMENDY_COMPACT: &str = "Skompresuj kontekst sesji; po spacji możesz dodać, na czym się skupić";
 pub const ALIASY_COMPACT: [&str; 1] = ["compress"];
@@ -3241,6 +3242,24 @@ pub fn obudz(w: &Wpis) -> Result<(), Blad> {
     fs::write(&p, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &p))
 }
 
+/// Czy sesja odpowiadała w ostatnim `okres`; skrzynka zapisuje licznik po każdej odpowiedzi.
+pub fn uzywana_od(w: &Wpis, okres: Duration) -> bool {
+    let kiedy = skrzynka_path(w).and_then(|p| {
+        let p = p.join(PLIK_LICZNIKA);
+        fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .map_err(|e| Blad::systemu(e, &p))
+    });
+    kiedy.is_ok_and(|t| t.elapsed().is_ok_and(|w| w < okres))
+}
+
+/// Prośba o proces omp na zapas: skrzynka uruchamia go, zanim przyjdzie wiadomość (`sesje_omp::przygotuj`).
+pub fn przygotuj(w: &Wpis) -> Result<(), Blad> {
+    let p = skrzynka_path(w)?.join(PLIK_PRZYGOTUJ);
+    fs::write(&p, b"").map_err(|e| Blad::systemu(e, &p))?;
+    obudz(w)
+}
+
 /// Komendy, które skrzynka wykonuje.
 pub fn komendy_omp(w: &Wpis) -> Vec<Value> {
     if !w.blad.is_empty() {
@@ -4880,6 +4899,11 @@ mod testy_drugie {
             Some(100)
         );
         assert!(wynik_komendy(&w, "../x").is_err());
+        // prośba o proces na zapas budzi skrzynkę tym samym budzikiem, a nie jest wiadomością
+        fs::remove_file(&budzik).unwrap();
+        przygotuj(&w).unwrap();
+        assert!(budzik.is_file() && skrzynka_path(&w).unwrap().join(PLIK_PRZYGOTUJ).is_file());
+        assert!(czekajace(&w).unwrap().is_empty());
     }
 
     #[test]

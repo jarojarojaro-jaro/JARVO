@@ -8,7 +8,7 @@ members = [
     "jarvo-panel", "jarvo-pulpit", "jarvo-wiedza", "jarvo-zgody",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
-    "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-local-ai", "jarvo-nadzorca",
+    "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-konwerter", "jarvo-local-ai", "jarvo-nadzorca",
     "jarvo-odinstalowanie", "jarvo-os", "jarvo-sesje", "jarvo-siec", "jarvo-skarbiec",
     "jarvo-skrypty", "jarvo-stan", "jarvo-telefon", "jarvo-wideo", "jarvo-wiedza-cli",
 ]
@@ -105,5 +105,6 @@ opt-level = 2
 
 [profile.release]
 codegen-units = 1
-lto = "thin"
+# program jarvo mniejszy o 7 MB niż z "thin", budowa dłuższa o ok. jedną czwartą
+lto = "fat"
 strip = true

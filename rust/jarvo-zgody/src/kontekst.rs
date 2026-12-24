@@ -205,6 +205,11 @@ pub fn hermes_pyta_o_kod() -> bool {
     }
 }
 
+/// Opis narzędzia z rejestru Hermesa; bez wpisu pusty.
+pub fn opis_narzedzia(nazwa: &str) -> String {
+    jako_tekst(&wywolaj("opis_narzedzia", json!([nazwa])))
+}
+
 pub fn hermes_nieczytelne(polecenie: &str) -> bool {
     let w = wywolaj("hermes_nieczytelne", json!([polecenie]));
     !w.is_null() && jako_bool(&w)

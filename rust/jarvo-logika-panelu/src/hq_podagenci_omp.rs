@@ -3,19 +3,20 @@
 use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsStr;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{DateTime, NaiveDateTime};
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Number, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::zaokraglij;
 use jarvo_fundament::system;
 
 use crate::hq_konce_prac::{KoniecPracy, PONOW_S, StanKoncow, ZAPAS_S, ZWLOKA_S, tekst_odpowiedzi};
-use crate::hq_opis_zlecenia::{opis_dalszy, opis_zlecenia};
+use crate::hq_opis_zlecenia::{opis_dalszy, opis_w_trakcie, opis_zlecenia};
 use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
@@ -42,6 +43,8 @@ pub const OKNO_MAKS: usize = 4 * 1024 * 1024;
 pub const GLOWA: usize = 4096;
 pub const PRZOD: usize = 1024;
 pub const TYL: usize = 4096;
+/// Tyle razy pod rząd to samo polecenie z tymi samymi argumentami: podagent kręci się w kółko.
+const POWTORZEN: u32 = 8;
 
 pub const WZOR_NAZWY: &str = r"[A-Za-z][A-Za-z0-9_-]{0,63}";
 
@@ -93,6 +96,15 @@ impl Zuzycie {
         self.koszt += u["cost"]["total"].as_f64().unwrap_or(0.0);
     }
 
+    fn bez(&self, wczesniejsze: &Zuzycie) -> Zuzycie {
+        Zuzycie {
+            wejscie: self.wejscie.saturating_sub(wczesniejsze.wejscie),
+            wyjscie: self.wyjscie.saturating_sub(wczesniejsze.wyjscie),
+            pamiec: self.pamiec.saturating_sub(wczesniejsze.pamiec),
+            koszt: (self.koszt - wczesniejsze.koszt).max(0.0),
+        }
+    }
+
     fn json(&self) -> Value {
         let mut mapa = Map::new();
         mapa.insert("wejscie".to_owned(), Value::from(self.wejscie));
@@ -110,14 +122,20 @@ pub struct Widok {
     pub stan: Option<String>,
     pub faza: String,
     pub narzedzie: String,
+    /// Początek bieżącego zlecenia, a nie podagenta.
     pub od: Option<f64>,
     pub koniec: Option<f64>,
     pub model: Option<String>,
     pub poziom: Option<String>,
     /// Co robi, jednym zdaniem ze zlecenia.
     pub opis: String,
-    /// Liczba kroków i zużycie; brak, gdy transkrypt nie był policzony od początku.
+    /// Liczba kroków i zużycie bieżącego zlecenia; brak, gdy transkrypt nie był policzony od początku.
     pub licznik: Option<(u32, Zuzycie)>,
+    /// Od powstania podagenta: start, kroki i zużycie; tylko gdy dostał dalsze zlecenie.
+    pub razem: Option<(Option<f64>, u32, Zuzycie)>,
+    /// Ostatni krok bieżącego zlecenia; samo czekanie (`wait`) nim nie jest.
+    pub krok_at: Option<f64>,
+    pub powtarza: bool,
 }
 
 impl Widok {
@@ -145,6 +163,18 @@ impl Widok {
             mapa.insert("kroki".to_owned(), Value::from(*kroki));
             mapa.insert("zuzycie".to_owned(), zuzycie.json());
         }
+        if let Some((od, kroki, zuzycie)) = &self.razem {
+            mapa.insert(
+                "razem".to_owned(),
+                json!({"od": od.map_or(Value::Null, liczba), "kroki": kroki, "zuzycie": zuzycie.json()}),
+            );
+        }
+        if let Some(krok_at) = self.krok_at {
+            mapa.insert("krok_at".to_owned(), liczba(krok_at));
+        }
+        if self.powtarza {
+            mapa.insert("powtarza".to_owned(), Value::Bool(true));
+        }
         Value::Object(mapa)
     }
 }
@@ -156,6 +186,14 @@ pub struct KoniecBiegu {
     pub od: Option<f64>,
     pub kiedy: f64,
     pub wynik: String,
+}
+
+/// Dalsze zlecenie: kiedy przyszło i ile podagent miał już za sobą.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Dalsze {
+    od: f64,
+    kroki: u32,
+    zuzycie: Zuzycie,
 }
 
 /// Stan jednego podagenta z ogona transkryptu.
@@ -178,6 +216,12 @@ pub struct Podagent {
     pub opis: String,
     pub kroki: u32,
     pub zuzycie: Zuzycie,
+    pub dalsze: Option<Dalsze>,
+    pub krok_at: Option<f64>,
+    /// Ostatnie polecenie (skrót) i ile razy przyszło pod rząd.
+    pub polecenie: (u64, u32),
+    /// Skończył i jeszcze nic nie zrobił: następna wiadomość go budzi.
+    pub po_koncu: bool,
     /// Licznik obejmuje cały transkrypt do `bajt`.
     pub policzone: bool,
     /// Zbierane są końce biegów po tej chwili; nieskończoność wyłącza zbieranie.
@@ -208,6 +252,10 @@ impl Podagent {
             opis: String::new(),
             kroki: 0,
             zuzycie: Zuzycie::default(),
+            dalsze: None,
+            krok_at: None,
+            polecenie: (0, 0),
+            po_koncu: false,
             policzone: true,
             konce_od: f64::INFINITY,
             konce: Vec::new(),
@@ -244,6 +292,10 @@ impl Podagent {
         }
         self.kroki = calosc.kroki;
         self.zuzycie = calosc.zuzycie;
+        self.dalsze = calosc.dalsze;
+        self.krok_at = calosc.krok_at;
+        self.polecenie = calosc.polecenie;
+        self.po_koncu = calosc.po_koncu;
         self.konce = calosc.konce;
         self.bieg_od = calosc.bieg_od;
         self.bieg_ruszyl = calosc.bieg_ruszyl;
@@ -253,23 +305,26 @@ impl Podagent {
     /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu i do końców biegów.
     pub fn linia(&mut self, ln: &[u8], ruch: f64) {
         let pracowal = self.stan.as_deref() == Some("pracuje");
+        let po_koncu = self.po_koncu;
         self.wpis(ln, ruch);
-        if !pracowal && self.stan.as_deref() == Some("pracuje") {
-            self.dalsze_zlecenie(ln);
-        }
-        if self.konce_od == f64::INFINITY {
-            return;
-        }
         let przod = &ln[..ln.len().min(PRZOD)];
         let Some((typ, rodzaj)) = dopasuj_typ(przod) else {
             return;
         };
+        let wiadomosc = typ == b"custom_message" || (typ == b"message" && szukaj_rola(przod) == Some(b"user"));
+        let dalsze = wiadomosc && self.dalsze_zlecenie(ln, po_koncu, ruch);
+        if self.konce_od == f64::INFINITY {
+            return;
+        }
         let asystent = typ == b"message" && szukaj_rola(przod) == Some(b"assistant");
         let ruszyl = asystent || typ == b"session" || rodzaj == Some(b"tool_execution_start");
         if self.stan.as_deref() == Some("pracuje") {
             if !pracowal {
                 self.nowy_bieg(szukaj_czas(przod).and_then(epoka).unwrap_or(ruch), asystent);
                 self.bieg_ruszyl = false;
+            }
+            if dalsze {
+                self.bieg_od = self.dalsze.map(|d| d.od);
             }
             self.bieg_ruszyl |= ruszyl;
             return;
@@ -338,6 +393,9 @@ impl Podagent {
                 let nazwa = szukaj_pola(przod, b"\"toolName\":", Some(64), dozwolone_narz, false)
                     .map(|b| String::from_utf8_lossy(b).into_owned());
                 self.pracuje("narzedzie", nazwa);
+                self.po_koncu = false;
+                self.krok(ln, ruch);
+                self.powtorka(ln);
             } else if rodzaj == Some(b"session_exit".as_slice()) && self.stan.as_deref() == Some("pracuje") {
                 let zrodlo = if ln.len() <= TYL { ln } else { przod };
                 let kiedy = match szukaj_czas(zrodlo) {
@@ -385,6 +443,9 @@ impl Podagent {
         }
         let rola = szukaj_rola(przod).unwrap_or(b"");
         self.licz(rola, ln);
+        if rola == b"toolResult" {
+            self.krok(ln, ruch);
+        }
         if rola != b"assistant" {
             if rola == b"toolResult" || rola == b"user" || rola == b"developer" || rola == b"bashExecution" {
                 self.pracuje("model", None);
@@ -407,8 +468,37 @@ impl Podagent {
             };
             self.koniec(stan, kiedy);
         } else {
+            self.po_koncu = false;
             self.pracuje("model", None);
         }
+    }
+
+    /// Początek albo wynik narzędzia; `wait` czeka tylko na własne prace w tle.
+    fn krok(&mut self, ln: &[u8], ruch: f64) {
+        let przod = &ln[..ln.len().min(PRZOD)];
+        if szukaj_pola(przod, b"\"toolName\":", Some(64), dozwolone_narz, false) != Some(b"wait") {
+            self.krok_at = Some(szukaj_czas(przod).and_then(epoka).unwrap_or(ruch));
+        }
+    }
+
+    /// Liczy to samo polecenie pod rząd. Długie argumenty transkrypt ucina („…”), więc ich nie da się porównać.
+    fn powtorka(&mut self, ln: &[u8]) {
+        if self.narzedzie == "wait" {
+            return;
+        }
+        let args = memchr::memmem::find(ln, b"\"args\":").and_then(|od| {
+            let koniec = memchr::memmem::rfind(ln, b"},\"id\":")?;
+            ln.get(od..koniec)
+        });
+        let Some(args) = args.filter(|a| memchr::memmem::find(a, "…".as_bytes()).is_none()) else {
+            self.polecenie = (0, 0);
+            return;
+        };
+        let mut skrot = DefaultHasher::new();
+        (&self.narzedzie, args).hash(&mut skrot);
+        let skrot = skrot.finish();
+        let ile = if self.polecenie.0 == skrot { self.polecenie.1 } else { 0 };
+        self.polecenie = (skrot, ile + 1);
     }
 
     /// Opis i model ze zlecenia; model tylko, gdy transkrypt nie podał go wcześniej.
@@ -427,16 +517,19 @@ impl Podagent {
         }
     }
 
-    /// Wiadomość od zlecającego, która budzi podagenta po końcu: jego robota jest teraz opisana w niej.
-    fn dalsze_zlecenie(&mut self, ln: &[u8]) {
+    /// Wiadomość, od której liczy się bieżące zlecenie: każda, która budzi podagenta po końcu, a w trakcie pracy
+    /// tylko nowa robota od zlecającego. Krótka odpowiedź, pytanie o postęp i ogłoszenie do wszystkich nią nie są.
+    fn dalsze_zlecenie(&mut self, ln: &[u8], po_koncu: bool, ruch: f64) -> bool {
         const OD_AGENTA: &str = "Incoming IRC message from agent `Main`:";
         const OD_RODZICA: &str = "<irc from=\"parent\"";
-        let przod = String::from_utf8_lossy(&ln[..ln.len().min(PRZOD)]);
-        if !przod.contains(OD_AGENTA) && !przod.contains("<irc from=\\\"parent\\\"") {
-            return;
+        let przod = &ln[..ln.len().min(PRZOD)];
+        let ma = |znak: &[u8]| memchr::memmem::find(przod, znak).is_some();
+        let zlecajacy = ma(OD_AGENTA.as_bytes()) || ma(b"<irc from=\\\"parent\\\"");
+        if !zlecajacy && !(po_koncu && ma(b"Incoming IRC message from agent `")) {
+            return false;
         }
         let Ok(v) = serde_json::from_slice::<Value>(ln) else {
-            return;
+            return false;
         };
         let tresc = if v["message"].is_object() {
             &v["message"]["content"]
@@ -458,10 +551,38 @@ impl Podagent {
             .find_map(|z| tekst.split_once(z))
             .map_or("", |(_, r)| r);
         let po = po.split_once('\n').map_or(po, |(_, r)| r);
-        let opis = opis_dalszy(po.split("If response expected").next().unwrap_or(po));
+        let po = ["If response expected", "Sent while waiting", "</irc>"]
+            .iter()
+            .fold(po, |t, stopka| t.split(stopka).next().unwrap_or(t))
+            .trim();
+        let opis = if !zlecajacy || v["details"]["broadcast"] == true {
+            String::new()
+        } else {
+            let z_polecenia = if po_koncu { opis_dalszy(po) } else { String::new() };
+            if z_polecenia.is_empty() {
+                opis_w_trakcie(po)
+            } else {
+                z_polecenia
+            }
+        };
+        if opis.is_empty() && !po_koncu {
+            return false;
+        }
         if !opis.is_empty() {
             self.opis = opis;
         }
+        // przy długiej treści czas stoi dopiero za nią
+        let od = v["timestamp"]
+            .as_str()
+            .and_then(|c| epoka(c.as_bytes()))
+            .unwrap_or(ruch);
+        self.dalsze = Some(Dalsze {
+            od,
+            kroki: self.kroki,
+            zuzycie: self.zuzycie,
+        });
+        self.krok_at = Some(od);
+        true
     }
 
     pub fn ustaw_model(&mut self, ln: &[u8]) {
@@ -485,10 +606,11 @@ impl Podagent {
         self.stan = Some(stan.to_string());
         self.faza.clear();
         self.koniec = kiedy;
+        self.po_koncu = true;
     }
 
     pub fn widok(&self) -> Widok {
-        let od = opcjonalne_round(self.od);
+        let od = opcjonalne_round(self.dalsze.map(|d| d.od).or(self.od));
         let koniec = opcjonalne_round(self.koniec);
         let model = if self.model.is_empty() {
             None
@@ -510,7 +632,16 @@ impl Podagent {
             model,
             poziom,
             opis: self.opis.clone(),
-            licznik: self.policzone.then_some((self.kroki, self.zuzycie)),
+            licznik: self.policzone.then(|| match self.dalsze {
+                Some(d) => (self.kroki - d.kroki, self.zuzycie.bez(&d.zuzycie)),
+                None => (self.kroki, self.zuzycie),
+            }),
+            razem: self
+                .dalsze
+                .filter(|_| self.policzone)
+                .map(|_| (opcjonalne_round(self.od), self.kroki, self.zuzycie)),
+            krok_at: opcjonalne_round(self.krok_at),
+            powtarza: self.polecenie.1 >= POWTORZEN,
         }
     }
 }
@@ -890,6 +1021,7 @@ fn czytaj_podagenta(p: &mut Podagent, rozmiar: i64) {
         let start1 = (rozmiar - OKNO_START as i64).max(0) as usize;
         p.kroki = 0;
         p.zuzycie = Zuzycie::default();
+        p.dalsze = None;
         p.policzone = start1 == 0;
         let ile1 = (rozmiar - start1 as i64).max(0) as u64;
         let Some(dane1) = czytaj_bajty(&mut plik, start1, ile1) else {
@@ -2178,7 +2310,8 @@ mod testy {
                 "model",
                 "poziom",
                 "kroki",
-                "zuzycie"
+                "zuzycie",
+                "krok_at"
             ]
         );
         assert_eq!(widok["nazwa"].as_str(), Some("P"));
@@ -2258,6 +2391,181 @@ mod testy {
         assert!(k.lista().is_empty());
         let mut brak = Katalog::nowy(katalog.str() + "/nie-ma", None, false);
         assert!(!brak.tik(t));
+    }
+
+    /// 24.12 21:21 właściciel: „ten jeden to już 21 godzin pracuje”. Wpisy mają kształt prawdziwych transkryptów omp.
+    #[test]
+    fn czas_kroki_i_koszt_licza_sie_od_biezacego_zlecenia() {
+        const T: f64 = 1_798_100_000.0;
+        let iso = |t: f64| {
+            DateTime::from_timestamp((T + t) as i64, 0)
+                .unwrap()
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let mut p = Podagent::nowy("P".to_owned(), String::new());
+        let podaj = |p: &mut Podagent, linia: Value| p.linia(linia.to_string().as_bytes(), T);
+        let krok = |p: &mut Podagent, t: f64, narzedzie: &str, polecenie: &str| {
+            p.linia(
+                format!(
+                    r#"{{"type":"custom","customType":"tool_execution_start","data":{{"toolCallId":"t{t}","toolName":"{narzedzie}","startedAt":"{0}","args":{{"command":"{polecenie}"}}}},"id":"{t}","timestamp":"{0}"}}"#,
+                    iso(t)
+                )
+                .as_bytes(),
+                T,
+            );
+            p.linia(
+                format!(
+                    r#"{{"type":"message","id":"w{t}","timestamp":"{}","message":{{"role":"toolResult","toolCallId":"t{t}","toolName":"{narzedzie}"}}}}"#,
+                    iso(t + 1.0)
+                )
+                .as_bytes(),
+                T,
+            );
+            p.linia(
+                br#"{"type":"message","message":{"role":"assistant","usage":{"input":10,"output":1,"cost":{"total":0.5}},"stopReason":"toolUse"}}"#,
+                T,
+            );
+        };
+        let koniec = |p: &mut Podagent, t: f64| {
+            p.linia(
+                format!(
+                    r#"{{"type":"message","timestamp":"{}","message":{{"role":"assistant","stopReason":"stop"}}}}"#,
+                    iso(t)
+                )
+                .as_bytes(),
+                T,
+            );
+        };
+        // wiadomość w trakcie pracy i po końcu wygląda w transkrypcie inaczej
+        let w_trakcie = |p: &mut Podagent, t: f64, tresc: &str| {
+            let tresc = format!("[Wait interrupted by message]\n<irc from=\"parent\" agent=\"Main\">\n{tresc}\n</irc>");
+            podaj(
+                p,
+                json!({"type": "message", "id": "m", "timestamp": iso(t), "message": {"role": "user", "content": [{"type": "text", "text": tresc}]}}),
+            );
+        };
+        let budzi = |p: &mut Podagent, t: f64, od: &str, tresc: &str, wszyscy: bool| {
+            let tresc = format!(
+                "<irc>\nIncoming IRC message from agent `{od}`:\n\n{tresc}\n\nIf response expected, reply\n</irc>"
+            );
+            podaj(
+                p,
+                json!({"type": "custom_message", "customType": "irc:incoming", "content": tresc, "details": {"broadcast": wszyscy}, "timestamp": iso(t)}),
+            );
+        };
+        let stan = |p: &Podagent| {
+            let w = p.widok();
+            (w.od.unwrap() - T, w.licznik.unwrap().0, w.licznik.unwrap().1.koszt)
+        };
+        let dlugie = |t: &str| format!("{t}{}", " Szczegóły i miary są w raporcie obok.".repeat(12));
+
+        podaj(&mut p, json!({"type": "session", "id": "1", "timestamp": iso(0.0)}));
+        krok(&mut p, 10.0, "bash", "a");
+        krok(&mut p, 20.0, "bash", "b");
+        assert_eq!((stan(&p), p.widok().razem), ((0.0, 2, 1.0), None));
+
+        // krótka odpowiedź, pytanie o postęp i ogłoszenie do wszystkich nie są nowym zleceniem
+        w_trakcie(&mut p, 30.0, "Zrób najpierw Jarva, resztę potem.");
+        w_trakcie(
+            &mut p,
+            31.0,
+            &dlugie("JARO pyta, jak idzie. Napisz do agent://Main?progress, ile zostało."),
+        );
+        budzi(
+            &mut p,
+            32.0,
+            "Main",
+            &dlugie("Zatrzymaj zapytania do mostu i sprawdź port."),
+            true,
+        );
+        budzi(
+            &mut p,
+            33.0,
+            "Goose",
+            &dlugie("Sprawdź proszę, czy Twój egzamin działa."),
+            false,
+        );
+        assert_eq!(stan(&p), (0.0, 2, 1.0));
+        w_trakcie(&mut p, 40.0, &dlugie("Zrób teraz jedną wersję zamiast dwóch."));
+        krok(&mut p, 50.0, "bash", "c");
+        assert_eq!(stan(&p), (40.0, 1, 0.5));
+        assert_eq!(p.opis, "Zrób teraz jedną wersję zamiast dwóch");
+
+        // po końcu budzi każda wiadomość, choć przed nią omp dopisuje swoją; opis zmienia tylko zlecający
+        koniec(&mut p, 60.0);
+        podaj(
+            &mut p,
+            json!({"type": "custom_message", "customType": "eval-state-context", "timestamp": iso(1001.0)}),
+        );
+        budzi(
+            &mut p,
+            1000.0,
+            "Goose",
+            "Sprawdź proszę, czy Twój egzamin działa.",
+            false,
+        );
+        krok(&mut p, 1010.0, "bash", "d");
+        assert_eq!(stan(&p), (1000.0, 1, 0.5));
+        assert_eq!(p.opis, "Zrób teraz jedną wersję zamiast dwóch");
+        koniec(&mut p, 1020.0);
+        budzi(
+            &mut p,
+            5000.0,
+            "Main",
+            "Sprawdź trzy silniki pamięci na jednym teście.",
+            false,
+        );
+        assert_eq!(
+            (stan(&p), p.opis.as_str()),
+            ((5000.0, 0, 0.0), "Sprawdź trzy silniki pamięci na jednym teście")
+        );
+        let razem = p.widok().json()["razem"].clone();
+        assert_eq!((razem["od"].as_f64(), razem["kroki"].as_u64()), (Some(T), Some(4)));
+
+        // czekanie nie jest krokiem, a osiem takich samych poleceń pod rząd to kręcenie się w kółko
+        krok(&mut p, 5100.0, "bash", "curl x");
+        krok(&mut p, 6000.0, "wait", "");
+        assert_eq!(p.widok().krok_at, Some(T + 5101.0));
+        for i in 1..7 {
+            krok(&mut p, 6000.0 + f64::from(i), "bash", "curl x");
+        }
+        assert!(!p.widok().powtarza);
+        krok(&mut p, 6010.0, "bash", "curl x");
+        assert!(p.widok().powtarza);
+        krok(&mut p, 6020.0, "bash", "curl y");
+        assert!(!p.widok().powtarza);
+    }
+
+    /// Ręczny przegląd prawdziwych transkryptów (`OSF_SESJE`: katalog podagentów): co lista pokaże o każdym z nich.
+    #[test]
+    #[ignore = "podgląd ręczny: OSF_SESJE"]
+    fn zlecenia_z_prawdziwych_transkryptow() {
+        let mut pliki: Vec<PathBuf> = fs::read_dir(std::env::var("OSF_SESJE").unwrap())
+            .unwrap()
+            .flatten()
+            .map(|p| p.path())
+            .filter(|p| p.extension().is_some_and(|r| r == "jsonl") && !p.ends_with("changes.jsonl"))
+            .collect();
+        pliki.sort();
+        for plik in pliki {
+            let mut p = Podagent::nowy(
+                plik.file_stem().unwrap().to_string_lossy().into_owned(),
+                plik.to_string_lossy().into_owned(),
+            );
+            let start = std::time::Instant::now();
+            for ln in fs::read(&plik).unwrap().split(|b| *b == b'\n') {
+                let bylo = p.dalsze;
+                p.linia(ln, 0.0);
+                if p.dalsze != bylo {
+                    println!(
+                        "    {} {}",
+                        p.nazwa,
+                        serde_json::json!([p.dalsze.map(|d| d.od), p.opis])
+                    );
+                }
+            }
+            println!("{} ms {}", start.elapsed().as_millis(), p.widok().json());
+        }
     }
 
     struct AtrapaWpis {

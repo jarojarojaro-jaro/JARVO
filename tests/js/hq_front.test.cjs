@@ -2337,7 +2337,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -2374,6 +2374,22 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     for (const n of [2, 3, 5, 10, 22]) assert.strictEqual(P.T("pod.pracuje", { n }), `${n} subagentów pracuje`);
     P.T.wymus = "en";
     assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
+    P.T.wymus = "pl";
+  });
+
+  test("subagent: stoi od 15 minut, czeka na swoje prace albo powtarza to samo; całość tylko w dymku", () => {
+    const p = (x) => pa("A", "pracuje", { krok_at: 1000, ...x });
+    P.T.wymus = "pl";
+    assert.strictEqual(P.zastojPodagenta(p(), 1899), "");
+    assert.strictEqual(P.zastojPodagenta(p(), 1000 + 18 * 60), "stoi od 18 min");
+    assert.strictEqual(P.zastojPodagenta(p({ narzedzie: "wait" }), 1000 + 18 * 60), "czeka od 18 min");
+    assert.strictEqual(P.zastojPodagenta(p({ powtarza: true }), 1001), "powtarza to samo");
+    for (const x of [{ stan: "gotowe" }, { rodzaj: "program" }, { faza: "czeka" }, { krok_at: null }]) assert.strictEqual(P.zastojPodagenta(p(x), 9000), "");
+    assert.strictEqual(P.opisRazem(p(), 9000), "");
+    assert.strictEqual(P.opisRazem(p({ razem: { od: 0, kroki: 0, zuzycie: { koszt: 3.2 } } }), 4000), "");
+    assert.strictEqual(P.opisRazem(p({ razem: { od: 400, kroki: 0, zuzycie: { koszt: 3.2 } } }), 4000), "Od początku: 1 h 0 min · $3.20");
+    P.T.wymus = "en";
+    assert.strictEqual(P.zastojPodagenta(p(), 1000 + 18 * 60), "stuck for 18 min");
     P.T.wymus = "pl";
   });
 
@@ -2457,7 +2473,10 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     eq(U.wierszeUzycia(null), []);
     const awaria = { konta: [{ id: "commandcode", plan: "GOAT", blad_odczytu: "HTTP 401" }] };
     assert.strictEqual(U.wierszeUzycia(awaria)[0].bez, "Nie udało się odczytać zużycia (HTTP 401). Odśwież, aby sprawdzić ponownie.");
+    const zResetem = (okolo) => U.wierszeUzycia({ konta: [{ ...d.konta[1], reset_uzyty: { kiedy: reset, okolo } }] })[0].szczegol;
+    assert.strictEqual(zResetem(false), `Max 5x · mi…@gmail.com · reset wykorzystany ${Czas.data(reset)}, 18:49`);
     T.wymus = "en";
+    assert.ok(zResetem(true).endsWith(`reset used ${Czas.data(reset)}, around 18:49`));
     eq(U.wierszeUzycia(d).slice(2).map((k) => k.bez), ["Signed in, model grok-4.7. The provider does not report usage.",
       "Connected, the provider does not report usage.", "This account is not working: Google wymaga weryfikacji konta."]);
     assert.strictEqual(U.wierszeUzycia(d)[0].okna[0].etykieta, "5 hours");
@@ -3378,7 +3397,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
         return () => { zdarzenia[typ] = (zdarzenia[typ] || []).filter((x) => x !== fn); };
       },
     },
-    api: { limity: (swieze) => { wywolania.push({ t: teraz, swieze: !!swieze }); return Promise.resolve({ dostawcy: [] }); }, rozmowy: {} },
+    api: { limity: (swieze) => { wywolania.push({ t: teraz, swieze }); return Promise.resolve({ dostawcy: [] }); }, rozmowy: {} },
     Komendy: {}, Komunikaty: {}, akcje: {}, Wysuwka: () => null, Ikona: () => null,
     document: doc,
     setInterval: (f, ms) => { const id = interwaly.length + 1; interwaly.push({ id, f, ms, aktywny: true }); return id; },
@@ -3409,7 +3428,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
   await mikro();
   assert.strictEqual(wywolania.length, 3, "po przebieg.koniec odświeża");
-  assert.strictEqual(wywolania[2].swieze, true, "po końcu tury z ?swieze=1");
+  assert.strictEqual(wywolania[2].swieze, 1, "po końcu tury z ?swieze=1");
   // koniec tury spoza panelu (`rozmowca.stan`: pracuje -> wolny) również odświeża
   teraz += 10_000;
   zdarzenia["rozmowca.stan"].forEach((f) => f({ klucz: "s:op", stan: "pracuje" }));
@@ -3419,7 +3438,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   for (const tm of timery) if (tm.aktywny && tm.at <= teraz) { tm.aktywny = false; tm.f(); }
   await mikro();
   assert.strictEqual(wywolania.length, 4, "po rozmowca.stan pracuje->wolny odświeża");
-  assert.strictEqual(wywolania[3].swieze, true);
+  assert.strictEqual(wywolania[3].swieze, 1);
   // ukryta karta + brak tury + powrót po 10 s: zero zapytań
   teraz += 10_000;
   doc.hidden = true;
@@ -3435,7 +3454,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
   assert.strictEqual(wywolania.length, 5, "powrót do karty po 40 s odświeża");
-  assert.strictEqual(wywolania[4].swieze, true, "po powrocie z ?swieze=1");
+  assert.strictEqual(wywolania[4].swieze, 2, "po powrocie prosto od dostawcy");
   // ukryta karta + koniec tury w tle -> odświeżenie natychmiast po powrocie do karty
   doc.hidden = true;
   zdarzenia["przebieg.koniec"].forEach((f) => f({ watek_id: "w-inny", stan: "gotowe" }));
@@ -3444,7 +3463,7 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   (docSluchacze.visibilitychange || []).forEach((f) => f());
   await mikro();
   assert.strictEqual(wywolania.length, 6, "po powrocie po turze w tle odświeża");
-  assert.strictEqual(wywolania[5].swieze, true);
+  assert.strictEqual(wywolania[5].swieze, 1);
   sprzatania.forEach((f) => f());
 });
 

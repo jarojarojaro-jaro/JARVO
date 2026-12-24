@@ -154,6 +154,8 @@ async function plikApi(sciezka, zapas) {
 Object.assign(api, {
   // szkic pisanej wiadomości do szukania w pamięci (docs/WIEDZA.md §7); bez odpowiedzi i bez ponawiania
   szkic: (cialo) => zadanie("POST", "/szkic", cialo, { bez401: true }).catch(() => null),
+  // rozmowa z sesją omp otwarta albo właściciel zaczął pisać: jej proces wstaje przed „Wyślij”
+  gotowosc: (klucz) => zadanie("POST", `/rozmowcy/${kodujUrl(klucz)}/gotowosc`, {}, { bez401: true }).catch(() => null),
   rozmowy: {
     lista: (p) => zadanie("GET", `/rozmowy${zapytanieUrl(p)}`),                 // {filtr, q, limit, przed}
     utworz: (cialo) => zadanie("POST", "/rozmowy", cialo, { ponawiaj: !!cialo.wiadomosc }),   // {tytul, koordynator, czat?, wiadomosc?}
@@ -200,7 +202,7 @@ Object.assign(api, {
     zmien: (klucz, zmiana) => zadanie("PATCH", `/rozmowcy/${kodujUrl(klucz)}`, zmiana),   // {kolejnosc?}
   },
   // limity planów modeli w pasku (limity.rs)
-  limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
+  limity: (swieze) => zadanie("GET", swieze ? `/limity?swieze=${swieze === 2 ? 2 : 1}` : "/limity"),   // 2 = prosto od dostawcy
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
   // Aktualizacje (raporty.rs): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)

@@ -358,9 +358,9 @@ pub const MIN_SEKCJI: usize = 3;
 /// Sekcje pomijane przy dzieleniu notatki.
 pub const BEZ_SEKCJI: [&str; 2] = ["Powiązane", "Notatki (lista automatyczna)"];
 /// Limity kluczy notatki.
-pub const MAX_PYTAN_KLUCZY: usize = 6;
+pub const MAX_PYTAN_KLUCZY: usize = 12;
 pub const MAX_ZNAKOW_PYTANIA: usize = 200;
-pub const MAX_SLOW_KLUCZY: usize = 10;
+pub const MAX_SLOW_KLUCZY: usize = 20;
 pub const MAX_ZNAKOW_SLOWA: usize = 60;
 /// Maksymalna liczba aliasów jednej notatki.
 pub const MAX_ALIASOW: usize = 8;

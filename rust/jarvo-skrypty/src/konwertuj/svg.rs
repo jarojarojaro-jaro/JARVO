@@ -58,8 +58,9 @@ pub fn rozmiar_svg(src: &Path) -> Result<(f64, f64), Blad> {
     let dane = poczatek(src, 1 << 16);
     let poczatek_tekst = String::from_utf8_lossy(&dane);
     let Some(m) = SVG_KORZEN.captures(&poczatek_tekst) else {
-        return Err(Blad(format!(
+        return Err(Blad(dw!(
             "{}: to nie wygląda na SVG (brak znacznika <svg>).",
+            "{}: this does not look like an SVG (no <svg> tag).",
             super::formaty::nazwa_pliku(src)
         )));
     };

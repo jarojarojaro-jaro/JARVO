@@ -230,6 +230,9 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
   // zwykła rozmowa (model bez pamięci), kilku adresatów i komenda idą bez szukania w czasie pisania
   const agentSzkicu = a.agenci.length === 1 && a.agenci[0] !== DO_CZAT && !tekst.trimStart().startsWith("/") ? a.agenci[0] : null;
   const szkicWyslany = useSzkicPamieci(tekst, agentSzkicu, watek);
+  // raz po otwarciu rozmowy i raz, gdy w pustym polu pojawia się tekst
+  const pisze = !!tekst.trim();
+  useEffect(() => { if (agentSzkicu && agentSzkicu.startsWith("s:")) api.gotowosc(agentSzkicu); }, [agentSzkicu, pisze]);
 
   // ------------------------------------------------------------------- komendy po „/” (33-komendy.js)
   // adresat komendy: wybrany chipem na tę wiadomość, inaczej serwer bierze koordynatora albo rozmówcę wątku
@@ -294,9 +297,14 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // ------------------------------------------------------------------- załączniki
   const dodajPliki = async (lista) => {
+    const zaDuzo = [];
     for (const f of [...(lista || [])]) {
       if (ZAL_OBRAZ.test(f.type || "")) {
-        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) { pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS }), true); continue; }
+        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) {
+          zaDuzo.push(f.name || "obraz");
+          pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS, nazwy: zaDuzo.join(", ") }), true, 7000);
+          continue;
+        }
         try {
           const dane = await imageDataUrl(f);
           const suma = stan.current.obrazy.reduce((s, o) => s + o.dane.length, 0) + dane.length;

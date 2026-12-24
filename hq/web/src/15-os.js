@@ -267,7 +267,7 @@ const Os = (() => {
       }
       case "rozmowca.stan": {
         const zm = {};
-        for (const k of ["stan", "stan_od", "czeka", "powod", "terminal_od"]) if (k in d) zm[k] = d[k];
+        for (const k of ["stan", "stan_od", "czeka", "inne", "powod", "terminal_od"]) if (k in d) zm[k] = d[k];
         const rozmowcy = rozmowcyZmiana(s.rozmowcy, d.klucz, zm);
         return rozmowcy === s.rozmowcy ? s : { ...s, rozmowcy };
       }

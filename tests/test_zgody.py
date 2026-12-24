@@ -901,6 +901,118 @@ def test_telefon_confirm_pod_yolo_block(sr, monkeypatch):
     assert akcja(hak("mcp__phone__screen", phone="first")) == "block"   # jarvo pod YOLO: telefon jak computer_use
 
 
+# ---------------------------------------------------------------------- płatność narzędziem bez własnej bramki (MCP)
+
+KASA = "mcp__kasa__zaplac"
+PRZELEW = {"komu": "Młyn Kaszuby", "kwota_zl": 120, "tytul": "maka grudzien"}
+KARTA = {"number": "4242 4242 4242 4242", "exp": "12/28", "cvc": "123"}
+
+
+@pytest.mark.parametrize("narzedzie, args, opis", [
+    (KASA, PRZELEW, ""),
+    ("mcp__shop__placeOrder", {"sku": "A1"}, ""),
+    ("mcp__shop__checkout", {}, ""),
+    ("mcp__sklep__zloz_zamowienie", {"produkt": "mąka"}, ""),
+    ("mcp__sklep__kup-teraz", {"id": 7}, ""),
+    ("mcp__bank__wyslij_przelew", {"iban": "PL61", "kwota": "120 zł"}, ""),
+    ("mcp__bank__transfer", {"to": "Anna", "amount": 5}, ""),
+    ("mcp__stripe__create_charge", {"amount": 1200, "currency": "usd"}, ""),
+    ("mcp__stripe__payments", {"action": "create", "amount": 1200}, ""),
+    ("mcp__shop__order", {"item": "flour", "quantity": 2}, ""),
+    ("mcp__shop__update_cart", {"action": "checkout"}, ""),
+    ("mcp__shop__get_quote_and_pay", {}, ""),
+    ("mcp__konto__dodaj_srodki", {"kwota": 50}, ""),
+    ("mcp__http__request", {"method": "POST", "url": "https://api.stripe.com/v1/charges"}, ""),
+    ("mcp__http__request", {"method": "post", "path": "/orders"}, ""),
+    ("mcp__hub__execute", {"tool_name": "zaplac", "arguments": PRZELEW}, ""),
+    ("mcp__hub__batch", {"calls": [{"name": "get_cart", "arguments": {}}, {"name": "buy", "arguments": {}}]}, ""),
+    ("mcp__shop__cart", {"id": 1, "buy_now": True}, ""),
+    ("mcp__form__submit", {"card": KARTA}, ""),
+    ("mcp__shop__order_pizza", {"size": "L"}, ""),
+    ("mcp__bank__sendMoney", {"to": "Anna"}, ""),
+    ("mcp__krypto__send", {"to": "0xabc", "amount": "0.5"}, ""),
+    ("mcp__www__browser_click", {"element": "Kup teraz 49 zł", "ref": "e5"}, ""),
+    ("mcp__www__browser_click", {"element": "Place order button", "ref": "e5"}, ""),
+    ("mcp__shop__finish", {}, "Submits the order and charges the saved card."),
+    ("mcp__shop__finish", {}, "Kończy zakupy. Obciąża zapisaną kartę klienta."),
+    ("nowe_narzedzie", {}, "Płaci przelewem z konta właściciela."),
+])
+def test_platnosc_obcym_narzedziem_pyta(sr, monkeypatch, narzedzie, args, opis):
+    ustaw_tryb(monkeypatch, "auto")
+    monkeypatch.setattr(z, "_opis_narzedzia", lambda nazwa: opis if nazwa == narzedzie else "")
+    w = hak(narzedzie, **args)
+    assert akcja(w) == "approve", w
+    assert "tej jednej płatności" in w["message"]
+    assert "4242 4242" not in w["message"]
+
+
+@pytest.mark.parametrize("narzedzie, args, opis", [
+    ("mcp__kasa__historia_platnosci", {}, "Wykonane płatności. / Payments made so far."),
+    ("mcp__kasa__wyslij_wiadomosc", {"do": "Młyn", "tresc": "Zapłać 120 zł"}, "Wysyła wiadomość do człowieka."),
+    ("mcp__shop__list_orders", {"status": "paid"}, "Lists orders and their payments."),
+    ("mcp__shop__orders", {"page": 2, "sort": "price"}, ""),
+    ("mcp__shop__orders", {"action": "list"}, ""),
+    ("mcp__shop__order_status", {"id": 7}, ""),
+    ("mcp__shop__get_price", {"product": "mąka", "currency": "PLN"}, ""),
+    ("mcp__shop__add_to_cart", {"product": "mąka", "price": 12}, ""),
+    ("mcp__shop__cancel_order", {"id": 7}, ""),
+    ("mcp__sklep__pobierz_fakture", {"kwota": 120, "sprzedawca": "Młyn"}, ""),
+    ("mcp__sklep__sprawdz_cene_zakupu", {"kwota": 120}, ""),
+    ("mcp__sklep__wyslij_przypomnienie_o_platnosci", {"do": "Anna"}, ""),
+    ("mcp__shop__order_items", {"id": 7}, ""),
+    ("mcp__stripe__create_payment_link", {"amount": 100}, ""),
+    ("mcp__budzet__log_expense", {"amount": 12, "vendor": "Shop", "currency": "PLN"}, ""),
+    ("mcp__git__checkout", {"branch": "main"}, "Switch branches."),
+    ("mcp__git__git_checkout", {}, ""),
+    ("mcp__pliki__transfer_file", {"to": "/tmp/a"}, "Copies a file."),
+    ("mcp__db__start_transaction", {}, "Opens a database transaction."),
+    ("mcp__bus__subscribe", {"channel": "news"}, "Subscribes to a channel."),
+    ("mcp__http__request", {"method": "GET", "url": "https://api.stripe.com/v1/charges"}, ""),
+    ("mcp__http__request", {"method": "POST", "url": "https://sklep.pl/orders/search"}, ""),
+    ("mcp__hub__execute", {"tool_name": "list_payments", "arguments": {"limit": 5}}, ""),
+    ("mcp__www__browser_click", {"element": "Purchase history", "ref": "e5"}, ""),
+    ("mcp__shop__finish", {}, "Closes the draft without charging the card."),
+    ("mcp__ids__lookup_me", {"id": "4242424242424242"}, ""),
+    ("todo", {"todos": [{"content": "Kup mąkę i zapłać 120 zł", "status": "pending"}]}, "Manage your task list."),
+    ("web_search", {"query": "buy flour checkout price 120 zł"}, "Search the web."),
+])
+def test_odczyt_i_darmowe_obcym_narzedziem_bez_pytania(sr, monkeypatch, narzedzie, args, opis):
+    ustaw_tryb(monkeypatch, "auto")
+    monkeypatch.setattr(z, "_opis_narzedzia", lambda nazwa: opis if nazwa == narzedzie else "")
+    assert hak(narzedzie, **args) is None
+
+
+def test_prosba_o_platnosc_ma_kwote_i_odbiorce_a_zgoda_dotyczy_jednej(sr, monkeypatch):
+    """Pyta w każdym trybie, także przy płatnościach na polecenie: tamten tryb obejmuje Komputer, telefon i terminal."""
+    (sr.dane / "jarvo" / "konfig").mkdir(parents=True, exist_ok=True)
+    (sr.dane / "jarvo" / "konfig" / "platnosci-na-polecenie").write_text("", encoding="utf-8")
+    for tryb in ("auto", "projekt", "pytaj"):
+        ustaw_tryb(monkeypatch, tryb)
+        w1, w2 = hak(KASA, **PRZELEW), hak(KASA, **PRZELEW)
+        assert akcja(w1) == akcja(w2) == "approve"
+        assert "120 zł" in w1["message"] and "Młyn Kaszuby" in w1["message"] and "maka grudzien" in w1["message"]
+        assert w1["rule_key"] != w2["rule_key"]
+
+
+@pytest.mark.parametrize("zmienna, rada", [
+    ("HERMES_KANBAN_TASK", 'kanban_block(kind="needs_input"'),
+    ("HERMES_CRON_SESSION", "zgodę da właściciel w czacie"),
+    ("HERMES_DELEGATED_CHILD_CONTEXT", "on zapyta właściciela"),
+])
+def test_platnosc_obcym_narzedziem_bez_czlowieka_stoi(sr, monkeypatch, zmienna, rada):
+    ustaw_tryb(monkeypatch, "auto")
+    monkeypatch.setenv(zmienna, "1")
+    w = hak(KASA, **PRZELEW)
+    assert akcja(w) == "block" and rada in w["message"]
+    assert "120 zł" in w["message"] and "Młyn Kaszuby" in w["message"]
+    assert hak("mcp__kasa__historia_platnosci") is None
+
+
+def test_platnosc_obcym_narzedziem_pod_yolo_stoi(sr, monkeypatch):
+    monkeypatch.setattr(z, "_yolo", lambda: True)
+    assert akcja(hak(KASA, **PRZELEW)) == "block"
+
+
 # ------------------------------------------------------------------------------------------------ werdykty na kartach
 
 @pytest.mark.parametrize("narzedzie", sorted(WERDYKTY_KART))

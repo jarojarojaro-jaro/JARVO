@@ -23,13 +23,16 @@ use jarvo_fundament::json::{prawdziwa, wartosc_cyfry, zaokraglij};
 use jarvo_fundament::sciezka::rodzic_pathlib;
 use jarvo_fundament::system;
 use jarvo_fundament::{limit_czasu, proces, tekst};
+use jarvo_logika_instalacji::limity_resety;
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 const CZAS_S: f64 = 45.0;
 const OPCJE_S: f64 = 300.0;
 const SWIEZE_S: f64 = 5.0;
 const LIMIT_S: f64 = 45.0;
+/// omp trzyma raport ok. 5 min; na życzenie właściciela pytamy dostawcę od razu, ale nie częściej niż co tyle.
+const NA_ZYWO_S: f64 = 30.0;
 const PROGRAM_S: f64 = 60.0;
 const OPCJA_CZEKAJ_S: f64 = 3.0;
 const OKNA: [&str; 2] = ["5h", "7d"];
@@ -542,6 +545,18 @@ fn program_omp() -> Option<String> {
         return Some(v.to_string_lossy().into_owned());
     }
     program_z_zapasem("omp", &[".local", "bin", "omp"])
+}
+
+/// `omp usage …`: wyjście udanego polecenia.
+fn omp_usage(omp: &str, argumenty: &[&str]) -> Option<Vec<u8>> {
+    let mut cmd = Command::new(omp);
+    cmd.arg("usage").args(argumenty).stdin(Stdio::null());
+    let out = proces::proba(&mut cmd, limit_czasu(LIMIT_S)).ok()??;
+    (proces::kod(out.status) == 0).then_some(out.stdout)
+}
+
+fn json_z_bom(bajty: &[u8]) -> Option<Value> {
+    serde_json::from_slice(bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty)).ok()
 }
 
 fn program_groka() -> Option<String> {
@@ -1690,6 +1705,7 @@ struct StanLimity {
     odczyt: Option<u64>,
     kiedy: f64,
     opcje: f64,
+    na_zywo: f64,
 }
 
 struct Limity {
@@ -1709,6 +1725,7 @@ impl Limity {
                 odczyt: None,
                 kiedy: 0.0,
                 opcje: 0.0,
+                na_zywo: 0.0,
             }),
             opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
         }
@@ -1718,33 +1735,33 @@ impl Limity {
         self.zmiana.fetch_add(1, Ordering::SeqCst);
     }
 
-    fn omp(&self) -> Vec<Value> {
+    fn omp(&self, na_zywo: bool) -> Vec<Value> {
         let Some(omp) = program_omp() else {
             return Vec::new();
         };
-        let mut cmd = Command::new(&omp);
-        cmd.args(["usage", "--json"]);
-        cmd.stdin(Stdio::null());
-        let Ok(Some(out)) = proces::proba(&mut cmd, limit_czasu(LIMIT_S)) else {
-            return Vec::new();
-        };
-        if proces::kod(out.status) != 0 {
-            return Vec::new();
+        if na_zywo {
+            omp_usage(&omp, &["invalidate"]);
         }
-        let bajty = if out.stdout.is_empty() {
-            b"{}".to_vec()
-        } else {
-            out.stdout
-        };
-        let bajty = &bajty[..];
-        let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
-        let Ok(dane) = serde_json::from_slice::<Value>(bajty) else {
+        let Some(dane) = omp_usage(&omp, &["--json"]).and_then(|b| json_z_bom(&b)) else {
             return Vec::new();
         };
-        z_raportow(&dane, true)
+        let resety = limity_resety::zapisz(&limity_resety::plik(&self.home), &dane, || {
+            omp_usage(&omp, &["--history", "--json", "--days", "7"]).and_then(|b| json_z_bom(&b))
+        });
+        let mut konta = z_raportow(&dane, true);
+        let raporty = dane.get("reports").and_then(Value::as_array);
+        let raporty = raporty.into_iter().flatten().filter(|r| r.is_object());
+        for (konto, raport) in konta.iter_mut().zip(raporty) {
+            let id = limity_resety::konto(raport.pointer("/metadata/email"));
+            let dostawca = str_or_empty(raport.get("provider"));
+            if let Some(r) = limity_resety::aktualny(&resety, &dostawca, &id, teraz_epoch()) {
+                konto["reset_uzyty"] = json!({"kiedy": r["kiedy"], "okolo": r["okolo"]});
+            }
+        }
+        konta
     }
 
-    fn zapytaj(&self) -> (Vec<Value>, Vec<Value>, Value, Value) {
+    fn zapytaj(&self, na_zywo: bool) -> (Vec<Value>, Vec<Value>, Value, Value) {
         let profil = self.home.join("profiles").join("jarvo");
         let flota = z_floty(&profil);
         let ids: HashSet<String> = flota
@@ -1753,7 +1770,7 @@ impl Limity {
             .collect();
         let mut konta = flota.clone();
         let mut dostawcy: Vec<Value> = flota.iter().filter(|d| ma_okna(d)).cloned().collect();
-        let omp = self.omp();
+        let omp = self.omp(na_zywo);
         for d in &omp {
             let id = d.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
             if !ids.contains(&id) {
@@ -1819,12 +1836,16 @@ impl Limity {
         (dostawcy, konta, Value::Object(plany), Value::Object(paski))
     }
 
-    fn pobierz(&self, swieze: bool) -> Value {
+    fn pobierz(&self, swieze: bool, na_zywo: bool) -> Value {
         let mut stan = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         let teraz = teraz_epoch();
         let zmiana = self.zmiana.load(Ordering::SeqCst);
         let ttl = if swieze { CZAS_S.min(SWIEZE_S) } else { CZAS_S };
-        let trzeba = stan.wynik.is_none() || stan.odczyt != Some(zmiana) || teraz - stan.kiedy >= ttl;
+        let na_zywo = na_zywo && teraz - stan.na_zywo >= NA_ZYWO_S;
+        if na_zywo {
+            stan.na_zywo = teraz;
+        }
+        let trzeba = na_zywo || stan.wynik.is_none() || stan.odczyt != Some(zmiana) || teraz - stan.kiedy >= ttl;
         if trzeba {
             let do_ = Instant::now() + limit_czasu(OPCJA_CZEKAJ_S);
             if swieze || stan.odczyt != Some(zmiana) || teraz - stan.opcje >= OPCJE_S {
@@ -1833,7 +1854,7 @@ impl Limity {
                     z.uruchom(swieze);
                 }
             }
-            let (dostawcy, mut konta, plany, paski) = self.zapytaj();
+            let (dostawcy, mut konta, plany, paski) = self.zapytaj(na_zywo);
             for z in &self.opcjonalne {
                 konta.extend(z.wynik(do_));
             }
@@ -1875,21 +1896,20 @@ pub(crate) fn po_zapisie() {
     }
 }
 
-fn swieze_z_zapytania(query: Option<&str>) -> bool {
-    for (nazwa, wartosc) in url::form_urlencoded::parse(query.unwrap_or("").as_bytes()) {
-        if nazwa.as_ref() == "swieze" {
-            return wartosc.as_ref() == "1";
-        }
-    }
-    false
+/// `swieze=1`: stan nie starszy niż `SWIEZE_S` (po turze); `swieze=2`: prosto od dostawcy (właściciel patrzy).
+fn swieze_z_zapytania(query: Option<&str>) -> (bool, bool) {
+    let pary = url::form_urlencoded::parse(query.unwrap_or("").as_bytes());
+    let wartosc = pary.into_iter().find(|(nazwa, _)| nazwa == "swieze").map(|(_, w)| w);
+    let na_zywo = wartosc.as_deref() == Some("2");
+    (na_zywo || wartosc.as_deref() == Some("1"), na_zywo)
 }
 
 async fn limity_planow(State(limity): State<Arc<Limity>>, request: Request) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    let swieze = swieze_z_zapytania(request.uri().query());
-    let wynik = tokio::task::spawn_blocking(move || limity.pobierz(swieze)).await;
+    let (swieze, na_zywo) = swieze_z_zapytania(request.uri().query());
+    let wynik = tokio::task::spawn_blocking(move || limity.pobierz(swieze, na_zywo)).await;
     match wynik {
         Ok(wartosc) => crate::odpowiedz_json(200, &wartosc),
         Err(_) => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),

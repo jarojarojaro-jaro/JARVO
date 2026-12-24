@@ -19,6 +19,14 @@ ICC = {"jpg", "png", "webp", "avif", "tiff", "heic"}
 PIKEPDF_FILTRY = {"/DCTDecode", "/FlateDecode", "/LZWDecode", "/RunLengthDecode"}
 
 
+JEZYK = {"en": False}
+
+
+def _dw(pl: str, en: str) -> str:
+    """Komunikat w języku właściciela (zadanie niesie `en`)."""
+    return en if JEZYK["en"] else pl
+
+
 def _nowy_rozmiar(w: int, h: int, spec: list | None) -> tuple[int, int]:
     """Docelowe wymiary (bez powiększania, proporcje zachowane)."""
     if not spec or w <= 0 or h <= 0:
@@ -42,7 +50,8 @@ def _klatki(src: str, na: str, spec: list | None):
     try:
         im = Image.open(src)
     except UnidentifiedImageError:
-        raise ValueError("to nie jest obraz albo plik jest uszkodzony") from None
+        raise ValueError(_dw("to nie jest obraz albo plik jest uszkodzony",
+                             "this is not an image or the file is damaged")) from None
     anim = getattr(im, "is_animated", False) and na in ANIMOWANE
     czasy, klatki = [], []
     for f in [f.copy() for f in ImageSequence.Iterator(im)] if anim else [im]:
@@ -127,7 +136,8 @@ def mniejszy_pdf(z: dict) -> dict:
     try:
         pdf = pikepdf.open(z["zrodlo"])
     except pikepdf.PasswordError:
-        return {"blad": "PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz."}
+        return {"blad": _dw("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz.",
+                            "The PDF is password-protected: remove the protection and try again.")}
     with pdf:
         for strona in pdf.pages:
             x0, y0, x1, y1 = (float(v) for v in strona.mediabox)
@@ -172,6 +182,7 @@ ZADANIA = {"obraz": obraz, "pdf-z-obrazow": pdf_z_obrazow, "mniejszy-pdf": mniej
 
 def main() -> int:
     z = json.loads(sys.stdin.buffer.read())
+    JEZYK["en"] = bool(z.get("en"))
     try:
         wynik = ZADANIA[z["zadanie"]](z)
     except Exception as e:  # noqa: BLE001  (program pokazuje opis zamiast śladu stosu)

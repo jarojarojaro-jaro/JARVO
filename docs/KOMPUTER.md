@@ -282,7 +282,7 @@ wiadomości po ocenie do sterownika CDP w tym samym procesie:
 oznacza, że w aktywnej rozmowie Jarva rozpoczętej wiadomością właściciela decyzję o wykonaniu płatności podejmuje model.
 `komputer` w akcji `stan` pokazuje wtedy `platnosci_na_polecenie: true`. Nie ma drugiego kliknięcia ani wymogu ceny
 na przycisku. Model ocenia polecenie, sklep i kwotę, więc błędna interpretacja wiadomości lub strony może prowadzić do wydatku.
-Tryb nie obejmuje zadań z listy ani innych agentów. Komputer nie blokuje w tej turze żadnego kliknięcia płatności
+Tryb nie obejmuje zadań z listy, innych agentów ani obcych narzędzi (wtyczek MCP), które pytają przy każdej płatności. Komputer nie blokuje w tej turze żadnego kliknięcia płatności
 (kolejna próba, CVV i potwierdzenie po 3-D Secure, kwota, strona), tylko zapisuje każdą próbę w historii (decyzja JARO 19.12).
 Tryb działa na kolejnych stronach HTTPS, również po przejściu do pośrednika i w turze z aktywnego potwierdzenia w tej rozmowie.
 Historia innych poleceń na tej samej domenie nie blokuje zakupu. Przed nowym poleceniem sprawdź stan poprzedniego zamówienia:

@@ -35,6 +35,8 @@ przez Jarva), research i fakty (`jarvo-sherlock` albo jego raport), strony (`jar
     jeden fakt na wpis, stary zastępuję.
 12. **Pulpit** (`pulpit`, skille `kdenlive` i `edytor-hq`): Kdenlive i edytor HQ na pulpicie serwera otwieram do podglądu
     i poprawek, a montaż i render robię poleceniami (`jarvo skrypt projekt`, `jarvo skrypt melt`).
+13. **Zamiana formatu pliku** (film, dźwięk, GIF, zdjęcie, napisy) idzie przez `jarvo skrypt konwertuj <plik> --na <format>`,
+    a ffmpeg i Pillow są do montażu i obróbki.
 
 ## Mapa workflowów
 | Sytuacja | Skill |

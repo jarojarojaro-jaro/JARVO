@@ -1074,6 +1074,73 @@ pub fn przygotuj_powloki(u: &Uklad, agenci: &[String]) -> Result<(), Blad> {
     Ok(())
 }
 
+fn git_ze_sciezki(env: &[(String, String)]) -> Option<PathBuf> {
+    let path_env = env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| OsString::from(v));
+    sys::ktory(OsStr::new("git"), path_env.as_deref()).map(PathBuf::from)
+}
+
+/// Git w katalogu nakładki, bez pytania o hasło.
+fn polecenie_gita(git: &Path, n: &Path, argumenty: &[&str], env: &[(String, String)]) -> (Vec<String>, Command) {
+    let mut argv = vec![git.to_string_lossy().into_owned(), "-C".to_owned(), tekst(n)];
+    argv.extend(argumenty.iter().map(|a| (*a).to_owned()));
+    let mut env_git = env.to_vec();
+    ustaw_env(&mut env_git, "GIT_TERMINAL_PROMPT", "0");
+    let polecenie = polecenie(&argv, None, &env_git);
+    (argv, polecenie)
+}
+
+/// Commity nakładki prywatnej, których nie ma w ostatniej budowie floty: (skrót, temat), od najnowszego. Pobiera je
+/// (`git fetch`), ale nie zmienia plików; bez sieci porównuje to, co jest na dysku. Pusto także bez gita i bez budowy.
+pub fn zmiany_nakladki(
+    u: &Uklad,
+    env: &[(String, String)],
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<Vec<(String, String)>, Blad> {
+    let env_mapa: HashMap<String, OsString> = env.iter().map(|(k, v)| (k.clone(), OsString::from(v))).collect();
+    let budowa = wczytaj_json(&zlacz(&u.build, "BUILD.json"));
+    let (Some(n), Some(git)) = (sciezki::nakladka(u, &env_mapa)?, git_ze_sciezki(env)) else {
+        return Ok(Vec::new());
+    };
+    if budowa.as_object().is_none_or(Map::is_empty) || !n.join(".git").exists() {
+        return Ok(Vec::new());
+    }
+    let mut git = |argumenty: &[&str]| -> Result<Option<String>, Blad> {
+        let (_, mut polecenie) = polecenie_gita(&git, &n, argumenty, env);
+        let mut przerwij = || przerwanie().map_err(Blad::bez_sciezki);
+        let wynik = proces::wynik::<Blad>(
+            &mut polecenie,
+            limit_czasu(CZAS_PULL),
+            false,
+            None,
+            &mut przerwij,
+            &mut proces::spij,
+        )?;
+        Ok(match wynik {
+            Ok(Some(w)) if w.status.success() => Some(sys::py_strip(&proces::tekst(&w.stdout)).to_owned()),
+            _ => None,
+        })
+    };
+    git(&["fetch", "--quiet"])?;
+    // instalacja robi `pull --ff-only`: zdalna gałąź wchodzi tylko wtedy, gdy jest dalszym ciągiem tej na dysku
+    let z_sieci = git(&["merge-base", "--is-ancestor", "HEAD", "@{upstream}"])?.is_some();
+    let cel = if z_sieci { "@{upstream}" } else { "HEAD" };
+    let zbudowany = budowa["nakladka"]["commit"].as_str().unwrap_or("");
+    let Some(nowy) = git(&["rev-parse", cel])?.filter(|c| c != zbudowany) else {
+        return Ok(Vec::new());
+    };
+    let zakres = format!("{zbudowany}..{nowy}");
+    let zmiany = match git(&["log", "--format=%h %s", &zakres])? {
+        Some(z) if !zbudowany.is_empty() && !z.is_empty() => z,
+        // pierwsza budowa z nakładką, cofnięta albo przepisana historia: sam commit, który wejdzie
+        _ => git(&["log", "-1", "--format=%h %s", &nowy])?.unwrap_or_default(),
+    };
+    Ok(linie_pythona(&zmiany)
+        .into_iter()
+        .filter_map(|l| l.split_once(' '))
+        .map(|(sha, temat)| (sha.to_owned(), temat.to_owned()))
+        .collect())
+}
+
 /// Nakładka prywatna tej instalacji: JARVO_NAKLADKA albo `<root>/nakladka`. Gdy jest repo git, najpierw
 /// `git pull --ff-only`, najlepiej jak się da: błąd idzie do logu i nie zatrzymuje instalacji.
 pub fn nakladka_floty<E: From<Blad>>(
@@ -1090,24 +1157,11 @@ pub fn nakladka_floty<E: From<Blad>>(
     };
     log(&format!("Nakładka prywatna: {}", tekst(&n)))?;
     if n.join(".git").exists() {
-        let path_env = env.iter().find(|(k, _)| k == "PATH").map(|(_, v)| OsString::from(v));
-        let git = sys::ktory(OsStr::new("git"), path_env.as_deref());
-        let Some(git) = git else {
+        let Some(git) = git_ze_sciezki(env) else {
             log("  ! bez gita: nakładka bez git pull")?;
             return Ok(Some(n));
         };
-        let git_tekst = git.to_string_lossy().into_owned();
-        let argv = vec![
-            git_tekst,
-            "-C".to_owned(),
-            tekst(&n),
-            "pull".to_owned(),
-            "--ff-only".to_owned(),
-            "--quiet".to_owned(),
-        ];
-        let mut env_git = env.to_vec();
-        ustaw_env(&mut env_git, "GIT_TERMINAL_PROMPT", "0");
-        let mut polecenie = polecenie(&argv, None, &env_git);
+        let (argv, mut polecenie) = polecenie_gita(&git, &n, &["pull", "--ff-only", "--quiet"], env);
         let mut przerwanie_blad = || przerwanie().map_err(Blad::bez_sciezki);
         let mut sen = |s: f64| proces::spij::<Blad>(s);
         let wynik = proces::wynik::<Blad>(
@@ -2097,6 +2151,65 @@ mod testy {
         let wynik = nakladka_floty(&u, &env, &mut log, CZAS_PULL, &mut || Ok(()));
         assert_eq!(wynik.unwrap(), Some(sys::pathlib(nakladka.as_os_str())));
         assert_eq!(logi[1], "  ! bez gita: nakładka bez git pull");
+    }
+
+    #[test]
+    fn zmiany_nakladki_od_ostatniej_budowy() {
+        let t = Katalog::nowy();
+        let u = uklad(&t, "j");
+        let sciezka = std::env::var("PATH").unwrap_or_default();
+        let dom = tekst(t.sciezka());
+        let env = pary(&[
+            ("PATH", sciezka.as_str()),
+            ("HOME", dom.as_str()),
+            ("GIT_CONFIG_NOSYSTEM", "1"),
+        ]);
+        let zmiany = || {
+            let lista = zmiany_nakladki(&u, &env, &mut || Ok(())).unwrap();
+            lista.into_iter().map(|(_, temat)| temat).collect::<Vec<_>>()
+        };
+        let n = u.nakladka_domyslna();
+        let zdalne = t.sciezka().join("zdalne");
+        fs::create_dir_all(&zdalne).unwrap();
+        fs::create_dir_all(n.parent().unwrap()).unwrap();
+        let git = |katalog: &Path, argumenty: &[&str]| {
+            let w = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t", "-C"])
+                .arg(katalog)
+                .args(argumenty)
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .output()
+                .unwrap();
+            assert!(w.status.success(), "{argumenty:?}: {}", proces::tekst(&w.stderr));
+            sys::py_strip(&proces::tekst(&w.stdout)).to_owned()
+        };
+        git(&zdalne, &["init", "-q"]);
+        git(&zdalne, &["commit", "-q", "--allow-empty", "-m", "Pierwszy agent"]);
+        git(t.sciezka(), &["clone", "-q", &tekst(&zdalne), &tekst(&n)]);
+        let budowa = |commit: &str| {
+            pisz(
+                &u.build.join("BUILD.json"),
+                &json!({"nakladka": {"sciezka": tekst(&n), "commit": commit}}).to_string(),
+            );
+        };
+        // bez budowy nie ma czego porównać
+        assert!(zmiany().is_empty());
+        budowa("");
+        assert_eq!(zmiany(), ["Pierwszy agent"]);
+        budowa(&git(&n, &["rev-parse", "HEAD"]));
+        assert!(zmiany().is_empty());
+
+        // nowe commity na serwerze: widać je, a pliki nakładki zostają do instalacji
+        git(&zdalne, &["commit", "-q", "--allow-empty", "-m", "Nowy cennik"]);
+        git(&zdalne, &["commit", "-q", "--allow-empty", "-m", "Nowy dostawca"]);
+        let na_dysku = git(&n, &["rev-parse", "HEAD"]);
+        assert_eq!(zmiany(), ["Nowy dostawca", "Nowy cennik"]);
+        assert_eq!(git(&n, &["rev-parse", "HEAD"]), na_dysku);
+
+        // nakładka na dysku już nowsza niż budowa, a serwera nie ma
+        git(&n, &["pull", "-q", "--ff-only"]);
+        fs::rename(&zdalne, t.sciezka().join("znikly")).unwrap();
+        assert_eq!(zmiany(), ["Nowy dostawca", "Nowy cennik"]);
     }
 
     #[test]

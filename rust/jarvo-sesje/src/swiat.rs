@@ -18,6 +18,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
+use jarvo_logika_instalacji::limity_resety;
 use jarvo_logika_instalacji::paczka::{self, ObcaTura, Sasiad};
 use jarvo_logika_instalacji::sesje_omp::{
     self as rdzen, Arg, KategoriaBledu, RpcRdzen, SesjaRdzen, Swiat, TuraRdzen, WynikPolecenia, Zrodlo,
@@ -896,6 +897,15 @@ impl Swiat for SwiatNatywny {
             let _ = rdzen::odswiez_uzycie(&sw, &plik);
         });
         Ok(())
+    }
+
+    fn resety_limitow(&self, raporty: &Value) -> Vec<Value> {
+        limity_resety::zapisz(&limity_resety::plik(&self.u.dane), raporty, || {
+            let program = program_omp_z_env(&self.env, &self.home().ok()?)?;
+            let argv = [program.as_str(), "usage", "--history", "--json", "--days", "7"].map(str::to_owned);
+            let r = self.uruchom_polecenie(&argv, Some(45.0), true, &[]).ok()?;
+            jarvo_fundament::json::loads(&r.stdout).ok()
+        })
     }
 
     fn uruchom_polecenie(

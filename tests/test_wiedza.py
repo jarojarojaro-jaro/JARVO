@@ -999,7 +999,7 @@ def test_zepsuty_plik_kluczy_nie_psuje_szukania(skarbiec, capfd):
 
 
 def test_zapis_kluczy_w_limitach_bez_sekretow_posortowany(skarbiec):
-    """Plik kluczy: wpis w limitach (6 pytań po 200 znaków, 10 słów albo fraz po 60, bez powtórzeń bez względu na
+    """Plik kluczy: wpis w limitach (liczba pytań i słów, pytanie do 200 znaków, słowo albo fraza do 60, bez powtórzeń bez względu na
     wielkość liter, odstępy i ogonki, tylko teksty), posortowany po ścieżce, UTF-8 bez sekwencji \\u; wpis z sekretem
     odrzucony, a dotychczasowy wpis tej notatki zostaje."""
     sk = skarbiec
@@ -1008,14 +1008,14 @@ def test_zapis_kluczy_w_limitach_bez_sekretow_posortowany(skarbiec):
     audyt = {"pytania": ["kto sprawdza strony"], "slowa": ["kontrola"]}
     assert w.zapisz_klucze(sk, {
         "pojecia/audyt strony": audyt,
-        MUZYKA: {"pytania": ["czemu nutki nie idą", "Czemu  nutki nie IDA", *(f"pytanie {i}: " + "x" * 300 for i in range(7))],
-                 "slowa": ["nutki", "Nutki", 7, "y" * 100, *(f"slowo{i}" for i in range(12))]}}) == []
+        MUZYKA: {"pytania": ["czemu nutki nie idą", "Czemu  nutki nie IDA", *(f"pytanie {i}: " + "x" * 300 for i in range(w.MAX_PYTAN_KLUCZY + 1))],
+                 "slowa": ["nutki", "Nutki", 7, "y" * 100, *(f"slowo{i}" for i in range(w.MAX_SLOW_KLUCZY + 2))]}}) == []
     tekst = (sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8")
     dane = json.loads(tekst)
     assert list(dane) == [MUZYKA, "pojecia/audyt strony"] and "czemu nutki nie idą" in tekst
     pytania, slowa = dane[MUZYKA]["pytania"], dane[MUZYKA]["slowa"]
-    assert pytania[0] == "czemu nutki nie idą" and len(pytania) == 6 and len(pytania[1]) == 200
-    assert slowa[:3] == ["nutki", "y" * 60, "slowo0"] and len(slowa) == 10
+    assert pytania[0] == "czemu nutki nie idą" and len(pytania) == w.MAX_PYTAN_KLUCZY and len(pytania[1]) == 200
+    assert slowa[:3] == ["nutki", "y" * 60, "slowo0"] and len(slowa) == w.MAX_SLOW_KLUCZY
     tajne = {"pytania": ["jaki jest klucz sk-ant-api03-" + "A" * 30], "slowa": ["klucz"]}
     assert w.zapisz_klucze(sk, {"pojecia/audyt strony": tajne}) == ["pojecia/audyt strony"]
     tekst = (sk.root / w.PLIK_KLUCZY).read_text(encoding="utf-8")

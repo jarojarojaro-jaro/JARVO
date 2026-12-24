@@ -8,10 +8,11 @@ use serde_json::{Map, Value};
 use super::formaty::{rdzen, strony_lista, sufiks, Opcje, MAX_STRON};
 use super::narzedzia::{abspath, dolacz, mkdir_p, program, przenies, run, zapisz_tekst, Blad};
 
-fn le_path_z_wpisow(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
+/// Strony (numer, plik) pod nazwami wyniku: jedna bez numeru, kilka z numerem strony.
+pub fn strony_z_numerami(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
     if pary.is_empty() {
         return Err(Blad(
-            "Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).".to_owned(),
+            dw!("Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).", "No page was created (is the PDF damaged or encrypted?)."),
         ));
     }
     if pary.len() == 1 {
@@ -158,8 +159,8 @@ pub fn gs_zamien(
         && let Some(l) = liczba
         && l > MAX_STRON
     {
-        return Err(Blad(format!(
-            "PDF ma {l} stron: wybierz strony (--strony 1-20)."
+        return Err(Blad(dw!(
+            "PDF ma {l} stron: wybierz strony (--strony 1-20).", "The PDF has {l} pages: choose pages (--strony 1-20)."
         )));
     }
     let mut cmd = gs;
@@ -197,7 +198,7 @@ pub fn gs_zamien(
     pliki.sort();
     if pliki.is_empty() {
         return Err(Blad(
-            "Ghostscript nie utworzył stron (PDF uszkodzony albo zaszyfrowany?).".to_owned(),
+            dw!("Ghostscript nie utworzył stron (PDF uszkodzony albo zaszyfrowany?).", "Ghostscript did not create any pages (is the PDF damaged or encrypted?)."),
         ));
     }
     let numery: Vec<i64> = if let Some(lista) = lista.as_ref().filter(|l| l.len() == pliki.len()) {
@@ -206,7 +207,7 @@ pub fn gs_zamien(
         (1..=pliki.len() as i64).collect()
     };
     let pary: Vec<(i64, PathBuf)> = numery.into_iter().zip(pliki).collect();
-    le_path_z_wpisow(pary, dst)
+    strony_z_numerami(pary, dst)
 }
 
 // --------------------------------------------------------------------------- PDFium
@@ -228,7 +229,7 @@ fn pdfium_liczba_stron(pdf: &str) -> Result<i64, Blad> {
         .map_err(Blad)?
         .get("liczba")
         .and_then(Value::as_i64)
-        .ok_or_else(|| Blad("PDFium: brak liczby stron".to_owned()))
+        .ok_or_else(|| Blad(dw!("PDFium: brak liczby stron", "PDFium: no page count")))
 }
 
 fn numery_stron(lista: Option<Vec<i64>>, liczba: i64) -> String {
@@ -282,8 +283,8 @@ fn zadanie_pdfium(z: &Map<String, Value>) -> Result<Value, Blad> {
         return Ok(Value::Object(mapa));
     }
     if lista.is_none() && liczba > MAX_STRON {
-        return Err(Blad(format!(
-            "PDF ma {liczba} stron: wybierz strony (--strony 1-20)."
+        return Err(Blad(dw!(
+            "PDF ma {liczba} stron: wybierz strony (--strony 1-20).", "The PDF has {liczba} pages: choose pages (--strony 1-20)."
         )));
     }
     let dpi = z
@@ -414,5 +415,5 @@ pub fn pdfium_zamien(
             }
         }
     }
-    le_path_z_wpisow(pary, dst)
+    strony_z_numerami(pary, dst)
 }

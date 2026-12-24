@@ -45,6 +45,13 @@ fn epoka() -> f64 {
 /// Listy podagentów i prac w tle: klucz sesji i jej wiersze z panelu.
 pub(crate) type Listy = Vec<(String, Vec<Value>)>;
 
+/// Opis jednostki bez dopisku w nawiasie; bez niego systemd podaje nazwę jednostki, a `systemd-run` samo polecenie.
+fn opis_uslugi(opis: &str, jednostka: &str) -> Option<String> {
+    let opis = opis.split(" (").next().unwrap_or("").trim();
+    let polecenie = opis.starts_with(['/', '[']);
+    (!opis.is_empty() && opis != jednostka && !polecenie).then(|| utajnij_krok(opis))
+}
+
 /// Otwarty wpis osi z tym, czego potrzebuje obraz: czy zaczął się od wiadomości właściciela.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Otwarty {
@@ -69,6 +76,7 @@ pub(crate) struct Teraz {
     pomiar: Option<Pomiar>,
     w_tle: HashMap<String, WTle>,
     modele: HashMap<String, (Option<SystemTime>, String)>,
+    uslugi: HashMap<String, String>,
     zdalne_trwa: Arc<AtomicBool>,
     odpoczynek: bool,
     pierwszy: Instant,
@@ -85,6 +93,7 @@ impl Teraz {
             pomiar: Pomiar::nowy(),
             w_tle: HashMap::new(),
             modele: HashMap::new(),
+            uslugi: HashMap::new(),
             zdalne_trwa: Arc::new(AtomicBool::new(false)),
             odpoczynek: false,
             pierwszy: Instant::now(),
@@ -200,6 +209,28 @@ impl Teraz {
             .unwrap_or_default();
         self.modele.insert(profil.to_owned(), (czas, model.clone()));
         model
+    }
+
+    /// Nazwa usługi dla właściciela: rozmówca jej sesji albo opis jednostki; bez opisu nazwa jednostki.
+    fn nazwa_uslugi(&mut self, jednostka: &str, wpisy: &[(String, Wpis)]) -> String {
+        let krotka = jednostka.trim_end_matches(".service").trim_end_matches(".scope");
+        if let Some((_, w)) = krotka
+            .strip_prefix("jarvo-sesja@")
+            .and_then(|s| wpisy.iter().find(|(k, _)| k == s))
+        {
+            return w.nazwa.clone();
+        }
+        self.uslugi
+            .entry(jednostka.to_owned())
+            .or_insert_with(|| {
+                let opis = std::process::Command::new("systemctl")
+                    .args(["--user", "show", "-p", "Description", "--value", "--", jednostka])
+                    .output()
+                    .map(|w| String::from_utf8_lossy(&w.stdout).trim().to_owned())
+                    .unwrap_or_default();
+                opis_uslugi(&opis, jednostka).unwrap_or_else(|| krotka.to_owned())
+            })
+            .clone()
     }
 
     /// Obraz floty zapisany dla widoku, polecenia i bloku przed turą.
@@ -323,6 +354,9 @@ impl Teraz {
                     "rodzic": if p["rodzic"].is_string() { p["rodzic"].clone() } else { json!(format!("s:{klucz}")) },
                     "podglad": if w_tle { t("id") } else { t("nazwa") },
                 });
+                for k in ["faza", "narzedzie", "krok_at", "powtarza"] {
+                    nowa[k] = p[k].clone();
+                }
                 if w_tle
                     && let Some(od) = p["od"].as_f64()
                     && let Some(ile) = zwykle_trwa(&tytul_pracy(t("nazwa"), t("opis")))
@@ -372,8 +406,8 @@ impl Teraz {
             } else if let Some(p) = kto.strip_prefix("profil:") {
                 ("rozmowa", p.to_owned(), p.to_owned())
             } else if let Some(j) = kto.strip_prefix("j:") {
-                let nazwa = j.trim_end_matches(".service").trim_end_matches(".scope");
-                ("usluga", String::new(), nazwa.to_owned())
+                // nazwa z opisu jednostki dopiero dla wiersza, który widać: pyta systemd
+                ("usluga", String::new(), j.to_owned())
             } else if kto == "silnik" {
                 dolacz(&mut silnik, z);
                 continue;
@@ -385,6 +419,11 @@ impl Teraz {
                 dolacz(if rodzaj == "usluga" { &mut uslugi } else { &mut silnik }, z);
                 continue;
             }
+            let nazwa = if rodzaj == "usluga" {
+                self.nazwa_uslugi(&nazwa, wpisy)
+            } else {
+                nazwa
+            };
             let mut p = json!({
                 "id": kto, "rodzaj": rodzaj, "agent": agent, "nazwa": nazwa, "opis": "", "stan": "po_pracy",
                 "wlasciciel": false, "gdzie": [],
@@ -568,6 +607,23 @@ mod testy {
             .await
             .unwrap();
         println!("{wynik}");
+    }
+
+    #[test]
+    fn usluga_ma_nazwe_z_opisu_jednostki() {
+        let o = |opis: &str| opis_uslugi(opis, "kopia-jarva.service");
+        assert_eq!(
+            o("Kopia Jarva i operacji (bez sekretów)").as_deref(),
+            Some("Kopia Jarva i operacji")
+        );
+        for bez_opisu in [
+            "",
+            "kopia-jarva.service",
+            "/usr/bin/bash -c praca",
+            "[systemd-run] /usr/bin/x",
+        ] {
+            assert_eq!(o(bez_opisu), None, "{bez_opisu}");
+        }
     }
 
     fn otwarty(wpis: Value, wlasciciela: bool) -> Otwarty {

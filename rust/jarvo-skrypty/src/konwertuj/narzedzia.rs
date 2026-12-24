@@ -13,9 +13,21 @@ use std::time::{Duration, Instant};
 
 use regex::Regex;
 
+use jarvo_fundament::otoczenie::Proces;
+use jarvo_narzedzia::profiles__sciezki::skarbiec;
+use jarvo_skarbiec::jezyk;
+
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
 use jarvo_fundament::przenosne;
 use jarvo_fundament::system;
+
+/// Czy właściciel ma Jarva po angielsku (pole „Język” w jego profilu); bez profilu polski.
+pub fn angielski() -> bool {
+    static ANGIELSKI: LazyLock<bool> = LazyLock::new(|| {
+        skarbiec(&Proces).is_ok_and(|k| fs::read_to_string(k.join(jezyk::PROFIL)).is_ok_and(|t| jezyk::po_angielsku(&t)))
+    });
+    *ANGIELSKI
+}
 
 pub const WINDOWS: bool = cfg!(windows);
 
@@ -89,7 +101,7 @@ pub fn proc(
     let Some((program_tekst, reszta)) = cmd.split_first() else {
         return Err(BladProcesu::Uruchomienie(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "puste polecenie",
+            dw!("puste polecenie", "empty command"),
         )));
     };
     let mut polecenie = Command::new(program_tekst.as_str());
@@ -186,14 +198,14 @@ pub fn run(
     wejscie: Option<&str>,
 ) -> Result<WynikProcesu, Blad> {
     let wynik = proc(cmd, Some(timeout as f64), cwd, wejscie).map_err(|e| match e {
-        BladProcesu::Timeout => Blad(format!(
-            "{silnik}: przekroczony czas ({} min)",
+        BladProcesu::Timeout => Blad(dw!(
+            "{silnik}: przekroczony czas ({} min)", "{silnik}: timed out ({} min)",
             timeout / 60
         )),
         BladProcesu::Uruchomienie(e) => {
             let pierwszy = cmd.first().cloned().unwrap_or_default();
             let opis = jarvo_fundament::Blad::systemu(e, Path::new(pierwszy.as_str())).to_string();
-            Blad(format!("{silnik}: nie da się uruchomić ({opis})"))
+            Blad(dw!("{silnik}: nie da się uruchomić ({opis})", "{silnik}: cannot be started ({opis})"))
         }
     })?;
     if !ok.contains(&wynik.returncode) {
@@ -222,8 +234,8 @@ pub fn run(
             }
         }
         let tail = wybrane.join("\n");
-        return Err(Blad(format!(
-            "{silnik} zakończył się błędem ({}):\n{tail}",
+        return Err(Blad(dw!(
+            "{silnik} zakończył się błędem ({}):\n{tail}", "{silnik} failed ({}):\n{tail}",
             wynik.returncode
         )));
     }
@@ -262,7 +274,7 @@ impl TempDir {
         }
         Err(io::Error::new(
             io::ErrorKind::AlreadyExists,
-            "nie utworzę katalogu tymczasowego",
+            dw!("nie utworzę katalogu tymczasowego", "cannot create a temporary folder"),
         ))
     }
 
@@ -436,7 +448,7 @@ pub fn chromium() -> Option<String> {
 
 pub fn brak_chrome() -> String {
     env_niepusta("JARVO_CHROME_BRAK").unwrap_or_else(|| {
-        "Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.".to_owned()
+        dw!("Brak Google Chrome: zainstaluj go ze strony https://www.google.com/chrome.", "Google Chrome is missing: install it from https://www.google.com/chrome.")
     })
 }
 

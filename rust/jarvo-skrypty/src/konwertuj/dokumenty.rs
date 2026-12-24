@@ -267,14 +267,14 @@ fn obsluz(mut strumien: TcpStream, strona: PathBuf, korzenie: Vec<PathBuf>) {
 
 fn serwer_start(strona: PathBuf, korzenie: Vec<PathBuf>) -> Result<Serwer, Blad> {
     let listener = TcpListener::bind(("127.0.0.1", 0))
-        .map_err(|e| Blad(format!("nie uruchomię serwera druku: {e}")))?;
+        .map_err(|e| Blad(dw!("nie uruchomię serwera druku: {e}", "cannot start the print server: {e}")))?;
     let port = listener
         .local_addr()
-        .map_err(|e| Blad(format!("nie uruchomię serwera druku: {e}")))?
+        .map_err(|e| Blad(dw!("nie uruchomię serwera druku: {e}", "cannot start the print server: {e}")))?
         .port();
     listener
         .set_nonblocking(true)
-        .map_err(|e| Blad(format!("nie uruchomię serwera druku: {e}")))?;
+        .map_err(|e| Blad(dw!("nie uruchomię serwera druku: {e}", "cannot start the print server: {e}")))?;
     let stop = Arc::new(AtomicBool::new(false));
     let stop_watek = Arc::clone(&stop);
     let watek = thread::spawn(move || {
@@ -337,7 +337,7 @@ pub fn chromium_dostepny() -> bool {
 pub fn chromium_krawedzie() -> Vec<(String, String, f64)> {
     vec![
         ("html".to_owned(), "pdf".to_owned(), 1.0),
-        ("svg".to_owned(), "png".to_owned(), 1.2),
+        ("svg".to_owned(), "png".to_owned(), 1.0),
     ]
 }
 
@@ -393,7 +393,7 @@ fn polecenie_zrzut(
 
 fn drukuj(dst: &Path, adres: &str, bez: bool) -> Result<(), Blad> {
     let profil = TempDir::nowy("konwertuj-chrome-")
-        .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+        .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
     let profil_tekst = profil.sciezka().to_string_lossy().into_owned();
     let cmd = polecenie_pdf(dst, adres, &profil_tekst, bez);
     run(&cmd, "Chromium", 300, None, &[0], None)?;
@@ -402,7 +402,7 @@ fn drukuj(dst: &Path, adres: &str, bez: bool) -> Result<(), Blad> {
 
 fn zrzut(dst: &Path, adres: &str, bez: bool, w: i64, h: i64) -> Result<(), Blad> {
     let profil = TempDir::nowy("konwertuj-chrome-")
-        .map_err(|e| Blad(format!("nie utworzę katalogu tymczasowego: {e}")))?;
+        .map_err(|e| Blad(dw!("nie utworzę katalogu tymczasowego: {e}", "cannot create a temporary folder: {e}")))?;
     let profil_tekst = profil.sciezka().to_string_lossy().into_owned();
     let cmd = polecenie_zrzut(dst, adres, &profil_tekst, bez, w, h);
     run(&cmd, "Chromium", 300, None, &[0], None)?;
@@ -433,7 +433,7 @@ pub fn chromium_zamien(
         )?;
         if poczatek(dst, 8).as_slice() != PNG {
             usun_plik(dst);
-            return Err(Blad("Chromium nie utworzył PNG z tego SVG.".to_owned()));
+            return Err(Blad(dw!("Chromium nie utworzył PNG z tego SVG.", "Chromium did not create a PNG from this SVG.")));
         }
         return Ok(vec![dst.to_path_buf()]);
     }
@@ -448,7 +448,7 @@ pub fn chromium_zamien(
     }
     z_serwerem(realpath(src), korzenie, |adres, bez| drukuj(dst, adres, bez))?;
     if !dst.exists() || fs::metadata(dst).map_or(0, |m| m.len()) == 0 {
-        return Err(Blad("Chromium nie utworzył PDF.".to_owned()));
+        return Err(Blad(dw!("Chromium nie utworzył PDF.", "Chromium did not create a PDF.")));
     }
     Ok(vec![dst.to_path_buf()])
 }
@@ -519,8 +519,8 @@ pub fn lo_zamien(
     run(&cmd, "LibreOffice", 600, None, &[0], None)?;
     let gotowe = dolacz(&wyj, &format!("{}.{na}", rdzen(src)));
     if !gotowe.exists() {
-        return Err(Blad(format!(
-            "LibreOffice nie utworzył {} z {}.",
+        return Err(Blad(dw!(
+            "LibreOffice nie utworzył {} z {}.", "LibreOffice did not create {} from {}.",
             na.to_uppercase(),
             nazwa_pliku(src)
         )));

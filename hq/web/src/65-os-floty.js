@@ -264,9 +264,11 @@ function osfDzienKrotki(ts, teraz = Date.now() / 1000) {
 
 // kto zlecił: właściciel imieniem, Operator wprost, rutyna słowem, agent nazwą w bieżącym języku
 // („JARO” to stały znacznik właściciela w bazie osi: na ekranie jego imię z pierwszego spotkania)
+// agent albo sesja omp: jej wpis w rozmówcach ma klucz „s:<nazwa>” („op” → „Operator”)
+const osfAgent = (a) => nazwaAgenta(sklep.stan().agenci[`s:${a}`] ? `s:${a}` : a);
 const osfKto = (z) => {
   if (z === "JARO") { const w = sklep.stan().wlasciciel; return (w && w.imie) || T("osf.wlasciciel"); }
-  return !z || z === "Operator" ? z || "" : z === "rutyna" ? T("osf.rutyna") : nazwaAgenta(z);
+  return !z || z === "Operator" ? z || "" : z === "rutyna" ? T("osf.rutyna") : osfAgent(z);
 };
 const osfSlowo = (znane, przedrostek, v) => (znane.includes(v) ? T(`${przedrostek}${v}`) : v || "");
 
@@ -378,7 +380,7 @@ const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, p
       <time class="j-osf-godz" datetime=${osfStart(w) ? new Date(osfStart(w) * 1000).toISOString() : undefined}>
         ${slowa && osfStart(w) ? html`<span class="j-osf-dz">${osfDzienKrotki(osfStart(w), teraz)}</span>` : null}
         ${r.poziom > 0 && html`<span class="j-sr">${T("osf.pod")}: </span>`}${osfStart(w) ? Czas.godzina(osfStart(w)) : ""}</time>
-      <span class="j-osf-kto">${osfZSesji(w) ? nazwaAgenta(w.agent) : `${osfKto(w.zlecil)} → ${nazwaAgenta(w.agent)}`}</span>
+      <span class="j-osf-kto">${osfZSesji(w) ? osfAgent(w.agent) : `${osfKto(w.zlecil)} → ${osfAgent(w.agent)}`}</span>
       <span class="j-osf-tytul" title=${w.tytul}>${tekst(tytul)}</span>
       <em class=${`j-st is-${st}`}>${osfSlowo(Object.keys(OSF_STANY), "osf.st_", w.stan)}</em>
       <span class="j-osf-zas">${zasoby}</span>
@@ -600,7 +602,7 @@ function OsFloty({ trasa }) {
         ${(agenciChipy.length > 1 || agenci.size > 0) && html`<div class="j-osf-filtr" role="group" aria-label=${T("osf.agenci")}>
           <${Chip} wybrany=${!agenci.size} onClick=${() => setAgenci(new Set())}>${T("osf.wszyscy")}</${Chip}>
           ${[...agenciChipy, ...[...agenci].filter((a) => !agenciChipy.includes(a))].map((a) => html`<${Chip} key=${a} wybrany=${agenci.has(a)}
-            onClick=${() => wybierz(a)}>${nazwaAgenta(a)}</${Chip}>`)}
+            onClick=${() => wybierz(a)}>${osfAgent(a)}</${Chip}>`)}
         </div>`}
         ${szukanie ? html`
           ${szuk.wynik && html`<p class="j-sr" role="status">${opis}</p>`}

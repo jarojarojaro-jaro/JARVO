@@ -376,3 +376,50 @@ async fn dopisek_z_konca_tury_wykonuje_sie_dokladnie_raz() {
     let (_, stan) = dopisek_na_koncu_tury(Los::Przepadl, false, "gotowe").await;
     assert_eq!(stan, "kolejka(wstrzymane)");
 }
+
+/// 24.12: w nowej rozmowie po wysłaniu zdjęć stało „Kończy poprzednie zadanie”. Hermes opisuje zdjęcia, zanim zapisze
+/// wiadomość, więc turę trzymał już ten sam przebieg.
+#[tokio::test]
+async fn czeka_tylko_za_tura_sprzed_wyslania() {
+    for (tura_od, stan) in [(1.0, "przyjety"), (-30.0, "czeka_na_ture")] {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let profil = home.join("profiles/jarvo");
+        std::fs::create_dir_all(&profil).unwrap();
+        std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = Rejestr::nowy(home, hub, brama, lokalne);
+        let db = rej.db().unwrap();
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let wid = jako_tekst(wid.get("id"));
+        z_k(|k| db.ustaw_sesje(k, &wid, "jarvo", "s1", "rozmowa", "start", None, false)).unwrap();
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": "a", "lancuch_zrodlo": "wpis", "payload": {"prosba": "zdjęcia", "obrazy": []}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        let pid = jako_tekst(p.get("id"));
+        let wyslany = zegar() - 10.0;
+        rej.w_pracy_w_tescie(&pid);
+        let p = rej.przebieg(&pid).unwrap();
+        rej.zmien(
+            &p,
+            mapa_z_pol(vec![
+                ("stan", Value::String("przyjety".to_owned())),
+                ("payload_sha", Value::String("x".to_owned())),
+                ("wyslany_at", Value::from(wyslany)),
+                ("przyjety_at", Value::from(wyslany)),
+            ]),
+        );
+        let c = Connection::open(profil.join("state.db")).unwrap();
+        c.execute_batch(include_str!("../../../../tests/data/hermes_state_schema.sql"))
+            .unwrap();
+        c.execute(
+            "INSERT INTO session_turn_leases VALUES ('s1', 'pid=1', ?, ?)",
+            [wyslany + tura_od, zegar() + 300.0],
+        )
+        .unwrap();
+        rej.kontrola_po_async().await;
+        assert_eq!(jako_tekst(rej.przebieg(&pid).unwrap().get("stan")), stan);
+    }
+}

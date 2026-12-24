@@ -902,54 +902,80 @@ pub fn platnosc_na_polecenie() -> bool {
     plik.is_file()
 }
 
+/// Czynność, na którą „tak” daje tylko człowiek; pola to kawałki rady dla agenta, gdy człowieka nie ma.
+#[derive(Debug)]
+pub struct Czynnosc<'a> {
+    pub nazwa: &'a str,
+    pub zakres: &'a str,
+    pub zakaz: &'a str,
+    pub karta: &'a str,
+    pub opisz: &'a str,
+}
+
+/// Blokada z radą, gdy nie ma kogo zapytać (karta, rutyna, podagent, `-q`) albo YOLO zatwierdziłby prośbę sam.
+pub fn bez_wlasciciela(c: &Czynnosc) -> Option<Value> {
+    if let Some(bc) = crate::decyzje::bez_czlowieka() {
+        let rada = match bc.as_str() {
+            "kanban" => format!(
+                "zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"{}\").",
+                c.karta
+            ),
+            "podagent" => format!(
+                "{} w wyniku dla agenta, który Cię wywołał: on zapyta właściciela.",
+                c.opisz
+            ),
+            _ => format!("{} w odpowiedzi, a zgodę da właściciel w czacie.", c.opisz),
+        };
+        let kontekst = KONTEKSTY.get(bc.as_str()).copied().unwrap_or(&bc);
+        return Some(crate::blok(&format!(
+            "{} {}, a {kontekst} działa bez niego. {}; {rada}",
+            c.nazwa, c.zakres, c.zakaz
+        )));
+    }
+    crate::kontekst::yolo().then(|| {
+        crate::blok(&format!(
+            "{} wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes zatwierdza wszystko sam. Wyłącz /yolo i ponów.",
+            c.nazwa
+        ))
+    })
+}
+
+/// Prośba w bramce Hermesa o jedną akcję: losowy klucz, więc „zawsze” niczego nie zapamięta.
+pub fn prosba_jednorazowa(tool_name: &str, opis: &str, akcja: &str) -> Value {
+    let (tryb, _) = crate::kontekst::tryb_zgod(None);
+    let klucz = format!("{akcja}\n{}", crate::decyzje::losowy_hex());
+    crate::decyzje::prosba(tool_name, &miejsca(&tryb, None, false), opis, &klucz, false)
+}
+
 pub fn telefon(tool_name: &str, args: &Value) -> Option<Value> {
     if !z_potwierdzeniem(args) {
         return None;
     }
     let opis = dumps(args, false, true, None);
     let akcja = poczatek(&opis, 240);
-    let bez_czl = crate::decyzje::bez_czlowieka();
     let wrazliwa = pasuje_fancy(&PLATNOSC, &opis);
-    if bez_czl.as_deref() == Some("kanban") && !wrazliwa && zgoda_karty_kanbana() {
+    if !wrazliwa && crate::decyzje::bez_czlowieka().as_deref() == Some("kanban") && zgoda_karty_kanbana() {
         return None;
     }
-    if let Some(bc) = bez_czl.as_deref().filter(|s| !s.is_empty()) {
-        let rada = if bc == "kanban" {
-            "Nie wysyłaj confirm; zatrzymaj kartę: kanban_block(kind=\"needs_input\", reason=\"potrzebne „tak” właściciela dla akcji na telefonie: …\")."
-        } else if bc == "podagent" {
-            "Nie wysyłaj confirm; opisz akcję w wyniku dla agenta, który Cię wywołał: on zapyta właściciela."
-        } else {
-            "Nie wysyłaj confirm; opisz akcję w odpowiedzi, a zgodę da właściciel w czacie."
-        };
-        let kontekst = match KONTEKSTY.get(bc) {
-            Some(v) => *v,
-            None => bc,
-        };
-        let tresc = format!(
-            "confirm=true na telefonie ({tool_name}) to „tak” człowieka dla tej jednej akcji, a {kontekst} działa bez niego. {rada}"
-        );
-        return Some(crate::blok(&tresc));
-    }
-    if crate::kontekst::yolo() {
-        let tresc = format!(
-            "confirm=true na telefonie ({tool_name}) wymaga „tak” człowieka, a w trybie pełnym (YOLO) Hermes zatwierdza wszystko sam. Wyłącz /yolo i ponów."
-        );
-        return Some(crate::blok(&tresc));
+    let czynnosc = Czynnosc {
+        nazwa: &format!("confirm=true na telefonie ({tool_name})"),
+        zakres: "to „tak” człowieka dla tej jednej akcji",
+        zakaz: "Nie wysyłaj confirm",
+        karta: "potrzebne „tak” właściciela dla akcji na telefonie: …",
+        opisz: "opisz akcję",
+    };
+    if let Some(blokada) = bez_wlasciciela(&czynnosc) {
+        return Some(blokada);
     }
     let (tryb, _) = crate::kontekst::tryb_zgod(None);
     if tryb == "auto" && (!wrazliwa || (platnosc_na_polecenie() && !USUN_KONTO.is_match(&opis))) {
         return None;
     }
-    let m = miejsca(&tryb, None, false);
-    let opis_prosby = format!(
-        "telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. Zgoda = Twoje „tak” dla tej jednej akcji."
-    );
-    let tresc_klucza = format!("{akcja}\n{}", crate::decyzje::losowy_hex());
-    Some(crate::decyzje::prosba(
+    Some(prosba_jednorazowa(
         tool_name,
-        &m,
-        &opis_prosby,
-        &tresc_klucza,
-        false,
+        &format!(
+            "telefon: ryzykowna akcja z confirm=true (bramka needs_confirm telefonu): {akcja}. Zgoda = Twoje „tak” dla tej jednej akcji."
+        ),
+        &akcja,
     ))
 }

@@ -14,6 +14,7 @@ Object.assign(SLOWNIK.pl, {
   "pod.zwin": "Zwiń",
   "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_podgladu": "Nie wczytano podglądu.", "pod.pusto": "Agent dopiero zaczyna.",
+  "pod.razem": "Od początku: {ile}",
   "pod.zuzycie": "Nowe tokeny {we}, z pamięci {pam}, odpowiedzi {wy}. Koszt w cenach API to równoważnik, przy subskrypcji nie jest rachunkiem.",
 });
 Object.assign(SLOWNIK.en, {
@@ -24,6 +25,7 @@ Object.assign(SLOWNIK.en, {
   "pod.zwin": "Collapse",
   "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_podgladu": "Preview not loaded.", "pod.pusto": "The agent is just starting.",
+  "pod.razem": "Since the start: {ile}",
   "pod.zuzycie": "New tokens {we}, cached {pam}, output {wy}. Cost at API prices is an equivalent, not a bill on a subscription.",
 });
 
@@ -61,6 +63,8 @@ const modelPodagenta = (p) => (p.model ? [krotkiModel(p.model), p.poziom].filter
 const zuzyciePodagenta = (p) => [p.kroki > 0 && T("os.kroki", { n: p.kroki }),
   p.zuzycie && p.zuzycie.koszt >= 0.01 && `$${p.zuzycie.koszt.toFixed(2)}`].filter(Boolean).join(" · ");
 const opisZuzycia = (z) => (z ? T("pod.zuzycie", { we: krotkoTokeny(z.wejscie), pam: krotkoTokeny(z.pamiec), wy: krotkoTokeny(z.wyjscie) }) : "");
+// podagent z dalszym zleceniem: wiersz liczy bieżące, a dymek czasu wszystko od jego powstania
+const opisRazem = (p, teraz) => (p.razem && p.razem.od ? T("pod.razem", { ile: [czasPracy(teraz - p.razem.od), zuzyciePodagenta(p.razem)].filter(Boolean).join(" · ") }) : "");
 
 // czas pracy w sekundach; bez czasu startu null
 const czasPodagenta = (p, teraz) => (p.od ? Math.max(0, teraz - p.od) : null);
@@ -111,14 +115,14 @@ function PodgladPracy({ watek, p, tyk }) {
 
 function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
   const sek = czasPodagenta(p, teraz), idP = `j-po-p-${idPodagenta(p).replace(/[^\w-]/g, "_")}`;
-  const zuzycie = zuzyciePodagenta(p), czynnosc = czynnoscPodagenta(p), model = modelPodagenta(p);
+  const zuzycie = zuzyciePodagenta(p), zastoj = zastojPodagenta(p, teraz), czynnosc = zastoj || czynnoscPodagenta(p), model = modelPodagenta(p);
   const srodek = html`<i class="j-po-k" aria-hidden="true"></i>
     <span class="j-po-kto"><b class="j-po-nazwa" title=${p.nazwa}>${p.nazwa}</b>
       ${model && html`<span class="j-po-m" title=${p.model}>${model}</span>`}
       ${p.stan === "czeka" && html`<em class="j-po-st">${T("pod.st_czeka")}</em>`}</span>
-    <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time>
+    <time class="j-po-czas" title=${opisRazem(p, teraz)}>${sek == null ? "" : Czas.trwanie(sek)}</time>
     ${p.opis && html`<span class="j-po-op" title=${p.opis}>${p.opis}</span>`}
-    ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span title=${czynnosc}>${czynnosc}</span>
+    ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span class=${zastoj ? "j-po-zastoj" : undefined} title=${czynnosc}>${czynnosc}</span>
       ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}</span>`}`;
   const klasa = p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
   if (!maPodglad(p)) return html`<li class=${klasa}><div class="j-po-w">${srodek}</div></li>`;

@@ -90,7 +90,6 @@ Pliki w repo:
 | `profiles_aplikacja.rs`, `hq_podpowiedzi.rs`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
 | `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `jarvo skrypt validate`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
 | `hq/plugin/animacja.py` | animacja HTML: schemat i zapis `parametry.json`, stan pomiaru, mostek podglądu (testy: `tests/test_animacja.py`); build dokłada do pluginu `pomiar.rs` Wideografa (odcisk i aktualność raportu) |
-| `jarvo skrypt konwertuj` (kopiowany do pluginu) | konwerter plików karty Konwerter w Centrali, ten sam co skill floty (testy: `tests/test_konwertuj.py`, `tests/test_hq_core.py`) |
 | `shared/skills/izometria/` (kopiowany do pluginu jako `izometria/`, bez przykładów, z krojem OFL) | figura floty w Centrali: `jarvo skrypt iso flota` z `fleet.json` pluginu, ten sam co skill floty (testy: `tests/test_iso.py`, `tests/test_hq_core.py`) |
 | `hq/web/src/*.js` | frontend: aplikacja Jarvo, napisy, typografia (`48-typografia.js`), edytor filmów i jego uwagi z kadrami, animacja ujęcia z parametrami, widżet aktualizacji |
 | `hq/web/src/02-sklep.js` … `21-ikony.js`, `30-pasek.js` … `34-pliki.js`, `38-start.js`, `61-szuflada.js`, `90-app.js` | nowa aplikacja, etap 3 (3a–3c): ekran startu (`38-start.js`), sklep, trasa, słownik PL/EN, skróty, motyw, ścieżki floty (`07-sciezki.js`), klient API i strumień, wzmianki (`12-wzmianki.js`), bezpieczny Markdown (`13-markdown.js`), czas, oś, akcje, prymitywy UI, ikony, pasek rozmów, widok wątku (`31-watek.js`), wiadomości, kroki i zgody (`32-wiadomosc.js`), kompozytor (`33-kompozytor.js`), karty plików i podgląd (`34-pliki.js`), szuflada ustawień i powłoka `AppJarvo` (sekcja 2f; testy: `tests/js/hq_front.test.cjs` w node, `tests/test_hq_front.py`) |
@@ -823,7 +822,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     `run_id`, koniec (`gotowe`), gdy dzierżawa tury jest wolna i po naszym wierszu jest odpowiedź agenta; bez
     odpowiedzi kończy ją strażnik (`zgubione`).
   - **Nasza tura** = nasz wiersz użytkownika w rodowodzie sesji (skrót `payload_sha`, czas ≥ wysyłka − 2 s):
-    `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z cudzą dzierżawą tury → `czeka_na_ture`
+    `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z dzierżawą tury sprzed wysłania → `czeka_na_ture`;
+    dzierżawa późniejsza to już ten przebieg (Hermes opisuje zdjęcia, zanim zapisze wiadomość), więc zostaje `przyjety`
     (strażnik sprawdza też ten stan: brama, która zgubiła przebieg, nie zostawi go w nim na zawsze).
   - **Zgoda**: `approval.request` → `czeka_na_zgode` z czasem z `approvals.timeout` profilu (domyślnie 300 s).
     Po czasie zgoda zostaje z `wygasla: true`, przebieg wraca do `pracuje` (brama dalej mówi
@@ -900,7 +900,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
     `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
     do niej przez `do_dopisania`, a pozycje osi z czasu tej tury niosą jej przebieg (`scalanie.pozycje_omp`). Stan
-    rozmówców (`rozmowca.stan`) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
+    rozmówców (`rozmowca.stan`, z `inne`: w ilu innych rozmowach pracuje agent wolny w tej) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
     (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
     0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,
     raporty i oś floty dalej co 2 s. Ten sam `klucz` dopisku =
@@ -1495,8 +1495,10 @@ innych kanałów etap 6.
   strzałki, Enter/Tab, Esc; koordynator pierwszy, bez archiwalnych). Więcej niż 3 adresatów (`WIELU`, ten sam próg
   co `hq_wzmianki.rs`) = pytanie przed wysłaniem; Anuluj zostawia tekst w polu. Załączniki: przycisk, wklejenie
   i przeciągnięcie; obrazy idą jako data URL (do 4), reszta przez `/upload`. W czasie pisania Jarvo już
-  szuka w pamięci (`useSzkicPamieci`, `POST /szkic`, [WIEDZA.md §7](WIEDZA.md#7-wyszukiwanie-i-koszt)). Szkic na wątek (`sklep.szkice`,
-  `localStorage` po 500 ms). Gdy brama startuje albo nie odpowiada, pod polem stoi „wiadomość poczeka w kolejce”.
+  szuka w pamięci (`useSzkicPamieci`, `POST /szkic`, [WIEDZA.md §7](WIEDZA.md#7-wyszukiwanie-i-koszt)). Otwarcie rozmowy
+  z sesją omp i pierwszy znak w polu budzą jej proces (`POST /rozmowcy/{klucz}/gotowosc`, najwyżej co 20 s,
+  [BOSS.md](BOSS.md)). Szkic na wątek (`sklep.szkice`, `localStorage` po 500 ms). Gdy brama startuje albo nie odpowiada,
+  pod polem stoi „wiadomość poczeka w kolejce”.
   Nad polem pasek trwającej pracy (agent, stan, czas) z **Zatrzymaj**; Esc Esc zatrzymuje wszystkie prace wątku.
   PageUp/PageDown w polu przewijają rozmowę. Lista **Do:** zamyka się po Tab i po wyjściu fokusu poza nią. Po
   wysłaniu z nowego wątku fokus zostaje w polu nowej rozmowy. **Enter w trakcie pracy agenta** działa jak w terminalu:
@@ -1811,11 +1813,19 @@ W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na który
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`limity.rs`, `GET /limity`) pyta źródła
 najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
-ją co minutę, gdy panel jest na widoku; koniec tury, otwarcie wysuwki limitu i powrót do panelu pytają z `?swieze=1`
-(stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
+ją co minutę, gdy panel jest na widoku; koniec tury pyta z `?swieze=1` (stan nie starszy niż 5 s). omp trzyma raport
+dostawcy ok. 5 min, więc stuknięcie w limit, powrót do panelu i „Odśwież” w Ustawieniach pytają z `?swieze=2`: serwer
+unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
+
+**Reset przed terminem** (24.12, `limity_resety.rs`): każdy odczyt kont omp, z panelu i z sesji omp, jest porównywany
+z poprzednim. Zużycie okna niższe o co najmniej 5 punktów przed jego odnową = wykorzystany reset, zapisany
+w `<dane>/jarvo/state/limity-resety.json` (30 dni, konto jako skrót). Pierwszy odczyt nadrabia 7 dni z godzinowej
+historii `omp usage --history`; wtedy godzinę wyznacza początek nowego okna 5 h i stoi przy niej „ok.”. Do końca
+rozpoczętego okna reset widać w wysuwce limitu i w Użyciu (`konta[].reset_uzyty`), w linii modelu sesji omp
+i w `jarvo stan flota`.
 
 Źródła kont, każde konto raz:
 
@@ -1991,8 +2001,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
     i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture → `w_toku`, kolejka → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
-    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (albo
-    `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
+    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (z wklejonym cytatem
+    same jego słowa, `dane.wlasne`, albo `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
@@ -2052,8 +2062,10 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
   czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
   są osobną pozycją i nie liczą się jako wolne.
+- **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
 - **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
-  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
+  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a pracujący z nowej roboty dosłanej w trakcie
+  (`opis_w_trakcie`); sesja omp ostatnią wiadomość właściciela, która
   mówi, nad czym pracuje.
 
 #### Miejsce na ciężką pracę: `jarvo flota miejsce`
@@ -2189,7 +2201,8 @@ i jak się klika, to przybliża na te kropki”, „niech będzie neural, to wsz
 jak się łączą, to gradientowo… smooth”, „jak się kliknie na pojedynczą notatkę, to niech się otworzy jej page już
 z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Mapa źródła
 (węzły, linki, sąsiedzi) zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście w Mózg rysuje ją od razu, a świeży graf
-z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z datami, liczba linków).
+z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z opisem i datami, linki). Otwarty Mózg wczytuje go sam po zdarzeniu
+strumienia `mozg.zmiana`: panel nadaje je do 5 s po powstaniu albo zmianie głównego tematu (czas katalogu `tematy/`).
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
   (`MozgUwaga`, `MozgPamiec`), szukanie; czyste funkcje `mozgMapa`, `mozgSekcje`, `mozgKolejnosc`, `mozgSzukaj`,
@@ -2328,7 +2341,12 @@ narzędziem; `hq_prace_w_tle.rs`). Wiersz ma pełną nazwę, model i wysiłek (�
 co agent robi teraz, kroki, koszt i czas; nazwa skraca się dopiero, gdy sama nie mieści się w wierszu. Model pochodzi
 z transkryptu (`model_change`, `thinking_level_change`, zapasowo `resolvedModel` zlecenia), a nieznanego nie ma wcale.
 Zdanie wyjmuje z `session_init` `hq_opis_zlecenia.rs`: nagłówek zlecenia (od 4 słów), potem rozdział „Cel” albo „Zadanie”
-zlecenia i wspólnego kontekstu, bez cytatów, ścieżek i Markdownu. Pod subagentami jedna zwinięta linia „8 procesów w tle”
+zlecenia, a na końcu cel wspólnego kontekstu, bez cytatów, ścieżek i Markdownu. Czas, kroki, koszt i zdanie są
+z bieżącego zlecenia, a od początku podagenta tylko w dymku czasu (`razem`). Nowe zlecenie to każda wiadomość, która
+budzi podagenta po końcu, a w trakcie pracy tylko nowa robota od zlecającego (co najmniej 300 znaków, `opis_w_trakcie`):
+krótka odpowiedź, zgoda, pytanie o postęp (`?progress`) i ogłoszenie do wszystkich nią nie są. Gdy podagent nie zrobił
+kroku od 15 minut, wiersz na pasku i na Osi mówi „stoi od 18 min”, przy `wait` „czeka od 18 min”, a przy ośmiu takich
+samych poleceniach pod rząd „powtarza to samo”; w rozmowie nie ma o tym nic. Pod subagentami jedna zwinięta linia „8 procesów w tle”
 rozwija programy (budowa, wgranie, tunel, most, podgląd) i prace zaplanowane; nie liczą się do pracujących, a bez
 subagentów to one są napisem paska. Z logu programu wiersz pokazuje tylko postęp („krok 3 z 7”, „45%”). Otwarty wiersz
 pokazuje kroki i wiadomości agenta albo koniec logu programu (`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna

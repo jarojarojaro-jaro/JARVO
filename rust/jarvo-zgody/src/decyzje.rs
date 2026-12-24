@@ -1002,7 +1002,11 @@ pub fn decyzja(tool_name: &str, args: &Value, task_id: &str) -> Option<Value> {
         return werdykt_z_rozmowy(tool_name, args);
     }
     if !OBSLUGIWANE.contains(&tool_name) {
-        return None;
+        // ekran i telefon pilnują płatności same (jarvo-komputer i confirm=true wyżej)
+        if NARZEDZIA_EKRANU.contains(&tool_name) || tool_name.starts_with("mcp__phone__") {
+            return None;
+        }
+        return crate::platnosci::narzedzie(tool_name, args);
     }
     if tool_name == "cronjob_manage"
         && let Some(straznik) = straznik_rutyn(args)

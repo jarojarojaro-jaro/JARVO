@@ -1,4 +1,4 @@
-//! Silnik FFmpeg: wideo, audio, GIF i SVG.
+//! Silnik FFmpeg: wideo, audio i GIF.
 
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -24,8 +24,8 @@ fn tekst_pola(mapa: Option<&Map<String, Value>>, klucz: &str) -> Option<String> 
         .map(str::to_owned)
 }
 
-fn wczytaj_kodeki() -> (String, String) {
-    let enc = super::narzedzia::proc(
+fn wczytaj_kodeki() -> String {
+    super::narzedzia::proc(
         &[
             "ffmpeg".to_owned(),
             "-hide_banner".to_owned(),
@@ -37,38 +37,17 @@ fn wczytaj_kodeki() -> (String, String) {
     )
     .ok()
     .map(|r| r.stdout)
-    .unwrap_or_default();
-    let dec = super::narzedzia::proc(
-        &[
-            "ffmpeg".to_owned(),
-            "-hide_banner".to_owned(),
-            "-decoders".to_owned(),
-        ],
-        Some(60.0),
-        None,
-        None,
-    )
-    .ok()
-    .map(|r| r.stdout)
-    .unwrap_or_default();
-    (enc, dec)
+    .unwrap_or_default()
 }
 
-static KODEKI: LazyLock<(String, String)> = LazyLock::new(wczytaj_kodeki);
-
-fn kodeki() -> &'static (String, String) {
-    &KODEKI
-}
+static KODEKI: LazyLock<String> = LazyLock::new(wczytaj_kodeki);
 
 fn ma(enc: &str) -> bool {
     let wzor = format!(r"(?m)^\s*\S+\s+{}\s", regex::escape(enc));
     Regex::new(&wzor)
         .ok()
-        .is_some_and(|re| re.is_match(&kodeki().0))
+        .is_some_and(|re| re.is_match(&KODEKI))
 }
-
-static LUKS_R: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?m)^\s*\S+\s+librsvg\s").unwrap());
 
 pub fn ffmpeg_dostepny() -> bool {
     program("ffmpeg").is_some()
@@ -105,9 +84,6 @@ pub fn ffmpeg_krawedzie() -> Vec<(String, String, f64)> {
         for b in &aud {
             k.push(((*a).to_owned(), (*b).to_owned(), 1.0));
         }
-    }
-    if LUKS_R.is_match(&kodeki().1) {
-        k.push(("svg".to_owned(), "png".to_owned(), 1.0));
     }
     k
 }
@@ -289,7 +265,6 @@ fn wideo_args(na: &str, jakosc: Option<i64>) -> Vec<String> {
 fn polecenia(
     src: &Path,
     dst: &Path,
-    z: &str,
     na: &str,
     opt: &Opcje,
     info: &Info,
@@ -307,24 +282,11 @@ fn polecenia(
         "-i".to_owned(),
         src.to_string_lossy().into_owned(),
     ];
-    if z == "svg" {
-        let sk = skala_ffmpeg(spec, false);
-        let mut cmd = wej;
-        cmd.extend([
-            "-frames:v".to_owned(),
-            "1".to_owned(),
-        ]);
-        if !sk.is_empty() {
-            cmd.extend(["-vf".to_owned(), sk]);
-        }
-        cmd.extend(["-update".to_owned(), "1".to_owned(), dst.to_string_lossy().into_owned()]);
-        return Ok(vec![cmd]);
-    }
     wej.extend(FF_BEZ_METADANYCH.iter().map(|s| (*s).to_owned()));
     if AUDIO.contains(&na) {
         if info.ok && a.is_none() {
             return Err(Blad(
-                "Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.".to_owned(),
+                dw!("Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.", "This file has no sound: there is nothing to save as audio."),
             ));
         }
         let mut cmd = wej;
@@ -414,13 +376,13 @@ fn polecenia(
 pub fn ffmpeg_zamien(
     src: &Path,
     dst: &Path,
-    z: &str,
+    _z: &str,
     na: &str,
     opt: &Opcje,
     _tmp: &Path,
 ) -> Result<Vec<PathBuf>, Blad> {
-    let info = if z != "svg" { probe(src) } else { Info::default() };
-    let cmds = polecenia(src, dst, z, na, opt, &info)?;
+    let info = probe(src);
+    let cmds = polecenia(src, dst, na, opt, &info)?;
     let ile = cmds.len();
     for (i, cmd) in cmds.into_iter().enumerate() {
         match run(&cmd, "FFmpeg", 3 * 3600, None, &[0], None) {

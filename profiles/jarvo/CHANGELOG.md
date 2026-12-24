@@ -5,6 +5,17 @@
 - Aktualizacje pytają Cię tylko o to, czego nikt inny nie zrobi: płatności, zakupy, gust, cele, rzeczy nieodwracalne, Twoje dane. Resztę agent dostaje z powrotem do zrobienia, zgodnie z Twoimi zasadami.
 - Każdą kartę w Aktualizacjach sprawdza przed pokazaniem program i drugi, osobny sędzia: źródło, termin, Twoje późniejsze decyzje i rozmowy. Sprawa po terminie albo już rozstrzygnięta znika sama.
 - W Aktualizacjach odpowiadasz jednym dotknięciem i od razu widzisz, kto to robi, a potem wynik na tej samej karcie. Przesunięcie karty palcem w lewo odkłada ją do jutra. Wszystko po polsku i po angielsku.
+- Stuknięcie w limit planu pokazuje stan prosto od dostawcy, a reset użyty przed terminem panel, Operator i Jarvo rozpoznają sami, z godziną („reset wykorzystany 24.12, ok. 02:10”).
+- Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
+- Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.
+- Przy maszynach na Osi stoi „zajęte 25%”, więc procent nie czyta się już jak wolne miejsce.
+- Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
+- „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.
+- Szerokie zdjęcie w rzędzie widać w całości, a przy zbyt wielu zdjęciach panel mówi, które nie weszły.
+- Lista rozmówców pokazuje „pracuje w innej rozmowie”, gdy Jarvo jest zajęty gdzie indziej, a przy Operatorze imiona pracujących subagentów zamiast procesów.
+- Nowy albo zmieniony główny temat pojawia się w otwartym Mózgu sam, bez odświeżania strony.
+- `jarvo update` i przycisk w panelu instalują też zmianę samej prywatnej nakładki; wcześniej mówiły, że nie ma nic do zrobienia.
+- Decyzja w głównym temacie mówi tylko to, co powiedział właściciel, bez dopisków w rodzaju „wyjątków nie ustalono”.
 - Kilka zdjęć w jednej wiadomości stoi obok siebie w niskim rzędzie, całe, a w podglądzie przechodzisz między nimi przesunięciem palca albo strzałkami.
 - Pasek „10 subagentów pracuje” stoi na telefonie zawsze, także przy pisaniu, a dolne menu chowa się tylko pod prawdziwą klawiaturą; po powrocie do aplikacji pole działa od pierwszego stuknięcia, a rozmowa otwarta z powiadomienia ma ten sam ekran co z menu.
 - Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.
@@ -16,6 +27,7 @@
 - Na osi w toku jest ostatnia wiadomość właściciela, a odłożone zadanie i wiadomość w kolejce mają stan „czeka w kolejce”.
 - Gdy wklejasz wiadomość agenta i dopisujesz pod nią swoje zdanie, także w tej samej linii, Jarvo, agenci i Operator widzą, co jest cytatem i z której godziny, a co napisałeś Ty. Do pamięci i decyzji trafiają tylko Twoje słowa, a w panelu cytat stoi wcięty na szaro.
 - Wiadomość wysłana, gdy Jarvo pisze ostatnie zdanie, wykonuje się dokładnie raz: wcześniej potrafiła wejść do kończącej się tury i pójść drugi raz jako nowa.
+- Jarvo bez dodatków otwiera pliki Photoshopa, rysuje SVG, robi obrazy ze stron PDF, zamienia napisy SRT, VTT i ASS, modele GLB na STL i OBJ oraz czcionki TTF i OTF na WOFF2, a o uszkodzonym pliku mówi, co jest nie tak, zamiast oddać pusty obraz.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.
@@ -23,6 +35,8 @@
 - Każdy oddany film dostaje w tle lżejszą wersję o tej samej jakości na oko, ale wyraźnie mniejszą; to ona gra w podglądzie i idzie przez „Pobierz”, a oryginał zostaje na dysku i w menu jako „Pobierz oryginał”.
 - Film i dźwięk w podglądzie grają od razu, bez czekania na cały plik, „Pobierz” rusza natychmiast z postępem przeglądarki, a na iPhonie z ikony otwiera Safari; gdy łącze milczy albo się zerwie, okno to mówi i wznawia od tego samego miejsca.
 - Operator i Kernel szukają w swojej pamięci tak samo jak Jarvo: już gdy do nich piszesz, a w przypomnieniu widzą daty, pasujące zdania i główne tematy swojej bazy. Krótkie „to dalej nie działa” szuka razem z poprzednimi wiadomościami, a „dzięki” niczego nie szuka. Ich bazy zostają osobne.
+- Jarvo pamięta też fakty z rozmowy, w której właściciel napisał tylko jedną krótką wiadomość, na przykład godziny świąteczne podane razem z prośbą o maila.
+- Nowy fakt dopisany do notatki o firmie da się znaleźć potocznym pytaniem, także gdy notatka zaczęła się od innego tematu.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
@@ -152,6 +166,7 @@
 - Na polecenie właściciela Komputer nie zatrzymuje żadnego kliknięcia płatności, a CVV po 3-D Secure wpisuje z sejfu.
 - Wysunięcie okna Komputera na wierzch nie zatrzymuje płatności pytaniem do właściciela.
 - „Dokończ płatność” w zamówieniu przenosi do kasy i nie zużywa jedynej próby zapłaty.
+- Przed płatnością albo zakupem przez dowolną podłączoną wtyczkę Jarvo pyta raz o „tak” i podaje kwotę oraz odbiorcę; odczyty i darmowe rzeczy robi bez pytania.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

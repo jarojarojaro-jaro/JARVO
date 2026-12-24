@@ -62,6 +62,7 @@ Najpierw przejdź szkic zdanie po zdaniu i przypisz do tematów każdy fakt, dec
 - "cytat": w każdym wpisie dosłowny fragment zdania szkicu, z którego jest wpis (wpis bez zgodnego cytatu przepada, a decyzja bez
   słów właściciela idzie do Dziennika);
 - "tekst": jedno pełne zdanie zrozumiałe bez reszty, ze wszystkimi liczbami, nazwami i datami ze szkicu; nic nie zmyślaj i nic nie pomijaj;
+  w decyzji tylko to, co właściciel powiedział: nie dopisuj, że czegoś nie ustalono albo że nie ma wyjątków;
 - "zastepuje": numery linii z TERAZ W TEMACIE, które ten wpis zmienia albo zamyka (nowa wartość tej samej rzeczy, nowsza decyzja,
   odpowiedź na pytanie, zrobiony punkt planu); kod przenosi starą linię do Dziennika z datą, więc nic nie ginie;
 - linii, które już stoją w temacie, nie powtarzaj;
@@ -76,6 +77,7 @@ TEN SZKIC właściciel sam skierował do tematu {temat}. Oddaj jeden wynik {"dec
   3 dni wcześniej”, „orders need 3 days notice”); "stan" to tylko postęp albo pomiar (co już zrobione, ile czego jest), a "dziennik" jednorazowe zdarzenie, nigdy reguła;
 - zmiana wcześniejszego ustalenia: w "zastepuje" podaj numer starej linii z TERAZ W TEMACIE, także z innej sekcji;
 - "cytat" to jego słowa z SŁÓW WŁAŚCICIELA (gdy ich nie ma, fragment szkicu);
+- "tekst" decyzji mówi tylko to, co on powiedział, bez dopisków o tym, czego nie ustalono („wyjątków nie ustalono”, „no exceptions were agreed”);
 - "opis": jedno zdanie, o czym jest temat, bez terminów, cen i ustaleń, bo te się zmieniają;
 - "bez_faktu": zdania szkicu, które są samym poleceniem albo mówią tylko, o czym jest temat."#;
 

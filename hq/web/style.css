@@ -2131,7 +2131,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rzad-o { position: relative; flex: none; height: var(--rz); min-width: 80px; max-width: 280px; display: grid; place-items: center; overflow: hidden;
   scroll-snap-align: start; background: var(--j-wneka); color: var(--j-tekst-2); }
 .j-rzad.is-jeden .j-rzad-o { max-width: 100%; }
-.j-rzad-o img { display: block; height: var(--rz); max-width: 100%; object-fit: cover; }
+.j-rzad-o img { display: block; height: var(--rz); max-width: 100%; object-fit: contain; }   /* panorama cała, z pasem nad i pod; wysokość rzędu stoi */
 /* cienka ramka nad obrazem: ciemny zrzut nie zlewa się z tłem rozmowy */
 .j-rzad-o::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); pointer-events: none; }
 .j-rzad-o:not(:disabled):hover::after { box-shadow: inset 0 0 0 1px var(--j-tekst-2); }
@@ -3291,6 +3291,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wl-pasek { grid-column: 1 / -1; height: 5px; background: var(--j-linia-2); overflow: hidden; }
 .j-wl-pasek i { display: block; height: 100%; background: var(--j-tekst); }
 .j-wl-o small { grid-column: 1 / -1; font: 500 11px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-wl-reset { display: block; padding: 10px 16px 0; font: 500 11px var(--j-font-mono); color: var(--j-tekst-2); }
 .j-wl-o.is-duzo b { color: var(--j-uwaga); } .j-wl-o.is-blad b { color: var(--j-blad); }
 .j-pig.is-otw { background: color-mix(in srgb, var(--j-tlo-3) 78%, var(--j-tekst)); color: var(--j-tekst); }
 .j-slupki rect { fill: var(--j-linia-2); transition: fill .2s var(--j-ease); }
@@ -3760,6 +3761,7 @@ html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(
 .j-po-op { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--j-tresc); }
 .j-po-cz { grid-column: 2 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 12px; color: var(--j-tekst-2); }
 .j-po-cz > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-po-zastoj { color: var(--j-uwaga); }
 .j-po-z { flex: none; font: 500 10.5px/18px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po.is-otwarte .j-po-g > .j-po-s, .j-po-procesy > [aria-expanded="true"] > .j-po-s { transform: rotate(180deg); }
 .j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
