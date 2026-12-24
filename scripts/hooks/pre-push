@@ -1,15 +1,19 @@
 #!/bin/sh
-# Przed każdym pushem: walidacja repo zainstalowanym Jarvem (jarvo skrypt validate).
+# Przed każdym pushem: szybka kontrola (scripts/testy.py szybko, do 60 s; w niej jarvo skrypt validate).
 # Włączenie w klonie: git config core.hooksPath scripts/hooks
 korzen=$(git rev-parse --show-toplevel) || exit 1
-command -v jarvo >/dev/null || { echo "pre-push: brak polecenia jarvo, push wstrzymany" >&2; exit 1; }
-# walidacja czyta katalog roboczy, a na GitHub idzie HEAD
+# kontrola czyta katalog roboczy, a na GitHub idzie HEAD
 if ! git -C "$korzen" diff --quiet HEAD 2>/dev/null; then
-  echo "pre-push: w katalogu są niezacommitowane zmiany; walidacja sprawdza go razem z nimi" >&2
+  echo "pre-push: w katalogu są niezacommitowane zmiany; kontrola sprawdza go razem z nimi" >&2
 fi
-if ! wynik=$(JARVO_REPO="$korzen" jarvo skrypt validate 2>&1); then
-  echo "$wynik" | tail -15 >&2
-  echo "pre-push: walidacja repo ma błędy, push wstrzymany" >&2
+if [ -f "$korzen/scripts/testy.py" ]; then
+  wynik=$(python3 -X utf8 "$korzen/scripts/testy.py" szybko 2>&1)
+else                                    # gałąź sprzed scripts/testy.py: sama walidacja zainstalowanym Jarvem
+  command -v jarvo >/dev/null || { echo "pre-push: brak polecenia jarvo, push wstrzymany" >&2; exit 1; }
+  wynik=$(JARVO_REPO="$korzen" jarvo skrypt validate 2>&1)
+fi || {
+  echo "$wynik" | tail -60 >&2
+  echo "pre-push: kontrola znalazła błędy, push wstrzymany" >&2
   exit 1
-fi
+}
 exit 0

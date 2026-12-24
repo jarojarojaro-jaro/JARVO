@@ -2,6 +2,7 @@
 # Instalacja:  make dev-deps   (albo: pip install -r requirements-dev.txt)
 # Dzięki temu `make test` / `python3 -m pytest -q` działa wszędzie bez ręcznego doinstalowywania.
 pytest>=8,<10
+pytest-xdist>=3.8,<4  # testy na wszystkich rdzeniach (ci.yml); `python scripts/testy.py szybko` działa bez niego
 PyYAML>=6,<7
 shellcheck-py>=0.10,<0.12   # lint skryptów bash (install.sh, scripts/*.sh) w tests/test_installer.py
 fastapi>=0.110        # testy tras panelu (HQ, panel w sieci); CI instaluje to samo (ci.yml)

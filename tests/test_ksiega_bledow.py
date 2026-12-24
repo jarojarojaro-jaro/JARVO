@@ -15,6 +15,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 import wiedza_lib as w  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 from jarvo.wtyczki import wiedza as rdzen_wiedzy  # noqa: E402
 import kompilacja_lib as k  # noqa: E402
 
@@ -64,13 +65,16 @@ def sk(tmp_path, monkeypatch):
         monkeypatch.delenv(zmienna, raising=False)
     dane = tmp_path / "data"
     home = dane / "profiles" / "jarvo-web"
-    home.mkdir(parents=True)
     monkeypatch.setenv("HERMES_HOME", str(home))
-    fleet = tmp_path / "fleet.json"
-    fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
-    root, stan = dane / "jarvo" / "knowledge", dane / "jarvo" / "state"
-    assert w.main(["--skarbiec", str(root), "--stan", str(stan), "zasiej", "--fleet", str(fleet), "--bledy", str(ZASIEW)]) == 0
-    return w.Skarbiec(root, stan)
+
+    def zasiew(kat):
+        (kat / "data" / "profiles" / "jarvo-web").mkdir(parents=True)
+        fleet = kat / "fleet.json"
+        fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
+        assert w.main(["--skarbiec", str(kat / "data" / "jarvo" / "knowledge"), "--stan",
+                       str(kat / "data" / "jarvo" / "state"), "zasiej", "--fleet", str(fleet), "--bledy", str(ZASIEW)]) == 0
+    z_szablonu("ksiega", tmp_path, zasiew)
+    return w.Skarbiec(dane / "jarvo" / "knowledge", dane / "jarvo" / "state")
 
 
 def dopisek(sk, narzedzie, wynik, status="ok", sesja="s1"):

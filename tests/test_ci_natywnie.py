@@ -1,7 +1,7 @@
 """Pełna macierz CI instalacji natywnej (.github/workflows/natywnie.yml) i logika tests/live/natywnie_e2e.py.
 
-Statycznie, bez uruchamiania workflow: 5 nóg z docs/NATYWNIE.md (g) „Runnery CI”, wyzwalacze (ręcznie, tagi v*, push
-na main tylko w plikach instalatora i manifestu), akcje przypięte pełnym SHA w wersjach z T17, sekret tylko
+Statycznie, bez uruchamiania workflow: 5 nóg z docs/NATYWNIE.md (g) „Runnery CI” (macierz z scripts/testy.py, wybór nóg
+sprawdza test_testy_plan.py), wyzwalacze (ręcznie, tagi v*, push na main), akcje przypięte pełnym SHA w wersjach z T17, sekret tylko
 w otoczeniu dwóch kroków (nigdy w `run`, echo ani otoczeniu zadania), instalacja dokładnie poleceniem z README (albo
 z nagłówka bootstrapu, dopóki README go nie podaje) z adresem i JARVO_REF = SHA commitu, JARVO_NO_AUTOSTART tylko na
 Linuksie, artefakty zawsze, ale po skanie sekretów i z retencją 14 dni, Node z vendor/natywne.yaml.
@@ -24,6 +24,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+import testy
 from conftest import REPO, WINDOWS, load_script
 
 WORKFLOW = REPO / ".github" / "workflows" / "natywnie.yml"
@@ -36,6 +37,7 @@ AKCJE = {
     "actions/checkout": ("v7.0.1", "3d3c42e5aac5ba805825da76410c181273ba90b1"),
     "actions/setup-python": ("v7.1.0", "6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"),
     "actions/setup-node": ("v7.1.0", "949feb2413d6458794dcd2491c4babbbce0c15c1"),
+    "actions/cache": ("v6.1.0", "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"),
     "actions/upload-artifact": ("v7.0.2", "cf430e030ddbb5b0abf93d22962f4752f3646cd9"),
 }
 SEKRET = "JARVO_TEST_OPENROUTER_KEY"
@@ -48,8 +50,14 @@ def wf() -> dict:
 
 @pytest.fixture(scope="module")
 def zadanie(wf) -> dict:
-    assert list(wf["jobs"]) == ["instalacja"]
+    assert list(wf["jobs"]) == ["plan", "instalacja", "komplet"]
     return wf["jobs"]["instalacja"]
+
+
+@pytest.fixture(scope="module")
+def nogi() -> list[dict]:
+    """Zadania pełnego kompletu, tak jak `testy.py plan natywnie --zakres pelny` oddaje je macierzy."""
+    return [z for n in testy.SYSTEMY for z in testy.zadania_nogi("natywnie", n)]
 
 
 @pytest.fixture(scope="module")
@@ -75,35 +83,44 @@ def _instalacje(kroki: list[dict]) -> list[dict]:
 
 # ---------------------------------------------------------------- workflow: wyzwalacze, nogi, uprawnienia
 
-def test_wyzwalacze_bez_pushy_na_kazdy_commit(wf):
+def test_wyzwalacze(wf):
     on = wf.get("on", wf.get(True))                  # PyYAML (YAML 1.1) czyta klucz `on` jako True
-    assert set(on) == {"workflow_dispatch", "push"}, "bez pull_request i bez harmonogramu: macOS liczy się ×10"
-    push = on["push"]
-    assert push["tags"] == ["v*"]
-    assert push["branches"] == ["main"]
-    for wzor in ("jarvo/**", "vendor/natywne*", "infra/**"):
-        assert wzor in push["paths"], wzor
-    assert all(not p.startswith(("!", "**")) for p in push["paths"]), "push na main tylko w wybranych ścieżkach"
+    assert set(on) == {"workflow_dispatch", "push"}
+    # bez `paths`: przebieg jest dla każdego commita na main, a co w nim biegnie, liczy plan; commit bez przebiegu nie
+    # dowodziłby, że nogi czerwone na wcześniejszym commicie są naprawione
+    assert on["push"] == {"tags": ["v*"], "branches": ["main"]}
+    assert on["workflow_dispatch"]["inputs"]["zakres"]["default"] == "pelny"
 
 
-def test_piec_nog_z_planu(zadanie):
+def test_piec_nog_z_planu(zadanie, nogi):
     """Nogi i obrazy runnerów jak w docs/NATYWNIE.md (g) „Runnery CI” (dokument i CI mówią to samo)."""
     wiersz = next(w for w in NATYWNIE.read_text(encoding="utf-8").splitlines() if w.startswith("**Runnery CI.**"))
     plan = dict(re.findall(r"\b([A-Z0-9]{3,4}) = ([a-z0-9][a-z0-9.-]+[a-z0-9])", wiersz))
     assert set(plan) == {"W64", "WARM", "MARM", "L64", "LARM"}
-    nogi = {n["noga"]: n["os"] for n in zadanie["strategy"]["matrix"]["include"]}
-    assert nogi == plan
+    assert {n["noga"]: n["os"] for n in nogi} == plan
+    assert zadanie["strategy"]["matrix"]["include"] == "${{ fromJSON(needs.plan.outputs.macierz) }}"
     assert zadanie["strategy"]["fail-fast"] is False, "jedna noga z błędem nie przerywa pozostałych"
     assert "latest" not in json.dumps(nogi), "przypięte obrazy runnerów (T15)"
     assert zadanie["runs-on"] == "${{ matrix.os }}"
     assert 60 <= zadanie["timeout-minutes"] <= 360
 
 
+def test_kazdy_krok_na_zywo_na_kazdym_systemie(nogi, kroki):
+    """Podział Windowsa na trzy instalacje i szybka noga L64 niczego nie gubią: każdy system przechodzi wszystkie kroki
+    na żywo, a każda grupa kroków z macierzy jest w workflow."""
+    w_workflow = set(re.findall(r"contains\(matrix\.kroki, '([a-z-]+)'\)", json.dumps(kroki)))
+    assert w_workflow == set(testy.KROKI.split())
+    for system in testy.SYSTEMY:
+        jego = [k for n in nogi if n["noga"] == system for k in n["kroki"].split()]
+        assert sorted(jego) == sorted(testy.KROKI.split()), system
+    assert {k for k, _ in testy.KROKI_SZYBKIEJ} <= w_workflow
+
+
 def test_uprawnienia_i_wspolbieznosc(wf, kroki):
     assert wf["permissions"] == {"contents": "read"}
-    assert "github.ref" in wf["concurrency"]["group"]
-    # trwającego przebiegu nie przerywamy (także tagu): nogi Windows kończą się, najnowszy commit czeka w kolejce
-    assert wf["concurrency"]["cancel-in-progress"] is False
+    for nazwa in ("plan", "komplet"):
+        assert wf["jobs"][nazwa]["permissions"] == {"contents": "read", "actions": "read"}, nazwa
+    assert "concurrency" not in wf, "kolejka anulowałaby przebieg, na którym opiera się plan następnego commita"
     checkout = next(k for k in kroki if str(k.get("uses", "")).startswith("actions/checkout@"))
     assert checkout["with"]["persist-credentials"] is False, "token GitHuba nie zostaje w .git/config"
     assert not any("continue-on-error" in k for k in kroki), "błąd ma być widoczny jako czerwona noga"
@@ -173,8 +190,18 @@ def test_instalacja_poleceniem_z_readme_z_tego_commitu(kroki):
         assert "--bez-path" not in run and "JARVO_ROOT" not in json.dumps(k), "domyślny korzeń i PATH jak u ludzi"
 
 
-def test_autostart_wylaczony_tylko_na_linuksie(zadanie, kroki):
-    for noga in zadanie["strategy"]["matrix"]["include"]:
+def test_instalacja_od_zera_jak_u_ludzi(nogi, kroki):
+    """Na każdym systemie jedna instalacja z doctorem i czatem idzie na domyślny korzeń i bez pamięci
+    podręcznej; inny korzeń i gotowe pobrania mają tylko dodatkowe instalacje Windowsa."""
+    for n in nogi:
+        assert not (n["korzen"] and "sprawdz" in n["kroki"].split()), n["nazwa"]
+    for k in kroki:
+        if "actions/cache@" in str(k.get("uses", "")) or "JARVO_ROOT" in str(k.get("run", "")):
+            assert "matrix.korzen != ''" in k["if"], k["name"]
+
+
+def test_autostart_wylaczony_tylko_na_linuksie(nogi, kroki):
+    for noga in nogi:
         linux = noga["os"].startswith("ubuntu")
         assert noga["bez_autostartu"] == ("1" if linux else ""), noga["noga"]
     for k in _instalacje(kroki):
@@ -223,10 +250,11 @@ def test_artefakty_zawsze_po_skanie(kroki):
 
 
 def test_kroki_po_instalacji_nie_urywaja_sprzatania(kroki):
-    """Po pierwszej instalacji każdy krok biegnie także po błędzie wcześniejszego (raport, odinstalowanie,
+    """Po udanej instalacji każdy krok biegnie także po błędzie wcześniejszego (raport, odinstalowanie,
     migawka, skan i artefakty pokazują, co się stało); po anulowaniu tylko skan, podsumowanie i wysyłka."""
-    pierwsza = kroki.index(_instalacje(kroki)[0])
-    for k in kroki[pierwsza + 2:]:
+    gotowa = _krok(kroki, "Instalacja gotowa")
+    assert "if" not in gotowa and "JARVO_ZAINSTALOWANE=tak" in gotowa["run"], "tylko po udanej instalacji"
+    for k in kroki[kroki.index(gotowa) + 1:]:
         warunek = str(k.get("if", ""))
         assert "!cancelled()" in warunek or warunek.startswith("always()"), k.get("name")
 
@@ -241,18 +269,18 @@ def test_polecenia_e2e_istnieja(e2e, kroki):
     assert kroki.index(przed) < kroki.index(_instalacje(kroki)[0]), "migawka przed pierwszą instalacją"
 
 
-def test_wyjatki_doctora_z_macierzy_parsuja_sie(e2e, zadanie):
-    for noga in zadanie["strategy"]["matrix"]["include"]:
+def test_wyjatki_doctora_z_macierzy_parsuja_sie(e2e, nogi):
+    for noga in nogi:
         wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
         assert wyjatki and all(powod and stany <= {"uwaga", "blad"} for _n, stany, powod in wyjatki), noga["noga"]
         assert ("autostart" in {n for n, _s, _p in wyjatki}) == noga["os"].startswith("ubuntu"), noga["noga"]
 
 
-def test_wyjatki_doctora_bez_telegrama(e2e, zadanie):
+def test_wyjatki_doctora_bez_telegrama(e2e, nogi):
     """Telegram jest wyłączony domyślnie (kanałem jest panel): `jarvo doctor` nie ma wiersza „Telegram”, a rutyny świeżej
     instalacji bez mózgu czekają na jego podłączenie (jarvo/wiedza_cli.py, sprawdz_rutyny). Wyjątki nóg to tylko wolne
     miejsce, rutyny i (Linux) autostart: uwaga lintu skarbca albo brak Google Chrome ma zostać czerwona."""
-    for noga in zadanie["strategy"]["matrix"]["include"]:
+    for noga in nogi:
         wyjatki = e2e.parsuj_dopusc([noga["dopusc"]])
         nazwy = {n for n, _s, _p in wyjatki}
         assert nazwy == {"wolne miejsce", "rutyny"} | ({"autostart"} if noga["os"].startswith("ubuntu") else set())
@@ -592,9 +620,8 @@ def test_migawka_prawdziwego_systemu_tylko_czyta(e2e, tmp_path, monkeypatch):
             assert re.fullmatch(r"\d+:(?:[0-9a-f]{16}|<sekret>)", wartosc), f"{klucz}: wartość tylko jako skrót"
 
 
-def test_funkcje_na_zywo_w_macierzy(kroki, zadanie):
-    """Media, dokumenty i OCR, miejsce, telefon/3D/ManimGX i aktualizacja biegną na każdej nodze po instalacji
-    (!cancelled()), skrypty są w push.paths, a kolejność trzyma sens: telefon przed drugim przebiegiem (sprawdza
+def test_funkcje_na_zywo_w_macierzy(kroki, nogi):
+    """Media, dokumenty i OCR, miejsce, telefon/3D/ManimGX i aktualizacja biegną po udanej instalacji, a kolejność trzyma sens: telefon przed drugim przebiegiem (sprawdza
     srodowisko.json po pierwszym użyciu), aktualizacja po nim, przed logami i odinstalowaniem."""
     nazwy = [str(k.get("name", "")) for k in kroki]
     for poczatek, skrypt in (("Media na żywo", "natywnie_media.py"), ("Dokumenty i OCR na żywo", "natywnie_dokumenty.py"),
@@ -604,12 +631,11 @@ def test_funkcje_na_zywo_w_macierzy(kroki, zadanie):
                              ("Przebieg instalacji bez sieci", "natywnie_miejsce.py bez-sieci")):
         k = _krok(kroki, poczatek)
         assert skrypt in " ".join(str(k["run"]).split()), poczatek
-        assert k["if"].replace(" ", "") == "${{!cancelled()}}", poczatek
+        assert k["if"].startswith("${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && "), poczatek
     i = {n.split(" (")[0]: nr for nr, n in enumerate(nazwy)}
     drugi = next(nr for nr, n in enumerate(nazwy) if n.startswith("Drugi przebieg niczego"))
     logi = next(nr for nr, n in enumerate(nazwy) if n.startswith("Logi instalacji"))
     assert i["Telefon, 3D i ManimGX"] < drugi < i["Aktualizacja na żywo"] < logi
     assert "--akceptuje-licencje-sdk" not in str(_krok(kroki, "Telefon, 3D i ManimGX")["run"])   # decyzja właściciela
-    for noga in zadanie["strategy"]["matrix"]["include"]:
-        assert "dopusc_media" in noga and "dopusc_e11" in noga, noga["noga"]
-    assert zadanie["timeout-minutes"] >= 300
+    for noga in nogi:
+        assert "dopusc_media" in noga and "dopusc_e11" in noga, noga["nazwa"]

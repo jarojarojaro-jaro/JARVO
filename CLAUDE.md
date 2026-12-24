@@ -47,14 +47,17 @@
   `PYTHONUTF8=1`; na Windows `python`, nie `python3`). Na czystej maszynie najpierw `make dev-deps` (pytest, pyyaml,
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
 - Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
-  każdym pushem idzie `jarvo skrypt validate`.
+  każdym pushem idzie `python scripts/testy.py szybko` (do 60 s: zebranie testów jak na Windowsie i macOS, testy
+  zmienionych części, skrypty powłoki jak na angielskim Macu, `validate`). Co biegnie na GitHubie, wybiera
+  `scripts/testy.py plan` (docs/NATYWNIE.md „Kiedy co biegnie”); nowy katalog w repo dopisz do `CZESCI`, inaczej każda
+  jego zmiana uruchomi pełną macierz.
 - **Przed wdrożeniem test na działającej instalacji natywnej**, raz, na komplecie zmian: instalacja próbna w osobnym
   katalogu (`JARVO_ROOT=<katalog>` i bootstrap z `JARVO_REF=<commit>` albo `jarvo --korzen <katalog> instaluj` z kodu
   repo), potem `jarvo doctor`,
   `jarvo status`, nowa funkcja użyta naprawdę (`jarvo chat --profil <p>`, polecenie, skrypt agenta z jego
   środowiskiem), a GUI przez panel (`tests/live/natywnie_panel.py`). Pełna próba jak w CI:
   `tests/live/natywnie_e2e.py sprawdz|panel|komputer`. Wszystko ma się spinać: instalacja → doctor → realne użycie;
-  na pięciu systemach sprawdza to `natywnie.yml` po każdym pushu.
+  na pięciu systemach sprawdza to `natywnie.yml` po każdym pushu zmiany, która dotyczy instalacji.
 - **Filmy renderujemy szybko.** Bez motion bluru (`jarvo skrypt html_wideo --subklatki` zostaje na 1), klatki w kilku
   przeglądarkach naraz (`jarvo skrypt html_wideo wideo` robi to sam, `--rownolegle N`; inne silniki: `klatki --czasy`
   po kawałkach), potem sklejenie ffmpeg. Jeśli render i tak potrwa dłużej

@@ -22,3 +22,7 @@ node_modules/
 # lokalny katalog Claude Code (robocze kopie agentów)
 .claude/worktrees/
 
+
+# programy Jarva pobrane do testów w checkoucie (scripts/rdzen.py)
+/bin/
+/programy-prob/
