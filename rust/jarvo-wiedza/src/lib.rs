@@ -21,6 +21,7 @@ pub mod panel;
 pub mod porzadki;
 pub mod przed;
 pub mod schemat;
+pub mod swieze;
 pub mod szkic;
 pub mod szukanie;
 pub mod tematy;
@@ -243,8 +244,8 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
             let tool_args = pod_wartosc(args_metody, "args")?;
             let mut kopia = profil().clone();
             let wynik = narzedzia::narzedzie(&mut kopia, tool_name, tool_args, hermes);
-            if tool_name == "wiedza_orzeczenie" {
-                profil().cache = kopia.cache; // nowe orzeczenie kasuje przypomnienie z pamięci
+            if matches!(tool_name, "wiedza_orzeczenie" | "wiedza_zapisz") {
+                profil().cache = kopia.cache; // nowe słowa właściciela kasują przypomnienie z pamięci
             }
             wynik
         }

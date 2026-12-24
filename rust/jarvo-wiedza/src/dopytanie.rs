@@ -149,7 +149,7 @@ const DROBNE: Slowa = Slowa::nowe(
 );
 const MAX_DROBNYCH: usize = 5;
 
-static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
+pub(crate) static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
 
 /// Podziękowanie, potwierdzenie albo powitanie: same drobne słowa, najwyżej kilka.
 pub fn drobna(tekst: &str) -> bool {

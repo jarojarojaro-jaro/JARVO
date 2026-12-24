@@ -658,6 +658,13 @@ z ostatnich 12 godzin (`jarvo/rozmowy.py`, tylko odczyt `state/rozmowy.db`), a l
 słów pamięci ma więc obie części: `Slowa::nowe(pl, en)` i `wzor(ramka, pl, en)` z `rust/jarvo-skarbiec/src/jezyki.rs` nie przyjmą
 pustej, a w kompozytorze tak samo `NIEZNACZACE_W`. Nową listę zakładaj tylko tak. Testy każdej listy mają przykłady w obu językach.
 
+**Świeże słowa właściciela** (`rust/jarvo-wiedza/src/swieze.rs`). Notatkę zmienia dopiero kompilacja, a pytanie może paść od razu
+po zmianie decyzji. Przypomnienie i `wiedza_szukaj` (pole `swieze`) pokazują więc szkice czekające w `skrzynka/`, nad tematem
+i notatkami, z datą, godziną i cytatem: gdy notatka mówi co innego, obowiązują one, a z dwóch wpisów późniejszy. Wchodzą tylko szkice
+ze słowami właściciela: linie wyciągu z potwierdzonym cytatem i `wiedza_zapisz`, gdy treść pochodzi ze zdania, które właściciel napisał
+w tej turze (pole `cytat` szkicu). Pytanie, prośba („napisz maila, że 5 dni”), polecenie szukania i wiadomość automatu nie są decyzją.
+Szkic po kompilacji albo odrzuceniu wychodzi ze skrzynki i znika z tej warstwy. Dopasowanie po słowach, bez modelu i wektorów.
+
 **Zdania pasujące do pytania** (`rust/jarvo-wiedza/src/zdanie.rs`). Streszczenie mówi, o czym jest notatka, a odpowiedź stoi zwykle
 niżej. Pierwsza notatka przypomnienia pokazuje do 4 takich zdań, druga do 2, dalsze po jednym, z nazwą sekcji. Liczą się słowa
 pytania (rzadkie w notatce ważą więcej), przy równych wygrywa rozstrzygnięcie („zasada”, „decyzja”, „ustalono”) i miejsce bliżej

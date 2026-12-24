@@ -28,6 +28,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
 use crate::przed::Profil;
+use crate::swieze;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
@@ -410,6 +411,13 @@ fn wykonaj_narzedzie(
                         str_or_default(w, "streszczenie", "")
                     )
                 })
+                .chain(zwykle["swieze"].as_array().into_iter().flatten().map(|w| {
+                    format!(
+                        "- {} (świeże słowa właściciela, ważniejsze od notatek): {}",
+                        str_or_default(w, "sciezka", ""),
+                        str_or_default(w, "tresc", "")
+                    )
+                }))
                 .collect();
             crate::dokladnie::szukaj(sk, &str_or_default(args, "zapytanie", ""), &lista.join("\n"), hermes)
         }
@@ -454,6 +462,10 @@ fn wykonaj_narzedzie(
             let tagi = lista_pythona(args.get("tagi"))?;
             let sygnatury = lista_pythona(args.get("sygnatury"))?;
             let mut a = Map::new();
+            if p.kontekst == "primary" {
+                let cytat = swieze::cytat(p.biezaca_wiadomosc(), &format!("{tytul}\n{tresc}"));
+                a.insert("cytat".to_owned(), Value::String(cytat));
+            }
             a.insert("typ".to_owned(), Value::String(typ));
             a.insert("tytul".to_owned(), Value::String(tytul));
             a.insert("tresc".to_owned(), Value::String(tresc));
@@ -470,6 +482,7 @@ fn wykonaj_narzedzie(
                 Value::String(str_or_default(args, "polacz_z", "")),
             );
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
+            p.cache = None;
             let mut out = Map::new();
             out.insert("szkic".to_owned(), Value::String(rel));
             out.insert(
@@ -502,7 +515,8 @@ fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         )));
     }
     let mut ix = Indeks::nowy(sk.clone())?;
-    let wynik = szukaj_w_indeksie(&mut ix, sk, args, &zakres, folder_tekst.as_deref());
+    let marka = p.moja_marka()?;
+    let wynik = szukaj_w_indeksie(&mut ix, sk, args, &zakres, folder_tekst.as_deref(), &marka);
     ix.zamknij();
     wynik
 }
@@ -513,6 +527,7 @@ fn szukaj_w_indeksie(
     args: &Value,
     zakres: &[String],
     folder: Option<&str>,
+    marka: &str,
 ) -> Result<Value, Blad> {
     let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
     ix.odswiez(false, &mut ostrzezenia)?;
@@ -550,6 +565,20 @@ fn szukaj_w_indeksie(
         wyniki.push(Value::Object(wpis));
     }
     let mut out = Map::new();
+    let swieze = swieze::pasujace(sk, marka, &q, &[]);
+    if !swieze.is_empty() {
+        out.insert(
+            "swieze".to_owned(),
+            Value::Array(swieze.iter().map(swieze::Swiezy::wpis).collect()),
+        );
+        out.insert(
+            "swieze_info".to_owned(),
+            Value::String(
+                "nowsze słowa właściciela, jeszcze niewpisane do notatki: gdy notatka mówi co innego, obowiązują one, a z dwóch wpisów późniejszy"
+                    .to_owned(),
+            ),
+        );
+    }
     out.insert("wyniki".to_owned(), Value::Array(wyniki));
     out.insert(
         "info".to_owned(),
