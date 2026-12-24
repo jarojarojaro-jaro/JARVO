@@ -189,6 +189,8 @@ pub struct Zlecenie {
     pub zrodla: Vec<String>,
     /// Numer zasady (Z) od 1.
     pub zasada: usize,
+    /// Albo numer jego wiadomości (J), w której już odpowiedział: agent dostaje odpowiedź.
+    pub slowa: Option<usize>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -316,7 +318,12 @@ static O_BIZNESIE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Fakty o właścicielu: agent ich nie rozstrzyga, choćby pytał „czy wpisywać”.
 static OSOBISTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)narodowo|obywatelstw|\bwiz[yęa]\b|wykształceni|studia|lat\w* doświadczeni|linkedin|w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)")
+    Regex::new(r"(?i)deklaracj|oświadcz|narodowo|obywatelstw|\bwiz[yęa]\b|wykształceni|studia|lat\w* doświadczeni|linkedin|w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)")
+        .expect("stały wzorzec")
+});
+/// Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
+static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|angielski|mieszkam|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
         .expect("stały wzorzec")
 });
 static GUST: LazyLock<Regex> = LazyLock::new(|| {
@@ -594,19 +601,25 @@ pub fn pasujace_zadania(zadania: Vec<String>, wpisy: &[Wpis], sprawy: &[Sprawa])
     wybrane
 }
 
-/// Zlecenie wychodzi tylko wtedy, gdy agent naprawdę o to zapytał we wpisie, a rzecz nie wymaga właściciela: jego
-/// tożsamości, firmy, pisma ani publikacji na jego stronie.
-pub fn zlecenie_dozwolone(z: &Zlecenie, pytane: &[(String, String)]) -> bool {
+/// Zlecenie wychodzi tylko wtedy, gdy jest pytaniem, które stoi w linii wpisu agenta, a rzecz nie wymaga właściciela:
+/// jego tożsamości, firmy, pisma ani publikacji na jego stronie. Odpowiedź, którą już dał, wraca do agenta zawsze.
+pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
+    if z.slowa.is_some() {
+        return true;
+    }
     let slowa = znaczace(&z.pytanie);
-    !NIEODWRACALNE.is_match(&z.pytanie)
+    z.pytanie.ends_with('?')
+        && !NIEODWRACALNE.is_match(&z.pytanie)
         && !PIENIADZE.is_match(&z.pytanie)
         && !TOZSAMOSC.is_match(&z.pytanie)
         && !START_BIZNESU.is_match(&z.pytanie)
         && !OSOBISTE.is_match(&z.pytanie)
         && !slowa.is_empty()
-        && pytane.iter().any(|(wpis, t)| {
-            z.zrodla.contains(wpis) && slowa.intersection(&znaczace(t)).count() as f64 >= POKRYTE * slowa.len() as f64
-        })
+        && wpisy
+            .iter()
+            .filter(|w| z.zrodla.contains(&w.id))
+            .flat_map(|w| w.tekst.lines())
+            .any(|l| slowa.intersection(&znaczace(l)).count() as f64 >= POKRYTE * slowa.len() as f64)
 }
 
 /// Właściciel odpuścił tę sprawę po imieniu („jebać ten hałas”). Obowiązuje, dopóki pamiętamy sprawy, także gdy agent
@@ -615,7 +628,7 @@ pub fn odpuszczona(k: &Karta, dopiski: &[Dopisek]) -> bool {
     let nazwy_karty = pelne_nazwy(&k.tytul.pl);
     k.rodzaj == "decyzja"
         && dopiski.iter().any(|d| {
-            d.tekst.chars().count() <= 600
+            d.tekst.chars().count() <= 900
                 && ODPUSCIL.is_match(&d.tekst)
                 && SLOWO.find_iter(&d.tekst).any(|m| {
                     let s = bez_ogonkow(m.as_str());
@@ -842,9 +855,14 @@ pub fn pasujace_dopiski(dopiski: Vec<Dopisek>, wpisy: &[Wpis], sprawy: &[Sprawa]
             .map(|l| (f64::MIN, znaczace(l), nazwy(l)))
             .filter(|(_, s, _)| s.len() >= 2),
     );
+    // „Mam 23 lata, bez studiów” nie ma wspólnych słów z „podaj wykształcenie”
+    let o_nim = wpisy.iter().any(|w| OSOBISTE.is_match(&w.tekst)) || sprawy.iter().any(|s| OSOBISTE.is_match(&tekst_karty(&s.karta)));
     let mut oceny: Vec<(usize, Dopisek)> = dopiski
         .into_iter()
         .filter_map(|d| {
+            if o_nim && d.tekst.chars().count() < 300 && FAKT_O_NIM.is_match(&d.tekst) {
+                return Some((usize::MAX, d));
+            }
             let slowa = znaczace(&d.tekst);
             // nazwy bywają krótsze („OOBE”)
             let krotkie = slowa_od(&d.tekst, 4);
@@ -1085,6 +1103,7 @@ pub fn przyjmij(
         return Err("brak listy kart".to_owned());
     }
     let mut wynik = Wynik::default();
+    let mut obce: Vec<Karta> = Vec::new();
     for v in lista(&dane, "karty") {
         let rodzaj = pole(v, "rodzaj");
         if !matches!(rodzaj, "decyzja" | "zepsute" | "gotowe" | "wiedz") {
@@ -1127,6 +1146,7 @@ pub fn przyjmij(
                             pytanie: bez_myslnikow(tresc),
                             zrodla: vec![w.id.clone()],
                             zasada,
+                            slowa: None,
                         });
                     }
                     sp.odrzucone.push(format!("{AGENT_SAM}: {tresc}"));
@@ -1153,6 +1173,10 @@ pub fn przyjmij(
         }
         bez_osieroconych(&mut karta, &oddane);
         let mut widziane = HashSet::new();
+        for obca in rozdziel(&mut karta, wpisy) {
+            wynik.odrzucone.push(format!("karta łączy pytania dwóch agentów, rozdziel je: {}", obca.tytul.pl));
+            obce.push(obca);
+        }
         // sprawa oddana drugi raz bez nowego wpisu nie wraca na górę listy
         if sprawa.is_some()
             && !karta
@@ -1229,18 +1253,14 @@ pub fn przyjmij(
         if let Some(s) = cel {
             polacz(&mut karta, &s.karta, sprawa.is_none(), teraz);
         }
-        let id = cel.map(|s| s.id);
-        match wynik
-            .karty
-            .iter_mut()
-            .find(|(n, k)| (id.is_some() && *n == id) || (id.is_none() && jedna_na_agenta(k, &karta)))
-        {
-            Some((_, k)) => {
-                polacz(&mut karta, k, true, teraz);
-                *k = karta;
-            }
-            None => wynik.karty.push((id, karta)),
-        }
+        dolacz(&mut wynik.karty, cel.map(|s| s.id), karta, &[], teraz);
+    }
+    for karta in obce {
+        let id = sprawy
+            .iter()
+            .find(|s| s.stan == Stan::Otwarta && jedna_na_agenta(&s.karta, &karta))
+            .map(|s| s.id);
+        dolacz(&mut wynik.karty, id, karta, sprawy, teraz);
     }
     for v in lista(&dane, "zlecenia") {
         let zrodla: Vec<usize> = lista(v, "z").iter().filter_map(|z| numer(z, 'W')).collect();
@@ -1256,6 +1276,7 @@ pub fn przyjmij(
                 pytanie,
                 zrodla: vec![w.id.clone()],
                 zasada,
+                slowa: None,
             });
         }
     }
@@ -1523,6 +1544,105 @@ pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
     t.push_str("\nOddaj cały JSON jeszcze raz, z tymi samymi kartami i z poprawkami. Reszty nie zmieniaj.");
     t
 }
+
+/// Karta do wyniku: łączy się z tą samą sprawą albo z drugą kartą pytań tego samego agenta. `sprawy`: gdy karta ma
+/// jeszcze przejąć otwarte pytania swojej sprawy.
+fn dolacz(karty: &mut Vec<(Option<i64>, Karta)>, id: Option<i64>, mut karta: Karta, sprawy: &[Sprawa], teraz: f64) {
+    match karty
+        .iter_mut()
+        .find(|(n, k)| (id.is_some() && *n == id) || (id.is_none() && jedna_na_agenta(k, &karta)))
+    {
+        Some((_, k)) => {
+            polacz(&mut karta, k, true, teraz);
+            *k = karta;
+        }
+        None => {
+            if let Some(s) = sprawy.iter().find(|s| Some(s.id) == id) {
+                polacz(&mut karta, &s.karta, true, teraz);
+            }
+            karty.push((id, karta));
+        }
+    }
+}
+
+/// Odpowiedź idzie do agenta karty, więc pytania innego agenta dostają własną kartę ze swoimi zdaniami.
+fn rozdziel(k: &mut Karta, wpisy: &[Wpis]) -> Vec<Karta> {
+    let czyje = |z: &[String]| z.iter().rev().find_map(|id| wpisy.iter().find(|w| w.id == *id)).map(|w| w.profil.clone());
+    let Some(swoj) = k.pytania.iter().find_map(|p| czyje(&p.z)) else {
+        return Vec::new();
+    };
+    let mut obce: Vec<Karta> = Vec::new();
+    let pytania = std::mem::take(&mut k.pytania);
+    for p in pytania {
+        match czyje(&p.z).filter(|a| *a != swoj && *a != "jarvo" && swoj != "jarvo") {
+            None => k.pytania.push(p),
+            Some(profil) => {
+                let nr = obce.iter().position(|o| o.profil == profil).unwrap_or_else(|| {
+                    let (jego, moje) = std::mem::take(&mut k.zdania)
+                        .into_iter()
+                        .partition(|z| czyje(&z.z).as_ref() == Some(&profil));
+                    k.zdania = moje;
+                    obce.push(Karta {
+                        rodzaj: k.rodzaj.clone(),
+                        tytul: Tekst {
+                            pl: "Pytanie do Ciebie".to_owned(),
+                            en: "A question for you".to_owned(),
+                        },
+                        zdania: jego,
+                        profil,
+                        ..Karta::default()
+                    });
+                    obce.len() - 1
+                });
+                for z in p.z.iter().chain(obce[nr].zdania.clone().iter().flat_map(|z| &z.z)) {
+                    if !obce[nr].zrodla.contains(z) {
+                        obce[nr].zrodla.push(z.clone());
+                    }
+                }
+                obce[nr].pytania.push(p);
+            }
+        }
+    }
+    obce
+}
+
+/// Stałe zamiany po modelu: nazwy agentów w pisowni z panelu i żargon, który wraca mimo poprawek.
+pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
+    let popraw = |t: &mut String| {
+        for n in nazwy {
+            let male = n.to_lowercase();
+            if let Some(i) = t.to_lowercase().find(&male).filter(|i| t.is_char_boundary(*i) && t.is_char_boundary(i + n.len()))
+                && t[i..i + n.len()] != **n
+                && t[i..i + n.len()].to_lowercase() == male
+            {
+                t.replace_range(i..i + n.len(), n);
+            }
+        }
+        for (z, na) in ZAMIANY {
+            if t.contains(z) {
+                *t = t.replace(z, na);
+            }
+        }
+    };
+    let teksty = std::iter::once(&mut k.tytul)
+        .chain(k.zdania.iter_mut().map(|z| &mut z.t))
+        .chain(k.pytania.iter_mut().flat_map(|p| std::iter::once(&mut p.t).chain(p.po_tak.as_mut())));
+    for t in teksty {
+        popraw(&mut t.pl);
+        popraw(&mut t.en);
+    }
+}
+
+const ZAMIANY: [(&str, &str); 8] = [
+    ("X-leadów", "klientów z X"),
+    ("X-leady", "Klienci z X"),
+    ("leadów", "możliwych klientów"),
+    ("leady", "możliwi klienci"),
+    (" jest offline", " nie odpowiada"),
+    (" offline", " bez połączenia"),
+    (" w Tailscale", ""),
+    ("Miejskiego Rzecznika", "rzecznika"),
+];
 
 /// Dwa pytania o jego dane pokrywają się, gdy dzielą co najmniej 2 dłuższe słowa („lata doświadczenia”).
 fn o_tym_samym(a: &Pytanie, b: &Pytanie) -> bool {
@@ -2042,21 +2162,24 @@ mod testy {
 
     #[test]
     fn zlecenie_musi_byc_pytaniem_agenta_i_nie_wymagac_wlasciciela() {
-        let pytane = [
-            ("a".to_owned(), "Zapisać nas na Sarvam przez przeglądarkę?".to_owned()),
-            ("a".to_owned(), "Założyć konto Pi z weryfikacją tożsamości?".to_owned()),
-        ];
+        let w = [wpis(
+            "a",
+            "jarvo-hacker",
+            "Do Ciebie:\n1. Zapisać nas na Sarvam przez przeglądarkę?\n2. Założyć konto Pi z weryfikacją tożsamości?",
+        )];
         let wolno = |pytanie: &str| {
             let z = Zlecenie {
                 profil: "jarvo-hacker".to_owned(),
                 pytanie: pytanie.to_owned(),
                 zrodla: vec!["a".to_owned()],
                 zasada: 1,
+                slowa: None,
             };
-            zlecenie_dozwolone(&z, &pytane)
+            zlecenie_dozwolone(&z, &w)
         };
         assert!(wolno("Czy zapisać nas na Sarvam?"));
-        assert!(!wolno("Hacker ma zakładać konta na każdej platformie konkursów."), "nikt o to nie pytał");
+        assert!(!wolno("Hacker ma zapisać nas na Sarvam."), "przepisana zasada, nie pytanie");
+        assert!(!wolno("Czy zakładać konta na każdej platformie konkursów?"), "nikt o to nie pytał");
         assert!(!wolno("Czy założyć konto Pi z weryfikacją tożsamości?"));
     }
 
@@ -2112,6 +2235,27 @@ mod testy {
         ] {
             assert_eq!(odpuszczona(&karta(tytul), &d(slowa)), tak, "{tytul} / {slowa}");
         }
+    }
+
+    #[test]
+    fn pytania_dwoch_agentow_dostaja_osobne_karty() {
+        let w = [
+            wpis("a", "jarvo-hacker", "PICO: potrzebna nazwa konta Discord."),
+            wpis("b", "jarvo-stevejobs", "Brakuje lat doświadczenia."),
+        ];
+        let o = r#"{"karty":[{"rodzaj":"decyzja","tytul":{"pl":"Dane dla Hackera","en":"Data"},
+            "zdania":[{"pl":"Potrzebna nazwa konta Discord.","en":"Discord name needed.","z":["W1"]},{"pl":"Brakuje lat doświadczenia.","en":"Years missing.","z":["W2"]}],
+            "pytania":[{"pl":"Podaj nazwę konta Discord.","en":"Discord name?","z":["W1"],"powod":"dane"},{"pl":"Ile masz lat doświadczenia?","en":"Years?","z":["W2"],"powod":"dane"}]}]}"#;
+        let karty = przyjmij(o, TERAZ, &w, &pelne(&w), &[], 0, Some(1)).unwrap().karty;
+        let opis: Vec<(&str, usize, usize)> = karty
+            .iter()
+            .map(|(_, k)| (k.profil.as_str(), k.zdania.len(), k.pytania.len()))
+            .collect();
+        assert_eq!(opis, [("jarvo-hacker", 1, 1), ("jarvo-stevejobs", 1, 1)]);
+        let mut k = karty[1].1.clone();
+        k.zdania[0].t.pl = "Stevejobs pisze, że telefon jest offline.".to_owned();
+        wygladz(&mut k, &["steveJOBS".to_owned()]);
+        assert_eq!(k.zdania[0].t.pl, "steveJOBS pisze, że telefon nie odpowiada.");
     }
 
     #[test]

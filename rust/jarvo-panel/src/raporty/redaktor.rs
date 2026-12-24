@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use jarvo_logika_panelu::hq_redaktor::{
-    self as red, Dopisek, Karta, Miejsce, Praca as PracaPoOdpowiedzi, Pytanie, Sprawa, Stan, Tekst, Tlo, Wpis,
+    self as red, Dopisek, Karta, Miejsce, Praca as PracaPoOdpowiedzi, Pytanie, Sprawa, Stan, Tekst, Tlo, Wpis, Zdanie,
 };
 use jarvo_logika_panelu::hq_sedzia as sedzia;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -368,9 +368,20 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
     if rodzaj == "decyzja" && pytania.is_empty() {
         return None;
     }
+    let sedno = sam(s.get("sedno").and_then(Value::as_str)?);
+    let (tytul, zdania) = if w.przypomnienie {
+        let tytul = Tekst {
+            pl: format!("Przypomnienie: {}", w.nazwa),
+            en: format!("Reminder: {}", w.nazwa),
+        };
+        (tytul, vec![Zdanie { t: sedno, z: vec![w.id.clone()] }])
+    } else {
+        (sedno, Vec::new())
+    };
     Some(Karta {
         rodzaj: rodzaj.to_owned(),
-        tytul: sam(s.get("sedno").and_then(Value::as_str)?),
+        tytul,
+        zdania,
         pytania,
         profil: w.profil.clone(),
         zrodla: vec![w.id.clone()],
@@ -597,7 +608,14 @@ impl Archiwum {
             .into_iter()
             .map(|(s, _)| (s.id, s))
             .collect();
-        for (nr, karta) in wynik.karty {
+        let nazwy: Vec<String> = w
+            .tlo
+            .agenci
+            .iter()
+            .filter_map(|a| Some(a.split_once(" to ")?.1.to_owned()))
+            .collect();
+        for (nr, mut karta) in wynik.karty {
+            red::wygladz(&mut karta, &nazwy);
             let zrodla = karta.zrodla.clone();
             let sprawa = match nr.and_then(|n| teraz_w_bazie.get(&n)) {
                 Some(s) => {
@@ -638,7 +656,18 @@ impl Archiwum {
             }
         }
         for z in wynik.zlecenia {
-            let zasada = z.zasada.checked_sub(1).and_then(|n| w.tlo.zasady.get(n));
+            let zasada = match z.slowa.and_then(|n| w.dopiski.get(n.checked_sub(1)?)) {
+                Some(d) => Some(format!(
+                    "Już odpowiedział {}: „{}”",
+                    super::dzien_iso(d.ts),
+                    d.tekst.chars().take(400).collect::<String>().trim()
+                )),
+                None => z
+                    .zasada
+                    .checked_sub(1)
+                    .and_then(|n| w.tlo.zasady.get(n))
+                    .map(|z| format!("Zasada właściciela: „{z}”")),
+            };
             for id in &z.zrodla {
                 tx.execute(
                     "UPDATE losy SET los = 'zlecenie', at = ? WHERE raport_id = ? AND los = 'reszta'",
@@ -706,12 +735,8 @@ impl Archiwum {
             match osadz(&w, &mut wynik, teraz, pytaj) {
                 Ok(p) => {
                     poprawione = p;
-                    let pytane: Vec<(String, String)> = pytania_agentow(&w.wpisy)
-                        .into_iter()
-                        .filter_map(|(n, t)| Some((w.wpisy.get(n.checked_sub(1)?)?.id.clone(), t)))
-                        .collect();
                     wynik.zlecenia.retain(|z| {
-                        let tak = red::zlecenie_dozwolone(z, &pytane);
+                        let tak = red::zlecenie_dozwolone(z, &w.wpisy);
                         if !tak {
                             wynik.odrzucone.push(format!("zlecenie bez pytania agenta: {}", z.pytanie));
                         }
@@ -983,7 +1008,7 @@ impl Archiwum {
             .collect::<Result<_, _>>()?;
         let mut wynik: Vec<(Vec<i64>, String, String, String)> = Vec::new();
         for (id, profil, pytanie, zasada, klucz) in wiersze {
-            let linia = format!("\n- Pytanie: „{pytanie}”\n  Zasada właściciela: „{zasada}”");
+            let linia = format!("\n- Pytanie: „{pytanie}”\n  {zasada}");
             match wynik.iter_mut().find(|(_, p, ..)| *p == profil) {
                 Some((idy, _, tekst, _)) => {
                     idy.push(id);
@@ -1469,7 +1494,7 @@ mod testy {
         assert!(p.a.redaguj(TERAZ, true, &mut zepsuty).unwrap().is_some());
         let karty = p.grupa("wierzch");
         assert_eq!(karty[0]["pytania"][0]["pl"], "Zasilić portfel agenta?");
-        assert_eq!(karty[1]["tytul"]["pl"], "Piotr nie odpisał na SMS.");
+        assert_eq!(karty[1]["zdania"][0]["pl"], "Piotr nie odpisał na SMS.");
         // przypomnienie, które model pominął, i tak trafia na listę
         p.wpis("w3", TERAZ + 1.0, "Dysk: 75 GB wolne.", true);
         p.a.redaguj(TERAZ + 2.0, false, &mut model(r#"{"karty":[]}"#.to_owned()))

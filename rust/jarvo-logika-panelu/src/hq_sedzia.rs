@@ -14,7 +14,7 @@ pub const SYSTEM: &str = r#"Sprawdzasz karty, zanim zobaczy je właściciel firm
 Dla każdego pytania wybierz jeden werdykt:
 - jego: nikt poza właścicielem nie może tego zrobić: zapłata, zakup, gust, cel firmy, rzecz nieodwracalna, fakt o nim samym, fizyczny ruch jego ręką.
 - agent: agent może to zrobić sam i żadna zasada nie każe pytać. Start albo koniec całego biznesu to nie jest praca agenta. Zapis, rejestracja, darmowa oferta, formularz, sesja w przeglądarce, budowa zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, zmiana instrukcji agentów, wysłanie gotowej aplikacji, granie w konkursie, wybór drogi. W „z” podaj zasadę Z, z której to wynika.
-- rozstrzygniete: właściciel już zdecydował, odpuścił albo to już zrobione. Machnął ręką („jebać to”, „narazie odpuszczamy”) to też decyzja. W „z” podaj J, Z, T albo W, które to mówi, nowsze niż pytanie.
+- rozstrzygniete: właściciel już zdecydował, odpuścił albo to już zrobione. Machnął ręką („jebać to”, „narazie odpuszczamy”) to też decyzja, a fakt o sobie podany w dowolnej rozmowie („bez studiów, idealny angielski”) to odpowiedź na pytanie o ten fakt. W „z” podaj J, Z, T albo W, które to mówi, nowsze niż pytanie.
 - nieaktualne: termin minął albo nowszy wpis mówi co innego. W „z” podaj W.
 - bez_pokrycia: wpisy z tej karty tego nie mówią albo sobie przeczą.
 
@@ -167,9 +167,22 @@ pub fn zastosuj(odpowiedz: &str, karty: &[DoOceny<'_>], wpisy: &[Wpis], dopiski:
                             pytanie: p.t.pl.clone(),
                             zrodla: zrodla.clone(),
                             zasada,
+                            slowa: None,
                         });
                     }
-                    "rozstrzygniete" | "nieaktualne" if dowod(w) => {}
+                    "rozstrzygniete" | "nieaktualne" if dowod(w) => {
+                        // odpowiedział w innej rozmowie: agent ma ją dostać, inaczej zapyta jutro znowu
+                        let slowa = lista(w, "z").iter().find_map(|z| numer(z, 'J')).filter(|n| (1..=dopiski).contains(n));
+                        if werdykt == "rozstrzygniete" && slowa.is_some() {
+                            o.zlecenia.push(Zlecenie {
+                                profil: profil.clone(),
+                                pytanie: p.t.pl.clone(),
+                                zrodla: zrodla.clone(),
+                                zasada: 0,
+                                slowa,
+                            });
+                        }
+                    }
                     "bez_pokrycia" => {}
                     _ => return true,
                 }
