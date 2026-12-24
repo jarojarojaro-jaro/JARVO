@@ -409,17 +409,33 @@ fn dolacz_linie(
 ) {
     let linie = m.linie();
     let naklada = |c: &Cytat, r: &Range<usize>| c.gdzie.start < r.end && r.start < c.gdzie.end;
-    let dymki: Vec<bool> = linie
+    let dymki: Vec<Option<bool>> = linie
         .iter()
         .map(|r| naglowek_dymka(&m.tekst[r.clone()], nazwy))
         .collect();
     let skopiowane_dymki = linie.iter().zip(&dymki).any(|(r, d)| {
         let l = &m.tekst[r.clone()];
-        *d && l.contains(':') && l.contains(',')
+        d.is_some() && l.contains(':') && l.contains(',')
     });
     if skopiowane_dymki {
-        // między nagłówkami stoi treść cudzych dymków, także kroki narzędzi, których nikt nie napisał
-        let zakres = dymki.iter().position(|d| *d).zip(dymki.iter().rposition(|d| *d));
+        // między nagłówkami stoi treść cudzych dymków; sama godzina lub nazwa agenta kończy zakres tylko pod cytatem albo nagłówkiem
+        let ma_cytat = |r: &Range<usize>| {
+            cytaty.iter().any(|c| naklada(c, r)) || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end)
+        };
+        let koniec_dymka = |mut j: usize| match dymki[j] {
+            Some(true) => true,
+            Some(false) => {
+                while j > 0 && dymki[j] == Some(false) {
+                    j -= 1;
+                }
+                dymki[j] == Some(true) || ma_cytat(&linie[j])
+            }
+            None => false,
+        };
+        let zakres = dymki
+            .iter()
+            .position(Option::is_some)
+            .zip((0..linie.len()).rfind(|&j| koniec_dymka(j)));
         let panel = zakres
             .into_iter()
             .flat_map(|(a, b)| linie[a..=b].iter().map(|r| (r.clone(), 0.0)));
@@ -511,17 +527,24 @@ fn cala_linia(zrodlo: &Zrodlo, linia: &[Znak]) -> Option<usize> {
     pasujace.max()
 }
 
-/// Linia, którą przy dymku pisze sam panel: „Jarvo, 16:26”, „Ty, 16:3216:32”, godzina, nazwa agenta, stan pracy.
-fn naglowek_dymka(linia: &str, nazwy: &[String]) -> bool {
+/// Linia, którą przy dymku pisze sam panel: `Some(true)` dla pełnego nagłówka i stanu pracy, `Some(false)` dla samej
+/// godziny albo samej nazwy agenta.
+fn naglowek_dymka(linia: &str, nazwy: &[String]) -> Option<bool> {
     let l = linia.trim();
     if PANEL.iter().any(|p| l.starts_with(p)) || kroki(l) {
-        return true;
+        return Some(true);
     }
     let (kto, godzina) = l.split_at(l.find(|c: char| c.is_ascii_digit()).unwrap_or(l.len()));
     let kto = kto.trim().trim_end_matches(',');
     let agent = nazwy.iter().any(|n| n == kto);
     let czas = |t: &str| t.contains(':') && t.len() <= 10 && t.chars().all(|c| c.is_ascii_digit() || c == ':');
-    (kto.is_empty() || agent || matches!(kto, "Ty" | "You")) && czas(godzina) || agent && godzina.is_empty()
+    if (agent || matches!(kto, "Ty" | "You")) && czas(godzina) {
+        Some(true)
+    } else if kto.is_empty() && czas(godzina) || agent && godzina.is_empty() {
+        Some(false)
+    } else {
+        None
+    }
 }
 
 /// „1 krok”, „5 kroków · 3:05”, „2 steps · 0:02”.
@@ -804,5 +827,18 @@ mod testy {
             assert!(tresc_cytatow(&t).contains("approve the prices"));
         }
         assert_eq!(slowa_wlasciciela("> zwykły cytat\nmoje"), "> zwykły cytat\nmoje");
+    }
+
+    #[test]
+    fn sama_godzina_lub_agent_pod_zdaniem_wlasciciela_nie_rozciaga_cytatu() {
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nprześlij fakturę Kowalskiemu najpóźniej o\n14:30";
+        assert_eq!(podzial(w).1, "prześlij fakturę Kowalskiemu najpóźniej o\n14:30");
+
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nzapytaj o cenę\nOperator";
+        assert_eq!(podzial(w).1, "zapytaj o cenę\nOperator");
+
+        // Dymek zakończony samą godziną pod rozpoznanym cytatem nadal jest w całości cytatem.
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\n16:40\nco o tym sądzisz";
+        assert_eq!(podzial(w).1, "co o tym sądzisz");
     }
 }
