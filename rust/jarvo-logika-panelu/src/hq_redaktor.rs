@@ -88,7 +88,6 @@ Odpowiadasz samym JSON-em:
 /// Pytanie, które kod sam oddał agentowi jako zlecenie.
 const AGENT_SAM: &str = "to robi agent, nie właściciel";
 
-
 /// Wpis agenta: raport rutyny, wynik zadania z tablicy albo koniec pracy.
 #[derive(Debug, Clone, Default)]
 pub struct Wpis {
@@ -286,8 +285,9 @@ static O_PYTANIU: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Dłuższe słowa z prawie każdej wiadomości: nie wiążą jej ze sprawą.
 const POSPOLITE: [&str; 24] = [
-    "jarvo", "agent", "agenta", "agenci", "zrobic", "zrobić", "trzeba", "teraz", "wszystko", "sprawdz", "sprawdź", "powinno",
-    "tylko", "bardzo", "dobra", "prosze", "proszę", "moze", "można", "bedzie", "będzie", "kurwa", "https", "status",
+    "jarvo", "agent", "agenta", "agenci", "zrobic", "zrobić", "trzeba", "teraz", "wszystko", "sprawdz", "sprawdź",
+    "powinno", "tylko", "bardzo", "dobra", "prosze", "proszę", "moze", "można", "bedzie", "będzie", "kurwa", "https",
+    "status",
 ];
 /// Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
 static PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
@@ -314,9 +314,8 @@ static START_BIZNESU: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes").expect("stały wzorzec")
 });
 /// Start albo koniec biznesu i priorytety: jedyne „cele”, które rozstrzyga właściciel.
-static O_BIZNESIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)rusz(?:y|a)|biznes|firm|priorytet").expect("stały wzorzec")
-});
+static O_BIZNESIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)rusz(?:y|a)|biznes|firm|priorytet").expect("stały wzorzec"));
 /// Fakty o właścicielu: agent ich nie rozstrzyga, choćby pytał „czy wpisywać”.
 static OSOBISTE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)deklaracj|oświadcz|narodowo|obywatelstw|\bwiz[yęa]\b|wykształceni|studia|lat\w* doświadczeni|linkedin|w jakim mieście|swo\w+ (?:miasto|adres)|stawk\w+ .*(?:oczek|chcesz)|oczekiwan\w+ (?:finans|stawk)")
@@ -339,7 +338,8 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 static GUST: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci").expect("stały wzorzec")
+    Regex::new(r"(?i)podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci")
+        .expect("stały wzorzec")
 });
 static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
@@ -350,9 +350,11 @@ static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
 static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b").expect("stały wzorzec")
+    Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b")
+        .expect("stały wzorzec")
 });
-static ZAROBIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)wpłynę|dostałeś|wygra|przyznan").expect("stały wzorzec"));
+static ZAROBIL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)wpłynę|dostałeś|wygra|przyznan").expect("stały wzorzec"));
 /// Pytanie, na które odpowiada się treścią, a nie „tak”.
 static PODAJ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]|gdzie|kiedy|któr|czy podasz)").expect("stały wzorzec"));
@@ -370,10 +372,12 @@ static O_INSTRUKCJACH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)")
         .expect("stały wzorzec")
 });
-static TOZSAMOSC: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz").expect("stały wzorzec"));
+static TOZSAMOSC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)weryfikac|tożsamoś|dowód|dowod|paszport|kyc|deklaracj|oświadcz").expect("stały wzorzec")
+});
 static NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|/home/|~/").expect("stały wzorzec")
+    Regex::new(r"(?i)\w[\w-]*\.(?:mp4|mov|md|csv|py|html|json|png|jpe?g|pdf|txt|docx|gguf)\b|/home/|~/")
+        .expect("stały wzorzec")
 });
 /// Jego pieniądze i prawo: tylko takie „warto wiedzieć” wchodzi na listę.
 static O_PIENIADZACH: LazyLock<Regex> = LazyLock::new(|| {
@@ -385,7 +389,8 @@ static NIEODWRACALNE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 /// Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
-static NA_NIBY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)papierow|na niby|na papierze").expect("stały wzorzec"));
+static NA_NIBY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)papierow|na niby|na papierze").expect("stały wzorzec"));
 static TYSIACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,3}(?:[ \u{a0}\u{202f}.,]\d{3})+$").expect("stały wzorzec"));
 static TYSIAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d\s?(?:k\b|tys)").expect("stały wzorzec"));
@@ -724,7 +729,8 @@ fn nazwy_z_poczatku(tekst: &str) -> HashSet<String> {
         .filter(|m| {
             let t = m.as_str();
             let ile = t.chars().count();
-            let domena = tekst[m.end()..].starts_with('.') && tekst[m.end()..].chars().nth(1).is_some_and(char::is_alphabetic);
+            let domena =
+                tekst[m.end()..].starts_with('.') && tekst[m.end()..].chars().nth(1).is_some_and(char::is_alphabetic);
             domena
                 || (ile >= 4 && t.chars().all(char::is_uppercase))
                 || (ile >= 5 && t.starts_with(char::is_uppercase) && !KONIEC_ZDANIA.is_match(&tekst[..m.start()]))
@@ -800,7 +806,12 @@ pub(crate) fn bez_osieroconych(k: &mut Karta, zdjete: &[String]) {
 
 fn tekst_karty(k: &Karta) -> String {
     let mut t = k.tytul.pl.clone();
-    for czesc in k.zdania.iter().map(|z| &z.t.pl).chain(k.pytania.iter().map(|p| &p.t.pl)) {
+    for czesc in k
+        .zdania
+        .iter()
+        .map(|z| &z.t.pl)
+        .chain(k.pytania.iter().map(|p| &p.t.pl))
+    {
         t.push(' ');
         t.push_str(czesc);
     }
@@ -930,7 +941,8 @@ pub fn pasujace_dopiski(dopiski: Vec<Dopisek>, wpisy: &[Wpis], sprawy: &[Sprawa]
         .into_iter()
         .collect();
     // „Mam 23 lata, bez studiów” nie ma wspólnych słów z „podaj wykształcenie”
-    let o_nim = wpisy.iter().any(|w| OSOBISTE.is_match(&w.tekst)) || sprawy.iter().any(|s| OSOBISTE.is_match(&tekst_karty(&s.karta)));
+    let o_nim = wpisy.iter().any(|w| OSOBISTE.is_match(&w.tekst))
+        || sprawy.iter().any(|s| OSOBISTE.is_match(&tekst_karty(&s.karta)));
     let mut oceny: Vec<(usize, Dopisek)> = dopiski
         .into_iter()
         .filter_map(|d| {
@@ -1076,7 +1088,12 @@ impl Sprawdzanie<'_> {
                 && numer(z, 'S') == usize::try_from(s.id).ok()
             {
                 let slowa = rdzenie(pole(v, "pl"));
-                let stare = s.karta.zdania.iter().map(|z| (&z.t, &z.z)).chain(s.karta.pytania.iter().map(|p| (&p.t, &p.z)));
+                let stare = s
+                    .karta
+                    .zdania
+                    .iter()
+                    .map(|z| (&z.t, &z.z))
+                    .chain(s.karta.pytania.iter().map(|p| (&p.t, &p.z)));
                 let podobne = stare
                     .map(|(t, z)| (podobienstwo(&slowa, &rdzenie(&t.pl)), z))
                     .filter(|(p, _)| *p >= TA_SAMA_SPRAWA)
@@ -1241,8 +1258,9 @@ pub fn przyjmij(
                         po_tak,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
                         // „to czy tamto” nie ma odpowiedzi „tak”
-                        dane: p.get("dane").and_then(Value::as_bool) == Some(true) || ALBO.is_match(pole(p, "pl"))
- || PODAJ.is_match(pole(p, "pl")),
+                        dane: p.get("dane").and_then(Value::as_bool) == Some(true)
+                            || ALBO.is_match(pole(p, "pl"))
+                            || PODAJ.is_match(pole(p, "pl")),
                         ..Pytanie::default()
                     });
                 }
@@ -1251,7 +1269,10 @@ pub fn przyjmij(
         bez_osieroconych(&mut karta, &oddane);
         let mut widziane = HashSet::new();
         for obca in rozdziel(&mut karta, wpisy) {
-            wynik.odrzucone.push(format!("karta łączy pytania dwóch agentów, rozdziel je: {}", obca.tytul.pl));
+            wynik.odrzucone.push(format!(
+                "karta łączy pytania dwóch agentów, rozdziel je: {}",
+                obca.tytul.pl
+            ));
             obce.push(obca);
         }
         // sprawa oddana drugi raz bez nowego wpisu nie wraca na górę listy
@@ -1296,13 +1317,19 @@ pub fn przyjmij(
         }
         if rodzaj == "zepsute" && !AWARIA.is_match(&calosc) {
             wynik.odrzucone.append(&mut sp.odrzucone);
-            wynik.odrzucone.push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
+            wynik
+                .odrzucone
+                .push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
             continue;
         }
-        let zamowiona = zrodla.iter().any(|z| wpisy.iter().any(|w| w.id == *z && w.przypomnienie));
+        let zamowiona = zrodla
+            .iter()
+            .any(|z| wpisy.iter().any(|w| w.id == *z && w.przypomnienie));
         if karta.rodzaj == "wiedz" && !zamowiona && !O_PIENIADZACH.is_match(&calosc) {
             wynik.odrzucone.append(&mut sp.odrzucone);
-            wynik.odrzucone.push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
+            wynik
+                .odrzucone
+                .push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
             continue;
         }
         doprecyzuj_terminy(&mut karta, teraz);
@@ -1396,7 +1423,9 @@ fn chwile(tekst: &str, teraz: f64) -> Vec<(f64, bool)> {
             let godzina = GODZINA_PO_DACIE
                 .captures(&tekst[c.get(0)?.end()..])
                 .and_then(|g| d.and_hms_opt(g[1].parse().ok()?, g[2].parse().ok()?, 0));
-            let t = Local.from_local_datetime(&godzina.or_else(|| d.and_hms_opt(23, 59, 0))?).earliest()?;
+            let t = Local
+                .from_local_datetime(&godzina.or_else(|| d.and_hms_opt(23, 59, 0))?)
+                .earliest()?;
             Some((t.timestamp() as f64, godzina.is_some()))
         })
         .collect()
@@ -1412,7 +1441,9 @@ fn doprecyzuj_terminy(k: &mut Karta, teraz: f64) {
         .collect();
     for p in &mut k.pytania {
         if let Some(t) = p.termin
-            && let Some(d) = dokladne.iter().find(|d| (0.0..DZIEN_S).contains(&(t - **d)) && lokalnie(t).day() == lokalnie(**d).day())
+            && let Some(d) = dokladne
+                .iter()
+                .find(|d| (0.0..DZIEN_S).contains(&(t - **d)) && lokalnie(t).day() == lokalnie(**d).day())
         {
             p.termin = Some(*d);
         }
@@ -1504,11 +1535,18 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
             }
         }
         if lista(k, "zdania").len() < 2 {
-            u.push(format!("karta ma mieć dwa zdania: co się stało i dlaczego go to obchodzi: {tytul}"));
+            u.push(format!(
+                "karta ma mieć dwa zdania: co się stało i dlaczego go to obchodzi: {tytul}"
+            ));
         }
         for p in lista(k, "pytania") {
-            if p.get("po_tak").is_none_or(|t| pole(t, "pl").is_empty() || pole(t, "en").is_empty()) {
-                u.push(format!("brakuje „po_tak”: co się stanie po jego odpowiedzi i kto to zrobi: {}", pole(p, "pl")));
+            if p.get("po_tak")
+                .is_none_or(|t| pole(t, "pl").is_empty() || pole(t, "en").is_empty())
+            {
+                u.push(format!(
+                    "brakuje „po_tak”: co się stanie po jego odpowiedzi i kto to zrobi: {}",
+                    pole(p, "pl")
+                ));
             }
         }
         let profil = lista(k, "zdania")
@@ -1557,13 +1595,25 @@ pub fn prosby_o_pieniadze(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> V
         .iter()
         .map(|(_, k)| k)
         .chain(sprawy.iter().map(|s| &s.karta))
-        .map(|k| znaczace(&tekst_karty(k)).into_iter().chain(nazwy(&tekst_karty(k))).collect())
+        .map(|k| {
+            znaczace(&tekst_karty(k))
+                .into_iter()
+                .chain(nazwy(&tekst_karty(k)))
+                .collect()
+        })
         .collect();
     let mut u = Vec::new();
     for (i, w) in wpisy.iter().enumerate() {
-        for l in w.tekst.lines().filter(|l| l.contains('?') && PROSBA_O_PIENIADZE.is_match(l) && !NA_NIBY.is_match(l)) {
+        for l in w
+            .tekst
+            .lines()
+            .filter(|l| l.contains('?') && PROSBA_O_PIENIADZE.is_match(l) && !NA_NIBY.is_match(l))
+        {
             let slowa: HashSet<String> = znaczace(l).into_iter().chain(nazwy_od_poczatku(l)).collect();
-            if !karty.iter().any(|k| slowa.intersection(k).count() >= 3.min(slowa.len())) {
+            if !karty
+                .iter()
+                .any(|k| slowa.intersection(k).count() >= 3.min(slowa.len()))
+            {
                 u.push(format!(
                     "W{} pyta o pieniądze, a tego nie ma na żadnej karcie: „{}”. Dodaj pytanie z powodem „platnosc”, chyba \
                      że już to rozstrzygnął",
@@ -1577,7 +1627,10 @@ pub fn prosby_o_pieniadze(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> V
 }
 
 fn nazwy_od_poczatku(tekst: &str) -> HashSet<String> {
-    nazwy_z_poczatku(tekst).into_iter().map(|n| n.chars().take(6).collect()).collect()
+    nazwy_z_poczatku(tekst)
+        .into_iter()
+        .map(|n| n.chars().take(6).collect())
+        .collect()
 }
 
 /// Co model pominął, a może nie powinien: pytania agentów (`pytane`: numer wpisu od 1 i tekst), których nie obejmuje
@@ -1680,7 +1733,12 @@ fn dolacz(karty: &mut Vec<(Option<i64>, Karta)>, id: Option<i64>, mut karta: Kar
 
 /// Odpowiedź idzie do agenta karty, więc pytania innego agenta dostają własną kartę ze swoimi zdaniami.
 fn rozdziel(k: &mut Karta, wpisy: &[Wpis]) -> Vec<Karta> {
-    let czyje = |z: &[String]| z.iter().rev().find_map(|id| wpisy.iter().find(|w| w.id == *id)).map(|w| w.profil.clone());
+    let czyje = |z: &[String]| {
+        z.iter()
+            .rev()
+            .find_map(|id| wpisy.iter().find(|w| w.id == *id))
+            .map(|w| w.profil.clone())
+    };
     let Some(swoj) = k.pytania.iter().find_map(|p| czyje(&p.z)) else {
         return Vec::new();
     };
@@ -1724,7 +1782,10 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
     let popraw = |t: &mut String| {
         for n in nazwy {
             let male = n.to_lowercase();
-            if let Some(i) = t.to_lowercase().find(&male).filter(|i| t.is_char_boundary(*i) && t.is_char_boundary(i + n.len()))
+            if let Some(i) = t
+                .to_lowercase()
+                .find(&male)
+                .filter(|i| t.is_char_boundary(*i) && t.is_char_boundary(i + n.len()))
                 && t[i..i + n.len()] != **n
                 && t[i..i + n.len()].to_lowercase() == male
                 && !t[..i].ends_with(|c: char| c.is_alphanumeric())
@@ -1741,7 +1802,11 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
     };
     let teksty = std::iter::once(&mut k.tytul)
         .chain(k.zdania.iter_mut().map(|z| &mut z.t))
-        .chain(k.pytania.iter_mut().flat_map(|p| std::iter::once(&mut p.t).chain(p.po_tak.as_mut())));
+        .chain(
+            k.pytania
+                .iter_mut()
+                .flat_map(|p| std::iter::once(&mut p.t).chain(p.po_tak.as_mut())),
+        );
     for t in teksty {
         popraw(&mut t.pl);
         popraw(&mut t.en);
@@ -1810,7 +1875,11 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         }
         if s.odp.is_some() {
             nowa.dawne.push(s.clone());
-        } else if s.powod == "dane" && nowa.pytania[..bylo].iter().any(|p| p.powod == "dane" && o_tym_samym(p, s)) {
+        } else if s.powod == "dane"
+            && nowa.pytania[..bylo]
+                .iter()
+                .any(|p| p.powod == "dane" && o_tym_samym(p, s))
+        {
             // agent zebrał swoje braki w nowym pytaniu
         } else if dokladaj && s.termin.is_none_or(|t| t >= teraz) && nowa.pytania.len() < PYTAN_RAZEM {
             nowa.pytania.push(s.clone());
@@ -1977,8 +2046,18 @@ mod testy {
             "jarvo-stevejobs",
             "List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?",
         )];
-        let przyjmij =
-            |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0, None).unwrap();
+        let przyjmij = |z: &str| {
+            przyjmij(
+                &odpowiedz(z, "Wysłać maila do ALBERT?"),
+                TERAZ,
+                &w,
+                &pelne(&w),
+                &[],
+                0,
+                None,
+            )
+            .unwrap()
+        };
         let dobra = przyjmij("Bez Twoich danych mail do ALBERT stoi, stawka 19320 PLN w notatkach Jarva.");
         assert_eq!(dobra.karty[0].1.zdania.len(), 1);
         assert_eq!(dobra.karty[0].1.link, None, "adres spoza źródła");
@@ -1994,7 +2073,12 @@ mod testy {
     fn zdanie_bez_zrodla_i_nieistniejace_zrodlo_nie_wchodza() {
         let w = [wpis("a", "jarvo", "Sekcja gotowa.")];
         let o = r#"{"karty":[{"rodzaj":"gotowe","tytul":{"pl":"Sekcja gotowa","en":"Section ready"},"zdania":[{"pl":"Sekcja gotowa.","en":"Ready.","z":["W9"]}]}]}"#;
-        assert!(przyjmij(o, TERAZ, &w, &pelne(&w), &[], 0, None).unwrap().karty.is_empty());
+        assert!(
+            przyjmij(o, TERAZ, &w, &pelne(&w), &[], 0, None)
+                .unwrap()
+                .karty
+                .is_empty()
+        );
         assert!(przyjmij("nie wiem", TERAZ, &w, &pelne(&w), &[], 0, None).is_err());
     }
 
@@ -2149,7 +2233,10 @@ mod testy {
             assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
         }
         assert_eq!(wynik.zlecenia[0].pytanie, "Czy zapisać nas na OpenClaw?");
-        assert!(!u.iter().any(|x| x.contains("bez „Build Week")), "nazwa nie jest żargonem: {u:?}");
+        assert!(
+            !u.iter().any(|x| x.contains("bez „Build Week")),
+            "nazwa nie jest żargonem: {u:?}"
+        );
         assert!(
             wynik.karty[0].1.pytania.iter().any(|p| p.dane),
             "pytanie na dwie odpowiedzi dostaje pole do pisania"
@@ -2241,7 +2328,10 @@ mod testy {
         let z = zlecenia("Czy zapisać nas na Sarvam?");
         assert_eq!((z[0].profil.as_str(), z[0].zasada), ("jarvo-hacker", 2));
         assert!(zlecenia("Czy wpłacić 20 USDC na portfel?").is_empty());
-        assert!(juz_zlecone("Czy zapisać nas na Sarvam?", &["Czy zapisać nas na Sarvam teraz?".to_owned()]));
+        assert!(juz_zlecone(
+            "Czy zapisać nas na Sarvam?",
+            &["Czy zapisać nas na Sarvam teraz?".to_owned()]
+        ));
     }
 
     #[test]
@@ -2262,11 +2352,23 @@ mod testy {
             ("gust", "Czy z konta X yero mam opublikować post?", false),
             ("cel", "Czy odpuścić Dis-Chem?", false),
             ("cel", "Czy wpisywać narodowość polską i brak wizy?", true),
-            ("reka", "Czy potwierdzisz wysłanie aplikacji do GitLab na telefonie first?", false),
+            (
+                "reka",
+                "Czy potwierdzisz wysłanie aplikacji do GitLab na telefonie first?",
+                false,
+            ),
             ("reka", "Czy podasz kod SMS, który przyszedł na Twój numer?", true),
-            ("dane", "Czy steveJOBS może zakładać konta bez potwierdzania maila?", false),
+            (
+                "dane",
+                "Czy steveJOBS może zakładać konta bez potwierdzania maila?",
+                false,
+            ),
             ("dane", "Ile masz lat doświadczenia?", true),
-            ("nieodwracalne", "Czy mam złożyć wniosek do rzecznika konsumentów?", true),
+            (
+                "nieodwracalne",
+                "Czy mam złożyć wniosek do rzecznika konsumentów?",
+                true,
+            ),
             ("nieodwracalne", "Czy wgrać sekcję z wynikami na enigmalabz.com?", true),
             ("nieodwracalne", "Czy wysłać aplikację do GDI?", false),
             ("zapis", "Czy zapisać nas na Sarvam?", false),
@@ -2293,8 +2395,14 @@ mod testy {
             zlecenie_dozwolone(&z, &w)
         };
         assert!(wolno("Czy zapisać nas na Sarvam?"));
-        assert!(!wolno("Hacker ma zapisać nas na Sarvam."), "przepisana zasada, nie pytanie");
-        assert!(!wolno("Czy zakładać konta na każdej platformie konkursów?"), "nikt o to nie pytał");
+        assert!(
+            !wolno("Hacker ma zapisać nas na Sarvam."),
+            "przepisana zasada, nie pytanie"
+        );
+        assert!(
+            !wolno("Czy zakładać konta na każdej platformie konkursów?"),
+            "nikt o to nie pytał"
+        );
         assert!(!wolno("Czy założyć konto Pi z weryfikacją tożsamości?"));
     }
 
@@ -2308,13 +2416,29 @@ mod testy {
             rodzaj: "decyzja".to_owned(),
             tytul: t("Konkursy Hackera"),
             zdania: vec![
-                Zdanie { t: t("Zgłoszenie do konkursu Fireworks przyjmują do 24 grudnia 08:59."), z: vec![] },
-                Zdanie { t: t("Pula w konkursie Fireworks to 100 000 USD."), z: vec![] },
-                Zdanie { t: t("Konkurs OOBE wymaga portfela."), z: vec![] },
+                Zdanie {
+                    t: t("Zgłoszenie do konkursu Fireworks przyjmują do 24 grudnia 08:59."),
+                    z: vec![],
+                },
+                Zdanie {
+                    t: t("Pula w konkursie Fireworks to 100 000 USD."),
+                    z: vec![],
+                },
+                Zdanie {
+                    t: t("Konkurs OOBE wymaga portfela."),
+                    z: vec![],
+                },
             ],
             pytania: vec![
-                Pytanie { t: t("Czy przejdziesz test na stronie Fireworks?"), termin: Some(TERAZ + 36_000.0), ..Pytanie::default() },
-                Pytanie { t: t("Czy mam wpłacić 20 USDC do OOBE?"), ..Pytanie::default() },
+                Pytanie {
+                    t: t("Czy przejdziesz test na stronie Fireworks?"),
+                    termin: Some(TERAZ + 36_000.0),
+                    ..Pytanie::default()
+                },
+                Pytanie {
+                    t: t("Czy mam wpłacić 20 USDC do OOBE?"),
+                    ..Pytanie::default()
+                },
             ],
             ..Karta::default()
         };
@@ -2343,13 +2467,29 @@ mod testy {
             }]
         };
         for (tytul, slowa, tak) in [
-            ("HAŁAS odmawia zwrotu 99,54 zł", "Dobra jebac ten halas juz ich w dupe", true),
-            ("Start Jarodeva i Translatora", "start Jarodeva: narazie takie sprawy odpuszczamy", true),
-            ("Wyniki na enigmalabz.com czekają", "wyniki na enigmalabz.com: narazie odpuszczamy", true),
+            (
+                "HAŁAS odmawia zwrotu 99,54 zł",
+                "Dobra jebac ten halas juz ich w dupe",
+                true,
+            ),
+            (
+                "Start Jarodeva i Translatora",
+                "start Jarodeva: narazie takie sprawy odpuszczamy",
+                true,
+            ),
+            (
+                "Wyniki na enigmalabz.com czekają",
+                "wyniki na enigmalabz.com: narazie odpuszczamy",
+                true,
+            ),
             ("Portfel do OOBE", "Dobra jebac ten halas", false),
             ("HAŁAS odmawia zwrotu", "co tam z tym halasem?", false),
         ] {
-            assert_eq!(bez_odpuszczonych(&karta(tytul), &d(slowa)).is_none(), tak, "{tytul} / {slowa}");
+            assert_eq!(
+                bez_odpuszczonych(&karta(tytul), &d(slowa)).is_none(),
+                tak,
+                "{tytul} / {slowa}"
+            );
         }
     }
 
@@ -2363,12 +2503,24 @@ mod testy {
             rodzaj: "decyzja".to_owned(),
             tytul: t("Konkursy Fireworks i Higgsfield"),
             zdania: vec![
-                Zdanie { t: t("Film na Higgsfield jest gotowy."), z: vec![] },
-                Zdanie { t: t("Formularz Fireworks czeka."), z: vec![] },
+                Zdanie {
+                    t: t("Film na Higgsfield jest gotowy."),
+                    z: vec![],
+                },
+                Zdanie {
+                    t: t("Formularz Fireworks czeka."),
+                    z: vec![],
+                },
             ],
             pytania: vec![
-                Pytanie { t: t("Czy przejdziesz test na stronie Fireworks?"), ..Pytanie::default() },
-                Pytanie { t: t("Podaj swoje wykształcenie."), ..Pytanie::default() },
+                Pytanie {
+                    t: t("Czy przejdziesz test na stronie Fireworks?"),
+                    ..Pytanie::default()
+                },
+                Pytanie {
+                    t: t("Podaj swoje wykształcenie."),
+                    ..Pytanie::default()
+                },
             ],
             ..Karta::default()
         };
@@ -2377,7 +2529,10 @@ mod testy {
             tekst: tekst.to_owned(),
             ..Dopisek::default()
         };
-        let dopiski = [d("[Operator] Konkurs Higgsfield jest odłożony do jego słowa."), d("Mam 23 lata bez studiow idealny angielski")];
+        let dopiski = [
+            d("[Operator] Konkurs Higgsfield jest odłożony do jego słowa."),
+            d("Mam 23 lata bez studiow idealny angielski"),
+        ];
         let k = bez_odpuszczonych(&k, &dopiski).unwrap();
         assert_eq!((k.zdania.len(), k.pytania.len()), (1, 2));
         let z = znane_fakty(&k, &dopiski);

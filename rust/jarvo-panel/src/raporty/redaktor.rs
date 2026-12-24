@@ -147,7 +147,15 @@ type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
 fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String> {
     let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone, &w.tlo);
     let przyjmij = |o: &str| {
-        let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len(), w.tlo.zasada_ogolna())?;
+        let wynik = red::przyjmij(
+            o,
+            teraz,
+            &w.wpisy,
+            &w.pelne,
+            &w.sprawy,
+            w.dopiski.len(),
+            w.tlo.zasada_ogolna(),
+        )?;
         let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
         Ok::<_, String>((wynik, uwagi))
     };
@@ -172,7 +180,8 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             break;
         }
         // poprawka, która się nie udała albo łamie więcej zasad, nie psuje poprzedniej odpowiedzi
-        let poprawiona = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|p| Ok((przyjmij(&p)?, p)));
+        let poprawiona =
+            pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|p| Ok((przyjmij(&p)?, p)));
         match poprawiona {
             Ok(((nowy, zostalo), p)) if zostalo.len() <= uwagi.len() => (wynik, uwagi, o) = (nowy, zostalo, p),
             _ => break,
@@ -182,12 +191,7 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
 }
 
 /// Sędzia nad nowymi kartami i tymi, które już stoją. Zwraca stare karty, z których coś zdjął.
-fn osadz(
-    w: &Wejscie,
-    wynik: &mut red::Wynik,
-    teraz: f64,
-    pytaj: Pytaj<'_>,
-) -> Result<Vec<(i64, Karta)>, String> {
+fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> Result<Vec<(i64, Karta)>, String> {
     let nowe = std::mem::take(&mut wynik.karty);
     let zamkniete: Vec<i64> = wynik.zamkniete.iter().map(|(id, _)| *id).collect();
     let stare: Vec<(i64, Karta)> = w
@@ -202,7 +206,9 @@ fn osadz(
         let zrodla: Vec<&Wpis> = w.dawne.iter().filter(|x| k.zrodla.contains(&x.id)).collect();
         red::awaria_minela(k, &zrodla, &w.wpisy)
     });
-    wynik.zamkniete.extend(minely.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
+    wynik
+        .zamkniete
+        .extend(minely.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
     let nowe: Vec<(Option<i64>, Karta)> = nowe
         .into_iter()
         .filter_map(|(id, k)| {
@@ -251,7 +257,11 @@ fn osadz(
             ..x.clone()
         })
         .collect();
-    let zamowiona = |k: &Karta| k.zrodla.iter().any(|z| wpisy.iter().any(|x| x.id == *z && x.przypomnienie));
+    let zamowiona = |k: &Karta| {
+        k.zrodla
+            .iter()
+            .any(|z| wpisy.iter().any(|x| x.id == *z && x.przypomnienie))
+    };
     let karty: Vec<sedzia::DoOceny<'_>> = nowe
         .iter()
         .map(|(_, k)| k)
@@ -262,9 +272,8 @@ fn osadz(
         })
         .collect();
     let pytanie = sedzia::pytanie(teraz, &karty, &wpisy, &w.dopiski, &w.tlo);
-    let mut raz = || {
-        pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| sedzia::zastosuj(&o, &karty, &wpisy, w.dopiski.len(), &w.tlo))
-    };
+    let mut raz =
+        || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| sedzia::zastosuj(&o, &karty, &wpisy, w.dopiski.len(), &w.tlo));
     let mut oceny = raz().or_else(|_| raz())?;
     let stare_oceny = oceny.split_off(nowe.len());
     for ((id, _), o) in nowe.drain(..).zip(oceny) {
@@ -274,7 +283,9 @@ fn osadz(
             (None, None) => {}
         }
         wynik.zlecenia.extend(o.zlecenia);
-        wynik.odrzucone.extend(o.powody.into_iter().map(|p| format!("sędzia: {p}")));
+        wynik
+            .odrzucone
+            .extend(o.powody.into_iter().map(|p| format!("sędzia: {p}")));
     }
     let mut poprawione = Vec::new();
     for ((id, stara, _), o) in stare.iter().zip(stare_oceny) {
@@ -284,7 +295,9 @@ fn osadz(
             Some(_) => {}
         }
         wynik.zlecenia.extend(o.zlecenia);
-        wynik.odrzucone.extend(o.powody.into_iter().map(|p| format!("sędzia (stara karta): {p}")));
+        wynik
+            .odrzucone
+            .extend(o.powody.into_iter().map(|p| format!("sędzia (stara karta): {p}")));
     }
     Ok(poprawione)
 }
@@ -391,7 +404,13 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
             pl: format!("Przypomnienie: {}", w.nazwa),
             en: format!("Reminder: {}", w.nazwa),
         };
-        (tytul, vec![Zdanie { t: sedno, z: vec![w.id.clone()] }])
+        (
+            tytul,
+            vec![Zdanie {
+                t: sedno,
+                z: vec![w.id.clone()],
+            }],
+        )
     } else {
         (sedno, Vec::new())
     };
@@ -555,16 +574,20 @@ impl Archiwum {
                 })
                 .filter(|id| widziane.insert(id.as_str()) && !wpisy.iter().any(|w| w.id == **id))
                 .filter_map(|id| {
-                    tx.query_row("SELECT profil, nazwa, ts, jednorazowa FROM raporty WHERE id = ?", [id], |r| {
-                        Ok(Wpis {
-                            id: id.clone(),
-                            profil: r.get(0)?,
-                            nazwa: r.get(1)?,
-                            ts: r.get(2)?,
-                            tekst: String::new(),
-                            przypomnienie: r.get(3)?,
-                        })
-                    })
+                    tx.query_row(
+                        "SELECT profil, nazwa, ts, jednorazowa FROM raporty WHERE id = ?",
+                        [id],
+                        |r| {
+                            Ok(Wpis {
+                                id: id.clone(),
+                                profil: r.get(0)?,
+                                nazwa: r.get(1)?,
+                                ts: r.get(2)?,
+                                tekst: String::new(),
+                                przypomnienie: r.get(3)?,
+                            })
+                        },
+                    )
                     .ok()
                 })
                 .collect()
@@ -668,7 +691,10 @@ impl Archiwum {
             }
         }
         for (id, karta) in poprawione {
-            if let Some(s) = teraz_w_bazie.get(&id).filter(|s| s.karta.pytania.iter().all(|p| p.odp.is_none())) {
+            if let Some(s) = teraz_w_bazie
+                .get(&id)
+                .filter(|s| s.karta.pytania.iter().all(|p| p.odp.is_none()))
+            {
                 zapisz_sprawe(&tx, &Sprawa { karta, ..s.clone() })?;
             }
         }
@@ -755,7 +781,9 @@ impl Archiwum {
                     wynik.zlecenia.retain(|z| {
                         let tak = red::zlecenie_dozwolone(z, &w.wpisy);
                         if !tak {
-                            wynik.odrzucone.push(format!("zlecenie bez pytania agenta: {}", z.pytanie));
+                            wynik
+                                .odrzucone
+                                .push(format!("zlecenie bez pytania agenta: {}", z.pytanie));
                         }
                         tak
                     });
@@ -885,7 +913,11 @@ impl Akcja {
                     Value::String(s) if !s.trim().is_empty() && s.chars().count() <= 4000 => Some(s.trim().to_owned()),
                     _ => return None,
                 };
-                Some(Self::Odpowiedz(usize::try_from(v.get("pytanie")?.as_u64()?).ok()?, odp, klucz(v)))
+                Some(Self::Odpowiedz(
+                    usize::try_from(v.get("pytanie")?.as_u64()?).ok()?,
+                    odp,
+                    klucz(v),
+                ))
             }
             "odloz" => match v.get("do")? {
                 Value::Null => Some(Self::Odloz(None)),
@@ -917,7 +949,9 @@ impl Archiwum {
                 };
                 p.odp_at = odp.is_some().then_some(teraz);
                 p.odp = odp;
-                s.karta.praca.extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
+                s.karta
+                    .praca
+                    .extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
                 s.karta.odebrana = false;
                 let wszystkie = s.karta.pytania.iter().all(|p| p.odp.is_some());
                 s.stan = if wszystkie { Stan::Zalatwiona } else { Stan::Otwarta };
@@ -989,7 +1023,9 @@ impl Archiwum {
             let od = p.4;
             // wiadomość dopisana do trwającej pracy: liczy się tamta
             if let Some(cel) = &p.6
-                && let Some(q) = db.query_row(&format!("{POLA} WHERE p.id = ?"), [cel], wiersz).optional()?
+                && let Some(q) = db
+                    .query_row(&format!("{POLA} WHERE p.id = ?"), [cel], wiersz)
+                    .optional()?
             {
                 p = q;
             }
@@ -1006,37 +1042,51 @@ impl Archiwum {
                 }
                 _ => String::new(),
             };
-            Ok(Some(json!({"stan": stan, "kto": agent, "od": od, "do": koniec, "wynik": wynik})))
+            Ok(Some(
+                json!({"stan": stan, "kto": agent, "od": od, "do": koniec, "wynik": wynik}),
+            ))
         };
         odczyt().ok().flatten().unwrap_or_else(|| json!({"stan": "czeka"}))
     }
 
-    /// Polecenia dla agentów, których panel jeszcze nie wysłał: `(id, agent, treść, klucz)`, po jednym na agenta.
-    pub(super) fn do_wyslania(&self) -> Result<Vec<(Vec<i64>, String, String, String)>, BladArchiwum> {
+    /// Polecenia dla agentów, których panel jeszcze nie wysłał, po jednym na agenta.
+    pub(super) fn do_wyslania(&self) -> Result<Vec<Polecenie>, BladArchiwum> {
         let teraz = self.zegar();
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
-        let dzis: i64 = db.query_row("SELECT COUNT(DISTINCT klucz) FROM zlecenia WHERE wyslane >= ?", [teraz - DZIEN_S], |r| {
-            r.get(0)
-        })?;
-        let mut stmt = db.prepare("SELECT id, profil, pytanie, zasada, klucz FROM zlecenia WHERE wyslane IS NULL AND at >= ? ORDER BY id")?;
+        let dzis: i64 = db.query_row(
+            "SELECT COUNT(DISTINCT klucz) FROM zlecenia WHERE wyslane >= ?",
+            [teraz - DZIEN_S],
+            |r| r.get(0),
+        )?;
+        let mut stmt = db.prepare(
+            "SELECT id, profil, pytanie, zasada, klucz FROM zlecenia WHERE wyslane IS NULL AND at >= ? ORDER BY id",
+        )?;
         let wiersze: Vec<(i64, String, String, String, String)> = stmt
-            .query_map([teraz - DZIEN_S], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?
+            .query_map([teraz - DZIEN_S], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })?
             .collect::<Result<_, _>>()?;
-        let mut wynik: Vec<(Vec<i64>, String, String, String)> = Vec::new();
+        let mut wynik: Vec<Polecenie> = Vec::new();
         for (id, profil, pytanie, zasada, klucz) in wiersze {
             let linia = format!("\n- Pytanie: „{pytanie}”\n  {zasada}");
-            match wynik.iter_mut().find(|(_, p, ..)| *p == profil) {
-                Some((idy, _, tekst, _)) => {
-                    idy.push(id);
-                    tekst.push_str(&linia);
+            match wynik.iter_mut().find(|p| p.agent == profil) {
+                Some(p) => {
+                    p.zlecenia.push(id);
+                    p.tekst.push_str(&linia);
                 }
-                None => wynik.push((vec![id], profil, linia, klucz)),
+                None => wynik.push(Polecenie {
+                    zlecenia: vec![id],
+                    agent: profil,
+                    tekst: linia,
+                    klucz,
+                }),
             }
         }
         wynik.truncate((ZLECEN_DZIENNIE - dzis).max(0) as usize);
-        for (_, _, tekst, _) in &mut wynik {
-            *tekst = format!(
+        for p in &mut wynik {
+            let tekst = &p.tekst;
+            p.tekst = format!(
                 "[Aktualizacje, nie właściciel] W raporcie zapytałeś właściciela o rzeczy, które według jego zasad \
                  rozstrzygasz sam:\n{tekst}\n\nNie czekaj na niego: zdecyduj, zrób to albo odpuść, i w następnym raporcie \
                  napisz wynik zamiast pytania. Jego nowsze decyzje są ważniejsze od tej wiadomości. Zapytaj go tylko \
@@ -1046,14 +1096,14 @@ impl Archiwum {
         Ok(wynik)
     }
 
-    pub(super) fn wyslane(&self, idy: &[i64], klucz: &str) -> Result<(), BladArchiwum> {
+    pub(super) fn wyslane(&self, p: &Polecenie) -> Result<(), BladArchiwum> {
         let teraz = self.zegar();
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
-        for id in idy {
+        for id in &p.zlecenia {
             db.execute(
                 "UPDATE zlecenia SET wyslane = ?, klucz = ? WHERE id = ?",
-                params![teraz, klucz, id],
+                params![teraz, p.klucz, id],
             )?;
         }
         Ok(())
@@ -1134,6 +1184,14 @@ impl Archiwum {
         }
         Ok(())
     }
+}
+
+/// Jedna wiadomość dla agenta: pytania z jego raportów, które rozstrzyga sam.
+pub(super) struct Polecenie {
+    zlecenia: Vec<i64>,
+    agent: String,
+    tekst: String,
+    klucz: String,
 }
 
 struct Praca {
@@ -1298,15 +1356,19 @@ fn pora(czekaja: (f64, f64), teraz: f64) -> bool {
 }
 
 /// Wątek redaktora: `gotowe` po każdej nowej liście, `wyslij(agent, treść, klucz)` oddaje agentowi polecenie.
-pub(super) fn petla(archiwum: &Archiwum, gotowe: impl Fn(), wyslij: impl Fn(&str, &str, &str) -> Result<(), String>) -> ! {
+pub(super) fn petla(
+    archiwum: &Archiwum,
+    gotowe: impl Fn(),
+    wyslij: impl Fn(&str, &str, &str) -> Result<(), String>,
+) -> ! {
     let mut bledy = 0;
     let mut nie_przed = 0.0;
     loop {
         std::thread::sleep(Duration::from_secs(20));
-        for (idy, agent, tekst, klucz) in archiwum.do_wyslania().unwrap_or_default() {
-            match wyslij(&agent, &tekst, &klucz) {
-                Ok(()) => drop(archiwum.wyslane(&idy, &klucz)),
-                Err(e) => log_hq!("jarvo-hq: polecenie dla {agent}: {e}"),
+        for p in archiwum.do_wyslania().unwrap_or_default() {
+            match wyslij(&p.agent, &p.tekst, &p.klucz) {
+                Ok(()) => drop(archiwum.wyslane(&p)),
+                Err(e) => log_hq!("jarvo-hq: polecenie dla {}: {e}", p.agent),
             }
         }
         let teraz = archiwum.zegar();
@@ -1397,7 +1459,13 @@ mod testy {
 
     /// Model, który układa `karty`, a jako sędzia przepuszcza wszystko.
     fn model(karty: String) -> impl FnMut(&str, &str) -> Result<String, String> {
-        move |system, _| Ok(if system == sedzia::SYSTEM { SEDZIA_OK.to_owned() } else { karty.clone() })
+        move |system, _| {
+            Ok(if system == sedzia::SYSTEM {
+                SEDZIA_OK.to_owned()
+            } else {
+                karty.clone()
+            })
+        }
     }
 
     const SEDZIA_OK: &str = r#"{"karty":[{"k":"K1","zostaje":true}]}"#;
@@ -1562,8 +1630,14 @@ mod testy {
     #[test]
     fn slowa_wlasciciela_z_rozmowy_zdejmuja_karte_bez_nowego_wpisu() {
         let p = Proba::nowa();
-        p.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
-        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        p.wpis(
+            "w1",
+            TERAZ - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
+            .unwrap();
         assert_eq!(p.grupa("wierzch").len(), 1);
         assert!(p.a.slowa_czekaja().unwrap().is_none());
         rozmowy(&p, &format!(
@@ -1575,7 +1649,10 @@ mod testy {
         let mut systemy = Vec::new();
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
             systemy.push(s == sedzia::SYSTEM);
-            assert!(t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"), "{t}");
+            assert!(
+                t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"),
+                "{t}"
+            );
             Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())
         })
         .unwrap();
@@ -1587,20 +1664,33 @@ mod testy {
     #[test]
     fn po_odpowiedzi_karta_pokazuje_prace_agenta_az_do_przeczytania() {
         let p = Proba::nowa();
-        p.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
-        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        p.wpis(
+            "w1",
+            TERAZ - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
+            .unwrap();
         let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
-        let akcja = Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": 0, "odp": "tak", "klucz": "klucz-0001"})).unwrap();
+        let akcja =
+            Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": 0, "odp": "tak", "klucz": "klucz-0001"})).unwrap();
         p.a.zmien_sprawe(id, akcja).unwrap();
         assert_eq!(p.grupa("w_toku")[0]["prace"][0]["stan"], "czeka");
-        rozmowy(&p, &format!(
-            "INSERT INTO wpisy VALUES ('e1', 'w', 'klucz-0001', 'wlasciciel', 'Tak.', {0});
+        rozmowy(
+            &p,
+            &format!(
+                "INSERT INTO wpisy VALUES ('e1', 'w', 'klucz-0001', 'wlasciciel', 'Tak.', {0});
              INSERT INTO przebiegi VALUES ('p1', 'e1', 'jarvo-hacker', 'dopisany', NULL, NULL, {0}, NULL, 'p0'),
                ('p0', 'e0', 'jarvo-hacker', 'pracuje', 's', 7, {0}, NULL, NULL);",
-            TERAZ
-        ));
+                TERAZ
+            ),
+        );
         let praca = p.grupa("w_toku")[0]["prace"][0].clone();
-        assert_eq!((&praca["stan"], &praca["kto"]), (&json!("pracuje"), &json!("jarvo-hacker")));
+        assert_eq!(
+            (&praca["stan"], &praca["kto"]),
+            (&json!("pracuje"), &json!("jarvo-hacker"))
+        );
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         assert!(p.grupa("w_toku").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
@@ -1617,17 +1707,34 @@ mod testy {
             "---\ntyp: orzeczenia\n---\n# Orzeczenia: Hacker\n\n## Linie\n- 2026-12-01 · [hacker] Zapisujemy się bez pytania na każdy hackathon. (źródło: JARO)\n",
         )
         .unwrap();
-        let a = Archiwum::z_parametrami(p.kat.path().to_path_buf(), jarvo.join("state/raporty.db"), str::to_owned, || TERAZ);
+        let a = Archiwum::z_parametrami(
+            p.kat.path().to_path_buf(),
+            jarvo.join("state/raporty.db"),
+            str::to_owned,
+            || TERAZ,
+        );
         let p = Proba { a, ..p };
         for (id, ts) in [("w1", TERAZ - 60.0), ("w2", TERAZ - 50.0)] {
-            p.wpis(id, ts, &format!("Sarvam ma otwartą rejestrację ({id}).\n\nDo decyzji:\n1. Zapisać nas na Sarvam?"), true);
+            p.wpis(
+                id,
+                ts,
+                &format!("Sarvam ma otwartą rejestrację ({id}).\n\nDo decyzji:\n1. Zapisać nas na Sarvam?"),
+                true,
+            );
         }
         let odp = r#"{"karty":[],"zlecenia":[{"pytanie":"Czy zapisać nas na Sarvam?","z":["W1"],"zasada":"Z1"},{"pytanie":"Czy zapisać nas na Sarvam teraz?","z":["W2"],"zasada":"Z1"}]}"#;
         p.a.redaguj(TERAZ, false, &mut model(odp.to_owned())).unwrap();
-        let (idy, agent, tekst, klucz) = p.a.do_wyslania().unwrap().remove(0);
-        assert_eq!((idy.len(), agent.as_str()), (1, "jarvo-hacker"));
-        assert!(tekst.contains("Zapisujemy się bez pytania") && tekst.starts_with("[Aktualizacje"), "{tekst}");
-        p.a.wyslane(&idy, &klucz).unwrap();
+        let polecenie = p.a.do_wyslania().unwrap().remove(0);
+        assert_eq!(
+            (polecenie.zlecenia.len(), polecenie.agent.as_str()),
+            (1, "jarvo-hacker")
+        );
+        let tekst = &polecenie.tekst;
+        assert!(
+            tekst.contains("Zapisujemy się bez pytania") && tekst.starts_with("[Aktualizacje"),
+            "{tekst}"
+        );
+        p.a.wyslane(&polecenie).unwrap();
         assert!(p.a.do_wyslania().unwrap().is_empty());
         assert_eq!(p.grupa("zlecone")[0]["pytanie"], "Czy zapisać nas na Sarvam?");
     }
@@ -1715,10 +1822,15 @@ mod testy {
                 Some(_) => a.redaguj(teraz, false, &mut pytaj).unwrap(),
                 None => None,
             };
-            let zlecenia: Vec<String> = a.do_wyslania().unwrap().into_iter().map(|(idy, agent, tekst, klucz)| {
-                a.wyslane(&idy, &klucz).unwrap();
-                format!("{agent}: {tekst}")
-            }).collect();
+            let zlecenia: Vec<String> = a
+                .do_wyslania()
+                .unwrap()
+                .iter()
+                .map(|p| {
+                    a.wyslane(p).unwrap();
+                    format!("{}: {}", p.agent, p.tekst)
+                })
+                .collect();
             let lista = a.aktualizacje().unwrap();
             writeln!(
                 wyjscie,

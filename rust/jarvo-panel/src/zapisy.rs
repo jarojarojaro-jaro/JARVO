@@ -2862,7 +2862,7 @@ async fn zapisz_i_wyslij(
     wid: &str,
     watek: &Map<String, Value>,
     body: &Arc<WyslijBody>,
-    podpis: &String,
+    podpis: &str,
 ) -> Result<(Map<String, Value>, bool), BladAkcji> {
     let watek_klon = watek.clone();
     let body_klon = body.clone();
@@ -2908,7 +2908,7 @@ async fn zapisz_i_wyslij(
         Ok(p) => p?,
         Err(_) => return Err(BladAkcji::Http(blad_wewnetrzny())),
     };
-    prz.odcisk = Some(podpis.clone());
+    prz.odcisk = Some(podpis.to_owned());
     let koordynator = watek
         .get("koordynator")
         .and_then(Value::as_str)
