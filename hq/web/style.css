@@ -3009,9 +3009,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-g { --j-akt: var(--j-tekst-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-akt-g > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-akt-g > h2::before { content: ""; width: 8px; height: 8px; background: var(--j-akt); }
-.j-akt.is-decyzja, h2.is-decyzja { --j-akt: var(--j-uwaga); }
-.j-akt.is-zepsute, h2.is-zepsute { --j-akt: var(--j-blad); }
-.j-akt.is-gotowe, h2.is-gotowe { --j-akt: var(--j-wolny); }
+.j-akt.is-decyzja, .j-akt-g > h2.is-decyzja { --j-akt: var(--j-uwaga); }
+.j-akt.is-zepsute, .j-akt-g > h2.is-zepsute { --j-akt: var(--j-blad); }
+.j-akt.is-gotowe, .j-akt-g > h2.is-gotowe { --j-akt: var(--j-wolny); }
 .j-akt { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; align-content: start; padding: 8px 14px 2px 18px; background: var(--j-tlo-karta);
   box-shadow: inset 4px 0 0 var(--j-akt, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
 .j-akt > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: 32px; }

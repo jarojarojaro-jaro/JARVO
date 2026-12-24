@@ -739,7 +739,7 @@ function Historia({ trasa }) {
   return html`<section class="j-rap" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${podsumowanie}>
       ${nd && html`<div class="j-rap-nawig">
-        <${Przycisk} rodzaj="cichy" ikona="x" klasa="j-rap-do-listy" etykieta=${T("rap.lista_tip")} data-lista="" onClick=${() => Trasa.idz({ widok: "aktualizacje" })}/>
+        <${Przycisk} rodzaj="cichy" ikona="x" etykieta=${T("rap.lista_tip")} data-lista="" onClick=${() => Trasa.idz({ widok: "aktualizacje" })}/>
         ${trasa.dzien && trasa.dzien !== ostatni && html`<${Przycisk} rodzaj="cichy" maly klasa="j-rap-najnowsze" podpowiedz=${T("rap.najnowsze_tip")}
           onClick=${() => Trasa.idz({ widok: "aktualizacje", historia: true, rodzaj: rodzaj || undefined })}>${T("rap.najnowsze")}</${Przycisk}>`}
         <${Przycisk} rodzaj="cichy" ikona="back" etykieta=${T("rap.poprzedni")} disabled=${!poprzedni} onClick=${() => idzDo(poprzedni)}/>
@@ -759,7 +759,7 @@ function Historia({ trasa }) {
           ${widoczne.map((g) => html`<${Raport} key=${g.r.id} r=${g.r} starsze=${g.starsze} rozmowca=${rozmowcaRaportu(g.r)} kolor=${kolory[g.rodzaj]}
             szeroki=${szeroki} wybranyId=${wybrany && wybrany.id} onWybierz=${setWybranyId}/>`)}
           ${powtorki.length > 0 && html`<${Zwiniete} tytul=${T("rap.powtorki", { n: powtorki.length })}>
-            <ul class="j-rap-powt">${powtorki.map((r) => html`<li key=${r.id}><time>${Czas.godzina(r.ts)}</time><span><b>${nazwaRaportu(r.profil, r.rodzaj)}</b>${r.sedno || ""}</span></li>`)}</ul></${Zwiniete}>`}
+            <ul>${powtorki.map((r) => html`<li key=${r.id}><time>${Czas.godzina(r.ts)}</time><span><b>${nazwaRaportu(r.profil, r.rodzaj)}</b>${r.sedno || ""}</span></li>`)}</ul></${Zwiniete}>`}
           ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
             <button type="button" class="j-link" onClick=${() => wczytajDzien()}>${T("ui.ponow")}</button></p>`}
           ${!st.blad && !st.laduje && !st.raporty.length && (pusto
