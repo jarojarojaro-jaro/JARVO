@@ -61,7 +61,11 @@ fn z_raportow(dane: &Value) -> Vec<Odczyt> {
                 .filter_map(|l| {
                     let id = l.pointer("/window/id").and_then(Value::as_str)?;
                     let zuzyte = l.pointer("/amount/usedFraction").and_then(Value::as_f64)?;
-                    let reset = sekundy(l.pointer("/window/resetsAt"))?;
+                    let reset = if matches!(l.pointer("/window/resetsAt"), Some(Value::Null)) && zuzyte == 0.0 {
+                        0.0
+                    } else {
+                        sekundy(l.pointer("/window/resetsAt"))?
+                    };
                     OKNA.contains(&id).then(|| (id.to_owned(), zuzyte * 100.0, reset))
                 })
                 .collect();
@@ -129,7 +133,8 @@ fn dopisz(ostatnie: &mut Map<String, Value>, resety: &mut Vec<Value>, o: &Odczyt
             let przed = liczba(p, "procent");
             if o.t < liczba(p, "reset") - LUZ_S && przed - procent >= SPADEK {
                 od = liczba(p, "t");
-                wazny_do = wazny_do.max(*reset);
+                let koniec = if *reset > 0.0 { *reset } else { liczba(p, "reset") };
+                wazny_do = wazny_do.max(koniec);
                 spadki.push(json!({"id": okno, "przed": przed.round(), "po": procent.round()}));
             }
         }
@@ -289,5 +294,34 @@ mod testy {
         assert_eq!((&r[0]["kiedy"], &r[0]["okolo"]), (&json!(klik), &json!(true)));
         assert!(opis(&r[0], T).starts_with("reset wykorzystany ok. "));
         zapisz(&p, &teraz, || panic!("historia tylko raz"));
+    }
+
+    #[test]
+    fn reset_z_pustym_resets_at_przy_zerowym_zuzyciu() {
+        let bez = || None;
+        let raport_null = |t: f64, p: f64| {
+            json!({"reports": [{"provider": "anthropic", "fetchedAt": t * 1000.0, "metadata": {"email": "a@b.pl"},
+                "limits": [{"scope": {}, "window": {"id": "5h", "resetsAt": Value::Null}, "amount": {"usedFraction": p / 100.0}}]}]})
+        };
+        // reset przed odnową: 0% i resetsAt: null
+        let kat = jarvo_fundament::testowe::Katalog::nowy();
+        let p = plik(kat.sciezka());
+        assert!(zapisz(&p, &raport(T, &[("5h", 80.0, T + 1000.0)]), bez).is_empty());
+        let r = zapisz(&p, &raport_null(T + 100.0, 0.0), bez);
+        assert_eq!(r.len(), 1, "resetsAt: null przy 0% przed końcem okna to reset");
+        assert_eq!(r[0]["okna"], json!([{"id": "5h", "przed": 80.0, "po": 0.0}]));
+        assert!(aktualny(&wczytaj(&p), "anthropic", "", T + 200.0).is_some());
+        assert!(aktualny(&wczytaj(&p), "anthropic", "", T + 1001.0).is_none());
+
+        // zwykła odnowa w terminie dalej nie jest resetem
+        let kat2 = jarvo_fundament::testowe::Katalog::nowy();
+        let p2 = plik(kat2.sciezka());
+        assert!(zapisz(&p2, &raport(T, &[("5h", 80.0, T + 100.0)]), bez).is_empty());
+        assert!(zapisz(&p2, &raport_null(T + 200.0, 0.0), bez).is_empty());
+        // resetsAt: null przy niezerowym zużyciu dalej odpada
+        let kat3 = jarvo_fundament::testowe::Katalog::nowy();
+        let p3 = plik(kat3.sciezka());
+        assert!(zapisz(&p3, &raport(T, &[("5h", 80.0, T + 1000.0)]), bez).is_empty());
+        assert!(zapisz(&p3, &raport_null(T + 100.0, 50.0), bez).is_empty());
     }
 }
