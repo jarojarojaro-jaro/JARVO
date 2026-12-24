@@ -1805,11 +1805,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-babel { background: var(--j-stal), var(--j-papier); color: var(--j-papier-tekst); box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-akcent);
   padding: 10px 20px 12px 18px; max-width: min(600px, 88%); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .j-babel.is-blad { box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-blad); }
+.j-cytat { margin: 4px 0 6px; padding-left: 12px; border-left: 2px solid var(--j-linia-mocna); color: var(--j-tekst-2); }
 .j-babel.is-obca { box-shadow: inset 0 1px 0 var(--j-hi), inset -2px 0 0 var(--j-tekst-3); }
 .j-msg-pliki { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px;
   width: 100%; max-width: min(664px, 100%); }
 .j-msg-pliki .j-plik { margin-top: 0; }
-.j-msg-pliki .j-plik.is-obraz { width: min(360px, 100%); }
+.j-msg-pliki .j-rzad > :first-child { margin-left: auto; }      /* rząd właściciela stoi po prawej, a dłuższy od ekranu przewija się od początku */
 .j-msg-stan { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12.5px; color: var(--j-tekst-2); }
 .j-msg-stan.is-blad { color: var(--j-blad); }
 .j-msg-stan.is-blad .j-link { color: var(--j-tekst); font-weight: 600; }
@@ -2123,23 +2124,21 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-plik.is-obraz .j-plik-t { padding: 10px 84px 10px 14px; }
 .j-plik.is-obraz .j-plik-akcje { position: absolute; right: 6px; bottom: 8px; }
 .j-plik.is-obraz .j-plik-uwaga { padding-top: 0; }
+/* obrazy jednej wiadomości obok siebie (34-pliki.js RzadObrazow): stała wysokość, szerokość z proporcji, reszta w bok */
+.j-rzad { --rz: 176px; display: flex; gap: 6px; width: 100%; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scrollbar-width: none; }
+.j-rzad.is-jeden { --rz: 240px; }
+.j-rzad::-webkit-scrollbar { display: none; }
+.j-rzad-o { position: relative; flex: none; height: var(--rz); min-width: 80px; max-width: 280px; display: grid; place-items: center; overflow: hidden;
+  scroll-snap-align: start; background: var(--j-wneka); color: var(--j-tekst-2); }
+.j-rzad.is-jeden .j-rzad-o { max-width: 100%; }
+.j-rzad-o img { display: block; height: var(--rz); max-width: 100%; object-fit: cover; }
+/* cienka ramka nad obrazem: ciemny zrzut nie zlewa się z tłem rozmowy */
+.j-rzad-o::after { content: ""; position: absolute; inset: 0; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); pointer-events: none; }
+.j-rzad-o:not(:disabled):hover::after { box-shadow: inset 0 0 0 1px var(--j-tekst-2); }
+.j-rzad-o:focus-visible { outline-offset: -2px; }
 .j-plik.is-kompakt { max-width: 340px; }
 .j-plik.is-kompakt .j-plik-otworz { padding: 6px 4px 6px 6px; gap: 10px; }
 .j-plik.is-kompakt .j-plik-mini { width: 32px; height: 32px; }
-.j-okno.j-podglad { width: min(980px, calc(100% - 32px)); height: calc(100% - 64px); }
-.j-podglad .j-okno-t { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.j-podglad .j-okno-s { justify-content: flex-start; }
-.j-podglad-sciezka { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
-.j-podglad-t { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
-.j-podglad-obraz { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
-.j-podglad-obraz.is-laczy { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; background: var(--j-wneka); }
-.j-podglad-audio { width: 100%; max-width: 520px; }
-.j-podglad-pdf { flex: 1; width: 100%; min-height: 0; border: 0; box-shadow: inset 0 0 0 1px var(--j-linia-2); background: #FFFFFF; }
-.j-podglad-tekst { align-self: stretch; flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; background: var(--j-wneka); color: var(--j-tresc);
-  font: 12.5px/1.6 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.j-podglad-uwaga { font-size: 13px; color: var(--j-tresc); text-align: center; }
-.j-podglad-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
-
 /* ---- kompozytor (moduł 03 „nadawanie”, płyta o poziom jaśniejsza od modułów): pole, pasek sterów (Do:, model, wysiłek,
    tryb szybki zrośnięte w jeden segmentowy pasek), kontekst, spinacz, biały Wyślij; nad nim żywy moduł pracy */
 .j-komp-w { max-width: 776px; margin: 0 auto; width: 100%; }
@@ -2341,7 +2340,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-start-pod { order: 2; margin: 0 0 12px; gap: 12px; }
   .j-zgoda-b .j-btn, .j-blad-b .j-btn { height: 40px; }
   .j-wiersz-m { width: 44px; height: 44px; }
-  .j-okno.j-podglad { width: 100%; height: 100%; }
   .j-witaj { font-size: 27px; }
   .j-got-w .j-btn { height: 40px; }
   .j-podp-x { width: 44px; height: 44px; opacity: 1; }
@@ -3188,6 +3186,63 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-szukaj input { font-size: 16px; }
   .j-osf-ul.is-szukanie .j-osf-l { grid-template-areas: "godz kto czas stan" "godz tytul tytul zas"; }
 }
+/* Teraz we flocie (65-os-teraz.js): pasek serwera podzielony między prace, pozostałe maszyny, lista prac; kolor paska
+   wiersza to kolor jego części na pasku serwera, kreska na pasku to limit prac floty */
+.j-ost { display: grid; grid-template-columns: minmax(0, 1fr); box-shadow: inset 0 -1px 0 var(--j-linia-2); padding-bottom: 6px; }
+.j-ost p { margin: 0; }
+.j-ost-serwer { display: grid; gap: 8px; padding: 14px 12px 12px; }
+.j-ost-s-g { display: flex; align-items: baseline; gap: 10px; font-size: 15px; line-height: 20px; color: var(--j-tekst); }
+.j-ost-s-g b { font-weight: 600; }
+.j-ost-s-g em { font-style: normal; color: var(--j-wolny); }
+.j-ost-s-g strong { margin-left: auto; font: 600 20px/24px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-ost-serwer.is-zajeta em, .j-ost-serwer.is-pelna em { color: var(--j-uwaga); }
+.j-ost-serwer.is-przeciazona em, .j-ost-serwer.is-przeciazona strong { color: var(--j-blad); }
+.j-ost-pasek { position: relative; display: flex; gap: 1px; height: 16px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-2); overflow: hidden; }
+.j-ost-pasek i { flex: none; min-width: 2px; transition: width .4s var(--j-ease); }
+.j-ost-pasek .is-tlo { background: var(--j-krawedz); }
+.j-ost-limit { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--j-tekst); }
+.j-ost-zdanie { font-size: 15px; line-height: 21px; color: var(--j-tekst); }
+.j-ost > .j-ost-zdanie, .j-ost-stare { padding: 12px; }
+.j-ost-stare { color: var(--j-uwaga); font-size: 14px; line-height: 20px; }
+.j-ost-maszyny { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.j-ost-maszyny li { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; min-width: 0; padding: 7px 9px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-wolny); font-size: 13px; line-height: 18px; }
+.j-ost-maszyny b { font-weight: 600; color: var(--j-tekst); white-space: nowrap; }
+.j-ost-maszyny em { font-style: normal; color: var(--j-tekst-2); white-space: nowrap; }
+.j-ost-maszyny span { grid-column: 1 / -1; min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
+.j-ost-maszyny .is-brak { box-shadow: inset 2px 0 0 var(--j-krawedz); }
+.j-ost-maszyny .is-pracuje, .j-ost-maszyny .is-zajeta, .j-ost-maszyny .ma-prace { box-shadow: inset 2px 0 0 var(--j-uwaga); }
+.j-ost-maszyny .is-pelna { box-shadow: inset 2px 0 0 var(--j-blad); }
+.j-ost-maszyny .is-spi, .j-ost-maszyny .is-niedostepna { box-shadow: inset 2px 0 0 var(--j-krawedz); }
+.j-ost-w { box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-ost-l { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 1px 10px; align-items: baseline; width: 100%; padding: 8px 12px 8px 0; border: 0; background: none;
+  color: var(--j-tresc); font: inherit; font-size: 14px; line-height: 20px; text-align: left; cursor: pointer; }
+.j-ost-l:hover { background: var(--j-tlo-hover); }
+.j-ost-l:focus-visible, .j-ost-zwin:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-ost-l > i { grid-row: 1 / span 3; align-self: stretch; }
+.j-ost-l > * { min-width: 0; }
+.j-ost-kto { font-weight: 600; color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ost-kto em { margin-left: 8px; font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--j-uwaga); }
+.j-ost-w.is-pytanie .j-ost-kto em { color: var(--j-pytanie); }
+.j-ost-ile { font: 500 14px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
+.j-ost-ile.is-duzo { color: var(--j-tekst); font-weight: 700; }
+.j-ost-op, .j-ost-meta { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ost-op { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.j-ost-meta { font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-w.is-otwarty > .j-ost-l { background: var(--j-tlo-3); }
+.j-ost-w .j-osf-pelny { padding: 10px 14px 14px; }
+.j-ost .j-ost-caly { margin-bottom: 10px; font-size: 14px; line-height: 20px; color: var(--j-tekst); }
+.j-ost-proc { list-style: none; margin: 0; padding: 0; font-size: 12.5px; line-height: 18px; }
+.j-ost-proc li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 3px 0; }
+.j-ost-proc code { font: 400 12px/18px var(--j-font-mono); overflow-wrap: anywhere; color: var(--j-tresc); }
+.j-ost-proc b { font-weight: 500; color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-ost-proc span { color: var(--j-tekst-2); font-variant-numeric: tabular-nums; }
+.j-ost-zwin { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; box-shadow: inset 0 1px 0 var(--j-linia);
+  color: var(--j-tekst-2); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.j-ost-zwin[aria-expanded="true"] svg { transform: rotate(90deg); }
+.j-ost-reszta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 10px 12px 6px; box-shadow: inset 0 1px 0 var(--j-linia); font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-reszta dt { width: 100%; }
+.j-ost-reszta dd { margin: 0; }
+.j-ost-reszta b { font-weight: 500; color: var(--j-tresc); font-variant-numeric: tabular-nums; }
 /* @@pakiet stopka */
 /* stopka kompozytora (33-stopka.js), TARS: model, wysiłek i tryb szybki jako segmenty zrośnięte z „Do:” (rowek 1 px),
    pierścień kontekstu przy spinaczu; wysokość jak .j-do (32 px), więc rząd nie skacze, gdy stopka dojdzie */
@@ -3629,37 +3684,51 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po-licz { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; font: 600 10px/16px var(--j-font-mono); color: var(--j-praca); box-shadow: inset 0 0 0 1px; }
 .j-rozm .j-rozm-st span.j-po-licz { order: 1; flex: none; color: var(--j-praca); } .j-rozm-st > span:not(.j-po-licz) { order: 2; }
 .j-dok-rozm .j-po-licz { position: absolute; top: 4px; left: 4px; } .j-dok-rozm .j-po-licz .j-i { display: none; }
-/* koniec podagenta albo pracy w tle na osi rozmowy (KoniecPracyOmp): stan kolorem i ikoną, reszta spokojna */
+/* koniec agenta na osi rozmowy (KoniecPracyOmp): stan kolorem i ikoną, reszta spokojna; gdy brak miejsca, skraca się
+   tylko nazwa, a stan z czasem pracy jest zawsze cały */
 .j-kp { --kp: var(--j-wolny); margin: 12px 0; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--kp); font-size: 13px; }
-.j-kp.is-koniec { --kp: var(--j-tekst-2); } .j-kp.is-blad { --kp: var(--j-blad); } .j-kp.is-przerwany { --kp: var(--j-uwaga); }
-.j-kp-g { width: 100%; display: grid; grid-template-columns: 14px minmax(0, auto) minmax(0, 1fr) auto 14px; align-items: center; gap: 2px 8px;
+.j-kp.is-blad { --kp: var(--j-blad); } .j-kp.is-przerwany { --kp: var(--j-uwaga); }
+.j-kp-g { width: 100%; display: grid; grid-template-columns: 14px minmax(0, max-content) max-content 1fr 14px; align-items: center; gap: 2px 8px;
   min-height: 44px; padding: 8px 12px 8px 14px; border: 0; background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
 .j-kp-g:disabled { cursor: default; }
 .j-kp-g:enabled:hover, .j-kp-g:focus-visible { background: var(--j-tlo-hover); }
 .j-kp-i, .j-kp-st { color: var(--kp); }
 .j-kp-n { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--j-tekst); }
-.j-kp-st { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11.5px/16px var(--j-font-mono); }
-.j-kp-g time { font: 400 11px/16px var(--j-font-mono); }
+.j-kp-st { white-space: nowrap; font: 500 11.5px/16px var(--j-font-mono); }
+.j-kp-g time { justify-self: end; font: 400 11px/16px var(--j-font-mono); }
 .j-kp-s { color: var(--j-tekst-3); } .j-kp.is-otwarte .j-kp-s { transform: rotate(180deg); }
 .j-kp-t { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; color: var(--j-tresc); }
 .j-kp-l { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0 14px 8px 36px; }
 .j-kp-l a { max-width: 100%; line-height: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-link); }
 .j-kp-w { padding: 2px 14px 12px 36px; } .j-kp-w .j-msg-t { font-size: 13.5px; } .j-kp-o { margin: 0 0 8px; color: var(--j-tekst-2); }
-.j-kp-log { margin: 0; padding: 8px; max-height: calc(var(--j-vh, 100dvh) * .5); overflow: auto; overscroll-behavior: contain; font: 12px/1.5 var(--j-font-mono);
-  color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); }
-/* telefon: dwie linie (kto i jak, początek wyniku z pierwszym linkiem); reszta po stuknięciu */
+/* telefon: kto i jak, do dwóch linii wyniku i pierwszy link; reszta po stuknięciu */
 @media (max-width: 639px) {
-  .j-kp:not(.is-otwarte) { position: relative; }
-  .j-kp-t { -webkit-line-clamp: 1; }
-  .j-kp:not(.is-otwarte):has(.j-kp-l) .j-kp-t { padding-right: 40%; }
-  .j-kp:not(.is-otwarte) .j-kp-l { position: absolute; right: 12px; bottom: 0; max-width: 40%; padding: 0; flex-wrap: nowrap; }
+  .j-kp-t { -webkit-line-clamp: 2; }
+  .j-kp-l { padding-bottom: 0; } .j-kp-l a { line-height: 44px; }
   .j-kp:not(.is-otwarte) .j-kp-l a { line-height: 34px; } .j-kp:not(.is-otwarte) .j-kp-l a + a { display: none; }
-  .j-kp-l, .j-kp-w { padding-left: 14px; } .j-kp-l a { line-height: 44px; }
+  .j-kp.is-otwarte .j-kp-l, .j-kp-w { padding-left: 14px; }
 }
+/* @@pakiet plik */
+/* okno podglądu pliku (34-plik-podglad.js) */
+.j-okno.j-podglad { width: min(980px, calc(100% - 32px)); height: calc(100% - 64px); }
+.j-podglad .j-okno-t { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.j-podglad .j-okno-s { justify-content: flex-start; }
+.j-podglad-sciezka { font: 12px/1.4 var(--j-font-mono); color: var(--j-link); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
+.j-podglad-t { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; }
+.j-podglad-obraz { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
+.j-podglad-obraz.is-laczy { width: 100%; max-width: 640px; aspect-ratio: 16 / 9; background: var(--j-wneka); }
+.j-podglad-audio { width: 100%; max-width: 520px; }
+.j-podglad-pdf { flex: 1; width: 100%; min-height: 0; border: 0; box-shadow: inset 0 0 0 1px var(--j-linia-2); background: #FFFFFF; }
+.j-podglad-tekst { align-self: stretch; flex: 1; min-height: 0; margin: 0; padding: 12px 14px; overflow: auto; background: var(--j-wneka); color: var(--j-tresc);
+  font: 12.5px/1.6 var(--j-font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.j-podglad-uwaga { font-size: 13px; color: var(--j-tresc); text-align: center; }
+.j-podglad-akcje { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; width: 100%; }
+.j-podglad-rzad { flex: none; display: flex; align-items: center; justify-content: center; gap: 12px; padding-top: 8px; font: 500 12px/16px var(--j-font-mono); color: var(--j-tekst-2); }
+@media (max-width: 639px) { .j-okno.j-podglad { width: 100%; height: 100%; } }
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
-.j-dok > .j-po:is(:root[data-klawiatura] *) { display: none; }      /* z klawiaturą całe miejsce ma pole wiadomości */
+html[data-jarvo-app][data-klawiatura] .j-dok > .j-po .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .25); }      /* pasek stoi zawsze, z klawiaturą niższa lista */
 .j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
 .j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;

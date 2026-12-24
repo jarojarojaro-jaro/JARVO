@@ -329,7 +329,7 @@ impl Rejestr {
                 ),
             ]));
             let mut st = self.stan_lock();
-            let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+            let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad), None);
             return None;
         }
         Some(p)
@@ -600,7 +600,7 @@ impl Rejestr {
         } else {
             blad_braku_logowania(dost, &sposob, "", false)
         };
-        let _ = self.koniec(Some(p), "blad", Some(blad), Pending::Nieznane, None);
+        let _ = self.koniec(Some(p), "blad", Some(blad), None);
         false
     }
 

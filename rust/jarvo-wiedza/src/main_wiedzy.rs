@@ -1366,6 +1366,7 @@ fn cmd_szukaj(sk: &Skarbiec, ix: &mut Indeks, o: &Opcje) -> Result<i32, Blad> {
         zakres: &[],
         wektory: Some(&klient),
         silnik: Some(o.silnik.as_str()),
+        wlasna_baza: false,
     };
     let wyn = szukanie::szukaj(ix, o.zapytanie.as_deref().unwrap_or(""), opcje)?;
     if o.json {

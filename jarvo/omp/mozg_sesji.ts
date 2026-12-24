@@ -132,7 +132,7 @@ export default function mozgSesji(pi: ExtensionAPI) {
 		const prompt = String(event.prompt ?? "");
 		if (prompt.trim() && teksty[teksty.length - 1] !== prompt) teksty.push(prompt);
 		const w = await przedTura(cmd, prompt, biegnie);
-		const notatki = (w.blok.match(/^- `[^`]+` · /gm) ?? []).length;
+		const notatki = (w.blok.match(/^- `[^`]+`/gm) ?? []).length;
 		const linki = (w.blok.match(/^- https?:\/\//gm) ?? []).length;
 		try {
 			if (ctx.hasUI)

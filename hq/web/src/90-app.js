@@ -323,11 +323,8 @@ function AplikacjaJarvo() {
   usePowiadomieniaRozmowcow();
   const telefon = useTelefon();
   const saRozmowcy = useSklep((s) => s.rozmowcy.length > 0);
-  // #/app/<agent> agenta ze stałą rozmową = ta rozmowa (aplikacja w rozmowie, jeden ekran); aplikacja z własną stroną
-  // (manifest `strona`) zostaje na #/app/<agent> na cały ekran
-  const rozmowcaApl = useSklep((s) => (trasa.widok === "app" && s.aplikacje.some((a) => a.agent === trasa.agent && !a.strona)
-    ? (s.rozmowcy.find((r) => r.cel === trasa.agent) || {}).klucz || null : null));
-  useEffect(() => { if (rozmowcaApl) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaApl }, { zastap: true }); }, [rozmowcaApl]);
+  const rozmowcaTrasy = useSklep((s) => rozmowcaZTrasy(trasa, s.rozmowcy, s.aplikacje));
+  useEffect(() => { if (rozmowcaTrasy) Trasa.idz({ widok: "rozmowca", rozmowca: rozmowcaTrasy }, { zastap: true, scal: true }); }, [rozmowcaTrasy]);
   // aplikacja z ramką w stałym gnieździe (AplGniazdo): trasa #/app/<agent> tylko pokazuje tę ramkę
   const ramki = useSklep((s) => s.apl_ramki);
   const ramkaApl = trasa.widok === "app" && ramki[trasa.agent] ? trasa.agent : null;
@@ -368,7 +365,7 @@ function AplikacjaJarvo() {
   }, [znanyStart, bladStartu]);
   // pakiety widoków w tle 3 s po starcie: pierwsze wejście w Oś floty, Aktualizacje, Ustawienia, rozmowę i Mózg bez
   // czekania na pobranie i wykonanie pakietu (28.11 pomiar: 200–230 ms na telefonie)
-  useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
+  useEffect(() => { const t = setTimeout(() => Zasoby.wTle(["plik", "osfloty", "ustawienia", "stopka", "mozg"]), 3000); return () => clearTimeout(t); }, []);
   // mózg podłączony poza pierwszym spotkaniem (Ustawienia › Połączenia, druga karta): profil jest, pierwszej sesji
   // jeszcze nie było, więc zaczyna się sama (raz na instalację pilnuje serwer)
   const polaczony = !!(got && got.model && got.model.polaczony);

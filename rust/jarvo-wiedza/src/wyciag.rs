@@ -38,6 +38,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
+use jarvo_fundament::wklejka;
 use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
@@ -685,6 +686,9 @@ fn bez_zwyklych_rozmow(
 
 // ------------------------------------------------------------------------------------------------ nadawca i zapis rozmowy
 
+const AUTOR_WKLEJKI: &str = "AGENT (wklejone przez właściciela)";
+const ZNAKOW_WKLEJKI: usize = 1500;
+
 fn nadawca(tekst: &str) -> &'static str {
     let reszta = tekst.trim_start_matches(system::py_isspace);
     if RE_NADAWCA_AUTOMAT.is_match(reszta) {
@@ -839,6 +843,8 @@ fn zapis_rozmowy(
             if tresc.is_empty() {
                 continue;
             }
+            let cytat = wklejka::tresc_cytatow(&tresc);
+            let tresc = wklejka::slowa_wlasciciela(&tresc).into_owned();
             let autor = nadawca(&tresc);
             if autor != "AUTOMAT" {
                 nowe.push(tresc.clone());
@@ -867,6 +873,21 @@ fn zapis_rozmowy(
                     ));
                 }
             };
+            if !cytat.is_empty() {
+                // cudze słowa wklejone przez właściciela: tło jego dopisku, nigdy jego zasada ani decyzja
+                dodaj_linie(
+                    &mut nowe_tury,
+                    AUTOR_WKLEJKI,
+                    &truncate_chars(&cytat, ZNAKOW_WKLEJKI),
+                    &czas_val,
+                );
+                if tresc.is_empty() {
+                    if let Some(t) = nowe_tury.last_mut() {
+                        t.data = data_val;
+                    }
+                    continue;
+                }
+            }
             let tresc_uc = truncate_chars(&tresc, 4000);
             if let Some(t) = nowe_tury.last_mut() {
                 t.data = data_val;
@@ -2472,8 +2493,19 @@ fn teraz_we_flocie(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Res
     let telefony = rodzic.join("stan").join("telefon-zadania.json");
     let profil = crate::czuwanie::profil(home);
     match crate::flota_teraz::blok(&baza, &telefony, &profil, &wlasne, czas_epoch(), hermes) {
-        Ok(tekst) if !tekst.is_empty() => Ok(json!({"context": tekst})),
-        _ => Ok(Value::Null),
+        Ok(tekst) => {
+            let maszyna = crate::flota_teraz::maszyna(&stan.join("flota-teraz.json"), &wlasne, czas_epoch());
+            let calosc = [tekst, maszyna]
+                .into_iter()
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>();
+            Ok(if calosc.is_empty() {
+                Value::Null
+            } else {
+                json!({"context": calosc.join("\n")})
+            })
+        }
+        Err(_) => Ok(Value::Null),
     }
 }
 

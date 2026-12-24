@@ -18,8 +18,11 @@ function useMotyw(wybor) {
   return Motyw.rozwiaz(wybor, ciemny);
 }
 
-// pole do pisania na ekranie dotykowym = klawiatura ekranowa (iPhone nie zmienia innerHeight w każdym trybie, więc sam
-// pomiar wysokości nie wystarczał: 23.11 właściciel znów widział pas pod paskiem rozmówców)
+// Klawiatura ekranowa jest wysunięta, gdy pole do pisania ma fokus i widoczny obszar jest wyraźnie niższy od największego
+// (iPhone nie zmienia innerHeight w każdym trybie, a po powrocie do aplikacji fokus zostaje w polu bez klawiatury).
+// Mniej niż próg zabiera pasek przeglądarki albo pasek nad klawiaturą sprzętową.
+const KLAWIATURA_PX = 120;
+const klawiaturaWysunieta = ({ dotyk, fokus, wys, maks, okno }) => (dotyk && fokus && wys < maks - KLAWIATURA_PX) || okno - wys > KLAWIATURA_PX;
 const POLE_PISANIA = "textarea, select, [contenteditable=''], [contenteditable='true'], input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=range]):not([type=file])";
 // czy palec przewija coś wewnątrz aplikacji (lista rozmowy, długie pole, blok kodu w bok); inaczej ruch przesuwałby stronę
 function przewijalnyPrzodek(cel, korzen) {
@@ -47,16 +50,20 @@ function useWidokTelefonu() {
       cancelAnimationFrame(ramka);
       ramka = requestAnimationFrame(() => {
         if (maks.w !== innerWidth) maks = { w: innerWidth, h: 0 };
-        maks.h = Math.max(maks.h, vv.height);
+        const wys = vv.height * vv.scale;              // powiększenie palcami też zmniejsza vv.height
+        maks.h = Math.max(maks.h, wys);
         el.style.setProperty("--j-vh", `${Math.round(vv.height)}px`);
         el.style.setProperty("--j-vtop", `${Math.max(0, Math.round(vv.offsetTop))}px`);
         // klawiatura wysunięta: bez paska rozmówców i bez bezpiecznego obszaru pod polem (martwy pas nad klawiaturą)
-        klawiatura = (dotyk && (polePisania() || (wRamce() && vv.height < maks.h - 120))) || window.innerHeight - vv.height > 120;
+        klawiatura = klawiaturaWysunieta({ dotyk, fokus: polePisania() || wRamce(), wys, maks: maks.h, okno: window.innerHeight });
         el.toggleAttribute("data-klawiatura", klawiatura);
       });
     };
     // po schowaniu klawiatury iPhone potrafi zostawić stronę przewiniętą: wracamy na górę, gdy żadne pole nie ma fokusu
     const poWyjsciu = () => setTimeout(() => { if (!polePisania()) { window.scrollTo(0, 0); licz(); } }, 60);
+    // wyjście z aplikacji chowa klawiaturę, a fokus zostaje w polu: po powrocie iPhone nie wysuwa jej przy pierwszym
+    // stuknięciu (24.12 właściciel: „czasami trzeba klikać, żeby pisać”), więc pole oddaje fokus przy wyjściu
+    const wTle = () => { if (dotyk && document.hidden && polePisania()) document.activeElement.blur(); };
     // przy klawiaturze ruch palca poza przewijaną listą przesuwał całą stronę (23.11: „dziwnie się scrolluje, jak się
     // jest klikniętym na pasku do pisania”): taki ruch blokujemy, lista rozmowy i pole przewijają się dalej same
     const ruch = (e) => {
@@ -69,11 +76,13 @@ function useWidokTelefonu() {
     vv.addEventListener("scroll", licz);
     document.addEventListener("focusin", licz);
     document.addEventListener("focusout", poWyjsciu);
+    document.addEventListener("visibilitychange", wTle);
     document.addEventListener("touchmove", ruch, { passive: false });
     return () => {
       cancelAnimationFrame(ramka);
       vv.removeEventListener("resize", licz); vv.removeEventListener("scroll", licz);
       document.removeEventListener("focusin", licz); document.removeEventListener("focusout", poWyjsciu);
+      document.removeEventListener("visibilitychange", wTle);
       document.removeEventListener("touchmove", ruch);
     };
   }, []);

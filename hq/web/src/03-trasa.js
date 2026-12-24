@@ -177,3 +177,10 @@ function rozmowcaNaStart(got, telefon, widok, lista, ostatni) {
 // reszta (też aplikacja w rozmowie, bez `strona`) do swojej rozmowy
 const trasaRozmowcy = (r, aplikacje) => ((aplikacje || []).some((a) => a.agent === r.cel && a.strona)
   ? { widok: "app", agent: r.cel } : { widok: "rozmowca", rozmowca: r.klucz });
+// jedna stała rozmowa ma jeden ekran, z nagłówkiem, paskiem subagentów i dokiem: #/app/<agent> aplikacji bez własnej
+// strony i #/r/<watek> z powiadomienia, źródła albo szukania prowadzą na #/o/<rozmówca>; null = trasa zostaje
+function rozmowcaZTrasy(trasa, rozmowcy, aplikacje) {
+  const r = trasa.widok === "watek" ? rozmowcy.find((x) => x.watek_id === trasa.watek)
+    : trasa.widok === "app" && aplikacje.some((a) => a.agent === trasa.agent && !a.strona) ? rozmowcy.find((x) => x.cel === trasa.agent) : null;
+  return r ? r.klucz : null;
+}

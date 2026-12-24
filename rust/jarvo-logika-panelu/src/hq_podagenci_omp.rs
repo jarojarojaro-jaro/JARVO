@@ -15,7 +15,7 @@ use jarvo_fundament::json::zaokraglij;
 use jarvo_fundament::system;
 
 use crate::hq_konce_prac::{KoniecPracy, PONOW_S, StanKoncow, ZAPAS_S, ZWLOKA_S, tekst_odpowiedzi};
-use crate::hq_opis_zlecenia::opis_zlecenia;
+use crate::hq_opis_zlecenia::{opis_dalszy, opis_zlecenia};
 use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
@@ -254,6 +254,9 @@ impl Podagent {
     pub fn linia(&mut self, ln: &[u8], ruch: f64) {
         let pracowal = self.stan.as_deref() == Some("pracuje");
         self.wpis(ln, ruch);
+        if !pracowal && self.stan.as_deref() == Some("pracuje") {
+            self.dalsze_zlecenie(ln);
+        }
         if self.konce_od == f64::INFINITY {
             return;
         }
@@ -421,6 +424,43 @@ impl Podagent {
                 .unwrap_or((pole("resolvedModel"), ""));
             self.model = model.to_owned();
             self.poziom = poziom.to_owned();
+        }
+    }
+
+    /// Wiadomość od zlecającego, która budzi podagenta po końcu: jego robota jest teraz opisana w niej.
+    fn dalsze_zlecenie(&mut self, ln: &[u8]) {
+        const OD_AGENTA: &str = "Incoming IRC message from agent `Main`:";
+        const OD_RODZICA: &str = "<irc from=\"parent\"";
+        let przod = String::from_utf8_lossy(&ln[..ln.len().min(PRZOD)]);
+        if !przod.contains(OD_AGENTA) && !przod.contains("<irc from=\\\"parent\\\"") {
+            return;
+        }
+        let Ok(v) = serde_json::from_slice::<Value>(ln) else {
+            return;
+        };
+        let tresc = if v["message"].is_object() {
+            &v["message"]["content"]
+        } else {
+            &v["content"]
+        };
+        let tekst = match tresc {
+            Value::String(s) => s.clone(),
+            _ => tresc
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| c["text"].as_str())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        };
+        let po = [OD_AGENTA, OD_RODZICA]
+            .iter()
+            .find_map(|z| tekst.split_once(z))
+            .map_or("", |(_, r)| r);
+        let po = po.split_once('\n').map_or(po, |(_, r)| r);
+        let opis = opis_dalszy(po.split("If response expected").next().unwrap_or(po));
+        if !opis.is_empty() {
+            self.opis = opis;
         }
     }
 
@@ -1191,8 +1231,6 @@ impl Katalog {
                     kiedy: k.kiedy,
                     kod: None,
                     wynik,
-                    log: false,
-                    dziennik: None,
                 });
             }
         }
@@ -1917,8 +1955,8 @@ impl Czujnik {
         };
         if self.prace.get(klucz).is_none_or(|p| p.katalog() != katalog) {
             let proc = ot.proc_katalogu()?;
-            let konce = self.konce.entry(klucz.to_string()).or_default();
-            let prace = Prace::z_koncami(katalog, proc, konce.od, konce.prace.clone());
+            let znane = self.konce.get(klucz).map_or_else(Vec::new, |k| k.prace.clone());
+            let prace = Prace::nowe(katalog, proc, znane);
             self.prace.insert(klucz.to_string(), prace);
         }
         let Some(prace) = self.prace.get_mut(klucz) else {

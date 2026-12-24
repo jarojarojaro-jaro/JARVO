@@ -493,17 +493,38 @@ impl Brama {
         json_odpowiedzi(&odp)
     }
 
+    /// Pytanie do wtyczki `jarvo-sesje` w bramie o dopisek po końcu tury (`sesje/plugin/dopiski.py`): `weszla`,
+    /// `wycofany` (czekał w buforze i brama już go nie wykona) albo `brak`.
+    pub(crate) async fn odbierz_dopisek(&self, znak: &str) -> Result<String, BladBramy> {
+        let odp = self
+            .zadanie(
+                Method::POST,
+                "default",
+                "/jarvo/dopisek/odbierz",
+                CialoZadania::Json(&json!({"znak": znak})),
+                &[],
+                OK_DOMYSLNE,
+            )
+            .await?;
+        Ok(json_odpowiedzi(&odp)?["los"].as_str().unwrap_or("").to_owned())
+    }
+
     /// Szkic pisanej wiadomości do wtyczki `jarvo-sesje` w bramie (docs/WIEDZA.md §7). Trasa stoi poza prefiksem
-    /// profilu, więc profil idzie w ciele.
+    /// profilu, więc profil idzie w ciele. Agent `s:<klucz>` to sesja omp (Operator, Kernel): notatki są z jej bazy, a
+    /// szybki model z profilu Jarva.
     pub(crate) async fn szkic(
         &self,
-        profil: &str,
+        agent: &str,
         klucz: &str,
         nr: u64,
         tekst: &str,
         watek: Option<&str>,
     ) -> Result<(), BladBramy> {
-        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst, "watek": watek});
+        let (profil, sesja) = match agent.strip_prefix("s:") {
+            Some(sesja) => ("jarvo", Some(sesja)),
+            None => (agent, None),
+        };
+        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst, "watek": watek, "sesja": sesja});
         self.zadanie(
             Method::POST,
             "default",

@@ -6,10 +6,12 @@
 
 use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, watek_krotki};
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
+use crate::wklejki;
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
     W_KOSZU_EN, W_KOSZU_PL, blad_pole,
 };
+use std::borrow::Cow;
 use std::io;
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -570,6 +572,15 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
         if let Some(podpis) = podpis {
             dane.insert("odcisk_wysylki".to_owned(), Value::String(podpis.to_owned()));
         }
+        let home = stan.rej.home();
+        let cytaty = wklejki::rozpoznaj(home, db, &body.tekst);
+        let prosba = if cytaty.is_empty() {
+            Cow::Borrowed(body.tekst.as_str())
+        } else {
+            dane.extend(wklejki::do_danych(&body.tekst, &cytaty));
+            let adresat = wklejki::nazwa_rozmowcy(db, &wid).unwrap_or_else(|| agent.clone());
+            Cow::Owned(wklejki::dla_agenta(home, &body.tekst, &cytaty, &adresat))
+        };
         let rola = p
             .get("rola")
             .and_then(Value::as_str)
@@ -610,7 +621,7 @@ fn przygotuj_dopisz(stan: &Stan, pid: &str, body: &DopiszBody, podpis: Option<&s
                 wid: &wid,
                 wpis_id: &w_id,
                 agent: &agent,
-                prosba: &body.tekst,
+                prosba: &prosba,
                 rola: &rola,
                 lancuch_id: &lancuch_id,
             };

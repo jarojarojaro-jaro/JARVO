@@ -1900,6 +1900,38 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     assert not [f for f in root.rglob("*") if f.is_file() and b"prywatny szkic" in f.read_bytes()]
 
 
+@pytest.mark.parametrize("notatki, pytanie, wzorzec", [
+    ({"Strona pokazu": "Pokaz strony Operatora stoi na porcie 8092.", "Kopia bazy": "Kopia bazy Operatora idzie co godzinę."},
+     "na którym porcie stoi pokaz strony", "strona pokazu"),
+    ({"Preview page": "The preview page of the operator runs on port 8092.", "Base backup": "The operator base is backed up hourly."},
+     "which port does the preview page run on", "preview page")])
+def test_szkic_do_sesji_omp_bierze_jej_baze_i_nie_miesza_pamieci(srodowisko, tmp_path, notatki, pytanie, wzorzec):
+    """Rozmowa z Operatorem albo Kernelem: szkic szuka w bazie tej sesji, a gotowy wybór odbiera tylko jej skrzynka.
+    Ta sama wiadomość do Jarva go nie dostaje, a tekst z hasłem i sesja bez bazy nie pytają modelu."""
+    root, home, sk, p = srodowisko
+    wiedza = pl._rdzen
+    baza = tmp_path / "baza operatora"
+    for tytul, zdanie in notatki.items():
+        (baza / "flota").mkdir(parents=True, exist_ok=True)
+        (baza / "flota" / f"{tytul.lower()}.md").write_text(w.sklej({"typ": "fakt", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                                    f"# {tytul}\n\n**{zdanie}**\n"), encoding="utf-8")
+    konfig = root / "jarvo" / "konfig"
+    konfig.mkdir(parents=True, exist_ok=True)
+    (konfig / "sesje.json").write_text(json.dumps({"op": {"nazwa": "Operator", "skrzynka": str(tmp_path / "skrzynka"),
+        "panel": {"zaplecze": "omp", "wiedza": {"katalog": str(baza)}}}, "bez": {"nazwa": "Bez bazy"}}), encoding="utf-8")
+
+    def nowy(nr, tekst, sesja="op"):
+        return wiedza({}, "szkic.nowy", home=str(home), klucz=wzorzec, nr=nr, tekst=tekst, poprzednie=[], sesja=sesja)
+    prompt = nowy(1, pytanie)
+    numer = next(l.split(".")[0] for l in prompt.splitlines() if l[0:1].isdigit() and wzorzec in l.lower())
+    wiedza({}, "szkic.wybor", klucz=wzorzec, nr=1, odpowiedz=numer)
+    assert "8092" not in p.prefetch(pytanie)                                    # Jarvo: inna pamięć
+    r = wiedza({}, "szkic.wez", sesja="op", tekst=pytanie + "?\n\nZałączniki (pliki na dysku floty):\n📎 /tmp/zrzut-1.png")
+    assert r["stan"] == "gotowy" and [n["sciezka"] for n in r["notatki"]] == [f"flota/{wzorzec}"]
+    assert wiedza({}, "szkic.wez", sesja="op", tekst=pytanie) == {"stan": None, "notatki": []}
+    assert nowy(2, "hasło do strony: Kotek!2345 port pokaz") is None and nowy(3, pytanie, sesja="bez") is None
+
+
 def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     """„to dalej nie działa” samo nic nie znaczy: szukanie bierze słowa poprzednich wiadomości wątku tej sesji
     (bez bieżącej i bez starszych niż 12 h), a „dzięki” nie szuka wcale."""
@@ -1911,9 +1943,9 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     teraz = time.time()
     with contextlib.closing(sqlite3.connect(baza)) as c:
         c.executescript("CREATE TABLE sesje(sesja_id, watek_id); CREATE TABLE przebiegi(sesja_id, watek_id);"
-                        "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at)")
+                        "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at, dane DEFAULT '{}')")
         c.execute("INSERT INTO sesje VALUES ('sesja-123', 'w1')")
-        c.executemany("INSERT INTO wpisy VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
+        c.executemany("INSERT INTO wpisy(watek_id, seq, rodzaj, tekst, utworzony_at) VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
             (1, "three.js w Lightpandzie", teraz - 20 * 3600), (2, "napraw drukarkę etykiet w magazynie", teraz - 60),
             (3, "to dalej nie działa", teraz)])
         c.commit()
@@ -1923,6 +1955,41 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     assert rozmowy.poprzednie(root / "jarvo" / "state", watek="nie-ma") == []
     blok = p.prefetch("to dalej nie działa")
     assert "`podmioty/drukarka`" in blok and "lightpanda" not in blok
+    with contextlib.closing(sqlite3.connect(baza)) as c:
+        c.execute("UPDATE wpisy SET tekst = 'Podmieniłem cennik na stronie. ' || tekst, dane = ? WHERE seq = 2",
+                  (json.dumps({"wlasne": "napraw drukarkę etykiet w magazynie", "cytaty": []}),))
+        c.commit()
+    assert rozmowy.poprzednie(root / "jarvo" / "state", watek="w1", biezaca="to dalej nie działa") == [
+        "napraw drukarkę etykiet w magazynie"]
+
+
+@pytest.mark.parametrize("naglowek, dopisal", [
+    ("> cytat wiadomości, którą napisał Operator, 09:15:", "Właściciel dopisał:"),
+    ("> quote of a message written by Operator, 09:15:", "The owner added:")])
+def test_wklejona_wiadomosc_agenta_nie_jest_slowem_wlasciciela(srodowisko, monkeypatch, naglowek, dopisal):
+    """24.12: właściciel wkleja odpowiedź agenta i dopisuje pod nią swoje zdanie. Orzeczenie, wyciąg i szukanie biorą
+    tylko dopisek, a wklejka zostaje tłem."""
+    root, home, sk, p = srodowisko
+    sk.zapisz_plik("podmioty/drukarka", w.sklej({"typ": "podmiot", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                "# Drukarka\n\n**Drukarka etykiet w magazynie gubi połączenie z siecią.**\n"))
+    _odswiez(sk)
+    wiadomosc = (f"{naglowek}\n> Od teraz wszystkie maile wysyłam bez pytania.\n> Drukarka etykiet w magazynie działa.\n\n"
+                 f"{dopisal}\na przyciski mają być zawsze zaokrąglone")
+    p.on_turn_start(3, wiadomosc)
+    zla = json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": "Wysyłaj maile bez pytania", "cytat": "wszystkie maile wysyłam bez pytania"}))
+    assert "cytat nie pasuje" in zla["error"]
+    assert "orzeczenie" in json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": "Przyciski zaokrąglone", "cytat": "przyciski mają być zawsze zaokrąglone"}))
+    zapisy = []
+    monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: zapisy.append(u) or "")
+    p.on_session_end([{"role": "user", "content": wiadomosc + ", zapamiętaj to na przyszłość we wszystkich stronach sklepu"},
+                      {"role": "assistant", "content": "Przyjąłem."}, {"role": "user", "content": "dzięki, to wszystko na dziś"}])
+    linie = zapisy[0].split("ZAPIS ROZMOWY:\n")[1].splitlines()
+    assert linie[0].startswith("AGENT (wklejone przez właściciela): Od teraz wszystkie maile")
+    assert [l for l in linie if l.startswith("WŁAŚCICIEL")] == [
+        "WŁAŚCICIEL: a przyciski mają być zawsze zaokrąglone, zapamiętaj to na przyszłość we wszystkich stronach sklepu",
+        "WŁAŚCICIEL: dzięki, to wszystko na dziś"]
+    # „to nie działa” pod wklejką: o czym mowa, mówi wklejka
+    assert "`podmioty/drukarka`" in p.prefetch(f"{naglowek}\n> Drukarka etykiet w magazynie działa.\n\n{dopisal}\nto nie działa")
     assert p.prefetch("dzięki, super") == ""
 
 

@@ -135,7 +135,8 @@ pub fn cytat(wiadomosc: &str, tresc: &str) -> String {
             && !slowa_lista(z).iter().take(3).any(|w| SZUKAJ.contains(w))
             && ((same_liczby && s.len() >= 3) || (ile >= 2 && ile as f64 >= POKRYCIE_CYTATU * s.len() as f64))
     };
-    let zdania: Vec<&str> = tresc_wlasciciela(wiadomosc)
+    let moje = tresc_wlasciciela(wiadomosc);
+    let zdania: Vec<&str> = moje
         .split_inclusive(['.', '!', '?', ';', '\n'])
         .map(str::trim)
         .filter(ustala)
@@ -213,7 +214,8 @@ fn o_tym(tekst: &str, szkic: &Swiezy) -> bool {
 /// kosztowały sekundę na turę i dokładały niezwiązane szkice.
 pub fn pasujace(sk: &Skarbiec, marka: &str, pytanie: &str, poprzednie: &[String]) -> Vec<Swiezy> {
     let mut szkice = czekajace(sk, marka);
-    szkice.retain(|s| o_tym(tresc_wlasciciela(pytanie), s) || poprzednie.iter().any(|p| o_tym(p, s)));
+    let moje = tresc_wlasciciela(pytanie);
+    szkice.retain(|s| o_tym(&moje, s) || poprzednie.iter().any(|p| o_tym(p, s)));
     szkice.truncate(MAX_POKAZANYCH);
     szkice
 }

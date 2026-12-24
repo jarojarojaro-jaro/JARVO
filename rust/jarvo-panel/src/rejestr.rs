@@ -624,12 +624,6 @@ impl BladRejestru {
 }
 
 #[derive(Debug, Clone)]
-enum Pending {
-    Nieznane,
-    Znane(Value),
-}
-
-#[derive(Debug, Clone)]
 struct StopProby {
     n: i64,
     od: f64,
@@ -693,7 +687,6 @@ struct Dziennik {
     koniec_at: Option<f64>,
     zaplanowana: bool,
     delta_gen: u64,
-    dopisane: HashMap<String, String>,
     ciecia: Vec<Value>,
     granice: Vec<(i64, f64)>,
     granica_od: i64,
@@ -733,7 +726,6 @@ impl Dziennik {
             koniec_at: None,
             zaplanowana: false,
             delta_gen: 0,
-            dopisane: HashMap::new(),
             ciecia: Vec::new(),
             granice: Vec::new(),
             granica_od: 0,
@@ -2816,7 +2808,6 @@ impl Rejestr {
         p: Option<&Map<String, Value>>,
         stan: &str,
         blad: Option<Value>,
-        pending: Pending,
         uzycie: Option<Value>,
     ) -> Option<Map<String, Value>> {
         let p = p?;
@@ -2897,7 +2888,7 @@ impl Rejestr {
         st.dopisany_widziane.remove(&pid);
         st.omp_stop_at.remove(&pid);
         st.omp_wyslane.remove(&pid);
-        self.dopisane_po_wew(st, &p2, stan, pending);
+        self.dopisane_po_wew(st, &p2);
         let dz_tekst = if dz_bylo {
             st.dzienniki.get(&pid).map(|d| d.tekst.clone())
         } else {
@@ -2929,11 +2920,10 @@ impl Rejestr {
         p: Option<&Map<String, Value>>,
         stan: &str,
         blad: Option<Value>,
-        pending: Pending,
         uzycie: Option<Value>,
     ) -> Option<Map<String, Value>> {
         let mut st = self.stan_lock();
-        self.koniec_wew(&mut st, p, stan, blad, pending, uzycie)
+        self.koniec_wew(&mut st, p, stan, blad, uzycie)
     }
 
     fn koniec_ze_statusu_wew(
@@ -3153,16 +3143,9 @@ Settings › Model."
             nowe.insert("wykonawca".to_owned(), wykonawca);
             uzycie = Some(Value::Object(nowe));
         }
-        let pending = Pending::Znane(
-            status_map
-                .get("pending_steer")
-                .cloned()
-                .filter(prawdziwa)
-                .unwrap_or_else(|| Value::String(String::new())),
-        );
         let wykonane = st.dzienniki.get(&pid).map_or(0, |d| d.liczba_krokow);
         let za_s = blad.as_mut().and_then(|b| self.pierwsza_sama(&p, wykonane, b));
-        let p2 = self.koniec_wew(st, Some(&p), stan, blad.clone(), pending, uzycie);
+        let p2 = self.koniec_wew(st, Some(&p), stan, blad.clone(), uzycie);
         let p2 = p2?;
         if let Some(za_s) = za_s
             && jako_tekst(p2.get("stan")) == "blad"
@@ -3251,7 +3234,7 @@ Settings › Model."
         let dostawca = self.dostawca_przebiegu(p);
         let (model, adres) = self.lokalny_kontekst(p);
         let blad = blad_modelu("Connection error.", "", &dostawca, &model, &adres);
-        self.koniec_wew(st, Some(p), "blad", blad, Pending::Nieznane, None);
+        self.koniec_wew(st, Some(p), "blad", blad, None);
         let run_id = jako_tekst(p.get("run_id"));
         if !run_id.is_empty() {
             let rej = self.clone();
@@ -3435,10 +3418,6 @@ fn bez_kontekstu_tury(tekst: &str) -> &str {
         .unwrap_or(tekst)
 }
 
-fn hq_rdzen_strip(s: &str) -> &str {
-    jarvo_fundament::system::py_strip(s)
-}
-
 impl Rejestr {
     fn state_db_path(&self, agent: &str) -> Option<PathBuf> {
         if !hq_agenci::profil_pasuje(agent) {
@@ -3548,7 +3527,13 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             let rola = row.get_ref(0).map(sql_tekst).unwrap_or_default();
             let display_kind = row.get_ref(3).map(sql_tekst).unwrap_or_default();
             if rola == "user" {
-                if display_kind != "steer" {
+                let nasz = || {
+                    row.get_ref(1)
+                        .map(sql_tekst)
+                        .unwrap_or_default()
+                        .contains(jarvo_logika_panelu::hq_scalanie::ZNAK_DOPISKU)
+                };
+                if display_kind != "steer" && !nasz() {
                     break;
                 }
                 continue;
@@ -3587,56 +3572,22 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
         crate::czytnik::stan_sesji(&conn, sesje).unwrap_or((0, 0))
     }
 
-    fn steery_po(&self, agent: &str, sesje: &[String], od_ts: f64) -> Vec<String> {
+    /// Czy wiersz z numerem dopisku stoi w zapisie rozmowy, obojętnie jako steer w turze czy jako następna tura.
+    fn dopisek_w_sesji(&self, q: &Map<String, Value>) -> bool {
+        let sesje = self.rodowod(q);
         if sesje.is_empty() {
-            return Vec::new();
+            return false;
         }
-        let Some(conn) = self.otworz_state(agent) else {
-            return Vec::new();
+        let Some(conn) = self.otworz_state(&self.profil_bramy(q)) else {
+            return false;
         };
         let miejsca = vec!["?"; sesje.len()].join(", ");
         let sql = format!(
-            "SELECT content, display_kind FROM messages WHERE session_id IN ({miejsca}) \
-AND role = 'user' AND timestamp >= ? ORDER BY id"
+            "SELECT 1 FROM messages WHERE session_id IN ({miejsca}) AND role = 'user' AND instr(content, ?) > 0 LIMIT 1"
         );
-        let mut args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
-        args.push(SqlValue::Real(od_ts));
-        let Ok(mut stmt) = conn.prepare(&sql) else {
-            return Vec::new();
-        };
-        let Ok(mut rows) = stmt.query(params_from_iter(args)) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        while let Ok(Some(row)) = rows.next() {
-            let raw = row.get_ref(0).map(sql_tekst).unwrap_or_default();
-            let tekst = bez_kontekstu_tury(&tresc_wiersza(&raw)).to_owned();
-            let rodzaj = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-            if rodzaj == "steer" || tekst.trim().starts_with("[OUT-OF-BAND USER MESSAGE") {
-                out.push(tekst);
-            }
-        }
-        out
-    }
-
-    /// Czy w `state.db` celu jest już wiersz `steer` z treścią dopisku (steer wysłany przez trasę albo wcześniej).
-    fn steer_juz_w_state(&self, q: &Map<String, Value>, cel: &Map<String, Value>) -> bool {
-        let tekst = payload_get(q, "prosba")
-            .filter(|v| prawdziwa(v))
-            .or_else(|| payload_get(q, "tekst").filter(|v| prawdziwa(v)))
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
-        if tekst.trim().is_empty() {
-            return false;
-        }
-        let profil = self.profil_bramy(cel);
-        let rodowod = self.rodowod(cel);
-        if rodowod.is_empty() {
-            return false;
-        }
-        let od_ts = jako_f64(q.get("utworzony_at")).unwrap_or(0.0) - OKNO_SHA;
-        let steery = self.steery_po(&profil, &rodowod, od_ts);
-        steery.iter().any(|t| crate::czytnik::dopisek_w_steerze(t, &tekst))
+        let znak = crate::czytnik::znak_dopisku(&jako_tekst(q.get("id")));
+        let args = sesje.into_iter().chain([znak]).map(SqlValue::Text);
+        conn.query_row(&sql, params_from_iter(args), |_| Ok(())).is_ok()
     }
 
     /// Dopisek z `zapisy.rs` (wiadomość z kluczem wpisu, bez `klucz_dopisz` trasy `/przebiegi/.../dopisz`):
@@ -3874,7 +3825,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             ("kod", Value::String("wewnetrzny".to_owned())),
             ("komunikat", Value::String("Wewnętrzny błąd aplikacji.".to_owned())),
         ]));
-        let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
+        let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
     }
 
     async fn wyslij(&self, pid: &str) {
@@ -3912,7 +3863,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                             Value::String("Obraz z tej wiadomości zniknął z dysku.".to_owned()),
                         ),
                     ]));
-                    let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
+                    let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
                 } else {
                     self.wyjatek_wysylki(pid, &e.to_string());
                 }
@@ -3930,7 +3881,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             st.stop_ponowiony.contains(pid)
         };
         if jako_prawda(p.get("stop_lokalny")) && !p.get("wyslany_at").is_some_and(prawdziwa) && !stop_ponowiony {
-            let _ = self.koniec(Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "zatrzymane", None, None);
             return;
         }
         let payload = payload_map(&p);
@@ -3959,7 +3910,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                     Value::String("Wewnętrzny błąd aplikacji przy ponownym wysłaniu.".to_owned()),
                 ),
             ]));
-            let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), Pending::Nieznane, None);
+            let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
             return;
         }
         let p_ok = if !p.get("cialo_sha").is_some_and(prawdziwa)
@@ -4030,7 +3981,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                 let mut st = self.stan_lock();
                 st.stop_ponowiony.remove(pid);
             }
-            let _ = self.koniec(Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "zatrzymane", None, None);
             return;
         }
         if e.kod == "limit" {
@@ -4052,7 +4003,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                         Value::String("Jarvo ma teraz za dużo pracy naraz, spróbuj za chwilę.".to_owned()),
                     ),
                 ]));
-                let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+                let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             } else {
                 let pola = mapa_z_pol(vec![("nastepna_proba_at", liczba(nastepna))]);
                 let _ = self.przejdz(&p, "kolejka", Some("limit"), false, pola);
@@ -4078,7 +4029,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                         Value::String("Jarvo nie odpowiada, sprawdź stan.".to_owned()),
                     ),
                 ]));
-                let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+                let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             } else {
                 let proby = jako_i64(p.get("proby"));
                 let idx = (proby - 1).clamp(0, ODSTEPY_BRAMY.len() as i64 - 1) as usize;
@@ -4096,7 +4047,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
                     Value::String("Brakuje klucza profilu tego agenta albo jest zły.".to_owned()),
                 ),
             ]));
-            let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             return;
         }
         if e.kod == "konflikt" && e.typ.as_deref() == Some("idempotency_key_conflict") {
@@ -4111,7 +4062,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
         let dostawca = self.dostawca_przebiegu(&p);
         let (model, adres) = self.lokalny_kontekst(&p);
         if let Some(b) = blad_uwierzytelnienia(&surowy, e.typ.as_deref(), &dostawca, &model, &adres) {
-            let _ = self.koniec(Some(&p), "blad", Some(b), Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "blad", Some(b), None);
             return;
         }
         let zrodlo = if e.komunikat.is_empty() {
@@ -4123,7 +4074,7 @@ AND role = 'user' AND timestamp >= ? ORDER BY id"
             ("kod", Value::String("odrzucone".to_owned())),
             ("komunikat", Value::String(skroc(&crate::utajnij(&zrodlo), 300))),
         ]));
-        let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+        let _ = self.koniec(Some(&p), "blad", Some(blad), None);
     }
 
     async fn przyjety(&self, pid: &str, odp: &Value, agent: Option<&str>) {
@@ -4447,100 +4398,8 @@ fn hq_rozmowy_koncowy(p: &Map<String, Value>) -> bool {
 }
 
 impl Rejestr {
-    fn linie_dopisku(tekst: Option<&Value>) -> Vec<String> {
-        let t = tekst
-            .filter(|v| prawdziwa(v))
-            .map(hq_rozmowy::tekst_z_value)
-            .unwrap_or_default();
-        let t = hq_rdzen_strip(&t);
-        if t.is_empty() {
-            Vec::new()
-        } else {
-            t.split('\n').map(str::to_owned).collect()
-        }
-    }
-
-    fn podzial(linie: &[String], teksty: &[Vec<String>]) -> Option<HashSet<usize>> {
-        let n = linie.len();
-        let k = teksty.len();
-        let mut ile = vec![vec![0u8; k + 1]; n + 1];
-        ile[n].fill(1);
-        for i in (0..n).rev() {
-            for j in (0..k).rev() {
-                let t = &teksty[j];
-                let mut w = ile[i][j + 1] as u16;
-                if !t.is_empty() && i + t.len() <= n && linie[i..i + t.len()] == t[..] {
-                    w += ile[i + t.len()][j + 1] as u16;
-                }
-                ile[i][j] = w.min(2) as u8;
-            }
-        }
-        if ile[0][0] != 1 {
-            return None;
-        }
-        let mut wrocily = HashSet::new();
-        let mut i = 0usize;
-        for (j, t) in teksty.iter().enumerate() {
-            if !t.is_empty() && i + t.len() <= n && linie[i..i + t.len()] == t[..] && ile[i + t.len()][j + 1] == 1 {
-                wrocily.insert(j);
-                i += t.len();
-            }
-        }
-        Some(wrocily)
-    }
-
-    fn rozdziel(
-        &self,
-        kandydaci: &[Map<String, Value>],
-        pending: &Pending,
-        niepewne: bool,
-        sprzed_startu: &HashSet<String>,
-    ) -> HashMap<String, String> {
-        let mut out = HashMap::new();
-        let Pending::Znane(v) = pending else {
-            for q in kandydaci {
-                out.insert(jako_tekst(q.get("id")), "sprawdz".to_owned());
-            }
-            return out;
-        };
-        let tekst = match v {
-            Value::Array(a) => a.iter().map(hq_rozmowy::tekst_z_value).collect::<Vec<_>>().join("\n"),
-            other if prawdziwa(other) => hq_rozmowy::tekst_z_value(other),
-            _ => String::new(),
-        };
-        let tekst = crate::czytnik::bez_przypomnienia(&tekst);
-        let linie: Vec<String> = if tekst.is_empty() {
-            Vec::new()
-        } else {
-            tekst.split('\n').map(str::to_owned).collect()
-        };
-        let teksty: Vec<Vec<String>> = kandydaci
-            .iter()
-            .map(|q| Self::linie_dopisku(payload_get(q, "prosba")))
-            .collect();
-        let wrocily = Self::podzial(&linie, &teksty);
-        let Some(wrocily) = wrocily else {
-            for q in kandydaci {
-                out.insert(jako_tekst(q.get("id")), "sprawdz".to_owned());
-            }
-            return out;
-        };
-        let zostal = if niepewne { "sprawdz" } else { "wlaczony" };
-        for (i, q) in kandydaci.iter().enumerate() {
-            let id = jako_tekst(q.get("id"));
-            let decyzja = if wrocily.contains(&i) {
-                "wrocil"
-            } else if sprzed_startu.contains(&id) {
-                "sprawdz"
-            } else {
-                zostal
-            };
-            out.insert(id, decyzja.to_owned());
-        }
-        out
-    }
-
-    fn dopisane_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, stan: &str, pending: Pending) {
+    /// Koniec tury rozstrzyga jej dopiski: każdy albo wszedł, albo idzie osobno, nigdy oba naraz.
+    fn dopisane_po_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) {
         let pid = jako_tekst(p.get("id"));
         let wid = jako_tekst(p.get("watek_id"));
         {
@@ -4552,105 +4411,113 @@ impl Rejestr {
         let Ok(db) = self.db() else {
             return;
         };
-        let kandydaci: Vec<Map<String, Value>> = db
-            .przebiegi_watku(db.polaczenie(), &wid, true)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|q| jako_tekst(q.get("stan")) == "dopisany" && jako_tekst(q.get("dopisany_do")) == pid)
-            .collect();
-        if kandydaci.is_empty() {
-            return;
-        }
-        let niepewne = matches!(stan, "zatrzymane" | "przerwane");
-        let mut decyzje = self.rozdziel(&kandydaci, &pending, niepewne, &st.sprzed_startu);
-        for q in &kandydaci {
-            let qid = jako_tekst(q.get("id"));
-            if jako_tekst(q.get("zaplecze")) == "omp" {
-                decyzje.insert(qid, "sprawdz".to_owned());
-                continue;
-            }
-            // brama przyjmuje steer także w ostatnich chwilach tury, gdy model już skończył: włączony jest dopiero ten,
-            // którego wiersz stoi w `state.db`, a reszta idzie jako następna tura
-            let przyjety = st.steer_wyslany.contains(&qid) && decyzje.get(&qid).map(String::as_str) == Some("wlaczony");
-            if !st.w_locie.contains(&qid)
-                && !st.sprzed_startu.contains(&qid)
-                && (przyjety || !st.steer_wyslany.contains(&qid))
-            {
-                if self.steer_juz_w_state(q, p) {
-                    st.steer_wyslany.insert(qid);
-                    if let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
-                        && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
-                    {
-                        self.zaznacz_ciecie_wew(st, &pid, &wpis);
-                    }
-                } else {
-                    decyzje.insert(qid, "wrocil".to_owned());
-                }
-            }
-        }
-        if let Some(dz) = st.dzienniki.get_mut(&pid) {
-            dz.dopisane = decyzje;
-        }
-        for q in &kandydaci {
-            st.sprzed_startu.remove(&jako_tekst(q.get("id")));
-        }
-        for q in &kandydaci {
-            let qid = jako_tekst(q.get("id"));
-            if !st.w_locie.contains(&qid) {
-                let _ = self.dopisany_po_koncu_wew(st, q, Some(p));
+        let aktywne = db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap_or_default();
+        for q in aktywne {
+            if jako_tekst(q.get("stan")) == "dopisany" && jako_tekst(q.get("dopisany_do")) == pid {
+                let _ = self.dopisany_po_koncu_wew(st, &q, Some(p));
             }
         }
     }
 
+    /// Dopisek, którego tura już się skończyła. Rozstrzyga zapis rozmowy; gdy numeru w nim nie ma, rozstrzyga brama
+    /// (`odbierz_dopisek`), bo tylko ona wie, czy dopisek czeka jeszcze w buforze i wykona go przy następnej turze.
     fn dopisany_po_koncu_wew(
         &self,
         st: &mut StanWewnetrzny,
         q: &Map<String, Value>,
         cel: Option<&Map<String, Value>>,
     ) -> Map<String, Value> {
-        let decyzja = cel
-            .and_then(|c| st.dzienniki.get(&jako_tekst(c.get("id"))))
-            .and_then(|d| d.dopisane.get(&jako_tekst(q.get("id"))))
-            .cloned();
-        match decyzja.as_deref() {
-            Some("wrocil") => {
-                st.steer_wyslany.remove(&jako_tekst(q.get("id")));
-                let powod = if cel.is_some_and(|c| jako_prawda(c.get("stop_lokalny"))) {
-                    "wstrzymane"
-                } else {
-                    "zajety_agent"
-                };
-                self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new())
-            }
-            Some("wlaczony") => {
-                st.steer_wyslany.remove(&jako_tekst(q.get("id")));
-                self.koniec_wew(st, Some(q), "wlaczony", None, Pending::Nieznane, None)
-                    .unwrap_or_else(|| q.clone())
-            }
-            _ => q.clone(),
+        let pid = jako_tekst(q.get("id"));
+        if st.w_locie.contains(&pid) || jako_tekst(q.get("zaplecze")) == "omp" {
+            return q.clone();
         }
+        if self.dopisek_w_sesji(q) {
+            return self.dopisek_wszedl_wew(st, q, cel);
+        }
+        if !st.steer_wyslany.contains(&pid) && !st.sprzed_startu.contains(&pid) {
+            return self.dopisek_wrocil_wew(st, q, cel, false);
+        }
+        st.w_locie.insert(pid.clone());
+        let rej = self.clone();
+        self.spawn(async move { rej.odbierz_dopisek(&pid).await });
+        q.clone()
     }
 
-    fn dopisany_z_osi_wew(&self, st: &mut StanWewnetrzny, q: &Map<String, Value>) {
-        let tekst = jako_tekst(payload_get(q, "prosba"));
-        let profil = self.profil_bramy(q);
-        let rodowod = self.rodowod(q);
-        let od_ts = jako_f64(q.get("utworzony_at")).unwrap_or(0.0) - OKNO_SHA;
-        let steery = self.steery_po(&profil, &rodowod, od_ts);
-        let pid = jako_tekst(q.get("id"));
-        let Some(q) = self.przebieg(&pid) else {
+    async fn odbierz_dopisek(&self, pid: &str) {
+        let los = self
+            .wewn
+            .brama
+            .odbierz_dopisek(&crate::czytnik::znak_dopisku(pid))
+            .await;
+        let mut st = self.stan_lock();
+        st.w_locie.remove(pid);
+        let Some(q) = self.przebieg(pid).filter(|q| jako_tekst(q.get("stan")) == "dopisany") else {
             return;
         };
-        if jako_tekst(q.get("stan")) != "dopisany" {
-            return;
+        let cel = self.przebieg(&jako_tekst(q.get("dopisany_do")));
+        // zapis czytany po odpowiedzi bramy: od tej chwili dopisek nie może już wejść
+        let wszedl = los.as_ref().is_ok_and(|l| l == "weszla") || self.dopisek_w_sesji(&q);
+        match los {
+            _ if wszedl => {
+                self.dopisek_wszedl_wew(&mut st, &q, cel.as_ref());
+            }
+            Ok(los) => {
+                self.dopisek_wrocil_wew(&mut st, &q, cel.as_ref(), los != "wycofany");
+            }
+            // brama sprzed tej wtyczki nie odpowie: nic nie ginie i nic nie idzie drugi raz, decyduje właściciel
+            Err(e) if matches!(e.status, Some(404 | 405)) => {
+                self.przejdz_wew(&mut st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
+            }
+            // brama nie odpowiada: kontrola zapyta znowu za sekundę
+            Err(_) => return,
         }
+        drop(st);
+        self.obudz();
+    }
+
+    fn dopisek_wszedl_wew(
+        &self,
+        st: &mut StanWewnetrzny,
+        q: &Map<String, Value>,
+        cel: Option<&Map<String, Value>>,
+    ) -> Map<String, Value> {
+        let pid = jako_tekst(q.get("id"));
         st.sprzed_startu.remove(&pid);
         st.steer_wyslany.remove(&pid);
-        if !tekst.trim().is_empty() && steery.iter().any(|t| crate::czytnik::dopisek_w_steerze(t, &tekst)) {
-            let _ = self.koniec_wew(st, Some(&q), "wlaczony", None, Pending::Nieznane, None);
-        } else {
-            let _ = self.przejdz_wew(st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
+        if let Some(cel) = cel
+            && let Some(wpis_id) = q.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str)
+            && let Ok(db) = self.db()
+            && let Ok(Some(wpis)) = db.wpis(db.polaczenie(), wpis_id)
+        {
+            self.zaznacz_ciecie_wew(st, &jako_tekst(cel.get("id")), &wpis);
         }
+        self.koniec_wew(st, Some(q), "wlaczony", None, None)
+            .unwrap_or_else(|| q.clone())
+    }
+
+    /// `przepadl`: brama go nie ma i nie oddała. Po Stop i po turze urwanej twardo o wysłaniu decyduje właściciel.
+    fn dopisek_wrocil_wew(
+        &self,
+        st: &mut StanWewnetrzny,
+        q: &Map<String, Value>,
+        cel: Option<&Map<String, Value>>,
+        przepadl: bool,
+    ) -> Map<String, Value> {
+        let pid = jako_tekst(q.get("id"));
+        st.sprzed_startu.remove(&pid);
+        st.steer_wyslany.remove(&pid);
+        let urwana = cel.is_none_or(|c| {
+            matches!(
+                jako_tekst(c.get("stan")).as_str(),
+                "zatrzymane" | "przerwane" | "zgubione" | "anulowane"
+            )
+        });
+        let powod = if cel.is_some_and(|c| jako_prawda(c.get("stop_lokalny"))) || (przepadl && urwana) {
+            "wstrzymane"
+        } else {
+            "zajety_agent"
+        };
+        self.przejdz_wew(st, q, "kolejka", Some(powod), false, Map::new())
     }
 
     fn po_steerze_wew(&self, st: &mut StanWewnetrzny, q: &Map<String, Value>) -> Map<String, Value> {
@@ -4857,7 +4724,7 @@ impl Rejestr {
             Err(self.blad_bramy_wewnetrzny("rozmówca niedostępny"))
         } else {
             let cel = cel.as_ref().unwrap();
-            let tekst = crate::czytnik::z_przypomnieniem(&tekst, &jako_tekst(payload_get(cel, "prosba")));
+            let tekst = crate::czytnik::z_przypomnieniem(pid, &tekst, &jako_tekst(payload_get(cel, "prosba")));
             let run_id = jako_tekst(cel.get("run_id"));
             let profil = self.profil_bramy(cel);
             self.wewn.brama.dopisz(&profil, &run_id, &tekst).await
@@ -4879,11 +4746,6 @@ impl Rejestr {
                     e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
-                    if let Some(dz) = st.dzienniki.get_mut(cel_id)
-                        && dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony")
-                    {
-                        dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
-                    }
                     let q_akt = self.przebieg(pid).unwrap_or(q);
                     return Ok(self.po_steerze_wew(&mut st, &q_akt));
                 }
@@ -4931,6 +4793,14 @@ impl Rejestr {
         }
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));
+        // meldunek programu czeka na koniec pracy agenta, tak samo jak przy wysyłce (`zapisy.rs`)
+        let prosba = payload_map(p)
+            .get("prosba")
+            .map(hq_rozmowy::tekst_z_value)
+            .unwrap_or_default();
+        if !agent.starts_with("s:") && crate::os_floty::automat(&prosba).is_some() {
+            return false;
+        }
         let (cel, _powod) = self.do_dopisania(&wid, &agent, true);
         let Some(cel) = cel else {
             return false;
@@ -4964,9 +4834,7 @@ impl Rejestr {
                 "Only a queued message can be cancelled.",
             ));
         }
-        Ok(self
-            .koniec_wew(&mut st, Some(&p), "anulowane", None, Pending::Nieznane, None)
-            .unwrap_or(p))
+        Ok(self.koniec_wew(&mut st, Some(&p), "anulowane", None, None).unwrap_or(p))
     }
 
     pub(crate) async fn anuluj_dopisany(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
@@ -4979,9 +4847,7 @@ impl Rejestr {
             if st.w_locie.contains(pid) {
                 return Ok(p);
             }
-            return Ok(self
-                .koniec_wew(&mut st, Some(&p), "anulowane", None, Pending::Nieznane, None)
-                .unwrap_or(p));
+            return Ok(self.koniec_wew(&mut st, Some(&p), "anulowane", None, None).unwrap_or(p));
         }
         if stan != "kolejka" {
             return Err(BladRejestru::nowy(
@@ -4991,9 +4857,7 @@ impl Rejestr {
                 "Only a queued message can be cancelled.",
             ));
         }
-        Ok(self
-            .koniec_wew(&mut st, Some(&p), "anulowane", None, Pending::Nieznane, None)
-            .unwrap_or(p))
+        Ok(self.koniec_wew(&mut st, Some(&p), "anulowane", None, None).unwrap_or(p))
     }
 
     pub(crate) async fn wyslij_teraz(&self, pid: &str) -> Result<Map<String, Value>, BladRejestru> {
@@ -5316,7 +5180,7 @@ impl Rejestr {
         let wynik = if run_id.is_empty() || jako_tekst(cel.get("zaplecze")) == "omp" {
             Err(self.blad_bramy_wewnetrzny("brak przebiegu"))
         } else {
-            let tekst = crate::czytnik::z_przypomnieniem(&tekst, &jako_tekst(payload_get(&cel, "prosba")));
+            let tekst = crate::czytnik::z_przypomnieniem(pid, &tekst, &jako_tekst(payload_get(&cel, "prosba")));
             self.wewn.brama.dopisz(&profil, &run_id, &tekst).await
         };
         let mut st = self.stan_lock();
@@ -5332,11 +5196,6 @@ impl Rejestr {
                     e.dotarlo || matches!(e.status, Some(200 | 201 | 202 | 408)) || e.status.unwrap_or(0) >= 500;
                 if niepewne {
                     st.sprzed_startu.insert(pid.to_owned());
-                    if let Some(dz) = st.dzienniki.get_mut(cel_id)
-                        && dz.dopisane.get(pid).map(String::as_str) == Some("wlaczony")
-                    {
-                        dz.dopisane.insert(pid.to_owned(), "sprawdz".to_owned());
-                    }
                     let q_akt = self.przebieg(pid).unwrap_or(q);
                     let _ = self.po_steerze_wew(&mut st, &q_akt);
                     return;
@@ -5970,6 +5829,18 @@ impl Rejestr {
         let mut zajete: HashSet<(String, String, String)> = HashSet::new();
         for p in &aktywne {
             let stan = jako_tekst(p.get("stan"));
+            // nierozstrzygnięty dopisek skończonej tury jest przed wiadomościami napisanymi po nim
+            if stan == "dopisany"
+                && jako_tekst(p.get("zaplecze")) != "omp"
+                && self
+                    .przebieg(&jako_tekst(p.get("dopisany_do")))
+                    .as_ref()
+                    .is_none_or(hq_rozmowy_koncowy)
+            {
+                let rola = Some(jako_tekst(p.get("rola"))).filter(|r| !r.is_empty());
+                let rola = rola.unwrap_or_else(|| "rozmowa".to_owned());
+                zajete.insert((jako_tekst(p.get("watek_id")), jako_tekst(p.get("agent")), rola));
+            }
             if hq_rozmowy::STANY_W_LIMICIE.contains(&stan.as_str()) {
                 if jako_tekst(p.get("zaplecze")) != "omp" {
                     w_limicie += 1;
@@ -6014,7 +5885,7 @@ impl Rejestr {
                 w_koszu.insert(wid.clone(), usuniety);
             }
             if w_koszu.get(&wid).copied().unwrap_or(false) {
-                let _ = self.koniec_wew(st, Some(&p), "anulowane", None, Pending::Nieznane, None);
+                let _ = self.koniec_wew(st, Some(&p), "anulowane", None, None);
                 continue;
             }
             if TRZYMANE.contains(&jako_tekst(p.get("powod")).as_str()) {
@@ -6290,10 +6161,7 @@ impl Rejestr {
                     self.zaznacz_ciecie_wew(st, &cel_id, &wpis);
                 }
                 if cel.as_ref().is_none_or(hq_rozmowy_koncowy) {
-                    let p2 = self.dopisany_po_koncu_wew(st, &p, cel.as_ref());
-                    if jako_tekst(p2.get("stan")) == "dopisany" && !st.w_locie.contains(&pid) {
-                        self.dopisany_z_osi_wew(st, &p2);
-                    }
+                    let _ = self.dopisany_po_koncu_wew(st, &p, cel.as_ref());
                     continue;
                 }
                 if st.sprzed_startu.contains(&pid) || st.steer_wyslany.contains(&pid) {
@@ -6307,8 +6175,7 @@ impl Rejestr {
                         && jako_tekst(c.get("zaplecze")) != "omp"
                 });
                 if cel_aktywny {
-                    let cel_ref = cel.as_ref().unwrap();
-                    if self.steer_juz_w_state(&p, cel_ref) {
+                    if self.dopisek_w_sesji(&p) {
                         st.steer_wyslany.insert(pid.clone());
                         st.dopisany_widziane.remove(&pid);
                         continue;
@@ -6395,7 +6262,7 @@ impl Rejestr {
                             Value::String("Wewnętrzny błąd aplikacji przy wysyłce.".to_owned()),
                         ),
                     ]));
-                    let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), Pending::Nieznane, None);
+                    let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), None);
                     continue;
                 }
             } else if matches!(stan.as_str(), "pracuje" | "zatrzymywanie")
@@ -6407,7 +6274,7 @@ impl Rejestr {
                 let d = self.dzierzawa(&profil, &rodowod, teraz);
                 let mid = p.get("user_msg_id").and_then(Value::as_i64).unwrap_or(0);
                 if !d && mid > 0 && self.odpowiedz_po(&profil, &rodowod, mid) {
-                    let _ = self.koniec_wew(st, Some(&p), "gotowe", None, Pending::Nieznane, None);
+                    let _ = self.koniec_wew(st, Some(&p), "gotowe", None, None);
                 }
             }
             self.zapisz_goraca_wew(st, &pid);
@@ -6628,7 +6495,7 @@ impl Rejestr {
                     }
                 ));
                 let p_akt = self.przebieg(&pid);
-                let _ = self.koniec(p_akt.as_ref(), "zgubione", None, Pending::Nieznane, None);
+                let _ = self.koniec(p_akt.as_ref(), "zgubione", None, None);
             }
         }
         let pids: Vec<String> = {

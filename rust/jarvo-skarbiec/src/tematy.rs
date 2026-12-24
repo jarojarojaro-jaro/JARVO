@@ -98,6 +98,18 @@ pub fn sekcja_naglowka(naglowek: &str) -> Option<usize> {
         .position(|s| s.tytul == naglowek || s.tytul_en == naglowek)
 }
 
+/// Sekcja nazwana przez model: klucz albo nagłówek w jednym z języków („decision”, „Decisions”, „log”). Pusto: nieznana.
+pub fn sekcja_modelu(nazwa: &str) -> &'static str {
+    let n = nazwa.trim().to_lowercase();
+    if n.is_empty() {
+        return "";
+    }
+    SEKCJE
+        .iter()
+        .find(|s| s.klucz == n || [s.tytul, s.tytul_en].iter().any(|t| t.to_lowercase().starts_with(&n)))
+        .map_or("", |s| s.klucz)
+}
+
 /// Zdania, które kod dopisuje do linii tematu, w języku właściciela.
 pub mod napisy {
     pub const ZASTEPUJE: [&str; 2] = [" (zastępuje wpis z ", " (replaces the entry from "];

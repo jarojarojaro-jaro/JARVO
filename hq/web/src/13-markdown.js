@@ -495,7 +495,7 @@ function renderujBloki(bloki, opcje = {}, k = "b") {
       </table></div>`;
       case "pliki": {
         const sciezki = b.sciezki.filter((s) => !(opcje.pomin && opcje.pomin.has(s)));
-        return sciezki.length ? html`<div key=${key} class="j-pliki">${sciezki.map((s) => html`<${KartaPliku} key=${s} plik=${fileFromPath(s)}/>`)}</div>` : null;
+        return sciezki.length ? html`<${PlikiAgenta} key=${key} pliki=${sciezki.map(fileFromPath)}/>` : null;
       }
       case "surowy": return html`<${DlugiTekst} key=${key} tekst=${b.v}/>`;
       default: return null;

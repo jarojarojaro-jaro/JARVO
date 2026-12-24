@@ -33,6 +33,7 @@ use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
 use jarvo_fundament::tekst::linie;
+use jarvo_fundament::wklejka;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyk;
@@ -1243,81 +1244,26 @@ impl Profil {
             czesci.push("## Orzeczenia (wiążące)".to_owned());
             czesci.extend(orzeczenia.iter().cloned());
         }
-        let dzis = dzis();
         let mut slowa_pytania = szukanie::rdzenie(query);
         for p in poprzednie {
             slowa_pytania.extend(szukanie::rdzenie(p));
         }
         let angielski = jezyk::angielski(sk);
-        let naglowek = if angielski {
-            NAGLOWEK_NOTATEK_EN
-        } else {
-            NAGLOWEK_NOTATEK
-        };
-        let mut notatki_linie: Vec<String> = vec![naglowek.to_owned()];
-        let mut zajete = naglowek.chars().count();
-        for (i, t) in notatki.iter().enumerate() {
-            let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
-            if sciezka == "fleet/arsenal" {
-                continue;
-            }
-            let tytul = str_or_empty(t.get("tytul"));
-            let s = str_or_empty(t.get("streszczenie"));
-            let ostatni = sciezka.rsplit('/').next().unwrap_or(sciezka);
-            let mut linia = format!("- `{sciezka}`");
-            let notatka = sk.wczytaj(sciezka).ok();
-            if let Some(data) = notatka.as_ref().and_then(|n| data_zrodla(&n.fm, &dzis)) {
-                linia.push_str(&format!(" ({data})"));
-            }
-            let mut zdania = String::new();
-            if let Some((znakow, ile)) = NA_NOTATKE.get(i) {
-                if rdzen(&tytul) != rdzen(ostatni) {
-                    linia.push_str(&format!(" · {tytul}"));
-                }
-                let streszczenie = przytnij(&s, *znakow);
-                if !streszczenie.is_empty() {
-                    linia.push_str(&format!(": {streszczenie}"));
-                }
-                if let Some(n) = &notatka {
-                    for (sekcja, z) in zdanie::pasujace(&slowa_pytania, &n.tresc, &streszczenie, *ile, i == 0) {
-                        zdania.push_str("\n  - ");
-                        if !sekcja.is_empty() {
-                            zdania.push_str(&format!("{}: ", przytnij(&sekcja, ZNAKOW_SEKCJI)));
-                        }
-                        zdania.push_str(&przytnij(&z, ZNAKOW_ZDANIA));
-                    }
-                }
-            }
-            if let Some(v) = terminy.get(sciezka)
-                && let Some(termin) = v.as_str()
-                && !termin.is_empty()
-                && termin < dzis.as_str()
-            {
-                linia.push_str(&if angielski {
-                    format!(" (expired {termin}: check before using)")
-                } else {
-                    format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)")
-                });
-            }
-            zajete += 1 + linia.chars().count();
-            if zajete > MAX_PRZYPOMNIENIA {
-                break;
-            }
-            let ze_zdaniami = zajete + zdania.chars().count();
-            if ze_zdaniami <= MAX_PRZYPOMNIENIA {
-                linia.push_str(&zdania);
-                zajete = ze_zdaniami;
-            }
-            notatki_linie.push(linia);
-        }
+        let notatki_linie = linie_notatek(
+            sk,
+            &notatki,
+            &terminy,
+            &slowa_pytania,
+            LIMIT_NOTATEK,
+            MAX_PRZYPOMNIENIA,
+            angielski,
+        );
         let mut wynik_czesci = czesci;
         wynik_czesci.extend(swieze::blok(&swieze, angielski));
         if let Some(t) = temat {
             wynik_czesci.push(crate::tematy::blok_przypomnienia(&t, query));
         }
-        if notatki_linie.len() > 1 {
-            wynik_czesci.extend(notatki_linie);
-        }
+        wynik_czesci.extend(notatki_linie);
         Ok((wynik_czesci.join("\n"), silnik))
     }
 
@@ -1349,13 +1295,22 @@ impl Profil {
                 tekst = t;
                 zrodlo = z;
                 if zrodlo == "wiadomosc" {
-                    gotowe = szkic::wez(&tekst);
+                    // wklejona wiadomość agenta mówi, o czym mowa, ale szukają słowa właściciela; cytat bez dopisku szuka sam
+                    let cytat = wklejka::tresc_cytatow(&tekst);
+                    if !cytat.is_empty() {
+                        let moje = szkic::tresc_wlasciciela(&tekst).into_owned();
+                        tekst = if moje.is_empty() { cytat.clone() } else { moje };
+                    }
+                    gotowe = szkic::wez(&self.agent, &tekst);
                     if dopytanie::dopytanie(&tekst) {
                         let p = hermes(
                             "poprzednie_wiadomosci",
                             json!([sid_do, tekst_sciezki(&self.sk.stan), tekst]),
                         );
                         poprzednie = szkic::teksty(p.ok().as_ref());
+                        if !cytat.is_empty() {
+                            poprzednie.push(cytat);
+                        }
                     }
                 }
                 match self.przypomnienie(&self.sk, &tekst, &sid_do, &gotowe, &poprzednie) {
@@ -1388,6 +1343,86 @@ impl Profil {
         }
         Ok(wynik)
     }
+}
+
+/// Notatki przypomnienia, wspólne dla Jarva i sesji omp: ścieżka, data, streszczenie i zdania pasujące do pytania.
+/// Pierwsze `dokladnych` z opisem, dalsze samą ścieżką, całość z nagłówkiem do `znakow`; bez notatek pusto.
+pub fn linie_notatek(
+    sk: &Skarbiec,
+    notatki: &[Value],
+    terminy: &Map<String, Value>,
+    slowa_pytania: &HashSet<String>,
+    dokladnych: usize,
+    znakow: usize,
+    angielski: bool,
+) -> Vec<String> {
+    let na_notatke = |i: usize| (i < dokladnych).then(|| NA_NOTATKE[i.min(NA_NOTATKE.len() - 1)]);
+    let dzis = dzis();
+    let naglowek = if angielski {
+        NAGLOWEK_NOTATEK_EN
+    } else {
+        NAGLOWEK_NOTATEK
+    };
+    let mut notatki_linie: Vec<String> = vec![naglowek.to_owned()];
+    let mut zajete = naglowek.chars().count();
+    for (i, t) in notatki.iter().enumerate() {
+        let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
+        if sciezka == "fleet/arsenal" {
+            continue;
+        }
+        let tytul = str_or_empty(t.get("tytul"));
+        let s = str_or_empty(t.get("streszczenie"));
+        let ostatni = sciezka.rsplit('/').next().unwrap_or(sciezka);
+        let mut linia = format!("- `{sciezka}`");
+        let notatka = sk.wczytaj(sciezka).ok();
+        if let Some(data) = notatka.as_ref().and_then(|n| data_zrodla(&n.fm, &dzis)) {
+            linia.push_str(&format!(" ({data})"));
+        }
+        let mut zdania = String::new();
+        if let Some((opis, ile)) = na_notatke(i) {
+            if rdzen(&tytul) != rdzen(ostatni) {
+                linia.push_str(&format!(" · {tytul}"));
+            }
+            let streszczenie = przytnij(&s, opis);
+            if !streszczenie.is_empty() {
+                linia.push_str(&format!(": {streszczenie}"));
+            }
+            if let Some(n) = &notatka {
+                for (sekcja, z) in zdanie::pasujace(slowa_pytania, &n.tresc, &streszczenie, ile, i == 0) {
+                    zdania.push_str("\n  - ");
+                    if !sekcja.is_empty() {
+                        zdania.push_str(&format!("{}: ", przytnij(&sekcja, ZNAKOW_SEKCJI)));
+                    }
+                    zdania.push_str(&przytnij(&z, ZNAKOW_ZDANIA));
+                }
+            }
+        }
+        if let Some(v) = terminy.get(sciezka)
+            && let Some(termin) = v.as_str()
+            && !termin.is_empty()
+            && termin < dzis.as_str()
+        {
+            linia.push_str(&if angielski {
+                format!(" (expired {termin}: check before using)")
+            } else {
+                format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)")
+            });
+        }
+        zajete += 1 + linia.chars().count();
+        if zajete > znakow {
+            break;
+        }
+        let ze_zdaniami = zajete + zdania.chars().count();
+        if ze_zdaniami <= znakow {
+            linia.push_str(&zdania);
+            zajete = ze_zdaniami;
+        }
+        notatki_linie.push(linia);
+    }
+    if notatki_linie.len() < 2 {
+        notatki_linie.clear();
+    }
+    notatki_linie
 }
 
 static DZIEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}").expect("wzór daty"));

@@ -31,7 +31,7 @@ use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_pamiec::PamiecBajtow;
-use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersze};
+use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersze, ZNAK_DOPISKU};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
@@ -291,18 +291,23 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     Ok(out)
 }
 
-/// Początek przypomnienia, które panel dokleja do dopisku; po nim wycina je z rozmowy.
-const PRZYPOMNIENIE: &str = "[Panel: dopisek w trakcie pracy.";
+/// Numer przebiegu w treści dopisku. Tylko po nim panel i brama (`sesje/plugin/dopiski.py`) poznają, czy ta wiadomość
+/// weszła do tury: ten sam tekst właściciel może napisać dwa razy, a wiersz dopisku ma w Hermesie różne rodzaje.
+pub(crate) fn znak_dopisku(pid: &str) -> String {
+    format!("{ZNAK_DOPISKU}, nr {pid}.")
+}
 
-/// Dopisek z przypomnieniem o zleceniu w toku: bez niego model odpowiada na dopisek i kończy turę, a zlecenie zostaje.
-pub(crate) fn z_przypomnieniem(tekst: &str, zlecenie: &str) -> String {
+/// Dopisek z numerem i przypomnieniem o zleceniu w toku: bez niego model odpowiada na dopisek i kończy turę, a zlecenie
+/// zostaje. Całą linię panel wycina z rozmowy.
+pub(crate) fn z_przypomnieniem(pid: &str, tekst: &str, zlecenie: &str) -> String {
+    let znak = znak_dopisku(pid);
     let zlecenie = zlecenie.split_whitespace().collect::<Vec<_>>().join(" ");
     if zlecenie.is_empty() {
-        return tekst.to_owned();
+        return format!("{tekst}\n\n{znak}]");
     }
     let krotko: String = zlecenie.chars().take(300).collect();
     format!(
-        "{tekst}\n\n{PRZYPOMNIENIE} Odpowiedz właścicielowi krótko i w tej samej turze pracuj dalej nad wcześniejszym \
+        "{tekst}\n\n{znak} Odpowiedz właścicielowi krótko i w tej samej turze pracuj dalej nad wcześniejszym \
          zleceniem: „{krotko}”. Turę kończysz, gdy jest zrobione albo gdy właściciel je odwołał lub zmienił.]"
     )
 }
@@ -310,7 +315,7 @@ pub(crate) fn z_przypomnieniem(tekst: &str, zlecenie: &str) -> String {
 /// Treść dopisku bez przypomnień panelu.
 pub(crate) fn bez_przypomnienia(tekst: &str) -> String {
     let mut out = tekst.to_owned();
-    while let Some(od) = out.find(PRZYPOMNIENIE) {
+    while let Some(od) = out.find(ZNAK_DOPISKU) {
         let koniec = out[od..].find('\n').map_or(out.len(), |n| od + n);
         let poczatek = out[..od].trim_end_matches('\n').len();
         out.replace_range(poczatek..koniec, "");
@@ -335,6 +340,45 @@ pub(crate) fn dopisek_w_steerze(tresc: &str, tekst: &str) -> bool {
         return false;
     }
     linie.windows(szukane.len()).any(|okno| okno == szukane.as_slice())
+}
+
+/// Najwięcej wierszy przy pierwszym czytaniu tekstów agenta.
+const WIERSZY_TEKSTOW: i64 = 20_000;
+
+/// (ostatni wiersz, [(chwila, tekst)]): co agent napisał we wszystkich swoich sesjach, także w rutynach, od wiersza `po`.
+pub(crate) fn teksty_agenta(
+    home: &Path,
+    agent: &str,
+    po: Option<i64>,
+    od: f64,
+) -> Result<(i64, Vec<(f64, String)>), Blad> {
+    let sciezka = state_db_dla_agenta(home, agent)?;
+    if !sciezka.exists() {
+        return Ok((0, Vec::new()));
+    }
+    teksty_od(&otworz_baze(&sciezka)?, po, od)
+}
+
+fn teksty_od(conn: &Connection, po: Option<i64>, od: f64) -> Result<(i64, Vec<(f64, String)>), Blad> {
+    let ostatni: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM messages", [], |w| w.get(0))?;
+    // numeracja mogła zacząć się od nowa po naprawie bazy
+    let po = po.filter(|p| *p <= ostatni).unwrap_or(ostatni - WIERSZY_TEKSTOW);
+    let mut stmt = conn.prepare(
+        "SELECT timestamp, content FROM messages WHERE id > ? AND id <= ? AND role = 'assistant' AND timestamp >= ?",
+    )?;
+    let wiersze = stmt
+        .query_map(rusqlite::params![po, ostatni, od], |w| {
+            Ok((w.get::<_, f64>(0)?, wartosc_z_ref(w.get_ref(1)?)))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut teksty = Vec::with_capacity(wiersze.len());
+    for (kiedy, tresc) in wiersze {
+        let tekst = tekst_tresci(&dekoduj_tresc(&tresc?));
+        if !tekst.trim().is_empty() {
+            teksty.push((kiedy, tekst));
+        }
+    }
+    Ok((ostatni, teksty))
 }
 
 /// `Czytnik.odpowiedz_tury` dla osi floty: ostatni tekst asystenta w turze zaczętej wierszem `po_id`.
@@ -1150,7 +1194,7 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
         };
         let rola = r.get("role").unwrap_or(&Value::Null);
         if matches!(rola, Value::String(s) if s == "user") {
-            if rodzaj != "steer" {
+            if rodzaj != "steer" && !tresc_wiersza(r.get("content").unwrap_or(&Value::Null)).contains(ZNAK_DOPISKU) {
                 break;
             }
             continue;
@@ -1179,6 +1223,29 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
 #[cfg(test)]
 mod testy_wersji {
     use super::*;
+
+    #[test]
+    fn teksty_agenta_od_ostatniego_wiersza() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages(id INTEGER PRIMARY KEY, role TEXT, content TEXT, timestamp REAL);
+             INSERT INTO messages VALUES (1, 'assistant', 'stare', 5), (2, 'user', 'pytanie', 20), (3, 'assistant', 'nowe', 20),
+                                         (4, 'assistant', '', 21), (5, 'tool', 'wynik', 22), (6, 'assistant', NULL, 23);",
+        )
+        .unwrap();
+        assert_eq!(
+            teksty_od(&conn, None, 10.0).unwrap(),
+            (6, vec![(20.0, "nowe".to_owned())])
+        );
+        conn.execute_batch("INSERT INTO messages VALUES (7, 'assistant', 'kolejne', 30);")
+            .unwrap();
+        assert_eq!(
+            teksty_od(&conn, Some(6), 10.0).unwrap(),
+            (7, vec![(30.0, "kolejne".to_owned())])
+        );
+        // baza po naprawie numeruje od nowa
+        assert_eq!(teksty_od(&conn, Some(90), 10.0).unwrap().1.len(), 2);
+    }
 
     #[test]
     fn wersja_bazy_widzi_zmiane_wiersza_w_miejscu_i_podmiane_pliku() {
@@ -1217,15 +1284,20 @@ mod testy_dopisku {
 
     #[test]
     fn dopisek_niesie_zlecenie_w_toku_a_rozmowa_go_nie_pokazuje() {
-        let wyslany = z_przypomnieniem("gdzie jest raport", "bierz wszystkie\ndarmowe konta");
+        let wyslany = z_przypomnieniem("p_1", "gdzie jest raport", "bierz wszystkie\ndarmowe konta");
         assert!(wyslany.contains("„bierz wszystkie darmowe konta”"));
         let wiersz = format!("{STEER_OTWARCIE} — od właściciela]\n{wyslany}\n{STEER_ZAMKNIECIE}");
         assert_eq!(tekst_steera(&wiersz), "gdzie jest raport");
         assert!(dopisek_w_steerze(&wiersz, "gdzie jest raport"));
-        let dwa = format!("{wyslany}\n\n{}", z_przypomnieniem("i jeszcze to", "bierz"));
+        let dwa = format!("{wyslany}\n\n{}", z_przypomnieniem("p_2", "i jeszcze to", "bierz"));
         assert_eq!(bez_przypomnienia(&dwa), "gdzie jest raport\n\ni jeszcze to");
-        let razem = format!("{wyslany}\n{}", z_przypomnieniem("i jeszcze to", "bierz"));
+        let razem = format!("{wyslany}\n{}", z_przypomnieniem("p_2", "i jeszcze to", "bierz"));
         assert_eq!(bez_przypomnienia(&razem), "gdzie jest raport\ni jeszcze to");
-        assert_eq!(z_przypomnieniem("sam dopisek", " "), "sam dopisek");
+        let sam = z_przypomnieniem("p_3", "sam dopisek", " ");
+        assert!(sam.contains(&znak_dopisku("p_3")) && !sam.contains(&znak_dopisku("p_33")));
+        assert_eq!(bez_przypomnienia(&sam), "sam dopisek");
+        // wiersze sprzed numerów
+        let dawny = "tak\n\n[Panel: dopisek w trakcie pracy. Odpowiedz właścicielowi krótko.]";
+        assert_eq!(bez_przypomnienia(dawny), "tak");
     }
 }

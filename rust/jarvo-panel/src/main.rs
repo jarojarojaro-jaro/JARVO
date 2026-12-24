@@ -21,6 +21,7 @@ mod czytnik;
 mod diagnostyka;
 mod dostep;
 mod eksport;
+mod flota_teraz;
 mod hermes;
 mod jarvo_bin;
 mod karty;
@@ -54,6 +55,7 @@ mod strumien;
 mod ustawienia;
 mod wejscie;
 mod wiedza;
+mod wklejki;
 mod zapisy;
 mod zbieracz;
 
@@ -303,12 +305,16 @@ fn aplikacja(
     media::rozgrzej();
     czytnik::rozgrzej();
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
+    if let Ok(db) = rej.db() {
+        let home = home.clone();
+        std::thread::spawn(move || wklejki::rozgrzej(&home, &db));
+    }
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         hub.ustaw_log(|wpis| log_hq!("{wpis}"));
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
         hermes::rozgrzej();
-        zbieracz::uruchom(home.clone(), hub.clone());
+        zbieracz::uruchom(home.clone(), hub.clone(), rej.clone());
         Some(obserwator::uruchom(rej.clone()))
     } else {
         None
@@ -318,6 +324,7 @@ fn aplikacja(
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone(), zapisy.clone()))
         .merge(os_floty::router(home.clone()))
+        .merge(flota_teraz::router(&home))
         .merge(rozmowy::router(rej.clone()))
         .merge(przebiegi::router(rej.clone()))
         .merge(komendy::router(rej.clone(), lokalne))

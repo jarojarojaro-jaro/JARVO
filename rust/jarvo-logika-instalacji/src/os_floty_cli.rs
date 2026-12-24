@@ -14,16 +14,18 @@ use jarvo_fundament::sciezka::zlacz_wiele;
 use jarvo_fundament::system;
 
 /// Etykiety stanów zlecenia na osi (kolejność jak w słowniku Pythona).
-pub const STANY: [(&str, &str); 5] = [
+pub const STANY: [(&str, &str); 6] = [
     ("w_toku", "w toku"),
     ("pytanie", "pytanie"),
+    ("czeka", "czeka"),
     ("gotowe", "gotowe"),
     ("przerwane", "przerwane"),
     ("blad", "błąd"),
 ];
 
 const UZYCIE_FLOTA: &str = "Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] \
-                            [--json]\n        jarvo flota stop <numer zadania> <powód>";
+                            [--json]\n        jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj N] [-- polecenie]\n        \
+                            jarvo flota stop <numer zadania> <powód>";
 
 static NIC: Value = Value::Null;
 
@@ -61,7 +63,8 @@ fn czas(v: Option<&Value>) -> Option<f64> {
 }
 
 fn polacz(v: &[Value]) -> String {
-    v.iter().map(tekst_pythona).collect::<Vec<_>>().join(", ")
+    let tekst = |z: &Value| tekst_pythona(z).trim_start_matches("model:").to_owned();
+    v.iter().map(tekst).collect::<Vec<_>>().join(", ")
 }
 
 fn etykieta(stan: &Value) -> String {
@@ -104,13 +107,24 @@ pub fn linia<E: From<Blad>>(z: &Value, zegar: &mut dyn Zegar<E>) -> Result<Strin
         Some(a) => format!(" [{}]", polacz(a)),
         None => String::new(),
     };
+    // podagent i praca w tle należą do sesji, która je puściła
+    let kto = match pole(z, "rodzaj").as_str() {
+        Some(r @ ("podagent" | "praca")) => {
+            let r = if r == "praca" { "praca w tle" } else { r };
+            format!("{} ({r})", tekst_pythona(pole(z, "agent")))
+        }
+        _ => format!(
+            "{} ← {} ({})",
+            tekst_pythona(pole(z, "agent")),
+            tekst_pythona(pole(z, "zlecil")),
+            tekst_pythona(pole(z, "kanal"))
+        ),
+    };
     Ok(format!(
-        "{:<11} {:<9} {} ← {} ({})  {}{}  #{}",
+        "{:<11} {:<9} {}  {}{}  #{}",
         czas,
         etykieta(pole(z, "stan")),
-        tekst_pythona(pole(z, "agent")),
-        tekst_pythona(pole(z, "zlecil")),
-        tekst_pythona(pole(z, "kanal")),
+        kto,
         tekst_pythona(pole(z, "tytul")),
         zasoby,
         tekst_pythona(pole(z, "id"))

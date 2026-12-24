@@ -780,7 +780,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ```text
   kolejka(start | zajety_agent | tura | limit | brama | wstrzymane) ─► wysylanie ─► przyjety ─► pracuje ─► gotowe
        ▲                                     │                        │  ▲  ▲
-       │ dopisany (tekst wrócił)             │ 409 idempotency:       │  │  └ czeka_na_ture (sesję trzyma cudza tura)
+       │ dopisany (nie wszedł do tury)       │ 409 idempotency:       │  │  └ czeka_na_ture (sesję trzyma cudza tura)
        │                                     │ czeka na nasz wiersz   │  └── czeka_na_zgode ─(odpowiedź / czas minął)
        │                                     ▼                        ▼
   dopisany ─► wlaczony                    blad(klucz | odrzucone | limit_bramy | brama | …)   zatrzymywanie ─► zatrzymane
@@ -804,6 +804,15 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     Web”) i jest **przypięta** w Hermesie
     (`pinned`, automatyczne sprzątanie Hermesa jej nie usunie; nieudane przypięcie obserwator ponawia co minutę,
     `/health` → `sesje_nieprzypiete`).
+  - **Wklejone wiadomości agentów**: przy przyjęciu wiadomości i dopisku (`rust/jarvo-panel/src/wklejki.rs`, zasady
+    w `rust/jarvo-fundament/src/wklejka.rs`, bez modelu) panel porównuje tekst ze słowami agentów, rutyn i raportów oraz
+    wpisami panelu z ostatnich 7 dni: ze wszystkich sesji Hermesa każdego agenta i z sesji omp. Liczą się litery i cyfry,
+    więc nie przeszkadza utracone pogrubienie, punktor ani podział linii; cytat to co najmniej 32 litery albo cała linia,
+    a słowa, które właściciel napisał przed agentem, zostają jego. `wpis.tekst` się nie zmienia; w `wpis.dane` stoją
+    `cytaty` (`[{od, do, kto, kiedy}]`, miejsca w jednostkach JavaScriptu, `kto: null` = skopiowany nagłówek dymka albo
+    wcześniejsze słowa właściciela) i `wlasne` (same jego słowa). Agent dostaje „> cytat Twojej wiadomości z 09:15:”
+    i „Właściciel dopisał:” (po angielsku, gdy tak ustawiony jest język), inni w bloku kontekstu tylko dopisek, a panel
+    rysuje cytat jako wcięty szary fragment.
   - **Odpowiedzi bramy**: 202 → `przyjety`; 429 → `kolejka(limit)` (Retry-After; po 10 min od pierwszego 429
     `blad(limit_bramy)`, czas w kolejce przed nim się nie liczy; próba spóźniona o ponad 60 s względem Retry-After
     (wiadomość czekała za innymi albo na **Wyślij teraz**) liczy budżet od nowa);
@@ -839,16 +848,19 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     turę (`gotowe`, gdy agent odpowiedział; bez odpowiedzi strażnik: `zgubione`), więc członek i miejsce w limicie
     nie zostają zajęte na zawsze.
   - **Dopisz** (`…/dopisz`): `steer` do trwającej tury; przebieg `dopisany` powstaje przed steerem (odrzucony
-    steer go usuwa: 409 albo 503) i czeka na koniec tamtej tury. Hermes skleja niedostarczone dopiski znakiem nowej
-    linii w jeden tekst `pending_steer`, więc dzielimy go na całe teksty dopisków tej tury, po kolei, każdy
-    najwyżej raz. Jedyny taki podział: dopisek w nim → wrócił, zwykła kolejka (po Stop: `kolejka(wstrzymane)`),
-    reszta → `wlaczony`. Brak podziału albo kilka możliwych (np. dwa takie same teksty, wrócił jeden), koniec bez
-    statusu bramy (restart, zgubiony przebieg), dopisek sprzed restartu dashboardu (wiersz powstaje przed steerem,
-    więc proces mógł paść, zanim steer doszedł do bramy: niezwrócony tekst nic nie znaczy) albo tura przerwana
-    twardo (`zatrzymane`, `przerwane`: Hermes mógł zgubić niedostarczony steer) → kontrola szuka w state.db członka wiersza `steer` z tym tekstem, zapisanego od
-    chwili dopisku: jest → `wlaczony`, nie ma → `kolejka(wstrzymane)`, właściciel decyduje (tekst nie ginie i nie
-    idzie sam drugi raz). Tura skończona w trakcie steera: rozstrzyga się zaraz po nim, a kontrola co 1 s
-    rozstrzyga każdy `dopisany`, którego cel już się skończył. `…/dopisz` na wiadomości czekającej w kolejce
+    steer go usuwa: 409 albo 503) i czeka na koniec tamtej tury. Panel dokleja do treści linię z numerem przebiegu
+    dopisku (`czytnik::znak_dopisku`, wycinana z rozmowy) i tylko po nim poznaje, czy dopisek wszedł; tekst ani czas
+    niczego nie rozstrzygają. Hermes wkłada dopisek po wyniku narzędzia (wiersz `steer`), a gdy przyszedł przy
+    ostatnim zdaniu, puszcza go jako następną turę tego samego przebiegu (zwykły wiersz `user`) albo zostawia w buforze
+    agenta, skąd wszedłby do kolejnej tury. Po końcu tury: numer w zapisie rozmowy → `wlaczony`; steer nigdy nie
+    wysłany → zwykła kolejka; inaczej panel pyta bramę (`POST /jarvo/dopisek/odbierz` wtyczki `jarvo-sesje`,
+    `sesje/plugin/dopiski.py`), która pod blokadą wyjmuje dopisek z bufora i kolejek i odpowiada `weszla`, `wycofany`
+    albo `brak`. Po odpowiedzi panel czyta zapis jeszcze raz i dopiero wtedy, bez numeru, wysyła wiadomość osobno.
+    Po Stop oraz przy `brak` po turze `zatrzymane`, `przerwane` albo `zgubione` dopisek czeka jako
+    `kolejka(wstrzymane)` na decyzję właściciela; tak samo, gdy brama nie zna trasy (sprzed aktualizacji). Gdy brama
+    nie odpowiada, kontrola pyta co 1 s, a późniejsze wiadomości tego członka czekają za dopiskiem. Próba na
+    prawdziwym Hermesie z udawanym modelem: `tests/live/dopisek_raz.py` (dopisek co 100 ms przez cały koniec tury,
+    `--narzedzie`, `--dopiskow`). `…/dopisz` na wiadomości czekającej w kolejce
     wysyła jej treść jako steer do trwającej tury tego agenta (odrzucony: wraca do kolejki z tym samym powodem, po
     Stop celu w tym czasie: `wstrzymane`; powtórka z tym samym `klucz` po zerwanym połączeniu = ten sam przebieg).
     `tryb_kolejki: "dopisz"` przy wysyłce (panel wysyła tak każdą wiadomość: Enter w trakcie pracy jak w terminalu)
@@ -895,7 +907,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     ta sama odpowiedź bez drugiego steera; klucze wiadomości i dopisków są osobne, a `klucz` należący już do innej
     wiadomości = 409 `klucz_zajety`. Dopisz w wątku w koszu = 409 `w_koszu`. Archiwum albo kosz z `praca=zatrzymaj`
     w trakcie steera nie kończy się błędem: dopisek w drodze rozstrzyga się sam. Obserwator i oś czasu rozpoznają
-    nasz dopisek w wierszu `steer` Hermesa (owiniętym znacznikiem `[OUT-OF-BAND USER MESSAGE …]`) po całych
+    nasz dopisek w wierszu `steer` Hermesa (owiniętym znacznikiem `[OUT-OF-BAND USER MESSAGE …]`) i w zwykłym wierszu z numerem dopisku po całych
     liniach tekstu, więc nie liczy się on jako wiadomość spoza aplikacji (ten sam tekst wysłany dwa razy dopasuje
     się do jednego wiersza).
   - **Ponów** (`…/ponow`): nowy przebieg (`ponowienie_z`). Gdy nasz wiersz jest w state.db, agent dostaje krótkie
@@ -913,8 +925,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     i nie ma stempla `jarvo skrypt lista wynik` („Lista sprawdzona: N pozycji, M sklepów, kategorie: …” i co najmniej N
     linków): polecenie dokończenia skillem `lista-wyboru`, najwyżej raz na łańcuch.
   - **Koniec**: każde przejście do stanu końcowego wysyła `przebieg.koniec`, także `anulowane` i `wlaczony`.
-  - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga wiersz `steer`
-    w state.db, wyżej), `wysylanie` wysyła to samo ciało z tym samym
+  - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga jego numer
+    w state.db albo brama, wyżej), `wysylanie` wysyła to samo ciało z tym samym
     kluczem, przebiegi z `run_id` dostają flagę `odlaczony` i są odpytywane co 2 s (strumienia zdarzeń bramy nie da
     się podpiąć drugi raz). Kolejka rusza bez otwartej karty przeglądarki.
   - **Strażnik** (co 10 s, nigdy sam nie zatrzymuje): po 90 s ciszy pyta bramę o stan; `zgubione` tylko gdy brama
@@ -1107,7 +1119,8 @@ innych kanałów etap 6.
 
 - **Układ.** Korzeń `.jarvo-app` z `data-jarvo-korzen` leży nad dashboardem (`position: fixed`, `z-index: 60`,
   wysokość `--j-vh` i góra `--j-vtop` z `visualViewport` na `<html>`, więc z klawiaturą iPhone'a aplikacja zostaje
-  w widocznym obszarze) i jest kontenerem zapytań (`container: app`). Siatka
+  w widocznym obszarze; dok rozmówców chowa się tylko przy naprawdę wysuniętej klawiaturze, a pasek subagentów stoi
+  zawsze) i jest kontenerem zapytań (`container: app`). Siatka
   `.j-uklad`: pasek 280 px (do 1279 px: 248 px, zwijany Ctrl/⌘+Shift+S) i główna kolumna z nagłówkiem (tytuł wątku).
   Poniżej 1024 px pasek wysuwa się z lewej (przycisk menu w nagłówku; zamyka go zasłona, ✕ albo wybór wątku), poniżej
   640 px szuflada zajmuje cały ekran: lista sekcji, potem sekcja z **Wróć**; cele dotyku ≥ 40 px. Pod szufladą
@@ -1976,14 +1989,14 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   pierwszy obieg po wdrożeniu importuje całą historię). Błąd albo brak jednego źródła pomija tylko je.
 - **Źródła i mapowanie:**
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
-    i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture/kolejka → `w_toku`, czeka_na_zgode → `pytanie`,
+    i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture → `w_toku`, kolejka → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
     w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (albo
     `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
-    z nowymi `task_events`; running/todo/ready/triage/review → `w_toku`, blocked → `pytanie`, done → `gotowe`,
+    z nowymi `task_events`; running/review → `w_toku`, todo/ready/triage/scheduled → `czeka`, blocked → `pytanie`, done → `gotowe`,
     failed → `blad`, archived: zakończona → `gotowe`, ostatni bieg crashed/timed_out → `blad`, inaczej `przerwane`.
     `rodzic` z `task_links`, a bez niego przebieg, w którego sesji karta powstała; wynik z `task_runs.summary`
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
@@ -2007,6 +2020,52 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   ≤ ~160 znaków}` przy słowie spoza pierwszych 40 znaków tytułu (dalej tytuł na telefonie jest ucięty), inaczej
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
+  `praca`): lista rozmówcy z panelu (`hq_podagenci_omp.rs`, `hq_prace_w_tle.rs`), jeden wpis na bieg. Tytuł to nazwa
+  i jedno zdanie, w `zasoby` stoją model (`model:<nazwa>`) i maszyny. Na dole dnia są w jednej zwiniętej sekcji, a pod nią w drugiej meldunki automatów.
+- **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka
+  chwila następnej (`TuraOmp`); meldunek automatu niczego nie przejmuje. Wiadomość przyjęta, której tura nie wzięła,
+  oraz zadanie odłożone albo nieprzydzielone (`scheduled`, `todo`, `ready`, `triage`) mają stan `czeka`, a nie `w_toku`.
+- **Automaty:** wiadomość od „[Strażnik CPU serwera, nie właściciel]” albo „[Automat Operatora, nie JARO]”
+  (`os_floty::automat`, we froncie `Os.automat`) ma na osi nazwę programu zamiast właściciela, także w starych wpisach,
+  a w rozmowie jest cienką szarą linią. W trwającą pracę agenta Hermesa nie wchodzi: czeka w kolejce, aż agent skończy.
+
+#### Kto, co, czym: obraz „teraz”
+
+Góra widoku (`65-os-teraz.js`) pokazuje, kto pracuje, nad czym, na czym i ile naprawdę zajmuje. Obraz składa co 5 s (co 10 s, gdy nikt nie patrzy)
+`rust/jarvo-panel/src/flota_teraz.rs` i zapisuje w `state/flota-teraz.json`; czytają go widok (`GET /flota/teraz`, co 5 s,
+tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszyscy widzą to samo.
+
+- **Pomiar** (`rust/jarvo-os/src/zuzycie.rs`, Linux z cgroup v2): prawdą jest licznik `cpu.stat` każdej grupy, bo obejmuje
+  też procesy skończone między pomiarami; procesy z `/proc/<pid>/stat` dzielą go między siebie, reszta należy do
+  właściciela grupy, a to, co poza grupami użytkownika, to „System”. Suma wierszy zgadza się z `/proc/stat`. Średnia
+  z ok. 15 s. Pamięć to pamięć własna procesów (bez współdzielonej).
+- **Czyj jest proces**, kolejno: zgłoszona praca w tle (`<skrzynka>/w-tle`: jednostka albo proces), grupa zadania
+  (`hermes-worker-kanban-<zadanie>-run-*`), podagent omp (`PI_SESSION_FILE`), rodzic, zadanie i sesja Hermesa
+  (`HERMES_KANBAN_TASK`, `HERMES_SESSION_ID`), profil. Nazwa programu nie ma znaczenia. Z otoczenia procesu program bierze
+  tylko te cztery nazwy, niczego innego nie zapisuje ani nie pokazuje; polecenia przechodzą przez ukrywanie sekretów.
+- **Maszyny** poza serwerem opisuje `konfig/flota-maszyny.json` (bez pliku jest sam serwer): `{"limit": 0.8, "maszyny":
+  [{"id", "nazwa", "wzory": [napis z polecenia], "rdzenie", "ciezka": true, "jak": "polecenie dla agenta"}], "pomiar":
+  [polecenie, które wypisuje {"<id>": {"stan", "cpu", "rdzenie", "pamiec", "pamiec_razem", "at"}}]}`. Pomiar idzie tylko
+  przy otwartym widoku (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
+- **Stan serwera** liczy się od limitu prac floty (80%): od 60% limitu zajęty, od 90% „pracuje pełną parą”. Przeciążony
+  jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
+  czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
+  są osobną pozycją i nie liczą się jako wolne.
+- **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
+  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
+  mówi, nad czym pracuje.
+
+#### Miejsce na ciężką pracę: `jarvo flota miejsce`
+
+`jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj N] [--wlasciciel] [--json] [-- polecenie]`
+(funkcja `jarvo_os::miejsce::zapytaj`) odpowiada jednym zdaniem: wolne (kod 0 i od razu rezerwacja; polecenie po `--`
+rusza), zajęte przez kogo, od kiedy i do kiedy mniej więcej, i na którą maszynę iść (kod 75). Koniec bierze się
+z `--minut` albo ze zwykłego czasu wcześniejszych biegów tej samej pracy. Rezerwacje leżą w `state/flota-rezerwacje.json`
+pod blokadą, więc dwa pytania w tej samej sekundzie nie dostaną tego samego miejsca, i znikają razem z procesem. Praca,
+na którą czeka właściciel (jego rozmowa z agentem i zadania z niej), ma pierwszeństwo: praca w tle zostawia jej rdzeń
+zapasu i sama jej nie zatrzymuje. Nikt nie przerywa cudzej pracy wiadomością.
+
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
   (`rust/jarvo-logika-instalacji/src/os_floty_cli.rs`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
   wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
@@ -2021,7 +2080,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo
   `karta:<HERMES_KANBAN_TASK>`). Ten sam profil z innej sesji też widać, z dopiskiem „(twoja inna rozmowa)” albo
   „(twoja karta)”: 28.11 test OLX i SMS Jarva to były dwie sesje profilu `jarvo`. Dalej linie urządzeń zajętych przez
-  inne zadanie spoza tych wpisów; bez promptów i wyników. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
+  inne zadanie spoza tych wpisów; bez promptów i wyników. Gdy serwer jest zajęty, dochodzą dwie linie: kto go zajmuje, gdzie jest wolne miejsce
+  i że ciężka praca zaczyna się od `jarvo flota miejsce`. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
   (Kernel, Operator) Hermesa nie mają, więc bloku nie dostają.
 
 ### Aktualizacje (`#/aktualizacje`)
@@ -2276,22 +2336,24 @@ wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytk
 z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
 od 6.15; bez niego „skończone” bez wyniku). Pasek pokazuje tylko prace trwające i zaplanowane, skończona znika od razu. Odczyt co 2 s; bez prac to jeden `stat`.
 
-**Koniec pracy na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent, praca z `w-tle` albo pomocnik skończy,
-padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy (`dane.typ` `koniec_pracy`): nazwa,
-stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek), do trzech linków http, a po
-stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Robi to serwer bez modelu, także w trakcie tury; wpis nie
+**Koniec agenta na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent albo agent z `w-tle` z własnym
+transkryptem omp skończy, padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy
+(`dane.typ` `koniec_pracy`): nazwa, stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek),
+do trzech linków http, a po stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Koniec programu (budowa, tunel,
+podgląd) nie trafia do rozmowy: program widać tylko na pasku, póki trwa. Na telefonie skraca się nazwa, a stan i czas
+pracy są zawsze w całości. Robi to serwer bez modelu, także w trakcie tury; wpis nie
 trafia do kontekstu agenta i go nie budzi, podnosi tylko licznik nieprzeczytanych. Końcem biegu podagenta jest odpowiedź
 bez narzędzia (`stop`) od razu, a `aborted`, `error` i `session_exit` po 3 s bez dalszej pracy. Zniknięcie procesu
 sesji, który trzymał otwarty transkrypt, daje „padł”. Wznowiony podagent ma następny wpis; podagenci podagentów
-i prace bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest jedyny
-w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywe prace. Po starcie panelu
-czujnik czyta więc z transkryptów i rejestru to, co skończyło się bez niego; bez zapisu liczą się dopiero końce od
-pierwszego startu. Wpis skończonej pracy zostaje w `w-tle` przez dobę. Pracy, która w czasie przerwy panelu ruszyła,
-skończyła się i sama skasowała swój wpis (`w-tle --melduj`), panel nie zobaczy. Zdarzenie `rozmowca.koniec` daje
+i agenci z `w-tle` bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest
+jedyny w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów z `w-tle`
+z ich transkryptami. Po starcie panelu czujnik czyta więc z transkryptów to, co skończyło się bez niego; bez zapisu
+liczą się dopiero końce od pierwszego startu. Agenta z `w-tle`, który w czasie przerwy panelu ruszył i skończył, panel
+nie zobaczy. Zdarzenie `rozmowca.koniec` daje
 powiadomienie przeglądarki według ustawień powiadomień: końce z 30 s to jedno, a przy rozmowie otwartej na widoku,
 w dowolnej karcie, nie ma żadnego.
 
-Wiadomość zaczynająca się od „[… nie JARO]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
+Wiadomość zaczynająca się od „[… nie JARO]” albo „[… nie właściciel]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
 
 ### Podagenci w tle (delegate_task)
 

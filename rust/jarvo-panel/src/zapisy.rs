@@ -7,6 +7,7 @@
 use crate::aplikacja::{
     CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, bez_tresci, fleet_file, pole_z, watek_krotki,
 };
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fmt::Write as _;
@@ -128,6 +129,7 @@ pub(crate) static KOMENDA_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&wzor_py(r"(?s)^/[A-Za-z][A-Za-z0-9_-]{0,31}(?:@[\w.-]+)?(?:\s+.*)?$")).expect("wzór komendy")
 });
 use crate::redakcja::poufny_krok;
+use crate::wklejki;
 
 #[derive(Clone)]
 pub(crate) struct Stan {
@@ -2107,7 +2109,10 @@ fn wyslij_zapisz_sync(
         }
         let mut dopisane: HashMap<String, Map<String, Value>> = HashMap::new();
         if ctx.body.tryb_kolejki == "dopisz" && !ctx.blokada_floty {
-            for a in &adresaci {
+            // Meldunek programu nie wchodzi w trwającą pracę agenta: czeka, aż ją skończy (24.12 strażnik procesora przerwał
+            // tak render dla właściciela). Sesje omp same decydują, kiedy go przeczytać.
+            let automat = crate::os_floty::automat(&ctx.body.tekst).is_some();
+            for a in adresaci.iter().filter(|a| !automat || a.starts_with("s:")) {
                 let (cel, powod) = ctx.stan.rej.do_dopisania(ctx.wid, a.as_str(), false);
                 if let Some(c) = cel {
                     dopisane.insert(a.clone(), c);
@@ -2125,6 +2130,18 @@ fn wyslij_zapisz_sync(
         if ctx.prz.czat {
             dane.insert("czat".to_owned(), Value::Bool(true));
         }
+        // wklejone wiadomości agentów: agent dostaje je jako cytat, a pamięć i szukanie biorą tylko słowa właściciela
+        let home = ctx.stan.rej.home();
+        let cytaty = wklejki::rozpoznaj(home, db, &ctx.body.tekst);
+        let cytaty_tresci = if cytaty.is_empty() {
+            Vec::new()
+        } else {
+            wklejki::rozpoznaj(home, db, &tresc)
+        };
+        if !cytaty.is_empty() {
+            dane.extend(wklejki::do_danych(&ctx.body.tekst, &cytaty));
+        }
+        let rozmowca = wklejki::nazwa_rozmowcy(db, ctx.wid);
         let mut nowe: Vec<Map<String, Value>> = Vec::new();
         let mut dolaczyli: Vec<Map<String, Value>> = Vec::new();
         let guard = db.tx_wejscie(&mut *k)?;
@@ -2201,6 +2218,13 @@ fn wyslij_zapisz_sync(
                             let _ = db.zapewnij_czlonka(&mut *k, ctx.wid, a, "rozmowa")?;
                         }
                         let inni: Vec<String> = adresaci.iter().filter(|x| *x != a).cloned().collect();
+                        let prosba = if cytaty_tresci.is_empty() {
+                            Cow::Borrowed(prosba.as_str())
+                        } else {
+                            let adresat = rozmowca.clone().unwrap_or_else(|| nazwy_lub(nazwy.get(a), a));
+                            let z_cytatami = wklejki::dla_agenta(home, &tresc, &cytaty_tresci, &adresat);
+                            Cow::Owned(hq_hq_core::compose_message(&z_cytatami, &pliki))
+                        };
                         let tekst_a = prosba_wlasciciela(&prosba, &inni, &nazwy);
                         let lancuch = dopisane
                             .get(a)
@@ -3089,15 +3113,31 @@ async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
     tokio::spawn(async move {
         let stan_klon = stan.clone();
         let agent = Value::String(s.agent.clone());
-        let znany =
-            tokio::task::spawn_blocking(move || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_))))
-                .await
-                .unwrap_or(false);
-        if znany
+        let tekst = s.tekst;
+        let wlasne = tokio::task::spawn_blocking(move || {
+            // sesji omp nie ma na liście floty; nieznany klucz odrzuca brama, bo nie ma dla niego bazy
+            let znany = agent.as_str().is_some_and(|a| a.starts_with("s:"))
+                || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_)));
+            znany.then(|| {
+                let db = stan_klon.rej.db().ok();
+                let cytaty = db
+                    .map(|db| wklejki::rozpoznaj(stan_klon.rej.home(), &db, &tekst))
+                    .unwrap_or_default();
+                if cytaty.is_empty() {
+                    tekst
+                } else {
+                    jarvo_fundament::wklejka::bez_cytatow(&tekst, &cytaty)
+                }
+            })
+        })
+        .await
+        .ok()
+        .flatten();
+        if let Some(wlasne) = wlasne
             && let Err(e) = stan
                 .rej
                 .brama()
-                .szkic(&s.agent, &s.klucz, s.nr, &s.tekst, s.watek.as_deref())
+                .szkic(&s.agent, &s.klucz, s.nr, &wlasne, s.watek.as_deref())
                 .await
             && e.kod != "niedostepna"
         {
