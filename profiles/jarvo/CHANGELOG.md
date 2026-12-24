@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy pamięć nie zna odpowiedzi, Jarvo mówi to od razu: jedno szukanie i jedno czytanie w skarbcu, bez przeszukiwania dysku i sieci.
+- Krótki tekst (post, SMS, mail, wiadomość) Jarvo daje od razu w rozmowie, a Studio dostaje dopiero grafikę albo większy pakiet.
+- Panel łączy się z bramą na porcie, który dostała przy instalacji, więc drugi Hermes albo Jarvo na tym komputerze nie psuje rozmów.
 - Limit planu w panelu odświeża się co minutę, więc reset konta widać od razu.
 - Subagenci Operatora i Kernela pracują dalej po wgraniu nowej wersji i po końcu tury, także gdy długo czekają na wynik.
 - Panel nie zamienia słowa „karta” w wiadomościach Operatora i Kernela ani tam, gdzie chodzi o kartę graficzną.
