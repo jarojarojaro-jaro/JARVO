@@ -29,13 +29,14 @@ def sk(tmp_path, monkeypatch):
 class Model:
     """Atrapa modelu: rozpoznaje pytanie po poleceniu systemowym i pamięta wszystkie wywołania."""
 
-    def __init__(self, szkice=(), wypelnij=None, nowe=None, pary=None):
-        self.szkice, self.wypelnij, self.nowe, self.pary = list(szkice), wypelnij, nowe, pary
+    def __init__(self, szkice=(), wypelnij=None, nowe=None, pary=None, o_temacie=None):
+        self.szkice, self.wypelnij, self.nowe, self.pary, self.o_temacie = list(szkice), wypelnij, nowe, pary, o_temacie
         self.wolane = []
 
     def __call__(self, system, user):
         rodzaj = ("wypelnij" if system.startswith("Budujesz główny temat") else "nowe" if system.startswith("Pilnujesz listy")
-                  else "pary" if system.startswith("Porządkujesz") else "szkic")
+                  else "pary" if system.startswith("Porządkujesz")
+                  else "o_temacie" if system.startswith("Dostajesz nazwę głównego tematu") else "szkic")
         self.wolane.append((rodzaj, system, user))
         if rodzaj == "szkic":
             odp = self.szkice.pop(0) if self.szkice else {"decyzja": "odrzuc", "powod": "szum"}
@@ -47,6 +48,8 @@ class Model:
             assert ile
         elif rodzaj == "nowe":
             odp = self.nowe(user) if self.nowe else {"tagi": []}
+        elif rodzaj == "o_temacie":
+            odp = self.o_temacie(user) if self.o_temacie else {}
         else:
             odp = self.pary(user) if callable(self.pary) else {}
         return json.dumps(odp, ensure_ascii=False)
@@ -67,6 +70,8 @@ def zaloz(sk, nazwa="Pamięć i Mózg", aliasy=("pamięć", "skarbiec"), opis="J
 
 def sekcja(sk, temat, tytul):
     tresc = (sk.root / f"{temat}.md").read_text(encoding="utf-8")
+    if f"## {tytul}\n" not in tresc:          # pustej sekcji nie ma w notatce
+        return []
     return [x for x in tresc.split(f"## {tytul}\n", 1)[1].split("\n## ", 1)[0].splitlines() if x.startswith("- ")]
 
 
