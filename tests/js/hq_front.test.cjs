@@ -2341,7 +2341,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, zastojPodagenta, opisRazem, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -2378,6 +2378,22 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     for (const n of [2, 3, 5, 10, 22]) assert.strictEqual(P.T("pod.pracuje", { n }), `${n} subagentów pracuje`);
     P.T.wymus = "en";
     assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
+    P.T.wymus = "pl";
+  });
+
+  test("subagent: stoi od 15 minut, czeka na swoje prace albo powtarza to samo; całość tylko w dymku", () => {
+    const p = (x) => pa("A", "pracuje", { krok_at: 1000, ...x });
+    P.T.wymus = "pl";
+    assert.strictEqual(P.zastojPodagenta(p(), 1899), "");
+    assert.strictEqual(P.zastojPodagenta(p(), 1000 + 18 * 60), "stoi od 18 min");
+    assert.strictEqual(P.zastojPodagenta(p({ narzedzie: "wait" }), 1000 + 18 * 60), "czeka od 18 min");
+    assert.strictEqual(P.zastojPodagenta(p({ powtarza: true }), 1001), "powtarza to samo");
+    for (const x of [{ stan: "gotowe" }, { rodzaj: "program" }, { faza: "czeka" }, { krok_at: null }]) assert.strictEqual(P.zastojPodagenta(p(x), 9000), "");
+    assert.strictEqual(P.opisRazem(p(), 9000), "");
+    assert.strictEqual(P.opisRazem(p({ razem: { od: 0, kroki: 0, zuzycie: { koszt: 3.2 } } }), 4000), "");
+    assert.strictEqual(P.opisRazem(p({ razem: { od: 400, kroki: 0, zuzycie: { koszt: 3.2 } } }), 4000), "Od początku: 1 h 0 min · $3.20");
+    P.T.wymus = "en";
+    assert.strictEqual(P.zastojPodagenta(p(), 1000 + 18 * 60), "stuck for 18 min");
     P.T.wymus = "pl";
   });
 

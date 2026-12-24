@@ -16,6 +16,15 @@ function podagenciRozmowcy(s, klucz) {
 const trwajacePrace = (l) => l.filter((p) => p.stan === "pracuje" || p.stan === "czeka");
 // program (budowa, tunel, most, podgląd) to proces w tle, nie subagent: stoi osobno i nie liczy się do pracujących
 const tylkoSubagenci = (l) => l.filter((p) => p.rodzaj !== "program" && p.stan !== "czeka");
+// znak, że agent nie idzie naprzód: 15 minut bez kroku albo to samo polecenie w kółko (`powtarza`, serwer); gdy sam
+// czeka na swoje prace w tle, mówi, od kiedy
+const BEZ_KROKU_S = 900;
+function zastojPodagenta(p, teraz) {
+  if (p.stan !== "pracuje" || p.rodzaj === "program" || p.faza === "czeka") return "";
+  if (p.powtarza) return T("kp.powtarza");
+  const ile = p.krok_at ? teraz - p.krok_at : 0;
+  return ile < BEZ_KROKU_S ? "" : T(p.narzedzie === "wait" ? "kp.czeka_od" : "kp.stoi", { ile: czasPracy(ile) });
+}
 const pracujacychPodagentow = (l) => tylkoSubagenci(l).filter((p) => p.stan === "pracuje").length;
 
 // krótka nazwa modelu w stopce i na liście subagentów (26.11 właściciel: „skróty modeli”): „anthropic/claude-opus-5-5” → „Opus 5.5”,
@@ -34,10 +43,12 @@ if (typeof Strumien !== "undefined") {
 // cały wynik.
 Object.assign(SLOWNIK.pl, {
   "kp.gotowe": "skończył", "kp.blad": "padł", "kp.przerwany": "zatrzymany", "kp.kod": "kod {n}",
+  "kp.stoi": "stoi od {ile}", "kp.czeka_od": "czeka od {ile}", "kp.powtarza": "powtarza to samo",
   "kp.powiadom": { one: "{n} praca skończona", few: "{n} prace skończone", many: "{n} prac skończonych", other: "{n} pracy skończonej" },
 });
 Object.assign(SLOWNIK.en, {
   "kp.gotowe": "finished", "kp.blad": "failed", "kp.przerwany": "stopped", "kp.kod": "code {n}",
+  "kp.stoi": "stuck for {ile}", "kp.czeka_od": "waiting for {ile}", "kp.powtarza": "repeating the same step",
   "kp.powiadom": { one: "{n} job ended", other: "{n} jobs ended" },
 });
 const IKONY_KONCA = { gotowe: "check", blad: "alert", przerwany: "stop" };

@@ -354,6 +354,9 @@ impl Teraz {
                     "rodzic": if p["rodzic"].is_string() { p["rodzic"].clone() } else { json!(format!("s:{klucz}")) },
                     "podglad": if w_tle { t("id") } else { t("nazwa") },
                 });
+                for k in ["faza", "narzedzie", "krok_at", "powtarza"] {
+                    nowa[k] = p[k].clone();
+                }
                 if w_tle
                     && let Some(od) = p["od"].as_f64()
                     && let Some(ile) = zwykle_trwa(&tytul_pracy(t("nazwa"), t("opis")))

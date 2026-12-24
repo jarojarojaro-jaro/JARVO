@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.
+- Przy maszynach na Osi stoi „zajęte 25%”, więc procent nie czyta się już jak wolne miejsce.
 - Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
 - „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.
 - Szerokie zdjęcie w rzędzie widać w całości, a przy zbyt wielu zdjęciach panel mówi, które nie weszły.
