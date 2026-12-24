@@ -294,26 +294,26 @@ fn json_obiekt_lub_tablica(v: &Value) -> Option<Value> {
         .filter(|x| x.is_object() || x.is_array())
 }
 
-fn zbierz_kwoty(v: &Value, glebokosc: usize, root: &Value, out: &mut Vec<(usize, String, f64)>) {
+fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out: &mut Vec<(usize, bool, String, f64)>) {
     match v {
         Value::Object(mapa) => {
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
                 if trafienie && let Some((t, n)) = sformatuj_kwote(k, val, mapa, root) {
-                    out.push((glebokosc, t, n));
+                    out.push((glebokosc, w_tablicy, t, n));
                 } else if glebokosc < GLEBOKOSC {
                     if let Some(j) = json_obiekt_lub_tablica(val) {
-                        zbierz_kwoty(&j, glebokosc + 1, root, out);
+                        zbierz_kwoty(&j, glebokosc + 1, false, root, out);
                     } else {
-                        zbierz_kwoty(val, glebokosc + 1, root, out);
+                        zbierz_kwoty(val, glebokosc + 1, w_tablicy, root, out);
                     }
                 }
             }
         }
         Value::Array(lista) if glebokosc < GLEBOKOSC => {
             for val in lista {
-                zbierz_kwoty(val, glebokosc + 1, root, out);
+                zbierz_kwoty(val, glebokosc + 1, true, root, out);
             }
         }
         _ => {}
@@ -322,27 +322,28 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, root: &Value, out: &mut Vec<(usize,
 
 fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     let mut znalezione = Vec::new();
-    zbierz_kwoty(dane, 0, dane, &mut znalezione);
+    zbierz_kwoty(dane, 0, false, dane, &mut znalezione);
     if dane != zrodlo {
-        zbierz_kwoty(zrodlo, 0, zrodlo, &mut znalezione);
+        zbierz_kwoty(zrodlo, 0, false, zrodlo, &mut znalezione);
     }
-    let Some(min_g) = znalezione.iter().map(|(g, _, _)| *g).min() else {
+    let Some(min_g) = znalezione.iter().map(|(g, _, _, _)| *g).min() else {
         return "kwoty nie podano".to_owned();
     };
-    let Some((_, glowna, max_n)) = znalezione
+    let Some((_, _, glowna, max_n)) = znalezione
         .iter()
-        .filter(|(g, _, _)| *g == min_g)
-        .max_by(|a, b| a.2.total_cmp(&b.2))
+        .filter(|(g, _, _, _)| *g == min_g)
+        .max_by(|a, b| a.3.total_cmp(&b.3))
         .cloned()
     else {
         return "kwoty nie podano".to_owned();
     };
     let mut inne: Vec<String> = Vec::new();
-    for (g, t, n) in znalezione {
+    for (g, w_tablicy, t, n) in znalezione {
         if t == glowna || inne.contains(&t) {
             continue;
         }
-        if g == min_g || n > max_n {
+        // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy i większe w głębi też pokazujemy
+        if (g == min_g && w_tablicy) || n > max_n {
             inne.push(t);
         }
     }
