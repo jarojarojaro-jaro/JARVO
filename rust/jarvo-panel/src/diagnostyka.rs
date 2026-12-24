@@ -274,16 +274,6 @@ async fn reactor(State(stan): State<Stan>) -> Response {
 
 // ------------------------------------------------------------------------------------------- GET /health
 
-fn api_base_z_otoczenia() -> String {
-    match std::env::var("JARVO_HQ_API_BASE") {
-        Ok(v) if !v.is_empty() => v,
-        _ => format!(
-            "http://127.0.0.1:{}",
-            std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
-        ),
-    }
-}
-
 fn klasa_bledu_http(e: &reqwest::Error) -> &'static str {
     if e.is_timeout() {
         if e.is_connect() {
@@ -327,7 +317,7 @@ async fn health(State(stan): State<Stan>) -> Response {
     let mut report = Map::new();
     report.insert("fleet".to_owned(), Value::from(lista.len() as u64));
     report.insert("kanban".to_owned(), Value::Bool(kanban));
-    report.insert("api_base".to_owned(), Value::String(api_base_z_otoczenia()));
+    report.insert("api_base".to_owned(), Value::String(stan.brama.api_base().to_owned()));
     let klient = match reqwest::Client::builder()
         .use_rustls_tls()
         .no_proxy()

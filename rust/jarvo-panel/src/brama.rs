@@ -128,15 +128,35 @@ enum CialoZadania<'a> {
     Bajty(&'a [u8]),
 }
 
+/// Ostatnia niepusta wartość `nazwa` z pliku `.env`.
+fn wartosc_env(plik: &std::path::Path, nazwa: &str) -> Option<String> {
+    std::fs::read_to_string(plik)
+        .ok()?
+        .lines()
+        .rev()
+        .find_map(|linia| {
+            let (k, v) = linia.split_once('=')?;
+            let k = k.trim();
+            (k.strip_prefix("export ").unwrap_or(k).trim() == nazwa)
+                .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
+        })
+        .filter(|v| !v.is_empty())
+}
+
+/// Adres API bramy: `JARVO_HQ_API_BASE`, inaczej port, który instalator wpisał bramie do `<dane>/.env`.
+pub(crate) fn adres_api(home: &std::path::Path) -> String {
+    if let Some(adres) = std::env::var("JARVO_HQ_API_BASE").ok().filter(|v| !v.is_empty()) {
+        return adres;
+    }
+    let port = wartosc_env(&home.join(".env"), "API_SERVER_PORT")
+        .or_else(|| std::env::var("API_SERVER_PORT").ok())
+        .unwrap_or_else(|| "8642".to_owned());
+    format!("http://127.0.0.1:{port}")
+}
+
 impl Brama {
     pub(crate) fn z_profilami(home: std::path::PathBuf) -> Self {
-        let api = std::env::var("JARVO_HQ_API_BASE")
-            .ok()
-            .filter(|v| !v.is_empty())
-            .unwrap_or_else(|| {
-                let port = std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned());
-                format!("http://127.0.0.1:{port}")
-            });
+        let api = adres_api(&home);
         let http = reqwest::Client::builder()
             .use_rustls_tls()
             .no_proxy()
@@ -169,17 +189,7 @@ impl Brama {
             nazwa if PROFIL_RE.is_match(nazwa) => self.home.join("profiles").join(nazwa).join(".env"),
             _ => return None,
         };
-        let klucz = std::fs::read_to_string(plik)
-            .ok()
-            .and_then(|tekst| {
-                tekst.lines().rev().find_map(|linia| {
-                    let (k, v) = linia.split_once('=')?;
-                    let k = k.trim();
-                    (k.strip_prefix("export ").unwrap_or(k).trim() == "API_SERVER_KEY")
-                        .then(|| v.trim().trim_matches('"').trim_matches('\'').to_owned())
-                })
-            })
-            .filter(|v| !v.is_empty());
+        let klucz = wartosc_env(&plik, "API_SERVER_KEY");
         klucze.insert(agent.to_owned(), (std::time::Instant::now(), klucz.clone()));
         klucz
     }

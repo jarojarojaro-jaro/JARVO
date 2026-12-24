@@ -324,7 +324,7 @@ fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
     let profil = system::pathlib(home.join("profiles").join("jarvo").as_os_str());
     let user_md = system::pathlib(jarvo_dir.join("knowledge").join("user").join("USER.md").as_os_str());
     let pierwsza = plik_pierwszej(&home);
-    let api_base = api_base_z_otoczenia();
+    let api_base = crate::brama::adres_api(&home);
     let wersja = Arc::new(WersjaStan::nowa(wersja_paczki(&home)));
     let dziala = rej.dziala_flaga();
     let wersja_hello = Arc::clone(&wersja);
@@ -375,16 +375,6 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
             .route("/e2e/wersja", post(trasa_e2e_wersja));
     }
     router.with_state(stan)
-}
-
-fn api_base_z_otoczenia() -> String {
-    match std::env::var("JARVO_HQ_API_BASE") {
-        Ok(v) if !v.is_empty() => v,
-        _ => format!(
-            "http://127.0.0.1:{}",
-            std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
-        ),
-    }
 }
 
 pub(crate) fn fleet_file(home: &Path) -> PathBuf {
