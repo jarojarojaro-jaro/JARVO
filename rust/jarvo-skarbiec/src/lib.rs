@@ -3,6 +3,7 @@
 //! Bez zależności od floty i CLI; używane przez `jarvo-wiedza-cli`, `jarvo-sesje` i instalator floty.
 
 pub mod indeks;
+pub mod jezyki;
 pub mod lint;
 pub mod pamiec;
 pub mod skarbiec;

@@ -47,7 +47,7 @@ const O_CO_PYTA: [(usize, &[&str]); 5] = [
 fn krotkie(s: &str) -> HashSet<String> {
     slowa_lista(s)
         .into_iter()
-        .filter(|w| w.chars().count() >= 2 && !STOPSLOWA.contains(&w.as_str()))
+        .filter(|w| w.chars().count() >= 2 && !STOPSLOWA.contains(w))
         .map(|w| w.chars().take((w.chars().count() - 1).clamp(4, 5)).collect())
         .collect()
 }

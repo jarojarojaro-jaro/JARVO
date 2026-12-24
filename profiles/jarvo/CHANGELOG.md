@@ -4,6 +4,7 @@
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Przed odpowiedzią agent widzi z notatek także zdania, które pasują do pytania, a nie samo streszczenie, więc częściej odpowiada od razu, bez otwierania notatek.
+- Pamięć rozumie wiadomości po angielsku i mieszane tak samo jak polskie: dopytania („same as above”), podziękowania, hasła, których nie wolno pokazać modelowi, i szukanie w czasie pisania.
 - Nazwy z podkreślnikiem (ścieżki, zmienne) nie tracą go już w streszczeniach notatek.
 - Krótkie dopytanie w panelu („to dalej nie działa”) szuka w pamięci razem ze słowami poprzednich wiadomości, a samo „dzięki” albo „ok” niczego nie szuka.
 - Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.

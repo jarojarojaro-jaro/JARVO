@@ -3,6 +3,7 @@
 //! `Indeks` i `Skarbiec` pochodzą z `jarvo-skarbiec` (rdzeń Rusta); tutaj są metody potrzebne przez
 //! `mozg_sesji::Wiedza` i wykonanie tej cechy bez Pythona.
 
+use jarvo_skarbiec::jezyki::STOPSLOWA;
 use jarvo_skarbiec::wektory::wektor_do_bajtow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -41,14 +42,6 @@ const TOZSAMOSC: &str = "jarvo";
 const KSIEGA: &str = "bledy";
 const MAX_STRESZCZENIA_HUBA: usize = 1500;
 
-const STOPSLOWA: [&str; 67] = [
-    "i", "a", "w", "z", "na", "do", "to", "że", "ze", "się", "sie", "nie", "jak", "co", "czy", "dla", "od", "po",
-    "przez", "jest", "są", "sa", "the", "and", "or", "of", "for", "mi", "mnie", "ten", "ta", "te", "ale", "oraz", "o",
-    "kto", "we", "gdzie", "kiedy", "czym", "który", "która", "które", "ktory", "ktora", "ktore", "jaki", "jaka",
-    "jakie", "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam",
-    "nas", "moja", "mój", "moje",
-];
-
 fn slowo_re() -> &'static Regex {
     static RE: std::sync::LazyLock<Regex> = std::sync::LazyLock::new(|| Regex::new(r"\w+").expect("wzorzec słowa"));
     &RE
@@ -78,7 +71,7 @@ pub(crate) fn slowa(q: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for m in slowo_re().find_iter(&q.to_lowercase()) {
         let w = m.as_str();
-        if w.chars().count() >= 2 && !STOPSLOWA.contains(&w) && !out.iter().any(|x| x.as_str() == w) {
+        if w.chars().count() >= 2 && !STOPSLOWA.contains(w) && !out.iter().any(|x| x.as_str() == w) {
             out.push(w.to_owned());
         }
     }

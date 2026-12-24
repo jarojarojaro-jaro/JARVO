@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use jarvo_fundament::blad::Blad;
 use jarvo_skarbiec::indeks::Indeks;
+use jarvo_skarbiec::jezyki::{Slowa, po_angielsku};
 
 use crate::szkic::plik;
 use crate::szukanie::{self, Szukanie, slowa, slowa_lista};
@@ -23,63 +24,129 @@ const SLOW_POPRZEDNIEJ: usize = 8;
 const RRF_K: f64 = 10.0;
 
 /// Słowa wskazujące na wcześniejszą rozmowę, bez polskich znaków.
-const WSKAZUJACE: [&str; 38] = [
-    "to", "tam", "ten", "ta", "te", "tego", "tej", "tym", "tych", "tamto", "tamten", "tamta", "tu", "tutaj", "on",
-    "ona", "ono", "jego", "jej", "ich", "nim", "nia", "niego", "niej", "wyzej", "dalej", "znowu", "znow", "nadal",
-    "taki", "taka", "takie", "jeszcze", "wtedy", "it", "that", "this", "there",
-];
-const DROBNE: [&str; 50] = [
-    "dzieki",
-    "dzikei",
-    "dziekuje",
-    "dziekuwa",
-    "dzienki",
-    "thx",
-    "ok",
-    "oki",
-    "okej",
-    "okey",
-    "tak",
-    "ta",
-    "nie",
-    "no",
-    "dobra",
-    "dobrze",
-    "super",
-    "spoko",
-    "git",
-    "gites",
-    "luz",
-    "fajnie",
-    "swietnie",
-    "ekstra",
-    "sztos",
-    "zajebiscie",
-    "mega",
-    "bardzo",
-    "wielkie",
-    "jasne",
-    "pewnie",
-    "elo",
-    "siema",
-    "siemka",
-    "hej",
-    "czesc",
-    "yo",
-    "yoo",
-    "dobranoc",
-    "pozdro",
-    "xd",
-    "xdd",
-    "haha",
-    "hahaha",
-    "i",
-    "to",
-    "a",
-    "robota",
-    "robote",
-    "dobry",
-];
+const WSKAZUJACE: Slowa = Slowa::nowe(
+    &[
+        "to", "tam", "ten", "ta", "te", "tego", "tej", "tym", "tych", "tamto", "tamten", "tamta", "tu", "tutaj", "on",
+        "ona", "ono", "jego", "jej", "ich", "nim", "nia", "niego", "niej", "wyzej", "dalej", "znowu", "znow", "nadal",
+        "taki", "taka", "takie", "jeszcze", "wtedy",
+    ],
+    &[
+        "it", "its", "that", "this", "those", "these", "there", "them", "they", "he", "she", "him", "his", "her",
+        "same", "above", "again", "still", "one", "ones", "then", "previous", "earlier",
+    ],
+);
+/// Podziękowania, potwierdzenia i powitania, bez polskich znaków.
+const DROBNE: Slowa = Slowa::nowe(
+    &[
+        "dzieki",
+        "dzikei",
+        "dziekuje",
+        "dziekuwa",
+        "dzienki",
+        "ok",
+        "oki",
+        "okej",
+        "okey",
+        "tak",
+        "ta",
+        "nie",
+        "no",
+        "dobra",
+        "dobrze",
+        "super",
+        "spoko",
+        "git",
+        "gites",
+        "luz",
+        "fajnie",
+        "swietnie",
+        "ekstra",
+        "sztos",
+        "zajebiscie",
+        "mega",
+        "bardzo",
+        "wielkie",
+        "jasne",
+        "pewnie",
+        "elo",
+        "siema",
+        "siemka",
+        "hej",
+        "czesc",
+        "yo",
+        "yoo",
+        "dobranoc",
+        "pozdro",
+        "xd",
+        "xdd",
+        "haha",
+        "hahaha",
+        "i",
+        "to",
+        "a",
+        "robota",
+        "robote",
+        "dobry",
+    ],
+    &[
+        "thx",
+        "thanks",
+        "thank",
+        "you",
+        "ty",
+        "cheers",
+        "okay",
+        "k",
+        "kk",
+        "yes",
+        "yeah",
+        "yep",
+        "yup",
+        "sure",
+        "nope",
+        "nah",
+        "please",
+        "cool",
+        "great",
+        "nice",
+        "perfect",
+        "awesome",
+        "amazing",
+        "excellent",
+        "brilliant",
+        "lovely",
+        "good",
+        "fine",
+        "alright",
+        "right",
+        "got",
+        "it",
+        "that",
+        "s",
+        "gotcha",
+        "sounds",
+        "well",
+        "done",
+        "job",
+        "work",
+        "one",
+        "all",
+        "very",
+        "so",
+        "much",
+        "wow",
+        "lol",
+        "lmao",
+        "hi",
+        "hello",
+        "hey",
+        "morning",
+        "night",
+        "bye",
+        "mate",
+        "bro",
+    ],
+);
 const MAX_DROBNYCH: usize = 5;
 
 static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
@@ -87,13 +154,19 @@ static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").
 /// Podziękowanie, potwierdzenie albo powitanie: same drobne słowa, najwyżej kilka.
 pub fn drobna(tekst: &str) -> bool {
     let s = slowa_lista(tekst);
-    !tekst.contains('?') && !s.is_empty() && s.len() <= MAX_DROBNYCH && s.iter().all(|w| DROBNE.contains(&w.as_str()))
+    !tekst.contains('?') && !s.is_empty() && s.len() <= MAX_DROBNYCH && s.iter().all(|w| DROBNE.contains(w))
 }
 
 /// Krótka wiadomość albo taka, która wskazuje na wcześniejszą rozmowę.
 pub fn dopytanie(tekst: &str) -> bool {
     let n = tekst.trim().chars().count();
-    n <= KROTKIE || (n <= DOPYTANIE && slowa_lista(tekst).iter().any(|w| WSKAZUJACE.contains(&w.as_str())))
+    let wskazuje = || {
+        let s = slowa_lista(tekst);
+        let angielska = po_angielsku(&s);
+        s.iter()
+            .any(|w| WSKAZUJACE.en.contains(&w.as_str()) || (!angielska && WSKAZUJACE.contains(w)))
+    };
+    n <= KROTKIE || (n <= DOPYTANIE && wskazuje())
 }
 
 /// Zapytanie dopytania ze słowami poprzednich wiadomości (od najnowszej); `None`, gdy nie ma czego dołożyć.
@@ -169,6 +242,14 @@ mod testy {
             "no i git",
             "spoko, dzięki wielkie",
             "XD",
+            "thanks",
+            "cool",
+            "ok great",
+            "got it, thanks!",
+            "Nice one mate",
+            "yes please",
+            "that's perfect, thank you",
+            "ok dzięki bro",
         ] {
             assert!(drobna(t), "{t}");
         }
@@ -179,6 +260,11 @@ mod testy {
             "to działa?",
             "nie, w piątek",
             "dobra dobra dobra dobra dobra dobra",
+            "yes, do it",
+            "ok and the invoice",
+            "is it good?",
+            "no, on Friday",
+            "thanks, now restart the server",
         ] {
             assert!(!drobna(t), "{t}");
         }
@@ -197,6 +283,18 @@ mod testy {
         assert!(q.starts_with("to wgl nie działa") && q.contains("kosztuje") && q.contains("nexus"));
         assert!(!q.contains("kuriera") && !q.contains("x.com"));
         assert_eq!(z_poprzednimi("to wgl nie działa", &[]), None);
+        let dlugie = "and what about the invoices from the bakery in that second folder on the drive";
+        for t in [
+            "it still doesn't work",
+            "same as above",
+            "that one",
+            "a co z that one",
+            dlugie,
+        ] {
+            assert!(z_poprzednimi(t, &p).is_some_and(|q| q.contains("nexus")), "{t}");
+        }
+        let samo_en = "prepare a summary of all November invoices for the accountant and email the PDF on Friday";
+        assert_eq!(z_poprzednimi(samo_en, &p), None);
         let samo =
             "przygotuj proszę zestawienie wszystkich faktur za listopad dla księgowej i wyślij mailem do piątku rano";
         assert_eq!(z_poprzednimi(samo, &p), None);
