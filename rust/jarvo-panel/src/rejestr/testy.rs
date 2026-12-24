@@ -451,3 +451,38 @@ async fn czeka_tylko_za_tura_sprzed_wyslania() {
         assert_eq!(jako_tekst(rej.przebieg(&pid).unwrap().get("stan")), stan);
     }
 }
+
+#[test]
+fn zgoda_platnosci_ma_ryzyko_platnosci_i_ukrywa_plugin_approval_rule() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+    let wid = jako_tekst(wid.get("id"));
+    let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+        "lancuch_id": "a", "lancuch_zrodlo": "wpis", "payload": {"prosba": "przelej"}, "zaplecze": "hermes"});
+    let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+    let pid = jako_tekst(p.get("id"));
+    rej.w_pracy_w_tescie(&pid);
+    let p = rej.przebieg(&pid).unwrap();
+    let p = rej.zmien(&p, mapa_z_pol(vec![("stan", Value::String("pracuje".to_owned()))]));
+    let ev = serde_json::json!({
+        "request_id": "r1",
+        "pattern_key": "plugin_rule:jarvo-zgody:platnosc:0123456789:abcdef0123456789",
+        "command": "<mcp__kasa__zaplac> (plugin approval rule)",
+        "description": "jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn Kaszuby (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
+        "choices": ["once", "session", "always", "deny"],
+    });
+    let mut st = rej.stan_lock();
+    let p2 = rej.prosba_o_zgode_wew(&mut st, &p, &ev, "Sprawdzam uprawnienia do płatności.");
+    let z = p2.get("zgoda").and_then(Value::as_object).unwrap();
+    assert_eq!(jako_tekst(z.get("ryzyko")), "Agent chce zapłacić albo coś kupić");
+    assert_eq!(jako_tekst(z.get("polecenie")), "");
+    assert!(jako_tekst(z.get("opis")).contains("120 zł"));
+    assert_eq!(jako_tekst(z.get("co")), "Sprawdzam uprawnienia do płatności.");
+}

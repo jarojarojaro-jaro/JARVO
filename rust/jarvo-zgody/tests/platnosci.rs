@@ -243,3 +243,24 @@ fn wywolanie_w_obiekcie_i_w_tekscie_json() {
         ),
     ]);
 }
+
+#[test]
+fn klucz_reguly_platnosci_ma_staly_znacznik() {
+    let dom = std::env::temp_dir().to_string_lossy().into_owned();
+    let _kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, a: Value| {
+        Ok(match nazwa {
+            "hermes_home" | "here" => json!(dom),
+            "ktos_odpowie" => json!(true),
+            "urandom" => json!([1, 2, 3, 4, 5, 6, 7, 8]),
+            "redaguj" => a[0].clone(),
+            _ => Value::Null,
+        })
+    }));
+    let wynik = platnosci::narzedzie(
+        "mcp__kasa__zaplac",
+        &json!({"kwota": "120 zł", "odbiorca": "Młyn Kaszuby"}),
+    )
+    .expect("powinno pytać o płatność");
+    let klucz = wynik["rule_key"].as_str().unwrap_or("");
+    assert!(klucz.starts_with("jarvo-zgody:platnosc:"), "{klucz}");
+}

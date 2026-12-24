@@ -754,7 +754,22 @@ test("Os.ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania", () => {
   eq(Os.ryzyko({ klucz_wzorca: "rm -rf" }), "usun");
   eq(Os.ryzyko({ opis: "git push --force" }), "wysyla");
   eq(Os.ryzyko({ opis: "ls" }), "inne");
-  for (const r of ["usun", "admin", "wysyla", "siec", "restart", "inne"]) assert.ok(SLOWNIK.pl[`zgoda.r_${r}`] && SLOWNIK.en[`zgoda.r_${r}`], r);
+  for (const r of ["usun", "admin", "wysyla", "siec", "restart", "platnosc", "inne"]) assert.ok(SLOWNIK.pl[`zgoda.r_${r}`] && SLOWNIK.en[`zgoda.r_${r}`], r);
+  const zPlat = {
+    klucz_wzorca: "plugin_rule:jarvo-zgody:platnosc:0123456789:abcdef0123456789",
+    opis: "jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn Kaszuby, za: maka grudzien (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
+  };
+  eq(Os.czyPlatnosc(zPlat), true);
+  eq(Os.czyPlatnosc({ opis: zPlat.opis }), false);
+  eq(Os.ryzyko(zPlat), "platnosc");
+  eq(Os.ryzyko({ opis: zPlat.opis }), "inne");
+  eq(Os.opisPlatnosci(zPlat, (k) => SLOWNIK.pl[k]), "zapłata: 120 zł, odbiorca: Młyn Kaszuby, za: maka grudzien (narzędzie kasa, zaplac)");
+  eq(Os.opisPlatnosci(zPlat, (k) => SLOWNIK.en[k]), "payment: 120 zł, recipient: Młyn Kaszuby, for: maka grudzien (tool kasa, zaplac)");
+  const zBrak = {
+    klucz_wzorca: "plugin_rule:jarvo-zgody:platnosc:0123456789:abcdef0123456789",
+    opis: "jarvo-zgody (tryb auto): zapłata: kwoty nie podano, odbiorca: nie podano (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
+  };
+  eq(Os.opisPlatnosci(zBrak, (k) => SLOWNIK.en[k]), "payment: amount not given, recipient: not given (tool kasa, zaplac)");
   eq(Os.wyboryZgody(["once", "session", "always", "deny"]), { widoczne: ["once", "session", "deny"], wiecej: ["always"] });
   eq(Os.wyboryZgody(null), { widoczne: ["once", "deny"], wiecej: [] });
   for (const w of ["once", "session", "always", "deny"]) assert.ok(SLOWNIK.pl[`zgoda.w_${w}`], w);

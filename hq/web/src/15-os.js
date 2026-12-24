@@ -655,7 +655,25 @@ const Os = (() => {
     [/git.?push|force.?push|publish|deploy/i, "wysyla"], [/curl|wget|network|http|ssh|scp|invoke-webrequest|\biwr\b/i, "siec"],
     [/kill|shutdown|reboot|systemctl|stop-process|restart-computer|launchctl/i, "restart"],
     [/:write_file:|:patch:|write_file|\bpatch\b/i, "zapis"]];
+  const czyPlatnosc = (zgoda) => String((zgoda && zgoda.klucz_wzorca) || "").replace(/^plugin_rule:/, "").startsWith("jarvo-zgody:platnosc:");
+  const OPIS_PLATNOSCI_RE = /^zapłata: (.*?)(?:, ilość: (.*?))?, odbiorca: (.*?)(?:, za: (.*?))? \(narzędzie ([^)]+)\)$/;
+  function opisPlatnosci(zgoda, t) {
+    if (!czyPlatnosc(zgoda)) return "";
+    const raw = String((zgoda && zgoda.opis) || "")
+      .replace(/^jarvo-zgody \([^)]*\):\s*/, "")
+      .replace(/\.\s*Zgoda = Twoje „tak” dla tej jednej płatności\.$/, "")
+      .trim();
+    if (!raw) return "";
+    const m = OPIS_PLATNOSCI_RE.exec(raw);
+    if (!m || !t) return raw;
+    const [, ile, ilosc, odb, za, narz] = m;
+    const kwota = ile === "kwoty nie podano" ? t("zgoda.p_brak_kwoty") : ile;
+    const odbiorca = odb === "nie podano" ? t("zgoda.p_brak_odbiorcy") : odb;
+    return `${t("zgoda.p_zaplata")}: ${kwota}${ilosc ? `, ${t("zgoda.p_ilosc")}: ${ilosc}` : ""}, `
+      + `${t("zgoda.p_odbiorca")}: ${odbiorca}${za ? `, ${t("zgoda.p_za")}: ${za}` : ""} (${t("zgoda.p_narzedzie")} ${narz})`;
+  }
   function ryzyko(zgoda) {
+    if (czyPlatnosc(zgoda)) return "platnosc";
     const t = `${(zgoda && zgoda.klucz_wzorca) || ""} ${(zgoda && zgoda.opis) || ""}`;
     const r = RYZYKA.find(([w]) => w.test(t));
     return r ? r[1] : "inne";
@@ -871,7 +889,7 @@ const Os = (() => {
 
   return { KONCOWE, PONOWIALNE, DO_ZATRZYMANIA, porownaj, FILTRY, listaStrona, listaZmiana, listaUsun, osStrona, osWpis,
     zWpisu, zMigawki, przebieg, dodajPrzebiegi, scalPrzebieg, zastosujZdarzenie, widok, stabilny, rowneAktywne, kartyWatku,
-    noweOdTad, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
+    noweOdTad, czyPlatnosc, opisPlatnosci, ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania, klasaBledu, postepCzytania, postepGenerowania, czytaRozmowe,
     szczegolKroku, wynikDelegacji, agenciRozmowcow, rozmowcaWatku, ciecie, odpowiedzNaDopisek,
     podzialDymka, czesciTury, pierwszyTekst, automat, ostatniaGranica, zaOddaniem, szkielety, czekaWiadomosc, wiodacy, pracaPrzed, ZNACZNIK_ODDAJ,
     prosbaPlatnosci, PROSBA_PLATNOSCI_G };

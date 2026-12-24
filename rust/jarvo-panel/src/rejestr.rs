@@ -2601,7 +2601,18 @@ impl Rejestr {
         let agent = jako_tekst(p.get("agent"));
         let wygasa_at = od + self.czas_zgody(&agent);
         let opis = skroc(&crate::utajnij(&jako_tekst(ev.get("description"))), 500);
-        let polecenie = skroc(&crate::utajnij(&jako_tekst(ev.get("command"))), 2000);
+        let klucz_wzorca = jako_tekst(ev.get("pattern_key"));
+        let platnosc = czy_platnosc(&klucz_wzorca);
+        let polecenie = if platnosc {
+            let surowy = crate::utajnij(&jako_tekst(ev.get("command")));
+            if surowy.contains("(plugin approval rule)") {
+                String::new()
+            } else {
+                skroc(&surowy, 2000)
+            }
+        } else {
+            skroc(&crate::utajnij(&jako_tekst(ev.get("command"))), 2000)
+        };
         let co = crate::utajnij(&zdanie_zgody(komentarz));
         let mut zgoda = Map::new();
         zgoda.insert("request_id".to_owned(), Value::String(rid));
@@ -2613,10 +2624,7 @@ impl Rejestr {
         zgoda.insert("polecenie".to_owned(), Value::String(polecenie));
         zgoda.insert("wybory".to_owned(), Value::Array(wybory));
         zgoda.insert("co".to_owned(), Value::String(co));
-        zgoda.insert(
-            "klucz_wzorca".to_owned(),
-            Value::String(jako_tekst(ev.get("pattern_key"))),
-        );
+        zgoda.insert("klucz_wzorca".to_owned(), Value::String(klucz_wzorca));
         let stan = jako_tekst(p.get("stan"));
         if matches!(
             stan.as_str(),
@@ -7132,7 +7140,17 @@ fn wykonawca_z(runtime: Option<&Value>) -> Option<Value> {
     Some(Value::Object(dane))
 }
 
+fn czy_platnosc(klucz: &str) -> bool {
+    klucz
+        .strip_prefix("plugin_rule:")
+        .unwrap_or(klucz)
+        .starts_with("jarvo-zgody:platnosc:")
+}
+
 fn ryzyko(ev: &Value) -> &'static str {
+    if czy_platnosc(&jako_tekst(ev.get("pattern_key"))) {
+        return "Agent chce zapłacić albo coś kupić";
+    }
     let mut tekst = format!(
         "{} {}",
         jako_tekst(ev.get("pattern_key")),
