@@ -2976,7 +2976,7 @@
             {
               "nazwa": "flota",
               "aliasy": [],
-              "pomoc": "flota: oś zadań (flota os) i odwołanie zadania (flota stop)",
+              "pomoc": "flota: oś zadań (flota os), miejsce na ciężką pracę (flota miejsce) i odwołanie zadania (flota stop)",
               "parser": {
                 "prog": "jarvo flota",
                 "opis": "`jarvo flota os`: co zlecono flocie danego dnia, kto pracuje teraz i które urządzenia są zajęte (baza zbierana przez panel).",
@@ -3083,6 +3083,148 @@
                                       "akcja": "_StoreAction",
                                       "typ": "str",
                                       "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--json"
+                                      ],
+                                      "dest": "json",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "wynik w JSON",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          },
+                          {
+                            "nazwa": "miejsce",
+                            "aliasy": [],
+                            "pomoc": "czy jest miejsce na ciężką pracę: wolne, zajęte przez kogo i do kiedy, albo wolna maszyna",
+                            "parser": {
+                              "prog": "jarvo flota miejsce",
+                              "opis": "Zapytaj przed budową, testami albo renderem. Wolne: kod 0 i miejsce od razu zajęte. Zajęte: kod 75, kto pracuje, do kiedy mniej więcej i wolna maszyna. Po -- polecenie, które rusza tylko wtedy, gdy jest miejsce.",
+                              "skroty": true,
+                              "wykluczenia": [],
+                              "grupy": [
+                                {
+                                  "tytul": "argumenty",
+                                  "akcje": [
+                                    {
+                                      "flagi": [],
+                                      "dest": "polecenie_pracy",
+                                      "nargs": "*",
+                                      "metavar": "POLECENIE",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "polecenie do uruchomienia, gdy jest miejsce (po --)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    }
+                                  ]
+                                },
+                                {
+                                  "tytul": "opcje",
+                                  "akcje": [
+                                    {
+                                      "flagi": [
+                                        "-h",
+                                        "--help"
+                                      ],
+                                      "dest": "help",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "pokaż tę pomoc i zakończ",
+                                      "dzieci": [],
+                                      "akcja": "_HelpAction",
+                                      "typ": "str",
+                                      "domyslna": "==SUPPRESS=="
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--rdzenie"
+                                      ],
+                                      "dest": "rdzenie",
+                                      "nargs": null,
+                                      "metavar": "N",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "ile rdzeni weźmie praca (domyślnie 1)",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "float",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--minut"
+                                      ],
+                                      "dest": "minut",
+                                      "nargs": null,
+                                      "metavar": "N",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "ile minut mniej więcej potrwa",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "float",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--opis"
+                                      ],
+                                      "dest": "opis",
+                                      "nargs": null,
+                                      "metavar": "TEKST",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "co to za praca, po ludzku",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "str",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--czekaj"
+                                      ],
+                                      "dest": "czekaj",
+                                      "nargs": null,
+                                      "metavar": "N",
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "czekaj na miejsce do N minut",
+                                      "dzieci": [],
+                                      "akcja": "_StoreAction",
+                                      "typ": "float",
+                                      "domyslna": null
+                                    },
+                                    {
+                                      "flagi": [
+                                        "--wlasciciel"
+                                      ],
+                                      "dest": "wlasciciel",
+                                      "nargs": "0",
+                                      "metavar": null,
+                                      "wybory": null,
+                                      "wymagane": false,
+                                      "pomoc": "czeka na to właściciel: ma pierwszeństwo przed pracą w tle",
+                                      "dzieci": [],
+                                      "akcja": "_StoreTrueAction",
+                                      "typ": "str",
+                                      "domyslna": false
                                     },
                                     {
                                       "flagi": [

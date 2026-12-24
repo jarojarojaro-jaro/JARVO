@@ -5,6 +5,11 @@
 - Pasek „10 subagentów pracuje” stoi na telefonie zawsze, także przy pisaniu, a dolne menu chowa się tylko pod prawdziwą klawiaturą; po powrocie do aplikacji pole działa od pierwszego stuknięcia, a rozmowa otwarta z powiadomienia ma ten sam ekran co z menu.
 - Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.
 - W polu daty i godziny Jarvo wpisuje całą wartość albo sam dzień, miesiąc czy minutę, a data w złym zapisie nie czyści już pola.
+- Oś floty pokazuje, kto teraz pracuje, nad czym, na czym i ile naprawdę zajmuje: także podagenci Operatora i Kernela, prace w tle i maszyny poza serwerem. Zużycie liczy się z grup systemowych i drzewa procesów, więc winnym przeciążenia jest ten, kto bierze procesor.
+- `jarvo flota miejsce` mówi przed budową, testami albo renderem, czy jest miejsce, kto zajmuje serwer i do kiedy, albo na którą wolną maszynę iść. Praca, na którą czeka właściciel, ma pierwszeństwo.
+- Gdy serwer jest zajęty, widzę przed turą, kto go zajmuje i gdzie jest miejsce.
+- Meldunek programu nie wchodzi w trwającą pracę: czeka, aż ją skończę. W rozmowie jest cienką szarą linią, a na osi ma nazwę programu, a nie właściciela.
+- Na osi w toku jest ostatnia wiadomość właściciela, a odłożone zadanie i wiadomość w kolejce mają stan „czeka w kolejce”.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.
@@ -17,7 +22,7 @@
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
 - Lista nad polem wiadomości pokazuje najpierw subagentów: pełna nazwa, model i wysiłek, jedno zdanie o robocie, kroki, koszt i czas. Procesy w tle, na przykład tunele i podglądy, stoją pod nimi w jednej zwiniętej linii i nie liczą się do pracujących.
-- Gdy podagent albo praca w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymana, od razu stoi to w rozmowie z początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie.
+- Gdy podagent albo osobny agent w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymany, od razu stoi to w rozmowie z czasem pracy, początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie. Końce programów, na przykład budów i tuneli, nie trafiają do rozmowy.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Przed odpowiedzią agent widzi z notatek także zdania, które pasują do pytania, a nie samo streszczenie, więc częściej odpowiada od razu, bez otwierania notatek.

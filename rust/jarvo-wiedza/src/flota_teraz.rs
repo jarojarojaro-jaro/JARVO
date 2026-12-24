@@ -584,6 +584,62 @@ pub fn blok(
     Ok(wynik)
 }
 
+/// Dwie linie o serwerze z obrazu panelu (`flota-teraz.json`), tylko gdy jest zajęty: kto go zajmuje, gdzie jest
+/// miejsce i że ciężka praca najpierw pyta. Wolny serwer, brak obrazu albo obraz starszy niż minuta nic nie dodaje.
+pub fn maszyna(obraz: &Path, wlasne: &HashSet<String>, teraz: f64) -> String {
+    let Some(d) = std::fs::read(obraz)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .filter(|d| teraz - d["at"].as_f64().unwrap_or(0.0) < 60.0)
+    else {
+        return String::new();
+    };
+    let lista = |k: &str| d[k].as_array().map_or(&[] as &[Value], Vec::as_slice);
+    let Some(s) = lista("maszyny")
+        .iter()
+        .find(|m| m["id"] == "serwer" && m["stan"] != "wolna")
+    else {
+        return String::new();
+    };
+    let cpu = |p: &Value| p["cpu"].as_f64().unwrap_or(0.0);
+    let rdzenie = s["rdzenie"].as_f64().unwrap_or(1.0).max(1.0);
+    let mut prace: Vec<&Value> = lista("prace")
+        .iter()
+        .filter(|p| !matches!(p["rodzaj"].as_str(), Some("tlo" | "system")) && cpu(p) >= 0.2)
+        .filter(|p| !wlasne.iter().any(|w| p["id"] == w.as_str()))
+        .collect();
+    prace.sort_by(|a, b| cpu(b).total_cmp(&cpu(a)));
+    let kto: Vec<String> = prace
+        .iter()
+        .take(3)
+        .map(|p| {
+            format!(
+                "{} {:.0}%",
+                p["nazwa"].as_str().unwrap_or("?"),
+                cpu(p) / rdzenie * 100.0
+            )
+        })
+        .collect();
+    let wolne: Vec<&str> = lista("maszyny")
+        .iter()
+        .filter(|m| m["ciezka"] == true && m["kto"].as_array().is_some_and(Vec::is_empty))
+        .filter(|m| matches!(m["stan"].as_str(), None | Some("spi" | "wolna")))
+        .filter_map(|m| m["nazwa"].as_str())
+        .collect();
+    let mut t = format!(
+        "Serwer zajęty w {:.0}%",
+        s["zajete"].as_f64().unwrap_or(0.0) / rdzenie * 100.0
+    );
+    if !kto.is_empty() {
+        t.push_str(&format!(": {}", kto.join(", ")));
+    }
+    if !wolne.is_empty() {
+        t.push_str(&format!(". Wolne maszyny: {}", wolne.join(", ")));
+    }
+    t + ".\nBudowę, testy i render zaczynaj przez `jarvo flota miejsce --opis \"co\" -- polecenie`: ruszy, gdy jest miejsce, \
+         a gdy nie ma, powie, kto pracuje i dokąd iść."
+}
+
 fn brak_argumentu(klucz: &str) -> Blad {
     Blad::komunikat(Rodzaj::ZlyTyp, format!("brak argumentu: {klucz}"))
 }
@@ -1215,6 +1271,33 @@ mod testy {
                 ..
             }
         ));
+    }
+
+    #[test]
+    fn maszyna_mowi_kto_zajmuje_serwer_i_gdzie_isc() {
+        let kat = Katalog::nowy();
+        let plik = kat.sciezka().join("obraz.json");
+        let obraz = |stan: &str| {
+            json!({"at": 100.0, "maszyny": [
+                {"id": "serwer", "rdzenie": 4, "zajete": 3.2, "stan": stan},
+                {"id": "f1", "nazwa": "flota-01", "ciezka": true, "stan": "zajeta", "kto": []},
+                {"id": "f3", "nazwa": "flota-03", "ciezka": true, "stan": "spi", "kto": []}
+            ], "prace": [
+                {"id": "s:op/Testy", "nazwa": "Testy", "rodzaj": "podagent", "cpu": 1.6},
+                {"id": "sesja:moja", "nazwa": "Jarvo", "rodzaj": "rozmowa", "cpu": 0.8},
+                {"id": "silnik", "nazwa": "silnik", "rodzaj": "tlo", "cpu": 0.4}
+            ]})
+        };
+        std::fs::write(&plik, obraz("przeciazona").to_string()).unwrap();
+        let moje = zbior(&["sesja:moja"]);
+        let t = maszyna(&plik, &moje, 110.0);
+        assert!(
+            t.starts_with("Serwer zajęty w 80%: Testy 40%. Wolne maszyny: flota-03.\nBudowę"),
+            "{t}"
+        );
+        assert_eq!(maszyna(&plik, &moje, 200.0), "", "stary obraz");
+        std::fs::write(&plik, obraz("wolna").to_string()).unwrap();
+        assert_eq!(maszyna(&plik, &moje, 110.0), "");
     }
 
     #[test]

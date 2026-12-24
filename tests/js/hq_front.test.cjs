@@ -12,16 +12,17 @@ const assert = require("assert");
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
   "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
-  "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
+  "64-raporty.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
+const PO = "\n;({ krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
 const M = vm.runInContext(kod, kontekst, { filename: "hq-front.js" });
 const { T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, Komendy, modelLokalny, zLokalnym, rTempa, rModel,
   osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania } = M;
+const { ostPodzial, ostTrzymaj, ostProcent, ostWinny } = M;
 const { kolejkaPrzegladu, kluczOznaczenia, otwarteKarty } = M;
 
 let ile = 0;
@@ -457,6 +458,9 @@ test("Os.automat: meldunek programu to pierwsze zdanie i całość, słowa wła�
   eq(Os.automat("[Automat Operatora, nie JARO] Budowa 0.301 skończona: UDANE. Log: /tmp/a.log\nogon"),
     { zdanie: "Budowa 0.301 skończona: UDANE.", tekst: "Budowa 0.301 skończona: UDANE. Log: /tmp/a.log\nogon" });
   eq(Os.automat("[Automat Operatora, nie JARO] bez kropki\ndruga linia"), { zdanie: "bez kropki", tekst: "bez kropki\ndruga linia" });
+  // 24.12: ten meldunek stał w rozmowie jako dymek właściciela, a w osi podpisany jego imieniem
+  eq(Os.automat("[Strażnik CPU serwera, nie właściciel] Twój proces liczy na serwerze. Zatrzymaj go."),
+    { zdanie: "Twój proces liczy na serwerze.", tekst: "Twój proces liczy na serwerze. Zatrzymaj go." });
   assert.strictEqual(Os.automat("to pisał automat, nie JARO"), null);
   assert.strictEqual(Os.automat("[JARO] pilne"), null);
   assert.strictEqual(Os.automat(undefined), null);
@@ -1199,6 +1203,25 @@ test("Oś floty: kolejność (w toku i pytanie od najstarszego, reszta od najnow
     { id: "r", stan: "gotowe", start_at: null, koniec_at: ts("2026-11-28T09:30:00") }];
   eq(osfPorzadek(z).map((w) => w.id), ["c", "b", "d", "r", "a"]);
   eq(z.map((w) => w.id), ["a", "b", "c", "d", "r"]);                             // bez zmiany wejścia
+});
+test("Teraz we flocie: praca w tle liczy się podagentowi, który ją puścił, a winnym jest najcięższy, nie „render”", () => {
+  const d = { at: 1, maszyny: [{ id: "serwer", rdzenie: 4 }, { id: "flota-02" }], prace: [
+    { id: "sesja:x", rodzaj: "rozmowa", agent: "jarvo", cpu: 0.6, wlasciciel: true, od: 5 },
+    { id: "s:op/Testy", rodzaj: "podagent", nazwa: "Testy", cpu: 0.4, pamiec: 10, gdzie: ["serwer"], od: 1 },
+    { id: "w:op/1", rodzaj: "praca", nazwa: "budowa", rodzic: "s:op/Testy", cpu: 1.2, pamiec: 5, gdzie: ["serwer", "flota-02"], od: 2 },
+    { id: "w:op/2", rodzaj: "praca", nazwa: "tunel", rodzic: "s:op", cpu: 0, gdzie: ["serwer"], od: 3 },
+    { id: "s:op/Inny", rodzaj: "podagent", nazwa: "Inny", cpu: 0.5, od: 4 }, { id: "system", rodzaj: "system", cpu: 0.3 }] };
+  const o = ostPodzial(d), testy = o.prace[1];
+  eq(o.prace.map((p) => p.id), ["sesja:x", "s:op/Testy", "s:op/Inny"]);          // na co czeka właściciel, potem najcięższa
+  eq([+testy.cpu.toFixed(2), testy.pamiec, testy.gdzie, testy.prace.length], [1.6, 15, ["serwer", "flota-02"], 1]);
+  eq([o.wTle.map((p) => p.id), o.reszta.map((p) => p.id), o.maszyny.length], [["w:op/2"], ["system"], 1]);
+  assert.strictEqual(ostWinny(o.prace).id, "s:op/Testy");
+  assert.strictEqual(d.prace[1].cpu, 0.4);                                         // dane z serwera bez zmian
+  const suma = (l) => l.reduce((n, p) => n + p.cpu, 0);
+  assert.ok(Math.abs(suma(o.prace) + suma(o.wTle) + suma(o.reszta) - suma(d.prace)) < 1e-9);
+  eq(ostTrzymaj(o.prace, ["s:op/Inny", "sesja:x"]).map((p) => p.id), ["s:op/Inny", "sesja:x", "s:op/Testy"]);
+  eq([ostProcent(1.9, 4), ostProcent(0.01, 4), ostProcent(0, 4)], ["48%", "<1%", "0%"]);
+  eq(ostPodzial(null).prace, []);
 });
 test("Oś floty: dzieci pod rodzicem, grupa z czymś w toku na górze, sierota i pętla jako zwykłe linie", () => {
   const g = (h) => ts(`2026-11-28T${h}:00`);
@@ -1943,6 +1966,9 @@ test("koniec podagenta w trakcie tury: wpis od razu na osi, nad jedynym żywym d
   const v = Os.widok(s.os.w1.pozycje, [praca]);
   eq(v.map((x) => x.id), ["e1", "e2", "z:p1"]);
   assert.strictEqual(v[1].wpis.dane.typ, "koniec_pracy");
+  // koniec programu z wersji 309 leży w bazie, ale na osi go nie ma
+  const program = { id: "e3", rodzaj: "system", ts: 131, wpis: { ...wpis, id: "e3", dane: { ...wpis.dane, nazwa: "Pośrednik modelu", log: true } } };
+  eq(Os.widok([...s.os.w1.pozycje, program], [praca]).map((x) => x.id), ["e1", "e2", "z:p1"]);
 });
 
 // ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
@@ -2359,7 +2385,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     const k = (nazwa, stan = "gotowe", x = {}) => ({ klucz: "s:op", nazwa, stan, skrot: "Raport gotowy.", at: 1, ...x });
     P.T.wymus = "pl";
     assert.strictEqual(P.opisKonca({ stan: "gotowe", od: 1000, koniec: 1000 + 92 * 60 }), "skończył · 1 h 32 min");
-    assert.strictEqual(P.opisKonca({ stan: "blad", kod: 4, od: null, koniec: 5 }), "padł · kod 4");
+    assert.strictEqual(P.opisKonca({ stan: "blad", kod: 4, od: null, koniec: 5 }), "padł");
     assert.strictEqual(P.opisKonca({ stan: "przerwany" }), "zatrzymany");
     assert.strictEqual(P.podpisLinku("https://www.github.com/a/b/pull/118?x=1"), "github.com/…/118");
     assert.strictEqual(P.podpisLinku("https://jarvo.dev/"), "jarvo.dev");

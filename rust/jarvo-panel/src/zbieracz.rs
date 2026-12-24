@@ -28,6 +28,7 @@ use rusqlite::types::{Type, Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use serde_json::{Map, Number, Value};
 
+use crate::flota_teraz::{Listy, Otwarty, Teraz};
 use crate::przypomnienia;
 use crate::redakcja::utajnij_krok;
 
@@ -38,11 +39,15 @@ const TYTUL_MAKS: usize = 120;
 const WYNIK_MAKS: usize = 300;
 pub(crate) const TEKST_MAKS: usize = 20_000;
 const ZAKLADKA_S: f64 = 120.0;
+const ZAKLADKA_WIERSZY: i64 = 100;
 const WYNIK_WSTECZ_S: f64 = 2.0 * 86400.0;
 const ZAJETY_S: f64 = 600.0;
 /// Rutyna dłuższa niż tyle jest na osi jako praca w toku; krótsza pojawia się dopiero z raportem.
 const RUTYNA_W_TOKU_S: f64 = 300.0;
 const ZDARZENIE_MAKS: usize = 100;
+/// Krótsza wiadomość („A jakiego”) nie mówi, nad czym sesja pracuje.
+const TEMAT_OD: usize = 25;
+const OPIS_MAKS: usize = 220;
 
 const KOLUMNY: [&str; 17] = [
     "id",
@@ -261,6 +266,15 @@ struct Zbieracz {
     wpisy_omp_syg: Option<Option<StatSciezki>>,
     wpisy_omp_cache: Arc<Vec<(String, Wpis)>>,
     runda_at: f64,
+    /// Najwyższy `rowid` przebiegów z poprzedniego odczytu: od drugiego bazę czyta się tylko od tego miejsca, bo
+    /// kolumna czasu nie ma indeksu, a wiersze są duże.
+    przebiegi_rowid: i64,
+    /// Ostatnia wiadomość właściciela w trwającej turze sesji omp, która mówi, nad czym sesja pracuje.
+    tematy: HashMap<String, String>,
+    /// Zwykły czas pracy o danym tytule (`zwykle_trwa`).
+    trwaja: HashMap<String, Option<f64>>,
+    /// Podagenci i prace w tle sesji omp na tę rundę: klucz sesji i jej lista z panelu; brak = runda ich nie czytała.
+    prace: Option<Listy>,
     zmienione: Vec<(String, Map<String, Value>)>,
 }
 
@@ -607,7 +621,8 @@ fn czas_tury_z(v: Option<&Value>) -> Option<f64> {
 
 fn stan_przebiegu(stan: &str) -> &'static str {
     match stan {
-        "kolejka" | "wysylanie" | "przyjety" | "pracuje" | "czeka_na_ture" | "zatrzymywanie" | "dopisany" => "w_toku",
+        "kolejka" => "czeka",
+        "wysylanie" | "przyjety" | "pracuje" | "czeka_na_ture" | "zatrzymywanie" | "dopisany" => "w_toku",
         "czeka_na_zgode" => "pytanie",
         "gotowe" | "wlaczony" => "gotowe",
         "zatrzymane" | "przerwane" | "anulowane" => "przerwane",
@@ -841,6 +856,7 @@ fn otworz_baze_glowna(plik: &Path) -> Wynik<Connection> {
         Ok(()) => {
             conn.execute_batch("COMMIT")?;
             ukryj_w_starych_wpisach(&conn)?;
+            podpisz_automaty(&conn)?;
             Ok(conn)
         }
         Err(e) => {
@@ -930,6 +946,10 @@ impl Zbieracz {
             wpisy_omp_syg: None,
             wpisy_omp_cache: Arc::new(Vec::new()),
             runda_at: 0.0,
+            przebiegi_rowid: 0,
+            tematy: HashMap::new(),
+            trwaja: HashMap::new(),
+            prace: None,
             zmienione: Vec::new(),
         }
     }
@@ -1078,7 +1098,7 @@ impl Zbieracz {
         let wzor = format!("{prefiks}%");
         Ok(zapytanie_conn(
             &g,
-            "SELECT * FROM zadania WHERE id LIKE ? AND stan IN ('w_toku', 'pytanie')",
+            "SELECT * FROM zadania WHERE id LIKE ? AND stan IN ('w_toku', 'pytanie', 'czeka')",
             &[SqlValue::Text(wzor)],
         )?)
     }
@@ -1280,7 +1300,15 @@ impl Zbieracz {
             self.stan_zrodel.insert("t:".to_owned(), StanZrodla::Flaga);
         }
 
-        for nazwa in ["przebiegi", "karty", "rutyny_w_toku", "rutyny", "omp", "zasoby"] {
+        for nazwa in [
+            "przebiegi",
+            "karty",
+            "rutyny_w_toku",
+            "rutyny",
+            "omp",
+            "podagenci",
+            "zasoby",
+        ] {
             self.do_zatwierdzenia.clear();
             let wynik = match nazwa {
                 "przebiegi" => self.przebiegi(teraz),
@@ -1288,6 +1316,7 @@ impl Zbieracz {
                 "rutyny_w_toku" => self.rutyny_w_toku(teraz),
                 "rutyny" => self.rutyny(teraz),
                 "omp" => self.omp(teraz),
+                "podagenci" => self.podagenci(teraz),
                 "zasoby" => self.zasoby(teraz),
                 _ => Ok(()),
             };
@@ -1371,10 +1400,14 @@ impl Zbieracz {
                    LEFT JOIN czlonkowie c ON c.watek_id = p.watek_id AND c.agent = p.agent AND c.rola = p.rola \
                    WHERE ";
         let mut wiersze: Map<String, Value> = Map::new();
+        let ostatni: i64 =
+            zablokuj(conn.as_ref()).query_row("SELECT COALESCE(MAX(rowid), 0) FROM przebiegi", [], |r| r.get(0))?;
+        // przy pustej albo podmienionej bazie zapas schodzi poniżej zera i czyta się całość
+        let od_wiersza = std::mem::replace(&mut self.przebiegi_rowid, ostatni).min(ostatni) - ZAKLADKA_WIERSZY;
         for row in zapytanie_arc(
             &conn,
-            &format!("{sql}p.utworzony_at > ? ORDER BY p.utworzony_at"),
-            &[SqlValue::Real(znak - ZAKLADKA_S)],
+            &format!("{sql}p.rowid > ? AND p.utworzony_at > ? ORDER BY p.utworzony_at"),
+            &[SqlValue::Integer(od_wiersza), SqlValue::Real(znak - ZAKLADKA_S)],
         )? {
             let id = tekst_lub_pusty(row.get("id"));
             wiersze.insert(id, Value::Object(row));
@@ -1452,6 +1485,20 @@ impl Zbieracz {
             }
         }
 
+        let tury_omp = tury_omp(&conn)?;
+        self.tematy = tury_omp
+            .iter()
+            .filter(|(_, t)| !t.temat.is_empty())
+            .map(|(a, t)| (a.trim_start_matches("s:").to_owned(), opis_wiadomosci(&t.temat)))
+            .collect();
+        for t in tury_omp.values() {
+            if wiersze.contains_key(&t.ostatnia) {
+                continue;
+            }
+            for row in zapytanie_arc(&conn, &format!("{sql}p.id = ?"), &[SqlValue::Text(t.ostatnia.clone())])? {
+                wiersze.insert(t.ostatnia.clone(), Value::Object(row));
+            }
+        }
         let mut wpisy_omp: Option<Arc<Vec<(String, Wpis)>>> = None;
         let mut nowy_znak = znak;
         for value in wiersze.values() {
@@ -1478,7 +1525,13 @@ impl Zbieracz {
             if let Some(stare) = &stary
                 && czy_koncowy_stan(&tekst_lub_pusty(stare.get("stan")))
             {
-                continue;
+                // ostatnia wiadomość dopisana do trwającej tury sesji omp wraca na oś jako praca w toku
+                let trwa = tury_omp
+                    .get(&tekst_lub_pusty(r.get("agent")))
+                    .is_some_and(|t| t.ostatnia == tekst_lub_pusty(r.get("id")));
+                if !trwa {
+                    continue;
+                }
             }
             let mut stan_p = tekst_lub_pusty(r.get("stan"));
             if stan_p == "wlaczony"
@@ -1488,9 +1541,17 @@ impl Zbieracz {
                 let klucz = tekst_pythona(v);
                 stan_p = stany_celow.get(&klucz).cloned().unwrap_or_else(|| "gotowe".to_owned());
             }
-            let stan = stan_przebiegu(&stan_p);
+            let mut stan = stan_przebiegu(&stan_p);
             let mut agent = tekst_lub_pusty(r.get("agent"));
             let omp = r.get("zaplecze").and_then(Value::as_str) == Some("omp") || agent.starts_with("s:");
+            let tura = tury_omp.get(&agent);
+            let mut koniec_w_turze = None;
+            if let Some(t) = tura {
+                (stan, koniec_w_turze) = t.stan(&tekst_lub_pusty(r.get("id")), utworzony, &stan_p, stan);
+            } else if omp && stan_p == "wlaczony" && stary.is_some() {
+                // tura skończyła się teraz, a nie w chwili, gdy doszła do niej ta wiadomość
+                koniec_w_turze = Some(teraz);
+            }
             if let Some(reszta) = agent.strip_prefix("s:") {
                 agent = reszta.to_owned();
             }
@@ -1520,7 +1581,13 @@ impl Zbieracz {
                 let b = r.get("ostatnie_zdarzenie_at").unwrap_or(&puste);
                 let c = r.get("utworzony_at").unwrap_or(&puste);
                 let v = pierwsza_prawdziwa([a, b, c]);
-                if v.is_null() { None } else { Some(float_z_wartosci(v)?) }
+                if koniec_w_turze.is_some() {
+                    koniec_w_turze
+                } else if v.is_null() {
+                    None
+                } else {
+                    Some(float_z_wartosci(v)?)
+                }
             } else {
                 None
             };
@@ -1547,8 +1614,12 @@ impl Zbieracz {
                 "wlasciciel" | "decyzja" | "nadzor" => "JARO".to_owned(),
                 _ => agent.clone(),
             };
-            if zlecil == "JARO" && prompt.trim_start_matches(system::py_isspace).starts_with("(Operator") {
-                zlecil = "Operator".to_owned();
+            if zlecil == "JARO" {
+                if let Some(automat) = crate::os_floty::automat(&prompt) {
+                    zlecil = automat.to_owned();
+                } else if prompt.trim_start_matches(system::py_isspace).starts_with("(Operator") {
+                    zlecil = "Operator".to_owned();
+                }
             }
             if zrodlo == "przekaz"
                 && let Some(v) = r.get("przekaz_z")
@@ -1825,7 +1896,9 @@ impl Zbieracz {
         for (t, rodzic, bieg, ostatnie) in &karty {
             let status = tekst_lub_pusty(t.get("status"));
             let stan = match status.as_str() {
-                "triage" | "todo" | "ready" | "scheduled" | "running" | "review" => "w_toku",
+                "running" | "review" => "w_toku",
+                // karta odłożona albo jeszcze nieprzydzielona: nikt nad nią nie pracuje
+                "triage" | "todo" | "ready" | "scheduled" => "czeka",
                 "blocked" => "pytanie",
                 "done" => "gotowe",
                 "failed" => "blad",
@@ -2437,6 +2510,157 @@ impl Zbieracz {
         Ok((aktywny_pid, ma_start))
     }
 
+    // ---- podagenci i prace w tle sesji omp
+
+    /// Podagenci (`a:`) i prace w tle (`b:`) z listy rozmówcy: jeden wpis na bieg, od startu do końca z wynikiem.
+    /// Zlecenie i odpowiedź zostają w rozmowie sesji; na osi jest nazwa, jedno zdanie, model i maszyny.
+    fn podagenci(&mut self, teraz: f64) -> Wynik<()> {
+        let Some(prace) = self.prace.take() else {
+            return Ok(());
+        };
+        let mut otwarte: HashMap<String, Map<String, Value>> = HashMap::new();
+        for prefiks in ["a:", "b:"] {
+            for w in self.otwarte_wpisy(prefiks)? {
+                otwarte.insert(tekst_lub_pusty(w.get("id")), w);
+            }
+        }
+        for (klucz, lista) in prace {
+            for p in &lista {
+                let napis = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
+                let Some(od) = p.get("od").and_then(Value::as_f64) else {
+                    continue;
+                };
+                let (nazwa, opis, w_tle) = (napis("nazwa"), napis("opis"), !napis("id").is_empty());
+                let id = if w_tle {
+                    format!("b:{klucz}:{}", napis("id"))
+                } else {
+                    format!("a:{klucz}:{nazwa}:{}", od as i64)
+                };
+                let stary = match otwarte.remove(&id) {
+                    Some(w) => Some(w),
+                    None => self.stary_wpis(&id)?,
+                };
+                let stan = match napis("stan") {
+                    "gotowe" | "koniec" => "gotowe",
+                    "przerwany" => "przerwane",
+                    "blad" => "blad",
+                    "czeka" if w_tle => "czeka",
+                    _ => "w_toku",
+                };
+                let stary_stan = stary
+                    .as_ref()
+                    .map(|w| tekst_lub_pusty(w.get("stan")))
+                    .unwrap_or_default();
+                if czy_koncowy_stan(&stary_stan) && czy_koncowy_stan(stan) {
+                    continue;
+                }
+                let zasoby = p.get("zasoby").and_then(Value::as_array).cloned().unwrap_or_default();
+                let nowy = self.zbuduj_wpis(WpisDanych {
+                    id,
+                    rodzaj: if w_tle { "praca" } else { "podagent" }.to_owned(),
+                    agent: klucz.clone(),
+                    zlecil: klucz.clone(),
+                    kanal: "terminal".to_owned(),
+                    tytul: crate::flota_teraz::tytul_pracy(nazwa, opis),
+                    stan: stan.to_owned(),
+                    start_at: Some(od),
+                    koniec_at: czy_koncowy_stan(stan).then(|| p.get("koniec").and_then(Value::as_f64).unwrap_or(teraz)),
+                    wywolania: p.get("kroki").and_then(Value::as_i64),
+                    zasoby,
+                    ..Default::default()
+                });
+                // sam licznik kroków nie jest zmianą, o której trzeba mówić co 5 sekund
+                let tylko_kroki = stary.as_ref().is_some_and(|s| {
+                    stary_stan == stan
+                        && tekst_lub_pusty(s.get("tytul")) == nowy.tytul
+                        && nowy.zasoby.iter().all(|z| lista_zasobow(s.get("zasoby")).contains(z))
+                });
+                if !tylko_kroki {
+                    self.zapisz_wpis(&nowy, stary.as_ref(), true)?;
+                }
+            }
+        }
+        // wpis, którego lista już nie pokazuje: sesja skończyła go poza naszym wzrokiem
+        for stary in otwarte.values() {
+            let mut nowy = WpisDanych::z_wiersza(stary);
+            nowy.zasoby = lista_zasobow(stary.get("zasoby"));
+            nowy.stan = "gotowe".to_owned();
+            nowy.koniec_at = Some(teraz);
+            self.zapisz_wpis(&nowy, Some(stary), true)?;
+        }
+        Ok(())
+    }
+
+    // ---- obraz „teraz”
+
+    /// Otwarte wpisy osi od najstarszego i to, czy czeka na nie właściciel: jego wiadomość, zadanie z jego rozmowy.
+    /// Dopisek do trwającej tury liczy się sam, bo do tury właściciela potrafi dopisać się automat.
+    fn otwarte(&mut self) -> Wynik<Vec<Otwarty>> {
+        let db = self.baza()?;
+        let wpisy = zapytanie_arc(
+            &db,
+            "SELECT id, rodzaj, agent, zlecil, tytul, stan, start_at, zasoby, rodzic, watek_id, klucz, \
+             CASE WHEN rodzaj IN ('panel', 'omp') THEN substr(prompt, 1, 600) ELSE '' END AS prompt FROM zadania \
+             WHERE stan IN ('w_toku', 'pytanie') ORDER BY COALESCE(start_at, zmieniono_at), id",
+            &[],
+        )?;
+        wpisy
+            .into_iter()
+            .map(|wpis| {
+                let agent = tekst_lub_pusty(wpis.get("agent"));
+                let mut wlasciciela = tekst_lub_pusty(wpis.get("zlecil")) == "JARO";
+                let mut rodzic = opcjonalny_tekst(wpis.get("rodzic"));
+                for _ in 0..5 {
+                    let Some(id) = rodzic.take().filter(|_| !wlasciciela) else {
+                        break;
+                    };
+                    let Some(r) = self.stary_wpis(&id)? else { break };
+                    if id.starts_with("p:") && tekst_lub_pusty(r.get("agent")) == agent {
+                        break;
+                    }
+                    wlasciciela = tekst_lub_pusty(r.get("zlecil")) == "JARO";
+                    rodzic = opcjonalny_tekst(r.get("rodzic"));
+                }
+                let prompt = opis_wiadomosci(&tekst_lub_pusty(wpis.get("prompt")));
+                let opis = match self.tematy.get(&agent) {
+                    Some(t) => t.clone(),
+                    None if prompt.is_empty() => tekst_lub_pusty(wpis.get("tytul")),
+                    None => prompt,
+                };
+                Ok(Otwarty {
+                    wpis,
+                    wlasciciela,
+                    opis,
+                })
+            })
+            .collect()
+    }
+
+    /// Ile zwykle trwa praca o tym tytule: środkowy z ostatnich udanych biegów (co najmniej dwóch).
+    fn zwykle_trwa(&mut self, tytul: &str) -> Option<f64> {
+        if let Some(t) = self.trwaja.get(tytul) {
+            return *t;
+        }
+        let db = self.baza().ok()?;
+        let mut czasy: Vec<f64> = zapytanie_arc(
+            &db,
+            "SELECT koniec_at - start_at AS ile FROM zadania WHERE tytul = ? AND stan = 'gotowe' \
+             AND koniec_at > start_at ORDER BY start_at DESC LIMIT 9",
+            &[SqlValue::Text(tytul_z(tytul))],
+        )
+        .ok()?
+        .iter()
+        .filter_map(|w| w.get("ile")?.as_f64())
+        .collect();
+        czasy.sort_by(f64::total_cmp);
+        let ile = (czasy.len() >= 2).then(|| czasy[czasy.len() / 2]);
+        if self.trwaja.len() > 300 {
+            self.trwaja.clear();
+        }
+        self.trwaja.insert(tytul.to_owned(), ile);
+        ile
+    }
+
     // ---- zasoby
 
     fn zasoby(&mut self, teraz: f64) -> Wynik<()> {
@@ -2513,6 +2737,119 @@ impl Zbieracz {
     }
 }
 
+/// Trwająca tura sesji omp: wiadomości dosłane w trakcie należą do niej, a pracą w toku jest ostatnia z nich
+/// (meldunek automatu nie zmienia tego, nad czym sesja pracuje).
+/// Bez tego pierwsza wisiała „w toku” wiele godzin (24.12: od 02:12), a najnowsza była od razu „gotowa”.
+struct TuraOmp {
+    start: f64,
+    /// Chwile kolejnych wiadomości tury, rosnąco.
+    wiadomosci: Vec<f64>,
+    ostatnia: String,
+    temat: String,
+}
+
+/// Słowa zlecenia do pokazania w dwóch liniach: bez sekretów, białe znaki zwinięte, ucięte na granicy słowa.
+fn opis_wiadomosci(tekst: &str) -> String {
+    let t = tekst_utajniony(tekst, TEKST_MAKS);
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    match t.char_indices().nth(OPIS_MAKS) {
+        Some((i, _)) => format!("{}…", &t[..t[..i].rfind(' ').unwrap_or(i)]),
+        None => t,
+    }
+}
+
+impl TuraOmp {
+    /// Stan i koniec wiadomości: starszą zamyka chwila następnej. Wiadomość spoza tury zostaje przy swoim stanie.
+    fn stan(&self, id: &str, utworzony: f64, surowy: &str, stan: &'static str) -> (&'static str, Option<f64>) {
+        if id == self.ostatnia {
+            return ("w_toku", None);
+        }
+        if surowy == "przyjety" {
+            // przyjęta, ale tura jej nie wzięła: czeka w kolejce sesji
+            return ("czeka", None);
+        }
+        let nastepna = self.wiadomosci.iter().copied().find(|t| *t > utworzony);
+        if utworzony >= self.start && matches!(surowy, "pracuje" | "wlaczony") && nastepna.is_some() {
+            return ("gotowe", nastepna);
+        }
+        (stan, None)
+    }
+}
+
+fn tury_omp(conn: &Arc<Mutex<Connection>>) -> Wynik<HashMap<String, TuraOmp>> {
+    // lista stanów taka jak w indeksie `przebiegi_aktywne`, a dalej indeks wątku: tabela ma tysiące dużych wierszy
+    let trwajace = zapytanie_arc(
+        conn,
+        "SELECT agent, watek_id, MAX(utworzony_at) AS start FROM przebiegi WHERE stan IN \
+         ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany') \
+         AND stan = 'pracuje' AND agent LIKE 's:%' GROUP BY agent",
+        &[],
+    )?;
+    let mut wiersze = Vec::new();
+    for t in trwajace {
+        let start = t.get("start").cloned().unwrap_or(Value::Null);
+        for mut r in zapytanie_arc(
+            conn,
+            "SELECT p.agent, p.id, p.utworzony_at, w.tekst FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id \
+             WHERE p.watek_id = ? AND p.utworzony_at >= ? AND p.agent = ? AND p.stan IN ('pracuje', 'wlaczony') \
+             ORDER BY p.utworzony_at",
+            &[
+                sql_z_value(t.get("watek_id").unwrap_or(&Value::Null)),
+                sql_z_value(&start),
+                sql_z_value(t.get("agent").unwrap_or(&Value::Null)),
+            ],
+        )? {
+            r.insert("start".to_owned(), start.clone());
+            wiersze.push(r);
+        }
+    }
+    let mut tury: HashMap<String, TuraOmp> = HashMap::new();
+    for r in wiersze {
+        let kiedy = float_lub_zero(r.get("utworzony_at"))?;
+        let tekst = tekst_lub_pusty(r.get("tekst"));
+        let meldunek = crate::os_floty::automat(&tekst).is_some();
+        let t = tury.entry(tekst_lub_pusty(r.get("agent"))).or_insert(TuraOmp {
+            start: float_lub_zero(r.get("start"))?,
+            wiadomosci: Vec::new(),
+            ostatnia: String::new(),
+            temat: String::new(),
+        });
+        if !meldunek || t.ostatnia.is_empty() {
+            t.wiadomosci.push(kiedy);
+            t.ostatnia = tekst_lub_pusty(r.get("id"));
+            if !meldunek && (tekst.chars().count() >= TEMAT_OD || t.temat.is_empty()) {
+                t.temat = tekst;
+            }
+        }
+    }
+    Ok(tury)
+}
+
+/// Wpisy sprzed rozpoznawania automatów: zlecił je program, a nie właściciel. Raz na bazę.
+fn podpisz_automaty(conn: &Connection) -> rusqlite::Result<()> {
+    let zrobione: Option<String> = conn
+        .query_row("SELECT wartosc FROM stan WHERE klucz = 'automaty'", [], |r| r.get(0))
+        .optional()?;
+    if zrobione.is_some() {
+        return Ok(());
+    }
+    let wpisy: Vec<(String, String)> = conn
+        .prepare("SELECT id, prompt FROM zadania WHERE zlecil = 'JARO' AND ltrim(prompt) LIKE '[%'")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let t = conn.unchecked_transaction()?;
+    for (id, prompt) in wpisy {
+        if let Some(kto) = crate::os_floty::automat(&prompt) {
+            t.execute("UPDATE zadania SET zlecil = ? WHERE id = ?", params![kto, id])?;
+        }
+    }
+    t.execute(
+        "INSERT OR REPLACE INTO stan (klucz, wartosc) VALUES ('automaty', '1')",
+        [],
+    )?;
+    t.commit()
+}
+
 fn klucz_rutyny(profil: &str, zadanie: &str) -> String {
     format!("rutyna:{profil}/{zadanie}")
 }
@@ -2525,15 +2862,43 @@ fn liczba_sekund(v: &Value) -> Option<f64> {
     }
 }
 
+/// Runda osi i obrazu „teraz”: pomiar i listy sesji omp idą najpierw, bo z nich są wpisy podagentów. Gdy nikt nie
+/// patrzy, obraz jest co drugą rundę; polecenie i blok przed turą biorą obraz do 20 s.
+fn runda_z_obrazem(
+    z: &mut Zbieracz,
+    teraz: &mut Teraz,
+    rej: &crate::rejestr::Rejestr,
+) -> Wynik<Option<Vec<Map<String, Value>>>> {
+    if teraz.odpoczywa() {
+        return z.runda();
+    }
+    let wpisy = z.wpisy_omp();
+    let konf = teraz.konfiguracja();
+    let mut listy: Listy = wpisy
+        .iter()
+        .map(|(k, _)| (k.clone(), rej.podagenci_sesji(&format!("s:{k}"))))
+        .collect();
+    let obraz = teraz.zmierz(&konf, &wpisy, &mut listy);
+    z.prace = Some(listy.clone());
+    let zmiany = z.runda();
+    let otwarte = z.otwarte()?;
+    teraz.zapisz(&konf, &wpisy, &listy, &otwarte, obraz.as_ref(), &mut |t| {
+        z.zwykle_trwa(t)
+    });
+    zmiany
+}
+
 /// Tło zbieracza: pierwsza runda od razu, potem co `RUNDA_S`; blokujące zasoby w `spawn_blocking`.
-pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub) {
+pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) {
     tokio::spawn(async move {
-        let zbieracz = Arc::new(Mutex::new(Zbieracz::nowy(home)));
+        let teraz = Teraz::nowy(&korzen(home.clone()));
+        let zbieracz = Arc::new(Mutex::new((Zbieracz::nowy(home), teraz)));
         loop {
-            let z = Arc::clone(&zbieracz);
+            let (z, rej) = (Arc::clone(&zbieracz), rej.clone());
             let wynik = tokio::task::spawn_blocking(move || {
                 let mut z = z.lock().unwrap_or_else(|e| e.into_inner());
-                z.runda()
+                let (z, teraz) = &mut *z;
+                runda_z_obrazem(z, teraz, &rej)
             })
             .await;
             match wynik {
@@ -2552,6 +2917,75 @@ pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub) {
             tokio::time::sleep(Duration::from_secs_f64(RUNDA_S)).await;
         }
     });
+}
+
+/// Rundy zbieracza z obrazem na podanych danych; odpowiedzi tras jako pliki (`flota_teraz::testy`).
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn podglad(dane: &Path, rej: &crate::rejestr::Rejestr, wyjscie: &Path, rund: u32) -> String {
+    let procesor = || {
+        // SAFETY: struktura wyzerowana, a getrusage wypełnia ją dla bieżącego wątku.
+        let mut r: libc::rusage = unsafe { std::mem::zeroed() };
+        // SAFETY: wskaźnik na żywą strukturę o właściwym typie.
+        unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut r) };
+        let s = |t: libc::timeval| t.tv_sec as f64 + t.tv_usec as f64 / 1e6;
+        s(r.ru_utime) + s(r.ru_stime)
+    };
+    let zapisz = |nazwa: &str, d: &Value| {
+        let plik = wyjscie.join(nazwa);
+        fs::create_dir_all(plik.parent().unwrap()).unwrap();
+        przenosne::zapisz_atomowo(&plik, d.to_string().as_bytes(), Some(0o644), 1).unwrap();
+    };
+    let mut z = Zbieracz::nowy(dane.to_path_buf());
+    let mut teraz = Teraz::nowy(dane);
+    let (mut koszt, mut roznica, mut pomiary) = (0.0f64, 0.0f64, 0u32);
+    let poczatek = std::time::Instant::now();
+    for i in 0..rund {
+        let t = std::time::Instant::now();
+        rej.omp_czujnik_tik_sync();
+        if std::env::var_os("OSF_NIKT").is_none() {
+            crate::flota_teraz::ktos_patrzy();
+        }
+        let przed = procesor();
+        z.runda_at = 0.0;
+        let _ = runda_z_obrazem(&mut z, &mut teraz, rej).map_err(|e| eprintln!("{}", e.nazwa()));
+        if i >= 2 {
+            koszt += procesor() - przed;
+        }
+        let obraz = jarvo_os::miejsce::czytaj(&dane.join("jarvo/state").join(jarvo_os::miejsce::PLIK_OBRAZU));
+        if let Some(s) = obraz["maszyny"].get(0).filter(|s| i >= 2 && s["id"] == "serwer") {
+            let suma: f64 = obraz["prace"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|p| p["cpu"].as_f64())
+                .sum();
+            let r = (suma - s["zajete"].as_f64().unwrap()).abs() / s["rdzenie"].as_f64().unwrap() * 100.0;
+            roznica = roznica.max(r);
+            pomiary += 1;
+        }
+        zapisz("teraz.json", &obraz);
+        if i % 6 == 0 {
+            let os = crate::os_floty::lista(&z.plik, None, None, None, None).unwrap();
+            for w in os["zadania"].as_array().unwrap() {
+                let id = w["id"].as_str().unwrap();
+                let nazwa: String = id
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '-' })
+                    .collect();
+                let plik = format!("os/{nazwa}.json");
+                if !wyjscie.join(&plik).exists() || w["stan"] == "w_toku" {
+                    let pelny = crate::os_floty::wpis(&z.plik, id).unwrap();
+                    zapisz(&plik, &serde_json::json!({"zadanie": pelny}));
+                }
+            }
+            zapisz("os.json", &os);
+        }
+        std::thread::sleep(Duration::from_secs_f64(RUNDA_S).saturating_sub(t.elapsed()));
+    }
+    format!(
+        "koszt zbierania {:.2}% rdzenia, największa różnica sumy {roznica:.1} punktu procentowego w {pomiary} pomiarach",
+        koszt / (poczatek.elapsed().as_secs_f64() - 2.0 * RUNDA_S) * 100.0
+    )
 }
 
 #[cfg(test)]
@@ -2641,6 +3075,129 @@ mod testy {
         wykonanie(&profil, "e2", "dm", "failed", T + 1000.0, Some(T + 1500.0));
         let zamkniete = &os(&mut z, T + 1700.0)[1];
         assert_eq!((zamkniete.1.as_str(), zamkniete.3), ("blad", Some(T + 1500.0)));
+    }
+
+    fn rozmowy(z: &Zbieracz, wiersze: &str) {
+        fs::create_dir_all(z.rozmowy_db.parent().unwrap()).unwrap();
+        let _ = fs::remove_file(&z.rozmowy_db);
+        Connection::open(&z.rozmowy_db)
+            .unwrap()
+            .execute_batch(&format!(
+                "CREATE TABLE przebiegi (id TEXT, watek_id TEXT, wpis_id TEXT, agent TEXT, rola TEXT, zrodlo TEXT, \
+                 stan TEXT, dopisany_do TEXT, utworzony_at REAL, zakonczony_at REAL);
+                 CREATE TABLE wpisy (id TEXT, tekst TEXT, dane TEXT);
+                 CREATE TABLE czlonkowie (watek_id TEXT, agent TEXT, rola TEXT, sesja_id TEXT);
+                 {wiersze}"
+            ))
+            .unwrap();
+    }
+
+    /// 24.12: wiadomość z 02:12 wisiała „w toku” cały dzień, a najnowsza, nad którą sesja pracowała, była „gotowa”.
+    #[test]
+    fn w_turze_omp_w_toku_jest_ostatnia_wiadomosc_a_starsze_sa_zamkniete() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let wiadomosc = |id: &str, t: f64, stan: &str, koniec: &str| {
+            format!(
+                "INSERT INTO wpisy VALUES ('{id}', 'wiadomość {id}', NULL);
+                 INSERT INTO przebiegi VALUES ('{id}', 'w', '{id}', 's:op', 'rozmowa', 'wlasciciel', '{stan}', NULL, {t}, {koniec});"
+            )
+        };
+        let (a, b) = (
+            wiadomosc("a", 100.0, "pracuje", "NULL"),
+            wiadomosc("b", 200.0, "wlaczony", "201"),
+        );
+        let czeka = wiadomosc("q", 250.0, "przyjety", "NULL");
+        let stany = |w: Vec<Wiersz>| -> Vec<(String, Option<f64>)> { w.into_iter().map(|w| (w.1, w.3)).collect() };
+        let s = |t: &str, k: Option<f64>| (t.to_owned(), k);
+        rozmowy(&z, &a);
+        assert_eq!(stany(os(&mut z, 110.0)), [s("w_toku", None)]);
+        // meldunek automatu dosłany po niej nie zabiera jej miejsca
+        let automat =
+            wiadomosc("m", 260.0, "wlaczony", "261").replace("wiadomość m", "[Automat Operatora, nie JARO] ok");
+        rozmowy(&z, &format!("{a}{b}{czeka}{automat}"));
+        assert_eq!(
+            stany(os(&mut z, 262.0)),
+            [
+                s("gotowe", Some(200.0)),
+                s("w_toku", None),
+                s("czeka", None),
+                s("gotowe", Some(261.0))
+            ]
+        );
+        let koniec = format!(
+            "{}{b}{automat}{}",
+            wiadomosc("a", 100.0, "gotowe", "900"),
+            wiadomosc("q", 250.0, "gotowe", "950")
+        );
+        rozmowy(&z, &koniec);
+        assert_eq!(
+            stany(os(&mut z, 901.0)),
+            [
+                s("gotowe", Some(200.0)),
+                s("gotowe", Some(901.0)),
+                s("gotowe", Some(950.0)),
+                s("gotowe", Some(261.0))
+            ]
+        );
+    }
+
+    #[test]
+    fn wiadomosc_automatu_nie_jest_podpisana_wlascicielem_takze_w_historii() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        rozmowy(
+            &z,
+            "INSERT INTO wpisy VALUES ('a', '[Strażnik CPU serwera, nie właściciel] Zatrzymaj', NULL), ('b', '[do Oli] cześć', NULL);
+             INSERT INTO przebiegi VALUES ('a', 'w', 'a', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 100, 101),
+              ('b', 'w', 'b', 'jarvo', 'rozmowa', 'wlasciciel', 'gotowe', NULL, 102, 103);",
+        );
+        os(&mut z, 110.0);
+        let zlecil = |z: &mut Zbieracz| -> Vec<String> {
+            let db = z.baza().unwrap();
+            let g = zablokuj(db.as_ref());
+            g.prepare("SELECT zlecil FROM zadania ORDER BY start_at")
+                .unwrap()
+                .query_map([], |r| r.get(0))
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap()
+        };
+        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO"]);
+        zablokuj(z.baza().unwrap().as_ref())
+            .execute_batch("UPDATE zadania SET zlecil = 'JARO'; DELETE FROM stan WHERE klucz = 'automaty'")
+            .unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        assert_eq!(zlecil(&mut z), ["Strażnik CPU serwera", "JARO"]);
+    }
+
+    #[test]
+    fn podagent_i_praca_w_tle_maja_wpis_od_startu_do_konca() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let prace = |stan: &str| {
+            let w = serde_json::json!([
+                {"nazwa": "Render", "opis": "film", "stan": stan, "od": 100.0, "koniec": 180.0, "zasoby": ["flota-02", "model:opus"]},
+                {"id": "w.7.120", "nazwa": "budowa", "stan": "pracuje", "od": 120.0}
+            ]);
+            vec![("op".to_owned(), w.as_array().unwrap().clone())]
+        };
+        z.prace = Some(prace("pracuje"));
+        assert_eq!(
+            os(&mut z, 130.0).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(),
+            ["w_toku", "w_toku"]
+        );
+        z.prace = Some(prace("gotowe"));
+        let w = os(&mut z, 190.0);
+        assert_eq!(
+            (w[0].0.as_str(), w[0].1.as_str(), w[0].3),
+            ("Render: film", "gotowe", Some(180.0))
+        );
+        assert_eq!(w[1].1, "w_toku");
+        // runda bez listy niczego nie zamyka, a lista bez pracy mówi, że skończyła się poza nią
+        assert_eq!(os(&mut z, 195.0)[1].1, "w_toku");
+        z.prace = Some(Vec::new());
+        assert_eq!(os(&mut z, 200.0)[1].1, "gotowe");
     }
 
     #[test]

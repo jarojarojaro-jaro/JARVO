@@ -2091,7 +2091,10 @@ fn wyslij_zapisz_sync(
         }
         let mut dopisane: HashMap<String, Map<String, Value>> = HashMap::new();
         if ctx.body.tryb_kolejki == "dopisz" && !ctx.blokada_floty {
-            for a in &adresaci {
+            // Meldunek programu nie wchodzi w trwającą pracę agenta: czeka, aż ją skończy (24.12 strażnik procesora przerwał
+            // tak render dla właściciela). Sesje omp same decydują, kiedy go przeczytać.
+            let automat = crate::os_floty::automat(&ctx.body.tekst).is_some();
+            for a in adresaci.iter().filter(|a| !automat || a.starts_with("s:")) {
                 let (cel, powod) = ctx.stan.rej.do_dopisania(ctx.wid, a.as_str(), false);
                 if let Some(c) = cel {
                     dopisane.insert(a.clone(), c);

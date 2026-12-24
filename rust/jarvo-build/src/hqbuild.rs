@@ -66,7 +66,7 @@ pub const PAKIETY: [PakietDef; 15] = [
     },
     PakietDef {
         nazwa: "osfloty",
-        pliki: &["65-os-floty.js"],
+        pliki: &["65-os-floty.js", "65-os-teraz.js"],
         zalezy: &["raporty"],
     },
     PakietDef {

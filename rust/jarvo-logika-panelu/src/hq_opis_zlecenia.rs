@@ -16,7 +16,7 @@ fn wzor(w: &str) -> Regex {
     Regex::new(w).expect("wzór opisu zlecenia")
 }
 
-static CEL: LazyLock<Regex> = LazyLock::new(|| wzor(r"(?i)^(?:cel|zadanie|goal|task|objective)\b"));
+static CEL: LazyLock<Regex> = LazyLock::new(|| wzor(r"(?i)^(?:co robi|cel|zadanie|goal|task|objective)\b"));
 static DALEJ: LazyLock<Regex> =
     LazyLock::new(|| wzor(r"(?i)^(?:zmiana|zachowanie|praca|zakres|wynik|change|behavior|work|scope|result)\b"));
 static NAWIAS: LazyLock<Regex> = LazyLock::new(|| wzor(r"\s*\([^)]*\)"));
@@ -27,6 +27,12 @@ static CYTAT: LazyLock<Regex> = LazyLock::new(|| wzor(r#"[„“"][^”"]{20,}(?
 static NIE_CEL: LazyLock<Regex> = LazyLock::new(|| {
     wzor(
         r"(?i)^(?:maszyna|repo|repozytorium|drzewo|worktree|katalog|gałąź|pliki|wejście|lista|kod|machine|files|branch)\b",
+    )
+});
+static PILNE: LazyLock<Regex> = LazyLock::new(|| wzor(r"(?i)^(?:pilne|urgent)\b[^:]{0,60}(?::\s*|$)"));
+static POLECENIE: LazyLock<Regex> = LazyLock::new(|| {
+    wzor(
+        r"(?i)(?:^|[\s:,])(?:zrób|popraw|napraw|puść|uruchom|sprawdź|zmierz|zbuduj|dodaj|bierz|weź|przejdź|porównaj|przygotuj|znajdź|dokończ|scal|napisz|pokaż|powtórz|przebuduj|zbadaj|odsuń|usuń|zamień|fix|run|check|build|test|review|add|write|compare|find|finish|repeat)\b",
     )
 });
 static SKROT: LazyLock<Regex> =
@@ -82,24 +88,51 @@ fn rozdzialy(tekst: &str) -> Vec<(&str, Vec<&str>)> {
     out
 }
 
+/// Kolejne zlecenie dla podagenta, który skończył i rusza od nowa: zdanie z poleceniem albo pilną sprawą. Puste, gdy
+/// wiadomość tylko coś oznajmia (pochwała, zgoda, zmiana adresu): robota jest wtedy ta sama co przedtem.
+pub fn opis_dalszy(wiadomosc: &str) -> String {
+    let wiersze: Vec<&str> = wiadomosc.lines().map(str::trim).filter(|w| !w.is_empty()).collect();
+    let mut zdania = wiersze.iter().flat_map(|w| zdania(w));
+    let Some(z) = zdania.find(|z| PILNE.is_match(z) || POLECENIE.is_match(z)) else {
+        return String::new();
+    };
+    let z = PILNE.replace(&z, "");
+    let mut znaki = z.trim().chars();
+    let z: String = znaki
+        .next()
+        .into_iter()
+        .flat_map(char::to_uppercase)
+        .chain(znaki)
+        .collect();
+    utnij(&z)
+}
+
 /// Pierwsze zdanie, które mówi o robocie.
 fn zdanie(wiersze: &[&str]) -> Option<String> {
-    wiersze.iter().find_map(|w| {
-        let w = zwykly_tekst(&CYTAT.replace_all(w, ""));
-        let w = NAWIAS.replace_all(&w, "");
-        let mut od = 0;
-        let mut konce: Vec<usize> = w
-            .match_indices(['.', '!', '?', ';'])
-            .map(|(i, z)| i + z.len())
-            .filter(|i| w[*i..].starts_with(' ') && !SKROT.is_match(&w[..*i]))
-            .collect();
-        konce.push(w.len());
-        konce.into_iter().find_map(|i| {
+    wiersze
+        .iter()
+        .find_map(|w| zdania(w).into_iter().find(|z| !NIE_CEL.is_match(z)))
+}
+
+/// Zdania wiersza bez cytatów, nawiasów i znaczników, dość długie, żeby coś znaczyły.
+fn zdania(wiersz: &str) -> Vec<String> {
+    let w = zwykly_tekst(&CYTAT.replace_all(wiersz, ""));
+    let w = NAWIAS.replace_all(&w, "");
+    let mut od = 0;
+    let mut konce: Vec<usize> = w
+        .match_indices(['.', '!', '?', ';'])
+        .map(|(i, z)| i + z.len())
+        .filter(|i| w[*i..].starts_with(' ') && !SKROT.is_match(&w[..*i]))
+        .collect();
+    konce.push(w.len());
+    konce
+        .into_iter()
+        .filter_map(|i| {
             let z = w[od..i].trim().trim_end_matches(['.', ';', ':']);
             od = i;
-            (z.chars().count() >= ZNAKOW_ZDANIA && !NIE_CEL.is_match(z)).then(|| z.to_owned())
+            (z.chars().count() >= ZNAKOW_ZDANIA).then(|| z.to_owned())
         })
-    })
+        .collect()
 }
 
 fn utnij(z: &str) -> String {
@@ -112,7 +145,26 @@ fn utnij(z: &str) -> String {
 
 #[cfg(test)]
 mod testy {
-    use super::opis_zlecenia;
+    use super::{opis_dalszy, opis_zlecenia};
+
+    /// 24.12: wznowiony podagent stał na liście ze zdaniem z pierwszego zlecenia sprzed 11 godzin.
+    #[test]
+    fn wznowiony_podagent_ma_zdanie_z_ostatniego_zlecenia() {
+        for (wiadomosc, jest) in [
+            (
+                "309 jest złożone: kod ~/x (gałąź w309), programy /var/tmp/p. Zrób test pamięci prawdziwego Jarva z 309, bo od tego zależy wgranie:\n1. Czysty Jarvo.",
+                "Zrób test pamięci prawdziwego Jarva z 309, bo od tego zależy wgranie",
+            ),
+            (
+                "pamiec-omp przyjęte, świetny wynik, wchodzi do 310. Pilne, blokuje 309 (dowód: ~/x): zmiana decyzji w istniejącym temacie ginie na stałe. Szkic trafia do kosza.",
+                "Zmiana decyzji w istniejącym temacie ginie na stałe",
+            ),
+            ("Zgoda na próbę z punktu 5 i progi z punktu 6, najwyżej 2 godziny.", ""),
+            ("Dobra robota.", ""),
+        ] {
+            assert_eq!(opis_dalszy(wiadomosc), jest);
+        }
+    }
 
     #[test]
     fn zdanie_o_robocie_z_naglowka_celu_albo_kontekstu() {
@@ -136,6 +188,11 @@ mod testy {
                 "Maszyna: flota-04, katalog /data/home/x do dyspozycji.\n1. Zmierz trzy silniki pamięci na tym samym teście.",
                 "",
                 "Zmierz trzy silniki pamięci na tym samym teście",
+            ),
+            (
+                "Przeczytaj: `baza czytaj x`, kod osi.",
+                "# Co robi ten agent\nRobi z Osi floty jedno prawdziwe miejsce, które wie, co kto robi.\n# Zasady\nBez pusha.",
+                "Robi z Osi floty jedno prawdziwe miejsce, które wie, co kto robi",
             ),
             ("# Target\nWorktree ~/praca/warm-ort", "# Zasady\nBez pusha.", ""),
         ] {

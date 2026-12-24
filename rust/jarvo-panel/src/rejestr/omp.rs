@@ -632,14 +632,10 @@ impl OtoczenieCzujnika for OtoczenieOmp<'_> {
         else {
             return Ok(false);
         };
-        let wynik = match &koniec.dziennik {
-            Some(jednostka) => crate::os_rozmowy::dziennik_jednostki(jednostka).join("\n"),
-            None => koniec.wynik.clone(),
-        };
         let koniec = KoniecPracy {
             nazwa: utajnij_krok(&koniec.nazwa),
             opis: utajnij_krok(&koniec.opis),
-            wynik: utajnij_krok(&wynik),
+            wynik: utajnij_krok(&koniec.wynik),
             ..koniec.clone()
         };
         let dane = koniec.dane();
@@ -1685,7 +1681,18 @@ impl Rejestr {
         zablokuj(&self.wewn.omp.podagenci).zrodlo(klucz, id)
     }
 
-    pub(super) fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
+    /// Podagenci i prace w tle jednej sesji omp (`s:op`), w kształcie listy z panelu.
+    pub(crate) fn podagenci_sesji(&self, klucz: &str) -> Vec<Value> {
+        match zablokuj(&self.wewn.omp.podagenci).stan(klucz).json() {
+            Value::Object(mut m) => match m.remove("podagenci") {
+                Some(Value::Array(lista)) => lista,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
         {
             let mut cz = zablokuj(&self.wewn.omp.podagenci);
             let mut ot = OtoczenieOmp { rej: self };

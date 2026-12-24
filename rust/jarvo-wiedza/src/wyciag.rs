@@ -2472,8 +2472,19 @@ fn teraz_we_flocie(home: &Path, args: &Value, hermes: &crate::Hermes<'_>) -> Res
     let telefony = rodzic.join("stan").join("telefon-zadania.json");
     let profil = crate::czuwanie::profil(home);
     match crate::flota_teraz::blok(&baza, &telefony, &profil, &wlasne, czas_epoch(), hermes) {
-        Ok(tekst) if !tekst.is_empty() => Ok(json!({"context": tekst})),
-        _ => Ok(Value::Null),
+        Ok(tekst) => {
+            let maszyna = crate::flota_teraz::maszyna(&stan.join("flota-teraz.json"), &wlasne, czas_epoch());
+            let calosc = [tekst, maszyna]
+                .into_iter()
+                .filter(|t| !t.is_empty())
+                .collect::<Vec<_>>();
+            Ok(if calosc.is_empty() {
+                Value::Null
+            } else {
+                json!({"context": calosc.join("\n")})
+            })
+        }
+        Err(_) => Ok(Value::Null),
     }
 }
 

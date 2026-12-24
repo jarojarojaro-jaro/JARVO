@@ -21,6 +21,7 @@ mod czytnik;
 mod diagnostyka;
 mod dostep;
 mod eksport;
+mod flota_teraz;
 mod hermes;
 mod jarvo_bin;
 mod karty;
@@ -308,7 +309,7 @@ fn aplikacja(
         platnosci::odzyskaj_zgody(&rej)?;
         rej.start();
         hermes::rozgrzej();
-        zbieracz::uruchom(home.clone(), hub.clone());
+        zbieracz::uruchom(home.clone(), hub.clone(), rej.clone());
         Some(obserwator::uruchom(rej.clone()))
     } else {
         None
@@ -317,6 +318,7 @@ fn aplikacja(
     let hq = karty::router(home.clone())
         .merge(raporty::router(home.clone(), hub.clone(), rej.clone()))
         .merge(os_floty::router(home.clone()))
+        .merge(flota_teraz::router(&home))
         .merge(rozmowy::router(rej.clone()))
         .merge(przebiegi::router(rej.clone()))
         .merge(komendy::router(rej.clone(), lokalne))

@@ -1977,14 +1977,14 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   pierwszy obieg po wdrożeniu importuje całą historię). Błąd albo brak jednego źródła pomija tylko je.
 - **Źródła i mapowanie:**
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
-    i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture/kolejka → `w_toku`, czeka_na_zgode → `pytanie`,
+    i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture → `w_toku`, kolejka → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
     w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (albo
     `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
-    z nowymi `task_events`; running/todo/ready/triage/review → `w_toku`, blocked → `pytanie`, done → `gotowe`,
+    z nowymi `task_events`; running/review → `w_toku`, todo/ready/triage/scheduled → `czeka`, blocked → `pytanie`, done → `gotowe`,
     failed → `blad`, archived: zakończona → `gotowe`, ostatni bieg crashed/timed_out → `blad`, inaczej `przerwane`.
     `rodzic` z `task_links`, a bez niego przebieg, w którego sesji karta powstała; wynik z `task_runs.summary`
     albo `tasks.result`; `created_by` operator → Operator, puste → JARO;
@@ -2008,6 +2008,52 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   ≤ ~160 znaków}` przy słowie spoza pierwszych 40 znaków tytułu (dalej tytuł na telefonie jest ucięty), inaczej
   `null`. Kopia bazy z 28.11 (1031 wpisów, 22 dni): „sms” 28 trafień z 6 dni w ~15 ms, „huntera” ~7 ms (bez
   kolumny, w locie: 200–420 ms).
+- **Podagenci i prace w tle sesji omp** (`a:<sesja>:<nazwa>:<start>`, rodzaj `podagent`; `b:<sesja>:<id>`, rodzaj
+  `praca`): lista rozmówcy z panelu (`hq_podagenci_omp.rs`, `hq_prace_w_tle.rs`), jeden wpis na bieg. Tytuł to nazwa
+  i jedno zdanie, w `zasoby` stoją model (`model:<nazwa>`) i maszyny. Na dole dnia są w jednej zwiniętej sekcji, a pod nią w drugiej meldunki automatów.
+- **Tura sesji omp z dosłanymi wiadomościami:** w toku jest ostatnia wiadomość właściciela, a wcześniejszą zamyka
+  chwila następnej (`TuraOmp`); meldunek automatu niczego nie przejmuje. Wiadomość przyjęta, której tura nie wzięła,
+  oraz zadanie odłożone albo nieprzydzielone (`scheduled`, `todo`, `ready`, `triage`) mają stan `czeka`, a nie `w_toku`.
+- **Automaty:** wiadomość od „[Strażnik CPU serwera, nie właściciel]” albo „[Automat Operatora, nie JARO]”
+  (`os_floty::automat`, we froncie `Os.automat`) ma na osi nazwę programu zamiast właściciela, także w starych wpisach,
+  a w rozmowie jest cienką szarą linią. W trwającą pracę agenta Hermesa nie wchodzi: czeka w kolejce, aż agent skończy.
+
+#### Kto, co, czym: obraz „teraz”
+
+Góra widoku (`65-os-teraz.js`) pokazuje, kto pracuje, nad czym, na czym i ile naprawdę zajmuje. Obraz składa co 5 s (co 10 s, gdy nikt nie patrzy)
+`rust/jarvo-panel/src/flota_teraz.rs` i zapisuje w `state/flota-teraz.json`; czytają go widok (`GET /flota/teraz`, co 5 s,
+tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszyscy widzą to samo.
+
+- **Pomiar** (`rust/jarvo-os/src/zuzycie.rs`, Linux z cgroup v2): prawdą jest licznik `cpu.stat` każdej grupy, bo obejmuje
+  też procesy skończone między pomiarami; procesy z `/proc/<pid>/stat` dzielą go między siebie, reszta należy do
+  właściciela grupy, a to, co poza grupami użytkownika, to „System”. Suma wierszy zgadza się z `/proc/stat`. Średnia
+  z ok. 15 s. Pamięć to pamięć własna procesów (bez współdzielonej).
+- **Czyj jest proces**, kolejno: zgłoszona praca w tle (`<skrzynka>/w-tle`: jednostka albo proces), grupa zadania
+  (`hermes-worker-kanban-<zadanie>-run-*`), podagent omp (`PI_SESSION_FILE`), rodzic, zadanie i sesja Hermesa
+  (`HERMES_KANBAN_TASK`, `HERMES_SESSION_ID`), profil. Nazwa programu nie ma znaczenia. Z otoczenia procesu program bierze
+  tylko te cztery nazwy, niczego innego nie zapisuje ani nie pokazuje; polecenia przechodzą przez ukrywanie sekretów.
+- **Maszyny** poza serwerem opisuje `konfig/flota-maszyny.json` (bez pliku jest sam serwer): `{"limit": 0.8, "maszyny":
+  [{"id", "nazwa", "wzory": [napis z polecenia], "rdzenie", "ciezka": true, "jak": "polecenie dla agenta"}], "pomiar":
+  [polecenie, które wypisuje {"<id>": {"stan", "cpu", "rdzenie", "pamiec", "pamiec_razem", "at"}}]}`. Pomiar idzie tylko
+  przy otwartym widoku (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
+- **Stan serwera** liczy się od limitu prac floty (80%): od 60% limitu zajęty, od 90% „pracuje pełną parą”. Przeciążony
+  jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
+  czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
+  są osobną pozycją i nie liczą się jako wolne.
+- **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
+  obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
+  mówi, nad czym pracuje.
+
+#### Miejsce na ciężką pracę: `jarvo flota miejsce`
+
+`jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj N] [--wlasciciel] [--json] [-- polecenie]`
+(funkcja `jarvo_os::miejsce::zapytaj`) odpowiada jednym zdaniem: wolne (kod 0 i od razu rezerwacja; polecenie po `--`
+rusza), zajęte przez kogo, od kiedy i do kiedy mniej więcej, i na którą maszynę iść (kod 75). Koniec bierze się
+z `--minut` albo ze zwykłego czasu wcześniejszych biegów tej samej pracy. Rezerwacje leżą w `state/flota-rezerwacje.json`
+pod blokadą, więc dwa pytania w tej samej sekundzie nie dostaną tego samego miejsca, i znikają razem z procesem. Praca,
+na którą czeka właściciel (jego rozmowa z agentem i zadania z niej), ma pierwszeństwo: praca w tle zostawia jej rdzeń
+zapasu i sama jej nie zatrzymuje. Nikt nie przerywa cudzej pracy wiadomością.
+
 - **`jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] [--json]`**
   (`rust/jarvo-logika-instalacji/src/os_floty_cli.rs`): ten sam odczyt w terminalu; linia kończy się `#<id>` do `--pelne` (prompt i pełny
   wynik); `--szukaj` daje trafienia wszystkich dni z datą przed linią i fragmentem pod nią.
@@ -2022,7 +2068,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   w toku i z pytaniem z ostatniej doby poza bieżącym zadaniem (`klucz` = `sesja:<session_id>` haka albo
   `karta:<HERMES_KANBAN_TASK>`). Ten sam profil z innej sesji też widać, z dopiskiem „(twoja inna rozmowa)” albo
   „(twoja karta)”: 28.11 test OLX i SMS Jarva to były dwie sesje profilu `jarvo`. Dalej linie urządzeń zajętych przez
-  inne zadanie spoza tych wpisów; bez promptów i wyników. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
+  inne zadanie spoza tych wpisów; bez promptów i wyników. Gdy serwer jest zajęty, dochodzą dwie linie: kto go zajmuje, gdzie jest wolne miejsce
+  i że ciężka praca zaczyna się od `jarvo flota miejsce`. Nic innego i wolne urządzenia = nic nie dodaje; sesje omp
   (Kernel, Operator) Hermesa nie mają, więc bloku nie dostają.
 
 ### Aktualizacje (`#/aktualizacje`)
@@ -2262,22 +2309,24 @@ wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytk
 z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
 od 6.15; bez niego „skończone” bez wyniku). Pasek pokazuje tylko prace trwające i zaplanowane, skończona znika od razu. Odczyt co 2 s; bez prac to jeden `stat`.
 
-**Koniec pracy na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent, praca z `w-tle` albo pomocnik skończy,
-padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy (`dane.typ` `koniec_pracy`): nazwa,
-stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek), do trzech linków http, a po
-stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Robi to serwer bez modelu, także w trakcie tury; wpis nie
+**Koniec agenta na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent albo agent z `w-tle` z własnym
+transkryptem omp skończy, padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy
+(`dane.typ` `koniec_pracy`): nazwa, stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek),
+do trzech linków http, a po stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Koniec programu (budowa, tunel,
+podgląd) nie trafia do rozmowy: program widać tylko na pasku, póki trwa. Na telefonie skraca się nazwa, a stan i czas
+pracy są zawsze w całości. Robi to serwer bez modelu, także w trakcie tury; wpis nie
 trafia do kontekstu agenta i go nie budzi, podnosi tylko licznik nieprzeczytanych. Końcem biegu podagenta jest odpowiedź
 bez narzędzia (`stop`) od razu, a `aborted`, `error` i `session_exit` po 3 s bez dalszej pracy. Zniknięcie procesu
 sesji, który trzymał otwarty transkrypt, daje „padł”. Wznowiony podagent ma następny wpis; podagenci podagentów
-i prace bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest jedyny
-w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywe prace. Po starcie panelu
-czujnik czyta więc z transkryptów i rejestru to, co skończyło się bez niego; bez zapisu liczą się dopiero końce od
-pierwszego startu. Wpis skończonej pracy zostaje w `w-tle` przez dobę. Pracy, która w czasie przerwy panelu ruszyła,
-skończyła się i sama skasowała swój wpis (`w-tle --melduj`), panel nie zobaczy. Zdarzenie `rozmowca.koniec` daje
+i agenci z `w-tle` bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest
+jedyny w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów z `w-tle`
+z ich transkryptami. Po starcie panelu czujnik czyta więc z transkryptów to, co skończyło się bez niego; bez zapisu
+liczą się dopiero końce od pierwszego startu. Agenta z `w-tle`, który w czasie przerwy panelu ruszył i skończył, panel
+nie zobaczy. Zdarzenie `rozmowca.koniec` daje
 powiadomienie przeglądarki według ustawień powiadomień: końce z 30 s to jedno, a przy rozmowie otwartej na widoku,
 w dowolnej karcie, nie ma żadnego.
 
-Wiadomość zaczynająca się od „[… nie JARO]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
+Wiadomość zaczynająca się od „[… nie JARO]” albo „[… nie właściciel]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
 
 ### Podagenci w tle (delegate_task)
 
