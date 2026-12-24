@@ -172,8 +172,8 @@ jobs:
 
   testy:
     name: ${{ matrix.nazwa }}
-    # po budowie, bo konto ma 20 maszyn naraz, a na budowę czekają wszystkie pozostałe przebiegi
-    needs: [plan, buduj]
+    # po wydaniu, bo konto ma 20 maszyn naraz, a na wydanie czekają wszystkie pozostałe przebiegi
+    needs: [plan, buduj, publikuj]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.testy != '[]' }}
     strategy:
       fail-fast: false
