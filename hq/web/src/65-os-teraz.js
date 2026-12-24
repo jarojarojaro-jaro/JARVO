@@ -224,7 +224,7 @@ function OsfTeraz({ zadania, dziala }) {
     };
     krok();
     document.addEventListener("visibilitychange", krok);
-    return () => { zywy = false; clearTimeout(t); document.removeEventListener("visibilitychange", krok); };
+    return () => { zywy = false; clearTimeout(t); document.removeEventListener("visibilitychange", krok); dziala(false); };
   }, []);
   const kolejnosc = useRef([]);
   const o = useMemo(() => {
