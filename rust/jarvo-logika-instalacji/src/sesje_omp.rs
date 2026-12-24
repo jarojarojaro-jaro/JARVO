@@ -3792,6 +3792,21 @@ impl<W: Swiat> std::fmt::Debug for SesjaRdzen<W> {
     }
 }
 
+fn czy_zamknac_bez_pracy<E>(
+    bez_pracy: f64,
+    bezczynna: f64,
+    teraz: f64,
+    czuwa_do: f64,
+    pytaj: bool,
+    licz: impl FnOnce() -> Result<(), E>,
+    ma_statystyki: impl FnOnce() -> bool,
+) -> Result<bool, E> {
+    if pytaj && bez_pracy >= bezczynna {
+        licz()?;
+    }
+    Ok(bez_pracy >= bezczynna && teraz >= czuwa_do && (!ma_statystyki() || bez_pracy >= bezczynna + 10.0))
+}
+
 impl<W: Swiat> SesjaRdzen<W> {
     pub fn nowy(sw: &W, w: &W::Obiekt) -> Result<Self, W::Blad> {
         let min = match sw.atrybut_opcjonalny(w, "zamykaj_bezczynna_min")? {
@@ -5559,17 +5574,22 @@ impl<W: Swiat> SesjaRdzen<W> {
                 if self.przygotuj(sw, ja)? {
                     continue;
                 }
-                let (bezczynna, ruch, statystyki, zliczony, czuwa_do) = {
+                let (bezczynna, ruch, zliczony, czuwa_do) = {
                     let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                    let stat = st.statystyki.is_some();
-                    (st.bezczynna_s, st.ruch, stat, st.zliczony, st.czuwa_do)
+                    (st.bezczynna_s, st.ruch, st.zliczony, st.czuwa_do)
                 };
                 let teraz = sw.teraz();
                 let bez_pracy = teraz - ruch;
-                if !zliczony && bez_pracy >= bezczynna {
-                    self.licz(sw)?;
-                }
-                if bez_pracy >= bezczynna && teraz >= czuwa_do && (!statystyki || bez_pracy >= bezczynna + 10.0) {
+                let zamknac = czy_zamknac_bez_pracy(
+                    bez_pracy,
+                    bezczynna,
+                    teraz,
+                    czuwa_do,
+                    !zliczony,
+                    || self.licz(sw),
+                    || self.stan.lock().unwrap_or_else(|e| e.into_inner()).statystyki.is_some(),
+                )?;
+                if zamknac {
                     if podagenci_pracuja_core(sw, &self.w, Some(teraz))? {
                         log(sw, &self.w, "proces omp bez tury, ale podagenci pracują: zostaje")?;
                         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -7203,5 +7223,36 @@ mod testy {
         // SAFETY: deskryptor otwartego pliku.
         unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_UN) };
         assert!(wez_blokade_fd(drugi.as_raw_fd(), &mut || Ok(())).unwrap());
+    }
+
+    #[test]
+    fn po_wyslaniu_statystyk_czeka_dziesiec_sekund() {
+        use std::cell::Cell;
+        let stat = Cell::new(false);
+        let wyslano = Cell::new(0);
+        let zamknac = czy_zamknac_bez_pracy(
+            300.0,
+            300.0,
+            300.0,
+            0.0,
+            true,
+            || -> Result<(), ()> {
+                wyslano.set(wyslano.get() + 1);
+                stat.set(true);
+                Ok(())
+            },
+            || stat.get(),
+        )
+        .unwrap();
+        assert_eq!(wyslano.get(), 1);
+        assert!(!zamknac, "nie wolno zamykać tuż po wysłaniu get_session_stats");
+        let przed_koncem =
+            czy_zamknac_bez_pracy(309.9, 300.0, 309.9, 0.0, false, || Ok::<(), ()>(()), || stat.get()).unwrap();
+        assert!(!przed_koncem);
+        let po_dziesieciu =
+            czy_zamknac_bez_pracy(310.0, 300.0, 310.0, 0.0, false, || Ok::<(), ()>(()), || stat.get()).unwrap();
+        assert!(po_dziesieciu);
+        let bez_stat = czy_zamknac_bez_pracy(300.0, 300.0, 300.0, 0.0, true, || Ok::<(), ()>(()), || false).unwrap();
+        assert!(bez_stat);
     }
 }
