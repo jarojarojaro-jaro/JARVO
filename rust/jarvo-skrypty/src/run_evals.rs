@@ -1159,6 +1159,12 @@ pub(crate) fn zarchiwizuj(karty: &[Value]) -> Result<(), String> {
     Ok(())
 }
 
+pub(crate) fn usun_sesje(agent: &str, id: &str) -> Result<(), String> {
+    let env = env_hermesa().map_err(na_tekst)?;
+    let cmd = [&hermes(), "-p", agent, "sessions", "delete", id, "--yes"].map(str::to_owned);
+    uruchom_proces(&cmd, None, Some(&env)).map(drop).map_err(na_tekst)
+}
+
 pub(crate) fn zle_karty(scn: &Value, karty: &[Value]) -> Result<Vec<String>, String> {
     deterministic(scn, "", karty).map_err(na_tekst)
 }

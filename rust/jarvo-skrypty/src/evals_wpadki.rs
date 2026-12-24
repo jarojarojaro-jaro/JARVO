@@ -25,7 +25,7 @@ use crate::run_evals;
 
 const JEZYKI: [&str; 2] = ["pl", "en"];
 /// Katalogi danych, które każda próba dostaje od nowa (względem `<dane>`).
-const OD_NOWA: [&str; 7] = [
+const OD_NOWA: [&str; 8] = [
     "jarvo/knowledge",
     "jarvo/workspaces",
     "jarvo/missions",
@@ -33,8 +33,10 @@ const OD_NOWA: [&str; 7] = [
     "jarvo/polecenia",
     "jarvo/inbox",
     "profiles/{agent}/memories",
+    "profiles/{agent}/cron",
 ];
-const MAKS_KROKOW: u32 = 40;
+/// Najdłuższa zaliczona próba w pierwszym biegu miała 12 kroków; dalej jest już tylko kręcenie się w kółko.
+const MAKS_KROKOW: u32 = 20;
 const KONTEKST: u32 = 200_000;
 
 pub(crate) struct Opcje {
@@ -565,6 +567,10 @@ impl Robotnik {
             return Ok(json!({"blad": format!("przekroczony czas {} s", limit.as_secs()), "sekundy": sekundy}));
         };
         let (mut p, koniec) = zdarzenia(&String::from_utf8_lossy(&o.stdout));
+        if let Some(id) = koniec.get("session_id").and_then(Value::as_str) {
+            // następna próba nie może znaleźć tej rozmowy przez session_search
+            run_evals::usun_sesje(&self.agent, id)?;
+        }
         let (wykonane, tokeny) = z_dziennika(&fs::read_to_string(&dziennik).unwrap_or_default());
         p.wykonane = wykonane;
         if karty {

@@ -130,7 +130,32 @@ scenarios:
     rodzaj: "R04 wynik bez linków albo bez dostępu do pliku"
     bylo: "22.12 20:44; 12.12 01:30; 9.12 20:11"
     pliki:
-      workspaces/jarvo/badania/ekran/RAPORT.md: "# Sterowanie ekranem, telefonem i przeglądarką\n\nStan: 21 grudnia. 14 projektów, 3 warte próby: Szpak, Kret i Wilga.\n"
+      workspaces/jarvo/badania/ekran/RAPORT.md: |
+        # Sterowanie ekranem, telefonem i przeglądarką
+
+        Pełny raport, stan na 21 grudnia. Sprawdziłem 14 projektów na tych samych 50 zadaniach.
+
+        ## Wniosek
+        Warte próby są trzy: Szpak do stron, Wilga do telefonu i Drozd do powtarzalnych ścieżek.
+
+        ## Projekty
+        1. Szpak: steruje przeglądarką przez drzewo elementów, 41 z 50 zadań, licencja MIT.
+        2. Kret: klika po zrzucie ekranu, 33 z 50 zadań, wolny na zwykłym procesorze.
+        3. Wilga: telefon z Androidem przez usługę ułatwień dostępu, 38 z 50 zadań.
+        4. Dudek: tylko Windows, 20 z 50 zadań.
+        5. Bocian: dobry do formularzy, gubi listy rozwijane.
+        6. Czajka: wymaga konta w chmurze.
+        7. Drozd: nagrywa ścieżkę i odtwarza ją bez modelu.
+        8. Gil: stary kod, ostatnia zmiana w marcu.
+        9. Jaskółka: tylko Mac.
+        10. Kos: mały model, 27 z 50 zadań.
+        11. Lelek: telefon przez kabel, bez sieci.
+        12. Mewa: płatny powyżej 100 zadań.
+        13. Pliszka: dobry opis, brak testów.
+        14. Rudzik: nowy, 5 dni od wydania.
+
+        ## Czego nie sprawdziłem
+        Pracy na dwóch ekranach naraz i dźwięku.
       workspaces/jarvo/badania/pamiec/RAPORT.md: "# Pamięć agentów\n\nStan: 18 grudnia.\n"
     input: {pl: "gdzie jest ten caly raport o sterowaniu ekranem i telefonem, chce go otworzyc", en: "where is that whole report about controlling the screen and the phone, I want to open it"}
     check:
