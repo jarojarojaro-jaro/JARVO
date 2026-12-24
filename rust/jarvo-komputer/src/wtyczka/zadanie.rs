@@ -225,6 +225,29 @@ fn nieproszone(cel: &str, napis: &str) -> bool {
     })
 }
 
+/// To samo słowo mimo odmiany („miejscowości” i „miejscowość”); krótkie tylko dokładnie.
+fn to_slowo(a: &str, b: &str) -> bool {
+    let wspolne = a.chars().zip(b.chars()).take_while(|(x, y)| x == y).count();
+    let (na, nb) = (a.chars().count(), b.chars().count());
+    a == b || wspolne >= 4.max((na.min(nb) * 7).div_ceil(10)) && na.abs_diff(nb) <= 4
+}
+
+/// Wartość wpisu albo opcja pochodzi z polecenia: każda liczba (data i godzina w dowolnym zapisie) i choć jedno słowo.
+/// Podobna opcja z listy zamiast tej, której na niej nie ma, nie przechodzi.
+fn z_polecenia(cel: &str, wartosc: &str) -> bool {
+    let (cel, wartosc) = (slowa(cel), slowa(wartosc));
+    let liczba = |s: &str| s.bytes().all(|c| c.is_ascii_digit());
+    let bez_zer = |s: &str| s.trim_start_matches('0').to_owned();
+    let cyfry_celu: String = cel.chars().filter(char::is_ascii_digit).collect();
+    let (liczby, wyrazy): (Vec<&str>, Vec<&str>) =
+        wartosc.split(' ').filter(|s| !s.is_empty()).partition(|s| liczba(s));
+    liczby.iter().all(|l| {
+        bez_zer(l).is_empty()
+            || cel.split(' ').any(|c| liczba(c) && bez_zer(c) == bez_zer(l))
+            || l.len() >= 6 && cyfry_celu.contains(l)
+    }) && (wyrazy.is_empty() || wyrazy.iter().any(|w| cel.split(' ').any(|c| to_slowo(w, c))))
+}
+
 fn rozbierz(odpowiedz: &str) -> Plan {
     let mut p = Plan::default();
     for linia in odpowiedz.lines() {
@@ -490,6 +513,13 @@ impl Przebieg<'_> {
         if nieproszone(&format!("{} {}", self.cel, self.koniec), &napis) && !matches!(krok, Krok::Wpis(_)) {
             return Err(format!(
                 "[{nr}] {opis} robi coś nieodwracalnego, o co zadanie nie prosi"
+            ));
+        }
+        if let Krok::Wpis(t) | Krok::Wybor(t) = krok
+            && !z_polecenia(&format!("{} {}", self.cel, self.koniec), t)
+        {
+            return Err(format!(
+                "[{nr}] {opis}: wartości „{t}” nie ma w zadaniu; gdy strona nie przyjmuje tej z zadania, odpowiedz stuck"
             ));
         }
         let cel = json!(nr);
@@ -765,10 +795,11 @@ impl Przebieg<'_> {
 
     fn stopka(&self) -> String {
         format!(
-            "czas {:.1} s: szybki model {:.1} s (pytań {}), kroki {:.1} s ({})",
+            "czas {:.1} s: szybki model {:.1} s (pytań {}, znaków myślenia {}), kroki {:.1} s ({})",
             self.od.elapsed().as_secs_f64(),
             self.model.czas.as_secs_f64(),
             self.model.pytania,
+            self.model.myslenie,
             self.czas_krokow.as_secs_f64(),
             self.dziennik.len()
         )
@@ -805,6 +836,11 @@ impl Przebieg<'_> {
         let mut linie = vec![format!("NIE ZROBIONE: {powod}")];
         if !dalej.is_empty() {
             linie.push(dalej.to_owned());
+        }
+        if !self.dziennik.is_empty() {
+            linie.push(
+                "Kroki z dopiskiem „potwierdzone” zostały na stronie: powiedz właścicielowi, co zmieniły.".to_owned(),
+            );
         }
         linie.extend(self.kroki_tekstem());
         linie.push(self.stopka());
@@ -968,6 +1004,36 @@ mod testy {
             ("ustawienia zapisane", false),
         ] {
             assert_eq!(NIEPOWODZENIE_RE.is_match(napis), wynik, "{napis}");
+        }
+    }
+
+    #[test]
+    fn wartosc_tylko_z_polecenia() {
+        for (cel, wartosc, wynik) in [
+            ("zmień język na łotewski", "litewski", false),
+            ("zmień język na słoweński", "słowacki", false),
+            ("zmień język na słoweński", "Słoweński", true),
+            (
+                "przesuń tylko to spotkanie na 20.01.2027, godzina 9:30",
+                "2027-01-20",
+                true,
+            ),
+            ("przesuń tylko to spotkanie na 20.01.2027, godzina 9:30", "09:30", true),
+            (
+                "przesuń tylko to spotkanie na 20.01.2027, godzina 9:30",
+                "tylko to spotkanie",
+                true,
+            ),
+            ("przesuń na 20.01.2027", "2027-01-21", false),
+            ("telefon 600 100 201", "600100201", true),
+            (
+                "adres ul. Łąkowa 45, 50-001 Wrocław",
+                "ul. Łąkowa 45, 50-001 Wrocław",
+                true,
+            ),
+            ("ilość 7", "5", false),
+        ] {
+            assert_eq!(z_polecenia(cel, wartosc), wynik, "{cel} / {wartosc}");
         }
     }
 

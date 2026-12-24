@@ -40,6 +40,8 @@ pub(crate) struct Model {
     dostawcy: Vec<Dostawca>,
     pub(crate) pytania: u32,
     pub(crate) czas: Duration,
+    /// Znaki myślenia w odpowiedziach: dostawca bywa głuchy na pole, które je wyłącza, i nie zgłasza tego błędem.
+    pub(crate) myslenie: usize,
 }
 
 static ODPOCZYWAJA: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -84,7 +86,7 @@ fn wpisy(env: &Env) -> Vec<Value> {
             && !model.is_empty()
         {
             wpisy.push(json!({
-                "url": url, "model": model, "key_env": klucz, "extra": {"reasoning": {"enabled": false}}
+                "url": url, "model": model, "key_env": klucz, "extra": {"reasoning_effort": "off"}
             }));
         }
     }
@@ -128,6 +130,7 @@ impl Model {
             dostawcy,
             pytania: 0,
             czas: Duration::ZERO,
+            myslenie: 0,
         })
     }
 
@@ -138,10 +141,12 @@ impl Model {
         self.pytania += 1;
         let wynik = self.zapytaj_po_kolei(system, tresc, koniec.min(start + CZAS_PYTANIA));
         self.czas += start.elapsed();
-        wynik
+        let (tekst, myslenie) = wynik?;
+        self.myslenie += myslenie;
+        Ok(tekst)
     }
 
-    fn zapytaj_po_kolei(&self, system: &str, tresc: &str, koniec: Instant) -> Result<String, String> {
+    fn zapytaj_po_kolei(&self, system: &str, tresc: &str, koniec: Instant) -> Result<(String, usize), String> {
         let znacznik = |d: &Dostawca| format!("{} {}", d.adres, d.model);
         let mut kolej: Vec<&Dostawca> = {
             let odpoczywaja = ODPOCZYWAJA.lock().unwrap_or_else(|e| e.into_inner());
@@ -174,8 +179,11 @@ impl Model {
     }
 }
 
-/// Fragment treści odpowiedzi ze strumienia SSE; `Ok(None)` dla wierszy bez treści.
-fn fragment(linia: &str) -> Result<Option<String>, String> {
+/// Kawałek odpowiedzi: treść i liczba znaków myślenia.
+type Kawalek = (String, usize);
+
+/// Kawałek odpowiedzi ze strumienia SSE; `Ok(None)` dla wierszy bez danych.
+fn fragment(linia: &str) -> Result<Option<Kawalek>, String> {
     let Some(dane) = linia.trim().strip_prefix("data:").map(str::trim) else {
         return Ok(None);
     };
@@ -183,7 +191,12 @@ fn fragment(linia: &str) -> Result<Option<String>, String> {
     if let Some(e) = v.get("error").filter(|e| !e.is_null()) {
         return Err(e.to_string().chars().take(200).collect());
     }
-    Ok(v["choices"][0]["delta"]["content"].as_str().map(str::to_owned))
+    let delta = &v["choices"][0]["delta"];
+    let mysl = delta["reasoning_content"].as_str().or(delta["reasoning"].as_str());
+    Ok(Some((
+        delta["content"].as_str().unwrap_or("").to_owned(),
+        mysl.map_or(0, |m| m.chars().count()),
+    )))
 }
 
 impl Dostawca {
@@ -193,7 +206,7 @@ impl Dostawca {
         tresc: &str,
         pierwszy_znak: Option<Duration>,
         koniec: Instant,
-    ) -> Result<String, String> {
+    ) -> Result<Kawalek, String> {
         let mut cialo = json!({"temperature": 0, "max_tokens": MAKS_TOKENOW});
         if let Some(m) = cialo.as_object_mut() {
             m.extend(self.dodatki.clone());
@@ -222,7 +235,7 @@ impl Dostawca {
 }
 
 /// Wątek pytania: fragmenty odpowiedzi idą do kanału, koniec to jego zamknięcie. Gdy nikt już nie słucha, przestaje.
-fn czytaj(zadanie: ureq::Request, dane: &str, tx: &Sender<Result<String, String>>) {
+fn czytaj(zadanie: ureq::Request, dane: &str, tx: &Sender<Result<Kawalek, String>>) {
     let odp = match zadanie.send_string(dane) {
         Ok(o) => o,
         Err(ureq::Error::Status(kod, o)) => {
@@ -247,24 +260,28 @@ fn czytaj(zadanie: ureq::Request, dane: &str, tx: &Sender<Result<String, String>
 }
 
 fn zbierz(
-    rx: &Receiver<Result<String, String>>,
+    rx: &Receiver<Result<Kawalek, String>>,
     pierwszy_znak: Option<Duration>,
     koniec: Instant,
-) -> Result<String, String> {
+) -> Result<Kawalek, String> {
     let start = Instant::now();
-    let mut tekst = String::new();
+    let (mut tekst, mut myslenie) = (String::new(), 0);
     loop {
         let do_kiedy = match pierwszy_znak {
             Some(p) if tekst.is_empty() => koniec.min(start + p),
             _ => koniec,
         };
         match rx.recv_timeout(do_kiedy.saturating_duration_since(Instant::now())) {
-            Ok(czesc) => tekst.push_str(&czesc?),
+            Ok(czesc) => {
+                let (tresc, mysl) = czesc?;
+                tekst.push_str(&tresc);
+                myslenie += mysl;
+            }
             Err(RecvTimeoutError::Timeout) => {
                 return Err(format!("brak odpowiedzi w {:.1} s", start.elapsed().as_secs_f64()));
             }
             Err(RecvTimeoutError::Disconnected) if tekst.trim().is_empty() => return Err("pusta odpowiedź".to_owned()),
-            Err(RecvTimeoutError::Disconnected) => return Ok(tekst),
+            Err(RecvTimeoutError::Disconnected) => return Ok((tekst, myslenie)),
         }
     }
 }

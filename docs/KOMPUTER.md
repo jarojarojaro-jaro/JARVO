@@ -489,11 +489,12 @@ z `computer_use` tej samej rozmowy albo karty (klucz ekranu, §6; bez `okno` dzi
 **Zadanie (`wtyczka/zadanie.rs`).** Jarvo zaczyna od `zadanie` polecenie dla jednej strony ze znanym końcem (formularz,
 wyszukanie z filtrem, zmiana wpisu, baner i odczyt wartości), a „NIE ZROBIONE” mówi, co dalej: dokończyć przez `kroki` albo podać powód właścicielowi.
 Szybki model bez myślenia dostaje widok strony i układa plan; dostawców ma tych samych co `task` telefonu
-(`konfig/telefon-wykonawcy.json`, potem dostawca głównego modelu profilu, [MOBILE.md](MOBILE.md)), więc widok strony po
+(`konfig/telefon-wykonawcy.json` z myśleniem wyłączonym polem `extra` wpisu, potem dostawca głównego modelu profilu z
+`reasoning_effort: "off"`, [MOBILE.md](MOBILE.md)), więc widok strony po
 ukryciu sekretów trafia do nich. Kroki idą jedną paczką `run_steps` z `stop_on: unconfirmed` i `without_consent: true`:
 twarde zasady oceniają każdy, a plan nigdy nie płaci, także ze zgodą albo na polecenie. Krok, który nie pasuje do strony
-(numer i napis wskazują co innego, zgadnięta nazwa przycisku bez nazwy, skutek nieodwracalny, o który cel nie prosi, adres
-spoza zadania), nie idzie i wraca do modelu z nowym widokiem. „ZROBIONE” daje dopiero kod: wpisane pola i zaznaczenia są
+(numer i napis wskazują co innego, zgadnięta nazwa przycisku bez nazwy, skutek nieodwracalny, o który cel nie prosi, wartość
+albo adres spoza zadania), nie idzie i wraca do modelu z nowym widokiem. „ZROBIONE” daje dopiero kod: wpisane pola i zaznaczenia są
 na końcu takie, jak miały być, każdy dowód modelu i każda liczba, data i nazwa w odpowiedzi stoją na stronie albo
 w krokach słowo w słowo, napisy z `koniec` w cudzysłowie są na stronie i nie ma na niej nowego komunikatu błędu. Ten sam
 problem drugi raz kończy zadanie, a limity to 8 pytań modelu, 25 kroków i 90 s, po których nie rusza nowy plan.
