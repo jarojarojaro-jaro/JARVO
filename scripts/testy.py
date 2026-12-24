@@ -63,7 +63,7 @@ WINDOWS = ("W64", "WARM")
 KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja bez-sieci"
 # Windows ma trzy instalacje obok siebie (jedna po drugiej trwały 57 do 79 min): od zera dokładnie jak u ludzi (na ARM64
 # sama trwa do 31 min), a dwie pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
-CZESCI_WINDOWS = {"od-zera": "sprawdz", "funkcje": "media dokumenty miejsce panel komputer telefon drugi",
+CZESCI_WINDOWS = {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
                   "aktualizacja": "aktualizacja bez-sieci"}
 SZYBKA = "szybka"            # L64: instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
 KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* security/* tests/live/natywnie_e2e.py "
