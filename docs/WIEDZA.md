@@ -573,7 +573,12 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 - **Dopisywanie.** Kompilacja daje modelowi do szkicu najwyżej 3 bliskie tematy (nazwa, inne nazwy, podobne linie).
   Model oddaje wpisy (`decyzja: temat`), a kod dopisuje linie i sam nic nie przepisuje, więc dwa szkice naraz się nie
   zgubią. Linię zmienioną nowszą model wskazuje numerem i przechodzi ona w całości do Dziennika; decyzję właściciela
-  zmienia tylko nowsza decyzja. Wpis z liczbą, której nie ma w źródle, nie wchodzi.
+  zmienia tylko nowsza decyzja. Fakt raz zastąpiony nie wraca ze starszej notatki. Wpis z liczbą, której nie ma w źródle, nie wchodzi.
+- **Język.** Temat jest w języku właściciela z pola „Język” w `user/USER.md` (`jarvo_skarbiec::jezyk`, to samo pole co panel),
+  nigdy zgadywanym z treści. Po angielsku sekcje to Now, Decisions, Plan, What we learned, Links, Open questions i Log, a dopiski
+  kodu, przypomnienie, spis w promptcie i strona „Main topics” też są angielskie; folder `tematy/`, typ `temat`, pola nagłówka
+  i klucze sekcji w odpowiedzi modelu są wspólne. Kod czyta nagłówki w obu językach, a pierwszy wpis po zmianie języka nazywa
+  sekcje na nowo; dawne linie zostają, jakie były.
 - **Cytat.** Model przy każdym wpisie i wyniku podaje dosłowny fragment szkicu, a kod go sprawdza. Wpis bez zgodnego cytatu
   przepada, a jego zdanie kod dopisuje dosłownie ze szkicu. Do „Decyzji właściciela” i do notatki typu `decyzja` wchodzi tylko
   to, co stoi na jego słowach; reszta idzie do Dziennika albo zostaje faktem i nie zmienia jego wcześniejszej decyzji.

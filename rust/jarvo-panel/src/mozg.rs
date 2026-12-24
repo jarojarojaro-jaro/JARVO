@@ -179,11 +179,11 @@ pub(crate) fn router(home: PathBuf, _hub: crate::strumien::Hub) -> axum::Router 
         .filter(|s| !s.is_empty())
         .map(|d| system::pathlib(Path::new(d.as_str()).join("BUILD.json").as_os_str()));
     let stan = Stan {
+        api_base: Arc::new(crate::brama::adres_api(&home)),
         home: Arc::new(home),
         jarvo_dir: Arc::new(jarvo_dir),
         fleet: Arc::new(fleet),
         stan_wyboru: Arc::new(stan_wyboru),
-        api_base: Arc::new(api_base_z_otoczenia()),
         build_json,
         katalog: Arc::new(Mutex::new(None)),
         zamek_mozgu: Arc::new(tokio::sync::Mutex::new(())),
@@ -1619,16 +1619,6 @@ fn zapisz_wybor(stan: &Path, dostawca: &str, build_json: Option<&Path>, zestaw: 
 }
 
 // ------------------------------------------------------------------------------------------- gotowość
-
-fn api_base_z_otoczenia() -> String {
-    match std::env::var("JARVO_HQ_API_BASE") {
-        Ok(v) if !v.is_empty() => v,
-        _ => format!(
-            "http://127.0.0.1:{}",
-            std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
-        ),
-    }
-}
 
 fn czas_teraz() -> f64 {
     match crate::teraz().duration_since(UNIX_EPOCH) {

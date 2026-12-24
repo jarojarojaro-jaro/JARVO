@@ -472,9 +472,9 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const [otwarte, setOtwarte] = useState(() => new Set());
   const przelacz = (i, on) => setOtwarte((s) => { const x = new Set(s); if (on) x.add(i); else x.delete(i); return x; });
   const wszystkieOtwarte = czesci.sekcje.length > 0 && otwarte.size === czesci.sekcje.length;
-  // główny temat otwiera się od razu na „Stan teraz” i „Decyzje właściciela”
+  // główny temat otwiera się od razu na stanie i decyzjach (nagłówki w obu językach)
   useEffect(() => {
-    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.map((x, i) => (/^(Stan t|Decyzje w)/.test(x.tytul) ? i : -1))));
+    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.map((x, i) => (/^(Stan t|Now$|Dec)/.test(x.tytul) ? i : -1))));
   }, [czesci]);
   // wynik szukania z sekcją (`sciezka#Sekcja` z GET /search): ta część otwarta i przewinięta do niej
   useEffect(() => {

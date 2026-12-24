@@ -36,6 +36,7 @@ use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_podpowiedzi::{self, BladPodpowiedzi, Nawyki};
 use jarvo_logika_panelu::hq_rozmowy::{BazaSqlite, Kontekst, Rozmowy};
 use jarvo_logika_panelu::hq_sciezki;
+use jarvo_skarbiec::jezyk::{ANGIELSKI as JEZYK_ANGIELSKI, po_angielsku};
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -166,10 +167,6 @@ const PIERWSZA_PO_ANGIELSKU: &str = concat!(
     " Panel ma po angielsku: pisz do niego po angielsku, a tytuły zadań i wyniki też mają być po angielsku, ",
     "także w następnych turach tej sesji."
 );
-/// Wartość pola „Język” w `USER.md` u kogoś, kto przeszedł pierwsze spotkanie po angielsku. Czytają ją agenci, a panel
-/// poznaje po niej język na następnym urządzeniu; każda inna wartość nic w panelu nie zmienia.
-const JEZYK_ANGIELSKI: &str = "angielski: pisz do mnie i oddawaj wyniki po angielsku";
-
 pub(crate) const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
 pub(crate) const ZLY_TYP_EN: &str = "The body must be JSON.";
 pub(crate) const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
@@ -324,7 +321,7 @@ fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
     let profil = system::pathlib(home.join("profiles").join("jarvo").as_os_str());
     let user_md = system::pathlib(jarvo_dir.join("knowledge").join("user").join("USER.md").as_os_str());
     let pierwsza = plik_pierwszej(&home);
-    let api_base = api_base_z_otoczenia();
+    let api_base = crate::brama::adres_api(&home);
     let wersja = Arc::new(WersjaStan::nowa(wersja_paczki(&home)));
     let dziala = rej.dziala_flaga();
     let wersja_hello = Arc::clone(&wersja);
@@ -375,16 +372,6 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> axum::Router {
             .route("/e2e/wersja", post(trasa_e2e_wersja));
     }
     router.with_state(stan)
-}
-
-fn api_base_z_otoczenia() -> String {
-    match std::env::var("JARVO_HQ_API_BASE") {
-        Ok(v) if !v.is_empty() => v,
-        _ => format!(
-            "http://127.0.0.1:{}",
-            std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
-        ),
-    }
 }
 
 pub(crate) fn fleet_file(home: &Path) -> PathBuf {
@@ -1824,10 +1811,6 @@ fn wlasciciel_sciezka(sciezka: &Path) -> Value {
     out.insert("firma".to_owned(), Value::String(firma));
     out.insert("jezyk".to_owned(), Value::from(jezyk));
     Value::Object(out)
-}
-
-fn po_angielsku(user_md: &str) -> bool {
-    _pole(user_md, "Język").is_some_and(|j| system::py_strip(&j) == JEZYK_ANGIELSKI)
 }
 
 /// Język spotkania w polu „Język”. Polski cofa tylko nasz wpis: co właściciel albo agent wpisał tam sam, zostaje.

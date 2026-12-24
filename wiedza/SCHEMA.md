@@ -109,6 +109,8 @@ Do tematu wchodzi tylko zdanie, które samo jest o nim. „Stan teraz” ma najw
 Kompilacja dopisuje linie i nigdy nie przepisuje starych: linia, którą zmieniła nowsza decyzja albo nowszy stan, przechodzi
 w całości do Dziennika. Nowy temat, połączenie i przemianowanie na słowa właściciela: `wiedza_zapisz` z `typ: temat`, `tytul`
 (nazwa), `tagi` (inne nazwy), `tresc` (jedno zdanie, o czym jest) i `polacz_z` (temat albo notatka, która ma do niego wejść).
+U właściciela, który ma Jarva po angielsku (pole „Język” w `user/USER.md`), cały temat jest po angielsku, z sekcjami Now, Decisions,
+Plan, What we learned, Links, Open questions i Log; folder, typ i pola nagłówka są te same.
 
 ## Błąd (księga błędów `bledy/`)
 

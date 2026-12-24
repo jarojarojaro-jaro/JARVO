@@ -382,3 +382,17 @@ async fn odmowa_modelu_nie_zuzywa_pierwszej_sesji() {
     assert_eq!(zacznij(), json!({"watek_id": wid, "nowa": false}));
     assert_eq!(przebiegi_sesji(&stan, &wid).len(), 7);
 }
+
+/// Drugi Hermes zajął 8642, więc instalator wpisał bramie inny port: panel pyta właśnie ten.
+#[test]
+fn panel_pyta_brame_na_porcie_z_instalacji() {
+    let dom = tempfile::tempdir().expect("katalog próby");
+    let adres = || {
+        crate::brama::Brama::z_profilami(dom.path().to_path_buf())
+            .api_base()
+            .to_owned()
+    };
+    assert_eq!(adres(), "http://127.0.0.1:8642");
+    fs::write(dom.path().join(".env"), "API_SERVER_KEY=probny\nAPI_SERVER_PORT=8742\n").unwrap();
+    assert_eq!(adres(), "http://127.0.0.1:8742");
+}

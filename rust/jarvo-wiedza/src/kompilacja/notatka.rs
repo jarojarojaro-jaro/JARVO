@@ -841,7 +841,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let slowa = |z: &str| -> HashSet<String> {
                 tekst::rdzenie(z)
                     .into_iter()
-                    .filter(|w| w.chars().count() >= 4 && !w.starts_with(|c: char| c.is_ascii_digit()))
+                    .filter(|w| {
+                        w.chars().count() >= 4
+                            && !w.starts_with(|c: char| c.is_ascii_digit())
+                            && !matches!(w.as_str(), "from" | "with" | "will" | "that" | "this" | "have" | "been")
+                    })
                     .collect()
             };
             let stare = slowa(&stara.streszczenie);
