@@ -32,13 +32,41 @@ pub struct Sekcja {
 }
 
 pub static SEKCJE: [Sekcja; 7] = [
-    Sekcja { klucz: "stan", tytul: "Stan teraz", limit: 25 },
-    Sekcja { klucz: "decyzja", tytul: "Decyzje właściciela", limit: 60 },
-    Sekcja { klucz: "plan", tytul: "Plan", limit: 25 },
-    Sekcja { klucz: "nauka", tytul: "Czego się nauczyliśmy", limit: 50 },
-    Sekcja { klucz: "link", tytul: "Linki i badania", limit: 50 },
-    Sekcja { klucz: "pytanie", tytul: "Otwarte pytania", limit: 15 },
-    Sekcja { klucz: "dziennik", tytul: "Dziennik", limit: 60 },
+    Sekcja {
+        klucz: "stan",
+        tytul: "Stan teraz",
+        limit: 25,
+    },
+    Sekcja {
+        klucz: "decyzja",
+        tytul: "Decyzje właściciela",
+        limit: 60,
+    },
+    Sekcja {
+        klucz: "plan",
+        tytul: "Plan",
+        limit: 25,
+    },
+    Sekcja {
+        klucz: "nauka",
+        tytul: "Czego się nauczyliśmy",
+        limit: 50,
+    },
+    Sekcja {
+        klucz: "link",
+        tytul: "Linki i badania",
+        limit: 50,
+    },
+    Sekcja {
+        klucz: "pytanie",
+        tytul: "Otwarte pytania",
+        limit: 15,
+    },
+    Sekcja {
+        klucz: "dziennik",
+        tytul: "Dziennik",
+        limit: 60,
+    },
 ];
 
 static LINIA_RE: LazyLock<Regex> =
@@ -137,7 +165,12 @@ impl Czesci {
                 i
             }
         };
-        let inne = self.sekcje[i].1.lines().filter(|l| !l.starts_with("- ")).collect::<Vec<_>>().join("\n");
+        let inne = self.sekcje[i]
+            .1
+            .lines()
+            .filter(|l| !l.starts_with("- "))
+            .collect::<Vec<_>>()
+            .join("\n");
         let inne = inne.trim();
         let mut tekst = String::from("\n");
         if !inne.is_empty() {
@@ -179,7 +212,9 @@ pub fn dolicz_przebieg(stan: &mut Map<String, Value>, wpisy: i64, luzem: i64, no
         _ => Vec::new(),
     };
     lista.retain(|p| p["ts"].as_f64().is_some_and(|t| teraz - t < LICZNIK_DNI * 86400.0));
-    lista.push(json!({"ts": teraz.round(), "wpisy": wpisy, "luzem": luzem, "nowe": nowe, "dopisane_kodem": dopisane_kodem}));
+    lista.push(
+        json!({"ts": teraz.round(), "wpisy": wpisy, "luzem": luzem, "nowe": nowe, "dopisane_kodem": dopisane_kodem}),
+    );
     stan.insert("przebiegi".to_owned(), Value::Array(lista));
 }
 
@@ -189,14 +224,12 @@ pub fn licznik(sk: &Skarbiec) -> Value {
     let teraz = czas_epoch();
     let tematy = lista(sk);
     let doba = |klucz: &str| -> i64 {
-        stan.get("przebiegi")
-            .and_then(Value::as_array)
-            .map_or(0, |a| {
-                a.iter()
-                    .filter(|p| p["ts"].as_f64().is_some_and(|t| teraz - t < 86400.0))
-                    .map(|p| p[klucz].as_i64().unwrap_or(0))
-                    .sum()
-            })
+        stan.get("przebiegi").and_then(Value::as_array).map_or(0, |a| {
+            a.iter()
+                .filter(|p| p["ts"].as_f64().is_some_and(|t| teraz - t < 86400.0))
+                .map(|p| p[klucz].as_i64().unwrap_or(0))
+                .sum()
+        })
     };
     let stoja: Vec<Value> = stan
         .get("cisza")
@@ -225,7 +258,13 @@ pub fn opis_licznika(t: &Value) -> String {
         .as_array()
         .map(|a| {
             a.iter()
-                .map(|s| format!("{} ({})", s["temat"].as_str().unwrap_or(""), liczba(s.get("rozmow_bez_wpisu"))))
+                .map(|s| {
+                    format!(
+                        "{} ({})",
+                        s["temat"].as_str().unwrap_or(""),
+                        liczba(s.get("rozmow_bez_wpisu"))
+                    )
+                })
                 .collect()
         })
         .unwrap_or_default();

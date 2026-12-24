@@ -385,14 +385,23 @@ fn wykonaj_narzedzie(
         "wiedza_szukaj" => {
             let zwykle = _szukaj(p, sk, args)?;
             // surowe zapisy należą do właściciela: agent marki zostaje przy zwykłym szukaniu
-            if !args.get("dokladnie").is_some_and(prawdziwa) || !p.moja_marka()?.is_empty() || zwykle.get("error").is_some() {
+            if !args.get("dokladnie").is_some_and(prawdziwa)
+                || !p.moja_marka()?.is_empty()
+                || zwykle.get("error").is_some()
+            {
                 return Ok(zwykle);
             }
             let lista: Vec<String> = zwykle["wyniki"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .map(|w| format!("- {}: {}", str_or_default(w, "sciezka", ""), str_or_default(w, "streszczenie", "")))
+                .map(|w| {
+                    format!(
+                        "- {}: {}",
+                        str_or_default(w, "sciezka", ""),
+                        str_or_default(w, "streszczenie", "")
+                    )
+                })
                 .collect();
             crate::dokladnie::szukaj(sk, &str_or_default(args, "zapytanie", ""), &lista.join("\n"), hermes)
         }

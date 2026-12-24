@@ -74,9 +74,9 @@ def _hermes_home() -> str:
         return _dane_bez_hermesa()
 
 
-def wywolaj_model(system: str, user: str, max_tokens: int = 1200) -> str:
+def wywolaj_model(system: str, user: str, max_tokens: int = 1200, szybko: bool = False) -> str:
     """Główny model przez zadanie pomocnicze Hermesa (auxiliary.jarvo_wiedza)."""
-    return _modul("jarvo_wiedza_model", "model.py").zapytaj(system, user, max_tokens, 0.2)
+    return _modul("jarvo_wiedza_model", "model.py").zapytaj(system, user, max_tokens, 0.2, szybko)
 
 
 _SQL_CZATU = (

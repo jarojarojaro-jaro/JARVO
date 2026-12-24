@@ -212,7 +212,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let fakty: Vec<HashSet<String>> = fakty_szkicu(&szkic.tresc).iter().map(|f| rdzenie(f)).collect();
         for t in &tematy {
             let nazwy: Vec<String> = t.frazy.iter().map(|f| f.join(" ")).collect();
-            out.push(format!("- {} · {} · {}", t.rel, nazwy.join(", "), skroc(&t.streszczenie, 160)));
+            out.push(format!(
+                "- {} · {} · {}",
+                t.rel,
+                nazwy.join(", "),
+                skroc(&t.streszczenie, 160)
+            ));
             let kand = kandydaci
                 .iter()
                 .filter_map(|k| k.get("sciezka").and_then(Value::as_str))
@@ -337,7 +342,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 sekcja: tekst::tekst_lub_pusty(x.get("sekcja")),
                 data: data.clone(),
                 tekst: t,
-                cytat: if c.chars().count() >= 8 && plaskie.contains(&c) { cytat } else { String::new() },
+                cytat: if c.chars().count() >= 8 && plaskie.contains(&c) {
+                    cytat
+                } else {
+                    String::new()
+                },
                 zrodlo: szkic.zrodlo.clone(),
                 zastepuje: lista_tekstow(x.get("zastepuje")),
             });
@@ -346,7 +355,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         self.zapisz_klucze(rel, w, false)?;
         self.po_wpisie(rel, r.nowe);
         let mut opis = format!("temat [[{rel}]]: {} wpisów", r.nowe);
-        for (n, co) in [(r.zastapione, "zastąpione"), (r.powtorzone, "już były"), (obce, "z obcą liczbą")] {
+        for (n, co) in [
+            (r.zastapione, "zastąpione"),
+            (r.powtorzone, "już były"),
+            (obce, "z obcą liczbą"),
+        ] {
             if n > 0 {
                 opis.push_str(&format!(", {co}: {n}"));
             }
@@ -366,7 +379,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     }
 
     /// Mała notatka z tego szkicu dostaje linię z linkiem w swoim temacie.
-    pub(super) fn polacz_z_tematem(&mut self, szkic: &Szkic, w: &Map<String, Value>, notatka: &str) -> Result<(), Blad> {
+    pub(super) fn polacz_z_tematem(
+        &mut self,
+        szkic: &Szkic,
+        w: &Map<String, Value>,
+        notatka: &str,
+    ) -> Result<(), Blad> {
         let Some(rel) = self.sciezka_tematu(w, "temat")? else {
             return Ok(());
         };
@@ -377,7 +395,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let wpis = Wpis {
             sekcja: sekcja_typu(&n.typ()).to_owned(),
             data: self.data_szkicu(szkic),
-            tekst: if n.streszczenie.is_empty() { n.tytul.clone() } else { n.streszczenie.clone() },
+            tekst: if n.streszczenie.is_empty() {
+                n.tytul.clone()
+            } else {
+                n.streszczenie.clone()
+            },
             zrodlo: notatka.to_owned(),
             ..Wpis::default()
         };
@@ -560,7 +582,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             ] {
                 fm.insert(k.to_owned(), v);
             }
-            self.sk.zapisz_plik(&rel, &sklej(&fm, &tematy::szablon(&nowy.nazwa, &nowy.opis)))?;
+            self.sk
+                .zapisz_plik(&rel, &sklej(&fm, &tematy::szablon(&nowy.nazwa, &nowy.opis)))?;
             self.ink_raport("nowe_tematy", 1);
         }
         tematy::dodaj_aliasy(&self.sk, &rel, &nowy.aliasy)?;
@@ -625,7 +648,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     fn pytaj(&mut self, system: &str, user: Vec<String>, naraz: usize) -> Vec<Result<String, String>> {
         let mut out = Vec::with_capacity(user.len());
         for fala in user.chunks(if self.rownolegle > 1 { naraz.max(1) } else { 1 }) {
-            let argumenty: Vec<Value> = fala.iter().map(|u| json!([system, u, TOKENY_TEMATOW])).collect();
+            let argumenty: Vec<Value> = fala.iter().map(|u| json!([system, u, TOKENY_TEMATOW, true])).collect();
             let start = std::time::Instant::now();
             let odp = match argumenty.as_slice() {
                 [jeden] => (self.hermes)("model", jeden.clone()).map(|v| vec![v]),
@@ -645,7 +668,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     )),
                     _ => Ok(String::new()),
                 })),
-                Ok(_) => out.extend(fala.iter().map(|_| Err("model oddał inną liczbę odpowiedzi".to_owned()))),
+                Ok(_) => out.extend(
+                    fala.iter()
+                        .map(|_| Err("model oddał inną liczbę odpowiedzi".to_owned())),
+                ),
                 Err(e) => out.extend(fala.iter().map(|_| Err(e.to_string()))),
             }
         }
@@ -654,12 +680,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
 
     /// `baza`: notatka z sekcjami, która cała przejdzie do tematu; z niej wchodzi tylko stan, decyzje i pytania, bo reszta
     /// i tak stoi w jej własnych sekcjach.
-    fn wpisy_z_notatek(
-        &mut self,
-        nowy: &NowyTemat,
-        notatki: &[String],
-        baza: Option<&str>,
-    ) -> Result<Vec<Wpis>, Blad> {
+    fn wpisy_z_notatek(&mut self, nowy: &NowyTemat, notatki: &[String], baza: Option<&str>) -> Result<Vec<Wpis>, Blad> {
         let mut paczki: Vec<Vec<(String, Notatka, String)>> = Vec::new();
         let mut znakow = 0usize;
         let mut zrodla: Vec<String> = Vec::new();
@@ -695,7 +716,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 let mut t = naglowek.clone();
                 for (i, (s, n, tresc)) in p.iter().enumerate() {
                     let d = tekst::tekst_lub_pusty(n.fm.get("zmieniono"));
-                    t.push_str(&format!("\nNOTATKA {} [{s}] ({}, zmieniono {d}) {}\n{tresc}\n", i + 1, n.typ(), n.tytul));
+                    t.push_str(&format!(
+                        "\nNOTATKA {} [{s}] ({}, zmieniono {d}) {}\n{tresc}\n",
+                        i + 1,
+                        n.typ(),
+                        n.tytul
+                    ));
                 }
                 t
             })
@@ -777,7 +803,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }
         let pytanie = |tylko_stan: bool| {
             let mut u = vec![format!("TEMAT: {}\nO CZYM: {}", nowy.nazwa, nowy.opis)];
-            for (i, w) in wpisy.iter().enumerate().filter(|(_, w)| !tylko_stan || w.sekcja == "stan") {
+            for (i, w) in wpisy
+                .iter()
+                .enumerate()
+                .filter(|(_, w)| !tylko_stan || w.sekcja == "stan")
+            {
                 let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
                 u.push(format!("[{}] {} · {s} · {}", i + 1, w.data, skroc(&w.tekst, 260)));
             }
@@ -863,7 +893,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let mut u = vec![format!("TEMAT: {}\nO CZYM: {}", n.tytul, n.streszczenie)];
             for l in &obecne {
                 let (d, t) = format::data_i_tresc(l);
-                u.push(format!("[{}] {d} · {} · {}", numer(l), stan.tytul, format::bez_zrodel(t)));
+                u.push(format!(
+                    "[{}] {d} · {} · {}",
+                    numer(l),
+                    stan.tytul,
+                    format::bez_zrodel(t)
+                ));
             }
             let zostaje: HashSet<String> = match self.porzadek(u.join("\n")).as_ref().and_then(|d| d.get("stan")) {
                 Some(Value::Array(a)) => a
@@ -872,7 +907,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     .collect(),
                 _ => continue,
             };
-            let (zostaja, odchodza): (Vec<String>, Vec<String>) = obecne.into_iter().partition(|l| zostaje.contains(&numer(l)));
+            let (zostaja, odchodza): (Vec<String>, Vec<String>) =
+                obecne.into_iter().partition(|l| zostaje.contains(&numer(l)));
             if zostaja.is_empty() || odchodza.is_empty() {
                 continue;
             }
@@ -880,7 +916,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .iter()
                 .map(|l| {
                     let (d, t) = format::data_i_tresc(l);
-                    format!("- {} · Ze „Stan teraz”: {t}", if d.is_empty() { dzis() } else { d.to_owned() })
+                    format!(
+                        "- {} · Ze „Stan teraz”: {t}",
+                        if d.is_empty() { dzis() } else { d.to_owned() }
+                    )
                 })
                 .collect();
             cz.ustaw_linie(stan, &zostaja);
@@ -948,14 +987,25 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             linie.sort_by(|a, b| format::data_i_tresc(b).0.cmp(format::data_i_tresc(a).0));
             cz.ustaw_linie(s, &linie);
         }
-        let koniec = cz.sekcje.iter().position(|(t, _)| t == "Powiązane").unwrap_or(cz.sekcje.len());
+        let koniec = cz
+            .sekcje
+            .iter()
+            .position(|(t, _)| t == "Powiązane")
+            .unwrap_or(cz.sekcje.len());
         let mut wlasne: Vec<(String, String)> = Vec::new();
         for (t, tekst) in &zrodlowe.sekcje {
             if SEKCJE.iter().any(|s| s.tytul == t) || t == "Powiązane" || tekst.trim().is_empty() {
                 continue;
             }
             let zajety = cz.sekcje.iter().any(|(x, _)| x == t);
-            wlasne.push((if zajety { format!("{t} ({})", z.tytul) } else { t.clone() }, tekst.clone()));
+            wlasne.push((
+                if zajety {
+                    format!("{t} ({})", z.tytul)
+                } else {
+                    t.clone()
+                },
+                tekst.clone(),
+            ));
         }
         cz.sekcje.splice(koniec..koniec, wlasne);
         let mut fm = n.fm.clone();
@@ -970,7 +1020,13 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }
         fm.insert("zrodlo".to_owned(), json!(zrodla.join("; ")));
         let mut tresc = cz.zloz();
-        for c in LINK_RE.captures_iter(zrodlowe.sekcje.iter().find(|(t, _)| t == "Powiązane").map_or("", |(_, x)| x)) {
+        for c in LINK_RE.captures_iter(
+            zrodlowe
+                .sekcje
+                .iter()
+                .find(|(t, _)| t == "Powiązane")
+                .map_or("", |(_, x)| x),
+        ) {
             let l = c.get(1).map_or("", |m| m.as_str()).trim();
             if self.sk.istnieje(l)? && !l.rsplit('/').next().unwrap_or("").starts_with("_hub-") {
                 tresc = tematy::dodaj_powiazany(&tresc, l);
@@ -1069,11 +1125,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             // tag, który jest nazwą tematu albo którego większość notatek już w nim stoi, nie wymaga pytania
             let gotowy = tematy.iter().find(|x| {
                 x.frazy.contains(&f)
-                    || 10 * w.notatki.iter().filter(|s| x.tresc.contains(&format!("[[{s}"))).count() >= 6 * w.notatki.len()
+                    || 10 * w.notatki.iter().filter(|s| x.tresc.contains(&format!("[[{s}"))).count()
+                        >= 6 * w.notatki.len()
             });
             match gotowy {
                 Some(x) => {
-                    znane.insert(t.clone(), json!({"decyzja": "nalezy", "temat": x.rel, "notatek": w.notatki.len(), "data": dzis}));
+                    znane.insert(
+                        t.clone(),
+                        json!({"decyzja": "nalezy", "temat": x.rel, "notatek": w.notatki.len(), "data": dzis}),
+                    );
                 }
                 None => pytane.push((t, w)),
             }
@@ -1089,7 +1149,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
             u.push("\nTAGI:".to_owned());
             for (t, w) in &pytane {
-                let tytuly: Vec<&str> = w.notatki.iter().take(15).map(|s| s.rsplit('/').next().unwrap_or(s)).collect();
+                let tytuly: Vec<&str> = w
+                    .notatki
+                    .iter()
+                    .take(15)
+                    .map(|s| s.rsplit('/').next().unwrap_or(s))
+                    .collect();
                 u.push(format!(
                     "- {t} · notatek {}, dni {}, rozmów {}, poprawek właściciela {} · {}",
                     w.notatki.len(),
@@ -1100,7 +1165,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 ));
             }
             let odp = self.pytaj(SYSTEM_NOWE, vec![u.join("\n")], 1);
-            let d = odp.into_iter().next().and_then(Result::ok).and_then(|t| obiekt_json(&t)).unwrap_or_default();
+            let d = odp
+                .into_iter()
+                .next()
+                .and_then(Result::ok)
+                .and_then(|t| obiekt_json(&t))
+                .unwrap_or_default();
             let decyzje: Vec<Value> = match d.get("tagi") {
                 Some(Value::Array(a)) => a.clone(),
                 _ => Vec::new(),
@@ -1151,7 +1221,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                                         nazwa,
                                         opis: skroc(&normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("opis"))), 240),
                                         aliasy,
-                                        zrodlo: format!("tag „{t}”: notatek {}, dni {}, rozmów {}", w.notatki.len(), w.dni.len(), w.rozmowy.len()),
+                                        zrodlo: format!(
+                                            "tag „{t}”: notatek {}, dni {}, rozmów {}",
+                                            w.notatki.len(),
+                                            w.dni.len(),
+                                            w.rozmowy.len()
+                                        ),
                                     },
                                     w.notatki.clone(),
                                     vec![(*t).clone()],
@@ -1170,7 +1245,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 match self.zaloz(ix, &n, None, &notatki, None) {
                     Ok(rel) => {
                         for t in moje {
-                            znane.insert(t, json!({"decyzja": "nowy", "temat": rel, "notatek": ile, "data": dzis}));
+                            znane.insert(
+                                t,
+                                json!({"decyzja": "nowy", "temat": rel, "notatek": ile, "data": dzis}),
+                            );
                         }
                         stan.insert("nowe".to_owned(), json!({(dzis.as_str()): dzisiaj_nowe + 1}));
                         self.powstale.push(rel);
@@ -1280,7 +1358,11 @@ fn wpis_ze_zrodla(x: &Value, zrodlo: &str, sciezka: &str, data: &str, domyslna: 
         sekcja: if sekcja(&s).is_some() { s } else { domyslna.to_owned() },
         data: if podana_ok { podana } else { data.to_owned() },
         tekst: t,
-        cytat: if c.chars().count() >= 8 && tag_norm(zrodlo).contains(&c) { cytat } else { String::new() },
+        cytat: if c.chars().count() >= 8 && tag_norm(zrodlo).contains(&c) {
+            cytat
+        } else {
+            String::new()
+        },
         zrodlo: sciezka.to_owned(),
         zastepuje: Vec::new(),
     })

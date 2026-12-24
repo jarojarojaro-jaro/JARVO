@@ -260,7 +260,8 @@ def test_drugi_krok_szukania_znajduje_w_surowej_rozmowie(sk, monkeypatch):
     surowa.write_text("# Rozmowa\nKarta wirtualna kosztuje 10 USD jednorazowo, doładowania osobno 5%.\n", encoding="utf-8")
     pytania = []
 
-    def model(system, user, tokeny):
+    def model(system, user, tokeny, szybko):
+        assert szybko
         pytania.append(user)
         if len(pytania) == 1:
             return json.dumps({"szukaj": [{"wzor": "10 (usd|dolar)", "gdzie": "zrodla/"}], "czytaj": []})

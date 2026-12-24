@@ -12,7 +12,9 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::skrot::hex;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{DATA_RE, Skarbiec, aliasy_notatki, dzis, podziel, sklej};
-use jarvo_skarbiec::tematy::{Czesci, DZIENNIKI, SEKCJE, Sekcja, bez_zrodel, data_i_tresc, jest_tematem, lista, sekcja};
+use jarvo_skarbiec::tematy::{
+    Czesci, DZIENNIKI, SEKCJE, Sekcja, bez_zrodel, data_i_tresc, jest_tematem, lista, sekcja,
+};
 use sha1::{Digest, Sha1};
 
 use crate::kompilacja::tekst::{normalizuj_spacje, rdzenie, skroc, szczegoly};
@@ -91,7 +93,9 @@ pub fn numer(linia: &str) -> String {
 /// Czy fakt o tych szczegółach i słowach już stoi w którejś z linii: te same liczby i przeczenia oraz 80% słów.
 fn jest_wsrod(tekst: &str, linie: &[(Vec<String>, HashSet<String>)]) -> bool {
     let (dane, slowa) = (szczegoly(tekst), rdzenie(tekst));
-    linie.iter().any(|(d, s)| *d == dane && slowa.intersection(s).count() as f64 >= 0.8 * slowa.len() as f64)
+    linie
+        .iter()
+        .any(|(d, s)| *d == dane && slowa.intersection(s).count() as f64 >= 0.8 * slowa.len() as f64)
 }
 
 fn odcisk(linia: &str) -> (Vec<String>, HashSet<String>) {
@@ -145,7 +149,8 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         .map(|s| (s, cz.linie(s).into_iter().map(str::to_owned).collect()))
         .collect();
     let dziennik = SEKCJE.len() - 1;
-    let mut znane: Vec<(Vec<String>, HashSet<String>)> = sekcje.iter().flat_map(|(_, l)| l.iter().map(|x| odcisk(x))).collect();
+    let mut znane: Vec<(Vec<String>, HashSet<String>)> =
+        sekcje.iter().flat_map(|(_, l)| l.iter().map(|x| odcisk(x))).collect();
     let mut wynik = Dopisane::default();
     for w in wpisy {
         let tekst = skroc(&normalizuj_spacje(&w.tekst), MAX_ZNAKOW_WPISU);
@@ -153,7 +158,11 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         if tekst.is_empty() {
             continue;
         }
-        let data = if DATA_RE.is_match(&w.data) { w.data.clone() } else { dzis() };
+        let data = if DATA_RE.is_match(&w.data) {
+            w.data.clone()
+        } else {
+            dzis()
+        };
         if jest_wsrod(tekst, &znane) {
             wynik.powtorzone += 1;
             continue;
@@ -181,7 +190,10 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
             }
             let stara = sekcje[j].1.remove(k);
             let gdzie = sekcje[j].0.tytul;
-            let linia = format!("- {data} · Nieaktualne, było w „{gdzie}”: {}", stara.trim_start_matches("- "));
+            let linia = format!(
+                "- {data} · Nieaktualne, było w „{gdzie}”: {}",
+                stara.trim_start_matches("- ")
+            );
             wstaw_wg_daty(&mut sekcje[dziennik].1, linia);
             dawna = stara_data;
             wynik.zastapione += 1;
@@ -354,7 +366,12 @@ fn tematy_z_linkow(ix: &Indeks, notatki: &[Value]) -> Result<HashMap<String, f64
 }
 
 /// Temat, którego dotyczy pytanie: nazwa w pytaniu, sekcja tematu wśród trafień szukania i notatki z niego.
-pub fn temat_pytania(ix: &Indeks, q: &str, notatki: &[Value], trafienia: &[(String, usize)]) -> Result<Option<Temat>, Blad> {
+pub fn temat_pytania(
+    ix: &Indeks,
+    q: &str,
+    notatki: &[Value],
+    trafienia: &[(String, usize)],
+) -> Result<Option<Temat>, Blad> {
     let tematy = wczytaj(&ix.sk)?;
     if tematy.is_empty() {
         return Ok(None);
@@ -418,7 +435,11 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
             .map(|(_, _, l)| {
                 let (d, tresc) = data_i_tresc(l);
                 let tresc = przytnij(&bez_zrodel(tresc), ZNAKOW_LINII);
-                if d.is_empty() { format!("- {tresc}") } else { format!("- {d}: {tresc}") }
+                if d.is_empty() {
+                    format!("- {tresc}")
+                } else {
+                    format!("- {d}: {tresc}")
+                }
             })
             .collect()
     };
@@ -428,8 +449,15 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     if stan.is_empty() && decyzje.is_empty() && inne.is_empty() {
         return String::new();
     }
-    let mut out = vec![format!("## Główny temat: {} (całość: wiedza_czytaj `{}`)", t.tytul, t.rel)];
-    for (tytul, linie) in [("Stan teraz:", stan), ("Decyzje właściciela:", decyzje), ("Do tego pytania:", inne)] {
+    let mut out = vec![format!(
+        "## Główny temat: {} (całość: wiedza_czytaj `{}`)",
+        t.tytul, t.rel
+    )];
+    for (tytul, linie) in [
+        ("Stan teraz:", stan),
+        ("Decyzje właściciela:", decyzje),
+        ("Do tego pytania:", inne),
+    ] {
         if !linie.is_empty() {
             out.push(tytul.to_owned());
             out.extend(linie);

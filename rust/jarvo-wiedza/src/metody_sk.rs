@@ -495,12 +495,14 @@ fn wywolaj_call_llm(
     }
 }
 
-fn zadanie_z_zapasem_impl(task: &str, hermes: &crate::Hermes<'_>) -> Result<bool, Blad> {
+/// `szybko`: pytanie ma odpowiedzieć zaraz, więc na następnego dostawcę przechodzi po każdym błędzie (także po ciszy
+/// dłuższej niż jego limit), nie tylko przy braku kredytów.
+fn zadanie_z_zapasem_impl(task: &str, szybko: bool, hermes: &crate::Hermes<'_>) -> Result<bool, Blad> {
     let pierwszy = wywolaj_call_llm(hermes, task, None, None)?;
     let Some(blad) = pierwszy else {
         return Ok(true);
     };
-    if !brak_kredytow_wartosc(&blad) {
+    if !szybko && !brak_kredytow_wartosc(&blad) {
         return Ok(false);
     }
     let konfiguracja = hermes("konfiguracja", json!([task]))?;
@@ -550,7 +552,7 @@ fn zadanie_z_zapasem_impl(task: &str, hermes: &crate::Hermes<'_>) -> Result<bool
         match wynik {
             None => return Ok(true),
             Some(blad) => {
-                if !brak_kredytow_wartosc(&blad) {
+                if !szybko && !brak_kredytow_wartosc(&blad) {
                     return Ok(false);
                 }
             }
@@ -1742,7 +1744,8 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
         }
         "zadanie_z_zapasem" => {
             let task = tekst_wymagany(obj, "task")?;
-            Ok(Value::Bool(zadanie_z_zapasem_impl(task, hermes)?))
+            let szybko = obj.get("szybko").is_some_and(prawdziwa);
+            Ok(Value::Bool(zadanie_z_zapasem_impl(task, szybko, hermes)?))
         }
         "zamien_plik" => {
             let zrodlo = tekst_wymagany(obj, "zrodlo")?;

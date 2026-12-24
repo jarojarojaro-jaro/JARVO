@@ -83,7 +83,7 @@ class _Hermes:
         except Exception as e:
             return str(e)
 
-    def wywolaj(self, system, user, max_tokens):
+    def wywolaj(self, system, user, max_tokens, szybko=False):
         try:
             return self.model(system, user)
         except Exception as e:

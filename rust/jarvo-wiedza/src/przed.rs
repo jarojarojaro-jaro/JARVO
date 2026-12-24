@@ -122,7 +122,8 @@ static ARSENAL_NAGLOWEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)
 static ARSENAL_NAZWA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\*\*(.+?)\*\*[\s\x1c-\x1f]*(.*)$").expect("wzór wpisu arsenału"));
 static TEMAT_LINIA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?m)^## Główny temat: .* \(całość: wiedza_czytaj `([^`]+)`\)$").expect("wzór nagłówka tematu w przypomnieniu")
+    Regex::new(r"(?m)^## Główny temat: .* \(całość: wiedza_czytaj `([^`]+)`\)$")
+        .expect("wzór nagłówka tematu w przypomnieniu")
 });
 static NOTATKA_LINIA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^- `([^`]+)`").expect("wzór linii notatki w przypomnieniu"));

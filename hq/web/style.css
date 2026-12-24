@@ -2622,8 +2622,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-mozg-wejscie { position: absolute; z-index: 2; left: 16px; top: 74px; bottom: 16px; width: min(380px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 8px 12px;
   background: rgba(14, 15, 19, .82); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px var(--j-linia), 0 12px 32px rgba(0, 0, 0, .45); }
 .j-mozg.is-wejscie .j-mozg-mapa { left: 412px; }
-.j-mozg-wejscie h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 8px 6px; font: 700 16px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
-.j-mozg-wejscie h2 span { color: var(--j-tekst-3); font: 500 12px var(--j-font-mono); font-stretch: 100%; }
+.j-mozg-wejscie h2 { margin: 0 8px 6px; font: 700 16px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
 .j-mozg-wejscie ul { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 2px; }
 .j-mozg-wejscie li { box-shadow: inset 2px 0 0 var(--c); }
 .j-mozg-wejscie .j-mozg-wiersz { padding-left: 14px; }

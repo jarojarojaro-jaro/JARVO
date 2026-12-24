@@ -769,7 +769,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     }
                 }
                 let zapisane: Vec<String> = match self.raport.get("notatki") {
-                    Some(Value::Array(a)) => a.iter().skip(przed).filter_map(Value::as_str).map(str::to_owned).collect(),
+                    Some(Value::Array(a)) => a
+                        .iter()
+                        .skip(przed)
+                        .filter_map(Value::as_str)
+                        .map(str::to_owned)
+                        .collect(),
                     _ => Vec::new(),
                 };
                 if bledy.is_empty() {

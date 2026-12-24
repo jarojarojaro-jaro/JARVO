@@ -750,7 +750,9 @@ pub fn szukaj_i_tematy(
 ) -> Result<(Vec<Value>, MiejscaTematow), Blad> {
     let zapas: usize = if osobno {
         ix.baza()?
-            .query_row("SELECT count(*) FROM wpisy WHERE sciezka LIKE 'tematy/%'", [], |r| r.get::<_, i64>(0))?
+            .query_row("SELECT count(*) FROM wpisy WHERE sciezka LIKE 'tematy/%'", [], |r| {
+                r.get::<_, i64>(0)
+            })?
             .try_into()
             .unwrap_or(0)
     } else {
