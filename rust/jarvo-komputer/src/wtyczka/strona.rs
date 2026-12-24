@@ -139,7 +139,7 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             }
             if matches!(
                 args.get("stop_on"),
-                Some(Value::String(s)) if s.as_str() == "error" || s.as_str() == "refusal"
+                Some(Value::String(s)) if matches!(s.as_str(), "error" | "unconfirmed" | "refusal")
             ) {
                 a.insert(
                     "stop_on".to_owned(),

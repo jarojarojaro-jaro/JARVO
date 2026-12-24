@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
+- Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Krótkie dopytanie w panelu („to dalej nie działa”) szuka w pamięci razem ze słowami poprzednich wiadomości, a samo „dzięki” albo „ok” niczego nie szuka.

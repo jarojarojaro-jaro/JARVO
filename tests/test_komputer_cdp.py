@@ -847,6 +847,39 @@ def test_paczka_staje_na_kroku_platnosci_a_dalszych_nie_wykonuje(przegl, wejscie
     assert [x["decyzja"] for x in wpisy if x["narzedzie"] == "click"] == ["tak", "tak", "czlowiek"]
 
 
+def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejscie):
+    """Krok mówi, co potwierdził odczyt strony: pole, które zmieniło zapis, ma wpis, a obcięte go nie ma, choć strona
+    się zmieniła; uparte pole wyboru i martwy przycisk są bez skutku. Przycisk bez nazwy i bliźniak mają położenie."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    k = Mcp(wejscie)
+    try:
+        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        przyciski = [e for e in sc["elements"] if e["role"] == "push button"]
+        ikona = next(e for e in przyciski if not e["label"])
+        assert ikona["near"].startswith("na prawo od „Bez skutku”"), ikona
+        dodaj = [e for e in przyciski if e["label"] == "Dodaj"]
+        assert ["Kubek" in e["near"] for e in dodaj] == [True, False] and "Talerz" in dodaj[1]["near"], dodaj
+        kroki = [{"type_text": {"name": "Kod pocztowy", "text": "00950"}}, {"type_text": {"name": "Skrót", "text": "ABCD"}},
+                 {"set_value": {"name": "Dzień", "role": "date", "value": "2027-01-20"}}, {"set_value": {"name": "Dostawa", "value": "p"}},
+                 {"click": {"name": "Zgoda", "role": "checkbox"}}, {"click": {"name": "Uparta zgoda", "role": "checkbox"}},
+                 {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki})
+        r = w["structuredContent"]
+        assert not w["isError"], w["content"][0]["text"]
+        assert [x["proof"]["confirmed"] for x in r["steps"]] == [True, False, True, True, True, False, False, True], r
+        assert r["unconfirmed"] == [1, 5, 6] and "bez potwierdzonego skutku: 2, 6, 7" in r["message"]
+        assert "00-950" in r["steps"][0]["proof"]["text"] and "„ABC”" in r["steps"][1]["proof"]["text"]
+        assert (r["steps"][4]["proof"]["state"], r["steps"][5]["proof"]["state"]) == (True, False)
+        assert "bez nazwy (na prawo od „Bez skutku”" in w["content"][0]["text"]
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "unconfirmed", "steps": [
+            {"click": {"name": "Bez skutku"}}, {"set_value": {"name": "Dostawa", "value": "Kurier"}}]})
+        assert w["isError"] and w["structuredContent"]["executed"] == 1
+        assert js(st, nr, "document.getElementById('dostawa').value") == "p"
+    finally:
+        k.zamknij()
+
+
 def test_okienko_jestem_czlowiekiem_raz_na_strone_potem_telefon_i_wlasciciel(przegl, wejscie):
     """16.11 Jarvo klikał to samo pole Turnstile „Potwierdź, że jesteś człowiekiem” godzinę i nie dał znać
     właścicielowi. Jedno kliknięcie na stronę (bez karty: w sesji); drugie i każde po nieudanej weryfikacji na stronie

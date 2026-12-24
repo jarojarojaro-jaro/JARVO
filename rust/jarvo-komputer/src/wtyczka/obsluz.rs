@@ -1,5 +1,6 @@
 //! Główne wejście narzędzia `komputer`: akcje stanu, dziennika, oddania ekranu, stron i ścieżek oraz hak 3DS.
 
+use std::sync::LazyLock;
 use std::time::Instant;
 
 use jarvo_fundament::json::dumps;
@@ -31,6 +32,22 @@ pub(crate) fn stan(
     Ok(Value::Object(stan_odp(&odp)))
 }
 
+/// Literówka w nazwie pola („acja”) bez tego zmieniałaby działanie w pytanie o stan albo gubiła adres.
+fn nieznane_pole(args: &Value) -> Option<String> {
+    static POLA: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let pola = schemat()["parameters"]["properties"]
+            .as_object()
+            .cloned()
+            .unwrap_or_default();
+        pola.into_iter().map(|(k, _)| k).collect()
+    });
+    let zle = args.as_object()?.keys().find(|k| !POLA.contains(k))?;
+    Some(format!(
+        "BŁĄD pole: nie ma pola `{zle}`; nic nie zrobione. Pola: {}",
+        POLA.join(", ")
+    ))
+}
+
 pub(crate) fn obsluz(
     args: &Value,
     kontekst: Option<&Value>,
@@ -40,6 +57,9 @@ pub(crate) fn obsluz(
 ) -> Result<String, BladW> {
     let puste = Value::Object(Map::new());
     let args = if args.is_object() { args } else { &puste };
+    if let Some(blad) = nieznane_pole(args) {
+        return Ok(blad);
+    }
     let akcja = match args.get("akcja") {
         Some(v) if prawda(v) => tekst_py(Some(v)),
         _ => "stan".to_owned(),

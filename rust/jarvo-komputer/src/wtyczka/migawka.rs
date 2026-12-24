@@ -26,8 +26,14 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
         let idx = tekst_py(m.get("element_index"));
         let rola = tekst_py(m.get("role"));
         let mut w = format!("{spacje}{gwiazdka}[{idx}] {rola}");
+        let obok = split_join(&tekst_or_pusty(m.get("near")));
         if !napis.is_empty() {
             w.push_str(&format!(" „{napis}”"));
+        }
+        match (napis.is_empty(), obok.is_empty()) {
+            (_, true) => {}
+            (true, false) => w.push_str(&format!(" (bez nazwy: {obok})")),
+            (false, false) => w.push_str(&format!(" ({obok})")),
         }
         let wartosc = split_join(&tekst_or_pusty(m.get("value")));
         if !wartosc.is_empty() && wartosc != napis {
@@ -37,7 +43,7 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
                 w.push_str(&format!(" = „{}”", skroc_znaki(&wartosc, 80)));
             }
         }
-        let stany: Vec<String> = match m.get("states") {
+        let mut stany: Vec<String> = match m.get("states") {
             Some(Value::Array(a)) => a
                 .iter()
                 .filter_map(|s| {
@@ -58,6 +64,12 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
                 .collect(),
             _ => Vec::new(),
         };
+        // Brak stanu nie mówi, że pole jest odznaczone, a przy nazwie „Włączony” myli.
+        if matches!(rola.as_str(), "check box" | "toggle button")
+            && !stany.iter().any(|s| s == "checked" || s == "pressed")
+        {
+            stany.push("unchecked".to_owned());
+        }
         if !stany.is_empty() {
             w.push_str(&format!(" ({})", stany.join(", ")));
         }

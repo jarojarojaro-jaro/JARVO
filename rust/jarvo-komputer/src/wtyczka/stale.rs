@@ -32,9 +32,10 @@ pub(crate) const MAKS_PROSBA: usize = 300;
 pub(crate) const MAKS_WPISOW: i64 = 50;
 pub(crate) const GMAIL: &str = "https://mail.google.com/mail/";
 
-pub(crate) const STANY: [&str; 7] = [
+pub(crate) const STANY: [&str; 8] = [
     "offscreen",
     "checked",
+    "pressed",
     "expanded",
     "selected",
     "disabled",
@@ -634,9 +635,10 @@ krokach chcesz czytać stronę albo działać dalej numerami.",
         "stop_on".to_owned(),
         pole_typ_enum(
             "string",
-            &["error", "refusal"],
+            &["error", "unconfirmed", "refusal"],
             Some(
-                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; refusal – tylko odmowa zasad \
+                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; unconfirmed – także krok bez \
+potwierdzonego skutku; refusal – tylko odmowa zasad \
 (np. krok „zamknij baner, jeśli jest”). Krok właściciela kończy paczkę zawsze.",
             ),
         ),
