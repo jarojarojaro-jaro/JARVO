@@ -374,6 +374,17 @@ fn z_ass(t: &str) -> String {
     let mut r = t;
     let mut otwarte: Vec<char> = Vec::new();
     while !r.is_empty() {
+        if r.starts_with("\\{") || r.starts_with("\\}") {
+            o.push(r.as_bytes()[1] as char);
+            r = &r[2..];
+            continue;
+        }
+        if r.starts_with("\\\\n") || r.starts_with("\\\\h") {
+            o.push('\\');
+            o.push(r.as_bytes()[2] as char);
+            r = &r[3..];
+            continue;
+        }
         if r.starts_with("\\N") || r.starts_with("\\n") {
             o.push('\n');
             r = &r[2..];
@@ -538,7 +549,12 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
             if k.gora {
                 o.push_str("{\\an8}");
             }
-            let mut x = t.replace("\n", "\\N");
+            let mut x = t
+                .replace('{', "\\{")
+                .replace('}', "\\}")
+                .replace("\\n", "\\\\n")
+                .replace("\\h", "\\\\h")
+                .replace('\n', "\\N");
             for z in ["b", "i", "u"] {
                 x = x
                     .replace(&format!("<{}>", z), &format!("{{\\{}1}}", z))
