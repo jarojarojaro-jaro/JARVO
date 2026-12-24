@@ -1761,7 +1761,7 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     spec.loader.exec_module(sz)
     pytania, przerwane = [], []
 
-    async def wybierz(klucz, nr, pytanie):
+    async def wybierz(home, klucz, nr, pytanie):
         pytania.append(pytanie)
         if "wolny" in pytanie:
             try:
@@ -1770,7 +1770,7 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
                 przerwane.append(nr)
                 raise
         numer = next(l.split(".")[0] for l in pytanie.splitlines() if "raport" in l.lower() and l[0].isdigit())
-        sz.wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=numer)
+        sz.wiedza({}, "szkic.wybor", home=home, klucz=klucz, nr=nr, odpowiedz=numer)
 
     monkeypatch.setattr(sz, "_wybierz", wybierz)
     for tytul, zdanie in (("Kolory Acme", "Kolory marki Acme na stronie to granat i biel."),

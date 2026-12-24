@@ -17,7 +17,8 @@ logger = logging.getLogger(__name__)
 CZAS_WYBORU_S = 8
 WAZNOSC_SZKICU_S = 60
 _PISANIE: dict[str, asyncio.Task] = {}
-_NUMERY = re.compile(r"\d{1,2}(?:[\s,.;]+\d{1,2})*[.,]?")
+# numery notatek, a gdy notatki są w innym języku niż wiadomość, po „|” także słowa w ich języku
+_NUMERY = re.compile(r"\d{1,2}(?:[\s,.;]+\d{1,2})*[.,]?(?:\s*\|[^|\n]{1,200})?")
 
 
 def _trasa():
@@ -44,7 +45,7 @@ async def _zapytaj(trasa, pytanie):
     if klient is None:
         raise RuntimeError("dostawca podagentów niedostępny")
     adres = str(getattr(klient, "base_url", "") or "")
-    zapytanie = _build_call_kwargs(dostawca, model, [{"role": "user", "content": pytanie}], max_tokens=60,
+    zapytanie = _build_call_kwargs(dostawca, model, [{"role": "user", "content": pytanie}], max_tokens=90,
                                    timeout=CZAS_WYBORU_S, base_url=adres, extra_body=trasa.get("extra_body"),
                                    reasoning_config=trasa.get("reasoning_config"))
     async with asyncio.timeout(CZAS_WYBORU_S):
@@ -56,9 +57,10 @@ async def _zapytaj(trasa, pytanie):
     return numery
 
 
-async def _wybierz(klucz, nr, pytanie):
+async def _wybierz(home, klucz, nr, pytanie):
     if trasa := _trasa():
-        wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=await _zapytaj(trasa, pytanie))
+        odpowiedz = await _zapytaj(trasa, pytanie)
+        await asyncio.to_thread(wiedza, {}, "szkic.wybor", home=home, klucz=klucz, nr=nr, odpowiedz=odpowiedz)
 
 
 def _szukaj(home, klucz, nr, tekst, watek):
@@ -77,7 +79,7 @@ async def _szkic(zakres, home, klucz, nr, tekst, watek=""):
                 stary.cancel()
             if pytanie:
                 _PISANIE[klucz] = asyncio.current_task()
-                await _wybierz(klucz, nr, pytanie)
+                await _wybierz(home, klucz, nr, pytanie)
     except asyncio.CancelledError:
         raise
     except Exception as e:          # treść szkicu nie trafia do dziennika, sam rodzaj błędu wystarczy

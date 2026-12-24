@@ -1188,7 +1188,10 @@ impl Profil {
                 &self.agent,
             )?;
             if let Gotowe::Wybrane(wybrane) = gotowe {
-                notatki = szkic::uloz(&notatki, wybrane, limit);
+                if !wybrane.dodatkowe.is_empty() {
+                    notatki = dopytanie::polacz(notatki, wybrane.dodatkowe.clone(), limit);
+                }
+                notatki = szkic::uloz(&notatki, &wybrane.notatki, limit);
             }
             let terminy = szukanie::terminy_notatek(&ix, &notatki)?;
             let silnik = ix.silnik.clone();
@@ -1233,6 +1236,9 @@ impl Profil {
         }
         let dzis = dzis();
         let mut slowa_pytania = szukanie::rdzenie(query);
+        if let Gotowe::Wybrane(wybrane) = gotowe {
+            slowa_pytania.extend(wybrane.przeklad.iter().cloned());
+        }
         for p in poprzednie {
             slowa_pytania.extend(szukanie::rdzenie(p));
         }

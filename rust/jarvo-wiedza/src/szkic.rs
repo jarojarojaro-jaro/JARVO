@@ -14,14 +14,14 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::jezyki::wzor;
+use jarvo_skarbiec::jezyki::{po_angielsku, wzor};
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::dopytanie;
 use crate::metody_ix::tekst_wymagany;
 use crate::przed::{Profil, przytnij};
-use crate::szukanie::{Szukanie, rdzenie};
+use crate::szukanie::{Szukanie, rdzenie, slowa_lista};
 use crate::zdanie;
 
 pub const WAZNOSC_S: u64 = 60;
@@ -35,6 +35,7 @@ pub const MAX_PYTAN: u32 = 10;
 const LIMIT_SZUKANIA: usize = 50;
 const KANDYDATOW: usize = 30;
 const MAX_WYBRANYCH: usize = 5;
+const MAX_PRZEKLADU: usize = 6;
 /// Tyle pierwszych notatek zwykłego szukania po całej wiadomości zostaje w piątce mimo wyboru modelu: szkic mógł nie
 /// mieć jeszcze najważniejszego słowa.
 const PEWNE_Z_SILNIKA: usize = 2;
@@ -102,9 +103,18 @@ fn moze_byc_sekretem(tekst: &str) -> bool {
     })
 }
 
+/// Wybór modelu. Gdy notatki są w innym języku niż wiadomość, model dopisuje słowa w języku notatek (`przeklad`),
+/// a po nich idzie drugie szukanie (`dodatkowe`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Wybrane {
+    pub notatki: Vec<Value>,
+    pub przeklad: HashSet<String>,
+    pub dodatkowe: Vec<Value>,
+}
+
 struct Wybor {
     slowa: HashSet<String>,
-    notatki: Vec<Value>,
+    wybrane: Wybrane,
 }
 
 struct Szkic {
@@ -125,7 +135,7 @@ pub enum Gotowe {
     Niegotowe,
     /// Gotowy wybór dotyczy innej treści niż wysłana.
     Niezgodne,
-    Wybrane(Vec<Value>),
+    Wybrane(Wybrane),
 }
 
 impl Gotowe {
@@ -212,7 +222,7 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
         return Gotowe::Brak;
     };
     match s.wybor {
-        Some(w) if zgodne(&w.slowa, &slowa) => Gotowe::Wybrane(w.notatki),
+        Some(w) if zgodne(&w.slowa, &slowa) => Gotowe::Wybrane(w.wybrane),
         None if zgodne(&s.slowa, &slowa) => Gotowe::Niegotowe,
         _ => Gotowe::Niezgodne,
     }
@@ -221,6 +231,16 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
 pub(crate) fn plik(notatka: &Value) -> &str {
     let sciezka = notatka.get("sciezka").and_then(Value::as_str).unwrap_or("");
     sciezka.split_once('#').map_or(sciezka, |(p, _)| p)
+}
+
+/// Drugi język dla modelu, gdy wiadomość i notatki są w różnych.
+fn jezyk_notatek(tekst: &str, kandydaci: &[Value]) -> Option<&'static str> {
+    let streszczenia: Vec<&str> = kandydaci
+        .iter()
+        .filter_map(|n| n.get("streszczenie").and_then(Value::as_str))
+        .collect();
+    let notatki = po_angielsku(&slowa_lista(&streszczenia.join(" ")));
+    (po_angielsku(&slowa_lista(tekst)) != notatki).then_some(if notatki { "angielsku" } else { "polsku" })
 }
 
 /// Lista przypomnienia: wybór modelu, w piątce zawsze także pierwsze notatki silnika, potem reszta silnika.
@@ -272,6 +292,11 @@ fn prompt(tekst: &str, poprzednie: &[String], kandydaci: &[Value], zdania: &[Str
         p.push('\n');
     }
     p.push_str("\nNie analizuj i nie rozważaj. Od razu wypisz same numery po przecinku, od najlepszej. Gdy nic nie pasuje, wypisz: 0");
+    if let Some(jezyk) = jezyk_notatek(tekst, kandydaci) {
+        p.push_str(&format!(
+            "\nNotatki są w innym języku niż wiadomość: w tym samym wierszu, po znaku |, dopisz do {MAX_PRZEKLADU} słów po {jezyk}, które stoją w notatce z odpowiedzią, np. 7, 2 | słowo, słowo"
+        ));
+    }
     p
 }
 
@@ -286,6 +311,29 @@ fn pasujace_zdanie(sk: &Skarbiec, n: &Value, slowa: &HashSet<String>) -> String 
         .ok()
         .and_then(|z| z.into_iter().next())
         .map_or_else(String::new, |(_, z)| przytnij(&z, ZNAKOW_ZDANIA))
+}
+
+/// Szukanie takie jak przed turą.
+fn szukaj(profil: &Profil, tekst: &str, poprzednie: &[String], limit: usize) -> Result<Vec<Value>, Blad> {
+    let Some(sk) = profil.skarbiec() else {
+        return Ok(Vec::new());
+    };
+    let mut ix = Indeks::nowy(sk.clone())?;
+    let wynik = (|| {
+        let klient = KlientWektorow::nowy(&sk.stan, None);
+        let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
+            if klient.dostepny() { Some(&klient) } else { None };
+        let zakres = profil.zakres()?;
+        let opcje = Szukanie {
+            limit,
+            wektory,
+            zakres: &zakres,
+            ..Default::default()
+        };
+        dopytanie::szukaj(&mut ix, tekst, poprzednie, &opcje, &profil.agent)
+    })();
+    ix.zamknij();
+    Ok(wynik?.0)
 }
 
 /// `szkic.nowy`: pytanie do modelu, `null`, gdy szkicu już nie ma (skasowany tekst, sekret, wklejka), albo `false`,
@@ -324,34 +372,14 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -
         s.kandydaci.clear();
     }
     let profil = Profil::nowy(home, "", "primary", "")?;
-    let Some(sk) = profil.skarbiec() else {
-        return Ok(Value::Null);
-    };
-    let mut ix = Indeks::nowy(sk.clone())?;
-    let kandydaci = (|| {
-        let klient = KlientWektorow::nowy(&sk.stan, None);
-        let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
-            if klient.dostepny() { Some(&klient) } else { None };
-        let zakres = profil.zakres()?;
-        dopytanie::szukaj(
-            &mut ix,
-            tekst,
-            poprzednie,
-            &Szukanie {
-                limit: LIMIT_SZUKANIA,
-                wektory,
-                zakres: &zakres,
-                ..Default::default()
-            },
-            &profil.agent,
-        )
-    })();
-    ix.zamknij();
-    let (mut kandydaci, _) = kandydaci?;
+    let mut kandydaci = szukaj(&profil, tekst, poprzednie, LIMIT_SZUKANIA)?;
     kandydaci.truncate(KANDYDATOW);
     if kandydaci.is_empty() {
         return Ok(Value::Null);
     }
+    let Some(sk) = profil.skarbiec() else {
+        return Ok(Value::Null);
+    };
     let zdania: Vec<String> = kandydaci.iter().map(|n| pasujace_zdanie(sk, n, &szukane)).collect();
     let mut szkice = szkice();
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
@@ -368,8 +396,9 @@ fn wybor(klucz: &str, nr: u64, odpowiedz: &str) {
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
         return;
     };
+    let (numery, przeklad) = odpowiedz.split_once('|').unwrap_or((odpowiedz, ""));
     let mut notatki: Vec<Value> = Vec::new();
-    for m in LICZBA_RE.find_iter(odpowiedz) {
+    for m in LICZBA_RE.find_iter(numery) {
         if let Some(n) = m
             .as_str()
             .parse::<usize>()
@@ -385,8 +414,28 @@ fn wybor(klucz: &str, nr: u64, odpowiedz: &str) {
     }
     s.wybor = Some(Wybor {
         slowa: s.slowa.clone(),
-        notatki,
+        wybrane: Wybrane {
+            notatki,
+            przeklad: rdzenie(przeklad),
+            dodatkowe: Vec::new(),
+        },
     });
+}
+
+/// Drugie szukanie, słowami z języka notatek. Wybór już czeka na turę, więc spóźniony wynik nic nie opóźnia.
+fn szukaj_przekladem(home: &Path, klucz: &str, nr: u64, odpowiedz: &str) -> Result<(), Blad> {
+    let Some((_, przeklad)) = odpowiedz.split_once('|') else {
+        return Ok(());
+    };
+    let znalezione = szukaj(&Profil::nowy(home, "", "primary", "")?, przeklad, &[], KANDYDATOW)?;
+    if let Some(w) = szkice()
+        .get_mut(klucz)
+        .filter(|s| s.nr == nr)
+        .and_then(|s| s.wybor.as_mut())
+    {
+        w.wybrane.dodatkowe = znalezione;
+    }
+    Ok(())
 }
 
 /// Lista tekstów z Pythona; brak albo zły typ to pusta lista.
@@ -411,11 +460,13 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
             &teksty(mapa.get("poprzednie")),
         ),
         "wybor" => {
-            wybor(
+            let (klucz, nr, odpowiedz) = (
                 tekst_wymagany(mapa, "klucz")?,
                 nr()?,
                 tekst_wymagany(mapa, "odpowiedz")?,
             );
+            wybor(klucz, nr, odpowiedz);
+            szukaj_przekladem(Path::new(tekst_wymagany(mapa, "home")?), klucz, nr, odpowiedz)?;
             Ok(Value::Null)
         }
         "sprzatnij" => {
@@ -464,7 +515,10 @@ mod testy {
             format!("[Jarvo: kontekst]\nWeb: coś innego\n\n[Wiadomość właściciela a1b2c3]\n{szkic} głównej?");
         assert_eq!(
             wez(&z_kontekstem),
-            Gotowe::Wybrane(vec![json!({"sciezka": "b"}), json!({"sciezka": "a"})])
+            Gotowe::Wybrane(Wybrane {
+                notatki: vec![json!({"sciezka": "b"}), json!({"sciezka": "a"})],
+                ..Default::default()
+            })
         );
         assert_eq!(wez(szkic), Gotowe::Brak);
     }
@@ -492,6 +546,28 @@ mod testy {
             "sprawdź stronę",
             "sprawdź stronę, bo klient z Gdańska pytał o mapę dojazdu, formularz i cennik zdjęć"
         ));
+    }
+
+    #[test]
+    fn notatki_w_drugim_jezyku_daja_slowa_w_ich_jezyku() {
+        let n = |s: &str| [json!({"sciezka": "x", "tytul": "x", "streszczenie": s})];
+        let (pl, en) = (
+            n("Faktury od piekarni są w folderze na dysku"),
+            n("The bakery invoices are in a folder on the drive"),
+        );
+        assert_eq!(jezyk_notatek("where are the bakery invoices", &pl), Some("polsku"));
+        assert_eq!(jezyk_notatek("gdzie są faktury od piekarni", &en), Some("angielsku"));
+        assert_eq!(jezyk_notatek("where are the bakery invoices", &en), None);
+        assert_eq!(jezyk_notatek("gdzie są faktury od piekarni", &pl), None);
+        let _g = ZAMEK.lock().unwrap_or_else(|e| e.into_inner());
+        SZKICE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        dodaj("k", "where are the bakery invoices", Instant::now());
+        wybor("k", 7, "2 | faktura, piekarnia 3");
+        let Gotowe::Wybrane(w) = wez("where are the bakery invoices?") else {
+            panic!("wybór pasuje");
+        };
+        assert_eq!(w.notatki, [json!({"sciezka": "b"})]);
+        assert!(w.przeklad.contains("faktu") && w.przeklad.contains("pieka"));
     }
 
     #[test]
