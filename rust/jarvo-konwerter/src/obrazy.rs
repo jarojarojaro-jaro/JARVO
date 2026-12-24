@@ -2,15 +2,14 @@
 
 use std::io::Cursor;
 
-use fast_image_resize::{ResizeAlg, ResizeOptions, Resizer};
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat, ImageReader, Rgb, RgbImage, RgbaImage};
-
+use pic_scale::{ImageSize, ImageStore, ImageStoreMut, PicScaleError, Resampling, ResamplingFunction, Scaler};
 use zune_jpeg::zune_core::bytestream::ZCursor;
 use zune_jpeg::zune_core::colorspace::ColorSpace;
 use zune_jpeg::zune_core::options::DecoderOptions;
 
-use crate::{Wynik, nie, psd, svg, zly};
+use crate::{Wynik, psd, svg};
 
 pub const MAKS_PIKSELI: u64 = 64_000_000;
 
@@ -48,10 +47,10 @@ pub struct Obraz {
 
 pub fn sprawdz_wymiary(w: u64, h: u64) -> Wynik<()> {
     if w == 0 || h == 0 {
-        return zly("obraz ma zerowy wymiar");
+        return zly!("obraz ma zerowy wymiar", "the image has zero size");
     }
     if w.checked_mul(h).is_none_or(|n| n > MAKS_PIKSELI) {
-        return zly(&format!("obraz {w}×{h} jest za duży (limit 64 mln pikseli)"));
+        return zly!("obraz {w}×{h} jest za duży (limit 64 mln pikseli)", "the {w}×{h} image is too large (limit: 64 million pixels)");
     }
     Ok(())
 }
@@ -65,7 +64,7 @@ impl Obraz {
     pub fn z_rgba(w: u32, h: u32, px: Vec<u8>, icc: Option<Vec<u8>>) -> Wynik<Self> {
         match RgbaImage::from_raw(w, h, px) {
             Some(o) => Ok(Self { ob: bez_alfy(o), icc: profil_rgb(icc), surowy_jpg: None }),
-            None => zly("obraz ma złe wymiary"),
+            None => zly!("obraz ma złe wymiary", "the image has wrong dimensions"),
         }
     }
 
@@ -75,12 +74,16 @@ impl Obraz {
         if (nw, nh) == (w, h) {
             return Ok(());
         }
-        let mut cel = DynamicImage::new(nw, nh, self.ob.color());
-        let opcje = ResizeOptions::new().resize_alg(ResizeAlg::Convolution(fast_image_resize::FilterType::Lanczos3));
-        if Resizer::new().resize(&self.ob, &mut cel, &opcje).is_err() {
-            return zly("nie udało się zmniejszyć obrazu");
-        }
-        self.ob = cel;
+        let skaler = Scaler::new(ResamplingFunction::Lanczos3);
+        let (z, na) = (ImageSize::new(w as usize, h as usize), ImageSize::new(nw as usize, nh as usize));
+        let nowy = match &self.ob {
+            DynamicImage::ImageRgba8(o) => skaler.plan_rgba_resampling(z, na, true).and_then(|p| przeskaluj::<4>(&*p, o, z, na)).map(|v| RgbaImage::from_raw(nw, nh, v).map(Into::into)),
+            o => skaler.plan_rgb_resampling(z, na).and_then(|p| przeskaluj::<3>(&*p, o.as_bytes(), z, na)).map(|v| RgbImage::from_raw(nw, nh, v).map(Into::into)),
+        };
+        let Ok(Some(nowy)) = nowy else {
+            return zly!("nie udało się zmniejszyć obrazu", "could not resize the image");
+        };
+        self.ob = nowy;
         self.surowy_jpg = None;
         Ok(())
     }
@@ -100,6 +103,12 @@ impl Obraz {
 }
 
 /// Pełne krycie nie potrzebuje kanału przezroczystości.
+fn przeskaluj<const N: usize>(plan: &Resampling<u8, N>, d: &[u8], z: ImageSize, na: ImageSize) -> Result<Vec<u8>, PicScaleError> {
+    let mut o = vec![0; na.width * na.height * N];
+    plan.resample(&ImageStore::borrow(d, z.width, z.height)?, &mut ImageStoreMut::borrow(&mut o, na.width, na.height)?)?;
+    Ok(o)
+}
+
 fn bez_alfy(o: RgbaImage) -> DynamicImage {
     if o.as_raw().as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
         DynamicImage::ImageRgba8(o).into_rgb8().into()
@@ -139,22 +148,22 @@ fn rastrowy(d: &[u8], z: &str) -> Wynik<Obraz> {
         return psd::czytaj(d);
     }
     let Some(f) = image::guess_format(d).ok().or_else(|| format(z)) else {
-        return nie("nie rozpoznaję formatu obrazu");
+        return nie!("nie rozpoznaję formatu obrazu", "unknown image format");
     };
     if animowany(d, f) {
-        return nie("obraz jest animowany");
+        return nie!("obraz jest animowany", "the image is animated");
     }
     if f == ImageFormat::Jpeg {
         return jpg(d);
     }
     if f == ImageFormat::Png && !caly_png(d) {
-        return zly("obraz jest ucięty");
+        return zly!("obraz jest ucięty", "the image is truncated");
     }
     let mut r = ImageReader::with_format(Cursor::new(d), f);
     r.no_limits(); // rozmiar pilnujemy sami, zanim powstanie bufor
     let blad = |e: image::ImageError| match e {
-        image::ImageError::Unsupported(_) => nie("tej odmiany obrazu nie umiem przeczytać"),
-        _ => zly(&format!("obraz jest uszkodzony albo ucięty ({e})")),
+        image::ImageError::Unsupported(_) => nie!("tej odmiany obrazu nie umiem przeczytać", "this kind of image is not supported"),
+        _ => zly!("obraz jest uszkodzony albo ucięty ({e})", "the image is damaged or truncated ({e})"),
     };
     let mut dek = match r.into_decoder() {
         Ok(x) => x,
@@ -177,7 +186,7 @@ fn rastrowy(d: &[u8], z: &str) -> Wynik<Obraz> {
 fn jpg(d: &[u8]) -> Wynik<Obraz> {
     let opcje = DecoderOptions::default().set_strict_mode(true).jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(65535).set_max_height(65535);
     let mut dek = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), opcje);
-    let blad = |e: zune_jpeg::errors::DecodeErrors| zly(&format!("obraz jest uszkodzony albo ucięty ({e})"));
+    let blad = |e: zune_jpeg::errors::DecodeErrors| zly!("obraz jest uszkodzony albo ucięty ({e})", "the image is damaged or truncated ({e})");
     if let Err(e) = dek.decode_headers() {
         return blad(e);
     }
@@ -191,7 +200,7 @@ fn jpg(d: &[u8]) -> Wynik<Obraz> {
         Err(e) => return blad(e),
     };
     let Some(o) = RgbImage::from_raw(w as u32, h as u32, px) else {
-        return zly("obraz ma nietypowe kolory");
+        return zly!("obraz ma nietypowe kolory", "the image has unusual colors");
     };
     let mut ob = DynamicImage::from(o);
     ob.apply_orientation(obrot);
@@ -247,7 +256,7 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
     let zapis = match na {
         "jpg" => {
             if w > 65500 || h > 65500 {
-                return zly("JPG nie mieści obrazu szerszego albo wyższego niż 65500 pikseli");
+                return zly!("JPG nie mieści obrazu szerszego albo wyższego niż 65500 pikseli", "JPG cannot hold an image wider or taller than 65500 pixels");
             }
             let mut e = jpeg_encoder::Encoder::new(&mut b, jakosc);
             if dokladnie {
@@ -259,7 +268,7 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
         }
         "webp" => {
             if w > 16383 || h > 16383 {
-                return zly("WebP nie mieści obrazu szerszego albo wyższego niż 16383 piksele");
+                return zly!("WebP nie mieści obrazu szerszego albo wyższego niż 16383 piksele", "WebP cannot hold an image wider or taller than 16383 pixels");
             }
             webp_z_profilem(&wzor, jakosc, dokladnie, icc.as_deref()).map(|x| b = x)
         }
@@ -274,11 +283,11 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
         }
         _ => match format(na) {
             Some(f) => wzor.write_to(&mut Cursor::new(&mut b), f).map_err(|e| e.to_string()),
-            None => return nie(&format!("nie zapisuję obrazu jako {na}")),
+            None => return nie!("nie zapisuję obrazu jako {na}", "cannot save an image as {na}"),
         },
     };
     if let Err(e) = zapis {
-        return zly(&format!("nie udało się zapisać obrazu ({e})"));
+        return zly!("nie udało się zapisać obrazu ({e})", "could not save the image ({e})");
     }
     sprawdz(&wzor, &b, na, tolerancja)?;
     Ok(b)
@@ -324,15 +333,15 @@ fn ikona(ob: &DynamicImage) -> DynamicImage {
 /// Wynik czytany od nowa: te same wymiary i te same piksele (przy formatach stratnych: mała średnia różnica).
 fn sprawdz(wzor: &DynamicImage, d: &[u8], na: &str, tolerancja: f64) -> Wynik<()> {
     let Some(f) = format(na) else {
-        return zly("kontrola: nieznany format wyniku");
+        return zly!("kontrola: nieznany format wyniku", "check: unknown result format");
     };
-    let n = if f == ImageFormat::Jpeg { jpg(d).map(|x| x.ob).map_err(|e| e.to_string()) } else { image::load_from_memory_with_format(d, f).map_err(|e| e.to_string()) };
+    let n = if f == ImageFormat::Jpeg { jpg(d).map(|x| x.ob).map_err(|e| e.tekst().en) } else { image::load_from_memory_with_format(d, f).map_err(|e| e.to_string()) };
     let n = match n {
         Ok(x) => x,
-        Err(e) => return zly(&format!("kontrola: zapisany plik jest nieczytelny ({e})")),
+        Err(e) => return zly!("kontrola: zapisany plik jest nieczytelny ({e})", "check: the saved file is unreadable ({e})"),
     };
     if (n.width(), n.height()) != (wzor.width(), wzor.height()) {
-        return zly("kontrola: zapisany obraz ma inne wymiary");
+        return zly!("kontrola: zapisany obraz ma inne wymiary", "check: the saved image has different dimensions");
     }
     let (a, b) = (wzor.to_rgba8(), n.to_rgba8());
     let mut suma = 0u64;
@@ -345,7 +354,7 @@ fn sprawdz(wzor: &DynamicImage, d: &[u8], na: &str, tolerancja: f64) -> Wynik<()
     }
     let sr = suma as f64 / (a.as_raw().len() as f64);
     if sr > tolerancja {
-        return zly(&format!("kontrola: zapisany obraz różni się od źródła (średnio {sr:.1} na kanał)"));
+        return zly!("kontrola: zapisany obraz różni się od źródła (średnio {sr:.1} na kanał)", "check: the saved image differs from the source ({sr:.1} per channel on average)");
     }
     Ok(())
 }

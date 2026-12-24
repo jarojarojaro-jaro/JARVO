@@ -21,6 +21,7 @@ jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true
 jarvo-narzedzia.workspace = true
+jarvo-skarbiec = { path = "../jarvo-skarbiec" }
 jarvo-wiedza = { path = "../jarvo-wiedza" }
 jarvo-wektory = { path = "../jarvo-wektory" }
 jarvo-wideo = { path = "../jarvo-wideo" }

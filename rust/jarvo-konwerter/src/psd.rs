@@ -3,14 +3,14 @@
 use std::io::Read;
 
 use crate::obrazy::{Obraz, sprawdz_wymiary};
-use crate::{Wynik, zly};
+use crate::Wynik;
 
 struct Czytnik<'a>(&'a [u8]);
 
 impl<'a> Czytnik<'a> {
     fn wez(&mut self, n: usize) -> Wynik<&'a [u8]> {
         let Some((a, b)) = self.0.split_at_checked(n) else {
-            return zly("PSD jest ucięty");
+            return zly!("PSD jest ucięty", "the PSD is truncated");
         };
         self.0 = b;
         Ok(a)
@@ -29,31 +29,31 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
     let duzy = match r.u16()? {
         1 => false,
         2 => true,
-        _ => return zly("nieznana wersja pliku PSD"),
+        _ => return zly!("nieznana wersja pliku PSD", "unknown PSD file version"),
     };
     r.wez(6)?;
     let (kan, h, w, gl, tryb) = (r.u16()?, r.u32()?, r.u32()?, r.u16()?, r.u16()?);
     sprawdz_wymiary(w as u64, h as u64)?;
-    let (nazwa, potrzeba) = match tryb {
-        0 => ("bitmapa", 1),
-        1 => ("szarość", 1),
-        2 => ("paleta", 1),
-        3 => ("RGB", 3),
-        4 => ("CMYK", 4),
-        8 => ("duotone", 1),
-        9 => ("Lab", 0),
-        _ => ("wielokanałowy", 0),
+    let (nazwa, name, potrzeba) = match tryb {
+        0 => ("bitmapa", "Bitmap", 1),
+        1 => ("szarość", "Grayscale", 1),
+        2 => ("paleta", "Indexed Color", 1),
+        3 => ("RGB", "RGB", 3),
+        4 => ("CMYK", "CMYK", 4),
+        8 => ("duotone", "Duotone", 1),
+        9 => ("Lab", "Lab", 0),
+        _ => ("wielokanałowy", "Multichannel", 0),
     };
     if potrzeba == 0 {
-        return zly(&format!("PSD w trybie {nazwa} nie jest obsługiwany: zmień tryb obrazu na RGB i zapisz jeszcze raz"));
+        return zly!("PSD w trybie {nazwa} nie jest obsługiwany: zmień tryb obrazu na RGB i zapisz jeszcze raz", "PSD in {name} mode is not supported: change the image mode to RGB and save it again");
     }
     if kan < potrzeba || kan > 56 || (gl == 1) != (tryb == 0) || !matches!(gl, 1 | 8 | 16) {
-        return zly(&format!("PSD {nazwa} z {gl} bitami na kanał nie jest obsługiwany"));
+        return zly!("PSD {nazwa} z {gl} bitami na kanał nie jest obsługiwany", "{name} PSD with {gl} bits per channel is not supported");
     }
     let n = r.u32()?;
     let pal = r.wez(n)?;
     if tryb == 2 && pal.len() < 768 {
-        return zly("PSD jest uszkodzony (paleta)");
+        return zly!("PSD jest uszkodzony (paleta)", "the PSD is damaged (palette)");
     }
     // zasoby: profil kolorów i znacznik, czy spłaszczony obraz w ogóle jest w pliku
     let n = r.u32()?;
@@ -68,7 +68,7 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
         let c = z.wez(ile)?;
         z.wez((ile % 2).min(z.0.len()))?;
         if nr == 1057 && c.get(4) == Some(&0) {
-            return zly("PSD zapisano bez spłaszczonego obrazu: w Photoshopie włącz „Maksymalizuj zgodność” i zapisz jeszcze raz");
+            return zly!("PSD zapisano bez spłaszczonego obrazu: w Photoshopie włącz „Maksymalizuj zgodność” i zapisz jeszcze raz", "the PSD was saved without a flattened image: turn on “Maximize Compatibility” in Photoshop and save it again");
         }
         if nr == 1039 && tryb == 3 {
             icc = Some(c.to_vec());
@@ -100,14 +100,14 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
             let mut s = Vec::new();
             let odczyt = flate2::read::ZlibDecoder::new(r.0).take((plan * czyt) as u64).read_to_end(&mut s);
             if odczyt.is_err() || s.len() < plan * czyt {
-                return zly("PSD jest uszkodzony (dane skompresowane)");
+                return zly!("PSD jest uszkodzony (dane skompresowane)", "the PSD is damaged (compressed data)");
             }
             if k == 3 {
                 odroznicuj(&mut s, wiersz, gl);
             }
             s
         }
-        _ => return zly("PSD jest uszkodzony (kompresja)"),
+        _ => return zly!("PSD jest uszkodzony (kompresja)", "the PSD is damaged (compression)"),
     };
     let probka = |k: usize, i: usize| -> u32 {
         if gl == 16 {
@@ -175,7 +175,7 @@ fn packbits(mut d: &[u8], ile: usize, o: &mut Vec<u8>) -> Wynik<()> {
             _ => false,
         };
         if !dobrze {
-            return zly("PSD jest uszkodzony (wiersz obrazu)");
+            return zly!("PSD jest uszkodzony (wiersz obrazu)", "the PSD is damaged (image row)");
         }
     }
     Ok(())

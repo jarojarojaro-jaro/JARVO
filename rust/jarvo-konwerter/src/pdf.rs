@@ -11,19 +11,19 @@ use hayro::{PixmapSettings, RenderCache, RenderSettings, render};
 use pdf_writer::{Content, Filter, Finish, Name, Rect, Ref};
 
 use crate::obrazy::{self, Obraz};
-use crate::{Opcje, Wynik, nie, zly};
+use crate::{Opcje, Wynik};
 
 fn otworz(d: Vec<u8>) -> Wynik<Pdf> {
     // biblioteka umie odtworzyć spis uciętego pliku, ale stronom brakuje wtedy zdjęć albo tekstu
     let koniec = &d[d.len().saturating_sub(4096)..];
     if d.starts_with(b"%PDF") && !koniec.windows(9).any(|x| x == b"startxref") {
-        return zly("PDF jest ucięty: brakuje końca pliku");
+        return zly!("PDF jest ucięty: brakuje końca pliku", "the PDF is truncated: the end of the file is missing");
     }
     match Pdf::new(d) {
-        Ok(p) if p.pages().is_empty() => zly("PDF nie ma ani jednej strony"),
+        Ok(p) if p.pages().is_empty() => zly!("PDF nie ma ani jednej strony", "the PDF has no pages"),
         Ok(p) => Ok(p),
-        Err(LoadPdfError::Decryption(_)) => zly("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz"),
-        Err(LoadPdfError::Invalid) => zly("PDF jest uszkodzony albo ucięty"),
+        Err(LoadPdfError::Decryption(_)) => zly!("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz", "the PDF is password-protected: remove the protection and try again"),
+        Err(LoadPdfError::Invalid) => zly!("PDF jest uszkodzony albo ucięty", "the PDF is damaged or truncated"),
     }
 }
 
@@ -33,7 +33,7 @@ pub fn stron(d: &[u8]) -> Wynik<u32> {
 
 pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> {
     if na != "png" && na != "jpg" {
-        return nie(&format!("stron PDF nie zapisuję jako {na}"));
+        return nie!("stron PDF nie zapisuję jako {na}", "cannot save PDF pages as {na}");
     }
     let pdf = otworz(d.to_vec())?;
     let brak = Arc::new(AtomicBool::new(false));
@@ -51,12 +51,12 @@ pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> 
         let (pw, ph) = ((w * skala).round().max(1.0), (h * skala).round().max(1.0));
         obrazy::sprawdz_wymiary(pw as u64, ph as u64)?;
         if pw > 65000.0 || ph > 65000.0 {
-            return zly("strona PDF jest za duża na obraz: zmniejsz --dpi");
+            return zly!("strona PDF jest za duża na obraz: zmniejsz --dpi", "the PDF page is too large for an image: lower --dpi");
         }
         // biblioteka obcina ułamek piksela, więc skala z małym zapasem daje dokładnie pw × ph
         let p = render(s, &cache, &ust, &rs, &PixmapSettings { x_scale: (pw + 0.01) / w, y_scale: (ph + 0.01) / h, bg_color: WHITE });
         if brak.load(Ordering::Relaxed) {
-            return nie(&format!("strona {nr} ma czcionkę albo obraz, którego nie umiem narysować"));
+            return nie!("strona {nr} ma czcionkę albo obraz, którego nie umiem narysować", "page {nr} has a font or an image that cannot be drawn");
         }
         let (w, h) = (u32::from(p.width()), u32::from(p.height()));
         // tło jest białe i kryjące, więc kolory są nieprzemnożone
@@ -66,7 +66,7 @@ pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> 
         o.push((nr, obrazy::zapisz(&ob, na, opt.jakosc.unwrap_or(90))?));
     }
     if o.is_empty() {
-        return zly("PDF nie ma wybranych stron");
+        return zly!("PDF nie ma wybranych stron", "the PDF does not have the selected pages");
     }
     Ok(o)
 }
@@ -160,7 +160,7 @@ pub fn z_obrazow(v: &[(&[u8], Obraz)], opt: &Opcje) -> Wynik<Vec<u8>> {
 fn sprawdz(o: &[u8], wlozone: &[(Vec<u8>, u32, u32)]) -> Wynik<()> {
     let n = otworz(o.to_vec())?;
     if n.pages().len() != wlozone.len() {
-        return zly("kontrola: PDF ma inną liczbę stron niż obrazów");
+        return zly!("kontrola: PDF ma inną liczbę stron niż obrazów", "check: the PDF has a different number of pages than images");
     }
     for (s, (dane, w, h)) in n.pages().iter().zip(wlozone) {
         let x = hayro_syntax::object::Name::new(b"O").and_then(|k| s.resources().get_x_object(&k));
@@ -169,7 +169,7 @@ fn sprawdz(o: &[u8], wlozone: &[(Vec<u8>, u32, u32)]) -> Wynik<()> {
             x.raw_data().as_ref() == dane && wym(b"Width") == Some(*w) && wym(b"Height") == Some(*h)
         });
         if !dobrze {
-            return zly("kontrola: PDF ma inny obraz niż źródło");
+            return zly!("kontrola: PDF ma inny obraz niż źródło", "check: the PDF has a different image than the source");
         }
     }
     Ok(())

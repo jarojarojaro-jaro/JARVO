@@ -1,9 +1,25 @@
-//! Zamiany plików wbudowane w Jarva: obrazy, SVG, PSD, PDF, modele 3D i napisy bez programów z zewnątrz.
+//! Zamiany plików wbudowane w Jarva: obrazy, SVG, PSD, PDF, modele 3D, napisy i czcionki bez programów z zewnątrz.
 //!
 //! Format wejścia rozpoznaje zawartość pliku, nie końcówka. Każdy wynik jest czytany od nowa i porównywany
 //! z tym, co miało powstać; gdy się nie zgadza, wychodzi błąd z powodem, nigdy pusty albo zły plik.
 
+/// `Err(Powod::Zly)` z treścią po polsku i po angielsku.
+macro_rules! zly {
+    ($pl:literal, $en:literal $(, $a:expr)* $(,)?) => {
+        Err($crate::Powod::Zly($crate::Tekst { pl: format!($pl $(, $a)*), en: format!($en $(, $a)*) }))
+    };
+}
+
+/// `Err(Powod::Nie)` z treścią po polsku i po angielsku.
+macro_rules! nie {
+    ($pl:literal, $en:literal $(, $a:expr)* $(,)?) => {
+        Err($crate::Powod::Nie($crate::Tekst { pl: format!($pl $(, $a)*), en: format!($en $(, $a)*) }))
+    };
+}
+
 mod bryly;
+mod czcionki;
+mod meshopt;
 mod napisy;
 mod obrazy;
 mod pdf;
@@ -12,31 +28,30 @@ mod svg;
 
 pub use obrazy::Skala;
 
+/// Komunikat dla człowieka w obu językach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tekst {
+    pub pl: String,
+    pub en: String,
+}
+
 /// Dlaczego nie ma wyniku.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Powod {
     /// Plik jest uszkodzony albo nie da się z niego zrobić tego wyniku: inny program też nie pomoże.
-    Zly(String),
+    Zly(Tekst),
     /// Plik jest dobry, ale tej odmiany nie umiemy: warto spróbować innym programem.
-    Nie(String),
+    Nie(Tekst),
 }
 
-impl std::fmt::Display for Powod {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Zly(s) | Self::Nie(s)) = self;
-        f.write_str(s)
+impl Powod {
+    pub fn tekst(self) -> Tekst {
+        let (Self::Zly(t) | Self::Nie(t)) = self;
+        t
     }
 }
 
 pub(crate) type Wynik<T> = Result<T, Powod>;
-
-pub(crate) fn zly<T>(s: &str) -> Wynik<T> {
-    Err(Powod::Zly(s.to_owned()))
-}
-
-pub(crate) fn nie<T>(s: &str) -> Wynik<T> {
-    Err(Powod::Nie(s.to_owned()))
-}
 
 #[derive(Debug, Clone, Default)]
 pub struct Opcje {
@@ -53,6 +68,7 @@ pub struct Opcje {
 const OBRAZY_Z: &[&str] = &["jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "psd", "svg"];
 const OBRAZY_NA: &[&str] = &["jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "pdf"];
 const NAPISY: &[&str] = &["srt", "vtt", "ass"];
+const CZCIONKI: &[(&str, &str)] = &[("ttf", "woff2"), ("otf", "woff2"), ("woff", "woff2"), ("woff", "ttf"), ("woff", "otf"), ("woff2", "ttf"), ("woff2", "otf")];
 
 /// Pary (z, na), które ten moduł robi sam.
 pub fn pary() -> impl Iterator<Item = (&'static str, &'static str)> {
@@ -61,15 +77,19 @@ pub fn pary() -> impl Iterator<Item = (&'static str, &'static str)> {
         .chain(mnoz(NAPISY, NAPISY).filter(|(a, b)| a != b))
         .chain(mnoz(&["glb"], &["stl", "obj"]))
         .chain(mnoz(&["pdf"], &["png", "jpg"]))
+        .chain(CZCIONKI.iter().copied())
 }
 
 /// Zamienia plik `d` (format z końcówki: `z`) na `na`; strony PDF daje [`strony_pdf`].
 pub fn zamien(d: &[u8], z: &str, na: &str, opt: &Opcje) -> Result<Vec<u8>, Powod> {
     if d.is_empty() {
-        return zly("plik jest pusty");
+        return zly!("plik jest pusty", "the file is empty");
     }
     if NAPISY.contains(&na) {
         return napisy::zamien(d, na);
+    }
+    if CZCIONKI.iter().any(|(_, b)| *b == na) {
+        return czcionki::zamien(d, na);
     }
     if d.starts_with(b"glTF") || z == "glb" {
         return bryly::zamien(d, na);

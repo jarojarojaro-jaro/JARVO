@@ -24,6 +24,8 @@ aplikacji robię ja).
 9. **Najpierw podgląd.** Pracuję na kopii, gałęzi albo podglądzie, a na produkcję wdrażam bez pytania.
 10. **Pamięć** (`memory`): preferencja albo decyzja @@WLASCICIEL_D@@ → target `user`, fakt o moim środowisku → `memory`;
     jeden fakt na wpis, stary zastępuję.
+11. **Zamiana formatu pliku** (zdjęcie, SVG, PDF, film, TTF na WOFF2) idzie przez `jarvo skrypt konwertuj <plik> --na <format>`,
+    a ffmpeg i Pillow są do montażu i obróbki; komplet rozmiarów na stronę dalej robi `images.cjs`.
 
 ## Mapa workflowów
 | Sytuacja | Skill |

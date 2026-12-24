@@ -4,7 +4,7 @@ use image::{DynamicImage, ImageFormat, Rgb, RgbImage, Rgba, RgbaImage};
 use jarvo_konwerter::{Opcje, Powod, Skala, obrazy_do_pdf, strony_pdf, zamien};
 
 fn zrob(d: &[u8], z: &str, na: &str) -> Vec<u8> {
-    zamien(d, z, na, &Opcje::default()).unwrap_or_else(|e| panic!("{z}→{na}: {e}"))
+    zamien(d, z, na, &Opcje::default()).unwrap_or_else(|e| panic!("{z}→{na}: {}", e.tekst().pl))
 }
 
 fn odmowa(d: &[u8], z: &str, na: &str) -> Powod {
@@ -64,7 +64,9 @@ fn angielskie_napisy_ze_strony_do_filmu() {
 #[test]
 fn zepsute_napisy_maja_numer_wiersza() {
     let srt = "1\n00:00:01,000 --> 00:00:02,000\nTak\n\n2\n00:00:0x,000 --> 00:00:04,000\nNie\n";
-    assert_eq!(odmowa(srt.as_bytes(), "srt", "vtt"), Powod::Zly("wiersz 6: nieczytelny czas „00:00:0x,000 --> 00:00:04,000”".to_owned()));
+    let t = odmowa(srt.as_bytes(), "srt", "vtt").tekst();
+    assert_eq!(t.pl, "wiersz 6: nieczytelny czas „00:00:0x,000 --> 00:00:04,000”");
+    assert_eq!(t.en, "line 6: unreadable time “00:00:0x,000 --> 00:00:04,000”");
     for d in ["", "To jest zwykły list.", "WEBVTT\n\n"] {
         odmowa(d.as_bytes(), "srt", "vtt");
     }
@@ -148,7 +150,7 @@ fn psd_na_png() {
     let p = image::load_from_memory(&zrob(&psd(&[[255, 0], [127, 0], [127, 0], [128, 255]], 1), "psd", "png")).unwrap().to_rgba8();
     assert_eq!(p.get_pixel(0, 0).0, [255, 0, 0, 128]);
     let Powod::Zly(e) = odmowa(&psd(&[[0, 0], [0, 0], [0, 0]], 0), "psd", "png") else { panic!("zły rodzaj odmowy") };
-    assert!(e.contains("Maksymalizuj zgodność"), "{e}");
+    assert!(e.pl.contains("Maksymalizuj zgodność") && e.en.contains("Maximize Compatibility"), "{e:?}");
 }
 
 #[test]
@@ -269,4 +271,19 @@ fn zdjecia_na_strony_pdf_i_z_powrotem() {
     let druga = strony_pdf(&pdf, "jpg", &Opcje { strony: Some(vec![2]), ..Default::default() }).unwrap();
     assert_eq!(druga.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [2]);
     assert!(strony_pdf(&pdf[..pdf.len() / 3], "png", &Opcje::default()).is_err());
+}
+
+#[test]
+fn czcionka_na_strone_i_z_powrotem() {
+    let woff2 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../hq/web/fonts/kroje/russo-one-latin-400-normal.woff2")).unwrap();
+    let ttf = zrob(&woff2, "woff2", "ttf");
+    assert!(ttf.starts_with(&[0, 1, 0, 0]) && ttf.len() > woff2.len());
+    let nowy = zrob(&ttf, "ttf", "woff2");
+    assert!(nowy.starts_with(b"wOF2") && nowy.len() < woff2.len() * 11 / 10);
+    assert_eq!(zrob(&nowy, "woff2", "ttf").len(), ttf.len());
+    // TTF nazwany OTF nie otworzy się w programie, który ufa końcówce
+    assert_eq!(odmowa(&woff2, "woff2", "otf").tekst().en, "the file holds a TTF font: save it as ttf");
+    for d in [&ttf[..ttf.len() - 200], &woff2[..woff2.len() - 200], b"wOF2", b"<html>404</html>"] {
+        assert!(matches!(odmowa(d, "ttf", "woff2"), Powod::Zly(_)));
+    }
 }

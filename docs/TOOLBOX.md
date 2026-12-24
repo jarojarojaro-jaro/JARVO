@@ -255,10 +255,11 @@ w tabeli niżej): działają na każdym systemie od razu po instalacji, a wynik 
 
 | Narzędzie | Po co | Licencja | Ostatni commit | Integracja |
 |---|---|---|---|---|
-| [image](https://github.com/image-rs/image) 0.25, [zune-jpeg](https://github.com/etemesi254/zune-image) 0.5, [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) 0.7, [webp](https://github.com/jaredforth/webp) 0.3 z libwebp Google, [fast_image_resize](https://github.com/Cykooz/fast_image_resize) 6 | wbudowane: JPG, PNG, WebP, GIF, BMP, TIFF, ICO, TGA, PPM, QOI, PSD, zmniejszanie | MIT / Apache-2.0 (jpeg-encoder także IJG, libwebp BSD-3) | 2026-12 | biblioteka |
+| [image](https://github.com/image-rs/image) 0.25, [zune-jpeg](https://github.com/etemesi254/zune-image) 0.5, [jpeg-encoder](https://github.com/vstroebel/jpeg-encoder) 0.7, [webp](https://github.com/jaredforth/webp) 0.3 z libwebp Google, [pic-scale](https://github.com/awxkee/pic-scale) 0.7 | wbudowane: JPG, PNG, WebP, GIF, BMP, TIFF, ICO, TGA, PPM, QOI, PSD, zmniejszanie | MIT / Apache-2.0 (jpeg-encoder także IJG, libwebp i pic-scale BSD-3) | 2026-12 | biblioteka |
 | [resvg](https://github.com/linebender/resvg) 0.51 | wbudowane: SVG → obraz z czcionkami systemu | Apache-2.0 / MIT | 2026-12 | biblioteka |
 | [hayro](https://github.com/LaurenzV/hayro) 0.10 i [pdf-writer](https://github.com/typst/pdf-writer) 0.16 | wbudowane: strony PDF → PNG i JPG, zdjęcia → PDF | Apache-2.0 / MIT | 2026-12 | biblioteka |
-| [draco-core](https://github.com/Filyus/draco-rust) 2.7 | wbudowane: siatki GLB spakowane Draco (GLB → STL, OBJ) | Apache-2.0 | 2026-12 | biblioteka |
+| [draco-core](https://github.com/Filyus/draco-rust) 2.7 | wbudowane: siatki GLB spakowane Draco (GLB → STL, OBJ); siatki [meshoptimizer](https://github.com/zeux/meshoptimizer) (MIT) rozpakowuje własny kod według wzorcowego dekodera | Apache-2.0 | 2026-12 | biblioteka |
+| [brotli](https://github.com/dropbox/rust-brotli) 8, [wuff](https://github.com/nicoburns/wuff) 0.2.9 i [skrifa](https://github.com/googlefonts/fontations) 0.50 | wbudowane: czcionki TTF i OTF ↔ WOFF2, odczyt WOFF; skrifa porównuje kształt liter przed i po (wydania, które dzielą brotli i skrifę z hayro) | BSD-3 / MIT / Apache-2.0 | 2026-12 | biblioteka |
 | [Pillow](https://github.com/python-pillow/Pillow) + [pillow-heif](https://github.com/bigcat88/pillow_heif) (z obrazu Hermesa) | zdjęcia: HEIC z iPhone'a, AVIF, animacje; reszta w zapasie za zamianami wbudowanymi | MIT-CMU / BSD-3 | 2026-09 | skrypt |
 | FFmpeg (z obrazu Hermesa) | wideo, audio, GIF; H.264 z MOV do MP4 samym przepakowaniem | LGPL/GPL | n/d | skrypt |
 | [Ghostscript](https://www.ghostscript.com) (z OCRmyPDF) | PDF → obrazy stron, tekst, mniejszy PDF | AGPL-3.0 (osobny program) | 2026-09 | CLI |

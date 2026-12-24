@@ -1,6 +1,7 @@
 # Changelog: jarvo-web
 
 ## Niewydane
+- Zamiana formatu zdjęcia, SVG albo czcionki TTF na WOFF2 idzie jednym sprawdzonym poleceniem `jarvo skrypt konwertuj`, a ffmpeg i Pillow zostają do montażu i obróbki.
 - Gdy właściciel pisze do mnie wprost, robię pracę i oddaję wynik w rozmowie, bez mowy o liście zadań i recenzji, a odmowę zabezpieczenia terminala z radą (skrypt do pliku i uruchomienie po ścieżce) wykonuję bez pytania właściciela i bez zatrzymania zadania.
 - Audyt wielu stron idzie z maszyny zapasowej z arsenału floty, a skille mówią o stronach właściciela bez nazw jego kont.
 - Podgląd lokalny strony człowiek dostaje linkiem z `jarvo_link.py` w rozmowie w panelu.

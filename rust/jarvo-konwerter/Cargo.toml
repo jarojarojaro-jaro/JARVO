@@ -1,23 +1,26 @@
 [package]
 name = "jarvo-konwerter"
-description = "Zamiany plików wbudowane w Jarva: obrazy, SVG, PSD, PDF, modele 3D i napisy"
+description = "Zamiany plików wbudowane w Jarva: obrazy, SVG, PSD, PDF, modele 3D, napisy i czcionki"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+brotli = "8"
 draco-core = { version = "2.7", default-features = false, features = ["decoder", "edgebreaker_valence_decode"] }
 encoding_rs = "0.8"
-fast_image_resize = { version = "6", features = ["image"] }
 flate2.workspace = true
 hayro = "0.10"
 image = { version = "0.25", default-features = false, features = ["bmp", "gif", "ico", "png", "pnm", "qoi", "tga", "tiff", "webp"] }
 jpeg-encoder = { version = "0.7", features = ["simd"] }
 pdf-writer = "0.16"
+pic-scale = { version = "0.7", default-features = false, features = ["avx", "neon", "sse"] }
 resvg = "0.51"
 serde_json.workspace = true
+skrifa = "0.50"
 webp = { version = "0.3", default-features = false }
+wuff = "0.2.9"
 zune-jpeg = "0.5"
 
 [lints]

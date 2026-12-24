@@ -34,10 +34,11 @@ fn python_zdjec() -> Option<PathBuf> {
         .or_else(|| zmienna("JARVO_HERMES_BIN").map(|p| p.with_file_name(obok)).filter(|p| wykonywalny(p)))
 }
 
-fn zadanie(python: Option<PathBuf>, silnik: &str, z: &Value) -> Result<(), Blad> {
+fn zadanie(python: Option<PathBuf>, silnik: &str, mut z: Value) -> Result<(), Blad> {
     let (Some(python), Some(styk)) = (python, styk()) else {
-        return Err(Blad(format!("{silnik}: brak Pythona z instalacji Jarva")));
+        return Err(Blad(dw!("{silnik}: brak Pythona z instalacji Jarva", "{silnik}: Python from the Jarvo installation is missing")));
     };
+    z["en"] = Value::Bool(super::narzedzia::angielski());
     let cmd = vec![
         python.to_string_lossy().into_owned(),
         "-I".to_owned(),
@@ -47,7 +48,7 @@ fn zadanie(python: Option<PathBuf>, silnik: &str, z: &Value) -> Result<(), Blad>
     ];
     let r = run(&cmd, silnik, 1800, None, &[0], Some(&z.to_string()))?;
     let odp: Value = serde_json::from_str(r.stdout.trim())
-        .map_err(|_| Blad(format!("{silnik}: nieczytelna odpowiedź ({})", r.stdout.trim())))?;
+        .map_err(|_| Blad(dw!("{silnik}: nieczytelna odpowiedź ({})", "{silnik}: unreadable response ({})", r.stdout.trim())))?;
     match odp.get("blad").and_then(Value::as_str) {
         Some(blad) => Err(Blad(format!("{silnik}: {blad}"))),
         None => Ok(()),
@@ -96,7 +97,7 @@ pub fn pillow_zamien(src: &Path, dst: &Path, na: &str, opt: &Opcje) -> Result<Ve
             "rozmiar": rozmiar(opt)?,
             "jakosc": opt.jakosc.unwrap_or(85),
         });
-        zadanie(python_zdjec(), "Pillow", &z)?;
+        zadanie(python_zdjec(), "Pillow", z)?;
     }
     Ok(vec![dst.to_path_buf()])
 }
@@ -110,7 +111,7 @@ pub fn obrazy_do_pdf(srcs: &[PathBuf], dst: &Path, opt: &Opcje) -> Result<(), Bl
         "rozmiar": rozmiar(opt)?,
         "dpi": opt.dpi,
     });
-    zadanie(python_zdjec(), "Pillow", &z)
+    zadanie(python_zdjec(), "Pillow", z)
 }
 
 // --------------------------------------------------------------------------- mniejszy PDF (pikepdf)
@@ -130,6 +131,6 @@ pub fn pikepdf_zamien(src: &Path, dst: &Path, opt: &Opcje) -> Result<Vec<PathBuf
         "cel": dst.to_string_lossy(),
         "jakosc": opt.jakosc.unwrap_or(75),
     });
-    zadanie(python_narzedzi(), "pikepdf", &z)?;
+    zadanie(python_narzedzi(), "pikepdf", z)?;
     Ok(vec![dst.to_path_buf()])
 }

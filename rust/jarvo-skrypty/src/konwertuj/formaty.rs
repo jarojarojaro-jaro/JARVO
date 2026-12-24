@@ -62,6 +62,10 @@ pub const FORMATY: &[(&str, &str, &str, &str)] = &[
     ("glb", "model", "GLB", "model 3D"),
     ("stl", "model", "STL", "druk 3D"),
     ("obj", "model", "OBJ", "programy 3D"),
+    ("ttf", "czcionka", "TTF", "czcionka w programach"),
+    ("otf", "czcionka", "OTF", "czcionka w programach"),
+    ("woff2", "czcionka", "WOFF2", "czcionka na strony"),
+    ("woff", "czcionka", "WOFF", "czcionka na stare strony"),
 ];
 
 pub const ALIASY: &[(&str, &str)] = &[
@@ -89,6 +93,7 @@ pub const GRUPY: &[&str] = &[
     "prezentacja",
     "napisy",
     "model",
+    "czcionka",
 ];
 
 pub const PRZEJSCIOWE: &[&str] = &["html", "pdf", "png", "docx"];
@@ -213,8 +218,8 @@ pub fn format_pliku(p: &Path) -> Result<String, Blad> {
         } else {
             s
         };
-        return Err(Blad(format!(
-            "Nie znam formatu „{opis}”. Formaty: jarvo skrypt konwertuj --formaty"
+        return Err(Blad(dw!(
+            "Nie znam formatu „{opis}”. Formaty: jarvo skrypt konwertuj --formaty", "Unknown format “{opis}”. Formats: jarvo skrypt konwertuj --formaty"
         )));
     }
     Ok(f)
@@ -287,18 +292,18 @@ pub fn parse_rozmiar(s: Option<&str>) -> Result<Option<Rozmiar>, Blad> {
         .replace('×', "x");
     if RE_CALOSC.is_match(&t) {
         let n = parsuj::<i64>(&t)
-            .ok_or_else(|| Blad(format!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.")))?;
+            .ok_or_else(|| Blad(dw!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.", "Wrong --rozmiar “{s}”: use 1080 (longer side), 720p (shorter side), 50% or 1920x1080.")))?;
         return Ok(Some(Rozmiar::Dluzszy(n)));
     }
     if RE_P.is_match(&t) {
         let n = parsuj::<i64>(&t[..t.len() - 1])
-            .ok_or_else(|| Blad(format!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.")))?;
+            .ok_or_else(|| Blad(dw!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.", "Wrong --rozmiar “{s}”: use 1080 (longer side), 720p (shorter side), 50% or 1920x1080.")))?;
         return Ok(Some(Rozmiar::Krotszy(n)));
     }
     if RE_PROC.is_match(&t) {
         let liczba = t[..t.len() - 1].replace(',', ".");
         let v: f64 = parsuj::<f64>(&liczba)
-            .ok_or_else(|| Blad(format!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.")))?;
+            .ok_or_else(|| Blad(dw!("Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.", "Wrong --rozmiar “{s}”: use 1080 (longer side), 720p (shorter side), 50% or 1920x1080.")))?;
         return Ok(Some(Rozmiar::Proc(v.min(100.0))));
     }
     if let Some(m) = RE_POLE.captures(&t) {
@@ -306,8 +311,8 @@ pub fn parse_rozmiar(s: Option<&str>) -> Result<Option<Rozmiar>, Blad> {
         let h = parsuj::<i64>(&m[2]).unwrap_or(0);
         return Ok(Some(Rozmiar::Pole(w, h)));
     }
-    Err(Blad(format!(
-        "Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080."
+    Err(Blad(dw!(
+        "Zły --rozmiar „{s}”: 1080 (dłuższy bok), 720p (krótszy bok), 50% albo 1920x1080.", "Wrong --rozmiar “{s}”: use 1080 (longer side), 720p (shorter side), 50% or 1920x1080."
     )))
 }
 
@@ -398,21 +403,21 @@ pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Ve
             continue;
         }
         let Some(m) = RE_STRONA.captures(part) else {
-            return Err(Blad(format!(
-                "Złe --strony „{spec}”: np. 1-3,5 albo 4-"
+            return Err(Blad(dw!(
+                "Złe --strony „{spec}”: np. 1-3,5 albo 4-", "Wrong --strony “{spec}”: e.g. 1-3,5 or 4-"
             )));
         };
         let a = parsuj::<i64>(&m[1])
-            .ok_or_else(|| Blad(format!("Złe --strony „{spec}”: np. 1-3,5 albo 4-")))?;
+            .ok_or_else(|| Blad(dw!("Złe --strony „{spec}”: np. 1-3,5 albo 4-", "Wrong --strony “{spec}”: e.g. 1-3,5 or 4-")))?;
         let b = match m.get(2) {
             None => a,
             Some(x) if x.as_str().is_empty() => a.max(liczba.unwrap_or(a)),
             Some(x) => parsuj::<i64>(x.as_str())
-                .ok_or_else(|| Blad(format!("Złe --strony „{spec}”: np. 1-3,5 albo 4-")))?,
+                .ok_or_else(|| Blad(dw!("Złe --strony „{spec}”: np. 1-3,5 albo 4-", "Wrong --strony “{spec}”: e.g. 1-3,5 or 4-")))?,
         };
         if a < 1 || b < a {
-            return Err(Blad(format!(
-                "Złe --strony „{part}”: od 1, koniec nie przed początkiem"
+            return Err(Blad(dw!(
+                "Złe --strony „{part}”: od 1, koniec nie przed początkiem", "Wrong --strony “{part}”: from 1, the end not before the start"
             )));
         }
         out.extend(a..=b);
@@ -420,8 +425,8 @@ pub fn strony_lista(spec: Option<&str>, liczba: Option<i64>) -> Result<Option<Ve
     if let Some(liczba) = liczba.filter(|&l| l != 0) {
         out.retain(|&x| x <= liczba);
         if out.is_empty() {
-            return Err(Blad(format!(
-                "PDF ma {liczba} stron: --strony {spec} nie wybiera żadnej"
+            return Err(Blad(dw!(
+                "PDF ma {liczba} stron: --strony {spec} nie wybiera żadnej", "The PDF has {liczba} pages: --strony {spec} selects none"
             )));
         }
     }

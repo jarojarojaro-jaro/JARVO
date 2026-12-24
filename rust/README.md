@@ -16,7 +16,7 @@ i `jarvo-komputer` (przeglądarka Jarva). Python zostaje tylko tam, gdzie wymaga
 | [`jarvo-logika-instalacji`](jarvo-logika-instalacji) | instalacja, aktualizacja, konfiguracja, polecenia i nadzór usług |
 | [`jarvo-narzedzia`](jarvo-narzedzia) | fasada narzędzi floty i skryptów: re-eksportuje [`jarvo-narzedzia-inne`](jarvo-narzedzia-inne) i cztery grupy profili [`jarvo-narzedzia-profili-1`](jarvo-narzedzia-profili-1)…[`jarvo-narzedzia-profili-4`](jarvo-narzedzia-profili-4), budowane równolegle |
 | [`jarvo-skrypty`](jarvo-skrypty) | polecenia `jarvo skrypt` i logika skryptów floty bez Pythona |
-| [`jarvo-konwerter`](jarvo-konwerter) | zamiany plików wbudowane w `jarvo skrypt konwertuj`: obrazy, SVG, PSD, PDF, modele 3D, napisy; każdy wynik czytany od nowa |
+| [`jarvo-konwerter`](jarvo-konwerter) | zamiany plików wbudowane w `jarvo skrypt konwertuj`: obrazy, SVG, PSD, PDF, modele 3D, napisy, czcionki; każdy wynik czytany od nowa |
 | [`jarvo-logika-panelu`](jarvo-logika-panelu) | logika rozmów i panelu, niezależna od serwera HTTP |
 | [`jarvo-logika-wiedzy`](jarvo-logika-wiedzy) | pamięć sesji i polecenia wiedzy |
 | [`jarvo-logika-komputera`](jarvo-logika-komputera) | okna i zasady Komputera |

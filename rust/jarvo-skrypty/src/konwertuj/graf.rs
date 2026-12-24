@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeSet, BinaryHeap, HashMap};
 use std::path::{Path, PathBuf};
 
-use jarvo_konwerter::Powod;
+use super::wbudowane::Powod;
 use serde_json::{Map, Value};
 
 use super::biblioteki;
@@ -214,8 +214,8 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
         )
     };
     if (wymaga_lo(na) || wymaga_lo(z)) && soffice().is_none() {
-        return format!(
-            " Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {}",
+        return dw!(
+            " Arkusze, prezentacje i stare pliki Office wymagają LibreOffice: {}", " Spreadsheets, presentations and old Office files need LibreOffice: {}",
             rada_libreoffice()
         );
     }
@@ -224,17 +224,17 @@ pub fn podpowiedz(z: &str, na: &str) -> String {
             matches!(g, "dokument" | "tekst" | "arkusz" | "prezentacja")
         })
     {
-        return " Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, jarvo skrypt ocr).".to_owned();
+        return dw!(" Z PDF nie zrobisz Worda ani arkusza: sam tekst daje --na txt (skan bez tekstu: skill odczyt-ekranu, jarvo skrypt ocr).", " A PDF cannot become a Word file or a spreadsheet: --na txt gives plain text (a scan without text: skill odczyt-ekranu, jarvo skrypt ocr).");
     }
     if format_info(z).is_some_and(|(g, _, _)| matches!(g, "wideo" | "audio"))
         && format_info(na).is_some_and(|(g, _, _)| {
             matches!(g, "obraz" | "pdf" | "dokument" | "tekst")
         })
     {
-        return " Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk.".to_owned();
+        return dw!(" Z filmu i dźwięku da się zrobić tylko inny film, GIF albo dźwięk.", " Video and sound can only become another video, a GIF or sound.");
     }
     if chromium().is_none() && (na == "pdf" || (z == "svg" && na == "png")) {
-        return format!(" Druk do PDF i SVG przez przeglądarkę: {}", brak_chrome());
+        return dw!(" Druk do PDF i SVG przez przeglądarkę: {}", " Printing to PDF and SVG through the browser: {}", brak_chrome());
     }
     String::new()
 }
@@ -244,16 +244,16 @@ pub fn rada_libreoffice() -> String {
         if let Some(p) = program(nazwa)
             && ze_snapa(&p)
         {
-            return "ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów systemu (np. apt install libreoffice) albo z libreoffice.org.".to_owned();
+            return dw!("ten ze snapa nie widzi plików Jarva (piaskownica snapa), więc zainstaluj LibreOffice z pakietów systemu (np. apt install libreoffice) albo z libreoffice.org.", "the snap version cannot see Jarvo's files (snap sandbox), so install LibreOffice from system packages (e.g. apt install libreoffice) or from libreoffice.org.");
         }
     }
-    "zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam (Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.".to_owned()
+    dw!("zainstaluj go na tym komputerze zwykłym instalatorem z libreoffice.org; Jarvo znajdzie go sam (Program Files, Aplikacje, pakiet systemu albo /opt), bez żadnych ustawień.", "install it on this computer with the regular installer from libreoffice.org; Jarvo will find it on its own (Program Files, Applications, a system package or /opt), no settings needed.")
 }
 
 pub fn cele(src_fmt: &str) -> Result<Vec<Value>, Blad> {
     let z = norm(src_fmt);
     if !format_znany(&z) {
-        return Err(Blad(format!("Nie znam formatu „{src_fmt}”.")));
+        return Err(Blad(dw!("Nie znam formatu „{src_fmt}”.", "Unknown format “{src_fmt}”.")));
     }
     let t = trasy(&z, None);
     let mut cele_fmt: Vec<String> = t.keys().cloned().collect();
@@ -379,7 +379,7 @@ fn zamien(
         "pandoc" => dokumenty::pandoc_zamien(src, dst, z, na, opt, tmp),
         "chromium" => dokumenty::chromium_zamien(src, dst, z, na, opt, tmp),
         "libreoffice" => dokumenty::lo_zamien(src, dst, z, na, opt, tmp),
-        _ => Err(Blad(format!("Nieznany silnik: {sil}"))),
+        _ => Err(Blad(dw!("Nieznany silnik: {sil}", "Unknown engine: {sil}"))),
     }
 }
 
@@ -393,7 +393,7 @@ pub fn obrazy_do_pdf(srcs: &[(PathBuf, String)], dst: &Path, opt: &Opcje) -> Res
         match wbudowane::obrazy_do_pdf(srcs, dst, opt) {
             Ok(()) => return Ok(true),
             Err(Powod::Nie(_)) if pillow && srcs.iter().all(|(_, f)| biblioteki::pillow_otwiera(f)) => {}
-            Err(e) => return Err(Blad(e.to_string())),
+            Err(Powod::Zly(e) | Powod::Nie(e)) => return Err(Blad(e)),
         }
     }
     if !srcs.iter().all(|(_, f)| biblioteki::pillow_otwiera(f)) {

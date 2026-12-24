@@ -286,7 +286,7 @@ fn polecenia(
     if AUDIO.contains(&na) {
         if info.ok && a.is_none() {
             return Err(Blad(
-                "Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.".to_owned(),
+                dw!("Ten plik nie ma dźwięku: nie ma czego zapisać jako audio.", "This file has no sound: there is nothing to save as audio."),
             ));
         }
         let mut cmd = wej;

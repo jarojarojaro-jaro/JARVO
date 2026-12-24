@@ -1,12 +1,12 @@
 ---
 name: konwersja-plikow
-description: "Plik → inny format albo bez metadanych: zdjęcia, PSD, wideo, PDF, Word, napisy, model 3D."
-version: 1.4.0
+description: "Każda zamiana pliku na inny format, zmniejszenie albo usunięcie metadanych: zdjęcie, film, dźwięk, PDF, Word, napisy, model 3D, czcionka."
+version: 1.5.0
 author: "Jarvo (wzór: convt; narzędzia: Pillow, FFmpeg, ExifTool, PDFium, qpdf, pikepdf, pandoc, Chromium, LibreOffice)"
 license: MIT
 metadata:
   hermes:
-    tags: [files, convert, image, video, audio, pdf, docx, heic, psd, svg, subtitles, srt, vtt, glb, stl, metadata, privacy]
+    tags: [files, convert, image, video, audio, pdf, docx, heic, psd, svg, subtitles, srt, vtt, glb, stl, font, woff2, ttf, metadata, privacy]
   jarvo:
     autonomy: A0
     reviewed: "2026-10-25"
@@ -14,12 +14,12 @@ metadata:
 
 # Konwersja plików
 
-Człowiek (albo inny agent) potrzebuje pliku w innym formacie: „zamień na PDF”, „zrób z tego JPG”, „wyciągnij
+Potrzebujesz pliku w innym formacie dla człowieka, innego agenta albo we własnej pracy: „zamień na PDF”, „zrób z tego JPG”, „wyciągnij
 dźwięk z filmu”, „zmniejsz to zdjęcie”, „połącz te skany w jeden PDF”, „HEIC z iPhone'a nie otwiera się”,
 „usuń lokalizację ze zdjęcia”, „wyślę to klientowi, wyczyść metadane”, „co jest w tym pliku o mnie?”,
-„usuń autora i firmę z tego Worda / PDF-a”, „otwórz ten PSD”, „napisy na stronę”, „ten model na drukarkę 3D”.
-Robisz to sam, od razu, na tym komputerze: plik nie wychodzi na żaden zewnętrzny konwerter. Skrypt nie zużywa tokenów
-modelu. 
+„usuń autora i firmę z tego Worda / PDF-a”, „otwórz ten PSD”, „napisy na stronę”, „ten model na drukarkę 3D”, „ta czcionka na stronę”.
+Robisz to sam, od razu, jednym poleceniem na tym komputerze: plik nie wychodzi na żaden zewnętrzny konwerter, a skrypt
+sam sprawdza wynik. Własne polecenia ffmpeg i kod w Pillow zostają do montażu i obróbki, nie do zmiany formatu.
 Bez narzędzia `terminal` (rutyna cron) nie uruchomisz skryptu: zrób to w rozmowie albo jako zadanie dla `jarvo`
 (CEL: plik w formacie X; WEJŚCIA: pełna ścieżka z 📎; DoD: wynik istnieje, oddany linią `MEDIA:`).
 
@@ -38,6 +38,7 @@ $K logo.svg --na png                       # SVG → PNG w wymiarach z SVG
 $K projekt.psd --na png                    # Photoshop → obraz spłaszczony (też CMYK, 16 bitów, PSB)
 $K napisy.srt --na vtt                     # napisy SRT, VTT, ASS między sobą (polskie znaki z Windows-1250 też)
 $K model.glb --na stl                      # model 3D na druk (STL) albo do edytora (OBJ)
+$K czcionka.ttf --na woff2                 # czcionka na stronę (TTF, OTF → WOFF2) i z powrotem
 $K skan1.jpg skan2.jpg umowa.pdf --polacz -o razem.pdf
 $K katalog/ --na webp --katalog out/webp   # cały katalog (-r z podkatalogami)
 $K IMG_2041.heic film.mov --metadane   # co plik mówi o człowieku: miejsce GPS, telefon, data, autor, opis
@@ -68,8 +69,8 @@ $K oferta.docx umowa.pdf --usun-metadane  # dokument bez autora, firmy, programu
   przeliczony na zwykły obraz.
 
 ## Co działa od razu
-Zdjęcia (JPG, PNG, WebP, GIF, BMP, TIFF, ICO, TGA, PPM, QOI), PSD, SVG, strony PDF → PNG i JPG, zdjęcia → PDF, napisy
-i modele GLB zamienia sam program Jarvo (`wbudowany` w `trasa`), bez doinstalowywania czegokolwiek i na każdym systemie.
+Zdjęcia (JPG, PNG, WebP, GIF, BMP, TIFF, ICO, TGA, PPM, QOI), PSD, SVG, strony PDF → PNG i JPG, zdjęcia → PDF, napisy,
+modele GLB i czcionki (TTF, OTF, WOFF, WOFF2) zamienia sam program Jarvo (`wbudowany` w `trasa`), bez doinstalowywania czegokolwiek i na każdym systemie.
 Każdy taki wynik jest czytany od nowa i porównywany ze źródłem, więc uszkodzony, ucięty albo pusty plik kończy się
 błędem z powodem, a nie „zrobione”. Gdy odmiany nie umie (animacja, SVG z podpisami w HTML),
 próbuje programem z zewnątrz, jeśli jest. HEIC, AVIF, film, dźwięk, Word i tekst z PDF dalej potrzebują dodatków
@@ -77,6 +78,7 @@ próbuje programem z zewnątrz, jeśli jest. HEIC, AVIF, film, dźwięk, Word i 
 
 - GLB → STL i OBJ: sam kształt, bez kolorów i tekstur; wymiary i osie jak w modelu (glTF liczy w metrach, drukarki
   w milimetrach: powiedz to człowiekowi, gdy model wychodzi malutki). Postać ze szkieletem wychodzi w pozie z pliku.
+- Czcionki: TTF i OTF ↔ WOFF2, a z WOFF też na oba. To samo pismo w innym opakowaniu: TTF na OTF nie zamienisz.
 - PSD bez spłaszczonego obrazu (Photoshop: „Maksymalizuj zgodność” wyłączone), 32-bitowy i Lab: odmowa z radą.
 - Zdjęcie JPG → PDF: ten sam plik w środku (bez utraty jakości, obrót zachowany), więc PDF waży tyle, co zdjęcie.
 - Napisy: kursywa, pogrubienie, podkreślenie i napis u góry przechodzą, kolory i style nie.
