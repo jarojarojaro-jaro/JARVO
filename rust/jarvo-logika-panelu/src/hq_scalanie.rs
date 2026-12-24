@@ -279,6 +279,8 @@ pub enum BladCzytnika<E> {
     Inny(E),
 }
 
+/// Początek linii, którą panel dokleja do dopisku (`czytnik::z_przypomnieniem`); dalej stoi numer przebiegu dopisku.
+pub const ZNAK_DOPISKU: &str = "[Panel: dopisek w trakcie pracy";
 /// Ile wierszy trzyma jedna paczka historii.
 const PACZKA_WIERSZY: usize = 64;
 
@@ -1815,10 +1817,13 @@ fn czlonek_wewnatrz<C: Kontekst>(
             }
             if rola_m == "user" {
                 grupa_idx = None;
-                // Między turami Hermes zapisuje dopisek bez rodzaju steer.
+                // Dopisek z końca tury Hermes puszcza jako następną turę, bez rodzaju steer i czasem bez znacznika.
                 let dopisek = if rodzaj == "steer" {
                     Some(c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?)
-                } else if !prawdziwa(&rodzaj) && system::py_strip(&tresc).starts_with("[OUT-OF-BAND USER MESSAGE") {
+                } else if !prawdziwa(&rodzaj)
+                    && (system::py_strip(&tresc).starts_with("[OUT-OF-BAND USER MESSAGE")
+                        || tresc.contains(ZNAK_DOPISKU))
+                {
                     let tekst = c.tekst_steera(&tresc).map_err(BladCzlonka::Kontekst)?;
                     (tekst != system::py_strip(&tresc)).then_some(tekst)
                 } else {

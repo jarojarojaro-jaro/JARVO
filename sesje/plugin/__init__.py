@@ -5,6 +5,7 @@
 - `wlacz_strumien_panelu` i `wlacz_argumenty_na_zywo`: delty myślenia, kod pisany w argumentach narzędzi, tempo tury
   i strażnik pętli powtórzeń w `/v1/runs/{id}/events`.
 - `szkic.trasa_szkicu`: szkic pisanej wiadomości z panelu, z którego powstaje wybór notatek przed turą.
+- `dopiski.trasa_dopisku`: czy dopisek z panelu wszedł do tury; gdy nie, brama go oddaje i sama nie wykona.
 - `hak_po_narzedziu`: pełne cele podagentów w `jarvo-cele.json`.
 """
 
@@ -342,6 +343,11 @@ def register(ctx) -> None:
         ctx.register_platform_handler("api_server", trasa_szkicu)
     except Exception as e:  # noqa: BLE001 - bez trasy panel wysyła wiadomości jak dotąd
         logger.warning("jarvo-sesje: szukanie w czasie pisania niedostępne: %s", e)
+    try:
+        from .dopiski import trasa_dopisku
+        ctx.register_platform_handler("api_server", trasa_dopisku)
+    except Exception as e:  # noqa: BLE001 - bez trasy dopisek z końca tury czeka na decyzję właściciela
+        logger.warning("jarvo-sesje: los dopisków niedostępny: %s", e)
     if wycisz_budzenia_panelu():
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():

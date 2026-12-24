@@ -11,6 +11,7 @@
 - Meldunek programu nie wchodzi w trwającą pracę: czeka, aż ją skończę. W rozmowie jest cienką szarą linią, a na osi ma nazwę programu, a nie właściciela.
 - Na osi w toku jest ostatnia wiadomość właściciela, a odłożone zadanie i wiadomość w kolejce mają stan „czeka w kolejce”.
 - Gdy wklejasz wiadomość agenta i dopisujesz pod nią swoje zdanie, także w tej samej linii, Jarvo, agenci i Operator widzą, co jest cytatem i z której godziny, a co napisałeś Ty. Do pamięci i decyzji trafiają tylko Twoje słowa, a w panelu cytat stoi wcięty na szaro.
+- Wiadomość wysłana, gdy Jarvo pisze ostatnie zdanie, wykonuje się dokładnie raz: wcześniej potrafiła wejść do kończącej się tury i pójść drugi raz jako nowa.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.

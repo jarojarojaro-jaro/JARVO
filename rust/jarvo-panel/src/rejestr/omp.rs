@@ -28,8 +28,8 @@ use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
 use super::{
-    BladRejestru, PODGLAD_MAKS, Pending, Rejestr, TURA_OMP, jako_prawda, jako_tekst, liczba, mapa_z_pol,
-    ostatnie_znaki, payload_map, skroc, tura_tla, z_k, zablokuj, zegar,
+    BladRejestru, PODGLAD_MAKS, Rejestr, TURA_OMP, jako_prawda, jako_tekst, liczba, mapa_z_pol, ostatnie_znaki,
+    payload_map, skroc, tura_tla, z_k, zablokuj, zegar,
 };
 
 const OMP_ODSTEP_S: f64 = 0.5;
@@ -740,7 +740,7 @@ impl Rejestr {
             ("kod", Value::String("niedostepny".to_owned())),
             ("komunikat", Value::String(komunikat)),
         ]));
-        let _ = self.koniec(Some(p), "blad", Some(blad), Pending::Nieznane, None);
+        let _ = self.koniec(Some(p), "blad", Some(blad), None);
     }
 
     pub(super) async fn wyslij_omp(&self, pid: &str) {
@@ -769,7 +769,7 @@ impl Rejestr {
                     Value::String("Nie udało się położyć wiadomości w skrzynce sesji.".to_owned()),
                 ),
             ]));
-            let _ = self.koniec(Some(&p), "blad", Some(blad), Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             return;
         }
         let mut przerwanie = || Ok::<(), io::Error>(());
@@ -1153,21 +1153,20 @@ impl Rejestr {
                     dz.dopisz(&odpowiedz);
                 }
             }
-            let _ = self.koniec(Some(&p), "gotowe", None, Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "gotowe", None, None);
             return true;
         }
         if !tura_tla(&p).is_empty() {
             if jako_tekst(p.get("stan")) == "zatrzymywanie" || e.get("zatrzymana").is_some_and(prawdziwa) {
-                let _ = self.koniec(Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+                let _ = self.koniec(Some(&p), "zatrzymane", None, None);
             } else if let Some(blad) = e.get("blad").filter(|v| prawdziwa(v)) {
                 let k = skroc(&tekst_pythona(blad), 300);
-                let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), Pending::Nieznane, None);
+                let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), None);
             } else {
                 let _ = self.koniec(
                     Some(&p),
                     "przerwane",
                     Some(blad_omp("Tura sesji została przerwana.")),
-                    Pending::Nieznane,
                     None,
                 );
             }
@@ -1177,7 +1176,7 @@ impl Rejestr {
             return false;
         }
         if jako_tekst(p.get("stan")) == "zatrzymywanie" || e.get("zatrzymana").is_some_and(prawdziwa) {
-            let _ = self.koniec(Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "zatrzymane", None, None);
         } else {
             let komunikat = e
                 .get("blad")
@@ -1185,7 +1184,7 @@ impl Rejestr {
                 .map(tekst_pythona)
                 .unwrap_or_else(|| "Tura się nie udała.".to_owned());
             let k = skroc(&komunikat, 300);
-            let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), Pending::Nieznane, None);
+            let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), None);
         }
         true
     }
@@ -1215,7 +1214,7 @@ impl Rejestr {
                 false
             }
             "wlaczony" => {
-                let _ = self.koniec_wew(&mut st, Some(&p), "wlaczony", None, Pending::Nieznane, None);
+                let _ = self.koniec_wew(&mut st, Some(&p), "wlaczony", None, None);
                 true
             }
             "pracuje" => {
@@ -1242,16 +1241,16 @@ impl Rejestr {
                         dz.dopisz(&odpowiedz);
                     }
                 }
-                let _ = self.koniec_wew(&mut st, Some(&p), "gotowe", None, Pending::Nieznane, None);
+                let _ = self.koniec_wew(&mut st, Some(&p), "gotowe", None, None);
                 true
             }
             "zatrzymane" => {
-                let _ = self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+                let _ = self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, None);
                 true
             }
             "blad" => {
                 if jako_tekst(p.get("stan")) == "zatrzymywanie" {
-                    let _ = self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, Pending::Nieznane, None);
+                    let _ = self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, None);
                 } else {
                     let komunikat = st_val
                         .get("blad")
@@ -1259,13 +1258,13 @@ impl Rejestr {
                         .map(tekst_pythona)
                         .unwrap_or_else(|| "Tura się nie udała.".to_owned());
                     let k = skroc(&komunikat, 300);
-                    let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad_omp(&k)), Pending::Nieznane, None);
+                    let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad_omp(&k)), None);
                 }
                 true
             }
             _ => {
                 if brak_od.is_some_and(|b| self.mono() - b > OMP_BRAK_S) {
-                    let _ = self.koniec_wew(&mut st, Some(&p), "zgubione", None, Pending::Nieznane, None);
+                    let _ = self.koniec_wew(&mut st, Some(&p), "zgubione", None, None);
                     true
                 } else {
                     false
@@ -1291,7 +1290,7 @@ impl Rejestr {
             if let Some(w) = w.as_ref().filter(|w| w.blad.is_empty())
                 && hq_omp_sesje::wycofaj(w, &pid, &BrakZaleznosci).unwrap_or(false)
             {
-                let _ = self.koniec(Some(p), "zatrzymane", None, Pending::Nieznane, None);
+                let _ = self.koniec(Some(p), "zatrzymane", None, None);
                 return Ok(self.przebieg(&pid).unwrap_or_else(|| p.clone()));
             }
             let st = match w.as_ref().filter(|w| w.blad.is_empty()) {
@@ -1483,7 +1482,7 @@ impl Rejestr {
             return;
         }
         if hq_omp_sesje::wycofaj(&w, &pid, &BrakZaleznosci).unwrap_or(false) {
-            let _ = self.koniec(Some(p), "zatrzymane", None, Pending::Nieznane, None);
+            let _ = self.koniec(Some(p), "zatrzymane", None, None);
             return;
         }
         let st_val = hq_omp_sesje::przebieg(&w, &pid, self.mono(), &mut przerwanie, &BrakZaleznosci)
