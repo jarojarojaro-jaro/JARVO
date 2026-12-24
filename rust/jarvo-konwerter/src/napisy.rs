@@ -379,10 +379,9 @@ fn z_ass(t: &str) -> String {
             r = &r[2..];
             continue;
         }
-        if r.starts_with("\\\\n") || r.starts_with("\\\\h") {
+        if r.starts_with("\\\u{2060}") {
             o.push('\\');
-            o.push(r.as_bytes()[2] as char);
-            r = &r[3..];
+            r = &r["\\\u{2060}".len()..];
             continue;
         }
         if r.starts_with("\\N") || r.starts_with("\\n") {
@@ -552,8 +551,8 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
             let mut x = t
                 .replace('{', "\\{")
                 .replace('}', "\\}")
-                .replace("\\n", "\\\\n")
-                .replace("\\h", "\\\\h")
+                .replace("\\n", "\\\u{2060}n")
+                .replace("\\h", "\\\u{2060}h")
                 .replace('\n', "\\N");
             for z in ["b", "i", "u"] {
                 x = x
