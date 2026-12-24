@@ -15,6 +15,7 @@ from agent.memory_provider import MemoryProvider, is_trivial_prompt, spawn_conte
 
 if (repo := os.environ.get("JARVO_REPO")) and repo not in sys.path:
     sys.path.append(repo)
+from jarvo import rozmowy as _rozmowy
 from jarvo.wtyczki import wiedza as _rdzen
 
 logger = logging.getLogger(__name__)
@@ -199,6 +200,7 @@ def _modele(argumenty):
 
 _HERMES = {
     "karta_z_bazy": _karta_z_bazy, "rodowod_sesji": _rodowod_sesji, "czat_sesji": _czat_sesji, "wiersz_czatu": _wiersz_czatu,
+    "poprzednie_wiadomosci": lambda sid, stan, tekst: _rozmowy.poprzednie(stan, sesja=sid, biezaca=tekst),
     "sesje_czatu": lambda stan: list(_sesje_czatu(stan)),
     "zdarzenie_blokady": lambda *a: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").zdarzenie(*a),
     "is_autonomous_silence_response": lambda t: _modul("jarvo_cisza_tablicy", "cisza_tablicy.py").cisza(t),

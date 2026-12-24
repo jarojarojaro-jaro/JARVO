@@ -11,6 +11,7 @@ import logging
 import re
 from pathlib import Path
 
+from jarvo import rozmowy
 from jarvo.wtyczki import wiedza
 
 logger = logging.getLogger(__name__)
@@ -68,11 +69,16 @@ async def _wybierz(klucz, nr, pytanie):
             z.cancel()
 
 
-async def _szkic(zakres, home, klucz, nr, tekst):
+def _szukaj(home, klucz, nr, tekst, watek):
+    poprzednie = rozmowy.poprzednie(wiedza({}, "stan", home=home), watek=watek) if watek and tekst else []
+    return wiedza({}, "szkic.nowy", home=home, klucz=klucz, nr=nr, tekst=tekst, poprzednie=poprzednie)
+
+
+async def _szkic(zakres, home, klucz, nr, tekst, watek=""):
     """Szybkie szukanie, potem wybór modelem; nowszy szkic tego samego okna przerywa poprzedni."""
     try:
         with zakres:
-            pytanie = await asyncio.to_thread(wiedza, {}, "szkic.nowy", home=home, klucz=klucz, nr=nr, tekst=tekst)
+            pytanie = await asyncio.to_thread(_szukaj, home, klucz, nr, tekst, watek)
             if pytanie is False:
                 return
             if stary := _PISANIE.pop(klucz, None):
@@ -90,7 +96,7 @@ async def _szkic(zakres, home, klucz, nr, tekst):
 
 
 def trasa_szkicu(app, adapter):
-    """`POST /jarvo/szkic` na bramie: {profil, klucz, nr, tekst}. Pusty tekst kasuje szkic."""
+    """`POST /jarvo/szkic` na bramie: {profil, klucz, nr, tekst, watek?}. Pusty tekst kasuje szkic."""
     from aiohttp import web
     zadania = set()
 
@@ -100,13 +106,14 @@ def trasa_szkicu(app, adapter):
         try:
             d = await request.json()
             profil, klucz, nr, tekst = str(d["profil"]), str(d["klucz"])[:64], int(d["nr"]), str(d["tekst"])
+            watek = str(d.get("watek") or "")
         except (ValueError, KeyError, TypeError):
             return web.Response(status=400)
         from hermes_cli.profiles import get_profile_dir
         home = Path(get_profile_dir(profil))
         if not home.is_dir():
             return web.Response(status=404)
-        z = asyncio.create_task(_szkic(adapter._profile_scope(profil), str(home), klucz, nr, tekst))
+        z = asyncio.create_task(_szkic(adapter._profile_scope(profil), str(home), klucz, nr, tekst, watek))
         zadania.add(z)
         z.add_done_callback(zadania.discard)
         asyncio.get_running_loop().call_later(WAZNOSC_SZKICU_S + 1, wiedza, {}, "szkic.sprzatnij")

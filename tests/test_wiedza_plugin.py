@@ -1799,3 +1799,28 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     p.prefetch("jakie kolory ma marka Enigma na stronie")                       # inna wiadomość: szkic nie jest jej
     assert "prywatny szkic" not in caplog.text
     assert not [f for f in root.rglob("*") if f.is_file() and b"prywatny szkic" in f.read_bytes()]
+
+
+def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
+    """„to dalej nie działa” samo nic nie znaczy: szukanie bierze słowa poprzednich wiadomości wątku tej sesji
+    (bez bieżącej i bez starszych niż 12 h), a „dzięki” nie szuka wcale."""
+    root, home, sk, p = srodowisko
+    sk.zapisz_plik("podmioty/drukarka", w.sklej({"typ": "podmiot", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                "# Drukarka\n\n**Drukarka etykiet w magazynie gubi połączenie z siecią.**\n"))
+    _odswiez(sk)
+    baza = root / "jarvo" / "state" / "rozmowy.db"
+    teraz = time.time()
+    with polaczenie(baza) as c:
+        c.executescript("CREATE TABLE sesje(sesja_id, watek_id); CREATE TABLE przebiegi(sesja_id, watek_id);"
+                        "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at)")
+        c.execute("INSERT INTO sesje VALUES ('sesja-123', 'w1')")
+        c.executemany("INSERT INTO wpisy VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
+            (1, "three.js w Lightpandzie", teraz - 20 * 3600), (2, "napraw drukarkę etykiet w magazynie", teraz - 60),
+            (3, "to dalej nie działa", teraz)])
+    from jarvo import rozmowy
+    assert rozmowy.poprzednie(root / "jarvo" / "state", sesja="sesja-123", biezaca="to dalej nie działa") == [
+        "napraw drukarkę etykiet w magazynie"]
+    assert rozmowy.poprzednie(root / "jarvo" / "state", watek="nie-ma") == []
+    blok = p.prefetch("to dalej nie działa")
+    assert "`podmioty/drukarka`" in blok and "lightpanda" not in blok
+    assert p.prefetch("dzięki, super") == ""

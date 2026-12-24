@@ -5,6 +5,7 @@
 
 pub mod czuwanie;
 pub mod dokladnie;
+pub mod dopytanie;
 pub mod flota_teraz;
 pub mod kom_cli;
 pub mod kompilacja;

@@ -39,6 +39,7 @@ use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, czytaj_tekst_zastepczo, dzi
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
+use crate::dopytanie;
 use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
 
@@ -1149,6 +1150,7 @@ impl Profil {
         query: &str,
         sid: &str,
         gotowe: &Gotowe,
+        poprzednie: &[String],
     ) -> Result<(String, String), Blad> {
         let limit = LIMIT_NOTATEK + LIMIT_DALSZYCH;
         let mut ix = Indeks::nowy(sk.clone())?;
@@ -1159,10 +1161,11 @@ impl Profil {
             let zakres = self.zakres()?;
             let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
                 if klient.dostepny() { Some(&klient) } else { None };
-            let (mut notatki, temat) = szukanie::przypomnienie_z_tematem(
+            let (mut notatki, temat) = dopytanie::szukaj(
                 &mut ix,
                 query,
-                Szukanie {
+                poprzednie,
+                &Szukanie {
                     limit,
                     wektory,
                     zakres: &zakres,
@@ -1258,7 +1261,7 @@ impl Profil {
 
     /// `prefetch`: notatki i orzeczenia przed turą (Hermes woła po `is_trivial_prompt` cienkiej wtyczki).
     pub fn prefetch(&mut self, q: &str, sid: &str, hermes: &Hermes<'_>) -> Result<String, Blad> {
-        if q.is_empty() || self.skarbiec().is_none() {
+        if q.is_empty() || dopytanie::drobna(q) || self.skarbiec().is_none() {
             return Ok(String::new());
         }
         if let Some((zapamietane, ts, wynik)) = &self.cache
@@ -1273,6 +1276,7 @@ impl Profil {
         let mut wynik = String::new();
         let mut silnik = String::new();
         let mut gotowe = Gotowe::Brak;
+        let mut poprzednie: Vec<String> = Vec::new();
         let sid_do = if sid.is_empty() {
             self.sid.clone()
         } else {
@@ -1284,8 +1288,15 @@ impl Profil {
                 zrodlo = z;
                 if zrodlo == "wiadomosc" {
                     gotowe = szkic::wez(&tekst);
+                    if dopytanie::dopytanie(&tekst) {
+                        let p = hermes(
+                            "poprzednie_wiadomosci",
+                            json!([sid_do, tekst_sciezki(&self.sk.stan), tekst]),
+                        );
+                        poprzednie = szkic::teksty(p.ok().as_ref());
+                    }
                 }
-                match self.przypomnienie(&self.sk, &tekst, &sid_do, &gotowe) {
+                match self.przypomnienie(&self.sk, &tekst, &sid_do, &gotowe, &poprzednie) {
                     Ok((w, s)) => {
                         wynik = w;
                         silnik = s;

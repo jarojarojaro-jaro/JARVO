@@ -619,6 +619,11 @@ go usuwa; zepsuty plik = ostrzeżenie i szukanie bez kluczy. `jarvo skrypt wiedz
 Pomiar 14.12 na żywym skarbcu (955 notatek z kluczami modelu, ścieżka przypomnienia): trafienia w pierwszej piątce 72 → 91
 na 143 pytaniach (52 pytania potoczne 15 → 27, 91 starych 57 → 64), bez nowego modelu i bez kosztu przy zapytaniu.
 
+**Dopytania i drobne słowa** (`rust/jarvo-wiedza/src/dopytanie.rs`). Wiadomość do 45 znaków albo do 90 znaków ze słowem
+wskazującym („to”, „tam”, „ten”, „dalej”) szuka dwa razy: sama i razem ze słowami dwóch poprzednich wiadomości właściciela
+z ostatnich 12 godzin (`jarvo/rozmowy.py`, tylko odczyt `state/rozmowy.db`), a listy łączą się po miejscach. Samo „dzięki”,
+„ok”, „tak” albo „super” szukania nie uruchamia.
+
 **Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
 powstaje, zanim naciśnie „Wyślij”:
 1. Kompozytor pokazuje szkic od trzech znaczących słów, po 0,4 s przerwy albo od razu, gdy słów wyraźnie przybyło. Kolejny
@@ -626,7 +631,8 @@ powstaje, zanim naciśnie „Wyślij”:
    (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator, Kernel i inne sesje omp, zwykła rozmowa, komendy,
    wiadomość do kilku agentów i tekst ponad 4000 znaków.
 2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem pyta
-   naraz szybkie modele dwóch dostawców (podagentów i pierwszego zapasowego), które z 30 notatek wybrać. Wygrywa pierwsza
+   naraz szybkie modele dwóch dostawców (podagentów i pierwszego zapasowego), które z 30 notatek wybrać; model widzi też do
+   trzech poprzednich wiadomości właściciela. Wygrywa pierwsza
    poprawna odpowiedź, drugą przerywa, limit 8 s, bez myślenia. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
    komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
 3. Tura bierze gotowy wybór tylko wtedy, gdy jest aktualny (`rust/jarvo-wiedza/src/szkic.rs`): każde słowo szkicu jest

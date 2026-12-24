@@ -485,8 +485,15 @@ impl Brama {
 
     /// Szkic pisanej wiadomości do wtyczki `jarvo-sesje` w bramie (docs/WIEDZA.md §7). Trasa stoi poza prefiksem
     /// profilu, więc profil idzie w ciele.
-    pub(crate) async fn szkic(&self, profil: &str, klucz: &str, nr: u64, tekst: &str) -> Result<(), BladBramy> {
-        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst});
+    pub(crate) async fn szkic(
+        &self,
+        profil: &str,
+        klucz: &str,
+        nr: u64,
+        tekst: &str,
+        watek: Option<&str>,
+    ) -> Result<(), BladBramy> {
+        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst, "watek": watek});
         self.zadanie(
             Method::POST,
             "default",

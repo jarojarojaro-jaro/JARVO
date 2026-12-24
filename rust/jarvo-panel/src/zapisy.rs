@@ -795,6 +795,7 @@ struct SzkicBody {
     klucz: String,
     nr: u64,
     tekst: String,
+    watek: Option<String>,
 }
 
 fn waliduj_szkic(v: &Value) -> Result<SzkicBody, String> {
@@ -808,6 +809,11 @@ fn waliduj_szkic(v: &Value) -> Result<SzkicBody, String> {
         klucz,
         nr: mapa.get("nr").and_then(Value::as_u64).ok_or("nr")?,
         tekst: waliduj_tekst(mapa.get("tekst"), "", "", "tekst", 0, SZKIC_MAKS)?,
+        watek: match mapa.get("watek") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(w)) if proba::id_watku(w) => Some(w.clone()),
+            Some(_) => return Err("watek".to_owned()),
+        },
     })
 }
 
@@ -3017,7 +3023,11 @@ async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
                 .await
                 .unwrap_or(false);
         if znany
-            && let Err(e) = stan.rej.brama().szkic(&s.agent, &s.klucz, s.nr, &s.tekst).await
+            && let Err(e) = stan
+                .rej
+                .brama()
+                .szkic(&s.agent, &s.klucz, s.nr, &s.tekst, s.watek.as_deref())
+                .await
             && e.kod != "niedostepna"
         {
             log_hq!("szkic do szukania w pamięci: {}", e.kod);

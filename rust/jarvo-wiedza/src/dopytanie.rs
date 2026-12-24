@@ -1,0 +1,214 @@
+//! Wiadomość, która sama niewiele mówi: „dzięki” nie uruchamia szukania, a „to wgl nie działa” szuka razem ze słowami
+//! poprzednich wiadomości właściciela. Pomysł dopytania: n8n nod, `memory-recall.ts` (Apache-2.0), słowa własne.
+
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde_json::Value;
+
+use jarvo_fundament::blad::Blad;
+use jarvo_skarbiec::indeks::Indeks;
+
+use crate::szkic::plik;
+use crate::szukanie::{self, Szukanie, slowa, slowa_lista};
+use crate::tematy::Temat;
+
+/// Tyle znaków ma najdłuższe dopytanie; do `KROTKIE` nie musi mieć słowa wskazującego.
+const DOPYTANIE: usize = 90;
+const KROTKIE: usize = 45;
+/// Tyle poprzednich wiadomości i tyle słów każdej dokładamy do szukania.
+const POPRZEDNICH: usize = 2;
+const SLOW_POPRZEDNIEJ: usize = 8;
+const RRF_K: f64 = 10.0;
+
+/// Słowa wskazujące na wcześniejszą rozmowę, bez polskich znaków.
+const WSKAZUJACE: [&str; 38] = [
+    "to", "tam", "ten", "ta", "te", "tego", "tej", "tym", "tych", "tamto", "tamten", "tamta", "tu", "tutaj", "on",
+    "ona", "ono", "jego", "jej", "ich", "nim", "nia", "niego", "niej", "wyzej", "dalej", "znowu", "znow", "nadal",
+    "taki", "taka", "takie", "jeszcze", "wtedy", "it", "that", "this", "there",
+];
+const DROBNE: [&str; 50] = [
+    "dzieki",
+    "dzikei",
+    "dziekuje",
+    "dziekuwa",
+    "dzienki",
+    "thx",
+    "ok",
+    "oki",
+    "okej",
+    "okey",
+    "tak",
+    "ta",
+    "nie",
+    "no",
+    "dobra",
+    "dobrze",
+    "super",
+    "spoko",
+    "git",
+    "gites",
+    "luz",
+    "fajnie",
+    "swietnie",
+    "ekstra",
+    "sztos",
+    "zajebiscie",
+    "mega",
+    "bardzo",
+    "wielkie",
+    "jasne",
+    "pewnie",
+    "elo",
+    "siema",
+    "siemka",
+    "hej",
+    "czesc",
+    "yo",
+    "yoo",
+    "dobranoc",
+    "pozdro",
+    "xd",
+    "xdd",
+    "haha",
+    "hahaha",
+    "i",
+    "to",
+    "a",
+    "robota",
+    "robote",
+    "dobry",
+];
+const MAX_DROBNYCH: usize = 5;
+
+static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
+
+/// Podziękowanie, potwierdzenie albo powitanie: same drobne słowa, najwyżej kilka.
+pub fn drobna(tekst: &str) -> bool {
+    let s = slowa_lista(tekst);
+    !tekst.contains('?') && !s.is_empty() && s.len() <= MAX_DROBNYCH && s.iter().all(|w| DROBNE.contains(&w.as_str()))
+}
+
+/// Krótka wiadomość albo taka, która wskazuje na wcześniejszą rozmowę.
+pub fn dopytanie(tekst: &str) -> bool {
+    let n = tekst.trim().chars().count();
+    n <= KROTKIE || (n <= DOPYTANIE && slowa_lista(tekst).iter().any(|w| WSKAZUJACE.contains(&w.as_str())))
+}
+
+/// Zapytanie dopytania ze słowami poprzednich wiadomości (od najnowszej); `None`, gdy nie ma czego dołożyć.
+fn z_poprzednimi(tekst: &str, poprzednie: &[String]) -> Option<String> {
+    if !dopytanie(tekst) {
+        return None;
+    }
+    let mut widziane: HashSet<String> = slowa(tekst).into_iter().collect();
+    let mut out = tekst.trim().to_owned();
+    for p in poprzednie.iter().rev().take(POPRZEDNICH) {
+        let bez_adresow = ADRES_RE.replace_all(p, " ");
+        for s in slowa(&bez_adresow).into_iter().take(SLOW_POPRZEDNIEJ) {
+            if widziane.insert(s.clone()) {
+                out.push(' ');
+                out.push_str(&s);
+            }
+        }
+    }
+    (out.len() > tekst.trim().len()).then_some(out)
+}
+
+/// Dwie listy na jedną, po miejscach: notatka obecna w obu wygrywa.
+fn polacz(a: Vec<Value>, b: Vec<Value>, limit: usize) -> Vec<Value> {
+    let mut out: Vec<(f64, Value)> = Vec::with_capacity(a.len() + b.len());
+    for lista in [a, b] {
+        for (i, n) in lista.into_iter().enumerate() {
+            let punkty = 1.0 / (RRF_K + i as f64);
+            match out.iter_mut().find(|(_, x)| plik(x) == plik(&n)) {
+                Some((p, _)) => *p += punkty,
+                None => out.push((punkty, n)),
+            }
+        }
+    }
+    out.sort_by(|x, y| y.0.total_cmp(&x.0));
+    out.truncate(limit);
+    out.into_iter().map(|(_, n)| n).collect()
+}
+
+/// Szukanie przypomnienia; dopytanie szuka drugi raz razem ze słowami poprzednich wiadomości.
+pub fn szukaj(
+    ix: &mut Indeks,
+    tekst: &str,
+    poprzednie: &[String],
+    opcje: &Szukanie<'_>,
+    agent: &str,
+) -> Result<(Vec<Value>, Option<Temat>), Blad> {
+    let kopia = || Szukanie {
+        limit: opcje.limit,
+        wektory: opcje.wektory,
+        zakres: opcje.zakres,
+        ..Default::default()
+    };
+    let (notatki, temat) = szukanie::przypomnienie_z_tematem(ix, tekst, kopia(), agent)?;
+    let Some(szersze) = z_poprzednimi(tekst, poprzednie) else {
+        return Ok((notatki, temat));
+    };
+    let (dalsze, temat_rozmowy) = szukanie::przypomnienie_z_tematem(ix, &szersze, kopia(), agent)?;
+    Ok((polacz(notatki, dalsze, opcje.limit), temat.or(temat_rozmowy)))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn drobne_slowa_nie_szukaja_a_pytania_i_polecenia_tak() {
+        for t in [
+            "dzięki",
+            "Ok!",
+            "tak",
+            "super robota dzięki",
+            "no i git",
+            "spoko, dzięki wielkie",
+            "XD",
+        ] {
+            assert!(drobna(t), "{t}");
+        }
+        for t in [
+            "",
+            "tak zrób",
+            "ok a co z fakturą",
+            "to działa?",
+            "nie, w piątek",
+            "dobra dobra dobra dobra dobra dobra",
+        ] {
+            assert!(!drobna(t), "{t}");
+        }
+    }
+
+    #[test]
+    fn dopytanie_bierze_slowa_dwoch_poprzednich_wiadomosci() {
+        let p: Vec<String> = [
+            "stara sprawa kuriera",
+            "załóż konto Nexus na telefonach",
+            "https://x.com/a/1 ile kosztuje Pass",
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let q = z_poprzednimi("to wgl nie działa", &p).expect("dopytanie");
+        assert!(q.starts_with("to wgl nie działa") && q.contains("kosztuje") && q.contains("nexus"));
+        assert!(!q.contains("kuriera") && !q.contains("x.com"));
+        assert_eq!(z_poprzednimi("to wgl nie działa", &[]), None);
+        let samo =
+            "przygotuj proszę zestawienie wszystkich faktur za listopad dla księgowej i wyślij mailem do piątku rano";
+        assert_eq!(z_poprzednimi(samo, &p), None);
+    }
+
+    #[test]
+    fn notatka_z_obu_list_wygrywa() {
+        let n = |l: &[&str]| -> Vec<Value> { l.iter().map(|s| json!({"sciezka": s})).collect() };
+        let s: Vec<String> = polacz(n(&["a", "b", "c"]), n(&["d", "c#X", "e"]), 4)
+            .iter()
+            .map(|x| x["sciezka"].as_str().unwrap_or("").to_owned())
+            .collect();
+        assert_eq!(s, ["c", "a", "d", "b"]);
+    }
+}

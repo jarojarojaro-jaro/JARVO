@@ -39,10 +39,10 @@ function zapiszSzkic(k, tekst, pliki) {
 
 // Szukanie w pamięci w czasie pisania (docs/WIEDZA.md §7): `agent` dostanie wiadomość, null = rozmowa bez szukania.
 // Szkic znika z serwera, gdy tekst znika z pola albo właściciel wychodzi z rozmowy; po wysłaniu bierze go tura.
-function useSzkicPamieci(tekst, agent) {
+function useSzkicPamieci(tekst, agent, watek) {
   const okno = useRef(null);
   if (!okno.current) okno.current = { klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))), wyslane: null, kiedy: 0, ile: 0, agent: null };
-  const slij = (agentSzkicu, t) => api.szkic({ agent: agentSzkicu, klucz: okno.current.klucz, nr: Date.now(), tekst: t });
+  const slij = (agentSzkicu, t) => api.szkic({ agent: agentSzkicu, klucz: okno.current.klucz, nr: Date.now(), tekst: t, watek });
   const nowaWiadomosc = () => Object.assign(okno.current, { wyslane: null, kiedy: 0, ile: 0 });
   useEffect(() => {
     const o = okno.current;
@@ -229,7 +229,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // zwykła rozmowa (model bez pamięci), kilku adresatów, komenda i sesja omp („s:…”) idą bez szukania w czasie pisania
   const agentSzkicu = a.agenci.length === 1 && !a.agenci[0].includes(":") && a.agenci[0] !== DO_CZAT && !tekst.trimStart().startsWith("/") ? a.agenci[0] : null;
-  const szkicWyslany = useSzkicPamieci(tekst, agentSzkicu);
+  const szkicWyslany = useSzkicPamieci(tekst, agentSzkicu, watek);
 
   // ------------------------------------------------------------------- komendy po „/” (33-komendy.js)
   // adresat komendy: wybrany chipem na tę wiadomość, inaczej serwer bierze koordynatora albo rozmówcę wątku

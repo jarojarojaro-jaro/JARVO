@@ -2,6 +2,7 @@
 
 ## Niewydane
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
+- Krótkie dopytanie w panelu („to dalej nie działa”) szuka w pamięci razem ze słowami poprzednich wiadomości, a samo „dzięki” albo „ok” niczego nie szuka.
 - Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.
 - Pytanie o główny temat dostaje przed odpowiedzią jego aktualny stan i decyzje.
 - Mózg otwiera się na spisie: główne tematy, a pod nimi działy z jednym zdaniem.

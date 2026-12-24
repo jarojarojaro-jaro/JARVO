@@ -17,9 +17,10 @@ use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::zawiera_sekret;
 use jarvo_skarbiec::wektory::KlientWektorow;
 
+use crate::dopytanie;
 use crate::metody_ix::tekst_wymagany;
 use crate::przed::{Profil, przytnij};
-use crate::szukanie::{self, Szukanie, rdzenie};
+use crate::szukanie::{Szukanie, rdzenie};
 
 pub const WAZNOSC_S: u64 = 60;
 const MAX_SZKICOW: usize = 16;
@@ -36,6 +37,7 @@ const MAX_WYBRANYCH: usize = 5;
 /// mieć jeszcze najważniejszego słowa.
 const PEWNE_Z_SILNIKA: usize = 2;
 const ZNAKOW_STRESZCZENIA: usize = 140;
+const ZNAKOW_POPRZEDNIEJ: usize = 300;
 /// Jaką część słów wysłanej wiadomości musi mieć szkic. Z samego szkicu nie może zniknąć żadne słowo: inna nazwa
 /// w tym samym zdaniu to inne pytanie.
 const MIN_POKRYCIA: f64 = 0.5;
@@ -203,7 +205,7 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
     }
 }
 
-fn plik(notatka: &Value) -> &str {
+pub(crate) fn plik(notatka: &Value) -> &str {
     let sciezka = notatka.get("sciezka").and_then(Value::as_str).unwrap_or("");
     sciezka.split_once('#').map_or(sciezka, |(p, _)| p)
 }
@@ -233,8 +235,16 @@ pub fn uloz(silnik: &[Value], wybrane: &[Value], limit: usize) -> Vec<Value> {
     out
 }
 
-fn prompt(tekst: &str, kandydaci: &[Value]) -> String {
-    let mut p = format!("{PROMPT}\nWiadomość:\n<<<\n{tekst}\n>>>\n\nNotatki:\n");
+fn prompt(tekst: &str, poprzednie: &[String], kandydaci: &[Value]) -> String {
+    let mut p = format!("{PROMPT}\n");
+    if !poprzednie.is_empty() {
+        p.push_str("Poprzednie wiadomości właściciela w tej rozmowie, od najstarszej (wiadomość może o nich mówić):\n");
+        for w in poprzednie {
+            p.push_str(&format!("- {}\n", przytnij(w, ZNAKOW_POPRZEDNIEJ)));
+        }
+        p.push('\n');
+    }
+    p.push_str(&format!("Wiadomość:\n<<<\n{tekst}\n>>>\n\nNotatki:\n"));
     for (i, n) in kandydaci.iter().enumerate() {
         let pole = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("");
         p.push_str(&format!(
@@ -250,7 +260,7 @@ fn prompt(tekst: &str, kandydaci: &[Value]) -> String {
 
 /// `szkic.nowy`: pytanie do modelu, `null`, gdy szkicu już nie ma (skasowany tekst, sekret, wklejka), albo `false`,
 /// gdy poprzedni zostaje w mocy (te same słowa, starszy numer, wyczerpana granica). `nr` rośnie z każdym szkicem okna, więc spóźniony starszy szkic nic nie zmienia.
-fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str) -> Result<Value, Blad> {
+fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -> Result<Value, Blad> {
     let slowa = rdzenie(tekst);
     {
         let mut szkice = szkice();
@@ -291,10 +301,11 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str) -> Result<Value, Blad> {
         let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
             if klient.dostepny() { Some(&klient) } else { None };
         let zakres = profil.zakres()?;
-        szukanie::notatki_przypomnienia(
+        dopytanie::szukaj(
             &mut ix,
             tekst,
-            Szukanie {
+            poprzednie,
+            &Szukanie {
                 limit: LIMIT_SZUKANIA,
                 wektory,
                 zakres: &zakres,
@@ -304,7 +315,7 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str) -> Result<Value, Blad> {
         )
     })();
     ix.zamknij();
-    let mut kandydaci = kandydaci?;
+    let (mut kandydaci, _) = kandydaci?;
     kandydaci.truncate(KANDYDATOW);
     if kandydaci.is_empty() {
         return Ok(Value::Null);
@@ -313,7 +324,7 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str) -> Result<Value, Blad> {
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
         return Ok(Value::Null);
     };
-    let pytanie = prompt(tekst, &kandydaci);
+    let pytanie = prompt(tekst, poprzednie, &kandydaci);
     s.kandydaci = kandydaci;
     Ok(Value::String(pytanie))
 }
@@ -345,6 +356,13 @@ fn wybor(klucz: &str, nr: u64, odpowiedz: &str) {
     });
 }
 
+/// Lista tekstów z Pythona; brak albo zły typ to pusta lista.
+pub fn teksty(v: Option<&Value>) -> Vec<String> {
+    v.and_then(Value::as_array)
+        .map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
+        .unwrap_or_default()
+}
+
 pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad> {
     let nr = || {
         mapa.get("nr")
@@ -357,6 +375,7 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
             tekst_wymagany(mapa, "klucz")?,
             nr()?,
             tekst_wymagany(mapa, "tekst")?,
+            &teksty(mapa.get("poprzednie")),
         ),
         "wybor" => {
             wybor(
@@ -484,7 +503,7 @@ mod testy {
             &"słowo ważne ".repeat(500),
         ] {
             dodaj("s", "jakie kolory ma marka Acme", Instant::now());
-            let r = nowy(Path::new("/nie-ma"), "s", 8, tekst).expect("szkic");
+            let r = nowy(Path::new("/nie-ma"), "s", 8, tekst, &[]).expect("szkic");
             assert!(r.is_null() && !szkice().contains_key("s"));
         }
     }
