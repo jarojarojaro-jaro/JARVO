@@ -57,7 +57,7 @@ static WIADOMOSC_RE: LazyLock<Regex> =
 
 /// Słowa, przy których wyraz z cyfrą albo znakiem specjalnym jest pewnie hasłem, także w „hasło do banku to …”.
 static MOWA_O_SEKRECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(has[łl][aoeu]\w*|password|passwd|pin\w{0,3}|cvv|cvc|token\w{0,3}|secret|api[ _-]?key|klucz\w{0,3}|kod\w{0,3})\b")
+    Regex::new(r"(?i)\b(has[łl][aoeu]\w*|password|passwd|pin\w{0,3}|cvv|cvc|token\w{0,3}|secret|api[ _-]?key|klucz\w{0,3} api)\b|\bkod\w{0,3}\D{0,20}\d{4,8}\b")
         .expect("wzór mowy o sekrecie")
 });
 /// Numer karty albo konta: 13 i więcej cyfr, także w grupach.
@@ -478,6 +478,7 @@ mod testy {
             "",
             "hasło do banku to kotek2345",
             "zaloguj się na stronę Kotek!2345",
+            "kod z sms to 482913",
             "zapłać kartą 4111 1111 1111 1111 za hosting",
             "użyj na stronie abcd1234efgh5678ijkl9012",
             &"słowo ważne ".repeat(500),
