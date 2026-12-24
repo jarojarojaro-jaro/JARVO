@@ -155,6 +155,8 @@ struct Kompilacja<'a, 'h> {
     rownolegle: usize,
     na_sucho: bool,
     max_tokens: i64,
+    /// Właściciel ma Jarva po angielsku: notatki i tematy powstają po angielsku.
+    angielski: bool,
     raport: Map<String, Value>,
     _dotkniete: usize,
     _awaria: String,
@@ -249,6 +251,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             rownolegle,
             na_sucho,
             max_tokens,
+            angielski: jarvo_skarbiec::jezyk::angielski(sk),
             raport,
             _dotkniete: 0,
             _awaria: String::new(),

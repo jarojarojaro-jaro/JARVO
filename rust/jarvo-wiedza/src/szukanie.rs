@@ -245,7 +245,8 @@ pub fn ma_fraze(slowa: &[String], fraza: &[String]) -> bool {
         }
         let znaki: Vec<char> = f.chars().collect();
         if znaki.len() < 4 {
-            return false;
+            // „app” i „apps”, „tax” i „taxes”: angielska liczba mnoga, polskiej odmiany takie słowa nie mają
+            return znaki.len() == 3 && matches!(slowo.strip_prefix(f), Some("s" | "es"));
         }
         let dlugosc = std::cmp::max(4, znaki.len() - 2);
         let prefiks: String = znaki.into_iter().take(dlugosc).collect();
