@@ -32,7 +32,9 @@ impl<'a> Js<'a> {
     }
     /// Liczba całkowita nieujemna (indeks, rozmiar); niektóre programy zapisują ją jako „3.0”.
     fn idx(self) -> Option<usize> {
-        self.num().filter(|x| *x >= 0.0 && *x < 4e15 && x.fract() == 0.0).map(|x| x as usize)
+        self.num()
+            .filter(|x| *x >= 0.0 && *x < 4e15 && x.fract() == 0.0)
+            .map(|x| x as usize)
     }
     fn tekst(self) -> &'a str {
         self.0.as_str().unwrap_or("")
@@ -48,7 +50,9 @@ fn le16(b: &[u8], i: usize) -> u16 {
 
 type M4 = [f64; 16]; // kolumnami, jak w glTF
 
-const JEDN: M4 = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0];
+const JEDN: M4 = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
 
 pub struct Bryla {
     pub nazwa: String,
@@ -87,9 +91,21 @@ fn punkt(m: &M4, p: &[f64; 3]) -> [f64; 3] {
 /// Normalna mnożona przez macierz dopełnień: dobra także przy nierównej skali i odbiciu.
 fn normalna(m: &M4, n: &[f64; 3]) -> [f32; 3] {
     let k = [
-        [m[5] * m[10] - m[9] * m[6], m[8] * m[6] - m[4] * m[10], m[4] * m[9] - m[8] * m[5]],
-        [m[9] * m[2] - m[1] * m[10], m[0] * m[10] - m[8] * m[2], m[8] * m[1] - m[0] * m[9]],
-        [m[1] * m[6] - m[5] * m[2], m[4] * m[2] - m[0] * m[6], m[0] * m[5] - m[4] * m[1]],
+        [
+            m[5] * m[10] - m[9] * m[6],
+            m[8] * m[6] - m[4] * m[10],
+            m[4] * m[9] - m[8] * m[5],
+        ],
+        [
+            m[9] * m[2] - m[1] * m[10],
+            m[0] * m[10] - m[8] * m[2],
+            m[8] * m[1] - m[0] * m[9],
+        ],
+        [
+            m[1] * m[6] - m[5] * m[2],
+            m[4] * m[2] - m[0] * m[6],
+            m[0] * m[5] - m[4] * m[1],
+        ],
     ];
     let z = if wyznacznik3(m) < 0.0 { -1.0 } else { 1.0 };
     let mut o = [0.0f64; 3];
@@ -156,20 +172,12 @@ fn liczba(b: &[u8], i: usize, ct: usize, norm: bool) -> f64 {
         5123 => f64::from(le16(b, i)) / if norm { 65535.0 } else { 1.0 },
         5122 => {
             let v = f64::from(le16(b, i) as i16);
-            if norm {
-                (v / 32767.0).max(-1.0)
-            } else {
-                v
-            }
+            if norm { (v / 32767.0).max(-1.0) } else { v }
         }
         5121 => b[i] as f64 / if norm { 255.0 } else { 1.0 },
         _ => {
             let v = f64::from(b[i] as i8);
-            if norm {
-                (v / 127.0).max(-1.0)
-            } else {
-                v
-            }
+            if norm { (v / 127.0).max(-1.0) } else { v }
         }
     }
 }
@@ -179,7 +187,9 @@ impl<'a> Plik<'a> {
         let v = self.j.pole("bufferViews").el(nr);
         let krok = v.pole("byteStride").idx().unwrap_or(0);
         let ext = v.pole("extensions");
-        let m = [ext.pole("EXT_meshopt_compression"), ext.pole("KHR_meshopt_compression")].into_iter().find(|m| m.jest());
+        let m = [ext.pole("EXT_meshopt_compression"), ext.pole("KHR_meshopt_compression")]
+            .into_iter()
+            .find(|m| m.jest());
         let Some(m) = m else {
             return Ok((Dane::Plik(self.kawalek(v)?), krok));
         };
@@ -187,8 +197,17 @@ impl<'a> Plik<'a> {
             return Ok((Dane::Rozpakowane(d.clone()), krok));
         }
         let ile = |n: &str| m.pole(n).idx().unwrap_or(0);
-        let Some(d) = meshopt::rozpakuj(self.kawalek(m)?, ile("count"), ile("byteStride"), m.pole("mode").tekst(), m.pole("filter").tekst()) else {
-            return zly!("siatka spakowana meshopt jest uszkodzona", "the meshopt-compressed mesh is damaged");
+        let Some(d) = meshopt::rozpakuj(
+            self.kawalek(m)?,
+            ile("count"),
+            ile("byteStride"),
+            m.pole("mode").tekst(),
+            m.pole("filter").tekst(),
+        ) else {
+            return zly!(
+                "siatka spakowana meshopt jest uszkodzona",
+                "the meshopt-compressed mesh is damaged"
+            );
         };
         let d: Rc<[u8]> = d.into();
         self.rozpakowane.borrow_mut().insert(nr, d.clone());
@@ -197,16 +216,26 @@ impl<'a> Plik<'a> {
 
     /// Bajty spod `buffer`, `byteOffset` i `byteLength` opisu `v`.
     fn kawalek(&self, v: Js) -> Wynik<&'a [u8]> {
-        let (buf, od, ile) = (v.pole("buffer").idx().unwrap_or(0), v.pole("byteOffset").idx().unwrap_or(0), v.pole("byteLength").idx());
+        let (buf, od, ile) = (
+            v.pole("buffer").idx().unwrap_or(0),
+            v.pole("byteOffset").idx().unwrap_or(0),
+            v.pole("byteLength").idx(),
+        );
         let ile = match ile {
             Some(x) => x,
             None => return zly!("model wskazuje na brakujące dane", "the model points to missing data"),
         };
         if buf != 0 || self.j.pole("buffers").el(0).pole("uri").jest() {
-            return zly!("model trzyma siatkę w osobnym pliku, a nie w środku GLB", "the model keeps its mesh in a separate file, not inside the GLB");
+            return zly!(
+                "model trzyma siatkę w osobnym pliku, a nie w środku GLB",
+                "the model keeps its mesh in a separate file, not inside the GLB"
+            );
         }
         if od > self.bin.len() || ile > self.bin.len() - od {
-            return zly!("model jest ucięty: siatka wychodzi poza koniec pliku", "the model is truncated: the mesh runs past the end of the file");
+            return zly!(
+                "model jest ucięty: siatka wychodzi poza koniec pliku",
+                "the model is truncated: the mesh runs past the end of the file"
+            );
         }
         Ok(&self.bin[od..od + ile])
     }
@@ -218,9 +247,14 @@ impl<'a> Plik<'a> {
         let s = bajtow(ct);
         let krok = if krok == 0 { s * n } else { krok };
         if ile > 0 && (krok > 4096 || od > b.len() || ile > b.len() || (ile - 1) * krok + s * n > b.len() - od) {
-            return zly!("model jest uszkodzony: opis siatki nie zgadza się z danymi", "the model is damaged: the mesh description does not match the data");
+            return zly!(
+                "model jest uszkodzony: opis siatki nie zgadza się z danymi",
+                "the model is damaged: the mesh description does not match the data"
+            );
         }
-        Ok((0..ile * n).map(|i| liczba(&b, od + i / n * krok + i % n * s, ct, norm)).collect())
+        Ok((0..ile * n)
+            .map(|i| liczba(&b, od + i / n * krok + i % n * s, ct, norm))
+            .collect())
     }
 
     /// Dane akcesora jako liczby; `n` składowych na element.
@@ -229,7 +263,10 @@ impl<'a> Plik<'a> {
         let ct = a.pole("componentType").idx().unwrap_or(0);
         let ile = a.pole("count").idx().unwrap_or(0);
         if skladowe(a.pole("type").tekst()) != n || bajtow(ct) == 0 || ile > 200_000_000 {
-            return zly!("model jest uszkodzony: zły typ danych siatki", "the model is damaged: wrong mesh data type");
+            return zly!(
+                "model jest uszkodzony: zły typ danych siatki",
+                "the model is damaged: wrong mesh data type"
+            );
         }
         let norm = a.pole("normalized").0 == &Value::Bool(true);
         let mut o = if a.pole("bufferView").jest() {
@@ -237,7 +274,10 @@ impl<'a> Plik<'a> {
         } else if ile <= 50_000_000 / n {
             vec![0.0; ile * n]
         } else {
-            return zly!("model jest uszkodzony: siatka bez danych", "the model is damaged: a mesh without data");
+            return zly!(
+                "model jest uszkodzony: siatka bez danych",
+                "the model is damaged: a mesh without data"
+            );
         };
         let s = a.pole("sparse");
         if s.jest() {
@@ -245,13 +285,19 @@ impl<'a> Plik<'a> {
             let (si, sv) = (s.pole("indices"), s.pole("values"));
             let ict = si.pole("componentType").idx().unwrap_or(0);
             if bajtow(ict) == 0 {
-                return zly!("model jest uszkodzony: zły typ poprawek siatki", "the model is damaged: wrong type of mesh corrections");
+                return zly!(
+                    "model jest uszkodzony: zły typ poprawek siatki",
+                    "the model is damaged: wrong type of mesh corrections"
+                );
             }
             let gdzie = self.surowe(si, m, 1, ict, false)?;
             let co = self.surowe(sv, m, n, ct, norm)?;
             for (g, c) in gdzie.iter().zip(co.chunks_exact(n)) {
                 let Some(cel) = o.get_mut(*g as usize * n..(*g as usize + 1) * n) else {
-                    return zly!("model jest uszkodzony: poprawka poza siatką", "the model is damaged: a correction outside the mesh");
+                    return zly!(
+                        "model jest uszkodzony: poprawka poza siatką",
+                        "the model is damaged: a correction outside the mesh"
+                    );
                 };
                 cel.copy_from_slice(c);
             }
@@ -265,10 +311,15 @@ impl<'a> Plik<'a> {
             return Ok(None);
         }
         let (b, _) = self.widok(r.pole("bufferView").idx().unwrap_or(usize::MAX))?;
-        let limity = DecodeLimits::default().with_max_points(50_000_000).with_max_faces(50_000_000);
+        let limity = DecodeLimits::default()
+            .with_max_points(50_000_000)
+            .with_max_faces(50_000_000);
         match MeshDecoder::new().decode_bytes(&b, limity) {
             Ok(m) => Ok(Some((m, r.pole("attributes")))),
-            Err(_) => zly!("siatka spakowana Draco jest uszkodzona", "the Draco-compressed mesh is damaged"),
+            Err(_) => zly!(
+                "siatka spakowana Draco jest uszkodzona",
+                "the Draco-compressed mesh is damaged"
+            ),
         }
     }
 
@@ -281,12 +332,22 @@ impl<'a> Plik<'a> {
             return self.akcesor(nr, n);
         };
         let a = self.j.pole("accessors").el(nr);
-        let (ct, norm) = (a.pole("componentType").idx().unwrap_or(0), a.pole("normalized").0 == &Value::Bool(true));
-        let b = m.attribute_by_unique_id(id as u32).and_then(|x| x.read_packed_bytes(m.num_points()).ok());
+        let (ct, norm) = (
+            a.pole("componentType").idx().unwrap_or(0),
+            a.pole("normalized").0 == &Value::Bool(true),
+        );
+        let b = m
+            .attribute_by_unique_id(id as u32)
+            .and_then(|x| x.read_packed_bytes(m.num_points()).ok());
         let s = bajtow(ct);
         match b {
-            Some(b) if s > 0 && b.len() == m.num_points() * n * s => Ok((0..b.len() / s).map(|i| liczba(&b, i * s, ct, norm)).collect()),
-            _ => zly!("siatka spakowana Draco nie zgadza się z opisem modelu", "the Draco-compressed mesh does not match the model description"),
+            Some(b) if s > 0 && b.len() == m.num_points() * n * s => {
+                Ok((0..b.len() / s).map(|i| liczba(&b, i * s, ct, norm)).collect())
+            }
+            _ => zly!(
+                "siatka spakowana Draco nie zgadza się z opisem modelu",
+                "the Draco-compressed mesh does not match the model description"
+            ),
         }
     }
 
@@ -296,7 +357,12 @@ impl<'a> Plik<'a> {
             return std::array::from_fn(|i| m.el(i).num().unwrap_or(0.0));
         }
         let l = |n: &str, i: usize, d: f64| -> f64 { w.pole(n).el(i).num().unwrap_or(d) };
-        let (x, y, z, s) = (l("rotation", 0, 0.0), l("rotation", 1, 0.0), l("rotation", 2, 0.0), l("rotation", 3, 1.0));
+        let (x, y, z, s) = (
+            l("rotation", 0, 0.0),
+            l("rotation", 1, 0.0),
+            l("rotation", 2, 0.0),
+            l("rotation", 3, 1.0),
+        );
         let (sx, sy, sz) = (l("scale", 0, 1.0), l("scale", 1, 1.0), l("scale", 2, 1.0));
         [
             (1.0 - 2.0 * (y * y + z * z)) * sx,
@@ -322,7 +388,20 @@ impl<'a> Plik<'a> {
 /// Rozszerzenia, które nie zmieniają kształtu (materiały, tekstury, światła) albo które umiemy.
 fn znane(r: &str) -> bool {
     r.starts_with("KHR_materials_")
-        || matches!(r, "KHR_draco_mesh_compression" | "EXT_meshopt_compression" | "KHR_meshopt_compression" | "KHR_mesh_quantization" | "KHR_texture_transform" | "KHR_texture_basisu" | "KHR_lights_punctual" | "EXT_texture_webp" | "EXT_texture_avif" | "KHR_animation_pointer" | "KHR_node_visibility")
+        || matches!(
+            r,
+            "KHR_draco_mesh_compression"
+                | "EXT_meshopt_compression"
+                | "KHR_meshopt_compression"
+                | "KHR_mesh_quantization"
+                | "KHR_texture_transform"
+                | "KHR_texture_basisu"
+                | "KHR_lights_punctual"
+                | "EXT_texture_webp"
+                | "EXT_texture_avif"
+                | "KHR_animation_pointer"
+                | "KHR_node_visibility"
+        )
 }
 
 pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
@@ -330,11 +409,20 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
         return zly!("to nie jest plik GLB", "this is not a GLB file");
     }
     if le32(d, 4) != 2 {
-        return zly!("GLB w wersji {} nie jest obsługiwany (tylko 2)", "GLB version {} is not supported (only 2)", le32(d, 4));
+        return zly!(
+            "GLB w wersji {} nie jest obsługiwany (tylko 2)",
+            "GLB version {} is not supported (only 2)",
+            le32(d, 4)
+        );
     }
     let calosc = le32(d, 8) as usize;
     if calosc > d.len() {
-        return zly!("plik GLB jest ucięty: ma {} B zamiast {} B", "the GLB file is truncated: it has {} B instead of {} B", d.len(), calosc);
+        return zly!(
+            "plik GLB jest ucięty: ma {} B zamiast {} B",
+            "the GLB file is truncated: it has {} B instead of {} B",
+            d.len(),
+            calosc
+        );
     }
     let mut p = 12;
     let mut js: Option<&[u8]> = None;
@@ -344,7 +432,10 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
         let typ = le32(d, p + 4);
         p += 8;
         if ile > calosc - p {
-            return zly!("plik GLB jest uszkodzony: część wychodzi poza koniec", "the GLB file is damaged: a chunk runs past the end");
+            return zly!(
+                "plik GLB jest uszkodzony: część wychodzi poza koniec",
+                "the GLB file is damaged: a chunk runs past the end"
+            );
         }
         if typ == 0x4E4F534A && js.is_none() {
             js = Some(&d[p..p + ile]);
@@ -356,24 +447,46 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
     let j = match js {
         Some(x) => match serde_json::from_slice::<Value>(x.trim_ascii_end().strip_suffix(b"\0").unwrap_or(x)) {
             Ok(j) => j,
-            Err(e) => return zly!("opis sceny w GLB jest uszkodzony (znak {})", "the scene description in the GLB is damaged (character {})", e.column()),
+            Err(e) => {
+                return zly!(
+                    "opis sceny w GLB jest uszkodzony (znak {})",
+                    "the scene description in the GLB is damaged (character {})",
+                    e.column()
+                );
+            }
         },
-        None => return zly!("GLB nie ma opisu sceny (JSON)", "the GLB has no scene description (JSON)"),
+        None => {
+            return zly!(
+                "GLB nie ma opisu sceny (JSON)",
+                "the GLB has no scene description (JSON)"
+            );
+        }
     };
     let j = Js(&j);
     let wym = j.pole("extensionsRequired");
     for i in 0..wym.ile() {
         let r = wym.el(i).tekst();
         if !znane(r) {
-            return nie!("model wymaga rozszerzenia {}, którego nie obsługuję", "the model requires the extension {}, which is not supported", r);
+            return nie!(
+                "model wymaga rozszerzenia {}, którego nie obsługuję",
+                "the model requires the extension {}, which is not supported",
+                r
+            );
         }
     }
-    let f = Plik { j, bin, rozpakowane: RefCell::default() };
+    let f = Plik {
+        j,
+        bin,
+        rozpakowane: RefCell::default(),
+    };
     let wez = f.j.pole("nodes");
     // macierze świata wszystkich węzłów
     let mut swiat: Vec<Option<M4>> = vec![None; wez.ile()];
     let mut stos: Vec<(usize, M4)> = Vec::new();
-    let sc = f.j.pole("scenes").el(f.j.pole("scene").idx().unwrap_or(0)).pole("nodes");
+    let sc =
+        f.j.pole("scenes")
+            .el(f.j.pole("scene").idx().unwrap_or(0))
+            .pole("nodes");
     if f.j.pole("scenes").ile() > 0 {
         for i in (0..sc.ile()).rev() {
             stos.push((sc.el(i).idx().unwrap_or(usize::MAX), JEDN));
@@ -398,7 +511,10 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
     let mut kolej: Vec<usize> = Vec::new();
     while let Some((i, m)) = stos.pop() {
         if i >= wez.ile() || swiat[i].is_some() {
-            return zly!("model jest uszkodzony: złe drzewo obiektów", "the model is damaged: broken object tree");
+            return zly!(
+                "model jest uszkodzony: złe drzewo obiektów",
+                "the model is damaged: broken object tree"
+            );
         }
         let w = wez.el(i);
         let s = mnoz(&m, &f.macierz(w));
@@ -428,7 +544,10 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
     let si = f.j.pole("meshes").el(sm);
     let pr = si.pole("primitives");
     if pr.ile() == 0 {
-        return zly!("model jest uszkodzony: siatka bez części", "the model is damaged: a mesh without parts");
+        return zly!(
+            "model jest uszkodzony: siatka bez części",
+            "the model is damaged: a mesh without parts"
+        );
     }
     // szkielet: macierze kości w pozie spoczynkowej sceny
     let mut kosci: Vec<M4> = Vec::new();
@@ -462,7 +581,12 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
         let at = c.pole("attributes");
         let ap = match at.pole("POSITION").idx() {
             Some(a) => a,
-            None => return zly!("model jest uszkodzony: siatka bez położeń punktów", "the model is damaged: a mesh without point positions"),
+            None => {
+                return zly!(
+                    "model jest uszkodzony: siatka bez położeń punktów",
+                    "the model is damaged: a mesh without point positions"
+                );
+            }
         };
         let sp = f.draco(c.pole("extensions").pole("KHR_draco_mesh_compression"))?;
         let dane = |nazwa: &str, nr: usize, n: usize| f.dane(sp.as_ref(), nazwa, nr, n);
@@ -478,14 +602,25 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
         };
         let (mut js, mut wg) = (Vec::new(), Vec::new());
         if !kosci.is_empty()
-            && let (Some(a), Some(b)) = (at.pole("JOINTS_0").idx(), at.pole("WEIGHTS_0").idx()) {
-                js = dane("JOINTS_0", a, 4)?;
-                wg = dane("WEIGHTS_0", b, 4)?;
-            }
+            && let (Some(a), Some(b)) = (at.pole("JOINTS_0").idx(), at.pole("WEIGHTS_0").idx())
+        {
+            js = dane("JOINTS_0", a, 4)?;
+            wg = dane("WEIGHTS_0", b, 4)?;
+        }
         let skora = js.len() == n * 4 && wg.len() == n * 4 && n > 0;
-        let mut b = Bryla { nazwa: String::new(), poz: Vec::with_capacity(n), norm: Vec::new(), uv: Vec::new(), tr: Vec::new() };
+        let mut b = Bryla {
+            nazwa: String::new(),
+            poz: Vec::with_capacity(n),
+            norm: Vec::new(),
+            uv: Vec::new(),
+            tr: Vec::new(),
+        };
         let nz = w.pole("name").tekst();
-        b.nazwa = if nz.is_empty() { si.pole("name").tekst().to_string() } else { nz.to_string() };
+        b.nazwa = if nz.is_empty() {
+            si.pole("name").tekst().to_string()
+        } else {
+            nz.to_string()
+        };
         let ma_n = pn.len() == n * 3;
         for i in 0..n {
             let mut mm = *m;
@@ -506,7 +641,10 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
             let q = punkt(&mm, &[pp[i * 3], pp[i * 3 + 1], pp[i * 3 + 2]]);
             let q = [q[0] as f32, q[1] as f32, q[2] as f32];
             if !q[0].is_finite() || !q[1].is_finite() || !q[2].is_finite() {
-                return zly!("model jest uszkodzony: punkt o nieskończonym położeniu", "the model is damaged: a point at an infinite position");
+                return zly!(
+                    "model jest uszkodzony: punkt o nieskończonym położeniu",
+                    "the model is damaged: a point at an infinite position"
+                );
             }
             b.poz.push(q);
             if ma_n {
@@ -519,17 +657,26 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
             }
         }
         let ind: Vec<u32> = match c.pole("indices").idx() {
-            _ if sp.is_some() => sp.iter().flat_map(|s| s.0.faces().iter().flatten().map(|p| p.0)).collect(),
+            _ if sp.is_some() => sp
+                .iter()
+                .flat_map(|s| s.0.faces().iter().flatten().map(|p| p.0))
+                .collect(),
             Some(a) => f.akcesor(a, 1)?.iter().map(|x| *x as u32).collect(),
             None => (0..n as u32).collect(),
         };
         for x in ind.iter() {
             if *x as usize >= n {
-                return zly!("model jest uszkodzony: trójkąt wskazuje na nieistniejący punkt", "the model is damaged: a triangle points to a missing vertex");
+                return zly!(
+                    "model jest uszkodzony: trójkąt wskazuje na nieistniejący punkt",
+                    "the model is damaged: a triangle points to a missing vertex"
+                );
             }
         }
         if tryb == 4 && !ind.len().is_multiple_of(3) {
-            return zly!("model jest uszkodzony: niepełny trójkąt", "the model is damaged: an incomplete triangle");
+            return zly!(
+                "model jest uszkodzony: niepełny trójkąt",
+                "the model is damaged: an incomplete triangle"
+            );
         }
         let odwroc = !skora && wyznacznik3(m) < 0.0;
         let mut i = 0;
@@ -568,7 +715,11 @@ pub fn stl(v: &[Bryla]) -> Wynik<Vec<u8>> {
             let (p, q, r) = (b.poz[t[0] as usize], b.poz[t[1] as usize], b.poz[t[2] as usize]);
             let bok = |k: [f32; 3]| -> [f64; 3] { std::array::from_fn(|i| f64::from(k[i]) - f64::from(p[i])) };
             let (a, c) = (bok(q), bok(r));
-            let n = [a[1] * c[2] - a[2] * c[1], a[2] * c[0] - a[0] * c[2], a[0] * c[1] - a[1] * c[0]];
+            let n = [
+                a[1] * c[2] - a[2] * c[1],
+                a[2] * c[0] - a[0] * c[2],
+                a[0] * c[1] - a[1] * c[0],
+            ];
             let d = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
             let n = n.map(|x| if d > 0.0 { (x / d) as f32 } else { 0.0 });
             for x in [n, p, q, r].iter().flatten() {
@@ -584,14 +735,20 @@ pub fn stl(v: &[Bryla]) -> Wynik<Vec<u8>> {
 pub fn sprawdz_stl(v: &[Bryla], o: &[u8]) -> Wynik<()> {
     let ile: usize = v.iter().map(|b| b.tr.len()).sum();
     if ile == 0 || o.len() != 84 + ile * 50 || le32(o, 80) as usize != ile {
-        return zly!("kontrola: STL ma złą liczbę trójkątów", "check: the STL has the wrong number of triangles");
+        return zly!(
+            "kontrola: STL ma złą liczbę trójkątów",
+            "check: the STL has the wrong number of triangles"
+        );
     }
     let mut p = 84;
     for b in v.iter() {
         for t in b.tr.iter() {
             let punkty = t.iter().flat_map(|k| b.poz[*k as usize]);
             if !punkty.enumerate().all(|(i, x)| le32(o, p + 12 + i * 4) == x.to_bits()) {
-                return zly!("kontrola: STL ma inne punkty niż model", "check: the STL has different points than the model");
+                return zly!(
+                    "kontrola: STL ma inne punkty niż model",
+                    "check: the STL has different points than the model"
+                );
             }
             p += 50;
         }
@@ -608,7 +765,11 @@ pub fn obj(v: &[Bryla]) -> String {
         if b.tr.is_empty() {
             continue;
         }
-        let n: String = b.nazwa.chars().map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c }).collect();
+        let n: String = b
+            .nazwa
+            .chars()
+            .map(|c| if c.is_whitespace() || c.is_control() { '_' } else { c })
+            .collect();
         o.push_str("o ");
         if n.is_empty() {
             o.push_str("czesc_");
@@ -670,7 +831,12 @@ pub fn sprawdz_obj(v: &[Bryla], o: &str) -> Wynik<()> {
             for (k, x) in r.split(' ').enumerate() {
                 match x.parse::<f32>() {
                     Ok(f) if k < 3 => p[k] = f,
-                    _ => return zly!("kontrola: OBJ ma nieczytelny punkt", "check: the OBJ has an unreadable point"),
+                    _ => {
+                        return zly!(
+                            "kontrola: OBJ ma nieczytelny punkt",
+                            "check: the OBJ has an unreadable point"
+                        );
+                    }
                 }
             }
             pkt.push(p);
@@ -679,17 +845,26 @@ pub fn sprawdz_obj(v: &[Bryla], o: &str) -> Wynik<()> {
             for x in r.split(' ') {
                 let n = x.split('/').next().unwrap_or("").parse::<usize>().unwrap_or(0);
                 if n == 0 || n > pkt.len() {
-                    return zly!("kontrola: OBJ wskazuje na nieistniejący punkt", "check: the OBJ points to a missing vertex");
+                    return zly!(
+                        "kontrola: OBJ wskazuje na nieistniejący punkt",
+                        "check: the OBJ points to a missing vertex"
+                    );
                 }
             }
         }
     }
     if tr == 0 || scian != tr || pkt.len() != poz.len() {
-        return zly!("kontrola: OBJ ma inną liczbę trójkątów albo punktów", "check: the OBJ has a different number of triangles or points");
+        return zly!(
+            "kontrola: OBJ ma inną liczbę trójkątów albo punktów",
+            "check: the OBJ has a different number of triangles or points"
+        );
     }
     for (a, b) in pkt.iter().zip(poz.iter()) {
         if a[0] != b[0] || a[1] != b[1] || a[2] != b[2] {
-            return zly!("kontrola: OBJ ma inne punkty niż model", "check: the OBJ has different points than the model");
+            return zly!(
+                "kontrola: OBJ ma inne punkty niż model",
+                "check: the OBJ has different points than the model"
+            );
         }
     }
     Ok(())

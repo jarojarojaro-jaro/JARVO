@@ -2,8 +2,8 @@
 
 use std::io::Read;
 
-use crate::obrazy::{Obraz, sprawdz_wymiary};
 use crate::Wynik;
+use crate::obrazy::{Obraz, sprawdz_wymiary};
 
 struct Czytnik<'a>(&'a [u8]);
 
@@ -45,10 +45,16 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
         _ => ("wielokanałowy", "Multichannel", 0),
     };
     if potrzeba == 0 {
-        return zly!("PSD w trybie {nazwa} nie jest obsługiwany: zmień tryb obrazu na RGB i zapisz jeszcze raz", "PSD in {name} mode is not supported: change the image mode to RGB and save it again");
+        return zly!(
+            "PSD w trybie {nazwa} nie jest obsługiwany: zmień tryb obrazu na RGB i zapisz jeszcze raz",
+            "PSD in {name} mode is not supported: change the image mode to RGB and save it again"
+        );
     }
     if kan < potrzeba || kan > 56 || (gl == 1) != (tryb == 0) || !matches!(gl, 1 | 8 | 16) {
-        return zly!("PSD {nazwa} z {gl} bitami na kanał nie jest obsługiwany", "{name} PSD with {gl} bits per channel is not supported");
+        return zly!(
+            "PSD {nazwa} z {gl} bitami na kanał nie jest obsługiwany",
+            "{name} PSD with {gl} bits per channel is not supported"
+        );
     }
     let n = r.u32()?;
     let pal = r.wez(n)?;
@@ -68,7 +74,10 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
         let c = z.wez(ile)?;
         z.wez((ile % 2).min(z.0.len()))?;
         if nr == 1057 && c.get(4) == Some(&0) {
-            return zly!("PSD zapisano bez spłaszczonego obrazu: w Photoshopie włącz „Maksymalizuj zgodność” i zapisz jeszcze raz", "the PSD was saved without a flattened image: turn on “Maximize Compatibility” in Photoshop and save it again");
+            return zly!(
+                "PSD zapisano bez spłaszczonego obrazu: w Photoshopie włącz „Maksymalizuj zgodność” i zapisz jeszcze raz",
+                "the PSD was saved without a flattened image: turn on “Maximize Compatibility” in Photoshop and save it again"
+            );
         }
         if nr == 1039 && tryb == 3 {
             icc = Some(c.to_vec());
@@ -98,9 +107,14 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
         }
         k @ (2 | 3) => {
             let mut s = Vec::new();
-            let odczyt = flate2::read::ZlibDecoder::new(r.0).take((plan * czyt) as u64).read_to_end(&mut s);
+            let odczyt = flate2::read::ZlibDecoder::new(r.0)
+                .take((plan * czyt) as u64)
+                .read_to_end(&mut s);
             if odczyt.is_err() || s.len() < plan * czyt {
-                return zly!("PSD jest uszkodzony (dane skompresowane)", "the PSD is damaged (compressed data)");
+                return zly!(
+                    "PSD jest uszkodzony (dane skompresowane)",
+                    "the PSD is damaged (compressed data)"
+                );
             }
             if k == 3 {
                 odroznicuj(&mut s, wiersz, gl);
@@ -120,7 +134,13 @@ pub fn czytaj(d: &[u8]) -> Wynik<Obraz> {
     let mut px = Vec::with_capacity(w * h * 4);
     for i in 0..w * h {
         let mut c = match tryb {
-            0 => [if s[(i / w) * wiersz + i % w / 8] >> (7 - i % w % 8) & 1 == 1 { 0 } else { 255 }; 3],
+            0 => {
+                [if s[(i / w) * wiersz + i % w / 8] >> (7 - i % w % 8) & 1 == 1 {
+                    0
+                } else {
+                    255
+                }; 3]
+            }
             1 | 8 => [probka(0, i); 3],
             2 => [0, 256, 512].map(|o| u32::from(pal[usize::from(s[i]) + o])),
             3 => [0, 1, 2].map(|k| probka(k, i)),

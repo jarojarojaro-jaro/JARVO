@@ -53,10 +53,20 @@ struct Odcisk {
 fn odcisk(d: &[u8]) -> Wynik<Odcisk> {
     let f = match FileRef::new(d) {
         Ok(FileRef::Font(_)) => FontRef::new(d),
-        Ok(FileRef::Collection(_)) => return zly!("w tym pliku jest kilka czcionek (TTC): zapisz jedną z nich osobno", "this file holds several fonts (TTC): save one of them separately"),
+        Ok(FileRef::Collection(_)) => {
+            return zly!(
+                "w tym pliku jest kilka czcionek (TTC): zapisz jedną z nich osobno",
+                "this file holds several fonts (TTC): save one of them separately"
+            );
+        }
         Err(e) => Err(e),
     };
-    let zepsuta = || zly!("czcionka jest uszkodzona albo ucięta", "the font is damaged or truncated");
+    let zepsuta = || {
+        zly!(
+            "czcionka jest uszkodzona albo ucięta",
+            "the font is damaged or truncated"
+        )
+    };
     let Ok(f) = f else { return zepsuta() };
     for t in f.table_directory().table_records() {
         let (od, ile) = (t.offset() as usize, t.length() as usize);
@@ -72,13 +82,21 @@ fn odcisk(d: &[u8]) -> Wynik<Odcisk> {
     let mut kreski = Kreski::default();
     for nr in 0..ile {
         if let Some(g) = obrysy.get(GlyphId::new(nr))
-            && g.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut kreski).is_err()
+            && g.draw(
+                DrawSettings::unhinted(Size::unscaled(), LocationRef::default()),
+                &mut kreski,
+            )
+            .is_err()
         {
             return zepsuta();
         }
         kreski.dodaj(b'|', &[]);
     }
-    Ok(Odcisk { liter: ile, znaki: f.charmap().mappings().map(|(z, g)| (z, g.to_u32())).collect(), kreski })
+    Ok(Odcisk {
+        liter: ile,
+        znaki: f.charmap().mappings().map(|(z, g)| (z, g.to_u32())).collect(),
+        kreski,
+    })
 }
 
 /// Nazwy tabel, które WOFF2 zapisuje jednym numerem (rozdział 5.2 opisu WOFF2 w W3C).
@@ -138,13 +156,27 @@ fn zlozona(d: &[u8]) -> Option<(&[u8], Option<&[u8]>)> {
     loop {
         let f = u16_z(p)?;
         // bity: 0 argumenty po dwa bajty, 3 jedna skala, 6 dwie skale, 7 cała macierz, 5 jest następna część, 8 instrukcje
-        p += 4 + if f & 1 != 0 { 4 } else { 2 } + if f & 8 != 0 { 2 } else if f & 0x40 != 0 { 4 } else if f & 0x80 != 0 { 8 } else { 0 };
+        p += 4
+            + if f & 1 != 0 { 4 } else { 2 }
+            + if f & 8 != 0 {
+                2
+            } else if f & 0x40 != 0 {
+                4
+            } else if f & 0x80 != 0 {
+                8
+            } else {
+                0
+            };
         instrukcje |= f & 0x100 != 0;
         if f & 0x20 == 0 {
             break;
         }
     }
-    let ins = if instrukcje { Some(d.get(p + 2..p + 2 + usize::from(u16_z(p)?))?) } else { None };
+    let ins = if instrukcje {
+        Some(d.get(p + 2..p + 2 + usize::from(u16_z(p)?))?)
+    } else {
+        None
+    };
     Some((d.get(..p)?, ins))
 }
 
@@ -157,7 +189,15 @@ fn rozlozone_litery(f: &FontRef) -> Option<Vec<u8>> {
     if krotkie && glyf.offset_data().len() > 100_000 {
         return None;
     }
-    let [mut kontury, mut punkty, mut rodzaje, mut dane, mut zlozone, mut ramki, mut instrukcje] = [const { Vec::<u8>::new() }; 7];
+    let [
+        mut kontury,
+        mut punkty,
+        mut rodzaje,
+        mut dane,
+        mut zlozone,
+        mut ramki,
+        mut instrukcje,
+    ] = [const { Vec::<u8>::new() }; 7];
     let mut z_ramka = vec![0u8; usize::from(ile).div_ceil(32) * 4];
     let mut nakladki = vec![0u8; usize::from(ile).div_ceil(8)];
     for nr in 0..ile {
@@ -238,7 +278,12 @@ fn woff2(d: &[u8]) -> Option<Vec<u8>> {
         .table_directory()
         .table_records()
         .iter()
-        .map(|t| Some((t.tag().to_be_bytes(), d.get(t.offset() as usize..)?.get(..t.length() as usize)?)))
+        .map(|t| {
+            Some((
+                t.tag().to_be_bytes(),
+                d.get(t.offset() as usize..)?.get(..t.length() as usize)?,
+            ))
+        })
         .collect::<Option<_>>()?;
     tabele.retain(|(n, _)| n != b"DSIG");
     // `loca` ma stać zaraz za `glyf`
@@ -269,7 +314,13 @@ fn woff2(d: &[u8]) -> Option<Vec<u8>> {
             *tresc.get_mut(od + 16)? |= 0x08;
         }
     }
-    let opcje = BrotliEncoderParams { mode: BrotliEncoderMode::BROTLI_MODE_FONT, quality: 11, lgwin: 22, size_hint: tresc.len(), ..Default::default() };
+    let opcje = BrotliEncoderParams {
+        mode: BrotliEncoderMode::BROTLI_MODE_FONT,
+        quality: 11,
+        lgwin: 22,
+        size_hint: tresc.len(),
+        ..Default::default()
+    };
     let mut spakowane = Vec::new();
     brotli::BrotliCompress(&mut tresc.as_slice(), &mut spakowane, &opcje).ok()?;
     let ile = u32::try_from(spakowane.len()).ok()?;
@@ -298,23 +349,36 @@ pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
         _ => Ok(None),
     };
     let Ok(rozpakowana) = rozpakowana else {
-        return zly!("czcionka jest uszkodzona albo ucięta", "the font is damaged or truncated");
+        return zly!(
+            "czcionka jest uszkodzona albo ucięta",
+            "the font is damaged or truncated"
+        );
     };
     let d = rozpakowana.as_deref().unwrap_or(d);
     let przed = odcisk(d)?;
     if na == "woff2" {
         let Some(o) = woff2(d) else {
-            return zly!("tej czcionki nie da się zapisać jako WOFF2", "this font cannot be saved as WOFF2");
+            return zly!(
+                "tej czcionki nie da się zapisać jako WOFF2",
+                "this font cannot be saved as WOFF2"
+            );
         };
         return match wuff::decompress_woff2(&o) {
             Ok(z) if odcisk(&z)? == przed => Ok(o),
-            _ => zly!("kontrola: zapisana czcionka ma inne litery niż źródło", "check: the saved font has different letters than the source"),
+            _ => zly!(
+                "kontrola: zapisana czcionka ma inne litery niż źródło",
+                "check: the saved font has different letters than the source"
+            ),
         };
     }
     // w OTF litery są w tabeli CFF, w TTF w glyf: samo przepakowanie jednego w drugie nie zamienia
     let jest = if d.starts_with(b"OTTO") { "otf" } else { "ttf" };
     if jest != na {
-        return zly!("w środku jest czcionka {}: zapisz ją jako {jest}", "the file holds a {} font: save it as {jest}", jest.to_uppercase());
+        return zly!(
+            "w środku jest czcionka {}: zapisz ją jako {jest}",
+            "the file holds a {} font: save it as {jest}",
+            jest.to_uppercase()
+        );
     }
     Ok(d.to_vec())
 }

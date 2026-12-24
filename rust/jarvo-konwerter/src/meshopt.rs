@@ -203,7 +203,11 @@ fn trojkaty(d: &[u8], ile: usize) -> Option<Vec<u32>> {
                 0 => nast(&mut nowy),
                 1..=12 => punkty.wez(b1),
                 13 | 14 => {
-                    ostatni = if b1 == 13 { ostatni.wrapping_sub(1) } else { ostatni.wrapping_add(1) };
+                    ostatni = if b1 == 13 {
+                        ostatni.wrapping_sub(1)
+                    } else {
+                        ostatni.wrapping_add(1)
+                    };
                     ostatni
                 }
                 _ => odczytaj(&mut c, &mut ostatni)?,
@@ -224,7 +228,11 @@ fn trojkaty(d: &[u8], ile: usize) -> Option<Vec<u32>> {
             nowy = 0;
         }
         let (z, w) = (usize::from(para >> 4), usize::from(para & 15));
-        let a = if b1 == 15 { odczytaj(&mut c, &mut ostatni)? } else { nast(&mut nowy) };
+        let a = if b1 == 15 {
+            odczytaj(&mut c, &mut ostatni)?
+        } else {
+            nast(&mut nowy)
+        };
         let mut dalej = |x: usize| match x {
             0 => Some(nast(&mut nowy)),
             15 if wprost => odczytaj(&mut c, &mut ostatni),
@@ -249,7 +257,10 @@ fn ciag(d: &[u8], ile: usize) -> Option<Vec<u32>> {
     if *d.first()? != 0xD1 || d.len() < ile + 5 {
         return None;
     }
-    let mut c = Czytnik { d: &d[..d.len() - 4], p: 1 };
+    let mut c = Czytnik {
+        d: &d[..d.len() - 4],
+        p: 1,
+    };
     let mut ostatnie = [0u32; 2];
     let mut o = Vec::with_capacity(ile);
     for _ in 0..ile {
@@ -308,12 +319,16 @@ mod testy {
 
     // wektory z testów meshoptimizera (demo/tests.cpp, MIT)
     const TROJKATY: &[u8] = &[
-        0xE1, 0xF0, 0x10, 0xFE, 0x1F, 0x3D, 0x00, 0x0A, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xA9, 0x86, 0x65, 0x89, 0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
+        0xE1, 0xF0, 0x10, 0xFE, 0x1F, 0x3D, 0x00, 0x0A, 0x00, 0x76, 0x87, 0x56, 0x67, 0x78, 0xA9, 0x86, 0x65, 0x89,
+        0x68, 0x98, 0x01, 0x69, 0x00, 0x00,
     ];
-    const CIAG: &[u8] = &[0xD1, 0x00, 0x04, 0xCD, 0x01, 0x04, 0x07, 0x98, 0x1F, 0x00, 0x00, 0x00, 0x00];
+    const CIAG: &[u8] = &[
+        0xD1, 0x00, 0x04, 0xCD, 0x01, 0x04, 0x07, 0x98, 0x1F, 0x00, 0x00, 0x00, 0x00,
+    ];
     const PUNKTY: &[u8] = &[
-        0xA1, 0xEE, 0xAA, 0xEE, 0x00, 0x4B, 0x4B, 0x4B, 0x00, 0x00, 0x4B, 0x00, 0x00, 0x7D, 0x7D, 0x7D, 0x00, 0x00, 0x7D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x62, 0x00, 0x62,
+        0xA1, 0xEE, 0xAA, 0xEE, 0x00, 0x4B, 0x4B, 0x4B, 0x00, 0x00, 0x4B, 0x00, 0x00, 0x7D, 0x7D, 0x7D, 0x00, 0x00,
+        0x7D, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x62, 0x00, 0x62,
     ];
 
     /// `PUNKTY` w starszej odmianie: bloki po jednym nagłówku i ogon 32 bajty.
@@ -339,10 +354,28 @@ mod testy {
     #[test]
     fn siatki_z_testow_meshoptimizera() {
         let numery = [0u32, 1, 2, 2, 1, 3, 0, 1, 2, 2, 1, 5, 2, 1, 4];
-        assert_eq!(rozpakuj(TROJKATY, 15, 4, "TRIANGLES", "").unwrap(), numery.map(u32::to_le_bytes).concat());
-        assert_eq!(rozpakuj(TROJKATY, 15, 2, "TRIANGLES", "").unwrap(), numery.map(|x| (x as u16).to_le_bytes()).concat());
-        assert_eq!(rozpakuj(CIAG, 6, 4, "INDICES", "").unwrap(), [0u32, 1, 51, 2, 49, 1000].map(u32::to_le_bytes).concat());
-        let punkty: Vec<u8> = [[0u16; 6], [300, 0, 0, 0, 500, 0], [0, 300, 0, 0, 0, 500], [300, 300, 0, 0, 500, 500]].concat().iter().flat_map(|x| x.to_le_bytes()).collect();
+        assert_eq!(
+            rozpakuj(TROJKATY, 15, 4, "TRIANGLES", "").unwrap(),
+            numery.map(u32::to_le_bytes).concat()
+        );
+        assert_eq!(
+            rozpakuj(TROJKATY, 15, 2, "TRIANGLES", "").unwrap(),
+            numery.map(|x| (x as u16).to_le_bytes()).concat()
+        );
+        assert_eq!(
+            rozpakuj(CIAG, 6, 4, "INDICES", "").unwrap(),
+            [0u32, 1, 51, 2, 49, 1000].map(u32::to_le_bytes).concat()
+        );
+        let punkty: Vec<u8> = [
+            [0u16; 6],
+            [300, 0, 0, 0, 500, 0],
+            [0, 300, 0, 0, 0, 500],
+            [300, 300, 0, 0, 500, 500],
+        ]
+        .concat()
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
         assert_eq!(rozpakuj(PUNKTY, 4, 12, "ATTRIBUTES", "NONE").unwrap(), punkty);
         assert_eq!(rozpakuj(&punkty_v0(), 4, 12, "ATTRIBUTES", "").unwrap(), punkty);
     }
@@ -352,14 +385,25 @@ mod testy {
         let mut n = [0, 1, 127, 0, 0, 187, 127, 1, 255, 1, 127, 0, 14, 130, 127, 1];
         super::normalne(&mut n, 4).unwrap();
         assert_eq!(n, [0, 1, 127, 0, 0, 159, 82, 1, 255, 1, 127, 0, 1, 130, 241, 1]);
-        let mut w = [0u32, 0xFF00_0003, 0x02FF_FFF7, 0xFE7F_FFFF].map(u32::to_le_bytes).concat();
+        let mut w = [0u32, 0xFF00_0003, 0x02FF_FFF7, 0xFE7F_FFFF]
+            .map(u32::to_le_bytes)
+            .concat();
         super::wykladnicze(&mut w);
-        assert_eq!(w, [0u32, 0x3FC0_0000, 0xC210_0000, 0x49FF_FFFE].map(u32::to_le_bytes).concat());
+        assert_eq!(
+            w,
+            [0u32, 0x3FC0_0000, 0xC210_0000, 0x49FF_FFFE]
+                .map(u32::to_le_bytes)
+                .concat()
+        );
     }
 
     #[test]
     fn ucieta_albo_wydluzona_siatka_to_blad() {
-        for (d, ile, krok, tryb) in [(TROJKATY, 15, 4, "TRIANGLES"), (CIAG, 6, 4, "INDICES"), (PUNKTY, 4, 12, "ATTRIBUTES")] {
+        for (d, ile, krok, tryb) in [
+            (TROJKATY, 15, 4, "TRIANGLES"),
+            (CIAG, 6, 4, "INDICES"),
+            (PUNKTY, 4, 12, "ATTRIBUTES"),
+        ] {
             for n in 0..d.len() {
                 assert!(rozpakuj(&d[..n], ile, krok, tryb, "").is_none(), "{tryb} {n}");
             }

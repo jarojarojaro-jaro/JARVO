@@ -23,7 +23,10 @@ pub fn na_tekst(d: &[u8]) -> Wynik<String> {
         return Ok(kod.decode_without_bom_handling(&d[ile..]).0.into_owned());
     }
     if d.contains(&0) {
-        return zly!("to nie jest plik tekstowy z napisami", "this is not a text file with subtitles");
+        return zly!(
+            "to nie jest plik tekstowy z napisami",
+            "this is not a text file with subtitles"
+        );
     }
     if let Ok(s) = std::str::from_utf8(d) {
         return Ok(s.to_owned());
@@ -116,32 +119,49 @@ fn oczysc(t: &str, encje: bool) -> String {
     while !r.is_empty() {
         let c = r.chars().next().unwrap_or(' ');
         if c == '<'
-            && let Some(k) = r.find('>') {
-                let w = &r[1..k];
-                let nazwa = w.strip_prefix('/').unwrap_or(w);
-                let konc = nazwa.find([' ', '.', '\t']).unwrap_or(nazwa.len());
-                let n = nazwa[..konc].to_lowercase();
-                let zwykly = n == "b" || n == "i" || n == "u";
-                let obcy = n == "font" || n == "c" || n == "v" || n == "ruby" || n == "rt" || n == "lang" || n == "s"
-                    || (encje && (n.is_empty() || czas(nazwa).is_some()));
-                if zwykly || obcy {
-                    if zwykly {
-                        o.push_str(if w.starts_with('/') { "</" } else { "<" });
-                        o.push_str(&n);
-                        o.push('>');
-                    }
-                    r = &r[k + 1..];
-                    continue;
+            && let Some(k) = r.find('>')
+        {
+            let w = &r[1..k];
+            let nazwa = w.strip_prefix('/').unwrap_or(w);
+            let konc = nazwa.find([' ', '.', '\t']).unwrap_or(nazwa.len());
+            let n = nazwa[..konc].to_lowercase();
+            let zwykly = n == "b" || n == "i" || n == "u";
+            let obcy = n == "font"
+                || n == "c"
+                || n == "v"
+                || n == "ruby"
+                || n == "rt"
+                || n == "lang"
+                || n == "s"
+                || (encje && (n.is_empty() || czas(nazwa).is_some()));
+            if zwykly || obcy {
+                if zwykly {
+                    o.push_str(if w.starts_with('/') { "</" } else { "<" });
+                    o.push_str(&n);
+                    o.push('>');
                 }
-            }
-        if c == '{' && !encje && r.starts_with("{\\")
-            && let Some(k) = r.find('}') {
                 r = &r[k + 1..];
                 continue;
             }
+        }
+        if c == '{'
+            && !encje
+            && r.starts_with("{\\")
+            && let Some(k) = r.find('}')
+        {
+            r = &r[k + 1..];
+            continue;
+        }
         if c == '&' && encje {
             let mut byla = false;
-            for (e, z) in [("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", "\u{A0}"), ("&lrm;", "\u{200E}"), ("&rlm;", "\u{200F}")] {
+            for (e, z) in [
+                ("&amp;", "&"),
+                ("&lt;", "<"),
+                ("&gt;", ">"),
+                ("&nbsp;", "\u{A0}"),
+                ("&lrm;", "\u{200E}"),
+                ("&rlm;", "\u{200F}"),
+            ] {
                 if r.starts_with(e) {
                     o.push_str(z);
                     r = &r[e.len()..];
@@ -171,7 +191,10 @@ fn czytaj_bloki(s: &str, vtt: bool) -> Wynik<Vec<Kwestia>> {
     let mut i = 0;
     if vtt {
         if !l[0].starts_with("WEBVTT") {
-            return zly!("plik VTT nie zaczyna się od WEBVTT", "the VTT file does not start with WEBVTT");
+            return zly!(
+                "plik VTT nie zaczyna się od WEBVTT",
+                "the VTT file does not start with WEBVTT"
+            );
         }
         while i < l.len() && !l[i].trim().is_empty() {
             i += 1;
@@ -182,7 +205,10 @@ fn czytaj_bloki(s: &str, vtt: bool) -> Wynik<Vec<Kwestia>> {
             i += 1;
             continue;
         }
-        if vtt && (l[i].starts_with("NOTE") || l[i].starts_with("STYLE") || l[i].starts_with("REGION")) && !l[i].contains("-->") {
+        if vtt
+            && (l[i].starts_with("NOTE") || l[i].starts_with("STYLE") || l[i].starts_with("REGION"))
+            && !l[i].contains("-->")
+        {
             while i < l.len() && !l[i].trim().is_empty() {
                 i += 1;
             }
@@ -193,15 +219,31 @@ fn czytaj_bloki(s: &str, vtt: bool) -> Wynik<Vec<Kwestia>> {
             if i + 1 < l.len() && l[i + 1].contains("-->") && (vtt || tylko_cyfry(l[i])) {
                 i += 1;
             } else {
-                return zly!("wiersz {}: spodziewałem się czasu „00:00:01,000 --> 00:00:02,000”, jest „{}”", "line {}: expected a time like “00:00:01,000 --> 00:00:02,000”, found “{}”", i + 1, skrot(l[i]));
+                return zly!(
+                    "wiersz {}: spodziewałem się czasu „00:00:01,000 --> 00:00:02,000”, jest „{}”",
+                    "line {}: expected a time like “00:00:01,000 --> 00:00:02,000”, found “{}”",
+                    i + 1,
+                    skrot(l[i])
+                );
             }
         }
         let (od, do_, ust) = match wiersz_czasu(l[i]) {
             Some(x) => x,
-            None => return zly!("wiersz {}: nieczytelny czas „{}”", "line {}: unreadable time “{}”", i + 1, skrot(l[i])),
+            None => {
+                return zly!(
+                    "wiersz {}: nieczytelny czas „{}”",
+                    "line {}: unreadable time “{}”",
+                    i + 1,
+                    skrot(l[i])
+                );
+            }
         };
         if do_ < od {
-            return zly!("wiersz {}: koniec napisu jest przed początkiem", "line {}: the subtitle ends before it starts", i + 1);
+            return zly!(
+                "wiersz {}: koniec napisu jest przed początkiem",
+                "line {}: the subtitle ends before it starts",
+                i + 1
+            );
         }
         i += 1;
         let mut t = String::new();
@@ -213,7 +255,11 @@ fn czytaj_bloki(s: &str, vtt: bool) -> Wynik<Vec<Kwestia>> {
                 }
             }
             if l[i].contains("-->") && wiersz_czasu(l[i]).is_some() {
-                return zly!("wiersz {}: czas w środku napisu (brakuje pustego wiersza)", "line {}: a time inside a subtitle (missing blank line)", i + 1);
+                return zly!(
+                    "wiersz {}: czas w środku napisu (brakuje pustego wiersza)",
+                    "line {}: a time inside a subtitle (missing blank line)",
+                    i + 1
+                );
             }
             if !t.is_empty() {
                 t.push('\n');
@@ -221,8 +267,17 @@ fn czytaj_bloki(s: &str, vtt: bool) -> Wynik<Vec<Kwestia>> {
             t.push_str(l[i]);
             i += 1;
         }
-        let gora = if vtt { ust.contains("line:0") || ust.contains("line:5%") || ust.contains("line:10%") } else { t.contains("{\\an8}") || t.contains("{\\an7}") || t.contains("{\\an9}") };
-        v.push(Kwestia { od, do_, tekst: oczysc(&t, vtt), gora });
+        let gora = if vtt {
+            ust.contains("line:0") || ust.contains("line:5%") || ust.contains("line:10%")
+        } else {
+            t.contains("{\\an8}") || t.contains("{\\an7}") || t.contains("{\\an9}")
+        };
+        v.push(Kwestia {
+            od,
+            do_,
+            tekst: oczysc(&t, vtt),
+            gora,
+        });
     }
     Ok(v)
 }
@@ -264,7 +319,13 @@ fn czytaj_ass(s: &str) -> Wynik<Vec<Kwestia>> {
                         pola.push(&r[..k]);
                         r = &r[k + 1..];
                     }
-                    None => return zly!("wiersz {}: za mało pól w Dialogue", "line {}: too few fields in Dialogue", nr),
+                    None => {
+                        return zly!(
+                            "wiersz {}: za mało pól w Dialogue",
+                            "line {}: too few fields in Dialogue",
+                            nr
+                        );
+                    }
                 }
             }
             pola.push(r);
@@ -286,10 +347,21 @@ fn czytaj_ass(s: &str) -> Wynik<Vec<Kwestia>> {
                     }
                     let x = z_ass(tekst);
                     if !x.trim().is_empty() {
-                        v.push(Kwestia { od: a, do_: b, tekst: x, gora });
+                        v.push(Kwestia {
+                            od: a,
+                            do_: b,
+                            tekst: x,
+                            gora,
+                        });
                     }
                 }
-                _ => return zly!("wiersz {}: nieczytelny czas w Dialogue", "line {}: unreadable time in Dialogue", nr),
+                _ => {
+                    return zly!(
+                        "wiersz {}: nieczytelny czas w Dialogue",
+                        "line {}: unreadable time in Dialogue",
+                        nr
+                    );
+                }
             }
         }
     }
@@ -313,28 +385,29 @@ fn z_ass(t: &str) -> String {
             continue;
         }
         if r.starts_with('{')
-            && let Some(k) = r.find('}') {
-                for z in r[1..k].split('\\') {
-                    for n in ['b', 'i', 'u'] {
-                        if z.len() == 2 && z.starts_with(n) {
-                            let jest = otwarte.contains(&n);
-                            if z.ends_with('1') && !jest {
-                                o.push('<');
-                                o.push(n);
-                                o.push('>');
-                                otwarte.push(n);
-                            } else if z.ends_with('0') && jest {
-                                o.push_str("</");
-                                o.push(n);
-                                o.push('>');
-                                otwarte.retain(|x| *x != n);
-                            }
+            && let Some(k) = r.find('}')
+        {
+            for z in r[1..k].split('\\') {
+                for n in ['b', 'i', 'u'] {
+                    if z.len() == 2 && z.starts_with(n) {
+                        let jest = otwarte.contains(&n);
+                        if z.ends_with('1') && !jest {
+                            o.push('<');
+                            o.push(n);
+                            o.push('>');
+                            otwarte.push(n);
+                        } else if z.ends_with('0') && jest {
+                            o.push_str("</");
+                            o.push(n);
+                            o.push('>');
+                            otwarte.retain(|x| *x != n);
                         }
                     }
                 }
-                r = &r[k + 1..];
-                continue;
             }
+            r = &r[k + 1..];
+            continue;
+        }
         let c = r.chars().next().unwrap_or(' ');
         o.push(c);
         r = &r[c.len_utf8()..];
@@ -467,7 +540,9 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
             }
             let mut x = t.replace("\n", "\\N");
             for z in ["b", "i", "u"] {
-                x = x.replace(&format!("<{}>", z), &format!("{{\\{}1}}", z)).replace(&format!("</{}>", z), &format!("{{\\{}0}}", z));
+                x = x
+                    .replace(&format!("<{}>", z), &format!("{{\\{}1}}", z))
+                    .replace(&format!("</{}>", z), &format!("{{\\{}0}}", z));
             }
             o.push_str(&x);
             o.push('\n');
@@ -501,15 +576,28 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
 pub fn sprawdz(v: &[Kwestia], wynik: &str, r: Rodzaj) -> Wynik<()> {
     let w = czytaj(wynik, r)?;
     if w.len() != v.len() {
-        return zly!("kontrola: w wyniku jest {} napisów zamiast {}", "check: the result has {} subtitles instead of {}", w.len(), v.len());
+        return zly!(
+            "kontrola: w wyniku jest {} napisów zamiast {}",
+            "check: the result has {} subtitles instead of {}",
+            w.len(),
+            v.len()
+        );
     }
     let krok = if r == Rodzaj::Ass { 10 } else { 1 };
     for (i, (a, b)) in v.iter().zip(w.iter()).enumerate() {
         if a.od / krok != b.od / krok || a.do_ / krok != b.do_ / krok {
-            return zly!("kontrola: napis {} ma inny czas", "check: subtitle {} has a different time", i + 1);
+            return zly!(
+                "kontrola: napis {} ma inny czas",
+                "check: subtitle {} has a different time",
+                i + 1
+            );
         }
         if bez_pustych(&a.tekst) != bez_pustych(&b.tekst) {
-            return zly!("kontrola: napis {} ma inny tekst", "check: subtitle {} has a different text", i + 1);
+            return zly!(
+                "kontrola: napis {} ma inny tekst",
+                "check: subtitle {} has a different text",
+                i + 1
+            );
         }
     }
     Ok(())
@@ -523,7 +611,10 @@ pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
     };
     let t = na_tekst(d)?;
     let Some(ze) = rozpoznaj(&t) else {
-        return zly!("to nie są napisy SRT, VTT ani ASS", "these are not SRT, VTT or ASS subtitles");
+        return zly!(
+            "to nie są napisy SRT, VTT ani ASS",
+            "these are not SRT, VTT or ASS subtitles"
+        );
     };
     let v = czytaj(&t, ze)?;
     let o = zapisz(&v, r);

@@ -65,14 +65,28 @@ pub struct Opcje {
 }
 
 /// Formaty czytane i zapisywane jako obraz.
-const OBRAZY_Z: &[&str] = &["jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "psd", "svg"];
-const OBRAZY_NA: &[&str] = &["jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "pdf"];
+const OBRAZY_Z: &[&str] = &[
+    "jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "psd", "svg",
+];
+const OBRAZY_NA: &[&str] = &[
+    "jpg", "png", "webp", "gif", "bmp", "tiff", "ico", "tga", "ppm", "qoi", "pdf",
+];
 const NAPISY: &[&str] = &["srt", "vtt", "ass"];
-const CZCIONKI: &[(&str, &str)] = &[("ttf", "woff2"), ("otf", "woff2"), ("woff", "woff2"), ("woff", "ttf"), ("woff", "otf"), ("woff2", "ttf"), ("woff2", "otf")];
+const CZCIONKI: &[(&str, &str)] = &[
+    ("ttf", "woff2"),
+    ("otf", "woff2"),
+    ("woff", "woff2"),
+    ("woff", "ttf"),
+    ("woff", "otf"),
+    ("woff2", "ttf"),
+    ("woff2", "otf"),
+];
 
 /// Pary (z, na), które ten moduł robi sam.
 pub fn pary() -> impl Iterator<Item = (&'static str, &'static str)> {
-    let mnoz = |a: &'static [&'static str], b: &'static [&'static str]| a.iter().flat_map(move |x| b.iter().map(move |y| (*x, *y)));
+    let mnoz = |a: &'static [&'static str], b: &'static [&'static str]| {
+        a.iter().flat_map(move |x| b.iter().map(move |y| (*x, *y)))
+    };
     mnoz(OBRAZY_Z, OBRAZY_NA)
         .chain(mnoz(NAPISY, NAPISY).filter(|(a, b)| a != b))
         .chain(mnoz(&["glb"], &["stl", "obj"]))

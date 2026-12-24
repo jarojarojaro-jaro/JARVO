@@ -23,7 +23,13 @@ fn png(o: impl Into<DynamicImage>) -> Vec<u8> {
 
 /// Lewa połowa czerwona, prawa niebieska.
 fn dwa_kolory(w: u32, h: u32) -> RgbImage {
-    RgbImage::from_fn(w, h, |x, _| if x < w / 2 { Rgb([220, 20, 20]) } else { Rgb([20, 20, 220]) })
+    RgbImage::from_fn(w, h, |x, _| {
+        if x < w / 2 {
+            Rgb([220, 20, 20])
+        } else {
+            Rgb([20, 20, 220])
+        }
+    })
 }
 
 /// JPEG z blokiem EXIF: obrót (6 to telefon trzymany pionowo) i opis, który nie może wyjść dalej.
@@ -48,17 +54,32 @@ fn zawiera(d: &[u8], w: &[u8]) -> bool {
 fn polskie_napisy_z_windowsa_na_strone() {
     let (srt, _, _) = encoding_rs::WINDOWS_1250.encode("1\r\n00:00:01,500 --> 00:00:03,000\r\n<font color=\"#fff\">Zażółć gęślą jaźń</font>\r\n<i>źle & dobrze</i>\r\n");
     let vtt = tekst(zrob(&srt, "srt", "vtt"));
-    assert_eq!(vtt, "WEBVTT\n\n00:00:01.500 --> 00:00:03.000\nZażółć gęślą jaźń\n<i>źle &amp; dobrze</i>\n\n");
-    assert_eq!(tekst(zrob(vtt.as_bytes(), "vtt", "srt")), "1\n00:00:01,500 --> 00:00:03,000\nZażółć gęślą jaźń\n<i>źle & dobrze</i>\n\n");
+    assert_eq!(
+        vtt,
+        "WEBVTT\n\n00:00:01.500 --> 00:00:03.000\nZażółć gęślą jaźń\n<i>źle &amp; dobrze</i>\n\n"
+    );
+    assert_eq!(
+        tekst(zrob(vtt.as_bytes(), "vtt", "srt")),
+        "1\n00:00:01,500 --> 00:00:03,000\nZażółć gęślą jaźń\n<i>źle & dobrze</i>\n\n"
+    );
 }
 
 #[test]
 fn angielskie_napisy_ze_strony_do_filmu() {
     let vtt = "WEBVTT - English\n\nNOTE not a caption\n\nintro\n01:02.500 --> 01:04.000 line:0\n<v Ann>Rock &amp; roll, <c.big>isn't</c> it?\n5 &lt; 6\n";
-    assert_eq!(tekst(zrob(vtt.as_bytes(), "vtt", "srt")), "1\n00:01:02,500 --> 00:01:04,000\n{\\an8}Rock & roll, isn't it?\n5 < 6\n\n");
+    assert_eq!(
+        tekst(zrob(vtt.as_bytes(), "vtt", "srt")),
+        "1\n00:01:02,500 --> 00:01:04,000\n{\\an8}Rock & roll, isn't it?\n5 < 6\n\n"
+    );
     let ass = tekst(zrob(vtt.as_bytes(), "vtt", "ass"));
-    assert!(ass.ends_with("Dialogue: 0,0:01:02.50,0:01:04.00,Default,,0,0,0,,{\\an8}Rock & roll, isn't it?\\N5 < 6\n"), "{ass}");
-    assert_eq!(tekst(zrob(ass.as_bytes(), "ass", "srt")), "1\n00:01:02,500 --> 00:01:04,000\n{\\an8}Rock & roll, isn't it?\n5 < 6\n\n");
+    assert!(
+        ass.ends_with("Dialogue: 0,0:01:02.50,0:01:04.00,Default,,0,0,0,,{\\an8}Rock & roll, isn't it?\\N5 < 6\n"),
+        "{ass}"
+    );
+    assert_eq!(
+        tekst(zrob(ass.as_bytes(), "ass", "srt")),
+        "1\n00:01:02,500 --> 00:01:04,000\n{\\an8}Rock & roll, isn't it?\n5 < 6\n\n"
+    );
 }
 
 #[test]
@@ -82,7 +103,10 @@ fn glb(wezel: &str, tryb: u32, numery: [u16; 3]) -> Vec<u8> {
     );
     let mut js = js.into_bytes();
     js.resize(js.len().next_multiple_of(4), b' ');
-    let mut bin: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.].iter().flat_map(|x| x.to_le_bytes()).collect();
+    let mut bin: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
     bin.extend(numery.iter().flat_map(|x| x.to_le_bytes()));
     bin.extend([0, 0]);
     let mut o = b"glTF\x02\0\0\0".to_vec();
@@ -97,12 +121,19 @@ fn glb(wezel: &str, tryb: u32, numery: [u16; 3]) -> Vec<u8> {
 
 /// Punkty trójkątów z binarnego STL.
 fn trojkaty(stl: &[u8]) -> Vec<[f32; 9]> {
-    stl[84..].chunks(50).map(|t| std::array::from_fn(|i| f32::from_le_bytes(t[12 + i * 4..16 + i * 4].try_into().unwrap()))).collect()
+    stl[84..]
+        .chunks(50)
+        .map(|t| std::array::from_fn(|i| f32::from_le_bytes(t[12 + i * 4..16 + i * 4].try_into().unwrap())))
+        .collect()
 }
 
 #[test]
 fn model_glb_na_druk_3d_z_przesunieciem_i_odbiciem() {
-    let stl = zrob(&glb(r#","translation":[10,0,0],"scale":[2,2,2]"#, 4, [0, 1, 2]), "glb", "stl");
+    let stl = zrob(
+        &glb(r#","translation":[10,0,0],"scale":[2,2,2]"#, 4, [0, 1, 2]),
+        "glb",
+        "stl",
+    );
     assert_eq!(trojkaty(&stl), [[10., 0., 0., 12., 0., 0., 10., 2., 0.]]);
     // lustrzane odbicie odwraca kolejność punktów, żeby ściana dalej patrzyła na zewnątrz
     let stl = zrob(&glb(r#","scale":[-1,1,1]"#, 4, [0, 1, 2]), "glb", "stl");
@@ -121,7 +152,10 @@ fn model_bez_trojkatow_albo_uszkodzony_to_odmowa() {
         (caly[..caly.len() - 20].to_vec(), "ucięty"),
         (b"<html>404</html>".to_vec(), "strona zamiast modelu"),
     ] {
-        assert!(matches!(zamien(&d, "glb", "stl", &Opcje::default()), Err(Powod::Zly(_))), "{opis}");
+        assert!(
+            matches!(zamien(&d, "glb", "stl", &Opcje::default()), Err(Powod::Zly(_))),
+            "{opis}"
+        );
     }
 }
 
@@ -130,11 +164,19 @@ fn psd(kanaly: &[[u8; 2]], jest_splaszczony: u8) -> Vec<u8> {
     let mut o = b"8BPS\0\x01\0\0\0\0\0\0".to_vec();
     o.extend((kanaly.len() as u16).to_be_bytes());
     o.extend([0, 0, 0, 1, 0, 0, 0, 2, 0, 8, 0, 3, 0, 0, 0, 0]);
-    let zasob = [b"8BIM\x04\x21\0\0\0\0\0\x05\0\0\0\x01".as_slice(), &[jest_splaszczony, 0]].concat();
+    let zasob = [
+        b"8BIM\x04\x21\0\0\0\0\0\x05\0\0\0\x01".as_slice(),
+        &[jest_splaszczony, 0],
+    ]
+    .concat();
     o.extend((zasob.len() as u32).to_be_bytes());
     o.extend(zasob);
     // warstwy: ujemna liczba znaczy, że czwarty kanał to przezroczystość całości
-    let warstwy: &[u8] = if kanaly.len() > 3 { &[0, 0, 0, 2, 0xFF, 0xFF] } else { &[] };
+    let warstwy: &[u8] = if kanaly.len() > 3 {
+        &[0, 0, 0, 2, 0xFF, 0xFF]
+    } else {
+        &[]
+    };
     o.extend((warstwy.len() as u32).to_be_bytes());
     o.extend(warstwy);
     o.extend([0, 0]);
@@ -144,13 +186,29 @@ fn psd(kanaly: &[[u8; 2]], jest_splaszczony: u8) -> Vec<u8> {
 
 #[test]
 fn psd_na_png() {
-    let p = image::load_from_memory(&zrob(&psd(&[[200, 0], [100, 0], [50, 255]], 1), "psd", "png")).unwrap().to_rgba8();
-    assert_eq!((p.get_pixel(0, 0).0, p.get_pixel(1, 0).0), ([200, 100, 50, 255], [0, 0, 255, 255]));
+    let p = image::load_from_memory(&zrob(&psd(&[[200, 0], [100, 0], [50, 255]], 1), "psd", "png"))
+        .unwrap()
+        .to_rgba8();
+    assert_eq!(
+        (p.get_pixel(0, 0).0, p.get_pixel(1, 0).0),
+        ([200, 100, 50, 255], [0, 0, 255, 255])
+    );
     // półprzezroczysta czerwień leży w PSD na białym tle: w PNG wraca czysty kolor
-    let p = image::load_from_memory(&zrob(&psd(&[[255, 0], [127, 0], [127, 0], [128, 255]], 1), "psd", "png")).unwrap().to_rgba8();
+    let p = image::load_from_memory(&zrob(
+        &psd(&[[255, 0], [127, 0], [127, 0], [128, 255]], 1),
+        "psd",
+        "png",
+    ))
+    .unwrap()
+    .to_rgba8();
     assert_eq!(p.get_pixel(0, 0).0, [255, 0, 0, 128]);
-    let Powod::Zly(e) = odmowa(&psd(&[[0, 0], [0, 0], [0, 0]], 0), "psd", "png") else { panic!("zły rodzaj odmowy") };
-    assert!(e.pl.contains("Maksymalizuj zgodność") && e.en.contains("Maximize Compatibility"), "{e:?}");
+    let Powod::Zly(e) = odmowa(&psd(&[[0, 0], [0, 0], [0, 0]], 0), "psd", "png") else {
+        panic!("zły rodzaj odmowy")
+    };
+    assert!(
+        e.pl.contains("Maksymalizuj zgodność") && e.en.contains("Maximize Compatibility"),
+        "{e:?}"
+    );
 }
 
 #[test]
@@ -172,7 +230,13 @@ fn zdjecie_w_pdf_jest_oryginalne_i_stoi_tak_jak_w_png() {
     let srednie = |d: &[u8]| {
         let o = image::load_from_memory(d).unwrap().to_rgb8();
         let (w, h) = o.dimensions();
-        [(w / 4, h / 4), (w * 3 / 4, h / 4), (w / 4, h * 3 / 4), (w * 3 / 4, h * 3 / 4)].map(|(x, y)| o.get_pixel(x, y).0)
+        [
+            (w / 4, h / 4),
+            (w * 3 / 4, h / 4),
+            (w / 4, h * 3 / 4),
+            (w * 3 / 4, h * 3 / 4),
+        ]
+        .map(|(x, y)| o.get_pixel(x, y).0)
     };
     // cztery różne ćwiartki pokażą każdy obrót i odbicie
     let cwiartki = RgbImage::from_fn(96, 64, |x, y| match (x < 48, y < 32) {
@@ -191,19 +255,27 @@ fn zdjecie_w_pdf_jest_oryginalne_i_stoi_tak_jak_w_png() {
         assert!(zawiera(&pdf, b"DCTDecode") && !zawiera(&pdf, b"TAJNE"));
         let strona = &strony_pdf(&pdf, "png", &Opcje::default()).unwrap()[0].1;
         for (a, b) in srednie(strona).iter().zip(srednie(&zrob(&j, "jpg", "png"))) {
-            assert!(a.iter().zip(b).all(|(x, y)| x.abs_diff(y) < 12), "obrót {obrot}: {a:?} {b:?}");
+            assert!(
+                a.iter().zip(b).all(|(x, y)| x.abs_diff(y) < 12),
+                "obrót {obrot}: {a:?} {b:?}"
+            );
         }
     }
 }
 
 #[test]
 fn uciete_i_obce_pliki_to_odmowa_a_nie_szary_obraz() {
-    let szum = RgbImage::from_fn(200, 200, |x, y| Rgb([(x * 7 % 256) as u8, (y * 13 % 256) as u8, (x * y % 256) as u8]));
+    let szum = RgbImage::from_fn(200, 200, |x, y| {
+        Rgb([(x * 7 % 256) as u8, (y * 13 % 256) as u8, (x * y % 256) as u8])
+    });
     let p = png(szum);
     let j = zrob(&p, "png", "jpg");
     let w = zrob(&p, "png", "webp");
     for (d, z) in [(&p, "png"), (&j, "jpg"), (&w, "webp")] {
-        assert!(matches!(odmowa(&d[..d.len() / 2], z, "bmp"), Powod::Zly(_)), "{z} ucięty");
+        assert!(
+            matches!(odmowa(&d[..d.len() / 2], z, "bmp"), Powod::Zly(_)),
+            "{z} ucięty"
+        );
     }
     odmowa(b"<!DOCTYPE html><html>404</html>", "jpg", "png");
     odmowa(b"", "png", "jpg");
@@ -211,16 +283,34 @@ fn uciete_i_obce_pliki_to_odmowa_a_nie_szary_obraz() {
 
 #[test]
 fn przezroczystosc_na_jpg_daje_biale_tlo() {
-    let o = RgbaImage::from_fn(32, 32, |x, _| if x < 16 { Rgba([0, 0, 0, 0]) } else { Rgba([0, 0, 200, 255]) });
+    let o = RgbaImage::from_fn(32, 32, |x, _| {
+        if x < 16 {
+            Rgba([0, 0, 0, 0])
+        } else {
+            Rgba([0, 0, 200, 255])
+        }
+    });
     let j = image::load_from_memory(&zrob(&png(o), "png", "bmp")).unwrap().to_rgb8();
-    assert_eq!((j.get_pixel(2, 2).0, j.get_pixel(30, 2).0), ([255, 255, 255], [0, 0, 200]));
+    assert_eq!(
+        (j.get_pixel(2, 2).0, j.get_pixel(30, 2).0),
+        ([255, 255, 255], [0, 0, 200])
+    );
 }
 
 #[test]
 fn zmniejszanie_liczy_sie_raz_i_nigdy_nie_powieksza() {
     let svg = br##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="60"><rect width="100" height="60" fill="#0a0"/></svg>"##;
     let wymiary = |d: &[u8], z: &str, s: Skala| {
-        let o = zamien(d, z, "png", &Opcje { skala: Some(s), ..Default::default() }).unwrap();
+        let o = zamien(
+            d,
+            z,
+            "png",
+            &Opcje {
+                skala: Some(s),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let o = image::load_from_memory(&o).unwrap();
         (o.width(), o.height())
     };
@@ -240,7 +330,10 @@ fn svg_ktorego_nie_da_sie_narysowac_w_calosci() {
     assert!(matches!(odmowa(pusty, "svg", "png"), Powod::Zly(_)));
     assert!(matches!(odmowa(obcy, "svg", "png"), Powod::Zly(_)));
     assert!(matches!(odmowa(html, "svg", "png"), Powod::Nie(_)));
-    assert!(matches!(odmowa(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect", "svg", "png"), Powod::Zly(_)));
+    assert!(matches!(
+        odmowa(b"<svg xmlns=\"http://www.w3.org/2000/svg\"><rect", "svg", "png"),
+        Powod::Zly(_)
+    ));
 }
 
 #[test]
@@ -249,7 +342,8 @@ fn animacja_nie_traci_ruchu_po_cichu() {
     {
         let mut e = image::codecs::gif::GifEncoder::new(&mut b);
         for k in [Rgba([255, 0, 0, 255]), Rgba([0, 255, 0, 255])] {
-            e.encode_frame(image::Frame::new(RgbaImage::from_pixel(8, 8, k))).unwrap();
+            e.encode_frame(image::Frame::new(RgbaImage::from_pixel(8, 8, k)))
+                .unwrap();
         }
     }
     assert!(matches!(odmowa(&b, "gif", "png"), Powod::Nie(_)));
@@ -257,7 +351,10 @@ fn animacja_nie_traci_ruchu_po_cichu() {
 
 #[test]
 fn zdjecia_na_strony_pdf_i_z_powrotem() {
-    let (a, b) = (png(RgbImage::from_pixel(150, 75, Rgb([250, 0, 0]))), png(RgbImage::from_pixel(60, 120, Rgb([0, 0, 250]))));
+    let (a, b) = (
+        png(RgbImage::from_pixel(150, 75, Rgb([250, 0, 0]))),
+        png(RgbImage::from_pixel(60, 120, Rgb([0, 0, 250]))),
+    );
     let pdf = obrazy_do_pdf(&[(a, "png".to_owned()), (b, "png".to_owned())], &Opcje::default()).unwrap();
     let strony = strony_pdf(&pdf, "png", &Opcje::default()).unwrap();
     let kolory: Vec<_> = strony
@@ -268,22 +365,42 @@ fn zdjecia_na_strony_pdf_i_z_powrotem() {
         })
         .collect();
     assert_eq!(kolory, [(1, (150, 75), [250, 0, 0]), (2, (60, 120), [0, 0, 250])]);
-    let druga = strony_pdf(&pdf, "jpg", &Opcje { strony: Some(vec![2]), ..Default::default() }).unwrap();
+    let druga = strony_pdf(
+        &pdf,
+        "jpg",
+        &Opcje {
+            strony: Some(vec![2]),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     assert_eq!(druga.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [2]);
     assert!(strony_pdf(&pdf[..pdf.len() / 3], "png", &Opcje::default()).is_err());
 }
 
 #[test]
 fn czcionka_na_strone_i_z_powrotem() {
-    let woff2 = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../hq/web/fonts/kroje/russo-one-latin-400-normal.woff2")).unwrap();
+    let woff2 = std::fs::read(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../hq/web/fonts/kroje/russo-one-latin-400-normal.woff2"
+    ))
+    .unwrap();
     let ttf = zrob(&woff2, "woff2", "ttf");
     assert!(ttf.starts_with(&[0, 1, 0, 0]) && ttf.len() > woff2.len());
     let nowy = zrob(&ttf, "ttf", "woff2");
     assert!(nowy.starts_with(b"wOF2") && nowy.len() < woff2.len() * 11 / 10);
     assert_eq!(zrob(&nowy, "woff2", "ttf").len(), ttf.len());
     // TTF nazwany OTF nie otworzy się w programie, który ufa końcówce
-    assert_eq!(odmowa(&woff2, "woff2", "otf").tekst().en, "the file holds a TTF font: save it as ttf");
-    for d in [&ttf[..ttf.len() - 200], &woff2[..woff2.len() - 200], b"wOF2", b"<html>404</html>"] {
+    assert_eq!(
+        odmowa(&woff2, "woff2", "otf").tekst().en,
+        "the file holds a TTF font: save it as ttf"
+    );
+    for d in [
+        &ttf[..ttf.len() - 200],
+        &woff2[..woff2.len() - 200],
+        b"wOF2",
+        b"<html>404</html>",
+    ] {
         assert!(matches!(odmowa(d, "ttf", "woff2"), Powod::Zly(_)));
     }
 }

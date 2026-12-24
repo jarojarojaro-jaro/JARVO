@@ -50,7 +50,10 @@ pub fn sprawdz_wymiary(w: u64, h: u64) -> Wynik<()> {
         return zly!("obraz ma zerowy wymiar", "the image has zero size");
     }
     if w.checked_mul(h).is_none_or(|n| n > MAKS_PIKSELI) {
-        return zly!("obraz {w}×{h} jest za duży (limit 64 mln pikseli)", "the {w}×{h} image is too large (limit: 64 million pixels)");
+        return zly!(
+            "obraz {w}×{h} jest za duży (limit 64 mln pikseli)",
+            "the {w}×{h} image is too large (limit: 64 million pixels)"
+        );
     }
     Ok(())
 }
@@ -63,7 +66,11 @@ fn profil_rgb(icc: Option<Vec<u8>>) -> Option<Vec<u8>> {
 impl Obraz {
     pub fn z_rgba(w: u32, h: u32, px: Vec<u8>, icc: Option<Vec<u8>>) -> Wynik<Self> {
         match RgbaImage::from_raw(w, h, px) {
-            Some(o) => Ok(Self { ob: bez_alfy(o), icc: profil_rgb(icc), surowy_jpg: None }),
+            Some(o) => Ok(Self {
+                ob: bez_alfy(o),
+                icc: profil_rgb(icc),
+                surowy_jpg: None,
+            }),
             None => zly!("obraz ma złe wymiary", "the image has wrong dimensions"),
         }
     }
@@ -75,10 +82,19 @@ impl Obraz {
             return Ok(());
         }
         let skaler = Scaler::new(ResamplingFunction::Lanczos3);
-        let (z, na) = (ImageSize::new(w as usize, h as usize), ImageSize::new(nw as usize, nh as usize));
+        let (z, na) = (
+            ImageSize::new(w as usize, h as usize),
+            ImageSize::new(nw as usize, nh as usize),
+        );
         let nowy = match &self.ob {
-            DynamicImage::ImageRgba8(o) => skaler.plan_rgba_resampling(z, na, true).and_then(|p| przeskaluj::<4>(&*p, o, z, na)).map(|v| RgbaImage::from_raw(nw, nh, v).map(Into::into)),
-            o => skaler.plan_rgb_resampling(z, na).and_then(|p| przeskaluj::<3>(&*p, o.as_bytes(), z, na)).map(|v| RgbImage::from_raw(nw, nh, v).map(Into::into)),
+            DynamicImage::ImageRgba8(o) => skaler
+                .plan_rgba_resampling(z, na, true)
+                .and_then(|p| przeskaluj::<4>(&*p, o, z, na))
+                .map(|v| RgbaImage::from_raw(nw, nh, v).map(Into::into)),
+            o => skaler
+                .plan_rgb_resampling(z, na)
+                .and_then(|p| przeskaluj::<3>(&*p, o.as_bytes(), z, na))
+                .map(|v| RgbImage::from_raw(nw, nh, v).map(Into::into)),
         };
         let Ok(Some(nowy)) = nowy else {
             return zly!("nie udało się zmniejszyć obrazu", "could not resize the image");
@@ -103,9 +119,17 @@ impl Obraz {
 }
 
 /// Pełne krycie nie potrzebuje kanału przezroczystości.
-fn przeskaluj<const N: usize>(plan: &Resampling<u8, N>, d: &[u8], z: ImageSize, na: ImageSize) -> Result<Vec<u8>, PicScaleError> {
+fn przeskaluj<const N: usize>(
+    plan: &Resampling<u8, N>,
+    d: &[u8],
+    z: ImageSize,
+    na: ImageSize,
+) -> Result<Vec<u8>, PicScaleError> {
     let mut o = vec![0; na.width * na.height * N];
-    plan.resample(&ImageStore::borrow(d, z.width, z.height)?, &mut ImageStoreMut::borrow(&mut o, na.width, na.height)?)?;
+    plan.resample(
+        &ImageStore::borrow(d, z.width, z.height)?,
+        &mut ImageStoreMut::borrow(&mut o, na.width, na.height)?,
+    )?;
     Ok(o)
 }
 
@@ -162,8 +186,14 @@ fn rastrowy(d: &[u8], z: &str) -> Wynik<Obraz> {
     let mut r = ImageReader::with_format(Cursor::new(d), f);
     r.no_limits(); // rozmiar pilnujemy sami, zanim powstanie bufor
     let blad = |e: image::ImageError| match e {
-        image::ImageError::Unsupported(_) => nie!("tej odmiany obrazu nie umiem przeczytać", "this kind of image is not supported"),
-        _ => zly!("obraz jest uszkodzony albo ucięty ({e})", "the image is damaged or truncated ({e})"),
+        image::ImageError::Unsupported(_) => nie!(
+            "tej odmiany obrazu nie umiem przeczytać",
+            "this kind of image is not supported"
+        ),
+        _ => zly!(
+            "obraz jest uszkodzony albo ucięty ({e})",
+            "the image is damaged or truncated ({e})"
+        ),
     };
     let mut dek = match r.into_decoder() {
         Ok(x) => x,
@@ -178,22 +208,42 @@ fn rastrowy(d: &[u8], z: &str) -> Wynik<Obraz> {
         Err(e) => return blad(e),
     };
     ob.apply_orientation(obrot);
-    let ob = if ob.color().has_alpha() { bez_alfy(ob.into_rgba8()) } else { ob.into_rgb8().into() };
-    Ok(Obraz { ob, icc, surowy_jpg: None })
+    let ob = if ob.color().has_alpha() {
+        bez_alfy(ob.into_rgba8())
+    } else {
+        ob.into_rgb8().into()
+    };
+    Ok(Obraz {
+        ob,
+        icc,
+        surowy_jpg: None,
+    })
 }
 
 /// Ścisły odczyt JPEG: ucięty plik to błąd, a nie obraz z szarym dołem.
 fn jpg(d: &[u8]) -> Wynik<Obraz> {
-    let opcje = DecoderOptions::default().set_strict_mode(true).jpeg_set_out_colorspace(ColorSpace::RGB).set_max_width(65535).set_max_height(65535);
+    let opcje = DecoderOptions::default()
+        .set_strict_mode(true)
+        .jpeg_set_out_colorspace(ColorSpace::RGB)
+        .set_max_width(65535)
+        .set_max_height(65535);
     let mut dek = zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(d), opcje);
-    let blad = |e: zune_jpeg::errors::DecodeErrors| zly!("obraz jest uszkodzony albo ucięty ({e})", "the image is damaged or truncated ({e})");
+    let blad = |e: zune_jpeg::errors::DecodeErrors| {
+        zly!(
+            "obraz jest uszkodzony albo ucięty ({e})",
+            "the image is damaged or truncated ({e})"
+        )
+    };
     if let Err(e) = dek.decode_headers() {
         return blad(e);
     }
     let (w, h) = dek.dimensions().unwrap_or_default();
     sprawdz_wymiary(w as u64, h as u64)?;
     let rgb = matches!(dek.input_colorspace(), Some(ColorSpace::YCbCr | ColorSpace::RGB));
-    let obrot = dek.exif().and_then(|e| Orientation::from_exif_chunk(e)).unwrap_or(Orientation::NoTransforms);
+    let obrot = dek
+        .exif()
+        .and_then(|e| Orientation::from_exif_chunk(e))
+        .unwrap_or(Orientation::NoTransforms);
     let icc = profil_rgb(dek.icc_profile()).filter(|_| rgb);
     let px = match dek.decode() {
         Ok(p) => p,
@@ -204,7 +254,11 @@ fn jpg(d: &[u8]) -> Wynik<Obraz> {
     };
     let mut ob = DynamicImage::from(o);
     ob.apply_orientation(obrot);
-    Ok(Obraz { ob, icc, surowy_jpg: rgb.then_some(obrot.to_exif()) })
+    Ok(Obraz {
+        ob,
+        icc,
+        surowy_jpg: rgb.then_some(obrot.to_exif()),
+    })
 }
 
 /// PNG ma wszystkie części aż do IEND.
@@ -223,9 +277,12 @@ fn caly_png(d: &[u8]) -> bool {
 fn animowany(d: &[u8], f: ImageFormat) -> bool {
     use image::AnimationDecoder;
     match f {
-        ImageFormat::Gif => image::codecs::gif::GifDecoder::new(Cursor::new(d)).is_ok_and(|x| x.into_frames().take(2).filter(Result::is_ok).count() > 1),
+        ImageFormat::Gif => image::codecs::gif::GifDecoder::new(Cursor::new(d))
+            .is_ok_and(|x| x.into_frames().take(2).filter(Result::is_ok).count() > 1),
         ImageFormat::WebP => image::codecs::webp::WebPDecoder::new(Cursor::new(d)).is_ok_and(|x| x.has_animation()),
-        ImageFormat::Png => image::codecs::png::PngDecoder::new(Cursor::new(d)).is_ok_and(|x| x.is_apng().unwrap_or(false)),
+        ImageFormat::Png => {
+            image::codecs::png::PngDecoder::new(Cursor::new(d)).is_ok_and(|x| x.is_apng().unwrap_or(false))
+        }
         _ => false,
     }
 }
@@ -256,7 +313,10 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
     let zapis = match na {
         "jpg" => {
             if w > 65500 || h > 65500 {
-                return zly!("JPG nie mieści obrazu szerszego albo wyższego niż 65500 pikseli", "JPG cannot hold an image wider or taller than 65500 pixels");
+                return zly!(
+                    "JPG nie mieści obrazu szerszego albo wyższego niż 65500 pikseli",
+                    "JPG cannot hold an image wider or taller than 65500 pixels"
+                );
             }
             let mut e = jpeg_encoder::Encoder::new(&mut b, jakosc);
             if dokladnie {
@@ -264,22 +324,29 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
             }
             e.set_progressive(true);
             e.set_optimized_huffman_tables(true);
-            icc.map_or(Ok(()), |p| e.add_icc_profile(&p)).and_then(|()| e.encode(px, w as u16, h as u16, jpeg_encoder::ColorType::Rgb)).map_err(|e| e.to_string())
+            icc.map_or(Ok(()), |p| e.add_icc_profile(&p))
+                .and_then(|()| e.encode(px, w as u16, h as u16, jpeg_encoder::ColorType::Rgb))
+                .map_err(|e| e.to_string())
         }
         "webp" => {
             if w > 16383 || h > 16383 {
-                return zly!("WebP nie mieści obrazu szerszego albo wyższego niż 16383 piksele", "WebP cannot hold an image wider or taller than 16383 pixels");
+                return zly!(
+                    "WebP nie mieści obrazu szerszego albo wyższego niż 16383 piksele",
+                    "WebP cannot hold an image wider or taller than 16383 pixels"
+                );
             }
             webp_z_profilem(&wzor, jakosc, dokladnie, icc.as_deref()).map(|x| b = x)
         }
         "png" => {
             use image::codecs::png::{CompressionType, FilterType, PngEncoder};
             let mut e = PngEncoder::new_with_quality(&mut b, CompressionType::Default, FilterType::Adaptive);
-            icc.map_or(Ok(()), |p| e.set_icc_profile(p).map_err(|e| e.to_string())).and_then(|()| e.write_image(px, w, h, typ).map_err(|e| e.to_string()))
+            icc.map_or(Ok(()), |p| e.set_icc_profile(p).map_err(|e| e.to_string()))
+                .and_then(|()| e.write_image(px, w, h, typ).map_err(|e| e.to_string()))
         }
         "tiff" => {
             let mut e = image::codecs::tiff::TiffEncoder::new(Cursor::new(&mut b));
-            icc.map_or(Ok(()), |p| e.set_icc_profile(p).map_err(|e| e.to_string())).and_then(|()| e.write_image(px, w, h, typ).map_err(|e| e.to_string()))
+            icc.map_or(Ok(()), |p| e.set_icc_profile(p).map_err(|e| e.to_string()))
+                .and_then(|()| e.write_image(px, w, h, typ).map_err(|e| e.to_string()))
         }
         _ => match format(na) {
             Some(f) => wzor.write_to(&mut Cursor::new(&mut b), f).map_err(|e| e.to_string()),
@@ -294,8 +361,14 @@ fn koduj(o: &Obraz, na: &str, jakosc: u8, dokladnie: bool) -> Wynik<Vec<u8>> {
 }
 
 fn webp_z_profilem(ob: &DynamicImage, jakosc: u8, bez_strat: bool, icc: Option<&[u8]>) -> Result<Vec<u8>, String> {
-    let uklad = if ob.color().has_alpha() { webp::PixelLayout::Rgba } else { webp::PixelLayout::Rgb };
-    let w = webp::Encoder::new(ob.as_bytes(), uklad, ob.width(), ob.height()).encode_simple(bez_strat, f32::from(jakosc)).map_err(|e| format!("{e:?}"))?;
+    let uklad = if ob.color().has_alpha() {
+        webp::PixelLayout::Rgba
+    } else {
+        webp::PixelLayout::Rgb
+    };
+    let w = webp::Encoder::new(ob.as_bytes(), uklad, ob.width(), ob.height())
+        .encode_simple(bez_strat, f32::from(jakosc))
+        .map_err(|e| format!("{e:?}"))?;
     let Some(p) = icc else {
         return Ok(w.to_vec());
     };
@@ -322,11 +395,20 @@ fn webp_z_profilem(ob: &DynamicImage, jakosc: u8, bez_strat: bool, icc: Option<&
 
 /// Ikona jest kwadratowa, najwyżej 256 pikseli, z przezroczystym dopełnieniem.
 fn ikona(ob: &DynamicImage) -> DynamicImage {
-    let mut o = Obraz { ob: ob.to_rgba8().into(), icc: None, surowy_jpg: None };
+    let mut o = Obraz {
+        ob: ob.to_rgba8().into(),
+        icc: None,
+        surowy_jpg: None,
+    };
     let _ = o.zmniejsz(Some(Skala::Dluzszy(256)));
     let bok = o.ob.width().max(o.ob.height());
     let mut k = RgbaImage::new(bok, bok);
-    image::imageops::replace(&mut k, &o.ob.to_rgba8(), i64::from((bok - o.ob.width()) / 2), i64::from((bok - o.ob.height()) / 2));
+    image::imageops::replace(
+        &mut k,
+        &o.ob.to_rgba8(),
+        i64::from((bok - o.ob.width()) / 2),
+        i64::from((bok - o.ob.height()) / 2),
+    );
     k.into()
 }
 
@@ -335,13 +417,25 @@ fn sprawdz(wzor: &DynamicImage, d: &[u8], na: &str, tolerancja: f64) -> Wynik<()
     let Some(f) = format(na) else {
         return zly!("kontrola: nieznany format wyniku", "check: unknown result format");
     };
-    let n = if f == ImageFormat::Jpeg { jpg(d).map(|x| x.ob).map_err(|e| e.tekst().en) } else { image::load_from_memory_with_format(d, f).map_err(|e| e.to_string()) };
+    let n = if f == ImageFormat::Jpeg {
+        jpg(d).map(|x| x.ob).map_err(|e| e.tekst().en)
+    } else {
+        image::load_from_memory_with_format(d, f).map_err(|e| e.to_string())
+    };
     let n = match n {
         Ok(x) => x,
-        Err(e) => return zly!("kontrola: zapisany plik jest nieczytelny ({e})", "check: the saved file is unreadable ({e})"),
+        Err(e) => {
+            return zly!(
+                "kontrola: zapisany plik jest nieczytelny ({e})",
+                "check: the saved file is unreadable ({e})"
+            );
+        }
     };
     if (n.width(), n.height()) != (wzor.width(), wzor.height()) {
-        return zly!("kontrola: zapisany obraz ma inne wymiary", "check: the saved image has different dimensions");
+        return zly!(
+            "kontrola: zapisany obraz ma inne wymiary",
+            "check: the saved image has different dimensions"
+        );
     }
     let (a, b) = (wzor.to_rgba8(), n.to_rgba8());
     let mut suma = 0u64;
@@ -354,7 +448,10 @@ fn sprawdz(wzor: &DynamicImage, d: &[u8], na: &str, tolerancja: f64) -> Wynik<()
     }
     let sr = suma as f64 / (a.as_raw().len() as f64);
     if sr > tolerancja {
-        return zly!("kontrola: zapisany obraz różni się od źródła (średnio {sr:.1} na kanał)", "check: the saved image differs from the source ({sr:.1} per channel on average)");
+        return zly!(
+            "kontrola: zapisany obraz różni się od źródła (średnio {sr:.1} na kanał)",
+            "check: the saved image differs from the source ({sr:.1} per channel on average)"
+        );
     }
     Ok(())
 }

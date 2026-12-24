@@ -17,12 +17,18 @@ fn otworz(d: Vec<u8>) -> Wynik<Pdf> {
     // biblioteka umie odtworzyć spis uciętego pliku, ale stronom brakuje wtedy zdjęć albo tekstu
     let koniec = &d[d.len().saturating_sub(4096)..];
     if d.starts_with(b"%PDF") && !koniec.windows(9).any(|x| x == b"startxref") {
-        return zly!("PDF jest ucięty: brakuje końca pliku", "the PDF is truncated: the end of the file is missing");
+        return zly!(
+            "PDF jest ucięty: brakuje końca pliku",
+            "the PDF is truncated: the end of the file is missing"
+        );
     }
     match Pdf::new(d) {
         Ok(p) if p.pages().is_empty() => zly!("PDF nie ma ani jednej strony", "the PDF has no pages"),
         Ok(p) => Ok(p),
-        Err(LoadPdfError::Decryption(_)) => zly!("PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz", "the PDF is password-protected: remove the protection and try again"),
+        Err(LoadPdfError::Decryption(_)) => zly!(
+            "PDF jest zabezpieczony hasłem: zdejmij zabezpieczenie i spróbuj jeszcze raz",
+            "the PDF is password-protected: remove the protection and try again"
+        ),
         Err(LoadPdfError::Invalid) => zly!("PDF jest uszkodzony albo ucięty", "the PDF is damaged or truncated"),
     }
 }
@@ -38,7 +44,10 @@ pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> 
     let pdf = otworz(d.to_vec())?;
     let brak = Arc::new(AtomicBool::new(false));
     let b = Arc::clone(&brak);
-    let ust = InterpreterSettings { warning_sink: Arc::new(move |_| b.store(true, Ordering::Relaxed)), ..Default::default() };
+    let ust = InterpreterSettings {
+        warning_sink: Arc::new(move |_| b.store(true, Ordering::Relaxed)),
+        ..Default::default()
+    };
     let skala = opt.dpi.unwrap_or(150).clamp(36, 600) as f32 / 72.0;
     let (cache, rs) = (RenderCache::new(), RenderSettings::default());
     let mut o = Vec::new();
@@ -51,12 +60,28 @@ pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> 
         let (pw, ph) = ((w * skala).round().max(1.0), (h * skala).round().max(1.0));
         obrazy::sprawdz_wymiary(pw as u64, ph as u64)?;
         if pw > 65000.0 || ph > 65000.0 {
-            return zly!("strona PDF jest za duża na obraz: zmniejsz --dpi", "the PDF page is too large for an image: lower --dpi");
+            return zly!(
+                "strona PDF jest za duża na obraz: zmniejsz --dpi",
+                "the PDF page is too large for an image: lower --dpi"
+            );
         }
         // biblioteka obcina ułamek piksela, więc skala z małym zapasem daje dokładnie pw × ph
-        let p = render(s, &cache, &ust, &rs, &PixmapSettings { x_scale: (pw + 0.01) / w, y_scale: (ph + 0.01) / h, bg_color: WHITE });
+        let p = render(
+            s,
+            &cache,
+            &ust,
+            &rs,
+            &PixmapSettings {
+                x_scale: (pw + 0.01) / w,
+                y_scale: (ph + 0.01) / h,
+                bg_color: WHITE,
+            },
+        );
         if brak.load(Ordering::Relaxed) {
-            return nie!("strona {nr} ma czcionkę albo obraz, którego nie umiem narysować", "page {nr} has a font or an image that cannot be drawn");
+            return nie!(
+                "strona {nr} ma czcionkę albo obraz, którego nie umiem narysować",
+                "page {nr} has a font or an image that cannot be drawn"
+            );
         }
         let (w, h) = (u32::from(p.width()), u32::from(p.height()));
         // tło jest białe i kryjące, więc kolory są nieprzemnożone
@@ -82,7 +107,11 @@ fn spakuj(d: &[u8]) -> Vec<u8> {
 fn na_strone(ob: &Obraz) -> Wynik<(Vec<u8>, bool)> {
     let bez_strat = spakuj(ob.na_bialym().as_raw());
     if bez_strat.len() > 200_000 {
-        let bez_profilu = Obraz { ob: ob.na_bialym().into(), icc: None, surowy_jpg: None };
+        let bez_profilu = Obraz {
+            ob: ob.na_bialym().into(),
+            icc: None,
+            surowy_jpg: None,
+        };
         let jpg = obrazy::zapisz(&bez_profilu, "jpg", 92)?;
         if bez_strat.len() / 4 > jpg.len() {
             return Ok((jpg, true));
@@ -105,7 +134,14 @@ fn macierz(obrot: u8, pw: f32, ph: f32) -> [f32; 6] {
         _ => [0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
     };
     // PDF liczy od dołu strony i od dołu obrazu
-    [xu * pw, -yu * ph, -xv * pw, yv * ph, (x0 + xv) * pw, (1.0 - y0 - yv) * ph]
+    [
+        xu * pw,
+        -yu * ph,
+        -xv * pw,
+        yv * ph,
+        (x0 + xv) * pw,
+        (1.0 - y0 - yv) * ph,
+    ]
 }
 
 /// Jedna strona na obraz, w wymiarach obrazu przy `dpi`. JPEG bez zmian wchodzi do środka bajt w bajt.
@@ -115,13 +151,17 @@ pub fn z_obrazow(v: &[(&[u8], Obraz)], opt: &Opcje) -> Wynik<Vec<u8>> {
     let (kat, drzewo) = (Ref::new(1), Ref::new(2));
     let id = |i: usize, k: i32| Ref::new(3 + i as i32 * 4 + k);
     pdf.catalog(kat).pages(drzewo);
-    pdf.pages(drzewo).kids((0..v.len()).map(|i| id(i, 0))).count(v.len() as i32);
+    pdf.pages(drzewo)
+        .kids((0..v.len()).map(|i| id(i, 0)))
+        .count(v.len() as i32);
     let mut wlozone = Vec::with_capacity(v.len());
     for (i, (d, ob)) in v.iter().enumerate() {
         let (w, h) = (ob.ob.width(), ob.ob.height());
         let (pw, ph) = (w as f32 * pkt, h as f32 * pkt);
         let mut s = pdf.page(id(i, 0));
-        s.media_box(Rect::new(0.0, 0.0, pw, ph)).parent(drzewo).contents(id(i, 1));
+        s.media_box(Rect::new(0.0, 0.0, pw, ph))
+            .parent(drzewo)
+            .contents(id(i, 1));
         s.resources().x_objects().pair(Name(b"O"), id(i, 2));
         s.finish();
         // JPEG w skali szarości ma jeden kanał: bezpieczniej zapisać go od nowa
@@ -160,7 +200,10 @@ pub fn z_obrazow(v: &[(&[u8], Obraz)], opt: &Opcje) -> Wynik<Vec<u8>> {
 fn sprawdz(o: &[u8], wlozone: &[(Vec<u8>, u32, u32)]) -> Wynik<()> {
     let n = otworz(o.to_vec())?;
     if n.pages().len() != wlozone.len() {
-        return zly!("kontrola: PDF ma inną liczbę stron niż obrazów", "check: the PDF has a different number of pages than images");
+        return zly!(
+            "kontrola: PDF ma inną liczbę stron niż obrazów",
+            "check: the PDF has a different number of pages than images"
+        );
     }
     for (s, (dane, w, h)) in n.pages().iter().zip(wlozone) {
         let x = hayro_syntax::object::Name::new(b"O").and_then(|k| s.resources().get_x_object(&k));
@@ -169,7 +212,10 @@ fn sprawdz(o: &[u8], wlozone: &[(Vec<u8>, u32, u32)]) -> Wynik<()> {
             x.raw_data().as_ref() == dane && wym(b"Width") == Some(*w) && wym(b"Height") == Some(*h)
         });
         if !dobrze {
-            return zly!("kontrola: PDF ma inny obraz niż źródło", "check: the PDF has a different image than the source");
+            return zly!(
+                "kontrola: PDF ma inny obraz niż źródło",
+                "check: the PDF has a different image than the source"
+            );
         }
     }
     Ok(())
@@ -194,7 +240,9 @@ fn segmenty(d: &[u8]) -> impl Iterator<Item = (u8, usize, usize)> {
 }
 
 fn kanaly_jpg(d: &[u8]) -> Option<u8> {
-    segmenty(d).find(|(z, _, _)| matches!(z, 0xC0..=0xC2)).and_then(|(_, od, _)| d.get(od + 9).copied())
+    segmenty(d)
+        .find(|(z, _, _)| matches!(z, 0xC0..=0xC2))
+        .and_then(|(_, od, _)| d.get(od + 9).copied())
 }
 
 /// JPEG bez EXIF (miejsce, telefon), opisów i miniatur; obraz bajt w bajt.
