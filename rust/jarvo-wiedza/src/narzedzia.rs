@@ -28,6 +28,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
 use crate::przed::Profil;
+use crate::szkic::WIADOMOSC_RE;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
@@ -247,7 +248,8 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "tytul": {"type": "string", "description": "jak się go mówi, do 70 znaków"},
                     "tresc": {"type": "string", "description": concat!(
                         "50–150 słów, konkret; typ blad: akapity „Objaw: …”, „Przyczyna: …”, ",
-                        "„Jak poprawnie: …” (konkretny następny krok)"
+                        "„Jak poprawnie: …” (konkretny następny krok); typ temat: jedno zdanie, o czym jest, a potem każde ",
+                        "ustalenie i każda zmiana, z liczbami"
                     )},
                     "zrodlo": {"type": "string", "description": "karta t_…, rozmowa, plik albo adres"},
                     "tagi": {"type": "array", "items": {"type": "string"}},
@@ -262,8 +264,8 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "polacz_z": {
                         "type": "string",
                         "description": concat!(
-                            "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy, tresc: ",
-                            "o czym jest; „połącz X z Y”, „merge X with Y” albo „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
+                            "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy; ",
+                            "zmiana ustaleń w istniejącym temacie = tytul tego tematu, tresc: nowe ustalenia; „połącz X z Y”, „merge X with Y” albo „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
                         )
                     }
                 },
@@ -448,6 +450,12 @@ fn wykonaj_narzedzie(
                 )));
             }
             let typ = str_or_default(args, "typ", "fakt");
+            // decyzję w temacie potwierdzają słowa właściciela z tej tury, więc dokłada je kod, a nie model
+            let slowa = if p.kontekst == "primary" && matches!(typ.as_str(), "temat" | "decyzja") {
+                slowa_wlasciciela(p.biezaca_wiadomosc()).to_owned()
+            } else {
+                String::new()
+            };
             let tytul = str_or_default(args, "tytul", "");
             let tresc = str_or_default(args, "tresc", "");
             let zrodlo = str_or_default(args, "zrodlo", "");
@@ -469,6 +477,7 @@ fn wykonaj_narzedzie(
                 "polacz_z".to_owned(),
                 Value::String(str_or_default(args, "polacz_z", "")),
             );
+            a.insert(crate::kompilacja::SLOWA.to_owned(), Value::String(slowa));
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
             let mut out = Map::new();
             out.insert("szkic".to_owned(), Value::String(rel));
@@ -481,6 +490,17 @@ fn wykonaj_narzedzie(
         "wiedza_orzeczenie" => _orzeczenie(p, sk, args),
         _ => Ok(obiekt_bledu(format!("nieznane narzędzie {nazwa}"))),
     }
+}
+
+/// Słowa właściciela z tury: bez kontekstu, który stawia przed nimi panel, i bez ścieżek załączników. Wiadomość programu
+/// albo agenta zaczyna się znacznikiem w nawiasie i nie jest jego.
+fn slowa_wlasciciela(wiadomosc: &str) -> &str {
+    let w = WIADOMOSC_RE
+        .find_iter(wiadomosc)
+        .last()
+        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
+    let w = w.split("\n\nZałączniki (pliki na dysku floty):").next().unwrap_or(w);
+    if w.trim_start().starts_with('[') { "" } else { w }
 }
 
 fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {

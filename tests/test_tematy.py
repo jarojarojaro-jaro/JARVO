@@ -84,12 +84,12 @@ def notatki(sk):
             if len(p.parts) > 1 and p.parts[0] not in ("skrzynka", "zrodla") and not p.name.startswith("_")}
 
 
-def dostawca(sk, monkeypatch, sesja="nowa"):
+def dostawca(sk, monkeypatch, sesja="nowa", kontekst="subagent"):
     profil = sk.root.parents[1] / "profiles" / "jarvo"
     profil.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HERMES_HOME", str(profil))
     p = pl.SkarbiecProvider()
-    p.initialize(sesja, hermes_home=str(profil), agent_context="subagent", platform="cli")
+    p.initialize(sesja, hermes_home=str(profil), agent_context=kontekst, platform="cli")
     return p
 
 
@@ -441,3 +441,85 @@ def test_szum_i_odmiana_w_obu_jezykach(sk, monkeypatch, jezyk, tag, nazwa, odmia
     tresc = (sk.root / f"tematy/{tag}.md").read_text(encoding="utf-8")
     assert f"## {SEKCJE[jezyk][0]}\n" in tresc and ("8 conversations" in tresc) == (jezyk == "en")
     assert f": {nazwa} (" in przypomnienie(sk, monkeypatch, f"co w {odmiana}" if jezyk == "pl" else f"any news on the {odmiana}?").splitlines()[0]
+
+
+def powiedz(sk, monkeypatch, tytul, slowa, tresc):
+    """Tura właściciela: agent zgłasza temat narzędziem, a jego dosłowną wiadomość dokłada kod."""
+    p = dostawca(sk, monkeypatch, "rozmowa", "primary")
+    try:
+        p.on_turn_start(1, slowa)
+        r = json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "temat", "tytul": tytul, "tresc": tresc, "zrodlo": "conversation 2026-10-20",
+                                                            "tagi": []}))
+    finally:
+        p.shutdown()
+    return sk.root / f"{r['szkic']}.md"
+
+
+ZMIANY = {
+    "pl": ("Torty urodzinowe", "Zamówienia tortów urodzinowych.", [
+        ("zróbmy temat torty urodzinowe, zamówienie minimum 3 dni wcześniej", "Tort zamawia się minimum 3 dni wcześniej.", "zamówienie minimum 3 dni wcześniej"),
+        ("jednak 5 dni wcześniej, nie 3, i bierzemy 30% zaliczki", "Tort zamawia się 5 dni wcześniej, z zaliczką 30%.", "jednak 5 dni wcześniej"),
+        ("dobra, przed świętami 7 dni wcześniej", "Przed świętami tort zamawia się 7 dni wcześniej.", "7 dni wcześniej")]),
+    "en": ("Birthday cakes", "Birthday cake orders.", [
+        ("make a main topic birthday cakes, orders need 3 days notice", "Birthday cakes need 3 days notice.", "orders need 3 days notice"),
+        ("change of plan, birthday cakes need 5 days notice now, not 3. and we take 30% deposit", "Birthday cakes need 5 days notice and a 30% deposit.", "birthday cakes need 5 days notice now, not 3"),
+        ("ok before christmas make it 7 days notice", "Before Christmas birthday cakes need 7 days notice.", "make it 7 days notice")])}
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("cytat_modelu", ["właściciela", "agenta", "strzęp"])
+def test_decyzja_zmiana_i_druga_zmiana_w_temacie(sk, monkeypatch, jezyk, cytat_modelu):
+    """Prośba o temat niesie decyzję, a kolejne wiadomości ją zmieniają: w „Decyzjach” stoi zawsze ostatnia, z jego słowami,
+    każda poprzednia jest w Dzienniku. Cytat z opisu agenta albo strzęp powtarzający wpis kod zamienia na zdanie właściciela, a „W skrócie”
+    nie podaje zastąpionej liczby, także gdy model go nie napisał."""
+    ustaw_jezyk(sk, jezyk)
+    tytul, opis, kroki = ZMIANY[jezyk]
+    t, sekcje = f"tematy/{tytul.lower()}", SEKCJE[jezyk]
+    for i, (slowa, tekst, cytat) in enumerate(kroki):
+        plik = powiedz(sk, monkeypatch, tytul, slowa, f"{opis if i == 0 else ''} {tekst}")
+
+        def wynik(user):
+            assert slowa in user and f"TEN SZKIC właściciel sam skierował do tematu {t}" in user
+            stare = re.findall(r"\[([0-9a-f]{6})\] 2026-10-20 · ", user.split("TERAZ W TEMACIE", 1)[1]) if i else []
+            return {"decyzja": "temat", "sciezka": t, "opis": opis, "bez_faktu": [], "wpisy": [
+                {"sekcja": "decyzja", "tekst": tekst, "zastepuje": stare,
+                 "cytat": {"właściciela": cytat, "agenta": tekst, "strzęp": re.search(r"\d \w+ \w+", tekst)[0]}[cytat_modelu]}]}
+        r = kompiluj(sk, Model([wynik]))
+        assert r["wpisy_tematow"] == 1 and (plik.parent / "zrobione" / plik.name).exists(), r["wpisy"]
+        decyzja, = sekcja(sk, t, sekcje[1])
+        assert tekst in decyzja and cytat in decyzja.split(tekst, 1)[1]
+        dziennik = "\n".join(sekcja(sk, t, sekcje[6]))
+        assert [k[1] for k in kroki[:i] if k[1] not in dziennik] == [] and tekst not in dziennik
+        skrot, = re.findall(r"^\*\*(.+)\*\*$", (sk.root / f"{t}.md").read_text(encoding="utf-8"), re.M)
+        assert skrot == tekst
+    tresc = (sk.root / f"{t}.md").read_text(encoding="utf-8")
+    assert f"opis: {opis}" in tresc                                                # opis bez terminu, który się zmienił
+    p = przypomnienie(sk, monkeypatch, tytul)
+    assert kroki[2][1] in p
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("odpowiedz", ["odrzuc", "pusto", "bez json"])
+def test_zmiana_ktorej_model_nie_przypisal_wchodzi_do_dziennika(sk, monkeypatch, jezyk, odpowiedz):
+    """Model odrzuca szkic, oddaje pusty wynik albo wcale: słowa właściciela i tak stoją w temacie, z datą."""
+    ustaw_jezyk(sk, jezyk)
+    tytul, opis, kroki = ZMIANY[jezyk]
+    zaloz(sk, tytul, [], opis)
+    p = powiedz(sk, monkeypatch, tytul, kroki[1][0], kroki[1][1])
+    wyniki = {"odrzuc": {"decyzja": "odrzuc", "powod": "duplikat"}, "pusto": {"decyzja": "temat", "sciezka": "tematy/nie ma takiego", "wpisy": []}}
+    for _ in range(1 if odpowiedz in wyniki else k.LIMIT_PROB):
+        kompiluj(sk, Model([wyniki[odpowiedz]]) if odpowiedz in wyniki else lambda s, u: "to nie json")
+    linia, = [x for x in sekcja(sk, f"tematy/{tytul.lower()}", SEKCJE[jezyk][6]) if "30%" in x]
+    assert linia.startswith(f"- {DZIS} · {kroki[1][1]}") and (p.parent / "zrobione" / p.name).exists()
+
+
+def test_szkic_bez_sladu_w_skarbcu_nie_jest_zrobiony(sk):
+    """Odrzucony szkic, którego faktów nie ma nigdzie, zostaje w `odrzucone/` (nikt go nie kasuje); powtórka idzie do `zrobione/`."""
+    zaloz(sk)
+    szkic(sk, "fakt", "Pamięć", "Skarbiec pamięci ma 1100 notatek.", zrodlo="rozmowa 1", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [{"sekcja": "stan", "tekst": "Skarbiec pamięci ma 1100 notatek."}]}]))
+    powtorka = szkic(sk, "fakt", "Pamięć znowu", "Skarbiec pamięci ma 1100 notatek.", zrodlo="rozmowa 2", agent="jarvo")
+    nowosc = szkic(sk, "fakt", "Piec", "Piec w piekarni grzeje do 280 stopni.", zrodlo="rozmowa 3", agent="jarvo")
+    r = kompiluj(sk, Model())
+    gdzie = {s: [d for d in ("zrobione", "odrzucone") if (sk.root / "skrzynka" / d / f"{s.split('/')[1]}.md").exists()] for s in (powtorka, nowosc)}
+    assert gdzie == {powtorka: ["zrobione"], nowosc: ["odrzucone"]} and any("odrzucone/" in x for x in r["wpisy"])
