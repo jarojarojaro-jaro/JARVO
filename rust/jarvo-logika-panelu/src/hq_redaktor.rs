@@ -329,8 +329,9 @@ static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
 static O_PROSBIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)twoje przypomnienie|odpowiedź na twoj|na twoją prośbę").expect("stały wzorzec"));
 /// Nie działa wszystko naraz, a nie jedno zadanie.
-static AWARIA_OGOLNA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)").expect("stały wzorzec"));
+static AWARIA_OGOLNA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)").expect("stały wzorzec")
+});
 static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]+\s+|\n+|\s[-–]\s").expect("stały wzorzec"));
 /// Coś nie działa, a nie „nie zdążył” albo „przepadło”.
 static AWARIA: LazyLock<Regex> = LazyLock::new(|| {
@@ -354,7 +355,10 @@ static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)").expect("stały wzorzec")
+    Regex::new(
+        r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)",
+    )
+    .expect("stały wzorzec")
 });
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
 static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
@@ -370,8 +374,7 @@ static PODAJ: LazyLock<Regex> =
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
 static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
-static DZISIAJ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"dzi[sś]|\b\d{1,2}:\d\d\b").expect("stały wzorzec"));
+static DZISIAJ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"dzi[sś]|\b\d{1,2}:\d\d\b").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
         .expect("stały wzorzec")
@@ -1245,7 +1248,8 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
         if l.starts_with('#') || l.starts_with("**") || l.trim_end().ends_with(':') {
             temat = o_sprawie(l);
         }
-        (o_sprawie(l) || temat) && (jest(l)
+        (o_sprawie(l) || temat)
+            && (jest(l)
                 || (z_dnia && DZISIAJ.is_match(l))
                 || ZA_ILE_GODZIN.captures_iter(l).any(|c| {
                     let h = c[1].parse().map(TimeDelta::hours);
@@ -1410,7 +1414,10 @@ pub fn przyjmij(
         }
         let na_papierze = zrodla.iter().all(|z| {
             wpisy.iter().find(|w| w.id == *z).is_some_and(|w| {
-                w.profil != "jarvo" && wpisy.iter().any(|x| x.profil == w.profil && TRYB_PAPIER.is_match(&x.tekst))
+                w.profil != "jarvo"
+                    && wpisy
+                        .iter()
+                        .any(|x| x.profil == w.profil && TRYB_PAPIER.is_match(&x.tekst))
             })
         });
         if (rodzaj == "zepsute" && !AWARIA.is_match(&calosc)) || (rodzaj != "decyzja" && na_papierze) {
@@ -1692,7 +1699,12 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
 /// Pytania o fakt, który właściciel już o sobie podał. Pytanie zbiorcze ma zostać bez tej części.
 pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
     let mut u = Vec::new();
-    for p in wynik.karty.iter().flat_map(|(_, k)| &k.pytania).filter(|p| p.odp.is_none()) {
+    for p in wynik
+        .karty
+        .iter()
+        .flat_map(|(_, k)| &k.pytania)
+        .filter(|p| p.odp.is_none())
+    {
         let pyta = bez_ogonkow(&p.t.pl);
         for d in dopiski.iter().filter(|d| FAKT_O_NIM.is_match(&d.tekst)) {
             let mowi = bez_ogonkow(&d.tekst);
@@ -1702,9 +1714,7 @@ pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
                 (&["mieszkam"][..], &["miasto", "mieszka"][..]),
             ]
             .iter()
-            .any(|(fakt, pytanie)| {
-                fakt.iter().any(|f| mowi.contains(f)) && pytanie.iter().any(|f| pyta.contains(f))
-            });
+            .any(|(fakt, pytanie)| fakt.iter().any(|f| mowi.contains(f)) && pytanie.iter().any(|f| pyta.contains(f)));
             if to_samo {
                 u.push(format!(
                     "część pytania „{}” już ma odpowiedź: „{}”. Zapytaj tylko o to, czego nie podał, także w zdaniach",
@@ -1966,7 +1976,13 @@ pub fn awaria_minela(k: &Karta, zrodla: &[&Wpis], nowe: &[Wpis]) -> bool {
         return false;
     }
     let dobre = || nowe.iter().filter(|n| !NIE_ZROBIONE.is_match(&n.tekst));
-    let ruszyly = || dobre().filter(|n| zrodla.iter().all(|z| z.ts < n.ts)).map(|n| &n.nazwa).collect::<HashSet<_>>().len();
+    let ruszyly = || {
+        dobre()
+            .filter(|n| zrodla.iter().all(|z| z.ts < n.ts))
+            .map(|n| &n.nazwa)
+            .collect::<HashSet<_>>()
+            .len()
+    };
     dobre().any(|n| {
         zrodla
             .iter()
@@ -2687,7 +2703,11 @@ mod testy {
         assert!(!jest(24, "Czy zrobisz weryfikację na Kaggle?"));
         assert!(jest(24, "Czy założysz konto Pi?"));
         let zrodlo = "2026-12-13 13.12 08:34\n3. fireworks (24 h, pula 100 tys. usd) czeka na test\n";
-        assert!(dzien_przy_sprawie(dnia(14), "Czy przejdziesz test na stronie Fireworks?", zrodlo));
+        assert!(dzien_przy_sprawie(
+            dnia(14),
+            "Czy przejdziesz test na stronie Fireworks?",
+            zrodlo
+        ));
         assert!(!jest(2, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
     }
 
