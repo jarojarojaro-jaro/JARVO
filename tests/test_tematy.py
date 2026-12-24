@@ -9,7 +9,7 @@ import pytest
 import kompilacja_lib as k
 import wiedza_lib as w
 from test_kompilacja import _w_main, notatka, szkic
-from test_wiedza_plugin import pl  # noqa: F401  (stub interfejsu Hermesa i moduł wtyczki)
+from test_wiedza_plugin import pl  # stub interfejsu Hermesa i moduł wtyczki
 
 DZIS = "2026-10-20"
 FLEET = {"orchestrator": "jarvo", "agents": [
@@ -75,7 +75,7 @@ def notatki(sk):
             if p.parts[len(sk.root.parts)] not in ("skrzynka", "zrodla") and not p.name.startswith("_") and "/" in str(p.relative_to(sk.root))}
 
 
-def przypomnienie(pl, sk, monkeypatch, pytanie, sesja="nowa"):
+def przypomnienie(sk, monkeypatch, pytanie, sesja="nowa"):
     dane = sk.root.parents[1]
     profil = dane / "profiles" / "jarvo"
     profil.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ ROZMOWA = """## Decyzje
 - /tmp/raport.md · raport"""
 
 
-def test_caly_obieg_rozmowa_temat_nastepna_rozmowa(sk, pl, monkeypatch):  # noqa: F811
+def test_caly_obieg_rozmowa_temat_nastepna_rozmowa(sk, monkeypatch):
     zaloz(sk)
     przed = notatki(sk)
     assert "tematy/pamięć i mózg" in przed
@@ -118,10 +118,10 @@ def test_caly_obieg_rozmowa_temat_nastepna_rozmowa(sk, pl, monkeypatch):  # noqa
     dziennik = "\n".join(sekcja(sk, "tematy/pamięć i mózg", "Dziennik"))
     assert "Kopia skarbca trafia na dysk zewnętrzny co 6 godzin." in dziennik and "raport.md" not in dziennik
     # następna rozmowa to wie: temat stoi pierwszy, ze stanem i decyzją
-    t = przypomnienie(pl, sk, monkeypatch, "na czym stoimy z pamięcią?")
+    t = przypomnienie(sk, monkeypatch, "na czym stoimy z pamięcią?")
     assert t.startswith("## Główny temat: Pamięć i Mózg (całość: wiedza_czytaj `tematy/pamięć i mózg`)\nStan teraz:\n")
     assert "72 z 91" in t and "po 5 minutach ciszy" in t
-    assert "Główny temat" not in przypomnienie(pl, sk, monkeypatch, "jaka jutro pogoda", "druga")
+    assert "Główny temat" not in przypomnienie(sk, monkeypatch, "jaka jutro pogoda", "druga")
 
 
 def test_nowsza_decyzja_wygrywa_a_stara_zostaje_w_dzienniku(sk):
@@ -218,12 +218,12 @@ def test_licznik_w_statusie_i_temat_ktory_stoi(sk):
         szkic(sk, "rozmowa", f"Rozmowa o pamięci {i}", f"## Fakty\n- Sprawa numer {i} pamięci bez decyzji i bez wpisu.", zrodlo=f"rozmowa {i}", agent="jarvo")
         kompiluj(sk, Model([{"decyzja": "nowa", "typ": "fakt", "sciezka": f"pojecia/luźna {i}", "tytul": f"Luźna {i}",
                              "streszczenie": "Luźna.", "tresc": f"Sprawa numer {i} pamięci bez decyzji i bez wpisu."}]))
-    s = w._sk("licznik_tematow", skarbiec=sk.root, stan=sk.stan)
+    s = w._sk("licznik_tematow", sk=sk)
     assert s == {"ile": 1, "wpisy_doba": 0, "luzem_doba": 3, "nowe_doba": 1, "dopisane_kodem_doba": 0,
                  "stoja": [{"temat": "tematy/pamięć i mózg", "rozmow_bez_wpisu": 3}]}
     szkic(sk, "fakt", "Pamięć", "Pamięć ma 1 temat.", zrodlo="rozmowa 9", agent="jarvo")
     kompiluj(sk, Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [{"sekcja": "stan", "tekst": "Pamięć ma 1 temat."}]}]))
-    s = w._sk("licznik_tematow", skarbiec=sk.root, stan=sk.stan)
+    s = w._sk("licznik_tematow", sk=sk)
     assert s["stoja"] == [] and s["wpisy_doba"] == 1
 
 

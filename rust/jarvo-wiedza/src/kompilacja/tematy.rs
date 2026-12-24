@@ -198,6 +198,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             "GŁÓWNE TEMATY (ścieżka · nazwy, którymi się o nich mówi · o czym są):".to_owned(),
         ];
         let mut bliskie: Vec<(usize, &Temat)> = Vec::new();
+        let fakty: Vec<HashSet<String>> = fakty_szkicu(&szkic.tresc).iter().map(|f| rdzenie(f)).collect();
         for t in &tematy {
             let nazwy: Vec<String> = t.frazy.iter().map(|f| f.join(" ")).collect();
             out.push(format!("- {} · {} · {}", t.rel, nazwy.join(", "), skroc(&t.streszczenie, 160)));
@@ -206,7 +207,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .filter_map(|k| k.get("sciezka").and_then(Value::as_str))
                 .filter(|k| t.tresc.contains(&format!("[[{k}")))
                 .count();
-            let p = 3 * trafione_frazy(t, &tytul) + 2 * trafione_frazy(t, &tresc) + kand;
+            // zdanie bliskie linii tematu: szkic często nie nazywa tematu, tylko zmienia to, co w nim stoi
+            let zbiezne = t
+                .tresc
+                .lines()
+                .filter(|l| l.starts_with("- "))
+                .map(rdzenie)
+                .filter(|l| {
+                    fakty.iter().any(|f| {
+                        let n = f.intersection(l).count();
+                        n >= 3 && 2 * n >= f.len()
+                    })
+                })
+                .take(3)
+                .count();
+            let p = 3 * trafione_frazy(t, &tytul) + 2 * trafione_frazy(t, &tresc) + kand + zbiezne;
             if p > 0 {
                 bliskie.push((p, t));
             }
