@@ -306,7 +306,7 @@ fn zywa_bez_startu(pid: i32, r: &Value, teraz: f64) -> bool {
 
 fn zywa(r: &Value, teraz: f64) -> bool {
     match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 0) {
-        Some(pid) if cfg!(target_os = "linux") => start_procesu(pid) == r["start"].as_u64(),
+        Some(pid) if cfg!(target_os = "linux") => r["start"].as_u64().is_some_and(|s| start_procesu(pid) == Some(s)),
         Some(pid) => zywa_bez_startu(pid, r, teraz),
         None => teraz - r["od"].as_f64().unwrap_or(0.0) < BEZ_PROCESU_S,
     }
@@ -662,5 +662,15 @@ mod testy {
         let martwy_pid = zakonczony.id() as i32;
         zakonczony.wait().unwrap();
         assert!(!zywa_bez_startu(martwy_pid, &json!({"pid": martwy_pid, "do": null}), T));
+    }
+
+    #[test]
+    fn start_null_nie_trzyma_rezerwacji_na_zawsze() {
+        assert!(!zywa(&json!({"pid": 999_999_999, "start": null}), T));
+        assert!(!zywa(&json!({"pid": std::process::id(), "start": null}), T));
+        assert!(!zywa(&json!({"pid": 0, "start": null}), T));
+        let pid = std::process::id() as i32;
+        assert!(zywa(&json!({"pid": pid, "start": start_procesu(pid)}), T));
+        assert!(!zywa(&json!({"pid": pid, "start": 0}), T));
     }
 }
