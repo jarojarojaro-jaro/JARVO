@@ -51,7 +51,8 @@ def historia(monkeypatch, zegar):
             return {"jobs": [{"name": n, "conclusion": "cancelled" if w == testy.BEZ_MASZYNY else w,
                               "steps": [] if w == testy.BEZ_MASZYNY else [{}]}
                              for n, w in biegi[int(sciezka.split("/")[2])]["zadania"].items()]}
-        return {"workflow_runs": list(reversed(biegi))}
+        sha = sciezka.partition("head_sha=")[2].partition("&")[0]
+        return {"workflow_runs": [b for b in reversed(biegi) if sha in ("", b["head_sha"])]}
     monkeypatch.setattr(testy, "api", api)
 
     class H:
