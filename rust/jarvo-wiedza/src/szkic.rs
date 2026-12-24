@@ -22,7 +22,7 @@ use crate::dopytanie;
 use crate::metody_ix::tekst_wymagany;
 use crate::przed::{self, Profil, przytnij};
 use crate::sesja_omp;
-use crate::szukanie::{Szukanie, rdzenie};
+use crate::szukanie::{self, Szukanie, rdzenie};
 use crate::zdanie;
 
 pub const WAZNOSC_S: u64 = 60;
@@ -389,6 +389,10 @@ fn nowy(home: &Path, sesja: &str, klucz: &str, nr: u64, tekst: &str, poprzednie:
     };
     let sk = &baza.sk;
     let mut ix = Indeks::nowy(sk.clone())?;
+    if baza.wlasna {
+        // notatki tej bazy pisze sam agent sesji, między turami i bez indeksowania
+        szukanie::odswiez_przed_tura(&mut ix)?;
+    }
     let klient = KlientWektorow::nowy(&baza.wektory, None);
     let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> = if klient.dostepny() { Some(&klient) } else { None };
     let kandydaci = dopytanie::szukaj(
