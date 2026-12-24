@@ -1342,13 +1342,11 @@ pub fn zapisz_czekajace(cfg: &Konfig, d: &Value) -> Result<(), Blad> {
     przenosne::zapisz_platformowo(&cfg.stan.join(CZEKAJACE), &tekst)
 }
 
-/// `_blokada`: blokada rejestru i linków czekających. Na Linuksie i macOS `flock` (czekanie przerywalne sygnałem),
-/// na Windows bez blokady jak brak `fcntl` w Pythonie.
-#[cfg(unix)]
+/// `_blokada`: blokada rejestru i linków czekających. Czekanie na nią da się przerwać.
 pub fn zablokuj<E: From<Blad>>(
     cfg: &Konfig,
     przerwanie: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<Option<przenosne::Blokada>, E> {
+) -> Result<przenosne::Blokada, E> {
     fs::create_dir_all(&cfg.stan).map_err(|e| E::from(Blad::systemu(e, &cfg.stan)))?;
     let zamek = przenosne::Zamek::new(&zlacz_pathlib(&cfg.stan, Path::new(BLOKADA)), true);
     let mut blad_przerwania: Option<E> = None;
@@ -1360,19 +1358,10 @@ pub fn zablokuj<E: From<Blad>>(
         }
     });
     match wynik {
-        Ok(blokada) => Ok(Some(blokada)),
+        Ok(blokada) => Ok(blokada),
         Err(_) if blad_przerwania.is_some() => Err(blad_przerwania.take().expect("przerwanie")),
         Err(b) => Err(E::from(b)),
     }
-}
-
-/// `_blokada` na systemach bez `fcntl`: brak blokady.
-#[cfg(not(unix))]
-pub fn zablokuj<E: From<Blad>>(
-    _cfg: &Konfig,
-    _przerwanie: &mut dyn FnMut() -> Result<(), E>,
-) -> Result<Option<przenosne::Blokada>, E> {
-    Ok(None)
 }
 
 fn pop_swiezy(v: &mut Value) -> Result<bool, Blad> {
