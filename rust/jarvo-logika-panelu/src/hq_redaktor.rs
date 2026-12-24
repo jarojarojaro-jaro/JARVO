@@ -326,7 +326,12 @@ static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
         .expect("stały wzorzec")
 });
-static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]\s+|\n+").expect("stały wzorzec"));
+static O_PROSBIE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)twoje przypomnienie|odpowiedź na twoj|na twoją prośbę").expect("stały wzorzec"));
+/// Nie działa wszystko naraz, a nie jedno zadanie.
+static AWARIA_OGOLNA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)").expect("stały wzorzec"));
+static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]+\s+|\n+|\s[-–]\s").expect("stały wzorzec"));
 /// Coś nie działa, a nie „nie zdążył” albo „przepadło”.
 static AWARIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)nie dział|nie startuj|nie wystart|nie odpowiad|nie ma (?:\w+ )?(?:narzędzi|dostępu|telefonu)|bez (?:telefonu|dostępu|narzędzi)|padł|błąd|błęd|awari|rozładow|zepsu|przerwan|nie zadział")
@@ -358,6 +363,11 @@ static ZAROBIL: LazyLock<Regex> =
 /// Pytanie, na które odpowiada się treścią, a nie „tak”.
 static PODAJ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]|gdzie|kiedy|któr|czy podasz)").expect("stały wzorzec"));
+/// Wiersz, który `z_data` stawia nad wpisem.
+static DATA_WPISU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
+static DZISIAJ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"dzi[sś]|\bdo \d{1,2}:\d\d").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
         .expect("stały wzorzec")
@@ -651,7 +661,7 @@ pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
 
 fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
-    let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 {
+    let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
         vec![&d.tekst]
     } else {
         KONCE_ZDAN.split(&d.tekst).collect()
@@ -1130,8 +1140,8 @@ impl Sprawdzanie<'_> {
             Some("bez źródła".to_owned())
         } else if NAZWA_PLIKU.is_match(&t.pl) {
             Some("nazwa pliku".to_owned())
-        } else if t.pl.to_lowercase().contains("twoje przypomnienie") {
-            Some("o tym, że to przypomnienie, mówi karta".to_owned())
+        } else if O_PROSBIE.is_match(&t.pl) {
+            Some("mówi o jego prośbie, a nie o wyniku".to_owned())
         } else if t.pl.chars().count() > maks {
             Some("za długie".to_owned())
         } else if let Some(l) = podstawa.obca_liczba(&t.pl).or_else(|| podstawa.obca_liczba(&t.en)) {
@@ -1149,21 +1159,64 @@ impl Sprawdzanie<'_> {
     }
 }
 
-/// Termin z odpowiedzi modelu; godzina musi stać w źródle, sama data oznacza koniec dnia.
+/// Termin z odpowiedzi modelu; dzień musi stać w źródle przy tej sprawie, a godzina gdziekolwiek w źródle. Sama data
+/// oznacza koniec dnia.
 fn termin(v: &Value, podstawa: &Podstawa) -> Option<f64> {
     let t = pole(v, "termin");
+    let dzien = NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok()?;
+    if !dzien_przy_sprawie(dzien, pole(v, "pl"), &podstawa.male) {
+        return None;
+    }
     let chwila = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M")
         .ok()
         .filter(|_| podstawa.obca_liczba(&t[11..]).is_none())
-        .or_else(|| {
-            NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d")
-                .ok()?
-                .and_hms_opt(23, 59, 0)
-        })?;
+        .or_else(|| dzien.and_hms_opt(23, 59, 0))?;
     Local
         .from_local_datetime(&chwila)
         .earliest()
         .map(|d| d.timestamp() as f64)
+}
+
+/// Czy źródło podaje ten dzień w wierszu o tej sprawie (albo pod jej nagłówkiem). Bez tego termin jednego konkursu
+/// ląduje przy drugim.
+fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
+    let nazwy = nazwy_od_poczatku(pytanie);
+    let szukane = if nazwy.is_empty() { slowa_od(pytanie, 4) } else { nazwy };
+    let o_sprawie = |l: &str| !slowa_od(l, 4).is_disjoint(&szukane);
+    let (d, m) = (dzien.day(), dzien.month());
+    let zapisy = [
+        format!("{d}.{m:02}"),
+        format!("{d}.{m}"),
+        format!("{d:02}.{m:02}"),
+        format!("{d} {}", MIESIACE[dzien.month0() as usize]),
+        dzien.format("%Y-%m-%d").to_string(),
+    ];
+    let jest = |l: &str| {
+        zapisy.iter().any(|z| {
+            l.match_indices(z.as_str()).any(|(i, _)| {
+                !l[..i].ends_with(|c: char| c.is_ascii_digit())
+                    && !l[i + z.len()..].starts_with(|c: char| c.is_ascii_digit())
+            })
+        })
+    };
+    let naglowek = z_data_dnia(dzien);
+    let mut z_dnia = false;
+    let mut temat = false;
+    zrodlo.lines().any(|l| {
+        if DATA_WPISU.is_match(l) {
+            z_dnia = l.starts_with(&naglowek);
+            temat = false;
+            return false;
+        }
+        if l.starts_with('#') || l.starts_with("**") || l.trim_end().ends_with(':') {
+            temat = o_sprawie(l);
+        }
+        (o_sprawie(l) || temat) && (jest(l) || (z_dnia && DZISIAJ.is_match(l)))
+    })
+}
+
+fn z_data_dnia(dzien: NaiveDate) -> String {
+    dzien.format("%Y-%m-%d %-d.%m ").to_string()
 }
 
 fn ta_sama(a: &Karta, b: &Karta) -> bool {
@@ -1248,10 +1301,15 @@ pub fn przyjmij(
                 }
                 if let Some(t) = sp.tekst(p, &zrodla, 180) {
                     let podstawa = sp.podstawa(&zrodla);
+                    let termin = termin(p, &podstawa);
+                    if termin.is_none() && !pole(p, "termin").is_empty() {
+                        sp.odrzucone
+                            .push(format!("termin {} bez pokrycia: {tresc}", pole(p, "termin")));
+                    }
                     let po_tak = p.get("po_tak").and_then(|t| sp.tekst(t, &zrodla, 160));
                     karta.pytania.push(Pytanie {
                         t,
-                        termin: termin(p, &podstawa),
+                        termin,
                         z: zrodla,
                         od: teraz,
                         powod: pole(p, "powod").to_owned(),
@@ -1380,6 +1438,9 @@ pub fn przyjmij(
             && !pytanie.is_empty()
             && !PIENIADZE.is_match(&pytanie)
         {
+            for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
+                bez_osieroconych(k, std::slice::from_ref(&pytanie));
+            }
             wynik.zlecenia.push(Zlecenie {
                 profil: w.profil.clone(),
                 pytanie,
@@ -1585,6 +1646,35 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
             })
             .map(|o| format!("nie zgadza się ze źródłem ({o}); popraw albo usuń")),
     );
+    u
+}
+
+/// Pytania o fakt, który właściciel już o sobie podał. Pytanie zbiorcze ma zostać bez tej części.
+pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
+    let mut u = Vec::new();
+    for p in wynik.karty.iter().flat_map(|(_, k)| &k.pytania).filter(|p| p.odp.is_none()) {
+        let pyta = bez_ogonkow(&p.t.pl);
+        for d in dopiski.iter().filter(|d| FAKT_O_NIM.is_match(&d.tekst)) {
+            let mowi = bez_ogonkow(&d.tekst);
+            let to_samo = [
+                (&["studi"][..], &["wyksztalc", "studi", "dyplom", "stopien"][..]),
+                (&["angielsk"][..], &["angielsk"][..]),
+                (&["mieszkam"][..], &["miasto", "mieszka"][..]),
+            ]
+            .iter()
+            .any(|(fakt, pytanie)| {
+                fakt.iter().any(|f| mowi.contains(f)) && pytanie.iter().any(|f| pyta.contains(f))
+            });
+            if to_samo {
+                u.push(format!(
+                    "część pytania „{}” już ma odpowiedź: „{}”. Zapytaj tylko o to, czego nie podał, także w zdaniach",
+                    p.t.pl,
+                    skroc(d.tekst.trim(), 200)
+                ));
+                break;
+            }
+        }
+    }
     u
 }
 
@@ -1831,13 +1921,16 @@ fn o_tym_samym(a: &Pytanie, b: &Pytanie) -> bool {
 
 /// Awaria minęła: to samo zadanie oddało później normalny raport.
 pub fn awaria_minela(k: &Karta, zrodla: &[&Wpis], nowe: &[Wpis]) -> bool {
-    k.rodzaj == "zepsute"
-        && nowe.iter().any(|n| {
-            !NIE_ZROBIONE.is_match(&n.tekst)
-                && zrodla
-                    .iter()
-                    .any(|z| z.profil == n.profil && z.nazwa == n.nazwa && z.ts < n.ts && z.id != n.id)
-        })
+    if k.rodzaj != "zepsute" {
+        return false;
+    }
+    let dobre = || nowe.iter().filter(|n| !NIE_ZROBIONE.is_match(&n.tekst));
+    let ruszyly = || dobre().filter(|n| zrodla.iter().all(|z| z.ts < n.ts)).map(|n| &n.nazwa).collect::<HashSet<_>>().len();
+    dobre().any(|n| {
+        zrodla
+            .iter()
+            .any(|z| z.profil == n.profil && z.nazwa == n.nazwa && z.ts < n.ts && z.id != n.id)
+    }) || (AWARIA_OGOLNA.is_match(&tekst_karty(k)) && ruszyly() >= 3)
 }
 
 /// Agent poza Jarvem ma jedną kartę z pytaniami: pięć osobnych kart od Hackera spycha resztę z wierzchu.
@@ -2537,6 +2630,26 @@ mod testy {
         assert_eq!((k.zdania.len(), k.pytania.len()), (1, 2));
         let z = znane_fakty(&k, &dopiski);
         assert_eq!((z.len(), z[0].slowa), (1, Some(2)));
+    }
+
+    #[test]
+    fn termin_jednego_konkursu_nie_laduje_przy_drugim() {
+        let zrodlo = "2026-12-24 24.12 08:48\n| 24.12 23:59 | submisja | oobe protocol | 20 usdc |\n- petfinder: czeka na weryfikację kaggle\n- pi next: konto pi do 13:00\n";
+        let dnia = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let jest = |d, p| dzien_przy_sprawie(dnia(d), p, zrodlo);
+        assert!(jest(24, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
+        assert!(!jest(24, "Czy zrobisz weryfikację na Kaggle?"));
+        assert!(jest(24, "Czy założysz konto Pi?"));
+        assert!(!jest(2, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
+    }
+
+    #[test]
+    fn odpuszczenie_jednej_rzeczy_nie_rusza_drugiej_z_tej_samej_wiadomosci() {
+        let d = [Dopisek {
+            tekst: "dobra to jebac to factoru - a co z tym Co z Fireworks, gdzie czeka decyzja?".to_owned(),
+            ..Dopisek::default()
+        }];
+        assert!(!odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d));
     }
 
     #[test]

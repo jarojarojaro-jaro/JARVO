@@ -1,7 +1,7 @@
 //! Redaktor Aktualizacji po stronie panelu: sprawy w `raporty.db`, wywołanie modelu w tle i trasy `/aktualizacje`.
 //! Sito, prompt i sprawdzanie odpowiedzi: `jarvo_logika_panelu::hq_redaktor`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -171,6 +171,7 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
     for runda in 0..POPRAWEK {
         let mut do_modelu = uwagi.clone();
         do_modelu.extend(red::oddane(&wynik));
+        do_modelu.extend(red::juz_podane(&wynik, &w.dopiski));
         if runda > 0 {
             do_modelu.extend(red::prosby_o_pieniadze(&wynik, &w.sprawy, &w.wpisy));
         } else {
@@ -272,9 +273,24 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         })
         .collect();
     let pytanie = sedzia::pytanie(teraz, &karty, &wpisy, &w.dopiski, &w.tlo);
-    let mut raz =
-        || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| sedzia::zastosuj(&o, &karty, &wpisy, w.dopiski.len(), &w.tlo));
-    let mut oceny = raz().or_else(|_| raz())?;
+    let zastosuj = |o: &str, utrzymane: &HashSet<(usize, usize)>| {
+        sedzia::zastosuj(o, &karty, &wpisy, w.dopiski.len(), &w.tlo, utrzymane)
+    };
+    let mut raz = || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| Ok((zastosuj(&o, &HashSet::new())?, o)));
+    let (mut oceny, odpowiedz) = raz().or_else(|_| raz())?;
+    // zdjęcie decyzji to możliwa zgubiona sprawa, więc każde potwierdza drugie pytanie na samych dowodach
+    let zdjete: Vec<sedzia::Zdjete> = oceny.iter().flat_map(|o| o.zdjete.clone()).collect();
+    if !zdjete.is_empty() {
+        let pytanie = sedzia::odwolanie(teraz, &zdjete, &karty, &wpisy, &w.dopiski, &w.tlo);
+        let mut raz = || pytaj(sedzia::SYSTEM_ODWOLANIA, &pytanie).and_then(|o| sedzia::niesluszne(&o, &zdjete));
+        let utrzymane = raz().or_else(|_| raz())?;
+        if !utrzymane.is_empty() {
+            oceny = zastosuj(&odpowiedz, &utrzymane)?;
+            wynik
+                .odrzucone
+                .push(format!("odwołanie: wraca {} z {}", utrzymane.len(), zdjete.len()));
+        }
+    }
     let stare_oceny = oceny.split_off(nowe.len());
     for ((id, _), o) in nowe.drain(..).zip(oceny) {
         match (o.karta, id) {
@@ -1648,15 +1664,19 @@ mod testy {
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
         let mut systemy = Vec::new();
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
-            systemy.push(s == sedzia::SYSTEM);
+            systemy.push([sedzia::SYSTEM, sedzia::SYSTEM_ODWOLANIA].iter().position(|x| *x == s));
             assert!(
                 t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"),
                 "{t}"
             );
-            Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())
+            Ok(match s == sedzia::SYSTEM {
+                true => r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#,
+                false => r#"{"slusznie":[1]}"#,
+            }
+            .to_owned())
         })
         .unwrap();
-        assert_eq!(systemy, [true], "bez nowych wpisów pracuje sam sędzia");
+        assert_eq!(systemy, [Some(0), Some(1)], "bez nowych wpisów pracuje sam sędzia");
         assert!(p.grupa("wierzch").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
     }
