@@ -9,7 +9,8 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 2. **Jedna notatka = jeden fakt, decyzja, lekcja albo rzecz.** 50–150 słów, tytuł, który da się powiedzieć na głos,
    pierwsze zdanie po tytule = streszczenie (pogrubione; trafia do INDEX i do przypomnień agentów).
 3. **Aktualizuj, nie dubluj.** Zanim powstanie notatka, szukaj istniejącej (`jarvo skrypt wiedza szukaj`, INDEX). Ten sam temat = ta sama
-   notatka z nową datą `zmieniono`.
+   notatka z nową datą `zmieniono`. Ważny, stały wątek ma jeden główny temat w `tematy/`: nowa rzecz o nim to wpis w tym
+   temacie, nie nowa notatka obok.
 4. **Sprzeczność nie nadpisuje.** Nowe źródło przeczy notatce → obie wersje z datami i źródłami, `status: sprzeczna`, sprawa na
    liście lintu. Rozstrzyga człowiek (orzeczenie) albo nowsze, pewniejsze źródło. Decyzja właściciela (rozmowa z nim, jego
    orzeczenie) nowsza niż notatka to nie sprzeczność, tylko aktualizacja: notatka mówi nową decyzję z datą (dawną jednym zdaniem).
@@ -48,6 +49,7 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 | `inspiracje/strony/<branża>/` | strony referencyjne branż słabo pokrytych w katalogu Inspo (własny format: karta `<domena>.md` + katalog `<domena>/` z `DESIGN.md`, tokenami i zrzutami); pisze Web skillem `inspiracje-stron`; inspiracja, nie wzór do kopiowania, zrzuty tylko do użytku wewnętrznego | `inspiracje/_hub-inspiracje` |
 | `user/` | `USER.md` (własny format), `pamięć jarva o tobie` (lustro `memories/USER.md`, typ `tozsamosc`) i notatki o Tobie: firma, oferta, klienci, głos marki, decyzje, preferencje | `user/_hub-ty` |
 | `podmioty/` | firmy, ludzie w rolach publicznych, narzędzia, usługi, konta: JEDNA notatka na podmiot, nowy fakt dopisywany do niej z datą | `podmioty/_hub-podmioty` |
+| `tematy/` | główne tematy (typ `temat`, sekcja „Główny temat”): najważniejsze wątki właściciela, każdy cały w jednej notatce; `tematy/dziennik/` trzyma starsze wpisy miesiącami; pisze tylko kompilacja, sama zakłada nowy temat, gdy wątek wraca | `tematy/_hub-tematy` |
 | `archiwum/` | notatki wycofane i zastąpione (`jarvo skrypt wiedza archiwizuj`, zasiew dla agenta spoza floty) w układzie dawnej ścieżki; frontmatter `status: wycofana`, `wycofano`, `powod`, opcjonalnie `zastapiona_przez`; poza wyszukiwaniem, przypomnieniami i kompilacją; link i stara ścieżka prowadzą do następcy | `archiwum/_hub-archiwum` |
 | `pojecia/` | metody, wzorce, definicje, lekcje ogólne | `pojecia/_hub-pojecia` |
 | `orzeczenia/` | `wszyscy.md`, `<agent>.md`, `marki/<marka>.md` | `orzeczenia/_hub-orzeczenia` |
@@ -58,7 +60,7 @@ i człowiek. Pełny projekt: `docs/WIEDZA.md` w repo (kopia w `zrodla/jarvo-repo
 | `fleet/skille/` | jeden węzeł na skill floty (własny i wspólny), generowany przy zasiewie z repo: opis, agenci, powiązane skille, skrypty, materiały; nie edytuj, poza domyślnym szukaniem (`folder=fleet`) | linkowane z hubów agentów |
 | `bledy/` | księga błędów: jedna notatka (typ `blad`) na rodzaj błędu narzędzia albo pracy agenta, z sygnaturami, objawem, przyczyną, krokiem „jak poprawnie” i licznikiem wystąpień (format niżej); wtyczka dopisuje ten krok pod wynikiem narzędzia z sygnaturą; zasiew z repo dokłada tylko nowe notatki | `bledy/_hub-bledy` |
 
-Pliki specjalne w korzeniu: `_hub-skarbiec.md` (strona główna), `INDEX.md` (generowany), `LOG.md` (tylko dopisywanie),
+Pliki specjalne w korzeniu: `.tematy.json` (które tagi mają temat i licznik wpisów z ostatnich dni; pisze kompilacja), `_hub-skarbiec.md` (strona główna), `INDEX.md` (generowany), `LOG.md` (tylko dopisywanie),
 `LINT.md` (ostatni raport), `SCHEMA.md` (ten plik), `.klucze.json` (klucze notatek do wyszukiwania: pytania, którymi możesz
 o notatkę zapytać, i słowa, których w niej nie ma; piszą je kompilacja i `jarvo skrypt wiedza klucze`). Bloki `<!-- Jarvo:GEN … -->`
 w hubach są generowane: nie edytuj ich ręcznie.
@@ -71,7 +73,7 @@ folderu): ręczne przenoszenie plików zostawia martwe linki; po starych przenos
 
 ```markdown
 ---
-typ: fakt              # hub | agent | projekt | podmiot | pojecie | fakt | decyzja | lekcja | blad | zrodlo | rozmowa | skill, tozsamosc (tylko zasiew)
+typ: fakt              # hub | agent | projekt | podmiot | pojecie | fakt | decyzja | lekcja | blad | temat | zrodlo | rozmowa | skill, tozsamosc (tylko zasiew)
 tagi: [web, wydajnosc]
 utworzono: 2026-09-30
 zmieniono: 2026-09-30
@@ -98,6 +100,14 @@ Linki: `[[ścieżka w skarbcu bez .md|etykieta]]`; sama nazwa pliku też działa
 `[właściciel, szef]`, dla klienta jego skrót. Gdy alias pada w pytaniu (także w odmianie: „szefa”, „szefowej”), szukanie
 dopisuje do pytania tytuł tej notatki, więc przypomnienie trafia w podmiot, choć pytanie go nie nazywa. Aliasy pisze
 człowiek albo kompilacja (tylko dla podmiotów i notatek w `user/`, przy aktualizacji dopisuje nowe).
+
+## Główny temat (`tematy/`)
+
+Stałe sekcje w tej kolejności: Stan teraz, Decyzje właściciela, Plan, Czego się nauczyliśmy, Linki i badania, Otwarte pytania,
+Dziennik. Jeden wpis to jedna linia, najnowsza na górze: `- 2026-12-24 · Zdanie z liczbą i nazwą. Cytat: „…”. ([[źródło|skąd]])`.
+Kompilacja dopisuje linie i nigdy nie przepisuje starych: linia, którą zmieniła nowsza decyzja albo nowszy stan, przechodzi
+w całości do Dziennika. Nowy temat, połączenie i przemianowanie na słowa właściciela: `wiedza_zapisz` z `typ: temat`, `tytul`
+(nazwa), `tagi` (inne nazwy), `tresc` (jedno zdanie, o czym jest) i `polacz_z` (temat albo notatka, która ma do niego wejść).
 
 ## Błąd (księga błędów `bledy/`)
 

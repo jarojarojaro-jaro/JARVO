@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.
+- Pytanie o główny temat dostaje przed odpowiedzią jego aktualny stan i decyzje.
+- Mózg otwiera się na spisie: główne tematy, a pod nimi działy z jednym zdaniem.
 - Pasek prac nad polem wiadomości pokazuje tylko to, co trwa: skończone znika od razu.
 - W pierwszej sesji Jarvo nawiązuje do planu, który zapisał na tablicy w pierwszym spotkaniu.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.

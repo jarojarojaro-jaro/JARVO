@@ -83,7 +83,8 @@ miejscu. Dostajesz istniejące tematy i tagi, które często się powtarzają, z
 - "nalezy": tag jest częścią albo inną nazwą istniejącego tematu (podaj jego "sciezka");
 - "nowy": osobny ważny wątek; kilka tagów o tym samym to jeden temat (ta sama "nazwa"); nazwa krótka, jak się o tym mówi;
   "nazwy": do 8 słów i fraz, którymi właściciel nazywa ten wątek w rozmowie; "opis": jedno zdanie, o czym jest temat;
-- "nie": rodzaj notatki, słowo ogólne, jednorazowa sprawa, pojedyncza usługa albo konto.
+- "nie": rodzaj notatki, słowo ogólne, sposób pracy (research, źródła, audyt, test, raport), jednorazowa sprawa, pojedyncza
+  usługa albo konto.
 Bądź oszczędny: lepiej mniej tematów niż dwa o tym samym. Odpowiadasz WYŁĄCZNIE JSON:
 {"tagi": [{"tag": "…", "decyzja": "nalezy|nowy|nie", "sciezka": "tematy/…", "nazwa": "…", "nazwy": ["…"], "opis": "…"}]}"#;
 

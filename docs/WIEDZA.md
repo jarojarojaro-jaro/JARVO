@@ -38,7 +38,7 @@ do skarbca przy wdrożeniu i czytany przez kompilację i przez agentów, gdy pis
 2. **Jedna notatka = jeden fakt, decyzja, lekcja albo rzecz.** 50–150 słów, tytuł, który da się powiedzieć na głos
    („bramka jakości blokuje przy KRYTYCZNE”), pierwsze zdanie = streszczenie (to ono trafia do `INDEX.md` i do przypomnień).
 3. **Aktualizuj, nie dubluj.** Zanim powstanie notatka, kompilacja szuka istniejącej (wyszukiwarka + INDEX). Ten sam temat
-   to ta sama notatka z nową datą `zmieniono`.
+   to ta sama notatka z nową datą `zmieniono`. Ważny, stały wątek ma jeden główny temat (§6b).
 4. **Sprzeczność nie nadpisuje.** Gdy nowe źródło przeczy notatce, obie wersje zostają z datami i źródłami, notatka dostaje
    `status: sprzeczna` i trafia na listę lintu. Rozstrzyga człowiek (orzeczenie) albo nowsze, pewniejsze źródło. Decyzja
    właściciela nowsza niż notatka (rozmowa z nim, jego orzeczenie) to nie sprzeczność, tylko aktualizacja na nową decyzję.
@@ -107,6 +107,7 @@ knowledge/                       # = skarbiec (vault Obsidiana): same pliki Mark
 │   └── <marka>/_hub-<marka>.md  #   hub marki agenta biznesowego (fleet.yaml `marka`, §4a): brand kit i notatki z jego szkiców
 ├── inspiracje/_hub-inspiracje.md # strony referencyjne branż słabo pokrytych w Inspo (skill Weba `inspiracje-stron`):
 │   └── strony/<branża>/<domena>.md  #   karta strony + katalog <domena>/ (DESIGN.md i tokeny z dembrandta, zrzuty 375/1440)
+├── tematy/_hub-tematy.md        # GŁÓWNE TEMATY (§6b): `<temat>.md`, każdy ważny wątek w jednym miejscu; dziennik/ = starsze wpisy
 ├── user/_hub-ty.md              # USER.md (bez zmian), `opowieść właściciela` (jego słowa, §3), `pamięć jarva o tobie` (lustro USER.md Hermesa, §2a) i fakty o Tobie
 ├── podmioty/_hub-podmioty.md    # firmy, ludzie (tylko publiczne role), narzędzia, konkurenci, dostawcy: jedna notatka na rzecz
 ├── pojecia/_hub-pojecia.md      # metody, wzorce, definicje, lekcje ogólne („bramka jakości”, „test A/B/C bayesowski”)
@@ -131,6 +132,7 @@ Poza skarbcem: indeks wyszukiwarki `state/wiedza.db` (SQLite FTS5, odtwarzalny z
 | `brands/`, `inspiracje/` (własne formaty) | skille skryptami: `brand-z-url` (Web, Studio), `inspiracje-stron` (Web: `brand_extract.sh --kit`, `screenshots.cjs`, karta strony) | „naucz się marki”; branża słabo pokryta w katalogu Inspo |
 | `brands/<marka>/` agenta biznesowego (§4a) | `zasiej` (hub marki), kompilacja (notatki z jego szkiców), skille marki (brand kit) | wdrożenie, kompilacja |
 | `bledy/` (księga błędów, §4b) | kompilacja (szkice `typ: blad`), `zasiej` (tylko nowe notatki z `wiedza/bledy/` repo); licznik przypomnień wtyczka w `state/bledy-licznik.json` | po rozwiązaniu nowego błędu, wdrożenie |
+| `tematy/`, `.tematy.json` (§6b) | tylko kompilacja: wpisy ze szkiców, nowe tematy, prośby właściciela (`typ: temat`) | każda kompilacja |
 | `INDEX.md`, listy notatek w hubach (bloki `Jarvo:GEN`), indeks FTS5 | `jarvo skrypt wiedza indeksuj` (0 tokenów, deterministycznie z plików) | po każdej kompilacji, zasiewie, na żądanie |
 | `LINT.md` | lint (0 tokenów) | co tydzień i przed kompilacją |
 | `jarvo/`, `user/pamięć jarva o tobie` (§2a) | tylko `zasiej` (tożsamość z buildu, mapa z MAPA.md i danych instalacji) i lustro pamięci (zasiew, wtyczka, zapis z Mózgu) | wdrożenie, każda zmiana pliku pamięci |
@@ -138,7 +140,7 @@ Poza skarbcem: indeks wyszukiwarki `state/wiedza.db` (SQLite FTS5, odtwarzalny z
 
 **Jedna definicja folderów:** `wiedza.FOLDERY_SKARBCA` (folder → tytuł huba, plik huba, kto pisze, czy kompilator kładzie
 tu nowe notatki, czy notatki wracają w wyszukiwaniu i przypomnieniach, opis). Z niej biorą: zasiew (katalogi i huby),
-kompilator (`FOLDERY_NOTATEK`: user, projekty, podmioty, pojecia, bledy, rozmowy; plus `agenci/<agent>/` i `brands/<marka>/`),
+kompilator (`FOLDERY_NOTATEK`: user, projekty, podmioty, pojecia, bledy, rozmowy; plus `agenci/<agent>/` i `brands/<marka>/`; główne tematy ma osobną drogą, §6b),
 wyszukiwanie, przypomnienia i wektory (`POZA_WYSZUKIWANIEM`: zrodla, skrzynka, archiwum), INDEX,
 lint i `jarvo doctor`; Mózg (`hq/web/src/63-mozg.js`) ma test zgodności części z tą listą i z `KOLEJNOSC_TOZSAMOSCI`.
 Statusy: `wiedza.STATUSY` (doszło `wycofana`), typy: `wiedza.TYPY` (doszło `tozsamosc`).
@@ -215,7 +217,7 @@ i puste znaczniki bloków generowanych `<!-- Jarvo:GEN agenci|skille|arsenal|sci
 
 ```markdown
 ---
-typ: fakt              # hub | agent | projekt | podmiot | pojecie | fakt | decyzja | lekcja | zrodlo | rozmowa
+typ: fakt              # hub | agent | projekt | podmiot | pojecie | fakt | decyzja | lekcja | temat | zrodlo | rozmowa
 tagi: [web, wydajnosc]
 utworzono: 2026-09-30
 zmieniono: 2026-09-30
@@ -546,6 +548,40 @@ operacja) i po, wpis w LOG, indeks, INDEX i listy hubów od nowa (`wiedza.porzad
   albo pierwsze słowo nazwy pliku), dopisuje się z datą do notatki podmiotu zamiast nowej notatki. Kandydaci: cały skarbiec
   plus po 2 najbliższe z `podmioty/` i `user/`; bez archiwum, tożsamości i orzeczeń. Tabela przypadków: `tests/test_wiedza_mozg.py`.
 
+### 6b. Główne tematy: jedna notatka na ważny wątek
+
+Właściciel wraca do tych samych spraw tygodniami. Każda taka sprawa ma jedną notatkę w `tematy/` i wszystko, co o niej
+padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec/src/tematy.rs` (format),
+`rust/jarvo-wiedza/src/tematy.rs` (dopisywanie, wybór tematu do pytania), `rust/jarvo-wiedza/src/kompilacja/tematy.rs`
+(model i zakładanie). Obieg jest ten sam co zawsze: szkic w `skrzynka/`, kompilacja, indeks, przypomnienie.
+
+- **Budowa.** Stałe sekcje: Stan teraz (najwyżej ok. 15 linii), Decyzje właściciela (z cytatem i datą), Plan, Czego się
+  nauczyliśmy, Linki i badania, Otwarte pytania, Dziennik. Wpis to jedna linia z datą i linkiem do źródła, najnowsza na
+  górze. Nadmiar sekcji przechodzi do Dziennika, a starszy Dziennik do `tematy/dziennik/<temat> RRRR-MM`.
+- **Dopisywanie.** Kompilacja daje modelowi do szkicu najwyżej 3 bliskie tematy (nazwa, inne nazwy, podobne linie).
+  Model oddaje wpisy (`decyzja: temat`), a kod dopisuje linie i sam nic nie przepisuje, więc dwa szkice naraz się nie
+  zgubią. Linię zmienioną nowszą model wskazuje numerem i przechodzi ona w całości do Dziennika; decyzję właściciela
+  zmienia tylko nowsza decyzja. Wpis z liczbą, której nie ma w źródle, nie wchodzi. Zdania szkicu, których model nie oddał
+  w żadnym wpisie, kod dopisuje dosłownie (`dopisane_kodem`). Gdy „Stan teraz” urośnie ponad 15 linii, model wybiera 12
+  najważniejszych, a reszta przechodzi do Dziennika.
+- **Nowy temat sam.** Po kompilacji, gdy skrzynka jest pusta, kod liczy tagi: wątek z co najmniej 6 notatkami w 4 dniach
+  i 4 rozmowami (albo poprawkami właściciela) trafia do modelu, który mówi: należy do tematu X, nowy albo nie. Najwyżej
+  jeden nowy temat na kompilację i dwa na dobę. Decyzje o tagach stoją w `<skarbiec>/.tematy.json`, więc to samo pytanie
+  nie wraca co noc, a drugi temat o tym samym nie powstaje. Nowy temat od razu zbiera to, co skarbiec już wie, z linkami
+  do notatek; notatki zostają na miejscu.
+- **Na słowa właściciela.** „Załóż temat X”, „połącz X z Y”: `wiedza_zapisz` z `typ: temat` i `polacz_z` (CLI: `jarvo skrypt
+  wiedza zapisz --typ temat --polacz-z …`). Dołączana duża notatka oddaje swoje sekcje w całości, a jej ścieżka prowadzi
+  do tematu (archiwum z następcą).
+- **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (stan, decyzje i linie najbliższe
+  pytaniu, do ok. 1800 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
+  tematów nie widzi.
+- **Licznik.** `jarvo skrypt wiedza status` (`--json`: pole `tematy`) mówi, ile wpisów z doby trafiło do tematów, ile notatek
+  powstało luzem, ile tematów przybyło i które stoją: trzy rozmowy z nazwą tematu bez żadnego wpisu.
+- **Aktualizacja i nowa instalacja.** Tematy są w skarbcu, więc aktualizacja Jarva ich nie rusza. Świeża instalacja ma pusty
+  folder, a tematy powstają z rozmów jej właściciela.
+
+Testy: `tests/test_tematy.py` (cały obieg od rozmowy do następnego przypomnienia, bez duplikatu, licznik, świeża instalacja).
+
 ---
 
 ## 7. Wyszukiwanie i koszt
@@ -670,7 +706,8 @@ oraz część API dla widoku Mózg w panelu HQ (`dashboard/`: `manifest.json`, t
 Trasy pod `/api/plugins/jarvo-wiedza/`: `GET /note`, `GET /graph`, `GET /search`, `POST /remark`, `GET /pamiec`
 i `PUT /pamiec/{memory|user}`.
 
-Mózg pokazuje graf, treść notatek i wyniki wyszukiwania. Uwaga do notatki trafia do skrzynki jako szkic.
+Mózg pokazuje na wejściu główne tematy (§6b; w `GET /graph` węzeł ma `opis` i `temat`: `wpisow`, `ostatni`, `stan`), a pod
+nimi działy; dalej graf, treść notatek i wyniki wyszukiwania. Uwaga do notatki trafia do skrzynki jako szkic.
 Panel pozwala też czytać i edytować pamięć agenta. Zapis chroni `ochrona.rs` z HQ
 ([HQ.md §3](HQ.md#3-bezpieczeństwo)): wymaga sesji i nagłówka `X-Jarvo-Request: 1`.
 
@@ -835,6 +872,7 @@ Wpisy do [SOURCES.md](SOURCES.md) i [TOOLBOX.md](TOOLBOX.md) dojdą z etapem, w 
 | `rust/jarvo-wiedza/src/ksiega_bledow.rs`, `tests/test_ksiega_bledow.py` | hak `transform_tool_result` księgi błędów (§4b) i jego testy z zasiewem, lintem i kompilacją szkicu `blad` |
 | `wiedza/kompilacja.py` | kompilacja (jeden piszący): szkice → notatki głównym modelem, LOG, INDEX, punkt zapisu; CLI z `--na-sucho` |
 | `tests/test_kompilacja.py` | testy kompilacji z podstawionym modelem |
+| `rust/jarvo-skarbiec/src/tematy.rs`, `rust/jarvo-wiedza/src/tematy.rs`, `rust/jarvo-wiedza/src/kompilacja/tematy.rs`, `tests/test_tematy.py` | główne tematy (§6b): format i licznik, dopisywanie i przypomnienie, model i zakładanie, test całego obiegu |
 | `tests/test_wiedza_marki.py` | zakres agenta biznesowego (§4a): szukanie, czytanie, przypomnienia, szkice, orzeczenia, strażnik, kompilacja |
 | `wiedza/plugin/dashboard/{manifest.json,plugin_api.py,panel.rs}` | API skarbca dla widoku Mózg w panelu HQ: manifest, trasy FastAPI, logika bez FastAPI |
 | `tests/test_wiedza_panel.py` | testy logiki API skarbca |
