@@ -2,6 +2,9 @@
 # Przed każdym pushem: szybka kontrola (scripts/testy.py szybko, do 60 s; w niej jarvo skrypt validate).
 # Włączenie w klonie: git config core.hooksPath scripts/hooks
 korzen=$(git rev-parse --show-toplevel) || exit 1
+# git podaje hakowi GIT_DIR tego repo: testy, które zakładają własne repozytoria, zmieniały nim jego ustawienia (core.bare)
+unset $(git rev-parse --local-env-vars)
+cd "$korzen" || exit 1
 # kontrola czyta katalog roboczy, a na GitHub idzie HEAD
 if ! git -C "$korzen" diff --quiet HEAD 2>/dev/null; then
   echo "pre-push: w katalogu są niezacommitowane zmiany; kontrola sprawdza go razem z nimi" >&2
