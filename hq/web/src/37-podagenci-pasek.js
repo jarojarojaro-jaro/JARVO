@@ -78,7 +78,7 @@ function PozycjaPodgladu({ x, watek, zywe, pierwsza }) {
   }
   if (x.rodzaj !== "agent" && x.rodzaj !== "kroki") return html`<p class="j-msg-sys">${x.tekst}</p>`;
   return html`<div class="j-po-tura">
-    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${true} zywe=${zywe && x.rodzaj === "kroki"} watek=${watek}/>`}
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${true} zywe=${zywe && x.rodzaj === "kroki"} watek=${watek} agent="s:"/>`}
     ${x.tekst && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time><${TrescMd} tekst=${x.tekst} klasa="j-msg-t"/>`}</div>`;
 }
 

@@ -1777,8 +1777,9 @@ innych kanałów etap 6.
 W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na którym pracuje rozmówca (`dostawca` z licznika:
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`limity.rs`, `GET /limity`) pyta źródła
-najwyżej raz na 30 s, przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża ją co 30 s; otwarcie
-wysuwki limitu i powrót do panelu pytają z `?swieze=1` (stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
+najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
+ją co minutę, gdy panel jest na widoku; koniec tury, otwarcie wysuwki limitu i powrót do panelu pytają z `?swieze=1`
+(stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).

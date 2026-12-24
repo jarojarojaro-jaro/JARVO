@@ -1,6 +1,9 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Limit planu w panelu odświeża się co minutę, więc reset konta widać od razu.
+- Subagenci Operatora i Kernela pracują dalej po wgraniu nowej wersji i po końcu tury, także gdy długo czekają na wynik.
+- Panel nie zamienia słowa „karta” w wiadomościach Operatora i Kernela ani tam, gdzie chodzi o kartę graficzną.
 - Pasek prac nad polem wiadomości pokazuje tylko to, co trwa: skończone znika od razu.
 - W pierwszej sesji Jarvo nawiązuje do planu, który zapisał na tablicy w pierwszym spotkaniu.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.

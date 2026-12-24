@@ -352,9 +352,9 @@ function KontekstWybor({ d, onKomenda }) {
 }
 
 // Limit planu rozmówcy (GET /limity): konto dostawcy z licznika, dwa paski (5 h, tydzień) z procentem; klik = wysuwka
-// z planem i odnowieniem. W spoczynku odświeżany co 5 min, a od razu po końcu tury dowolnego rozmówcy, po otwarciu
+// z planem i odnowieniem. Na widoku odświeżany co minutę, a od razu po końcu tury dowolnego rozmówcy, po otwarciu
 // wysuwki i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie).
-const LIMITY_CO_MS = 5 * 60 * 1000;
+const LIMITY_CO_MS = 50 * 1000;                 // próg dla odpytania co minutę
 const LIMITY_PO_POWROCIE_MS = 30 * 1000;
 const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set(), stany: {}, brudne: false, timerKonca: 0 };
 function limityWczytaj(teraz) {
