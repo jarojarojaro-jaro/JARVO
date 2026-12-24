@@ -1,0 +1,29 @@
+# GitHub nie znalazł maszyny (od grudnia 2026 co trzecie zadanie macOS: 15 min czekania i „not acquired by Runner”):
+# to nie jest wynik testów, więc to jedno zadanie rusza jeszcze raz, najwyżej trzy razy (scripts/testy.py ponow). Bez
+# `if`: pominięty przebieg stałby przy commicie jako coś innego niż zielone.
+name: ponow
+
+on:
+  workflow_run:
+    workflows: [ci, natywnie, rdzen]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  bez-maszyny:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      # kod z main, nie z commita przebiegu: zadanie ma prawo zapisu do Actions
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BIEG: ${{ github.event.workflow_run.id }}
+        run: python3 scripts/testy.py ponow "$BIEG"

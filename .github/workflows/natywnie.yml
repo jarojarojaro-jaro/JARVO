@@ -19,98 +19,68 @@
 #     (różnica pusta poza listą wyjątków z powodami w natywnie_e2e.py).
 # Google Chrome: Jarvo bierze go z systemu i sam nie pobiera; obraz ubuntu-24.04-arm go nie ma, więc
 # krok przed migawką instaluje go poleceniem z rady `jarvo doctor`, jak właściciel takiego komputera.
+# Co biegnie, liczy scripts/testy.py plan (tam też macierz nóg): noga rusza, gdy od jej ostatniego zielonego przebiegu
+# zmienił się plik, który jej dotyczy. Zmiana samego panelu, skilla albo testu na żywo to jedna szybka noga L64 z krokami
+# tej części. Windows ma trzy instalacje obok siebie: od zera (dokładnie jak u ludzi, na C:), funkcje i aktualizacja (na
+# D: runnera). Zadanie „Komplet” jest zielone dopiero, gdy na każdym systemie pełna instalacja przeszła dla kodu, który
+# tego systemu dotyczy, także w przebiegu wcześniejszego commita: zielony przebieg = commit może iść do ludzi.
 # Linux: runner nie ma sesji systemd użytkownika (user bus), więc instalacja z JARVO_NO_AUTOSTART=1 (oba przebiegi,
 # inaczej drugi włączałby autostart). Artefakty (logi instalacji i usług, doctor.json, raport, różnica migawek, zrzuty
 # z obszaru e6 w <artefakty>/zrzuty, gdy będą) idą zawsze, ale dopiero po skanie sekretów i z retencją 14 dni: logi
-# i artefakty repo publicznego widzi każdy. Minuty macOS liczą się ×10 (przy repo prywatnym), więc bez pushy na każdy
-# commit: ręcznie, przy tagach v* i przy pushu na main w plikach instalatora i manifestu (dla tagów GitHub nie
-# sprawdza `paths`). Akcje przypięte pełnym SHA (T17); tests/test_ci_natywnie.py pilnuje struktury tego pliku.
+# i artefakty repo publicznego widzi każdy. Pełny komplet ręcznie: gh workflow run natywnie.yml --ref <gałąź>; tak samo
+# przy tagach v*. Akcje przypięte pełnym SHA (T17); tests/test_ci_natywnie.py pilnuje struktury tego pliku.
 name: natywnie
 
 on:
   workflow_dispatch:
+    inputs:
+      zakres:
+        description: "pelny: wszystkie nogi; zmiany: tylko te, których dotyczy zmiana od ich ostatniego zielonego przebiegu"
+        type: choice
+        options: [pelny, zmiany]
+        default: pelny
   push:
     tags: ["v*"]
     branches: [main]
-    paths:
-      - "jarvo/**"
-      - "rust/**"
-      - "scripts/rdzen.py"
-      - "vendor/natywne*"
-      - "infra/**"
-      - "tests/live/natywnie_*.py"
-      - "komputer/**"
-      - "hq/**"
-      - "zgody/**"
-      - "profiles/jarvo-studio/scripts/render_html.cjs"
-      - "shared/skills/warsztat-3d/**"
-      - "shared/skills/konwersja-plikow/**"
-      - "shared/skills/odczyt-ekranu/**"
-      - ".github/workflows/natywnie.yml"
 
 permissions:
   contents: read
 
-# bez przerywania: nogi Windows biegną najdłużej (ok. 90 min), a każdy push na main w trakcie ucinał je, zanim
-# skończyły; trwający przebieg dobiega do końca, a najnowszy commit czeka w kolejce (GitHub trzyma jeden oczekujący)
-concurrency:
-  group: natywnie-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      macierz: ${{ steps.plan.outputs.macierz }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # plan czeka też na programy z rust/ (workflow rdzen tego samego pushu): jedna maszyna zamiast wszystkich nóg
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZAKRES: ${{ github.ref_type == 'tag' && 'pelny' || inputs.zakres || 'zmiany' }}
+        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES"
+
   instalacja:
-    name: ${{ matrix.noga }} (${{ matrix.os }})
+    name: ${{ matrix.nazwa }}
+    needs: plan
+    if: needs.plan.outputs.macierz != '[]'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 330
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        # nogi z docs/NATYWNIE.md (g) „Runnery CI”; `dopusc` = jawne wyjątki doctora tego runnera (NAZWA=stan:powód;…)
-        include:
-          - noga: W64
-            os: windows-2025
-            bez_autostartu: ""
-            dopusc_media: ""
-            dopusc_e11: "manimgx=render ManimGX na runnerze bez GPU niesprawdzony (docs/NATYWNIE.md M04)"
-            dopusc: >-
-              wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez mózgu, rutyny czekają na jego podłączenie (włączają się wtedy same)
-          - noga: WARM
-            os: windows-11-arm
-            bez_autostartu: ""
-            dopusc_media: ""
-            dopusc_e11: "manimgx=render ManimGX na Windows arm64 (koło x64 w emulacji) niesprawdzony"
-            dopusc: >-
-              wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez mózgu, rutyny czekają na jego podłączenie (włączają się wtedy same)
-          - noga: MARM
-            os: macos-15
-            bez_autostartu: ""
-            dopusc_media: ""
-            dopusc_e11: "manimgx=render ManimGX przez Metal na runnerze macOS niesprawdzony"
-            dopusc: >-
-              wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              rutyny=uwaga:świeża instalacja bez mózgu, rutyny czekają na jego podłączenie (włączają się wtedy same)
-          - noga: L64
-            os: ubuntu-24.04
-            bez_autostartu: "1"
-            dopusc_media: ""
-            dopusc_e11: ""
-            dopusc: >-
-              wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              autostart=uwaga:runner bez user busa systemd, instalacja z JARVO_NO_AUTOSTART=1;
-              rutyny=uwaga:świeża instalacja bez mózgu, rutyny czekają na jego podłączenie (włączają się wtedy same)
-          - noga: LARM
-            os: ubuntu-24.04-arm
-            bez_autostartu: "1"
-            dopusc_media: ""
-            dopusc_e11: ""
-            dopusc: >-
-              wolne miejsce=uwaga:dysk runnera bywa mniejszy niż 10 GB wolnego;
-              autostart=uwaga:runner bez user busa systemd, instalacja z JARVO_NO_AUTOSTART=1;
-              rutyny=uwaga:świeża instalacja bez mózgu, rutyny czekają na jego podłączenie (włączają się wtedy same)
+        include: ${{ fromJSON(needs.plan.outputs.macierz) }}
     env:
-      JARVO_E2E_NOGA: ${{ matrix.noga }} (${{ matrix.os }})
+      JARVO_E2E_NOGA: ${{ matrix.nazwa }}
       # tylko „tak” albo „nie”: sama wartość sekretu nie trafia do otoczenia zadania (instalatora, usług, kroków)
       JARVO_E2E_KLUCZ: ${{ secrets.JARVO_TEST_OPENROUTER_KEY != '' && 'tak' || 'nie' }}
     defaults:
@@ -157,12 +127,30 @@ jobs:
           command -v google-chrome-stable
           dpkg-query -W google-chrome-stable
 
-      # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap pobiera go z wydania rdzen-<skrót12> tego kodu, które
-      # buduje workflow rdzen (zmiana rust/ startuje go tym samym pushem), więc czekamy na wydanie; moduł w checkoucie
-      # potrzebują też skrypty tests/live (import pakietu jarvo)
+      # Funkcje i aktualizacja na Windowsie: korzeń na D: (małe pliki zapisuje 3 do 6 razy szybciej niż C:)
+      - name: Instalacja na dysku D (Windows)
+        if: matrix.korzen != ''
+        shell: pwsh
+        env:
+          KORZEN: ${{ matrix.korzen }}
+        run: |
+          New-Item -ItemType Directory -Force D:\t | Out-Null
+          "JARVO_ROOT=$env:KORZEN", "TEMP=D:\t", "TMP=D:\t" | Add-Content $env:GITHUB_ENV
+
+      # OpenSSL, który Hermes na Windows ARM64 buduje z vcpkg (6 min): noga od zera buduje go zawsze sama, dwie pozostałe
+      # biorą gotowy; zmiana wersji Hermesa zmienia klucz, a zmianę kompilatora vcpkg rozpoznaje sam
+      - name: OpenSSL z vcpkg między przebiegami (Windows ARM64)
+        if: matrix.korzen != '' && matrix.os == 'windows-11-arm'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: C:\vcpkg\installed
+          key: vcpkg-arm64-${{ hashFiles('vendor/natywne.yaml') }}
+
+      # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap bierze go z wydania rdzen-<skrót12> tego kodu (na wydanie
+      # czekał plan); moduł w checkoucie potrzebują też skrypty tests/live (import pakietu jarvo)
       - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
-        timeout-minutes: 55
-        run: python scripts/rdzen.py pobierz --czekaj 3000
+        timeout-minutes: 5
+        run: python scripts/rdzen.py pobierz --czekaj 120
 
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"
@@ -190,9 +178,13 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; fi
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-1.log"
 
+      # bez działającej instalacji kroki na żywo nic nie mówią: zostają logi, migawka i artefakty
+      - name: Instalacja gotowa
+        run: echo "JARVO_ZAINSTALOWANE=tak" >> "$GITHUB_ENV"
+
       # --- na żywo: doctor, status, panel, flota, czat i zgody na atrapie modelu, karta kanbana dla specjalisty
       - name: Test na żywo (doctor, status, panel, czat, zgody, kanban)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'sprawdz') }}
         timeout-minutes: 45
         env:
           DOPUSC: ${{ matrix.dopusc }}
@@ -200,7 +192,7 @@ jobs:
 
       # --- E9 i narzędzia npm floty: media na żywo (pierwsze STT pobiera Parakeeta 0,67 GB)
       - name: Media na żywo (lektor, STT, film, HTML, HyperFrames, edytor, głos, narzędzia npm)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'media') }}
         timeout-minutes: 40
         env:
           DOPUSC_MEDIA: ${{ matrix.dopusc_media }}
@@ -208,32 +200,32 @@ jobs:
 
       # --- dokumenty i OCR na żywo (E8): konwerter, OCR, pack, SVG → PNG
       - name: Dokumenty i OCR na żywo (konwerter, OCR, pack, Konwerter w panelu)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'dokumenty') }}
         timeout-minutes: 25
         run: |
           python -X utf8 -B tests/live/natywnie_dokumenty.py --wyniki "$RUNNER_TEMP/natywnie-artefakty/dokumenty"
 
       # --- miejsce: sprzątanie po instalacji
       - name: Miejsce na dysku po instalacji (sprzątanie, szacunek, doctor)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'miejsce') }}
         timeout-minutes: 15
         run: python -X utf8 -B tests/live/natywnie_miejsce.py sprawdz
 
       # --- panel w przeglądarce (E6): wejście bez hasła, pierwsze spotkanie, mózg z atrapy, pierwsza sesja, pliki,
       # restart panelu; zrzuty jasny i ciemny 1440 i 390 px w artefaktach (zrzuty/)
       - name: Panel na żywo (Playwright, zrzuty)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'panel') }}
         timeout-minutes: 20
         run: python -X utf8 -B tests/live/natywnie_e2e.py panel
 
       # --- Komputer Jarva (E10): przeglądarka z manifestu z sumą, strona testowa przez bramkę jak Hermes, twarde zasady
       - name: Komputer Jarva na żywo
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'komputer') }}
         timeout-minutes: 20
         run: python -X utf8 -B tests/live/natywnie_e2e.py komputer
 
       - name: Prawdziwy model (tylko z sekretem JARVO_TEST_OPENROUTER_KEY)
-        if: ${{ !cancelled() && env.JARVO_E2E_KLUCZ == 'tak' }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'sprawdz') && env.JARVO_E2E_KLUCZ == 'tak' }}
         timeout-minutes: 15
         env:
           JARVO_TEST_OPENROUTER_KEY: ${{ secrets.JARVO_TEST_OPENROUTER_KEY }}
@@ -242,7 +234,7 @@ jobs:
       # --- telefon, 3D i ManimGX przy pierwszym użyciu (E11); licencję Android SDK akceptuje właściciel, więc bez
       #     --akceptuje-licencje-sdk punkty adb, android i scrcpy są pominięte
       - name: Telefon, 3D i ManimGX (pierwsze użycie)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'telefon') }}
         timeout-minutes: 40
         env:
           DOPUSC_E11: ${{ matrix.dopusc_e11 }}
@@ -253,7 +245,7 @@ jobs:
 
       # --- drugi przebieg tego samego polecenia: „Zmiany w tym przebiegu: brak.”, nic pobrane ponownie
       - name: Drugi przebieg instalacji (Windows, irm | iex)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'drugi') && runner.os == 'Windows' }}
         shell: powershell
         timeout-minutes: 45
         env:
@@ -264,7 +256,7 @@ jobs:
           irm "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$env:JARVO_REF/jarvo/bootstrap/install.ps1" | iex 6>&1 | Tee-Object -FilePath $log
 
       - name: Drugi przebieg instalacji (macOS i Linux, curl | bash)
-        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'drugi') && runner.os != 'Windows' }}
         timeout-minutes: 45
         env:
           JARVO_REF: ${{ github.sha }}
@@ -274,18 +266,18 @@ jobs:
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-2.log"
 
       - name: Drugi przebieg niczego nie zmienił
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'drugi') }}
         run: python -X utf8 -B tests/live/natywnie_e2e.py drugi-przebieg "$RUNNER_TEMP/natywnie-artefakty/instalacja-2.log"
 
       # --- aktualizacja na żywo: jarvo update i przycisk w panelu (pomocnik pod nadzorcą)
       - name: Aktualizacja na żywo (jarvo update, przycisk w panelu)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'aktualizacja') }}
         timeout-minutes: 80
         run: python -X utf8 -B tests/live/natywnie_update.py aktualizacja --limit 4500
 
       # --- miejsce: przebieg bez sieci
       - name: Przebieg instalacji bez sieci (HTTPS_PROXY na martwy port)
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.JARVO_ZAINSTALOWANE == 'tak' && contains(matrix.kroki, 'bez-sieci') }}
         timeout-minutes: 30
         env:
           FLAGI: ${{ matrix.bez_autostartu == '1' && '--bez-autostartu' || '' }}
@@ -323,8 +315,29 @@ jobs:
         if: always() && steps.skan.outputs.gotowe == 'tak'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: natywnie-${{ matrix.noga }}-${{ github.run_attempt }}
+          name: natywnie-${{ matrix.noga }}-${{ matrix.czesc }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/natywnie-artefakty
           retention-days: 14
           if-no-files-found: warn
           include-hidden-files: false
+
+  komplet:
+    name: Komplet dla ludzi
+    needs: [plan, instalacja]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          filter: blob:none
+      # nogi, które sprawdza jeszcze przebieg wcześniejszego commita, skończą się same; czeka na nie ta jedna maszyna
+      - name: Każdy system sprawdzony dla kodu, który go dotyczy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/testy.py komplet "$GITHUB_SHA" --przebieg natywnie --czekaj 13000

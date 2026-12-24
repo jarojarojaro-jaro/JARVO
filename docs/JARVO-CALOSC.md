@@ -461,7 +461,7 @@ SOURCES (licencje).
   katalogu (`JARVO_ROOT`, bootstrap z `JARVO_REF` albo `jarvo --korzen <katalog> instaluj`; obok starej instalacji
   `jarvo doctor`, `jarvo status`, nowa funkcja użyta naprawdę, GUI przez panel
   (`tests/live/natywnie_panel.py`); pełna próba jak w CI: `tests/live/natywnie_e2e.py sprawdz|panel|komputer`,
-  a na pięciu systemach `natywnie.yml` po każdym pushu.
+  a na pięciu systemach `natywnie.yml` po każdym pushu zmiany, która dotyczy instalacji.
 - **Testy aplikacji i frontu:** testy czystych modułów frontu
   w node: `TZ=Europe/Warsaw node tests/js/hq_front.test.cjs` (też w `tests/test_hq_front.py`). Testy E2E w przeglądarce
   uruchamia `tests/live/jarvo_e2e.cjs` (`etap1`, `etap2`, `etap3`) z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
