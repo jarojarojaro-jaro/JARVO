@@ -506,6 +506,18 @@ fn pole_karty<O: Obiekty>(
     }
 }
 
+/// Treść wpisu właściciela dla agenta: jego słowa bez wklejonych cytatów (`wpis.dane.wlasne`); sama wklejka zostaje.
+fn tekst_wlasciciela<O: Obiekty>(ot: &mut O, p: &O::Obiekt, tekst: String) -> Result<String, O::Blad> {
+    let mut wlasne = p.clone();
+    for klucz in ["wpis", "dane", "wlasne"] {
+        wlasne = ot.get(&wlasne, klucz)?;
+        if !ot.prawda(&wlasne)? {
+            return Ok(tekst);
+        }
+    }
+    Ok(format!("(pod wklejonym cytatem) {}", ot.tekst(&wlasne)?))
+}
+
 /// Jedna linia bloku (najwyżej 400 znaków; ścieżki floty w całości).
 pub fn wpis<O: Obiekty>(
     ot: &mut O,
@@ -544,6 +556,7 @@ fn wpis_z<O: Obiekty>(
             vec![nazwa(ot, KOORDYNATOR, nazwy)?]
         };
         glowa = format!("— Właściciel → {} ({g}): ", do_lista.join(", "));
+        tekst = tekst_wlasciciela(ot, p, tekst)?;
     } else if rodzaj == "budzenie" {
         let karta_obj = ot.get(p, "karta")?;
         let karta_prawda = ot.prawda(&karta_obj)?;
@@ -797,7 +810,10 @@ pub fn rozmowa_do_tej_pory<O: Obiekty>(
             };
             nazwa(ot, &agent, nazwy)?
         };
-        let tresc_raw = pole_tekst(ot, &p, "tekst")?;
+        let mut tresc_raw = pole_tekst(ot, &p, "tekst")?;
+        if rodzaj == "wlasciciel" {
+            tresc_raw = tekst_wlasciciela(ot, &p, tresc_raw)?;
+        }
         let tresc = czysc_z(ot, &tresc_raw, &mut utajnij)?;
         linie.push(format!(
             "- {kto} ({g}): {}",
@@ -966,6 +982,20 @@ mod testy {
         assert_eq!(przytnij("ala ma kota i psa", 10), "ala ma…");
         assert_eq!(przytnij(&"x".repeat(50), 10).chars().count(), 10);
         assert_eq!(przytnij("ala ma kota", 20), "ala ma kota");
+    }
+
+    #[test]
+    fn wpis_wlasciciela_bez_wklejonych_slow_agenta() {
+        let p = json!({"rodzaj": "wlasciciel", "ts": 100.0, "tekst": "Podmieniłem cennik na stronie. a co z telefonem?",
+            "adresaci": [], "wpis": {"dane": {"wlasne": "a co z telefonem?", "cytaty": [{"od": 0, "do": 30}]}}});
+        let linia = |p: &Value| wpis(&mut Testowe::default(), p, None, 200.0, None).unwrap();
+        assert!(linia(&p).ends_with("(pod wklejonym cytatem) a co z telefonem?") && !linia(&p).contains("cennik"));
+        // sama wklejka, bez dopisku, i zwykła wiadomość zostają w całości
+        for wlasne in [json!(""), Value::Null] {
+            let mut p = p.clone();
+            p["wpis"]["dane"]["wlasne"] = wlasne;
+            assert!(linia(&p).contains("Podmieniłem cennik"));
+        }
     }
 
     #[test]

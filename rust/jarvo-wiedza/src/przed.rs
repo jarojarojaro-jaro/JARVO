@@ -33,6 +33,7 @@ use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
 use jarvo_fundament::tekst::linie;
+use jarvo_fundament::wklejka;
 
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyk;
@@ -1349,6 +1350,12 @@ impl Profil {
                 tekst = t;
                 zrodlo = z;
                 if zrodlo == "wiadomosc" {
+                    // wklejona wiadomość agenta mówi, o czym mowa, ale szukają słowa właściciela; cytat bez dopisku szuka sam
+                    let cytat = wklejka::tresc_cytatow(&tekst);
+                    if !cytat.is_empty() {
+                        let moje = szkic::tresc_wlasciciela(&tekst).into_owned();
+                        tekst = if moje.is_empty() { cytat.clone() } else { moje };
+                    }
                     gotowe = szkic::wez(&tekst);
                     if dopytanie::dopytanie(&tekst) {
                         let p = hermes(
@@ -1356,6 +1363,9 @@ impl Profil {
                             json!([sid_do, tekst_sciezki(&self.sk.stan), tekst]),
                         );
                         poprzednie = szkic::teksty(p.ok().as_ref());
+                        if !cytat.is_empty() {
+                            poprzednie.push(cytat);
+                        }
                     }
                 }
                 match self.przypomnienie(&self.sk, &tekst, &sid_do, &gotowe, &poprzednie) {

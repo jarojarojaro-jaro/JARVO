@@ -676,6 +676,11 @@ pytania (rzadkie w notatce ważą więcej), przy równych wygrywa rozstrzygnięc
 początku. Zdania widocznego w streszczeniu ani linii „Wcześniej: …” (wersja zastąpiona przez kompilację) nie ma. Bez modelu
 i bez wektorów. Pierwsza notatka bez trafionego zdania pokazuje swój początek, pozostałe samo streszczenie.
 
+**Wklejone wiadomości agentów.** Gdy właściciel wkleja czyjąś odpowiedź i dopisuje pod nią swoje zdanie, panel oznacza
+wklejkę ([HQ.md](HQ.md)), a pamięć bierze z niej tylko dopisek (`wklejka::slowa_wlasciciela`): orzeczenie, decyzja i cytat
+muszą stać w dopisku, szukanie i szkic pytają dopiskiem, a wyciąg widzi wklejkę jako linię „AGENT (wklejone przez
+właściciela)”. Wklejka jest tłem: krótki dopisek („to nie działa”) szuka też jej słowami, a wklejka bez dopisku szuka sama.
+
 **Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
 powstaje, zanim naciśnie „Wyślij”:
 1. Kompozytor pokazuje szkic od trzech znaczących słów, po 0,4 s przerwy albo od razu, gdy słów wyraźnie przybyło. Kolejny

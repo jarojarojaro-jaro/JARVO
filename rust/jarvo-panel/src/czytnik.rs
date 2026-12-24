@@ -337,6 +337,45 @@ pub(crate) fn dopisek_w_steerze(tresc: &str, tekst: &str) -> bool {
     linie.windows(szukane.len()).any(|okno| okno == szukane.as_slice())
 }
 
+/// Najwięcej wierszy przy pierwszym czytaniu tekstów agenta.
+const WIERSZY_TEKSTOW: i64 = 20_000;
+
+/// (ostatni wiersz, [(chwila, tekst)]): co agent napisał we wszystkich swoich sesjach, także w rutynach, od wiersza `po`.
+pub(crate) fn teksty_agenta(
+    home: &Path,
+    agent: &str,
+    po: Option<i64>,
+    od: f64,
+) -> Result<(i64, Vec<(f64, String)>), Blad> {
+    let sciezka = state_db_dla_agenta(home, agent)?;
+    if !sciezka.exists() {
+        return Ok((0, Vec::new()));
+    }
+    teksty_od(&otworz_baze(&sciezka)?, po, od)
+}
+
+fn teksty_od(conn: &Connection, po: Option<i64>, od: f64) -> Result<(i64, Vec<(f64, String)>), Blad> {
+    let ostatni: i64 = conn.query_row("SELECT COALESCE(MAX(id), 0) FROM messages", [], |w| w.get(0))?;
+    // numeracja mogła zacząć się od nowa po naprawie bazy
+    let po = po.filter(|p| *p <= ostatni).unwrap_or(ostatni - WIERSZY_TEKSTOW);
+    let mut stmt = conn.prepare(
+        "SELECT timestamp, content FROM messages WHERE id > ? AND id <= ? AND role = 'assistant' AND timestamp >= ?",
+    )?;
+    let wiersze = stmt
+        .query_map(rusqlite::params![po, ostatni, od], |w| {
+            Ok((w.get::<_, f64>(0)?, wartosc_z_ref(w.get_ref(1)?)))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let mut teksty = Vec::with_capacity(wiersze.len());
+    for (kiedy, tresc) in wiersze {
+        let tekst = tekst_tresci(&dekoduj_tresc(&tresc?));
+        if !tekst.trim().is_empty() {
+            teksty.push((kiedy, tekst));
+        }
+    }
+    Ok((ostatni, teksty))
+}
+
 /// `Czytnik.odpowiedz_tury` dla osi floty: ostatni tekst asystenta w turze zaczętej wierszem `po_id`.
 pub(crate) fn odpowiedz_tury(home: &Path, agent: &str, sesje: &[String], po_id: i64) -> Result<String, Blad> {
     let sciezka = match state_db_dla_agenta(home, agent) {
@@ -1179,6 +1218,29 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
 #[cfg(test)]
 mod testy_wersji {
     use super::*;
+
+    #[test]
+    fn teksty_agenta_od_ostatniego_wiersza() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE messages(id INTEGER PRIMARY KEY, role TEXT, content TEXT, timestamp REAL);
+             INSERT INTO messages VALUES (1, 'assistant', 'stare', 5), (2, 'user', 'pytanie', 20), (3, 'assistant', 'nowe', 20),
+                                         (4, 'assistant', '', 21), (5, 'tool', 'wynik', 22), (6, 'assistant', NULL, 23);",
+        )
+        .unwrap();
+        assert_eq!(
+            teksty_od(&conn, None, 10.0).unwrap(),
+            (6, vec![(20.0, "nowe".to_owned())])
+        );
+        conn.execute_batch("INSERT INTO messages VALUES (7, 'assistant', 'kolejne', 30);")
+            .unwrap();
+        assert_eq!(
+            teksty_od(&conn, Some(6), 10.0).unwrap(),
+            (7, vec![(30.0, "kolejne".to_owned())])
+        );
+        // baza po naprawie numeruje od nowa
+        assert_eq!(teksty_od(&conn, Some(90), 10.0).unwrap().1.len(), 2);
+    }
 
     #[test]
     fn wersja_bazy_widzi_zmiane_wiersza_w_miejscu_i_podmiane_pliku() {

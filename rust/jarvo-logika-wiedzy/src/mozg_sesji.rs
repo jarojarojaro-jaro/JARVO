@@ -1628,6 +1628,11 @@ pub fn tekst_zapytania(wiadomosci: &[Value], linki_json: Option<&[Value]>) -> Re
     let mut czesci: Vec<String> = Vec::new();
     for m in wiadomosci {
         let tekst = str_or_empty(pobierz(m, "tekst")?);
+        // wklejona wiadomość agenta to nie słowa właściciela; sama, bez dopisku, dalej mówi, o czym jest rozmowa
+        let tekst = match jarvo_fundament::wklejka::slowa_wlasciciela(&tekst) {
+            t if t.is_empty() => jarvo_fundament::wklejka::tresc_cytatow(&tekst),
+            t => t.into_owned(),
+        };
         let odp = str_or_empty(pobierz(m, "odpowiedz_na")?);
         czesci.push(system::py_strip(&format!("{tekst} {odp}")).to_owned());
     }

@@ -4,6 +4,7 @@
 //! floty. `przed::przypomnienie` bierze gotowy wybór, gdy szkic zgadza się z wiadomością, i nigdy na niego nie czeka.
 //! Wszystko żyje tylko w pamięci procesu i znika po turze, po skasowaniu tekstu albo po minucie.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -13,6 +14,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::wklejka;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyki::wzor;
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
@@ -187,12 +189,13 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
         && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
-/// Wiadomość bez bloku kontekstu, który dokłada panel.
-pub fn tresc_wlasciciela(wiadomosc: &str) -> &str {
-    WIADOMOSC_RE
+/// Wiadomość bez bloku kontekstu, który dokłada panel, i bez wklejonych cytatów.
+pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
+    let tresc = WIADOMOSC_RE
         .find_iter(wiadomosc)
         .last()
-        .map_or(wiadomosc, |m| &wiadomosc[m.end()..])
+        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
+    wklejka::slowa_wlasciciela(tresc)
 }
 
 /// Bierze i kasuje szkic wysłanej wiadomości: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
@@ -202,7 +205,7 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
     if szkice.is_empty() {
         return Gotowe::Brak;
     }
-    let slowa = rdzenie(tresc_wlasciciela(wiadomosc));
+    let slowa = rdzenie(&tresc_wlasciciela(wiadomosc));
     let Some(klucz) = szkice
         .iter()
         .map(|(k, s)| (wspolne(&s.slowa, &slowa), s.slowa.len().min(slowa.len()), k))
