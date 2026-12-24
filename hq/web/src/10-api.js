@@ -50,6 +50,7 @@ const api = {
   site: (path) => jsonFetch(`${API_ROOT}/site`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
   reveal: (path) => jsonFetch(`${API_ROOT}/reveal`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) }),
   host: () => jsonFetch(`${API_ROOT}/host`),
+  wersjePliku: (path) => jsonFetch(`${API_ROOT}/file/wersje?path=${encodeURIComponent(path)}`),
   async fileBlob(path) {
     const res = await rawFetch(`${API_ROOT}/file?path=${encodeURIComponent(path)}`);
     return res.blob();
@@ -333,8 +334,8 @@ async function openTokenLink(get) {
 
 // Adres jednego pliku z biletem (serwer: pliki.rs „bilety”): <video> i pobranie nie wyślą nagłówka z tokenem sesji,
 // a tokenu w adresie nie ma. Bilet wydaje się tylko dla istniejącego pliku floty, więc od razu widać błąd ścieżki.
-async function adresZBiletem(path, pobierz) {
-  const { bilet } = await zadanie("POST", "/file/bilet", { path }).catch((e) => {
+async function adresZBiletem(path, { pobierz = false, oryginal = false } = {}) {
+  const { bilet } = await zadanie("POST", "/file/bilet", { path, oryginal }).catch((e) => {
     if (e.status === 404) e.message = T("plik.media_brak");
     throw e;
   });
@@ -352,9 +353,10 @@ function otworzWSafari(url) {
     ? bad(new Error(T("plik.bez_safari"))) : ok(T("plik.w_safari"))), NA_SAFARI_MS));
 }
 
-// Zwykłe pobranie przeglądarki, z jej własnym postępem; zwraca zdanie dla właściciela albo nic
-async function downloadFile(file) {
-  const url = await adresZBiletem(file.path, true);
+// Zwykłe pobranie przeglądarki, z jej własnym postępem; zwraca zdanie dla właściciela. Film idzie w lżejszej wersji,
+// gdy serwer ją ma (lekka.rs), a z `oryginal` zawsze plik z dysku.
+async function downloadFile(file, oryginal = false) {
+  const url = await adresZBiletem(file.path, { pobierz: true, oryginal });
   if (zIkonyIos()) return otworzWSafari(url);
   const a = document.createElement("a");
   a.href = url; a.download = file.name || "";

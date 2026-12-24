@@ -27,6 +27,7 @@ mod karty;
 mod klucze_omp;
 mod kolor;
 mod komendy;
+mod lekka;
 mod limity;
 mod linki;
 mod lokalne;

@@ -1228,7 +1228,7 @@ async fn strona_logowania_wie_czy_to_nowa_osoba() {
 #[tokio::test]
 async fn bilet_przechodzi_brame_bez_ciasteczka() {
     let stan = nowy_stan("");
-    let bilet = crate::pliki::wydaj_bilet("/x/film.mp4", teraz_za(0)).expect("bilet");
+    let bilet = crate::pliki::wydaj_bilet("/x/film.mp4", None, teraz_za(0)).expect("bilet");
     let trasa = "/api/plugins/jarvo-hq";
     for (uri, oczekiwany) in [
         (format!("{trasa}/file?bilet={bilet}&download=1"), true),
