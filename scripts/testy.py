@@ -199,9 +199,10 @@ def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
         czeka = time.monotonic() - start
         biegi = api(f"actions/workflows/rdzen.yml/runs?head_sha={sha}&per_page=5")["workflow_runs"]
         buduje = any(b["status"] != "completed" for b in biegi)
-        if czeka > limit or not buduje and (czeka > 300 or any(b["conclusion"] != "success" for b in biegi)):
+        # zielony rdzen bez wydania: właściciel składa je sam z Maciem spoza GitHuba (macos_osobno), więc czekamy
+        if czeka > limit or not buduje and (not biegi and czeka > 300 or any(b["conclusion"] != "success" for b in biegi)):
             raise SystemExit(f"wydanie {wydanie}: brak {', '.join(brak)}, a workflow rdzen "
-                             + (f"nie skończył w {limit / 60:.0f} min" if buduje else "go nie buduje")
+                             + (f"nie oddał go w {limit / 60:.0f} min" if czeka > limit else "go nie buduje")
                              + (f" ({biegi[0]['html_url']})" if biegi else ": gh workflow run rdzen.yml --ref <gałąź>"))
         print(f"czekam na wydanie {wydanie} (brak {', '.join(brak)})", flush=True)
         time.sleep(20)
