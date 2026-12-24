@@ -356,6 +356,10 @@ pub(crate) const KLAWISZE: &[(&str, (&str, &str, i64, Option<&str>))] = &[
     ("delete", ("Delete", "Delete", 46, None)),
     ("space", (" ", "Space", 32, Some(" "))),
     ("kp_space", (" ", "Space", 32, Some(" "))),
+    ("arrowup", ("ArrowUp", "ArrowUp", 38, None)),
+    ("arrowdown", ("ArrowDown", "ArrowDown", 40, None)),
+    ("arrowleft", ("ArrowLeft", "ArrowLeft", 37, None)),
+    ("arrowright", ("ArrowRight", "ArrowRight", 39, None)),
     ("up", ("ArrowUp", "ArrowUp", 38, None)),
     ("down", ("ArrowDown", "ArrowDown", 40, None)),
     ("left", ("ArrowLeft", "ArrowLeft", 37, None)),
@@ -461,8 +465,10 @@ pub(crate) const UPRAWNIENIA_ODMOWA: &[&str] = &[
     "speaker-selection",
 ];
 
+/// Część pola daty albo godziny (dzień, minuta) leży w wewnętrznym drzewie przeglądarki pola `input`: jej nazwa, rodzaj
+/// i formularz są cechami całego pola.
 pub(crate) const JS_OPIS: &str = r#"function(){
-  const e = this, t = (e.tagName || '').toLowerCase(), a = n => (e.getAttribute && e.getAttribute(n)) || '';
+  const g = this.getRootNode && this.getRootNode().host, e = g && g.tagName === 'INPUT' ? g : this, t = (e.tagName || '').toLowerCase(), a = n => (e.getAttribute && e.getAttribute(n)) || '';
   const f = e.form || (e.closest && e.closest('form'));
   return {tag: t, typ: (a('type') || (t === 'input' ? 'text' : '')).toLowerCase(), nazwa: a('name'),
     autocomplete: a('autocomplete'), placeholder: a('placeholder'), edytowalny: !!e.isContentEditable,
@@ -471,33 +477,45 @@ pub(crate) const JS_OPIS: &str = r#"function(){
     tekst: t === 'label' ? String(e.innerText || '').slice(0, 300) : '',
     adres: String((e.ownerDocument && e.ownerDocument.URL) || '').split(/[?#]/)[0].slice(0, 300)};
 }"#;
-pub(crate) const JS_FORMULARZ: &str =
-    "function(){ return this.form || (this.closest && this.closest('form')) || null; }";
+pub(crate) const JS_FORMULARZ: &str = "function(){ const g = this.getRootNode && this.getRootNode().host, e = g && g.tagName === 'INPUT' ? g : this; return e.form || (e.closest && e.closest('form')) || null; }";
 pub(crate) const JS_FOKUS: &str = r#"function(){
   let e = document.activeElement;
   for (let i = 0; i < 32 && e && e.shadowRoot && e.shadowRoot.activeElement; i++) e = e.shadowRoot.activeElement;
   if (!e || e === document.body || e === document.documentElement) return null;
   return e;
 }"#;
-pub(crate) const JS_ZAWIERA: &str = r#"function(h){ for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
-  if (n === this) return true; n = n.parentNode || (n.host || null); } return false; }"#;
-pub(crate) const JS_ZAWIERA_Z_ETYKIETA: &str = r#"function(h){ const cele = [this];
+/// Trafienie w część pola daty przeglądarka oddaje jako całe pole `input`, więc ono też jest tą częścią.
+pub(crate) const JS_ZAWIERA: &str = r#"function(h){ const g = this.getRootNode && this.getRootNode().host;
+  for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
+  if (n === this || (i === 0 && n === g && n.tagName === 'INPUT')) return true; n = n.parentNode || (n.host || null); } return false; }"#;
+pub(crate) const JS_ZAWIERA_Z_ETYKIETA: &str = r#"function(h){ const cele = [this], g = this.getRootNode && this.getRootNode().host;
   if (this.type === 'radio' || this.type === 'checkbox') cele.push(...Array.from(this.labels || []));
   for (let n = h && h.element && !h.nodeType ? h.element : h, i = 0; n && i < 4096; i++) {
-    if (cele.includes(n)) return true; n = n.parentNode || (n.host || null); } return false; }"#;
+    if (cele.includes(n) || (i === 0 && n === g && n.tagName === 'INPUT')) return true; n = n.parentNode || (n.host || null); } return false; }"#;
 pub(crate) const JS_ETYKIETA: &str = r#"function(){ if (this.type !== 'radio' && this.type !== 'checkbox') return null;
   for (const e of Array.from(this.labels || [])) { const r = e.getBoundingClientRect();
     if (r.width >= 1 && r.height >= 1) return e; }
   return null; }"#;
+/// Pole daty albo godziny; dla jego części (dzień, minuta) także jej wartość i zakres.
+pub(crate) const JS_POLE_CZASU: &str = r#"function(){
+  const g = this.getRootNode && this.getRootNode().host, czesc = !!g && g.tagName === 'INPUT', e = czesc ? g : this;
+  if (e.tagName !== 'INPUT' || !['date', 'time', 'datetime-local', 'month', 'week'].includes(e.type)) return null;
+  const n = k => { const v = parseInt(this.getAttribute('aria-value' + k), 10); return Number.isFinite(v) ? v : null; };
+  return {czesc, typ: e.type, min: n('min'), max: n('max'), teraz: n('now'), tekst: czesc ? String(this.textContent || '').trim() : ''};
+}"#;
+/// Na części pola daty ustawia całe pole; wartość w złym zapisie nie czyści tego, co w nim było.
 pub(crate) const JS_WARTOSC: &str = r#"function(v){
-  const e = this, t = (e.tagName || '').toLowerCase();
+  const g = this.getRootNode && this.getRootNode().host, e = g && g.tagName === 'INPUT' ? g : this, t = (e.tagName || '').toLowerCase();
   if (t === 'select') {
     const o = [...e.options].find(o => o.value === v || o.text.trim() === String(v).trim());
     if (!o) return {ok: false, powod: 'nie ma takiej opcji'};
     e.value = o.value;
   } else if ('value' in e && t !== 'button') {
-    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value');
-    if (d && d.set) d.set.call(e, v); else e.value = v;
+    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(e), 'value'), byla = e.value;
+    const daj = w => { if (d && d.set) d.set.call(e, w); else e.value = w; };
+    daj(v);
+    const zapis = t === 'input' && {date: 'RRRR-MM-DD', time: 'GG:MM', 'datetime-local': 'RRRR-MM-DDTGG:MM', month: 'RRRR-MM', week: 'RRRR-Wnn'}[e.type];
+    if (zapis && v && !e.value) { daj(byla); return {ok: false, powod: 'pole przyjmuje tylko całą wartość w zapisie ' + zapis}; }
   } else return {ok: false, powod: 'element bez wartości'};
   e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
   return {ok: true, lista: t === 'select', wartosc: t === 'select' ? e.options[e.selectedIndex].text : String(e.value).slice(0, 200)};
@@ -506,7 +524,8 @@ pub(crate) const JS_WARTOSC_FOKUSU: &str = r#"function(){ const e = this; return
   : (e.isContentEditable ? String(e.innerText).slice(-400) : null); }"#;
 /// Treść i stan elementu do dowodu skutku; etykieta oddaje stan swojego pola, element usunięty ze strony nic.
 pub(crate) const JS_POLE: &str = r#"function(){
-  const e = this.tagName === 'LABEL' && this.control ? this.control : this;
+  const g = this.getRootNode && this.getRootNode().host;
+  const e = g && g.tagName === 'INPUT' ? g : this.tagName === 'LABEL' && this.control ? this.control : this;
   if (!e.isConnected || !e.getAttribute) return null;
   const t = (e.tagName || '').toLowerCase(), typ = String(e.type || '').toLowerCase();
   const w = {wartosc: null, co: null, stan: null,

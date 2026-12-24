@@ -158,7 +158,7 @@ impl<'a> Budowa<'a> {
                 }
                 let rola_cdp = tekst_lub_pusty(n.get("role").and_then(|r| r.get("value")));
                 let rola = rola_zasad(&rola_cdp, "");
-                if !INTERAKTYWNE.contains(&rola.as_str()) {
+                if !INTERAKTYWNE.contains(&rola.as_str()) && !POLA_CZASU.contains(&rola.as_str()) {
                     continue;
                 }
                 let nazwa = napis(&tekst_lub_pusty(n.get("name").and_then(|r| r.get("value"))));

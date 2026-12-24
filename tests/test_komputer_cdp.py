@@ -1057,6 +1057,71 @@ def _wtyczka():
     return m
 
 
+@pytest.mark.parametrize("strona, data, godzina, oba, waznosc, wizyta, dalej", [
+    ("terminy.html", "Data", "Godzina", "Data i godzina", "Ważność karty", "Dzień wizyty", "Następny miesiąc"),
+    ("dates.html", "Date", "Time", "Date and time", "Card expiry", "Visit day", "Next month")])
+def test_pola_daty_i_godziny_po_czesciach_i_w_calosci(przegl, wejscie, strona, data, godzina, oba, waznosc, wizyta, dalej):
+    """24.12 (prototyp Pi, kalendarz): dzień zwykłego pola daty odmawiał wpisu („element bez wartości”) i kliknięcia
+    („element przesłonięty” przez własne pole), a „ArrowUp” był nieznanym klawiszem. Części pola przyjmują liczby, całe pole
+    wartość w zapisie przeglądarki, a zły zapis nie czyści pola i mówi, jaki ma być."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/" + strona)
+    k = Mcp(wejscie)
+
+    def czesci(pole):
+        """Migawka i numery części pola w kolejności na ekranie (zależy od języka przeglądarki)."""
+        el = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        e = el["elements"]
+        i = next(i for i, x in enumerate(e) if x["label"] == pole and x["role"] in ("date", "inputtime", "datetime"))
+        return el["snapshot_id"], [x["element_index"] for x in e[i + 1:i + 9] if x["role"] == "spin button" and x["depth"] > e[i]["depth"]]
+
+    def krok(sid, **kroki):
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sid, "stop_on": "error", "steps": [{n: a} for n, a in kroki.items()]})
+        return w["structuredContent"]["steps"]
+
+    def zakres(numer, sid):                              # część rozpoznana odmową: podaje swój zakres
+        r = krok(sid, set_value={"element_index": numer, "value": "x"})[0]
+        assert not r["ok"] and "ustaw całą wartość (" in r["message"], r
+        return r["message"]
+    try:
+        # dzień: wpis, klik i strzałka
+        sid, nrs = czesci(data)
+        dzien = next(n for n in nrs if "od 1 do 31" in zakres(n, sid))
+        r = krok(sid, set_value={"element_index": dzien, "value": "20"})[0]
+        assert r["ok"] and r["proof"]["confirmed"] and "2027-01-20" in r["proof"]["text"], r
+        r = krok(sid, click={"element_index": dzien}, press_key={"key": "ArrowUp"})
+        assert all(x["ok"] for x in r) and js(st, nr, "data.value") == "2027-01-21", r
+        assert krok(sid, type_text={"element_index": dzien, "text": "7"})[0]["ok"] and js(st, nr, "data.value") == "2027-01-07"
+        # minuta, a potem cała godzina przez jej część
+        sid, nrs = czesci(godzina)
+        minuta = next(n for n in nrs if "od 0 do 59" in zakres(n, sid))
+        assert krok(sid, set_value={"element_index": minuta, "value": "45"})[0]["proof"]["confirmed"] and js(st, nr, "godzina.value") == "10:45"
+        assert krok(sid, set_value={"element_index": minuta, "value": "14:15"})[0]["proof"]["confirmed"] and js(st, nr, "godzina.value") == "14:15"
+        # puste pole daty z godziną: po części jest niepełne, w całości gotowe, a zły zapis go nie czyści
+        sid, nrs = czesci(oba)
+        rok = next(n for n in nrs if "do 275760" in zakres(n, sid))
+        r = krok(sid, set_value={"element_index": rok, "value": "2027"})[0]
+        assert r["ok"], r
+        assert r["proof"]["confirmed"] and "niepełne" in r["proof"]["text"] and js(st, nr, "oba.value") == "", r
+        r = krok(sid, type_text={"name": oba, "text": "2027-02-03T12:30"})[0]
+        assert r["ok"] and r["proof"]["confirmed"], json.dumps(r, ensure_ascii=False)
+        r = krok(sid, set_value={"name": oba, "value": "03.02.2027 12:30"})[0]
+        assert not r["ok"] and "RRRR-MM-DDTGG:MM" in r["message"] and js(st, nr, "oba.value") == "2027-02-03T12:30", r
+        # część pola ważności karty jest tak samo wrażliwa jak całe pole
+        e = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        po = next(i for i, x in enumerate(e["elements"]) if x["label"] == waznosc)
+        miesiac = next(x["element_index"] for x in e["elements"][po + 1:] if x["role"] == "spin button")
+        r = krok(e["snapshot_id"], set_value={"element_index": miesiac, "value": "7"})[0]
+        assert not r["ok"] and r["code"] == "wymaga_czlowieka" and js(st, nr, "waznosc.value") == "", r
+        # własny kalendarz strony: otwarcie, następny miesiąc, dzień
+        r = k.narzedzie("run_steps", {"window_id": nr, "steps": [
+            {"click": {"name": wizyta, "role": "entry"}}, {"click": {"name": dalej, "role": "push button"}},
+            {"click": {"name": "15", "role": "push button"}}]})
+        assert not r["isError"] and js(st, nr, "wizyta.value") == "2027-02-15", r["structuredContent"]
+    finally:
+        k.zamknij()
+
+
 def test_dwie_rozmowy_kazda_we_wlasnym_oknie_przegladarki(przegl, wejscie):
     """27.11: rozmowy panelu C1 (edytor) i W1 (oferta) w jednym procesie bramy Hermesa (ten sam klucz grupy, bez
     karty) działały na jednej karcie przeglądarki, a `hotkey ctrl+z` w C1 dał paragon ze strony W1. Teraz każda
