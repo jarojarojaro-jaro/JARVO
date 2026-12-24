@@ -9,7 +9,7 @@ const MAKS_SASIAD: usize = 80;
 
 /// Element strony odczytany w jednej chwili.
 pub(crate) struct Pole {
-    wartosc: Option<String>,
+    pub(crate) wartosc: Option<String>,
     /// Hasło, karta albo kod: treść porównujemy, ale nie pokazujemy.
     tajne: bool,
     /// (co, włączone): stan pola wyboru, przełącznika, karty albo rozwijanej sekcji.

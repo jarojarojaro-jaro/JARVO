@@ -559,6 +559,13 @@ impl Sterownik {
         let delivery = str_or_default(args.get("delivery_mode"), "background");
         if ma_cel_lub_punkt(args) {
             let (x, y, el) = self.punkt_celu(&okno, args, "type_text", true)?;
+            // Pole daty i godziny nie przyjmuje wpisanego tekstu, tylko cyfry w częściach albo całą wartość.
+            if let Some(cel) = el.as_ref()
+                && !tekst.contains(['\r', '\n'])
+                && let Some(pole) = self.pole_czasu(&okno, cel)
+            {
+                return self.ustaw_wartosc(&okno, cel, (x, y), Some(&pole), &tekst);
+            }
             if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
                 {
                     let mut d = okno.stan();
@@ -640,7 +647,7 @@ impl Sterownik {
 
     pub(crate) fn set_value(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let (_, _, el) = self.punkt_celu(&okno, args, "set_value", true)?;
+        let (x, y, el) = self.punkt_celu(&okno, args, "set_value", true)?;
         let wartosc = str_or_empty(args.get("value"));
         if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
             let nowa = zamien_nowe_linie_na_spacje(&wartosc);
@@ -661,9 +668,103 @@ impl Sterownik {
             ));
         }
         let cel = el.unwrap();
-        let argumenty = [Value::String(wartosc.clone())];
+        let pole = self.pole_czasu(&okno, &cel);
+        self.ustaw_wartosc(&okno, &cel, (x, y), pole.as_ref(), &wartosc)
+    }
+
+    /// Cechy pola daty albo godziny (`JS_POLE_CZASU`); `None` dla każdego innego elementu.
+    fn pole_czasu(&self, okno: &Okno, cel: &Cel) -> Option<Value> {
+        if matches!(cel.0.as_str(), "pasek" | "dialog") {
+            return None;
+        }
+        let obiekt = self.obiekt(okno, &cel.0, cel.1, cel.2.as_deref()).ok()?;
+        let pole = self.js(&cel.0, &obiekt, JS_POLE_CZASU, &[], true).ok()?;
+        pole.is_object().then_some(pole)
+    }
+
+    /// Dzień, miesiąc, godzina albo AM/PM pola daty: klik w tę część i klawisze, jak z klawiatury.
+    fn wpisz_czesc_czasu(
+        &self,
+        okno: &Okno,
+        cel: &Cel,
+        (x, y): (f64, f64),
+        pole: &Value,
+        wartosc: &str,
+    ) -> Wynik<Value> {
+        let cala = match pole.get("typ").and_then(Value::as_str) {
+            Some("time") => "GG:MM",
+            Some("datetime-local") => "RRRR-MM-DDTGG:MM",
+            Some("month") => "RRRR-MM",
+            Some("week") => "RRRR-Wnn",
+            _ => "RRRR-MM-DD",
+        };
+        let liczba = |k: &str| pole.get(k).and_then(Value::as_i64);
+        let (min, max) = (liczba("min").unwrap_or(0), liczba("max").unwrap_or(0));
+        let chciana = wartosc.parse::<i64>().ok();
+        let klawisze: String = match chciana {
+            Some(n) if max > 2 && (min..=max).contains(&n) => format!("{n:00$}", if max > 999 { 4 } else { 2 }),
+            None if matches!(wartosc.to_lowercase().as_str(), "am" | "pm") && max <= 2 => wartosc[..1].to_lowercase(),
+            _ => {
+                let zakres = if max > 2 {
+                    format!("liczby od {min} do {max}")
+                } else {
+                    "AM albo PM".to_owned()
+                };
+                return Ok(blad(
+                    "set_value",
+                    format!(
+                        "set_value: ta część pola przyjmuje {zakres}, a nie „{wartosc}”; ustaw całą wartość ({cala})"
+                    ),
+                    json!({}),
+                ));
+            }
+        };
+        let (x, y) = self.dojedz(okno, Some(cel), x, y)?;
+        self.mysz(okno, x, y, "left", 1, 0, Some(cel))?;
+        self.fokus_po_kliknieciu(okno, cel, x, y)?;
+        for k in klawisze.chars() {
+            self.klawisz(okno, &k.to_string(), &[])?;
+        }
+        let po = self.po_dzialaniu(okno, "wartość ustawiona", "background", json!({}))?;
+        let teraz = self.pole_czasu(okno, cel).unwrap_or(Value::Null);
+        let tekst = str_wartosci(teraz.get("tekst"));
+        let zgodne = match chciana {
+            Some(n) => teraz.get("teraz").and_then(Value::as_i64) == Some(n),
+            None => tekst.eq_ignore_ascii_case(wartosc),
+        };
+        let calosc = self
+            .odczyt_pola(okno, cel)
+            .and_then(|p| p.wartosc)
+            .filter(|w| !w.is_empty())
+            .map_or("całe pole jest jeszcze niepełne".to_owned(), |w| {
+                format!("całe pole ma „{w}”")
+            });
+        let opis = if zgodne {
+            format!("ta część pola ma „{tekst}”, {calosc}")
+        } else {
+            format!("ta część pola ma „{tekst}”, a nie „{wartosc}”; ustaw całą wartość ({cala})")
+        };
+        let dowod = json!({"confirmed": zgodne, "text": opis, "exact": zgodne});
+        Ok(self.z_dowodem(po, "wartość ustawiona", Some(dowod)))
+    }
+
+    /// Wartość elementu `cel`; `pole`: cechy pola daty, gdy to ono (jego część przyjmuje swoją liczbę albo całą wartość pola).
+    fn ustaw_wartosc(
+        &self,
+        okno: &Okno,
+        cel: &Cel,
+        punkt: (f64, f64),
+        pole: Option<&Value>,
+        wartosc: &str,
+    ) -> Wynik<Value> {
+        if let Some(p) = pole.filter(|p| p.get("czesc").is_some_and(prawda))
+            && !wartosc.contains(['-', ':'])
+        {
+            return self.wpisz_czesc_czasu(okno, cel, punkt, p, wartosc.trim());
+        }
+        let argumenty = [Value::String(wartosc.to_owned())];
         let wynik_js = (|| -> Wynik<Value> {
-            let obiekt = self.obiekt(&okno, &cel.0, cel.1, cel.2.as_deref())?;
+            let obiekt = self.obiekt(okno, &cel.0, cel.1, cel.2.as_deref())?;
             self.js(&cel.0, &obiekt, JS_WARTOSC, &argumenty, true)
         })();
         let wynik = match wynik_js {
@@ -687,12 +788,12 @@ impl Sterownik {
         }
         // Lista wyboru przyjmuje też wartość opcji, a pokazuje jej napis.
         let ustawiona = str_wartosci(wynik.get("wartosc"));
-        let po = self.po_dzialaniu(&okno, "wartość ustawiona", "background", json!({}))?;
-        let pole = self.odczyt_pola(&okno, &cel);
+        let po = self.po_dzialaniu(okno, "wartość ustawiona", "background", json!({}))?;
+        let pole = self.odczyt_pola(okno, cel);
         let chciane = if wynik.get("lista").is_some_and(prawda) {
-            &ustawiona
+            ustawiona.as_str()
         } else {
-            &wartosc
+            wartosc
         };
         let dowod = self.dowod_wpisu(pole.as_ref(), chciane, false);
         Ok(self.z_dowodem(po, "wartość ustawiona", dowod))

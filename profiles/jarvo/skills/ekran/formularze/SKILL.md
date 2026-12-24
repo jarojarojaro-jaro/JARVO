@@ -40,6 +40,7 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
   `{"set_value": {"name": "Kraj", "value": "Polska"}}`. Wejście ocenia każde pole osobno, a krok właściciela
   (pole karty bez zgody `platnosc`) kończy paczkę; pole hasła wypełniasz krokiem `fill_password`.
 - Lista wyboru (`combo box`, `select`): `set_value` z napisem opcji, bez otwierania menu.
+- Data i godzina: `set_value` z całą wartością (`2027-01-20`, `12:00`, `2027-01-20T12:00`) w polu o tym napisie, a jego część (dzień, minuta) przyjmuje samą liczbę.
 - Pole z podpowiedziami (adres, miasto): w jednej paczce `type_text`, `{"wait_for": {"text": "<podpowiedź>"}}`
   i klik w podpowiedź napisem.
 - Pole daty: najpierw spróbuj `type` w formacie strony (np. `19.10.2026`); kalendarz klikasz tylko, gdy pole nie
