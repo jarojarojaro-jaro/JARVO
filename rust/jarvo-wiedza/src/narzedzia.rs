@@ -261,8 +261,8 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "polacz_z": {
                         "type": "string",
                         "description": concat!(
-                            "tylko typ temat, na słowa właściciela: „zrób główny temat X” = tytul X, tagi: inne nazwy, tresc: ",
-                            "o czym jest; „połącz X z Y” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
+                            "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy, tresc: ",
+                            "o czym jest; „połącz X z Y”, „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
                         )
                     }
                 },

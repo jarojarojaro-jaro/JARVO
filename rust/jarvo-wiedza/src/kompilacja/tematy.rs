@@ -112,10 +112,51 @@ miejscu. Dostajesz istniejące tematy i tagi, które często się powtarzają, z
 - "nalezy": tag jest częścią albo inną nazwą istniejącego tematu (podaj jego "sciezka");
 - "nowy": osobny ważny wątek; kilka tagów o tym samym to jeden temat (ta sama "nazwa"); nazwa krótka, jak się o tym mówi;
   "nazwy": do 8 słów i fraz, którymi właściciel nazywa ten wątek w rozmowie; "opis": jedno zdanie, o czym jest temat;
-- "nie": rodzaj notatki, słowo ogólne, nazwa obejmująca kilka istniejących tematów naraz, sposób pracy (research, źródła, audyt, test, raport), jednorazowa sprawa, pojedyncza
+- "nie": rodzaj notatki, słowo ogólne, nazwa obejmująca kilka istniejących tematów naraz, sposób pracy (research, źródła, audyt, test, raport; po angielsku tak samo: sources, audit, testing, report), jednorazowa sprawa, pojedyncza
   usługa albo konto.
 Bądź oszczędny: lepiej mniej tematów niż dwa o tym samym. Odpowiadasz WYŁĄCZNIE JSON:
 {"tagi": [{"tag": "…", "decyzja": "nalezy|nowy|nie", "sciezka": "tematy/…", "nazwa": "…", "nazwy": ["…"], "opis": "…"}]}"#;
+
+/// Dopisek do poleceń modelu, gdy właściciel ma Jarva po angielsku; nazwy sekcji są takie, jakie model widzi w liniach.
+const PO_ANGIELSKU: &str = r#"
+
+JĘZYK. Właściciel ma Jarva po angielsku i temat ma być cały po angielsku. Pola "tekst", "skrot", "nazwa", "nazwy", "opis",
+"pytania" i "slowa" piszesz prostą, naturalną angielszczyzną; to zastępuje „po polsku” wyżej. "cytat" zostaje dosłowny.
+Klucze JSON oraz wartości "decyzja" i "sekcja" (stan, decyzja, plan, nauka, link, pytanie, dziennik) zostają bez zmian.
+Sekcje nazywają się: Stan teraz = Now, Decyzje właściciela = Decisions, Plan = Plan, Czego się nauczyliśmy = What we learned,
+Linki i badania = Links, Otwarte pytania = Open questions, Dziennik = Log."#;
+
+/// Angielskie rodzaje notatek, słowa ogólne i sposoby pracy jako tag: nigdy nie są wątkiem, więc kod nawet nie pyta.
+const NIE_WATKI_EN: [&str; 28] = [
+    "conversation",
+    "conversations",
+    "talk",
+    "meeting",
+    "note",
+    "notes",
+    "fact",
+    "decision",
+    "decisions",
+    "lesson",
+    "lessons",
+    "mistake",
+    "error",
+    "concept",
+    "project",
+    "projects",
+    "entity",
+    "topic",
+    "task",
+    "tasks",
+    "idea",
+    "ideas",
+    "update",
+    "misc",
+    "general",
+    "todo",
+    "question",
+    "questions",
+];
 
 /// Tag i to, co przemawia za osobnym tematem.
 #[derive(Debug, Default)]
@@ -332,12 +373,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 if linie.is_empty() {
                     continue;
                 }
-                out.push(format!("{}:", s.tytul));
+                out.push(format!("{}:", s.naglowek(t.en)));
                 for l in linie.into_iter().take(LINII_W_PROMPCIE) {
                     let (d, tr) = format::data_i_tresc(l);
                     out.push(format!("[{}] {d} · {}", numer(l), skroc(&format::bez_zrodel(tr), 220)));
                 }
             }
+        }
+        if self.angielski {
+            out.push(PO_ANGIELSKU.to_owned());
         }
         Ok(out.join("\n"))
     }
@@ -613,7 +657,14 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let rel = &rel;
             let n = self.sk.wczytaj(rel)?;
             let punkty: String = do_notatki.iter().map(|f| format!("- {f}\n")).collect();
-            let akapit = format!("Szczegóły ze szkicu ({data}):\n\n{punkty}");
+            let akapit = format!(
+                "{} ({data}):\n\n{punkty}",
+                if self.angielski {
+                    "Details from the conversation"
+                } else {
+                    "Szczegóły ze szkicu"
+                }
+            );
             let tresc = match tekst::znajdz_powiazane(&n.tresc) {
                 Some(i) => format!("{}\n\n{akapit}\n{}", n.tresc[..i].trim_end(), &n.tresc[i..]),
                 None => format!("{}\n\n{akapit}", n.tresc.trim_end()),
@@ -843,6 +894,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
 
     /// `szybko`: bez myślenia modelu; przy wypisywaniu i porządkowaniu linii daje to samo w 20 s zamiast 4 minut.
     fn pytaj(&mut self, system: &str, user: Vec<String>, naraz: usize, szybko: bool) -> Vec<Result<String, String>> {
+        let system = &if self.angielski {
+            format!("{system}{PO_ANGIELSKU}")
+        } else {
+            system.to_owned()
+        };
         let mut out = Vec::with_capacity(user.len());
         for fala in user.chunks(if self.rownolegle > 1 { naraz.max(1) } else { 1 }) {
             let argumenty: Vec<Value> = fala
@@ -1026,6 +1082,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         if wpisy.len() < 2 {
             return wpisy;
         }
+        let en = self.angielski;
+        let naglowek = |klucz: &str| sekcja(klucz).unwrap_or(&SEKCJE[SEKCJE.len() - 1]).naglowek(en);
         let pytanie = |tylko_stan: bool| {
             let mut u = vec![format!("TEMAT: {}\nO CZYM: {}", nowy.nazwa, nowy.opis)];
             for (i, w) in wpisy
@@ -1033,7 +1091,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .enumerate()
                 .filter(|(_, w)| !tylko_stan || w.sekcja == "stan")
             {
-                let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
+                let s = naglowek(&w.sekcja);
                 u.push(format!("[{}] {} · {s} · {}", i + 1, w.data, skroc(&w.tekst, 260)));
             }
             u.join("\n")
@@ -1100,8 +1158,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .filter(|(i, _)| !zbedne.contains(i))
             .map(|(i, mut w)| {
                 if nieaktualne.contains(&i) {
-                    let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
-                    w.tekst = format!("Nieaktualne, było w „{s}”: {}", w.tekst);
+                    w.tekst = format::napisy::nieaktualne(en, naglowek(&w.sekcja), &w.tekst);
                     w.sekcja = "dziennik".to_owned();
                 } else if w.sekcja == "stan" && !stan.contains(&i) {
                     w.sekcja = "dziennik".to_owned();
@@ -1123,6 +1180,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     /// które się zmieniły, model wybiera najwyżej pięć linii stanu i pisze zdanie „W skrócie”. Odchodzące linie idą w całości
     /// do Dziennika.
     pub(super) fn odswiez_stany(&mut self) -> Result<(), Blad> {
+        tematy::hub_w_jezyku(&self.sk)?;
+        let en = self.angielski;
         let granica = dzien_wstecz(STAN_DNI);
         let stan = &SEKCJE[0];
         let mut zmienione: Vec<(String, Vec<String>)> = Vec::new();
@@ -1140,8 +1199,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
         }
         let mut pytania = Vec::with_capacity(zmienione.len());
-        for (rel, _) in &zmienione {
-            let n = self.sk.wczytaj(rel)?;
+        let mut pytane = Vec::with_capacity(zmienione.len());
+        for (rel, swieze) in zmienione {
+            let n = self.sk.wczytaj(&rel)?;
             let cz = Czesci::z_tresci(&n.tresc);
             let mut u = vec![format!(
                 "TEMAT: {}\nO CZYM: {}\nDziś: {}",
@@ -1162,15 +1222,19 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     u.push(format!(
                         "[{}] {d} · {} · {}",
                         numer(l),
-                        s.tytul,
+                        s.naglowek(en),
                         skroc(&format::bez_zrodel(t), 280)
                     ));
                 }
             }
-            pytania.push(u.join("\n"));
+            // świeży temat bez żadnego wpisu zostaje przy opisie właściciela; o stanie model mógłby tylko zmyślać
+            if u.len() > 1 {
+                pytania.push(u.join("\n"));
+                pytane.push((rel, swieze));
+            }
         }
         let odpowiedzi = self.pytaj(SYSTEM_PORZADEK, pytania, PACZEK_NARAZ, true);
-        for ((rel, swieze), odp) in zmienione.into_iter().zip(odpowiedzi) {
+        for ((rel, swieze), odp) in pytane.into_iter().zip(odpowiedzi) {
             let d = odp.ok().and_then(|t| obiekt_json(&t)).unwrap_or_default();
             let wybrane: Vec<String> = match d.get("stan") {
                 Some(Value::Array(a)) => a
@@ -1225,6 +1289,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
 
     /// „Stan teraz” = `zostaja`; `odchodza` w całości w Dzienniku.
     fn odloz_stan(&mut self, rel: &str, cz: &mut Czesci, zostaja: &[String], odchodza: &[String]) -> Result<(), Blad> {
+        let en = self.angielski;
         let (stan, dziennik) = (&SEKCJE[0], &SEKCJE[SEKCJE.len() - 1]);
         cz.ustaw_linie(stan, zostaja);
         if !odchodza.is_empty() {
@@ -1233,8 +1298,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .map(|l| {
                     let (d, t) = format::data_i_tresc(l);
                     format!(
-                        "- {} · Ze „Stan teraz”: {t}",
-                        if d.is_empty() { dzis() } else { d.to_owned() }
+                        "- {} · {}",
+                        if d.is_empty() { dzis() } else { d.to_owned() },
+                        format::napisy::przeniesione(en, stan.naglowek(en), t)
                     )
                 })
                 .collect();
@@ -1243,7 +1309,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             cz.ustaw_linie(dziennik, &razem);
         }
         let n = self.sk.wczytaj(rel)?;
-        self.sk.zapisz_plik(rel, &sklej(&n.fm, &cz.zloz()))?;
+        self.sk.zapisz_plik(rel, &sklej(&n.fm, &cz.zloz(en)))?;
         tematy::zapisz_wpisy(&self.sk, rel, &[])?; // Dziennik ponad limit idzie do dziennika miesiąca
         Ok(())
     }
@@ -1282,7 +1348,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         crate::porzadki::archiwizuj(
             &self.sk,
             std::slice::from_ref(&cel),
-            &format!("połączona z tematem {rel} na prośbę właściciela"),
+            &if self.angielski {
+                format!("merged into {rel} at the owner's request")
+            } else {
+                format!("połączona z tematem {rel} na prośbę właściciela")
+            },
             &rel,
         )?;
         Ok(format!("[[{cel}]] połączona z tematem [[{rel}]]"))
@@ -1310,7 +1380,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .unwrap_or(cz.sekcje.len());
         let mut wlasne: Vec<(String, String)> = Vec::new();
         for (t, tekst) in &zrodlowe.sekcje {
-            if SEKCJE.iter().any(|s| s.tytul == t) || t == "Powiązane" || tekst.trim().is_empty() {
+            if format::sekcja_naglowka(t).is_some() || t == "Powiązane" || tekst.trim().is_empty() {
                 continue;
             }
             let zajety = cz.sekcje.iter().any(|(x, _)| x == t);
@@ -1335,7 +1405,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
         }
         fm.insert("zrodlo".to_owned(), json!(zrodla.join("; ")));
-        let mut tresc = cz.zloz();
+        let mut tresc = cz.zloz(self.angielski);
         for c in LINK_RE.captures_iter(
             zrodlowe
                 .sekcje
@@ -1382,13 +1452,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let rozmowy: BTreeSet<String> = zrodlo
                 .split(';')
                 .map(str::trim)
-                .filter(|z| z.starts_with("zrodla/rozmowy/") || z.starts_with("rozmowa"))
+                .filter(|z| {
+                    ["zrodla/rozmowy/", "rozmowa", "conversation"]
+                        .iter()
+                        .any(|p| z.starts_with(p))
+                })
                 .map(str::to_owned)
                 .collect();
             for t in lista_tekstow(n.fm.get("tagi")) {
                 let t = tag_norm(&t);
                 // rodzaj notatki („rozmowa”, „lekcja”) to nie wątek
-                if t.chars().count() < 2 || TYPY.contains(&t.as_str()) || imiona.contains(&t) {
+                if t.chars().count() < 2
+                    || TYPY.contains(&t.as_str())
+                    || NIE_WATKI_EN.contains(&t.as_str())
+                    || imiona.contains(&t)
+                {
                     continue;
                 }
                 let wpis = tagi.entry(t).or_default();
@@ -1547,12 +1625,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                                         nazwa,
                                         opis: skroc(&normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("opis"))), 240),
                                         aliasy,
-                                        zrodlo: format!(
-                                            "tag „{t}”: notatek {}, dni {}, rozmów {}",
-                                            w.notatki.len(),
-                                            w.dni.len(),
-                                            w.rozmowy.len()
-                                        ),
+                                        zrodlo: if self.angielski {
+                                            format!(
+                                                "tag “{t}”: {} notes, {} days, {} conversations",
+                                                w.notatki.len(),
+                                                w.dni.len(),
+                                                w.rozmowy.len()
+                                            )
+                                        } else {
+                                            format!(
+                                                "tag „{t}”: notatek {}, dni {}, rozmów {}",
+                                                w.notatki.len(),
+                                                w.dni.len(),
+                                                w.rozmowy.len()
+                                            )
+                                        },
                                     },
                                     w.notatki.clone(),
                                     vec![(*t).clone()],

@@ -2103,7 +2103,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
 - **Wejście.** Sam `#/mozg` pokazuje spis (`MozgWejscie`): **Główne tematy** (`tematy/`, ostatnio ruszane na górze: nazwa,
   jedno zdanie, data ostatniego wpisu), pod nimi **Działy** z jednym zdaniem i liczbą notatek, „Najważniejsze”
   i przełącznik wiedzy wbudowanej. Na komputerze mapa stoi obok spisu, na telefonie spis zajmuje cały ekran, a mapa
-  otwiera się po wejściu w dział. Strona tematu ma od razu otwarte „Stan teraz” i „Decyzje właściciela” ([WIEDZA.md §6b](WIEDZA.md#6b-główne-tematy-jedna-notatka-na-ważny-wątek)).
+  otwiera się po wejściu w dział. Strona tematu ma od razu otwarte „Stan teraz” i „Decyzje właściciela” (po angielsku „Now” i „Decisions”) ([WIEDZA.md §6b](WIEDZA.md#6b-główne-tematy-jedna-notatka-na-ważny-wątek)).
 - **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
