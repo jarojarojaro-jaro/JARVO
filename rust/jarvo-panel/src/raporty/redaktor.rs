@@ -145,7 +145,7 @@ type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
 fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String> {
     let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone, &w.tlo);
     let przyjmij = |o: &str| {
-        let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len())?;
+        let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len(), w.tlo.zasada_ogolna())?;
         let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
         Ok::<_, String>((wynik, uwagi))
     };
@@ -252,6 +252,22 @@ fn klucz_wiadomosci() -> String {
     // bez źródła losowości nie ruszyłby cały panel (klucze sesji), więc błędu tu nie ma
     let _ = getrandom::getrandom(&mut b);
     format!("akt-{}", b.iter().map(|x| format!("{x:02x}")).collect::<String>())
+}
+
+/// Nazwy agentów z panelu dla tych, o których są wpisy.
+fn nazwy_agentow(rozmowy: &Path, agenci: &[&str]) -> Vec<String> {
+    let odczyt = || -> rusqlite::Result<Vec<(String, String)>> {
+        let db = do_odczytu(rozmowy)?;
+        let mut stmt = db.prepare("SELECT cel, nazwa FROM rozmowcy WHERE usuniety_at IS NULL ORDER BY cel")?;
+        let wiersze = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        wiersze.collect()
+    };
+    let nazwy = odczyt().unwrap_or_default();
+    nazwy
+        .into_iter()
+        .filter(|(cel, _)| agenci.contains(&cel.as_str()))
+        .map(|(cel, nazwa)| format!("{cel} to {nazwa}"))
+        .collect()
 }
 
 /// Zadania z tablicy, które istniały o tej porze: stan, agent i tytuł.
@@ -493,6 +509,7 @@ impl Archiwum {
             .chain(otwarte.iter().map(|s| s.karta.profil.as_str()))
             .collect();
         let tlo = Tlo {
+            agenci: nazwy_agentow(&self.plik.with_file_name("rozmowy.db"), &agenci),
             zasady: red::pasujace_zasady(self.zasady(&agenci, teraz), &wpisy, &sprawy),
             zadania: red::pasujace_zadania(zadania(&self.dane.join("kanban.db"), teraz), &wpisy, &sprawy),
         };
@@ -915,9 +932,10 @@ impl Archiwum {
         wynik.truncate((ZLECEN_DZIENNIE - dzis).max(0) as usize);
         for (_, _, tekst, _) in &mut wynik {
             *tekst = format!(
-                "[Aktualizacje, nie właściciel] W raporcie zapytałeś właściciela o rzeczy, które robisz sam:\n{tekst}\n\n\
-                 Zrób je teraz, od początku do końca, a w następnym raporcie napisz wynik zamiast pytania. Zatrzymaj się \
-                 i zapytaj go tylko przy płatności, zakupie, danych o nim albo czymś, czego nie da się cofnąć."
+                "[Aktualizacje, nie właściciel] W raporcie zapytałeś właściciela o rzeczy, które według jego zasad \
+                 rozstrzygasz sam:\n{tekst}\n\nNie czekaj na niego: zdecyduj, zrób to albo odpuść, i w następnym raporcie \
+                 napisz wynik zamiast pytania. Jego nowsze decyzje są ważniejsze od tej wiadomości. Zapytaj go tylko \
+                 przy płatności, zakupie, danych o nim albo czymś, czego nie da się cofnąć."
             );
         }
         Ok(wynik)

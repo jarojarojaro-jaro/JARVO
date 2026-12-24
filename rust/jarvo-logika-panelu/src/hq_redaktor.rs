@@ -44,12 +44,12 @@ pub const SYSTEM: &str = r#"Układasz sekcję „Aktualizacje” dla właścicie
 
 CO WCHODZI NA LISTĘ
 - gotowe: dobra wiadomość. Zarobione albo otrzymane pieniądze, wygrana, dobra odpowiedź, na którą czekał, skończony wynik do obejrzenia, duża skończona praca. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
-- decyzja: tylko to, czego nie może zrobić nikt poza nim. „powod” to jedno z: platnosc (zapłata, wpłata, portfel z pieniędzmi), zakup, gust (wygląd, styl, wybór tego, co mu się podoba), cel (w którą stronę idzie jego firma), nieodwracalne (kasowanie, umowa, urzędowe pismo w jego imieniu), dane (fakty o nim, których nie ma w notatkach), reka (fizyczny ruch: podłączenie telefonu, jego dokument tożsamości, kod, który przyszedł tylko do niego).
+- decyzja: tylko to, czego nie może zrobić nikt poza nim. „powod” to jedno z: platnosc (zapłata, wpłata, portfel z pieniędzmi), zakup, gust (wygląd, styl, wybór tego, co mu się podoba), cel (start albo koniec całego biznesu, zmiana priorytetów firmy), nieodwracalne (kasowanie, umowa, urzędowe pismo w jego imieniu, publikacja na jego stronie), dane (fakty o nim, których nie ma w notatkach), reka (fizyczny ruch: podłączenie telefonu do ładowarki, jego dokument tożsamości, test, że nie jest się robotem, którego agent nie przeszedł, kod, który przyszedł na jego prywatny numer). Kliknięcie na telefonie agentów i mail w skrzynce agentów to praca agenta.
 - zepsute: coś, z czego korzysta, nie działa, a wpis nie mówi, że już naprawione. Zadanie, które nic nie zrobiło, bo zabrakło mu telefonu, narzędzi albo danych, jest zepsute już za pierwszym razem.
 - wiedz: fakt, który zmienia jego plany, pieniądze albo prawa.
 
 CO ROBI AGENT SAM
-Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach agentów. O to właściciela nie pytasz. Gdy agent pyta o coś takiego, wpisz to w „zlecenia” z numerem zasady Z, z której to wynika. Zlecenia nie mają karty.
+Zapisy, rejestracje, darmowe oferty, wypełnianie formularzy, sesja w przeglądarce, budowa i oddanie zgłoszenia, zlecenie innemu agentowi, przydział telefonu, opis marki, wybór drogi, kolejność pracy, naprawa po swojej stronie, zmiany w instrukcjach, zasadach i umiejętnościach agentów, wysłanie gotowej aplikacji albo maila w ramach swojej pracy, granie w konkursie. O to właściciela nie pytasz. Gdy agent pyta o coś takiego, wpisz to w „zlecenia” pełnym zdaniem, z nazwą rzeczy, i z numerem zasady Z, z której to wynika. Zlecenia nie mają karty.
 
 CO POMIJASZ
 Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), odmowy z pojedynczych firm, przegapione konkursy, szczegóły techniczne i sprawy, których termin już minął. Pomijasz też wszystko, co rozstrzygnął w J albo Z i co w T jest już zrobione. Zwykle z jednego dnia zostaje od zera do czterech kart. Pusta lista to dobra odpowiedź.
@@ -65,7 +65,8 @@ Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert be
 JAK PISZESZ
 - Do niego na „Ty”, zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, nazw plików i ścieżek, nazw stref czasu i myślników.
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
-- tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze.
+- Agentów nazywaj dokładnie tak, jak stoi w linii AGENCI.
+- tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze i ile jest pytań.
 - zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: co się stało. Drugie: dlaczego go to obchodzi, czyli co ma z tego albo co straci (kwota, nagroda, praca). Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
 - pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy podłączysz” i podobnie. Kwota w pytaniu o pieniądze jest obowiązkowa. Gdy potrzebna jest od niego informacja, zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - po_tak: co się stanie zaraz po jego „tak” (albo po podaniu informacji) i kto to zrobi, do 90 znaków: „Hacker wpłaci 20 USDC i odda zgłoszenie”.
@@ -81,11 +82,10 @@ JAK PISZESZ
 Zanim oddasz, przeczytaj swoje teksty jak ktoś, kto widzi je pierwszy raz, i przy każdym pytaniu sprawdź: czy naprawdę nikt poza nim nie może tego zrobić?
 
 Odpowiadasz samym JSON-em:
-{"karty":[{"sprawa":null,"rodzaj":"decyzja","tytul":{"pl":"","en":""},"zdania":[{"pl":"","en":"","z":["W1"]}],"pytania":[{"pl":"","en":"","z":["W1"],"powod":"platnosc","po_tak":{"pl":"","en":""},"radzi":null,"dane":false,"termin":null}],"link":null}],"zlecenia":[{"pytanie":"Czy zapisać nas na konkurs?","z":["W1"],"zasada":"Z2"}],"zamknij":[{"sprawa":3,"powod":"zalatwione","z":["J1"]}]}"#;
+{"karty":[{"sprawa":null,"rodzaj":"decyzja","tytul":{"pl":"","en":""},"zdania":[{"pl":"","en":"","z":["W1"]}],"pytania":[{"pl":"","en":"","z":["W1"],"powod":"platnosc","po_tak":{"pl":"","en":""},"radzi":null,"dane":false,"termin":null}],"link":null}],"zlecenia":[{"pytanie":"","z":["W1"],"zasada":"Z2"}],"zamknij":[{"sprawa":3,"powod":"zalatwione","z":["J1"]}]}"#;
 
+/// Pytanie, które kod sam oddał agentowi jako zlecenie.
 const AGENT_SAM: &str = "to robi agent, nie właściciel";
-/// Powody, dla których pytanie naprawdę należy do właściciela.
-const JEGO: [&str; 7] = ["platnosc", "zakup", "gust", "cel", "nieodwracalne", "dane", "reka"];
 
 
 /// Wpis agenta: raport rutyny, wynik zadania z tablicy albo koniec pracy.
@@ -261,7 +261,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|commit\w*|deploy\w*|token\w*|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });
@@ -297,6 +297,35 @@ static O_TERMINIE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static GODZINA_PO_DACIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?: roku)?,?(?: o| do| godz\.?)? (\d{1,2}):(\d{2})").expect("stały wzorzec"));
+static BEZ_PYTANIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)bez pytania wszystko|robi\w* bez pytania").expect("stały wzorzec"));
+/// Czynność, którą wykonuje agent („Czy zbudować…”, „Czy mam wysłać…”, „Czy budujemy…”), a nie właściciel („Czy podłączysz…”).
+static PRACA_AGENTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)^czy (?:mam |mamy |hacker ma |dać |od razu )?(?:zapisa\w*|zarejestrowa\w*|zbudowa\w*|budujemy|zgłosi\w*|zgłaszamy|wysła\w*|wysyłamy|opublikowa\w*|publikowa\w*|publikujemy|klikną\w*|założy[ćc]|wypełni[ćc]|dokończy\w*|szukać|gramy|wracamy|robimy|strzel\w*|startujemy|uruchomi\w*|odda[ćc]|zostawi\w*|zostawiamy|wchodzimy|zleci[ćc]|przydzieli[ćc]|zrobi[ćc]|hackerowi\w*)\b",
+    )
+    .expect("stały wzorzec")
+});
+static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
+        .expect("stały wzorzec")
+});
+static RUCH_REKA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)ładowa|podłącz|naładuj|prąd|włącz|tożsamoś|dokument|dowód|paszport|robotem|obrazkow|\btest\b|captch|kod\w*\b|sms|odblokuj",
+    )
+    .expect("stały wzorzec")
+});
+static O_INSTRUKCJACH: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)zatwierdz\w*.*(?:regu|zasad|umiejętno|skill|propozycj|wymóg|instrukcj|wpis)|dopisa\w*.*(?:instrukcj|zasad|regu)")
+        .expect("stały wzorzec")
+});
+static NIEODWRACALNE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:skasowa|usun|umow|podpis|urzęd|rzeczni|sąd|wniosek|wniosk|pism|zamkn)\w*|\w\.(?:com|pl|app|dev|ai)\b")
+        .expect("stały wzorzec")
+});
+/// Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
+static NA_NIBY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)papierow|na niby|na papierze").expect("stały wzorzec"));
 static TYSIACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,3}(?:[ \u{a0}\u{202f}.,]\d{3})+$").expect("stały wzorzec"));
 static TYSIAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d\s?(?:k\b|tys)").expect("stały wzorzec"));
@@ -437,12 +466,17 @@ fn opis_sprawy(s: &Sprawa) -> String {
 /// Co rozstrzyga sprawy poza wpisami: stałe zasady właściciela i zadania z tablicy.
 #[derive(Debug, Default)]
 pub struct Tlo {
+    /// Agenci pod nazwami, które zna właściciel: „jarvo-stevejobs to steveJOBS”.
+    pub agenci: Vec<String>,
     pub zasady: Vec<String>,
     pub zadania: Vec<String>,
 }
 
 pub(crate) fn opis_tla(dopiski: &[Dopisek], tlo: &Tlo) -> String {
     let mut u = String::new();
+    if !tlo.agenci.is_empty() {
+        let _ = writeln!(u, "AGENCI: {}", tlo.agenci.join(", "));
+    }
     if !dopiski.is_empty() {
         u.push_str("\nJEGO WIADOMOŚCI I DECYZJE:\n");
         for (i, d) in dopiski.iter().enumerate() {
@@ -523,6 +557,49 @@ pub fn juz_zlecone(pytanie: &str, wczesniejsze: &[String]) -> bool {
     wczesniejsze
         .iter()
         .any(|w| podobienstwo(&slowa, &rdzenie(w)) >= TA_SAMA_SPRAWA)
+}
+
+impl Tlo {
+    /// Ogólna zasada „rób bez pytania”: numer od 1. Bez niej pytania agentów zostają u właściciela.
+    pub fn zasada_ogolna(&self) -> Option<usize> {
+        self.zasady.iter().position(|z| BEZ_PYTANIA.is_match(z)).map(|i| i + 1)
+    }
+}
+
+/// Czy pytanie naprawdę należy do właściciela. Model podaje powód, ale „cel” i „nieodwracalne” nadużywa: praca, którą
+/// wykonuje agent (zbudować, wysłać, zgłosić, zatwierdzić własną instrukcję), nie jest decyzją właściciela.
+pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
+    match powod {
+        "platnosc" | "zakup" | "gust" => true,
+        "dane" => O_DANE.is_match(pytanie),
+        "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
+        "cel" => !PRACA_AGENTA.is_match(pytanie) && !O_INSTRUKCJACH.is_match(pytanie),
+        "nieodwracalne" => !O_INSTRUKCJACH.is_match(pytanie) && NIEODWRACALNE.is_match(pytanie),
+        _ => false,
+    }
+}
+
+/// Zdania i tytuł, które mówiły tylko o zdjętych pytaniach, schodzą razem z nimi.
+pub(crate) fn bez_osieroconych(k: &mut Karta, zdjete: &[String]) {
+    if zdjete.is_empty() || k.pytania.is_empty() {
+        return;
+    }
+    let zostaly: HashSet<String> = k.pytania.iter().flat_map(|p| slowa_od(&p.t.pl, 4)).collect();
+    let bylo: HashSet<String> = zdjete.iter().flat_map(|t| nazwy(t)).collect();
+    let osierocone = |t: &str| {
+        let n = nazwy(t);
+        !n.is_disjoint(&bylo) && n.is_disjoint(&zostaly)
+    };
+    k.zdania.retain(|z| !osierocone(&z.t.pl));
+    if osierocone(&k.tytul.pl) {
+        k.tytul = match k.zdania.is_empty() {
+            true => k.pytania[0].t.clone(),
+            false => Tekst {
+                pl: "Pytanie do Ciebie".to_owned(),
+                en: "A question for you".to_owned(),
+            },
+        };
+    }
 }
 
 fn tekst_karty(k: &Karta) -> String {
@@ -874,6 +951,7 @@ pub fn przyjmij(
     pelne: &HashMap<String, String>,
     sprawy: &[Sprawa],
     dopiskow: usize,
+    ogolna: Option<usize>,
 ) -> Result<Wynik, String> {
     let dane: Value = bez_ramy(odpowiedz)
         .and_then(|t| serde_json::from_str(t).ok())
@@ -905,11 +983,29 @@ pub fn przyjmij(
                 karta.zdania.push(Zdanie { t, z: zrodla });
             }
         }
+        let mut oddane = Vec::new();
         if rodzaj == "decyzja" {
             for p in lista(v, "pytania").iter().take(PYTAN_MAKS) {
                 let zrodla = sp.zrodla(p);
-                if !JEGO.contains(&pole(p, "powod")) {
-                    sp.odrzucone.push(format!("{AGENT_SAM}: {}", pole(p, "pl")));
+                let (powod, tresc) = (pole(p, "powod"), pole(p, "pl"));
+                if NA_NIBY.is_match(tresc) {
+                    continue;
+                }
+                // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, więc pytanie zostaje
+                if let Some(zasada) = ogolna
+                    && !nalezy_do_niego(powod, tresc)
+                {
+                    let wpis = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z));
+                    if let Some(w) = wpis.filter(|_| !PIENIADZE.is_match(tresc)) {
+                        wynik.zlecenia.push(Zlecenie {
+                            profil: w.profil.clone(),
+                            pytanie: bez_myslnikow(tresc),
+                            zrodla: vec![w.id.clone()],
+                            zasada,
+                        });
+                    }
+                    sp.odrzucone.push(format!("{AGENT_SAM}: {tresc}"));
+                    oddane.push(tresc.to_owned());
                     continue;
                 }
                 if let Some(t) = sp.tekst(p, &zrodla, 180) {
@@ -930,6 +1026,7 @@ pub fn przyjmij(
                 }
             }
         }
+        bez_osieroconych(&mut karta, &oddane);
         let mut widziane = HashSet::new();
         // sprawa oddana drugi raz bez nowego wpisu nie wraca na górę listy
         if sprawa.is_some()
@@ -1172,14 +1269,12 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
         wynik
             .odrzucone
             .iter()
-            .filter(|o| !o.starts_with("po terminie") && !o.starts_with("karta bez treści"))
-            .map(|o| {
-                if o.starts_with(AGENT_SAM) {
-                    format!("{o}. Przenieś to do „zlecenia” z numerem zasady Z")
-                } else {
-                    format!("nie zgadza się ze źródłem ({o}); popraw albo usuń")
-                }
-            }),
+            .filter(|o| {
+                ["po terminie", "karta bez treści", AGENT_SAM]
+                    .iter()
+                    .all(|p| !o.starts_with(p))
+            })
+            .map(|o| format!("nie zgadza się ze źródłem ({o}); popraw albo usuń")),
     );
     u
 }
@@ -1201,6 +1296,7 @@ pub fn pominiete(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa], w
                 .for_each(|t| slowa.extend(rdzenie(t)));
             slowa
         })
+        .chain(wynik.zlecenia.iter().map(|z| rdzenie(&z.pytanie)))
         .collect();
     let mut u: Vec<String> = pytane
         .iter()
@@ -1446,7 +1542,7 @@ mod testy {
             "List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?",
         )];
         let przyjmij =
-            |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+            |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0, None).unwrap();
         let dobra = przyjmij("Bez Twoich danych mail do ALBERT stoi, stawka 19320 PLN w notatkach Jarva.");
         assert_eq!(dobra.karty[0].1.zdania.len(), 1);
         assert_eq!(dobra.karty[0].1.link, None, "adres spoza źródła");
@@ -1462,8 +1558,8 @@ mod testy {
     fn zdanie_bez_zrodla_i_nieistniejace_zrodlo_nie_wchodza() {
         let w = [wpis("a", "jarvo", "Sekcja gotowa.")];
         let o = r#"{"karty":[{"rodzaj":"gotowe","tytul":{"pl":"Sekcja gotowa","en":"Section ready"},"zdania":[{"pl":"Sekcja gotowa.","en":"Ready.","z":["W9"]}]}]}"#;
-        assert!(przyjmij(o, TERAZ, &w, &pelne(&w), &[], 0).unwrap().karty.is_empty());
-        assert!(przyjmij("nie wiem", TERAZ, &w, &pelne(&w), &[], 0).is_err());
+        assert!(przyjmij(o, TERAZ, &w, &pelne(&w), &[], 0, None).unwrap().karty.is_empty());
+        assert!(przyjmij("nie wiem", TERAZ, &w, &pelne(&w), &[], 0, None).is_err());
     }
 
     fn sprawa(id: i64, stan: Stan, karta: Karta) -> Sprawa {
@@ -1506,6 +1602,7 @@ mod testy {
             &pelne(&w),
             std::slice::from_ref(&s),
             0,
+            None,
         )
         .unwrap();
         let (nr, karta) = &wynik.karty[0];
@@ -1529,7 +1626,7 @@ mod testy {
             )
         };
         let karty = |z: &str| {
-            przyjmij(&o(z), TERAZ, &w, &p, std::slice::from_ref(&s), 0)
+            przyjmij(&o(z), TERAZ, &w, &p, std::slice::from_ref(&s), 0, None)
                 .unwrap()
                 .karty
         };
@@ -1553,7 +1650,7 @@ mod testy {
             k("Night Shift", "Czy mam uruchomić bieg na Night Shift?"),
             k("OpenClaw", "Czy mam budować OpenClaw?"),
         ]);
-        let karty = przyjmij(&o, TERAZ, &w, &pelne(&w), &[], 0).unwrap().karty;
+        let karty = przyjmij(&o, TERAZ, &w, &pelne(&w), &[], 0, None).unwrap().karty;
         assert_eq!(karty.len(), 1);
         assert_eq!(karty[0].1.pytania.len(), 2);
         assert_eq!(karty[0].1.tytul.pl, "Kilka pytań do Ciebie");
@@ -1561,7 +1658,7 @@ mod testy {
         let mut s = sprawa(7, Stan::Otwarta, karty[0].1.clone());
         s.karta.pytania[0].odp = Some("nie".to_owned());
         let nowe = |o: &str| {
-            przyjmij(o, TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0)
+            przyjmij(o, TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0, None)
                 .unwrap()
                 .karty
         };
@@ -1578,6 +1675,7 @@ mod testy {
             &pelne(&w),
             std::slice::from_ref(&s),
             0,
+            None,
         )
         .unwrap()
         .karty
@@ -1598,10 +1696,10 @@ mod testy {
              "pytania": [{"pl": "Czy zaczynamy dziś?", "en": "Start?", "z": ["W1"], "powod": "cel"},
                          {"pl": "Czy zapisać nas na OpenClaw?", "en": "Sign up?", "z": ["W1"], "powod": "zapis"}]},
             {"rodzaj": "decyzja", "tytul": {"pl": "OpenClaw", "en": "OpenClaw"},
-             "pytania": [{"pl": "Czy budujemy OpenClaw czy Night Shift?", "en": "Which?", "z": ["W1"], "powod": "cel"}]},
+             "pytania": [{"pl": "Czy wolisz OpenClaw czy Night Shift?", "en": "Which?", "z": ["W1"], "powod": "cel"}]},
         ]})
         .to_string();
-        let wynik = przyjmij(&odp, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+        let wynik = przyjmij(&odp, TERAZ, &w, &pelne(&w), &[], 0, Some(1)).unwrap();
         let u = uwagi(&odp, TERAZ, &wynik, &[], &w);
         for szukane in [
             "bez „Build”",
@@ -1611,10 +1709,10 @@ mod testy {
             "999",
             "dwa zdania",
             "po_tak",
-            "robi agent, nie właściciel: Czy zapisać",
         ] {
             assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
         }
+        assert_eq!(wynik.zlecenia[0].pytanie, "Czy zapisać nas na OpenClaw?");
         assert!(!u.iter().any(|x| x.contains("bez „Build Week")), "nazwa nie jest żargonem: {u:?}");
         assert!(
             wynik.karty[0].1.pytania.iter().any(|p| p.dane),
@@ -1623,7 +1721,7 @@ mod testy {
 
         let pytane = [
             (1, "Zasilić portfel agenta 20 USDC?".to_owned()),
-            (1, "OpenClaw: budujemy agenta?".to_owned()),
+            (1, "OpenClaw: zapisać nas?".to_owned()),
         ];
         let b = pominiete(&pytane, &wynik, &[], &[]);
         assert_eq!(b.len(), 1);
@@ -1641,7 +1739,7 @@ mod testy {
         assert_eq!((dzien("Do 2 stycznia."), dzien("Do 24 grudnia.")), (None, None));
 
         let czysta = r#"{"karty":[]}"#;
-        let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+        let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], 0, None).unwrap();
         assert!(uwagi(czysta, TERAZ, &wynik, &[], &w).is_empty());
     }
 
@@ -1703,7 +1801,7 @@ mod testy {
     fn zlecenie_o_pieniadzach_nie_idzie_do_agenta() {
         let w = [wpis("a", "jarvo-hacker", "Zapisać nas na Sarvam? Wpłacić 20 USDC?")];
         let o = |p: &str| format!(r#"{{"karty":[],"zlecenia":[{{"pytanie":"{p}","z":["W1"],"zasada":"Z2"}}]}}"#);
-        let zlecenia = |p: &str| przyjmij(&o(p), TERAZ, &w, &pelne(&w), &[], 0).unwrap().zlecenia;
+        let zlecenia = |p: &str| przyjmij(&o(p), TERAZ, &w, &pelne(&w), &[], 0, None).unwrap().zlecenia;
         let z = zlecenia("Czy zapisać nas na Sarvam?");
         assert_eq!((z[0].profil.as_str(), z[0].zasada), ("jarvo-hacker", 2));
         assert!(zlecenia("Czy wpłacić 20 USDC na portfel?").is_empty());
@@ -1711,11 +1809,35 @@ mod testy {
     }
 
     #[test]
+    fn praca_agenta_nie_udaje_decyzji_wlasciciela() {
+        for (powod, pytanie, jego) in [
+            ("platnosc", "Czy mam wpłacić 20 USDC na portfel do OOBE?", true),
+            ("reka", "Czy podłączysz telefon third do ładowarki?", true),
+            ("dane", "Podaj miasto i adres LinkedIn do formularzy.", true),
+            ("cel", "Czy startujemy z biznesem Jarodev?", false),
+            ("cel", "Czy Jarodev ma ruszyć jako osobny biznes?", true),
+            ("cel", "Czy budujemy agenta na Terminal 3?", false),
+            ("cel", "Czy zatwierdzasz wymóg dowodu w raportach agentów?", false),
+            ("reka", "Czy wysłać szkic maila do ALBERT?", false),
+            ("reka", "Czy potwierdzisz wysłanie aplikacji do GitLab na telefonie first?", false),
+            ("reka", "Czy podasz kod SMS, który przyszedł na Twój numer?", true),
+            ("dane", "Czy steveJOBS może zakładać konta bez potwierdzania maila?", false),
+            ("dane", "Ile masz lat doświadczenia?", true),
+            ("nieodwracalne", "Czy mam złożyć wniosek do rzecznika konsumentów?", true),
+            ("nieodwracalne", "Czy wgrać sekcję z wynikami na enigmalabz.com?", true),
+            ("nieodwracalne", "Czy wysłać aplikację do GDI?", false),
+            ("zapis", "Czy zapisać nas na Sarvam?", false),
+        ] {
+            assert_eq!(nalezy_do_niego(powod, pytanie), jego, "{powod}: {pytanie}");
+        }
+    }
+
+    #[test]
     fn slowa_wlasciciela_zamykaja_sprawe_tylko_z_prawdziwym_zrodlem() {
         let s = sprawa(3, Stan::Otwarta, Karta::default());
         let o = |z: &str| format!(r#"{{"karty":[],"zamknij":[{{"sprawa":3,"powod":"odlozone","z":["{z}"]}}]}}"#);
         let zamkniete = |z: &str| {
-            przyjmij(&o(z), TERAZ, &[], &HashMap::new(), std::slice::from_ref(&s), 1)
+            przyjmij(&o(z), TERAZ, &[], &HashMap::new(), std::slice::from_ref(&s), 1, None)
                 .unwrap()
                 .zamkniete
         };

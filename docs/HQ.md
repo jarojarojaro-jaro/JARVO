@@ -2031,36 +2031,50 @@ listę spraw ułożoną przez **redaktora**, a nie raporty agentów (24.12 wła�
 dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem agenta). Wszystkie wpisy są w **Historii**.
 
 - **Lista** (`Lista` w `64-raporty.js`): jedno zdanie na górze („2 sprawy czekają na Ciebie, 1 rzecz nie działa.”), pod
-  nim najwyżej 7 kart w grupach „Czeka na Ciebie”, „Nie działa”, „Gotowe”, „Warto wiedzieć”. Karta: agent (dotknięcie
-  otwiera rozmowę), kiedy albo termin, tytuł, jedno lub dwa zdania. Pytanie ma „Tak”, „Nie” i „Napisz” (odpowiedź, którą
-  radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”), a po swoim terminie znika, awaria „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do jutra
-  rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”. „Źródło” pokazuje pełne wpisy, z których karta
-  powstała. Od 1000 px po lewej stoi to, co czeka na właściciela, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez
-  odpowiedzi po 4 dniach i najdawniej ruszone karty ponad limit, nigdy z terminem w dobie),
-  „Odłożone”, „Załatwione”. Gdy nic nie czeka, mówi to jedno zdanie.
+  nim najwyżej 7 kart w grupach „Dobre wiadomości”, „Robi się”, „Czeka na Ciebie”, „Nie działa”, „Warto wiedzieć”. Karta:
+  agent (dotknięcie otwiera rozmowę), kiedy albo termin, tytuł, co się stało i dlaczego go to obchodzi. Pytanie ma „Tak”,
+  „Nie” i „Napisz” (odpowiedź, którą radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”), a pod nim linię
+  „Po „Tak”: kto i co zrobi”. Awaria ma „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do
+  jutra rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”; na telefonie przesunięcie karty palcem
+  w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
+  wiadomości i decyzje, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez odpowiedzi po 4 dniach i najdawniej
+  ruszone karty ponad limit, nigdy z terminem w dobie), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
 - **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
-  rozmowy: przez Jarva), a sprawa jest załatwiona. Załatwiona, odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią (`Slady`:
-  co się stało, „Cofnij” albo „Otwórz rozmowę”) do wyjścia z listy; dymków nie ma, bo zasłaniały następne pytanie. Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu.
-- **Redaktor** (`hq_redaktor.rs`: sito, prompt i sprawdzanie; `raporty/redaktor.rs`: zapis, model, trasy). Przez niego
-  przechodzi każdy wpis: raport rutyny, skończone zadanie z tablicy (`kanban.db`) i koniec pracy z rozmowy
-  (`koniec_pracy`). Rusza po 3 minutach ciszy, najpóźniej 20 minut po najstarszym nowym wpisie:
+  rozmowy: przez Jarva). Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu. Ta sama karta przechodzi do
+  „Robi się” (`KartaWToku`): kto pracuje i od kiedy, potem jego odpowiedź, aż do „Przeczytane” (najdłużej 2 dni). Panel
+  znajduje pracę po kluczu wiadomości (`Karta.praca` → `wpisy.klucz` → `przebiegi`), wynik bierze z tury agenta.
+  Odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią z „Cofnij” (`Slady`) do wyjścia z listy; dymków
+  nie ma, bo zasłaniały następne pytanie.
+- **Redaktor** (`hq_redaktor.rs`: sito, prompt i sprawdzanie; `hq_sedzia.rs`: sędzia; `raporty/redaktor.rs`: zapis, model,
+  trasy). Przechodzi przez niego każdy wpis: raport rutyny, skończone zadanie z tablicy (`kanban.db`) i koniec pracy
+  z rozmowy (`koniec_pracy`). Rusza po 3 minutach ciszy, najpóźniej 20 minut po najstarszym nowym wpisie, a także po
+  wiadomości właściciela, która może dotyczyć sprawy z listy:
   1. **Sito** bez modelu: linia podobna w 60% słów (bez liczb) do linii z 6 ostatnich wpisów tego samego źródła wypada,
      a wpis bez nowej linii jest powtórką. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
-  2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami, wyciszonymi tematami i wiadomościami
-     właściciela, które mogą je rozstrzygać („na razie odpuszczamy” odkłada sprawę, o którą brief pytałby co rano).
-     Agent poza Jarvem ma jedną kartę z pytaniami (pilnuje tego też kod). Model zadań w tle (`jarvo_wiedza`) przez
-     `wiedza/model.py pytanie`, bez myślenia: ok. 6 tys. tokenów wejścia i 2 tys. wyjścia, 10 do 40 s; z myśleniem
-     to samo pytanie zużywało ponad 12 tys. tokenów i trwało do 6 minut.
+  2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami i **tłem** (`Tlo`): wiadomości właściciela i jego
+     decyzje przekazane przez Operatora, które pasują do spraw albo wpisów, obowiązujące orzeczenia (`orzeczenia/*.md`)
+     i zadania z tablicy. Model zadań w tle (`jarvo_wiedza`) przez `wiedza/model.py pytanie`, bez myślenia. `uwagi`
+     wypisuje mu, co złamał (żargon agentów, nazwy plików, „dziś” na karcie, która stoi dłużej, pytanie „to czy tamto”,
+     brak „po tak”, liczba spoza źródła, termin, który już minął), `pominiete` pytania, awarie i przypomnienia, których
+     na liście nie ma, i model poprawia odpowiedź jeden raz.
   3. **Sprawdzenie w kodzie**: zdanie i pytanie muszą mieć istniejące źródło, a każda liczba i nazwa własna musi w nim
-     stać; link i godzina terminu też. Co nie przejdzie, nie wchodzi. Pytanie, na które właściciel odpowiedział, nie
-     wraca. `uwagi` wypisuje modelowi, co złamał (żargon agentów, „dziś” na karcie, która stoi dłużej, pytanie „to czy
-     tamto”, dwie karty jednego agenta, liczba spoza źródła, termin, który już minął), `pominiete` pytania, awarie i przypomnienia, których na liście nie ma, i model poprawia odpowiedź jeden raz. Dwa nieudane biegi pod rząd dają karty słowami agentów zamiast pustej listy.
-  Teksty powstają od razu po polsku i angielsku.
+     stać; link i godzina terminu też. Pytanie, na które właściciel odpowiedział, nie wraca. `nalezy_do_niego` pilnuje,
+     żeby do właściciela szły tylko płatności, zakupy, gust, cele firmy, rzeczy nieodwracalne, jego dane i ruch jego ręką.
+  4. **Sędzia**, osobne pytanie do modelu: sprawdza z pełnymi wpisami i tłem każdą nową kartę i wszystkie, które już stoją.
+     Zdanie bez pokrycia, sprawa rozstrzygnięta, nieaktualna albo praca agenta schodzi z listy; odrzucenie musi wskazać
+     istniejący dowód. Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
+     biegach stają karty słowami agentów.
+  5. **Zlecenia**: pytanie, które rozstrzyga zasada właściciela („robisz bez pytania…”), wraca do agenta jako wiadomość
+     z tą zasadą (`zlecenia` w `raporty.db`, `zapisy::wyslij_automat`), najwyżej 6 w dobie i raz na to samo pytanie.
+     Zlecenie o pieniądzach albo kasowaniu nie wychodzi nigdy, a bez takiej zasady w orzeczeniach pytanie zostaje
+     u właściciela.
+  Zdanie z terminem („do 24 grudnia 16:59”) i pytanie po terminie znikają same co do minuty (`po_terminie`), bez czekania
+  na redaktora. Teksty powstają od razu po polsku i angielsku.
 - **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
   terminie; odłożona wraca o swojej porze albo z nowym wpisem.
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
-  z każdym wpisem: `sprawa`, `powtorka`, `reszta`), `wyciszone`. Trasy: `GET /aktualizacje` (`{wierzch, dawno, odlozone,
-  zalatwione, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
+  z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
+  odlozone, zalatwione, zlecone, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
   zalatwione | przywroc | wycisz, …}`), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): wpisy dnia jako
   zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta pod „+N wcześniejszych”, powtórki zwinięte na dole.

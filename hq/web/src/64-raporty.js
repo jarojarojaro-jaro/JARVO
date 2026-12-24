@@ -404,7 +404,7 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 }
 
 // ------------------------------------------------------------------------------------------------- lista (czyste)
-const GRUPY_AKT = ["gotowe", "decyzja", "w_toku", "zepsute", "wiedz"];
+const GRUPY_AKT = ["gotowe", "w_toku", "decyzja", "zepsute", "wiedz"];
 const jezykAkt = (t) => (t ? (isPL() ? t.pl : t.en) || t.pl : "");
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
@@ -665,7 +665,7 @@ function Lista() {
   // szeroko: po lewej dobre wiadomości i to, co czeka na niego, po prawej reszta do wiadomości
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
-  const lewe = grupy.filter(([g]) => g === "gotowe" || g === "decyzja"), dwie = lewe.length > 0 && lewe.length < grupy.length;
+  const lewe = grupy.filter(([g]) => ["gotowe", "w_toku", "decyzja"].includes(g)), dwie = lewe.length > 0 && lewe.length < grupy.length;
   const reszta = d ? [["dawno", false], ["odlozone", true], ["zalatwione", true]].filter(([n]) => d[n].length) : [];
   return html`<section class="j-rap is-lista" aria-label=${T("rap.tytul")}>
     <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")} opis=${d && d.ulozone_at ? T("akt.ulozone", { kiedy: kiedyAkt(d.ulozone_at) }) : null}>
