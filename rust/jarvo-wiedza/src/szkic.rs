@@ -57,7 +57,7 @@ Zasady:
 
 static LICZBA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("wzór numeru notatki"));
 /// Panel z blokiem kontekstu stawia treść właściciela po tym znaczniku (`rejestr.rs`, `tekst_przebiegu_wew`).
-static WIADOMOSC_RE: LazyLock<Regex> =
+pub(crate) static WIADOMOSC_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\[Wiadomość właściciela [0-9a-f]+\]\n").expect("wzór znacznika wiadomości"));
 
 /// Słowa, przy których wyraz z cyfrą albo znakiem specjalnym jest pewnie hasłem, także w „hasło do banku to …”.

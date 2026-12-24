@@ -15,13 +15,13 @@ use jarvo_skarbiec::skarbiec::{
 };
 use jarvo_skarbiec::tematy::{self as format, Czesci, SEKCJE, TEMATY, jest_tematem, sekcja};
 
-use crate::szukanie::{self, Szukanie, ma_cytat, ma_fraze, slowa_lista, zlozone};
+use crate::szukanie::{self, Szukanie, ma_cytat, ma_fraze, slowa_lista, wytnij_cytat, zlozone};
 use crate::tematy::{self, Temat, Wpis, numer, trafione_frazy};
 
 use crate::wyciag::{cytaty_linii, ma_dopisek, ma_pole_cytatu, numer_sekcji};
 
 use super::tekst::{self, normalizuj_spacje, rdzenie, skroc, szczegoly, zdania};
-use super::{BladZapisu, Kompilacja, Szkic};
+use super::{BladZapisu, Kompilacja, NOWY_TEMAT, SLOWA, Szkic, TEMAT_PROSBY};
 
 /// Limit odpowiedzi modelu, gdy oddaje wpisy do tematów.
 pub(super) const TOKENY_TEMATOW: i64 = 8000;
@@ -69,6 +69,15 @@ Najpierw przejdź szkic zdanie po zdaniu i przypisz do tematów każdy fakt, dec
   właściciela spoza tematu; taki wynik dostaje pole "temat": "tematy/…", a kod dopisuje w temacie linię z linkiem;
 - treść, która nie dotyczy żadnego tematu, idzie zwykłą drogą; nie naciągaj: samo słowo wspólne z nazwą tematu to za mało.
 Notatka w rozmowy/ powstaje tylko z tego, czego nie wziął żaden temat, a gdy tematy wzięły wszystko, nie ma jej wcale."#;
+
+const SZKIC_PROSBY: &str = r#"
+TEN SZKIC właściciel sam skierował do tematu {temat}. Oddaj jeden wynik {"decyzja": "temat", "sciezka": "{temat}", "wpisy": […]}, nigdy "odrzuc":
+- każda reguła, termin, cena, warunek i wybór to osobny wpis "decyzja", także ta pierwsza, podana przy zakładaniu tematu („zamówienie
+  3 dni wcześniej”, „orders need 3 days notice”); "stan" to tylko postęp albo pomiar (co już zrobione, ile czego jest), nigdy reguła;
+- zmiana wcześniejszego ustalenia: w "zastepuje" podaj numer starej linii z TERAZ W TEMACIE, także z innej sekcji;
+- "cytat" to jego słowa z SŁÓW WŁAŚCICIELA (gdy ich nie ma, fragment szkicu);
+- "opis": jedno zdanie, o czym jest temat, bez terminów, cen i ustaleń, bo te się zmieniają;
+- "bez_faktu": zdania szkicu, które są samym poleceniem albo mówią tylko, o czym jest temat."#;
 
 const SYSTEM_WYPELNIJ: &str = r#"Budujesz główny temat w skarbcu wiedzy: jedną notatkę, z której właściciel w 10 sekund wie, na czym stoi jeden wątek.
 Dostajesz nazwę tematu, zdanie, o czym jest, i ponumerowane notatki. Oddaj wpisy z faktami o tym temacie.
@@ -244,6 +253,55 @@ fn linie_wlasciciela(tresc: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Co wyszło z prośby o temat.
+#[derive(Debug)]
+pub(super) struct Prosba {
+    pub rel: String,
+    pub nowy: bool,
+    pub co: String,
+}
+
+impl Szkic {
+    /// Temat, o którym właściciel mówi w szkicu typu `temat`, gdy już wiadomo, gdzie leży.
+    pub(super) fn temat_prosby(&self) -> Option<String> {
+        let rel = tekst::tekst_lub_pusty(self.fm.get(TEMAT_PROSBY));
+        (self.typ == "temat" && jest_tematem(&rel)).then_some(rel)
+    }
+
+    /// Wiadomość właściciela, na którą agent zapisał szkic (dokłada ją narzędzie, nie model).
+    fn slowa(&self) -> String {
+        tekst::tekst_lub_pusty(self.fm.get(SLOWA))
+    }
+}
+
+/// Zdania prośby, które według modelu są samym poleceniem albo mówią tylko, o czym jest temat.
+pub(super) fn bez_faktu(wyniki: &[Value]) -> Vec<String> {
+    wyniki
+        .iter()
+        .flat_map(|w| {
+            let mut l = lista_tekstow(w.get("bez_faktu"));
+            l.push(tekst::tekst_lub_pusty(w.get("opis")));
+            l
+        })
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// Zdanie właściciela, z którego jest ten wpis: najwięcej wspólnych liczb i słów. Pusto: właściciel tego nie powiedział.
+fn zdanie_wlasciciela(slowa: &str, wpis: &str) -> Option<String> {
+    let (cyfry, r) = (grupy_cyfr(wpis), rdzenie(wpis));
+    zdania(slowa)
+        .into_iter()
+        .map(|z| {
+            let punkty = 2 * grupy_cyfr(&z).intersection(&cyfry).count() + rdzenie(&z).intersection(&r).count();
+            (punkty, z)
+        })
+        .rev()
+        .max_by_key(|(n, _)| *n)
+        .filter(|(n, _)| *n >= 2)
+        .map(|(_, z)| normalizuj_spacje(&z))
+}
+
 /// Fakty szkicu: zdania punktów i akapitów, bez nagłówków i bez listy plików.
 fn fakty_szkicu(tresc: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -285,6 +343,14 @@ pub(crate) fn pominiete_fakty(tresc: &str, cale: &[String], linie: &[String]) ->
                 && !linie.iter().any(|t| zawiera_fakt(&cyfry, &slowa, t, 0.7))
         })
         .collect()
+}
+
+/// Linie notatki bez wpisów zastąpionych nowszymi: dawna wartość to nie dowód, że nowa jest zapisana.
+fn aktualne_linie(tresc: &str) -> impl Iterator<Item = String> {
+    tresc
+        .lines()
+        .filter(|l| format::napisy::dawna_tresc(format::data_i_tresc(l).1).is_none())
+        .map(str::to_owned)
 }
 
 /// Cytat wnosi coś obok zdania: ma co najmniej kilka słów i nie powtarza go innymi formami.
@@ -334,6 +400,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             String::new(),
             "GŁÓWNE TEMATY (ścieżka · nazwy, którymi się o nich mówi · o czym są):".to_owned(),
         ];
+        let cel = szkic.temat_prosby();
         let mut bliskie: Vec<(usize, &Temat)> = Vec::new();
         let fakty: Vec<HashSet<String>> = fakty_szkicu(&szkic.tresc).iter().map(|f| rdzenie(f)).collect();
         for t in &tematy {
@@ -358,7 +425,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 })
                 .take(3)
                 .count();
-            let p = 3 * trafione_frazy(t, &tytul) + 2 * trafione_frazy(t, &tresc) + kand + zbiezne;
+            let z_prosby = if cel.as_deref() == Some(t.rel.as_str()) {
+                1000
+            } else {
+                0
+            };
+            let p = z_prosby + 3 * trafione_frazy(t, &tytul) + 2 * trafione_frazy(t, &tresc) + kand + zbiezne;
             if p > 0 {
                 bliskie.push((p, t));
             }
@@ -379,6 +451,13 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     let (d, tr) = format::data_i_tresc(l);
                     out.push(format!("[{}] {d} · {}", numer(l), skroc(&format::bez_zrodel(tr), 220)));
                 }
+            }
+        }
+        if let Some(cel) = &cel {
+            out.push(SZKIC_PROSBY.replace("{temat}", cel));
+            let slowa = szkic.slowa();
+            if !slowa.is_empty() {
+                out.push(format!("SŁOWA WŁAŚCICIELA:\n<<<\n{slowa}\n>>>"));
             }
         }
         if self.angielski {
@@ -441,6 +520,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     /// jego w całości; w wyciągu z rozmowy liczą się linie, które przeszły kontrolę cytatów.
     pub(super) fn od_wlasciciela(&self, szkic: &Szkic, cytat: &str) -> bool {
         szkic.typ == "decyzja"
+            || (szkic.typ == "temat" && (szkic.slowa().is_empty() || ma_cytat(&zlozone(&szkic.slowa()), cytat)))
             || szkic.pamiec == "user"
             || linie_wlasciciela(&szkic.tresc)
                 .iter()
@@ -453,9 +533,18 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         w: &Map<String, Value>,
         rel: &str,
     ) -> Result<String, BladZapisu> {
-        let zrodlo_tekst = [&szkic.tytul, &szkic.tresc, &szkic.zrodlo, &szkic.utworzono, &dzis()]
-            .map(|t| t.as_str())
-            .join("\n");
+        let slowa = szkic.slowa();
+        let z_prosby = szkic.temat_prosby().as_deref() == Some(rel);
+        let zrodlo_tekst = [
+            &szkic.tytul,
+            &szkic.tresc,
+            &szkic.zrodlo,
+            &szkic.utworzono,
+            &dzis(),
+            &slowa,
+        ]
+        .map(|t| t.as_str())
+        .join("\n");
         let cyfry = grupy_cyfr(&zrodlo_tekst);
         let plaskie = zlozone(&zrodlo_tekst);
         let jego = linie_wlasciciela(&szkic.tresc);
@@ -484,7 +573,24 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 continue;
             }
             // bez zgodnego cytatu też: zdanie przepisane ze szkicu słowo w słowo jest cytatem samo dla siebie
+            let mut sekcja = tekst::tekst_lub_pusty(x.get("sekcja"));
             let mut cytat = normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("cytat")));
+            // przy decyzji liczą się słowa właściciela: gdy model podał co innego, kod sam znajduje jego zdanie
+            let mut jego_slowa = String::new();
+            if sekcja == "decyzja" && !slowa.is_empty() {
+                if !ma_cytat(&zlozone(&slowa), &cytat)
+                    && let Some(z) = zdanie_wlasciciela(&slowa, &t)
+                {
+                    cytat = z;
+                }
+                if ma_cytat(&zlozone(&slowa), &cytat) {
+                    jego_slowa = wytnij_cytat(&slowa, &cytat).unwrap_or_else(|| cytat.clone());
+                    // strzęp, który i tak stoi w zdaniu wpisu, nie pokazuje, co właściciel powiedział
+                    if t.contains(&jego_slowa) {
+                        jego_slowa = zdanie_wlasciciela(&slowa, &t).unwrap_or(jego_slowa);
+                    }
+                }
+            }
             if !ma_cytat(&plaskie, &cytat) {
                 if !ma_cytat(&plaskie, &t) {
                     bez_cytatu += 1;
@@ -492,14 +598,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
                 cytat.clone_from(&t);
             }
-            let mut sekcja = tekst::tekst_lub_pusty(x.get("sekcja"));
             if sekcja == "decyzja" && !self.od_wlasciciela(szkic, &cytat) {
                 nie_jego += 1;
                 sekcja = "dziennik".to_owned();
             }
             wpisy.push(Wpis {
                 data: data.clone(),
-                cytat: if sekcja == "decyzja" {
+                cytat: if !jego_slowa.is_empty() {
+                    jego_slowa
+                } else if sekcja == "decyzja" {
                     slowa_doslowne(&jego, &cytat, &t)
                 } else {
                     String::new()
@@ -511,11 +618,17 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             });
         }
         let przed = wpisy.len();
-        if let Some(t) = tematy::wczytaj(&self.sk)?.into_iter().find(|t| t.rel == rel) {
+        if !z_prosby && let Some(t) = tematy::wczytaj(&self.sk)?.into_iter().find(|t| t.rel == rel) {
             wpisy = self.tylko_o_temacie(&t.tytul, &t.opis, wpisy);
         }
         let nie_o_tym = przed - wpisy.len();
         let r = tematy::zapisz_wpisy(&self.sk, rel, &wpisy)?;
+        if z_prosby && szkic.fm.get(NOWY_TEMAT).is_some_and(prawdziwa) {
+            let opis = normalizuj_spacje(&tekst::tekst_lub_pusty(w.get("opis")));
+            if !opis.is_empty() && grupy_cyfr(&opis).is_subset(&cyfry) && zawiera_sekret(&opis).is_none() {
+                tematy::zmien_opis(&self.sk, rel, &skroc(&opis, 240))?;
+            }
+        }
         self.zapisz_klucze(rel, w, false)?;
         self.po_wpisie(rel, r.nowe);
         let mut opis = format!("temat [[{rel}]]: {} wpisów", r.nowe);
@@ -583,7 +696,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         zapisane: &[String],
         przed: &HashMap<String, String>,
         kandydaci: &[Value],
+        bez_faktu: &[String],
     ) -> Result<usize, Blad> {
+        let cel = szkic.temat_prosby();
         let cele: Vec<&String> = zapisane.iter().collect();
         if cele.is_empty() || self.lustro_pamieci(szkic) {
             return Ok(0);
@@ -595,9 +710,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let stare: HashSet<&str> = przed.get(*rel).map(|t| t.lines().collect()).unwrap_or_default();
             let nowe: Vec<&str> = n.tresc.lines().filter(|l| !stare.contains(l)).collect();
             cale.push(nowe.join("\n"));
-            linie.extend(n.tresc.lines().map(str::to_owned));
+            linie.extend(aktualne_linie(&n.tresc));
         }
-        for k in kandydaci {
+        // słowa właściciela o temacie mają stać w temacie, także gdy mówi o tym inna notatka
+        for k in kandydaci.iter().filter(|_| cel.is_none()) {
             let s = k.get("sciezka").and_then(Value::as_str).unwrap_or("");
             if let Ok(n) = self.sk.wczytaj(s) {
                 linie.extend(n.tresc.lines().map(str::to_owned));
@@ -606,6 +722,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let fakty: Vec<String> = pominiete_fakty(&szkic.tresc, &cale, &linie)
             .into_iter()
             .filter(|f| zawiera_sekret(f).is_none())
+            .filter(|f| {
+                let (cyfry, slowa) = (grupy_cyfr(f), rdzenie(f));
+                !cyfry.is_empty() || !bez_faktu.iter().any(|b| zawiera_fakt(&cyfry, &slowa, b, 0.6))
+            })
             .collect();
         if fakty.is_empty() {
             return Ok(0);
@@ -626,7 +746,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let pasuje = tematy
                 .iter()
                 .map(|t| (trafione_frazy(t, &slowa), t))
-                .max_by_key(|(n, _)| *n); // czy zdanie jest o nim, rozstrzyga pytanie niżej
+                .max_by_key(|(n, t)| (cel.as_ref() == Some(&t.rel), *n)); // czy zdanie jest o nim, rozstrzyga pytanie niżej
             match pasuje {
                 Some((_, t)) => do_tematow.entry(t.rel.clone()).or_default().push(Wpis {
                     sekcja: "dziennik".to_owned(),
@@ -639,7 +759,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
         }
         for (rel, wpisy) in &mut do_tematow {
-            if let Some(t) = tematy.iter().find(|t| t.rel == *rel) {
+            if cel.as_ref() != Some(rel)
+                && let Some(t) = tematy.iter().find(|t| t.rel == *rel)
+            {
                 let wszystkie: Vec<String> = wpisy.iter().map(|w| w.tekst.clone()).collect();
                 *wpisy = self.tylko_o_temacie(&t.tytul, &t.opis, std::mem::take(wpisy));
                 do_notatki.extend(wszystkie.into_iter().filter(|x| !wpisy.iter().any(|w| w.tekst == *x)));
@@ -675,6 +797,41 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         }
         self.ink_raport("dopisane_kodem", ile as i64);
         Ok(ile)
+    }
+
+    /// Wyniki prośby o temat dotyczą tego tematu: odrzucenie nic nie zmienia, a zgubiona ścieżka to on.
+    pub(super) fn wyniki_prosby(&self, wyniki: Vec<Value>, cel: &str) -> Vec<Value> {
+        wyniki
+            .into_iter()
+            .filter(|w| w["decyzja"] != "odrzuc")
+            .map(|mut w| {
+                if let Some(m) = w.as_object_mut()
+                    && m.get("decyzja").and_then(Value::as_str) == Some("temat")
+                    && !self.wynik_tematu(m).is_ok_and(|r| r.is_some())
+                {
+                    m.insert("sciezka".to_owned(), json!(cel));
+                }
+                w
+            })
+            .collect()
+    }
+
+    /// Żaden fakt szkicu nie stoi w notatkach, które go dotyczą, ani w głównych tematach. Lustro pamięci ma swoją notatkę.
+    pub(super) fn bez_sladu(&self, szkic: &Szkic, kandydaci: &[Value]) -> Result<bool, Blad> {
+        let ile = fakty_szkicu(&szkic.tresc).len();
+        if ile == 0 || self.lustro_pamieci(szkic) {
+            return Ok(false);
+        }
+        let mut linie: Vec<String> = tematy::wczytaj(&self.sk)?
+            .iter()
+            .flat_map(|t| aktualne_linie(&t.tresc).collect::<Vec<_>>())
+            .collect();
+        for k in kandydaci {
+            if let Ok(n) = self.sk.wczytaj(k["sciezka"].as_str().unwrap_or("")) {
+                linie.extend(aktualne_linie(&n.tresc));
+            }
+        }
+        Ok(pominiete_fakty(&szkic.tresc, &[], &linie).len() == ile)
     }
 
     fn notatka_na_reszte(&mut self, szkic: &Szkic, data: &str, pierwsze: &str) -> Result<String, Blad> {
@@ -752,7 +909,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     // -------------------------------------------------------------------------------------------- prośba właściciela
 
     /// Szkic typu `temat`: „zrób główny temat X” (tytuł = X, tagi = inne nazwy) albo „połącz X z Y” (`polacz_z` = Y).
-    pub(super) fn prosba_tematu(&mut self, ix: &mut Indeks, szkic: &Szkic) -> Result<String, Blad> {
+    pub(super) fn prosba_tematu(&mut self, ix: &mut Indeks, szkic: &Szkic) -> Result<Prosba, Blad> {
         let aliasy: Vec<String> = szkic.tagi.iter().map(tekst_pythona).collect();
         let polacz = normalizuj_spacje(&tekst::tekst_lub_pusty(szkic.fm.get("polacz_z")));
         let nowy = NowyTemat {
@@ -764,9 +921,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         if polacz.is_empty() {
             let istnieje = self.znajdz_temat(&szkic.tytul)?;
             let rel = self.zaloz(ix, &nowy, istnieje.clone(), &[], None)?;
-            return Ok(match istnieje {
-                Some(_) => format!("temat [[{rel}]] już był, uzupełniony"),
-                None => format!("nowy temat [[{rel}]]"),
+            let nowy = istnieje.is_none();
+            return Ok(Prosba {
+                co: if nowy {
+                    format!("nowy temat [[{rel}]]")
+                } else {
+                    format!("temat [[{rel}]] już był")
+                },
+                rel,
+                nowy,
             });
         }
         self.polacz(ix, &nowy, &polacz)
@@ -1267,15 +1430,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             odchodza.extend(zostaja.split_off(zostaja.len().min(STAN_NAJWYZEJ)));
             let n = self.sk.wczytaj(&rel)?;
             let mut cz = Czesci::z_tresci(&n.tresc);
-            let widoczne = format!("{}\n{}", n.tytul, n.tresc);
+            // bez dawnego zdania i bez linii zastąpionych: liczba, która już nie obowiązuje, nie wraca do skrótu
+            let widoczne: Vec<String> = std::iter::once(n.tytul.clone())
+                .chain(cz.sekcje.iter().flat_map(|(_, t)| aktualne_linie(t)))
+                .collect();
+            let widoczne = widoczne.join("\n");
             let skrot = normalizuj_spacje(&tekst::tekst_lub_pusty(d.get("skrot")))
                 .replace(" — ", ", ")
                 .replace(" – ", ", ");
-            // zdanie z liczbą, której nie ma w temacie, to pomyłka modelu: wtedy mówi najnowsza linia stanu
+            // zdanie z liczbą, której nie ma w temacie, to pomyłka modelu: wtedy mówi najnowsza linia stanu albo decyzja
             let skrot = if skrot.is_empty() || !grupy_cyfr(&skrot).is_subset(&grupy_cyfr(&widoczne)) {
                 zostaja
                     .first()
-                    .map(|l| format::bez_zrodel(format::data_i_tresc(l).1))
+                    .map(String::as_str)
+                    .or_else(|| cz.linie(&SEKCJE[1]).first().copied())
+                    .map(format::sama_tresc)
                     .unwrap_or_default()
             } else {
                 skrot
@@ -1317,7 +1486,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
 
     /// „Połącz X z Y”: Y jest tematem albo notatką z sekcjami (jej treść przechodzi w całości do X, a ona do archiwum),
     /// zwykłą notatką (zostaje i staje się źródłem wpisów) albo samą nazwą (nowe słowo tematu X).
-    fn polacz(&mut self, ix: &mut Indeks, nowy: &NowyTemat, y: &str) -> Result<String, Blad> {
+    fn polacz(&mut self, ix: &mut Indeks, nowy: &NowyTemat, y: &str) -> Result<Prosba, Blad> {
         let y = y.trim_matches('/').trim_end_matches(".md");
         let cel = match self.znajdz_temat(y)? {
             Some(t) => Some(t),
@@ -1325,8 +1494,14 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             None => None,
         };
         let x = self.znajdz_temat(&nowy.nazwa)?;
-        if x.is_some() && x == cel {
-            return Ok(format!("[[{}]] to już jeden temat", x.unwrap_or_default()));
+        let powstaje = x.is_none();
+        let wynik = |rel: String, co: String| Prosba {
+            rel,
+            nowy: powstaje,
+            co,
+        };
+        if let Some(rel) = x.as_ref().filter(|_| x == cel) {
+            return Ok(wynik(rel.clone(), format!("[[{rel}]] to już jeden temat")));
         }
         let Some(cel) = cel else {
             let mut n = NowyTemat {
@@ -1337,12 +1512,14 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             };
             n.aliasy.insert(0, y.to_owned());
             let rel = self.zaloz(ix, &n, x, &[], None)?;
-            return Ok(format!("temat [[{rel}]] obejmuje teraz także „{y}”"));
+            let co = format!("temat [[{rel}]] obejmuje teraz także „{y}”");
+            return Ok(wynik(rel, co));
         };
         let nota = self.sk.wczytaj(&cel)?;
         if !jest_tematem(&cel) && nota.fm.get("sekcje") != Some(&Value::Bool(true)) {
             let rel = self.zaloz(ix, nowy, x, std::slice::from_ref(&cel), None)?;
-            return Ok(format!("notatka [[{cel}]] należy do tematu [[{rel}]]"));
+            let co = format!("notatka [[{cel}]] należy do tematu [[{rel}]]");
+            return Ok(wynik(rel, co));
         }
         let rel = self.zaloz(ix, nowy, x, &[], Some(&cel))?;
         self.wchlon(&rel, &nota)?;
@@ -1356,7 +1533,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             },
             &rel,
         )?;
-        Ok(format!("[[{cel}]] połączona z tematem [[{rel}]]"))
+        let co = format!("[[{cel}]] połączona z tematem [[{rel}]]");
+        Ok(wynik(rel, co))
     }
 
     /// Treść notatki z sekcjami w całości w temacie: stałe sekcje linia po linii, własne sekcje bez zmian za stałymi.
@@ -1723,10 +1901,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     }
 
     pub(super) fn szkice_tematow(&self, szkice: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
-        szkice
-            .iter()
-            .cloned()
-            .partition(|p| self.wczytaj_szkic(p).is_ok_and(|s| s.typ == "temat"))
+        szkice.iter().cloned().partition(|p| {
+            self.wczytaj_szkic(p)
+                .is_ok_and(|s| s.typ == "temat" && s.temat_prosby().is_none())
+        })
     }
 }
 

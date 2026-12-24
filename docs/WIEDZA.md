@@ -599,6 +599,11 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 - **Na słowa właściciela.** „Załóż temat X”, „połącz X z Y”: `wiedza_zapisz` z `typ: temat` i `polacz_z` (CLI: `jarvo skrypt
   wiedza zapisz --typ temat --polacz-z …`). Dołączana duża notatka oddaje swoje sekcje w całości, a jej ścieżka prowadzi
   do tematu (archiwum z następcą).
+  Prośba niesie też treść: po założeniu albo znalezieniu tematu szkic dostaje pole `temat` i idzie dalej jak każdy inny. Narzędzie
+  dokłada do niego wiadomość właściciela (`slowa`), więc każda decyzja, także pierwsza, ma jego cytat; zmiana zastępuje starą
+  linię, a czego model nie przypisze, kod dopisuje do Dziennika. „W skrócie” nie podaje liczby z linii zastąpionej.
+- **Nic nie ginie.** Szkic, którego żadnego faktu nie ma w skarbcu (model go odrzucił), trafia do `skrzynka/odrzucone/`, którego
+  nikt nie kasuje, a nie do `zrobione/`.
 - **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (zdanie „W skrócie”, stan, decyzje i linie
   najbliższe pytaniu, do ok. 3000 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
   tematów nie widzi.

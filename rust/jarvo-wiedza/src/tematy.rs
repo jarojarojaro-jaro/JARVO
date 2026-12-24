@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::Blad;
+use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::skrot::hex;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyk;
@@ -492,6 +493,22 @@ pub fn dodaj_aliasy(sk: &Skarbiec, rel: &str, nowe: &[String]) -> Result<(), Bla
         fm.insert("aliasy".to_owned(), Value::Array(aliasy));
         sk.zapisz_plik(rel, &sklej(&fm, &body))?;
     }
+    Ok(())
+}
+
+/// Zmienia zdanie, o czym jest temat; zdanie pod tytułem, dopóki było jego kopią, idzie za nim.
+pub fn zmien_opis(sk: &Skarbiec, rel: &str, opis: &str) -> Result<(), Blad> {
+    let n = sk.wczytaj(rel)?;
+    let mut fm = n.fm.clone();
+    let stary = tekst_pythona(fm.get("opis").unwrap_or(&Value::Null));
+    fm.insert("opis".to_owned(), Value::String(opis.to_owned()));
+    let mut tresc = n.tresc;
+    if n.streszczenie.is_empty() || stary.starts_with(n.streszczenie.trim_end_matches('…')) {
+        let mut cz = Czesci::z_tresci(&tresc);
+        cz.ustaw_skrot(opis);
+        tresc = cz.zloz(jezyk::angielski(sk));
+    }
+    sk.zapisz_plik(rel, &sklej(&fm, &tresc))?;
     Ok(())
 }
 
