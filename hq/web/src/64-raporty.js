@@ -407,7 +407,7 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 const GRUPY_AKT = ["gotowe", "w_toku", "decyzja", "zepsute", "wiedz"];
 // najpierw dobre wiadomości, chyba że jakieś pytanie ma termin w dobie: wtedy ono jest pierwsze na ekranie
 const pilnaAkt = (k, teraz = Date.now() / 1000) => k.rodzaj === "decyzja" && k.pytania.some((p) => !p.odp && p.termin >= teraz && p.termin - teraz <= 86400);
-const kolejnoscAkt = (wierzch) => (wierzch.some((k) => pilnaAkt(k)) ? ["decyzja", ...GRUPY_AKT.filter((g) => g !== "decyzja")] : GRUPY_AKT);
+const kolejnoscAkt = (pilne) => (pilne ? ["decyzja", ...GRUPY_AKT.filter((g) => g !== "decyzja")] : GRUPY_AKT);
 const jezykAkt = (t) => (t ? (isPL() ? t.pl : t.en) || t.pl : "");
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
@@ -675,7 +675,10 @@ function Lista() {
   const rozmowcaKarty = (k) => rozmowcy.find((x) => x.cel === k.profil && x.watek_id) || rozmowcy.find((x) => x.cel === "jarvo" && x.watek_id) || null;
   const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)} nowosc=${stare}/>`;
   const stare = !!d && d.wierzch.some((k) => !k.nowa);   // kropka „nowe” tylko wtedy, gdy coś na liście już było
-  const grupy = d ? kolejnoscAkt(d.wierzch).map((g) => [g, g === "w_toku" ? wToku.map((k) => ({ k })) : Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g))]).filter(([, l]) => l.length) : [];
+  // raz pilne, pilne do wyjścia: po odpowiedzi grupy nie zamieniają się miejscami pod palcem
+  const pilne = useRef(false);
+  if (d && d.wierzch.some((k) => pilnaAkt(k))) pilne.current = true;
+  const grupy = d ? kolejnoscAkt(pilne.current).map((g) => [g, g === "w_toku" ? wToku.map((k) => ({ k })) : Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g))]).filter(([, l]) => l.length) : [];
   // szeroko: po lewej dobre wiadomości i to, co czeka na niego, po prawej reszta do wiadomości
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
