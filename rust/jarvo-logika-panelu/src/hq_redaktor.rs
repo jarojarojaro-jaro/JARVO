@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeZone};
+use chrono::{DateTime, Datelike, Local, NaiveDate, NaiveDateTime, TimeDelta, TimeZone};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -67,8 +67,8 @@ JAK PISZESZ
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - Agentów nazywaj dokładnie tak, jak stoi w linii AGENCI, a właściciela „Ty”: jego imię we wpisie to on, nie agent o podobnym imieniu.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze i ile jest pytań.
-- zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: co się stało. Drugie: dlaczego go to obchodzi, czyli co ma z tego albo co straci (kwota, nagroda, praca). Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
-- O jego dane pytasz tylko o to, czego nie podał w J: „mam 23 lata, bez studiów” zamyka pytanie o wiek i wykształcenie.
+- zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: co się stało. Nie licz przy tym konkursów, terminów ani blokad: „22 pilne terminy” nic mu nie mówi. Drugie: dlaczego go to obchodzi, czyli co ma z tego albo co straci (kwota, nagroda, praca). Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
+- O jego dane pytasz tylko o to, czego nie podał w J: „mam 23 lata, bez studiów” zamyka pytanie o wiek i wykształcenie. Nie pytasz o oczywiste, na przykład czy zna polski. Gdy agent proponuje odpowiedź, zapytaj, czy ją potwierdza: „Czy steveJOBS ma wpisywać narodowość polską i brak potrzeby wizy?”.
 - pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy podłączysz” i podobnie. Kwota w pytaniu o pieniądze jest obowiązkowa. Gdy potrzebna jest od niego informacja, zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - po_tak: co się stanie zaraz po jego „tak” (albo po podaniu informacji) i kto to zrobi, do 90 znaków: „Hacker wpłaci 20 USDC i odda zgłoszenie”.
 - en: to samo po angielsku, prosto, godziny w zapisie 24 h.
@@ -263,7 +263,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });
@@ -353,6 +353,9 @@ static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać|olej|daruj|rezygn|skip|nie robi(?:my|ę)|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
         .expect("stały wzorzec")
 });
+static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)").expect("stały wzorzec")
+});
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
 static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b")
@@ -366,8 +369,9 @@ static PODAJ: LazyLock<Regex> =
 /// Wiersz, który `z_data` stawia nad wpisem.
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
+static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
 static DZISIAJ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"dzi[sś]|\bdo \d{1,2}:\d\d").expect("stały wzorzec"));
+    LazyLock::new(|| Regex::new(r"dzi[sś]|\b\d{1,2}:\d\d\b").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
         .expect("stały wzorzec")
@@ -399,11 +403,21 @@ static NIEODWRACALNE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 /// Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
+/// Agent handluje na papierze: jego straty i limity nie są pieniędzmi właściciela.
+static TRYB_PAPIER: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)tryb\w* papier|papier \d").expect("stały wzorzec"));
+/// Odpowiedź zna każdy, kto przeczytał jedną jego wiadomość.
+static OCZYWISTE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)(?:znasz|mówisz|poziom\w*) (?:po )?polsk").expect("stały wzorzec"));
 static NA_NIBY: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)papierow|na niby|na papierze").expect("stały wzorzec"));
 static TYSIACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,3}(?:[ \u{a0}\u{202f}.,]\d{3})+$").expect("stały wzorzec"));
 static TYSIAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d\s?(?:k\b|tys)").expect("stały wzorzec"));
+static LICZBA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:(cztery|czterech)|(pięć|pięciu)|(sześć|sześciu)|(siedem|siedmiu)|(osiem|ośmiu)|(dziewięć|dziewięciu)|(dziesięć|dziesięciu))\b")
+        .expect("stały wzorzec")
+});
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("stały wzorzec"));
 static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}][\p{L}\p{N}]*").expect("stały wzorzec"));
 static KONIEC_ZDANIA: LazyLock<Regex> =
@@ -663,6 +677,12 @@ fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
     let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
         vec![&d.tekst]
+    } else if TAKIE_SPRAWY.is_match(&d.tekst) {
+        // „takie sprawy odpuszczamy” mówi o wszystkim, co wymienił wyżej
+        return SLOWO.find_iter(&d.tekst).any(|m| {
+            let s = bez_ogonkow(m.as_str());
+            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
+        });
     } else {
         KONCE_ZDAN.split(&d.tekst).collect()
     };
@@ -999,6 +1019,17 @@ impl Podstawa {
         Self { cyfry, male }
     }
 
+    /// „Pięć formularzy”, gdy źródło wymienia cztery. Dwa i trzy model liczy dobrze.
+    fn obca_liczba_slownie<'a>(&self, tekst: &'a str) -> Option<&'a str> {
+        LICZBA_SLOWNIE
+            .captures_iter(tekst)
+            .find(|c| {
+                let n = c.iter().skip(1).position(|g| g.is_some()).unwrap_or_default() + 4;
+                !self.cyfry.contains(&n.to_string()) && !self.male.contains(&c[0].to_lowercase())
+            })
+            .map(|c| c.get(0).map_or("", |m| m.as_str()))
+    }
+
     /// Liczba, której w źródłach nie ma. „7.12” i „07.12” to ta sama data.
     fn obca_liczba(&self, tekst: &str) -> Option<String> {
         let ma = |c: &str| {
@@ -1146,6 +1177,8 @@ impl Sprawdzanie<'_> {
             Some("za długie".to_owned())
         } else if let Some(l) = podstawa.obca_liczba(&t.pl).or_else(|| podstawa.obca_liczba(&t.en)) {
             Some(format!("liczba {l} spoza źródła"))
+        } else if let Some(l) = podstawa.obca_liczba_slownie(&t.pl) {
+            Some(format!("liczba „{l}” spoza źródła"))
         } else {
             podstawa.obca_nazwa(&t.pl).map(|n| format!("nazwa {n} spoza źródła"))
         };
@@ -1199,24 +1232,26 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
             })
         })
     };
-    let naglowek = z_data_dnia(dzien);
     let mut z_dnia = false;
+    let mut wpis: Option<NaiveDateTime> = None;
     let mut temat = false;
     zrodlo.lines().any(|l| {
         if DATA_WPISU.is_match(l) {
-            z_dnia = l.starts_with(&naglowek);
+            wpis = NaiveDateTime::parse_from_str(&format!("{} {}", &l[..10], &l[l.len() - 5..]), "%Y-%m-%d %H:%M").ok();
+            z_dnia = wpis.is_some_and(|w| w.date() == dzien);
             temat = false;
             return false;
         }
         if l.starts_with('#') || l.starts_with("**") || l.trim_end().ends_with(':') {
             temat = o_sprawie(l);
         }
-        (o_sprawie(l) || temat) && (jest(l) || (z_dnia && DZISIAJ.is_match(l)))
+        (o_sprawie(l) || temat) && (jest(l)
+                || (z_dnia && DZISIAJ.is_match(l))
+                || ZA_ILE_GODZIN.captures_iter(l).any(|c| {
+                    let h = c[1].parse().map(TimeDelta::hours);
+                    wpis.zip(h.ok()).is_some_and(|(w, h)| (w + h).date() == dzien)
+                }))
     })
-}
-
-fn z_data_dnia(dzien: NaiveDate) -> String {
-    dzien.format("%Y-%m-%d %-d.%m ").to_string()
 }
 
 fn ta_sama(a: &Karta, b: &Karta) -> bool {
@@ -1278,7 +1313,7 @@ pub fn przyjmij(
             for p in lista(v, "pytania").iter().take(PYTAN_MAKS) {
                 let zrodla = sp.zrodla(p);
                 let (powod, tresc) = (pole(p, "powod"), pole(p, "pl"));
-                if NA_NIBY.is_match(tresc) {
+                if NA_NIBY.is_match(tresc) || OCZYWISTE.is_match(tresc) {
                     continue;
                 }
                 // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, więc pytanie zostaje
@@ -1373,7 +1408,12 @@ pub fn przyjmij(
         } else if rodzaj == "wiedz" && ZAROBIL.is_match(&calosc) && !ZLA_WIADOMOSC.is_match(&calosc) {
             karta.rodzaj = "gotowe".to_owned();
         }
-        if rodzaj == "zepsute" && !AWARIA.is_match(&calosc) {
+        let na_papierze = zrodla.iter().all(|z| {
+            wpisy.iter().find(|w| w.id == *z).is_some_and(|w| {
+                w.profil != "jarvo" && wpisy.iter().any(|x| x.profil == w.profil && TRYB_PAPIER.is_match(&x.tekst))
+            })
+        });
+        if (rodzaj == "zepsute" && !AWARIA.is_match(&calosc)) || (rodzaj != "decyzja" && na_papierze) {
             wynik.odrzucone.append(&mut sp.odrzucone);
             wynik
                 .odrzucone
@@ -1959,6 +1999,11 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             p.od = s.od;
             p.odp.clone_from(&s.odp);
             p.odp_at = s.odp_at;
+            // termin nie znika od tego, że nowsza wersja pytania go nie powtarza; z dwóch przyszłych liczy się bliższy
+            p.termin = match (s.termin, p.termin) {
+                (Some(a), Some(b)) if a >= teraz => Some(a.min(b)),
+                (a, b) => b.or(a),
+            };
         }
     }
     nowa.dawne.extend(stara.dawne.iter().cloned());
@@ -2641,6 +2686,8 @@ mod testy {
         assert!(jest(24, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
         assert!(!jest(24, "Czy zrobisz weryfikację na Kaggle?"));
         assert!(jest(24, "Czy założysz konto Pi?"));
+        let zrodlo = "2026-12-13 13.12 08:34\n3. fireworks (24 h, pula 100 tys. usd) czeka na test\n";
+        assert!(dzien_przy_sprawie(dnia(14), "Czy przejdziesz test na stronie Fireworks?", zrodlo));
         assert!(!jest(2, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
     }
 
@@ -2651,6 +2698,11 @@ mod testy {
             ..Dopisek::default()
         }];
         assert!(!odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d));
+        let d = [Dopisek {
+            tekst: "Dwie sprawy z briefu: publikacja wyników na enigmalabz.com oraz start Jarodeva i Translatora z listy. Narazie takie sprawy odpuszczamy totalne, skupiamy sie na infrastrukturze i czystym kodzie.".to_owned(),
+            ..Dopisek::default()
+        }];
+        assert!(odpuszczone("Czy start Jarodeva ma ruszyć?", &d));
     }
 
     #[test]

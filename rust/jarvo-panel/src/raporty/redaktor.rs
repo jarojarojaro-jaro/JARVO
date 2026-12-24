@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use jarvo_logika_panelu::hq_redaktor::{
-    self as red, Dopisek, Karta, Miejsce, Praca as PracaPoOdpowiedzi, Pytanie, Sprawa, Stan, Tekst, Tlo, Wpis, Zdanie,
+    self as red, Dopisek, Karta, Miejsce, Praca as PracaPoOdpowiedzi, Pytanie, Sprawa, Stan, Tekst, Tlo, Wpis,
 };
 use jarvo_logika_panelu::hq_sedzia as sedzia;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
@@ -278,17 +278,15 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
     };
     let mut raz = || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| Ok((zastosuj(&o, &HashSet::new())?, o)));
     let (mut oceny, odpowiedz) = raz().or_else(|_| raz())?;
-    // zdjęcie decyzji to możliwa zgubiona sprawa, więc każde potwierdza drugie pytanie na samych dowodach
-    let zdjete: Vec<sedzia::Zdjete> = oceny.iter().flat_map(|o| o.zdjete.clone()).collect();
-    if !zdjete.is_empty() {
-        let pytanie = sedzia::odwolanie(teraz, &zdjete, &karty, &wpisy, &w.dopiski, &w.tlo);
-        let mut raz = || pytaj(sedzia::SYSTEM_ODWOLANIA, &pytanie).and_then(|o| sedzia::niesluszne(&o, &zdjete));
-        let utrzymane = raz().or_else(|_| raz())?;
+    // zdjęcie decyzji to możliwa zgubiona sprawa, więc schodzi dopiero, gdy drugi sędzia zdejmie to samo
+    if oceny.iter().any(|o| !o.zdjete.is_empty()) {
+        let (drugie, _) = raz().or_else(|_| raz())?;
+        let utrzymane = sedzia::niezgodne(&oceny, &drugie);
         if !utrzymane.is_empty() {
-            oceny = zastosuj(&odpowiedz, &utrzymane)?;
             wynik
                 .odrzucone
-                .push(format!("odwołanie: wraca {} z {}", utrzymane.len(), zdjete.len()));
+                .push(format!("sędziowie niezgodni, zostaje: {utrzymane:?}"));
+            oceny = zastosuj(&odpowiedz, &utrzymane)?;
         }
     }
     let stare_oceny = oceny.split_off(nowe.len());
@@ -1579,7 +1577,7 @@ mod testy {
         assert!(p.a.redaguj(TERAZ, true, &mut zepsuty).unwrap().is_some());
         let karty = p.grupa("wierzch");
         assert_eq!(karty[0]["pytania"][0]["pl"], "Zasilić portfel agenta?");
-        assert_eq!(karty[1]["zdania"][0]["pl"], "Piotr nie odpisał na SMS.");
+        assert_eq!(karty[1]["tytul"]["pl"], "Piotr nie odpisał na SMS.");
         // przypomnienie, które model pominął, i tak trafia na listę
         p.wpis("w3", TERAZ + 1.0, "Dysk: 75 GB wolne.", true);
         p.a.redaguj(TERAZ + 2.0, false, &mut model(r#"{"karty":[]}"#.to_owned()))
@@ -1648,19 +1646,15 @@ mod testy {
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
         let mut systemy = Vec::new();
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
-            systemy.push([sedzia::SYSTEM, sedzia::SYSTEM_ODWOLANIA].iter().position(|x| *x == s));
+            systemy.push(s == sedzia::SYSTEM);
             assert!(
                 t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"),
                 "{t}"
             );
-            Ok(match s == sedzia::SYSTEM {
-                true => r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#,
-                false => r#"{"slusznie":[1]}"#,
-            }
-            .to_owned())
+            Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())
         })
         .unwrap();
-        assert_eq!(systemy, [Some(0), Some(1)], "bez nowych wpisów pracuje sam sędzia");
+        assert_eq!(systemy, [true, true], "bez nowych wpisów pracują sami sędziowie");
         assert!(p.grupa("wierzch").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
     }
