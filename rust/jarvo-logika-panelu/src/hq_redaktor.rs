@@ -25,6 +25,8 @@ const TA_SAMA_SPRAWA: f64 = 0.5;
 const WPIS_MAKS: usize = 2600;
 const ZDAN_MAKS: usize = 2;
 const PYTAN_MAKS: usize = 3;
+/// Tyle pytań najwyżej ma karta złożona z kilku.
+const PYTAN_RAZEM: usize = 5;
 const DZIEN_S: f64 = 86400.0;
 /// Wynik i wiadomość schodzą z wierzchu po tym czasie, awaria bez nowego wpisu później, decyzja bez odpowiedzi
 /// przechodzi do „Czeka od dawna”.
@@ -45,7 +47,7 @@ Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyn
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
-- Pytania jednego agenta o ten sam rodzaj rzeczy (na przykład kilka konkursów albo kilka zgłoszeń o pracę) to jedna karta z najwyżej 3 pytaniami: najpierw te z najbliższym terminem.
+- Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 3 pytaniami: najpierw te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa, razem z pytaniami, które dalej są aktualne. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona albo naprawiona.
@@ -115,6 +117,9 @@ pub struct Pytanie {
     pub dane: bool,
     #[serde(default)]
     pub termin: Option<f64>,
+    /// Kiedy pytanie stanęło na liście pierwszy raz.
+    #[serde(default)]
+    pub od: f64,
     #[serde(default)]
     pub odp: Option<String>,
     #[serde(default)]
@@ -129,6 +134,9 @@ pub struct Karta {
     pub zdania: Vec<Zdanie>,
     #[serde(default)]
     pub pytania: Vec<Pytanie>,
+    /// Odpowiedziane pytania z wcześniejszych wersji karty: agent, który zapyta znowu, nie dostaje nowej.
+    #[serde(default)]
+    pub dawne: Vec<Pytanie>,
     #[serde(default)]
     pub link: Option<String>,
     /// Agent, do którego idzie odpowiedź.
@@ -202,6 +210,9 @@ static KONIEC_TECHNICZNY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LICZBA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d+(?:[ \u{a0}\u{202f}.,:/]\d+)*").expect("stały wzorzec"));
+static TYSIACE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d{1,3}(?:[ \u{a0}\u{202f}.,]\d{3})+$").expect("stały wzorzec"));
+static TYSIAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d\s?(?:k\b|tys)").expect("stały wzorzec"));
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("stały wzorzec"));
 static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}][\p{L}\p{N}]*").expect("stały wzorzec"));
 static KONIEC_ZDANIA: LazyLock<Regex> =
@@ -303,7 +314,7 @@ fn opis_sprawy(s: &Sprawa) -> String {
     for z in &k.zdania {
         let _ = write!(o, " | {}", z.t.pl);
     }
-    for p in &k.pytania {
+    for p in k.pytania.iter().chain(&k.dawne) {
         let odp = p.odp.as_ref().map_or_else(
             || "bez odpowiedzi".to_owned(),
             |o| format!("odpowiedział: {}", skroc(o, 200)),
@@ -436,10 +447,21 @@ impl Podstawa {
                 || self.cyfry.contains(c.trim_start_matches('0'))
                 || (c.len() == 1 && self.cyfry.contains(&format!("0{c}")))
         };
+        // „13.12 12:59” to kilka liczb, a „25 200” jedna; „100 tys.” w źródle to także „100,000”
         LICZBA
             .find_iter(tekst)
-            .find(|m| !ma(&same_cyfry(m.as_str())) && !CYFRY.find_iter(m.as_str()).all(|c| ma(c.as_str())))
-            .map(|m| m.as_str().to_owned())
+            .map(|m| m.as_str())
+            .find(|m| {
+                let razem = same_cyfry(m);
+                if ma(&razem) {
+                    return false;
+                }
+                if TYSIACE.is_match(m) {
+                    return !(TYSIAC.is_match(&self.male) && razem.strip_suffix("000").is_some_and(ma));
+                }
+                !CYFRY.find_iter(m).all(|c| ma(c.as_str()))
+            })
+            .map(str::to_owned)
     }
 
     /// Nazwa własna (wielka litera w środku zdania), której w źródłach nie ma. Odmianę łapie początek słowa.
@@ -454,7 +476,7 @@ impl Podstawa {
                     .as_str()
                     .to_lowercase()
                     .chars()
-                    .take(ile.min(5).max(ile - 4))
+                    .take(if ile <= 6 { 4 } else { 5.max(ile - 4) })
                     .collect();
                 !self.male.contains(&rdzen) && !ZNANE.iter().any(|z| rdzen.starts_with(z))
             })
@@ -640,6 +662,7 @@ pub fn przyjmij(
                         t,
                         termin: termin(p, &podstawa),
                         z: zrodla,
+                        od: teraz,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
                         dane: p.get("dane").and_then(Value::as_bool) == Some(true),
                         ..Pytanie::default()
@@ -688,17 +711,29 @@ pub fn przyjmij(
             wynik.odrzucone.push(format!("po terminie: {}", karta.tytul.pl));
             continue;
         }
-        // powtórzone pytanie pod nowym numerem trafia do sprawy, którą właściciel już zna
-        let cel = sprawa.or_else(|| sprawy.iter().find(|s| ta_sama(&s.karta, &karta)));
+        // powtórzone pytanie pod nowym numerem trafia do sprawy, którą właściciel już zna, a nowe pytania agenta do
+        // jego otwartej karty
+        let cel = sprawa
+            .or_else(|| sprawy.iter().find(|s| ta_sama(&s.karta, &karta)))
+            .or_else(|| {
+                sprawy
+                    .iter()
+                    .find(|s| s.stan == Stan::Otwarta && jedna_na_agenta(&s.karta, &karta))
+            });
         if let Some(s) = cel {
-            polacz(&mut karta, &s.karta);
+            polacz(&mut karta, &s.karta, sprawa.is_none(), teraz);
         }
-        match cel.map(|s| s.id) {
-            Some(id) => match wynik.karty.iter_mut().find(|(n, _)| *n == Some(id)) {
-                Some((_, k)) => polacz(k, &karta),
-                None => wynik.karty.push((Some(id), karta)),
-            },
-            None => wynik.karty.push((None, karta)),
+        let id = cel.map(|s| s.id);
+        match wynik
+            .karty
+            .iter_mut()
+            .find(|(n, k)| (id.is_some() && *n == id) || (id.is_none() && jedna_na_agenta(k, &karta)))
+        {
+            Some((_, k)) => {
+                polacz(&mut karta, k, true, teraz);
+                *k = karta;
+            }
+            None => wynik.karty.push((id, karta)),
         }
     }
     for v in lista(&dane, "zamknij") {
@@ -724,8 +759,14 @@ pub fn przyjmij(
     Ok(wynik)
 }
 
-/// Nowa wersja karty tej samej sprawy: źródła i odpowiedzi właściciela zostają, treść jest nowa.
-fn polacz(nowa: &mut Karta, stara: &Karta) {
+/// Agent poza Jarvem ma jedną kartę z pytaniami: pięć osobnych kart od Hackera spycha resztę z wierzchu.
+fn jedna_na_agenta(a: &Karta, b: &Karta) -> bool {
+    a.rodzaj == "decyzja" && b.rodzaj == "decyzja" && a.profil == b.profil && a.profil != "jarvo"
+}
+
+/// Nowa wersja karty: źródła i odpowiedzi właściciela zostają. `dokladaj`: otwarte pytania starej karty też, bo model
+/// jej nie podmieniał; bez tego pytanie, którego model nie powtórzył, jest nieaktualne.
+fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
     let mut zrodla = stara.zrodla.clone();
     for z in &nowa.zrodla {
         if !zrodla.contains(z) {
@@ -736,16 +777,33 @@ fn polacz(nowa: &mut Karta, stara: &Karta) {
     if nowa.link.is_none() {
         nowa.link.clone_from(&stara.link);
     }
+    let to_samo = |a: &Pytanie, b: &Pytanie| podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA;
     for p in &mut nowa.pytania {
-        let slowa = rdzenie(&p.t.pl);
-        if let Some(s) = stara
-            .pytania
-            .iter()
-            .find(|s| s.odp.is_some() && podobienstwo(&slowa, &rdzenie(&s.t.pl)) >= TA_SAMA_SPRAWA)
-        {
+        if let Some(s) = stara.pytania.iter().chain(&stara.dawne).find(|s| to_samo(s, p)) {
+            p.od = s.od;
             p.odp.clone_from(&s.odp);
             p.odp_at = s.odp_at;
         }
+    }
+    nowa.dawne.extend(stara.dawne.iter().cloned());
+    let bylo = nowa.pytania.len();
+    for s in &stara.pytania {
+        if nowa.pytania[..bylo].iter().any(|p| to_samo(s, p)) {
+            continue;
+        }
+        if s.odp.is_some() {
+            nowa.dawne.push(s.clone());
+        } else if dokladaj && s.termin.is_none_or(|t| t >= teraz) && nowa.pytania.len() < PYTAN_RAZEM {
+            nowa.pytania.push(s.clone());
+        }
+    }
+    if nowa.pytania.len() > bylo {
+        // tytuł jednej ze spraw nie opisuje już całej karty; pytania są zrozumiałe same
+        nowa.tytul = Tekst {
+            pl: "Kilka pytań do Ciebie".to_owned(),
+            en: "A few questions for you".to_owned(),
+        };
+        nowa.zdania.clear();
     }
 }
 
@@ -780,8 +838,10 @@ pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
         Stan::Otwarta => {
             let wiek = teraz - s.zmieniona;
             match k.rodzaj.as_str() {
+                // liczy się najnowsze pytanie: świeże nie chowa się za starym
                 "decyzja"
-                    if teraz - s.od > DECYZJA_NA_WIERZCHU_S && k.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S) =>
+                    if k.otwarte(teraz).all(|p| teraz - p.od.max(s.od) > DECYZJA_NA_WIERZCHU_S)
+                        && k.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S) =>
                 {
                     Miejsce::Dawno
                 }
@@ -965,6 +1025,39 @@ mod testy {
         };
         assert_eq!(karty("S3")[0].1.pytania[0].z, ["a"]);
         assert!(karty("S4").is_empty(), "cudza sprawa nie jest źródłem");
+    }
+
+    #[test]
+    fn agent_ma_jedna_karte_z_pytaniami_a_odpowiedziane_nie_wraca() {
+        let w = [wpis("a", "jarvo-hacker", "Night Shift: startujemy? OpenClaw: budujemy? Kaggle: zrobisz weryfikację?")];
+        let k = |tytul: &str, pytanie: &str| {
+            serde_json::json!({"rodzaj": "decyzja", "tytul": {"pl": tytul, "en": tytul},
+                "pytania": [{"pl": pytanie, "en": pytanie, "z": ["W1"]}]})
+        };
+        let odp = |karty: Vec<Value>| serde_json::json!({ "karty": karty }).to_string();
+        let o = odp(vec![
+            k("Night Shift", "Czy mam uruchomić bieg na Night Shift?"),
+            k("OpenClaw", "Czy mam budować OpenClaw?"),
+        ]);
+        let karty = przyjmij(&o, TERAZ, &w, &pelne(&w), &[], 0).unwrap().karty;
+        assert_eq!(karty.len(), 1);
+        assert_eq!(karty[0].1.pytania.len(), 2);
+        assert_eq!(karty[0].1.tytul.pl, "Kilka pytań do Ciebie");
+
+        let mut s = sprawa(7, Stan::Otwarta, karty[0].1.clone());
+        s.karta.pytania[0].odp = Some("nie".to_owned());
+        let nowe = |o: &str| przyjmij(o, TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0).unwrap().karty;
+        let (nr, karta) = nowe(&odp(vec![k("Kaggle", "Czy zrobisz weryfikację na Kaggle?")])).remove(0);
+        assert_eq!(nr, Some(7), "nowe pytanie dochodzi do otwartej karty agenta");
+        assert_eq!((karta.pytania.len(), karta.dawne.len()), (2, 1));
+        // po kilku wydaniach agent pyta drugi raz o odpowiedziane
+        s.karta = karta;
+        let odpowiedziane = s.karta.dawne[0].t.pl.clone();
+        let (_, karta) = przyjmij(&odp(vec![k("Znowu", &odpowiedziane)]), TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0)
+            .unwrap()
+            .karty
+            .remove(0);
+        assert_eq!(karta.pytania[0].odp.as_deref(), Some("nie"));
     }
 
     #[test]

@@ -519,7 +519,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
   const [zrodla, setZrodla] = useState(false);
   const [menu, setMenu] = useState(null);
   const agent = useSklep((s) => s.agenci[k.profil]);
-  const teraz = Date.now() / 1000, dni = dniMiedzy(k.od, teraz), naprawa = Odpowiedzi.daj(k.id, null);
+  const teraz = Date.now() / 1000, naprawa = Odpowiedzi.daj(k.id, null);
   const kto = rozmowca ? nazwaRozmowcy(rozmowca) : nazwaRaportu(k.profil);
   const zmien = async (zmiana, komunikat) => {
     if (await zmienSprawe(k.id, zmiana)) Komunikaty.pokaz(T(komunikat), { akcja: () => zmienSprawe(k.id, { akcja: "przywroc" }), etykieta: T("akt.cofnij") });
@@ -527,6 +527,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, "akt.odlozone_ok");
   const id = `akt-${k.id}`;
   const pytania = k.pytania.map((p, i) => [p, i]).filter(([p]) => zyjePytanie(p, teraz));
+  const dni = dniMiedzy(Math.min(...pytania.filter(([p]) => !p.odp).map(([p]) => p.od || k.od), teraz), teraz);
   const termin = Math.min(...pytania.filter(([p]) => p.termin && !p.odp).map(([p]) => p.termin));
   const ostatni = k.wpisy.reduce((m, w) => Math.max(m, w.ts), 0) || k.zmieniona;
   return html`<article class=${cx("j-akt", `is-${k.rodzaj}`, nowosc && k.nowa && "is-nowa")} aria-labelledby=${id} data-sprawa=${k.id}>
