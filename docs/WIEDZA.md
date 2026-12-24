@@ -640,9 +640,8 @@ powstaje, zanim naciśnie „Wyślij”:
    (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator, Kernel i inne sesje omp, zwykła rozmowa, komendy,
    wiadomość do kilku agentów i tekst ponad 4000 znaków.
 2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem pyta
-   naraz szybkie modele dwóch dostawców (podagentów i pierwszego zapasowego), które z 30 notatek wybrać; model widzi też do
-   trzech poprzednich wiadomości właściciela. Wygrywa pierwsza
-   poprawna odpowiedź, drugą przerywa, limit 8 s, bez myślenia. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
+   szybki model dostawcy podagentów, które z 30 notatek wybrać; model widzi też do trzech poprzednich wiadomości właściciela.
+   Limit 8 s, bez myślenia. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
    komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
 3. Tura bierze gotowy wybór tylko wtedy, gdy jest aktualny (`rust/jarvo-wiedza/src/szkic.rs`): każde słowo szkicu jest
    w wiadomości (z tolerancją na literówkę i niedopisaną końcówkę), a szkic ma co najmniej połowę jej słów. Podmienione słowo

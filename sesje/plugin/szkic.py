@@ -6,7 +6,6 @@ dostawcy pamięci `jarvo-wiedza` przed turą. Wtyczka `jarvo-wiedza` ładuje si�
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 import re
 from pathlib import Path
@@ -21,30 +20,19 @@ _PISANIE: dict[str, asyncio.Task] = {}
 _NUMERY = re.compile(r"\d{1,2}(?:[\s,.;]+\d{1,2})*[.,]?")
 
 
-def _trasy():
-    """Szybkie modele dwóch różnych dostawców: podagentów i pierwszego zapasowego. Jeden bywa wolny, dwa naraz rzadko.
-    Gdy podagenci liczą na tym komputerze, nie pytamy wcale, bo model zajmuje wtedy tura."""
+def _trasa():
+    """Szybki model dostawcy podagentów, bez myślenia. Gdy liczą na tym komputerze, nie pytamy wcale, bo model zajmuje tura."""
     from hermes_cli.config import load_config_readonly
     from providers import get_provider_profile
-    c = load_config_readonly()
-    trasy = {}
-    for wpis in (c.get("delegation") or {}, *(c.get("fallback_providers") or ())):
-        dostawca = wpis.get("provider") or ""
-        if dostawca == "local-ai" or not dostawca:
-            if not trasy:
-                return []
-            continue
-        if dostawca in trasy:
-            continue
-        model = getattr(get_provider_profile(dostawca), "default_aux_model", "") or wpis.get("model")
-        # CommandCode pomija samo `thinking: disabled`, a słucha `reasoning_effort: off` (0,7 s zamiast 4–10 s); Hermes
-        # nie zna tego poziomu i przy `reasoning_config` wyrzuciłby go z zapytania
-        trasy[dostawca] = {"provider": dostawca, "model": model, **(
-            {"extra_body": {"thinking": {"type": "disabled"}, "reasoning_effort": "off"}} if dostawca == "commandcode"
-            else {"reasoning_config": {"enabled": False, "effort": "none"}})}
-        if len(trasy) == 2:
-            break
-    return list(trasy.values())
+    wpis = load_config_readonly().get("delegation") or {}
+    dostawca = wpis.get("provider") or ""
+    if dostawca in ("", "local-ai"):
+        return None
+    # CommandCode pomija samo `thinking: disabled`, a słucha `reasoning_effort: off` (0,7 s zamiast 4–10 s); Hermes
+    # nie zna tego poziomu i przy `reasoning_config` wyrzuciłby go z zapytania
+    return {"provider": dostawca, "model": getattr(get_provider_profile(dostawca), "default_aux_model", "") or wpis.get("model"),
+            **({"extra_body": {"thinking": {"type": "disabled"}, "reasoning_effort": "off"}} if dostawca == "commandcode"
+               else {"reasoning_config": {"enabled": False, "effort": "none"}})}
 
 
 async def _zapytaj(trasa, pytanie):
@@ -57,16 +45,8 @@ async def _zapytaj(trasa, pytanie):
 
 
 async def _wybierz(klucz, nr, pytanie):
-    """Dwaj dostawcy naraz: bierzemy pierwszą poprawną odpowiedź, drugą przerywamy."""
-    zadania = [asyncio.create_task(_zapytaj(t, pytanie)) for t in _trasy()]
-    try:
-        for z in asyncio.as_completed(zadania, timeout=CZAS_WYBORU_S):
-            with contextlib.suppress(Exception):
-                wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=await z)
-                return
-    finally:
-        for z in zadania:
-            z.cancel()
+    if trasa := _trasa():
+        wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=await _zapytaj(trasa, pytanie))
 
 
 def _szukaj(home, klucz, nr, tekst, watek):
