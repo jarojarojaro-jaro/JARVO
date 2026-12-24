@@ -1229,6 +1229,27 @@ def test_aktualizacja_notatki_z_pelnym_wpisem_nie_zabiera_jej_kluczy(sk):
     assert _w_szukaj_pierwsza(sk, "czym placimy za rejestracje")[:1] == [cel]
 
 
+def test_nowy_fakt_w_notatce_firmy_dostaje_swoje_pytania(sk):
+    """Notatka firmy zaczęła od pieca i ma pytania tylko o niego; dopisany potem fakt o Wigilii wraca na potoczne pytanie
+    o święta, a pytania o piec zostają (24.12: post świąteczny bez godziny otwarcia)."""
+    cel = "podmioty/zakwas i spółka"
+    notatka(sk, cel, "Zakwas i spółka", "Piekarnia, w której piec nr 2 czeka na termostat.", typ="podmiot",
+            linki=["podmioty/_hub-podmioty"])
+    o_piecu = {"pytania": ["co z piecem", "kiedy bedzie termostat", "kto naprawia piec", "czy piec dziala",
+                           "kto serwisuje piec", "co mowil marek"],
+               "slowa": ["bakery", "oven", "awaria", "serwis", "naprawa", "termostat", "grzanie", "czesc", "marek", "piecyk"]}
+    w.zapisz_klucze(sk, {cel: o_piecu})
+    szkic(sk, "fakt", "Wigilia do 13", "W Wigilię piekarnia Zakwas i spółka jest otwarta do 13:00.", zrodlo="karta t_91")
+    model = model_z([{"wyniki": [{"decyzja": "aktualizacja", "sciezka": cel, "typ": "podmiot", "tytul": "Zakwas i spółka",
+                                  "streszczenie": "Piekarnia, w której piec nr 2 czeka na termostat.", "powod": "nowy fakt",
+                                  "tresc": "W Wigilię piekarnia jest otwarta do 13:00.",
+                                  "pytania": ["do ktorej w swieta"], "slowa": ["boze narodzenie"]}]}])
+    r = kompilacja(sk, model).uruchom()
+    assert (r["aktualizacje"], r["bledy"]) == (1, 0), r
+    assert w.czytaj_klucze(sk)[cel]["pytania"] == [*o_piecu["pytania"], "do ktorej w swieta"]
+    assert _w_szukaj_pierwsza(sk, "post o swietach na boze narodzenie")[:1] == [cel]
+
+
 def test_klucze_przy_przekierowaniu_do_podmiotu_i_bliskiej_notatki(sk):
     """„nowa”, którą kod przekierował do istniejącej notatki (fakt nazywający podmiot dopisany do jego notatki, prawie
     ten sam tytuł w tym samym folderze): klucze wyniku idą do tej notatki, scalone z jej dotychczasowymi, a ścieżka

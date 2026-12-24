@@ -47,7 +47,9 @@ use crate::szukanie::{ma_cytat, slowa_cytatu, wytnij_cytat, zlozone};
 // ------------------------------------------------------------------------------------------------ stałe
 
 pub const MIN_TUR: usize = 2;
-pub const MIN_ZNAKOW_TURY: usize = 300;
+/// Jedna wiadomość tej długości wystarcza: „wigilia do 13, 25 i 26 zamknięte, napisz maila do klientów” to fakty, których
+/// agent zajęty zadaniem sam nie zapisuje.
+pub const MIN_ZNAKOW_TURY: usize = 80;
 pub const CISZA_S: u64 = 10 * 60;
 pub const BUFOR_DNI: i64 = 7;
 pub const PROBY_CISZY: i64 = 2;
@@ -89,7 +91,8 @@ pub const WYCIAG_SYSTEM: &str = concat!(
     "15 słów, bez zmian). Program sprawdza, czy i kto to powiedział; bez zgodnego cytatu decyzja nie jest decyzją ",
     "właściciela. Prośba o treść, radę, rachunek albo przypomnienie („napisz maila, że zamówienie będzie jutro”, ",
     "„podaj przepis”, „write an email saying the order ships tomorrow”, „remind me…”) to zlecenie dla agenta: nie rób z niej ani z jej treści faktu, decyzji ani stanu, a tekstu, ",
-    "rad, wyliczeń i wiedzy ogólnej z odpowiedzi AGENTA nie zapisuj wcale. Gdy poza tym nic w rozmowie nie ma, ",
+    "rad, wyliczeń i wiedzy ogólnej z odpowiedzi AGENTA nie zapisuj wcale. Zdanie obok prośby, w którym właściciel mówi, jak jest u niego ",
+    "(„w sobotę zamknięte, napisz o tym post”, „we're closed on Saturday, write a post”), to fakt i go zapisujesz. Gdy poza tym nic w rozmowie nie ma, ",
     "odpowiedz samym „Brak ustaleń”.\n\n",
     "Format (dokładnie te nagłówki; pustą sekcję pomiń):\n",
     "## Zasady właściciela\n",

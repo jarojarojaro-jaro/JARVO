@@ -66,7 +66,8 @@ notatki-kandydatów. Zasady skarbca:
   notatki i niczego z niej nie usuwa; zanim dasz "nowa", sprawdź kandydatów: notatka o tym samym albo prawie tym samym
   tytule/temacie w tym samym folderze = "aktualizacja" (szkic wnosi coś nowego) albo "odrzuc" (nie wnosi);
 - "koryguje": true tylko przy "aktualizacja", gdy szkic zmienia stan opisany w streszczeniu kandydata (nowsza decyzja, nowa
-  wartość tej samej rzeczy): "streszczenie" mówi wtedy nowy stan z datą, bez starej wartości; bez korekty powtarzasz streszczenie kandydata;
+  wartość tej samej rzeczy, przyszło albo skończyło się to, na co streszczenie czeka): "streszczenie" mówi wtedy nowy stan
+  z datą, bez starej wartości; bez korekty powtarzasz streszczenie kandydata;
 - decyzja właściciela (szkic z rozmowy z nim, wpis jego pamięci, orzeczenie) nowsza niż notatka-kandydat (pole "zmieniono"),
   która mówi co innego = "aktualizacja" z "koryguje": true, a NIE "sprzecznosc"; to samo, gdy szkic powtarza orzeczenie
   z listy ORZECZENIA;

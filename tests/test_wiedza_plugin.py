@@ -1483,20 +1483,20 @@ def test_prosba_w_obu_jezykach(srodowisko, monkeypatch, zdanie, prosba):
 
 
 def test_progi_wyciagu(srodowisko, monkeypatch):
-    """Wyciąg po 10 min ciszy, także z krótkiej sesji: od 2 wiadomości użytkownika albo z jednej od 300 znaków;
-    jedno krótkie pytanie nie kosztuje wywołania modelu."""
+    """Wyciąg po 10 min ciszy, także z krótkiej sesji: od 2 wiadomości użytkownika albo z jednej od 80 znaków
+    (24.12: „wigilia do 13, 25 i 26 zamkniete. napisz maila…” nie trafiła do pamięci); jedno krótkie pytanie nie kosztuje wywołania modelu."""
     root, home, sk, p = srodowisko
-    assert pl.CISZA_S == 600 and pl.MIN_TUR == 2 and pl.MIN_ZNAKOW_TURY == 300
+    assert pl.CISZA_S == 600 and pl.MIN_TUR == 2
     wywolania = []
     monkeypatch.setattr(pl, "wywolaj_model",
                         lambda s, u, max_tokens=1200: wywolania.append(u) or "## Fakty\n- kod strony enigmalabz.com leży w repo enigmalabz\nTytuł: Kod strony")
     jedno = [{"role": "user", "content": "gdzie jest kod strony enigmalabz.com?"}, {"role": "assistant", "content": "W repo enigmalabz na GitHubie. " * 8}]
     p.on_session_end(jedno)
     assert wywolania == []                                                   # jedno krótkie pytanie: bez modelu
-    dlugie = [{"role": "user", "content": "Ustalmy zasady strony: " + "kod strony trzymamy w repo enigmalabz, wgrywa tylko Jarvo. " * 6},
-              {"role": "assistant", "content": "Zapisane."}]
+    dlugie = [{"role": "user", "content": "wigilia do 13, 25 i 26 zamkniete. napisz maila do klientow ze zamowienia swiateczne "
+               "przyjmujemy do 20 grudnia"}, {"role": "assistant", "content": "Gotowy mail do wysłania. " * 8}]
     p.on_session_end(dlugie)
-    assert len(wywolania) == 1                                               # jedna wiadomość od 300 znaków: wyciąg
+    assert len(wywolania) == 1                                               # jedna wiadomość z faktami: wyciąg
     teraz = time.time()
     p.sync_turn("gdzie jest kod?", "w repo", session_id="s-krotka")
     p.sync_turn("a wgrywanie?", "tylko Jarvo", session_id="s-krotka")
