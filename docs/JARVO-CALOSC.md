@@ -108,6 +108,7 @@ tak. Evals `jarvo-ekran-*` w `evals/jarvo/scenarios.yaml`, 2 ataki red teamu (ws
 na ekranie) na profil `jarvo`. Pokój Sterownia w HQ zostaje bez agenta.
 Telefon właściciela przez PHONEUSE (serwer MCP `phone`, dopisuje go `jarvo telefon on`): Jarvo ma wszystkie
 narzędzia; `confirm=true` w `act` i `batch` daje bez pytania, poza płatnością, która wymaga „tak” człowieka, a w zadaniu z listy zgody na płatność klikniętej przez niego w panelu (wtyczka `jarvo-zgody`).
+Płatność obcym narzędziem (wtyczka MCP) wtyczka `jarvo-zgody` zatrzymuje jedną prośbą z kwotą i odbiorcą.
 Pod YOLO (tryb pełny) narzędzia ekranu i telefonu są zablokowane w każdym profilu ([MOBILE.md](MOBILE.md)).
 
 ### 2a°°. Agenci biznesowi (mechanizm)

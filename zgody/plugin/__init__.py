@@ -168,6 +168,15 @@ _PRZEPUSZCZONE: "collections.OrderedDict[Tuple[str, str], None]" = collections.O
 NIECZYTELNE_HERMESA = ("command parser limit exceeded", "command parser limit or malformed executable payload")
 
 
+def _opis_narzedzia(nazwa: str) -> str:
+    """Opis narzędzia z rejestru Hermesa (dla wtyczek MCP: opis z ich serwera)."""
+    try:
+        from tools.registry import registry
+        return str(registry.get_schema(nazwa)["description"])
+    except Exception:
+        return ""
+
+
 def _hermes_nieczytelne(polecenie: str) -> bool:
     """Czy Hermes uzna polecenie za nieczytelne dla swojego parsera (limit albo zepsute cudzysłowy przy interpreterze)."""
     try:
@@ -364,7 +373,8 @@ _HERMES = {
 _API = ("env_sesji", "podagent", "ktos_odpowie", "yolo", "hermes_niebezpieczne",
         "hermes_dozwolone_na_stale", "hermes_pyta_o_instrukcje", "hermes_odmowi_zapisu",
         "hermes_pyta_o_zapis", "hermes_pyta_o_kod", "hermes_nieczytelne", "hermes_zapyta",
-        "smart_werdykt", "hermes_przepusc", "terminal_cwd", "baza", "dom", "plik_konfigu", "status_karty")
+        "smart_werdykt", "hermes_przepusc", "terminal_cwd", "baza", "dom", "plik_konfigu", "status_karty",
+        "opis_narzedzia")
 for _nazwa in _API:
     _HERMES[_nazwa] = lambda *a, _f="_" + _nazwa: globals()[_f](*a)
 

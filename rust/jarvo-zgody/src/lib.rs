@@ -8,6 +8,7 @@ pub mod klucze;
 pub mod kontekst;
 pub mod obraz;
 pub mod odczyty;
+pub mod platnosci;
 pub mod powloka;
 pub mod python;
 pub mod sciezki;
