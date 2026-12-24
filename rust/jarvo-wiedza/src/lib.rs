@@ -219,7 +219,15 @@ fn profil_metoda(mapa: &Map<String, Value>, hermes: &Hermes<'_>) -> Result<Value
     };
     let profil = || instancja.profil.lock().unwrap_or_else(|e| e.into_inner());
     match nazwa {
-        "system_prompt_block" => Ok(Value::String(profil().system_prompt_block()?)),
+        "system_prompt_block" => {
+            let mut p = profil();
+            let mut blok = p.system_prompt_block()?;
+            // agent marki widzi tylko swój zakres, bez tematów właściciela
+            if !blok.is_empty() && p.moja_marka()?.is_empty() {
+                blok.push_str(&tematy::spis(&p.sk)?);
+            }
+            Ok(Value::String(blok))
+        }
         "tekst_zapytania" => Ok(serde_json::json!(
             profil().tekst_zapytania(tekst_wymagany(args_metody, "query")?, hermes)?
         )),

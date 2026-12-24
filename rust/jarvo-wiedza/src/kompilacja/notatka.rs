@@ -933,6 +933,20 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 "fakt".to_owned()
             };
         }
+        // ustalenie właściciela stoi tylko na jego słowach: bez zgodnego cytatu to fakt, który nie zmienia jego decyzji
+        if !self.od_wlasciciela(szkic, &tekst::tekst_lub_pusty(wynik.get("cytat"))) {
+            if typ == "decyzja" {
+                typ = "fakt".to_owned();
+                powod.push_str("; bez słów właściciela, więc nie decyzja");
+            }
+            let cel = tekst::prop_sciezki(&wynik);
+            if wynik.get("koryguje").is_some_and(prawdziwa)
+                && let Ok(n) = self.sk.wczytaj(&cel)
+                && n.typ() == "decyzja"
+            {
+                wynik.insert("koryguje".to_owned(), Value::Bool(false));
+            }
+        }
         let wlasne = self.foldery_marki(szkic)?;
         if szkic.typ == "blad" && wlasne.is_empty() {
             typ = "blad".to_owned();

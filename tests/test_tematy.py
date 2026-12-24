@@ -303,3 +303,43 @@ def test_drugi_krok_szukania_znajduje_w_surowej_rozmowie(sk, monkeypatch):
     assert "wyniki" in json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo"})) and pytania == []
     w = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo", "dokladnie": True}))
     assert w["odpowiedz"].startswith("Tak, 10 USD") and w["zrodla"] == ["zrodla/rozmowy/2026-10-19-jarvo-karta"] and w["tury"] == 2
+
+
+def test_decyzja_w_temacie_tylko_ze_slow_wlasciciela(sk):
+    """Wpis „decyzja” bez słów właściciela idzie do Dziennika, wpis z cytatem spoza szkicu przepada, a jego fakt kod dopisuje
+    dosłownie ze szkicu: nic nie ginie i nic nie udaje decyzji właściciela."""
+    zaloz(sk)
+    szkic(sk, "rozmowa", "Pamięć Jarva", "## Decyzje\n- Wyciąg po 5 minutach ciszy. | cytat: „robimy po pieciu minutach”\n"
+          "## Fakty\n- Pamięć warto przenieść do bazy grafowej (słowa agenta)\n- Skarbiec pamięci ma dziś 1100 krótkich notatek.",
+          zrodlo="rozmowa 2026-10-20", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [
+        {"sekcja": "decyzja", "tekst": "Wyciąg powstaje po 5 minutach ciszy.", "cytat": "Robimy po pięciu minutach."},
+        {"sekcja": "decyzja", "tekst": "Pamięć przechodzi do bazy grafowej.", "cytat": "przenieść do bazy grafowej"},
+        {"sekcja": "stan", "tekst": "Notatek jest 1100 i wystarczy.", "cytat": "tysiąc sto notatek wystarczy"}]}]))
+    t = "tematy/pamięć i mózg"
+    decyzja, = sekcja(sk, t, "Decyzje właściciela")
+    dziennik = "\n".join(sekcja(sk, t, "Dziennik"))
+    assert "po 5 minutach" in decyzja and "bazy grafowej" in dziennik
+    assert "wystarczy" not in (sk.root / f"{t}.md").read_text(encoding="utf-8") and "1100 krótkich notatek" in dziennik
+
+
+def test_spis_tematow_w_stalym_bloku(sk, monkeypatch):
+    """Każda sesja zna główne tematy: nazwa, zdanie „W skrócie” i ścieżka, w stałej kolejności i do 2000 znaków, także przy wielu."""
+    zaloz(sk)
+    zaloz(sk, "Ogród", ("ogród",), "Budowa ogrodu za domem.")
+
+    def spis():
+        p = dostawca(sk, monkeypatch)
+        try:
+            blok = p.system_prompt_block()
+        finally:
+            p.shutdown()
+        return blok.split("## Główne tematy właściciela", 1)[1] if "## Główne tematy właściciela" in blok else ""
+
+    linie = [x for x in spis().splitlines() if x.startswith("- ")]
+    assert [re.search(r"`(.+?)`", x)[1] for x in linie] == ["tematy/ogród", "tematy/pamięć i mózg"]
+    assert "Budowa ogrodu za domem" in linie[0] and spis() == spis()
+    for i in range(24):
+        notatka(sk, f"tematy/wątek {i:02}", f"Wątek {i:02}", "Zdanie o tym, na czym stoimy. " * 12, typ="temat")
+    pelny = spis()
+    assert len(pelny) < 2000 and all(f"`tematy/wątek {i:02}`" in pelny for i in range(24)) and "`tematy/ogród`" in pelny

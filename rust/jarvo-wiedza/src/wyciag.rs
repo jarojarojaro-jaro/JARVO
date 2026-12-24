@@ -42,6 +42,8 @@ use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
 
+use crate::szukanie::{ma_cytat, slowa_lista, zlozone};
+
 // ------------------------------------------------------------------------------------------------ stałe
 
 pub const MIN_TUR: usize = 2;
@@ -83,14 +85,22 @@ pub const WYCIAG_SYSTEM: &str = concat!(
     "stan na koniec rozmowy (działa, nie działa, czeka na co). Propozycję albo twierdzenie AGENTA zapisz jako fakt ",
     "tylko wtedy, gdy właściciel je potwierdził albo gdy to wynik pracy sprawdzony narzędziem. Stałe polecenie ",
     "OPERATORA zapisz w decyzjach z dopiskiem „(operator)”.\n\n",
+    "Każda decyzja i każdy fakt kończy się cytatem: dosłownym fragmentem jednej linii zapisu, z której pochodzi (4 do ",
+    "15 słów, bez zmian). Program sprawdza, czy i kto to powiedział; bez zgodnego cytatu decyzja nie jest decyzją ",
+    "właściciela. Prośba o treść, radę albo rachunek („napisz maila, że zamówienie będzie jutro”, „podaj przepis”, ",
+    "„przelicz 18 euro”) to zlecenie dla agenta: nie rób z niej ani z jej treści faktu, decyzji ani stanu, a tekstu, ",
+    "rad, wyliczeń i wiedzy ogólnej z odpowiedzi AGENTA nie zapisuj wcale. Gdy poza tym nic w rozmowie nie ma, ",
+    "odpowiedz samym „Brak ustaleń”.\n\n",
     "Format (dokładnie te nagłówki; pustą sekcję pomiń):\n",
     "## Zasady właściciela\n",
     "- <co agent ma robić albo czego nie robić, jedno zdanie w trybie oznajmującym> | cytat: „<dosłowny fragment ",
     "jednej linii WŁAŚCICIEL, bez zmian>” | dotyczy: <ten agent albo wszyscy>\n",
     "## Decyzje\n",
-    "- co postanowiono, kto (właściciel albo operator) i dlaczego\n",
+    "- co postanowiono, kto (właściciel albo operator) i dlaczego | cytat: „<dosłowny fragment linii WŁAŚCICIEL albo ",
+    "OPERATOR>”\n",
     "## Fakty\n",
-    "- o właścicielu, markach, projektach, kontach, narzędziach (z datą, gdy zmienne w czasie)\n",
+    "- o właścicielu, markach, projektach, kontach, narzędziach (z datą, gdy zmienne w czasie) | cytat: „<dosłowny ",
+    "fragment linii>”\n",
     "## Stan na koniec\n",
     "- co jest zrobione, co działa, co czeka i na kogo\n",
     "## Otwarte\n",
@@ -106,6 +116,9 @@ static RE_NADAWCA_AUTOMAT: LazyLock<Regex> = LazyLock::new(|| {
 static RE_NADAWCA_OPERATOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(?:operator[: ]|[\[(]operator|od operatora|zlecenie od |polecenie właściciela \()")
         .expect("RE_NADAWCA_OPERATOR")
+});
+static RE_AUTOR: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\A(?:\[[^\]]*\] )?(WŁAŚCICIEL|OPERATOR|AUTOMAT|NARZĘDZIE|AGENT)(?: [^:]{1,60})?: ").expect("RE_AUTOR")
 });
 static RE_CYTAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\|[\s\x1c-\x1f]*cytat:[\s\x1c-\x1f]*(.*?)[\s\x1c-\x1f]*(?:\|[\s\x1c-\x1f]*dotyczy:.*)?$")
@@ -960,7 +973,130 @@ fn nazwa_sekcji(s: &Sekcja) -> String {
     reszta.trim_matches(|c| c == ' ' || c == ':').to_lowercase()
 }
 
-fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
+/// Dopiski, którymi kontrola cytatów mówi, że linia nie jest ustaleniem właściciela.
+pub(crate) const OD_OPERATORA: &str = " (operator)";
+pub(crate) const OD_AGENTA: &str = " (słowa agenta)";
+pub(crate) const BEZ_CYTATU: &str = " (bez potwierdzonego cytatu)";
+pub(crate) const BEZ_CYTATU_WLASCICIELA: &str = " (bez potwierdzonego cytatu właściciela)";
+const PROSBA: &str = " (prośba do agenta, nie ustalenie)";
+
+/// Słowa, od których zaczyna się prośba o tekst, radę albo rachunek (bez ogonków), i grzeczności przed nimi.
+const PROSBY: [&str; 16] = [
+    "napisz",
+    "uloz",
+    "wymysl",
+    "podaj",
+    "przetlumacz",
+    "przelicz",
+    "policz",
+    "oblicz",
+    "zredaguj",
+    "sformuluj",
+    "streszcz",
+    "wygeneruj",
+    "zaproponuj",
+    "wyjasnij",
+    "wytlumacz",
+    "opowiedz",
+];
+const GRZECZNOSCI: [&str; 14] = [
+    "jarvo", "hej", "czesc", "prosze", "teraz", "to", "a", "i", "ok", "dobra", "mi", "jeszcze", "szybko", "no",
+];
+
+/// Cytat leży w zdaniu, które prosi agenta o treść: „napisz maila, że zamówienie będzie jutro” niczego nie ustala.
+fn jest_prosba(cytat: &str, teksty: &[&str]) -> bool {
+    teksty
+        .iter()
+        .flat_map(|t| t.split_inclusive(['.', '!', '?', ';', '\n']))
+        .filter(|z| ma_cytat(&zlozone(z), cytat))
+        .any(|z| {
+            slowa_lista(z)
+                .iter()
+                .find(|s| !GRZECZNOSCI.contains(&s.as_str()))
+                .is_some_and(|s| PROSBY.contains(&s.as_str()))
+        })
+}
+
+/// Kto powiedział słowa cytatu.
+enum Zrodlo {
+    /// Słowa właściciela w brzmieniu z jego wiadomości.
+    Wlasciciel(String),
+    Operator,
+    Agent,
+    Narzedzie,
+    Brak,
+}
+
+/// Zapis rozmowy do sprawdzania cytatów.
+struct Slowa<'a> {
+    wlasciciel: Vec<&'a str>,
+    ujednolicone: Vec<String>,
+    operator: Vec<&'a str>,
+    operator_ujednolicone: Vec<String>,
+    agent: String,
+    narzedzia: String,
+}
+
+impl<'a> Slowa<'a> {
+    fn nowe(wiadomosci: &'a [(String, String)], zapis: &str) -> Self {
+        let kogo = |kto: &str| -> Vec<&'a str> {
+            wiadomosci
+                .iter()
+                .filter(|(k, _)| k == kto)
+                .map(|(_, t)| t.as_str())
+                .collect()
+        };
+        let (wlasciciel, operator) = (kogo("WŁAŚCICIEL"), kogo("OPERATOR"));
+        let (mut agent, mut narzedzia) = (String::new(), String::new());
+        let mut kto = 0;
+        for l in linie(zapis) {
+            if let Some(m) = RE_AUTOR.captures(l) {
+                kto = match m.get(1).map_or("", |x| x.as_str()) {
+                    "AGENT" if !l[m.get(0).map_or(0, |x| x.end())..].starts_with("(narzędzie ") => 1,
+                    "AGENT" | "NARZĘDZIE" | "AUTOMAT" => 2,
+                    _ => 0,
+                };
+            }
+            match kto {
+                1 => agent.push_str(&zlozone(l)),
+                2 => narzedzia.push_str(&zlozone(l)),
+                _ => {}
+            }
+        }
+        Self {
+            ujednolicone: wlasciciel.iter().map(|t| ujednolic(t)).collect(),
+            operator_ujednolicone: operator.iter().map(|t| ujednolic(t)).collect(),
+            wlasciciel,
+            operator,
+            agent: agent.replace("  ", " "),
+            narzedzia: narzedzia.replace("  ", " "),
+        }
+    }
+
+    fn czyje(&self, cytat: &str) -> Zrodlo {
+        if cytat.chars().count() < MIN_CYTATU {
+            return Zrodlo::Brak;
+        }
+        let w_wiadomosci = |teksty: &[&str]| teksty.iter().any(|t| ma_cytat(&zlozone(t), cytat));
+        if let Some(padlo) = slowa_wiadomosci(cytat, &self.ujednolicone) {
+            Zrodlo::Wlasciciel(padlo)
+        } else if w_wiadomosci(&self.wlasciciel) {
+            Zrodlo::Wlasciciel(cytat.to_owned())
+        } else if slowa_wiadomosci(cytat, &self.operator_ujednolicone).is_some() || w_wiadomosci(&self.operator) {
+            Zrodlo::Operator
+        } else if ma_cytat(&self.narzedzia, cytat) {
+            Zrodlo::Narzedzie
+        } else if ma_cytat(&self.agent, cytat) {
+            Zrodlo::Agent
+        } else {
+            Zrodlo::Brak
+        }
+    }
+}
+
+/// Sprawdza cytaty wyciągu w zapisie rozmowy. W „Zasadach właściciela” i „Decyzjach” zostają tylko słowa właściciela
+/// (w decyzjach także operatora, z dopiskiem); reszta schodzi do „Faktów” z dopiskiem, a fakt mówi, czyje to słowa.
+fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) -> String {
     let mut sekcje: Vec<Sekcja> = vec![Sekcja {
         glowa: String::new(),
         linie: Vec::new(),
@@ -976,81 +1112,82 @@ fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
         }
     }
     let kolejnosc: Vec<String> = SEKCJE_WYCIAGU.iter().map(|s| s.to_lowercase()).collect();
-    let zasady_indeksy: Vec<usize> = sekcje
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| nazwa_sekcji(s) == kolejnosc[0])
-        .map(|(i, _)| i)
-        .collect();
-    if zasady_indeksy.is_empty() {
-        return wyciag.to_owned();
-    }
-    let slowa_wlasciciel: Vec<String> = wiadomosci
-        .iter()
-        .filter(|(k, _)| k == "WŁAŚCICIEL")
-        .map(|(_, t)| ujednolic(t))
-        .collect();
-    let slowa_operator: Vec<String> = wiadomosci
-        .iter()
-        .filter(|(k, _)| k == "OPERATOR")
-        .map(|(_, t)| ujednolic(t))
-        .collect();
-    let mut przeniesione_decyzje: Vec<String> = Vec::new();
-    let mut przeniesione_fakty: Vec<String> = Vec::new();
-    let mut do_usuniecia: Vec<usize> = Vec::new();
-    for &idx in &zasady_indeksy {
-        if idx >= sekcje.len() {
+    let slowa = Slowa::nowe(wiadomosci, zapis);
+    let mut do_decyzji: Vec<String> = Vec::new();
+    let mut do_faktow: Vec<String> = Vec::new();
+    for s in &mut sekcje {
+        let Some(ranga @ 0..=2) = kolejnosc.iter().position(|k| *k == nazwa_sekcji(s)) else {
             continue;
-        }
-        let oryginalne = sekcje[idx].linie.clone();
+        };
+        let (zasady, decyzje) = (ranga == 0, ranga == 1);
         let mut zostaje: Vec<String> = Vec::new();
-        for linia in &oryginalne {
-            if system::py_strip(linia).is_empty() {
+        for linia in std::mem::take(&mut s.linie) {
+            let goly = py_rstrip(&linia);
+            if goly.is_empty() {
+                if !zasady {
+                    zostaje.push(linia);
+                }
                 continue;
             }
-            let caps = RE_CYTAT.captures(linia);
-            let cytat = match &caps {
-                Some(c) => {
-                    let g = c.get(1).map_or("", |m| m.as_str());
-                    let u = ujednolic(g);
-                    u.trim_matches(|ch| ch == ' ' || ch == '.').to_owned()
-                }
-                None => String::new(),
-            };
-            let dl = cytat.chars().count();
-            let padlo = if dl >= MIN_CYTATU {
-                slowa_wiadomosci(&cytat, &slowa_wlasciciel)
-            } else {
-                None
-            };
-            if let Some(padlo) = padlo {
-                if padlo == cytat {
-                    zostaje.push(linia.clone());
-                } else if let Some(c) = &caps
-                    && let Some(g) = c.get(1)
-                {
-                    zostaje.push(format!("{}„{}”{}", &linia[..g.start()], padlo, &linia[g.end()..]));
+            let Some(g) = RE_CYTAT.captures(goly).and_then(|c| c.get(1)) else {
+                if zasady || (decyzje && goly.starts_with("- ") && !goly.ends_with(OD_OPERATORA)) {
+                    do_faktow.push(format!("{goly}{BEZ_CYTATU_WLASCICIELA}"));
                 } else {
-                    zostaje.push(linia.clone());
+                    zostaje.push(linia);
                 }
-            } else if dl >= MIN_CYTATU && slowa_wiadomosci(&cytat, &slowa_operator).is_some() {
-                przeniesione_decyzje.push(format!("{} (operator)", py_rstrip(linia)));
-            } else {
-                przeniesione_fakty.push(format!("{} (bez potwierdzonego cytatu właściciela)", py_rstrip(linia)));
+                continue;
+            };
+            // sam cytat, bez dopisku modelu za cudzysłowem
+            let pole = g.as_str();
+            let w_cudzyslowie = match (pole.find(['„', '"', '“']), pole.rfind(['”', '"', '“'])) {
+                (Some(a), Some(b)) if a < b => &pole[a..b],
+                _ => pole,
+            };
+            let cytat = ujednolic(w_cudzyslowie);
+            let cytat = cytat.trim_matches(|ch| ch == ' ' || ch == '.');
+            let bez_pola = py_rstrip(goly[..g.start()].rsplit_once('|').map_or("", |(przed, _)| przed));
+            match slowa.czyje(cytat) {
+                Zrodlo::Wlasciciel(padlo) => {
+                    let linia = if padlo == cytat {
+                        goly.to_owned()
+                    } else {
+                        format!("{}„{padlo}”{}", &goly[..g.start()], &goly[g.end()..])
+                    };
+                    if !zasady && jest_prosba(&padlo, &slowa.wlasciciel) {
+                        zostaje.push(format!("{linia}{PROSBA}"));
+                    } else {
+                        zostaje.push(linia);
+                    }
+                }
+                Zrodlo::Operator => {
+                    let linia = if goly.ends_with(OD_OPERATORA) {
+                        goly.to_owned()
+                    } else {
+                        format!("{goly}{OD_OPERATORA}")
+                    };
+                    if zasady {
+                        do_decyzji.push(linia)
+                    } else {
+                        zostaje.push(linia)
+                    }
+                }
+                _ if zasady => do_faktow.push(format!("{goly}{BEZ_CYTATU_WLASCICIELA}")),
+                Zrodlo::Agent if decyzje => do_faktow.push(format!("{bez_pola}{OD_AGENTA}")),
+                Zrodlo::Agent => zostaje.push(format!("{bez_pola}{OD_AGENTA}")),
+                _ if decyzje => do_faktow.push(format!("{bez_pola}{BEZ_CYTATU_WLASCICIELA}")),
+                Zrodlo::Narzedzie => zostaje.push(bez_pola.to_owned()),
+                Zrodlo::Brak => zostaje.push(format!("{bez_pola}{BEZ_CYTATU}")),
             }
         }
-        if zostaje.is_empty() {
-            do_usuniecia.push(idx);
-        } else {
-            sekcje[idx].linie = zostaje;
-        }
+        s.linie = zostaje;
     }
-    for idx in do_usuniecia.into_iter().rev() {
-        if idx < sekcje.len() {
-            sekcje.remove(idx);
-        }
-    }
-    for (cel, linie_dodawane) in [("decyzje", przeniesione_decyzje), ("fakty", przeniesione_fakty)] {
+    // sekcja, z której wszystko odeszło, znika
+    sekcje.retain(|s| {
+        s.glowa.is_empty()
+            || s.linie.iter().any(|l| !system::py_strip(l).is_empty())
+            || !kolejnosc[..3].contains(&nazwa_sekcji(s))
+    });
+    for (cel, linie_dodawane) in [("decyzje", do_decyzji), ("fakty", do_faktow)] {
         if linie_dodawane.is_empty() {
             continue;
         }
@@ -1089,6 +1226,24 @@ fn kontrola_zasad(wyciag: &str, wiadomosci: &[(String, String)]) -> String {
         wynik.extend(s.linie.iter().cloned());
     }
     wynik.join("\n")
+}
+
+/// Szkic dla kompilacji: wyciąg bez linii, które są tylko prośbą do agenta. `None`, gdy nic poza nimi nie ma.
+fn bez_prosb(wyciag: &str) -> Option<String> {
+    if !wyciag.contains(PROSBA) {
+        return Some(wyciag.to_owned());
+    }
+    let mut out: Vec<&str> = Vec::new();
+    for l in linie(wyciag).into_iter().filter(|l| !l.ends_with(PROSBA)) {
+        if l.starts_with("## ") && out.last().is_some_and(|p| p.starts_with("## ")) {
+            out.pop();
+        }
+        out.push(l);
+    }
+    if out.last().is_some_and(|p| p.starts_with("## ")) {
+        out.pop();
+    }
+    out.iter().any(|l| l.starts_with("- ")).then(|| out.join("\n"))
 }
 
 // ------------------------------------------------------------------------------------------------ bufor tur i stan wyciągu
@@ -1657,7 +1812,7 @@ impl Wyciag {
                     "Agent: {}. Powód: {}. Data wyciągu: {}.\n\nZAPIS ROZMOWY:\n{}",
                     p.agent, powod, data, c.zapis
                 );
-                match wywolaj_model(WYCIAG_SYSTEM, &prompt, 1200, hermes) {
+                match wywolaj_model(WYCIAG_SYSTEM, &prompt, 2000, hermes) {
                     Ok(s) => {
                         let s = system::py_strip(&s).to_owned();
                         if !s.is_empty() {
@@ -1676,12 +1831,16 @@ impl Wyciag {
                 break;
             }
             let wyciag = wyciag.unwrap_or_default();
+            if wyciag.to_lowercase().starts_with("brak ustale") {
+                wynik.wyciagnieto = c.do_; // same prośby o treść albo pogawędka: tury są przejrzane, niczego nie zapisujemy
+                continue;
+            }
             if wyciag.is_empty() || wyciag.chars().count() < 40 || zawiera_sekret(&wyciag).is_some() {
                 break;
             }
             let domyslny = format!("rozmowa {} {}", p.agent, data);
             let (tytul, tresc0) = tytul_z_wyciagu(&wyciag, &domyslny);
-            let tresc = kontrola_zasad(&tresc0, &c.wiadomosci);
+            let tresc = kontrola_cytatow(&tresc0, &c.wiadomosci, &c.zapis);
             let slug = crate::zapisy::slug_ascii(&tytul, 30);
             let rel_zrodlo = format!("zrodla/rozmowy/{}-{}-s{}-t{}-{}", data, p.agent, skrot, c.od, slug);
             let skad = format!("data wyciągu: {}, identyfikator sesji, to nie data: {}", data, sid);
@@ -1711,6 +1870,9 @@ impl Wyciag {
             let plik_tresc = sklej(&fm, &body);
             let zapis_wynik = (|| -> Result<(), Blad> {
                 p.sk.zapisz_plik(&rel_zrodlo, &plik_tresc)?;
+                let Some(tresc) = bez_prosb(&tresc) else {
+                    return Ok(());
+                };
                 let args_szkic = json!({
                     "typ": "rozmowa",
                     "tytul": tytul.clone(),
@@ -1738,7 +1900,7 @@ impl Wyciag {
             wynik.wyciagi.push(tresc);
             wynik.wyciagnieto = c.do_;
         }
-        Ok(if wynik.zrodla.is_empty() { None } else { Some(wynik) })
+        Ok((wynik.wyciagnieto > od_tury).then_some(wynik))
     }
 
     fn obieg_ciszy(
@@ -1832,6 +1994,9 @@ impl Wyciag {
             return Ok(String::new());
         };
         zajmij(stan).oznacz_wyciag(p, &sid, &wynik, od.unwrap_or(0));
+        if wynik.wyciagi.is_empty() {
+            return Ok(String::new());
+        }
         let na_czesc = 1500 / wynik.wyciagi.len();
         let ustalenia: Vec<String> = wynik
             .wyciagi
@@ -2369,7 +2534,11 @@ pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -
                     .collect(),
                 _ => Vec::new(),
             };
-            Ok(Value::String(kontrola_zasad(&wyciag, &wiadomosci)))
+            Ok(Value::String(kontrola_cytatow(
+                &wyciag,
+                &wiadomosci,
+                &arg_tekst_lub_puste(args, "zapis"),
+            )))
         }
         "_tresc_odpowiedzi" | "tresc_odpowiedzi" => {
             let resp = arg(args, "resp").cloned().unwrap_or(Value::Null);

@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::LazyLock;
 
+use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::Blad;
@@ -13,8 +15,10 @@ use jarvo_skarbiec::skarbiec::{
 };
 use jarvo_skarbiec::tematy::{self as format, Czesci, SEKCJE, TEMATY, jest_tematem, sekcja};
 
-use crate::szukanie::{self, Szukanie, ma_fraze, slowa_lista};
+use crate::szukanie::{self, Szukanie, ma_cytat, ma_fraze, slowa_lista, zlozone};
 use crate::tematy::{self, Temat, Wpis, numer, trafione_frazy};
+
+use crate::wyciag::{BEZ_CYTATU, BEZ_CYTATU_WLASCICIELA, OD_AGENTA, OD_OPERATORA};
 
 use super::tekst::{self, normalizuj_spacje, rdzenie, skroc, szczegoly, zdania};
 use super::{BladZapisu, Kompilacja, Szkic};
@@ -52,9 +56,11 @@ Najpierw przejdź szkic zdanie po zdaniu i przypisz do tematów każdy fakt, dec
   inne zdania idą zwykłą drogą;
 - treść o głównym temacie → jeden wynik na temat: {"decyzja": "temat", "sciezka": "tematy/…", "wpisy": [{"sekcja": "…", "tekst": "…",
   "cytat": "…", "zastepuje": ["numer"]}], "pytania": ["…"], "powod": "…"}; NIE powstaje z niej wtedy osobna notatka ani notatka w rozmowy/;
-- "sekcja": stan (jak jest teraz), decyzja (co postanowił właściciel na dłużej, w "cytat" jego słowa dosłownie ze szkicu; jednorazowe
-  zlecenie to dziennik), plan (co i kiedy
+- "sekcja": stan (jak jest teraz), decyzja (co postanowił właściciel na dłużej, z cytatem z „Zasad właściciela”
+  albo „Decyzji” bez dopisku; jednorazowe zlecenie to dziennik), plan (co i kiedy
   zrobimy), nauka (wniosek, który zmienia nasze decyzje; instrukcja obsługi narzędzia idzie do osobnej notatki), link (adres i werdykt), pytanie (bez odpowiedzi), dziennik (co się wydarzyło);
+- "cytat": w każdym wpisie dosłowny fragment zdania szkicu, z którego jest wpis (wpis bez zgodnego cytatu przepada, a decyzja bez
+  słów właściciela idzie do Dziennika);
 - "tekst": jedno pełne zdanie zrozumiałe bez reszty, ze wszystkimi liczbami, nazwami i datami ze szkicu; nic nie zmyślaj i nic nie pomijaj;
 - "zastepuje": numery linii z TERAZ W TEMACIE, które ten wpis zmienia albo zamyka (nowa wartość tej samej rzeczy, nowsza decyzja,
   odpowiedź na pytanie, zrobiony punkt planu); kod przenosi starą linię do Dziennika z datą, więc nic nie ginie;
@@ -173,6 +179,29 @@ fn sekcja_typu(typ: &str) -> &'static str {
     }
 }
 
+static POLE_CYTATU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\s*\|\s*cytat:.*?(\s\([^()]*\))?\s*$").expect("POLE_CYTATU"));
+
+/// Linie szkicu, które kontrola cytatów uznała za słowa właściciela: „Zasady właściciela” i „Decyzje” bez dopisku
+/// oraz fakty, przy których został cytat. Pusto: nie ma w nim żadnego ustalenia właściciela.
+fn linie_wlasciciela(tresc: &str) -> Vec<&str> {
+    let mut jego_sekcja = false;
+    tresc
+        .lines()
+        .filter(|l| {
+            if let Some(n) = l.strip_prefix("## ") {
+                jego_sekcja = matches!(n.trim().trim_end_matches(':'), "Zasady właściciela" | "Decyzje");
+                return false;
+            }
+            let l = l.trim_end();
+            (jego_sekcja || l.contains("| cytat:"))
+                && ![OD_OPERATORA, OD_AGENTA, BEZ_CYTATU, BEZ_CYTATU_WLASCICIELA]
+                    .iter()
+                    .any(|d| l.ends_with(d))
+        })
+        .collect()
+}
+
 /// Fakty szkicu: zdania punktów i akapitów, bez nagłówków i bez listy plików.
 fn fakty_szkicu(tresc: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -186,12 +215,14 @@ fn fakty_szkicu(tresc: &str) -> Vec<String> {
         if pomin || l.is_empty() {
             continue;
         }
-        let l = l.trim_start_matches(['-', '*', '•']).trim();
-        out.extend(
-            zdania(&l.replace("**", ""))
-                .into_iter()
-                .filter(|z| rdzenie(z).len() >= 4),
-        );
+        let l = l.trim_start_matches(['-', '*', '•']).trim().replace("**", "");
+        // przy zasadzie właściciela jego słowa są częścią faktu, przy reszcie cytat tylko wskazuje źródło
+        let l = if l.contains("| dotyczy:") {
+            l.into()
+        } else {
+            POLE_CYTATU.replace(&l, "$1")
+        };
+        out.extend(zdania(&l).into_iter().filter(|z| rdzenie(z).len() >= 4));
     }
     out
 }
@@ -218,6 +249,17 @@ pub(crate) fn pominiete_fakty(tresc: &str, cale: &[String], linie: &[String]) ->
 fn cytat_cos_wnosi(cytat: &str, tekst: &str) -> bool {
     let (c, t) = (rdzenie(cytat), rdzenie(tekst));
     cytat.chars().count() >= 8 && 10 * c.intersection(&t).count() < 7 * c.len().max(1)
+}
+
+/// Słowa właściciela przy decyzji: fragment w cudzysłowie z linii, w której stoi cytat, gdy mówi więcej niż samo zdanie.
+fn slowa_doslowne(linie: &[&str], cytat: &str, tekst: &str) -> String {
+    linie
+        .iter()
+        .filter(|l| ma_cytat(&zlozone(l), cytat))
+        .flat_map(|l| l.split('„').skip(1).filter_map(|c| c.split('”').next()))
+        .map(normalizuj_spacje)
+        .find(|c| cytat_cos_wnosi(c, tekst))
+        .unwrap_or_default()
 }
 
 /// Dzień sprzed `dni` dni (RRRR-MM-DD).
@@ -350,6 +392,16 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         w
     }
 
+    /// Szkic podaje ten cytat jako słowa właściciela. Orzeczenie albo decyzja zapisana wprost i pamięć o właścicielu są
+    /// jego w całości; w wyciągu z rozmowy liczą się linie, które przeszły kontrolę cytatów.
+    pub(super) fn od_wlasciciela(&self, szkic: &Szkic, cytat: &str) -> bool {
+        szkic.typ == "decyzja"
+            || szkic.pamiec == "user"
+            || linie_wlasciciela(&szkic.tresc)
+                .iter()
+                .any(|l| ma_cytat(&zlozone(l), cytat))
+    }
+
     pub(super) fn zastosuj_temat(
         &mut self,
         szkic: &Szkic,
@@ -360,10 +412,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .map(|t| t.as_str())
             .join("\n");
         let cyfry = grupy_cyfr(&zrodlo_tekst);
-        let plaskie = tag_norm(&zrodlo_tekst);
+        let plaskie = zlozone(&zrodlo_tekst);
+        let jego = linie_wlasciciela(&szkic.tresc);
         let data = self.data_wpisu(szkic);
         let mut wpisy: Vec<Wpis> = Vec::new();
-        let mut obce = 0usize;
+        let (mut obce, mut bez_cytatu, mut nie_jego) = (0usize, 0usize, 0usize);
         let surowe: Vec<Value> = match w.get("wpisy") {
             Some(Value::Array(a)) => a.clone(),
             // aktualizacja notatki tematu zwykłym wynikiem: jej zdania idą do Dziennika
@@ -385,17 +438,29 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 obce += 1;
                 continue;
             }
-            let cytat = normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("cytat")));
-            let cytat = if plaskie.contains(&tag_norm(&cytat)) && cytat_cos_wnosi(&cytat, &t) {
-                cytat
-            } else {
-                String::new()
-            };
+            // bez zgodnego cytatu też: zdanie przepisane ze szkicu słowo w słowo jest cytatem samo dla siebie
+            let mut cytat = normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("cytat")));
+            if !ma_cytat(&plaskie, &cytat) {
+                if !ma_cytat(&plaskie, &t) {
+                    bez_cytatu += 1;
+                    continue;
+                }
+                cytat.clone_from(&t);
+            }
+            let mut sekcja = tekst::tekst_lub_pusty(x.get("sekcja"));
+            if sekcja == "decyzja" && !self.od_wlasciciela(szkic, &cytat) {
+                nie_jego += 1;
+                sekcja = "dziennik".to_owned();
+            }
             wpisy.push(Wpis {
-                sekcja: tekst::tekst_lub_pusty(x.get("sekcja")),
                 data: data.clone(),
+                cytat: if sekcja == "decyzja" {
+                    slowa_doslowne(&jego, &cytat, &t)
+                } else {
+                    String::new()
+                },
+                sekcja,
                 tekst: t,
-                cytat,
                 zrodlo: szkic.zrodlo.clone(),
                 zastepuje: lista_tekstow(x.get("zastepuje")),
             });
@@ -413,6 +478,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             (r.zastapione, "zastąpione"),
             (r.powtorzone, "już były"),
             (obce, "z obcą liczbą"),
+            (bez_cytatu, "bez zgodnego cytatu"),
+            (nie_jego, "bez słów właściciela, do Dziennika"),
             (nie_o_tym, "nie o temacie"),
         ] {
             if n > 0 {

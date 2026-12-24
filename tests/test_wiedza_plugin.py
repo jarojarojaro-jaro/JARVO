@@ -1390,6 +1390,38 @@ def test_zasada_wlasciciela_tylko_z_cytatem_ktory_padl(srodowisko, monkeypatch):
     assert wyciag_z_kontrola(fakty_tylko, "Zasady C") == fakty_tylko
 
 
+def test_wyciag_mowi_czyje_to_slowa_a_prosba_nie_jest_faktem(srodowisko, monkeypatch):
+    """Cytat w Decyzjach i Faktach program sprawdza w zapisie (bez ogonków, wielkości liter i przestankowych): decyzja zostaje
+    tylko ze słów właściciela albo operatora, fakt z ust agenta ma dopisek, a prośba o tekst nie trafia do szkicu."""
+    root, home, sk, p = srodowisko
+    wiadomosci = [
+        {"role": "user", "content": "czesc do pieca przyszla, montujemy w poniedzialek. Dostawca to Kowal."},
+        {"role": "assistant", "content": "Radzę wymienić też uszczelkę w drzwiczkach pieca."},
+        {"role": "tool", "content": "piec: model PX-200, rok 2019"},
+        {"role": "user", "content": "napisz maila do klienta ze zamowienie bedzie jutro"},
+        {"role": "assistant", "content": "Dzień dobry, Pana zamówienie będzie gotowe jutro."},
+    ]
+
+    def wynik(tresc):
+        monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: tresc)
+        przed = set((sk.root / "skrzynka").glob("*.md"))
+        p.on_session_end(wiadomosci)
+        return [w.podziel(f.read_text(encoding="utf-8"))[1] for f in set((sk.root / "skrzynka").glob("*.md")) - przed]
+
+    szkic, = wynik("\n".join([
+        "## Decyzje", "- Montaż w poniedziałek. | cytat: „Część do pieca przyszła, montujemy w poniedziałek”",
+        "- Wymiana uszczelki. | cytat: „wymienić też uszczelkę w drzwiczkach”",
+        "- Zamówienie klienta będzie jutro. | cytat: „zamowienie bedzie jutro”", "- Piec idzie na złom.",
+        "## Fakty", "- Piec to PX-200 z 2019. | cytat: „model PX-200, rok 2019”", "- Kowal da rabat. | cytat: „Kowal obiecał nam rabat”",
+        "Tytuł: Naprawa pieca"]))
+    assert szkic.strip().endswith("\n".join([
+        "## Decyzje", "- Montaż w poniedziałek. | cytat: „Część do pieca przyszła, montujemy w poniedziałek”",
+        "## Fakty", "- Piec to PX-200 z 2019.", "- Kowal da rabat. (bez potwierdzonego cytatu)",
+        "- Wymiana uszczelki. (słowa agenta)", "- Piec idzie na złom. (bez potwierdzonego cytatu właściciela)"]))
+    assert wynik("## Fakty\n- Zamówienie będzie jutro. | cytat: „zamowienie bedzie jutro”\nTytuł: Mail do klienta") == []
+    assert wynik("Brak ustaleń") == []
+
+
 def test_progi_wyciagu(srodowisko, monkeypatch):
     """Wyciąg po 10 min ciszy, także z krótkiej sesji: od 2 wiadomości użytkownika albo z jednej od 300 znaków;
     jedno krótkie pytanie nie kosztuje wywołania modelu."""

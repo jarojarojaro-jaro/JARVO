@@ -692,3 +692,14 @@ zrodla:
     status: uzywane
     przejrzane: d7f544eead698dbd1f15126ef60b45a1e1933222
     notatka: "Apache-2.0: Qwen3-1.7B-Q4_K_M.gguf (1,1 GB) z repo unsloth dla komputerów z 6-7,5 GB RAM bez GPU i jako automatyczny zapas, gdy większy model nie zmieści się w pamięci; suma oid LFS z API Hugging Face; same wagi bez kodu; dodatek na życzenie"
+  # — wzorce pamięci —
+  nod:
+    repo: https://github.com/n8n-io/nod
+    status: uzywane
+    przejrzane: 9c19f6050719c9ce51c50ed6e15b1390e3172967
+    notatka: "Apache-2.0: wzorzec cytatu sprawdzanego programem przed zapisem do pamięci (src/server/memory-ops.ts), kod własny; test 2026-12-24"
+  iva-agent:
+    repo: https://github.com/smixs/iva-agent
+    status: uzywane
+    przejrzane: 344eb09fa989c19a8cb9e859ea2672de07445594
+    notatka: "MIT: wzorzec porównania cytatu całymi słowami (scripts/memory/night-input.ts), kod własny; test 2026-12-24"
