@@ -585,7 +585,8 @@ mod linux {
                 // zgłoszona właśnie praca zmienia właściciela procesów, które już działają
                 let zmiana = self.reguly.jednostki != reguly.jednostki
                     || self.reguly.korzenie != reguly.korzenie
-                    || self.reguly.sesje != reguly.sesje;
+                    || self.reguly.sesje != reguly.sesje
+                    || self.reguly.zdalne != reguly.zdalne;
                 self.reguly = reguly.clone();
                 if zmiana {
                     for p in self.procesy.values_mut() {
@@ -759,8 +760,8 @@ mod linux {
             for (pid, p) in &self.procesy {
                 let z = prace.entry(p.kto.clone()).or_default();
                 z.pamiec += p.pamiec;
-                if let Some(m) = p.zdalna {
-                    z.zdalne.insert(self.reguly.zdalne[m].id.clone());
+                if let Some(m) = p.zdalna.and_then(|i| self.reguly.zdalne.get(i)) {
+                    z.zdalne.insert(m.id.clone());
                 }
                 z.procesy.push(Proces {
                     pid: *pid,
@@ -909,6 +910,35 @@ mod linux {
             std::thread::sleep(Duration::from_millis(1500));
             let o = p.zmierz(&reguly).unwrap();
             assert!(o.prace.get("s:op/Budowa").is_some_and(|z| z.cpu > 0.05), "{o:?}");
+        }
+
+        #[test]
+        fn zmiana_listy_maszyn_przelicza_procesy() {
+            let Some(mut p) = Pomiar::nowy() else {
+                return;
+            };
+            let z = |id: &str, wzor: &str| Zdalna {
+                id: id.into(),
+                wzory: vec![wzor.into()],
+            };
+            let reguly_a = Reguly {
+                zdalne: vec![z("a", "pierwsza"), z("b", "druga")],
+                ..Reguly::default()
+            };
+            let reguly_b = Reguly {
+                zdalne: vec![z("a", "pierwsza")],
+                ..Reguly::default()
+            };
+            let pid = std::process::id() as i32;
+            p.zmierz(&reguly_a);
+            std::thread::sleep(Duration::from_millis(60));
+            if let Some(znany) = p.procesy.get_mut(&pid) {
+                znany.zdalna = Some(1);
+            }
+            // Po usunięciu drugiej maszyny zmiana `zdalne` musi przeliczyć procesy i nie panikować w obraz().
+            let o = p.zmierz(&reguly_b).expect("obraz po zmianie listy maszyn");
+            assert!(o.prace.values().all(|z| !z.zdalne.contains("b")));
+            assert!(p.procesy.get(&pid).is_none_or(|x| x.zdalna != Some(1)));
         }
     }
 }

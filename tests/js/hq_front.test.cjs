@@ -3652,4 +3652,26 @@ test("wklejona wiadomość agenta: cytat osobno, słowa właściciela osobno, ni
   eq(ctx.trescZCytatami(tekst, undefined), tekst);
 });
 
+test("OsfTeraz: odmontowanie obrazu zeruje flagę dziala", () => {
+  let sprzatanie = null;
+  const wywolania = [];
+  const ctx = vm.createContext({
+    SLOWNIK: { pl: {}, en: {} }, html: () => null, cx: () => "", T: (k) => k, isPL: () => true,
+    useState: (v) => [typeof v === "function" ? v() : v, () => {}],
+    useEffect: (f) => { sprzatanie = f(); },
+    useRef: (v) => ({ current: v }),
+    useMemo: (f) => f(),
+    useCallback: (f) => f,
+    useTeraz: () => 0,
+    setTimeout: () => 1, clearTimeout: () => {},
+    document: { visibilityState: "hidden", addEventListener: () => {}, removeEventListener: () => {} },
+    osfApi: { teraz: async () => ({ at: 1 }) },
+  });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "65-os-teraz.js"), "utf8") + "\n;globalThis.OsfTeraz = OsfTeraz;", ctx);
+  ctx.OsfTeraz({ zadania: [], dziala: (v) => wywolania.push(v) });
+  assert.strictEqual(typeof sprzatanie, "function");
+  sprzatanie();
+  assert.deepStrictEqual(wywolania, [false]);
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

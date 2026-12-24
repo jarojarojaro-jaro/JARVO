@@ -404,3 +404,134 @@ fn czcionka_na_strone_i_z_powrotem() {
         assert!(matches!(odmowa(d, "ttf", "woff2"), Powod::Zly(_)));
     }
 }
+
+fn glb_surowy(js: &str, mut bin: Vec<u8>) -> Vec<u8> {
+    let mut js = js.as_bytes().to_vec();
+    js.resize(js.len().next_multiple_of(4), b' ');
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    let mut o = b"glTF\x02\0\0\0".to_vec();
+    o.extend(((12 + 8 + js.len() + 8 + bin.len()) as u32).to_le_bytes());
+    for (typ, d) in [(b"JSON", &js), (b"BIN\0", &bin)] {
+        o.extend((d.len() as u32).to_le_bytes());
+        o.extend(typ);
+        o.extend(d);
+    }
+    o
+}
+
+#[test]
+fn glb_akcesor_bez_danych_ponad_limit_to_odmowa() {
+    let js = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+        "accessors":[{"componentType":5126,"count":500000,"type":"VEC3"},{"bufferView":0,"componentType":5123,"count":3,"type":"SCALAR"}],
+        "bufferViews":[{"buffer":0,"byteLength":6}],"buffers":[{"byteLength":6}]}"#;
+    let bin = [0u16, 1, 2].iter().flat_map(|x| x.to_le_bytes()).collect();
+    assert!(matches!(odmowa(&glb_surowy(js, bin), "glb", "stl"), Powod::Zly(_)));
+}
+
+#[test]
+fn glb_sparse_tylko_unsigned_i_bez_blednego_indeksu() {
+    let mut base: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    base.extend([0u16, 1, 2].iter().flat_map(|x| x.to_le_bytes()));
+    base.extend([0, 0]);
+    let zbuduj = |ict: u32, idx_bajty: &[u8]| {
+        let mut bin = base.clone();
+        let idx_off = bin.len();
+        bin.extend_from_slice(idx_bajty);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let val_off = bin.len();
+        bin.extend([9f32, 9., 9.].iter().flat_map(|x| x.to_le_bytes()));
+        let js = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                "sparse":{{"count":1,"indices":{{"bufferView":2,"componentType":{ict}}},"values":{{"bufferView":3}}}}}},
+                {{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":6}},
+                {{"buffer":0,"byteOffset":{idx_off},"byteLength":{}}},{{"buffer":0,"byteOffset":{val_off},"byteLength":12}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            idx_bajty.len(),
+            bin.len()
+        );
+        glb_surowy(&js, bin)
+    };
+    for (ict, idx) in [
+        (5126, (-1.0f32).to_le_bytes().to_vec()),
+        (5120, vec![0xFF]),
+        (5122, (-1i16).to_le_bytes().to_vec()),
+    ] {
+        assert!(matches!(odmowa(&zbuduj(ict, &idx), "glb", "stl"), Powod::Zly(_)));
+    }
+    let stl = zrob(&zbuduj(5121, &[1]), "glb", "stl");
+    assert_eq!(trojkaty(&stl), [[0., 0., 0., 9., 9., 9., 0., 1., 0.]]);
+}
+
+#[test]
+fn panorama_png_na_pdf_pomija_nieudany_pomocniczy_jpg() {
+    // ponad 65500 px szerokości i szum > 200 KB po zlib: JPG zawiedzie, ale bezstratny PDF musi przejść
+    let mut stan: u32 = 123_456_789;
+    let ob = RgbImage::from_fn(65_501, 4, |_, _| {
+        stan = stan.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Rgb([(stan >> 16) as u8, (stan >> 8) as u8, stan as u8])
+    });
+    let pdf = obrazy_do_pdf(&[(png(ob), "png".into())], &Opcje::default()).expect("panorama PDF");
+    assert_eq!(jarvo_konwerter::stron_pdf(&pdf).unwrap(), 1);
+}
+
+fn pdf_z_rozmiarem(media_box: &str) -> Vec<u8> {
+    let o1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+    let o2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+    let o3 = format!("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [{media_box}] >>\nendobj\n");
+    let mut s = String::from("%PDF-1.4\n");
+    let mut off = Vec::new();
+    for o in [o1, o2, o3.as_str()] {
+        off.push(s.len());
+        s.push_str(o);
+    }
+    let xref = s.len();
+    s.push_str("xref\n0 4\n0000000000 65535 f \n");
+    for x in off {
+        s.push_str(&format!("{x:010} 00000 n \n"));
+    }
+    s.push_str(&format!(
+        "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    ));
+    s.into_bytes()
+}
+
+#[test]
+fn pdf_z_zerowym_lub_nieskonczonym_rozmiarem_daje_jasny_blad() {
+    for box_str in ["0 0 0 0", "0 0 10000000000000000000000000000000000000000 100"] {
+        let Powod::Zly(t) =
+            strony_pdf(&pdf_z_rozmiarem(box_str), "png", &Opcje::default()).expect_err("miała być odmowa")
+        else {
+            panic!("{box_str}: zły rodzaj odmowy")
+        };
+        assert!(
+            t.pl.contains("błędny rozmiar") && t.en.contains("invalid size"),
+            "{t:?}"
+        );
+    }
+}
+
+#[test]
+fn napisy_srt_ze_znakami_specjalnymi_ass_przechodza() {
+    let srt = "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\helper <b>ok</b>\n\n";
+    let ass = tekst(zrob(srt.as_bytes(), "srt", "ass"));
+    assert_eq!(
+        tekst(zrob(ass.as_bytes(), "ass", "srt")),
+        "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\helper <b>ok</b>\n\n"
+    );
+}
+
+#[test]
+fn napisy_srt_zmiana_kolejnosci_po_zaokragleniu_do_setnych_ass() {
+    let srt = "1\n00:00:01,002 --> 00:00:02,015\nPierwszy\n\n2\n00:00:01,008 --> 00:00:02,005\nDrugi\n\n";
+    let ass = tekst(zrob(srt.as_bytes(), "srt", "ass"));
+    assert!(ass.contains("Pierwszy") && ass.contains("Drugi"), "{ass}");
+}

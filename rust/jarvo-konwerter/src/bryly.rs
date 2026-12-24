@@ -53,6 +53,9 @@ type M4 = [f64; 16]; // kolumnami, jak w glTF
 const JEDN: M4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
+const MAX_PUSTY_AKCESOR: usize = 1_000_000;
+const MAX_WIERZCHOLKOW: usize = 10_000_000;
+const MAX_TROJKATOW: usize = 10_000_000;
 
 pub struct Bryla {
     pub nazwa: String,
@@ -271,7 +274,7 @@ impl<'a> Plik<'a> {
         let norm = a.pole("normalized").0 == &Value::Bool(true);
         let mut o = if a.pole("bufferView").jest() {
             self.surowe(a, ile, n, ct, norm)?
-        } else if ile <= 50_000_000 / n {
+        } else if ile <= MAX_PUSTY_AKCESOR / n {
             vec![0.0; ile * n]
         } else {
             return zly!(
@@ -284,7 +287,7 @@ impl<'a> Plik<'a> {
             let m = s.pole("count").idx().unwrap_or(0);
             let (si, sv) = (s.pole("indices"), s.pole("values"));
             let ict = si.pole("componentType").idx().unwrap_or(0);
-            if bajtow(ict) == 0 {
+            if !matches!(ict, 5121 | 5123 | 5125) {
                 return zly!(
                     "model jest uszkodzony: zły typ poprawek siatki",
                     "the model is damaged: wrong type of mesh corrections"
@@ -293,7 +296,11 @@ impl<'a> Plik<'a> {
             let gdzie = self.surowe(si, m, 1, ict, false)?;
             let co = self.surowe(sv, m, n, ct, norm)?;
             for (g, c) in gdzie.iter().zip(co.chunks_exact(n)) {
-                let Some(cel) = o.get_mut(*g as usize * n..(*g as usize + 1) * n) else {
+                let cel = (*g as usize)
+                    .checked_mul(n)
+                    .and_then(|od| Some(od..od.checked_add(n)?))
+                    .and_then(|r| o.get_mut(r));
+                let Some(cel) = cel else {
                     return zly!(
                         "model jest uszkodzony: poprawka poza siatką",
                         "the model is damaged: a correction outside the mesh"
@@ -572,6 +579,8 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
             kosci.push(mnoz(&g, &b));
         }
     }
+    let mut razem_w: usize = o.iter().map(|b| b.poz.len()).sum();
+    let mut razem_tr: usize = o.iter().map(|b| b.tr.len()).sum();
     for k in 0..pr.ile() {
         let c = pr.el(k);
         let tryb = c.pole("mode").idx().unwrap_or(4);
@@ -592,6 +601,13 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
         let dane = |nazwa: &str, nr: usize, n: usize| f.dane(sp.as_ref(), nazwa, nr, n);
         let pp = dane("POSITION", ap, 3)?;
         let n = pp.len() / 3;
+        if n > MAX_WIERZCHOLKOW.saturating_sub(razem_w) {
+            return zly!(
+                "model jest za duży: ma za dużo punktów",
+                "the model is too large: it has too many vertices"
+            );
+        }
+        razem_w += n;
         let pn = match at.pole("NORMAL").idx() {
             Some(a) => dane("NORMAL", a, 3)?,
             None => Vec::new(),
@@ -678,6 +694,12 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
                 "the model is damaged: an incomplete triangle"
             );
         }
+        if tryb == 4 && ind.len() / 3 > MAX_TROJKATOW.saturating_sub(razem_tr) {
+            return zly!(
+                "model jest za duży: ma za dużo trójkątów",
+                "the model is too large: it has too many triangles"
+            );
+        }
         let odwroc = !skora && wyznacznik3(m) < 0.0;
         let mut i = 0;
         while i + 2 < ind.len() {
@@ -692,6 +714,13 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
             }
             // w pasach i wachlarzach zdarzają się trójkąty bez pola: łączniki
             if tryb == 4 || (t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
+                if razem_tr >= MAX_TROJKATOW {
+                    return zly!(
+                        "model jest za duży: ma za dużo trójkątów",
+                        "the model is too large: it has too many triangles"
+                    );
+                }
+                razem_tr += 1;
                 b.tr.push(t);
             }
             i += if tryb == 4 { 3 } else { 1 };
@@ -884,5 +913,50 @@ pub fn zamien(d: &[u8], na: &str) -> Wynik<Vec<u8>> {
             Ok(o.into_bytes())
         }
         _ => nie!("modelu GLB nie zamienię na {na}", "cannot convert a GLB model to {na}"),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn glb_surowy(js: &str, mut bin: Vec<u8>) -> Vec<u8> {
+        let mut js = js.as_bytes().to_vec();
+        js.resize(js.len().next_multiple_of(4), b' ');
+        bin.resize(bin.len().next_multiple_of(4), 0);
+        let mut o = b"glTF\x02\0\0\0".to_vec();
+        o.extend(((12 + 8 + js.len() + 8 + bin.len()) as u32).to_le_bytes());
+        for (typ, d) in [(b"JSON", &js), (b"BIN\0", &bin)] {
+            o.extend((d.len() as u32).to_le_bytes());
+            o.extend(typ);
+            o.extend(d);
+        }
+        o
+    }
+
+    #[test]
+    fn powielone_wezly_ponad_limit_sceny_to_odmowa() {
+        let wezly = vec![r#"{"mesh":0}"#; 1_001].join(",");
+        let indeksy = (0..1_001).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let mut bin: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        let idx_off = bin.len();
+        for _ in 0..10_000 {
+            for x in [0u16, 1, 2] {
+                bin.extend(x.to_le_bytes());
+            }
+        }
+        let js = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{indeksy}]}}],"nodes":[{wezly}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}},
+                {{"bufferView":1,"componentType":5123,"count":30000,"type":"SCALAR"}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":{idx_off},"byteLength":60000}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            bin.len()
+        );
+        assert!(matches!(czytaj_glb(&glb_surowy(&js, bin)), Err(crate::Powod::Zly(_))));
     }
 }

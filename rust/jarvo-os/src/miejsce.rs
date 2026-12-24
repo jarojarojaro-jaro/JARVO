@@ -40,6 +40,7 @@ const ZAPAS_WLASCICIELA: f64 = 1.0;
 const POMIAR_ZDALNYCH_S: f64 = 240.0;
 /// Świeżość, przy której pytanie o wolną maszynę nie mierzy jeszcze raz.
 const ZDALNE_CO_S: f64 = 45.0;
+const LIMIT_POMIARU_S: u64 = 60;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Maszyna {
@@ -297,10 +298,17 @@ fn start_procesu(_pid: i32) -> Option<u64> {
     None
 }
 
+fn zywa_bez_startu(pid: i32, r: &Value, teraz: f64) -> bool {
+    match r["do"].as_f64() {
+        Some(d) => teraz < d,
+        None => jarvo_logika_instalacji::odinstalowanie::zyje_z(pid, &mut || Ok(())).unwrap_or(false),
+    }
+}
+
 fn zywa(r: &Value, teraz: f64) -> bool {
-    match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()) {
-        Some(pid) if cfg!(target_os = "linux") => start_procesu(pid) == r["start"].as_u64(),
-        Some(_) => r["do"].as_f64().is_some_and(|d| teraz < d),
+    match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 0) {
+        Some(pid) if cfg!(target_os = "linux") => r["start"].as_u64().is_some_and(|s| start_procesu(pid) == Some(s)),
+        Some(pid) => zywa_bez_startu(pid, r, teraz),
         None => teraz - r["od"].as_f64().unwrap_or(0.0) < BEZ_PROCESU_S,
     }
 }
@@ -392,6 +400,10 @@ fn swiezy_obraz(stan: &Path, konf: &Konfiguracja) -> Value {
 
 /// Obciążenie pozostałych maszyn poleceniem z konfiguracji, gdy ostatnie ma więcej niż `co_s` sekund.
 pub fn odswiez_zdalne(stan: &Path, konf: &Konfiguracja, co_s: f64) -> bool {
+    odswiez_zdalne_z_limitem(stan, konf, co_s, Duration::from_secs(LIMIT_POMIARU_S))
+}
+
+fn odswiez_zdalne_z_limitem(stan: &Path, konf: &Konfiguracja, co_s: f64, limit: Duration) -> bool {
     let plik = stan.join(PLIK_ZDALNYCH);
     let Some((program, argi)) = konf.pomiar.split_first() else {
         return false;
@@ -399,12 +411,13 @@ pub fn odswiez_zdalne(stan: &Path, konf: &Konfiguracja, co_s: f64) -> bool {
     if crate::czas::epoch() - czytaj(&plik)["at"].as_f64().unwrap_or(0.0) < co_s {
         return false;
     }
-    let maszyny = std::process::Command::new(program)
-        .args(argi)
+    let mut cmd = std::process::Command::new(program);
+    cmd.args(argi)
         .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
+        .stderr(std::process::Stdio::null());
+    let maszyny = jarvo_fundament::proces::proba(&mut cmd, limit)
         .ok()
+        .flatten()
         .and_then(|o| serde_json::from_slice::<Value>(&o.stdout).ok())
         .filter(Value::is_object)
         .unwrap_or_else(|| json!({}));
@@ -643,5 +656,43 @@ mod testy {
         assert_eq!(stan_maszyny(3.0, 4.0, 0.8), "pelna");
         assert_eq!(stan_maszyny(2.1, 4.0, 0.8), "zajeta");
         assert_eq!(stan_maszyny(1.0, 4.0, 0.8), "wolna");
+    }
+
+    #[test]
+    fn rezerwacja_z_pid_bez_do_zyje_tak_dlugo_jak_proces() {
+        let pid = std::process::id() as i32;
+        assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": null}), T));
+        assert!(!zywa_bez_startu(pid, &json!({"pid": pid, "do": T - 1.0}), T));
+        assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": T + 1.0}), T));
+        let mut zakonczony = std::process::Command::new("true").spawn().unwrap();
+        let martwy_pid = zakonczony.id() as i32;
+        zakonczony.wait().unwrap();
+        assert!(!zywa_bez_startu(martwy_pid, &json!({"pid": martwy_pid, "do": null}), T));
+    }
+
+    #[test]
+    fn start_null_nie_trzyma_rezerwacji_na_zawsze() {
+        assert!(!zywa(&json!({"pid": 999_999_999, "start": null}), T));
+        assert!(!zywa(&json!({"pid": std::process::id(), "start": null}), T));
+        assert!(!zywa(&json!({"pid": 0, "start": null}), T));
+        let pid = std::process::id() as i32;
+        assert!(zywa(&json!({"pid": pid, "start": start_procesu(pid)}), T));
+        assert!(!zywa(&json!({"pid": pid, "start": 0}), T));
+    }
+
+    #[test]
+    fn odswiez_zdalne_przerywa_zawieszony_pomiar() {
+        let kat = std::env::temp_dir().join(format!("miejsce-timeout-{}", std::process::id()));
+        std::fs::create_dir_all(&kat).unwrap();
+        let k = Konfiguracja {
+            limit: LIMIT,
+            maszyny: Vec::new(),
+            pomiar: vec!["sh".into(), "-c".into(), "sleep 5".into()],
+        };
+        let t0 = std::time::Instant::now();
+        assert!(odswiez_zdalne_z_limitem(&kat, &k, 0.0, Duration::from_millis(150)));
+        assert!(t0.elapsed() < Duration::from_secs(2), "pomiar nie przerwał się na czas");
+        assert_eq!(czytaj(&kat.join(PLIK_ZDALNYCH))["maszyny"], json!({}));
+        let _ = std::fs::remove_dir_all(&kat);
     }
 }

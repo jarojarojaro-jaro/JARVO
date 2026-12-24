@@ -419,17 +419,31 @@ fn nowy(home: &Path, sesja: &str, klucz: &str, nr: u64, tekst: &str, poprzednie:
         kandydaci.retain(sesja_omp::aktualna);
     }
     kandydaci.truncate(KANDYDATOW);
-    if kandydaci.is_empty() {
-        return Ok(Value::Null);
-    }
     let zdania: Vec<String> = kandydaci.iter().map(|n| pasujace_zdanie(sk, n, &szukane)).collect();
+    Ok(zakoncz_nowy(klucz, nr, tekst, poprzednie, kandydaci, &zdania))
+}
+
+fn zakoncz_nowy(
+    klucz: &str,
+    nr: u64,
+    tekst: &str,
+    poprzednie: &[String],
+    kandydaci: Vec<Value>,
+    zdania: &[String],
+) -> Value {
     let mut szkice = szkice();
-    let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
-        return Ok(Value::Null);
+    let Some(s) = szkice.get_mut(klucz) else {
+        return Value::Null;
     };
-    let pytanie = prompt(tekst, poprzednie, &kandydaci, &zdania);
+    if s.nr != nr {
+        return Value::Bool(false);
+    }
+    if kandydaci.is_empty() {
+        return Value::Null;
+    }
+    let pytanie = prompt(tekst, poprzednie, &kandydaci, zdania);
     s.kandydaci = kandydaci;
-    Ok(Value::String(pytanie))
+    Value::String(pytanie)
 }
 
 /// `szkic.wybor`: numery z odpowiedzi modelu. Szkic nowszy niż pytanie albo skasowany: odpowiedź przepada.
@@ -653,5 +667,35 @@ mod testy {
             let r = nowy(Path::new("/nie-ma"), "", "s", 8, tekst, &[]).expect("szkic");
             assert!(r.is_null() && !szkice().contains_key("s"));
         }
+    }
+
+    #[test]
+    fn przestarzale_szukanie_zwraca_false_a_brak_szkicu_null() {
+        let _g = ZAMEK.lock().unwrap_or_else(|e| e.into_inner());
+        SZKICE.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        let kand = vec![json!({"sciezka": "a", "tytul": "T", "streszczenie": "S"})];
+        let zdania = vec!["Z".to_owned()];
+
+        // brak klucza (szkic skasowany) → null
+        assert_eq!(
+            zakoncz_nowy("brak", 1, "pytanie", &[], kand.clone(), &zdania),
+            Value::Null
+        );
+        assert_eq!(zakoncz_nowy("brak", 1, "pytanie", &[], Vec::new(), &[]), Value::Null);
+
+        // nowszy numer szkicu w pamięci (dodaj ustawia nr = 7) → false także dla pustych wyników
+        dodaj("k", "jakie kolory ma marka Acme", Instant::now());
+        assert_eq!(
+            zakoncz_nowy("k", 6, "pytanie", &[], kand.clone(), &zdania),
+            Value::Bool(false)
+        );
+        assert_eq!(
+            zakoncz_nowy("k", 6, "pytanie", &[], Vec::new(), &[]),
+            Value::Bool(false)
+        );
+
+        // zgodny numer → null gdy pusto, prompt gdy są kandydaci
+        assert_eq!(zakoncz_nowy("k", 7, "pytanie", &[], Vec::new(), &[]), Value::Null);
+        assert!(zakoncz_nowy("k", 7, "pytanie", &[], kand, &zdania).is_string());
     }
 }
