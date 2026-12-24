@@ -2331,8 +2331,8 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     assert.strictEqual(P.czynnoscPodagenta(agent), "terminal");
     assert.strictEqual(P.czynnoscPodagenta({ ...agent, faza: "czeka" }), "czeka na wynik");
     assert.strictEqual(P.czynnoscPodagenta(program), "krok 3 z 7");
-    assert.strictEqual(P.zuzyciePodagenta(agent), "12 kroków · 925k tok. · $0.84");
-    assert.strictEqual(P.zuzyciePodagenta(program), "");
+    assert.strictEqual(P.zuzyciePodagenta(agent).map(([, t]) => t).join(" · "), "12 kroków · 925k tok. · $0.84");
+    assert.strictEqual(P.zuzyciePodagenta(program).length, 0);
     eq([agent, zegar, pa("A", "pracuje")].map(P.maPodglad), [true, false, true]);
     eq([agent, pa("A", "pracuje")].map(P.idPodagenta), ["w.1.1", "p.A"]);
   });

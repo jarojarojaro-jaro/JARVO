@@ -1774,7 +1774,10 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-dodolu { position: absolute; z-index: 6; right: max(24px, calc(50% - 388px)); bottom: calc(100% + 12px); display: inline-grid; place-items: center;
   width: 36px; height: 32px; background: var(--j-tlo-3); color: var(--j-tekst-2); box-shadow: var(--j-cien-2); animation: j-pojaw .15s var(--j-ease); }
 .j-dodolu:hover { color: var(--j-tekst); }
-.j-dok { position: relative; flex: none; padding: 0 24px; }
+/* dok nigdy nie jest wyższy niż rozmowa: pole wiadomości i belka prac zostają w całości, ściska się tylko lista prac
+   (24.12 właściciel: przy 9 pracach i zdjęciu w polu belka weszła pod górny pasek, a „Wyślij” pod dolny) */
+.j-dok { position: relative; flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: 0 24px; }
+.j-dok > :not(.j-dodolu) { flex: none; width: 100%; }
 .j-kosz-uwaga { max-width: 776px; margin: 0 auto; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px;
   background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-uwaga); font-size: 13px; color: var(--j-tresc); }
 .j-tytul-pole { min-width: 0; width: 100%; height: 32px; padding: 0 8px; border: 0; box-shadow: inset 0 0 0 1px var(--j-linia-mocna); background: var(--j-wneka) !important; font-size: 14px; }
@@ -2144,7 +2147,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-komp:focus-within { box-shadow: inset 0 1px 0 var(--j-linia-mocna), inset 0 0 0 1px var(--j-linia-mocna); }
 .j-komp.is-nad { box-shadow: inset 0 0 0 1px var(--j-tekst); }
 .j-komp-pole { display: block; width: 100%; border: 0; outline: 0; resize: none; padding: 15px 56px 8px 16px; font-size: 14px; line-height: 1.6; min-height: 52px;
-  max-height: 220px; overflow-y: auto; color: var(--j-tekst); caret-color: var(--j-tekst); }
+  max-height: min(220px, calc(var(--j-vh, 100dvh) * .42 - 36px)); overflow-y: auto; color: var(--j-tekst); caret-color: var(--j-tekst); }
 /* pole bez własnej obwódki; widoczny fokus z klawiatury rysuje cała ramka kompozytora */
 .jarvo-app .j-komp-pole:focus-visible { outline: none !important; }
 .j-komp:has(.j-komp-pole:focus-visible) { outline: 2px solid var(--j-fokus); outline-offset: 2px; }
@@ -3604,12 +3607,14 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* licznik pracujących podagentów sesji omp przy rozmówcy (37-podagenci.js): po etykiecie stanu, w doku w rogu */
 .j-po-licz { display: inline-flex; align-items: center; gap: 3px; padding: 0 5px; font: 600 10px/16px var(--j-font-mono); color: var(--j-praca); box-shadow: inset 0 0 0 1px; }
 .j-rozm .j-rozm-st span.j-po-licz { order: 1; flex: none; color: var(--j-praca); } .j-rozm-st > span:not(.j-po-licz) { order: 2; }
-.j-dok-rozm .j-po-licz { position: absolute; top: 4px; left: 6px; }
+.j-dok-rozm .j-po-licz { position: absolute; top: 4px; left: 4px; } .j-dok-rozm .j-po-licz .j-i { display: none; }
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
+.j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
+:root[data-klawiatura] .j-dok > .j-po { display: none; }      /* z klawiaturą całe miejsce ma pole wiadomości */
 .j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
-.j-po-g { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
+.j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
   color: var(--j-tresc); font: inherit; text-align: left; cursor: pointer; }
 .j-po-g:hover, .j-po-g:focus-visible { background: var(--j-tlo-hover); }
 .j-po-k { flex: none; width: 6px; height: 6px; background: var(--j-tekst-3); }
@@ -3619,7 +3624,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po-d { flex: none; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-po-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
 .j-po-s { flex: none; color: var(--j-tekst-3); }
-.j-po-l { list-style: none; margin: 0; padding: 2px 0 6px; max-height: 56vh; overflow: auto; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-po-zw { flex: none; margin-left: auto; font-weight: 600; color: var(--j-tekst); }
+.j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: calc(var(--j-vh, 100dvh) * .5); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-po-w { width: 100%; display: grid; grid-template-columns: 6px auto minmax(0, 1fr) auto;
   grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz cz" ". m m z";
   align-items: center; gap: 2px 10px; padding: 7px 12px 7px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
@@ -3636,13 +3642,19 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po-m { grid-area: m; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-czas { grid-area: czas; text-align: right; font: 500 11px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
 /* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
-.j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: 38vh; overflow: auto; overscroll-behavior: contain; }
+.j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: calc(var(--j-vh, 100dvh) * .38); overflow: auto; overscroll-behavior: contain; }
 .j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); padding-top: 8px; }
 .j-po-tura { margin: 0 0 10px; }
 .j-po-tura > .j-msg-wt { display: block; margin: 8px 0 2px; font: 400 11.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
 .j-po-p .j-msg-t { font-size: 13.5px; }
 .j-po-zl { margin: 0 0 8px; color: var(--j-tekst-2); }
 .j-po-zl > summary { cursor: pointer; min-height: 28px; line-height: 28px; }
+@media (max-width: 639px) {
+  .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
+  .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .4); }
+  .j-po-w { min-height: 48px; grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz z"; }
+  .j-po-m, .j-po-z-tokeny { display: none; }
+}
 @media (min-width: 640px) {
   .j-po-w { grid-template-columns: 6px minmax(0, 1.1fr) 15ch minmax(0, 1fr) 21ch 6ch; grid-template-areas: "k nazwa st cz m czas" ". op op op z z"; }
   .j-po-w:not(:has(.j-po-m)) .j-po-cz { grid-column-end: czas-start; }
