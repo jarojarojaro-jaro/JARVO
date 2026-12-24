@@ -65,15 +65,17 @@ KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizac
 # sama trwa do 31 min), a dwie pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
 CZESCI_WINDOWS = {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
                   "aktualizacja": "aktualizacja bez-sieci"}
-SZYBKA = "szybka"            # L64: instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
+SZYBKA = "L64 szybka"        # instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
 KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* security/* tests/live/natywnie_e2e.py "
                               "tests/live/natywnie_wspolne.py"),
                   ("panel", "hq/* tests/live/natywnie_panel.py tests/live/klik_panelu.py tests/live/natywnie_wspolne.py"),
                   ("media", "tests/live/natywnie_media.py"), ("dokumenty", "tests/live/natywnie_dokumenty.py"),
                   ("miejsce", "tests/live/natywnie_miejsce.py"), ("telefon", "tests/live/natywnie_telefon_3d.py"),
                   ("aktualizacja", "tests/live/natywnie_update.py"))
+# noga = jedno zadanie GitHuba: „W64 od-zera”, „L64 wszystko”, „L64 szybka”
 NOGI = {
-    "natywnie": {**{n: {"instalacja", "windows" if n in WINDOWS else "posix"} for n in SYSTEMY},
+    "natywnie": {**{f"{s} {c}": {"instalacja", "windows" if s in WINDOWS else "posix"} for s in SYSTEMY
+                    for c in (CZESCI_WINDOWS if s in WINDOWS else ("wszystko",))},
                  SZYBKA: {"panel", "skille", "skrypty", "zywe"}},
     "ci": {"windows": {"instalacja", "windows", "posix", "panel", "skille", "skrypty", "zywe", "testy"},
            "macos": {"instalacja", "posix", "skrypty", "zywe", "testy"}},
@@ -102,17 +104,17 @@ def kroki_szybkiej(pliki: list[str]) -> str:
                     if any(fnmatchcase(p, w) for p in pliki for w in wzory.split())) or "sprawdz"
 
 
-def zadania_nogi(przebieg: str, noga: str, pliki: list[str] = ()) -> list[dict]:
-    """Zadania macierzy nogi; `nazwa` to nazwa zadania na GitHubie, po niej `komplet` je rozpoznaje."""
+def zadanie(przebieg: str, noga: str, pliki: list[str] = ()) -> dict:
+    """Wiersz macierzy nogi; `nazwa` to nazwa zadania na GitHubie, po niej `komplet` je rozpoznaje."""
     if przebieg == "ci":
-        return [{"nazwa": f"testy ({CI_OS[noga]})", "os": CI_OS[noga]}]
-    system = "L64" if noga == SZYBKA else noga
-    czesci = CZESCI_WINDOWS if noga in WINDOWS else {SZYBKA: kroki_szybkiej(pliki)} if noga == SZYBKA else {"wszystko": KROKI}
+        return {"nazwa": f"testy ({CI_OS[noga]})", "os": CI_OS[noga]}
+    system, czesc_nogi = noga.split()
+    kroki = kroki_szybkiej(pliki) if noga == SZYBKA else CZESCI_WINDOWS.get(czesc_nogi, KROKI)
     linux = system in ("L64", "LARM")
-    return [{"nazwa": f"{system} {c} ({SYSTEMY[system]})", "noga": system, "czesc": c, "os": SYSTEMY[system],
-             "kroki": kroki, "korzen": "D:\\Jarvo" if c in ("funkcje", "aktualizacja") else "",
-             "bez_autostartu": "1" if linux else "", "dopusc": DOPUSC + (DOPUSC_LINUX if linux else ""),
-             "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, "")} for c, kroki in czesci.items()]
+    return {"nazwa": f"{noga} ({SYSTEMY[system]})", "noga": system, "czesc": czesc_nogi, "os": SYSTEMY[system],
+            "kroki": kroki, "korzen": "D:\\Jarvo" if czesc_nogi in ("funkcje", "aktualizacja") else "",
+            "bez_autostartu": "1" if linux else "", "dopusc": DOPUSC + (DOPUSC_LINUX if linux else ""),
+            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, "")}
 
 
 # ---------------------------------------------------------------- GitHub: co jest sprawdzone
@@ -140,16 +142,12 @@ def api(sciezka: str, metoda: str = "GET") -> dict:
 
 
 def stan_nogi(przebieg: str, noga: str, zadania: dict[str, str | None]) -> str | None:
-    """„zielona”, „trwa”, „czerwona” albo None (nie biegła). `zadania`: nazwa → wynik (None = jeszcze trwa). Zielona
-    noga L64 sprawdza też wszystko, co sprawdza szybka."""
-    wyniki = [zadania.get(z["nazwa"], "brak") for z in zadania_nogi(przebieg, noga)]
-    if noga == SZYBKA and wyniki != ["success"] and stan_nogi(przebieg, "L64", zadania) in ("zielona", "trwa"):
-        return stan_nogi(przebieg, "L64", zadania)
-    if all(w == "brak" for w in wyniki):
-        return None
-    if all(w == "success" for w in wyniki):
-        return "zielona"
-    return "trwa" if all(w in ("success", None) for w in wyniki) else "czerwona"
+    """„zielona”, „trwa”, „czerwona” albo None (nie biegła). `zadania`: nazwa → wynik (None = jeszcze trwa). Pełna noga
+    L64 sprawdza też wszystko, co sprawdza szybka."""
+    nazwa = zadanie(przebieg, noga)["nazwa"]
+    if nazwa not in zadania:
+        return stan_nogi(przebieg, "L64 wszystko", zadania) if noga == SZYBKA else None
+    return {"success": "zielona", None: "trwa"}.get(zadania[nazwa], "czerwona")
 
 
 def podstawy(przebieg: str, sha: str, z_trwajacymi: bool) -> dict[str, tuple[str, str]]:
@@ -215,9 +213,9 @@ def polecenie_plan(a) -> int:
     else:
         # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w `natywnie` pilnuje go `komplet`
         nogi = do_uruchomienia(a.przebieg, sha, podstawy(a.przebieg, sha, z_trwajacymi=a.przebieg == "natywnie"))
-        if "L64" in nogi:
+        if "L64 wszystko" in nogi:
             nogi.pop(SZYBKA, None)
-    macierz = [z for noga, pliki in nogi.items() for z in zadania_nogi(a.przebieg, noga, pliki)]
+    macierz = [zadanie(a.przebieg, noga, pliki) for noga, pliki in nogi.items()]
     opis = [f"- **{noga}**: {', '.join(pliki[:6])}" + (f" i {len(pliki) - 6} innych" if len(pliki) > 6 else "")
             for noga, pliki in nogi.items()] or ["Zmiana nie dotyczy żadnej nogi: wszystko jest już sprawdzone."]
     print("\n".join(opis), flush=True)

@@ -6,7 +6,8 @@ import pytest
 import testy
 from conftest import REPO
 
-SYSTEMY = set(testy.SYSTEMY)
+SZYBKA = testy.SZYBKA
+PELNE = set(testy.NOGI["natywnie"]) - {SZYBKA}
 
 
 @pytest.fixture
@@ -29,9 +30,8 @@ def historia(monkeypatch):
             zmiany.append(list(pliki))
             return f"c{len(zmiany) - 1}"
 
-        def bieg(self, sha: str, *nogi: str, wynik="success", **inne) -> None:
-            zadania = {z["nazwa"]: inne.get(n, wynik) for n in nogi for z in testy.zadania_nogi("natywnie", n)}
-            biegi.append((sha, zadania))
+        def bieg(self, sha: str, *nogi: str, wynik="success", czerwona="") -> None:
+            biegi.append((sha, {testy.zadanie("natywnie", n)["nazwa"]: "failure" if n == czerwona else wynik for n in nogi}))
 
         def plan(self, sha: str) -> set[str]:
             return set(testy.do_uruchomienia("natywnie", sha, testy.podstawy("natywnie", sha, z_trwajacymi=True)))
@@ -42,49 +42,37 @@ def historia(monkeypatch):
 
 
 def test_panel_i_skill_tylko_szybka_noga(historia):
-    historia.bieg(historia.commit("rust/jarvo/src/main.rs"), *SYSTEMY)
+    historia.bieg(historia.commit("rust/jarvo/src/main.rs"), *PELNE)
     panel = historia.commit("hq/web/src/start.js")
-    assert historia.plan(panel) == {"szybka"} and not historia.komplet(panel)
-    historia.bieg(panel, "szybka")
+    assert historia.plan(panel) == {SZYBKA} and not historia.komplet(panel)
+    historia.bieg(panel, SZYBKA)
     assert historia.plan(panel) == set() and historia.komplet(panel)
     assert historia.plan(historia.commit("docs/HQ.md", "README.md")) == set()
-    assert historia.plan(historia.commit("profiles/jarvo-web/skills/seo/SKILL.md")) == {"szybka"}
+    assert historia.plan(historia.commit("profiles/jarvo-web/skills/seo/SKILL.md")) == {SZYBKA}
 
 
 def test_instalator_systemu_i_nieznany_plik(historia):
-    historia.bieg(historia.commit("rust/x.rs"), *SYSTEMY)
+    historia.bieg(historia.commit("rust/x.rs"), *PELNE)
     windows = historia.commit("jarvo/bootstrap/install.ps1")
-    assert historia.plan(windows) == {"W64", "WARM"}
-    historia.bieg(windows, "W64", "WARM")
-    assert historia.plan(historia.commit("nowy-katalog/plik.bin")) == SYSTEMY
+    assert historia.plan(windows) == {n for n in PELNE if n.startswith("W")}
+    historia.bieg(windows, *historia.plan(windows))
+    assert historia.plan(historia.commit("nowy-katalog/plik.bin")) == PELNE
 
 
 def test_czerwona_noga_wraca_az_do_zielonej(historia):
     """Commit z samym opisem po czerwonym Windowsie nie jest dobry dla ludzi: biegnie znowu ta jedna noga."""
-    historia.bieg(historia.commit("rust/x.rs"), *SYSTEMY)
+    historia.bieg(historia.commit("rust/x.rs"), *PELNE)
     zly = historia.commit("rust/y.rs")
-    historia.bieg(zly, *SYSTEMY, W64="failure")
+    historia.bieg(zly, *PELNE, czerwona="W64 funkcje")
     opis = historia.commit("docs/HQ.md")
-    assert historia.plan(opis) == {"W64"} and not historia.komplet(opis)
-    historia.bieg(opis, "W64")
+    assert historia.plan(opis) == {"W64 funkcje"} and not historia.komplet(opis)
+    historia.bieg(opis, "W64 funkcje")
     assert historia.komplet(opis) and not historia.komplet(zly)
-
-
-def test_jedna_z_trzech_instalacji_windowsa_czerwona(historia):
-    sha = historia.commit("rust/x.rs")
-    historia.bieg(sha, *SYSTEMY)
-    biegi = testy.api("actions/runs/0/jobs")["jobs"]
-    zadania = {z["name"]: z["conclusion"] for z in biegi}
-    assert testy.stan_nogi("natywnie", "W64", zadania) == "zielona"
-    zadania["W64 aktualizacja (windows-2025)"] = "failure"
-    assert testy.stan_nogi("natywnie", "W64", zadania) == "czerwona"
-    del zadania["W64 aktualizacja (windows-2025)"]
-    assert testy.stan_nogi("natywnie", "W64", zadania) == "czerwona", "zadanie, które nie powstało, to nie zielone"
 
 
 def test_trwajacy_przebieg_nie_rusza_drugi_raz_ale_nie_wystarcza(historia):
     rust = historia.commit("rust/x.rs")
-    historia.bieg(rust, *SYSTEMY, wynik=None)
+    historia.bieg(rust, *PELNE, wynik=None)
     opis = historia.commit("docs/HQ.md")
     assert historia.plan(opis) == set() and not historia.komplet(opis)
 

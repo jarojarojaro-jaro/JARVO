@@ -57,7 +57,7 @@ def zadanie(wf) -> dict:
 @pytest.fixture(scope="module")
 def nogi() -> list[dict]:
     """Zadania pełnego kompletu, tak jak `testy.py plan natywnie --zakres pelny` oddaje je macierzy."""
-    return [z for n in testy.SYSTEMY for z in testy.zadania_nogi("natywnie", n)]
+    return [testy.zadanie("natywnie", n) for n in testy.NOGI["natywnie"] if n != testy.SZYBKA]
 
 
 @pytest.fixture(scope="module")
