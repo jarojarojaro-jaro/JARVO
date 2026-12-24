@@ -180,24 +180,30 @@ def do_uruchomienia(przebieg: str, sha: str, baza: dict[str, tuple[str, str]]) -
     return wynik
 
 
-def czekaj_na_rdzen(sha: str, limit: float) -> None:
-    """Wydanie programów Jarva dla rust/ tego kodu. Czerwony workflow rdzen kończy czekanie od razu: wcześniej każda
-    noga stała 50 min na wydaniu, którego nikt już nie budował."""
-    wydanie, koniec, start = rdzen.nazwa_wydania(rdzen.skrot(REPO)), time.monotonic() + limit, time.monotonic()
+PLATFORMY = {"W64": "windows-x64", "WARM": "windows-arm64", "MARM": "macos-arm64", "L64": "linux-x64", "LARM": "linux-arm64"}
+
+
+def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
+    """Wydanie programów Jarva dla rust/ tego kodu, z plikami systemów z macierzy. Gdy nikt go już nie buduje, koniec od
+    razu: wcześniej każda noga stała na nim 50 min, a potem sprawdzała instalację, której nie było."""
+    wydanie, start = rdzen.nazwa_wydania(rdzen.skrot(REPO)), time.monotonic()
     while True:
-        with contextlib.suppress(rdzen.BrakWydania):
-            rdzen._pobierz(f"{rdzen.WYDANIA}/{wydanie}/{rdzen.SUMY}", f"wydanie {wydanie}")
+        try:
+            sumy = rdzen._pobierz(f"{rdzen.WYDANIA}/{wydanie}/{rdzen.SUMY}", f"wydanie {wydanie}").decode("utf-8")
+            brak = sorted(p for n, p in PLATFORMY.items() if n in nogi and f"jarvo-panel-{p}" not in sumy)
+        except rdzen.BrakWydania:
+            brak = ["całego wydania"]
+        if not brak:
             print(f"wydanie {wydanie}: jest", flush=True)
             return
+        czeka = time.monotonic() - start
         biegi = api(f"actions/workflows/rdzen.yml/runs?head_sha={sha}&per_page=5")["workflow_runs"]
-        if biegi and all(b["status"] == "completed" and b["conclusion"] != "success" for b in biegi):
-            raise SystemExit(f"wydania {wydanie} nie będzie: {biegi[0]['html_url']} ({biegi[0]['conclusion']})")
-        if not biegi and time.monotonic() - start > 300:
-            raise SystemExit(f"nie ma wydania {wydanie} ani przebiegu, który je buduje: "
-                             f"gh workflow run rdzen.yml --ref <gałąź>")
-        if time.monotonic() > koniec:
-            raise SystemExit(f"wydanie {wydanie}: nie ma go po {limit:.0f} s")
-        print(f"czekam na wydanie {wydanie}", flush=True)
+        buduje = any(b["status"] != "completed" for b in biegi)
+        if czeka > limit or not buduje and (czeka > 300 or any(b["conclusion"] != "success" for b in biegi)):
+            raise SystemExit(f"wydanie {wydanie}: brak {', '.join(brak)}, a workflow rdzen "
+                             + (f"nie skończył w {limit / 60:.0f} min" if buduje else "go nie buduje")
+                             + (f" ({biegi[0]['html_url']})" if biegi else ": gh workflow run rdzen.yml --ref <gałąź>"))
+        print(f"czekam na wydanie {wydanie} (brak {', '.join(brak)})", flush=True)
         time.sleep(20)
 
 
@@ -220,7 +226,7 @@ def polecenie_plan(a) -> int:
             with open(os.environ[zmienna], "a", encoding="utf-8") as f:
                 f.write(tekst)
     if a.przebieg == "natywnie" and macierz:
-        czekaj_na_rdzen(sha, 3300)
+        czekaj_na_rdzen(sha, {z["noga"] for z in macierz}, 3300)
     return 0
 
 
