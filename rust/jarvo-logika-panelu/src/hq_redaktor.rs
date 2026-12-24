@@ -24,6 +24,8 @@ const TA_SAMA_LINIA: f64 = 0.6;
 const TA_SAMA_SPRAWA: f64 = 0.5;
 const WPIS_MAKS: usize = 2600;
 const ZDAN_MAKS: usize = 2;
+/// Dłuższy tytuł na telefonie zajmuje trzy wiersze.
+const TYTUL_MAKS: usize = 70;
 const PYTAN_MAKS: usize = 3;
 /// Tyle pytań najwyżej ma karta złożona z kilku.
 const PYTAN_RAZEM: usize = 5;
@@ -48,6 +50,7 @@ Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyn
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
 - Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 3 pytaniami: najpierw te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę. Kilka drobnych zgód z jednego raportu (na przykład zmiany w instrukcjach agentów) to też jedna karta.
+- Gdy agent ma już na liście S kartę z pytaniami, nowe pytania wchodzą do niej, pod jej numerem: razem najwyżej 3, nieaktualne wypadają.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa, razem z pytaniami, które dalej są aktualne. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona albo naprawiona.
@@ -210,6 +213,14 @@ static KONIEC_TECHNICZNY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LICZBA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d+(?:[ \u{a0}\u{202f}.,:/]\d+)*").expect("stały wzorzec"));
+static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b[^,.;]*\sczy\s").expect("stały wzorzec"));
+/// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
+static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*)\b|[—–]",
+    )
+    .expect("stały wzorzec")
+});
 static TYSIACE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{1,3}(?:[ \u{a0}\u{202f}.,]\d{3})+$").expect("stały wzorzec"));
 static TYSIAC: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d\s?(?:k\b|tys)").expect("stały wzorzec"));
@@ -478,7 +489,7 @@ impl Podstawa {
                     .chars()
                     .take(if ile <= 6 { 4 } else { 5.max(ile - 4) })
                     .collect();
-                !self.male.contains(&rdzen) && !ZNANE.iter().any(|z| rdzen.starts_with(z))
+                !self.male.contains(&rdzen) && !ZNANE.iter().any(|z| rdzen.starts_with(z) || z.starts_with(&rdzen))
             })
             .map(|m| m.as_str().to_owned())
     }
@@ -664,7 +675,9 @@ pub fn przyjmij(
                         z: zrodla,
                         od: teraz,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
-                        dane: p.get("dane").and_then(Value::as_bool) == Some(true),
+                        // „to czy tamto” nie ma odpowiedzi „tak”
+                        dane: p.get("dane").and_then(Value::as_bool) == Some(true)
+                            || ALBO.is_match(pole(p, "pl")),
                         ..Pytanie::default()
                     });
                 }
@@ -757,6 +770,86 @@ pub fn przyjmij(
         }
     }
     Ok(wynik)
+}
+
+/// Czego brakuje odpowiedzi modelu, słowami dla modelu: obce słowa, za długi tytuł, pytania na dwie odpowiedzi, karta
+/// agenta bez numeru jego otwartej sprawy i wszystko, co odrzucił `przyjmij`.
+pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
+    let Some(dane) = bez_ramy(odpowiedz).and_then(|t| serde_json::from_str::<Value>(t).ok()) else {
+        return Vec::new();
+    };
+    let mut u = Vec::new();
+    let mut agenci: HashSet<&str> = HashSet::new();
+    for k in lista(&dane, "karty") {
+        let tytul = k.get("tytul").map_or("", |t| pole(t, "pl"));
+        let pytania = lista(k, "pytania").iter().map(|p| pole(p, "pl"));
+        let teksty = std::iter::once(tytul).chain(lista(k, "zdania").iter().map(|z| pole(z, "pl")));
+        for t in teksty.chain(pytania.clone()) {
+            // wielka litera w środku zdania to nazwa („Build Week”), nie słowo agenta
+            let obce: Vec<&str> = OBCE_SLOWA
+                .find_iter(t)
+                .filter(|m| m.start() == 0 || !m.as_str().starts_with(char::is_uppercase))
+                .map(|m| m.as_str())
+                .collect();
+            if !obce.is_empty() {
+                u.push(format!("napisz zwykłymi słowami, bez „{}”: {t}", obce.join("”, „")));
+            }
+        }
+        if tytul.chars().count() > TYTUL_MAKS {
+            u.push(format!("tytuł ma być krótszy niż {TYTUL_MAKS} znaków: {tytul}"));
+        }
+        for p in pytania {
+            if ALBO.is_match(p) {
+                u.push(format!("to pytanie nie ma odpowiedzi „tak” albo „nie”, rozbij je albo wybierz jedno: {p}"));
+            }
+        }
+        if pole(k, "rodzaj") != "decyzja" {
+            continue;
+        }
+        let profil = lista(k, "zdania")
+            .iter()
+            .chain(lista(k, "pytania"))
+            .flat_map(|z| lista(z, "z"))
+            .find_map(|z| numer(z, 'W').and_then(|n| wpisy.get(n.checked_sub(1)?)))
+            .map_or("", |w| w.profil.as_str());
+        if profil.is_empty() || profil == "jarvo" {
+            continue;
+        }
+        if !agenci.insert(profil) {
+            u.push(format!("{profil} ma w odpowiedzi dwie karty „decyzja”, złóż je w jedną z najwyżej 3 pytaniami"));
+        }
+        if let Some(s) = sprawy
+            .iter()
+            .find(|s| s.stan == Stan::Otwarta && s.karta.rodzaj == "decyzja" && s.karta.profil == profil)
+            && k.get("sprawa").and_then(|n| numer(n, 'S')).map(|n| n as i64) != Some(s.id)
+        {
+            u.push(format!(
+                "{profil} ma już kartę S{}: podaj jej numer i zostaw w niej najwyżej 3 pytania, które dalej mają sens",
+                s.id
+            ));
+        }
+    }
+    u.extend(
+        wynik
+            .odrzucone
+            .iter()
+            .filter(|o| !o.starts_with("po terminie") && !o.starts_with("karta bez treści"))
+            .map(|o| format!("nie zgadza się ze źródłem ({o}); popraw albo usuń")),
+    );
+    u
+}
+
+/// Drugie pytanie w tym samym biegu: ta sama treść, odpowiedź modelu i lista tego, co w niej poprawić.
+pub fn poprawka(pytanie: &str, odpowiedz: &str, uwagi: &[String]) -> String {
+    let mut t = format!(
+        "{pytanie}\n\nTWOJA POPRZEDNIA ODPOWIEDŹ:\n{}\n\nPOPRAW W NIEJ:\n",
+        odpowiedz.trim()
+    );
+    for u in uwagi {
+        let _ = writeln!(t, "- {u}");
+    }
+    t.push_str("\nOddaj cały JSON jeszcze raz, z tymi samymi kartami i z poprawkami. Niczego innego nie zmieniaj.");
+    t
 }
 
 /// Agent poza Jarvem ma jedną kartę z pytaniami: pięć osobnych kart od Hackera spycha resztę z wierzchu.
@@ -1059,6 +1152,30 @@ mod testy {
             .karty
             .remove(0);
         assert_eq!(karta.pytania[0].odp.as_deref(), Some("nie"));
+    }
+
+    #[test]
+    fn uwagi_wylapuja_zargon_dwie_karty_agenta_i_zmyslona_liczbe() {
+        let w = [wpis("a", "jarvo-hacker", "Night Shift do 23.12, build gotowy na Build Week. OpenClaw: budujemy?")];
+        let odp = serde_json::json!({"karty": [
+            {"rodzaj": "decyzja", "tytul": {"pl": "Night Shift i Build Week", "en": "Night Shift"},
+             "zdania": [{"pl": "Build jest gotowy za 999 USD.", "en": "Ready.", "z": ["W1"]}],
+             "pytania": [{"pl": "Czy zaczynamy dziś?", "en": "Start?", "z": ["W1"]}]},
+            {"rodzaj": "decyzja", "tytul": {"pl": "OpenClaw", "en": "OpenClaw"},
+             "pytania": [{"pl": "Czy budujemy OpenClaw czy Night Shift?", "en": "Which?", "z": ["W1"]}]},
+        ]})
+        .to_string();
+        let wynik = przyjmij(&odp, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+        let u = uwagi(&odp, &wynik, &[], &w);
+        for szukane in ["bez „Build”", "bez „dziś”", "dwie karty", "nie ma odpowiedzi", "999"] {
+            assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
+        }
+        assert_eq!(u.len(), 5, "nazwa Build Week nie jest żargonem: {u:?}");
+        assert!(wynik.karty[0].1.pytania.iter().any(|p| p.dane), "pytanie na dwie odpowiedzi dostaje pole do pisania");
+
+        let czysta = r#"{"karty":[]}"#;
+        let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+        assert!(uwagi(czysta, &wynik, &[], &w).is_empty());
     }
 
     #[test]

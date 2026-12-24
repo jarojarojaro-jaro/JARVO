@@ -94,9 +94,9 @@ def main(argv: list[str]) -> int:
     if argv[0] == "kompilacja":
         return wiedza(api, "kompilacja.main", argv=argv[1:], prog="kompilacja")
     _profil(os.environ.get("JARVO_WIEDZA_PROFIL") or "jarvo")
-    if argv[0] == "pytanie":                    # panel: {system, tresc, tokeny, szybko} na stdin, sama odpowiedź na stdout
+    if argv[0] == "pytanie":                    # panel: {system, tresc, tokeny} na stdin, sama odpowiedź na stdout; bez myślenia
         p = json.load(sys.stdin)
-        print(zapytaj(p["system"], p["tresc"], p["tokeny"], 0.1, p["szybko"]))
+        print(zapytaj(p["system"], p["tresc"], p["tokeny"], 0.1, szybko=True))
         return 0
     api["model"] = lambda s, u, n, szybko=False: zapytaj(s, u, n, 0.1, szybko)
     return wiedza(api, "main", argv=argv[1:])

@@ -2027,10 +2027,13 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      a wpis bez nowej linii jest powtórką. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
   2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami, wyciszonymi tematami i wiadomościami
      właściciela, które mogą je rozstrzygać („na razie odpuszczamy” odkłada sprawę, o którą brief pytałby co rano).
-     Model zadań w tle (`jarvo_wiedza`) przez `wiedza/model.py pytanie`; po błędzie drugie pytanie bez myślenia.
+     Agent poza Jarvem ma jedną kartę z pytaniami (pilnuje tego też kod). Model zadań w tle (`jarvo_wiedza`) przez
+     `wiedza/model.py pytanie`, bez myślenia: ok. 6 tys. tokenów wejścia i 2 tys. wyjścia, 10 do 40 s; z myśleniem
+     to samo pytanie zużywało ponad 12 tys. tokenów i trwało do 6 minut.
   3. **Sprawdzenie w kodzie**: zdanie i pytanie muszą mieć istniejące źródło, a każda liczba i nazwa własna musi w nim
      stać; link i godzina terminu też. Co nie przejdzie, nie wchodzi. Pytanie, na które właściciel odpowiedział, nie
-     wraca. Dwa nieudane biegi pod rząd dają karty słowami agentów zamiast pustej listy.
+     wraca. `uwagi` wypisuje modelowi, co złamał (żargon agentów, „dziś” na karcie, która stoi dłużej, pytanie „to czy
+     tamto”, dwie karty jednego agenta, liczba spoza źródła), i model poprawia odpowiedź jeden raz. Dwa nieudane biegi pod rząd dają karty słowami agentów zamiast pustej listy.
   Teksty powstają od razu po polsku i angielsku.
 - **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
   terminie; odłożona wraca o swojej porze albo z nowym wpisem.

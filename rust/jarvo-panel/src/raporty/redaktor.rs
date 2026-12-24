@@ -27,9 +27,8 @@ const DZIEN_S: f64 = 86400.0;
 const SWIEZE_S: f64 = 1.5 * DZIEN_S;
 /// Załatwione i wygasłe sprawy zostają w pytaniu do modelu tyle, żeby powtórka nie wróciła jako nowa.
 const PAMIEC_SPRAW_S: f64 = 14.0 * DZIEN_S;
-/// Model myśli zwykle od 1 do 6 minut; pytanie bez myślenia wraca w niecałą.
-const CZAS_MYSLENIA: Duration = Duration::from_secs(480);
-const CZAS_SZYBKO: Duration = Duration::from_secs(180);
+/// Zwykle 10 do 40 sekund; dłużej tylko wtedy, gdy dostawca milczy i pytanie przechodzi do następnego.
+const CZAS_MODELU: Duration = Duration::from_secs(180);
 const TOKENY: i64 = 12_000;
 /// Cisza po ostatnim wpisie, po której redaktor rusza (poranne raporty przychodzą seriami), i najdłuższe czekanie.
 const CISZA_S: f64 = 180.0;
@@ -311,24 +310,36 @@ impl Archiwum {
         Ok(())
     }
 
-    /// Jeden bieg redaktora. `pytaj(system, treść, szybko)` woła model; blokada bazy nie trwa w czasie jego pracy.
-    /// Po błędzie pyta raz jeszcze bez myślenia. Dwa nieudane biegi pod rząd zostawiają karty słowami agentów zamiast
+    /// Jeden bieg redaktora. `pytaj(system, treść)` woła model; blokada bazy nie trwa w czasie jego pracy.
+    /// Gdy odpowiedź łamie zasady, które umie sprawdzić kod, model dostaje listę uwag i poprawia ją raz. Dwa nieudane biegi pod rząd zostawiają karty słowami agentów zamiast
     /// pustej listy (`ostatnia_proba`).
     pub(super) fn redaguj(
         &self,
         teraz: f64,
         ostatnia_proba: bool,
-        pytaj: &mut dyn FnMut(&str, &str, bool) -> Result<String, String>,
+        pytaj: &mut dyn FnMut(&str, &str) -> Result<String, String>,
     ) -> Result<Option<String>, BladArchiwum> {
         let Some(w) = self.przesiej(teraz)? else {
             return Ok(None);
         };
         let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone);
-        let mut raz = |szybko| {
-            pytaj(red::SYSTEM, &pytanie, szybko)
-                .and_then(|o| red::przyjmij(&o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len()))
+        let przyjmij = |o: &str| {
+            let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len())?;
+            let uwagi = red::uwagi(o, &wynik, &w.sprawy, &w.wpisy);
+            Ok::<_, String>((wynik, uwagi))
         };
-        let wynik = raz(false).or_else(|_| raz(true));
+        let wynik = pytaj(red::SYSTEM, &pytanie).and_then(|o| {
+            let (wynik, uwagi) = przyjmij(&o)?;
+            if uwagi.is_empty() {
+                return Ok(wynik);
+            }
+            // poprawka, która się nie udała albo nic nie poprawiła, nie psuje pierwszej odpowiedzi
+            let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &uwagi)).and_then(|o| przyjmij(&o));
+            Ok(match druga {
+                Ok((nowy, zostalo)) if zostalo.len() < uwagi.len() => nowy,
+                _ => wynik,
+            })
+        });
         let (wynik, blad) = match wynik {
             Ok(wynik) => (wynik, None),
             Err(e) if ostatnia_proba => {
@@ -691,7 +702,7 @@ fn prace_skonczone(rozmowy: &Path, od: f64) -> rusqlite::Result<Vec<Praca>> {
 }
 
 /// Model zadań w tle Jarva (ten sam co wiedza): `wiedza/model.py pytanie` w Pythonie Hermesa, pytanie przez stdin.
-pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<String, String> {
+pub(super) fn zapytaj_model(system: &str, tresc: &str) -> Result<String, String> {
     let zmienna = |n: &str| {
         std::env::var_os(n)
             .filter(|v| !v.is_empty())
@@ -708,7 +719,7 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<S
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("model nie wystartował: {e}"))?;
-    let cialo = json!({"system": system, "tresc": tresc, "tokeny": TOKENY, "szybko": szybko}).to_string();
+    let cialo = json!({"system": system, "tresc": tresc, "tokeny": TOKENY}).to_string();
     let wejscie = dziecko.stdin.take();
     let wyjscie = dziecko.stdout.take();
     let czytanie = std::thread::spawn(move || {
@@ -723,7 +734,6 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<S
             .map_err(|e| format!("model nie przyjął pytania: {e}"))?;
     }
     let start = Instant::now();
-    let limit = if szybko { CZAS_SZYBKO } else { CZAS_MYSLENIA };
     loop {
         match dziecko.try_wait().map_err(|e| e.to_string())? {
             Some(status) => {
@@ -734,7 +744,7 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<S
                     Err(format!("model bez odpowiedzi ({status})"))
                 };
             }
-            None if start.elapsed() > limit => {
+            None if start.elapsed() > CZAS_MODELU => {
                 let _ = dziecko.kill();
                 let _ = dziecko.wait();
                 return Err("model nie odpowiedział w czasie".to_owned());
@@ -848,7 +858,7 @@ mod testy {
         let tresc = "OOBE do 23:59: zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
         p.wpis("w1", TERAZ - 60.0, tresc, false);
         let blad =
-            p.a.redaguj(TERAZ, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1")))
+            p.a.redaguj(TERAZ, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
                 .unwrap();
         assert_eq!(blad, None);
         let karta = &p.grupa("wierzch")[0];
@@ -861,7 +871,7 @@ mod testy {
         // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
         p.wpis("w2", TERAZ + 100.0, &tresc.replace("23:59", "22:59"), false);
         assert_eq!(
-            p.a.redaguj(TERAZ + 200.0, false, &mut |_, _, _| panic!(
+            p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!(
                 "powtórka nie idzie do modelu"
             ))
             .unwrap(),
@@ -882,7 +892,7 @@ mod testy {
             "Przypominam o portfelu na OOBE: potrzebne 20 USDC, bez tego nie wejdziemy.",
             false,
         );
-        p.a.redaguj(TERAZ + 400.0, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1")))
+        p.a.redaguj(TERAZ + 400.0, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
             .unwrap();
         assert!(p.grupa("wierzch").is_empty());
         assert!(!p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap());
@@ -897,7 +907,7 @@ mod testy {
             "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy.",
             false,
         );
-        p.a.redaguj(TERAZ, false, &mut |_, _, _| Ok(decyzja(Value::Null, "W1")))
+        p.a.redaguj(TERAZ, false, &mut |_, _| Ok(decyzja(Value::Null, "W1")))
             .unwrap();
         let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
         p.a.zmien_sprawe(id, Akcja::Odloz(Some(TERAZ + 3600.0))).unwrap();
@@ -912,7 +922,7 @@ mod testy {
             false,
         );
         let mut pytanie = String::new();
-        p.a.redaguj(TERAZ + 3900.0, false, &mut |_, t, _| {
+        p.a.redaguj(TERAZ + 3900.0, false, &mut |_, t| {
             pytanie = t.to_owned();
             Ok(r#"{"karty":[]}"#.to_owned())
         })
@@ -931,26 +941,41 @@ mod testy {
             false,
         );
         p.wpis("w2", TERAZ - 50.0, "Piotr nie odpisał na SMS.", true);
-        let mut proby = Vec::new();
-        let mut zepsuty = |_: &str, _: &str, szybko: bool| {
-            proby.push(szybko);
-            Err::<String, _>("limit".to_owned())
-        };
+        let mut zepsuty = |_: &str, _: &str| Err::<String, _>("limit".to_owned());
         assert_eq!(
             p.a.redaguj(TERAZ, false, &mut zepsuty).unwrap().as_deref(),
             Some("limit")
         );
         assert!(p.grupa("wierzch").is_empty(), "pierwszy błąd czeka na drugą próbę");
         assert!(p.a.redaguj(TERAZ, true, &mut zepsuty).unwrap().is_some());
-        assert_eq!(proby, [false, true, false, true]);
         let karty = p.grupa("wierzch");
         assert_eq!(karty[0]["pytania"][0]["pl"], "Zasilić portfel agenta?");
         assert_eq!(karty[1]["tytul"]["pl"], "Piotr nie odpisał na SMS.");
         // przypomnienie, które model pominął, i tak trafia na listę
         p.wpis("w3", TERAZ + 1.0, "Dysk: 75 GB wolne.", true);
-        p.a.redaguj(TERAZ + 2.0, false, &mut |_, _, _| Ok(r#"{"karty":[]}"#.to_owned()))
+        p.a.redaguj(TERAZ + 2.0, false, &mut |_, _| Ok(r#"{"karty":[]}"#.to_owned()))
             .unwrap();
         assert_eq!(p.grupa("wierzch").len(), 3);
+    }
+
+    #[test]
+    fn model_raz_poprawia_to_co_wytknal_mu_kod() {
+        let p = Proba::nowa();
+        p.wpis("w1", TERAZ - 60.0, "Konkurs do 26.12. Zgłosić gotowy build?", false);
+        let karta = |zdanie: &str| {
+            json!({"karty": [{"rodzaj": "gotowe", "tytul": {"pl": "Konkurs", "en": "Contest"},
+                "zdania": [{"pl": zdanie, "en": "Ready.", "z": ["W1"]}]}]})
+            .to_string()
+        };
+        let mut pytania = Vec::new();
+        p.a.redaguj(TERAZ, false, &mut |_, t| {
+            pytania.push(t.to_owned());
+            Ok(karta(if pytania.len() == 1 { "Build jest gotowy." } else { "Zgłoszenie jest gotowe." }))
+        })
+        .unwrap();
+        assert_eq!(pytania.len(), 2);
+        assert!(pytania[1].contains("bez „Build”: Build jest gotowy."), "{}", pytania[1]);
+        assert_eq!(p.grupa("wierzch")[0]["zdania"][0]["pl"], "Zgłoszenie jest gotowe.");
     }
 
     #[test]
@@ -1027,9 +1052,9 @@ mod testy {
             let mut rozmowa = Value::Null;
             let start = Instant::now();
             let blad = a
-                .redaguj(teraz, false, &mut |s, tresc, szybko| {
-                    let o = zapytaj_model(s, tresc, szybko);
-                    rozmowa = json!({"pytanie": tresc, "odpowiedz": o.as_ref().ok(), "szybko": szybko});
+                .redaguj(teraz, false, &mut |s, tresc| {
+                    let o = zapytaj_model(s, tresc);
+                    rozmowa = json!({"pytanie": tresc, "odpowiedz": o.as_ref().ok(), "wczesniej": rozmowa.take()});
                     o
                 })
                 .unwrap();
