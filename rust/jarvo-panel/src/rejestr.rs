@@ -2592,17 +2592,21 @@ impl Rejestr {
             return (*p).clone();
         }
         let od = float_z(ev.get("timestamp")).filter(|v| *v != 0.0).unwrap_or_else(zegar);
-        let wybory: Vec<Value> = match ev.get("choices") {
-            Some(Value::Array(a)) if !a.is_empty() => {
-                a.iter().map(|v| Value::String(hq_rozmowy::tekst_z_value(v))).collect()
+        let klucz_wzorca = jako_tekst(ev.get("pattern_key"));
+        let platnosc = czy_platnosc(&klucz_wzorca);
+        let wybory: Vec<Value> = if platnosc {
+            vec![Value::String("once".to_owned()), Value::String("deny".to_owned())]
+        } else {
+            match ev.get("choices") {
+                Some(Value::Array(a)) if !a.is_empty() => {
+                    a.iter().map(|v| Value::String(hq_rozmowy::tekst_z_value(v))).collect()
+                }
+                _ => vec![Value::String("once".to_owned()), Value::String("deny".to_owned())],
             }
-            _ => vec![Value::String("once".to_owned()), Value::String("deny".to_owned())],
         };
         let agent = jako_tekst(p.get("agent"));
         let wygasa_at = od + self.czas_zgody(&agent);
         let opis = skroc(&crate::utajnij(&jako_tekst(ev.get("description"))), 500);
-        let klucz_wzorca = jako_tekst(ev.get("pattern_key"));
-        let platnosc = czy_platnosc(&klucz_wzorca);
         let polecenie = if platnosc {
             let surowy = crate::utajnij(&jako_tekst(ev.get("command")));
             if surowy.contains("(plugin approval rule)") {
@@ -5031,10 +5035,11 @@ impl Rejestr {
             }
             return Err(wygasla());
         }
-        let wybory_ok = z
-            .get("wybory")
-            .and_then(Value::as_array)
-            .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(wybor)));
+        let platnosc = czy_platnosc(&jako_tekst(z.get("klucz_wzorca")));
+        let wybory_ok = (!platnosc || matches!(wybor, "once" | "deny"))
+            && z.get("wybory")
+                .and_then(Value::as_array)
+                .is_some_and(|a| a.iter().any(|v| v.as_str() == Some(wybor)));
         if !wybory_ok {
             return Err(BladRejestru::nowy(
                 422,
