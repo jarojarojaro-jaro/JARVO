@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.

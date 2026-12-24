@@ -608,7 +608,7 @@ własne okno).",
         pole_typ(
             "integer",
             &format!(
-                "Dla patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW})."
+                "Dla idz, patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW})."
             ),
         ),
     );
@@ -712,8 +712,8 @@ praca na domenie ostatniego kroku.",
             "description",
             napis(
                 "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Strony robisz tym narzędziem: akcja=idz \
-(adres) → akcja=patrz (drzewo z numerami: najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
-jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego patrz albo \
+(adres; oddaje od razu widok strony, więc po idz nie trzeba patrz: drzewo z numerami, najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
+jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego widoku albo \
 napisem; zasady sprawdzają każdy krok, paczka staje na pierwszym, który robi właściciel) → odczyt z `obserwuj: true` \
 albo patrz. akcja=czekaj: tekst, jego zniknięcie albo adres (do 30 s). 3D Secure SolCard: akcja=autoryzacja (okno \
 banku) wybiera e-mail, czeka na nową wiadomość i zwraca numery pól banku bez zrzutów. Użyj raz przy wyborze metody, \

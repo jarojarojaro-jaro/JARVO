@@ -438,8 +438,8 @@ Deploy nadpisuje `config.yaml` profilu z repo (`hermes profile update --force-co
 w rozmowie trwa tylko do następnego wdrożenia.
 
 **Pętla pracy** (SOUL i skill `praca-na-ekranie`): najpierw droga bez ekranu (`web_extract`); potem plan w `todo`
-i `komputer` `stan`. Strony natywnie robi narzędziem `komputer`, jak telefon: `idz` (adres) → `patrz` (drzewo
-z numerami; okna i banery na górze) → `kroki` (kilka działań naraz, cel numerem z `patrz` albo napisem,
+i `komputer` `stan`. Strony natywnie robi narzędziem `komputer`, jak telefon: `idz` (adres; oddaje drzewo
+z numerami, okna i banery na górze) → `kroki` (kilka działań naraz, cel numerem z widoku albo napisem,
 `wait_for` zamiast pauz; paragon na krok) → odczyt z obserwacji (`obserwuj: true`) albo jedno `patrz`, gdy paragon
 pokazał zmianę, którą trzeba przeczytać. `computer_use` zostaje do zrzutu (`capture` `som` albo `vision`: canvas, wygląd, dowód kroku) i do kliku w punkt ze zrzutu.
 Odmowy wejścia to granica: `wymaga_czlowieka` → `komputer` `oddaj` i `kanban_block`, `zablokowane` → inna droga,
@@ -477,7 +477,7 @@ z `computer_use` tej samej rozmowy albo karty (klucz ekranu, §6; bez `okno` dzi
 | `stan` | czy Komputer działa, pauza i jej powód (kto ją włączył), liczba sesji, czy działa drzewo dostępności; bez AT-SPI podpowiada zrzut z oznaczeniami (`capture` w trybie `som`) |
 | `dziennik` | ostatnie decyzje twardych zasad (1–50 wpisów, bez treści ekranu) |
 | `oddaj` | prośba do właściciela (`prosba`, 8–300 znaków, jedna linia): pauza od floty z tym powodem; Komputer stoi, dopóki właściciel go nie wznowi (`jarvo komputer wznow`; krok robi w oknie Komputera przez VNC do pulpitu serwera, Tailscale; w K4 przycisk w Ekranie HQ); pauzy właściciela prośba nie nadpisuje |
-| `idz` | `navigate` (`adres`, opcjonalnie `okno`): karta pod adres i paragon z tytułem |
+| `idz` | `navigate` (`adres`, opcjonalnie `okno`): karta pod adres, paragon z tytułem i od razu ten sam widok co `patrz` (do `maks` elementów) |
 | `patrz` | `get_window_state` bez zrzutu: wiersze `[numer] rola „napis” = „wartość” (stany)` z wcięciem, najpierw okna i banery, do `maks` elementów (domyślnie 150, najwyżej 400) |
 | `kroki` | `run_steps` (`kroki`, do 20; `obserwuj`, `stop_on`): wiersz z paragonem na krok, przy kroku właściciela rada `oddaj`; z `obserwuj: true` migawka po krokach z `*` przy nowych elementach |
 | `czekaj` | `wait_for`: `tekst` (z `zniknie: true`: aż zniknie) albo `adres`, `sekundy` do 30 |

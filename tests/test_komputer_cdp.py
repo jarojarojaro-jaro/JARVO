@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1501,19 +1502,22 @@ def test_nieoplacony_zakup_wymaga_sprawdzenia_stanu(przegl):
 
 @pytest.mark.parametrize("potwierdzenie", [False, True])
 def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie, monkeypatch):
-    from hq.plugin.rozmowy import Rozmowy
-
+    """Klik „Zapłać” idzie bez pytania tylko przy włączonym trybie i w turze, którą zaczął właściciel w tej rozmowie:
+    nie w innej, zatrzymanej, systemowej ani skończonej."""
     st, _, _ = przegl
     wejscie.kanban = tmp_path
-    db = Rozmowy(tmp_path / "jarvo/state/rozmowy.db")
-    db.migruj()
-    wid = db.utworz_watek()["id"]
-    klucz = None
+    (tmp_path / "jarvo/state").mkdir(parents=True)
+    db = sqlite3.connect(tmp_path / "jarvo/state/rozmowy.db", isolation_level=None)      # kolumny, które czyta zgoda.rs
+    db.executescript("""CREATE TABLE wpisy(id, watek_id, rodzaj, klucz, utworzony_at);
+        CREATE TABLE przebiegi(id, watek_id, wpis_id, agent, rola, zrodlo, lancuch_zrodlo, sesja_id, stan, stop_lokalny,
+                               odlaczony)""")
+    wid, przebieg, klucz = "w_1", "p_1", None
     if potwierdzenie:
         klucz = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test",
                                                    zrodlo=wid + ":zakup", adresat="jarvo")["id"]
-    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup plan Lite", klucz=klucz)
-    p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
+    db.execute("INSERT INTO wpisy VALUES ('m_1', ?, 'wlasciciel', ?, ?)", (wid, klucz, time.time()))
+    db.execute("INSERT INTO przebiegi VALUES (?, ?, 'm_1', 'jarvo', 'rozmowa', 'wlasciciel', 'wpis', 'zakup', 'pracuje', 0, 0)",
+               (przebieg, wid))
     wt = _wtyczka()
     rozmowa = wt.rozmowa_sesji("zakup")
     k = Mcp(wejscie, {"grupa": "test-zakup-0123456789", "rozmowa": rozmowa})
@@ -1537,11 +1541,11 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         tryb.touch()
         assert wt._stan(wejscie.polecenie({"polecenie": "stan", "rozmowa": rozmowa}))["platnosci_na_polecenie"]
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, wt.rozmowa_sesji("inna"))
-        db.zmien_przebieg(p["id"], stop_lokalny=1)
+        db.execute("UPDATE przebiegi SET stop_lokalny=1")
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
-        db.zmien_przebieg(p["id"], stop_lokalny=0, zrodlo="system")
+        db.execute("UPDATE przebiegi SET stop_lokalny=0, zrodlo='system'")
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
-        db.zmien_przebieg(p["id"], zrodlo="wlasciciel")
+        db.execute("UPDATE przebiegi SET zrodlo='wlasciciel'")
         assert not klik("Kup teraz")["isError"]
         assert not klik(wybor)["isError"]
         assert js(st, nr, "document.querySelector('button').textContent") == "123"
@@ -1580,16 +1584,16 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"press_key": {"key": "Return"}}]})
         assert not w["isError"] and js(st, nr, "document.title") == "wyslane", w["content"][0]["text"]   # Enter w kasie
         polecenia = [x["polecenie"] for x in wejscie._platnosci()]
-        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, p["id"]} if klucz else {p["id"]})
+        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, przebieg} if klucz else {przebieg})
         assert len(polecenia) == 5
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
-        db.zmien_przebieg(p["id"], stan="gotowe")
+        db.execute("UPDATE przebiegi SET stan='gotowe'")
         assert klik("Zapłać")["structuredContent"]["decision"] == "czlowiek"
     finally:
         k.zamknij()
         wt._MOST.zamknij()
-        db.zamknij()
+        db.close()
 
 
 def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):
