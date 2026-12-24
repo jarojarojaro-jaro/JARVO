@@ -1,5 +1,6 @@
 use super::*;
 use std::cmp::Ordering;
+use std::sync::atomic::{self, AtomicBool};
 
 pub(crate) struct MigawkaSesji {
     pub(crate) pid: Option<Value>,
@@ -19,6 +20,7 @@ pub(crate) struct KontekstCDP {
     zgoda_kliku: Mutex<Option<Map<String, Value>>>,
     polecenie: Mutex<Option<String>>,
     okno_dzialania: Mutex<Option<u64>>,
+    bez_zgody: AtomicBool,
     migawki: Mutex<IndexMap<String, Arc<MigawkaSesji>>>,
     zakres: Mutex<String>,
 }
@@ -132,6 +134,7 @@ impl KontekstCDP {
             zgoda_kliku: Mutex::new(None),
             polecenie: Mutex::new(None),
             okno_dzialania: Mutex::new(None),
+            bez_zgody: AtomicBool::new(false),
             migawki: Mutex::new(IndexMap::new()),
             zakres: Mutex::new("window".to_owned()),
         }
@@ -477,7 +480,20 @@ impl KontekstCDP {
         }
     }
 
+    /// Paczka z `without_consent` (plan szybkiego modelu): żadna zgoda, polecenie właściciela ani karta z sejfu nie
+    /// działa w jej krokach, więc krok płatności zawsze wraca do agenta.
+    pub(crate) fn ustaw_bez_zgody(&self, tak: bool) {
+        self.bez_zgody.store(tak, atomic::Ordering::SeqCst);
+    }
+
+    pub(crate) fn bez_zgody(&self) -> bool {
+        self.bez_zgody.load(atomic::Ordering::SeqCst)
+    }
+
     pub(crate) fn zgody_ctx(&self) -> Result<Vec<String>, Blad> {
+        if self.bez_zgody() {
+            return Ok(Vec::new());
+        }
         let adres = self.adres_dzialania();
         if adres.starts_with("https://") {
             let polecenie = self.tura_wlasciciela();

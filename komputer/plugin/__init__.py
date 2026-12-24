@@ -214,7 +214,7 @@ def _wywolanie_bramki() -> List[str]:
     return _MOST.zapytaj("wywolanie_bramki")
 
 
-_CZASY_AKCJE = ("patrz", "idz", "czekaj", "kroki", "odtworz", "autoryzacja")
+_CZASY_AKCJE = ("patrz", "idz", "czekaj", "kroki", "odtworz", "autoryzacja", "zadanie")
 
 
 def obsluz(args: Dict[str, Any], **kontekst: Any) -> str:

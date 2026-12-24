@@ -63,6 +63,12 @@ impl Env {
     }
 }
 
+impl jarvo_fundament::otoczenie::Otoczenie for Env {
+    fn surowa(&self, nazwa: &str) -> Option<std::ffi::OsString> {
+        self.get(nazwa).map(Into::into)
+    }
+}
+
 static GRUPA_STAN: LazyLock<Mutex<Option<(u32, String)>>> = LazyLock::new(|| Mutex::new(None));
 
 /// Klucz grupy ekranu procesu Hermesa: `p<pid>-<32 znaki hex>`, obok karta procesu z HERMES_KANBAN_TASK.

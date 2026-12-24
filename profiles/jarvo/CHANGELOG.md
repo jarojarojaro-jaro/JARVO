@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Proste zadanie na stronie (formularz, wyszukanie z filtrem, zmiana wpisu, odczyt wartości za banerem) Jarvo robi jednym poleceniem `komputer` `zadanie`, bez pytania głównego modelu o każdy krok, a „ZROBIONE” dostaje tylko z dowodem ze strony.
+- Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, a przycisk bez nazwy jest opisany wierszem lub sąsiednim napisem i miejscem w oknie.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.
 - Przypomnienie ustawione w rozmowie ma te same narzędzia co ta rozmowa, zawsze oddaje w niej wynik albo jedno zdanie, czego zabrakło, a dłuższe niż 5 minut widać na Osi floty.
 - Rutyny i rozmowy widzą telefony także po dłuższej przerwie w ich używaniu.

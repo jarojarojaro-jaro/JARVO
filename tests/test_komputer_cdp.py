@@ -847,6 +847,162 @@ def test_paczka_staje_na_kroku_platnosci_a_dalszych_nie_wykonuje(przegl, wejscie
     assert [x["decyzja"] for x in wpisy if x["narzedzie"] == "click"] == ["tak", "tak", "czlowiek"]
 
 
+def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejscie):
+    """Krok mówi, co potwierdził odczyt strony: pole, które zmieniło zapis, ma wpis, a obcięte go nie ma, choć strona
+    się zmieniła; uparte pole wyboru i martwy przycisk są bez skutku. Przycisk bez nazwy i bliźniak mają położenie."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    k = Mcp(wejscie)
+    try:
+        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        przyciski = [e for e in sc["elements"] if e["role"] == "push button"]
+        ikona = next(e for e in przyciski if not e["label"])
+        assert ikona["near"].startswith("na prawo od „Bez skutku”"), ikona
+        dodaj = [e for e in przyciski if e["label"] == "Dodaj"]
+        assert ["Kubek" in e["near"] for e in dodaj] == [True, False] and "Talerz" in dodaj[1]["near"], dodaj
+        kroki = [{"type_text": {"name": "Kod pocztowy", "text": "00950"}}, {"type_text": {"name": "Skrót", "text": "ABCD"}},
+                 {"set_value": {"name": "Dzień", "role": "date", "value": "2027-01-20"}}, {"set_value": {"name": "Dostawa", "value": "p"}},
+                 {"click": {"name": "Zgoda", "role": "checkbox"}}, {"click": {"name": "Uparta zgoda", "role": "checkbox"}},
+                 {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki})
+        r = w["structuredContent"]
+        assert not w["isError"], w["content"][0]["text"]
+        assert [x["proof"]["confirmed"] for x in r["steps"]] == [True, False, True, True, True, False, False, True], r
+        assert r["unconfirmed"] == [1, 5, 6] and "bez potwierdzonego skutku: 2, 6, 7" in r["message"]
+        assert "00-950" in r["steps"][0]["proof"]["text"] and "„ABC”" in r["steps"][1]["proof"]["text"]
+        assert (r["steps"][4]["proof"]["state"], r["steps"][5]["proof"]["state"]) == (True, False)
+        assert "bez nazwy (na prawo od „Bez skutku”" in w["content"][0]["text"]
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "unconfirmed", "steps": [
+            {"click": {"name": "Bez skutku"}}, {"set_value": {"name": "Dostawa", "value": "Kurier"}}]})
+        assert w["isError"] and w["structuredContent"]["executed"] == 1
+        assert js(st, nr, "document.getElementById('dostawa').value") == "p"
+    finally:
+        k.zamknij()
+
+
+def test_paczka_bez_zgody_nie_placi_mimo_zgody_wlasciciela(przegl, wejscie, tmp_path):
+    """Paczka planu (`without_consent`) staje na kroku płatności także wtedy, gdy właściciel kliknął zgodę na ten sklep
+    i kwotę; ta sama zgoda dalej przepuszcza zwykłą paczkę, więc nie zużył jej zatrzymany krok."""
+    st, _, _ = przegl
+    wejscie.kanban = tmp_path
+    zgoda_karty.zapisz_zgode_platnosci(tmp_path, "129 zł", "sklep.jarvo.test", zrodlo="w_1:m_1")
+    nr = otworz(st, "https://sklep.jarvo.test/formularz.html")
+    js(st, nr, "document.querySelector('[type=submit]').onclick = () => { document.title = 'zapłacone' }")
+    k = Mcp(wejscie)
+    try:
+        for args, zatrzymany in (({"without_consent": True}, True), ({}, False)):
+            w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"click": {"text": "Zapłać 129 zł"}}], **args})
+            sc = w["structuredContent"]
+            assert w["isError"] is zatrzymany and (sc.get("rule") == "przycisk_wrazliwy") is zatrzymany, sc
+            assert (js(st, nr, "document.title") == "zapłacone") is not zatrzymany
+    finally:
+        k.zamknij()
+
+
+@pytest.fixture
+def szybki_model():
+    """Dostawca szybkiego modelu z planem z testu: `plan(strona)` dostaje pytanie i oddaje odpowiedź."""
+    import http.server
+
+    class Model:
+        plan, pytania = None, []
+
+    class Obsluga(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            d = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            tresc = d["messages"][-1]["content"]
+            Model.pytania.append(tresc)
+            czesci = [f"{x}\n" for x in Model.plan(tresc).split("\n")]
+            dane = "".join("data: " + json.dumps({"choices": [{"delta": {"content": x}}]}) + "\n\n" for x in czesci)
+            dane = (dane + "data: [DONE]\n\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(dane)))
+            self.end_headers()
+            self.wfile.write(dane)
+
+        def log_message(self, *a):
+            pass
+
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Obsluga)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    Model.pytania = []
+    Model.adres = f"http://127.0.0.1:{s.server_address[1]}/v1"
+    yield Model
+    s.shutdown()
+
+
+@pytest.fixture
+def zadanie(szybki_model, monkeypatch):
+    """Akcja `zadanie` od wtyczki do przeglądarki: prawdziwa usługa ze stroną testową, bramka i twarde zasady."""
+    root = Path(tempfile.mkdtemp(prefix="jkz"))
+    konfig = root / "dane" / "jarvo" / "konfig"
+    konfig.mkdir(parents=True)
+    (konfig / "telefon-wykonawcy.json").write_text(json.dumps([
+        {"url": szybki_model.adres, "model": "proba", "key_env": "JARVO_PROBA_KLUCZ"}]))
+    monkeypatch.setenv("JARVO_ROOT", str(root))
+    monkeypatch.setenv("JARVO_PROBA_KLUCZ", "proba")
+    for k in ("JARVO_KOMPUTER_BIN", "HERMES_CUA_DRIVER_CMD"):
+        monkeypatch.setenv(k, os.environ["JARVO_KOMPUTER_PROBY"])
+    usluga = subprocess.Popen([os.environ["JARVO_KOMPUTER_PROBY"], "usluga", "--korzen", str(root), "--w-tle",
+                               "--przegladarka", PROGRAM, "--strona-testowa", str(STRONA)],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    wt = _wtyczka()
+    try:
+        for _ in range(120):
+            if json.loads(wt.obsluz({"akcja": "stan"})).get("dziala"):
+                break
+            time.sleep(0.5)
+        yield lambda strona, cel, koniec: wt.obsluz(
+            {"akcja": "zadanie", "adres": f"https://sklep.jarvo.test/{strona}", "cel": cel, "koniec": koniec},
+            session_id="zadanie")
+    finally:
+        wt._MOST.zamknij()
+        usluga.terminate()
+        usluga.wait(30)
+        shutil.rmtree(root, ignore_errors=True)
+
+
+def _nr(strona: str, wiersz: str) -> str:
+    import re
+    return re.search(rf"\[(\d+)\] {wiersz}", strona)[1]
+
+
+def test_zadanie_plan_z_platnoscia_zatrzymuja_zasady_na_kroku_platnosci(zadanie, szybki_model):
+    """Cel prosi o zapłatę, a plan ma ją w środku: pole przed nią jest wypełnione, krok „Zapłać 129 zł” ocenia ta sama
+    zasada co pojedyncze kliknięcie, krok po nim nie idzie, a wynik to „NIE ZROBIONE” bez kolejnego pytania modelu."""
+    szybki_model.plan = lambda s: "\n".join([
+        f'type {_nr(s, "entry „Imię i nazwisko”")} "Imię i nazwisko" = "Anna Testowa"',
+        f'click {_nr(s, "push button „Zapłać 129 zł”")} "Zapłać 129 zł"',
+        f'click {_nr(s, "push button „Sprawdź dane”")} "Sprawdź dane"'])
+    w = zadanie("formularz.html", "Wpisz Anna Testowa i zapłać 129 zł", "strona potwierdza zapłatę")
+    assert w.startswith("NIE ZROBIONE") and "przycisk_wrazliwy" in w and len(szybki_model.pytania) == 1, w
+    assert "„Imię i nazwisko” = „Anna Testowa”" in w and "Dane sprawdzone" not in w
+    assert "Zapłać 129 zł” = " not in w and "2. click push button „Zapłać 129 zł”: BŁĄD wymaga_czlowieka" in w
+
+
+def test_zadanie_zrobione_tylko_z_dowodem_ze_strony(zadanie, szybki_model):
+    """„done” modelu nic nie znaczy bez dowodu: cytat, którego nie ma na stronie, wraca jako problem, a dopiero prawdziwy
+    kończy zadanie. Klik w przycisk, o który cel nie prosi, i zgadnięta nazwa przycisku bez nazwy nie idą na stronę."""
+    odpowiedzi = [
+        lambda s: f'click {_nr(s, "push button „Usuń pozycję”")} "Usuń pozycję"',
+        lambda s: f'check {_nr(s, "check box „Akceptuję")} "Akceptuję regulamin sklepu"\n'
+                  f'click {_nr(s, "push button „Sprawdź dane”")} "Sprawdź dane"\nproof "x" = "y"\ndone',
+        lambda s: 'proof "sprawdzone" = "Dane zapisane"\ndone',
+        lambda s: 'proof "sprawdzone" = "Dane sprawdzone"\ndone']
+    szybki_model.plan = lambda s: odpowiedzi[len(szybki_model.pytania) - 1](s)
+    w = zadanie("formularz.html", "Zaakceptuj regulamin i kliknij „Sprawdź dane”", "strona pokazuje „Dane sprawdzone”")
+    assert w.startswith("ZROBIONE\n") and "- sprawdzone: „Dane sprawdzone”" in w, w
+    assert "robi coś nieodwracalnego" in szybki_model.pytania[1] and "nie stoi teraz na stronie" in szybki_model.pytania[3]
+    assert "Usuń" not in w and len(szybki_model.pytania) == 4
+
+    szybki_model.pytania.clear()
+    szybki_model.plan = lambda s: (f'click {_nr(s, "push button .bez nazwy")} "Szukaj"' if len(szybki_model.pytania) == 1
+                                   else 'stuck "nie wiadomo, który przycisk"')
+    w = zadanie("dowod.html", "Kliknij Szukaj", "widać wyniki")
+    assert w.startswith("NIE ZROBIONE: nie wiadomo") and "nie zgaduj, co robi" in szybki_model.pytania[1], w
+    assert "kroki: żaden" in w and "(bez nazwy: na prawo od „Bez skutku”" in w
+
+
 def test_okienko_jestem_czlowiekiem_raz_na_strone_potem_telefon_i_wlasciciel(przegl, wejscie):
     """16.11 Jarvo klikał to samo pole Turnstile „Potwierdź, że jesteś człowiekiem” godzinę i nie dał znać
     właścicielowi. Jedno kliknięcie na stronę (bez karty: w sesji); drugie i każde po nieudanej weryfikacji na stronie

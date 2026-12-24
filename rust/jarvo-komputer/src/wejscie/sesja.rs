@@ -498,11 +498,20 @@ impl SesjaNatywna {
         let snapshot = { zamek(&self.konfig).clone() };
         let mut lokalny = snapshot.clone();
         let wl = self.klucz_ekranu().to_wl();
+        let params = msg.get("params");
+        self.ctx.ustaw_bez_zgody(
+            params.and_then(|p| p.get("name")).and_then(Value::as_str) == Some("run_steps")
+                && params
+                    .and_then(|p| p.get("arguments"))
+                    .and_then(|a| a.get("without_consent"))
+                    .is_some_and(prawda),
+        );
         let wynik = {
             let mut wykonaj = |nazwa: &str, args: Value| self._krok(nazwa, args);
             let wykonaj_ref: &mut dyn FnMut(&str, Value) -> Value = &mut wykonaj;
             sterownik.obsluz_mcp(msg, &mut lokalny, Some(wykonaj_ref), Some(wl.as_str()))
         };
+        self.ctx.ustaw_bez_zgody(false);
         if lokalny != snapshot {
             *zamek(&self.konfig) = lokalny;
         }
@@ -736,6 +745,15 @@ impl SesjaNatywna {
             );
         }
         let cel = format!("karta z sejfu „{nazwa}”");
+        if self.ctx.bez_zgody() {
+            return Werdykt::nowy(
+                jarvo_logika_komputera::infra_zasady::CZLOWIEK,
+                "pole_wrazliwe",
+                "wpisanie karty płatniczej w paczce bez zgody (without_consent)",
+                cel,
+                json!({"kategoria": "platnosc"}),
+            );
+        }
         let s = self.wejscie.sterownik();
         if let Some(s) = &s
             && !s.karta_w_sejfie(nazwa)
