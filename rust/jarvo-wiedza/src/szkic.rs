@@ -29,15 +29,18 @@ const MIN_SLOW: usize = 2;
 /// Najwięcej pytań do modelu o jedną wiadomość (panel pilnuje tempa, to jest granica kosztu).
 pub const MAX_PYTAN: u32 = 10;
 /// Szukanie takie jak przy pomiarze wyboru: 50 wyników, modelowi pokazujemy pierwsze 30.
-pub const LIMIT_SZUKANIA: usize = 50;
+const LIMIT_SZUKANIA: usize = 50;
 const KANDYDATOW: usize = 30;
 const MAX_WYBRANYCH: usize = 5;
+/// Tyle pierwszych notatek zwykłego szukania po całej wiadomości zostaje w piątce mimo wyboru modelu: szkic mógł nie
+/// mieć jeszcze najważniejszego słowa.
+const PEWNE_Z_SILNIKA: usize = 2;
 const ZNAKOW_STRESZCZENIA: usize = 140;
-/// Jaką część słów wysłanej wiadomości musi mieć szkic i jaka część słów szkicu musi w niej zostać.
+/// Jaką część słów wysłanej wiadomości musi mieć szkic. Z samego szkicu nie może zniknąć żadne słowo: inna nazwa
+/// w tym samym zdaniu to inne pytanie.
 const MIN_POKRYCIA: f64 = 0.5;
-const MIN_ZOSTALO: f64 = 0.7;
 /// Od takiej części wspólnych słów (krótszego z tekstów) szkic uznajemy za początek tej wiadomości i kasujemy.
-const MIN_TA_SAMA: f64 = 0.3;
+const MIN_TA_SAMA: f64 = 0.5;
 
 const PROMPT: &str = "Właściciel napisał wiadomość do swojego agenta. Zanim agent odpowie, dostanie notatki z pamięci. Wybierz notatki, które pomogą mu odpowiedzieć albo dobrze wykonać polecenie: takie, które zawierają odpowiedź, wcześniejszą decyzję, zasadę albo stan tej sprawy.
 
@@ -58,30 +61,35 @@ static MOWA_O_SEKRECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("wzór mowy o sekrecie")
 });
 /// Numer karty albo konta: 13 i więcej cyfr, także w grupach.
+static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
 static DLUGI_NUMER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d(?:[ -]?\d){12,}").expect("wzór długiego numeru"));
 
 /// Ostrzej niż `zawiera_sekret`, bo pomyłka nic nie kosztuje: tura idzie wtedy zwykłym szukaniem.
 fn moze_byc_sekretem(tekst: &str) -> bool {
-    if zawiera_sekret(tekst).is_some() || DLUGI_NUMER_RE.is_match(tekst) {
+    if zawiera_sekret(tekst).is_some() {
+        return true;
+    }
+    let tekst = &ADRES_RE.replace_all(tekst, " "); // numer wpisu w linku to nie numer karty
+    if DLUGI_NUMER_RE.is_match(tekst) {
         return true;
     }
     let mowa = MOWA_O_SEKRECIE_RE.is_match(tekst);
     tekst.split_whitespace().any(|w| {
-        let w = w.trim_matches(|c: char| ".,;:()\"'„”".contains(c));
+        let w = w.trim_matches(|c: char| ".,;:!?()[]\"'„”".contains(c));
         let cyfra = w.chars().any(|c| c.is_ascii_digit());
         let litera = w.chars().any(char::is_alphabetic);
         let znak = w.chars().any(|c| "!@#$%^&*+=~?".contains(c));
         let dlugosc = w.chars().count();
         (mowa && dlugosc >= 4 && (cyfra || znak))
-            || (cyfra && litera && znak && dlugosc >= 8 && !w.contains("://"))
-            || (cyfra && litera && dlugosc >= 20 && !w.contains('/'))
+            || (cyfra && litera && znak && dlugosc >= 8)
+            || (cyfra && litera && dlugosc >= 24 && !w.contains('/'))
     })
 }
 
 struct Wybor {
     slowa: HashSet<String>,
-    notatki: Vec<String>,
+    notatki: Vec<Value>,
 }
 
 struct Szkic {
@@ -89,7 +97,7 @@ struct Szkic {
     zmiana: Instant,
     pytan: u32,
     slowa: HashSet<String>,
-    kandydaci: Vec<String>,
+    kandydaci: Vec<Value>,
     wybor: Option<Wybor>,
 }
 
@@ -102,7 +110,7 @@ pub enum Gotowe {
     Niegotowe,
     /// Gotowy wybór dotyczy innej treści niż wysłana.
     Niezgodne,
-    Wybrane(Vec<String>),
+    Wybrane(Vec<Value>),
 }
 
 impl Gotowe {
@@ -125,9 +133,43 @@ fn szkice() -> MutexGuard<'static, HashMap<String, Szkic>> {
     s
 }
 
+/// Czy to ten sam rdzeń: równy, niedopisany w szkicu albo z jedną literówką (liczby tylko równe).
+fn to_samo(szkic: &str, wiadomosc: &str) -> bool {
+    if szkic == wiadomosc {
+        return true;
+    }
+    if [szkic, wiadomosc]
+        .iter()
+        .any(|w| w.contains(|c: char| c.is_ascii_digit()))
+    {
+        return false;
+    }
+    let (a, b): (Vec<char>, Vec<char>) = (szkic.chars().collect(), wiadomosc.chars().collect());
+    if a.len() < b.len() && b.starts_with(&a) {
+        return true;
+    }
+    if a.len().min(b.len()) < 4 {
+        return false;
+    }
+    let i = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let (ra, rb) = (&a[i..], &b[i..]);
+    let zamienione = ra.len() > 1 && rb.len() > 1 && ra[0] == rb[1] && ra[1] == rb[0];
+    // rdzeń jest ucięty do 5 liter, więc po zgubionej albo dodanej literze reszta zgadza się tylko początkiem
+    let zgodna = |x: &[char], y: &[char]| x.iter().zip(y).all(|(p, q)| p == q);
+    (zamienione && ra[2..] == rb[2..])
+        || (a.len() == b.len() && ra[1..] == rb[1..])
+        || (rb.len() > 1 && zgodna(ra, &rb[1..]))
+        || (ra.len() > 1 && zgodna(&ra[1..], rb))
+}
+
+fn wspolne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> usize {
+    wiadomosc.iter().filter(|w| szkic.iter().any(|s| to_samo(s, w))).count()
+}
+
+/// Wybór jest aktualny: wszystkie słowa szkicu są w wiadomości, a wiadomość nie urosła ponad miarę.
 fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
-    let wspolne = szkic.intersection(wiadomosc).count() as f64;
-    wspolne >= MIN_POKRYCIA * wiadomosc.len() as f64 && wspolne >= MIN_ZOSTALO * szkic.len() as f64
+    szkic.iter().all(|s| wiadomosc.iter().any(|w| to_samo(s, w)))
+        && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
 /// Bierze i kasuje szkic wysłanej wiadomości: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
@@ -144,7 +186,7 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
     let slowa = rdzenie(tresc);
     let Some(klucz) = szkice
         .iter()
-        .map(|(k, s)| (s.slowa.intersection(&slowa).count(), s.slowa.len().min(slowa.len()), k))
+        .map(|(k, s)| (wspolne(&s.slowa, &slowa), s.slowa.len().min(slowa.len()), k))
         .filter(|(wspolne, krotszy, _)| *wspolne > 0 && *wspolne as f64 >= MIN_TA_SAMA * *krotszy as f64)
         .max()
         .map(|(_, _, k)| k.clone())
@@ -161,13 +203,34 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
     }
 }
 
-/// Wybrane notatki na początek w kolejności modelu, reszta jak z silnika, razem najwyżej `limit`.
-pub fn uloz(notatki: &mut Vec<Value>, wybrane: &[String], limit: usize) {
-    notatki.sort_by_key(|n| {
-        let sciezka = n.get("sciezka").and_then(Value::as_str).unwrap_or("");
-        wybrane.iter().position(|w| w == sciezka).unwrap_or(wybrane.len())
-    });
-    notatki.truncate(limit);
+fn plik(notatka: &Value) -> &str {
+    let sciezka = notatka.get("sciezka").and_then(Value::as_str).unwrap_or("");
+    sciezka.split_once('#').map_or(sciezka, |(p, _)| p)
+}
+
+/// Lista przypomnienia: wybór modelu, w piątce zawsze także pierwsze notatki silnika, potem reszta silnika.
+pub fn uloz(silnik: &[Value], wybrane: &[Value], limit: usize) -> Vec<Value> {
+    let ma = |lista: &[Value], n: &Value| lista.iter().any(|x| plik(x) == plik(n));
+    let pewne = &silnik[..silnik.len().min(PEWNE_Z_SILNIKA)];
+    let mut out: Vec<Value> = wybrane.iter().take(MAX_WYBRANYCH).cloned().collect();
+    for n in pewne {
+        if ma(&out, n) {
+            continue;
+        }
+        if out.len() >= MAX_WYBRANYCH
+            && let Some(i) = out.iter().rposition(|x| !ma(pewne, x))
+        {
+            out.remove(i);
+        }
+        out.push(n.clone());
+    }
+    for n in wybrane.iter().chain(silnik) {
+        if !ma(&out, n) {
+            out.push(n.clone());
+        }
+    }
+    out.truncate(limit);
+    out
 }
 
 fn prompt(tekst: &str, kandydaci: &[Value]) -> String {
@@ -250,11 +313,9 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str) -> Result<Value, Blad> {
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
         return Ok(Value::Null);
     };
-    s.kandydaci = kandydaci
-        .iter()
-        .filter_map(|n| n.get("sciezka").and_then(Value::as_str).map(str::to_owned))
-        .collect();
-    Ok(Value::String(prompt(tekst, &kandydaci)))
+    let pytanie = prompt(tekst, &kandydaci);
+    s.kandydaci = kandydaci;
+    Ok(Value::String(pytanie))
 }
 
 /// `szkic.wybor`: numery z odpowiedzi modelu. Szkic nowszy niż pytanie albo skasowany: odpowiedź przepada.
@@ -263,7 +324,7 @@ fn wybor(klucz: &str, nr: u64, odpowiedz: &str) {
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
         return;
     };
-    let mut notatki: Vec<String> = Vec::new();
+    let mut notatki: Vec<Value> = Vec::new();
     for m in LICZBA_RE.find_iter(odpowiedz) {
         if let Some(n) = m
             .as_str()
@@ -331,7 +392,7 @@ mod testy {
                 zmiana,
                 pytan: 1,
                 slowa: rdzenie(tekst),
-                kandydaci: vec!["a".into(), "b".into(), "c".into()],
+                kandydaci: ["a", "b", "c"].iter().map(|s| json!({"sciezka": s})).collect(),
                 wybor: None,
             },
         );
@@ -349,8 +410,30 @@ mod testy {
         wybor("k", 7, "2, 9, 2, 1");
         let z_kontekstem =
             format!("[Jarvo: kontekst]\nWeb: coś innego\n\n[Wiadomość właściciela a1b2c3]\n{szkic} głównej?");
-        assert_eq!(wez(&z_kontekstem), Gotowe::Wybrane(vec!["b".into(), "a".into()]));
+        assert_eq!(
+            wez(&z_kontekstem),
+            Gotowe::Wybrane(vec![json!({"sciezka": "b"}), json!({"sciezka": "a"})])
+        );
         assert_eq!(wez(szkic), Gotowe::Brak);
+    }
+
+    #[test]
+    fn wybor_odpada_po_zmianie_slowa_a_zostaje_po_literowce_i_dopisaniu() {
+        let zg = |a: &str, b: &str| zgodne(&rdzenie(a), &rdzenie(b));
+        let szkic = "jakie kolory ma marka Acme na stro";
+        assert!(zg(szkic, "Jakie kolory ma marka Acme na stronie?"));
+        assert!(zg("jakie koolry ma mraka Acme", "jakie kolory ma marka Acme"));
+        assert!(zg("wylacz seriwer z gpu", "wyłącz serwer z GPU"));
+        assert!(
+            !zg(szkic, "jakie kolory ma marka Enigma na stronie"),
+            "inna nazwa to inne pytanie"
+        );
+        assert!(!zg("faktura 1204 dla Acme", "faktura 1205 dla Acme"));
+        assert!(!zg(szkic, "nieważne"));
+        assert!(!zg(
+            "sprawdź stronę",
+            "sprawdź stronę, bo klient z Gdańska pytał o mapę dojazdu, formularz i cennik zdjęć"
+        ));
     }
 
     #[test]
@@ -373,18 +456,23 @@ mod testy {
     }
 
     #[test]
-    fn wybrane_na_poczatek_reszta_z_silnika() {
-        let mut n: Vec<Value> = ["a", "b", "c", "d"].iter().map(|s| json!({"sciezka": s})).collect();
-        uloz(&mut n, &["c".to_owned(), "brak".to_owned(), "b".to_owned()], 3);
-        let s: Vec<&str> = n.iter().filter_map(|x| x["sciezka"].as_str()).collect();
-        assert_eq!(s, ["c", "b", "a"]);
+    fn wybor_na_poczatku_a_pierwsze_z_silnika_zostaja_w_piatce() {
+        let n = |l: &[&str]| -> Vec<Value> { l.iter().map(|s| json!({"sciezka": s})).collect() };
+        let s =
+            |l: Vec<Value>| -> Vec<String> { l.iter().map(|x| x["sciezka"].to_string().replace('"', "")).collect() };
+        let silnik = n(&["a", "b#X", "c", "d", "e"]);
+        assert_eq!(
+            s(uloz(silnik.clone(), &n(&["v", "w", "b", "x", "y"]), 7)),
+            ["v", "w", "b", "x", "a", "y", "c"]
+        );
+        assert_eq!(s(uloz(silnik.clone(), &[], 3)), ["a", "b#X", "c"]);
     }
 
     #[test]
     fn sekret_wklejka_i_pusty_tekst_kasuja_szkic_bez_pytania() {
         let _g = ZAMEK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!moze_byc_sekretem(
-            "popraw stronę Acme na 2 kolumny, wersja v4.1 z 24.12, zobacz https://acme.pl/a?b=2"
+            "popraw stronę Acme na 2 kolumny, wersja v4.1 z 24.12, zobacz https://x.com/a/status/2132415016724828350?s=46, a kod strony?"
         ));
         for tekst in [
             "",

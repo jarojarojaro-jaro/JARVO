@@ -929,22 +929,29 @@ const Pisanie = (() => {
   const CZAT = "~czat";
   const zapamietany = (m, agenci) => (m === CZAT || (agenci || []).some((a) => a && a.name === m) ? m : null);
 
-  // Szukanie w czasie pisania (docs/WIEDZA.md §7): kiedy pokazać serwerowi szkic. Po krótkiej przerwie w pisaniu albo
-  // gdy słów przybyło wyraźnie więcej, niż ma ostatni wysłany szkic; najwyżej `ILE` razy na wiadomość.
-  const SZKIC = { SLOW: 2, PRZERWA_MS: 500, ODSTEP_MS: 1500, ZMIANA: 0.25, WZROST: 0.5, WZROST_SLOW: 3, ILE: 10, ZNAKOW: 4000 };
+  // Szukanie w czasie pisania (docs/WIEDZA.md §7): kiedy pokazać serwerowi szkic. Od trzech znaczących słów, po krótkiej
+  // przerwie albo gdy słów przybyło wyraźnie więcej, niż ma ostatni szkic; najwyżej `ILE` razy na wiadomość.
+  // Kolejny szkic wymaga nowych słów: w krótkiej wiadomości jednego, w długiej ćwierci, żeby szkiców starczyło do końca.
+  const SZKIC = { SLOW: 3, PRZERWA_MS: 400, ODSTEP_MS: 1500, WZROST: 0.5, ZMIANA: 0.25, ILE: 10, ZNAKOW: 4000 };
+  const NIEZNACZACE = new Set(("ale aby albo ani bez bo być był była było były będzie chce chyba ciebie czy czyli dla dlaczego dobra dobrze gdy gdzie "
+    + "ich jak jaka jaki jakie jakiś jako jednak jest jeszcze jeśli już kiedy które który która lub masz może moje mój mnie można nad nam nas nie niech "
+    + "niego oraz pod potem przez przy raz się skoro sobie super tak taka taki takie tam tego tej ten teraz też tej tobie tutaj tych tylko "
+    + "tym wszystko więc żeby zeby sie wiec juz tez jesli moze ktory ktora ktore the and for you with this that").split(" "));
   // dłuższy tekst to wklejka, nie pisanie: bez słów, czyli bez szkicu
-  const slowaSzkicu = (tekst) => new Set((String((tekst || "").length > SZKIC.ZNAKOW ? "" : tekst || "").toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)) || []);
+  const slowaSzkicu = (tekst) => new Set((String((tekst || "").length > SZKIC.ZNAKOW ? "" : tekst || "").toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || [])
+    .filter((w) => !NIEZNACZACE.has(w)));
   // `s`: {wyslane: Set ostatniego szkicu albo null, kiedy: ms, ile}. Wynik: {za: ms do wysłania, kasuj?} albo null
   function planSzkicu(slowa, s, teraz) {
     if (slowa.size < SZKIC.SLOW) return s.wyslane ? { za: 0, kasuj: true } : null;
     const byly = s.wyslane || new Set();
-    let zmian = 0;
+    let zmian = 0, ubylo = false;
     for (const w of slowa) if (!byly.has(w)) zmian++;
-    for (const w of byly) if (!slowa.has(w)) zmian++;
-    if (!zmian || s.ile >= SZKIC.ILE || zmian < byly.size * SZKIC.ZMIANA) return null;
+    // słowo, które zniknęło, unieważnia poprzedni wybór, więc odświeżamy go zawsze; dopisana końcówka to nie zmiana
+    for (const w of byly) if (!slowa.has(w) && ![...slowa].some((x) => x.startsWith(w))) { zmian++; ubylo = true; }
+    if (!zmian || s.ile >= SZKIC.ILE || (!ubylo && zmian < byly.size * SZKIC.ZMIANA)) return null;
     const odstep = Math.max(0, s.kiedy + SZKIC.ODSTEP_MS - teraz);
     // ostatnie słowo bywa niedopisane, więc nie liczy się do wzrostu
-    return { za: zmian > Math.max(SZKIC.WZROST_SLOW, byly.size * SZKIC.WZROST) ? odstep : Math.max(SZKIC.PRZERWA_MS, odstep) };
+    return { za: zmian > Math.max(SZKIC.SLOW, byly.size * SZKIC.WZROST) ? odstep : Math.max(SZKIC.PRZERWA_MS, odstep) };
   }
 
   return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany, slowaSzkicu, planSzkicu };

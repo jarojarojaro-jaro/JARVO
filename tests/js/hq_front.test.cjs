@@ -2530,17 +2530,19 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
   };
   test("aplikacje: most odpowiada na każde polecenie kontraktu i odrzuca nieznany typ", () => {
     const s = swiat();
-    test("szkic do szukania w pamięci: po przerwie albo po wyraźnej zmianie, z granicą na wiadomość", () => {
+    test("szkic do szukania w pamięci: od trzech znaczących słów, po przerwie albo wyraźnej zmianie, z granicą na wiadomość", () => {
   const plan = (t, s, teraz = 10000) => Pisanie.planSzkicu(Pisanie.slowaSzkicu(t), { wyslane: null, kiedy: 0, ile: 0, ...s }, teraz);
-  const byl = Pisanie.slowaSzkicu("jakie kolory ma marka Acme na stronie");
-  assert.strictEqual(plan("jakie", {}), null);                                              // jedno słowo: za mało
-  eq(plan("jakie kolory", {}), { za: 500 });                                                // krótkie: czeka na przerwę
-  eq(plan("jakie kolory ma marka Acme na stronie", {}), { za: 0 });                         // dużo nowych słów: od razu
-  assert.strictEqual(plan("Jakie kolory  ma marka Acme, na stronie?", { wyslane: byl, kiedy: 1, ile: 1 }), null);   // te same słowa
-  eq(plan("inne całkiem pytanie o serwer GPU", { wyslane: byl, kiedy: 9000, ile: 1 }), { za: 500 });   // nie częściej niż co 1,5 s
-  eq(plan("", { wyslane: byl, kiedy: 9000, ile: 1 }), { za: 0, kasuj: true });              // skasowany tekst znika z serwera
-  assert.strictEqual(plan("inne całkiem pytanie o serwer GPU", { wyslane: byl, kiedy: 0, ile: 10 }), null);
-  eq(plan("słowo ".repeat(900), { wyslane: byl, kiedy: 0, ile: 1 }), { za: 0, kasuj: true });   // wklejka
+  const byl = Pisanie.slowaSzkicu("kolory marki Acme na stronie"), po = { wyslane: byl, kiedy: 1, ile: 1 };
+  assert.strictEqual(plan("a czy możesz mi powiedzieć kolory", {}), null);                  // dwa znaczące słowa: za mało
+  eq(plan("kolory marki Acme", {}), { za: 400 });                                          // czeka na krótką przerwę
+  eq(plan("kolory marki Acme na stronie", {}), { za: 0 });                                 // dużo nowych słów: od razu
+  assert.strictEqual(plan("Jakie są kolory  marki Acme, na stronie?", po), null);          // te same znaczące słowa
+  eq(plan("kolory marki Acme na stronie głównej", po), { za: 400 });                       // doszło słowo
+  eq(plan("kolory marki Enigma na stronie", po), { za: 400 });                             // podmienione słowo: odświeżenie
+  eq(plan("kolory marki Acme na stronie głównej", { ...po, kiedy: 9800 }), { za: 1300 });  // nie częściej niż co 1,5 s
+  eq(plan("", po), { za: 0, kasuj: true });                                                // skasowany tekst znika z serwera
+  assert.strictEqual(plan("faktury dla klienta z Gdańska", { ...po, ile: 10 }), null);
+  eq(plan("słowo ".repeat(900), po), { za: 0, kasuj: true });                              // wklejka
 });
 
 ASYNC.push((async () => {

@@ -3001,26 +3001,28 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(202, &Value::Object(wynik))
 }
 
-/// Szkic pisanej wiadomości: panel sprawdza kształt i agenta floty, resztę robi wtyczka w bramie. Zawsze 204, bo bez
-/// tego szukania tura idzie zwykłą drogą. Treść nie trafia do bazy ani dziennika.
+/// Szkic pisanej wiadomości: panel sprawdza kształt i odpowiada od razu, a szkic oddaje bramie w tle, więc wysłanie
+/// wiadomości nigdy na niego nie czeka. Resztę robi wtyczka `jarvo-sesje`. Treść nie trafia do bazy ani dziennika.
 async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let s = match czytaj_cialo(&czesci.headers, cialo, CIALO_SZKICU_MAKS, waliduj_szkic).await {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let stan_klon = stan.clone();
-    let agent = Value::String(s.agent.clone());
-    let znany =
-        tokio::task::spawn_blocking(move || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_))))
-            .await
-            .unwrap_or(false);
-    if znany
-        && let Err(e) = stan.rej.brama().szkic(&s.agent, &s.klucz, s.nr, &s.tekst).await
-        && e.kod != "niedostepna"
-    {
-        log_hq!("szkic do szukania w pamięci: {}", e.kod);
-    }
+    tokio::spawn(async move {
+        let stan_klon = stan.clone();
+        let agent = Value::String(s.agent.clone());
+        let znany =
+            tokio::task::spawn_blocking(move || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_))))
+                .await
+                .unwrap_or(false);
+        if znany
+            && let Err(e) = stan.rej.brama().szkic(&s.agent, &s.klucz, s.nr, &s.tekst).await
+            && e.kod != "niedostepna"
+        {
+            log_hq!("szkic do szukania w pamięci: {}", e.kod);
+        }
+    });
     StatusCode::NO_CONTENT.into_response()
 }
 

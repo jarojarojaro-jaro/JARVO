@@ -585,15 +585,19 @@ na 143 pytaniach (52 pytania potoczne 15 → 27, 91 starych 57 → 64), bez nowe
 
 **Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
 powstaje, zanim naciśnie „Wyślij”:
-1. Kompozytor pokazuje szkic po 0,5 s przerwy albo gdy słów przybyło wyraźnie więcej, niż miał poprzedni szkic, nie
-   częściej niż co 1,5 s i najwyżej 10 razy na wiadomość (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator,
-   Kernel i inne sesje omp, zwykła rozmowa, komendy, wiadomość do kilku agentów i tekst ponad 4000 znaków.
-2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem szybki model dostawcy
-   podagentów (`default_aux_model`) wybiera z 30 notatek do 5, bez myślenia i z limitem 8 s. Nowszy szkic przerywa poprzedni.
-   Gdy podagenci liczą na tym komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
-3. Tura bierze gotowy wybór, gdy szkic ma co najmniej połowę słów wiadomości, a 70% jego słów w niej zostało
-   (`rust/jarvo-wiedza/src/szkic.rs`). Wybrane notatki stają na początku przypomnienia, resztę dopełnia zwykłe szukanie po całej
-   wiadomości. Gdy wyboru nie ma, tura rusza od razu zwykłą drogą.
+1. Kompozytor pokazuje szkic od trzech znaczących słów, po 0,4 s przerwy albo od razu, gdy słów wyraźnie przybyło. Kolejny
+   szkic wymaga nowych albo podmienionych słów, idzie nie częściej niż co 1,5 s i najwyżej 10 razy na wiadomość
+   (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator, Kernel i inne sesje omp, zwykła rozmowa, komendy,
+   wiadomość do kilku agentów i tekst ponad 4000 znaków.
+2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem pyta
+   naraz szybkie modele dwóch dostawców (podagentów i pierwszego zapasowego), które z 30 notatek wybrać. Wygrywa pierwsza
+   poprawna odpowiedź, drugą przerywa, limit 8 s, bez myślenia. Nowszy szkic przerywa poprzedni. Gdy podagenci liczą na tym
+   komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
+3. Tura bierze gotowy wybór tylko wtedy, gdy jest aktualny (`rust/jarvo-wiedza/src/szkic.rs`): każde słowo szkicu jest
+   w wiadomości (z tolerancją na literówkę i niedopisaną końcówkę), a szkic ma co najmniej połowę jej słów. Podmienione słowo
+   unieważnia wybór. Wybrane notatki stają na początku przypomnienia, ale w piątce zostają też dwie pierwsze ze zwykłego
+   szukania po całej wiadomości, a resztę dopełnia to szukanie.
+4. Wysłanie na nic nie czeka: gdy wyboru nie ma, tura rusza od razu zwykłą drogą.
 
 Szkic żyje tylko w pamięci procesu bramy: znika po turze, po skasowaniu tekstu, po wyjściu z rozmowy albo po minucie. Tekst
 z hasłem lub kluczem (`skarbiec::zawiera_sekret`) nie idzie do modelu i kasuje szkic. Dziennik przypomnień ma tylko pole `szkic`

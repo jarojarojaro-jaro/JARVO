@@ -6,7 +6,9 @@ dostawcy pamięci `jarvo-wiedza` przed turą. Wtyczka `jarvo-wiedza` ładuje si�
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import re
 from pathlib import Path
 
 from jarvo.wtyczki import wiedza
@@ -15,33 +17,55 @@ logger = logging.getLogger(__name__)
 CZAS_WYBORU_S = 8
 WAZNOSC_SZKICU_S = 60
 _PISANIE: dict[str, asyncio.Task] = {}
+_NUMERY = re.compile(r"\d{1,2}(?:[\s,.;]+\d{1,2})*[.,]?")
 
 
-def _model_wyboru():
-    """(dostawca, model, dodatek do zapytania): szybki model dostawcy podagentów; model na tym komputerze liczy turę,
-    więc go nie zajmujemy (None)."""
+def _trasy():
+    """Szybkie modele dwóch różnych dostawców: podagentów i pierwszego zapasowego. Jeden bywa wolny, dwa naraz rzadko.
+    Gdy podagenci liczą na tym komputerze, nie pytamy wcale, bo model zajmuje wtedy tura."""
     from hermes_cli.config import load_config_readonly
     from providers import get_provider_profile
-    delegacja = load_config_readonly().get("delegation") or {}
-    dostawca, model = delegacja.get("provider") or "", delegacja.get("model") or ""
-    if not dostawca or dostawca == "local-ai":
-        return None
-    model = getattr(get_provider_profile(dostawca), "default_aux_model", "") or model
-    # CommandCode pomija `thinking: disabled`, a słucha `reasoning_effort: off` (0,7 s zamiast 4–10 s)
-    return dostawca, model, {"reasoning_effort": "off"} if dostawca == "commandcode" else None
+    c = load_config_readonly()
+    trasy = {}
+    for wpis in (c.get("delegation") or {}, *(c.get("fallback_providers") or ())):
+        dostawca = wpis.get("provider") or ""
+        if dostawca == "local-ai" or not dostawca:
+            if not trasy:
+                return []
+            continue
+        if dostawca in trasy:
+            continue
+        model = getattr(get_provider_profile(dostawca), "default_aux_model", "") or wpis.get("model")
+        # CommandCode pomija samo `thinking: disabled`, a słucha `reasoning_effort: off` (0,7 s zamiast 4–10 s); Hermes
+        # nie zna tego poziomu i przy `reasoning_config` wyrzuciłby go z zapytania
+        trasy[dostawca] = {"provider": dostawca, "model": model, **(
+            {"extra_body": {"thinking": {"type": "disabled"}, "reasoning_effort": "off"}} if dostawca == "commandcode"
+            else {"reasoning_config": {"enabled": False, "effort": "none"}})}
+        if len(trasy) == 2:
+            break
+    return list(trasy.values())
+
+
+async def _zapytaj(trasa, pytanie):
+    from agent.auxiliary_client import async_call_llm
+    odp = await async_call_llm(messages=[{"role": "user", "content": pytanie}], max_tokens=60, timeout=CZAS_WYBORU_S, **trasa)
+    numery = (odp.choices[0].message.content or "").strip()
+    if not _NUMERY.fullmatch(numery):
+        raise ValueError("odpowiedź bez numerów")
+    return numery
 
 
 async def _wybierz(klucz, nr, pytanie):
-    from agent.auxiliary_client import async_call_llm
-    trasa = _model_wyboru()
-    if trasa is None:
-        return
-    dostawca, model, dodatek = trasa
-    odp = await asyncio.wait_for(async_call_llm(
-        provider=dostawca, model=model, messages=[{"role": "user", "content": pytanie}], max_tokens=60,
-        timeout=CZAS_WYBORU_S, reasoning_config={"enabled": False, "effort": "none"}, extra_body=dodatek), CZAS_WYBORU_S)
-    if numery := odp.choices[0].message.content:
-        wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=numery)
+    """Dwaj dostawcy naraz: bierzemy pierwszą poprawną odpowiedź, drugą przerywamy."""
+    zadania = [asyncio.create_task(_zapytaj(t, pytanie)) for t in _trasy()]
+    try:
+        for z in asyncio.as_completed(zadania, timeout=CZAS_WYBORU_S):
+            with contextlib.suppress(Exception):
+                wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=await z)
+                return
+    finally:
+        for z in zadania:
+            z.cancel()
 
 
 async def _szkic(zakres, home, klucz, nr, tekst):

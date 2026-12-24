@@ -1779,6 +1779,9 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
         stary = asyncio.create_task(szkic(1, "wolny szkic kolory marki Acme"))
         while not pytania:
             await asyncio.sleep(0.01)
+        teraz = time.monotonic()                                               # tura w trakcie pytania modelu nie czeka
+        blok = await asyncio.to_thread(p.prefetch, "wolny szkic kolory marki Acme")
+        assert "kolory acme" in blok and time.monotonic() - teraz < 5 and not stary.done()
         await szkic(2, "jakie kolory ma marka Acme na stronie")
         with pytest.raises(asyncio.CancelledError):
             await stary
@@ -1792,5 +1795,7 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     assert bez[0].startswith("- `pojecia/kolory acme`")                       # szkic zużyty: zwykłe szukanie
     asyncio.run(szkic(3, "hasło do panelu Acme: Kotek!2345 kolory strona"))
     assert len(pytania) == 2
-    assert "wolny szkic" not in caplog.text
-    assert not [f for f in home.parent.parent.rglob("*") if f.is_file() and b"wolny szkic" in f.read_bytes()]
+    asyncio.run(szkic(4, "zupełnie prywatny szkic o kolorach Acme"))
+    p.prefetch("jakie kolory ma marka Enigma na stronie")                       # inna wiadomość: szkic nie jest jej
+    assert "prywatny szkic" not in caplog.text
+    assert not [f for f in root.rglob("*") if f.is_file() and b"prywatny szkic" in f.read_bytes()]

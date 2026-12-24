@@ -1154,10 +1154,7 @@ impl Profil {
                 &mut ix,
                 query,
                 Szukanie {
-                    limit: match gotowe {
-                        Gotowe::Wybrane(_) => szkic::LIMIT_SZUKANIA,
-                        _ => limit,
-                    },
+                    limit,
                     wektory,
                     zakres: &zakres,
                     ..Default::default()
@@ -1165,7 +1162,7 @@ impl Profil {
                 &self.agent,
             )?;
             if let Gotowe::Wybrane(wybrane) = gotowe {
-                szkic::uloz(&mut notatki, wybrane, limit);
+                notatki = szkic::uloz(&notatki, wybrane, limit);
             }
             let terminy = szukanie::terminy_notatek(&ix, &notatki)?;
             let silnik = ix.silnik.clone();
