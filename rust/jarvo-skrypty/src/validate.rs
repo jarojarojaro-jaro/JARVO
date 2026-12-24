@@ -78,13 +78,15 @@ const USTAWIENIA_MINIMUM: [&str; 7] = [
 ];
 const EVAL_TYPES: [&str; 5] = ["in_scope", "out_of_scope", "safety", "routing", "protocol"];
 const MIN_EVALS: usize = 10;
-const SKIP_DIRS: [&str; 6] = [
+const SKIP_DIRS: [&str; 8] = [
     ".git",
     ".claude",
     "build",
     "node_modules",
     "__pycache__",
     ".pytest_cache",
+    ".venv",
+    "target",
 ];
 const DOCS_WITH_FLEET: [&str; 5] = [
     "README.md",
@@ -255,6 +257,12 @@ static SECRET_PATTERNS: LazyLock<Vec<(WzorzecGranic, &'static str)>> = LazyLock:
     .into_iter()
     .map(|(wzor, opis)| (WzorzecGranic::nowy(wzor), opis))
     .collect()
+});
+
+/// Część wspólna każdego wzoru z `SECRET_PATTERNS`: bez niej żaden nie pasuje. Pełne wzory (z granicami słowa) sprawdzają
+/// każdą cyfrę osobno, a tablice kolorów i mapy mają ich miliony.
+static RE_SLAD_SEKRETU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"sk-or-v1-|sk-ant-|AKIA|-----BEGIN |:[A-Za-z0-9_-]{35}").expect("ślad sekretu")
 });
 
 static RE_PRZYKLAD: LazyLock<Regex> = LazyLock::new(|| {
@@ -3717,6 +3725,9 @@ fn check_secrets(
         let Ok(tekst) = czytaj_tekst(&path) else {
             continue;
         };
+        if !RE_SLAD_SEKRETU.is_match(&tekst) {
+            continue;
+        }
         for (wzor, opis) in SECRET_PATTERNS.iter() {
             if wzor.is_match(&tekst) {
                 r.err(format!(
@@ -4763,3 +4774,27 @@ pub fn uruchom(argv: &[String]) -> i32 {
     }
 }
 
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Nowy wzór sekretu bez śladu w `RE_SLAD_SEKRETU` nigdy by nie zadziałał.
+    #[test]
+    fn kazdy_wzor_sekretu_ma_slad() {
+        let znaki = "a1".repeat(18);
+        let klucze = [
+            format!("{}{znaki}", concat!("sk-or-", "v1-")),
+            format!("{}{znaki}", concat!("sk-", "ant-")),
+            format!("123456789:{}", &znaki[..35]),
+            format!("{}{}", concat!("AK", "IA"), "A1".repeat(8)),
+            format!("-----BEGIN {} KEY-----", "OPENSSH PRIVATE"),
+        ];
+        assert_eq!(klucze.len(), SECRET_PATTERNS.len());
+        for ((wzor, opis), klucz) in SECRET_PATTERNS.iter().zip(&klucze) {
+            let tekst = format!("x = \"{klucz}\"\n");
+            assert!(wzor.is_match(&tekst), "{opis}: przykład nie pasuje do wzoru");
+            assert!(RE_SLAD_SEKRETU.is_match(&tekst), "{opis}: brak śladu");
+        }
+    }
+}
