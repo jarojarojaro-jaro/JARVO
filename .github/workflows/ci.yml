@@ -23,15 +23,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/programy
+      # w niej też składnia każdego skryptu .sh (bash -n)
       - name: Walidacja repo
         run: programy-prob/jarvo skrypt validate
       - name: Testy
         run: python -m pytest -q -n auto --dist worksteal --durations=25 tests
-      # każdy śledzony plik .sh (instalatory, bootstrap, skrypty repo); skrypty profili są już w Pythonie, więc stary
-      # wzorzec profiles/*/scripts/*.sh nic nie znajdował i bash dostawał dosłowną gwiazdkę (kod 127)
-      - name: Składnia skryptów powłoki
-        run: |
-          git ls-files -z '*.sh' | xargs -0 -n1 bash -n
 
   plan:
     runs-on: ubuntu-latest
