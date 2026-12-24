@@ -135,16 +135,14 @@ def zapisz_log(art: Path, nazwa: str, w: e2e.Wynik) -> None:
     (art / f"update-{nazwa}.log").write_text(e2e.bez_sekretow(e2e.bez_ansi(w.tekst)), encoding="utf-8")
 
 
-def migawka_programu(u, app: Path) -> dict[str, Any]:
+def migawka_programu(u) -> dict[str, Any]:
     """Pliki `<program>` (rozmiar i czas zmiany, bez __pycache__ i .pyc: Python je dopisuje przy imporcie) i pliki
-    stanu instalacji (treść), do sprawdzenia „ta sama wersja = nic”. Bez wersji kodu innych niż `app`: starszą, z której
-    przeszła instalacja, ten sam `jarvo update` ma prawo posprzątać."""
+    stanu instalacji (treść), do sprawdzenia „ta sama wersja = nic”."""
     wpisy: dict[str, Any] = {}
     # pliki robocze menedżera Hermesa: zamki pobierania i dziennik jego przebiegów
     robocze = {os.path.join(u.program, "hermes", k) for k in ("cache", "logs")}
     for korzen, katalogi, pliki in os.walk(u.program):
-        katalogi[:] = [k for k in katalogi if k != "__pycache__" and os.path.join(korzen, k) not in robocze
-                       and (korzen != os.path.join(u.program, "app") or k in (app.name, "current"))]
+        katalogi[:] = [k for k in katalogi if k != "__pycache__" and os.path.join(korzen, k) not in robocze]
         for p in pliki:
             if p.endswith(".pyc"):
                 continue
@@ -399,9 +397,9 @@ def polecenie_aktualizacja(a) -> int:
             ta_sama = kopia_kodu(stare_app, zrodla / "ta-sama", biezaca)
             if nw.wersja_kodu(stare_app) is None:
                 (stare_app / ".jarvo-wersja").write_text(biezaca + "\n", encoding="utf-8")
-            przed = migawka_programu(u, stare_app)
+            przed = migawka_programu(u)
             w, r = update_json(inst, fake=ta_sama, art=art, nazwa="ta-sama", czas=budzet.czas(900))
-            po = migawka_programu(u, stare_app)
+            po = migawka_programu(u)
             zmiany = sorted(k for k in set(przed) | set(po) if przed.get(k) != po.get(k))
             szczegoly["kroki"]["ta-sama"] = {"kod": w.kod, "raport": r, "zmiany": zmiany[:40],
                                              "czas_s": round(w.sekundy, 1)}

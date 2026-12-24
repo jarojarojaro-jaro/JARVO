@@ -633,12 +633,11 @@ def miejsca(env: dict | None = None) -> list[tuple[str, Path, int, str]]:
     env = dict(os.environ if env is None else env)
     if WINDOWS:
         dom = Path(env.get("USERPROFILE") or Path.home())
-        profil = dom / "AppData" / "Local"
-        lad = Path(env.get("LOCALAPPDATA") or profil)
+        lad = Path(env.get("LOCALAPPDATA") or dom / "AppData" / "Local")
         rad = Path(env.get("APPDATA") or dom / "AppData" / "Roaming")
         pd = Path(env.get("ProgramData") or env.get("PROGRAMDATA") or r"C:\ProgramData")
         menu = rad / "Microsoft" / "Windows" / "Start Menu" / "Programs"
-        m = [("dom", dom, 1, "nazwy"), ("localappdata", profil, 1, "nazwy"), ("appdata", rad, 1, "nazwy"),
+        m = [("dom", dom, 1, "nazwy"), ("localappdata", lad, 1, "nazwy"), ("appdata", rad, 1, "nazwy"),
              ("programdata", pd, 1, "nazwy"), ("menu-start", menu, 2, "nazwy"),
              ("folder-autostartu", menu / "Startup", 1, "tresc"),
              ("profil-powershell", dom / "Documents" / "WindowsPowerShell", 1, "tresc"),
@@ -647,8 +646,6 @@ def miejsca(env: dict | None = None) -> list[tuple[str, Path, int, str]]:
              ("gh-cli", lad / "GitHub CLI", 1, "nazwy")]
         odciski = [lad / "uv", lad / "npm-cache", rad / "npm-cache", rad / "npm", lad / "pip", lad / "ms-playwright",
                    lad / "hermes", dom / ".hermes", dom / ".cache", dom / ".npm", rad / "uv", lad / "Programs"]
-        if lad != profil:      # LOCALAPPDATA na innym dysku (CI): śladów szukamy w obu
-            m.append(("localappdata-ci", lad, 1, "nazwy"))
     else:
         dom = Path.home()
         m = [("dom", dom, 1, "nazwy"), ("local", dom / ".local", 3, "nazwy"), ("config", dom / ".config", 2, "nazwy"),

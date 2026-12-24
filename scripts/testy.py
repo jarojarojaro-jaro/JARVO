@@ -69,19 +69,11 @@ SYSTEMY = {"W64": "windows-2025", "WARM": "windows-11-arm", "MARM": "macos-15", 
            "LARM": "ubuntu-24.04-arm"}
 WINDOWS = ("W64", "WARM")
 MAC = "MARM"
-KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja przycisk bez-sieci"
-# Instalacje obok siebie, każda na swojej maszynie. „od-zera”: polecenie z README na czystym komputerze. Pozostałe zaczynają
-# od wersji `stabilna` (BAZA) jeszcze w czasie budowy programów i przechodzą na ten kod tym samym poleceniem, jak każdy, kto
-# już ma Jarva. macOS ma jedną, bo maszyn macOS GitHubowi brakuje.
-CZESCI_SYSTEMU = {
-    **dict.fromkeys(WINDOWS, {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
-                              "aktualizacja": "aktualizacja bez-sieci", "przycisk": "przycisk"}),
-    **dict.fromkeys(("L64", "LARM"), {"od-zera": "sprawdz komputer",
-                                      "reszta": "media dokumenty miejsce panel telefon drugi aktualizacja przycisk bez-sieci"}),
-    MAC: {"wszystko": KROKI}}
-BAZA = "stabilna"
-# przy zmianie tych plików instalacja pobiera inne programy niż `stabilna`, więc wszystkie nogi instalują od zera
-PLIKI_BAZY = "vendor/natywne.yaml vendor/natywne.lock.json vendor/pixi/* infra/*"
+KROKI = "sprawdz panel komputer media dokumenty miejsce telefon drugi aktualizacja bez-sieci"
+# Windows ma trzy instalacje obok siebie (jedna po drugiej trwały 57 do 79 min): od zera dokładnie jak u ludzi (na ARM64
+# sama trwa do 31 min), a dwie pozostałe na dysku D: runnera, który zapisuje małe pliki 3 do 6 razy szybciej niż C:
+CZESCI_WINDOWS = {"od-zera": "sprawdz komputer", "funkcje": "media dokumenty miejsce panel telefon drugi",
+                  "aktualizacja": "aktualizacja bez-sieci"}
 SZYBKA = "L64 szybka"        # instalacja i tylko te kroki, których dotyczy zmiana panelu, skilla albo testu na żywo
 KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* security/* tests/live/natywnie_e2e.py "
                               "tests/live/natywnie_wspolne.py"),
@@ -93,7 +85,7 @@ KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* 
 NOGI = {
     "rdzen": {s: {"rust"} for s in SYSTEMY},
     "natywnie": {**{f"{s} {c}": {"instalacja", "rust", "windows" if s in WINDOWS else "posix"} for s in SYSTEMY
-                    for c in CZESCI_SYSTEMU[s]},
+                    for c in (CZESCI_WINDOWS if s in WINDOWS else ("wszystko",))},
                  SZYBKA: {"panel", "skille", "skrypty", "zywe"}},
     "ci": {"windows": {"instalacja", "rust", "windows", "posix", "panel", "skille", "skrypty", "zywe", "testy"},
            "macos": {"instalacja", "rust", "posix", "skrypty", "zywe", "testy"}},
@@ -130,14 +122,12 @@ def zadanie(przebieg: str, noga: str, pliki: list[str] = ()) -> dict:
     if przebieg == "rdzen":
         return {"nazwa": f"testy {SYSTEMY[noga]}", "os": SYSTEMY[noga], "platforma": PLATFORMY[noga]}
     system, czesc_nogi = noga.split()
-    kroki = kroki_szybkiej(pliki) if noga == SZYBKA else CZESCI_SYSTEMU[system][czesc_nogi]
+    kroki = kroki_szybkiej(pliki) if noga == SZYBKA else CZESCI_WINDOWS.get(czesc_nogi, KROKI)
     linux = system in ("L64", "LARM")
     return {"nazwa": f"{noga} ({SYSTEMY[system]})", "noga": system, "czesc": czesc_nogi, "os": SYSTEMY[system],
-            "kroki": kroki, "korzen": "D:\\Jarvo" if system in WINDOWS and czesc_nogi != "od-zera" else "",
+            "kroki": kroki, "korzen": "D:\\Jarvo" if czesc_nogi in ("funkcje", "aktualizacja") else "",
             "bez_autostartu": "1" if linux else "", "dopusc": DOPUSC + (DOPUSC_LINUX if linux else ""),
-            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, ""),
-            "aktualizacja": " ".join(f for krok, f in (("aktualizacja", "--bez-wycofania"), ("przycisk", "--bez-panelu"))
-                                     if krok not in kroki.split())}
+            "dopusc_media": "", "dopusc_e11": DOPUSC_E11.get(system, "")}
 
 
 def na_systemach(przebieg: str, systemy: str) -> list[str]:
@@ -190,14 +180,11 @@ def zadania_biegu(bieg: dict, pamiec: dict) -> dict[str, str | None]:
 
 
 def stan_nogi(przebieg: str, noga: str, zadania: dict[str, str | None]) -> str | None:
-    """„zielona”, „trwa”, BEZ_MASZYNY, „czerwona” albo None (nie biegła). Pełne nogi L64 sprawdzają razem wszystko, co
-    szybka."""
+    """„zielona”, „trwa”, BEZ_MASZYNY, „czerwona” albo None (nie biegła). Pełna noga L64 sprawdza też wszystko, co
+    sprawdza szybka."""
     nazwa = zadanie(przebieg, noga)["nazwa"]
     if nazwa not in zadania:
-        if noga == SZYBKA:
-            stany = [stan_nogi(przebieg, f"L64 {c}", zadania) for c in CZESCI_SYSTEMU["L64"]]
-            return next((s for s in ("czerwona", None, BEZ_MASZYNY, "trwa") if s in stany), "zielona")
-        return None
+        return stan_nogi(przebieg, "L64 wszystko", zadania) if noga == SZYBKA else None
     return {"success": "zielona", None: "trwa", BEZ_MASZYNY: BEZ_MASZYNY}.get(zadania[nazwa], "czerwona")
 
 
@@ -242,8 +229,7 @@ CELE = {"windows-x64": "x86_64-pc-windows-msvc", "windows-arm64": "aarch64-pc-wi
         "macos-arm64": "aarch64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu",
         "linux-arm64": "aarch64-unknown-linux-gnu"}
 # Budowa wydania na kilku maszynach: optymalizacja dużego programu trwa kilka minut, a cztery naraz na czterech rdzeniach
-# czekały na siebie nawzajem. Najwolniejszy Windows x64 ma trzy maszyny, macOS jedną: konto ma 20 maszyn naraz, a w tym
-# samym czasie nogi `natywnie` instalują już wersję stabilną.
+# czekały na siebie nawzajem. Najwolniejszy Windows x64 ma trzy maszyny, macOS jedną: konto ma 20 maszyn naraz.
 CZESCI_BUDOWY = {"windows-x64": {"panel": "jarvo-panel", "jarvo": "jarvo", "reszta": "jarvo-komputer jarvo-wtyczki"},
                  "macos-arm64": {"wszystko": "jarvo jarvo-panel jarvo-komputer jarvo-wtyczki"},
                  **dict.fromkeys(("windows-arm64", "linux-x64", "linux-arm64"),
@@ -337,7 +323,7 @@ def polecenie_plan(a) -> int:
         # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w pozostałych pilnuje go `komplet`
         nogi = do_uruchomienia(a.przebieg, sha, podstawy(
             a.przebieg, sha, ("zielona",) if a.przebieg == "ci" else ("zielona", "trwa")), a.systemy)
-        if any(f"L64 {c}" in nogi for c in CZESCI_SYSTEMU["L64"]):
+        if "L64 wszystko" in nogi:
             nogi.pop(SZYBKA, None)
     macierz = [zadanie(a.przebieg, noga, pliki) for noga, pliki in nogi.items()]
     opis = [f"- **{noga}**: {', '.join(pliki[:6])}" + (f" i {len(pliki) - 6} innych" if len(pliki) > 6 else "")
@@ -360,15 +346,13 @@ def polecenie_plan(a) -> int:
                   "wydaj": "1" if any(not p.startswith("macos") for p in brak) else ""},
                  [*opis, f"- budowa: {', '.join(b['nazwa'] for b in lista) or 'wydanie jest gotowe'}"])
     else:
-        # pełny SHA zamiast nazwy gałęzi: o nazwę bootstrap pyta API GitHuba, które odmawia wspólnym adresom runnerów
-        baza = git("rev-parse", f"origin/{BAZA}").strip()
-        if a.zakres == "pelny" or git("diff", "--name-only", baza, sha, "--", *PLIKI_BAZY.split()).strip():
-            baza = ""
-        for z in macierz:
-            z["baza"] = baza if z["czesc"] not in ("od-zera", "wszystko", "szybka") else ""
-            z["gotowe"] = "" if a.zakres == "pelny" else "1"        # pełny komplet: bez gotowych paczek z pamięci podręcznej
-        _wyjscie({"macierz": [z for z in macierz if z["baza"]], "macierz_zimna": [z for z in macierz if not z["baza"]],
-                  "nogi": " ".join(sorted({z["noga"] for z in macierz}))}, opis)
+        _wyjscie({"macierz": macierz}, opis)
+        # na programy macOS czeka sama noga macOS (krok „Moduł natywny”), żeby nie wstrzymywać Linuksa i Windowsa
+        nogi_programow = {z["noga"] for z in macierz}
+        if nogi_programow - {MAC}:
+            nogi_programow.discard(MAC)
+        if nogi_programow:
+            czekaj_na_rdzen(sha, nogi_programow, 3300)
     return 0
 
 

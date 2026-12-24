@@ -50,8 +50,7 @@ def wf() -> dict:
 
 @pytest.fixture(scope="module")
 def zadanie(wf) -> dict:
-    """Kroki nóg; „od-zera” ma te same (kotwica YAML), tylko czeka na programy z rust/."""
-    assert wf["jobs"]["od-zera"]["steps"] is wf["jobs"]["instalacja"]["steps"]
+    assert list(wf["jobs"]) == ["plan", "instalacja", "komplet"]
     return wf["jobs"]["instalacja"]
 
 
@@ -78,8 +77,8 @@ def _krok(kroki: list[dict], poczatek: str) -> dict:
 
 
 def _instalacje(kroki: list[dict]) -> list[dict]:
-    """Kroki, które instalują ten commit (oba przebiegi, oba systemy)."""
-    return [k for k in kroki if "jarvo/bootstrap/install." in str(k.get("run", "")) and "matrix.baza" not in str(k.get("if"))]
+    """Kroki, które uruchamiają polecenie instalacji (oba przebiegi, oba systemy)."""
+    return [k for k in kroki if "jarvo/bootstrap/install." in str(k.get("run", ""))]
 
 
 # ---------------------------------------------------------------- workflow: wyzwalacze, nogi, uprawnienia
@@ -107,7 +106,7 @@ def test_piec_nog_z_planu(zadanie, nogi):
 
 
 def test_kazdy_krok_na_zywo_na_kazdym_systemie(nogi, kroki):
-    """Podział systemu na kilka instalacji i szybka noga L64 niczego nie gubią: każdy system przechodzi wszystkie kroki
+    """Podział Windowsa na trzy instalacje i szybka noga L64 niczego nie gubią: każdy system przechodzi wszystkie kroki
     na żywo, a każda grupa kroków z macierzy jest w workflow."""
     w_workflow = set(re.findall(r"contains\(matrix\.kroki, '([a-z-]+)'\)", json.dumps(kroki)))
     assert w_workflow == set(testy.KROKI.split())
@@ -119,7 +118,7 @@ def test_kazdy_krok_na_zywo_na_kazdym_systemie(nogi, kroki):
 
 def test_uprawnienia_i_wspolbieznosc(wf, kroki):
     assert wf["permissions"] == {"contents": "read"}
-    for nazwa in ("plan", "programy", "komplet"):
+    for nazwa in ("plan", "komplet"):
         assert wf["jobs"][nazwa]["permissions"] == {"contents": "read", "actions": "read"}, nazwa
     assert "concurrency" not in wf, "kolejka anulowałaby przebieg, na którym opiera się plan następnego commita"
     checkout = next(k for k in kroki if str(k.get("uses", "")).startswith("actions/checkout@"))
@@ -192,15 +191,13 @@ def test_instalacja_poleceniem_z_readme_z_tego_commitu(kroki):
 
 
 def test_instalacja_od_zera_jak_u_ludzi(nogi, kroki):
-    """Na każdym systemie jedna instalacja z doctorem i czatem idzie na czysty komputer i domyślny korzeń; od wersji
-    `stabilna` zaczynają tylko dodatkowe nogi."""
+    """Na każdym systemie jedna instalacja z doctorem i czatem idzie na domyślny korzeń i bez pamięci
+    podręcznej; inny korzeń i gotowe pobrania mają tylko dodatkowe instalacje Windowsa."""
     for n in nogi:
         assert not (n["korzen"] and "sprawdz" in n["kroki"].split()), n["nazwa"]
-    assert {n["noga"] for n in nogi if n["czesc"] in ("od-zera", "wszystko")} == set(testy.SYSTEMY)
-    baza = [k for k in kroki if "matrix.baza != ''" in str(k.get("if"))]
-    adresy = _adresy_z_dokumentow()
-    assert [adresy["windows"], adresy["posix"]] == [
-        re.sub(r"\$(env:)?JARVO_REF", "main", re.search(r'"(https://\S+)"', k["run"])[1]) for k in baza], "ta sama instalacja, którą mają ludzie"
+    for k in kroki:
+        if "actions/cache@" in str(k.get("uses", "")) or "JARVO_ROOT" in str(k.get("run", "")):
+            assert "matrix.korzen != ''" in k["if"], k["name"]
 
 
 def test_autostart_wylaczony_tylko_na_linuksie(nogi, kroki):
