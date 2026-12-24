@@ -19,6 +19,7 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::limity_resety;
 use crate::paczka::{format_dzien_godzina, format_godzina, format_kiedy, format_pelny, skroc_koniec, skroc_poczatek};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
@@ -230,6 +231,10 @@ pub trait Swiat: Clone + Send + Sync + 'static {
     fn uruchom_w_tle_przygotuj(&self, tura: &Self::Obiekt, nazwa: &str, m: &Value) -> Result<(), Self::Blad>;
     fn uruchom_w_tle_po_kompresji(&self, tura: &Self::Obiekt) -> Result<(), Self::Blad>;
     fn uruchom_w_tle_odswiez(&self, plik: &Path) -> Result<(), Self::Blad>;
+    /// Odczyt `omp usage --json` do wspólnego pliku resetów; wynik: rozpoznane resety (`limity_resety`).
+    fn resety_limitow(&self, _raporty: &Value) -> Vec<Value> {
+        Vec::new()
+    }
     fn uruchom_polecenie(
         &self,
         argv: &[String],
@@ -1897,6 +1902,7 @@ fn odswiez_uzycie_core<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
     let zapis = obj(vec![
         ("t", Value::from(s.teraz())),
         ("dane", obj(vec![("reports", Value::Array(lista))])),
+        ("resety", Value::Array(s.resety_limitow(&dane))),
     ]);
     zapisz_json_atomowo(s, plik, zapis)
 }
@@ -2089,6 +2095,12 @@ fn linia_modelu_core<W: Swiat>(
             })
             .collect();
         tekst.push_str(&czesci.join(", "));
+        let resety = get(&z, "resety")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice);
+        if let Some(r) = limity_resety::aktualny(resety, &dostawca, "", teraz) {
+            tekst.push_str(&format!(", {}", limity_resety::opis(r, teraz)));
+        }
     }
     Ok(format!("[{tekst}]"))
 }

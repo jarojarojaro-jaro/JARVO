@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Stuknięcie w limit planu pokazuje stan prosto od dostawcy, a reset użyty przed terminem panel, Operator i Jarvo rozpoznają sami, z godziną („reset wykorzystany 24.12, ok. 02:10”).
 - Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
 - „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.

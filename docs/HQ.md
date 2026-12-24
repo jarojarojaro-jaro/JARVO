@@ -1814,11 +1814,19 @@ W stopce bloczka wpisywania, obok pierścienia kontekstu: limit konta, na który
 Hermes z modelu profilu, omp z prefiksu modelu), dwa cienkie paski 5 h i tygodnia z procentami, od 80% bursztyn, od 95%
 czerwień; klik = wysuwka z planem i czasem odnowienia. Serwer (`limity.rs`, `GET /limity`) pyta źródła
 najwyżej raz na 45 s (Grok i Gemini raz na 5 min), przeglądarka trzyma jedną odpowiedź dla wszystkich rozmów i odświeża
-ją co minutę, gdy panel jest na widoku; koniec tury, otwarcie wysuwki limitu i powrót do panelu pytają z `?swieze=1`
-(stan nie starszy niż 5 s). Odpowiedź: `{dostawcy, konta,
+ją co minutę, gdy panel jest na widoku; koniec tury pyta z `?swieze=1` (stan nie starszy niż 5 s). omp trzyma raport
+dostawcy ok. 5 min, więc stuknięcie w limit, powrót do panelu i „Odśwież” w Ustawieniach pytają z `?swieze=2`: serwer
+unieważnia tę pamięć (`omp usage invalidate`, najwyżej co 30 s) i czyta stan prosto od dostawcy. Odpowiedź: `{dostawcy, konta,
 czas}`; konto = `{id, nazwa, plan, okna: [{id: 5h|7d, procent, reset}], konto?, model?}` (`konto`: nazwa konta albo
 adres skrócony do dwóch znaków przed @, `model`: gdy dostawca nie podaje liczb). Pasek bierze `dostawcy` (konta floty
 i omp z oknami, jak przed 1.12), Ustawienia › Użycie bierze `konta` (każde konto, także Grok i Gemini).
+
+**Reset przed terminem** (24.12, `limity_resety.rs`): każdy odczyt kont omp, z panelu i z sesji omp, jest porównywany
+z poprzednim. Zużycie okna niższe o co najmniej 5 punktów przed jego odnową = wykorzystany reset, zapisany
+w `<dane>/jarvo/state/limity-resety.json` (30 dni, konto jako skrót). Pierwszy odczyt nadrabia 7 dni z godzinowej
+historii `omp usage --history`; wtedy godzinę wyznacza początek nowego okna 5 h i stoi przy niej „ok.”. Do końca
+rozpoczętego okna reset widać w wysuwce limitu i w Użyciu (`konta[].reset_uzyty`), w linii modelu sesji omp
+i w `jarvo stan flota`.
 
 Źródła kont, każde konto raz:
 

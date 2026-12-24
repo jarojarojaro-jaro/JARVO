@@ -20,6 +20,7 @@ use rusqlite::params;
 use rusqlite::types::Value as WartoscSql;
 use serde_json::{Map, Value};
 
+use crate::limity_resety;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, repr_float, tekst_pythona, typ_pythona};
 use jarvo_fundament::proces;
@@ -1338,6 +1339,16 @@ pub fn czesc_flota<E: BladModulu>(u: &Uklad, przerwanie: &mut Przerwanie<'_, E>)
     }
     if !limity.is_empty() {
         w.push(format!("limity: {}", limity.join(", ")));
+    }
+    let teraz = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0.0, |t| t.as_secs_f64());
+    let resety = limity_resety::wczytaj(&limity_resety::plik(&u.dane));
+    let dostawcy: std::collections::BTreeSet<&str> = resety.iter().filter_map(|r| r["dostawca"].as_str()).collect();
+    for d in dostawcy {
+        if let Some(r) = limity_resety::aktualny(&resety, d, "", teraz) {
+            w.push(format!("limit konta {d}: {}", limity_resety::opis(r, teraz)));
+        }
     }
     w.extend(zadania(&zlacz(&u.dane, "kanban.db"), przerwanie)?);
     Ok(w)
