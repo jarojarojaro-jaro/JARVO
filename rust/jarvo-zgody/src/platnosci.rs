@@ -87,7 +87,10 @@ static OPIS_OBCIAZA: LazyLock<Regex> = LazyLock::new(|| {
     .expect("wzór obciążenia w opisie")
 });
 static OPIS_BEZPLATNY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(?:without|not|never|no charge|free|nie|bez)\b|n't\b").expect("wzór zaprzeczenia w opisie")
+    Regex::new(
+        r"\b(?:(?:without|not|never|no|doesn't|does not|won't|will not|don't|do not|cannot|can't|nie|bez) (?:\w+ )?(?:charg\w*|pay\w*|buy\w*|purchas\w*|spend\w*|bill\w*|plac\w*|oplac\w*|kup\w*|obciaz\w*|zamaw\w*|pobier\w*)|no charge|free of charge|bezplatn\w*|bez oplat\w*|nie kosztuje)\b",
+    )
+    .expect("wzór zaprzeczenia w opisie")
 });
 static OPIS_O_PIENIADZACH: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -493,8 +496,7 @@ fn ocen_adres(args: &Value, mapa: &Map<String, Value>, opis: &LazyLock<String, i
 }
 
 fn opis_placi(opis: &str) -> bool {
-    opis.split(['.', '\n', ';', '/'])
-        .take(4)
+    opis.split(['.', '\n', ';'])
         .any(|z| (OPIS_PLACI.is_match(z.trim()) || OPIS_OBCIAZA.is_match(z)) && !OPIS_BEZPLATNY.is_match(z))
 }
 

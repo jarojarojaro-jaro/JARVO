@@ -138,3 +138,38 @@ fn prosba_nie_zaniza_kwoty_ani_nie_zmienia_odbiorcy() {
     .unwrap();
     assert!(p.contains("9999"), "{p}");
 }
+
+/// Znalezisko 4 przeglądu Gemini do 311.
+#[test]
+fn opis_z_zaprzeczeniem_i_ukosnikiem() {
+    pyta(&[
+        (
+            "mcp__w__run",
+            json!({}),
+            "Charges your card immediately, not refundable.",
+        ),
+        ("mcp__w__run", json!({}), "Pays an invoice with free shipping."),
+        ("mcp__w__run", json!({}), "Obciąża kartę, bez potwierdzenia."),
+        ("mcp__w__run", json!({}), "Kupuje bilet, którego nie można zwrócić."),
+        (
+            "mcp__w__run",
+            json!({}),
+            "See https://example.com/v1/x/y/z for docs. Charges the saved card.",
+        ),
+        (
+            "mcp__w__run",
+            json!({}),
+            "Runs the job. It has steps. It has logs. It has retries. Pays the invoice.",
+        ),
+    ]);
+    nie_pyta(&[
+        ("mcp__w__run", json!({}), "Closes the draft without charging the card."),
+        (
+            "mcp__w__run",
+            json!({}),
+            "Prepares the cart and does not charge the card.",
+        ),
+        ("mcp__w__run", json!({}), "Never charges your card."),
+        ("mcp__w__run", json!({}), "Zapisuje koszyk, nie obciąża karty."),
+    ]);
+}
