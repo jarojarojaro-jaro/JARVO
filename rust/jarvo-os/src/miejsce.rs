@@ -299,17 +299,21 @@ fn start_procesu(_pid: i32) -> Option<u64> {
 }
 
 fn zywa_bez_startu(pid: i32, r: &Value, teraz: f64) -> bool {
-    match r["do"].as_f64() {
-        Some(d) => teraz < d,
-        None => jarvo_logika_instalacji::odinstalowanie::zyje_z(pid, &mut || Ok(())).unwrap_or(false),
-    }
+    r["do"].as_f64().is_none_or(|d| teraz < d)
+        && jarvo_logika_instalacji::odinstalowanie::zyje_z(pid, &mut || Ok(())).unwrap_or(false)
 }
 
 fn zywa(r: &Value, teraz: f64) -> bool {
-    match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 0) {
-        Some(pid) if cfg!(target_os = "linux") => r["start"].as_u64().is_some_and(|s| start_procesu(pid) == Some(s)),
-        Some(pid) => zywa_bez_startu(pid, r, teraz),
-        None => teraz - r["od"].as_f64().unwrap_or(0.0) < BEZ_PROCESU_S,
+    if r["pid"].is_null() {
+        return teraz - r["od"].as_f64().unwrap_or(0.0) < BEZ_PROCESU_S;
+    }
+    let Some(pid) = r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 0) else {
+        return false;
+    };
+    if cfg!(target_os = "linux") {
+        r["start"].as_u64().is_some_and(|s| start_procesu(pid) == Some(s))
+    } else {
+        zywa_bez_startu(pid, r, teraz)
     }
 }
 
@@ -664,10 +668,25 @@ mod testy {
         assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": null}), T));
         assert!(!zywa_bez_startu(pid, &json!({"pid": pid, "do": T - 1.0}), T));
         assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": T + 1.0}), T));
-        let mut zakonczony = std::process::Command::new("true").spawn().unwrap();
+        let mut cmd = if cfg!(windows) {
+            let mut c = std::process::Command::new("cmd");
+            c.args(["/C", "exit", "0"]);
+            c
+        } else {
+            std::process::Command::new("true")
+        };
+        let mut zakonczony = cmd.spawn().unwrap();
         let martwy_pid = zakonczony.id() as i32;
         zakonczony.wait().unwrap();
         assert!(!zywa_bez_startu(martwy_pid, &json!({"pid": martwy_pid, "do": null}), T));
+        assert!(!zywa_bez_startu(
+            martwy_pid,
+            &json!({"pid": martwy_pid, "do": T + 1.0}),
+            T
+        ));
+        assert!(!zywa(&json!({"pid": 0, "od": T}), T));
+        assert!(!zywa(&json!({"pid": -5, "od": T}), T));
+        assert!(zywa(&json!({"pid": null, "od": T}), T));
     }
 
     #[test]
