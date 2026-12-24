@@ -404,3 +404,27 @@ fn czcionka_na_strone_i_z_powrotem() {
         assert!(matches!(odmowa(d, "ttf", "woff2"), Powod::Zly(_)));
     }
 }
+
+fn glb_surowy(js: &str, mut bin: Vec<u8>) -> Vec<u8> {
+    let mut js = js.as_bytes().to_vec();
+    js.resize(js.len().next_multiple_of(4), b' ');
+    bin.resize(bin.len().next_multiple_of(4), 0);
+    let mut o = b"glTF\x02\0\0\0".to_vec();
+    o.extend(((12 + 8 + js.len() + 8 + bin.len()) as u32).to_le_bytes());
+    for (typ, d) in [(b"JSON", &js), (b"BIN\0", &bin)] {
+        o.extend((d.len() as u32).to_le_bytes());
+        o.extend(typ);
+        o.extend(d);
+    }
+    o
+}
+
+#[test]
+fn glb_akcesor_bez_danych_ponad_limit_to_odmowa() {
+    let js = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+        "accessors":[{"componentType":5126,"count":500000,"type":"VEC3"},{"bufferView":0,"componentType":5123,"count":3,"type":"SCALAR"}],
+        "bufferViews":[{"buffer":0,"byteLength":6}],"buffers":[{"byteLength":6}]}"#;
+    let bin = [0u16, 1, 2].iter().flat_map(|x| x.to_le_bytes()).collect();
+    assert!(matches!(odmowa(&glb_surowy(js, bin), "glb", "stl"), Powod::Zly(_)));
+}
