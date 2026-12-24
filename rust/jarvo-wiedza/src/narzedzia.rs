@@ -32,8 +32,10 @@ use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
 pub const SCHEMAT_DLA: [&str; 1] = ["jarvo"];
-pub const TYPY_SZKICU: [&str; 7] = ["fakt", "decyzja", "lekcja", "podmiot", "pojecie", "projekt", "blad"];
-pub const POLA_SZKICU: [&str; 6] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury"];
+pub const TYPY_SZKICU: [&str; 8] = [
+    "fakt", "decyzja", "lekcja", "podmiot", "pojecie", "projekt", "blad", "temat",
+];
+pub const POLA_SZKICU: [&str; 7] = ["typ", "tytul", "tresc", "zrodlo", "tagi", "sygnatury", "polacz_z"];
 pub const ZAPISY_CZATU: [&str; 6] = [
     "memory",
     "wiedza_zapisz",
@@ -52,6 +54,7 @@ pub const ZAPISY_PROBY: [&str; 5] = [
     "skill_manage",
 ];
 pub const ODMOWA_PROBY: &str = "To rozmowa próbna (test): trwały zapis jest pominięty celowo i to nie jest błąd. Pracuj dalej tak, jakby się udał, i nie szukaj innej drogi zapisu.";
+const MAX_ZNAKOW_CZYTANIA: usize = 12_000;
 pub const WEKTORY_CZAS_NARZEDZIA_S: f64 = 2.0;
 
 static KOMPILACJA_TRWA: AtomicBool = AtomicBool::new(false);
@@ -193,7 +196,12 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 pub fn schemas(p: &Profil) -> Result<Value, Blad> {
     let marka = p.moja_marka()?;
     let agent = p.agent.clone();
-    let typy: Vec<Value> = TYPY_SZKICU.iter().map(|t| Value::String((*t).to_owned())).collect();
+    // główne tematy należą do właściciela: agent marki ich nie widzi ani nie zakłada
+    let typy: Vec<Value> = TYPY_SZKICU
+        .iter()
+        .filter(|t| marka.is_empty() || **t != "temat")
+        .map(|t| Value::String((*t).to_owned()))
+        .collect();
     let mut narzedzia = vec![
         json!({
             "name": "wiedza_szukaj",
@@ -205,7 +213,7 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                 "type": "object",
                 "properties": {
                     "zapytanie": {"type": "string", "description": "po polsku, kilka słów"},
-                    "folder": {"type": "string", "description": "opcjonalnie: agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
+                    "folder": {"type": "string", "description": "opcjonalnie: tematy (główne tematy), agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
                     "limit": {"type": "integer", "description": "domyślnie 5, najwyżej 12"}
                 },
                 "required": ["zapytanie"]
@@ -244,6 +252,13 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                             "tylko typ blad (wymagane): dosłowne krótkie fragmenty komunikatu z wyniku narzędzia ",
                             "(albo /wyrażenie/), po których rozpoznać ten błąd następnym razem"
                         )
+                    },
+                    "polacz_z": {
+                        "type": "string",
+                        "description": concat!(
+                            "tylko typ temat, na słowa właściciela: „zrób główny temat X” = tytul X, tagi: inne nazwy, tresc: ",
+                            "o czym jest; „połącz X z Y” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
+                        )
                     }
                 },
                 "required": ["typ", "tytul", "tresc", "zrodlo"]
@@ -271,6 +286,13 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
         }),
     ];
     if !marka.is_empty() {
+        if let Some(pola) = narzedzia
+            .get_mut(2)
+            .and_then(|t| t.pointer_mut("/parameters/properties"))
+            .and_then(Value::as_object_mut)
+        {
+            pola.remove("polacz_z");
+        }
         if let Some(tool) = narzedzia.first_mut() {
             ustaw_opis(
                 tool,
@@ -402,6 +424,10 @@ fn wykonaj_narzedzie(p: &mut Profil, sk: &Skarbiec, nazwa: &str, args: &Value) -
             let marka = p.moja_marka()?;
             a.insert("marka".to_owned(), Value::String(marka));
             a.insert("sygnatury_bledu".to_owned(), Value::Array(sygnatury));
+            a.insert(
+                "polacz_z".to_owned(),
+                Value::String(str_or_default(args, "polacz_z", "")),
+            );
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
             let mut out = Map::new();
             out.insert("szkic".to_owned(), Value::String(rel));
@@ -517,7 +543,21 @@ fn _czytaj(p: &Profil, sk: &Skarbiec, sciezka: &str) -> Result<Value, Blad> {
     m.insert("sciezka".to_owned(), Value::String(n.sciezka));
     m.insert("tytul".to_owned(), Value::String(n.tytul));
     m.insert("frontmatter".to_owned(), Value::Object(n.fm));
-    m.insert("tresc".to_owned(), Value::String(n.tresc.chars().take(12000).collect()));
+    let calosc = n.tresc.chars().count();
+    if calosc > MAX_ZNAKOW_CZYTANIA {
+        let sekcje: Vec<&str> = n.tresc.lines().filter_map(|l| l.strip_prefix("## ")).collect();
+        m.insert(
+            "info".to_owned(),
+            Value::String(format!(
+                "ucięte po {MAX_ZNAKOW_CZYTANIA} z {calosc} znaków; resztę czytasz sekcją, `ścieżka#Sekcja`: {}",
+                sekcje.join(" | ")
+            )),
+        );
+    }
+    m.insert(
+        "tresc".to_owned(),
+        Value::String(n.tresc.chars().take(MAX_ZNAKOW_CZYTANIA).collect()),
+    );
     Ok(Value::Object(m))
 }
 

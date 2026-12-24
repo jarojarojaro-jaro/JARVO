@@ -2096,11 +2096,15 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   WebGL bez bibliotek, napisy w Canvas 2D). Testy: `tests/js/hq_front.test.cjs` i `tests/test_mozg_zrodla.py` (układ
   w node albo bun). Style w `hq/web/style.css` w bloku `/* @@pakiet mozg */`. Budżet pakietu: 25 KB gzip po
   minifikacji (22.11: ok. 24 KB).
+- **Wejście.** Sam `#/mozg` pokazuje spis (`MozgWejscie`): **Główne tematy** (`tematy/`, ostatnio ruszane na górze: nazwa,
+  jedno zdanie, data ostatniego wpisu), pod nimi **Działy** z jednym zdaniem i liczbą notatek, „Najważniejsze”
+  i przełącznik wiedzy wbudowanej. Na komputerze mapa stoi obok spisu, na telefonie spis zajmuje cały ekran, a mapa
+  otwiera się po wejściu w dział. Strona tematu ma od razu otwarte „Stan teraz” i „Decyzje właściciela” ([WIEDZA.md §6b](WIEDZA.md#6b-główne-tematy-jedna-notatka-na-ważny-wątek)).
 - **Wiedza wbudowana.** Graf oznacza `wbudowana: true` notatki, które instalacja dostaje z repo (docs/WIEDZA.md
   „Wiedza wbudowana w grafie”: kopia dokumentacji `zrodla/jarvo-repo/`, węzły skilli, zasiane i nietknięte notatki
   księgi błędów). Mózg domyślnie ich nie pokazuje i nie liczy (`mozgFiltr`): mapa, liczba notatek i połączeń
   w nagłówku, liczba w środku mapy, części, „Najważniejsze”, dymki i szukanie biorą tylko notatki właściciela i zespołu
-  oraz połączenia między nimi, a część bez żadnej takiej notatki znika z mapy. Na wejściu w lewym dolnym rogu stoi
+  oraz połączenia między nimi, a część bez żadnej takiej notatki znika z mapy. Na dole spisu stoi
   cichy przełącznik **Wiedza wbudowana (N)** (`.j-mozg-wbud`, `aria-pressed`), który pokazuje całość; wybór zostaje
   w pamięci przeglądarki (`Pamiec`, klucz `jarvo.mozg.wbudowane.v1`). Link do notatki wbudowanej (z rozmowy, z treści
   innej notatki) otwiera ją także przy wyłączonym przełączniku. Dopóki właściciel nie ma własnej notatki w `user/`,
@@ -2110,7 +2114,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   pamięć i Twoje poprawki), **Ty** (`user`: profil, decyzje i to, co Jarvo o Tobie pamięta), **Projekty i marki**
   (`projekty`, `brands`, `inspiracje`), **Zespół** (`agenci`, a cały `fleet` jedną ostatnią grupą **Umiejętności**),
   **Firmy i narzędzia** (`podmioty`), **Lekcje i błędy** (`pojecia`, `bledy`), **Rozmowy i briefy** (`rozmowy`,
-  `briefy`); z boku, drugorzędnie, **Dokumentacja i źródła** (`zrodla`, `skrzynka`, pliki w korzeniu) i **Archiwum**
+  `briefy`), **Główne tematy** (`tematy`); z boku, drugorzędnie, **Dokumentacja i źródła** (`zrodla`, `skrzynka`, pliki w korzeniu) i **Archiwum**
   (`archiwum`: wycofane i zastąpione, w układzie dawnej ścieżki). `MOZG_KATEGORIE` obejmuje dokładnie foldery
   `jarvo skrypt wiedza FOLDERY_SKARBCA` (jedna definicja folderów; test `test_czesci_mozgu_zgodne_z_folderami_skarbca` pilnuje,
   żeby nowy folder skarbca dostał część, a tożsamość była pierwsza i archiwum drugorzędne). Folder spoza listy jest
@@ -2147,8 +2151,7 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   najważniejszych notatek w kadrze (do 18, bez nachodzenia, z obwódką dla czytelności). Klik w tło albo Esc: poziom
   wyżej, klik w środek: cały mózg. Kółko przybliża i oddala płynnie wokół kursora (lot 0,26 s, kolejne obroty liczą
   od celu), przeciąganie przesuwa, dwa palce przybliżają.
-  Okruszki u góry (Mózg › część › grupa). Na wejściu nad mapą tylko szukanie i „Najważniejsze →” (hub skarbca) w prawym
-  górnym rogu; w części i grupie w lewym dolnym rogu karta poziomu: „Wstecz”, nazwa i liczba, jedno zdanie i „Przegląd tej części →” (hub części albo grupy). Stan w hashu
+  Okruszki u góry (Mózg › część › grupa). Na wejściu szukanie i spis („Wejście” wyżej); w części i grupie w lewym dolnym rogu karta poziomu: „Wstecz”, nazwa i liczba, jedno zdanie i „Przegląd tej części →” (hub części albo grupy). Stan w hashu
   `#/mozg?k=<część>&g=<grupa>&o=<notatka>&z=<źródło>` (trasa aplikacji widzi `#/mozg`, parametry czyta tylko Mózg).
   Ukryta lista części, grup i notatek grupy (`.j-sr`) dla czytnika ekranu; po zmianie poziomu fokus na nazwie w karcie.
 - **„Wstecz”** (← z podpisem miejsca, do którego wraca) w nagłówku notatki i na poziomie części/grupy: poprzedni

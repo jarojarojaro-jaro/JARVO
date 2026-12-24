@@ -467,7 +467,7 @@ pub fn lint(sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, Blad> {
                 "projekt" => 400,
                 _ => 250,
             };
-            if n.slowa > limit {
+            if n.slowa > limit && !rel.starts_with("tematy/") {
                 ostrz.push(format!("za długa ({} słów, limit {limit}): [[{rel}]]", n.slowa));
             }
             if !r.hub && n.streszczenie.is_empty() {

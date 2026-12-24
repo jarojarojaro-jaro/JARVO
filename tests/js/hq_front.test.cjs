@@ -1464,7 +1464,7 @@ const MOZG = (() => {
     URLSearchParams, Date, Math, JSON, Map, Set, String, Number, Array, Object, RegExp, Infinity, encodeURIComponent });
   vm.runInContext("const isPL = () => globalThis.PL !== false; const L = (pl, en) => (isPL() ? pl : en);\n" + fs.readFileSync(path.join(SRC, "63-mozg.js"), "utf8")
     + "\n;globalThis.M = { MOZG_KATEGORIE, MOZG_BLEDY_PAMIECI, mozgMapa, mozgSekcje, mozgSzukaj, mozgTytul, mozgProste, mozgWycofana, mozgWyzej, mozgWstecz,"
-    + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis };", ctx, { filename: "63-mozg.js" });
+    + " mozgPamiec, mozgBladPamieci, mozgProsba, mozgPopros, mozgWiki, mozgPodziel, mozgCzysty, mozgSciezkaSekcji, mozgHash, mozgStan, mozgIle, mozgFiltr, mozgPodpis, mozgTematy };", ctx, { filename: "63-mozg.js" });
   return { ...ctx.M, ctx, slad };
 })();
 const mozgWezel = (id, o = {}) => {
@@ -1493,9 +1493,9 @@ const MOZG_WEZLY = [
 ];
 test("Mózg: części w kolejności planu, Jarvo pierwsze, archiwum i źródła z boku, umiejętności ostatnie w Zespole", () => {
   const m = MOZG.mozgMapa(MOZG_WEZLY, MOZG.MOZG_KATEGORIE);
-  eq(MOZG.MOZG_KATEGORIE.map((d) => d.k), ["jarvo", "ty", "projekty", "zespol", "swiat", "lekcje", "rozmowy", "zrodla", "archiwum"]);
+  eq(MOZG.MOZG_KATEGORIE.map((d) => d.k), ["jarvo", "ty", "projekty", "zespol", "swiat", "lekcje", "rozmowy", "tematy", "zrodla", "archiwum"]);
   eq(MOZG.MOZG_KATEGORIE.map((d) => d.foldery), [["jarvo", "orzeczenia"], ["user"], ["projekty", "brands", "inspiracje"], ["agenci", "fleet"],
-    ["podmioty"], ["pojecia", "bledy"], ["rozmowy", "briefy"], ["zrodla", "skrzynka", ""], ["archiwum"]]);
+    ["podmioty"], ["pojecia", "bledy"], ["rozmowy", "briefy"], ["tematy"], ["zrodla", "skrzynka", ""], ["archiwum"]]);
   eq(m.glowne.map((d) => [d.k, d.ile]), [["jarvo", 7], ["ty", 2], ["zespol", 7], ["swiat", 2]]);
   eq(m.kat.filter((d) => d.drugorzedna).map((d) => [d.k, d.ile]), [["zrodla", 1], ["archiwum", 2]]);
   const jarvo = m.kat.find((d) => d.k === "jarvo"), zespol = m.kat.find((d) => d.k === "zespol");
@@ -1518,6 +1518,14 @@ test("Mózg: tożsamość pierwsza i w stałej kolejności (Jarvo od A do Z, kim
   assert.ok(MOZG.mozgWycofana(wyc) && !MOZG.mozgWycofana(MOZG_WEZLY.find((n) => n.id === "archiwum/podmioty/instabox 2")));
   eq(MOZG.mozgSekcje(swiat.grupy[0].wezly)[0].wezly.map((n) => n.id), ["podmioty/instabox", "podmioty/instabox stary"]);   // nowsza, ale wycofana
   eq(MOZG.mozgSzukaj(MOZG_WEZLY, "instabox")[0].map((n) => n.id), ["podmioty/instabox", "podmioty/instabox stary", "archiwum/podmioty/instabox 2"]);
+});
+test("Mózg: główne tematy na wejściu od ostatnio ruszanego, bez huba i dzienników; jedna grupa działu", () => {
+  const temat = (id, ostatni) => mozgWezel(id, { typ: "temat", zmieniono: "2026-12-20", temat: { ostatni, wpisow: 3, stan: [] } });
+  const w = [...MOZG_WEZLY, mozgWezel("tematy/_hub-tematy", { hub: true, tytul: "Główne tematy" }), temat("tematy/enigma", "2026-12-12"),
+    temat("tematy/pamięć i mózg", "2026-12-24"), mozgWezel("tematy/dziennik/enigma 2026-11", { typ: "fakt" })];
+  eq(MOZG.mozgTematy(w).map((n) => n.id), ["tematy/pamięć i mózg", "tematy/enigma"]);
+  const d = MOZG.mozgMapa(w, MOZG.MOZG_KATEGORIE).kat.find((x) => x.k === "tematy");
+  eq([d.ile, d.grupy.length, d.hub.id], [3, 1, "tematy/_hub-tematy"]);
 });
 test("Mózg: „Najważniejsze” z podsumowania huba części i całego skarbca, [[linki]] w nim jako linki Mózgu", () => {
   const m = MOZG.mozgMapa(MOZG_WEZLY, MOZG.MOZG_KATEGORIE), jarvo = m.kat.find((d) => d.k === "jarvo");
@@ -2533,7 +2541,7 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
     test("szkic do szukania w pamięci: od trzech znaczących słów, po przerwie albo wyraźnej zmianie, z granicą na wiadomość", () => {
   const plan = (t, s, teraz = 10000) => Pisanie.planSzkicu(Pisanie.slowaSzkicu(t), { wyslane: null, kiedy: 0, ile: 0, ...s }, teraz);
   const byl = Pisanie.slowaSzkicu("kolory marki Acme na stronie"), po = { wyslane: byl, kiedy: 1, ile: 1 };
-  assert.strictEqual(plan("a czy możesz mi powiedzieć kolory", {}), null);                  // dwa znaczące słowa: za mało
+  assert.strictEqual(plan("a czy to już jest kolory marki", {}), null);                  // dwa znaczące słowa: za mało
   eq(plan("kolory marki Acme", {}), { za: 400 });                                          // czeka na krótką przerwę
   eq(plan("kolory marki Acme na stronie", {}), { za: 0 });                                 // dużo nowych słów: od razu
   assert.strictEqual(plan("Jakie są kolory  marki Acme, na stronie?", po), null);          // te same znaczące słowa

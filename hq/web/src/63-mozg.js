@@ -3,7 +3,8 @@
 // części jako dendryty we własnych kolorach, grupy jako skupiska, kropka = notatka, włókna = linki. Poziomy to tylko
 // kamera: klik w część albo grupę przybliża ten sam obraz, klik w tło albo Esc oddala, klik w kropkę otwiera stronę
 // notatki (pełny tekst, „Edytuj”, powiązane). Stan w adresie (#/mozg?k=<część>&g=<grupa>&o=<notatka>&z=<źródło>);
-// w rogu karta poziomu (nazwa, liczba, jedno zdanie, „Przegląd”/„Najważniejsze” = hub). Szukaj działa na całym mózgu
+// na wejściu spis: główne tematy (`tematy/`) z jednym zdaniem, pod nimi działy; głębiej w rogu karta poziomu (nazwa,
+// liczba, jedno zdanie, „Przegląd” = hub). Szukaj działa na całym mózgu
 // od razu (tytuły; skarbiec dokłada wyniki z treści, GET /search), trafienia mają obwódki na mapie. Strona notatki:
 // Markdown z [[linkami]] jako linkami Mózgu; „Edytuj”: pamięć agenta (`edycja: pamiec`) = edytor wpisów (GET/PUT
 // /pamiec, `?profil=<agent>`), plik Jarva (`edycja: repo`) = prośba w nowej rozmowie, zwykła notatka skarbca = uwaga
@@ -39,6 +40,8 @@ const MOZG_KATEGORIE = [
     opis: "Pojęcia, sprawdzone metody i błędy, których nie powtarzamy", opis_en: "Concepts, proven methods and mistakes we don't repeat" },
   { k: "rozmowy", ikona: "msg", foldery: ["rozmowy", "briefy"], nazwa: "Rozmowy i briefy", nazwa_en: "Talks and briefs",
     opis: "Ustalenia z rozmów, poranne briefy i przeglądy tygodnia", opis_en: "What we agreed in talks, morning briefs, weekly reviews" },
+  { k: "tematy", ikona: "pin", foldery: ["tematy"], jedna: ["tematy"], nazwa: "Główne tematy", nazwa_en: "Main topics",
+    opis: "Najważniejsze wątki, każdy w jednym miejscu", opis_en: "The most important threads, each in one place" },
   { k: "zrodla", ikona: "book", foldery: ["zrodla", "skrzynka", ""], drugorzedna: true, nazwa: "Dokumentacja i źródła", nazwa_en: "Docs and sources",
     opis: "Kopia dokumentacji Jarva i surowe materiały", opis_en: "A copy of Jarvo's docs and raw material" },
   { k: "archiwum", ikona: "clip", foldery: ["archiwum"], drugorzedna: true, nazwa: "Archiwum", nazwa_en: "Archive",
@@ -52,7 +55,7 @@ const MOZG_NAZWY = { user: ["Ty", "You"], projekty: ["Projekty", "Projects"], br
   skille: ["Umiejętności", "Skills"], podmioty: ["Firmy i narzędzia", "Companies and tools"], pojecia: ["Pojęcia", "Concepts"],
   orzeczenia: ["Twoje poprawki", "Your corrections"], bledy: ["Błędy", "Mistakes"], rozmowy: ["Rozmowy", "Talks"], briefy: ["Briefy", "Briefs"],
   "jarvo-repo": ["Dokumentacja Jarva", "Jarvo docs"], archiwum: ["Archiwum", "Archive"] };
-const MOZG_TYPY = { projekt: ["Projekty", "Projects"], lekcja: ["Lekcje", "Lessons"], fakt: ["Fakty", "Facts"], decyzja: ["Decyzje", "Decisions"],
+const MOZG_TYPY = { temat: ["Główny temat", "Main topic"], projekt: ["Projekty", "Projects"], lekcja: ["Lekcje", "Lessons"], fakt: ["Fakty", "Facts"], decyzja: ["Decyzje", "Decisions"],
   skill: ["Umiejętności", "Skills"], pojecie: ["Pojęcia", "Concepts"], blad: ["Błędy", "Mistakes"], podmiot: ["Firmy i narzędzia", "Companies and tools"],
   rozmowa: ["Rozmowy", "Talks"], brief: ["Briefy", "Briefs"], orzeczenia: ["Poprawki", "Corrections"], agent: ["Agenci", "Agents"],
   tozsamosc: ["Tożsamość i pamięć", "Identity and memory"] };
@@ -290,6 +293,26 @@ function MozgWiersz({ n, href, gdzie, otwarta, opis }) {
     ${opis && html`<span class="j-mozg-wo">${opis}</span>`}${!gdzie && n.zmieniono && html`<span class="j-mozg-wd">${mozgData(n.zmieniono)}</span>`}</a></li>`;
 }
 
+// główne tematy skarbca (węzły `tematy/<nazwa>` z polem `temat`), ostatnio ruszane na górze
+const mozgTematy = (wezly) => wezly.filter((n) => n.temat).sort((a, b) => (b.temat.ostatni || "").localeCompare(a.temat.ostatni || "") || mozgNowsze(a, b));
+
+// wejście do Mózgu: główne tematy (nazwa, jedno zdanie, kiedy ostatnio), pod nimi działy z opisem; obok mapa
+function MozgWejscie({ tematy, mapa, href, hrefNotatki, nazwaKat, barwa, przeglad, children }) {
+  const dzialy = mapa.kat.filter((d) => d.ile > 0 && d.k !== "tematy");
+  return html`<section class="j-mozg-wejscie j-mozg-przewin" aria-label=${L("Spis Mózgu", "Brain contents")}>
+    ${tematy.length > 0 && html`<h2>${L("Główne tematy", "Main topics")} <span>${tematy.length}</span></h2>
+      <ul class="j-mozg-tematy">${tematy.map((n) => html`<li key=${n.id} style=${{ "--c": barwa("tematy") }}><a class="j-mozg-wiersz" href=${hrefNotatki(n.id)}>
+        <span class="j-mozg-wt">${n._t}</span><span class="j-mozg-wd">${mozgData(n.temat.ostatni || n.zmieniono)}</span>
+        ${n.opis && html`<span class="j-mozg-wo">${mozgCzysty(n.opis, 160)}</span>`}</a></li>`)}</ul>`}
+    <h2>${L("Działy", "Sections")}</h2>
+    <ul>${dzialy.map((d) => html`<li key=${d.k} style=${{ "--c": barwa(d.k) }}><a class="j-mozg-wiersz" href=${href({ k: d.k, g: "", o: "" })}>
+      <span class="j-mozg-wt">${nazwaKat(d)}</span><span class="j-mozg-wd">${d.ile}</span>
+      ${d.opis && html`<span class="j-mozg-wo">${L(d.opis, d.opis_en || d.opis)}</span>`}</a></li>`)}</ul>
+    ${przeglad && html`<a class="j-mozg-naj" href=${przeglad}>${L("Najważniejsze", "Key points")} →</a>`}
+    ${children}
+  </section>`;
+}
+
 // ← z podpisem miejsca, do którego wraca (z historii: history.back, inaczej zwykły link poziom wyżej); `sama`: tylko
 // strzałka, gdy ten sam napis stoi obok (27.11: podwójne „Dokumentacja i źródła”)
 const MozgWstecz = ({ w, sama }) => w && html`<a class=${cx("j-mozg-wstecz", sama && "is-sama")} href=${w.href} onClick=${w.klik}
@@ -451,6 +474,10 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const [otwarte, setOtwarte] = useState(() => new Set());
   const przelacz = (i, on) => setOtwarte((s) => { const x = new Set(s); if (on) x.add(i); else x.delete(i); return x; });
   const wszystkieOtwarte = czesci.sekcje.length > 0 && otwarte.size === czesci.sekcje.length;
+  // główny temat otwiera się od razu na „Stan teraz” i decyzjach
+  useEffect(() => {
+    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.flatMap((x, i) => (/^(Stan teraz|Decyzje właściciela)$/.test(x.tytul) ? [i] : []))));
+  }, [czesci]);
   // wynik szukania z sekcją (`sciezka#Sekcja` z GET /search): ta część otwarta i przewinięta do niej
   useEffect(() => {
     const i = sekcja ? czesci.sekcje.findIndex((s) => s.tytul === sekcja.replace(/[*_`]/g, "").trim()) : -1;
@@ -693,9 +720,10 @@ function MozgWidok() {
   const hub = wGrupie ? grupa.hub : kat ? kat.hub : mapa && mapa.korzen;
   const link = hub && hub.id !== s.o && hrefNotatki(hub.id);
   const pusto = !!wid && wid.pusty && z.rodzaj === "skarbiec";
+  const wejscie = !kat && !szukam && !s.o && !!wid && !!mapa;   // sam wstęp: spis tematów i działów obok mapy
   const przelaczWbud = () => { Pamiec.daj(MOZG_WBUD, !wbud || null); setWbud(!wbud); };
 
-  return html`<div ref=${korzen} class=${cx("j-mozg", s.o && dane && "is-strona", szukam && "is-szuka")} onKeyDown=${esc} data-mozg>
+  return html`<div ref=${korzen} class=${cx("j-mozg", s.o && dane && "is-strona", szukam && "is-szuka", wejscie && "is-wejscie")} onKeyDown=${esc} data-mozg>
     <${NaglowekWidoku} klasa="j-mozg-gora" ikona=${IKONY_WIDOKOW.mozg}
       tytul=${html`<span class="j-mozg-okruszki">${okruszki.map(([t, h], k) => html`<span key=${k} class="j-mozg-ok">${k > 0 && html`<span class="j-mozg-ok-sep" aria-hidden="true">›</span>`}${k === okruszki.length - 1 && !s.o
         ? html`<span aria-current="page">${t}</span>` : html`<a href=${h}>${t}</a>`}</span>`)}</span>`}
@@ -730,15 +758,14 @@ function MozgWidok() {
         ${kat.opis && !wGrupie && html`<p class="j-mozg-opis">${L(kat.opis, kat.opis_en || kat.opis)}</p>`}
         ${link && html`<a class="j-mozg-przeglad" href=${link}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
       </div>`}
-      ${!kat && link && html`<a class="j-mozg-naj" href=${link}>${L("Najważniejsze", "Key points")} →</a>`}
-      ${!kat && !szukam && wid && (pusto || wid.wbudowane > 0) && html`<div class="j-mozg-dol">
+      ${wejscie && html`<${MozgWejscie} tematy=${mozgTematy(wid.wezly)} mapa=${mapa} href=${href} hrefNotatki=${hrefNotatki} nazwaKat=${nazwaKat} barwa=${barwaCzesci} przeglad=${link}>
         ${pusto && html`<p class="j-mozg-pusto">${L("Mózg rośnie z rozmów: pierwsze notatki o Tobie, markach i projektach powstają po pierwszym spotkaniu i pierwszej sesji.",
           "The brain grows from your talks: the first notes about you, your brands and projects appear after the first meeting and the first session.")}</p>`}
         ${wid.wbudowane > 0 && html`<button type="button" class="j-mozg-wbud" aria-pressed=${wbud} onClick=${przelaczWbud}
           title=${L("Dokumentacja Jarva, opisy umiejętności i lekcje dołączone do instalacji", "Jarvo's docs, skill descriptions and lessons that come with the install")}>
           ${L(`Wiedza wbudowana (${wid.wbudowane})`, `Built-in knowledge (${wid.wbudowane})`)}</button>`}
-      </div>`}
-      ${mapa && html`<nav class="j-sr" aria-label=${L("Części mózgu", "Brain parts")}><ul>${mapa.kat.filter((d) => d.ile > 0).map((d) => html`<li key=${d.k}>
+      </${MozgWejscie}>`}
+      ${mapa && !wejscie && html`<nav class="j-sr" aria-label=${L("Części mózgu", "Brain parts")}><ul>${mapa.kat.filter((d) => d.ile > 0).map((d) => html`<li key=${d.k}>
         <a href=${href({ k: d.k, g: "", o: "" })}>${nazwaKat(d)} (${d.ile})</a>
         ${d === kat && d.grupy.length > 1 && html`<ul>${d.grupy.map((g) => html`<li key=${g.k}><a href=${href({ g: g.k, o: "" })}>${g.nazwa} (${g.ile})</a>
           ${g === grupa && html`<ul>${g.wezly.map((n) => html`<li key=${n.id}><a href=${hrefNotatki(n.id)}>${n._t}</a></li>`)}</ul>`}</li>`)}</ul>`}</li>`)}</ul></nav>`}

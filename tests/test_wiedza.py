@@ -59,7 +59,7 @@ def test_zasiew_huby_orzeczenia_docs_git(skarbiec, tmp_path):
     huby = {p.name for p in sk.root.rglob("_hub-*.md")}
     assert huby == {"_hub-skarbiec.md", "_hub-agenci.md", "_hub-projekty.md", "_hub-marki.md", "_hub-inspiracje.md", "_hub-ty.md",
                     "_hub-podmioty.md", "_hub-pojecia.md", "_hub-orzeczenia.md", "_hub-rozmowy.md", "_hub-briefy.md", "_hub-bledy.md",
-                    "_hub-jarvo.md", "_hub-archiwum.md", "_hub-web.md", "_hub-łowca.md"}
+                    "_hub-jarvo.md", "_hub-tematy.md", "_hub-archiwum.md", "_hub-web.md", "_hub-łowca.md"}
     # dwa `_hub-jarvo` (hub tożsamości `jarvo/` i hub agenta `agenci/jarvo/`): linki zawsze pełną ścieżką
     assert (sk.root / "jarvo/_hub-jarvo.md").is_file() and (sk.root / "agenci/jarvo/_hub-jarvo.md").is_file()
     hub = (sk.root / "agenci/jarvo-web/_hub-web.md").read_text(encoding="utf-8")

@@ -71,12 +71,20 @@ pub struct OpisFolderu {
 }
 
 /// Foldery skarbca w kolejności z `wiedza.py` (`FOLDERY_SKARBCA`).
-pub static FOLDERY_SKARBCA: [OpisFolderu; 17] = [
+pub static FOLDERY_SKARBCA: [OpisFolderu; 18] = [
     OpisFolderu {
         nazwa: "",
         tytul: "Skarbiec wiedzy",
         hub: "_hub-skarbiec",
         opis: "Strona główna skarbca: huby folderów, liczby, ostatnie zmiany.",
+        kompilator: false,
+        recall: true,
+    },
+    OpisFolderu {
+        nazwa: "tematy",
+        tytul: "Główne tematy",
+        hub: "_hub-tematy",
+        opis: "Najważniejsze wątki, każdy w jednej notatce: stan teraz, decyzje właściciela, plan, lekcje, linki, otwarte pytania i dziennik. Powstają same z rozmów albo na prośbę właściciela; wpisy dodaje kompilacja, zawsze przez dopisanie.",
         kompilator: false,
         recall: true,
     },
@@ -218,8 +226,9 @@ pub const KSIEGA: &str = "bledy";
 pub const SKILLE: &str = "fleet/skille";
 pub const SUROWE: [&str; 2] = ["zrodla/", "skrzynka/"];
 pub const BEZ_FRONTMATTERU: [&str; 6] = ["brands/", "inspiracje/", "user/", "zrodla/", "skrzynka/", "briefy/"];
-pub const TYPY: [&str; 14] = [
+pub const TYPY: [&str; 15] = [
     "hub",
+    "temat",
     "agent",
     "projekt",
     "podmiot",

@@ -140,7 +140,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         .map(|k| k as &dyn jarvo_skarbiec::wektory::Osadzacz),
                     ..Szukanie::default()
                 };
-                for r in szukanie::szukaj(ix, w, opcje)? {
+                for r in szukanie::szukaj_i_tematy(ix, w, opcje, true)?.0 {
                     if dobry(&r) && !out.iter().any(|o| sciezka(o) == sciezka(&r)) {
                         out.push(r);
                     }
@@ -160,7 +160,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             ..Szukanie::default()
         };
         let mut out: Vec<Value> = Vec::new();
-        for r in szukanie::szukaj(ix, &zap, opcje)? {
+        for r in szukanie::szukaj_i_tematy(ix, &zap, opcje, true)?.0 {
             if dobry(&r) {
                 out.push(r);
             }
