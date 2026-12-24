@@ -375,8 +375,9 @@ static PODAJ: LazyLock<Regex> =
 /// Wiersz, który `z_data` stawia nad wpisem.
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
-static DATA_I_GODZINA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.\d{4})?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec"));
+static DATA_I_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.\d{4})?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
+});
 static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
 static DZISIAJ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"dzi[sś]|\b\d{1,2}:\d\d\b").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
@@ -422,7 +423,8 @@ static LICZNIK: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Fakty, o które agent pyta w jednym zdaniu z wykształceniem albo angielskim (bez ogonków).
 static INNE_FAKTY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technolog|python|telefon|umow|jezyki|lat ").expect("stały wzorzec")
+    Regex::new(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technolog|python|telefon|umow|jezyki|lat ")
+        .expect("stały wzorzec")
 });
 static NIEDOKONANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^czy \w+(?:ujesz|ywasz|dzasz|czasz|syłasz)\b").expect("stały wzorzec"));
@@ -731,9 +733,13 @@ fn temat(tekst: &str, zrodla: &[&str]) -> Option<String> {
 /// Czy wiadomość właściciela mówi o tej sprawie, czyli dzieli z nią choć jedno znaczące słowo. Bez tego „takie sprawy
 /// odpuszczamy” zamykało też sprawy, o których nie pisał.
 pub(crate) fn dotyczy(d: &Dopisek, sprawa: &str) -> bool {
-    let slowa = |t: &str| -> HashSet<String> { slowa_od(t, 5).into_iter().map(|s| s.chars().take(5).collect()).collect() };
-    !slowa(&d.tekst).is_disjoint(&slowa(sprawa))
-        || !slowa_od(&d.tekst, 4).is_disjoint(&nazwy_od_poczatku(sprawa))
+    let slowa = |t: &str| -> HashSet<String> {
+        slowa_od(t, 5)
+            .into_iter()
+            .map(|s| s.chars().take(5).collect())
+            .collect()
+    };
+    !slowa(&d.tekst).is_disjoint(&slowa(sprawa)) || !slowa_od(&d.tekst, 4).is_disjoint(&nazwy_od_poczatku(sprawa))
 }
 
 /// Karta bez tego, co odpuścił: `None`, gdy o niej samej już zdecydował albo nic z niej nie zostało.
@@ -745,7 +751,8 @@ pub fn bez_odpuszczonych(k: &Karta, dopiski: &[Dopisek], zrodla: &[&str]) -> Opt
     let odpuszczone = |t: &str| odpuszczone(t, dopiski) || temat(t, zrodla).is_some_and(|n| odpuszczone(&n, dopiski));
     k.zdania.retain(|z| !odpuszczone(&z.t.pl));
     let bylo = k.pytania.len();
-    k.pytania.retain(|p| p.odp.is_some() || !(odpuszczone(&p.t.pl) || odpowiedziane(p, dopiski)));
+    k.pytania
+        .retain(|p| p.odp.is_some() || !(odpuszczone(&p.t.pl) || odpowiedziane(p, dopiski)));
     // tytuł kilku spraw („Fireworks i Higgsfield”) nie zamyka tych, o które dalej pyta
     if odpuszczone(&k.tytul.pl) {
         if bylo == 1 || k.pytania.len() < bylo && k.pytania.is_empty() {
@@ -862,8 +869,11 @@ pub(crate) fn bez_osieroconych(k: &mut Karta, zdjete: &[String]) {
     let zostaly: HashSet<String> = k.pytania.iter().flat_map(|p| slowa_od(&p.t.pl, 4)).collect();
     // nazwa, którą zna tylko zdjęte pytanie: zdanie „Addepto i ALBERT czekają na Twoje kliknięcie” kłamie, odkąd mail
     // do ALBERT wysyła agent
-    let tylko_zdjete: HashSet<String> =
-        zdjete.iter().flat_map(|t| nazwy(t)).filter(|n| !zostaly.contains(n)).collect();
+    let tylko_zdjete: HashSet<String> = zdjete
+        .iter()
+        .flat_map(|t| nazwy(t))
+        .filter(|n| !zostaly.contains(n))
+        .collect();
     let slowa_zdjetych: HashSet<String> = zdjete.iter().flat_map(|t| slowa_od(t, 4)).collect();
     let osierocone = |t: &str| {
         let slowa = slowa_od(t, 4);
@@ -1678,7 +1688,9 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
     for k in lista(&dane, "karty") {
         let tytul = k.get("tytul").map_or("", |t| pole(t, "pl"));
         let pytania = lista(k, "pytania").iter().map(|p| pole(p, "pl"));
-        let po_tak = lista(k, "pytania").iter().filter_map(|p| Some(pole(p.get("po_tak")?, "pl")));
+        let po_tak = lista(k, "pytania")
+            .iter()
+            .filter_map(|p| Some(pole(p.get("po_tak")?, "pl")));
         let teksty = std::iter::once(tytul)
             .chain(lista(k, "zdania").iter().map(|z| pole(z, "pl")))
             .chain(po_tak);
@@ -1691,12 +1703,17 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
         if tytul.chars().count() > TYTUL_MAKS {
             u.push(format!("tytuł ma być krótszy niż {TYTUL_MAKS} znaków: {tytul}"));
         }
-        for z in std::iter::once(tytul).chain(lista(k, "zdania").iter().map(|z| pole(z, "pl"))).filter(|z| LICZNIK.is_match(z)) {
+        for z in std::iter::once(tytul)
+            .chain(lista(k, "zdania").iter().map(|z| pole(z, "pl")))
+            .filter(|z| LICZNIK.is_match(z))
+        {
             u.push(format!("licznik nic mu nie mówi, napisz, o co chodzi: {z}"));
         }
         for p in pytania {
             if NIEDOKONANE.is_match(p) {
-                u.push(format!("zacznij od „Czy mam” (gdy robi to agent) albo „Czy zrobisz” (gdy on): {p}"));
+                u.push(format!(
+                    "zacznij od „Czy mam” (gdy robi to agent) albo „Czy zrobisz” (gdy on): {p}"
+                ));
             }
             if ALBO.is_match(p) {
                 u.push(format!(
@@ -2807,7 +2824,11 @@ mod testy {
         let k = bez_odpuszczonych(&k, &dopiski, &[]).unwrap();
         let pytania: Vec<&str> = k.pytania.iter().map(|p| p.t.pl.as_str()).collect();
         assert_eq!(k.zdania.len(), 1);
-        assert_eq!(pytania, ["Czy przejdziesz test na stronie Fireworks?"], "wykształcenie już podał");
+        assert_eq!(
+            pytania,
+            ["Czy przejdziesz test na stronie Fireworks?"],
+            "wykształcenie już podał"
+        );
     }
 
     #[test]
@@ -2830,7 +2851,9 @@ mod testy {
         };
         let zostaje = |t: &str| bez_odpuszczonych(&pytanie(t), &d, &[zrodlo]).is_some();
         assert!(!zostaje("Czy post o filmie ma iść z konta X yero952729?"));
-        assert!(zostaje("Czy przejdziesz test na stronie i klikniesz wysłanie formularza?"));
+        assert!(zostaje(
+            "Czy przejdziesz test na stronie i klikniesz wysłanie formularza?"
+        ));
         assert!(!dotyczy(&d[0], "Hackathony: kod z maila do Merry Shipmas"));
         assert!(dotyczy(&d[0], "Film na Higgsfield gotowy"));
     }
@@ -2851,7 +2874,11 @@ mod testy {
         ));
         assert!(!jest(2, "Czy wpłacisz 20 USDC do OOBE Protocol?"));
         assert_eq!(
-            godzina_dnia(dnia(20), "Czy założysz konto Pi?", "2. pi next (200 000 usdt, krok 20.12 13:00): konto pi"),
+            godzina_dnia(
+                dnia(20),
+                "Czy założysz konto Pi?",
+                "2. pi next (200 000 usdt, krok 20.12 13:00): konto pi"
+            ),
             NaiveTime::from_hms_opt(13, 0, 0)
         );
     }

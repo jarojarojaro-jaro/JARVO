@@ -234,7 +234,12 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         wynik.zlecenia.extend(red::znane_fakty(k, &w.dopiski));
     }
     let bez_odpuszczonych = |k: &Karta| {
-        let zrodla: Vec<&str> = k.zrodla.iter().filter_map(|id| w.pelne.get(id)).map(String::as_str).collect();
+        let zrodla: Vec<&str> = k
+            .zrodla
+            .iter()
+            .filter_map(|id| w.pelne.get(id))
+            .map(String::as_str)
+            .collect();
         red::bez_odpuszczonych(k, &w.dopiski, &zrodla)
     };
     // sprawa, którą właściciel odpuścił po imieniu, nie czeka na zdanie modelu
