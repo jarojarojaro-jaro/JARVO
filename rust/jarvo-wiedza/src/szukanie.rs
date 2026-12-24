@@ -466,7 +466,7 @@ pub fn slowa(q: &str) -> Vec<String> {
     let mut out = Vec::new();
     for m in SLOWO_PY_RE.find_iter(&male) {
         let w = m.as_str();
-        if w.chars().count() >= 2 && !STOPSLOWA.contains(&w) && widziane.insert(w.to_owned()) {
+        if w.chars().count() >= 2 && !STOPSLOWA.contains(w) && widziane.insert(w.to_owned()) {
             out.push(w.to_owned());
         }
     }

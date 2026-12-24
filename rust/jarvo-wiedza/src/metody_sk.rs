@@ -1405,7 +1405,7 @@ fn mapa_stalych() -> Map<String, Value> {
         Value::Array(zakazane.into_iter().map(|c| Value::String(c.to_string())).collect()),
     );
     m.insert("DATA_RE".to_owned(), Value::String(skb::DATA_RE.as_str().to_owned()));
-    let mut stopslowa: Vec<String> = skb::STOPSLOWA.iter().map(|s| (*s).to_owned()).collect();
+    let mut stopslowa: Vec<String> = skb::STOPSLOWA.iter().map(str::to_owned).collect();
     stopslowa.sort();
     m.insert(
         "STOPSLOWA".to_owned(),

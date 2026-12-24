@@ -292,7 +292,7 @@ pub(crate) fn rdzenie(s: &str) -> HashSet<String> {
     let mut out: HashSet<String> = HashSet::new();
     for m in RE_WORD.find_iter(&zlozone) {
         let w = m.as_str();
-        if w.chars().count() >= 2 && !STOPSLOWA.contains(&w) {
+        if w.chars().count() >= 2 && !STOPSLOWA.contains(w) {
             out.insert(w.chars().take(5).collect());
         }
     }

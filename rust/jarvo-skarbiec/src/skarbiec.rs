@@ -303,13 +303,7 @@ pub const WEKTORY_CZAS_ZAPISU_S: f64 = 120.0;
 pub const WEKTORY_PACZKA: usize = 8;
 pub const MAX_ZNAKOW_WEKTORA: usize = 1200;
 pub const ZAKAZANE_W_NAZWIE: &str = "*\"\\/<>:|?#^[]";
-pub const STOPSLOWA: [&str; 67] = [
-    "i", "a", "w", "z", "na", "do", "to", "że", "ze", "się", "sie", "nie", "jak", "co", "czy", "dla", "od", "po",
-    "przez", "jest", "są", "sa", "the", "and", "or", "of", "for", "mi", "mnie", "ten", "ta", "te", "ale", "oraz", "o",
-    "kto", "we", "gdzie", "kiedy", "czym", "który", "która", "które", "ktory", "ktora", "ktore", "jaki", "jaka",
-    "jakie", "ma", "mam", "masz", "być", "byc", "był", "była", "było", "będzie", "bedzie", "ich", "jego", "jej", "nam",
-    "nas", "moja", "mój", "moje",
-];
+pub use crate::jezyki::STOPSLOWA;
 
 pub static DATA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}$").expect("DATA_RE"));
 pub static HUB_AGENTA_RE: LazyLock<Regex> =

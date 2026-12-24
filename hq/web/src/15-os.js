@@ -933,10 +933,17 @@ const Pisanie = (() => {
   // przerwie albo gdy słów przybyło wyraźnie więcej, niż ma ostatni szkic; najwyżej `ILE` razy na wiadomość.
   // Kolejny szkic wymaga nowych słów: w krótkiej wiadomości jednego, w długiej ćwierci, żeby szkiców starczyło do końca.
   const SZKIC = { SLOW: 3, PRZERWA_MS: 400, ODSTEP_MS: 1500, WZROST: 0.5, ZMIANA: 0.25, ILE: 10, ZNAKOW: 4000 };
-  const NIEZNACZACE = new Set(("ale aby albo ani bez bo być był była było były będzie chce chyba ciebie czy czyli dla dlaczego dobra dobrze gdy gdzie "
-    + "ich jak jaka jaki jakie jakiś jako jednak jest jeszcze jeśli już kiedy które który która lub masz może moje mój mnie można nad nam nas nie niech "
-    + "niego oraz pod potem przez przy raz się skoro sobie super tak taka taki takie tam tego tej ten teraz też tej tobie tutaj tych tylko "
-    + "tym wszystko więc żeby zeby sie wiec juz tez jesli moze ktory ktora ktore the and for you with this that").split(" "));
+  // Słowa bez treści w obu językach: właściciel pisze po polsku, po angielsku albo mieszając (jezyki.rs).
+  const NIEZNACZACE_W = {
+    pl: "ale aby albo ani bez bo być był była było były będzie chce chyba ciebie czy czyli dla dlaczego dobra dobrze gdy gdzie "
+      + "ich jak jaka jaki jakie jakiś jako jednak jest jeszcze jeśli już kiedy które który która lub masz może moje mój mnie można nad nam nas nie niech "
+      + "niego oraz pod potem przez przy raz się skoro sobie super tak taka taki takie tam tego tej ten teraz też tej tobie tutaj tych tylko "
+      + "tym wszystko więc żeby zeby sie wiec juz tez jesli moze ktory ktora ktore",
+    en: "the and for you with this that these those are was were been being can could would should will have has had does did don doesn didn isn "
+      + "what which who how why when where there here our your their his her its they them she him not but about into just than then too any some "
+      + "please let lets get got from also okay want need now hey",
+  };
+  const NIEZNACZACE = new Set(["pl", "en"].flatMap((j) => NIEZNACZACE_W[j].split(" ")));
   // dłuższy tekst to wklejka, nie pisanie: bez słów, czyli bez szkicu
   const slowaSzkicu = (tekst) => new Set((String((tekst || "").length > SZKIC.ZNAKOW ? "" : tekst || "").toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu) || [])
     .filter((w) => !NIEZNACZACE.has(w)));

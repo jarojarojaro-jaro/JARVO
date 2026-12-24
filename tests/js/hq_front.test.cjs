@@ -2590,6 +2590,12 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
   eq(plan("", po), { za: 0, kasuj: true });                                                // skasowany tekst znika z serwera
   assert.strictEqual(plan("faktury dla klienta z Gdańska", { ...po, ile: 10 }), null);
   eq(plan("słowo ".repeat(900), po), { za: 0, kasuj: true });                              // wklejka
+  // po angielsku i w mieszance tak samo: słowa bez treści się nie liczą, treść uruchamia szukanie
+  assert.strictEqual(plan("so what is this and how do you want that", {}), null);
+  assert.strictEqual(plan("can you please check the invoice", {}), null);
+  assert.strictEqual(plan("what colours does it have", {}), null);
+  eq(plan("what colours does Acme use", {}), { za: 400 });
+  eq(plan("sprawdź the invoice from Acme", {}), { za: 400 });
 });
 
 ASYNC.push((async () => {
