@@ -83,4 +83,17 @@ fn dosc_tresci_progi() {
     assert!(dosc_tresci(&["a", "b"]));
     let dlugi = "x".repeat(300);
     assert!(dosc_tresci(&[dlugi.as_str()]));
+    for z_faktem in [
+        "wigilia do 13, 25 i 26 zamkniete. napisz maila do klientow ze zamowienia przyjmujemy do 20 grudnia",
+        "we're closed on friday and saturday this week. write an email to customers about it, short and polite",
+    ] {
+        assert!(dosc_tresci(&[z_faktem]), "{z_faktem}");
+    }
+    for bez_faktu in [
+        "napisz maila do klienta ze zamowienie bedzie jutro, tylko grzecznie i nie za dlugo, zeby sie nie obrazil",
+        "write an email to a customer that the order will be ready tomorrow, make it polite and not too long please",
+        "ile litrow ma wiadro 40x30x30 cm i ile takich wiader wejdzie do beczki, ktora ma dwiescie litrow?",
+    ] {
+        assert!(!dosc_tresci(&[bez_faktu]), "{bez_faktu}");
+    }
 }

@@ -26,6 +26,8 @@
 - Każdy oddany film dostaje w tle lżejszą wersję o tej samej jakości na oko, ale wyraźnie mniejszą; to ona gra w podglądzie i idzie przez „Pobierz”, a oryginał zostaje na dysku i w menu jako „Pobierz oryginał”.
 - Film i dźwięk w podglądzie grają od razu, bez czekania na cały plik, „Pobierz” rusza natychmiast z postępem przeglądarki, a na iPhonie z ikony otwiera Safari; gdy łącze milczy albo się zerwie, okno to mówi i wznawia od tego samego miejsca.
 - Operator i Kernel szukają w swojej pamięci tak samo jak Jarvo: już gdy do nich piszesz, a w przypomnieniu widzą daty, pasujące zdania i główne tematy swojej bazy. Krótkie „to dalej nie działa” szuka razem z poprzednimi wiadomościami, a „dzięki” niczego nie szuka. Ich bazy zostają osobne.
+- Jarvo pamięta też fakty z rozmowy, w której właściciel napisał tylko jedną krótką wiadomość, na przykład godziny świąteczne podane razem z prośbą o maila.
+- Nowy fakt dopisany do notatki o firmie da się znaleźć potocznym pytaniem, także gdy notatka zaczęła się od innego tematu.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
