@@ -173,7 +173,7 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
         do_modelu.extend(red::oddane(&wynik));
         do_modelu.extend(red::juz_podane(&wynik, &w.dopiski));
         if runda > 0 {
-            do_modelu.extend(red::prosby_o_pieniadze(&wynik, &w.sprawy, &w.wpisy));
+            do_modelu.extend(red::nie_do_pominiecia(&wynik, &w.sprawy, &w.wpisy));
         } else {
             do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
         }
@@ -415,25 +415,9 @@ fn surowa_karta(w: &Wpis) -> Option<Karta> {
         return None;
     }
     let sedno = sam(s.get("sedno").and_then(Value::as_str)?);
-    let (tytul, zdania) = if w.przypomnienie {
-        let tytul = Tekst {
-            pl: format!("Przypomnienie: {}", w.nazwa),
-            en: format!("Reminder: {}", w.nazwa),
-        };
-        (
-            tytul,
-            vec![Zdanie {
-                t: sedno,
-                z: vec![w.id.clone()],
-            }],
-        )
-    } else {
-        (sedno, Vec::new())
-    };
     Some(Karta {
         rodzaj: rodzaj.to_owned(),
-        tytul,
-        zdania,
+        tytul: sedno,
         pytania,
         profil: w.profil.clone(),
         zrodla: vec![w.id.clone()],

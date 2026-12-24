@@ -1678,8 +1678,8 @@ pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
     u
 }
 
-/// Pytania agentów o pieniądze, których nie ma na żadnej karcie: tych nie wolno zgubić.
-pub fn prosby_o_pieniadze(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
+/// Pytania agentów o pieniądze i zamówione przypomnienia, których nie ma na żadnej karcie: tych nie wolno zgubić.
+pub fn nie_do_pominiecia(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
     let karty: Vec<HashSet<String>> = wynik
         .karty
         .iter()
@@ -1694,6 +1694,9 @@ pub fn prosby_o_pieniadze(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> V
         .collect();
     let mut u = Vec::new();
     for (i, w) in wpisy.iter().enumerate() {
+        if w.przypomnienie && !wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&w.id)) {
+            u.push(format!("W{} to przypomnienie, o które prosił: musi mieć kartę", i + 1));
+        }
         for l in w
             .tekst
             .lines()
@@ -1756,15 +1759,13 @@ pub fn pominiete(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa], w
             )
         })
         .collect();
-    u.extend(prosby_o_pieniadze(wynik, sprawy, wpisy));
+    u.extend(nie_do_pominiecia(wynik, sprawy, wpisy));
     for (i, w) in wpisy.iter().enumerate() {
         if wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&w.id)) {
             continue;
         }
         let n = i + 1;
-        if w.przypomnienie {
-            u.push(format!("W{n} to przypomnienie, o które prosił: musi mieć kartę"));
-        } else if NIE_ZROBIONE.is_match(&w.tekst) {
+        if !w.przypomnienie && NIE_ZROBIONE.is_match(&w.tekst) {
             u.push(format!(
                 "W{n} to zadanie, które nie zrobiło swojej pracy: pokaż je jako „zepsute”, chyba że to już naprawione"
             ));
@@ -2659,7 +2660,7 @@ mod testy {
             "jarvo-hacker",
             "4. OOBE (do 24.12): fundujemy portfel agenta Steve Capital min. 20 USDC czy odpuszczamy?\n5. Terminal 3: budujemy dziś agenta?",
         )];
-        let u = prosby_o_pieniadze(&Wynik::default(), &[], &w);
+        let u = nie_do_pominiecia(&Wynik::default(), &[], &w);
         assert_eq!(u.len(), 1);
         let karta = Karta {
             tytul: Tekst {
@@ -2672,7 +2673,7 @@ mod testy {
             karty: vec![(None, karta)],
             ..Wynik::default()
         };
-        assert!(prosby_o_pieniadze(&wynik, &[], &w).is_empty());
+        assert!(nie_do_pominiecia(&wynik, &[], &w).is_empty());
     }
 
     #[test]
