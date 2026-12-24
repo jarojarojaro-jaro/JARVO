@@ -461,10 +461,9 @@ fn dolacz_linie(
             }
             // sąsiednia linia musi być cytatem aż do tej: nad nią do końca, pod nią od początku
             let nad = i.checked_sub(1).map(|j| &linie[j]);
-            let nad = nad.and_then(|s| zajeta(s).filter(|c| litery(s).end == litery(&c.gdzie).end.max(litery(s).end)));
+            let nad = nad.and_then(|s| zajeta(s).filter(|c| litery(&c.gdzie).end >= litery(s).end));
             let pod = linie.get(i + 1);
-            let pod =
-                pod.and_then(|s| zajeta(s).filter(|c| litery(s).start == litery(&c.gdzie).start.min(litery(s).start)));
+            let pod = pod.and_then(|s| zajeta(s).filter(|c| litery(&c.gdzie).start <= litery(s).start));
             let sasiad = nad.or(pod);
             let tresc = &m.w[l_litery.clone()];
             let pasuje = |ile: usize, z: &Zrodlo| match sasiad {
@@ -840,5 +839,24 @@ mod testy {
         // Dymek zakończony samą godziną pod rozpoznanym cytatem nadal jest w całości cytatem.
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\n16:40\nco o tym sądzisz";
         assert_eq!(podzial(w).1, "co o tym sądzisz");
+    }
+
+    #[test]
+    fn sasiad_z_dopiskiem_wlasciciela_nie_przenosi_cytatu_na_kolejna_linie() {
+        let z = vec![Zrodlo::nowe(
+            Some("Jarvo".into()),
+            1.0,
+            "Pierwsza bardzo długa linia raportu o sprzedaży za cały poprzedni kwartał.\nRaport gotowy",
+        )];
+        let w = "Pierwsza bardzo długa linia raportu o sprzedaży za cały poprzedni kwartał. moje dopiski tutaj\nRaport gotowy wysłałem do księgowości";
+        let c = rozpoznaj(w, &z, &["Jarvo".into()]);
+        assert_eq!(
+            bez_cytatow(w, &c),
+            "moje dopiski tutaj\nRaport gotowy wysłałem do księgowości"
+        );
+        // `pod`: dopisek właściciela na początku kolejnej linii przed cytatem
+        let w = "Raport gotowy\nmoje słowa wcześniej Pierwsza bardzo długa linia raportu o sprzedaży za cały poprzedni kwartał.";
+        let c = rozpoznaj(w, &z, &["Jarvo".into()]);
+        assert_eq!(bez_cytatow(w, &c), "Raport gotowy\nmoje słowa wcześniej");
     }
 }
