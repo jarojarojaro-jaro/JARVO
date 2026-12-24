@@ -36,6 +36,8 @@ przeglądarka (Tailscale) ── :9119 dashboard Hermesa (logowanie hasłem)
       loader dist/index.js (≤ 4 KB, na każdej stronie) wczytuje pakiet z /zasoby dopiero na /jarvo (sekcja 2c)
         ├─ GET  /api/plugins/jarvo-hq/zasoby/<plik> pakiet aplikacji app-<skrót>.js/.css i kroje (gzip, cache na rok)
         ├─ GET  /api/plugins/jarvo-hq/file?path=   podgląd pliku z katalogów floty
+        ├─ POST /api/plugins/jarvo-hq/file/bilet  bilet na jeden plik: film i pobranie bez nagłówka z tokenem
+        ├─ GET  /api/plugins/jarvo-hq/file/wersje?path=  rozmiar filmu i jego lżejszej wersji
         ├─ POST /api/plugins/jarvo-hq/site        link „Odpal” (token) ─► :9120 serwer podglądu stron w pluginie
         ├─ POST /api/plugins/jarvo-hq/reveal      prośba „Pokaż w folderze” ─► pomocnik hosta (explorer.exe)
         ├─ GET  /api/plugins/jarvo-hq/host        czy działa „Pokaż w folderze” (WSL), ścieżki hosta, port podglądu,
@@ -1541,12 +1543,29 @@ innych kanałów etap 6.
 - **Pliki** (`34-pliki.js`): karta pliku z miniaturą, nazwą i główną akcją (**Pobierz**, dla HTML **Odpal**), w menu
   Podgląd, Kopiuj ścieżkę, Otwórz w nowej karcie, Kopiuj obraz, Pokaż w folderze. Podgląd w oknie
   (`sklep.podglad`): obraz, wideo, dźwięk, PDF (w `<iframe sandbox>` z `/file`, z linkiem zapasowym), tekst i kod
-  (HTML jako tekst, bez wykonywania). Blob tylko jako źródło obrazu, wideo i dźwięku albo `<a download>`; SVG nigdy
+  (HTML jako tekst, bez wykonywania). Blob tylko jako źródło obrazu; SVG nigdy
   jako blob (zawsze adres `/file` z CSP sandbox), „Otwórz w nowej karcie” zawsze na `/file`. Ścieżka floty w tekście
   otwiera podgląd: `/opt/data/jarvo/…` (stare rozmowy) i ścieżka pod korzeniem instalacji natywnej (`katalog_danych`
   z `GET /app`: litera dysku dowolnej wielkości, „/” albo „\”, zapis Git Bash `/c/…`, spacje tylko w korzeniu;
   `07-sciezki.js`). Serwer przyjmuje alias `/opt/data/…` i zapis Git Bash także w `/file` i trasach edytora
   (`hq_core.safe_path` → `sciezki.na_dysk`), a ścieżki w odpowiedziach API zawsze z „/”.
+- **Film, dźwięk i „Pobierz”** (`Odtwarzacz` w `34-pliki.js`, `downloadFile` w `10-api.js`): przeglądarka sama pyta
+  o kawałki (Range) i gra przed końcem wczytywania, a pobranie jest zwykłym pobraniem z jej postępem. Żądania
+  `<video>` i `<a download>` nie niosą nagłówka z tokenem, dlatego adres ma bilet z `POST /file/bilet`
+  (`pliki.rs`): losowy, na jeden plik, tylko GET i HEAD `/file`, w pamięci panelu, gaśnie 10 minut po ostatnim
+  użyciu; obie bramy (`wejscie.rs`, `dostep.rs`) wpuszczają z nim bez sesji. Po 10 s ciszy na łączu, po zerwaniu, przy
+  nieznanym formacie i braku pliku okno mówi, co się stało; „Spróbuj ponownie” wraca do tego samego miejsca.
+  W panelu z ikony na iPhonie (`navigator.standalone`) pobranie i „Otwórz w nowej karcie” idą do Safari adresem
+  `x-safari-http(s)://` (iOS 17+), bo w oknie z ikony systemowy podgląd nie ma powrotu do panelu; gdy Safari się nie
+  otworzy, panel to mówi. Miniatura filmu w rozmowie to ikona, bez pobierania pliku.
+- **Lżejsza wersja filmu** (`lekka.rs`): każdy film oddany właścicielowi (`MEDIA:` albo ścieżka w odpowiedzi, wynik
+  i załącznik skończonego zadania) dostaje w tle drugą wersję w `jarvo/state/filmy/`: libx264 medium, CRF 20, yuv420p,
+  faststart, dźwięk AAC bez zmian, inny do AAC 192 kbit/s. Starszy film dostaje ją przy pierwszym otwarciu. Jeden film
+  naraz, `nice 15`, 3 wątki. Wersji nie ma, gdy nie jest mniejsza o co najmniej 25%, film ma mniej niż 1 MB, już mało
+  bitów na piksel albo HDR. Gra ją podgląd i daje „Pobierz”; zanim jest gotowa, idzie oryginał. Oryginał zostaje
+  nietknięty pod swoją ścieżką (agent wgrywa na zewnątrz właśnie jego) i jest w menu jako „Pobierz oryginał”
+  z rozmiarem z `GET /file/wersje`; „Pobierz” po eksporcie w edytorze też daje oryginał. Zmiana filmu unieważnia
+  wersję, a po 30 dniach plik odchodzi i wraca przy otwarciu.
 - **Markdown** (`13-markdown.js`): czysty tokenizer `Md.parsuj` (akapity, nagłówki 1–4, listy do 3 poziomów
   z zadaniami, cytaty, bloki kodu, tabele GFM, linie, pliki `MEDIA:`/📎) i `Md.inline` (pogrubienie, kursywa,
   przekreślenie, kod, linki, gołe adresy, ścieżki floty, obrazy `data:image`). Render tylko przez React, surowy HTML ze

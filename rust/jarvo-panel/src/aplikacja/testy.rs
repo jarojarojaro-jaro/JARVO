@@ -374,8 +374,10 @@ async fn odmowa_modelu_nie_zuzywa_pierwszej_sesji() {
     let pid = ostatni()["id"].as_str().unwrap().to_owned();
     rej.zakoncz_w_tescie(
         &pid,
-        &json!({"status": "completed", "output": "Olek, zaczynam od SQL."}),
+        &json!({"status": "completed", "output": "Olek, zaczynam od SQL.\nMEDIA:/dane/z-rozmowy.mp4"}),
     );
+    let zlecone = crate::lekka::ZLECONE.lock().unwrap().contains("/dane/z-rozmowy.mp4");
+    assert!(zlecone, "film z odpowiedzi idzie po lżejszą wersję");
     assert_eq!(ostatni()["stan"], "gotowe");
     assert!(pierwsza_sesja(&stan.pierwsza).is_some());
     assert_eq!(sesja_w_gotowosci(&stan), wid);

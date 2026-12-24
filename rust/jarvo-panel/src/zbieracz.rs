@@ -1872,6 +1872,19 @@ impl Zbieracz {
                 }
             }
             let wynik = tekst_lub_pusty(Some(&wynik_val));
+            // świeżo skończone zadanie; starsze filmy dostają lżejszą wersję przy otwarciu
+            if stan == "gotowe" && koniec.is_some_and(|k| teraz_epoch() - k < 3600.0) {
+                crate::lekka::z_odpowiedzi(&self.dane, &wynik);
+                let id = SqlValue::Text(tekst_lub_pusty(t.get("id")));
+                let zalaczniki = zapytanie_arc(
+                    &conn,
+                    "SELECT stored_path FROM task_attachments WHERE task_id = ?",
+                    &[id],
+                );
+                for z in zalaczniki.unwrap_or_default() {
+                    crate::lekka::z_odpowiedzi(&self.dane, &format!("MEDIA:{}", tekst_lub_pusty(z.get("stored_path"))));
+                }
+            }
             let tworca = system::py_strip(&tekst_lub_pusty(t.get("created_by"))).to_owned();
             let zlecil = match tworca.to_lowercase().as_str() {
                 "" | "user" | "dashboard" | "cli" => "JARO".to_owned(),
@@ -2631,6 +2644,43 @@ mod testy {
         wykonanie(&profil, "e2", "dm", "failed", T + 1000.0, Some(T + 1500.0));
         let zamkniete = &os(&mut z, T + 1700.0)[1];
         assert_eq!((zamkniete.1.as_str(), zamkniete.3), ("blad", Some(T + 1500.0)));
+    }
+
+    #[test]
+    fn film_skonczonego_zadania_idzie_po_lzejsza_wersje() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        fs::create_dir_all(z.plik.parent().unwrap()).unwrap();
+        let teraz = teraz_epoch();
+        let kanban = Connection::open(&z.kanban_db).unwrap();
+        kanban
+            .execute_batch(&format!(
+                "CREATE TABLE tasks (id TEXT, title TEXT, body TEXT, status TEXT, assignee TEXT, created_by TEXT, \
+                 created_at INTEGER, completed_at INTEGER, result TEXT, session_id TEXT);
+                 CREATE TABLE task_links (child_id TEXT, parent_id TEXT);
+                 CREATE TABLE task_runs (id INTEGER, task_id TEXT, outcome TEXT, summary TEXT, error TEXT, ended_at REAL);
+                 CREATE TABLE task_events (id INTEGER, task_id TEXT, created_at INTEGER);
+                 CREATE TABLE task_attachments (task_id TEXT, stored_path TEXT);
+                 INSERT INTO tasks VALUES
+                   ('nowe', 'Film', '', 'done', 'wideo', 'user', {t}, {t}, 'Gotowe: /dane/z-wyniku.mp4', ''),
+                   ('dawne', 'Film', '', 'done', 'wideo', 'user', {d}, {d}, 'Gotowe: /dane/dawny.mp4', ''),
+                   ('trwa', 'Film', '', 'running', 'wideo', 'user', {t}, NULL, 'Robię /dane/w-toku.mp4', '');
+                 INSERT INTO task_events VALUES (1, 'nowe', {t}), (2, 'dawne', {d}), (3, 'trwa', {t});
+                 INSERT INTO task_attachments VALUES ('nowe', '/dane/kanban/moj film.mp4');",
+                t = teraz as i64 - 5,
+                d = teraz as i64 - 86400,
+            ))
+            .unwrap();
+        assert_eq!(os(&mut z, teraz).len(), 3);
+        let zlecone = crate::lekka::ZLECONE.lock().unwrap().clone();
+        for (film, jest) in [
+            ("/dane/z-wyniku.mp4", true),
+            ("/dane/kanban/moj film.mp4", true),
+            ("/dane/dawny.mp4", false),
+            ("/dane/w-toku.mp4", false),
+        ] {
+            assert_eq!(zlecone.contains(film), jest, "{film}");
+        }
     }
 
     #[test]

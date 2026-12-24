@@ -5,6 +5,12 @@
 - W Aktualizacjach odpowiadasz jednym dotknięciem: Tak, Nie, Napisz, Napraw to, Otwórz, Przeczytane albo Odłóż. Odpowiedź idzie do rozmowy agenta, a przez 5 sekund możesz ją cofnąć.
 - Każde zdanie w Aktualizacjach pochodzi z wpisów agentów i da się je sprawdzić pod „Źródło”; liczby i nazwy, których we wpisie nie ma, program odrzuca. Lista jest po polsku i po angielsku.
 - Sprawa, na którą odpowiedziałeś albo którą odłożyłeś w rozmowie, nie wraca w Aktualizacjach z każdym porannym raportem.
+- Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
+- Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
+- Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.
+- Szkic, z którego nic nie trafiło do notatek, zostaje odłożony zamiast zniknąć po 30 dniach.
+- Każdy oddany film dostaje w tle lżejszą wersję o tej samej jakości na oko, ale wyraźnie mniejszą; to ona gra w podglądzie i idzie przez „Pobierz”, a oryginał zostaje na dysku i w menu jako „Pobierz oryginał”.
+- Film i dźwięk w podglądzie grają od razu, bez czekania na cały plik, „Pobierz” rusza natychmiast z postępem przeglądarki, a na iPhonie z ikony otwiera Safari; gdy łącze milczy albo się zerwie, okno to mówi i wznawia od tego samego miejsca.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
