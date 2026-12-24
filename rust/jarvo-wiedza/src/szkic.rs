@@ -462,10 +462,10 @@ mod testy {
             |l: Vec<Value>| -> Vec<String> { l.iter().map(|x| x["sciezka"].to_string().replace('"', "")).collect() };
         let silnik = n(&["a", "b#X", "c", "d", "e"]);
         assert_eq!(
-            s(uloz(silnik.clone(), &n(&["v", "w", "b", "x", "y"]), 7)),
-            ["v", "w", "b", "x", "a", "y", "c"]
+            s(uloz(&silnik, &n(&["v", "w", "x", "y", "b"]), 7)),
+            ["v", "w", "x", "b", "a", "y", "c"]
         );
-        assert_eq!(s(uloz(silnik.clone(), &[], 3)), ["a", "b#X", "c"]);
+        assert_eq!(s(uloz(&silnik, &[], 3)), ["a", "b#X", "c"]);
     }
 
     #[test]
