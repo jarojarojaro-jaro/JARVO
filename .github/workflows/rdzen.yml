@@ -4,7 +4,7 @@
 # jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe], dla ci jarvo-komputer-proby-<platforma>[.exe] i SUMY.txt
 # (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI).
 #   1. plan (scripts/testy.py plan rdzen): czego brakuje w wydaniu i na których systemach rust/ nie ma zielonych testów,
-#   2. buduj: Linux i Windows, każdy duży program na osobnej maszynie (Linux przez zig dla glibc od 2.28; Windows ze
+#   2. buduj: Linux i Windows, duże programy na osobnych maszynach (Linux przez zig dla glibc od 2.28; Windows ze
 #      statycznym CRT), sprawdzenie, że wstają; macOS (od 11.0) osobno, na jednej maszynie,
 #   3. publikuj: wydanie z Linuksem i Windowsem (nie „latest”: to nie wersja Jarva). Nie czeka na macOS ani na testy
 #      cargo: o tym, czy commit może iść dalej, mówi `scripts/testy.py komplet`, który sprawdza także te testy,
@@ -172,8 +172,9 @@ jobs:
 
   testy:
     name: ${{ matrix.nazwa }}
-    needs: plan
-    if: needs.plan.outputs.testy != '[]'
+    # po budowie, bo konto ma 20 maszyn naraz, a na budowę czekają wszystkie pozostałe przebiegi
+    needs: [plan, buduj]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.testy != '[]' }}
     strategy:
       fail-fast: false
       matrix:
@@ -241,8 +242,12 @@ jobs:
           fi
           # szkic zostaje po przerwanym przebiegu
           gh release delete "$TAG" --yes 2>/dev/null || true
-          gh release create "$TAG" * --draft --target "$GITHUB_SHA" --latest=false --title "jarvo_rdzen $TAG" \
-            --notes "Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt. Pliki macOS dochodzą osobno."
+          wydaj() {
+            gh release create "$TAG" * --draft --latest=false --title "jarvo_rdzen $TAG" "$@" \
+              --notes "Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt. Pliki macOS dochodzą osobno."
+          }
+          # token przebiegu nie postawi tagu na commicie, który zmienia .github/workflows: wtedy tag stoi na main
+          wydaj --target "$GITHUB_SHA" || wydaj
           gh release edit "$TAG" --draft=false --latest=false
 
   dolacz-macos:

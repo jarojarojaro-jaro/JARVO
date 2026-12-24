@@ -183,8 +183,25 @@ jobs:
           path: C:\vcpkg\installed
           key: vcpkg-arm64-${{ hashFiles('vendor/natywne.yaml') }}
 
+      # Paczki Hermesa bez koła dla Windows ARM64 (cryptography, firecrawl-anydoc, davey) uv kompiluje ze źródeł przez 5 min.
+      # Klucz ten sam: nowa wersja Hermesa to budowa od zera w każdej nodze
+      - name: Paczki Pythona ze źródeł między przebiegami (Windows ARM64)
+        id: paczki
+        if: matrix.os == 'windows-11-arm'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: D:\paczki-uv
+          key: uv-arm64-${{ hashFiles('vendor/natywne.yaml') }}
+
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"
+
+      - name: Gotowe paczki Pythona na swoje miejsce (Windows ARM64)
+        if: steps.paczki.outputs.cache-hit == 'true'
+        shell: pwsh
+        run: |
+          $korzen = $env:JARVO_ROOT ? $env:JARVO_ROOT : "$env:LOCALAPPDATA\Jarvo"
+          robocopy D:\paczki-uv "$korzen\program\hermes\cache\uv" /E /NFL /NDL /NJH; if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }
 
       # --- nogi, które zaczynają od wersji `stabilna`: dokładnie polecenie z README, w czasie gdy powstają programy tego kodu
       - name: Wersja stabilna przed aktualizacją (Windows, irm | iex)
@@ -235,6 +252,14 @@ jobs:
         run: |
           if [ "$RUNNER_OS" = macOS ]; then export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"; fi
           curl -fsSL "https://raw.githubusercontent.com/jarojarojaro-jaro/JARVO/$JARVO_REF/jarvo/bootstrap/install.sh" | bash 2>&1 | tee "$RUNNER_TEMP/natywnie-artefakty/instalacja-1.log"
+
+      - name: Zbudowane paczki Pythona do pamięci podręcznej (Windows ARM64)
+        if: matrix.os == 'windows-11-arm' && steps.paczki.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $korzen = $env:JARVO_ROOT ? $env:JARVO_ROOT : "$env:LOCALAPPDATA\Jarvo"
+          Get-ChildItem "$korzen\program\hermes\cache\uv" -ErrorAction SilentlyContinue | Select-Object Name
+          robocopy "$korzen\program\hermes\cache\uv" D:\paczki-uv /E /XD src /XD target /NFL /NDL /NJH; if ($LASTEXITCODE -ge 8) { exit 1 } else { exit 0 }
 
       # bez działającej instalacji kroki na żywo nic nie mówią: zostają logi, migawka i artefakty
       - name: Instalacja gotowa

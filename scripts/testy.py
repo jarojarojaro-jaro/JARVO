@@ -241,9 +241,13 @@ PLATFORMY = {"W64": "windows-x64", "WARM": "windows-arm64", "MARM": "macos-arm64
 CELE = {"windows-x64": "x86_64-pc-windows-msvc", "windows-arm64": "aarch64-pc-windows-msvc",
         "macos-arm64": "aarch64-apple-darwin", "linux-x64": "x86_64-unknown-linux-gnu",
         "linux-arm64": "aarch64-unknown-linux-gnu"}
-# Budowa wydania na kilku maszynach: każdy duży program to osobny przebieg LTO na jednym rdzeniu, a razem na czterech
-# rdzeniach czekały na siebie nawzajem. macOS buduje wszystko na jednej maszynie.
-CZESCI_BUDOWY = {"panel": "jarvo-panel", "jarvo": "jarvo", "reszta": "jarvo-komputer jarvo-wtyczki"}
+# Budowa wydania na kilku maszynach: optymalizacja dużego programu trwa kilka minut, a cztery naraz na czterech rdzeniach
+# czekały na siebie nawzajem. Najwolniejszy Windows x64 ma trzy maszyny, macOS jedną: konto ma 20 maszyn naraz, a w tym
+# samym czasie nogi `natywnie` instalują już wersję stabilną.
+CZESCI_BUDOWY = {"windows-x64": {"panel": "jarvo-panel", "jarvo": "jarvo", "reszta": "jarvo-komputer jarvo-wtyczki"},
+                 "macos-arm64": {"wszystko": "jarvo jarvo-panel jarvo-komputer jarvo-wtyczki"},
+                 **dict.fromkeys(("windows-arm64", "linux-x64", "linux-arm64"),
+                                 {"panel": "jarvo-panel jarvo-komputer jarvo-wtyczki", "jarvo": "jarvo"})}
 PROBY = ("linux-x64", "windows-x64", "macos-arm64")        # platformy ci: także jarvo-komputer ze stykami prób
 
 
@@ -256,10 +260,9 @@ def pliki_wydania(plat: str) -> list[str]:
 def budowy(platformy: list[str]) -> list[dict]:
     """Wiersze macierzy budowy w rdzen.yml."""
     system = {p: SYSTEMY[s] for s, p in PLATFORMY.items()}
-    czesci = {"wszystko": " ".join(CZESCI_BUDOWY.values())}
     return [{"nazwa": f"{p} {c}", "platforma": p, "czesc": c, "os": system[p], "cel": CELE[p], "programy": programy,
              "proby": "1" if p in PROBY and "jarvo-komputer" in programy.split() else ""}
-            for p in platformy for c, programy in (czesci if p.startswith("macos") else CZESCI_BUDOWY).items()]
+            for p in platformy for c, programy in CZESCI_BUDOWY[p].items()]
 
 
 def brak_w_wydaniu(platformy: list[str]) -> list[str]:
