@@ -35,7 +35,7 @@ pub static SEKCJE: [Sekcja; 7] = [
     Sekcja {
         klucz: "stan",
         tytul: "Stan teraz",
-        limit: 25,
+        limit: 12,
     },
     Sekcja {
         klucz: "decyzja",
@@ -132,12 +132,38 @@ impl Czesci {
     pub fn zloz(&self) -> String {
         let mut out = self.wstep.clone();
         for (tytul, tekst) in &self.sekcje {
+            // pusta stała sekcja tylko zajmuje miejsce; wraca z pierwszym wpisem
+            if tekst.trim().is_empty() && SEKCJE.iter().any(|s| s.tytul == tytul) {
+                continue;
+            }
             if !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
             }
             out.push_str(&format!("## {tytul}\n{tekst}"));
         }
         out
+    }
+
+    /// Pogrubione zdanie „W skrócie” pod tytułem mówi, na czym stoimy; zmienia się razem ze stanem.
+    pub fn ustaw_skrot(&mut self, skrot: &str) {
+        let nowe = format!("**{}**", skrot.trim().replace('*', ""));
+        let mut byl = false;
+        let linie: Vec<String> = self
+            .wstep
+            .lines()
+            .map(|l| {
+                if !byl && l.starts_with("**") {
+                    byl = true;
+                    nowe.clone()
+                } else {
+                    l.to_owned()
+                }
+            })
+            .collect();
+        self.wstep = linie.join("\n") + "\n";
+        if !byl {
+            self.wstep.push_str(&format!("\n{nowe}\n\n"));
+        }
     }
 
     /// Linie `- …` stałej sekcji; brak sekcji to pusta lista.

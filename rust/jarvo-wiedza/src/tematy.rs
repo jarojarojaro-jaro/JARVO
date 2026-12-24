@@ -60,7 +60,10 @@ const PROG_TEMATU: f64 = 3.0;
 pub struct Temat {
     pub rel: String,
     pub tytul: String,
+    /// Na czym stoimy: pogrubione zdanie pod tytułem.
     pub streszczenie: String,
+    /// O czym jest temat (`opis` z nagłówka): po tym poznaje się, co do niego należy.
+    pub opis: String,
     pub frazy: Vec<Vec<String>>,
     pub tresc: String,
 }
@@ -94,8 +97,14 @@ pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
                 frazy.push(f);
             }
         }
+        let opis =
+            n.fm.get("opis")
+                .and_then(Value::as_str)
+                .unwrap_or(&n.streszczenie)
+                .to_owned();
         out.push(Temat {
             rel,
+            opis,
             tytul: n.tytul,
             streszczenie: n.streszczenie,
             frazy,
@@ -257,7 +266,7 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         }
     }
     for (s, linie) in &sekcje {
-        if cz.linie(s) != linie.iter().map(String::as_str).collect::<Vec<_>>() || linie.is_empty() {
+        if cz.linie(s) != linie.iter().map(String::as_str).collect::<Vec<_>>() {
             cz.ustaw_linie(s, linie);
         }
     }
@@ -336,11 +345,10 @@ pub fn dodaj_powiazany(tresc: &str, cel: &str) -> String {
     }
 }
 
-/// Treść nowego, pustego tematu ze wszystkimi stałymi sekcjami.
+/// Treść nowego tematu; stałe sekcje pojawiają się z pierwszym wpisem.
 pub fn szablon(tytul: &str, streszczenie: &str) -> String {
-    let sekcje: String = SEKCJE.iter().map(|s| format!("## {}\n\n", s.tytul)).collect();
     format!(
-        "# {tytul}\n\n**{}.**\n\n{sekcje}## Powiązane\n- hub: [[tematy/_hub-tematy]]\n",
+        "# {tytul}\n\n**{}.**\n\n## Powiązane\n- hub: [[tematy/_hub-tematy]]\n",
         normalizuj_spacje(streszczenie).trim_end_matches('.')
     )
 }
@@ -498,10 +506,10 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     if stan.is_empty() && decyzje.is_empty() && inne.is_empty() {
         return String::new();
     }
-    let mut out = vec![format!(
-        "## Główny temat: {} (całość: wiedza_czytaj `{}`)",
-        t.tytul, t.rel
-    )];
+    let mut out = vec![
+        format!("## Główny temat: {} (całość: wiedza_czytaj `{}`)", t.tytul, t.rel),
+        t.streszczenie.clone(),
+    ];
     for (tytul, linie) in [
         ("Stan teraz:", stan),
         ("Decyzje właściciela:", decyzje),

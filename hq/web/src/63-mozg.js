@@ -474,7 +474,7 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const wszystkieOtwarte = czesci.sekcje.length > 0 && otwarte.size === czesci.sekcje.length;
   // główny temat otwiera się od razu na „Stan teraz” i „Decyzje właściciela”
   useEffect(() => {
-    if (w.typ === "temat" && !sekcja) setOtwarte(new Set([0, 1]));        // stałe sekcje: stan i decyzje są pierwsze
+    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.map((x, i) => (/^(Stan t|Decyzje w)/.test(x.tytul) ? i : -1))));
   }, [czesci]);
   // wynik szukania z sekcją (`sciezka#Sekcja` z GET /search): ta część otwarta i przewinięta do niej
   useEffect(() => {

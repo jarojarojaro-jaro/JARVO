@@ -819,11 +819,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         );
         if !self.na_sucho {
             if !przerwany {
-                self.uporzadkuj_pelne()?;
                 // z pełną skrzynką nowy temat powstałby obok tego, o który właśnie prosi czekający szkic
                 if self.raport_i64("pominiete") == 0 {
                     self.nowe_tematy(ix)?;
                 }
+                self.odswiez_stany()?;
                 for rel in std::mem::take(&mut self.powstale) {
                     wpisy.push(format!("powstał główny temat [[{rel}]]"));
                 }
