@@ -470,3 +470,15 @@ fn glb_sparse_tylko_unsigned_i_bez_blednego_indeksu() {
     let stl = zrob(&zbuduj(5121, &[1]), "glb", "stl");
     assert_eq!(trojkaty(&stl), [[0., 0., 0., 9., 9., 9., 0., 1., 0.]]);
 }
+
+#[test]
+fn panorama_png_na_pdf_pomija_nieudany_pomocniczy_jpg() {
+    // ponad 65500 px szerokości i szum > 200 KB po zlib: JPG zawiedzie, ale bezstratny PDF musi przejść
+    let mut stan: u32 = 123_456_789;
+    let ob = RgbImage::from_fn(65_501, 4, |_, _| {
+        stan = stan.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        Rgb([(stan >> 16) as u8, (stan >> 8) as u8, stan as u8])
+    });
+    let pdf = obrazy_do_pdf(&[(png(ob), "png".into())], &Opcje::default()).expect("panorama PDF");
+    assert_eq!(jarvo_konwerter::stron_pdf(&pdf).unwrap(), 1);
+}

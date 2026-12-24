@@ -112,8 +112,9 @@ fn na_strone(ob: &Obraz) -> Wynik<(Vec<u8>, bool)> {
             icc: None,
             surowy_jpg: None,
         };
-        let jpg = obrazy::zapisz(&bez_profilu, "jpg", 92)?;
-        if bez_strat.len() / 4 > jpg.len() {
+        if let Ok(jpg) = obrazy::zapisz(&bez_profilu, "jpg", 92)
+            && bez_strat.len() / 4 > jpg.len()
+        {
             return Ok((jpg, true));
         }
     }
