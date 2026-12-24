@@ -282,16 +282,16 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     let (Some(pierwsze), Some(ostatnie)) = (s.first(), s.last()) else {
         return Ocena::Nieznane;
     };
+    if let Some(i) = s.iter().position(|w| matches!(w.as_str(), "and" | "i" | "then" | "or")) {
+        let (lewo, prawo) = (&s[..i], &s[i + 1..]);
+        if (!lewo.is_empty() && ocen_slowa(lewo, &Value::Null, opis) == Ocena::Placi)
+            || (!prawo.is_empty() && ocen_slowa(prawo, &Value::Null, opis) == Ocena::Placi)
+        {
+            return Ocena::Placi;
+        }
+    }
     if jest(ODCZYT, pierwsze) {
-        let dalej = s
-            .iter()
-            .position(|w| w == "and" || w == "i" || w == "then")
-            .map_or(&[][..], |i| &s[i + 1..]);
-        return if ktores(CZASOWNIKI, dalej) || ktores(DWUZNACZNE, dalej) {
-            Ocena::Placi
-        } else {
-            Ocena::Odczyt
-        };
+        return Ocena::Odczyt;
     }
     let link = matches!(ostatnie.as_str(), "link" | "url") && !jest(CZASOWNIKI, pierwsze);
     if s.len() > 1 && (jest(ODCZYT_KONIEC, ostatnie) || link) {
@@ -335,9 +335,12 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
 
 /// Zapytanie zmieniające do adresu płatności: `POST /v1/charges`, `POST /orders`.
 fn ocen_adres(args: &Value, mapa: &Map<String, Value>, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
-    let zmienia = mapa
-        .iter()
-        .any(|(k, v)| k.eq_ignore_ascii_case("method") && v.as_str().is_some_and(|m| !m.eq_ignore_ascii_case("get")));
+    let mut zmienia = false;
+    kazde_pole(args, 0, &mut |k, v| {
+        zmienia |= k.eq_ignore_ascii_case("method")
+            && v.as_str()
+                .is_some_and(|m| matches!(m.to_ascii_lowercase().as_str(), "post" | "put" | "patch" | "delete"));
+    });
     if !zmienia {
         return Ocena::Nieznane;
     }
@@ -384,10 +387,8 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
         return tu;
     }
     let z_nazwy = ocen_slowa(&s, args, &opis);
-    match z_nazwy {
-        Ocena::Placi => return tu,
-        Ocena::Odczyt => return None,
-        Ocena::NiePlaci | Ocena::Nieznane => {}
+    if z_nazwy == Ocena::Placi {
+        return tu;
     }
     let mapa = args.as_object()?;
     for czynnosc in KLUCZE_CZYNNOSCI
@@ -438,10 +439,7 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
     {
         return tu;
     }
-    if z_nazwy == Ocena::NiePlaci {
-        return None;
-    }
-    if ktores(KLIKNIECIA, &s) {
+    if z_nazwy == Ocena::Nieznane && ktores(KLIKNIECIA, &s) {
         let kupuje = mapa.values().filter_map(Value::as_str).any(|t| {
             let w = slowa(t);
             w.len() <= 8 && !ktores(DWUZNACZNE, &w) && ocen_slowa(&w, args, &opis) == Ocena::Placi
@@ -450,7 +448,23 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
     }
     let przelew = pole(args, "amount kwota", |v| krotki_tekst(v).is_some_and(|t| t != "0")).is_some()
         && pole(args, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()).is_some();
-    if przelew || opis_placi(&opis) { tu } else { None }
+    let przelew_licz = przelew
+        && match z_nazwy {
+            Ocena::Odczyt => {
+                matches!(
+                    s.first().map(String::as_str),
+                    Some("verify" | "validate" | "check" | "sprawdz" | "zweryfikuj")
+                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+            }
+            Ocena::NiePlaci => {
+                matches!(
+                    s.first().map(String::as_str),
+                    Some("update" | "zmien" | "edit" | "edytuj" | "set" | "ustaw")
+                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+            }
+            _ => true,
+        };
+    if przelew_licz || opis_placi(&opis) { tu } else { None }
 }
 
 pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
