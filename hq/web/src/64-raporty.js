@@ -499,7 +499,7 @@ const zyjePytanie = (p, teraz = Date.now() / 1000) => p.odp || !p.termin || p.te
 
 // pytania o fakty jedno po drugim: jedna odpowiedź na wszystkie zamiast czterech razy „Podaj”
 function razemAkt(pytania) {
-  const fakty = pytania.filter(([p]) => p.dane), wspolne = fakty.filter(([p]) => p.odp === fakty[0][0].odp && p.odp_at === fakty[0][0].odp_at);
+  const fakty = pytania.filter(([p]) => p.dane && p.powod !== "reka"), wspolne = fakty.filter(([p]) => p.odp === fakty[0][0].odp && p.odp_at === fakty[0][0].odp_at);
   const razem = wspolne.length > 1 ? wspolne.map(([, i]) => i) : [];
   return pytania.filter(([, i]) => !razem.includes(i) || i === razem[0]).map(([, i]) => (i === razem[0] ? razem : [i]));
 }
