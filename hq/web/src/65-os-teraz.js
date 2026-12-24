@@ -16,7 +16,7 @@ Object.assign(SLOWNIK.pl, {
   "ost.n_pracuje": "pracuje", "ost.n_brak": "bez pracy", "ost.czekasz": "czekasz na to", "ost.pytanie": "pyta Cię",
   "ost.po_pracy": "skończył, a jego procesy dalej działają", "ost.do": "jeszcze ok. {ile}",
   "ost.w_tle": { one: "{n} praca w tle, prawie nic nie bierze", few: "{n} prace w tle, prawie nic nie biorą", many: "{n} prac w tle, prawie nic nie biorą", other: "{n} pracy w tle, prawie nic nie biorą" },
-  "ost.reszta": "Reszta serwera", "ost.silnik": "Panel i silnik Jarva", "ost.uslugi": "Usługi serwera", "ost.system": "System",
+  "ost.reszta": "Reszta serwera", "ost.silnik": "Panel i silnik Jarva", "ost.uslugi": "Usługi serwera", "ost.system": "System", "ost.zabrane": "Zabrane przez dostawcę serwera",
   "ost.pamiec": "Pamięć", "ost.procesor": "Procesor", "ost.gdzie": "Gdzie", "ost.model": "Model", "ost.zlecil": "Zlecił", "ost.od": "Od",
   "ost.programy": "Co dokładnie działa", "ost.rdzenie": "{ile} z {z} rdzeni", "ost.z_pamieci": "{ile} z {z}",
   "ost.usluga": "usługa serwera", "ost.stare": "Obraz sprzed {ile}. Panel go nie odświeża.", "ost.bez_pomiaru": "Na tym komputerze nie ma pomiaru zużycia.",
@@ -34,7 +34,7 @@ Object.assign(SLOWNIK.en, {
   "ost.n_pracuje": "working", "ost.n_brak": "idle", "ost.czekasz": "you are waiting for this", "ost.pytanie": "asking you",
   "ost.po_pracy": "finished, but its processes are still running", "ost.do": "about {ile} left",
   "ost.w_tle": { one: "{n} background job using almost nothing", other: "{n} background jobs using almost nothing" },
-  "ost.reszta": "Rest of the server", "ost.silnik": "Jarvo panel and engine", "ost.uslugi": "Server services", "ost.system": "System",
+  "ost.reszta": "Rest of the server", "ost.silnik": "Jarvo panel and engine", "ost.uslugi": "Server services", "ost.system": "System", "ost.zabrane": "Taken by the server provider",
   "ost.pamiec": "Memory", "ost.procesor": "CPU", "ost.gdzie": "Where", "ost.model": "Model", "ost.zlecil": "Requested by", "ost.od": "Since",
   "ost.programy": "What exactly is running", "ost.rdzenie": "{ile} of {z} cores", "ost.z_pamieci": "{ile} of {z}",
   "ost.usluga": "server service", "ost.stare": "This picture is {ile} old. The panel is not refreshing it.", "ost.bez_pomiaru": "Usage is not measured on this computer.",
@@ -131,14 +131,15 @@ function useKolory(prace) {
 }
 
 function OstSerwer({ s, prace, reszta, kolor }) {
-  const r = s.rdzenie, winny = ostWinny(prace);
+  // rdzenie, których gospodarz maszyny teraz nie daje, nie są wolne, choć nikt z floty ich nie używa
+  const r = s.rdzenie, winny = ostWinny(prace), ile = ostProcent((s.zajete || 0) + (s.zabrane || 0), r);
   const czesci = prace.filter((p) => (p.cpu || 0) >= 0.05).sort((a, b) => b.cpu - a.cpu);
-  const tlo = reszta.concat(prace.filter((p) => (p.cpu || 0) < 0.05)).reduce((n, p) => n + (p.cpu || 0), 0);
+  const tlo = reszta.concat(prace.filter((p) => (p.cpu || 0) < 0.05)).reduce((n, p) => n + (p.cpu || 0), s.zabrane || 0);
   const zdanie = s.stan === "wolna" ? T("ost.z_wolna")
     : winny ? T(`ost.z_${s.stan}`, { kto: ostKtoWinny(winny), ile: ostProcent(winny.cpu, r) }) : T("ost.z_bez_kogo");
   return html`<div class=${cx("j-ost-serwer", `is-${s.stan}`)}>
-    <p class="j-ost-s-g"><b>${T("ost.serwer")}</b><em>${T(`ost.m_${s.stan}`)}</em><strong>${ostProcent(s.zajete, r)}</strong></p>
-    <div class="j-ost-pasek" role="img" aria-label=${`${T("ost.serwer")}: ${ostProcent(s.zajete, r)}`}>
+    <p class="j-ost-s-g"><b>${T("ost.serwer")}</b><em>${T(`ost.m_${s.stan}`)}</em><strong>${ile}</strong></p>
+    <div class="j-ost-pasek" role="img" aria-label=${`${T("ost.serwer")}: ${ile}`}>
       ${czesci.map((p) => html`<i key=${p.id} title=${`${ostNazwa(p)}: ${ostProcent(p.cpu, r)}`} style=${{ width: `${p.cpu / r * 100}%`, background: kolor(p.id) }}></i>`)}
       <i class="is-tlo" title=${`${T("ost.reszta")}: ${ostProcent(tlo, r)}`} style=${{ width: `${tlo / r * 100}%` }}></i>
       <span class="j-ost-limit" style=${{ left: `${(s.limit || 0.8) * 100}%` }}></span>
@@ -248,6 +249,7 @@ function OsfTeraz({ zadania, dziala }) {
       ${wTle && html`<ul class="j-osf-ul">${o.wTle.map(wiersz)}</ul>`}`}
     ${o.serwer && html`<dl class="j-ost-reszta"><dt>${T("ost.reszta")}</dt>
       ${o.reszta.map((p) => html`<dd key=${p.id}>${ostNazwa(p)} <b>${ostProcent(p.cpu, r)}</b></dd>`)}
+      ${(o.serwer.zabrane || 0) / r >= 0.01 && html`<dd>${T("ost.zabrane")} <b>${ostProcent(o.serwer.zabrane, r)}</b></dd>`}
       <dd>${T("ost.pamiec")} <b>${T("ost.z_pamieci", { ile: ostPamiec(o.serwer.pamiec_zajeta), z: ostPamiec(o.serwer.pamiec_razem) })}</b></dd></dl>`}
   </section>`;
 }

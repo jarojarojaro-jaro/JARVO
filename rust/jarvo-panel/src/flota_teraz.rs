@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -70,6 +70,8 @@ pub(crate) struct Teraz {
     w_tle: HashMap<String, WTle>,
     modele: HashMap<String, (Option<SystemTime>, String)>,
     zdalne_trwa: Arc<AtomicBool>,
+    odpoczynek: bool,
+    pierwszy: Instant,
 }
 
 impl Teraz {
@@ -84,7 +86,15 @@ impl Teraz {
             w_tle: HashMap::new(),
             modele: HashMap::new(),
             zdalne_trwa: Arc::new(AtomicBool::new(false)),
+            odpoczynek: false,
+            pierwszy: Instant::now(),
         }
+    }
+
+    /// Ta runda bez pomiaru: nikt nie patrzy na oś, a poprzednia go zrobiła.
+    pub(crate) fn odpoczywa(&mut self) -> bool {
+        self.odpoczynek = !self.odpoczynek && !patrzy();
+        self.odpoczynek && self.pierwszy.elapsed().as_secs() > 30
     }
 
     pub(crate) fn konfiguracja(&self) -> Konfiguracja {
@@ -215,8 +225,7 @@ impl Teraz {
 
     /// Obciążenie pozostałych maszyn w tle i tylko wtedy, gdy ktoś patrzy na oś.
     fn zmierz_zdalne(&self, konf: &Konfiguracja) {
-        let patrzy = (epoka() as u64).saturating_sub(OGLADANY.load(Ordering::Relaxed)) < OGLADANY_S;
-        if !patrzy || konf.pomiar.is_empty() || self.zdalne_trwa.swap(true, Ordering::AcqRel) {
+        if !patrzy() || konf.pomiar.is_empty() || self.zdalne_trwa.swap(true, Ordering::AcqRel) {
             return;
         }
         let (stan, konf, trwa) = (self.stan.clone(), konf.clone(), Arc::clone(&self.zdalne_trwa));
@@ -511,6 +520,10 @@ pub(crate) fn router(home: &Path) -> Router {
         .with_state(stan.join(miejsce::PLIK_OBRAZU))
 }
 
+fn patrzy() -> bool {
+    (epoka() as u64).saturating_sub(OGLADANY.load(Ordering::Relaxed)) < OGLADANY_S
+}
+
 /// Widok jest otwarty: obciążenie pozostałych maszyn odświeża się tylko wtedy.
 pub(crate) fn ktos_patrzy() {
     OGLADANY.store(epoka() as u64, Ordering::Relaxed);
@@ -586,6 +599,7 @@ mod testy {
         let obraz = Obraz {
             rdzenie: 4,
             zajete: 3.6,
+            zabrane: 0.0,
             pamiec_razem: 32 << 30,
             pamiec_zajeta: 8 << 30,
             jarvo_czeka: Some(0.3),

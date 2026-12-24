@@ -2000,7 +2000,7 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
 
 #### Kto, co, czym: obraz „teraz”
 
-Góra widoku (`65-os-teraz.js`) pokazuje, kto pracuje, nad czym, na czym i ile naprawdę zajmuje. Obraz składa co 5 s
+Góra widoku (`65-os-teraz.js`) pokazuje, kto pracuje, nad czym, na czym i ile naprawdę zajmuje. Obraz składa co 5 s (co 10 s, gdy nikt nie patrzy)
 `rust/jarvo-panel/src/flota_teraz.rs` i zapisuje w `state/flota-teraz.json`; czytają go widok (`GET /flota/teraz`, co 5 s,
 tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszyscy widzą to samo.
 
@@ -2018,7 +2018,8 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   przy otwartym widoku (co 3 min) i przy pytaniu o miejsce. Tunel i przekierowanie portu nie są pracą na maszynie.
 - **Stan serwera** liczy się od limitu prac floty (80%): od 60% limitu zajęty, od 90% „pracuje pełną parą”. Przeciążony
   jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
-  czasu z ostatnich 10 s), bo prace w tle mu ustępują.
+  czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
+  są osobną pozycją i nie liczą się jako wolne.
 - **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
   obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
   mówi, nad czym pracuje.

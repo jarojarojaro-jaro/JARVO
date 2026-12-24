@@ -194,6 +194,7 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
         if maszyna == SERWER { (ile - widac).max(0.0) } else { ile }
     };
     let wszystko = serwer["zajete"].as_f64().unwrap_or(0.0);
+    let zabrane = serwer["zabrane"].as_f64().unwrap_or(0.0);
     let ustapi: f64 = prace.iter().filter(|x| nazwana(x) && !ma(x)).map(cpu).sum();
     let zajete = if wlasciciela {
         // praca w tle ustępuje: licznikiem jest to, co zostanie, gdy odda procesor
@@ -206,6 +207,7 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
     } else {
         let czeka = prace.iter().any(|x| ma(x) && !moje(x) && nazwana(x));
         wszystko
+            + zabrane
             + rezerwacje.iter().map(|r| zarezerwowane(r, SERWER)).sum::<f64>()
             + if czeka { ZAPAS_WLASCICIELA } else { 0.0 }
     };
@@ -338,7 +340,10 @@ pub fn zapytaj(stan: &Path, konf: &Konfiguracja, p: &Prosba) -> Result<Odpowiedz
     let teraz = crate::czas::epoch();
     let mut zajete = rezerwacje(stan, teraz);
     // to samo zadanie pyta drugi raz (kolejny etap): nowa rezerwacja zastępuje starą
-    zajete.retain(|r| p.pid.is_none() || r["pid"].as_i64() != p.pid.map(i64::from));
+    zajete.retain(|r| match p.pid {
+        Some(pid) => r["pid"].as_i64() != Some(i64::from(pid)),
+        None => !(r["pid"].is_null() && r["kto"] == p.kto.as_str() && r["opis"] == p.opis.as_str()),
+    });
     let odp = rozstrzygnij(&obraz, &zajete, p, konf, teraz);
     let maszyna = match &odp {
         Odpowiedz::Wolne { .. } => Some(SERWER),
@@ -455,7 +460,7 @@ fn zmierz_teraz(konf: &Konfiguracja) -> Option<Obraz> {
 /// Wiersz serwera w obrazie. Pełna para to jeszcze nie przeciążenie: prace w tle ustępują Jarvowi, więc przeciążony
 /// jest dopiero serwer, na którym żywy Jarvo naprawdę czeka na procesor.
 pub fn serwer_json(o: &Obraz, limit: f64) -> Value {
-    let stan = match stan_maszyny(o.zajete, o.rdzenie as f64, limit) {
+    let stan = match stan_maszyny(o.zajete + o.zabrane, o.rdzenie as f64, limit) {
         "wolna" => "wolna",
         _ if o.jarvo_czeka.is_some_and(|c| c >= JARVO_CZEKA) => "przeciazona",
         inny => inny,
@@ -465,6 +470,7 @@ pub fn serwer_json(o: &Obraz, limit: f64) -> Value {
         "rdzenie": o.rdzenie,
         "limit": limit,
         "zajete": zaokr(o.zajete),
+        "zabrane": zaokr(o.zabrane),
         "pamiec_razem": o.pamiec_razem,
         "pamiec_zajeta": o.pamiec_zajeta,
         "jarvo_czeka": o.jarvo_czeka,
@@ -536,7 +542,7 @@ mod testy {
     /// 24.12 14:49: render Jarva dla właściciela i trzy ciężkie testy podagentów naraz.
     fn obraz() -> Value {
         json!({"at": T, "maszyny": [
-            {"id": "serwer", "rdzenie": 4, "zajete": 3.7},
+            {"id": "serwer", "rdzenie": 4, "zajete": 3.7, "zabrane": 0.3},
             {"id": "flota-01", "zajete": 3.4, "pomiar_at": T - 20.0, "kto": ["HarnessGoose"]},
             {"id": "flota-03", "stan": "spi", "kto": []}
         ], "prace": [

@@ -39,6 +39,7 @@ const TYTUL_MAKS: usize = 120;
 const WYNIK_MAKS: usize = 300;
 pub(crate) const TEKST_MAKS: usize = 20_000;
 const ZAKLADKA_S: f64 = 120.0;
+const ZAKLADKA_WIERSZY: i64 = 100;
 const WYNIK_WSTECZ_S: f64 = 2.0 * 86400.0;
 const ZAJETY_S: f64 = 600.0;
 /// Rutyna dłuższa niż tyle jest na osi jako praca w toku; krótsza pojawia się dopiero z raportem.
@@ -265,12 +266,15 @@ struct Zbieracz {
     wpisy_omp_syg: Option<Option<StatSciezki>>,
     wpisy_omp_cache: Arc<Vec<(String, Wpis)>>,
     runda_at: f64,
+    /// Najwyższy `rowid` przebiegów z poprzedniego odczytu: od drugiego bazę czyta się tylko od tego miejsca, bo
+    /// kolumna czasu nie ma indeksu, a wiersze są duże.
+    przebiegi_rowid: i64,
     /// Ostatnia wiadomość właściciela w trwającej turze sesji omp, która mówi, nad czym sesja pracuje.
     tematy: HashMap<String, String>,
     /// Zwykły czas pracy o danym tytule (`zwykle_trwa`).
     trwaja: HashMap<String, Option<f64>>,
-    /// Podagenci i prace w tle sesji omp na tę rundę: klucz sesji i jej lista z panelu.
-    prace: Listy,
+    /// Podagenci i prace w tle sesji omp na tę rundę: klucz sesji i jej lista z panelu; brak = runda ich nie czytała.
+    prace: Option<Listy>,
     zmienione: Vec<(String, Map<String, Value>)>,
 }
 
@@ -942,9 +946,10 @@ impl Zbieracz {
             wpisy_omp_syg: None,
             wpisy_omp_cache: Arc::new(Vec::new()),
             runda_at: 0.0,
+            przebiegi_rowid: 0,
             tematy: HashMap::new(),
             trwaja: HashMap::new(),
-            prace: Vec::new(),
+            prace: None,
             zmienione: Vec::new(),
         }
     }
@@ -1395,10 +1400,14 @@ impl Zbieracz {
                    LEFT JOIN czlonkowie c ON c.watek_id = p.watek_id AND c.agent = p.agent AND c.rola = p.rola \
                    WHERE ";
         let mut wiersze: Map<String, Value> = Map::new();
+        let ostatni: i64 =
+            zablokuj(conn.as_ref()).query_row("SELECT COALESCE(MAX(rowid), 0) FROM przebiegi", [], |r| r.get(0))?;
+        // przy pustej albo podmienionej bazie zapas schodzi poniżej zera i czyta się całość
+        let od_wiersza = std::mem::replace(&mut self.przebiegi_rowid, ostatni).min(ostatni) - ZAKLADKA_WIERSZY;
         for row in zapytanie_arc(
             &conn,
-            &format!("{sql}p.utworzony_at > ? ORDER BY p.utworzony_at"),
-            &[SqlValue::Real(znak - ZAKLADKA_S)],
+            &format!("{sql}p.rowid > ? AND p.utworzony_at > ? ORDER BY p.utworzony_at"),
+            &[SqlValue::Integer(od_wiersza), SqlValue::Real(znak - ZAKLADKA_S)],
         )? {
             let id = tekst_lub_pusty(row.get("id"));
             wiersze.insert(id, Value::Object(row));
@@ -2493,13 +2502,16 @@ impl Zbieracz {
     /// Podagenci (`a:`) i prace w tle (`b:`) z listy rozmówcy: jeden wpis na bieg, od startu do końca z wynikiem.
     /// Zlecenie i odpowiedź zostają w rozmowie sesji; na osi jest nazwa, jedno zdanie, model i maszyny.
     fn podagenci(&mut self, teraz: f64) -> Wynik<()> {
+        let Some(prace) = self.prace.take() else {
+            return Ok(());
+        };
         let mut otwarte: HashMap<String, Map<String, Value>> = HashMap::new();
         for prefiks in ["a:", "b:"] {
             for w in self.otwarte_wpisy(prefiks)? {
                 otwarte.insert(tekst_lub_pusty(w.get("id")), w);
             }
         }
-        for (klucz, lista) in std::mem::take(&mut self.prace) {
+        for (klucz, lista) in prace {
             for p in &lista {
                 let napis = |k: &str| p.get(k).and_then(Value::as_str).unwrap_or("");
                 let Some(od) = p.get("od").and_then(Value::as_f64) else {
@@ -2752,14 +2764,32 @@ impl TuraOmp {
 }
 
 fn tury_omp(conn: &Arc<Mutex<Connection>>) -> Wynik<HashMap<String, TuraOmp>> {
-    let wiersze = zapytanie_arc(
+    // lista stanów taka jak w indeksie `przebiegi_aktywne`, a dalej indeks wątku: tabela ma tysiące dużych wierszy
+    let trwajace = zapytanie_arc(
         conn,
-        "SELECT p.agent, p.id, p.utworzony_at, t.start, w.tekst FROM przebiegi p JOIN \
-         (SELECT agent, MAX(utworzony_at) AS start FROM przebiegi WHERE agent LIKE 's:%' AND stan = 'pracuje' GROUP BY agent) t \
-         ON t.agent = p.agent LEFT JOIN wpisy w ON w.id = p.wpis_id WHERE p.utworzony_at >= t.start AND p.stan IN ('pracuje', 'wlaczony') \
-         ORDER BY p.utworzony_at",
+        "SELECT agent, watek_id, MAX(utworzony_at) AS start FROM przebiegi WHERE stan IN \
+         ('kolejka','wysylanie','przyjety','pracuje','czeka_na_ture','czeka_na_zgode','zatrzymywanie','dopisany') \
+         AND stan = 'pracuje' AND agent LIKE 's:%' GROUP BY agent",
         &[],
     )?;
+    let mut wiersze = Vec::new();
+    for t in trwajace {
+        let start = t.get("start").cloned().unwrap_or(Value::Null);
+        for mut r in zapytanie_arc(
+            conn,
+            "SELECT p.agent, p.id, p.utworzony_at, w.tekst FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id \
+             WHERE p.watek_id = ? AND p.utworzony_at >= ? AND p.agent = ? AND p.stan IN ('pracuje', 'wlaczony') \
+             ORDER BY p.utworzony_at",
+            &[
+                sql_z_value(t.get("watek_id").unwrap_or(&Value::Null)),
+                sql_z_value(&start),
+                sql_z_value(t.get("agent").unwrap_or(&Value::Null)),
+            ],
+        )? {
+            r.insert("start".to_owned(), start.clone());
+            wiersze.push(r);
+        }
+    }
     let mut tury: HashMap<String, TuraOmp> = HashMap::new();
     for r in wiersze {
         let kiedy = float_lub_zero(r.get("utworzony_at"))?;
@@ -2819,12 +2849,16 @@ fn liczba_sekund(v: &Value) -> Option<f64> {
     }
 }
 
-/// Runda osi i obrazu „teraz”: pomiar i listy sesji omp idą najpierw, bo z nich są wpisy podagentów.
+/// Runda osi i obrazu „teraz”: pomiar i listy sesji omp idą najpierw, bo z nich są wpisy podagentów. Gdy nikt nie
+/// patrzy, obraz jest co drugą rundę; polecenie i blok przed turą biorą obraz do 20 s.
 fn runda_z_obrazem(
     z: &mut Zbieracz,
     teraz: &mut Teraz,
     rej: &crate::rejestr::Rejestr,
 ) -> Wynik<Option<Vec<Map<String, Value>>>> {
+    if teraz.odpoczywa() {
+        return z.runda();
+    }
     let wpisy = z.wpisy_omp();
     let konf = teraz.konfiguracja();
     let mut listy: Listy = wpisy
@@ -2832,7 +2866,7 @@ fn runda_z_obrazem(
         .map(|(k, _)| (k.clone(), rej.podagenci_sesji(&format!("s:{k}"))))
         .collect();
     let obraz = teraz.zmierz(&konf, &wpisy, &mut listy);
-    z.prace = listy.clone();
+    z.prace = Some(listy.clone());
     let zmiany = z.runda();
     let otwarte = z.otwarte()?;
     teraz.zapisz(&konf, &wpisy, &listy, &otwarte, obraz.as_ref(), &mut |t| {
@@ -2895,7 +2929,9 @@ pub(crate) fn podglad(dane: &Path, rej: &crate::rejestr::Rejestr, wyjscie: &Path
     for i in 0..rund {
         let t = std::time::Instant::now();
         rej.omp_czujnik_tik_sync();
-        crate::flota_teraz::ktos_patrzy();
+        if std::env::var_os("OSF_NIKT").is_none() {
+            crate::flota_teraz::ktos_patrzy();
+        }
         let przed = procesor();
         z.runda_at = 0.0;
         let _ = runda_z_obrazem(&mut z, &mut teraz, rej).map_err(|e| eprintln!("{}", e.nazwa()));
@@ -3133,19 +3169,21 @@ mod testy {
             ]);
             vec![("op".to_owned(), w.as_array().unwrap().clone())]
         };
-        z.prace = prace("pracuje");
+        z.prace = Some(prace("pracuje"));
         assert_eq!(
             os(&mut z, 130.0).iter().map(|w| w.1.as_str()).collect::<Vec<_>>(),
             ["w_toku", "w_toku"]
         );
-        z.prace = prace("gotowe");
+        z.prace = Some(prace("gotowe"));
         let w = os(&mut z, 190.0);
         assert_eq!(
             (w[0].0.as_str(), w[0].1.as_str(), w[0].3),
             ("Render: film", "gotowe", Some(180.0))
         );
         assert_eq!(w[1].1, "w_toku");
-        // lista bez pracy: skończyła się poza listą
+        // runda bez listy niczego nie zamyka, a lista bez pracy mówi, że skończyła się poza nią
+        assert_eq!(os(&mut z, 195.0)[1].1, "w_toku");
+        z.prace = Some(Vec::new());
         assert_eq!(os(&mut z, 200.0)[1].1, "gotowe");
     }
 
