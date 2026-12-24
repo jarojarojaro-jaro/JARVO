@@ -297,17 +297,15 @@ function MozgWiersz({ n, href, gdzie, otwarta, opis }) {
 const mozgTematy = (wezly) => wezly.filter((n) => n.temat).sort((a, b) => (b.temat.ostatni || "").localeCompare(a.temat.ostatni || "") || mozgNowsze(a, b));
 
 // wejście do Mózgu: główne tematy (nazwa, jedno zdanie, kiedy ostatnio), pod nimi działy z opisem; obok mapa
-function MozgWejscie({ tematy, mapa, href, hrefNotatki, nazwaKat, barwa, przeglad, children }) {
-  const dzialy = mapa.kat.filter((d) => d.ile > 0 && d.k !== "tematy");
-  return html`<section class="j-mozg-wejscie j-mozg-przewin" aria-label=${L("Spis Mózgu", "Brain contents")}>
-    ${tematy.length > 0 && html`<h2>${L("Główne tematy", "Main topics")} <span>${tematy.length}</span></h2>
-      <ul class="j-mozg-tematy">${tematy.map((n) => html`<li key=${n.id} style=${{ "--c": barwa("tematy") }}><a class="j-mozg-wiersz" href=${hrefNotatki(n.id)}>
-        <span class="j-mozg-wt">${n._t}</span><span class="j-mozg-wd">${mozgData(n.temat.ostatni || n.zmieniono)}</span>
-        ${n.opis && html`<span class="j-mozg-wo">${mozgCzysty(n.opis, 160)}</span>`}</a></li>`)}</ul>`}
+function MozgWejscie({ wezly, mapa, href, hrefNotatki, nazwaKat, barwa, przeglad, children }) {
+  const tematy = mozgTematy(wezly);
+  const wiersz = (id, k, cel, nazwa, ile, opis) => html`<li key=${id} style=${{ "--c": barwa(k) }}><a class="j-mozg-wiersz" href=${cel}>
+    <span class="j-mozg-wt">${nazwa}</span><span class="j-mozg-wd">${ile}</span><span class="j-mozg-wo">${opis}</span></a></li>`;
+  return html`<section class="j-mozg-wejscie j-mozg-przewin">
+    ${tematy[0] && html`<h2>${L("Główne tematy", "Main topics")}</h2>
+      <ul class="j-mozg-tematy">${tematy.map((n) => wiersz(n.id, "tematy", hrefNotatki(n.id), n._t, mozgData(n.temat.ostatni || n.zmieniono), n.opis))}</ul>`}
     <h2>${L("Działy", "Sections")}</h2>
-    <ul>${dzialy.map((d) => html`<li key=${d.k} style=${{ "--c": barwa(d.k) }}><a class="j-mozg-wiersz" href=${href({ k: d.k, g: "", o: "" })}>
-      <span class="j-mozg-wt">${nazwaKat(d)}</span><span class="j-mozg-wd">${d.ile}</span>
-      ${d.opis && html`<span class="j-mozg-wo">${L(d.opis, d.opis_en || d.opis)}</span>`}</a></li>`)}</ul>
+    <ul>${mapa.kat.filter((d) => d.ile && d.k !== "tematy").map((d) => wiersz(d.k, d.k, href({ k: d.k, g: "", o: "" }), nazwaKat(d), d.ile, L(d.opis, d.opis_en || d.opis)))}</ul>
     ${przeglad && html`<a class="j-mozg-naj" href=${przeglad}>${L("Najważniejsze", "Key points")} →</a>`}
     ${children}
   </section>`;
@@ -474,9 +472,9 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const [otwarte, setOtwarte] = useState(() => new Set());
   const przelacz = (i, on) => setOtwarte((s) => { const x = new Set(s); if (on) x.add(i); else x.delete(i); return x; });
   const wszystkieOtwarte = czesci.sekcje.length > 0 && otwarte.size === czesci.sekcje.length;
-  // główny temat otwiera się od razu na „Stan teraz” i decyzjach
+  // główny temat otwiera się od razu na „Stan teraz” i „Decyzje właściciela”
   useEffect(() => {
-    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.flatMap((x, i) => (/^(Stan teraz|Decyzje właściciela)$/.test(x.tytul) ? [i] : []))));
+    if (w.typ === "temat" && !sekcja) setOtwarte(new Set([0, 1]));        // stałe sekcje: stan i decyzje są pierwsze
   }, [czesci]);
   // wynik szukania z sekcją (`sciezka#Sekcja` z GET /search): ta część otwarta i przewinięta do niej
   useEffect(() => {
@@ -758,7 +756,7 @@ function MozgWidok() {
         ${kat.opis && !wGrupie && html`<p class="j-mozg-opis">${L(kat.opis, kat.opis_en || kat.opis)}</p>`}
         ${link && html`<a class="j-mozg-przeglad" href=${link}>${L("Przegląd tej części", "Overview of this part")} →</a>`}
       </div>`}
-      ${wejscie && html`<${MozgWejscie} tematy=${mozgTematy(wid.wezly)} mapa=${mapa} href=${href} hrefNotatki=${hrefNotatki} nazwaKat=${nazwaKat} barwa=${barwaCzesci} przeglad=${link}>
+      ${wejscie && html`<${MozgWejscie} wezly=${wid.wezly} mapa=${mapa} href=${href} hrefNotatki=${hrefNotatki} nazwaKat=${nazwaKat} barwa=${barwaCzesci} przeglad=${link}>
         ${pusto && html`<p class="j-mozg-pusto">${L("Mózg rośnie z rozmów: pierwsze notatki o Tobie, markach i projektach powstają po pierwszym spotkaniu i pierwszej sesji.",
           "The brain grows from your talks: the first notes about you, your brands and projects appear after the first meeting and the first session.")}</p>`}
         ${wid.wbudowane > 0 && html`<button type="button" class="j-mozg-wbud" aria-pressed=${wbud} onClick=${przelaczWbud}

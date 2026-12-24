@@ -1,6 +1,6 @@
 """Główne tematy (docs/WIEDZA.md §6b): rozmowa → właściwy temat → następna rozmowa to wie; temat zakłada się sam i nie
 powstaje drugi raz; nowsza decyzja wygrywa z odesłaniem do starej; żaden fakt nie ginie; sekcje nie rosną bez końca;
-prośby właściciela „zrób główny temat X” i „połącz X z Y”; licznik w statusie; świeża instalacja nie ma cudzych tematów."""
+prośby właściciela „zrób główny temat X” i „połącz X z Y”; drugi krok szukania; licznik w statusie; świeża instalacja nie ma cudzych tematów."""
 import json
 import re
 
@@ -75,13 +75,17 @@ def notatki(sk):
             if p.parts[len(sk.root.parts)] not in ("skrzynka", "zrodla") and not p.name.startswith("_") and "/" in str(p.relative_to(sk.root))}
 
 
-def przypomnienie(sk, monkeypatch, pytanie, sesja="nowa"):
-    dane = sk.root.parents[1]
-    profil = dane / "profiles" / "jarvo"
+def dostawca(sk, monkeypatch, sesja="nowa"):
+    profil = sk.root.parents[1] / "profiles" / "jarvo"
     profil.mkdir(parents=True, exist_ok=True)
     monkeypatch.setenv("HERMES_HOME", str(profil))
     p = pl.SkarbiecProvider()
     p.initialize(sesja, hermes_home=str(profil), agent_context="subagent", platform="cli")
+    return p
+
+
+def przypomnienie(sk, monkeypatch, pytanie, sesja="nowa"):
+    p = dostawca(sk, monkeypatch, sesja)
     try:
         p.system_prompt_block()
         return p.prefetch(pytanie)
@@ -246,3 +250,25 @@ def test_swieza_instalacja_bez_cudzych_tematow_a_aktualizacja_ich_nie_rusza(sk, 
     stan = (sk.root / ".tematy.json").read_bytes()
     _w_main(["--skarbiec", str(sk.root), "--stan", str(sk.stan), "zasiej", "--fleet", str(tmp_path / "fleet.json")])
     assert p.read_bytes() == przed and (sk.root / ".tematy.json").read_bytes() == stan
+
+
+def test_drugi_krok_szukania_znajduje_w_surowej_rozmowie(sk, monkeypatch):
+    """Rzecz, której nie ma w żadnej notatce: `dokladnie` przegląda surowe zapisy wzorami modelu i oddaje odpowiedź ze
+    źródłem; bez `dokladnie` model nie jest wołany, a agent marki nie dostaje drugiego kroku."""
+    surowa = sk.root / "zrodla" / "rozmowy" / "2026-10-19-jarvo-karta.md"
+    surowa.parent.mkdir(parents=True, exist_ok=True)
+    surowa.write_text("# Rozmowa\nKarta wirtualna kosztuje 10 USD jednorazowo, doładowania osobno 5%.\n", encoding="utf-8")
+    pytania = []
+
+    def model(system, user, tokeny, szybko):
+        assert szybko
+        pytania.append(user)
+        if len(pytania) == 1:
+            return json.dumps({"szukaj": [{"wzor": "10 (usd|dolar)", "gdzie": "zrodla/"}], "czytaj": []})
+        assert "zrodla/rozmowy/2026-10-19-jarvo-karta" in user and "jednorazowo" in user
+        return json.dumps({"odpowiedz": "Tak, 10 USD to opłata jednorazowa.", "zrodla": ["zrodla/rozmowy/2026-10-19-jarvo-karta", "zmyślone/x"]})
+    monkeypatch.setitem(pl._HERMES, "model", model)
+    p = dostawca(sk, monkeypatch)
+    assert "wyniki" in json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo"})) and pytania == []
+    w = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo", "dokladnie": True}))
+    assert w["odpowiedz"].startswith("Tak, 10 USD") and w["zrodla"] == ["zrodla/rozmowy/2026-10-19-jarvo-karta"] and w["tury"] == 2

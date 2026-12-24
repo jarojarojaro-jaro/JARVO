@@ -10,7 +10,7 @@ mod model;
 mod notatka;
 pub(crate) mod pomoc;
 pub(crate) mod tekst;
-mod tematy;
+pub(crate) mod tematy;
 
 pub use crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S;
 use std::collections::{BTreeMap, HashSet};

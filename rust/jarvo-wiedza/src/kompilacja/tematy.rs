@@ -108,7 +108,8 @@ fn tag_norm(t: &str) -> String {
     slowa_lista(t).join(" ")
 }
 
-fn obiekt_json(t: &str) -> Option<Map<String, Value>> {
+/// Pierwszy obiekt JSON z odpowiedzi modelu.
+pub(crate) fn obiekt_json(t: &str) -> Option<Map<String, Value>> {
     let (a, b) = (t.find('{')?, t.rfind('}')?);
     match serde_json::from_str::<Value>(t.get(a..=b)?) {
         Ok(Value::Object(m)) => Some(m),
@@ -647,7 +648,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     fn pytaj(&mut self, system: &str, user: Vec<String>, naraz: usize) -> Vec<Result<String, String>> {
         let mut out = Vec::with_capacity(user.len());
         for fala in user.chunks(if self.rownolegle > 1 { naraz.max(1) } else { 1 }) {
-            let argumenty: Vec<Value> = fala.iter().map(|u| json!([system, u, TOKENY_TEMATOW])).collect();
+            let argumenty: Vec<Value> = fala.iter().map(|u| json!([system, u, TOKENY_TEMATOW, true])).collect();
             let start = std::time::Instant::now();
             let odp = match argumenty.as_slice() {
                 [jeden] => (self.hermes)("model", jeden.clone()).map(|v| vec![v]),

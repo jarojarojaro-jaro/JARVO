@@ -202,23 +202,28 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
         .filter(|t| marka.is_empty() || **t != "temat")
         .map(|t| Value::String((*t).to_owned()))
         .collect();
+    let mut szukaj = json!({
+        "name": "wiedza_szukaj",
+        "description": concat!(
+            "Szuka w skarbcu wiedzy floty (notatki o użytkowniku, markach, projektach, agentach, narzędziach, ",
+            "orzeczenia). Zwraca ścieżki i streszczenia; całą notatkę czyta wiedza_czytaj."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "zapytanie": {"type": "string", "description": "po polsku, kilka słów"},
+                "folder": {"type": "string", "description": "opcjonalnie: tematy (główne tematy), agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
+                "limit": {"type": "integer", "description": "domyślnie 5, najwyżej 12"}
+            },
+            "required": ["zapytanie"]
+        }
+    });
+    if marka.is_empty() {
+        szukaj["parameters"]["properties"]["dokladnie"] = json!({"type": "boolean", "description":
+            "drugi krok, gdy zwykła lista nie odpowiada na pytanie: przeszukuje też surowe rozmowy, karty i pliki i oddaje gotową odpowiedź ze źródłami (ok. minuty); w zapytaniu całe pytanie"});
+    }
     let mut narzedzia = vec![
-        json!({
-            "name": "wiedza_szukaj",
-            "description": concat!(
-                "Szuka w skarbcu wiedzy floty (notatki o użytkowniku, markach, projektach, agentach, narzędziach, ",
-                "orzeczenia). Zwraca ścieżki i streszczenia; całą notatkę czyta wiedza_czytaj."
-            ),
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "zapytanie": {"type": "string", "description": "po polsku, kilka słów"},
-                    "folder": {"type": "string", "description": "opcjonalnie: tematy (główne tematy), agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
-                    "limit": {"type": "integer", "description": "domyślnie 5, najwyżej 12"}
-                },
-                "required": ["zapytanie"]
-            }
-        }),
+        szukaj,
         json!({
             "name": "wiedza_czytaj",
             "description": "Czyta całą notatkę ze skarbca po ścieżce z wiedza_szukaj (bez .md).",
@@ -361,7 +366,7 @@ pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>)
             return Ok(obiekt_bledu(ODMOWA_CZATU));
         }
     }
-    let wynik = wykonaj_narzedzie(p, &sk, nazwa, args);
+    let wynik = wykonaj_narzedzie(p, &sk, nazwa, args, hermes);
     match wynik {
         Ok(v) => Ok(v),
         Err(e) if czy_value_lub_brak_pliku(&e) => Ok(obiekt_bledu(e.to_string())),
@@ -369,9 +374,37 @@ pub fn narzedzie(p: &mut Profil, nazwa: &str, args: &Value, hermes: &Hermes<'_>)
     }
 }
 
-fn wykonaj_narzedzie(p: &mut Profil, sk: &Skarbiec, nazwa: &str, args: &Value) -> Result<Value, Blad> {
+fn wykonaj_narzedzie(
+    p: &mut Profil,
+    sk: &Skarbiec,
+    nazwa: &str,
+    args: &Value,
+    hermes: &Hermes<'_>,
+) -> Result<Value, Blad> {
     match nazwa {
-        "wiedza_szukaj" => _szukaj(p, sk, args),
+        "wiedza_szukaj" => {
+            let zwykle = _szukaj(p, sk, args)?;
+            // surowe zapisy należą do właściciela: agent marki zostaje przy zwykłym szukaniu
+            if !args.get("dokladnie").is_some_and(prawdziwa)
+                || !p.moja_marka()?.is_empty()
+                || zwykle.get("error").is_some()
+            {
+                return Ok(zwykle);
+            }
+            let lista: Vec<String> = zwykle["wyniki"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .map(|w| {
+                    format!(
+                        "- {}: {}",
+                        str_or_default(w, "sciezka", ""),
+                        str_or_default(w, "streszczenie", "")
+                    )
+                })
+                .collect();
+            crate::dokladnie::szukaj(sk, &str_or_default(args, "zapytanie", ""), &lista.join("\n"), hermes)
+        }
         "wiedza_czytaj" => {
             let sciezka = str_or_default(args, "sciezka", "");
             _czytaj(p, sk, &sciezka)
