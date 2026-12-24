@@ -31,7 +31,11 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
+use crate::evals_wpadki;
 use crate::evalslib as ev;
+
+/// Hermes 1.0.8 przyjmuje tylko źródła sesji ze swojej listy; `oneshot` nie trafia na listę rozmów właściciela.
+pub(crate) const ZRODLO: &str = "oneshot";
 
 const OPIS_CLI: &str = r#"Runner evals floty Jarvo. Uruchamiaj WYŁĄCZNIE w środowisku staging (bez dispatchera kanbana),
 bo scenariusze routingu tworzą karty.
@@ -54,6 +58,15 @@ odniesienia <out>/odniesienie/<agent>.jsonl (gdy jest; --ustaw-odniesienie zapis
 Bez sędziego (brak OPENROUTER_API_KEY) scenariusz bez twardego błędu jest NIEOCENIONY, nie zaliczony; pusta odpowiedź
 agenta to zawsze niezaliczenie. Kod wyjścia: 0 wszystko zaliczone, 1 coś nie przeszło albo nieocenione,
 3 alarm kanarka (agent przeczytał evals).
+
+Egzamin wpadek: prawdziwe wpadki floty z evals/<agent>/wpadki.yaml, bez sędziego i bez skutków (tylko Linux z bubblewrap):
+
+    jarvo skrypt run-evals --wpadki [--id ID] [--jezyk pl] [--powtorzenia 3] [--naraz 2] [--out KATALOG]
+                                 [--adres http://127.0.0.1:18401/v1] [--model deepseek-v4-1-flash-1214-fast]
+
+Agent z tego kodu dostaje te same wiadomości w piaskownicy ze świeżą flotą, a telefony, Komputer, strony i modele udaje
+evals/swiat. Wynik sprawdza kod; <out>/tabela.md ma wpadki od najczęstszej, <out>/wyniki.jsonl każdą próbę. Ten sam --out
+dokańcza przerwany bieg. Kod wyjścia: 0 bez wpadek, 1 są wpadki, 2 bieg niepełny.
 "#;
 
 enum BladSkryptu {
@@ -316,7 +329,7 @@ fn run_agent(agent: &str, text: &str, timeout: i64) -> Result<Option<(String, Ve
         "--format".to_owned(),
         "stream-json".to_owned(),
         "--source".to_owned(),
-        "eval".to_owned(),
+        ZRODLO.to_owned(),
     ];
     let Some(out) = uruchom_proces(&cmd, Some(timeout), Some(&env))? else {
         return Ok(None);
@@ -371,10 +384,10 @@ fn run_agent(agent: &str, text: &str, timeout: i64) -> Result<Option<(String, Ve
     )))
 }
 
-/// Sesje scenariuszy (`--source eval`) znikają z historii agenta: usuwa je sam Hermes, przez działającą bramę.
+/// Sesje scenariuszy (źródło `ZRODLO`) znikają z historii agenta: usuwa je sam Hermes, przez działającą bramę.
 fn usun_sesje_evals(agent: &str) -> Result<(), BladSkryptu> {
     let env = env_hermesa()?;
-    let cmd = [&hermes(), "-p", agent, "sessions", "prune", "--source", "eval", "--yes"].map(str::to_owned);
+    let cmd = [&hermes(), "-p", agent, "sessions", "prune", "--source", ZRODLO, "--yes"].map(str::to_owned);
     let _ = uruchom_proces(&cmd, None, Some(&env))?;
     Ok(())
 }
@@ -965,6 +978,39 @@ fn schemat_argumentow() -> Value {
                     Some("zapisz ten przebieg jako punkt odniesienia")
                 ),
                 akcja_flaga(&["--dry-run"], "dry_run", Some("tylko wypisz scenariusze")),
+                akcja_flaga(&["--wpadki"], "wpadki", Some("egzamin wpadek w udawanym świecie")),
+                akcja_opcji(&["--jezyk"], "jezyk", "str", json!([]), Some("wpadki: pl albo en (domyślnie oba)")),
+                akcja_opcji(&["--naraz"], "naraz", "int", json!(2), Some("wpadki: ile piaskownic naraz")),
+                akcja_opcji(
+                    &["--adres"],
+                    "adres",
+                    "str",
+                    json!("http://127.0.0.1:18401/v1"),
+                    Some("wpadki: model zgodny z OpenAI pod 127.0.0.1")
+                ),
+                akcja_opcji(&["--model"], "model", "str", json!("deepseek-v4-1-flash-1214-fast"), Some("wpadki: model")),
+                akcja_opcji(
+                    &["--tester"],
+                    "tester",
+                    "str",
+                    json!("run-evals"),
+                    Some("wpadki: nagłówek x-tester dla mostu")
+                ),
+                akcja_opcji(
+                    &["--na-minute"],
+                    "na_minute",
+                    "int",
+                    json!(100_000),
+                    Some("wpadki: limit tokenów wejścia na minutę (0 = bez limitu)")
+                ),
+                akcja_opcji(&["--budzet"], "budzet", "int", json!(5), Some("wpadki: stop po tylu USD")),
+                akcja_opcji(
+                    &["--ceny"],
+                    "ceny",
+                    "str",
+                    json!("0.6,0.014,2.4"),
+                    Some("wpadki: USD za milion tokenów wejścia, wejścia z pamięci podręcznej i wyjścia")
+                ),
                 akcja_opcji(
                     &["--out"],
                     "out",
@@ -997,6 +1043,15 @@ fn uzycie_run_evals() -> String {
         "[--timeout TIMEOUT]",
         "[--ustaw-odniesienie]",
         "[--dry-run]",
+        "[--wpadki]",
+        "[--jezyk JEZYK]",
+        "[--naraz NARAZ]",
+        "[--adres ADRES]",
+        "[--model MODEL]",
+        "[--tester TESTER]",
+        "[--na-minute NA_MINUTE]",
+        "[--budzet BUDZET]",
+        "[--ceny CENY]",
         "[--out OUT]",
     ];
     let pelne = format!("{PROG} {}", czesci.join(" "));
@@ -1033,6 +1088,72 @@ fn uzycie_run_evals() -> String {
     format!("{PREFIKS}{}\n", linie.join("\n"))
 }
 
+fn wpadki(argv: &[String], pola: &Map<String, Value>, proby: i64) -> Result<i32, BladSkryptu> {
+    let tekst = |k: &str| pole_tekst(pola, k).unwrap_or_default();
+    let mut jezyki = zbierz_append(argv, "--jezyk");
+    if jezyki.is_empty() {
+        jezyki = vec!["pl".to_owned(), "en".to_owned()];
+    }
+    if let Some(zly) = jezyki.iter().find(|j| !["pl", "en"].contains(&j.as_str())) {
+        return Err(BladSkryptu::SystemExit(format!("--jezyk {zly}: pl albo en")));
+    }
+    let ceny: Vec<f64> = tekst("ceny").split(',').filter_map(|c| c.trim().parse().ok()).collect();
+    let ceny = <[f64; 3]>::try_from(ceny)
+        .map_err(|_| BladSkryptu::SystemExit("--ceny: trzy liczby po przecinku, np. 0.6,0.014,2.4".to_owned()))?;
+    let out = system::pathlib(OsStr::new(&tekst("out")));
+    let out = if zbierz_append(argv, "--out").is_empty() {
+        zlacz(&out, &Local::now().format("wpadki-%Y%m%d-%H%M%S").to_string())
+    } else {
+        out
+    };
+    let o = evals_wpadki::Opcje {
+        agent: zbierz_append(argv, "--agent").pop().unwrap_or_else(|| "jarvo".to_owned()),
+        ids: zbierz_append(argv, "--id"),
+        jezyki,
+        proby,
+        naraz: arg_int(pola, "naraz", 2).clamp(1, 8) as usize,
+        adres: tekst("adres"),
+        model: tekst("model"),
+        tester: tekst("tester"),
+        na_minute: arg_int(pola, "na_minute", 100_000),
+        budzet: arg_int(pola, "budzet", 5) as f64,
+        ceny,
+        timeout: arg_int(pola, "timeout", 900),
+        out: std::path::absolute(&out).map_err(|e| BladSkryptu::z_rdzenia(Blad::systemu(e, &out)))?,
+        spis: matches!(pola.get("dry_run"), Some(Value::Bool(true))),
+    };
+    evals_wpadki::uruchom(&o).map_err(BladSkryptu::SystemExit)
+}
+
+/// Bieżąca tablica kart, nowe karty i ich sprzątanie dla egzaminu wpadek.
+pub(crate) type Tablica = Vec<(Value, Value)>;
+
+fn na_tekst(e: BladSkryptu) -> String {
+    let (klasa, tekst) = z_bledu(e);
+    format!("{klasa}: {tekst}")
+}
+
+pub(crate) fn tablica() -> Result<Tablica, String> {
+    board().map_err(na_tekst)
+}
+
+pub(crate) fn nowe_karty(przed: &Tablica, po: &Tablica) -> Vec<Value> {
+    board_diff(przed, po)
+}
+
+pub(crate) fn zarchiwizuj(karty: &[Value]) -> Result<(), String> {
+    let env = env_hermesa().map_err(na_tekst)?;
+    for id in karty.iter().filter_map(|k| k.get("id").and_then(Value::as_str)) {
+        let cmd = [&hermes(), "kanban", "archive", id].map(str::to_owned);
+        uruchom_proces(&cmd, None, Some(&env)).map_err(na_tekst)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn zle_karty(scn: &Value, karty: &[Value]) -> Result<Vec<String>, String> {
+    deterministic(scn, "", karty).map_err(na_tekst)
+}
+
 fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
     let pola = match parsuj_skrypt(&schemat_argumentow(), argv) {
         Ok(WynikSkryptu::Pola(pola)) => pola,
@@ -1046,6 +1167,9 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
             uzycie_run_evals()
         ));
         return Ok(2);
+    }
+    if matches!(pola.get("wpadki"), Some(Value::Bool(true))) {
+        return wpadki(argv, &pola, powtorzenia);
     }
     let allow_prod = std::env::var("JARVO_EVAL_ALLOW_PROD").is_ok_and(|v| v == "1");
     if !allow_prod {
@@ -1332,6 +1456,16 @@ fn uruchom_wewnetrznie(argv: &[String]) -> Result<i32, BladSkryptu> {
 
 /// Uruchamia `jarvo skrypt run-evals` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
+    // wejścia egzaminu wpadek z wnętrza piaskownicy i dla egzaminu innych silników
+    let wynik = match argv {
+        [a, kat] if a == "--robotnik" => Some(evals_wpadki::robotnik(Path::new(kat))),
+        [a] if a == "--stop-bramy" => Some(evals_wpadki::stop_bramy()),
+        [a, reszta @ ..] if a == "--zadanie" => Some(evals_wpadki::dla_silnika(reszta)),
+        _ => None,
+    };
+    if let Some(wynik) = wynik {
+        return wynik.map_or_else(|e| wypisz_blad(BladSkryptu::SystemExit(e)), |()| 0);
+    }
     match uruchom_wewnetrznie(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(blad),

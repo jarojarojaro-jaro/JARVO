@@ -232,20 +232,29 @@ fn pliki_evals(katalog: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// `{agent: znacznik}` ze wszystkich plików evals/*/scenarios.yaml repo i nakładki prywatnej.
+/// `{agent: znacznik}` ze wszystkich plików evals/*/scenarios.yaml i wpadki.yaml repo i nakładki prywatnej.
 pub fn kanarki(repo: &Path) -> Result<Vec<(String, String)>, BladBudowy> {
     let env = env_fleet();
     let mut sciezki = pliki_evals(&repo.join("evals"));
     if let Some(n) = fleet::katalog_nakladki(&env)? {
         sciezki.extend(pliki_evals(&n.join("evals")));
     }
+    let wpadki: Vec<PathBuf> = sciezki
+        .iter()
+        .map(|p| p.with_file_name("wpadki.yaml"))
+        .filter(|p| p.is_file())
+        .collect();
+    sciezki.extend(wpadki);
     let mut out: Vec<(String, String)> = Vec::new();
     for path in sciezki {
         let dane = fleet::load_yaml(&path)?;
         let mapa = obiekt_lub_pusty(Some(&dane))?;
         let tok = mapa.and_then(|m| m.get("kanarek"));
         if let Some(Value::String(s)) = tok {
-            let nazwa = path.parent().map(nazwa_path).unwrap_or_default();
+            let mut nazwa = path.parent().map(nazwa_path).unwrap_or_default();
+            if path.ends_with("wpadki.yaml") {
+                nazwa.push_str(" (wpadki)");
+            }
             if let Some((_, stara)) = out.iter_mut().find(|(a, _)| *a == nazwa) {
                 *stara = s.clone();
             } else {

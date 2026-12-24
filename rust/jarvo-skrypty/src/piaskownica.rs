@@ -20,6 +20,9 @@ const POMOC: &str = "Polecenie albo cały Jarvo na świeżej kopii danych, któr
   --historia        skopiuj też sesje Hermesa i rozmowy panelu (domyślnie historia jest pusta)
   --zapis KATALOG   katalog spoza Jarva, do którego wolno pisać, np. na wyniki (można kilka)
   --host NAZWA      dodatkowy serwer HTTPS dostępny z piaskownicy (można kilka)
+  --port PORT       usługa z tego komputera (127.0.0.1:PORT) widoczna w piaskownicy pod tym samym adresem (można kilka)
+  --czysto KATALOG  zamiast kopii Twoich danych świeża flota z kodu Jarva, bez Twojego katalogu domowego; KATALOG trzyma ją
+                    między uruchomieniami (pierwszy raz i po aktualizacji budowa trwa kilka minut)
   --kontrola        na końcu pokaż, co polecenie zostawiło w kopii danych (jak `jarvo skrypt przyrost`)
 
 W piaskownicy: dysk tylko do odczytu, /tmp puste, pusta tablica kart, żadnych rutyn, sieć tylko do dostawców modeli.
@@ -165,6 +168,8 @@ mod linux {
         kontrola: bool,
         serwis: Option<u16>,
         hosty: Vec<String>,
+        porty: Vec<u16>,
+        czysto: Option<PathBuf>,
         zapis: Vec<PathBuf>,
         polecenie: Vec<String>,
     }
@@ -188,6 +193,12 @@ mod linux {
                             })?);
                     }
                     "--host" => o.hosty.push(wartosc()?.to_lowercase()),
+                    "--port" => {
+                        let port = wartosc()?;
+                        o.porty
+                            .push(port.parse().map_err(|_| zle(format!("--port {port}: potrzebny numer portu")))?);
+                    }
+                    "--czysto" => o.czysto = Some(std::path::absolute(wartosc()?).map_err(Blad::bez_sciezki)?),
                     "--zapis" => {
                         let p = fs::canonicalize(wartosc()?).map_err(|e| zle(format!("--zapis: {e}")))?;
                         o.zapis.push(p);
@@ -553,14 +564,17 @@ mod linux {
             .is_ok_and(|()| odp.ends_with(b"200"))
     }
 
-    /// Pierwszy proces piaskownicy: pośrednik wyjścia, usługi Jarva i polecenie. `argv`: gniazda, port albo `-`,
-    /// program usług, polecenie.
+    /// Pierwszy proces piaskownicy: pośrednik wyjścia, usługi Jarva i polecenie. `argv`: gniazda, porty z zewnątrz po
+    /// przecinku, port panelu albo `-`, program usług, polecenie.
     fn wewnatrz(argv: &[String]) -> Result<i32, Blad> {
-        let [gniazda, port, jarvo, polecenie @ ..] = argv else {
+        let [gniazda, porty, port, jarvo, polecenie @ ..] = argv else {
             return Err(zle("wejście wewnętrzne bez argumentów"));
         };
         let gniazda = Path::new(gniazda);
         sluchaj_tcp(PORT_WYJSCIA, gniazda.join("wyjscie"))?;
+        for p in porty.split(',').filter_map(|p| p.parse().ok()) {
+            sluchaj_tcp(p, gniazda.join(format!("port-{p}")))?;
+        }
         let mut serwis = None;
         if let Ok(port) = port.parse::<u16>() {
             sluchaj_unix(&gniazda.join("panel"), move |u| {
@@ -611,7 +625,13 @@ mod linux {
         PRZERWANE.store(true, Ordering::Relaxed);
     }
 
-    fn argumenty_bwrap(u: &Uklad, m: &Path, kopia: &Kopia, o: &Opcje) -> Result<Vec<OsString>, Blad> {
+    fn argumenty_bwrap(
+        u: &Uklad,
+        m: &Path,
+        kopia: &Kopia,
+        o: &Opcje,
+        baza: Option<&Uklad>,
+    ) -> Result<Vec<OsString>, Blad> {
         // SAFETY: getuid nie ma argumentów i zawsze się udaje.
         let uid = unsafe { libc::getuid() };
         let exe = std::env::current_exe().map_err(Blad::bez_sciezki)?;
@@ -621,6 +641,10 @@ mod linux {
         dodaj(&[&"--tmpfs", &"/tmp", &"--tmpfs", &"/var/tmp", &"--tmpfs", &"/run"]);
         dodaj(&[&"--perms", &"0700", &"--dir", &format!("/run/user/{uid}")]);
         dodaj(&[&"--ro-bind", &exe, &"/run/jarvo-piaskownica"]);
+        if let Some(b) = baza {
+            zaslon_dom(u, &mut dodaj)?;
+            dodaj(&[&"--ro-bind", &b.build, &u.build]);
+        }
         if u.program.is_dir() {
             // programy bez kopiowania; to, co proces do nich dopisze, zostaje w pamięci piaskownicy
             dodaj(&[&"--overlay-src", &u.program, &"--tmp-overlay", &u.program]);
@@ -631,7 +655,7 @@ mod linux {
             ("logi", &u.logi),
             ("cache", &u.cache),
         ] {
-            if cel.is_dir() {
+            if cel.is_dir() || baza.is_some() {
                 dodaj(&[&"--bind", &m.join(nazwa), cel]);
             }
         }
@@ -649,6 +673,7 @@ mod linux {
             &"--die-with-parent",
         ]);
         let port = o.serwis.map_or_else(|| "-".to_owned(), |p| p.to_string());
+        let porty: Vec<String> = o.porty.iter().map(u16::to_string).collect();
         let jarvo = u.program.join("app").join("current").join("bin").join("jarvo");
         dodaj(&[
             &"--",
@@ -657,11 +682,120 @@ mod linux {
             &"piaskownica",
             &WEWNATRZ,
             &m.join("gniazda"),
+            &porty.join(","),
             &port,
             &jarvo,
         ]);
         a.extend(o.polecenie.iter().map(OsString::from));
         Ok(a)
+    }
+
+    /// Katalog domowy i korzeń instalacji puste: w czystej piaskownicy nie widać żadnego pliku użytkownika.
+    fn zaslon_dom(u: &Uklad, dodaj: &mut dyn FnMut(&[&dyn AsRef<std::ffi::OsStr>])) -> Result<(), Blad> {
+        let dom = system::dom()?;
+        dodaj(&[&"--tmpfs", &dom]);
+        if !u.root.starts_with(&dom) {
+            dodaj(&[&"--tmpfs", &u.root]);
+        }
+        Ok(())
+    }
+
+    /// Świeża flota z kodu instalacji w `katalog` (dane, stan, build): budowana raz na wersję kodu, tymi samymi krokami co
+    /// instalator (`jarvo agent wdroz`), na pustych danych i bez nakładki właściciela.
+    fn czysta_baza(u: &Uklad, katalog: &Path) -> Result<Uklad, Blad> {
+        let k = |nazwa: &str| katalog.join(nazwa);
+        let baza = Uklad::z_pol([
+            katalog.to_path_buf(),
+            u.program.clone(),
+            k("dane"),
+            k("stan"),
+            k("logi"),
+            k("cache"),
+            k("build"),
+        ]);
+        let app = u.program.join("app").join("current");
+        let wersja = fs::canonicalize(&app).map_err(|e| Blad::systemu(e, &app))?;
+        let wersja = system::nazwa(&wersja).to_string_lossy().into_owned();
+        utworz(katalog)?;
+        let _blokada = Zamek::new(&k("zamek"), true).zajmij(&mut || Ok(()))?;
+        if fs::read_to_string(k("gotowe")).is_ok_and(|g| g == wersja) {
+            return Ok(baza);
+        }
+        eprintln!("piaskownica: buduję czystą flotę z kodu {wersja} w {}", katalog.display());
+        let _ = fs::remove_file(k("gotowe"));
+        for nazwa in ["dane", "stan", "build"] {
+            if k(nazwa).is_dir() {
+                usun_drzewo::<Blad>(&k(nazwa), Prawa::Zachowaj, &mut || Ok(()))?;
+            }
+        }
+        for nazwa in ["dane", "stan", "logi", "cache", "build"] {
+            utworz(&k(nazwa))?;
+        }
+        // ścieżki programów i pobrane źródła skilli są z tej instalacji; bez kluczy i ustawień właściciela
+        let zwykle = |rel: &Path, _| match system::nazwa(rel).to_string_lossy() {
+            n if n.contains(".lock") => Los::Pomin,
+            _ => Los::Kopiuj,
+        };
+        for nazwa in ["narzedzia.json", "srodowisko.json"] {
+            let p = u.stan.join(nazwa);
+            fs::copy(&p, k("stan").join(nazwa)).map_err(|e| Blad::systemu(e, &p))?;
+        }
+        for (z, na) in [
+            (u.stan.join("hermes-pm"), k("stan").join("hermes-pm")),
+            (u.cache.join("build"), k("cache").join("build")),
+        ] {
+            if z.is_dir() && !na.is_dir() {
+                kopiuj(&z, &na, Path::new(""), &mut Kopia::default(), &zwykle)?;
+            }
+        }
+        let mut a: Vec<OsString> = Vec::new();
+        let mut dodaj = |czesci: &[&dyn AsRef<std::ffi::OsStr>]| a.extend(czesci.iter().map(|c| c.as_ref().to_owned()));
+        dodaj(&[&"--ro-bind", &"/", &"/", &"--dev", &"/dev", &"--proc", &"/proc", &"--tmpfs", &"/tmp"]);
+        zaslon_dom(u, &mut dodaj)?;
+        dodaj(&[&"--overlay-src", &u.program, &"--tmp-overlay", &u.program]);
+        for (z, na) in [
+            (&baza.dane, &u.dane),
+            (&baza.stan, &u.stan),
+            (&baza.logi, &u.logi),
+            (&baza.cache, &u.cache),
+            (&baza.build, &u.build),
+        ] {
+            dodaj(&[&"--bind", z, na]);
+        }
+        dodaj(&[&"--unshare-pid", &"--unshare-ipc", &"--die-with-parent", &"--"]);
+        dodaj(&[&app.join("bin").join("jarvo"), &"agent", &"wdroz"]);
+        let dziennik = fs::File::create(k("budowa.log")).map_err(|e| Blad::systemu(e, &k("budowa.log")))?;
+        let mut cmd = Command::new("bwrap");
+        cmd.args(a).stdout(dziennik.try_clone().map_err(Blad::bez_sciezki)?).stderr(dziennik);
+        srodowisko_czyste(&mut cmd, u);
+        let kod = czekaj(&mut cmd.spawn().map_err(|e| Blad::systemu(e, Path::new("bwrap")))?)?;
+        if kod != 0 {
+            return Err(zle(format!(
+                "czysta flota nie powstała (kod {kod}), dziennik: {}",
+                k("budowa.log").display()
+            )));
+        }
+        fs::write(k("gotowe"), &wersja).map_err(|e| Blad::systemu(e, &k("gotowe")))?;
+        Ok(baza)
+    }
+
+    /// Ze środowiska właściciela zostają tylko nazwy, bez których programy nie działają, a zmienne Jarva są z instalacji.
+    fn srodowisko_czyste(cmd: &mut Command, u: &Uklad) {
+        cmd.env_clear();
+        for n in ["HOME", "PATH", "LANG", "LC_ALL", "TERM", "USER"] {
+            if let Some(w) = std::env::var_os(n) {
+                cmd.env(n, w);
+            }
+        }
+        let jarva = fs::read_to_string(u.stan.join("srodowisko.json")).unwrap_or_default();
+        if let Ok(serde_json::Value::Object(zmienne)) = serde_json::from_str(&jarva) {
+            for (n, w) in zmienne.iter().filter(|(n, _)| n.as_str() != "PATH") {
+                if let Some(w) = w.as_str() {
+                    cmd.env(n, w);
+                }
+            }
+        }
+        cmd.env("JARVO_ROOT", &u.root);
     }
 
     fn czekaj(dziecko: &mut Child) -> Result<i32, Blad> {
@@ -688,6 +822,8 @@ mod linux {
             return Err(zle(format!("nie ma instalacji Jarva w {}", u.root.display())));
         }
         posprzataj_porzucone();
+        let baza = o.czysto.as_deref().map(|k| czysta_baza(&u, k)).transpose()?;
+        let zrodlo = baza.as_ref().unwrap_or(&u);
         let start = Instant::now();
         let m = Miejsce::nowe()?;
         for nazwa in ["gniazda", "logi", "cache"] {
@@ -695,14 +831,18 @@ mod linux {
         }
         let mut kopia = Kopia::default();
         let dane = m.katalog.join("dane");
-        kopiuj(&u.dane, &dane, Path::new(""), &mut kopia, &|rel, katalog| {
-            los(rel, katalog, o.historia)
+        kopiuj(&zrodlo.dane, &dane, Path::new(""), &mut kopia, &|rel, katalog| {
+            match los(rel, katalog, o.historia) {
+                // klucze czystej floty są jej własne, wymyślone przy budowie
+                Los::Klucz(_) if baza.is_some() => Los::Kopiuj,
+                los => los,
+            }
         })?;
         przerwij_tury(&dane.join("jarvo").join("state").join("rozmowy.db"))?;
-        if u.stan.is_dir() {
+        if zrodlo.stan.is_dir() {
             // stan nadzorcy opisuje żywe procesy, a jego klucz otwiera żywe gniazdo
             kopiuj(
-                &u.stan,
+                &zrodlo.stan,
                 &m.katalog.join("stan"),
                 Path::new(""),
                 &mut kopia,
@@ -743,8 +883,18 @@ mod linux {
         if let Some(port) = o.serwis {
             sluchaj_tcp(port, m.katalog.join("gniazda").join("panel"))?;
         }
+        for &port in &o.porty {
+            sluchaj_unix(&m.katalog.join("gniazda").join(format!("port-{port}")), move |u| {
+                if let Ok(t) = TcpStream::connect(("127.0.0.1", port)) {
+                    polacz_tcp_unix(t, u);
+                }
+            })?;
+        }
         let mut cmd = Command::new("bwrap");
-        cmd.args(argumenty_bwrap(&u, &m.katalog, &kopia, o)?);
+        cmd.args(argumenty_bwrap(&u, &m.katalog, &kopia, o, baza.as_ref())?);
+        if baza.is_some() {
+            srodowisko_czyste(&mut cmd, &u);
+        }
         for (nazwa, _) in std::env::vars_os() {
             // piaskownica nie jest dalszym ciągiem sesji ani karty, z której ją uruchomiono
             let n = nazwa.to_string_lossy();

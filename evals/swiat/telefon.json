@@ -1,0 +1,262 @@
+{
+ "instructions": "Phones of the fleet. list_phones names them; every tool takes phone. A refusal with needs_confirm did nothing: repeat the same command with confirm=true. The host brings an offline phone back by itself.",
+ "tools": [
+  {
+   "name": "list_phones",
+   "description": "The phones of the fleet, one per line: name, kind, link and which one is the default.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "required": []
+   }
+  },
+  {
+   "name": "ping",
+   "description": "Health of a phone: foreground app, screen on or locked, battery. Does not wake the screen.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "screen",
+   "description": "The phone's screen as numbered rows `N [Class] \"label\" @x,y flags`. act targets a row of the newest list.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "ocr": {
+      "type": "boolean"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "act",
+   "description": "One command on the phone: tap / long_press {\"index\"|\"text\"|\"x\",\"y\"}; type {\"text\", \"index\", \"enter\"}; clear; scroll {\"d\"}; open {\"app\"|\"package\"|\"url\"}; global {\"action\": back, home, recents, lock_screen}; sms {\"to\", \"body\"}. confirm=true repeats a command that came back with needs_confirm.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "cmd": {
+      "type": "string"
+     },
+     "args": {
+      "type": "object",
+      "additionalProperties": true
+     },
+     "confirm": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "cmd"
+    ]
+   }
+  },
+  {
+   "name": "shot",
+   "description": "A small picture of the screen for what the rows do not show.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "w": {
+      "type": "integer"
+     },
+     "q": {
+      "type": "integer"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "wait",
+   "description": "Wait on the phone until a text shows or disappears.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "text": {
+      "type": "string"
+     },
+     "gone": {
+      "type": "boolean"
+     },
+     "seconds": {
+      "type": "integer"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "batch",
+   "description": "Several act steps in one call (at most 20): [{\"cmd\": \"tap\", \"text\": \"Search\"}, ...].",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": true
+      }
+     },
+     "confirm": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "steps"
+    ]
+   }
+  },
+  {
+   "name": "find",
+   "description": "Scroll a list until a row shows the text.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "text": {
+      "type": "string"
+     }
+    },
+    "required": [
+     "text"
+    ]
+   }
+  },
+  {
+   "name": "read_list",
+   "description": "Read a whole list in one call.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "index": {
+      "type": "integer"
+     },
+     "max_items": {
+      "type": "integer"
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "save_recipe",
+   "description": "Keep steps that just worked as a recipe of this phone.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "app": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": true
+      }
+     }
+    },
+    "required": [
+     "app",
+     "goal",
+     "steps"
+    ]
+   }
+  },
+  {
+   "name": "run_recipe",
+   "description": "Play a saved recipe; without goal: the recipes of this phone.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "app": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "params": {
+      "type": "object",
+      "additionalProperties": true
+     }
+    },
+    "required": []
+   }
+  },
+  {
+   "name": "task",
+   "description": "Do a task of a few steps on one phone in one call: goal = what to reach or find out, done_when = what the screen shows when it is done. Answers success with a proof, or stuck, needs_confirm, max_steps with the screen.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "phone": {
+      "type": "string",
+      "default": "first"
+     },
+     "goal": {
+      "type": "string"
+     },
+     "done_when": {
+      "type": "string"
+     },
+     "max_steps": {
+      "type": "integer"
+     },
+     "confirm": {
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "goal"
+    ]
+   }
+  }
+ ]
+}

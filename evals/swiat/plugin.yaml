@@ -1,0 +1,6 @@
+name: jarvo-swiat
+version: 0.1.0
+description: "Udawany świat egzaminu wpadek (jarvo skrypt run-evals --wpadki): odpowiedzi narzędzi ze scenariusza zamiast prawdziwych, dziennik wywołań i limit tokenów na minutę. Ładuje się wyłącznie w piaskownicy."
+kind: standalone
+provides_middleware: [tool_execution, llm_execution]
+provides_hooks: [post_api_request]
