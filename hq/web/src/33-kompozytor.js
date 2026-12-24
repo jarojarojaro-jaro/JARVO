@@ -227,8 +227,8 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     czasUwagi.current = setTimeout(() => setUwaga(null), ms);
   };
 
-  // zwykła rozmowa (model bez pamięci), kilku adresatów, komenda i sesja omp („s:…”) idą bez szukania w czasie pisania
-  const agentSzkicu = a.agenci.length === 1 && !a.agenci[0].includes(":") && a.agenci[0] !== DO_CZAT && !tekst.trimStart().startsWith("/") ? a.agenci[0] : null;
+  // zwykła rozmowa (model bez pamięci), kilku adresatów i komenda idą bez szukania w czasie pisania
+  const agentSzkicu = a.agenci.length === 1 && a.agenci[0] !== DO_CZAT && !tekst.trimStart().startsWith("/") ? a.agenci[0] : null;
   const szkicWyslany = useSzkicPamieci(tekst, agentSzkicu, watek);
 
   // ------------------------------------------------------------------- komendy po „/” (33-komendy.js)

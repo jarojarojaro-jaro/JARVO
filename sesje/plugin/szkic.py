@@ -61,16 +61,16 @@ async def _wybierz(klucz, nr, pytanie):
         wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=await _zapytaj(trasa, pytanie))
 
 
-def _szukaj(home, klucz, nr, tekst, watek):
+def _szukaj(home, klucz, nr, tekst, watek, sesja):
     poprzednie = rozmowy.poprzednie(wiedza({}, "stan", home=home), watek=watek) if watek and tekst else []
-    return wiedza({}, "szkic.nowy", home=home, klucz=klucz, nr=nr, tekst=tekst, poprzednie=poprzednie)
+    return wiedza({}, "szkic.nowy", home=home, klucz=klucz, nr=nr, tekst=tekst, poprzednie=poprzednie, sesja=sesja)
 
 
-async def _szkic(zakres, home, klucz, nr, tekst, watek=""):
+async def _szkic(zakres, home, klucz, nr, tekst, watek="", sesja=""):
     """Szybkie szukanie, potem wybór modelem; nowszy szkic tego samego okna przerywa poprzedni."""
     try:
         with zakres:
-            pytanie = await asyncio.to_thread(_szukaj, home, klucz, nr, tekst, watek)
+            pytanie = await asyncio.to_thread(_szukaj, home, klucz, nr, tekst, watek, sesja)
             if pytanie is False:
                 return
             if stary := _PISANIE.pop(klucz, None):
@@ -88,7 +88,9 @@ async def _szkic(zakres, home, klucz, nr, tekst, watek=""):
 
 
 def trasa_szkicu(app, adapter):
-    """`POST /jarvo/szkic` na bramie: {profil, klucz, nr, tekst, watek?}. Pusty tekst kasuje szkic."""
+    """`POST /jarvo/szkic` na bramie: {profil, klucz, nr, tekst, watek?, sesja?}. Pusty tekst kasuje szkic. `sesja`: klucz
+    sesji omp (Operator, Kernel), wtedy notatki są z jej bazy, a z profilu bierze się tylko szybki model.
+    `POST /jarvo/szkic/wez`: {sesja, tekst} → {stan, notatki}; gotowy wybór odbiera skrzynka sesji, bo to osobny proces."""
     from aiohttp import web
     zadania = set()
 
@@ -98,17 +100,27 @@ def trasa_szkicu(app, adapter):
         try:
             d = await request.json()
             profil, klucz, nr, tekst = str(d["profil"]), str(d["klucz"])[:64], int(d["nr"]), str(d["tekst"])
-            watek = str(d.get("watek") or "")
+            watek, sesja = str(d.get("watek") or ""), str(d.get("sesja") or "")
         except (ValueError, KeyError, TypeError):
             return web.Response(status=400)
         from hermes_cli.profiles import get_profile_dir
         home = Path(get_profile_dir(profil))
         if not home.is_dir():
             return web.Response(status=404)
-        z = asyncio.create_task(_szkic(adapter._profile_scope(profil), str(home), klucz, nr, tekst, watek))
+        z = asyncio.create_task(_szkic(adapter._profile_scope(profil), str(home), klucz, nr, tekst, watek, sesja))
         zadania.add(z)
         z.add_done_callback(zadania.discard)
         asyncio.get_running_loop().call_later(WAZNOSC_SZKICU_S + 1, wiedza, {}, "szkic.sprzatnij")
         return web.Response(status=204)
 
+    async def wez(request):
+        if (odmowa := adapter._check_auth(request)) is not None:
+            return odmowa
+        try:
+            d = await request.json()
+            return web.json_response(wiedza({}, "szkic.wez", sesja=str(d["sesja"]), tekst=str(d["tekst"])))
+        except (ValueError, KeyError, TypeError):
+            return web.Response(status=400)
+
     app.router.add_post("/jarvo/szkic", szkic)
+    app.router.add_post("/jarvo/szkic/wez", wez)

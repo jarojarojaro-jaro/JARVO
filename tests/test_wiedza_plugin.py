@@ -1900,6 +1900,38 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     assert not [f for f in root.rglob("*") if f.is_file() and b"prywatny szkic" in f.read_bytes()]
 
 
+@pytest.mark.parametrize("notatki, pytanie, wzorzec", [
+    ({"Strona pokazu": "Pokaz strony Operatora stoi na porcie 8092.", "Kopia bazy": "Kopia bazy Operatora idzie co godzinę."},
+     "na którym porcie stoi pokaz strony", "strona pokazu"),
+    ({"Preview page": "The preview page of the operator runs on port 8092.", "Base backup": "The operator base is backed up hourly."},
+     "which port does the preview page run on", "preview page")])
+def test_szkic_do_sesji_omp_bierze_jej_baze_i_nie_miesza_pamieci(srodowisko, tmp_path, notatki, pytanie, wzorzec):
+    """Rozmowa z Operatorem albo Kernelem: szkic szuka w bazie tej sesji, a gotowy wybór odbiera tylko jej skrzynka.
+    Ta sama wiadomość do Jarva go nie dostaje, a tekst z hasłem i sesja bez bazy nie pytają modelu."""
+    root, home, sk, p = srodowisko
+    wiedza = pl._rdzen
+    baza = tmp_path / "baza operatora"
+    for tytul, zdanie in notatki.items():
+        (baza / "flota").mkdir(parents=True, exist_ok=True)
+        (baza / "flota" / f"{tytul.lower()}.md").write_text(w.sklej({"typ": "fakt", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                                    f"# {tytul}\n\n**{zdanie}**\n"), encoding="utf-8")
+    konfig = root / "jarvo" / "konfig"
+    konfig.mkdir(parents=True, exist_ok=True)
+    (konfig / "sesje.json").write_text(json.dumps({"op": {"nazwa": "Operator", "skrzynka": str(tmp_path / "skrzynka"),
+        "panel": {"zaplecze": "omp", "wiedza": {"katalog": str(baza)}}}, "bez": {"nazwa": "Bez bazy"}}), encoding="utf-8")
+
+    def nowy(nr, tekst, sesja="op"):
+        return wiedza({}, "szkic.nowy", home=str(home), klucz=wzorzec, nr=nr, tekst=tekst, poprzednie=[], sesja=sesja)
+    prompt = nowy(1, pytanie)
+    numer = next(l.split(".")[0] for l in prompt.splitlines() if l[0:1].isdigit() and wzorzec in l.lower())
+    wiedza({}, "szkic.wybor", klucz=wzorzec, nr=1, odpowiedz=numer)
+    assert "8092" not in p.prefetch(pytanie)                                    # Jarvo: inna pamięć
+    r = wiedza({}, "szkic.wez", sesja="op", tekst=pytanie + "?\n\nZałączniki (pliki na dysku floty):\n📎 /tmp/zrzut-1.png")
+    assert r["stan"] == "gotowy" and [n["sciezka"] for n in r["notatki"]] == [f"flota/{wzorzec}"]
+    assert wiedza({}, "szkic.wez", sesja="op", tekst=pytanie) == {"stan": None, "notatki": []}
+    assert nowy(2, "hasło do strony: Kotek!2345 port pokaz") is None and nowy(3, pytanie, sesja="bez") is None
+
+
 def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     """„to dalej nie działa” samo nic nie znaczy: szukanie bierze słowa poprzednich wiadomości wątku tej sesji
     (bez bieżącej i bez starszych niż 12 h), a „dzięki” nie szuka wcale."""

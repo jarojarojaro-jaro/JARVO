@@ -1645,7 +1645,13 @@ impl SwiatNatywny {
                 });
                 let zapisz = kwargs.and_then(|k| k.get("zapisz")).is_none_or(prawdziwa);
                 let rejestruj = kwargs.and_then(|k| k.get("rejestruj")).is_none_or(prawdziwa);
+                let poprzednie = kwargs
+                    .and_then(|k| k.get("poprzednie"))
+                    .map(mozg_sesji::lista)
+                    .transpose()?
+                    .unwrap_or_default();
                 let opcje = OpcjePrzypomnienia {
+                    poprzednie: &poprzednie,
                     zapisz,
                     rejestruj,
                     wektory_stan: None,

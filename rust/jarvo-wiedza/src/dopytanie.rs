@@ -217,6 +217,7 @@ pub fn szukaj(
         limit: opcje.limit,
         wektory: opcje.wektory,
         zakres: opcje.zakres,
+        wlasna_baza: opcje.wlasna_baza,
         ..Default::default()
     };
     let (notatki, temat) = szukanie::przypomnienie_z_tematem(ix, tekst, kopia(), agent)?;

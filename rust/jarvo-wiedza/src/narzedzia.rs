@@ -29,7 +29,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 use crate::Hermes;
 use crate::przed::Profil;
 use crate::swieze;
-use crate::szkic::WIADOMOSC_RE;
+use crate::szkic::tresc_wlasciciela;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
@@ -508,11 +508,7 @@ fn wykonaj_narzedzie(
 /// Słowa właściciela z tury: bez kontekstu, który stawia przed nimi panel, i bez ścieżek załączników. Wiadomość programu
 /// albo agenta zaczyna się znacznikiem w nawiasie i nie jest jego.
 fn slowa_wlasciciela(wiadomosc: &str) -> &str {
-    let w = WIADOMOSC_RE
-        .find_iter(wiadomosc)
-        .last()
-        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
-    let w = w.split("\n\nZałączniki (pliki na dysku floty):").next().unwrap_or(w);
+    let w = tresc_wlasciciela(wiadomosc);
     if w.trim_start().starts_with('[') { "" } else { w }
 }
 

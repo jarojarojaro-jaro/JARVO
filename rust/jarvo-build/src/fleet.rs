@@ -1957,7 +1957,10 @@ mod testy {
         assert_eq!(fleet.ustaw_dostepnych(Some(&konfig)).len(), 1);
         std::fs::write(konfig.join("a/w.env"), "").unwrap();
         fleet.ustaw_dostepnych(Some(&konfig));
-        assert_eq!(fleet.providers_hermesa().keys().collect::<Vec<_>>(), ["wlasny", "publiczny"]);
+        assert_eq!(
+            fleet.providers_hermesa().keys().collect::<Vec<_>>(),
+            ["wlasny", "publiczny"]
+        );
         std::fs::remove_dir_all(&t).unwrap();
     }
 }

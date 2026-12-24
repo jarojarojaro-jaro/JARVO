@@ -1,8 +1,12 @@
 // Okno podglądu pliku (pakiet „plik”, wejście w rdzeniu: PodgladPliku w 34-pliki.js): obraz, wideo, dźwięk, PDF, tekst
 // i kod HTML (jako tekst, bez wykonywania). Zasady bezpieczeństwa podglądu stoją na górze 34-pliki.js.
 
-Object.assign(SLOWNIK.pl, { "plik.poprzedni": "Poprzedni obraz", "plik.nastepny": "Następny obraz", "plik.ktory": "{i} z {n}" });
-Object.assign(SLOWNIK.en, { "plik.poprzedni": "Previous image", "plik.nastepny": "Next image", "plik.ktory": "{i} of {n}" });
+Object.assign(SLOWNIK.pl, {
+  "plik.poprzedni": "Poprzedni obraz", "plik.nastepny": "Następny obraz", "plik.ktory": "{i} z {n}",
+});
+Object.assign(SLOWNIK.en, {
+  "plik.poprzedni": "Previous image", "plik.nastepny": "Next image", "plik.ktory": "{i} of {n}",
+});
 
 // Film i dźwięk z dysku floty strumieniem: przeglądarka prosi o kolejne kawałki (Range) i gra, zanim przyjdzie cały plik.
 // 24.12 właściciel: film na iPhonie wisiał na kółku, bo podgląd ściągał najpierw całość. Cisza na łączu przez 10 s

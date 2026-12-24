@@ -3018,10 +3018,13 @@ async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
     tokio::spawn(async move {
         let stan_klon = stan.clone();
         let agent = Value::String(s.agent.clone());
-        let znany =
-            tokio::task::spawn_blocking(move || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_))))
-                .await
-                .unwrap_or(false);
+        // sesji omp nie ma na liście floty; nieznany klucz odrzuca brama, bo nie ma dla niego bazy
+        let znany = s.agent.starts_with("s:")
+            || tokio::task::spawn_blocking(move || {
+                matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_)))
+            })
+            .await
+            .unwrap_or(false);
         if znany
             && let Err(e) = stan
                 .rej

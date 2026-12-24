@@ -78,6 +78,8 @@ pub struct Szukanie<'a> {
     pub zakres: &'a [String],
     pub wektory: Option<&'a dyn Osadzacz>,
     pub silnik: Option<&'a str>,
+    /// Własna baza sesji omp: `bledy/` to jej zwykłe notatki, a nie wspólna księga błędów z progiem.
+    pub wlasna_baza: bool,
 }
 
 impl<'a> Default for Szukanie<'a> {
@@ -90,6 +92,7 @@ impl<'a> Default for Szukanie<'a> {
             zakres: &[],
             wektory: None,
             silnik: None,
+            wlasna_baza: false,
         }
     }
 }
@@ -1321,12 +1324,14 @@ pub fn przypomnienie_z_tematem(
         zakres: opcje.zakres,
         wektory: opcje.wektory,
         silnik: opcje.silnik,
+        wlasna_baza: opcje.wlasna_baza,
     };
     let (mut wyniki, trafienia) = szukaj_i_tematy(ix, q, wewnetrzne, true)?;
     if ix.silnik != "wektory" {
         ustaw_przypomnienia(ix, q, &mut wyniki)?;
     }
     let prog_bledu = match ix.silnik.as_str() {
+        _ if opcje.wlasna_baza => 0.0,
         "hybryda" => PROG_BLEDU_HYBRYDY,
         "slowa" => PROG_BLEDU_SLOW,
         _ => 0.0,
@@ -1471,6 +1476,7 @@ pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsa
             zakres: opcje.zakres,
             wektory: opcje.wektory,
             silnik: opcje.silnik,
+            wlasna_baza: opcje.wlasna_baza,
         };
         let (wyniki, temat) = przypomnienie_z_tematem(ix, &pytanie_tekst, wewnetrzne, pomin_tozsamosc)?;
         let ms = zaokraglij(start.elapsed().as_secs_f64() * 1000.0, 1);

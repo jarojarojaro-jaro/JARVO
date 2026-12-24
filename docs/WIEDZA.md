@@ -364,8 +364,8 @@ not callable” i nie działały (karta t_8a8a79ab: odmowa Komputera bez dopisku
 
 Sesja omp (wpis `sesje.json` z `panel.zaplecze = "omp"`, wykonawca `rust/jarvo-logika-instalacji/src/sesje_omp.rs`) nie jest profilem Hermesa:
 nie ma haka `prefetch`, a jej baza to własny katalog notatek (Kernel: wiki w repo `~/dev/KERNEL`). Zamiast drugiego
-mechanizmu jest cienka warstwa `rust/jarvo-logika-wiedzy/src/mozg_sesji.rs` nad tym samym silnikiem (`jarvo skrypt wiedza`: `Skarbiec`, `Indeks`,
-`notatki_przypomnienia`, `graf`, wektory z usługi wektorów instalacji) i tą samą mapą (`mapa.rdzen`, `mapa.notatka`).
+mechanizmu jest cienka warstwa `rust/jarvo-logika-wiedzy/src/mozg_sesji.rs` nad tym samym silnikiem (`rust/jarvo-wiedza/src/sesja_omp.rs`: szukanie, dopytania,
+daty, zdania pasujące do pytania i główne tematy jak u Jarva, wektory z usługi wektorów instalacji) i tą samą mapą (`mapa.rdzen`, `mapa.notatka`).
 Pola wpisu i obieg: docstring modułu; polecenie `jarvo sesja <klucz> wiedza stan|przypomnij|ocena|indeksuj|tozsamosc`
 (oraz `przed-tura`, `po-turze` dla wtyczki terminalu).
 
@@ -375,6 +375,9 @@ Pola wpisu i obieg: docstring modułu; polecenie `jarvo sesja <klucz> wiedza sta
 | ten sam `prefetch` w każdym wejściu | terminal właściciela (`jarvo sesja <klucz> terminal`, `kernel`): wpis z `panel.wiedza` startuje omp z `-e jarvo/omp/mozg_sesji.ts` (plik z kodu instalacji, `<program>/app/<wersja>`) i JARVO_SESJA_WIEDZA; wtyczka przed turą woła `wiedza przed-tura` (tekst na stdin, limit 6 s, błąd = tura bez bloku) i zwraca blok jako ukrytą wiadomość `jarvo-pamiec` (`display: false`: w kontekście i w pliku sesji, na ekranie tylko pasek stanu „pamięć: notatki N, linki M”), po biegu puszcza `wiedza po-turze` w tle; kanał `terminal` w rejestrze linków (domyślne `linki_z`) i w dzienniku przypomnień | interaktywny omp ma haki wtyczek (`before_agent_start`, `agent_end`), skrzynka RPC dokleja blok sama; rejestr i linki czekające pisze jeden proces naraz (`.linki.lock` w stanie), bo po_turze terminalu biegnie obok następnej tury |
 | indeks `state/wiedza.db` skarbca | indeks w `<skrzynka>/wiedza` nad katalogiem sesji, `pomin` zdejmuje z indeksu dziennik i audyt liczb | baza sesji to repo agenta: jarvo skrypt wiedza tylko czyta katalog (bez INDEX.md i list w hubach) |
 | ranking jarvo skrypt wiedza (hybryda) | RRF rankingu jarvo skrypt wiedza i rankingu bazy z `ranking` (Kernel: `kb search --mode bm25`, polska analiza po fragmentach) | pomiar 22.11 na 34 pytaniach z historii Kernela: jarvo skrypt wiedza sam hit@5 0,71, kb bm25 0,85, fuzja 0,91–0,94 przy p50 ok. 50 ms |
+| dopytanie bierze poprzednie wiadomości z `rozmowy.db` | bierze je ze skrzynki (`zrobione/`, `tura/`: trzy ostatnie od właściciela, do 12 godzin); „dzięki” nie szuka | terminal i Telegram sesji nie mają wątku panelu |
+| próg dla księgi błędów (`bledy/`) | bez progu: `bledy/` to zwykłe notatki tej bazy | próg pilnuje wspólnej księgi, która na świeżej instalacji zalewała przypomnienie |
+| wybór ze szkicu w pamięci bramy | ten sam szkic i to samo zabezpieczenie (§7), ale notatki z bazy sesji; skrzynka odbiera gotowy wybór przez `POST /jarvo/szkic/wez` (najwyżej 1 s, bez odpowiedzi zwykłe szukanie) | tury sesji nie składa brama, tylko osobny proces |
 | orzeczenia i pamięć w prompcie | `decyzje/` wiki są notatkami; `pierwszenstwo` dokłada jedną decyzję albo lekcję z dalszych miejsc | premia w RRF obniżała trafność (0,941 → 0,882 przy ×1,15) |
 | archiwum skarbca poza przypomnieniem | notatka ze statusem `nieaktualne`, `wycofana` albo `przestarzala` nie wraca (NIEAKTUALNE), folder `archiwum` w `pomin` | wiki Kernela oznacza zastąpione statusem; 22.11 żywa tura dostała uchyloną decyzję |
 | `wiedza_zapisz` + kompilacja | link od właściciela: wiersz zastępczy w rejestrze źródeł (`zrodla`), po turze bez analizy wyciąg odpowiedzi w werdykcie i przypomnienie w kolejnych turach | agent sesji pisze notatki sam (konwencje jego repo); skrzynka pilnuje tylko, żeby nic od właściciela nie zginęło |
@@ -677,11 +680,11 @@ pytania (rzadkie w notatce ważą więcej), przy równych wygrywa rozstrzygnięc
 początku. Zdania widocznego w streszczeniu ani linii „Wcześniej: …” (wersja zastąpiona przez kompilację) nie ma. Bez modelu
 i bez wektorów. Pierwsza notatka bez trafionego zdania pokazuje swój początek, pozostałe samo streszczenie.
 
-**Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
+**Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva, agenta floty albo sesji omp (Operator, Kernel; także dyktując), wybór notatek
 powstaje, zanim naciśnie „Wyślij”:
 1. Kompozytor pokazuje szkic od trzech znaczących słów, po 0,4 s przerwy albo od razu, gdy słów wyraźnie przybyło. Kolejny
    szkic wymaga nowych albo podmienionych słów, idzie nie częściej niż co 1,5 s i najwyżej 10 razy na wiadomość
-   (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator, Kernel i inne sesje omp, zwykła rozmowa, komendy,
+   (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: zwykła rozmowa, komendy, sesja omp bez własnej bazy,
    wiadomość do kilku agentów i tekst ponad 4000 znaków.
 2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem pyta
    szybki model dostawcy podagentów, które z 30 notatek wybrać; model widzi też do trzech poprzednich wiadomości właściciela
@@ -689,7 +692,7 @@ powstaje, zanim naciśnie „Wyślij”:
    komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
 3. Tura bierze gotowy wybór tylko wtedy, gdy jest aktualny (`rust/jarvo-wiedza/src/szkic.rs`): każde słowo szkicu jest
    w wiadomości (z tolerancją na literówkę i niedopisaną końcówkę), a szkic ma co najmniej połowę jej słów. Podmienione słowo
-   unieważnia wybór. Wybrane notatki stają na początku przypomnienia, ale w piątce zostają też dwie pierwsze ze zwykłego
+   unieważnia wybór, a szkic do jednego agenta nigdy nie trafia do rozmowy z innym. Wybrane notatki stają na początku przypomnienia, ale w piątce zostają też dwie pierwsze ze zwykłego
    szukania po całej wiadomości, a resztę dopełnia to szukanie.
 4. Wysłanie na nic nie czeka: gdy wyboru nie ma, tura rusza od razu zwykłą drogą.
 

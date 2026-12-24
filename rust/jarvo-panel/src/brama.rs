@@ -494,16 +494,21 @@ impl Brama {
     }
 
     /// Szkic pisanej wiadomości do wtyczki `jarvo-sesje` w bramie (docs/WIEDZA.md §7). Trasa stoi poza prefiksem
-    /// profilu, więc profil idzie w ciele.
+    /// profilu, więc profil idzie w ciele. Agent `s:<klucz>` to sesja omp (Operator, Kernel): notatki są z jej bazy, a
+    /// szybki model z profilu Jarva.
     pub(crate) async fn szkic(
         &self,
-        profil: &str,
+        agent: &str,
         klucz: &str,
         nr: u64,
         tekst: &str,
         watek: Option<&str>,
     ) -> Result<(), BladBramy> {
-        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst, "watek": watek});
+        let (profil, sesja) = match agent.strip_prefix("s:") {
+            Some(sesja) => ("jarvo", Some(sesja)),
+            None => (agent, None),
+        };
+        let cialo = json!({"profil": profil, "klucz": klucz, "nr": nr, "tekst": tekst, "watek": watek, "sesja": sesja});
         self.zadanie(
             Method::POST,
             "default",
