@@ -336,13 +336,13 @@ impl Archiwum {
         let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone);
         let przyjmij = |o: &str| {
             let wynik = red::przyjmij(o, teraz, &w.wpisy, &w.pelne, &w.sprawy, w.dopiski.len())?;
-            let uwagi = red::uwagi(o, &wynik, &w.sprawy, &w.wpisy);
+            let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
             Ok::<_, String>((wynik, uwagi))
         };
         let wynik = pytaj(red::SYSTEM, &pytanie).and_then(|o| {
             let (wynik, uwagi) = przyjmij(&o)?;
             let mut do_modelu = uwagi.clone();
-            do_modelu.extend(red::bez_odpowiedzi(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy));
+            do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
             if do_modelu.is_empty() {
                 return Ok(wynik);
             }
@@ -410,6 +410,8 @@ impl Archiwum {
             Ok(v)
         };
         let mut wynik = json!({});
+        // ponad limit wierzchu: na początek starszych
+        let mut nadmiar = Vec::new();
         for (nazwa, m) in [
             ("wierzch", Miejsce::Wierzch),
             ("dawno", Miejsce::Dawno),
@@ -427,16 +429,14 @@ impl Archiwum {
             } else {
                 red::kolejnosc(&mut lista, teraz);
             }
-            wynik[nazwa] = Value::Array(lista.into_iter().map(&mut widok).collect::<Result<_, _>>()?);
-        }
-        // ponad limit wierzchu: na dół listy „Czeka od dawna”, zawsze te najmniej ważne
-        if let Some(w) = wynik["wierzch"].as_array_mut()
-            && w.len() > red::NA_WIERZCHU
-        {
-            let nadmiar = w.split_off(red::NA_WIERZCHU);
-            if let Some(d) = wynik["dawno"].as_array_mut() {
-                d.splice(0..0, nadmiar);
+            match m {
+                Miejsce::Wierzch => nadmiar = red::nadmiar(&mut lista, teraz),
+                Miejsce::Dawno => {
+                    lista.splice(0..0, nadmiar.drain(..));
+                }
+                _ => {}
             }
+            wynik[nazwa] = Value::Array(lista.into_iter().map(&mut widok).collect::<Result<_, _>>()?);
         }
         let ulozone: Option<String> = db
             .query_row("SELECT wartosc FROM stan WHERE klucz = 'ulozone_at'", [], |r| r.get(0))

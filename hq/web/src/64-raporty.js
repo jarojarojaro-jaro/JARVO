@@ -45,7 +45,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.przywroc": "Wróć na listę", "akt.zrodla": "Źródło", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa": "Otwórz rozmowę", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
   "akt.do": "do {kiedy}", "akt.czeka_dni": { one: "czeka od wczoraj", few: "czeka {n} dni", many: "czeka {n} dni", other: "czeka {n} dni" },
   "akt.dzis": "dziś {g}", "akt.jutro_g": "jutra {g}", "akt.dzis_do": "dziś {g}", "akt.wczoraj": "wczoraj {g}",
-  "akt.dawno": "Czeka od dawna", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione",
+  "akt.dawno": "Starsze", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione",
   "akt.cytat": "Aktualizacje",
 });
 Object.assign(SLOWNIK.en, {
@@ -82,7 +82,7 @@ Object.assign(SLOWNIK.en, {
   "akt.przywroc": "Back to the list", "akt.zrodla": "Source", "akt.zrodla_zwin": "Hide", "akt.rozmowa": "Open conversation", "akt.rozmowa_tip": "Open conversation: {kto}",
   "akt.do": "by {kiedy}", "akt.czeka_dni": { one: "waiting since yesterday", other: "waiting {n} days" },
   "akt.dzis": "today {g}", "akt.jutro_g": "tomorrow {g}", "akt.dzis_do": "today {g}", "akt.wczoraj": "yesterday {g}",
-  "akt.dawno": "Waiting for a while", "akt.odlozone": "For later", "akt.zalatwione": "Done",
+  "akt.dawno": "Older", "akt.odlozone": "For later", "akt.zalatwione": "Done",
   "akt.cytat": "Updates",
 });
 
@@ -517,6 +517,7 @@ const LinkAkt = ({ link, rodzaj }) => (/^https?:/.test(link)
 // wpisy, z których powstała karta: pełny tekst agenta, od najnowszego
 function ZrodlaAkt({ id }) {
   const [st, setSt] = useState({ wpisy: null, blad: null });
+  const [wszystkie, setWszystkie] = useState(false);       // sprawa ciągnąca się tygodniami ma ich kilkanaście
   useEffect(() => {
     let zywe = true;
     setSt({ wpisy: null, blad: null });
@@ -525,9 +526,10 @@ function ZrodlaAkt({ id }) {
   }, [id]);
   if (st.blad) return html`<p class="j-pasek-pusto" role="alert">${st.blad}</p>`;
   if (!st.wpisy) return html`<p class="j-pasek-pusto"><${Spinner}/></p>`;
-  return html`<div class="j-akt-zr">${st.wpisy.map((r) => html`<article key=${r.id}>
+  return html`<div class="j-akt-zr">${(wszystkie ? st.wpisy : st.wpisy.slice(0, 2)).map((r) => html`<article key=${r.id}>
     <h4>${nazwaRaportu(r.profil, r.rodzaj)}<time datetime=${new Date(r.ts * 1000).toISOString()}>${kiedyAkt(r.ts)}</time></h4>
-    <div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.tekst)} klasa="j-msg-t"/></div></article>`)}</div>`;
+    <div class="j-rap-r-t"><${TrescMd} tekst=${ukladRaportu(r.tekst)} klasa="j-msg-t"/></div></article>`)}
+    ${!wszystkie && st.wpisy.length > 2 && html`<${Przycisk} rodzaj="cichy" onClick=${() => setWszystkie(true)}>${T("rap.wczesniejsze", { n: st.wpisy.length - 2 })}</${Przycisk}>`}</div>`;
 }
 
 function KartaAkt({ k, rozmowca, cicha, nowosc }) {

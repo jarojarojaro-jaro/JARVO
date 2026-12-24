@@ -2035,7 +2035,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   otwiera rozmowę), kiedy albo termin, tytuł, jedno lub dwa zdania. Pytanie ma „Tak”, „Nie” i „Napisz” (odpowiedź, którą
   radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”), a po swoim terminie znika, awaria „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do jutra
   rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”. „Źródło” pokazuje pełne wpisy, z których karta
-  powstała. Od 1000 px po lewej stoi to, co czeka na właściciela, po prawej reszta. Pod listą zwinięte: „Czeka od dawna” (decyzja bez odpowiedzi po 4 dniach),
+  powstała. Od 1000 px po lewej stoi to, co czeka na właściciela, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez
+  odpowiedzi po 4 dniach i najdawniej ruszone karty ponad limit, nigdy z terminem w dobie),
   „Odłożone”, „Załatwione”. Gdy nic nie czeka, mówi to jedno zdanie.
 - **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
   rozmowy: przez Jarva), a sprawa jest załatwiona. Załatwiona, odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią (`Slady`:
@@ -2053,7 +2054,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   3. **Sprawdzenie w kodzie**: zdanie i pytanie muszą mieć istniejące źródło, a każda liczba i nazwa własna musi w nim
      stać; link i godzina terminu też. Co nie przejdzie, nie wchodzi. Pytanie, na które właściciel odpowiedział, nie
      wraca. `uwagi` wypisuje modelowi, co złamał (żargon agentów, „dziś” na karcie, która stoi dłużej, pytanie „to czy
-     tamto”, dwie karty jednego agenta, liczba spoza źródła), `bez_odpowiedzi` pytania agentów, których na liście nie ma, i model poprawia odpowiedź jeden raz. Dwa nieudane biegi pod rząd dają karty słowami agentów zamiast pustej listy.
+     tamto”, dwie karty jednego agenta, liczba spoza źródła, termin, który już minął), `pominiete` pytania, awarie i przypomnienia, których na liście nie ma, i model poprawia odpowiedź jeden raz. Dwa nieudane biegi pod rząd dają karty słowami agentów zamiast pustej listy.
   Teksty powstają od razu po polsku i angielsku.
 - **Miejsce sprawy** (`miejsce`): wynik i wiadomość schodzą po 36 h, awaria po 3 dniach bez nowego wpisu, decyzja po
   terminie; odłożona wraca o swojej porze albo z nowym wpisem.

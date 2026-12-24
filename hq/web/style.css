@@ -3063,6 +3063,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-stopka:hover { color: var(--j-tekst); }
 /* wpisy agentów pod kartą */
 .j-akt-zr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; padding: 4px 0 8px; }
+.j-akt-zr > .j-btn { justify-self: start; min-height: 44px; }
 .j-akt-zr > article { min-width: 0; padding: 12px 14px 2px; background: var(--j-tlo-2); }
 .j-akt-zr h4 { display: flex; justify-content: space-between; gap: 10px; margin: 0 0 6px; font: 600 12px/18px var(--j-font-mono); letter-spacing: .06em; color: var(--j-tekst-2); }
 .j-akt-zr time { flex: none; font-weight: 400; letter-spacing: 0; }

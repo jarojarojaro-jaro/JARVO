@@ -43,11 +43,11 @@ pub const SYSTEM: &str = r#"Układasz sekcję „Aktualizacje” dla właścicie
 CO WCHODZI NA LISTĘ
 - decyzja: rzecz, której bez niego nie da się ruszyć: zgoda na wysłanie, publikację albo wydatek, dane o nim samym, kod, captcha albo kliknięcie, podłączenie telefonu.
 - zepsute: coś, z czego korzysta, nie działa, a wpis nie mówi, że już naprawione (sama zlecona naprawa to jeszcze nie koniec). Zadanie, które nic nie zrobiło, bo zabrakło mu telefonu, narzędzi albo danych, jest zepsute już za pierwszym razem. To nie jest zwykły raport bez zmian.
-- gotowe: skończony wynik, który może obejrzeć, albo odpowiedź, na którą czekał. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
+- gotowe: skończony wynik, który może obejrzeć, duża skończona praca (cały plan, cała misja), o której wspomina raport, albo odpowiedź, na którą czekał. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
 - wiedz: fakt, który zmienia jego plany, pieniądze albo prawa.
 
 CO POMIJASZ
-Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyniki i salda handlu na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
+Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyniki, salda i pytania o handel na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
@@ -215,11 +215,22 @@ static KONIEC_TECHNICZNY: LazyLock<Regex> = LazyLock::new(|| {
 });
 static LICZBA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d+(?:[ \u{a0}\u{202f}.,:/]\d+)*").expect("stały wzorzec"));
-static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b[^,.;]*\sczy\s").expect("stały wzorzec"));
+static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s").expect("stały wzorzec"));
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|capt?cha\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*)\b|[—–]",
+    )
+    .expect("stały wzorzec")
+});
+static DATA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(\d{1,2}) (stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia)\b")
+        .expect("stały wzorzec")
+});
+/// Raport zadania, które nic nie zrobiło, bo nie miało czym.
+static NIE_ZROBIONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)nie mia(?:łem|łam|ł|ła)\b[^.\n]{0,40}(?:narzędzi|telefonu|dostępu|przeglądarki)|brak narzędzi|ma tylko narzędzia|nie startuj|script error|nie wystartował|nie odbył[aoy]? się",
     )
     .expect("stały wzorzec")
 });
@@ -303,6 +314,21 @@ fn skroc(tekst: &str, maks: usize) -> String {
     s.push_str(" […]");
     s
 }
+
+const MIESIACE: [&str; 12] = [
+    "stycznia",
+    "lutego",
+    "marca",
+    "kwietnia",
+    "maja",
+    "czerwca",
+    "lipca",
+    "sierpnia",
+    "września",
+    "października",
+    "listopada",
+    "grudnia",
+];
 
 const DNI: [&str; 7] = [
     "poniedziałek",
@@ -470,7 +496,7 @@ impl Podstawa {
                     return false;
                 }
                 if TYSIACE.is_match(m) {
-                    return !(TYSIAC.is_match(&self.male) && razem.strip_suffix("000").is_some_and(ma));
+                    return !(TYSIAC.is_match(&self.male) && razem.ends_with("00") && ma(razem.trim_end_matches('0')));
                 }
                 !CYFRY.find_iter(m).all(|c| ma(c.as_str()))
             })
@@ -685,6 +711,17 @@ pub fn przyjmij(
             }
         }
         let mut widziane = HashSet::new();
+        // sprawa oddana drugi raz bez nowego wpisu nie wraca na górę listy
+        if sprawa.is_some()
+            && !karta
+                .zdania
+                .iter()
+                .flat_map(|z| &z.z)
+                .chain(karta.pytania.iter().flat_map(|p| &p.z))
+                .any(|id| wpisy.iter().any(|w| w.id == *id))
+        {
+            continue;
+        }
         let zrodla: Vec<String> = karta
             .zdania
             .iter()
@@ -773,9 +810,19 @@ pub fn przyjmij(
     Ok(wynik)
 }
 
+/// Dzień z tekstu („13 grudnia”), który już minął. Do pół roku wstecz: styczeń czytany w grudniu to przyszły rok.
+fn miniona_data(tekst: &str, teraz: f64) -> Option<String> {
+    let dzis = lokalnie(teraz).date_naive();
+    DATA_SLOWNIE.captures_iter(tekst).find_map(|c| {
+        let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
+        let d = NaiveDate::from_ymd_opt(dzis.year(), miesiac, c[1].parse().ok()?)?;
+        (1..180).contains(&(dzis - d).num_days()).then(|| c[0].to_owned())
+    })
+}
+
 /// Czego brakuje odpowiedzi modelu, słowami dla modelu: obce słowa, za długi tytuł, pytania na dwie odpowiedzi, karta
 /// agenta bez numeru jego otwartej sprawy i wszystko, co odrzucił `przyjmij`.
-pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
+pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
     let Some(dane) = bez_ramy(odpowiedz).and_then(|t| serde_json::from_str::<Value>(t).ok()) else {
         return Vec::new();
     };
@@ -808,6 +855,17 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
         }
         if pole(k, "rodzaj") != "decyzja" {
             continue;
+        }
+        for t in lista(k, "zdania")
+            .iter()
+            .chain(lista(k, "pytania"))
+            .map(|z| pole(z, "pl"))
+        {
+            if let Some(d) = miniona_data(t, teraz) {
+                u.push(format!(
+                    "{d} już minął: usuń to, co przez to nieaktualne, i sprawdź, czy pytanie ma jeszcze sens: {t}"
+                ));
+            }
         }
         if lista(k, "zdania").is_empty() {
             u.push(format!(
@@ -849,9 +907,10 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
     u
 }
 
-/// Pytania agentów (`pytane`: numer wpisu od 1 i tekst), których odpowiedź modelu ani otwarte sprawy nie obejmują.
-/// Pominąć wolno, ale świadomie: model dostaje je jeszcze raz przed oczy.
-pub fn bez_odpowiedzi(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa]) -> Vec<String> {
+/// Co model pominął, a może nie powinien: pytania agentów (`pytane`: numer wpisu od 1 i tekst), których nie obejmuje
+/// żadna karta, zadania, które nic nie zrobiły, i zamówione przypomnienia. Pominąć wolno, ale świadomie: model dostaje
+/// je jeszcze raz przed oczy.
+pub fn pominiete(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
     let znane: Vec<HashSet<String>> = wynik
         .karty
         .iter()
@@ -866,7 +925,7 @@ pub fn bez_odpowiedzi(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Spraw
             slowa
         })
         .collect();
-    pytane
+    let mut u: Vec<String> = pytane
         .iter()
         .filter(|(_, t)| {
             let slowa = rdzenie(t);
@@ -879,7 +938,21 @@ pub fn bez_odpowiedzi(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Spraw
                 skroc(t, 200)
             )
         })
-        .collect()
+        .collect();
+    for (i, w) in wpisy.iter().enumerate() {
+        if wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&w.id)) {
+            continue;
+        }
+        let n = i + 1;
+        if w.przypomnienie {
+            u.push(format!("W{n} to przypomnienie, o które prosił: musi mieć kartę"));
+        } else if NIE_ZROBIONE.is_match(&w.tekst) {
+            u.push(format!(
+                "W{n} to zadanie, które nie zrobiło swojej pracy: pokaż je jako „zepsute”, chyba że to już naprawione"
+            ));
+        }
+    }
+    u
 }
 
 /// Drugie pytanie w tym samym biegu: ta sama treść, odpowiedź modelu i lista tego, co w niej poprawić.
@@ -1009,6 +1082,23 @@ pub fn kolejnosc(sprawy: &mut [&Sprawa], teraz: f64) {
             })
             .then_with(|| b.zmieniona.total_cmp(&a.zmieniona))
     });
+}
+
+/// Co ponad `NA_WIERZCHU` schodzi do starszych: najdawniej ruszone karty bez terminu w dobie, a nie najnowsze wiadomości.
+/// `sprawy` zostają w swojej kolejności.
+pub fn nadmiar<'a>(sprawy: &mut Vec<&'a Sprawa>, teraz: f64) -> Vec<&'a Sprawa> {
+    let mut zdjete = Vec::new();
+    while sprawy.len() > NA_WIERZCHU {
+        let pilna = |s: &Sprawa| s.karta.termin(teraz).is_some_and(|t| t - teraz <= DZIEN_S);
+        let i = (0..sprawy.len())
+            .min_by(|&a, &b| {
+                let (a, b) = (sprawy[a], sprawy[b]);
+                pilna(a).cmp(&pilna(b)).then(a.zmieniona.total_cmp(&b.zmieniona))
+            })
+            .expect("lista dłuższa niż NA_WIERZCHU");
+        zdjete.push(sprawy.remove(i));
+    }
+    zdjete
 }
 
 #[cfg(test)]
@@ -1228,7 +1318,7 @@ mod testy {
         ]})
         .to_string();
         let wynik = przyjmij(&odp, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
-        let u = uwagi(&odp, &wynik, &[], &w);
+        let u = uwagi(&odp, TERAZ, &wynik, &[], &w);
         for szukane in ["bez „Build”", "bez „dziś”", "dwie karty", "nie ma odpowiedzi", "999"] {
             assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
         }
@@ -1246,13 +1336,46 @@ mod testy {
             (1, "Zasilić portfel agenta 20 USDC?".to_owned()),
             (1, "OpenClaw: budujemy agenta?".to_owned()),
         ];
-        let b = bez_odpowiedzi(&pytane, &wynik, &[]);
+        let b = pominiete(&pytane, &wynik, &[], &[]);
         assert_eq!(b.len(), 1);
         assert!(b[0].starts_with("W1 pyta: „Zasilić portfel"), "{b:?}");
 
+        let puste = Wynik::default();
+        let zle = [wpis(
+            "b",
+            "jarvo",
+            "Dziś brak leadów, nie miałem żadnego narzędzia telefonu.",
+        )];
+        assert!(pominiete(&[], &puste, &[], &zle)[0].contains("zepsute"));
+        let dzien = |t: &str| miniona_data(t, TERAZ);
+        assert_eq!(dzien("Termin mija 13 grudnia.").as_deref(), Some("13 grudnia"));
+        assert_eq!((dzien("Do 2 stycznia."), dzien("Do 24 grudnia.")), (None, None));
+
         let czysta = r#"{"karty":[]}"#;
         let wynik = przyjmij(czysta, TERAZ, &w, &pelne(&w), &[], 0).unwrap();
-        assert!(uwagi(czysta, &wynik, &[], &w).is_empty());
+        assert!(uwagi(czysta, TERAZ, &wynik, &[], &w).is_empty());
+    }
+
+    #[test]
+    fn ponad_limit_schodzi_najstarsza_bez_terminu() {
+        let karta = |termin: Option<f64>| Karta {
+            rodzaj: "decyzja".to_owned(),
+            pytania: vec![Pytanie {
+                termin,
+                ..Pytanie::default()
+            }],
+            ..Karta::default()
+        };
+        let sprawy: Vec<Sprawa> = (0..9)
+            .map(|i| Sprawa {
+                zmieniona: TERAZ - 1000.0 + i as f64,
+                ..sprawa(i, Stan::Otwarta, karta((i == 0).then_some(TERAZ + 3600.0)))
+            })
+            .collect();
+        let mut lista: Vec<&Sprawa> = sprawy.iter().collect();
+        let zdjete: Vec<i64> = nadmiar(&mut lista, TERAZ).iter().map(|s| s.id).collect();
+        assert_eq!(zdjete, [1, 2], "0 jest najstarsza, ale ma termin za godzinę");
+        assert_eq!(lista.len(), NA_WIERZCHU);
     }
 
     #[test]
