@@ -297,10 +297,17 @@ fn start_procesu(_pid: i32) -> Option<u64> {
     None
 }
 
+fn zywa_bez_startu(pid: i32, r: &Value, teraz: f64) -> bool {
+    match r["do"].as_f64() {
+        Some(d) => teraz < d,
+        None => jarvo_logika_instalacji::odinstalowanie::zyje_z(pid, &mut || Ok(())).unwrap_or(false),
+    }
+}
+
 fn zywa(r: &Value, teraz: f64) -> bool {
-    match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()) {
+    match r["pid"].as_i64().and_then(|p| i32::try_from(p).ok()).filter(|p| *p > 0) {
         Some(pid) if cfg!(target_os = "linux") => start_procesu(pid) == r["start"].as_u64(),
-        Some(_) => r["do"].as_f64().is_some_and(|d| teraz < d),
+        Some(pid) => zywa_bez_startu(pid, r, teraz),
         None => teraz - r["od"].as_f64().unwrap_or(0.0) < BEZ_PROCESU_S,
     }
 }
@@ -643,5 +650,17 @@ mod testy {
         assert_eq!(stan_maszyny(3.0, 4.0, 0.8), "pelna");
         assert_eq!(stan_maszyny(2.1, 4.0, 0.8), "zajeta");
         assert_eq!(stan_maszyny(1.0, 4.0, 0.8), "wolna");
+    }
+
+    #[test]
+    fn rezerwacja_z_pid_bez_do_zyje_tak_dlugo_jak_proces() {
+        let pid = std::process::id() as i32;
+        assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": null}), T));
+        assert!(!zywa_bez_startu(pid, &json!({"pid": pid, "do": T - 1.0}), T));
+        assert!(zywa_bez_startu(pid, &json!({"pid": pid, "do": T + 1.0}), T));
+        let mut zakonczony = std::process::Command::new("true").spawn().unwrap();
+        let martwy_pid = zakonczony.id() as i32;
+        zakonczony.wait().unwrap();
+        assert!(!zywa_bez_startu(martwy_pid, &json!({"pid": martwy_pid, "do": null}), T));
     }
 }
