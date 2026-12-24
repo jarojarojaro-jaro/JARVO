@@ -884,10 +884,8 @@ mod testy {
         // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
         p.wpis("w2", TERAZ + 100.0, &tresc.replace("23:59", "22:59"), false);
         assert_eq!(
-            p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!(
-                "powtórka nie idzie do modelu"
-            ))
-            .unwrap(),
+            p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!("powtórka nie idzie do modelu"))
+                .unwrap(),
             None
         );
         assert_eq!(p.los("w2"), "powtorka");
@@ -983,7 +981,11 @@ mod testy {
         let mut pytania = Vec::new();
         p.a.redaguj(TERAZ, false, &mut |_, t| {
             pytania.push(t.to_owned());
-            Ok(karta(if pytania.len() == 1 { "Build jest gotowy." } else { "Zgłoszenie jest gotowe." }))
+            Ok(karta(if pytania.len() == 1 {
+                "Build jest gotowy."
+            } else {
+                "Zgłoszenie jest gotowe."
+            }))
         })
         .unwrap();
         assert_eq!(pytania.len(), 2);

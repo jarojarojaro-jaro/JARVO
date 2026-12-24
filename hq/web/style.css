@@ -2812,10 +2812,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-rap-rodzaje li { flex: none; scroll-snap-align: start; }
 .j-rap-f { height: 44px; padding: 0 14px; color: var(--j-tekst); white-space: nowrap;
   font: 600 12.5px/18px var(--j-font-mono); letter-spacing: .06em; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia-2); }
-.j-rap-f small { color: var(--j-tekst-2); font: 500 12.5px/18px var(--j-font-mono); font-variant-numeric: tabular-nums; }
 .j-rap-f:hover { background: var(--j-tlo-3); }
 .j-rap-f.is-aktywny, .j-rap-f[aria-pressed="true"] { background: var(--j-akcent); color: var(--j-akcent-na); font-weight: 700; box-shadow: none; }
-.j-rap-f.is-aktywny small, .j-rap-f[aria-pressed="true"] small { color: var(--j-akcent-na); }
 .j-rap-kropka { flex: none; width: 8px; height: 8px; background: var(--j-rap-kolor, var(--j-tekst-2)); }
 .j-rap-f.is-aktywny .j-rap-kropka { box-shadow: 0 0 0 1px var(--j-akcent-na); }
 .j-rap-kropka.is-wszystkie { background: conic-gradient(currentColor 0 0) 0 0 / 3px 3px no-repeat, conic-gradient(currentColor 0 0) 5px 0 / 3px 3px no-repeat,
@@ -2915,7 +2913,6 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-rap-rodzaje, .j-rap-rodzaje ul { display: contents; }
   .j-rap-rodzaje li { list-style: none; }
   .j-rap-f { height: 32px; padding: 0 10px; font-size: 12px; }
-  .j-rap-f small { font-size: 11.5px; }
 }
 /* pełna treść: akapity 15 px; sekcje briefu (ukladRaportu): etykieta mono w kolumnie 130 px i treść obok */
 .j-rap-r-t { --j-rap-nr: 36px; padding: 0 0 12px; min-width: 0; }

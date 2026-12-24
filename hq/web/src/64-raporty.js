@@ -386,16 +386,15 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
     const el = ul.current && ul.current.querySelector('[aria-pressed="true"]');
     if (el && el.parentElement.offsetLeft) ul.current.scrollLeft = Math.max(0, el.parentElement.offsetLeft - 16);
   }, [rodzaj]);
-  const razem = rodzaje.reduce((n, x) => n + x.liczba, 0);
-  const pozycja = (wartosc, nazwa, liczba) => {
+  const pozycja = (wartosc, nazwa) => {
     const tu = (rodzaj || null) === wartosc;
     const cel = { widok: "aktualizacje", historia: true, dzien: !wartosc || rodzajeDnia.includes(wartosc) ? dzien : undefined, rodzaj: wartosc || undefined };
     return html`<li key=${wartosc || "*"}><${Chip} wybrany=${tu} klasa=${cx("j-rap-f", tu && "is-aktywny")}
       style=${wartosc ? { "--j-rap-kolor": kolory[wartosc] } : undefined} onClick=${() => Trasa.idz(cel)}>
-      <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span><small>${liczba}</small></${Chip}></li>`;
+      <i class=${cx("j-rap-kropka", !wartosc && "is-wszystkie")} aria-hidden="true"></i><span>${nazwa}</span></${Chip}></li>`;
   };
   return html`<nav class="j-rap-rodzaje" aria-label=${T("rap.filtr")}><ul ref=${ul}>
-    ${pozycja(null, T("rap.wszystkie"), razem)}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa, x.liczba))}</ul></nav>`;
+    ${pozycja(null, T("rap.wszystkie"))}${rodzaje.map((x) => pozycja(x.rodzaj, x.nazwa))}</ul></nav>`;
 }
 
 // ------------------------------------------------------------------------------------------------- lista (czyste)
@@ -431,8 +430,8 @@ const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 const Slady = {
   mapa: new Map(),
   dodaj(k, slad) {
-    const l = ((ListaAkt.dane || {}).wierzch || []).filter((x) => x.rodzaj === k.rodzaj);
-    this.mapa.set(k.id, { k, nr: Math.max(0, l.findIndex((x) => x.id === k.id)), ...slad });
+    const l = this.wstaw(k.rodzaj, ((ListaAkt.dane || {}).wierzch || []).filter((x) => x.rodzaj === k.rodzaj));
+    this.mapa.set(k.id, { k, nr: Math.max(0, l.findIndex((x) => x.k.id === k.id)), ...slad });
   },
   // karty grupy razem ze śladami, każdy na miejscu swojej karty
   wstaw(grupa, karty) {

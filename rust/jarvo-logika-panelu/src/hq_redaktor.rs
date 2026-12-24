@@ -678,8 +678,7 @@ pub fn przyjmij(
                         od: teraz,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
                         // „to czy tamto” nie ma odpowiedzi „tak”
-                        dane: p.get("dane").and_then(Value::as_bool) == Some(true)
-                            || ALBO.is_match(pole(p, "pl")),
+                        dane: p.get("dane").and_then(Value::as_bool) == Some(true) || ALBO.is_match(pole(p, "pl")),
                         ..Pytanie::default()
                     });
                 }
@@ -802,14 +801,18 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
         }
         for p in pytania {
             if ALBO.is_match(p) {
-                u.push(format!("to pytanie nie ma odpowiedzi „tak” albo „nie”, rozbij je albo wybierz jedno: {p}"));
+                u.push(format!(
+                    "to pytanie nie ma odpowiedzi „tak” albo „nie”, rozbij je albo wybierz jedno: {p}"
+                ));
             }
         }
         if pole(k, "rodzaj") != "decyzja" {
             continue;
         }
         if lista(k, "zdania").is_empty() {
-            u.push(format!("karta bez zdania: napisz jednym, czego dotyczą pytania i co z tego będzie miał: {tytul}"));
+            u.push(format!(
+                "karta bez zdania: napisz jednym, czego dotyczą pytania i co z tego będzie miał: {tytul}"
+            ));
         }
         let profil = lista(k, "zdania")
             .iter()
@@ -821,7 +824,9 @@ pub fn uwagi(odpowiedz: &str, wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) 
             continue;
         }
         if !agenci.insert(profil) {
-            u.push(format!("{profil} ma w odpowiedzi dwie karty „decyzja”, złóż je w jedną z najwyżej 4 pytaniami"));
+            u.push(format!(
+                "{profil} ma w odpowiedzi dwie karty „decyzja”, złóż je w jedną z najwyżej 4 pytaniami"
+            ));
         }
         if let Some(s) = sprawy
             .iter()
@@ -855,7 +860,9 @@ pub fn bez_odpowiedzi(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Spraw
         .map(|k| {
             let pytania = k.pytania.iter().chain(&k.dawne).map(|p| p.t.pl.as_str());
             let mut slowa = rdzenie(&k.tytul.pl);
-            pytania.chain(k.zdania.iter().map(|z| z.t.pl.as_str())).for_each(|t| slowa.extend(rdzenie(t)));
+            pytania
+                .chain(k.zdania.iter().map(|z| z.t.pl.as_str()))
+                .for_each(|t| slowa.extend(rdzenie(t)));
             slowa
         })
         .collect();
@@ -1159,7 +1166,11 @@ mod testy {
 
     #[test]
     fn agent_ma_jedna_karte_z_pytaniami_a_odpowiedziane_nie_wraca() {
-        let w = [wpis("a", "jarvo-hacker", "Night Shift: startujemy? OpenClaw: budujemy? Kaggle: zrobisz weryfikację?")];
+        let w = [wpis(
+            "a",
+            "jarvo-hacker",
+            "Night Shift: startujemy? OpenClaw: budujemy? Kaggle: zrobisz weryfikację?",
+        )];
         let k = |tytul: &str, pytanie: &str| {
             serde_json::json!({"rodzaj": "decyzja", "tytul": {"pl": tytul, "en": tytul},
                 "pytania": [{"pl": pytanie, "en": pytanie, "z": ["W1"]}]})
@@ -1176,23 +1187,38 @@ mod testy {
 
         let mut s = sprawa(7, Stan::Otwarta, karty[0].1.clone());
         s.karta.pytania[0].odp = Some("nie".to_owned());
-        let nowe = |o: &str| przyjmij(o, TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0).unwrap().karty;
+        let nowe = |o: &str| {
+            przyjmij(o, TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0)
+                .unwrap()
+                .karty
+        };
         let (nr, karta) = nowe(&odp(vec![k("Kaggle", "Czy zrobisz weryfikację na Kaggle?")])).remove(0);
         assert_eq!(nr, Some(7), "nowe pytanie dochodzi do otwartej karty agenta");
         assert_eq!((karta.pytania.len(), karta.dawne.len()), (2, 1));
         // po kilku wydaniach agent pyta drugi raz o odpowiedziane
         s.karta = karta;
         let odpowiedziane = s.karta.dawne[0].t.pl.clone();
-        let (_, karta) = przyjmij(&odp(vec![k("Znowu", &odpowiedziane)]), TERAZ, &w, &pelne(&w), std::slice::from_ref(&s), 0)
-            .unwrap()
-            .karty
-            .remove(0);
+        let (_, karta) = przyjmij(
+            &odp(vec![k("Znowu", &odpowiedziane)]),
+            TERAZ,
+            &w,
+            &pelne(&w),
+            std::slice::from_ref(&s),
+            0,
+        )
+        .unwrap()
+        .karty
+        .remove(0);
         assert_eq!(karta.pytania[0].odp.as_deref(), Some("nie"));
     }
 
     #[test]
     fn uwagi_wylapuja_zargon_dwie_karty_agenta_i_zmyslona_liczbe() {
-        let w = [wpis("a", "jarvo-hacker", "Night Shift do 23.12, build gotowy na Build Week. OpenClaw: budujemy?")];
+        let w = [wpis(
+            "a",
+            "jarvo-hacker",
+            "Night Shift do 23.12, build gotowy na Build Week. OpenClaw: budujemy?",
+        )];
         let odp = serde_json::json!({"karty": [
             {"rodzaj": "decyzja", "tytul": {"pl": "Night Shift i Build Week", "en": "Night Shift"},
              "zdania": [{"pl": "Build jest gotowy za 999 USD.", "en": "Ready.", "z": ["W1"]}],
@@ -1206,10 +1232,20 @@ mod testy {
         for szukane in ["bez „Build”", "bez „dziś”", "dwie karty", "nie ma odpowiedzi", "999"] {
             assert!(u.iter().any(|x| x.contains(szukane)), "{szukane}: {u:?}");
         }
-        assert_eq!(u.len(), 6, "druga karta nie ma zdania, a nazwa Build Week nie jest żargonem: {u:?}");
-        assert!(wynik.karty[0].1.pytania.iter().any(|p| p.dane), "pytanie na dwie odpowiedzi dostaje pole do pisania");
+        assert_eq!(
+            u.len(),
+            6,
+            "druga karta nie ma zdania, a nazwa Build Week nie jest żargonem: {u:?}"
+        );
+        assert!(
+            wynik.karty[0].1.pytania.iter().any(|p| p.dane),
+            "pytanie na dwie odpowiedzi dostaje pole do pisania"
+        );
 
-        let pytane = [(1, "Zasilić portfel agenta 20 USDC?".to_owned()), (1, "OpenClaw: budujemy agenta?".to_owned())];
+        let pytane = [
+            (1, "Zasilić portfel agenta 20 USDC?".to_owned()),
+            (1, "OpenClaw: budujemy agenta?".to_owned()),
+        ];
         let b = bez_odpowiedzi(&pytane, &wynik, &[]);
         assert_eq!(b.len(), 1);
         assert!(b[0].starts_with("W1 pyta: „Zasilić portfel"), "{b:?}");
