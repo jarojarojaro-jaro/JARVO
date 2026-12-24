@@ -3028,6 +3028,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-pyt { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 6px; padding: 12px 0 6px; box-shadow: inset 0 1px 0 var(--j-linia); }
 .j-akt-p { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-akt-p > p:first-child { margin: 0; font: 600 15.5px/22px var(--j-font-ui); color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-akt-razem > p { margin: 0 0 6px; font: 600 15.5px/22px var(--j-font-ui); color: var(--j-tekst); }
+.j-akt-razem > ul { margin: 0; padding-left: 18px; font: 400 15px/24px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
 .j-akt-p.is-odp > p:first-child { font-weight: 400; color: var(--j-tekst-2); }
 .j-akt-pb { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 48px; gap: 8px; }
 .jarvo-app .j-akt-pb .j-btn { width: auto; height: 44px; padding: 0 8px; font-size: 15px; }

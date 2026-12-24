@@ -882,7 +882,8 @@ impl Archiwum {
 /// Odpowiedź właściciela na kartę z widoku.
 pub(super) enum Akcja {
     /// Numer pytania, odpowiedź (`None` cofa) i klucz wiadomości, którą poszła do agenta.
-    Odpowiedz(usize, Option<String>, Option<String>),
+    /// Numery pytań, na które ta sama odpowiedź odpowiada naraz.
+    Odpowiedz(Vec<usize>, Option<String>, Option<String>),
     /// Do tej chwili albo (`None`) do nowego wpisu w tej sprawie.
     Odloz(Option<f64>),
     /// „Napraw to”: polecenie poszło do agenta wiadomością o tym kluczu.
@@ -911,11 +912,11 @@ impl Akcja {
                     Value::String(s) if !s.trim().is_empty() && s.chars().count() <= 4000 => Some(s.trim().to_owned()),
                     _ => return None,
                 };
-                Some(Self::Odpowiedz(
-                    usize::try_from(v.get("pytanie")?.as_u64()?).ok()?,
-                    odp,
-                    klucz(v),
-                ))
+                let nry: Option<Vec<usize>> = match v.get("pytanie")? {
+                    Value::Array(l) if !l.is_empty() => l.iter().map(numer_pytania).collect(),
+                    n => numer_pytania(n).map(|n| vec![n]),
+                };
+                Some(Self::Odpowiedz(nry?, odp, klucz(v)))
             }
             "odloz" => match v.get("do")? {
                 Value::Null => Some(Self::Odloz(None)),
@@ -927,6 +928,10 @@ impl Akcja {
             _ => None,
         }
     }
+}
+
+fn numer_pytania(v: &Value) -> Option<usize> {
+    usize::try_from(v.as_u64()?).ok()
 }
 
 impl Archiwum {
@@ -941,12 +946,14 @@ impl Archiwum {
         };
         s.odlozona_do = None;
         match akcja {
-            Akcja::Odpowiedz(nr, odp, klucz) => {
-                let Some(p) = s.karta.pytania.get_mut(nr) else {
-                    return Ok(false);
-                };
-                p.odp_at = odp.is_some().then_some(teraz);
-                p.odp = odp;
+            Akcja::Odpowiedz(nry, odp, klucz) => {
+                for nr in nry {
+                    let Some(p) = s.karta.pytania.get_mut(nr) else {
+                        return Ok(false);
+                    };
+                    p.odp_at = odp.is_some().then_some(teraz);
+                    p.odp.clone_from(&odp);
+                }
                 s.karta
                     .praca
                     .extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
@@ -1504,7 +1511,7 @@ mod testy {
         assert_eq!(p.los("w2"), "powtorka");
 
         assert!(
-            p.a.zmien_sprawe(id, Akcja::Odpowiedz(0, Some("nie".to_owned()), None))
+            p.a.zmien_sprawe(id, Akcja::Odpowiedz(vec![0], Some("nie".to_owned()), None))
                 .unwrap()
         );
         assert!(p.grupa("wierzch").is_empty());
@@ -1672,7 +1679,7 @@ mod testy {
             .unwrap();
         let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
         let akcja =
-            Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": 0, "odp": "tak", "klucz": "klucz-0001"})).unwrap();
+            Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": [0], "odp": "tak", "klucz": "klucz-0001"})).unwrap();
         p.a.zmien_sprawe(id, akcja).unwrap();
         assert_eq!(p.grupa("w_toku")[0]["prace"][0]["stan"], "czeka");
         rozmowy(

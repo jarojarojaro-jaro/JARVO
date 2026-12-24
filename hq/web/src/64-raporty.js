@@ -37,7 +37,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.przejrzane": { one: "Dziś {n} wpis od agentów", few: "Dziś {n} wpisy od agentów", many: "Dziś {n} wpisów od agentów", other: "Dziś {n} wpisu od agentów" },
   "akt.w_tym": "w tym {n}", "akt.ulozone": "Sprawdzone {kiedy}",
   "akt.w_toku": "Robi się", "akt.zlecone": "Agenci robią to sami", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
-  "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
+  "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
   "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
   "akt.pr_gotowe": "{kto} skończył {g}", "akt.pr_blad": "{kto} przerwał pracę. Zajrzyj do rozmowy.", "akt.odpowiedzial": "Twoja odpowiedź: {odp}",
@@ -77,7 +77,7 @@ Object.assign(SLOWNIK.en, {
   "akt.przejrzane": { one: "{n} post from your agents today", other: "{n} posts from your agents today" },
   "akt.w_tym": "including {n}", "akt.ulozone": "Checked {kiedy}",
   "akt.w_toku": "In progress", "akt.zlecone": "Agents handle these themselves", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
-  "akt.tak": "Yes", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
+  "akt.tak": "Yes", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
   "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
   "akt.pr_gotowe": "{kto} finished {g}", "akt.pr_blad": "{kto} stopped. Check the conversation.", "akt.odpowiedzial": "Your answer: {odp}",
@@ -426,7 +426,7 @@ function terminAkt(ts, teraz = Date.now() / 1000) {
 }
 const jutroRano = (teraz = Date.now() / 1000) => granicyDnia(kluczDnia(teraz)).przed + 7 * 3600;
 // wiadomość do agenta: cytat sprawy i pytania, pod nim odpowiedź
-const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${p ? `> ${jezykAkt(p)}\n` : ""}\n${odp === "tak" ? `${T("akt.tak")}.` : odp === "nie" ? `${T("akt.nie")}.` : odp}`;
+const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${odp === "tak" ? `${T("akt.tak")}.` : odp === "nie" ? `${T("akt.nie")}.` : odp}`;
 const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 
 // ------------------------------------------------------------------------------------------------- lista
@@ -456,24 +456,25 @@ const Odpowiedzi = (() => {
     if (!w || w.idzie) return;
     clearTimeout(w.t);
     w.idzie = true;
-    const { k, nr, odp, rozmowca } = w;
+    const { k, nry, odp, rozmowca } = w;
     const wiad = Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
-    const poszla = await akcje.wyslij({ klucz: wiad, watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nr == null ? null : k.pytania[nr], odp), koordynator: rozmowca.cel || "jarvo" });
+    const poszla = await akcje.wyslij({ klucz: wiad, watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp), koordynator: rozmowca.cel || "jarvo" });
     if (poszla) {
-      await zmienSprawe(k.id, nr == null ? { akcja: "zalatwione", klucz: wiad } : { akcja: "odpowiedz", pytanie: nr, odp, klucz: wiad });
+      await zmienSprawe(k.id, nry ? { akcja: "odpowiedz", pytanie: nry, odp, klucz: wiad } : { akcja: "zalatwione", klucz: wiad });
     } else Komunikaty.pokaz(T("akt.blad_wysylki"), { rodzaj: "blad" });
     wDrodze.delete(klucz);
     powiadom();
   }
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.hidden) [...wDrodze.keys()].forEach(wyslij); });
+  // `nry`: numery pytań karty, na które idzie ta odpowiedź; bez nich odpowiedź dotyczy całej karty („Napraw to”)
   return {
-    daj: (id, nr) => wDrodze.get(`${id}:${nr}`),
-    dodaj(k, nr, odp, rozmowca) {
-      const klucz = `${k.id}:${nr}`;
-      wDrodze.set(klucz, { k, nr, odp, rozmowca, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
+    daj: (id, nry) => wDrodze.get(`${id}:${nry}`),
+    dodaj(k, nry, odp, rozmowca) {
+      const klucz = `${k.id}:${nry}`;
+      wDrodze.set(klucz, { k, nry, odp, rozmowca, t: setTimeout(() => wyslij(klucz), CZAS_MS) });
       powiadom();
     },
-    cofnij(id, nr) { const w = wDrodze.get(`${id}:${nr}`); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(`${id}:${nr}`); powiadom(); },
+    cofnij(id, nry) { const w = wDrodze.get(`${id}:${nry}`); if (!w || w.idzie) return; clearTimeout(w.t); wDrodze.delete(`${id}:${nry}`); powiadom(); },
     sluchaj(f) { sluchacze.add(f); return () => sluchacze.delete(f); },
   };
 })();
@@ -491,22 +492,30 @@ async function zmienSprawe(id, zmiana, przed) {
 // pytanie po terminie bez odpowiedzi znika z karty (zostaje we wpisach agenta)
 const zyjePytanie = (p, teraz = Date.now() / 1000) => p.odp || !p.termin || p.termin >= teraz;
 
-function PytanieAkt({ k, nr, rozmowca, kto, termin }) {
-  const p = k.pytania[nr], wDrodze = Odpowiedzi.daj(k.id, nr), odp = wDrodze ? wDrodze.odp : p.odp;
+// pytania o fakty jedno po drugim: jedna odpowiedź na wszystkie zamiast czterech razy „Podaj”
+function razemAkt(pytania) {
+  const fakty = pytania.filter(([p]) => p.dane), wspolne = fakty.filter(([p]) => p.odp === fakty[0][0].odp && p.odp_at === fakty[0][0].odp_at);
+  const razem = wspolne.length > 1 ? wspolne.map(([, i]) => i) : [];
+  return pytania.filter(([, i]) => !razem.includes(i) || i === razem[0]).map(([, i]) => (i === razem[0] ? razem : [i]));
+}
+
+function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
+  const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k.id, nry), odp = wDrodze ? wDrodze.odp : p.odp;
   const [pisze, setPisze] = useState(false);
   const [tekst, setTekst] = useState("");
   const pole = useRef(null);
   useEffect(() => { if (pisze && pole.current) pole.current.focus(); }, [pisze]);
-  const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nr, o, rozmowca); };
-  const id = `akt-p-${k.id}-${nr}`, potem = p.po_tak && jezykAkt(p.po_tak);
+  const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nry, o, rozmowca); };
+  const id = `akt-p-${k.id}-${nry[0]}`, potem = p.po_tak && jezykAkt(p.po_tak);
   return html`<div class=${cx("j-akt-p", odp && "is-odp")} role="group" aria-labelledby=${id}>
-    <p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>
+    ${nry.length > 1 ? html`<div id=${id} class="j-akt-razem"><p>${T("akt.podaj_razem")}</p><ul>${nry.map((i) => html`<li key=${i}>${jezykAkt(k.pytania[i])}</li>`)}</ul></div>`
+      : html`<p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>`}
     ${odp ? html`<p class=${cx("j-akt-odp", odp === "tak" && "is-tak")} role="status"><${Ikona} n=${odp === "tak" ? "check" : odp === "nie" ? "x" : "pen"} r=${16}/><b>${odp === "tak" || odp === "nie" ? T(`akt.${odp}`) : odp}</b>
         <small>${wDrodze ? T("akt.wysylam", { kto: nazwaRozmowcy(rozmowca) }) : ""}</small>
-        ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nr)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
+        ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : "akt.po_tak", { co: potem })}</p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
-          <textarea ref=${pole} rows="2" aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
+          <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
           <div><${Przycisk} rodzaj="cichy" onClick=${() => setPisze(false)}>${T("akt.anuluj")}</${Przycisk}>
             <${Przycisk} rodzaj="glowny" type="submit" disabled=${!tekst.trim()}>${T("akt.wyslij")}</${Przycisk}></div></form>`
@@ -587,7 +596,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
     ${k.zdania.slice(0, 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
     ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
-    ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map(([, i]) => html`<${PytanieAkt} key=${i} k=${k} nr=${i} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
+    ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${nry[0]} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
       ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
       ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, null)}>${T("akt.cofnij")}</${Przycisk}>`
@@ -611,12 +620,12 @@ function KartaWToku({ k, rozmowca }) {
   const agenci = useSklep((s) => s.rozmowcy), agent = useSklep((s) => s.agenci[praca.kto || k.profil]);
   const robi = agenci.find((x) => x.cel === praca.kto) || rozmowca;
   const kto = robi ? nazwaRozmowcy(robi) : nazwaRaportu(k.profil), stan = praca.stan;
-  const id = `akt-${k.id}`, odp = k.pytania.filter((p) => p.odp);
+  const id = `akt-${k.id}`, odp = razemAkt(k.pytania.map((p, i) => [p, i]).filter(([p]) => p.odp)).map((nry) => nry.map((i) => k.pytania[i]));
   const g = stan === "gotowe" ? kiedyAkt(praca.do || praca.od) : praca.od ? Czas.godzina(praca.od) : "";
   return html`<article class=${cx("j-akt", "is-w_toku", `is-${stan}`)} aria-labelledby=${id} data-sprawa=${k.id}>
     <header><span class="j-akt-kto"><${Awatar} agent=${agent || (robi && { name: agentRozmowcy(robi) })} r=${22}/>${kto}</span></header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
-    ${odp.map((p, i) => html`<p key=${i} class="j-akt-z is-odp">${jezykAkt(p)} <b>${p.odp === "tak" || p.odp === "nie" ? T(`akt.${p.odp}`) : p.odp}</b></p>`)}
+    ${odp.map(([p, ...reszta], i) => html`<p key=${i} class="j-akt-z is-odp">${[p, ...reszta].map(jezykAkt).join(" ")} <b>${p.odp === "tak" || p.odp === "nie" ? T(`akt.${p.odp}`) : p.odp}</b></p>`)}
     <p class="j-akt-praca" role="status">${stan === "gotowe" ? html`<${Ikona} n="check" r=${16}/>` : stan === "blad" ? html`<${Ikona} n="x" r=${16}/>` : html`<${Spinner}/>`}${T(`akt.pr_${stan}`, { kto, g })}</p>
     ${stan === "gotowe" && praca.wynik && html`<div class="j-akt-wynik"><${TrescMd} tekst=${praca.wynik} klasa="j-msg-t"/></div>`}
     <footer>

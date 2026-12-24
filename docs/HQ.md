@@ -2093,7 +2093,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Lista** (`Lista` w `64-raporty.js`): jedno zdanie na górze („2 sprawy czekają na Ciebie, 1 rzecz nie działa.”), pod
   nim najwyżej 7 kart w grupach „Dobre wiadomości”, „Robi się”, „Czeka na Ciebie”, „Nie działa”, „Warto wiedzieć”. Karta:
   agent (dotknięcie otwiera rozmowę), kiedy albo termin, tytuł, co się stało i dlaczego go to obchodzi. Pytanie ma „Tak”,
-  „Nie” i „Napisz” (odpowiedź, którą radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”), a pod nim linię
+  „Nie” i „Napisz” (odpowiedź, którą radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”, a kilka takich
+  na jednej karcie dostaje jedną wspólną odpowiedź, `razemAkt`), a pod nim linię
   „Po „Tak”: kto i co zrobi”. Awaria ma „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do
   jutra rana, na tydzień, aż będzie coś nowego albo „Nie pokazuj takich spraw”; na telefonie przesunięcie karty palcem
   w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
