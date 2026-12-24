@@ -10,6 +10,7 @@
 - Gdy serwer jest zajęty, widzę przed turą, kto go zajmuje i gdzie jest miejsce.
 - Meldunek programu nie wchodzi w trwającą pracę: czeka, aż ją skończę. W rozmowie jest cienką szarą linią, a na osi ma nazwę programu, a nie właściciela.
 - Na osi w toku jest ostatnia wiadomość właściciela, a odłożone zadanie i wiadomość w kolejce mają stan „czeka w kolejce”.
+- Gdy wklejasz wiadomość agenta i dopisujesz pod nią swoje zdanie, także w tej samej linii, Jarvo, agenci i Operator widzą, co jest cytatem i z której godziny, a co napisałeś Ty. Do pamięci i decyzji trafiają tylko Twoje słowa, a w panelu cytat stoi wcięty na szaro.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.
@@ -22,7 +23,7 @@
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
 - Lista nad polem wiadomości pokazuje najpierw subagentów: pełna nazwa, model i wysiłek, jedno zdanie o robocie, kroki, koszt i czas. Procesy w tle, na przykład tunele i podglądy, stoją pod nimi w jednej zwiniętej linii i nie liczą się do pracujących.
-- Gdy podagent albo osobny agent w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymany, od razu stoi to w rozmowie z czasem pracy, początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie. Końce programów, na przykład budów i tuneli, nie trafiają do rozmowy.
+- Gdy podagent albo osobny agent w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymany, od razu stoi to w rozmowie z czasem pracy i początkiem wyniku, a po stuknięciu z całością; przychodzi też jedno powiadomienie. Końce programów, na przykład budów, nie trafiają do rozmowy.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Przed odpowiedzią agent widzi z notatek także zdania, które pasują do pytania, a nie samo streszczenie, więc częściej odpowiada od razu, bez otwierania notatek.

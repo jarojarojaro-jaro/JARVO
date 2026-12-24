@@ -4,6 +4,7 @@
 //! floty. `przed::przypomnienie` bierze gotowy wybór, gdy szkic zgadza się z wiadomością, i nigdy na niego nie czeka.
 //! Wszystko żyje tylko w pamięci procesu i znika po turze, po skasowaniu tekstu albo po minucie.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
@@ -13,6 +14,7 @@ use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::wklejka;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyki::wzor;
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
@@ -193,13 +195,13 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
         && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
-/// Wiadomość bez bloku kontekstu i bez ścieżek załączników: jedno i drugie dokłada panel.
-pub fn tresc_wlasciciela(wiadomosc: &str) -> &str {
+/// Wiadomość bez bloku kontekstu i ścieżek załączników, które dokłada panel, i bez wklejonych cytatów.
+pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
     let tresc = WIADOMOSC_RE
         .find_iter(wiadomosc)
         .last()
         .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
-    tresc.split(ZALACZNIKI).next().unwrap_or(tresc)
+    wklejka::slowa_wlasciciela(tresc.split(ZALACZNIKI).next().unwrap_or(tresc))
 }
 
 /// Klucz pamięci sesji omp w szkicach (tak samo nazywa ją panel).
@@ -214,7 +216,7 @@ pub fn wez(mozg: &str, wiadomosc: &str) -> Gotowe {
     if szkice.is_empty() {
         return Gotowe::Brak;
     }
-    let slowa = rdzenie(tresc_wlasciciela(wiadomosc));
+    let slowa = rdzenie(&tresc_wlasciciela(wiadomosc));
     let Some(klucz) = szkice
         .iter()
         .filter(|(_, s)| s.mozg == mozg)

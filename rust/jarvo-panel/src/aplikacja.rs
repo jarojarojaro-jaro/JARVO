@@ -1836,6 +1836,12 @@ fn zapisz_jezyk(user_md: &Path, jezyk: &str) -> io::Result<()> {
     zapisz_atomowo(user_md, &format!("{}\n", linie.join("\n").trim_end_matches('\n')))
 }
 
+/// Czy właściciel ma Jarva po angielsku.
+pub(crate) fn wlasciciel_po_angielsku(home: &Path) -> bool {
+    let jarvo = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
+    std::fs::read_to_string(jarvo.join("knowledge").join(jarvo_skarbiec::jezyk::PROFIL)).is_ok_and(|t| po_angielsku(&t))
+}
+
 /// Język strony logowania dla przeglądarki bez własnego wyboru: `nowy` = spotkania jeszcze nie było, więc język
 /// przeglądarki; `en` = spotkanie po angielsku; pusty = polski, jak dotąd.
 pub(crate) fn jezyk_logowania(user_md: &Path) -> &'static str {

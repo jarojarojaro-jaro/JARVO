@@ -55,6 +55,7 @@ mod strumien;
 mod ustawienia;
 mod wejscie;
 mod wiedza;
+mod wklejki;
 mod zapisy;
 mod zbieracz;
 
@@ -304,6 +305,10 @@ fn aplikacja(
     media::rozgrzej();
     czytnik::rozgrzej();
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
+    if let Ok(db) = rej.db() {
+        let home = home.clone();
+        std::thread::spawn(move || wklejki::rozgrzej(&home, &db));
+    }
     let obserwator = if std::env::var("JARVO_PANEL_OBSERWATOR").as_deref() == Ok("1") {
         hub.ustaw_log(|wpis| log_hq!("{wpis}"));
         platnosci::odzyskaj_zgody(&rej)?;

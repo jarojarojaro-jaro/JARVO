@@ -3622,4 +3622,15 @@ test("miniatura filmu i dźwięku nie ściąga pliku", () => {
   assert.deepStrictEqual(sciagniete, ["/x/image"]);
 });
 
+test("wklejona wiadomość agenta: cytat osobno, słowa właściciela osobno, nic nie ginie", () => {
+  const ctx = vm.createContext({ React: { memo: (f) => f }, html: (s, ...v) => ({ s: s.join("|"), v }), renderujInline: (w) => w, Md: { linki: (t) => t },
+    Czas: { godzina: () => "09:15" } });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "32-wiadomosc.js"), "utf8") + "\n;globalThis.trescZCytatami = trescZCytatami;", ctx);
+  const tekst = "hej\nTort czeka na zdjęcia. wrzuć\n1. Cennik gotowy.";
+  const w = ctx.trescZCytatami(tekst, [{ od: 4, do: 26, kto: "Operator", kiedy: 1 }, { od: 33, do: 50, kto: null, kiedy: 0 }]);
+  eq(w.map((x) => [x.s.includes("j-cytat"), x.v[x.v.length - 1]]),
+    [[false, "hej"], [true, "Tort czeka na zdjęcia."], [false, "wrzuć"], [true, "1. Cennik gotowy."]]);
+  eq(ctx.trescZCytatami(tekst, undefined), tekst);
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

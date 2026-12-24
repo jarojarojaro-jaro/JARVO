@@ -804,6 +804,15 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     Web”) i jest **przypięta** w Hermesie
     (`pinned`, automatyczne sprzątanie Hermesa jej nie usunie; nieudane przypięcie obserwator ponawia co minutę,
     `/health` → `sesje_nieprzypiete`).
+  - **Wklejone wiadomości agentów**: przy przyjęciu wiadomości i dopisku (`rust/jarvo-panel/src/wklejki.rs`, zasady
+    w `rust/jarvo-fundament/src/wklejka.rs`, bez modelu) panel porównuje tekst ze słowami agentów, rutyn i raportów oraz
+    wpisami panelu z ostatnich 7 dni: ze wszystkich sesji Hermesa każdego agenta i z sesji omp. Liczą się litery i cyfry,
+    więc nie przeszkadza utracone pogrubienie, punktor ani podział linii; cytat to co najmniej 32 litery albo cała linia,
+    a słowa, które właściciel napisał przed agentem, zostają jego. `wpis.tekst` się nie zmienia; w `wpis.dane` stoją
+    `cytaty` (`[{od, do, kto, kiedy}]`, miejsca w jednostkach JavaScriptu, `kto: null` = skopiowany nagłówek dymka albo
+    wcześniejsze słowa właściciela) i `wlasne` (same jego słowa). Agent dostaje „> cytat Twojej wiadomości z 09:15:”
+    i „Właściciel dopisał:” (po angielsku, gdy tak ustawiony jest język), inni w bloku kontekstu tylko dopisek, a panel
+    rysuje cytat jako wcięty szary fragment.
   - **Odpowiedzi bramy**: 202 → `przyjety`; 429 → `kolejka(limit)` (Retry-After; po 10 min od pierwszego 429
     `blad(limit_bramy)`, czas w kolejce przed nim się nie liczy; próba spóźniona o ponad 60 s względem Retry-After
     (wiadomość czekała za innymi albo na **Wyślij teraz**) liczy budżet od nowa);

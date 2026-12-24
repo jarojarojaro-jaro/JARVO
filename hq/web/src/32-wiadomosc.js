@@ -83,6 +83,25 @@ const stanWpisu = (przebiegi, id) => (przebiegiWpisu(przebiegi, id)[0] || {}).st
 // przebieg wiadomości, który czeka (Os.czekaWiadomosc): linia „W kolejce” pod nią zamiast pustego dymka agenta
 const czekajacyWpisu = (przebiegi, id) => przebiegiWpisu(przebiegi, id).find(Os.czekaWiadomosc) || null;
 
+// Wklejone kawałki cudzych wiadomości (`dane.cytaty`, miejsca liczy serwer) stoją wcięte na szaro, słowa właściciela normalnie.
+function trescZCytatami(tekst, cytaty) {
+  if (!cytaty || !cytaty.length) return renderujInline(Md.linki(tekst));
+  const kawalki = [];
+  let od = 0;
+  const moje = (koniec) => {
+    const t = tekst.slice(od, koniec).trim();
+    if (t) kawalki.push(html`<div key=${od}>${renderujInline(Md.linki(t), `w${od}-`)}</div>`);
+  };
+  for (const c of cytaty) {
+    moje(c.od);
+    const autor = c.kto ? `${c.kto}, ${Czas.godzina(c.kiedy)}` : undefined;
+    kawalki.push(html`<blockquote key=${`c${c.od}`} class="j-cytat" title=${autor}>${renderujInline(Md.linki(tekst.slice(c.od, c.do).trim()), `c${c.od}-`)}</blockquote>`);
+    od = c.do;
+  }
+  moje(tekst.length);
+  return kawalki;
+}
+
 function WiadomoscWlasciciela({ x, k, rozmowca }) {
   const o = x.oczekuje, w = x.wpis || {};
   // Długi prompt nie może blokować pierwszej klatki po Enter. Pełny tekst z linkami po potwierdzeniu lub błędzie.
@@ -110,7 +129,7 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     ${bezposrednio && adresaci.length > 0 && html`<p class="j-msg-tag"><${Ikona} n="turn" r=${14}/>
       <span>${T("msg.bezposrednio")} · ${adresaci.map(nazwaAgenta).join(", ")}</span></p>`}
     ${x.tekst && html`<div class=${cx("j-babel", o && o.stan === "blad" && "is-blad")} title=${czasPelny(x.ts)}>
-      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : renderujInline(Md.linki(x.tekst))}</div>`}
+      ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : trescZCytatami(x.tekst, w.dane && w.dane.cytaty)}</div>`}
     ${(obrazy.length > 0 || reszta.length > 0) && html`<div class="j-msg-pliki">
       ${obrazy.length > 0 && html`<${RzadObrazow} obrazy=${obrazy}/>`}
       ${reszta.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${true}/>`)}</div>`}

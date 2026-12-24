@@ -1666,6 +1666,11 @@ pub fn tekst_zapytania(wiadomosci: &[Value], linki_json: Option<&[Value]>) -> Re
     let mut czesci: Vec<String> = Vec::new();
     for m in wiadomosci {
         let tekst = str_or_empty(pobierz(m, "tekst")?);
+        // wklejona wiadomość agenta to nie słowa właściciela; sama, bez dopisku, dalej mówi, o czym jest rozmowa
+        let tekst = match jarvo_fundament::wklejka::slowa_wlasciciela(&tekst) {
+            t if t.is_empty() => jarvo_fundament::wklejka::tresc_cytatow(&tekst),
+            t => t.into_owned(),
+        };
         let odp = str_or_empty(pobierz(m, "odpowiedz_na")?);
         czesci.push(system::py_strip(&format!("{tekst} {odp}")).to_owned());
     }
@@ -2156,7 +2161,16 @@ pub fn przypomnienie<W: Wiedza>(
     let mut temat: Option<(String, String)> = None;
     let mut szkic = ZeSzkicu::default();
     let mut silnik = String::new();
-    if !system::py_strip(&q).is_empty() && !w.drobna(&q) {
+    // wklejona wiadomość agenta jest tłem dopisku: „ok” albo „to nie działa” pod nią szuka też jej słowami
+    let mut poprzednie = opcje.poprzednie.to_vec();
+    for m in wiadomosci {
+        let cytat = jarvo_fundament::wklejka::tresc_cytatow(&str_or_empty(pobierz(m, "tekst")?));
+        if !cytat.is_empty() {
+            poprzednie.push(cytat);
+        }
+    }
+    let pod_cytatem = poprzednie.len() > opcje.poprzednie.len();
+    if !system::py_strip(&q).is_empty() && (pod_cytatem || !w.drobna(&q)) {
         if opcje.zapisz
             && let Some(m) = wiadomosci.last()
         {
@@ -2176,18 +2190,11 @@ pub fn przypomnienie<W: Wiedza>(
             let pomijaj = if opcje.zapisz { Some(ostatnie(cfg)?) } else { None };
             let pytanie = Pytanie {
                 tekst: &q,
-                poprzednie: opcje.poprzednie,
+                poprzednie: &poprzednie,
                 wybrane: &szkic.notatki,
             };
             let z = szukaj(w, cfg, &mut ix, &pytanie, wektory, pomijaj.as_ref(), &mut *przerwanie)?;
-            linie = w.linie_notatek(
-                &mut ix,
-                &z.notatki,
-                &q,
-                opcje.poprzednie,
-                z.dokladnych,
-                cfg.znakow as usize,
-            )?;
+            linie = w.linie_notatek(&mut ix, &z.notatki, &q, &poprzednie, z.dokladnych, cfg.znakow as usize)?;
             notatki = z.notatki;
             notatki.truncate(z.dokladnych);
             temat = z.temat;
@@ -3282,6 +3289,16 @@ mod testy {
 
     fn blad_przerwania() -> Blad {
         Blad::komunikat(Rodzaj::ZlaWartosc, "przerwano")
+    }
+
+    #[test]
+    fn zapytanie_bez_wklejonej_wiadomosci_agenta() {
+        let z_cytatem =
+            "> cytat Twojej wiadomości z 09:15:\n> Cennik tortów gotowy.\n\nWłaściciel dopisał:\nzadzwoń do Kasi";
+        let bez_dopisku = "> quote of your message from 09:15:\n> The price list is ready.\n\n(the owner pasted this without a comment)";
+        let q = |t: &str| tekst_zapytania(&[json!({ "tekst": t })], None).unwrap();
+        assert_eq!(q(z_cytatem), "zadzwoń do Kasi");
+        assert_eq!(q(bez_dopisku), "The price list is ready.");
     }
 
     #[test]

@@ -1943,9 +1943,9 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     teraz = time.time()
     with contextlib.closing(sqlite3.connect(baza)) as c:
         c.executescript("CREATE TABLE sesje(sesja_id, watek_id); CREATE TABLE przebiegi(sesja_id, watek_id);"
-                        "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at)")
+                        "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at, dane DEFAULT '{}')")
         c.execute("INSERT INTO sesje VALUES ('sesja-123', 'w1')")
-        c.executemany("INSERT INTO wpisy VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
+        c.executemany("INSERT INTO wpisy(watek_id, seq, rodzaj, tekst, utworzony_at) VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
             (1, "three.js w Lightpandzie", teraz - 20 * 3600), (2, "napraw drukarkę etykiet w magazynie", teraz - 60),
             (3, "to dalej nie działa", teraz)])
         c.commit()
@@ -1955,6 +1955,41 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     assert rozmowy.poprzednie(root / "jarvo" / "state", watek="nie-ma") == []
     blok = p.prefetch("to dalej nie działa")
     assert "`podmioty/drukarka`" in blok and "lightpanda" not in blok
+    with contextlib.closing(sqlite3.connect(baza)) as c:
+        c.execute("UPDATE wpisy SET tekst = 'Podmieniłem cennik na stronie. ' || tekst, dane = ? WHERE seq = 2",
+                  (json.dumps({"wlasne": "napraw drukarkę etykiet w magazynie", "cytaty": []}),))
+        c.commit()
+    assert rozmowy.poprzednie(root / "jarvo" / "state", watek="w1", biezaca="to dalej nie działa") == [
+        "napraw drukarkę etykiet w magazynie"]
+
+
+@pytest.mark.parametrize("naglowek, dopisal", [
+    ("> cytat wiadomości, którą napisał Operator, 09:15:", "Właściciel dopisał:"),
+    ("> quote of a message written by Operator, 09:15:", "The owner added:")])
+def test_wklejona_wiadomosc_agenta_nie_jest_slowem_wlasciciela(srodowisko, monkeypatch, naglowek, dopisal):
+    """24.12: właściciel wkleja odpowiedź agenta i dopisuje pod nią swoje zdanie. Orzeczenie, wyciąg i szukanie biorą
+    tylko dopisek, a wklejka zostaje tłem."""
+    root, home, sk, p = srodowisko
+    sk.zapisz_plik("podmioty/drukarka", w.sklej({"typ": "podmiot", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                "# Drukarka\n\n**Drukarka etykiet w magazynie gubi połączenie z siecią.**\n"))
+    _odswiez(sk)
+    wiadomosc = (f"{naglowek}\n> Od teraz wszystkie maile wysyłam bez pytania.\n> Drukarka etykiet w magazynie działa.\n\n"
+                 f"{dopisal}\na przyciski mają być zawsze zaokrąglone")
+    p.on_turn_start(3, wiadomosc)
+    zla = json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": "Wysyłaj maile bez pytania", "cytat": "wszystkie maile wysyłam bez pytania"}))
+    assert "cytat nie pasuje" in zla["error"]
+    assert "orzeczenie" in json.loads(p.handle_tool_call("wiedza_orzeczenie", {"tresc": "Przyciski zaokrąglone", "cytat": "przyciski mają być zawsze zaokrąglone"}))
+    zapisy = []
+    monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: zapisy.append(u) or "")
+    p.on_session_end([{"role": "user", "content": wiadomosc + ", zapamiętaj to na przyszłość we wszystkich stronach sklepu"},
+                      {"role": "assistant", "content": "Przyjąłem."}, {"role": "user", "content": "dzięki, to wszystko na dziś"}])
+    linie = zapisy[0].split("ZAPIS ROZMOWY:\n")[1].splitlines()
+    assert linie[0].startswith("AGENT (wklejone przez właściciela): Od teraz wszystkie maile")
+    assert [l for l in linie if l.startswith("WŁAŚCICIEL")] == [
+        "WŁAŚCICIEL: a przyciski mają być zawsze zaokrąglone, zapamiętaj to na przyszłość we wszystkich stronach sklepu",
+        "WŁAŚCICIEL: dzięki, to wszystko na dziś"]
+    # „to nie działa” pod wklejką: o czym mowa, mówi wklejka
+    assert "`podmioty/drukarka`" in p.prefetch(f"{naglowek}\n> Drukarka etykiet w magazynie działa.\n\n{dopisal}\nto nie działa")
     assert p.prefetch("dzięki, super") == ""
 
 
