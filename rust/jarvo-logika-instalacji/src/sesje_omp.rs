@@ -6824,7 +6824,10 @@ mod testy {
         assert!(stan(&[r#"{"type":"message","message":{"role":"toolResult"}}"#]));
         assert!(!stan(&[narzedzie, koniec]));
         assert!(!stan(&[narzedzie, czeka, zamkniety]));
-        let dlugi = format!(r#"{{"type":"message","message":{{"role":"toolResult","content":"{}"}}}}"#, "x".repeat(70_000));
+        let dlugi = format!(
+            r#"{{"type":"message","message":{{"role":"toolResult","content":"{}"}}}}"#,
+            "x".repeat(70_000)
+        );
         assert!(stan(&[narzedzie, &dlugi]));
         assert!(!stan(&[]));
         std::fs::remove_dir_all(&kat).unwrap();
