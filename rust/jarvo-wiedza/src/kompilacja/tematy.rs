@@ -108,7 +108,8 @@ fn tag_norm(t: &str) -> String {
     slowa_lista(t).join(" ")
 }
 
-fn obiekt_json(t: &str) -> Option<Map<String, Value>> {
+/// Pierwszy obiekt JSON z odpowiedzi modelu.
+pub(crate) fn obiekt_json(t: &str) -> Option<Map<String, Value>> {
     let (a, b) = (t.find('{')?, t.rfind('}')?);
     match serde_json::from_str::<Value>(t.get(a..=b)?) {
         Ok(Value::Object(m)) => Some(m),
