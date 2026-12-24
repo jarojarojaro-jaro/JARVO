@@ -255,7 +255,8 @@ impl Wiedza for WiedzaNatywna {
         dokladnych: usize,
         znakow: usize,
     ) -> Result<Vec<String>, Self::Blad> {
-        sesja_omp::linie_notatek(ix, notatki, q, poprzednie, dokladnych, znakow)
+        let jarvo = sesja_omp::skarbiec_jarva(&self.u.jarvo_dane());
+        sesja_omp::linie_notatek(ix, notatki, q, poprzednie, dokladnych, znakow, jarvo.as_ref())
     }
 
     fn ze_szkicu(&self, klucz: &str, tekst: &str) -> ZeSzkicu {

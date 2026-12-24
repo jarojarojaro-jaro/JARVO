@@ -12,6 +12,7 @@ use std::sync::LazyLock;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use crate::hq_konce_prac::{KoniecPracy, ostatnia_odpowiedz, zapis_pracy, zrodlo_z_zapisu};
 use crate::hq_omp_sesje::zyje;
 use crate::hq_podagenci_omp::{Podagent, Syg, liczba, odswiez, stat_mtime_ns, stat_plik};
 
@@ -22,13 +23,15 @@ const SZUKAJ_CO_S: f64 = 10.0;
 /// Wynik skończonej pracy zostaje na liście, żeby dało się go zobaczyć i otworzyć.
 const PO_KONCU_S: f64 = 600.0;
 const SKONCZONYCH: usize = 10;
-/// Kod wyjścia jest znany dopiero, gdy rodzic odbierze proces.
-const NA_KOD_S: f64 = 4.0;
+/// Kod wyjścia jest znany dopiero, gdy rodzic odbierze proces; z obiegiem co 2 s koniec widać najdalej po 4 s.
+const NA_KOD_S: f64 = 1.5;
 /// Program z powłoki decyduje o wyniku, gdy skończył się tuż przed nią (potem szedł już tylko meldunek).
 const ROBOCZY_S: f64 = 10.0;
 const ZIARNO_S: f64 = 2.0;
 const DRZEWO_MAKS: usize = 64;
 const OGON_LOGU: u64 = 4096;
+const OGON_WYNIKU: u64 = 8192;
+const OPIS_PRZY_NAZWIE: usize = 40;
 const POCZATEK_SESJI: u64 = 256 * 1024;
 const POWLOKI: [&str; 5] = ["bash", "sh", "dash", "zsh", "timeout"];
 const AGENCI: [&str; 7] = ["omp", "claude", "codex", "agy", "agyr", "grok", "jarvo-model"];
@@ -68,6 +71,8 @@ struct Wpis {
     poziom: String,
     narzedzie: String,
     pomocnik: bool,
+    /// Zgłoszenie bez opisu: drobne polecenie, którego koniec nie trafia do rozmowy.
+    bez_nazwy: bool,
 }
 
 fn tekst(d: &Map<String, Value>, klucz: &str, maks: usize) -> String {
@@ -81,19 +86,15 @@ fn tekst(d: &Map<String, Value>, klucz: &str, maks: usize) -> String {
 }
 
 impl Wpis {
-    fn z_pliku(plik: &Path, proc: Option<&Path>, ot: &mut dyn Ochrona) -> Option<Self> {
+    /// Wpis i czy jego praca jeszcze trwa.
+    fn z_pliku(plik: &Path, proc: Option<&Path>, ot: &mut dyn Ochrona) -> Option<(Self, bool)> {
         let Ok(Value::Object(d)) = serde_json::from_slice(&fs::read(plik).ok()?) else {
             return None;
         };
-        if !zyje(d.get("pid")?) {
-            return None;
-        }
         let pid = d.get("pid")?.as_i64()?;
         let praca = d.get("praca").and_then(Value::as_i64);
         let zegar = d.get("zegar").and_then(Value::as_bool).unwrap_or(false);
-        if praca.is_some_and(|p| !zyje(&Value::from(p))) {
-            return None;
-        }
+        let trwa = zyje(&Value::from(pid)) && praca.is_none_or(|p| zyje(&Value::from(p)));
         let puste = Map::new();
         let pomocnik = d.get("pomocnik").and_then(Value::as_object);
         let pom = pomocnik.unwrap_or(&puste);
@@ -105,8 +106,9 @@ impl Wpis {
         };
         let log = tekst(&d, "log", 4096);
         let jednostka = tekst(&d, "jednostka", 200);
-        Some(Wpis {
+        let wpis = Wpis {
             glowny: praca.unwrap_or(pid),
+            bez_nazwy: opis.is_empty(),
             opis: ot.utajnij(if opis.is_empty() { "praca w tle" } else { &opis }),
             od: d.get("od").and_then(Value::as_f64).unwrap_or(0.0) as i64,
             zegar,
@@ -119,7 +121,8 @@ impl Wpis {
             poziom: tekst(pom, "poziom", 20),
             narzedzie: tekst(pom, "narzedzie", 40),
             pomocnik: pomocnik.is_some(),
-        })
+        };
+        Some((wpis, trwa))
     }
 }
 
@@ -415,7 +418,8 @@ impl Log {
         }
     }
 
-    /// Ostatni czytelny wiersz; wiersze JSON (strumień zdarzeń narzędzia) nic nie mówią właścicielowi.
+    /// Postęp z ostatnich wierszy („krok 3 z 7”, „45%”). Inny wiersz logu to wyjście polecenia, a nie opis pracy
+    /// (24.12: „UpdateHostKeys no” przy tunelu); cały log jest pod wierszem.
     fn odswiez(&mut self, ot: &mut dyn Ochrona) {
         let Ok(info) = stat_plik(&self.plik.to_string_lossy()) else {
             return;
@@ -424,11 +428,15 @@ impl Log {
             return;
         }
         self.syg = Some(info.syg);
+        static POSTEP: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\d\s?%|\d\s*/\s*\d|\d (?:z|of) \d").expect("wzór postępu"));
         let ostatni = ogon_logu(&self.plik, OGON_LOGU)
             .into_iter()
             .rev()
             .map(|w| w.trim().to_owned())
-            .find(|w| w.chars().any(char::is_alphanumeric) && !w.starts_with(['{', '[', '"']));
+            .filter(|w| w.chars().any(char::is_alphanumeric) && !w.starts_with(['{', '[', '"']))
+            .take(3)
+            .find(|w| POSTEP.is_match(w));
         self.teraz = ostatni.map_or_else(String::new, |w| ot.utajnij(&w).chars().take(100).collect());
     }
 }
@@ -593,6 +601,23 @@ impl Praca {
         Koniec { kiedy, stan, kod }
     }
 
+    /// Koniec do rozmowy; brak dla pracy bez nazwy i dla zegara, który jeszcze nie ruszył.
+    fn do_rozmowy(&self, stan: &str, od: Option<f64>, kiedy: f64) -> Option<KoniecPracy> {
+        if self.wpis.bez_nazwy || self.wpis.zegar || self.powtorka {
+            return None;
+        }
+        let (nazwa, opis) = self.podpis();
+        Some(koniec_pracy(
+            &self.nr,
+            self.wpis.od,
+            (nazwa, opis),
+            stan,
+            (od, kiedy),
+            self.koniec.and_then(|k| k.kod),
+            self.zrodlo(),
+        ))
+    }
+
     fn zrodlo(&self) -> Option<Zrodlo> {
         if let Some(a) = &self.agent {
             return Some(Zrodlo::Sesja(PathBuf::from(&a.podagent.sciezka)));
@@ -696,6 +721,44 @@ impl Praca {
     }
 }
 
+fn koniec_pracy(
+    nr: &str,
+    wpis_od: i64,
+    (nazwa, opis): (&str, &str),
+    stan: &str,
+    (od, kiedy): (Option<f64>, f64),
+    kod: Option<i32>,
+    zrodlo: Option<Zrodlo>,
+) -> KoniecPracy {
+    // krótki opis mówi, która to z podobnych prac, więc stoi przy nazwie („budowa: wersja 309”)
+    let (nazwa, opis) = match opis.chars().count() {
+        1..=OPIS_PRZY_NAZWIE => (format!("{nazwa}: {opis}"), ""),
+        _ => (nazwa.to_owned(), opis),
+    };
+    let mut dziennik = None;
+    let (wynik, log) = match zrodlo {
+        Some(Zrodlo::Sesja(plik)) => (ostatnia_odpowiedz(&plik), false),
+        Some(Zrodlo::Log(plik)) => (ogon_logu(&plik, OGON_WYNIKU).join("\n"), true),
+        Some(Zrodlo::Dziennik(jednostka)) => {
+            dziennik = Some(jednostka);
+            (String::new(), true)
+        }
+        None => (String::new(), true),
+    };
+    KoniecPracy {
+        klucz: format!("koniec:w:{nr}:{wpis_od}"),
+        nazwa,
+        opis: opis.to_owned(),
+        stan: stan.to_owned(),
+        od,
+        kiedy,
+        kod,
+        wynik,
+        log,
+        dziennik,
+    }
+}
+
 /// Prace w tle jednej sesji omp.
 #[derive(Debug)]
 pub struct Prace {
@@ -706,6 +769,15 @@ pub struct Prace {
     nastepny: f64,
     prace: Vec<Praca>,
     lista: Vec<Value>,
+    /// Do rozmowy trafiają końce prac zgłoszonych po tej chwili i prac z `znane`; nieskończoność wyłącza zbieranie.
+    konce_od: f64,
+    /// Prace z poprzedniego startu, dopóki pierwszy przegląd nie powie, czy trwają.
+    znane: Vec<Value>,
+    konce: Vec<KoniecPracy>,
+    /// Prace z załatwionym końcem: wpis w rejestrze zostaje po nich jeszcze przez jakiś czas.
+    zalatwione: HashSet<(String, i64)>,
+    /// Zbiór prac do zapisu między startami zmienił się.
+    zmiana_zapisu: bool,
 }
 
 impl Prace {
@@ -718,7 +790,40 @@ impl Prace {
             nastepny: 0.0,
             prace: Vec::new(),
             lista: Vec::new(),
+            konce_od: f64::INFINITY,
+            znane: Vec::new(),
+            konce: Vec::new(),
+            zalatwione: HashSet::new(),
+            zmiana_zapisu: false,
         }
+    }
+
+    /// Prace, których końce trafiają do rozmowy; `znane` to zapis z poprzedniego startu.
+    pub fn z_koncami(katalog: PathBuf, proc: Option<PathBuf>, od: f64, znane: Vec<Value>) -> Self {
+        let mut p = Self::nowe(katalog, proc);
+        p.konce_od = od;
+        p.znane = znane;
+        p
+    }
+
+    pub fn wez_konce(&mut self) -> Vec<KoniecPracy> {
+        std::mem::take(&mut self.konce)
+    }
+
+    /// Trwające prace do zapisu między startami, gdy ich zbiór się zmienił.
+    pub fn zapis(&mut self) -> Option<Vec<Value>> {
+        if !std::mem::take(&mut self.zmiana_zapisu) {
+            return None;
+        }
+        let trwajace = self
+            .prace
+            .iter()
+            .filter(|p| p.koniec.is_none() && !p.powtorka && !p.wpis.bez_nazwy && !p.wpis.zegar)
+            .map(|p| {
+                let (nazwa, opis) = p.podpis();
+                zapis_pracy(&p.nr, p.wpis.od, nazwa, opis, p.zrodlo().as_ref())
+            });
+        Some(self.znane.iter().cloned().chain(trwajace).collect())
     }
 
     pub fn katalog(&self) -> &Path {
@@ -745,14 +850,25 @@ impl Prace {
         if mtime != self.mtime || swiezy {
             self.mtime = mtime;
             self.przeglad_t = teraz;
-            self.przeglad(ot);
+            self.przeglad(teraz, ot);
         }
         if self.prace.is_empty() && self.lista.is_empty() {
             return false;
         }
         let proc = self.proc.as_deref();
         for p in &mut self.prace {
+            let (trwala, zrodlo) = (p.koniec.is_none(), p.agent.is_some() || p.log.is_some());
             p.krok(proc, teraz, ot);
+            let Some(k) = p.koniec.filter(|_| trwala) else {
+                self.zmiana_zapisu |= zrodlo != (p.agent.is_some() || p.log.is_some());
+                continue;
+            };
+            self.zmiana_zapisu = true;
+            if self.konce_od < f64::INFINITY {
+                let od = (p.wpis.od > 0).then_some(p.wpis.od as f64);
+                self.konce.extend(p.do_rozmowy(k.stan, od, k.kiedy));
+                self.zalatwione.insert((p.nr.clone(), p.wpis.od));
+            }
         }
         self.sprzataj(teraz);
         let lista: Vec<Value> = self.prace.iter().filter(|p| !p.powtorka).map(Praca::widok).collect();
@@ -763,26 +879,40 @@ impl Prace {
         true
     }
 
-    fn przeglad(&mut self, ot: &mut dyn Ochrona) {
+    fn przeglad(&mut self, teraz: f64, ot: &mut dyn Ochrona) {
         let mut obecne = HashSet::new();
-        for plik in fs::read_dir(&self.katalog).into_iter().flatten().flatten() {
+        let mut skonczone = Vec::new();
+        let Ok(pliki) = fs::read_dir(&self.katalog) else {
+            return;
+        };
+        for plik in pliki.flatten() {
             let plik = plik.path();
             if plik.extension().is_none_or(|r| r != "json") {
                 continue;
             }
-            let (Some(nr), Some(wpis)) = (
+            let (Some(nr), Some((wpis, trwa))) = (
                 plik.file_stem().map(|n| n.to_string_lossy().into_owned()),
                 Wpis::z_pliku(&plik, self.proc.as_deref(), ot),
             ) else {
                 continue;
             };
+            if !trwa {
+                skonczone.push((nr, wpis));
+                continue;
+            }
             obecne.insert((nr.clone(), wpis.od));
             match self.prace.iter_mut().find(|p| p.nr == nr && p.wpis.od == wpis.od) {
                 // pomocnik dopisuje model chwilę po zgłoszeniu
                 Some(p) if p.koniec.is_none() && (wpis.pomocnik || wpis.opis != p.wpis.opis) => p.wpis = wpis,
                 Some(_) => {}
-                None => self.prace.push(Praca::nowa(nr, wpis)),
+                None => {
+                    self.zmiana_zapisu = true;
+                    self.prace.push(Praca::nowa(nr, wpis));
+                }
             }
+        }
+        if self.konce_od < f64::INFINITY {
+            self.poza_panelem(teraz, &obecne, skonczone);
         }
         for p in &mut self.prace {
             p.zniknal = !obecne.contains(&(p.nr.clone(), p.wpis.od));
@@ -791,6 +921,58 @@ impl Prace {
         self.powtorki();
         self.prace
             .sort_by(|a, b| a.wpis.od.cmp(&b.wpis.od).then_with(|| a.nr.cmp(&b.nr)));
+    }
+
+    /// Prace, które skończyły się, gdy panel nie działał albo między dwoma przeglądami: widziane przed startem
+    /// i te, po których został tylko wpis. Kodu wyjścia już nie ma, więc stan mówi transkrypt albo samo „koniec”.
+    fn poza_panelem(&mut self, teraz: f64, obecne: &HashSet<(String, i64)>, skonczone: Vec<(String, Wpis)>) {
+        // czas z ostatniego zapisu źródła; bez źródła wiadomo tylko, że praca się skończyła
+        let konczy = |zrodlo: Option<&Zrodlo>, wpis_od: i64| -> (&'static str, Option<f64>, f64) {
+            let plik = match zrodlo {
+                Some(Zrodlo::Sesja(p) | Zrodlo::Log(p)) => Some(p),
+                _ => None,
+            };
+            let kiedy = plik.and_then(|p| Some(stat_plik(&p.to_string_lossy()).ok()?.ruch.min(teraz)));
+            let stan = match zrodlo {
+                Some(Zrodlo::Sesja(p)) => {
+                    let mut a = Podagent::nowy(String::new(), p.to_string_lossy().into_owned());
+                    odswiez(&mut a);
+                    match a.stan.as_deref() {
+                        Some("gotowe") => "gotowe",
+                        Some("blad") => "blad",
+                        _ => "przerwany",
+                    }
+                }
+                _ => "koniec",
+            };
+            let od = kiedy.and((wpis_od > 0).then_some(wpis_od as f64));
+            (stan, od, kiedy.unwrap_or(teraz))
+        };
+        for z in std::mem::take(&mut self.znane) {
+            self.zmiana_zapisu = true;
+            let (nr, od) = (z["nr"].as_str().unwrap_or("").to_owned(), z["od"].as_i64().unwrap_or(0));
+            if !obecne.contains(&(nr.clone(), od)) {
+                let zrodlo = zrodlo_z_zapisu(&z);
+                let (stan, start, kiedy) = konczy(zrodlo.as_ref(), od);
+                let podpis = (z["nazwa"].as_str().unwrap_or(""), z["opis"].as_str().unwrap_or(""));
+                self.konce
+                    .push(koniec_pracy(&nr, od, podpis, stan, (start, kiedy), None, zrodlo));
+                self.zalatwione.insert((nr, od));
+            }
+        }
+        let same: Vec<i64> = skonczone.iter().filter(|(_, w)| !w.czujka).map(|(_, w)| w.od).collect();
+        for (nr, wpis) in skonczone {
+            let trwala = self.prace.iter().any(|p| p.nr == nr && p.wpis.od == wpis.od);
+            // czujka jednostki i praca zgłoszona sama z tej samej jednostki to jedna praca
+            let powtorka = wpis.czujka && same.iter().any(|od| (od - wpis.od).abs() <= 5);
+            if trwala || powtorka || (wpis.od as f64) <= self.konce_od || !self.zalatwione.insert((nr.clone(), wpis.od))
+            {
+                continue;
+            }
+            let p = Praca::nowa(nr, wpis);
+            let (stan, start, kiedy) = konczy(p.zrodlo().as_ref(), p.wpis.od);
+            self.konce.extend(p.do_rozmowy(stan, start, kiedy));
+        }
     }
 
     /// Czujka jednostki i praca, która w tej jednostce zgłosiła się sama, to jedna praca.
@@ -933,7 +1115,7 @@ mod testy {
         let mut agent = powloka(&format!("{}; exit 0", omp.display()));
         let mut pomocnik = powloka("read -r _; exit 0");
         let mut program = powloka(&format!(
-            "(printf 'krok 1\\r\\033[32mkrok 2 sekret\\033[0m\\n{{\"json\":1}}\\n'; read -r _; exit 4) >{}; true",
+            "(printf 'krok 1 z 7\\r\\033[32mkrok 2 z 7 sekret\\033[0m\\n{{\"json\":1}}\\n'; read -r _; exit 4) >{}; true",
             log.display()
         ));
         let od = teraz() as i64;
@@ -974,7 +1156,7 @@ mod testy {
         assert_eq!(lista[1]["rodzaj"], "agent");
         assert_eq!(lista[2]["nazwa"], "budowa wersji 301");
         assert_eq!(lista[2]["rodzaj"], "program");
-        assert_eq!(lista[2]["teraz"], "krok 2 [ukryte]");
+        assert_eq!(lista[2]["teraz"], "krok 2 z 7 [ukryte]");
         assert_eq!(
             prace.zrodlo(lista[2]["id"].as_str().unwrap()),
             Some(Zrodlo::Log(log.clone()))
@@ -1045,6 +1227,69 @@ mod testy {
         praca.wait().unwrap();
         let lista = az(&mut prace, &mut t, |l| l.iter().any(|p| !p["koniec"].is_null()));
         assert_eq!(lista.len(), 1);
+    }
+
+    #[test]
+    fn koniec_pracy_raz_na_zywo_i_po_przerwie_panelu() {
+        let s = Skrzynka::nowa();
+        let log = s.0.join("budowa.log");
+        fs::write(&log, "krok 1\nzbudowane\n").unwrap();
+        let mut na_zywo = powloka("read -r _; exit 0");
+        let mut bez_nazwy = powloka("read -r _; exit 0");
+        let mut w_przerwie = powloka("read -r _; exit 0");
+        let t0 = teraz();
+        let od = t0 as i64;
+        s.wpis(
+            1,
+            serde_json::json!({"pid": na_zywo.id(), "opis": "budowa: panel", "od": od, "log": log}),
+        );
+        s.wpis(2, serde_json::json!({"pid": bez_nazwy.id(), "opis": "", "od": od}));
+        s.wpis(
+            3,
+            serde_json::json!({"pid": w_przerwie.id(), "opis": "wgranie", "od": od, "log": log}),
+        );
+        s.wpis(4, serde_json::json!({"pid": 0, "opis": "dawna", "od": od - 900}));
+        let start =
+            |znane: Vec<Value>| Prace::z_koncami(s.0.join("w-tle"), Some(PathBuf::from("/proc")), t0 - 60.0, znane);
+        let mut prace = start(Vec::new());
+        let mut t = t0;
+        az(&mut prace, &mut t, |l| l.len() == 3);
+        for p in [&mut na_zywo, &mut bez_nazwy] {
+            drop(p.stdin.take());
+            p.wait().unwrap();
+        }
+        az(&mut prace, &mut t, |l| {
+            l.iter().filter(|p| !p["koniec"].is_null()).count() == 2
+        });
+        let konce = prace.wez_konce();
+        assert_eq!(konce.len(), 1);
+        assert_eq!((konce[0].nazwa.as_str(), konce[0].opis.as_str()), ("budowa: panel", ""));
+        assert!(matches!(konce[0].stan.as_str(), "gotowe" | "koniec"));
+        assert_eq!((konce[0].wynik.as_str(), konce[0].log), ("krok 1\nzbudowane", true));
+        let zapis = prace.zapis().unwrap();
+        assert_eq!(zapis.len(), 1);
+
+        // panel nie działa: jedna praca kończy się z wpisem, druga rusza i kończy się cała, trzecia sprząta po sobie
+        drop(w_przerwie.stdin.take());
+        w_przerwie.wait().unwrap();
+        fs::remove_file(s.0.join("w-tle/3.json")).unwrap();
+        s.wpis(5, serde_json::json!({"pid": 0, "opis": "krótka", "od": od + 1}));
+        let mut prace = start(zapis);
+        t += CO_ILE_S;
+        prace.tik(t, &mut Atrapa);
+        let nazwy = |k: Vec<KoniecPracy>| k.into_iter().map(|k| k.nazwa).collect::<Vec<_>>();
+        let po_starcie = prace.wez_konce();
+        // wpis pracy 1 leży jeszcze w rejestrze: ten sam klucz, więc rozmowa jej nie powtórzy
+        assert!(po_starcie.iter().any(|k| k.klucz == konce[0].klucz));
+        let mut po_starcie = nazwy(po_starcie);
+        po_starcie.sort_unstable();
+        assert_eq!(po_starcie, ["budowa: panel", "krótka", "wgranie"]);
+        assert_eq!(prace.zapis().unwrap(), Vec::<Value>::new());
+        for _ in 0..3 {
+            t += CO_ILE_S;
+            prace.tik(t, &mut Atrapa);
+        }
+        assert!(prace.wez_konce().is_empty());
     }
 
     #[test]

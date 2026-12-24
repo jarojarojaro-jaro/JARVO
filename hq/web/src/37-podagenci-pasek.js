@@ -1,27 +1,28 @@
-// Pasek prac nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js):
-// podagenci sesji i prace puszczone poza ich listą (osobny agent, pomocnik, budowa, wgranie; serwer: hq_prace_w_tle.rs)
-// na jednej liście, w jednym wyglądzie. 23.12 właściciel: „nawet jak osobne programy, to powinno być to pokazane, a nie
-// niewiadoma”. Klik = lista (nazwa, opis, stan, co robi teraz, model, kroki, zużycie, czas); wiersz otwiera kroki
-// i wiadomości agenta albo koniec logu programu. Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla
-// otwartego wiersza i tylko po zmianie. Lista ma tylko prace trwające i zaplanowane (trwajacePrace).
+// Pasek nad kompozytorem rozmowy omp (pakiet „podagenci”, wejście w rdzeniu: PasekPodagentow w 37-podagenci.js). Na
+// górze subagenci: podagenci sesji i osobne agenty (serwer: hq_podagenci_omp.rs, hq_prace_w_tle.rs), każdy z pełną
+// nazwą, modelem i wysiłkiem, zdaniem ze zlecenia, tym, co robi teraz, krokami, kosztem i czasem. Pod nimi w jednej
+// zwiniętej linii procesy w tle (budowa, tunel, most, podgląd) i zaplanowane; nie liczą się do pracujących. 24.12
+// właściciel: „co to są ci agenci, nie pokazują się, jakie to modele, co robią?”. Wiersz otwiera kroki i wiadomości
+// agenta albo koniec logu programu. Zegar tyka tylko przy otwartej liście, podgląd czyta się tylko dla otwartego
+// wiersza i tylko po zmianie.
 
 Object.assign(SLOWNIK.pl, {
-  "pod.pracuje": { one: "{n} podagent pracuje", few: "{n} podagentów pracuje", many: "{n} podagentów pracuje", other: "{n} podagenta pracuje" },
-  "pod.trwa": { one: "{n} praca trwa", few: "{n} prace trwają", many: "{n} prac trwa", other: "{n} pracy trwa" },
+  "pod.pracuje": { one: "{n} subagent pracuje", few: "{n} subagentów pracuje", many: "{n} subagentów pracuje", other: "{n} subagenta pracuje" },
+  "pod.procesy": { one: "{n} proces w tle", few: "{n} procesy w tle", many: "{n} procesów w tle", other: "{n} procesu w tle" },
   "pod.zaplanowane": "Zaplanowane",
   "pod.lista": "Prace: {nazwa}", "pod.mysli": "myśli", "pod.czeka": "czeka na wynik",
-  "pod.czeka_n": "zaplanowane {n}", "pod.zwin": "Zwiń",
-  "pod.st_pracuje": "pracuje", "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
+  "pod.zwin": "Zwiń",
+  "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_podgladu": "Nie wczytano podglądu.", "pod.pusto": "Agent dopiero zaczyna.",
   "pod.zuzycie": "Nowe tokeny {we}, z pamięci {pam}, odpowiedzi {wy}. Koszt w cenach API to równoważnik, przy subskrypcji nie jest rachunkiem.",
 });
 Object.assign(SLOWNIK.en, {
   "pod.pracuje": { one: "{n} subagent working", other: "{n} subagents working" },
-  "pod.trwa": { one: "{n} job running", other: "{n} jobs running" },
+  "pod.procesy": { one: "{n} background process", other: "{n} background processes" },
   "pod.zaplanowane": "Scheduled",
   "pod.lista": "Jobs: {nazwa}", "pod.mysli": "thinking", "pod.czeka": "waiting for a result",
-  "pod.czeka_n": "scheduled {n}", "pod.zwin": "Collapse",
-  "pod.st_pracuje": "working", "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
+  "pod.zwin": "Collapse",
+  "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_podgladu": "Preview not loaded.", "pod.pusto": "The agent is just starting.",
   "pod.zuzycie": "New tokens {we}, cached {pam}, output {wy}. Cost at API prices is an equivalent, not a bill on a subscription.",
 });
@@ -36,14 +37,13 @@ const NARZEDZIA_PODAGENTA = {
 };
 const PODGLAD_CO_MS = 2000, DZIENNIK_CO_S = 5;
 
-// napis paska: sami podagenci albo, gdy jest wśród nich osobna praca, „prace”
+// napis paska: subagenci, bez nich procesy w tle, a bez jednych i drugich to, co czeka na swoją godzinę
 function naglowekPaska(lista) {
-  const n = pracujacychPodagentow(lista);
-  if (!n) return T("pod.zaplanowane");
-  return T(lista.some((p) => p.rodzaj && p.stan === "pracuje") ? "pod.trwa" : "pod.pracuje", { n });
+  const n = pracujacychPodagentow(lista), procesy = lista.filter((p) => p.stan === "pracuje").length - n;
+  return n ? T("pod.pracuje", { n }) : procesy ? T("pod.procesy", { n: procesy }) : T("pod.zaplanowane");
 }
 
-// co robi teraz: program ostatni wiersz logu; agent narzędzie w toku, „myśli” między narzędziami, a po swojej turze
+// co robi teraz: program postęp z logu; agent narzędzie w toku, „myśli” między narzędziami, a po swojej turze
 // czeka na własne prace
 function czynnoscPodagenta(p) {
   if (p.teraz) return p.teraz;
@@ -54,15 +54,12 @@ function czynnoscPodagenta(p) {
   return n ? L(n[0], n[1]) : String(p.narzedzie || "").replace(/^mcp__/, "").replace(/_/g, " ");
 }
 
-// model podagenta krótko: bez dostawcy i przedrostka „claude-”, z poziomem myślenia („opus-5-5 · medium”)
-const modelPodagenta = (p) => (p.model ? [String(p.model).split("/").pop().replace(/^claude-/, ""), p.poziom].filter(Boolean).join(" · ") : "");
+// „Opus 5.6 · high”; nieznany model to pusty napis
+const modelPodagenta = (p) => (p.model ? [krotkiModel(p.model), p.poziom].filter(Boolean).join(" · ") : "");
 
-// kroki i zużycie w jednej linii: „12 kroków · 1.2M tok. · $0.84”; tokeny osobno, bo na telefonie ustępują temu, co agent robi
-function zuzyciePodagenta(p) {
-  const z = p.zuzycie || {}, tok = (z.wejscie || 0) + (z.pamiec || 0) + (z.wyjscie || 0);
-  return [p.kroki > 0 && ["kroki", T("os.kroki", { n: p.kroki })], tok > 0 && ["tokeny", `${krotkoTokeny(tok)} tok.`],
-    z.koszt >= 0.01 && ["koszt", `$${z.koszt.toFixed(2)}`]].filter(Boolean);
-}
+// kroki i koszt w jednej linii: „12 kroków · $0.84”; tokeny są w dymku
+const zuzyciePodagenta = (p) => [p.kroki > 0 && T("os.kroki", { n: p.kroki }),
+  p.zuzycie && p.zuzycie.koszt >= 0.01 && `$${p.zuzycie.koszt.toFixed(2)}`].filter(Boolean).join(" · ");
 const opisZuzycia = (z) => (z ? T("pod.zuzycie", { we: krotkoTokeny(z.wejscie), pam: krotkoTokeny(z.pamiec), wy: krotkoTokeny(z.wyjscie) }) : "");
 
 // czas pracy w sekundach; bez czasu startu null
@@ -114,19 +111,19 @@ function PodgladPracy({ watek, p, tyk }) {
 
 function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
   const sek = czasPodagenta(p, teraz), idP = `j-po-p-${idPodagenta(p).replace(/[^\w-]/g, "_")}`;
-  const zuzycie = zuzyciePodagenta(p), czynnosc = czynnoscPodagenta(p);
+  const zuzycie = zuzyciePodagenta(p), czynnosc = czynnoscPodagenta(p), model = modelPodagenta(p);
   const srodek = html`<i class="j-po-k" aria-hidden="true"></i>
-    <b class="j-po-nazwa" title=${p.nazwa}>${p.nazwa}</b>
-    <em class="j-po-st">${T(`pod.st_${p.stan}`)}</em>
-    <span class="j-po-cz" title=${czynnosc}>${czynnosc}</span>
+    <span class="j-po-kto"><b class="j-po-nazwa" title=${p.nazwa}>${p.nazwa}</b>
+      ${model && html`<span class="j-po-m" title=${p.model}>${model}</span>`}
+      ${p.stan === "czeka" && html`<em class="j-po-st">${T("pod.st_czeka")}</em>`}</span>
+    <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time>
     ${p.opis && html`<span class="j-po-op" title=${p.opis}>${p.opis}</span>`}
-    ${p.model && html`<span class="j-po-m" title=${p.model}>${modelPodagenta(p)}</span>`}
-    ${zuzycie.length > 0 && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>
-      ${zuzycie.map(([co, tekst], i) => html`<span key=${co} class=${`j-po-z-${co}`}>${i ? " · " : ""}${tekst}</span>`)}</span>`}
-    <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time>`;
-  if (!maPodglad(p)) return html`<li class=${`is-${p.stan}`}><div class="j-po-w">${srodek}</div></li>`;
+    ${(czynnosc || zuzycie) && html`<span class="j-po-cz"><span title=${czynnosc}>${czynnosc}</span>
+      ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}</span>`}`;
+  const klasa = p.rodzaj === "program" ? "is-program" : `is-${p.stan}`;
+  if (!maPodglad(p)) return html`<li class=${klasa}><div class="j-po-w">${srodek}</div></li>`;
   const tyk = p.rodzaj === "program" && p.stan === "pracuje" && !p.teraz ? Math.floor(teraz / DZIENNIK_CO_S) : 0;
-  return html`<li class=${cx(`is-${p.stan}`, otwarty && "is-otwarty")}>
+  return html`<li class=${cx(klasa, otwarty && "is-otwarty")}>
     <button type="button" class="j-po-w" aria-expanded=${String(otwarty)} aria-controls=${idP} onClick=${() => przelacz(idPodagenta(p))}>${srodek}</button>
     ${otwarty && html`<div id=${idP}><${PodgladPracy} watek=${watek} p=${p} tyk=${tyk}/></div>`}</li>`;
 }
@@ -134,22 +131,27 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
 function PasekPodagentowOmp({ klucz, watek, lista }) {
   const nazwa = useSklep((s) => nazwaRozmowcy(s.rozmowcy.find((x) => x.klucz === klucz)));
   const [otwarte, setOtwarte] = useState(false);
+  const [procesyOtwarte, setProcesyOtwarte] = useState(false);
   const [wiersz, setWiersz] = useState(null);
   const przelacz = useCallback((id) => setWiersz((w) => (w === id ? null : id)), []);
-  const pracujacy = lista.filter((p) => p.stan === "pracuje"), czeka = lista.length - pracujacy.length;
-  const teraz = useTeraz(1000, otwarte && pracujacy.length > 0);
+  const subagenci = tylkoSubagenci(lista), reszta = lista.filter((p) => !subagenci.includes(p));
+  const trwa = lista.some((p) => p.stan === "pracuje");
+  const teraz = useTeraz(1000, otwarte && trwa);
   const id = `j-po-l-${klucz.replace(/[^\w-]/g, "_")}`;
-  return html`<section class=${cx("j-po", pracujacy.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${T("pod.lista", { nazwa })}>
+  const wiersze = (l) => l.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
+    teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz}/>`);
+  return html`<section class=${cx("j-po", subagenci.length > 0 && "is-pracuje", otwarte && "is-otwarte")} aria-label=${T("pod.lista", { nazwa })}>
     <button type="button" class="j-po-g" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <i class="j-po-k" aria-hidden="true"></i>
       <b class="j-po-t" aria-live="polite">${naglowekPaska(lista)}</b>
-      ${czeka > 0 && pracujacy.length > 0 && html`<small class="j-po-d">${T("pod.czeka_n", { n: czeka })}</small>`}
       ${otwarte ? html`<span class="j-po-zw">${T("pod.zwin")}</span>`
-        : html`<span class="j-po-n">${(pracujacy.length ? pracujacy : lista).map((p) => p.nazwa).join(", ")}</span>`}
-      <${Ikona} n=${otwarte ? "up" : "down"} r=${14} klasa="j-po-s"/>
+        : html`<span class="j-po-n">${(subagenci.length ? subagenci : reszta).map((p) => p.nazwa).join(", ")}</span>`}
+      <${Ikona} n="down" r=${14} klasa="j-po-s"/>
     </button>
-    ${otwarte && html`<ul class="j-po-l" id=${id}>${lista.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
-      teraz=${teraz} otwarty=${wiersz === idPodagenta(p)} przelacz=${przelacz}/>`)}</ul>`}
+    ${otwarte && html`<ul class="j-po-l" id=${id}>${wiersze(subagenci)}
+      ${subagenci.length > 0 && reszta.length > 0 && html`<li class="j-po-procesy"><button type="button" aria-expanded=${String(procesyOtwarte)}
+        onClick=${() => setProcesyOtwarte(!procesyOtwarte)}>${naglowekPaska(reszta)}<${Ikona} n="down" r=${14} klasa="j-po-s"/></button></li>`}
+      ${(procesyOtwarte || !subagenci.length) && wiersze(reszta)}</ul>`}
   </section>`;
 }
 

@@ -64,6 +64,8 @@ const PROG_BLEDU_SLOW: f64 = 6.0;
 const MAPA_AGENTA_PREFIKS: &str = "jak działa ";
 const KOLUMNY: &str = "p.sciezka, p.tytul, p.streszczenie, p.typ, p.status, p.folder, p.agent, p.zmieniono";
 
+static SLOWO_CYTATU_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[\p{L}\p{M}\p{N}_]+(?:['’‘ʼ`´][\p{L}\p{M}]+)*").expect("SLOWO_CYTATU_RE"));
 static SLOWO_PY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}_]+").expect("SLOWO_PY_RE"));
 
 /// Opcje wyszukiwania i przypomnień (`Indeks.szukaj`, `notatki_przypomnienia`, `ocena`).
@@ -223,21 +225,107 @@ pub fn slowa_lista(s: &str) -> Vec<String> {
     SLOWO_PY_RE.find_iter(&zlozone).map(|m| m.as_str().to_owned()).collect()
 }
 
+/// Angielskie skróty pisane bez apostrofu i to, co znaczą. „Were” i „well” to też zwykłe słowa, więc ich tu nie ma.
+const SKROTY_ANGIELSKIE: [(&str, &str); 29] = [
+    ("cannot", "can not"),
+    ("cant", "can not"),
+    ("wont", "will not"),
+    ("dont", "do not"),
+    ("doesnt", "does not"),
+    ("didnt", "did not"),
+    ("isnt", "is not"),
+    ("arent", "are not"),
+    ("wasnt", "was not"),
+    ("werent", "were not"),
+    ("hasnt", "has not"),
+    ("havent", "have not"),
+    ("couldnt", "could not"),
+    ("shouldnt", "should not"),
+    ("wouldnt", "would not"),
+    ("im", "i am"),
+    ("ive", "i have"),
+    ("youre", "you are"),
+    ("youve", "you have"),
+    ("youll", "you will"),
+    ("theyre", "they are"),
+    ("theyve", "they have"),
+    ("weve", "we have"),
+    ("its", "it is"),
+    ("thats", "that is"),
+    ("whats", "what is"),
+    ("theres", "there is"),
+    ("lets", "let us"),
+    ("gonna", "going to"),
+];
+
+/// Jedno słowo cytatu w postaci do porównania: bez ogonków i wielkości liter, „don’t” jak „do not”, „50kg” jak „50 kg”.
+fn rozwin(slowo: &str) -> Vec<String> {
+    let s = bez_ogonkow(&slowo.replace(['’', '‘', 'ʼ', '`', '´'], "'")).to_lowercase();
+    let zlepek = s.replace('\'', "");
+    let pelne = if let Some((_, p)) = SKROTY_ANGIELSKIE.iter().find(|(k, _)| *k == zlepek) {
+        (*p).to_owned()
+    } else {
+        match s.rsplit_once('\'') {
+            Some((p, "re")) => format!("{p} are"),
+            Some((p, "ll")) => format!("{p} will"),
+            Some((p, "ve")) => format!("{p} have"),
+            Some((p, "d")) => format!("{p} would"),
+            Some((p @ ("he" | "she" | "who" | "where" | "here" | "how"), "s")) => format!("{p} is"),
+            _ => zlepek,
+        }
+    };
+    let (mut out, mut cyfra) = (vec![String::new()], false);
+    for c in pelne.chars() {
+        let ostatnie = out.last_mut().expect("słowo");
+        if c == ' ' || (!ostatnie.is_empty() && c.is_ascii_digit() != cyfra) {
+            out.push(String::new());
+        }
+        if c != ' ' {
+            cyfra = c.is_ascii_digit();
+            out.last_mut().expect("słowo").push(c);
+        }
+    }
+    out.retain(|w| !w.is_empty());
+    out
+}
+
+/// Słowa do porównania cytatu i miejsce każdego w tekście (skrót daje dwa słowa z tym samym miejscem).
+pub(crate) fn slowa_cytatu(s: &str) -> Vec<(String, std::ops::Range<usize>)> {
+    SLOWO_CYTATU_RE
+        .find_iter(s)
+        .flat_map(|m| rozwin(m.as_str()).into_iter().map(move |w| (w, m.range())))
+        .collect()
+}
+
 /// Słowa tekstu bez ogonków, wielkości liter i znaków przestankowych, z odstępem na brzegach: `ma_cytat` porównuje całe słowa.
 pub fn zlozone(s: &str) -> String {
-    format!(" {} ", slowa_lista(s).join(" "))
+    let slowa: Vec<String> = slowa_cytatu(s).into_iter().map(|(w, _)| w).collect();
+    format!(" {} ", slowa.join(" "))
 }
 
 /// Czy cytat stoi w tekście z `zlozone` słowo w słowo; wielokropek w cytacie dzieli go na fragmenty.
 /// Za wzorem nod (`memory-ops.ts`, Apache-2.0) i iva (`night-input.ts`, MIT): docs/SOURCES.md.
 pub fn ma_cytat(zlozone_zrodlo: &str, cytat: &str) -> bool {
-    let mut fragmenty = cytat
-        .split(['…'])
-        .flat_map(|c| c.split("..."))
-        .map(zlozone)
-        .filter(|c| c.len() > 2)
-        .peekable();
+    let mut fragmenty = fragmenty_cytatu(cytat).map(zlozone).filter(|c| c.len() > 2).peekable();
     fragmenty.peek().is_some() && fragmenty.all(|c| zlozone_zrodlo.contains(&c))
+}
+
+fn fragmenty_cytatu(cytat: &str) -> impl Iterator<Item = &str> {
+    cytat.split('…').flat_map(|c| c.split("..."))
+}
+
+/// Cytat w brzmieniu, w jakim padł w tekście („I don't” zamiast „I do not”); `None`, gdy nie padł.
+pub(crate) fn wytnij_cytat(zrodlo: &str, cytat: &str) -> Option<String> {
+    let slowa = slowa_cytatu(zrodlo);
+    let mut out: Vec<String> = Vec::new();
+    for f in fragmenty_cytatu(cytat).map(slowa_cytatu).filter(|f| !f.is_empty()) {
+        let okno = slowa
+            .windows(f.len())
+            .find(|o| o.iter().zip(&f).all(|(a, b)| a.0 == b.0))?;
+        let kawalek = &zrodlo[okno[0].1.start..okno[f.len() - 1].1.end];
+        out.push(kawalek.split_whitespace().collect::<Vec<_>>().join(" "));
+    }
+    (!out.is_empty()).then(|| out.join(" … "))
 }
 
 /// `_ma_fraze(slowa, fraza)`: fraza aliasu w słowach pytania; słowo od 4 liter pasuje też w odmianie.
@@ -381,7 +469,7 @@ pub fn slowa(q: &str) -> Vec<String> {
     let mut out = Vec::new();
     for m in SLOWO_PY_RE.find_iter(&male) {
         let w = m.as_str();
-        if w.chars().count() >= 2 && !STOPSLOWA.contains(&w) && widziane.insert(w.to_owned()) {
+        if w.chars().count() >= 2 && !STOPSLOWA.contains(w) && widziane.insert(w.to_owned()) {
             out.push(w.to_owned());
         }
     }

@@ -42,7 +42,7 @@ use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
 
-use crate::szukanie::{ma_cytat, slowa_lista, zlozone};
+use crate::szukanie::{ma_cytat, slowa_cytatu, wytnij_cytat, zlozone};
 
 // ------------------------------------------------------------------------------------------------ stałe
 
@@ -87,8 +87,8 @@ pub const WYCIAG_SYSTEM: &str = concat!(
     "OPERATORA zapisz w decyzjach z dopiskiem „(operator)”.\n\n",
     "Każda decyzja i każdy fakt kończy się cytatem: dosłownym fragmentem jednej linii zapisu, z której pochodzi (4 do ",
     "15 słów, bez zmian). Program sprawdza, czy i kto to powiedział; bez zgodnego cytatu decyzja nie jest decyzją ",
-    "właściciela. Prośba o treść, radę albo rachunek („napisz maila, że zamówienie będzie jutro”, „podaj przepis”, ",
-    "„przelicz 18 euro”) to zlecenie dla agenta: nie rób z niej ani z jej treści faktu, decyzji ani stanu, a tekstu, ",
+    "właściciela. Prośba o treść, radę, rachunek albo przypomnienie („napisz maila, że zamówienie będzie jutro”, ",
+    "„podaj przepis”, „write an email saying the order ships tomorrow”, „remind me…”) to zlecenie dla agenta: nie rób z niej ani z jej treści faktu, decyzji ani stanu, a tekstu, ",
     "rad, wyliczeń i wiedzy ogólnej z odpowiedzi AGENTA nie zapisuj wcale. Gdy poza tym nic w rozmowie nie ma, ",
     "odpowiedz samym „Brak ustaleń”.\n\n",
     "Format (dokładnie te nagłówki; pustą sekcję pomiń):\n",
@@ -110,6 +110,110 @@ pub const WYCIAG_SYSTEM: &str = concat!(
     "Na końcu jedna linia: `Tytuł: <tytuł rozmowy, do 8 słów>`."
 );
 
+/// Dopisek do polecenia, gdy właściciel ma Jarva po angielsku.
+const WYCIAG_PO_ANGIELSKU: &str = concat!(
+    "\n\nJĘZYK WŁAŚCICIELA: ANGIELSKI. Treść punktów i tytuł pisz po angielsku. Cytat zostaje dosłowny, w języku, w którym ",
+    "padł, bez tłumaczenia. Zamiast polskich nagłówków i pól użyj dokładnie tych: „## Owner's rules”, „## Decisions”, ",
+    "„## Facts”, „## State at the end”, „## Open”, „## Files”, `| quote: “…”`, `| applies to: <this agent or everyone>`, ",
+    "`Title: …`; „zmienia wcześniejsze ustalenie: …” to „changes an earlier decision: …”, a „Brak ustaleń” to „No findings”."
+);
+
+/// Nazwy, które właściciel widzi w wyciągu, w jego języku. Czytamy zawsze obie wersje.
+struct Slownik {
+    sekcje: [&'static str; 6],
+    cytat: &'static str,
+    dotyczy: &'static str,
+    cudzyslow: (char, char),
+    od_agenta: &'static str,
+    bez_cytatu: &'static str,
+    bez_cytatu_wlasciciela: &'static str,
+    prosba: &'static str,
+    naglowek: &'static str,
+    rozmowa: &'static str,
+}
+
+static POLSKI: Slownik = Slownik {
+    sekcje: SEKCJE_WYCIAGU,
+    cytat: "cytat",
+    dotyczy: "dotyczy",
+    cudzyslow: ('„', '”'),
+    od_agenta: " (słowa agenta)",
+    bez_cytatu: " (bez potwierdzonego cytatu)",
+    bez_cytatu_wlasciciela: " (bez potwierdzonego cytatu właściciela)",
+    prosba: " (prośba do agenta, nie ustalenie)",
+    naglowek: "Wyciąg z rozmowy",
+    rozmowa: "rozmowa",
+};
+
+static ANGIELSKI: Slownik = Slownik {
+    sekcje: [
+        "Owner's rules",
+        "Decisions",
+        "Facts",
+        "State at the end",
+        "Open",
+        "Files",
+    ],
+    cytat: "quote",
+    dotyczy: "applies to",
+    cudzyslow: ('“', '”'),
+    od_agenta: " (agent's words)",
+    bez_cytatu: " (no confirmed quote)",
+    bez_cytatu_wlasciciela: " (no confirmed quote from the owner)",
+    prosba: " (request to the agent, not a fact)",
+    naglowek: "Conversation extract",
+    rozmowa: "conversation",
+};
+
+/// Tak samo po polsku i po angielsku.
+const OD_OPERATORA: &str = " (operator)";
+
+/// Numer sekcji wyciągu (`SEKCJE_WYCIAGU`) po nazwie w dowolnym z dwóch języków.
+pub(crate) fn numer_sekcji(nazwa: &str) -> Option<usize> {
+    let n = nazwa.trim_matches([' ', ':']).replace('’', "'").to_lowercase();
+    [&POLSKI, &ANGIELSKI]
+        .iter()
+        .find_map(|j| j.sekcje.iter().position(|s| s.to_lowercase() == n))
+}
+
+/// Linia ma dopisek kontroli cytatów: to nie są słowa właściciela.
+pub(crate) fn ma_dopisek(linia: &str) -> bool {
+    let l = linia.trim_end();
+    l.ends_with(OD_OPERATORA)
+        || [&POLSKI, &ANGIELSKI]
+            .iter()
+            .flat_map(|j| [j.od_agenta, j.bez_cytatu, j.bez_cytatu_wlasciciela, j.prosba])
+            .any(|d| l.ends_with(d))
+}
+
+/// Linia wyciągu ma pole z cytatem.
+pub(crate) fn ma_pole_cytatu(linia: &str) -> bool {
+    RE_POLE_CYTATU.is_match(linia)
+}
+
+/// Słowa w cudzysłowach z jednej linii wyciągu; pole z cytatem w całości, także gdy ma cudzysłów w środku.
+pub(crate) fn cytaty_linii(linia: &str) -> Vec<&str> {
+    let (przed, pole) = match RE_CYTAT.captures(linia).and_then(|c| c.get(1)) {
+        Some(g) => (&linia[..g.start()], Some(w_cudzyslowie(g.as_str()))),
+        None => (linia, None),
+    };
+    przed
+        .split(['„', '“'])
+        .skip(1)
+        .filter_map(|c| c.split_once('”').map(|(c, _)| c))
+        .chain(pole)
+        .collect()
+}
+
+/// Sam cytat z pola, bez dopisku za cudzysłowem.
+fn w_cudzyslowie(pole: &str) -> &str {
+    let poczatek = pole.char_indices().find(|(_, c)| matches!(c, '„' | '"' | '“'));
+    match (poczatek, pole.rfind(['”', '"', '“'])) {
+        (Some((a, c)), Some(b)) if a < b => &pole[a + c.len_utf8()..b],
+        _ => pole,
+    }
+}
+
 static RE_NADAWCA_AUTOMAT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(?:\[(?:automat|kontrola|ping|strażnik|system)|kontrola stanu)").expect("RE_NADAWCA_AUTOMAT")
 });
@@ -121,11 +225,17 @@ static RE_AUTOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\A(?:\[[^\]]*\] )?(WŁAŚCICIEL|OPERATOR|AUTOMAT|NARZĘDZIE|AGENT)(?: [^:]{1,60})?: ").expect("RE_AUTOR")
 });
 static RE_CYTAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\|[\s\x1c-\x1f]*cytat:[\s\x1c-\x1f]*(.*?)[\s\x1c-\x1f]*(?:\|[\s\x1c-\x1f]*dotyczy:.*)?$")
+    Regex::new(r"(?i)\|[\s\x1c-\x1f]*(?:cytat|quote):[\s\x1c-\x1f]*(.*?)[\s\x1c-\x1f]*(?:\|[\s\x1c-\x1f]*(?:dotyczy|applies to):.*)?$")
         .expect("RE_CYTAT")
 });
-static RE_TYTUL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Tytuł:[\s\x1c-\x1f]*(.+)$").expect("RE_TYTUL"));
-static RE_TYTUL_LINIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^Tytuł:.*$").expect("RE_TYTUL_LINIA"));
+static RE_POLE_CYTATU: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\|\s*(?:cytat|quote):").expect("RE_POLE_CYTATU"));
+static RE_POLE_DOTYCZY: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\|\s*(?:dotyczy|applies to):").expect("RE_POLE_DOTYCZY"));
+static RE_TYTUL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(?:Tytuł|Title):[\s\x1c-\x1f]*(.+)$").expect("RE_TYTUL"));
+static RE_TYTUL_LINIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(?:Tytuł|Title):.*$").expect("RE_TYTUL_LINIA"));
 
 static BUFORY_SPRZATNIETE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
@@ -973,48 +1083,151 @@ fn nazwa_sekcji(s: &Sekcja) -> String {
     reszta.trim_matches(|c| c == ' ' || c == ':').to_lowercase()
 }
 
-/// Dopiski, którymi kontrola cytatów mówi, że linia nie jest ustaleniem właściciela.
-pub(crate) const OD_OPERATORA: &str = " (operator)";
-pub(crate) const OD_AGENTA: &str = " (słowa agenta)";
-pub(crate) const BEZ_CYTATU: &str = " (bez potwierdzonego cytatu)";
-pub(crate) const BEZ_CYTATU_WLASCICIELA: &str = " (bez potwierdzonego cytatu właściciela)";
-const PROSBA: &str = " (prośba do agenta, nie ustalenie)";
+/// Jak zaczyna się prośba o tekst, radę, rachunek albo przypomnienie, i co wolno przed nią powiedzieć.
+struct Prosby {
+    wstep: &'static [&'static str],
+    prosba: &'static [&'static str],
+}
 
-/// Słowa, od których zaczyna się prośba o tekst, radę albo rachunek (bez ogonków), i grzeczności przed nimi.
-const PROSBY: [&str; 16] = [
-    "napisz",
-    "uloz",
-    "wymysl",
-    "podaj",
-    "przetlumacz",
-    "przelicz",
-    "policz",
-    "oblicz",
-    "zredaguj",
-    "sformuluj",
-    "streszcz",
-    "wygeneruj",
-    "zaproponuj",
-    "wyjasnij",
-    "wytlumacz",
-    "opowiedz",
+/// Słowa w postaci z `slowa_cytatu`. „Zapisz”, „write down” i „remember” niosą fakt, więc nie są prośbą; tak samo
+/// „odpisz”, bo mówi, co właściciel postanowił.
+static PROSBY: [Prosby; 2] = [
+    Prosby {
+        wstep: &[
+            "jarvo", "hej", "czesc", "prosze", "teraz", "to", "a", "i", "ok", "dobra", "mi", "jeszcze", "szybko", "no",
+            "czy", "mozesz", "moglbys", "moglabys",
+        ],
+        prosba: &[
+            "napisz",
+            "uloz",
+            "wymysl",
+            "podaj",
+            "przetlumacz",
+            "przelicz",
+            "policz",
+            "oblicz",
+            "zredaguj",
+            "sformuluj",
+            "streszcz",
+            "wygeneruj",
+            "zaproponuj",
+            "wyjasnij",
+            "wytlumacz",
+            "opowiedz",
+            "przypomnij",
+            "napisac",
+            "ulozyc",
+            "wymyslic",
+            "podac",
+            "przetlumaczyc",
+            "przeliczyc",
+            "policzyc",
+            "obliczyc",
+            "zredagowac",
+            "sformulowac",
+            "strescic",
+            "wygenerowac",
+            "zaproponowac",
+            "wyjasnic",
+            "wytlumaczyc",
+            "opowiedziec",
+            "przypomniec",
+        ],
+    },
+    Prosby {
+        wstep: &[
+            "jarvo",
+            "hey",
+            "hi",
+            "hello",
+            "please",
+            "pls",
+            "plz",
+            "now",
+            "ok",
+            "okay",
+            "so",
+            "and",
+            "then",
+            "also",
+            "just",
+            "quickly",
+            "thanks",
+            "yes",
+            "yeah",
+            "no",
+            "can you",
+            "could you",
+            "would you",
+            "will you",
+            "i need you to",
+            "i want you to",
+            "i would like you to",
+            "go ahead and",
+            "help me",
+        ],
+        prosba: &[
+            "write",
+            "draft",
+            "compose",
+            "translate",
+            "convert",
+            "calculate",
+            "compute",
+            "work out",
+            "summarize",
+            "summarise",
+            "explain",
+            "describe",
+            "tell me",
+            "give me",
+            "come up with",
+            "think of",
+            "make up",
+            "suggest",
+            "recommend",
+            "propose",
+            "generate",
+            "rewrite",
+            "rephrase",
+            "reword",
+            "proofread",
+            "brainstorm",
+            "remind me",
+        ],
+    },
 ];
-const GRZECZNOSCI: [&str; 14] = [
-    "jarvo", "hej", "czesc", "prosze", "teraz", "to", "a", "i", "ok", "dobra", "mi", "jeszcze", "szybko", "no",
-];
+
+/// Dalszy ciąg słów po frazie, gdy się od niej zaczynają.
+fn po_frazie<'a>(slowa: &'a [String], fraza: &str) -> Option<&'a [String]> {
+    let mut reszta = slowa;
+    for f in fraza.split(' ') {
+        reszta = reszta.split_first().filter(|(s, _)| *s == f)?.1;
+    }
+    Some(reszta)
+}
+
+fn zaczyna_sie_prosba(zdanie: &str) -> bool {
+    let slowa: Vec<String> = slowa_cytatu(zdanie).into_iter().map(|(s, _)| s).collect();
+    PROSBY.iter().any(|j| {
+        let mut s = slowa.as_slice();
+        while let Some(dalej) = j.wstep.iter().find_map(|f| po_frazie(s, f)) {
+            s = dalej;
+        }
+        j.prosba.iter().filter_map(|p| po_frazie(s, p)).any(|dalej| {
+            // „write that down” każe zapamiętać, a „draft is ready” to zdanie o szkicu
+            !dalej.iter().take(2).any(|x| x == "down")
+                && !matches!(dalej.first().map(String::as_str), Some("is" | "was"))
+        })
+    })
+}
 
 /// Cytat leży w zdaniu, które prosi agenta o treść: „napisz maila, że zamówienie będzie jutro” niczego nie ustala.
 fn jest_prosba(cytat: &str, teksty: &[&str]) -> bool {
     teksty
         .iter()
         .flat_map(|t| t.split_inclusive(['.', '!', '?', ';', '\n']))
-        .filter(|z| ma_cytat(&zlozone(z), cytat))
-        .any(|z| {
-            slowa_lista(z)
-                .iter()
-                .find(|s| !GRZECZNOSCI.contains(&s.as_str()))
-                .is_some_and(|s| PROSBY.contains(&s.as_str()))
-        })
+        .any(|z| ma_cytat(&zlozone(z), cytat) && zaczyna_sie_prosba(z))
 }
 
 /// Kto powiedział słowa cytatu.
@@ -1077,12 +1290,18 @@ impl<'a> Slowa<'a> {
         if cytat.chars().count() < MIN_CYTATU {
             return Zrodlo::Brak;
         }
-        let w_wiadomosci = |teksty: &[&str]| teksty.iter().any(|t| ma_cytat(&zlozone(t), cytat));
-        if let Some(padlo) = slowa_wiadomosci(cytat, &self.ujednolicone) {
+        let doslownie = self.wlasciciel.iter().find_map(|t| wytnij_cytat(t, cytat));
+        if self.ujednolicone.iter().any(|t| t.contains(cytat)) {
+            // `ujednolic` gubi apostrof: „don't” ma wrócić tak, jak padło
+            let z_apostrofem = doslownie.filter(|p| p.contains(['\'', '’']));
+            Zrodlo::Wlasciciel(z_apostrofem.unwrap_or_else(|| cytat.to_owned()))
+        } else if let Some(padlo) = doslownie {
             Zrodlo::Wlasciciel(padlo)
-        } else if w_wiadomosci(&self.wlasciciel) {
-            Zrodlo::Wlasciciel(cytat.to_owned())
-        } else if slowa_wiadomosci(cytat, &self.operator_ujednolicone).is_some() || w_wiadomosci(&self.operator) {
+        } else if let Some(padlo) = slowa_wiadomosci(cytat, &self.ujednolicone) {
+            Zrodlo::Wlasciciel(padlo)
+        } else if slowa_wiadomosci(cytat, &self.operator_ujednolicone).is_some()
+            || self.operator.iter().any(|t| ma_cytat(&zlozone(t), cytat))
+        {
             Zrodlo::Operator
         } else if ma_cytat(&self.narzedzia, cytat) {
             Zrodlo::Narzedzie
@@ -1096,7 +1315,8 @@ impl<'a> Slowa<'a> {
 
 /// Sprawdza cytaty wyciągu w zapisie rozmowy. W „Zasadach właściciela” i „Decyzjach” zostają tylko słowa właściciela
 /// (w decyzjach także operatora, z dopiskiem); reszta schodzi do „Faktów” z dopiskiem, a fakt mówi, czyje to słowa.
-fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) -> String {
+fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str, angielski: bool) -> String {
+    let j = if angielski { &ANGIELSKI } else { &POLSKI };
     let mut sekcje: Vec<Sekcja> = vec![Sekcja {
         glowa: String::new(),
         linie: Vec::new(),
@@ -1111,12 +1331,26 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
             last.linie.push(l.to_owned());
         }
     }
-    let kolejnosc: Vec<String> = SEKCJE_WYCIAGU.iter().map(|s| s.to_lowercase()).collect();
+    for s in &mut sekcje {
+        // model potrafi pomieszać języki; nagłówki i pola są w języku właściciela
+        if let Some(nr) = numer_sekcji(&nazwa_sekcji(s))
+            && nazwa_sekcji(s) != j.sekcje[nr].to_lowercase()
+        {
+            s.glowa = format!("## {}", j.sekcje[nr]);
+        }
+        for l in &mut s.linie {
+            for (re, nazwa) in [(&RE_POLE_CYTATU, j.cytat), (&RE_POLE_DOTYCZY, j.dotyczy)] {
+                if re.is_match(l) && !l.contains(&format!("| {nazwa}:")) {
+                    *l = re.replace(l, format!("| {nazwa}:")).into_owned();
+                }
+            }
+        }
+    }
     let slowa = Slowa::nowe(wiadomosci, zapis);
     let mut do_decyzji: Vec<String> = Vec::new();
     let mut do_faktow: Vec<String> = Vec::new();
     for s in &mut sekcje {
-        let Some(ranga @ 0..=2) = kolejnosc.iter().position(|k| *k == nazwa_sekcji(s)) else {
+        let Some(ranga @ 0..=2) = numer_sekcji(&nazwa_sekcji(s)) else {
             continue;
         };
         let (zasady, decyzje) = (ranga == 0, ranga == 1);
@@ -1131,19 +1365,13 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
             }
             let Some(g) = RE_CYTAT.captures(goly).and_then(|c| c.get(1)) else {
                 if zasady || (decyzje && goly.starts_with("- ") && !goly.ends_with(OD_OPERATORA)) {
-                    do_faktow.push(format!("{goly}{BEZ_CYTATU_WLASCICIELA}"));
+                    do_faktow.push(format!("{goly}{}", j.bez_cytatu_wlasciciela));
                 } else {
                     zostaje.push(linia);
                 }
                 continue;
             };
-            // sam cytat, bez dopisku modelu za cudzysłowem
-            let pole = g.as_str();
-            let w_cudzyslowie = match (pole.find(['„', '"', '“']), pole.rfind(['”', '"', '“'])) {
-                (Some(a), Some(b)) if a < b => &pole[a..b],
-                _ => pole,
-            };
-            let cytat = ujednolic(w_cudzyslowie);
+            let cytat = ujednolic(w_cudzyslowie(g.as_str()));
             let cytat = cytat.trim_matches(|ch| ch == ' ' || ch == '.');
             let bez_pola = py_rstrip(goly[..g.start()].rsplit_once('|').map_or("", |(przed, _)| przed));
             match slowa.czyje(cytat) {
@@ -1151,10 +1379,16 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
                     let linia = if padlo == cytat {
                         goly.to_owned()
                     } else {
-                        format!("{}„{padlo}”{}", &goly[..g.start()], &goly[g.end()..])
+                        format!(
+                            "{}{}{padlo}{}{}",
+                            &goly[..g.start()],
+                            j.cudzyslow.0,
+                            j.cudzyslow.1,
+                            &goly[g.end()..]
+                        )
                     };
                     if !zasady && jest_prosba(&padlo, &slowa.wlasciciel) {
-                        zostaje.push(format!("{linia}{PROSBA}"));
+                        zostaje.push(format!("{linia}{}", j.prosba));
                     } else {
                         zostaje.push(linia);
                     }
@@ -1171,12 +1405,12 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
                         zostaje.push(linia)
                     }
                 }
-                _ if zasady => do_faktow.push(format!("{goly}{BEZ_CYTATU_WLASCICIELA}")),
-                Zrodlo::Agent if decyzje => do_faktow.push(format!("{bez_pola}{OD_AGENTA}")),
-                Zrodlo::Agent => zostaje.push(format!("{bez_pola}{OD_AGENTA}")),
-                _ if decyzje => do_faktow.push(format!("{bez_pola}{BEZ_CYTATU_WLASCICIELA}")),
+                _ if zasady => do_faktow.push(format!("{goly}{}", j.bez_cytatu_wlasciciela)),
+                Zrodlo::Agent if decyzje => do_faktow.push(format!("{bez_pola}{}", j.od_agenta)),
+                Zrodlo::Agent => zostaje.push(format!("{bez_pola}{}", j.od_agenta)),
+                _ if decyzje => do_faktow.push(format!("{bez_pola}{}", j.bez_cytatu_wlasciciela)),
                 Zrodlo::Narzedzie => zostaje.push(bez_pola.to_owned()),
-                Zrodlo::Brak => zostaje.push(format!("{bez_pola}{BEZ_CYTATU}")),
+                Zrodlo::Brak => zostaje.push(format!("{bez_pola}{}", j.bez_cytatu)),
             }
         }
         s.linie = zostaje;
@@ -1185,24 +1419,26 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
     sekcje.retain(|s| {
         s.glowa.is_empty()
             || s.linie.iter().any(|l| !system::py_strip(l).is_empty())
-            || !kolejnosc[..3].contains(&nazwa_sekcji(s))
+            || !matches!(numer_sekcji(&nazwa_sekcji(s)), Some(0..=2))
     });
-    for (cel, linie_dodawane) in [("decyzje", do_decyzji), ("fakty", do_faktow)] {
+    for (ranga, linie_dodawane) in [(1, do_decyzji), (2, do_faktow)] {
         if linie_dodawane.is_empty() {
             continue;
         }
-        let idx = match sekcje.iter().position(|s| nazwa_sekcji(s) == cel) {
+        let idx = match sekcje
+            .iter()
+            .position(|s| numer_sekcji(&nazwa_sekcji(s)) == Some(ranga))
+        {
             Some(i) => i,
             None => {
-                let ranga = kolejnosc.iter().position(|x| x == cel).expect("ranga");
                 let i = sekcje
                     .iter()
-                    .position(|x| kolejnosc[ranga + 1..].iter().any(|k| k == &nazwa_sekcji(x)))
+                    .position(|x| numer_sekcji(&nazwa_sekcji(x)).is_some_and(|n| n > ranga))
                     .unwrap_or(sekcje.len());
                 sekcje.insert(
                     i,
                     Sekcja {
-                        glowa: format!("## {}", SEKCJE_WYCIAGU[ranga]),
+                        glowa: format!("## {}", j.sekcje[ranga]),
                         linie: Vec::new(),
                     },
                 );
@@ -1230,11 +1466,9 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str) 
 
 /// Szkic dla kompilacji: wyciąg bez linii, które są tylko prośbą do agenta. `None`, gdy nic poza nimi nie ma.
 fn bez_prosb(wyciag: &str) -> Option<String> {
-    if !wyciag.contains(PROSBA) {
-        return Some(wyciag.to_owned());
-    }
+    let prosba = |l: &str| l.ends_with(POLSKI.prosba) || l.ends_with(ANGIELSKI.prosba);
     let mut out: Vec<&str> = Vec::new();
-    for l in linie(wyciag).into_iter().filter(|l| !l.ends_with(PROSBA)) {
+    for l in linie(wyciag).into_iter().filter(|l| !prosba(l)) {
         if l.starts_with("## ") && out.last().is_some_and(|p| p.starts_with("## ")) {
             out.pop();
         }
@@ -1792,6 +2026,9 @@ impl Wyciag {
             return Ok(None);
         }
         let skrot: String = sha256_hex(sid.as_bytes()).chars().take(10).collect();
+        let angielski = jarvo_skarbiec::jezyk::angielski(&p.sk);
+        let j = if angielski { &ANGIELSKI } else { &POLSKI };
+        let polecenie = format!("{WYCIAG_SYSTEM}{}", if angielski { WYCIAG_PO_ANGIELSKU } else { "" });
         let mut wynik = WynikWyciagu {
             zrodla: Vec::new(),
             wyciagi: Vec::new(),
@@ -1812,7 +2049,7 @@ impl Wyciag {
                     "Agent: {}. Powód: {}. Data wyciągu: {}.\n\nZAPIS ROZMOWY:\n{}",
                     p.agent, powod, data, c.zapis
                 );
-                match wywolaj_model(WYCIAG_SYSTEM, &prompt, 2000, hermes) {
+                match wywolaj_model(&polecenie, &prompt, 2000, hermes) {
                     Ok(s) => {
                         let s = system::py_strip(&s).to_owned();
                         if !s.is_empty() {
@@ -1831,16 +2068,17 @@ impl Wyciag {
                 break;
             }
             let wyciag = wyciag.unwrap_or_default();
-            if wyciag.to_lowercase().starts_with("brak ustale") {
+            let male = wyciag.to_lowercase();
+            if male.starts_with("brak ustale") || male.starts_with("no findings") {
                 wynik.wyciagnieto = c.do_; // same prośby o treść albo pogawędka: tury są przejrzane, niczego nie zapisujemy
                 continue;
             }
             if wyciag.is_empty() || wyciag.chars().count() < 40 || zawiera_sekret(&wyciag).is_some() {
                 break;
             }
-            let domyslny = format!("rozmowa {} {}", p.agent, data);
+            let domyslny = format!("{} {} {}", j.rozmowa, p.agent, data);
             let (tytul, tresc0) = tytul_z_wyciagu(&wyciag, &domyslny);
-            let tresc = kontrola_cytatow(&tresc0, &c.wiadomosci, &c.zapis);
+            let tresc = kontrola_cytatow(&tresc0, &c.wiadomosci, &c.zapis, angielski);
             let slug = crate::zapisy::slug_ascii(&tytul, 30);
             let rel_zrodlo = format!("zrodla/rozmowy/{}-{}-s{}-t{}-{}", data, p.agent, skrot, c.od, slug);
             let skad = format!("data wyciągu: {}, identyfikator sesji, to nie data: {}", data, sid);
@@ -1866,7 +2104,7 @@ impl Wyciag {
                 Value::String(format!("{skad} ({platforma}, {powod}, tury {}–{})", c.od, c.do_)),
             );
             fm.insert("agent".to_owned(), Value::String(p.agent.clone()));
-            let body = format!("# Wyciąg z rozmowy: {tytul}\n\n{tresc}\n");
+            let body = format!("# {}: {tytul}\n\n{tresc}\n", j.naglowek);
             let plik_tresc = sklej(&fm, &body);
             let zapis_wynik = (|| -> Result<(), Blad> {
                 p.sk.zapisz_plik(&rel_zrodlo, &plik_tresc)?;
@@ -2538,6 +2776,7 @@ pub fn hak(home: &Path, nazwa: &str, args: &Value, hermes: &crate::Hermes<'_>) -
                 &wyciag,
                 &wiadomosci,
                 &arg_tekst_lub_puste(args, "zapis"),
+                arg(args, "angielski").is_some_and(prawdziwa),
             )))
         }
         "_tresc_odpowiedzi" | "tresc_odpowiedzi" => {

@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
+use jarvo_skarbiec::jezyki::wzor;
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
@@ -53,7 +54,7 @@ const ZALACZNIKI: &str = "\n\nZałączniki (pliki na dysku floty):";
 const PROMPT: &str = "Właściciel napisał wiadomość do swojego agenta. Zanim agent odpowie, dostanie notatki z pamięci. Wybierz notatki, które pomogą mu odpowiedzieć albo dobrze wykonać polecenie: takie, które zawierają odpowiedź, wcześniejszą decyzję, zasadę albo stan tej sprawy.
 
 Zasady:
-- Wiadomość bywa potoczna, bez polskich znaków i z literówkami. Zrozum, o co chodzi, i nie szukaj samych wspólnych słów.
+- Wiadomość bywa potoczna, bez polskich znaków i z literówkami, po polsku albo po angielsku, a notatki bywają w drugim języku. Zrozum, o co chodzi, i nie szukaj samych wspólnych słów.
 - Najpierw notatka, która wprost odpowiada na wiadomość, potem pokrewne. Najwyżej 5.
 - Gdy wiadomość to podziękowanie, powitanie, potwierdzenie albo zwykły komentarz, nie wybieraj nic.
 ";
@@ -65,10 +66,20 @@ static WIADOMOSC_RE: LazyLock<Regex> =
 
 /// Słowa, przy których wyraz z cyfrą albo znakiem specjalnym jest pewnie hasłem, także w „hasło do banku to …”.
 static MOWA_O_SEKRECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(has[łl][aoeu]\w*|password|passwd|pin\w{0,3}|cvv|cvc|secret|api[ _-]?key|klucz\w{0,3} api)\b|\bkod\w{0,3}\D{0,20}\d{4,8}\b")
-        .expect("wzór mowy o sekrecie")
+    wzor(
+        r"(?i)\b{}\b",
+        r"has[łl][aoeu]\w*|pin\w{0,3}|klucz\w{0,3} (?:api|dostępu|prywatn\w+)|pesel\w{0,3}|kod\w{0,3}\D{0,20}\d{4,8}",
+        r"pass(?:word|code|phrase|wd)?s?|pwd|cvv|cvc|secret|(?:api|access|private)[ _-]?key|ssn|social security|codes?\D{0,20}\d{4,8}",
+    )
 });
-/// Numer karty albo konta: 13 i więcej cyfr, także w grupach.
+/// Słowa odzyskiwania portfela nie mają cyfr, więc sama wzmianka wystarcza.
+static FRAZA_ODZYSKIWANIA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    wzor(
+        r"(?i)\b{}\b",
+        r"fraz\w{1,2} (?:odzyskiwania|seed)|słowa odzyskiwania",
+        r"(?:seed|recovery|backup) (?:phrase|words)|mnemonic",
+    )
+});
 static ADRES_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://\S+").expect("wzór adresu"));
 static DLUGI_NUMER_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d(?:[ -]?\d){12,}").expect("wzór długiego numeru"));
@@ -79,7 +90,7 @@ fn moze_byc_sekretem(tekst: &str) -> bool {
         return true;
     }
     let tekst = &ADRES_RE.replace_all(tekst, " "); // numer wpisu w linku to nie numer karty
-    if DLUGI_NUMER_RE.is_match(tekst) {
+    if DLUGI_NUMER_RE.is_match(tekst) || FRAZA_ODZYSKIWANIA_RE.is_match(tekst) {
         return true;
     }
     let mowa = MOWA_O_SEKRECIE_RE.is_match(tekst);
@@ -545,6 +556,12 @@ mod testy {
             "inna nazwa to inne pytanie"
         );
         assert!(!zg("faktura 1204 dla Acme", "faktura 1205 dla Acme"));
+        assert!(zg(
+            "what colours does Acme use on their sit",
+            "What colours does Acme use on their site?"
+        ));
+        assert!(zg("sprawdz invoice od Acme", "sprawdź invoice od Acme pls"));
+        assert!(!zg("what colours does Acme use", "what colours does Enigma use"));
         assert!(!zg(szkic, "nieważne"));
         assert!(!zg(
             "sprawdź stronę",
@@ -591,6 +608,26 @@ mod testy {
     fn sekret_wklejka_i_pusty_tekst_kasuja_szkic_bez_pytania() {
         let _g = ZAMEK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!moze_byc_sekretem("ile tokenów na sekundę daje Enigma na RX 7900 XTX?"));
+        for t in [
+            "my bank password is kitty22",
+            "the wifi passcode: 8841",
+            "pin to 4821 for the front door",
+            "the verification code is 553201",
+            "here's my api key abc-123",
+            "SSN 078-05-1120",
+            "seed phrase apple river stone",
+            "mój password to Kotek!9",
+            "pesel 90010112345",
+        ] {
+            assert!(moze_byc_sekretem(t), "{t}");
+        }
+        for t in [
+            "how do I reset a password in the shop panel?",
+            "how many tokens per second on the RX 7900 XTX?",
+            "what did we decide about the pin colours",
+        ] {
+            assert!(!moze_byc_sekretem(t), "{t}");
+        }
         assert!(!moze_byc_sekretem(
             "popraw stronę Acme na 2 kolumny, wersja v4.1 z 24.12, zobacz https://x.com/a/status/2132415016724828350?s=46, a kod strony?"
         ));

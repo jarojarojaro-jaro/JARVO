@@ -4,6 +4,7 @@
 
 pub mod indeks;
 pub mod jezyk;
+pub mod jezyki;
 pub mod lint;
 pub mod pamiec;
 pub mod skarbiec;

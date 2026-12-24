@@ -12,6 +12,7 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::skrot::hex;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyk;
+use jarvo_skarbiec::jezyki::Slowa;
 use jarvo_skarbiec::skarbiec::{DATA_RE, FOLDERY_SKARBCA, STOPSLOWA, Skarbiec, aliasy_notatki, dzis, podziel, sklej};
 use jarvo_skarbiec::tematy::{
     Czesci, DZIENNIKI, SEKCJE, Sekcja, TEMATY, bez_zrodel, data_i_tresc, jest_tematem, lista, napisy, sekcja,
@@ -36,46 +37,45 @@ const SPIS_WSTEP: &str = "\n\n## Główne tematy właściciela\nCałość tematu
 /// Tyle dobranych linii najwyżej z jednej sekcji, żeby plan nie zasłonił ostatnich wydarzeń ani na odwrót.
 const Z_JEDNEJ_SEKCJI: usize = 3;
 /// Początki słów pytania, które mówią, o którą część tematu chodzi (numer w `SEKCJE`).
-const O_CO_PYTA: [(usize, &[&str]); 5] = [
+const O_CO_PYTA: [(usize, Slowa); 5] = [
     (
         1,
-        &[
-            "zasad", "decyz", "ustal", "mowil", "chce", "chcial", "kazal", "rule", "decid", "decis", "agree", "want",
-            "said",
-        ],
+        Slowa::nowe(
+            &["zasad", "decyz", "ustal", "mowil", "chce", "chcial", "kazal"],
+            &["rule", "decid", "decis", "agree", "want", "said"],
+        ),
     ),
     (
         2,
-        &["plan", "dalej", "zosta", "nastepn", "next", "left", "remain", "todo"],
+        Slowa::nowe(
+            &["plan", "dalej", "zosta", "nastepn"],
+            &["next", "left", "remain", "todo"],
+        ),
     ),
     (
         3,
-        &[
-            "czemu", "dlaczego", "blad", "problem", "nauczy", "mierz", "why", "error", "mistake", "learn", "lesson",
-        ],
+        Slowa::nowe(
+            &["czemu", "dlaczego", "blad", "problem", "nauczy", "mierz"],
+            &["why", "error", "mistake", "learn", "lesson"],
+        ),
     ),
-    (4, &["link", "repo", "badani", "research"]),
+    (4, Slowa::nowe(&["link", "repo", "badani"], &["research"])),
     (
         6,
-        &[
-            "ostatni", "skonczyl", "wynik", "pomiar", "mierz", "test", "ranking", "miejsc", "poprawi", "last",
-            "latest", "recent", "result", "measur", "score", "happen",
-        ],
+        Slowa::nowe(
+            &[
+                "ostatni", "skonczyl", "wynik", "pomiar", "mierz", "test", "ranking", "miejsc", "poprawi",
+            ],
+            &["last", "latest", "recent", "result", "measur", "score", "happen"],
+        ),
     ),
-];
-/// Angielskie słowa, które nic nie mówią o temacie pytania (polskie są w `STOPSLOWA`).
-const DROBNE_EN: [&str; 48] = [
-    "is", "are", "was", "were", "be", "been", "am", "we", "you", "my", "our", "your", "me", "us", "it", "its", "this",
-    "that", "these", "in", "on", "at", "by", "from", "with", "about", "what", "how", "which", "who", "when", "where",
-    "do", "does", "did", "have", "has", "had", "can", "should", "will", "would", "there", "any", "some", "so", "if",
-    "an",
 ];
 
 /// Rdzenie słów do porównania pytania z linią: krócej niż `rdzenie`, żeby „wolne” trafiło w „wolny”.
 fn krotkie(s: &str) -> HashSet<String> {
     slowa_lista(s)
         .into_iter()
-        .filter(|w| w.chars().count() >= 2 && !STOPSLOWA.contains(&w.as_str()) && !DROBNE_EN.contains(&w.as_str()))
+        .filter(|w| w.chars().count() >= 2 && !STOPSLOWA.contains(w))
         .map(|w| w.chars().take((w.chars().count() - 1).clamp(4, 5)).collect())
         .collect()
 }

@@ -2224,17 +2224,38 @@ z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: wę
   ekran; przeciąganie przesuwa, dwa palce przybliżają.
 ### Podagenci omp i prace w tle
 
-Rozmówca omp (Operator, Kernel) pokazuje w pasku nad kompozytorem jedną listę: podagentów sesji omp
-(`hq_podagenci_omp.rs`, transkrypty w katalogu sesji) i prace puszczone poza nią (`hq_prace_w_tle.rs`): osobny
-`omp -p`, pomocnik innym narzędziem, budowa, wgranie. Wiersz ma nazwę i opis, stan, to, co praca robi teraz, model
-i poziom, liczbę kroków, zużycie i czas; otwarty pokazuje kroki i wiadomości agenta albo koniec logu programu
-(`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna tylko serwer).
+Rozmówca omp (Operator, Kernel) ma nad kompozytorem pasek „10 subagentów pracuje”. Po otwarciu na górze stoją subagenci:
+podagenci sesji omp (`hq_podagenci_omp.rs`, transkrypty w katalogu sesji) i osobne agenty (`omp -p`, pomocnik innym
+narzędziem; `hq_prace_w_tle.rs`). Wiersz ma pełną nazwę, model i wysiłek („Opus 5.6 · high”), jedno zdanie o robocie, to,
+co agent robi teraz, kroki, koszt i czas; nazwa skraca się dopiero, gdy sama nie mieści się w wierszu. Model pochodzi
+z transkryptu (`model_change`, `thinking_level_change`, zapasowo `resolvedModel` zlecenia), a nieznanego nie ma wcale.
+Zdanie wyjmuje z `session_init` `hq_opis_zlecenia.rs`: nagłówek zlecenia (od 4 słów), potem rozdział „Cel” albo „Zadanie”
+zlecenia i wspólnego kontekstu, bez cytatów, ścieżek i Markdownu. Pod subagentami jedna zwinięta linia „8 procesów w tle”
+rozwija programy (budowa, wgranie, tunel, most, podgląd) i prace zaplanowane; nie liczą się do pracujących, a bez
+subagentów to one są napisem paska. Z logu programu wiersz pokazuje tylko postęp („krok 3 z 7”, „45%”). Otwarty wiersz
+pokazuje kroki i wiadomości agenta albo koniec logu programu (`GET /rozmowy/{wid}/praca/{id}`, sekrety ukryte, plik zna
+tylko serwer).
 
 Pracę zgłasza wpis `<skrzynka>/w-tle/<pid>.json` `{"pid", "opis", "od"}`; opcjonalnie `praca` (PID samej pracy, gdy
 wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytkownika), `log`, `pomocnik`
 `{"nazwa", "model", "poziom", "narzedzie"}`. Opis „Nazwa: co robi” dzieli się na nazwę i opis. Resztę serwer czyta sam
 z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
 od 6.15; bez niego „skończone” bez wyniku). Pasek pokazuje tylko prace trwające i zaplanowane, skończona znika od razu. Odczyt co 2 s; bez prac to jeden `stat`.
+
+**Koniec pracy na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent, praca z `w-tle` albo pomocnik skończy,
+padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy (`dane.typ` `koniec_pracy`): nazwa,
+stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek), do trzech linków http, a po
+stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Robi to serwer bez modelu, także w trakcie tury; wpis nie
+trafia do kontekstu agenta i go nie budzi, podnosi tylko licznik nieprzeczytanych. Końcem biegu podagenta jest odpowiedź
+bez narzędzia (`stop`) od razu, a `aborted`, `error` i `session_exit` po 3 s bez dalszej pracy. Zniknięcie procesu
+sesji, który trzymał otwarty transkrypt, daje „padł”. Wznowiony podagent ma następny wpis; podagenci podagentów
+i prace bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest jedyny
+w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywe prace. Po starcie panelu
+czujnik czyta więc z transkryptów i rejestru to, co skończyło się bez niego; bez zapisu liczą się dopiero końce od
+pierwszego startu. Wpis skończonej pracy zostaje w `w-tle` przez dobę. Pracy, która w czasie przerwy panelu ruszyła,
+skończyła się i sama skasowała swój wpis (`w-tle --melduj`), panel nie zobaczy. Zdarzenie `rozmowca.koniec` daje
+powiadomienie przeglądarki według ustawień powiadomień: końce z 30 s to jedno, a przy rozmowie otwartej na widoku,
+w dowolnej karcie, nie ma żadnego.
 
 Wiadomość zaczynająca się od „[… nie JARO]” to meldunek programu: w osi jest zwiniętą szarą linią z pierwszym zdaniem.
 

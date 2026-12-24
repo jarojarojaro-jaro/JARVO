@@ -321,6 +321,16 @@ impl Hub {
     }
 
     /// Zdarzenie do pierścienia i do subskrybentów; bezpieczne z każdego wątku. Zwraca seq.
+    /// Ramki z bufora jako `(wątek, tekst)`.
+    #[cfg(test)]
+    pub(crate) fn ramki(&self) -> Vec<(Option<String>, String)> {
+        zablokuj(&self.wewn.stan)
+            .bufor
+            .iter()
+            .map(|w| (w.watek_id.clone(), String::from_utf8_lossy(&w.ramka).into_owned()))
+            .collect()
+    }
+
     pub(crate) fn nadaj(&self, typ: &str, dane: Value, watek_id: Option<&str>) -> u64 {
         let mut st = zablokuj(&self.wewn.stan);
         st.seq += 1;

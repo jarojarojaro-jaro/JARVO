@@ -825,18 +825,39 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
     ) -> Option<(String, String)> {
         let dawny = self.dawny(szkic, stara);
         let koryguje = matches!(wynik.get("koryguje"), Some(Value::Bool(true))) && !dawny;
-        let opis = if koryguje && !tekst::nowe_zdania(stara, streszczenie, true).is_empty() {
-            streszczenie.to_owned()
-        } else {
-            String::new()
-        };
+        let zmiana = koryguje && tekst::zmienia_streszczenie(stara, streszczenie);
         let tresc_modelu = tekst::bez_ramy(&tekst::tekst_lub_pusty(wynik.get("tresc")));
         let t = if tresc_modelu.is_empty() {
             streszczenie.to_owned()
         } else {
             tresc_modelu
         };
-        let mut nowe = tekst::nowe_zdania(stara, &t, false);
+        let mut nowe = tekst::nowe_zdania(stara, &t);
+        let opis = if zmiana {
+            streszczenie.to_owned()
+        } else if koryguje {
+            // model zgłasza korektę, a w streszczeniu powtórzył stary stan: mówi go zdanie treści o tym samym, czyli z co
+            // najmniej trzema wspólnymi słowami (bez liczb i krótkich słówek); gdy takiego nie ma, streszczenie zostaje
+            let slowa = |z: &str| -> HashSet<String> {
+                tekst::rdzenie(z)
+                    .into_iter()
+                    .filter(|w| {
+                        w.chars().count() >= 4
+                            && !w.starts_with(|c: char| c.is_ascii_digit())
+                            && !matches!(w.as_str(), "from" | "with" | "will" | "that" | "this" | "have" | "been")
+                    })
+                    .collect()
+            };
+            let stare = slowa(&stara.streszczenie);
+            nowe.iter()
+                .map(|z| (slowa(z).intersection(&stare).count(), z))
+                .filter(|(n, _)| *n >= 3)
+                .max_by_key(|(n, _)| *n)
+                .map(|(_, z)| z.clone())
+                .unwrap_or_default()
+        } else {
+            String::new()
+        };
         if nowe.is_empty() && !opis.is_empty() {
             nowe.push(opis.clone());
         }
@@ -844,7 +865,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return None;
         }
         let data = format!("{}: ", self.data_szkicu(szkic));
-        Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny))
+        Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny, self.angielski))
     }
 
     pub(super) fn zapisz_klucze(&self, rel: &str, wynik: &Map<String, Value>, nowa: bool) -> Result<(), Blad> {
@@ -933,18 +954,18 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 "fakt".to_owned()
             };
         }
-        // ustalenie właściciela stoi tylko na jego słowach: bez zgodnego cytatu to fakt, który nie zmienia jego decyzji
+        // ustalenie właściciela stoi tylko na jego słowach: bez zgodnego cytatu to fakt, a jego decyzja się nie zmienia
         if !self.od_wlasciciela(szkic, &tekst::tekst_lub_pusty(wynik.get("cytat"))) {
-            if typ == "decyzja" {
+            let jego_decyzja = self
+                .sk
+                .wczytaj(&tekst::prop_sciezki(&wynik))
+                .is_ok_and(|n| n.typ() == "decyzja");
+            if jego_decyzja {
+                typ = "decyzja".to_owned();
+                wynik.insert("koryguje".to_owned(), Value::Bool(false));
+            } else if typ == "decyzja" {
                 typ = "fakt".to_owned();
                 powod.push_str("; bez słów właściciela, więc nie decyzja");
-            }
-            let cel = tekst::prop_sciezki(&wynik);
-            if wynik.get("koryguje").is_some_and(prawdziwa)
-                && let Ok(n) = self.sk.wczytaj(&cel)
-                && n.typ() == "decyzja"
-            {
-                wynik.insert("koryguje".to_owned(), Value::Bool(false));
             }
         }
         let wlasne = self.foldery_marki(szkic)?;
@@ -1040,7 +1061,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     )?
                 {
                     let stara_p = self.sk.wczytaj(&podmiot)?;
-                    let nowe_zdania = tekst::nowe_zdania(&stara_p, &tresc, false);
+                    let nowe_zdania = tekst::nowe_zdania(&stara_p, &tresc);
                     if nowe_zdania.is_empty() {
                         self.ink_raport("odrzucone", 1);
                         return Ok(format!("odrzucony (już w notatce podmiotu [[{podmiot}]])"));
@@ -1057,7 +1078,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     };
                     let data = format!("{}: ", self.data_szkicu(szkic));
                     let dawny = self.dawny(szkic, &stara_p);
-                    let (ns, nt) = tekst::dopisz_zdania(&stara_p, &nowe_zdania, &data, "", dawny);
+                    let (ns, nt) = tekst::dopisz_zdania(&stara_p, &nowe_zdania, &data, "", dawny, self.angielski);
                     streszczenie = ns;
                     tresc = nt;
                     powod = format!("fakt o podmiocie dopisany do jego notatki; {powod}")
@@ -1070,7 +1091,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     && let Some(bliska) = self.bliska_notatka(&sc)?
                 {
                     let stara_b = self.sk.wczytaj(&bliska)?;
-                    let nowe_zdania = tekst::nowe_zdania(&stara_b, &tresc, false);
+                    let nowe_zdania = tekst::nowe_zdania(&stara_b, &tresc);
                     if nowe_zdania.is_empty() {
                         self.ink_raport("odrzucone", 1);
                         return Ok(format!("odrzucony (duplikat [[{bliska}]])"));
@@ -1084,7 +1105,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         typ = typ_starej;
                     }
                     let dawny = self.dawny(szkic, &stara_b);
-                    let (ns, nt) = tekst::dopisz_zdania(&stara_b, &nowe_zdania, "", "", dawny);
+                    let (ns, nt) = tekst::dopisz_zdania(&stara_b, &nowe_zdania, "", "", dawny, self.angielski);
                     streszczenie = ns;
                     tresc = nt;
                     powod = format!("prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}")
@@ -1276,10 +1297,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let streszczenie_norm = tekst::normalizuj_spacje(&streszczenie);
         let streszczenie_bez_kropki = streszczenie_norm.trim_end_matches('.');
         let dodatek = format!(
-            "\n## Sprzeczność ({})\n**Inne źródło twierdzi:** {}.\n{}\n(źródło: {})\n",
+            "\n## {} ({})\n**{}:** {}.\n{}\n({}: {})\n",
+            if self.angielski {
+                "Contradiction"
+            } else {
+                "Sprzeczność"
+            },
             dzis(),
+            if self.angielski {
+                "Another source says"
+            } else {
+                "Inne źródło twierdzi"
+            },
             streszczenie_bez_kropki,
             tresc,
+            if self.angielski { "source" } else { "źródło" },
             szkic.zrodlo
         );
         let body = match tekst::znajdz_powiazane(&stara.tresc) {

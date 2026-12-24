@@ -525,7 +525,7 @@ pub fn lint(sk: &Skarbiec, ix: &mut Indeks) -> Result<Value, Blad> {
                 .collect();
             let klucz = slowa
                 .into_iter()
-                .filter(|w| !STOPSLOWA.contains(&w.as_str()))
+                .filter(|w| !STOPSLOWA.contains(w))
                 .collect::<Vec<_>>()
                 .join(" ");
             if !klucz.is_empty() {

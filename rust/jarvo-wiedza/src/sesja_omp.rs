@@ -44,7 +44,7 @@ pub fn aktualna(n: &Value) -> bool {
 }
 
 /// Szukanie przed turą, takie jak u Jarva: słowa, wektory, dopytanie i główny temat, jeśli baza ma `tematy/`.
-/// `jarvo`: skarbiec instalacji, z którego jest język właściciela.
+/// `jarvo`: skarbiec instalacji, z którego jest język właściciela (tak samo w `linie_notatek`).
 pub fn szukaj(
     ix: &mut Indeks,
     q: &str,
@@ -78,12 +78,14 @@ pub fn linie_notatek(
     poprzednie: &[String],
     dokladnych: usize,
     znakow: usize,
+    jarvo: Option<&Skarbiec>,
 ) -> Result<Vec<String>, Blad> {
     let mut slowa: HashSet<String> = rdzenie(q);
     slowa.extend(poprzednie.iter().flat_map(|p| rdzenie(p)));
     let terminy = szukanie::terminy_notatek(ix, notatki)?;
+    let angielski = jarvo.is_some_and(jezyk::angielski);
     Ok(przed::linie_notatek(
-        &ix.sk, notatki, &terminy, &slowa, dokladnych, znakow,
+        &ix.sk, notatki, &terminy, &slowa, dokladnych, znakow, angielski,
     ))
 }
 

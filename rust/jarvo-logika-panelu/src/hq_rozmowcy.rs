@@ -262,7 +262,7 @@ fn mapa(pary: impl IntoIterator<Item = (&'static str, Value)>) -> Map<String, Va
 fn slownik(pary: impl IntoIterator<Item = (&'static str, Value)>) -> Value {
     Value::Object(mapa(pary))
 }
-fn watek_podglad(w: &Value) -> Value {
+pub fn watek_podglad(w: &Value) -> Value {
     let mut m = Map::new();
     for k in ["id", "aktywnosc_at", "nieprzeczytane", "status", "podglad"] {
         m.insert(k.to_string(), w.get(k).cloned().unwrap_or(Value::Null));

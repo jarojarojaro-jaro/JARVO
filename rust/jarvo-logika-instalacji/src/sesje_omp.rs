@@ -3373,14 +3373,6 @@ impl<W: Swiat> TuraRdzen<W> {
         };
         let id = rdzen_nowa_tura(sw)?;
         let plik = w_tura_dir(sw, &w)?.join(format!("{id}.jsonl"));
-        let pominiete = if gdzie.is_some() {
-            rdzen_czekajace(sw, &w)?
-                .into_iter()
-                .map(|p| file_name_str(&p))
-                .collect()
-        } else {
-            Vec::new()
-        };
         let sama = gdzie.is_none();
         let wynik = if sama {
             Some(obj(vec![("status", Value::String("completed".into()))]))
@@ -3399,7 +3391,7 @@ impl<W: Swiat> TuraRdzen<W> {
                 partia,
                 gdzie,
                 dopiski: Vec::new(),
-                pominiete,
+                pominiete: Vec::new(),
                 blokady: Arc::new(Mutex::new(Blokady::default())),
                 przygotowane: VecDeque::new(),
                 po_kompresji: VecDeque::new(),

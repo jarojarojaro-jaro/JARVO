@@ -2,16 +2,21 @@
 
 ## Niewydane
 - Operator i Kernel szukają w swojej pamięci tak samo jak Jarvo: już gdy do nich piszesz, a w przypomnieniu widzą daty, pasujące zdania i główne tematy swojej bazy. Krótkie „to dalej nie działa” szuka razem z poprzednimi wiadomościami, a „dzięki” niczego nie szuka. Ich bazy zostają osobne.
+- Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
+- Lista nad polem wiadomości pokazuje najpierw subagentów: pełna nazwa, model i wysiłek, jedno zdanie o robocie, kroki, koszt i czas. Procesy w tle, na przykład tunele i podglądy, stoją pod nimi w jednej zwiniętej linii i nie liczą się do pracujących.
+- Gdy podagent albo praca w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymana, od razu stoi to w rozmowie z początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Przed odpowiedzią agent widzi z notatek także zdania, które pasują do pytania, a nie samo streszczenie, więc częściej odpowiada od razu, bez otwierania notatek.
+- Pamięć rozumie wiadomości po angielsku i mieszane tak samo jak polskie: dopytania („same as above”), podziękowania, hasła, których nie wolno pokazać modelowi, i szukanie w czasie pisania.
 - Nazwy z podkreślnikiem (ścieżki, zmienne) nie tracą go już w streszczeniach notatek.
 - Krótkie dopytanie w panelu („to dalej nie działa”) szuka w pamięci razem ze słowami poprzednich wiadomości, a samo „dzięki” albo „ok” niczego nie szuka.
 - Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.
 - Jarvo zawsze ma przed sobą spis Twoich głównych tematów, a za Twoją decyzję uznaje tylko to, co naprawdę napisałeś: program sprawdza cytat, a prośba w rodzaju „napisz maila, że zamówienie będzie jutro” nie staje się faktem.
+- Kto ma Jarva po angielsku, dostaje po angielsku także notatki i decyzje z rozmów, a prośby i cytaty Jarvo rozpoznaje w obu językach.
 - Temat zaczyna się od jednego zdania o tym, na czym stoimy; stan ma najwyżej pięć linii z ostatniego miesiąca, a zdanie zmienia się razem z nim.
 - Kto ma Jarva po angielsku, ma główne tematy w całości po angielsku: nazwy, sekcje (Now, Decisions, Plan…), zdanie „In short” i przypomnienia. „Create a main topic X” i „merge X with Y” też działają, a po zmianie języka temat sam przechodzi na nowe nagłówki.
 - Fakt, który w głównym temacie zastąpiła nowsza wiadomość, nie wraca do niego ze starszej notatki, a świeżo założony temat bez wpisów nie dostaje zmyślonego stanu.
@@ -19,6 +24,9 @@
 - Gdy zwykłe szukanie w pamięci nie odpowiada na pytanie, Jarvo przeszukuje też surowe rozmowy, raporty i pliki i podaje odpowiedź ze źródłami.
 - Nowe rzeczy z rozmów trafiają do notatek szybciej: model w tle nie traci czasu na myślenie, a gdy jeden dostawca zwalnia, pyta następnego.
 - Mózg otwiera się na spisie: główne tematy, a pod nimi działy z jednym zdaniem.
+- Gdy pamięć nie zna odpowiedzi, Jarvo mówi to od razu: jedno szukanie i jedno czytanie w skarbcu, bez przeszukiwania dysku i sieci.
+- Krótki tekst (post, SMS, mail, wiadomość) Jarvo daje od razu w rozmowie, a Studio dostaje dopiero grafikę albo większy pakiet.
+- Panel łączy się z bramą na porcie, który dostała przy instalacji, więc drugi Hermes albo Jarvo na tym komputerze nie psuje rozmów.
 - Limit planu w panelu odświeża się co minutę, więc reset konta widać od razu.
 - Subagenci Operatora i Kernela pracują dalej po wgraniu nowej wersji i po końcu tury, także gdy długo czekają na wynik.
 - Panel nie zamienia słowa „karta” w wiadomościach Operatora i Kernela ani tam, gdzie chodzi o kartę graficzną.

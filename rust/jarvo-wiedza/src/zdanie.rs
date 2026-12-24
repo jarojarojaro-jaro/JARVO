@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use jarvo_skarbiec::jezyki::wzor;
 use jarvo_skarbiec::skarbiec::{BEZ_SEKCJI, bez_gen_lista, bez_markdown};
 
 use crate::szukanie::rdzenie;
@@ -15,22 +16,27 @@ const MIN_ZNAKOW: usize = 12;
 const ZNAKOW_POWTORKI: usize = 60;
 
 /// Komentarz, kreski tabeli i „Wcześniej: …”, czyli wersja, którą kompilacja zastąpiła nowszą (`kompilacja/tekst.rs`).
-static LINIA_POMINIETA_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^(?:<!--|[|\-: ]+$|Wcześniej:)").expect("wzór linii pominiętej"));
+static LINIA_POMINIETA_RE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:<!--|[|\-: ]+$|(?:Wcześniej|Previously|Earlier):)").expect("wzór linii pominiętej")
+});
 static PUNKT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^(?:[-*+]|\d+\.)\s+").expect("wzór punktu listy"));
 static KONIEC_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"[.!?]\s+["„(]?[\p{Lu}0-9]"#).expect("wzór końca zdania"));
 /// Kropka po skrócie albo jednej literze nie kończy zdania.
 static SKROT_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(?:\b(?:np|tj|tzn|ok|ul|al|tel|godz|nr|min|maks|dr|inż|tys|mln|pkt|str|wg|itd|itp|vs|art)|\b\w)\.$",
+    wzor(
+        r"(?i)(?:\b{}|\b\w)\.$",
+        "np|tj|tzn|ok|ul|al|tel|godz|nr|min|maks|dr|inż|tys|mln|pkt|str|wg|itd|itp|art",
+        "etc|vs|approx|incl|mr|mrs|ms|st|inc|ltd|fig|max|e\\.g|i\\.e",
     )
-    .expect("wzór skrótu")
 });
 /// Zdanie z rozstrzygnięciem: przy tych samych słowach mówi więcej niż opis, jak do niego doszło.
 static ROZSTRZYGA_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^(?:zasada|decyzj|rozwiązanie|jak poprawnie|wniosek|wynik|naprawa|ustal|obowiązuje|rekomend|stan)|\bustal(?:ił|ono)|\bdecyzj")
-        .expect("wzór rozstrzygnięcia")
+    wzor(
+        r"(?i)^{}",
+        r"zasada|decyzj|rozwiązanie|jak poprawnie|wniosek|wynik|naprawa|obowiązuje|rekomend|stan|.*\bustal(?:ił|ono|enie)|.*\bdecyzj",
+        r"rule|solution|fix\b|conclusion|result|recommend|status|correct way|.*\b(?:decided|decision|agreed|settled)\b",
+    )
 });
 
 fn zdania_linii(linia: &str) -> Vec<&str> {
@@ -145,5 +151,24 @@ mod testy {
         assert!(pasujace(&q, NOTATKA, "Piekarnia czeka na termostat do pieca nr 2.", 2, false).is_empty());
         let z = pasujace(&q, NOTATKA, "Piekarnia czeka na termostat do pieca nr 2.", 1, true);
         assert_eq!(z[0].1, "Klientem jest Marek, tel. 600 700 800.");
+    }
+
+    #[test]
+    fn angielska_notatka_dziala_tak_samo() {
+        let n = "# Oak and Salt\n\n**Pottery studio with two kilns.**\n\nPreviously: glaze orders went to Potclays.\n\n## Suppliers\n- Rule: glaze orders go to Bath Potters, approx. 20 kg a month. Maya pays the invoice.\n- Glaze samples sit on the shelf.\n";
+        let z = pasujace(
+            &rdzenie("where do we get the glaze from?"),
+            n,
+            "Pottery studio with two kilns.",
+            1,
+            false,
+        );
+        assert_eq!(
+            z,
+            [(
+                "Suppliers".to_owned(),
+                "Rule: glaze orders go to Bath Potters, approx. 20 kg a month.".to_owned()
+            )]
+        );
     }
 }
