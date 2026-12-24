@@ -3017,9 +3017,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   box-shadow: inset 4px 0 0 var(--j-akt, var(--j-tekst-2)), inset 0 0 0 1px var(--j-linia); }
 .j-akt > header { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; min-height: 32px; }
 .j-akt-kto { display: inline-flex; align-items: center; gap: 8px; min-width: 0; color: var(--j-tekst-2); font: 500 13.5px/20px var(--j-font-ui); text-decoration: none; }
-a.j-akt-kto { min-height: 44px; margin: -6px 0; }
-a.j-akt-kto:hover { color: var(--j-tekst); }
-a.j-akt-kto:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3px; }
+.j-akt > header > a { min-height: 44px; margin: -6px 0; }
+.j-akt > header > a:hover { color: var(--j-tekst); }
+.j-akt > header > a:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: 3px; }
 .j-akt > header time { flex: none; color: var(--j-tekst-2); font: 400 13px/20px var(--j-font-ui); font-variant-numeric: tabular-nums; }
 .j-akt-termin { flex: none; padding: 1px 8px; background: var(--j-uwaga); color: var(--j-tlo-karta); font: 700 12.5px/20px var(--j-font-ui); font-variant-numeric: tabular-nums; }
 .j-akt-p .j-akt-termin { display: inline-block; vertical-align: 1px; white-space: nowrap; }
