@@ -287,7 +287,7 @@ impl<'a> Plik<'a> {
             let m = s.pole("count").idx().unwrap_or(0);
             let (si, sv) = (s.pole("indices"), s.pole("values"));
             let ict = si.pole("componentType").idx().unwrap_or(0);
-            if bajtow(ict) == 0 {
+            if !matches!(ict, 5121 | 5123 | 5125) {
                 return zly!(
                     "model jest uszkodzony: zły typ poprawek siatki",
                     "the model is damaged: wrong type of mesh corrections"
@@ -296,7 +296,11 @@ impl<'a> Plik<'a> {
             let gdzie = self.surowe(si, m, 1, ict, false)?;
             let co = self.surowe(sv, m, n, ct, norm)?;
             for (g, c) in gdzie.iter().zip(co.chunks_exact(n)) {
-                let Some(cel) = o.get_mut(*g as usize * n..(*g as usize + 1) * n) else {
+                let cel = (*g as usize)
+                    .checked_mul(n)
+                    .and_then(|od| Some(od..od.checked_add(n)?))
+                    .and_then(|r| o.get_mut(r));
+                let Some(cel) = cel else {
                     return zly!(
                         "model jest uszkodzony: poprawka poza siatką",
                         "the model is damaged: a correction outside the mesh"

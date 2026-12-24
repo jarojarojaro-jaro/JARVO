@@ -428,3 +428,45 @@ fn glb_akcesor_bez_danych_ponad_limit_to_odmowa() {
     let bin = [0u16, 1, 2].iter().flat_map(|x| x.to_le_bytes()).collect();
     assert!(matches!(odmowa(&glb_surowy(js, bin), "glb", "stl"), Powod::Zly(_)));
 }
+
+#[test]
+fn glb_sparse_tylko_unsigned_i_bez_blednego_indeksu() {
+    let mut base: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+        .iter()
+        .flat_map(|x| x.to_le_bytes())
+        .collect();
+    base.extend([0u16, 1, 2].iter().flat_map(|x| x.to_le_bytes()));
+    base.extend([0, 0]);
+    let zbuduj = |ict: u32, idx_bajty: &[u8]| {
+        let mut bin = base.clone();
+        let idx_off = bin.len();
+        bin.extend_from_slice(idx_bajty);
+        while !bin.len().is_multiple_of(4) {
+            bin.push(0);
+        }
+        let val_off = bin.len();
+        bin.extend([9f32, 9., 9.].iter().flat_map(|x| x.to_le_bytes()));
+        let js = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[0]}}],"nodes":[{{"mesh":0}}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                "sparse":{{"count":1,"indices":{{"bufferView":2,"componentType":{ict}}},"values":{{"bufferView":3}}}}}},
+                {{"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":36,"byteLength":6}},
+                {{"buffer":0,"byteOffset":{idx_off},"byteLength":{}}},{{"buffer":0,"byteOffset":{val_off},"byteLength":12}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            idx_bajty.len(),
+            bin.len()
+        );
+        glb_surowy(&js, bin)
+    };
+    for (ict, idx) in [
+        (5126, (-1.0f32).to_le_bytes().to_vec()),
+        (5120, vec![0xFF]),
+        (5122, (-1i16).to_le_bytes().to_vec()),
+    ] {
+        assert!(matches!(odmowa(&zbuduj(ict, &idx), "glb", "stl"), Powod::Zly(_)));
+    }
+    let stl = zrob(&zbuduj(5121, &[1]), "glb", "stl");
+    assert_eq!(trojkaty(&stl), [[0., 0., 0., 9., 9., 9., 0., 1., 0.]]);
+}
