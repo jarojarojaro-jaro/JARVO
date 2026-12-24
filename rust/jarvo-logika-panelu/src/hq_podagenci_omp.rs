@@ -2571,7 +2571,7 @@ mod testy {
         cz.zamknij();
     }
 
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     #[test]
     fn padniecie_procesu_sesji_widac_od_razu_i_raz() {
         let mut s = Sesja::nowa("padl");
