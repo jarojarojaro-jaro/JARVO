@@ -2727,8 +2727,8 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-mozg { gap: 0; }
   .j-mozg .j-gora-ikona, .j-mozg .j-gora-opis { display: none; }
   .j-mozg-szukaj { left: 8px; top: 8px; width: calc(100% - 16px); }
-  .j-mozg-wejscie { left: 8px; top: 60px; bottom: auto; width: calc(100% - 16px); height: calc(66% - 60px); }
-  .j-mozg.is-wejscie .j-mozg-mapa { left: 0; top: 66%; }
+  .j-mozg-wejscie { left: 8px; top: 60px; bottom: 8px; width: calc(100% - 16px); }
+  .j-mozg.is-wejscie .j-mozg-mapa { left: 0; visibility: hidden; }
   .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz) { min-height: 44px; min-width: 44px; }
   .j-mozg .j-mozg-przeglad { line-height: 44px; margin-top: 0; }
   .j-mozg.is-strona .j-mozg-cialo > :not(.j-mozg-strona, .j-sr) { display: none; }

@@ -393,7 +393,7 @@ function utworzNeuron(pudlo, o) {
       x2.font = `600 ${fN}px ${font}`; const wn = x2.measureText(nazwa).width; x2.font = `500 ${fL}px ${mono}`; const wl = x2.measureText(ile).width;
       const cala = 14 + wn + 8 + wl;
       let x0 = wyr === "center" ? x - cala / 2 : wyr === "right" ? x - cala : x;
-      if (waski()) x0 = Math.max(8, Math.min(W - cala - 8, x0));
+      if (waski() || stan.fok < 0) x0 = Math.max(8, Math.min(W - cala - 8, x0));
       let r = { x0: x0 - 6, y0: y - 16, x1: x0 + cala + 6, y1: y + 8, cel: { czesc: cz.p } };
       for (let i = 0; i < 4 && napisy.some((n) => r.x0 < n.x1 && r.x1 > n.x0 && r.y0 < n.y1 && r.y1 > n.y0); i++) {
         const dy = sa >= 0 ? 22 : -22; y += dy; r = { ...r, y0: r.y0 + dy, y1: r.y1 + dy };

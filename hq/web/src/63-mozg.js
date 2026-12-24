@@ -294,8 +294,7 @@ function MozgWiersz({ n, href, gdzie, otwarta, opis }) {
 }
 
 // główne tematy skarbca (węzły `tematy/<nazwa>` z polem `temat`), ostatnio ruszane na górze
-const mozgTematy = (wezly) => wezly.filter((n) => n.typ === "temat" && !n.hub && n.id.startsWith("tematy/"))
-  .sort((a, b) => String((b.temat || {}).ostatni || "").localeCompare(String((a.temat || {}).ostatni || "")) || mozgNowsze(a, b));
+const mozgTematy = (wezly) => wezly.filter((n) => n.temat).sort((a, b) => (b.temat.ostatni || "").localeCompare(a.temat.ostatni || "") || mozgNowsze(a, b));
 
 // wejście do Mózgu: główne tematy (nazwa, jedno zdanie, kiedy ostatnio), pod nimi działy z opisem; obok mapa
 function MozgWejscie({ tematy, mapa, href, hrefNotatki, nazwaKat, barwa, przeglad, children }) {
@@ -303,7 +302,7 @@ function MozgWejscie({ tematy, mapa, href, hrefNotatki, nazwaKat, barwa, przegla
   return html`<section class="j-mozg-wejscie j-mozg-przewin" aria-label=${L("Spis Mózgu", "Brain contents")}>
     ${tematy.length > 0 && html`<h2>${L("Główne tematy", "Main topics")} <span>${tematy.length}</span></h2>
       <ul class="j-mozg-tematy">${tematy.map((n) => html`<li key=${n.id} style=${{ "--c": barwa("tematy") }}><a class="j-mozg-wiersz" href=${hrefNotatki(n.id)}>
-        <span class="j-mozg-wt">${n._t}</span><span class="j-mozg-wd">${mozgData((n.temat || {}).ostatni || n.zmieniono)}</span>
+        <span class="j-mozg-wt">${n._t}</span><span class="j-mozg-wd">${mozgData(n.temat.ostatni || n.zmieniono)}</span>
         ${n.opis && html`<span class="j-mozg-wo">${mozgCzysty(n.opis, 160)}</span>`}</a></li>`)}</ul>`}
     <h2>${L("Działy", "Sections")}</h2>
     <ul>${dzialy.map((d) => html`<li key=${d.k} style=${{ "--c": barwa(d.k) }}><a class="j-mozg-wiersz" href=${href({ k: d.k, g: "", o: "" })}>
@@ -477,7 +476,7 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const wszystkieOtwarte = czesci.sekcje.length > 0 && otwarte.size === czesci.sekcje.length;
   // główny temat otwiera się od razu na „Stan teraz” i decyzjach
   useEffect(() => {
-    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.map((x, i) => [x.tytul, i]).filter(([t]) => t === "Stan teraz" || t === "Decyzje właściciela").map(([, i]) => i)));
+    if (w.typ === "temat" && !sekcja) setOtwarte(new Set(czesci.sekcje.flatMap((x, i) => (/^(Stan teraz|Decyzje właściciela)$/.test(x.tytul) ? [i] : []))));
   }, [czesci]);
   // wynik szukania z sekcją (`sciezka#Sekcja` z GET /search): ta część otwarta i przewinięta do niej
   useEffect(() => {
@@ -766,7 +765,7 @@ function MozgWidok() {
           title=${L("Dokumentacja Jarva, opisy umiejętności i lekcje dołączone do instalacji", "Jarvo's docs, skill descriptions and lessons that come with the install")}>
           ${L(`Wiedza wbudowana (${wid.wbudowane})`, `Built-in knowledge (${wid.wbudowane})`)}</button>`}
       </${MozgWejscie}>`}
-      ${mapa && html`<nav class="j-sr" aria-label=${L("Części mózgu", "Brain parts")}><ul>${mapa.kat.filter((d) => d.ile > 0).map((d) => html`<li key=${d.k}>
+      ${mapa && !wejscie && html`<nav class="j-sr" aria-label=${L("Części mózgu", "Brain parts")}><ul>${mapa.kat.filter((d) => d.ile > 0).map((d) => html`<li key=${d.k}>
         <a href=${href({ k: d.k, g: "", o: "" })}>${nazwaKat(d)} (${d.ile})</a>
         ${d === kat && d.grupy.length > 1 && html`<ul>${d.grupy.map((g) => html`<li key=${g.k}><a href=${href({ g: g.k, o: "" })}>${g.nazwa} (${g.ile})</a>
           ${g === grupa && html`<ul>${g.wezly.map((n) => html`<li key=${n.id}><a href=${hrefNotatki(n.id)}>${n._t}</a></li>`)}</ul>`}</li>`)}</ul>`}</li>`)}</ul></nav>`}
