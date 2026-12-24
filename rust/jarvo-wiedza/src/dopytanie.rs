@@ -189,7 +189,7 @@ fn z_poprzednimi(tekst: &str, poprzednie: &[String]) -> Option<String> {
 }
 
 /// Dwie listy na jedną, po miejscach: notatka obecna w obu wygrywa.
-pub fn polacz(a: Vec<Value>, b: Vec<Value>, limit: usize) -> Vec<Value> {
+fn polacz(a: Vec<Value>, b: Vec<Value>, limit: usize) -> Vec<Value> {
     let mut out: Vec<(f64, Value)> = Vec::with_capacity(a.len() + b.len());
     for lista in [a, b] {
         for (i, n) in lista.into_iter().enumerate() {
