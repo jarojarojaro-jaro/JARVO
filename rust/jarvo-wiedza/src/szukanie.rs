@@ -722,6 +722,9 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
     Ok(szukaj_i_tematy(ix, q, opcje, false)?.0)
 }
 
+/// Trafione sekcje głównych tematów z liczbą notatek przed nimi.
+pub type MiejscaTematow = Vec<(String, usize)>;
+
 /// Wyjmuje z listy wpisy głównych tematów i dolicza ich miejsca do `tematy` (najlepsze miejsce wygrywa).
 fn wyjmij_tematy<T>(lista: Vec<T>, sciezka: impl Fn(&T) -> &str, tematy: &mut HashMap<String, usize>) -> Vec<T> {
     let mut out = Vec::with_capacity(lista.len());
@@ -744,7 +747,7 @@ pub fn szukaj_i_tematy(
     q: &str,
     opcje: Szukanie<'_>,
     osobno: bool,
-) -> Result<(Vec<Value>, Vec<(String, usize)>), Blad> {
+) -> Result<(Vec<Value>, MiejscaTematow), Blad> {
     let zapas: usize = if osobno {
         ix.baza()?
             .query_row("SELECT count(*) FROM wpisy WHERE sciezka LIKE 'tematy/%'", [], |r| r.get::<_, i64>(0))?
@@ -941,7 +944,7 @@ pub fn szukaj_i_tematy(
             }
         }
     }
-    let mut miejsca: Vec<(String, usize)> = miejsca.into_iter().collect();
+    let mut miejsca: MiejscaTematow = miejsca.into_iter().collect();
     miejsca.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
     Ok((out, miejsca))
 }

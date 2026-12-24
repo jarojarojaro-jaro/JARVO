@@ -773,7 +773,16 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     _ => Vec::new(),
                 };
                 if bledy.is_empty() {
-                    let dopisane = self.dopelnij(&szkic, &zapisane, &tresci_przed, &kand)?;
+                    // temat wskazany przez model jest celem także wtedy, gdy kod nie przyjął z wyniku żadnego wpisu
+                    let mut cele = zapisane.clone();
+                    for w in wyniki_vec.iter().filter_map(Value::as_object) {
+                        if let Some(rel) = self.wynik_tematu(w)?
+                            && !cele.contains(&rel)
+                        {
+                            cele.push(rel);
+                        }
+                    }
+                    let dopisane = self.dopelnij(&szkic, &cele, &tresci_przed, &kand)?;
                     if dopisane > 0 {
                         opisy.push(format!("dopisane dosłownie ze szkicu: {dopisane}"));
                     }

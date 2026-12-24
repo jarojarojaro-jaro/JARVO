@@ -141,7 +141,7 @@ def test_nowsza_decyzja_wygrywa_a_stara_zostaje_w_dzienniku(sk):
     assert len(decyzje) == 1 and "po 5 minutach" in decyzje[0] and "zastępuje wpis z 2026-10-20, jest w Dzienniku" in decyzje[0]
     assert "Nieaktualne, było w „Decyzje właściciela”: 2026-10-20 · Wyciąg powstaje po 10 minutach ciszy." in sekcja(sk, t, "Dziennik")[0]
     # wpis innej sekcji nie rusza decyzji właściciela, a wymyślona liczba nie wchodzi
-    szkic(sk, "fakt", "Wyciąg", "Wyciąg trwa 40 sekund na jednym rdzeniu serwera.", zrodlo="rozmowa 3", agent="jarvo")
+    szkic(sk, "fakt", "Wyciąg do pamięci", "Wyciąg trwa 40 sekund na jednym rdzeniu serwera.", zrodlo="rozmowa 3", agent="jarvo")
     kompiluj(sk, Model([lambda u: {"decyzja": "temat", "sciezka": t, "wpisy": [
         {"sekcja": "stan", "tekst": "Wyciąg trwa 99 sekund.", "zastepuje": [re.search(r"\[([0-9a-f]{6})\] 2026-10-20 · Wyciąg powstaje po 5", u)[1]]}]}]))
     assert sekcja(sk, t, "Decyzje właściciela") == decyzje and "99" not in (sk.root / f"{t}.md").read_text(encoding="utf-8")
@@ -216,7 +216,7 @@ def test_licznik_w_statusie_i_temat_ktory_stoi(sk):
     zaloz(sk)
     for i in range(3):
         szkic(sk, "rozmowa", f"Rozmowa o pamięci {i}", f"## Fakty\n- Sprawa numer {i} pamięci bez decyzji i bez wpisu.", zrodlo=f"rozmowa {i}", agent="jarvo")
-        kompiluj(sk, Model([{"decyzja": "nowa", "typ": "fakt", "sciezka": f"pojecia/luźna {i}", "tytul": f"Luźna {i}",
+        kompiluj(sk, Model([{"decyzja": "nowa", "typ": "fakt", "sciezka": f"pojecia/{'abc'[i] * 5}", "tytul": "abc"[i] * 5,
                              "streszczenie": "Luźna.", "tresc": f"Sprawa numer {i} pamięci bez decyzji i bez wpisu."}]))
     s = w._sk("licznik_tematow", sk=sk)
     assert s == {"ile": 1, "wpisy_doba": 0, "luzem_doba": 3, "nowe_doba": 1, "dopisane_kodem_doba": 0,
