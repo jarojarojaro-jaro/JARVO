@@ -387,8 +387,16 @@ impl SourceResolver {
     pub fn pobierz_naraz(&self, agenci: &[&str]) -> Wynik<()> {
         let mut nazwy: Vec<&str> = Vec::new();
         for agent in agenci {
-            let wpisy = self.lock.get("agents").and_then(|a| a.get(*agent)).and_then(Value::as_array);
-            for nazwa in wpisy.into_iter().flatten().filter_map(|w| w.get("source").and_then(Value::as_str)) {
+            let wpisy = self
+                .lock
+                .get("agents")
+                .and_then(|a| a.get(*agent))
+                .and_then(Value::as_array);
+            for nazwa in wpisy
+                .into_iter()
+                .flatten()
+                .filter_map(|w| w.get("source").and_then(Value::as_str))
+            {
                 let typ = self
                     .lock
                     .get("sources")
@@ -422,7 +430,10 @@ impl SourceResolver {
             }
         });
         let bledy = bledy.into_inner().unwrap_or_else(|e| e.into_inner());
-        bledy.into_iter().min_by_key(|(nr, _)| *nr).map_or(Ok(()), |(_, blad)| Err(blad))
+        bledy
+            .into_iter()
+            .min_by_key(|(nr, _)| *nr)
+            .map_or(Ok(()), |(_, blad)| Err(blad))
     }
 
     fn pobierz_zrodlo(&self, name: &str) -> Wynik<PathBuf> {

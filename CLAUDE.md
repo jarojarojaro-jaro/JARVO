@@ -48,7 +48,8 @@
   shellcheck z `requirements-dev.txt`) — nie doinstalowujemy narzędzi ręcznie, wszystko jest przypięte w repo.
 - Push pilnuje hak `scripts/hooks/pre-push` (włączenie w klonie: `git config core.hooksPath scripts/hooks`): przed
   każdym pushem idzie `python scripts/testy.py szybko` (do 60 s: zebranie testów jak na Windowsie i macOS, testy
-  zmienionych części, skrypty powłoki jak na angielskim Macu, `validate`). Co biegnie na GitHubie, wybiera
+  zmienionych części, skrypty powłoki jak na angielskim Macu, `validate`). Po pushu gałęzi całą drogę do wgrania puszcza
+  `python scripts/testy.py droga GAŁĄŹ` (macOS osobno, nie wstrzymuje Linuksa i Windowsa). Co biegnie na GitHubie, wybiera
   `scripts/testy.py plan` (docs/NATYWNIE.md „Kiedy co biegnie”); nowy katalog w repo dopisz do `CZESCI`, inaczej każda
   jego zmiana uruchomi pełną macierz.
 - **Przed wdrożeniem test na działającej instalacji natywnej**, raz, na komplecie zmian: instalacja próbna w osobnym

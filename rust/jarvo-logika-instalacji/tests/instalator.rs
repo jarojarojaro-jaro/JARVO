@@ -1037,6 +1037,7 @@ fn panel_obcy_port_i_czekanie() {
     let blad = czekaj_na_panel(&u, &s, &mut |_t| Ok(()), 180.0, &mut || Ok(())).unwrap_err();
     assert!(blad.tekst().contains("serwis Jarva nie działa"));
 
+    fs::create_dir_all(&u.stan).unwrap();
     // panel, który padł raz, dostaje cały limit; ten, który pada w kółko, kończy czekanie od razu
     let panel = |bledy: i64| {
         let powod = "kod 127 po 0 s działania; ponowienie za 40 s";

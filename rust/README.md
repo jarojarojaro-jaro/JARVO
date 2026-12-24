@@ -83,9 +83,11 @@ Windows `jarvo_rdzen.pyd`), a obok niej `jarvo/jarvo_rdzen.skrot` ze skrótem i 
 Skrót (`python scripts/rdzen.py skrot`) to SHA-256 listy `<sha256 pliku>  <ścieżka>` śledzonych plików pod `rust/`,
 liczony tak samo z checkoutu i z archiwum wersji: commit, który nie rusza `rust/`, używa tej samej paczki. Wydanie
 buduje [`rdzen.yml`](../.github/workflows/rdzen.yml) przy pushu na `main` ze zmianą w `rust/`:
-na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) programy i bibliotekę,
-`cargo test`, potem pliki `jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`,
-`jarvo-panel-<platforma>[.exe]`, `jarvo-komputer-<platforma>[.exe]` i `SUMY.txt`.
+na 5 platformach (`linux-x64`, `linux-arm64`, `macos-arm64`, `windows-x64`, `windows-arm64`) pliki
+`jarvo_rdzen-<platforma>.<so|pyd>`, `jarvo-<platforma>[.exe]`, `jarvo-panel-<platforma>[.exe]`,
+`jarvo-komputer-<platforma>[.exe]`, dla testów w `ci.yml` `jarvo-komputer-proby-<platforma>[.exe]`, i `SUMY.txt`.
+Wydanie wychodzi z Linuksem i Windowsem, a macOS dochodzi do niego osobno. `cargo test` biegnie obok i nie wstrzymuje
+wydania: czy commit może iść dalej, mówi `python scripts/testy.py komplet SHA`.
 
 ### Dystrybucja w jednym pliku
 
@@ -116,4 +118,4 @@ cargo fmt --check
 ```
 
 Testy Komputera w pytest: `cargo build -p jarvo-komputer --features proby` i `JARVO_KOMPUTER_PROBY` z pełną ścieżką
-programu z `target/debug`. Wydanie nie zawiera styków testowych.
+programu z `target/debug`. Programy, które pobiera instalacja, nie mają styków testowych.
