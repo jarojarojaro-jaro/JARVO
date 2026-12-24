@@ -54,8 +54,15 @@ const JEDN: M4 = [
     1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
 ];
 const MAX_PUSTY_AKCESOR: usize = 1_000_000;
-const MAX_WIERZCHOLKOW: usize = 10_000_000;
-const MAX_TROJKATOW: usize = 10_000_000;
+const LIMIT_SCENY_BAZA: usize = 5_000_000;
+const LIMIT_SCENY_NA_BAJT: usize = 10;
+const LIMIT_SCENY_MAKS: usize = 60_000_000;
+
+fn limit_sceny(waga: usize) -> usize {
+    LIMIT_SCENY_BAZA
+        .saturating_add(waga.saturating_mul(LIMIT_SCENY_NA_BAJT))
+        .min(LIMIT_SCENY_MAKS)
+}
 
 pub struct Bryla {
     pub nazwa: String,
@@ -532,12 +539,13 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
             stos.push((c.el(k).idx().unwrap_or(usize::MAX), s));
         }
     }
+    let limit = limit_sceny(d.len());
     let mut o = Vec::new();
     for i in kolej {
         let w = wez.el(i);
         if let Some(sm) = w.pole("mesh").idx() {
             let m = swiat[i].unwrap_or(JEDN);
-            siatka(&f, sm, w, &m, &swiat, &mut o)?;
+            siatka(&f, sm, w, &m, &swiat, limit, &mut o)?;
         }
     }
     let ile: usize = o.iter().map(|b: &Bryla| b.tr.len()).sum();
@@ -547,7 +555,7 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
     Ok(o)
 }
 
-fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<Bryla>) -> Wynik<()> {
+fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize, o: &mut Vec<Bryla>) -> Wynik<()> {
     let si = f.j.pole("meshes").el(sm);
     let pr = si.pole("primitives");
     if pr.ile() == 0 {
@@ -601,7 +609,7 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
         let dane = |nazwa: &str, nr: usize, n: usize| f.dane(sp.as_ref(), nazwa, nr, n);
         let pp = dane("POSITION", ap, 3)?;
         let n = pp.len() / 3;
-        if n > MAX_WIERZCHOLKOW.saturating_sub(razem_w) {
+        if n > limit.saturating_sub(razem_w) {
             return zly!(
                 "model jest za duży: ma za dużo punktów",
                 "the model is too large: it has too many vertices"
@@ -694,7 +702,7 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
                 "the model is damaged: an incomplete triangle"
             );
         }
-        if tryb == 4 && ind.len() / 3 > MAX_TROJKATOW.saturating_sub(razem_tr) {
+        if tryb == 4 && ind.len() / 3 > limit.saturating_sub(razem_tr) {
             return zly!(
                 "model jest za duży: ma za dużo trójkątów",
                 "the model is too large: it has too many triangles"
@@ -714,7 +722,7 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], o: &mut Vec<
             }
             // w pasach i wachlarzach zdarzają się trójkąty bez pola: łączniki
             if tryb == 4 || (t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
-                if razem_tr >= MAX_TROJKATOW {
+                if razem_tr >= limit {
                     return zly!(
                         "model jest za duży: ma za dużo trójkątów",
                         "the model is too large: it has too many triangles"
@@ -958,5 +966,36 @@ mod testy {
             bin.len()
         );
         assert!(matches!(czytaj_glb(&glb_surowy(&js, bin)), Err(crate::Powod::Zly(_))));
+    }
+
+    #[test]
+    fn limit_sceny_zalezy_od_wagi_pliku() {
+        assert_eq!(limit_sceny(0), 5_000_000);
+        assert_eq!(limit_sceny(1_000_000), 15_000_000);
+        assert_eq!(limit_sceny(10_000_000), 60_000_000);
+        let wezly = vec![r#"{"mesh":0}"#; 101].join(",");
+        let indeksy = (0..101).map(|i| i.to_string()).collect::<Vec<_>>().join(",");
+        let mut bin: Vec<u8> = [0f32, 0., 0., 1., 0., 0., 0., 1., 0.]
+            .iter()
+            .flat_map(|x| x.to_le_bytes())
+            .collect();
+        let idx_off = bin.len();
+        for _ in 0..100_000 {
+            for x in [0u16, 1, 2] {
+                bin.extend(x.to_le_bytes());
+            }
+        }
+        let js = format!(
+            r#"{{"asset":{{"version":"2.0"}},"scene":0,"scenes":[{{"nodes":[{indeksy}]}}],"nodes":[{wezly}],
+            "meshes":[{{"primitives":[{{"attributes":{{"POSITION":0}},"indices":1}}]}}],
+            "accessors":[{{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}},
+                {{"bufferView":1,"componentType":5123,"count":300000,"type":"SCALAR"}}],
+            "bufferViews":[{{"buffer":0,"byteLength":36}},{{"buffer":0,"byteOffset":{idx_off},"byteLength":600000}}],
+            "buffers":[{{"byteLength":{}}}]}}"#,
+            bin.len()
+        );
+        let glb = glb_surowy(&js, bin);
+        assert!(limit_sceny(glb.len()) > 10_100_000);
+        assert!(czytaj_glb(&glb).is_ok());
     }
 }
