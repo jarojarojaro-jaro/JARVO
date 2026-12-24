@@ -19,6 +19,7 @@ pub mod panel;
 pub mod porzadki;
 pub mod przed;
 pub mod schemat;
+pub mod szkic;
 pub mod szukanie;
 pub mod wiedza_styl;
 pub mod wyciag;
@@ -427,6 +428,7 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         }
         op if op.starts_with("sk.") => metody_sk::wywolaj(&op[3..], args, hermes),
         op if op.starts_with("ix.") => metody_ix::wywolaj(&op[3..], args, hermes),
+        op if op.starts_with("szkic.") => szkic::wywolaj(&op[6..], mapa),
         op if op.starts_with("pm.") => metody_pm::wywolaj(&op[3..], args, hermes),
         "kompilacja.stale" => Ok(serde_json::json!({
             "LIMIT_SZKICOW": kompilacja::LIMIT_SZKICOW,

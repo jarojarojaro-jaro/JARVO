@@ -2530,7 +2530,20 @@ test("aplikacje: rozmówca z aplikacją z własną stroną otwiera aplikację, b
   };
   test("aplikacje: most odpowiada na każde polecenie kontraktu i odrzuca nieznany typ", () => {
     const s = swiat();
-    ASYNC.push((async () => {
+    test("szkic do szukania w pamięci: po przerwie albo po wyraźnej zmianie, z granicą na wiadomość", () => {
+  const plan = (t, s, teraz = 10000) => Pisanie.planSzkicu(Pisanie.slowaSzkicu(t), { wyslane: null, kiedy: 0, ile: 0, ...s }, teraz);
+  const byl = Pisanie.slowaSzkicu("jakie kolory ma marka Acme na stronie");
+  assert.strictEqual(plan("jakie", {}), null);                                              // jedno słowo: za mało
+  eq(plan("jakie kolory", {}), { za: 500 });                                                // krótkie: czeka na przerwę
+  eq(plan("jakie kolory ma marka Acme na stronie", {}), { za: 0 });                         // dużo nowych słów: od razu
+  assert.strictEqual(plan("Jakie kolory  ma marka Acme, na stronie?", { wyslane: byl, kiedy: 1, ile: 1 }), null);   // te same słowa
+  eq(plan("inne całkiem pytanie o serwer GPU", { wyslane: byl, kiedy: 9000, ile: 1 }), { za: 500 });   // nie częściej niż co 1,5 s
+  eq(plan("", { wyslane: byl, kiedy: 9000, ile: 1 }), { za: 0, kasuj: true });              // skasowany tekst znika z serwera
+  assert.strictEqual(plan("inne całkiem pytanie o serwer GPU", { wyslane: byl, kiedy: 0, ile: 10 }), null);
+  eq(plan("słowo ".repeat(900), { wyslane: byl, kiedy: 0, ile: 1 }), { za: 0, kasuj: true });   // wklejka
+});
+
+ASYNC.push((async () => {
       await s.wyslij({ id: 1, typ: "gotowa" });
       eq(s.odp(1), { jarvoApp: 1, id: 1, ok: true, dane: { stan: { nr: 1 }, jezyk: "pl" } });
       assert.strictEqual(s.ramka.wyslane[0][1], "*");                   // ramka sandbox ma źródło „null”

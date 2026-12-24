@@ -37,6 +37,30 @@ function zapiszSzkic(k, tekst, pliki) {
   });
 }
 
+// Szukanie w pamięci w czasie pisania (docs/WIEDZA.md §7): `agent` dostanie wiadomość, null = rozmowa bez szukania.
+// Szkic znika z serwera, gdy tekst znika z pola albo właściciel wychodzi z rozmowy; po wysłaniu bierze go tura.
+function useSzkicPamieci(tekst, agent) {
+  const okno = useRef(null);
+  if (!okno.current) okno.current = { klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))), wyslane: null, kiedy: 0, ile: 0, agent: null };
+  const slij = (agentSzkicu, t) => api.szkic({ agent: agentSzkicu, klucz: okno.current.klucz, nr: Date.now(), tekst: t });
+  const nowaWiadomosc = () => Object.assign(okno.current, { wyslane: null, kiedy: 0, ile: 0 });
+  useEffect(() => {
+    const o = okno.current;
+    if (o.wyslane && o.agent !== agent) { slij(o.agent, ""); nowaWiadomosc(); }
+    if (!agent) return undefined;
+    const slowa = Pisanie.slowaSzkicu(tekst), plan = Pisanie.planSzkicu(slowa, o, Date.now());
+    if (!plan) return undefined;
+    const t = setTimeout(() => {
+      Object.assign(o, { agent, kiedy: Date.now(), wyslane: plan.kasuj ? null : slowa, ile: tekst.trim() ? o.ile + 1 : 0 });
+      slij(agent, plan.kasuj ? "" : tekst);
+    }, plan.za);
+    return () => clearTimeout(t);
+  }, [tekst, agent]);
+  useEffect(() => () => { if (okno.current.wyslane) slij(okno.current.agent, ""); }, []);
+  // wysłana wiadomość: następna to nowe okno, więc jej szkic nie skasuje tego, na który czeka tura
+  return () => { nowaWiadomosc(); okno.current.klucz = Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))); };
+}
+
 // ------------------------------------------------------------------------------------------------- wybór adresata
 // `baza`: kto dostaje wiadomość bez wyboru (koordynator albo DO_CZAT), `rdzen`: wybór, który znaczy „bez wyboru”
 function ChipAdresata({ wybor, koordynator, baza, rdzen, opcje, onWybierz }) {
@@ -203,6 +227,10 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     czasUwagi.current = setTimeout(() => setUwaga(null), ms);
   };
 
+  // zwykła rozmowa (model bez pamięci), kilku adresatów, komenda i sesja omp („s:…”) idą bez szukania w czasie pisania
+  const agentSzkicu = a.agenci.length === 1 && !a.agenci[0].includes(":") && a.agenci[0] !== DO_CZAT && !tekst.trimStart().startsWith("/") ? a.agenci[0] : null;
+  const szkicWyslany = useSzkicPamieci(tekst, agentSzkicu);
+
   // ------------------------------------------------------------------- komendy po „/” (33-komendy.js)
   // adresat komendy: wybrany chipem na tę wiadomość, inaczej serwer bierze koordynatora albo rozmówcę wątku
   const agentKom = (a.zrodlo === "wybor" && a.adresaci && a.adresaci[0]) || (watek ? null : koordynator);
@@ -328,6 +356,7 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
     if (Komendy.parsuj(tekst)) { wykonajKomende(tekst.trim()); return; }
     // powyżej progu WIELU (hq_wzmianki.rs i 12-wzmianki.js) pytamy, zanim praca pójdzie do kilku agentów naraz
     if (a.wielu && !(await akcje.zapytaj({ rodzaj: "wielu", dane: { n: a.agenci.length } }))) return;
+    szkicWyslany();
     akcje.wyslij({ watek, tekst: tekst.trim(), pliki, obrazy, adresaci: a.zrodlo === "wybor" ? a.adresaci : null, koordynator, czat: !watek && czat, proba: !watek && proba });
     setTekst(""); setPliki([]); setObrazy([]); setWzm(null);
     stan.current = { tekst: "", pliki: [], obrazy: [] };

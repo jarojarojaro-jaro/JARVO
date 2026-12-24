@@ -110,6 +110,8 @@ const OBRAZY_MAKS: usize = 4;
 const ZALACZNIKI_MAKS: usize = 8;
 const OBRAZY_BAJTY: usize = 7_000_000;
 const CIALO_WYSYLKI_MAKS: usize = 7_600_000;
+const SZKIC_MAKS: usize = 4_000;
+const CIALO_SZKICU_MAKS: usize = 64 * 1024;
 pub(crate) const TEMPO_WIADOMIEN: (usize, f64) = (10, 10.0);
 const TEMPO_WATKOW: (usize, f64) = (30, 60.0);
 
@@ -785,6 +787,27 @@ fn waliduj_wyslij(v: &Value, prefiks: &str) -> Result<WyslijBody, String> {
         adresaci,
         tryb_kolejki,
         odpowiedz_na,
+    })
+}
+
+struct SzkicBody {
+    agent: String,
+    klucz: String,
+    nr: u64,
+    tekst: String,
+}
+
+fn waliduj_szkic(v: &Value) -> Result<SzkicBody, String> {
+    let mapa = v.as_object().ok_or_else(String::new)?;
+    let klucz = waliduj_tekst_wymagany(mapa.get("klucz"), "", "klucz", 1, 64)?;
+    if !poprawny_klucz(&klucz) {
+        return Err("klucz".to_owned());
+    }
+    Ok(SzkicBody {
+        agent: waliduj_tekst_wymagany(mapa.get("agent"), "", "agent", 1, 64)?,
+        klucz,
+        nr: mapa.get("nr").and_then(Value::as_u64).ok_or("nr")?,
+        tekst: waliduj_tekst(mapa.get("tekst"), "", "", "tekst", 0, SZKIC_MAKS)?,
     })
 }
 
@@ -2978,6 +3001,29 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(202, &Value::Object(wynik))
 }
 
+/// Szkic pisanej wiadomości: panel sprawdza kształt i agenta floty, resztę robi wtyczka w bramie. Zawsze 204, bo bez
+/// tego szukania tura idzie zwykłą drogą. Treść nie trafia do bazy ani dziennika.
+async fn szkic(State(stan): State<Stan>, request: Request) -> Response {
+    let (czesci, cialo) = request.into_parts();
+    let s = match czytaj_cialo(&czesci.headers, cialo, CIALO_SZKICU_MAKS, waliduj_szkic).await {
+        Ok(s) => s,
+        Err(r) => return r,
+    };
+    let stan_klon = stan.clone();
+    let agent = Value::String(s.agent.clone());
+    let znany =
+        tokio::task::spawn_blocking(move || matches!(agenci_z(&stan_klon).agent(&agent, tryb_e2e()), Ok(Some(_))))
+            .await
+            .unwrap_or(false);
+    if znany
+        && let Err(e) = stan.rej.brama().szkic(&s.agent, &s.klucz, s.nr, &s.tekst).await
+        && e.kod != "niedostepna"
+    {
+        log_hq!("szkic do szukania w pamięci: {}", e.kod);
+    }
+    StatusCode::NO_CONTENT.into_response()
+}
+
 async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let sciezka = czesci.uri.path().to_owned();
@@ -3690,5 +3736,6 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
         .route("/rozmowy/{wid}/przywroc", post(przywroc_rozmowe))
         .route("/rozmowy/{wid}/przeczytane", post(przeczytane))
         .route("/rozmowcy/{klucz}", patch(zmien_rozmowce))
+        .route("/szkic", post(szkic))
         .with_state(stan)
 }

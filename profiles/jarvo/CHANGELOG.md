@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Pasek prac nad polem wiadomości pokazuje tylko to, co trwa: skończone znika od razu.
 - W pierwszej sesji Jarvo nawiązuje do planu, który zapisał na tablicy w pierwszym spotkaniu.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.

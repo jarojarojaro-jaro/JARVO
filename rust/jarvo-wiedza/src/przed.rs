@@ -39,6 +39,7 @@ use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, czytaj_tekst_zastepczo, dzi
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
+use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
 
 pub use crate::zapisy::meta_agentow;
@@ -730,6 +731,8 @@ pub struct WpisPrzypomnienia<'a> {
     pub zrodlo: &'a str,
     pub ms: f64,
     pub silnik: &'a str,
+    /// Co wyszło z szukania w czasie pisania (`Gotowe::nazwa`); treści szkicu tu nie ma.
+    pub szkic: Option<&'static str>,
 }
 
 impl Profil {
@@ -1103,6 +1106,9 @@ impl Profil {
         mapa.insert("orzeczen".to_owned(), Value::from(orzeczen));
         mapa.insert("znakow".to_owned(), Value::from(wpis.wynik.chars().count() as i64));
         mapa.insert("silnik".to_owned(), Value::String(wpis.silnik.to_owned()));
+        if let Some(szkic) = wpis.szkic {
+            mapa.insert("szkic".to_owned(), Value::String(szkic.to_owned()));
+        }
         mapa.insert("ms".to_owned(), Value::from(wpis.ms));
         let stan = &self.sk.stan;
         let plik = stan.join(DZIENNIK_PRZYPOMNIEN);
@@ -1128,7 +1134,14 @@ impl Profil {
     }
 
     /// `_przypomnienie`: (blok przypomnienia, silnik szukania).
-    pub fn przypomnienie(&self, sk: &Skarbiec, query: &str, sid: &str) -> Result<(String, String), Blad> {
+    pub fn przypomnienie(
+        &self,
+        sk: &Skarbiec,
+        query: &str,
+        sid: &str,
+        gotowe: &Gotowe,
+    ) -> Result<(String, String), Blad> {
+        let limit = LIMIT_NOTATEK + LIMIT_DALSZYCH;
         let mut ix = Indeks::nowy(sk.clone())?;
         type WynikPrzypomnienia = (Vec<Value>, Map<String, Value>, String);
         let wynik = (|| -> Result<WynikPrzypomnienia, Blad> {
@@ -1137,17 +1150,23 @@ impl Profil {
             let zakres = self.zakres()?;
             let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
                 if klient.dostepny() { Some(&klient) } else { None };
-            let notatki = szukanie::notatki_przypomnienia(
+            let mut notatki = szukanie::notatki_przypomnienia(
                 &mut ix,
                 query,
                 Szukanie {
-                    limit: LIMIT_NOTATEK + LIMIT_DALSZYCH,
+                    limit: match gotowe {
+                        Gotowe::Wybrane(_) => szkic::LIMIT_SZUKANIA,
+                        _ => limit,
+                    },
                     wektory,
                     zakres: &zakres,
                     ..Default::default()
                 },
                 &self.agent,
             )?;
+            if let Gotowe::Wybrane(wybrane) = gotowe {
+                szkic::uloz(&mut notatki, wybrane, limit);
+            }
             let terminy = szukanie::terminy_notatek(&ix, &notatki)?;
             let silnik = ix.silnik.clone();
             Ok((notatki, terminy, silnik))
@@ -1244,6 +1263,7 @@ impl Profil {
         let mut zrodlo = "wiadomosc".to_owned();
         let mut wynik = String::new();
         let mut silnik = String::new();
+        let mut gotowe = Gotowe::Brak;
         let sid_do = if sid.is_empty() {
             self.sid.clone()
         } else {
@@ -1253,7 +1273,10 @@ impl Profil {
             Ok((t, z)) => {
                 tekst = t;
                 zrodlo = z;
-                match self.przypomnienie(&self.sk, &tekst, &sid_do) {
+                if zrodlo == "wiadomosc" {
+                    gotowe = szkic::wez(&tekst);
+                }
+                match self.przypomnienie(&self.sk, &tekst, &sid_do, &gotowe) {
                     Ok((w, s)) => {
                         wynik = w;
                         silnik = s;
@@ -1276,6 +1299,7 @@ impl Profil {
                     zrodlo: &zrodlo,
                     ms,
                     silnik: &silnik,
+                    szkic: gotowe.nazwa(),
                 };
                 self.zapisz_przypomnienie(&wpis);
             }

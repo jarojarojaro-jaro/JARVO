@@ -583,6 +583,22 @@ go usuwa; zepsuty plik = ostrzeżenie i szukanie bez kluczy. `jarvo skrypt wiedz
 Pomiar 14.12 na żywym skarbcu (955 notatek z kluczami modelu, ścieżka przypomnienia): trafienia w pierwszej piątce 72 → 91
 na 143 pytaniach (52 pytania potoczne 15 → 27, 91 starych 57 → 64), bez nowego modelu i bez kosztu przy zapytaniu.
 
+**Szukanie w czasie pisania.** Gdy właściciel pisze w panelu do Jarva albo agenta floty (także dyktując), wybór notatek
+powstaje, zanim naciśnie „Wyślij”:
+1. Kompozytor pokazuje szkic po 0,5 s przerwy albo gdy słów przybyło wyraźnie więcej, niż miał poprzedni szkic, nie
+   częściej niż co 1,5 s i najwyżej 10 razy na wiadomość (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator,
+   Kernel i inne sesje omp, zwykła rozmowa, komendy, wiadomość do kilku agentów i tekst ponad 4000 znaków.
+2. Wtyczka w bramie (`POST /jarvo/szkic`, `trasa_szkicu`) od razu szuka jak przypomnienie, a potem szybki model dostawcy
+   podagentów (`default_aux_model`) wybiera z 30 notatek do 5, bez myślenia i z limitem 8 s. Nowszy szkic przerywa poprzedni.
+   Gdy podagenci liczą na tym komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
+3. Tura bierze gotowy wybór, gdy szkic ma co najmniej połowę słów wiadomości, a 70% jego słów w niej zostało
+   (`rust/jarvo-wiedza/src/szkic.rs`). Wybrane notatki stają na początku przypomnienia, resztę dopełnia zwykłe szukanie po całej
+   wiadomości. Gdy wyboru nie ma, tura rusza od razu zwykłą drogą.
+
+Szkic żyje tylko w pamięci procesu bramy: znika po turze, po skasowaniu tekstu, po wyjściu z rozmowy albo po minucie. Tekst
+z hasłem lub kluczem (`skarbiec::zawiera_sekret`) nie idzie do modelu i kasuje szkic. Dziennik przypomnień ma tylko pole `szkic`
+wysłanej wiadomości: `gotowy`, `nie zdążył` albo `inna treść`.
+
 **Pomiar.** `jarvo skrypt wiedza ocena <plik.json> [--limit 5] [--json]` puszcza zestaw pytań `[{"pytanie": "…", "wzor": ["ścieżka
 notatki", …]}]` przez to samo szukanie co przypomnienie przed turą (odświeżenie indeksu + `notatki_przypomnienia`) i podaje
 hit@5 (pytania z notatką wzorcową w pierwszych 5), MRR (średnia 1/pozycja pierwszej wzorcowej), medianę i max ms na pytanie

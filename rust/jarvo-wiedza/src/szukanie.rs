@@ -965,7 +965,7 @@ pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
     Ok(Some(ix.odswiez_bez_linkow(&mut ostrzezenia)?))
 }
 
-fn rdzenie(tekst: &str) -> HashSet<String> {
+pub(crate) fn rdzenie(tekst: &str) -> HashSet<String> {
     slowa(tekst)
         .into_iter()
         .map(|w| pierwsze_znaki(&bez_ogonkow(&w), 5))

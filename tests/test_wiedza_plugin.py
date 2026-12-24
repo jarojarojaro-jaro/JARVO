@@ -1741,3 +1741,53 @@ def test_pusta_odpowiedz_modelu_dostaje_druga_probe(srodowisko, monkeypatch):
     p.on_session_end([{"role": "user", "content": "Raport wysyłaj w piątek rano, nie w poniedziałek. " + "x" * 300},
                       {"role": "assistant", "content": "Zapisane."}])
     assert len(wywolania) == 2 and len(list((sk.root / "zrodla/rozmowy").glob("*.md"))) == 1
+
+
+def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko, monkeypatch, caplog):
+    """Szkic z panelu: szybkie szukanie i wybór modelem w tle; nowszy szkic przerywa starszy, a przypomnienie bierze
+    wybór tylko dla zgodnej wiadomości. Treść szkicu nie trafia na dysk ani do logu, sekret nie idzie do modelu."""
+    import asyncio
+    import contextlib
+    root, home, sk, p = srodowisko
+    pytania, przerwane = [], []
+
+    async def wybierz(klucz, nr, pytanie):
+        pytania.append(pytanie)
+        if "wolny" in pytanie:
+            try:
+                await asyncio.sleep(30)
+            except asyncio.CancelledError:
+                przerwane.append(nr)
+                raise
+        numer = next(l.split(".")[0] for l in pytanie.splitlines() if "raport" in l.lower() and l[0].isdigit())
+        pl._rdzen({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=numer)
+
+    monkeypatch.setattr(pl, "_wybierz", wybierz)
+    for tytul, zdanie in (("Kolory Acme", "Kolory marki Acme na stronie to granat i biel."),
+                          ("Raport Acme", "Marka Acme dostaje raport o stronie w piątek.")):
+        sk.zapisz_plik(f"pojecia/{tytul.lower()}", w.sklej({"typ": "pojecie", "status": "aktualna", "zrodlo": "rozmowa"},
+                                                          f"# {tytul}\n\n**{zdanie}**\n"))
+    _odswiez(sk)
+
+    async def szkic(nr, tekst):
+        await pl._szkic(contextlib.nullcontext(), str(home), "okno", nr, tekst)
+
+    async def pisanie():
+        stary = asyncio.create_task(szkic(1, "wolny szkic kolory marki Acme"))
+        while not pytania:
+            await asyncio.sleep(0.01)
+        await szkic(2, "jakie kolory ma marka Acme na stronie")
+        with pytest.raises(asyncio.CancelledError):
+            await stary
+
+    caplog.set_level("DEBUG")
+    asyncio.run(pisanie())
+    assert przerwane == [1] and len(pytania) == 2
+    linie = [l for l in p.prefetch("jakie kolory ma marka Acme na stronie głównej?").splitlines() if l.startswith("- `")]
+    assert linie[0].startswith("- `pojecia/raport acme`") and any("kolory acme" in l for l in linie[1:])
+    bez = [l for l in p.prefetch("jakie kolory ma marka Acme na stronie").splitlines() if l.startswith("- `")]
+    assert bez[0].startswith("- `pojecia/kolory acme`")                       # szkic zużyty: zwykłe szukanie
+    asyncio.run(szkic(3, "hasło do panelu Acme: Kotek!2345 kolory strona"))
+    assert len(pytania) == 2
+    assert "wolny szkic" not in caplog.text
+    assert not [f for f in home.parent.parent.rglob("*") if f.is_file() and b"wolny szkic" in f.read_bytes()]

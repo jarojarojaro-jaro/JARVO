@@ -1476,7 +1476,8 @@ innych kanałów etap 6.
   adresata: podpowiedź pod polem mówi, że wiadomość dostanie koordynator. `@` otwiera podpowiedzi agentów (listbox,
   strzałki, Enter/Tab, Esc; koordynator pierwszy, bez archiwalnych). Więcej niż 3 adresatów (`WIELU`, ten sam próg
   co `hq_wzmianki.rs`) = pytanie przed wysłaniem; Anuluj zostawia tekst w polu. Załączniki: przycisk, wklejenie
-  i przeciągnięcie; obrazy idą jako data URL (do 4), reszta przez `/upload`. Szkic na wątek (`sklep.szkice`,
+  i przeciągnięcie; obrazy idą jako data URL (do 4), reszta przez `/upload`. W czasie pisania Jarvo już
+  szuka w pamięci (`useSzkicPamieci`, `POST /szkic`, [WIEDZA.md §7](WIEDZA.md#7-wyszukiwanie-i-koszt)). Szkic na wątek (`sklep.szkice`,
   `localStorage` po 500 ms). Gdy brama startuje albo nie odpowiada, pod polem stoi „wiadomość poczeka w kolejce”.
   Nad polem pasek trwającej pracy (agent, stan, czas) z **Zatrzymaj**; Esc Esc zatrzymuje wszystkie prace wątku.
   PageUp/PageDown w polu przewijają rozmowę. Lista **Do:** zamyka się po Tab i po wyjściu fokusu poza nią. Po

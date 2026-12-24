@@ -929,5 +929,23 @@ const Pisanie = (() => {
   const CZAT = "~czat";
   const zapamietany = (m, agenci) => (m === CZAT || (agenci || []).some((a) => a && a.name === m) ? m : null);
 
-  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany };
+  // Szukanie w czasie pisania (docs/WIEDZA.md §7): kiedy pokazać serwerowi szkic. Po krótkiej przerwie w pisaniu albo
+  // gdy słów przybyło wyraźnie więcej, niż ma ostatni wysłany szkic; najwyżej `ILE` razy na wiadomość.
+  const SZKIC = { SLOW: 2, PRZERWA_MS: 500, ODSTEP_MS: 1500, ZMIANA: 0.25, WZROST: 0.5, WZROST_SLOW: 3, ILE: 10, ZNAKOW: 4000 };
+  // dłuższy tekst to wklejka, nie pisanie: bez słów, czyli bez szkicu
+  const slowaSzkicu = (tekst) => new Set((String((tekst || "").length > SZKIC.ZNAKOW ? "" : tekst || "").toLowerCase().match(/[\p{L}\p{N}_]{3,}/gu)) || []);
+  // `s`: {wyslane: Set ostatniego szkicu albo null, kiedy: ms, ile}. Wynik: {za: ms do wysłania, kasuj?} albo null
+  function planSzkicu(slowa, s, teraz) {
+    if (slowa.size < SZKIC.SLOW) return s.wyslane ? { za: 0, kasuj: true } : null;
+    const byly = s.wyslane || new Set();
+    let zmian = 0;
+    for (const w of slowa) if (!byly.has(w)) zmian++;
+    for (const w of byly) if (!slowa.has(w)) zmian++;
+    if (!zmian || s.ile >= SZKIC.ILE || zmian < byly.size * SZKIC.ZMIANA) return null;
+    const odstep = Math.max(0, s.kiedy + SZKIC.ODSTEP_MS - teraz);
+    // ostatnie słowo bywa niedopisane, więc nie liczy się do wzrostu
+    return { za: zmian > Math.max(SZKIC.WZROST_SLOW, byly.size * SZKIC.WZROST) ? odstep : Math.max(SZKIC.PRZERWA_MS, odstep) };
+  }
+
+  return { adresat, wzmiankaPrzyKursorze, podpowiedzi, wstawWzmianke, klucz, CZAT, zapamietany, slowaSzkicu, planSzkicu };
 })();
