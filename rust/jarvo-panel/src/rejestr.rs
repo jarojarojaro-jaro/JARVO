@@ -9,6 +9,7 @@
 
 pub(crate) mod omp;
 mod start;
+mod zapis;
 
 use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
 use crate::lokalne::PROFIL_LEKKI;
@@ -94,6 +95,8 @@ przedstawiaj się jako Jarvo ani szef floty: odpowiadaj jak zwykły asystent. Pa
 czytać, ale niczego z tej rozmowy nie zapisuj w pamięci ani w wiedzy i nie zakładaj przypomnień ani zadań na później.";
 const DOKONCZ: &str = "(System) Twoja tura skończyła się zapowiedzią kroku bez jego wykonania: „{zdanie}”. Zrób ten \
 krok teraz i pracuj dalej do końca zadania; turę kończysz wynikiem albo pytaniem do mnie.";
+const ZAPIS_DOKONCZ: &str = "(System) W odpowiedzi jest „{zdanie}”, a w tej turze nic nie zostało zapisane. Zapisz to teraz \
+i potwierdź jednym zdaniem albo sprostuj jednym zdaniem, że zapisu nie ma.";
 const LISTA_DOKONCZ: &str = "(System) Zamówienie listy do wyboru („{cytat}”) nie jest skończone: Twoja odpowiedź nie ma stempla \
 „Lista sprawdzona: …” ze `jarvo skrypt lista wynik`. Dokończ listę skillem `lista-wyboru`: `start` z każdą \
 kategorią i każdym źródłem z zamówienia, `dodaj` każdy model oglądany w sklepie, `sprawdz` aż przejdzie, \
@@ -2901,8 +2904,8 @@ impl Rejestr {
         if stan == "gotowe" && dz_tekst.is_some() && !zatrzymywany && !czat {
             let tekst_konca = dz_tekst.as_deref().unwrap_or("");
             let zrobione = self.dokoncz_zapowiedz_wew(st, &p2, tekst_konca);
-            if !zrobione {
-                let _ = self.dokoncz_liste_wew(st, &p2, tekst_konca);
+            if !zrobione && !self.dokoncz_liste_wew(st, &p2, tekst_konca) {
+                self.dokoncz_zapis_wew(st, &p2, tekst_konca);
             }
         }
         if jako_tekst(p2.get("zrodlo")) != "nadzor"
@@ -5570,6 +5573,34 @@ impl Rejestr {
             return false;
         }
         let prosba = DOKONCZ.replace("{zdanie}", &zdanie);
+        self.dokoncz_wew(st, p, &prosba, "zapowiedzi", &zdanie)
+    }
+
+    /// Jedno upomnienie na wiadomość: tura, która sama jest dokończeniem, już go nie dostaje.
+    fn dokoncz_zapis_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, tekst: &str) -> bool {
+        if p.get("ponowienie_z").is_some_and(prawdziwa) {
+            return false;
+        }
+        let zdanie = st
+            .dzienniki
+            .get(&jako_tekst(p.get("id")))
+            .and_then(|d| zapis::bez_pokrycia(tekst, &d.kroki, d.liczba_krokow));
+        let Some(zdanie) = zdanie.filter(|_| self.tura_wlasciciela(p)) else {
+            return false;
+        };
+        let prosba = ZAPIS_DOKONCZ.replace("{zdanie}", &skroc(&zdanie, 160));
+        self.dokoncz_wew(st, p, &prosba, "zapisu", &zdanie)
+    }
+
+    /// Ta sama rozmowa dostaje od programu prośbę o dokończenie; `co` i `cytat` idą do dziennika.
+    fn dokoncz_wew(
+        &self,
+        st: &mut StanWewnetrzny,
+        p: &Map<String, Value>,
+        prosba: &str,
+        co: &str,
+        cytat: &str,
+    ) -> bool {
         let wid = jako_tekst(p.get("watek_id"));
         let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
         let agent = jako_tekst(p.get("agent"));
@@ -5583,7 +5614,7 @@ impl Rejestr {
                 watek_id: &wid,
                 wpis_id,
                 agent: &agent,
-                prosba: &prosba,
+                prosba,
                 obrazy: &[],
                 rola: "rozmowa",
                 zrodlo: "wlasciciel",
@@ -5591,7 +5622,7 @@ impl Rejestr {
                 lancuch_id,
                 lancuch_zrodlo: "wpis",
                 nadzorowany: false,
-                tekst: Some(prosba.as_str()),
+                tekst: Some(prosba),
                 ponowienie_z: Some(pid.as_str()),
                 hop,
                 czat: false,
@@ -5599,9 +5630,9 @@ impl Rejestr {
         ) {
             Ok(n) => {
                 self.loguj(&format!(
-                    "jarvo-hq: przebieg {}: dokończenie zapowiedzi z {pid} („{}”)",
+                    "jarvo-hq: przebieg {}: dokończenie {co} z {pid} („{}”)",
                     jako_tekst(n.get("id")),
-                    skroc(&zdanie, 80)
+                    skroc(cytat, 80)
                 ));
                 self.oglos_zlecenia_wew(st, &wid, &[n]);
                 true
@@ -5677,42 +5708,7 @@ impl Rejestr {
                 .and_then(|id| self.przebieg(&id));
         }
         let prosba = LISTA_DOKONCZ.replace("{cytat}", &skroc(&cytat, 120));
-        let wpis_id = p.get("wpis_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
-        let autor = p.get("autor").filter(|v| prawdziwa(v));
-        let lancuch_id = p.get("lancuch_id").filter(|v| prawdziwa(v)).and_then(Value::as_str);
-        let hop = jako_i64(p.get("hop"));
-        let pid = jako_tekst(p.get("id"));
-        match self.zlec_wew(
-            st,
-            Zlecenie {
-                watek_id: &wid,
-                wpis_id,
-                agent: &agent,
-                prosba: &prosba,
-                obrazy: &[],
-                rola: "rozmowa",
-                zrodlo: "wlasciciel",
-                autor,
-                lancuch_id,
-                lancuch_zrodlo: "wpis",
-                nadzorowany: false,
-                tekst: Some(prosba.as_str()),
-                ponowienie_z: Some(pid.as_str()),
-                hop,
-                czat: false,
-            },
-        ) {
-            Ok(n) => {
-                self.loguj(&format!(
-                    "jarvo-hq: przebieg {}: dokończenie listy z {pid} („{}”)",
-                    jako_tekst(n.get("id")),
-                    skroc(&cytat, 80)
-                ));
-                self.oglos_zlecenia_wew(st, &wid, &[n]);
-                true
-            }
-            Err(_) => false,
-        }
+        self.dokoncz_wew(st, p, &prosba, "listy", &cytat)
     }
 
     fn spawn_wyslij(&self, pid: &str) {
