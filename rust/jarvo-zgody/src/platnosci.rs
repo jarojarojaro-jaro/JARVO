@@ -60,6 +60,7 @@ const KLUCZE_CZYNNOSCI: &str = "action akcja operation operacja op command polec
 const KLUCZE_ADRESU: &str = "url uri path endpoint";
 const KLUCZE_NARZEDZIA: &str = "name tool tool_name toolName narzedzie function slug";
 const KLUCZE_ARGUMENTOW: &str = "arguments args params parameters input argumenty";
+const KLUCZE_PRZEKAZU: &str = "body payload data request params parameters arguments args";
 const KLIKNIECIA: &str = "click tap press kliknij nacisnij dotknij";
 const WALUTY: &[(&str, &str)] = &[
     ("zl", "zł"),
@@ -322,7 +323,7 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, root: &Value, out: &mut Vec<(usize,
 fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     let mut znalezione = Vec::new();
     zbierz_kwoty(dane, 0, dane, &mut znalezione);
-    if !std::ptr::eq(dane, zrodlo) {
+    if dane != zrodlo {
         zbierz_kwoty(zrodlo, 0, zrodlo, &mut znalezione);
     }
     let Some(min_g) = znalezione.iter().map(|(g, _, _)| *g).min() else {
@@ -518,14 +519,56 @@ fn serwer_i_nazwa(narzedzie: &str) -> (Option<&str>, &str) {
     }
 }
 
+fn jest_przelew(args: &Value) -> bool {
+    pole(args, "amount kwota", |v| krotki_tekst(v).is_some_and(|t| t != "0")).is_some()
+        && pole(args, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()).is_some()
+}
+
+fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)> {
+    if glebokosc >= GLEBOKOSC {
+        return None;
+    }
+    match w {
+        Value::Object(mapa) => {
+            if let Some(cel) = KLUCZE_NARZEDZIA
+                .split(' ')
+                .find_map(|k| mapa.get(k))
+                .and_then(Value::as_str)
+            {
+                let argumenty = KLUCZE_ARGUMENTOW
+                    .split(' ')
+                    .find_map(|k| mapa.get(k))
+                    .and_then(|v| {
+                        if v.is_object() {
+                            Some(v.clone())
+                        } else {
+                            json_obiekt_lub_tablica(v).filter(Value::is_object)
+                        }
+                    })
+                    .unwrap_or(Value::Null);
+                if let Some(wynik) = platnosc(cel, &argumenty, glebokosc + 1) {
+                    return Some(wynik);
+                }
+            }
+            mapa.values().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1))
+        }
+        Value::Array(lista) => lista.iter().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1)),
+        Value::String(_) => {
+            let j = json_obiekt_lub_tablica(w)?;
+            wywolanie_zagniezdzone(&j, glebokosc + 1)
+        }
+        _ => None,
+    }
+}
+
 /// Płatność w tym wywołaniu albo w wywołaniu, które ono niesie (`tool_call`, wykonawcy cudzych narzędzi).
-fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option<(&'a str, &'a Value)> {
+fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, Value)> {
     let opis = LazyLock::new(|| uproszczony(&crate::kontekst::opis_narzedzia(narzedzie)));
     let (serwer, nazwa) = serwer_i_nazwa(narzedzie);
     let s = slowa(nazwa);
-    let tu = Some((narzedzie, args));
+    let tu = || Some((narzedzie.to_owned(), args.clone()));
     if numer_karty(args) {
-        return tu;
+        return tu();
     }
     let serwer_inne = serwer.is_some_and(|sr| ktores(INNE_ZNACZENIE, &slowa(sr)));
     let z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
@@ -534,7 +577,7 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
         ocen_slowa(&s, args, &opis)
     };
     if z_nazwy == Ocena::Placi {
-        return tu;
+        return tu();
     }
     let mapa = args.as_object()?;
     for czynnosc in KLUCZE_CZYNNOSCI
@@ -548,52 +591,36 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
         }
         razem.extend(s.iter().cloned());
         match ocen_slowa(&razem, args, &opis) {
-            Ocena::Placi => return tu,
+            Ocena::Placi => return tu(),
             Ocena::Odczyt => return None,
             Ocena::NiePlaci | Ocena::Nieznane => {}
         }
     }
     if ocen_adres(args, mapa, &opis) == Ocena::Placi {
-        return tu;
+        return tu();
     }
-    if glebokosc < GLEBOKOSC {
-        let wezly = std::iter::once(args).chain(
-            mapa.values()
-                .filter_map(Value::as_array)
-                .flatten()
-                .filter(|v| v.is_object()),
-        );
-        for w in wezly {
-            let cel = KLUCZE_NARZEDZIA
-                .split(' ')
-                .find_map(|k| w.get(k))
-                .and_then(Value::as_str);
-            let argumenty = KLUCZE_ARGUMENTOW
-                .split(' ')
-                .find_map(|k| w.get(k))
-                .filter(|v| v.is_object());
-            if let (Some(cel), Some(argumenty)) = (cel, argumenty)
-                && let Some(wynik) = platnosc(cel, argumenty, glebokosc + 1)
-            {
-                return Some(wynik);
-            }
-        }
+    if let Some(wynik) = wywolanie_zagniezdzone(args, glebokosc) {
+        return Some(wynik);
     }
     if mapa
         .iter()
         .any(|(k, v)| v == &Value::Bool(true) && ktores(CZASOWNIKI, &slowa(k)))
     {
-        return tu;
+        return tu();
     }
     if z_nazwy == Ocena::Nieznane && ktores(KLIKNIECIA, &s) {
         let kupuje = mapa.values().filter_map(Value::as_str).any(|t| {
             let w = slowa(t);
             w.len() <= 8 && !ktores(DWUZNACZNE, &w) && ocen_slowa(&w, args, &opis) == Ocena::Placi
         });
-        return if kupuje { tu } else { None };
+        return if kupuje { tu() } else { None };
     }
-    let przelew = pole(args, "amount kwota", |v| krotki_tekst(v).is_some_and(|t| t != "0")).is_some()
-        && pole(args, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()).is_some();
+    let przelew = jest_przelew(args)
+        || KLUCZE_PRZEKAZU
+            .split(' ')
+            .filter_map(|k| mapa.get(k))
+            .filter_map(json_obiekt_lub_tablica)
+            .any(|j| jest_przelew(&j));
     let przelew_licz = przelew
         && match z_nazwy {
             Ocena::Odczyt => {
@@ -610,25 +637,25 @@ fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option
             }
             _ => true,
         };
-    if przelew_licz || opis_placi(&opis) { tu } else { None }
+    if przelew_licz || opis_placi(&opis) { tu() } else { None }
 }
 
 pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     let (cel, dane) = platnosc(tool_name, args, 0)?;
-    let ile = opisz_kwote(dane, args);
-    let ilosc = pole(dane, "quantity ilosc", |v| {
+    let ile = opisz_kwote(&dane, args);
+    let ilosc = pole(&dane, "quantity ilosc", |v| {
         krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_some_and(|n| n > 1.0))
     })
     .and_then(|(_, v)| krotki_tekst(v))
     .map_or_else(String::new, |q| format!(", ilość: {}", poczatek(&q, 20)));
     let pole_tekstu = |lista: &str| {
-        pole(dane, lista, |v| krotki_tekst(v).is_some())
+        pole(&dane, lista, |v| krotki_tekst(v).is_some())
             .and_then(|(_, v)| krotki_tekst(v))
             .map(|t| poczatek(&t, 80))
     };
-    let (serwer, nazwa) = serwer_i_nazwa(cel);
+    let (serwer, nazwa) = serwer_i_nazwa(&cel);
     let przez = serwer.map_or_else(|| nazwa.to_owned(), |s| format!("{s}, {nazwa}"));
-    let odbiorca = opisz_odbiorce(dane);
+    let odbiorca = opisz_odbiorce(&dane);
     let za = pole_tekstu(KLUCZE_TYTULU).map_or_else(String::new, |t| format!(", za: {t}"));
     let co = crate::kontekst::maskuj(&format!(
         "zapłata: {ile}{ilosc}, odbiorca: {odbiorca}{za} (narzędzie {przez})"

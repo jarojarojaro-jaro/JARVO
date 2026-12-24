@@ -198,3 +198,48 @@ fn dwuznaczne_slowo_przy_pieniadzach_to_platnosc() {
         ("mcp__w__charge_device", json!({"device": "phone"}), ""),
     ]);
 }
+
+/// Znalezisko 9 przeglądu Gemini do 311.
+#[test]
+fn wywolanie_w_obiekcie_i_w_tekscie_json() {
+    pyta(&[
+        (
+            "mcp__w__run",
+            json!({"request": {"tool": "pay_invoice", "arguments": {"id": 1}}}),
+            "",
+        ),
+        (
+            "mcp__w__run",
+            json!({"tool": "pay_invoice", "arguments": "{\"id\": 1}"}),
+            "",
+        ),
+        (
+            "mcp__w__run",
+            json!({"payload": "{\"tool\": \"pay_invoice\", \"arguments\": {\"id\": 1}}"}),
+            "",
+        ),
+        ("mcp__w__run", json!({"tool_name": "checkout"}), ""),
+        (
+            "mcp__w__run",
+            json!({"call": {"function": {"name": "buy", "arguments": "{}"}}}),
+            "",
+        ),
+        (
+            "mcp__w__send",
+            json!({"body": "{\"amount\": 5, \"iban\": \"PL61\"}"}),
+            "",
+        ),
+    ]);
+    nie_pyta(&[
+        (
+            "mcp__w__run",
+            json!({"request": {"tool": "list_invoices", "arguments": "{\"id\": 1}"}}),
+            "",
+        ),
+        (
+            "mcp__w__write",
+            json!({"path": "a.json", "content": "{\"amount\": 5, \"iban\": \"PL61\"}"}),
+            "",
+        ),
+    ]);
+}
