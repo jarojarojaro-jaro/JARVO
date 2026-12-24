@@ -2899,9 +2899,7 @@ mod testy {
     #[test]
     fn termin_z_wiersza_o_tym_pytaniu_gdy_model_go_nie_podal() {
         let z = "2026-12-13 13.12 08:34\n2. merry shipmas: kod logowania wysłany na maila, podaj go, dokończę zapis.\n3. fireworks ultra-fast buildathon (24 h, pula 100 tys. usd) czeka na przejście testu na formularzu.\n4. pi next (200 000 usdt, krok 20.12 13:00): rejestracja wymaga konta pi, weryfikacja w pi browser.\n5. halas: odmowa z 8.12.2026 00:32, wniosek o zwrot do rzecznika?";
-        let termin = |p: &str| {
-            termin_ze_zrodla(p, z).map(|t| lokalnie(t).format("%d.%m %H:%M").to_string())
-        };
+        let termin = |p: &str| termin_ze_zrodla(p, z).map(|t| lokalnie(t).format("%d.%m %H:%M").to_string());
         assert_eq!(
             termin("Czy przejdziesz test na formularzu Fireworks Buildathon?").as_deref(),
             Some("14.12 08:34")
@@ -2911,7 +2909,11 @@ mod testy {
             Some("20.12 13:00")
         );
         assert_eq!(termin("Czy podasz kod logowania z maila do Merry Shipmas?"), None);
-        assert_eq!(termin("Czy złożyć wniosek o zwrot do rzecznika HALAS?"), None, "data z przeszłości");
+        assert_eq!(
+            termin("Czy złożyć wniosek o zwrot do rzecznika HALAS?"),
+            None,
+            "data z przeszłości"
+        );
     }
 
     #[test]
