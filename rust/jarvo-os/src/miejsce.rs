@@ -416,9 +416,7 @@ fn odswiez_zdalne_z_limitem(stan: &Path, konf: &Konfiguracja, co_s: f64, limit: 
         return false;
     }
     let mut cmd = std::process::Command::new(program);
-    cmd.args(argi)
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
+    cmd.args(argi).stdin(std::process::Stdio::null());
     let maszyny = jarvo_fundament::proces::proba(&mut cmd, limit)
         .ok()
         .flatten()
@@ -700,6 +698,7 @@ mod testy {
         assert!(!zywa(&json!({"pid": pid, "start": 0}), T));
     }
 
+    #[cfg(unix)]
     #[test]
     fn odswiez_zdalne_przerywa_zawieszony_pomiar() {
         let kat = std::env::temp_dir().join(format!("miejsce-timeout-{}", std::process::id()));
@@ -711,7 +710,11 @@ mod testy {
         };
         let t0 = std::time::Instant::now();
         assert!(odswiez_zdalne_z_limitem(&kat, &k, 0.0, Duration::from_millis(150)));
-        assert!(t0.elapsed() < Duration::from_secs(2), "pomiar nie przerwał się na czas");
+        let czas = t0.elapsed();
+        assert!(
+            czas >= Duration::from_millis(100) && czas < Duration::from_secs(2),
+            "zły czas przerwania: {czas:?}"
+        );
         assert_eq!(czytaj(&kat.join(PLIK_ZDALNYCH))["maszyny"], json!({}));
         let _ = std::fs::remove_dir_all(&kat);
     }
