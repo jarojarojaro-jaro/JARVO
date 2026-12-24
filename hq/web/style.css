@@ -3275,6 +3275,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-wl-pasek { grid-column: 1 / -1; height: 5px; background: var(--j-linia-2); overflow: hidden; }
 .j-wl-pasek i { display: block; height: 100%; background: var(--j-tekst); }
 .j-wl-o small { grid-column: 1 / -1; font: 500 11px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-wl-reset { display: block; padding: 10px 16px 0; font: 500 11px var(--j-font-mono); color: var(--j-tekst-2); }
 .j-wl-o.is-duzo b { color: var(--j-uwaga); } .j-wl-o.is-blad b { color: var(--j-blad); }
 .j-pig.is-otw { background: color-mix(in srgb, var(--j-tlo-3) 78%, var(--j-tekst)); color: var(--j-tekst); }
 .j-slupki rect { fill: var(--j-linia-2); transition: fill .2s var(--j-ease); }

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Stuknięcie w limit planu pokazuje stan prosto od dostawcy, a reset użyty przed terminem panel, Operator i Jarvo rozpoznają sami, z godziną („reset wykorzystany 24.12, ok. 02:10”).
 - Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.
 - Przy maszynach na Osi stoi „zajęte 25%”, więc procent nie czyta się już jak wolne miejsce.

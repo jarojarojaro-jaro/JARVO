@@ -16,6 +16,7 @@ pub mod infra_jarvo_tts_matcha;
 pub mod instalator;
 pub mod jedna_tura;
 pub mod lekki_profil;
+pub mod limity_resety;
 pub mod local_ai;
 pub mod lokalny_instalator;
 pub mod manifest;

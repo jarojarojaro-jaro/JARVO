@@ -348,20 +348,22 @@ function KontekstWybor({ d, onKomenda }) {
 
 // Limit planu rozmówcy (GET /limity): konto dostawcy z licznika, dwa paski (5 h, tydzień) z procentem; klik = wysuwka
 // z planem i odnowieniem. Na widoku odświeżany co minutę, a od razu po końcu tury dowolnego rozmówcy, po otwarciu
-// wysuwki i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie).
+// wysuwki i po powrocie do karty ze stanem starszym niż 30 s (limit zresetowany u dostawcy w innej karcie). Te dwa
+// ostatnie pytają samego dostawcę (`NA_ZYWO`): omp trzyma raport ok. 5 min i po resecie pokazywał starą liczbę (24.12).
+const NA_ZYWO = 2;
 const LIMITY_CO_MS = 50 * 1000;                 // próg dla odpytania co minutę
 const LIMITY_PO_POWROCIE_MS = 30 * 1000;
 const LIMITY = { t: 0, d: null, w: null, sluchacze: new Set(), stany: {}, brudne: false, timerKonca: 0 };
 function limityWczytaj(teraz) {
-  if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = true; return; }
+  if (document.hidden || LIMITY.w) { if (teraz) LIMITY.brudne = Math.max(+teraz, +LIMITY.brudne); return; }
   if (!teraz && !LIMITY.brudne && Date.now() - LIMITY.t < LIMITY_CO_MS) return;
-  const swieze = teraz === true || LIMITY.brudne;
+  const swieze = Math.max(+teraz, +LIMITY.brudne);
   LIMITY.brudne = false;
   const zmiana = LIMITY.zmiana;
   LIMITY.w = (api.limity ? api.limity(swieze) : Promise.resolve(null)).then((x) => {
     if (LIMITY.zmiana === zmiana) { LIMITY.d = x; LIMITY.t = Date.now(); }
   },
-    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(true); });
+    () => {}).finally(() => { LIMITY.w = null; LIMITY.sluchacze.forEach((f) => f()); if (LIMITY.brudne && !document.hidden) limityWczytaj(LIMITY.brudne); });
 }
 function limityPoTurze() {
   if (document.hidden) { LIMITY.brudne = true; return; }
@@ -375,7 +377,7 @@ function useLimity() {
     const r0 = (typeof sklep !== "undefined" && sklep.stan && sklep.stan().rozmowcy) || [];
     for (const r of r0) if (r && r.klucz && !(r.klucz in LIMITY.stany)) LIMITY.stany[r.klucz] = r.stan;
     const tik = () => limityWczytaj(false);
-    const wrocil = () => limityWczytaj(!document.hidden && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS);
+    const wrocil = () => limityWczytaj(!document.hidden && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS && NA_ZYWO);
     tik();
     const t = setInterval(tik, 60 * 1000);
     const haki = typeof Strumien !== "undefined" && Strumien.naZdarzenie ? [
@@ -412,6 +414,7 @@ function LimitWybor({ konto }) {
         <span class="j-wl-pasek" role="meter" aria-valuemin="0" aria-valuemax="100" aria-valuenow=${p}><i style=${{ width: `${Math.min(100, p)}%` }}></i></span>
         <small>${o.reset ? T("limity.reset", { kiedy: `${Czas.data(o.reset)}, ${Czas.godzina(o.reset)}` }).replace(/^, /, "") : ""}</small></div>`;
     })}
+    ${konto.reset_uzyty && html`<small class="j-wl-reset">${Czas.resetUzyty(konto.reset_uzyty)}</small>`}
   </div>`;
 }
 
@@ -563,7 +566,8 @@ function Stopka({ watek }) {
     const kotwica = e.currentTarget;
     if (menu && menu.kotwica === kotwica) { setMenu(null); return; }
     if (co === "fast") { kom(`/fast ${d.fast ? "off" : "on"}`); return; }
-    if (co === "limit" || (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS)) limityWczytaj(true);
+    if (co === "limit") limityWczytaj(NA_ZYWO);
+    else if (co === "model" && Date.now() - LIMITY.t > LIMITY_PO_POWROCIE_MS) limityWczytaj(true);
     if (co === "kontekst" || co === "limit" || co === "tryb") { setMenu({ co, kotwica }); return; }
     setMenu({ co, kotwica, o: opcjeZPamieci(watek) });
     opcjeWatku(watek).then((o) => setMenu((m) => (m && m.co === co && m.kotwica === kotwica && m.o !== o ? { ...m, o } : m)),
