@@ -15,6 +15,7 @@ pub mod hq_podagenci_omp;
 pub mod hq_podpowiedzi;
 pub mod hq_prace;
 pub mod hq_prace_w_tle;
+pub mod hq_redaktor;
 pub mod hq_rozmowcy;
 pub mod hq_rozmowy;
 pub mod hq_scalanie;

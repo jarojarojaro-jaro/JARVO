@@ -4,10 +4,9 @@
 //   #/o/<rozmówca>         stała rozmowa z rozmówcą (klucz f:<profil> albo s:<wpis>, centrum §4)
 //   #/r/<watek>            wątek          #/r/<watek>/m/<pozycja>    wątek przewinięty do pozycji
 //   #/mozg                 Mózg Jarva (pakiet „mozg” na żądanie)
-//   #/aktualizacje[/<dzień RRRR-MM-DD>][/<rodzaj>]   Aktualizacje: Historia (raporty dnia z kalendarzem,
-//                          domyślnie najnowszy dzień z raportami), filtr = agent albo jarvo-daily-brief; stare adresy
-//                          z „/historia/” działają tak samo; pakiet „raporty”
-//   #/aktualizacje/przeglad   Przegląd nowych raportów po kolei (tylko gdy są nowe, bez nich wraca Historia)
+//   #/aktualizacje         Aktualizacje: lista spraw (pakiet „raporty”)
+//   #/aktualizacje/historia[/<dzień RRRR-MM-DD>][/<rodzaj>]   wszystkie wpisy dnia z kalendarzem (domyślnie najnowszy
+//                          dzień), filtr = agent albo jarvo-daily-brief; adres z dniem albo rodzajem działa też bez „historia”
 //   #/os[/<dzień RRRR-MM-DD>][?q=<fraza>]  Oś floty: zadania floty z dnia (domyślnie dziś), z q szukanie we wszystkich
 //                          dniach; pakiet „osfloty”
 //   #/ustawienia[/<sekcja>[/<pod>]]   strona Ustawień      …?n=<narzędzie>&p=<ścieżka>   narzędzie na pełny ekran
@@ -44,14 +43,11 @@ const Trasa = (() => {
       if ((q.get("q") || "").trim()) t.q = q.get("q").slice(0, 200);
     } else if (a === "aktualizacje") {
       t = { widok: "aktualizacje" };
-      if (b === "przeglad" && !c) {
-        t.przeglad = true;
-      } else {
-        const [x, y] = b === "historia" ? [c, d] : [b, c];
-        const [dz, rodz] = DZIEN.test(x || "") ? [x, y] : [null, x];
-        if (dz) t.dzien = dz;
-        if (RODZAJ.test(rodz || "") && !DZIEN.test(rodz)) t.rodzaj = rodz;
-      }
+      if (b === "historia") t.historia = true;
+      const [x, y] = b === "historia" ? [c, d] : [b, c];
+      const [dz, rodz] = DZIEN.test(x || "") ? [x, y] : [null, x];
+      if (dz) t.dzien = dz;
+      if (RODZAJ.test(rodz || "") && !DZIEN.test(rodz)) t.rodzaj = rodz;
     } else if (a === "ustawienia") {
       t = { widok: "ustawienia" };
       if (SEKCJA.test(b || "")) { t.sekcja = b; if (SEKCJA.test(c || "")) t.pod = c; }
@@ -78,8 +74,8 @@ const Trasa = (() => {
     else if (t.widok === "watek" && t.watek) s += `r/${e(t.watek)}`;
     else if (t.widok === "mozg") return s + "mozg" + (t.mq ? "?" + t.mq : "");
     else if (t.widok === "os") s += "os" + (t.dzien ? `/${e(t.dzien)}` : "");
-    else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.przeglad ? "/przeglad"
-      : (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : ""));
+    else if (t.widok === "aktualizacje") s += "aktualizacje" + (t.historia && !t.dzien ? "/historia" : "")
+      + (t.dzien ? `/${e(t.dzien)}` : "") + (t.rodzaj ? `/${e(t.rodzaj)}` : "");
     else if (t.widok === "ustawienia") s += "ustawienia" + (t.sekcja ? `/${e(t.sekcja)}${t.pod ? "/" + e(t.pod) : ""}` : "");
     else if (t.widok === "app" && t.agent) s += `app/${e(t.agent)}` + (t.zakladka ? `/${e(t.zakladka)}` : "");
     const q = t.widok === "os" && t.q ? [`q=${e(t.q)}`] : t.widok === "nowa" && t.proba ? ["proba=1"] : [];

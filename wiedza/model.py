@@ -1,7 +1,8 @@
-"""Model Hermesa dla skarbca wiedzy: `model.py kompilacja|wiedza <argumenty>` i wywołania z wtyczki jarvo-wiedza."""
+"""Model Hermesa dla skarbca wiedzy: `model.py kompilacja|wiedza <argumenty>`, `model.py pytanie` i wywołania z wtyczki jarvo-wiedza."""
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -93,6 +94,10 @@ def main(argv: list[str]) -> int:
     if argv[0] == "kompilacja":
         return wiedza(api, "kompilacja.main", argv=argv[1:], prog="kompilacja")
     _profil(os.environ.get("JARVO_WIEDZA_PROFIL") or "jarvo")
+    if argv[0] == "pytanie":                    # panel: {system, tresc, tokeny, szybko} na stdin, sama odpowiedź na stdout
+        p = json.load(sys.stdin)
+        print(zapytaj(p["system"], p["tresc"], p["tokeny"], 0.1, p["szybko"]))
+        return 0
     api["model"] = lambda s, u, n, szybko=False: zapytaj(s, u, n, 0.1, szybko)
     return wiedza(api, "main", argv=argv[1:])
 

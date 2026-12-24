@@ -1,8 +1,10 @@
 //! Raporty rutyn (hq/plugin/raporty.py): archiwum raportów rutyn floty dla kanału „Aktualizacje”, bez Pythona.
-//! Trasy: `GET /raporty`, `GET /raporty/kalendarz`, `POST /raporty/przeczytane`, `GET /raporty/przeglad`,
-//! `POST /raporty/przeglad` (bez prefiksu wtyczki; rodzic dokłada prefiks i wewnętrzne uwierzytelnienie).
+//! Trasy: `GET /raporty`, `GET /raporty/kalendarz`, `POST /raporty/przeczytane` (Historia), `GET /aktualizacje`,
+//! `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}`, `POST /aktualizacje/obejrzane` (lista redaktora); bez
+//! prefiksu wtyczki, rodzic dokłada prefiks i wewnętrzne uwierzytelnienie.
 //! Streszczenie raportu i parsowanie zapisu przebiegu crona są w podmodule `streszczenie`.
 
+mod redaktor;
 mod streszczenie;
 
 use crate::pliki::{MSG_MISSING, blad_pola, parametry_zapytania};
@@ -35,9 +37,10 @@ const LIMIT: i64 = 40;
 const LIMIT_MAKS: i64 = 100;
 const KALENDARZ_OKNO_S: f64 = 62.0 * 86400.0;
 const KALENDARZ_MAKS: i64 = 5000;
-const PRZEGLAD_OKNO_S: f64 = 2.0 * 86400.0;
-const PRZEGLAD_IDS_MAKS: usize = 100;
-const WEWNETRZNE: [&str; 3] = ["jarvo-patrol", "jarvo-knowledge-freshness", "jarvo-new-versions"];
+/// Raport z rozstrzygnięciem redaktora (`los`: sprawa, powtorka, reszta albo brak).
+const WYBOR: &str = "SELECT raporty.*, (SELECT los FROM losy WHERE raport_id = raporty.id) AS los FROM raporty";
+/// Wyniki zadań i końce prac: w rozmowach już stoją jako własne wpisy, więc raporty do rozmów i oś floty ich nie biorą.
+pub(crate) const BEZ_PRAC: &str = "rodzaj NOT IN ('karta', 'praca')";
 const RODZAJ_GLOWNY: &str = "jarvo-daily-brief";
 const ARCHIWUM_PL: &str = "Archiwum raportów jest niedostępne.";
 const ARCHIWUM_EN: &str = "The report archive is unavailable.";
@@ -103,10 +106,6 @@ fn zadanie_pasuje(s: &str) -> bool {
     true
 }
 
-fn prawda_tekstu(wartosc: Option<&str>) -> bool {
-    wartosc.is_some_and(|s| !s.is_empty())
-}
-
 /// `Path.read_text()` w trybie tekstowym: uniwersalne końce linii (`\r\n` i `\r` → `\n`).
 fn normalizuj_konce_linii(s: &str) -> String {
     if !s.contains('\r') {
@@ -129,107 +128,6 @@ fn normalizuj_konce_linii(s: &str) -> String {
 
 fn tekst_z<'a>(v: &'a Value, klucz: &str) -> &'a str {
     v.get(klucz).and_then(Value::as_str).unwrap_or("")
-}
-
-fn f64_z(v: &Value, klucz: &str) -> f64 {
-    v.get(klucz).and_then(Value::as_f64).unwrap_or(0.0)
-}
-
-fn prawda_z(v: &Value, klucz: &str) -> bool {
-    v.get(klucz).is_some_and(json::prawdziwa)
-}
-
-fn waga_karty(rodzaj: &str) -> u8 {
-    match rodzaj {
-        "brief" => 0,
-        "decyzja" => 1,
-        "problem" => 2,
-        _ => 3,
-    }
-}
-
-/// Raporty jednego dnia (pola widoku) → {karty, system} (karty_dnia z raporty.py).
-pub(crate) fn karty_dnia(raporty: &[Value]) -> Value {
-    let mut posortowane: Vec<&Value> = raporty.iter().collect();
-    posortowane.sort_by(|a, b| {
-        let ta = f64_z(a, "ts");
-        let tb = f64_z(b, "ts");
-        match tb.partial_cmp(&ta) {
-            Some(std::cmp::Ordering::Equal) | None => tekst_z(a, "id").cmp(tekst_z(b, "id")),
-            Some(porzadek) => porzadek,
-        }
-    });
-    let mut karty: Vec<(String, Vec<Value>)> = Vec::new();
-    let mut system_lista: Vec<Value> = Vec::new();
-    for r in posortowane {
-        let rodzaj = tekst_z(r, "rodzaj");
-        let stan = r.get("stan").and_then(Value::as_str);
-        if WEWNETRZNE.contains(&rodzaj) && !matches!(stan, Some("problem" | "decyzja")) {
-            system_lista.push(r.clone());
-        } else {
-            let profil = tekst_z(r, "profil").to_owned();
-            if let Some(i) = karty.iter().position(|para| para.0 == profil) {
-                karty[i].1.push(r.clone());
-            } else {
-                karty.push((profil, vec![r.clone()]));
-            }
-        }
-    }
-    let mut out: Vec<Value> = Vec::with_capacity(karty.len());
-    for (profil, mut lista) in karty {
-        lista.sort_by_key(|r| tekst_z(r, "rodzaj") != RODZAJ_GLOWNY);
-        let otwarte: Vec<&Value> = lista.iter().filter(|r| !prawda_z(r, "przeglad")).collect();
-        let zostalo = !otwarte.is_empty();
-        let zrodlo: Vec<&Value> = if otwarte.is_empty() {
-            lista.iter().collect()
-        } else {
-            otwarte
-        };
-        let ma_decyzje = zrodlo
-            .iter()
-            .any(|r| r.get("stan").and_then(Value::as_str) == Some("decyzja"));
-        let ma_problem = zrodlo
-            .iter()
-            .any(|r| r.get("stan").and_then(Value::as_str) == Some("problem"));
-        let ma_brief = lista.iter().any(|r| tekst_z(r, "rodzaj") == RODZAJ_GLOWNY);
-        let rodzaj = if ma_brief {
-            "brief"
-        } else if ma_decyzje {
-            "decyzja"
-        } else if ma_problem {
-            "problem"
-        } else {
-            "raport"
-        };
-        let mut ts_max = f64_z(&lista[0], "ts");
-        for r in &lista[1..] {
-            let t = f64_z(r, "ts");
-            if t > ts_max {
-                ts_max = t;
-            }
-        }
-        let mut karta = Map::new();
-        karta.insert("klucz".to_owned(), Value::String(profil.clone()));
-        karta.insert("profil".to_owned(), Value::String(profil));
-        karta.insert("rodzaj".to_owned(), Value::String(rodzaj.to_owned()));
-        karta.insert("ts".to_owned(), Value::from(ts_max));
-        karta.insert("raporty".to_owned(), Value::Array(lista));
-        karta.insert("zostalo".to_owned(), Value::Bool(zostalo));
-        out.push(Value::Object(karta));
-    }
-    out.sort_by(|a, b| {
-        let wa = waga_karty(tekst_z(a, "rodzaj"));
-        let wb = waga_karty(tekst_z(b, "rodzaj"));
-        wa.cmp(&wb).then_with(|| {
-            let ta = f64_z(a, "ts");
-            let tb = f64_z(b, "ts");
-            tb.partial_cmp(&ta).unwrap_or(std::cmp::Ordering::Equal)
-        })
-    });
-    let mut wynik = Map::new();
-    wynik.insert("karty".to_owned(), Value::Array(out));
-    wynik.insert("system".to_owned(), Value::Array(system_lista));
-    Value::Object(wynik)
 }
 
 fn czas_teraz() -> f64 {
@@ -378,7 +276,7 @@ struct Wiersz {
     ts: f64,
     tekst: String,
     blad: i64,
-    przeglad: Option<String>,
+    los: Option<String>,
     streszczenie: Value,
 }
 
@@ -438,6 +336,7 @@ impl Archiwum {
         let db = Connection::open_with_flags(&self.plik, flagi)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch(SCHEMAT)?;
+        db.execute_batch(redaktor::SCHEMAT)?;
         let mut kolumny = HashSet::new();
         {
             let mut stmt = db.prepare("PRAGMA table_info(raporty)")?;
@@ -446,10 +345,8 @@ impl Archiwum {
                 kolumny.insert(k?);
             }
         }
-        for kolumna in ["streszczenie", "przeglad"] {
-            if !kolumny.contains(kolumna) {
-                db.execute(&format!("ALTER TABLE raporty ADD COLUMN {kolumna} TEXT"), [])?;
-            }
+        if !kolumny.contains("streszczenie") {
+            db.execute("ALTER TABLE raporty ADD COLUMN streszczenie TEXT", [])?;
         }
         if !kolumny.contains("sesja") {
             db.execute_batch(
@@ -508,7 +405,7 @@ impl Archiwum {
                 ts: r.get("ts")?,
                 tekst: r.get("tekst")?,
                 blad: r.get("blad")?,
-                przeglad: r.get("przeglad")?,
+                los: r.get("los")?,
                 streszczenie,
             })
         })?;
@@ -525,17 +422,6 @@ impl Archiwum {
             self.uaktualnij_streszczenie(db, w)?;
         }
         Ok(wynik)
-    }
-
-    fn przeglad_wewnetrzny(&self, db: &Connection, od: f64, przed: f64) -> Result<Value, BladArchiwum> {
-        let granica = self.przeczytane_do(db)?;
-        let wiersze = self.wiersze(
-            db,
-            "SELECT * FROM raporty WHERE ts >= ? AND ts < ? ORDER BY ts DESC LIMIT ?",
-            &[SqlValue::Real(od), SqlValue::Real(przed), SqlValue::Integer(LIMIT_MAKS)],
-        )?;
-        let widoki: Vec<Value> = wiersze.iter().map(|w| do_widoku(w, granica)).collect();
-        Ok(karty_dnia(&widoki))
     }
 
     fn rodzaje(&self, db: &Connection) -> Result<Value, BladArchiwum> {
@@ -607,16 +493,6 @@ impl Archiwum {
                 ],
             )
         }
-    }
-
-    fn nieprzeczytane(&self, db: &Connection) -> Result<i64, BladArchiwum> {
-        let (od, przed) = granice_dnia(self.zegar());
-        let p = self.przeglad_wewnetrzny(db, od, przed)?;
-        let karty = p.get("karty").and_then(Value::as_array).cloned().unwrap_or_default();
-        Ok(karty
-            .iter()
-            .filter(|k| k.get("zostalo").is_some_and(json::prawdziwa))
-            .count() as i64)
     }
 
     // ------------------------------------------------------------------------------------------- zbieranie
@@ -832,7 +708,7 @@ impl Archiwum {
             return Ok(Vec::new());
         }
         let db = self.baza(&mut wewn.db)?;
-        raporty_dla_rozmow(db, "WHERE r.ts >= ?", &[SqlValue::Real(od)])
+        raporty_dla_rozmow(db, &format!("WHERE r.ts >= ? AND r.{BEZ_PRAC}"), &[SqlValue::Real(od)])
     }
 
     /// Wątek tła silnika: zbiera co RUNDA_S; zwraca {nieprzeczytane, nowe: [{id, rodzaj, nazwa, ts}]} albo None.
@@ -848,6 +724,7 @@ impl Archiwum {
             wewn.runda_at = teraz;
         }
         let nowe = self.zbierz()?;
+        self.zbierz_prace()?;
         if let Some(po_nowych) = po_nowych {
             let oczekujace = {
                 let mut wewn = self.blokada();
@@ -898,7 +775,7 @@ impl Archiwum {
             return Ok(Value::Object(m));
         }
         let db = self.baza(&mut wewn.db)?;
-        let nieprzeczytane = self.nieprzeczytane(db)?;
+        let nieprzeczytane = self.nieobejrzane(db)?;
         let przeczytane_do = self.przeczytane_do(db)?;
         let mut m = Map::new();
         m.insert("nieprzeczytane".to_owned(), Value::from(nieprzeczytane));
@@ -941,7 +818,7 @@ impl Archiwum {
                 gdzie.push("ts >= ?".to_owned());
                 arg.push(SqlValue::Real(o));
             }
-            let mut sql = String::from("SELECT * FROM raporty");
+            let mut sql = String::from(WYBOR);
             if !gdzie.is_empty() {
                 sql.push_str(" WHERE ");
                 sql.push_str(&gdzie.join(" AND "));
@@ -951,7 +828,7 @@ impl Archiwum {
             let wiersze = self.wiersze(db, &sql, &arg)?;
             let granica = self.przeczytane_do(db)?;
             let rodzaje = self.rodzaje(db)?;
-            let nieprzeczytane = self.nieprzeczytane(db)?;
+            let nieprzeczytane = self.nieobejrzane(db)?;
             let mut sasiedzi: Vec<(&'static str, Value)> = Vec::new();
             if let Some(o) = od {
                 let (warunek, tyl) = match rodzaj.filter(|r| !r.is_empty()) {
@@ -1028,7 +905,7 @@ impl Archiwum {
             let mut wpisy: Vec<Value> = Vec::new();
             {
                 let mut stmt = db.prepare(
-                    "SELECT profil, ts, rodzaj, blad, przeglad FROM raporty WHERE ts >= ? AND ts < ? \
+                    "SELECT profil, ts, rodzaj, blad FROM raporty WHERE ts >= ? AND ts < ? \
                      ORDER BY ts LIMIT ?",
                 )?;
                 let wiersze = stmt.query_map(rusqlite::params![od, do_, KALENDARZ_MAKS], |r| {
@@ -1037,18 +914,14 @@ impl Archiwum {
                         r.get::<_, f64>(1)?,
                         r.get::<_, String>(2)?,
                         r.get::<_, i64>(3)?,
-                        r.get::<_, Option<String>>(4)?,
                     ))
                 })?;
                 for w in wiersze {
-                    let (profil, ts, rodzaj, blad, przeglad) = w?;
+                    let (profil, ts, rodzaj, blad) = w?;
                     let mut m = Map::new();
                     m.insert("ts".to_owned(), Value::from(ts));
                     m.insert("rodzaj".to_owned(), Value::String(grupa_raportu(&profil, &rodzaj)));
-                    m.insert(
-                        "nowy".to_owned(),
-                        Value::Bool(ts > granica && !prawda_tekstu(przeglad.as_deref())),
-                    );
+                    m.insert("nowy".to_owned(), Value::Bool(ts > granica));
                     m.insert("blad".to_owned(), Value::Bool(blad != 0));
                     wpisy.push(Value::Object(m));
                 }
@@ -1084,62 +957,10 @@ impl Archiwum {
              ON CONFLICT(klucz) DO UPDATE SET wartosc = excluded.wartosc",
             rusqlite::params![repr_float_py(nowy)],
         )?;
-        let nieprzeczytane = self.nieprzeczytane(db)?;
+        let nieprzeczytane = self.nieobejrzane(db)?;
         let mut m = Map::new();
         m.insert("nieprzeczytane".to_owned(), Value::from(nieprzeczytane));
         m.insert("przeczytane_do".to_owned(), Value::from(nowy));
-        Ok(Value::Object(m))
-    }
-
-    pub(crate) fn przeglad(&self, od: f64, przed: f64) -> Result<Value, BladArchiwum> {
-        let p = {
-            let mut wewn = self.blokada();
-            if wewn.db.is_none() && !self.plik.exists() {
-                let mut m = Map::new();
-                m.insert("karty".to_owned(), Value::Array(Vec::new()));
-                m.insert("system".to_owned(), Value::Array(Vec::new()));
-                m.insert("razem".to_owned(), Value::from(0i64));
-                m.insert("zostalo".to_owned(), Value::from(0i64));
-                return Ok(Value::Object(m));
-            }
-            let db = self.baza(&mut wewn.db)?;
-            self.przeglad_wewnetrzny(db, od, przed)?
-        };
-        let karty = p.get("karty").and_then(Value::as_array).cloned().unwrap_or_default();
-        let system_val = p.get("system").cloned().unwrap_or_else(|| Value::Array(Vec::new()));
-        let razem = karty.len() as i64;
-        let zostalo = karty
-            .iter()
-            .filter(|k| k.get("zostalo").is_some_and(json::prawdziwa))
-            .count() as i64;
-        let mut wynik = Map::new();
-        wynik.insert("karty".to_owned(), Value::Array(karty));
-        wynik.insert("system".to_owned(), system_val);
-        wynik.insert("razem".to_owned(), Value::from(razem));
-        wynik.insert("zostalo".to_owned(), Value::from(zostalo));
-        Ok(Value::Object(wynik))
-    }
-
-    pub(crate) fn oznacz(&self, ids: &[String], stan: Option<&str>) -> Result<Value, BladArchiwum> {
-        let mut wewn = self.blokada();
-        let db = self.baza(&mut wewn.db)?;
-        let n: i64 = if ids.is_empty() {
-            0
-        } else {
-            let placeholders = std::iter::repeat_n("?", ids.len()).collect::<Vec<_>>().join(",");
-            let sql = format!("UPDATE raporty SET przeglad = ? WHERE id IN ({placeholders})");
-            let mut arg: Vec<SqlValue> = Vec::with_capacity(ids.len() + 1);
-            arg.push(match stan {
-                Some(s) => SqlValue::Text(s.to_owned()),
-                None => SqlValue::Null,
-            });
-            arg.extend(ids.iter().map(|id| SqlValue::Text(id.clone())));
-            db.execute(&sql, rusqlite::params_from_iter(arg.iter()))? as i64
-        };
-        let nieprzeczytane = self.nieprzeczytane(db)?;
-        let mut m = Map::new();
-        m.insert("nieprzeczytane".to_owned(), Value::from(nieprzeczytane));
-        m.insert("oznaczone".to_owned(), Value::from(n));
         Ok(Value::Object(m))
     }
 }
@@ -1154,17 +975,8 @@ fn do_widoku(w: &Wiersz, granica: f64) -> Value {
     m.insert("ts".to_owned(), Value::from(w.ts));
     m.insert("tekst".to_owned(), Value::String(w.tekst.clone()));
     m.insert("blad".to_owned(), Value::Bool(w.blad != 0));
-    m.insert(
-        "przeglad".to_owned(),
-        match &w.przeglad {
-            Some(p) => Value::String(p.clone()),
-            None => Value::Null,
-        },
-    );
-    m.insert(
-        "nowy".to_owned(),
-        Value::Bool(w.ts > granica && !prawda_tekstu(w.przeglad.as_deref())),
-    );
+    m.insert("los".to_owned(), Value::from(w.los.clone()));
+    m.insert("nowy".to_owned(), Value::Bool(w.ts > granica));
     m.insert(
         "sedno".to_owned(),
         s.get("sedno").cloned().unwrap_or_else(|| Value::String(String::new())),
@@ -1297,6 +1109,12 @@ fn uruchom_obserwatora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub, rej: 
                 std::thread::sleep(Duration::from_secs(2));
             }
         });
+}
+
+fn uruchom_redaktora(archiwum: Arc<Archiwum>, hub: crate::strumien::Hub) {
+    let _ = std::thread::Builder::new()
+        .name("jarvo-redaktor".to_owned())
+        .spawn(move || redaktor::petla(&archiwum, || odswiez_liste(&archiwum, &hub)));
 }
 
 pub(crate) const MSG_FLOAT: &str = "Input should be a valid number, unable to parse string as a number";
@@ -1603,15 +1421,6 @@ fn blad_do() -> Response {
     crate::blad(422, "zle_dane", "Niepoprawne dane (do).", "Invalid data (do).")
 }
 
-fn blad_ids_stan() -> Response {
-    crate::blad(
-        422,
-        "zle_dane",
-        "Niepoprawne dane (ids, stan).",
-        "Invalid data (ids, stan).",
-    )
-}
-
 async fn raporty_przeczytane(State(stan): State<Stan>, request: Request) -> Response {
     let bajty = match axum::body::to_bytes(request.into_body(), usize::MAX).await {
         Ok(b) => b,
@@ -1639,87 +1448,75 @@ async fn raporty_przeczytane(State(stan): State<Stan>, request: Request) -> Resp
     }
 }
 
-async fn raporty_przeglad(State(stan): State<Stan>, request: Request) -> Response {
-    let parametry = parametry_zapytania(request.uri().query());
-    let mut bledy: Vec<Value> = Vec::new();
-    let od = odczytaj_float_obowiazkowy(&parametry, "od", &mut bledy);
-    let przed = odczytaj_float_obowiazkowy(&parametry, "przed", &mut bledy);
-    if !bledy.is_empty() {
-        return odpowiedz_walidacji(bledy);
-    }
+async fn aktualizacje(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    let (Some(od), Some(przed)) = (od, przed) else {
-        return odpowiedz_walidacji(bledy);
-    };
-    let roznica = przed - od;
-    if roznica.is_nan() || roznica <= 0.0 || roznica > PRZEGLAD_OKNO_S {
-        return crate::blad(
-            422,
-            "zle_dane",
-            "Niepoprawny zakres dnia (od, przed).",
-            "Invalid day range (od, przed).",
-        );
-    }
     let archiwum = stan.archiwum.clone();
-    odpowiedz_archiwum(w_tle(move || archiwum.przeglad(od, przed)).await)
+    odpowiedz_archiwum(w_tle(move || archiwum.aktualizacje()).await)
 }
 
-async fn raporty_oznacz(State(stan): State<Stan>, request: Request) -> Response {
-    let bajty = match axum::body::to_bytes(request.into_body(), usize::MAX).await {
-        Ok(b) => b,
-        Err(_) => return blad_wewnetrzny(),
-    };
-    let Some(cialo) = json_z_bajtow(&bajty[..]) else {
-        return blad_ids_stan();
-    };
-    let Some(obj) = cialo.as_object() else {
-        return blad_ids_stan();
-    };
-    let Some(ids_val) = obj.get("ids") else {
-        return blad_ids_stan();
-    };
-    let Some(stan_val) = obj.get("stan") else {
-        return blad_ids_stan();
-    };
-    let stan_wartosc: Option<Option<String>> = match stan_val {
-        Value::Null => Some(None),
-        Value::String(s) if s == "gotowe" || s == "pominiete" => Some(Some(s.clone())),
-        _ => None,
-    };
-    let Some(stan_wartosc) = stan_wartosc else {
-        return blad_ids_stan();
-    };
-    let Some(ids_arr) = ids_val.as_array() else {
-        return blad_ids_stan();
-    };
-    if !(1..=PRZEGLAD_IDS_MAKS).contains(&ids_arr.len()) {
-        return blad_ids_stan();
-    }
-    let mut ids: Vec<String> = Vec::with_capacity(ids_arr.len());
-    for item in ids_arr {
-        let Value::String(s) = item else {
-            return blad_ids_stan();
-        };
-        let dlugosc = s.chars().count();
-        if !(1..=400).contains(&dlugosc) {
-            return blad_ids_stan();
-        }
-        ids.push(s.clone());
+fn brak_sprawy() -> Response {
+    crate::blad(404, "brak", "Nie ma takiej sprawy.", "No such item.")
+}
+
+async fn aktualizacje_wpisy(
+    State(stan): State<Stan>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    request: Request,
+) -> Response {
+    if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
+        return odmowa;
     }
     let archiwum = stan.archiwum.clone();
-    match w_tle(move || archiwum.oznacz(&ids, stan_wartosc.as_deref())).await {
-        Ok(v) => {
-            let nieprzeczytane = v.get("nieprzeczytane").cloned().unwrap_or(Value::Null);
-            let mut event = Map::new();
-            event.insert("nieprzeczytane".to_owned(), nieprzeczytane);
-            event.insert("przeglad".to_owned(), Value::Bool(true));
-            stan.hub.nadaj("raporty.licznik", Value::Object(event), None);
-            crate::odpowiedz_json(200, &v)
-        }
-        Err(blad) => odpowiedz_bledu_tla(blad),
+    match w_tle(move || Ok(archiwum.wpisy_sprawy(id)?.unwrap_or(Value::Null))).await {
+        Ok(Value::Null) => brak_sprawy(),
+        wynik => odpowiedz_archiwum(wynik),
     }
+}
+
+/// Licznik i sygnał dla innych urządzeń, żeby pokazały tę samą listę.
+fn odswiez_liste(archiwum: &Archiwum, hub: &crate::strumien::Hub) {
+    if let Ok(Value::Object(mut licznik)) = archiwum.licznik() {
+        licznik.insert("lista".to_owned(), Value::Bool(true));
+        hub.nadaj("raporty.licznik", Value::Object(licznik), None);
+    }
+}
+
+async fn aktualizacje_zmien(
+    State(stan): State<Stan>,
+    axum::extract::Path(id): axum::extract::Path<i64>,
+    request: Request,
+) -> Response {
+    let Ok(bajty) = axum::body::to_bytes(request.into_body(), usize::MAX).await else {
+        return blad_wewnetrzny();
+    };
+    let Some(akcja) = json_z_bajtow(&bajty).as_ref().and_then(redaktor::Akcja::z_json) else {
+        return crate::blad(422, "zle_dane", "Niepoprawne dane (akcja).", "Invalid data (akcja).");
+    };
+    let archiwum = stan.archiwum.clone();
+    let hub = stan.hub.clone();
+    let wynik = w_tle(move || {
+        if !archiwum.zmien_sprawe(id, akcja)? {
+            return Ok(Value::Null);
+        }
+        odswiez_liste(&archiwum, &hub);
+        archiwum.aktualizacje()
+    })
+    .await;
+    match wynik {
+        Ok(Value::Null) => brak_sprawy(),
+        wynik => odpowiedz_archiwum(wynik),
+    }
+}
+
+async fn aktualizacje_obejrzane(State(stan): State<Stan>) -> Response {
+    let archiwum = stan.archiwum.clone();
+    let wynik = w_tle(move || archiwum.obejrzane()).await;
+    if let Ok(v) = &wynik {
+        stan.hub.nadaj("raporty.licznik", v.clone(), None);
+    }
+    odpowiedz_archiwum(wynik)
 }
 
 pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) -> axum::Router {
@@ -1732,13 +1529,19 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, rej: crate::rejes
         }
         let archiwum_obs = archiwum.clone();
         let hub_obs = hub.clone();
-        OBSERWATOR.call_once(move || uruchom_obserwatora(archiwum_obs, hub_obs, rej));
+        OBSERWATOR.call_once(move || {
+            uruchom_redaktora(archiwum_obs.clone(), hub_obs.clone());
+            uruchom_obserwatora(archiwum_obs, hub_obs, rej);
+        });
     }
     Router::new()
         .route("/raporty", get(raporty_lista))
         .route("/raporty/kalendarz", get(raporty_kalendarz))
         .route("/raporty/przeczytane", post(raporty_przeczytane))
-        .route("/raporty/przeglad", get(raporty_przeglad).post(raporty_oznacz))
+        .route("/aktualizacje", get(aktualizacje))
+        .route("/aktualizacje/obejrzane", post(aktualizacje_obejrzane))
+        .route("/aktualizacje/{id}", post(aktualizacje_zmien))
+        .route("/aktualizacje/{id}/wpisy", get(aktualizacje_wpisy))
         .with_state(Stan { archiwum, hub })
 }
 
@@ -1755,7 +1558,7 @@ mod testy {
                 wpisane.push((
                     tekst_z(r, "rodzaj").to_owned(),
                     tekst_z(r, "tekst").to_owned(),
-                    prawda_z(r, "blad"),
+                    r.get("blad").is_some_and(json::prawdziwa),
                     tekst_z(r, "sesja").to_owned(),
                 ));
             }

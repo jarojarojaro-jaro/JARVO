@@ -202,13 +202,17 @@ Object.assign(api, {
   limity: (swieze) => zadanie("GET", swieze ? "/limity?swieze=1" : "/limity"),
   // REACTOR serwera GPU obok rozmowy Kernela i rozmowy z modelem Local AI (plugin_api.py GET /reactor; {ok: false}, gdy serwer nie działa)
   reaktor: () => zadanie("GET", "/reactor"),
-  // Aktualizacje (raporty.rs): archiwum raportów rutyn, znacznik przeczytanych Historii i karty Przeglądu dnia
+  // Aktualizacje (raporty.rs): lista spraw redaktora i Historia (wszystkie wpisy, znacznik przeczytanych)
+  aktualizacje: {
+    lista: () => zadanie("GET", "/aktualizacje"),
+    wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
+    zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana),   // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}
+    obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
+  },
   raporty: {
     lista: (p) => zadanie("GET", `/raporty${zapytanieUrl(p)}`),                // {rodzaj, od, przed, limit}
     kalendarz: (p) => zadanie("GET", `/raporty/kalendarz${zapytanieUrl(p)}`),  // {od, do}: miesiąc widoku
     przeczytane: (ts) => zadanie("POST", "/raporty/przeczytane", { do: ts }),
-    przeglad: (p) => zadanie("GET", `/raporty/przeglad${zapytanieUrl(p)}`),   // {od, przed}: dzień przeglądu
-    oznacz: (ids, stan) => zadanie("POST", "/raporty/przeglad", { ids, stan }), // stan: gotowe | pominiete
   },
   aplikacja: () => zadanie("GET", "/app"),
   agenci: () => zadanie("GET", "/agenci"),

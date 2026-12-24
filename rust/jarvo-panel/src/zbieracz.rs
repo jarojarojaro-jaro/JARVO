@@ -2102,7 +2102,10 @@ impl Zbieracz {
         let mut nowy_znak = znak;
         let wiersze = zapytanie_arc(
             &conn,
-            "SELECT rowid, * FROM raporty WHERE rowid > ? ORDER BY rowid",
+            &format!(
+                "SELECT rowid, * FROM raporty WHERE rowid > ? AND {} ORDER BY rowid",
+                crate::raporty::BEZ_PRAC
+            ),
             &[SqlValue::Integer(znak)],
         )?;
         for r in wiersze {
