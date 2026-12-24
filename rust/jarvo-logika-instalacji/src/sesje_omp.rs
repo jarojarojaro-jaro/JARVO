@@ -4182,6 +4182,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             if id_e.is_some() && id_e == stat {
                 let zapisz = {
                     let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+                    let st = &mut *st;
                     st.statystyki = None;
                     let ma_dane = get(&e, "data").is_some_and(Value::is_object);
                     zakoncz_statystyki(
