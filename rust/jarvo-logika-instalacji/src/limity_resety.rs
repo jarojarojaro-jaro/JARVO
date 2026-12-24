@@ -164,7 +164,7 @@ pub fn zapisz(plik: &Path, raporty: &Value, historia: impl FnOnce() -> Option<Va
     let czytaj_stan = || {
         fs::read(plik)
             .ok()
-            .and_then(|b| jarvo_fundament::json::z_bajtow::<Value>(&b).ok())
+            .and_then(|b| jarvo_fundament::json::z_bajtow(&b).ok())
     };
     if nowe.is_empty() && !plik.exists() {
         return Vec::new();
