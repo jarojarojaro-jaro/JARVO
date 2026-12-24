@@ -63,7 +63,7 @@ Liczniki i stan agenta, wyniki, salda i pytania o handel na niby, listy ofert be
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował, machnął ręką albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona, naprawiona albo że termin minął.
 
 JAK PISZESZ
-- Do niego na „Ty”, zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, nazw plików i ścieżek, nazw stref czasu i myślników.
+- Do niego na „Ty”, o agentach w trzeciej osobie („Hacker zrobi”, nigdy „zrobię” ani „Was”), zwykłymi słowami, pełnymi zdaniami, jak do kolegi, który nie śledził tematu. Bez skrótów, numerów zadań, nazw plików i ścieżek, nazw stref czasu i myślników.
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - Agentów nazywaj dokładnie tak, jak stoi w linii AGENCI, a właściciela „Ty”: jego imię we wpisie to on, nie agent o podobnym imieniu.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze i ile jest pytań.
@@ -324,7 +324,18 @@ static OSOBISTE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
 static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|angielski|mieszkam|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
+    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
+        .expect("stały wzorzec")
+});
+static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]\s+|\n+").expect("stały wzorzec"));
+/// Coś nie działa, a nie „nie zdążył” albo „przepadło”.
+static AWARIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)nie dział|nie startuj|nie wystart|nie odpowiad|nie ma (?:\w+ )?(?:narzędzi|dostępu|telefonu)|bez (?:telefonu|dostępu|narzędzi)|padł|błąd|błęd|awari|rozładow|zepsu|przerwan|nie zadział")
+        .expect("stały wzorzec")
+});
+/// Prośba o pieniądze we wpisie agenta: kwota i ruch, którego agent sam nie zrobi.
+static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:zasil|wpłac|fundu|doładuj|kupuj|kupić|opłac|zapłac|płacimy|wpisow).*\d|\d.*(?:zasil|wpłac|fundu|doładuj|kupić|opłac|zapłac|płacimy|wpisow)")
         .expect("stały wzorzec")
 });
 static GUST: LazyLock<Regex> = LazyLock::new(|| {
@@ -342,6 +353,9 @@ static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b").expect("stały wzorzec")
 });
 static ZAROBIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)wpłynę|dostałeś|wygra|przyznan").expect("stały wzorzec"));
+/// Pytanie, na które odpowiada się treścią, a nie „tak”.
+static PODAJ: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]|gdzie|kiedy|któr|czy podasz)").expect("stały wzorzec"));
 static O_DANE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]\w*|gdzie|kiedy|od kiedy|który\w*|czy podasz|czy masz|czy znasz|czy skończył\w*|czy mieszkasz)\b")
         .expect("stały wzorzec")
@@ -631,12 +645,18 @@ pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
 }
 
 fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
-    d.tekst.chars().count() <= 900
-        && ODPUSCIL.is_match(&d.tekst)
-        && SLOWO.find_iter(&d.tekst).any(|m| {
+    // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
+    let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 {
+        vec![&d.tekst]
+    } else {
+        KONCE_ZDAN.split(&d.tekst).collect()
+    };
+    zdania.iter().filter(|z| ODPUSCIL.is_match(z)).any(|z| {
+        SLOWO.find_iter(z).any(|m| {
             let s = bez_ogonkow(m.as_str());
             nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
         })
+    })
 }
 
 /// Karta bez tego, co odpuścił: `None`, gdy o niej samej już zdecydował albo nic z niej nie zostało.
@@ -1093,6 +1113,8 @@ impl Sprawdzanie<'_> {
             Some("bez źródła".to_owned())
         } else if NAZWA_PLIKU.is_match(&t.pl) {
             Some("nazwa pliku".to_owned())
+        } else if t.pl.to_lowercase().contains("twoje przypomnienie") {
+            Some("o tym, że to przypomnienie, mówi karta".to_owned())
         } else if t.pl.chars().count() > maks {
             Some("za długie".to_owned())
         } else if let Some(l) = podstawa.obca_liczba(&t.pl).or_else(|| podstawa.obca_liczba(&t.en)) {
@@ -1219,7 +1241,8 @@ pub fn przyjmij(
                         po_tak,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
                         // „to czy tamto” nie ma odpowiedzi „tak”
-                        dane: p.get("dane").and_then(Value::as_bool) == Some(true) || ALBO.is_match(pole(p, "pl")),
+                        dane: p.get("dane").and_then(Value::as_bool) == Some(true) || ALBO.is_match(pole(p, "pl"))
+ || PODAJ.is_match(pole(p, "pl")),
                         ..Pytanie::default()
                     });
                 }
@@ -1270,6 +1293,11 @@ pub fn przyjmij(
             karta.rodzaj = "wiedz".to_owned();
         } else if rodzaj == "wiedz" && ZAROBIL.is_match(&calosc) && !ZLA_WIADOMOSC.is_match(&calosc) {
             karta.rodzaj = "gotowe".to_owned();
+        }
+        if rodzaj == "zepsute" && !AWARIA.is_match(&calosc) {
+            wynik.odrzucone.append(&mut sp.odrzucone);
+            wynik.odrzucone.push(format!("nic dla niego nie zmienia: {}", karta.tytul.pl));
+            continue;
         }
         let zamowiona = zrodla.iter().any(|z| wpisy.iter().any(|w| w.id == *z && w.przypomnienie));
         if karta.rodzaj == "wiedz" && !zamowiona && !O_PIENIADZACH.is_match(&calosc) {
@@ -1522,6 +1550,36 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
     u
 }
 
+/// Pytania agentów o pieniądze, których nie ma na żadnej karcie: tych nie wolno zgubić.
+pub fn prosby_o_pieniadze(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
+    let karty: Vec<HashSet<String>> = wynik
+        .karty
+        .iter()
+        .map(|(_, k)| k)
+        .chain(sprawy.iter().map(|s| &s.karta))
+        .map(|k| znaczace(&tekst_karty(k)).into_iter().chain(nazwy(&tekst_karty(k))).collect())
+        .collect();
+    let mut u = Vec::new();
+    for (i, w) in wpisy.iter().enumerate() {
+        for l in w.tekst.lines().filter(|l| l.contains('?') && PROSBA_O_PIENIADZE.is_match(l) && !NA_NIBY.is_match(l)) {
+            let slowa: HashSet<String> = znaczace(l).into_iter().chain(nazwy_od_poczatku(l)).collect();
+            if !karty.iter().any(|k| slowa.intersection(k).count() >= 3.min(slowa.len())) {
+                u.push(format!(
+                    "W{} pyta o pieniądze, a tego nie ma na żadnej karcie: „{}”. Dodaj pytanie z powodem „platnosc”, chyba \
+                     że już to rozstrzygnął",
+                    i + 1,
+                    skroc(l.trim(), 260)
+                ));
+            }
+        }
+    }
+    u
+}
+
+fn nazwy_od_poczatku(tekst: &str) -> HashSet<String> {
+    nazwy_z_poczatku(tekst).into_iter().map(|n| n.chars().take(6).collect()).collect()
+}
+
 /// Co model pominął, a może nie powinien: pytania agentów (`pytane`: numer wpisu od 1 i tekst), których nie obejmuje
 /// żadna karta, zadania, które nic nie zrobiły, i zamówione przypomnienia. Pominąć wolno, ale świadomie: model dostaje
 /// je jeszcze raz przed oczy.
@@ -1555,6 +1613,7 @@ pub fn pominiete(pytane: &[(usize, String)], wynik: &Wynik, sprawy: &[Sprawa], w
             )
         })
         .collect();
+    u.extend(prosby_o_pieniadze(wynik, sprawy, wpisy));
     for (i, w) in wpisy.iter().enumerate() {
         if wynik.karty.iter().any(|(_, k)| k.zrodla.contains(&w.id)) {
             continue;
@@ -1668,6 +1727,8 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
             if let Some(i) = t.to_lowercase().find(&male).filter(|i| t.is_char_boundary(*i) && t.is_char_boundary(i + n.len()))
                 && t[i..i + n.len()] != **n
                 && t[i..i + n.len()].to_lowercase() == male
+                && !t[..i].ends_with(|c: char| c.is_alphanumeric())
+                && !t[i + n.len()..].starts_with(|c: char| c.is_alphanumeric() || c == '@')
             {
                 t.replace_range(i..i + n.len(), n);
             }
@@ -2321,6 +2382,29 @@ mod testy {
         assert_eq!((k.zdania.len(), k.pytania.len()), (1, 2));
         let z = znane_fakty(&k, &dopiski);
         assert_eq!((z.len(), z[0].slowa), (1, Some(2)));
+    }
+
+    #[test]
+    fn prosba_o_pieniadze_nie_ginie() {
+        let w = [wpis(
+            "a",
+            "jarvo-hacker",
+            "4. OOBE (do 24.12): fundujemy portfel agenta Steve Capital min. 20 USDC czy odpuszczamy?\n5. Terminal 3: budujemy dziś agenta?",
+        )];
+        let u = prosby_o_pieniadze(&Wynik::default(), &[], &w);
+        assert_eq!(u.len(), 1);
+        let karta = Karta {
+            tytul: Tekst {
+                pl: "Czy wpłacisz 20 USDC na portfel agenta Steve Capital do OOBE?".to_owned(),
+                en: String::new(),
+            },
+            ..Karta::default()
+        };
+        let wynik = Wynik {
+            karty: vec![(None, karta)],
+            ..Wynik::default()
+        };
+        assert!(prosby_o_pieniadze(&wynik, &[], &w).is_empty());
     }
 
     #[test]

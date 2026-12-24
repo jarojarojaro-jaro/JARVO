@@ -163,7 +163,9 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
     for runda in 0..POPRAWEK {
         let mut do_modelu = uwagi.clone();
         do_modelu.extend(red::oddane(&wynik));
-        if runda == 0 {
+        if runda > 0 {
+            do_modelu.extend(red::prosby_o_pieniadze(&wynik, &w.sprawy, &w.wpisy));
+        } else {
             do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
         }
         if do_modelu.is_empty() {
