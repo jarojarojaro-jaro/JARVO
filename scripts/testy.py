@@ -343,8 +343,10 @@ class Kontrola:
     def __init__(self) -> None:
         self.t0, self.bledy, self.uwagi, self.blokada = time.monotonic(), [], [], threading.Lock()
 
-    def uruchom(self, nazwa: str, argv: list[str], env: dict[str, str], *, przerywalne: bool = False) -> None:
-        """Jeden krok; `przerywalne` kończy po limicie bez błędu (resztę robi ci), pozostałe muszą dobiec."""
+    def uruchom(self, nazwa: str, argv: list[str], env: dict[str, str], *, przerywalne: bool = False,
+                blad: str = r"^(FAILED|ERROR) ") -> None:
+        """Jeden krok; `przerywalne` kończy po limicie bez błędu (resztę robi ci), pozostałe muszą dobiec. `blad`: wzór
+        wiersza, który jest błędem zmiany; inne niepowodzenie z własnym wzorem to uwaga."""
         t = time.monotonic()
         with tempfile.TemporaryFile() as wyjscie:
             if przerywalne and shutil.which("nice"):            # kontrola stałej długości (validate) ma pierwszeństwo
@@ -363,7 +365,11 @@ class Kontrola:
                 p.wait()
             wyjscie.seek(0)
             tekst = wyjscie.read().decode("utf-8", "replace")
-        padly = re.search(r"^(FAILED|ERROR) ", tekst, re.M)
+        padly = re.search(blad, tekst, re.M)
+        if p.returncode and not padly and blad != r"^(FAILED|ERROR) ":
+            with self.blokada:
+                self.uwagi.append(f"{nazwa}: niesprawdzone, bo moduł jarvo_rdzen jest z innego rust/")
+            return
         ostatni = next((w for w in reversed(tekst.splitlines()) if w.strip()), "")[:160]
         with self.blokada:
             if padly or p.returncode not in (0, 5) and not (przerwane and przerywalne):
@@ -398,9 +404,11 @@ def polecenie_szybko(a) -> int:
     powloka = [t for t in testy if "wymaga_bash" in (REPO / t).read_text(encoding="utf-8")]
     with tempfile.TemporaryDirectory(prefix="jarvo-mac-") as kat:
         tory: list[list[tuple]] = [[], []]
+        # moduł sprzed zmiany rust/ wystarcza do zebrania; błędem jest wtedy tylko to, czego nie ma udawany system
+        blad = r"^(FAILED|ERROR) " if rdzen.aktualny(REPO) else r"\((na Windowsie|windows|macos)\)|czego Windows nie ma"
         for system in ("windows", "macos"):
             tory[0].append((f"zebranie testów jak {system}", [*pytest, "-qq", "-p", "udawany_system", "--collect-only", "tests"],
-                            {**env, "JARVO_UDAWANY_SYSTEM": system}))
+                            {**env, "JARVO_UDAWANY_SYSTEM": system}, False, blad))
         jarvo = env.get("JARVO_TEST_BIN") or shutil.which("jarvo")
         if jarvo:
             tory[1].append(("validate", [jarvo, "skrypt", "validate"], {"JARVO_REPO": str(REPO)}))
@@ -411,7 +419,7 @@ def polecenie_szybko(a) -> int:
                 tory[0].append(("skrypty powłoki jak na angielskim Macu", [*pytest, "-q", "-p", "udawany_system", "-m", "wymaga_bash", *powloka],
                                 {**env, "JARVO_UDAWANY_SYSTEM": "macos", "PATH": _mac(Path(kat))}, True))
             tory[1].append((f"testy zmiany ({len(testy)} plików)", [*pytest, "-q", *testy], env, True))
-        watki = [threading.Thread(target=lambda tor=tor: [k.uruchom(x[0], x[1], x[2], przerywalne=len(x) > 3) for x in tor])
+        watki = [threading.Thread(target=lambda tor=tor: [k.uruchom(*x[:3], **dict(zip(("przerywalne", "blad"), x[3:]))) for x in tor])
                  for tor in tory]
         for w in watki:
             w.start()
@@ -419,7 +427,7 @@ def polecenie_szybko(a) -> int:
             w.join()
     if any(p.startswith("rust/") for p in pliki):
         skrzynie = sorted({p.split("/")[1] for p in pliki if p.startswith("rust/jarvo") and p.count("/") > 1})
-        k.uwagi.append("Rust poza tą kontrolą: cd rust && cargo test " + " ".join(f"-p {s}" for s in skrzynie))
+        k.uwagi.append("Rust poza tą kontrolą: cd rust && cargo test " + (" ".join(f"-p {s}" for s in skrzynie) or "--workspace"))
     for u in k.uwagi:
         print("! " + u)
     print(f"{'NIE WYPYCHAJ: ' + ', '.join(k.bledy) if k.bledy else 'dobrze'} ({time.monotonic() - k.t0:.0f} s, "

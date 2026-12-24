@@ -38,8 +38,8 @@ def pytest_sessionstart(session):
     z innego rust/ testowałby stary kod. Jeden czytelny błąd na starcie zamiast tysięcy błędów importu."""
     import rdzen
     try:
-        if rdzen.aktualny(REPO):
-            return
+        if rdzen.aktualny(REPO) or session.config.option.collectonly and os.environ.get("JARVO_UDAWANY_SYSTEM"):
+            return                       # samo zebranie (scripts/testy.py szybko) nie sprawdza kodu z rust/
         stan = "nieaktualny (zbudowany z innego rust/)" if rdzen.plik_modulu(REPO).is_file() else "brak"
     except rdzen.BladRdzenia as e:
         stan = str(e)
