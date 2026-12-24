@@ -407,6 +407,12 @@ def test_temat_w_jezyku_wlasciciela(sk, monkeypatch, jezyk):
     assert p.startswith("## Main topic: Kitchen renovation (full note: " if en else "## Główny temat: Kitchen renovation (całość: ")
     assert f"\n{SEKCJE[jezyk][1]}:\n" in p and "oak instead" in p and "(source" not in p
 
+    # szkice i pytania do skarbca agent też pisze w jego języku
+    prov = dostawca(sk, monkeypatch, "narzedzia")
+    opisy = {n["name"]: json.dumps(n, ensure_ascii=False) for n in prov.get_tool_schemas()}
+    prov.shutdown()
+    assert ("in English" in opisy["wiedza_zapisz"]) == en and ("po polsku, kilka słów" in opisy["wiedza_szukaj"]) != en
+
     # właściciel zmienia język: te same linie, nowe nagłówki
     inny = "pl" if en else "en"
     ustaw_jezyk(sk, inny)

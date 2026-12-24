@@ -196,6 +196,7 @@ fn ustaw_opis(wartosc: &mut Value, sciezka: &[&str], opis: String) {
 pub fn schemas(p: &Profil) -> Result<Value, Blad> {
     let marka = p.moja_marka()?;
     let agent = p.agent.clone();
+    let en = jarvo_skarbiec::jezyk::angielski(&p.sk);
     // główne tematy należą do właściciela: agent marki ich nie widzi ani nie zakłada
     let typy: Vec<Value> = TYPY_SZKICU
         .iter()
@@ -211,7 +212,7 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
         "parameters": {
             "type": "object",
             "properties": {
-                "zapytanie": {"type": "string", "description": "po polsku, kilka słów"},
+                "zapytanie": {"type": "string", "description": if en { "po angielsku (tak są pisane notatki), kilka słów" } else { "po polsku, kilka słów" }},
                 "folder": {"type": "string", "description": "opcjonalnie: tematy (główne tematy), agenci, projekty, brands, inspiracje (strony referencyjne branż), user, podmioty, pojecia, orzeczenia, rozmowy, fleet (lekcje i skille floty), bledy (księga błędów)"},
                 "limit": {"type": "integer", "description": "domyślnie 5, najwyżej 12"}
             },
@@ -262,7 +263,7 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                         "type": "string",
                         "description": concat!(
                             "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy, tresc: ",
-                            "o czym jest; „połącz X z Y”, „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
+                            "o czym jest; „połącz X z Y”, „merge X with Y” albo „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
                         )
                     }
                 },
@@ -290,6 +291,13 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
             }
         }),
     ];
+    if let Some(tool) = narzedzia.get_mut(2).filter(|_| en) {
+        let opis = format!(
+            "{} Właściciel ma Jarva po angielsku: `tytul`, `tresc` i `tagi` pisz po angielsku (in English).",
+            tool["description"].as_str().unwrap_or("")
+        );
+        ustaw_opis(tool, &[], opis);
+    }
     if !marka.is_empty() {
         if let Some(pola) = narzedzia
             .get_mut(2)
