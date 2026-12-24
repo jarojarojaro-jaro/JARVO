@@ -14,6 +14,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::zaokraglij;
 use jarvo_fundament::system;
 
+use crate::hq_konce_prac::{KoniecPracy, PONOW_S, StanKoncow, ZAPAS_S, ZWLOKA_S, tekst_odpowiedzi};
 use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
@@ -142,6 +143,15 @@ impl Widok {
     }
 }
 
+/// Koniec jednego biegu podagenta; wznowiony podagent ma następny bieg i następny koniec.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KoniecBiegu {
+    pub stan: &'static str,
+    pub od: Option<f64>,
+    pub kiedy: f64,
+    pub wynik: String,
+}
+
 /// Stan jednego podagenta z ogona transkryptu.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Podagent {
@@ -163,6 +173,12 @@ pub struct Podagent {
     pub zuzycie: Zuzycie,
     /// Licznik obejmuje cały transkrypt do `bajt`.
     pub policzone: bool,
+    /// Zbierane są końce biegów po tej chwili; nieskończoność wyłącza zbieranie.
+    pub konce_od: f64,
+    pub konce: Vec<KoniecBiegu>,
+    pub bieg_od: Option<f64>,
+    /// Wznowiony bieg coś zrobił: sama wiadomość dopisana do uśpionego podagenta to jeszcze nie praca.
+    pub bieg_ruszyl: bool,
 }
 
 impl Podagent {
@@ -185,6 +201,10 @@ impl Podagent {
             kroki: 0,
             zuzycie: Zuzycie::default(),
             policzone: true,
+            konce_od: f64::INFINITY,
+            konce: Vec::new(),
+            bieg_od: None,
+            bieg_ruszyl: false,
         }
     }
 
@@ -196,27 +216,103 @@ impl Podagent {
         }
     }
 
-    /// Licznik z całego transkryptu; stan czyta się z ogona, więc długi plik wymaga osobnego przejścia.
+    /// Licznik i końce biegów z całego transkryptu; stan czyta się z ogona, więc długi plik wymaga osobnego przejścia.
     fn policz_od_poczatku(&mut self) {
         let Ok(plik) = fs::File::open(&self.sciezka) else {
             return;
         };
-        self.kroki = 0;
-        self.zuzycie = Zuzycie::default();
+        let mut calosc = Podagent::nowy(String::new(), String::new());
+        calosc.konce_od = self.konce_od;
         let mut dane = BufReader::with_capacity(1 << 16, plik.take(self.bajt.max(0) as u64));
         let mut ln = Vec::new();
         while dane.read_until(b'\n', &mut ln).is_ok_and(|n| n > 0) {
-            let przod = &ln[..ln.len().min(PRZOD)];
-            if dopasuj_typ(przod).is_some_and(|(typ, _)| typ == b"message") {
-                self.licz(szukaj_rola(przod).unwrap_or(b""), &ln);
-            }
+            calosc.linia(ln.strip_suffix(b"\n").unwrap_or(&ln), self.ruch);
             ln.clear();
         }
+        self.kroki = calosc.kroki;
+        self.zuzycie = calosc.zuzycie;
+        self.konce = calosc.konce;
+        self.bieg_od = calosc.bieg_od;
+        self.bieg_ruszyl = calosc.bieg_ruszyl;
         self.policzone = true;
     }
 
-    /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu: tylko początek i koniec linii.
+    /// Jeden wpis transkryptu (pełna linia, bez `\n`) do stanu i do końców biegów.
     pub fn linia(&mut self, ln: &[u8], ruch: f64) {
+        let pracowal = self.stan.as_deref() == Some("pracuje");
+        self.wpis(ln, ruch);
+        if self.konce_od == f64::INFINITY {
+            return;
+        }
+        let przod = &ln[..ln.len().min(PRZOD)];
+        let Some((typ, rodzaj)) = dopasuj_typ(przod) else {
+            return;
+        };
+        let asystent = typ == b"message" && szukaj_rola(przod) == Some(b"assistant");
+        let ruszyl = asystent || typ == b"session" || rodzaj == Some(b"tool_execution_start");
+        if self.stan.as_deref() == Some("pracuje") {
+            if !pracowal {
+                self.nowy_bieg(szukaj_czas(przod).and_then(epoka).unwrap_or(ruch), asystent);
+                self.bieg_ruszyl = false;
+            }
+            self.bieg_ruszyl |= ruszyl;
+            return;
+        }
+        // koniec biegu to odpowiedź asystenta albo zamknięcie sesji w trakcie pracy
+        if !asystent && !pracowal {
+            return;
+        }
+        if !pracowal {
+            self.nowy_bieg(self.koniec.unwrap_or(ruch), true);
+        }
+        if asystent || self.bieg_ruszyl {
+            let wynik = if asystent { tekst_odpowiedzi(ln) } else { String::new() };
+            self.zapisz_koniec(self.koniec.unwrap_or(ruch), wynik);
+        }
+    }
+
+    /// Bieg po końcu. Tura przerwana albo z błędem, która od razu rusza dalej (`ponowienie`: bez nowej wiadomości),
+    /// to ciąg dalszy tego samego biegu.
+    fn nowy_bieg(&mut self, kiedy: f64, ponowienie: bool) {
+        if self
+            .konce
+            .last()
+            .is_some_and(|k| k.stan != "gotowe" && kiedy - k.kiedy < ZWLOKA_S)
+        {
+            self.konce.pop();
+        } else if !ponowienie {
+            self.bieg_od = Some(kiedy);
+        }
+    }
+
+    fn zapisz_koniec(&mut self, kiedy: f64, wynik: String) {
+        let stan = match self.stan.as_deref() {
+            Some("gotowe") => "gotowe",
+            Some("blad") => "blad",
+            _ => "przerwany",
+        };
+        if kiedy > self.konce_od {
+            self.konce.push(KoniecBiegu {
+                stan,
+                od: self.bieg_od,
+                kiedy,
+                wynik,
+            });
+        }
+    }
+
+    /// Końce, których nic już nie cofnie: odpowiedź od razu, przerwanie i błąd po chwili bez dalszej pracy.
+    fn wez_konce(&mut self, teraz: f64) -> Vec<KoniecBiegu> {
+        let ile = self
+            .konce
+            .iter()
+            .take_while(|k| k.stan == "gotowe" || teraz - k.kiedy >= ZWLOKA_S)
+            .count();
+        self.konce.drain(..ile).collect()
+    }
+
+    /// Tylko początek i koniec linii: pełny JSON czyta się dopiero na końcu biegu.
+    fn wpis(&mut self, ln: &[u8], ruch: f64) {
         let przod = if ln.len() > PRZOD { &ln[..PRZOD] } else { ln };
         let Some((typ, rodzaj)) = dopasuj_typ(przod) else {
             return;
@@ -696,7 +792,7 @@ pub(crate) fn odswiez(p: &mut Podagent) -> Option<bool> {
     if !p.glowa && p.stan.is_some() {
         glowa_podagenta(p);
     }
-    if !p.policzone && p.stan.as_deref() == Some("pracuje") {
+    if !p.policzone && (p.stan.as_deref() == Some("pracuje") || p.ruch > p.konce_od) {
         p.policz_od_poczatku();
     }
     Some(p.widok() != przed)
@@ -997,6 +1093,8 @@ pub struct Katalog {
     pub wygasa: Option<f64>,
     pub sprawdzone: f64,
     pub pid: Option<i64>,
+    /// Końce biegów po tej chwili trafiają do rozmowy.
+    pub konce_od: f64,
 }
 
 impl Katalog {
@@ -1018,6 +1116,93 @@ impl Katalog {
             wygasa: None,
             sprawdzone: -SPRAWDZ_S,
             pid: None,
+            konce_od: f64::INFINITY,
+        }
+    }
+
+    /// Podagenci sesji, której końce biegów po `od` trafiają do rozmowy.
+    pub fn z_koncami(katalog: String, proc: Option<PathBuf>, inotify: bool, od: f64) -> Self {
+        let mut k = Self::nowy(katalog, proc, inotify);
+        k.konce_od = od;
+        k
+    }
+
+    fn nowy_podagent(&self, nazwa: &str) -> Podagent {
+        let mut p = Podagent::nowy(nazwa.to_owned(), sciezka_transkryptu(&self.katalog, nazwa));
+        p.konce_od = self.konce_od;
+        p
+    }
+
+    /// Nowe końce biegów bezpośrednich podagentów.
+    pub fn wez_konce(&mut self, teraz: f64) -> Vec<KoniecPracy> {
+        let sesja = self.katalog.rsplit(['/', '\\']).next().unwrap_or("");
+        let mut out = Vec::new();
+        for (nazwa, uchwyt) in &self.podagenci {
+            let mut p = zablokuj(uchwyt);
+            if p.konce.is_empty() {
+                continue;
+            }
+            for k in p.wez_konce(teraz) {
+                let wynik = if k.wynik.trim().is_empty() && k.stan == "gotowe" {
+                    fs::read_to_string(format!("{}.md", p.sciezka.trim_end_matches(".jsonl"))).unwrap_or_default()
+                } else {
+                    k.wynik
+                };
+                out.push(KoniecPracy {
+                    klucz: format!("koniec:{sesja}:{nazwa}:{}", (k.kiedy * 1000.0) as i64),
+                    nazwa: nazwa.clone(),
+                    opis: String::new(),
+                    stan: k.stan.to_owned(),
+                    od: k.od,
+                    kiedy: k.kiedy,
+                    kod: None,
+                    wynik,
+                    log: false,
+                    dziennik: None,
+                });
+            }
+        }
+        out
+    }
+
+    /// Ostatni zapis najdłużej milczącego podagenta, który jeszcze pracuje.
+    fn najstarszy_ruch(&self) -> f64 {
+        self.gorace
+            .iter()
+            .filter_map(|(_, u)| {
+                let p = zablokuj(u);
+                (p.stan.as_deref() == Some("pracuje")).then_some(p.ruch)
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    /// Końce z sesji, której proces już nie obserwuje: kto w niej pracował, został zatrzymany.
+    fn konce_dawnej_sesji(katalog: String, od: f64, teraz: f64) -> Vec<KoniecPracy> {
+        let mut k = Self::z_koncami(katalog, None, false, od);
+        k.odpytaj(teraz);
+        for (_, uchwyt) in &k.gorace {
+            let mut p = zablokuj(uchwyt);
+            if p.stan.as_deref() == Some("pracuje") && p.bieg_ruszyl {
+                let ruch = p.ruch;
+                p.koniec("przerwany", Some(ruch));
+                p.zapisz_koniec(ruch, String::new());
+            }
+        }
+        k.wez_konce(f64::INFINITY)
+    }
+
+    /// Procesu, który prowadził podagenta, już nie ma.
+    fn padl(p: &mut Podagent, teraz: f64) {
+        let ruch = p.ruch;
+        p.koniec("przerwany", Some(ruch));
+        p.zauwazony = teraz;
+        if p.bieg_ruszyl && ruch > p.konce_od {
+            p.konce.push(KoniecBiegu {
+                stan: "blad",
+                od: p.bieg_od,
+                kiedy: ruch,
+                wynik: String::new(),
+            });
         }
     }
 
@@ -1120,8 +1305,7 @@ impl Katalog {
         }
         for n in nowe {
             if self.znajdz_uchwyt(&n).is_none() && nazwa_ok(&n) && n != POMIN[0] {
-                let sciezka = sciezka_transkryptu(&self.katalog, &n);
-                let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka)));
+                let p = Arc::new(Mutex::new(self.nowy_podagent(&n)));
                 self.wstaw_podagenta(n.clone(), Arc::clone(&p));
                 self.wstaw_goracego(n.clone(), p);
                 zm.insert(n);
@@ -1236,11 +1420,11 @@ impl Katalog {
         let nowe: Vec<String> = nazwy.into_iter().filter(|n| self.znajdz_uchwyt(n).is_none()).collect();
         for n in nowe {
             let sciezka = sciezka_transkryptu(&self.katalog, &n);
-            let p = Arc::new(Mutex::new(Podagent::nowy(n.clone(), sciezka.clone())));
+            let p = Arc::new(Mutex::new(self.nowy_podagent(&n)));
             self.wstaw_podagenta(n.clone(), Arc::clone(&p));
             match stat_plik(&sciezka) {
                 Ok(info) => {
-                    if teraz - info.ruch > STARY_S {
+                    if teraz - info.ruch > STARY_S && info.ruch <= self.konce_od {
                         let mut p = zablokuj(&p);
                         p.syg = Some(info.syg);
                         p.bajt = info.syg.rozmiar;
@@ -1283,20 +1467,38 @@ impl Katalog {
         }
     }
 
+    /// Podagent bez procesu nie dopisze już nic do transkryptu. Proces sesji trzyma transkrypty otwarte: jego koniec
+    /// widać od razu, a gdy nie jest znany, po ciszy.
     pub fn martwi(&mut self, teraz: f64) -> bool {
-        let cisi: Vec<WspolnyPodagent> = self
-            .gorace
-            .iter()
-            .filter_map(|(_, uchwyt)| {
-                let p = zablokuj(uchwyt);
-                if p.stan.as_deref() == Some("pracuje") && teraz - p.ruch > CISZA_S {
-                    Some(Arc::clone(uchwyt))
-                } else {
-                    None
-                }
-            })
-            .collect();
-        if cisi.is_empty() || teraz - self.sprawdzone < SPRAWDZ_S {
+        let proces_padl = match (&self.proc, self.pid) {
+            (Some(proc), Some(pid)) => !proc.join(pid.to_string()).exists(),
+            _ => false,
+        };
+        let szukaj = self.proc.is_some() && self.pid.is_none();
+        let mut pracuja = Vec::new();
+        let mut cisi = Vec::new();
+        for (_, uchwyt) in &self.gorace {
+            let p = zablokuj(uchwyt);
+            if p.stan.as_deref() != Some("pracuje") {
+                continue;
+            }
+            if szukaj {
+                pracuja.push(p.sciezka.clone());
+            }
+            if proces_padl || teraz - p.ruch > CISZA_S {
+                cisi.push(Arc::clone(uchwyt));
+            }
+        }
+        if proces_padl {
+            self.pid = None;
+        } else if teraz - self.sprawdzone < SPRAWDZ_S {
+            return false;
+        }
+        if !pracuja.is_empty() {
+            self.sprawdzone = teraz;
+            self.trzymane(&pracuja.into_iter().collect());
+        }
+        if cisi.is_empty() {
             return false;
         }
         self.sprawdzone = teraz;
@@ -1305,9 +1507,7 @@ impl Katalog {
             for uchwyt in cisi {
                 let mut p = zablokuj(&uchwyt);
                 if teraz - p.ruch > BEZ_PROC_S {
-                    let ruch = p.ruch;
-                    p.koniec("przerwany", Some(ruch));
-                    p.zauwazony = teraz;
+                    Self::padl(&mut p, teraz);
                     zmiana = true;
                 }
             }
@@ -1318,9 +1518,7 @@ impl Katalog {
         for uchwyt in cisi {
             let mut p = zablokuj(&uchwyt);
             if !trzymane.contains(&p.sciezka) {
-                let ruch = p.ruch;
-                p.koniec("przerwany", Some(ruch));
-                p.zauwazony = teraz;
+                Self::padl(&mut p, teraz);
                 zmiana = true;
             }
         }
@@ -1494,6 +1692,11 @@ pub trait OtoczenieCzujnika: Ochrona {
     fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad>;
     fn nadaj(&mut self, typ: &str, zdarzenie: &Zdarzenie) -> Result<(), Self::Blad>;
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad>;
+    /// Stan końców rozmówcy z poprzedniego startu.
+    fn stan_koncow(&mut self, klucz: &str) -> Result<Option<Value>, Self::Blad>;
+    fn zapisz_stan_koncow(&mut self, klucz: &str, stan: &Value) -> Result<(), Self::Blad>;
+    /// Wpis w rozmowie; `false`, gdy rozmówca nie ma jeszcze rozmowy. Powtórzony klucz niczego nie dodaje.
+    fn dodaj_koniec(&mut self, klucz: &str, koniec: &KoniecPracy) -> Result<bool, Self::Blad>;
 }
 
 /// Podagenci sesji wszystkich rozmówców omp.
@@ -1503,6 +1706,7 @@ pub struct Czujnik {
     pub katalogi: HashMap<String, WspolnyKatalog>,
     pub pliki: HashMap<String, (Option<SygKatalogu>, Option<String>)>,
     pub stan: HashMap<String, StanCzujnika>,
+    pub konce: HashMap<String, StanKoncow>,
 }
 
 impl Czujnik {
@@ -1512,6 +1716,7 @@ impl Czujnik {
             katalogi: HashMap::new(),
             pliki: HashMap::new(),
             stan: HashMap::new(),
+            konce: HashMap::new(),
         }
     }
 
@@ -1527,12 +1732,19 @@ impl Czujnik {
             widziane.insert(klucz.clone());
             let syg = ot.sygnatura_katalogu(w)?;
             let katalog = self.katalog_sesji(&klucz, syg, w, ot)?;
+            if !self.konce.contains_key(&klucz) {
+                let zapis = ot.stan_koncow(&klucz)?;
+                self.konce.insert(klucz.clone(), StanKoncow::z_zapisu(zapis, teraz));
+            }
             match self.krok(&klucz, w, teraz, katalog, ot) {
                 Ok(nowe) => zdarzenia.extend(nowe),
                 Err(e) => {
                     let tekst = format!("jarvo-hq: podagenci omp: {}", e.nazwa_wyjatku());
                     ot.log(&tekst)?;
                 }
+            }
+            if let Err(e) = self.oddaj_konce(&klucz, teraz, ot) {
+                ot.log(&format!("jarvo-hq: końce prac omp: {}", e.nazwa_wyjatku()))?;
             }
         }
         let mut klucze = BTreeSet::new();
@@ -1546,6 +1758,7 @@ impl Czujnik {
                 zablokuj(&k).zamknij();
             }
             self.prace.remove(&klucz);
+            self.konce.remove(&klucz);
             if let Some(z) = self.nadaj(&klucz, Vec::new(), teraz) {
                 ot.nadaj("rozmowca.podagenci", &z)?;
                 zdarzenia.push(z);
@@ -1608,7 +1821,14 @@ impl Czujnik {
                 zablokuj(&k).zamknij();
             }
             let proc = ot.proc_katalogu()?;
-            let nowy = Arc::new(Mutex::new(Katalog::nowy(katalog, proc, true)));
+            let konce = self.konce.entry(klucz.to_string()).or_default();
+            if konce.katalog.as_deref() != Some(katalog.as_str()) {
+                if let Some(dawny) = konce.katalog.replace(katalog.clone()) {
+                    konce.dodaj(Katalog::konce_dawnej_sesji(dawny, konce.od, teraz));
+                }
+                konce.do_zapisu = true;
+            }
+            let nowy = Arc::new(Mutex::new(Katalog::z_koncami(katalog, proc, true, konce.od)));
             self.katalogi.insert(klucz.to_string(), nowy);
         }
         let zmiana_tik = {
@@ -1647,13 +1867,58 @@ impl Czujnik {
         };
         if self.prace.get(klucz).is_none_or(|p| p.katalog() != katalog) {
             let proc = ot.proc_katalogu()?;
-            self.prace.insert(klucz.to_string(), Prace::nowe(katalog, proc));
+            let konce = self.konce.entry(klucz.to_string()).or_default();
+            let prace = Prace::z_koncami(katalog, proc, konce.od, konce.prace.clone());
+            self.prace.insert(klucz.to_string(), prace);
         }
         let Some(prace) = self.prace.get_mut(klucz) else {
             return Ok((Vec::new(), false));
         };
         let zmiana = prace.tik(teraz, ot);
         Ok((prace.lista().to_vec(), zmiana))
+    }
+
+    /// Nowe końce prac do rozmowy i zapis stanu. Koniec, którego nie udało się zapisać, czeka na następną próbę.
+    fn oddaj_konce<O: OtoczenieCzujnika>(&mut self, klucz: &str, teraz: f64, ot: &mut O) -> Result<(), O::Blad> {
+        let Some(stan) = self.konce.get_mut(klucz) else {
+            return Ok(());
+        };
+        let mut najstarszy = f64::INFINITY;
+        if let Some(k) = self.katalogi.get(klucz) {
+            let mut k = zablokuj(k);
+            stan.dodaj(k.wez_konce(teraz));
+            if !stan.kolejka.is_empty() {
+                najstarszy = k.najstarszy_ruch();
+            }
+        }
+        if let Some(p) = self.prace.get_mut(klucz) {
+            stan.dodaj(p.wez_konce());
+            if let Some(zapis) = p.zapis() {
+                stan.prace = zapis;
+                stan.do_zapisu = true;
+            }
+        }
+        if teraz < stan.ponow || (stan.kolejka.is_empty() && !stan.do_zapisu) {
+            return Ok(());
+        }
+        stan.ponow = teraz + PONOW_S;
+        while let Some(k) = stan.kolejka.first() {
+            if !ot.dodaj_koniec(klucz, k)? {
+                return Ok(());
+            }
+            let k = stan.kolejka.remove(0);
+            let reszta = stan
+                .kolejka
+                .iter()
+                .map(|x| x.kiedy)
+                .fold(k.kiedy.min(najstarszy), f64::min);
+            stan.od = stan.od.max(reszta - ZAPAS_S);
+            stan.do_zapisu = true;
+        }
+        ot.zapisz_stan_koncow(klucz, &stan.zapis())?;
+        stan.do_zapisu = false;
+        stan.ponow = 0.0;
+        Ok(())
     }
 
     /// Skąd czytać podgląd wiersza listy: `p.<nazwa>` to podagent, reszta to praca w tle.
@@ -1911,12 +2176,17 @@ mod testy {
         klucz: String,
     }
 
+    #[derive(Default)]
     struct AtrapaOtoczenia {
         wpisy: Vec<AtrapaWpis>,
         plik: String,
+        proc: Option<PathBuf>,
         zdarzenia: Vec<(String, Zdarzenie)>,
         logi: Vec<String>,
         blad_nadaj: Option<String>,
+        zapis: Option<Value>,
+        konce: Vec<KoniecPracy>,
+        bez_rozmowy: bool,
     }
 
     #[derive(Debug)]
@@ -1971,7 +2241,23 @@ mod testy {
         }
 
         fn proc_katalogu(&mut self) -> Result<Option<PathBuf>, Self::Blad> {
-            Ok(None)
+            Ok(self.proc.clone())
+        }
+
+        fn stan_koncow(&mut self, _klucz: &str) -> Result<Option<Value>, Self::Blad> {
+            Ok(self.zapis.clone())
+        }
+
+        fn zapisz_stan_koncow(&mut self, _klucz: &str, stan: &Value) -> Result<(), Self::Blad> {
+            self.zapis = Some(stan.clone());
+            Ok(())
+        }
+
+        fn dodaj_koniec(&mut self, _klucz: &str, koniec: &KoniecPracy) -> Result<bool, Self::Blad> {
+            if !self.bez_rozmowy && !self.konce.iter().any(|k| k.klucz == koniec.klucz) {
+                self.konce.push(koniec.clone());
+            }
+            Ok(!self.bez_rozmowy)
         }
 
         fn nadaj(&mut self, typ: &str, zdarzenie: &Zdarzenie) -> Result<(), Self::Blad> {
@@ -2012,9 +2298,7 @@ mod testy {
         let mut ot = AtrapaOtoczenia {
             wpisy: vec![AtrapaWpis { klucz: "op".to_owned() }],
             plik: plik.to_string_lossy().into_owned(),
-            zdarzenia: Vec::new(),
-            logi: Vec::new(),
-            blad_nadaj: None,
+            ..AtrapaOtoczenia::default()
         };
         let mut cz = Czujnik::nowy();
         let zdarzenia = cz.tik(t, &mut ot).unwrap();
@@ -2035,5 +2319,255 @@ mod testy {
         assert!(wynik.unwrap().is_empty());
         assert!(ot.logi.iter().any(|l| l == "jarvo-hq: podagenci omp: RuntimeError"));
         cz.zamknij();
+    }
+
+    fn iso(t: f64) -> String {
+        DateTime::from_timestamp_millis((t * 1000.0).round() as i64)
+            .unwrap()
+            .format("%Y-%m-%dT%H:%M:%S%.3fZ")
+            .to_string()
+    }
+
+    /// Sesja omp z katalogiem podagentów i rozmowa, do której trafiają końce.
+    struct Sesja {
+        tmp: TempKatalog,
+        ot: AtrapaOtoczenia,
+    }
+
+    impl Sesja {
+        fn nowa(nazwa: &str) -> Self {
+            let tmp = TempKatalog::nowy(nazwa);
+            let mut s = Sesja {
+                tmp,
+                ot: AtrapaOtoczenia {
+                    wpisy: vec![AtrapaWpis { klucz: "op".to_owned() }],
+                    ..AtrapaOtoczenia::default()
+                },
+            };
+            s.przelacz("pierwsza");
+            s
+        }
+
+        fn przelacz(&mut self, sesja: &str) {
+            fs::create_dir_all(self.tmp.sciezka.join(sesja)).unwrap();
+            self.ot.plik = self
+                .tmp
+                .sciezka
+                .join(format!("{sesja}.jsonl"))
+                .to_string_lossy()
+                .into_owned();
+        }
+
+        fn plik(&self, podagent: &str) -> PathBuf {
+            PathBuf::from(self.ot.plik.trim_end_matches(".jsonl")).join(format!("{podagent}.jsonl"))
+        }
+
+        fn wpis(&self, podagent: &str, linia: String) {
+            let mut f = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(self.plik(podagent))
+                .unwrap();
+            writeln!(f, "{linia}").unwrap();
+        }
+
+        fn start(&self, podagent: &str, t: f64) {
+            self.wpis(
+                podagent,
+                format!(r#"{{"type":"session","id":"1","timestamp":"{}"}}"#, iso(t)),
+            );
+            self.narzedzie(podagent);
+        }
+
+        fn narzedzie(&self, podagent: &str) {
+            self.wpis(
+                podagent,
+                r#"{"type":"custom","customType":"tool_execution_start","data":{"toolName":"bash"}}"#.to_owned(),
+            );
+        }
+
+        fn odpowiedz(&self, podagent: &str, t: f64, stop: &str, tekst: &str) {
+            self.wpis(podagent, format!(
+                r#"{{"type":"message","id":"1","timestamp":"{}","message":{{"role":"assistant","content":[{{"type":"text","text":"{tekst}"}}],"stopReason":"{stop}"}}}}"#,
+                iso(t)
+            ));
+        }
+
+        fn wiadomosc(&self, podagent: &str, t: f64) {
+            self.wpis(
+                podagent,
+                format!(
+                    r#"{{"type":"custom_message","customType":"irc:incoming","timestamp":"{}"}}"#,
+                    iso(t)
+                ),
+            );
+        }
+
+        fn zamkniecie(&self, podagent: &str, t: f64) {
+            self.wpis(
+                podagent,
+                format!(
+                    r#"{{"type":"custom","customType":"session_exit","timestamp":"{}"}}"#,
+                    iso(t)
+                ),
+            );
+        }
+
+        /// `(nazwa, stan, wynik, czas pracy)` w kolejności wpisów.
+        fn konce(&self) -> Vec<(&str, &str, &str, i64)> {
+            self.ot
+                .konce
+                .iter()
+                .map(|k| {
+                    let czas = k.od.map_or(-1, |od| (k.kiedy - od).round() as i64);
+                    (k.nazwa.as_str(), k.stan.as_str(), k.wynik.as_str(), czas)
+                })
+                .collect()
+        }
+    }
+
+    #[test]
+    fn koniec_podagenta_raz_takze_po_starcie_od_nowa_a_wznowienie_osobno() {
+        let mut s = Sesja::nowa("konce");
+        let t = teraz();
+        s.start("Dawny", t - 900.0);
+        s.odpowiedz("Dawny", t - 600.0, "stop", "sprzed włączenia");
+        s.start("Astra", t - 60.0);
+        let mut cz = Czujnik::nowy();
+        cz.tik(t, &mut s.ot).unwrap();
+        assert!(s.konce().is_empty());
+        s.odpowiedz("Astra", t + 1.0, "stop", "Gotowe: sprawdzone.");
+        cz.tik(t + 1.1, &mut s.ot).unwrap();
+        assert_eq!(s.konce(), [("Astra", "gotowe", "Gotowe: sprawdzone.", 61)]);
+        s.zamkniecie("Astra", t + 2.0);
+        cz.tik(t + 2.1, &mut s.ot).unwrap();
+        cz.zamknij();
+
+        // panel nie działa: wznowiony Astra kończy dwa razy, a duży transkrypt Nowego i podagent podagenta czekają
+        s.wiadomosc("Astra", t + 10.0);
+        s.odpowiedz("Astra", t + 30.0, "stop", "Drugi raz.");
+        s.wiadomosc("Astra", t + 40.0);
+        s.odpowiedz("Astra", t + 45.0, "stop", "Trzeci raz.");
+        s.start("Nowy", t + 5.0);
+        s.wpis(
+            "Nowy",
+            format!(
+                r#"{{"type":"custom_message","content":"{}"}}"#,
+                "x".repeat(2 * OKNO_START)
+            ),
+        );
+        s.odpowiedz("Nowy", t + 35.0, "stop", "Nowy skończył.");
+        s.wpis(
+            "Nowy",
+            format!(r#"{{"type":"model_change","pad":"{}"}}"#, "x".repeat(2 * OKNO_START)),
+        );
+        fs::create_dir_all(s.plik("Astra").with_extension("")).unwrap();
+        s.start("Astra/Astra.Pomoc", t + 5.0);
+        s.odpowiedz("Astra/Astra.Pomoc", t + 6.0, "stop", "wewnętrzne");
+        for start in 0..3 {
+            let mut cz = Czujnik::nowy();
+            cz.tik(t + 100.0 + f64::from(start), &mut s.ot).unwrap();
+            cz.tik(t + 110.0 + f64::from(start), &mut s.ot).unwrap();
+            cz.zamknij();
+        }
+        assert_eq!(
+            s.konce()[1..],
+            [
+                ("Astra", "gotowe", "Drugi raz.", 20),
+                ("Nowy", "gotowe", "Nowy skończył.", 30),
+                ("Astra", "gotowe", "Trzeci raz.", 5),
+            ]
+        );
+    }
+
+    #[test]
+    fn zatrzymany_i_blad_po_chwili_a_przerwa_w_biegu_nie_jest_koncem() {
+        let mut s = Sesja::nowa("przerwane");
+        let t = teraz();
+        for p in ["Stop", "Dalej", "Limit", "Zamkniety", "Spi"] {
+            s.start(p, t - 100.0);
+        }
+        let mut cz = Czujnik::nowy();
+        cz.tik(t - 1.0, &mut s.ot).unwrap();
+        s.odpowiedz("Stop", t, "aborted", "");
+        s.odpowiedz("Dalej", t, "aborted", "");
+        s.zamkniecie("Zamkniety", t);
+        s.wpis("Limit", format!(
+            r#"{{"type":"message","timestamp":"{}","message":{{"role":"assistant","content":[],"stopReason":"error","errorMessage":"429 {{\"error\":{{\"message\":\"Too many requests\"}}}}"}}}}"#,
+            iso(t)
+        ));
+        s.odpowiedz("Spi", t, "stop", "Śpię.");
+        cz.tik(t + 0.2, &mut s.ot).unwrap();
+        assert_eq!(s.konce(), [("Spi", "gotowe", "Śpię.", 100)]);
+        s.wiadomosc("Dalej", t + 1.0);
+        s.narzedzie("Dalej");
+        s.wiadomosc("Spi", t + 1.0);
+        cz.tik(t + 1.2, &mut s.ot).unwrap();
+        s.zamkniecie("Spi", t + 2.0);
+        cz.tik(t + 3.5, &mut s.ot).unwrap();
+        let mut konce = s.konce()[1..].to_vec();
+        konce.sort_unstable();
+        assert_eq!(
+            konce,
+            [
+                ("Limit", "blad", "429 Too many requests", 100),
+                ("Stop", "przerwany", "", 100),
+                ("Zamkniety", "przerwany", "", 100),
+            ]
+        );
+        s.odpowiedz("Dalej", t + 20.0, "stop", "Dokończone.");
+        cz.tik(t + 20.2, &mut s.ot).unwrap();
+        assert_eq!(s.konce().last(), Some(&("Dalej", "gotowe", "Dokończone.", 120)));
+        cz.zamknij();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn padniecie_procesu_sesji_widac_od_razu_i_raz() {
+        let mut s = Sesja::nowa("padl");
+        let t = teraz();
+        s.start("Astra", t - 30.0);
+        let fd = s.tmp.sciezka.join("proc/77/fd");
+        fs::create_dir_all(&fd).unwrap();
+        std::os::unix::fs::symlink(s.plik("Astra"), fd.join("5")).unwrap();
+        s.ot.proc = Some(s.tmp.sciezka.join("proc"));
+        let mut cz = Czujnik::nowy();
+        cz.tik(t - 1.0, &mut s.ot).unwrap();
+        s.narzedzie("Astra");
+        cz.tik(t + 1.0, &mut s.ot).unwrap();
+        assert!(s.konce().is_empty());
+        fs::remove_dir_all(s.tmp.sciezka.join("proc/77")).unwrap();
+        cz.tik(t + 2.0, &mut s.ot).unwrap();
+        cz.tik(t + 5.0, &mut s.ot).unwrap();
+        cz.zamknij();
+        let mut cz = Czujnik::nowy();
+        cz.tik(t + 200.0, &mut s.ot).unwrap();
+        cz.tik(t + 210.0, &mut s.ot).unwrap();
+        cz.zamknij();
+        let konce = s.konce();
+        assert_eq!((konce.len(), konce[0].0, konce[0].1), (1, "Astra", "blad"));
+    }
+
+    #[test]
+    fn koniec_czeka_na_rozmowe_i_przechodzi_do_nowej_sesji() {
+        let mut s = Sesja::nowa("czeka");
+        let t = teraz();
+        s.start("Astra", t - 30.0);
+        s.start("Porzucony", t - 30.0);
+        let mut cz = Czujnik::nowy();
+        cz.tik(t - 1.0, &mut s.ot).unwrap();
+        s.ot.bez_rozmowy = true;
+        s.odpowiedz("Astra", t + 1.0, "stop", "Gotowe.");
+        cz.tik(t + 1.1, &mut s.ot).unwrap();
+        cz.zamknij();
+        assert!(s.konce().is_empty());
+        s.przelacz("druga");
+        s.ot.bez_rozmowy = false;
+        let mut cz = Czujnik::nowy();
+        cz.tik(t + 20.0, &mut s.ot).unwrap();
+        cz.zamknij();
+        let mut konce: Vec<_> = s.konce().iter().map(|k| (k.0, k.1)).collect();
+        konce.sort_unstable();
+        assert_eq!(konce, [("Astra", "gotowe"), ("Porzucony", "przerwany")]);
     }
 }

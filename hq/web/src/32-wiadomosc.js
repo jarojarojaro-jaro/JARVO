@@ -733,7 +733,8 @@ const ElementOsi = React.memo(function ElementOsiW({ x, ctx, ostatniaPrzebiegu, 
     case "blad_tury": return html`<${BladTury} x=${x}/>`;
     case "przekazanie": return x.karta && x.karta.task_id ? html`<${KartaPracy} x=${x} ctx=${ctx}/>` : html`<${PozycjaSystemowa} x=${x}/>`;
     case "koniec": return html`<${KoniecPracy} x=${x} ctx=${ctx}/>`;
-    case "system": return Komendy.zWpisu(x) ? html`<${WynikKomendy} x=${x} watek=${ctx.watek}/>` : html`<${PozycjaSystemowa} x=${x}/>`;
+    case "system": return Komendy.zWpisu(x) ? html`<${WynikKomendy} x=${x} watek=${ctx.watek}/>`
+      : x.wpis && x.wpis.dane && x.wpis.dane.typ === "koniec_pracy" ? html`<${KoniecPracyOmp} x=${x}/>` : html`<${PozycjaSystemowa} x=${x}/>`;
     default: return html`<${PozycjaSystemowa} x=${x}/>`;
   }
 });

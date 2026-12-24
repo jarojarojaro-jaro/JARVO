@@ -14,6 +14,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
+use jarvo_logika_panelu::hq_konce_prac::KoniecPracy;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci, Wpis};
 use jarvo_logika_panelu::hq_podagenci_omp::{
     BladOtoczenia as BladCzujnika, Czujnik, OtoczenieCzujnika, SygKatalogu, Zdarzenie,
@@ -23,7 +24,7 @@ use jarvo_logika_panelu::hq_rozmowcy::{
     self, BladOtoczenia as BladRozmowcow, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
 };
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
 use super::{
@@ -605,6 +606,108 @@ impl OtoczenieCzujnika for OtoczenieOmp<'_> {
     fn log(&mut self, tekst: &str) -> Result<(), BladOmp> {
         self.rej.loguj(tekst);
         Ok(())
+    }
+
+    fn stan_koncow(&mut self, klucz: &str) -> Result<Option<Value>, BladOmp> {
+        let db = self.baza()?;
+        let zapis = db
+            .meta(db.polaczenie(), &klucz_koncow(klucz), None)
+            .map_err(BladOmp::from)?;
+        Ok(zapis.and_then(|z| serde_json::from_str(&z).ok()))
+    }
+
+    fn zapisz_stan_koncow(&mut self, klucz: &str, stan: &Value) -> Result<(), BladOmp> {
+        let db = self.baza()?;
+        z_k(|k| db.ustaw_meta(k, &klucz_koncow(klucz), &stan.to_string())).map_err(BladOmp::from)
+    }
+
+    /// Wpis systemowy z kluczem końca i licznik nieprzeczytanych w jednej transakcji. Nie zakłada przebiegu, więc nie
+    /// budzi agenta i nie trafia do jego kontekstu.
+    fn dodaj_koniec(&mut self, klucz: &str, koniec: &KoniecPracy) -> Result<bool, BladOmp> {
+        let db = self.baza()?;
+        let rozmowca = db.rozmowca(db.polaczenie(), klucz).map_err(BladOmp::from)?;
+        let Some(wid) = rozmowca
+            .filter(|r| !r.get("usuniety_at").is_some_and(prawdziwa))
+            .and_then(|r| r.get("watek_id")?.as_str().map(str::to_owned))
+        else {
+            return Ok(false);
+        };
+        let wynik = match &koniec.dziennik {
+            Some(jednostka) => crate::os_rozmowy::dziennik_jednostki(jednostka).join("\n"),
+            None => koniec.wynik.clone(),
+        };
+        let koniec = KoniecPracy {
+            nazwa: utajnij_krok(&koniec.nazwa),
+            opis: utajnij_krok(&koniec.opis),
+            wynik: utajnij_krok(&wynik),
+            ..koniec.clone()
+        };
+        let dane = koniec.dane();
+        let skrot = jako_tekst(dane.get("skrot"));
+        let hub = self.rej.hub();
+        let otwarty = hub.subskrybowane_watki().contains(&wid);
+        let mut wpis = Value::Null;
+        let watek = z_k(|k| {
+            db.dodaj_raport(
+                k,
+                &wid,
+                &koniec.klucz,
+                &koniec.zdanie(&skrot),
+                &dane,
+                koniec.kiedy,
+                &skroc(&format!("{}: {skrot}", koniec.nazwa), 160),
+                otwarty,
+                |k, wid, klucz, tekst, dane, at| {
+                    let w = db.dodaj_wpis(
+                        k,
+                        wid,
+                        "system",
+                        tekst,
+                        "",
+                        &[],
+                        "jarvo",
+                        &[],
+                        &[],
+                        dane,
+                        Some(klucz),
+                        Some(at),
+                    )?;
+                    wpis = Value::Object(w.clone());
+                    Ok(w)
+                },
+                |k, wid, at, plus, podglad| db.aktywnosc(k, wid, at, Some(podglad.to_owned()), plus, None, None),
+            )
+        })
+        .map_err(BladOmp::from)?;
+        let Some(watek) = watek else {
+            return Ok(true);
+        };
+        self.rej.loguj(&format!(
+            "jarvo-hq: koniec pracy {} ({}) w rozmowie {klucz}",
+            koniec.nazwa, koniec.stan
+        ));
+        hub.nadaj("watek.wpis", json!({"watek_id": wid, "wpis": wpis}), Some(&wid));
+        hub.nadaj(
+            "watek.zmiana",
+            json!({"watek": hq_rozmowcy::watek_podglad(&Value::Object(watek))}),
+            None,
+        );
+        hub.nadaj(
+            "rozmowca.koniec",
+            json!({"klucz": klucz, "nazwa": koniec.nazwa, "stan": koniec.stan, "skrot": skrot, "at": koniec.kiedy}),
+            None,
+        );
+        Ok(true)
+    }
+}
+
+fn klucz_koncow(klucz: &str) -> String {
+    format!("konce:{klucz}")
+}
+
+impl OtoczenieOmp<'_> {
+    fn baza(&self) -> Result<std::sync::Arc<Rozmowy<BazaSqlite>>, BladOmp> {
+        self.rej.db().map_err(BladOmp::from)
     }
 }
 
@@ -1582,7 +1685,7 @@ impl Rejestr {
         zablokuj(&self.wewn.omp.podagenci).zrodlo(klucz, id)
     }
 
-    fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
+    pub(super) fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
         {
             let mut cz = zablokuj(&self.wewn.omp.podagenci);
             let mut ot = OtoczenieOmp { rej: self };

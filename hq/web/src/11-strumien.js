@@ -107,6 +107,8 @@ const Strumien = (() => {
     "rozmowca.stan", "rozmowcy.lista",
     // podagenci sesji omp rozmówcy tylko przy zmianie ({klucz, podagenci, at}, 37-podagenci.js)
     "rozmowca.podagenci",
+    // koniec podagenta albo pracy w tle ({klucz, nazwa, stan, skrot, at}): powiadomienie, wpis idzie przez watek.wpis
+    "rozmowca.koniec",
     // Aktualizacje: nowy raport rutyny i zmiana znacznika przeczytanych (licznik w lewej kolumnie)
     "raporty.nowe", "raporty.licznik",
     // Oś floty: wpisy zmienione w obiegu zbieracza ({zadania: [skrót…]}, scala widok 65-os-floty.js)

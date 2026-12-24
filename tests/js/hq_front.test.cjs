@@ -1915,6 +1915,17 @@ test("Os.wynikDelegacji: zlecenie podagentów jako zdanie i lista celów, nie su
   assert.strictEqual(Os.wynikDelegacji('{"delegation_id": "deleg_1", "mode": "sync", "results": [{"summary": "x"}]}'), null);
 });
 
+test("koniec podagenta w trakcie tury: wpis od razu na osi, nad jedynym żywym dymkiem", () => {
+  const os = { pozycje: [{ id: "e1", rodzaj: "wlasciciel", ts: 100 }], przed: null, po: null };
+  const wpis = { id: "e2", rodzaj: "system", tekst: "Astra: skończył.", utworzony_at: 130, dane: { typ: "koniec_pracy", nazwa: "Astra", stan: "gotowe" } };
+  const praca = { id: "p1", wpis_id: "e1", agent: "s:op", stan: "pracuje", przyjety_at: 101, tekst: "Sprawdzam", kroki: [] };
+  let s = { os: { w1: os }, przebiegi: { p1: praca } };
+  for (let i = 0; i < 2; i++) s = Os.zastosujZdarzenie(s, "watek.wpis", { watek_id: "w1", wpis }, null);
+  const v = Os.widok(s.os.w1.pozycje, [praca]);
+  eq(v.map((x) => x.id), ["e1", "e2", "z:p1"]);
+  assert.strictEqual(v[1].wpis.dane.typ, "koniec_pracy");
+});
+
 // ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
 test("Os.widok: kolejka u Kernela to jeden wskaźnik na dole, nie pusty dymek przy każdej wiadomości (28.11, IMG_1170)", () => {
   // Kernel w turze z zadaniami w tle, właściciel dosyła trzy wiadomości: każda miała pusty dymek „Kernel ▪▪▪”
@@ -2285,7 +2296,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -2323,6 +2334,26 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     assert.strictEqual(P.T("pod.pracuje", { n: 5 }), "5 podagentów pracuje");
     P.T.wymus = "en";
     assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
+    P.T.wymus = "pl";
+  });
+
+  test("koniec pracy: stan słowem i czasem, podpis linku, jedno powiadomienie z 30 s (PL i EN)", () => {
+    const k = (nazwa, stan = "gotowe", x = {}) => ({ klucz: "s:op", nazwa, stan, skrot: "Raport gotowy.", at: 1, ...x });
+    P.T.wymus = "pl";
+    assert.strictEqual(P.opisKonca({ stan: "gotowe", od: 1000, koniec: 1000 + 92 * 60 }), "skończył · 1 h 32 min");
+    assert.strictEqual(P.opisKonca({ stan: "blad", kod: 4, od: null, koniec: 5 }), "padł · kod 4");
+    assert.strictEqual(P.opisKonca({ stan: "przerwany" }), "zatrzymany");
+    assert.strictEqual(P.podpisLinku("https://www.github.com/a/b/pull/118?x=1"), "github.com/…/118");
+    assert.strictEqual(P.podpisLinku("https://jarvo.dev/"), "jarvo.dev");
+    let okno = P.zbierzKonce(null, k("Astra"), 100);
+    assert.strictEqual(P.trescKoncow(okno), "Astra: skończył. Raport gotowy.");
+    okno = P.zbierzKonce(okno, k("Neon", "blad"), 129);
+    assert.strictEqual(okno.od, 100);
+    assert.strictEqual(P.trescKoncow(okno), "2 prace skończone: Astra, Neon: padł");
+    assert.strictEqual(P.zbierzKonce(okno, k("Później"), 130).konce.length, 1);
+    P.T.wymus = "en";
+    assert.strictEqual(P.opisKonca({ stan: "przerwany" }), "stopped");
+    assert.strictEqual(P.trescKoncow(okno), "2 jobs ended: Astra, Neon: failed");
     P.T.wymus = "pl";
   });
 
