@@ -59,7 +59,7 @@ static WIADOMOSC_RE: LazyLock<Regex> =
 
 /// Słowa, przy których wyraz z cyfrą albo znakiem specjalnym jest pewnie hasłem, także w „hasło do banku to …”.
 static MOWA_O_SEKRECIE_RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(has[łl][aoeu]\w*|password|passwd|pin\w{0,3}|cvv|cvc|token\w{0,3}|secret|api[ _-]?key|klucz\w{0,3} api)\b|\bkod\w{0,3}\D{0,20}\d{4,8}\b")
+    Regex::new(r"(?i)\b(has[łl][aoeu]\w*|password|passwd|pin\w{0,3}|cvv|cvc|secret|api[ _-]?key|klucz\w{0,3} api)\b|\bkod\w{0,3}\D{0,20}\d{4,8}\b")
         .expect("wzór mowy o sekrecie")
 });
 /// Numer karty albo konta: 13 i więcej cyfr, także w grupach.
@@ -490,6 +490,7 @@ mod testy {
     #[test]
     fn sekret_wklejka_i_pusty_tekst_kasuja_szkic_bez_pytania() {
         let _g = ZAMEK.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!moze_byc_sekretem("ile tokenów na sekundę daje Enigma na RX 7900 XTX?"));
         assert!(!moze_byc_sekretem(
             "popraw stronę Acme na 2 kolumny, wersja v4.1 z 24.12, zobacz https://x.com/a/status/2132415016724828350?s=46, a kod strony?"
         ));
