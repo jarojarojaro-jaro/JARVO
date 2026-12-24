@@ -521,14 +521,18 @@ fn pdf_z_zerowym_lub_nieskonczonym_rozmiarem_daje_jasny_blad() {
 
 #[test]
 fn napisy_srt_ze_znakami_specjalnymi_ass_przechodza() {
-    let srt = "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\helper <b>ok</b>\n\n";
+    let srt = "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\Nowy\\helper <b>ok</b>\n\n2\n00:00:04,000 --> 00:00:06,000\necho foo \\\nbar\n\n";
     let ass = tekst(zrob(srt.as_bytes(), "srt", "ass"));
     assert!(!ass.contains("\\n") && !ass.contains("\\h"), "{ass}");
-    assert!(ass.contains("\\\u{2060}n") && ass.contains("\\\u{2060}h"), "{ass}");
-    assert_eq!(
-        tekst(zrob(ass.as_bytes(), "ass", "srt")),
-        "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\helper <b>ok</b>\n\n"
+    assert!(
+        ass.contains("\\\u{2060}n") && ass.contains("\\\u{2060}N") && ass.contains("\\\u{2060}h"),
+        "{ass}"
     );
+    assert!(ass.contains("echo foo \\\\Nbar"), "{ass}");
+    assert_eq!(tekst(zrob(ass.as_bytes(), "ass", "srt")), srt);
+    let vtt = "WEBVTT\n\n00:00:01.000 --> 00:00:03.000\nC:\\Nowy\\plik\n\n";
+    let ass_vtt = tekst(zrob(vtt.as_bytes(), "vtt", "ass"));
+    assert!(ass_vtt.contains("\\\u{2060}N"), "{ass_vtt}");
 }
 
 #[test]

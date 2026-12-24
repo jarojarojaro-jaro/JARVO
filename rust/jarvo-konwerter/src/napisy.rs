@@ -552,6 +552,7 @@ pub fn zapisz(v: &[Kwestia], r: Rodzaj) -> String {
                 .replace('{', "\\{")
                 .replace('}', "\\}")
                 .replace("\\n", "\\\u{2060}n")
+                .replace("\\N", "\\\u{2060}N")
                 .replace("\\h", "\\\u{2060}h")
                 .replace('\n', "\\N");
             for z in ["b", "i", "u"] {
