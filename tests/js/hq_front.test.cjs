@@ -2339,8 +2339,8 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     assert.strictEqual(P.czynnoscPodagenta(agent), "terminal");
     assert.strictEqual(P.czynnoscPodagenta({ ...agent, faza: "czeka" }), "czeka na wynik");
     assert.strictEqual(P.czynnoscPodagenta(program), "krok 3 z 7");
-    assert.strictEqual(P.zuzyciePodagenta(agent), "12 kroków · 925k tok. · $0.84");
-    assert.strictEqual(P.zuzyciePodagenta(program), "");
+    assert.strictEqual(P.zuzyciePodagenta(agent).map(([, t]) => t).join(" · "), "12 kroków · 925k tok. · $0.84");
+    assert.strictEqual(P.zuzyciePodagenta(program).length, 0);
     eq([agent, zegar, pa("A", "pracuje")].map(P.maPodglad), [true, false, true]);
     eq([agent, pa("A", "pracuje")].map(P.idPodagenta), ["w.1.1", "p.A"]);
   });
@@ -3170,6 +3170,15 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
     "zmiana modelu na chmurę od razu czyści tryb w stopce");
 });
 
+test("32-wiadomosc.js: „karta” floty to zadanie, a w sesjach omp i przy sprzęcie zostaje kartą", () => {
+  const z = fs.readFileSync(path.join(SRC, "32-wiadomosc.js"), "utf8");
+  const wycinek = z.slice(z.indexOf("const ZNACZNIK_TAK"), z.indexOf("const czekaNaTak"));
+  const bez = vm.runInNewContext(`${wycinek};bezZnacznika`, { Os: { ZNACZNIK_ODDAJ: "[[oddaj]]", PROSBA_PLATNOSCI_G: /(?!)/g } });
+  assert.strictEqual(bez("Nowa karta czeka.", "jarvo"), "Nowe zadanie czeka.");
+  assert.strictEqual(bez("Twoja karta 3D jest gotowa.", "jarvo"), "Twoja karta 3D jest gotowa.");
+  assert.strictEqual(bez("Na stronie karty obrócisz ją palcem. [[czeka-na-tak]]", "s:op"), "Na stronie karty obrócisz ją palcem.");
+});
+
 test("Glos (36-glos.js): nagranie przed lektorem, lektor tylko bez nagrania, a przy funkcje.glos === false żadnego POST", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "36-glos.js"), "utf8");
   const uruchom = (nagrania, lektor) => {
@@ -3298,18 +3307,14 @@ test("Stopka / useLimity (33-stopka.js): w spoczynku co 5 min, po końcu tury do
   const sprzatania = efekty.map((f) => f()).filter(Boolean);
   await mikro();
   assert.strictEqual(wywolania.length, 1, "start pobiera limity raz");
-  // 4 minuty spoczynku (co 15 s): zero dodatkowych zapytań /limity
-  for (let i = 0; i < 16; i++) {
-    teraz += 15_000;
-    for (const iv of interwaly) if (iv.aktywny && ((i + 1) * 15_000) % iv.ms === 0) iv.f();
-    await mikro();
-  }
-  assert.strictEqual(wywolania.length, 1, `w 4 min spoczynku zapytano /limity ${wywolania.length} razy`);
-  // po 5 minutach spoczynku: jedno odświeżenie
-  teraz += 60_000;
-  for (const iv of interwaly) if (iv.aktywny) iv.f();
-  await mikro();
-  assert.strictEqual(wywolania.length, 2, "po 5 min spoczynku odświeża raz");
+  // karta na widoku pyta co minutę, ukryta wcale
+  const minuta = async () => { teraz += 60_000; for (const iv of interwaly) if (iv.aktywny) iv.f(); await mikro(); };
+  await minuta();
+  assert.strictEqual(wywolania.length, 2, "na widoku odświeża co minutę");
+  doc.hidden = true;
+  await minuta();
+  assert.strictEqual(wywolania.length, 2, "ukryta karta nie pyta");
+  doc.hidden = false;
   // koniec tury dowolnego rozmówcy (`przebieg.koniec`) odświeża od razu z swieze=true
   teraz += 10_000;
   assert.ok((zdarzenia["przebieg.koniec"] || []).length > 0, "useLimity słucha przebieg.koniec");

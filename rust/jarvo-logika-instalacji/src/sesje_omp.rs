@@ -8,7 +8,7 @@ pub use crate::jedna_tura::{SIGKILL, SIGTERM};
 use std::collections::{HashMap, VecDeque};
 use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
@@ -29,7 +29,8 @@ use jarvo_fundament::wzor_py::{wzor_py, wzor_py_granice};
 
 pub const NA_RAZ: usize = 6;
 pub const BEZCZYNNA_S: f64 = 300.0;
-pub const PODAGENCI_RUCH_S: f64 = 600.0;
+pub const PODAGENCI_RUCH_S: f64 = 3.0 * 3600.0;
+pub const PODAGENCI_PO_KONCU_S: f64 = 60.0;
 pub const PODAGENCI_SPRAWDZ_S: f64 = 60.0;
 pub const TIK_S: f64 = 0.25;
 pub const SCALANIE_S: f64 = 0.05;
@@ -1590,7 +1591,7 @@ fn podagenci_pracuja_core<W: Swiat>(s: &W, w: &W::Obiekt, teraz: Option<f64>) ->
     for entry in entries.flatten() {
         let nazwa = entry.file_name();
         let nazwa = nazwa.to_string_lossy();
-        if !nazwa.ends_with(".jsonl") {
+        if !nazwa.ends_with(".jsonl") || nazwa == "changes.jsonl" {
             continue;
         }
         let meta = match fs::metadata(entry.path()) {
@@ -1604,11 +1605,46 @@ fn podagenci_pracuja_core<W: Swiat>(s: &W, w: &W::Obiekt, teraz: Option<f64>) ->
             .duration_since(UNIX_EPOCH)
             .map(|d| d.as_secs_f64())
             .unwrap_or(0.0);
-        if teraz - mtime < limit {
+        let cisza = teraz - mtime;
+        if cisza < PODAGENCI_PO_KONCU_S || (cisza < limit && podagent_w_trakcie(&entry.path())) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Czy ostatni wpis transkryptu podagenta zostawia turę otwartą. Czekanie na długie zadanie nic nie dopisuje przez
+/// kilkadziesiąt minut, więc o pracy nie mówi czas zapisu. Koniec to odpowiedź bez narzędzia albo `session_exit`.
+fn podagent_w_trakcie(plik: &Path) -> bool {
+    const OGON: u64 = 64 * 1024;
+    let ogon = (|| -> std::io::Result<Vec<u8>> {
+        let mut f = fs::File::open(plik)?;
+        let od = f.metadata()?.len().saturating_sub(OGON);
+        f.seek(SeekFrom::Start(od))?;
+        let mut dane = Vec::new();
+        f.take(OGON).read_to_end(&mut dane)?;
+        Ok(dane)
+    })();
+    let Ok(ogon) = ogon else {
+        return false;
+    };
+    let ostatni = ogon
+        .split(|b| *b == b'\n')
+        .rfind(|l| !l.trim_ascii().is_empty())
+        .unwrap_or_default();
+    // wpis dłuższy niż ogon to wynik narzędzia
+    let Ok(wpis) = serde_json::from_slice::<Value>(ostatni) else {
+        return !ostatni.is_empty();
+    };
+    let pole = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+    match pole(&wpis, "type").as_str() {
+        "custom" => pole(&wpis, "customType") != "session_exit",
+        "message" => {
+            let m = wpis.get("message").cloned().unwrap_or(Value::Null);
+            pole(&m, "role") != "assistant" || !matches!(pole(&m, "stopReason").as_str(), "stop" | "aborted" | "error")
+        }
+        _ => true,
+    }
 }
 
 fn polecenie_core<W: Swiat>(s: &W, w: &W::Obiekt, reszta: &[String], tura: bool) -> Result<Vec<String>, W::Blad> {
@@ -5329,7 +5365,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 if self.rpc_klon().is_none() {
                     return Ok(0);
                 }
-                if kod_nieaktualny_core(sw)? {
+                if kod_nieaktualny_core(sw)? && !podagenci_pracuja_core(sw, &self.w, None)? {
                     log(
                         sw,
                         &self.w,
@@ -6769,6 +6805,32 @@ mod testy {
         assert_eq!(_liczba(&json!(5)), 5);
         assert_eq!(_liczba(&json!(true)), 0);
         assert_eq!(tys(1_234_567), "1 234 567");
+    }
+
+    #[test]
+    fn podagent_czeka_na_dlugie_zadanie_wiec_pracuje_a_po_odpowiedzi_juz_nie() {
+        let kat = std::env::temp_dir().join(format!("jarvo-podagent-{}", std::process::id()));
+        std::fs::create_dir_all(&kat).unwrap();
+        let plik = kat.join("A.jsonl");
+        let stan = |linie: &[&str]| {
+            std::fs::write(&plik, linie.join("\n") + "\n").unwrap();
+            podagent_w_trakcie(&plik)
+        };
+        let narzedzie = r#"{"type":"message","message":{"role":"assistant","stopReason":"toolUse"}}"#;
+        let koniec = r#"{"type":"message","message":{"role":"assistant","stopReason":"stop"}}"#;
+        let czeka = r#"{"type":"custom","customType":"tool_execution_start","data":{"toolName":"wait"}}"#;
+        let zamkniety = r#"{"type":"custom","customType":"session_exit"}"#;
+        assert!(stan(&[narzedzie, czeka]));
+        assert!(stan(&[r#"{"type":"message","message":{"role":"toolResult"}}"#]));
+        assert!(!stan(&[narzedzie, koniec]));
+        assert!(!stan(&[narzedzie, czeka, zamkniety]));
+        let dlugi = format!(
+            r#"{{"type":"message","message":{{"role":"toolResult","content":"{}"}}}}"#,
+            "x".repeat(70_000)
+        );
+        assert!(stan(&[narzedzie, &dlugi]));
+        assert!(!stan(&[]));
+        std::fs::remove_dir_all(&kat).unwrap();
     }
 
     #[test]

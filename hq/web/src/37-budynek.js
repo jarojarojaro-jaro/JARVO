@@ -647,7 +647,7 @@ function budScena(plotno, dom, naUklad, naPrzejscie = () => {}, naSwiatlo = () =
   const mury = (n) => wieza.mury[n] || (wieza.mury[n] = budMury(wieza, n === 1));
   function zmierz() {
     const r = dom.getBoundingClientRect(), dpr = window.devicePixelRatio || 1, vw = r.width, vh = r.height;
-    if (vw < 2 || vh < 2) { W = 0; return; }
+    if (vw < 2 || vh < 2) { W = 0; klucz = ""; return; }
     const ekran = dom.closest(".j-poz-ekran"), cale = ekran ? ekran.clientHeight : vh;
     const jedenPokoj = vw < 560 && S.krok === "pokaz", k0 = [vw, vh, dpr, cale, jedenPokoj].join();
     if (k0 === klucz) return;

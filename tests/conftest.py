@@ -7,12 +7,14 @@ Znaczniki (docs/NATYWNIE.md, etap E1): `posix_only` (Linux i macOS), `windows_on
 
 from __future__ import annotations
 
+import atexit
 import importlib.util
 import os
 import shutil
 import signal
 import subprocess
 import sys
+import tempfile
 from functools import lru_cache
 from pathlib import Path
 
@@ -36,8 +38,8 @@ def pytest_sessionstart(session):
     z innego rust/ testowałby stary kod. Jeden czytelny błąd na starcie zamiast tysięcy błędów importu."""
     import rdzen
     try:
-        if rdzen.aktualny(REPO):
-            return
+        if rdzen.aktualny(REPO) or session.config.option.collectonly and os.environ.get("JARVO_UDAWANY_SYSTEM"):
+            return                       # samo zebranie (scripts/testy.py szybko) nie sprawdza kodu z rust/
         stan = "nieaktualny (zbudowany z innego rust/)" if rdzen.plik_modulu(REPO).is_file() else "brak"
     except rdzen.BladRdzenia as e:
         stan = str(e)
@@ -93,7 +95,6 @@ def symlinki() -> bool:
     """Czy ten użytkownik może tworzyć symlinki (Windows: tryb dewelopera albo administrator)."""
     if not WINDOWS:
         return True
-    import tempfile
     with tempfile.TemporaryDirectory() as d:
         try:
             os.symlink(d, os.path.join(d, "proba"), target_is_directory=True)
@@ -170,6 +171,21 @@ def lokalne_http(monkeypatch):
             koniec.set()
             serwer.shutdown()
             watek.join()
+
+
+_SZABLONY: dict[str, Path] = {}
+
+
+def z_szablonu(klucz: str, cel: Path, buduj) -> None:
+    """Zawartość `cel` z `buduj(katalog)`, liczona raz na proces testów i kopiowana do każdego testu (zasiew skarbca
+    z historią git to 1 do 2 s u nas i wielokrotność tego na Windowsie, a test zmienia tylko swoją kopię).
+    `buduj` nie może zapisywać w katalogu jego własnej ścieżki ani zależeć od testu, który woła pierwszy."""
+    if klucz not in _SZABLONY:
+        wzor = Path(tempfile.mkdtemp(prefix="jarvo-szablon-"))
+        atexit.register(shutil.rmtree, wzor, ignore_errors=True)
+        buduj(wzor)
+        _SZABLONY[klucz] = wzor
+    shutil.copytree(_SZABLONY[klucz], cel, symlinks=True, dirs_exist_ok=True)
 
 
 def load_script(rel: str, name: str | None = None):

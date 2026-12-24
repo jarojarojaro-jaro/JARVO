@@ -26,7 +26,8 @@ use jarvo_fundament::{limit_czasu, proces, tekst};
 use regex::Regex;
 use serde_json::{Map, Value};
 
-const CZAS_S: f64 = 300.0;
+const CZAS_S: f64 = 45.0;
+const OPCJE_S: f64 = 300.0;
 const SWIEZE_S: f64 = 5.0;
 const LIMIT_S: f64 = 45.0;
 const PROGRAM_S: f64 = 60.0;
@@ -1688,6 +1689,7 @@ struct StanLimity {
     wynik: Option<Value>,
     odczyt: Option<u64>,
     kiedy: f64,
+    opcje: f64,
 }
 
 struct Limity {
@@ -1706,6 +1708,7 @@ impl Limity {
                 wynik: None,
                 odczyt: None,
                 kiedy: 0.0,
+                opcje: 0.0,
             }),
             opcjonalne: vec![WTle::nowy(z_groka), WTle::nowy(z_agy)],
         }
@@ -1824,8 +1827,11 @@ impl Limity {
         let trzeba = stan.wynik.is_none() || stan.odczyt != Some(zmiana) || teraz - stan.kiedy >= ttl;
         if trzeba {
             let do_ = Instant::now() + limit_czasu(OPCJA_CZEKAJ_S);
-            for z in &self.opcjonalne {
-                z.uruchom(swieze);
+            if swieze || stan.odczyt != Some(zmiana) || teraz - stan.opcje >= OPCJE_S {
+                stan.opcje = teraz;
+                for z in &self.opcjonalne {
+                    z.uruchom(swieze);
+                }
             }
             let (dostawcy, mut konta, plany, paski) = self.zapytaj();
             for z in &self.opcjonalne {

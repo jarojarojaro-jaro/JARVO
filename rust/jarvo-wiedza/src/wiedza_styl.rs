@@ -176,7 +176,7 @@ static PLATNOSC: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_PLATNOSC, "PLA
 static GRANICA_FRAZY: LazyLock<Regex> = LazyLock::new(|| kompiluj(WZOR_GRANICA_FRAZY, "GRANICA_FRAZY", false));
 static ROZMOWA_O_SPRZECIE: LazyLock<Regex> = LazyLock::new(|| {
     kompiluj(
-        r"\b(?:graficzn\w*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)\b",
+        r"\b(?:graficzn\w*|gpu|vram|nvidia|geforce|radeon|rtx|gtx|rx|3d)\b",
         "ROZMOWA_O_SPRZECIE",
         true,
     )

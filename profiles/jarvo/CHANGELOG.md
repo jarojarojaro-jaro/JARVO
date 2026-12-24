@@ -7,6 +7,10 @@
 - Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.
 - Pytanie o główny temat dostaje przed odpowiedzią jego aktualny stan i decyzje.
 - Mózg otwiera się na spisie: główne tematy, a pod nimi działy z jednym zdaniem.
+- Limit planu w panelu odświeża się co minutę, więc reset konta widać od razu.
+- Subagenci Operatora i Kernela pracują dalej po wgraniu nowej wersji i po końcu tury, także gdy długo czekają na wynik.
+- Panel nie zamienia słowa „karta” w wiadomościach Operatora i Kernela ani tam, gdzie chodzi o kartę graficzną.
+- Lista prac dopasowuje się do miejsca na ekranie: belka ze „Zwiń”, pole wiadomości i „Wyślij” są zawsze w całości widoczne, także na telefonie i ze zdjęciem.
 - Pasek prac nad polem wiadomości pokazuje tylko to, co trwa: skończone znika od razu.
 - W pierwszej sesji Jarvo nawiązuje do planu, który zapisał na tablicy w pierwszym spotkaniu.
 - Głos Jarva w pierwszym spotkaniu gra na zainstalowanym Jarvie: panel pobiera nagrania własną ścieżką z kluczem.
@@ -15,6 +19,7 @@
 - Pierwsze spotkanie od pierwszej chwili mówi językiem przeglądarki (polski albo angielski, zmiana jednym kliknięciem PL / EN), a wybrany język trafia do `USER.md`, więc pierwsza sesja, zadania i wyniki są w tym samym języku.
 - Instalator mówi językiem komputera, polskim albo angielskim, także w błędach, i przerysowuje się czysto po zmianie rozmiaru okna.
 - Pierwsze spotkanie ma nową oprawę w 16-bit: Jarvo wchodzi przez drzwi do swojego biura, zapisuje odpowiedzi na tablicy, a cały krok zawsze mieści się na jednym ekranie bez przewijania.
+- W pierwszym spotkaniu na telefonie pole i „Dalej” widać razem nad klawiaturą, a jej klawisz prowadzi do następnego pytania.
 - W pierwszym spotkaniu Jarvo naprawdę zapala światło: wyjmuje rękę z kieszeni i wciska włącznik, a lampy migają i zapalają się po kolei. Na telefonie widać teraz także lampę i szyld z imieniem.
 - W pierwszym spotkaniu Jarvo oprowadza po czterech pokojach, w których na oczach powstają strona, film, notatka ze źródeł i wypełniony formularz.
 - Pierwsza sesja mówi, jak Jarvo zrozumiał właściciela z tego, co podał i napisał o sobie, i zakłada trzy zadania dobrane do niego (skill `pierwsza-sesja` 2.0.0).

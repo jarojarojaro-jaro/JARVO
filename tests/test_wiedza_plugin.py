@@ -20,6 +20,7 @@ REPO = Path(__file__).resolve().parents[1]
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 import wiedza_lib as w  # noqa: E402
+from conftest import z_szablonu  # noqa: E402
 import kompilacja_lib as k  # noqa: E402
 from sqlite_wiedzy import polaczenie  # noqa: E402
 
@@ -116,19 +117,12 @@ def _znacznik(sk):
         ix.zamknij()
 
 
-@pytest.fixture
-def srodowisko(tmp_path, monkeypatch):
-    """Dane floty jak na VPS: <root>/jarvo/knowledge, <root>/jarvo/state, HERMES_HOME profilu = <root>/profiles/jarvo-web."""
-    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
-    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
-    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
-    root = tmp_path / "data"
-    home = root / "profiles" / "jarvo-web"
-    home.mkdir(parents=True)
-    monkeypatch.setenv("HERMES_HOME", str(home))
+def _zasiane_dane(kat):
+    root = kat / "data"
+    (root / "profiles" / "jarvo-web").mkdir(parents=True)
     (root / "jarvo" / "knowledge" / "brands" / "acme").mkdir(parents=True)
     (root / "jarvo" / "knowledge" / "brands" / "acme" / "BRAND.md").write_text("# Acme\nKolory: czerwony.\n", encoding="utf-8")
-    fleet = tmp_path / "fleet.json"
+    fleet = kat / "fleet.json"
     fleet.write_text(json.dumps(FLEET, ensure_ascii=False), encoding="utf-8")
     _w_main(["--skarbiec", str(root / "jarvo" / "knowledge"), "--stan", str(root / "jarvo" / "state"), "zasiej", "--fleet", str(fleet)])
     sk = w.Skarbiec(root / "jarvo" / "knowledge", root / "jarvo" / "state")
@@ -139,6 +133,19 @@ def srodowisko(tmp_path, monkeypatch):
     w.dodaj_orzeczenie(sk, "wszyscy", "Odpowiadaj po polsku", "człowiek")
     w.dodaj_orzeczenie(sk, "marki/acme", "Przyciski zaokrąglone", "rozmowa")
     _odswiez(sk)
+
+
+@pytest.fixture
+def srodowisko(tmp_path, monkeypatch):
+    """Dane floty jak na VPS: <root>/jarvo/knowledge, <root>/jarvo/state, HERMES_HOME profilu = <root>/profiles/jarvo-web."""
+    monkeypatch.setenv("WIEDZA_DZIS", "2026-09-30")
+    monkeypatch.delenv("JARVO_KNOWLEDGE_DIR", raising=False)
+    monkeypatch.delenv("JARVO_STATE_DIR", raising=False)
+    root = tmp_path / "data"
+    home = root / "profiles" / "jarvo-web"
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    z_szablonu("plugin", tmp_path, _zasiane_dane)
+    sk = w.Skarbiec(root / "jarvo" / "knowledge", root / "jarvo" / "state")
     p = pl.SkarbiecProvider()
     p.initialize("sesja-123", hermes_home=str(home), platform="api_server", agent_context="primary")
     return root, home, sk, p

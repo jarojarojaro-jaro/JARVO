@@ -156,12 +156,16 @@ const zPrzymiotnik = (p, r) => { const m = p.toLowerCase();
   return r.toLowerCase() !== "karta" || !(PRZYMIOTNIK[m] || /(owa|na|ta|ja|ia)$/.test(m)) ? p : zJak(p, PRZYMIOTNIK[m] || m.slice(0, -1) + "e"); };
 // w wiadomości o płatności „karta” to karta płatnicza, a w wiadomości o sprzęcie karta graficzna (22.12: „Do środka zadania”);
 // te same słowa co _PLATNOSC, _ROZMOWA_O_PLATNOSCI i _ROZMOWA_O_SPRZECIE w styl.py
-const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
+const O_INNEJ_KARCIE = /(?<![\p{L}\d])(?:sald[oaue]|doładow\p{L}*|sejf\p{L}*|płatnoś\p{L}*|numer\p{L}*|visa|mastercard|solcard|revolut|przedpłacon\p{L}*|cv[vc]|3-?d ?secure|3ds|bank\p{L}*|zapła[tc]\p{L}*|zakup\p{L}*|kup(?:i[łćl]\p{L}*|ion\p{L}*|uj\p{L}*)?|sklep\p{L}*|transakcj\p{L}*|obciąż\p{L}*|declin\p{L}*|wydawc\p{L}*|stripe|checkout|blik|graficzn\p{L}*|gpu|vram|nvidia|geforce|radeon|rtx|gtx|rx|3d)(?![\p{L}\d])|(?<!\p{L})(?:USD|zł)(?![\p{L}\d])/iu;
 const bezKarty = (t) => (!t || !/kar(t|ci)/i.test(t) || O_INNEJ_KARCIE.test(t) ? t : t.split(/(`[^`\n]*`)/).map((c, i) => (i % 2 ? c : c.replace(KARTA_RE,
   (_, przed, p, odstep, r, czas) => przed + (p ? zPrzymiotnik(p, r) + odstep : "") + zJak(r, KARTA[r.toLowerCase()]) + (czas && r.toLowerCase() === "karta" ? czas.slice(0, -1) + "o" : czas || "")))).join(""));
 // „[[oddaj]]” (rust/jarvo-logika-instalacji/src/sesje_omp.rs): skończona sprawa oddana w trakcie tury; w widoku bez znacznika
-const bezZnacznika = (t) => bezKarty(t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
-  ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t);
+// Sesje omp (Operator, Kernel: agent „s:…”) nie mają listy zadań floty, więc „karta” znaczy u nich to, co napisały.
+const bezZnacznika = (t, agent) => {
+  const czysty = t && (t.includes(ZNACZNIK_TAK) || t.includes(Os.ZNACZNIK_ODDAJ) || t.includes("[[zgoda-platnosc:"))
+    ? t.split(ZNACZNIK_TAK).join("").split(Os.ZNACZNIK_ODDAJ).join("").replace(Os.PROSBA_PLATNOSCI_G, "").trim() : t;
+  return String(agent || "").startsWith("s:") ? czysty : bezKarty(czysty);
+};
 const czekaNaTak = (x) => !!(x && (x.czeka_na_tak || String(x.tekst || "").includes(ZNACZNIK_TAK)
   || (x.przebieg && String(x.przebieg.tekst || "").includes(ZNACZNIK_TAK)) || Os.prosbaPlatnosci(x.tekst)));
 
@@ -211,7 +215,7 @@ function TakNie({ tak, ctx }) {
 function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   const pomin = useMemo(() => new Set((x.pliki || []).map((p) => p.path)), [x.pliki]);
   const bezposrednio = x.tryb === "bezposrednio" && x.agent !== ctx.koordynator && !ctx.rozmowca;
-  const tekst = bezZnacznika(x.tekst);
+  const tekst = bezZnacznika(x.tekst, x.agent);
   const platnosc = tak ? Os.prosbaPlatnosci(x.tekst) : null;
   const rutyna = x.rodzaj === "rutyna" ? (x.rutyna && x.rutyna.nazwa) || T("rap.rutyna") : null;
   // wcześniejsze teksty tury mają własne godziny (PracaTury): nagłówek nosi godzinę pierwszego, odpowiedź swoją
@@ -220,9 +224,9 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
   return html`<article class=${cx("j-msg", "j-msg-ag", rutyna && "is-rutyna")} data-pozycja=${x.id} data-agent=${x.agent}>
     <h3 class="j-sr">${nazwaTury(x.agent, x.czat)}${rutyna ? ` · ${rutyna}` : ""}, ${Czas.godzina(naglowekTs)}</h3>
     <${NaglowekAgenta} agent=${x.agent} ts=${naglowekTs} bezposrednio=${bezposrednio} rutyna=${rutyna} silnik=${x.silnik} czat=${x.czat}/>
-    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek}/>`}
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${ctx.szczegoly} watek=${ctx.watek} agent=${x.agent}/>`}
     ${x.poprzedniRaport && html`<details class="j-msg-meta"><summary>${L("Wcześniejsza wersja raportu", "Earlier report")} · ${Czas.godzina(x.poprzedniRaport.ts)}</summary>
-      <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst)} pomin=${pomin} klasa="j-msg-t"/></details>`}
+      <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst, x.agent)} pomin=${pomin} klasa="j-msg-t"/></details>`}
     ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
     ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
@@ -277,7 +281,7 @@ function SzczegolyKroku(p) {
 const KROKI_ZYWE = 3;
 const skrot = (t) => String(t || "").replace(/\s+/g, " ").trim().slice(0, 200);
 
-const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz }) {
+const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szczegoly, watek, id, przelacz, agent }) {
   const tekstowy = k.komentarz != null;
   if (tekstowy && trwa) {       // myśl, która właśnie się pisze: cały tekst, przewinięty na koniec
     return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-trwa")}><time>${Czas.godzina(k.ts)}</time>
@@ -288,8 +292,8 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
     // linia przycisku zawsze jedna (skrót), pełny tekst po rozwinięciu pod nią, w kolumnie treści (nie pod godziną)
     return html`<li class=${cx("is-komentarz", k.mysl && "is-mysl", "is-linia")}><time>${Czas.godzina(k.ts)}</time>
       <button type="button" class="j-kroki-o j-kroki-k" aria-expanded=${String(otwarty)} onClick=${() => przelacz(klucz)}>
-        <span>${k.mysl ? html`<b>${T("krok.mysl")}</b>` : skrot(bezZnacznika(k.komentarz))}</span><${Ikona} n="right" r=${12}/></button>
-      ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz)}/>`}</div>`}</li>`;
+        <span>${k.mysl ? html`<b>${T("krok.mysl")}</b>` : skrot(bezZnacznika(k.komentarz, agent))}</span><${Ikona} n="right" r=${12}/></button>
+      ${otwarty && html`<div class="j-kroki-kom">${k.mysl ? html`<p>${k.komentarz}</p>` : html`<${TrescMd} tekst=${bezZnacznika(k.komentarz, agent)}/>`}</div>`}</li>`;
   }
   const zRef = !!(watek && k.ref);
   const rozwin = zRef || k.detail || k.podglad || k.kod || k.generuje;
@@ -308,7 +312,7 @@ const KrokLinia = React.memo(function KrokLiniaW({ k, klucz, otwarty, trwa, szcz
       </div>`)}</li>`;
 });
 
-function KrokiLista({ kroki, szczegoly, watek, zywe }) {
+function KrokiLista({ kroki, szczegoly, watek, zywe, agent }) {
   const [wszystkie, setWszystkie] = useState(false);
   const [rozwiniete, setRozwiniete] = useState(() => new Set());
   const id = useIdJarvo();
@@ -324,7 +328,7 @@ function KrokiLista({ kroki, szczegoly, watek, zywe }) {
   const linie = [];
   for (let i = start; i < kroki.length; i++) {
     const k = kroki[i], klucz = k.kid || k.ref || String(i);
-    linie.push(html`<${KrokLinia} key=${klucz} k=${k} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
+    linie.push(html`<${KrokLinia} key=${klucz} k=${k} agent=${agent} klucz=${klucz} otwarty=${rozwiniete.has(klucz)} trwa=${i === trwa}
       szczegoly=${szczegoly} watek=${watek} id=${`${id}-${i}`} przelacz=${przelacz}/>`);
   }
   // liczba jak w nagłówku (same narzędzia, bez myśli i komentarzy): ukryte i widoczne kroki sumują się do niego
@@ -367,31 +371,31 @@ function KodKroku({ k, zywy }) {
 // Prosty: zwinięta linia „12 kroków · 2:05” (przy trwającej pracy też ostatni krok), bez licznika błędów narzędzi
 // (zwykle odzyskane potknięcia, a czerwone „2 błędy” pod odpowiedzią wyglądało jak awaria; błąd widać na liście kroków);
 // Otwarta lista nie rozwija narzędzi. Tylko bieżący opis myślenia jest widoczny automatycznie.
-const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek }) {
+const Kroki = React.memo(function KrokiW({ kroki, szczegoly, zywe, watek, agent }) {
   const [otwarte, setOtwarte] = useState(!!zywe);
   useEffect(() => setOtwarte(!!zywe), [zywe]);
   const id = useIdJarvo();
   const s = Os.krokiPodsumowanie(kroki);
   if (!s.n) return kroki.length ? html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
-    <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/></div>` : null;
+    <${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe} agent=${agent}/></div>` : null;
   return html`<div class=${cx("j-kroki", zywe && "is-zywe")}>
     <button type="button" class="j-kroki-b" aria-expanded=${String(otwarte)} aria-controls=${id} onClick=${() => setOtwarte(!otwarte)}>
       <${Ikona} n="right" r=${14}/><span>${T("os.kroki", { n: s.n })}${zywe ? html`<${CzasKrokow} s=${s}/>` : s.sekundy ? ` · ${Czas.trwanie(s.sekundy)}` : ""}</span>
       ${szczegoly && s.bledy > 0 && html`<span class="j-kroki-blad">· ${T("kroki.bledy", { n: s.bledy })}</span>`}
       ${zywe && s.ostatni && html`<span class="j-kroki-teraz">· ${czasownik(s.ostatni)}</span>`}
     </button>
-    <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe}/>`}</div>
+    <div id=${id} hidden=${!otwarte}>${otwarte && html`<${KrokiLista} kroki=${kroki} szczegoly=${szczegoly} watek=${watek} zywe=${zywe} agent=${agent}/>`}</div>
   </div>`;
 });
 
 // Praca tury w wiadomości: teksty sprzed kolejnych narzędzi widać od razu między zwiniętymi grupami kroków
 // (Os.czesciTury), na żywo jest tylko ostatnia grupa. Tak samo u agentów Hermesa i w sesjach omp (Operator, Kernel).
-const PracaTury = React.memo(function PracaTuryW({ kroki, szczegoly, zywe, watek }) {
+const PracaTury = React.memo(function PracaTuryW({ kroki, szczegoly, zywe, watek, agent }) {
   const czesci = useMemo(() => Os.czesciTury(kroki), [kroki]);
   return czesci.map((c, i) => (c.kroki
-    ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek}/>`
+    ? html`<${Kroki} key=${`k${i}`} kroki=${c.kroki} szczegoly=${szczegoly} zywe=${zywe && i === czesci.length - 1} watek=${watek} agent=${agent}/>`
     : html`<${React.Fragment} key=${`t${i}`}><time class="j-msg-wt">${Czas.godzina(c.ts)}</time>
-        <${TrescMd} tekst=${bezZnacznika(c.tekst)} klasa="j-msg-t"/></${React.Fragment}>`));
+        <${TrescMd} tekst=${bezZnacznika(c.tekst, agent)} klasa="j-msg-t"/></${React.Fragment}>`));
 });
 
 // czas kroków w trakcie tury: skończone narzędzia + trwające liczone co sekundę (29.11 właściciel: „ma liczyć na
@@ -630,7 +634,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
   // więc dymek ich nie powtarza
   const godzina = (odcinek && odcinek.odTs) || start;
   const bezposrednio = p.agent !== ctx.koordynator && (p.zrodlo || "wlasciciel") === "wlasciciel";
-  const tresc = bezZnacznika(tekst.trim() ? tekst : "");
+  const tresc = bezZnacznika(tekst.trim() ? tekst : "", p.agent);
   const trescRef = useRef(tresc);
   trescRef.current = tresc;
   const kopia = useCallback(() => trescRef.current, []);
@@ -645,7 +649,7 @@ function ZywyDymek({ p: szkielet, ctx, odcinek = null }) {
     <h3 class="j-sr">${nazwaTury(p.agent, p.czat)}, ${Czas.godzina(godzina)}</h3>
     <${NaglowekAgenta} agent=${p.agent} ts=${godzina} bezposrednio=${bezposrednio} czat=${p.czat}/>
     ${ostatni && p.tlo && html`<${LiniaTla} p=${p} trwa=${trwa}/>`}
-    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek}/>`}
+    ${kroki.length > 0 && html`<${PracaTury} kroki=${kroki} szczegoly=${ctx.szczegoly} zywe=${trwa} watek=${ctx.watek} agent=${p.agent}/>`}
     ${tresc && Os.pierwszyTekst(kroki) && html`<time class="j-msg-wt">${Czas.godzina(kroki[kroki.length - 1].ts)}</time>`}
     ${tresc ? html`<${TrescMd} tekst=${tresc} zywy=${trwa} klasa="j-msg-t"/>`
       : oczekiwanie ? html`<p class="j-msg-meta" role="status">${oczekiwanie}</p>`

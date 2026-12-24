@@ -10,7 +10,7 @@ Object.assign(SLOWNIK.pl, {
   "pod.trwa": { one: "{n} praca trwa", few: "{n} prace trwają", many: "{n} prac trwa", other: "{n} pracy trwa" },
   "pod.zaplanowane": "Zaplanowane",
   "pod.lista": "Prace: {nazwa}", "pod.mysli": "myśli", "pod.czeka": "czeka na wynik",
-  "pod.czeka_n": "zaplanowane {n}",
+  "pod.czeka_n": "zaplanowane {n}", "pod.zwin": "Zwiń",
   "pod.st_pracuje": "pracuje", "pod.st_czeka": "zaplanowane", "pod.log_pusty": "Jeszcze nic nie napisano.", "pod.zlecenie": "Zlecenie", "pod.wiadomosc": "Wiadomość",
   "pod.bez_podgladu": "Nie wczytano podglądu.", "pod.pusto": "Agent dopiero zaczyna.",
   "pod.zuzycie": "Nowe tokeny {we}, z pamięci {pam}, odpowiedzi {wy}. Koszt w cenach API to równoważnik, przy subskrypcji nie jest rachunkiem.",
@@ -20,7 +20,7 @@ Object.assign(SLOWNIK.en, {
   "pod.trwa": { one: "{n} job running", other: "{n} jobs running" },
   "pod.zaplanowane": "Scheduled",
   "pod.lista": "Jobs: {nazwa}", "pod.mysli": "thinking", "pod.czeka": "waiting for a result",
-  "pod.czeka_n": "scheduled {n}",
+  "pod.czeka_n": "scheduled {n}", "pod.zwin": "Collapse",
   "pod.st_pracuje": "working", "pod.st_czeka": "scheduled", "pod.log_pusty": "Nothing written yet.", "pod.zlecenie": "Task", "pod.wiadomosc": "Message",
   "pod.bez_podgladu": "Preview not loaded.", "pod.pusto": "The agent is just starting.",
   "pod.zuzycie": "New tokens {we}, cached {pam}, output {wy}. Cost at API prices is an equivalent, not a bill on a subscription.",
@@ -57,11 +57,11 @@ function czynnoscPodagenta(p) {
 // model podagenta krótko: bez dostawcy i przedrostka „claude-”, z poziomem myślenia („opus-5-5 · medium”)
 const modelPodagenta = (p) => (p.model ? [String(p.model).split("/").pop().replace(/^claude-/, ""), p.poziom].filter(Boolean).join(" · ") : "");
 
-// kroki i zużycie w jednej linii: „12 kroków · 1.2M tok. · $0.84”
+// kroki i zużycie w jednej linii: „12 kroków · 1.2M tok. · $0.84”; tokeny osobno, bo na telefonie ustępują temu, co agent robi
 function zuzyciePodagenta(p) {
   const z = p.zuzycie || {}, tok = (z.wejscie || 0) + (z.pamiec || 0) + (z.wyjscie || 0);
-  return [p.kroki > 0 && T("os.kroki", { n: p.kroki }), tok > 0 && `${krotkoTokeny(tok)} tok.`,
-    z.koszt >= 0.01 && `$${z.koszt.toFixed(2)}`].filter(Boolean).join(" · ");
+  return [p.kroki > 0 && ["kroki", T("os.kroki", { n: p.kroki })], tok > 0 && ["tokeny", `${krotkoTokeny(tok)} tok.`],
+    z.koszt >= 0.01 && ["koszt", `$${z.koszt.toFixed(2)}`]].filter(Boolean);
 }
 const opisZuzycia = (z) => (z ? T("pod.zuzycie", { we: krotkoTokeny(z.wejscie), pam: krotkoTokeny(z.pamiec), wy: krotkoTokeny(z.wyjscie) }) : "");
 
@@ -78,7 +78,7 @@ function PozycjaPodgladu({ x, watek, zywe, pierwsza }) {
   }
   if (x.rodzaj !== "agent" && x.rodzaj !== "kroki") return html`<p class="j-msg-sys">${x.tekst}</p>`;
   return html`<div class="j-po-tura">
-    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${true} zywe=${zywe && x.rodzaj === "kroki"} watek=${watek}/>`}
+    ${x.kroki && x.kroki.length > 0 && html`<${PracaTury} kroki=${x.kroki} szczegoly=${true} zywe=${zywe && x.rodzaj === "kroki"} watek=${watek} agent="s:"/>`}
     ${x.tekst && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time><${TrescMd} tekst=${x.tekst} klasa="j-msg-t"/>`}</div>`;
 }
 
@@ -121,7 +121,8 @@ function WierszPracy({ p, watek, teraz, otwarty, przelacz }) {
     <span class="j-po-cz" title=${czynnosc}>${czynnosc}</span>
     ${p.opis && html`<span class="j-po-op" title=${p.opis}>${p.opis}</span>`}
     ${p.model && html`<span class="j-po-m" title=${p.model}>${modelPodagenta(p)}</span>`}
-    ${zuzycie && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>${zuzycie}</span>`}
+    ${zuzycie.length > 0 && html`<span class="j-po-z" title=${opisZuzycia(p.zuzycie)}>
+      ${zuzycie.map(([co, tekst], i) => html`<span key=${co} class=${`j-po-z-${co}`}>${i ? " · " : ""}${tekst}</span>`)}</span>`}
     <time class="j-po-czas">${sek == null ? "" : Czas.trwanie(sek)}</time>`;
   if (!maPodglad(p)) return html`<li class=${`is-${p.stan}`}><div class="j-po-w">${srodek}</div></li>`;
   const tyk = p.rodzaj === "program" && p.stan === "pracuje" && !p.teraz ? Math.floor(teraz / DZIENNIK_CO_S) : 0;
@@ -143,7 +144,8 @@ function PasekPodagentowOmp({ klucz, watek, lista }) {
       <i class="j-po-k" aria-hidden="true"></i>
       <b class="j-po-t" aria-live="polite">${naglowekPaska(lista)}</b>
       ${czeka > 0 && pracujacy.length > 0 && html`<small class="j-po-d">${T("pod.czeka_n", { n: czeka })}</small>`}
-      <span class="j-po-n">${(pracujacy.length ? pracujacy : lista).map((p) => p.nazwa).join(", ")}</span>
+      ${otwarte ? html`<span class="j-po-zw">${T("pod.zwin")}</span>`
+        : html`<span class="j-po-n">${(pracujacy.length ? pracujacy : lista).map((p) => p.nazwa).join(", ")}</span>`}
       <${Ikona} n=${otwarte ? "up" : "down"} r=${14} klasa="j-po-s"/>
     </button>
     ${otwarte && html`<ul class="j-po-l" id=${id}>${lista.map((p) => html`<${WierszPracy} key=${idPodagenta(p)} p=${p} watek=${watek}
