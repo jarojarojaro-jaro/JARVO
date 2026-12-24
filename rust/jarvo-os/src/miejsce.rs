@@ -689,6 +689,7 @@ mod testy {
         assert!(zywa(&json!({"pid": null, "od": T}), T));
     }
 
+    #[cfg(target_os = "linux")]
     #[test]
     fn start_null_nie_trzyma_rezerwacji_na_zawsze() {
         assert!(!zywa(&json!({"pid": 999_999_999, "start": null}), T));
