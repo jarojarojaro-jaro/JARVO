@@ -41,6 +41,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
 use crate::dopytanie;
+use crate::swieze::{self, Swiezy};
 use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
 use crate::zdanie;
@@ -1171,7 +1172,14 @@ impl Profil {
     ) -> Result<(String, String), Blad> {
         let limit = LIMIT_NOTATEK + LIMIT_DALSZYCH;
         let mut ix = Indeks::nowy(sk.clone())?;
-        type WynikPrzypomnienia = (Vec<Value>, Option<crate::tematy::Temat>, Map<String, Value>, String);
+        let marka = self.moja_marka()?;
+        type WynikPrzypomnienia = (
+            Vec<Value>,
+            Option<crate::tematy::Temat>,
+            Map<String, Value>,
+            String,
+            Vec<Swiezy>,
+        );
         let wynik = (|| -> Result<WynikPrzypomnienia, Blad> {
             szukanie::odswiez_przed_tura(&mut ix)?;
             let klient = KlientWektorow::nowy(&sk.stan, None);
@@ -1195,10 +1203,11 @@ impl Profil {
             }
             let terminy = szukanie::terminy_notatek(&ix, &notatki)?;
             let silnik = ix.silnik.clone();
-            Ok((notatki, temat, terminy, silnik))
+            let swieze = swieze::pasujace(sk, &marka, query, poprzednie);
+            Ok((notatki, temat, terminy, silnik, swieze))
         })();
         ix.zamknij();
-        let (notatki, temat, terminy, silnik) = wynik?;
+        let (notatki, temat, terminy, silnik, swieze) = wynik?;
         let (orzeczenia, uchylenia) = self.orzeczenia(sk)?;
         let mut w_prompcie = self.odciski_sesji(sid);
         if w_prompcie.is_none() {
@@ -1302,6 +1311,7 @@ impl Profil {
             notatki_linie.push(linia);
         }
         let mut wynik_czesci = czesci;
+        wynik_czesci.extend(swieze::blok(&swieze, angielski));
         if let Some(t) = temat {
             wynik_czesci.push(crate::tematy::blok_przypomnienia(&t, query));
         }

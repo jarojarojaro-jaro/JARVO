@@ -841,6 +841,10 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     if !polacz_z.is_empty() {
         fm.insert("polacz_z".to_owned(), Value::String(polacz_z));
     }
+    let cytat = tekst_argumentu(args, "cytat");
+    if !cytat.is_empty() {
+        fm.insert("cytat".to_owned(), Value::String(cytat));
+    }
     let body = format!("# {}\n\n{}\n", strip_pythona(&tytul), strip_pythona(&tresc));
     sk.zapisz_plik(&rel, &sklej(&fm, &body))?;
     Ok(rel)

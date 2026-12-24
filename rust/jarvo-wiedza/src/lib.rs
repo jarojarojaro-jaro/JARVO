@@ -21,6 +21,7 @@ pub mod panel;
 pub mod porzadki;
 pub mod przed;
 pub mod schemat;
+pub mod swieze;
 pub mod szkic;
 pub mod szukanie;
 pub mod tematy;

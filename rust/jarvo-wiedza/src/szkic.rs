@@ -187,6 +187,14 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
         && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
+/// Wiadomość bez bloku kontekstu, który dokłada panel.
+pub fn tresc_wlasciciela(wiadomosc: &str) -> &str {
+    WIADOMOSC_RE
+        .find_iter(wiadomosc)
+        .last()
+        .map_or(wiadomosc, |m| &wiadomosc[m.end()..])
+}
+
 /// Bierze i kasuje szkic wysłanej wiadomości: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
 /// także gdy w tym czasie rusza inna tura.
 pub fn wez(wiadomosc: &str) -> Gotowe {
@@ -194,11 +202,7 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
     if szkice.is_empty() {
         return Gotowe::Brak;
     }
-    let tresc = WIADOMOSC_RE
-        .find_iter(wiadomosc)
-        .last()
-        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
-    let slowa = rdzenie(tresc);
+    let slowa = rdzenie(tresc_wlasciciela(wiadomosc));
     let Some(klucz) = szkice
         .iter()
         .map(|(k, s)| (wspolne(&s.slowa, &slowa), s.slowa.len().min(slowa.len()), k))
