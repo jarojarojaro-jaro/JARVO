@@ -2014,9 +2014,9 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Lista** (`Lista` w `64-raporty.js`): jedno zdanie na górze („2 sprawy czekają na Ciebie, 1 rzecz nie działa.”), pod
   nim najwyżej 7 kart w grupach „Czeka na Ciebie”, „Nie działa”, „Gotowe”, „Warto wiedzieć”. Karta: agent (dotknięcie
   otwiera rozmowę), kiedy albo termin, tytuł, jedno lub dwa zdania. Pytanie ma „Tak”, „Nie” i „Napisz” (odpowiedź, którą
-  radzi agent, jest wyróżniona), awaria „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Mam to”. „Odłóż”: do jutra
-  rana, na tydzień, aż coś się zmieni albo „Nie pokazuj takich”. „Skąd to wiem” pokazuje pełne wpisy, z których karta
-  powstała (od 1180 px stoją po prawej). Pod listą zwinięte: „Czeka od dawna” (decyzja bez odpowiedzi po 4 dniach),
+  radzi agent, jest wyróżniona; pytanie o informację ma „Podaj”), a po swoim terminie znika, awaria „Napraw to”, wynik „Otwórz”, wszystko poza decyzją „Przeczytane”. „Odłóż”: do jutra
+  rana, na tydzień, aż coś się zmieni albo „Nie pokazuj takich”. „Źródło” pokazuje pełne wpisy, z których karta
+  powstała. Od 1000 px karty stoją w dwóch kolumnach. Pod listą zwinięte: „Czeka od dawna” (decyzja bez odpowiedzi po 4 dniach),
   „Odłożone”, „Załatwione”. Gdy nic nie czeka, mówi to jedno zdanie.
 - **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
   rozmowy: przez Jarva), a sprawa jest załatwiona. Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu.

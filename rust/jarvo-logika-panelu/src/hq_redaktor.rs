@@ -55,7 +55,7 @@ JAK PISZESZ
 - Słowa agentów tłumacz na zwykłe: skarbiec to „notatki Jarva”, sejf to „bezpieczne miejsce na hasła”, lejek to „lista klientów”, brand kit to „opis marki”, submisja to „zgłoszenie”, captcha to „test, że nie jesteś robotem”, repo to „kod”, cron i rutyna to „codzienne zadanie”, blokada oferty to „agent ją pomija”, build to „gotowa wersja”, lead to „możliwy klient”, offline to „nie odpowiada”. Szczegół techniczny, bez którego decyzja jest jasna, pomiń.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze.
 - zdania: jedno albo dwa, każde do 140 znaków: co się stało i co z tego wynika dla niego.
-- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy potrzebny jest od niego ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co. Gdy potrzebna jest od niego informacja (miasto, stawka, kod), zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
+- pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy klikniesz” i podobnie. Gdy potrzebny jest od niego ruch ręką, zapytaj, czy to zrobi, i napisz dokładnie co. Gdy potrzebna jest od niego informacja (miasto, stawka, kod), zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - en: to samo po angielsku, prosto, godziny w zapisie 24 h.
 
 ŹRÓDŁA
@@ -460,8 +460,8 @@ impl Podstawa {
 }
 
 /// Słowa z wielkiej litery, które nie są nazwą ze źródła.
-const ZNANE: [&str; 14] = [
-    "jarv", "operat", "kernel", "twoj", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker", "stevej", "trader",
+const ZNANE: [&str; 15] = [
+    "jarv", "operat", "kernel", "twoj", "twoi", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker", "stevej", "trader",
 ];
 
 fn same_cyfry(s: &str) -> String {
@@ -850,7 +850,7 @@ mod testy {
     fn zdanie_z_liczba_albo_nazwa_spoza_zrodla_nie_wchodzi() {
         let w = [wpis("a", "jarvo-stevejobs", "List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?")];
         let przyjmij = |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0).unwrap();
-        let dobra = przyjmij("Mail do ALBERT jest gotowy, stawka 19320 PLN.");
+        let dobra = przyjmij("Bez Twoich danych mail do ALBERT stoi, stawka 19320 PLN w notatkach Jarva.");
         assert_eq!(dobra.karty[0].1.zdania.len(), 1);
         assert_eq!(dobra.karty[0].1.link, None, "adres spoza źródła");
         assert_eq!(dobra.karty[0].1.profil, "jarvo-stevejobs");

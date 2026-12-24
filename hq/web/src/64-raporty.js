@@ -1,7 +1,7 @@
 // Aktualizacje (docs/HQ.md „Aktualizacje”), najpierw pod telefon (390 px).
 // - Lista (#/aktualizacje, domyślna): sprawy ułożone przez redaktora (raporty/redaktor.rs), najwyżej 7 na wierzchu:
 //   co czeka na decyzję, co nie działa, co gotowe. Każda karta załatwia się jednym dotknięciem: Tak / Nie / Napisz,
-//   Napraw, Otwórz, Mam to, Odłóż. Dotknięcie nazwy agenta otwiera rozmowę, „Skąd to wiem” pokazuje wpisy, z których
+//   Napraw, Otwórz, Przeczytane, Odłóż. Dotknięcie nazwy agenta otwiera rozmowę, „Źródło” pokazuje wpisy, z których
 //   karta powstała. Odpowiedź idzie do rozmowy agenta po 5 s, do tego czasu działa „Cofnij”.
 // - Historia (#/aktualizacje/historia, #/aktualizacje/<dzień>[/<rodzaj>]): wszystkie wpisy dnia z kalendarzem i filtrem
 //   agenta; powtórki stoją zwinięte na dole. Szeroko (≥ 1024 px): lista po lewej, treść wybranego po prawej.
@@ -39,10 +39,10 @@ Object.assign(SLOWNIK.pl, {
   "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.radzi": "agent radzi", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.wyslane": "Wysłane do: {kto}", "akt.cofnij": "Cofnij",
   "akt.blad_wysylki": "Odpowiedź nie poszła. Spróbuj jeszcze raz.",
-  "akt.otworz": "Otwórz", "akt.mam": "Mam to", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
+  "akt.otworz": "Otwórz", "akt.mam": "Przeczytane", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
   "akt.odloz": "Odłóż", "akt.jutro": "Do jutra rano", "akt.tydzien": "Na tydzień", "akt.zmiana": "Aż coś się zmieni",
   "akt.wycisz": "Nie pokazuj takich", "akt.wyciszone": "Dobrze, takich już tu nie pokażę.", "akt.odlozone_ok": "Odłożone.", "akt.zalatwione_ok": "Zrobione.",
-  "akt.przywroc": "Przywróć", "akt.zrodla": "Skąd to wiem", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
+  "akt.przywroc": "Przywróć", "akt.zrodla": "Źródło", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
   "akt.do": "do {kiedy}", "akt.czeka_dni": { one: "czeka od wczoraj", few: "czeka {n} dni", many: "czeka {n} dni", other: "czeka {n} dni" },
   "akt.dzis": "dziś {g}", "akt.jutro_g": "jutra {g}", "akt.dzis_do": "dziś {g}", "akt.wczoraj": "wczoraj {g}",
   "akt.dawno": "Czeka od dawna", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione", "akt.surowa": "słowami agenta",
@@ -79,7 +79,7 @@ Object.assign(SLOWNIK.en, {
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
   "akt.odloz": "Later", "akt.jutro": "Tomorrow morning", "akt.tydzien": "In a week", "akt.zmiana": "When something changes",
   "akt.wycisz": "Don't show these", "akt.wyciszone": "OK, I won't show these here again.", "akt.odlozone_ok": "Saved for later.", "akt.zalatwione_ok": "Done.",
-  "akt.przywroc": "Bring back", "akt.zrodla": "How I know", "akt.zrodla_zwin": "Hide", "akt.rozmowa_tip": "Open conversation: {kto}",
+  "akt.przywroc": "Bring back", "akt.zrodla": "Source", "akt.zrodla_zwin": "Hide", "akt.rozmowa_tip": "Open conversation: {kto}",
   "akt.do": "by {kiedy}", "akt.czeka_dni": { one: "waiting since yesterday", other: "waiting {n} days" },
   "akt.dzis": "today {g}", "akt.jutro_g": "tomorrow {g}", "akt.dzis_do": "today {g}", "akt.wczoraj": "yesterday {g}",
   "akt.dawno": "Waiting for a while", "akt.odlozone": "For later", "akt.zalatwione": "Done", "akt.surowa": "in the agent's words",
@@ -403,11 +403,11 @@ const GRUPY_AKT = ["decyzja", "zepsute", "gotowe", "wiedz"];
 const jezykAkt = (t) => (t ? (isPL() ? t.pl : t.en) || t.pl : "");
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
+// jako części [{t, grupa}]: dotknięcie części przewija do jej grupy
 function zdanieListy(d) {
-  const n = (r) => d.wierzch.filter((k) => r.includes(k.rodzaj)).length;
-  const cz = [["akt.n_decyzje", n(["decyzja"])], ["akt.n_zepsute", n(["zepsute"])], ["akt.n_gotowe", n(["gotowe", "wiedz"])]]
-    .filter(([, ile]) => ile > 0).map(([k, ile]) => T(k, { n: ile }));
-  return cz.length ? `${cz.join(", ")}.` : T("akt.nic");
+  const cz = [["akt.n_decyzje", ["decyzja"]], ["akt.n_zepsute", ["zepsute"]], ["akt.n_gotowe", ["gotowe", "wiedz"]]]
+    .map(([k, r]) => [k, d.wierzch.filter((x) => r.includes(x.rodzaj))]).filter(([, l]) => l.length);
+  return cz.length ? cz.map(([k, l]) => ({ t: T(k, { n: l.length }), grupa: l[0].rodzaj })) : [{ t: T("akt.nic") }];
 }
 // kiedy: „dziś 09:06”, „wczoraj 09:06”, „12 gru”; termin tak samo, tylko w przód
 function kiedyAkt(ts, teraz = Date.now() / 1000) {
@@ -538,7 +538,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
         : html`<time datetime=${new Date(ostatni * 1000).toISOString()}>${k.rodzaj === "decyzja" && dni > 0 ? T("akt.czeka_dni", { n: dni }) : kiedyAkt(ostatni, teraz)}</time>`}
     </header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
-    ${k.zdania.map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
+    ${k.zdania.slice(0, pytania.length > 1 ? 1 : 2).map((z, i) => html`<p key=${i} class="j-akt-z">${jezykAkt(z)}</p>`)}
     ${obrazek(k.link) && !/^https?:/.test(k.link) && html`<div class="j-pliki"><${KartaPliku} plik=${fileFromPath(k.link)}/></div>`}
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${pytania.map(([, i]) => html`<${PytanieAkt} key=${i} k=${k} nr=${i} rozmowca=${rozmowca} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
@@ -589,9 +589,10 @@ function Lista() {
       ${blad && html`<p class="j-pasek-pusto" role="alert">${blad} <button type="button" class="j-link" onClick=${wczytaj}>${T("ui.ponow")}</button></p>`}
       ${!d && !blad && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
       ${d && html`<div class="j-akt-lista">
-          <p class="j-akt-zdanie">${zdanieListy(d)}</p>
+          <p class="j-akt-zdanie">${zdanieListy(d).map((c, i, l) => html`<span key=${i}>${grupy.length > 1 && c.grupa
+            ? html`<button type="button" onClick=${() => document.getElementById(`akt-g-${c.grupa}`).scrollIntoView({ behavior: "smooth", block: "start" })}>${c.t}</button>` : c.t}${c.grupa ? (i < l.length - 1 ? ", " : ".") : ""}</span>`)}</p>
           ${!grupy.length && html`<p class="j-akt-pod">${T("akt.nic_pod")}</p>`}
-          ${grupy.map(([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
+          ${grupy.map(([g, l]) => html`<section key=${g} id=${`akt-g-${g}`} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
             ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}<div class="j-akt-w">${l.map((k) => karta(k, false))}</div></section>`)}
           ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
           <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a>

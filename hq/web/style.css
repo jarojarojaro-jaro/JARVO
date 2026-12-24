@@ -3005,6 +3005,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    cicho w stopce karty. Szeroko (≥ 1000 px) karty stoją w dwóch kolumnach, żeby całość zmieściła się na ekranie. */
 .j-akt-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 0 40px; }
 .j-akt-zdanie { margin: 0; font: 600 22px/30px var(--j-font-ui); color: var(--j-tekst); text-wrap: pretty; }
+.j-akt-zdanie button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  text-decoration: underline; text-decoration-color: var(--j-linia-mocna); text-decoration-thickness: 2px; text-underline-offset: 5px; }
+.j-akt-zdanie button:hover { text-decoration-color: currentColor; }
 .j-akt-pod { margin: -12px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-g { --j-akt: var(--j-tekst-2); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .j-akt-g > h2 { display: flex; align-items: center; gap: 8px; margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
