@@ -192,7 +192,9 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             Ok(((nowy, zostalo), p)) if zostalo.len() + zgubione(&nowy) <= uwagi.len() + zgubione(&wynik) => {
                 (wynik, uwagi, o) = (nowy, zostalo, p);
             }
-            _ => break,
+            // model nie odpowiedział albo oddał zepsuty JSON: druga próba, bo bez poprawki ginie na przykład przypomnienie
+            Err(_) => {}
+            Ok(_) => break,
         }
     }
     Ok(wynik)

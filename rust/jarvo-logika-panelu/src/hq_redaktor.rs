@@ -263,7 +263,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|zablokowan\w* ekran\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokowan|blokad)\w* ekran\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });
@@ -860,10 +860,15 @@ pub(crate) fn bez_osieroconych(k: &mut Karta, zdjete: &[String]) {
         return;
     }
     let zostaly: HashSet<String> = k.pytania.iter().flat_map(|p| slowa_od(&p.t.pl, 4)).collect();
-    let bylo: HashSet<String> = zdjete.iter().flat_map(|t| nazwy(t)).collect();
+    // nazwa, którą zna tylko zdjęte pytanie: zdanie „Addepto i ALBERT czekają na Twoje kliknięcie” kłamie, odkąd mail
+    // do ALBERT wysyła agent
+    let tylko_zdjete: HashSet<String> =
+        zdjete.iter().flat_map(|t| nazwy(t)).filter(|n| !zostaly.contains(n)).collect();
+    let slowa_zdjetych: HashSet<String> = zdjete.iter().flat_map(|t| slowa_od(t, 4)).collect();
     let osierocone = |t: &str| {
-        let n = nazwy(t);
-        !n.is_disjoint(&bylo) && n.is_disjoint(&zostaly)
+        let slowa = slowa_od(t, 4);
+        let wspolne = slowa.intersection(&slowa_zdjetych).count();
+        !nazwy(t).is_disjoint(&tylko_zdjete) || (wspolne >= 3 && slowa.is_disjoint(&zostaly))
     };
     k.zdania.retain(|z| !osierocone(&z.t.pl));
     if osierocone(&k.tytul.pl) {
@@ -896,7 +901,7 @@ fn znaczace(tekst: &str) -> HashSet<String> {
     slowa_od(tekst, 5)
 }
 
-fn slowa_od(tekst: &str, znakow: usize) -> HashSet<String> {
+pub(crate) fn slowa_od(tekst: &str, znakow: usize) -> HashSet<String> {
     SLOWO
         .find_iter(tekst)
         .map(|m| m.as_str().to_lowercase())
@@ -1649,11 +1654,15 @@ fn miniona_data(tekst: &str, teraz: f64) -> Option<String> {
     })
 }
 
-/// Słowa agentów w tekście dla właściciela. Wielka litera w środku zdania to nazwa („Build Week”).
+/// Słowa agentów w tekście dla właściciela. Wielka litera w środku zdania to nazwa („Build Week”), a same wersaliki to
+/// skrót („SSH”).
 fn zargon(t: &str) -> Vec<&str> {
     OBCE_SLOWA
         .find_iter(t)
-        .filter(|m| m.start() == 0 || !m.as_str().starts_with(char::is_uppercase))
+        .filter(|m| {
+            let nazwa = m.as_str().starts_with(char::is_uppercase) && m.as_str().chars().any(char::is_lowercase);
+            m.start() == 0 || !nazwa
+        })
         .map(|m| m.as_str())
         .collect()
 }
