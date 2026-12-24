@@ -56,6 +56,12 @@ pub const FORMATY: &[(&str, &str, &str, &str)] = &[
     ("pptx", "prezentacja", "PPTX", "PowerPoint"),
     ("ppt", "prezentacja", "PPT", "stary PowerPoint"),
     ("odp", "prezentacja", "ODP", "LibreOffice"),
+    ("srt", "napisy", "SRT", "napisy do filmu"),
+    ("vtt", "napisy", "VTT", "napisy na strony"),
+    ("ass", "napisy", "ASS", "napisy ze stylem"),
+    ("glb", "model", "GLB", "model 3D"),
+    ("stl", "model", "STL", "druk 3D"),
+    ("obj", "model", "OBJ", "programy 3D"),
 ];
 
 pub const ALIASY: &[(&str, &str)] = &[
@@ -69,6 +75,7 @@ pub const ALIASY: &[(&str, &str)] = &[
     ("m4v", "mp4"),
     ("text", "txt"),
     ("oga", "ogg"),
+    ("psb", "psd"),
 ];
 
 pub const GRUPY: &[&str] = &[
@@ -80,6 +87,8 @@ pub const GRUPY: &[&str] = &[
     "tekst",
     "arkusz",
     "prezentacja",
+    "napisy",
+    "model",
 ];
 
 pub const PRZEJSCIOWE: &[&str] = &["html", "pdf", "png", "docx"];

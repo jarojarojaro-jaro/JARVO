@@ -8,7 +8,7 @@ members = [
     "jarvo-panel", "jarvo-pulpit", "jarvo-wiedza", "jarvo-zgody",
     "jarvo-agenci", "jarvo-aktualizacja", "jarvo-bin-floty", "jarvo-branding", "jarvo-build",
     "jarvo-dodatki", "jarvo-flota", "jarvo-instalacja", "jarvo-install-fleet", "jarvo-kanal",
-    "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-local-ai", "jarvo-nadzorca",
+    "jarvo-komputer", "jarvo-komputer-polecenie", "jarvo-konwerter", "jarvo-local-ai", "jarvo-nadzorca",
     "jarvo-odinstalowanie", "jarvo-os", "jarvo-sesje", "jarvo-siec", "jarvo-skarbiec",
     "jarvo-skrypty", "jarvo-stan", "jarvo-telefon", "jarvo-wideo", "jarvo-wiedza-cli",
 ]

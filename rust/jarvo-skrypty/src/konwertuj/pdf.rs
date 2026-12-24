@@ -8,7 +8,8 @@ use serde_json::{Map, Value};
 use super::formaty::{rdzen, strony_lista, sufiks, Opcje, MAX_STRON};
 use super::narzedzia::{abspath, dolacz, mkdir_p, program, przenies, run, zapisz_tekst, Blad};
 
-fn le_path_z_wpisow(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
+/// Strony (numer, plik) pod nazwami wyniku: jedna bez numeru, kilka z numerem strony.
+pub fn strony_z_numerami(pary: Vec<(i64, PathBuf)>, dst: &Path) -> Result<Vec<PathBuf>, Blad> {
     if pary.is_empty() {
         return Err(Blad(
             "Nie powstała żadna strona (PDF uszkodzony albo zaszyfrowany?).".to_owned(),
@@ -206,7 +207,7 @@ pub fn gs_zamien(
         (1..=pliki.len() as i64).collect()
     };
     let pary: Vec<(i64, PathBuf)> = numery.into_iter().zip(pliki).collect();
-    le_path_z_wpisow(pary, dst)
+    strony_z_numerami(pary, dst)
 }
 
 // --------------------------------------------------------------------------- PDFium
@@ -414,5 +415,5 @@ pub fn pdfium_zamien(
             }
         }
     }
-    le_path_z_wpisow(pary, dst)
+    strony_z_numerami(pary, dst)
 }

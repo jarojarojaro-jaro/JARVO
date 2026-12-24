@@ -337,7 +337,7 @@ pub fn chromium_dostepny() -> bool {
 pub fn chromium_krawedzie() -> Vec<(String, String, f64)> {
     vec![
         ("html".to_owned(), "pdf".to_owned(), 1.0),
-        ("svg".to_owned(), "png".to_owned(), 1.2),
+        ("svg".to_owned(), "png".to_owned(), 1.0),
     ]
 }
 
