@@ -256,7 +256,10 @@ fn bez_sciezek(tekst: &str) -> String {
             if w_slowie || !cala.contains(char::is_alphabetic) {
                 return cala.to_owned();
             }
-            cala.trim_end_matches('/').rsplit('/').next().unwrap_or(cala).to_owned()
+            // kropka po ścieżce kończy zdanie, a nie nazwę („leży w ~/x/raporty/.”)
+            let sciezka = cala.trim_end_matches('.');
+            let nazwa = sciezka.trim_end_matches('/').rsplit('/').next().unwrap_or(sciezka);
+            format!("{nazwa}{}", &cala[sciezka.len()..])
         })
         .into_owned()
 }
@@ -271,6 +274,15 @@ fn bez_adresow(tekst: &str) -> String {
         .into_owned()
 }
 
+/// Wiersz bez znaków Markdownu; ścieżka i adres zostają samą nazwą.
+pub(crate) fn zwykly_tekst(wiersz: &str) -> String {
+    let t = POCZATEK_WIERSZA.replace(wiersz, "");
+    let t = LINK_MD.replace_all(&t, "$1");
+    let t = bez_adresow(&t);
+    let t = bez_sciezek(&t.replace("**", "").replace("__", "").replace(['`', '*'], ""));
+    t.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Pierwsze zdania wyniku zwykłym tekstem.
 pub fn skrot_wyniku(wynik: &str) -> String {
     let mut out = String::new();
@@ -283,11 +295,7 @@ pub fn skrot_wyniku(wynik: &str) -> String {
         if kod || wiersz.starts_with('|') || !wiersz.chars().any(char::is_alphanumeric) {
             continue;
         }
-        let t = POCZATEK_WIERSZA.replace(wiersz, "");
-        let t = LINK_MD.replace_all(&t, "$1");
-        let t = bez_adresow(&t);
-        let t = bez_sciezek(&t.replace("**", "").replace("__", "").replace(['`', '*'], ""));
-        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let t = zwykly_tekst(wiersz);
         if t.is_empty() {
             continue;
         }
@@ -341,11 +349,11 @@ mod testy {
 
     #[test]
     fn skrot_to_pierwsze_zdania_bez_markdownu_i_sciezek() {
-        let wynik = "## Raport\n\nRaport gotowy: `~/jarvo-testy/badania/sky/RAPORT.md` (90 linii), zmiana w **rust/jarvo-panel/src/main.rs** i `os/widok.js`. \
+        let wynik = "## Raport\n\nRaport gotowy: `~/jarvo-testy/badania/sky/RAPORT.md` (90 linii), zmiana w **rust/jarvo-panel/src/main.rs** i `os/widok.js`, całość w `~/x/raporty/`. \
             Opis: [strona](https://jarvo.dev/a), PL/EN, 24/12, https://jarvo.dev/b.\n\n| a | b |\n|---|---|\n```\nkod\n```\n1. **Czasy:** 4 min\n";
         assert_eq!(
             skrot_wyniku(wynik),
-            "Raport. Raport gotowy: RAPORT.md (90 linii), zmiana w main.rs i widok.js. Opis: strona, PL/EN, 24/12, jarvo.dev. Czasy: 4 min"
+            "Raport. Raport gotowy: RAPORT.md (90 linii), zmiana w main.rs i widok.js, całość w raporty. Opis: strona, PL/EN, 24/12, jarvo.dev. Czasy: 4 min"
         );
         assert_eq!(skrot_wyniku(""), "");
         let dlugi = format!(

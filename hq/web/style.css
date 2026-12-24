@@ -3656,26 +3656,29 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-po.is-pracuje .j-po-g .j-po-k, .j-po-l li.is-pracuje .j-po-k { background: var(--j-praca); animation: j-sygnal 2.8s ease-in-out infinite; }
 .j-po-t { flex: none; font: 600 11px/16px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-wolny); }
 .j-po.is-pracuje .j-po-t { color: var(--j-praca); }
-.j-po-d { flex: none; font: 500 10.5px/16px var(--j-font-mono); letter-spacing: .06em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-po-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
 .j-po-s { flex: none; color: var(--j-tekst-3); }
 .j-po-zw { flex: none; margin-left: auto; font-weight: 600; color: var(--j-tekst); }
 .j-po-l { list-style: none; min-height: 0; margin: 0; padding: 2px 0 6px; max-height: calc(var(--j-vh, 100dvh) * .5); overflow: auto; overscroll-behavior: contain; box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-po-w { width: 100%; display: grid; grid-template-columns: 6px auto minmax(0, 1fr) auto;
-  grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz cz" ". m m z";
-  align-items: center; gap: 2px 10px; padding: 7px 12px 7px 14px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.j-po-w { width: 100%; display: grid; grid-template-columns: 6px minmax(0, 1fr) auto; align-items: center; gap: 2px 10px; padding: 7px 12px 8px 14px;
+  border: 0; background: none; color: inherit; font: inherit; text-align: left; }
 .j-po-w:is(button) { cursor: pointer; }
 .j-po-w:is(button):hover, .j-po-w:is(button):focus-visible, .j-po-l li.is-otwarty > .j-po-w { background: var(--j-tlo-hover); }
 .j-po-l li + li { box-shadow: inset 0 1px 0 var(--j-linia); }
-.j-po-l .j-po-k { grid-area: k; }
-.j-po-nazwa { grid-area: nazwa; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--j-tekst); }
-.j-po-st { grid-area: st; font: 500 10px/16px var(--j-font-mono); font-style: normal; letter-spacing: .09em; text-transform: uppercase; color: var(--j-tekst-2); }
-.j-po-l li.is-pracuje .j-po-st { color: var(--j-praca); }
-.j-po-op { grid-area: op; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tresc); }
-.j-po-z { grid-area: z; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-po-cz { grid-area: cz; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
-.j-po-m { grid-area: m; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 10.5px/16px var(--j-font-mono); color: var(--j-tekst-3); }
-.j-po-czas { grid-area: czas; text-align: right; font: 500 11px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
+/* najpierw ustępuje model, nazwa skraca się dopiero, gdy sama nie mieści się w wierszu */
+.j-po-kto { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+.j-po-nazwa { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--j-tekst); }
+.j-po-m { flex: 0 9999 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px/16px var(--j-font-mono); color: var(--j-tekst-2); }
+.j-po-st { flex: none; font: 500 10px/16px var(--j-font-mono); font-style: normal; letter-spacing: .09em; text-transform: uppercase; color: var(--j-tekst-2); }
+.j-po-czas { text-align: right; font: 500 11px/16px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
+.j-po-op { grid-column: 2 / -1; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; color: var(--j-tresc); }
+.j-po-cz { grid-column: 2 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 12px; color: var(--j-tekst-2); }
+.j-po-cz > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-po-z { flex: none; font: 500 10.5px/18px var(--j-font-mono); color: var(--j-tekst-3); }
+.j-po.is-otwarte .j-po-g > .j-po-s, .j-po-procesy > [aria-expanded="true"] > .j-po-s { transform: rotate(180deg); }
+.j-po-procesy > button { width: 100%; display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding: 0 12px 0 30px; border: 0;
+  background: none; color: var(--j-tekst-2); font: inherit; text-align: left; cursor: pointer; }
+.j-po-procesy > button:hover, .j-po-procesy > button:focus-visible { background: var(--j-tlo-hover); }
 /* otwarty wiersz: kroki i wiadomości agenta albo koniec logu, przewijane osobno i przyklejone do końca */
 .j-po-p { margin: 0; padding: 6px 14px 12px 30px; max-height: calc(var(--j-vh, 100dvh) * .38); overflow: auto; overscroll-behavior: contain; }
 .j-po-log { font: 12px/1.5 var(--j-font-mono); color: var(--j-tresc); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--j-tlo-pasek); padding-top: 8px; }
@@ -3687,12 +3690,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 @media (max-width: 639px) {
   .j-dok > .j-po { min-height: 44px; } .j-po-g { min-height: 44px; }
   .j-po-l { max-height: calc(var(--j-vh, 100dvh) * .4); }
-  .j-po-w { min-height: 48px; grid-template-areas: "k nazwa nazwa czas" ". op op op" ". st cz z"; }
-  .j-po-m, .j-po-z-tokeny { display: none; }
-}
-@media (min-width: 640px) {
-  .j-po-w { grid-template-columns: 6px minmax(0, 1.1fr) 15ch minmax(0, 1fr) 21ch 6ch; grid-template-areas: "k nazwa st cz m czas" ". op op op z z"; }
-  .j-po-w:not(:has(.j-po-m)) .j-po-cz { grid-column-end: czas-start; }
+  .j-po-w { min-height: 48px; } .j-po-procesy > button { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .j-po-k { animation: none !important; } }
 /* @@pakiet reaktor */

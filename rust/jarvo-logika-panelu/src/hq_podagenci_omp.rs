@@ -15,6 +15,7 @@ use jarvo_fundament::json::zaokraglij;
 use jarvo_fundament::system;
 
 use crate::hq_konce_prac::{KoniecPracy, PONOW_S, StanKoncow, ZAPAS_S, ZWLOKA_S, tekst_odpowiedzi};
+use crate::hq_opis_zlecenia::opis_zlecenia;
 use crate::hq_prace_w_tle::{Ochrona, Prace, Zrodlo};
 
 /// Wspólny stan podagenta: rdzeń i obiekt Pythona widzą tę samą wartość.
@@ -113,6 +114,8 @@ pub struct Widok {
     pub koniec: Option<f64>,
     pub model: Option<String>,
     pub poziom: Option<String>,
+    /// Co robi, jednym zdaniem ze zlecenia.
+    pub opis: String,
     /// Liczba kroków i zużycie; brak, gdy transkrypt nie był policzony od początku.
     pub licznik: Option<(u32, Zuzycie)>,
 }
@@ -134,6 +137,9 @@ impl Widok {
             if let Some(poziom) = &self.poziom {
                 mapa.insert("poziom".to_owned(), Value::String(poziom.clone()));
             }
+        }
+        if !self.opis.is_empty() {
+            mapa.insert("opis".to_owned(), Value::String(self.opis.clone()));
         }
         if let Some((kroki, zuzycie)) = &self.licznik {
             mapa.insert("kroki".to_owned(), Value::from(*kroki));
@@ -169,6 +175,7 @@ pub struct Podagent {
     pub zauwazony: f64,
     pub model: String,
     pub poziom: String,
+    pub opis: String,
     pub kroki: u32,
     pub zuzycie: Zuzycie,
     /// Licznik obejmuje cały transkrypt do `bajt`.
@@ -198,6 +205,7 @@ impl Podagent {
             zauwazony: 0.0,
             model: String::new(),
             poziom: String::new(),
+            opis: String::new(),
             kroki: 0,
             zuzycie: Zuzycie::default(),
             policzone: true,
@@ -228,6 +236,11 @@ impl Podagent {
         while dane.read_until(b'\n', &mut ln).is_ok_and(|n| n > 0) {
             calosc.linia(ln.strip_suffix(b"\n").unwrap_or(&ln), self.ruch);
             ln.clear();
+        }
+        self.opis = calosc.opis;
+        if !calosc.model.is_empty() {
+            self.model = calosc.model;
+            self.poziom = calosc.poziom;
         }
         self.kroki = calosc.kroki;
         self.zuzycie = calosc.zuzycie;
@@ -347,6 +360,10 @@ impl Podagent {
             }
             return;
         }
+        if typ == b"session_init" {
+            self.zlecenie(ln);
+            return;
+        }
         if typ == b"session" {
             if self.od.is_none() {
                 self.od = match szukaj_czas(przod) {
@@ -388,6 +405,22 @@ impl Podagent {
             self.koniec(stan, kiedy);
         } else {
             self.pracuje("model", None);
+        }
+    }
+
+    /// Opis i model ze zlecenia; model tylko, gdy transkrypt nie podał go wcześniej.
+    fn zlecenie(&mut self, ln: &[u8]) {
+        let Ok(v) = serde_json::from_slice::<Value>(ln) else {
+            return;
+        };
+        let pole = |k: &str| v[k].as_str().unwrap_or("");
+        self.opis = opis_zlecenia(pole("task"), pole("context"));
+        if self.model.is_empty() {
+            let (model, poziom) = pole("resolvedModel")
+                .split_once(':')
+                .unwrap_or((pole("resolvedModel"), ""));
+            self.model = model.to_owned();
+            self.poziom = poziom.to_owned();
         }
     }
 
@@ -436,6 +469,7 @@ impl Podagent {
             koniec,
             model,
             poziom,
+            opis: self.opis.clone(),
             licznik: self.policzone.then_some((self.kroki, self.zuzycie)),
         }
     }
@@ -1151,7 +1185,7 @@ impl Katalog {
                 out.push(KoniecPracy {
                     klucz: format!("koniec:{sesja}:{nazwa}:{}", (k.kiedy * 1000.0) as i64),
                     nazwa: nazwa.clone(),
-                    opis: String::new(),
+                    opis: p.opis.clone(),
                     stan: k.stan.to_owned(),
                     od: k.od,
                     kiedy: k.kiedy,
@@ -1546,7 +1580,19 @@ impl Katalog {
         out
     }
 
+    /// Transkrypty otwarte przez jakiś proces. Jądro podaje prawdziwą ścieżkę, a katalog sesji może być dowiązaniem.
     pub fn trzymane(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
+        let prawdziwa =
+            |s: &String| fs::canonicalize(s).map_or_else(|_| s.clone(), |p| p.to_string_lossy().into_owned());
+        let otwarte = self.otwarte(&sciezki.iter().map(prawdziwa).collect());
+        sciezki
+            .iter()
+            .filter(|s| otwarte.contains(&prawdziwa(s)))
+            .cloned()
+            .collect()
+    }
+
+    fn otwarte(&mut self, sciezki: &BTreeSet<String>) -> BTreeSet<String> {
         if let Some(pid) = self.pid {
             let out = self.fd(&pid.to_string(), sciezki);
             if out == *sciezki {
@@ -1838,12 +1884,16 @@ impl Czujnik {
             let mut k = zablokuj(k);
             k.tik(teraz)
         };
-        let lista: Vec<Value> = match self.katalogi.get(klucz) {
-            Some(k) => zablokuj(k).lista.iter().map(Widok::json).collect(),
-            None => Vec::new(),
-        };
         if zmiana_tik || zmiana || !self.stan.contains_key(klucz) {
-            let mut podagenci = lista;
+            let mut podagenci: Vec<Value> = match self.katalogi.get(klucz) {
+                Some(k) => zablokuj(k).lista.iter().map(Widok::json).collect(),
+                None => Vec::new(),
+            };
+            for p in &mut podagenci {
+                if let Some(Value::String(opis)) = p.get_mut("opis") {
+                    *opis = ot.utajnij(opis);
+                }
+            }
             podagenci.extend(inni);
             if let Some(z) = self.nadaj(klucz, podagenci, teraz) {
                 ot.nadaj("rozmowca.podagenci", &z)?;
@@ -2529,20 +2579,27 @@ mod testy {
         s.start("Astra", t - 30.0);
         let fd = s.tmp.sciezka.join("proc/77/fd");
         fs::create_dir_all(&fd).unwrap();
-        std::os::unix::fs::symlink(s.plik("Astra"), fd.join("5")).unwrap();
+        // jądro podaje prawdziwą ścieżkę, a panel zna katalog sesji przez dowiązanie
+        let prawdziwy = s.tmp.sciezka.join("gdzie-indziej");
+        let katalog = PathBuf::from(s.ot.plik.trim_end_matches(".jsonl"));
+        fs::rename(&katalog, &prawdziwy).unwrap();
+        std::os::unix::fs::symlink(&prawdziwy, &katalog).unwrap();
+        std::os::unix::fs::symlink(prawdziwy.join("Astra.jsonl"), fd.join("5")).unwrap();
         s.ot.proc = Some(s.tmp.sciezka.join("proc"));
         let mut cz = Czujnik::nowy();
         cz.tik(t - 1.0, &mut s.ot).unwrap();
         s.narzedzie("Astra");
         cz.tik(t + 1.0, &mut s.ot).unwrap();
+        // długa cisza przy żywym procesie to czekanie, a nie padnięcie
+        cz.tik(t + 400.0, &mut s.ot).unwrap();
         assert!(s.konce().is_empty());
         fs::remove_dir_all(s.tmp.sciezka.join("proc/77")).unwrap();
-        cz.tik(t + 2.0, &mut s.ot).unwrap();
-        cz.tik(t + 5.0, &mut s.ot).unwrap();
+        cz.tik(t + 401.0, &mut s.ot).unwrap();
+        assert_eq!(s.konce().len(), 1);
         cz.zamknij();
         let mut cz = Czujnik::nowy();
-        cz.tik(t + 200.0, &mut s.ot).unwrap();
-        cz.tik(t + 210.0, &mut s.ot).unwrap();
+        cz.tik(t + 600.0, &mut s.ot).unwrap();
+        cz.tik(t + 610.0, &mut s.ot).unwrap();
         cz.zamknij();
         let konce = s.konce();
         assert_eq!((konce.len(), konce[0].0, konce[0].1), (1, "Astra", "blad"));

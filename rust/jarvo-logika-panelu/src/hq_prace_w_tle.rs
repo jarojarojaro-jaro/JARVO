@@ -418,7 +418,8 @@ impl Log {
         }
     }
 
-    /// Ostatni czytelny wiersz; wiersze JSON (strumień zdarzeń narzędzia) nic nie mówią właścicielowi.
+    /// Postęp z ostatnich wierszy („krok 3 z 7”, „45%”). Inny wiersz logu to wyjście polecenia, a nie opis pracy
+    /// (24.12: „UpdateHostKeys no” przy tunelu); cały log jest pod wierszem.
     fn odswiez(&mut self, ot: &mut dyn Ochrona) {
         let Ok(info) = stat_plik(&self.plik.to_string_lossy()) else {
             return;
@@ -427,11 +428,15 @@ impl Log {
             return;
         }
         self.syg = Some(info.syg);
+        static POSTEP: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\d\s?%|\d\s*/\s*\d|\d (?:z|of) \d").expect("wzór postępu"));
         let ostatni = ogon_logu(&self.plik, OGON_LOGU)
             .into_iter()
             .rev()
             .map(|w| w.trim().to_owned())
-            .find(|w| w.chars().any(char::is_alphanumeric) && !w.starts_with(['{', '[', '"']));
+            .filter(|w| w.chars().any(char::is_alphanumeric) && !w.starts_with(['{', '[', '"']))
+            .take(3)
+            .find(|w| POSTEP.is_match(w));
         self.teraz = ostatni.map_or_else(String::new, |w| ot.utajnij(&w).chars().take(100).collect());
     }
 }
@@ -1110,7 +1115,7 @@ mod testy {
         let mut agent = powloka(&format!("{}; exit 0", omp.display()));
         let mut pomocnik = powloka("read -r _; exit 0");
         let mut program = powloka(&format!(
-            "(printf 'krok 1\\r\\033[32mkrok 2 sekret\\033[0m\\n{{\"json\":1}}\\n'; read -r _; exit 4) >{}; true",
+            "(printf 'krok 1 z 7\\r\\033[32mkrok 2 z 7 sekret\\033[0m\\n{{\"json\":1}}\\n'; read -r _; exit 4) >{}; true",
             log.display()
         ));
         let od = teraz() as i64;
@@ -1151,7 +1156,7 @@ mod testy {
         assert_eq!(lista[1]["rodzaj"], "agent");
         assert_eq!(lista[2]["nazwa"], "budowa wersji 301");
         assert_eq!(lista[2]["rodzaj"], "program");
-        assert_eq!(lista[2]["teraz"], "krok 2 [ukryte]");
+        assert_eq!(lista[2]["teraz"], "krok 2 z 7 [ukryte]");
         assert_eq!(
             prace.zrodlo(lista[2]["id"].as_str().unwrap()),
             Some(Zrodlo::Log(log.clone()))

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Lista nad polem wiadomości pokazuje najpierw subagentów: pełna nazwa, model i wysiłek, jedno zdanie o robocie, kroki, koszt i czas. Procesy w tle, na przykład tunele i podglądy, stoją pod nimi w jednej zwiniętej linii i nie liczą się do pracujących.
 - Gdy podagent albo praca w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymana, od razu stoi to w rozmowie z początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.

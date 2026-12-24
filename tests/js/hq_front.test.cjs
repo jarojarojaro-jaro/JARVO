@@ -11,11 +11,11 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-poznajmy.js", "42-reaktor.js",
+  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "65-os-floty.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
+const PO = "\n;({ krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, licznikiDnia, czesciLiczb, kolejkaPrzegladu, kluczOznaczenia, otwarteKarty, tytulKartyDnia, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -2296,7 +2296,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
   const kodPod = PRZED + "const L = (pl, en) => (isPL() ? pl : en); const haki = {}; const Strumien = { naZdarzenie(t, f) { haki[t] = f; } };\n"
     + POD.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n")
     + "\nconst krotkoTokeny = (n) => `${Math.round(n / 1e3)}k`;"
-    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
+    + "\n;({ T, sklep, haki, podagenciRozmowcy, trwajacePrace, tylkoSubagenci, pracujacychPodagentow, naglowekPaska, czynnoscPodagenta, zuzyciePodagenta, czasPodagenta, modelPodagenta, maPodglad, idPodagenta, opisKonca, podpisLinku, zbierzKonce, trescKoncow });";
   const P = vm.runInContext(kodPod, vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console,
     Set, Map, encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp }), { filename: "hq-podagenci.js" });
   const pa = (nazwa, stan, x = {}) => ({ nazwa, stan, faza: "narzedzie", narzedzie: "bash", od: 1000, koniec: null, ...x });
@@ -2324,14 +2324,13 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     assert.strictEqual(P.czynnoscPodagenta(l[1]), "myśli");
     assert.strictEqual(P.czynnoscPodagenta(pa("E", "pracuje", { narzedzie: "mcp__phone_act" })), "phone act");
     assert.strictEqual(P.czasPodagenta(l[0], 1250), 250);
-    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "anthropic/claude-opus-5-5", poziom: "medium" })), "opus-5-5 · medium");
-    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "openai/gpt-6" })), "gpt-6");
+    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "anthropic/claude-opus-5-5", poziom: "medium" })), "Opus 5.5 · medium");
+    assert.strictEqual(P.modelPodagenta(pa("M", "pracuje", { model: "openai/gpt-6" })), "GPT 6");
     assert.strictEqual(P.modelPodagenta(l[0]), "");
     assert.strictEqual(P.czasPodagenta(pa("F", "pracuje", { od: null }), 5), null);
     P.T.wymus = "pl";
-    assert.strictEqual(P.T("pod.pracuje", { n: 1 }), "1 podagent pracuje");
-    assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 podagentów pracuje");
-    assert.strictEqual(P.T("pod.pracuje", { n: 5 }), "5 podagentów pracuje");
+    assert.strictEqual(P.T("pod.pracuje", { n: 1 }), "1 subagent pracuje");
+    for (const n of [2, 3, 5, 10, 22]) assert.strictEqual(P.T("pod.pracuje", { n }), `${n} subagentów pracuje`);
     P.T.wymus = "en";
     assert.strictEqual(P.T("pod.pracuje", { n: 3 }), "3 subagents working");
     P.T.wymus = "pl";
@@ -2364,14 +2363,23 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     const program = { id: "w.2.1", nazwa: "budowa wersji 301", rodzaj: "program", stan: "pracuje", faza: "", narzedzie: "", teraz: "krok 3 z 7", podglad: true };
     const zegar = { ...program, id: "w.3.1", stan: "czeka", teraz: undefined, podglad: false };
     const napis = (l) => P.naglowekPaska(l);
-    assert.strictEqual(napis([pa("A", "pracuje")]), "1 podagent pracuje");
-    assert.strictEqual(napis([pa("A", "pracuje"), agent, program]), "3 prace trwają");
+    assert.strictEqual(napis([pa("A", "pracuje")]), "1 subagent pracuje");
+    // 24.12 właściciel, „18 prac trwa”: tunele, mosty i podgląd nie są subagentami
+    const mieszane = [pa("A", "pracuje"), program, agent, zegar];
+    assert.strictEqual(napis(mieszane), "2 subagentów pracuje");
+    assert.strictEqual(P.pracujacychPodagentow(mieszane), 2);
+    eq(P.tylkoSubagenci(mieszane).map((p) => p.nazwa), ["A", "zawodnik-a"]);
+    for (const [n, pl, en] of [[1, "1 proces w tle", "1 background process"], [2, "2 procesy w tle", "2 background processes"], [8, "8 procesów w tle", "8 background processes"]]) {
+      const l = [...Array(n).fill(program), zegar];
+      assert.strictEqual(napis(l), pl);
+      P.T.wymus = "en"; assert.strictEqual(napis(l), en); P.T.wymus = "pl";
+    }
     assert.strictEqual(napis([zegar]), "Zaplanowane");
     assert.strictEqual(P.czynnoscPodagenta(agent), "terminal");
     assert.strictEqual(P.czynnoscPodagenta({ ...agent, faza: "czeka" }), "czeka na wynik");
     assert.strictEqual(P.czynnoscPodagenta(program), "krok 3 z 7");
-    assert.strictEqual(P.zuzyciePodagenta(agent).map(([, t]) => t).join(" · "), "12 kroków · 925k tok. · $0.84");
-    assert.strictEqual(P.zuzyciePodagenta(program).length, 0);
+    assert.strictEqual(P.zuzyciePodagenta(agent), "12 kroków · $0.84");
+    assert.strictEqual(P.zuzyciePodagenta(program), "");
     eq([agent, zegar, pa("A", "pracuje")].map(P.maPodglad), [true, false, true]);
     eq([agent, pa("A", "pracuje")].map(P.idPodagenta), ["w.1.1", "p.A"]);
   });
@@ -3186,7 +3194,7 @@ test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   const ctxS = vm.createContext({
     React: {}, Zasoby: { daj() {} },
     html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "),
-    isPL: () => true, L: (pl) => pl, T, Intl,
+    isPL: () => true, L: (pl) => pl, T, Intl, krotkiModel: M.krotkiModel,
     useState: (v) => [stany[i++], () => {}], useRef: (v) => ({ current: v }), useEffect: () => {},
     useSklep: (sel) => sel({ model_startu: { model: "qwen3-4b", provider: "local-ai" } }),
     useTelefon: () => false, useWarstwa: () => {}, Ikona: () => null, Leniwy: () => null,

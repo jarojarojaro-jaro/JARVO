@@ -9,6 +9,7 @@ pub mod hq_konce_prac;
 pub mod hq_kontekst;
 pub mod hq_licznik;
 pub mod hq_omp_sesje;
+pub mod hq_opis_zlecenia;
 pub mod hq_pamiec;
 pub mod hq_podagenci_omp;
 pub mod hq_podpowiedzi;

@@ -14,7 +14,15 @@ function podagenciRozmowcy(s, klucz) {
 }
 // pasek ma tylko prace, które trwają albo czekają na swoją godzinę; skończona znika od razu, jej ślad jest na Osi floty
 const trwajacePrace = (l) => l.filter((p) => p.stan === "pracuje" || p.stan === "czeka");
-const pracujacychPodagentow = (l) => l.filter((p) => p.stan === "pracuje").length;
+// program (budowa, tunel, most, podgląd) to proces w tle, nie subagent: stoi osobno i nie liczy się do pracujących
+const tylkoSubagenci = (l) => l.filter((p) => p.rodzaj !== "program" && p.stan !== "czeka");
+const pracujacychPodagentow = (l) => tylkoSubagenci(l).filter((p) => p.stan === "pracuje").length;
+
+// krótka nazwa modelu w stopce i na liście subagentów (26.11 właściciel: „skróty modeli”): „anthropic/claude-opus-5-5” → „Opus 5.5”,
+// „deepseek/deepseek-v4.1-flash” → „DS 4.1 Flash”; pełna nazwa w dymku i w wysuwce
+const krotkiModel = (m) => String(m || "?").split("/").pop().replace(/^claude-/, "").replace(/^deepseek-v?/i, "DS ")
+  .replace(/(\d)-(?=\d)/g, "$1.").replace(/-/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase())
+  .replace(/\b(Gpt|Glm|Ds)\b/g, (s) => s.toUpperCase());
 
 if (typeof Strumien !== "undefined") {
   Strumien.naZdarzenie("rozmowca.podagenci", (d) => sklep.ustaw((s) => ({ ...s, podagenci: { ...s.podagenci,
