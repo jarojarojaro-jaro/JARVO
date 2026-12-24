@@ -600,7 +600,9 @@ pub fn sprawdz(v: &[Kwestia], wynik: &str, r: Rodzaj) -> Wynik<()> {
         );
     }
     let krok = if r == Rodzaj::Ass { 10 } else { 1 };
-    for (i, (a, b)) in v.iter().zip(w.iter()).enumerate() {
+    let mut wzor: Vec<&Kwestia> = v.iter().collect();
+    wzor.sort_by_key(|k| (k.od / krok, k.do_ / krok));
+    for (i, (a, b)) in wzor.iter().zip(w.iter()).enumerate() {
         if a.od / krok != b.od / krok || a.do_ / krok != b.do_ / krok {
             return zly!(
                 "kontrola: napis {} ma inny czas",

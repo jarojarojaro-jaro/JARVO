@@ -528,3 +528,10 @@ fn napisy_srt_ze_znakami_specjalnymi_ass_przechodza() {
         "1\n00:00:01,000 --> 00:00:03,000\n{śmiech} C:\\nowy\\helper <b>ok</b>\n\n"
     );
 }
+
+#[test]
+fn napisy_srt_zmiana_kolejnosci_po_zaokragleniu_do_setnych_ass() {
+    let srt = "1\n00:00:01,002 --> 00:00:02,015\nPierwszy\n\n2\n00:00:01,008 --> 00:00:02,005\nDrugi\n\n";
+    let ass = tekst(zrob(srt.as_bytes(), "srt", "ass"));
+    assert!(ass.contains("Pierwszy") && ass.contains("Drugi"), "{ass}");
+}
