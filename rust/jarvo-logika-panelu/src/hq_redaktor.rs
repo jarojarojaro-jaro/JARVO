@@ -135,9 +135,6 @@ pub struct Karta {
     pub profil: String,
     /// Wszystkie wpisy sprawy, od najstarszego.
     pub zrodla: Vec<String>,
-    /// Karta z samego kodu (model nie odpowiedział): tekst agenta bez zmian.
-    #[serde(default)]
-    pub surowa: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,7 +204,8 @@ static LICZBA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\d+(?:[ \u{a0}\u{202f}.,:/]\d+)*").expect("stały wzorzec"));
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("stały wzorzec"));
 static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}][\p{L}\p{N}]*").expect("stały wzorzec"));
-static KONIEC_ZDANIA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?:]\s+$|^\s*$|[„“(]$").expect("stały wzorzec"));
+static KONIEC_ZDANIA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[.!?:]\s+$|^\s*$|[„“(]$").expect("stały wzorzec"));
 
 /// Treść wpisu bez technicznych dopisków programu.
 pub fn oczysc(tekst: &str) -> String {
@@ -306,10 +304,10 @@ fn opis_sprawy(s: &Sprawa) -> String {
         let _ = write!(o, " | {}", z.t.pl);
     }
     for p in &k.pytania {
-        let odp = p
-            .odp
-            .as_ref()
-            .map_or_else(|| "bez odpowiedzi".to_owned(), |o| format!("odpowiedział: {}", skroc(o, 200)));
+        let odp = p.odp.as_ref().map_or_else(
+            || "bez odpowiedzi".to_owned(),
+            |o| format!("odpowiedział: {}", skroc(o, 200)),
+        );
         let _ = write!(o, " | pytanie: {} ({odp})", p.t.pl);
     }
     match (s.stan, s.odlozona_do) {
@@ -452,7 +450,12 @@ impl Podstawa {
             .filter(|m| m.as_str().chars().count() >= 4 && !KONIEC_ZDANIA.is_match(&tekst[..m.start()]))
             .find(|m| {
                 let ile = m.as_str().chars().count();
-                let rdzen: String = m.as_str().to_lowercase().chars().take(ile.min(5).max(ile - 4)).collect();
+                let rdzen: String = m
+                    .as_str()
+                    .to_lowercase()
+                    .chars()
+                    .take(ile.min(5).max(ile - 4))
+                    .collect();
                 !self.male.contains(&rdzen) && !ZNANE.iter().any(|z| rdzen.starts_with(z))
             })
             .map(|m| m.as_str().to_owned())
@@ -461,7 +464,8 @@ impl Podstawa {
 
 /// Słowa z wielkiej litery, które nie są nazwą ze źródła.
 const ZNANE: [&str; 15] = [
-    "jarv", "operat", "kernel", "twoj", "twoi", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker", "stevej", "trader",
+    "jarv", "operat", "kernel", "twoj", "twoi", "twój", "ciebi", "tobie", "tobą", "wigil", "nowy", "bigsh", "hacker",
+    "stevej", "trader",
 ];
 
 fn same_cyfry(s: &str) -> String {
@@ -564,8 +568,15 @@ fn termin(v: &Value, podstawa: &Podstawa) -> Option<f64> {
     let chwila = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M")
         .ok()
         .filter(|_| podstawa.obca_liczba(&t[11..]).is_none())
-        .or_else(|| NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d").ok()?.and_hms_opt(23, 59, 0))?;
-    Local.from_local_datetime(&chwila).earliest().map(|d| d.timestamp() as f64)
+        .or_else(|| {
+            NaiveDate::parse_from_str(t.get(..10)?, "%Y-%m-%d")
+                .ok()?
+                .and_hms_opt(23, 59, 0)
+        })?;
+    Local
+        .from_local_datetime(&chwila)
+        .earliest()
+        .map(|d| d.timestamp() as f64)
 }
 
 fn ta_sama(a: &Karta, b: &Karta) -> bool {
@@ -649,7 +660,10 @@ pub fn przyjmij(
         let tytul = v.get("tytul").and_then(|t| sp.tekst(t, &zrodla, 90));
         if zrodla.is_empty() || (rodzaj == "decyzja" && karta.pytania.is_empty()) {
             wynik.odrzucone.append(&mut sp.odrzucone);
-            wynik.odrzucone.push(format!("karta bez treści: {}", pole(v.get("tytul").unwrap_or(&Value::Null), "pl")));
+            wynik.odrzucone.push(format!(
+                "karta bez treści: {}",
+                pole(v.get("tytul").unwrap_or(&Value::Null), "pl")
+            ));
             continue;
         }
         karta.tytul = match tytul {
@@ -696,11 +710,13 @@ pub fn przyjmij(
             "odlozone" => Stan::Odlozona,
             _ => continue,
         };
-        let ma_zrodlo = lista(v, "z").iter().any(|z| match z.as_str().and_then(|s| s.chars().next()) {
-            Some('W') => numer(z, 'W').is_some_and(|n| (1..=wpisy.len()).contains(&n)),
-            Some('J') => numer(z, 'J').is_some_and(|n| (1..=dopiskow).contains(&n)),
-            _ => false,
-        });
+        let ma_zrodlo = lista(v, "z")
+            .iter()
+            .any(|z| match z.as_str().and_then(|s| s.chars().next()) {
+                Some('W') => numer(z, 'W').is_some_and(|n| (1..=wpisy.len()).contains(&n)),
+                Some('J') => numer(z, 'J').is_some_and(|n| (1..=dopiskow).contains(&n)),
+                _ => false,
+            });
         if ma_zrodlo && sprawy.iter().any(|s| s.id == id && s.stan != stan) {
             wynik.zamkniete.push((id, stan));
         }
@@ -764,7 +780,9 @@ pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
         Stan::Otwarta => {
             let wiek = teraz - s.zmieniona;
             match k.rodzaj.as_str() {
-                "decyzja" if teraz - s.od > DECYZJA_NA_WIERZCHU_S && k.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S) => {
+                "decyzja"
+                    if teraz - s.od > DECYZJA_NA_WIERZCHU_S && k.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S) =>
+                {
                     Miejsce::Dawno
                 }
                 "decyzja" => Miejsce::Wierzch,
@@ -826,7 +844,9 @@ mod testy {
 
     #[test]
     fn sito_odrzuca_te_same_linie_z_innymi_liczbami() {
-        let wczoraj = "SEDNO: 276 okazji do wzięcia, najlepsza: Nebius.\n• enigma-labz: 137 do wzięcia, najlepsza ocena 9".to_owned();
+        let wczoraj =
+            "SEDNO: 276 okazji do wzięcia, najlepsza: Nebius.\n• enigma-labz: 137 do wzięcia, najlepsza ocena 9"
+                .to_owned();
         let dzis = "SEDNO: 274 okazje do wzięcia, najlepsza: Nebius.\n• enigma-labz: 136 do wzięcia, najlepsza ocena 9";
         assert_eq!(nowe_linie(dzis, std::slice::from_ref(&wczoraj)), None);
         let nowe = format!("{dzis}\nDo decyzji:\n1. Nabór PARP kończy się jutro o 16:00, składamy wniosek?");
@@ -839,7 +859,9 @@ mod testy {
     #[test]
     fn alarm_co_kwadrans_wchodzi_raz() {
         let alarm = |t: &str, usd: &str| {
-            format!("ALERT TRADER ({t}): Strażnik ryzyka: przekroczono dzienny limit straty ({usd} USD <= -1.50 USD).\n{{\"wakeAgent\": true}}")
+            format!(
+                "ALERT TRADER ({t}): Strażnik ryzyka: przekroczono dzienny limit straty ({usd} USD <= -1.50 USD).\n{{\"wakeAgent\": true}}"
+            )
         };
         let pierwszy = nowe_linie(&alarm("2026-12-13T01:00:03", "-2.00"), &[]).unwrap();
         assert!(!pierwszy.contains("wakeAgent"));
@@ -848,8 +870,13 @@ mod testy {
 
     #[test]
     fn zdanie_z_liczba_albo_nazwa_spoza_zrodla_nie_wchodzi() {
-        let w = [wpis("a", "jarvo-stevejobs", "List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?")];
-        let przyjmij = |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0).unwrap();
+        let w = [wpis(
+            "a",
+            "jarvo-stevejobs",
+            "List do ALBERT gotowy, stawka 19 320 PLN. Wysłać?",
+        )];
+        let przyjmij =
+            |z: &str| przyjmij(&odpowiedz(z, "Wysłać maila do ALBERT?"), TERAZ, &w, &pelne(&w), &[], 0).unwrap();
         let dobra = przyjmij("Bez Twoich danych mail do ALBERT stoi, stawka 19320 PLN w notatkach Jarva.");
         assert_eq!(dobra.karty[0].1.zdania.len(), 1);
         assert_eq!(dobra.karty[0].1.link, None, "adres spoza źródła");
@@ -882,11 +909,18 @@ mod testy {
 
     #[test]
     fn to_samo_pytanie_nie_wraca_po_odpowiedzi() {
-        let w = [wpis("b", "jarvo-stevejobs", "Mail do ALBERT dalej czeka. Wysłać maila do ALBERT?")];
+        let w = [wpis(
+            "b",
+            "jarvo-stevejobs",
+            "Mail do ALBERT dalej czeka. Wysłać maila do ALBERT?",
+        )];
         let stara = Karta {
             rodzaj: "decyzja".to_owned(),
             pytania: vec![Pytanie {
-                t: Tekst { pl: "Wysłać dziś maila do ALBERT?".to_owned(), en: "Send?".to_owned() },
+                t: Tekst {
+                    pl: "Wysłać dziś maila do ALBERT?".to_owned(),
+                    en: "Send?".to_owned(),
+                },
                 z: vec!["a".to_owned()],
                 odp: Some("nie".to_owned()),
                 ..Pytanie::default()
@@ -924,7 +958,11 @@ mod testy {
                 "pytania":[{{"pl":"Czy wysłać zgłoszenie do Burn The Chat do 21.12?","en":"Send it?","z":["{z}"]}}]}}]}}"#
             )
         };
-        let karty = |z: &str| przyjmij(&o(z), TERAZ, &w, &p, std::slice::from_ref(&s), 0).unwrap().karty;
+        let karty = |z: &str| {
+            przyjmij(&o(z), TERAZ, &w, &p, std::slice::from_ref(&s), 0)
+                .unwrap()
+                .karty
+        };
         assert_eq!(karty("S3")[0].1.pytania[0].z, ["a"]);
         assert!(karty("S4").is_empty(), "cudza sprawa nie jest źródłem");
     }
@@ -933,21 +971,42 @@ mod testy {
     fn slowa_wlasciciela_zamykaja_sprawe_tylko_z_prawdziwym_zrodlem() {
         let s = sprawa(3, Stan::Otwarta, Karta::default());
         let o = |z: &str| format!(r#"{{"karty":[],"zamknij":[{{"sprawa":3,"powod":"odlozone","z":["{z}"]}}]}}"#);
-        let zamkniete = |z: &str| przyjmij(&o(z), TERAZ, &[], &HashMap::new(), std::slice::from_ref(&s), 1).unwrap().zamkniete;
+        let zamkniete = |z: &str| {
+            przyjmij(&o(z), TERAZ, &[], &HashMap::new(), std::slice::from_ref(&s), 1)
+                .unwrap()
+                .zamkniete
+        };
         assert_eq!(zamkniete("J1"), [(3, Stan::Odlozona)]);
         assert!(zamkniete("J2").is_empty());
     }
 
     #[test]
     fn miejsce_sprawy_zalezy_od_terminu_wieku_i_odlozenia() {
-        let pytanie = |termin| Pytanie { termin, ..Pytanie::default() };
-        let karta = |rodzaj: &str, termin| Karta { rodzaj: rodzaj.to_owned(), pytania: vec![pytanie(termin)], ..Karta::default() };
+        let pytanie = |termin| Pytanie {
+            termin,
+            ..Pytanie::default()
+        };
+        let karta = |rodzaj: &str, termin| Karta {
+            rodzaj: rodzaj.to_owned(),
+            pytania: vec![pytanie(termin)],
+            ..Karta::default()
+        };
         let m = |s: &Sprawa| miejsce(s, TERAZ);
-        assert_eq!(m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ + 60.0)))), Miejsce::Wierzch);
-        assert_eq!(m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ - 60.0)))), Miejsce::Historia);
+        assert_eq!(
+            m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ + 60.0)))),
+            Miejsce::Wierzch
+        );
+        assert_eq!(
+            m(&sprawa(1, Stan::Otwarta, karta("decyzja", Some(TERAZ - 60.0)))),
+            Miejsce::Historia
+        );
         let mut dwa = karta("decyzja", Some(TERAZ - 60.0));
         dwa.pytania.push(pytanie(Some(TERAZ + 3600.0)));
-        assert_eq!(m(&sprawa(1, Stan::Otwarta, dwa)), Miejsce::Wierzch, "jedno pytanie po terminie nie chowa drugiego");
+        assert_eq!(
+            m(&sprawa(1, Stan::Otwarta, dwa)),
+            Miejsce::Wierzch,
+            "jedno pytanie po terminie nie chowa drugiego"
+        );
         let mut dawna = sprawa(1, Stan::Otwarta, karta("decyzja", None));
         dawna.od = TERAZ - 6.0 * DZIEN_S;
         assert_eq!(m(&dawna), Miejsce::Dawno);

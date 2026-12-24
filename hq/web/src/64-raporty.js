@@ -42,10 +42,10 @@ Object.assign(SLOWNIK.pl, {
   "akt.otworz": "Otwórz", "akt.mam": "Przeczytane", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
   "akt.odloz": "Odłóż", "akt.jutro": "Do jutra rano", "akt.tydzien": "Na tydzień", "akt.zmiana": "Aż coś się zmieni",
   "akt.wycisz": "Nie pokazuj takich", "akt.wyciszone": "Dobrze, takich już tu nie pokażę.", "akt.odlozone_ok": "Odłożone.", "akt.zalatwione_ok": "Zrobione.",
-  "akt.przywroc": "Przywróć", "akt.zrodla": "Źródło", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
+  "akt.przywroc": "Przywróć", "akt.zrodla": "Źródło", "akt.zrodla_zwin": "Zwiń", "akt.rozmowa": "Otwórz rozmowę", "akt.rozmowa_tip": "Otwórz rozmowę: {kto}",
   "akt.do": "do {kiedy}", "akt.czeka_dni": { one: "czeka od wczoraj", few: "czeka {n} dni", many: "czeka {n} dni", other: "czeka {n} dni" },
   "akt.dzis": "dziś {g}", "akt.jutro_g": "jutra {g}", "akt.dzis_do": "dziś {g}", "akt.wczoraj": "wczoraj {g}",
-  "akt.dawno": "Czeka od dawna", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione", "akt.surowa": "słowami agenta",
+  "akt.dawno": "Czeka od dawna", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione",
   "akt.cytat": "Aktualizacje",
 });
 Object.assign(SLOWNIK.en, {
@@ -79,10 +79,10 @@ Object.assign(SLOWNIK.en, {
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
   "akt.odloz": "Later", "akt.jutro": "Tomorrow morning", "akt.tydzien": "In a week", "akt.zmiana": "When something changes",
   "akt.wycisz": "Don't show these", "akt.wyciszone": "OK, I won't show these here again.", "akt.odlozone_ok": "Saved for later.", "akt.zalatwione_ok": "Done.",
-  "akt.przywroc": "Bring back", "akt.zrodla": "Source", "akt.zrodla_zwin": "Hide", "akt.rozmowa_tip": "Open conversation: {kto}",
+  "akt.przywroc": "Bring back", "akt.zrodla": "Source", "akt.zrodla_zwin": "Hide", "akt.rozmowa": "Open conversation", "akt.rozmowa_tip": "Open conversation: {kto}",
   "akt.do": "by {kiedy}", "akt.czeka_dni": { one: "waiting since yesterday", other: "waiting {n} days" },
   "akt.dzis": "today {g}", "akt.jutro_g": "tomorrow {g}", "akt.dzis_do": "today {g}", "akt.wczoraj": "yesterday {g}",
-  "akt.dawno": "Waiting for a while", "akt.odlozone": "For later", "akt.zalatwione": "Done", "akt.surowa": "in the agent's words",
+  "akt.dawno": "Waiting for a while", "akt.odlozone": "For later", "akt.zalatwione": "Done",
   "akt.cytat": "Updates",
 });
 
@@ -441,7 +441,7 @@ const Odpowiedzi = (() => {
     wDrodze.delete(klucz);
     powiadom();
     const kto = nazwaRozmowcy(rozmowca);
-    if (id) Komunikaty.pokaz(T("akt.wyslane", { kto }), { akcja: () => Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz }), etykieta: T("rap.otworz") });
+    if (id) Komunikaty.pokaz(T("akt.wyslane", { kto }), { akcja: () => Trasa.idz({ widok: "rozmowca", rozmowca: rozmowca.klucz }), etykieta: T("akt.rozmowa") });
     else Komunikaty.pokaz(T("akt.blad_wysylki"), { rodzaj: "blad" });
   }
   if (typeof document !== "undefined" && document.addEventListener) document.addEventListener("visibilitychange", () => { if (document.hidden) [...wDrodze.keys()].forEach(wyslij); });
