@@ -3611,7 +3611,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* @@pakiet podagenci */
 /* pasek podagentów sesji omp nad kompozytorem (37-podagenci-pasek.js) */
 .j-dok > .j-po { flex: 0 1 auto; min-height: 36px; display: flex; flex-direction: column; }
-:root[data-klawiatura] .j-dok > .j-po { display: none; }      /* z klawiaturą całe miejsce ma pole wiadomości */
+.j-dok > .j-po:is(:root[data-klawiatura] *) { display: none; }      /* z klawiaturą całe miejsce ma pole wiadomości */
 .j-po { max-width: 776px; margin: 0 auto 8px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-tekst-3); font-size: 12.5px; }
 .j-po.is-pracuje { box-shadow: inset 2px 0 0 var(--j-praca); }
 .j-po-g { flex: none; width: 100%; display: flex; align-items: center; gap: 10px; min-height: 36px; padding: 0 12px 0 14px; border: 0; background: none;
