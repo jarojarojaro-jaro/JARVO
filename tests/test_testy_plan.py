@@ -1,8 +1,12 @@
 """Wybór nóg GitHuba dla zmiany i warunek „commit może iść do ludzi” (scripts/testy.py), na atrapie API i gita."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from types import SimpleNamespace
+
 import pytest
 
+import rdzen
 import testy
 from conftest import REPO
 
@@ -11,18 +15,43 @@ PELNE = set(testy.NOGI["natywnie"]) - {SZYBKA}
 
 
 @pytest.fixture
-def historia(monkeypatch):
-    """Kolejne commity `c0, c1, …` z listą zmienionych plików; `biegi`: (commit, {nazwa zadania: wynik})."""
+def zegar(monkeypatch):
+    """Zegar testu: `sleep` przesuwa czas i wykonuje to, co miało się stać do tej chwili (`potem`)."""
+    z = SimpleNamespace(teraz=0.0, potem=[])
+
+    def sleep(s):
+        z.teraz += s
+        for wpis in [w for w in z.potem if w[0] <= z.teraz]:
+            z.potem.remove(wpis)
+            wpis[1]()
+    monkeypatch.setattr(testy, "time", SimpleNamespace(monotonic=lambda: z.teraz, time=lambda: z.teraz, sleep=sleep))
+    monkeypatch.delenv("GITHUB_RUN_ID", raising=False)
+    return z
+
+
+@pytest.fixture
+def historia(monkeypatch, zegar):
+    """Kolejne commity `c0, c1, …` z listą zmienionych plików i przebiegi GitHuba w kolejności powstania."""
     zmiany: list[list[str]] = [[]]
-    biegi: list[tuple[str, dict]] = []
+    biegi: list[dict] = []
     nr = lambda sha: int(sha[1:])                                                    # noqa: E731
-    monkeypatch.setattr(testy, "git", lambda *a, kod=False: nr(a[-2]) <= nr(a[-1]) if "merge-base" in a else a[-1])
+
+    def git(*a, kod=False):
+        if "merge-base" in a:
+            return nr(a[-2]) <= nr(a[-1])
+        if a[0] == "rev-parse":                                                      # <sha>:rust
+            sha = nr(a[1].split(":")[0])
+            return f"drzewo{max([0, *(i for i in range(sha + 1) if any(p.startswith('rust/') for p in zmiany[i]))])}\n"
+        return a[-1]
+    monkeypatch.setattr(testy, "git", git)
     monkeypatch.setattr(testy, "zmienione", lambda od, do: [p for z in zmiany[nr(od) + 1:nr(do) + 1] for p in z])
 
     def api(sciezka):
         if "/jobs" in sciezka:
-            return {"jobs": [{"name": n, "conclusion": w} for n, w in biegi[int(sciezka.split("/")[2])][1].items()]}
-        return {"workflow_runs": [{"id": i, "head_sha": sha} for i, (sha, _) in reversed(list(enumerate(biegi)))]}
+            return {"jobs": [{"name": n, "conclusion": "cancelled" if w == testy.BEZ_MASZYNY else w,
+                              "steps": [] if w == testy.BEZ_MASZYNY else [{}]}
+                             for n, w in biegi[int(sciezka.split("/")[2])]["zadania"].items()]}
+        return {"workflow_runs": list(reversed(biegi))}
     monkeypatch.setattr(testy, "api", api)
 
     class H:
@@ -30,14 +59,22 @@ def historia(monkeypatch):
             zmiany.append(list(pliki))
             return f"c{len(zmiany) - 1}"
 
-        def bieg(self, sha: str, *nogi: str, wynik="success", czerwona="") -> None:
-            biegi.append((sha, {testy.zadanie("natywnie", n)["nazwa"]: "failure" if n == czerwona else wynik for n in nogi}))
+        def przebieg(self, sha: str, zadania: dict[str, str | None], status="completed") -> dict:
+            biegi.append({"id": len(biegi), "head_sha": sha, "status": status, "run_attempt": 1, "zadania": zadania,
+                          "html_url": f"bieg-{len(biegi)}",
+                          "updated_at": datetime.fromtimestamp(zegar.teraz, timezone.utc).isoformat()})
+            return biegi[-1]
+
+        def bieg(self, sha: str, *nogi: str, wynik="success", status="completed", **inne: str | None) -> dict:
+            """`inne`: noga (spacja jako „_”, „-” jako „__”) → wynik inny niż `wynik`."""
+            inne = {n.replace("__", "-").replace("_", " "): w for n, w in inne.items()}
+            return self.przebieg(sha, {testy.zadanie("natywnie", n)["nazwa"]: inne.get(n, wynik) for n in nogi}, status)
 
         def plan(self, sha: str) -> set[str]:
-            return set(testy.do_uruchomienia("natywnie", sha, testy.podstawy("natywnie", sha, z_trwajacymi=True)))
+            return set(testy.do_uruchomienia("natywnie", sha, testy.podstawy("natywnie", sha, ("zielona", "trwa"))))
 
-        def komplet(self, sha: str) -> bool:
-            return testy.main(["komplet", sha, "--przebieg", "natywnie"]) == 0
+        def komplet(self, sha: str, czekaj: int = 0) -> bool:
+            return testy.main(["komplet", sha, "--przebieg", "natywnie", "--czekaj", str(czekaj)]) == 0
     return H()
 
 
@@ -63,7 +100,7 @@ def test_czerwona_noga_wraca_az_do_zielonej(historia):
     """Commit z samym opisem po czerwonym Windowsie nie jest dobry dla ludzi: biegnie znowu ta jedna noga."""
     historia.bieg(historia.commit("rust/x.rs"), *PELNE)
     zly = historia.commit("rust/y.rs")
-    historia.bieg(zly, *PELNE, czerwona="W64 funkcje")
+    historia.bieg(zly, *PELNE, W64_funkcje="failure")
     opis = historia.commit("docs/HQ.md")
     assert historia.plan(opis) == {"W64 funkcje"} and not historia.komplet(opis)
     historia.bieg(opis, "W64 funkcje")
@@ -75,6 +112,93 @@ def test_trwajacy_przebieg_nie_rusza_drugi_raz_ale_nie_wystarcza(historia):
     historia.bieg(rust, *PELNE, wynik=None)
     opis = historia.commit("docs/HQ.md")
     assert historia.plan(opis) == set() and not historia.komplet(opis)
+
+
+def test_komplet_czeka_na_nogi_rownoleglego_przebiegu(historia, zegar):
+    """24.12: przebieg z pusha na main (51515106441) skończył się czerwono po 8 min, bo w równoległym przebiegu tego
+    samego commita (51514015886) Mac nie dostał maszyny; po ponowieniu tamten był cały zielony."""
+    sha = historia.commit("rust/x.rs")
+    b = historia.bieg(sha, *PELNE, wynik=None, status="in_progress", MARM_wszystko=testy.BEZ_MASZYNY)
+    mac = testy.zadanie("natywnie", "MARM wszystko")["nazwa"]
+
+    def koniec_proby():
+        b["zadania"].update({n: "success" for n in b["zadania"] if n != mac})
+        b.update(status="completed", updated_at=datetime.fromtimestamp(zegar.teraz, timezone.utc).isoformat())
+    zegar.potem = [(2400, koniec_proby),
+                   (2520, lambda: (b["zadania"].update({mac: None}), b.update(status="in_progress", run_attempt=2))),
+                   (4200, lambda: (b["zadania"].update({mac: "success"}), b.update(status="completed")))]
+    assert historia.komplet(sha, czekaj=13000) and 4200 <= zegar.teraz < 4400
+
+
+def test_komplet_nie_czeka_na_to_co_nie_wroci(historia, zegar, monkeypatch):
+    sha = historia.commit("rust/x.rs")
+    b = historia.bieg(sha, *PELNE, wynik=None, status="in_progress", W64_funkcje="failure")
+    assert not historia.komplet(sha, czekaj=13000) and zegar.teraz == 0, "czerwona noga: wynik jest już znany"
+    b["zadania"] = {n: "success" for n in b["zadania"]}
+    b["zadania"][testy.zadanie("natywnie", "MARM wszystko")["nazwa"]] = testy.BEZ_MASZYNY
+    monkeypatch.setenv("GITHUB_RUN_ID", str(b["id"]))
+    historia.bieg(sha, "MARM wszystko", wynik=testy.BEZ_MASZYNY, status="in_progress")
+    assert not historia.komplet(sha, czekaj=13000) and zegar.teraz == 0, "ponowienie ruszy dopiero po końcu tego przebiegu"
+    monkeypatch.delenv("GITHUB_RUN_ID")
+    b.update(status="completed", run_attempt=testy.PROBY_MASZYNY)
+    sam = historia.commit("rust/y.rs")
+    historia.bieg(sam, *PELNE, MARM_wszystko=testy.BEZ_MASZYNY).update(run_attempt=testy.PROBY_MASZYNY)
+    assert not historia.komplet(sam, czekaj=13000) and zegar.teraz == 0, "wszystkie ponowienia zużyte"
+
+
+@pytest.fixture
+def wydanie(historia, zegar, monkeypatch):
+    """`wydanie(sha)` czeka na programy commita; wydanie jest od chwili `wydanie.od`."""
+    def pobierz(adres, co):
+        if zegar.teraz < czekaj.od:
+            raise rdzen.BrakWydania(co)
+        return "\n".join(f"0 jarvo-panel-{p}" for p in testy.PLATFORMY.values()).encode()
+    monkeypatch.setattr(rdzen, "_pobierz", pobierz)
+    monkeypatch.setattr(rdzen, "skrot", lambda app: "0" * 64)
+
+    def czekaj(sha):
+        testy.czekaj_na_rdzen(sha, set(testy.SYSTEMY), 3300)
+    czekaj.od = float("inf")
+    return czekaj
+
+
+def test_programy_buduje_przebieg_wczesniejszego_commita(historia, zegar, wydanie):
+    """24.12, 307: po starcie budowy (51509011064) doszedł commit bez zmian w rust/, a plan (51510896353) szukał budowy
+    tylko pod nowym commitem i po 5 min skończył błędem."""
+    historia.przebieg(historia.commit("rust/x.rs"), {"windows-x64": None}, "in_progress")
+    wydanie.od = 1160
+    wydanie(historia.commit("hq/web/src/start.js"))
+    assert 1160 <= zegar.teraz < 1200
+
+
+def test_budowa_innego_rust_to_nie_ta(historia, zegar, wydanie):
+    historia.przebieg(historia.commit("rust/x.rs"), {"windows-x64": None}, "in_progress")
+    with pytest.raises(SystemExit, match="nie ma przebiegu dla tego rust/"):
+        wydanie(historia.commit("rust/y.rs"))
+    assert 300 < zegar.teraz < 400
+
+
+def test_programy_czekaja_na_ponowienie_bez_maszyny(historia, zegar, wydanie):
+    """24.12, 308: macos-arm64 nie dostał maszyny, `ponow` puścił go od nowa, a plan (51543918112) skończył się błędem
+    w przerwie między próbami."""
+    sha = historia.commit("rust/x.rs")
+    b = historia.przebieg(sha, {"windows-x64": "success", "macos-arm64": testy.BEZ_MASZYNY, "Wydanie z sumami": "skipped"})
+    b["conclusion"] = "failure"
+    zegar.potem = [(90, lambda: (b.update(status="in_progress"), b["zadania"].update({"macos-arm64": None})))]
+    wydanie.od = 900
+    wydanie(sha)
+    assert 900 <= zegar.teraz < 950
+
+
+def test_programy_czerwona_budowa_konczy_od_razu(historia, zegar, wydanie):
+    sha = historia.commit("rust/x.rs")
+    historia.przebieg(sha, {"windows-x64": "failure", "macos-arm64": testy.BEZ_MASZYNY})
+    with pytest.raises(SystemExit, match="skończył się błędem"):
+        wydanie(sha)
+    assert zegar.teraz == 0
+    historia.przebieg(sha, {"windows-x64": None}, "in_progress")
+    with pytest.raises(SystemExit, match="nie oddał go w 55 min"):
+        wydanie(sha)
 
 
 def test_kazdy_plik_repo_ma_znana_czesc():

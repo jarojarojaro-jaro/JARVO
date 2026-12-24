@@ -31,6 +31,7 @@ import sys
 import tempfile
 import threading
 import time
+from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 
@@ -141,28 +142,54 @@ def api(sciezka: str, metoda: str = "GET") -> dict:
     raise SystemExit(f"API GitHuba ({sciezka}): {r.stderr.strip()[-300:]}")
 
 
+PROBY_MASZYNY = 4            # GitHub od grudnia 2026 nie ma dość maszyn macOS: zadanie czeka 15 min i jest anulowane
+BEZ_MASZYNY = "bez maszyny"  # anulowane, zanim ruszyło: `ponow` puści je jeszcze raz, gdy cały przebieg się skończy
+CZAS_NA_PONOWIENIE = 600     # s od końca przebiegu, w których ponow.yml powinien ruszyć
+
+
+def zadania_biegu(bieg: dict, pamiec: dict) -> dict[str, str | None]:
+    """Zadanie → wynik (None = jeszcze trwa, BEZ_MASZYNY = ponowi je `ponow`). Zadania skończonego przebiegu czytamy
+    z API raz (`pamiec`): czekanie nie zużywa limitu zapytań."""
+    skonczony = bieg["status"] == "completed"
+    klucz = (bieg["id"], bieg["run_attempt"])
+    zadania = pamiec.get(klucz) or api(f"actions/runs/{bieg['id']}/jobs?per_page=60")["jobs"]
+    if skonczony:
+        pamiec[klucz] = zadania
+    od_konca = time.time() - datetime.fromisoformat(bieg["updated_at"].replace("Z", "+00:00")).timestamp()
+    ponowi = bieg["run_attempt"] < PROBY_MASZYNY and (not skonczony or od_konca < CZAS_NA_PONOWIENIE)
+    return {z["name"]: BEZ_MASZYNY if ponowi and z["conclusion"] == "cancelled" and not z["steps"] else z["conclusion"]
+            for z in zadania}
+
+
 def stan_nogi(przebieg: str, noga: str, zadania: dict[str, str | None]) -> str | None:
-    """„zielona”, „trwa”, „czerwona” albo None (nie biegła). `zadania`: nazwa → wynik (None = jeszcze trwa). Pełna noga
-    L64 sprawdza też wszystko, co sprawdza szybka."""
+    """„zielona”, „trwa”, BEZ_MASZYNY, „czerwona” albo None (nie biegła). Pełna noga L64 sprawdza też wszystko, co
+    sprawdza szybka."""
     nazwa = zadanie(przebieg, noga)["nazwa"]
     if nazwa not in zadania:
         return stan_nogi(przebieg, "L64 wszystko", zadania) if noga == SZYBKA else None
-    return {"success": "zielona", None: "trwa"}.get(zadania[nazwa], "czerwona")
+    return {"success": "zielona", None: "trwa", BEZ_MASZYNY: BEZ_MASZYNY}.get(zadania[nazwa], "czerwona")
 
 
-def podstawy(przebieg: str, sha: str, z_trwajacymi: bool) -> dict[str, tuple[str, str]]:
-    """Noga → (commit, „zielona” albo „trwa”): najnowszy przodek `sha` (albo on sam), na którym noga jest sprawdzona."""
+def podstawy(przebieg: str, sha: str, stany: tuple[str, ...] = ("zielona",),
+             pamiec: dict | None = None) -> dict[str, tuple[str, str]]:
+    """Noga → (commit, stan): najnowszy przodek `sha` (albo on sam), na którym noga ma jeden ze `stany`. Noga, która
+    w tym samym przebiegu nie dostała maszyny, nie ma na co czekać: `ponow` ruszy dopiero po jego końcu."""
+    pamiec = {} if pamiec is None else pamiec
+    wlasny = os.environ.get("GITHUB_RUN_ID")
+    bez_czekania: set[str] = set()
     wynik: dict[str, tuple[str, str]] = {}
     biegi = api(f"actions/workflows/{przebieg}.yml/runs?per_page=60")["workflow_runs"]
-    for b in biegi:
+    for b in sorted(biegi, key=lambda b: str(b["id"]) != wlasny):          # własny pierwszy, reszta od najnowszego
         if len(wynik) == len(NOGI[przebieg]):
             break
         if b["head_sha"] != sha and not git("merge-base", "--is-ancestor", b["head_sha"], sha, kod=True):
             continue
-        zadania = {z["name"]: z["conclusion"] for z in api(f"actions/runs/{b['id']}/jobs?per_page=60")["jobs"]}
+        zadania = zadania_biegu(b, pamiec)
         for noga in NOGI[przebieg]:
             stan = stan_nogi(przebieg, noga, zadania)
-            if stan == "zielona" or stan == "trwa" and z_trwajacymi:
+            if stan == BEZ_MASZYNY and str(b["id"]) == wlasny:
+                bez_czekania.add(noga)
+            if stan in stany and not (stan == BEZ_MASZYNY and noga in bez_czekania):
                 wynik.setdefault(noga, (b["head_sha"], stan))
     return wynik
 
@@ -181,10 +208,28 @@ def do_uruchomienia(przebieg: str, sha: str, baza: dict[str, tuple[str, str]]) -
 PLATFORMY = {"W64": "windows-x64", "WARM": "windows-arm64", "MARM": "macos-arm64", "L64": "linux-x64", "LARM": "linux-arm64"}
 
 
+def drzewo_rust(sha: str) -> str | None:
+    """Skrót drzewa rust/ commita: te same pliki to to samo wydanie (None: tego commita nie ma w repo)."""
+    try:
+        return git("rev-parse", f"{sha}:rust").strip()
+    except SystemExit:
+        return None
+
+
+def budowa_przepadla(biegi: list[dict]) -> bool:
+    """Żaden z przebiegów rdzen nie odda już wydania: w każdym, który trwa (a gdy nie trwa żaden, w najnowszym), jakieś
+    zadanie jest czerwone. Anulowane bez maszyny wraca samo (`ponow`), a zielony przebieg bez wydania znaczy, że właściciel
+    składa je z Maciem spoza GitHuba (macos_osobno): w obu wypadkach czekamy."""
+    zywe = [b for b in biegi if b["status"] != "completed"] or biegi[:1]
+    return bool(zywe) and all(any(z["conclusion"] in ("failure", "timed_out") for z in
+                                  api(f"actions/runs/{b['id']}/jobs?per_page=60")["jobs"]) for b in zywe)
+
+
 def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
-    """Wydanie programów Jarva dla rust/ tego kodu, z plikami systemów z macierzy. Gdy nikt go już nie buduje, koniec od
-    razu: wcześniej każda noga stała na nim 50 min, a potem sprawdzała instalację, której nie było."""
-    wydanie, start = rdzen.nazwa_wydania(rdzen.skrot(REPO)), time.monotonic()
+    """Wydanie programów Jarva dla rust/ tego kodu, z plikami systemów z macierzy. Buduje je przebieg rdzen dowolnego
+    commita z tym samym rust/. Gdy nikt go już nie buduje, koniec od razu: wcześniej każda noga stała na nim 50 min,
+    a potem sprawdzała instalację, której nie było."""
+    wydanie, start, rust = rdzen.nazwa_wydania(rdzen.skrot(REPO)), time.monotonic(), drzewo_rust(sha)
     while True:
         try:
             sumy = rdzen._pobierz(f"{rdzen.WYDANIA}/{wydanie}/{rdzen.SUMY}", f"wydanie {wydanie}").decode("utf-8")
@@ -195,15 +240,16 @@ def czekaj_na_rdzen(sha: str, nogi: set[str], limit: float) -> None:
             print(f"wydanie {wydanie}: jest", flush=True)
             return
         czeka = time.monotonic() - start
-        biegi = api(f"actions/workflows/rdzen.yml/runs?head_sha={sha}&per_page=5")["workflow_runs"]
-        buduje = any(b["status"] != "completed" for b in biegi)
-        # zielony rdzen bez wydania: właściciel składa je sam z Maciem spoza GitHuba (macos_osobno), więc czekamy
-        if czeka > limit or not buduje and (not biegi and czeka > 300 or any(b["conclusion"] != "success" for b in biegi)):
-            raise SystemExit(f"wydanie {wydanie}: brak {', '.join(brak)}, a workflow rdzen "
-                             + (f"nie oddał go w {limit / 60:.0f} min" if czeka > limit else "go nie buduje")
+        biegi = [b for b in api("actions/workflows/rdzen.yml/runs?per_page=30")["workflow_runs"]
+                 if b["head_sha"] == sha or drzewo_rust(b["head_sha"]) == rust]
+        powod = (f"nie oddał go w {limit / 60:.0f} min" if czeka > limit else
+                 "nie ma przebiegu dla tego rust/" if not biegi and czeka > 300 else
+                 "skończył się błędem" if budowa_przepadla(biegi) else "")
+        if powod:
+            raise SystemExit(f"wydanie {wydanie}: brak {', '.join(brak)}, a workflow rdzen {powod}"
                              + (f" ({biegi[0]['html_url']})" if biegi else ": gh workflow run rdzen.yml --ref <gałąź>"))
         print(f"czekam na wydanie {wydanie} (brak {', '.join(brak)})", flush=True)
-        time.sleep(20)
+        time.sleep(30)
 
 
 def polecenie_plan(a) -> int:
@@ -212,7 +258,8 @@ def polecenie_plan(a) -> int:
         nogi = {n: ["(pełny komplet)"] for n in NOGI[a.przebieg] if n != SZYBKA}
     else:
         # `ci` jest krótkie, więc nie opiera się na przebiegu, który jeszcze trwa; w `natywnie` pilnuje go `komplet`
-        nogi = do_uruchomienia(a.przebieg, sha, podstawy(a.przebieg, sha, z_trwajacymi=a.przebieg == "natywnie"))
+        nogi = do_uruchomienia(a.przebieg, sha, podstawy(
+            a.przebieg, sha, ("zielona", "trwa") if a.przebieg == "natywnie" else ("zielona",)))
         if "L64 wszystko" in nogi:
             nogi.pop(SZYBKA, None)
     macierz = [zadanie(a.przebieg, noga, pliki) for noga, pliki in nogi.items()]
@@ -230,23 +277,20 @@ def polecenie_plan(a) -> int:
 
 
 def polecenie_komplet(a) -> int:
-    sha, koniec = git("rev-list", "-1", a.sha).strip(), time.monotonic() + a.czekaj
+    sha, koniec, pamiec = git("rev-list", "-1", a.sha).strip(), time.monotonic() + a.czekaj, {}
     for przebieg in (a.przebieg,) if a.przebieg else tuple(NOGI):
-        while brakuje := do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, z_trwajacymi=False)):
-            trwaja = [n for n, (_, stan) in podstawy(przebieg, sha, z_trwajacymi=True).items()
-                      if n in brakuje and stan == "trwa"]
-            if set(trwaja) != set(brakuje) or time.monotonic() >= koniec:
+        while brakuje := do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, pamiec=pamiec)):
+            # nogi, których nie sprawdzi nawet to, co jeszcze trwa albo wróci po ponowieniu
+            przepadly = do_uruchomienia(przebieg, sha, podstawy(przebieg, sha, ("zielona", "trwa", BEZ_MASZYNY), pamiec))
+            if przepadly or time.monotonic() >= koniec:
                 for noga, pliki in brakuje.items():
                     print(f"{przebieg} {noga}: bez zielonego przebiegu dla {', '.join(pliki[:5])}"
-                          + (" (jeszcze trwa)" if noga in trwaja else ""))
+                          + ("" if noga in przepadly else " (jeszcze trwa)"))
                 return 1
-            print(f"{przebieg}: czekam na {', '.join(trwaja)} z wcześniejszego przebiegu", flush=True)
+            print(f"{przebieg}: czekam na {', '.join(brakuje)} z innego przebiegu", flush=True)
             time.sleep(60)
         print(f"{przebieg}: każda noga zielona dla kodu, który jej dotyczy ({sha[:12]})", flush=True)
     return 0
-
-
-PROBY_MASZYNY = 4            # GitHub od grudnia 2026 nie ma dość maszyn macOS: zadanie czeka 15 min i jest anulowane
 
 
 def polecenie_ponow(a) -> int:
