@@ -1136,7 +1136,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let n = self.sk.wczytaj(&rel)?;
             let mut cz = Czesci::z_tresci(&n.tresc);
             let widoczne = format!("{}\n{}", n.tytul, n.tresc);
-            let skrot = normalizuj_spacje(&tekst::tekst_lub_pusty(d.get("skrot")));
+            let skrot = normalizuj_spacje(&tekst::tekst_lub_pusty(d.get("skrot")))
+                .replace(" — ", ", ")
+                .replace(" – ", ", ");
             // zdanie z liczbą, której nie ma w temacie, to pomyłka modelu: wtedy mówi najnowsza linia stanu
             let skrot = if skrot.is_empty() || !grupy_cyfr(&skrot).is_subset(&grupy_cyfr(&widoczne)) {
                 zostaja
@@ -1451,9 +1453,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     }
                     "nowy" => {
                         let nazwa = skroc(&normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("nazwa"))), 60);
-                        if nazwa.is_empty() {
+                        let mut litery = nazwa.chars();
+                        let Some(pierwsza) = litery.next() else {
                             continue;
-                        }
+                        };
+                        let nazwa = format!("{}{}", pierwsza.to_uppercase(), litery.as_str());
                         // nazwa istniejącego tematu to jego część, nie drugi temat
                         if let Some(rel) = self.znajdz_temat(&nazwa)? {
                             tematy::dodaj_aliasy(&self.sk, &rel, std::slice::from_ref(*t))?;

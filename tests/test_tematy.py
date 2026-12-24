@@ -168,7 +168,7 @@ def rozmowy_o_ogrodzie(sk, od, ile):
 def test_temat_zaklada_sie_sam_i_drugi_raz_nie_powstaje(sk):
     def nowe(user):
         assert re.search(r"^- ogrod · notatek \d+, dni \d+, rozmów \d+", user, re.M)
-        return {"tagi": [{"tag": "ogrod", "decyzja": "nowy", "nazwa": "Ogród", "nazwy": ["ogród", "działka"], "opis": "Budowa ogrodu."}]}
+        return {"tagi": [{"tag": "ogrod", "decyzja": "nowy", "nazwa": "ogród", "nazwy": ["ogród", "działka"], "opis": "Budowa ogrodu."}]}
     wypelnij = lambda u: {"wpisy": [{"notatka": int(n), "sekcja": "stan", "tekst": t}  # noqa: E731
                                     for n, t in re.findall(r"^NOTATKA (\d+) .*\n(W ogrodzie zrobiony krok numer \d+)", u, re.M)]}
     # poniżej progu kod nawet nie pyta
@@ -180,6 +180,7 @@ def test_temat_zaklada_sie_sam_i_drugi_raz_nie_powstaje(sk):
     szkic(sk, "fakt", "Szum 2", "Szum bez znaczenia dla nikogo innego.", agent="jarvo")
     assert kompiluj(sk, m)["nowe_tematy"] == 1 and m.ile("nowe") == 1
     stan = sekcja(sk, "tematy/ogród", "Stan teraz")
+    assert "# Ogród\n" in (sk.root / "tematy/ogród.md").read_text(encoding="utf-8")
     assert len(stan) == 5 and all("[[projekty/ogród krok" in x for x in stan) and "2026-10-08" in stan[0]
     # te same notatki i nowe rozmowy: bez drugiego pytania i bez drugiego tematu
     rozmowy_o_ogrodzie(sk, 8, 4)
