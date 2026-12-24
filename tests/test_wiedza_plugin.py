@@ -1,5 +1,6 @@
 """Wtyczka jarvo-wiedza (wiedza/plugin): dostawca pamięci na stubie interfejsu Hermesa (agent.memory_provider),
 przypomnienia, narzędzia, strażnik orzeczeń, lustro pamięci, wyciągi (model podstawiony), hak kanbana."""
+import contextlib
 import importlib.util
 import inspect
 import json
@@ -1747,7 +1748,6 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     """Szkic z panelu: szybkie szukanie i wybór modelem w tle; nowszy szkic przerywa starszy, a przypomnienie bierze
     wybór tylko dla zgodnej wiadomości. Treść szkicu nie trafia na dysk ani do logu, sekret nie idzie do modelu."""
     import asyncio
-    import contextlib
     root, home, sk, p = srodowisko
     spec = importlib.util.spec_from_file_location("jarvo_sesje_szkic", REPO / "sesje" / "plugin" / "szkic.py")
     sz = importlib.util.module_from_spec(spec)
@@ -1810,13 +1810,14 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     _odswiez(sk)
     baza = root / "jarvo" / "state" / "rozmowy.db"
     teraz = time.time()
-    with polaczenie(baza) as c:
+    with contextlib.closing(sqlite3.connect(baza)) as c:
         c.executescript("CREATE TABLE sesje(sesja_id, watek_id); CREATE TABLE przebiegi(sesja_id, watek_id);"
                         "CREATE TABLE wpisy(watek_id, seq, rodzaj, tekst, utworzony_at)")
         c.execute("INSERT INTO sesje VALUES ('sesja-123', 'w1')")
         c.executemany("INSERT INTO wpisy VALUES ('w1', ?, 'wlasciciel', ?, ?)", [
             (1, "three.js w Lightpandzie", teraz - 20 * 3600), (2, "napraw drukarkę etykiet w magazynie", teraz - 60),
             (3, "to dalej nie działa", teraz)])
+        c.commit()
     from jarvo import rozmowy
     assert rozmowy.poprzednie(root / "jarvo" / "state", sesja="sesja-123", biezaca="to dalej nie działa") == [
         "napraw drukarkę etykiet w magazynie"]
@@ -1824,3 +1825,15 @@ def test_dopytanie_szuka_ze_slowami_poprzednich_wiadomosci(srodowisko):
     blok = p.prefetch("to dalej nie działa")
     assert "`podmioty/drukarka`" in blok and "lightpanda" not in blok
     assert p.prefetch("dzięki, super") == ""
+
+
+def test_notatka_w_przypomnieniu_ma_date_zrodla_a_nie_poprawki(srodowisko):
+    root, home, sk, p = srodowisko
+    for nazwa, fm in (("magazyn stary", {"zrodlo": "zrodla/rozmowy/2026-08-03-a.md; zrodla/rozmowy/2026-08-20-b.md", "zmieniono": "2026-09-29"}),
+                      ("magazyn nowy", {"zrodlo": "karta t_9", "utworzono": "2026-09-14", "zmieniono": "2026-09-28"})):
+        sk.zapisz_plik(f"projekty/{nazwa}", w.sklej({"typ": "projekt", "status": "aktualna", **fm},
+                                                    f"# {nazwa}\n\n**Magazyn paczek mieści się na ulicy Polnej.**\n"))
+    _odswiez(sk)
+    blok = p.prefetch("gdzie jest magazyn paczek?")
+    assert "`projekty/magazyn stary` (2026-08-20)" in blok and "`projekty/magazyn nowy` (2026-09-14)" in blok
+    assert "obowiązuje nowsza" in blok

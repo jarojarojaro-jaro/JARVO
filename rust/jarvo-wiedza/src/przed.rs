@@ -65,6 +65,8 @@ pub const PROFIL_WLASCICIELA: &str = "user/USER.md";
 pub const SEKCJA_FORMULARZY: &str = "Dane do formularzy i kont";
 pub const MAX_ZNAKOW_KARTY: usize = 4_000;
 
+const NAGLOWEK_NOTATEK: &str =
+    "## Skarbiec wiedzy: może się przydać (data = ostatnie źródło; gdy notatki się wykluczają, obowiązuje nowsza)";
 const NAGLOWEK_ARSENALU: &str = concat!(
     "# Arsenał floty (z czego korzystam)\n",
     "Zanim powiem, że coś potrwa albo się nie da (procesor zajęty, kilka rzeczy naraz, brak sprzętu), biorę pasujący ",
@@ -1218,7 +1220,7 @@ impl Profil {
             czesci.extend(orzeczenia.iter().cloned());
         }
         let dzis = dzis();
-        let mut notatki_linie: Vec<String> = vec!["## Skarbiec wiedzy: może się przydać".to_owned()];
+        let mut notatki_linie: Vec<String> = vec![NAGLOWEK_NOTATEK.to_owned()];
         for (i, t) in notatki.iter().enumerate() {
             let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
             if sciezka == "fleet/arsenal" {
@@ -1228,6 +1230,9 @@ impl Profil {
             let s = str_or_empty(t.get("streszczenie"));
             let ostatni = sciezka.rsplit('/').next().unwrap_or(sciezka);
             let mut linia = format!("- `{sciezka}`");
+            if let Some(data) = sk.wczytaj(sciezka).ok().and_then(|n| data_zrodla(&n.fm, &dzis)) {
+                linia.push_str(&format!(" ({data})"));
+            }
             let dalsza = i >= LIMIT_NOTATEK;
             if !dalsza && rdzen(&tytul) != rdzen(ostatni) {
                 linia.push_str(&format!(" · {tytul}"));
@@ -1326,6 +1331,23 @@ impl Profil {
         }
         Ok(wynik)
     }
+}
+
+static DZIEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d{4}-\d{2}-\d{2}").expect("wzór daty"));
+
+/// Dzień, z którego jest wiedza notatki: najnowsza data w `zrodlo`, inaczej `utworzono`. `zmieniono` się nie nadaje,
+/// bo rośnie też po poprawce literówki albo linku.
+fn data_zrodla(fm: &Map<String, Value>, dzis: &str) -> Option<String> {
+    let najnowsza = |klucz: &str| {
+        let tekst = tekst_pythona(fm.get(klucz)?);
+        DZIEN_RE
+            .find_iter(&tekst)
+            .map(|m| m.as_str())
+            .filter(|d| *d <= dzis)
+            .max()
+            .map(str::to_owned)
+    };
+    najnowsza("zrodlo").or_else(|| najnowsza("utworzono"))
 }
 
 /// `czat_w`: czy tekst z pola `payload`/`dane` to obiekt JSON z `"czat": true` (dokładnie `True`, nie 1).
