@@ -60,7 +60,7 @@ const SYSTEM_WYPELNIJ: &str = r#"Budujesz główny temat w skarbcu wiedzy: jedn�
 Dostajesz nazwę tematu i ponumerowane notatki. Oddaj wpisy z faktami, które mówią coś ważnego o tym temacie.
 - wpis = jedno pełne zdanie zrozumiałe bez reszty, z liczbami, nazwami i datami z notatki; po polsku, prosto; nic nie zmyślaj;
 - "sekcja": stan (jak jest teraz i obowiązuje dziś), decyzja (co postanowił właściciel, w "cytat" jego dosłowne słowa, jeśli
-  notatka je podaje), plan (co zrobimy), nauka (czego się nauczyliśmy), link (adres albo narzędzie i werdykt), pytanie (nadal bez
+  notatka je podaje), plan (co dopiero zrobimy), nauka (czego się nauczyliśmy i zasada, jak to robić), link (adres albo narzędzie i werdykt), pytanie (nadal bez
   odpowiedzi), dziennik (co się wydarzyło);
 - "data": dzień, którego dotyczy fakt (RRRR-MM-DD), z notatki;
 - z notatki 1 do 3 wpisów, tylko to, co się przyda za miesiąc; szczegóły zostają w notatce, do której prowadzi link;
@@ -773,22 +773,38 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         if wpisy.len() < 2 {
             return wpisy;
         }
-        let mut u = vec![format!("TEMAT: {}\nO CZYM: {}", nowy.nazwa, nowy.opis)];
-        for (i, w) in wpisy.iter().enumerate() {
-            let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
-            u.push(format!("[{i}] {} · {s} · {}", w.data, skroc(&w.tekst, 260)));
-        }
-        let Some(d) = self.porzadek(u.join("\n")) else {
-            return wpisy;
+        let pytanie = |tylko_stan: bool| {
+            let mut u = vec![format!("TEMAT: {}\nO CZYM: {}", nowy.nazwa, nowy.opis)];
+            for (i, w) in wpisy.iter().enumerate().filter(|(_, w)| !tylko_stan || w.sekcja == "stan") {
+                let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
+                u.push(format!("[{}] {} · {s} · {}", i + 1, w.data, skroc(&w.tekst, 260)));
+            }
+            u.join("\n")
         };
-        let nr = |v: &Value| tekst::tekst_lub_pusty(Some(v)).trim_matches(['[', ']']).parse::<usize>().ok();
+        // duży temat bywa za długi na jedną odpowiedź: wtedy pytanie dotyczy samego stanu, a bez odpowiedzi zostają najnowsze
+        let d = self
+            .porzadek(pytanie(false))
+            .or_else(|| self.porzadek(pytanie(true)))
+            .unwrap_or_default();
+        let nr = |v: &Value| {
+            tekst::tekst_lub_pusty(Some(v))
+                .trim_matches(['[', ']'])
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| i.checked_sub(1))
+        };
         let numery = |k: &str| -> Vec<usize> {
             d.get(k)
                 .and_then(Value::as_array)
                 .map(|a| a.iter().filter_map(nr).filter(|i| *i < wpisy.len()).collect())
                 .unwrap_or_default()
         };
-        let stan: HashSet<usize> = numery("stan").into_iter().take(STAN_PO_WYBORZE).collect();
+        let mut stan: HashSet<usize> = numery("stan").into_iter().take(STAN_PO_WYBORZE).collect();
+        if stan.is_empty() {
+            let mut po_dacie: Vec<usize> = (0..wpisy.len()).filter(|i| wpisy[*i].sekcja == "stan").collect();
+            po_dacie.sort_by(|a, b| wpisy[*b].data.cmp(&wpisy[*a].data));
+            stan = po_dacie.into_iter().take(STAN_PO_WYBORZE).collect();
+        }
         let mut zbedne: HashSet<usize> = numery("zbedne").into_iter().collect();
         let mut nieaktualne: HashSet<usize> = HashSet::new();
         for p in d.get("pary").and_then(Value::as_array).into_iter().flatten() {
@@ -812,7 +828,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     let s = sekcja(&w.sekcja).map_or("Dziennik", |s| s.tytul);
                     w.tekst = format!("Nieaktualne, było w „{s}”: {}", w.tekst);
                     w.sekcja = "dziennik".to_owned();
-                } else if w.sekcja == "stan" && !stan.is_empty() && !stan.contains(&i) && ile_stanu > STAN_PO_WYBORZE {
+                } else if w.sekcja == "stan" && !stan.contains(&i) && ile_stanu > STAN_PO_WYBORZE {
                     w.sekcja = "dziennik".to_owned();
                 }
                 w
