@@ -263,7 +263,7 @@ static ALBO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)^czy\b.*\sczy\s
 /// Słowa agentów, których właściciel nie używa, i dni względem chwili pisania: karta stoi dłużej niż jeden dzień.
 static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad)\w* .{0,12}ekran\w*|telefony (?:są )?zablokowan\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
+        r"(?i)\b(?:skarb(?:iec|c)\w*|sejf\w*|lej(?:ek|k)\w*|brand kit\w*|submis\w*|h?capt?ch\w*|ping\w*|sum\w* kontroln\w*|console|narzędzi\w* telefonu|ekran\w* .{0,20}zablokowan\w*|(?:zablokow|blokow|blokad|blokuj)\w* .{0,12}ekran\w*|telefony (?:są )?zablokowan\w*|repo|repozytori\w*|cron\w*|rutyn\w*|follow-?up\w*|build\w*|lead(?:y|ów|a|em|ami)?|offline|backtest\w*|runy?|workflow\w*|poczekaln\w*|przebieg\w*|blocked|sesj[aię]\w*|dziś|dzisiaj|dzisiejsz\w*|jutro|jutrzejsz\w*|wczoraj\w*|\w[\w-]*\.(?:mp4|md|csv|py|html|json|png|pdf|txt|docx)|cookies?|timeout\w*|skill\w*|szkic\w*|skrzynk\w*|kompilacj\w*|artefakt\w*|commit\w*|deploy\w*|token\w*|url|deadline\w*|username|open build|vps|ssh|api|sdk)\b|[—–]|/home/",
     )
     .expect("stały wzorzec")
 });
@@ -343,6 +343,13 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:zasil|wpłac|fundu|doładuj|kupuj|kupić|opłac|zapłac|płacimy|wpisow).*\d|\d.*(?:zasil|wpłac|fundu|doładuj|kupić|opłac|zapłac|płacimy|wpisow)")
         .expect("stały wzorzec")
 });
+/// Prośba agenta o coś, do czego trzeba ręki albo tożsamości właściciela.
+static PROSBA_O_REKE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)h?captch|kod\w* (?:sms|z maila|logowania|weryf)|\bkyc\b|weryfikacj\w+ tożsam|konta? pi\b|podłącz\w* (?:telefon|do)|naładuj")
+        .expect("stały wzorzec")
+});
+/// Wiersz z decyzją dla właściciela: ponumerowany albo z pytaniem.
+static WIERSZ_DECYZJI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\d+[.)] |\?").expect("stały wzorzec"));
 static GUST: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)podoba|wygląd|styl|kolor|logo|nazw|wersj|projekt|krój|grafik|film|muzyk|zdjęci")
         .expect("stały wzorzec")
@@ -351,7 +358,7 @@ static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
 /// Właściciel machnął ręką na sprawę, którą nazwał.
 static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać|olej|daruj|rezygn|skip|nie robi(?:my|ę)|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
+    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
         .expect("stały wzorzec")
 });
 static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
@@ -729,10 +736,11 @@ fn temat(tekst: &str, zrodla: &[&str]) -> Option<String> {
         .flat_map(|z| z.lines())
         .map(|l| (slowa_od(l, 4).intersection(&slowa).count(), l))
         .max_by_key(|(ile, _)| *ile)?;
-    let poczatek = wiersz.split(": ").next().unwrap_or(wiersz);
+    // nazwa sprawy to krótki nagłówek przed dwukropkiem; samo zdanie agenta („Skarbiec nie ma lat doświadczenia”) nie
+    let (poczatek, _) = wiersz.split_once(": ").filter(|(p, _)| p.chars().count() <= 60)?;
     let poczatek = poczatek.trim_start_matches(|c: char| !c.is_alphabetic());
     // pierwsze słowo zdania nie uchodzi za nazwę, więc wiersz dostaje słowo przed sobą
-    (ile >= 3).then(|| format!("Sprawa {}", poczatek.chars().take(90).collect::<String>()))
+    (ile >= 3).then(|| format!("Sprawa {poczatek}"))
 }
 
 /// Czy wiadomość właściciela mówi o tej sprawie, czyli dzieli z nią choć jedno znaczące słowo. Bez tego „takie sprawy
@@ -1892,10 +1900,10 @@ fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
 /// Pytanie tylko o to, co już o sobie powiedział. Pytanie zbiorcze zostaje: resztę musi podać.
 fn odpowiedziane(p: &Pytanie, dopiski: &[Dopisek]) -> bool {
     let pyta = bez_ogonkow(&p.t.pl);
-    dopiski.iter().any(|d| podal(d, &pyta).is_some()) && !INNE_FAKTY.is_match(&pyta) && !pyta.contains(',')
+    dopiski.iter().any(|d| podal(d, &pyta).is_some()) && !INNE_FAKTY.is_match(&pyta)
 }
 
-/// Pytania agentów o pieniądze i zamówione przypomnienia, których nie ma na żadnej karcie: tych nie wolno zgubić.
+/// Pytania agentów o pieniądze, prośby o ruch jego ręką i zamówione przypomnienia, których nie ma na żadnej karcie: tych nie wolno zgubić.
 pub fn nie_do_pominiecia(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Vec<String> {
     let karty: Vec<HashSet<String>> = wynik
         .karty
@@ -1927,6 +1935,25 @@ pub fn nie_do_pominiecia(wynik: &Wynik, sprawy: &[Sprawa], wpisy: &[Wpis]) -> Ve
                 u.push(format!(
                     "W{} pyta o pieniądze, a tego nie ma na żadnej karcie: „{}”. Dodaj pytanie z powodem „platnosc”, chyba \
                      że już to rozstrzygnął",
+                    i + 1,
+                    skroc(l.trim(), 260)
+                ));
+            }
+        }
+        for l in w
+            .tekst
+            .lines()
+            .filter(|l| WIERSZ_DECYZJI.is_match(l) && PROSBA_O_REKE.is_match(l))
+        {
+            let nazwy = nazwy_od_poczatku(l);
+            let jest = |t: &HashSet<String>| match nazwy.is_empty() {
+                true => znaczace(l).intersection(t).count() >= 3,
+                false => !nazwy.is_disjoint(t),
+            };
+            if !karty.iter().any(jest) && !wynik.zlecenia.iter().any(|z| jest(&slowa_od(&z.pytanie, 4))) {
+                u.push(format!(
+                    "W{} prosi o coś, do czego trzeba jego ręki, a nie ma tego na żadnej karcie: „{}”. Dodaj pytanie z \
+                     powodem „reka”, chyba że już to rozstrzygnął, termin minął albo agent zrobi to sam",
                     i + 1,
                     skroc(l.trim(), 260)
                 ));
@@ -2140,7 +2167,8 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
     }
 }
 
-const ZAMIANY: [(&str, &str); 8] = [
+const ZAMIANY: [(&str, &str); 9] = [
+    (", który nie jesteś robotem", ", że nie jesteś robotem"),
     ("X-leadów", "klientów z X"),
     ("X-leady", "Klienci z X"),
     ("leadów", "możliwych klientów"),
@@ -2869,7 +2897,7 @@ mod testy {
                     ..Pytanie::default()
                 },
                 Pytanie {
-                    t: t("Podaj swoje wykształcenie."),
+                    t: t("Czy podasz, jakie masz wykształcenie?"),
                     ..Pytanie::default()
                 },
             ],
@@ -2976,6 +3004,11 @@ mod testy {
         }];
         assert!(!odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d));
         let d = [Dopisek {
+            tekst: "Sprawdz Fireworks i zrob kolejne kroki".to_owned(),
+            ..Dopisek::default()
+        }];
+        assert!(!odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d), "„kolejne” to nie „olej”");
+        let d = [Dopisek {
             tekst: "Dwie sprawy z briefu: publikacja wyników na enigmalabz.com oraz start Jarodeva i Translatora z listy. Narazie takie sprawy odpuszczamy totalne, skupiamy sie na infrastrukturze i czystym kodzie.".to_owned(),
             ..Dopisek::default()
         }];
@@ -3003,6 +3036,8 @@ mod testy {
             ..Wynik::default()
         };
         assert!(nie_do_pominiecia(&wynik, &[], &w).is_empty());
+        let w = [wpis("a", "jarvo-hacker", "3. BuildGood: logowanie na discord.com blokuje hCaptcha, odblokujesz Discorda?\nTelefon podłączony, wszystko gra.")];
+        assert_eq!(nie_do_pominiecia(&wynik, &[], &w).len(), 1);
     }
 
     #[test]
