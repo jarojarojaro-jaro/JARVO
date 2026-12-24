@@ -153,7 +153,7 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             &w.wpisy,
             &w.pelne,
             &w.sprawy,
-            w.dopiski.len(),
+            &w.dopiski,
             w.tlo.zasada_ogolna(),
         )?;
         let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
@@ -168,6 +168,7 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             przyjmij(&o)?
         }
     };
+    let zgubione = |x: &red::Wynik| red::nie_do_pominiecia(x, &w.sprawy, &w.wpisy).len();
     for runda in 0..POPRAWEK {
         let mut do_modelu = uwagi.clone();
         do_modelu.extend(red::oddane(&wynik));
@@ -184,7 +185,9 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
         let poprawiona =
             pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|p| Ok((przyjmij(&p)?, p)));
         match poprawiona {
-            Ok(((nowy, zostalo), p)) if zostalo.len() <= uwagi.len() => (wynik, uwagi, o) = (nowy, zostalo, p),
+            Ok(((nowy, zostalo), p)) if zostalo.len() + zgubione(&nowy) <= uwagi.len() + zgubione(&wynik) => {
+                (wynik, uwagi, o) = (nowy, zostalo, p);
+            }
             _ => break,
         }
     }
@@ -220,10 +223,14 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
             Some((id, aktualna?))
         })
         .collect();
+    let bez_odpuszczonych = |k: &Karta| {
+        let zrodla: Vec<&str> = k.zrodla.iter().filter_map(|id| w.pelne.get(id)).map(String::as_str).collect();
+        red::bez_odpuszczonych(k, &w.dopiski, &zrodla)
+    };
     // sprawa, którą właściciel odpuścił po imieniu, nie czeka na zdanie modelu
     let stare: Vec<(i64, Karta, Karta)> = stare
         .into_iter()
-        .filter_map(|(id, k)| match red::bez_odpuszczonych(&k, &w.dopiski) {
+        .filter_map(|(id, k)| match bez_odpuszczonych(&k) {
             Some(po) => Some((id, k, po)),
             None => {
                 wynik.zamkniete.push((id, Stan::Zalatwiona));
@@ -234,7 +241,7 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
     let mut nowe: Vec<(Option<i64>, Karta)> = nowe
         .into_iter()
         .filter_map(|(id, k)| {
-            let po = red::bez_odpuszczonych(&k, &w.dopiski);
+            let po = bez_odpuszczonych(&k);
             if po.is_none() {
                 wynik.odrzucone.push(format!("odpuścił to: {}", k.tytul.pl));
                 wynik.zamkniete.extend(id.map(|id| (id, Stan::Zalatwiona)));
@@ -274,7 +281,7 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         .collect();
     let pytanie = sedzia::pytanie(teraz, &karty, &wpisy, &w.dopiski, &w.tlo);
     let zastosuj = |o: &str, utrzymane: &HashSet<(usize, usize)>| {
-        sedzia::zastosuj(o, &karty, &wpisy, w.dopiski.len(), &w.tlo, utrzymane)
+        sedzia::zastosuj(o, &karty, &wpisy, &w.dopiski, &w.tlo, utrzymane)
     };
     let mut raz = || pytaj(sedzia::SYSTEM, &pytanie).and_then(|o| Ok((zastosuj(&o, &HashSet::new())?, o)));
     let (mut oceny, odpowiedz) = raz().or_else(|_| raz())?;
