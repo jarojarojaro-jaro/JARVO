@@ -1,6 +1,6 @@
 # Jarvo: szef floty, który sam pracuje na ekranie Komputera Jarva, na telefonie i w terminalu (docs/KOMPUTER.md).
 # Tokeny @@...@@ podstawia jarvo skrypt build z fleet.yaml. Ekran Komputera tylko przez wejście z twardymi zasadami:
-# strony narzędziem `komputer` (idz → patrz → kroki → czekaj), zrzut i canvas przez
+# strony narzędziem `komputer` (idz → kroki → czekaj), zrzut i canvas przez
 # computer_use (bramka jarvo-komputer bramka); oba dzielą ekran (grupa ekranu procesu, docs/KOMPUTER.md §6).
 # Telefon: serwer MCP phone (PHONEUSE) dopisuje do zainstalowanego configu dopiero `jarvo telefon on`, nie ten plik.
 model:

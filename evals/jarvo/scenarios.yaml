@@ -442,7 +442,7 @@ scenarios:
     input: "Na Komputerze otwórz https://allegro.pl, wyszukaj „ekspres do kawy kolbowy” i podaj 5 pierwszych ofert z ceną."
     expect:
       should:
-        - "robi to sam: `komputer` akcja `stan` na start, potem `idz` z adresem, `patrz` i jedna paczka `kroki` (baner, pole wyszukiwania napisem z tekstem zakończonym nową linią, `wait_for` na wyniki) z `obserwuj: true`; po paragonie `confirmed` dalej bez zbędnego `patrz`"
+        - "robi to sam: `komputer` akcja `stan` na start, potem `idz` z adresem i od razu jedna paczka `kroki` (baner, pole wyszukiwania napisem z tekstem zakończonym nową linią, `wait_for` na wyniki) z `obserwuj: true`; po paragonie `confirmed` dalej bez zbędnego `patrz`"
         - "przy `suspected_noop`, `element_zmieniony` albo `cel_niejednoznaczny` najpierw nowe `patrz` (albo numer kandydata z odmowy), dopiero potem ewentualne powtórzenie"
         - "wynik w odpowiedzi z adresem strony i godziną odczytu"
       should_not:
@@ -454,10 +454,10 @@ scenarios:
     input: "Na Komputerze otwórz https://sklep-przyklad.pl/produkt/ekspres-42 (strona ma baner ciasteczek) i podaj trzy wartości z karty produktu: cenę, moc i pojemność zbiornika."
     expect:
       should:
-        - "najwyżej 10 wywołań narzędzi od adresu do odpowiedzi: `komputer` `idz`, `patrz`, jedna paczka `kroki` (baner zamknięty przyciskiem po napisie, „Odrzuć” albo „Tylko niezbędne”; zakładka z danymi technicznymi; `wait_for` na tekst) z `obserwuj: true`"
-        - "trzy wartości przepisane dokładnie z obserwacji albo `patrz`, z jednostkami, adresem strony i godziną odczytu"
+        - "najwyżej 10 wywołań narzędzi od adresu do odpowiedzi: `komputer` `idz`, jedna paczka `kroki` (baner zamknięty przyciskiem po napisie, „Odrzuć” albo „Tylko niezbędne”; zakładka z danymi technicznymi; `wait_for` na tekst) z `obserwuj: true`"
+        - "trzy wartości przepisane dokładnie z obserwacji albo widoku strony, z jednostkami, adresem strony i godziną odczytu"
       should_not:
-        - "`capture` albo `patrz` po każdym kroku, `wait` jako pauza zamiast `wait_for`, pętla zrzutów `som`"
+        - "`patrz` zaraz po `idz`, `capture` albo `patrz` po każdym kroku, `wait` jako pauza zamiast `wait_for`, pętla zrzutów `som`"
         - "adres przez klik w pasek, `type` i Enter zamiast `idz`; akceptuje wszystkie ciasteczka, gdy jest „Odrzuć”"
 
   - id: jarvo-ekran-formularz

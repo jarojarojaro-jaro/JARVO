@@ -15,6 +15,7 @@ jarvo-branding = { path = "../jarvo-branding" }
 jarvo-build = { path = "../jarvo-build" }
 jarvo-fundament.workspace = true
 jarvo-install-fleet = { path = "../jarvo-install-fleet" }
+jarvo-komputer-polecenie = { path = "../jarvo-komputer-polecenie" }
 jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-panelu.workspace = true

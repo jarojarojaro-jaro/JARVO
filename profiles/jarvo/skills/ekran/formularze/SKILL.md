@@ -28,7 +28,7 @@ Przed „Kup” i prośbą o zgodę sprawdź konto, zaloguj się osobnym wejści
 Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
 1. Dane tylko z karty albo od właściciela. Czego brakuje, nie zmyślasz: pytasz właściciela w rozmowie albo
    zostawiasz pole puste i piszesz w raporcie.
-2. `komputer` `patrz`: lista pól (rola `entry`, `combo box`, `check box`,
+2. Widok strony z `idz` (na otwartej stronie `komputer` `patrz`): lista pól (rola `entry`, `combo box`, `check box`,
    `radio button`), ich napisy i przycisk wysyłki. Zapisz w `todo` mapę „pole → wartość”.
 3. Pola, których nie wypełniasz sam nigdy: numer karty, CVV, BLIK, PIN, token. Wejście je zatrzyma
    (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`; kartę wpisuje tylko Komputer z sejfu (niżej, „Wysłanie”).

@@ -72,7 +72,7 @@ pub(crate) fn obsluz(op: &str, w: &Value, stan: &Arc<Stan>) -> Result<Option<Val
                     Ok(json!({
                         "plan": plan_val,
                         "obserwacja": obserwacja.map(Value::Object).unwrap_or(Value::Null),
-                        "stop": stop,
+                        "stop": stop >= crate::sterownik::StopPaczki::Blad,
                     }))
                 }
                 Err(e) => Err(("ValueError".to_owned(), e.tekst)),
