@@ -192,3 +192,187 @@ fn koniec_podagenta_staje_na_osi_raz_i_nie_budzi_agenta() {
     assert_eq!(watek["nieprzeczytane"].as_i64(), Some(2));
     assert!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().is_empty());
 }
+
+/// Co Hermes robi z dopiskiem zależnie od tego, kiedy przyszedł w końcówce tury (sprawdzone na prawdziwej bramie,
+/// `tests/live/dopisek_raz.py`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Los {
+    /// Wchodzi po wyniku narzędzia, wierszem `steer`.
+    Krok,
+    /// Przyszedł w ostatnim zdaniu: Hermes puszcza go jako następną turę tego samego przebiegu, zwykłym wierszem.
+    NastepnaTura,
+    /// Przyszedł po rozliczeniu tury: czeka w buforze agenta i wejdzie do kolejnej tury.
+    Bufor,
+    /// Wszedł do tury, ale odpowiedź HTTP zginęła.
+    KrokBezOdpowiedzi,
+    /// Brama odmówiła, bo przebieg już się skończył.
+    Odmowa,
+    /// Przyjęty i nigdzie go nie ma.
+    Przepadl,
+}
+
+#[derive(Clone)]
+struct BramaKonca {
+    los: Los,
+    baza: PathBuf,
+    bufor: Arc<Mutex<Vec<String>>>,
+    zna_dopiski: bool,
+}
+
+impl BramaKonca {
+    fn wiersz(&self, tekst: &str, rodzaj: Option<&str>) {
+        let c = Connection::open(&self.baza).unwrap();
+        let sql =
+            "INSERT INTO messages (session_id, role, content, display_kind, timestamp) VALUES ('s1', 'user', ?, ?, ?)";
+        c.execute(sql, rusqlite::params![tekst, rodzaj, zegar()]).unwrap();
+    }
+
+    async fn obsluz(
+        axum::extract::State(b): axum::extract::State<Self>,
+        zadanie: axum::extract::Request,
+    ) -> (axum::http::StatusCode, axum::Json<Value>) {
+        use axum::http::StatusCode;
+        let sciezka = zadanie.uri().path().to_owned();
+        let cialo = axum::body::to_bytes(zadanie.into_body(), 1 << 20).await.unwrap();
+        let cialo: Value = serde_json::from_slice(&cialo).unwrap_or_default();
+        if sciezka.ends_with("/steer") {
+            let tekst = cialo["input"].as_str().unwrap().to_owned();
+            match b.los {
+                Los::Krok | Los::KrokBezOdpowiedzi => {
+                    let znacznik = format!("[OUT-OF-BAND USER MESSAGE — x]\n{tekst}\n[/OUT-OF-BAND USER MESSAGE]");
+                    b.wiersz(&znacznik, Some("steer"));
+                }
+                Los::NastepnaTura => b.wiersz(&tekst, None),
+                Los::Bufor => b.bufor.lock().unwrap().push(tekst),
+                Los::Odmowa | Los::Przepadl => {}
+            }
+            return match b.los {
+                Los::Odmowa => (
+                    StatusCode::CONFLICT,
+                    axum::Json(serde_json::json!({"error": {"code": "run_not_accepting_steer", "message": "x"}})),
+                ),
+                Los::KrokBezOdpowiedzi => (StatusCode::BAD_GATEWAY, axum::Json(Value::Null)),
+                _ => (StatusCode::OK, axum::Json(serde_json::json!({"accepted": true}))),
+            };
+        }
+        if sciezka == "/jarvo/dopisek/odbierz" && b.zna_dopiski {
+            let znak = cialo["znak"].as_str().unwrap();
+            let mut bufor = b.bufor.lock().unwrap();
+            let bylo = bufor.len();
+            bufor.retain(|t| !t.contains(znak));
+            let los = if bufor.len() < bylo { "wycofany" } else { "brak" };
+            return (StatusCode::OK, axum::Json(serde_json::json!({"los": los})));
+        }
+        (StatusCode::NOT_FOUND, axum::Json(Value::Null))
+    }
+}
+
+/// Ile razy dopisek zostanie wykonany: wiersze w rozmowie, bufor bramy i ponowna wysyłka z kolejki panelu.
+async fn dopisek_na_koncu_tury(los: Los, zna_dopiski: bool, koniec: &str) -> (usize, String) {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    let profil = home.join("profiles/jarvo");
+    std::fs::create_dir_all(&profil).unwrap();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let baza = profil.join("state.db");
+    Connection::open(&baza)
+        .unwrap()
+        .execute_batch(concat!(
+            include_str!("../../../../tests/data/hermes_state_schema.sql"),
+            "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);"
+        ))
+        .unwrap();
+    let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = nasluch.local_addr().unwrap().port();
+    let atrapa = BramaKonca {
+        los,
+        baza,
+        bufor: Arc::default(),
+        zna_dopiski,
+    };
+    let trasy = axum::Router::new()
+        .fallback(BramaKonca::obsluz)
+        .with_state(atrapa.clone());
+    tokio::spawn(async move { axum::serve(nasluch, trasy).await });
+    for kat in [&home, &profil] {
+        std::fs::write(
+            kat.join(".env"),
+            format!("API_SERVER_KEY=proba\nAPI_SERVER_PORT={port}\n"),
+        )
+        .unwrap();
+    }
+
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+    let wid = jako_tekst(wid.get("id"));
+    z_k(|k| db.ustaw_sesje(k, &wid, "jarvo", "s1", "rozmowa", "start", None, false)).unwrap();
+    let nowy = |prosba: &str| {
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": prosba, "lancuch_zrodlo": "wpis", "payload": {"prosba": prosba, "obrazy": []}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        jako_tekst(p.get("id"))
+    };
+    let tura = nowy("zrób plik");
+    rej.w_pracy_w_tescie(&tura);
+    let p = rej.przebieg(&tura).unwrap();
+    rej.zmien(&p, mapa_z_pol(vec![("run_id", Value::String("run_1".to_owned()))]));
+    // ta sama treść przyszła już wcześniej: nie wolno pomylić jej z nowym dopiskiem
+    atrapa.wiersz("dopisz linię", Some("steer"));
+
+    let dopisek = nowy("dopisz linię");
+    let _ = rej.dopisz_z_kolejki(&dopisek, &tura, None, true).await;
+    {
+        let mut st = rej.stan_lock();
+        let p = rej.przebieg(&tura);
+        rej.koniec_wew(&mut st, p.as_ref(), koniec, None, None);
+    }
+    for _ in 0..200 {
+        if jako_tekst(rej.przebieg(&dopisek).unwrap().get("stan")) != "dopisany" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let q = rej.przebieg(&dopisek).unwrap();
+    let znak = crate::czytnik::znak_dopisku(&dopisek);
+    let c = Connection::open(&atrapa.baza).unwrap();
+    let wiersze: i64 = c
+        .query_row(
+            "SELECT count(*) FROM messages WHERE instr(content, ?) > 0",
+            [znak],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let kolejka = usize::from(jako_tekst(q.get("stan")) == "kolejka");
+    let stan = format!("{}({})", jako_tekst(q.get("stan")), jako_tekst(q.get("powod")));
+    (wiersze as usize + kolejka + atrapa.bufor.lock().unwrap().len(), stan)
+}
+
+#[tokio::test]
+async fn dopisek_z_konca_tury_wykonuje_sie_dokladnie_raz() {
+    for (los, stan) in [
+        (Los::Krok, "wlaczony()"),
+        (Los::NastepnaTura, "wlaczony()"),
+        (Los::KrokBezOdpowiedzi, "wlaczony()"),
+        (Los::Bufor, "kolejka(zajety_agent)"),
+        (Los::Przepadl, "kolejka(zajety_agent)"),
+        (Los::Odmowa, "kolejka(start)"),
+    ] {
+        assert_eq!(
+            dopisek_na_koncu_tury(los, true, "gotowe").await,
+            (1, stan.to_owned()),
+            "{los:?}"
+        );
+    }
+    // po Stop i po urwanej turze przepadły dopisek czeka na właściciela, a oddany przez bramę idzie sam
+    let (ile, stan) = dopisek_na_koncu_tury(Los::Przepadl, true, "przerwane").await;
+    assert_eq!((ile, stan.as_str()), (1, "kolejka(wstrzymane)"));
+    let (ile, stan) = dopisek_na_koncu_tury(Los::Bufor, true, "przerwane").await;
+    assert_eq!((ile, stan.as_str()), (1, "kolejka(zajety_agent)"));
+    // brama bez trasy nie potwierdzi, więc nic nie idzie samo drugi raz
+    let (_, stan) = dopisek_na_koncu_tury(Los::Przepadl, false, "gotowe").await;
+    assert_eq!(stan, "kolejka(wstrzymane)");
+}

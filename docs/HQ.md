@@ -780,7 +780,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   ```text
   kolejka(start | zajety_agent | tura | limit | brama | wstrzymane) ─► wysylanie ─► przyjety ─► pracuje ─► gotowe
        ▲                                     │                        │  ▲  ▲
-       │ dopisany (tekst wrócił)             │ 409 idempotency:       │  │  └ czeka_na_ture (sesję trzyma cudza tura)
+       │ dopisany (nie wszedł do tury)       │ 409 idempotency:       │  │  └ czeka_na_ture (sesję trzyma cudza tura)
        │                                     │ czeka na nasz wiersz   │  └── czeka_na_zgode ─(odpowiedź / czas minął)
        │                                     ▼                        ▼
   dopisany ─► wlaczony                    blad(klucz | odrzucone | limit_bramy | brama | …)   zatrzymywanie ─► zatrzymane
@@ -839,16 +839,19 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     turę (`gotowe`, gdy agent odpowiedział; bez odpowiedzi strażnik: `zgubione`), więc członek i miejsce w limicie
     nie zostają zajęte na zawsze.
   - **Dopisz** (`…/dopisz`): `steer` do trwającej tury; przebieg `dopisany` powstaje przed steerem (odrzucony
-    steer go usuwa: 409 albo 503) i czeka na koniec tamtej tury. Hermes skleja niedostarczone dopiski znakiem nowej
-    linii w jeden tekst `pending_steer`, więc dzielimy go na całe teksty dopisków tej tury, po kolei, każdy
-    najwyżej raz. Jedyny taki podział: dopisek w nim → wrócił, zwykła kolejka (po Stop: `kolejka(wstrzymane)`),
-    reszta → `wlaczony`. Brak podziału albo kilka możliwych (np. dwa takie same teksty, wrócił jeden), koniec bez
-    statusu bramy (restart, zgubiony przebieg), dopisek sprzed restartu dashboardu (wiersz powstaje przed steerem,
-    więc proces mógł paść, zanim steer doszedł do bramy: niezwrócony tekst nic nie znaczy) albo tura przerwana
-    twardo (`zatrzymane`, `przerwane`: Hermes mógł zgubić niedostarczony steer) → kontrola szuka w state.db członka wiersza `steer` z tym tekstem, zapisanego od
-    chwili dopisku: jest → `wlaczony`, nie ma → `kolejka(wstrzymane)`, właściciel decyduje (tekst nie ginie i nie
-    idzie sam drugi raz). Tura skończona w trakcie steera: rozstrzyga się zaraz po nim, a kontrola co 1 s
-    rozstrzyga każdy `dopisany`, którego cel już się skończył. `…/dopisz` na wiadomości czekającej w kolejce
+    steer go usuwa: 409 albo 503) i czeka na koniec tamtej tury. Panel dokleja do treści linię z numerem przebiegu
+    dopisku (`czytnik::znak_dopisku`, wycinana z rozmowy) i tylko po nim poznaje, czy dopisek wszedł; tekst ani czas
+    niczego nie rozstrzygają. Hermes wkłada dopisek po wyniku narzędzia (wiersz `steer`), a gdy przyszedł przy
+    ostatnim zdaniu, puszcza go jako następną turę tego samego przebiegu (zwykły wiersz `user`) albo zostawia w buforze
+    agenta, skąd wszedłby do kolejnej tury. Po końcu tury: numer w zapisie rozmowy → `wlaczony`; steer nigdy nie
+    wysłany → zwykła kolejka; inaczej panel pyta bramę (`POST /jarvo/dopisek/odbierz` wtyczki `jarvo-sesje`,
+    `sesje/plugin/dopiski.py`), która pod blokadą wyjmuje dopisek z bufora i kolejek i odpowiada `weszla`, `wycofany`
+    albo `brak`. Po odpowiedzi panel czyta zapis jeszcze raz i dopiero wtedy, bez numeru, wysyła wiadomość osobno.
+    Po Stop oraz przy `brak` po turze `zatrzymane`, `przerwane` albo `zgubione` dopisek czeka jako
+    `kolejka(wstrzymane)` na decyzję właściciela; tak samo, gdy brama nie zna trasy (sprzed aktualizacji). Gdy brama
+    nie odpowiada, kontrola pyta co 1 s, a późniejsze wiadomości tego członka czekają za dopiskiem. Próba na
+    prawdziwym Hermesie z udawanym modelem: `tests/live/dopisek_raz.py` (dopisek co 100 ms przez cały koniec tury,
+    `--narzedzie`, `--dopiskow`). `…/dopisz` na wiadomości czekającej w kolejce
     wysyła jej treść jako steer do trwającej tury tego agenta (odrzucony: wraca do kolejki z tym samym powodem, po
     Stop celu w tym czasie: `wstrzymane`; powtórka z tym samym `klucz` po zerwanym połączeniu = ten sam przebieg).
     `tryb_kolejki: "dopisz"` przy wysyłce (panel wysyła tak każdą wiadomość: Enter w trakcie pracy jak w terminalu)
@@ -895,7 +898,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     ta sama odpowiedź bez drugiego steera; klucze wiadomości i dopisków są osobne, a `klucz` należący już do innej
     wiadomości = 409 `klucz_zajety`. Dopisz w wątku w koszu = 409 `w_koszu`. Archiwum albo kosz z `praca=zatrzymaj`
     w trakcie steera nie kończy się błędem: dopisek w drodze rozstrzyga się sam. Obserwator i oś czasu rozpoznają
-    nasz dopisek w wierszu `steer` Hermesa (owiniętym znacznikiem `[OUT-OF-BAND USER MESSAGE …]`) po całych
+    nasz dopisek w wierszu `steer` Hermesa (owiniętym znacznikiem `[OUT-OF-BAND USER MESSAGE …]`) i w zwykłym wierszu z numerem dopisku po całych
     liniach tekstu, więc nie liczy się on jako wiadomość spoza aplikacji (ten sam tekst wysłany dwa razy dopasuje
     się do jednego wiersza).
   - **Ponów** (`…/ponow`): nowy przebieg (`ponowienie_z`). Gdy nasz wiersz jest w state.db, agent dostaje krótkie
@@ -913,8 +916,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     i nie ma stempla `jarvo skrypt lista wynik` („Lista sprawdzona: N pozycji, M sklepów, kategorie: …” i co najmniej N
     linków): polecenie dokończenia skillem `lista-wyboru`, najwyżej raz na łańcuch.
   - **Koniec**: każde przejście do stanu końcowego wysyła `przebieg.koniec`, także `anulowane` i `wlaczony`.
-  - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga wiersz `steer`
-    w state.db, wyżej), `wysylanie` wysyła to samo ciało z tym samym
+  - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga jego numer
+    w state.db albo brama, wyżej), `wysylanie` wysyła to samo ciało z tym samym
     kluczem, przebiegi z `run_id` dostają flagę `odlaczony` i są odpytywane co 2 s (strumienia zdarzeń bramy nie da
     się podpiąć drugi raz). Kolejka rusza bez otwartej karty przeglądarki.
   - **Strażnik** (co 10 s, nigdy sam nie zatrzymuje): po 90 s ciszy pyta bramę o stan; `zgubione` tylko gdy brama

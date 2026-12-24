@@ -1814,7 +1814,7 @@ impl Obserwator {
                 pole_tekst(p, "agent") == agent && rola_p == rola
             })
             .collect();
-        if rodzaj == "steer" {
+        if rodzaj == "steer" || tresc.contains(jarvo_logika_panelu::hq_scalanie::ZNAK_DOPISKU) {
             for p in &pasujace {
                 if !p.get("dopisany_do").is_some_and(prawdziwa) {
                     continue;
