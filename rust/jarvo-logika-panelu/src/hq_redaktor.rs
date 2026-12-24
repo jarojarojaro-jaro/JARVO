@@ -3007,7 +3007,10 @@ mod testy {
             tekst: "Sprawdz Fireworks i zrob kolejne kroki".to_owned(),
             ..Dopisek::default()
         }];
-        assert!(!odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d), "„kolejne” to nie „olej”");
+        assert!(
+            !odpuszczone("Czy przejdziesz test na stronie Fireworks?", &d),
+            "„kolejne” to nie „olej”"
+        );
         let d = [Dopisek {
             tekst: "Dwie sprawy z briefu: publikacja wyników na enigmalabz.com oraz start Jarodeva i Translatora z listy. Narazie takie sprawy odpuszczamy totalne, skupiamy sie na infrastrukturze i czystym kodzie.".to_owned(),
             ..Dopisek::default()
@@ -3036,7 +3039,11 @@ mod testy {
             ..Wynik::default()
         };
         assert!(nie_do_pominiecia(&wynik, &[], &w).is_empty());
-        let w = [wpis("a", "jarvo-hacker", "3. BuildGood: logowanie na discord.com blokuje hCaptcha, odblokujesz Discorda?\nTelefon podłączony, wszystko gra.")];
+        let w = [wpis(
+            "a",
+            "jarvo-hacker",
+            "3. BuildGood: logowanie na discord.com blokuje hCaptcha, odblokujesz Discorda?\nTelefon podłączony, wszystko gra.",
+        )];
         assert_eq!(nie_do_pominiecia(&wynik, &[], &w).len(), 1);
     }
 
