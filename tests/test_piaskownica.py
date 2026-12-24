@@ -1,8 +1,11 @@
 """`jarvo skrypt piaskownica` naprawdę uruchomiona (bubblewrap) na atrapie instalacji: żywe dane nietknięte, kopia znika."""
+import functools
+import http.server
 import os
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -87,3 +90,17 @@ def test_przerwana_nie_zostawia_kopii_ani_procesow(instalacja, tmp_path, sygnal)
     else:
         pytest.fail("proces piaskownicy przeżył przerwanie")
     assert _kopie() == kopie
+
+
+def test_port_z_tego_komputera_jest_w_piaskownicy_a_inne_nie(instalacja, tmp_path):
+    (tmp_path / "w.txt").write_text("most", encoding="utf-8")
+    serwery = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(tmp_path))) for _ in range(2)]
+    for s in serwery:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    otwarty, zamkniety = (s.server_address[1] for s in serwery)
+    polecenie, env = _polecenie(instalacja, "--port", str(otwarty), "--", "bash", "-c",
+                                f"curl -sf -m 5 http://127.0.0.1:{otwarty}/w.txt; echo; curl -sf -m 5 http://127.0.0.1:{zamkniety}/w.txt || echo zamkniety")
+    r = subprocess.run(polecenie, env=env, capture_output=True, text=True, timeout=120)
+    for s in serwery:
+        s.shutdown()
+    assert r.stdout.split() == ["most", "zamkniety"], r.stderr

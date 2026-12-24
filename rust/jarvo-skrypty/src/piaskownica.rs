@@ -782,7 +782,7 @@ mod linux {
     /// Ze środowiska właściciela zostają tylko nazwy, bez których programy nie działają, a zmienne Jarva są z instalacji.
     fn srodowisko_czyste(cmd: &mut Command, u: &Uklad) {
         cmd.env_clear();
-        for n in ["HOME", "PATH", "LANG", "LC_ALL", "TERM", "USER"] {
+        for n in ["HOME", "PATH", "LANG", "LC_ALL", "TERM", "TZ", "USER"] {
             if let Some(w) = std::env::var_os(n) {
                 cmd.env(n, w);
             }

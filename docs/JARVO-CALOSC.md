@@ -420,7 +420,7 @@ nagłówki `curl -sI https://jarvo.pl | grep -i -E "strict-transport|content-sec
 | `vendor/natywne.yaml` | instalacja natywna: narzędzia (wersja i plik z sumą sha256 na każdą platformę albo `brak:` z powodem), modele (pliki z rewizją i sumą) i venvy (locki w `infra/python/natywne/`); lock `vendor/natywne.lock.json` z `jarvo skrypt natywne generuj` |
 | `vendor/pixi/tesseract/` | Tesseract 5.5.3 z conda-forge dla instalacji natywnej (`pixi.toml`, `pixi.lock` z sumą każdej paczki, `.pixi/config.toml` bez skryptów post-link) |
 | `vendor/skan-wyjatki.yaml` | przejrzane fałszywe alarmy skanu skilli zewnętrznych, przypięte do commitu źródła |
-| `evals/<agent>/` | scenariusze testów zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo) |
+| `evals/<agent>/` | scenariusze testów zachowań (w zakresie, poza zakresem, routing, protokół, bezpieczeństwo); u Jarva też `wpadki.yaml`: prawdziwe wpadki odtworzone w udawanym świecie `evals/swiat` (`jarvo skrypt run-evals --wpadki`) |
 | `scripts/` | build, walidator, deploy, instalacja floty, backupy, evals (runner, pomiar `evalslib.rs`, `jarvo skrypt evals-wyniki`), migracja, narzędzia |
 | `hq/` | aplikacja Jarvo, HQ (backend, frontend, demo) |
 | `infra/` | skrypty i dane wspólne instalacji natywnej: `infra/bin/`, `infra/node/`, `infra/komputer/` (rdzeń zasad i wejścia Komputera), `infra/python/` (locki venvów z wejściami i opisem odtworzenia) |

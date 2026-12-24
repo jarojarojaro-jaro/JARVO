@@ -1003,6 +1003,13 @@ fn schemat_argumentow() -> Value {
                     json!(100_000),
                     Some("wpadki: limit tokenów wejścia na minutę (0 = bez limitu)")
                 ),
+                akcja_opcji(
+                    &["--pauza"],
+                    "pauza",
+                    "str",
+                    json!(""),
+                    Some("wpadki: godziny bez pytań do modelu, np. 00:55-02:00")
+                ),
                 akcja_opcji(&["--budzet"], "budzet", "int", json!(5), Some("wpadki: stop po tylu USD")),
                 akcja_opcji(
                     &["--ceny"],
@@ -1050,6 +1057,7 @@ fn uzycie_run_evals() -> String {
         "[--model MODEL]",
         "[--tester TESTER]",
         "[--na-minute NA_MINUTE]",
+        "[--pauza PAUZA]",
         "[--budzet BUDZET]",
         "[--ceny CENY]",
         "[--out OUT]",
@@ -1117,6 +1125,7 @@ fn wpadki(argv: &[String], pola: &Map<String, Value>, proby: i64) -> Result<i32,
         tester: tekst("tester"),
         na_minute: arg_int(pola, "na_minute", 100_000),
         budzet: arg_int(pola, "budzet", 5) as f64,
+        pauza: tekst("pauza").split_once('-').map_or_else(Vec::new, |(od, d)| vec![od.to_owned(), d.to_owned()]),
         ceny,
         timeout: arg_int(pola, "timeout", 900),
         out: std::path::absolute(&out).map_err(|e| BladSkryptu::z_rdzenia(Blad::systemu(e, &out)))?,

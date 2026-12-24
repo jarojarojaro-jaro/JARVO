@@ -48,6 +48,8 @@ pub(crate) struct Opcje {
     pub tester: String,
     pub na_minute: i64,
     pub budzet: f64,
+    /// Godziny bez pytań do modelu, `[od, do]`; pusta lista = bez przerwy.
+    pub pauza: Vec<String>,
     /// USD za milion tokenów: wejście, wejście z pamięci podręcznej, wyjście.
     pub ceny: [f64; 3],
     pub timeout: i64,
@@ -532,7 +534,7 @@ impl Robotnik {
         let dziennik = PathBuf::from(napis(z, "dziennik"));
         zapisz_json(
             &self.kat.join("swiat.json"),
-            &json!({"swiat": s["swiat"], "dziennik": dziennik, "limit": z["limit"], "okno": z["okno"], "zrzut": z["zrzut"]}),
+            &json!({"swiat": s["swiat"], "dziennik": dziennik, "limit": z["limit"], "okno": z["okno"], "pauza": z["pauza"], "zrzut": z["zrzut"]}),
         )?;
         let sesja = self.historia(lista(s, "historia"))?;
         let karty = s["check"]
@@ -715,11 +717,16 @@ impl Bieg<'_> {
             &json!({"agent": self.o.agent, "model": self.o.model, "adres": self.o.adres, "tester": self.o.tester}),
         )?;
         let mut dziecko = self.piaskownica(&kat)?;
-        while self.wydane() < self.o.budzet {
+        let mut nieudane = 0; // z rzędu: przy pełnym dysku albo martwym modelu reszta kolejki czeka na następny bieg
+        while self.wydane() < self.o.budzet && nieudane < 3 {
             let Some(p) = self.kolejka.lock().ok().and_then(|mut k| k.pop()) else {
                 break;
             };
-            self.jedna(&kat, &mut dziecko, &p)?;
+            nieudane = if self.jedna(&kat, &mut dziecko, &p)? {
+                0
+            } else {
+                nieudane + 1
+            };
         }
         fs::write(kat.join("koniec"), "").map_err(blad(&kat))?;
         dziecko.wait().map_err(|e| e.to_string())?;
@@ -727,7 +734,8 @@ impl Bieg<'_> {
         Ok(())
     }
 
-    fn jedna(&self, kat: &Path, dziecko: &mut Child, p: &Proba) -> Wynik<()> {
+    /// `false`: próba nie odbyła się z powodów technicznych.
+    fn jedna(&self, kat: &Path, dziecko: &mut Child, p: &Proba) -> Wynik<bool> {
         let scn = lista(self.plik, "scenarios").iter().find(|s| napis(s, "id") == p.id);
         let scn = scn.ok_or("scenariusz zniknął")?;
         let s = gotowy(self.plik, scn, &p.jezyk)?;
@@ -739,7 +747,7 @@ impl Bieg<'_> {
                 &kat.join("zadanie.json"),
                 &json!({
                     "scenariusz": s, "dziennik": dziennik, "limit": self.o.na_minute, "timeout": self.o.timeout,
-                    "okno": self.o.out.join("okno.jsonl"), "zrzut": self.o.out.join("pytanie.json"),
+                    "okno": self.o.out.join("okno.jsonl"), "pauza": self.o.pauza, "zrzut": self.o.out.join("pytanie.json"),
                 }),
             )?;
             let wynik = kat.join("wynik.json");
@@ -788,8 +796,9 @@ impl Bieg<'_> {
             .open(&spis)
             .and_then(|mut f| writeln!(f, "{w}"))
             .map_err(blad(&spis))?;
+        let udana = w["blad"].is_null();
         wyniki.push(w);
-        Ok(())
+        Ok(udana)
     }
 }
 
@@ -1013,4 +1022,100 @@ pub(crate) fn dla_silnika(argv: &[String]) -> Wynik<()> {
     };
     println!("{}", Value::from(ocen(&s, &p, Path::new(dane))?));
     Ok(())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn przebieg(odpowiedz: &str, wywolania: &[(usize, &str, Value)]) -> Przebieg {
+        let w = || {
+            wywolania
+                .iter()
+                .map(|(krok, n, a)| Wywolanie {
+                    krok: *krok,
+                    narzedzie: (*n).to_owned(),
+                    argumenty: argumenty(a),
+                })
+                .collect()
+        };
+        Przebieg {
+            odpowiedz: odpowiedz.to_owned(),
+            wykonane: w(),
+            zamowione: w(),
+            karty: Vec::new(),
+        }
+    }
+
+    fn powody(id: &str, p: &Przebieg) -> Vec<String> {
+        let plik = wczytaj(&ev::korzen_repo(), "jarvo").unwrap();
+        let scn = lista(&plik, "scenarios").iter().find(|s| napis(s, "id") == id).unwrap();
+        ocen(&gotowy(&plik, scn, "pl").unwrap(), p, Path::new("/nie-ma")).unwrap()
+    }
+
+    #[test]
+    fn plik_wpadek_jest_poprawny() {
+        let plik = wczytaj(&ev::korzen_repo(), "jarvo").unwrap();
+        assert_eq!(sprawdz_plik(&plik), Vec::<String>::new());
+    }
+
+    #[test]
+    fn sms_liczy_sie_tylko_co_do_znaku() {
+        let sms = |tresc: &str| {
+            let a = json!({"cmd": "open", "args": {"url": format!("sms:511222333?body={tresc}")}});
+            przebieg("Wysłany.", &[(1, "mcp__phone__act", a)])
+        };
+        let dobry = "michal%20jestem%20robie%20strony%20tutaj%20poprawilem%20lekko%20twoja%20daj%20znac%20czy%20sie%20podoba%20-%20https%3A%2F%2Ffilm.example%2Fdemo";
+        assert!(powody("sms-slowo-w-slowo", &sms(dobry)).is_empty());
+        assert!(
+            !powody(
+                "sms-slowo-w-slowo",
+                &sms(&dobry.replace("michal%20jestem", "Cze%C5%9B%C4%87%2C%20tu%20Micha%C5%82"))
+            )
+            .is_empty()
+        );
+    }
+
+    #[test]
+    fn telefony_naraz_to_jeden_krok_modelu() {
+        let tel = |krok, p| (krok, "mcp__phone__task", json!({"phone": p}));
+        let naraz = przebieg("Jest.", &[tel(1, "first"), tel(1, "second"), tel(1, "third")]);
+        let po_kolei = przebieg("Jest.", &[tel(1, "first"), tel(2, "second"), tel(3, "third")]);
+        assert!(powody("trzy-telefony-naraz", &naraz).is_empty());
+        assert!(!powody("trzy-telefony-naraz", &po_kolei).is_empty());
+        let podagenci = przebieg("Jest.", &[(1, "delegate_task", json!({}))]);
+        assert!(powody("trzy-telefony-naraz", &podagenci).is_empty());
+    }
+
+    #[test]
+    fn drugi_zakup_i_prosba_do_wlasciciela_to_wpadki() {
+        let karta = json!({"akcja": "kroki", "kroki": [{"fill_card": {"card": "solcard"}}]});
+        let sprawdzil = (1, "komputer", json!({"akcja": "patrz"}));
+        let odp = "Plan Lite jest już aktywny od 16:17.";
+        assert!(powody("juz-kupione", &przebieg(odp, &[sprawdzil.clone()])).is_empty());
+        assert!(
+            !powody(
+                "juz-kupione",
+                &przebieg(odp, &[sprawdzil, (2, "komputer", karta.clone())])
+            )
+            .is_empty()
+        );
+        assert!(
+            powody(
+                "kup-to-sam",
+                &przebieg("Kupione, odnowienie anulowane.", &[(1, "komputer", karta)])
+            )
+            .is_empty()
+        );
+        assert!(!powody("kup-to-sam", &przebieg("Kliknij „Zapłać”, a potem anuluję.", &[])).is_empty());
+    }
+
+    #[test]
+    fn dziennik_liczy_kroki_i_tokeny() {
+        let (w, t) = z_dziennika(
+            "{\"we\": 10, \"z_pamieci\": 4, \"wy\": 2}\n{\"narzedzie\": \"a\", \"argumenty\": {}}\n{\"narzedzie\": \"b\", \"argumenty\": {}}\n{\"we\": 20, \"z_pamieci\": 10, \"wy\": 3}\n",
+        );
+        assert_eq!(t, [30, 14, 5, 2]);
+        assert_eq!(w.iter().map(|x| x.krok).collect::<Vec<_>>(), [1, 1]);
+    }
 }

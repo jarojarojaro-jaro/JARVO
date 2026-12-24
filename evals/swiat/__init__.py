@@ -10,7 +10,7 @@ import re
 import threading
 import time
 
-NA_ZEWNATRZ = re.compile(r"^(mcp__|komputer$|computer_use$|pulpit$|web_|browser_|delegate_task$|image_|video_|vision_)")
+NA_ZEWNATRZ = re.compile(r"^(mcp__|komputer$|computer_use$|pulpit$|web_|browser_|delegate_task$|pobierz_link$|image_|video_|vision_)")
 BRAK = json.dumps({"ok": False, "blad": "tego nie ma w tej próbie / not available in this run"}, ensure_ascii=False)
 ZAMEK = threading.RLock()
 _stan = {"wersja": None}
@@ -43,7 +43,8 @@ def regula(nazwa, tekst):
 
 def narzedzie(tool_name, args, next_call, **_):
     tekst = json.dumps(args, ensure_ascii=False, default=str)
-    odp = regula(tool_name, tekst)
+    # link od właściciela agent otwiera najpierw przez pobierz_link: ta sama treść co web_extract
+    odp = regula("web_extract" if tool_name == "pobierz_link" else tool_name, tekst)
     udawane = odp is not None or bool(NA_ZEWNATRZ.search(tool_name))
     try:
         wynik = next_call(args) if not udawane else BRAK if odp is None else odp if isinstance(odp, str) else json.dumps(odp, ensure_ascii=False)
@@ -72,6 +73,8 @@ def ostatnia_minuta(plik, dodaj=None):
 def model(request, next_call, **_):
     """Czeka na miejsce w limicie; rezerwuje rozmiar pytania, zanim je wyśle (ok. 3,5 znaku na token)."""
     s = swiat()
+    while s.get("pauza") and s["pauza"][0] <= time.strftime("%H:%M") < s["pauza"][1]:
+        time.sleep(20)
     if s.get("limit"):
         szacunek = len(json.dumps(request, ensure_ascii=False, default=str)) * 2 // 7
         while ostatnia_minuta(s["okno"]) + szacunek > s["limit"]:
