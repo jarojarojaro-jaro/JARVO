@@ -161,9 +161,23 @@ fn dopisz(ostatnie: &mut Map<String, Value>, resety: &mut Vec<Value>, o: &Odczyt
 /// Nowy odczyt (`omp usage --json`) do pliku; wynik: znane resety. `historia` jest pytana tylko raz, gdy pliku nie ma.
 pub fn zapisz(plik: &Path, raporty: &Value, historia: impl FnOnce() -> Option<Value>) -> Vec<Value> {
     let nowe = z_raportow(raporty);
-    let stan = fs::read(plik)
-        .ok()
-        .and_then(|b| jarvo_fundament::json::z_bajtow(&b).ok());
+    let czytaj_stan = || {
+        fs::read(plik)
+            .ok()
+            .and_then(|b| jarvo_fundament::json::z_bajtow::<Value>(&b).ok())
+    };
+    if nowe.is_empty() && !plik.exists() {
+        return Vec::new();
+    }
+    // historia() potrafi trwać do 45 s, więc idzie przed wzięciem blokady pliku
+    let dane_historii = if !nowe.is_empty() && czytaj_stan().is_none() {
+        historia().as_ref().map(z_historii).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let zamek = przenosne::Zamek::new(&plik.with_extension("lock"), true);
+    let _blokada = zamek.zajmij(&mut || Ok(())).ok();
+    let stan = czytaj_stan();
     let mut ostatnie = Map::new();
     let mut resety = Vec::new();
     match &stan {
@@ -177,8 +191,8 @@ pub fn zapisz(plik: &Path, raporty: &Value, historia: impl FnOnce() -> Option<Va
         }
         None if nowe.is_empty() => return resety,
         None => {
-            for o in historia().as_ref().map(z_historii).unwrap_or_default() {
-                dopisz(&mut ostatnie, &mut resety, &o);
+            for o in &dane_historii {
+                dopisz(&mut ostatnie, &mut resety, o);
             }
         }
     }
@@ -323,5 +337,46 @@ mod testy {
         let p3 = plik(kat3.sciezka());
         assert!(zapisz(&p3, &raport(T, &[("5h", 80.0, T + 1000.0)]), bez).is_empty());
         assert!(zapisz(&p3, &raport_null(T + 100.0, 50.0), bez).is_empty());
+    }
+
+    #[test]
+    fn zapisz_trzyma_zamek_i_pyta_historie_poza_blokada() {
+        let kat = jarvo_fundament::testowe::Katalog::nowy();
+        let p = plik(kat.sciezka());
+        let zamek_sciezka = p.with_extension("lock");
+        let zamek = przenosne::Zamek::new(&zamek_sciezka, false);
+        let zamek_w_historii = zamek_sciezka.clone();
+        let mut sprawdzono_historie = false;
+        let _ = zapisz(&p, &raport(T, &[("5h", 80.0, T + 1000.0)]), || {
+            let proba = przenosne::Zamek::new(&zamek_w_historii, false).zajmij(&mut || Ok(()));
+            assert!(proba.is_ok(), "historia() musi działać poza blokadą pliku");
+            sprawdzono_historie = true;
+            None
+        });
+        assert!(sprawdzono_historie);
+
+        let blokada = zamek.zajmij(&mut || Ok(())).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let p_watek = p.clone();
+        let watek = std::thread::spawn(move || {
+            let w = zapisz(&p_watek, &raport(T + 120.0, &[("5h", 90.0, T + 1000.0)]), || None);
+            let _ = tx.send(w);
+        });
+        assert!(
+            rx.recv_timeout(std::time::Duration::from_millis(150)).is_err(),
+            "zapisz() musi czekać na zwolnienie zamka"
+        );
+        // pod blokadą dopisujemy reset; zapisz() w wątku musi poczekać i go zachować
+        let mut stan: Value = jarvo_fundament::json::z_bajtow(&fs::read(&p).unwrap()).unwrap();
+        stan["resety"] = json!([{"dostawca": "anthropic", "konto": konto(Some(&json!("a@b.pl"))),
+            "kiedy": T + 60.0, "okolo": false, "do": T + 1000.0, "okna": []}]);
+        przenosne::zapisz_atomowo(&p, stan.to_string().as_bytes(), Some(0o600), 3).unwrap();
+        drop(blokada);
+        let _ = watek.join().unwrap();
+        assert_eq!(
+            wczytaj(&p).len(),
+            1,
+            "zapisz() nie może nadpisać resetu zapisanego pod blokadą"
+        );
     }
 }
