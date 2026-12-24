@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use serde_json::Value;
 
 use crate::hq_redaktor::{
-    Dopisek, Karta, Tlo, Wpis, Zlecenie, bez_osieroconych, bez_ramy, dotyczy, lista, naglowek_dnia, nalezy_do_niego, numer,
+    Dopisek, Karta, Tlo, Wpis, Zlecenie, bez_osieroconych, bez_ramy, dotyczy, lista, naglowek_dnia, nie_zrobione, nalezy_do_niego, numer,
     opis_tla, pole, skroc, tekst_karty,
 };
 
@@ -144,6 +144,11 @@ pub fn zastosuj(
                     .is_some_and(|d| dotyczy(d, sprawa))
         })
     };
+    // „awarię odwołuje nowszy wpis”, który sam mówi, że zadanie znowu nic nie zrobiło, niczego nie odwołuje
+    let dalej_nie_dziala = |v: &Value| {
+        let mut dowody = lista(v, "z").iter().filter_map(|z| wpisy.get(numer(z, 'W')?.checked_sub(1)?)).peekable();
+        dowody.peek().is_some() && dowody.all(nie_zrobione)
+    };
     Ok(karty
         .iter()
         .enumerate()
@@ -158,6 +163,7 @@ pub fn zastosuj(
                 && dowod(v, &tekst_karty(&k))
                 && !d.przypomnienie
                 && !utrzymane.contains(&(i + 1, 0))
+                && !(k.rodzaj == "zepsute" && dalej_nie_dziala(v))
             {
                 if k.rodzaj == "decyzja" {
                     o.zdjete.push(0);
@@ -316,6 +322,7 @@ mod testy {
             wlasciciel: String::new(),
             zasady: vec!["Robisz bez pytania wszystko oprócz płatności.".to_owned()],
             zadania: Vec::new(),
+            na_papierze: Vec::new(),
         };
         let dopiski = [Dopisek {
             tekst: "Translator i Trader poczekają, 20 USDC wpłacić w styczniu, telefonu nie przydzielać".to_owned(),

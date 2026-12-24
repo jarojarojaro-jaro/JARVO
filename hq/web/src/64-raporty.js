@@ -36,10 +36,10 @@ Object.assign(SLOWNIK.pl, {
   "akt.nic": "Nic nie czeka na Ciebie.", "akt.nic_pod": "Gdy coś będzie wymagało Ciebie, pojawi się tutaj.",
   "akt.przejrzane": { one: "Dziś {n} wpis od agentów", few: "Dziś {n} wpisy od agentów", many: "Dziś {n} wpisów od agentów", other: "Dziś {n} wpisu od agentów" },
   "akt.w_tym": "w tym {n}", "akt.ulozone": "Sprawdzone {kiedy}",
-  "akt.w_toku": "Robi się", "akt.zlecone": "Agenci robią to sami", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
-  "akt.tak": "Tak", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
+  "akt.w_toku": "Robi się", "akt.zlecone": "Agenci rozstrzygają sami", "akt.zlecone_pod": "O to agenci chcieli Cię zapytać. Twoje zasady już na to odpowiadają, więc nic nie musisz robić.", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
+  "akt.tak": "Tak", "akt.zrobione": "Zrobione", "akt.wyslane": "Wysłane do: {kto}", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
-  "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
+  "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.po_zrobieniu": "Gdy zrobisz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
   "akt.pr_gotowe": "{kto} skończył {g}", "akt.pr_blad": "{kto} przerwał pracę. Zajrzyj do rozmowy.", "akt.odpowiedzial": "Twoja odpowiedź: {odp}",
   "akt.pozniej": "Później", "akt.blad_wysylki": "Odpowiedź nie poszła. Spróbuj jeszcze raz.",
   "akt.otworz": "Otwórz", "akt.mam": "Przeczytane", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
@@ -76,10 +76,10 @@ Object.assign(SLOWNIK.en, {
   "akt.nic": "Nothing is waiting for you.", "akt.nic_pod": "When something needs you, it will show up here.",
   "akt.przejrzane": { one: "{n} post from your agents today", other: "{n} posts from your agents today" },
   "akt.w_tym": "including {n}", "akt.ulozone": "Checked {kiedy}",
-  "akt.w_toku": "In progress", "akt.zlecone": "Agents handle these themselves", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
-  "akt.tak": "Yes", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
+  "akt.w_toku": "In progress", "akt.zlecone": "Agents decide these themselves", "akt.zlecone_pod": "Agents wanted to ask you this. Your rules already answer it, so there is nothing for you to do.", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
+  "akt.tak": "Yes", "akt.zrobione": "Done", "akt.wyslane": "Sent to: {kto}", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
-  "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
+  "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.po_zrobieniu": "Once done: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
   "akt.pr_gotowe": "{kto} finished {g}", "akt.pr_blad": "{kto} stopped. Check the conversation.", "akt.odpowiedzial": "Your answer: {odp}",
   "akt.pozniej": "Later", "akt.blad_wysylki": "The answer was not sent. Try again.",
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
@@ -405,6 +405,9 @@ function Rodzaje({ rodzaje, rodzaj, dzien, rodzajeDnia, kolory }) {
 
 // ------------------------------------------------------------------------------------------------- lista (czyste)
 const GRUPY_AKT = ["gotowe", "w_toku", "decyzja", "zepsute", "wiedz"];
+// najpierw dobre wiadomości, chyba że jakieś pytanie ma termin w dobie: wtedy ono jest pierwsze na ekranie
+const pilnaAkt = (k, teraz = Date.now() / 1000) => k.rodzaj === "decyzja" && k.pytania.some((p) => !p.odp && p.termin >= teraz && p.termin - teraz <= 86400);
+const kolejnoscAkt = (wierzch) => (wierzch.some((k) => pilnaAkt(k)) ? ["decyzja", ...GRUPY_AKT.filter((g) => g !== "decyzja")] : GRUPY_AKT);
 const jezykAkt = (t) => (t ? (isPL() ? t.pl : t.en) || t.pl : "");
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
@@ -426,7 +429,9 @@ function terminAkt(ts, teraz = Date.now() / 1000) {
 }
 const jutroRano = (teraz = Date.now() / 1000) => granicyDnia(kluczDnia(teraz)).przed + 7 * 3600;
 // wiadomość do agenta: cytat sprawy i pytania, pod nim odpowiedź
-const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${odp === "tak" ? `${T("akt.tak")}.` : odp === "nie" ? `${T("akt.nie")}.` : odp}`;
+// ruch jego ręką kończy „Zrobione”, a nie „Tak”: „Tak” na „Czy podłączysz telefon?” brzmiało jak obietnica
+const slowoAkt = (p, odp) => (odp === "tak" ? T(p && p.powod === "reka" ? "akt.zrobione" : "akt.tak") : odp === "nie" ? T("akt.nie") : odp);
+const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
 const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 
 // ------------------------------------------------------------------------------------------------- lista
@@ -510,10 +515,10 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
   return html`<div class=${cx("j-akt-p", odp && "is-odp")} role="group" aria-labelledby=${id}>
     ${nry.length > 1 ? html`<div id=${id} class="j-akt-razem"><p>${T("akt.podaj_razem")}</p><ul>${nry.map((i) => html`<li key=${i}>${jezykAkt(k.pytania[i])}</li>`)}</ul></div>`
       : html`<p id=${id}>${jezykAkt(p)}${termin && p.termin && !odp ? html` <span class="j-akt-termin">${terminAkt(p.termin)}</span>` : ""}</p>`}
-    ${odp ? html`<p class=${cx("j-akt-odp", odp === "tak" && "is-tak")} role="status"><${Ikona} n=${odp === "tak" ? "check" : odp === "nie" ? "x" : "pen"} r=${16}/><b>${odp === "tak" || odp === "nie" ? T(`akt.${odp}`) : odp}</b>
-        <small>${wDrodze ? T("akt.wysylam", { kto: nazwaRozmowcy(rozmowca) }) : ""}</small>
+    ${odp ? html`<p class=${cx("j-akt-odp", odp === "tak" && "is-tak")} role="status"><${Ikona} n=${odp === "tak" ? "check" : odp === "nie" ? "x" : "pen"} r=${16}/><b>${slowoAkt(p, odp)}</b>
+        ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: nazwaRozmowcy(rozmowca) })}</small>`}
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
-      : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : "akt.po_tak", { co: potem })}</p>`}
+      : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
           <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
@@ -522,8 +527,8 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
       : rozmowca && html`<div class="j-akt-pb">
           ${p.dane && html`<${Przycisk} rodzaj="glowny" ikona="pen" onClick=${() => setPisze(true)}>${T("akt.podaj")}</${Przycisk}>`}
           ${(p.dane ? ["nie"] : ["tak", "nie"]).map((o) => html`<${Przycisk} key=${o} rodzaj=${p.radzi === o ? "glowny" : "zwykly"} data-odp=${o} onClick=${() => daj(o)}>
-            ${T(`akt.${o}`)}${p.radzi === o && html`<small>${T("akt.radzi", { kto })}</small>`}</${Przycisk}>`)}
-          ${!p.dane && html`<${Przycisk} rodzaj="zwykly" ikona="pen" etykieta=${T("akt.napisz")} onClick=${() => setPisze(true)}/>`}</div>`}`}
+            ${slowoAkt(p, o)}${p.radzi === o && html`<small>${T("akt.radzi", { kto })}</small>`}</${Przycisk}>`)}
+          ${!p.dane && html`<${Przycisk} rodzaj="zwykly" onClick=${() => setPisze(true)}>${T("akt.napisz")}</${Przycisk}>`}</div>`}`}
   </div>`;
 }
 
@@ -599,7 +604,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
     ${pytania.length > 0 && html`<div class="j-akt-pyt">${razemAkt(pytania).map((nry) => html`<${PytanieAkt} key=${nry[0]} k=${k} nry=${nry} rozmowca=${rozmowca} kto=${kto} termin=${pytania.length > 1}/>`)}</div>`}
     <footer>
       ${k.link && !obrazek(k.link) && html`<${LinkAkt} link=${k.link} rodzaj=${k.rodzaj === "decyzja" ? "zwykly" : "glowny"}/>`}
-      ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, null)}>${T("akt.cofnij")}</${Przycisk}>`
+      ${k.rodzaj === "zepsute" && rozmowca && (naprawa ? html`<span class="j-akt-naprawa" role="status">${T("akt.wysylam", { kto })}</span><${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, null)}>${T("akt.cofnij")}</${Przycisk}>`
         : html`<${Przycisk} rodzaj="glowny" ikona="wrench" onClick=${() => Odpowiedzi.dodaj(k, null, T("akt.napraw_tekst"), rozmowca)}>${T("akt.napraw")}</${Przycisk}>`)}
       ${k.rodzaj !== "decyzja" && html`<${Przycisk} rodzaj="zwykly" ikona="check" onClick=${() => zmien({ akcja: "zalatwione" }, T("akt.zalatwione_ok"))}>${T("akt.mam")}</${Przycisk}>`}
       ${cicha ? html`<${Przycisk} rodzaj="cichy" onClick=${() => zmienSprawe(k.id, { akcja: "przywroc" })}>${T("akt.przywroc")}</${Przycisk}>`
@@ -625,7 +630,7 @@ function KartaWToku({ k, rozmowca }) {
   return html`<article class=${cx("j-akt", "is-w_toku", `is-${stan}`)} aria-labelledby=${id} data-sprawa=${k.id}>
     <header><span class="j-akt-kto"><${Awatar} agent=${agent || (robi && { name: agentRozmowcy(robi) })} r=${22}/>${kto}</span></header>
     <h3 id=${id}>${jezykAkt(k.tytul)}</h3>
-    ${odp.map(([p, ...reszta], i) => html`<p key=${i} class="j-akt-z is-odp">${[p, ...reszta].map(jezykAkt).join(" ")} <b>${p.odp === "tak" || p.odp === "nie" ? T(`akt.${p.odp}`) : p.odp}</b></p>`)}
+    ${odp.map(([p, ...reszta], i) => html`<p key=${i} class="j-akt-z is-odp">${[p, ...reszta].map(jezykAkt).join(" ")} <b>${slowoAkt(p, p.odp)}</b></p>`)}
     <p class="j-akt-praca" role="status">${stan === "gotowe" ? html`<${Ikona} n="check" r=${16}/>` : stan === "blad" ? html`<${Ikona} n="x" r=${16}/>` : html`<${Spinner}/>`}${T(`akt.pr_${stan}`, { kto, g })}</p>
     ${stan === "gotowe" && praca.wynik && html`<div class="j-akt-wynik"><${TrescMd} tekst=${praca.wynik} klasa="j-msg-t"/></div>`}
     <footer>
@@ -670,7 +675,7 @@ function Lista() {
   const rozmowcaKarty = (k) => rozmowcy.find((x) => x.cel === k.profil && x.watek_id) || rozmowcy.find((x) => x.cel === "jarvo" && x.watek_id) || null;
   const karta = (k, cicha) => html`<${KartaAkt} key=${k.id} k=${k} cicha=${cicha} rozmowca=${rozmowcaKarty(k)} nowosc=${stare}/>`;
   const stare = !!d && d.wierzch.some((k) => !k.nowa);   // kropka „nowe” tylko wtedy, gdy coś na liście już było
-  const grupy = d ? GRUPY_AKT.map((g) => [g, g === "w_toku" ? wToku.map((k) => ({ k })) : Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g))]).filter(([, l]) => l.length) : [];
+  const grupy = d ? kolejnoscAkt(d.wierzch).map((g) => [g, g === "w_toku" ? wToku.map((k) => ({ k })) : Slady.wstaw(g, d.wierzch.filter((k) => k.rodzaj === g))]).filter(([, l]) => l.length) : [];
   // szeroko: po lewej dobre wiadomości i to, co czeka na niego, po prawej reszta do wiadomości
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
@@ -691,7 +696,7 @@ function Lista() {
             <div>${(dwie ? lewe : grupy).map(grupa)}</div>
             <div>${dwie && grupy.filter((g) => !lewe.includes(g)).map(grupa)}
               ${reszta.map(([n, cicha]) => html`<${Zwiniete} key=${n} tytul=${`${T(`akt.${n}`)} (${d[n].length})`}><div class="j-akt-w">${d[n].map((k) => karta(k, cicha))}</div></${Zwiniete}>`)}
-              ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><ul>${d.zlecone.map((x, i) => html`<li key=${i}>
+              ${(d.zlecone || []).length > 0 && html`<${Zwiniete} tytul=${`${T("akt.zlecone")} (${d.zlecone.length})`}><p class="j-akt-zlec">${T("akt.zlecone_pod")}</p><ul>${d.zlecone.map((x, i) => html`<li key=${i}>
                 <time datetime=${new Date(x.at * 1000).toISOString()}>${Czas.godzina(x.at)}</time><span><b>${nazwaRaportu(x.profil)}</b>${x.pytanie}</span></li>`)}</ul></${Zwiniete}>`}
               <a class="j-akt-stopka" href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true })}>${T("akt.przejrzane", { n: d.dzis.wpisy })}${d.dzis.powtorki > 0 ? `, ${T("akt.w_tym", { n: T("rap.powtorki", { n: d.dzis.powtorki }) })}` : ""} →</a></div>
           </div>

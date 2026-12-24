@@ -368,6 +368,8 @@ static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
 static ZAROBIL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)wpłynę|dostałeś|wygra|przyznan").expect("stały wzorzec"));
 /// Pytanie, na które odpowiada się treścią, a nie „tak”.
+static CZY_AGENT_MA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^czy (?:mam|\w+ ma) ").expect("stały wzorzec"));
 static PODAJ: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^(?:podaj|ile|jak[iaą]|gdzie|kiedy|któr|czy podasz)").expect("stały wzorzec"));
 /// Wiersz, który `z_data` stawia nad wpisem.
@@ -409,14 +411,18 @@ static NIEODWRACALNE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Handel na niby: prompt każe go pomijać, a model i tak nazywa go płatnością.
 /// Agent handluje na papierze: jego straty i limity nie są pieniędzmi właściciela.
-static TRYB_PAPIER: LazyLock<Regex> =
+pub static TRYB_PAPIER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)tryb\w* papier|papier \d").expect("stały wzorzec"));
 /// Odpowiedź zna każdy, kto przeczytał jedną jego wiadomość.
 static OCZYWISTE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(?:znasz|mówisz|poziom\w*) (?:po )?polsk").expect("stały wzorzec"));
 static CAPTCHA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bh?captch(?:a|ę|y|ą)\b").expect("stały wzorzec"));
 static LICZNIK: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\d+ (?:z \d+ )?(?:pilnych|pilne|konkurs|hackathon|hakaton|termin)|wysłał (?:jedną|dwie|trzy|\d+) aplikac").expect("stały wzorzec")
+    Regex::new(r"(?i)\d+ (?:z \d+ )?(?:pilnych|pilne|konkurs|hackathon|hakaton|termin)|(?:dwie|trzy|cztery|pięć|\d+) (?:spraw|pyta[nń]|decyzj)|wysłał (?:jedną|dwie|trzy|\d+) aplikac").expect("stały wzorzec")
+});
+/// Fakty, o które agent pyta w jednym zdaniu z wykształceniem albo angielskim (bez ogonków).
+static INNE_FAKTY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"doswiadcz|miast|linkedin|stawk|narodow|wiz[ye]|technolog|python|telefon|umow|jezyki|lat ").expect("stały wzorzec")
 });
 static NIEDOKONANE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^czy \w+(?:ujesz|ywasz|dzasz|czasz|syłasz)\b").expect("stały wzorzec"));
@@ -572,6 +578,8 @@ pub struct Tlo {
     pub wlasciciel: String,
     pub zasady: Vec<String>,
     pub zadania: Vec<String>,
+    /// Agenci, którzy handlują na papierze.
+    pub na_papierze: Vec<String>,
 }
 
 pub(crate) fn opis_tla(dopiski: &[Dopisek], tlo: &Tlo) -> String {
@@ -737,7 +745,7 @@ pub fn bez_odpuszczonych(k: &Karta, dopiski: &[Dopisek], zrodla: &[&str]) -> Opt
     let odpuszczone = |t: &str| odpuszczone(t, dopiski) || temat(t, zrodla).is_some_and(|n| odpuszczone(&n, dopiski));
     k.zdania.retain(|z| !odpuszczone(&z.t.pl));
     let bylo = k.pytania.len();
-    k.pytania.retain(|p| p.odp.is_some() || !odpuszczone(&p.t.pl));
+    k.pytania.retain(|p| p.odp.is_some() || !(odpuszczone(&p.t.pl) || odpowiedziane(p, dopiski)));
     // tytuł kilku spraw („Fireworks i Higgsfield”) nie zamyka tych, o które dalej pyta
     if odpuszczone(&k.tytul.pl) {
         if bylo == 1 || k.pytania.len() < bylo && k.pytania.is_empty() {
@@ -1403,7 +1411,8 @@ pub fn przyjmij(
                         po_tak,
                         radzi: Some(pole(p, "radzi").to_lowercase()).filter(|r| r == "tak" || r == "nie"),
                         // „to czy tamto” nie ma odpowiedzi „tak”
-                        dane: p.get("dane").and_then(Value::as_bool) == Some(true)
+                        dane: (p.get("dane").and_then(Value::as_bool) == Some(true)
+                            && !CZY_AGENT_MA.is_match(pole(p, "pl")))
                             || ALBO.is_match(pole(p, "pl"))
                             || PODAJ.is_match(pole(p, "pl")),
                         ..Pytanie::default()
@@ -1460,15 +1469,7 @@ pub fn przyjmij(
         } else if rodzaj == "wiedz" && ZAROBIL.is_match(&calosc) && !ZLA_WIADOMOSC.is_match(&calosc) {
             karta.rodzaj = "gotowe".to_owned();
         }
-        let na_papierze = zrodla.iter().all(|z| {
-            wpisy.iter().find(|w| w.id == *z).is_some_and(|w| {
-                w.profil != "jarvo"
-                    && wpisy
-                        .iter()
-                        .any(|x| x.profil == w.profil && TRYB_PAPIER.is_match(&x.tekst))
-            })
-        });
-        if (rodzaj == "zepsute" && !AWARIA.is_match(&calosc)) || (rodzaj != "decyzja" && na_papierze) {
+        if rodzaj == "zepsute" && !AWARIA.is_match(&calosc) {
             wynik.odrzucone.append(&mut sp.odrzucone);
             wynik
                 .odrzucone
@@ -1681,7 +1682,7 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
         if tytul.chars().count() > TYTUL_MAKS {
             u.push(format!("tytuł ma być krótszy niż {TYTUL_MAKS} znaków: {tytul}"));
         }
-        for z in lista(k, "zdania").iter().map(|z| pole(z, "pl")).filter(|z| LICZNIK.is_match(z)) {
+        for z in std::iter::once(tytul).chain(lista(k, "zdania").iter().map(|z| pole(z, "pl"))).filter(|z| LICZNIK.is_match(z)) {
             u.push(format!("licznik nic mu nie mówi, napisz, o co chodzi: {z}"));
         }
         for p in pytania {
@@ -1764,34 +1765,44 @@ pub fn uwagi(odpowiedz: &str, teraz: f64, wynik: &Wynik, sprawy: &[Sprawa], wpis
 
 /// Pytania o fakt, który właściciel już o sobie podał. Pytanie zbiorcze ma zostać bez tej części.
 pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
-    let mut u = Vec::new();
-    for p in wynik
+    wynik
         .karty
         .iter()
         .flat_map(|(_, k)| &k.pytania)
         .filter(|p| p.odp.is_none())
-    {
-        let pyta = bez_ogonkow(&p.t.pl);
-        for d in dopiski.iter().filter(|d| FAKT_O_NIM.is_match(&d.tekst)) {
-            let mowi = bez_ogonkow(&d.tekst);
-            let to_samo = [
-                (&["studi"][..], &["wyksztalc", "studi", "dyplom", "stopien"][..]),
-                (&["angielsk"][..], &["angielsk"][..]),
-                (&["mieszkam"][..], &["miasto", "mieszka"][..]),
-            ]
-            .iter()
-            .any(|(fakt, pytanie)| fakt.iter().any(|f| mowi.contains(f)) && pytanie.iter().any(|f| pyta.contains(f)));
-            if to_samo {
-                u.push(format!(
-                    "część pytania „{}” już ma odpowiedź: „{}”. Zapytaj tylko o to, czego nie podał, także w zdaniach",
-                    p.t.pl,
-                    skroc(d.tekst.trim(), 200)
-                ));
-                break;
-            }
-        }
+        .filter_map(|p| {
+            let d = dopiski.iter().find(|d| podal(d, &bez_ogonkow(&p.t.pl)).is_some())?;
+            Some(format!(
+                "część pytania „{}” już ma odpowiedź: „{}”. Zapytaj tylko o to, czego nie podał, także w zdaniach",
+                p.t.pl,
+                skroc(d.tekst.trim(), 200)
+            ))
+        })
+        .collect()
+}
+
+/// Fakt o sobie, który właściciel podał w tej wiadomości, a o który pytanie (małymi literami, bez ogonków) pyta:
+/// słowa pytania o ten fakt.
+fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
+    const FAKTY: [(&str, &[&str]); 3] = [
+        ("studi", &["wyksztalc", "studi", "dyplom", "stopien"]),
+        ("angielsk", &["angielsk"]),
+        ("mieszkam", &["miasto", "mieszka"]),
+    ];
+    if !fakt_o_nim(d) {
+        return None;
     }
-    u
+    let mowi = bez_ogonkow(&d.tekst);
+    FAKTY
+        .iter()
+        .find(|(fakt, slowa)| mowi.contains(fakt) && slowa.iter().any(|s| pyta.contains(s)))
+        .map(|(_, slowa)| *slowa)
+}
+
+/// Pytanie tylko o to, co już o sobie powiedział. Pytanie zbiorcze zostaje: resztę musi podać.
+fn odpowiedziane(p: &Pytanie, dopiski: &[Dopisek]) -> bool {
+    let pyta = bez_ogonkow(&p.t.pl);
+    dopiski.iter().any(|d| podal(d, &pyta).is_some()) && !INNE_FAKTY.is_match(&pyta) && !pyta.contains(',')
 }
 
 /// Pytania agentów o pieniądze i zamówione przypomnienia, których nie ma na żadnej karcie: tych nie wolno zgubić.
@@ -2021,6 +2032,16 @@ pub fn wygladz(k: &mut Karta, nazwy: &[String]) {
         popraw(&mut t.pl);
         popraw(&mut t.en);
     }
+    if LICZNIK.is_match(&k.tytul.pl) || !zargon(&k.tytul.pl).is_empty() {
+        k.tytul = match k.pytania.as_slice() {
+            [p] => p.t.clone(),
+            [] => k.tytul.clone(),
+            _ => Tekst {
+                pl: "Kilka pytań do Ciebie".to_owned(),
+                en: "A few questions for you".to_owned(),
+            },
+        };
+    }
     // zdanie, którego model nie umiał napisać po ludzku mimo dwóch poprawek, lepiej pominąć
     k.zdania.retain(|z| zargon(&z.t.pl).is_empty());
     for p in &mut k.pytania {
@@ -2045,6 +2066,11 @@ fn o_tym_samym(a: &Pytanie, b: &Pytanie) -> bool {
 }
 
 /// Awaria minęła: to samo zadanie oddało później normalny raport.
+/// Raport zadania, które nie zrobiło swojej pracy.
+pub(crate) fn nie_zrobione(w: &Wpis) -> bool {
+    NIE_ZROBIONE.is_match(&w.tekst)
+}
+
 pub fn awaria_minela(k: &Karta, zrodla: &[&Wpis], nowe: &[Wpis]) -> bool {
     if k.rodzaj != "zepsute" {
         return false;
@@ -2083,7 +2109,12 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
     if nowa.link.is_none() {
         nowa.link.clone_from(&stara.link);
     }
-    let to_samo = |a: &Pytanie, b: &Pytanie| podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA;
+    let to_samo = |a: &Pytanie, b: &Pytanie| {
+        let (x, y) = (nazwy_od_poczatku(&a.t.pl), nazwy_od_poczatku(&b.t.pl));
+        // test na Fireworks i test na Discordzie to dwie sprawy, choć zdania są prawie takie same
+        (x.is_empty() || y.is_empty() || !x.is_disjoint(&y))
+            && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
+    };
     for p in &mut nowa.pytania {
         if let Some(s) = stara.pytania.iter().chain(&stara.dawne).find(|s| to_samo(s, p)) {
             p.od = s.od;
@@ -2762,10 +2793,12 @@ mod testy {
             d("[Operator] Konkurs Higgsfield jest odłożony do jego słowa."),
             d("Mam 23 lata bez studiow idealny angielski"),
         ];
-        let k = bez_odpuszczonych(&k, &dopiski, &[]).unwrap();
-        assert_eq!((k.zdania.len(), k.pytania.len()), (1, 2));
         let z = znane_fakty(&k, &dopiski);
         assert_eq!((z.len(), z[0].slowa), (1, Some(2)));
+        let k = bez_odpuszczonych(&k, &dopiski, &[]).unwrap();
+        let pytania: Vec<&str> = k.pytania.iter().map(|p| p.t.pl.as_str()).collect();
+        assert_eq!(k.zdania.len(), 1);
+        assert_eq!(pytania, ["Czy przejdziesz test na stronie Fireworks?"], "wykształcenie już podał");
     }
 
     #[test]

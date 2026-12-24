@@ -131,7 +131,7 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
 /// Co agenci dostali do zrobienia zamiast pytać właściciela, najnowsze pierwsze.
 fn zlecone(db: &Connection, od: f64, stan: impl Fn(&str) -> Value) -> Result<Value, BladArchiwum> {
     let mut stmt =
-        db.prepare("SELECT profil, pytanie, at, klucz FROM zlecenia WHERE wyslane >= ? ORDER BY id DESC LIMIT 12")?;
+        db.prepare("SELECT profil, pytanie, at, klucz FROM zlecenia WHERE wyslane >= ? AND pytanie NOT LIKE 'Fakty o właścicielu%' ORDER BY id DESC LIMIT 12")?;
     let wiersze: Vec<(String, String, f64, String)> = stmt
         .query_map([od], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<Result<_, _>>()?;
@@ -147,7 +147,7 @@ type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
 fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String> {
     let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone, &w.tlo);
     let przyjmij = |o: &str| {
-        let wynik = red::przyjmij(
+        let mut wynik = red::przyjmij(
             o,
             teraz,
             &w.wpisy,
@@ -156,6 +156,10 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
             &w.dopiski,
             w.tlo.zasada_ogolna(),
         )?;
+        // straty na papierze to nie jego pieniądze
+        wynik
+            .karty
+            .retain(|(_, k)| k.rodzaj == "decyzja" || !w.tlo.na_papierze.contains(&k.profil));
         let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
         Ok::<_, String>((wynik, uwagi))
     };
@@ -223,6 +227,10 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
             Some((id, aktualna?))
         })
         .collect();
+    // pytanie, na które już odpowiedział, za chwilę zejdzie z karty, a agent ma dostać tę odpowiedź
+    for k in nowe.iter().map(|(_, k)| k).chain(stare.iter().map(|(_, k)| k)) {
+        wynik.zlecenia.extend(red::znane_fakty(k, &w.dopiski));
+    }
     let bez_odpuszczonych = |k: &Karta| {
         let zrodla: Vec<&str> = k.zrodla.iter().filter_map(|id| w.pelne.get(id)).map(String::as_str).collect();
         red::bez_odpuszczonych(k, &w.dopiski, &zrodla)
@@ -250,9 +258,6 @@ fn osadz(w: &Wejscie, wynik: &mut red::Wynik, teraz: f64, pytaj: Pytaj<'_>) -> R
         })
         .collect();
     wynik.zlecenia.retain(|z| !red::odpuszczone(&z.pytanie, &w.dopiski));
-    for k in nowe.iter().map(|(_, k)| k).chain(stare.iter().map(|(.., k)| k)) {
-        wynik.zlecenia.extend(red::znane_fakty(k, &w.dopiski));
-    }
     if nowe.is_empty() && stare.is_empty() {
         return Ok(Vec::new());
     }
@@ -597,6 +602,14 @@ impl Archiwum {
                 })
                 .collect()
         };
+        // jeden raport „PIENIĄDZE: tryb PAPIER” na dobę, a alarmy tego samego agenta w ciągu dnia już tego nie mówią
+        let na_papierze: Vec<String> = tx
+            .prepare("SELECT profil, tekst FROM raporty WHERE ts BETWEEN ? AND ? AND profil <> 'jarvo' AND tekst LIKE '%papier%'")?
+            .query_map([teraz - 3.0 * 86400.0, teraz], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .filter_map(Result::ok)
+            .filter(|(_, t): &(String, String)| red::TRYB_PAPIER.is_match(t))
+            .map(|(p, _)| p)
+            .collect();
         tx.commit()?;
         // reszta czyta inne pliki i trwa dłużej: lista w panelu nie czeka na to
         drop(wewn);
@@ -615,6 +628,7 @@ impl Archiwum {
             wlasciciel: self.imie_wlasciciela(),
             agenci: nazwy_agentow(&self.plik.with_file_name("rozmowy.db"), &agenci),
             zasady: red::pasujace_zasady(self.zasady(&agenci, teraz), &wpisy, &sprawy),
+            na_papierze,
             zadania: red::pasujace_zadania(zadania(&self.dane.join("kanban.db"), teraz), &wpisy, &sprawy),
         };
         Ok(Some(Wejscie {

@@ -1160,6 +1160,7 @@ test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do age
   const karta = { tytul: { pl: "Konkurs OOBE", en: "OOBE contest" } }, p = { pl: "Zasilić portfel?", en: "Fund the wallet?" };
   assert.strictEqual(tekstOdpowiedzi(karta, p, "nie"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nNie.");
   assert.strictEqual(tekstOdpowiedzi(karta, [p, p], "Warszawa"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n> Zasilić portfel?\n\nWarszawa");
+  assert.strictEqual(tekstOdpowiedzi(karta, [{ ...p, powod: "reka" }], "tak"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nZrobione.");
   assert.strictEqual(tekstOdpowiedzi(karta, null, "Napraw to."), "> Aktualizacje: Konkurs OOBE\n\nNapraw to.");
   T.wymus = "en";
   assert.strictEqual(tekstOdpowiedzi(karta, p, "tak"), "> Updates: OOBE contest\n> Fund the wallet?\n\nYes.");
