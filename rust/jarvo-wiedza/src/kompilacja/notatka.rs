@@ -1019,7 +1019,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     && wlasne.is_empty()
                     && !matches!(wynik.get("o_agencie"), Some(Value::Bool(true)))
                     && !sc.starts_with("user/")
-                    && let Some(podmiot) = self.podmiot_nazwany(&format!("{tytul} {tresc}"), kandydaci)?
+                    // nowy podmiot poznaje się po tytule: w treści konta Devin pada też nazwa karty, którą je opłacono
+                    && let Some(podmiot) = self.podmiot_nazwany(
+                        &if typ == "podmiot" { tytul.clone() } else { format!("{tytul} {tresc}") },
+                        kandydaci,
+                    )?
                 {
                     let stara_p = self.sk.wczytaj(&podmiot)?;
                     let nowe_zdania = tekst::nowe_zdania(&stara_p, &tresc, false);
