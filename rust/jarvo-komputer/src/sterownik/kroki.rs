@@ -1,10 +1,19 @@
 use super::*;
 
 use super::czekanie::warunek;
+use super::dowod::{dowod_strony, opis_elementu_celu, z_werdyktem};
 use super::paragon::{KluczParagonu, klucz, ma_stan_elementu, stan_klucze};
 use indexmap::IndexMap;
 use jarvo_fundament::system::py_strip;
 use jarvo_logika_instalacji::zmiany_hosta::casefold;
+
+/// Co zatrzymuje paczkę (`stop_on`), od najluźniejszego; odmowa twardych zasad zatrzymuje ją zawsze.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum StopPaczki {
+    Odmowa,
+    Blad,
+    BezDowodu,
+}
 
 pub(crate) struct KrokPlan {
     pub(crate) tool: Option<String>,
@@ -192,6 +201,15 @@ fn blad_raport(
     (Value::Object(std::mem::take(raport)), linia)
 }
 
+/// Krok, którego skutek widać; brak możliwości sprawdzenia (`confirmed: null`) też nim nie jest.
+fn skutek_kroku(raport: &Value) -> bool {
+    raport
+        .get("proof")
+        .and_then(|d| d.get("confirmed"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+}
+
 impl Sterownik {
     /// Migawka tekstem jak w cua-driver (`- [numer] rola "napis"`); `nowe`: numery oznaczone `*` (obserwacja
     /// paczki: elementy, których nie było w stanie okna sprzed paczki).
@@ -215,14 +233,16 @@ impl Sterownik {
             let idx_s = tekst_py(idx_val);
             let rola_s = tekst_py(el.get("role"));
             let label_s = przyciety(&tekst_lub_pusty(el.get("label")), 80);
+            let near = tekst_lub_pusty(el.get("near"));
+            let near = if near.is_empty() { near } else { format!(" ({near})") };
             let offscreen = if ma_stan_elementu(el, "offscreen") {
                 " (offscreen)"
             } else {
                 ""
             };
             linie.push(format!(
-                "{}- {}[{}] {} \"{}\"{}",
-                wciecie, gwiazdka, idx_s, rola_s, label_s, offscreen
+                "{}- {}[{}] {} \"{}\"{}{}",
+                wciecie, gwiazdka, idx_s, rola_s, label_s, near, offscreen
             ));
         }
         linie
@@ -230,11 +250,11 @@ impl Sterownik {
 
     /// Kroki paczki sprawdzone przed pierwszym (zły krok 4 nic nie zmienia): [{"tool" (None: sam wait_for),
     /// "args", "czekaj" (warunek wait_for przed działaniem), "szukaj" (napis, rola, limit s: cel napisem)}],
-    /// obserwacja na końcu (argumenty get_window_state albo None) i czy zwykły błąd kroku zatrzymuje paczkę
-    /// (`stop_on`). Domyślne `pid`, `window_id` i `session` paczki dostaje każdy krok, `delivery_mode` i `snapshot_id`
+    /// obserwacja na końcu (argumenty get_window_state albo None) i co poza odmową zasad zatrzymuje paczkę
+    /// (`stop_on`: `error` krok nieudany, `unconfirmed` także krok bez potwierdzonego skutku). Domyślne `pid`, `window_id` i `session` paczki dostaje każdy krok, `delivery_mode` i `snapshot_id`
     /// (do `element_index`) kroki z celem. Cel napisem: `name` (cua-driver) albo `text` (poza type_text, gdzie
     /// `text` to wpisywany tekst), opcjonalnie `role`; nie razem z numerem ani punktem.
-    pub(crate) fn plan_paczki(&self, args: &Value) -> Wynik<(Vec<KrokPlan>, Option<Map<String, Value>>, bool)> {
+    pub(crate) fn plan_paczki(&self, args: &Value) -> Wynik<(Vec<KrokPlan>, Option<Map<String, Value>>, StopPaczki)> {
         let kroki = match args.get("steps") {
             Some(Value::Array(a)) if !a.is_empty() && a.len() <= MAKS_KROKOW => a,
             _ => {
@@ -244,14 +264,15 @@ impl Sterownik {
                 ));
             }
         };
-        let stop_bledu = match args.get("stop_on") {
-            None => true,
-            Some(Value::String(s)) if s == "error" => true,
-            Some(Value::String(s)) if s == "refusal" => false,
+        let stop = match args.get("stop_on") {
+            None => StopPaczki::Blad,
+            Some(Value::String(s)) if s == "error" => StopPaczki::Blad,
+            Some(Value::String(s)) if s == "refusal" => StopPaczki::Odmowa,
+            Some(Value::String(s)) if s == "unconfirmed" => StopPaczki::BezDowodu,
             Some(_) => {
                 return Err(Blad::nowy(
                     "invalid_batch",
-                    "`stop_on`: error (domyślnie: każdy nieudany krok zatrzymuje paczkę) albo refusal (tylko odmowa twardych zasad)",
+                    "`stop_on`: error (domyślnie: każdy nieudany krok zatrzymuje paczkę), unconfirmed (także krok bez skutku) albo refusal (tylko odmowa twardych zasad)",
                 ));
             }
         };
@@ -480,7 +501,7 @@ impl Sterownik {
                 szukaj,
             });
         }
-        Ok((plan, obserwacja, stop_bledu))
+        Ok((plan, obserwacja, stop))
     }
 
     /// Element kroku po napisie w świeżej migawce okna, zrobionej przez `wykonaj` (wejście ją zapamiętuje, więc
@@ -597,6 +618,9 @@ impl Sterownik {
                 opis.insert("role".to_owned(), obj.get("role").cloned().unwrap_or(Value::Null));
                 let label = przyciety(&tekst_lub_pusty(obj.get("label")), 120);
                 opis.insert("label".to_owned(), Value::String(label));
+                if let Some(near) = obj.get("near") {
+                    opis.insert("near".to_owned(), near.clone());
+                }
                 opis.insert("snapshot_id".to_owned(), Value::String(sid));
                 return (Some(znaleziony), opis);
             }
@@ -750,7 +774,9 @@ impl Sterownik {
                 let wiadomosc = format!("{} (po {:.1} s)", opis, ile);
                 raport.insert("ok".to_owned(), Value::Bool(true));
                 raport.insert("message".to_owned(), Value::String(wiadomosc.clone()));
-                let linia = format!("{}. wait_for: {}", i + 1, wiadomosc);
+                let dowod = json!({"confirmed": true, "text": "warunek spełniony"});
+                let linia = format!("{}. wait_for: {}", i + 1, z_werdyktem(&wiadomosc, &dowod));
+                raport.insert("proof".to_owned(), dowod);
                 return (Value::Object(raport), linia);
             }
         }
@@ -776,12 +802,17 @@ impl Sterownik {
                     a.insert(k, v);
                 }
             }
-            raport.insert("target".to_owned(), Value::Object(opis_celu.clone()));
-            let idx_s = tekst_py(opis_celu.get("element_index"));
-            let rola_s = tekst_py(opis_celu.get("role"));
-            let label_s = opis_celu.get("label").and_then(Value::as_str).unwrap_or("");
-            let bez = self.bez_hasla(label_s);
-            cel = format!(" [{}] {} „{}”", idx_s, rola_s, przyciety(&bez, 60));
+            raport.insert("target".to_owned(), Value::Object(opis_celu));
+        } else if let Some(opis) = self.cel_numerem(&a) {
+            raport.insert("target".to_owned(), opis);
+        }
+        if let Some(opis) = raport.get("target") {
+            let tekst = format!(
+                " [{}] {}",
+                tekst_py(opis.get("element_index")),
+                opis_elementu_celu(opis)
+            );
+            cel = self.bez_hasla(&tekst);
         }
         let nazwa_wyk = krok.tool.as_deref().unwrap_or("");
         let wynik = wykonaj(nazwa_wyk, Value::Object(a));
@@ -814,7 +845,15 @@ impl Sterownik {
                 raport.insert(k.to_owned(), vm);
             }
         }
-        if !ok {
+        let mut komunikat = tekst_maska;
+        if ok {
+            let dowod = sc
+                .get("proof")
+                .cloned()
+                .unwrap_or_else(|| dowod_strony(sc.get("effect")));
+            komunikat = z_werdyktem(&komunikat, &dowod);
+            raport.insert("proof".to_owned(), dowod);
+        } else {
             raport.insert("phase".to_owned(), Value::String("action".to_owned()));
         }
         let nazwa_linia = krok.tool.clone().unwrap_or_else(|| "None".to_owned());
@@ -823,8 +862,35 @@ impl Sterownik {
         } else {
             format!("BŁĄD {}: ", tekst_lub(sc.get("code"), "blad"))
         };
-        let linia = format!("{}. {}{}: {}{}", i + 1, nazwa_linia, cel, blad_czesc, tekst_maska);
+        let linia = format!("{}. {}{}: {}{}", i + 1, nazwa_linia, cel, blad_czesc, komunikat);
         (Value::Object(raport), linia)
+    }
+
+    /// Element wskazany numerem albo tokenem, z migawki, z której jest ten numer: co klikamy, widać też w raporcie.
+    fn cel_numerem(&self, a: &Map<String, Value>) -> Option<Value> {
+        let (sid, nr) = match a.get("element_token").filter(|v| prawda(v)) {
+            Some(t) => {
+                let (sid, nr) = t.as_str()?.rsplit_once(':')?;
+                (sid.to_owned(), nr.parse().ok()?)
+            }
+            None => (
+                a.get("snapshot_id")?.as_str()?.to_owned(),
+                nr_indeksu(a.get("element_index")?)?,
+            ),
+        };
+        let m = self.migawka(&sid)?;
+        let el = m
+            .elementy
+            .iter()
+            .find(|e| e.get("element_index").and_then(nr_indeksu) == Some(nr))?;
+        let mut opis = Map::new();
+        for k in ["element_index", "role", "label", "near"] {
+            if let Some(v) = el.get(k) {
+                opis.insert(k.to_owned(), v.clone());
+            }
+        }
+        opis.insert("snapshot_id".to_owned(), Value::String(sid));
+        Some(Value::Object(opis))
     }
 
     fn maskuj_wartosc(&self, v: &Value) -> Value {
@@ -846,8 +912,9 @@ impl Sterownik {
     /// i CZAS_PACZKI s). Każdy krok, także migawka do celu napisem i obserwacja na końcu, idzie przez `wykonaj`:
     /// w usłudze to wejście, czyli ta sama droga co pojedyncze wywołanie (twarde zasady na stronie po poprzednim
     /// kroku, świeży element, dziennik, ukrywanie sekretów). Odmowa zasad (`decision` w wyniku kroku: czlowiek,
-    /// odmowa, wstrzymane) zatrzymuje paczkę zawsze, a zwykły błąd kroku przy `stop_on: error` (domyślnie); kroki
-    /// po zatrzymaniu nie idą. Wynik: wiersz z paragonem na krok, structuredContent {ok, total, executed,
+    /// odmowa, wstrzymane) zatrzymuje paczkę zawsze, zwykły błąd kroku przy `stop_on: error` (domyślnie), a krok bez
+    /// potwierdzonego skutku przy `unconfirmed`; kroki po zatrzymaniu nie idą. Każdy krok ma `proof`: co odczyt pola
+    /// albo strony potwierdził, a czego nie; `unconfirmed` w wyniku to numery kroków bez potwierdzenia. Wynik: wiersz z paragonem na krok, structuredContent {ok, total, executed,
     /// failed_step, steps, observation}; przy zatrzymaniu `code`, `rule`, `decision` i `next_step` kroku na
     /// wierzchu (np. wymaga_czlowieka). `observe`: migawka okna po ostatnim kroku z `*` przy elementach, których
     /// nie było w stanie okna sprzed paczki (różnica od ostatniego odczytu albo działania).
@@ -858,7 +925,7 @@ impl Sterownik {
         wykonaj: &mut dyn FnMut(&str, Value) -> Value,
         wl: Option<&str>,
     ) -> Wynik<Value> {
-        let (plan, obserwacja, stop_bledu) = match self.plan_paczki(args) {
+        let (plan, obserwacja, stop) = match self.plan_paczki(args) {
             Ok(v) => v,
             Err(e) => {
                 let failed = e.dane.get("krok").cloned().unwrap_or(Value::Null);
@@ -902,17 +969,33 @@ impl Sterownik {
             let ok_kroku = raport.get("ok").map(prawda).unwrap_or(false);
             let decision = raport.get("decision").map(prawda).unwrap_or(false);
             let time_budget = raport.get("phase").and_then(Value::as_str) == Some("time_budget");
-            if !ok_kroku && (decision || stop_bledu || time_budget) {
+            let bez_skutku = ok_kroku && !skutek_kroku(&raport);
+            if !ok_kroku && (decision || stop >= StopPaczki::Blad || time_budget)
+                || bez_skutku && stop == StopPaczki::BezDowodu
+            {
                 zatrzymany = Some(i);
                 break;
             }
         }
+        let bez_dowodu: Vec<usize> = raporty
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| r.get("ok").is_some_and(prawda) && !skutek_kroku(r))
+            .map(|(i, _)| i)
+            .collect();
         let n = plan.len();
         let bledy = raporty
             .iter()
             .filter(|r| !r.get("ok").map(prawda).unwrap_or(false))
             .count();
-        let naglowek = if let Some(z) = zatrzymany {
+        let naglowek = if let Some(z) = zatrzymany.filter(|z| bez_dowodu.contains(z)) {
+            format!(
+                "run_steps: krok {} z {} nie ma potwierdzonego skutku, więc paczka stanęła po nim; niewykonane: {}",
+                z + 1,
+                n,
+                n - z - 1
+            )
+        } else if let Some(z) = zatrzymany {
             format!(
                 "run_steps: krok {} z {} zatrzymał paczkę; wykonane przed nim: {}, niewykonane: {}",
                 z + 1,
@@ -926,10 +1009,16 @@ impl Sterownik {
                 n, bledy
             )
         } else {
-            format!("run_steps: {}/{} kroków ok", n, n)
+            format!("run_steps: {n}/{n} kroków wykonanych")
+        };
+        let naglowek = if bez_dowodu.is_empty() || zatrzymany.is_some_and(|z| bez_dowodu == [z]) {
+            naglowek
+        } else {
+            let numery: Vec<String> = bez_dowodu.iter().map(|i| (i + 1).to_string()).collect();
+            format!("{naglowek}; bez potwierdzonego skutku: {}", numery.join(", "))
         };
         let mut sc = Map::new();
-        sc.insert("ok".to_owned(), Value::Bool(bledy == 0));
+        sc.insert("ok".to_owned(), Value::Bool(bledy == 0 && zatrzymany.is_none()));
         sc.insert("message".to_owned(), Value::String(naglowek.clone()));
         sc.insert("total".to_owned(), json!(n));
         sc.insert("executed".to_owned(), json!(raporty.len()));
@@ -940,6 +1029,7 @@ impl Sterownik {
                 None => Value::Null,
             },
         );
+        sc.insert("unconfirmed".to_owned(), json!(bez_dowodu));
         sc.insert("steps".to_owned(), Value::Array(raporty.clone()));
         sc.insert("elapsed_ms".to_owned(), json!(round_py((czas() - start) * 1000.0)));
         if let Some(z) = zatrzymany {

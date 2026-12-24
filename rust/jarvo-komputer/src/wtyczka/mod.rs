@@ -6,11 +6,13 @@ pub(crate) mod ekran;
 mod kanal;
 mod klient;
 mod migawka;
+mod model;
 pub(crate) mod obsluz;
 mod protokol;
 mod sciezki;
 pub(crate) mod stale;
 mod strona;
+mod zadanie;
 
 /// Wejście trybu `jarvo-komputer wtyczka`: obsługuje żądania JSON Lines do końca wejścia.
 pub fn main() -> i32 {

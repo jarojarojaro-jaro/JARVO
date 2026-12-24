@@ -181,7 +181,7 @@ pub(crate) fn obsluz(
         mapa.insert(
             "blad".to_owned(),
             Value::String(
-                "akcja: stan, dziennik, oddaj, idz, patrz, kroki, czekaj, sciezki, zapisz_sciezke, autoryzacja albo odtworz"
+                "akcja: stan, dziennik, oddaj, idz, patrz, kroki, czekaj, sciezki, zapisz_sciezke, zadanie, autoryzacja albo odtworz"
                     .to_owned(),
             ),
         );

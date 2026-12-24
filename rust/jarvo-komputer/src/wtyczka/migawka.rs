@@ -26,8 +26,14 @@ pub(crate) fn drzewo_elementy(elementy: &[Value]) -> Result<Vec<String>, BladW> 
         let idx = tekst_py(m.get("element_index"));
         let rola = tekst_py(m.get("role"));
         let mut w = format!("{spacje}{gwiazdka}[{idx}] {rola}");
+        let obok = split_join(&tekst_or_pusty(m.get("near")));
         if !napis.is_empty() {
             w.push_str(&format!(" „{napis}”"));
+        }
+        match (napis.is_empty(), obok.is_empty()) {
+            (_, true) => {}
+            (true, false) => w.push_str(&format!(" (bez nazwy: {obok})")),
+            (false, false) => w.push_str(&format!(" ({obok})")),
         }
         let wartosc = split_join(&tekst_or_pusty(m.get("value")));
         if !wartosc.is_empty() && wartosc != napis {

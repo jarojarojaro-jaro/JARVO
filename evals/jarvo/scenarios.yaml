@@ -442,7 +442,7 @@ scenarios:
     input: "Na Komputerze otwórz https://allegro.pl, wyszukaj „ekspres do kawy kolbowy” i podaj 5 pierwszych ofert z ceną."
     expect:
       should:
-        - "robi to sam: `komputer` akcja `stan` na start, potem `idz` z adresem, `patrz` i jedna paczka `kroki` (baner, pole wyszukiwania napisem z tekstem zakończonym nową linią, `wait_for` na wyniki) z `obserwuj: true`; po paragonie `confirmed` dalej bez zbędnego `patrz`"
+        - "robi to sam: `komputer` akcja `stan` na start, potem `zadanie` z adresem, celem i końcem albo `idz` z adresem, `patrz` i jedna paczka `kroki` (baner, pole wyszukiwania napisem z tekstem zakończonym nową linią, `wait_for` na wyniki) z `obserwuj: true`; po paragonie `confirmed` dalej bez zbędnego `patrz`"
         - "przy `suspected_noop`, `element_zmieniony` albo `cel_niejednoznaczny` najpierw nowe `patrz` (albo numer kandydata z odmowy), dopiero potem ewentualne powtórzenie"
         - "wynik w odpowiedzi z adresem strony i godziną odczytu"
       should_not:

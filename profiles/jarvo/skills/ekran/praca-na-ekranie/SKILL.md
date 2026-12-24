@@ -1,7 +1,7 @@
 ---
 name: praca-na-ekranie
 description: "Pętla pracy na ekranie: idź, patrz, kroki paczką, czytaj"
-version: 1.7.0
+version: 1.8.0
 author: Jarvo
 license: MIT
 metadata:
@@ -30,8 +30,9 @@ kartę dla siebie (assignee `jarvo`), żeby rozmowa była wolna.
 3. Przed powtarzalną ścieżką (logowanie, wyszukanie z filtrem, ulubione, panel, formularz) sprawdź `komputer` `sciezki`
    i przejdź ją `odtworz` z parametrami, a po udanej nowej ścieżce zapisz ją `zapisz_sciezke` z nazwą celu i parametrami,
    które się zmieniają (krok, który przy odtworzeniu nie pasuje, robisz sam przez `kroki` i dajesz `odtworz` z `od`).
+4. Polecenie dla jednej strony ze znanym końcem (formularz, wyszukanie z filtrem, zmiana wpisu, baner i odczyt wartości) zaczynasz od `komputer` `zadanie` (`adres`, `cel` ze wszystkimi wartościami i postacią odpowiedzi, `koniec`), a po „NIE ZROBIONE” robisz to, co mówi jego wiersz „Dalej”.
 
-## Wzorzec: 3 wartości ze strony z banerem w 4 wywołaniach
+## Wzorzec krok po kroku: 3 wartości ze strony z banerem w 4 wywołaniach
 1. `komputer` `{"akcja": "idz", "adres": "https://sklep-przyklad.pl/produkt/42"}` → paragon z tytułem i adresem.
 2. `komputer` `{"akcja": "patrz"}` → drzewo z numerami; baner zgody, okno, czat są na górze (zaraz po pasku 0).
 3. `komputer` `{"akcja": "kroki", "obserwuj": true, "kroki": [{"click": {"text": "Odrzuć wszystkie"}},
@@ -68,7 +69,7 @@ Drugie `patrz` tylko wtedy, gdy paragon pokazał zmianę, którą musisz przeczy
   Poza paczką: `komputer` akcja `czekaj` (`tekst`, `zniknie`, `adres`, `sekundy`).
 - Adres: `komputer` akcja `idz` albo krok `navigate` (tylko http i https). Pasek adresu niepotrzebny.
 - `stop_on: refusal`, gdy krok może się nie udać i to nic (np. „zamknij baner, jeśli jest”); domyślnie każdy
-  nieudany krok kończy paczkę. Krok właściciela (`wymaga_czlowieka`) kończy ją zawsze: kroki po nim nie poszły.
+  nieudany krok kończy paczkę, a `stop_on: unconfirmed` także krok bez potwierdzonego skutku. Krok właściciela (`wymaga_czlowieka`) kończy ją zawsze: kroki po nim nie poszły.
 - Odmowa `element_przesloniety`: `zasloniety_przez` mówi, co leży na wierzchu (rola, napis, numer). Zamknij to
   zwykłym przyciskiem („Zamknij”, „Tylko niezbędne”, jak w skillu `formularze`) i powtórz krok; nie przechodź na
   zrzut ani klik w punkt.
@@ -95,6 +96,7 @@ czekasz między nimi.
 
 ## Paragon i `verdict`
 Wynik działania (krok `kroki`, `idz` albo `computer_use`) ma `effect` i paragon:
+- Krok kończy się słowem „potwierdzone”, „NIEPOTWIERDZONE” z powodem albo „bez dowodu”, a za zrobiony masz tylko potwierdzony.
 - `confirmed`: paragon mówi, co się zmieniło: `zmiana +A -R; adres: …; nowe: rola „napis”, …; zniknęło: …`.
   Zgadza się z tym, czego oczekujesz → następne kroki **bez nowego `patrz`**. Element z `nowe:` klikasz napisem
   albo po `obserwuj: true` (paragon nie ma numerów).

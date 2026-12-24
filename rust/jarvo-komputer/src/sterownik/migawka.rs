@@ -428,7 +428,7 @@ impl<'a> Budowa<'a> {
                 && !w.is_null()
                 && w.as_str() != Some("")
                 && rola != "password text"
-                && INTERAKTYWNE.contains(&rola.as_str())
+                && (INTERAKTYWNE.contains(&rola.as_str()) || POLA_CZASU.contains(&rola.as_str()))
             {
                 let tekst = jarvo_fundament::json::tekst_pythona(w);
                 let maska = self.st.bez_karty(&tekst);
@@ -448,6 +448,12 @@ impl<'a> Budowa<'a> {
                 Value::Number(n) => n.as_f64() == Some(1.0),
                 _ => false,
             });
+            if wlasnosci
+                .get("pressed")
+                .is_some_and(|v| v.as_str() == Some("true") || v.as_bool() == Some(true))
+            {
+                stany.push(Value::String("pressed".to_owned()));
+            }
             if checked || (etykieta && self.etykieta_zaznaczona(sesja, bid)) {
                 stany.push(Value::String("checked".to_owned()));
             }
@@ -724,6 +730,9 @@ impl Sterownik {
             (dane.zmierzone, dane.rozmiar)
         };
         let (sz, wy) = if zmierzone { rozmiar } else { self.zmierz(okno) };
+        if zasloniete {
+            super::dowod::opisz_polozenie(&mut surowe, sz, wy);
+        }
         let mut kandydaci: Vec<usize> = Vec::new();
         for (i, s) in surowe.iter().enumerate() {
             if s.nakladka || s.prost.is_none() || s.cel.1.is_none() {

@@ -95,6 +95,10 @@ fn dozwolony(url: &Url, lokalny: bool) -> bool {
         }
 }
 
+fn odmowa() -> String {
+    "niedozwolony adres docelowy".to_owned()
+}
+
 #[derive(Debug)]
 pub struct Klient {
     tls: Arc<rustls::ClientConfig>,
@@ -134,6 +138,38 @@ impl Klient {
         })
     }
 
+    fn lokalny(&self, url: &Url) -> bool {
+        self.lokalny_instalator
+            && url.scheme() == "http"
+            && url.port().is_some()
+            && matches!(url.host_str(), Some("127.0.0.1" | "localhost"))
+    }
+
+    /// Połączenie z dozwolonym adresem (HTTPS poza siecią lokalną) przez pośrednika z otoczenia, bez przekierowań.
+    /// Kolejne żądania tego samego agenta używają otwartego połączenia.
+    pub fn agent(&self, url: &Url) -> Result<ureq::Agent, String> {
+        let lokalny = self.lokalny(url);
+        if !dozwolony(url, lokalny) {
+            return Err(odmowa());
+        }
+        let mut agent = ureq::AgentBuilder::new()
+            .timeout_connect(self.limit)
+            .timeout_read(self.limit)
+            .timeout_write(self.limit)
+            .redirects(0)
+            .tls_config(self.tls.clone());
+        if !lokalny && let Some(proxy) = proxy_dla_adresu(url.as_str(), &self.proxy) {
+            // Zaufany pośrednik z otoczenia ma własny DNS. Sprawdź również lokalny widok celu CONNECT.
+            let host = url.host_str().ok_or_else(odmowa)?;
+            rozwiaz(&format!("{host}:{}", url.port().unwrap_or(443)), false).map_err(|_| odmowa())?;
+            agent = agent.proxy(ureq::Proxy::new(proxy).map_err(|e| e.to_string())?);
+        } else {
+            // ureq łączy się z dokładnie tymi adresami, bez drugiego zapytania DNS.
+            agent = agent.resolver(move |adres: &str| rozwiaz(adres, lokalny));
+        }
+        Ok(agent.build())
+    }
+
     pub fn pobierz(
         &self,
         adres: &str,
@@ -157,31 +193,14 @@ impl Klient {
         naglowki: &[(String, String)],
         od: u64,
     ) -> Result<ureq::Response, String> {
-        let odmowa = || "niedozwolony adres docelowy".to_owned();
         let mut url = Url::parse(adres).map_err(|_| odmowa())?;
-        let lokalny = self.lokalny_instalator
-            && (adres.starts_with("http://127.0.0.1:") || adres.starts_with("http://localhost:"));
+        let lokalny = self.lokalny(&url);
         let poczatek = url.origin();
         for _ in 0..=10 {
-            if !dozwolony(&url, lokalny) || lokalny && url.origin() != poczatek {
+            if self.lokalny(&url) != lokalny || lokalny && url.origin() != poczatek {
                 return Err(odmowa());
             }
-            let mut agent = ureq::AgentBuilder::new()
-                .timeout_connect(self.limit)
-                .timeout_read(self.limit)
-                .timeout_write(self.limit)
-                .redirects(0)
-                .tls_config(self.tls.clone());
-            if !lokalny && let Some(proxy) = proxy_dla_adresu(url.as_str(), &self.proxy) {
-                // Zaufany pośrednik z otoczenia ma własny DNS. Sprawdź również lokalny widok celu CONNECT.
-                let host = url.host_str().ok_or_else(odmowa)?;
-                rozwiaz(&format!("{host}:{}", url.port().unwrap_or(443)), false).map_err(|_| odmowa())?;
-                agent = agent.proxy(ureq::Proxy::new(proxy).map_err(|e| e.to_string())?);
-            } else {
-                // ureq łączy się z dokładnie tymi adresami, bez drugiego zapytania DNS.
-                agent = agent.resolver(move |adres: &str| rozwiaz(adres, lokalny));
-            }
-            let mut req = agent.build().get(url.as_str()).set("User-Agent", agent_id);
+            let mut req = self.agent(&url)?.get(url.as_str()).set("User-Agent", agent_id);
             for (k, v) in naglowki {
                 if url.origin() == poczatek || k.eq_ignore_ascii_case("user-agent") {
                     req = req.set(k, v);

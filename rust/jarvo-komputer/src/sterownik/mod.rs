@@ -17,6 +17,7 @@ mod akcje;
 mod cele;
 mod czekanie;
 mod dom;
+mod dowod;
 mod fokus;
 mod hasla;
 mod karty;
@@ -38,10 +39,12 @@ mod stan;
 mod trafienie;
 mod wlasciciel;
 mod zaslony;
+pub(crate) use dowod::{ta_sama_tresc, z_werdyktem};
 #[cfg(feature = "proby")]
 pub(crate) use {
     akcje::adres_z_paska,
     dom::rola_zasad,
+    kroki::StopPaczki,
     mysz::{droga_myszy, droga_myszy_z},
 };
 

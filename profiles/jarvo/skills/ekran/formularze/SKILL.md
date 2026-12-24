@@ -1,7 +1,7 @@
 ---
 name: formularze
 description: "Formularz na ekranie: pola, listy, sprawdzenie wartości"
-version: 1.6.0
+version: 1.7.0
 author: Jarvo
 license: MIT
 metadata:
@@ -34,6 +34,7 @@ Do zleconej dostawy wpisz sam numer odbiorcy, który podał właściciel.
    (`pole_wrazliwe`), a Ty od razu robisz `oddaj-ekran`; kartę wpisuje tylko Komputer z sejfu (niżej, „Wysłanie”).
 
 ## Wypełnianie
+- Formularz bez hasła, karty i załącznika robisz jednym `komputer` `zadanie`, a paczkami `kroki` (niżej) tylko inne i to, czego `zadanie` nie dokończy.
 - Natywnie cały formularz to jedna albo dwie paczki `komputer` `kroki` z `obserwuj: true`: na pole
   `{"type_text": {"name": "Imię", "text": "Jan"}}` (cel to pole o tym napisie: sterownik klika w nie i pisze; pole
   z wartością najpierw `{"press_key": {"name": "Imię", "key": "a", "modifiers": ["ctrl"]}}`), na listę

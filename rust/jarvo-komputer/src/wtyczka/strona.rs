@@ -1,4 +1,4 @@
-//! Akcje stron wtyczki: `idz`, `patrz`, `kroki`, `czekaj`, `odtworz` i `autoryzacja`.
+//! Akcje stron wtyczki: `idz`, `patrz`, `kroki`, `czekaj`, `zadanie`, `odtworz` i `autoryzacja`.
 
 use serde_json::{Map, Value};
 
@@ -7,6 +7,38 @@ use super::klient::Klient;
 use super::migawka::{maks, opis_migawki, zapamietaj_migawke};
 use super::sciezki;
 use super::stale::*;
+use super::zadanie::zadanie;
+
+/// Paczka kroków przez wejście (`run_steps`): numery z ostatniej migawki rozmowy, udane kroki do nagrania ścieżki.
+/// Wynik i jego `structuredContent` (bez `steps`, gdy paczka nie ruszyła).
+pub(crate) fn paczka(
+    c: &Klient,
+    cel: &Map<String, Value>,
+    kroki: &[Value],
+    dodatki: Map<String, Value>,
+) -> Result<(Value, Map<String, Value>), BladW> {
+    let mut a = cel.clone();
+    a.insert("steps".to_owned(), Value::Array(kroki.to_vec()));
+    let (migawka, przed) = {
+        let d = c.dane.lock().unwrap_or_else(|e| e.into_inner());
+        (d.migawka.clone(), d.elementy.clone())
+    };
+    if let Some(mig) = migawka.filter(prawda) {
+        a.insert("snapshot_id".to_owned(), mig);
+    }
+    a.extend(dodatki);
+    let w = c.narzedzie("run_steps", &Value::Object(a), CZAS_KROKI)?;
+    let sc = w
+        .get("structuredContent")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let poczta_aktywna = c.dane.lock().unwrap_or_else(|e| e.into_inner()).poczta_3ds.is_some();
+    if sc.contains_key("steps") && !poczta_aktywna {
+        let _ = sciezki::nagraj_paczke(c, kroki, &sc, &przed);
+    }
+    Ok((w, sc))
+}
 
 pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::Env) -> Result<String, BladW> {
     let okno = args.get("okno").and_then(int_not_bool);
@@ -111,6 +143,7 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             sciezki::nagraj_krok(c, &Value::Object(krok), None, "");
             Ok(format!("ok: {}", tekst_wyniku(&w)))
         }
+        "zadanie" => zadanie(args, c, &cel, env),
         "odtworz" => match sciezki::odtworz(args, c, &cel, env) {
             Ok(s) => Ok(s),
             Err(BladW::Sciezki(e)) => Ok(format!("BŁĄD sciezka: {e}")),
@@ -123,41 +156,16 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             if kroki_val.is_empty() {
                 return Ok("BŁĄD kroki: podaj `kroki` (lista działań, najwyżej 20)".to_owned());
             }
-            let kroki = kroki_val.clone();
-            let mut a = cel.clone();
-            a.insert("steps".to_owned(), Value::Array(kroki.clone()));
-            let migawka = c.dane.lock().unwrap_or_else(|e| e.into_inner()).migawka.clone();
-            if let Some(mig) = migawka
-                && prawda(&mig)
-            {
-                a.insert("snapshot_id".to_owned(), mig);
-            }
+            let mut dodatki = Map::new();
             if matches!(args.get("obserwuj"), Some(Value::Bool(true))) {
-                let mut obs = Map::new();
-                obs.insert("max_elements".to_owned(), Value::from(maks(args)));
-                a.insert("observe".to_owned(), Value::Object(obs));
+                dodatki.insert("observe".to_owned(), serde_json::json!({"max_elements": maks(args)}));
             }
-            if matches!(
-                args.get("stop_on"),
-                Some(Value::String(s)) if s.as_str() == "error" || s.as_str() == "refusal"
-            ) {
-                a.insert(
-                    "stop_on".to_owned(),
-                    args.get("stop_on").cloned().unwrap_or(Value::Null),
-                );
+            if let Some(s @ ("error" | "unconfirmed" | "refusal")) = args.get("stop_on").and_then(Value::as_str) {
+                dodatki.insert("stop_on".to_owned(), Value::from(s));
             }
-            let przed = c.dane.lock().unwrap_or_else(|e| e.into_inner()).elementy.clone();
-            let w = c.narzedzie("run_steps", &Value::Object(a), CZAS_KROKI)?;
-            let sc: Map<String, Value> = match w.get("structuredContent") {
-                Some(Value::Object(m)) => m.clone(),
-                _ => Map::new(),
-            };
+            let (w, sc) = paczka(c, &cel, kroki_val, dodatki)?;
             if !sc.contains_key("steps") {
                 return Ok(blad_wynik(&w));
-            }
-            let poczta_aktywna = c.dane.lock().unwrap_or_else(|e| e.into_inner()).poczta_3ds.is_some();
-            if !poczta_aktywna {
-                let _ = sciezki::nagraj_paczke(c, &kroki, &sc, &przed);
             }
             let tekst = tekst_wyniku(&w);
             let mut linie: Vec<String> = Vec::new();

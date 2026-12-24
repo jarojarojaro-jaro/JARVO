@@ -24,6 +24,8 @@ pub(crate) const CZAS_CZEKAJ: f64 = 45.0;
 pub(crate) const CZAS_KROKI: f64 = 150.0;
 pub(crate) const CZAS_ODTWORZ: f64 = 150.0;
 pub(crate) const CZAS_AUTORYZACJA: f64 = 45.0;
+/// Po tylu sekundach `zadanie` nie zaczyna nowego planu.
+pub(crate) const CZAS_ZADANIE: f64 = 90.0;
 
 pub(crate) const MAKS_POKAZ_NAGRANIA: usize = 20;
 pub(crate) const DOMYSLNIE_ELEMENTOW: i64 = 150;
@@ -32,9 +34,10 @@ pub(crate) const MAKS_PROSBA: usize = 300;
 pub(crate) const MAKS_WPISOW: i64 = 50;
 pub(crate) const GMAIL: &str = "https://mail.google.com/mail/";
 
-pub(crate) const STANY: [&str; 7] = [
+pub(crate) const STANY: [&str; 8] = [
     "offscreen",
     "checked",
+    "pressed",
     "expanded",
     "selected",
     "disabled",
@@ -384,6 +387,7 @@ pub(crate) fn czas_akcji(akcja: &str) -> Option<f64> {
         "kroki" => Some(CZAS_KROKI),
         "odtworz" => Some(CZAS_ODTWORZ),
         "autoryzacja" => Some(CZAS_AUTORYZACJA),
+        "zadanie" => Some(CZAS_ZADANIE),
         _ => None,
     }
 }
@@ -567,6 +571,7 @@ pub(crate) fn schemat() -> Value {
                 "zapisz_sciezke",
                 "odtworz",
                 "autoryzacja",
+                "zadanie",
             ],
             None,
         ),
@@ -590,8 +595,24 @@ zdaniem (gdzie i co kliknąć). Bez haseł, kodów i danych osobowych.",
         "adres".to_owned(),
         pole_typ(
             "string",
-            "Dla akcja=idz: pełny adres http(s). Dla akcja=czekaj: fragment adresu karty albo wzór z *, na który \
+            "Dla akcja=idz: pełny adres http(s). Dla akcja=zadanie: strona, od której zacząć (bez niej: otwarta). Dla akcja=czekaj: fragment adresu karty albo wzór z *, na który \
 czekasz.",
+        ),
+    );
+    properties.insert(
+        "cel".to_owned(),
+        pole_typ(
+            "string",
+            "Dla akcja=zadanie: co zrobić na stronie, ze wszystkimi wartościami i z tym, czego nie ruszać; o co prosi \
+właściciel, przepisz bez skracania, także postać odpowiedzi. Bez haseł, kodów i danych karty.",
+        ),
+    );
+    properties.insert(
+        "koniec".to_owned(),
+        pole_typ(
+            "string",
+            "Dla akcja=zadanie: co strona pokazuje, gdy zadanie jest zrobione; napis w „cudzysłowie” musi wtedy stać na \
+stronie słowo w słowo, więc cytuj tylko to, co widziałeś albo podał właściciel.",
         ),
     );
     properties.insert(
@@ -634,9 +655,10 @@ krokach chcesz czytać stronę albo działać dalej numerami.",
         "stop_on".to_owned(),
         pole_typ_enum(
             "string",
-            &["error", "refusal"],
+            &["error", "unconfirmed", "refusal"],
             Some(
-                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; refusal – tylko odmowa zasad \
+                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; unconfirmed – także krok bez \
+potwierdzonego skutku; refusal – tylko odmowa zasad \
 (np. krok „zamknij baner, jeśli jest”). Krok właściciela kończy paczkę zawsze.",
             ),
         ),
@@ -709,8 +731,10 @@ praca na domenie ostatniego kroku.",
         (
             "description",
             napis(
-                "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Strony robisz tym narzędziem: akcja=idz \
-(adres) → akcja=patrz (drzewo z numerami: najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
+                "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Polecenie dla jednej strony ze znanym końcem \
+(formularz, wyszukanie z filtrem, zmiana wpisu, baner i odczyt wartości) zaczynasz od akcja=zadanie (adres, cel, koniec), bez idz \
+i patrz przed nim: „ZROBIONE” ma dowód ze strony, „NIE ZROBIONE” oddaje powód, stan strony i co dalej. Resztę robisz krok po \
+kroku: akcja=idz (adres) → akcja=patrz (drzewo z numerami: najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
 jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego patrz albo \
 napisem; zasady sprawdzają każdy krok, paczka staje na pierwszym, który robi właściciel) → odczyt z `obserwuj: true` \
 albo patrz. akcja=czekaj: tekst, jego zniknięcie albo adres (do 30 s). 3D Secure SolCard: akcja=autoryzacja (okno \
@@ -738,7 +762,7 @@ pub(crate) fn rejestracja() -> Value {
         (
             "description",
             napis(
-                "Komputer Jarva: strony (idz, patrz, kroki, czekaj), ścieżki (sciezki, zapisz_sciezke, odtworz), stan, \
+                "Komputer Jarva: strony (idz, patrz, kroki, zadanie, czekaj), ścieżki (sciezki, zapisz_sciezke, odtworz), stan, \
 dziennik twardych zasad, oddanie ekranu właścicielowi",
             ),
         ),
@@ -753,6 +777,7 @@ pub(crate) fn czasy() -> Value {
     mapa.insert("kroki".to_owned(), Value::from(CZAS_KROKI));
     mapa.insert("odtworz".to_owned(), Value::from(CZAS_ODTWORZ));
     mapa.insert("autoryzacja".to_owned(), Value::from(CZAS_AUTORYZACJA));
+    mapa.insert("zadanie".to_owned(), Value::from(CZAS_ZADANIE));
     Value::Object(mapa)
 }
 
