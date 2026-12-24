@@ -27,6 +27,9 @@ const STANU_W_PRZYPOMNIENIU: usize = 8;
 const DECYZJI_W_PRZYPOMNIENIU: usize = 4;
 const INNYCH_W_PRZYPOMNIENIU: usize = 6;
 const ZNAKOW_LINII: usize = 210;
+/// Spis głównych tematów w stałym bloku promptu.
+const ZNAKOW_SPISU: usize = 2000;
+const SPIS_WSTEP: &str = "\n\n## Główne tematy właściciela\nCałość tematu: `wiedza_czytaj` ze ścieżką. Zdanie mówi, na czym stoimy; przy pytaniu o szczegół najpierw przeczytaj temat.";
 /// Tyle dobranych linii najwyżej z jednej sekcji, żeby plan nie zasłonił ostatnich wydarzeń ani na odwrót.
 const Z_JEDNEJ_SEKCJI: usize = 3;
 /// Początki słów pytania, które mówią, o którą część tematu chodzi (numer w `SEKCJE`).
@@ -112,6 +115,31 @@ pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
         });
     }
     Ok(out)
+}
+
+/// Spis głównych tematów do stałego bloku promptu: nazwa, zdanie „W skrócie” i ścieżka, zawsze w tej samej kolejności.
+/// Zmienia się tylko razem z notatkami tematów, czyli po kompilacji, więc pamięć podręczna promptu u dostawcy trzyma.
+pub fn spis(sk: &Skarbiec) -> Result<String, Blad> {
+    let tematy = wczytaj(sk)?;
+    if tematy.is_empty() {
+        return Ok(String::new());
+    }
+    // przy wielu tematach skracają się zdania wszystkich, nie znika żaden temat
+    let zloz = |znakow: usize| {
+        let mut out = String::from(SPIS_WSTEP);
+        for t in &tematy {
+            out.push_str(&format!("\n- {} (`{}`)", t.tytul, t.rel));
+            if znakow > 0 && !t.streszczenie.is_empty() {
+                out.push_str(&format!(": {}", przytnij(&t.streszczenie, znakow)));
+            }
+        }
+        out
+    };
+    Ok((4..=18)
+        .rev()
+        .map(|n| zloz(10 * n))
+        .find(|s| s.chars().count() <= ZNAKOW_SPISU)
+        .unwrap_or_else(|| zloz(0)))
 }
 
 /// Ile różnych nazw tematu pada w słowach.

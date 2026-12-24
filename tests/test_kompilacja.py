@@ -783,8 +783,8 @@ def test_decyzja_wlasciciela_aktualizuje_zamiast_sprzecznosci(sk):
     w.dodaj_orzeczenie(sk, "wszyscy", "Strony właściciela wgrywa na hosting tylko Jarvo", "rozmowa 2026-09-29")
     w.dodaj_orzeczenie(sk, "jarvo-web", "Nie wgrywaj stron przez FTP", "rozmowa 2026-09-29")
     w.dodaj_orzeczenie(sk, "marki/acme", "Przyciski zaokrąglone", "rozmowa")
-    szkic(sk, "rozmowa", "Wgrywanie strony enigmalabz: decyzja", "Właściciel zdecydował: stronę enigmalabz wgrywa tylko Jarvo przez wgraj.py, "
-          "nie Web przez FTP.", zrodlo="zrodla/rozmowy/2026-09-29-jarvo-x")
+    szkic(sk, "rozmowa", "Wgrywanie strony enigmalabz: decyzja", "## Decyzje\n- Właściciel zdecydował: stronę enigmalabz wgrywa tylko Jarvo przez "
+          "wgraj.py, nie Web przez FTP. | cytat: „strone wgrywa tylko jarvo”", zrodlo="zrodla/rozmowy/2026-09-29-jarvo-x")
     cel = "projekty/wgrywanie strony enigmalabz"
 
     def model(system, user):
@@ -796,6 +796,7 @@ def test_decyzja_wlasciciela_aktualizuje_zamiast_sprzecznosci(sk):
         return json.dumps({"wyniki": [{"decyzja": decyzja, "sciezka": cel, "typ": "decyzja", "tytul": "Wgrywanie strony enigmalabz",
                                        "streszczenie": "Stronę enigmalabz wgrywa tylko Jarvo przez wgraj.py",
                                        "tresc": "Od 2026-09-29 stronę wgrywa tylko Jarvo (wgraj.py). Wcześniej: Web przez FTP.",
+                                       "cytat": "stronę wgrywa tylko Jarvo", "koryguje": True,
                                        "powod": "nowsza decyzja właściciela"}]}, ensure_ascii=False)
     model.prompty = []
     r = kompilacja(sk, model).uruchom()
@@ -803,6 +804,28 @@ def test_decyzja_wlasciciela_aktualizuje_zamiast_sprzecznosci(sk):
     assert "ORZECZENIA WŁAŚCICIELA" in model.prompty[0] and "Przyciski zaokrąglone" in model.prompty[0]   # agent bez marki: wszystkie marki
     fm, tresc = w.podziel(sk.plik(cel).read_text(encoding="utf-8"))
     assert fm["status"] == "aktualna" and fm["zmieniono"] == "2026-09-30" and "tylko Jarvo" in tresc and "## Sprzeczność" not in tresc
+
+
+def test_ustalenie_wlasciciela_tylko_z_cytatem_jego_slow(sk):
+    """Notatka typu „decyzja” i korekta decyzji właściciela stoją tylko na jego słowach. Zdanie agenta albo cytat, którego
+    w szkicu nie ma, zostaje faktem, a dotychczasowa decyzja się nie zmienia."""
+    cel = "projekty/sklep"
+    notatka(sk, cel, "Sklep", "Sklep stoi na WooCommerce.", typ="decyzja", linki=["projekty/_hub-projekty"])
+    szkic(sk, "rozmowa", "Dostawa i sklep", "## Decyzje\n- Właściciel wybrał kuriera InPost. | cytat: „bierzemy inpost”\n"
+          "## Fakty\n- Agent doradza przeniesienie sklepu na Shopify (słowa agenta)", zrodlo="zrodla/rozmowy/2026-09-30-a")
+
+    def wynik(sciezka, tresc, cytat, **kw):
+        return {"decyzja": "nowa", "sciezka": sciezka, "typ": "decyzja", "tytul": sciezka.split("/")[1], "streszczenie": tresc,
+                "tresc": tresc, "cytat": cytat, **kw}
+
+    kompilacja(sk, model_z([{"wyniki": [
+        wynik("projekty/kurier", "Paczki wozi kurier InPost.", "BIERZEMY InPost!"),
+        wynik("projekty/zmyślony", "Zwroty trwają długo i kosztują.", "zwroty przyjmujemy przez miesiąc"),
+        wynik(cel, "Sklep przechodzi na Shopify.", "przeniesienie sklepu na Shopify", decyzja="aktualizacja", koryguje=True),
+    ]}])).uruchom()
+    typ = lambda rel: w.podziel(sk.plik(rel).read_text(encoding="utf-8"))[0]["typ"]  # noqa: E731
+    assert typ("projekty/kurier") == "decyzja" and typ("projekty/zmyślony") == "fakt"
+    assert "**Sklep stoi na WooCommerce.**" in sk.plik(cel).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("stare,nowe", [

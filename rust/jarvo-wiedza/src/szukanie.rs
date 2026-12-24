@@ -216,6 +216,23 @@ pub fn slowa_lista(s: &str) -> Vec<String> {
     SLOWO_PY_RE.find_iter(&zlozone).map(|m| m.as_str().to_owned()).collect()
 }
 
+/// Słowa tekstu bez ogonków, wielkości liter i znaków przestankowych, z odstępem na brzegach: `ma_cytat` porównuje całe słowa.
+pub fn zlozone(s: &str) -> String {
+    format!(" {} ", slowa_lista(s).join(" "))
+}
+
+/// Czy cytat stoi w tekście z `zlozone` słowo w słowo; wielokropek w cytacie dzieli go na fragmenty.
+/// Za wzorem nod (`memory-ops.ts`, Apache-2.0) i iva (`night-input.ts`, MIT): docs/SOURCES.md.
+pub fn ma_cytat(zlozone_zrodlo: &str, cytat: &str) -> bool {
+    let mut fragmenty = cytat
+        .split(['…'])
+        .flat_map(|c| c.split("..."))
+        .map(zlozone)
+        .filter(|c| c.len() > 2)
+        .peekable();
+    fragmenty.peek().is_some() && fragmenty.all(|c| zlozone_zrodlo.contains(&c))
+}
+
 /// `_ma_fraze(slowa, fraza)`: fraza aliasu w słowach pytania; słowo od 4 liter pasuje też w odmianie.
 pub fn ma_fraze(slowa: &[String], fraza: &[String]) -> bool {
     fn pasuje(slowo: &str, f: &str) -> bool {
