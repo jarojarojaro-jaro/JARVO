@@ -3767,6 +3767,8 @@ pub struct SesjaStan<W: Swiat> {
     /// podagentów (24.12: 1,1 GB, 17 do 87 s) i wstrzymuje następne polecenia, także wiadomość i Stop, więc idzie
     /// dopiero po `bezczynna_s`; do tego czasu skrzynka dolicza zużycie z odpowiedzi (`dolicz`).
     pub zliczony: bool,
+    /// Odmowa `get_session_stats` w bieżącej przerwie bez pracy; nie ustawia `zliczony`.
+    pub statystyki_odmowa: bool,
     /// Do kiedy nie sprawdzać znowu, czy proces może zostać w gotowości.
     pub czuwa_do: f64,
     pub stan_id: Option<String>,
@@ -3789,6 +3791,17 @@ pub struct SesjaRdzen<W: Swiat> {
 impl<W: Swiat> std::fmt::Debug for SesjaRdzen<W> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SesjaRdzen").finish_non_exhaustive()
+    }
+}
+
+fn zakoncz_statystyki(zliczony: &mut bool, odmowa: &mut bool, sukces: bool, ma_dane: bool) -> bool {
+    if sukces && ma_dane {
+        *zliczony = true;
+        *odmowa = false;
+        true
+    } else {
+        *odmowa = true;
+        false
     }
 }
 
@@ -3822,6 +3835,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 komendy: Vec::new(),
                 statystyki: None,
                 zliczony: false,
+                statystyki_odmowa: false,
                 czuwa_do: 0.0,
                 stan_id: None,
                 model: String::new(),
@@ -3998,6 +4012,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 st.rpc = None;
                 st.statystyki = None;
                 st.zliczony = false;
+                st.statystyki_odmowa = false;
                 st.stan_id = None;
             }
             rdzen_zapisz_stan(sw, &self.w, obj(vec![("rpc", Value::Null)]))?;
@@ -4038,7 +4053,9 @@ impl<W: Swiat> SesjaRdzen<W> {
             log(sw, &self.w, "proces omp startuje na zapas, zanim przyjdzie wiadomość")?;
         }
         self.proces(sw, ja, false)?;
-        self.stan.lock().unwrap_or_else(|e| e.into_inner()).ruch = sw.teraz();
+        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+        st.ruch = sw.teraz();
+        st.statystyki_odmowa = false;
         Ok(true)
     }
 
@@ -4082,6 +4099,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                 let r = st.rpc.take();
                 st.statystyki = None;
                 st.zliczony = false;
+                st.statystyki_odmowa = false;
                 st.stan_id = None;
                 r
             };
@@ -4162,13 +4180,18 @@ impl<W: Swiat> SesjaRdzen<W> {
             let stat = self.stan.lock().unwrap_or_else(|e| e.into_inner()).statystyki.clone();
             let stan_id = self.stan.lock().unwrap_or_else(|e| e.into_inner()).stan_id.clone();
             if id_e.is_some() && id_e == stat {
-                let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                st.statystyki = None;
-                drop(st);
-                if truthy_opt(get(&e, "success"))
-                    && let Some(dane) = get(&e, "data").filter(|v| v.is_object())
-                {
-                    self.stan.lock().unwrap_or_else(|e| e.into_inner()).zliczony = true;
+                let zapisz = {
+                    let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
+                    st.statystyki = None;
+                    let ma_dane = get(&e, "data").is_some_and(Value::is_object);
+                    zakoncz_statystyki(
+                        &mut st.zliczony,
+                        &mut st.statystyki_odmowa,
+                        truthy_opt(get(&e, "success")),
+                        ma_dane,
+                    )
+                };
+                if zapisz && let Some(dane) = get(&e, "data").filter(|v| v.is_object()) {
                     self.zapisz_licznik(sw, dane)?;
                 }
             } else if id_e.is_some() && id_e == stan_id {
@@ -4464,6 +4487,7 @@ impl<W: Swiat> SesjaRdzen<W> {
             log(sw, &w, &format!("komenda {nazwa_komendy} ({klucz})"))?;
             let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             st.ruch = sw.teraz();
+            st.statystyki_odmowa = false;
         }
         Ok(())
     }
@@ -4576,6 +4600,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         log(sw, &w, &format!("komenda {}: {opis}", k.klucz))?;
         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.ruch = sw.teraz();
+        st.statystyki_odmowa = false;
         Ok(())
     }
 }
@@ -4953,6 +4978,7 @@ impl<W: Swiat> SesjaRdzen<W> {
         {
             let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             st.ruch = teraz;
+            st.statystyki_odmowa = false;
         }
         self.po_turze(sw, ja, t, ok, (teraz - start).round() as i64)?;
         self.odswiez_licznik(sw)?;
@@ -5574,9 +5600,9 @@ impl<W: Swiat> SesjaRdzen<W> {
                 if self.przygotuj(sw, ja)? {
                     continue;
                 }
-                let (bezczynna, ruch, zliczony, czuwa_do) = {
+                let (bezczynna, ruch, zliczony, odmowa, czuwa_do) = {
                     let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-                    (st.bezczynna_s, st.ruch, st.zliczony, st.czuwa_do)
+                    (st.bezczynna_s, st.ruch, st.zliczony, st.statystyki_odmowa, st.czuwa_do)
                 };
                 let teraz = sw.teraz();
                 let bez_pracy = teraz - ruch;
@@ -5585,7 +5611,7 @@ impl<W: Swiat> SesjaRdzen<W> {
                     bezczynna,
                     teraz,
                     czuwa_do,
-                    !zliczony,
+                    !zliczony && !odmowa,
                     || self.licz(sw),
                     || self.stan.lock().unwrap_or_else(|e| e.into_inner()).statystyki.is_some(),
                 )?;
@@ -7254,5 +7280,50 @@ mod testy {
         assert!(po_dziesieciu);
         let bez_stat = czy_zamknac_bez_pracy(300.0, 300.0, 300.0, 0.0, true, || Ok::<(), ()>(()), || false).unwrap();
         assert!(bez_stat);
+    }
+
+    #[test]
+    fn po_odmowie_statystyk_nie_pyta_ponownie_bez_pracy() {
+        use std::cell::Cell;
+        let (mut zliczony, mut odmowa) = (false, false);
+        assert!(!zakoncz_statystyki(&mut zliczony, &mut odmowa, false, true));
+        assert!(!zliczony && odmowa, "odmowa nie może ustawiać zliczony");
+        assert!(!zakoncz_statystyki(&mut zliczony, &mut odmowa, true, false));
+        assert!(!zliczony && odmowa);
+
+        let wyslano = Cell::new(0);
+        let _ = czy_zamknac_bez_pracy(
+            300.25,
+            300.0,
+            300.25,
+            1000.0,
+            !zliczony && !odmowa,
+            || -> Result<(), ()> {
+                wyslano.set(wyslano.get() + 1);
+                Ok(())
+            },
+            || false,
+        )
+        .unwrap();
+        assert_eq!(wyslano.get(), 0);
+
+        // kolejna praca czyści odmowę, więc następna przerwa bez pracy zapyta raz
+        odmowa = false;
+        let _ = czy_zamknac_bez_pracy(
+            300.0,
+            300.0,
+            900.0,
+            1000.0,
+            !zliczony && !odmowa,
+            || -> Result<(), ()> {
+                wyslano.set(wyslano.get() + 1);
+                Ok(())
+            },
+            || false,
+        )
+        .unwrap();
+        assert_eq!(wyslano.get(), 1);
+        assert!(zakoncz_statystyki(&mut zliczony, &mut odmowa, true, true));
+        assert!(zliczony && !odmowa);
     }
 }
