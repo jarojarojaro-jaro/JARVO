@@ -18,7 +18,7 @@ use jarvo_skarbiec::tematy::{self as format, Czesci, SEKCJE, TEMATY, jest_temate
 use crate::szukanie::{self, Szukanie, ma_cytat, ma_fraze, slowa_lista, zlozone};
 use crate::tematy::{self, Temat, Wpis, numer, trafione_frazy};
 
-use crate::wyciag::{BEZ_CYTATU, BEZ_CYTATU_WLASCICIELA, OD_AGENTA, OD_OPERATORA};
+use crate::wyciag::{cytaty_linii, ma_dopisek, ma_pole_cytatu, numer_sekcji};
 
 use super::tekst::{self, normalizuj_spacje, rdzenie, skroc, szczegoly, zdania};
 use super::{BladZapisu, Kompilacja, Szkic};
@@ -220,8 +220,13 @@ fn sekcja_typu(typ: &str) -> &'static str {
     }
 }
 
+/// Pola zasady właściciela; kropka przed nimi oderwałaby cytat od zdania.
+static POLA_ZASADY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\.?\s*\|\s*(?:cytat|quote):\s*(.*?)\s*\|\s*((?:dotyczy|applies to):.*?)(\s\([^()]*\))?\s*$")
+        .expect("POLA_ZASADY")
+});
 static POLE_CYTATU: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\s*\|\s*cytat:.*?(\s\([^()]*\))?\s*$").expect("POLE_CYTATU"));
+    LazyLock::new(|| Regex::new(r"\s*\|\s*(?:cytat|quote):.*?(\s\([^()]*\))?\s*$").expect("POLE_CYTATU"));
 
 /// Linie szkicu, które kontrola cytatów uznała za słowa właściciela: „Zasady właściciela” i „Decyzje” bez dopisku
 /// oraz fakty, przy których został cytat. Pusto: nie ma w nim żadnego ustalenia właściciela.
@@ -231,14 +236,10 @@ fn linie_wlasciciela(tresc: &str) -> Vec<&str> {
         .lines()
         .filter(|l| {
             if let Some(n) = l.strip_prefix("## ") {
-                jego_sekcja = matches!(n.trim().trim_end_matches(':'), "Zasady właściciela" | "Decyzje");
+                jego_sekcja = matches!(numer_sekcji(n), Some(0 | 1));
                 return false;
             }
-            let l = l.trim_end();
-            (jego_sekcja || l.contains("| cytat:"))
-                && ![OD_OPERATORA, OD_AGENTA, BEZ_CYTATU, BEZ_CYTATU_WLASCICIELA]
-                    .iter()
-                    .any(|d| l.ends_with(d))
+            (jego_sekcja || ma_pole_cytatu(l)) && !ma_dopisek(l)
         })
         .collect()
 }
@@ -250,7 +251,7 @@ fn fakty_szkicu(tresc: &str) -> Vec<String> {
     for linia in tresc.lines() {
         let l = linia.trim();
         if let Some(naglowek) = l.strip_prefix('#') {
-            pomin = naglowek.trim_start_matches('#').trim().starts_with("Pliki");
+            pomin = numer_sekcji(naglowek.trim_start_matches('#')) == Some(5);
             continue;
         }
         if pomin || l.is_empty() {
@@ -258,8 +259,8 @@ fn fakty_szkicu(tresc: &str) -> Vec<String> {
         }
         let l = l.trim_start_matches(['-', '*', '•']).trim().replace("**", "");
         // przy zasadzie właściciela jego słowa są częścią faktu, przy reszcie cytat tylko wskazuje źródło
-        let l = if l.contains("| dotyczy:") {
-            l.into()
+        let l = if POLA_ZASADY.is_match(&l) {
+            POLA_ZASADY.replace(&l, " ($1, $2)$3")
         } else {
             POLE_CYTATU.replace(&l, "$1")
         };
@@ -297,7 +298,7 @@ fn slowa_doslowne(linie: &[&str], cytat: &str, tekst: &str) -> String {
     linie
         .iter()
         .filter(|l| ma_cytat(&zlozone(l), cytat))
-        .flat_map(|l| l.split('„').skip(1).filter_map(|c| c.split('”').next()))
+        .flat_map(|l| cytaty_linii(l))
         .map(normalizuj_spacje)
         .find(|c| cytat_cos_wnosi(c, tekst))
         .unwrap_or_default()
@@ -1060,7 +1061,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let linie: Vec<String> = Czesci::z_tresci(&n.tresc)
                 .sekcje
                 .iter()
-                .filter(|(t, _)| t == "Zasady właściciela" || t == "Decyzje" || t == "Korekty")
+                .filter(|(t, _)| matches!(numer_sekcji(t), Some(0 | 1)) || t == "Korekty")
                 .flat_map(|(_, tekst)| tekst.lines())
                 .filter(|l| {
                     let s = slowa_lista(l);

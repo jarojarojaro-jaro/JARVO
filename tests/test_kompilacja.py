@@ -828,6 +828,59 @@ def test_ustalenie_wlasciciela_tylko_z_cytatem_jego_slow(sk):
     assert "**Sklep stoi na WooCommerce.**" in sk.plik(cel).read_text(encoding="utf-8")
 
 
+def test_decyzja_po_angielsku_zastepuje_stara(sk):
+    """Właściciel z Jarvem po angielsku: polecenie każe pisać po angielsku, jego nowsza decyzja („don't” jak „do not”) zastępuje
+    starą z dopiskiem „Previously”, a słowa agenta niczego nie zmieniają."""
+    (sk.root / "user").mkdir(exist_ok=True)
+    (sk.root / "user/USER.md").write_text("- Język: angielski: pisz do mnie i oddawaj wyniki po angielsku\n", encoding="utf-8")
+    cel, polecenia = "projekty/online shop", []
+    notatka(sk, cel, "Online shop", "The online shop runs on WooCommerce.", typ="decyzja", linki=["projekty/_hub-projekty"])
+
+    def model(streszczenie, cytat):
+        return lambda system, user: polecenia.append(system) or json.dumps({"wyniki": [{
+            "decyzja": "aktualizacja", "sciezka": cel, "typ": "decyzja", "tytul": "Online shop", "streszczenie": streszczenie,
+            "tresc": streszczenie, "cytat": cytat, "koryguje": True, "powod": "newer decision"}]})
+
+    szkic(sk, "rozmowa", "Shop", "## Facts\n- The shop should move to Wix. (agent's words)", zrodlo="zrodla/rozmowy/2026-09-29-a")
+    kompilacja(sk, model("The online shop moves to Wix.", "The shop should move to Wix")).uruchom()
+    assert "**The online shop runs on WooCommerce.**" in sk.plik(cel).read_text(encoding="utf-8")
+    szkic(sk, "rozmowa", "Shop 2", "## Owner's rules\n- Keep answers short. | quote: “I don't like long answers” | applies to: everyone\n"
+          "## Decisions\n- The shop is on Shopify. | quote: “we don't want woo, go with shopify”",
+          zrodlo="zrodla/rozmowy/2026-09-30-b")
+    kompilacja(sk, model("The online shop runs on Shopify.", "we do not want Woo, go with Shopify")).uruchom()
+    tresc = sk.plik(cel).read_text(encoding="utf-8")
+    assert "**The online shop runs on Shopify.**" in tresc and "Previously: The online shop runs on WooCommerce" in tresc
+    assert "- Keep answers short (“I don't like long answers”, applies to: everyone)\n" in tresc
+    assert all("JĘZYK WŁAŚCICIELA: ANGIELSKI" in s for s in polecenia)
+
+
+@pytest.mark.parametrize("stare,nowe", [
+    ("Piekarnia Tomka ma 6 osób i stawia sklep internetowy na WooCommerce.", "Sklep internetowy piekarni staje na Shopify, nie na WooCommerce."),
+    ("Tom's bakery has 6 people and builds its online shop on WooCommerce.", "The bakery's online shop will be on Shopify, not WooCommerce."),
+])
+def test_korekta_z_powtorzonym_starym_streszczeniem(sk, stare, nowe):
+    """Model zgłasza korektę, a w polu „streszczenie” przepisuje stary stan: na górze notatki i tak stoi nowa decyzja."""
+    cel = "podmioty/piekarnia"
+    notatka(sk, cel, "Piekarnia", stare, typ="podmiot", linki=["podmioty/_hub-podmioty"])
+    szkic(sk, "decyzja", "Sklep", nowe, zrodlo="zrodla/rozmowy/2026-09-30-b")
+    kompilacja(sk, model_z([{"wyniki": [{"decyzja": "aktualizacja", "sciezka": cel, "typ": "podmiot", "tytul": "Piekarnia",
+                                        "streszczenie": stare, "tresc": nowe, "cytat": nowe, "koryguje": True}]}])).uruchom()
+    tresc = sk.plik(cel).read_text(encoding="utf-8")
+    assert f"**{nowe}**" in tresc and f"Wcześniej: {stare}" in tresc
+
+
+def test_korekta_nie_wstawia_do_streszczenia_zdania_o_czym_innym(sk):
+    """Ta sama pomyłka modelu, a treść mówi o czymś obok: streszczenie zostaje, zdanie dochodzi z datą."""
+    cel, stare = "podmioty/bakery", "The bakery in Bristol has 6 people, opens at 6 and is buying flour from Mill Farm."
+    notatka(sk, cel, "Bakery", stare, typ="podmiot", linki=["podmioty/_hub-podmioty"])
+    nowe = "The mill is raising flour to 2.65 from January."
+    szkic(sk, "decyzja", "Flour", nowe, zrodlo="zrodla/rozmowy/2026-09-30-b")
+    kompilacja(sk, model_z([{"wyniki": [{"decyzja": "aktualizacja", "sciezka": cel, "typ": "podmiot", "tytul": "Bakery",
+                                        "streszczenie": stare, "tresc": nowe, "cytat": nowe, "koryguje": True}]}])).uruchom()
+    tresc = sk.plik(cel).read_text(encoding="utf-8")
+    assert f"**{stare}**" in tresc and nowe in tresc
+
+
 @pytest.mark.parametrize("stare,nowe", [
     ("Limit 3 zadań.", "Limit 5 zadań."),
     ("Wysyłka przez magazyn A.", "Wysyłka przez magazyn B."),

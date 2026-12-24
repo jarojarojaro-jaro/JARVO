@@ -11,6 +11,7 @@
 - Krótkie dopytanie w panelu („to dalej nie działa”) szuka w pamięci razem ze słowami poprzednich wiadomości, a samo „dzięki” albo „ok” niczego nie szuka.
 - Każdy ważny wątek ma w Mózgu jeden główny temat: stan, decyzje z cytatami, plan, lekcje, linki i pytania w jednym miejscu. Tematy powstają same, gdy do sprawy wracasz, i rosną z każdej rozmowy; „załóż temat X” i „połącz X z Y” działają w rozmowie.
 - Jarvo zawsze ma przed sobą spis Twoich głównych tematów, a za Twoją decyzję uznaje tylko to, co naprawdę napisałeś: program sprawdza cytat, a prośba w rodzaju „napisz maila, że zamówienie będzie jutro” nie staje się faktem.
+- Kto ma Jarva po angielsku, dostaje po angielsku także notatki i decyzje z rozmów, a prośby i cytaty Jarvo rozpoznaje w obu językach.
 - Temat zaczyna się od jednego zdania o tym, na czym stoimy; stan ma najwyżej pięć linii z ostatniego miesiąca, a zdanie zmienia się razem z nim.
 - Kto ma Jarva po angielsku, ma główne tematy w całości po angielsku: nazwy, sekcje (Now, Decisions, Plan…), zdanie „In short” i przypomnienia. „Create a main topic X” i „merge X with Y” też działają, a po zmianie języka temat sam przechodzi na nowe nagłówki.
 - Fakt, który w głównym temacie zastąpiła nowsza wiadomość, nie wraca do niego ze starszej notatki, a świeżo założony temat bez wpisów nie dostaje zmyślonego stanu.

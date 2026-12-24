@@ -426,6 +426,11 @@ Decyzja zostaje tylko ze słów właściciela albo operatora, inna schodzi do Fa
 właściciela; z ust agenta dostaje dopisek „(słowa agenta)”, a z cytatem, który nie padł, „(bez potwierdzonego cytatu)”.
 Prośba do agenta o tekst, radę albo rachunek („napisz maila, że zamówienie będzie jutro”) nie jest faktem: zostaje
 w `zrodla/rozmowy/` z dopiskiem, a do szkicu nie wchodzi. Rozmowa z samymi prośbami nie daje szkicu wcale.
+Prośby i cytaty działają po polsku i po angielsku („write an email…”, „remind me…”; „don't” to „do not”, a apostrof i cudzysłów
+mogą być dowolne), a cytat wraca w brzmieniu, w jakim padł. Język wyciągu i notatek to język właściciela z pola „Język”
+w `user/USER.md` (`jarvo_skarbiec::jezyk`): po angielsku są treść, nagłówki („Owner's rules”, „Decisions”, „Facts”,
+„State at the end”, „Open”, „Files”), pola `| quote: … | applies to: …` i dopiski („(agent's words)”, „(no confirmed quote)”).
+Kompilacja czyta obie wersje.
 Szkic i źródło rozróżniają identyfikator sesji i datę wyciągu: dzień ostatniej tury tej części rozmowy,
 a przy braku czasu tury i bufora dzień tworzenia wyciągu.
 Zapis przekazany do wyciągu odróżnia wypowiedzi `WŁAŚCICIEL:`, `OPERATOR:`, `AUTOMAT:`, `AGENT <nazwa>:` i wyniki `NARZĘDZIE:`.
