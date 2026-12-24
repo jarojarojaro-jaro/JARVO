@@ -4,6 +4,7 @@
 - `wycisz_budzenia_panelu`: budzenia kanbana sesji panelu (`api_server`) obsługuje panel HQ, nie brama Hermesa.
 - `wlacz_strumien_panelu` i `wlacz_argumenty_na_zywo`: delty myślenia, kod pisany w argumentach narzędzi, tempo tury
   i strażnik pętli powtórzeń w `/v1/runs/{id}/events`.
+- `szkic.trasa_szkicu`: szkic pisanej wiadomości z panelu, z którego powstaje wybór notatek przed turą.
 - `hak_po_narzedziu`: pełne cele podagentów w `jarvo-cele.json`.
 """
 
@@ -336,6 +337,11 @@ def hak_po_narzedziu(tool_name: str = "", args: Any = None, result: Any = None, 
 def register(ctx) -> None:
     """Zwykła wtyczka hosta bramy: rejestrowana przy starcie bramy."""
     ctx.register_hook("post_tool_call", hak_po_narzedziu)
+    try:
+        from .szkic import trasa_szkicu
+        ctx.register_platform_handler("api_server", trasa_szkicu)
+    except Exception as e:  # noqa: BLE001 - bez trasy panel wysyła wiadomości jak dotąd
+        logger.warning("jarvo-sesje: szukanie w czasie pisania niedostępne: %s", e)
     if wycisz_budzenia_panelu():
         logger.info("jarvo-sesje: budzenia kanbana sesji panelu (api_server) oddane panelowi HQ")
     if wlacz_strumien_panelu():

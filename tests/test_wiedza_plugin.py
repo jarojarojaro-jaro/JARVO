@@ -1749,6 +1749,9 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     import asyncio
     import contextlib
     root, home, sk, p = srodowisko
+    spec = importlib.util.spec_from_file_location("jarvo_sesje_szkic", REPO / "sesje" / "plugin" / "szkic.py")
+    sz = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sz)
     pytania, przerwane = [], []
 
     async def wybierz(klucz, nr, pytanie):
@@ -1760,9 +1763,9 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
                 przerwane.append(nr)
                 raise
         numer = next(l.split(".")[0] for l in pytanie.splitlines() if "raport" in l.lower() and l[0].isdigit())
-        pl._rdzen({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=numer)
+        sz.wiedza({}, "szkic.wybor", klucz=klucz, nr=nr, odpowiedz=numer)
 
-    monkeypatch.setattr(pl, "_wybierz", wybierz)
+    monkeypatch.setattr(sz, "_wybierz", wybierz)
     for tytul, zdanie in (("Kolory Acme", "Kolory marki Acme na stronie to granat i biel."),
                           ("Raport Acme", "Marka Acme dostaje raport o stronie w piątek.")):
         sk.zapisz_plik(f"pojecia/{tytul.lower()}", w.sklej({"typ": "pojecie", "status": "aktualna", "zrodlo": "rozmowa"},
@@ -1770,7 +1773,7 @@ def test_szkic_w_czasie_pisania_wybiera_notatki_i_przepada_po_nowszym(srodowisko
     _odswiez(sk)
 
     async def szkic(nr, tekst):
-        await pl._szkic(contextlib.nullcontext(), str(home), "okno", nr, tekst)
+        await sz._szkic(contextlib.nullcontext(), str(home), "okno", nr, tekst)
 
     async def pisanie():
         stary = asyncio.create_task(szkic(1, "wolny szkic kolory marki Acme"))

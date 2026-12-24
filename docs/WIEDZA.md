@@ -588,7 +588,7 @@ powstaje, zanim naciśnie „Wyślij”:
 1. Kompozytor pokazuje szkic po 0,5 s przerwy albo gdy słów przybyło wyraźnie więcej, niż miał poprzedni szkic, nie
    częściej niż co 1,5 s i najwyżej 10 razy na wiadomość (`Pisanie.planSzkicu`, `POST /szkic`). Bez szukania zostają: Operator,
    Kernel i inne sesje omp, zwykła rozmowa, komendy, wiadomość do kilku agentów i tekst ponad 4000 znaków.
-2. Wtyczka w bramie (`POST /jarvo/szkic`, `trasa_szkicu`) od razu szuka jak przypomnienie, a potem szybki model dostawcy
+2. Wtyczka `jarvo-sesje` w bramie (`POST /jarvo/szkic`, `sesje/plugin/szkic.py`) od razu szuka jak przypomnienie, a potem szybki model dostawcy
    podagentów (`default_aux_model`) wybiera z 30 notatek do 5, bez myślenia i z limitem 8 s. Nowszy szkic przerywa poprzedni.
    Gdy podagenci liczą na tym komputerze (`local-ai`), modelu nie pytamy, bo zajmuje go tura.
 3. Tura bierze gotowy wybór, gdy szkic ma co najmniej połowę słów wiadomości, a 70% jego słów w niej zostało
