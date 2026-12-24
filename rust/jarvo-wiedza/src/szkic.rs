@@ -14,13 +14,14 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::skarbiec::zawiera_sekret;
+use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::dopytanie;
 use crate::metody_ix::tekst_wymagany;
 use crate::przed::{Profil, przytnij};
 use crate::szukanie::{Szukanie, rdzenie};
+use crate::zdanie;
 
 pub const WAZNOSC_S: u64 = 60;
 const MAX_SZKICOW: usize = 16;
@@ -37,6 +38,7 @@ const MAX_WYBRANYCH: usize = 5;
 /// mieć jeszcze najważniejszego słowa.
 const PEWNE_Z_SILNIKA: usize = 2;
 const ZNAKOW_STRESZCZENIA: usize = 140;
+const ZNAKOW_ZDANIA: usize = 160;
 const ZNAKOW_POPRZEDNIEJ: usize = 300;
 /// Jaką część słów wysłanej wiadomości musi mieć szkic. Z samego szkicu nie może zniknąć żadne słowo: inna nazwa
 /// w tym samym zdaniu to inne pytanie.
@@ -235,7 +237,7 @@ pub fn uloz(silnik: &[Value], wybrane: &[Value], limit: usize) -> Vec<Value> {
     out
 }
 
-fn prompt(tekst: &str, poprzednie: &[String], kandydaci: &[Value]) -> String {
+fn prompt(tekst: &str, poprzednie: &[String], kandydaci: &[Value], zdania: &[String]) -> String {
     let mut p = format!("{PROMPT}\n");
     if !poprzednie.is_empty() {
         p.push_str("Poprzednie wiadomości właściciela w tej rozmowie, od najstarszej (wiadomość może o nich mówić):\n");
@@ -248,20 +250,39 @@ fn prompt(tekst: &str, poprzednie: &[String], kandydaci: &[Value]) -> String {
     for (i, n) in kandydaci.iter().enumerate() {
         let pole = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("");
         p.push_str(&format!(
-            "{}. {}: {}\n",
+            "{}. {}: {}",
             i + 1,
             pole("tytul"),
             przytnij(pole("streszczenie"), ZNAKOW_STRESZCZENIA)
         ));
+        if let Some(z) = zdania.get(i).filter(|z| !z.is_empty()) {
+            p.push_str(&format!(" | {z}"));
+        }
+        p.push('\n');
     }
     p.push_str("\nNie analizuj i nie rozważaj. Od razu wypisz same numery po przecinku, od najlepszej. Gdy nic nie pasuje, wypisz: 0");
     p
+}
+
+/// Zdanie notatki z największą liczbą słów szkicu, którego nie widać w streszczeniu: po nim model poznaje odpowiedź.
+fn pasujace_zdanie(sk: &Skarbiec, n: &Value, slowa: &HashSet<String>) -> String {
+    let pole = |k: &str| n.get(k).and_then(Value::as_str).unwrap_or("");
+    let widac = przytnij(pole("streszczenie"), ZNAKOW_STRESZCZENIA);
+    let zdania = sk
+        .wczytaj(pole("sciezka"))
+        .map(|n| zdanie::pasujace(slowa, &n.tresc, &widac, 1, false));
+    zdania
+        .ok()
+        .and_then(|z| z.into_iter().next())
+        .map_or_else(String::new, |(_, z)| przytnij(&z, ZNAKOW_ZDANIA))
 }
 
 /// `szkic.nowy`: pytanie do modelu, `null`, gdy szkicu już nie ma (skasowany tekst, sekret, wklejka), albo `false`,
 /// gdy poprzedni zostaje w mocy (te same słowa, starszy numer, wyczerpana granica). `nr` rośnie z każdym szkicem okna, więc spóźniony starszy szkic nic nie zmienia.
 fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -> Result<Value, Blad> {
     let slowa = rdzenie(tekst);
+    let mut szukane = slowa.clone();
+    szukane.extend(poprzednie.iter().flat_map(|p| rdzenie(p)));
     {
         let mut szkice = szkice();
         if szkice.get(klucz).is_some_and(|s| s.nr >= nr) {
@@ -320,11 +341,12 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -
     if kandydaci.is_empty() {
         return Ok(Value::Null);
     }
+    let zdania: Vec<String> = kandydaci.iter().map(|n| pasujace_zdanie(sk, n, &szukane)).collect();
     let mut szkice = szkice();
     let Some(s) = szkice.get_mut(klucz).filter(|s| s.nr == nr) else {
         return Ok(Value::Null);
     };
-    let pytanie = prompt(tekst, poprzednie, &kandydaci);
+    let pytanie = prompt(tekst, poprzednie, &kandydaci, &zdania);
     s.kandydaci = kandydaci;
     Ok(Value::String(pytanie))
 }

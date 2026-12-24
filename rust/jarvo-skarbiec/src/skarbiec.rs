@@ -374,7 +374,9 @@ pub const MAX_ALIASOW: usize = 8;
 pub static LINK_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[\[([^\]\|#:]+)(#[^\]\|]*)?(?:\|([^\]]*))?\]\]").expect("LINK_RE"));
 static MD_LINK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\[([^\]]*)\]\([^)]*\)").expect("MD_LINK_RE"));
-static EMPH_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[*_`]+").expect("EMPH_RE"));
+/// Podkreślnik jest formatowaniem tylko w parze wokół słów; w `BODY_TOKEN` i ścieżkach należy do nazwy.
+static EMPH_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"[*`]+|(^|[\s(„"])_([^_\s][^_]*)_([\s).,:;!?”"]|$)"#).expect("EMPH_RE"));
 static STRESZCZENIE_RE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?s)<!-- Jarvo:STRESZCZENIE -->\n?(.*?)\n?<!-- /Jarvo:STRESZCZENIE -->").expect("STRESZCZENIE_RE")
 });
@@ -891,7 +893,7 @@ pub fn bez_markdown(s: &str) -> String {
         wybrana.trim().to_owned()
     });
     let s = MD_LINK_RE.replace_all(&s, "$1");
-    EMPH_RE.replace_all(&s, "").trim().to_owned()
+    EMPH_RE.replace_all(&s, "$1$2$3").trim().to_owned()
 }
 
 pub fn podsumowanie_huba(tresc: &str) -> String {

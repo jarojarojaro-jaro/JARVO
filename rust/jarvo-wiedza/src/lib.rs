@@ -28,6 +28,7 @@ pub mod wiedza_styl;
 pub mod wyciag;
 pub mod zapisy;
 pub mod zasiew;
+pub mod zdanie;
 
 use crate::metody_ix::tekst_wymagany;
 use crate::metody_pm::stan_domyslny;

@@ -42,6 +42,7 @@ use crate::Hermes;
 use crate::dopytanie;
 use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
+use crate::zdanie;
 
 pub use crate::zapisy::meta_agentow;
 
@@ -57,8 +58,18 @@ pub const LIMIT_NOTATEK: usize = 5;
 pub const LIMIT_DALSZYCH: usize = 5;
 pub const DZIENNIK_PRZYPOMNIEN: &str = "wiedza-przypomnienia.jsonl";
 pub const DZIENNIK_MAX_B: u64 = 5_000_000;
-pub const MAX_PRZYPOMNIENIA: usize = 1_900;
+pub const MAX_PRZYPOMNIENIA: usize = 3_000;
 pub const MAX_STRESZCZENIA: usize = 140;
+/// (znaków streszczenia, zdań pasujących do pytania) kolejnych notatek; dalsze pokazują tylko streszczenie.
+const NA_NOTATKE: [(usize, usize); LIMIT_NOTATEK] = [
+    (300, 4),
+    (240, 2),
+    (MAX_STRESZCZENIA, 1),
+    (MAX_STRESZCZENIA, 1),
+    (MAX_STRESZCZENIA, 1),
+];
+const ZNAKOW_ZDANIA: usize = 240;
+const ZNAKOW_SEKCJI: usize = 40;
 pub const ARSENAL: &str = "fleet/arsenal.md";
 pub const MAX_ARSENAL: usize = 1_600;
 pub const PROFIL_WLASCICIELA: &str = "user/USER.md";
@@ -1220,7 +1231,12 @@ impl Profil {
             czesci.extend(orzeczenia.iter().cloned());
         }
         let dzis = dzis();
+        let mut slowa_pytania = szukanie::rdzenie(query);
+        for p in poprzednie {
+            slowa_pytania.extend(szukanie::rdzenie(p));
+        }
         let mut notatki_linie: Vec<String> = vec![NAGLOWEK_NOTATEK.to_owned()];
+        let mut zajete = NAGLOWEK_NOTATEK.chars().count();
         for (i, t) in notatki.iter().enumerate() {
             let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
             if sciezka == "fleet/arsenal" {
@@ -1230,16 +1246,28 @@ impl Profil {
             let s = str_or_empty(t.get("streszczenie"));
             let ostatni = sciezka.rsplit('/').next().unwrap_or(sciezka);
             let mut linia = format!("- `{sciezka}`");
-            if let Some(data) = sk.wczytaj(sciezka).ok().and_then(|n| data_zrodla(&n.fm, &dzis)) {
+            let notatka = sk.wczytaj(sciezka).ok();
+            if let Some(data) = notatka.as_ref().and_then(|n| data_zrodla(&n.fm, &dzis)) {
                 linia.push_str(&format!(" ({data})"));
             }
-            let dalsza = i >= LIMIT_NOTATEK;
-            if !dalsza && rdzen(&tytul) != rdzen(ostatni) {
-                linia.push_str(&format!(" · {tytul}"));
-            }
-            if !dalsza && !py_strip(&s).is_empty() {
-                let streszczenie = przytnij(&s, MAX_STRESZCZENIA);
-                linia.push_str(&format!(": {streszczenie}"));
+            let mut zdania = String::new();
+            if let Some((znakow, ile)) = NA_NOTATKE.get(i) {
+                if rdzen(&tytul) != rdzen(ostatni) {
+                    linia.push_str(&format!(" · {tytul}"));
+                }
+                let streszczenie = przytnij(&s, *znakow);
+                if !streszczenie.is_empty() {
+                    linia.push_str(&format!(": {streszczenie}"));
+                }
+                if let Some(n) = &notatka {
+                    for (sekcja, z) in zdanie::pasujace(&slowa_pytania, &n.tresc, &streszczenie, *ile, i == 0) {
+                        zdania.push_str("\n  - ");
+                        if !sekcja.is_empty() {
+                            zdania.push_str(&format!("{}: ", przytnij(&sekcja, ZNAKOW_SEKCJI)));
+                        }
+                        zdania.push_str(&przytnij(&z, ZNAKOW_ZDANIA));
+                    }
+                }
             }
             if let Some(v) = terminy.get(sciezka)
                 && let Some(termin) = v.as_str()
@@ -1248,9 +1276,14 @@ impl Profil {
             {
                 linia.push_str(&format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)"));
             }
-            let dlugosc = notatki_linie.join("\n").chars().count() + 1 + linia.chars().count();
-            if dlugosc > MAX_PRZYPOMNIENIA {
+            zajete += 1 + linia.chars().count();
+            if zajete > MAX_PRZYPOMNIENIA {
                 break;
+            }
+            let ze_zdaniami = zajete + zdania.chars().count();
+            if ze_zdaniami <= MAX_PRZYPOMNIENIA {
+                linia.push_str(&zdania);
+                zajete = ze_zdaniami;
             }
             notatki_linie.push(linia);
         }
