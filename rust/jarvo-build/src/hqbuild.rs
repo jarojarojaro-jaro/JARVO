@@ -26,7 +26,7 @@ pub struct PakietDef {
     pub zalezy: &'static [&'static str],
 }
 
-pub const PAKIETY: [PakietDef; 14] = [
+pub const PAKIETY: [PakietDef; 15] = [
     PakietDef {
         nazwa: "edytor",
         pliki: &[
@@ -87,6 +87,11 @@ pub const PAKIETY: [PakietDef; 14] = [
     PakietDef {
         nazwa: "krok",
         pliki: &["32-krok-szczegoly.js"],
+        zalezy: &[],
+    },
+    PakietDef {
+        nazwa: "plik",
+        pliki: &["34-plik-podglad.js"],
         zalezy: &[],
     },
     PakietDef {

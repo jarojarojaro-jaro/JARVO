@@ -1107,7 +1107,8 @@ innych kanałów etap 6.
 
 - **Układ.** Korzeń `.jarvo-app` z `data-jarvo-korzen` leży nad dashboardem (`position: fixed`, `z-index: 60`,
   wysokość `--j-vh` i góra `--j-vtop` z `visualViewport` na `<html>`, więc z klawiaturą iPhone'a aplikacja zostaje
-  w widocznym obszarze) i jest kontenerem zapytań (`container: app`). Siatka
+  w widocznym obszarze; dok rozmówców chowa się tylko przy naprawdę wysuniętej klawiaturze, a pasek subagentów stoi
+  zawsze) i jest kontenerem zapytań (`container: app`). Siatka
   `.j-uklad`: pasek 280 px (do 1279 px: 248 px, zwijany Ctrl/⌘+Shift+S) i główna kolumna z nagłówkiem (tytuł wątku).
   Poniżej 1024 px pasek wysuwa się z lewej (przycisk menu w nagłówku; zamyka go zasłona, ✕ albo wybór wątku), poniżej
   640 px szuflada zajmuje cały ekran: lista sekcji, potem sekcja z **Wróć**; cele dotyku ≥ 40 px. Pod szufladą

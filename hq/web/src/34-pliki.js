@@ -1,6 +1,6 @@
 // Pliki w rozmowie (docs/HQ.md „Aplikacja”): karta pliku z miniaturą i akcjami (Podgląd, Pobierz, Kopiuj ścieżkę,
 // Odpal dla HTML, Otwórz w nowej karcie, Kopiuj obraz, Pokaż w folderze), ścieżka floty w tekście (klik = podgląd),
-// obraz z dysku floty w Markdownie i okno podglądu. Bezpieczeństwo (§16.4): blob tylko jako src obrazu, wideo i dźwięku
+// obraz z dysku floty w Markdownie; okno podglądu to pakiet „plik” (34-plik-podglad.js). Bezpieczeństwo (§16.4): blob tylko jako src obrazu, wideo i dźwięku
 // albo <a download>; SVG nigdy jako blob (<img> z adresem /file, który ma CSP sandbox); „Otwórz w nowej karcie” zawsze
 // na /file; PDF w <iframe sandbox> z /file, z linkiem zapasowym, gdy przeglądarka nie pokaże PDF w ramce. Bez logowania
 // (127.0.0.1, docs/NATYWNIE.md W11) /file nie dostanie tokenu sesji: SVG jako data:, a nowa karta i PDF przez link
@@ -131,98 +131,34 @@ function KartaPliku({ plik, kompakt = false, obraz = null }) {
   </div>`;
 }
 
-// Film i dźwięk z dysku floty strumieniem: przeglądarka prosi o kolejne kawałki (Range) i gra, zanim przyjdzie cały plik.
-// 24.12 właściciel: film na iPhonie wisiał na kółku, bo podgląd ściągał najpierw całość. Cisza na łączu przez 10 s
-// i każdy błąd mówią, co się dzieje; ponowienie wraca do tego samego miejsca z nowym biletem.
-const CISZA_MEDIOW_MS = 10_000;
-// czeka na sieć: element pobiera, a nie ma czego pokazać; wstrzymany film z gotową klatką nie czeka na nic
-const czekaNaDane = (el) => el.networkState === 2 && el.readyState < 3 && (!el.paused || el.readyState < 2);
-function Odtwarzacz({ plik }) {
-  const [url, setUrl] = useState(null);
-  const [stan, setStan] = useState("laczy");                 // laczy | gotowy | cisza | siec | format | brak
-  const [proba, setProba] = useState(0);
-  const el = useRef(null), ruch = useRef(0), miejsce = useRef(0);
-  useEffect(() => {
-    let zywy = true;
-    setStan("laczy"); setUrl(null);
-    ruch.current = Date.now();
-    adresZBiletem(plik.path).then((u) => zywy && setUrl(u), (e) => zywy && setStan(e.status === 404 ? "brak" : "siec"));
-    const zegar = setInterval(() => {
-      const v = el.current;
-      if (Date.now() - ruch.current > CISZA_MEDIOW_MS && (!v || czekaNaDane(v))) setStan((s) => (s === "laczy" || s === "gotowy" ? "cisza" : s));
-    }, 1000);
-    return () => { zywy = false; clearInterval(zegar); };
-  }, [plik.path, proba]);
-  const naRuch = () => {
-    const v = el.current;
-    ruch.current = Date.now();
-    if (!v) return;
-    if (v.currentTime > 0.1) miejsce.current = v.currentTime;
-    if (v.readyState >= 2) setStan("gotowy");
-    else setStan((s) => (s === "cisza" ? "laczy" : s));
-  };
-  const naStart = () => { if (miejsce.current) el.current.currentTime = miejsce.current; naRuch(); };
-  // kod 4 bez danych to zły format albo odmowa serwera; jedno małe pytanie mówi, które z nich
-  const naBlad = async () => {
-    const e = el.current && el.current.error;
-    const ok = await fetch(url, { headers: { Range: "bytes=0-0" }, cache: "no-store" }).then((r) => r.ok, () => false);
-    setStan(ok && e && e.code >= 3 ? "format" : "siec");
-  };
-  const zdarzenia = { ref: el, src: url && `${url}#t=0.001`, controls: true, preload: "metadata", onLoadedMetadata: naStart, onLoadedData: naRuch,
-    onProgress: naRuch, onTimeUpdate: naRuch, onPlay: naRuch, onError: naBlad };
-  const gra = url && !["siec", "format", "brak"].includes(stan);
-  return html`${gra && (plik.kind === "audio" ? html`<audio class="j-podglad-audio" ...${zdarzenia}></audio>`
-      : html`<video class=${cx("j-podglad-obraz", stan === "laczy" && "is-laczy")} playsinline ...${zdarzenia}></video>`)}
-    ${stan !== "gotowy" && html`<p class="j-podglad-uwaga" role="status">${(stan === "laczy" || stan === "cisza") && html`<${Spinner}/> `}${T(`plik.media_${stan}`)}</p>`}
-    ${(stan === "cisza" || stan === "siec") && html`<${Przycisk} maly ikona="repeat" onClick=${() => setProba((n) => n + 1)}>${T("ui.ponow")}</${Przycisk}>`}`;
+// Obrazy jednej wiadomości w jednym niskim rzędzie, całe i bez pasków z nazwą, a gdy się nie mieszczą, przewijane w bok
+// (24.12 właściciel: trzy zrzuty zajęły cały ekran rozmowy). Stuknięcie otwiera podgląd, a w nim przechodzi się po rzędzie.
+// `obrazy`: [{plik, obraz}], `obraz` = gotowy adres z kompozytora (jak w KartaPliku)
+function ObrazRzedu({ plik, obraz, grupa }) {
+  const zDysku = useObrazPliku(obraz ? null : plik.path);
+  const src = obraz || zDysku;
+  return html`<button type="button" class="j-rzad-o" title=${plik.name} disabled=${!plik.path} data-plik=${plik.path || undefined}
+    aria-label=${src === false ? `${plik.name}: ${T("plik.nie_wczytano")}` : T("plik.otworz", { nazwa: plik.name })}
+    onClick=${() => akcje.podglad({ ...plik, grupa })}>
+    ${src ? html`<img src=${src} alt="" decoding=${obraz ? "sync" : "async"}/>` : html`<${Ikona} n=${src === false ? "x" : IKONA_RODZAJU.image} r=${20}/>`}</button>`;
 }
 
-// okno podglądu (sklep.podglad): obraz, wideo, dźwięk, PDF, tekst i kod HTML (jako tekst, bez wykonywania)
+function RzadObrazow({ obrazy }) {
+  const grupa = obrazy.map((x) => x.plik).filter((p) => p.path);
+  return html`<div class=${cx("j-rzad", obrazy.length === 1 && "is-jeden")}>${obrazy.map((x, i) =>
+    html`<${ObrazRzedu} key=${x.plik.path || i} plik=${x.plik} obraz=${x.obraz} grupa=${grupa}/>`)}</div>`;
+}
+
+// pliki w odpowiedzi agenta: jeden obraz to duża karta, od dwóch obrazy idą w rząd
+function PlikiAgenta({ pliki }) {
+  const obrazy = pliki.filter((p) => p.kind === "image");
+  const rzad = obrazy.length > 1;
+  return html`<div class="j-pliki">${rzad && html`<${RzadObrazow} obrazy=${obrazy.map((plik) => ({ plik }))}/>`}
+    ${pliki.filter((p) => !rzad || p.kind !== "image").map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`;
+}
+
+// okno podglądu (sklep.podglad); jeden klucz dla całego rzędu, żeby przejście do następnego obrazu nie otwierało okna od nowa
 function PodgladPliku() {
   const plik = useSklep((s) => s.podglad);
-  return plik ? html`<${OknoPodgladu} key=${plik.path} plik=${plik}/>` : null;
-}
-
-// 12.12: podgląd ucinał tekst do 60 tys. znaków, więc „zaznacz wszystko, kopiuj” z pliku promptu (131 tys.) dawało
-// połowę promptu; podgląd trzyma do 2 mln znaków, a „Kopiuj całość” kopiuje cały plik
-const PODGLAD_TEKST_MAKS = 2_000_000;
-function OknoPodgladu({ plik }) {
-  const host = useHost();
-  const [uwaga, pokazUwage] = useUwaga();
-  const src = useObrazPliku(plik.kind === "image" ? plik.path : null);
-  const pdf = useAdresPliku(plik.kind === "pdf" ? plik.path : null);
-  const [tekst, setTekst] = useState(null);
-  const [blad, setBlad] = useState(false);
-  useEffect(() => {
-    if (plik.kind !== "text" && plik.kind !== "html") return undefined;
-    let zywy = true;
-    api.fileBlob(plik.path).then((b) => b.text()).then((t) => zywy && setTekst(t), () => zywy && setBlad(true));
-    return () => { zywy = false; };
-  }, [plik.path]);
-  const zamknij = () => akcje.podglad(null);
-  const pozycje = akcjePliku(plik, host, pokazUwage, useWersje(plik, true)).filter((x) => x.id !== "podglad");
-  if (tekst) pozycje.push({ id: "kopiuj-calosc", ikona: "copy", tekst: T("plik.kopiuj_calosc"), akcja: async () => {
-    try { await copyText(tekst); pokazUwage(T("plik.skopiowano_calosc", { n: tekst.length.toLocaleString() })); }
-    catch (e) { pokazUwage(e.message || String(e), true); }
-  } });
-  const stopka = html`<div class="j-podglad-akcje">
-    ${pozycje.map((x, i) => html`<${Przycisk} key=${x.id} rodzaj=${i === 0 ? "mocny" : "zwykly"} maly ikona=${x.ikona} onClick=${x.akcja}>${x.tekst}</${Przycisk}>`)}
-    ${uwaga && html`<span class=${cx("j-plik-uwaga", uwaga.zle && "is-zle")} role="status">${uwaga.tekst}</span>`}</div>`;
-  let tresc;
-  if (plik.kind === "image") tresc = src ? html`<img class="j-podglad-obraz" src=${src} alt=${plik.name}/>` : src === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  else if (plik.kind === "video" || plik.kind === "audio") tresc = html`<${Odtwarzacz} plik=${plik}/>`;
-  else if (plik.kind === "pdf") {
-    // /file (to samo pochodzenie co panel) tylko w <iframe sandbox>; link podglądu :9120 to inne pochodzenie z CSP
-    // sandbox z serwera, więc ramka bez atrybutu sandbox (z nim Chrome blokuje przeglądarkę PDF w każdej ramce)
-    tresc = pdf ? html`<iframe class="j-podglad-pdf" sandbox=${zTokenem() ? undefined : ""} src=${pdf} title=${plik.name} referrerpolicy="no-referrer"></iframe>
-      <p class="j-podglad-uwaga">${T("plik.pdf_zapas")} <a class="j-link" href=${pdf} target="_blank" rel="noopener noreferrer">${T("plik.nowa_karta")}</a></p>`
-      : pdf === false ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>` : html`<${Spinner}/>`;
-  } else if (plik.kind === "text" || plik.kind === "html") {
-    tresc = blad ? html`<p class="j-podglad-uwaga">${T("plik.nie_wczytano")}</p>`
-      : html`<pre class="j-podglad-tekst" tabIndex="0">${tekst == null ? T("plik.wczytuje") : tekst.slice(0, PODGLAD_TEKST_MAKS)}</pre>`;
-  } else tresc = html`<p class="j-podglad-uwaga">${T("plik.bez_podgladu")}</p>`;
-  return html`<${Okno} tytul=${plik.name} onZamknij=${zamknij} klasa="j-podglad" stopka=${stopka}>
-    <p class="j-podglad-sciezka" title=${plik.path}>${hostPathOf(plik.path, host)}${plik.size != null ? ` · ${bytes(plik.size)}` : ""}</p>
-    <div class=${cx("j-podglad-t", `is-${plik.kind}`)}>${tresc}</div>
-  </${Okno}>`;
+  return plik ? html`<${Leniwy} pakiet="plik" nazwa="OknoPodgladu" key=${plik.grupa ? "grupa" : plik.path} plik=${plik}/>` : null;
 }

@@ -94,10 +94,12 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
     .concat((w.zalaczniki || []).filter((z) => z && z.path).map((z) => ({ ...fileFromPath(z.path), ...z })))
     .concat((w.obrazy || []).filter((b) => b && b.path).map((b) => ({ ...fileFromPath(b.path), size: b.size })))
     .map((p) => [p.path, p])).values()];
-  const obrazy = o ? (o.obrazy || []).filter((b) => OBRAZ_DATA.test(b.dane || "")) : [];
   // obrazy tej wiadomości z kompozytora (ObrazyWyslane po kluczu wysyłki): zapisana karta nie pobiera ich drugi raz
   const zKompozytora = (!o && w.klucz && ObrazyWyslane.get(w.klucz)) || [];
   const gotowy = new Map((w.obrazy || []).map((b, i) => [b && b.path, zKompozytora[i] || null]));
+  const obrazy = (o ? (o.obrazy || []).filter((b) => OBRAZ_DATA.test(b.dane || "")).map((b) => ({ plik: plikObrazuWDrodze(b), obraz: b.dane })) : [])
+    .concat(pliki.filter((p) => p.kind === "image").map((p) => ({ plik: p, obraz: gotowy.get(p.path) || null })));
+  const reszta = pliki.filter((p) => p.kind !== "image");
   // dopisana do trwającej tury (Enter w trakcie pracy, „Wyślij teraz do trwającej pracy” albo sama z kolejki):
   // „Dopisuję…”, potem „Dopisana”; wróciła do kolejki albo poszła jako własna tura = pokazuje to jej żywy dymek
   const dop = !!(w.dane && w.dane.dopisane_do);
@@ -109,9 +111,9 @@ function WiadomoscWlasciciela({ x, k, rozmowca }) {
       <span>${T("msg.bezposrednio")} · ${adresaci.map(nazwaAgenta).join(", ")}</span></p>`}
     ${x.tekst && html`<div class=${cx("j-babel", o && o.stan === "blad" && "is-blad")} title=${czasPelny(x.ts)}>
       ${rozmowca && html`<${Zrodlo} zrodlo=${x.zrodlo}/>`}${wDrodze ? `${x.tekst.slice(0, 256)}…` : renderujInline(Md.linki(x.tekst))}</div>`}
-    ${(obrazy.length > 0 || pliki.length > 0) && html`<div class="j-msg-pliki">
-      ${obrazy.map((b, i) => html`<${KartaPliku} key=${i} plik=${plikObrazuWDrodze(b)} obraz=${b.dane}/>`)}
-      ${pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${p.kind !== "image"} obraz=${gotowy.get(p.path) || null}/>`)}</div>`}
+    ${(obrazy.length > 0 || reszta.length > 0) && html`<div class="j-msg-pliki">
+      ${obrazy.length > 0 && html`<${RzadObrazow} obrazy=${obrazy}/>`}
+      ${reszta.map((p) => html`<${KartaPliku} key=${p.path} plik=${p} kompakt=${true}/>`)}</div>`}
     ${o && html`<${StanWysylki} o=${o} k=${k}/>`}
     ${(stanDop === "dopisany" || stanDop === "wlaczony" || (dop && !stanDop)) && html`<p class="j-msg-stan is-dop">
       <${Ikona} n="plus" r=${12}/>${T(stanDop === "dopisany" ? "msg.dopisuje" : "msg.dopisana")}</p>`}
@@ -229,7 +231,7 @@ function WiadomoscAgenta({ x, ctx, ostatniaPrzebiegu, tak }) {
       <${TrescMd} tekst=${bezZnacznika(x.poprzedniRaport.tekst, x.agent)} pomin=${pomin} klasa="j-msg-t"/></details>`}
     ${pierwszy && html`<time class="j-msg-wt">${Czas.godzina(x.ts)}</time>`}
     ${(ctx.karta && ctx.karta(tekst, pomin)) || html`<${TrescMd} tekst=${tekst} pomin=${pomin} klasa="j-msg-t"/>`}
-    ${x.pliki && x.pliki.length > 0 && html`<div class="j-pliki">${x.pliki.map((p) => html`<${KartaPliku} key=${p.path} plik=${p}/>`)}</div>`}
+    ${x.pliki && x.pliki.length > 0 && html`<${PlikiAgenta} pliki=${x.pliki}/>`}
     ${x.przebieg_id && ctx.watek && (x.kroki || []).some((k) => k.narzedzie === "delegate_task") && html`<${Leniwy} pakiet="podglad"
       nazwa="PodagenciLinia" watek=${ctx.watek} pidy=${x.przebiegi || [x.przebieg_id]}/>`}
     ${tak && (platnosc ? html`<${ZgodaPlatnosci} prosba=${platnosc} pozycja=${x.id} tak=${tak} ctx=${ctx}/>` : html`<${TakNie} tak=${tak} ctx=${ctx}/>`)}

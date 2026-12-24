@@ -21,7 +21,7 @@ NODE = shutil.which("node")
 # pliki aplikacji; edytor i pakiety na żądanie zostają w 00–89
 APLIKACJA = ("02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "11-strumien.js", "12-wzmianki.js",
              "13-markdown.js", "14-czas.js", "15-os.js", "16-akcje.js", "17-aplikacje-pamiec.js", "20-ui.js", "21-ikony.js", "30-pasek.js", "31-watek.js",
-             "32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js", "34-pliki.js", "38-start.js", "62-ustawienia.js", "90-app.js", "22-figurka.js",
+             "32-wiadomosc.js", "33-komendy.js", "33-kompozytor.js", "34-pliki.js", "34-plik-podglad.js", "38-start.js", "62-ustawienia.js", "90-app.js", "22-figurka.js",
              "23-robot.js", "36-glos.js", "37-budynek.js", "37-budynek-pokaz.js", "37-budynek-postac.js", "37-budynek-rekwizyty.js", "37-poznajmy.js", "64-raporty.js", "65-os-floty.js", "66-aplikacje.js")
 
 
@@ -350,7 +350,7 @@ def test_401_bez_logowania_przeladowuje_strone_raz(tmp_path):
 def test_pliki_bez_logowania_bez_adresu_file():
     """W11: w trybie z tokenem SVG idzie jako data:, a nowa karta i PDF przez link podglądu :9120; adres /file zostaje
     tylko dla ciasteczka (z logowaniem). Ramka PDF z :9120 bez atrybutu sandbox (inne pochodzenie z CSP sandbox)."""
-    api, pliki = _tekst("10-api.js"), _tekst("34-pliki.js")
+    api, pliki = _tekst("10-api.js"), _tekst("34-pliki.js") + _tekst("34-plik-podglad.js")
     assert "const zTokenem = () => !!window.__HERMES_SESSION_TOKEN__;" in api
     for f in ("useSvgUrl", "useAdresPliku", "otworzPlik"):
         assert f"function {f}(" in api and f in pliki, f
