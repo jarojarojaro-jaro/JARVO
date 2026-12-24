@@ -85,5 +85,3 @@ Wynik: raport priorytetów, który da się od razu zamienić na karty poprawek.
   reprezentatywne (strona główna, po 1–2 z każdego typu, maks. 10) i puść `jarvo skrypt audit` **po kolei**, nie równolegle
   (jedna Chromium naraz: każda bierze kilkaset MB pamięci, a komputer może mieć tylko 8 GB).
 - Wyniki Lighthouse wahają się: przy wątpliwościach 3 pomiary i mediana.
-
-<!-- próba czasu testów -->

@@ -1,4 +1,4 @@
-// Jarvo HQ: wspólne podstawy. Pliki src/*.js są sklejane (w kolejności nazw) w jedno IIFE (próba czasu testów)
+// Jarvo HQ: wspólne podstawy. Pliki src/*.js są sklejane (w kolejności nazw) w jedno IIFE
 // przez jarvo skrypt build, więc stałe z tego pliku są widoczne w następnych.
 
 const SDK = window.__HERMES_PLUGIN_SDK__;
