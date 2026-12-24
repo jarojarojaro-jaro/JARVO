@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Operator i Kernel szukają w swojej pamięci tak samo jak Jarvo: już gdy do nich piszesz, a w przypomnieniu widzą daty, pasujące zdania i główne tematy swojej bazy. Krótkie „to dalej nie działa” szuka razem z poprzednimi wiadomościami, a „dzięki” niczego nie szuka. Ich bazy zostają osobne.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.

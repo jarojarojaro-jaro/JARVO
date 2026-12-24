@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, mpsc};
 use std::thread;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
@@ -1094,8 +1094,12 @@ fn mozg_przypomnienie<W: Swiat>(
     wiadomosci: &Value,
     linki: &[String],
     rejestruj: bool,
+    poprzednie: Vec<String>,
 ) -> Result<String, W::Blad> {
-    let kwargs = obj(vec![("rejestruj", Value::Bool(rejestruj))]);
+    let kwargs = obj(vec![
+        ("rejestruj", Value::Bool(rejestruj)),
+        ("poprzednie", Value::from(poprzednie)),
+    ]);
     let v = call_mozg(
         s,
         "przypomnienie",
@@ -1415,6 +1419,49 @@ fn odzyskaj_polkniete_core<W: Swiat>(s: &W, w: &W::Obiekt, nazwy: Vec<String>) -
     Ok(wrocily)
 }
 
+/// Do trzech ostatnich wiadomości właściciela w tej sesji, od najstarszej, najwyżej sprzed 12 godzin i bez bieżących:
+/// krótkie dopytanie szuka razem z ich słowami. Czyta tylko najświeższe pliki skrzynki.
+fn poprzednie_wiadomosci(katalogi: &[PathBuf], biezace: &Value) -> Vec<String> {
+    const ILE: usize = 3;
+    const PLIKOW: usize = 16;
+    const OKNO: Duration = Duration::from_secs(12 * 3600);
+    let klucz = |m: &Value| {
+        (
+            str_or(get(m, "klucz"), ""),
+            str_or(get(m, "czas"), ""),
+            str_or(get(m, "tekst"), ""),
+        )
+    };
+    let biezace: Vec<_> = biezace.as_array().into_iter().flatten().map(klucz).collect();
+    let mut pliki: Vec<(SystemTime, PathBuf)> = katalogi
+        .iter()
+        .filter_map(|k| fs::read_dir(k).ok())
+        .flatten()
+        .flatten()
+        .filter(|w| w.path().extension().is_some_and(|r| r == "json"))
+        .filter_map(|w| Some((w.metadata().ok()?.modified().ok()?, w.path())))
+        .filter(|(t, _)| t.elapsed().is_ok_and(|e| e < OKNO))
+        .collect();
+    pliki.sort_by_key(|p| std::cmp::Reverse(p.0));
+    let mut wiadomosci: Vec<(String, String)> = pliki
+        .iter()
+        .take(PLIKOW)
+        .filter_map(|(_, p)| serde_json::from_slice::<Value>(&fs::read(p).ok()?).ok())
+        .filter(|m| {
+            matches!(
+                get(m, "zrodlo").and_then(Value::as_str),
+                Some("panel" | "telegram" | "terminal")
+            ) && !wiadomosc_automatu(m)
+        })
+        .map(|m| klucz(&m))
+        .filter(|k| !k.2.trim().is_empty() && !biezace.contains(k))
+        .map(|(_, czas, tekst)| (czas, tekst))
+        .collect();
+    wiadomosci.sort();
+    let od = wiadomosci.len().saturating_sub(ILE);
+    wiadomosci.split_off(od).into_iter().map(|(_, t)| t).collect()
+}
+
 fn pamiec_tury_core<W: Swiat>(
     s: &W,
     w: &W::Obiekt,
@@ -1429,7 +1476,8 @@ fn pamiec_tury_core<W: Swiat>(
         let Some(cfg) = mozg_konfig(s, w)? else {
             return Ok(String::new());
         };
-        mozg_przypomnienie(s, &cfg, wiadomosci, linki, rejestruj)
+        let poprzednie = poprzednie_wiadomosci(&[w_zrobione(s, w)?, attr_path(s, w, "tura")?], wiadomosci);
+        mozg_przypomnienie(s, &cfg, wiadomosci, linki, rejestruj, poprzednie)
     })();
     match wynik {
         Ok(t) => Ok(t),
@@ -6734,6 +6782,32 @@ pub fn wez_blokade_fd(_fd: i32, _przerwanie: &mut dyn FnMut() -> io::Result<()>)
 mod testy {
     use super::*;
     use serde_json::{Value, json};
+
+    #[test]
+    fn poprzednie_to_trzy_ostatnie_wiadomosci_wlasciciela_bez_biezacej() {
+        let t = jarvo_fundament::testowe::Katalog::nowy();
+        let (zrobione, tura) = (t.sciezka().join("zrobione"), t.sciezka().join("tura"));
+        fs::create_dir_all(&zrobione).unwrap();
+        fs::create_dir_all(&tura).unwrap();
+        let zapisz = |k: &Path, nr: i32, tekst: &str, zrodlo: &str| {
+            let czas = format!("2026-12-24 10:0{nr}:00");
+            let m = serde_json::json!({"klucz": format!("p{nr}"), "czas": czas, "tekst": tekst, "zrodlo": zrodlo});
+            fs::write(k.join(format!("{nr}.json")), m.to_string()).unwrap();
+            m
+        };
+        for (nr, tekst) in [(1, "pierwsza"), (2, "druga"), (3, "trzecia")] {
+            zapisz(&zrobione, nr, tekst, "panel");
+        }
+        zapisz(&zrobione, 4, "[Zwiad, nie Emma] nowości", "panel");
+        zapisz(&zrobione, 5, "limit wrócił", "limit");
+        zapisz(&tura, 6, "czwarta", "telegram");
+        let biezaca = zapisz(&tura, 7, "to dalej nie działa", "panel");
+        let katalogi = [zrobione, tura, t.sciezka().join("brak")];
+        assert_eq!(
+            poprzednie_wiadomosci(&katalogi, &serde_json::json!([biezaca])),
+            ["druga", "trzecia", "czwarta"]
+        );
+    }
 
     #[test]
     fn po_przerwaniu_nie_wracaja_dopiski_juz_obsluzone() {

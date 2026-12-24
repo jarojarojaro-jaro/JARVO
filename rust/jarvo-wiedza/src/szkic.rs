@@ -5,12 +5,12 @@
 //! Wszystko żyje tylko w pamięci procesu i znika po turze, po skasowaniu tekstu albo po minucie.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use regex::Regex;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
@@ -19,7 +19,8 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::dopytanie;
 use crate::metody_ix::tekst_wymagany;
-use crate::przed::{Profil, przytnij};
+use crate::przed::{self, Profil, przytnij};
+use crate::sesja_omp;
 use crate::szukanie::{Szukanie, rdzenie};
 use crate::zdanie;
 
@@ -45,6 +46,9 @@ const ZNAKOW_POPRZEDNIEJ: usize = 300;
 const MIN_POKRYCIA: f64 = 0.5;
 /// Od takiej części wspólnych słów (krótszego z tekstów) szkic uznajemy za początek tej wiadomości i kasujemy.
 const MIN_TA_SAMA: f64 = 0.5;
+
+/// Od tego nagłówka panel dopisuje do wiadomości ścieżki załączników.
+const ZALACZNIKI: &str = "\n\nZałączniki (pliki na dysku floty):";
 
 const PROMPT: &str = "Właściciel napisał wiadomość do swojego agenta. Zanim agent odpowie, dostanie notatki z pamięci. Wybierz notatki, które pomogą mu odpowiedzieć albo dobrze wykonać polecenie: takie, które zawierają odpowiedź, wcześniejszą decyzję, zasadę albo stan tej sprawy.
 
@@ -97,6 +101,8 @@ struct Wybor {
 }
 
 struct Szkic {
+    /// Czyja pamięć: profil Hermesa albo `s:<klucz>` sesji omp. Wybór z jednej bazy nie trafia do rozmowy z drugą.
+    mozg: String,
     nr: u64,
     zmiana: Instant,
     pytan: u32,
@@ -176,9 +182,14 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
         && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
-/// Bierze i kasuje szkic wysłanej wiadomości: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
+/// Klucz pamięci sesji omp w szkicach (tak samo nazywa ją panel).
+pub fn mozg_sesji(klucz: &str) -> String {
+    format!("s:{klucz}")
+}
+
+/// Bierze i kasuje szkic wysłanej wiadomości do tej pamięci: ten, z którym ma najwięcej wspólnych słów. Szkice innych rozmów zostają,
 /// także gdy w tym czasie rusza inna tura.
-pub fn wez(wiadomosc: &str) -> Gotowe {
+pub fn wez(mozg: &str, wiadomosc: &str) -> Gotowe {
     let mut szkice = szkice();
     if szkice.is_empty() {
         return Gotowe::Brak;
@@ -187,9 +198,12 @@ pub fn wez(wiadomosc: &str) -> Gotowe {
         .find_iter(wiadomosc)
         .last()
         .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
+    // ścieżki załączników dokleja panel po wysłaniu, więc szkic ich nie ma
+    let tresc = tresc.split(ZALACZNIKI).next().unwrap_or(tresc);
     let slowa = rdzenie(tresc);
     let Some(klucz) = szkice
         .iter()
+        .filter(|(_, s)| s.mozg == mozg)
         .map(|(k, s)| (wspolne(&s.slowa, &slowa), s.slowa.len().min(slowa.len()), k))
         .filter(|(wspolne, krotszy, _)| *wspolne > 0 && *wspolne as f64 >= MIN_TA_SAMA * *krotszy as f64)
         .max()
@@ -277,9 +291,49 @@ fn pasujace_zdanie(sk: &Skarbiec, n: &Value, slowa: &HashSet<String>) -> String 
         .map_or_else(String::new, |(_, z)| przytnij(&z, ZNAKOW_ZDANIA))
 }
 
+/// Pamięć, z której szkic wybiera notatki: skarbiec profilu Hermesa albo własna baza sesji omp (docs/WIEDZA.md §4c).
+struct Baza {
+    sk: Skarbiec,
+    /// Katalog stanu z adresem usługi wektorów, zawsze ze skarbca instalacji.
+    wektory: PathBuf,
+    zakres: Vec<String>,
+    agent: String,
+    wlasna: bool,
+}
+
+fn baza(home: &Path, sesja: &str) -> Result<Option<Baza>, Blad> {
+    if !sesja.is_empty() {
+        let (_, stan) = przed::sciezki(home);
+        return Ok(sesja_omp::konfig(&stan, sesja)?
+            .map(|cfg| sesja_omp::skarbiec(&cfg))
+            .transpose()?
+            .map(|sk| Baza {
+                sk,
+                wektory: stan,
+                zakres: Vec::new(),
+                agent: String::new(),
+                wlasna: true,
+            }));
+    }
+    let profil = Profil::nowy(home, "", "primary", "")?;
+    let zakres = profil.zakres()?;
+    Ok(profil.skarbiec().cloned().map(|sk| Baza {
+        wektory: sk.stan.clone(),
+        sk,
+        zakres,
+        agent: profil.agent.clone(),
+        wlasna: false,
+    }))
+}
+
 /// `szkic.nowy`: pytanie do modelu, `null`, gdy szkicu już nie ma (skasowany tekst, sekret, wklejka), albo `false`,
 /// gdy poprzedni zostaje w mocy (te same słowa, starszy numer, wyczerpana granica). `nr` rośnie z każdym szkicem okna, więc spóźniony starszy szkic nic nie zmienia.
-fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -> Result<Value, Blad> {
+fn nowy(home: &Path, sesja: &str, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -> Result<Value, Blad> {
+    let mozg = if sesja.is_empty() {
+        przed::profil(home)
+    } else {
+        mozg_sesji(sesja)
+    };
     let slowa = rdzenie(tekst);
     let mut szukane = slowa.clone();
     szukane.extend(poprzednie.iter().flat_map(|p| rdzenie(p)));
@@ -296,6 +350,7 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -
             return Ok(Value::Null);
         }
         let s = szkice.entry(klucz.to_owned()).or_insert_with(|| Szkic {
+            mozg: mozg.clone(),
             nr: 0,
             zmiana: Instant::now(),
             pytan: 0,
@@ -304,6 +359,12 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -
             wybor: None,
         });
         s.zmiana = Instant::now();
+        if s.mozg != mozg {
+            // to samo okno pisze teraz do kogo innego: wybór z poprzedniej bazy przepada
+            s.mozg = mozg;
+            s.slowa.clear();
+            s.wybor = None;
+        }
         if s.slowa == slowa || s.pytan >= MAX_PYTAN {
             return Ok(Value::Bool(false));
         }
@@ -312,31 +373,31 @@ fn nowy(home: &Path, klucz: &str, nr: u64, tekst: &str, poprzednie: &[String]) -
         s.slowa = slowa;
         s.kandydaci.clear();
     }
-    let profil = Profil::nowy(home, "", "primary", "")?;
-    let Some(sk) = profil.skarbiec() else {
+    let Some(baza) = baza(home, sesja)? else {
         return Ok(Value::Null);
     };
+    let sk = &baza.sk;
     let mut ix = Indeks::nowy(sk.clone())?;
-    let kandydaci = (|| {
-        let klient = KlientWektorow::nowy(&sk.stan, None);
-        let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> =
-            if klient.dostepny() { Some(&klient) } else { None };
-        let zakres = profil.zakres()?;
-        dopytanie::szukaj(
-            &mut ix,
-            tekst,
-            poprzednie,
-            &Szukanie {
-                limit: LIMIT_SZUKANIA,
-                wektory,
-                zakres: &zakres,
-                ..Default::default()
-            },
-            &profil.agent,
-        )
-    })();
+    let klient = KlientWektorow::nowy(&baza.wektory, None);
+    let wektory: Option<&dyn jarvo_skarbiec::wektory::Osadzacz> = if klient.dostepny() { Some(&klient) } else { None };
+    let kandydaci = dopytanie::szukaj(
+        &mut ix,
+        tekst,
+        poprzednie,
+        &Szukanie {
+            limit: LIMIT_SZUKANIA,
+            wektory,
+            zakres: &baza.zakres,
+            wlasna_baza: baza.wlasna,
+            ..Default::default()
+        },
+        &baza.agent,
+    );
     ix.zamknij();
     let (mut kandydaci, _) = kandydaci?;
+    if baza.wlasna {
+        kandydaci.retain(sesja_omp::aktualna);
+    }
     kandydaci.truncate(KANDYDATOW);
     if kandydaci.is_empty() {
         return Ok(Value::Null);
@@ -394,6 +455,7 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
     match operacja {
         "nowy" => nowy(
             Path::new(tekst_wymagany(mapa, "home")?),
+            mapa.get("sesja").and_then(Value::as_str).unwrap_or(""),
             tekst_wymagany(mapa, "klucz")?,
             nr()?,
             tekst_wymagany(mapa, "tekst")?,
@@ -406,6 +468,19 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
                 tekst_wymagany(mapa, "odpowiedz")?,
             );
             Ok(Value::Null)
+        }
+        // przypomnienie sesji omp składa inny proces, więc gotowy wybór oddaje mu brama
+        "wez" => {
+            let gotowe = wez(
+                &mozg_sesji(tekst_wymagany(mapa, "sesja")?),
+                tekst_wymagany(mapa, "tekst")?,
+            );
+            let stan = gotowe.nazwa();
+            let notatki = match gotowe {
+                Gotowe::Wybrane(n) => n,
+                _ => Vec::new(),
+            };
+            Ok(json!({"stan": stan, "notatki": notatki}))
         }
         "sprzatnij" => {
             drop(szkice());
@@ -421,7 +496,6 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
 #[cfg(test)]
 mod testy {
     use super::*;
-    use serde_json::json;
 
     static ZAMEK: Mutex<()> = Mutex::new(());
 
@@ -429,6 +503,7 @@ mod testy {
         SZKICE.lock().unwrap_or_else(|e| e.into_inner()).insert(
             klucz.to_owned(),
             Szkic {
+                mozg: "jarvo".to_owned(),
                 nr: 7,
                 zmiana,
                 pytan: 1,
@@ -446,16 +521,16 @@ mod testy {
         let szkic = "jakie kolory ma marka Acme na stronie";
         dodaj("k", szkic, Instant::now());
         wybor("k", 6, "3"); // odpowiedź na starszy szkic
-        assert_eq!(wez(szkic), Gotowe::Niegotowe);
+        assert_eq!(wez("jarvo", szkic), Gotowe::Niegotowe);
         dodaj("k", szkic, Instant::now());
         wybor("k", 7, "2, 9, 2, 1");
         let z_kontekstem =
             format!("[Jarvo: kontekst]\nWeb: coś innego\n\n[Wiadomość właściciela a1b2c3]\n{szkic} głównej?");
         assert_eq!(
-            wez(&z_kontekstem),
+            wez("jarvo", &z_kontekstem),
             Gotowe::Wybrane(vec![json!({"sciezka": "b"}), json!({"sciezka": "a"})])
         );
-        assert_eq!(wez(szkic), Gotowe::Brak);
+        assert_eq!(wez("jarvo", szkic), Gotowe::Brak);
     }
 
     #[test]
@@ -484,11 +559,14 @@ mod testy {
         dodaj("k", "jakie kolory ma marka Acme", Instant::now());
         wybor("k", 7, "1");
         assert_eq!(
-            wez("marka Acme zamówiła paczki, wyślij jutro kuriera do magazynu w Gdańsku"),
+            wez(
+                "jarvo",
+                "marka Acme zamówiła paczki, wyślij jutro kuriera do magazynu w Gdańsku"
+            ),
             Gotowe::Niezgodne
         );
         dodaj("k", "jakie kolory ma marka Acme", Instant::now());
-        assert_eq!(wez("wyłącz serwer"), Gotowe::Brak);
+        assert_eq!(wez("jarvo", "wyłącz serwer"), Gotowe::Brak);
         assert!(szkice().contains_key("k"), "szkic innej rozmowy zostaje");
         if let Some(dawno) = Instant::now().checked_sub(Duration::from_secs(WAZNOSC_S + 1)) {
             dodaj("k", "jakie kolory ma marka Acme", dawno);
@@ -526,7 +604,7 @@ mod testy {
             &"słowo ważne ".repeat(500),
         ] {
             dodaj("s", "jakie kolory ma marka Acme", Instant::now());
-            let r = nowy(Path::new("/nie-ma"), "s", 8, tekst, &[]).expect("szkic");
+            let r = nowy(Path::new("/nie-ma"), "", "s", 8, tekst, &[]).expect("szkic");
             assert!(r.is_null() && !szkice().contains_key("s"));
         }
     }

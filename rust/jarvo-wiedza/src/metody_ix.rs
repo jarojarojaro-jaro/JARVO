@@ -54,6 +54,7 @@ macro_rules! szukanie_opcje {
             zakres: $zakres,
             wektory: $wektory,
             silnik: $silnik,
+            wlasna_baza: false,
         }
     };
 }

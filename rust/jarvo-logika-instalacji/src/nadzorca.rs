@@ -2784,6 +2784,11 @@ pub fn zapytaj_brame(dane: &Path, polecenie: &str, limit: f64) -> Option<Value> 
 
 /// Port API bramy z `<dane>/.env` albo None bez klucza API.
 pub fn port_api_bramy(dane: &Path) -> Option<i64> {
+    api_bramy(dane).map(|(port, _)| port)
+}
+
+/// Port i klucz API bramy z `<dane>/.env` albo None bez klucza API.
+pub fn api_bramy(dane: &Path) -> Option<(i64, String)> {
     let plik = dane.join(".env");
     let tekst = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8Sig, 10).ok()?;
     let mut wartosci: HashMap<String, String> = HashMap::new();
@@ -2797,13 +2802,12 @@ pub fn port_api_bramy(dane: &Path) -> Option<i64> {
         let wartosc = system::py_strip(wartosc).trim_matches(|z| z == '\'' || z == '"');
         wartosci.insert(system::py_strip(klucz).to_owned(), wartosc.to_owned());
     }
-    if wartosci.get("API_SERVER_KEY").map_or(0, |k| k.chars().count()) < 16 {
-        return None;
-    }
-    match wartosci.get("API_SERVER_PORT").filter(|s| !s.is_empty()) {
-        Some(s) => Some(s.parse::<i64>().unwrap_or(8642)),
-        None => Some(8642),
-    }
+    let klucz = wartosci.remove("API_SERVER_KEY").filter(|k| k.chars().count() >= 16)?;
+    let port = match wartosci.get("API_SERVER_PORT").filter(|s| !s.is_empty()) {
+        Some(s) => s.parse::<i64>().unwrap_or(8642),
+        None => 8642,
+    };
+    Some((port, klucz))
 }
 
 /// Brama tego HERMES_HOME odpowiada na `identify`, a z włączonym API także na `/health`.

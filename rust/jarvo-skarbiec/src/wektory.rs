@@ -76,9 +76,17 @@ pub struct KlientWektorow {
     blad: RefCell<String>,
 }
 
-enum BladHttp {
+#[derive(Debug)]
+pub enum BladHttp {
     Io(io::Error),
     Protokol(&'static str),
+    Status(u16),
+}
+
+impl From<io::Error> for BladHttp {
+    fn from(e: io::Error) -> Self {
+        Self::Io(e)
+    }
 }
 
 fn int_py(v: &Value) -> Option<i64> {
@@ -95,6 +103,49 @@ fn int_py(v: &Value) -> Option<i64> {
         }
         _ => None,
     }
+}
+
+/// Jedno zapytanie JSON do usługi instalacji na 127.0.0.1 (wektory, brama) z jej kluczem; odpowiedź 200 jako JSON.
+pub fn zapytaj_lokalnie(
+    port: u16,
+    klucz: &str,
+    metoda: &str,
+    sciezka: &str,
+    cialo: Option<&Value>,
+    czas_s: f64,
+) -> Result<Value, BladHttp> {
+    let timeout = if czas_s.is_finite() && czas_s > 0.0 {
+        Duration::try_from_secs_f64(czas_s).unwrap_or(Duration::MAX)
+    } else {
+        Duration::ZERO
+    };
+    let mut strumien = TcpStream::connect_timeout(&SocketAddr::from(([127, 0, 0, 1], port)), timeout)?;
+    if !timeout.is_zero() {
+        let _ = strumien.set_read_timeout(Some(timeout));
+        let _ = strumien.set_write_timeout(Some(timeout));
+    }
+    let bajty = cialo
+        .map(serde_json::to_vec)
+        .transpose()
+        .map_err(|_| BladHttp::Protokol("TypeError"))?;
+    let mut naglowki = format!(
+        "{metoda} {sciezka} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {klucz}\r\nContent-Type: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n"
+    );
+    if let Some(b) = &bajty {
+        naglowki.push_str(&format!("Content-Length: {}\r\n", b.len()));
+    }
+    naglowki.push_str("\r\n");
+    strumien.write_all(naglowki.as_bytes())?;
+    if let Some(b) = &bajty {
+        strumien.write_all(b)?;
+    }
+    strumien.flush()?;
+    let (status, tresc) = czytaj_http(&mut strumien)?;
+    if status != 200 {
+        return Err(BladHttp::Status(status));
+    }
+    let tekst = String::from_utf8(tresc).map_err(|_| BladHttp::Protokol("UnicodeDecodeError"))?;
+    serde_json::from_str(&tekst).map_err(|_| BladHttp::Protokol("JSONDecodeError"))
 }
 
 impl KlientWektorow {
@@ -200,87 +251,23 @@ impl KlientWektorow {
         if !self.dostepny() {
             return None;
         }
-        let port = self.port.get();
-        if !(1..=65535).contains(&port) {
-            return None;
-        }
+        let port = u16::try_from(self.port.get()).ok().filter(|p| *p > 0)?;
         let czas = czas_s.unwrap_or(self.czas_s);
-        let timeout = if czas.is_finite() && czas > 0.0 {
-            Duration::try_from_secs_f64(czas).unwrap_or(Duration::MAX)
-        } else {
-            Duration::ZERO
-        };
-        let adres = SocketAddr::from(([127, 0, 0, 1], port as u16));
-        let mut strumien = match TcpStream::connect_timeout(&adres, timeout) {
-            Ok(s) => s,
-            Err(e) => {
-                self.zapisz_blad_io(&e);
-                return None;
-            }
-        };
-        if !timeout.is_zero() {
-            let _ = strumien.set_read_timeout(Some(timeout));
-            let _ = strumien.set_write_timeout(Some(timeout));
-        }
-        let cialo_bajty = match cialo {
-            Some(v) => match serde_json::to_vec(v) {
-                Ok(b) => Some(b),
-                Err(_) => {
-                    self.zapisz_blad("TypeError");
-                    return None;
-                }
-            },
-            None => None,
-        };
-        let mut naglowki = format!(
-            "{metoda} {sciezka} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nAuthorization: Bearer {}\r\nContent-Type: application/json\r\nAccept-Encoding: identity\r\nConnection: close\r\n",
-            self.token
-        );
-        if let Some(b) = &cialo_bajty {
-            naglowki.push_str(&format!("Content-Length: {}\r\n", b.len()));
-        }
-        naglowki.push_str("\r\n");
-        let zapis = (|| -> io::Result<()> {
-            strumien.write_all(naglowki.as_bytes())?;
-            if let Some(b) = &cialo_bajty {
-                strumien.write_all(b)?;
-            }
-            strumien.flush()
-        })();
-        if let Err(e) = zapis {
-            self.zapisz_blad_io(&e);
-            return None;
-        }
-        let (status, body) = match czytaj_http(&mut strumien) {
-            Ok(w) => w,
+        match zapytaj_lokalnie(port, &self.token, metoda, sciezka, cialo, czas) {
+            Ok(wynik) => Some(wynik).filter(Value::is_object),
             Err(BladHttp::Io(e)) => {
                 self.zapisz_blad_io(&e);
-                return None;
+                None
             }
             Err(BladHttp::Protokol(nazwa)) => {
                 self.zapisz_blad(nazwa);
-                return None;
+                None
             }
-        };
-        if status != 200 {
-            *self.blad.borrow_mut() = format!("usługa wektorów: HTTP {status}");
-            return None;
+            Err(BladHttp::Status(status)) => {
+                *self.blad.borrow_mut() = format!("usługa wektorów: HTTP {status}");
+                None
+            }
         }
-        let tekst = match String::from_utf8(body) {
-            Ok(t) => t,
-            Err(_) => {
-                self.zapisz_blad("UnicodeDecodeError");
-                return None;
-            }
-        };
-        let wynik: Value = match serde_json::from_str(&tekst) {
-            Ok(v) => v,
-            Err(_) => {
-                self.zapisz_blad("JSONDecodeError");
-                return None;
-            }
-        };
-        if wynik.is_object() { Some(wynik) } else { None }
     }
 
     /// `KlientWektorow.zdrowie(czas_s)` — `{"model", "wymiar", "pid", "od"}` albo None.

@@ -15,6 +15,7 @@ jarvo-logika-komputera.workspace = true
 jarvo-logika-wiedzy.workspace = true
 jarvo-narzedzia.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+jarvo-wiedza = { path = "../jarvo-wiedza" }
 regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
