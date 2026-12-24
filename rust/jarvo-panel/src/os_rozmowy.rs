@@ -1903,7 +1903,7 @@ fn czytnik_podgladu<'a>(g: &'a mut (PathBuf, CzytnikOmp), plik: &Path) -> &'a mu
     &mut g.1
 }
 
-pub(crate) fn dziennik_jednostki(jednostka: &str) -> Vec<String> {
+fn dziennik_jednostki(jednostka: &str) -> Vec<String> {
     let mut cmd = std::process::Command::new("journalctl");
     cmd.args(["--user", "--no-pager", "--output=cat"])
         .arg(format!("--lines={PODGLAD_LINII}"))

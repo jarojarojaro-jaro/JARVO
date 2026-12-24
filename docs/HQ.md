@@ -2308,18 +2308,20 @@ wpis trzyma czujka), `zegar` (jeszcze nie ruszyła), `jednostka` (systemd użytk
 z drzewa procesów w `/proc`: otwarty transkrypt omp, plik wyjścia programu, a przez pidfd koniec i kod wyjścia (jądro
 od 6.15; bez niego „skończone” bez wyniku). Pasek pokazuje tylko prace trwające i zaplanowane, skończona znika od razu. Odczyt co 2 s; bez prac to jeden `stat`.
 
-**Koniec pracy na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent, praca z `w-tle` albo pomocnik skończy,
-padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy (`dane.typ` `koniec_pracy`): nazwa,
-stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek), do trzech linków http, a po
-stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Robi to serwer bez modelu, także w trakcie tury; wpis nie
+**Koniec agenta na osi rozmowy** (`hq_konce_prac.rs`). Gdy bezpośredni podagent albo agent z `w-tle` z własnym
+transkryptem omp skończy, padnie albo zostanie zatrzymany, ten sam czujnik dopisuje do rozmowy wpis systemowy
+(`dane.typ` `koniec_pracy`): nazwa, stan, czas pracy, pierwsze zdania wyniku (do 300 znaków, bez Markdownu i ścieżek),
+do trzech linków http, a po stuknięciu cały wynik (do 20 000 znaków, sekrety ukryte). Koniec programu (budowa, tunel,
+podgląd) nie trafia do rozmowy: program widać tylko na pasku, póki trwa. Na telefonie skraca się nazwa, a stan i czas
+pracy są zawsze w całości. Robi to serwer bez modelu, także w trakcie tury; wpis nie
 trafia do kontekstu agenta i go nie budzi, podnosi tylko licznik nieprzeczytanych. Końcem biegu podagenta jest odpowiedź
 bez narzędzia (`stop`) od razu, a `aborted`, `error` i `session_exit` po 3 s bez dalszej pracy. Zniknięcie procesu
 sesji, który trzymał otwarty transkrypt, daje „padł”. Wznowiony podagent ma następny wpis; podagenci podagentów
-i prace bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest jedyny
-w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywe prace. Po starcie panelu
-czujnik czyta więc z transkryptów i rejestru to, co skończyło się bez niego; bez zapisu liczą się dopiero końce od
-pierwszego startu. Wpis skończonej pracy zostaje w `w-tle` przez dobę. Pracy, która w czasie przerwy panelu ruszyła,
-skończyła się i sama skasowała swój wpis (`w-tle --melduj`), panel nie zobaczy. Zdarzenie `rozmowca.koniec` daje
+i agenci z `w-tle` bez opisu nie mają go wcale. Klucz wpisu (sesja, nazwa i czas końca albo numer i start pracy) jest
+jedyny w rozmowie, a `meta` bazy (`konce:<rozmówca>`) pamięta, od kiedy szukać, katalog sesji i żywych agentów z `w-tle`
+z ich transkryptami. Po starcie panelu czujnik czyta więc z transkryptów to, co skończyło się bez niego; bez zapisu
+liczą się dopiero końce od pierwszego startu. Agenta z `w-tle`, który w czasie przerwy panelu ruszył i skończył, panel
+nie zobaczy. Zdarzenie `rozmowca.koniec` daje
 powiadomienie przeglądarki według ustawień powiadomień: końce z 30 s to jedno, a przy rozmowie otwartej na widoku,
 w dowolnej karcie, nie ma żadnego.
 

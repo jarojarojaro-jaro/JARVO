@@ -1,16 +1,14 @@
-//! Końce prac rozmówcy omp (docs/HQ.md „Koniec pracy na osi rozmowy”): podagent, praca w tle albo pomocnik skończył,
+//! Końce agentów rozmówcy omp (docs/HQ.md „Koniec agenta na osi rozmowy”): podagent albo osobny agent w tle skończył,
 //! padł albo został zatrzymany. Czujnik wykrywa koniec, panel dopisuje go do rozmowy, a stan w bazie pilnuje, żeby
 //! po starcie od nowa niczego nie zabrakło i nic nie stało dwa razy.
 
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
 use serde_json::{Map, Value, json};
-
-use crate::hq_prace_w_tle::Zrodlo;
 
 /// Tyle wstecz od ostatniego zapisanego końca czujnik sprawdza po starcie; powtórkę odrzuca klucz wpisu.
 pub const ZAPAS_S: f64 = 600.0;
@@ -25,34 +23,25 @@ const SKROT_MIN: usize = 80;
 const LINKOW: usize = 3;
 const OGON_SESJI: u64 = 4 * 1024 * 1024;
 
-/// Jeden koniec pracy, gotowy do wpisu w rozmowie.
+/// Jeden koniec agenta, gotowy do wpisu w rozmowie.
 #[derive(Debug, Clone, PartialEq)]
 pub struct KoniecPracy {
     /// Stały klucz końca: ten sam po restarcie, inny po wznowieniu.
     pub klucz: String,
     pub nazwa: String,
     pub opis: String,
-    /// „gotowe”, „blad”, „przerwany” albo „koniec” (skończone, kod wyjścia nieznany).
+    /// „gotowe”, „blad” albo „przerwany”.
     pub stan: String,
     pub od: Option<f64>,
     pub kiedy: f64,
     pub kod: Option<i32>,
     pub wynik: String,
-    /// Wynik to koniec logu programu, a nie odpowiedź agenta.
-    pub log: bool,
-    /// Jednostka systemd, z której dziennika panel doczyta wynik.
-    pub dziennik: Option<String>,
 }
 
 impl KoniecPracy {
     /// Pola `dane` wpisu; teksty muszą być już bez sekretów.
     pub fn dane(&self) -> Map<String, Value> {
         let wynik: String = self.wynik.trim().chars().take(WYNIK_MAKS).collect();
-        let skrot = if self.log {
-            skrot_logu(&wynik)
-        } else {
-            skrot_wyniku(&wynik)
-        };
         let mut m = Map::new();
         m.insert("typ".to_owned(), json!("koniec_pracy"));
         m.insert("nazwa".to_owned(), json!(self.nazwa));
@@ -63,9 +52,8 @@ impl KoniecPracy {
         if let Some(kod) = self.kod.filter(|k| *k != 0) {
             m.insert("kod".to_owned(), json!(kod));
         }
-        m.insert("skrot".to_owned(), json!(skrot));
+        m.insert("skrot".to_owned(), json!(skrot_wyniku(&wynik)));
         m.insert("linki".to_owned(), json!(linki(&wynik)));
-        m.insert("log".to_owned(), json!(self.log));
         m.insert("wynik".to_owned(), json!(wynik));
         m
     }
@@ -88,7 +76,7 @@ pub struct StanKoncow {
     pub od: f64,
     /// Katalog podagentów ostatnio obserwowanej sesji.
     pub katalog: Option<String>,
-    /// Prace, które panel widział żywe (`zapis_pracy`).
+    /// Agenci w tle, których panel widział żywych (`Prace::zapis`).
     pub prace: Vec<Value>,
     pub kolejka: Vec<KoniecPracy>,
     /// Następna próba po nieudanym zapisie.
@@ -122,27 +110,6 @@ impl StanKoncow {
     pub fn zapis(&self) -> Value {
         json!({"od": self.od, "katalog": self.katalog, "prace": self.prace})
     }
-}
-
-/// Praca, którą panel widział żywą, w zapisie między startami.
-pub fn zapis_pracy(nr: &str, od: i64, nazwa: &str, opis: &str, zrodlo: Option<&Zrodlo>) -> Value {
-    let (rodzaj, gdzie) = match zrodlo {
-        Some(Zrodlo::Sesja(p)) => ("sesja", p.to_string_lossy().into_owned()),
-        Some(Zrodlo::Log(p)) => ("log", p.to_string_lossy().into_owned()),
-        Some(Zrodlo::Dziennik(j)) => ("dziennik", j.clone()),
-        None => ("", String::new()),
-    };
-    json!({"nr": nr, "od": od, "nazwa": nazwa, "opis": opis, "zrodlo": rodzaj, "gdzie": gdzie})
-}
-
-pub fn zrodlo_z_zapisu(v: &Value) -> Option<Zrodlo> {
-    let gdzie = v["gdzie"].as_str().filter(|g| !g.is_empty())?;
-    Some(match v["zrodlo"].as_str()? {
-        "sesja" => Zrodlo::Sesja(PathBuf::from(gdzie)),
-        "log" => Zrodlo::Log(PathBuf::from(gdzie)),
-        "dziennik" => Zrodlo::Dziennik(gdzie.to_owned()),
-        _ => return None,
-    })
 }
 
 /// Tekst odpowiedzi albo błędu z wpisu asystenta w transkrypcie omp.
@@ -330,19 +297,6 @@ fn utnij(tekst: &str) -> String {
     format!("{}…", poczatek[..slowo].trim_end_matches([',', ';', ':', ' ']))
 }
 
-/// O wyniku programu mówi koniec logu: dwa ostatnie czytelne wiersze.
-fn skrot_logu(log: &str) -> String {
-    let mut wiersze: Vec<&str> = log
-        .lines()
-        .rev()
-        .map(str::trim)
-        .filter(|w| w.chars().any(char::is_alphanumeric) && !w.starts_with(['{', '[', '"']))
-        .take(2)
-        .collect();
-    wiersze.reverse();
-    utnij(&bez_sciezek(&bez_adresow(&wiersze.join(" · "))))
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -373,13 +327,9 @@ mod testy {
     }
 
     #[test]
-    fn blad_dostawcy_jednym_zdaniem_a_log_od_konca() {
+    fn blad_dostawcy_jednym_zdaniem() {
         let ln = json!({"type": "message", "message": {"role": "assistant", "stopReason": "error", "content": [],
             "errorMessage": "429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\",\"message\":\"Too many requests\"}}"}});
         assert_eq!(tekst_odpowiedzi(ln.to_string().as_bytes()), "429 Too many requests");
-        assert_eq!(
-            skrot_logu("a\nkompiluję\n{\"x\":1}\nWgrane: /srv/x/panel\n\n"),
-            "kompiluję · Wgrane: panel"
-        );
     }
 }

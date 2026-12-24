@@ -17,7 +17,7 @@
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.
 - Literówka w nazwie pola narzędzia `komputer` wraca jako błąd z listą pól, a nie jako stan Komputera, więc Jarvo od razu ją poprawia.
 - Lista nad polem wiadomości pokazuje najpierw subagentów: pełna nazwa, model i wysiłek, jedno zdanie o robocie, kroki, koszt i czas. Procesy w tle, na przykład tunele i podglądy, stoją pod nimi w jednej zwiniętej linii i nie liczą się do pracujących.
-- Gdy podagent albo praca w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymana, od razu stoi to w rozmowie z początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie.
+- Gdy podagent albo osobny agent w tle Operatora i Kernela skończy, padnie albo zostanie zatrzymany, od razu stoi to w rozmowie z czasem pracy, początkiem wyniku i linkami, a po stuknięciu z całością; przychodzi też jedno powiadomienie. Końce programów, na przykład budów i tuneli, nie trafiają do rozmowy.
 - Gdy właściciel pisze albo dyktuje w panelu, Jarvo już szuka w pamięci, więc po „Wyślij” ma lepiej dobrane notatki i na nic nie czeka. Szkicu nigdzie nie zapisuje, a tekstu z hasłem lub kluczem nie pokazuje modelowi.
 - Notatki, które agent dostaje przed odpowiedzią, mają datę źródła, a gdy się wykluczają, obowiązuje nowsza.
 - Przed odpowiedzią agent widzi z notatek także zdania, które pasują do pytania, a nie samo streszczenie, więc częściej odpowiada od razu, bez otwierania notatek.

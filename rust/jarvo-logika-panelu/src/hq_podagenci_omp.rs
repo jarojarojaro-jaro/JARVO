@@ -1231,8 +1231,6 @@ impl Katalog {
                     kiedy: k.kiedy,
                     kod: None,
                     wynik,
-                    log: false,
-                    dziennik: None,
                 });
             }
         }
@@ -1957,8 +1955,8 @@ impl Czujnik {
         };
         if self.prace.get(klucz).is_none_or(|p| p.katalog() != katalog) {
             let proc = ot.proc_katalogu()?;
-            let konce = self.konce.entry(klucz.to_string()).or_default();
-            let prace = Prace::z_koncami(katalog, proc, konce.od, konce.prace.clone());
+            let znane = self.konce.get(klucz).map_or_else(Vec::new, |k| k.prace.clone());
+            let prace = Prace::nowe(katalog, proc, znane);
             self.prace.insert(klucz.to_string(), prace);
         }
         let Some(prace) = self.prace.get_mut(klucz) else {

@@ -1947,6 +1947,9 @@ test("koniec podagenta w trakcie tury: wpis od razu na osi, nad jedynym żywym d
   const v = Os.widok(s.os.w1.pozycje, [praca]);
   eq(v.map((x) => x.id), ["e1", "e2", "z:p1"]);
   assert.strictEqual(v[1].wpis.dane.typ, "koniec_pracy");
+  // koniec programu z wersji 309 leży w bazie, ale na osi go nie ma
+  const program = { id: "e3", rodzaj: "system", ts: 131, wpis: { ...wpis, id: "e3", dane: { ...wpis.dane, nazwa: "Pośrednik modelu", log: true } } };
+  eq(Os.widok([...s.os.w1.pozycje, program], [praca]).map((x) => x.id), ["e1", "e2", "z:p1"]);
 });
 
 // ------------------------------------------------------------------------------------------------ latencja wątku (28.11)
@@ -2363,7 +2366,7 @@ test("Md: kod w strumieniu jak gotowy blok także na granicach płotu, CRLF i po
     const k = (nazwa, stan = "gotowe", x = {}) => ({ klucz: "s:op", nazwa, stan, skrot: "Raport gotowy.", at: 1, ...x });
     P.T.wymus = "pl";
     assert.strictEqual(P.opisKonca({ stan: "gotowe", od: 1000, koniec: 1000 + 92 * 60 }), "skończył · 1 h 32 min");
-    assert.strictEqual(P.opisKonca({ stan: "blad", kod: 4, od: null, koniec: 5 }), "padł · kod 4");
+    assert.strictEqual(P.opisKonca({ stan: "blad", kod: 4, od: null, koniec: 5 }), "padł");
     assert.strictEqual(P.opisKonca({ stan: "przerwany" }), "zatrzymany");
     assert.strictEqual(P.podpisLinku("https://www.github.com/a/b/pull/118?x=1"), "github.com/…/118");
     assert.strictEqual(P.podpisLinku("https://jarvo.dev/"), "jarvo.dev");

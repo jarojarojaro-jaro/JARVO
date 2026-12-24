@@ -29,26 +29,24 @@ if (typeof Strumien !== "undefined") {
     [d.klucz]: { lista: d.podagenci || [], at: d.at || 0 } } })));
 }
 
-// Koniec pracy na osi (serwer: hq_konce_prac.rs, wpis systemowy `dane.typ` „koniec_pracy”; 24.12 właściciel: „subagent
+// Koniec agenta na osi (serwer: hq_konce_prac.rs, wpis systemowy `dane.typ` „koniec_pracy”; 24.12 właściciel: „subagent
 // kończy robić, powinno być od razu info”): nazwa, stan, czas pracy, pierwsze zdania wyniku i linki, a po stuknięciu
 // cały wynik.
 Object.assign(SLOWNIK.pl, {
-  "kp.gotowe": "skończył", "kp.koniec": "skończył", "kp.blad": "padł", "kp.przerwany": "zatrzymany", "kp.kod": "kod {n}",
+  "kp.gotowe": "skończył", "kp.blad": "padł", "kp.przerwany": "zatrzymany", "kp.kod": "kod {n}",
   "kp.powiadom": { one: "{n} praca skończona", few: "{n} prace skończone", many: "{n} prac skończonych", other: "{n} pracy skończonej" },
 });
 Object.assign(SLOWNIK.en, {
-  "kp.gotowe": "finished", "kp.koniec": "finished", "kp.blad": "failed", "kp.przerwany": "stopped", "kp.kod": "code {n}",
+  "kp.gotowe": "finished", "kp.blad": "failed", "kp.przerwany": "stopped", "kp.kod": "code {n}",
   "kp.powiadom": { one: "{n} job ended", other: "{n} jobs ended" },
 });
-const IKONY_KONCA = { gotowe: "check", koniec: "check", blad: "alert", przerwany: "stop" };
-const stanKonca = (s) => (IKONY_KONCA[s] ? s : "koniec");
+const IKONY_KONCA = { gotowe: "check", blad: "alert", przerwany: "stop" };
 // „1 h 32 min”: obok godziny wpisu zapis z dwukropkiem wyglądałby jak druga godzina
 function czasPracy(s) {
   const min = Math.floor(s / 60), h = Math.floor(min / 60);
   return h ? `${h} h ${min % 60} min` : min ? `${min} min` : `${Math.max(1, Math.round(s))} s`;
 }
-const opisKonca = (d) => [T(`kp.${stanKonca(d.stan)}`), d.kod && T("kp.kod", { n: d.kod }),
-  d.od && d.koniec > d.od && czasPracy(d.koniec - d.od)].filter(Boolean).join(" · ");
+const opisKonca = (d) => [T(`kp.${d.stan}`), d.od && d.koniec > d.od && czasPracy(d.koniec - d.od)].filter(Boolean).join(" · ");
 // podpis linku: strona i ostatni człon adresu („github.com/…/118”), całość w `title`
 function podpisLinku(adres) {
   const [host, ...sciezka] = adres.replace(/^https?:\/\/(www\.)?/, "").split(/[?#]/)[0].split("/").filter(Boolean);
@@ -56,8 +54,9 @@ function podpisLinku(adres) {
 }
 
 function KoniecPracyOmp({ x }) {
-  const d = x.wpis.dane, stan = stanKonca(d.stan);
+  const d = x.wpis.dane, stan = d.stan;
   const [otwarte, setOtwarte] = useState(false);
+  const opis = [d.opis, d.kod && T("kp.kod", { n: d.kod })].filter(Boolean).join(" · ");
   const linki = d.linki || [], maWynik = !!(d.wynik || "").trim(), skrot = d.skrot || d.opis;
   return html`<section class=${cx("j-kp", `is-${stan}`, otwarte && "is-otwarte")} data-koniec-pracy=${stan}>
     <button type="button" class="j-kp-g" disabled=${!maWynik} aria-expanded=${maWynik ? String(otwarte) : undefined} onClick=${() => setOtwarte(!otwarte)}>
@@ -69,8 +68,7 @@ function KoniecPracyOmp({ x }) {
       ${!otwarte && skrot && html`<span class="j-kp-t">${skrot}</span>`}
     </button>
     ${linki.length > 0 && html`<p class="j-kp-l">${linki.map((l) => html`<a key=${l} href=${l} target="_blank" rel="noopener noreferrer" title=${l}>${podpisLinku(l)}</a>`)}</p>`}
-    ${otwarte && html`<div class="j-kp-w">${d.opis && html`<p class="j-kp-o">${d.opis}</p>`}
-      ${d.log ? html`<pre class="j-kp-log">${d.wynik}</pre>` : html`<${TrescMd} tekst=${d.wynik} klasa="j-msg-t"/>`}</div>`}
+    ${otwarte && html`<div class="j-kp-w">${opis && html`<p class="j-kp-o">${opis}</p>`}<${TrescMd} tekst=${d.wynik} klasa="j-msg-t"/></div>`}
   </section>`;
 }
 
@@ -81,9 +79,9 @@ function zbierzKonce(okno, d, teraz) {
   return { od: stare.od, konce: stare.konce.concat([d]) };
 }
 function trescKoncow({ konce }) {
-  const jeden = (d) => `${d.nazwa}: ${T(`kp.${stanKonca(d.stan)}`)}`;
+  const jeden = (d) => `${d.nazwa}: ${T(`kp.${d.stan}`)}`;
   if (konce.length === 1) return [jeden(konce[0]), konce[0].skrot].filter(Boolean).join(". ");
-  return `${T("kp.powiadom", { n: konce.length })}: ${konce.map((d) => (d.stan === "gotowe" || d.stan === "koniec" ? d.nazwa : jeden(d))).join(", ")}`;
+  return `${T("kp.powiadom", { n: konce.length })}: ${konce.map((d) => (d.stan === "gotowe" ? d.nazwa : jeden(d))).join(", ")}`;
 }
 
 function PasekPodagentow({ klucz, watek }) {

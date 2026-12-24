@@ -363,6 +363,8 @@ const Os = (() => {
     for (let i = 0; i < pozycje.length; i++) {
       const x = pozycje[i];
       if (x.rodzaj === "kompresja" && kompresjeKomend.some(([od, doo]) => (x.ts || 0) >= od && (x.ts || 0) <= doo)) continue;
+      // koniec programu z wersji 309; do rozmowy trafiają same końce agentów
+      if (x.rodzaj === "system" && x.wpis && x.wpis.dane && x.wpis.dane.log) continue;
       // karta pracy z trwającej tury stoi od razu pod żywym dymkiem; reszta tury jest w dymku. Wiadomość oddana
       // w trakcie pracy (`oddane`: `jarvo oddaj`, odpowiedź na dopisek, odpowiedź kończąca turę sesji, która pracuje
       // dalej) stoi na osi od razu, ze swoją godziną (9.12: sesja „pracowała sama” od 16:56 i odpowiedzi z 17:12 nie

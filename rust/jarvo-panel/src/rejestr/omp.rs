@@ -632,14 +632,10 @@ impl OtoczenieCzujnika for OtoczenieOmp<'_> {
         else {
             return Ok(false);
         };
-        let wynik = match &koniec.dziennik {
-            Some(jednostka) => crate::os_rozmowy::dziennik_jednostki(jednostka).join("\n"),
-            None => koniec.wynik.clone(),
-        };
         let koniec = KoniecPracy {
             nazwa: utajnij_krok(&koniec.nazwa),
             opis: utajnij_krok(&koniec.opis),
-            wynik: utajnij_krok(&wynik),
+            wynik: utajnij_krok(&koniec.wynik),
             ..koniec.clone()
         };
         let dane = koniec.dane();
