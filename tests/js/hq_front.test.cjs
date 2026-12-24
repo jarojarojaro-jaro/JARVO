@@ -3561,4 +3561,43 @@ ASYNC.push((async () => {
   await assert.rejects(eksport({ toBlob: (ok) => ok(null) }, "image/png"), /zakodować klatki/);
 })());
 
+// 24.12: film na iPhonie wisiał na kółku, bo podgląd i „Pobierz” ściągały najpierw cały plik do pamięci
+const zApi = (navigator, widoczna = "visible") => {
+  const slad = { zadania: [], klikniete: [], location: { origin: "http://100.64.0.1:9119", href: "" } };
+  const ctx = vm.createContext({ PLUGIN: "jarvo-hq", React: { useState: () => [], useEffect: () => {} }, navigator, URL, URLSearchParams, AbortController, console,
+    setTimeout: (f) => setImmediate(f), clearTimeout, Map, Set, location: slad.location, T: M.T, L: (pl) => pl, isPL: () => true,
+    sessionStorage: { getItem: () => null, setItem() {} }, localStorage: { getItem: () => null, setItem() {} },
+    window: { __HERMES_SESSION_TOKEN__: "token-sesji", addEventListener() {} },
+    document: { visibilityState: widoczna, addEventListener() {}, body: { appendChild() {} }, createElement: () => ({ click() { slad.klikniete.push(this.href); }, remove() {} }) },
+    fetch: async (url, i) => { slad.zadania.push([i.method, String(url), i.body]); return new Response(JSON.stringify({ bilet: "b1" }), { status: 200, headers: { "content-type": "application/json" } }); } });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "10-api.js"), "utf8") + "\n;globalThis.M = { downloadFile, otworzPlik };", ctx);
+  return Object.assign(slad, ctx.M);
+};
+ASYNC.push((async () => {
+  M.T.wymus = "pl";
+  const adres = "http://100.64.0.1:9119/api/plugins/jarvo-hq/file?bilet=b1&download=1";
+  const zwykla = zApi({ maxTouchPoints: 5 });
+  assert.match(await zwykla.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }), /Pobieranie ruszyło/);
+  assert.deepStrictEqual(zwykla.klikniete, [adres]);
+  assert.strictEqual(zwykla.zadania.length, 1, "sam plik pobiera przeglądarka, nie skrypt");
+  assert.deepStrictEqual(zwykla.zadania[0].slice(0, 2), ["POST", "/api/plugins/jarvo-hq/file/bilet"]);
+  await zwykla.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }, true);
+  assert.deepStrictEqual(zwykla.zadania.map((z) => JSON.parse(z[2]).oryginal), [false, true]);
+  // ikona na ekranie głównym iPhone'a: plik idzie do Safari, a gdy się nie otworzy, panel to mówi
+  const ikona = zApi({ standalone: true, maxTouchPoints: 5 }, "hidden");
+  assert.match(await ikona.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }), /w Safari/);
+  assert.deepStrictEqual([ikona.location.href, ikona.klikniete], [`x-safari-${adres}`, []]);
+  await assert.rejects(zApi({ standalone: true, maxTouchPoints: 5 }).otworzPlik("/x/film.mp4"), /Safari się nie otworzyło/);
+})());
+
+test("miniatura filmu i dźwięku nie ściąga pliku", () => {
+  const sciagniete = [];
+  const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "), Ikona: "Ikona", T: M.T,
+    useBlobUrl: (p) => { if (p) sciagniete.push(p); return null; }, useSvgUrl: () => null, useState: (v) => [v, () => {}], useEffect: () => {}, useRef: (v) => ({ current: v }),
+    useMemo: (f) => f(), useCallback: (f) => f, Przycisk: "Przycisk", Menu: "Menu", useHost: () => ({}), useUwaga: () => [null, () => {}], bytes: String, sklep: {}, akcje: {} });
+  vm.runInContext(fs.readFileSync(path.join(SRC, "34-pliki.js"), "utf8") + "\n;globalThis.M = { KartaPliku };", ctx);
+  for (const kind of ["video", "audio", "image"]) ctx.M.KartaPliku({ plik: { path: `/x/${kind}`, name: kind, kind } });
+  assert.deepStrictEqual(sciagniete, ["/x/image"]);
+});
+
 Promise.all(ASYNC).then(() => console.log(`ok ${ile + ASYNC.length}`), (e) => { console.error(`BŁĄD (async): ${e.stack || e}`); process.exit(1); });

@@ -1936,3 +1936,35 @@ def test_notatka_w_przypomnieniu_ma_date_zrodla_a_nie_poprawki(srodowisko):
     blok = p.prefetch("gdzie jest magazyn paczek?")
     assert "`projekty/magazyn stary` (2026-08-20)" in blok and "`projekty/magazyn nowy` (2026-09-14)" in blok
     assert "obowiązuje nowsza" in blok
+
+
+@pytest.mark.parametrize("notatka,decyzja,zmiana,prosba,pytanie,stare,nowe", [
+    ("Torty urodzinowe zamawia się 2 dni wcześniej.", "torty urodzinowe 3 dni wcześniej", "torty urodzinowe od teraz 5 dni wcześniej, nie 3",
+     "napisz maila do Ewy, że torty urodzinowe są 9 dni wcześniej", "ile dni wcześniej trzeba zamówić tort urodzinowy?", "3 dni", "5 dni"),
+    ("Birthday cakes need 2 days notice.", "birthday cakes need 3 days notice", "birthday cakes need 5 days notice now, not 3",
+     "write an email to Eva that birthday cakes need 9 days notice", "how many days ahead do I order a birthday cake?", "3 days", "5 days"),
+])
+def test_zmiana_decyzji_dziala_zanim_wpisze_ja_kompilacja(srodowisko, notatka, decyzja, zmiana, prosba, pytanie, stare, nowe):
+    """Właściciel zmienia decyzję, a kompilacja jeszcze nie ruszyła: nowa rozmowa i `wiedza_szukaj` dostają jego słowa
+    nad starą notatką, najnowsze pierwsze. Prośba o tekst nie udaje decyzji, a szkic spoza skrzynki znika."""
+    _, home, sk, p = srodowisko
+    sk.zapisz_plik("pojecia/torty", w.sklej({"typ": "pojecie", "status": "aktualna", "zrodlo": "rozmowa 2026-09-01"},
+                                            f"# Torty urodzinowe, birthday cakes\n\n**{notatka}**\n"))
+    _odswiez(sk)
+    szkice = []
+    for nr, (slowa, tresc) in enumerate([(decyzja, decyzja), (zmiana, zmiana), (prosba, prosba.split("że ")[-1].split("that ")[-1])]):
+        p.on_turn_start(nr, slowa)
+        wynik = json.loads(p.handle_tool_call("wiedza_zapisz", {"typ": "fakt", "tytul": f"Torty {nr}", "tresc": tresc, "zrodlo": "rozmowa"}))
+        szkice.append(sk.root / f"{wynik['szkic']}.md")
+        os.utime(szkice[-1], (time.time() - 30 + 10 * nr,) * 2)
+    nowa = pl.SkarbiecProvider()
+    nowa.initialize("nowa-sesja", hermes_home=str(home), platform="cli", agent_context="primary")
+    blok = nowa.prefetch(pytanie)
+    assert blok.index(nowe) < blok.index(stare) < blok.index("pojecia/torty") and " 9 d" not in blok
+    swieze = json.loads(nowa.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))["swieze"]
+    assert [nowe in x["tresc"] for x in swieze] == [True, False] and swieze[0]["cytat_wlasciciela"] == zmiana
+    (sk.root / "skrzynka/zrobione").mkdir(exist_ok=True)
+    for f in szkice:
+        f.rename(sk.root / "skrzynka/zrobione" / f.name)
+    assert nowe not in nowa.prefetch(pytanie + " teraz") and "swieze" not in json.loads(
+        nowa.handle_tool_call("wiedza_szukaj", {"zapytanie": pytanie}))

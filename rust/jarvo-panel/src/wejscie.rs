@@ -126,7 +126,11 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
             jest_plugin,
             sesja_ok,
             !ws && (jest_plugin || wymaga_sesji(surowa) || wymaga_sesji(sciezka)),
-            !ws && !jest_plugin && jest_bilet_hermesa(&req, sciezka),
+            !ws && if jest_plugin {
+                !sesja_ok && crate::pliki::wpuszcza_bilet(req.method(), sciezka, req.uri().query())
+            } else {
+                jest_bilet_hermesa(&req, sciezka)
+            },
         )
     };
     if ws && !sesja_ok {

@@ -22,6 +22,8 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::tekst::{linie, zloz};
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 
+use crate::kompilacja::SLOWA;
+use crate::kompilacja::tekst::{normalizuj_spacje, skroc};
 use jarvo_skarbiec::indeks::Indeks;
 pub use jarvo_skarbiec::lint::{
     MAX_SYGNATUR, MAX_ZNAKOW_SYGNATURY, jak_poprawnie, norm_komunikatu, sygnatury, wzorzec_sygnatury,
@@ -34,6 +36,8 @@ use jarvo_skarbiec::skarbiec::{
     Blokada, Skarbiec, bez_ogonkow, czytaj_tekst_zastepczo, dzis, nazwa_pliku, podziel, sklej, zawiera_sekret,
 };
 
+/// Wiadomość właściciela dołączona do szkicu decyzji i tematu.
+const MAX_SLOW: usize = 1000;
 pub const KLUCZE_TRESC: usize = 1800;
 pub const KLUCZE_WATKI: usize = 3;
 pub const KLUCZE_PACZKA: usize = 20;
@@ -840,6 +844,17 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     let polacz_z = strip_pythona(&tekst_argumentu(args, "polacz_z")).to_owned();
     if !polacz_z.is_empty() {
         fm.insert("polacz_z".to_owned(), Value::String(polacz_z));
+    }
+    let cytat = tekst_argumentu(args, "cytat");
+    if !cytat.is_empty() {
+        fm.insert("cytat".to_owned(), Value::String(cytat));
+    }
+    let slowa = strip_pythona(&tekst_argumentu(args, SLOWA)).to_owned();
+    if !slowa.is_empty() && zawiera_sekret(&slowa).is_none() {
+        fm.insert(
+            SLOWA.to_owned(),
+            Value::String(skroc(&normalizuj_spacje(&slowa), MAX_SLOW)),
+        );
     }
     let body = format!("# {}\n\n{}\n", strip_pythona(&tytul), strip_pythona(&tresc));
     sk.zapisz_plik(&rel, &sklej(&fm, &body))?;

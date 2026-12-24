@@ -2903,6 +2903,9 @@ impl Rejestr {
         } else {
             None
         };
+        if let Some(tekst) = dz_tekst.as_deref().filter(|_| stan == "gotowe") {
+            crate::lekka::z_odpowiedzi(self.home(), tekst);
+        }
         let czat = jako_prawda(payload_get(&p2, "czat"));
         if stan == "gotowe" && dz_tekst.is_some() && !zatrzymywany && !czat {
             let tekst_konca = dz_tekst.as_deref().unwrap_or("");

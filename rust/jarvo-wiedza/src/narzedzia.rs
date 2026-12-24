@@ -28,6 +28,8 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
 use crate::przed::Profil;
+use crate::swieze;
+use crate::szkic::WIADOMOSC_RE;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
@@ -247,7 +249,8 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "tytul": {"type": "string", "description": "jak się go mówi, do 70 znaków"},
                     "tresc": {"type": "string", "description": concat!(
                         "50–150 słów, konkret; typ blad: akapity „Objaw: …”, „Przyczyna: …”, ",
-                        "„Jak poprawnie: …” (konkretny następny krok)"
+                        "„Jak poprawnie: …” (konkretny następny krok); typ temat: jedno zdanie, o czym jest, a potem każde ",
+                        "ustalenie i każda zmiana, z liczbami"
                     )},
                     "zrodlo": {"type": "string", "description": "karta t_…, rozmowa, plik albo adres"},
                     "tagi": {"type": "array", "items": {"type": "string"}},
@@ -262,8 +265,8 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "polacz_z": {
                         "type": "string",
                         "description": concat!(
-                            "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy, tresc: ",
-                            "o czym jest; „połącz X z Y”, „merge X with Y” albo „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
+                            "tylko typ temat, na słowa właściciela: „zrób główny temat X”, „create a main topic X” = tytul X, tagi: inne nazwy; ",
+                            "zmiana ustaleń w istniejącym temacie = tytul tego tematu, tresc: nowe ustalenia; „połącz X z Y”, „merge X with Y” albo „merge Y into X” = tytul X, polacz_z Y (temat, ścieżka notatki albo nazwa)"
                         )
                     }
                 },
@@ -410,6 +413,13 @@ fn wykonaj_narzedzie(
                         str_or_default(w, "streszczenie", "")
                     )
                 })
+                .chain(zwykle["swieze"].as_array().into_iter().flatten().map(|w| {
+                    format!(
+                        "- {} (świeże słowa właściciela, ważniejsze od notatek): {}",
+                        str_or_default(w, "sciezka", ""),
+                        str_or_default(w, "tresc", "")
+                    )
+                }))
                 .collect();
             crate::dokladnie::szukaj(sk, &str_or_default(args, "zapytanie", ""), &lista.join("\n"), hermes)
         }
@@ -448,12 +458,22 @@ fn wykonaj_narzedzie(
                 )));
             }
             let typ = str_or_default(args, "typ", "fakt");
+            // decyzję w temacie potwierdzają słowa właściciela z tej tury, więc dokłada je kod, a nie model
+            let slowa = if p.kontekst == "primary" && matches!(typ.as_str(), "temat" | "decyzja") {
+                slowa_wlasciciela(p.biezaca_wiadomosc()).to_owned()
+            } else {
+                String::new()
+            };
             let tytul = str_or_default(args, "tytul", "");
             let tresc = str_or_default(args, "tresc", "");
             let zrodlo = str_or_default(args, "zrodlo", "");
             let tagi = lista_pythona(args.get("tagi"))?;
             let sygnatury = lista_pythona(args.get("sygnatury"))?;
             let mut a = Map::new();
+            if p.kontekst == "primary" {
+                let cytat = swieze::cytat(p.biezaca_wiadomosc(), &format!("{tytul}\n{tresc}"));
+                a.insert("cytat".to_owned(), Value::String(cytat));
+            }
             a.insert("typ".to_owned(), Value::String(typ));
             a.insert("tytul".to_owned(), Value::String(tytul));
             a.insert("tresc".to_owned(), Value::String(tresc));
@@ -469,7 +489,9 @@ fn wykonaj_narzedzie(
                 "polacz_z".to_owned(),
                 Value::String(str_or_default(args, "polacz_z", "")),
             );
+            a.insert(crate::kompilacja::SLOWA.to_owned(), Value::String(slowa));
             let rel = zapisy::zapisz_szkic(sk, &Value::Object(a))?;
+            p.cache = None;
             let mut out = Map::new();
             out.insert("szkic".to_owned(), Value::String(rel));
             out.insert(
@@ -481,6 +503,17 @@ fn wykonaj_narzedzie(
         "wiedza_orzeczenie" => _orzeczenie(p, sk, args),
         _ => Ok(obiekt_bledu(format!("nieznane narzędzie {nazwa}"))),
     }
+}
+
+/// Słowa właściciela z tury: bez kontekstu, który stawia przed nimi panel, i bez ścieżek załączników. Wiadomość programu
+/// albo agenta zaczyna się znacznikiem w nawiasie i nie jest jego.
+fn slowa_wlasciciela(wiadomosc: &str) -> &str {
+    let w = WIADOMOSC_RE
+        .find_iter(wiadomosc)
+        .last()
+        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
+    let w = w.split("\n\nZałączniki (pliki na dysku floty):").next().unwrap_or(w);
+    if w.trim_start().starts_with('[') { "" } else { w }
 }
 
 fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
@@ -502,7 +535,8 @@ fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         )));
     }
     let mut ix = Indeks::nowy(sk.clone())?;
-    let wynik = szukaj_w_indeksie(&mut ix, sk, args, &zakres, folder_tekst.as_deref());
+    let marka = p.moja_marka()?;
+    let wynik = szukaj_w_indeksie(&mut ix, sk, args, &zakres, folder_tekst.as_deref(), &marka);
     ix.zamknij();
     wynik
 }
@@ -513,6 +547,7 @@ fn szukaj_w_indeksie(
     args: &Value,
     zakres: &[String],
     folder: Option<&str>,
+    marka: &str,
 ) -> Result<Value, Blad> {
     let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
     ix.odswiez(false, &mut ostrzezenia)?;
@@ -550,6 +585,20 @@ fn szukaj_w_indeksie(
         wyniki.push(Value::Object(wpis));
     }
     let mut out = Map::new();
+    let swieze = swieze::pasujace(sk, marka, &q, &[]);
+    if !swieze.is_empty() {
+        out.insert(
+            "swieze".to_owned(),
+            Value::Array(swieze.iter().map(swieze::Swiezy::wpis).collect()),
+        );
+        out.insert(
+            "swieze_info".to_owned(),
+            Value::String(
+                "nowsze słowa właściciela, jeszcze niewpisane do notatki: gdy notatka mówi co innego, obowiązują one, a z dwóch wpisów późniejszy"
+                    .to_owned(),
+            ),
+        );
+    }
     out.insert("wyniki".to_owned(), Value::Array(wyniki));
     out.insert(
         "info".to_owned(),

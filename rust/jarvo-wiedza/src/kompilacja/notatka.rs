@@ -657,7 +657,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 Ok(s) => s,
                 Err(_) => continue,
             };
-            if s.agent.is_empty() || self.lustro_pamieci(&s) {
+            // dwie wiadomości o jednym temacie to dwie zmiany, a nie dwie wersje notatki
+            if s.agent.is_empty() || s.typ == "temat" || self.lustro_pamieci(&s) {
                 continue;
             }
             let k = self.klucz_wersji(&s)?;

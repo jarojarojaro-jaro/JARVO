@@ -42,6 +42,11 @@ pub const LIMIT_TRESCI: usize = 6000;
 pub const LIMIT_PROB: i64 = 3;
 pub const LIMIT_AWARII: i64 = 10;
 pub const ODRZUCONE: &str = "odrzucone";
+/// Pola szkicu `temat` po założeniu albo znalezieniu tematu: jego ścieżka i czy powstał z tej prośby.
+pub const TEMAT_PROSBY: &str = "temat";
+pub const NOWY_TEMAT: &str = "temat_nowy";
+/// Pole szkicu: wiadomość właściciela, na którą agent go zapisał.
+pub const SLOWA: &str = "slowa";
 pub const ZROBIONE_DNI: i64 = 30;
 pub const KANDYDATOW: usize = 6;
 pub const ROWNOLEGLE: usize = 3;
@@ -572,8 +577,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let zastapione = self.zastapione(&do_zrobienia)?;
         let klient = KlientWektorow::nowy(&self.sk.stan, Some(WEKTORY_CZAS_NARZEDZIA_S));
         self.wektory = if klient.dostepny() { Some(klient) } else { None };
-        let (tematyczne, do_zrobienia) = self.szkice_tematow(&do_zrobienia);
-        self.prosby_o_tematy(ix, tematyczne, &mut wpisy)?;
+        let (tematyczne, reszta) = self.szkice_tematow(&do_zrobienia);
+        // treść prośby (decyzja, zmiana, stan) idzie potem tą samą drogą co każdy szkic
+        let mut do_zrobienia = self.prosby_o_tematy(ix, tematyczne, &mut wpisy)?;
+        do_zrobienia.extend(reszta);
         let do_len = do_zrobienia.len();
         let mut i = 0usize;
         let mut przerwany = false;
@@ -698,7 +705,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 } = odp;
                 self.zapisz_odpowiedz(&opis, &awaria);
                 let mut wyniki = wyniki_opt;
-                let wlasna = if wyniki.as_ref().is_some_and(|w| w.len() == 1) {
+                let cel_prosby = szkic.temat_prosby();
+                if let Some(cel) = &cel_prosby {
+                    if wyniki.is_none() && self._awaria.is_empty() && szkic.proby + 1 >= LIMIT_PROB {
+                        // model trzeci raz nie oddał wyniku: słowa właściciela wchodzą dosłownie do Dziennika
+                        wyniki = Some(Vec::new());
+                    }
+                    wyniki = wyniki.map(|w| self.wyniki_prosby(w, cel));
+                }
+                let wlasna = if cel_prosby.is_none() && wyniki.as_ref().is_some_and(|w| w.len() == 1) {
                     self.wlasna_notatka(&szkic)?
                 } else {
                     None
@@ -798,6 +813,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 if bledy.is_empty() {
                     // temat wskazany przez model jest celem także wtedy, gdy kod nie przyjął z wyniku żadnego wpisu
                     let mut cele = zapisane.clone();
+                    cele.extend(cel_prosby.filter(|c| !cele.contains(c)));
                     for w in wyniki_vec.iter().filter_map(Value::as_object) {
                         if let Some(rel) = self.wynik_tematu(w)?
                             && !cele.contains(&rel)
@@ -805,7 +821,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                             cele.push(rel);
                         }
                     }
-                    let dopisane = self.dopelnij(&szkic, &cele, &tresci_przed, &kand)?;
+                    let dopisane =
+                        self.dopelnij(&szkic, &cele, &tresci_przed, &kand, &tematy::bez_faktu(&wyniki_vec))?;
                     if dopisane > 0 {
                         opisy.push(format!("dopisane dosłownie ze szkicu: {dopisane}"));
                     }
@@ -813,8 +830,14 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         self.zapamietaj_cisze(&szkic)?;
                     }
                 }
+                let bez_sladu = bledy.is_empty() && zapisane.is_empty() && self.bez_sladu(&szkic, &kand)?;
                 zapisane_w_fali.extend(zapisane);
-                if !bledy.is_empty() {
+                if bez_sladu {
+                    self.odrzuc(&p)?;
+                    opisy.push(format!(
+                        "żadnego faktu z niego nie ma w skarbcu, zostaje w skrzynka/{ODRZUCONE}/"
+                    ));
+                } else if !bledy.is_empty() {
                     self.ink_raport("bledy", bledy.len() as i64);
                     let nieudana = self.nieudana_proba(&p, &szkic)?;
                     bledy.push(nieudana);
@@ -885,8 +908,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .map(str::to_owned)
     }
 
-    /// Prośby właściciela o temat idą przed resztą, po kolei: następne szkice widzą już nowy temat.
-    fn prosby_o_tematy(&mut self, ix: &mut Indeks, szkice: Vec<PathBuf>, wpisy: &mut Vec<String>) -> Result<(), Blad> {
+    /// Prośby właściciela o temat idą przed resztą, po kolei: następne szkice widzą już nowy temat. Zwraca te szkice:
+    /// mają zapisane, którego tematu dotyczą, a ich treść dopiero wejdzie do niego.
+    fn prosby_o_tematy(
+        &mut self,
+        ix: &mut Indeks,
+        szkice: Vec<PathBuf>,
+        wpisy: &mut Vec<String>,
+    ) -> Result<Vec<PathBuf>, Blad> {
+        let mut z_trescia = Vec::with_capacity(szkice.len());
         for p in szkice {
             let szkic = self.wczytaj_szkic(&p)?;
             let nazwa = szkic.plik.clone();
@@ -896,8 +926,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             }
             match self.prosba_tematu(ix, &szkic) {
                 Ok(opis) => {
-                    self.zrobione(&p)?;
-                    wpisy.push(format!("{nazwa}: {opis}"));
+                    wpisy.push(format!("{nazwa}: {}", opis.co));
+                    let mut fm = szkic.fm.clone();
+                    fm.insert(TEMAT_PROSBY.to_owned(), Value::String(opis.rel));
+                    fm.insert(NOWY_TEMAT.to_owned(), Value::Bool(opis.nowy));
+                    self.sk.zapisz_plik(&self.sk.rel(&p), &sklej(&fm, &szkic.body))?;
+                    z_trescia.push(p);
                 }
                 Err(e) => {
                     self.ink_raport("bledy", 1);
@@ -914,7 +948,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
             }
         }
-        Ok(())
+        Ok(z_trescia)
     }
 
     fn zapisz_wynik(&mut self, ile: usize, wpisy: &[String]) -> Result<(), Blad> {

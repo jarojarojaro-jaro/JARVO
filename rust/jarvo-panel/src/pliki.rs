@@ -1,5 +1,5 @@
 //! Pliki i zasoby panelu Jarva (hq/plugin/plugin_api.py): `GET /file`, `GET /host`, `POST /reveal`,
-//! `POST /upload` i `GET /zasoby/{nazwa:path}` bez prefiksu. Rodzic dokłada prefiks, klucz panelu i globalny
+//! `POST /upload`, `POST /file/bilet`, `GET /file/wersje` i `GET /zasoby/{nazwa:path}` bez prefiksu. Rodzic dokłada prefiks, klucz panelu i globalny
 //! CSRF zapisu. Ścieżki po rozwiązaniu dowiązań tylko w katalogach floty, blokada plików z poświadczeniami,
 //! `FileResponse` Starlette (ETag, Last-Modified, Range), kompresja bliźniakiem `.gz` i CSP sandbox.
 
@@ -11,15 +11,15 @@ use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::UNIX_EPOCH;
 
 use async_stream::stream;
 use axum::Router;
 use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use chrono::{DateTime, Local, TimeZone};
@@ -94,6 +94,8 @@ pub(crate) fn router(home: PathBuf) -> Router {
     };
     Router::new()
         .route("/file", get(file))
+        .route("/file/bilet", post(bilet))
+        .route("/file/wersje", get(wersje))
         .route("/host", get(host))
         .route("/reveal", post(reveal))
         .route("/upload", post(upload))
@@ -102,13 +104,111 @@ pub(crate) fn router(home: PathBuf) -> Router {
         .with_state(stan)
 }
 
+// ------------------------------------------------------------------------------------------- bilety
+
+/// `<video>`, zwykłe pobranie i Safari otwarte z ikony na iPhonie nie wyślą nagłówka z tokenem sesji. Bilet wpuszcza bez
+/// niego do jednego pliku: sam nic nie mówi o sesji i gaśnie po `BILET_S` od ostatniego użycia (film pyta o kolejne
+/// kawałki, więc bilet na jedno żądanie by nie wystarczył).
+const BILET_S: i64 = 600;
+const BILETOW: usize = 256;
+const TRASA_PLIKU: &str = "/api/plugins/jarvo-hq/file";
+
+/// Lżejsza wersja filmu wybierana jest raz, przy wydaniu biletu: zmiana pliku między kawałkami popsułaby odtwarzanie.
+struct Bilet {
+    sciezka: String,
+    lekka: Option<PathBuf>,
+    wygasa: i64,
+}
+
+static BILETY: LazyLock<Mutex<HashMap<String, Bilet>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) fn wydaj_bilet(sciezka: &str, lekka: Option<PathBuf>, teraz: i64) -> Option<String> {
+    let mut bajty = [0u8; 24];
+    getrandom::getrandom(&mut bajty).ok()?;
+    let numer = hex(&bajty);
+    let mut bilety = BILETY.lock().unwrap_or_else(|e| e.into_inner());
+    bilety.retain(|_, b| b.wygasa > teraz);
+    if bilety.len() >= BILETOW
+        && let Some(najstarszy) = bilety.iter().min_by_key(|(_, b)| b.wygasa).map(|(k, _)| k.clone())
+    {
+        bilety.remove(&najstarszy);
+    }
+    let bilet = Bilet {
+        sciezka: sciezka.to_owned(),
+        lekka,
+        wygasa: teraz + BILET_S,
+    };
+    bilety.insert(numer.clone(), bilet);
+    Some(numer)
+}
+
+/// Ścieżka i lżejsza wersja z ważnego biletu; użycie przedłuża bilet.
+fn plik_z_biletu(numer: &str, teraz: i64) -> Option<(String, Option<PathBuf>)> {
+    let mut bilety = BILETY.lock().unwrap_or_else(|e| e.into_inner());
+    let b = bilety.get_mut(numer).filter(|b| b.wygasa > teraz)?;
+    b.wygasa = teraz + BILET_S;
+    Some((b.sciezka.clone(), b.lekka.clone()))
+}
+
+/// Odczyt `/file` z ważnym biletem przechodzi obie bramy bez sesji. `sciezka` musi być kanoniczna.
+pub(crate) fn wpuszcza_bilet(metoda: &Method, sciezka: &str, query: Option<&str>) -> bool {
+    (metoda == Method::GET || metoda == Method::HEAD)
+        && sciezka == TRASA_PLIKU
+        && parametry_zapytania(query)
+            .get("bilet")
+            .is_some_and(|b| plik_z_biletu(b, teraz_sekundy()).is_some())
+}
+
+fn lekka_dla_biletu(stan: &Stan, raw: &str, plik: &Path, zadanie: &Value) -> Option<PathBuf> {
+    if zadanie["oryginal"] == true || crate::media::media_kind(plik) != Some("video") {
+        return None;
+    }
+    let gotowa = crate::lekka::gotowa(&stan.home, plik);
+    if gotowa.is_none() {
+        crate::lekka::zlec(&stan.home, raw);
+    }
+    gotowa
+}
+
+/// Rozmiar oryginału i lżejszej wersji (`null`, gdy jej nie ma): menu pliku pokazuje „Pobierz oryginał” z rozmiarem.
+async fn wersje(State(stan): State<Stan>, request: Request) -> Response {
+    let parametry = parametry_zapytania(request.uri().query());
+    let Ok(Some(plik)) = bezpieczna_sciezka(&stan, parametry.get("path").map_or("", String::as_str)) else {
+        return odpowiedz_detail(404, DETAIL_PLIK);
+    };
+    let bajty = |p: &Path| std::fs::metadata(p).ok().map(|m| m.len());
+    let lekka = crate::lekka::gotowa(&stan.home, &plik).and_then(|p| bajty(&p));
+    crate::odpowiedz_json(200, &json!({"oryginal": bajty(&plik), "lekka": lekka}))
+}
+
+async fn bilet(State(stan): State<Stan>, request: Request) -> Response {
+    let Ok(cialo) = axum::body::to_bytes(request.into_body(), 64 * 1024).await else {
+        return blad_wewnetrzny();
+    };
+    let wartosc = serde_json::from_slice::<Value>(&cialo).unwrap_or(Value::Null);
+    let raw = wartosc["path"].as_str().unwrap_or("");
+    match bezpieczna_sciezka(&stan, raw) {
+        Ok(Some(plik)) => match wydaj_bilet(raw, lekka_dla_biletu(&stan, raw, &plik, &wartosc), teraz_sekundy()) {
+            Some(b) => crate::odpowiedz_json(200, &json!({"bilet": b})),
+            None => blad_wewnetrzny(),
+        },
+        Ok(None) => odpowiedz_detail(404, DETAIL_PLIK),
+        Err(_) => blad_wewnetrzny(),
+    }
+}
+
 // ------------------------------------------------------------------------------------------- trasy
 
 async fn file(State(stan): State<Stan>, request: Request) -> Response {
     let parametry = parametry_zapytania(request.uri().query());
     let mut bledy: Vec<Value> = Vec::new();
-    let raw = match parametry.get("path") {
-        Some(v) => Some(v.clone()),
+    let z_biletu = parametry.get("bilet").map(|b| plik_z_biletu(b, teraz_sekundy()));
+    if z_biletu == Some(None) {
+        return odpowiedz_detail(404, "Link do pliku wygasł. Otwórz plik jeszcze raz.");
+    }
+    let (z_biletu, lekka) = z_biletu.flatten().unzip();
+    let raw = match z_biletu.or_else(|| parametry.get("path").cloned()) {
+        Some(v) => Some(v),
         None => {
             blad_pola(&mut bledy, "missing", "path", MSG_MISSING, Value::Null);
             None
@@ -150,17 +250,21 @@ async fn file(State(stan): State<Stan>, request: Request) -> Response {
     } else {
         None
     };
-    let filename = if download { Some(nazwa_path(&sciezka)) } else { None };
+    let lekka = lekka.flatten().filter(|p| p.is_file());
+    let nazwa = match &lekka {
+        Some(_) => nazwa_path(&sciezka.with_extension("mp4")),
+        None => nazwa_path(&sciezka),
+    };
     let naglowki = vec![
         ("x-content-type-options".to_owned(), "nosniff".to_owned()),
         ("content-security-policy".to_owned(), CSP_PLIK.to_owned()),
         ("cache-control".to_owned(), CACHE_PLIK.to_owned()),
     ];
     plik_http(
-        sciezka,
+        lekka.unwrap_or(sciezka),
         media,
         naglowki,
-        filename,
+        download.then_some(nazwa),
         if download { "attachment" } else { "inline" },
         request.headers(),
     )

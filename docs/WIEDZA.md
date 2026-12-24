@@ -599,6 +599,11 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 - **Na słowa właściciela.** „Załóż temat X”, „połącz X z Y”: `wiedza_zapisz` z `typ: temat` i `polacz_z` (CLI: `jarvo skrypt
   wiedza zapisz --typ temat --polacz-z …`). Dołączana duża notatka oddaje swoje sekcje w całości, a jej ścieżka prowadzi
   do tematu (archiwum z następcą).
+  Prośba niesie też treść: po założeniu albo znalezieniu tematu szkic dostaje pole `temat` i idzie dalej jak każdy inny. Narzędzie
+  dokłada do niego wiadomość właściciela (`slowa`), więc każda decyzja, także pierwsza, ma jego cytat; zmiana zastępuje starą
+  linię, a czego model nie przypisze, kod dopisuje do Dziennika. „W skrócie” nie podaje liczby z linii zastąpionej.
+- **Nic nie ginie.** Szkic, którego żadnego faktu nie ma w skarbcu (model go odrzucił), trafia do `skrzynka/odrzucone/`, którego
+  nikt nie kasuje, a nie do `zrobione/`.
 - **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (zdanie „W skrócie”, stan, decyzje i linie
   najbliższe pytaniu, do ok. 3000 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
   tematów nie widzi.
@@ -657,6 +662,13 @@ z ostatnich 12 godzin (`jarvo/rozmowy.py`, tylko odczyt `state/rozmowy.db`), a l
 **Polski i angielski.** Właściciel pisze w jednym z nich albo miesza je w jednej wiadomości, a notatki bywają w drugim. Każda lista
 słów pamięci ma więc obie części: `Slowa::nowe(pl, en)` i `wzor(ramka, pl, en)` z `rust/jarvo-skarbiec/src/jezyki.rs` nie przyjmą
 pustej, a w kompozytorze tak samo `NIEZNACZACE_W`. Nową listę zakładaj tylko tak. Testy każdej listy mają przykłady w obu językach.
+
+**Świeże słowa właściciela** (`rust/jarvo-wiedza/src/swieze.rs`). Notatkę zmienia dopiero kompilacja, a pytanie może paść od razu
+po zmianie decyzji. Przypomnienie i `wiedza_szukaj` (pole `swieze`) pokazują więc szkice czekające w `skrzynka/`, nad tematem
+i notatkami, z datą, godziną i cytatem: gdy notatka mówi co innego, obowiązują one, a z dwóch wpisów późniejszy. Wchodzą tylko szkice
+ze słowami właściciela: linie wyciągu z potwierdzonym cytatem i `wiedza_zapisz`, gdy treść pochodzi ze zdania, które właściciel napisał
+w tej turze (pole `cytat` szkicu). Pytanie, prośba („napisz maila, że 5 dni”), polecenie szukania i wiadomość automatu nie są decyzją.
+Szkic po kompilacji albo odrzuceniu wychodzi ze skrzynki i znika z tej warstwy. Dopasowanie po słowach, bez modelu i wektorów.
 
 **Zdania pasujące do pytania** (`rust/jarvo-wiedza/src/zdanie.rs`). Streszczenie mówi, o czym jest notatka, a odpowiedź stoi zwykle
 niżej. Pierwsza notatka przypomnienia pokazuje do 4 takich zdań, druga do 2, dalsze po jednym, z nazwą sekcji. Liczą się słowa

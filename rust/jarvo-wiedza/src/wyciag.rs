@@ -205,6 +205,30 @@ pub(crate) fn cytaty_linii(linia: &str) -> Vec<&str> {
         .collect()
 }
 
+/// (treść, cytat) linii wyciągu, które kontrola cytatów uznała za słowa właściciela: zasady, decyzje i fakty.
+pub(crate) fn ustalenia_wlasciciela(tresc: &str) -> Vec<(&str, &str)> {
+    let mut ranga = None;
+    let mut out = Vec::new();
+    for l in tresc.lines() {
+        if let Some(nazwa) = l.strip_prefix("## ") {
+            ranga = numer_sekcji(nazwa);
+        } else if matches!(ranga, Some(0..=2))
+            && !ma_dopisek(l)
+            && let Some(linia) = l.strip_prefix("- ")
+            && let Some(g) = RE_CYTAT.captures(linia).and_then(|c| c.get(1))
+        {
+            let bez_pola = linia[..g.start()].rsplit_once('|').map_or("", |(przed, _)| przed);
+            out.push((bez_pola.trim(), w_cudzyslowie(g.as_str())));
+        }
+    }
+    out
+}
+
+/// Wiadomość automatu albo operatora, nie właściciela.
+pub(crate) fn od_automatu(wiadomosc: &str) -> bool {
+    RE_NADAWCA_AUTOMAT.is_match(wiadomosc) || RE_NADAWCA_OPERATOR.is_match(wiadomosc)
+}
+
 /// Sam cytat z pola, bez dopisku za cudzysłowem.
 fn w_cudzyslowie(pole: &str) -> &str {
     let poczatek = pole.char_indices().find(|(_, c)| matches!(c, '„' | '"' | '“'));
@@ -1207,7 +1231,7 @@ fn po_frazie<'a>(slowa: &'a [String], fraza: &str) -> Option<&'a [String]> {
     Some(reszta)
 }
 
-fn zaczyna_sie_prosba(zdanie: &str) -> bool {
+pub(crate) fn zaczyna_sie_prosba(zdanie: &str) -> bool {
     let slowa: Vec<String> = slowa_cytatu(zdanie).into_iter().map(|(s, _)| s).collect();
     PROSBY.iter().any(|j| {
         let mut s = slowa.as_slice();

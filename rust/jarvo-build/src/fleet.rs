@@ -790,7 +790,7 @@ pub fn load_fleet(
         dostepni: HashSet::new(),
     };
     if let Some(n) = &n {
-        let dane = plik_nakladki(n, "fleet.yaml", &["agents", "wlasciciel"])?;
+        let dane = plik_nakladki(n, "fleet.yaml", &["agents", "dostawcy", "wlasciciel"])?;
         let wpisy = dane
             .get("agents")
             .and_then(Value::as_array)
@@ -861,6 +861,18 @@ pub fn load_fleet(
                 .unwrap_or_default();
             lista.extend(wpisy.iter().cloned());
             raw_map.insert("agents".to_owned(), Value::Array(lista));
+            // Dostawcy modeli tej instalacji stoją przed publicznymi, więc ich model zapasowy idzie pierwszy.
+            if let Some(Value::Object(wlasni)) = dane.get("dostawcy")
+                && let Some(models) = raw_map.get_mut("models").and_then(Value::as_object_mut)
+            {
+                let mut razem = wlasni.clone();
+                if let Some(Value::Object(publiczni)) = models.get("dostawcy") {
+                    for (nazwa, d) in publiczni {
+                        razem.entry(nazwa.clone()).or_insert_with(|| d.clone());
+                    }
+                }
+                models.insert("dostawcy".to_owned(), Value::Object(razem));
+            }
         }
         for entry in &wpisy {
             fleet.agents.push(_agent(&app, entry, Some(n.as_path()), false)?);
@@ -1915,4 +1927,37 @@ pub fn pobierz<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
 /// Pomocnicze: `pole_or_tekst(v, k)`.
 pub fn tekst_pola(v: &Value, k: &str) -> String {
     pole_or_tekst(v, k)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn dostawca_nakladki_jest_pierwszym_zapasem_i_dziala_tylko_z_plikiem_klucza() {
+        let t = std::env::temp_dir().join(format!("jarvo-naklad-{}", std::process::id()));
+        let (app, nakl, konfig) = (t.join("app"), t.join("nakl"), t.join("konfig"));
+        for k in [&app, &nakl, &konfig.join("a")] {
+            std::fs::create_dir_all(k).unwrap();
+        }
+        std::fs::write(
+            app.join("fleet.yaml"),
+            "agents: []\nmodels:\n  dostawcy:\n    publiczny: {api: 'https://p', key_env: P, plik_klucza: p.env, zapasowy: mp}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            nakl.join("fleet.yaml"),
+            "agents: []\ndostawcy:\n  wlasny: {api: 'https://w', key_env: W, plik_klucza: a/w.env, zapasowy: mw}\n",
+        )
+        .unwrap();
+        let mut fleet = load_fleet(&app, &Env::default(), Some(Some(&nakl)), Some(None), &mut |_| Ok(())).unwrap();
+        let nazwy: Vec<String> = fleet.dostawcy().into_iter().map(|(n, _)| n).collect();
+        assert_eq!(nazwy, ["wlasny", "publiczny"]);
+        std::fs::write(konfig.join("p.env"), "").unwrap();
+        assert_eq!(fleet.ustaw_dostepnych(Some(&konfig)).len(), 1);
+        std::fs::write(konfig.join("a/w.env"), "").unwrap();
+        fleet.ustaw_dostepnych(Some(&konfig));
+        assert_eq!(fleet.providers_hermesa().keys().collect::<Vec<_>>(), ["wlasny", "publiczny"]);
+        std::fs::remove_dir_all(&t).unwrap();
+    }
 }

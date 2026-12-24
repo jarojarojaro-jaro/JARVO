@@ -174,7 +174,8 @@ Pole `model: {provider, default}` daje agentowi model spoza poziomów floty u do
 `fleet.yaml` (np. Numes z darmowymi modelami). Działa tylko w instalacji z plikiem klucza tego dostawcy
 (`<dane>/jarvo/konfig/<plik_klucza>`): build wpisuje wtedy `providers:` do każdego profilu, a agentowi model,
 podagentów na tym samym modelu i `fallback_providers` z jego `model_tier` u dostawcy floty na początku, więc 429 albo
-błąd dostawcy przechodzi na flotę. Bez pliku klucza agent zostaje na `model_tier`.
+błąd dostawcy przechodzi na flotę. Bez pliku klucza agent zostaje na `model_tier`. Nakładka prywatna może mieć własne
+`dostawcy:` w tym samym formacie; ich `zapasowy` idzie na liście przed publicznymi.
 
 **Inżynier floty to dodatek instalacji.** Publiczny Jarvo nie zna nikogo, kto zmienia kod floty: czego nie zrobi sam
 (kod floty, konfiguracja agentów i Hermesa, `sudo`, plik poza jego zapisem), mówi właścicielowi jednym zdaniem razem

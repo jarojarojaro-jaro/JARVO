@@ -423,6 +423,18 @@ pub fn bez_zrodel(tresc: &str) -> String {
     ZRODLA_RE.replace_all(tresc, "").trim().to_owned()
 }
 
+/// Samo zdanie wpisu: bez daty, cytatu, dopisku o zastąpionej linii i źródła.
+pub fn sama_tresc(linia: &str) -> String {
+    let t = bez_zrodel(data_i_tresc(linia).1);
+    let koniec = [" Cytat: „", " Quote: “"]
+        .iter()
+        .chain(&napisy::ZASTEPUJE)
+        .filter_map(|z| t.find(z))
+        .min()
+        .unwrap_or(t.len());
+    t[..koniec].to_owned()
+}
+
 /// Liczba z pola stanu albo zero.
 pub fn liczba(v: Option<&Value>) -> i64 {
     match v {
