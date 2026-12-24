@@ -198,7 +198,7 @@ def test_wazne_do_w_wyszukiwaniu_i_przypomnieniu(srodowisko, termin):
     if termin < w.dzis():
         assert linia.endswith(f"(po terminie ważności {termin}: sprawdź, zanim użyjesz)")
     else:
-        assert "po terminie ważności" not in linia and termin not in linia
+        assert "po terminie ważności" not in linia
     assert wyniki[0]["wazne_do"] == termin
 
 
@@ -234,7 +234,7 @@ def test_przypomnienie_piec_ze_streszczeniem_i_piec_samych_sciezek(srodowisko):
     r = p.prefetch("kiedy kurier odbiera paczkę?")
     linie = [x for x in r.splitlines() if x.startswith("- `")]
     assert len(linie) == 10 and len(r) <= pl.MAX_PRZYPOMNIENIA
-    assert all("`: " in x for x in linie[:5]) and all(x.endswith("`") for x in linie[5:])
+    assert all("` (2026-09-30): " in x for x in linie[:5]) and all(x.endswith("` (2026-09-30)") for x in linie[5:])
     wpis = json.loads((root / "jarvo" / "state" / "wiedza-przypomnienia.jsonl").read_text(encoding="utf-8").splitlines()[-1])
     assert len(wpis["notatki"]) == 10
 
