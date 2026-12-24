@@ -1283,6 +1283,9 @@ innych kanałów etap 6.
   albo mocno powiększonym ekranie (`is-maly`) pasek jedzie z treścią. Odpowiedzi i krok są w `localStorage`
   (`jarvo.poznanie.szkic.v1`), dopóki serwer ich nie zapisze, więc odświeżenie strony niczego nie gubi. `GET
   /app/poznanie` wypełnia pola tym, co już zapisane; puste pole idzie do `POST` tylko po udanym `GET`, bo puste kasuje.
+  - **Klawiatura telefonu**: gdy zabiera ekran, zostają pytanie, pole i przycisk (`data-pisze`, funkcja `uklad`), od 360 × 329
+    bez przewijania. Klawisz klawiatury idzie dalej, w opowieści daje nową linię. Stuknięty przycisk nie zabiera polu fokusu,
+    a pełny układ wraca od razu w docelowym miejscu, więc zjazd klawiatury niczego nie przesuwa.
   - **Scena** (pakiet `budynek`, wczytuje go tylko pierwsze spotkanie): hol, biuro Jarva z tablicą, pokoje pokazu
     (`37-budynek-pokaz.js`: ekran w pokoju to funkcja postępu 0..1, gotowy wynik rysuje się raz) i ulica z wieżą zespołu,
     wszystko w stylu 16-bit w jednym buforze pikseli na `<canvas>`. Jeden piksel rysunku to całkowita liczba pikseli ekranu

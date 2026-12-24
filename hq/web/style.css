@@ -1702,6 +1702,25 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-poz[data-krok="cel"] .j-poz-wybory button { padding-inline: 10px; font-size: 15px; }
   .j-poz-tak-nie .j-poz-rys { width: 96px; }
 }
+/* otwarta klawiatura telefonu (`data-pisze`, 37-poznajmy.js): zostaje pytanie, pole i przycisk, najniżej w 360 × 329. Scena stoi
+   niewidoczna w swoim rozmiarze. Bez zmiany animacji: ruszyłaby od nowa po schowaniu klawiatury */
+.jarvo-app .j-poz[data-pisze] { height: auto; min-height: 100%; grid-template-rows: auto auto 1fr; overflow: clip; }
+.jarvo-app .j-poz[data-pisze] > .j-bud { position: absolute; inset: 0 0 auto; height: var(--scena-h); visibility: hidden; }
+.jarvo-app .j-poz[data-pisze] > .j-poz-tresc { grid-area: 3 / 1; height: auto; min-height: 0; justify-content: flex-start; gap: 10px; padding: 8px var(--bok) 6px; box-shadow: none; }
+.jarvo-app .j-poz[data-pisze] .j-napis { --n: 2px !important; margin: 0; }
+.jarvo-app .j-poz[data-pisze] :is(.j-poz-o, .j-poz-drobne, .j-poz-zdania, .j-poz-wybory, .j-poz-kupony) { display: none; }
+.jarvo-app .j-poz[data-pisze] .j-poz-imie { width: calc(100% - 8px); }
+.jarvo-app .j-poz[data-pisze] .j-poz-kartka { flex: 1 1 96px; min-height: 96px; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje { position: static; margin: 0; padding: 4px; background: none; box-shadow: none; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje > .j-btn-glowny { display: inline-flex; min-height: 46px; }
+.jarvo-app .j-poz[data-pisze] .j-poz-tresc > .j-poz-akcje > :not(.j-btn-glowny, .j-poz-blad), .jarvo-app .j-poz[data-pisze][data-krok="mozg"] .j-poz-tresc > .j-poz-akcje { display: none; }
+.jarvo-app .j-poz[data-pisze] .j-mozg-panel { height: auto; }
+.jarvo-app .j-poz[data-pisze] .j-mozg-tresc:has(> .j-poz-blad) > .j-mozg-o { display: none; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] > .j-poz-tresc { gap: 6px; padding-block: 4px 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie { gap: 8px; margin-block: 3px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-imie input { min-height: 44px; padding-block: 7px 10px; }
+.jarvo-app .j-poz[data-pisze][data-krok="firma"] .j-poz-e { margin: 0; overflow: hidden; font-size: 14px; text-overflow: ellipsis; white-space: nowrap; }
+.jarvo-app .j-poz[data-pisze="ciasno"] :is(.j-poz-gora, h1, .j-poz-e) { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .j-poz-tresc, .j-poz-haslo, .j-pokaz-teksty > .is-teraz, .j-poz-mowa, .j-tab > ul > li, .j-tab-obrys, .j-mozg-tresc { animation: none !important; }
 }

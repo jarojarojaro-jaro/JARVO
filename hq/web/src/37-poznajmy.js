@@ -467,8 +467,8 @@ function MozgKlucz({ gotowe, wejscie, lista }) {
   const rejestracja = (dostawcy.find((d) => d.id === id) || {}).rejestracja;
   return html`<div class="j-mozg-tresc">
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.klucz_etykieta")}</span>
-      <input ref=${wejscie} type="password" value=${klucz} maxLength="400" autoComplete="off" spellCheck="false"
-        autoCapitalize="off" placeholder=${T("poz.klucz_przyklad")} data-klucz="" disabled=${st.trwa}
+      <input ref=${wejscie} type="password" enterKeyHint="go" value=${klucz} maxLength="400" autoComplete="off" spellCheck="false"
+        autoCapitalize="off" placeholder=${T("poz.klucz_przyklad")} data-klucz="" readOnly=${st.trwa}
         onInput=${(e) => { setKlucz(e.target.value); setSt({ trwa: false, blad: null }); }}
         onKeyDown=${(e) => { if (e.key === "Enter") wyslij(e); }}/></label>
     <label class="j-poz-pole"><span class="j-poz-e">${T("poz.klucz_dostawca")}</span>
@@ -854,7 +854,7 @@ function PoleRosnace({ pole, ustaw, ...p }) {
     el.style.height = "auto";
     el.style.height = `${el.scrollHeight}px`;
   }, [p.value]);
-  return html`<textarea ref=${ref} rows="1" enterKeyHint="next" ...${p} onInput=${(e) => ustaw(e.target.value.replace(/\s*\n\s*/g, " "))}
+  return html`<textarea ref=${ref} rows="1" enterKeyHint="go" ...${p} onInput=${(e) => ustaw(e.target.value.replace(/\s*\n\s*/g, " "))}
     onKeyDown=${(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); e.currentTarget.form.requestSubmit(); } }}></textarea>`;
 }
 
@@ -912,7 +912,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const [sesja, setSesja] = useState({ start: false, blad: null });   // „Mam mózg. Zaczynam pierwszą sesję.”
   const [postep, setPostep] = useState(0);
   const [pisze, setPisze] = useState(false);
-  const [niski, setNiski] = useState("");                 // mało miejsca: „niski” = klawiatura telefonu, „maly” = mały albo powiększony ekran
+  const [niski, setNiski] = useState("");                 // mało miejsca: „niski” = niskie okno, „maly” = mały albo powiększony ekran; klawiatura telefonu to `data-pisze`
   const [przewiniete, setPrzewiniete] = useState(false);  // górna belka dostaje tło, gdy treść wjeżdża pod nią
   const [uciete, setUciete] = useState(0);                // ile znaków opowieści się nie zmieściło
   const [zapalony, setZapalony] = useState(false);        // finał: nagłówek zmienia się, gdy zapali się szyld na dachu
@@ -962,22 +962,43 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   useEffect(() => {
     const ekran = korzen.current && korzen.current.parentElement;
     if (!ekran) return undefined;
-    const obs = new ResizeObserver(() => {
-      const w = ekran.clientWidth, h = ekran.clientHeight;
-      setNiski(w >= 1024 ? "" : w < 330 || h < 400 ? "maly" : h < 560 ? "niski" : "");
-      requestAnimationFrame(odslon);
-    });
+    const obs = new ResizeObserver(() => { uklad(); requestAnimationFrame(odslon); });
     // pole, w którym ktoś pisze, stoi zawsze nad dolnym paskiem, także gdy klawiatura telefonu zabierze pół ekranu
-    const wPole = () => { requestAnimationFrame(odslon); setTimeout(odslon, 350); };
+    const wPole = () => { uklad(); requestAnimationFrame(odslon); setTimeout(odslon, 350); };
+    const zPola = () => setTimeout(uklad, 0);           // po fokusie następnego pola
     const przewija = () => setPrzewiniete(ekran.scrollTop > 6);
     obs.observe(ekran);
     ekran.addEventListener("focusin", wPole);
+    ekran.addEventListener("focusout", zPola);
     ekran.addEventListener("scroll", przewija, { passive: true });
-    return () => { obs.disconnect(); ekran.removeEventListener("focusin", wPole); ekran.removeEventListener("scroll", przewija); };
+    return () => { obs.disconnect(); clearTimeout(pelny.current.t); ekran.removeEventListener("focusin", wPole); ekran.removeEventListener("focusout", zPola); ekran.removeEventListener("scroll", przewija); };
   }, [obraz]);
+  // klawiatura telefonu: `data-pisze` zwija scenę i dopiski (style.css), żeby pole i „Dalej” stały nad nią razem. Gdy fokus
+  // schodzi z pola, od razu wraca pełny układ, liczony z wysokości bez klawiatury (--j-vh), więc jej zjazd niczego nie rusza.
+  // Scena pod spodem trzyma rozmiar (--scena-h) i gra dalej. Atrybut stoi poza Reactem, bo musi zmienić się w tej samej klatce
+  const pelny = useRef({ w: 0, h: 0, t: 0, scena: 0 });
+  const uklad = () => {
+    const k = korzen.current, ekran = k && k.parentElement;
+    if (!ekran) return;
+    const w = ekran.offsetWidth, h = ekran.clientHeight, p = pelny.current, a = document.activeElement;
+    clearTimeout(p.t);
+    if (p.w !== w || h > p.h || w >= 1024 || !window.matchMedia("(pointer: coarse)").matches) { p.w = w; p.h = h; }
+    const zakryte = h < p.h, wPolu = h < p.h - 120 && k.contains(a) && a.matches("textarea, input");
+    if (wPolu) k.style.setProperty("--scena-h", `${p.scena}px`);
+    if (wPolu) k.dataset.pisze = h < 300 ? "ciasno" : ""; else delete k.dataset.pisze;      // „ciasno” = telefon w poziomie
+    if (zakryte) k.style.setProperty("--j-vh", `${p.h}px`); else k.style.removeProperty("--j-vh");
+    const scena = k.querySelector(".j-bud");
+    if (!wPolu && scena) p.scena = scena.offsetHeight;
+    // klawiatura wjeżdża i zjeżdża stopniami, więc niższą wysokość bez pola uznajemy dopiero, gdy się ustoi (podzielony ekran)
+    if (zakryte && !wPolu) p.t = setTimeout(() => { p.h = 0; uklad(); }, 900);
+    setNiski(w >= 1024 ? "" : w < 330 || p.h < 400 ? "maly" : p.h < 560 ? "niski" : "");
+  };
+  // stuknięty przycisk nie zabiera polu fokusu: klawiatura i układ stoją, dopóki kliknięcie nie zadziała
+  const trzymajPole = (e) => { if ("pisze" in korzen.current.dataset && e.target.closest("button")) e.preventDefault(); };
   const odslon = () => {
     const pole = document.activeElement, k = korzen.current, ekran = k && k.parentElement;
     if (!ekran || !k.contains(pole) || !/^(INPUT|TEXTAREA|SELECT)$/.test(pole.tagName)) return;
+    if (ekran.clientHeight < pelny.current.h && !("pisze" in k.dataset)) return;      // klawiatura właśnie zjeżdża
     const pasek = k.querySelector(".j-poz-tresc > .j-poz-akcje"), r = pole.getBoundingClientRect(), e = ekran.getBoundingClientRect();
     const dol = e.bottom - (pasek && getComputedStyle(pasek).position === "sticky" ? pasek.offsetHeight : 0) - 14;
     const gora = e.top + k.querySelector(".j-poz-gora").offsetHeight + 10;
@@ -986,7 +1007,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   };
   useEffect(odslon, [d, zapis.blad, uciete, niski]);
   const etap = final ? "final" : krok === "firma" && d.maFirme ? "firma-tak" : krok;
-  React.useLayoutEffect(() => { zmiana.current = zmiana.current === null ? -PO_ZMIANIE_MS : performance.now(); }, [etap]);      // pierwszy ekran klika się od razu
+  React.useLayoutEffect(() => { zmiana.current = zmiana.current === null ? -PO_ZMIANIE_MS : performance.now(); uklad(); }, [etap]);      // pierwszy ekran klika się od razu
   // tylko mysz i dotyk: kliknięcie z klawiatury ma detail 0
   const zaSzybko = (e) => e.detail > 0 && performance.now() - zmiana.current < PO_ZMIANIE_MS;
   // szkic w przeglądarce do zapisu na serwerze
@@ -1136,6 +1157,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const zapisz = async () => {
     if (zapis.trwa) return;
     Glos.odblokuj();
+    if (wejscie.current && "pisze" in korzen.current.dataset) wejscie.current.blur();      // klawiatura schodzi, bo zaraz widać plan na tablicy
     setZapis({ trwa: true, blad: null });
     try {
       await zapiszDane();
@@ -1207,7 +1229,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
   const cele = POZNANIE_CELE[d.maFirme ? "firma" : "inne"].map((k) => [k, T(`poz.cel.${k}`)]), wlasnyCel = cel && !cele.some(([, t]) => t === cel);
   if (obraz === "laduje") return html`<div class="j-poz" data-krok="witaj" aria-busy="true"></div>`;
 
-  return html`<div class=${cx("j-poz", final && "is-final", niski && `is-${niski}`, przewiniete && "is-przewiniete")} data-krok=${krok} data-zapala=${krok === "witaj" && swiatlo ? swiatlo : undefined} ref=${korzen} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
+  return html`<div class=${cx("j-poz", final && "is-final", niski && `is-${niski}`, przewiniete && "is-przewiniete")} data-krok=${krok} data-zapala=${krok === "witaj" && swiatlo ? swiatlo : undefined} ref=${korzen} onMouseDown=${trzymajPole} onPointerDown=${wczesnyDzwiek} onPointerUp=${wczesnyDzwiek}>
     <header class="j-poz-gora">
       <div class="j-poz-kto"><${Robot} r=${40} mowi=${mowi}/><b>Jarvo</b><${GlosFala} n=${7}/></div>
       <ol class="j-poz-kroki" aria-label=${T("poz.postep", { n: nr + 1, z: POZNANIE_KROKI.length })}>
@@ -1233,7 +1255,7 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${krok === "imie" && html`${naglowek(T("poz.h_imie"))}
         <p class="j-poz-o">${T("poz.imie_o")}</p>
         <label class="j-poz-pole j-poz-imie"><span class="j-sr">${T("poz.imie")}</span>
-          <input ref=${wejscie} value=${d.imie} maxLength="40" autoComplete="given-name" enterKeyHint="next" placeholder=${T("poz.imie_przyklad")} data-imie=""
+          <input ref=${wejscie} value=${d.imie} maxLength="40" autoComplete="given-name" enterKeyHint="go" placeholder=${T("poz.imie_przyklad")} data-imie=""
             onInput=${(e) => zmien({ imie: e.target.value })}/></label>
         <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !czyste })}</div>`}
       ${krok === "zajecie" && html`${naglowek(T("poz.h_zajecie"))}
@@ -1250,10 +1272,10 @@ function Poznajmy({ koniec, poczatek = "witaj" }) {
       ${krok === "firma" && d.maFirme && html`${naglowek(T("poz.h_firma_nazwa"))}
         <p class="j-poz-o">${T("poz.firma_nazwa_o")}</p>
         <label class="j-poz-pole j-poz-imie"><span class="j-sr">${T("poz.firma_nazwa")}</span>
-          <input ref=${wejscie} autoFocus=${!window.matchMedia("(pointer: coarse)").matches} value=${d.firma} maxLength="80" autoComplete="organization" enterKeyHint="next" placeholder=${T("poz.firma_przyklad")} data-firma-nazwa=""
+          <input ref=${wejscie} autoFocus=${!window.matchMedia("(pointer: coarse)").matches} value=${d.firma} maxLength="80" autoComplete="organization" enterKeyHint="go" placeholder=${T("poz.firma_przyklad")} data-firma-nazwa=""
             onInput=${(e) => zmien({ firma: e.target.value })}/></label>
         <label class="j-poz-pole j-poz-imie j-poz-mniejsze"><span class="j-poz-e">${T("poz.firma_linki")}</span>
-          <input value=${d.linki} maxLength="600" enterKeyHint="next" autoCapitalize="off" spellCheck="false" placeholder=${T("poz.firma_linki_przyklad")} data-firma-linki="" onInput=${(e) => zmien({ linki: e.target.value })}/></label>
+          <input value=${d.linki} maxLength="600" enterKeyHint="go" autoCapitalize="off" spellCheck="false" placeholder=${T("poz.firma_linki_przyklad")} data-firma-linki="" onInput=${(e) => zmien({ linki: e.target.value })}/></label>
         <div class="j-poz-akcje">${glowny(T("poz.dalej"), { disabled: !d.firma.trim() && !linkiFirmy.length && !wpisy.length })}
           <button type="button" class="j-link" data-firma="nie" onClick=${() => { zmien({ maFirme: false }); dalej(); }}>${T("poz.firma_nie")}</button>${wroc}</div>`}
       ${krok === "cel" && html`${naglowek(T("poz.h_cel"))}
