@@ -3175,6 +3175,63 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-osf-szukaj input { font-size: 16px; }
   .j-osf-ul.is-szukanie .j-osf-l { grid-template-areas: "godz kto czas stan" "godz tytul tytul zas"; }
 }
+/* Teraz we flocie (65-os-teraz.js): pasek serwera podzielony między prace, pozostałe maszyny, lista prac; kolor paska
+   wiersza to kolor jego części na pasku serwera, kreska na pasku to limit prac floty */
+.j-ost { display: grid; grid-template-columns: minmax(0, 1fr); box-shadow: inset 0 -1px 0 var(--j-linia-2); padding-bottom: 6px; }
+.j-ost p { margin: 0; }
+.j-ost-serwer { display: grid; gap: 8px; padding: 14px 12px 12px; }
+.j-ost-s-g { display: flex; align-items: baseline; gap: 10px; font-size: 15px; line-height: 20px; color: var(--j-tekst); }
+.j-ost-s-g b { font-weight: 600; }
+.j-ost-s-g em { font-style: normal; color: var(--j-wolny); }
+.j-ost-s-g strong { margin-left: auto; font: 600 20px/24px var(--j-font-mono); font-variant-numeric: tabular-nums; }
+.j-ost-serwer.is-zajeta em, .j-ost-serwer.is-pelna em { color: var(--j-uwaga); }
+.j-ost-serwer.is-przeciazona em, .j-ost-serwer.is-przeciazona strong { color: var(--j-blad); }
+.j-ost-pasek { position: relative; display: flex; gap: 1px; height: 16px; background: var(--j-wneka); box-shadow: inset 0 0 0 1px var(--j-linia-2); overflow: hidden; }
+.j-ost-pasek i { flex: none; min-width: 2px; transition: width .4s var(--j-ease); }
+.j-ost-pasek .is-tlo { background: var(--j-krawedz); }
+.j-ost-limit { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--j-tekst); }
+.j-ost-zdanie { font-size: 15px; line-height: 21px; color: var(--j-tekst); }
+.j-ost > .j-ost-zdanie, .j-ost-stare { padding: 12px; }
+.j-ost-stare { color: var(--j-uwaga); font-size: 14px; line-height: 20px; }
+.j-ost-maszyny { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+.j-ost-maszyny li { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; min-width: 0; padding: 7px 9px; background: var(--j-tlo-karta); box-shadow: inset 2px 0 0 var(--j-wolny); font-size: 13px; line-height: 18px; }
+.j-ost-maszyny b { font-weight: 600; color: var(--j-tekst); white-space: nowrap; }
+.j-ost-maszyny em { font-style: normal; color: var(--j-tekst-2); white-space: nowrap; }
+.j-ost-maszyny span { grid-column: 1 / -1; min-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--j-tekst-2); }
+.j-ost-maszyny .is-brak { box-shadow: inset 2px 0 0 var(--j-krawedz); }
+.j-ost-maszyny .is-pracuje, .j-ost-maszyny .is-zajeta, .j-ost-maszyny .ma-prace { box-shadow: inset 2px 0 0 var(--j-uwaga); }
+.j-ost-maszyny .is-pelna { box-shadow: inset 2px 0 0 var(--j-blad); }
+.j-ost-maszyny .is-spi, .j-ost-maszyny .is-niedostepna { box-shadow: inset 2px 0 0 var(--j-krawedz); }
+.j-ost-w { box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-ost-l { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; gap: 1px 10px; align-items: baseline; width: 100%; padding: 8px 12px 8px 0; border: 0; background: none;
+  color: var(--j-tresc); font: inherit; font-size: 14px; line-height: 20px; text-align: left; cursor: pointer; }
+.j-ost-l:hover { background: var(--j-tlo-hover); }
+.j-ost-l:focus-visible, .j-ost-zwin:focus-visible { outline: 2px solid var(--j-fokus); outline-offset: -2px; }
+.j-ost-l > i { grid-row: 1 / span 3; align-self: stretch; }
+.j-ost-l > * { min-width: 0; }
+.j-ost-kto { font-weight: 600; color: var(--j-tekst); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ost-kto em { margin-left: 8px; font-style: normal; font-weight: 500; font-size: 12.5px; color: var(--j-uwaga); }
+.j-ost-w.is-pytanie .j-ost-kto em { color: var(--j-pytanie); }
+.j-ost-ile { font: 500 14px/20px var(--j-font-mono); font-variant-numeric: tabular-nums; color: var(--j-tekst-2); }
+.j-ost-ile.is-duzo { color: var(--j-tekst); font-weight: 700; }
+.j-ost-op, .j-ost-meta { grid-column: 2 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.j-ost-op { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+.j-ost-meta { font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-w.is-otwarty > .j-ost-l { background: var(--j-tlo-3); }
+.j-ost-w .j-osf-pelny { padding: 10px 14px 14px; }
+.j-ost .j-ost-caly { margin-bottom: 10px; font-size: 14px; line-height: 20px; color: var(--j-tekst); }
+.j-ost-proc { list-style: none; margin: 0; padding: 0; font-size: 12.5px; line-height: 18px; }
+.j-ost-proc li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 3px 0; }
+.j-ost-proc code { font: 400 12px/18px var(--j-font-mono); overflow-wrap: anywhere; color: var(--j-tresc); }
+.j-ost-proc b { font-weight: 500; color: var(--j-tekst); overflow-wrap: anywhere; }
+.j-ost-proc span { color: var(--j-tekst-2); font-variant-numeric: tabular-nums; }
+.j-ost-zwin { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 12px; border: 0; background: none; box-shadow: inset 0 1px 0 var(--j-linia);
+  color: var(--j-tekst-2); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer; }
+.j-ost-zwin[aria-expanded="true"] svg { transform: rotate(90deg); }
+.j-ost-reszta { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 0; padding: 10px 12px 6px; box-shadow: inset 0 1px 0 var(--j-linia); font-size: 12.5px; line-height: 18px; color: var(--j-tekst-2); }
+.j-ost-reszta dt { width: 100%; }
+.j-ost-reszta dd { margin: 0; }
+.j-ost-reszta b { font-weight: 500; color: var(--j-tresc); font-variant-numeric: tabular-nums; }
 /* @@pakiet stopka */
 /* stopka kompozytora (33-stopka.js), TARS: model, wysiłek i tryb szybki jako segmenty zrośnięte z „Do:” (rowek 1 px),
    pierścień kontekstu przy spinaczu; wysokość jak .j-do (32 px), więc rząd nie skacze, gdy stopka dojdzie */

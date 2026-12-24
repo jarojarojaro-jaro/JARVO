@@ -14,16 +14,18 @@ use jarvo_fundament::sciezka::zlacz_wiele;
 use jarvo_fundament::system;
 
 /// Etykiety stanów zlecenia na osi (kolejność jak w słowniku Pythona).
-pub const STANY: [(&str, &str); 5] = [
+pub const STANY: [(&str, &str); 6] = [
     ("w_toku", "w toku"),
     ("pytanie", "pytanie"),
+    ("czeka", "czeka"),
     ("gotowe", "gotowe"),
     ("przerwane", "przerwane"),
     ("blad", "błąd"),
 ];
 
 const UZYCIE_FLOTA: &str = "Użycie: jarvo flota os [--dzien RRRR-MM-DD] [--agent a] [--szukaj tekst] [--pelne <id>] \
-                            [--json]\n        jarvo flota stop <numer zadania> <powód>";
+                            [--json]\n        jarvo flota miejsce [--rdzenie N] [--minut N] [--opis tekst] [--czekaj N] [-- polecenie]\n        \
+                            jarvo flota stop <numer zadania> <powód>";
 
 static NIC: Value = Value::Null;
 

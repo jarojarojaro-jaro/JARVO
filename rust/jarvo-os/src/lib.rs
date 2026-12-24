@@ -6,6 +6,9 @@
 
 mod czas;
 mod czytanie;
+pub mod miejsce;
+mod miejsce_polecenie;
+pub mod zuzycie;
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -30,6 +33,9 @@ use jarvo_narzedzia::sprzatanie_kart;
 /// `jarvo flota os` i `jarvo flota stop`: `pola` to namespace argparse (`flota_polecenie`, `pelne`, `szukaj`,
 /// `dzien`, `agent`, `json`, a dla stop `zadanie` i `powod`).
 pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &serde_json::Value) -> Result<i32, Blad> {
+    if pola.get("flota_polecenie").and_then(Value::as_str) == Some("miejsce") {
+        return miejsce_polecenie::polecenie(u, env, pola);
+    }
     let argumenty = argumenty_flota(pola)?;
     let mut zaleznosci = ZaleznosciFlotaImpl { u, env, pola };
     let mut wyjscie = WyjscieStandardowe;

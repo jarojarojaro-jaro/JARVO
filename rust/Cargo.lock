@@ -1567,6 +1567,7 @@ dependencies = [
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",
  "jarvo-logika-panelu",
+ "jarvo-os",
  "jarvo-skarbiec",
  "jarvo-wiedza",
  "libc",

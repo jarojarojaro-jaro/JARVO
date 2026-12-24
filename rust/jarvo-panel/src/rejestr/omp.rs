@@ -1685,7 +1685,18 @@ impl Rejestr {
         zablokuj(&self.wewn.omp.podagenci).zrodlo(klucz, id)
     }
 
-    pub(super) fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
+    /// Podagenci i prace w tle jednej sesji omp (`s:op`), w kształcie listy z panelu.
+    pub(crate) fn podagenci_sesji(&self, klucz: &str) -> Vec<Value> {
+        match zablokuj(&self.wewn.omp.podagenci).stan(klucz).json() {
+            Value::Object(mut m) => match m.remove("podagenci") {
+                Some(Value::Array(lista)) => lista,
+                _ => Vec::new(),
+            },
+            _ => Vec::new(),
+        }
+    }
+
+    pub(crate) fn omp_czujnik_tik_sync(&self) -> Vec<Value> {
         {
             let mut cz = zablokuj(&self.wewn.omp.podagenci);
             let mut ot = OtoczenieOmp { rej: self };

@@ -1,6 +1,11 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Oś floty pokazuje, kto teraz pracuje, nad czym, na czym i ile naprawdę zajmuje: także podagenci Operatora i Kernela, prace w tle i maszyny poza serwerem. Zużycie liczy się z grup systemowych i drzewa procesów, więc winnym przeciążenia jest ten, kto bierze procesor.
+- `jarvo flota miejsce` mówi przed budową, testami albo renderem, czy jest miejsce, kto zajmuje serwer i do kiedy, albo na którą wolną maszynę iść. Praca, na którą czeka właściciel, ma pierwszeństwo.
+- Gdy serwer jest zajęty, widzę przed turą, kto go zajmuje i gdzie jest miejsce.
+- Meldunek programu nie wchodzi w trwającą pracę: czeka, aż ją skończę. W rozmowie jest cienką szarą linią, a na osi ma nazwę programu, a nie właściciela.
+- Na osi w toku jest ostatnia wiadomość właściciela, a odłożone zadanie i wiadomość w kolejce mają stan „czeka w kolejce”.
 - Wiadomość wysłana Operatorowi albo Kernelowi w kilkanaście sekund po poprzedniej, gdy praca dopiero rusza, wchodzi do niej od razu, a nie po jej końcu; tak samo wiadomości automatu.
 - Po otwarciu strony Jarvo od razu widzi, co na niej jest, więc każde zadanie na stronie ma o jedno pytanie mniej.
 - Każdy krok na stronie mówi, co potwierdził odczyt pola albo strony, a czego nie, pole odznaczone jest tak opisane, a przycisk bez nazwy ma wiersz, kartę albo sąsiedni napis i miejsce w oknie.

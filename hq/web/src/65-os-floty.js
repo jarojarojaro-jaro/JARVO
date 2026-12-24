@@ -17,11 +17,11 @@
 // pozycji paska. Oba języki tutaj: pakiet „en” ich nie ma. Testy kluczy czytają te bloki razem z 04-i18n.js.
 Object.assign(SLOWNIK.pl, {
   "osf.teraz": "Teraz", "osf.reszta": "Reszta dnia", "osf.caly_dzien": "Zadania dnia",
-  "osf.st_w_toku": "w toku", "osf.st_pytanie": "pytanie", "osf.st_gotowe": "gotowe", "osf.st_przerwane": "przerwane", "osf.st_blad": "błąd",
+  "osf.st_czeka": "czeka w kolejce", "osf.st_w_toku": "w toku", "osf.st_pytanie": "pytanie", "osf.st_gotowe": "gotowe", "osf.st_przerwane": "przerwane", "osf.st_blad": "błąd",
   "osf.od": "od {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "telefon {nazwa}", "osf.z_komputer": "komputer", "osf.z_pulpit": "pulpit", "osf.rutyna": "rutyna", "osf.wlasciciel": "Ty",
   "osf.rodzaj": "Rodzaj", "osf.r_panel": "rozmowa w panelu", "osf.r_karta": "karta", "osf.r_rutyna": "rutyna",
-  "osf.r_omp": "sesja terminala (omp)",
+  "osf.r_omp": "sesja terminala (omp)", "osf.r_podagent": "podagent", "osf.r_praca": "praca w tle",
   "osf.kanal": "Kanał", "osf.k_panel": "panel", "osf.k_lista": "lista zadań",
   "osf.k_cron": "harmonogram (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "Koniec", "osf.wywolania": "Wywołania", "osf.urzadzenia": "Urządzenia",
@@ -46,11 +46,11 @@ Object.assign(SLOWNIK.pl, {
 });
 Object.assign(SLOWNIK.en, {
   "osf.teraz": "Now", "osf.reszta": "Rest of the day", "osf.caly_dzien": "Tasks of the day",
-  "osf.st_w_toku": "in progress", "osf.st_pytanie": "question", "osf.st_gotowe": "done", "osf.st_przerwane": "stopped", "osf.st_blad": "error",
+  "osf.st_czeka": "queued", "osf.st_w_toku": "in progress", "osf.st_pytanie": "question", "osf.st_gotowe": "done", "osf.st_przerwane": "stopped", "osf.st_blad": "error",
   "osf.od": "since {godz}", "osf.chwila": "<1 min", "osf.min": "{n} min", "osf.godz": "{h} h {m} min",
   "osf.z_telefon": "phone {nazwa}", "osf.z_komputer": "computer", "osf.z_pulpit": "desktop", "osf.rutyna": "routine", "osf.wlasciciel": "You",
   "osf.rodzaj": "Kind", "osf.r_panel": "panel conversation", "osf.r_karta": "card", "osf.r_rutyna": "routine",
-  "osf.r_omp": "terminal session (omp)",
+  "osf.r_omp": "terminal session (omp)", "osf.r_podagent": "subagent", "osf.r_praca": "background job",
   "osf.kanal": "Channel", "osf.k_panel": "panel", "osf.k_lista": "task list",
   "osf.k_cron": "schedule (cron)", "osf.k_terminal": "terminal",
   "osf.start": "Start", "osf.koniec": "End", "osf.wywolania": "Calls", "osf.urzadzenia": "Devices",
@@ -79,14 +79,16 @@ const osfApi = {
   lista: (p) => zadanie("GET", `/flota/os${zapytanieUrl(p)}`),     // {dzien, agent} → {dzien, dni, zadania}; {q, agent} → szukanie
   odwolaj: (id) => zadanie("POST", `/flota/os/${kodujUrl(id)}/odwolaj`),   // → {odwolanie: {ok, zatrzymane, zywe, lista_ok}}
   wpis: (id) => zadanie("GET", `/flota/os/${kodujUrl(id)}`),       // → {zadanie}
+  teraz: () => zadanie("GET", "/flota/teraz"),                     // → {at, maszyny, prace}
 };
 
 // ------------------------------------------------------------------------------------------------- wpisy (czyste)
 // stan wpisu → klasa etykiety `.j-st` (kolory stanów rozmówców: czerwień pracy, pomarańczowe pulsujące pytanie)
-const OSF_STANY = { w_toku: "pracuje", pytanie: "czeka", gotowe: "wolny", przerwane: "przerwane", blad: "blad" };
+const OSF_STANY = { w_toku: "pracuje", pytanie: "czeka", czeka: "przerwane", gotowe: "wolny", przerwane: "przerwane", blad: "blad" };
 const OSF_ZASOBY = ["telefon", "komputer", "pulpit"];
 const OSF_KANALY = ["panel", "lista", "cron", "terminal"];
-const OSF_RODZAJE = ["panel", "karta", "rutyna", "omp"];
+const OSF_RODZAJE = ["panel", "karta", "rutyna", "omp", "podagent", "praca"];
+const osfZSesji = (w) => w.rodzaj === "podagent" || w.rodzaj === "praca";
 const osfAktywny = (w) => w.stan === "w_toku" || w.stan === "pytanie";
 // rutyna nie ma startu: jej chwilą jest koniec
 const osfStart = (w) => w.start_at || w.koniec_at || 0;
@@ -97,9 +99,10 @@ function osfZasoby(w) {
   if (typeof z === "string") { try { z = JSON.parse(z); } catch (_) { z = []; } }
   return Array.isArray(z) ? z.filter((x) => typeof x === "string" && x) : [];
 }
-// "telefon:first" → „telefon first”, "pulpit" → „pulpit”; nieznany rodzaj zostaje jak jest
+// "telefon:first" → „telefon first”, "pulpit" → „pulpit”, "model:claude-opus-5-6" → „opus-5-6”; nieznany zostaje jak jest
 function osfNazwaZasobu(z) {
   const i = z.indexOf(":"), rodzaj = i < 0 ? z : z.slice(0, i), nazwa = i < 0 ? "" : z.slice(i + 1);
+  if (rodzaj === "model") return krotkiModel(nazwa);
   return OSF_ZASOBY.includes(rodzaj) ? T(`osf.z_${rodzaj}`, { nazwa }).trim() : z.replace(":", " ");
 }
 
@@ -366,6 +369,8 @@ const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, p
   const w = r.w, id = `j-osf-p-${w.id.replace(/[^A-Za-z0-9_-]/g, "_")}`;
   const zasoby = osfZasoby(w).map(osfNazwaZasobu).join(", ");
   const st = OSF_STANY[w.stan] || "przerwane";
+  // „kto” mówi już, który program to napisał: w tytule sama treść meldunku
+  const meldunek = !slowa && Os.automat(w.tytul), tytul = meldunek ? meldunek.tekst || w.tytul : w.tytul;
   const tekst = (t) => (slowa ? html`<${OsfTekst} t=${t} slowa=${slowa}/>` : t);
   return html`<li class=${cx("j-osf-w", `is-${st}`, r.poziom > 0 && "is-dziecko", otwarty && "is-otwarty")} data-zadanie=${w.id}
       style=${r.poziom > 0 ? { "--j-osf-poziom": Math.min(r.poziom, 4) } : undefined}>
@@ -373,8 +378,8 @@ const OsfWiersz = (React.memo || ((f) => f))(function OsfWierszW({ r, otwarty, p
       <time class="j-osf-godz" datetime=${osfStart(w) ? new Date(osfStart(w) * 1000).toISOString() : undefined}>
         ${slowa && osfStart(w) ? html`<span class="j-osf-dz">${osfDzienKrotki(osfStart(w), teraz)}</span>` : null}
         ${r.poziom > 0 && html`<span class="j-sr">${T("osf.pod")}: </span>`}${osfStart(w) ? Czas.godzina(osfStart(w)) : ""}</time>
-      <span class="j-osf-kto">${osfKto(w.zlecil)} → ${nazwaAgenta(w.agent)}</span>
-      <span class="j-osf-tytul" title=${w.tytul}>${tekst(w.tytul)}</span>
+      <span class="j-osf-kto">${osfZSesji(w) ? nazwaAgenta(w.agent) : `${osfKto(w.zlecil)} → ${nazwaAgenta(w.agent)}`}</span>
+      <span class="j-osf-tytul" title=${w.tytul}>${tekst(tytul)}</span>
       <em class=${`j-st is-${st}`}>${osfSlowo(Object.keys(OSF_STANY), "osf.st_", w.stan)}</em>
       <span class="j-osf-zas">${zasoby}</span>
       <span class="j-osf-czas">${osfCzas(w, teraz)}</span>
@@ -423,6 +428,8 @@ function OsFloty({ trasa }) {
   const [agenci, setAgenci] = useState(() => new Set());        // filtr: puste = wszyscy
   const [teraz, setTeraz] = useState(() => Date.now() / 1000);
   const [kalOtwarty, setKalOtwarty] = useState(false);
+  const [obraz, setObraz] = useState(false);                    // góra „Teraz” ma dane (65-os-teraz.js)
+  const [rozwiniete, setRozwiniete] = useState("");             // otwarta zwinięta grupa dnia: sesje albo automaty
   const zywy = useRef(true);
   const lista = useRef(null);
   const numer = useRef(0);                 // ostatnie zapytanie: spóźniona odpowiedź poprzedniego dnia nie wygrywa
@@ -551,14 +558,21 @@ function OsFloty({ trasa }) {
   const agenciChipy = szukanie ? Object.keys((szuk.wynik && szuk.wynik.agenci) || {}) : agenciDnia;
   const wyniki = useMemo(() => ((szuk.wynik && szuk.wynik.zadania) || []).map((w) => ({ w, poziom: 0, aktywna: false })), [szuk.wynik]);
   const widoczne = useMemo(() => osfDrzewo(agenci.size ? st.zadania.filter((w) => agenci.has(w.agent)) : st.zadania), [st.zadania, agenci]);
-  const naGorze = widoczne.filter((r) => r.aktywna), reszta = widoczne.filter((r) => !r.aktywna);
+  // dziś pracę w toku pokazuje obraz „teraz”; lista dnia ma wtedy tylko to, co skończone albo czeka w kolejce
+  const zObrazem = obraz && dzien === dzis && !szukanie;
+  const naGorze = zObrazem ? [] : widoczne.filter((r) => r.aktywna);
+  const reszta = (zObrazem ? widoczne.filter((r) => !osfAktywny(r.w)) : widoczne.filter((r) => !r.aktywna));
+  // zlecenia widać od razu, a podagenci z pracami w tle i meldunki programów stoją zwinięte pod nimi
+  const grupa = (r) => (osfZSesji(r.w) ? "sesje" : Os.automat(r.w.tytul) ? "automaty" : "zlecenia");
+  const zlecenia = reszta.filter((r) => grupa(r) === "zlecenia");
+  const zwiniete = ["sesje", "automaty"].map((g) => [g, reszta.filter((r) => grupa(r) === g)]).filter(([, l]) => l.length);
   const przelacz = useCallback((id) => setOtwarte((o) => { const n = new Set(o); if (n.has(id)) n.delete(id); else n.add(id); return n; }), []);
   const wybierz = (a) => setAgenci((s) => { const n = new Set(s); if (n.has(a)) n.delete(a); else n.add(a); return n; });
 
   const nd = nazwaDnia(dzien);
   const wToku = st.zadania.filter((w) => w.stan === "w_toku").length, pytania = st.zadania.filter((w) => w.stan === "pytanie").length;
   const opis = szukanie ? (szuk.wynik ? T("osf.trafienia", { n: szuk.wynik.trafien }) : null)
-    : st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), wToku > 0 && T("osf.w_toku_n", { n: wToku }),
+    : st.zadania.length ? [T("osf.zadania", { n: st.zadania.length }), !zObrazem && wToku > 0 && T("osf.w_toku_n", { n: wToku }),
       pytania > 0 && T("osf.pytania_n", { n: pytania })].filter(Boolean).join(" · ") : null;
   const pl = isPL();
   const wiersze = (rz, sl) => rz.map((r) => html`<${OsfWiersz} key=${r.w.id} r=${r} otwarty=${otwarte.has(r.w.id)} przelacz=${przelacz}
@@ -575,6 +589,7 @@ function OsFloty({ trasa }) {
     </${NaglowekWidoku}>
     <div class="j-rap-tresc" ref=${lista}><div class="j-rap-uklad">
       <div class="j-osf-lista">
+        ${dzien === dzis && !szukanie && html`<${OsfTeraz} zadania=${st.zadania} dziala=${setObraz}/>`}
         <div class="j-osf-szukaj" role="search">
           <label class="j-szukaj"><${Ikona} n="search" r=${16}/>
             <input type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" maxLength="200" value=${fraza}
@@ -597,7 +612,10 @@ function OsFloty({ trasa }) {
           ${!szuk.blad && !szuk.laduje && szuk.wynik && !wyniki.length && html`<${Pusto} ikona="search" tytul=${T("osf.pusto_szukaj", { q: q.trim() })}/>`}
           ${szuk.laduje && !wyniki.length && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}` : html`
           ${naGorze.length > 0 && html`<h2 class="j-osf-sekcja">${T("osf.teraz")}</h2><ul class="j-osf-ul">${wiersze(naGorze)}</ul>`}
-          ${reszta.length > 0 && html`<h2 class="j-osf-sekcja">${T(dzien === dzis ? "osf.reszta" : "osf.caly_dzien")}</h2><ul class="j-osf-ul">${wiersze(reszta)}</ul>`}
+          ${zlecenia.length > 0 && html`<h2 class="j-osf-sekcja">${T(dzien === dzis ? "osf.reszta" : "osf.caly_dzien")}</h2><ul class="j-osf-ul">${wiersze(zlecenia)}</ul>`}
+          ${zwiniete.map(([g, l]) => html`<div key=${g}><button type="button" class="j-ost-zwin" aria-expanded=${String(rozwiniete === g)}
+              onClick=${() => setRozwiniete(rozwiniete === g ? "" : g)}><${Ikona} n="right" r=${12}/>${T(`osf.dnia_${g}`)} · ${l.length}</button>
+            ${rozwiniete === g && html`<ul class="j-osf-ul">${wiersze(l)}</ul>`}</div>`)}
           ${st.blad && html`<p class="j-pasek-pusto" role="alert">${st.blad}
             <button type="button" class="j-link" onClick=${() => wczytaj()}>${T("ui.ponow")}</button></p>`}
           ${!st.blad && !st.laduje && !widoczne.length && html`<${Pusto} ikona=${IKONY_WIDOKOW.os} tytul=${T(agenci.size ? "osf.pusto_filtr" : "osf.pusto")}/>`}

@@ -597,9 +597,10 @@ const Os = (() => {
     return out;
   }
   const pierwszyTekst = (kroki) => czesciTury(kroki).find((c) => c.tekst != null) || null;
-  // „[Automat Operatora, nie JARO] Budowa skończona. …”: meldunek programu, nie właściciela → { zdanie, tekst } albo null
+  // „[Automat Operatora, nie JARO] …”, „[Strażnik CPU serwera, nie właściciel] …”: meldunek programu → { zdanie, tekst }
+  // albo null; ten sam wzór ma automat() w os_floty.rs
   function automat(tekst) {
-    const m = /^\s*\[[^\]\n]{0,80}\bnie JARO\]\s*/i.exec(tekst || "");
+    const m = /^\s*\[[^\]\n]{0,80}\bnie (?:JARO|właściciel)\]\s*/i.exec(tekst || "");
     if (!m) return null;
     const t = tekst.slice(m[0].length).trim();
     return { zdanie: (/^.*?[.!?](?=\s|$)|^.*/.exec(t) || [""])[0], tekst: t };

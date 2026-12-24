@@ -43,7 +43,7 @@ const POWOD_PANELU: &str = "odwołane przyciskiem w panelu";
 
 static DZIEN_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A\d{4}-\d{2}-\d{2}\n?\z").unwrap());
 static AGENT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[A-Za-z0-9][A-Za-z0-9_.:-]{0,63}\n?\z").unwrap());
-static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[pkrto]:[A-Za-z0-9_.:@+/-]{1,300}\n?\z").unwrap());
+static ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A[pkrtowab]:[A-Za-z0-9_.:@+/-]{1,300}\n?\z").unwrap());
 static KARTA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\Ak:(t_[0-9a-f]{4,32})\z").unwrap());
 
 const WPIS: [&str; 18] = [
@@ -68,7 +68,7 @@ const WPIS: [&str; 18] = [
 ];
 
 #[derive(Debug)]
-enum BladOs {
+pub(crate) enum BladOs {
     Dnia,
     Sqlite,
 }
@@ -270,6 +270,14 @@ async fn os_odwolaj(State(stan): State<Stan>, request: Request) -> Response {
     crate::odpowiedz_json(200, &Value::Object(mapa))
 }
 
+/// Kto naprawdę napisał wiadomość zaczynającą się od „[Strażnik CPU serwera, nie właściciel]” albo
+/// „[Automat Operatora, nie JARO]”: nazwa programu. Ten sam wzór ma `Os.automat` frontu.
+pub(crate) fn automat(tekst: &str) -> Option<&str> {
+    static NAGLOWEK: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\A\s*\[([^\]\n]{1,80}?),?\s+nie (?:JARO|właściciel)\]").unwrap());
+    Some(NAGLOWEK.captures(tekst)?.get(1)?.as_str())
+}
+
 fn parametry_zapytania(query: Option<&str>) -> (Option<String>, Option<String>, Option<String>) {
     let mut dzien = None;
     let mut agent = None;
@@ -349,7 +357,7 @@ fn metoda_niedozwolona() -> Response {
 
 // ----------------------------------------------------------------------------------------------- odczyt
 
-fn lista(
+pub(crate) fn lista(
     plik: &Path,
     dzien: Option<&str>,
     agent: Option<&str>,
@@ -567,7 +575,7 @@ fn wartosc_szukaj(q: String, trafien: i64, agenci: Map<String, Value>, zadania: 
     Value::Object(mapa)
 }
 
-fn wpis(plik: &Path, id_: &str) -> Result<Option<Value>, BladOs> {
+pub(crate) fn wpis(plik: &Path, id_: &str) -> Result<Option<Value>, BladOs> {
     if !plik.is_file() {
         return Ok(None);
     }

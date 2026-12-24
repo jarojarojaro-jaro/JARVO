@@ -4928,6 +4928,14 @@ impl Rejestr {
         }
         let wid = jako_tekst(p.get("watek_id"));
         let agent = jako_tekst(p.get("agent"));
+        // meldunek programu czeka na koniec pracy agenta, tak samo jak przy wysyłce (`zapisy.rs`)
+        let prosba = payload_map(p)
+            .get("prosba")
+            .map(hq_rozmowy::tekst_z_value)
+            .unwrap_or_default();
+        if !agent.starts_with("s:") && crate::os_floty::automat(&prosba).is_some() {
+            return false;
+        }
         let (cel, _powod) = self.do_dopisania(&wid, &agent, true);
         let Some(cel) = cel else {
             return false;
