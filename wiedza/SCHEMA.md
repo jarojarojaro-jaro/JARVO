@@ -104,7 +104,8 @@ człowiek albo kompilacja (tylko dla podmiotów i notatek w `user/`, przy aktual
 ## Główny temat (`tematy/`)
 
 Stałe sekcje w tej kolejności: Stan teraz, Decyzje właściciela, Plan, Czego się nauczyliśmy, Linki i badania, Otwarte pytania,
-Dziennik. Jeden wpis to jedna linia, najnowsza na górze: `- 2026-12-24 · Zdanie z liczbą i nazwą. Cytat: „…”. ([[źródło|skąd]])`.
+Dziennik; pustej sekcji nie ma. Pogrubione zdanie pod tytułem mówi, na czym stoimy, a `opis:` w nagłówku, o czym jest temat.
+Do tematu wchodzi tylko zdanie, które samo jest o nim. „Stan teraz” ma najwyżej 5 linii, każda z ostatnich 30 dni. Jeden wpis to jedna linia, najnowsza na górze: `- 2026-12-24 · Zdanie z liczbą i nazwą. Cytat: „…”. ([[źródło|skąd]])`.
 Kompilacja dopisuje linie i nigdy nie przepisuje starych: linia, którą zmieniła nowsza decyzja albo nowszy stan, przechodzi
 w całości do Dziennika. Nowy temat, połączenie i przemianowanie na słowa właściciela: `wiedza_zapisz` z `typ: temat`, `tytul`
 (nazwa), `tagi` (inne nazwy), `tresc` (jedno zdanie, o czym jest) i `polacz_z` (temat albo notatka, która ma do niego wejść).

@@ -555,25 +555,34 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 `rust/jarvo-wiedza/src/tematy.rs` (dopisywanie, wybór tematu do pytania), `rust/jarvo-wiedza/src/kompilacja/tematy.rs`
 (model i zakładanie). Obieg jest ten sam co zawsze: szkic w `skrzynka/`, kompilacja, indeks, przypomnienie.
 
-- **Budowa.** Stałe sekcje: Stan teraz (najwyżej ok. 15 linii), Decyzje właściciela (z cytatem i datą), Plan, Czego się
-  nauczyliśmy, Linki i badania, Otwarte pytania, Dziennik. Wpis to jedna linia z datą i linkiem do źródła, najnowsza na
-  górze. Nadmiar sekcji przechodzi do Dziennika, a starszy Dziennik do `tematy/dziennik/<temat> RRRR-MM`.
+- **Budowa.** Pogrubione zdanie „W skrócie” mówi, na czym stoimy (co działa, co w toku); definicja tematu stoi w `opis:`
+  w nagłówku. Pod nim stałe sekcje: Stan teraz (najwyżej 5 linii), Decyzje właściciela (z cytatem i datą), Plan, Czego się
+  nauczyliśmy (wnioski, które zmieniają decyzje, nie instrukcje obsługi), Linki i badania, Otwarte pytania, Dziennik; pustej
+  sekcji nie ma. Wpis to jedna linia z datą i linkiem do źródła, najnowsza na górze. Nadmiar sekcji przechodzi do Dziennika,
+  a starszy Dziennik do `tematy/dziennik/<temat> RRRR-MM`.
 - **Dopisywanie.** Kompilacja daje modelowi do szkicu najwyżej 3 bliskie tematy (nazwa, inne nazwy, podobne linie).
   Model oddaje wpisy (`decyzja: temat`), a kod dopisuje linie i sam nic nie przepisuje, więc dwa szkice naraz się nie
   zgubią. Linię zmienioną nowszą model wskazuje numerem i przechodzi ona w całości do Dziennika; decyzję właściciela
-  zmienia tylko nowsza decyzja. Wpis z liczbą, której nie ma w źródle, nie wchodzi. Zdania szkicu, których model nie oddał
-  w żadnym wpisie, kod dopisuje dosłownie (`dopisane_kodem`). Gdy „Stan teraz” urośnie ponad 15 linii, model wybiera 12
-  najważniejszych, a reszta przechodzi do Dziennika.
+  zmienia tylko nowsza decyzja. Wpis z liczbą, której nie ma w źródle, nie wchodzi.
+- **Tylko zdania o temacie.** Każdy wpis dostaje osobne pytanie: czy to zdanie samo mówi o tym, co jest w opisie tematu.
+  Rozmowa, która temat zahaczyła, nie wnosi reszty swoich zdań. Zdania szkicu, których model nie oddał, kod dopisuje dosłownie
+  (`dopisane_kodem`): te o temacie do Dziennika, pozostałe do notatki z tej rozmowy.
+- **Świeży stan.** Po każdym przebiegu linia, której od 30 dni nic nie potwierdziło, schodzi ze „Stanu teraz” do Dziennika
+  (także gdy o temacie nikt nie pisał), a w tematach, które się zmieniły, model wybiera najwyżej 5 linii stanu i pisze „W skrócie”
+  od nowa. Zdanie z liczbą spoza tematu odpada i mówi najnowsza linia stanu.
+- **Szybko.** Kompilacja i drugi krok szukania pytają model bez myślenia (`wiedza/model.py`, `szybko`): Command Code słucha tylko
+  `reasoning_effort: "off"`. Po 45 s ciszy albo błędzie pytanie idzie do następnego dostawcy z `fallback_providers`.
 - **Nowy temat sam.** Po kompilacji, gdy skrzynka jest pusta, kod liczy tagi: wątek z co najmniej 6 notatkami w 4 dniach
   i 4 rozmowami (albo poprawkami właściciela) trafia do modelu, który mówi: należy do tematu X, nowy albo nie. Najwyżej
   jeden nowy temat na kompilację i dwa na dobę. Decyzje o tagach stoją w `<skarbiec>/.tematy.json`, więc to samo pytanie
-  nie wraca co noc, a drugi temat o tym samym nie powstaje. Nowy temat od razu zbiera to, co skarbiec już wie, z linkami
-  do notatek; notatki zostają na miejscu.
+  nie wraca co noc, a drugi temat o tym samym nie powstaje. Imię agenta nie jest tematem. Nowy temat od razu zbiera to, co
+  skarbiec już wie (notatki, orzeczenia oraz linie „Zasady właściciela” i „Decyzje” z surowych rozmów), z linkami; notatki
+  zostają na miejscu.
 - **Na słowa właściciela.** „Załóż temat X”, „połącz X z Y”: `wiedza_zapisz` z `typ: temat` i `polacz_z` (CLI: `jarvo skrypt
   wiedza zapisz --typ temat --polacz-z …`). Dołączana duża notatka oddaje swoje sekcje w całości, a jej ścieżka prowadzi
   do tematu (archiwum z następcą).
-- **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (stan, decyzje i linie najbliższe
-  pytaniu, do ok. 1800 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
+- **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (zdanie „W skrócie”, stan, decyzje i linie
+  najbliższe pytaniu, do ok. 3000 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
   tematów nie widzi.
 - **Licznik.** `jarvo skrypt wiedza status` (`--json`: pole `tematy`) mówi, ile wpisów z doby trafiło do tematów, ile notatek
   powstało luzem, ile tematów przybyło i które stoją: trzy rozmowy z nazwą tematu bez żadnego wpisu.
@@ -618,6 +627,13 @@ notatek i bez wektorów (tekst wektora kluczy nie ma); wpis notatki, której nie
 go usuwa; zepsuty plik = ostrzeżenie i szukanie bez kluczy. `jarvo skrypt wiedza status` podaje, ile notatek wyszukiwalnych ma klucze.
 Pomiar 14.12 na żywym skarbcu (955 notatek z kluczami modelu, ścieżka przypomnienia): trafienia w pierwszej piątce 72 → 91
 na 143 pytaniach (52 pytania potoczne 15 → 27, 91 starych 57 → 64), bez nowego modelu i bez kosztu przy zapytaniu.
+
+**Drugi krok: `dokladnie`.** `wiedza_szukaj` z `dokladnie: true` (`rust/jarvo-wiedza/src/dokladnie.rs`) nie oddaje listy, tylko
+odpowiedź ze źródłami. Model dostaje wynik zwykłego szukania i w najwyżej 4 turach sam układa wyrażenia regularne, a kod
+przeszukuje nimi notatki i surowe zapisy (`zrodla/rozmowy`, `karty`, `pliki`) i pokazuje pliki z największą liczbą trafień albo
+całą treść wskazanych. Modelu nie dopuszcza się do pisania kodu: wzory sprawdza sam Rust, więc działa na każdym systemie.
+Trwa od 10 do 90 s, dlatego jest drugim krokiem, gdy lista nie odpowiada. Agent z marką go nie ma. Pomiar 24.12 na 15 pytaniach, których
+zwykłe szukanie nie trafiało: 11,5 z 15 dobrych odpowiedzi wobec 9 z 15, gdy agent sam szuka i czyta notatki.
 
 **Pomiar.** `jarvo skrypt wiedza ocena <plik.json> [--limit 5] [--json]` puszcza zestaw pytań `[{"pytanie": "…", "wzor": ["ścieżka
 notatki", …]}]` przez to samo szukanie co przypomnienie przed turą (odświeżenie indeksu + `notatki_przypomnienia`) i podaje

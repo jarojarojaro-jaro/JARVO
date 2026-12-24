@@ -93,7 +93,9 @@ Oddaj:
   punkt planu); dwie linie o różnych rzeczach, które się uzupełniają, to nie para; bez pewności nie podawaj;
 - "zbedne": linie, które powtarzają inną linię albo bez kontekstu nic nie mówią, i instrukcje obsługi dla agentów (którym
   poleceniem, czym edytować, co sprawdzić przed uruchomieniem): stoją w swoich notatkach;
-- "skrot": jedno zdanie do 180 znaków, które mówi, na czym stoimy dziś: co działa (z liczbą, jeśli jest) i co jest w toku.
+  Każdą linię stanu porównaj z nowszymi liniami Dziennika: gdy dzieje się już coś dalej, to jest para;
+- "skrot": jedno zdanie do 180 znaków, które mówi, na czym stoimy dziś: co działa i co jest w toku. Liczba tylko taka, która
+  mówi, jak dobrze to działa (wynik, czas), nie ile czego mamy. Najnowsze linie ważą najwięcej.
   Tak, jak odpowiadasz właścicielowi na „na czym stoimy?”: bez nazw plików, poleceń i szczegółów technicznych, nie definicja
   tematu. Tylko z podanych linii, nic nie zmyślaj.
 Odpowiadasz WYŁĄCZNIE JSON: {"stan": ["numer"], "pary": [{"stara": "numer", "nowa": "numer"}], "zbedne": ["numer"], "skrot": "…"}"#;
@@ -1078,7 +1080,13 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 tekst::tekst_lub_pusty(n.fm.get("opis")),
                 dzis()
             )];
-            for (klucz, ile) in [("stan", 12), ("decyzja", 6), ("plan", 6), ("nauka", 4), ("dziennik", 6)] {
+            for (klucz, ile) in [
+                ("stan", 12),
+                ("decyzja", 6),
+                ("plan", 6),
+                ("nauka", 4),
+                ("dziennik", 10),
+            ] {
                 let Some(s) = sekcja(klucz) else { continue };
                 for l in cz.linie(s).into_iter().take(ile) {
                     let (d, t) = format::data_i_tresc(l);
@@ -1102,8 +1110,23 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     .collect(),
                 _ => Vec::new(),
             };
-            let (mut zostaja, mut odchodza): (Vec<String>, Vec<String>) =
-                swieze.iter().cloned().partition(|l| wybrane.contains(&numer(l)));
+            // stan, który nowsza linia zmieniła („opisane, ale nie uruchomione” i dzień później wynik), nie zostaje
+            let dawne: HashSet<String> = match d.get("pary") {
+                Some(Value::Array(a)) => a
+                    .iter()
+                    .filter(|p| p.get("nowa").is_some_and(prawdziwa))
+                    .map(|p| {
+                        tekst::tekst_lub_pusty(p.get("stara"))
+                            .trim_matches(['[', ']'])
+                            .to_owned()
+                    })
+                    .collect(),
+                _ => HashSet::new(),
+            };
+            let (mut zostaja, mut odchodza): (Vec<String>, Vec<String>) = swieze
+                .iter()
+                .cloned()
+                .partition(|l| wybrane.contains(&numer(l)) && !dawne.contains(&numer(l)));
             if zostaja.is_empty() {
                 (zostaja, odchodza) = (swieze, Vec::new());
             }
