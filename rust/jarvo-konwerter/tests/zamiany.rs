@@ -482,3 +482,39 @@ fn panorama_png_na_pdf_pomija_nieudany_pomocniczy_jpg() {
     let pdf = obrazy_do_pdf(&[(png(ob), "png".into())], &Opcje::default()).expect("panorama PDF");
     assert_eq!(jarvo_konwerter::stron_pdf(&pdf).unwrap(), 1);
 }
+
+fn pdf_z_rozmiarem(media_box: &str) -> Vec<u8> {
+    let o1 = "1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n";
+    let o2 = "2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n";
+    let o3 = format!("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [{media_box}] >>\nendobj\n");
+    let mut s = String::from("%PDF-1.4\n");
+    let mut off = Vec::new();
+    for o in [o1, o2, o3.as_str()] {
+        off.push(s.len());
+        s.push_str(o);
+    }
+    let xref = s.len();
+    s.push_str("xref\n0 4\n0000000000 65535 f \n");
+    for x in off {
+        s.push_str(&format!("{x:010} 00000 n \n"));
+    }
+    s.push_str(&format!(
+        "trailer\n<< /Size 4 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    ));
+    s.into_bytes()
+}
+
+#[test]
+fn pdf_z_zerowym_lub_nieskonczonym_rozmiarem_daje_jasny_blad() {
+    for box_str in ["0 0 0 0", "0 0 10000000000000000000000000000000000000000 100"] {
+        let Powod::Zly(t) =
+            strony_pdf(&pdf_z_rozmiarem(box_str), "png", &Opcje::default()).expect_err("miała być odmowa")
+        else {
+            panic!("{box_str}: zły rodzaj odmowy")
+        };
+        assert!(
+            t.pl.contains("błędny rozmiar") && t.en.contains("invalid size"),
+            "{t:?}"
+        );
+    }
+}

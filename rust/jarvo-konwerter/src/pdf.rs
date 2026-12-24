@@ -56,7 +56,14 @@ pub fn na_obrazy(d: &[u8], na: &str, opt: &Opcje) -> Wynik<Vec<(u32, Vec<u8>)>> 
         if opt.strony.as_ref().is_some_and(|v| !v.contains(&nr)) {
             continue;
         }
+        let b = s.intersected_crop_box();
         let (w, h) = s.render_dimensions();
+        if !(b.width() > 0.0 && b.height() > 0.0 && w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) {
+            return zly!(
+                "strona {nr} w PDF ma błędny rozmiar",
+                "page {nr} in the PDF has an invalid size"
+            );
+        }
         let (pw, ph) = ((w * skala).round().max(1.0), (h * skala).round().max(1.0));
         obrazy::sprawdz_wymiary(pw as u64, ph as u64)?;
         if pw > 65000.0 || ph > 65000.0 {
