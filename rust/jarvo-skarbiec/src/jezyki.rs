@@ -30,7 +30,7 @@ impl Slowa {
 
 /// Czy wiadomość jest po angielsku: więcej w niej słów, które znaczą coś tylko po angielsku. Rozstrzyga słowa wspólne
 /// obu językom („to”, „on”, „ten”), które po polsku wskazują, a po angielsku nic nie mówią.
-pub fn po_angielsku(slowa: &[String]) -> bool {
+pub fn wiadomosc_po_angielsku(slowa: &[String]) -> bool {
     let ile = |ta: &[&str], druga: &[&str]| {
         slowa
             .iter()
@@ -76,7 +76,7 @@ mod testy {
     fn stopslowa_i_wzor_obejmuja_oba_jezyki() {
         assert!(STOPSLOWA.contains("gdzie") && STOPSLOWA.contains("where") && !STOPSLOWA.contains("faktura"));
         assert!(STOPSLOWA.iter().all(|w| w == w.to_lowercase()));
-        let po = |t: &str| po_angielsku(&t.split(' ').map(str::to_owned).collect::<Vec<_>>());
+        let po = |t: &str| wiadomosc_po_angielsku(&t.split(' ').map(str::to_owned).collect::<Vec<_>>());
         assert!(po("send the invoice on friday") && !po("on ma to na jutro") && !po("sprawdz ten invoice"));
         let w = wzor(r"(?i)^{}\b", "zasada", "rule");
         assert!(w.is_match("Zasada: jasno") && w.is_match("rule of thumb") && !w.is_match("ruler"));

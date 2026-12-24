@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -847,6 +848,39 @@ def test_paczka_staje_na_kroku_platnosci_a_dalszych_nie_wykonuje(przegl, wejscie
     assert [x["decyzja"] for x in wpisy if x["narzedzie"] == "click"] == ["tak", "tak", "czlowiek"]
 
 
+def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejscie):
+    """Krok mówi, co potwierdził odczyt strony: pole, które zmieniło zapis, ma wpis, a obcięte go nie ma, choć strona
+    się zmieniła; uparte pole wyboru i martwy przycisk są bez skutku. Przycisk bez nazwy i bliźniak mają położenie."""
+    st, _, _ = przegl
+    nr = otworz(st, "https://sklep.jarvo.test/dowod.html")
+    k = Mcp(wejscie)
+    try:
+        sc = k.narzedzie("get_window_state", {"window_id": nr, "include_screenshot": False})["structuredContent"]
+        przyciski = [e for e in sc["elements"] if e["role"] == "push button"]
+        ikona = next(e for e in przyciski if not e["label"])
+        assert ikona["near"].startswith("na prawo od „Bez skutku”"), ikona
+        dodaj = [e for e in przyciski if e["label"] == "Dodaj"]
+        assert ["Kubek" in e["near"] for e in dodaj] == [True, False] and "Talerz" in dodaj[1]["near"], dodaj
+        kroki = [{"type_text": {"name": "Kod pocztowy", "text": "00950"}}, {"type_text": {"name": "Skrót", "text": "ABCD"}},
+                 {"set_value": {"name": "Dzień", "role": "date", "value": "2027-01-20"}}, {"set_value": {"name": "Dostawa", "value": "p"}},
+                 {"click": {"name": "Zgoda", "role": "checkbox"}}, {"click": {"name": "Uparta zgoda", "role": "checkbox"}},
+                 {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
+        w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki})
+        r = w["structuredContent"]
+        assert not w["isError"], w["content"][0]["text"]
+        assert [x["proof"]["confirmed"] for x in r["steps"]] == [True, False, True, True, True, False, False, True], r
+        assert r["unconfirmed"] == [1, 5, 6] and "bez potwierdzonego skutku: 2, 6, 7" in r["message"]
+        assert "00-950" in r["steps"][0]["proof"]["text"] and "„ABC”" in r["steps"][1]["proof"]["text"]
+        assert (r["steps"][4]["proof"]["state"], r["steps"][5]["proof"]["state"]) == (True, False)
+        assert "bez nazwy (na prawo od „Bez skutku”" in w["content"][0]["text"]
+        w = k.narzedzie("run_steps", {"window_id": nr, "stop_on": "unconfirmed", "steps": [
+            {"click": {"name": "Bez skutku"}}, {"set_value": {"name": "Dostawa", "value": "Kurier"}}]})
+        assert w["isError"] and w["structuredContent"]["executed"] == 1
+        assert js(st, nr, "document.getElementById('dostawa').value") == "p"
+    finally:
+        k.zamknij()
+
+
 def test_okienko_jestem_czlowiekiem_raz_na_strone_potem_telefon_i_wlasciciel(przegl, wejscie):
     """16.11 Jarvo klikał to samo pole Turnstile „Potwierdź, że jesteś człowiekiem” godzinę i nie dał znać
     właścicielowi. Jedno kliknięcie na stronę (bez karty: w sesji); drugie i każde po nieudanej weryfikacji na stronie
@@ -1468,19 +1502,22 @@ def test_nieoplacony_zakup_wymaga_sprawdzenia_stanu(przegl):
 
 @pytest.mark.parametrize("potwierdzenie", [False, True])
 def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie, monkeypatch):
-    from hq.plugin.rozmowy import Rozmowy
-
+    """Klik „Zapłać” idzie bez pytania tylko przy włączonym trybie i w turze, którą zaczął właściciel w tej rozmowie:
+    nie w innej, zatrzymanej, systemowej ani skończonej."""
     st, _, _ = przegl
     wejscie.kanban = tmp_path
-    db = Rozmowy(tmp_path / "jarvo/state/rozmowy.db")
-    db.migruj()
-    wid = db.utworz_watek()["id"]
-    klucz = None
+    (tmp_path / "jarvo/state").mkdir(parents=True)
+    db = sqlite3.connect(tmp_path / "jarvo/state/rozmowy.db", isolation_level=None)      # kolumny, które czyta zgoda.rs
+    db.executescript("""CREATE TABLE wpisy(id, watek_id, rodzaj, klucz, utworzony_at);
+        CREATE TABLE przebiegi(id, watek_id, wpis_id, agent, rola, zrodlo, lancuch_zrodlo, sesja_id, stan, stop_lokalny,
+                               odlaczony)""")
+    wid, przebieg, klucz = "w_1", "p_1", None
     if potwierdzenie:
         klucz = zgoda_karty.zapisz_zgode_platnosci(tmp_path, "14,76 USD", "sklep.jarvo.test",
                                                    zrodlo=wid + ":zakup", adresat="jarvo")["id"]
-    wpis = db.dodaj_wpis(wid, rodzaj="wlasciciel", tekst="Kup plan Lite", klucz=klucz)
-    p = db.dodaj_przebieg(watek_id=wid, wpis_id=wpis["id"], agent="jarvo", sesja_id="zakup", stan="pracuje")
+    db.execute("INSERT INTO wpisy VALUES ('m_1', ?, 'wlasciciel', ?, ?)", (wid, klucz, time.time()))
+    db.execute("INSERT INTO przebiegi VALUES (?, ?, 'm_1', 'jarvo', 'rozmowa', 'wlasciciel', 'wpis', 'zakup', 'pracuje', 0, 0)",
+               (przebieg, wid))
     wt = _wtyczka()
     rozmowa = wt.rozmowa_sesji("zakup")
     k = Mcp(wejscie, {"grupa": "test-zakup-0123456789", "rozmowa": rozmowa})
@@ -1504,11 +1541,11 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         tryb.touch()
         assert wt._stan(wejscie.polecenie({"polecenie": "stan", "rozmowa": rozmowa}))["platnosci_na_polecenie"]
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, wt.rozmowa_sesji("inna"))
-        db.zmien_przebieg(p["id"], stop_lokalny=1)
+        db.execute("UPDATE przebiegi SET stop_lokalny=1")
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
-        db.zmien_przebieg(p["id"], stop_lokalny=0, zrodlo="system")
+        db.execute("UPDATE przebiegi SET stop_lokalny=0, zrodlo='system'")
         assert not zgoda_karty.polecenie_rozmowy(tmp_path, rozmowa)
-        db.zmien_przebieg(p["id"], zrodlo="wlasciciel")
+        db.execute("UPDATE przebiegi SET zrodlo='wlasciciel'")
         assert not klik("Kup teraz")["isError"]
         assert not klik(wybor)["isError"]
         assert js(st, nr, "document.querySelector('button').textContent") == "123"
@@ -1547,16 +1584,16 @@ def test_zakup_na_polecenie_w_rozmowie(przegl, wejscie, tmp_path, potwierdzenie,
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": [{"press_key": {"key": "Return"}}]})
         assert not w["isError"] and js(st, nr, "document.title") == "wyslane", w["content"][0]["text"]   # Enter w kasie
         polecenia = [x["polecenie"] for x in wejscie._platnosci()]
-        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, p["id"]} if klucz else {p["id"]})
+        assert polecenia[0] == "poprzednie" and set(polecenia[1:]) == ({klucz, przebieg} if klucz else {przebieg})
         assert len(polecenia) == 5
         if klucz:
             assert zgoda_karty.zgoda_ze_zrodla(tmp_path, wid + ":zakup")["uzyta_at"] is not None
-        db.zmien_przebieg(p["id"], stan="gotowe")
+        db.execute("UPDATE przebiegi SET stan='gotowe'")
         assert klik("Zapłać")["structuredContent"]["decision"] == "czlowiek"
     finally:
         k.zamknij()
         wt._MOST.zamknij()
-        db.zamknij()
+        db.close()
 
 
 def test_karta_z_sejfu_w_ramce_tylko_ze_zgoda_i_druga_platnosc_robi_wlasciciel(przegl, wejscie, monkeypatch, tmp_path):

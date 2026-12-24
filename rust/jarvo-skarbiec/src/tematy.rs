@@ -28,43 +28,58 @@ const LICZNIK_DNI: f64 = 7.0;
 pub struct Sekcja {
     pub klucz: &'static str,
     pub tytul: &'static str,
+    pub tytul_en: &'static str,
     pub limit: usize,
+}
+
+impl Sekcja {
+    /// Nagłówek sekcji w języku właściciela.
+    pub fn naglowek(&self, en: bool) -> &'static str {
+        if en { self.tytul_en } else { self.tytul }
+    }
 }
 
 pub static SEKCJE: [Sekcja; 7] = [
     Sekcja {
         klucz: "stan",
         tytul: "Stan teraz",
+        tytul_en: "Now",
         limit: 12,
     },
     Sekcja {
         klucz: "decyzja",
         tytul: "Decyzje właściciela",
+        tytul_en: "Decisions",
         limit: 60,
     },
     Sekcja {
         klucz: "plan",
         tytul: "Plan",
+        tytul_en: "Plan",
         limit: 25,
     },
     Sekcja {
         klucz: "nauka",
         tytul: "Czego się nauczyliśmy",
+        tytul_en: "What we learned",
         limit: 50,
     },
     Sekcja {
         klucz: "link",
         tytul: "Linki i badania",
+        tytul_en: "Links",
         limit: 50,
     },
     Sekcja {
         klucz: "pytanie",
         tytul: "Otwarte pytania",
+        tytul_en: "Open questions",
         limit: 15,
     },
     Sekcja {
         klucz: "dziennik",
         tytul: "Dziennik",
+        tytul_en: "Log",
         limit: 60,
     },
 ];
@@ -74,6 +89,73 @@ static LINIA_RE: LazyLock<Regex> =
 
 pub fn sekcja(klucz: &str) -> Option<&'static Sekcja> {
     SEKCJE.iter().find(|s| s.klucz == klucz)
+}
+
+/// Stała sekcja o tym nagłówku, polskim albo angielskim: po zmianie języka właściciela temat dalej się czyta.
+pub fn sekcja_naglowka(naglowek: &str) -> Option<usize> {
+    SEKCJE
+        .iter()
+        .position(|s| s.tytul == naglowek || s.tytul_en == naglowek)
+}
+
+/// Zdania, które kod dopisuje do linii tematu, w języku właściciela.
+pub mod napisy {
+    pub const ZASTEPUJE: [&str; 2] = [" (zastępuje wpis z ", " (replaces the entry from "];
+
+    pub fn cytat(en: bool, c: &str) -> String {
+        if en {
+            format!(" Quote: “{c}”.")
+        } else {
+            format!(" Cytat: „{c}”.")
+        }
+    }
+
+    pub fn nieaktualne(en: bool, sekcja: &str, tresc: &str) -> String {
+        if en {
+            format!("No longer current, was in “{sekcja}”: {tresc}")
+        } else {
+            format!("Nieaktualne, było w „{sekcja}”: {tresc}")
+        }
+    }
+
+    /// Linia, która zeszła do Dziennika, choć nic jej nie zmieniło (za stara albo ponad limit sekcji).
+    pub fn przeniesione(en: bool, sekcja: &str, tresc: &str) -> String {
+        if en {
+            format!("From “{sekcja}”: {tresc}")
+        } else {
+            format!("Z sekcji „{sekcja}”: {tresc}")
+        }
+    }
+
+    /// Treść linii, którą nowszy wpis zastąpił i odłożył do Dziennika.
+    pub fn dawna_tresc(tresc: &str) -> Option<&str> {
+        let t = ["Nieaktualne, było w „", "No longer current, was in “"]
+            .iter()
+            .find_map(|p| tresc.strip_prefix(p))?;
+        let t = t.split_once("”: ")?.1;
+        // przed treścią stoi dawna data linii
+        Some(t.split_once(" · ").filter(|(d, _)| d.len() == 10).map_or(t, |(_, t)| t))
+    }
+
+    pub fn zastepuje(en: bool, data: &str) -> String {
+        if en {
+            format!("{}{data}, now in the Log)", ZASTEPUJE[1])
+        } else {
+            format!("{}{data}, jest w Dzienniku)", ZASTEPUJE[0])
+        }
+    }
+
+    pub fn zrodlo(en: bool, z: &str) -> String {
+        format!("{}: {z}", if en { "source" } else { "źródło" })
+    }
+
+    pub fn rozmowa(en: bool) -> &'static str {
+        if en { "conversation" } else { "rozmowa" }
+    }
+
+    pub fn karta(en: bool) -> &'static str {
+        if en { "task" } else { "karta" }
+    }
 }
 
 /// Notatka głównego tematu: plik wprost w `tematy/`, bez huba i bez dzienników.
@@ -129,13 +211,16 @@ impl Czesci {
         Self { wstep, sekcje }
     }
 
-    pub fn zloz(&self) -> String {
+    /// Składa treść ze stałymi sekcjami nazwanymi w języku właściciela.
+    pub fn zloz(&self, en: bool) -> String {
         let mut out = self.wstep.clone();
         for (tytul, tekst) in &self.sekcje {
             // pusta stała sekcja tylko zajmuje miejsce; wraca z pierwszym wpisem
-            if tekst.trim().is_empty() && SEKCJE.iter().any(|s| s.tytul == tytul) {
+            let stala = sekcja_naglowka(tytul);
+            if tekst.trim().is_empty() && stala.is_some() {
                 continue;
             }
+            let tytul = stala.map_or(tytul.as_str(), |i| SEKCJE[i].naglowek(en));
             if !out.is_empty() && !out.ends_with('\n') {
                 out.push('\n');
             }
@@ -170,22 +255,21 @@ impl Czesci {
     pub fn linie(&self, s: &Sekcja) -> Vec<&str> {
         self.sekcje
             .iter()
-            .find(|(t, _)| t == s.tytul)
+            .find(|(t, _)| t == s.tytul || t == s.tytul_en)
             .map(|(_, tekst)| tekst.lines().filter(|l| l.starts_with("- ")).collect())
             .unwrap_or_default()
     }
 
     /// Podmienia linie `- …` sekcji (reszta tekstu zostaje nad nimi); brakującą sekcję zakłada na jej miejscu.
     pub fn ustaw_linie(&mut self, s: &Sekcja, linie: &[String]) {
-        let i = match self.sekcje.iter().position(|(t, _)| t == s.tytul) {
+        let i = match self.sekcje.iter().position(|(t, _)| t == s.tytul || t == s.tytul_en) {
             Some(i) => i,
             None => {
-                let nr = |t: &str| SEKCJE.iter().position(|x| x.tytul == t);
-                let moja = nr(s.tytul).unwrap_or(0);
+                let moja = sekcja_naglowka(s.tytul).unwrap_or(0);
                 let i = self
                     .sekcje
                     .iter()
-                    .rposition(|(t, _)| nr(t).is_some_and(|n| n < moja))
+                    .rposition(|(t, _)| sekcja_naglowka(t).is_some_and(|n| n < moja))
                     .map_or(0, |i| i + 1);
                 self.sekcje.insert(i, (s.tytul.to_owned(), String::new()));
                 i
@@ -333,8 +417,9 @@ pub fn skrot(tresc: &str) -> Value {
 
 /// Treść linii bez końcowych odsyłaczy do źródeł: `… ([[ścieżka|napis]])`.
 pub fn bez_zrodel(tresc: &str) -> String {
-    static ZRODLA_RE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\s*\((?:\[\[[^\]]*\]\](?:, )?|źródło: [^()]*)+\)").expect("źródła linii"));
+    static ZRODLA_RE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\s*\((?:\[\[[^\]]*\]\](?:, )?|(?:źródło|source): [^()]*)+\)").expect("źródła linii")
+    });
     ZRODLA_RE.replace_all(tresc, "").trim().to_owned()
 }
 

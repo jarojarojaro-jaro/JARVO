@@ -1,0 +1,16 @@
+<!doctype html><html lang="pl"><head><meta charset="utf-8"><title>Dowód skutku Jarvo</title>
+<style>body{font:16px sans-serif;margin:24px}label{display:block;margin:8px 0}td{padding:6px 12px}</style></head><body>
+<!-- pola, które zmieniają albo obcinają wpis, stan, który nie chce się zmienić, przyciski bez skutku, bez nazwy i bliźniaki -->
+<h1>Dowód skutku</h1>
+<label>Kod pocztowy <input id="kod" oninput="const c = this.value.replace(/\D/g, ''); this.value = c.length > 2 ? c.slice(0, 2) + '-' + c.slice(2) : c"></label>
+<label>Skrót <input id="skrot" maxlength="3"></label>
+<label>Dzień <input id="dzien" type="date"></label>
+<label>Dostawa <select id="dostawa"><option value="k">Kurier</option><option value="p">Paczkomat</option></select></label>
+<label><input type="checkbox" id="zgoda"> Zgoda</label>
+<label><input type="checkbox" id="uparta" onclick="return false"> Uparta zgoda</label>
+<button type="button" id="martwy">Bez skutku</button>
+<button type="button" id="ikona" onclick="document.getElementById('wynik').textContent = 'Kliknięta ikona'"><svg width="16" height="16"><circle cx="8" cy="8" r="6"/></svg></button>
+<p id="wynik"></p>
+<table><tr><td>Kubek</td><td><button type="button" onclick="document.getElementById('wynik').textContent = 'Kubek'">Dodaj</button></td></tr>
+<tr><td>Talerz Głęboki</td><td><button type="button" onclick="document.getElementById('wynik').textContent = 'Talerz'">Dodaj</button></td></tr></table>
+</body></html>

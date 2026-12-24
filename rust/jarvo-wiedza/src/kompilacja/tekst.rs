@@ -23,7 +23,10 @@ static RE_DATA_POCZ_M: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^\d{4}-\d{2}-\d{2}: ").expect("RE_DATA_POCZ_M"));
 static RE_DATA_POCZ: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{4}-\d{2}-\d{2}: ").expect("RE_DATA_POCZ"));
 static RE_SZCZEGOLY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak)\b|\b[A-Z]\b").expect("RE_SZCZEGOLY")
+    Regex::new(
+        r"[+-]?\d+(?:[.,:/-]\d+)*%?|\b(?i:nie|nigdy|bez|brak|not|never|no|without|cannot)\b|(?i:n['’]t)\b|\b[A-Z]\b",
+    )
+    .expect("RE_SZCZEGOLY")
 });
 
 /// `str(x or "")` dla wartości z JSON-a.
@@ -305,13 +308,19 @@ pub(crate) fn szczegoly(z: &str) -> Vec<String> {
     RE_SZCZEGOLY.find_iter(z).map(|m| m.as_str().to_lowercase()).collect()
 }
 
-/// `nowe_zdania(n, tresc, tylko_biezace)`.
-pub(super) fn nowe_zdania(n: &Notatka, tresc: &str, tylko_biezace: bool) -> Vec<String> {
-    let body = if tylko_biezace {
-        String::new()
-    } else {
-        RE_DATA_POCZ_M.replace_all(&tresc_wlasciwa(n), "").into_owned()
-    };
+/// Korekta zmienia stan ze streszczenia: ma inną liczbę albo przeczenie, w większości inne słowa albo choć jedno słowo
+/// zamienione na inne („Shopify” zamiast „WooCommerce” w długim zdaniu). Samo dopowiedzenie do tego samego zdania to nie zmiana.
+pub(super) fn zmienia_streszczenie(n: &Notatka, nowe: &str) -> bool {
+    let (stare, r) = (rdzenie(&n.streszczenie), rdzenie(nowe));
+    let wspolne = r.intersection(&stare).count();
+    szczegoly(&n.streszczenie) != szczegoly(nowe)
+        || (wspolne as f64) < 0.8 * r.len() as f64
+        || (wspolne < r.len() && wspolne < stare.len())
+}
+
+/// Zdania treści, których notatka jeszcze nie ma.
+pub(super) fn nowe_zdania(n: &Notatka, tresc: &str) -> Vec<String> {
+    let body = RE_DATA_POCZ_M.replace_all(&tresc_wlasciwa(n), "").into_owned();
     let mut stare: Vec<(Vec<String>, HashSet<String>)> = Vec::new();
     for z in zdania(&n.streszczenie).into_iter().chain(zdania(&body)) {
         if !z.is_empty() {
@@ -339,8 +348,15 @@ pub(super) fn nowe_zdania(n: &Notatka, tresc: &str, tylko_biezace: bool) -> Vec<
     out
 }
 
-/// `_dopisz_zdania(n, nowe, data, opis, dawny)`.
-pub(super) fn dopisz_zdania(n: &Notatka, nowe: &[String], data: &str, opis: &str, dawny: bool) -> (String, String) {
+/// `_dopisz_zdania(n, nowe, data, opis, dawny)`; `angielski`: dopisek o poprzednim streszczeniu w języku właściciela.
+pub(super) fn dopisz_zdania(
+    n: &Notatka,
+    nowe: &[String],
+    data: &str,
+    opis: &str,
+    dawny: bool,
+    angielski: bool,
+) -> (String, String) {
     let stary = n.streszczenie.clone();
     let mut tresc = tresc_wlasciwa(n);
     let mut opis = opis.to_owned();
@@ -363,7 +379,8 @@ pub(super) fn dopisz_zdania(n: &Notatka, nowe: &[String], data: &str, opis: &str
     if dawny || opis.is_empty() {
         opis = stary.clone();
     } else if !stary.is_empty() && !tresc.contains(&stary) {
-        tresc = format!("Wcześniej: {stary}\n\n{tresc}");
+        let wczesniej = if angielski { "Previously" } else { "Wcześniej" };
+        tresc = format!("{wczesniej}: {stary}\n\n{tresc}");
     }
     let dopisek = nowe.join(" ");
     let mut data = data.to_owned();

@@ -645,6 +645,9 @@ def test_karty_w_osobnych_pracownikach_kazda_we_wlasnym_oknie(usluga, pracownicy
     a, b = pracownicy("t_87d11e3a"), pracownicy("t_8a2f5f5e")
     odp_a = _do_pracownika(a, {"akcja": "idz", "adres": "https://accounts.google.com/signup"})
     okno_a = _okno_odp(odp_a["odp"])
+    # idz oddaje od razu widok z numerami, ten sam co patrz
+    widok, patrz = odp_a["odp"].split("widok strony (jak z patrz):\n")[1], _do_pracownika(a, {"akcja": "patrz"})["odp"]
+    assert "entry „E-mail”" in widok and widok.split("\n")[1:] == patrz.split("\n")[2:], (widok, patrz)
     odp_b = _do_pracownika(b, {"akcja": "idz", "adres": "https://gotranscript.com/register"})
     okno_b = _okno_odp(odp_b["odp"])
     assert okno_a != okno_b

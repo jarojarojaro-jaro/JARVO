@@ -3460,16 +3460,6 @@ fn restart_bramy_gdy_wolno(u: &Uklad) -> (String, String) {
     ("blad".to_owned(), opis)
 }
 
-fn api_base_z_otoczenia() -> String {
-    match std::env::var("JARVO_HQ_API_BASE") {
-        Ok(v) if !v.is_empty() => v,
-        _ => format!(
-            "http://127.0.0.1:{}",
-            std::env::var("API_SERVER_PORT").unwrap_or_else(|_| "8642".to_owned())
-        ),
-    }
-}
-
 fn wiek_bramy(home: &Path, teraz: f64) -> Option<f64> {
     let p = home.join("gateway-starts.log");
     let mut plik = fs::File::open(&p).ok()?;
@@ -3813,7 +3803,7 @@ fn gotowosc_calosc(home: &Path, jarvo_dir: &Path) -> Value {
     let profil = home.join("profiles").join("jarvo");
     let user_md = jarvo_dir.join("knowledge").join("user").join("USER.md");
     let pierwsza = home.join("jarvo").join("state").join("pierwsza-sesja.json");
-    let api_base = api_base_z_otoczenia();
+    let api_base = crate::brama::adres_api(home);
     let w = wlasciciel_sciezka(&user_md);
     let ps = pierwsza_sesja_id(&pierwsza);
     let model = stan_modelu(&profil);

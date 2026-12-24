@@ -14,7 +14,7 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::jezyki::{po_angielsku, wzor};
+use jarvo_skarbiec::jezyki::{wiadomosc_po_angielsku, wzor};
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
@@ -239,8 +239,8 @@ fn jezyk_notatek(tekst: &str, kandydaci: &[Value]) -> Option<&'static str> {
         .iter()
         .filter_map(|n| n.get("streszczenie").and_then(Value::as_str))
         .collect();
-    let notatki = po_angielsku(&slowa_lista(&streszczenia.join(" ")));
-    (po_angielsku(&slowa_lista(tekst)) != notatki).then_some(if notatki { "angielsku" } else { "polsku" })
+    let notatki = wiadomosc_po_angielsku(&slowa_lista(&streszczenia.join(" ")));
+    (wiadomosc_po_angielsku(&slowa_lista(tekst)) != notatki).then_some(if notatki { "angielsku" } else { "polsku" })
 }
 
 /// Lista przypomnienia: wybór modelu, w piątce zawsze także pierwsze notatki silnika, potem reszta silnika.

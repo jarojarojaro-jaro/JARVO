@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use jarvo_fundament::blad::Blad;
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::jezyki::{Slowa, po_angielsku};
+use jarvo_skarbiec::jezyki::{Slowa, wiadomosc_po_angielsku};
 
 use crate::szkic::plik;
 use crate::szukanie::{self, Szukanie, slowa, slowa_lista};
@@ -162,7 +162,7 @@ pub fn dopytanie(tekst: &str) -> bool {
     let n = tekst.trim().chars().count();
     let wskazuje = || {
         let s = slowa_lista(tekst);
-        let angielska = po_angielsku(&s);
+        let angielska = wiadomosc_po_angielsku(&s);
         s.iter()
             .any(|w| WSKAZUJACE.en.contains(&w.as_str()) || (!angielska && WSKAZUJACE.contains(w)))
     };

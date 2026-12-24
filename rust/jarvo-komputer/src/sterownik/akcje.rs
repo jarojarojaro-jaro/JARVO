@@ -390,9 +390,16 @@ impl Sterownik {
         let (nx, ny) = self.dojedz(&okno, el.as_ref(), x, y)?;
         x = nx;
         y = ny;
+        let stan_przed = if przycisk == "left" && ile == 1 {
+            self.stan_do_dowodu(&okno, el.as_ref())
+        } else {
+            None
+        };
         self.mysz(&okno, x, y, &przycisk, ile, mody, el.as_ref())?;
         let tekst = format!("{nazwa} ({przycisk}) w {},{}", round_py(x), round_py(y));
-        self.po_dzialaniu(&okno, &tekst, &delivery, json!({}))
+        let wynik = self.po_dzialaniu(&okno, &tekst, &delivery, json!({}))?;
+        let dowod = self.dowod_stanu(&okno, el.as_ref(), stan_przed);
+        Ok(self.z_dowodem(wynik, &tekst, dowod))
     }
 
     pub(crate) fn drag(&self, args: &Value) -> Wynik<Value> {
@@ -510,22 +517,8 @@ impl Sterownik {
         self.po_dzialaniu(&okno, &format!("przewinięcie {kierunek} ×{ile}"), &delivery, json!({}))
     }
 
-    pub(crate) fn wartosc_fokusu(&self, okno: &Okno) -> Option<String> {
-        let Ok(Some(el)) = self.element_fokusu(okno) else {
-            return None;
-        };
-        let obiekt = self.obiekt(okno, &el.0, el.1, el.2.as_deref()).ok()?;
-        match self.js(&el.0, &obiekt, JS_WARTOSC_FOKUSU, &[], true) {
-            Ok(Value::String(s)) => Some(s),
-            _ => None,
-        }
-    }
-
     /// Pole hasła pokazuje kropki, więc dopisku do starego hasła nie widać: wpisanie zawsze zastępuje całość.
-    fn zaznacz_stare_haslo(&self, okno: &Okno) -> bool {
-        let Ok(Some(el)) = self.element_fokusu(okno) else {
-            return false;
-        };
+    fn zaznacz_stare_haslo(&self, okno: &Okno, el: &Cel) -> bool {
         self.obiekt(okno, &el.0, el.1, el.2.as_deref())
             .and_then(|obiekt| self.js(&el.0, &obiekt, JS_ZAZNACZ_HASLO, &[], true))
             .is_ok_and(|w| w == Value::Bool(true))
@@ -606,11 +599,23 @@ impl Sterownik {
                 }
             }
         }
-        let zastapione = tekst.contains(|c| c != '\r' && c != '\n') && self.zaznacz_stare_haslo(&okno);
-        let linie = podziel_linie(&tekst);
-        for czesc in &linie {
+        let tresc = tekst.trim_end_matches(['\r', '\n']);
+        let pole = if tresc.is_empty() {
+            None
+        } else {
+            self.element_fokusu(&okno).ok().flatten()
+        };
+        let zastapione = pole.as_ref().is_some_and(|el| self.zaznacz_stare_haslo(&okno, el));
+        let odczyt = || pole.as_ref().and_then(|el| self.odczyt_pola(&okno, el));
+        // Enter na końcu może wysłać formularz i wyczyścić pole, więc treść czytamy tuż przed nim.
+        let mut przed_enterem = None;
+        let mut wpisane = 0;
+        for czesc in &podziel_linie(&tekst) {
             let c = czesc.as_str();
             if c == "\r\n" || c == "\n" || c == "\r" {
+                if wpisane == tresc.len() && przed_enterem.is_none() {
+                    przed_enterem = odczyt();
+                }
                 self.klawisz(&okno, "Return", &[])?;
                 if ma_dialog(&okno) {
                     break;
@@ -618,53 +623,24 @@ impl Sterownik {
             } else if !c.is_empty() {
                 self.wejscie(&okno, "Input.insertText", json!({"text": czesc}), None)?;
             }
+            wpisane += czesc.len();
         }
-        let ostatni = linie
-            .iter()
-            .rev()
-            .find(|c| !c.is_empty() && !matches!(c.as_str(), "\r\n" | "\n" | "\r"))
-            .cloned()
-            .unwrap_or_default();
-        let wartosc = if !ostatni.is_empty() && !ma_dialog(&okno) {
-            self.wartosc_fokusu(&okno)
-        } else {
-            None
-        };
-        let potwierdzone = match wartosc.as_deref() {
-            Some(w) => !ostatni.is_empty() && w.contains(ostatni.as_str()),
-            None => false,
-        };
         let liczba_znakow = tekst.chars().count();
         let stare = if zastapione { " w miejsce starego hasła" } else { "" };
         let opis = format!("wpisano {liczba_znakow} znaków{stare}");
-        let mut wynik = self.po_dzialaniu(&okno, &opis, &delivery, json!({}))?;
-        if potwierdzone && !wynik.get("isError").map(prawda).unwrap_or(false) {
-            let efekt = wynik
-                .get("structuredContent")
-                .and_then(|s| s.get("effect"))
-                .and_then(Value::as_str)
-                == Some("confirmed");
-            if !efekt {
-                let nowy = format!("{opis}; wartość pola sprawdzona");
-                if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
-                    sc.insert("message".to_owned(), Value::String(nowy.clone()));
-                }
-                if let Some(Value::Array(arr)) = wynik.get_mut("content")
-                    && let Some(Value::Object(el)) = arr.get_mut(0)
-                {
-                    el.insert("text".to_owned(), Value::String(nowy));
-                }
-            }
-            if let Some(sc) = wynik.get_mut("structuredContent").and_then(Value::as_object_mut) {
-                sc.insert("effect".to_owned(), Value::String("confirmed".to_owned()));
-            }
-        }
-        Ok(wynik)
+        let wynik = self.po_dzialaniu(&okno, &opis, &delivery, json!({}))?;
+        let po = if tresc.len() == tekst.len() && !ma_dialog(&okno) {
+            odczyt()
+        } else {
+            przed_enterem
+        };
+        let dowod = self.dowod_wpisu(po.as_ref(), tresc, true);
+        Ok(self.z_dowodem(wynik, &opis, dowod))
     }
 
     pub(crate) fn set_value(&self, args: &Value) -> Wynik<Value> {
         let okno = self.okno_z(args)?;
-        let (_, _, el) = self.punkt_celu(&okno, args, "set_value", false)?;
+        let (_, _, el) = self.punkt_celu(&okno, args, "set_value", true)?;
         let wartosc = str_or_empty(args.get("value"));
         if el.as_ref().is_some_and(|c| c.0.as_str() == "pasek") {
             let nowa = zamien_nowe_linie_na_spacje(&wartosc);
@@ -685,7 +661,7 @@ impl Sterownik {
             ));
         }
         let cel = el.unwrap();
-        let argumenty = [Value::String(wartosc)];
+        let argumenty = [Value::String(wartosc.clone())];
         let wynik_js = (|| -> Wynik<Value> {
             let obiekt = self.obiekt(&okno, &cel.0, cel.1, cel.2.as_deref())?;
             self.js(&cel.0, &obiekt, JS_WARTOSC, &argumenty, true)
@@ -709,9 +685,16 @@ impl Sterownik {
             let powod = str_or_default(wynik.get("powod"), "nie udało się");
             return Ok(blad("set_value", format!("set_value: {powod}"), json!({})));
         }
-        Ok(super::wynik(
-            format!("wartość ustawiona: {}", str_wartosci(wynik.get("wartosc"))),
-            json!({"effect": "confirmed", "path": "cdp"}),
-        ))
+        // Lista wyboru przyjmuje też wartość opcji, a pokazuje jej napis.
+        let ustawiona = str_wartosci(wynik.get("wartosc"));
+        let po = self.po_dzialaniu(&okno, "wartość ustawiona", "background", json!({}))?;
+        let pole = self.odczyt_pola(&okno, &cel);
+        let chciane = if wynik.get("lista").is_some_and(prawda) {
+            &ustawiona
+        } else {
+            &wartosc
+        };
+        let dowod = self.dowod_wpisu(pole.as_ref(), chciane, false);
+        Ok(self.z_dowodem(po, "wartość ustawiona", dowod))
     }
 }

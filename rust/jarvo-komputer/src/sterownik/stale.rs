@@ -101,7 +101,7 @@ pub(crate) const RADA_3DS: &str = concat!(
 );
 pub(crate) const STAN_WAZNY: f64 = 2.0;
 pub(crate) const PARAGON_WIERSZE: usize = 10;
-pub(crate) const STANY_PARAGONU: &[&str] = &["checked", "expanded", "selected", "disabled"];
+pub(crate) const STANY_PARAGONU: &[&str] = &["checked", "pressed", "expanded", "selected", "disabled"];
 pub(crate) const MAKS_KROKOW: usize = 20;
 pub(crate) const CZAS_PACZKI: f64 = 60.0;
 pub(crate) const CZEKANIE_WARUNKU: f64 = 10.0;
@@ -134,6 +134,8 @@ pub(crate) const ALIASY_KROKOW: &[(&str, &str)] = &[
     ("set", "set_value"),
     ("goto", "navigate"),
 ];
+/// Role pól daty i godziny Chrome: nie są polem tekstowym w zasadach, ale mają wartość do pokazania.
+pub(crate) const POLA_CZASU: &[&str] = &["date", "datetime", "inputtime"];
 pub(crate) const POLA_KROKU: &[&str] = &["tool", "args", "wait_for", "timeout_ms"];
 pub(crate) const ROLE_CELU: &[(&str, &[&str])] = &[
     ("button", &["push button", "toggle button"]),
@@ -498,10 +500,30 @@ pub(crate) const JS_WARTOSC: &str = r#"function(v){
     if (d && d.set) d.set.call(e, v); else e.value = v;
   } else return {ok: false, powod: 'element bez wartości'};
   e.dispatchEvent(new Event('input', {bubbles: true})); e.dispatchEvent(new Event('change', {bubbles: true}));
-  return {ok: true, wartosc: t === 'select' ? e.options[e.selectedIndex].text : String(e.value).slice(0, 200)};
+  return {ok: true, lista: t === 'select', wartosc: t === 'select' ? e.options[e.selectedIndex].text : String(e.value).slice(0, 200)};
 }"#;
 pub(crate) const JS_WARTOSC_FOKUSU: &str = r#"function(){ const e = this; return ('value' in e) ? String(e.value).slice(-400)
   : (e.isContentEditable ? String(e.innerText).slice(-400) : null); }"#;
+/// Treść i stan elementu do dowodu skutku; etykieta oddaje stan swojego pola, element usunięty ze strony nic.
+pub(crate) const JS_POLE: &str = r#"function(){
+  const e = this.tagName === 'LABEL' && this.control ? this.control : this;
+  if (!e.isConnected || !e.getAttribute) return null;
+  const t = (e.tagName || '').toLowerCase(), typ = String(e.type || '').toLowerCase();
+  const w = {wartosc: null, co: null, stan: null,
+    tajne: typ === 'password' || /^(cc-|one-time-code)/.test(String(e.getAttribute('autocomplete') || ''))};
+  if (t === 'input' && (typ === 'checkbox' || typ === 'radio')) {
+    w.co = typ === 'radio' ? 'radio' : 'checked'; w.stan = e.checked;
+    return w;
+  }
+  for (const n of ['checked', 'pressed', 'selected', 'expanded']) {
+    const v = e.getAttribute('aria-' + n);
+    if (v === 'true' || v === 'false') { w.co = n; w.stan = v === 'true'; break; }
+  }
+  if (t === 'select') w.wartosc = e.selectedIndex < 0 ? '' : e.options[e.selectedIndex].text;
+  else if (t === 'textarea' || (t === 'input' && !['button', 'submit', 'reset', 'image'].includes(typ))) w.wartosc = String(e.value);
+  else if (e.isContentEditable) w.wartosc = String(e.innerText);
+  return w;
+}"#;
 /// Zaznacza niepustą zawartość pola hasła, żeby wpisany tekst ją zastąpił; w innych polach nic nie robi.
 pub(crate) const JS_ZAZNACZ_HASLO: &str = r#"function(){
   if (String(this.type || '').toLowerCase() !== 'password' || !this.value) return false;

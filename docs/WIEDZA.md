@@ -421,6 +421,16 @@ Po odpowiedzi modelu wtyczka sprawdza każdą zasadę: zostaje tylko ta, której
 rodzaju cudzysłowu i wielokropku, od 12 znaków) jest fragmentem jednej wiadomości właściciela. Cytat z wiadomości operatora
 przenosi linię do Decyzji z dopiskiem „(operator)”, a cytat nieznaleziony, za krótki albo brak cytatu do Faktów z dopiskiem
 „(bez potwierdzonego cytatu właściciela)”.
+Decyzje i Fakty też mają cytat z zapisu, porównywany całymi słowami bez ogonków, wielkości liter i znaków przestankowych.
+Decyzja zostaje tylko ze słów właściciela albo operatora, inna schodzi do Faktów. Fakt zachowuje cytat, gdy to słowa
+właściciela; z ust agenta dostaje dopisek „(słowa agenta)”, a z cytatem, który nie padł, „(bez potwierdzonego cytatu)”.
+Prośba do agenta o tekst, radę albo rachunek („napisz maila, że zamówienie będzie jutro”) nie jest faktem: zostaje
+w `zrodla/rozmowy/` z dopiskiem, a do szkicu nie wchodzi. Rozmowa z samymi prośbami nie daje szkicu wcale.
+Prośby i cytaty działają po polsku i po angielsku („write an email…”, „remind me…”; „don't” to „do not”, a apostrof i cudzysłów
+mogą być dowolne), a cytat wraca w brzmieniu, w jakim padł. Język wyciągu i notatek to język właściciela z pola „Język”
+w `user/USER.md` (`jarvo_skarbiec::jezyk`): po angielsku są treść, nagłówki („Owner's rules”, „Decisions”, „Facts”,
+„State at the end”, „Open”, „Files”), pola `| quote: … | applies to: …` i dopiski („(agent's words)”, „(no confirmed quote)”).
+Kompilacja czyta obie wersje.
 Szkic i źródło rozróżniają identyfikator sesji i datę wyciągu: dzień ostatniej tury tej części rozmowy,
 a przy braku czasu tury i bufora dzień tworzenia wyciągu.
 Zapis przekazany do wyciągu odróżnia wypowiedzi `WŁAŚCICIEL:`, `OPERATOR:`, `AUTOMAT:`, `AGENT <nazwa>:` i wyniki `NARZĘDZIE:`.
@@ -563,7 +573,15 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 - **Dopisywanie.** Kompilacja daje modelowi do szkicu najwyżej 3 bliskie tematy (nazwa, inne nazwy, podobne linie).
   Model oddaje wpisy (`decyzja: temat`), a kod dopisuje linie i sam nic nie przepisuje, więc dwa szkice naraz się nie
   zgubią. Linię zmienioną nowszą model wskazuje numerem i przechodzi ona w całości do Dziennika; decyzję właściciela
-  zmienia tylko nowsza decyzja. Wpis z liczbą, której nie ma w źródle, nie wchodzi.
+  zmienia tylko nowsza decyzja. Fakt raz zastąpiony nie wraca ze starszej notatki. Wpis z liczbą, której nie ma w źródle, nie wchodzi.
+- **Język.** Temat jest w języku właściciela z pola „Język” w `user/USER.md` (`jarvo_skarbiec::jezyk`, to samo pole co panel),
+  nigdy zgadywanym z treści. Po angielsku sekcje to Now, Decisions, Plan, What we learned, Links, Open questions i Log, a dopiski
+  kodu, przypomnienie, spis w promptcie i strona „Main topics” też są angielskie; folder `tematy/`, typ `temat`, pola nagłówka
+  i klucze sekcji w odpowiedzi modelu są wspólne. Kod czyta nagłówki w obu językach, a pierwszy wpis po zmianie języka nazywa
+  sekcje na nowo; dawne linie zostają, jakie były.
+- **Cytat.** Model przy każdym wpisie i wyniku podaje dosłowny fragment szkicu, a kod go sprawdza. Wpis bez zgodnego cytatu
+  przepada, a jego zdanie kod dopisuje dosłownie ze szkicu. Do „Decyzji właściciela” i do notatki typu `decyzja` wchodzi tylko
+  to, co stoi na jego słowach; reszta idzie do Dziennika albo zostaje faktem i nie zmienia jego wcześniejszej decyzji.
 - **Tylko zdania o temacie.** Każdy wpis dostaje osobne pytanie: czy to zdanie samo mówi o tym, co jest w opisie tematu.
   Rozmowa, która temat zahaczyła, nie wnosi reszty swoich zdań. Zdania szkicu, których model nie oddał, kod dopisuje dosłownie
   (`dopisane_kodem`): te o temacie do Dziennika, pozostałe do notatki z tej rozmowy.
@@ -584,6 +602,9 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
 - **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (zdanie „W skrócie”, stan, decyzje i linie
   najbliższe pytaniu, do ok. 3000 znaków) ze ścieżką do całości. Ranking zwykłych notatek się nie zmienia. Agent z marką głównych
   tematów nie widzi.
+- **Spis w stałym bloku.** Każda sesja agenta bez marki ma w prompcie listę tematów: nazwa, „W skrócie” i ścieżka, alfabetycznie,
+  do 2000 znaków (przy wielu tematach skracają się zdania). Zmienia się dopiero po kompilacji, więc nie psuje pamięci podręcznej
+  promptu.
 - **Licznik.** `jarvo skrypt wiedza status` (`--json`: pole `tematy`) mówi, ile wpisów z doby trafiło do tematów, ile notatek
   powstało luzem, ile tematów przybyło i które stoją: trzy rozmowy z nazwą tematu bez żadnego wpisu.
 - **Aktualizacja i nowa instalacja.** Tematy są w skarbcu, więc aktualizacja Jarva ich nie rusza. Świeża instalacja ma pusty

@@ -11,7 +11,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 
 use super::tekst;
 use super::tematy::{SYSTEM_TEMATY, TOKENY_TEMATOW};
-use super::{DECYZJE, Kompilacja, LIMIT_TRESCI, SYSTEM, Szkic, pomoc};
+use super::{DECYZJE, Kompilacja, LIMIT_TRESCI, SYSTEM, SYSTEM_PO_ANGIELSKU, Szkic, pomoc};
 
 #[derive(Debug, Clone)]
 struct BladModelu {
@@ -165,15 +165,16 @@ impl StanModelu {
         } else {
             format!("{baza}\n\nOdpowiedz wyłącznie poprawnym JSON według schematu.")
         };
+        let jezyk = if k.angielski { SYSTEM_PO_ANGIELSKU } else { "" };
         Ok(Some(if tematy {
             WywolanieModelu {
-                system: format!("{SYSTEM}{SYSTEM_TEMATY}"),
+                system: format!("{SYSTEM}{SYSTEM_TEMATY}{jezyk}"),
                 user,
                 max_tokens: k.max_tokens.max(TOKENY_TEMATOW),
             }
         } else {
             WywolanieModelu {
-                system: SYSTEM.to_owned(),
+                system: format!("{SYSTEM}{jezyk}"),
                 user,
                 max_tokens: k.max_tokens,
             }

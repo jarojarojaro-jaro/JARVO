@@ -11,9 +11,12 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::skrot::hex;
 use jarvo_skarbiec::indeks::Indeks;
-use jarvo_skarbiec::skarbiec::{DATA_RE, STOPSLOWA, Skarbiec, aliasy_notatki, dzis, podziel, sklej};
+use jarvo_skarbiec::jezyk;
+use jarvo_skarbiec::jezyki::Slowa;
+use jarvo_skarbiec::skarbiec::{DATA_RE, FOLDERY_SKARBCA, STOPSLOWA, Skarbiec, aliasy_notatki, dzis, podziel, sklej};
 use jarvo_skarbiec::tematy::{
-    Czesci, DZIENNIKI, SEKCJE, Sekcja, bez_zrodel, data_i_tresc, jest_tematem, lista, sekcja,
+    Czesci, DZIENNIKI, SEKCJE, Sekcja, TEMATY, bez_zrodel, data_i_tresc, jest_tematem, lista, napisy, sekcja,
+    sekcja_naglowka,
 };
 use sha1::{Digest, Sha1};
 
@@ -27,19 +30,44 @@ const STANU_W_PRZYPOMNIENIU: usize = 8;
 const DECYZJI_W_PRZYPOMNIENIU: usize = 4;
 const INNYCH_W_PRZYPOMNIENIU: usize = 6;
 const ZNAKOW_LINII: usize = 210;
+/// Spis głównych tematów w stałym bloku promptu.
+const ZNAKOW_SPISU: usize = 2000;
+const SPIS_WSTEP_EN: &str = "\n\n## The owner's main topics\nFull topic: `wiedza_czytaj` with the path. The sentence says where we stand; for a detail, read the topic first.";
+const SPIS_WSTEP: &str = "\n\n## Główne tematy właściciela\nCałość tematu: `wiedza_czytaj` ze ścieżką. Zdanie mówi, na czym stoimy; przy pytaniu o szczegół najpierw przeczytaj temat.";
 /// Tyle dobranych linii najwyżej z jednej sekcji, żeby plan nie zasłonił ostatnich wydarzeń ani na odwrót.
 const Z_JEDNEJ_SEKCJI: usize = 3;
 /// Początki słów pytania, które mówią, o którą część tematu chodzi (numer w `SEKCJE`).
-const O_CO_PYTA: [(usize, &[&str]); 5] = [
-    (1, &["zasad", "decyz", "ustal", "mowil", "chce", "chcial", "kazal"]),
-    (2, &["plan", "dalej", "zosta", "nastepn"]),
-    (3, &["czemu", "dlaczego", "blad", "problem", "nauczy", "mierz"]),
-    (4, &["link", "repo", "badani", "research"]),
+const O_CO_PYTA: [(usize, Slowa); 5] = [
+    (
+        1,
+        Slowa::nowe(
+            &["zasad", "decyz", "ustal", "mowil", "chce", "chcial", "kazal"],
+            &["rule", "decid", "decis", "agree", "want", "said"],
+        ),
+    ),
+    (
+        2,
+        Slowa::nowe(
+            &["plan", "dalej", "zosta", "nastepn"],
+            &["next", "left", "remain", "todo"],
+        ),
+    ),
+    (
+        3,
+        Slowa::nowe(
+            &["czemu", "dlaczego", "blad", "problem", "nauczy", "mierz"],
+            &["why", "error", "mistake", "learn", "lesson"],
+        ),
+    ),
+    (4, Slowa::nowe(&["link", "repo", "badani"], &["research"])),
     (
         6,
-        &[
-            "ostatni", "skonczyl", "wynik", "pomiar", "mierz", "test", "ranking", "miejsc", "poprawi",
-        ],
+        Slowa::nowe(
+            &[
+                "ostatni", "skonczyl", "wynik", "pomiar", "mierz", "test", "ranking", "miejsc", "poprawi",
+            ],
+            &["last", "latest", "recent", "result", "measur", "score", "happen"],
+        ),
     ),
 ];
 
@@ -66,6 +94,8 @@ pub struct Temat {
     pub opis: String,
     pub frazy: Vec<Vec<String>>,
     pub tresc: String,
+    /// Właściciel ma Jarva po angielsku.
+    pub en: bool,
 }
 
 /// Jeden wpis do tematu.
@@ -87,6 +117,7 @@ pub struct Dopisane {
 }
 
 pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
+    let en = jezyk::angielski(sk);
     let mut out = Vec::new();
     for rel in lista(sk) {
         let n = sk.wczytaj(&rel)?;
@@ -109,9 +140,35 @@ pub fn wczytaj(sk: &Skarbiec) -> Result<Vec<Temat>, Blad> {
             streszczenie: n.streszczenie,
             frazy,
             tresc: n.tresc,
+            en,
         });
     }
     Ok(out)
+}
+
+/// Spis głównych tematów do stałego bloku promptu: nazwa, zdanie „W skrócie” i ścieżka, zawsze w tej samej kolejności.
+/// Zmienia się tylko razem z notatkami tematów, czyli po kompilacji, więc pamięć podręczna promptu u dostawcy trzyma.
+pub fn spis(sk: &Skarbiec) -> Result<String, Blad> {
+    let tematy = wczytaj(sk)?;
+    if tematy.is_empty() {
+        return Ok(String::new());
+    }
+    // przy wielu tematach skracają się zdania wszystkich, nie znika żaden temat
+    let zloz = |znakow: usize| {
+        let mut out = String::from(if tematy[0].en { SPIS_WSTEP_EN } else { SPIS_WSTEP });
+        for t in &tematy {
+            out.push_str(&format!("\n- {} (`{}`)", t.tytul, t.rel));
+            if znakow > 0 && !t.streszczenie.is_empty() {
+                out.push_str(&format!(": {}", przytnij(&t.streszczenie, znakow)));
+            }
+        }
+        out
+    };
+    Ok((4..=18)
+        .rev()
+        .map(|n| zloz(10 * n))
+        .find(|s| s.chars().count() <= ZNAKOW_SPISU)
+        .unwrap_or_else(|| zloz(0)))
 }
 
 /// Ile różnych nazw tematu pada w słowach.
@@ -135,27 +192,29 @@ fn jest_wsrod(tekst: &str, linie: &[(Vec<String>, HashSet<String>)]) -> bool {
 fn odcisk(linia: &str) -> (Vec<String>, HashSet<String>) {
     let (_, tresc) = data_i_tresc(linia);
     let t = bez_zrodel(tresc);
-    let t = t.split(" (zastępuje wpis z ").next().unwrap_or(&t);
+    let t = napisy::ZASTEPUJE
+        .iter()
+        .fold(t.as_str(), |t, z| t.split(z).next().unwrap_or(t));
     (szczegoly(t), rdzenie(t))
 }
 
 /// Odsyłacz do źródła wpisu: notatka albo wyciąg w skarbcu jako link, reszta słowami.
-pub fn zrodlo_linii(sk: &Skarbiec, zrodlo: &str) -> Result<String, Blad> {
+pub fn zrodlo_linii(sk: &Skarbiec, en: bool, zrodlo: &str) -> Result<String, Blad> {
     let mut linki = Vec::new();
     for z in zrodlo.split(';').map(str::trim).filter(|z| !z.is_empty()) {
         let baza = z.split('#').next().unwrap_or(z);
         if baza.contains('/') && !baza.contains("://") && sk.istnieje(baza)? {
             let napis = if baza.starts_with("zrodla/rozmowy/") {
-                "rozmowa".to_owned()
+                napisy::rozmowa(en).to_owned()
             } else if baza.starts_with("zrodla/karty/") {
-                "karta".to_owned()
+                napisy::karta(en).to_owned()
             } else {
                 // sekcja mówi więcej niż nazwa notatki, a długi napis zasłania sam fakt
                 przytnij(z.rsplit(['/', '#']).next().unwrap_or(z), 45).replace(['|', '[', ']'], " ")
             };
             linki.push(format!("[[{z}|{napis}]]"));
         } else {
-            linki.push(format!("źródło: {}", skroc(&z.replace(['(', ')'], ""), 120)));
+            linki.push(napisy::zrodlo(en, &skroc(&z.replace(['(', ')'], ""), 120)));
         }
     }
     linki.truncate(3);
@@ -177,14 +236,21 @@ fn wstaw_wg_daty(linie: &mut Vec<String>, linia: String) {
 
 /// Dopisuje wpisy do treści tematu. Zwraca nową treść, liczby i najstarsze linie, które nie mieszczą się w limitach.
 pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dopisane, Vec<String>), Blad> {
+    let en = jezyk::angielski(sk);
     let mut cz = Czesci::z_tresci(tresc);
     let mut sekcje: Vec<(&'static Sekcja, Vec<String>)> = SEKCJE
         .iter()
         .map(|s| (s, cz.linie(s).into_iter().map(str::to_owned).collect()))
         .collect();
     let dziennik = SEKCJE.len() - 1;
-    let mut znane: Vec<(Vec<String>, HashSet<String>)> =
-        sekcje.iter().flat_map(|(_, l)| l.iter().map(|x| odcisk(x))).collect();
+    let mut znane = Vec::new();
+    let mut nieaktualne = Vec::new();
+    for l in sekcje.iter().flat_map(|(_, l)| l) {
+        match napisy::dawna_tresc(data_i_tresc(l).1) {
+            Some(t) => nieaktualne.push((data_i_tresc(l).0.to_owned(), odcisk(t))),
+            None => znane.push(odcisk(l)),
+        }
+    }
     let mut wynik = Dopisane::default();
     for w in wpisy {
         let tekst = skroc(&normalizuj_spacje(&w.tekst), MAX_ZNAKOW_WPISU);
@@ -197,7 +263,11 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         } else {
             dzis()
         };
-        if jest_wsrod(tekst, &znane) {
+        // fakt już zastąpiony nie wraca ze starszej notatki; do dawnej decyzji może wrócić tylko nowsza rozmowa
+        let odlozone = nieaktualne
+            .iter()
+            .any(|(d, o)| data <= *d && w.zastepuje.is_empty() && jest_wsrod(tekst, std::slice::from_ref(o)));
+        if odlozone || jest_wsrod(tekst, &znane) {
             wynik.powtorzone += 1;
             continue;
         }
@@ -223,10 +293,10 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
                 continue;
             }
             let stara = sekcje[j].1.remove(k);
-            let gdzie = sekcje[j].0.tytul;
+            let gdzie = sekcje[j].0.naglowek(en);
             let linia = format!(
-                "- {data} · Nieaktualne, było w „{gdzie}”: {}",
-                stara.trim_start_matches("- ")
+                "- {data} · {}",
+                napisy::nieaktualne(en, gdzie, stara.trim_start_matches("- "))
             );
             wstaw_wg_daty(&mut sekcje[dziennik].1, linia);
             dawna = stara_data;
@@ -236,14 +306,14 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         let cytat = if cytat.is_empty() || tekst.contains(&cytat) {
             String::new()
         } else {
-            format!(" Cytat: „{cytat}”.")
+            napisy::cytat(en, &cytat)
         };
         let dopisek = if dawna.is_empty() {
             String::new()
         } else {
-            format!(" (zastępuje wpis z {dawna}, jest w Dzienniku)")
+            napisy::zastepuje(en, &dawna)
         };
-        let linia = format!("- {data} · {tekst}{cytat}{dopisek}{}", zrodlo_linii(sk, &w.zrodlo)?);
+        let linia = format!("- {data} · {tekst}{cytat}{dopisek}{}", zrodlo_linii(sk, en, &w.zrodlo)?);
         znane.push(odcisk(&linia));
         wstaw_wg_daty(&mut sekcje[i].1, linia);
         wynik.nowe += 1;
@@ -260,7 +330,7 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
             } else {
                 let (d, t) = data_i_tresc(&l);
                 let d = if d.is_empty() { dzis() } else { d.to_owned() };
-                let linia = format!("- {d} · Z sekcji „{}”: {t}", sekcje[i].0.tytul);
+                let linia = format!("- {d} · {}", napisy::przeniesione(en, sekcje[i].0.naglowek(en), t));
                 wstaw_wg_daty(&mut sekcje[dziennik].1, linia);
             }
         }
@@ -270,7 +340,7 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
             cz.ustaw_linie(s, linie);
         }
     }
-    Ok((cz.zloz(), wynik, nadmiar))
+    Ok((cz.zloz(en), wynik, nadmiar))
 }
 
 /// Zapisuje wpisy w notatce tematu, a nadmiar dosłownie w dzienniku miesiąca.
@@ -291,6 +361,9 @@ pub fn zapisz_wpisy(sk: &Skarbiec, rel: &str, wpisy: &[Wpis]) -> Result<Dopisane
     sk.zapisz_plik(rel, &sklej(&fm, &tresc))?;
     Ok(wynik)
 }
+
+/// Nagłówek, pod który dziennik miesiąca przyjmuje linie: polski i angielski.
+const WPISY_DZIENNIKA: [&str; 2] = ["## Wpisy\n\n", "## Entries\n\n"];
 
 fn odloz_do_dziennika(sk: &Skarbiec, rel: &str, tytul: &str, linie: &[String]) -> Result<Vec<String>, Blad> {
     let nazwa = rel.rsplit('/').next().unwrap_or(rel);
@@ -317,14 +390,29 @@ fn odloz_do_dziennika(sk: &Skarbiec, rel: &str, tytul: &str, linie: &[String]) -
             ] {
                 fm.insert(k.to_owned(), Value::String(v.to_owned()));
             }
+            let en = jezyk::angielski(sk);
+            let (naglowek, opis) = if en {
+                (
+                    format!("Log: {tytul}, {miesiac}"),
+                    format!("Older entries of the topic “{tytul}”, moved word for word when a section filled up."),
+                )
+            } else {
+                (
+                    format!("Dziennik: {tytul}, {miesiac}"),
+                    format!("Starsze wpisy tematu „{tytul}”, przeniesione dosłownie, gdy sekcja się zapełniła."),
+                )
+            };
             let body = format!(
-                "# Dziennik: {tytul}, {miesiac}\n\n**Starsze wpisy tematu „{tytul}”, przeniesione dosłownie, gdy sekcja się zapełniła.**\n\n## Wpisy\n\n## Powiązane\n- [[{rel}]]\n- hub: [[tematy/_hub-tematy]]\n"
+                "# {naglowek}\n\n**{opis}**\n\n{}## Powiązane\n- [[{rel}]]\n- hub: [[tematy/_hub-tematy]]\n",
+                WPISY_DZIENNIKA[usize::from(en)]
             );
             (fm, body)
         };
         fm.insert("zmieniono".to_owned(), Value::String(dzis()));
         let wstawka: String = nowe.iter().map(|l| format!("{l}\n")).collect();
-        let body = body.replacen("## Wpisy\n\n", &format!("## Wpisy\n\n{wstawka}"), 1);
+        let body = WPISY_DZIENNIKA
+            .iter()
+            .fold(body, |b, h| b.replacen(h, &format!("{h}{wstawka}"), 1));
         sk.zapisz_plik(&cel, &sklej(&fm, &body))?;
         out.push(cel);
     }
@@ -351,6 +439,35 @@ pub fn szablon(tytul: &str, streszczenie: &str) -> String {
         "# {tytul}\n\n**{}.**\n\n## Powiązane\n- hub: [[tematy/_hub-tematy]]\n",
         normalizuj_spacje(streszczenie).trim_end_matches('.')
     )
+}
+
+const HUB: &str = "tematy/_hub-tematy";
+const HUB_EN: (&str, &str) = (
+    "Main topics",
+    "The most important threads, each in one note: where we stand, decisions, plan, lessons, links, open questions and a log. They appear on their own from your conversations or when you ask; entries are only ever added.",
+);
+
+/// Strona „Główne tematy” w języku właściciela. Zmienia tylko tytuł i zdanie, które sam Jarvo tam wpisał.
+pub fn hub_w_jezyku(sk: &Skarbiec) -> Result<(), Blad> {
+    let Some(f) = FOLDERY_SKARBCA.iter().find(|f| f.nazwa == TEMATY) else {
+        return Ok(());
+    };
+    if !sk.istnieje(HUB)? {
+        return Ok(());
+    }
+    let (stare, nowe) = if jezyk::angielski(sk) {
+        ((f.tytul, f.opis), HUB_EN)
+    } else {
+        (HUB_EN, (f.tytul, f.opis))
+    };
+    let tekst = jarvo_skarbiec::skarbiec::czytaj_tekst_zastepczo(&sk.plik(HUB)?)?;
+    let zmieniony = tekst
+        .replacen(&format!("# {}\n", stare.0), &format!("# {}\n", nowe.0), 1)
+        .replacen(stare.1, nowe.1, 1);
+    if zmieniony != tekst {
+        sk.zapisz_plik(HUB, &zmieniony)?;
+    }
+    Ok(())
 }
 
 /// Dokłada tematowi nazwy (`aliasy`), po których go poznać; istniejące zostają.
@@ -442,7 +559,7 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     let wlasne = cz
         .sekcje
         .iter()
-        .filter(|(t, _)| t != "Powiązane" && !SEKCJE.iter().any(|s| s.tytul == t))
+        .filter(|(t, _)| t != "Powiązane" && sekcja_naglowka(t).is_none())
         .flat_map(|(_, tekst)| tekst.lines())
         .map(|l| l.trim_start_matches(['-', ' ']))
         .filter(|l| l.len() > 40 && !l.starts_with(['|', '#', '`']))
@@ -506,17 +623,22 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     if stan.is_empty() && decyzje.is_empty() && inne.is_empty() {
         return String::new();
     }
+    let (wstep, calosc, do_pytania) = if t.en {
+        ("Main topic", "full note", "For this question")
+    } else {
+        ("Główny temat", "całość", "Do tego pytania")
+    };
     let mut out = vec![
-        format!("## Główny temat: {} (całość: wiedza_czytaj `{}`)", t.tytul, t.rel),
+        format!("## {wstep}: {} ({calosc}: wiedza_czytaj `{}`)", t.tytul, t.rel),
         t.streszczenie.clone(),
     ];
     for (tytul, linie) in [
-        ("Stan teraz:", stan),
-        ("Decyzje właściciela:", decyzje),
-        ("Do tego pytania:", inne),
+        (SEKCJE[0].naglowek(t.en), stan),
+        (SEKCJE[1].naglowek(t.en), decyzje),
+        (do_pytania, inne),
     ] {
         if !linie.is_empty() {
-            out.push(tytul.to_owned());
+            out.push(format!("{tytul}:"));
             out.extend(linie);
         }
     }

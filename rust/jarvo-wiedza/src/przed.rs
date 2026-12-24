@@ -35,6 +35,7 @@ use jarvo_fundament::system::{self, py_isspace, py_split, py_strip};
 use jarvo_fundament::tekst::linie;
 
 use jarvo_skarbiec::indeks::Indeks;
+use jarvo_skarbiec::jezyk;
 use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, czytaj_tekst_zastepczo, dzis};
 use jarvo_skarbiec::wektory::KlientWektorow;
 
@@ -78,6 +79,8 @@ pub const MAX_ZNAKOW_KARTY: usize = 4_000;
 
 const NAGLOWEK_NOTATEK: &str =
     "## Skarbiec wiedzy: może się przydać (data = ostatnie źródło; gdy notatki się wykluczają, obowiązuje nowsza)";
+const NAGLOWEK_NOTATEK_EN: &str =
+    "## Knowledge vault: may be useful (date = latest source; when notes disagree, the newer one holds)";
 const NAGLOWEK_ARSENALU: &str = concat!(
     "# Arsenał floty (z czego korzystam)\n",
     "Zanim powiem, że coś potrwa albo się nie da (procesor zajęty, kilka rzeczy naraz, brak sprzętu), biorę pasujący ",
@@ -1242,8 +1245,14 @@ impl Profil {
         for p in poprzednie {
             slowa_pytania.extend(szukanie::rdzenie(p));
         }
-        let mut notatki_linie: Vec<String> = vec![NAGLOWEK_NOTATEK.to_owned()];
-        let mut zajete = NAGLOWEK_NOTATEK.chars().count();
+        let angielski = jezyk::angielski(sk);
+        let naglowek = if angielski {
+            NAGLOWEK_NOTATEK_EN
+        } else {
+            NAGLOWEK_NOTATEK
+        };
+        let mut notatki_linie: Vec<String> = vec![naglowek.to_owned()];
+        let mut zajete = naglowek.chars().count();
         for (i, t) in notatki.iter().enumerate() {
             let sciezka = t.get("sciezka").and_then(Value::as_str).unwrap_or("");
             if sciezka == "fleet/arsenal" {
@@ -1281,7 +1290,11 @@ impl Profil {
                 && !termin.is_empty()
                 && termin < dzis.as_str()
             {
-                linia.push_str(&format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)"));
+                linia.push_str(&if angielski {
+                    format!(" (expired {termin}: check before using)")
+                } else {
+                    format!(" (po terminie ważności {termin}: sprawdź, zanim użyjesz)")
+                });
             }
             zajete += 1 + linia.chars().count();
             if zajete > MAX_PRZYPOMNIENIA {

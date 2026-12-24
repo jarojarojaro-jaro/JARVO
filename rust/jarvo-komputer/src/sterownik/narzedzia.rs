@@ -101,7 +101,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
     );
     run_steps_wlasnosci.insert(
         "stop_on".to_owned(),
-        json!({"type": "string", "enum": ["error", "refusal"]}),
+        json!({"type": "string", "enum": ["error", "unconfirmed", "refusal"]}),
     );
     run_steps_wlasnosci.insert("observe".to_owned(), json!({"type": ["boolean", "object"]}));
     run_steps_wlasnosci.insert("pid".to_owned(), int());
@@ -375,7 +375,7 @@ pub(crate) static NARZEDZIA: LazyLock<Vec<Value>> = LazyLock::new(|| {
         narzedzie(
             "run_steps",
             &format!(
-                "Do {} kroków w jednym wywołaniu, po kolei; każdy krok oceniają twarde zasady wejścia przed nim, na stronie po poprzednim kroku. Krok: {{tool, args}} albo {{<narzędzie>: args}} (click, double_click, right_click, type_text, press_key, hotkey, set_value, scroll, drag, navigate), opcjonalnie wait_for (warunek przed działaniem) i timeout_ms (szukanie celu napisem, najwyżej 10000); sam {{wait_for: {{...}}}} to krok czekania. Cel: element_index (z snapshot_id paczki albo kroku), element_token albo napis: name (albo text poza type_text) i opcjonalnie role; kilka pasujących albo żaden = odmowa kroku z kandydatami. Odmowa zasad zatrzymuje paczkę zawsze (kolejne kroki nie idą), zwykły błąd przy stop_on=error. observe: migawka na końcu z * przy nowych elementach.",
+                "Do {} kroków w jednym wywołaniu, po kolei; każdy krok oceniają twarde zasady wejścia przed nim, na stronie po poprzednim kroku. Krok: {{tool, args}} albo {{<narzędzie>: args}} (click, double_click, right_click, type_text, press_key, hotkey, set_value, scroll, drag, navigate), opcjonalnie wait_for (warunek przed działaniem) i timeout_ms (szukanie celu napisem, najwyżej 10000); sam {{wait_for: {{...}}}} to krok czekania. Cel: element_index (z snapshot_id paczki albo kroku), element_token albo napis: name (albo text poza type_text) i opcjonalnie role; kilka pasujących albo żaden = odmowa kroku z kandydatami. Odmowa zasad zatrzymuje paczkę zawsze (kolejne kroki nie idą), zwykły błąd przy stop_on=error, krok bez potwierdzonego skutku przy stop_on=unconfirmed. Każdy krok ma proof: co potwierdza odczyt pola albo strony. observe: migawka na końcu z * przy nowych elementach.",
                 MAKS_KROKOW
             ),
             Value::Object(run_steps_schemat),

@@ -183,7 +183,7 @@ agents:
       hq_label: "Creative atelier"
       description: >-
         Promo graphics, social media posts, living photos (loops and PSD layers), copy, campaigns and publishing calendars, all on brand. Orders videos from the Videographer. Prepares packages; never publishes without approval.
-    oddaj_gdy: "treść albo grafika ma reprezentować markę publicznie: copy, grafiki social, kampania, kalendarz postów"
+    oddaj_gdy: "marka potrzebuje grafiki albo większego pakietu: grafiki social, kampania, kalendarz postów, copy strony"
     pulpit: true        # GIMP i Inkscape na pulpicie serwera (miniatury, grafiki); wtyczka jarvo-pulpit (docs/PULPIT.md)
     status: active
 

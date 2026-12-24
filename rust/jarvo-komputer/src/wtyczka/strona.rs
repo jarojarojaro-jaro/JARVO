@@ -8,6 +8,21 @@ use super::migawka::{maks, opis_migawki, zapamietaj_migawke};
 use super::sciezki;
 use super::stale::*;
 
+/// Drzewo strony z numerami do `kroki` albo powód, dla którego go nie ma.
+fn widok(args: &Value, c: &Klient, mut a: Map<String, Value>) -> Result<Result<Vec<String>, String>, BladW> {
+    a.insert("include_screenshot".to_owned(), Value::Bool(false));
+    a.insert("max_elements".to_owned(), Value::from(maks(args)));
+    let mut w = c.narzedzie("get_window_state", &Value::Object(a), CZAS_PATRZ)?;
+    let gotowy =
+        !w.get("isError").is_some_and(prawda) && w.pointer("/structuredContent/snapshot_id").is_some_and(prawda);
+    if !gotowy {
+        return Ok(Err(blad_wynik(&w)));
+    }
+    let sc = w["structuredContent"].take();
+    zapamietaj_migawke(c, &sc)?;
+    Ok(Ok(opis_migawki(&sc)?))
+}
+
 pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::Env) -> Result<String, BladW> {
     let okno = args.get("okno").and_then(int_not_bool);
     let mut cel = Map::new();
@@ -19,22 +34,10 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             let okno_val = okno.map(Value::from);
             autoryzacja(c, okno_val.as_ref(), false)
         }
-        "patrz" => {
-            let mut a = cel.clone();
-            a.insert("include_screenshot".to_owned(), Value::Bool(false));
-            a.insert("max_elements".to_owned(), Value::from(maks(args)));
-            let w = c.narzedzie("get_window_state", &Value::Object(a), CZAS_PATRZ)?;
-            let sc: Map<String, Value> = match w.get("structuredContent") {
-                Some(Value::Object(m)) => m.clone(),
-                _ => Map::new(),
-            };
-            if w.get("isError").is_some_and(prawda) || !sc.get("snapshot_id").is_some_and(prawda) {
-                return Ok(blad_wynik(&w));
-            }
-            let sc_v = Value::Object(sc);
-            zapamietaj_migawke(c, &sc_v)?;
-            Ok(opis_migawki(&sc_v)?.join("\n"))
-        }
+        "patrz" => Ok(match widok(args, c, cel)? {
+            Ok(linie) => linie.join("\n"),
+            Err(blad) => blad,
+        }),
         "idz" => {
             let adres = jarvo_fundament::system::py_strip(&tekst_or_pusty(args.get("adres"))).to_owned();
             if adres.is_empty() {
@@ -76,7 +79,15 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             } else {
                 tekst_wyniku(&w)
             };
-            Ok(format!("ok: okno {okno_txt} „{tytul}” {url}\n{wiadomosc}"))
+            if let Some(v) = sc.get("window_id") {
+                cel.insert("window_id".to_owned(), v.clone());
+            }
+            let strona = match widok(args, c, cel)? {
+                // pierwszy wiersz widoku powtarza okno, tytuł i adres
+                Ok(linie) => format!("widok strony (jak z patrz):\n{}", linie[1..].join("\n")),
+                Err(blad) => format!("widok strony: {blad}"),
+            };
+            Ok(format!("ok: okno {okno_txt} „{tytul}” {url}\n{wiadomosc}\n{strona}"))
         }
         "czekaj" => {
             let mut a = cel.clone();
@@ -139,7 +150,7 @@ pub(crate) fn strona(akcja: &str, args: &Value, c: &Klient, env: &super::ekran::
             }
             if matches!(
                 args.get("stop_on"),
-                Some(Value::String(s)) if s.as_str() == "error" || s.as_str() == "refusal"
+                Some(Value::String(s)) if matches!(s.as_str(), "error" | "unconfirmed" | "refusal")
             ) {
                 a.insert(
                     "stop_on".to_owned(),

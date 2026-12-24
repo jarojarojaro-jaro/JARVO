@@ -1287,6 +1287,10 @@ fn cmd_klucze(sk: &Skarbiec, o: &Opcje, hermes: &crate::Hermes<'_>) -> Result<i3
     let limit = limit_usize(o.limit);
     let watki = limit_usize(o.watki);
     let sk_roboczy = sk.clone();
+    let mut polecenie = SYSTEM_KLUCZE.to_owned();
+    if jarvo_skarbiec::jezyk::angielski(sk) {
+        polecenie.push_str(" Właściciel pisze po angielsku: \"pytania\" i \"slowa\" podaj po angielsku.");
+    }
     let (req_tx, req_rx) = mpsc::channel::<(String, String)>();
     let (resp_tx, resp_rx) = mpsc::channel::<Result<String, Blad>>();
     let wynik = std::thread::scope(|s| -> Result<Value, Blad> {
@@ -1307,7 +1311,7 @@ fn cmd_klucze(sk: &Skarbiec, o: &Opcje, hermes: &crate::Hermes<'_>) -> Result<i3
                 println!("{linia}");
                 let _ = io::stdout().flush();
             };
-            zapisy::nadrob_klucze(&sk_roboczy, &model, SYSTEM_KLUCZE, limit, watki, &mut wypisz)
+            zapisy::nadrob_klucze(&sk_roboczy, &model, &polecenie, limit, watki, &mut wypisz)
         });
         while let Ok((system_tekst, user)) = req_rx.recv() {
             let odp = wywolaj_model(&system_tekst, &user, MAX_TOKENS_MODEL, hermes);

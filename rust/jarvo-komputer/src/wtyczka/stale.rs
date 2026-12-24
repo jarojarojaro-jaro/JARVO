@@ -32,9 +32,10 @@ pub(crate) const MAKS_PROSBA: usize = 300;
 pub(crate) const MAKS_WPISOW: i64 = 50;
 pub(crate) const GMAIL: &str = "https://mail.google.com/mail/";
 
-pub(crate) const STANY: [&str; 7] = [
+pub(crate) const STANY: [&str; 8] = [
     "offscreen",
     "checked",
+    "pressed",
     "expanded",
     "selected",
     "disabled",
@@ -607,7 +608,7 @@ własne okno).",
         pole_typ(
             "integer",
             &format!(
-                "Dla patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW})."
+                "Dla idz, patrz i obserwuj: ile elementów (domyślnie {DOMYSLNIE_ELEMENTOW}, najwyżej {MAKS_ELEMENTOW})."
             ),
         ),
     );
@@ -634,9 +635,10 @@ krokach chcesz czytać stronę albo działać dalej numerami.",
         "stop_on".to_owned(),
         pole_typ_enum(
             "string",
-            &["error", "refusal"],
+            &["error", "unconfirmed", "refusal"],
             Some(
-                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; refusal – tylko odmowa zasad \
+                "Dla akcja=kroki: error (domyślnie) – każdy nieudany krok kończy paczkę; unconfirmed – także krok bez \
+potwierdzonego skutku; refusal – tylko odmowa zasad \
 (np. krok „zamknij baner, jeśli jest”). Krok właściciela kończy paczkę zawsze.",
             ),
         ),
@@ -710,8 +712,8 @@ praca na domenie ostatniego kroku.",
             "description",
             napis(
                 "Komputer Jarva (przeglądarka Jarva z twardymi zasadami). Strony robisz tym narzędziem: akcja=idz \
-(adres) → akcja=patrz (drzewo z numerami: najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
-jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego patrz albo \
+(adres; oddaje od razu widok strony, więc po idz nie trzeba patrz: drzewo z numerami, najpierw okna i banery, potem to, co widać) → akcja=kroki (do 20 działań w \
+jednym wywołaniu: klik, pisanie, klawisz, przewijanie, przejście, czekanie; cel numerem z ostatniego widoku albo \
 napisem; zasady sprawdzają każdy krok, paczka staje na pierwszym, który robi właściciel) → odczyt z `obserwuj: true` \
 albo patrz. akcja=czekaj: tekst, jego zniknięcie albo adres (do 30 s). 3D Secure SolCard: akcja=autoryzacja (okno \
 banku) wybiera e-mail, czeka na nową wiadomość i zwraca numery pól banku bez zrzutów. Użyj raz przy wyborze metody, \

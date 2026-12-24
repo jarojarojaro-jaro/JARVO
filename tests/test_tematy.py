@@ -12,6 +12,9 @@ from test_kompilacja import _w_main, notatka, szkic
 from test_wiedza_plugin import pl  # stub interfejsu Hermesa i moduł wtyczki
 
 DZIS = "2026-10-20"
+ANGIELSKI = "angielski: pisz do mnie i oddawaj wyniki po angielsku"      # wartość z pierwszego spotkania w panelu
+SEKCJE = {"pl": ["Stan teraz", "Decyzje właściciela", "Plan", "Czego się nauczyliśmy", "Linki i badania", "Otwarte pytania", "Dziennik"],
+          "en": ["Now", "Decisions", "Plan", "What we learned", "Links", "Open questions", "Log"]}
 FLEET = {"orchestrator": "jarvo", "agents": [
     {"name": "jarvo", "short": "Jarvo", "title": "Main Judge", "emoji": "🛰️", "kind": "orchestrator", "description": "Szef.",
      "room": "bridge", "label": "Mostek", "telegram_topic": "general", "autonomy_max": "A1", "skills": [], "scripts": []}]}
@@ -62,10 +65,10 @@ def kompiluj(sk, model):
     return k.Kompilacja(sk, model, rownolegle=1).uruchom()
 
 
-def zaloz(sk, nazwa="Pamięć i Mózg", aliasy=("pamięć", "skarbiec"), opis="Jak Jarvo pamięta rozmowy.", **kw):
+def zaloz(sk, nazwa="Pamięć i Mózg", aliasy=("pamięć", "skarbiec"), opis="Jak Jarvo pamięta rozmowy.", model=None, **kw):
     w.wiedza({}, "zapisz_szkic", skarbiec=sk.root, stan=sk.stan, args=dict(
         typ="temat", tytul=nazwa, tresc=opis, zrodlo="rozmowa z właścicielem", agent="jarvo", tagi=list(aliasy), **kw))
-    return kompiluj(sk, Model())
+    return kompiluj(sk, model or Model())
 
 
 def sekcja(sk, temat, tytul):
@@ -304,3 +307,137 @@ def test_drugi_krok_szukania_znajduje_w_surowej_rozmowie(sk, monkeypatch):
     assert "wyniki" in json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo"})) and pytania == []
     w = json.loads(p.handle_tool_call("wiedza_szukaj", {"zapytanie": "czy 10 dolarów to jednorazowo", "dokladnie": True}))
     assert w["odpowiedz"].startswith("Tak, 10 USD") and w["zrodla"] == ["zrodla/rozmowy/2026-10-19-jarvo-karta"] and w["tury"] == 2
+
+
+def test_decyzja_w_temacie_tylko_ze_slow_wlasciciela(sk):
+    """Wpis „decyzja” bez słów właściciela idzie do Dziennika, wpis z cytatem spoza szkicu przepada, a jego fakt kod dopisuje
+    dosłownie ze szkicu: nic nie ginie i nic nie udaje decyzji właściciela."""
+    zaloz(sk)
+    szkic(sk, "rozmowa", "Pamięć Jarva", "## Decyzje\n- Wyciąg po 5 minutach ciszy. | cytat: „robimy po pieciu minutach”\n"
+          "## Fakty\n- Pamięć warto przenieść do bazy grafowej (słowa agenta)\n- Skarbiec pamięci ma dziś 1100 krótkich notatek.",
+          zrodlo="rozmowa 2026-10-20", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [
+        {"sekcja": "decyzja", "tekst": "Wyciąg powstaje po 5 minutach ciszy.", "cytat": "Robimy po pięciu minutach."},
+        {"sekcja": "decyzja", "tekst": "Pamięć przechodzi do bazy grafowej.", "cytat": "przenieść do bazy grafowej"},
+        {"sekcja": "stan", "tekst": "Notatek jest 1100 i wystarczy.", "cytat": "tysiąc sto notatek wystarczy"}]}]))
+    t = "tematy/pamięć i mózg"
+    decyzja, = sekcja(sk, t, "Decyzje właściciela")
+    dziennik = "\n".join(sekcja(sk, t, "Dziennik"))
+    assert "po 5 minutach" in decyzja and "bazy grafowej" in dziennik
+    assert "wystarczy" not in (sk.root / f"{t}.md").read_text(encoding="utf-8") and "1100 krótkich notatek" in dziennik
+
+
+def test_spis_tematow_w_stalym_bloku(sk, monkeypatch):
+    """Każda sesja zna główne tematy: nazwa, zdanie „W skrócie” i ścieżka, w stałej kolejności i do 2000 znaków, także przy wielu."""
+    zaloz(sk)
+    zaloz(sk, "Ogród", ("ogród",), "Budowa ogrodu za domem.")
+
+    def spis():
+        p = dostawca(sk, monkeypatch)
+        try:
+            blok = p.system_prompt_block()
+        finally:
+            p.shutdown()
+        return blok.split("## Główne tematy właściciela", 1)[1] if "## Główne tematy właściciela" in blok else ""
+
+    linie = [x for x in spis().splitlines() if x.startswith("- ")]
+    assert [re.search(r"`(.+?)`", x)[1] for x in linie] == ["tematy/ogród", "tematy/pamięć i mózg"]
+    assert "Budowa ogrodu za domem" in linie[0] and spis() == spis()
+    for i in range(24):
+        notatka(sk, f"tematy/wątek {i:02}", f"Wątek {i:02}", "Zdanie o tym, na czym stoimy. " * 12, typ="temat")
+    pelny = spis()
+    assert len(pelny) < 2000 and all(f"`tematy/wątek {i:02}`" in pelny for i in range(24)) and "`tematy/ogród`" in pelny
+
+
+def test_dawny_stan_nie_wraca_ze_starszej_notatki_a_pusty_temat_nie_zmysla(sk):
+    """Stan zastąpiony nowszym siedzi w Dzienniku: ta sama treść ze starszej rozmowy już nie wchodzi, a właściciel może do niej
+    wrócić nową rozmową. Temat założony na prośbę, bez wpisów, zostaje przy swoim opisie."""
+    t = "tematy/pamięć i mózg"
+    zmysla = Model(pary=lambda u: {"skrot": "Prawie wszystko zrobione."})
+    zaloz(sk, model=zmysla)
+    assert zmysla.ile("pary") == 0 and "Prawie wszystko" not in (sk.root / f"{t}.md").read_text(encoding="utf-8")
+
+    def wpis(dzien, tekst, zastepuje=""):
+        szkic(sk, "decyzja", f"Port skarbca {dzien}", tekst, zrodlo=f"rozmowa 2026-10-{dzien} panel", agent="jarvo")
+        kompiluj(sk, Model([lambda u: {"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "decyzja", "tekst": tekst, "zastepuje":
+                 re.findall(rf"\[([0-9a-f]{{6}})\] \S+ · {zastepuje}", u) if zastepuje else []}]}]))
+        return [x.split(" · ")[1].split(" (")[0] for x in sekcja(sk, t, "Decyzje właściciela")]
+    stary, nowy = "Skarbiec pamięci działa na porcie 8001.", "Skarbiec pamięci działa na porcie 9002."
+    assert wpis(12, stary) == [stary] and wpis(14, nowy, "Skarbiec pamięci") == [nowy]
+    assert wpis(13, stary) == [nowy] and wpis(16, stary, "Skarbiec pamięci") == [stary]
+
+
+def ustaw_jezyk(sk, jezyk):
+    sk.zapisz_plik("user/USER.md", f"# USER\n\n- Imię / jak się zwracać: Emma\n- Język: {ANGIELSKI if jezyk == 'en' else 'polski'}\n")
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+def test_temat_w_jezyku_wlasciciela(sk, monkeypatch, jezyk):
+    """Nagłówki, dopiski kodu, polecenia dla modelu, przypomnienie i strona „Główne tematy” są w języku z USER.md. Po zmianie
+    języka temat czyta się dalej, a następny wpis nazywa wszystkie sekcje na nowo i żadnej nie podwaja."""
+    en = jezyk == "en"
+    ustaw_jezyk(sk, jezyk)
+    zaloz(sk, "Kitchen renovation", ["kitchen", "worktop"], "Rebuilding the kitchen at home.")
+    t = "tematy/kitchen renovation"
+    klucze = ["stan", "decyzja", "plan", "nauka", "link", "pytanie", "dziennik"]
+    zdania = [f"The {x} costs 4{i}00 pounds at the kitchen showroom." for i, x in enumerate(
+        ["oven", "worktop", "sink", "floor", "catalogue", "extractor", "delivery"])]
+    szkic(sk, "decyzja", "Kitchen costs", " ".join(zdania), zrodlo="conversation 2026-10-20 panel", agent="jarvo")
+    m = Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": s, "tekst": z} for s, z in zip(klucze, zdania)]}])
+    kompiluj(sk, m)
+
+    def naglowki():
+        return [x for x in re.findall(r"^## (.+)$", (sk.root / f"{t}.md").read_text(encoding="utf-8"), re.M) if x != "Powiązane"]
+    assert naglowki() == SEKCJE[jezyk]
+    assert all(("= Now," in u) == en for r, _, u in m.wolane if r == "szkic")
+    assert all(("= Now," in s) == en for r, s, _ in m.wolane if r != "szkic")
+    hub = (sk.root / "tematy/_hub-tematy.md").read_text(encoding="utf-8")
+    assert ("# Main topics\n" in hub) == en and ("Najważniejsze wątki" in hub) != en
+
+    # nowa decyzja zastępuje starą: oba dopiski w języku właściciela
+    szkic(sk, "decyzja", "Kitchen worktop", "The kitchen worktop will be oak instead.", zrodlo="conversation 2 panel", agent="jarvo")
+    kompiluj(sk, Model([lambda u: {"decyzja": "temat", "sciezka": t, "wpisy": [
+        {"sekcja": "decyzja", "tekst": "The kitchen worktop will be oak instead.",
+         "zastepuje": re.findall(r"\[([0-9a-f]{6})\] \S+ · The worktop", u)}]}]))
+    decyzja, = sekcja(sk, t, SEKCJE[jezyk][1])
+    dopisek, stara, zrodlo = (("replaces the entry from 2026-10-20, now in the Log", "No longer current, was in “Decisions”: ", "(source: ")
+                              if en else ("zastępuje wpis z 2026-10-20, jest w Dzienniku", "Nieaktualne, było w „Decyzje właściciela”: ", "(źródło: "))
+    assert dopisek in decyzja and zrodlo in decyzja and stara in "\n".join(sekcja(sk, t, SEKCJE[jezyk][6]))
+    p = przypomnienie(sk, monkeypatch, "what did we decide about the kitchen worktop?")
+    assert p.startswith("## Main topic: Kitchen renovation (full note: " if en else "## Główny temat: Kitchen renovation (całość: ")
+    assert f"\n{SEKCJE[jezyk][1]}:\n" in p and "oak instead" in p and "(source" not in p
+
+    # szkice i pytania do skarbca agent też pisze w jego języku
+    prov = dostawca(sk, monkeypatch, "narzedzia")
+    opisy = {n["name"]: json.dumps(n, ensure_ascii=False) for n in prov.get_tool_schemas()}
+    prov.shutdown()
+    assert ("in English" in opisy["wiedza_zapisz"]) == en and ("po polsku, kilka słów" in opisy["wiedza_szukaj"]) != en
+
+    # właściciel zmienia język: te same linie, nowe nagłówki
+    inny = "pl" if en else "en"
+    ustaw_jezyk(sk, inny)
+    assert "oak instead" in przypomnienie(sk, monkeypatch, "kitchen worktop", "po zmianie")
+    szkic(sk, "fakt", "Kitchen sink", "The kitchen sink arrives on 28 October.", zrodlo="conversation 3 panel", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [
+        {"sekcja": "plan", "tekst": "The kitchen sink arrives on 28 October."}]}]))
+    assert naglowki() == SEKCJE[inny] and sekcja(sk, t, SEKCJE[inny][1]) == [decyzja] and len(sekcja(sk, t, "Plan")) == 2
+
+
+@pytest.mark.parametrize("jezyk, tag, nazwa, odmiana", [("pl", "ogród", "Ogród", "ogrodzie"), ("en", "app", "App", "apps")])
+def test_szum_i_odmiana_w_obu_jezykach(sk, monkeypatch, jezyk, tag, nazwa, odmiana):
+    """Tag, który jest rodzajem notatki, nigdy nie zakłada tematu; odmieniona nazwa w pytaniu i tak trafia w temat."""
+    ustaw_jezyk(sk, jezyk)
+    for i in range(8):
+        notatka(sk, f"projekty/{tag} {i}", f"{nazwa} {i}", f"Step {i} is done at {i + 7} o'clock", typ="fakt", tagi=[tag, "decision", "conversation"],
+                zrodlo=f"conversation {i} panel", utworzono=f"2026-10-{i + 1:02}", zmieniono=f"2026-10-{i + 1:02}")
+    szkic(sk, "fakt", "Szum", "Szum bez znaczenia dla nikogo.", agent="jarvo")
+
+    def nowe(user):
+        tagi = re.findall(r"^- (\S+) · notatek 8, dni 8, rozmów 8", user, re.M)
+        assert len(tagi) == 1, user                      # „decision” i „conversation” kod odrzucił sam
+        return {"tagi": [{"tag": tagi[0], "decyzja": "nowy", "nazwa": tag, "nazwy": [tag], "opis": f"{nazwa}."}]}
+    kompiluj(sk, Model(nowe=nowe, wypelnij=lambda u: {"wpisy": [
+        {"notatka": int(n), "sekcja": "stan", "tekst": x} for n, x in re.findall(r"^NOTATKA (\d+) .*\n(Step \d+ is done at \d+ o'clock)", u, re.M)]}))
+    tresc = (sk.root / f"tematy/{tag}.md").read_text(encoding="utf-8")
+    assert f"## {SEKCJE[jezyk][0]}\n" in tresc and ("8 conversations" in tresc) == (jezyk == "en")
+    assert f": {nazwa} (" in przypomnienie(sk, monkeypatch, f"co w {odmiana}" if jezyk == "pl" else f"any news on the {odmiana}?").splitlines()[0]

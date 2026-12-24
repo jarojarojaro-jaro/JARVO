@@ -17,6 +17,7 @@ mod akcje;
 mod cele;
 mod czekanie;
 mod dom;
+mod dowod;
 mod fokus;
 mod hasla;
 mod karty;
@@ -42,6 +43,7 @@ mod zaslony;
 pub(crate) use {
     akcje::adres_z_paska,
     dom::rola_zasad,
+    kroki::StopPaczki,
     mysz::{droga_myszy, droga_myszy_z},
 };
 
