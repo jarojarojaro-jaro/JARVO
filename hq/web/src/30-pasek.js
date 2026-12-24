@@ -278,6 +278,37 @@ function usePowiadomieniaRozmowcow() {
       n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
     } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
   }), []);
+  usePowiadomieniaKoncow();
+}
+
+// Koniec podagenta albo pracy w tle: powiada karta lidera, a karta, w której właściciel patrzy na tę rozmowę, daje jej
+// znać, że już to widzi (kartą na widoku nie musi być lider).
+const NA_ODZEW_MS = 250;
+function usePowiadomieniaKoncow() {
+  useEffect(() => {
+    const kanal = "BroadcastChannel" in window ? new BroadcastChannel("jarvo-konce") : null;
+    const widziane = new Set();
+    let okno = null;
+    if (kanal) kanal.onmessage = (e) => widziane.add(e.data);
+    const patrzy = (klucz) => document.visibilityState === "visible" && Trasa.biezaca().rozmowca === klucz;
+    const pokaz = (d, slad) => {
+      const s = sklep.stan(), r = s.rozmowcy.find((x) => x.klucz === d.klucz);
+      if (widziane.delete(slad) || patrzy(d.klucz) || !r) return;
+      okno = zbierzKonce(okno, d, Date.now() / 1000);
+      const jedna = okno.konce.every((k) => k.klucz === d.klucz);
+      try {
+        const n = new Notification(jedna ? `${nazwaRozmowcy(r)} · Jarvo` : "Jarvo", { body: trescKoncow(okno), tag: `jarvo-konce-${Math.round(okno.od)}` });
+        n.onclick = () => { window.focus(); otworzRozmowce(r, false); n.close(); };
+      } catch (_) { /* przeglądarka bez powiadomień w tym kontekście */ }
+    };
+    const wypisz = Strumien.naZdarzenie("rozmowca.koniec", (d) => {
+      const slad = `${d.klucz}|${d.nazwa}|${d.at}`;
+      if (patrzy(d.klucz)) { if (kanal) kanal.postMessage(slad); return; }
+      if (!sklep.stan().ustawienia.powiadomienia || !window.Notification || Notification.permission !== "granted" || !Strumien.jestLiderem()) return;
+      setTimeout(() => pokaz(d, slad), NA_ODZEW_MS);
+    });
+    return () => { wypisz(); if (kanal) kanal.close(); };
+  }, []);
 }
 const STANY_POWIADOMIEN = {};
 

@@ -2701,6 +2701,9 @@ pub fn stan(w: &Wpis, teraz_monotonic: f64, przerwanie: Przerwanie<'_>, z: &dyn 
     Ok(Value::Object(wynik))
 }
 
+/// Wpis skończonej pracy zostaje w rejestrze przez dobę: czujnik po starcie panelu oddaje z niego koniec do rozmowy.
+const WPIS_PO_KONCU_S: u64 = 86_400;
+
 /// Praca sesji w tle bez tury.
 pub fn w_tle(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
     let Some(skrzynka) = &w.skrzynka else {
@@ -2731,7 +2734,10 @@ pub fn w_tle(w: &Wpis, z: &dyn Wywolania) -> Result<Vec<Value>, Blad> {
             wpis.insert("opis".to_owned(), Value::String(opis));
             wpis.insert("od".to_owned(), mapa.get("od").cloned().unwrap_or(Value::Null));
             out.push(Value::Object(wpis));
-        } else {
+        } else if fs::metadata(&p)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|d| d.as_secs() > WPIS_PO_KONCU_S))
+        {
             unlink_brak(&p)?;
         }
     }
@@ -4738,10 +4744,19 @@ mod testy_drugie {
         let tlo = w_tle(&w, &BrakZaleznosci).unwrap();
         assert_eq!(tlo.len(), 1);
         assert_eq!(tlo[0].get("opis").and_then(Value::as_str), Some("wgranie 177"));
-        zapisz_json(&katalog.join("0.json"), &json!({"pid": 0, "opis": "x"}));
-        let tlo = w_tle(&w, &BrakZaleznosci).unwrap();
-        assert_eq!(tlo.len(), 1);
-        assert!(!katalog.join("0.json").exists());
+        let martwy = katalog.join("0.json");
+        zapisz_json(&martwy, &json!({"pid": 0, "opis": "x"}));
+        assert_eq!(w_tle(&w, &BrakZaleznosci).unwrap().len(), 1);
+        assert!(martwy.exists());
+        let dawno = std::time::SystemTime::now() - std::time::Duration::from_secs(WPIS_PO_KONCU_S + 60);
+        fs::File::options()
+            .write(true)
+            .open(&martwy)
+            .unwrap()
+            .set_modified(dawno)
+            .unwrap();
+        assert_eq!(w_tle(&w, &BrakZaleznosci).unwrap().len(), 1);
+        assert!(!martwy.exists());
     }
 
     #[test]
