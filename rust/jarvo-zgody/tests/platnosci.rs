@@ -173,3 +173,28 @@ fn opis_z_zaprzeczeniem_i_ukosnikiem() {
         ("mcp__w__run", json!({}), "Zapisuje koszyk, nie obciąża karty."),
     ]);
 }
+
+/// Znalezisko 5 przeglądu Gemini do 311.
+#[test]
+fn dwuznaczne_slowo_przy_pieniadzach_to_platnosc() {
+    pyta(&[
+        (
+            "mcp__w__charge",
+            json!({"amount": 5000, "customer_id": "c1", "ref": "order-12"}),
+            "",
+        ),
+        (
+            "mcp__w__checkout",
+            json!({"payment_method": "pm_1", "device_id": "ios-1"}),
+            "",
+        ),
+        ("mcp__w__checkout", json!({"cart_id": 7, "file": "a.pdf"}), ""),
+        ("mcp__w__checkout", json!({"ref": "order-12"}), ""),
+    ]);
+    nie_pyta(&[
+        ("mcp__git__checkout", json!({"ref": "main"}), ""),
+        ("mcp__w__checkout", json!({"branch": "main"}), ""),
+        ("mcp__w__checkout", json!({"ref": "main"}), "Switches to a branch."),
+        ("mcp__w__charge_device", json!({"device": "phone"}), ""),
+    ]);
+}

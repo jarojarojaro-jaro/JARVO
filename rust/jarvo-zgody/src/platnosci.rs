@@ -31,6 +31,7 @@ const CZASOWNIKI: &str = "\
 /// Znaczą płatność, chyba że wywołanie mówi o gicie, baterii albo pliku.
 const DWUZNACZNE: &str = "checkout charge";
 const INNE_ZNACZENIE: &str = "git branch ref commit repo repository worktree battery bateria device file";
+const INNE_KLUCZE: &str = "git branch commit repo repository worktree battery bateria";
 const RZECZOWNIKI: &str = "\
     payment payout refund order platnosc platnosci przelew przelewy przelewu zakup zakupy zakupu zamowienie \
     zamowienia oplata oplate oplaty";
@@ -53,7 +54,7 @@ const KLUCZE_KWOTY: &str = "amount kwota total suma price cena cost koszt";
 const KLUCZE_KONTA: &str = "iban account konto wallet";
 const KLUCZE_ODBIORCY: &str = "\
     komu odbiorca recipient payee beneficiary merchant seller sprzedawca vendor sklep shop store to do dla iban \
-    account konto destination address adres wallet domain";
+    account konto destination address adres wallet domain customer client klient";
 const KLUCZE_TYTULU: &str = "tytul title item items product produkt sku plan description opis";
 const KLUCZE_CZYNNOSCI: &str = "action akcja operation operacja op command polecenie";
 const KLUCZE_ADRESU: &str = "url uri path endpoint";
@@ -97,6 +98,10 @@ static OPIS_O_PIENIADZACH: LazyLock<Regex> = LazyLock::new(|| {
         r"\b(?:money|funds?|pay|pays|paid|payments?|purchases?|buys?|bank|currency|prices?|cards?|cart|billing|przelew\w*|pieni\w+|plat\w+|zakup\w*|kart[aey]|koszyk\w*|cen[aey])\b",
     )
     .expect("wzór pieniędzy w opisie")
+});
+static OPIS_INNE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\b(?:git|branch(?:es)?|commit|repo|repository|worktree|battery|bateria|device|file)\b")
+        .expect("wzór innego znaczenia w opisie")
 });
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -441,7 +446,12 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
         return Ocena::Placi;
     }
     if ktorys_rzeczownik(DWUZNACZNE, s) {
-        let inne = ktores(INNE_ZNACZENIE, s) || pole(args, INNE_ZNACZENIE, |_| true).is_some();
+        let ma_pieniadze = pole_kwoty(args).is_some()
+            || pole(args, KLUCZE_PIENIEDZY, |_| true).is_some()
+            || pole(args, KLUCZE_TOWARU, |_| true).is_some();
+        let inne = ktores(INNE_ZNACZENIE, s)
+            || pole(args, INNE_KLUCZE, |_| true).is_some()
+            || (!ma_pieniadze && pole(args, "ref device file", |_| true).is_some() && OPIS_INNE.is_match(opis));
         return if inne { Ocena::Nieznane } else { Ocena::Placi };
     }
     if ktores(PISMA, s) {
@@ -511,13 +521,18 @@ fn serwer_i_nazwa(narzedzie: &str) -> (Option<&str>, &str) {
 /// Płatność w tym wywołaniu albo w wywołaniu, które ono niesie (`tool_call`, wykonawcy cudzych narzędzi).
 fn platnosc<'a>(narzedzie: &'a str, args: &'a Value, glebokosc: usize) -> Option<(&'a str, &'a Value)> {
     let opis = LazyLock::new(|| uproszczony(&crate::kontekst::opis_narzedzia(narzedzie)));
-    let (_, nazwa) = serwer_i_nazwa(narzedzie);
+    let (serwer, nazwa) = serwer_i_nazwa(narzedzie);
     let s = slowa(nazwa);
     let tu = Some((narzedzie, args));
     if numer_karty(args) {
         return tu;
     }
-    let z_nazwy = ocen_slowa(&s, args, &opis);
+    let serwer_inne = serwer.is_some_and(|sr| ktores(INNE_ZNACZENIE, &slowa(sr)));
+    let z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
+        Ocena::Nieznane
+    } else {
+        ocen_slowa(&s, args, &opis)
+    };
     if z_nazwy == Ocena::Placi {
         return tu;
     }
