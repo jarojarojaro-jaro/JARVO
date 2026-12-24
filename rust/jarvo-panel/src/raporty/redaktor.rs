@@ -201,7 +201,7 @@ fn osadz(
         red::awaria_minela(k, &zrodla, &w.wpisy)
     });
     wynik.zamkniete.extend(minely.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
-    let mut nowe: Vec<(Option<i64>, Karta)> = nowe
+    let nowe: Vec<(Option<i64>, Karta)> = nowe
         .into_iter()
         .filter_map(|(id, k)| {
             let aktualna = red::aktualna(&k, teraz);
@@ -212,16 +212,31 @@ fn osadz(
         })
         .collect();
     // sprawa, którą właściciel odpuścił po imieniu, nie czeka na zdanie modelu
-    let (odpuszczone, stare): (Vec<_>, Vec<_>) = stare.into_iter().partition(|(_, k)| red::odpuszczona(k, &w.dopiski));
-    wynik.zamkniete.extend(odpuszczone.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
-    nowe.retain(|(id, k)| {
-        let tak = red::odpuszczona(k, &w.dopiski);
-        if tak {
-            wynik.odrzucone.push(format!("odpuścił to: {}", k.tytul.pl));
-            wynik.zamkniete.extend(id.map(|id| (id, Stan::Zalatwiona)));
-        }
-        !tak
-    });
+    let stare: Vec<(i64, Karta, Karta)> = stare
+        .into_iter()
+        .filter_map(|(id, k)| match red::bez_odpuszczonych(&k, &w.dopiski) {
+            Some(po) => Some((id, k, po)),
+            None => {
+                wynik.zamkniete.push((id, Stan::Zalatwiona));
+                None
+            }
+        })
+        .collect();
+    let mut nowe: Vec<(Option<i64>, Karta)> = nowe
+        .into_iter()
+        .filter_map(|(id, k)| {
+            let po = red::bez_odpuszczonych(&k, &w.dopiski);
+            if po.is_none() {
+                wynik.odrzucone.push(format!("odpuścił to: {}", k.tytul.pl));
+                wynik.zamkniete.extend(id.map(|id| (id, Stan::Zalatwiona)));
+            }
+            Some((id, po?))
+        })
+        .collect();
+    wynik.zlecenia.retain(|z| !red::odpuszczone(&z.pytanie, &w.dopiski));
+    for k in nowe.iter().map(|(_, k)| k).chain(stare.iter().map(|(.., k)| k)) {
+        wynik.zlecenia.extend(red::znane_fakty(k, &w.dopiski));
+    }
     if nowe.is_empty() && stare.is_empty() {
         return Ok(Vec::new());
     }
@@ -238,7 +253,7 @@ fn osadz(
     let karty: Vec<sedzia::DoOceny<'_>> = nowe
         .iter()
         .map(|(_, k)| k)
-        .chain(stare.iter().map(|(_, k)| k))
+        .chain(stare.iter().map(|(.., k)| k))
         .map(|k| sedzia::DoOceny {
             karta: k,
             przypomnienie: zamowiona(k),
@@ -260,7 +275,7 @@ fn osadz(
         wynik.odrzucone.extend(o.powody.into_iter().map(|p| format!("sędzia: {p}")));
     }
     let mut poprawione = Vec::new();
-    for ((id, stara), o) in stare.iter().zip(stare_oceny) {
+    for ((id, stara, _), o) in stare.iter().zip(stare_oceny) {
         match o.karta {
             None => wynik.zamkniete.push((*id, Stan::Zalatwiona)),
             Some(k) if k != *stara => poprawione.push((*id, k)),

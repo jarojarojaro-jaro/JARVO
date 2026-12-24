@@ -68,6 +68,7 @@ JAK PISZESZ
 - Agentów nazywaj dokładnie tak, jak stoi w linii AGENCI, a właściciela „Ty”: jego imię we wpisie to on, nie agent o podobnym imieniu.
 - tytul: najwyżej 60 znaków, mówi, o co chodzi, a nie który agent pisze i ile jest pytań.
 - zdania: dokładnie dwa, każde do 140 znaków. Pierwsze: co się stało. Drugie: dlaczego go to obchodzi, czyli co ma z tego albo co straci (kwota, nagroda, praca). Nazwę, której może nie znać, tłumaczysz od razu: „OOBE, konkurs z nagrodą 1 000 USD”.
+- O jego dane pytasz tylko o to, czego nie podał w J: „mam 23 lata, bez studiów” zamyka pytanie o wiek i wykształcenie.
 - pytania (tylko przy decyzji): każde do 110 znaków, zrozumiałe samo, takie, na które odpowiada się „tak” albo „nie”, nigdy „to czy tamto”. Gdy zrobi to agent, pytanie zaczyna się od „Czy mam”, a gdy właściciel, od „Czy zrobisz”, „Czy podłączysz” i podobnie. Kwota w pytaniu o pieniądze jest obowiązkowa. Gdy potrzebna jest od niego informacja, zapytaj o nią wprost i ustaw „dane”: true: wtedy zamiast „tak” dostaje pole do pisania. „radzi”: „tak” albo „nie”, tylko gdy wpis coś radzi.
 - po_tak: co się stanie zaraz po jego „tak” (albo po podaniu informacji) i kto to zrobi, do 90 znaków: „Hacker wpłaci 20 USDC i odda zgłoszenie”.
 - en: to samo po angielsku, prosto, godziny w zapisie 24 h.
@@ -333,7 +334,7 @@ static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
 /// Właściciel machnął ręką na sprawę, którą nazwał.
 static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać|olej|daruj|rezygn|skip|nie robi(?:my|ę)|daj(?:my)? spokój|drop it|forget)")
+    Regex::new(r"(?i)(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać|olej|daruj|rezygn|skip|nie robi(?:my|ę)|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
         .expect("stały wzorzec")
 });
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
@@ -622,19 +623,65 @@ pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
             .any(|l| slowa.intersection(&znaczace(l)).count() as f64 >= POKRYTE * slowa.len() as f64)
 }
 
-/// Właściciel odpuścił tę sprawę po imieniu („jebać ten hałas”). Obowiązuje, dopóki pamiętamy sprawy, także gdy agent
-/// zapyta znowu, i nie zależy od tego, czy model to zauważy.
-pub fn odpuszczona(k: &Karta, dopiski: &[Dopisek]) -> bool {
-    let nazwy_karty = pelne_nazwy(&k.tytul.pl);
-    k.rodzaj == "decyzja"
-        && dopiski.iter().any(|d| {
-            d.tekst.chars().count() <= 900
-                && ODPUSCIL.is_match(&d.tekst)
-                && SLOWO.find_iter(&d.tekst).any(|m| {
-                    let s = bez_ogonkow(m.as_str());
-                    nazwy_karty.iter().any(|n| ta_sama_nazwa(n, &s))
-                })
+/// Właściciel odpuścił albo odłożył sprawę po imieniu („jebać ten hałas”). Obowiązuje, dopóki pamiętamy sprawy, także
+/// gdy agent zapyta znowu, i nie zależy od tego, czy model to zauważy.
+pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
+    let nazwy = pelne_nazwy(tekst);
+    !nazwy.is_empty() && dopiski.iter().any(|d| odpuszcza(d, &nazwy))
+}
+
+fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
+    d.tekst.chars().count() <= 900
+        && ODPUSCIL.is_match(&d.tekst)
+        && SLOWO.find_iter(&d.tekst).any(|m| {
+            let s = bez_ogonkow(m.as_str());
+            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
         })
+}
+
+/// Karta bez tego, co odpuścił: `None`, gdy o niej samej już zdecydował albo nic z niej nie zostało.
+pub fn bez_odpuszczonych(k: &Karta, dopiski: &[Dopisek]) -> Option<Karta> {
+    if k.rodzaj != "decyzja" {
+        return Some(k.clone());
+    }
+    let mut k = k.clone();
+    k.zdania.retain(|z| !odpuszczone(&z.t.pl, dopiski));
+    let bylo = k.pytania.len();
+    k.pytania.retain(|p| p.odp.is_some() || !odpuszczone(&p.t.pl, dopiski));
+    // tytuł kilku spraw („Fireworks i Higgsfield”) nie zamyka tych, o które dalej pyta
+    if odpuszczone(&k.tytul.pl, dopiski) {
+        if bylo == 1 || k.pytania.len() < bylo && k.pytania.is_empty() {
+            return None;
+        }
+        k.tytul = Tekst {
+            pl: "Kilka pytań do Ciebie".to_owned(),
+            en: "A few questions for you".to_owned(),
+        };
+    }
+    (!k.pytania.is_empty()).then_some(k)
+}
+
+/// Fakty, które właściciel już o sobie podał, dla agenta, który dalej o nie pyta.
+pub fn znane_fakty(k: &Karta, dopiski: &[Dopisek]) -> Vec<Zlecenie> {
+    if !k.pytania.iter().any(|p| p.odp.is_none() && OSOBISTE.is_match(&p.t.pl)) {
+        return Vec::new();
+    }
+    dopiski
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| fakt_o_nim(d))
+        .map(|(i, d)| Zlecenie {
+            profil: k.profil.clone(),
+            pytanie: format!("Fakty o właścicielu, które podał {}", lokalnie(d.ts).format("%Y-%m-%d")),
+            zrodla: Vec::new(),
+            zasada: 0,
+            slowa: Some(i + 1),
+        })
+        .collect()
+}
+
+fn fakt_o_nim(d: &Dopisek) -> bool {
+    d.tekst.chars().count() < 300 && FAKT_O_NIM.is_match(&d.tekst) && !d.tekst.starts_with('[')
 }
 
 fn bez_ogonkow(t: &str) -> String {
@@ -855,12 +902,19 @@ pub fn pasujace_dopiski(dopiski: Vec<Dopisek>, wpisy: &[Wpis], sprawy: &[Sprawa]
             .map(|l| (f64::MIN, znaczace(l), nazwy(l)))
             .filter(|(_, s, _)| s.len() >= 2),
     );
+    let nazwane: Vec<String> = wpisy
+        .iter()
+        .flat_map(|w| pelne_nazwy(&w.tekst))
+        .chain(sprawy.iter().flat_map(|s| pelne_nazwy(&tekst_karty(&s.karta))))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
     // „Mam 23 lata, bez studiów” nie ma wspólnych słów z „podaj wykształcenie”
     let o_nim = wpisy.iter().any(|w| OSOBISTE.is_match(&w.tekst)) || sprawy.iter().any(|s| OSOBISTE.is_match(&tekst_karty(&s.karta)));
     let mut oceny: Vec<(usize, Dopisek)> = dopiski
         .into_iter()
         .filter_map(|d| {
-            if o_nim && d.tekst.chars().count() < 300 && FAKT_O_NIM.is_match(&d.tekst) {
+            if (o_nim && fakt_o_nim(&d)) || odpuszcza(&d, &nazwane) {
                 return Some((usize::MAX, d));
             }
             let slowa = znaczace(&d.tekst);
@@ -2218,6 +2272,7 @@ mod testy {
                 pl: t.to_owned(),
                 en: String::new(),
             },
+            pytania: vec![Pytanie::default()],
             ..Karta::default()
         };
         let d = |t: &str| {
@@ -2233,8 +2288,39 @@ mod testy {
             ("Portfel do OOBE", "Dobra jebac ten halas", false),
             ("HAŁAS odmawia zwrotu", "co tam z tym halasem?", false),
         ] {
-            assert_eq!(odpuszczona(&karta(tytul), &d(slowa)), tak, "{tytul} / {slowa}");
+            assert_eq!(bez_odpuszczonych(&karta(tytul), &d(slowa)).is_none(), tak, "{tytul} / {slowa}");
         }
+    }
+
+    #[test]
+    fn odpuszczony_temat_schodzi_z_karty_o_kilku_a_znany_fakt_idzie_do_agenta() {
+        let t = |pl: &str| Tekst {
+            pl: pl.to_owned(),
+            en: String::new(),
+        };
+        let k = Karta {
+            rodzaj: "decyzja".to_owned(),
+            tytul: t("Konkursy Fireworks i Higgsfield"),
+            zdania: vec![
+                Zdanie { t: t("Film na Higgsfield jest gotowy."), z: vec![] },
+                Zdanie { t: t("Formularz Fireworks czeka."), z: vec![] },
+            ],
+            pytania: vec![
+                Pytanie { t: t("Czy przejdziesz test na stronie Fireworks?"), ..Pytanie::default() },
+                Pytanie { t: t("Podaj swoje wykształcenie."), ..Pytanie::default() },
+            ],
+            ..Karta::default()
+        };
+        let d = |tekst: &str| Dopisek {
+            ts: TERAZ,
+            tekst: tekst.to_owned(),
+            ..Dopisek::default()
+        };
+        let dopiski = [d("[Operator] Konkurs Higgsfield jest odłożony do jego słowa."), d("Mam 23 lata bez studiow idealny angielski")];
+        let k = bez_odpuszczonych(&k, &dopiski).unwrap();
+        assert_eq!((k.zdania.len(), k.pytania.len()), (1, 2));
+        let z = znane_fakty(&k, &dopiski);
+        assert_eq!((z.len(), z[0].slowa), (1, Some(2)));
     }
 
     #[test]
