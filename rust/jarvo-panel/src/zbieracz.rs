@@ -3079,11 +3079,11 @@ mod testy {
 
     fn rozmowy(z: &Zbieracz, wiersze: &str) {
         fs::create_dir_all(z.rozmowy_db.parent().unwrap()).unwrap();
-        let _ = fs::remove_file(&z.rozmowy_db);
         Connection::open(&z.rozmowy_db)
             .unwrap()
             .execute_batch(&format!(
-                "CREATE TABLE przebiegi (id TEXT, watek_id TEXT, wpis_id TEXT, agent TEXT, rola TEXT, zrodlo TEXT, \
+                "DROP TABLE IF EXISTS przebiegi; DROP TABLE IF EXISTS wpisy; DROP TABLE IF EXISTS czlonkowie;
+                 CREATE TABLE przebiegi (id TEXT, watek_id TEXT, wpis_id TEXT, agent TEXT, rola TEXT, zrodlo TEXT, \
                  stan TEXT, dopisany_do TEXT, utworzony_at REAL, zakonczony_at REAL);
                  CREATE TABLE wpisy (id TEXT, tekst TEXT, dane TEXT);
                  CREATE TABLE czlonkowie (watek_id TEXT, agent TEXT, rola TEXT, sesja_id TEXT);
