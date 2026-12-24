@@ -262,7 +262,7 @@ static SECRET_PATTERNS: LazyLock<Vec<(WzorzecGranic, &'static str)>> = LazyLock:
 /// Część wspólna każdego wzoru z `SECRET_PATTERNS`: bez niej żaden nie pasuje. Pełne wzory (z granicami słowa) sprawdzają
 /// każdą cyfrę osobno, a tablice kolorów i mapy mają ich miliony.
 static RE_SLAD_SEKRETU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"sk-or-v1-|sk-ant-|AKIA|-----BEGIN |:[A-Za-z0-9_-]{35}").expect("ślad sekretu")
+    Regex::new(r"sk-or-v1-|sk-ant-|AKIA|-----BEGIN |\d{8}:[A-Za-z0-9_-]{35}").expect("ślad sekretu")
 });
 
 static RE_PRZYKLAD: LazyLock<Regex> = LazyLock::new(|| {
