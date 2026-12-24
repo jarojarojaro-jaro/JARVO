@@ -884,6 +884,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     pomoc::nazwa_wyjatku(&e)
                 );
             }
+            crate::doslownie::odswiez(ix.baza()?, &self.sk.stan, true);
             let klient = KlientWektorow::nowy(&self.sk.stan, Some(WEKTORY_CZAS_ZAPISU_S));
             let wektory = ix.odswiez_wektory(&klient, None, 0.0)?;
             self.raport.insert("wektory".to_owned(), wektory);

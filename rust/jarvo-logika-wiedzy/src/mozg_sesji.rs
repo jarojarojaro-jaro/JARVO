@@ -191,6 +191,17 @@ pub trait Wiedza {
         dokladnych: usize,
         znakow: usize,
     ) -> Result<Vec<String>, Self::Blad>;
+    /// Dosłowne zdania właściciela z rozmowy z sesją `klucz` i z Jarvem, gdy notatki o tym milczą albo są starsze.
+    fn slowa_wlasciciela(
+        &self,
+        _ix: &mut Self::Indeks,
+        _klucz: &str,
+        _q: &str,
+        _poprzednie: &[String],
+        _notatki: &[Value],
+    ) -> Result<Vec<String>, Self::Blad> {
+        Ok(Vec::new())
+    }
     /// Wybór, który powstał, gdy właściciel pisał `tekst` do sesji `klucz`; bez szkicu pusto i bez czekania.
     fn ze_szkicu(&self, klucz: &str, tekst: &str) -> ZeSzkicu;
     /// Notatki silnika z wyborem ze szkicu na początku.
@@ -2186,6 +2197,9 @@ pub fn przypomnienie<W: Wiedza>(
             linie = w.linie_notatek(&mut ix, &z.notatki, &q, &poprzednie, z.dokladnych, cfg.znakow as usize)?;
             notatki = z.notatki;
             notatki.truncate(z.dokladnych);
+            // treść linku mówi o wszystkim naraz, więc dawnych zdań szuka tylko to, co właściciel napisał sam
+            let napisal = tekst_zapytania(wiadomosci, None)?;
+            linie.extend(w.slowa_wlasciciela(&mut ix, &cfg.klucz, &napisal, &poprzednie, &notatki)?);
             temat = z.temat;
             silnik = w.silnik(&ix)?;
             if !cfg.ranking.is_empty() {

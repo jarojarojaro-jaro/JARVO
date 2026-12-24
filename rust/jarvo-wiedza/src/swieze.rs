@@ -118,6 +118,13 @@ const SZUKAJ: Slowa = Slowa::nowe(
     ],
 );
 
+/// Zdanie właściciela coś mówi: nie jest pytaniem, prośbą ani poleceniem szukania.
+pub(crate) fn ustala(zdanie: &str) -> bool {
+    !zdanie.ends_with('?')
+        && !wyciag::zaczyna_sie_prosba(zdanie)
+        && !slowa_lista(zdanie).iter().take(3).any(|w| SZUKAJ.contains(w))
+}
+
 /// Zdanie właściciela z tej tury, z którego jest szkic. Pusty tekst, gdy treść wzięła się skądinąd (strona, plik,
 /// wynik narzędzia) albo właściciel o coś pytał lub prosił: „napisz maila, że 5 dni” niczego nie ustala.
 pub fn cytat(wiadomosc: &str, tresc: &str) -> String {
@@ -125,21 +132,18 @@ pub fn cytat(wiadomosc: &str, tresc: &str) -> String {
         return String::new();
     }
     let w_szkicu = slowa(tresc);
-    let ustala = |z: &&str| {
+    let zrodlo = |z: &&str| {
         let s = slowa(z);
         let ile = wspolne(&s, &w_szkicu);
         // szkic w drugim języku ma z wiadomością wspólne tylko liczby
         let same_liczby = ile > 0 && ile == s.iter().filter(|w| liczba(w) && w_szkicu.contains(w)).count();
-        !z.ends_with('?')
-            && !wyciag::zaczyna_sie_prosba(z)
-            && !slowa_lista(z).iter().take(3).any(|w| SZUKAJ.contains(w))
-            && ((same_liczby && s.len() >= 3) || (ile >= 2 && ile as f64 >= POKRYCIE_CYTATU * s.len() as f64))
+        ustala(z) && ((same_liczby && s.len() >= 3) || (ile >= 2 && ile as f64 >= POKRYCIE_CYTATU * s.len() as f64))
     };
     let moje = tresc_wlasciciela(wiadomosc);
     let zdania: Vec<&str> = moje
         .split_inclusive(['.', '!', '?', ';', '\n'])
         .map(str::trim)
-        .filter(ustala)
+        .filter(zrodlo)
         .collect();
     let cytat = przytnij(&zdania.join(" "), ZNAKOW_CYTATU);
     if zawiera_sekret(&cytat).is_some() {

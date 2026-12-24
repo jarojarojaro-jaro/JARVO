@@ -6,6 +6,7 @@
 pub mod czuwanie;
 pub mod dokladnie;
 pub mod dopytanie;
+pub mod doslownie;
 pub mod flota_teraz;
 pub mod kom_cli;
 pub mod kompilacja;
@@ -377,6 +378,7 @@ fn indeksuj_op(mapa: &Map<String, Value>) -> Result<Value, Blad> {
         if let Err(e) = ix.porzadkuj_fts() {
             eprintln!("wiedza: porządki indeksu FTS5 nieudane: {e}");
         }
+        doslownie::odswiez(ix.baza()?, &sk.stan, true);
         let klient = KlientWektorow::nowy(&sk.stan, Some(120.0));
         let _ = ix.odswiez_wektory(&klient, None, 0.0)?;
         Ok(r)

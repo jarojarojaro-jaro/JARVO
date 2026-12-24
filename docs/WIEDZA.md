@@ -374,6 +374,7 @@ Pola wpisu i obieg: docstring modułu; polecenie `jarvo sesja <klucz> wiedza sta
 | `prefetch` → `<memory-context>` w turze | skrzynka dokleja `<memory-context>` między wstępem a pierwszym nagłówkiem wiadomości (tura i dopisek); panel go nie pokazuje (czytnik_omp bierze tylko bloki z nagłówkami) | omp w trybie RPC nie ma haka; blok w wiadomości jest na końcu kontekstu, więc nie psuje cache stałej części promptu (zmiana `--append-system-prompt` = nowy proces omp i cały prefiks od nowa) |
 | ten sam `prefetch` w każdym wejściu | terminal właściciela (`jarvo sesja <klucz> terminal`, `kernel`): wpis z `panel.wiedza` startuje omp z `-e jarvo/omp/mozg_sesji.ts` (plik z kodu instalacji, `<program>/app/<wersja>`) i JARVO_SESJA_WIEDZA; wtyczka przed turą woła `wiedza przed-tura` (tekst na stdin, limit 6 s, błąd = tura bez bloku) i zwraca blok jako ukrytą wiadomość `jarvo-pamiec` (`display: false`: w kontekście i w pliku sesji, na ekranie tylko pasek stanu „pamięć: notatki N, linki M”), po biegu puszcza `wiedza po-turze` w tle; kanał `terminal` w rejestrze linków (domyślne `linki_z`) i w dzienniku przypomnień | interaktywny omp ma haki wtyczek (`before_agent_start`, `agent_end`), skrzynka RPC dokleja blok sama; rejestr i linki czekające pisze jeden proces naraz (`.linki.lock` w stanie), bo po_turze terminalu biegnie obok następnej tury |
 | indeks `state/wiedza.db` skarbca | indeks w `<skrzynka>/wiedza` nad katalogiem sesji, `pomin` zdejmuje z indeksu dziennik i audyt liczb | baza sesji to repo agenta: jarvo skrypt wiedza tylko czyta katalog (bez INDEX.md i list w hubach) |
+| zdania właściciela z rozmów (§7) | te same, z rozmowy z tą sesją i z Jarvem, z indeksu skarbca | baza sesji nie widzi rozmów w panelu, a po skróceniu kontekstu agent też nie |
 | ranking jarvo skrypt wiedza (hybryda) | RRF rankingu jarvo skrypt wiedza i rankingu bazy z `ranking` (Kernel: `kb search --mode bm25`, polska analiza po fragmentach) | pomiar 22.11 na 34 pytaniach z historii Kernela: jarvo skrypt wiedza sam hit@5 0,71, kb bm25 0,85, fuzja 0,91–0,94 przy p50 ok. 50 ms |
 | dopytanie bierze poprzednie wiadomości z `rozmowy.db` | bierze je ze skrzynki (`zrobione/`, `tura/`: trzy ostatnie od właściciela, do 12 godzin); „dzięki” nie szuka | terminal i Telegram sesji nie mają wątku panelu |
 | próg dla księgi błędów (`bledy/`) | bez progu: `bledy/` to zwykłe notatki tej bazy | próg pilnuje wspólnej księgi, która na świeżej instalacji zalewała przypomnienie |
@@ -673,6 +674,22 @@ i notatkami, z datą, godziną i cytatem: gdy notatka mówi co innego, obowiązu
 ze słowami właściciela: linie wyciągu z potwierdzonym cytatem i `wiedza_zapisz`, gdy treść pochodzi ze zdania, które właściciel napisał
 w tej turze (pole `cytat` szkicu). Pytanie, prośba („napisz maila, że 5 dni”), polecenie szukania i wiadomość automatu nie są decyzją.
 Szkic po kompilacji albo odrzuceniu wychodzi ze skrzynki i znika z tej warstwy. Dopasowanie po słowach, bez modelu i wektorów.
+
+**Dosłowne zdania właściciela z rozmów** (`rust/jarvo-wiedza/src/doslownie.rs`). Notatka mówi to, co z rozmowy wybrała kompilacja,
+a baza sesji omp tylko to, co agent sam do niej wpisał. Drugim źródłem są więc wiadomości właściciela z `rozmowy.db`, pocięte na zdania
+z datą, w tabelach `slowa*` w `wiedza.db`:
+- **Co wchodzi:** tylko jego słowa. Wklejka agenta, polecenie programu, adres i ścieżka odpadają, a wiadomość z kluczem, hasłem albo
+  numerem karty nie wchodzi w całości. W wiadomościach sprzed oznaczania wklejek liczy się krótka linia albo dopisek na końcu.
+  Wątki testowe, wątki decyzji i zwykły czat są pominięte. Skasowanie rozmowy kasuje jej zdania.
+- **Gdzie widać:** na końcu przypomnienia, w `wiedza_szukaj` (`z_rozmow`) i w `jarvo skrypt wiedza szukaj`. Jarvo widzi wszystkie rozmowy,
+  agent floty i sesja omp swoją i tę z Jarvem, a agent marki żadnej.
+- **Kiedy:** notatka wygrywa. Zdanie wchodzi, gdy pierwsze notatki nie mówią o tym, o co pada pytanie, albo są starsze; najwyżej dwa,
+  najnowsze o danej rzeczy. Przy pytaniu o same słowa („co mówiłem o…”, „kiedy pisałem…”, „what did I say…”) wchodzi do pięciu po kolei,
+  także z podanego miesiąca albo dnia. Zdanie zawsze ma datę i dopisek, że starsze mogło się zmienić.
+- **Dobór:** rzadkie słowa ważą więcej; zdanie musi mieć dość wagi pytania (`POKRYCIE`) i samo być o tym (`SEDNO`). Bez modelu
+  i wektorów, ok. 2 ms. Długiego polecenia i treści linku przypomnienie tu nie sprawdza, bo do długiego tekstu pasuje prawie wszystko;
+  szkic odpowiedzi agent sprawdza sam przez `wiedza_szukaj` albo `jarvo skrypt wiedza szukaj "…"`.
+- Indeks powstaje przy indeksowaniu i kompilacji, a przed turą dochodzą tylko nowe wiadomości.
 
 **Zdania pasujące do pytania** (`rust/jarvo-wiedza/src/zdanie.rs`). Streszczenie mówi, o czym jest notatka, a odpowiedź stoi zwykle
 niżej. Pierwsza notatka przypomnienia pokazuje do 4 takich zdań, druga do 2, dalsze po jednym, z nazwą sekcji. Liczą się słowa
