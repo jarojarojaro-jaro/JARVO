@@ -133,6 +133,7 @@ fn normalna(m: &M4, n: &[f64; 3]) -> [f32; 3] {
 struct Plik<'a> {
     j: Js<'a>,
     bin: &'a [u8],
+    limit: usize,
     /// Widoki spakowane meshoptem: kilka siatek czyta często ten sam.
     rozpakowane: RefCell<HashMap<usize, Rc<[u8]>>>,
 }
@@ -207,11 +208,25 @@ impl<'a> Plik<'a> {
             return Ok((Dane::Rozpakowane(d.clone()), krok));
         }
         let ile = |n: &str| m.pole(n).idx().unwrap_or(0);
+        let tryb = m.pole("mode").tekst();
+        let ile_el = ile("count");
+        if tryb == "ATTRIBUTES" && ile_el > self.limit {
+            return zly!(
+                "model jest za duży: ma za dużo punktów",
+                "the model is too large: it has too many vertices"
+            );
+        }
+        if matches!(tryb, "TRIANGLES" | "INDICES") && ile_el / 3 > self.limit {
+            return zly!(
+                "model jest za duży: ma za dużo trójkątów",
+                "the model is too large: it has too many triangles"
+            );
+        }
         let Some(d) = meshopt::rozpakuj(
             self.kawalek(m)?,
-            ile("count"),
+            ile_el,
             ile("byteStride"),
-            m.pole("mode").tekst(),
+            tryb,
             m.pole("filter").tekst(),
         ) else {
             return zly!(
@@ -320,14 +335,14 @@ impl<'a> Plik<'a> {
     }
 
     /// Siatka rozpakowana z Draco; bez tego rozszerzenia `None`.
-    fn draco(&self, r: Js<'a>) -> Wynik<Option<(Mesh, Js<'a>)>> {
+    fn draco(&self, r: Js<'a>, max_punktow: usize, max_trojkatow: usize) -> Wynik<Option<(Mesh, Js<'a>)>> {
         if !r.jest() {
             return Ok(None);
         }
         let (b, _) = self.widok(r.pole("bufferView").idx().unwrap_or(usize::MAX))?;
         let limity = DecodeLimits::default()
-            .with_max_points(50_000_000)
-            .with_max_faces(50_000_000);
+            .with_max_points(max_punktow as u64)
+            .with_max_faces(max_trojkatow as u64);
         match MeshDecoder::new().decode_bytes(&b, limity) {
             Ok(m) => Ok(Some((m, r.pole("attributes")))),
             Err(_) => zly!(
@@ -491,6 +506,7 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
     let f = Plik {
         j,
         bin,
+        limit: limit_sceny(d.len()),
         rozpakowane: RefCell::default(),
     };
     let wez = f.j.pole("nodes");
@@ -539,23 +555,30 @@ pub fn czytaj_glb(d: &[u8]) -> Wynik<Vec<Bryla>> {
             stos.push((c.el(k).idx().unwrap_or(usize::MAX), s));
         }
     }
-    let limit = limit_sceny(d.len());
     let mut o = Vec::new();
+    let mut razem = (0usize, 0usize);
     for i in kolej {
         let w = wez.el(i);
         if let Some(sm) = w.pole("mesh").idx() {
             let m = swiat[i].unwrap_or(JEDN);
-            siatka(&f, sm, w, &m, &swiat, limit, &mut o)?;
+            siatka(&f, sm, w, &m, &swiat, &mut o, &mut razem)?;
         }
     }
-    let ile: usize = o.iter().map(|b: &Bryla| b.tr.len()).sum();
-    if ile == 0 {
+    if razem.1 == 0 {
         return zly!("w modelu nie ma żadnego trójkąta", "the model has no triangles");
     }
     Ok(o)
 }
 
-fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize, o: &mut Vec<Bryla>) -> Wynik<()> {
+fn siatka(
+    f: &Plik,
+    sm: usize,
+    w: Js,
+    m: &M4,
+    swiat: &[Option<M4>],
+    o: &mut Vec<Bryla>,
+    (razem_w, razem_tr): &mut (usize, usize),
+) -> Wynik<()> {
     let si = f.j.pole("meshes").el(sm);
     let pr = si.pole("primitives");
     if pr.ile() == 0 {
@@ -587,8 +610,6 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize
             kosci.push(mnoz(&g, &b));
         }
     }
-    let mut razem_w: usize = o.iter().map(|b| b.poz.len()).sum();
-    let mut razem_tr: usize = o.iter().map(|b| b.tr.len()).sum();
     for k in 0..pr.ile() {
         let c = pr.el(k);
         let tryb = c.pole("mode").idx().unwrap_or(4);
@@ -605,17 +626,36 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize
                 );
             }
         };
-        let sp = f.draco(c.pole("extensions").pole("KHR_draco_mesh_compression"))?;
-        let dane = |nazwa: &str, nr: usize, n: usize| f.dane(sp.as_ref(), nazwa, nr, n);
-        let pp = dane("POSITION", ap, 3)?;
-        let n = pp.len() / 3;
-        if n > limit.saturating_sub(razem_w) {
+        if f.j.pole("accessors").el(ap).pole("count").idx().unwrap_or(0) > f.limit.saturating_sub(*razem_w) {
             return zly!(
                 "model jest za duży: ma za dużo punktów",
                 "the model is too large: it has too many vertices"
             );
         }
-        razem_w += n;
+        if tryb == 4
+            && let Some(ai) = c.pole("indices").idx()
+            && f.j.pole("accessors").el(ai).pole("count").idx().unwrap_or(0) / 3 > f.limit.saturating_sub(*razem_tr)
+        {
+            return zly!(
+                "model jest za duży: ma za dużo trójkątów",
+                "the model is too large: it has too many triangles"
+            );
+        }
+        let sp = f.draco(
+            c.pole("extensions").pole("KHR_draco_mesh_compression"),
+            f.limit.saturating_sub(*razem_w),
+            f.limit.saturating_sub(*razem_tr),
+        )?;
+        let dane = |nazwa: &str, nr: usize, n: usize| f.dane(sp.as_ref(), nazwa, nr, n);
+        let pp = dane("POSITION", ap, 3)?;
+        let n = pp.len() / 3;
+        if n > f.limit.saturating_sub(*razem_w) {
+            return zly!(
+                "model jest za duży: ma za dużo punktów",
+                "the model is too large: it has too many vertices"
+            );
+        }
+        *razem_w += n;
         let pn = match at.pole("NORMAL").idx() {
             Some(a) => dane("NORMAL", a, 3)?,
             None => Vec::new(),
@@ -702,7 +742,7 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize
                 "the model is damaged: an incomplete triangle"
             );
         }
-        if tryb == 4 && ind.len() / 3 > limit.saturating_sub(razem_tr) {
+        if tryb == 4 && ind.len() / 3 > f.limit.saturating_sub(*razem_tr) {
             return zly!(
                 "model jest za duży: ma za dużo trójkątów",
                 "the model is too large: it has too many triangles"
@@ -722,13 +762,13 @@ fn siatka(f: &Plik, sm: usize, w: Js, m: &M4, swiat: &[Option<M4>], limit: usize
             }
             // w pasach i wachlarzach zdarzają się trójkąty bez pola: łączniki
             if tryb == 4 || (t[0] != t[1] && t[1] != t[2] && t[0] != t[2]) {
-                if razem_tr >= limit {
+                if *razem_tr >= f.limit {
                     return zly!(
                         "model jest za duży: ma za dużo trójkątów",
                         "the model is too large: it has too many triangles"
                     );
                 }
-                razem_tr += 1;
+                *razem_tr += 1;
                 b.tr.push(t);
             }
             i += if tryb == 4 { 3 } else { 1 };
@@ -997,5 +1037,44 @@ mod testy {
         let glb = glb_surowy(&js, bin);
         assert!(limit_sceny(glb.len()) > 10_100_000);
         assert!(czytaj_glb(&glb).is_ok());
+    }
+
+    #[test]
+    fn punkty_i_meshopt_ponad_limit_odrzucane_przed_rozpakowaniem() {
+        let draco_js = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},
+                "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":0}}}}]}],
+            "accessors":[{"componentType":5126,"count":6000000,"type":"VEC3"}],
+            "bufferViews":[{"buffer":0,"byteLength":4}],"buffers":[{"byteLength":4}]}"#;
+        let meshopt_pos_duzy = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":6000000,"type":"VEC3"}],
+            "bufferViews":[{"buffer":0,"byteLength":4,"extensions":{"EXT_meshopt_compression":{
+                "buffer":0,"byteLength":4,"byteStride":12,"count":6000000,"mode":"ATTRIBUTES"}}}],
+            "buffers":[{"byteLength":4}]}"#;
+        let meshopt_ukryty_duzy = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],
+            "bufferViews":[{"buffer":0,"byteLength":4,"extensions":{"EXT_meshopt_compression":{
+                "buffer":0,"byteLength":4,"byteStride":12,"count":6000000,"mode":"ATTRIBUTES"}}}],
+            "buffers":[{"byteLength":4}]}"#;
+        for js in [draco_js, meshopt_pos_duzy, meshopt_ukryty_duzy] {
+            let Err(crate::Powod::Zly(t)) = czytaj_glb(&glb_surowy(js, vec![0; 4])) else {
+                panic!("miała być odmowa limitu punktów");
+            };
+            assert!(t.pl.contains("za dużo punktów"), "{t:?}");
+        }
+        let meshopt_ind = r#"{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1}]}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+                {"bufferView":1,"componentType":5125,"count":18000000,"type":"SCALAR"}],
+            "bufferViews":[{"buffer":0,"byteLength":36},{"buffer":0,"byteLength":4,
+                "extensions":{"EXT_meshopt_compression":{
+                    "buffer":0,"byteLength":4,"byteStride":4,"count":18000000,"mode":"TRIANGLES"}}}],
+            "buffers":[{"byteLength":36}]}"#;
+        let Err(crate::Powod::Zly(t)) = czytaj_glb(&glb_surowy(meshopt_ind, vec![0; 36])) else {
+            panic!("miała być odmowa limitu trójkątów");
+        };
+        assert!(t.pl.contains("za dużo trójkątów"), "{t:?}");
     }
 }
