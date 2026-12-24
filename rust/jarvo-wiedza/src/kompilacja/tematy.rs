@@ -356,7 +356,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         w: &Map<String, Value>,
         rel: &str,
     ) -> Result<String, BladZapisu> {
-        let zrodlo_tekst = format!("{}\n{}\n{}", szkic.tytul, szkic.tresc, dzis());
+        let zrodlo_tekst = [&szkic.tytul, &szkic.tresc, &szkic.zrodlo, &szkic.utworzono, &dzis()]
+            .map(|t| t.as_str())
+            .join("\n");
         let cyfry = grupy_cyfr(&zrodlo_tekst);
         let plaskie = tag_norm(&zrodlo_tekst);
         let data = self.data_wpisu(szkic);
