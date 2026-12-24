@@ -116,5 +116,4 @@ cargo fmt --check
 ```
 
 Testy Komputera w pytest: `cargo build -p jarvo-komputer --features proby` i `JARVO_KOMPUTER_PROBY` z pełną ścieżką
-programu z `target/debug`. Wydanie nie zawiera styków testowych. W ci te programy zostają między przebiegami pod skrótem
-`rust/`, więc zmiana bez Rusta niczego nie kompiluje.
+programu z `target/debug`. Wydanie nie zawiera styków testowych.

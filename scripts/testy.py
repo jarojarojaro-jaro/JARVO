@@ -397,19 +397,23 @@ def polecenie_szybko(a) -> int:
     env = {**env, "PYTHONUTF8": "1", "PYTHONPATH": str(REPO / "tests"), "LC_ALL": "C.UTF-8"}      # język jak na runnerach
     pytest = [python, "-m", "pytest", "-p", "no:cacheprovider"]
     testy = [t for t in testy_zmiany(pliki) if (REPO / t).is_file()]
-    if "JARVO_KOMPUTER_PROBY" not in env and (bez := [t for t in testy if "porownanie_komputera" in
-                                                     (REPO / t).read_text(encoding="utf-8")]):
+    # testy Komputera uruchamiają program prób już przy imporcie
+    bez = [] if "JARVO_KOMPUTER_PROBY" in env else sorted(
+        p.relative_to(REPO).as_posix() for p in (REPO / "tests").glob("test_*.py")
+        if "porownanie_komputera" in p.read_text(encoding="utf-8"))
+    if bez:
         testy = [t for t in testy if t not in bez]
-        k.uwagi.append(f"bez {', '.join(bez)}: potrzebny program prób (rust/README.md, JARVO_KOMPUTER_PROBY)")
+        k.uwagi.append(f"bez {len(bez)} plików testów Komputera: potrzebny program prób (rust/README.md, JARVO_KOMPUTER_PROBY)")
     powloka = [t for t in testy if "wymaga_bash" in (REPO / t).read_text(encoding="utf-8")]
     with tempfile.TemporaryDirectory(prefix="jarvo-mac-") as kat:
         tory: list[list[tuple]] = [[], []]
         # moduł sprzed zmiany rust/ wystarcza do zebrania; błędem jest wtedy tylko to, czego nie ma udawany system
         blad = r"^(FAILED|ERROR) " if rdzen.aktualny(REPO) else r"\((na Windowsie|windows|macos)\)|czego Windows nie ma"
-        for system in ("windows", "macos"):
-            tory[0].append((f"zebranie testów jak {system}", [*pytest, "-qq", "-p", "udawany_system", "--collect-only", "tests"],
-                            {**env, "JARVO_UDAWANY_SYSTEM": system}, False, blad))
         jarvo = env.get("JARVO_TEST_BIN") or shutil.which("jarvo")
+        for system in ("windows", "macos"):
+            tory[0].append((f"zebranie testów jak {system}", [*pytest, "-qq", "-p", "udawany_system", "--collect-only",
+                                                              *(f"--ignore={t}" for t in bez), "tests"],
+                            {"JARVO_TEST_BIN": jarvo or "jarvo", **env, "JARVO_UDAWANY_SYSTEM": system}, False, blad))
         if jarvo:
             tory[1].append(("validate", [jarvo, "skrypt", "validate"], {"JARVO_REPO": str(REPO)}))
         else:
