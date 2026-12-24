@@ -1,6 +1,14 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
+- Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
+- Dopisek wysłany w lekkim trybie Jarva wykonuje się dokładnie raz.
+- Pod skopiowanym dymkiem Twoje zdanie zakończone samą godziną albo imieniem agenta w nowej linii zostaje Twoim poleceniem.
+- Prace w toku nie znikają z Osi floty po powrocie z innego dnia, a milcząca albo usunięta z listy maszyna nie zatrzymuje pomiaru pozostałych.
+- Szukanie w notatkach podczas pisania nie przerywa już nowszego szukania starszym.
+- Reset limitu do zera panel rozpoznaje także wtedy, gdy dostawca nie podaje godziny odnowy.
+- Konwerter: szeroka panorama wchodzi do PDF, napisy ze znakami `{`, `}` i `\n` zamieniają się na ASS, a uszkodzony model 3D albo strona PDF bez rozmiaru dają jasny powód.
 - Stuknięcie w limit planu pokazuje stan prosto od dostawcy, a reset użyty przed terminem panel, Operator i Jarvo rozpoznają sami, z godziną („reset wykorzystany 24.12, ok. 02:10”).
 - Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.
