@@ -3,6 +3,7 @@
 ## Niewydane
 - Kilka zdjęć w jednej wiadomości stoi obok siebie w niskim rzędzie, całe, a w podglądzie przechodzisz między nimi przesunięciem palca albo strzałkami.
 - Pasek „10 subagentów pracuje” stoi na telefonie zawsze, także przy pisaniu, a dolne menu chowa się tylko pod prawdziwą klawiaturą; po powrocie do aplikacji pole działa od pierwszego stuknięcia, a rozmowa otwarta z powiadomienia ma ten sam ekran co z menu.
+- Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.
 - Prywatna nakładka może dodać własnego dostawcę modeli, który staje się pierwszym zapasem, gdy główny odmówi albo skończy się jego limit.
 - Zmieniona decyzja działa od razu, także w nowej rozmowie: Jarvo widzi Twoje ostatnie słowa, zanim trafią do notatki, i to one wygrywają ze starszą wersją.
 - Gdy zmieniasz ustalenie w głównym temacie („5 dni wcześniej, nie 3”), nowa decyzja z Twoim cytatem zastępuje starą, a stara zostaje w Dzienniku. Wcześniej Jarvo potwierdzał zmianę, ale jej nie zapisywał.

@@ -500,8 +500,8 @@ def test_decyzja_zmiana_i_druga_zmiana_w_temacie(sk, monkeypatch, jezyk, cytat_m
 
 @pytest.mark.parametrize("jezyk", ["pl", "en"])
 @pytest.mark.parametrize("odpowiedz", ["odrzuc", "pusto", "bez json"])
-def test_zmiana_ktorej_model_nie_przypisal_wchodzi_do_dziennika(sk, monkeypatch, jezyk, odpowiedz):
-    """Model odrzuca szkic, oddaje pusty wynik albo wcale: słowa właściciela i tak stoją w temacie, z datą."""
+def test_zmiana_ktorej_model_nie_przypisal_wchodzi_do_decyzji(sk, monkeypatch, jezyk, odpowiedz):
+    """Model odrzuca szkic, oddaje pusty wynik albo wcale: ustalenie właściciela i tak stoi w temacie, z datą i jego słowami."""
     ustaw_jezyk(sk, jezyk)
     tytul, opis, kroki = ZMIANY[jezyk]
     zaloz(sk, tytul, [], opis)
@@ -509,8 +509,32 @@ def test_zmiana_ktorej_model_nie_przypisal_wchodzi_do_dziennika(sk, monkeypatch,
     wyniki = {"odrzuc": {"decyzja": "odrzuc", "powod": "duplikat"}, "pusto": {"decyzja": "temat", "sciezka": "tematy/nie ma takiego", "wpisy": []}}
     for _ in range(1 if odpowiedz in wyniki else k.LIMIT_PROB):
         kompiluj(sk, Model([wyniki[odpowiedz]]) if odpowiedz in wyniki else lambda s, u: "to nie json")
-    linia, = [x for x in sekcja(sk, f"tematy/{tytul.lower()}", SEKCJE[jezyk][6]) if "30%" in x]
-    assert linia.startswith(f"- {DZIS} · {kroki[1][1]}") and (p.parent / "zrobione" / p.name).exists()
+    linia, = [x for x in sekcja(sk, f"tematy/{tytul.lower()}", SEKCJE[jezyk][1]) if "30%" in x]
+    assert linia.startswith(f"- {DZIS} · {kroki[1][1]}") and kroki[1][2] in linia and (p.parent / "zrobione" / p.name).exists()
+
+
+@pytest.mark.parametrize("jezyk", ["pl", "en"])
+@pytest.mark.parametrize("odpowiedz", ["dziennik", "nagłówek", "obca nazwa", "sama treść", "bez wpisów", "odrzuc"])
+def test_pierwsza_decyzja_stoi_w_decyzjach_bez_wzgledu_na_wynik_modelu(sk, monkeypatch, jezyk, odpowiedz):
+    """Właściciel zakłada temat i od razu coś postanawia: to jego decyzja z cytatem, choćby model nazwał ją zdarzeniem, podał
+    sekcję po angielsku albo nic nie oddał. Drugi szkic o tym samym nie tworzy drugiej linii, a zdanie o temacie nie jest decyzją."""
+    ustaw_jezyk(sk, jezyk)
+    tytul, opis, tekst, slowa, cytat = {
+        "pl": ("Torty weselne", "Zasady zamawiania tortów.", "Torty weselne przyjmujemy tylko z 14 dniami wyprzedzenia i zaliczką 30%.",
+               "załóż główny temat Torty weselne. ustalamy, że torty weselne bierzemy z 14 dniami wyprzedzenia i zaliczką 30%", "zaliczką 30%”"),
+        "en": ("Birthday cakes", "Birthday cake ordering policy.", "Birthday cakes are accepted only with 3 days notice and a 30% deposit.",
+               "create a main topic Birthday cakes. we decided: from now on birthday cakes only with 3 days notice and a deposit of 30%", "deposit of 30%”")}[jezyk]
+    t, w = f"tematy/{tytul.lower()}", {"decyzja": "temat", "sciezka": f"tematy/{tytul.lower()}"}
+    for _ in range(2):
+        powiedz(sk, monkeypatch, tytul, slowa, f"{opis} {tekst}")
+        kompiluj(sk, Model([{
+            "dziennik": {**w, "wpisy": [{"sekcja": "dziennik", "tekst": tekst, "cytat": tekst}]},
+            "nagłówek": {**w, "wpisy": [{"sekcja": SEKCJE[jezyk][1], "tekst": tekst, "cytat": slowa.split(". ")[1]}]},
+            "obca nazwa": {**w, "wpisy": [{"sekcja": "rule", "tekst": tekst, "cytat": tekst}]},
+            "sama treść": {**w, "tresc": tekst}, "bez wpisów": {**w, "wpisy": []}, "odrzuc": {"decyzja": "odrzuc", "powod": "szum"}}[odpowiedz]]))
+    decyzja, = sekcja(sk, t, SEKCJE[jezyk][1])
+    assert tekst in decyzja and cytat in decyzja and opis not in decyzja
+    assert [x for x in sekcja(sk, t, SEKCJE[jezyk][6]) if tekst in x] == []
 
 
 def test_szkic_bez_sladu_w_skarbcu_nie_jest_zrobiony(sk):

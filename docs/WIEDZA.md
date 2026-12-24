@@ -601,7 +601,8 @@ padnie w rozmowie, karcie albo pliku, trafia tam samo. Kod: `rust/jarvo-skarbiec
   do tematu (archiwum z następcą).
   Prośba niesie też treść: po założeniu albo znalezieniu tematu szkic dostaje pole `temat` i idzie dalej jak każdy inny. Narzędzie
   dokłada do niego wiadomość właściciela (`slowa`), więc każda decyzja, także pierwsza, ma jego cytat; zmiana zastępuje starą
-  linię, a czego model nie przypisze, kod dopisuje do Dziennika. „W skrócie” nie podaje liczby z linii zastąpionej.
+  linię, a czego model nie przypisze albo odłoży do Dziennika, kod dopisuje do decyzji, gdy zdanie właściciela ma tę
+  samą liczbę albo te same słowa, a resztę do Dziennika. „W skrócie” nie podaje liczby z linii zastąpionej.
 - **Nic nie ginie.** Szkic, którego żadnego faktu nie ma w skarbcu (model go odrzucił), trafia do `skrzynka/odrzucone/`, którego
   nikt nie kasuje, a nie do `zrobione/`.
 - **Przypomnienie.** Pytanie o temat dostaje przed listą notatek blok „Główny temat” (zdanie „W skrócie”, stan, decyzje i linie

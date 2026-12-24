@@ -319,7 +319,9 @@ pub(crate) fn wytnij_cytat(zrodlo: &str, cytat: &str) -> Option<String> {
         let okno = slowa
             .windows(f.len())
             .find(|o| o.iter().zip(&f).all(|(a, b)| a.0 == b.0))?;
-        let kawalek = &zrodlo[okno[0].1.start..okno[f.len() - 1].1.end];
+        let koniec = okno[f.len() - 1].1.end;
+        let znak = zrodlo[koniec..].chars().next().filter(|c| "%€$£".contains(*c));
+        let kawalek = &zrodlo[okno[0].1.start..koniec + znak.map_or(0, char::len_utf8)];
         out.push(kawalek.split_whitespace().collect::<Vec<_>>().join(" "));
     }
     (!out.is_empty()).then(|| out.join(" … "))

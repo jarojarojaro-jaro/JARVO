@@ -16,8 +16,8 @@ use jarvo_skarbiec::jezyk;
 use jarvo_skarbiec::jezyki::Slowa;
 use jarvo_skarbiec::skarbiec::{DATA_RE, FOLDERY_SKARBCA, STOPSLOWA, Skarbiec, aliasy_notatki, dzis, podziel, sklej};
 use jarvo_skarbiec::tematy::{
-    Czesci, DZIENNIKI, SEKCJE, Sekcja, TEMATY, bez_zrodel, data_i_tresc, jest_tematem, lista, napisy, sekcja,
-    sekcja_naglowka,
+    Czesci, DZIENNIKI, SEKCJE, Sekcja, TEMATY, bez_zrodel, data_i_tresc, jest_tematem, lista, napisy, sama_tresc,
+    sekcja, sekcja_naglowka,
 };
 use sha1::{Digest, Sha1};
 
@@ -191,12 +191,8 @@ fn jest_wsrod(tekst: &str, linie: &[(Vec<String>, HashSet<String>)]) -> bool {
 }
 
 fn odcisk(linia: &str) -> (Vec<String>, HashSet<String>) {
-    let (_, tresc) = data_i_tresc(linia);
-    let t = bez_zrodel(tresc);
-    let t = napisy::ZASTEPUJE
-        .iter()
-        .fold(t.as_str(), |t, z| t.split(z).next().unwrap_or(t));
-    (szczegoly(t), rdzenie(t))
+    let t = sama_tresc(linia); // liczby z cytatu nie robią z tego samego faktu nowego
+    (szczegoly(&t), rdzenie(&t))
 }
 
 /// Odsyłacz do źródła wpisu: notatka albo wyciąg w skarbcu jako link, reszta słowami.

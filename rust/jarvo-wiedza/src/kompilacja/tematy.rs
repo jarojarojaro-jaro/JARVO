@@ -73,7 +73,7 @@ Notatka w rozmowy/ powstaje tylko z tego, czego nie wziął żaden temat, a gdy 
 const SZKIC_PROSBY: &str = r#"
 TEN SZKIC właściciel sam skierował do tematu {temat}. Oddaj jeden wynik {"decyzja": "temat", "sciezka": "{temat}", "wpisy": […]}, nigdy "odrzuc":
 - każda reguła, termin, cena, warunek i wybór to osobny wpis "decyzja", także ta pierwsza, podana przy zakładaniu tematu („zamówienie
-  3 dni wcześniej”, „orders need 3 days notice”); "stan" to tylko postęp albo pomiar (co już zrobione, ile czego jest), nigdy reguła;
+  3 dni wcześniej”, „orders need 3 days notice”); "stan" to tylko postęp albo pomiar (co już zrobione, ile czego jest), a "dziennik" jednorazowe zdarzenie, nigdy reguła;
 - zmiana wcześniejszego ustalenia: w "zastepuje" podaj numer starej linii z TERAZ W TEMACIE, także z innej sekcji;
 - "cytat" to jego słowa z SŁÓW WŁAŚCICIELA (gdy ich nie ma, fragment szkicu);
 - "opis": jedno zdanie, o czym jest temat, bez terminów, cen i ustaleń, bo te się zmieniają;
@@ -302,6 +302,21 @@ fn zdanie_wlasciciela(slowa: &str, wpis: &str) -> Option<String> {
         .map(|(_, z)| normalizuj_spacje(&z))
 }
 
+/// Zdanie, w którym właściciel postanowił to, co mówi wpis, a czego nie ma jeszcze w decyzjach tematu. Bez wspólnej liczby
+/// musi się zgadzać połowa słów, i to innych niż nazwa tematu; pytanie niczego nie postanawia.
+fn postanowienie(slowa: &str, wpis: &str, tytul: &str, decyzje: &[String]) -> Option<String> {
+    let z = zdanie_wlasciciela(slowa, wpis).filter(|z| !z.ends_with('?'))?;
+    let cyfry: HashSet<String> = grupy_cyfr(&z).intersection(&grupy_cyfr(wpis)).cloned().collect();
+    let nowe = if cyfry.is_empty() {
+        let (r, t) = (rdzenie(wpis), rdzenie(tytul));
+        let wspolne = rdzenie(&z).intersection(&r).filter(|x| !t.contains(*x)).count();
+        wspolne >= 3 && 2 * wspolne >= r.len() && !decyzje.iter().any(|d| zawiera_fakt(&cyfry, &r, d, 0.6))
+    } else {
+        !cyfry.is_subset(&grupy_cyfr(&decyzje.join("\n")))
+    };
+    nowe.then_some(z)
+}
+
 /// Fakty szkicu: zdania punktów i akapitów, bez nagłówków i bez listy plików.
 fn fakty_szkicu(tresc: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -527,6 +542,12 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .any(|l| ma_cytat(&zlozone(l), cytat))
     }
 
+    /// Obowiązujące decyzje tematu, same zdania.
+    fn decyzje_tematu(&self, rel: &str) -> Result<Vec<String>, Blad> {
+        let cz = Czesci::z_tresci(&self.sk.wczytaj(rel)?.tresc);
+        Ok(cz.linie(&SEKCJE[1]).into_iter().map(format::sama_tresc).collect())
+    }
+
     pub(super) fn zastosuj_temat(
         &mut self,
         szkic: &Szkic,
@@ -549,6 +570,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let plaskie = zlozone(&zrodlo_tekst);
         let jego = linie_wlasciciela(&szkic.tresc);
         let data = self.data_wpisu(szkic);
+        let decyzje = if z_prosby {
+            self.decyzje_tematu(rel)?
+        } else {
+            Vec::new()
+        };
         let mut wpisy: Vec<Wpis> = Vec::new();
         let (mut obce, mut bez_cytatu, mut nie_jego) = (0usize, 0usize, 0usize);
         let surowe: Vec<Value> = match w.get("wpisy") {
@@ -573,7 +599,15 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 continue;
             }
             // bez zgodnego cytatu też: zdanie przepisane ze szkicu słowo w słowo jest cytatem samo dla siebie
-            let mut sekcja = tekst::tekst_lub_pusty(x.get("sekcja"));
+            let mut sekcja = format::sekcja_modelu(&tekst::tekst_lub_pusty(x.get("sekcja"))).to_owned();
+            // właściciel sam skierował te słowa do tematu: reguła odłożona przez model do Dziennika jest jego decyzją
+            if z_prosby
+                && !slowa.is_empty()
+                && (sekcja.is_empty() || (sekcja == "dziennik" && !grupy_cyfr(&t).is_empty()))
+                && postanowienie(&slowa, &t, &szkic.tytul, &decyzje).is_some()
+            {
+                sekcja = "decyzja".to_owned();
+            }
             let mut cytat = normalizuj_spacje(&tekst::tekst_lub_pusty(x.get("cytat")));
             // przy decyzji liczą się słowa właściciela: gdy model podał co innego, kod sam znajduje jego zdanie
             let mut jego_slowa = String::new();
@@ -708,9 +742,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         for rel in &cele {
             let n = self.sk.wczytaj(rel)?;
             let stare: HashSet<&str> = przed.get(*rel).map(|t| t.lines().collect()).unwrap_or_default();
-            let nowe: Vec<&str> = n.tresc.lines().filter(|l| !stare.contains(l)).collect();
+            // „W skrócie” kompilacja pisze od nowa, więc ustalenie, które stoi tylko tam, przepadłoby
+            let trwale = |l: &str| cel.as_ref() != Some(*rel) || l.starts_with("- ") || grupy_cyfr(l).is_empty();
+            let nowe: Vec<&str> = n.tresc.lines().filter(|l| trwale(l) && !stare.contains(l)).collect();
             cale.push(nowe.join("\n"));
-            linie.extend(aktualne_linie(&n.tresc));
+            linie.extend(aktualne_linie(&n.tresc).filter(|l| trwale(l)));
         }
         // słowa właściciela o temacie mają stać w temacie, także gdy mówi o tym inna notatka
         for k in kandydaci.iter().filter(|_| cel.is_none()) {
@@ -739,6 +775,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .iter()
             .find(|r| r.starts_with("rozmowy/"))
             .or_else(|| zapisane.iter().find(|r| !jest_tematem(r)));
+        let jego_slowa = szkic.slowa();
+        let decyzje = match &cel {
+            Some(rel) if !jego_slowa.is_empty() => self.decyzje_tematu(rel)?,
+            _ => Vec::new(),
+        };
         let mut do_tematow: HashMap<String, Vec<Wpis>> = HashMap::new();
         let mut do_notatki: Vec<String> = Vec::new();
         for f in fakty {
@@ -748,13 +789,21 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 .map(|t| (trafione_frazy(t, &slowa), t))
                 .max_by_key(|(n, t)| (cel.as_ref() == Some(&t.rel), *n)); // czy zdanie jest o nim, rozstrzyga pytanie niżej
             match pasuje {
-                Some((_, t)) => do_tematow.entry(t.rel.clone()).or_default().push(Wpis {
-                    sekcja: "dziennik".to_owned(),
-                    data: data.clone(),
-                    tekst: f,
-                    zrodlo: szkic.zrodlo.clone(),
-                    ..Wpis::default()
-                }),
+                Some((_, t)) => {
+                    let jego = if cel.as_ref() == Some(&t.rel) && !jego_slowa.is_empty() {
+                        postanowienie(&jego_slowa, &f, &t.tytul, &decyzje)
+                    } else {
+                        None
+                    };
+                    do_tematow.entry(t.rel.clone()).or_default().push(Wpis {
+                        sekcja: if jego.is_some() { "decyzja" } else { "dziennik" }.to_owned(),
+                        data: data.clone(),
+                        tekst: f,
+                        cytat: jego.unwrap_or_default(),
+                        zrodlo: szkic.zrodlo.clone(),
+                        ..Wpis::default()
+                    });
+                }
                 None => do_notatki.push(f),
             }
         }
