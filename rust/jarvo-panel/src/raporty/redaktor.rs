@@ -40,6 +40,8 @@ const TOKENY: i64 = 12_000;
 const CISZA_S: f64 = 180.0;
 const CZEKA_MAKS_S: f64 = 1200.0;
 const PONOW_S: f64 = 600.0;
+/// Tyle razy najwyżej model poprawia odpowiedź po uwagach kodu.
+const POPRAWEK: usize = 2;
 /// Tyle poleceń najwyżej w dobie idzie do agentów bez właściciela.
 const ZLECEN_DZIENNIE: i64 = 6;
 
@@ -141,7 +143,7 @@ fn zlecone(db: &Connection, od: f64, stan: impl Fn(&str) -> Value) -> Result<Val
 
 type Pytaj<'a> = &'a mut dyn FnMut(&str, &str) -> Result<String, String>;
 
-/// Karty z nowych wpisów, po sprawdzeniu przez kod i jednej poprawce modelu.
+/// Karty z nowych wpisów, po sprawdzeniu przez kod i najwyżej dwóch poprawkach modelu.
 fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String> {
     let pytanie = red::pytanie(teraz, &w.wpisy, &w.sprawy, &w.dopiski, &w.wyciszone, &w.tlo);
     let przyjmij = |o: &str| {
@@ -149,19 +151,32 @@ fn uloz(w: &Wejscie, teraz: f64, pytaj: Pytaj<'_>) -> Result<red::Wynik, String>
         let uwagi = red::uwagi(o, teraz, &wynik, &w.sprawy, &w.wpisy);
         Ok::<_, String>((wynik, uwagi))
     };
-    let o = pytaj(red::SYSTEM, &pytanie)?;
-    let (wynik, uwagi) = przyjmij(&o)?;
-    let mut do_modelu = uwagi.clone();
-    do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
-    if do_modelu.is_empty() {
-        return Ok(wynik);
+    let mut o = pytaj(red::SYSTEM, &pytanie)?;
+    // zepsuty JSON zdarza się raz na kilkadziesiąt odpowiedzi
+    let (mut wynik, mut uwagi) = match przyjmij(&o) {
+        Ok(p) => p,
+        Err(_) => {
+            o = pytaj(red::SYSTEM, &pytanie)?;
+            przyjmij(&o)?
+        }
+    };
+    for runda in 0..POPRAWEK {
+        let mut do_modelu = uwagi.clone();
+        do_modelu.extend(red::oddane(&wynik));
+        if runda == 0 {
+            do_modelu.extend(red::pominiete(&pytania_agentow(&w.wpisy), &wynik, &w.sprawy, &w.wpisy));
+        }
+        if do_modelu.is_empty() {
+            break;
+        }
+        // poprawka, która się nie udała albo łamie więcej zasad, nie psuje poprzedniej odpowiedzi
+        let poprawiona = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|p| Ok((przyjmij(&p)?, p)));
+        match poprawiona {
+            Ok(((nowy, zostalo), p)) if zostalo.len() <= uwagi.len() => (wynik, uwagi, o) = (nowy, zostalo, p),
+            _ => break,
+        }
     }
-    // poprawka, która się nie udała albo łamie więcej zasad, nie psuje pierwszej odpowiedzi
-    let druga = pytaj(red::SYSTEM, &red::poprawka(&pytanie, &o, &do_modelu)).and_then(|o| przyjmij(&o));
-    Ok(match druga {
-        Ok((nowy, zostalo)) if zostalo.len() <= uwagi.len() => nowy,
-        _ => wynik,
-    })
+    Ok(wynik)
 }
 
 /// Sędzia nad nowymi kartami i tymi, które już stoją. Zwraca stare karty, z których coś zdjął.
@@ -196,6 +211,17 @@ fn osadz(
             Some((id, aktualna?))
         })
         .collect();
+    // sprawa, którą właściciel odpuścił po imieniu, nie czeka na zdanie modelu
+    let (odpuszczone, stare): (Vec<_>, Vec<_>) = stare.into_iter().partition(|(_, k)| red::odpuszczona(k, &w.dopiski));
+    wynik.zamkniete.extend(odpuszczone.iter().map(|(id, _)| (*id, Stan::Zalatwiona)));
+    nowe.retain(|(id, k)| {
+        let tak = red::odpuszczona(k, &w.dopiski);
+        if tak {
+            wynik.odrzucone.push(format!("odpuścił to: {}", k.tytul.pl));
+            wynik.zamkniete.extend(id.map(|id| (id, Stan::Zalatwiona)));
+        }
+        !tak
+    });
     if nowe.is_empty() && stare.is_empty() {
         return Ok(Vec::new());
     }
@@ -385,6 +411,15 @@ impl Archiwum {
         Ok(nowe.first().zip(nowe.last()).map(|(a, b)| (a.ts, b.ts)))
     }
 
+    fn imie_wlasciciela(&self) -> String {
+        let skarbiec = self.plik.parent().and_then(Path::parent).map(|j| j.join("knowledge"));
+        jarvo_wiedza::przed::pola_wlasciciela(skarbiec.as_deref())
+            .get("imie")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    }
+
     /// Stałe zasady właściciela: orzeczenia całej floty, Jarva i agentów, o których są wpisy albo sprawy.
     fn zasady(&self, agenci: &[&str], teraz: f64) -> Vec<String> {
         let Some(jarvo) = self.plik.parent().and_then(Path::parent) else {
@@ -521,6 +556,7 @@ impl Archiwum {
             .chain(otwarte.iter().map(|s| s.karta.profil.as_str()))
             .collect();
         let tlo = Tlo {
+            wlasciciel: self.imie_wlasciciela(),
             agenci: nazwy_agentow(&self.plik.with_file_name("rozmowy.db"), &agenci),
             zasady: red::pasujace_zasady(self.zasady(&agenci, teraz), &wpisy, &sprawy),
             zadania: red::pasujace_zadania(zadania(&self.dane.join("kanban.db"), teraz), &wpisy, &sprawy),
@@ -674,7 +710,13 @@ impl Archiwum {
                         .into_iter()
                         .filter_map(|(n, t)| Some((w.wpisy.get(n.checked_sub(1)?)?.id.clone(), t)))
                         .collect();
-                    wynik.zlecenia.retain(|z| red::zlecenie_dozwolone(z, &pytane));
+                    wynik.zlecenia.retain(|z| {
+                        let tak = red::zlecenie_dozwolone(z, &pytane);
+                        if !tak {
+                            wynik.odrzucone.push(format!("zlecenie bez pytania agenta: {}", z.pytanie));
+                        }
+                        tak
+                    });
                 }
                 Err(e) if ostatnia_proba => blad = Some(e),
                 Err(e) => return Ok(Some(e)),
@@ -1484,15 +1526,15 @@ mod testy {
         assert!(p.a.slowa_czekaja().unwrap().is_none());
         rozmowy(&p, &format!(
             "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
-             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}), ('e1', 'w', 'k1', 'wlasciciel', 'odpuszczamy to oobe', {0});",
+             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}), ('e1', 'w', 'k1', 'wlasciciel', 'oobe zasililem juz sam', {0});",
             TERAZ + 100.0
         ));
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
         let mut systemy = Vec::new();
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
             systemy.push(s == sedzia::SYSTEM);
-            assert!(t.contains("odpuszczamy to oobe") && !t.contains("co tam u ciebie"), "{t}");
-            Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"odpuścił","z":["J1"]}]}"#.to_owned())
+            assert!(t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"), "{t}");
+            Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())
         })
         .unwrap();
         assert_eq!(systemy, [true], "bez nowych wpisów pracuje sam sędzia");
@@ -1621,13 +1663,16 @@ mod testy {
             zegar.store(teraz as u64, std::sync::atomic::Ordering::Relaxed);
             let mut rozmowa = Value::Null;
             let start = Instant::now();
-            let blad = a
-                .redaguj(teraz, false, &mut |s, tresc| {
-                    let o = zapytaj_model(s, tresc);
-                    rozmowa = json!({"pytanie": tresc, "odpowiedz": o.as_ref().ok(), "wczesniej": rozmowa.take()});
-                    o
-                })
-                .unwrap();
+            let mut pytaj = |s: &str, tresc: &str| {
+                let o = zapytaj_model(s, tresc);
+                rozmowa = json!({"pytanie": tresc, "odpowiedz": o.as_ref().ok(), "wczesniej": rozmowa.take()});
+                o
+            };
+            // jak w panelu: po błędzie druga próba
+            let blad = match a.redaguj(teraz, false, &mut pytaj).unwrap() {
+                Some(_) => a.redaguj(teraz, false, &mut pytaj).unwrap(),
+                None => None,
+            };
             let zlecenia: Vec<String> = a.do_wyslania().unwrap().into_iter().map(|(idy, agent, tekst, klucz)| {
                 a.wyslane(&idy, &klucz).unwrap();
                 format!("{agent}: {tekst}")

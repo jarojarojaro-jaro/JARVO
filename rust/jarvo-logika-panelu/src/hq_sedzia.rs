@@ -21,7 +21,7 @@ Dla każdego pytania wybierz jeden werdykt:
 Dla każdej karty:
 - tytul: false, gdy mówi co innego niż wpisy, na przykład myli nagrodę z ceną. Inaczej true.
 - zdania: numery zdań, które wpisy potwierdzają co do słowa (fakt, kwota, nazwa, termin, także „nie ma”). Zdania, których nie potwierdzają, pomiń. Pomiń też zdanie, które mówi tylko o pytaniu z werdyktem innym niż „jego”.
-- zostaje: false, gdy cała karta jest nieprawdziwa, nieaktualna albo rozstrzygnięta, albo gdy nic z niej dla niego nie wynika: ani ruch, ani pieniądze, ani wynik do obejrzenia, ani awaria czegoś, z czego korzysta. Awarię odwołuje nowszy wpis, w którym to samo działa, choćby częściowo. W „z” podaj dowód, a w „powod” jedno zdanie.
+- zostaje: false, gdy cała karta jest nieprawdziwa, nieaktualna albo rozstrzygnięta, albo gdy nic z niej dla niego nie wynika: ani ruch, ani pieniądze, ani wynik do obejrzenia, ani awaria czegoś, z czego korzysta. Awarię odwołuje nowszy wpis, w którym to samo działa, choćby częściowo. Tak samo, gdy ta sama sprawa stoi na innej karcie: zostaje pełniejsza, a w „z” podaj jej numer K. W „z” podaj dowód, a w „powod” jedno zdanie.
 Karty z dopiskiem PRZYPOMNIENIE właściciel zamówił sam: zostają, jeśli zdania są prawdziwe.
 
 Odpowiadasz samym JSON-em, po jednym wpisie na każdą kartę:
@@ -103,7 +103,7 @@ pub fn zastosuj(odpowiedz: &str, karty: &[DoOceny<'_>], wpisy: &[Wpis], dopiski:
     }
     let dowod = |v: &Value| {
         lista(v, "z").iter().any(|z| {
-            [('W', wpisy.len()), ('J', dopiski), ('Z', tlo.zasady.len()), ('T', tlo.zadania.len())]
+            [('W', wpisy.len()), ('J', dopiski), ('Z', tlo.zasady.len()), ('T', tlo.zadania.len()), ('K', karty.len())]
                 .iter()
                 .any(|(znak, ile)| numer(z, *znak).is_some_and(|n| (1..=*ile).contains(&n)))
         })
@@ -237,6 +237,7 @@ mod testy {
         }];
         let tlo = Tlo {
             agenci: Vec::new(),
+            wlasciciel: String::new(),
             zasady: vec!["Robisz bez pytania wszystko oprócz płatności.".to_owned()],
             zadania: Vec::new(),
         };
