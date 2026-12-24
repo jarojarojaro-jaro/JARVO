@@ -306,6 +306,10 @@ static PRACA_AGENTA: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("stały wzorzec")
 });
+/// Pierwsze wyjście biznesu do ludzi jest decyzją właściciela, choć samo pisanie robi agent.
+static START_BIZNESU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)pierwsz\w* (?:ofert|klient|próbk|kontakt|wiadomo|maile)|biznes").expect("stały wzorzec")
+});
 /// Start albo koniec biznesu i priorytety: jedyne „cele”, które rozstrzyga właściciel.
 static O_BIZNESIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)rusz(?:y|a)|start|biznes|firm|priorytet|zamkną|zamyka|wstrzyma|odpuści|odpuszcz|pierwsz").expect("stały wzorzec")
@@ -572,6 +576,7 @@ pub fn zlecenie_dozwolone(z: &Zlecenie, pytane: &[(String, String)]) -> bool {
     !NIEODWRACALNE.is_match(&z.pytanie)
         && !PIENIADZE.is_match(&z.pytanie)
         && !TOZSAMOSC.is_match(&z.pytanie)
+        && !START_BIZNESU.is_match(&z.pytanie)
         && !slowa.is_empty()
         && pytane.iter().any(|(wpis, t)| {
             z.zrodla.contains(wpis) && slowa.intersection(&znaczace(t)).count() as f64 >= POKRYTE * slowa.len() as f64
@@ -601,7 +606,10 @@ pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
         "cel" => {
-            O_BIZNESIE.is_match(pytanie) && !PRACA_AGENTA.is_match(pytanie) && !O_INSTRUKCJACH.is_match(pytanie)
+            START_BIZNESU.is_match(pytanie)
+                || (O_BIZNESIE.is_match(pytanie)
+                    && !PRACA_AGENTA.is_match(pytanie)
+                    && !O_INSTRUKCJACH.is_match(pytanie))
         }
         "nieodwracalne" => !O_INSTRUKCJACH.is_match(pytanie) && NIEODWRACALNE.is_match(pytanie),
         _ => false,
@@ -1907,8 +1915,9 @@ mod testy {
             ("platnosc", "Czy mam wpłacić 20 USDC na portfel do OOBE?", true),
             ("reka", "Czy podłączysz telefon third do ładowarki?", true),
             ("dane", "Podaj miasto i adres LinkedIn do formularzy.", true),
-            ("cel", "Czy startujemy z biznesem Jarodev?", false),
+            ("cel", "Czy startujemy z biznesem Jarodev?", true),
             ("cel", "Czy Jarodev ma ruszyć jako osobny biznes?", true),
+            ("cel", "Czy Translator ma wysłać pierwsze próbki do YouTuberów?", true),
             ("cel", "Czy budujemy agenta na Terminal 3?", false),
             ("cel", "Czy Hacker ma zacząć budować projekt na Codegeist?", false),
             ("cel", "Czy przy ofertach z Recruitee mam najpierw szukać maila?", false),

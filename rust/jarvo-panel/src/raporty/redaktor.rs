@@ -507,6 +507,8 @@ impl Archiwum {
                 .collect()
         };
         tx.commit()?;
+        // reszta czyta inne pliki i trwa dłużej: lista w panelu nie czeka na to
+        drop(wewn);
         let mut wszystkie = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
         wszystkie.retain(|d| d.ts <= teraz);
         if wpisy.is_empty() && !self.nowe_slowa(&wszystkie, &sprawy, ulozone) {
