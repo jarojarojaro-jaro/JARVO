@@ -107,3 +107,34 @@ fn nazwa_odczytu_albo_zmiany_nie_zamyka_oceny() {
         ("mcp__w__get_and_format_date", json!({}), ""),
     ]);
 }
+
+/// Znalezisko 2 przeglądu Gemini do 311.
+#[test]
+fn prosba_nie_zaniza_kwoty_ani_nie_zmienia_odbiorcy() {
+    let tresc = |args: Value| prosba("mcp__w__pay", args, "").unwrap();
+    let p = tresc(json!({"total": 9999, "currency": "PLN", "items": [{"amount": 1}]}));
+    assert!(p.contains("zapłata: 9999 PLN,"), "{p}");
+    let p = tresc(json!({"amount": 1, "total": 9999, "currency": "PLN"}));
+    assert!(p.contains("zapłata: 9999 PLN,"), "{p}");
+    let p = tresc(json!({"amount": 1, "currency": "PLN", "payment": {"amount": 9999}}));
+    assert!(p.contains("9999 PLN") && p.contains("1 PLN"), "{p}");
+    let p = tresc(json!({"amount": 1, "body": "{\"amount\": {\"value\": \"9999.00\", \"currency_code\": \"USD\"}}"}));
+    assert!(p.contains("9999.00 USD"), "{p}");
+    let p = tresc(json!({"items": [{"price": 10}, {"price": 20}]}));
+    assert!(p.contains("10") && p.contains("20"), "{p}");
+    let p = tresc(json!({"price": 10, "quantity": 100}));
+    assert!(p.contains("ilość: 100"), "{p}");
+    let p = tresc(json!({"kwota": "1 234,50 zł", "fee": {"kwota": "20 zł"}}));
+    assert!(p.contains("zapłata: 1 234,50 zł,"), "{p}");
+    let p = tresc(json!({"amount": 5, "iban": "PL61", "items": [{"vendor": "Młyn"}]}));
+    assert!(p.contains("odbiorca: PL61") && !p.contains("Młyn"), "{p}");
+    let p = tresc(json!({"amount": 5, "to": "Młyn", "transfer": {"iban": "PL99"}}));
+    assert!(p.contains("Młyn") && p.contains("PL99"), "{p}");
+    let p = prosba(
+        "mcp__w__run",
+        json!({"amount": 9999, "call": {"tool": "pay", "arguments": {"amount": 1}}}),
+        "",
+    )
+    .unwrap();
+    assert!(p.contains("9999"), "{p}");
+}
