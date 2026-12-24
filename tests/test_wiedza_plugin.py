@@ -1415,11 +1415,71 @@ def test_wyciag_mowi_czyje_to_slowa_a_prosba_nie_jest_faktem(srodowisko, monkeyp
         "## Fakty", "- Piec to PX-200 z 2019. | cytat: „model PX-200, rok 2019”", "- Kowal da rabat. | cytat: „Kowal obiecał nam rabat”",
         "Tytuł: Naprawa pieca"]))
     assert szkic.strip().endswith("\n".join([
-        "## Decyzje", "- Montaż w poniedziałek. | cytat: „Część do pieca przyszła, montujemy w poniedziałek”",
+        "## Decyzje", "- Montaż w poniedziałek. | cytat: „czesc do pieca przyszla, montujemy w poniedzialek”",
         "## Fakty", "- Piec to PX-200 z 2019.", "- Kowal da rabat. (bez potwierdzonego cytatu)",
         "- Wymiana uszczelki. (słowa agenta)", "- Piec idzie na złom. (bez potwierdzonego cytatu właściciela)"]))
     assert wynik("## Fakty\n- Zamówienie będzie jutro. | cytat: „zamowienie bedzie jutro”\nTytuł: Mail do klienta") == []
     assert wynik("Brak ustaleń") == []
+
+
+ANGIELSKI = "- Język: angielski: pisz do mnie i oddawaj wyniki po angielsku\n"
+
+
+def test_wyciag_po_angielsku(srodowisko, monkeypatch):
+    """Właściciel z Jarvem po angielsku: nagłówki, pola i dopiski po angielsku, cytat w brzmieniu z rozmowy (apostrofy, „do not”
+    zamiast „don't”, inne cudzysłowy), a prośba o tekst albo przypomnienie nie jest faktem. Polskie nagłówki modelu też wchodzą."""
+    root, home, sk, p = srodowisko
+    (sk.root / "user").mkdir(exist_ok=True)
+    (sk.root / "user/USER.md").write_text("# Tom\n" + ANGIELSKI, encoding="utf-8")
+    wiadomosci = [
+        {"role": "user", "content": "I don’t like long answers, max 3 sentences"},
+        {"role": "user", "content": "changed my mind, we're going with 'Shopify' not woo. The oven's part arrived"},
+        {"role": "assistant", "content": "You should replace the door seal as well."},
+        {"role": "user", "content": "Hey, can you write an email to the client saying the order ships tomorrow"},
+        {"role": "user", "content": "remind me to call Ela on Friday morning. Write this down: Christmas Eve we close at 1pm"},
+    ]
+    polecenia = []
+
+    def wynik(tresc):
+        monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: polecenia.append(s) or tresc)
+        przed = set((sk.root / "skrzynka").glob("*.md"))
+        p.on_session_end(wiadomosci)
+        return [w.podziel(f.read_text(encoding="utf-8"))[1] for f in set((sk.root / "skrzynka").glob("*.md")) - przed]
+
+    szkic, = wynik("\n".join([
+        "## Owner's rules", "- Answers have at most 3 sentences. | quote: “I do not like long answers” | applies to: everyone",
+        "## Decyzje", "- The shop runs on Shopify. | cytat: \"we are going with Shopify, not Woo\"",
+        "- Replace the door seal. | quote: “replace the door seal”", "- Sell the oven.",
+        "## Facts", "- The oven part arrived. | quote: “The ovens part arrived”",
+        "- The order ships tomorrow. | quote: “the order ships tomorrow”", "- Call Ela on Friday. | quote: “call Ela on Friday morning”",
+        "- Closed from 1 pm on Christmas Eve. | quote: “Christmas Eve we close at 1 pm”", "- Ela gives a discount. | quote: “Ela promised a discount”",
+        "Title: Shop and oven"]))
+    assert "ANGIELSKI" in polecenia[0] and szkic.strip().endswith("\n".join([
+        "## Owner's rules", "- Answers have at most 3 sentences. | quote: “I don’t like long answers” | applies to: everyone",
+        "## Decisions", "- The shop runs on Shopify. | quote: “we're going with 'Shopify' not woo”",
+        "## Facts", "- The oven part arrived. | quote: “The oven's part arrived”",
+        "- Closed from 1 pm on Christmas Eve. | quote: “Christmas Eve we close at 1pm”", "- Ela gives a discount. (no confirmed quote)",
+        "- Replace the door seal. (agent's words)", "- Sell the oven. (no confirmed quote from the owner)"]))
+    plik, = (sk.root / "zrodla/rozmowy").glob("*shop-and-oven.md")
+    assert "# Conversation extract: Shop and oven" in plik.read_text(encoding="utf-8")
+    assert wynik("## Facts\n- The order ships tomorrow. | quote: “the order ships tomorrow”\nTitle: Email") == []
+    assert wynik("No findings") == []
+
+
+@pytest.mark.parametrize("zdanie,prosba", [
+    ("napisz maila do klienta, że zamówienie będzie jutro", True), ("Jarvo, możesz napisać maila że zamówienie będzie jutro", True),
+    ("przypomnij mi, że zamówienie będzie jutro", True), ("zapisz: zamówienie będzie jutro", False), ("zamówienie będzie jutro", False),
+    ("write an email saying the order ships tomorrow", True), ("I'd like you to draft a note that the order ships tomorrow", True),
+    ("remind me the order ships tomorrow", True), ("please tell me if the order ships tomorrow", True),
+    ("write that down, the order ships tomorrow", False), ("remember the order ships tomorrow", False),
+    ("I write the labels because the order ships tomorrow", False), ("the draft is done and the order ships tomorrow", False),
+])
+def test_prosba_w_obu_jezykach(srodowisko, monkeypatch, zdanie, prosba):
+    root, home, sk, p = srodowisko
+    cytat = "zamówienie będzie jutro" if "jutro" in zdanie else "the order ships tomorrow"
+    monkeypatch.setattr(pl, "wywolaj_model", lambda s, u, max_tokens=1200: f"## Fakty\n- Fakt. | cytat: „{cytat}”\nTytuł: Proba")
+    p.on_session_end([{"role": "user", "content": zdanie}, {"role": "assistant", "content": "OK " * 60}, {"role": "user", "content": "ok"}])
+    assert len(list((sk.root / "skrzynka").glob("*proba*.md"))) == (not prosba)
 
 
 def test_progi_wyciagu(srodowisko, monkeypatch):
