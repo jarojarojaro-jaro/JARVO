@@ -427,7 +427,10 @@ struct Alias {
 
 fn wczytaj_aliasy(ix: &Indeks) -> Result<Vec<Alias>, Blad> {
     let db = ix.baza()?;
-    let mut stmt = db.prepare("SELECT alias, tytul, sciezka FROM aliasy ORDER BY sciezka, alias")?;
+    // nazwy tematów rozpoznaje `tematy::temat_pytania`; dopisane do pytania przesuwałyby zwykłe notatki
+    let mut stmt = db.prepare(
+        "SELECT alias, tytul, sciezka FROM aliasy WHERE sciezka NOT LIKE 'tematy/%' ORDER BY sciezka, alias",
+    )?;
     let mut rows = stmt.query([])?;
     let mut wiersze: Vec<(String, String, String)> = Vec::new();
     while let Some(r) = rows.next()? {
@@ -716,6 +719,41 @@ fn bm25(ix: &Indeks, zap: &str, ile: usize, zakres: &[String]) -> Result<Vec<(Wp
 
 /// `Indeks.szukaj(q, ...)`: notatki do pytania (BM25, wektory albo hybryda RRF).
 pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value>, Blad> {
+    Ok(szukaj_i_tematy(ix, q, opcje, false)?.0)
+}
+
+/// Wyjmuje z listy wpisy głównych tematów i dolicza ich miejsca do `tematy` (najlepsze miejsce wygrywa).
+fn wyjmij_tematy<T>(lista: Vec<T>, sciezka: impl Fn(&T) -> &str, tematy: &mut HashMap<String, usize>) -> Vec<T> {
+    let mut out = Vec::with_capacity(lista.len());
+    for x in lista {
+        if sciezka(&x).starts_with("tematy/") {
+            let miejsce = out.len();
+            let m = tematy.entry(sciezka(&x).to_owned()).or_insert(miejsce);
+            *m = (*m).min(miejsce);
+        } else {
+            out.push(x);
+        }
+    }
+    out
+}
+
+/// Szukanie bez głównych tematów na liście (`osobno`): notatki mają ten sam ranking, jakby tematów nie było, a obok
+/// wracają trafione sekcje tematów z liczbą notatek przed nimi.
+pub fn szukaj_i_tematy(
+    ix: &mut Indeks,
+    q: &str,
+    opcje: Szukanie<'_>,
+    osobno: bool,
+) -> Result<(Vec<Value>, Vec<(String, usize)>), Blad> {
+    let zapas: usize = if osobno {
+        ix.baza()?
+            .query_row("SELECT count(*) FROM wpisy WHERE sciezka LIKE 'tematy/%'", [], |r| r.get::<_, i64>(0))?
+            .try_into()
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    let mut miejsca: HashMap<String, usize> = HashMap::new();
     let silnik = match opcje.silnik {
         Some(s) if SILNIKI.contains(&s) => s,
         _ => SILNIK,
@@ -730,7 +768,12 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
         } else {
             WEKTOROW_W_RANKINGU
         };
-        wek = szukaj_wektorami_z(ix, klient, q, n, opcje.zakres, &aliasy)?;
+        wek = szukaj_wektorami_z(ix, klient, q, n + zapas, opcje.zakres, &aliasy)?;
+        if osobno && let Some(w) = wek.take() {
+            let mut w = wyjmij_tematy(w, |x| x.0.as_str(), &mut miejsca);
+            w.truncate(n);
+            wek = Some(w);
+        }
     }
     let uzyty = if wek.is_some() { silnik } else { "slowa" };
     ix.silnik = uzyty.to_owned();
@@ -756,7 +799,12 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
     let informacyjne = slowa_informacyjne(ix, &rozszerzone, MAX_SLOW_ZAPYTANIA)?;
     let zap = zapytanie_ze_slow(&informacyjne);
     if !zap.is_empty() {
-        let kandydaci = bm25(ix, &zap, opcje.limit.saturating_mul(6), opcje.zakres)?;
+        let ile = opcje.limit.saturating_mul(6);
+        let mut kandydaci = bm25(ix, &zap, ile.saturating_add(zapas), opcje.zakres)?;
+        if osobno {
+            kandydaci = wyjmij_tematy(kandydaci, |x| x.0.sciezka.as_str(), &mut miejsca);
+            kandydaci.truncate(ile);
+        }
         for (r, w) in kandydaci {
             if dopuszczona(&r, folder, agent, opcje.zrodla, opcje.zakres, &podzielone) {
                 bm.push((r, w));
@@ -893,7 +941,9 @@ pub fn szukaj(ix: &mut Indeks, q: &str, opcje: Szukanie<'_>) -> Result<Vec<Value
             }
         }
     }
-    Ok(out)
+    let mut miejsca: Vec<(String, usize)> = miejsca.into_iter().collect();
+    miejsca.sort_by(|a, b| (a.1, &a.0).cmp(&(b.1, &b.0)));
+    Ok((out, miejsca))
 }
 
 /// `Indeks.terminy_notatek(wyniki)`: mapa pełnej ścieżki wyniku (także sekcji) → `wazne_do` z datą.
@@ -1133,6 +1183,17 @@ pub fn notatki_przypomnienia(
     opcje: Szukanie<'_>,
     pomin_tozsamosc: &str,
 ) -> Result<Vec<Value>, Blad> {
+    Ok(przypomnienie_z_tematem(ix, q, opcje, pomin_tozsamosc)?.0)
+}
+
+/// Notatki przypomnienia i główny temat, którego dotyczy pytanie. Temat stoi obok listy, więc nie zabiera miejsca
+/// notatkom; agent biznesowy (zakres marki) tematów właściciela nie widzi.
+pub fn przypomnienie_z_tematem(
+    ix: &mut Indeks,
+    q: &str,
+    opcje: Szukanie<'_>,
+    pomin_tozsamosc: &str,
+) -> Result<(Vec<Value>, Option<crate::tematy::Temat>), Blad> {
     let slowa_pytania = slowa_ascii(q);
     let agent = pomin_tozsamosc;
     let wewnetrzne = Szukanie {
@@ -1144,7 +1205,7 @@ pub fn notatki_przypomnienia(
         wektory: opcje.wektory,
         silnik: opcje.silnik,
     };
-    let mut wyniki = szukaj(ix, q, wewnetrzne)?;
+    let (mut wyniki, trafienia) = szukaj_i_tematy(ix, q, wewnetrzne, true)?;
     if ix.silnik != "wektory" {
         ustaw_przypomnienia(ix, q, &mut wyniki)?;
     }
@@ -1173,7 +1234,12 @@ pub fn notatki_przypomnienia(
             break;
         }
     }
-    Ok(out)
+    let temat = if opcje.zakres.is_empty() {
+        crate::tematy::temat_pytania(ix, q, &out, &trafienia)?
+    } else {
+        None
+    };
+    Ok((out, temat))
 }
 
 /// `_ze_streszczeniem(sk, rel)`: hub ma blok STRESZCZENIE; błędy odczytu i ścieżki dają `false`.
@@ -1281,13 +1347,19 @@ pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsa
             wektory: opcje.wektory,
             silnik: opcje.silnik,
         };
-        let wyniki = notatki_przypomnienia(ix, &pytanie_tekst, wewnetrzne, pomin_tozsamosc)?;
+        let (wyniki, temat) = przypomnienie_z_tematem(ix, &pytanie_tekst, wewnetrzne, pomin_tozsamosc)?;
         let ms = zaokraglij(start.elapsed().as_secs_f64() * 1000.0, 1);
         let sciezki: Vec<String> = wyniki
             .iter()
             .map(|t| t.get("sciezka").and_then(Value::as_str).unwrap_or("").to_owned())
             .collect();
-        let pozycja = sciezki.iter().position(|s| trafia(s, &wzor)).map_or(0usize, |i| i + 1);
+        // temat stoi w przypomnieniu przed notatkami i ma własne miejsce
+        let temat = temat.map(|t| t.rel);
+        let pozycja = if temat.as_ref().is_some_and(|t| trafia(t, &wzor)) {
+            1
+        } else {
+            sciezki.iter().position(|s| trafia(s, &wzor)).map_or(0usize, |i| i + 1)
+        };
         czasy.push(ms);
         let mut pm = Map::new();
         pm.insert("pytanie".to_owned(), pytanie_val);
@@ -1299,6 +1371,7 @@ pub fn ocena(ix: &mut Indeks, zestaw: &[Value], opcje: Szukanie<'_>, pomin_tozsa
             "wyniki".to_owned(),
             Value::Array(sciezki.into_iter().map(Value::String).collect()),
         );
+        pm.insert("temat".to_owned(), temat.map_or(Value::Null, Value::String));
         pm.insert("pozycja".to_owned(), Value::from(pozycja as i64));
         pm.insert("ms".to_owned(), Value::from(ms));
         pm.insert("silnik".to_owned(), Value::String(ix.silnik.clone()));

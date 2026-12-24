@@ -799,6 +799,15 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
             "`sygnatury` ma tylko szkic błędu (typ blad)",
         ));
     }
+    if typ == "temat" && !marka.is_empty() {
+        return Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "główne tematy należą do właściciela; agent marki pisze w swoim zakresie",
+        ));
+    }
+    if typ != "temat" && argument(args, "polacz_z").is_some_and(prawdziwa) {
+        return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "`polacz_z` ma tylko typ temat"));
+    }
     let skrot_hex = sha1_hex(format!("{tytul}{tresc}{}", dzis()).as_bytes());
     let skrot = skrot_hex.chars().take(6).collect::<String>();
     let agent_slug = if agent.is_empty() { "agent" } else { agent.as_str() };
@@ -827,6 +836,10 @@ pub fn zapisz_szkic(sk: &Skarbiec, args: &Value) -> Result<String, Blad> {
     }
     if !marka.is_empty() {
         fm.insert("marka".to_owned(), Value::String(marka));
+    }
+    let polacz_z = strip_pythona(&tekst_argumentu(args, "polacz_z")).to_owned();
+    if !polacz_z.is_empty() {
+        fm.insert("polacz_z".to_owned(), Value::String(polacz_z));
     }
     let body = format!("# {}\n\n{}\n", strip_pythona(&tytul), strip_pythona(&tresc));
     sk.zapisz_plik(&rel, &sklej(&fm, &body))?;

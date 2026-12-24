@@ -1405,6 +1405,33 @@ pub fn polecenie_wiedza_status<E: BladOperacji, O: Operacje<E>>(
         false,
         false,
     )?;
+    if let Some(t) = pobierz(&r, "tematy")?.filter(|v| prawdziwa(v)) {
+        let n = |k: &str| tekst_pythona(get_lub(t, k, &zero));
+        let stoja: Vec<String> = match pobierz(t, "stoja")? {
+            Some(Value::Array(a)) => a
+                .iter()
+                .map(|s| {
+                    format!(
+                        "{} ({})",
+                        s["temat"].as_str().unwrap_or(""),
+                        tekst_pythona(&s["rozmow_bez_wpisu"])
+                    )
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let mut linia = format!(
+            "Główne tematy: {} · doba: wpisów {}, notatek luzem {}, nowych tematów {}",
+            n("ile"),
+            n("wpisy_doba"),
+            n("luzem_doba"),
+            n("nowe_doba")
+        );
+        if !stoja.is_empty() {
+            linia.push_str(&format!(" · stoją mimo rozmów: {}", stoja.join(", ")));
+        }
+        op.wypisz(&linia, false, false)?;
+    }
     Ok(0)
 }
 

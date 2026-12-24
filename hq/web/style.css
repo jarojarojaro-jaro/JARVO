@@ -2618,11 +2618,20 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-mozg-poziom h2 span { color: var(--c); font: 500 13px var(--j-font-mono); font-stretch: 100%; }
 .j-mozg-opis { margin: 4px 0 0; color: var(--j-tekst-2); font-size: 12.5px; line-height: 1.5; }
 .j-mozg .j-mozg-przeglad { display: inline-block; margin-top: 8px; color: var(--j-link); font-size: 12.5px; }
-.j-mozg .j-mozg-naj { position: absolute; z-index: 2; right: 16px; top: 16px; padding: 9px 14px; background: rgba(14, 15, 19, .82); backdrop-filter: blur(10px);
-  box-shadow: inset 0 0 0 1px var(--j-linia); color: var(--j-tekst); font: 500 13px var(--j-font-ui); }
-.j-mozg .j-mozg-naj:hover { box-shadow: inset 0 0 0 1px var(--j-linia-mocna); }
-/* wejście, lewy dolny róg: zdanie pustego stanu i cichy przełącznik wiedzy wbudowanej (kwadracik pełny = pokazana) */
-.j-mozg-dol { position: absolute; z-index: 2; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; max-width: min(420px, calc(100% - 32px)); }
+/* wejście: spis (główne tematy, pod nimi działy) w kolumnie pod wyszukiwarką, mapa w reszcie kadru */
+.j-mozg-wejscie { position: absolute; z-index: 2; left: 16px; top: 74px; bottom: 16px; width: min(380px, calc(100% - 32px)); box-sizing: border-box; padding: 14px 8px 12px;
+  background: rgba(14, 15, 19, .82); backdrop-filter: blur(10px); box-shadow: inset 0 0 0 1px var(--j-linia), 0 12px 32px rgba(0, 0, 0, .45); }
+.j-mozg.is-wejscie .j-mozg-mapa { left: 412px; }
+.j-mozg-wejscie h2 { display: flex; align-items: baseline; gap: 10px; margin: 0 8px 6px; font: 700 16px/24px var(--j-font-naglowek); font-stretch: 125%; color: var(--j-tekst); }
+.j-mozg-wejscie h2 span { color: var(--j-tekst-3); font: 500 12px var(--j-font-mono); font-stretch: 100%; }
+.j-mozg-wejscie ul { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 2px; }
+.j-mozg-wejscie li { box-shadow: inset 2px 0 0 var(--c); }
+.j-mozg-wejscie .j-mozg-wiersz { padding-left: 14px; }
+.j-mozg-tematy .j-mozg-wt { font: 600 14.5px/20px var(--j-font-ui); }
+.j-mozg .j-mozg-naj { display: inline-flex; align-items: center; min-height: 32px; margin: 0 8px; color: var(--j-link); font: 500 13px var(--j-font-ui); }
+.j-mozg .j-mozg-naj:hover { text-decoration: underline; text-underline-offset: 4px; }
+/* dół spisu: zdanie pustego stanu i cichy przełącznik wiedzy wbudowanej (kwadracik pełny = pokazana) */
+.j-mozg-wejscie :is(.j-mozg-pusto, .j-mozg-wbud) { display: block; margin: 0 8px; }
 .j-mozg-pusto { margin: 0; color: var(--j-tekst-2); font-size: 13px; line-height: 1.5; }
 .j-mozg-wbud { min-height: 32px; padding: 0; border: 0; background: none; color: var(--j-tekst-3); font: 500 12px var(--j-font-ui); cursor: pointer; }
 .j-mozg-wbud::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; box-shadow: inset 0 0 0 1px currentColor; }
@@ -2718,12 +2727,12 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
   .j-mozg { gap: 0; }
   .j-mozg .j-gora-ikona, .j-mozg .j-gora-opis { display: none; }
   .j-mozg-szukaj { left: 8px; top: 8px; width: calc(100% - 16px); }
-  .j-mozg .j-mozg-naj { top: 60px; right: 8px; padding: 12px; font-size: 12.5px; }
+  .j-mozg-wejscie { left: 8px; top: 60px; bottom: auto; width: calc(100% - 16px); height: calc(66% - 60px); }
+  .j-mozg.is-wejscie .j-mozg-mapa { left: 0; top: 66%; }
   .j-mozg :is(button, input, .j-mozg-wstecz, .j-mozg-naj, .j-mozg-wiersz) { min-height: 44px; min-width: 44px; }
   .j-mozg .j-mozg-przeglad { line-height: 44px; margin-top: 0; }
   .j-mozg.is-strona .j-mozg-cialo > :not(.j-mozg-strona, .j-sr) { display: none; }
   .j-mozg-poziom { left: 8px; bottom: 8px; max-width: calc(100% - 16px); padding: 8px 14px 10px 16px; }
-  .j-mozg-dol { left: 12px; bottom: 8px; max-width: calc(100% - 24px); }
   /* belka: z okruszków tylko bieżący poziom (wstecz jest w panelu poziomu), źródła wąsko i w jednej linii */
   .j-mozg-okruszki { overflow: hidden; }
   .j-mozg-ok:not(:last-child), .j-mozg-ok-sep { display: none; }

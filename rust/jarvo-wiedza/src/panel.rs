@@ -478,6 +478,12 @@ fn graf_impl(ix: &Indeks) -> Result<Value, BladPanelu> {
                 w.insert(k.clone(), v.clone());
             }
         }
+        if jarvo_skarbiec::tematy::jest_tematem(&r.sciezka)
+            && let Ok(n) = sk.wczytaj(&r.sciezka)
+        {
+            w.insert("opis".to_owned(), Value::String(n.streszczenie));
+            w.insert("temat".to_owned(), jarvo_skarbiec::tematy::skrot(&n.tresc));
+        }
         if wbudowana(sk, &r, &zasiane) {
             w.insert("wbudowana".to_owned(), Value::Bool(true));
         }

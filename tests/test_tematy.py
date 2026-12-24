@@ -1,0 +1,237 @@
+"""Główne tematy (docs/WIEDZA.md §6b): rozmowa → właściwy temat → następna rozmowa to wie; temat zakłada się sam i nie
+powstaje drugi raz; nowsza decyzja wygrywa z odesłaniem do starej; żaden fakt nie ginie; sekcje nie rosną bez końca;
+prośby właściciela „zrób główny temat X” i „połącz X z Y”; licznik w statusie; świeża instalacja nie ma cudzych tematów."""
+import json
+import re
+
+import pytest
+
+import kompilacja_lib as k
+import wiedza_lib as w
+from test_kompilacja import _w_main, notatka, szkic
+from test_wiedza_plugin import pl  # noqa: F401  (stub interfejsu Hermesa i moduł wtyczki)
+
+DZIS = "2026-10-20"
+FLEET = {"orchestrator": "jarvo", "agents": [
+    {"name": "jarvo", "short": "Jarvo", "title": "Main Judge", "emoji": "🛰️", "kind": "orchestrator", "description": "Szef.",
+     "room": "bridge", "label": "Mostek", "telegram_topic": "general", "autonomy_max": "A1", "skills": [], "scripts": []}]}
+
+
+@pytest.fixture
+def sk(tmp_path, monkeypatch):
+    monkeypatch.setenv("WIEDZA_DZIS", DZIS)
+    root = tmp_path / "jarvo" / "knowledge"
+    (tmp_path / "fleet.json").write_text(json.dumps(FLEET), encoding="utf-8")
+    _w_main(["--skarbiec", str(root), "--stan", str(tmp_path / "jarvo" / "state"), "zasiej", "--fleet", str(tmp_path / "fleet.json")])
+    return w.Skarbiec(root, tmp_path / "jarvo" / "state")
+
+
+class Model:
+    """Atrapa modelu: rozpoznaje pytanie po poleceniu systemowym i pamięta wszystkie wywołania."""
+
+    def __init__(self, szkice=(), wypelnij=None, nowe=None, pary=()):
+        self.szkice, self.wypelnij, self.nowe, self.pary = list(szkice), wypelnij, nowe, list(pary)
+        self.wolane = []
+
+    def __call__(self, system, user):
+        rodzaj = ("wypelnij" if system.startswith("Budujesz główny temat") else "nowe" if system.startswith("Pilnujesz listy")
+                  else "pary" if "pary" in system[-80:] else "szkic")
+        self.wolane.append((rodzaj, system, user))
+        if rodzaj == "szkic":
+            odp = self.szkice.pop(0) if self.szkice else {"decyzja": "odrzuc", "powod": "szum"}
+            odp = odp(user) if callable(odp) else odp
+            return json.dumps({"wyniki": odp if isinstance(odp, list) else [odp]}, ensure_ascii=False)
+        if rodzaj == "wypelnij":
+            ile = len(re.findall(r"^NOTATKA \d+ ", user, re.M))
+            odp = self.wypelnij(user) if self.wypelnij else {"wpisy": [], "nie_na_temat": []}
+            assert ile
+        elif rodzaj == "nowe":
+            odp = self.nowe(user) if self.nowe else {"tagi": []}
+        else:
+            odp = {"pary": self.pary}
+        return json.dumps(odp, ensure_ascii=False)
+
+    def ile(self, rodzaj):
+        return sum(r == rodzaj for r, _, _ in self.wolane)
+
+
+def kompiluj(sk, model):
+    return k.Kompilacja(sk, model, rownolegle=1).uruchom()
+
+
+def zaloz(sk, nazwa="Pamięć i Mózg", aliasy=("pamięć", "skarbiec"), opis="Jak Jarvo pamięta rozmowy.", **kw):
+    w.wiedza({}, "zapisz_szkic", skarbiec=sk.root, stan=sk.stan, args=dict(
+        typ="temat", tytul=nazwa, tresc=opis, zrodlo="rozmowa z właścicielem", agent="jarvo", tagi=list(aliasy), **kw))
+    return kompiluj(sk, Model())
+
+
+def sekcja(sk, temat, tytul):
+    tresc = (sk.root / f"{temat}.md").read_text(encoding="utf-8")
+    return [x for x in tresc.split(f"## {tytul}\n", 1)[1].split("\n## ", 1)[0].splitlines() if x.startswith("- ")]
+
+
+def notatki(sk):
+    return {str(p.relative_to(sk.root))[:-3] for p in sk.root.rglob("*.md")
+            if p.parts[len(sk.root.parts)] not in ("skrzynka", "zrodla") and not p.name.startswith("_") and "/" in str(p.relative_to(sk.root))}
+
+
+def przypomnienie(pl, sk, monkeypatch, pytanie, sesja="nowa"):
+    dane = sk.root.parents[1]
+    profil = dane / "profiles" / "jarvo"
+    profil.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("HERMES_HOME", str(profil))
+    p = pl.SkarbiecProvider()
+    p.initialize(sesja, hermes_home=str(profil), agent_context="subagent", platform="cli")
+    try:
+        p.system_prompt_block()
+        return p.prefetch(pytanie)
+    finally:
+        p.shutdown()
+
+
+ROZMOWA = """## Decyzje
+- Właściciel postanowił, że wyciąg z rozmowy powstaje po 5 minutach ciszy: „ma być po pięciu minutach”.
+
+## Fakty
+- Trafność przypomnień wynosi 72 z 91 pytań.
+- Kopia skarbca trafia na dysk zewnętrzny co 6 godzin.
+
+## Pliki
+- /tmp/raport.md · raport"""
+
+
+def test_caly_obieg_rozmowa_temat_nastepna_rozmowa(sk, pl, monkeypatch):  # noqa: F811
+    zaloz(sk)
+    przed = notatki(sk)
+    assert "tematy/pamięć i mózg" in przed
+    szkic(sk, "rozmowa", "Pamięć Jarva i wyciągi", ROZMOWA, zrodlo="rozmowa 2026-10-20 panel", agent="jarvo")
+    m = Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [
+        {"sekcja": "decyzja", "tekst": "Wyciąg z rozmowy powstaje po 5 minutach ciszy.", "cytat": "ma być po pięciu minutach"},
+        {"sekcja": "stan", "tekst": "Trafność przypomnień wynosi 72 z 91 pytań."}]}])
+    r = kompiluj(sk, m)
+    # rozmowa o temacie nie zostawia luźnej notatki, a model dostał listę tematów
+    assert notatki(sk) == przed and r["wpisy_tematow"] == 2 and r["nowe"] == 0
+    assert "tematy/pamięć i mózg" in m.wolane[0][2] and "GŁÓWNE TEMATY" in m.wolane[0][1]
+    assert sekcja(sk, "tematy/pamięć i mózg", "Decyzje właściciela") == [
+        "- 2026-10-20 · Wyciąg z rozmowy powstaje po 5 minutach ciszy. Cytat: „ma być po pięciu minutach”. (źródło: rozmowa 2026-10-20 panel)"]
+    # zdanie, którego model nie oddał, kod dopisał dosłownie; lista plików to nie fakt
+    dziennik = "\n".join(sekcja(sk, "tematy/pamięć i mózg", "Dziennik"))
+    assert "Kopia skarbca trafia na dysk zewnętrzny co 6 godzin." in dziennik and "raport.md" not in dziennik
+    # następna rozmowa to wie: temat stoi pierwszy, ze stanem i decyzją
+    t = przypomnienie(pl, sk, monkeypatch, "na czym stoimy z pamięcią?")
+    assert t.startswith("## Główny temat: Pamięć i Mózg (całość: wiedza_czytaj `tematy/pamięć i mózg`)\nStan teraz:\n")
+    assert "72 z 91" in t and "po 5 minutach ciszy" in t
+    assert "Główny temat" not in przypomnienie(pl, sk, monkeypatch, "jaka jutro pogoda", "druga")
+
+
+def test_nowsza_decyzja_wygrywa_a_stara_zostaje_w_dzienniku(sk):
+    zaloz(sk)
+    t = "tematy/pamięć i mózg"
+    szkic(sk, "decyzja", "Wyciąg po 10 minutach", "Wyciąg powstaje po 10 minutach ciszy.", zrodlo="rozmowa 1", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [
+        {"sekcja": "decyzja", "tekst": "Wyciąg powstaje po 10 minutach ciszy."}]}]))
+    szkic(sk, "decyzja", "Wyciąg po 5 minutach", "Wyciąg powstaje po 5 minutach ciszy.", zrodlo="rozmowa 2", agent="jarvo")
+
+    def nowsza(user):
+        nr = re.search(r"\[([0-9a-f]{6})\] 2026-10-20 · Wyciąg powstaje po 10 minut", user)[1]
+        return {"decyzja": "temat", "sciezka": t, "wpisy": [
+            {"sekcja": "decyzja", "tekst": "Wyciąg powstaje po 5 minutach ciszy.", "zastepuje": [nr]}]}
+    kompiluj(sk, Model([nowsza]))
+    decyzje = sekcja(sk, t, "Decyzje właściciela")
+    assert len(decyzje) == 1 and "po 5 minutach" in decyzje[0] and "zastępuje wpis z 2026-10-20, jest w Dzienniku" in decyzje[0]
+    assert "Nieaktualne, było w „Decyzje właściciela”: 2026-10-20 · Wyciąg powstaje po 10 minutach ciszy." in sekcja(sk, t, "Dziennik")[0]
+    # wpis innej sekcji nie rusza decyzji właściciela, a wymyślona liczba nie wchodzi
+    szkic(sk, "fakt", "Wyciąg", "Wyciąg trwa 40 sekund na jednym rdzeniu serwera.", zrodlo="rozmowa 3", agent="jarvo")
+    kompiluj(sk, Model([lambda u: {"decyzja": "temat", "sciezka": t, "wpisy": [
+        {"sekcja": "stan", "tekst": "Wyciąg trwa 99 sekund.", "zastepuje": [re.search(r"\[([0-9a-f]{6})\] 2026-10-20 · Wyciąg powstaje po 5", u)[1]]}]}]))
+    assert sekcja(sk, t, "Decyzje właściciela") == decyzje and "99" not in (sk.root / f"{t}.md").read_text(encoding="utf-8")
+    assert any("Wyciąg trwa 40 sekund na jednym rdzeniu serwera." in x for x in sekcja(sk, t, "Dziennik"))
+
+
+def rozmowy_o_ogrodzie(sk, od, ile):
+    for i in range(od, od + ile):
+        zrodlo = f"zrodla/rozmowy/2026-10-{i + 1:02}-jarvo-s{i:010x}-t1-ogrod"
+        notatka(sk, zrodlo, f"Ogród {i}", f"Rozmowa {i}", typ="zrodlo")
+        notatka(sk, f"projekty/ogród krok {i}", f"Ogród krok {i}", f"W ogrodzie zrobiony krok numer {i}", typ="fakt", zrodlo=zrodlo,
+                tagi=["ogród", "fakt"], utworzono=f"2026-10-{i + 1:02}", zmieniono=f"2026-10-{i + 1:02}")
+
+
+def test_temat_zaklada_sie_sam_i_drugi_raz_nie_powstaje(sk):
+    def nowe(user):
+        assert re.search(r"^- ogrod · notatek \d+, dni \d+, rozmów \d+", user, re.M)
+        return {"tagi": [{"tag": "ogrod", "decyzja": "nowy", "nazwa": "Ogród", "nazwy": ["ogród", "działka"], "opis": "Budowa ogrodu."}]}
+    wypelnij = lambda u: {"wpisy": [{"notatka": int(n), "sekcja": "stan", "tekst": t}  # noqa: E731
+                                    for n, t in re.findall(r"^NOTATKA (\d+) .*\n(W ogrodzie zrobiony krok numer \d+)", u, re.M)]}
+    # poniżej progu kod nawet nie pyta
+    rozmowy_o_ogrodzie(sk, 0, 3)
+    szkic(sk, "fakt", "Szum", "Szum bez znaczenia dla nikogo.", agent="jarvo")
+    m = Model(nowe=nowe, wypelnij=wypelnij)
+    assert kompiluj(sk, m)["nowe_tematy"] == 0 and m.ile("nowe") == 0
+    rozmowy_o_ogrodzie(sk, 3, 5)
+    szkic(sk, "fakt", "Szum 2", "Szum bez znaczenia dla nikogo innego.", agent="jarvo")
+    assert kompiluj(sk, m)["nowe_tematy"] == 1 and m.ile("nowe") == 1
+    stan = sekcja(sk, "tematy/ogród", "Stan teraz")
+    assert len(stan) == 8 and all("[[projekty/ogród krok" in x for x in stan) and "2026-10-08" in stan[0]
+    # te same notatki i nowe rozmowy: bez drugiego pytania i bez drugiego tematu
+    rozmowy_o_ogrodzie(sk, 8, 4)
+    szkic(sk, "fakt", "Szum 3", "Szum bez znaczenia dla nikogo trzeciego.", agent="jarvo")
+    assert kompiluj(sk, m)["nowe_tematy"] == 0 and m.ile("nowe") == 1
+    # ta sama nazwa od właściciela uzupełnia temat, nie zakłada nowego
+    zaloz(sk, "Ogród", ["ogród"])
+    assert [p.stem for p in (sk.root / "tematy").glob("*.md") if not p.name.startswith("_")] == ["ogród"]
+
+
+def test_polacz_temat_z_notatka_i_z_tematem(sk):
+    zaloz(sk, "Komputer i telefon", ["telefon"])
+    sk.zapisz_plik("projekty/phone use od a do z", w.sklej(
+        {"typ": "projekt", "tagi": [], "utworzono": "2026-10-01", "zmieniono": "2026-10-02", "status": "aktualna", "sekcje": True, "zrodlo": "raport"},
+        "# Phone use od A do Z\n\n**Wszystko o telefonie.**\n\n## Stan dziś\n\nKrok trwa 6,6 s.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n"
+        "## Powiązane\n- hub: [[projekty/_hub-projekty]]\n"))
+    notatka(sk, "pojecia/klikanie", "Klikanie", "Klikanie jest wolne", linki=["projekty/phone use od a do z"])
+    zaloz(sk, "Komputer i telefon", (), polacz_z="projekty/phone use od a do z")
+    tresc = (sk.root / "tematy/komputer i telefon.md").read_text(encoding="utf-8")
+    assert "## Stan dziś\n\nKrok trwa 6,6 s.\n\n| a | b |\n|---|---|\n| 1 | 2 |\n" in tresc
+    assert (sk.root / "archiwum/projekty/phone use od a do z.md").exists() and not (sk.root / "projekty/phone use od a do z.md").exists()
+    assert "[[tematy/komputer i telefon" in (sk.root / "pojecia/klikanie.md").read_text(encoding="utf-8")
+    zaloz(sk, "Tablet", ["tablet"])
+    zaloz(sk, "Komputer i telefon", (), polacz_z="Tablet")
+    assert not (sk.root / "tematy/tablet.md").exists() and (sk.root / "archiwum/tematy/tablet.md").exists()
+    assert "tablet" in (sk.root / "tematy/komputer i telefon.md").read_text(encoding="utf-8").split("---")[1].lower()
+
+
+def test_pelna_sekcja_oddaje_najstarsze_linie_do_dziennika_miesiaca(sk):
+    zaloz(sk)
+    t = "tematy/pamięć i mózg"
+    zdania = [f"Pomiar {i} skarbca dał {1000 + i} trafień w próbie {i}." for i in range(130)]
+    for a in range(0, 130, 65):
+        szkic(sk, "fakt", f"Pomiary {a}", " ".join(zdania[a:a + 65]), zrodlo=f"rozmowa {a}", agent="jarvo")
+        kompiluj(sk, Model([{"decyzja": "temat", "sciezka": t, "wpisy": [{"sekcja": "stan", "tekst": z} for z in zdania[a:a + 65]]}]))
+    assert len(sekcja(sk, t, "Stan teraz")) == 30 and len(sekcja(sk, t, "Dziennik")) == 60
+    calosc = "".join(p.read_text(encoding="utf-8") for p in (sk.root / "tematy").rglob("*.md"))
+    assert [z for z in zdania if z not in calosc] == []
+    assert "[[tematy/dziennik/pamięć i mózg 2026-10]]" in (sk.root / f"{t}.md").read_text(encoding="utf-8")
+
+
+def test_licznik_w_statusie_i_temat_ktory_stoi(sk):
+    zaloz(sk)
+    for i in range(3):
+        szkic(sk, "rozmowa", f"Rozmowa o pamięci {i}", f"## Fakty\n- Sprawa numer {i} pamięci bez decyzji i bez wpisu.", zrodlo=f"rozmowa {i}", agent="jarvo")
+        kompiluj(sk, Model([{"decyzja": "nowa", "typ": "fakt", "sciezka": f"pojecia/luźna {i}", "tytul": f"Luźna {i}",
+                             "streszczenie": "Luźna.", "tresc": f"Sprawa numer {i} pamięci bez decyzji i bez wpisu."}]))
+    s = w._sk("licznik_tematow", skarbiec=sk.root, stan=sk.stan)
+    assert s == {"ile": 1, "wpisy_doba": 0, "luzem_doba": 3, "nowe_doba": 1, "dopisane_kodem_doba": 0,
+                 "stoja": [{"temat": "tematy/pamięć i mózg", "rozmow_bez_wpisu": 3}]}
+    szkic(sk, "fakt", "Pamięć", "Pamięć ma 1 temat.", zrodlo="rozmowa 9", agent="jarvo")
+    kompiluj(sk, Model([{"decyzja": "temat", "sciezka": "tematy/pamięć i mózg", "wpisy": [{"sekcja": "stan", "tekst": "Pamięć ma 1 temat."}]}]))
+    s = w._sk("licznik_tematow", skarbiec=sk.root, stan=sk.stan)
+    assert s["stoja"] == [] and s["wpisy_doba"] == 1
+
+
+def test_swieza_instalacja_bez_cudzych_tematow_a_aktualizacja_ich_nie_rusza(sk, tmp_path):
+    assert [p.name for p in (sk.root / "tematy").glob("*.md")] == ["_hub-tematy.md"]
+    zaloz(sk)
+    p = sk.root / "tematy/pamięć i mózg.md"
+    przed = p.read_bytes()
+    stan = (sk.root / ".tematy.json").read_bytes()
+    _w_main(["--skarbiec", str(sk.root), "--stan", str(sk.stan), "zasiej", "--fleet", str(tmp_path / "fleet.json")])
+    assert p.read_bytes() == przed and (sk.root / ".tematy.json").read_bytes() == stan

@@ -6,4 +6,5 @@ pub mod indeks;
 pub mod lint;
 pub mod pamiec;
 pub mod skarbiec;
+pub mod tematy;
 pub mod wektory;

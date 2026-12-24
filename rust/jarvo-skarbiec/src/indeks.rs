@@ -1456,6 +1456,7 @@ pub fn status(sk: &Skarbiec, ix: &mut Indeks, ostrzezenia: &mut dyn FnMut(&str))
     m.insert("blokada".to_owned(), blokada);
     m.insert("wektory".to_owned(), wektory);
     m.insert("klucze".to_owned(), klucze);
+    m.insert("tematy".to_owned(), crate::tematy::licznik(sk));
     Ok(Value::Object(m))
 }
 

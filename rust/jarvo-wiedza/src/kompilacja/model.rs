@@ -10,6 +10,7 @@ use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 
 use super::tekst;
+use super::tematy::{SYSTEM_TEMATY, TOKENY_TEMATOW};
 use super::{DECYZJE, Kompilacja, LIMIT_TRESCI, SYSTEM, Szkic, pomoc};
 
 #[derive(Debug, Clone)]
@@ -22,7 +23,9 @@ type WynikModelu = Result<String, BladModelu>;
 
 #[derive(Debug, Clone)]
 struct WywolanieModelu {
+    system: String,
     user: String,
+    max_tokens: i64,
 }
 
 #[derive(Debug, Clone)]
@@ -111,7 +114,8 @@ struct StanModelu {
     indeks_czesci: usize,
     wyniki: Vec<Value>,
     proba: usize,
-    user: Option<String>,
+    /// Prompt i to, czy są w nim główne tematy.
+    user: Option<(String, bool)>,
     wynik: Option<Odpowiedz>,
 }
 
@@ -150,16 +154,29 @@ impl StanModelu {
         }
         if self.user.is_none() {
             let tresc = self.czesci.get(self.indeks_czesci).map(String::as_str).unwrap_or("");
+            let tematy = k.blok_tematow(&self.szkic, &self.kandydaci)?;
             let prompt = k.prompt_z_trescia(&self.szkic, tresc, &self.kandydaci)?;
-            self.user = Some(prompt);
+            self.user = Some((format!("{prompt}{tematy}"), !tematy.is_empty()));
         }
-        let baza = self.user.as_deref().unwrap_or("");
+        let (baza, tematy) = self.user.as_ref().map_or(("", false), |(t, z)| (t.as_str(), *z));
         let user = if self.proba == 0 {
             baza.to_owned()
         } else {
             format!("{baza}\n\nOdpowiedz wyłącznie poprawnym JSON według schematu.")
         };
-        Ok(Some(WywolanieModelu { user }))
+        Ok(Some(if tematy {
+            WywolanieModelu {
+                system: format!("{SYSTEM}{SYSTEM_TEMATY}"),
+                user,
+                max_tokens: k.max_tokens.max(TOKENY_TEMATOW),
+            }
+        } else {
+            WywolanieModelu {
+                system: SYSTEM.to_owned(),
+                user,
+                max_tokens: k.max_tokens,
+            }
+        }))
     }
 
     fn przyjmij(&mut self, wynik: WynikModelu, trwalo: f64, k: &mut Kompilacja<'_, '_>) {
@@ -233,7 +250,7 @@ impl StanModelu {
 impl<'a, 'h> Kompilacja<'a, 'h> {
     fn wywolaj_model(&self, call: &WywolanieModelu) -> (WynikModelu, f64) {
         let start = Instant::now();
-        let wynik = (self.hermes)("model", argumenty_modelu(SYSTEM, &call.user, self.max_tokens));
+        let wynik = (self.hermes)("model", argumenty_modelu(&call.system, &call.user, call.max_tokens));
         let trwalo = start.elapsed().as_secs_f64();
         let wynik = match wynik {
             Ok(v) => wartosc_na_wynik_modelu(&v),
@@ -294,7 +311,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             let start = Instant::now();
             let lista: Vec<Value> = aktywne
                 .iter()
-                .map(|(_, c)| argumenty_modelu(SYSTEM, &c.user, self.max_tokens))
+                .map(|(_, c)| argumenty_modelu(&c.system, &c.user, c.max_tokens))
                 .collect();
             let argumenty = Value::Array(vec![Value::Array(lista)]);
             let wynik_raw = (self.hermes)("modele", argumenty);

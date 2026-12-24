@@ -1178,7 +1178,7 @@ fn mapa_stalych() -> Map<String, Value> {
         let pisze = match f.nazwa {
             "" | "jarvo" | "fleet" => "zasiew",
             "orzeczenia" => "czlowiek",
-            "user" | "projekty" | "agenci" | "podmioty" | "pojecia" | "bledy" | "rozmowy" => "kompilator",
+            "tematy" | "user" | "projekty" | "agenci" | "podmioty" | "pojecia" | "bledy" | "rozmowy" => "kompilator",
             "brands" | "inspiracje" | "briefy" => "skrypt",
             "zrodla" | "skrzynka" => "surowe",
             "archiwum" => "archiwizacja",
@@ -1994,6 +1994,7 @@ fn wywolaj_obiekt(op: &str, obj: &Map<String, Value>, hermes: &crate::Hermes<'_>
             let rel = tekst_wymagany(obj, "rel")?;
             Ok(Value::Bool(zapisy::notatka_do_kluczy(rel)))
         }
+        "licznik_tematow" => Ok(jarvo_skarbiec::tematy::licznik(&skarbiec_z_obj(obj)?)),
         "czytaj_klucze" => {
             let sk = skarbiec_z_obj(obj)?;
             Ok(Value::Object(zapisy::czytaj_klucze(&sk)))

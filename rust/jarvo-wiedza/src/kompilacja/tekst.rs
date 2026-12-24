@@ -43,12 +43,12 @@ pub(super) fn tekst_truthy_lub(v: Option<&Value>, domysl: &str) -> String {
 }
 
 /// `" ".join(s.split())`.
-pub(super) fn normalizuj_spacje(s: &str) -> String {
+pub(crate) fn normalizuj_spacje(s: &str) -> String {
     py_split(s).collect::<Vec<_>>().join(" ")
 }
 
 /// Pierwsze `n` znaków (Python `s[:n]`).
-pub(super) fn skroc(s: &str, n: usize) -> String {
+pub(crate) fn skroc(s: &str, n: usize) -> String {
     s.chars().take(n).collect()
 }
 
@@ -246,7 +246,7 @@ pub(super) fn wystapienia(fm: &Map<String, Value>) -> i64 {
 }
 
 /// `_zdania(tekst)`: zdania rozdzielone po `.`, `!`, `?` i białych znakach.
-pub(super) fn zdania(tekst: &str) -> Vec<String> {
+pub(crate) fn zdania(tekst: &str) -> Vec<String> {
     let s = normalizuj_spacje(tekst);
     let mut out: Vec<String> = Vec::new();
     let mut start = 0usize;
@@ -284,7 +284,7 @@ pub(super) fn zdania(tekst: &str) -> Vec<String> {
 }
 
 /// `_rdzenie(s)`: rdzenie słów (5 pierwszych liter bez ogonków, bez stopsłów).
-pub(super) fn rdzenie(s: &str) -> HashSet<String> {
+pub(crate) fn rdzenie(s: &str) -> HashSet<String> {
     let zlozone = bez_ogonkow(s).to_lowercase();
     let mut out: HashSet<String> = HashSet::new();
     for m in RE_WORD.find_iter(&zlozone) {
@@ -301,7 +301,7 @@ pub(super) fn tresc_wlasciwa(n: &Notatka) -> String {
     bez_ramy(&bez_gen(&n.tresc))
 }
 
-fn szczegoly(z: &str) -> Vec<String> {
+pub(crate) fn szczegoly(z: &str) -> Vec<String> {
     RE_SZCZEGOLY.find_iter(z).map(|m| m.as_str().to_lowercase()).collect()
 }
 

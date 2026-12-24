@@ -10,9 +10,10 @@ mod model;
 mod notatka;
 pub(crate) mod pomoc;
 pub(crate) mod tekst;
+mod tematy;
 
 pub use crate::narzedzia::WEKTORY_CZAS_NARZEDZIA_S;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -34,7 +35,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::szukanie;
 
-pub const DECYZJE: [&str; 4] = ["nowa", "aktualizacja", "sprzecznosc", "odrzuc"];
+pub const DECYZJE: [&str; 5] = ["nowa", "aktualizacja", "sprzecznosc", "odrzuc", "temat"];
 pub const LIMIT_SZKICOW: usize = 40;
 pub const LIMIT_NOTATEK: usize = 60;
 pub const LIMIT_TRESCI: usize = 6000;
@@ -155,6 +156,10 @@ struct Kompilacja<'a, 'h> {
     wektory: Option<KlientWektorow>,
     _agenci: Map<String, Value>,
     blok: Option<Blokada>,
+    /// Tematy, które w tym przebiegu dostały wpis albo go sprawdziły, i rozmowy o temacie, z których nic nie weszło.
+    tematy_z_wpisem: Vec<String>,
+    cisza: BTreeMap<String, i64>,
+    powstale: Vec<String>,
 }
 
 /// Punkt wejścia kompilacji skarbca: `args` to obiekt nazwanych argumentów konstruktora
@@ -222,6 +227,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         raport.insert("sprzeczne".to_owned(), Value::from(0i64));
         raport.insert("odrzucone".to_owned(), Value::from(0i64));
         raport.insert("bledy".to_owned(), Value::from(0i64));
+        for klucz in ["wpisy_tematow", "nowe_tematy", "dopisane_kodem"] {
+            raport.insert(klucz.to_owned(), Value::from(0i64));
+        }
         raport.insert("notatki".to_owned(), Value::Array(Vec::new()));
         raport.insert("pominiete".to_owned(), Value::from(0i64));
         raport.insert("zablokowana".to_owned(), Value::Bool(false));
@@ -242,6 +250,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             wektory: None,
             _agenci: agenci,
             blok: None,
+            tematy_z_wpisem: Vec::new(),
+            cisza: BTreeMap::new(),
+            powstale: Vec::new(),
         })
     }
 
@@ -543,6 +554,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let zastapione = self.zastapione(&do_zrobienia)?;
         let klient = KlientWektorow::nowy(&self.sk.stan, Some(WEKTORY_CZAS_NARZEDZIA_S));
         self.wektory = if klient.dostepny() { Some(klient) } else { None };
+        let (tematyczne, do_zrobienia) = self.szkice_tematow(&do_zrobienia);
+        self.prosby_o_tematy(ix, tematyczne, &mut wpisy)?;
         let do_len = do_zrobienia.len();
         let mut i = 0usize;
         let mut przerwany = false;
@@ -724,14 +737,29 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 let mut opisy: Vec<String> = Vec::new();
                 let mut bledy: Vec<String> = Vec::new();
                 let wyniki_vec = wyniki.unwrap_or_default();
+                let tresci_przed = self.tresci_przed(&wyniki_vec, &kand);
+                let z_wpisem = self.tematy_z_wpisem.len();
                 for (nr, w) in wyniki_vec.iter().enumerate() {
                     let nr = nr + 1;
                     let Some(w_obj) = w.as_object() else {
                         bledy.push(format!("błąd zapisu wyniku {nr}: TypeError"));
                         continue;
                     };
-                    match self.zastosuj(&szkic, w_obj, &kand) {
-                        Ok(opis) => opisy.push(opis),
+                    let zapisanych = self.raport_notatek();
+                    let zapis = match self.wynik_tematu(w_obj)? {
+                        Some(rel) => self.zastosuj_temat(&szkic, w_obj, &rel),
+                        None if w_obj.get("decyzja").and_then(Value::as_str) == Some("temat") => {
+                            self.zastosuj(&szkic, &Self::temat_na_notatke(w_obj, &szkic), &kand)
+                        }
+                        None => self.zastosuj(&szkic, w_obj, &kand),
+                    };
+                    match zapis {
+                        Ok(opis) => {
+                            opisy.push(opis);
+                            if let Some(notatka) = self.notatka_raportu(zapisanych) {
+                                self.polacz_z_tematem(&szkic, w_obj, &notatka)?;
+                            }
+                        }
                         Err(BladZapisu::Odrzucony(msg)) => {
                             bledy.push(format!("błąd zapisu wyniku {nr}: {msg}"));
                         }
@@ -740,13 +768,20 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         }
                     }
                 }
-                if let Some(Value::Array(notatki)) = self.raport.get("notatki") {
-                    for v in notatki.iter().skip(przed) {
-                        if let Some(s) = v.as_str() {
-                            zapisane_w_fali.insert(s.to_owned());
-                        }
+                let zapisane: Vec<String> = match self.raport.get("notatki") {
+                    Some(Value::Array(a)) => a.iter().skip(przed).filter_map(Value::as_str).map(str::to_owned).collect(),
+                    _ => Vec::new(),
+                };
+                if bledy.is_empty() {
+                    let dopisane = self.dopelnij(&szkic, &zapisane, &tresci_przed, &kand)?;
+                    if dopisane > 0 {
+                        opisy.push(format!("dopisane dosłownie ze szkicu: {dopisane}"));
+                    }
+                    if self.tematy_z_wpisem.len() == z_wpisem {
+                        self.zapamietaj_cisze(&szkic)?;
                     }
                 }
+                zapisane_w_fali.extend(zapisane);
                 if !bledy.is_empty() {
                     self.ink_raport("bledy", bledy.len() as i64);
                     let nieudana = self.nieudana_proba(&p, &szkic)?;
@@ -769,6 +804,13 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             Value::Array(wpisy.iter().cloned().map(Value::String).collect()),
         );
         if !self.na_sucho {
+            if !przerwany {
+                self.nowe_tematy(ix)?;
+                for rel in std::mem::take(&mut self.powstale) {
+                    wpisy.push(format!("powstał główny temat [[{rel}]]"));
+                }
+            }
+            self.zapisz_licznik()?;
             let sprzatniete = self.sprzatnij_zrobione()?;
             self.raport
                 .insert("sprzatniete".to_owned(), Value::from(sprzatniete as i64));
@@ -792,6 +834,53 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         Ok(())
     }
 
+    fn raport_notatek(&self) -> usize {
+        self.raport.get("notatki").and_then(Value::as_array).map_or(0, Vec::len)
+    }
+
+    /// Notatka zapisana jako pierwsza po `od` (bez głównych tematów).
+    fn notatka_raportu(&self, od: usize) -> Option<String> {
+        self.raport
+            .get("notatki")
+            .and_then(Value::as_array)?
+            .get(od)?
+            .as_str()
+            .filter(|s| !jarvo_skarbiec::tematy::jest_tematem(s))
+            .map(str::to_owned)
+    }
+
+    /// Prośby właściciela o temat idą przed resztą, po kolei: następne szkice widzą już nowy temat.
+    fn prosby_o_tematy(&mut self, ix: &mut Indeks, szkice: Vec<PathBuf>, wpisy: &mut Vec<String>) -> Result<(), Blad> {
+        for p in szkice {
+            let szkic = self.wczytaj_szkic(&p)?;
+            let nazwa = szkic.plik.clone();
+            if self.na_sucho {
+                wpisy.push(format!("{nazwa}: prośba o główny temat „{}”", szkic.tytul));
+                continue;
+            }
+            match self.prosba_tematu(ix, &szkic) {
+                Ok(opis) => {
+                    self.zrobione(&p)?;
+                    wpisy.push(format!("{nazwa}: {opis}"));
+                }
+                Err(e) => {
+                    self.ink_raport("bledy", 1);
+                    let koniec = szkic.awarie + 1 >= LIMIT_AWARII;
+                    if koniec {
+                        self.odrzuc(&p)?;
+                    } else {
+                        self.oznacz_probe(&p, &szkic, "awarie")?;
+                    }
+                    wpisy.push(format!(
+                        "{nazwa}: temat nie powstał ({e}), {}",
+                        if koniec { "szkic odłożony" } else { "szkic czeka" }
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn zapisz_wynik(&mut self, ile: usize, wpisy: &[String]) -> Result<(), Blad> {
         let nowe = self.raport_i64("nowe");
         let aktualizacje = self.raport_i64("aktualizacje");
@@ -802,6 +891,16 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         let mut tekst = format!(
             "szkice: {ile} · nowe: {nowe} · aktualizacje: {aktualizacje} · sprzeczne: {sprzeczne} · odrzucone: {odrzucone} · błędy: {bledy}"
         );
+        for (klucz, napis) in [
+            ("wpisy_tematow", "wpisy w tematach"),
+            ("nowe_tematy", "nowe tematy"),
+            ("dopisane_kodem", "dopisane dosłownie"),
+        ] {
+            let n = self.raport_i64(klucz);
+            if n != 0 {
+                tekst.push_str(&format!(" · {napis}: {n}"));
+            }
+        }
         if pominiete != 0 {
             tekst.push_str(&format!(" · pominięte (limit): {pominiete}"));
         }

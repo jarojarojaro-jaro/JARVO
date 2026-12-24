@@ -372,6 +372,7 @@ struct Opcje {
     linki: String,
     skad: String,
     sygnatura: Vec<String>,
+    polacz_z: String,
     kogo: Option<String>,
     strict: bool,
     pomin_tozsamosc: bool,
@@ -398,7 +399,7 @@ fn uzycie_polecenia(cmd: &str) -> &'static str {
         }
         "czytaj" => "jarvo skrypt wiedza czytaj [-h] [--json] sciezka",
         "zapisz" => {
-            "jarvo skrypt wiedza zapisz [-h] --typ TYP --tytul TYTUL [--tresc TRESC] --zrodlo ZRODLO [--agent AGENT] [--tagi TAGI] [--linki LINKI] [--skad SKAD] [--sygnatura SYGNATURA]"
+            "jarvo skrypt wiedza zapisz [-h] --typ TYP --tytul TYTUL [--tresc TRESC] --zrodlo ZRODLO [--agent AGENT] [--tagi TAGI] [--linki LINKI] [--skad SKAD] [--sygnatura SYGNATURA] [--polacz-z TEMAT]"
         }
         "orzeczenie" => "jarvo skrypt wiedza orzeczenie [-h] --kogo KOGO --tresc TRESC [--zrodlo ZRODLO]",
         "lint" => "jarvo skrypt wiedza lint [-h] [--json] [--strict]",
@@ -530,7 +531,8 @@ fn pomoc_polecenia(cmd: &str) -> String {
             "  --tagi TAGI           \n",
             "  --linki LINKI         \n",
             "  --skad SKAD           \n",
-            "  --sygnatura SYGNATURA typ blad: dosłowny fragment komunikatu albo /wyrażenie/ (można kilka razy)\n"
+            "  --sygnatura SYGNATURA typ blad: dosłowny fragment komunikatu albo /wyrażenie/ (można kilka razy)\n",
+            "  --polacz-z TEMAT      typ temat: „połącz X z Y” (tytuł = X, tu Y: temat, ścieżka notatki albo nazwa)\n"
         ),
         "orzeczenie" => concat!(
             "  --kogo KOGO           wszyscy | <agent> | marki/<marka>\n",
@@ -840,6 +842,9 @@ fn parsuj_polecenie(o: &mut Opcje, tokens: &[String]) -> Result<(), i32> {
                 ("zapisz", "--sygnatura") => {
                     let v = wartosc_opcji(tokens, &mut i, jawna, &cmd, nazwa)?;
                     o.sygnatura.push(v);
+                }
+                ("zapisz", "--polacz-z") => {
+                    o.polacz_z = wartosc_opcji(tokens, &mut i, jawna, &cmd, nazwa)?;
                 }
                 ("orzeczenie", "--kogo") => {
                     o.kogo = Some(wartosc_opcji(tokens, &mut i, jawna, &cmd, nazwa)?);
@@ -1430,6 +1435,7 @@ fn cmd_zapisz(sk: &Skarbiec, o: &Opcje) -> Result<i32, Blad> {
         "sygnatury_bledu".to_owned(),
         Value::Array(o.sygnatura.iter().cloned().map(Value::String).collect()),
     );
+    args.insert("polacz_z".to_owned(), Value::String(o.polacz_z.clone()));
     match zapisy::zapisz_szkic(sk, &Value::Object(args)) {
         Ok(rel) => {
             println!("✓ szkic: {rel}");
@@ -1546,6 +1552,9 @@ fn print_status(r: &Value) {
             linia.push_str(" (brakujące: jarvo wiedza klucze)");
         }
         println!("{linia}");
+    }
+    if let Some(t) = r.get("tematy") {
+        println!("{}", jarvo_skarbiec::tematy::opis_licznika(t));
     }
 }
 

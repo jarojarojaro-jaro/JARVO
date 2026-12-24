@@ -20,6 +20,7 @@ pub mod porzadki;
 pub mod przed;
 pub mod schemat;
 pub mod szukanie;
+pub mod tematy;
 pub mod wiedza_styl;
 pub mod wyciag;
 pub mod zapisy;
