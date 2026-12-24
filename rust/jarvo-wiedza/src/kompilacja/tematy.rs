@@ -28,7 +28,7 @@ pub const PROG_ROZMOW: usize = 4;
 /// Najwięcej tagów w jednym pytaniu i tematów, które powstają same w ciągu doby.
 const TAGOW_NA_RAZ: usize = 12;
 const NOWYCH_NA_DOBE: i64 = 2;
-const NOTATEK_TEMATU: usize = 45;
+const NOTATEK_TEMATU: usize = 60;
 const ZNAKOW_NOTATKI: usize = 2500;
 /// Tyle paczek notatek naraz idzie do modelu przy zakładaniu tematu.
 const PACZEK_NARAZ: usize = 6;
@@ -74,7 +74,9 @@ Oddaj trzy listy:
   pytanie „na czym stoimy”; reszta przejdzie do Dziennika;
 - "pary": nowsza linia zmienia albo zamyka starszą (nowa wartość tej samej rzeczy, nowsza decyzja w tej samej sprawie, zrobiony
   punkt planu); dwie linie o różnych rzeczach, które się uzupełniają, to nie para; bez pewności nie podawaj;
-- "zbedne": linie, które nie są o tym temacie, powtarzają inną linię albo nic nie mówią bez kontekstu.
+- "zbedne": linie o innej sprawie, w której słowo z tematu pada tylko przy okazji (inny projekt, zakup, konto, cudza strona),
+  linie, które powtarzają inną linię, i takie, które bez kontekstu nic nie mówią. Sprawdź tak każdą linię, także decyzje:
+  czy ktoś, kto pyta o ten temat, potrzebuje jej? Notatki zostają na miejscu, więc nic nie zginie.
 Odpowiadasz WYŁĄCZNIE JSON: {"stan": ["numer"], "pary": [{"stara": "numer", "nowa": "numer"}], "zbedne": ["numer"]}"#;
 
 const SYSTEM_NOWE: &str = r#"Pilnujesz listy głównych tematów w skarbcu wiedzy właściciela. Główny temat to ważny, trwały wątek, do którego właściciel
@@ -632,7 +634,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
             }
         }
-        let mut l: Vec<(String, f64)> = punkty.into_iter().collect();
+        // słowa właściciela przed cudzymi raportami, gdy notatek jest więcej, niż wejdzie
+        let mut l: Vec<(String, f64)> = punkty
+            .into_iter()
+            .map(|(s, p)| if s.starts_with("user/") { (s, 1.5 * p) } else { (s, p) })
+            .collect();
         l.sort_by(|a, b| b.1.total_cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
         l.truncate(NOTATEK_TEMATU);
         Ok(l.into_iter().map(|(s, _)| s).collect())
@@ -645,10 +651,14 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             && !matches!(status, "generowane" | "wycofana")
     }
 
-    fn pytaj(&mut self, system: &str, user: Vec<String>, naraz: usize) -> Vec<Result<String, String>> {
+    /// `szybko`: bez myślenia modelu (wypisanie faktów z notatek); wybór i porządek linii robi z myśleniem.
+    fn pytaj(&mut self, system: &str, user: Vec<String>, naraz: usize, szybko: bool) -> Vec<Result<String, String>> {
         let mut out = Vec::with_capacity(user.len());
         for fala in user.chunks(if self.rownolegle > 1 { naraz.max(1) } else { 1 }) {
-            let argumenty: Vec<Value> = fala.iter().map(|u| json!([system, u, TOKENY_TEMATOW, true])).collect();
+            let argumenty: Vec<Value> = fala
+                .iter()
+                .map(|u| json!([system, u, TOKENY_TEMATOW, szybko]))
+                .collect();
             let start = std::time::Instant::now();
             let odp = match argumenty.as_slice() {
                 [jeden] => (self.hermes)("model", jeden.clone()).map(|v| vec![v]),
@@ -744,7 +754,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 orzeczenia.join("\n")
             ));
         }
-        let odpowiedzi = self.pytaj(SYSTEM_WYPELNIJ, pytania, PACZEK_NARAZ);
+        let odpowiedzi = self.pytaj(SYSTEM_WYPELNIJ, pytania, PACZEK_NARAZ, true);
         if let Some(Err(e)) = odpowiedzi.iter().find(|o| o.is_err())
             && odpowiedzi.iter().all(Result::is_err)
         {
@@ -815,8 +825,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         };
         // duży temat bywa za długi na jedną odpowiedź: wtedy pytanie dotyczy samego stanu, a bez odpowiedzi zostają najnowsze
         let d = self
-            .porzadek(pytanie(false))
-            .or_else(|| self.porzadek(pytanie(true)))
+            .porzadek(pytanie(false), false)
+            .or_else(|| self.porzadek(pytanie(true), true))
             .unwrap_or_default();
         let nr = |v: &Value| {
             tekst::tekst_lub_pusty(Some(v))
@@ -849,7 +859,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 nieaktualne.insert(a);
             }
         }
-        zbedne.retain(|i| !nieaktualne.contains(i) && wpisy[*i].sekcja != "decyzja");
+        zbedne.retain(|i| !nieaktualne.contains(i));
         let ile_stanu = wpisy.iter().filter(|w| w.sekcja == "stan").count();
         wpisy
             .into_iter()
@@ -868,8 +878,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             .collect()
     }
 
-    fn porzadek(&mut self, user: String) -> Option<Map<String, Value>> {
-        self.pytaj(SYSTEM_PORZADEK, vec![user], 1)
+    fn porzadek(&mut self, user: String, szybko: bool) -> Option<Map<String, Value>> {
+        self.pytaj(SYSTEM_PORZADEK, vec![user], 1, szybko)
             .into_iter()
             .next()
             .and_then(Result::ok)
@@ -900,7 +910,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     format::bez_zrodel(t)
                 ));
             }
-            let zostaje: HashSet<String> = match self.porzadek(u.join("\n")).as_ref().and_then(|d| d.get("stan")) {
+            let zostaje: HashSet<String> = match self.porzadek(u.join("\n"), true).as_ref().and_then(|d| d.get("stan"))
+            {
                 Some(Value::Array(a)) => a
                     .iter()
                     .map(|v| tekst::tekst_lub_pusty(Some(v)).trim_matches(['[', ']']).to_owned())
@@ -1164,7 +1175,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     tytuly.join(" | ")
                 ));
             }
-            let odp = self.pytaj(SYSTEM_NOWE, vec![u.join("\n")], 1);
+            let odp = self.pytaj(SYSTEM_NOWE, vec![u.join("\n")], 1, false);
             let d = odp
                 .into_iter()
                 .next()

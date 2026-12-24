@@ -23,9 +23,22 @@ use crate::szukanie::{ma_fraze, slowa_lista};
 
 pub const MAX_ZNAKOW_WPISU: usize = 600;
 const MAX_ZNAKOW_CYTATU: usize = 200;
-const STANU_W_PRZYPOMNIENIU: usize = 4;
-const DECYZJI_W_PRZYPOMNIENIU: usize = 3;
-const INNYCH_W_PRZYPOMNIENIU: usize = 3;
+const STANU_W_PRZYPOMNIENIU: usize = 6;
+const DECYZJI_W_PRZYPOMNIENIU: usize = 4;
+const INNYCH_W_PRZYPOMNIENIU: usize = 5;
+/// Początki słów pytania, które mówią, o którą część tematu chodzi (numer w `SEKCJE`).
+const O_CO_PYTA: [(usize, &[&str]); 5] = [
+    (1, &["zasad", "decyz", "ustal", "mowil", "chce", "chcial", "kazal"]),
+    (2, &["plan", "dalej", "zosta", "nastepn", "konczyl", "skonczyl"]),
+    (3, &["czemu", "dlaczego", "blad", "problem", "nauczy", "mierz"]),
+    (4, &["link", "repo", "badani", "research"]),
+    (
+        6,
+        &[
+            "ostatni", "wynik", "pomiar", "mierz", "test", "ranking", "miejsc", "poprawi",
+        ],
+    ),
+];
 const ZNAKOW_LINII: usize = 230;
 /// Od tylu punktów temat staje na początku przypomnienia.
 const PROG_TEMATU: f64 = 3.0;
@@ -406,10 +419,19 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     let nazwy: HashSet<String> = t.frazy.iter().flat_map(|f| rdzenie(&f.join(" "))).collect();
     let pytanie: HashSet<String> = rdzenie(q).difference(&nazwy).cloned().collect();
     // rzadkie w temacie słowo pytania mówi więcej niż częste
+    let wlasne = cz
+        .sekcje
+        .iter()
+        .filter(|(t, _)| t != "Powiązane" && !SEKCJE.iter().any(|s| s.tytul == t))
+        .flat_map(|(_, tekst)| tekst.lines())
+        .map(|l| l.trim_start_matches(['-', ' ']))
+        .filter(|l| l.len() > 40 && !l.starts_with(['|', '#', '`']))
+        .map(|l| (SEKCJE.len(), format!("- {l}")));
     let wszystkie: Vec<(usize, String, HashSet<String>)> = SEKCJE
         .iter()
         .enumerate()
         .flat_map(|(i, s)| cz.linie(s).into_iter().map(move |l| (i, l.to_owned())))
+        .chain(wlasne)
         .map(|(i, l)| {
             let r = rdzenie(&bez_zrodel(&l));
             (i, l, r)
@@ -420,13 +442,21 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
         .iter()
         .map(|w| (w, (1.0 + wszystkie.len() as f64 / (1.0 + ile(w))).ln()))
         .collect();
-    let ocena = |r: &HashSet<String>| -> f64 { r.iter().filter_map(|w| wagi.get(w)).sum() };
+    let slowa: Vec<String> = slowa_lista(q);
+    let pytane: Vec<usize> = O_CO_PYTA
+        .iter()
+        .filter(|(_, p)| slowa.iter().any(|w| p.iter().any(|x| w.starts_with(x))))
+        .map(|(i, _)| *i)
+        .collect();
+    let ocena = |i: usize, r: &HashSet<String>| -> f64 {
+        r.iter().filter_map(|w| wagi.get(w)).sum::<f64>() + if pytane.contains(&i) { 1.5 } else { 0.0 }
+    };
     let wybierz = |sekcje: &[usize], n: usize, tylko_trafione: bool| -> Vec<String> {
         let mut l: Vec<(i64, usize, &String)> = wszystkie
             .iter()
             .enumerate()
             .filter(|(_, (i, _, _))| sekcje.contains(i))
-            .map(|(k, (_, l, r))| ((ocena(r) * 1000.0) as i64, k, l))
+            .map(|(k, (i, l, r))| ((ocena(*i, r) * 1000.0) as i64, k, l))
             .filter(|(o, _, _)| !tylko_trafione || *o > 0)
             .collect();
         l.sort_by_key(|(o, k, _)| (Reverse(*o), *k));
@@ -445,7 +475,7 @@ pub fn blok_przypomnienia(t: &Temat, q: &str) -> String {
     };
     let stan = wybierz(&[0], STANU_W_PRZYPOMNIENIU, false);
     let decyzje = wybierz(&[1], DECYZJI_W_PRZYPOMNIENIU, false);
-    let inne = wybierz(&[2, 3, 4, 5, 6], INNYCH_W_PRZYPOMNIENIU, true);
+    let inne = wybierz(&[2, 3, 4, 5, 6, 7], INNYCH_W_PRZYPOMNIENIU, true);
     if stan.is_empty() && decyzje.is_empty() && inne.is_empty() {
         return String::new();
     }
