@@ -76,8 +76,9 @@ def sekcja(sk, temat, tytul):
 
 
 def notatki(sk):
-    return {str(p.relative_to(sk.root))[:-3] for p in sk.root.rglob("*.md")
-            if p.parts[len(sk.root.parts)] not in ("skrzynka", "zrodla") and not p.name.startswith("_") and "/" in str(p.relative_to(sk.root))}
+    pliki = (p.relative_to(sk.root) for p in sk.root.rglob("*.md"))
+    return {p.with_suffix("").as_posix() for p in pliki
+            if len(p.parts) > 1 and p.parts[0] not in ("skrzynka", "zrodla") and not p.name.startswith("_")}
 
 
 def dostawca(sk, monkeypatch, sesja="nowa"):
