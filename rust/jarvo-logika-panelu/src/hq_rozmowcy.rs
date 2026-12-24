@@ -90,6 +90,8 @@ pub trait Zaleznosci {
     fn db_wpisy(&mut self, wid: &str, limit: usize) -> Result<Vec<Value>, Self::Blad>;
     fn db_dodaj_raport(&mut self, wid: &str, raport: RaportDoDodania) -> Result<Value, Self::Blad>;
     fn db_przebiegi_watku(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad>;
+    /// Trwające przebiegi agenta we wszystkich rozmowach.
+    fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, Self::Blad>;
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, Self::Blad>;
     fn db_watek_sesji(&mut self, agent: &str, sesja: &str) -> Result<Option<String>, Self::Blad>;
     fn db_zmien_rozmowce(&mut self, klucz: &str, stan: &str) -> Result<Value, Self::Blad>;
@@ -460,6 +462,7 @@ pub fn lista<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<
             ("stan", wymagany(z, &r, "stan")?.clone()),
             ("stan_od", pole_lub(&r, "stan_od", Value::Null)),
             ("czeka", pole_lub(&st, "czeka", Value::from(0))),
+            ("inne", pole_lub(&st, "inne", Value::from(0))),
             ("powod", powod),
             ("terminal_od", pole_lub(&st, "terminal_od", Value::Null)),
             ("limit_do", pole_lub(&st, "limit_do", Value::Null)),
@@ -643,8 +646,21 @@ pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad
         Some(w) => z.db_watek(w)?,
         None => Value::Null,
     };
-    let czeka = w.get("status").and_then(jako_tekst) == Some("czeka");
-    Ok(wynik(if czeka { "czeka" } else { "wolny" }))
+    if w.get("status").and_then(jako_tekst) == Some("czeka") {
+        return Ok(wynik("czeka"));
+    }
+    // tu jest wolny, ale może pracować w innych rozmowach (`inne`: w ilu)
+    let agent = wymagany_tekst(z, r, "cel")?;
+    let inne: HashSet<String> = z
+        .db_przebiegi_agenta(&agent)?
+        .iter()
+        .filter(|p| p.get("stan").and_then(jako_tekst).is_some_and(|s| AKTYWNE.contains(&s)))
+        .filter_map(|p| p.get("watek_id").and_then(jako_tekst).map(str::to_owned))
+        .collect();
+    Ok(slownik([
+        ("stan", Value::from("wolny")),
+        ("inne", Value::from(inne.len())),
+    ]))
 }
 pub fn stan_omp<Z: Zaleznosci>(
     stan: &mut Stan<Z::Wpisy>,
@@ -832,6 +848,7 @@ pub fn stany<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, tylko_omp: boo
                 ("stan", wymagany(z, &st, "stan")?.clone()),
                 ("stan_od", pole_lub(&r, "stan_od", Value::Null)),
                 ("czeka", pole_lub(&st, "czeka", Value::from(0))),
+                ("inne", pole_lub(&st, "inne", Value::from(0))),
                 ("powod", niepuste(&st, "powod")),
                 ("terminal_od", pole_lub(&st, "terminal_od", Value::Null)),
                 ("powiadom", Value::Bool(powiadom)),
@@ -1101,6 +1118,13 @@ mod testy {
         }
         fn db_przebiegi_watku(&mut self, wid: &str) -> Result<Vec<Value>, Self::Blad> {
             Ok(self.db_przebiegi.get(wid).cloned().unwrap_or_default())
+        }
+        fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, Self::Blad> {
+            let wszystkie = self.db_przebiegi.values().flatten();
+            Ok(wszystkie
+                .filter(|p| p.get("agent") == Some(&t(agent)))
+                .cloned()
+                .collect())
         }
         fn db_sesje_watku(&mut self, wid: &str, _agent: &str) -> Result<Vec<Value>, Self::Blad> {
             Ok(self.db_sesje.get(wid).cloned().unwrap_or_default())
@@ -1405,6 +1429,7 @@ mod testy {
                 "stan",
                 "stan_od",
                 "czeka",
+                "inne",
                 "powod",
                 "terminal_od",
                 "limit_do",
@@ -1552,6 +1577,25 @@ mod testy {
             zdanie_bledu("RuntimeError: no response", "DM", true),
             "DM: nie zrobiłem jej, bo model nie odpowiadał."
         );
+    }
+
+    #[test]
+    fn wolny_w_tej_rozmowie_mowi_w_ilu_innych_pracuje() {
+        let mut fake = Fake::nowy();
+        let r = obj(vec![("watek_id", t("w1")), ("cel", t("jarvo"))]);
+        let praca = |watek: &str, agent: &str, stan: &str| {
+            obj(vec![("watek_id", t(watek)), ("agent", t(agent)), ("stan", t(stan))])
+        };
+        fake.db_przebiegi.insert(
+            "w2".to_string(),
+            vec![praca("w2", "jarvo", "pracuje"), praca("w2", "jarvo", "czeka_na_ture")],
+        );
+        fake.db_przebiegi
+            .insert("w3".to_string(), vec![praca("w3", "jarvo", "przyjety")]);
+        fake.db_przebiegi
+            .insert("w4".to_string(), vec![praca("w4", "jarvo-web", "pracuje")]);
+        let st = stan_hermes(&mut fake, &r).unwrap();
+        assert_eq!((&st["stan"], &st["inne"]), (&t("wolny"), &Value::from(2)));
     }
 
     #[test]

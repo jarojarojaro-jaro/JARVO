@@ -30,12 +30,23 @@ struct Stan {
     skarbiec: Skarbiec,
 }
 
+fn katalog_skarbca(home: &Path) -> PathBuf {
+    let jarvo_dir = env_sciezka("JARVO_DATA_DIR").unwrap_or_else(|| home.join("jarvo"));
+    env_sciezka("JARVO_KNOWLEDGE_DIR").unwrap_or_else(|| jarvo_dir.join("knowledge"))
+}
+
+/// Główne tematy skarbca: zapis notatki podmienia plik, więc nowy i zmieniony temat zmieniają czas katalogu.
+pub(crate) fn zmiana_tematow(home: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(katalog_skarbca(home).join("tematy"))
+        .and_then(|m| m.modified())
+        .ok()
+}
+
 pub(crate) fn router(home: PathBuf) -> Router {
     let jarvo_dir = env_sciezka("JARVO_DATA_DIR").unwrap_or_else(|| home.join("jarvo"));
-    let knowledge = env_sciezka("JARVO_KNOWLEDGE_DIR").unwrap_or_else(|| jarvo_dir.join("knowledge"));
     let state = env_sciezka("JARVO_STATE_DIR").unwrap_or_else(|| jarvo_dir.join("state"));
     let skarbiec = Skarbiec {
-        root: rozwiaz(&knowledge),
+        root: rozwiaz(&katalog_skarbca(&home)),
         stan: rozwiaz(&state),
         pomin: Vec::new(),
     };

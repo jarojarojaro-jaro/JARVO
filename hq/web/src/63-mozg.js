@@ -20,7 +20,7 @@ const MOZG_SKARBIEC = { klucz: "jarvo", nazwa: "Skarbiec Jarva", nazwa_en: "Jarv
 // Mapa źródła w pamięci karty (klucz źródła → {dane, podpis}): ponowne wejście w Mózg pokazuje mapę od razu, a świeża
 // odpowiedź serwera (skarbiec: ~600 KB) przebudowuje układ tylko, gdy coś się zmieniło (podpis: węzły i ich daty, linki)
 const MOZG_DANE = new Map();
-const mozgPodpis = (d) => `${(d.linki || []).length}|${(d.wezly || []).map((n) => `${n.id}:${n.zmieniono || ""}:${n.streszczono || ""}:${n.we || 0}:${n.wy || 0}:${n.status || ""}:${n.tytul || ""}:${n.wbudowana ? 1 : ""}`).join("|")}`;
+const mozgPodpis = (d) => JSON.stringify([d.linki, (d.wezly || []).map((n) => [n.id, n.tytul, n.opis, n.zmieniono, n.streszczono, n.status, n.wbudowana])]);
 
 // `jedna`: folder bez podziału na podkatalogi (umiejętności floty to jedna grupa, ostatnia w Zespole); `nazwy`: nazwa
 // grupy folderu tylko w tej części (`jarvo` to też agent: jego grupa w Zespole zostaje „Jarvo”)
@@ -453,10 +453,9 @@ function MozgStrona({ z, id, dane, mapa, href, cel, nazwaMiejsca, barwa, wstecz,
   const [n, setN] = useState(null), [wszystkie, setWszystkie] = useState(false), [edytor, setEdytor] = useState(""), [zapisano, setZapisano] = useState(false);
   const ref = useRef(null), info = useRef(null);
   const skarbiec = z.rodzaj === "skarbiec", w = dane.byId.get(id) || {}, url = mozgUrl(z, id);
-  useEffect(() => { ref.current.focus(); setEdytor(""); setZapisano(false); }, [id]);   // Esc i czytnik ekranu: fokus w notatce
+  useEffect(() => { ref.current.focus(); setN(null); setEdytor(""); setZapisano(false); }, [id]);   // Esc i czytnik ekranu: fokus w notatce
   useEffect(() => {
     let zywy = true;
-    setN(null);
     const p = skarbiec ? zadanie("GET", `/note?path=${encodeURIComponent(id)}`, undefined, MOZG_WIEDZA)
       : z.tresc ? zadanie("GET", `/mozg/${encodeURIComponent(z.klucz)}/notatka?id=${encodeURIComponent(id)}`) : null;
     if (p) p.then((d) => zywy && setN(d), () => zywy && setN({ blad: 1 }));
@@ -547,7 +546,7 @@ function MozgWidok() {
   const [i, setI] = useState(0);
   const [tresc, setTresc] = useState([]);
   const [sekcja, setSekcja] = useState(["", ""]);   // [notatka, sekcja] z wybranego wyniku szukania
-  const [odsw, setOdsw] = useState(0);        // po zapisie pamięci: mapa, notatka i wyniki szukania od nowa
+  const [odsw, setOdsw] = useState(0);        // po zapisie pamięci i zmianie głównego tematu: mapa, notatka i wyniki szukania od nowa
   const [wbud, setWbud] = useState(() => !!Pamiec.wez(MOZG_WBUD, false));   // wiedza wbudowana na mapie i w licznikach
   const [poprz, setPoprz] = useState("");     // hash poprzedniego widoku Mózgu w historii przeglądarki („Wstecz”)
   const ostatni = useRef(""), wczytany = useRef(""), wGoreZ = useRef(null);
@@ -605,7 +604,7 @@ function MozgWidok() {
       if (!zywy) return;
       // ta sama mapa co w pamięci karty (ponowne wejście w Mózg): bez nowego układu i budowy neuronu
       const podpis = mozgPodpis(d);
-      if (zPamieci && zPamieci.podpis === podpis && wczytany.current === z.klucz) return;
+      if (zPamieci && zPamieci.podpis === podpis) return;
       // _t: nazwa do pokazania (mozgTytul), szukanie zna też tytuł ze skarbca
       const wezly = (d.wezly || []).map((n) => { const t = mozgTytul(n); return { ...n, _t: t, _p: mozgProste(t), _s: mozgProste(`${t} ${n.tytul || ""} ${n.id}`) }; });
       const ogon = new Map();
@@ -614,9 +613,10 @@ function MozgWidok() {
       MOZG_DANE.set(z.klucz, { dane: nowe, podpis });
       setDane(nowe);
       wczytany.current = z.klucz;
-    }, () => zywy && !MOZG_DANE.has(z.klucz) && setBlad(true));
+    }, () => zywy && !zPamieci && setBlad(true));
     return () => { zywy = false; };
   }, [z.klucz, odsw]);
+  useEffect(() => Strumien.naZdarzenie("mozg.zmiana", () => setOdsw((x) => x + 1)), []);
 
   // bez `z` w zależnościach: odpowiedź /mozg/zrodla daje nowy obiekt źródła, a mapa nie powinna od tego ruszać od nowa
   // `dane`: cały graf (link do notatki wbudowanej dalej ją otwiera); `wid`: to, co Mózg pokazuje i liczy

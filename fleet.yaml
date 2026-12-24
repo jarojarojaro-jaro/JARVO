@@ -99,7 +99,7 @@ agents:
     rola: "prowadzi rozmowę i pilnuje wyników"        # krótka rola (do 8 słów) w aplikacji: wybór adresata, zespół, wiadomości
     handle: jarvo            # @uchwyt w rozmowie aplikacji: ASCII, unikalny (aliasy: nazwa profilu, hq_short bez polskich znaków)
     en:
-      title: "Jarvo: fleet lead"
+      title: "Jarvo"
       rola: "runs the conversation and delivers results"
       hq_label: "Command bridge"
       description: >-

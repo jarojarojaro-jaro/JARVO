@@ -123,26 +123,30 @@ const stanRozmowcy = (r) => {
   const st = STANY_ROZMOWCY.has(r && r.stan) ? r.stan : "offline";
   return st === "wolny" && (r.nieprzeczytane || 0) > 0 ? "odpowiedz" : st;
 };
-function slowoStanu(r) {
-  const st = stanRozmowcy(r);
+// w tej rozmowie wolny, a w innych pracuje (`inne`: w ilu); lista ma mówić to samo co Oś floty
+const stanListy = (r) => (stanRozmowcy(r) === "wolny" && r.inne > 0 ? "pracuje" : stanRozmowcy(r));
+function slowoStanu(r, st = stanRozmowcy(r)) {
   if (st === "limit") return T("rozm.limit", { godz: Czas.godzina(r.limit_do) });
   return st === "kolejka" ? T("rozm.kolejka", { n: Math.max(1, r.czeka || 0) }) : T(`rozm.${st}`);
 }
 // stan jako etykieta TARS (mono, wersaliki, kolor = stan: czerwień pracuje, bursztyn czeka) i reszta linijki
 // (podgląd ostatniej wiadomości, czekające w terminalu, powód niedostępności)
 function LiniaStanu({ r, podglad = true }) {
-  const st = stanRozmowcy(r);
+  const st = podglad ? stanListy(r) : stanRozmowcy(r);
+  const pracuja = useSklep((s) => tylkoSubagenci(podagenciRozmowcy(s, r.klucz)).filter((p) => p.stan === "pracuje").map((p) => p.nazwa).join(", "));
   const cz = [];
   if (st === "terminal" && r.czeka > 0) cz.push(T("rozm.czeka_n", { n: r.czeka }));
-  if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
+  if (st !== stanRozmowcy(r)) cz.push(T("rozm.obok", { n: r.inne }));
+  else if (st === "w_tle" && pracuja) cz.push(pracuja);
+  else if ((st === "offline" || st === "w_tle") && r.powod) cz.push(r.powod);
   else if (podglad && r.podglad) cz.push(r.podglad);
-  return html`<em class=${`j-st is-${st === "w_tle" ? "kolejka" : st}`}>${slowoStanu(r)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
+  return html`<em class=${`j-st is-${st === "w_tle" ? "kolejka" : st}`}>${slowoStanu(r, st)}</em>${cz.length > 0 && html`<span>${cz.join(" · ")}</span>`}`;
 }
 
 function AwatarRozmowcy({ r, rozmiar = 34 }) {
   const a = useSklep((s) => s.agenci[agentRozmowcy(r)]);
   return html`<span class="j-rozm-av"><${Awatar} agent=${{ nazwa: r.nazwa, ...(a || { name: agentRozmowcy(r) }) }} r=${rozmiar}/>
-    <i class=${`j-rk is-${stanRozmowcy(r) === "w_tle" ? "kolejka" : stanRozmowcy(r)}`} aria-hidden="true"></i></span>`;
+    <i class=${`j-rk is-${stanListy(r) === "w_tle" ? "kolejka" : stanListy(r)}`} aria-hidden="true"></i></span>`;
 }
 
 // rozmówca z aplikacją z własną stroną otwiera ją, reszta swoją rozmowę (trasaRozmowcy, 03-trasa.js)
@@ -173,8 +177,8 @@ function ListaRozmowcow({ trasa }) {
   };
   return html`<ul class="j-rozmowcy" role="listbox" aria-label=${T("rozm.sekcja")} ref=${ref} onKeyDown=${klawisz}>
     ${rozmowcy.map((r, i) => {
-      const st = stanRozmowcy(r), n = r.nieprzeczytane || 0;
-      const opis = [nazwaRozmowcy(r), slowoStanu(r), n > 0 ? T("watek.nieprzeczytane", { n }) : ""].filter(Boolean).join(", ");
+      const st = stanListy(r), n = r.nieprzeczytane || 0;
+      const opis = [nazwaRozmowcy(r), slowoStanu(r, st), n > 0 ? T("watek.nieprzeczytane", { n }) : ""].filter(Boolean).join(", ");
       return html`<li key=${r.klucz} role="option" class=${cx("j-rozm", i === aktywny && "is-aktywny", `is-${st}`)}
           aria-selected=${String(i === aktywny)} tabIndex=${i === wTabie ? "0" : "-1"} aria-label=${opis}
           data-rozmowca=${r.klucz} onClick=${() => otworzRozmowce(r)}>

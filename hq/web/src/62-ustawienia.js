@@ -276,7 +276,7 @@ function Aktualizacja() {
   } else if (!a.online) stan = html`<p class="j-akt-stan" role="status"><span>${T("akt.offline")}</span></p>${POLECENIA_POMOCNIKA(true)}`;
   else if ((a.behind || 0) > 0) {
     stan = html`<p class="j-akt-stan is-nowa" role="status"><${Ikona} n="up" r=${16}/><span>${T("akt.dostepna", { n: a.behind })}</span></p>
-      ${a.branch && a.current && a.latest && html`<p class="j-sz-uwaga">${T("akt.galaz", { galaz: a.branch, z: a.current, na: a.latest })}</p>`}`;
+      ${a.branch && a.current && a.latest && a.current !== a.latest && html`<p class="j-sz-uwaga">${T("akt.galaz", { galaz: a.branch, z: a.current, na: a.latest })}</p>`}`;
     akcjeSekcji = html`<${Przycisk} rodzaj="mocny" data-akcja="aktualizuj" disabled=${trwa} onClick=${aktualizuj}>${T("akt.aktualizuj")}</${Przycisk}>`;
   } else stan = html`<p class="j-akt-stan is-ok" role="status"><${Ikona} n="check" r=${16}/><span>${T("akt.aktualna")}</span></p>`;
   return html`

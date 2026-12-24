@@ -823,7 +823,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     `run_id`, koniec (`gotowe`), gdy dzierżawa tury jest wolna i po naszym wierszu jest odpowiedź agenta; bez
     odpowiedzi kończy ją strażnik (`zgubione`).
   - **Nasza tura** = nasz wiersz użytkownika w rodowodzie sesji (skrót `payload_sha`, czas ≥ wysyłka − 2 s):
-    `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z cudzą dzierżawą tury → `czeka_na_ture`
+    `pracuje` i `user_msg_id`. Bez wiersza, bez zdarzeń przez 5 s i z dzierżawą tury sprzed wysłania → `czeka_na_ture`;
+    dzierżawa późniejsza to już ten przebieg (Hermes opisuje zdjęcia, zanim zapisze wiadomość), więc zostaje `przyjety`
     (strażnik sprawdza też ten stan: brama, która zgubiła przebieg, nie zostawi go w nim na zawsze).
   - **Zgoda**: `approval.request` → `czeka_na_zgode` z czasem z `approvals.timeout` profilu (domyślnie 300 s).
     Po czasie zgoda zostaje z `wygasla: true`, przebieg wraca do `pracuje` (brama dalej mówi
@@ -900,7 +901,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     a `_omp_petla_tury` czyta ogon jej pliku do linii `koniec` (bez niej i bez tury w stan.json przez 10 s =
     `przerwane`). Rozmowa ma więc żywy dymek z krokami, pasek z czasem i Stop, wiadomość właściciela dopisuje się
     do niej przez `do_dopisania`, a pozycje osi z czasu tej tury niosą jej przebieg (`scalanie.pozycje_omp`). Stan
-    rozmówców (`rozmowca.stan`) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
+    rozmówców (`rozmowca.stan`, z `inne`: w ilu innych rozmowach pracuje agent wolny w tej) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
     (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
     0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,
     raporty i oś floty dalej co 2 s. Ten sam `klucz` dopisku =
@@ -1991,8 +1992,8 @@ jeden wpis od chwili zlecenia do końca; agenci niczego nie dopisują, wpisy sk�
   - przebiegi panelu (`rozmowy.db`, `p:<id>`, rodzaj `panel`): nowe od znacznika `utworzony_at` (z zakładką 2 min)
     i wszystkie otwarte; pracuje/wysylanie/przyjety/czeka_na_ture → `w_toku`, kolejka → `czeka`, czeka_na_zgode → `pytanie`,
     gotowe → `gotowe`, zatrzymane/przerwane/anulowane → `przerwane`, blad/zgubione → `blad`; `wlaczony` (dopisek
-    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (albo
-    `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
+    w trakcie tury) ma stan tury, do której doszedł, i ją jako `rodzic`. Prompt z wpisu właściciela (z wklejonym cytatem
+    same jego słowa, `dane.wlasne`, albo `payload.prosba`), wywołania = kroki z narzędziem, wynik: odpowiedź skrzynki omp (`panel-<id>.json`) albo ostatni
     tekst asystenta tury Hermesa (`czytnik.odpowiedz_tury`, tylko przebiegi skończone w ostatnich 2 dniach), przy
     błędzie komunikat błędu. Agent sesji omp bez przedrostka `s:`;
   - karty (`kanban.db`, `k:<task_id>`, rodzaj `karta`, kanał `lista`): pierwszy obieg wszystkie, potem karty
@@ -2052,6 +2053,7 @@ tylko gdy jest na ekranie), `jarvo flota miejsce` i blok przed turą, więc wszy
   jest dopiero wtedy, gdy żywy Jarvo naprawdę czeka na procesor (`cpu.pressure` grupy `jarvo.service`, co najmniej 15%
   czasu z ostatnich 10 s), bo prace w tle mu ustępują. Rdzenie zabrane przez gospodarza maszyny wirtualnej (`steal`)
   są osobną pozycją i nie liczą się jako wolne.
+- **Nazwa usługi** serwera to opis jej jednostki systemd (`Description`, bez nawiasu), a tura sesji omp nazwa rozmówcy.
 - **Opis pracy** to jedno zdanie z ostatniego zlecenia: podagent wznowiony po końcu ma zdanie z wiadomości, która go
   obudziła (`opis_dalszy`; pochwała albo sama informacja nic nie zmienia), a sesja omp ostatnią wiadomość właściciela, która
   mówi, nad czym pracuje.
@@ -2170,7 +2172,8 @@ i jak się klika, to przybliża na te kropki”, „niech będzie neural, to wsz
 jak się łączą, to gradientowo… smooth”, „jak się kliknie na pojedynczą notatkę, to niech się otworzy jej page już
 z tekstem i jakieś edytuj”). Pakiet `mozg` ładuje się po wejściu w widok albo w tle po starcie aplikacji. Mapa źródła
 (węzły, linki, sąsiedzi) zostaje w pamięci karty (`MOZG_DANE`): ponowne wejście w Mózg rysuje ją od razu, a świeży graf
-z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z datami, liczba linków).
+z serwera przebudowuje układ tylko, gdy zmienił się podpis (`mozgPodpis`: węzły z opisem i datami, linki). Otwarty Mózg wczytuje go sam po zdarzeniu
+strumienia `mozg.zmiana`: panel nadaje je do 5 s po powstaniu albo zmianie głównego tematu (czas katalogu `tematy/`).
 
 - **Kod.** `hq/web/src/63-mozg.js` (widok `MozgWidok`, części, grupy, strona notatki `MozgStrona`, „Edytuj”
   (`MozgUwaga`, `MozgPamiec`), szukanie; czyste funkcje `mozgMapa`, `mozgSekcje`, `mozgKolejnosc`, `mozgSzukaj`,

@@ -95,13 +95,13 @@ function ostPodzial(d) {
 
 // nazwa pracy: podagent i praca w tle własną nazwą, rozmowa, zadanie i rutyna nazwą agenta
 const ostNazwa = (p) => (p.rodzaj === "podagent" || p.rodzaj === "praca" || p.rodzaj === "usluga" ? p.nazwa
-  : p.rodzaj === "tlo" || p.rodzaj === "system" ? T(`ost.${p.id}`) : nazwaAgenta(p.agent) || p.nazwa);
+  : p.rodzaj === "tlo" || p.rodzaj === "system" ? T(`ost.${p.id}`) : osfAgent(p.agent) || p.nazwa);
 // czyja: podagent stoi pod sesją, praca w tle pod tym, kto ją puścił („HarnessPi · Operator”)
 function ostCzyja(p) {
   if (p.rodzaj === "usluga") return T("ost.usluga");
   if (p.rodzaj !== "podagent" && p.rodzaj !== "praca") return "";
   const puscil = String(p.rodzic || "").split("/")[1];
-  return [puscil, nazwaAgenta(p.agent)].filter(Boolean).join(" · ");
+  return [puscil, osfAgent(p.agent)].filter(Boolean).join(" · ");
 }
 const ostGdzie = (g, maszyny) => {
   if (g === "serwer") return T("ost.serwer").toLowerCase();

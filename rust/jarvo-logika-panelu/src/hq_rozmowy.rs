@@ -3086,6 +3086,12 @@ impl<B: Baza> Rozmowy<B> {
         }
     }
 
+    /// Trwające przebiegi agenta we wszystkich rozmowach.
+    pub fn przebiegi_agenta(&self, baza: &B, agent: &str) -> Result<Vec<Map<String, Value>>, B::Blad> {
+        let gdzie = format!("agent = ? AND {SQL_AKTYWNE}");
+        self.przebiegi_gdzie(baza, &gdzie, &[Wartosc::Text(agent.to_owned())])
+    }
+
     /// `przebiegi_do_ponowienia`: nieudane/przerwane/zgubione/zatrzymane po ostatniej pracy agenta.
     pub fn przebiegi_do_ponowienia(&self, baza: &B, wid: &str, limit: i64) -> Result<Vec<Map<String, Value>>, B::Blad> {
         let limit = limit.clamp(1, 20);

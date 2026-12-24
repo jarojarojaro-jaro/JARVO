@@ -386,6 +386,12 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
+    fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, BladOmp> {
+        let db = self.db;
+        let lista = db.przebiegi_agenta(db.polaczenie(), agent).map_err(BladOmp::from)?;
+        Ok(lista.into_iter().map(Value::Object).collect())
+    }
+
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladOmp> {
         let db = self.db;
         let lista = db

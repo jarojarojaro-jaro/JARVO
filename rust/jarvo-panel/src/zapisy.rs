@@ -3609,6 +3609,12 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         Ok(lista.into_iter().map(Value::Object).collect())
     }
 
+    fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, BladZ> {
+        let baza = self.db.polaczenie();
+        let lista = self.db.przebiegi_agenta(baza, agent).map_err(BladZ::from)?;
+        Ok(lista.into_iter().map(Value::Object).collect())
+    }
+
     fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladZ> {
         let baza = self.db.polaczenie();
         let lista = self.db.sesje_watku(baza, wid, Some(agent), None).map_err(BladZ::from)?;

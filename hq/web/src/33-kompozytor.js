@@ -294,9 +294,14 @@ const Kompozytor = React.memo(function KompozytorW({ watek = null, panel = 0, ko
 
   // ------------------------------------------------------------------- załączniki
   const dodajPliki = async (lista) => {
+    const zaDuzo = [];
     for (const f of [...(lista || [])]) {
       if (ZAL_OBRAZ.test(f.type || "")) {
-        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) { pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS }), true); continue; }
+        if (stan.current.obrazy.length >= ZAL_OBRAZY_MAKS) {
+          zaDuzo.push(f.name || "obraz");
+          pokazUwage(T("zal.za_duzo_obrazow", { n: ZAL_OBRAZY_MAKS, nazwy: zaDuzo.join(", ") }), true, 7000);
+          continue;
+        }
         try {
           const dane = await imageDataUrl(f);
           const suma = stan.current.obrazy.reduce((s, o) => s + o.dane.length, 0) + dane.length;

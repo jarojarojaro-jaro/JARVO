@@ -1565,7 +1565,10 @@ impl Zbieracz {
                 Value::Object(m) => m.get("prosba").cloned().unwrap_or(Value::Null),
                 _ => Value::Null,
             };
-            let wpis_tekst = r.get("wpis_tekst").cloned().unwrap_or(Value::Null);
+            let wpis_tekst = match slowa_wlasciciela(r.get("wpis_dane")) {
+                Some(slowa) => Value::String(slowa),
+                None => r.get("wpis_tekst").cloned().unwrap_or(Value::Null),
+            };
             let prompt_val = if prawdziwa(&wpis_tekst) {
                 wpis_tekst
             } else if prawdziwa(&prosba) {
@@ -2748,6 +2751,13 @@ struct TuraOmp {
     temat: String,
 }
 
+/// Dopisek właściciela pod wklejoną wiadomością (`dane.wlasne`): to on jest zleceniem, a nie cytat.
+fn slowa_wlasciciela(dane: Option<&Value>) -> Option<String> {
+    let dane = json_z(dane?, Value::Null);
+    let slowa = dane.get("wlasne")?.as_str()?;
+    (!slowa.trim().is_empty()).then(|| slowa.to_owned())
+}
+
 /// Słowa zlecenia do pokazania w dwóch liniach: bez sekretów, białe znaki zwinięte, ucięte na granicy słowa.
 fn opis_wiadomosci(tekst: &str) -> String {
     let t = tekst_utajniony(tekst, TEKST_MAKS);
@@ -2790,7 +2800,7 @@ fn tury_omp(conn: &Arc<Mutex<Connection>>) -> Wynik<HashMap<String, TuraOmp>> {
         let start = t.get("start").cloned().unwrap_or(Value::Null);
         for mut r in zapytanie_arc(
             conn,
-            "SELECT p.agent, p.id, p.utworzony_at, w.tekst FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id \
+            "SELECT p.agent, p.id, p.utworzony_at, w.tekst, w.dane FROM przebiegi p LEFT JOIN wpisy w ON w.id = p.wpis_id \
              WHERE p.watek_id = ? AND p.utworzony_at >= ? AND p.agent = ? AND p.stan IN ('pracuje', 'wlaczony') \
              ORDER BY p.utworzony_at",
             &[
@@ -2806,7 +2816,7 @@ fn tury_omp(conn: &Arc<Mutex<Connection>>) -> Wynik<HashMap<String, TuraOmp>> {
     let mut tury: HashMap<String, TuraOmp> = HashMap::new();
     for r in wiersze {
         let kiedy = float_lub_zero(r.get("utworzony_at"))?;
-        let tekst = tekst_lub_pusty(r.get("tekst"));
+        let tekst = slowa_wlasciciela(r.get("dane")).unwrap_or_else(|| tekst_lub_pusty(r.get("tekst")));
         let meldunek = crate::os_floty::automat(&tekst).is_some();
         let t = tury.entry(tekst_lub_pusty(r.get("agent"))).or_insert(TuraOmp {
             start: float_lub_zero(r.get("start"))?,
@@ -2891,7 +2901,9 @@ fn runda_z_obrazem(
 /// Tło zbieracza: pierwsza runda od razu, potem co `RUNDA_S`; blokujące zasoby w `spawn_blocking`.
 pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub, rej: crate::rejestr::Rejestr) {
     tokio::spawn(async move {
-        let teraz = Teraz::nowy(&korzen(home.clone()));
+        let glowny = korzen(home.clone());
+        let teraz = Teraz::nowy(&glowny);
+        let mut tematy = crate::wiedza::zmiana_tematow(&glowny);
         let zbieracz = Arc::new(Mutex::new((Zbieracz::nowy(home), teraz)));
         loop {
             let (z, rej) = (Arc::clone(&zbieracz), rej.clone());
@@ -2913,6 +2925,12 @@ pub(crate) fn uruchom(home: std::path::PathBuf, hub: crate::strumien::Hub, rej: 
                 Ok(Ok(_)) => {}
                 Ok(Err(e)) => log_hq!("jarvo-hq: oś floty: {}", e.nazwa()),
                 Err(_) => log_hq!("jarvo-hq: oś floty: panic"),
+            }
+            // otwarty Mózg wczytuje się od nowa, gdy powstał albo zmienił się główny temat
+            let nowe = crate::wiedza::zmiana_tematow(&glowny);
+            if nowe != tematy {
+                tematy = nowe;
+                hub.nadaj("mozg.zmiana", Value::Object(Map::new()), None);
             }
             tokio::time::sleep(Duration::from_secs_f64(RUNDA_S)).await;
         }
@@ -3140,6 +3158,30 @@ mod testy {
                 s("gotowe", Some(261.0))
             ]
         );
+    }
+
+    /// Po wklejeniu odpowiedzi agenta z dopiskiem zleceniem jest dopisek, a nie cytat.
+    #[test]
+    fn zleceniem_jest_dopisek_a_nie_wklejony_cytat() {
+        let kat = tempfile::tempdir().unwrap();
+        let mut z = Zbieracz::nowy(kat.path().to_path_buf());
+        let dane = |wlasne: &str| serde_json::json!({"cytaty": [{"od": 0, "do": 9}], "wlasne": wlasne}).to_string();
+        rozmowy(
+            &z,
+            &format!(
+                "INSERT INTO wpisy VALUES ('a', 'Proponuję zwrot. przetłumacz to', '{}'), ('b', 'Proponuję zwrot.', '{}'),
+                  ('c', 'Proponuję zwrot. a co z ceną?', '{}');
+                 INSERT INTO przebiegi VALUES ('a', 'w', 'a', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 100, NULL),
+                  ('b', 'w', 'b', 'jarvo', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 101, NULL),
+                  ('c', 'v', 'c', 's:op', 'rozmowa', 'wlasciciel', 'pracuje', NULL, 102, NULL);",
+                dane("przetłumacz to"),
+                dane(""),
+                dane("a co z ceną?")
+            ),
+        );
+        os(&mut z, 110.0);
+        let opisy: Vec<String> = z.otwarte().unwrap().into_iter().map(|o| o.opis).collect();
+        assert_eq!(opisy, ["przetłumacz to", "Proponuję zwrot.", "a co z ceną?"]);
     }
 
     #[test]

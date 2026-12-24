@@ -3446,25 +3446,22 @@ impl Rejestr {
     }
 
     fn dzierzawa(&self, agent: &str, sesje: &[String], teraz: f64) -> bool {
+        self.dzierzawa_od(agent, sesje, teraz).is_some()
+    }
+
+    /// Od kiedy w tej rozmowie trwa tura; `None`, gdy żadna nie trwa.
+    fn dzierzawa_od(&self, agent: &str, sesje: &[String], teraz: f64) -> Option<f64> {
         if sesje.is_empty() {
-            return false;
+            return None;
         }
-        let Some(conn) = self.otworz_state(agent) else {
-            return false;
-        };
+        let conn = self.otworz_state(agent)?;
         let miejsca = vec!["?"; sesje.len()].join(", ");
         let sql = format!(
-            "SELECT 1 FROM session_turn_leases WHERE conversation_id IN ({miejsca}) AND expires_at > ? LIMIT 1"
+            "SELECT MIN(acquired_at) FROM session_turn_leases WHERE conversation_id IN ({miejsca}) AND expires_at > ?"
         );
         let mut args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
         args.push(SqlValue::Real(teraz));
-        let Ok(mut stmt) = conn.prepare(&sql) else {
-            return false;
-        };
-        let Ok(mut rows) = stmt.query(params_from_iter(args)) else {
-            return false;
-        };
-        matches!(rows.next(), Ok(Some(_)))
+        conn.query_row(&sql, params_from_iter(args), |r| r.get(0)).ok()?
     }
 
     fn nasz_wiersz(&self, agent: &str, sesje: &[String], sha: &str, od_ts: f64) -> Option<i64> {
@@ -6343,16 +6340,18 @@ impl Rejestr {
                         p_akt = now;
                     }
                     if jako_tekst(p_akt.get("stan")) == "przyjety" {
-                        let d = self.dzierzawa(&profil, &rodowod, teraz);
+                        let tura_od = self.dzierzawa_od(&profil, &rodowod, teraz);
                         let mut duza: Option<Map<String, Value>> = None;
-                        if d {
+                        if tura_od.is_some() {
                             let wybrany = payload_get(&p_akt, "model").and_then(Value::as_object).cloned();
                             duza = self.rozmiar_rozmowy(&profil, rodowod.clone(), wybrany).await;
                         }
                         let Some(p_now) = self.przebieg(&pid) else {
                             continue;
                         };
-                        if d && jako_tekst(p_now.get("stan")) == "przyjety" {
+                        if let Some(tura_od) = tura_od
+                            && jako_tekst(p_now.get("stan")) == "przyjety"
+                        {
                             let streszcza = duza.as_ref().is_some_and(|m| {
                                 m.get("streszcza").is_some_and(prawdziwa)
                                     || (m.get("okno").and_then(Value::as_f64).unwrap_or(0.0) > 0.0
@@ -6370,7 +6369,8 @@ impl Rejestr {
                                     false,
                                     Map::new(),
                                 );
-                            } else {
+                            } else if jako_f64(p_now.get("wyslany_at")).is_some_and(|t| tura_od < t) {
+                                // turę sprzed wysłania ktoś inny kończy; późniejsza to już ta, np. opisuje zdjęcia
                                 let _ = self.przejdz_wew(&mut st, &p_now, "czeka_na_ture", None, false, Map::new());
                             }
                         }

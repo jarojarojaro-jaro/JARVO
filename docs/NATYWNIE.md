@@ -439,7 +439,9 @@ na tablicę lokalnie co 30 s; 16.11 ponawianie `jarvo update` co 30 s wyczerpał
 `<root>/nakladka`, gdy istnieje (Linux `~/.local/share/jarvo/nakladka`, macOS `~/.jarvo/nakladka`, Windows
 `%LOCALAPPDATA%\Jarvo\nakladka`), a inny katalog wskazuje `JARVO_NAKLADKA`; ścieżkę dostają jarvo skrypt build i jarvo skrypt install_fleet
 jako `JARVO_NAKLADKA`. Gdy nakładka jest repo git, najpierw `git pull --ff-only` (najlepiej jak się da: błąd trafia do
-logu i nie zatrzymuje aktualizacji). `BUILD.json` zapisuje `nakladka: {sciezka, commit}`, a `jarvo status` wypisuje
+logu i nie zatrzymuje aktualizacji). Przy aktualnym kodzie `jarvo update` i sprawdzenie w panelu porównują jeszcze commit
+nakładki (po `git fetch`, bez zmiany plików) z tym z `BUILD.json`: nowe commity nakładki to też aktualizacja, z tym samym
+kodem Jarva. `BUILD.json` zapisuje `nakladka: {sciezka, commit}`, a `jarvo status` wypisuje
 `nakładka: <ścieżka> <commit>` albo `nakładka: brak`. Skrypty repo (`make validate`, `jarvo skrypt build`) widzą nakładkę
 tylko z `JARVO_NAKLADKA`.
 

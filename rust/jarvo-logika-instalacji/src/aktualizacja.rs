@@ -18,7 +18,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rusqlite::types::ValueRef;
-use serde_json::{Map, Number, Value};
+use serde_json::{Map, Number, Value, json};
 
 use crate::pobieracz;
 use crate::srodowisko;
@@ -3866,7 +3866,11 @@ pub fn przebieg_kroki(
     let wersja_po = skroc_znaki(&wersja_po_raw, 12);
     p.wynik.insert("wersja_po".into(), Value::String(wersja_po.clone()));
     let wersja_przed = p.wynik.get("wersja_przed").map(tekst_pythona).unwrap_or_default();
-    let opis = format!("Gotowe: Jarvo {wersja_po} (było {wersja_przed}).");
+    let opis = if wersja_po == wersja_przed {
+        format!("Gotowe: Jarvo {wersja_po} z nową prywatną nakładką.")
+    } else {
+        format!("Gotowe: Jarvo {wersja_po} (było {wersja_przed}).")
+    };
     let mut extra = Map::new();
     extra.insert(
         "opcje".into(),
@@ -3969,10 +3973,32 @@ enum BladSprawdzenia {
 struct WynikSprawdzenia {
     zdalna: String,
     aktualne: bool,
+    /// Kod jest aktualny, zmieniła się tylko prywatna nakładka.
+    sama_nakladka: bool,
     nowsza: bool,
     behind: i64,
     zmiany: Vec<Value>,
     pelna: bool,
+}
+
+/// Nowe commity prywatnej nakładki w kształcie zmian z GitHuba.
+fn zmiany_nakladki(ctx: &mut Kontekst<'_>, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<Value>, BladAkt> {
+    let pary: Vec<(String, String)> = env
+        .iter()
+        .filter(|(_, v)| !v.is_null())
+        .map(|(k, v)| (k.clone(), tekst_pythona(v)))
+        .collect();
+    let zmiany = match crate::flota::zmiany_nakladki(u, &pary, &mut *ctx.przerwanie) {
+        Ok(z) => z,
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::Interrupted => {
+            return Err(BladAkt::Przerwanie);
+        }
+        Err(e) => return Err(BladAkt::Blad(e)),
+    };
+    Ok(zmiany
+        .into_iter()
+        .map(|(sha, temat)| json!({"sha": sha, "subject": temat}))
+        .collect())
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -4004,8 +4030,16 @@ fn sprawdz_wersje(
         false
     };
     aktualne = aktualne || nowsza;
-    let (behind, zmiany, pelna) = if aktualne {
-        (0i64, Vec::new(), true)
+    // ta sama wersja kodu, ale nowa prywatna nakładka: instalacja od nowa z tym samym kodem
+    let nakladka = if aktualne {
+        zmiany_nakladki(ctx, u, env).map_err(BladSprawdzenia::Dalszy)?
+    } else {
+        Vec::new()
+    };
+    let sama_nakladka = !nakladka.is_empty();
+    aktualne = aktualne && !sama_nakladka;
+    let (behind, zmiany, pelna) = if aktualne || sama_nakladka {
+        (nakladka.len() as i64, nakladka, true)
     } else {
         z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr)).map_err(BladSprawdzenia::Dalszy)?
     };
@@ -4041,6 +4075,7 @@ fn sprawdz_wersje(
     Ok(WynikSprawdzenia {
         zdalna,
         aktualne,
+        sama_nakladka,
         nowsza,
         behind,
         zmiany,
@@ -4154,6 +4189,7 @@ pub fn przebieg_uruchom(
     let WynikSprawdzenia {
         zdalna,
         aktualne,
+        sama_nakladka,
         nowsza,
         behind,
         zmiany,
@@ -4190,7 +4226,9 @@ pub fn przebieg_uruchom(
         );
         return przebieg_koniec(p, ctx, "aktualne", &opis, 0);
     }
-    let opis_zmian = if przed.is_some() {
+    let opis_zmian = if sama_nakladka {
+        format!("bez zmian; prywatna nakładka: {}", opis_liczby_zmian(behind, pelna))
+    } else if przed.is_some() {
         opis_liczby_zmian(behind, pelna)
     } else {
         "inna wersja".to_owned()
@@ -4205,8 +4243,9 @@ pub fn przebieg_uruchom(
         przebieg_podlog(p, &format!("  {sha} {subject}"))?;
     }
     if p.tylko_sprawdz {
+        let co = if sama_nakladka { "zmiana, wersja" } else { "nowa wersja" };
         let opis = format!(
-            "Jest nowa wersja {} ({opis_zmian}). Aktualizacja: jarvo update",
+            "Jest {co} {} ({opis_zmian}). Aktualizacja: jarvo update",
             skroc_znaki(&zdalna, 12)
         );
         return przebieg_koniec(p, ctx, "dostepna", &opis, 0);
@@ -4262,7 +4301,9 @@ pub fn przebieg_uruchom(
         );
         return przebieg_koniec(p, ctx, "karty", &opis, 1);
     }
-    przebieg_aktualizuj(p, ctx, ot, z, &app, &zdalna, &r)
+    // kod nowszy niż wydany zostaje, gdy zmieniła się sama nakładka
+    let cel = przed.filter(|_| sama_nakladka).unwrap_or(zdalna);
+    przebieg_aktualizuj(p, ctx, ot, z, &app, &cel, &r)
 }
 
 /// Opcje `jarvo update`.
@@ -6206,6 +6247,83 @@ mod testy {
         let panel3 = sprawdz_dla_panelu(&mut ctx3, &u3, &mut ot3, &mut mag3).unwrap();
         assert_eq!(panel3["state"], json!("failed"));
         assert_eq!(panel3["behind"], json!(1));
+    }
+
+    /// 24.12 17:04: `jarvo update` mówiło „nic do zrobienia”, gdy zmieniła się tylko prywatna nakładka.
+    #[test]
+    fn sama_nowa_nakladka_tez_sie_instaluje() {
+        let (_k, u) = nowy_uklad();
+        let kod = u.program.join("app").join(&sha('6')[..12]);
+        zapisz(&kod.join("jarvo").join("start.py"), "# start\n");
+        zapisz(&kod.join(PLIK_WERSJI), &sha('6'));
+        let current = u.program.join("current.json");
+        zapisz(&current, &json!({"app": kod, "wersja": &sha('6')[..12]}).to_string());
+        let zrodlo = app_z_wersja(&u, "zrodlo", &sha('6'));
+        let n = u.nakladka_domyslna();
+        fs::create_dir_all(&n).unwrap();
+        for argumenty in [
+            &["init", "-q"][..],
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "Nowy dostawca",
+            ],
+        ] {
+            let mut git = std::process::Command::new("git");
+            assert!(git.arg("-C").arg(&n).args(argumenty).status().unwrap().success());
+        }
+        zapisz(
+            &u.build.join("BUILD.json"),
+            &json!({"nakladka": {"sciezka": n, "commit": ""}}).to_string(),
+        );
+        let env = mapa(&[
+            (FAKE, json!(tekst_sciezki(&zrodlo))),
+            ("PATH", json!(std::env::var("PATH").unwrap())),
+        ]);
+        let mut d = TestD::nowy();
+        d.ten_sam = true;
+        d.stan_autostartu = mapa(&[("wlaczony", json!(true)), ("nasz", json!(true))]);
+        d.stan_serwisu = Some(json!({"active": true}));
+        let mut ot = TestO::nowe();
+        ot.env = env;
+        let mut z = TestZ::nowe();
+        z.przelacz = Some((current, kod));
+        let doctor_ok = json!({"wyniki": [{"nazwa": "python", "stan": "ok"}]}).to_string();
+        z.przechwyc.push_back(Ok((0, doctor_ok.clone())));
+        z.przechwyc.push_back(Ok((0, doctor_ok)));
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let mut mag = |_u: &Uklad| -> Result<Option<String>, BladAkt> { Ok(None) };
+        let panel = sprawdz_dla_panelu(&mut ctx, &u, &mut ot, &mut mag).unwrap();
+        assert_eq!(
+            (&panel["behind"], &panel["commits"][0]["subject"]),
+            (&json!(1), &json!("Nowy dostawca"))
+        );
+        let opcje = OpcjePrzebiegu {
+            ref_jawny: None,
+            tylko_sprawdz: false,
+            mimo_kart: true,
+            po_kartach: false,
+        };
+        let mag_box: MagazynBox = Box::new(|_u| Ok(None));
+        let mut p = przebieg_nowy(ctx.d, u.clone(), Box::new(|_| Ok(())), Some(mag_box), opcje).unwrap();
+        let kod = bezpiecznie(&mut p, &mut ctx, &mut ot, &mut z).unwrap();
+        assert_eq!(kod, 0, "{}", Value::Object(p.wynik.clone()));
+        assert_eq!(p.wynik["wynik"], json!("zaktualizowano"));
+        assert_eq!(
+            stan(&u)["opis"],
+            json!(format!("Gotowe: Jarvo {} z nową prywatną nakładką.", &sha('6')[..12]))
+        );
+        assert!(z.strumien_wywolania.iter().any(|w| w.contains(&"instaluj".to_owned())));
     }
 
     #[test]

@@ -1,6 +1,13 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
+- „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.
+- Szerokie zdjęcie w rzędzie widać w całości, a przy zbyt wielu zdjęciach panel mówi, które nie weszły.
+- Lista rozmówców pokazuje „pracuje w innej rozmowie”, gdy Jarvo jest zajęty gdzie indziej, a przy Operatorze imiona pracujących subagentów zamiast procesów.
+- Nowy albo zmieniony główny temat pojawia się w otwartym Mózgu sam, bez odświeżania strony.
+- `jarvo update` i przycisk w panelu instalują też zmianę samej prywatnej nakładki; wcześniej mówiły, że nie ma nic do zrobienia.
+- Decyzja w głównym temacie mówi tylko to, co powiedział właściciel, bez dopisków w rodzaju „wyjątków nie ustalono”.
 - Kilka zdjęć w jednej wiadomości stoi obok siebie w niskim rzędzie, całe, a w podglądzie przechodzisz między nimi przesunięciem palca albo strzałkami.
 - Pasek „10 subagentów pracuje” stoi na telefonie zawsze, także przy pisaniu, a dolne menu chowa się tylko pod prawdziwą klawiaturą; po powrocie do aplikacji pole działa od pierwszego stuknięcia, a rozmowa otwarta z powiadomienia ma ten sam ekran co z menu.
 - Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.
