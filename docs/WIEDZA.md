@@ -702,7 +702,8 @@ Ranking uczony na 17 cechach (z wektorami obu modeli) daje w walidacji krzyżowe
 skarbcu (909 notatek, 56 pytań z trzech zestawów właściciela) wektory trafiały 34, hybryda z rdzeniami słów 38; zapytanie
 FTS5 bierze słowo od 5 liter bez 3 ostatnich (co najmniej 4), więc słowa trafiają w polskiej odmianie, a na zestawie
 syntetycznym hybryda ma 32/33 (MRR 0,82), wektory 31/33, słowa 28/33. Stare poranne briefy (`briefy/`) nie wchodzą do
-przypomnień przed turą (zostają w `wiedza_szukaj`).
+przypomnień przed turą (zostają w `wiedza_szukaj`). Notatka księgi
+błędów (`bledy/`) wchodzi do przypomnienia tylko przy mocnym trafieniu (próg wyniku osobny dla hybrydy i samych słów).
 VPS (obraz Dockera) nie ma jeszcze usługi: tam przypomnienia idą słowami. `jarvo doctor` pokazuje model, usługę
 i liczbę wektorów. `qmd` odpada (3 modele GGUF ~2 GB), zewnętrzni dostawcy z chmurą odpadają (dane wychodzą z komputera).
 

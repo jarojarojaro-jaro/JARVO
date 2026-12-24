@@ -163,6 +163,25 @@ def test_przypomnienie_bez_uslugi_wektorow_stawia_temat_przed_wzmianka(sk):
         ix.zamknij()
 
 
+def test_ksiega_bledow_w_przypomnieniu_tylko_przy_mocnym_trafieniu(sk):
+    blad = "bledy/limit zapytań api"
+    notatka(sk, blad, "Limit zapytań API", "Limit zapytań API zatrzymuje serię: czekasz, zamiast ponawiać.", typ="blad")
+    ix = w.Indeks(sk)
+    try:
+        ix.odswiez()
+        a = AtrapaWektorow()
+        ix.odswiez_wektory(a)
+
+        def przypomniane(q):
+            return [r["sciezka"] for r in w.notatki_przypomnienia(ix, q, limit=10, wektory=a)]
+
+        assert blad in [r["sciezka"] for r in ix.szukaj("kopie stron", wektory=a, limit=10)]
+        assert "pojecia/kopie stron" in przypomniane("kopie stron") and blad not in przypomniane("kopie stron")
+        assert przypomniane("limit zapytań api")[0] == blad
+    finally:
+        ix.zamknij()
+
+
 def test_przypomnienie_odroznia_temat_od_wzmianki_po_zmianie_kluczy(sk):
     notatka(sk, "projekty/atlas", "Atlas", "Archiwum zdjęć.", "Atlas " * 20)
     notatka(sk, "projekty/katalog", "Katalog", "Spis zleceń.", "Atlas " * 40)
