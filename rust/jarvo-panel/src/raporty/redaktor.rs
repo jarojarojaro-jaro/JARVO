@@ -27,7 +27,9 @@ const DZIEN_S: f64 = 86400.0;
 const SWIEZE_S: f64 = 1.5 * DZIEN_S;
 /// Załatwione i wygasłe sprawy zostają w pytaniu do modelu tyle, żeby powtórka nie wróciła jako nowa.
 const PAMIEC_SPRAW_S: f64 = 14.0 * DZIEN_S;
-const CZAS_MODELU: Duration = Duration::from_secs(600);
+/// Model myśli zwykle od 1 do 6 minut; pytanie bez myślenia wraca w niecałą.
+const CZAS_MYSLENIA: Duration = Duration::from_secs(480);
+const CZAS_SZYBKO: Duration = Duration::from_secs(180);
 const TOKENY: i64 = 12_000;
 /// Cisza po ostatnim wpisie, po której redaktor rusza (poranne raporty przychodzą seriami), i najdłuższe czekanie.
 const CISZA_S: f64 = 180.0;
@@ -721,6 +723,7 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<S
             .map_err(|e| format!("model nie przyjął pytania: {e}"))?;
     }
     let start = Instant::now();
+    let limit = if szybko { CZAS_SZYBKO } else { CZAS_MYSLENIA };
     loop {
         match dziecko.try_wait().map_err(|e| e.to_string())? {
             Some(status) => {
@@ -731,7 +734,7 @@ pub(super) fn zapytaj_model(system: &str, tresc: &str, szybko: bool) -> Result<S
                     Err(format!("model bez odpowiedzi ({status})"))
                 };
             }
-            None if start.elapsed() > CZAS_MODELU => {
+            None if start.elapsed() > limit => {
                 let _ = dziecko.kill();
                 let _ = dziecko.wait();
                 return Err("model nie odpowiedział w czasie".to_owned());

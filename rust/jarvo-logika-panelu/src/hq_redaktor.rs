@@ -38,16 +38,16 @@ pub const SYSTEM: &str = r#"Układasz sekcję „Aktualizacje” dla właścicie
 
 CO WCHODZI NA LISTĘ
 - decyzja: rzecz, której bez niego nie da się ruszyć: zgoda na wysłanie, publikację albo wydatek, dane o nim samym, kod, captcha albo kliknięcie, podłączenie telefonu.
-- zepsute: coś, z czego korzysta, nie działa i samo się nie naprawiło, także rutyna, która nie może zrobić swojej pracy.
+- zepsute: coś, z czego korzysta, nie działa, a wpis nie mówi, że już naprawione (sama zlecona naprawa to jeszcze nie koniec). Zadanie, które nic nie zrobiło, bo zabrakło mu telefonu, narzędzi albo danych, jest zepsute już za pierwszym razem. To nie jest zwykły raport bez zmian.
 - gotowe: skończony wynik, który może obejrzeć, albo odpowiedź, na którą czekał. Wpis z dopiskiem „JEGO PRZYPOMNIENIE” zawsze wchodzi (gotowe albo wiedz), także gdy mówi, że nic się nie zmieniło.
 - wiedz: fakt, który zmienia jego plany, pieniądze albo prawa.
 
 CO POMIJASZ
-Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyniki i salda handlu na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
+Liczniki i stan agenta („0 zablokowanych”, „73 zadania zamknięte”), wyniki i salda handlu na niby, listy ofert bez nowej ważnej pozycji, rzeczy, które agent naprawił po swojej stronie, raport, że nic się nie stało, stan, w którym wszystko jest w porządku (miejsce na dysku, bateria, opłacony plan), szczegóły techniczne, pytania, które agent może rozstrzygnąć sam, i pytania, których termin już minął. Zwykle z jednego dnia zostaje od zera do pięciu kart. Gdy nie ma nic ważnego, zwróć pustą listę. To dobra odpowiedź.
 
 ŁĄCZENIE
 - Jedna sprawa to jedna karta, choćby pisało o niej kilka wpisów albo agentów.
-- Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 3 pytaniami: najpierw te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę.
+- Jeden agent ma najwyżej jedną kartę „decyzja”, z najwyżej 3 pytaniami: najpierw te z najbliższym terminem, ważniejsze przed drobnymi. Tylko Jarvo, który mówi za całą flotę, może mieć ich więcej, po jednej na sprawę. Kilka drobnych zgód z jednego raportu (na przykład zmiany w instrukcjach agentów) to też jedna karta.
 - Sprawę z listy S podaj z jej numerem i tylko wtedy, gdy nowy wpis coś w niej zmienia. Podajesz wtedy całą kartę od nowa, razem z pytaniami, które dalej są aktualne. Bez zmiany jej nie zwracaj.
 - Gdy odpowiedział albo odłożył, nie pytaj drugi raz o to samo. Pokaż dopiero wynik.
 - Gdy jego wiadomość J rozstrzyga sprawę S, wpisz ją w „zamknij”: powod „zalatwione” (zdecydował albo zrobione) albo „odlozone” (napisał, że później). Tak samo gdy nowy wpis W mówi, że sprawa jest załatwiona albo naprawiona.
@@ -798,12 +798,13 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         }
     }
     if nowa.pytania.len() > bylo {
-        // tytuł jednej ze spraw nie opisuje już całej karty; pytania są zrozumiałe same
+        // tytuł jednej ze spraw nie opisuje już całej karty; z każdej zostaje jej pierwsze zdanie
         nowa.tytul = Tekst {
             pl: "Kilka pytań do Ciebie".to_owned(),
             en: "A few questions for you".to_owned(),
         };
-        nowa.zdania.clear();
+        nowa.zdania.truncate(1);
+        nowa.zdania.extend(stara.zdania.first().cloned());
     }
 }
 
