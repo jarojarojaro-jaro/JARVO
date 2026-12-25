@@ -207,6 +207,9 @@ function fmtT(s, fine) {
 }
 const fmtSek = (d) => `${L(String(+(+d).toFixed(2)).replace(".", ","), String(+(+d).toFixed(2)))} s`;
 const trNazwa = (type) => { const r = ED_PRZEJSCIA.find(([k]) => k === type); return r ? L(r[1], r[2]) : type; };
+// Karaoke: czasy słów liczą się od początku napisu, więc początek przesunięty o `d` s (przycięcie, podział) je zabiera.
+// Słowa sprzed początku mają czas ujemny: wyciągnięcie napisu z powrotem w lewo oddaje im właściwy moment.
+const edSlowaOd = (words, d) => words.map(([a, b, ...w]) => [+(a - d).toFixed(3), +(b - d).toFixed(3), ...w]);
 function layoutClips(clips) {
   let t = 0;
   return clips.map((c) => { const s = t; t += clipDur(c); return { c, start: s, end: t }; });
@@ -1457,7 +1460,8 @@ function VideoEditor({ path, onClose }) {
     if (sel && sel.type === "text") {
       const x = selItem;
       if (x && now > x.start + ED_MIN && now < x.end - ED_MIN) {
-        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now }, { ...y, id: edId("t"), start: now }] : [y])) }));
+        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now },
+          { ...y, id: edId("t"), start: now, ...(y.words ? { words: edSlowaOd(y.words, now - y.start) } : {}) }] : [y])) }));
         return;
       }
       return setCutHint(true);
@@ -1805,7 +1809,7 @@ function VideoEditor({ path, onClose }) {
     drag(e, (d) => {
       if (edge === "l") {
         const ns = clamp(snap(a + d, [a]), 0, b - ED_MIN);
-        upd("text", x.id, { start: ns, ...(x.words ? { words: x.words.map((w) => [+(w[0] - (ns - a)).toFixed(3), +(w[1] - (ns - a)).toFixed(3), w[2]]) } : {}) }, true);
+        upd("text", x.id, { start: ns, ...(x.words ? { words: edSlowaOd(x.words, ns - a) } : {}) }, true);
       }
       else if (edge === "r") upd("text", x.id, { end: clamp(snap(b + d, [b]), a + ED_MIN, total) }, true);
       else { const len = b - a; const s = clamp(snap(a + d, [a, b]), 0, Math.max(0, total - len)); upd("text", x.id, { start: s, end: s + len }, true); }

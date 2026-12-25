@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Edytor filmu: podzielony napis karaoke w drugiej części podświetla dalej właściwe słowo, a nie znów pierwsze.
 - Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.
 - Pliki z kluczami ani przez chwilę nie są czytelne dla innych użytkowników tego samego komputera.
 - Zgoda na płatność nie idzie do agenta, gdy w tej samej chwili wysyłasz nową wiadomość: panel mówi, że rozmowa się zmieniła.

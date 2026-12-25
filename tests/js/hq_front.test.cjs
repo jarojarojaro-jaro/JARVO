@@ -3536,6 +3536,30 @@ test("Edytor: zamknięcie wysyła zmianę, na którą czeka autozapis, a zapisy 
   assert.strictEqual(z.zalegly(), null, "bez zmian nic nie wysyła");
 });
 
+// Funkcja edytora wzięta ze źródła po nazwie; `wew` = funkcja w środku VideoEditor (wcięcie 2). Reszta to jej otoczenie.
+const zEdytora = (nazwy, { wew = [], ctx = {} } = {}) => {
+  const kod = ["44-napisy.js", "45-edytor.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
+  const wez = (n) => (kod.match(new RegExp(`^(?:async )?function ${n}\\(.*?^}`, "ms")) || kod.match(new RegExp(`^const ${n} = .*?;(?: *//[^\\n]*)?$`, "ms")) || [""])[0];
+  const zeSrodka = wew.map((n) => kod.match(new RegExp(`^  (?:async )?function ${n}\\(.*?^  }`, "ms"))[0]);
+  return vm.runInContext([...nazwy.map(wez), ...zeSrodka].join("\n") + `\n;({ ${[...nazwy.filter((n) => wez(n)), ...wew].join(", ")} })`, vm.createContext(ctx));
+};
+const OS_EDYTORA = ["clipDur", "layoutClips", "remapTimes", "przypiete", "typoNaOsi", "typoPrzesun", "edSlowaOd"];
+
+test("Edytor: druga część podzielonego napisu karaoke podświetla dalej to samo słowo", () => {
+  const napis = { id: "t1", start: 10, end: 13, hl: "#f00", text: "raz dwa trzy", words: [[0, 0.8, "raz"], [1, 1.8, "dwa"], [2, 2.8, "trzy"]] };
+  let P = { texts: [napis], clips: [] };
+  const M2 = zEdytora([...OS_EDYTORA, "karaokeWords", "karaokeIndex"], { wew: ["split"], ctx: {
+    p: P, sel: { type: "text", id: "t1" }, selItem: napis, tRef: { current: 11.4 }, ED_MIN: 0.1, edId: (x) => `${x}2`,
+    setCutHint() {}, setSel() {}, H: { apply: (f) => { P = f(P); } } } });
+  M2.split();
+  const [a, b] = P.texts;
+  eq([a.start, a.end, b.start, b.end], [10, 11.4, 11.4, 13]);
+  assert.strictEqual(M2.karaokeIndex(a, 11.3), 1);
+  assert.strictEqual(M2.karaokeIndex(b, 11.4), 1, "po cięciu dalej „dwa”, nie od początku");
+  assert.strictEqual(M2.karaokeIndex(b, 12.1), 2);
+  eq(napis.words[0], [0, 0.8, "raz"]);
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
