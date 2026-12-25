@@ -735,7 +735,8 @@ pub fn pasujace_zadania(zadania: Vec<String>, wpisy: &[Wpis], sprawy: &[Sprawa])
 /// Zlecenie wychodzi tylko wtedy, gdy jest pytaniem, które stoi w linii wpisu agenta, a rzecz nie wymaga właściciela:
 /// jego tożsamości, firmy, pisma ani publikacji na jego stronie. Odpowiedź, którą już dał, wraca do agenta, ale o
 /// pieniądzach tylko z karty: że to była zgoda na płatność, uznał model po jednym wspólnym słowie.
-pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
+/// `pelne`: cała treść wpisów po identyfikatorze.
+pub fn zlecenie_dozwolone(z: &Zlecenie, pelne: &HashMap<String, String>) -> bool {
     if z.slowa.is_some() {
         return !PIENIADZE.is_match(&z.pytanie);
     }
@@ -747,10 +748,10 @@ pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
         && !START_BIZNESU.is_match(&z.pytanie)
         && !OSOBISTE.is_match(&z.pytanie)
         && !slowa.is_empty()
-        && wpisy
+        && z.zrodla
             .iter()
-            .filter(|w| z.zrodla.contains(&w.id))
-            .flat_map(|w| w.tekst.lines())
+            .filter_map(|id| pelne.get(id))
+            .flat_map(|t| t.lines())
             .any(|l| slowa.intersection(&znaczace(l)).count() as f64 >= POKRYTE * slowa.len() as f64)
 }
 
@@ -1542,20 +1543,23 @@ pub fn przyjmij(
                 if NA_NIBY.is_match(tresc) || OCZYWISTE.is_match(tresc) {
                     continue;
                 }
-                // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, więc pytanie zostaje
-                if let Some(zasada) = ogolna
-                    && !nalezy_do_niego(powod, tresc)
-                {
-                    let wpis = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z));
-                    if let Some(w) = wpis {
-                        wynik.zlecenia.push(Zlecenie {
+                // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, a czego nie wolno mu zlecić,
+                // tego nie dostanie: w obu razach pytanie zostaje na karcie
+                let zlecenie = ogolna
+                    .filter(|_| !nalezy_do_niego(powod, tresc))
+                    .and_then(|zasada| {
+                        let w = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z))?;
+                        Some(Zlecenie {
                             profil: w.profil.clone(),
                             pytanie: bez_myslnikow(tresc),
                             zrodla: vec![w.id.clone()],
                             zasada,
                             slowa: None,
-                        });
-                    }
+                        })
+                    })
+                    .filter(|z| zlecenie_dozwolone(z, pelne));
+                if let Some(z) = zlecenie {
+                    wynik.zlecenia.push(z);
                     sp.odrzucone.push(format!("{AGENT_SAM}: {tresc}"));
                     oddane.push(tresc.to_owned());
                     continue;
@@ -1712,20 +1716,27 @@ pub fn przyjmij(
         let wpis = zrodla.first().and_then(|n| wpisy.get(n.checked_sub(1)?));
         let zasada = v.get("zasada").and_then(|z| numer(z, 'Z'));
         let pytanie = bez_myslnikow(pole(v, "pytanie"));
-        if let (Some(w), Some(zasada)) = (wpis, zasada)
-            && dla_agenta("", &pytanie)
-        {
-            for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
-                bez_osieroconych(k, std::slice::from_ref(&pytanie));
-            }
-            wynik.zlecenia.push(Zlecenie {
-                profil: w.profil.clone(),
-                pytanie,
-                zrodla: vec![w.id.clone()],
-                zasada,
-                slowa: None,
-            });
+        let (Some(w), Some(zasada)) = (wpis, zasada) else {
+            continue;
+        };
+        let z = Zlecenie {
+            profil: w.profil.clone(),
+            pytanie,
+            zrodla: vec![w.id.clone()],
+            zasada,
+            slowa: None,
+        };
+        // odrzucone tutaj, a nie na końcu biegu: `pominiete` przypomni modelowi o tym pytaniu
+        if !dla_agenta("", &z.pytanie) || !zlecenie_dozwolone(&z, pelne) {
+            wynik
+                .odrzucone
+                .push(format!("tego agent nie rozstrzygnie sam: {}", z.pytanie));
+            continue;
         }
+        for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
+            bez_osieroconych(k, std::slice::from_ref(&z.pytanie));
+        }
+        wynik.zlecenia.push(z);
     }
     for v in lista(&dane, "zamknij") {
         let Some(id) = v.get("sprawa").and_then(|s| numer(s, 'S')).map(|n| n as i64) else {
@@ -3185,7 +3196,7 @@ mod testy {
             "Czy pokryć opłatę startową?",
         ] {
             assert!(nalezy_do_niego("platnosc", t), "{t}");
-            let w = [wpis("a", "jarvo-hacker", t)];
+            let w = pelne(&[wpis("a", "jarvo-hacker", t)]);
             for slowa in [None, Some(1)] {
                 let z = Zlecenie {
                     profil: "jarvo-hacker".to_owned(),
@@ -3222,6 +3233,7 @@ mod testy {
             "jarvo-hacker",
             "Do Ciebie:\n1. Zapisać nas na Sarvam przez przeglądarkę?\n2. Założyć konto Pi z weryfikacją tożsamości?",
         )];
+        let w = pelne(&w);
         let wolno = |pytanie: &str| {
             let z = Zlecenie {
                 profil: "jarvo-hacker".to_owned(),

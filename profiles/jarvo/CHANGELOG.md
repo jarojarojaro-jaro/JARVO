@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pytanie agenta o umowę, weryfikację tożsamości albo wniosek do urzędu nie ginie już między Tobą a agentem: stoi na karcie, dopóki nie odpowiesz.
 - Pytanie o zakup, odnowienie, rezerwację albo reklamę nie wraca już do agenta z poleceniem „zdecyduj sam”, nawet gdy agent zapyta o nie nietypowym słowem: czeka na Ciebie.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.

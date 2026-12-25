@@ -838,7 +838,7 @@ impl Archiwum {
                 Ok(p) => {
                     poprawione = p;
                     wynik.zlecenia.retain(|z| {
-                        let tak = red::zlecenie_dozwolone(z, &w.wpisy);
+                        let tak = red::zlecenie_dozwolone(z, &w.pelne);
                         if !tak {
                             wynik
                                 .odrzucone
@@ -1836,6 +1836,66 @@ mod testy {
                  {sql}"
             ))
             .unwrap();
+    }
+
+    #[test]
+    fn pytanie_ktorego_nie_wolno_zlecic_agentowi_zostaje_u_wlasciciela() {
+        for (powod, pytanie, wiersz) in [
+            ("cel", "Czy podpisać umowę z drukarnią na 12 miesięcy?", ""),
+            ("reka", "Czy przejść weryfikację KYC na giełdzie Kraken?", ""),
+            ("gust", "Czy przenieść stronę na domenę piekarnia-tomka.pl?", ""),
+            ("cel", "Czy złożyć wniosek o dotację w urzędzie pracy?", ""),
+            (
+                "cel",
+                "Czy zgłosić projekt do konkursu Fireworks?",
+                "Fireworks: budujemy demo czy odpuszczamy?",
+            ),
+            (
+                "cel",
+                "Czy wysłać wniosek do urzędu pracy?",
+                "Should we send the application to the job office?",
+            ),
+        ] {
+            let p = Proba::nowa();
+            let jarvo = p.kat.path().join("jarvo");
+            std::fs::create_dir_all(jarvo.join("knowledge/orzeczenia")).unwrap();
+            std::fs::create_dir_all(jarvo.join("state")).unwrap();
+            std::fs::write(
+                jarvo.join("knowledge/orzeczenia/hacker.md"),
+                "---\ntyp: orzeczenia\n---\n# Orzeczenia: Hacker\n\n## Linie\n- 2026-12-01 · [hacker] Hacker robi bez pytania wszystko poza płatnościami. (źródło: właściciel)\n",
+            )
+            .unwrap();
+            let a = Archiwum::z_parametrami(
+                p.kat.path().to_path_buf(),
+                jarvo.join("state/raporty.db"),
+                str::to_owned,
+                || TERAZ,
+            );
+            let p = Proba { a, ..p };
+            let wiersz = if wiersz.is_empty() { pytanie } else { wiersz };
+            p.wpis(
+                "w1",
+                TERAZ - 60.0,
+                &format!("Drukarnia, Kraken i Fireworks czekają.\n\nDo decyzji:\n1. {wiersz}"),
+                false,
+            );
+            let karta = json!({"karty": [{"sprawa": null, "rodzaj": "decyzja", "tytul": {"pl": "Sprawa czeka", "en": "Waiting"},
+                "zdania": [{"pl": "Sprawa czeka na decyzję.", "en": "It waits for you.", "z": ["W1"]}],
+                "pytania": [{"pl": pytanie, "en": "Should we?", "z": ["W1"], "powod": powod, "radzi": null}], "link": null}], "zamknij": []});
+            // sędzia też próbuje oddać je agentowi
+            p.a.redaguj(TERAZ, false, &mut |s, _| {
+                Ok(if s == sedzia::SYSTEM {
+                    r#"{"karty":[{"k":"K1","zostaje":true,"pytania":[{"p":"P1","werdykt":"agent","z":["Z1"]}]}]}"#
+                        .to_owned()
+                } else {
+                    karta.to_string()
+                })
+            })
+            .unwrap();
+            let na_karcie = p.grupa("wierzch").iter().any(|k| k["pytania"][0]["pl"] == pytanie);
+            assert!(na_karcie, "{powod}: {pytanie} {:?}", p.grupa("wierzch"));
+            assert!(p.a.do_wyslania().unwrap().is_empty(), "{pytanie}");
+        }
     }
 
     #[test]
