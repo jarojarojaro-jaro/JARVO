@@ -3255,7 +3255,7 @@ fn cmd_paleta(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu
             if let Some(k) = w.get("kolor").and_then(Dane::as_str).filter(|s| !s.is_empty()) {
                 kolory.insert(k.to_owned());
             }
-            if w.get("styl").is_some_and(|s| s.rowny_str("tlo")) {
+            if w.get("plyta").is_some_and(Dane::prawda) || w.get("styl").is_some_and(|s| s.rowny_str("tlo")) {
                 plytki += 1;
             }
         }
@@ -3949,5 +3949,38 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi, w_osobnym_procesie};
+
+    #[test]
+    fn raport_palety_liczy_slowa_na_plytkach() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        if let Some(wynik) = w_osobnym_procesie("typografia::testy::raport_palety_liczy_slowa_na_plytkach", &[]) {
+            let ekran = String::from_utf8_lossy(&wynik.stdout);
+            assert!(ekran.contains("· płytki: 2"), "{ekran}");
+            return;
+        }
+        let t = Katalog::nowy();
+        let film = t.sciezka().join("film.mp4");
+        lavfi("color=gray:s=320x180:r=10:d=2", &[], &film);
+        let projekt = json!({
+            "canvas": {"w": 320, "h": 180, "fps": 10},
+            "clips": [{"id": "c1", "src": film, "kind": "video", "in": 0, "out": 2, "speed": 1}],
+            "typo": {"bloki": [{"id": "b1", "start": 0, "end": 2, "slowa": [
+                {"tekst": "Mocne", "waga": 3, "kolor": "#FFFFFF", "plyta": true},
+                {"tekst": "jasne", "waga": 2, "kolor": "#FFFFFF", "styl": "tlo"},
+                {"tekst": "słowo", "waga": 1},
+            ]}]},
+        });
+        fs::write(edytor::project_path(&film), projekt.to_string()).unwrap();
+        let pola = json!({"paleta": "#FFFFFF,#101010"});
+        assert_eq!(cmd_paleta(&film, pola.as_object().unwrap()).unwrap(), 0);
     }
 }

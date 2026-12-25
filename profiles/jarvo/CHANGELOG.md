@@ -190,6 +190,7 @@
 - W filmie z lektorem muzyka gra do końca i cichnie, zamiast urwać się razem z ostatnim słowem.
 - Krytyka filmu mówi wprost, że nie odczytała pliku, zamiast uznać go za dobry.
 - Na Linuksie z kilkoma kartami graficznymi napisy wypalają się na tej, która naprawdę koduje film.
+- Raport palety w typografii filmu podaje prawdziwą liczbę słów na płytkach.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 
