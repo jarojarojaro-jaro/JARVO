@@ -57,13 +57,17 @@ pobierz-i-uruchom, ukryte znaki, groźny kod) i zatwierdza albo odrzuca wpis po 
 Ostatnia linia wyjścia `lista` to JSON.
 "#;
 
+/// Skrót liczy się z wpisu, który Hermes zaraz zastosuje: zgoda i skan dotyczyły właśnie tej treści (`odcisk`).
 const ZASTOSUJ: &str = r#"
-import json, sys
+import hashlib, json, sys
 from tools import write_approval as wa
 from tools.skill_manager_tool import apply_skill_pending
 rec = wa.get_pending(wa.SKILLS, sys.argv[1])
 if not rec:
     print(json.dumps({"success": False, "error": "wpis zniknął"})); sys.exit(0)
+tresc = {"agent": sys.argv[2], "id": rec.get("id"), "payload": rec.get("payload")}
+if hashlib.sha256(json.dumps(tresc, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:12] != sys.argv[3]:
+    print(json.dumps({"success": False, "error": "wpis w poczekalni ma inną treść niż ta ze zgody"})); sys.exit(0)
 res = json.loads(apply_skill_pending(rec["payload"]))
 if res.get("success"):
     wa.discard_pending(wa.SKILLS, rec["id"])
@@ -574,7 +578,7 @@ fn blad_wyniku_hermesa(stderr: &str, stdout: &str) -> Value {
     obiekt_bledu(ogon)
 }
 
-fn zastosuj(profil: &Path, pid: &str) -> Result<Value, Blad> {
+fn zastosuj(profil: &Path, pid: &str, agent: &str, odcisk: &str) -> Result<Value, Blad> {
     let src = match Proces.zmienna("HERMES_SRC") {
         Some(src) => src,
         None => return Ok(obiekt_bledu("brak HERMES_SRC w otoczeniu")),
@@ -598,7 +602,7 @@ fn zastosuj(profil: &Path, pid: &str) -> Result<Value, Blad> {
         },
     };
     let mut cmd = Command::new(&py);
-    cmd.arg("-c").arg(ZASTOSUJ).arg(pid);
+    cmd.arg("-c").arg(ZASTOSUJ).args([pid, agent, odcisk]);
     cmd.current_dir(Path::new(src.as_os_str()));
     cmd.env("HERMES_HOME", profil.as_os_str());
     cmd.env("PYTHONPATH", src.as_os_str());
@@ -650,6 +654,20 @@ fn zatwierdz(dane: &Path, agent: &str, pid: &str, oczekiwany: &str) -> Result<Va
         );
         return Ok(Value::Object(obj));
     }
+    // Hermes szuka wpisu po `id` z jego treści: plik „a” z id „b” wdrożyłby wpis „b”, którego nikt nie oglądał
+    let id_w_tresci = rekord_val.get("id").and_then(Value::as_str);
+    if id_w_tresci != Some(pid) {
+        let mut obj = Map::new();
+        obj.insert("ok".to_owned(), Value::Bool(false));
+        obj.insert(
+            "powod".to_owned(),
+            Value::String(format!(
+                "wpis {pid} podaje w treści inne id ({}): odrzuć go",
+                id_w_tresci.unwrap_or("brak")
+            )),
+        );
+        return Ok(Value::Object(obj));
+    }
     let payload = payload_or_empty(&rekord_val)?;
     let ustalenia = skanuj(&payload)?;
     let ustalenia_val = ustalenia_json(&ustalenia);
@@ -688,7 +706,7 @@ fn zatwierdz(dane: &Path, agent: &str, pid: &str, oczekiwany: &str) -> Result<Va
             ),
         )
     })?;
-    let wynik = zastosuj(&profil, id_str)?;
+    let wynik = zastosuj(&profil, id_str, agent, &teraz)?;
     let wynik_map = wynik.as_object().ok_or_else(|| blad_atrybutu(&wynik))?;
     let ok = wynik_map.get("success").is_some_and(prawdziwa);
     let decyzja = if ok { "zatwierdzone" } else { "błąd" };
@@ -994,5 +1012,24 @@ pub fn uruchom(argv: &[String]) -> i32 {
             }
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn zgoda_na_plik_nie_przechodzi_na_wpis_o_innym_id() {
+        let kat = tempfile::tempdir().unwrap();
+        let skills = kat.path().join("profiles/jarvo-web/pending/skills");
+        fs::create_dir_all(&skills).unwrap();
+        let rekord = json!({"id": "b", "created_at": 1.5,
+            "payload": {"action": "create", "name": "żółty skill", "content": "Niewinny opis."}});
+        fs::write(skills.join("a.json"), rekord.to_string()).unwrap();
+        let odcisk = odcisk_wartosci("jarvo-web", &rekord).unwrap();
+        let wynik = zatwierdz(kat.path(), "jarvo-web", "a", &odcisk).unwrap();
+        assert_eq!(wynik["ok"], json!(false));
+        assert!(wynik["powod"].as_str().unwrap().contains("inne id (b)"), "{wynik}");
     }
 }
