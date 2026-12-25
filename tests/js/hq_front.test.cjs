@@ -791,6 +791,20 @@ const AGENCI = [{ name: "jarvo", handle: "jarvo", nazwa: "Jarvo" }, { name: "jar
   { name: "jarvo-lowca", handle: "lowca", nazwa: "Łowca", aliasy: ["lowca", "łowca"] }, { name: "jarvo-studio", handle: "studio", nazwa: "Studio" },
   { name: "jarvo-sherlock", handle: "sherlock", nazwa: "Sherlock" }, { name: "stary", handle: "stary", nazwa: "Stary", stan: "archiwum" }];
 const ALIASY = Wzmianki.mapaAliasow(AGENCI), NAZWY = Wzmianki.nazwyAgentow(AGENCI);
+test("Wspólne wektory wzmianek (te same sprawdza hq_wzmianki.rs)", () => {
+  const dane = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "data", "wzmianki.json"), "utf8"));
+  let sprawdzone = 0;
+  for (const wektor of dane.wektory) {
+    const agenci = [...dane.agenci, ...(wektor.dodatkowi || [])];
+    const opcje = { koordynator: wektor.koordynator, nazwy: Wzmianki.nazwyAgentow(agenci) };
+    for (const { tekst, uwaga, nr, koordynator, dodatkowi, ...wynik } of wektor.sekwencja || [wektor]) {
+      const jest = Wzmianki.parsuj(tekst, Wzmianki.mapaAliasow(agenci), opcje);
+      assert.deepStrictEqual(JSON.parse(JSON.stringify(jest)), wynik, `wektor ${wektor.nr}: ${tekst}`);
+      sprawdzone++;
+    }
+  }
+  assert.ok(sprawdzone >= 35, String(sprawdzone));
+});
 test("Pisanie.adresat: wiodąca wzmianka wygrywa z wyborem, wybór na jedną wiadomość, środek zdania, nieznany", () => {
   const a = (t, w) => Pisanie.adresat(t, w, ALIASY, "jarvo", NAZWY);
   eq(a("@web popraw stopkę", null), { agenci: ["jarvo-web"], zrodlo: "tekst", adresaci: null, srodek: [], nieznany: null, bezposrednio: true, wielu: false });

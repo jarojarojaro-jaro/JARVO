@@ -1,5 +1,5 @@
 {
- "opis": "Wektory parsera wzmianek (docs/HQ.md „Rozmowy”): hq/plugin/wzmianki.py i hq/web/src/12-wzmianki.js muszą dać ten sam wynik (tests/test_wzmianki.py). Parser jest bezstanowy: `sekwencja` to kolejne wiadomości jednego wątku i nic nie przechodzi z jednej na drugą. `agenci` = aktywna flota z fleet.yaml (test pilnuje zgodności), `dodatkowi` dochodzą w danym wektorze.",
+ "opis": "Wektory parsera wzmianek (docs/HQ.md „Rozmowy”): rust/jarvo-logika-panelu/src/hq_wzmianki.rs i hq/web/src/12-wzmianki.js muszą dać ten sam wynik (testy obu czytają ten plik). Parser jest bezstanowy: `sekwencja` to kolejne wiadomości jednego wątku i nic nie przechodzi z jednej na drugą. `agenci` to przykładowy skład floty, `dodatkowi` dochodzą w danym wektorze.",
  "koordynator": "jarvo",
  "agenci": [
   {
