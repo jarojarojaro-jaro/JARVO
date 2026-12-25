@@ -40,6 +40,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::sprawdz_przerwanie;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
+use jarvo_logika_instalacji::nadzorca::czas_lokalny_w;
 
 /// Domyślne progi patrolu (zmienne `JARVO_PATROL_*`).
 pub const READY_STALE_MIN_DOMYSLNA: i64 = 20;
@@ -966,7 +967,7 @@ pub fn analyze(data: &Value, now: f64, ust: &Ustawienia) -> Result<Value, Blad> 
                     let error = lm.get("error").and_then(Value::as_str).unwrap_or("").to_owned();
                     let godziny = times
                         .iter()
-                        .map(|t| format_godzina(t.as_f64().unwrap_or(0.0)))
+                        .map(|t| czas_lokalny_w(t.as_f64().unwrap_or(0.0) as i64, "%H:%M"))
                         .collect::<Vec<_>>()
                         .join(", ");
                     let ostatni = times.last().and_then(Value::as_i64).unwrap_or(0);
@@ -1380,54 +1381,6 @@ pub fn load_live(
         wynik.insert("index_brak".to_owned(), Value::String(as_posix(&index_file)));
     }
     Ok(Value::Object(wynik))
-}
-
-#[cfg(unix)]
-fn format_godzina(t: f64) -> String {
-    // SAFETY: wskaźnik na czas i lokalną strukturę tm są poprawne, localtime_r nie współdzieli stanu.
-    unsafe {
-        let czas = t as libc::time_t;
-        let mut tm: libc::tm = std::mem::zeroed();
-        if libc::localtime_r(&czas, &mut tm).is_null() {
-            return String::new();
-        }
-        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
-    }
-}
-
-#[cfg(windows)]
-fn format_godzina(t: f64) -> String {
-    use windows_sys::Win32::Foundation::{FILETIME, SYSTEMTIME};
-    use windows_sys::Win32::Storage::FileSystem::FileTimeToLocalFileTime;
-    use windows_sys::Win32::System::Time::FileTimeToSystemTime;
-    let sekundy = t as i128;
-    let ticks = (sekundy + 11_644_473_600i128) * 10_000_000i128;
-    let ticks = ticks as u64;
-    let ft = FILETIME {
-        dwLowDateTime: ticks as u32,
-        dwHighDateTime: (ticks >> 32) as u32,
-    };
-    // SAFETY: zerowa struktura FILETIME jest poprawna przed wypełnieniem.
-    let mut lokalny: FILETIME = unsafe { std::mem::zeroed() };
-    // SAFETY: wskaźniki na poprawne struktury FILETIME.
-    if unsafe { FileTimeToLocalFileTime(&ft, &mut lokalny) } == 0 {
-        return String::new();
-    }
-    // SAFETY: zerowa struktura SYSTEMTIME jest poprawna przed wypełnieniem.
-    let mut st: SYSTEMTIME = unsafe { std::mem::zeroed() };
-    // SAFETY: wskaźnik na lokalny FILETIME i lokalną strukturę SYSTEMTIME.
-    if unsafe { FileTimeToSystemTime(&lokalny, &mut st) } == 0 {
-        return String::new();
-    }
-    format!("{:02}:{:02}", st.wHour, st.wMinute)
-}
-
-#[cfg(not(any(unix, windows)))]
-fn format_godzina(t: f64) -> String {
-    let sekundy = t as i64;
-    let godzina = sekundy.div_euclid(3600).rem_euclid(24);
-    let minuta = sekundy.div_euclid(60).rem_euclid(60);
-    format!("{godzina:02}:{minuta:02}")
 }
 
 fn zapisz_plik(p: &Path, tekst: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
