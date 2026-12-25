@@ -11,11 +11,11 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
+  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -3025,6 +3025,7 @@ test("cięcie tekstem: zaznaczenie dwoma dotknięciami, wycięcie słów i ciszy
 });
 
 // ------------------------------------------------------------------------------------------------ Model lokalny (33-model-lokalny.js) i Pierwsze spotkanie (37-poznajmy.js)
+const KROKI_SRC = fs.readFileSync(path.join(SRC, "18-kroki-modelu.js"), "utf8") + "\n";
 test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przyciskiem Rozmawiaj", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
   assert.ok(!/[—–]/.test(zrodlo), "33-model-lokalny.js zawiera myślnik — lub –");
@@ -3071,13 +3072,10 @@ test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przycisk
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
-  const { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
+  const { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
 
   // pomocniki kroków, prędkości, czasu i jednego zdania błędu
-  eq([mlEtapIndeks({ etap: "silnik" }), mlEtapIndeks({ etap: "model" }), mlEtapIndeks({ etap: "uruchamianie" }),
-    mlEtapIndeks({ etap: "podpinanie" }), mlEtapIndeks({ etap: "gotowe" })], [0, 1, 2, 3, 4]);
-  eq([mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram llama.cpp…" }), mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram model Qwen…" })], [0, 1]);
   assert.strictEqual(mlFormatRozm(5900000000), "5,9 GB");
   assert.strictEqual(mlFormatPredkosc(42500000), "42,5 MB/s");
   assert.strictEqual(mlFormatEta(82), "zostało ok. 1 min 22 s");
@@ -3137,8 +3135,6 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: true } }, false), true);
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, false), false);
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, true), true);
-  eq([M.mozgLokalnyEtapIndeks({ etap: "silnik" }), M.mozgLokalnyEtapIndeks({ etap: "model" }),
-    M.mozgLokalnyEtapIndeks({ etap: "uruchamianie" }), M.mozgLokalnyEtapIndeks({ etap: "podpinanie" })], [0, 1, 2, 3]);
   assert.strictEqual(M.mozgLokalnyPredkosc(25000000), "25,0 MB/s");
   assert.strictEqual(M.mozgLokalnyEta(45), "zostało ok. 45 s");
   assert.strictEqual(M.mozgLokalnyJednoZdanie("Błąd sieci — sprawdź połączenie. Więcej szczegółów."), "Błąd sieci: sprawdź połączenie.");
@@ -3157,7 +3153,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
     zadanie: (m, u, c) => { wyslanePost.push([m, u, c]); return Promise.resolve({ instalacja: { trwa: true, etap: "silnik", procent: 0 } }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiaPoznania };", ctx, { filename: "37-poznajmy.js" });
+  vm.runInContext(KROKI_SRC + fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiaPoznania };", ctx, { filename: "37-poznajmy.js" });
   const planGotowy = {
     mozliwy: true, serwery: [],
     instalacja: {
@@ -3170,6 +3166,19 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.ok(w.some((x) => x.s.includes("data-lokalny-gotowe")), "po gotowe nie miga formularz pobierania");
   eq(gotoweWywolania, [{ dostawca: "local-ai", nazwa: "MiniCPM5", gotowosc: { model: { dostawca: "local-ai", polaczony: true }, rutyny: true } }]);
   eq(ctx.P.kwestiaPoznania("mozg", { start: true, model: false }), "mam_mozg");
+
+  // instalacja w toku: ten sam krok co w Ustawieniach (33-model-lokalny.js), także przy silniku MLX na Macu
+  const ust = vm.createContext({ ...ctx, L: (pl) => pl, useRef: (v) => ({ current: v }) });
+  vm.runInContext(KROKI_SRC + fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8") + "\n;globalThis.ML = { PasekPostepu };", ust, { filename: "33-model-lokalny.js" });
+  const stan = (drz) => drz.filter((x) => x.s.includes("data-stan=")).map((x) => [x.v[2], x.v[3]]);
+  for (const [inst, trwa] of [[{ etap: "start" }, "silnik"], [{ etap: "silnik", opis: "Pobieram silnik (mlx_lm)…" }, "silnik"], [{ etap: "pobieranie", opis: "Pobieram mlx-lm…" }, "silnik"],
+    [{ etap: "model", opis: "Pobieram model Qwen3-8B-MLX-4bit…" }, "model"], [{ etap: "uruchamianie" }, "uruchamianie"], [{ etap: "podpinanie" }, "podpinanie"]]) {
+    stany = []; refs = []; idx = 0; ridx = 0;
+    const instalacja = { trwa: true, procent: 10, ...inst };
+    const pierwsze = stan(drzewo(ctx.P.MozgLokalny({ gotowe() {}, plan: { mozliwy: true, serwery: [], instalacja }, odswiez: async () => null, domyslny: true, naChmure() {} })));
+    eq(pierwsze.find((k) => k[1] === "trwa"), [trwa, "trwa"]);
+    eq(pierwsze, stan(drzewo(ust.ML.PasekPostepu({ inst: instalacja }))));
+  }
 });
 
 test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon) i blokada na innym systemie", () => {
@@ -3198,7 +3207,7 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; efekty = []; return drzewo(ctx.ML.ModelLokalny({})); };
   ASYNC.push((async () => {
     rysuj();
@@ -3359,7 +3368,7 @@ test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przyci
     zadanie: (m, u, c) => { wywolania.push([m, u, c]); return Promise.resolve({ mozliwy: false, serwery: [], instalacja: {} }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; return drzewo(ctx.ML.ModelLokalny({})); };
   let w = rysuj();
   const sekcja = w.find((x) => x.s.includes("data-adres="));

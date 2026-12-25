@@ -521,22 +521,6 @@ function MozgNarzedzie({ gotowe, narzedzia, zwarta = false }) {
   </div>`;
 }
 
-const MOZG_LOKALNY_KROKI = ["silnik", "model", "uruchamianie", "podpinanie"];
-
-function mozgLokalnyEtapIndeks(inst) {
-  const etap = String((inst && inst.etap) || "").toLowerCase();
-  if (etap === "gotowe") return MOZG_LOKALNY_KROKI.length;
-  if (etap === "podpinanie") return 3;
-  if (etap === "uruchamianie") return 2;
-  if (etap === "model") return 1;
-  if (etap === "silnik" || etap === "start") return 0;
-  if (etap === "pobieranie") {
-    const op = String((inst && (inst.opis || inst.opis_en)) || "").toLowerCase();
-    return /(llama|silnik|engine|cudart)/.test(op) ? 0 : 1;
-  }
-  return 0;
-}
-
 function mozgLokalnyGotowy(inst, startowany = false) {
   return !!(inst && inst.etap === "gotowe" && (startowany || !inst.wynik || inst.wynik.domyslny !== false));
 }
@@ -667,8 +651,8 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
     : `${n} file${n === 1 ? "" : "s"}`);
 
   if (trwa) {
-    const aktywny = mozgLokalnyEtapIndeks(inst);
-    const krokId = MOZG_LOKALNY_KROKI[Math.min(aktywny, MOZG_LOKALNY_KROKI.length - 1)];
+    const aktywny = krokModelu(inst);
+    const krokId = KROKI_MODELU[Math.min(aktywny, KROKI_MODELU.length - 1)];
     const pobNum = Number(inst.pobrano || 0), razNum = Number(inst.razem || 0);
     const pob = fmt(pobNum), raz = fmt(razNum);
     let bps = Number(inst.predkosc_bps || 0);
@@ -698,7 +682,7 @@ function MozgLokalny({ gotowe, wejscie, plan, odswiez, ustawInstalacje, domyslny
         <div class="j-mozg-wyp" style=${{ width: `${Math.max(2, proc)}%` }}></div></div>
       ${meta.length > 0 && html`<small class="j-mozg-o j-mozg-meta" data-mozg-meta="">${meta.join(" · ")}</small>`}
       <ol class="j-mozg-kroki-inst" data-mozg-kroki="">
-        ${MOZG_LOKALNY_KROKI.map((k, i) => {
+        ${KROKI_MODELU.map((k, i) => {
           const st = i < aktywny ? "gotowy" : i === aktywny ? "trwa" : "czeka";
           return html`<li key=${k} class=${cx("j-mozg-krok-i", `is-${st}`)} data-krok=${k} data-stan=${st}>
             <span class="j-mozg-krok-zn" aria-hidden="true">${st === "gotowy" ? html`<${Ikona} n="check" r=${13}/>`
