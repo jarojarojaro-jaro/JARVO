@@ -94,20 +94,24 @@ const PUSTE: Slowa = Slowa::nowe(
         "want", "need", "going",
     ],
 );
-const MIESIACE: [(&str, &str); 12] = [
-    ("stycz", "janua"),
-    ("lut", "febru"),
-    ("mar", "march"),
-    ("kwie", "april"),
-    ("maj", "may"),
-    ("czerw", "june"),
-    ("lip", "july"),
-    ("sierp", "augus"),
-    ("wrze", "septe"),
-    ("pazdz", "octob"),
-    ("listo", "novem"),
-    ("grud", "decem"),
+/// Miesiące po polsku (w odmianie, bez ogonków) i po angielsku. Gwiazdka to początek słowa, a reszta stoi w całości, bo
+/// „czerwony”, „marchewka” i „majonez” to nie miesiące. Angielskiego „may” nie ma: to zwykle „może”.
+const MIESIACE: [&[&str]; 12] = [
+    &["styczen*", "styczni*", "january"],
+    &["luty", "lutego", "lutym", "february"],
+    &["marzec", "marca", "marcu", "marcem", "march"],
+    &["kwiecien*", "kwietnia", "kwietniu", "kwietniem", "april"],
+    &["maj", "maja", "maju", "majem"],
+    &["czerwiec", "czerwca", "czerwcu", "czerwcem", "june"],
+    &["lipiec", "lipca", "lipcu", "lipcem", "july"],
+    &["sierpien*", "sierpni*", "august"],
+    &["wrzesien*", "wrzesni*", "september"],
+    &["pazdziernik*", "october"],
+    &["listopad*", "november"],
+    &["grudzien*", "grudni*", "december"],
 ];
+const WCZORAJ: Slowa = Slowa::nowe(&["wczoraj"], &["yesterday"]);
+const DZISIAJ: Slowa = Slowa::nowe(&["dzis", "dzisiaj"], &["today"]);
 
 static SCIEZKA_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?:~|\.{0,2})?/[\w.@~-]+(?:/[\w.@~-]*)+|\b[A-Za-z]:\\\S+").expect("wzór ścieżki"));
@@ -529,37 +533,35 @@ fn odswiez_w(db: &Connection, rozmowy: &Connection, wszystko: bool) -> rusqlite:
 
 // ------------------------------------------------------------------------------------------------ szukanie
 
+/// Numer miesiąca od zera.
+fn miesiac(slowo: &str) -> Option<usize> {
+    MIESIACE.iter().position(|m| {
+        m.iter().any(|w| match w.strip_suffix('*') {
+            Some(poczatek) => slowo.starts_with(poczatek),
+            None => slowo == *w,
+        })
+    })
+}
+
+/// Słowo mówi, kiedy, a nie o czym.
+fn mowi_kiedy(slowo: &str) -> bool {
+    WCZORAJ.contains(slowo) || DZISIAJ.contains(slowo) || miesiac(slowo).is_some()
+}
+
 /// Dni, o które pyta wiadomość („w październiku”, „wczoraj”); lata rozstrzyga najbliższa przeszłość.
 fn okres(slowa: &[String], dzis: NaiveDate) -> Option<(NaiveDate, NaiveDate)> {
-    for s in slowa {
-        match s.as_str() {
-            "wczoraj" | "yesterday" => return dzis.pred_opt().map(|d| (d, d)),
-            "dzis" | "dzisiaj" | "today" => return Some((dzis, dzis)),
-            _ => {}
+    slowa.iter().find_map(|s| {
+        if WCZORAJ.contains(s) {
+            return dzis.pred_opt().map(|d| (d, d));
         }
-        // „maj”, „mar” i „lut” to też początki zwykłych słów, więc krótkie nazwy miesięcy muszą mieć ich odmianę
-        let numer = MIESIACE.iter().position(|(pl, en)| {
-            let polski = match *pl {
-                "maj" => matches!(s.as_str(), "maj" | "maja" | "maju" | "majem"),
-                "mar" => matches!(s.as_str(), "marzec" | "marca" | "marcu" | "marcem"),
-                "lut" => matches!(s.as_str(), "luty" | "lutego" | "lutym"),
-                "lip" => matches!(s.as_str(), "lipiec" | "lipca" | "lipcu" | "lipcem"),
-                pl => s.starts_with(pl),
-            };
-            polski || (*en != "may" && s.starts_with(en))
-        });
-        if let Some(m) = numer {
-            let rok = if m as u32 + 1 > dzis.month() {
-                dzis.year() - 1
-            } else {
-                dzis.year()
-            };
-            let od = NaiveDate::from_ymd_opt(rok, m as u32 + 1, 1)?;
-            let do_ = od.checked_add_months(chrono::Months::new(1))?.pred_opt()?;
-            return Some((od, do_));
+        if DZISIAJ.contains(s) {
+            return Some((dzis, dzis));
         }
-    }
-    None
+        let m = miesiac(s)? as u32 + 1;
+        let od = NaiveDate::from_ymd_opt(dzis.year() - i32::from(m > dzis.month()), m, 1)?;
+        let do_ = od.checked_add_months(chrono::Months::new(1))?.pred_opt()?;
+        Some((od, do_))
+    })
 }
 
 /// Notatka pokazana w przypomnieniu: z którego jest dnia i jakie słowa mają jej linie.
@@ -630,9 +632,7 @@ fn slowa_pytania(tekst: &str, o_slowa: bool) -> Vec<String> {
     let mut widziane = HashSet::new();
     let bez_pytania = slowa_lista(tekst)
         .into_iter()
-        .filter(|w| {
-            !(o_slowa && (O_SLOWACH.contains(&rdzen(w)) || okres(std::slice::from_ref(w), NaiveDate::MAX).is_some()))
-        })
+        .filter(|w| !(o_slowa && (O_SLOWACH.contains(&rdzen(w)) || mowi_kiedy(w))))
         .collect::<Vec<_>>()
         .join(" ");
     let mut q = rdzenie(&bez_pytania);

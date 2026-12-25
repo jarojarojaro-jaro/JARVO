@@ -324,6 +324,17 @@ fn miesiac_i_dzien_z_pytania_w_obu_jezykach() {
     );
     assert_eq!(o("co pisałem wczoraj").as_deref(), Some("2026-12-18 2026-12-18"));
     assert_eq!(o("i may have said it, a marka lipna, majonez"), None);
+    assert_eq!(o("co pisałem w grudniu").as_deref(), Some("2026-12-01 2026-12-31"));
+    assert_eq!(o("co mówiłem w czerwcu").as_deref(), Some("2026-06-01 2026-06-30"));
+    assert_eq!(o("co mówiłem o czerwonym swetrze, marchewce i listonoszu"), None);
+    // miesiąc mówi, kiedy, a nie o czym, więc nie liczy się do słów pytania; kolor się liczy
+    for (pytanie, slowa) in [
+        ("co mówiłem w grudniu o piecu", &["piecu"][..]),
+        ("what did I say in december about the oven", &["oven"]),
+        ("co mówiłem o czerwonym swetrze", &["czerw", "swetr"]),
+    ] {
+        assert_eq!(slowa_pytania(pytanie, true), slowa, "{pytanie}");
+    }
 }
 
 #[test]
