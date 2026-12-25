@@ -663,6 +663,19 @@ fn szukaj_wektorami_z(
     Ok(Some(najblizsze_wektory(&wiersze, &pytania, n, zakres)))
 }
 
+/// Zakres ścieżek dla wektorów przy szukaniu w folderze: część wspólna folderu i `zakres`. `None`, gdy się nie stykają.
+fn zakres_folderu(folder: Option<&str>, zakres: &[String]) -> Option<Vec<String>> {
+    let Some(folder) = folder.map(|f| f.trim_matches('/')).filter(|f| !f.is_empty()) else {
+        return Some(zakres.to_vec());
+    };
+    let prefiks = format!("{folder}/");
+    if zakres.is_empty() || zakres.iter().any(|z| z.ends_with('/') && prefiks.starts_with(z.as_str())) {
+        return Some(vec![prefiks]);
+    }
+    let wezsze: Vec<String> = zakres.iter().filter(|z| z.starts_with(&prefiks)).cloned().collect();
+    (!wezsze.is_empty()).then_some(wezsze)
+}
+
 /// `Indeks.szukaj_wektorami(osadzacz, q, n, zakres)`.
 pub fn szukaj_wektorami(
     ix: &Indeks,
@@ -919,7 +932,10 @@ pub fn szukaj_i_tematy(
         } else {
             WEKTOROW_W_RANKINGU
         };
-        wek = szukaj_wektorami_z(ix, klient, q, n + zapas, opcje.zakres, &aliasy)?;
+        // folder zawęża już samo szukanie: inaczej bliższe notatki z innych folderów zajmują całą czołówkę
+        if let Some(zakres) = zakres_folderu(folder, opcje.zakres) {
+            wek = szukaj_wektorami_z(ix, klient, q, n + zapas, &zakres, &aliasy)?;
+        }
         if osobno && let Some(w) = wek.take() {
             let mut w = wyjmij_tematy(w, |x| x.0.as_str(), &mut miejsca);
             w.truncate(n);
@@ -1606,6 +1622,25 @@ mod testy_folderu {
     use jarvo_fundament::testowe::Katalog;
     use jarvo_skarbiec::skarbiec::{Skarbiec, sklej};
     use serde_json::{Map, json};
+
+    #[test]
+    fn wektory_szukaja_w_folderze_a_nie_w_calym_skarbcu() {
+        let z = |l: &[&str]| l.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        assert_eq!(zakres_folderu(None, &z(&["user/"])), Some(z(&["user/"])));
+        assert_eq!(zakres_folderu(Some("inspiracje"), &[]), Some(z(&["inspiracje/"])));
+        assert_eq!(zakres_folderu(Some("inspiracje/"), &z(&["inspiracje/", "user/"])), Some(z(&["inspiracje/"])));
+        assert_eq!(zakres_folderu(Some("projekty"), &z(&["projekty/sklep/", "user/"])), Some(z(&["projekty/sklep/"])));
+        assert_eq!(zakres_folderu(Some("inspiracje"), &z(&["user/"])), None);
+        // 60 bliższych wektorów z innego folderu nie zasłania jedynego z szukanego
+        let wektor = |x: f32| [x, 1.0f32].iter().flat_map(|f| f.to_le_bytes()).collect::<Vec<u8>>();
+        let mut wiersze: Vec<(String, Vec<u8>)> = (0..60).map(|i| (format!("projekty/hosting {i}"), wektor(1.0))).collect();
+        wiersze.push(("inspiracje/strona".to_owned(), wektor(0.2)));
+        let pytania = vec![vec![1.0f32, 1.0]];
+        let w_calym = najblizsze_wektory(&wiersze, &pytania, 10, &[]);
+        assert!(w_calym.iter().all(|(s, _)| s.starts_with("projekty/")));
+        let w_folderze = najblizsze_wektory(&wiersze, &pytania, 10, &zakres_folderu(Some("inspiracje"), &[]).unwrap());
+        assert_eq!(w_folderze.iter().map(|(s, _)| s.as_str()).collect::<Vec<_>>(), ["inspiracje/strona"]);
+    }
 
     #[test]
     fn szukanie_w_folderze_widzi_notatke_spoza_czolowki_calego_skarbca() {
