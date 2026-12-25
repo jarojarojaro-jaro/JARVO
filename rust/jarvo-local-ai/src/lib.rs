@@ -19,8 +19,9 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
+use jarvo_install_fleet::envfile::klucz_local_ai;
 use jarvo_logika_instalacji::instalator::{self, BladI};
-use jarvo_logika_instalacji::local_ai::{self, ListaArg, PlanWynik};
+use jarvo_logika_instalacji::local_ai::{self, BrakModeli, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
 use jarvo_logika_instalacji::telefon;
@@ -336,22 +337,26 @@ fn plan_wynik(wynik: Result<Value, BladL>) -> Result<PlanWynik, Blad> {
 
 #[derive(Debug)]
 pub(crate) struct InterfejsLocalAi {
+    /// Układ instalacji: ustawienie i klucz podłączonego serwera (brak przy samym składaniu wpisu).
+    u: Option<Uklad>,
     env: HashMap<String, String>,
     pola: Value,
     app: PathBuf,
 }
 
 impl InterfejsLocalAi {
-    pub(crate) fn nowy(_u: &Uklad, env: &HashMap<String, String>, pola: &Value, app: PathBuf) -> Self {
+    pub(crate) fn nowy(u: &Uklad, env: &HashMap<String, String>, pola: &Value, app: PathBuf) -> Self {
         InterfejsLocalAi {
+            u: Some(u.clone()),
             env: env.clone(),
             pola: pola.clone(),
             app,
         }
     }
 
-    pub(crate) fn z_ustawien(_u: &Uklad, env: &[(String, String)]) -> Self {
+    pub(crate) fn z_ustawien(u: &Uklad, env: &[(String, String)]) -> Self {
         InterfejsLocalAi {
+            u: Some(u.clone()),
             env: env.iter().cloned().collect(),
             pola: Value::Null,
             app: PathBuf::new(),
@@ -360,6 +365,7 @@ impl InterfejsLocalAi {
 
     pub(crate) fn pusty() -> Self {
         InterfejsLocalAi {
+            u: None,
             env: HashMap::new(),
             pola: Value::Null,
             app: PathBuf::new(),
@@ -380,11 +386,11 @@ impl local_ai::Interfejs for InterfejsLocalAi {
     type Blad = Blad;
     type Restart = (String, String);
 
-    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Option<Vec<u8>>, Blad> {
+    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Blad> {
         let limit = if czas.is_finite() && czas > 0.0 {
             Duration::try_from_secs_f64(czas).unwrap_or(Duration::from_secs(60))
         } else {
-            return Ok(None);
+            return Ok(Err(BrakModeli::Cisza));
         };
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(limit)
@@ -397,20 +403,23 @@ impl local_ai::Interfejs for InterfejsLocalAi {
         }
         let odpowiedz = match zapytanie.call() {
             Ok(odpowiedz) => odpowiedz,
-            Err(_) => return Ok(None),
+            Err(ureq::Error::Status(401 | 403, _)) => return Ok(Err(BrakModeli::Klucz)),
+            Err(_) => return Ok(Err(BrakModeli::Cisza)),
         };
-        if odpowiedz.status() >= 400 {
-            return Ok(None);
-        }
         let mut dane = Vec::new();
-        match odpowiedz.into_reader().read_to_end(&mut dane) {
-            Ok(_) => Ok(Some(dane)),
-            Err(_) => Ok(None),
-        }
+        Ok(match odpowiedz.into_reader().read_to_end(&mut dane) {
+            Ok(_) => Ok(dane),
+            Err(_) => Err(BrakModeli::Cisza),
+        })
     }
 
-    fn wywolaj_modele(&mut self, adres: &str) -> Result<Value, Blad> {
-        local_ai::modele(adres, local_ai::CZAS_S, "", self)
+    fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
+        let klucz = self
+            .u
+            .as_ref()
+            .map(|u| klucz_local_ai(&local_ai::ustawienie(u), &u.dane, adres))
+            .unwrap_or_default();
+        local_ai::modele(adres, local_ai::CZAS_S, &klucz, self)
     }
 
     fn wywolaj_ustawienie(&mut self, u: &Uklad) -> Result<Value, Blad> {
@@ -628,5 +637,76 @@ mod testy {
         let (wynik, opis) = restart_bramy_gdy_wolno(&u, &HashMap::new()).unwrap();
         assert_eq!(wynik, "nie_sprawdze", "{opis}");
         assert!(opis.contains("kanban.db"), "{opis}");
+    }
+
+    /// Serwer modeli, który wpuszcza tylko z kluczem `dobry`.
+    fn serwer_z_kluczem() -> String {
+        let gniazdo = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for mut klient in gniazdo.incoming().flatten() {
+                let mut dane = Vec::new();
+                let mut porcja = [0u8; 4096];
+                while !dane.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match io::Read::read(&mut klient, &mut porcja) {
+                        Ok(n) if n > 0 => dane.extend_from_slice(&porcja[..n]),
+                        _ => break,
+                    }
+                }
+                let wpuszcza = String::from_utf8_lossy(&dane).contains("Bearer dobry\r\n");
+                let (kod, tresc) = if wpuszcza {
+                    ("200 OK", r#"{"data": [{"id": "qwen", "context_length": 4096}]}"#)
+                } else {
+                    ("401 Unauthorized", "{}")
+                };
+                let _ = write!(
+                    klient,
+                    "HTTP/1.1 {kod}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{tresc}",
+                    tresc.len()
+                );
+            }
+        });
+        adres
+    }
+
+    #[test]
+    fn status_podaje_klucz_a_odrzucony_nazywa_po_imieniu() {
+        const NAZWA: &str = "testy::status_podaje_klucz_a_odrzucony_nazywa_po_imieniu";
+        if let Some(root) = std::env::var_os("JARVO_PROBA_STATUS") {
+            let u = uklad(Path::new(&root));
+            polecenie(&u, &HashMap::new(), &serde_json::json!({"local_ai_polecenie": "status"})).unwrap();
+            return;
+        }
+        let t = jarvo_fundament::testowe::Katalog::nowy();
+        let u = uklad(t.sciezka());
+        let adres = serwer_z_kluczem();
+        let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true});
+        std::fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
+        let status = |klucz: &str| {
+            std::fs::write(u.dane.join(".env"), format!("LOCAL_AI_API_KEY={klucz}\n")).unwrap();
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAZWA, "--nocapture"])
+                .env("JARVO_PROBA_STATUS", t.sciezka())
+                .output()
+                .unwrap();
+            String::from_utf8(wynik.stdout).unwrap()
+        };
+        let dobry = status("dobry");
+        assert!(dobry.contains("modele: qwen (4096)"), "{dobry}");
+        let zly = status("zly");
+        assert!(zly.contains("odrzucił zapisany klucz"), "{zly}");
+        assert!(!zly.contains("nie odpowiada"), "{zly}");
+    }
+
+    #[test]
+    fn klucz_idzie_tylko_do_serwera_do_ktorego_go_podano() {
+        let t = jarvo_fundament::testowe::Katalog::nowy();
+        let u = uklad(t.sciezka());
+        std::fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=k\n").unwrap();
+        let ust = serde_json::json!({"adres": "https://moj.serwer/v1/", "z_kluczem": true});
+        assert_eq!(klucz_local_ai(&ust, &u.dane, "https://moj.serwer/v1"), "k");
+        assert_eq!(klucz_local_ai(&ust, &u.dane, "https://obcy.serwer/v1"), "");
+        let bez = serde_json::json!({"adres": "https://moj.serwer/v1"});
+        assert_eq!(klucz_local_ai(&bez, &u.dane, "https://moj.serwer/v1"), "");
     }
 }

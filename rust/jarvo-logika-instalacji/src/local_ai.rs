@@ -47,6 +47,15 @@ pub enum ListaArg<'a> {
     Wartosc(&'a Value),
 }
 
+/// Dlaczego `<adres>/models` nie dał listy modeli.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BrakModeli {
+    /// Serwer nie odpowiada.
+    Cisza,
+    /// Serwer nie wpuszcza bez klucza albo odrzucił klucz (401, 403).
+    Klucz,
+}
+
 /// Wynik wywołania planu albo instalacji lokalnej: słownik planu albo złapany `BladInstalacjiLokalnej`.
 #[derive(Debug, Clone)]
 pub enum PlanWynik {
@@ -64,10 +73,10 @@ pub trait Interfejs {
     /// Wynik `telefon.restart_bramy_gdy_wolno` (w Pythonie krotka, w testach dowolny typ).
     type Restart;
 
-    /// HTTP GET `<url>` z nagłówkiem Bearer, gdy `klucz` niepusty; `None` = OSError albo ValueError.
-    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Option<Vec<u8>>, Self::Blad>;
-    /// `modele(adres)` z modułu.
-    fn wywolaj_modele(&mut self, adres: &str) -> Result<Value, Self::Blad>;
+    /// HTTP GET `<url>` z nagłówkiem Bearer, gdy `klucz` niepusty.
+    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Self::Blad>;
+    /// `modele(adres)` z modułu, z zapisanym kluczem serwera, gdy `adres` to podłączony serwer.
+    fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Self::Blad>;
     /// `ustawienie(u)` z modułu.
     fn wywolaj_ustawienie(&mut self, u: &Uklad) -> Result<Value, Self::Blad>;
     /// `wpis(d, lista)` z modułu.
@@ -312,13 +321,28 @@ pub fn ustawienie(u: &Uklad) -> Value {
     wczytaj_json(&zlacz(&u.stan, PLIK))
 }
 
-/// `{id: {"context_length": n}}` z `<adres>/models`; serwer niedostępny = `{}`.
-pub fn modele<I: Interfejs>(adres: &str, czas: f64, klucz: &str, i: &mut I) -> Result<Value, I::Blad> {
+/// Czy zapisany klucz serwera jest dla `adres`: klucz idzie tylko do serwera, do którego właściciel go podał.
+pub fn klucz_dla_adresu(ustawienie: &Value, adres: &str) -> bool {
+    let pole = |k: &str| ustawienie.get(k).filter(|v| prawdziwa(v));
+    pole("z_kluczem").is_some()
+        && pole("adres").is_some_and(|a| tekst_pythona(a).trim().trim_end_matches('/') == adres.trim_end_matches('/'))
+}
+
+/// `{id: {"context_length": n}}` z `<adres>/models`; odpowiedź, która nie jest listą modeli = `{}`.
+pub fn modele<I: Interfejs>(
+    adres: &str,
+    czas: f64,
+    klucz: &str,
+    i: &mut I,
+) -> Result<Result<Value, BrakModeli>, I::Blad> {
     let url = format!("{}/models", adres.trim_end_matches('/'));
-    let bajty = match i.pobierz_http(&url, czas, klucz)? {
-        Some(bajty) => bajty,
-        None => return Ok(Value::Object(Map::new())),
-    };
+    match i.pobierz_http(&url, czas, klucz)? {
+        Ok(bajty) => lista_modeli(bajty).map(Ok).map_err(Into::into),
+        Err(brak) => Ok(Err(brak)),
+    }
+}
+
+fn lista_modeli(bajty: Vec<u8>) -> Result<Value, Blad> {
     let tekst = match String::from_utf8(bajty) {
         Ok(tekst) => tekst,
         Err(_) => return Ok(Value::Object(Map::new())),
@@ -337,10 +361,10 @@ pub fn modele<I: Interfejs>(adres: &str, czas: f64, klucz: &str, i: &mut I) -> R
             Value::Array(lista) => lista,
             Value::String(_) | Value::Object(_) => puste.as_slice(),
             inne => {
-                return Err(I::Blad::from(Blad::komunikat(
+                return Err(Blad::komunikat(
                     Rodzaj::ZlyTyp,
                     format!("'{}' object is not iterable", typ_pythona(inne)),
-                )));
+                ));
             }
         },
         _ => &puste,
@@ -361,10 +385,10 @@ pub fn modele<I: Interfejs>(adres: &str, czas: f64, klucz: &str, i: &mut I) -> R
                     Some(meta) if prawdziwa(meta) => match meta {
                         Value::Object(mapa_meta) => mapa_meta.get("n_ctx"),
                         inne => {
-                            return Err(I::Blad::from(Blad::komunikat(
+                            return Err(Blad::komunikat(
                                 Rodzaj::BrakAtrybutu,
                                 format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-                            )));
+                            ));
                         }
                     },
                     _ => None,
@@ -394,7 +418,7 @@ pub fn wpis<I: Interfejs>(d: &Value, lista: Option<&Value>, i: &mut I) -> Result
     let adres = tekst_lub(pobierz(d, "adres")?, ADRES);
     let lista = match lista {
         Some(v) => v.clone(),
-        None => i.wywolaj_modele(&adres)?,
+        None => i.wywolaj_modele(&adres)?.unwrap_or_default(),
     };
     let nazwa = tekst_lub(pobierz(d, "nazwa")?, NAZWA);
     let mut w = Map::new();
@@ -517,6 +541,16 @@ pub fn klucze<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<Value, I::Blad> {
     Ok(Value::Object(out))
 }
 
+/// Lista modeli (pusta, gdy jej nie ma) i powód pustej listy słowami dla właściciela.
+fn lista_albo_powod(modele: Result<Value, BrakModeli>) -> (Value, &'static str) {
+    let powod = if modele == Err(BrakModeli::Klucz) {
+        "serwer nie wpuszcza bez klucza albo odrzucił zapisany klucz; podaj go w aplikacji (Model na tym komputerze, Inny adres)"
+    } else {
+        "serwer nie odpowiada"
+    };
+    (modele.unwrap_or_else(|_| Value::Object(Map::new())), powod)
+}
+
 /// `jarvo local-ai status`: ustawienie i modele z serwera.
 pub fn polecenie_status<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> {
     let d = i.wywolaj_ustawienie(u)?;
@@ -525,7 +559,7 @@ pub fn polecenie_status<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Bl
         return Ok(0);
     }
     let adres = tekst_lub(pobierz(&d, "adres")?, ADRES);
-    let lista = i.wywolaj_modele(&adres)?;
+    let (lista, brak) = lista_albo_powod(i.wywolaj_modele(&adres)?);
     let stan = if prawda_opcjonalna(pobierz(&d, "wlaczony")?) {
         "włączone"
     } else {
@@ -554,7 +588,7 @@ pub fn polecenie_status<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Bl
         }
     }
     let tekst = if czesci.is_empty() {
-        "serwer nie odpowiada".to_owned()
+        brak.to_owned()
     } else {
         czesci.join(", ")
     };
@@ -701,7 +735,7 @@ pub fn wlacz<I: Interfejs>(
     let d = Value::Object(d);
     let lista_val = match lista {
         Some(v) => v.clone(),
-        None => i.wywolaj_modele(adres)?,
+        None => i.wywolaj_modele(adres)?.unwrap_or_else(|_| Value::Object(Map::new())),
     };
     let w = i.wywolaj_zapisz(u, &d, &lista_val, Some(domyslny))?;
     let profil = element(&w, "profile")?.clone();
@@ -769,11 +803,18 @@ pub fn polecenie_on<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> 
     d.insert("wlaczony".to_owned(), Value::Bool(true));
     d.insert("nazwa".to_owned(), Value::String(nazwa));
     d.insert("adres".to_owned(), Value::String(adres.clone()));
+    if klucz_dla_adresu(&i.wywolaj_ustawienie(u)?, &adres) {
+        d.insert("z_kluczem".to_owned(), Value::Bool(true));
+    }
     let d = Value::Object(d);
-    let lista = i.wywolaj_modele(&adres)?;
+    let modele = i.wywolaj_modele(&adres)?;
+    let odrzucony = modele == Err(BrakModeli::Klucz);
+    let (lista, brak) = lista_albo_powod(modele);
     let ile = dlugosc(&lista)?;
     let mut linia = format!("Local AI: {ile} modeli pod {adres}");
-    if !prawdziwa(&lista) {
+    if odrzucony {
+        linia.push_str(&format!(" ({brak})"));
+    } else if !prawdziwa(&lista) {
         linia.push_str(" (serwer teraz nie odpowiada: modele pojawią się, gdy wstanie)");
     }
     i.pisz(&linia)?;
@@ -1181,15 +1222,15 @@ mod testy {
         type Blad = Blad;
         type Restart = (String, String);
 
-        fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Option<Vec<u8>>, Blad> {
+        fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Blad> {
             self.http_zadania.push((url.to_owned(), czas, klucz.to_owned()));
-            Ok(self.http.clone())
+            Ok(self.http.clone().ok_or(BrakModeli::Cisza))
         }
 
-        fn wywolaj_modele(&mut self, adres: &str) -> Result<Value, Blad> {
+        fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
             self.modele_wywolania.push(adres.to_owned());
             if let Some(v) = &self.modele {
-                return Ok(v.clone());
+                return Ok(Ok(v.clone()));
             }
             modele(adres, CZAS_S, "", self)
         }
@@ -1356,7 +1397,7 @@ mod testy {
         ]});
         let mut a = Atrapa::nowa();
         a.http = Some(serde_json::to_vec(&lista).unwrap());
-        let wynik = modele("http://x/v1", CZAS_S, "", &mut a).unwrap();
+        let wynik = modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap();
         assert_eq!(
             wynik,
             json!({
@@ -1370,7 +1411,10 @@ mod testy {
             vec![("http://x/v1/models".to_owned(), CZAS_S, String::new())]
         );
         a.http = None;
-        assert_eq!(modele("http://x/v1/", 1.5, "sekret", &mut a).unwrap(), json!({}));
+        assert_eq!(
+            modele("http://x/v1/", 1.5, "sekret", &mut a).unwrap(),
+            Err(BrakModeli::Cisza)
+        );
         assert_eq!(
             a.http_zadania[1],
             ("http://x/v1/models".to_owned(), 1.5, "sekret".to_owned())
@@ -1388,7 +1432,7 @@ mod testy {
             .unwrap(),
         );
         assert_eq!(
-            modele("http://x/v1", CZAS_S, "", &mut a).unwrap(),
+            modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(),
             json!({
                 "a": {"context_length": 4096},
                 "b": {"context_length": 8192},
@@ -1398,9 +1442,9 @@ mod testy {
             })
         );
         a.http = Some(b"nie json".to_vec());
-        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap(), json!({}));
+        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
         a.http = Some(serde_json::to_vec(&json!([1, 2])).unwrap());
-        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap(), json!({}));
+        assert_eq!(modele("http://x/v1", CZAS_S, "", &mut a).unwrap().unwrap(), json!({}));
     }
 
     #[test]

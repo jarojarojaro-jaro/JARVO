@@ -14,7 +14,7 @@ use jarvo_logika_instalacji::flota::{
     self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili,
 };
 use jarvo_logika_instalacji::lekki_profil;
-use jarvo_logika_instalacji::local_ai::{self, ListaArg, PlanWynik};
+use jarvo_logika_instalacji::local_ai::{self, BrakModeli, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::srodowisko;
 
 use crate::pomoc::{app_domyslny, env_z_wartosci, losowy_hex, pisz_linie};
@@ -127,7 +127,7 @@ impl ZaleznosciProfili<Blad> for Profili {
     }
 
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        let mut op = LocalAiOp;
+        let mut op = LocalAiOp { u };
         local_ai::klucze(u, &mut op)
     }
 }
@@ -273,7 +273,7 @@ impl ZaleznosciFloty<Blad> for Floty {
     }
 
     fn lekki_profil_zapewnij(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        let mut sasiad = SasiadLocalAi;
+        let mut sasiad = SasiadLocalAi { u };
         lekki_profil::zapewnij(&mut sasiad, u, None, None)
     }
 
@@ -297,17 +297,19 @@ fn lista_opt(lista: ListaArg<'_>) -> Option<&Value> {
     }
 }
 
-struct LocalAiOp;
+struct LocalAiOp<'a> {
+    u: &'a Uklad,
+}
 
-impl local_ai::Interfejs for LocalAiOp {
+impl local_ai::Interfejs for LocalAiOp<'_> {
     type Blad = Blad;
     type Restart = (String, String);
 
-    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Option<Vec<u8>>, Blad> {
+    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Blad> {
         let limit = if czas.is_finite() && czas > 0.0 {
             Duration::try_from_secs_f64(czas).unwrap_or(Duration::from_secs(60))
         } else {
-            return Ok(None);
+            return Ok(Err(BrakModeli::Cisza));
         };
         let agent = ureq::AgentBuilder::new()
             .timeout_connect(limit)
@@ -320,22 +322,20 @@ impl local_ai::Interfejs for LocalAiOp {
         }
         let odpowiedz = match zapytanie.call() {
             Ok(odpowiedz) => odpowiedz,
-            Err(_) => return Ok(None),
+            Err(ureq::Error::Status(401 | 403, _)) => return Ok(Err(BrakModeli::Klucz)),
+            Err(_) => return Ok(Err(BrakModeli::Cisza)),
         };
-        if odpowiedz.status() >= 400 {
-            return Ok(None);
-        }
         use std::io::Read;
         let mut dane = Vec::new();
-        let mut czytnik = odpowiedz.into_reader();
-        match czytnik.read_to_end(&mut dane) {
-            Ok(_) => Ok(Some(dane)),
-            Err(_) => Ok(None),
-        }
+        Ok(match odpowiedz.into_reader().read_to_end(&mut dane) {
+            Ok(_) => Ok(dane),
+            Err(_) => Err(BrakModeli::Cisza),
+        })
     }
 
-    fn wywolaj_modele(&mut self, adres: &str) -> Result<Value, Blad> {
-        local_ai::modele(adres, local_ai::CZAS_S, "", self)
+    fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
+        let klucz = jarvo_install_fleet::envfile::klucz_local_ai(&local_ai::ustawienie(self.u), &self.u.dane, adres);
+        local_ai::modele(adres, local_ai::CZAS_S, &klucz, self)
     }
 
     fn wywolaj_ustawienie(&mut self, u: &Uklad) -> Result<Value, Blad> {
@@ -380,7 +380,7 @@ impl local_ai::Interfejs for LocalAiOp {
     }
 
     fn wywolaj_lekki_zapewnij(&mut self, u: &Uklad, d: &Value, lista: &Value) -> Result<Value, Blad> {
-        let mut sasiad = SasiadLocalAi;
+        let mut sasiad = SasiadLocalAi { u };
         lekki_profil::zapewnij(&mut sasiad, u, Some(d), Some(lista))
     }
 
@@ -445,9 +445,11 @@ impl local_ai::Interfejs for LocalAiOp {
     }
 }
 
-struct SasiadLocalAi;
+struct SasiadLocalAi<'a> {
+    u: &'a Uklad,
+}
 
-impl lekki_profil::Sasiad for SasiadLocalAi {
+impl lekki_profil::Sasiad for SasiadLocalAi<'_> {
     type Blad = Blad;
 
     fn token_hex(&mut self, n: usize) -> Result<String, Blad> {
@@ -475,7 +477,7 @@ impl lekki_profil::Sasiad for SasiadLocalAi {
     }
 
     fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        let mut op = LocalAiOp;
+        let mut op = LocalAiOp { u: self.u };
         local_ai::wpis(d, lista, &mut op)
     }
 }

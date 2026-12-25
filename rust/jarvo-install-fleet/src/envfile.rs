@@ -14,6 +14,7 @@ use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
+use jarvo_logika_instalacji::local_ai;
 
 static LINIA_ENV: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$").expect("LINIA_ENV"));
@@ -88,6 +89,18 @@ fn parse_env_surowe(plik: &Path) -> Result<Vec<(String, String)>, Blad> {
         }
     }
     Ok(out)
+}
+
+/// Zapisany klucz serwera Local AI dla `adres` (`<dane>/.env`); pusty, gdy klucz jest dla innego serwera albo go nie ma.
+pub fn klucz_local_ai(ustawienie: &Value, dane: &Path, adres: &str) -> String {
+    if !local_ai::klucz_dla_adresu(ustawienie, adres) {
+        return String::new();
+    }
+    czytaj_env(&dane.join(".env"))
+        .into_iter()
+        .find(|(nazwa, _)| nazwa == local_ai::KLUCZ_ENV)
+        .map(|(_, klucz)| klucz)
+        .unwrap_or_default()
 }
 
 /// `jarvo skrypt merge_env`: scalenie sekretów z pliku źródłowego do docelowego `.env`; zwraca linie wyjścia pomocnika.
