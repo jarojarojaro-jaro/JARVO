@@ -466,6 +466,8 @@ const Slady = {
 };
 // pytanie poznaje się po treści: jego miejsce na karcie zmienia się, gdy redaktor ją przepisze
 const kluczAkt = (k, nry) => `${k.id}:${nry ? nry.map((i) => k.pytania[i].pl).join("|") : ""}`;
+// zaczęte odpowiedzi: przeżywają odświeżenie listy, wejście briefu i przejście na inny ekran
+const SzkiceAkt = new Map();
 const Odpowiedzi = (() => {
   const CZAS_MS = 5000, wDrodze = new Map(), sluchacze = new Set();
   const powiadom = () => sluchacze.forEach((f) => f());
@@ -519,8 +521,10 @@ function razemAkt(pytania) {
 
 function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
   const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k, nry), odp = wDrodze ? wDrodze.odp : p.odp;
-  const [pisze, setPisze] = useState(false);
-  const [tekst, setTekst] = useState("");
+  const klucz = kluczAkt(k, nry), [tekst, ustawTekst] = useState(SzkiceAkt.get(klucz) ?? "");
+  const [pisze, ustawPisze] = useState(SzkiceAkt.has(klucz));
+  const setTekst = (t) => { SzkiceAkt.set(klucz, t); ustawTekst(t); };
+  const setPisze = (tak) => { if (tak) SzkiceAkt.set(klucz, tekst); else SzkiceAkt.delete(klucz); ustawPisze(tak); };
   const pole = useRef(null);
   useEffect(() => { if (pisze && pole.current) pole.current.focus(); }, [pisze]);
   const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nry, o, rozmowca); };
