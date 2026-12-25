@@ -107,7 +107,15 @@ pub fn home(env: &[(String, String)]) -> Result<PathBuf, Blad> {
     Ok(zlacz(&root, "graf-kodu"))
 }
 
-fn arch_z_maszyny(maszyna: &str) -> Result<String, Blad> {
+/// Silnik jest przypięty tylko w wydaniu dla Linuksa (`URL`, `SHA256`).
+fn arch_z_maszyny(platforma: &str, maszyna: &str) -> Result<String, Blad> {
+    if platforma != "linux" {
+        return Err(Blad::komunikat(
+            Rodzaj::SystemExit,
+            "graf kodu działa na razie tylko na Linuksie; tutaj szukaj wywołań w plikach (rg, git grep). \
+             The code graph works on Linux only for now; search the files instead (rg, git grep).",
+        ));
+    }
     let m = maszyna.to_lowercase();
     match m.as_str() {
         "x86_64" | "amd64" => Ok("amd64".to_owned()),
@@ -121,7 +129,7 @@ fn arch_z_maszyny(maszyna: &str) -> Result<String, Blad> {
 
 /// Architektura wydania silnika: `amd64` albo `arm64`.
 pub fn arch() -> Result<String, Blad> {
-    arch_z_maszyny(&system::maszyna())
+    arch_z_maszyny(system::SYS_PLATFORM, &system::maszyna())
 }
 
 fn env_pary(env: &[(String, String)]) -> Result<Vec<(String, String)>, Blad> {
@@ -292,10 +300,10 @@ pub fn binary_z_przerwaniem<E: From<Blad>>(
 ) -> Result<PathBuf, E> {
     let h = home(env).map_err(E::from)?;
     let b = zlacz_wiele(&h, &[VERSION, "codebase-memory-mcp"]);
+    let a = arch().map_err(E::from)?;
     if b.is_file() {
         return Ok(b);
     }
-    let a = arch().map_err(E::from)?;
     let url = url_dla(&a);
     pisz_stderr(&format!(
         "graf kodu: pobieram codebase-memory-mcp {VERSION} ({a}, ~41 MB)…\n"
@@ -1295,12 +1303,19 @@ mod testy {
 
     #[test]
     fn arch_mapuje_maszyny_i_odrzuca_nieznane() {
-        assert_eq!(arch_z_maszyny("x86_64").unwrap(), "amd64");
-        assert_eq!(arch_z_maszyny("AMD64").unwrap(), "amd64");
-        assert_eq!(arch_z_maszyny("aarch64").unwrap(), "arm64");
-        assert_eq!(arch_z_maszyny("arm64").unwrap(), "arm64");
-        let blad = arch_z_maszyny("riscv64").unwrap_err();
+        assert_eq!(arch_z_maszyny("linux", "x86_64").unwrap(), "amd64");
+        assert_eq!(arch_z_maszyny("linux", "AMD64").unwrap(), "amd64");
+        assert_eq!(arch_z_maszyny("linux", "aarch64").unwrap(), "arm64");
+        assert_eq!(arch_z_maszyny("linux", "arm64").unwrap(), "arm64");
+        let blad = arch_z_maszyny("linux", "riscv64").unwrap_err();
         assert!(blad.to_string().contains("nieobsługiwana architektura riscv64"));
+        for platforma in ["darwin", "win32"] {
+            let blad = arch_z_maszyny(platforma, "arm64").unwrap_err().to_string();
+            assert!(
+                blad.contains("tylko na Linuksie") && blad.contains("Linux only"),
+                "{blad}"
+            );
+        }
     }
 
     #[test]

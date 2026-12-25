@@ -763,7 +763,11 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let modele = modele_flota(&k.flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
-    let ten_sam = modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val);
+    // domyślny z budowy floty nie zna przełączenia zrobionego po niej
+    let ten_sam = match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
+        Some(wybrany) => wybrany == id,
+        None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
+    };
     (|| -> Result<(), BladOperacji> {
         let zmienna = match obj.get("zmienna") {
             Some(Value::String(s)) => s.as_str(),
@@ -1367,6 +1371,21 @@ fn nad_z_buildu(path: &Path) -> Option<Value> {
         None | Some(Value::Null) => None,
         Some(v) => Some(v.clone()),
     }
+}
+
+/// Dostawca zapisany przez `zapisz_wybor`; `None` bez wyboru albo gdy unieważniło go nowsze `JARVO_MODEL_PROVIDER`
+/// (ta sama zasada co w budowie floty, `apply_app_choice`).
+fn wybrany_dostawca(stan: &Path, build_json: Option<&Path>) -> Option<String> {
+    let wybor = fjson::wczytaj_json(stan);
+    let nad = wybor.get("nad").filter(|v| !v.is_null());
+    if nad.is_some() && nad != build_json.and_then(nad_z_buildu).as_ref() {
+        return None;
+    }
+    wybor
+        .get("dostawca")?
+        .as_str()
+        .filter(|d| !d.is_empty())
+        .map(str::to_owned)
 }
 
 fn zapisz_wybor(stan: &Path, dostawca: &str, build_json: Option<&Path>, zestaw: Option<&Value>) -> Result<(), ()> {
@@ -2202,4 +2221,69 @@ fn za_duze() -> Response {
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego() {
+        const NAZWA: &str = "mozg::testy::klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego";
+        // pomocnik Hermesa jest w zmiennej procesu, więc próba idzie w osobnym
+        let Some(dom) = std::env::var_os("JARVO_PROBA_WYBORU").map(PathBuf::from) else {
+            let dom = tempfile::tempdir().unwrap();
+            let pomocnik = dom.path().join("pomocnik");
+            fs::write(
+                &pomocnik,
+                "#!/bin/sh\nwhile read -r x; do echo '{\"blad\": \"ImportError\"}'; done\n",
+            )
+            .unwrap();
+            fs::set_permissions(&pomocnik, fs::Permissions::from_mode(0o755)).unwrap();
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAZWA, "--nocapture"])
+                .env("JARVO_PROBA_WYBORU", dom.path())
+                .env("JARVO_HERMES_PYTHON", &pomocnik)
+                .output()
+                .unwrap();
+            assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+            return;
+        };
+        let home = dom.join("dane");
+        let profil = home.join("profiles/jarvo/config.yaml");
+        fs::create_dir_all(profil.parent().unwrap()).unwrap();
+        fs::write(&profil, "model:\n  provider: a\n  default: a-moj-wybor\n").unwrap();
+        let build_json = dom.join("BUILD.json");
+        fs::write(&build_json, r#"{"modele": {"env": null}}"#).unwrap();
+        let zestaw = |d: &str| json!({"frontier": format!("{d}-duzy"), "strong": format!("{d}-mocny"), "fast": d});
+        let klucz = |d: &str, flota_domyslny: &str| {
+            finalizuj_klucz(&KluczDoZapisu {
+                home: home.clone(),
+                stan_wyboru: dom.join("dostawca-modeli.json"),
+                build_json: Some(build_json.clone()),
+                flota: json!({
+                    "agents": [{"name": "jarvo", "model_tier": "strong"}],
+                    "modele": {"domyslny": flota_domyslny, "zestawy": {"a": zestaw("a"), "b": zestaw("b")}},
+                }),
+                d: json!({"id": d, "nazwa": d.to_uppercase(), "zmienna": format!("{}_API_KEY", d.to_uppercase())}),
+                zestaw: zestaw(d),
+                klucz: format!("klucz-dostawcy-{d}-0123456789"),
+            })
+            .unwrap();
+            let cfg: Yaml = serde_yaml::from_str(&fs::read_to_string(&profil).unwrap()).unwrap();
+            let pole = |p: &str| cfg["model"][p].as_str().unwrap().to_owned();
+            (pole("provider"), pole("default"))
+        };
+        let para = |p: &str, m: &str| (p.to_owned(), m.to_owned());
+        // nowy klucz obecnego dostawcy nie rusza modeli ustawionych przez właściciela
+        assert_eq!(klucz("a", "a"), para("a", "a-moj-wybor"));
+        assert_eq!(klucz("b", "a"), para("b", "b-mocny"));
+        assert_eq!(klucz("a", "a"), para("a", "a-mocny"));
+        // budowa z innym JARVO_MODEL_PROVIDER unieważnia wybór z aplikacji: liczy się dostawca z budowy
+        fs::write(dom.join("dostawca-modeli.json"), r#"{"dostawca": "a", "nad": "a"}"#).unwrap();
+        fs::write(&build_json, r#"{"modele": {"env": "b"}}"#).unwrap();
+        fs::write(&profil, "model:\n  provider: b\n  default: b\n").unwrap();
+        assert_eq!(klucz("a", "b"), para("a", "a-mocny"));
+    }
 }

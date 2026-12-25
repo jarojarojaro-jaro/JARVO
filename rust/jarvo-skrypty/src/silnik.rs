@@ -5,9 +5,9 @@
 //!
 //! X11/XTEST, Gdk, Wnck i AT-SPI wołane przez `dlopen` (libc) bez nowych zależności Cargo. Obraz odtwarza Pillow
 //! bajtowo: skalowanie BILINEAR/LANCZOS z `Resample.c` (stała 2^22, zaokrąglenie +2^21), `convert("L")` 16-bitowe,
-//! prostokąty i tekst Aileron Regular (12 px, FreeType) z mieszaniem `+127`, JPEG przez `libjpeg.so.8` (`quality=72`,
-//! `optimize=True`). Na Linuksie bez stosu Gdk (np. venv flota-03 bez `gi`) silnik zwraca dokładnie ten sam błąd
-//! co oryginał: `pulpit niedostępny: No module named 'gi'`; na serwerze z `:0` i bibliotekami działa natywnie.
+//! prostokąty i tekst Aileron Regular (12 px, FreeType) z mieszaniem `+127`; JPEG (jakość 72) zapisuje
+//! `jarvo-konwerter`, bez biblioteki systemowej. Na Linuksie bez bibliotek Gdk, Wnck albo AT-SPI silnik mówi, której
+//! brakuje; Pythona i pakietu `gi` nie potrzebuje.
 
 #![allow(clippy::undocumented_unsafe_blocks)]
 
@@ -21,7 +21,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     {
         use std::io::Write;
         let _ = argv;
-        let linia = "{\"ok\": false, \"gotowy\": false, \"blad\": \"pulpit niedostępny: No module named 'gi'\"}";
+        let linia = "{\"ok\": false, \"gotowy\": false, \"blad\": \"pulpit niedostępny: sterowanie pulpitem działa tylko na Linuksie (desktop control works on Linux only)\"}";
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{linia}");
         let _ = out.flush();
@@ -36,7 +36,7 @@ mod linuks {
     use std::fs::OpenOptions;
     use std::io::{self, BufRead, BufReader, Read, Write};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::{Command, Stdio};
     use std::sync::LazyLock;
     use std::time::{Duration, Instant};
@@ -52,7 +52,7 @@ mod linuks {
     use jarvo_fundament::system;
 
     const SZER_OBRAZU: i32 = 1280;
-    const JAKOSC: i32 = 72;
+    const JAKOSC: u8 = 72;
     const DOMYSLNIE_ELEMENTOW: usize = 60;
     const MAKS_ELEMENTOW: i64 = 200;
     const MAKS_WEZLOW: usize = 4000;
@@ -194,72 +194,8 @@ mod linuks {
 
     }
 
-    fn brak_gi() -> Blad {
-        Blad::Inny {
-            typ: "ModuleNotFoundError",
-            tekst: "No module named 'gi'".to_owned(),
-        }
-    }
-
-    fn katalog_ma_gi(katalog: &Path) -> bool {
-        for pod in ["lib", "lib64"] {
-            let Ok(wpisy) = std::fs::read_dir(katalog.join(pod)) else {
-                continue;
-            };
-            for wpis in wpisy.flatten() {
-                let baza = wpis.path();
-                for pakiet in ["site-packages", "dist-packages"] {
-                    if baza.join(pakiet).join("gi").join("__init__.py").is_file() {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    /// Czy Python wyroczni (`JARVO_HERMES_PYTHON` z próby, inaczej systemowy) ma `gi`; bez uruchamiania Pythona.
-    fn gi_dostepne() -> bool {
-        let mut system = true;
-        if let Some(py) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
-            let sciezka = PathBuf::from(py);
-            if let Some(korzen) = sciezka.parent().and_then(Path::parent) {
-                if katalog_ma_gi(korzen) {
-                    return true;
-                }
-                let cfg = korzen.join("pyvenv.cfg");
-                system = if cfg.is_file() {
-                    std::fs::read_to_string(&cfg).is_ok_and(|tresc| {
-                        tresc.lines().any(|linia| {
-                            let mut czesci = linia.splitn(2, '=');
-                            matches!(
-                                (czesci.next().map(str::trim), czesci.next().map(str::trim)),
-                                (Some("include-system-site-packages"), Some("true"))
-                            )
-                        })
-                    })
-                } else {
-                    true
-                };
-            }
-        }
-        if system {
-            for baza in ["/usr/lib", "/usr/local/lib"] {
-                if let Ok(wpisy) = std::fs::read_dir(baza) {
-                    for wpis in wpisy.flatten() {
-                        if !wpis.file_name().to_string_lossy().starts_with("python3") {
-                            continue;
-                        }
-                        for pakiet in ["dist-packages", "site-packages"] {
-                            if wpis.path().join(pakiet).join("gi").join("__init__.py").is_file() {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        false
+    fn brak_biblioteki(nazwa: &str) -> Blad {
+        Blad::runtime(format!("brak biblioteki systemowej {nazwa} (missing system library)"))
     }
 
     fn rola_pl(rola: &str) -> String {
@@ -1800,110 +1736,15 @@ mod linuks {
         }
     }
 
-    #[derive(Clone, Copy)]
-    struct JpegLib {
-        std_error: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-        create_compress: unsafe extern "C" fn(*mut c_void, c_int, usize),
-        destroy_compress: unsafe extern "C" fn(*mut c_void),
-        mem_dest: unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_ulong),
-        set_defaults: unsafe extern "C" fn(*mut c_void),
-        set_quality: unsafe extern "C" fn(*mut c_void, c_int, c_int),
-        start_compress: unsafe extern "C" fn(*mut c_void, c_int),
-        write_scanlines: unsafe extern "C" fn(*mut c_void, *mut c_void, c_uint) -> c_uint,
-        finish_compress: unsafe extern "C" fn(*mut c_void),
+    /// Obraz zrzutu dla modelu: JPEG w base64.
+    fn zrzut_jpeg(w: i32, h: i32, rgb: &[u8]) -> Result<String, Blad> {
+        let bok = |x: i32| u16::try_from(x).map_err(|e| Blad::runtime(e.to_string()));
+        let jpeg = jarvo_konwerter::jpeg_rgb(rgb, bok(w)?, bok(h)?, JAKOSC).map_err(Blad::runtime)?;
+        Ok(BASE64.encode(jpeg))
     }
 
-    impl JpegLib {
-        fn wczytaj() -> Option<Self> {
-            let h = otworz(&["libjpeg.so.8"])?;
-            Some(JpegLib {
-                std_error: sym!(
-                    h,
-                    "jpeg_std_error",
-                    unsafe extern "C" fn(*mut c_void) -> *mut c_void
-                ),
-                create_compress: sym!(
-                    h,
-                    "jpeg_CreateCompress",
-                    unsafe extern "C" fn(*mut c_void, c_int, usize)
-                ),
-                destroy_compress: sym!(
-                    h,
-                    "jpeg_destroy_compress",
-                    unsafe extern "C" fn(*mut c_void)
-                ),
-                mem_dest: sym!(
-                    h,
-                    "jpeg_mem_dest",
-                    unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_ulong)
-                ),
-                set_defaults: sym!(h, "jpeg_set_defaults", unsafe extern "C" fn(*mut c_void)),
-                set_quality: sym!(
-                    h,
-                    "jpeg_set_quality",
-                    unsafe extern "C" fn(*mut c_void, c_int, c_int)
-                ),
-                start_compress: sym!(
-                    h,
-                    "jpeg_start_compress",
-                    unsafe extern "C" fn(*mut c_void, c_int)
-                ),
-                write_scanlines: sym!(
-                    h,
-                    "jpeg_write_scanlines",
-                    unsafe extern "C" fn(*mut c_void, *mut c_void, c_uint) -> c_uint
-                ),
-                finish_compress: sym!(
-                    h,
-                    "jpeg_finish_compress",
-                    unsafe extern "C" fn(*mut c_void)
-                ),
-            })
-        }
-
-        fn koduj(&self, w: i32, h: i32, rgb: &[u8]) -> Vec<u8> {
-            let mut buf = [0u64; 73];
-            let mut err = [0u64; 256];
-            let p = buf.as_mut_ptr().cast::<u8>();
-            let errp = err.as_mut_ptr().cast::<c_void>();
-            unsafe { (self.std_error)(errp) };
-            unsafe { *(p as *mut *mut c_void) = errp };
-            unsafe { (self.create_compress)(p.cast(), 80, 584) };
-            unsafe {
-                *(p.add(0x30) as *mut u32) = w as u32;
-                *(p.add(0x34) as *mut u32) = h as u32;
-                *(p.add(0x38) as *mut i32) = 3;
-                *(p.add(0x3c) as *mut i32) = 2;
-            }
-            unsafe { (self.set_defaults)(p.cast()) };
-            unsafe { (self.set_quality)(p.cast(), JAKOSC, 1) };
-            unsafe { *(p.add(0x128) as *mut i32) = 1 };
-            let mut outptr: *mut c_void = std::ptr::null_mut();
-            let mut outsize: c_ulong = 0;
-            unsafe { (self.mem_dest)(p.cast(), &mut outptr, &mut outsize) };
-            unsafe { (self.start_compress)(p.cast(), 1) };
-            let mut ptrs: Vec<*const u8> = Vec::with_capacity(h.max(0) as usize);
-            for y in 0..h.max(0) as usize {
-                ptrs.push(rgb.as_ptr().wrapping_add(y * w.max(0) as usize * 3));
-            }
-            unsafe { (self.write_scanlines)(p.cast(), ptrs.as_mut_ptr().cast(), h.max(0) as c_uint) };
-            unsafe { (self.finish_compress)(p.cast()) };
-            let dane = if outptr.is_null() || outsize == 0 {
-                Vec::new()
-            } else {
-                unsafe { std::slice::from_raw_parts(outptr.cast::<u8>(), outsize as usize) }.to_vec()
-            };
-            unsafe { libc::free(outptr) };
-            unsafe { (self.destroy_compress)(p.cast()) };
-            dane
-        }
-    }
-
-    fn brak_pil() -> Blad {
-        Blad::Inny {
-            typ: "ModuleNotFoundError",
-            tekst: "No module named 'PIL'".to_owned(),
-        }
+    fn blad_tekstu() -> Blad {
+        Blad::runtime("FreeType nie narysował opisów zrzutu (FreeType could not draw the screenshot labels)")
     }
 
     // Aileron Regular 1.102 (No Rights Reserved) z PIL.ImageFont.load_default(size=12), 12676 bajtów.
@@ -2072,7 +1913,6 @@ mod linuks {
     #[allow(dead_code)]
     struct Obraz {
         ft: FtLib,
-        jpeg: JpegLib,
         _ft_lib: *mut c_void,
         face: *mut c_void,
         _font: Vec<u8>,
@@ -2082,13 +1922,12 @@ mod linuks {
 
     impl Obraz {
         fn nowy() -> Result<Self, Blad> {
-            let ft = FtLib::wczytaj().ok_or_else(brak_pil)?;
-            let jpeg = JpegLib::wczytaj().ok_or_else(brak_pil)?;
+            let ft = FtLib::wczytaj().ok_or_else(|| brak_biblioteki("libfreetype"))?;
             let mut ft_lib: *mut c_void = std::ptr::null_mut();
             if unsafe { (ft.init)(&mut ft_lib) } != 0 || ft_lib.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
-            let font = BASE64.decode(FONT_AILERON_B64).map_err(|_| brak_pil())?;
+            let font = BASE64.decode(FONT_AILERON_B64).map_err(|_| blad_tekstu())?;
             let mut face: *mut c_void = std::ptr::null_mut();
             let ok = unsafe {
                 (ft.new_memory_face)(
@@ -2100,17 +1939,16 @@ mod linuks {
                 )
             };
             if ok != 0 || face.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             if unsafe { (ft.set_char_size)(face, 0, 12 * 64, 72, 72) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let face_ref = unsafe { &*(face as *const FtFace) };
             let upem = f64::from(face_ref.units_per_em).max(1.0);
             let ascent = (f64::from(face_ref.ascender) * 12.0 / upem).ceil() as i32;
             Ok(Obraz {
                 ft,
-                jpeg,
                 _ft_lib: ft_lib,
                 face,
                 _font: font,
@@ -2125,18 +1963,18 @@ mod linuks {
             }
             let gid = unsafe { (self.ft.get_char_index)(self.face, ch as c_ulong) };
             if unsafe { (self.ft.load_glyph)(self.face, gid, 0) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot_ptr = unsafe { (*(self.face as *const FtFace)).glyph };
             if slot_ptr.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot = unsafe { &*slot_ptr };
             let adv = (slot.metrics.hori_advance as f64 / 64.0).round() as i32;
             let left = slot.bitmap_left;
             let top = slot.bitmap_top;
             if unsafe { (self.ft.render_glyph)(slot_ptr.cast(), 0) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot = unsafe { &*slot_ptr };
             let bm = &slot.bitmap;
@@ -2308,8 +2146,7 @@ mod linuks {
                     }
                 }
             }
-            let dane = self.jpeg.koduj(im.w, im.h, &im.px);
-            Ok((BASE64.encode(dane), im.w, im.h))
+            Ok((zrzut_jpeg(im.w, im.h, &im.px)?, im.w, im.h))
         }
     }
 
@@ -2389,6 +2226,11 @@ mod linuks {
         obraz: Option<Obraz>,
     }
 
+    /// Program działa dalej sam, a silnik odbiera jego koniec: bez tego zamknięty zostaje procesem zombie.
+    fn odbierz_w_tle(mut proc: std::process::Child) {
+        std::thread::spawn(move || proc.wait());
+    }
+
     fn wnck_str(p: *const c_char) -> Option<String> {
         if p.is_null() {
             None
@@ -2399,13 +2241,10 @@ mod linuks {
 
     impl Pulpit {
         fn nowy(ekran: &str, argv: &[String]) -> Result<Self, Blad> {
-            if !gi_dostepne() {
-                return Err(brak_gi());
-            }
             let c_display = CString::new("DISPLAY").expect("DISPLAY");
             let c_ekran = CString::new(ekran).map_err(|_| Blad::runtime("embedded null byte"))?;
             unsafe { libc::setenv(c_display.as_ptr(), c_ekran.as_ptr(), 1) };
-            let gdk = GdkLib::wczytaj().ok_or_else(brak_gi)?;
+            let gdk = GdkLib::wczytaj().ok_or_else(|| brak_biblioteki("libgdk-3"))?;
             // Python `Gdk.init_check(sys.argv)` przy imporcie Gdk (legacy_autoinit) otwiera ekran z DISPLAY/--display.
             let mut argumenty: Vec<CString> = Vec::with_capacity(argv.len() + 1);
             argumenty.push(CString::new("jarvo skrypt silnik").expect("argv0"));
@@ -2421,11 +2260,7 @@ mod linuks {
             }
             let display = unsafe { (gdk.display_get_default)() };
             if display.is_null() {
-                return Err(if gi_dostepne() {
-                    Blad::runtime(format!("nie ma dostępu do ekranu {ekran} (Gdk)"))
-                } else {
-                    brak_gi()
-                });
+                return Err(Blad::runtime(format!("nie ma dostępu do ekranu {ekran} (Gdk)")));
             }
             let x = X11::nowy(ekran)?;
             let root = unsafe { (gdk.get_default_root_window)() };
@@ -2435,11 +2270,11 @@ mod linuks {
             let w = unsafe { (gdk.window_get_width)(root) };
             let h = unsafe { (gdk.window_get_height)(root) };
             let skala = (f64::from(w) / f64::from(SZER_OBRAZU)).max(1.0);
-            let pixbuf = PixbufLib::wczytaj().ok_or_else(brak_gi)?;
-            let glib = GlibLib::wczytaj().ok_or_else(brak_gi)?;
-            let gobject = GObjectLib::wczytaj().ok_or_else(brak_gi)?;
-            let wnck = WnckLib::wczytaj().ok_or_else(brak_gi)?;
-            let atspi = AtspiLib::wczytaj().ok_or_else(brak_gi)?;
+            let pixbuf = PixbufLib::wczytaj().ok_or_else(|| brak_biblioteki("libgdk_pixbuf-2.0"))?;
+            let glib = GlibLib::wczytaj().ok_or_else(|| brak_biblioteki("libglib-2.0"))?;
+            let gobject = GObjectLib::wczytaj().ok_or_else(|| brak_biblioteki("libgobject-2.0"))?;
+            let wnck = WnckLib::wczytaj().ok_or_else(|| brak_biblioteki("libwnck-3"))?;
+            let atspi = AtspiLib::wczytaj().ok_or_else(|| brak_biblioteki("libatspi"))?;
             let gio = GioLib::wczytaj();
             let wnck_screen = unsafe { (wnck.screen_get_default)() };
             if wnck_screen.is_null() {
@@ -4083,12 +3918,13 @@ mod linuks {
                     }
                 }
             }
+            let pid = proc.id();
+            odbierz_w_tle(proc);
             if nowe.is_null() {
                 return Ok(json!({
                     "ok": true,
                     "tekst": format!(
-                        "{nazwa} uruchomiony (pid {}), ale okno nie pojawiło się w {} s: czekaj okno albo zobacz",
-                        proc.id(),
+                        "{nazwa} uruchomiony (pid {pid}), ale okno nie pojawiło się w {} s: czekaj okno albo zobacz",
                         fmt_g(sekundy)
                     )
                 }));
@@ -4567,6 +4403,31 @@ mod linuks {
             assert_eq!(proba("x\n", &[&kup]), (false, "x".to_owned()));
             // Tab przenosi fokus do pola karty: reszta tekstu tam nie trafia
             assert_eq!(proba("Jan\t1234", &[&karta]), (false, "Jan<Tab>".to_owned()));
+        }
+
+        #[test]
+        fn zrzut_zapisuje_sie_bez_systemowego_libjpeg() {
+            let (w, h) = (64, 48);
+            let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % w * 4) as u8, (i / w * 5) as u8, 90]).collect();
+            let jpeg = BASE64.decode(zrzut_jpeg(w, h, &px).unwrap()).unwrap();
+            let ppm = jarvo_konwerter::zamien(&jpeg, "jpg", "ppm", &Default::default()).unwrap();
+            // nagłówek PNM, a za nim surowe RGB
+            assert!((px.len() + 1..px.len() + 200).contains(&ppm.len()), "wymiary: {}", ppm.len());
+            let piksele = &ppm[ppm.len() - px.len()..];
+            let roznica: u64 = piksele.iter().zip(&px).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+            assert!(roznica / (px.len() as u64) < 6, "średnia różnica za duża: {roznica}");
+        }
+
+        #[test]
+        fn zamkniety_program_nie_zostaje_zombie() {
+            let proc = Command::new("true").spawn().unwrap();
+            let wpis = format!("/proc/{}", proc.id());
+            odbierz_w_tle(proc);
+            let koniec = Instant::now() + Duration::from_secs(5);
+            while Path::new(&wpis).exists() {
+                assert!(Instant::now() < koniec, "{wpis} dalej jest: zombie");
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
 
         #[test]

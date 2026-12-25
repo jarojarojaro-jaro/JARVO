@@ -53,6 +53,9 @@ pub fn wartosci_opcji_powloki(opcja: &str) -> usize {
 pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh", "yash"];
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
+/// Kasowanie w PowerShellu (`Remove-Item` i skróty) i w cmd (`del`, `rd`).
+const KASUJACE_WINDOWS: &[&str] = &["remove-item", "ri", "del", "erase", "rd"];
+const ZABIJAJACE_WINDOWS: &[&str] = &["taskkill", "stop-process", "spps"];
 const URUCHAMIACZE: &[&str] = &["uv", "poetry", "pipenv", "pdm", "rye", "hatch"];
 const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
     "--with",
@@ -297,7 +300,7 @@ fn przyciete(s: &str, n: usize) -> String {
 fn regex_kasujace() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> = LazyLock::new(|| {
         FancyRegex::new(
-            r#"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof="#,
+            r#"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof=|(?i:\bRemove-Item\b|\b(?:rd|rmdir|del|erase)\s+//?[sqf]\b)"#,
         )
         .expect("regex KASUJACE_RE")
     });
@@ -347,6 +350,7 @@ fn regex_sygnal() -> &'static FancyRegex {
     &R
 }
 
+#[cfg(not(windows))]
 fn regex_karta_pracownika() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> =
         LazyLock::new(|| FancyRegex::new(r"\bwork kanban task\s+(\S+)").expect("regex KARTA_PRACOWNIKA"));
@@ -1548,6 +1552,9 @@ pub fn kasowania_polecenia(
     if prog.is_empty() {
         return;
     }
+    if polecenie_windows(&prog, &argi, p, cwd.as_deref(), dom, wynik, glebokosc) {
+        return;
+    }
     if ZABIJAJACE.contains(&prog.as_str()) {
         if xargs {
             let pokaz = poczatek(&argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" "), 80);
@@ -1842,6 +1849,310 @@ pub fn kasowania_polecenia(
     }
 }
 
+// ------------------------------------------------------------------------------------------------ polecenia Windows
+
+/// Opcja cmd bez ukośnika, małymi literami: `/F`, a w Git Bashu `//F` (pojedynczy ukośnik robi ścieżkę).
+fn opcja_cmd(t: &str) -> Option<String> {
+    let o = t.strip_prefix("//").or_else(|| t.strip_prefix('/'))?;
+    (!o.is_empty() && !o.contains(['/', '\\'])).then(|| o.to_lowercase())
+}
+
+/// Parametr PowerShella małymi literami, bez kreski i wartości po dwukropku (`-Recurse:$true`).
+fn parametr_ps(t: &str) -> Option<String> {
+    let o = t.strip_prefix('-')?.split(':').next()?.to_lowercase();
+    (!o.is_empty()).then_some(o)
+}
+
+/// PowerShell przyjmuje parametr skrócony do początku nazwy (`-Rec`, `-Fo`).
+fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
+    nazwy.iter().any(|n| n.starts_with(parametr))
+}
+
+/// Polecenia cmd i PowerShella, także wołane z basha; `false`, gdy `prog` nie jest z Windows.
+fn polecenie_windows(
+    prog: &str,
+    argi: &[Arg],
+    p: &Polecenie,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) -> bool {
+    let pierwszy = argi.first().and_then(Arg::plaski).unwrap_or_default().to_lowercase();
+    // `rmdir` i `kill` są też w Uniksie: po opcji widać, które to
+    let rmdir_windows = || {
+        argi.iter().filter_map(Arg::plaski).any(|t| {
+            opcja_cmd(&t).as_deref() == Some("s")
+                || parametr_ps(&t).is_some_and(|o| o.len() > 1 && "recurse".starts_with(&o))
+        })
+    };
+    if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
+        usun_windows(prog, argi, cwd, dom, wynik);
+    } else if prog == "taskkill" {
+        taskkill(argi, wynik);
+    } else if ZABIJAJACE_WINDOWS.contains(&prog)
+        || (prog == "kill" && matches!(pierwszy.as_str(), "-name" | "-processname" | "-id"))
+    {
+        stop_process(argi, wynik);
+    } else if prog == "cmd" {
+        let kod = argi.iter().position(|a| {
+            a.plaski()
+                .and_then(|t| opcja_cmd(&t))
+                .is_some_and(|o| o == "c" || o == "k")
+        });
+        if let Some(i) = kod {
+            // `%ZMIENNA%` to dla rozbioru zmienna o nieznanej treści, a `\\` zwykły znak ścieżki
+            kod_windows(
+                &argi[i + 1..],
+                |k| regex_zmienna_cmd().replace_all(k, "$${$1}").into_owned(),
+                cwd,
+                dom,
+                wynik,
+                glebokosc,
+            );
+        }
+    } else if prog == "powershell" || prog == "pwsh" {
+        let mut i = 0usize;
+        while let Some(a) = argi.get(i) {
+            match a.plaski().as_deref().and_then(parametr_ps) {
+                None => break,
+                Some(o) if "command".starts_with(&o) => {
+                    i += 1;
+                    break;
+                }
+                Some(o) if skrot_ps(&o, &["file", "encodedcommand", "ec"]) && o != "e" && o != "ex" => return true,
+                Some(o)
+                    if skrot_ps(
+                        &o,
+                        &["noprofile", "nologo", "noexit", "noninteractive", "sta", "mta", "login"],
+                    ) =>
+                {
+                    i += 1
+                }
+                Some(_) => i += 2,
+            }
+        }
+        kod_windows(&argi[i.min(argi.len())..], str::to_owned, cwd, dom, wynik, glebokosc);
+        for tresc in kod_z_wejscia(p) {
+            zagniezdzone_polecenie(&tresc.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+        }
+    } else {
+        return false;
+    }
+    true
+}
+
+fn regex_zmienna_cmd() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"%(\w+)%").expect("regex ZMIENNA_CMD"));
+    &R
+}
+
+/// Kod cmd albo PowerShella z argumentów: rozbiera go ten sam rozbiór co polecenia powłoki.
+fn kod_windows(
+    argi: &[Arg],
+    popraw: impl Fn(&str) -> String,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) {
+    let slowa: Option<Vec<String>> = argi.iter().map(Arg::plaski).collect();
+    match slowa {
+        None => {
+            let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
+            kasowanie_nierozebrane(&pokaz, "polecenie z nieznaną treścią ($…)", wynik);
+        }
+        Some(slowa) => {
+            // `cmd /c rd "C:\\Moje pliki"`: słowo ze spacją zostaje jednym słowem
+            let kod = match slowa.as_slice() {
+                [jedno] => jedno.clone(),
+                wiele => wiele
+                    .iter()
+                    .map(|w| {
+                        if w.contains(' ') && !w.contains('"') {
+                            format!("\"{w}\"")
+                        } else {
+                            w.clone()
+                        }
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            };
+            zagniezdzone_polecenie(&popraw(&kod).replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+        }
+    }
+}
+
+fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+    let mut rek = false;
+    let mut wym = false;
+    let mut cele: Vec<Arg> = Vec::new();
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        i += 1;
+        let Some(t) = a.plaski() else {
+            cele.push(a.clone());
+            continue;
+        };
+        match opcja_cmd(&t).as_deref() {
+            Some("s") => {
+                rek = true;
+                continue;
+            }
+            Some("q" | "f") => {
+                wym = true;
+                continue;
+            }
+            Some("p") => continue,
+            Some(o) if o.starts_with("a:") => continue,
+            _ => {}
+        }
+        match parametr_ps(&t) {
+            Some(o) if o == "whatif" || o == "wi" => return,
+            Some(o) if "recurse".starts_with(&o) => rek = true,
+            Some(o) if "force".starts_with(&o) && o != "f" => wym = true,
+            Some(o) if skrot_ps(&o, &["path", "literalpath", "lp"]) => {
+                cele.extend(argi.get(i).cloned());
+                i += 1;
+            }
+            Some(o) if o == "confirm" || o == "verbose" => {}
+            Some(_) => i += 1,
+            // `Remove-Item a,b` ma dwa cele
+            None if t.contains(',') => cele.extend(t.split(',').filter(|c| !c.is_empty()).map(|c| Arg {
+                tekst: Some(c.to_owned()),
+                pokaz: c.to_owned(),
+            })),
+            None => cele.push(a.clone()),
+        }
+    }
+    if cele.is_empty() && prog == "remove-item" {
+        wynik.push(nowe_kasowanie(prog, "xargs", None, "", rek, wym, false));
+    }
+    let forma = format!(
+        "{prog}{}{}",
+        if rek { " (rekurencyjnie)" } else { "" },
+        if wym { " (na siłę)" } else { "" }
+    );
+    for a in &cele {
+        dodaj_cel(
+            wynik,
+            a,
+            cwd,
+            dom,
+            &forma,
+            if rek { "usun" } else { "plik" },
+            FlagiCelu::nowe(rek, wym, false),
+        );
+    }
+}
+
+/// Czy nazwa programu z taskkill albo Stop-Process (`*` = dowolna reszta) trafia w Jarva, Hermesa albo proces, w którym
+/// działa agent. Na Windows wszystkie usługi Jarva działają jako `jarvo.exe`.
+fn nazwa_naszego(wzorzec: &str) -> bool {
+    let w = wzorzec.to_lowercase();
+    let w = w.strip_suffix(".exe").unwrap_or(&w);
+    let trafia = |nazwa: &str| {
+        let nazwa = nazwa_programu(nazwa);
+        match w.split_once('*') {
+            Some((poczatek, _)) => nazwa.starts_with(poczatek),
+            None => nazwa == w,
+        }
+    };
+    ["jarvo", "hermes"].into_iter().any(|n| w.starts_with(n) || trafia(n))
+        || chronione().iter().any(|(p, _)| !p.nazwa.is_empty() && trafia(&p.nazwa))
+}
+
+fn zabij_nazwe(forma: &str, cel: &Arg, wynik: &mut Vec<Kasowanie>) {
+    let nazwa = cel.plaski().unwrap_or_else(|| cel.pokaz.clone());
+    if nazwa.split(',').any(nazwa_naszego) || znajdz_slad(&nazwa).is_some() {
+        let powod = format!("`{forma} {}` zabija Jarva albo Hermesa", cel.pokaz);
+        zabij(wynik, forma, &cel.pokaz, &powod, "");
+    }
+}
+
+fn zabij_pidy(forma: &str, cel: &Arg, wynik: &mut Vec<Kasowanie>) {
+    match cel.plaski() {
+        None => zabijanie_pid_z(forma, None, &cel.pokaz, wynik, None),
+        Some(t) => {
+            for pid in t
+                .split(',')
+                .filter_map(|x| x.trim().parse::<i64>().ok())
+                .filter(|p| *p > 0)
+            {
+                zabijanie_pid_z(forma, Some(pid), &cel.pokaz, wynik, None);
+            }
+        }
+    }
+}
+
+fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
+    let mut reszta = argi.iter();
+    while let Some(a) = reszta.next() {
+        let t = a.plaski().unwrap_or_default();
+        let Some(o) = opcja_cmd(&t).or_else(|| parametr_ps(&t)) else {
+            continue;
+        };
+        let nastepny = match o.as_str() {
+            "im" | "pid" | "fi" | "s" | "u" => reszta.next(),
+            _ => None,
+        };
+        match (o.as_str(), nastepny) {
+            ("im", Some(cel)) => zabij_nazwe("taskkill /IM", cel, wynik),
+            ("pid", Some(cel)) => zabij_pidy("taskkill /PID", cel, wynik),
+            ("fi", Some(cel)) => {
+                // `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
+                let filtr = cel.plaski().unwrap_or_default().to_lowercase();
+                let slowa: Vec<&str> = filtr.split_whitespace().collect();
+                if let ["imagename" | "pid", "eq", wartosc] = slowa.as_slice() {
+                    let wartosc = Arg {
+                        tekst: Some((*wartosc).to_owned()),
+                        pokaz: cel.pokaz.clone(),
+                    };
+                    zabij_nazwe("taskkill /FI", &wartosc, wynik);
+                    zabij_pidy("taskkill /FI", &wartosc, wynik);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn stop_process(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
+    let mut cele = 0usize;
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        i += 1;
+        let t = a.plaski().unwrap_or_default();
+        match parametr_ps(&t) {
+            Some(o) if skrot_ps(&o, &["name", "processname"]) => {
+                if let Some(cel) = argi.get(i) {
+                    zabij_nazwe("Stop-Process -Name", cel, wynik);
+                }
+                cele += 1;
+                i += 1;
+            }
+            Some(o) if o == "id" => {}
+            Some(o) if skrot_ps(&o, &["erroraction", "ea"]) => i += 1,
+            Some(_) => {}
+            None => {
+                zabij_pidy("Stop-Process -Id", a, wynik);
+                cele += 1;
+            }
+        }
+    }
+    if cele == 0 {
+        wynik.push(nowe_kasowanie(
+            "Stop-Process",
+            "zabij_xargs",
+            None,
+            "",
+            false,
+            false,
+            false,
+        ));
+    }
+}
+
 fn inne_jezyki(prog: &str) -> Option<&'static [&'static str]> {
     match prog {
         "node" | "bun" => Some(&["-e", "--eval", "-p", "--print"]),
@@ -1890,6 +2201,7 @@ fn ja() -> i64 {
     std::process::id() as i64
 }
 
+#[cfg(not(windows))]
 fn grupa1(re: &FancyRegex, tekst: &str) -> Option<String> {
     match re.captures(tekst) {
         Ok(Some(caps)) => caps.get(1).map(|m| m.as_str().to_string()),
@@ -1904,6 +2216,7 @@ fn znajdz_slad(tekst: &str) -> Option<String> {
     }
 }
 
+#[cfg(not(windows))]
 fn env_hermes_karta(env_bytes: &[u8]) -> Option<String> {
     let prefiks = b"HERMES_KANBAN_TASK=";
     for wpis in env_bytes.split(|b| *b == 0) {
@@ -1917,6 +2230,7 @@ fn env_hermes_karta(env_bytes: &[u8]) -> Option<String> {
     None
 }
 
+#[cfg(not(windows))]
 fn split_n_whitespace(s: &str, max: usize) -> Vec<&str> {
     let mut res: Vec<&str> = Vec::new();
     let mut rest = s;
@@ -1943,6 +2257,57 @@ fn split_n_whitespace(s: &str, max: usize) -> Vec<&str> {
     res
 }
 
+/// Toolhelp podaje nazwy i rodziców, ale nie całe polecenia, więc karty pracownika tu nie widać (`nasze_windows`).
+#[cfg(windows)]
+fn procesy() -> Vec<Proces> {
+    jarvo_logika_instalacji::nadzorca::procesy_windows()
+        .into_iter()
+        .map(|(pid, ppid, exe)| Proces {
+            pid,
+            ppid,
+            pgid: -1,
+            nazwa: nazwa_programu(&exe),
+            program: exe,
+            ..Default::default()
+        })
+        .collect()
+}
+
+/// Procesy Jarva i Hermesa po nazwie i rodzicu: `jarvo.exe`, `hermes.exe`, Python uruchomiony przez nie (brama, pracownik
+/// karty) i przodkowie procesu `ja`.
+#[cfg(any(windows, test))]
+fn nasze_windows(lista: Vec<Proces>, ja: i64) -> Vec<(Proces, String)> {
+    let nasz = |p: &Proces| p.nazwa.starts_with("jarvo") || p.nazwa.starts_with("hermes");
+    let python = |p: &Proces| p.nazwa.starts_with("python");
+    let po_pid: HashMap<i64, &Proces> = lista.iter().map(|p| (p.pid, p)).collect();
+    let mut chronione: HashSet<i64> = lista
+        .iter()
+        .filter(|p| nasz(p) || (python(p) && po_pid.get(&p.ppid).is_some_and(|r| nasz(r))))
+        .map(|p| p.pid)
+        .collect();
+    let mut pid = ja;
+    while let Some(p) = po_pid.get(&pid).filter(|p| p.pid == ja || nasz(p) || python(p)) {
+        chronione.insert(pid);
+        if p.ppid == ja || p.ppid == pid {
+            break;
+        }
+        pid = p.ppid;
+    }
+    lista
+        .into_iter()
+        .filter(|p| chronione.contains(&p.pid))
+        .map(|p| {
+            let opis = if p.pid == ja {
+                "proces Hermesa, w którym działasz".to_owned()
+            } else {
+                format!("proces Jarva albo Hermesa ({})", p.program)
+            };
+            (p, opis)
+        })
+        .collect()
+}
+
+#[cfg(not(windows))]
 fn procesy() -> Vec<Proces> {
     let mut wynik: Vec<Proces> = Vec::new();
     if Path::new("/proc/self").is_dir() {
@@ -2031,7 +2396,7 @@ fn procesy() -> Vec<Proces> {
                 karta,
             });
         }
-    } else if !cfg!(windows) {
+    } else {
         let out = match std::process::Command::new("ps")
             .args(["-axww", "-o", "pid=,ppid=,pgid=,args="])
             .output()
@@ -2081,7 +2446,11 @@ fn procesy() -> Vec<Proces> {
 
 fn chronione() -> Vec<(Proces, String)> {
     let ja_pid = ja();
+    #[cfg(windows)]
+    let mut wynik = nasze_windows(procesy(), ja_pid);
+    #[cfg(not(windows))]
     let mut wynik: Vec<(Proces, String)> = Vec::new();
+    #[cfg(not(windows))]
     for p in procesy() {
         if !p.karta.is_empty() {
             let mut opis = format!("pracownika karty {}", p.karta);
@@ -2519,8 +2888,17 @@ fn zabijanie(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     }
 }
 
+fn regex_get_process() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> =
+        LazyLock::new(|| FancyRegex::new(r"(?i)\b(?:get-process|gps)\b[^|;]*?\bjarvo").expect("regex GET_PROCESS"));
+    &R
+}
+
 pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
-    let slad = znajdz_slad(polecenie);
+    let slad = znajdz_slad(polecenie).or_else(|| {
+        let m = regex_get_process().find(polecenie).ok()??;
+        Some(m.as_str().to_owned())
+    });
     if kasowania.is_empty() {
         return;
     }
@@ -2962,5 +3340,95 @@ mod testy {
         let znalezione = repo_w_srodku(&k, za_minute());
         std::fs::remove_dir_all(&t).unwrap();
         assert_eq!(znalezione, Ok(Some(repo.to_string_lossy().to_string())));
+    }
+
+    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic.
+    fn decyzja(polecenie: &str) -> String {
+        let _k = crate::ustaw_zwrotny(Box::new(|nazwa, _| {
+            Ok(match nazwa {
+                "dom" => Value::from("/home/ktos"),
+                "hermes_home" | "here" => Value::from("/home/ktos/.hermes"),
+                n if n.starts_with("hermes_") || n == "yolo" || n == "podagent" => Value::from(false),
+                _ => Value::Null,
+            })
+        }));
+        let m = crate::sciezki::miejsca("pytaj", None, false);
+        let w = crate::decyzje::terminal(&serde_json::json!({"command": polecenie}), &m, "");
+        w.map_or_else(|| "nic".to_owned(), |w| w["action"].as_str().unwrap_or("?").to_owned())
+    }
+
+    #[test]
+    fn taskkill_i_stop_process_nie_zabijaja_jarva() {
+        let ja = std::process::id();
+        for polecenie in [
+            "taskkill /F /IM jarvo.exe",
+            "taskkill //F //IM jarvo.exe //T",
+            "taskkill.exe /f /im JARVO-panel*",
+            "taskkill /F /FI \"IMAGENAME eq jarvo.exe\"",
+            "taskkill /F /IM *",
+            &format!("taskkill /PID {ja} /F"),
+            "powershell -NoProfile -Command \"Stop-Process -Name jarvo -Force\"",
+            "powershell \"Get-Process jarvo | Stop-Process -Force\"",
+            &format!("pwsh -c 'Stop-Process -Id {ja}'"),
+            "cmd //c \"taskkill /F /IM hermes.exe\"",
+        ] {
+            assert_eq!(decyzja(polecenie), "block", "{polecenie}");
+        }
+        // cudzy program: zwykłe pytanie o zgodę
+        for polecenie in [
+            "taskkill /F /IM notepad.exe",
+            "taskkill /PID 999999999",
+            "powershell -Command \"Get-Process node | Stop-Process\"",
+        ] {
+            assert_eq!(decyzja(polecenie), "approve", "{polecenie}");
+        }
+    }
+
+    #[test]
+    fn kasowanie_z_powershella_i_cmd_ma_te_same_granice_co_rm() {
+        for polecenie in [
+            "powershell -Command \"Remove-Item -Recurse -Force ~\"",
+            "powershell -Command 'Remove-Item -LiteralPath $env:USERPROFILE -Recurse -Force'",
+            "pwsh -NoProfile -c 'Get-ChildItem ~ -Recurse | Remove-Item -Force'",
+            "powershell -c 'ri -Rec -Fo ~/notatki,~'",
+            "cmd /c \"rd /s /q %USERPROFILE%\"",
+            "cmd //c rd //s //q /home/ktos",
+            "rm -rf /home/ktos",
+        ] {
+            assert_eq!(decyzja(polecenie), "block", "{polecenie}");
+        }
+        for polecenie in [
+            "powershell -Command \"Remove-Item stary.log\"",
+            "powershell -Command \"Remove-Item -Recurse -Force ~ -WhatIf\"",
+            "cmd /c \"del notatka.txt\"",
+            "rmdir pusty",
+        ] {
+            assert_eq!(decyzja(polecenie), "approve", "{polecenie}");
+        }
+    }
+
+    #[test]
+    fn na_windows_chronione_sa_uslugi_jarva_i_przodkowie_agenta() {
+        let p = |pid: i64, ppid: i64, program: &str| Proces {
+            pid,
+            ppid,
+            pgid: -1,
+            nazwa: nazwa_programu(program),
+            program: program.to_owned(),
+            ..Default::default()
+        };
+        let lista = vec![
+            p(4, 0, "System"),
+            p(10, 4, "explorer.exe"),
+            p(20, 10, "jarvo.exe"),
+            p(21, 20, "python.exe"),
+            p(22, 21, "python3.12.exe"),
+            p(23, 22, "jarvo.exe"),
+            p(30, 10, "python.exe"),
+            p(40, 10, "notepad.exe"),
+        ];
+        let mut pidy: Vec<i64> = nasze_windows(lista, 23).iter().map(|(p, _)| p.pid).collect();
+        pidy.sort_unstable();
+        assert_eq!(pidy, [20, 21, 22, 23]);
     }
 }

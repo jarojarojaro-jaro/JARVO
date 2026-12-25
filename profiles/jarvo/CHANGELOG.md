@@ -1,6 +1,17 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Mapa kodu na macOS i Windows mówi od razu, że działa tylko na Linuksie, zamiast pobierać 41 MB i kończyć się błędem.
+- Narzędzie pulpitu jest widoczne na Linuksie bez pakietu Pythona `gi`: Jarvo sprawdza biblioteki, których naprawdę używa.
+- Zrzuty ekranu pulpitu działają na każdym Linuksie (np. Fedora), bez systemowego `libjpeg.so.8`.
+- Na Windows godziny w logach usług i instalacji są w czasie komputera, a daty plików sprzed zmiany czasu nie przesuwają się o godzinę.
+- `jarvo flota miejsce` na macOS, Windows i komputerze bez pomiaru nie mówi już zawsze „zajęte”: liczy rdzenie i rezerwacje.
+- Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
+- Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
+- Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
+- Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
+- Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
+- Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
 - Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.

@@ -178,8 +178,17 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
         .iter()
         .find(|m| m["id"] == SERWER)
         .unwrap_or(&Value::Null);
-    let rdzenie = serwer["rdzenie"].as_f64().unwrap_or(1.0);
+    // pomiar jest tylko na Linuksie z cgroup v2; bez niego liczą się rdzenie komputera i rezerwacje
+    let rdzenie = serwer["rdzenie"]
+        .as_f64()
+        .unwrap_or_else(|| std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64));
     let pojemnosc = rdzenie * konf.limit;
+    // jeden rdzeń z limitem nigdy nie da całego rdzenia, więc praca bierze to, co jest
+    let potrzeba = if pojemnosc < 1.0 {
+        p.rdzenie.min(pojemnosc * 0.9)
+    } else {
+        p.rdzenie
+    };
     let prace = lista(obraz, "prace");
     let cpu = |x: &Value| x["cpu"].as_f64().unwrap_or(0.0);
     let ma = |x: &Value| x["wlasciciel"].as_bool().unwrap_or(false);
@@ -213,7 +222,7 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
             + if czeka { ZAPAS_WLASCICIELA } else { 0.0 }
     };
     let wolne = pojemnosc - zajete;
-    if wolne >= p.rdzenie {
+    if wolne >= potrzeba {
         return Odpowiedz::Wolne { wolne };
     }
     let zajete = najciezsza(prace, rezerwacje, p);
@@ -651,6 +660,25 @@ mod testy {
         assert_eq!(stan(2.4, Some(0.4)), "przeciazona");
         assert_eq!(stan(0.5, Some(0.4)), "wolna");
         assert_eq!(stan(3.7, None), "pelna");
+    }
+
+    #[test]
+    fn bez_pomiaru_i_na_jednym_rdzeniu_praca_rusza() {
+        for obraz in [
+            Value::Null,
+            json!({"maszyny": [], "prace": []}),
+            json!({"maszyny": [{"id": "serwer", "rdzenie": 1, "zajete": 0.05}], "prace": []}),
+        ] {
+            let odp = rozstrzygnij(&obraz, &[], &prosba("", 1.0), &konf(), T);
+            assert!(matches!(odp, Odpowiedz::Wolne { .. }), "{odp:?}");
+        }
+        let zajety = json!({"maszyny": [{"id": "serwer", "rdzenie": 1, "zajete": 0.7}], "prace": []});
+        let odp = rozstrzygnij(&zajety, &[], &prosba("", 1.0), &konf(), T);
+        assert!(!matches!(odp, Odpowiedz::Wolne { .. }), "{odp:?}");
+        // bez pomiaru liczą się świeże rezerwacje innych prac
+        let zajete = [json!({"kto": "budowa", "maszyna": "serwer", "od": T, "rdzenie": 4096.0})];
+        let odp = rozstrzygnij(&Value::Null, &zajete, &prosba("", 1.0), &konf(), T);
+        assert!(!matches!(odp, Odpowiedz::Wolne { .. }), "{odp:?}");
     }
 
     #[test]

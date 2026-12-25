@@ -16,6 +16,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{IpAddr, Ipv4Addr, TcpStream, ToSocketAddrs};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, LazyLock, Mutex};
@@ -35,9 +36,10 @@ use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_fundament::wzor_py::wzor_py;
+use jarvo_install_fleet::envfile::klucz_local_ai;
 use jarvo_logika_instalacji::lokalny_instalator::{BladL, parsuj_link_hf};
+use jarvo_logika_instalacji::telefon::karty_w_toku;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_prace;
 use regex::Regex;
 use serde_json::{Map, Value};
 use serde_yaml::Value as Yaml;
@@ -288,7 +290,8 @@ impl Lokalne {
     }
 
     pub(crate) async fn sprawdz_adres(&self, adres: &str, czas: f64) -> bool {
-        sprawdz_http(self.stan.http.clone(), adres.to_owned(), String::new(), czas)
+        let klucz = klucz_local_ai(&self.ustawienie(), &self.stan.home, adres);
+        sprawdz_http(self.stan.http.clone(), adres.to_owned(), klucz, czas)
             .await
             .is_ok()
     }
@@ -307,7 +310,8 @@ impl Lokalne {
         if adres.is_empty() {
             return Map::new();
         }
-        sprawdz_http(self.stan.http.clone(), adres, String::new(), 1.5)
+        let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+        sprawdz_http(self.stan.http.clone(), adres, klucz, 1.5)
             .await
             .unwrap_or_default()
     }
@@ -356,7 +360,8 @@ impl Lokalne {
         let wynik = if adres.is_empty() {
             Map::new()
         } else {
-            rozmiary(&self.stan.http, &adres, "", 1.5, Some(&stan))
+            let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+            rozmiary(&self.stan.http, &adres, &klucz, 1.5, Some(&stan))
                 .await
                 .unwrap_or_default()
         };
@@ -409,7 +414,11 @@ impl Lokalne {
         }
         sciezki.push("/metrics".to_owned());
         let mut out = Vec::new();
-        let naglowki: [(&str, String); 0] = [];
+        let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+        let mut naglowki: Vec<(&str, String)> = Vec::new();
+        if !klucz.is_empty() {
+            naglowki.push(("Authorization", format!("Bearer {klucz}")));
+        }
         for sciezka in sciezki {
             let url = format!("{baza}{sciezka}");
             let Ok((status, bajty)) = http_get(
@@ -2098,17 +2107,17 @@ async fn serwery(stan: &Stan, odswiez: bool) -> Vec<Value> {
         }
     }
     let dostepne = stan.dostepne;
+    let ust = ustawienie(stan);
     let porty = tokio::task::spawn_blocking(move || porty_skanowania(dostepne))
         .await
         .unwrap_or_else(|_| porty_skanowania(false));
     let mut zadania = Vec::with_capacity(porty.len());
     for (port, nazwa) in porty {
         let client = stan.http.clone();
+        let adres = format!("http://127.0.0.1:{port}/v1");
+        let klucz = klucz_local_ai(&ust, &stan.home, &adres);
         zadania.push(tokio::spawn(async move {
-            let adres = format!("http://127.0.0.1:{port}/v1");
-            let lista = sprawdz_http(client, adres.clone(), String::new(), CZAS_WYKRYCIA_S)
-                .await
-                .ok()?;
+            let lista = sprawdz_http(client, adres.clone(), klucz, CZAS_WYKRYCIA_S).await.ok()?;
             let mut wpis = Map::new();
             wpis.insert("adres".to_owned(), Value::String(adres));
             wpis.insert("nazwa".to_owned(), Value::String(nazwa));
@@ -2909,7 +2918,10 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
         .await
         .map_err(|_| BladAkcji::Wewnetrzny)?
         .map_err(BladAkcji::Lokalny)?;
-    let klucz = system::py_strip(&klucz).to_owned();
+    let klucz = match system::py_strip(&klucz) {
+        "" => klucz_local_ai(&ustawienie(&stan), &stan.home, &adres),
+        podany => podany.to_owned(),
+    };
     let lista = sprawdz_http(stan.http.clone(), adres.clone(), klucz.clone(), CZAS_SPRAWDZENIA_S)
         .await
         .map_err(BladAkcji::Lokalny)?;
@@ -2966,28 +2978,6 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
         wynik.insert("gotowosc".to_owned(), got);
     }
     Ok(Value::Object(wynik))
-}
-
-fn karty_w_toku(u: &Uklad) -> Result<Vec<hq_prace::Karta>, ()> {
-    let mut bazy = vec![u.dane.join("kanban.db")];
-    let boards = u.dane.join("kanban").join("boards");
-    if let Ok(rd) = fs::read_dir(&boards) {
-        let mut katalogi: Vec<PathBuf> = rd.flatten().map(|w| w.path()).filter(|p| p.is_dir()).collect();
-        katalogi.sort();
-        for kat in katalogi {
-            let db = kat.join("kanban.db");
-            if db.exists() {
-                bazy.push(db);
-            }
-        }
-    }
-    let mut przerwanie = || Ok::<(), std::io::Error>(());
-    let mut karty = Vec::new();
-    for db in bazy {
-        let mut lista = hq_prace::karty_w_toku(&db, &mut przerwanie).map_err(|_| ())?;
-        karty.append(&mut lista);
-    }
-    Ok(karty)
 }
 
 fn port_api_bramy(dane: &Path) -> Option<u16> {
@@ -3182,19 +3172,20 @@ fn zrestartuj_brame(u: &Uklad) -> String {
 fn restart_bramy_gdy_wolno(u: &Uklad) -> (String, String) {
     let karty = match karty_w_toku(u) {
         Ok(k) => k,
-        Err(_) => return ("nie_sprawdze".to_owned(), String::new()),
+        Err(e) => return ("nie_sprawdze".to_owned(), e.to_string()),
     };
     if !karty.is_empty() {
         let opis = karty
             .iter()
             .take(3)
             .map(|k| {
-                let wykonawca = if k.wykonawca.is_empty() {
+                let pole = |p: &str| k[p].as_str().unwrap_or_default();
+                let wykonawca = if pole("wykonawca").is_empty() {
                     "?"
                 } else {
-                    k.wykonawca.as_str()
+                    pole("wykonawca")
                 };
-                format!("„{}” ({wykonawca})", k.tytul)
+                format!("„{}” ({wykonawca})", pole("tytul"))
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -3662,120 +3653,89 @@ fn quote_hf(s: &str, safe_slash: bool) -> String {
     }
 }
 
-fn parsuj_gotowe(tekst: &str) -> (String, String, String) {
-    let linia = ftekst::linie(tekst)
-        .into_iter()
-        .rev()
-        .find(|l| system::py_strip(l).starts_with("Gotowe: "))
-        .map(system::py_strip)
-        .unwrap_or("");
-    if let Some(reszta) = linia.strip_prefix("Gotowe: ")
-        && let Some((model, dalej)) = reszta.split_once(" działa pod ")
-    {
-        let (adres, usluga) = match dalej.split_once(" (usługa: ") {
-            Some((a, u)) => (a.to_owned(), u.trim_end_matches(')').to_owned()),
-            None => (dalej.to_owned(), String::new()),
-        };
-        return (model.to_owned(), adres, usluga);
-    }
-    (String::new(), String::new(), String::new())
+/// Prędkość pobierania z kolejnych zgłoszeń postępu, wygładzona, żeby czas do końca nie skakał.
+struct Tempo {
+    od: Instant,
+    pobrano: i64,
+    bps: f64,
 }
 
-fn zainstaluj_w_tle(stan: Arc<Stan>, domyslny: bool, model_id: String, hf: String, kwantyzacja: String) {
-    let mut args: Vec<String> = vec!["local-ai".to_owned(), "zainstaluj".to_owned()];
-    if !model_id.is_empty() {
-        args.push("--model".to_owned());
-        args.push(model_id);
-    }
-    if !hf.is_empty() {
-        let hf_arg = if !kwantyzacja.is_empty() && !hf.contains("://") {
-            let baza = hf.split_once(':').map(|(b, _)| b).unwrap_or(&hf);
-            format!("{baza}:{kwantyzacja}")
-        } else {
-            hf.clone()
-        };
-        args.push("--hf".to_owned());
-        args.push(hf_arg);
-    }
-    if domyslny {
-        args.push("--domyslny".to_owned());
-    }
-    let mut cmd = crate::jarvo_bin::polecenie();
-    cmd.args(args.iter().map(String::as_str));
-    cmd.stdin(Stdio::null());
-    let wynik_proc = proces::proba(&mut cmd, Duration::from_secs(3600));
-    let (sukces, tekst) = match wynik_proc {
-        Ok(Some(out)) => {
-            let kod = proces::kod(out.status);
-            let stdout = proces::tekst(&out.stdout);
-            let stderr = proces::tekst(&out.stderr);
-            (kod == 0, if kod == 0 { stdout } else { format!("{stdout}{stderr}") })
+impl Tempo {
+    /// Stan instalacji (`GET /app/lokalne/plan`, pole `instalacja`) po zgłoszeniu `dane` z instalatora.
+    fn zapisz_postep(&mut self, inst: &mut Value, mut dane: Value) {
+        let bajty = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0);
+        let (pobrano, razem) = (bajty(&dane, "pobrano"), bajty(&dane, "razem"));
+        let pobiera = matches!(dane["etap"].as_str(), Some("silnik" | "model"));
+        let minelo = self.od.elapsed().as_secs_f64();
+        if !pobiera {
+            self.bps = 0.0;
+        } else if pobrano > self.pobrano && minelo >= 0.4 {
+            let chwilowa = (pobrano - self.pobrano) as f64 / minelo;
+            self.bps = if self.bps > 0.0 {
+                0.35 * chwilowa + 0.65 * self.bps
+            } else {
+                chwilowa
+            };
+            self.od = Instant::now();
+            self.pobrano = pobrano;
         }
-        Ok(None) => (false, "Instalacja przekroczyła limit czasu.".to_owned()),
-        Err(e) => (false, format!("Nie udało się uruchomić instalatora: {e}")),
+        let eta = (self.bps > 1000.0 && razem > pobrano)
+            .then(|| (((razem - pobrano) as f64 / self.bps).round() as i64).max(1));
+        dane["predkosc_bps"] = Value::from(self.bps.round() as i64);
+        dane["eta_s"] = Value::from(eta);
+        if let (Some(stan), Value::Object(nowe)) = (inst.as_object_mut(), dane) {
+            stan.extend(nowe);
+        }
+    }
+}
+
+/// Praca w tle po `POST /app/lokalne/zainstaluj`. Bez wspólnego limitu czasu: duży model na wolnym łączu pobiera się
+/// godzinami, a zawieszone połączenie przerywa samo pobieranie.
+fn zainstaluj_w_tle(
+    stan: &Stan,
+    domyslny: bool,
+    instaluj: impl FnOnce(&mut dyn FnMut(Value) -> Result<(), BladL>) -> Result<Value, BladL>,
+) {
+    let mut tempo = Tempo {
+        od: Instant::now(),
+        pobrano: 0,
+        bps: 0.0,
     };
-    if sukces {
-        let (model, adres, usluga) = parsuj_gotowe(&tekst);
-        let mut wynik = Map::new();
-        wynik.insert("ok".to_owned(), Value::Bool(true));
-        wynik.insert("adres".to_owned(), Value::String(adres));
-        wynik.insert("model".to_owned(), Value::String(model.clone()));
-        wynik.insert("usluga".to_owned(), Value::String(usluga));
-        wynik.insert("domyslny".to_owned(), Value::Bool(domyslny));
-        if domyslny {
-            rutyny_po_mozgu(&stan.home, &stan.jarvo_dir);
-            let got = gotowosc_calosc(&stan.home, &stan.jarvo_dir);
-            wynik.insert("gotowosc".to_owned(), got);
-        }
-        {
-            let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
-            *cache = None;
-            let mut rozmiary = stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
-            *rozmiary = None;
-            let mut plan = stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner());
-            *plan = None;
-        }
-        let opis_pl = if model.is_empty() {
-            "Gotowe: model lokalny działa.".to_owned()
-        } else {
-            format!("Gotowe: {model} działa.")
-        };
-        let opis_en = if model.is_empty() {
-            "Ready: local model is running.".to_owned()
-        } else {
-            format!("Ready: {model} is running.")
-        };
+    let mut postep = |dane| {
         let mut inst = stan.instalacja.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(m) = inst.as_object_mut() {
-            m.insert("trwa".to_owned(), Value::Bool(false));
-            m.insert("etap".to_owned(), Value::String("gotowe".to_owned()));
-            m.insert("procent".to_owned(), Value::from(100));
-            m.insert("predkosc_bps".to_owned(), Value::from(0));
-            m.insert("eta_s".to_owned(), Value::Null);
-            m.insert("opis".to_owned(), Value::String(opis_pl));
-            m.insert("opis_en".to_owned(), Value::String(opis_en));
-            m.insert("blad".to_owned(), Value::String(String::new()));
-            m.insert("blad_en".to_owned(), Value::String(String::new()));
-            m.insert("kod_bledu".to_owned(), Value::String(String::new()));
-            m.insert("wynik".to_owned(), Value::Object(wynik));
+        tempo.zapisz_postep(&mut inst, dane);
+        Ok(())
+    };
+    // panika nie może zostawić instalacji „w toku”: następna nie dałaby się zacząć
+    let wynik = catch_unwind(AssertUnwindSafe(|| instaluj(&mut postep))).unwrap_or_else(|_| {
+        Err(BladL::Zewnetrzny(
+            "Instalację modelu przerwał błąd programu.".to_owned(),
+        ))
+    });
+    *stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    let koniec = match wynik.map_err(blad_logiki) {
+        Ok(mut wynik) => {
+            if domyslny {
+                rutyny_po_mozgu(&stan.home, &stan.jarvo_dir);
+                wynik["gotowosc"] = gotowosc_calosc(&stan.home, &stan.jarvo_dir);
+            }
+            let model = wynik["model"].as_str().unwrap_or_default();
+            serde_json::json!({
+                "trwa": false, "etap": "gotowe", "procent": 100, "predkosc_bps": 0, "eta_s": null,
+                "opis": format!("Gotowe: {model} działa."), "opis_en": format!("Ready: {model} is running."),
+                "blad": "", "blad_en": "", "kod_bledu": "", "wynik": wynik,
+            })
         }
-    } else {
-        let linia = ftekst::linie(&tekst)
-            .into_iter()
-            .rev()
-            .find(|l| !system::py_strip(l).is_empty())
-            .map(|l| system::py_strip(l).to_owned())
-            .unwrap_or_default();
-        let mut inst = stan.instalacja.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(m) = inst.as_object_mut() {
-            m.insert("trwa".to_owned(), Value::Bool(false));
-            m.insert("etap".to_owned(), Value::String("blad".to_owned()));
-            m.insert("predkosc_bps".to_owned(), Value::from(0));
-            m.insert("eta_s".to_owned(), Value::Null);
-            m.insert("blad".to_owned(), Value::String(linia.clone()));
-            m.insert("blad_en".to_owned(), Value::String(linia));
-            m.insert("kod_bledu".to_owned(), Value::String("blad_instalacji".to_owned()));
-        }
+        Err(e) => serde_json::json!({
+            "trwa": false, "etap": "blad", "predkosc_bps": 0, "eta_s": null,
+            "blad": e.pl, "blad_en": e.en, "kod_bledu": e.kod,
+        }),
+    };
+    let mut inst = stan.instalacja.lock().unwrap_or_else(|e| e.into_inner());
+    if let (Some(stary), Value::Object(koniec)) = (inst.as_object_mut(), koniec) {
+        stary.extend(koniec);
     }
 }
 
@@ -4302,6 +4262,9 @@ async fn lokalne_zainstaluj(State(stan): State<Arc<Stan>>, req: Request) -> Resp
             BLEDY_BRAK_INSTALACJI_EN,
         );
     }
+    let Some(u) = uklad_instalacji() else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response();
+    };
     let model_id = system::py_strip(&body.model).to_owned();
     let hf = system::py_strip(&body.hf).to_owned();
     let kwantyzacja = system::py_strip(&body.kwantyzacja).to_owned();
@@ -4338,8 +4301,11 @@ async fn lokalne_zainstaluj(State(stan): State<Arc<Stan>>, req: Request) -> Resp
     };
     let stan2 = stan.clone();
     let domyslny = body.domyslny;
+    let app = stan.app.clone().unwrap_or_default();
     drop(tokio::task::spawn_blocking(move || {
-        zainstaluj_w_tle(stan2, domyslny, model_id, hf, kwantyzacja);
+        zainstaluj_w_tle(&stan2, domyslny, |postep| {
+            jarvo_local_ai::zainstaluj(&u, &app, &model_id, &hf, &kwantyzacja, domyslny, postep)
+        });
     }));
     crate::odpowiedz_json(200, &serde_json::json!({"instalacja": stan_pocz}))
 }
@@ -4418,5 +4384,168 @@ mod testy {
         zapisz_klucz(home, "k").unwrap();
         let env = fs::read_to_string(profil.join(".env")).unwrap();
         assert!(env.contains("\nFOO_TOKEN=b\nLOCAL_AI_API_KEY=k\n"), "{env}");
+    }
+
+    fn uklad_proby(root: &Path) -> Uklad {
+        let p = |n: &str| root.join(n);
+        let u = Uklad {
+            root: root.to_path_buf(),
+            program: p("program"),
+            dane: p("dane"),
+            stan: p("stan"),
+            logi: p("logi"),
+            cache: p("cache"),
+            build: p("build"),
+        };
+        fs::create_dir_all(&u.dane).unwrap();
+        fs::create_dir_all(&u.stan).unwrap();
+        u
+    }
+
+    #[test]
+    fn uszkodzony_kanban_wstrzymuje_restart_bramy() {
+        let dom = tempfile::tempdir().unwrap();
+        let u = uklad_proby(dom.path());
+        fs::write(u.dane.join("kanban.db"), "uszkodzona baza ".repeat(100)).unwrap();
+        let (wynik, opis) = restart_bramy_gdy_wolno(&u);
+        assert_eq!(wynik, "nie_sprawdze", "{opis}");
+        assert!(opis.contains("kanban.db"), "{opis}");
+    }
+
+    /// Serwer modeli, który wpuszcza tylko z kluczem `dobry` (lista modeli i liczniki).
+    async fn serwer_z_kluczem() -> String {
+        let trasa = |tresc: &'static str| {
+            get(move |naglowki: HeaderMap| async move {
+                if naglowki.get("authorization").is_some_and(|v| v == "Bearer dobry") {
+                    (StatusCode::OK, tresc)
+                } else {
+                    (StatusCode::UNAUTHORIZED, "{}")
+                }
+            })
+        };
+        let trasy = Router::new()
+            .route(
+                "/v1/models",
+                trasa(r#"{"data": [{"id": "qwen-8b", "context_length": 4096}]}"#),
+            )
+            .route("/metrics", trasa("prompt_tokens_total 9000\nprompt_seconds_total 3\n"));
+        let gniazdo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(gniazdo, trasy).await });
+        adres
+    }
+
+    #[test]
+    fn serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu() {
+        const NAZWA: &str = "lokalne::testy::serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu";
+        // układ instalacji jest w zmiennych procesu, więc próba idzie w osobnym
+        let Some(root) = std::env::var_os("JARVO_ROOT").filter(|_| std::env::var_os("JARVO_PROBA_KLUCZA").is_some())
+        else {
+            let dom = tempfile::tempdir().unwrap();
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAZWA, "--nocapture"])
+                .env("JARVO_PROBA_KLUCZA", "1")
+                .env("JARVO_ROOT", dom.path())
+                .env("JARVO_REPO", repo)
+                .output()
+                .unwrap();
+            assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+            return;
+        };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let u = uklad_instalacji().unwrap();
+            assert!(u.stan.starts_with(&root));
+            fs::create_dir_all(&u.dane).unwrap();
+            fs::create_dir_all(&u.stan).unwrap();
+            fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=dobry\n").unwrap();
+            let adres = serwer_z_kluczem().await;
+            let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true, "model": "qwen-8b"});
+            fs::write(u.stan.join(PLIK_LOCAL_AI), ust.to_string()).unwrap();
+            let port: u16 = adres.split([':', '/']).nth(4).unwrap().parse().unwrap();
+            fs::write(u.stan.join(PLIK_USLUGI), format!("{{\"port\": {port}}}")).unwrap();
+            let (_, lokalne) = router(u.dane.clone(), crate::strumien::Hub::default());
+            assert!(lokalne.sprawdz_adres(&adres, 5.0).await, "sprawdzenie dostawcy");
+            assert!(lokalne.sprawdz_podlaczony().await.contains_key("qwen-8b"), "modele");
+            assert_eq!(lokalne.model_lokalny("").await.unwrap()["model"], "qwen-8b");
+            assert!(
+                lokalne.rozmiary_podlaczonego(true).await.contains_key("qwen-8b"),
+                "rozmiary"
+            );
+            assert_eq!(lokalne.prefill_z_metryk("qwen-8b").await, Some(3000.0));
+            let serwery = lokalne.serwery(true).await;
+            assert!(serwery.iter().any(|s| s["adres"] == adres.as_str()), "{serwery:?}");
+            // ponowne podłączenie tym samym adresem bez wpisywania klucza (menu modeli podaje sam adres)
+            podlacz(lokalne.stan.clone(), adres.clone(), String::new(), false)
+                .await
+                .map_err(|e| odpowiedz_bledu_akcji(e, false).status())
+                .unwrap();
+            assert_eq!(lokalne.ustawienie()["z_kluczem"], true);
+        });
+    }
+
+    #[test]
+    fn postep_instalacji_modelu_rosnie_a_blad_ma_obie_wersje_jezykowe() {
+        let dom = tempfile::tempdir().unwrap();
+        let stan = Stan::nowy(dom.path().to_path_buf(), crate::strumien::Hub::default());
+        let widac = |pole: &str| stan.instalacja.lock().unwrap()[pole].clone();
+        let porcja = |gb: i64| {
+            serde_json::json!({"etap": "model", "opis": "Pobieram model Qwen…", "opis_en": "Downloading model Qwen…",
+                "pobrano": gb * 1_000_000_000, "razem": 40_000_000_000_i64, "procent": gb * 100 / 40})
+        };
+        zainstaluj_w_tle(&stan, false, |postep| {
+            postep(porcja(4))?;
+            assert_eq!(
+                (widac("procent"), widac("etap")),
+                (Value::from(10), Value::from("model"))
+            );
+            assert_eq!(widac("opis_en"), "Downloading model Qwen…");
+            std::thread::sleep(Duration::from_millis(420));
+            postep(porcja(20))?;
+            assert_eq!(
+                (widac("procent"), widac("pobrano")),
+                (Value::from(50), Value::from(20_000_000_000_i64))
+            );
+            assert!(
+                widac("predkosc_bps").as_i64().unwrap() > 1_000_000,
+                "{}",
+                widac("predkosc_bps")
+            );
+            assert!(widac("eta_s").as_i64().is_some_and(|s| s >= 1));
+            Ok(serde_json::json!({"ok": true, "model": "Qwen", "adres": ADRES}))
+        });
+        assert_eq!(
+            (widac("trwa"), widac("procent")),
+            (Value::from(false), Value::from(100))
+        );
+        assert_eq!(
+            (widac("opis_en"), widac("eta_s")),
+            (Value::from("Ready: Qwen is running."), Value::Null)
+        );
+
+        zainstaluj_w_tle(&stan, false, |_| {
+            Err(BladL::Instalacji(
+                jarvo_logika_instalacji::lokalny_instalator::BladInstalacji::nowy(
+                    "za_slaby_sprzet",
+                    "Za mało pamięci.",
+                    "Not enough memory.",
+                ),
+            ))
+        });
+        assert_eq!(
+            (widac("blad"), widac("blad_en")),
+            (Value::from("Za mało pamięci."), Value::from("Not enough memory."))
+        );
+        assert_eq!(
+            (widac("trwa"), widac("kod_bledu")),
+            (Value::from(false), Value::from("za_slaby_sprzet"))
+        );
+
+        stan.instalacja.lock().unwrap()["trwa"] = Value::from(true);
+        zainstaluj_w_tle(&stan, false, |_| panic!("próba"));
+        assert_eq!(
+            (widac("trwa"), widac("etap")),
+            (Value::from(false), Value::from("blad"))
+        );
     }
 }

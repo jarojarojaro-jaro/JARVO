@@ -144,6 +144,17 @@ pub enum BladL {
     Przerwane,
 }
 
+impl std::fmt::Display for BladL {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            BladL::Instalacji(b) => f.write_str(&b.pl),
+            BladL::Rdzen(b) => b.fmt(f),
+            BladL::Zewnetrzny(t) => f.write_str(t),
+            BladL::Przerwane => f.write_str("przerwane"),
+        }
+    }
+}
+
 impl From<Blad> for BladL {
     fn from(blad: Blad) -> Self {
         BladL::Rdzen(blad)
@@ -536,10 +547,10 @@ fn basename(s: &str) -> &str {
 }
 
 fn bez_gguf(s: &str) -> String {
-    if s.len() >= 5 && s[s.len() - 5..].eq_ignore_ascii_case(".gguf") {
-        s[..s.len() - 5].to_owned()
-    } else {
-        s.to_owned()
+    // zakres nie musi trafić na granicę litery: nazwa pliku bywa spoza ASCII
+    match s.len().checked_sub(5).and_then(|i| s.split_at_checked(i)) {
+        Some((rdzen, koniec)) if koniec.eq_ignore_ascii_case(".gguf") => rdzen.to_owned(),
+        _ => s.to_owned(),
     }
 }
 
@@ -6536,24 +6547,16 @@ pub fn samonapraw_serwer<S: Swiat>(
             Err(_) => {}
         }
     }
-    let wynik = (|| -> Result<(), BladL> {
-        swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
-        let mut nowy = stan.clone();
-        ustaw_w_mapie(&mut nowy, "wlaczony", json!(true));
-        zapisz_stan_uslugi(u, &nowy)?;
-        let log_p = if get(&stan, "log_plik").is_some_and(truthy) {
-            Some(PathBuf::from(get_str(&stan, "log_plik")))
-        } else {
-            None
-        };
-        let _ = swiat.uruchom_proces_w_tle_hook(u, &argv, &katalog, Some(&silnik), log_p.as_deref())?;
-        Ok(())
-    })();
-    match wynik {
-        Ok(()) => {}
-        Err(BladL::Przerwane) => return Err(BladL::Przerwane),
-        Err(_) => {}
-    }
+    swiat.zatrzymaj_poprzedni_serwer_hook(u)?;
+    let mut nowy = stan.clone();
+    ustaw_w_mapie(&mut nowy, "wlaczony", json!(true));
+    zapisz_stan_uslugi(u, &nowy)?;
+    let log_p = if get(&stan, "log_plik").is_some_and(truthy) {
+        Some(PathBuf::from(get_str(&stan, "log_plik")))
+    } else {
+        None
+    };
+    swiat.uruchom_proces_w_tle_hook(u, &argv, &katalog, Some(&silnik), log_p.as_deref())?;
     let mut w = zmiana;
     ustaw_w_mapie(&mut w, "usluga", json!("proces"));
     Ok(Some(w))
@@ -7888,6 +7891,7 @@ mod testy {
         drzewo: Vec<Value>,
         lista: Value,
         nadzorca: Value,
+        blad_startu: Option<String>,
     }
 
     impl Atrapa {
@@ -7904,6 +7908,7 @@ mod testy {
                 drzewo: Vec::new(),
                 lista: json!({}),
                 nadzorca: json!({"dziala": false}),
+                blad_startu: None,
             }
         }
 
@@ -8240,7 +8245,10 @@ mod testy {
             _silnik: Option<&str>,
             _log_plik: Option<&Path>,
         ) -> Result<Self::Proces, BladL> {
-            Ok(AtrapaProcesu::nowy())
+            match self.blad_startu.take() {
+                Some(powod) => Err(BladL::Zewnetrzny(powod)),
+                None => Ok(AtrapaProcesu::nowy()),
+            }
         }
 
         fn czekaj_na_serwer_hook(
@@ -8472,6 +8480,38 @@ mod testy {
         let plan_slaby = plan_instalacji(&mut a, &repo(), Some(&slaby), "", None, &mut przerwanie).unwrap();
         assert_eq!(plan_slaby["mozliwy"].as_bool(), Some(false));
         assert!(plan_slaby["powod"].as_str().unwrap().contains("za mało pamięci"));
+    }
+
+    #[test]
+    fn samonaprawa_oddaje_powod_gdy_serwer_nie_wstal() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let argv = json!(["llama-server", "-c", "262144", "-ctk", "f16", "-ctv", "f16"]);
+        zapisz_stan_uslugi(&u, &json!({"wlaczony": true, "argv": argv, "model_id": "M"})).unwrap();
+        let mut a = Atrapa::nowa();
+        a.blad_startu = Some("brak pliku llama-server".into());
+        let wynik = samonapraw_serwer(
+            &mut a,
+            &u,
+            "OOM",
+            Some(&cpu16()),
+            Some(1000.0),
+            COOLDOWN_SAMONAPRAWY_S,
+            &mut || Ok(()),
+        );
+        assert!(
+            matches!(&wynik, Err(BladL::Zewnetrzny(t)) if t == "brak pliku llama-server"),
+            "{wynik:?}"
+        );
+    }
+
+    #[test]
+    fn nazwa_modelu_spoza_ascii_nie_wywraca_programu() {
+        // „ł” zaczyna się bajt przed miejscem, w którym zaczynałoby się „.gguf”
+        assert_eq!(wykryj_kwantyzacje("modeł-abc"), "modeł-abc");
+        assert_eq!(wykryj_kwantyzacje("modełabcd"), "modełabcd");
+        assert_eq!(wykryj_kwantyzacje("modeł.GGUF"), "modeł");
+        assert_eq!(wykryj_kwantyzacje("ł"), "ł");
     }
 
     #[test]
