@@ -1,6 +1,7 @@
 //! Logika panelu i rozmów.
 
 pub mod hq_agenci;
+pub mod hq_aplikacje;
 pub mod hq_budzenia;
 pub mod hq_czytnik_omp;
 pub mod hq_hq_core;
