@@ -2580,6 +2580,11 @@ pub fn analizuj_kod(
 ) -> Analiza {
     let mut a = Analiza::default();
     let mut kasowania = kasowania;
+    // wpisy polecenia nadrzędnego rozstrzyga jego treść, a nie kod z `iex` albo `cmd /c`
+    let wczesniejsze = match jezyk {
+        Jezyk::Powloka => 0,
+        _ => kasowania.as_ref().map_or(0, |k| k.len()),
+    };
     if polecenie.chars().count() > MAX_POLECENIA {
         a.nieznane = true;
         a.tylko_odczyt = false;
@@ -2830,7 +2835,7 @@ pub fn analizuj_kod(
         a.tylko_odczyt = false;
     }
     if let Some(k) = kasowania.as_mut() {
-        kasowanie::zabijanie_z_potoku(polecenie, jezyk, k);
+        kasowanie::zabijanie_z_potoku(polecenie, jezyk, k, wczesniejsze);
     }
     a
 }

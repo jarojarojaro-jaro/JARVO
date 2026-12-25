@@ -3179,15 +3179,16 @@ fn regex_get_process() -> &'static FancyRegex {
     &R
 }
 
-pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>) {
-    if !kasowania.iter().any(|k| k.rodzaj == "zabij_xargs") {
+/// `od` = ile wpisów dodało polecenie nadrzędne: te rozstrzyga jego własna treść.
+pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>, od: usize) {
+    if !kasowania[od..].iter().any(|k| k.rodzaj == "zabij_xargs") {
         return;
     }
     let znajdz = |re: &FancyRegex| {
         let m = re.find(polecenie).ok()??;
         Some(poczatek(m.as_str().trim(), 80))
     };
-    for i in (0..kasowania.len()).rev() {
+    for i in (od..kasowania.len()).rev() {
         if kasowania[i].rodzaj != "zabij_xargs" {
             continue;
         }
@@ -4160,6 +4161,11 @@ mod testy {
                 "cmd /c 'rd /s /q dist,\"/home/ktos\"'",
                 "cmd /c 'rd /s /q dist /home/ktos'",
                 "cmd /c 'rd \"/home/ktos\"/s/q'",
+                // opcja przyklejona przed nazwą w cudzysłowie
+                "cmd /c 'rd/s/q\"/home/ktos\"'",
+                "cmd /c 'rd /s /q\"/home/ktos\"'",
+                // kod z `iex` nie zdejmuje blokady z polecenia przed nim
+                "powershell -c 'Get-Process jarvo | Stop-Process -Force; iex \"Start-Sleep 1\"'",
                 "cmd /c 'call;rd;/s;/q;/home/ktos'",
                 "cmd /c ';rd /s /q /home/ktos'",
                 "cmd /c 'taskkill;/F;/IM;jarvo.exe'",

@@ -128,6 +128,14 @@ fn rozdziel_opcje_cmd(slowa: &mut Vec<Slowo>) {
     }
     let mut nowe = Vec::with_capacity(slowa.len());
     for mut slowo in slowa.drain(..) {
+        // `/q"C:\dir"`: opcje przyklejone przed nazwą w cudzysłowie albo ze zmiennej
+        if slowo.czesci.len() > 1
+            && let ('s', t) = &slowo.czesci[0]
+            && OPCJE.find(t).is_some_and(|o| o.start() == 0)
+        {
+            let czesci = slowo.czesci.split_off(1);
+            nowe.push(std::mem::replace(&mut slowo, Slowo { czesci }));
+        }
         // opcja w cudzysłowie należy do nazwy, a po cudzysłowie zostaje pusta część `d`
         let opcje = match slowo.czesci.last() {
             Some(('s', t)) => OPCJE.find(t).map(|o| o.len()),
