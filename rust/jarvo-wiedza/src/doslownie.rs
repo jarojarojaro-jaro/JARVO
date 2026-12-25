@@ -254,7 +254,7 @@ const SKROTY: Slowa = Slowa::nowe(
 /// napisał nad blokiem albo pod nim. Blok to kilka linii, razem dłuższych niż `MAX_STAREJ`, albo mail każdej długości.
 /// Swoje poznaje po tym, że jest pisane na szybko: od małej litery, wielkimi literami albo bez ogonków. Bez takiego
 /// śladu linia odpada, bo cudze zdanie podane jako jego decyzja szkodzi bardziej niż brak cytatu.
-fn bez_bloku(tekst: &str) -> Cow<'_, str> {
+pub fn bez_bloku(tekst: &str) -> Cow<'_, str> {
     static OTWARCIE_RE: LazyLock<Regex> = LazyLock::new(|| {
         wzor(
             r"(?i)^\W*{}",

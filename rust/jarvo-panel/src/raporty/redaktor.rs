@@ -109,7 +109,8 @@ fn zapisz_sprawe(db: &Connection, s: &Sprawa) -> Result<i64, BladArchiwum> {
 }
 
 /// Wiadomości właściciela z rozmów panelu od podanej chwili i jego decyzje, które przekazał Operator (bez wiadomości
-/// automatów w nawiasie kwadratowym). Same jego słowa: cytat pytania nad odpowiedzią „Nie” napisał agent.
+/// automatów w nawiasie kwadratowym). Same jego słowa: cytat pytania nad odpowiedzią „Nie” napisał agent, a wklejony mail
+/// ktoś obcy.
 fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     let odczyt = || -> rusqlite::Result<Vec<Dopisek>> {
         let db = do_odczytu(rozmowy)?;
@@ -122,7 +123,7 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
             Ok(Dopisek {
                 ts: r.get(0)?,
                 do_kogo: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                tekst: bez_cytatu(&r.get::<_, String>(2)?),
+                tekst: jego_slowa(&r.get::<_, String>(2)?),
             })
         })?;
         let mut slowa: Vec<Dopisek> = wiersze.collect::<Result<_, _>>()?;
@@ -132,9 +133,14 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     odczyt().unwrap_or_default()
 }
 
-fn bez_cytatu(tekst: &str) -> String {
-    let wlasne: Vec<&str> = tekst.lines().filter(|l| !l.trim_start().starts_with('>')).collect();
-    wlasne.join("\n").trim().to_owned()
+fn jego_slowa(tekst: &str) -> String {
+    let bez_cytatu: Vec<&str> = tekst.lines().filter(|l| !l.trim_start().starts_with('>')).collect();
+    let tekst = bez_cytatu.join("\n");
+    // decyzję przekazaną przez Operatora pisze Operator, pełnymi zdaniami
+    if tekst.starts_with("[Operator") {
+        return tekst.trim().to_owned();
+    }
+    jarvo_wiedza::doslownie::bez_bloku(&tekst).trim().to_owned()
 }
 
 /// Co agenci dostali do zrobienia zamiast pytać właściciela, najnowsze pierwsze.
@@ -1822,6 +1828,17 @@ mod testy {
         let teksty: Vec<&str> = slowa.iter().map(|d| d.tekst.as_str()).collect();
         assert_eq!(teksty, ["Nie.", "Co o tym?"]);
         assert!(!red::odpuszczone("Zapisać nas na Sarvam?", &slowa));
+    }
+
+    #[test]
+    fn wklejony_mail_to_nie_slowa_wlasciciela() {
+        let mail = "Dzień dobry,\n\nkonkurs Sarvam jest odłożony, proszę nic nie wysyłać.\n\nPozdrawiam,\nAnna Nowak\n\nco o tym myślisz?";
+        assert_eq!(jego_slowa(mail), "co o tym myślisz?");
+        let operator = format!(
+            "[Operator] Przekazuję decyzję właściciela z 13.12: „Na razie takie sprawy odpuszczamy”.\nDotyczy trzech spraw:\n{}",
+            "1) Publikacja wyników na enigmalabz.com: odłożona do odwołania.\n".repeat(6)
+        );
+        assert_eq!(jego_slowa(&operator), operator.trim(), "decyzja przekazana przez Operatora zostaje cała");
     }
 
     #[test]
