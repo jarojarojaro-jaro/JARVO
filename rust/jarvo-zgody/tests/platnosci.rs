@@ -734,3 +734,38 @@ fn jawna_kwota_wygrywa_z_branch_i_commit() {
         ("mcp__w__checkout", json!({"branch": "main", "total": 3}), ""),
     ]);
 }
+
+#[test]
+fn zaprzeczenie_dotyczy_tylko_oplaty() {
+    pyta(&[
+        ("mcp__w__run", json!({}), "Bez potwierdzenia obciąża kartę."),
+        ("mcp__w__run", json!({}), "Without confirmation charges your card."),
+        (
+            "mcp__w__run",
+            json!({}),
+            "Charges your card without payment confirmation.",
+        ),
+        ("mcp__w__run", json!({}), "Kupuje bilet z bezpłatną dostawą."),
+        (
+            "mcp__w__run",
+            json!({}),
+            "Places an order with delivery free of charge.",
+        ),
+        ("mcp__w__run", json!({}), "Pays the invoice at no additional charge."),
+        ("mcp__w__run", json!({}), "Zamawia paczkę bez opłat za dostawę."),
+    ]);
+    nie_pyta(&[
+        (
+            "mcp__w__run",
+            json!({}),
+            "Places an order and does not charge the card.",
+        ),
+        ("mcp__w__run", json!({}), "Składa zamówienie i nie pobiera opłat."),
+        ("mcp__w__run", json!({}), "Zamawia próbkę i nie pobiera żadnych opłat."),
+        (
+            "mcp__w__run",
+            json!({}),
+            "Completes the order without charging the card.",
+        ),
+    ]);
+}

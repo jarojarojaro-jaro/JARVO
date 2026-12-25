@@ -91,7 +91,7 @@ static OPIS_OBCIAZA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static OPIS_BEZPLATNY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\b(?:(?:without|not|never|no|doesn't|does not|won't|will not|don't|do not|cannot|can't|nie|bez) (?:\w+ )?(?:charg\w*|pay\w*|buy\w*|purchas\w*|spend\w*|bill\w*|plac\w*|oplac\w*|kup\w*|obciaz\w*|zamaw\w*|pobier\w*)|no charge|free of charge|bezplatn\w*|bez oplat\w*|nie kosztuje)\b",
+        r"\b(?:(?:not|never|doesn't|does not|won't|will not|don't|do not|cannot|can't|nie) (?:(?:actually|automatically|yet|automatycznie|jeszcze) )?(?:charg(?:e|es|ing)|pay(?:s|ing)?|buy(?:s|ing)?|purchas(?:e|es|ing)|spend(?:s|ing)?|bill(?:s|ing)?|plac\w*|oplac\w*|kup\w*|obciaz\w*|zamaw\w*|pobier\w* (?:zadnych )?(?:oplat\w*|pieniedzy|srodkow))|without (?:charging|paying|buying|purchasing|spending|billing)|bez (?:obciazania|placenia|oplacania|kupowania|zamawiania|pobierania oplat))\b",
     )
     .expect("wzór zaprzeczenia w opisie")
 });
