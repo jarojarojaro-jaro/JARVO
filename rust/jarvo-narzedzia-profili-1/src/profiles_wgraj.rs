@@ -1951,11 +1951,8 @@ fn znacznik_czasu() -> String {
     }
 }
 
-fn zapisz_dziennik<E: Otoczenie>(
-    raport: &Value,
-    env: &E,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(), Blad> {
+/// Bez pytania o sygnał: właśnie po Ctrl+C w połowie wgrywania wpis jest potrzebny.
+fn zapisz_dziennik<E: Otoczenie>(raport: &Value, env: &E) -> Result<(), Blad> {
     let katalog = profiles__sciezki::stan(env)?;
     fs::create_dir_all(&katalog).map_err(|e| Blad::systemu(e, &katalog))?;
     let mut mapa = Map::new();
@@ -1971,7 +1968,6 @@ fn zapisz_dziennik<E: Otoczenie>(
     } else {
         linia
     };
-    sprawdz_przerwanie(przerwanie)?;
     let plik = katalog.join("wgrywanie.jsonl");
     let mut f = OpenOptions::new()
         .create(true)
@@ -2162,24 +2158,18 @@ fn wdroz_z_dziennikiem<P: Polaczenie + ?Sized, E: Otoczenie>(
     if let Some(tag) = cofniecie_do {
         raport.insert("cofniecie_do".to_owned(), Value::String(tag.to_owned()));
     }
-    match wynik {
-        Ok(kod) => {
-            let raport = Value::Object(raport);
-            zapisz_dziennik(&raport, env, przerwanie)?;
-            Ok((raport, kod))
-        }
-        Err(blad) => {
-            raport.insert("repo".to_owned(), Value::String(tekst_sciezki(repo)));
-            raport.insert("odcisk".to_owned(), Value::String(odcisk.to_owned()));
-            raport.insert("wynik".to_owned(), Value::String("blad".to_owned()));
-            raport.insert("blad".to_owned(), Value::String(blad.to_string()));
-            // bez pytania o sygnał: właśnie po Ctrl+C w połowie wgrywania wpis jest potrzebny
-            if let Err(e) = zapisz_dziennik(&Value::Object(raport), env, &mut || Ok(())) {
-                info.push(format!("Uwaga: nie zapisałem tego w dzienniku wgrywania: {e}"));
-            }
-            Err(blad)
-        }
+    if let Err(blad) = &wynik {
+        raport.insert("repo".to_owned(), Value::String(tekst_sciezki(repo)));
+        raport.insert("odcisk".to_owned(), Value::String(odcisk.to_owned()));
+        raport.insert("wynik".to_owned(), Value::String("blad".to_owned()));
+        raport.insert("blad".to_owned(), Value::String(blad.to_string()));
     }
+    let raport = Value::Object(raport);
+    // sam brak wpisu nie zmienia wyniku: po udanym wgraniu strona już stoi na serwerze
+    if let Err(e) = zapisz_dziennik(&raport, env) {
+        info.push(format!("Uwaga: nie zapisałem tego w dzienniku wgrywania: {e}"));
+    }
+    wynik.map(|kod| (raport, kod))
 }
 
 #[allow(clippy::too_many_arguments)] // 9 argumentów: repo, wersja, odcisk, połączenie, czekaj, środowisko, komunikaty, raport i przerwanie.
@@ -3564,6 +3554,67 @@ mod testy {
         assert_eq!(wpisy[1]["cofniecie_do"], "wgranie-20260101-000000");
         assert!(wpisy[2]["blad"].as_str().unwrap().contains("nie jest odciskiem wersji"));
         assert_eq!(wpisy[2]["repo"], repo);
+    }
+
+    /// „Serwer” w katalogu obok: rsync wgrywa naprawdę, a lista plików i kopia idą z miejsca.
+    struct SerwerObok(PathBuf);
+
+    impl Polaczenie for SerwerObok {
+        fn potrzebne(&self) -> Result<Vec<String>, Blad> {
+            Ok(vec!["rsync".to_owned()])
+        }
+        fn otworz(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn zamknij(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn uruchom(&mut self, skrypt: &str, _: &mut dyn FnMut() -> io::Result<()>) -> Result<WynikUruchomienia, Blad> {
+            let mut stdout = Vec::new();
+            if skrypt.contains("@@DOWIAZANIA@@") {
+                if let Ok(tresc) = fs::read(self.0.join("index.html")) {
+                    stdout = format!("{}  ./index.html\n", jarvo_fundament::skrot::sha256_hex(&tresc)).into_bytes();
+                }
+                stdout.extend(b"@@DOWIAZANIA@@\n");
+            }
+            Ok(WynikUruchomienia {
+                kod: 0,
+                stdout,
+                stderr: Vec::new(),
+            })
+        }
+        fn rsync_opcje(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn rsync_cel(&self, _: &str) -> Result<String, Blad> {
+            Ok(tekst_sciezki(&self.0))
+        }
+        fn opis(&self) -> Result<String, Blad> {
+            Ok("obok".to_owned())
+        }
+    }
+
+    #[test]
+    fn udane_wgranie_bez_dziennika_jest_udane() {
+        if jarvo_fundament::przenosne::program(std::ffi::OsStr::new("rsync"), None).is_none() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let env = srodowisko(&t.sciezka().join("stan"), &t.sciezka().join("jarvo"));
+        let repo = strona(&t);
+        let mut bez = bez_przerwania();
+        let mut info = Vec::new();
+        let plan = cmd_sprawdz(&repo, "HEAD", &mut info, &mut bez).unwrap();
+        let odcisk = plan["odcisk"].as_str().unwrap();
+        let mut serwer = SerwerObok(t.sciezka().join("serwer"));
+        fs::create_dir(&serwer.0).unwrap();
+        // katalog w miejscu dziennika: wpisu nie da się dopisać
+        fs::create_dir_all(t.sciezka().join("stan/wgrywanie.jsonl")).unwrap();
+        let (raport, kod) = cmd_wgraj(&repo, "HEAD", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap();
+        assert_eq!(kod, 0, "{raport} {info:?}");
+        assert_eq!(raport["wynik"], "ok");
+        assert_eq!(fs::read_to_string(serwer.0.join("index.html")).unwrap(), "<p>nowa</p>");
+        assert!(info.iter().any(|l| l.contains("dzienniku wgrywania")), "{info:?}");
     }
 
     #[test]

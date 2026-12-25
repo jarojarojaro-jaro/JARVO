@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Udane wgranie strony nie kończy się błędem, gdy nie zapisze się sam dziennik, a zrzuty do sklepu z iOS działają od pierwszego razu.
 - Zgoda na wdrożenie obejmuje też pliki z katalogów podpiętych dowiązaniem: zmiana w nich wymaga nowej zgody.
 - Gdy w pytaniu agenta zmieni się kwota albo termin, Aktualizacje pokazują je jako nowe.
 - Pytanie o zapłatę albo zakup zostaje w Aktualizacjach, dopóki na nie nie odpowiesz albo nie minie jego termin.
