@@ -2170,7 +2170,14 @@ fn podlaczony_z_ustawienia(d: &Value) -> String {
     }
 }
 
-pub(crate) fn uklad_instalacji() -> Option<Uklad> {
+/// Układ instalacji, do której należy ten panel. `None` przy panelu uruchomionym ręcznie, bez `JARVO_ROOT` i
+/// `JARVO_REPO` (jak `Stan::dostepne`): domyślny katalog może wtedy należeć do innego, żywego Jarva.
+pub(crate) fn uklad_panelu() -> Option<Uklad> {
+    app_repo()?;
+    uklad_instalacji()
+}
+
+fn uklad_instalacji() -> Option<Uklad> {
     let mut u = sciezki::uklad(&Proces).ok()?;
     let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
     if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {

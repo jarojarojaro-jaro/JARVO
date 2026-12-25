@@ -754,9 +754,22 @@ async fn sprawdz_http(url: &str, naglowki: &[(String, String)]) -> &'static str 
     }
 }
 
-/// Każda droga floty do chmury kończy się tutaj: aktualizacja nie może wrócić do modelu z tego komputera.
+/// Model lokalny jest domyślny, a ktoś z floty dalej na nim pracuje albo ma nieczytelny profil: flota nie przeszła do
+/// chmury albo przejście przerwał błąd zapisu.
+fn flota_na_lokalnym(home: &Path, flota: &Value) -> bool {
+    let domyslny =
+        crate::lokalne::uklad_panelu().is_some_and(|u| local_ai::ustawienie(&u).get("domyslny").is_some_and(prawdziwa));
+    domyslny
+        && (flota["agents"].as_array().into_iter().flatten())
+            .filter_map(|a| a["name"].as_str())
+            .map(|nazwa| home.join("profiles").join(nazwa))
+            .filter(|profil| profil.join("config.yaml").exists())
+            .any(|profil| matches!(dostawca_profilu(&profil).0.as_str(), "" | local_ai::KLUCZ))
+}
+
+/// Każda droga floty do chmury w panelu kończy się tutaj: aktualizacja nie może wrócić do modelu z tego komputera.
 fn zdejmij_model_lokalny() -> Result<(), BladOperacji> {
-    crate::lokalne::uklad_instalacji().map_or(Ok(()), |u| {
+    crate::lokalne::uklad_panelu().map_or(Ok(()), |u| {
         local_ai::zdejmij_domyslny(&u).map_err(|_| BladOperacji::Mozg("zapis"))
     })
 }
@@ -772,7 +785,8 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
     // domyślny z budowy floty nie zna przełączenia zrobionego po niej, a zapisany wybór nie zna modelu lokalnego
     // (`wlacz_local_ai` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
-    let ten_sam = dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
+    let ten_sam = !flota_na_lokalnym(&k.home, &k.flota)
+        && dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
         && match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
             Some(wybrany) => wybrany == id,
             None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
@@ -2239,7 +2253,8 @@ mod testy {
     use std::os::unix::fs::PermissionsExt;
 
     /// Pomocnik Hermesa i układ instalacji są w zmiennych procesu, więc próba idzie w osobnym; `None` w procesie testów.
-    fn w_osobnym_procesie(nazwa: &str) -> Option<PathBuf> {
+    /// Bez `instalacja` panel działa jak uruchomiony ręcznie, a domyślny katalog Jarva i tak jest w katalogu próby.
+    fn w_osobnym_procesie(nazwa: &str, instalacja: bool) -> Option<PathBuf> {
         if let Some(dom) = std::env::var_os("JARVO_PROBA_WYBORU") {
             return Some(PathBuf::from(dom));
         }
@@ -2258,23 +2273,31 @@ done
         )
         .unwrap();
         fs::set_permissions(&pomocnik, fs::Permissions::from_mode(0o755)).unwrap();
-        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+        let mut proba = std::process::Command::new(std::env::current_exe().unwrap());
+        proba
             .args(["--exact", nazwa, "--nocapture"])
             .env("JARVO_PROBA_WYBORU", dom.path())
-            .env("JARVO_ROOT", dom.path())
-            .env("JARVO_REPO", Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
             .env("JARVO_HERMES_PYTHON", &pomocnik)
-            .output()
-            .unwrap();
+            .env("HOME", dom.path())
+            .env("XDG_DATA_HOME", dom.path())
+            .env_remove("JARVO_ROOT")
+            .env_remove("JARVO_REPO");
+        if instalacja {
+            proba
+                .env("JARVO_ROOT", dom.path())
+                .env("JARVO_REPO", Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."));
+        }
+        let wynik = proba.output().unwrap();
         assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
         None
     }
 
     #[test]
     fn klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego() {
-        let Some(dom) =
-            w_osobnym_procesie("mozg::testy::klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego")
-        else {
+        let Some(dom) = w_osobnym_procesie(
+            "mozg::testy::klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego",
+            true,
+        ) else {
             return;
         };
         let home = dom.join("dane");
@@ -2325,12 +2348,13 @@ done
     /// Cała droga: model lokalny jako domyślny, przejście do chmury, aktualizacja floty.
     #[test]
     fn aktualizacja_floty_po_przejsciu_do_chmury_nie_wraca_do_modelu_lokalnego() {
-        let Some(dom) =
-            w_osobnym_procesie("mozg::testy::aktualizacja_floty_po_przejsciu_do_chmury_nie_wraca_do_modelu_lokalnego")
-        else {
+        let Some(dom) = w_osobnym_procesie(
+            "mozg::testy::aktualizacja_floty_po_przejsciu_do_chmury_nie_wraca_do_modelu_lokalnego",
+            true,
+        ) else {
             return;
         };
-        let u = crate::lokalne::uklad_instalacji().unwrap();
+        let u = crate::lokalne::uklad_panelu().unwrap();
         assert!(u.stan.starts_with(&dom) && u.dane.starts_with(&dom));
         fs::create_dir_all(&u.stan).unwrap();
         let agenci = ["jarvo".to_owned(), "lowca".to_owned()];
@@ -2391,6 +2415,22 @@ done
                 "wybrany model lokalny przeżywa aktualizację"
             );
         };
+        // zapis jednego profilu nie wyszedł: ponowny klucz kończy przełączanie, a nie tylko tak mówi
+        lokalny_domyslny();
+        let dobry = fs::read_to_string(config("lowca")).unwrap();
+        fs::write(config("lowca"), "model: [\n").unwrap();
+        assert!(podlacz_klucz().is_err());
+        assert!(podlacz_klucz().is_err(), "profil dalej nieczytelny");
+        fs::write(config("lowca"), dobry).unwrap();
+        podlacz_klucz().unwrap();
+        assert_eq!(dostawcy(), ["klucz", "klucz"], "po przerwanym przełączeniu");
+        // ustawienie zostało po dawnym przejściu do chmury: klucz je zdejmuje i nie rusza modelu właściciela
+        let wlasny = "model:\n  provider: klucz\n  default: moj-wybor\n";
+        fs::write(config("jarvo"), wlasny).unwrap();
+        fs::write(u.stan.join(local_ai::PLIK), r#"{"wlaczony": true, "domyslny": true}"#).unwrap();
+        podlacz_klucz().unwrap();
+        assert_eq!(fs::read_to_string(config("jarvo")).unwrap(), wlasny);
+        assert_eq!(local_ai::ustawienie(&u)["domyslny"], json!(false));
         let narzedzia = [json!({"id": "cli", "nazwa": "Narzędzie"})];
         type Przejscie<'a> = &'a dyn Fn() -> Result<WynikPodlaczenia, BladOperacji>;
         let drogi: [(&str, Przejscie); 3] = [
@@ -2408,5 +2448,38 @@ done
             let ust = local_ai::ustawienie(&u);
             assert_eq!((&ust["wlaczony"], &ust["model"]), (&json!(true), &json!("qwen")));
         }
+    }
+
+    #[test]
+    fn panel_bez_instalacji_nie_zmienia_modelu_lokalnego_innego_jarva() {
+        let Some(dom) = w_osobnym_procesie(
+            "mozg::testy::panel_bez_instalacji_nie_zmienia_modelu_lokalnego_innego_jarva",
+            false,
+        ) else {
+            return;
+        };
+        let obcy = sciezki::uklad(&Proces).unwrap();
+        assert!(obcy.stan.starts_with(&dom), "{}", obcy.stan.display());
+        fs::create_dir_all(&obcy.stan).unwrap();
+        fs::write(
+            obcy.stan.join(local_ai::PLIK),
+            r#"{"wlaczony": true, "domyslny": true}"#,
+        )
+        .unwrap();
+        let home = dom.join("reczny");
+        fs::create_dir_all(home.join("profiles/jarvo")).unwrap();
+        fs::write(home.join("profiles/jarvo/config.yaml"), "model:\n  provider: a\n").unwrap();
+        finalizuj_klucz(&KluczDoZapisu {
+            home: home.clone(),
+            stan_wyboru: dom.join("dostawca-modeli.json"),
+            build_json: None,
+            flota: json!({"agents": [{"name": "jarvo"}], "modele": {"domyslny": "a"}}),
+            d: json!({"id": "b", "nazwa": "B", "zmienna": "B_API_KEY"}),
+            zestaw: json!({"frontier": "b", "strong": "b", "fast": "b"}),
+            klucz: "klucz-dostawcy-b-0123456789".to_owned(),
+        })
+        .unwrap();
+        assert_eq!(dostawca_profilu(&home.join("profiles/jarvo")).0, "b");
+        assert_eq!(local_ai::ustawienie(&obcy)["domyslny"], json!(true));
     }
 }
