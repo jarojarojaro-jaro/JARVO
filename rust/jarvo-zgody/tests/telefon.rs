@@ -72,8 +72,9 @@ fn jeden_telefon_dostaje_tylko_jedno_z_zadan_naraz() {
                         _ => Ok(Value::Null),
                     }));
                     start.wait();
-                    urzadzenia::zajmij_zasob(&format!("tablet-{i}"), &format!("sesja:{i}"));
-                    usize::from(urzadzenia::zajmij_zasob("telefon", &format!("sesja:{i}")).is_none())
+                    urzadzenia::zajmij_zasob(&format!("tablet-{i}"), &format!("sesja:{i}")).unwrap();
+                    let zajety = urzadzenia::zajmij_zasob("telefon", &format!("sesja:{i}")).unwrap();
+                    usize::from(zajety.is_none())
                 })
             })
             .collect();
@@ -87,4 +88,24 @@ fn jeden_telefon_dostaje_tylko_jedno_z_zadan_naraz() {
         ZADAN + 1,
         "zgubiona rezerwacja: {dane}"
     );
+}
+
+#[test]
+fn bez_zapisu_albo_zamka_rezerwacji_urzadzenie_nie_jest_wolne() {
+    for zepsuty in ["telefon-zadania.json", "telefon-zadania.lock"] {
+        let t = Temp::nowy();
+        let home = t.p().join("dane").join("profiles").join("jarvo");
+        fs::create_dir_all(&home).unwrap();
+        // katalog w miejscu pliku: zapis (albo zamek) nie może się udać
+        fs::create_dir_all(t.p().join("stan").join(zepsuty)).unwrap();
+        let home = home.to_string_lossy().into_owned();
+        let _kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, _: Value| match nazwa {
+            "hermes_home" => Ok(Value::String(home.clone())),
+            _ => Ok(Value::Null),
+        }));
+        let telefon = urzadzenia::telefon_wolny("mcp__phone__act", &json!({"phone": "third"}), "", "s1");
+        assert_eq!(telefon.expect("telefon bez rezerwacji")["action"], "block", "{zepsuty}");
+        let pulpit = urzadzenia::jeden_pulpit("pulpit", &json!({"akcja": "klik"}), "", "s1");
+        assert_eq!(pulpit.expect("pulpit bez rezerwacji")["action"], "block", "{zepsuty}");
+    }
 }
