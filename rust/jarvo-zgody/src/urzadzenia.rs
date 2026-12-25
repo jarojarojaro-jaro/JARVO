@@ -15,7 +15,7 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use jarvo_fundament::blad::Blad;
+use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
 use jarvo_fundament::przenosne::{Blokada, Kodowanie, Zamek, czytaj_tekst, zapisz_atomowo};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
@@ -309,46 +309,73 @@ fn zapisz_rezerwacje(plik: &Path, dane: Map<String, Value>) -> Result<(), Blad> 
     zapisz_atomowo(plik, tekst.as_bytes(), None, 20)
 }
 
-/// `None`: zasób jest zarezerwowany dla `klucz`; inaczej kto go trzyma i od ilu sekund. Błąd: rezerwacji nie ma na
-/// dysku, więc zasobu nie wolno używać.
-pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Result<Option<(String, i64)>, Blad> {
+/// Sekundy od ostatniego zapisu pliku: żadna rezerwacja w nim nie jest młodsza.
+fn wiek_pliku(plik: &Path) -> f64 {
+    std::fs::metadata(plik)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.elapsed().ok())
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
+/// Rezerwacje z pliku. Uszkodzony plik jest błędem, dopóki któraś z jego rezerwacji może jeszcze trwać.
+fn czytaj_rezerwacje(plik: &Path) -> Result<Map<String, Value>, Blad> {
+    let tekst = match czytaj_tekst(plik, Kodowanie::Utf8, 10) {
+        Ok(tekst) => tekst,
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(e @ Blad::System { .. }) => return Err(e),
+        Err(_) => String::new(),
+    };
+    match serde_json::from_str(&tekst) {
+        Ok(dane) => Ok(dane),
+        Err(_) if wiek_pliku(plik) >= ZAJETY_S => Ok(Map::new()),
+        Err(_) => Err(Blad::komunikat(
+            Rodzaj::ZlaWartosc,
+            "plik rezerwacji jest uszkodzony, najdalej za 10 minut zacznie się od nowa",
+        )),
+    }
+}
+
+struct Zajety {
+    zasob: String,
+    klucz: String,
+    temu: i64,
+}
+
+/// `None`: wszystkie zasoby są zarezerwowane dla `klucz`; inaczej pierwszy zajęty, a rezerwacje zostają bez zmian.
+/// Błąd: rezerwacji nie ma na dysku, więc zasobów nie wolno używać.
+fn zajmij_zasoby(zasoby: &[String], klucz: &str) -> Result<Option<Zajety>, Blad> {
     let plik = plik_stanu("telefon-zadania.json");
     let _zamek = zamek_rezerwacji(&plik)?;
-    let mut dane: Map<String, Value> = match czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
-        Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
-            Ok(Value::Object(m)) => m,
-            _ => Map::new(),
-        },
-        Err(_) => Map::new(),
-    };
+    let mut dane = czytaj_rezerwacje(&plik)?;
     let teraz = czas_unix();
-    let jest = dane.get(zasob).cloned();
-    if let Some(Value::Object(jest_obj)) = &jest {
-        let ten_sam = jest_obj.get("klucz").and_then(Value::as_str) == Some(klucz);
-        if !ten_sam {
-            let t_val = jest_obj.get("t").cloned().unwrap_or(Value::Null);
-            let t = match float_lub_zero(&t_val) {
-                Ok(x) => x,
-                Err(_) => return Ok(None),
-            };
-            let temu = teraz - t;
+    for zasob in zasoby {
+        if let Some(Value::Object(jest)) = dane.get(zasob)
+            && jest.get("klucz").and_then(Value::as_str) != Some(klucz)
+        {
+            let temu = float_lub_zero(jest.get("t").unwrap_or(&Value::Null))
+                .map_or_else(|()| wiek_pliku(&plik), |t| teraz - t);
             if (0.0..ZAJETY_S).contains(&temu) {
-                let klucz_zajety = tekst_pythona(jest_obj.get("klucz").unwrap_or(&Value::Null));
-                return Ok(Some((klucz_zajety, temu as i64)));
+                return Ok(Some(Zajety {
+                    zasob: zasob.clone(),
+                    klucz: tekst_pythona(jest.get("klucz").unwrap_or(&Value::Null)),
+                    temu: temu as i64,
+                }));
             }
         }
     }
-    let mut nowy = Map::new();
-    nowy.insert("klucz".to_owned(), Value::String(klucz.to_owned()));
-    nowy.insert(
-        "t".to_owned(),
-        serde_json::Number::from_f64(teraz)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-    );
-    dane.insert(zasob.to_owned(), Value::Object(nowy));
+    let nowy = serde_json::json!({"klucz": klucz, "t": teraz});
+    for zasob in zasoby {
+        dane.insert(zasob.clone(), nowy.clone());
+    }
     zapisz_rezerwacje(&plik, dane)?;
     Ok(None)
+}
+
+/// `None`: zasób jest zarezerwowany dla `klucz`; inaczej kto go trzyma i od ilu sekund. Błąd jak w `zajmij_zasoby`.
+pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Result<Option<(String, i64)>, Blad> {
+    let zajety = zajmij_zasoby(&[zasob.to_owned()], klucz)?;
+    Ok(zajety.map(|z| (z.klucz, z.temu)))
 }
 
 pub fn zwolnij_po_turze(session_id: &str, task_id: &str) {
@@ -417,26 +444,22 @@ fn bez_rezerwacji(zasob: &str, blad: &Blad) -> Value {
 }
 
 pub fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
-    let klucz = klucz_zadania(task_id, session_id);
-    for x in telefony_wywolania(tool_name, args) {
-        let zajety = match zajmij_zasob(&x, &klucz) {
-            Ok(zajety) => zajety,
-            Err(e) => return Some(bez_rezerwacji(&x, &e)),
-        };
-        if let Some((zajety_klucz, temu)) = zajety {
-            crate::wywolaj(
-                "warning",
-                serde_json::json!([format!(
-                    "jarvo-zgody: telefon {x} zajęty przez {zajety_klucz} ({temu} s temu)"
-                )]),
-            );
-            let tresc = format!(
-                "Telefon {x} prowadzi teraz inne zadanie ({zajety_klucz}, ostatni krok {temu} s temu), a dwa zadania na jednym telefonie przestawiają sobie ekran, więc nic na nim nie rób: ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że {x} jest zajęty."
-            );
-            return Some(crate::blok(&tresc));
-        }
+    let telefony = telefony_wywolania(tool_name, args);
+    if telefony.is_empty() {
+        return None;
     }
-    None
+    let Zajety { zasob: x, klucz, temu } = match zajmij_zasoby(&telefony, &klucz_zadania(task_id, session_id)) {
+        Ok(zajety) => zajety?,
+        Err(e) => return Some(bez_rezerwacji(&telefony.join(", "), &e)),
+    };
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: telefon {x} zajęty przez {klucz} ({temu} s temu)")]),
+    );
+    let tresc = format!(
+        "Telefon {x} prowadzi teraz inne zadanie ({klucz}, ostatni krok {temu} s temu), a dwa zadania na jednym telefonie przestawiają sobie ekran, więc nic na nim nie rób: ponów za kilka minut, a gdy sprawa jest pilna, napisz JARO jednym zdaniem, że {x} jest zajęty."
+    );
+    Some(crate::blok(&tresc))
 }
 
 pub const PULPIT_ODCZYT: [&str; 3] = ["zobacz", "okna", "czekaj"];

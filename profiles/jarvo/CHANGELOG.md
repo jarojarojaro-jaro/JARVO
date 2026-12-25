@@ -1079,6 +1079,7 @@
 - Panel bez błędów układu na telefonie: Ustawienia › Dostęp ma tytuł w jednej linii i adres raz (z „Kopiuj”), przyciski mają co najmniej 32 px, „Do:” nie ścina nazwy agenta, a boczna kolumna Aktualizacji nie wychodzi poza okno przy 768 px.
 - Gdy połączenie zerwie się po kliknięciu zgody na płatność, a Ty klikniesz „Odmów”, odmowa zawsze wygrywa.
 - Zgoda na płatność, o której agent już wie, nie znika przez chwilowy błąd bazy.
+- Uszkodzony plik rezerwacji nie oddaje zajętego telefonu ani pulpitu drugiemu zadaniu, a polecenie na dwa telefony rezerwuje oba albo żaden.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,
