@@ -5679,7 +5679,7 @@ impl Stan {
         let chat = if self.u.dane.join("profiles").join("jarvo").is_dir() {
             "jarvo chat"
         } else {
-            "jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)"
+            "jarvo chat --profil default"
         };
         let env = swiat.env()?;
         let env_map = mapa_z_par(&env);
@@ -6553,7 +6553,7 @@ impl Stan {
             return Ok(system::pathlib(Path::new(&git).as_os_str()));
         }
         let rada = if windows {
-            "Na razie potrzebny jest Git for Windows w PATH (https://git-scm.com/download/win); własny Git for Windows z sumą (wpis w vendor/natywne.yaml) instalator podłączy w etapie E4 (decyzja I05)."
+            "Zainstaluj Git for Windows (https://git-scm.com/download/win)."
         } else if MACOS {
             "Zainstaluj narzędzia wiersza poleceń Xcode: xcode-select --install."
         } else {

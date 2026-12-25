@@ -1315,7 +1315,7 @@ fn stan_instalatora_katalogi_i_kroki() {
         .unwrap();
     let p = st.polecenia(&s).unwrap();
     assert!(p.starts_with("Polecenia: jarvo panel"));
-    assert!(p.contains("jarvo chat --profil default (profil jarvo przyjdzie z flotą w etapie E4)"));
+    assert!(p.contains(", jarvo chat --profil default (") && !p.contains("E4"));
     let pusty = t.p().join("pusty");
     fs::create_dir_all(&pusty).unwrap();
     let mut st2 = Stan::nowy(u.clone(), &pusty, false, false, false, false, Some("linux-x64".into())).unwrap();

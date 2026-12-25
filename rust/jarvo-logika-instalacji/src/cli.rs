@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::{Map, Value};
 
 use crate::chrome;
+use crate::ekran::{Jezyk, Wyglad};
 use crate::manifest;
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -1255,6 +1256,24 @@ pub fn uruchom_na_pierwszym_planie(argv: &[String], env: &Value, z: &dyn Zaplecz
     wynik
 }
 
+/// Odmowa `jarvo chat --profil X` z listą profili, które są.
+fn brak_profilu(jezyk: Jezyk, profil: &str, dane: &Path) -> String {
+    let mut znane: Vec<String> = fs::read_dir(dane.join("profiles"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|w| w.path().is_dir())
+        .map(|w| w.file_name().to_string_lossy().into_owned())
+        .collect();
+    znane.push("default".to_owned());
+    znane.sort();
+    let znane = znane.join(", ");
+    match jezyk {
+        Jezyk::Pl => format!("Nie ma profilu {profil}. Zainstalowane: {znane}."),
+        Jezyk::En => format!("There is no profile {profil}. Installed: {znane}."),
+    }
+}
+
 /// `polecenie_chat`: rozmowa z Jarvem w terminalu.
 pub fn polecenie_chat(
     u: &Uklad,
@@ -1273,9 +1292,8 @@ pub fn polecenie_chat(
     };
     let profil = a.profil();
     if profil != "default" && !u.dane.join("profiles").join(&profil).is_dir() {
-        z.wypisz_blad(&format!(
-            "Profil {profil} nie jest jeszcze zainstalowany (profile floty instaluje etap E4). Rozmowa z samym Hermesem: jarvo chat --profil default"
-        ))?;
+        let env = |n: &str| ot.env_get(n).ok()??.as_str().map(str::to_owned);
+        z.wypisz_blad(&brak_profilu(Wyglad::z_otoczenia(&env).jezyk, &profil, &u.dane))?;
         return Ok(1);
     }
     let env = ot.env()?;
@@ -4244,8 +4262,21 @@ mod testy {
             tryb: "auto".to_owned(),
             ..Default::default()
         };
+        fs::create_dir_all(u.dane.join("profiles").join("jarvo-web")).unwrap();
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("etap E4"));
+        let blad = m.err_tekst();
+        assert!(
+            blad.contains(" web. ") && blad.ends_with(": default, jarvo-web."),
+            "{blad}"
+        );
+        assert_eq!(
+            brak_profilu(Jezyk::Pl, "web", &u.dane),
+            "Nie ma profilu web. Zainstalowane: default, jarvo-web."
+        );
+        assert_eq!(
+            brak_profilu(Jezyk::En, "web", &u.dane),
+            "There is no profile web. Installed: default, jarvo-web."
+        );
         fs::write(u.program.join("current.json"), json!({"app": "/app"}).to_string()).unwrap();
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
