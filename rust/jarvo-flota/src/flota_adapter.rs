@@ -1,7 +1,7 @@
 use std::collections::{HashSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
@@ -9,7 +9,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, typ_pythona};
 use jarvo_fundament::sciezka::{tekst, tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::system;
+use jarvo_fundament::{limit_czasu, sprawdz_przerwanie, system};
 use jarvo_logika_instalacji::flota::{
     self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili,
 };
@@ -70,6 +70,34 @@ fn argumenty_po_skrypcie<'a>(app: &Path, argv: &'a [String], skrypt: &str) -> &'
     } else {
         argv
     }
+}
+
+/// Log, który przed pracą i przy każdej linii sprawdza limit i przerwanie. Skrzynie pracują w tym procesie, więc nie da
+/// się ich zabić jak dawnego skryptu; programy, które uruchamiają, mają własne limity.
+fn z_limitem<'a>(
+    log: &'a mut dyn FnMut(&str) -> Result<(), Blad>,
+    co: &'static str,
+    czas: f64,
+    przerwanie: &'a mut dyn FnMut() -> io::Result<()>,
+) -> Result<impl FnMut(&str) -> Result<(), Blad> + 'a, Blad> {
+    let start = Instant::now();
+    let limit = limit_czasu(czas);
+    let mut sprawdz = move || {
+        sprawdz_przerwanie(przerwanie)?;
+        if start.elapsed() < limit {
+            return Ok(());
+        }
+        let minuty = limit.as_secs() / 60;
+        Err(Blad::komunikat(
+            Rodzaj::Timeout,
+            format!("{co}: brak końca po {minuty} min"),
+        ))
+    };
+    sprawdz()?;
+    Ok(move |linia: &str| {
+        sprawdz()?;
+        log(linia)
+    })
 }
 
 /// Wykonuje natywną skrzynię (`jarvo_build` albo `jarvo_install_fleet`) z wcięciem i ogonem ostatnich 12 linii,
@@ -232,10 +260,11 @@ impl ZaleznosciFloty<Blad> for Floty {
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-        _czas: f64,
-        _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        czas: f64,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
-        wykonaj_natywnie(app, argv, env, log, "    ", "build.py", |app, argv, env, log| {
+        let mut log = z_limitem(log, "budowa floty", czas, przerwanie)?;
+        wykonaj_natywnie(app, argv, env, &mut log, "    ", "build.py", |app, argv, env, log| {
             jarvo_build::wykonaj(app, argv, env, log)
         })
     }
@@ -246,14 +275,15 @@ impl ZaleznosciFloty<Blad> for Floty {
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), Blad>,
-        _czas: f64,
-        _przerwanie: &mut dyn FnMut() -> io::Result<()>,
+        czas: f64,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
+        let mut log = z_limitem(log, "instalacja floty", czas, przerwanie)?;
         wykonaj_natywnie(
             miejsce.app,
             argv,
             env,
-            log,
+            &mut log,
             "  ",
             "install_fleet.py",
             |app, argv, env, log| jarvo_install_fleet::wykonaj(app, argv, env, log),
@@ -477,5 +507,23 @@ impl lekki_profil::Sasiad for SasiadLocalAi {
     fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
         let mut op = LocalAiOp;
         local_ai::wpis(d, lista, &mut op)
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn budowa_floty_konczy_sie_po_limicie_i_po_przerwaniu() {
+        let app = std::env::temp_dir();
+        let mut log = |_: &str| Ok(());
+        let mut buduj = |czas: f64, przerwanie: &mut dyn FnMut() -> io::Result<()>| {
+            Floty.wykonaj_build(&app, &["--help".to_owned()], &[], &mut log, czas, przerwanie)
+        };
+        assert_eq!(buduj(60.0, &mut || Ok(())).unwrap().0, 0);
+        let blad = buduj(0.0, &mut || Ok(())).unwrap_err();
+        assert!(blad.to_string().starts_with("budowa floty: brak końca po"), "{blad}");
+        assert!(buduj(60.0, &mut || Err(io::ErrorKind::Interrupted.into())).is_err());
     }
 }

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Instalacja i `jarvo update` nie czekają bez końca na zawieszony program: po limicie mówią, co się nie skończyło.
 - Ctrl+C w instalacji kończy też pobieranie i budowanie, które wcześniej szły dalej w tle.
 - Konwerter i OCR kończą się w swoim limicie czasu razem z LibreOffice i Tesseractem, które wcześniej potrafiły zostać w tle.
 - Jarvo nie obciąża procesora, gdy czeka na inny program.

@@ -11,7 +11,7 @@ use jarvo_fundament::proces::tekst as tekst_procesu;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::srodowisko;
 
-use crate::util::{BladBudowy, Env, Wynik, jako_tekst, wyjscie};
+use crate::util::{self, BladBudowy, Env, Wynik, jako_tekst, wyjscie};
 
 /// Kod Pythona czytający z `approval.detection.patterns` tylko metadane do JSON: opisy `DANGEROUS_PATTERNS`
 /// (bez wyrażeń), klucze `_REMOVED_PATTERN_KEY_ALIASES` i nazwy z listami `_READ_TOOL_EXEC_FLAGS`.
@@ -42,7 +42,7 @@ pub fn uruchom_python_hermesa(
     let python = wybierz_python_hermesa(env, hermes_src, kontekst)?;
     let mut cmd = polecenie_hermesa(env, hermes_src, &python, kod);
     przygotuj(&mut cmd);
-    cmd.output().map_err(|e| {
+    util::wyjscie_w_limicie(&mut cmd, util::CZAS_PROCESU).map_err(|e| {
         BladBudowy::SystemExit(format!(
             "{kontekst}: Python Hermesa nie działa ({}): {e}",
             python.display()
