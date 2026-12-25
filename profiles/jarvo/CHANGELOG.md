@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zgoda na płatność, której agent nie dostał (awaria panelu, nowsza wiadomość), przepada od razu, zamiast czekać 30 minut.
 - Udane wgranie strony nie kończy się błędem, gdy nie zapisze się sam dziennik, a zrzuty do sklepu z iOS działają od pierwszego razu.
 - Zgoda na wdrożenie obejmuje też pliki z katalogów podpiętych dowiązaniem: zmiana w nich wymaga nowej zgody.
 - Gdy w pytaniu agenta zmieni się kwota albo termin, Aktualizacje pokazują je jako nowe.
