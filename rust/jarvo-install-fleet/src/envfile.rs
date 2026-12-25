@@ -21,6 +21,8 @@ static LINIA_ENV: LazyLock<Regex> =
 pub const BEGIN: &str = "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
 pub const END: &str = "# <<< Jarvo: klucze wspólne";
 pub const STATE: &str = ".jarvo-shared-keys.json";
+/// Wpis w `STATE` obok profili: nazwy, których Hermes nie pozwala dać agentom.
+const ZABLOKOWANE: &str = ".zablokowane";
 fn rstrip_py(s: &str) -> &str {
     s.trim_end_matches(system::py_isspace)
 }
@@ -180,7 +182,8 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
 
 // ------------------------------------------------------------------------------------------------ share_keys
 
-/// Nazwy kluczy z rejestru Hermesa. Zna je panel, bo tylko on pyta Hermesa.
+/// Nazwy kluczy z rejestru Hermesa. Zna je panel, bo tylko on pyta Hermesa; blokady zostają w `STATE`, więc instalator
+/// i strażnik też ich słuchają.
 #[derive(Debug, Default)]
 pub struct RejestrKluczy {
     pub wspolne: HashSet<String>,
@@ -322,6 +325,15 @@ pub fn share_keys_z_rejestrem(home: &Path, nadpisz: &HashSet<String>, rejestr: &
         },
         Err(_) => Map::new(),
     };
+    if !rejestr.zablokowane.is_empty() {
+        let mut nazwy: Vec<&str> = rejestr.zablokowane.iter().map(String::as_str).collect();
+        nazwy.sort_unstable();
+        state.insert(ZABLOKOWANE.to_owned(), Value::from(nazwy));
+    }
+    let zablokowany = |k: &str| {
+        let nazwy = state.get(ZABLOKOWANE).and_then(Value::as_array);
+        nazwy.is_some_and(|l| l.iter().any(|n| n.as_str() == Some(k)))
+    };
     // klucz raz podzielony zostaje: nazwy z rejestru Hermesa zna tylko panel, a dzieli też instalator i strażnik
     let dotad = |k: &str| state.values().any(|profil| profil.get(k).is_some());
     let shared: Vec<(String, (String, String))> = assignments(&root_lines)
@@ -329,7 +341,7 @@ pub fn share_keys_z_rejestrem(home: &Path, nadpisz: &HashSet<String>, rejestr: &
         .filter(|(k, (_, v))| {
             !v.is_empty()
                 && !NEVER_SHARED.contains(&k.as_str())
-                && !rejestr.zablokowane.contains(k)
+                && !zablokowany(k)
                 && (FALLBACK_SUFFIXES.iter().any(|s| k.ends_with(s)) || rejestr.wspolne.contains(k) || dotad(k))
         })
         .collect();
@@ -463,6 +475,32 @@ mod testy {
         assert_eq!(wspolne(&env), ["FOO_TOKEN=c"]);
         share_keys(dom.path(), &HashSet::new()).unwrap();
         assert!(wspolne(&env).contains(&"FOO_TOKEN=c".to_owned()));
+    }
+
+    /// Listę blokad zna tylko panel, bo pyta o nią Hermesa. Instalator i strażnik mają jej potem słuchać.
+    #[test]
+    fn klucz_zablokowany_przez_hermesa_nie_wraca_do_agentow() {
+        let (dom, env) = dom("CZAT_API_KEY=b\nOPENAI_API_KEY=a\n");
+        let zablokowane = |n: &str| RejestrKluczy {
+            wspolne: HashSet::new(),
+            zablokowane: HashSet::from([n.to_owned()]),
+        };
+        share_keys_z_rejestrem(dom.path(), &HashSet::new(), &zablokowane("CZAT_API_KEY")).unwrap();
+        assert_eq!(wspolne(&env), ["OPENAI_API_KEY=a"]);
+        // nowy klucz w głównym `.env`: strażnik rozdaje go, a zablokowanego dalej nie
+        fs::write(
+            dom.path().join(".env"),
+            "CZAT_API_KEY=b\nOPENAI_API_KEY=a\nXAI_API_KEY=c\n",
+        )
+        .unwrap();
+        for _ in 0..2 {
+            share_keys(dom.path(), &HashSet::new()).unwrap();
+            assert_eq!(wspolne(&env), ["OPENAI_API_KEY=a", "XAI_API_KEY=c"]);
+        }
+        // Hermes zmienił listę: obowiązuje nowa
+        share_keys_z_rejestrem(dom.path(), &HashSet::new(), &zablokowane("XAI_API_KEY")).unwrap();
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert_eq!(wspolne(&env), ["CZAT_API_KEY=b", "OPENAI_API_KEY=a"]);
     }
 
     /// Kto otworzył plik, zanim stał się prywatny, czyta z uchwytu wszystko, co potem do tego pliku wpadnie.

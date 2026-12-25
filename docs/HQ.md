@@ -1385,7 +1385,7 @@ innych kanałów etap 6.
   - `GET /app/poznanie` = `{imie, firma, zajecie, linki, cele, historia}` z tego, co zapisane, w postaci, którą przyjmuje
     zapis (puste pola = "" i []); klient wypełnia nim ekran przy powrocie, zanim cokolwiek wyśle.
   - `POST /app/klucz {klucz ≤ 400}` (`mozg.rs`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do
-    niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys.sync`),
+    niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys_z_rejestrem`; nazwy zablokowane przez Hermesa zostają w `.jarvo-shared-keys.json`, więc słuchają ich też instalator i `share_keys`),
     przełączenie profili floty na zestaw dostawcy z `fleet.yaml` (`modele`: `anthropic`, `openai-api`, `openrouter`;
     poziom agenta, delegacja, model kompilacji skarbca, zapasowy) i trwały wybór w `state/dostawca-modeli.json`,
     który build stosuje przy aktualizacjach, dopóki `jarvo.env` się nie zmieni (`fleetlib.Fleet.apply_app_choice`).

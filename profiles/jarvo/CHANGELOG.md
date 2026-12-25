@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Klucz, którego Hermes nie pozwala dać agentom, nie wraca do nich po aktualizacji ani po zmianie innego klucza.
 - Strażnik kasowania rozumie zakresy z plusem (`{+01..3}`) tak jak bash, więc ocenia prawdziwe pliki.
 - Hasło albo klucz schowany głęboko w wyniku narzędzia jest ukryty tak samo jak na wierzchu.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
