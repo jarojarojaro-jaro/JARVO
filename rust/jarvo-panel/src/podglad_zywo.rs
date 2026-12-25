@@ -5,6 +5,7 @@
 //! Bez Pythona: stan czytany z plików instalacji, obraz z adb + scrcpy-server, kanału `ster` usługi
 //! Komputera, `ffmpeg` (X11) i natywnego HTTP PhoneUse.
 
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::future::Future;
@@ -24,6 +25,9 @@ use axum::extract::State;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::response::Response;
 use axum::routing::get;
+use base64::alphabet::STANDARD;
+use base64::engine::{DecodePaddingMode, Engine as _, GeneralPurpose, GeneralPurposeConfig};
+use base64::DecodeError;
 use futures_util::SinkExt;
 use futures_util::StreamExt;
 use futures_util::future::poll_fn;
@@ -183,39 +187,23 @@ fn liczba_g(x: f64) -> String {
     }
 }
 
+/// Base64 klatki; telefony dzielą tekst na wiersze albo pomijają wypełnienie.
 fn base64_dekoduj(s: &str) -> Result<Vec<u8>, String> {
-    let mut wynik = Vec::with_capacity(s.len() * 3 / 4);
-    let mut bufor: u32 = 0;
-    let mut bity: u32 = 0;
-    let mut padding = 0usize;
-    for b in s.bytes() {
-        if b == b'=' {
-            padding += 1;
-            continue;
-        }
-        if matches!(b, b'\n' | b'\r' | b' ' | b'\t') {
-            continue;
-        }
-        let v = match b {
-            b'A'..=b'Z' => b - b'A',
-            b'a'..=b'z' => b - b'a' + 26,
-            b'0'..=b'9' => b - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return Err("zły znak base64".to_owned()),
-        };
-        bufor = (bufor << 6) | u32::from(v);
-        bity += 6;
-        if bity >= 8 {
-            bity -= 8;
-            wynik.push((bufor >> bity) as u8);
-            bufor &= (1 << bity) - 1;
-        }
-    }
-    if padding > 2 || bity >= 6 {
-        return Err("złe wypełnienie base64".to_owned());
-    }
-    Ok(wynik)
+    const SILNIK: GeneralPurpose = GeneralPurpose::new(
+        &STANDARD,
+        GeneralPurposeConfig::new()
+            .with_decode_allow_trailing_bits(true)
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent),
+    );
+    let bez_bialych: Cow<'_, str> = if s.contains(|c: char| c.is_ascii_whitespace()) {
+        s.split_ascii_whitespace().collect::<String>().into()
+    } else {
+        s.into()
+    };
+    SILNIK.decode(bez_bialych.as_bytes()).map_err(|e| match e {
+        DecodeError::InvalidByte(..) => "zły znak base64".to_owned(),
+        _ => "złe wypełnienie base64".to_owned(),
+    })
 }
 
 fn int_z_wartosci(v: &Value) -> Result<i64, String> {
@@ -2933,4 +2921,18 @@ fn narzedzia_natywne(app: &Path) -> Result<(String, PathBuf), String> {
         })?;
     }
     Ok((adb_tekst, katalog.join(PLIK_SERWERA)))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn klatka_base64_w_wierszach_i_bez_wypelnienia() {
+        for tekst in ["/9j/4AA=", "/9j/\r\n4A A=\n", "/9j/4AA"] {
+            assert_eq!(base64_dekoduj(tekst).as_deref(), Ok(&[0xff, 0xd8, 0xff, 0xe0, 0x00][..]), "{tekst}");
+        }
+        assert_eq!(base64_dekoduj("/9j-"), Err("zły znak base64".to_owned()));
+        assert_eq!(base64_dekoduj("/9j/4"), Err("złe wypełnienie base64".to_owned()));
+    }
 }
