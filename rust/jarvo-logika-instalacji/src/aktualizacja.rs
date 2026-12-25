@@ -1855,11 +1855,7 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
             }
         }
     }
-    let dane = match ctx.d.czytaj_plik(p, MAX_PLIKU) {
-        Ok(d) => d,
-        Err(BladAkt::Wywolanie(w)) if w.oserror => return Ok(Vec::new()),
-        Err(e) => return Err(e),
-    };
+    let dane = ctx.d.czytaj_plik(p, MAX_PLIKU)?;
     let poczatek = &dane[..dane.len().min(8192)];
     if poczatek.contains(&0) {
         return Ok(Vec::new());
@@ -1868,11 +1864,12 @@ pub fn linie_pliku(ctx: &mut Kontekst<'_>, p: &Path, publiczne: bool) -> Result<
     Ok(linie_pythona(&tekst).into_iter().map(str::to_owned).collect())
 }
 
-/// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow.
+/// `odwolania`: (zrodlo, numer linii, linia) z plikow i harmonogramow; nieczytelny plik pomija i mówi o tym w logu.
 pub fn odwolania(
     ctx: &mut Kontekst<'_>,
     u: &Uklad,
     z: &mut dyn Zaplecze,
+    log: &mut LogFn<'_>,
     dom: Option<&Path>,
 ) -> Result<Vec<(String, usize, String)>, BladAkt> {
     let dom_wartosc;
@@ -1885,7 +1882,18 @@ pub fn odwolania(
     };
     let mut wynik = Vec::new();
     for (p, publiczne) in miejsca_odwolan(u, dom) {
-        let linie = linie_pliku(ctx, &p, publiczne)?;
+        let linie = match linie_pliku(ctx, &p, publiczne) {
+            Ok(linie) => linie,
+            Err(e) if czy_oserror(&e) => {
+                log(&format!(
+                    "pomijam {} przy szukaniu odwołań do starych wersji: {}",
+                    tekst_sciezki(&p),
+                    e.tekst()
+                ))?;
+                continue;
+            }
+            Err(e) => return Err(e),
+        };
         for (nr, linia) in linie.into_iter().enumerate() {
             wynik.push((tekst_sciezki(&p), nr + 1, linia));
         }
@@ -2072,7 +2080,7 @@ pub fn sprzataj(
     let linie = if wersje.is_empty() {
         Vec::new()
     } else {
-        odwolania(ctx, u, z, dom)?
+        odwolania(ctx, u, z, log, dom)?
     };
     for k in kandydaci {
         let stala = srodowisko::stala_wersji(u, &k);
@@ -5100,6 +5108,7 @@ mod testy {
         ktory: HashMap<String, Option<String>>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         pliki_odczytane: Vec<PathBuf>,
+        nieczytelny: Option<PathBuf>,
         api: String,
         kod: String,
         linux: bool,
@@ -5137,6 +5146,7 @@ mod testy {
                 ktory: HashMap::new(),
                 http: VecDeque::new(),
                 pliki_odczytane: Vec::new(),
+                nieczytelny: None,
                 api: API.to_owned(),
                 kod: KOD.to_owned(),
                 linux: cfg!(target_os = "linux"),
@@ -5190,16 +5200,10 @@ mod testy {
         }
         fn czytaj_plik(&mut self, p: &Path, limit: usize) -> Result<Vec<u8>, BladAkt> {
             self.pliki_odczytane.push(p.to_path_buf());
-            let dane = fs::read(p).map_err(|e| {
-                BladAkt::Wywolanie(Wywolanie {
-                    typ: "OSError".into(),
-                    tekst: e.to_string(),
-                    pobierania: false,
-                    oserror: true,
-                    archivum: false,
-                    slad: None,
-                })
-            })?;
+            if self.nieczytelny.as_deref() == Some(p) {
+                return Err(BladAkt::Blad(Blad::systemu(io::ErrorKind::PermissionDenied.into(), p)));
+            }
+            let dane = fs::read(p).map_err(|e| BladAkt::Blad(Blad::systemu(e, p)))?;
             Ok(dane[..dane.len().min(limit)].to_vec())
         }
         fn http(
@@ -5997,6 +6001,36 @@ mod testy {
         assert_eq!(
             linie_pliku(&mut ctx, &plik, false).unwrap(),
             vec!["pierwsza".to_owned(), String::new(), "druga".to_owned()]
+        );
+    }
+
+    #[test]
+    fn nieczytelny_plik_nie_wstrzymuje_sprzatania() {
+        let (_k, u) = nowy_uklad();
+        let stara = app_z_wersja(&u, "stara", &sha('2'));
+        let nowa = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(&u.program.join("current.json"), &json!({"app": nowa}).to_string());
+        let nieczytelny = u.jarvo_dane().join("konfig").join("cudzy.json");
+        zapisz(&nieczytelny, "{}");
+        let dom = u.root.join("dom");
+        let mut d = TestD::nowy();
+        d.nieczytelny = Some(nieczytelny.clone());
+        let mut pr = || Ok(());
+        let mut logi = Vec::new();
+        let mut log = |t: &str| -> Result<(), BladAkt> {
+            logi.push(t.to_owned());
+            Ok(())
+        };
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = sprzataj(&mut ctx, &u, &mut TestZ::nowe(), &mut log, Some(&nowa), Some(&dom));
+        assert!(wynik.is_ok(), "{:?}", wynik.err().map(|e| e.tekst()));
+        assert!(!stara.exists());
+        assert!(
+            logi.iter().any(|l| l.contains(&tekst_sciezki(&nieczytelny))),
+            "{logi:?}"
         );
     }
 
