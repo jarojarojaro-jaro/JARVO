@@ -1483,6 +1483,9 @@ pub fn zapisz_panel(u: &Uklad, pola: &Map<String, Value>) {
     if !u.jarvo_dane().is_dir() {
         return;
     }
+    // odczyt i zapis razem: sprawdzanie wersji i aktualizacja to osobne procesy
+    let zamek = Zamek::new(&plik_panelu(u).with_extension("lock"), true);
+    let _blokada = zamek.zajmij(&mut || Ok(())).ok();
     let mut dane = match stan_panelu(u) {
         Value::Object(mapa) => mapa,
         _ => Map::new(),
@@ -6092,6 +6095,25 @@ mod testy {
         };
         let wynik = odwolanie_do(&mut ctx, k, &[("plik".to_owned(), 1, linia)]).unwrap();
         assert_eq!(wynik.unwrap().2, "/p/app/0123456789ab/bin");
+    }
+
+    #[test]
+    fn rownolegle_zapisy_dla_panelu_nie_gubia_pol() {
+        let (_k, u) = nowy_uklad();
+        fs::create_dir_all(u.jarvo_dane()).unwrap();
+        thread::scope(|s| {
+            for watek in 0..4 {
+                let u = &u;
+                s.spawn(move || {
+                    for i in 0..10 {
+                        zapisz_panel(u, &mapa(&[(&format!("p{watek}_{i}"), json!(i))]));
+                    }
+                });
+            }
+        });
+        let stan = stan_panelu(&u);
+        let pola = stan.as_object().unwrap().keys().filter(|k| k.starts_with('p')).count();
+        assert_eq!(pola, 40);
     }
 
     #[test]
