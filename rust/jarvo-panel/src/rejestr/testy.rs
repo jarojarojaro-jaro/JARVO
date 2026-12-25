@@ -193,6 +193,33 @@ fn koniec_podagenta_staje_na_osi_raz_i_nie_budzi_agenta() {
     assert!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().is_empty());
 }
 
+/// Przestawienie rozmówcy w jednej karcie rozsyła listę do wszystkich: ma być tą samą, którą daje GET.
+#[tokio::test]
+async fn zmiana_kolejnosci_rozmowcy_nie_gubi_podagentow() {
+    use tower::ServiceExt;
+    let s = SesjaOmp::nowa();
+    let rej = s.start();
+    s.odpowiedz("Astra", "Gotowe.");
+    rej.omp_czujnik_tik_sync();
+    rej.wewn.dziala.store(true, Ordering::SeqCst);
+    let zadanie = axum::http::Request::patch("/rozmowcy/s:op")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"kolejnosc": 7}"#))
+        .unwrap();
+    let odp = crate::zapisy::router(crate::zapisy::Stan::nowy(rej.clone())).oneshot(zadanie).await.unwrap();
+    assert_eq!(odp.status(), axum::http::StatusCode::OK);
+    let cialo = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+    let odp: Value = serde_json::from_slice(&cialo).unwrap();
+    let lista = Value::Array(rej.lista_rozmowcow_silnika().unwrap());
+    let ramki = rej.hub().ramki();
+    let zdarzenie = ramki.iter().rfind(|(_, r)| r.contains("event: rozmowcy.lista\n")).unwrap();
+    assert_eq!(dane_ramki(&zdarzenie.1)["rozmowcy"], lista);
+    let op = lista.as_array().unwrap().iter().find(|r| r["klucz"] == "s:op").unwrap();
+    assert_eq!(&odp["rozmowca"], op);
+    assert_eq!(op["kolejnosc"], 7);
+    assert_eq!(op["podagenci"].as_array().unwrap().len(), 1);
+}
+
 /// Co Hermes robi z dopiskiem zależnie od tego, kiedy przyszedł w końcówce tury (sprawdzone na prawdziwej bramie,
 /// `tests/live/dopisek_raz.py`).
 #[derive(Clone, Copy, Debug, PartialEq)]
