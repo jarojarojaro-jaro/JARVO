@@ -1964,9 +1964,9 @@ pub(crate) fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
 /// Parametry `Remove-Item`, które mówią, co i jak skasować (`lp` = `LiteralPath`).
 const PARAMETRY_REMOVE_ITEM: &[&str] = &["recurse", "force", "path", "literalpath", "lp"];
 
-/// Parametry `Remove-Item` z wartością w następnym słowie, która nie jest celem. Nieznany parametr niczego nie
+/// Parametry `Remove-Item` i wspólne dla poleceń PowerShella z wartością w następnym słowie, która nie jest celem. Nieznany parametr niczego nie
 /// zabiera: słowo po nim liczy się jako cel.
-const PS_Z_WARTOSCIA: &[&str] = &[
+pub(crate) const PS_Z_WARTOSCIA: &[&str] = &[
     "filter",
     "include",
     "exclude",
@@ -2092,10 +2092,17 @@ fn polecenie_windows(
         powershell(argi, p, cwd, dom, wynik, glebokosc);
     } else if p.jezyk == Jezyk::PowerShell && matches!(prog, "iex" | "invoke-expression") {
         // `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
-        let kod: Vec<Arg> = argi
-            .iter()
-            .filter_map(|a| parametr_ps(a).map_or_else(|| Some(a.clone()), |(_, kod)| kod))
-            .collect();
+        let mut kod: Vec<Arg> = Vec::new();
+        let mut i = 0usize;
+        while let Some(a) = argi.get(i) {
+            i += 1;
+            match parametr_ps(a) {
+                None => kod.push(a.clone()),
+                Some((o, w)) if "command".starts_with(&o) => kod.extend(w),
+                Some((o, None)) if skrot_ps(&o, PS_Z_WARTOSCIA) => i += 1,
+                Some(_) => {}
+            }
+        }
         if let Some(kod) = kod_z_argumentow(&kod, wynik) {
             zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
         }
@@ -4196,6 +4203,13 @@ mod testy {
                 "powershell -c 'if ($true) { chdir ~ }; Remove-Item -Recurse .ssh'",
                 "powershell -c 'pushd -StackName a ~; Remove-Item -Recurse .ssh'",
                 "powershell -c 'cd ~; pushd /; popd; Remove-Item -Recurse .ssh'",
+                "powershell -c 'cd ~ -ErrorAction Stop; ri -r .ssh'",
+                "powershell -c 'Set-Location ~ -ErrorAction SilentlyContinue; ri -r .ssh'",
+                "powershell -c 'Push-Location ~ -ErrorAction Stop; ri -r .ssh'",
+                "powershell -c 'sl -EA Stop -Path ~ -PassThru -OutVariable x; ri -r .ssh'",
+                "powershell -c 'Set-Location -ErrorAction:Stop ~; ri -r .ssh'",
+                "powershell -c 'iex \"Remove-Item -Recurse ~\" -ErrorAction Stop'",
+                "powershell -c 'iex -ErrorAction Stop -Command \"Remove-Item -Recurse ~\"'",
                 // kod w kodzie
                 "powershell -c 'Invoke-Expression -Command \"cd ~; Remove-Item -Recurse .ssh\"'",
                 "powershell -c 'cmd /c rd /s /q /home/ktos'",
@@ -4211,6 +4225,7 @@ mod testy {
                 &format!("powershell -c 'Set-Location {katalog}; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
                 &format!("powershell -c 'cd {katalog}; pushd ~; popd; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
                 &format!("powershell -c 'try {{ Remove-Item -Recurse {katalog}/jarvo-s3-nie-ma }} catch {{}}'"),
+                &format!("powershell -c 'cd {katalog} -ErrorAction Stop; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
                 "powershell -c 'Get-ChildItem -Filter *.log | ForEach-Object { Remove-Item $_.FullName }'",
                 "powershell -c 'Get-ChildItem ~ | ForEach-Object { $_.Name }'",
                 "powershell -c 'Write-Output \"Remove-Item -Recurse -Force ~\"'",

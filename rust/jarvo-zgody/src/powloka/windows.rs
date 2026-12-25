@@ -1,7 +1,7 @@
 //! Rozbiór kodu cmd i PowerShella na te same proste polecenia, które rozbiór powłoki daje strażnikowi kasowania.
 
 use super::{Arg, Jezyk, Polecenie, Rozbieracz, Slowo, podciag, zaczyna, znajdz_znak};
-use crate::kasowanie::{parametr_ps, popraw_cmd, skrot_ps, wartosc_opcji};
+use crate::kasowanie::{PS_Z_WARTOSCIA, parametr_ps, popraw_cmd, skrot_ps, wartosc_opcji};
 
 /// Tyle nawiasów w nawiasach czyta rozbiór; głębiej uznaje kod za nieczytelny, zanim skończy się stos.
 const MAX_NAWIASOW: usize = 60;
@@ -478,7 +478,7 @@ pub(super) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
         i += 1;
         match parametr_ps(a) {
             Some((o, w)) if skrot_ps(&o, &["path", "literalpath", "lp"]) => cel = wartosc_opcji(w, argi, &mut i),
-            Some((o, None)) if "stackname".starts_with(&o) => i += 1,
+            Some((o, None)) if "stackname".starts_with(&o) || skrot_ps(&o, PS_Z_WARTOSCIA) => i += 1,
             Some(_) => {}
             None => cel = Some(a.clone()),
         }
