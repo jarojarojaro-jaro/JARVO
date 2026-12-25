@@ -1555,11 +1555,6 @@ pub fn dump(v: &Value) -> String {
     out
 }
 
-/// Czy tekst jest pojedynczym napisem YAML bez struktury (pomocnicze dla nazw kluczy).
-pub fn cytuj_napis(s: &str) -> String {
-    scalarny_kawalek(s)
-}
-
 /// Wczytuje YAML z pliku jak `fleetlib.load_yaml` (UTF-8, uniwersalne końce linii).
 pub fn wczytaj_plik(sciezka: &std::path::Path) -> Result<Value, BladYaml> {
     let tekst = jarvo_fundament::przenosne::czytaj_tekst(sciezka, jarvo_fundament::przenosne::Kodowanie::Utf8, 10)

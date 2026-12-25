@@ -1076,15 +1076,6 @@ pub fn opis_ustalenia(u: &Ustalenie) -> String {
     tekst
 }
 
-/// Wczytanie YAML z pliku wyjątków (pomocnicze dla testów i builda).
-pub fn wyjatki_pliku(p: &Path) -> Wynik<Vec<Value>> {
-    let dane = wczytaj_yaml(p)?;
-    Ok(pole(&dane, "wyjatki")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default())
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
