@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
 - Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
