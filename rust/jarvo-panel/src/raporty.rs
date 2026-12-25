@@ -342,6 +342,8 @@ impl Archiwum {
         let flagi = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_CREATE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let db = Connection::open_with_flags(&self.plik, flagi)?;
         db.busy_timeout(Duration::from_secs(5))?;
+        // jak pozostałe bazy panelu: lista czyta swoją migawkę, a zapisy na nią nie czekają
+        db.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;")?;
         db.execute_batch(SCHEMAT)?;
         db.execute_batch(redaktor::SCHEMAT)?;
         let mut kolumny = HashSet::new();

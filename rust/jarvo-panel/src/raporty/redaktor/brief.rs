@@ -236,11 +236,19 @@ impl Archiwum {
     /// Zapisuje, gdzie właściciel jest w briefie; pierwszy krok utrwala jego skład. `false`, gdy brief nie jest gotowy.
     pub(in crate::raporty) fn krok_briefu(&self, krok: i64, koniec: bool) -> Result<bool, BladArchiwum> {
         let teraz = self.zegar();
-        let mut wewn = self.blokada();
-        let db = self.baza(&mut wewn.db)?;
-        let mut b = self.brief(db, &sprawy(db, teraz - PAMIEC_SPRAW_S)?, teraz)?;
+        let mut b = {
+            let polaczenie = self.do_czytania()?;
+            let db = &*polaczenie.unchecked_transaction()?;
+            self.brief(db, &sprawy(db, teraz - PAMIEC_SPRAW_S)?, teraz)?
+        };
         if b.is_null() {
             return Ok(false);
+        }
+        let mut wewn = self.blokada();
+        let db = self.baza(&mut wewn.db)?;
+        // drugie urządzenie mogło w tej chwili zacząć ten sam brief: jego skład zostaje
+        if let Some(zaczety) = stan(db, "brief")?.filter(|z| z["dzien"] == b["dzien"]) {
+            b = zaczety;
         }
         b["krok"] = json!(krok.max(0));
         if koniec {

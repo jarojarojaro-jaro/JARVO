@@ -854,13 +854,18 @@ impl Archiwum {
         Ok(blad)
     }
 
-    /// Lista dla widoku: sprawy według miejsca, od najważniejszej.
+    /// Lista i brief czytają też rozmowy i stan prac, a te potrafią czekać na zapis. Mają więc własne połączenie, żeby
+    /// reszta panelu nie stała za ich blokadą; ta służy tylko założeniu bazy.
+    fn do_czytania(&self) -> Result<Connection, BladArchiwum> {
+        self.baza(&mut self.blokada().db)?;
+        Ok(do_odczytu(&self.plik)?)
+    }
+
+    /// Lista dla widoku: sprawy według miejsca, od najważniejszej. Wszystko z jednej migawki.
     pub(super) fn aktualizacje(&self) -> Result<Value, BladArchiwum> {
         let teraz = self.zegar();
-        // Lista czyta też rozmowy i stan prac, a te potrafią czekać na zapis. Ma więc własne połączenie do odczytu, żeby
-        // reszta panelu nie stała za jej blokadą; ta służy tylko założeniu bazy.
-        self.baza(&mut self.blokada().db)?;
-        let db = &do_odczytu(&self.plik)?;
+        let polaczenie = self.do_czytania()?;
+        let db = &*polaczenie.unchecked_transaction()?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
         let brief = self.brief(db, &wszystkie, teraz)?;
         let na_rano = self.na_rano(db, teraz)?;
@@ -1938,6 +1943,12 @@ mod testy {
 
     #[test]
     fn zajeta_baza_rozmow_nie_zatrzymuje_archiwum() {
+        for brief in [false, true] {
+            zajeta_baza_rozmow(brief);
+        }
+    }
+
+    fn zajeta_baza_rozmow(brief: bool) {
         let p = Proba::nowa();
         let id = p.oobe();
         rozmowy(&p, "");
@@ -1945,7 +1956,13 @@ mod testy {
         let zapis = Connection::open(p.kat.path().join("rozmowy.db")).unwrap();
         zapis.execute_batch("BEGIN EXCLUSIVE").unwrap();
         std::thread::scope(|s| {
-            let lista = s.spawn(|| p.a.aktualizacje().unwrap());
+            let lista = s.spawn(|| {
+                if brief {
+                    p.a.krok_briefu(0, false).unwrap();
+                } else {
+                    p.a.aktualizacje().unwrap();
+                }
+            });
             std::thread::sleep(Duration::from_millis(300));
             let start = Instant::now();
             p.a.licznik().unwrap();
@@ -1994,6 +2011,20 @@ mod testy {
         s.karta.pytania[0].termin = Some(TERAZ);
         p.zapisz(&s);
         assert_eq!(p.grupa("zalatwione")[0]["wraca"], false);
+    }
+
+    #[test]
+    fn lista_to_jedna_migawka_a_zapis_na_nia_nie_czeka() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        let polaczenie = p.a.do_czytania().unwrap();
+        let migawka = polaczenie.unchecked_transaction().unwrap();
+        assert_eq!(sprawy(&migawka, 0.0).unwrap()[0].0.stan, Stan::Otwarta);
+        let start = Instant::now();
+        p.odpowiedz(id, 0, "tak", Value::Null);
+        assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+        assert_eq!(sprawy(&migawka, 0.0).unwrap()[0].0.stan, Stan::Otwarta, "ta sama chwila do końca odczytu");
+        assert_eq!(p.sprawa(id).stan, Stan::Zalatwiona);
     }
 
     #[test]
