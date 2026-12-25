@@ -13,12 +13,13 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::proces::tekst as tekst_procesu;
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 
 use crate::hermes;
 use crate::util::{
     self, BladBudowy, Env, Wynik, as_posix, czytaj_tekst, czytaj_tekst_zamien, fnmatchcase, jako_tekst, pole, prawda,
-    sciezka_resolve, sha256_hex, wczytaj_yaml, wyjscie, zapisz,
+    sciezka_resolve, wczytaj_yaml, wyjscie, zapisz,
 };
 use crate::yaml;
 

@@ -14,7 +14,6 @@ use flate2::Compression;
 use flate2::GzBuilder;
 use regex::Regex;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, tekst_pythona};
@@ -410,12 +409,6 @@ pub fn gzip_dane(dane: &[u8], poziom: u32) -> Result<Vec<u8>, Blad> {
     let mut enc = GzBuilder::new().mtime(0).write(Vec::new(), Compression::new(poziom));
     enc.write_all(dane).map_err(Blad::bez_sciezki)?;
     enc.finish().map_err(Blad::bez_sciezki)
-}
-
-/// SHA-256 w zapisie szesnastkowym.
-pub fn sha256_hex(dane: &[u8]) -> String {
-    let skrot = Sha256::digest(dane);
-    jarvo_fundament::skrot::hex(&skrot)
 }
 
 /// Base64 standardowe z dopełnieniem (jak `base64.b64encode`).

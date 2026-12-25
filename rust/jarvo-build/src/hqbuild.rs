@@ -12,11 +12,12 @@ use regex::{Captures, Regex};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 
 use crate::fleet::{self, Fleet};
 use crate::util::{
-    self, BladBudowy, Env, Wynik, base64, czytaj_tekst, fnmatchcase, gzip_dane, jako_tekst, pole, prawda, sha256_hex,
+    self, BladBudowy, Env, Wynik, base64, czytaj_tekst, fnmatchcase, gzip_dane, jako_tekst, pole, prawda,
 };
 
 #[derive(Debug, Clone, Copy)]
