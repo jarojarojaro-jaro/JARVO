@@ -2383,12 +2383,25 @@ pub fn maskuj_wynik(wynik: &Value) -> Value {
         Some(wynik) => wynik,
         None => {
             ostrzez("jarvo-zgody: maskowanie wyniku nie powiodło się (panic)");
-            if let Value::String(s) = wynik {
-                bez_paniki(|| Value::String(maskuj_wzorce(s, false))).unwrap_or_else(|| wynik.clone())
-            } else {
-                wynik.clone()
-            }
+            maskuj_awaryjnie(wynik)
         }
+    }
+}
+
+/// Po awarii maskowania całości: każdy napis osobno, a napis, którego i tak nie da się zamaskować, znika.
+/// Oryginał nigdy nie wraca do modelu.
+fn maskuj_awaryjnie(wynik: &Value) -> Value {
+    match wynik {
+        Value::String(t) => {
+            let bez_wartosci = bez_paniki(|| maskuj_wartosci(t, sejf(), false)).unwrap_or_else(|| t.clone());
+            Value::String(
+                bez_paniki(|| maskuj_wzorce(&bez_wartosci, false))
+                    .unwrap_or_else(|| "[ukryte: maskowanie nie powiodło się]".to_owned()),
+            )
+        }
+        Value::Array(a) => a.iter().map(maskuj_awaryjnie).collect(),
+        Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), maskuj_awaryjnie(v))).collect()),
+        inne => inne.clone(),
     }
 }
 
@@ -2426,4 +2439,25 @@ where
     F: FnOnce(&Value) -> Value,
 {
     maskuj_wynik(&next_call(args))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn awaria_maskowania_struktury_nie_oddaje_klucza() {
+        // uszkodzona tablica igieł: maskowanie wartości z sejfu kończy się paniką
+        {
+            let mut stan = zablokuj(&sejf().stan);
+            stan.teksty = vec![("abcdef".to_owned(), "[ukryte]".to_owned(), true)];
+            stan.tab = vec![0; 1 << 16];
+            stan.next = Vec::new();
+        }
+        let klucz = format!("sk-proj-{}", "A1b2".repeat(10));
+        let wynik = maskuj_wynik(&serde_json::json!({"a": [{"b": format!("abcdef klucz {klucz}")}], "n": 1}));
+        assert!(!wynik.to_string().contains(&klucz), "{wynik}");
+        assert!(wynik["a"][0]["b"].as_str().unwrap().contains("klucz"), "{wynik}");
+        assert_eq!(wynik["n"], 1);
+    }
 }
