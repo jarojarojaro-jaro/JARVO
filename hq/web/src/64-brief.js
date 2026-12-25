@@ -83,7 +83,7 @@ function EkranAgenta({ e, rozmowca, karta }) {
     <header class="j-brief-kto"><${Awatar} agent=${agent || { name: e.profil }} r=${48}/><div><h2 tabIndex="-1">${kto}</h2>${kiedy > 0 && html`<p>${kiedyAkt(kiedy)}</p>`}</div></header>
     ${e.karty.map(karta)}
     ${e.niepewne.length > 0 && html`<section class="j-brief-np"><h3>${T("brief.niepewne")}</h3>${e.niepewne.map((n) => html`<p key=${n.tekst}>${n.tekst}
-      <a href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: kluczDnia(n.ts), rodzaj: n.wpis.split("/")[1] })}>${T("akt.zrodla")}</a></p>`)}</section>`}
+      <a href=${Trasa.zbuduj({ widok: "aktualizacje", historia: true, dzien: kluczDnia(n.ts), rodzaj: n.rodzaj })}>${T("akt.zrodla")}</a></p>`)}</section>`}
   </div>`;
 }
 

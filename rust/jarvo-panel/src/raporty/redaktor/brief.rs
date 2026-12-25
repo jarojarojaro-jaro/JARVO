@@ -7,7 +7,7 @@ use jarvo_logika_panelu::hq_redaktor::{self as red, Karta, Miejsce, Sprawa, Stan
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::super::{Archiwum, BladArchiwum, dzien_iso, granice_dnia, streszczenie};
+use super::super::{Archiwum, BEZ_PRAC, BladArchiwum, dzien_iso, grupa_raportu, granice_dnia, streszczenie};
 use super::{DZIEN_S, PAMIEC_SPRAW_S, dopiski, sprawy};
 
 /// Najpóźniej o tej godzinie brief rusza, także bez raportów, których brakuje.
@@ -68,10 +68,11 @@ impl Archiwum {
 
     /// Agenci z codziennym raportem, od których nic nie przyszło w ostatniej dobie.
     fn brakuje(&self, db: &Connection, teraz: f64) -> Result<Vec<String>, BladArchiwum> {
-        let mut stmt = db.prepare(
-            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 \
+        // skończone zadania i prace przychodzą, kiedy chcą: to nie rutyna, na którą się czeka
+        let mut stmt = db.prepare(&format!(
+            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 AND {BEZ_PRAC} \
              AND (profil != 'jarvo' OR rodzaj = ?2) GROUP BY profil, rodzaj",
-        )?;
+        ))?;
         let wiersze: Vec<(String, i64, f64)> = stmt
             .query_map(params![teraz, GLOWNY], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
@@ -149,9 +150,18 @@ impl Archiwum {
                 })
             })
             .collect();
+        // „nic ważnego” wolno powiedzieć dopiero o tym, co redaktor przejrzał
+        let nieprzejrzane: Vec<String> = db
+            .prepare("SELECT DISTINCT profil FROM raporty r WHERE ts > ?1 - 86400 AND ts <= ?1 \
+                      AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id)")?
+            .query_map([teraz], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
         let mut cisi: Vec<&str> = Vec::new();
         for r in &raporty {
             let p = r.wpis.profil.as_str();
+            if nieprzejrzane.iter().any(|n| n == p) {
+                continue;
+            }
             if !kolej.contains(&p) && !cisi.contains(&p) && p != "jarvo" {
                 cisi.push(p);
             }
@@ -195,7 +205,7 @@ impl Archiwum {
             for t in red::moze_wazne(&r.wpis, &pytania, &dawne, &znane, slowa, teraz) {
                 wynik.push((
                     r.wpis.profil.clone(),
-                    json!({"wpis": r.wpis.id, "nazwa": r.wpis.nazwa, "ts": r.wpis.ts, "tekst": t}),
+                    json!({"rodzaj": grupa_raportu(&r.wpis.profil, &r.rodzaj), "ts": r.wpis.ts, "tekst": t}),
                 ));
             }
         }
@@ -395,6 +405,20 @@ mod testy {
     }
 
     #[test]
+    fn brief_nie_czeka_na_skonczone_zadania_i_nie_zgaduje_ze_ktos_nie_mial_nic() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        for i in 1..6 {
+            p.wpis_zrodla(&format!("z{i}"), "jarvo-web", "karta", t - 86400.0 * (1.0 + f64::from(i)), "Gotowe.");
+        }
+        p.wpis("w1", t - 60.0, "Wszystko działa.", false);
+        let brief = || p.a.aktualizacje().unwrap()["brief"].clone();
+        assert_eq!((&brief()["brakuje"], &brief()["cisi"]), (&json!([]), &json!([])), "redaktor jeszcze nie czytał");
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert_eq!(brief()["cisi"], json!(["jarvo-hacker"]));
+    }
+
+    #[test]
     fn glowny_brief_dochodzi_po_starcie_i_po_bledzie_modelu() {
         let p = Proba::nowa();
         let t = o(&p, 8.1);
@@ -478,7 +502,7 @@ mod testy {
         let b = p.a.aktualizacje().unwrap()["brief"].clone();
         let n = &b["ekrany"][0]["niepewne"][0];
         assert!(n["tekst"].as_str().unwrap().starts_with("Terminal 3"), "{b}");
-        assert_eq!(n["wpis"], "w1");
+        assert_eq!(n["rodzaj"], "jarvo-hacker", "„Źródło” otwiera Historię tego agenta");
     }
 
     #[test]
