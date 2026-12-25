@@ -723,7 +723,13 @@ mod testy {
                 unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
                 program.wait().unwrap();
             } else {
-                let mut przerwanie = || if pid().is_some() { Err(io::Error::other("Ctrl+C")) } else { Ok(()) };
+                let mut przerwanie = || {
+                    if pid().is_some() {
+                        Err(io::Error::other("Ctrl+C"))
+                    } else {
+                        Ok(())
+                    }
+                };
                 let limit = Duration::from_secs(20);
                 wynik(&mut cmd, limit, false, None, &mut przerwanie, &mut spij).unwrap_err();
             }
@@ -741,7 +747,10 @@ mod testy {
     #[cfg(unix)]
     #[test]
     fn zatrzymanie_nie_czeka_dluzej_niz_trzeba() {
-        for (skrypt, od, najdalej) in [("sleep 60", 0, 400), ("trap '' TERM; echo a; while :; do sleep 1; done", 1900, 4000)] {
+        for (skrypt, od, najdalej) in [
+            ("sleep 60", 0, 400),
+            ("trap '' TERM; echo a; while :; do sleep 1; done", 1900, 4000),
+        ] {
             let mut cmd = Command::new("sh");
             cmd.args(["-c", skrypt]);
             let start = Instant::now();

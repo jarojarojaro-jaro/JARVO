@@ -7806,7 +7806,9 @@ mod testy {
             let zabite = a.zabite.len();
             nasz.kill().unwrap();
             nasz.wait().unwrap();
-            let Err(BladL::Instalacji(b)) = wynik else { panic!("{wynik:?}") };
+            let Err(BladL::Instalacji(b)) = wynik else {
+                panic!("{wynik:?}")
+            };
             assert!(b.pl.contains("nie udało się go zwolnić"), "{b:?}");
             assert_eq!(zabite > 1, !juz_konczy, "sygnałów: {zabite}");
         }
@@ -7845,7 +7847,11 @@ mod testy {
             (3, &[], None, false, Obcy),
             (1, &[], None, false, Obcy),
         ] {
-            assert_eq!(czyj_proces(pid, zatrzymywane, &lista, program, windows), czyj, "{pid} {program:?} {windows}");
+            assert_eq!(
+                czyj_proces(pid, zatrzymywane, &lista, program, windows),
+                czyj,
+                "{pid} {program:?} {windows}"
+            );
         }
     }
 

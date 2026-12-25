@@ -3105,7 +3105,11 @@ mod testy {
             ("20 usdc", "20 USDC"),
         ] {
             for zdanie in [&po_polsku as &dyn Fn(&str) -> String, &po_angielsku] {
-                assert_eq!(nowe_linie(&zdanie(dzis), &[zdanie(wczoraj)]), None, "{wczoraj} / {dzis}");
+                assert_eq!(
+                    nowe_linie(&zdanie(dzis), &[zdanie(wczoraj)]),
+                    None,
+                    "{wczoraj} / {dzis}"
+                );
             }
         }
         // data za kwotą nie jest jej częścią

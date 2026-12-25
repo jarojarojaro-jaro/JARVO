@@ -3163,7 +3163,10 @@ mod testy {
             zapisz(&p, &[naglowek()]);
             let mut poprzedni: Option<String> = None;
             let mut dodaj = |rola: &str, tresc: Value| {
-                let id = format!("w{}", poprzedni.as_ref().map_or(0, |p| p[1..].parse::<u32>().unwrap() + 1));
+                let id = format!(
+                    "w{}",
+                    poprzedni.as_ref().map_or(0, |p| p[1..].parse::<u32>().unwrap() + 1)
+                );
                 zapisz(&p, &[wiadomosc(&id, poprzedni.as_deref(), rola, tresc)]);
                 poprzedni = Some(id);
             };
