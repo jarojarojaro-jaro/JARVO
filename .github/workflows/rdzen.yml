@@ -3,7 +3,8 @@
 # wydania. Wydanie `rdzen-<skrót12>` ma pliki jarvo_rdzen-<platforma>.<so|pyd>, jarvo-<platforma>[.exe],
 # jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe], dla ci jarvo-komputer-proby-<platforma>[.exe] i SUMY.txt
 # (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI).
-#   1. plan (scripts/testy.py plan rdzen): czego brakuje w wydaniu i na których systemach rust/ nie ma zielonych testów,
+#   1. plan (scripts/testy.py plan rdzen): czego brakuje w wydaniu i na których systemach nie ma zielonych testów cargo
+#      (na Linuksie x64 także po zmianie plików spoza rust/, które te testy czytają),
 #   2. buduj: Linux i Windows, duże programy na osobnych maszynach (Linux przez zig dla glibc od 2.28; Windows ze
 #      statycznym CRT), sprawdzenie, że wstają; macOS (od 11.0) osobno, na jednej maszynie,
 #   3. publikuj: wydanie z Linuksem i Windowsem (nie „latest”: to nie wersja Jarva). Nie czeka na macOS ani na testy
@@ -17,11 +18,8 @@ run-name: ${{ github.event_name == 'workflow_dispatch' && format('rdzen {0} {1}'
 
 on:
   push:
+    # bez `paths`: testy cargo czytają też profiles/, vendor/ i resztę repo, a co pobiegnie, liczy plan
     branches: [main, rust]
-    paths:
-      - "rust/**"
-      - "scripts/rdzen.py"
-      - ".github/workflows/rdzen.yml"
   workflow_dispatch:
     inputs:
       systemy:
@@ -62,7 +60,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
-        run: python3 scripts/testy.py plan rdzen --systemy "$SYSTEMY"
+          PRZED: ${{ github.event.before }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_REF_NAME" = main ] &&
+             ! git diff --quiet "$PRZED" HEAD -- rust scripts/rdzen.py .github/workflows/rdzen.yml; then
+            export ROZGRZEWKA=1
+          fi
+          python3 scripts/testy.py plan rdzen --systemy "$SYSTEMY"
 
   buduj:
     name: ${{ matrix.nazwa }}
