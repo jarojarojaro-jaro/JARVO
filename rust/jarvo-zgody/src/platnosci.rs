@@ -447,10 +447,11 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     let (Some(pierwsze), Some(ostatnie)) = (s.first(), s.last()) else {
         return Ocena::Nieznane;
     };
-    if let Some(i) = s.iter().position(|w| matches!(w.as_str(), "and" | "i" | "then" | "or")) {
+    let spojnik = |w: &String| matches!(w.as_str(), "and" | "i" | "then" | "or" | "lub" | "albo");
+    if let Some(i) = s.iter().position(spojnik) {
         let (lewo, prawo) = (&s[..i], &s[i + 1..]);
-        if (!lewo.is_empty() && ocen_slowa(lewo, &Value::Null, opis) == Ocena::Placi)
-            || (!prawo.is_empty() && ocen_slowa(prawo, &Value::Null, opis) == Ocena::Placi)
+        if (!lewo.is_empty() && ocen_slowa(lewo, args, opis) == Ocena::Placi)
+            || (!prawo.is_empty() && ocen_slowa(prawo, args, opis) == Ocena::Placi)
         {
             return Ocena::Placi;
         }
@@ -507,7 +508,9 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
 fn ocen_adres(args: &Value, mapa: &Map<String, Value>, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
     let mut zmienia = false;
     kazde_pole(args, 0, &mut |_, k, v| {
-        zmienia |= k.eq_ignore_ascii_case("method")
+        zmienia |= ["method", "http_method", "httpMethod"]
+            .iter()
+            .any(|m| k.eq_ignore_ascii_case(m))
             && v.as_str()
                 .is_some_and(|m| matches!(m.to_ascii_lowercase().as_str(), "post" | "put" | "patch" | "delete"));
     });
@@ -607,7 +610,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         return tu();
     }
     let serwer_inne = serwer.is_some_and(|sr| ktores(INNE_ZNACZENIE, &slowa(sr)));
-    let z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
+    let mut z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
         Ocena::Nieznane
     } else {
         ocen_slowa(&s, args, &opis)
@@ -616,6 +619,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         return tu();
     }
     let mapa = args.as_object()?;
+    let mut czyta = false;
     for czynnosc in KLUCZE_CZYNNOSCI
         .split(' ')
         .filter_map(|k| mapa.get(k))
@@ -628,9 +632,13 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         razem.extend(s.iter().cloned());
         match ocen_slowa(&razem, args, &opis) {
             Ocena::Placi => return tu(),
-            Ocena::Odczyt => return None,
+            Ocena::Odczyt => czyta = true,
             Ocena::NiePlaci | Ocena::Nieznane => {}
         }
+    }
+    // czynność odczytu nie kończy oceny, ale sama kwota z odbiorcą to wtedy filtr
+    if czyta && z_nazwy == Ocena::Nieznane {
+        z_nazwy = Ocena::Odczyt;
     }
     if ocen_adres(args, mapa, &opis) == Ocena::Placi {
         return tu();
@@ -663,13 +671,13 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
                 matches!(
                     s.first().map(String::as_str),
                     Some("verify" | "validate" | "check" | "sprawdz" | "zweryfikuj")
-                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+                ) && (ktorys_rzeczownik(RZECZOWNIKI, &s) || ktorys_rzeczownik(RZECZOWNIKI_SLABE, &s))
             }
             Ocena::NiePlaci => {
                 matches!(
                     s.first().map(String::as_str),
                     Some("update" | "zmien" | "edit" | "edytuj" | "set" | "ustaw")
-                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+                ) && (ktorys_rzeczownik(RZECZOWNIKI, &s) || ktorys_rzeczownik(RZECZOWNIKI_SLABE, &s))
             }
             _ => true,
         };

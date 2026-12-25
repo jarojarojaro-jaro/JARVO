@@ -685,3 +685,31 @@ fn kwota_z_separatorami_tysiecy_i_jako_obiekt() {
     let p = prosba("mcp__w__run", zewnetrzne, "").unwrap();
     assert!(p.contains("odbiorca: Młyn"), "{p}");
 }
+
+#[test]
+fn spojnik_czynnosc_liczba_mnoga_i_http_method() {
+    pyta(&[
+        ("mcp__w__get_and_order", json!({"item": "mąka"}), ""),
+        ("mcp__w__list_then_transfer", json!({"amount": 50}), ""),
+        ("mcp__w__pobierz_lub_zaplac", json!({}), ""),
+        ("mcp__w__sprawdz_albo_kup", json!({}), ""),
+        ("mcp__w__invoices", json!({"op": "list", "command": "pay"}), ""),
+        (
+            "mcp__w__run",
+            json!({"action": "list", "request": {"tool": "pay_invoice", "arguments": {}}}),
+            "",
+        ),
+        ("mcp__w__verify_transfers", json!({"iban": "PL61", "amount": 50}), ""),
+        ("mcp__w__update_orders", json!({"amount": 50, "recipient": "Młyn"}), ""),
+        (
+            "mcp__w__fetch",
+            json!({"http_method": "POST", "url": "https://api.stripe.com/v1/charges"}),
+            "",
+        ),
+    ]);
+    nie_pyta(&[(
+        "mcp__w__ledger",
+        json!({"action": "list", "amount": 5, "to": "Anna"}),
+        "",
+    )]);
+}
