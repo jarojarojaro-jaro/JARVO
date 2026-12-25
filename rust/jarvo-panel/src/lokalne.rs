@@ -3667,8 +3667,11 @@ impl Tempo {
         let (pobrano, razem) = (bajty(&dane, "pobrano"), bajty(&dane, "razem"));
         let pobiera = matches!(dane["etap"].as_str(), Some("silnik" | "model"));
         let minelo = self.od.elapsed().as_secs_f64();
-        if !pobiera {
+        // mniej niż przedtem: duży model nie zmieścił się w pamięci i mniejszy pobiera się od zera
+        if !pobiera || pobrano < self.pobrano {
             self.bps = 0.0;
+            self.od = Instant::now();
+            self.pobrano = pobrano;
         } else if pobrano > self.pobrano && minelo >= 0.4 {
             let chwilowa = (pobrano - self.pobrano) as f64 / minelo;
             self.bps = if self.bps > 0.0 {
@@ -4589,6 +4592,35 @@ mod testy {
                 "dwa serwery naraz: {kroki:?}"
             );
         });
+    }
+
+    #[test]
+    fn predkosc_i_czas_wracaja_przy_mniejszym_modelu() {
+        let dom = tempfile::tempdir().unwrap();
+        let stan = Stan::nowy(dom.path().to_path_buf(), crate::strumien::Hub::default());
+        let widac = |pole: &str| stan.instalacja.lock().unwrap()[pole].clone();
+        let porcja = |etap: &str, gb: i64, razem: i64| {
+            serde_json::json!({"etap": etap, "opis": "", "opis_en": "",
+                "pobrano": gb * 1_000_000_000, "razem": razem * 1_000_000_000})
+        };
+        zainstaluj_w_tle(&stan, false, |postep| {
+            std::thread::sleep(Duration::from_millis(420));
+            postep(porcja("model", 14, 14))?;
+            postep(porcja("uruchamianie", 14, 14))?;
+            // 14 GB nie zmieściło się w pamięci, więc instalator pobiera od zera model 7 GB
+            postep(porcja("model", 0, 7))?;
+            assert_eq!((widac("predkosc_bps"), widac("eta_s")), (Value::from(0), Value::Null));
+            std::thread::sleep(Duration::from_millis(420));
+            postep(porcja("model", 3, 7))?;
+            assert!(
+                widac("predkosc_bps").as_i64().unwrap() > 1_000_000,
+                "{}",
+                widac("predkosc_bps")
+            );
+            assert!(widac("eta_s").as_i64().is_some_and(|s| s >= 1), "{}", widac("eta_s"));
+            Ok(serde_json::json!({"ok": true, "model": "Qwen", "adres": ADRES}))
+        });
+        assert_eq!(widac("etap"), "gotowe");
     }
 
     #[test]

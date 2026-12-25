@@ -1081,6 +1081,7 @@
 - Zgoda na płatność, o której agent już wie, nie znika przez chwilowy błąd bazy.
 - Uszkodzony plik rezerwacji nie oddaje zajętego telefonu ani pulpitu drugiemu zadaniu, a polecenie na dwa telefony rezerwuje oba albo żaden.
 - Odświeżenie strony w trakcie „Uruchom” albo „Podłącz” serwera lokalnego nie przerywa tej pracy i nie wpuszcza drugiej obok.
+- Gdy instalacja przechodzi na mniejszy model, panel dalej pokazuje prędkość i czas do końca.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,
