@@ -12,20 +12,18 @@ use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, watek_pelny};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Request, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_rozmowcy;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use percent_encoding::percent_decode_str;
 use serde_json::{Map, Value, json};
@@ -233,283 +231,6 @@ fn kursor_tekst(kursor: Option<hq_rozmowy::KursorListy>) -> Value {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Wpisy(Vec<(String, hq_omp_sesje::Wpis)>);
-
-#[derive(Debug)]
-struct BladZ(Blad);
-
-impl From<Blad> for BladZ {
-    fn from(b: Blad) -> Self {
-        BladZ(b)
-    }
-}
-
-impl From<BladSqlite> for BladZ {
-    fn from(b: BladSqlite) -> Self {
-        BladZ(b.0)
-    }
-}
-
-impl hq_rozmowcy::BladOtoczenia for BladZ {
-    fn nazwa_wyjatku(&self) -> String {
-        let nazwa = match &self.0 {
-            Blad::Komunikat { rodzaj, .. } => match rodzaj {
-                Rodzaj::ZlaWartosc => "ValueError",
-                Rodzaj::ZlyTyp => "TypeError",
-                Rodzaj::BrakKlucza => "KeyError",
-                Rodzaj::BrakAtrybutu => "AttributeError",
-                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => "OSError",
-                Rodzaj::Sqlite
-                | Rodzaj::SqliteZajety
-                | Rodzaj::SqliteBaza
-                | Rodzaj::SqliteIntegralnosc
-                | Rodzaj::SqliteDane
-                | Rodzaj::SqliteWewnetrzny
-                | Rodzaj::SqliteInterfejs
-                | Rodzaj::SqliteProgramowanie => "OperationalError",
-                Rodzaj::Timeout => "TimeoutError",
-                _ => "RuntimeError",
-            },
-            Blad::System { .. } => "OSError",
-            Blad::Utf8 { .. } => "UnicodeDecodeError",
-            Blad::Json { .. } => "JSONDecodeError",
-        };
-        nazwa.to_owned()
-    }
-
-    fn czy_zwykly_wyjatek(&self) -> bool {
-        true
-    }
-
-    fn czy_value_lub_runtime(&self) -> bool {
-        matches!(
-            &self.0,
-            Blad::Komunikat {
-                rodzaj: Rodzaj::ZlaWartosc | Rodzaj::Runtime,
-                ..
-            }
-        )
-    }
-
-    fn czy_oserror(&self) -> bool {
-        self.0.zrodlo_systemu().is_some()
-    }
-}
-
-fn nie_obslugiwane() -> BladZ {
-    BladZ(Blad::komunikat(Rodzaj::Runtime, "odczyt tylko do odczytu"))
-}
-
-#[derive(Debug)]
-struct ZaleznosciRust<'a> {
-    db: &'a Rozmowy<BazaSqlite>,
-    agenci: Agenci,
-    tryb: bool,
-    start: Instant,
-}
-
-impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
-    type Blad = BladZ;
-    type Wpisy = Wpisy;
-    type Wpis = hq_omp_sesje::Wpis;
-
-    fn teraz(&mut self) -> Result<f64, BladZ> {
-        Ok(teraz_systemowy())
-    }
-
-    fn log(&mut self, _tekst: &str) -> Result<(), BladZ> {
-        Ok(())
-    }
-
-    fn ma(&self, co: hq_rozmowcy::Cecha) -> bool {
-        co == hq_rozmowcy::Cecha::Omp
-    }
-
-    fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, BladZ> {
-        hq_omp_sesje::rozmowcy(dane, None, &BrakZaleznosci).map_err(BladZ::from)
-    }
-
-    fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, BladZ> {
-        let lista = Value::Array(wpisy.to_vec());
-        self.agenci.rozmowcy(Some(&lista), self.tryb).map_err(BladZ::from)
-    }
-
-    fn db_zsynchronizuj_rozmowcow(&mut self, _lista: &[Value]) -> Result<Value, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn db_rozmowcy(&mut self) -> Result<Vec<Value>, BladZ> {
-        let baza = self.db.polaczenie();
-        let lista = self.db.rozmowcy(baza, false).map_err(BladZ::from)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn db_watek(&mut self, wid: &str) -> Result<Value, BladZ> {
-        let baza = self.db.polaczenie();
-        let w = self.db.watek(baza, wid).map_err(BladZ::from)?;
-        Ok(w.map_or(Value::Null, Value::Object))
-    }
-
-    fn db_rozmowca(&mut self, klucz: &str) -> Result<Value, BladZ> {
-        let baza = self.db.polaczenie();
-        let r = self.db.rozmowca(baza, klucz).map_err(BladZ::from)?;
-        Ok(r.map_or(Value::Null, Value::Object))
-    }
-
-    fn db_wpisy(&mut self, _wid: &str, _limit: usize) -> Result<Vec<Value>, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn db_watek_sesji(&mut self, _agent: &str, _sesja: &str) -> Result<Option<String>, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn db_dodaj_raport(&mut self, _wid: &str, _raport: hq_rozmowcy::RaportDoDodania) -> Result<Value, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn db_przebiegi_watku(&mut self, wid: &str) -> Result<Vec<Value>, BladZ> {
-        let baza = self.db.polaczenie();
-        let lista = self.db.przebiegi_watku(baza, wid, true).map_err(BladZ::from)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn db_przebiegi_agenta(&mut self, agent: &str) -> Result<Vec<Value>, BladZ> {
-        let baza = self.db.polaczenie();
-        let lista = self.db.przebiegi_agenta(baza, agent).map_err(BladZ::from)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn db_sesje_watku(&mut self, wid: &str, agent: &str) -> Result<Vec<Value>, BladZ> {
-        let baza = self.db.polaczenie();
-        let lista = self.db.sesje_watku(baza, wid, Some(agent), None).map_err(BladZ::from)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn db_zmien_rozmowce(&mut self, _klucz: &str, _stan: &str) -> Result<Value, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn db_aktywnosc(&mut self, _wid: &str, _at: f64, _plus: i64) -> Result<Value, BladZ> {
-        Err(nie_obslugiwane())
-    }
-
-    fn hub_nadaj(&mut self, _typ: &str, _dane: &Value, _watek_id: Option<&Value>) -> Result<(), BladZ> {
-        Ok(())
-    }
-
-    fn hub_subskrybowane_watki(&mut self) -> Result<Vec<String>, BladZ> {
-        Ok(Vec::new())
-    }
-
-    fn czytnik_dzierzawa(&mut self, _agent: &str, _rodowod: &[String], _teraz: f64) -> Result<bool, BladZ> {
-        Ok(false)
-    }
-
-    fn czytnik_omp_odpowiedzi(&mut self, _plik: &Path) -> Result<Option<i64>, BladZ> {
-        Ok(None)
-    }
-
-    fn podagenci_stan(&mut self, _klucz: &str) -> Result<Value, BladZ> {
-        let mut m = Map::new();
-        m.insert("podagenci".to_owned(), Value::Array(Vec::new()));
-        m.insert("podagenci_at".to_owned(), Value::from(0.0f64));
-        Ok(Value::Object(m))
-    }
-
-    fn plik_konfiguracji(&mut self) -> Result<PathBuf, BladZ> {
-        Ok(PathBuf::from(hq_omp_sesje::PLIK_KONFIGURACJI))
-    }
-
-    fn stat(&mut self, p: &Path) -> Result<Option<hq_rozmowcy::Stat>, BladZ> {
-        let Ok(meta) = std::fs::metadata(p) else {
-            return Ok(None);
-        };
-        let mtime_ns = meta
-            .modified()
-            .ok()
-            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(-1, |d| d.as_nanos() as i64);
-        #[cfg(unix)]
-        let ino = {
-            use std::os::unix::fs::MetadataExt;
-            meta.ino()
-        };
-        #[cfg(not(unix))]
-        let ino = 0u64;
-        Ok(Some(hq_rozmowcy::Stat {
-            ino,
-            mtime_ns,
-            size: meta.len() as i64,
-        }))
-    }
-
-    fn omp_wpisy(&mut self, dane: &Path) -> Result<Wpisy, BladZ> {
-        let lista = hq_omp_sesje::wpisy(dane, None, &BrakZaleznosci).map_err(BladZ::from)?;
-        Ok(Wpisy(lista))
-    }
-
-    fn wpisy_puste(&mut self) -> Wpisy {
-        Wpisy(Vec::new())
-    }
-
-    fn wpis_pobierz(&mut self, wpisy: &Wpisy, cel: &str) -> Result<Option<hq_omp_sesje::Wpis>, BladZ> {
-        Ok(wpisy.0.iter().find(|(k, _)| k == cel).map(|(_, w)| w.clone()))
-    }
-
-    fn wpis_czy_none(&mut self, _w: &hq_omp_sesje::Wpis) -> bool {
-        false
-    }
-
-    fn wpis_atrybut(&mut self, w: &hq_omp_sesje::Wpis, nazwa: &str, _domyslny: Option<&Value>) -> Result<Value, BladZ> {
-        Ok(match nazwa {
-            "klucz" => Value::String(w.klucz.clone()),
-            "nazwa" => Value::String(w.nazwa.clone()),
-            "blad" => Value::String(w.blad.clone()),
-            _ => Value::Null,
-        })
-    }
-
-    fn omp_stan(&mut self, w: &hq_omp_sesje::Wpis) -> Result<Value, BladZ> {
-        let mut przerwanie = || Ok::<(), io::Error>(());
-        let teraz = self.start.elapsed().as_secs_f64();
-        hq_omp_sesje::stan(w, teraz, &mut przerwanie, &BrakZaleznosci).map_err(BladZ::from)
-    }
-
-    fn omp_plik_sesji(&mut self, w: &hq_omp_sesje::Wpis) -> Result<Option<PathBuf>, BladZ> {
-        hq_omp_sesje::plik_sesji(w).map_err(BladZ::from)
-    }
-
-    fn blad_wartosci(&mut self, tekst: &str) -> BladZ {
-        BladZ(Blad::komunikat(Rodzaj::ZlaWartosc, tekst))
-    }
-
-    fn blad_atrybutu(&mut self, tekst: &str) -> BladZ {
-        BladZ(Blad::komunikat(Rodzaj::BrakAtrybutu, tekst))
-    }
-
-    fn blad_klucza(&mut self, tekst: &str) -> BladZ {
-        BladZ(Blad::komunikat(Rodzaj::BrakKlucza, tekst))
-    }
-
-    fn blad_typu(&mut self, tekst: &str) -> BladZ {
-        BladZ(Blad::komunikat(Rodzaj::ZlyTyp, tekst))
-    }
-}
-
-fn lista_rozmowcow_sync(db: &Rozmowy<BazaSqlite>, home: &Path) -> Result<Vec<Value>, BladZ> {
-    let (agenci, tryb) = agencja(home);
-    let mut z = ZaleznosciRust {
-        db,
-        agenci,
-        tryb,
-        start: Instant::now(),
-    };
-    let mut stan: hq_rozmowcy::Stan<Wpisy> = hq_rozmowcy::Stan::nowy(home.to_path_buf());
-    hq_rozmowcy::lista(&mut stan, &mut z)
-}
-
 pub(crate) fn lista_rozmowcow_panelu(
     rej: &crate::rejestr::Rejestr,
     db: &Rozmowy<BazaSqlite>,
@@ -517,7 +238,7 @@ pub(crate) fn lista_rozmowcow_panelu(
     if rej.dziala() {
         return rej.lista_rozmowcow_silnika().map_err(|_| ());
     }
-    lista_rozmowcow_sync(db, rej.home()).map_err(|_| ())
+    rej.lista_rozmowcow_z_bazy(db).map_err(|_| ())
 }
 
 #[derive(Debug)]
