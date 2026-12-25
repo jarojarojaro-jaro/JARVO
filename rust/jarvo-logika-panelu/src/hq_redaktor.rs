@@ -291,8 +291,10 @@ const POSPOLITE: [&str; 24] = [
 ];
 /// Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
 static PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:(?:za|w|wy|o|do|s)?płac|(?:o|w|wy|do|przed)?płat|wykup|wpisow|abonament|subskryp|przelew|przela|kup(?:ić|uj|no|isz|imy)|zakup|doładuj|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|dol|\$|€|£)|[$€£]\s?\d")
-        .expect("stały wzorzec")
+    Regex::new(
+        r"(?i)\b(?:(?:za|w|wy|o|do|s)?pła[cć]|(?:o|w|wy|do|przed)?płat|wykup|wpisow|abonament|subskryp|faktur|fundu|przelew|przela|przelej|kup(?:ić|ię|uj|no|isz|imy|ow)|zakup|doładuj|doładow|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|dol|(?:gbp|sol|eth|btc)\b|\$|€|£)|[$€£]\s?\d",
+    )
+    .expect("stały wzorzec")
 });
 static O_TERMINIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:do|termin\w*|mija|zamyka\w*|kończy|przyjm\w*|zgłosze\w*|oddan\w*|oddać|start\w*|rozstrzyg\w*|czeka\w*)\b")
@@ -893,13 +895,17 @@ impl Tlo {
     }
 }
 
+/// Pytanie o pieniądze: zostaje u właściciela, a agent nie dostaje go ani do rozstrzygnięcia, ani z cudzą odpowiedzią.
+pub(crate) fn o_pieniadze(powod: &str, pytanie: &str) -> bool {
+    matches!(powod, "platnosc" | "zakup") || PIENIADZE.is_match(pytanie)
+}
+
 /// Czy pytanie naprawdę należy do właściciela. Model podaje powód, ale „cel” i „nieodwracalne” nadużywa: praca, którą
 /// wykonuje agent (zbudować, wysłać, zgłosić, zatwierdzić własną instrukcję), nie jest decyzją właściciela.
 pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
     match powod {
-        _ if OSOBISTE.is_match(pytanie) => true,
-        // o pieniądzach kod nie poprawia modelu: lepiej zapytać raz za dużo, niż zapłacić bez pytania
-        "platnosc" | "zakup" => true,
+        // o pieniądze lepiej zapytać raz za dużo, niż zapłacić bez pytania, obojętnie jaki powód podał model
+        _ if OSOBISTE.is_match(pytanie) || o_pieniadze(powod, pytanie) => true,
         "gust" => GUST.is_match(pytanie) && !WYSYLKA.is_match(pytanie),
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
@@ -1504,7 +1510,7 @@ pub fn przyjmij(
                     && !nalezy_do_niego(powod, tresc)
                 {
                     let wpis = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z));
-                    if let Some(w) = wpis.filter(|_| !PIENIADZE.is_match(tresc)) {
+                    if let Some(w) = wpis {
                         wynik.zlecenia.push(Zlecenie {
                             profil: w.profil.clone(),
                             pytanie: bez_myslnikow(tresc),
@@ -3107,7 +3113,14 @@ mod testy {
                 assert!(!zlecenie_dozwolone(&z, &w), "{t} {slowa:?}");
             }
         }
-        assert!(!PIENIADZE.is_match("Czy zapisać nas na bezpłatny konkurs?"));
+        for t in ["Czy zrobisz przelew 50 zł?", "Czy opłacisz fakturę?", "Czy fundujemy 10 SOL?", "Czy kupię abonament?"] {
+            for powod in ["reka", "cel", "zapis", "dane"] {
+                assert!(nalezy_do_niego(powod, t), "{powod}: {t}");
+            }
+        }
+        for t in ["Czy zapisać nas na bezpłatny konkurs?", "Czy wysłać 10 solidnych zgłoszeń?"] {
+            assert!(!PIENIADZE.is_match(t), "{t}");
+        }
     }
 
     #[test]
