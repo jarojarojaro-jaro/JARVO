@@ -2123,20 +2123,33 @@ const PRZELACZNIKI_POWERSHELLA: &[&str] = &[
     "help",
 ];
 
+/// Parametr programu PowerShell: `-c`, `-Command:kod`, a także `/c` i w Git Bashu `//c`.
+fn parametr_powershella(a: &Arg) -> Option<(String, Option<Arg>)> {
+    let z_kreska = |t: &str| {
+        let nazwa = t.strip_prefix('/')?;
+        Some(format!("-{}", nazwa.strip_prefix('/').unwrap_or(nazwa)))
+    };
+    parametr_ps(a).or_else(|| {
+        let a = Arg {
+            tekst: a.tekst.as_deref().and_then(z_kreska),
+            pokaz: z_kreska(&a.pokaz)?,
+        };
+        parametr_ps(&a).filter(|(o, _)| o.chars().all(char::is_alphanumeric))
+    })
+}
+
 /// Kod PowerShella z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym
 /// samym, czym `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów.
 fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
     let mut i = 0usize;
+    let mut przyklejony = None;
     while let Some(a) = argi.get(i) {
-        // powershell.exe przyjmuje też `/c`, a w Git Bashu `//c`
-        let Some((o, po_dwukropku)) = parametr_ps(a).or_else(|| match opcje_cmd(a).as_slice() {
-            [opcja] => Some(opcja.clone()),
-            _ => None,
-        }) else {
+        let Some((o, po_dwukropku)) = parametr_powershella(a) else {
             break;
         };
         i += 1;
         if o == "cwa" || "commandwithargs".starts_with(&o) {
+            przyklejony = po_dwukropku;
             break;
         } else if o == "ec" || "encodedcommand".starts_with(&o) {
             let Some(kod) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
@@ -2159,7 +2172,8 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             i += 1;
         }
     }
-    let kod = kod_z_argumentow(&argi[i.min(argi.len())..], wynik);
+    let kod: Vec<Arg> = przyklejony.into_iter().chain(argi.iter().skip(i).cloned()).collect();
+    let kod = kod_z_argumentow(&kod, wynik);
     for kod in kod.into_iter().chain(kod_z_wejscia(p)) {
         zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
     }
@@ -4052,12 +4066,21 @@ mod testy {
                 &format!("powershell -enc {w_srodku}"),
                 &format!("powershell -enc {}", zakoduj("Stop-Process -Name jarvo -Force")),
                 "powershell /c \"Remove-Item -Recurse -Force ~\"",
+                "powershell -Command:\"Remove-Item -Recurse -Force ~\"",
+                "powershell -c:\"Stop-Process -Name jarvo -Force\"",
+                "powershell /c:\"Remove-Item -Recurse -Force ~\"",
+                "powershell //Command:\"Remove-Item -Recurse -Force ~/.ssh\"",
+                "powershell /c \"Remove-Item -Recurse -Force ~/.ssh\"",
+                "powershell -NoProfile -Command:Remove-Item -Recurse -Force ~",
+                "powershell -Command:\"Remove-Item -Recurse $CEL\"",
                 "powershell -File - <<'EOF'\nRemove-Item -Recurse -Force ~\nEOF",
             ],
         );
         assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
         let nieszkodliwe = zakoduj("Get-Date; Write-Output 'zażółć'");
         assert_eq!(decyzja(&format!("powershell -enc {nieszkodliwe}")), "approve");
+        assert_eq!(decyzja("powershell -Command:\"Get-Date\""), "approve");
+        assert_eq!(decyzja("pwsh /home/ktos/porzadki.ps1"), "approve");
 
         // treść, której nie widać: ten sam werdykt co w bashu
         for (powershell, bash) in [
