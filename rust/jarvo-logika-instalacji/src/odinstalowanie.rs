@@ -1478,19 +1478,6 @@ pub fn rozmiar_z(p: &Path, limit: i64) -> i64 {
 
 // ---------------------------------------------------------------- zaplecze systemowe
 
-/// Pytanie do właściciela: wiązanie podaje strumienie Pythona (stderr i stdin).
-pub trait Pytanie {
-    fn wypisz(&mut self, tekst: &str) -> Result<(), BladOd>;
-    fn czytaj(&mut self) -> Result<String, BladOd>;
-}
-
-/// Pytanie i odpowiedź bez końca wiersza (`linia.rstrip("\r\n")`).
-pub fn pytaj_z<P: Pytanie>(tekst: &str, p: &mut P) -> Result<String, BladOd> {
-    p.wypisz(tekst)?;
-    let linia = p.czytaj()?;
-    Ok(linia.trim_end_matches(['\r', '\n']).to_owned())
-}
-
 /// `str(odp or "").strip().casefold() in TAK`.
 pub fn czy_tak(odp: Option<&str>) -> bool {
     let tekst = odp.unwrap_or("");
@@ -4085,26 +4072,7 @@ mod testy {
     }
 
     #[test]
-    fn pytaj_tak_i_odinstaluj_bez_instalacji() {
-        struct PytanieTest {
-            wypisane: String,
-            odpowiedz: String,
-        }
-        impl Pytanie for PytanieTest {
-            fn wypisz(&mut self, tekst: &str) -> Result<(), BladOd> {
-                self.wypisane.push_str(tekst);
-                Ok(())
-            }
-            fn czytaj(&mut self) -> Result<String, BladOd> {
-                Ok(self.odpowiedz.clone())
-            }
-        }
-        let mut p = PytanieTest {
-            wypisane: String::new(),
-            odpowiedz: "tak\r\n".to_owned(),
-        };
-        assert_eq!(pytaj_z("Pytanie? ", &mut p).unwrap(), "tak");
-        assert_eq!(p.wypisane, "Pytanie? ");
+    fn czy_tak_i_odinstaluj_bez_instalacji() {
         assert!(czy_tak(Some(" TAK ")));
         assert!(czy_tak(Some("y")));
         assert!(!czy_tak(Some("nie")));
