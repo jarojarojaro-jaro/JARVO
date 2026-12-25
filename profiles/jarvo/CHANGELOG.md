@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Otwarcie edytora filmu nie łączy się już z Google: przyciski piszą krojem panelu, także bez internetu.
 - Instalacja modelu na tym komputerze pokazuje ten sam krok w pierwszym spotkaniu i w Ustawieniach.
 - Edytor filmu pokazuje 01:00.00 zamiast 00:60.00.
 - Edytor filmu oddaje pamięć miniatur i fal dźwięku po zamknięciu, więc karta nie puchnie po kilku filmach.

@@ -3606,6 +3606,16 @@ test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego
   eq([P.texts[0].start, P.texts[0].end], [12, 13]);
 });
 
+test("style panelu nie łączą się z siecią: kroje i obrazy tylko z plików Jarva", () => {
+  const web = path.join(SRC, "..");
+  const css = fs.readdirSync(web, { recursive: true }).filter((f) => f.endsWith(".css"));
+  assert.ok(css.length >= 2, String(css));
+  for (const f of css) {
+    const zSieci = fs.readFileSync(path.join(web, f), "utf8").replace(/\/\*.*?\*\//gs, "").match(/(?:url\(|@import)\s*['"]?\s*(?:url\(\s*['"]?)?(?:https?:)?\/\/[^'")\s]+/g);
+    assert.strictEqual(zSieci, null, `${f}: ${zSieci}`);
+  }
+});
+
 test("Edytor: czas tuż przed pełną minutą pokazuje minutę, a nie 60 sekund", () => {
   const { edTC, fmtT } = zEdytora(["edTC", "fmtT"]);
   eq([59.996, 59.99, 60, 125.2, 119.9951, 0, -1].map((s) => edTC(s)), ["01:00.00", "00:59.99", "01:00.00", "02:05.20", "02:00.00", "00:00.00", "00:00.00"]);
