@@ -69,6 +69,16 @@ fn liczba(slowo: &str) -> bool {
     slowo.starts_with(|c: char| c.is_ascii_digit())
 }
 
+/// Tekst ma polskie litery albo polskie słowa bez znaczenia („się”, „nie”, „dla”). Służy tylko do rozpoznania pary
+/// zdanie i szkic w dwóch różnych językach.
+fn po_polsku(tekst: &str) -> bool {
+    const SLOWKA: [&str; 16] = [
+        "i", "w", "z", "na", "do", "sie", "nie", "to", "jest", "od", "za", "po", "bez", "dla", "ze", "o",
+    ];
+    tekst.contains(|c: char| "ąćęłńóśźżĄĆĘŁŃÓŚŹŻ".contains(c))
+        || slowa_lista(tekst).iter().any(|w| SLOWKA.contains(&w.as_str()))
+}
+
 /// To samo słowo w innej odmianie: „tort” i „tortów”, „cake” i „cakes”; liczby tylko równe.
 fn to_samo(a: &str, b: &str) -> bool {
     if a == b {
@@ -135,8 +145,11 @@ pub fn cytat(wiadomosc: &str, tresc: &str) -> String {
     let zrodlo = |z: &&str| {
         let s = slowa(z);
         let ile = wspolne(&s, &w_szkicu);
-        // szkic w drugim języku ma z wiadomością wspólne tylko liczby
-        let same_liczby = ile > 0 && ile == s.iter().filter(|w| liczba(w) && w_szkicu.contains(w)).count();
+        // szkic w drugim języku ma z wiadomością wspólne tylko liczby; w tym samym języku sama liczba to przypadek
+        // („zostały 2 godziny” i „oferta za 2 USD”)
+        let same_liczby = ile > 0
+            && ile == s.iter().filter(|w| liczba(w) && w_szkicu.contains(w)).count()
+            && po_polsku(z) != po_polsku(tresc);
         ustala(z) && ((same_liczby && s.len() >= 3) || (ile >= 2 && ile as f64 >= POKRYCIE_CYTATU * s.len() as f64))
     };
     let moje = tresc_wlasciciela(wiadomosc);
@@ -289,6 +302,15 @@ mod testy {
             (
                 "[Automat] torty urodzinowe 5 dni wcześniej",
                 "Torty urodzinowe 5 dni wcześniej.",
+            ),
+            // ta sama liczba w niezwiązanym zdaniu w tym samym języku to przypadek
+            (
+                "Zostały 2 godziny do spotkania, ogarnij ofertę Public AI",
+                "Oferta 2 USD bez karty.",
+            ),
+            (
+                "I have 2 hours before the meeting, look into the Public AI offer",
+                "The plan costs 2 USD without a card.",
             ),
         ] {
             assert_eq!(cytat(wiadomosc, tresc), "", "{wiadomosc}");
