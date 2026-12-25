@@ -805,7 +805,7 @@ fn polecenie_pauza(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Wynik<i32> {
         z.wypisz("Komputer Jarva wstrzymany: Jarvo patrzy, ale nie działa. Wznowienie: jarvo komputer wznow");
         Ok(0)
     } else {
-        z.wypisz(&format!(
+        z.wypisz_blad(&format!(
             "BŁĄD: {}",
             tekst_pythona(odp.get("blad").unwrap_or(&Value::Null))
         ));
@@ -1672,5 +1672,86 @@ pub fn polecenie(u: &Uklad, pola: &Value, z: &dyn Zaleznosci) -> Result<i32, Bla
             Ok(1)
         }
         Err(BladK::Rdzen(blad)) => Err(blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use std::cell::RefCell;
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Działająca usługa Komputera, która odmawia pauzy.
+    #[derive(Default)]
+    struct Odmowa {
+        out: RefCell<Vec<String>>,
+        err: RefCell<Vec<String>>,
+    }
+
+    impl Zaleznosci for Odmowa {
+        fn env(&self) -> HashMap<String, String> {
+            HashMap::new()
+        }
+        fn katalog_aplikacji(&self, u: &Uklad) -> Result<PathBuf, Blad> {
+            Ok(u.program.clone())
+        }
+        fn zegar(&self) -> f64 {
+            0.0
+        }
+        fn czekaj(&self, _sekundy: f64) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn uruchom_w_tle(&self, _argv: &[String], _env: &[(String, String)], _log: &Path) -> Result<i64, Blad> {
+            Ok(1)
+        }
+        fn zyje(&self, _pid: Option<i64>) -> bool {
+            true
+        }
+        fn wypisz(&self, tekst: &str) {
+            self.out.borrow_mut().push(tekst.to_owned());
+        }
+        fn wypisz_blad(&self, tekst: &str) {
+            self.err.borrow_mut().push(tekst.to_owned());
+        }
+        fn czy_tty(&self) -> bool {
+            false
+        }
+        fn czytaj_linie(&self) -> String {
+            String::new()
+        }
+        fn getpass(&self, _napis: &str) -> String {
+            String::new()
+        }
+        fn input(&self, _napis: &str) -> String {
+            String::new()
+        }
+        fn kanal_pid_uslugi(&self, _u: &Uklad) -> Option<i64> {
+            Some(1)
+        }
+        fn kanal_zapytaj(&self, _u: &Uklad, polecenie: &Value, _czas: f64) -> Result<Value, String> {
+            Ok(match polecenie["polecenie"].as_str() {
+                Some("stan") => json!({"ok": true}),
+                _ => json!({"ok": false, "blad": "zły token"}),
+            })
+        }
+        fn nadzorca_usluga(&self, _u: &Uklad) -> Option<Value> {
+            None
+        }
+        fn nadzorca_restart(&self, _u: &Uklad, _nazwa: &str) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn odmowa_pauzy_idzie_na_wyjscie_bledow() {
+        let u = Uklad::z_pol(Uklad::POLA.map(|n| PathBuf::from("/nie-ma-takiego-katalogu").join(n)));
+        for akcja in ["pauza", "wznow"] {
+            let z = Odmowa::default();
+            assert_eq!(polecenie(&u, &json!({"akcja": akcja}), &z).unwrap(), 1);
+            assert_eq!(*z.err.borrow(), ["BŁĄD: zły token"], "{akcja}");
+            assert!(z.out.borrow().is_empty(), "{akcja}: {:?}", z.out.borrow());
+        }
     }
 }
