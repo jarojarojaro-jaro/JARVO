@@ -1594,6 +1594,17 @@ fn zamknij_uchwyt(uchwyt: Uchwyt) {
     }
 }
 
+/// Dokłada porcję do bufora i oddaje wiadomości, które się w nim skończyły (każdą zamyka bajt zerowy).
+fn dolacz_porcje(bufor: &mut Vec<u8>, porcja: &[u8], mut wiadomosc: impl FnMut(&[u8])) {
+    let mut od = bufor.len(); // we wcześniejszych porcjach końca nie ma
+    bufor.extend_from_slice(porcja);
+    while let Some(poz) = bufor[od..].iter().position(|&b| b == 0) {
+        let linia: Vec<u8> = bufor.drain(..=od + poz).collect();
+        od = 0;
+        wiadomosc(&linia[..linia.len().saturating_sub(1)]);
+    }
+}
+
 fn czytaj_loop(stan: Arc<Stan>) {
     let mut bufor: Vec<u8> = Vec::new();
     let mut kawalek = vec![0u8; 1 << 20];
@@ -1606,11 +1617,7 @@ fn czytaj_loop(stan: Arc<Stan>) {
             Ok(None) => break,
             Ok(Some(0)) => {}
             Ok(Some(ile)) => {
-                bufor.extend_from_slice(&kawalek[..ile]);
-                while let Some(poz) = bufor.iter().position(|&b| b == 0) {
-                    let linia: Vec<u8> = bufor.drain(..=poz).collect();
-                    wiadomosc_w_stanie(&stan, &linia[..linia.len().saturating_sub(1)]);
-                }
+                dolacz_porcje(&mut bufor, &kawalek[..ile], |linia| wiadomosc_w_stanie(&stan, linia));
                 if bufor.len() > MAKS_WIADOMOSC {
                     break;
                 }
@@ -1795,6 +1802,34 @@ mod testy {
     use jarvo_fundament::testowe::Katalog;
     use serde_json::json;
     use std::path::PathBuf;
+
+    #[test]
+    fn dluga_wiadomosc_nie_jest_przeszukiwana_od_poczatku_przy_kazdej_porcji() {
+        let mut wiadomosci: Vec<Vec<u8>> = Vec::new();
+        let mut bufor = Vec::new();
+        for porcja in [&b"ab"[..], b"c\0de\0", b"\0f", b"g\0h"] {
+            dolacz_porcje(&mut bufor, porcja, |w| wiadomosci.push(w.to_vec()));
+        }
+        assert_eq!(wiadomosci, [&b"abc"[..], b"de", b"", b"fg"]);
+        assert_eq!(bufor, b"h");
+
+        // 32 MB jednej wiadomości w porcjach potoku: ostatnie porcje kosztują tyle, co pierwsze
+        let porcja = [b'x'; 1 << 16];
+        let mut bufor = Vec::with_capacity(32 << 20);
+        let czasy: Vec<Duration> = (0..512)
+            .map(|_| {
+                let start = Instant::now();
+                dolacz_porcje(&mut bufor, &porcja, |_| panic!("wiadomość się nie skończyła"));
+                start.elapsed()
+            })
+            .collect();
+        let najszybsza = |c: &[Duration]| c.iter().min().copied().unwrap();
+        let (pierwsze, ostatnie) = (najszybsza(&czasy[..32]), najszybsza(&czasy[480..]));
+        assert!(
+            ostatnie < pierwsze * 20 + Duration::from_millis(1),
+            "{pierwsze:?} i {ostatnie:?}"
+        );
+    }
 
     const ATRAPA: &str = r#"
 import json, os, sys, time

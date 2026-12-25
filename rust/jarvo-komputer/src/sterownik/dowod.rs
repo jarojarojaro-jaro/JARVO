@@ -39,20 +39,115 @@ fn liczby(tekst: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Liczba z jednego zapisu: „1 250,00”, „1,250.00” i „1250” to ta sama część całkowita, a część dziesiętna jest
+/// osobno (`None`: zapis jej nie ma). Data, godzina i numer z kropkami to nie liczba.
+fn liczba(zapis: &str) -> Option<(String, Option<String>)> {
+    // „.50” to pół, a w „cena, 5” przecinek należy do zdania
+    let zapis = zapis.trim();
+    let zapis = match zapis.strip_prefix(['.', ',']) {
+        Some(dalej) if !dalej.starts_with(|c: char| c.is_ascii_digit()) => dalej,
+        _ => zapis,
+    };
+    let zapis: String = zapis
+        .chars()
+        .filter(|c| !c.is_whitespace() && !matches!(c, '\'' | '’'))
+        .collect();
+    let zapis = zapis.trim_end_matches(['.', ',']);
+    let tysiace = |t: &str, znak: char| {
+        let mut grupy = t.split(znak);
+        let pierwsza = grupy.next().unwrap_or("");
+        (1..=3).contains(&pierwsza.len()) && !pierwsza.starts_with('0') && grupy.all(|g| g.len() == 3)
+    };
+    let same_cyfry = |t: &str| t.chars().filter(char::is_ascii_digit).collect::<String>();
+    let bez_zer = |t: &str| same_cyfry(t).trim_start_matches('0').to_owned();
+    let Some(i) = zapis.rfind(['.', ',']) else {
+        return Some((bez_zer(zapis), None));
+    };
+    let (znak, inny) = if zapis[i..].starts_with('.') {
+        ('.', ',')
+    } else {
+        (',', '.')
+    };
+    if !zapis.contains(inny) && tysiace(zapis, znak) {
+        return Some((bez_zer(zapis), None));
+    }
+    let (calosc, ulamek) = (&zapis[..i], &zapis[i + 1..]);
+    let z_grupami = calosc.contains(inny) && tysiace(calosc, inny);
+    let data = calosc.len() > 1 && calosc.starts_with('0');
+    if calosc.contains(znak) || data || (calosc.contains(inny) && !z_grupami) {
+        return None;
+    }
+    Some((bez_zer(calosc), Some(ulamek.trim_end_matches('0').to_owned())))
+}
+
+/// Czy liczby z częścią dziesiętną są w obu tekstach te same: „1250” i „1 250,00 zł” tak, a „1250.00” i „125000” albo
+/// „12,50” i „1250” nie, choć mają te same cyfry. `None`: nie ma czego porównać.
+fn te_same_kwoty(a: &str, b: &str) -> Option<bool> {
+    let zapisy = |t: &str| -> Vec<Option<(String, Option<String>)>> {
+        t.split(|c: char| !(c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',' | '\'' | '’')))
+            .filter(|z| z.contains(|c: char| c.is_ascii_digit()))
+            .map(liczba)
+            .collect()
+    };
+    let ujemna = |t: &str| {
+        t.strip_prefix(['-', '−']).is_some_and(|t| {
+            t.trim_start_matches(|c: char| !c.is_alphanumeric())
+                .starts_with(|c: char| c.is_ascii_digit())
+        })
+    };
+    let znak = ujemna(a) == ujemna(b);
+    let (a, b) = (zapisy(a), zapisy(b));
+    if a.len() != b.len() || a.is_empty() {
+        return None;
+    }
+    if !znak {
+        return Some(false);
+    }
+    a.into_iter()
+        .zip(b)
+        .filter_map(|(x, y)| x.zip(y))
+        .filter(|(x, y)| x.1.is_some() || y.1.is_some())
+        .map(|(x, y)| x.0 == y.0 && x.1.unwrap_or_default() == y.1.unwrap_or_default())
+        .reduce(|wszystkie, ta| wszystkie && ta)
+}
+
+/// `wpis` stoi w `pole` osobno, a nie jako część dłuższej liczby („60” w „160”, „250.00” w „1,250.00”).
+fn stoi_osobno(wpis: &str, pole: &str) -> bool {
+    let cyfra = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
+    let (od_cyfry, do_cyfry) = (cyfra(wpis.chars().next()), cyfra(wpis.chars().next_back()));
+    let dziesietna = liczba(wpis).is_some_and(|(_, ulamek)| ulamek.is_some());
+    pole.match_indices(wpis).any(|(i, _)| {
+        let mut przed = pole[..i].chars().rev();
+        let mut po = pole[i + wpis.len()..].chars();
+        let (p, n) = (przed.next(), po.next());
+        let ciag_przed = cyfra(p)
+            || (p.is_some_and(|c| matches!(c, '.' | ',') || (dziesietna && c.is_whitespace())) && cyfra(przed.next()));
+        let ciag_po = cyfra(n) || (matches!(n, Some('.' | ',')) && cyfra(po.next()));
+        !(od_cyfry && ciag_przed || do_cyfry && ciag_po)
+    })
+}
+
 /// Porównanie wpisu z treścią pola; strona może zmienić zapis (spacje, wielkość liter, myślniki, numer kierunkowy,
-/// data od roku), a to dalej ta sama treść.
+/// data od roku), a to dalej ta sama treść. Inna kwota to zawsze inna treść.
 fn zgodnosc(chciane: &str, jest: &str) -> Zgodnosc {
     let (a, b) = (napis(chciane), napis(jest));
     if a == b {
         return Zgodnosc::Ta;
     }
     let (la, lb) = (litery(&a), litery(&b));
-    if !la.is_empty() && la == lb {
+    let kwoty = te_same_kwoty(&a, &b);
+    // strona dopisuje grosze i walutę: „1250” to „1 250,00 zł”
+    let sama_kwota = |t: &str, waluta: usize| t.chars().filter(|c| c.is_alphabetic()).count() <= waluta;
+    if !la.is_empty() && la == lb && kwoty != Some(false)
+        || kwoty == Some(true) && sama_kwota(&a, 0) && sama_kwota(&b, 3)
+    {
         return Zgodnosc::InnyZapis;
     }
     let same_cyfry = |t: &str| !t.is_empty() && t.bytes().all(|c| c.is_ascii_digit());
-    if same_cyfry(&la) && same_cyfry(&lb) {
-        let numer = la.len() >= 7 && lb.len() <= la.len() + 4 && lb.ends_with(&la);
+    if same_cyfry(&la) && same_cyfry(&lb) && kwoty != Some(false) {
+        // krótszy numer z cyframi z przodu to kierunkowy tylko z plusem albo zerami, inaczej to większa liczba
+        let kierunkowy = la.len() >= 9 || b.starts_with(['+', '(']) || lb.starts_with("00");
+        let numer = la.len() >= 7 && kierunkowy && lb.len() <= la.len() + 4 && lb.ends_with(&la);
         let (mut da, db) = (liczby(&a), liczby(&b));
         da.reverse();
         let data = da.len() == 3 && da == db && (da[0].len() == 4 || da[2].len() == 4);
@@ -60,7 +155,7 @@ fn zgodnosc(chciane: &str, jest: &str) -> Zgodnosc {
             return Zgodnosc::InnyZapis;
         }
     }
-    if !a.is_empty() && b.contains(&a) {
+    if !a.is_empty() && kwoty != Some(false) && stoi_osobno(&a, &b) {
         return Zgodnosc::ZReszta;
     }
     Zgodnosc::Inna
@@ -403,13 +498,101 @@ mod testy {
             ("20.01.2027", "2027-01-20", Zgodnosc::InnyZapis),
             ("jan@x.pl", "JAN@X.PL", Zgodnosc::InnyZapis),
             ("telefon", "stary telefon", Zgodnosc::ZReszta),
-            ("60", "160", Zgodnosc::ZReszta),
+            ("60", "Lipowa 60", Zgodnosc::ZReszta),
+            ("60", "160", Zgodnosc::Inna),
             ("2027-01-20", "2027-01-19", Zgodnosc::Inna),
             ("01.02.2027", "02.01.2027", Zgodnosc::Inna),
             ("00-001 Warszawa", "00-0", Zgodnosc::Inna),
             ("Paczkomat", "", Zgodnosc::Inna),
         ] {
             assert_eq!(zgodnosc(chciane, jest), wynik, "{chciane} / {jest}");
+        }
+    }
+
+    #[test]
+    fn inna_kwota_nigdy_nie_jest_potwierdzona() {
+        for (chciane, jest) in [
+            ("1250.00", "125000"),
+            ("1250.00", "1 250 00"),
+            ("1250.00", "125 000 zł"),
+            ("1250.00 zł", "125000 zł"),
+            ("1250.00", "12.500,0"),
+            ("1250.00", "1125000"),
+            ("1 250,00", "125000"),
+            ("1 250,00", "125 000"),
+            ("1\u{a0}250,00", "125.000"),
+            ("1,250.00", "125000"),
+            ("1,250.00", "125,000"),
+            ("12500.00", "112500.00"),
+            ("12,50", "1250"),
+            ("1250", "12,50"),
+            ("0,50", "050"),
+            (".50", "50"),
+            ("-50.00", "50.00"),
+            ("50.00", "-50.00"),
+            ("2500000", "12500000"),
+        ] {
+            assert_eq!(zgodnosc(chciane, jest), Zgodnosc::Inna, "{chciane} / {jest}");
+        }
+        let zapisy = ["1250.00", "1 250,00", "1,250.00", "1.250,00", "1'250.00"];
+        for chciane in zapisy {
+            for jest in zapisy.into_iter().filter(|j| *j != chciane) {
+                assert_eq!(zgodnosc(chciane, jest), Zgodnosc::InnyZapis, "{chciane} / {jest}");
+            }
+        }
+        for (chciane, jest) in [
+            (".50", "0.50"),
+            ("Cena, 5.00", "cena, 5,00"),
+            ("1250", "1 250,00 zł"),
+            ("1250", "1250.00"),
+            ("1250.00", "1250"),
+            ("12,5", "12.50 PLN"),
+            ("1250", "1 250"),
+            ("1250", "1,250"),
+            ("12.30", "12:30"),
+            ("01.02", "0102"),
+            ("20.01.2027", "20012027"),
+            ("22.123.45.67", "221234567"),
+            ("600100201", "48600100201"),
+            ("2222 3333", "+48 2222 3333"),
+        ] {
+            assert_eq!(zgodnosc(chciane, jest), Zgodnosc::InnyZapis, "{chciane} / {jest}");
+        }
+    }
+
+    #[test]
+    fn wpis_dopisany_do_cyfr_w_polu_to_inna_liczba() {
+        let st = Sterownik::nowy(
+            Arc::new(jarvo_logika_komputera::komputer_cdp::Przegladarka::new()),
+            std::env::temp_dir().join("jarvo-dowod-test"),
+            true,
+            None,
+            None,
+            None,
+            None,
+            None,
+        );
+        for (chciane, jest, potwierdzone) in [
+            ("1250.00", "11250.00", false),
+            ("1250.00", "1 1250.00", false),
+            ("1 250,00", "31 250,00", false),
+            ("1,250.00", "1,250.009", false),
+            ("60", "160", false),
+            ("250.00", "1,250.00", false),
+            ("50.00", "-50.00", false),
+            ("1250.00", "Kwota: 1250.00 zł", true),
+            ("100 200", "600 100 200", true),
+            ("telefon", "stary telefon", true),
+            ("60", "Lipowa 60", true),
+            ("1250", "1250,00", true),
+        ] {
+            let pole = Pole {
+                wartosc: Some(jest.to_owned()),
+                tajne: false,
+                stan: None,
+            };
+            let dowod = st.dowod_wpisu(Some(&pole), chciane, true).unwrap();
+            assert_eq!(dowod["confirmed"], potwierdzone, "{chciane} / {jest}: {dowod}");
         }
     }
 }

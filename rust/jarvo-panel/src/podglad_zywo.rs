@@ -94,8 +94,6 @@ const FLAGA_KONFIG: u64 = 1 << 62;
 const FLAGA_KLUCZ: u64 = 1 << 61;
 const MASKA_PTS: u64 = FLAGA_KLUCZ - 1;
 const PORT_CIALA: u16 = 18888;
-#[cfg(not(windows))]
-const MAKS_GNIAZDA: usize = 100;
 const USTAWIENIA: [&str; 4] = ["JARVO_PANEL_PORT", "JARVO_API_PORT", "JARVO_LEKKA", "JARVO_DODATKI"];
 
 static NAZWA_TELEFONU: LazyLock<Regex> =
@@ -1441,44 +1439,6 @@ impl Komputer {
         }
     }
 
-    fn skrot(root: &Path) -> String {
-        let rozw = system::rozwin_dom(root.as_os_str()).unwrap_or_else(|_| root.to_path_buf());
-        let pelna = match system::realpath(rozw.as_os_str()) {
-            Ok(p) => p,
-            Err(_) => match system::abspath(rozw.as_os_str()) {
-                Ok(p) => p,
-                Err(_) => rozw,
-            },
-        };
-        let norm = system::normcase(pelna.as_os_str());
-        let tekst = norm.to_string_lossy();
-        sha256_hex(tekst.as_bytes()).chars().take(16).collect()
-    }
-
-    #[cfg(windows)]
-    fn adres(&self) -> String {
-        format!(r"\\.\pipe\jarvo-komputer-ster-{}", Self::skrot(&self.root))
-    }
-
-    #[cfg(not(windows))]
-    fn adres(&self) -> String {
-        let skrot = Self::skrot(&self.root);
-        let katalog = self.katalog_stanu();
-        let kandydat = katalog.join("ster.sock");
-        if kandydat.as_os_str().as_encoded_bytes().len() <= MAKS_GNIAZDA {
-            return tekst_sciezki(&kandydat);
-        }
-        let uid = uid_procesu();
-        let mut p = kandydat;
-        for baza in [std::env::temp_dir(), PathBuf::from("/tmp")] {
-            p = baza.join(format!("jarvo-{uid}-{skrot}-k")).join("ster.sock");
-            if p.as_os_str().as_encoded_bytes().len() <= MAKS_GNIAZDA {
-                break;
-            }
-        }
-        tekst_sciezki(&p)
-    }
-
     fn token(&self) -> Result<String, BladZrodla> {
         let tekst = std::fs::read_to_string(self.katalog_stanu().join("wlasciciel.klucz"))
             .map_err(|_| BladZrodla::Niedostepny("Brak tokenu właściciela Komputera.".to_owned()))?;
@@ -1496,7 +1456,8 @@ impl Komputer {
         if let Value::Object(mapa) = &mut pelne {
             mapa.insert("token".to_owned(), Value::String(token));
         }
-        let adres = self.adres();
+        let adres = jarvo_logika_komputera::komputer_kanal::adres(&self.root, "ster")
+            .map_err(|e| BladZrodla::Niedostepny(e.to_string()))?;
         let dane = format!("{}\n", dumps(&pelne, false, false, None));
         let linia = kanal_wyslij(&adres, dane.as_bytes(), czas, maks).await?;
         let linia = match linia.iter().position(|&b| b == b'\n') {
@@ -1517,13 +1478,6 @@ impl Komputer {
             Ok(Value::Object(mapa))
         }
     }
-}
-
-#[cfg(unix)]
-fn uid_procesu() -> u32 {
-    use std::os::unix::fs::MetadataExt;
-    let p = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("."));
-    std::fs::metadata(p).map(|m| m.uid()).unwrap_or(0)
 }
 
 #[cfg(unix)]

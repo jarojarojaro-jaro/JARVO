@@ -1,4 +1,5 @@
 use super::*;
+use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
 
 pub(crate) struct MigawkaSesji {
@@ -8,19 +9,73 @@ pub(crate) struct MigawkaSesji {
     pub(crate) czas: f64,
 }
 
-/// `zasady.Kontekst` jednej sesji MCP: migawki tej sesji (rdzeń) + opis celu, punktu i fokusu na żywo z CDP.
+/// Stan jednej sesji MCP: migawki tej sesji (rdzeń) + opis celu, punktu i fokusu na żywo z CDP.
 pub(crate) struct KontekstCDP {
     wejscie: Arc<Wejscie>,
     karta: Mutex<Option<(String, String)>>,
     sesja: u64,
-    proba_weryfikacji: Mutex<Option<String>>,
     zadanie: OnceLock<Weak<SesjaNatywna>>,
-    adres_dzialania: Mutex<String>,
-    zgoda_kliku: Mutex<Option<Map<String, Value>>>,
-    polecenie: Mutex<Option<String>>,
-    okno_dzialania: Mutex<Option<u64>>,
     migawki: Mutex<IndexMap<String, Arc<MigawkaSesji>>>,
     zakres: Mutex<String>,
+}
+
+/// `zasady.Kontekst` jednego wywołania: strona, okno, zgoda i płatność ustalone przy ocenie i czytane przy zapisie.
+/// Żyją w samym wywołaniu, więc żądanie, które przyszło w tym czasie innym wątkiem, ich nie zmieni.
+pub(crate) struct Ocena<'a> {
+    pub(crate) ctx: &'a KontekstCDP,
+    pub(crate) proba_weryfikacji: RefCell<Option<String>>,
+    pub(crate) adres_dzialania: RefCell<String>,
+    pub(crate) okno_dzialania: Cell<Option<u64>>,
+    pub(crate) zgoda_kliku: RefCell<Option<Map<String, Value>>>,
+    polecenie: RefCell<Option<String>>,
+    /// Strona i tytuł płatności, którą to działanie wysyła.
+    pub(crate) platnosc: RefCell<Option<(String, String)>>,
+}
+
+impl<'a> Ocena<'a> {
+    pub(crate) fn nowa(ctx: &'a KontekstCDP) -> Self {
+        Self {
+            ctx,
+            proba_weryfikacji: RefCell::default(),
+            adres_dzialania: RefCell::default(),
+            okno_dzialania: Cell::default(),
+            zgoda_kliku: RefCell::default(),
+            polecenie: RefCell::default(),
+            platnosc: RefCell::default(),
+        }
+    }
+
+    pub(crate) fn polecenie_aktywne(&self) -> Option<String> {
+        self.polecenie.borrow().clone().filter(|s| !s.is_empty())
+    }
+
+    fn zgody_ctx(&self) -> Vec<String> {
+        let adres = self.adres_dzialania.borrow().clone();
+        if adres.starts_with("https://") {
+            let polecenie = self.ctx.tura_wlasciciela();
+            let aktywne = polecenie.as_deref().is_some_and(|s| !s.is_empty());
+            *self.polecenie.borrow_mut() = polecenie;
+            if aktywne {
+                return vec!["platnosc".to_owned()];
+            }
+        }
+        let zgoda = if !adres.is_empty() {
+            self.ctx.wejscie.zgoda_platnosci(Some(adres.as_str()))
+        } else {
+            None
+        };
+        let jest_zgoda = zgoda.is_some();
+        *self.zgoda_kliku.borrow_mut() = zgoda;
+        if jest_zgoda
+            || self
+                .ctx
+                .wejscie
+                .karta_bez_klikania(self.ctx.zadanie().as_ref(), self.okno_dzialania.get(), &adres)
+        {
+            return vec!["platnosc".to_owned()];
+        }
+        Vec::new()
+    }
 }
 
 fn znak_elementu(e: Option<&Value>) -> (Value, Value) {
@@ -126,12 +181,7 @@ impl KontekstCDP {
             wejscie,
             karta: Mutex::new(None),
             sesja,
-            proba_weryfikacji: Mutex::new(None),
             zadanie: OnceLock::new(),
-            adres_dzialania: Mutex::new(String::new()),
-            zgoda_kliku: Mutex::new(None),
-            polecenie: Mutex::new(None),
-            okno_dzialania: Mutex::new(None),
             migawki: Mutex::new(IndexMap::new()),
             zakres: Mutex::new("window".to_owned()),
         }
@@ -162,50 +212,6 @@ impl KontekstCDP {
             Some((karta, tablica)) => KluczWeryfikacji::Karta(karta, tablica),
             None => KluczWeryfikacji::Sesja(self.sesja),
         }
-    }
-
-    pub(crate) fn proba_weryfikacji_take(&self) -> Option<String> {
-        zamek(&self.proba_weryfikacji).take()
-    }
-
-    pub(crate) fn adres_dzialania(&self) -> String {
-        zamek(&self.adres_dzialania).clone()
-    }
-
-    pub(crate) fn ustaw_adres_dzialania(&self, adres: &str) {
-        *zamek(&self.adres_dzialania) = adres.to_owned();
-    }
-
-    pub(crate) fn zgoda_kliku(&self) -> Option<Map<String, Value>> {
-        zamek(&self.zgoda_kliku).clone()
-    }
-
-    pub(crate) fn ustaw_zgoda_kliku(&self, zgoda: Option<Map<String, Value>>) {
-        *zamek(&self.zgoda_kliku) = zgoda;
-    }
-
-    pub(crate) fn polecenie_wartosc(&self) -> Option<String> {
-        zamek(&self.polecenie).clone()
-    }
-
-    pub(crate) fn polecenie_aktywne(&self) -> Option<String> {
-        self.polecenie_wartosc().filter(|s| !s.is_empty())
-    }
-
-    pub(crate) fn ustaw_polecenie(&self, polecenie: Option<String>) {
-        *zamek(&self.polecenie) = polecenie;
-    }
-
-    pub(crate) fn okno_dzialania(&self) -> Option<u64> {
-        *zamek(&self.okno_dzialania)
-    }
-
-    pub(crate) fn ustaw_okno_dzialania(&self, nr: Option<u64>) {
-        *zamek(&self.okno_dzialania) = nr;
-    }
-
-    pub(crate) fn ustaw_probe(&self, strona: Option<&str>) {
-        *zamek(&self.proba_weryfikacji) = strona.map(str::to_owned);
     }
 
     /// Migawka tej sesji: okno, elementy i czas; najwyżej 8 ostatnich.
@@ -477,32 +483,6 @@ impl KontekstCDP {
         }
     }
 
-    pub(crate) fn zgody_ctx(&self) -> Result<Vec<String>, Blad> {
-        let adres = self.adres_dzialania();
-        if adres.starts_with("https://") {
-            let polecenie = self.tura_wlasciciela();
-            let aktywne = polecenie.as_deref().is_some_and(|s| !s.is_empty());
-            self.ustaw_polecenie(polecenie);
-            if aktywne {
-                return Ok(vec!["platnosc".to_owned()]);
-            }
-        }
-        let zgoda = if !adres.is_empty() {
-            self.wejscie.zgoda_platnosci(Some(adres.as_str()))
-        } else {
-            None
-        };
-        self.ustaw_zgoda_kliku(zgoda.clone());
-        if zgoda.is_some()
-            || self
-                .wejscie
-                .karta_bez_klikania(self.zadanie().as_ref(), self.okno_dzialania(), &adres)
-        {
-            return Ok(vec!["platnosc".to_owned()]);
-        }
-        Ok(Vec::new())
-    }
-
     pub(crate) fn weryfikacja_ctx(&self, args: &Value) -> Option<(String, i64, bool)> {
         let s = self.wejscie.sterownik();
         self.weryfikacja_ctx_z(
@@ -673,39 +653,39 @@ impl KontekstCDP {
     }
 }
 
-impl jarvo_logika_komputera::infra_zasady::Kontekst for KontekstCDP {
+impl jarvo_logika_komputera::infra_zasady::Kontekst for Ocena<'_> {
     type Blad = Blad;
 
     fn wstrzymane(&self) -> Result<bool, Self::Blad> {
-        self.wstrzymane_wynik()
+        self.ctx.wstrzymane_wynik()
     }
 
     fn powod_pauzy(&self) -> Result<String, Self::Blad> {
-        Ok(self.powod_pauzy_str())
+        Ok(self.ctx.powod_pauzy_str())
     }
 
     fn cel(&self, _nazwa: &str, args: &Value) -> Result<Option<Value>, Self::Blad> {
-        Ok(self.cel_opis(args))
+        Ok(self.ctx.cel_opis(args))
     }
 
     fn fokus(&self, args: &Value) -> Result<Option<Value>, Self::Blad> {
-        Ok(self.fokus_opis(args))
+        Ok(self.ctx.fokus_opis(args))
     }
 
     fn program(&self, pid: i64) -> Result<String, Self::Blad> {
-        Ok(self.program_pid(pid))
+        Ok(self.ctx.program_pid(pid))
     }
 
     fn aktywne_okno(&self) -> Result<Option<i64>, Self::Blad> {
-        Ok(self.aktywne_okno_ctx())
+        Ok(self.ctx.aktywne_okno_ctx())
     }
 
     fn pid_okna(&self, okno: i64) -> Result<Option<i64>, Self::Blad> {
-        Ok(self.pid_okna_ctx(okno))
+        Ok(self.ctx.pid_okna_ctx(okno))
     }
 
     fn zgody(&self) -> Result<Vec<String>, Self::Blad> {
-        self.zgody_ctx()
+        Ok(self.zgody_ctx())
     }
 
     fn z_bledu(blad: jarvo_fundament::Blad) -> Self::Blad {
@@ -713,12 +693,12 @@ impl jarvo_logika_komputera::infra_zasady::Kontekst for KontekstCDP {
     }
 }
 
-impl crate::zasady::KontekstNatywny for KontekstCDP {
+impl crate::zasady::KontekstNatywny for Ocena<'_> {
     fn weryfikacja(&self, args: &Value) -> Result<Option<(String, i64, bool)>, Self::Blad> {
-        Ok(self.weryfikacja_ctx(args))
+        Ok(self.ctx.weryfikacja_ctx(args))
     }
 
     fn ustaw_probe_weryfikacji(&self, strona: Option<&str>) {
-        self.ustaw_probe(strona);
+        *self.proba_weryfikacji.borrow_mut() = strona.map(str::to_owned);
     }
 }

@@ -72,6 +72,8 @@ pub(crate) trait SterownikWejscia: Send + Sync {
 mod dziennik;
 mod ekran;
 mod kontekst;
+#[cfg(test)]
+mod pomoc_testow;
 mod powtorki;
 mod sesja;
 mod sterownik;
@@ -79,7 +81,7 @@ mod sterownik;
 mod wejscie;
 
 pub(crate) use ekran::EkranNatywny;
-pub(crate) use kontekst::KontekstCDP;
+pub(crate) use kontekst::{KontekstCDP, Ocena};
 pub(crate) use sesja::SesjaNatywna;
 #[cfg(feature = "proby")]
 pub(crate) use sesja::{ocen_zasad, zapisz_bazowy};

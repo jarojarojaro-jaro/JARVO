@@ -37,6 +37,15 @@ pub(crate) fn ocen_zasad<K: crate::zasady::KontekstNatywny>(
     w
 }
 
+/// Przycisk prowadzi do kasy albo wybiera sposób płatności, ale jeszcze nie płaci.
+fn to_wybor_platnosci(etykieta: &str) -> bool {
+    WYBOR.is_match(etykieta)
+        || matches!(
+            jarvo_logika_instalacji::zmiany_hosta::casefold(etykieta).as_str(),
+            "kup" | "kup teraz" | "buy now" | "checkout" | "blik" | "przelew"
+        )
+}
+
 pub(crate) fn zapisz_bazowy(wejscie: &Wejscie, nr: u64, nazwa: &str, w: &Werdykt) {
     if jarvo_logika_komputera::infra_zasady::ODCZYT.contains(&nazwa) && w.wolno() {
         return;
@@ -149,7 +158,6 @@ pub(crate) struct SesjaNatywna {
     pierwsza: AtomicBool,
     ostatnio: Mutex<f64>,
     uwagi: Mutex<Vec<String>>,
-    platnosc: Mutex<Option<(String, String)>>,
     bank_po_kliku: Mutex<Option<u64>>,
     wpis_sejfu: Mutex<Option<(u64, String)>>,
     ja: OnceLock<Weak<SesjaNatywna>>,
@@ -185,7 +193,6 @@ impl SesjaNatywna {
             pierwsza: AtomicBool::new(true),
             ostatnio: Mutex::new(czas()),
             uwagi: Mutex::new(Vec::new()),
-            platnosc: Mutex::new(None),
             bank_po_kliku: Mutex::new(None),
             wpis_sejfu: Mutex::new(None),
             ja: OnceLock::new(),
@@ -388,9 +395,10 @@ impl SesjaNatywna {
                 self._blad_rpc(ident.as_ref(), -32602, "arguments musi być obiektem");
                 return;
             }
-            let mut w = self._ocen(&nazwa, &args_val);
+            let ocena = Ocena::nowa(&self.ctx);
+            let mut w = self._ocen(&ocena, &nazwa, &args_val);
             if w.wolno() && jarvo_logika_komputera::infra_zasady::DZIALANIA.contains(&nazwa.as_str()) {
-                let (w2, swieze) = self._swiezy_element(&nazwa, &args_val, w);
+                let (w2, swieze) = self._swiezy_element(&ocena, &nazwa, &args_val, w);
                 w = w2;
                 if swieze != args_val {
                     let nowe_params = {
@@ -407,7 +415,7 @@ impl SesjaNatywna {
                     args_val = swieze;
                 }
             }
-            self._zapisz(&nazwa, &args_val, &mut w);
+            self._zapisz(&ocena, &nazwa, &args_val, &mut w);
             if !w.wolno() {
                 if let Some(idv) = &ident {
                     self.do_agenta(json!({
@@ -552,18 +560,13 @@ impl SesjaNatywna {
         *zamek(&self.pracownik_id) == Some(std::thread::current().id())
     }
 
-    fn _ocen(&self, nazwa: &str, args: &Value) -> Werdykt {
-        self.ctx.ustaw_probe(None);
-        *zamek(&self.platnosc) = None;
+    fn _ocen(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value) -> Werdykt {
         if let Some(odmowa) = self._cudze_okno(nazwa, args) {
             return odmowa;
         }
         if nazwa == "run_steps" {
             return self._ocen_paczke(args);
         }
-        self.ctx.ustaw_adres_dzialania("");
-        self.ctx.ustaw_zgoda_kliku(None);
-        self.ctx.ustaw_polecenie(None);
         let jest_dzialaniem =
             jarvo_logika_komputera::infra_zasady::DZIALANIA.contains(&nazwa) || WLASNE.contains(&nazwa);
         if jest_dzialaniem && !self._w_pracowniku() && !self._czekaj_na_sterownik() {
@@ -599,17 +602,12 @@ impl SesjaNatywna {
             ) && let Some(s) = &s
             {
                 let nr = self._okno_dzialania(args);
-                self.ctx.ustaw_okno_dzialania(nr);
-                let adres = match nr.and_then(|n| s.okno(n)) {
-                    Some(okno) => {
-                        let d = okno.stan();
-                        d.url.clone()
-                    }
-                    None => String::new(),
-                };
-                self.ctx.ustaw_adres_dzialania(&adres);
+                ocena.okno_dzialania.set(nr);
+                if let Some(okno) = nr.and_then(|n| s.okno(n)) {
+                    *ocena.adres_dzialania.borrow_mut() = okno.stan().url.clone();
+                }
             }
-            self._ocen_bazowy(nazwa, args)
+            self._ocen_bazowy(ocena, nazwa, args)
         };
         if !w.wolno() || !jest_dzialaniem {
             return w;
@@ -628,14 +626,63 @@ impl SesjaNatywna {
                 json!({}),
             );
         }
-        match self._druga_platnosc(nazwa, args) {
+        match self._druga_platnosc(ocena, nazwa, args) {
             Some(w2) => w2,
-            None => w,
+            None => {
+                self._platnosc_klawiszem(ocena, nazwa, args, &w);
+                w
+            }
         }
     }
 
-    fn _ocen_bazowy(&self, nazwa: &str, args: &Value) -> Werdykt {
-        let w = self._ocen_zasad(nazwa, args);
+    /// W trybie płatności na polecenie Enter i spacja też wysyłają płatność, więc próba trafia do historii jak po
+    /// kliku. Bez polecenia płatność klawiszem odrzuca `ocen_zasad`.
+    fn _platnosc_klawiszem(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value, w: &Werdykt) {
+        let aktywuje = match nazwa {
+            "press_key" => {
+                let skrot = crate::zasady::skrot(args, nazwa);
+                skrot
+                    .last()
+                    .is_some_and(|k| jarvo_logika_komputera::infra_zasady::jest_klawiszem_aktywujacym(k))
+            }
+            "type_text" => tekst_lub_pusty(args.get("text")).contains(['\r', '\n']),
+            _ => false,
+        };
+        if !aktywuje || w.dane["zgoda"] != "platnosc" || ocena.polecenie_aktywne().is_none() {
+            return;
+        }
+        let el = if jarvo_logika_komputera::infra_zasady::celowane(args) {
+            self.ctx.cel_opis(args)
+        } else {
+            self.ctx.fokus_opis(args)
+        };
+        let przyciski: Vec<String> = match jarvo_logika_komputera::infra_zasady::przycisk_wrazliwy(el.as_ref()) {
+            Some((etykieta, _)) => vec![etykieta],
+            None => el
+                .as_ref()
+                .and_then(|e| e.get("formularz"))
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .map(|p| jarvo_logika_komputera::infra_zasady::etykieta(Some(p)))
+                .filter(|t| jarvo_logika_komputera::infra_zasady::kategoria(t) == Some("platnosc"))
+                .collect(),
+        };
+        if !przyciski.is_empty() && przyciski.iter().all(|t| to_wybor_platnosci(t)) {
+            return;
+        }
+        let okno = ocena
+            .okno_dzialania
+            .get()
+            .and_then(|nr| self.wejscie.sterownik()?.okno(nr));
+        if let Some(okno) = okno {
+            let d = okno.stan();
+            *ocena.platnosc.borrow_mut() = Some((crate::zasady::strona(&d.url), d.tytul.clone()));
+        }
+    }
+
+    fn _ocen_bazowy(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value) -> Werdykt {
+        let w = self._ocen_zasad(ocena, nazwa, args);
         if w.wolno()
             && jarvo_logika_komputera::infra_zasady::ekran_sesji().contains(&nazwa)
             && let Some(odmowa) = self._ekran_sesji(nazwa)
@@ -654,7 +701,7 @@ impl SesjaNatywna {
         w
     }
 
-    fn _ocen_zasad(&self, nazwa: &str, args: &Value) -> Werdykt {
+    fn _ocen_zasad(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value) -> Werdykt {
         let sterownik = self.wejscie.sterownik();
         let mut maska = |t: &str| -> Result<String, Blad> {
             Ok(match &sterownik {
@@ -666,8 +713,8 @@ impl SesjaNatywna {
             self.nr,
             nazwa,
             args,
-            &self.ctx,
-            || self.ctx.polecenie_aktywne().is_some(),
+            ocena,
+            || ocena.polecenie_aktywne().is_some(),
             &mut maska,
         )
     }
@@ -829,16 +876,16 @@ impl SesjaNatywna {
         }
     }
 
-    fn _druga_platnosc(&self, nazwa: &str, args: &Value) -> Option<Werdykt> {
+    fn _druga_platnosc(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value) -> Option<Werdykt> {
         let s = self.wejscie.sterownik()?;
         if !matches!(nazwa, "click" | "double_click") || !jarvo_logika_komputera::infra_zasady::celowane(args) {
             return None;
         }
         let nr = self._okno_dzialania(args);
-        let polecenie = self.ctx.polecenie_aktywne();
+        let polecenie = ocena.polecenie_aktywne();
         if polecenie.is_none()
             && !nr.map(|n| self.wejscie.platnosc_w_toku(n)).unwrap_or(false)
-            && self.ctx.zgoda_kliku().is_none()
+            && ocena.zgoda_kliku.borrow().is_none()
         {
             return None;
         }
@@ -852,18 +899,9 @@ impl SesjaNatywna {
         if polecenie.is_some()
             && let Some(okno) = &okno
         {
-            let etykieta_cf = jarvo_logika_instalacji::zmiany_hosta::casefold(&etykieta_przycisku);
-            let wybor = WYBOR.is_match(&etykieta_przycisku)
-                || matches!(
-                    etykieta_cf.as_str(),
-                    "kup" | "kup teraz" | "buy now" | "checkout" | "blik" | "przelew"
-                );
-            if !wybor {
-                let (url, tytul) = {
-                    let d = okno.stan();
-                    (d.url.clone(), d.tytul.clone())
-                };
-                *zamek(&self.platnosc) = Some((crate::zasady::strona(&url), tytul));
+            if !to_wybor_platnosci(&etykieta_przycisku) {
+                let d = okno.stan();
+                *ocena.platnosc.borrow_mut() = Some((crate::zasady::strona(&d.url), d.tytul.clone()));
             }
             return None;
         }
@@ -874,8 +912,7 @@ impl SesjaNatywna {
             }
             None => (String::new(), String::new()),
         };
-        let adres_dzialania = self.ctx.adres_dzialania();
-        if okno.is_none() || url.is_empty() || url != adres_dzialania {
+        if okno.is_none() || url.is_empty() || url != *ocena.adres_dzialania.borrow() {
             return Some(Werdykt::nowy(
                 jarvo_logika_komputera::infra_zasady::ODMOWA,
                 "platnosc_odbiorca",
@@ -928,8 +965,8 @@ impl SesjaNatywna {
         {
             return None;
         }
-        let swieza = self.ctx.zgoda_kliku();
-        if let Some(swieza) = &swieza {
+        let swieza = ocena.zgoda_kliku.borrow();
+        if let Some(swieza) = &*swieza {
             let kwota = swieza.get("kwota").and_then(Value::as_str).unwrap_or("");
             if zgoda::niezgodna_platnosc(kwota, &etykieta_przycisku) {
                 return Some(Werdykt::nowy(
@@ -962,7 +999,7 @@ impl SesjaNatywna {
         if wyczysc_polecenie {
             byla = None;
         }
-        let wyczysc_swieza = match (&byla, &swieza) {
+        let wyczysc_swieza = match (&byla, &*swieza) {
             (Some(b), Some(sw)) => {
                 let utworzona = sw.get("utworzona").and_then(Value::as_f64);
                 let t_b = b.get("t").and_then(Value::as_f64);
@@ -1029,27 +1066,28 @@ impl SesjaNatywna {
                 json!({"kategoria": "platnosc"}),
             ));
         }
-        *zamek(&self.platnosc) = Some((strona, tytul));
+        *ocena.platnosc.borrow_mut() = Some((strona, tytul));
         None
     }
 
-    fn _zapisz(&self, nazwa: &str, args: &Value, w: &mut Werdykt) {
-        let adres = self.ctx.proba_weryfikacji_take();
-        if let Some(adres) = &adres
+    fn _zapisz(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value, w: &mut Werdykt) {
+        if let Some(adres) = &*ocena.proba_weryfikacji.borrow()
             && w.wolno()
         {
             let klucz = self.ctx.klucz_weryfikacji();
             self.wejscie.zapisz_weryfikacje(&klucz, adres);
         }
-        let platnosc = zamek(&self.platnosc).take();
+        let platnosc = ocena.platnosc.take();
+        let mut zapisana = true;
         if w.wolno()
             && let Some((strona, tytul)) = &platnosc
         {
-            match self._zarezerwuj_platnosc(strona, tytul) {
+            match self._zarezerwuj_platnosc(ocena, strona, tytul) {
                 Ok(()) => {}
                 Err(e) => {
+                    zapisana = false;
                     log(&format!("Nie zapisano próby płatności: {}", e.nazwa_typu()));
-                    if self.ctx.polecenie_aktywne().is_none() || e.jest_koniec_tury() {
+                    if ocena.polecenie_aktywne().is_none() || e.jest_koniec_tury() {
                         w.decyzja = jarvo_logika_komputera::infra_zasady::ODMOWA.to_owned();
                         w.kod = "platnosc_zapis".to_owned();
                         w.powod = "Nie można zarezerwować tej płatności. Nie kliknięto. Sprawdź zgodę i historię prób."
@@ -1136,7 +1174,7 @@ impl SesjaNatywna {
         }
         if platnosc.is_some() {
             let s = self.wejscie.sterownik();
-            let okno = match (&s, self.ctx.okno_dzialania()) {
+            let okno = match (&s, ocena.okno_dzialania.get()) {
                 (Some(s), Some(nr)) => s.okno(nr),
                 _ => None,
             };
@@ -1149,9 +1187,14 @@ impl SesjaNatywna {
                     *zamek(&self.bank_po_kliku) = Some(okno.nr);
                 }
             }
-            zamek(&self.uwagi).push(
-                "Zapisano próbę płatności. Wynik nieznany. Sprawdź historię płatności i konto w serwisie.".to_owned(),
-            );
+            let zapis = if zapisana {
+                "Zapisano próbę płatności."
+            } else {
+                "Nie udało się zapisać próby płatności w historii prób."
+            };
+            zamek(&self.uwagi).push(format!(
+                "{zapis} Wynik nieznany. Sprawdź historię płatności i konto w serwisie."
+            ));
         }
     }
 
@@ -1159,14 +1202,14 @@ impl SesjaNatywna {
         zapisz_bazowy(&self.wejscie, self.nr, nazwa, w);
     }
 
-    fn _zarezerwuj_platnosc(&self, strona: &str, tytul: &str) -> Result<(), BladRezerwacji> {
-        let zgoda_kliku = self.ctx.zgoda_kliku();
+    fn _zarezerwuj_platnosc(&self, ocena: &Ocena<'_>, strona: &str, tytul: &str) -> Result<(), BladRezerwacji> {
+        let zgoda_kliku = ocena.zgoda_kliku.borrow();
         let karta = self.ctx.karta_pierwsza().unwrap_or_default();
-        let adres = self.ctx.adres_dzialania();
+        let adres = ocena.adres_dzialania.borrow();
         let z_sejfu = self
             .wejscie
-            .karta_bez_klikania(Some(&self.klucz_ekranu()), self.ctx.okno_dzialania(), &adres);
-        let polecenie = self.ctx.polecenie_aktywne();
+            .karta_bez_klikania(Some(&self.klucz_ekranu()), ocena.okno_dzialania.get(), &adres);
+        let polecenie = ocena.polecenie_aktywne();
         if polecenie.is_some() && !self.ctx.tura_wlasciciela().is_some_and(|p| !p.is_empty()) {
             return Err(BladRezerwacji::KoniecTury);
         }
@@ -1195,7 +1238,7 @@ impl SesjaNatywna {
                 "Brak uprawnienia do płatności".to_owned(),
             )));
         }
-        if let Some(z) = &zgoda_kliku {
+        if let Some(z) = &*zgoda_kliku {
             let id = z.get("id").and_then(Value::as_str).unwrap_or("");
             let Some(dane) = self.wejscie.kanban.as_deref() else {
                 return Err(BladRezerwacji::Zgoda(zgoda::BladZgody::Wartosc(
@@ -1277,7 +1320,7 @@ impl SesjaNatywna {
             }
         }
         wynik = self._po_wyniku_bazowy(nazwa, args, wynik);
-        if nazwa == Some("click") {
+        if matches!(nazwa, Some("click" | "press_key" | "type_text")) {
             let bank = zamek(&self.bank_po_kliku).take();
             if let Some(bank) = bank
                 && !wynik.get("isError").map(prawda).unwrap_or(false)
@@ -1432,6 +1475,7 @@ impl SesjaNatywna {
     }
 
     fn _krok(&self, nazwa: &str, args: Value) -> Value {
+        let ocena = Ocena::nowa(&self.ctx);
         let mut args = args;
         let mut w;
         if !dostepne().iter().any(|d| *d == nazwa) || nazwa == "run_steps" {
@@ -1443,14 +1487,14 @@ impl SesjaNatywna {
                 json!({}),
             );
         } else {
-            w = self._ocen(nazwa, &args);
+            w = self._ocen(&ocena, nazwa, &args);
             if w.wolno() && jarvo_logika_komputera::infra_zasady::DZIALANIA.contains(&nazwa) {
-                let (w2, swieze) = self._swiezy_element(nazwa, &args, w);
+                let (w2, swieze) = self._swiezy_element(&ocena, nazwa, &args, w);
                 w = w2;
                 args = swieze;
             }
         }
-        self._zapisz(nazwa, &args, &mut w);
+        self._zapisz(&ocena, nazwa, &args, &mut w);
         if !w.wolno() {
             return jarvo_logika_komputera::infra_zasady::wynik_odmowy(&w);
         }
@@ -1587,7 +1631,7 @@ impl SesjaNatywna {
         msg
     }
 
-    fn _swiezy_element(&self, nazwa: &str, args: &Value, w: Werdykt) -> (Werdykt, Value) {
+    fn _swiezy_element(&self, ocena: &Ocena<'_>, nazwa: &str, args: &Value, w: Werdykt) -> (Werdykt, Value) {
         let cel = self.ctx.element_celu(args);
         let Some((m, mut indeks)) = cel else {
             let ma_cel = |d: Option<&Value>| -> bool {
@@ -1709,7 +1753,7 @@ impl SesjaNatywna {
         if przeniesiony.is_some() {
             let sc_val = sc.cloned().unwrap_or_else(|| json!({}));
             self.ctx.zapamietaj("get_window_state", &zapytanie, &sc_val);
-            w = self._ocen_zasad(nazwa, &swieze);
+            w = self._ocen_zasad(ocena, nazwa, &swieze);
         }
         (w, swieze)
     }
@@ -1741,3 +1785,6 @@ impl SesjaNatywna {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod testy;

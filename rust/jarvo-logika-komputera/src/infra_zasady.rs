@@ -292,23 +292,24 @@ const POLE_PLATNOSCI_WZORY: &[&str] = &[
     r"kod (?:bezpiecze[nń]stwa|cvv|cvc|blik)",
 ];
 
-pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na pulpicie serwera: właściciel łączy \
-    się przez VNC do pulpitu serwera (Tailscale), robi ten krok sam w tym oknie i oddaje ekran";
+pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na komputerze, na którym działa Jarvo: \
+    właściciel robi ten krok sam w tym oknie (z daleka: „Przejmij” w podglądzie Komputera w panelu) i oddaje ekran";
 
 pub const INSTRUKCJE: &str = "\n\nKomputer Jarva (twarde zasady, sprawdzane przy każdym wywołaniu): logujesz się, \
     zakładasz konta, klikasz „Continue with Google/GitHub” i zgody OAuth, wpisujesz hasła i kody (2FA, SMS, \
     weryfikacja), próbujesz CAPTCHA, wysyłasz wiadomości i formularze, publikujesz i usuwasz konto sam. Tylko \
     płatność, zakup, subskrypcja, karta i BLIK (platnosc) idą po zgodzie, którą właściciel klika w panelu pod \
     prośbą ze znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]. Bez zgody wywołanie wraca z \
-    code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel robi krok przez \
-    VNC do pulpitu serwera (Tailscale) albo klika zgodę. Sekretów (kluczy API, tokenów) nie wpisujesz, a w drzewie i \
-    tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie i aktualizacje są \
+    code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel robi krok w \
+    oknie Komputera (z daleka: „Przejmij” w panelu) albo klika zgodę. Sekretów (kluczy API, tokenów) nie wpisujesz, a \
+    w drzewie i tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie i aktualizacje są \
     wyłączone; uruchamiasz tylko Chromium z adresami http i https. Tab naciskasz osobno (nie w type_text), nową \
     linię w polu wieloliniowym robisz Shift+Enter, skrótów Alt+litera (accesskey) nie ma. Klikasz elementem; klik w \
     punkt tylko z delivery_mode foreground w aktywnym oknie, gdy to okno, a nie okienko podręczne, leży w tym punkcie \
     na wierzchu.\nJarvo Computer hard rules: sign-in, sign-up, OAuth, passwords, one-time codes, sending, publishing \
-    and account deletion are allowed; only payments and purchases need the owner's consent line in the kanban card \
-    (decision=czlowiek without it).";
+    and account deletion are allowed; only payments and purchases need the owner's consent (decision=czlowiek without \
+    it): the owner clicks it in the panel under your message with the marker [[zgoda-platnosc: <amount with currency> \
+    | <shop domain>]].";
 
 const RESZTA_BEZ_ZGODY: &str = "tylko po zgodzie, którą właściciel klika w panelu; przed prośbą sprawdź konto, \
     zaloguj się osobno, jeśli trzeba, i wróć do oferty. Poproś go w rozmowie wiadomością z kwotą, sklepem i \
@@ -1128,7 +1129,7 @@ fn jest_klawiszem_enter(k: &str) -> bool {
     KLAWISZE_ENTER.contains(&k)
 }
 
-fn jest_klawiszem_aktywujacym(k: &str) -> bool {
+pub fn jest_klawiszem_aktywujacym(k: &str) -> bool {
     jest_klawiszem_enter(k) || matches!(k, "space" | "kp_space" | " ")
 }
 
@@ -2110,6 +2111,26 @@ mod testy {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn instrukcja_po_angielsku_prosi_o_te_sama_zgode_co_po_polsku() {
+        let (pl, en) = INSTRUKCJE.split_once("Jarvo Computer hard rules").unwrap();
+        for tekst in [pl, en] {
+            assert!(tekst.contains("[[zgoda-platnosc: <"), "{tekst}");
+            assert!(tekst.contains("panel"), "{tekst}");
+        }
+        assert!(!en.contains("kanban card"), "{en}");
+    }
+
+    #[test]
+    fn rady_nie_opisuja_serwera_wlasciciela() {
+        let odmowa = wynik_odmowy(&czlowiek("karta", "numer karty", "", "platnosc")).to_string();
+        for tekst in [INSTRUKCJE, GDZIE_WLASCICIEL, &odmowa] {
+            for obce in ["VNC", "Tailscale", "serwera (", "pulpicie serwera"] {
+                assert!(!tekst.contains(obce), "{obce}: {tekst}");
+            }
+        }
+    }
 
     #[derive(Debug)]
     struct TestowyKontekst {

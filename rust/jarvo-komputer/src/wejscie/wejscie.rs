@@ -473,6 +473,10 @@ impl Wejscie {
         }
         {
             let _guard = zamek(&self.wewnetrzne);
+            // Pauza ustawiona w trakcie sprawdzania jest nowsza od tej wiadomości, więc zostaje.
+            if self.ekran.pauza_snapshot().as_ref() != Some(&pauza) {
+                return Ok(false);
+            }
             self.ekran.ustaw_pauze(false, None, "wlasciciel", None)?;
         }
         self.dziennik.zapisz(json!({
@@ -752,5 +756,44 @@ impl Wejscie {
             self.dziennik.zapisz(Value::Object(wpis));
         }
         wynik
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::super::pomoc_testow::rozmowa_wlasciciela;
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+    use std::time::Duration;
+
+    #[test]
+    fn wiadomosc_nie_zdejmuje_pauzy_ustawionej_w_trakcie_sprawdzania() {
+        let k = Katalog::nowy();
+        let dane = k.sciezka().to_owned();
+        let wejscie = Wejscie::nowe(
+            dane.join("komputer"),
+            "t".to_owned(),
+            Arc::new(|_, _| json!({})),
+            Some(dane.clone()),
+        );
+        let rozmowa = rozmowa_wlasciciela(&dane, 60.0);
+        let oddaj = json!("Zaloguj się do sklepu");
+        wejscie.ekran.ustaw_pauze(true, Some(&oddaj), "flota", None).unwrap();
+        assert!(wejscie.wznow_po_wiadomosci(Some(&rozmowa)).unwrap());
+        assert!(!wejscie.wstrzymane());
+
+        wejscie.ekran.ustaw_pauze(true, Some(&oddaj), "flota", None).unwrap();
+        let blokada = zamek(&wejscie.wewnetrzne);
+        let watek = {
+            let (wejscie, rozmowa) = (Arc::clone(&wejscie), rozmowa.clone());
+            std::thread::spawn(move || wejscie.wznow_po_wiadomosci(Some(&rozmowa)).unwrap())
+        };
+        // wiadomość jest już sprawdzona, a zdjęcie pauzy czeka na blokadę
+        std::thread::sleep(Duration::from_millis(500));
+        wejscie.ekran.ustaw_pauze(true, None, "wlasciciel", None).unwrap();
+        drop(blokada);
+        assert!(!watek.join().unwrap());
+        let pauza = wejscie.ekran.pauza_snapshot().expect("pauza właściciela zniknęła");
+        assert_eq!(pauza["kto"], "wlasciciel");
     }
 }

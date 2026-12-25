@@ -576,7 +576,7 @@ pub(crate) fn schemat() -> Value {
         "prosba".to_owned(),
         pole_typ(
             "string",
-            "Dla akcja=oddaj: co właściciel ma zrobić w oknie Komputera (VNC do pulpitu serwera, Tailscale), jednym \
+            "Dla akcja=oddaj: co właściciel ma zrobić w oknie Komputera (z daleka: „Przejmij” w panelu), jednym \
 zdaniem (gdzie i co kliknąć). Bez haseł, kodów i danych osobowych.",
         ),
     );
@@ -768,4 +768,17 @@ pub(crate) fn teksty() -> Value {
         ("wylaczony", napis(WYLACZONY)),
         ("dalej", Value::Object(dalej)),
     ])
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn opis_narzedzia_nie_opisuje_serwera_wlasciciela() {
+        let opis = rejestracja().to_string() + &teksty().to_string();
+        for obce in ["VNC", "Tailscale"] {
+            assert!(!opis.contains(obce), "{obce}: {opis}");
+        }
+    }
 }

@@ -8,74 +8,15 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::json::dumps;
-use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::nadzorca::fmt_g;
+use jarvo_logika_komputera::komputer_kanal;
 
-const MAKS_GNIAZDA: usize = 100;
 const BUFOR: usize = 1 << 16;
 const MAKS_ODPOWIEDZI: usize = 1 << 20;
 
-fn skrot(root: &Path) -> Result<String, String> {
-    let p = system::rozwin_dom(root.as_os_str()).map_err(|e| e.to_string())?;
-    let p = system::realpath(p.as_os_str()).map_err(|e| e.to_string())?;
-    let p = system::pathlib(p.as_os_str());
-    let norm = system::normcase(p.as_os_str());
-    let hex = sha256_hex(norm.to_string_lossy().as_bytes());
-    Ok(hex.chars().take(16).collect())
-}
-
 fn katalog_stanu(root: &Path) -> PathBuf {
     system::pathlib(root.as_os_str()).join("stan").join("komputer")
-}
-
-fn dlugosc_sciezki(p: &Path) -> usize {
-    p.as_os_str().as_encoded_bytes().len()
-}
-
-fn katalog_tymczasowy() -> PathBuf {
-    let p = std::env::temp_dir();
-    match system::abspath(p.as_os_str()) {
-        Ok(abs) => system::pathlib(abs.as_os_str()),
-        Err(_) => system::pathlib(p.as_os_str()),
-    }
-}
-
-#[cfg(unix)]
-fn uid_uzytkownika() -> u32 {
-    // SAFETY: getuid nie przyjmuje argumentów i nie może zawieść.
-    unsafe { libc::getuid() }
-}
-
-#[cfg(not(unix))]
-fn uid_uzytkownika() -> u32 {
-    0
-}
-
-/// Adres kanału `cua` albo `ster` usługi Komputera tego korzenia.
-pub(crate) fn adres(root: &Path, nazwa: &str) -> Result<String, String> {
-    if nazwa != "cua" && nazwa != "ster" {
-        return Err(nazwa.to_owned());
-    }
-    let skrot = skrot(root)?;
-    if system::SYS_PLATFORM.starts_with("win") {
-        return Ok(format!(r"\\.\pipe\jarvo-komputer-{nazwa}-{skrot}"));
-    }
-    let p = katalog_stanu(root).join(format!("{nazwa}.sock"));
-    if dlugosc_sciezki(&p) <= MAKS_GNIAZDA {
-        return Ok(p.to_string_lossy().into_owned());
-    }
-    let uid = uid_uzytkownika();
-    let mut ostatni = p;
-    for baza in [katalog_tymczasowy(), PathBuf::from("/tmp")] {
-        let katalog = system::pathlib(baza.join(format!("jarvo-{uid}-{skrot}-k")).as_os_str());
-        let p2 = system::pathlib(katalog.join(format!("{nazwa}.sock")).as_os_str());
-        if dlugosc_sciezki(&p2) <= MAKS_GNIAZDA {
-            return Ok(p2.to_string_lossy().into_owned());
-        }
-        ostatni = p2;
-    }
-    Ok(ostatni.to_string_lossy().into_owned())
 }
 
 /// PID usługi z `<stan>/komputer/usluga.json`, albo None.
@@ -125,7 +66,7 @@ fn parsuj_odpowiedz(linia: &[u8]) -> Result<Value, String> {
 
 /// Jedno polecenie JSON na kanale `ster` i odpowiedź (słownik).
 pub(crate) fn zapytaj(root: &Path, polecenie: &Value, czas: f64) -> Result<Value, String> {
-    let adres = adres(root, "ster")?;
+    let adres = komputer_kanal::adres(root, "ster").map_err(|e| e.to_string())?;
     let pid = pid_uslugi(root);
     zapytaj_adres(&adres, polecenie, czas, pid)
 }
@@ -275,4 +216,43 @@ fn zapytaj_adres(adres: &str, polecenie: &Value, czas: f64, oczekiwany_pid: Opti
 #[cfg(not(any(unix, windows)))]
 fn zapytaj_adres(_adres: &str, _polecenie: &Value, _czas: f64, _oczekiwany_pid: Option<i64>) -> Result<Value, String> {
     Err("kanał Komputera nieobsługiwany na tej platformie".to_owned())
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+
+    /// Zmienne środowiska są wspólne dla testów, więc próba biegnie w osobnym procesie z nieistniejącym `TMPDIR`.
+    #[test]
+    fn polecenie_trafia_do_uslugi_mimo_nieistniejacego_tmpdir() {
+        const ZNAK: &str = "JARVO_TEST_KANAL_KOMPUTERA";
+        if std::env::var_os(ZNAK).is_none() {
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "kanal::testy::polecenie_trafia_do_uslugi_mimo_nieistniejacego_tmpdir",
+                    "--nocapture",
+                ])
+                .env(ZNAK, "1")
+                .env("TMPDIR", "/nie/ma/takiego/katalogu")
+                .status()
+                .unwrap();
+            assert!(wynik.success());
+            return;
+        }
+        let root = Path::new("/tmp").join(format!("{}-{}", "j".repeat(120), std::process::id()));
+        let adres = komputer_kanal::adres(&root, "ster").unwrap();
+        let gniazdo = komputer_kanal::Gniazdo::utworz(&adres).unwrap();
+        let usluga = std::thread::spawn(move || {
+            let klient = gniazdo.przyjmij(&mut || Ok(())).unwrap()?;
+            klient.recv(4096, &mut || Ok(())).unwrap();
+            klient.sendall(b"{\"ok\": true}\n", &mut || Ok(())).unwrap();
+            Some(())
+        });
+        let odp = zapytaj(&root, &serde_json::json!({"polecenie": "stan"}), 5.0);
+        usluga.join().unwrap();
+        komputer_kanal::usun_gniazdo(&adres);
+        let _ = std::fs::remove_dir(Path::new(&adres).parent().unwrap());
+        assert_eq!(odp, Ok(serde_json::json!({"ok": true})));
+    }
 }

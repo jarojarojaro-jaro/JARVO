@@ -1,7 +1,7 @@
 //! Testy wewnętrznego rozbioru powłoki i ścieżek łaty przeniesione z tests/test_zgody.py.
 
 use jarvo_zgody::decyzje::sciezki_latki;
-use jarvo_zgody::powloka::{klamry, rozbierz, sed_bezpieczny};
+use jarvo_zgody::powloka::{git_odczyt, klamry, rozbierz, sed_bezpieczny};
 use serde_json::json;
 
 #[test]
@@ -48,6 +48,21 @@ fn rozbior_polecen_powloki() {
         Some(vec!["${HOME}/a".to_string(), "${HOME}/b".to_string()])
     );
     assert_eq!(klamry("{a,", 0), None);
+    // zera wiodące jak w bashu: szerokość dłuższego końca, minus wlicza się do niej
+    for (wzor, wynik) in [
+        ("{01..3}", "01 02 03"),
+        ("d{08..11}", "d08 d09 d10 d11"),
+        ("{3..01}", "03 02 01"),
+        ("{-01..1}", "-01 000 001"),
+        ("{5..-05..5}", "005 000 -05"),
+        ("{-1..01}", "-1 00 01"),
+        ("{01..10..04}", "01 05 09"),
+        ("{-0..1}", "0 1"),
+        ("{8..11}", "8 9 10 11"),
+    ] {
+        let oczekiwane: Vec<String> = wynik.split(' ').map(str::to_owned).collect();
+        assert_eq!(klamry(wzor, 0), Some(oczekiwane), "{wzor}");
+    }
     assert!(sed_bezpieczny("1,20p"));
     assert!(sed_bezpieczny("/start/,/koniec/p;s|a|b|g"));
     assert!(!sed_bezpieczny("s/a/b/w plik"));
@@ -66,4 +81,36 @@ fn rozbior_zachowuje_tresc_heredocow() {
     let (polecenia, _) = rozbierz("python3 - <<'EOF'\nimport shutil\nEOF\ncat <<-X\n\tlinia\n\tX\n").unwrap();
     assert_eq!(polecenia[0].heredoki, vec!["import shutil".to_string()]);
     assert_eq!(polecenia[1].heredoki, vec!["linia".to_string()]);
+}
+
+#[test]
+fn git_z_opcja_uruchamiajaca_program_nie_jest_odczytem() {
+    let odczyt = |polecenie: &str| {
+        let teksty: Vec<Option<String>> = polecenie.split(' ').map(|s| Some(s.to_owned())).collect();
+        git_odczyt(&teksty)
+    };
+    for polecenie in [
+        "grep --open=sh TODO",
+        "grep --open-files=sh TODO",
+        "grep --op=sh TODO",
+        "grep -Osh TODO",
+        "grep -nOsh TODO",
+        "diff --ext",
+        "diff --out=plik",
+        "log --output=plik",
+    ] {
+        assert!(!odczyt(polecenie), "{polecenie}");
+    }
+    for polecenie in [
+        "grep -n TODO",
+        "grep -eOK plik",
+        "grep --only-matching TODO",
+        "grep --exclude-standard TODO",
+        "log --oneline -5",
+        "log -SOPCJA",
+        "diff --stat -- plik",
+        "status",
+    ] {
+        assert!(odczyt(polecenie), "{polecenie}");
+    }
 }

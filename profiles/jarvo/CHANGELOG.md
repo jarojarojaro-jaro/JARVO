@@ -15,6 +15,18 @@
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
 - Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
+- Gdy ukrywanie kluczy zawiedzie, klucz nie wraca do agenta także w wynikach, które są listą albo słownikiem.
+- `git grep` z opcją, która uruchamia program, nie przechodzi już bez pytania jako zwykły odczyt, także zapisana skrótem.
+- Strażnik kasowania sprawdza przy `{01..03}` dokładnie te pliki, które skasuje powłoka (01, 02, 03).
+- Dwa zadania naraz nie zajmą już tego samego telefonu, a rezerwacja jednego telefonu nie gubi rezerwacji drugiego.
+- Panel i polecenie `jarvo komputer` nie zgłaszają już działającego Komputera jako wyłączonego, gdy katalog tymczasowy z ustawień nie istnieje.
+- Gdy krok w Komputerze musisz zrobić Ty, Jarvo prowadzi Cię do okna Komputera i przycisku „Przejmij” w panelu, a nie do programów, których możesz nie mieć.
+- Po angielsku agent dostaje tę samą drogę do zgody na płatność co po polsku: Twoje kliknięcie w panelu.
+- Zapamiętane ścieżki Komputera nie znikają po chwilowym błędzie odczytu pliku, a uszkodzony plik zostaje w kopii obok.
+- Komputer nie potwierdza już kwoty, którą strona zmieniła: wpisane „1250.00” i „125000” w polu albo liczba doklejona do cyfr, które już tam były, to teraz „niepotwierdzone”.
+- Twoja pauza Komputera zostaje, także gdy ustawisz ją w chwili, gdy Jarvo czyta Twoją wcześniejszą wiadomość.
+- Płatność na Twoje polecenie wysłana klawiszem Enter też jest w historii prób, tak samo jak kliknięta.
+- Gdy próby płatności nie da się zapisać w historii, Komputer mówi to wprost, zamiast „Zapisano próbę płatności”.
 - Dopisek wysłany w lekkim trybie Jarva wykonuje się dokładnie raz.
 - Pod skopiowanym dymkiem Twoje zdanie zakończone samą godziną albo imieniem agenta w nowej linii zostaje Twoim poleceniem.
 - Prace w toku nie znikają z Osi floty po powrocie z innego dnia, a milcząca albo usunięta z listy maszyna nie zatrzymuje pomiaru pozostałych.

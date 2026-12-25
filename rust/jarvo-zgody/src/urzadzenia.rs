@@ -16,7 +16,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_fundament::przenosne::{Kodowanie, czytaj_tekst, zamien};
+use jarvo_fundament::przenosne::{Blokada, Kodowanie, Zamek, czytaj_tekst, zamien};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
@@ -312,8 +312,21 @@ pub fn klucz_zadania(task_id: &str, session_id: &str) -> String {
     format!("sesja:{wybor}")
 }
 
+/// Odczyt, zmiana i zapis rezerwacji idą pod jednym zamkiem: bez niego dwa zadania brały ten sam telefon.
+fn zamek_rezerwacji(plik: &Path) -> Option<Blokada> {
+    let wynik = Zamek::new(&plik.with_extension("lock"), true).zajmij(&mut || Ok(()));
+    if let Err(e) = &wynik {
+        crate::wywolaj(
+            "warning",
+            serde_json::json!([format!("jarvo-zgody: rezerwacja urządzenia bez zamka: {e}")]),
+        );
+    }
+    wynik.ok()
+}
+
 pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
     let plik = plik_stanu("telefon-zadania.json");
+    let _zamek = zamek_rezerwacji(&plik);
     let mut dane: Map<String, Value> = match czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
             Ok(Value::Object(m)) => m,
@@ -355,6 +368,10 @@ pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
 pub fn zwolnij_po_turze(session_id: &str, task_id: &str) {
     let klucz = klucz_zadania(task_id, session_id);
     let plik = plik_stanu("telefon-zadania.json");
+    if !plik.is_file() {
+        return;
+    }
+    let _zamek = zamek_rezerwacji(&plik);
     let tekst = match czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(t) => t,
         Err(_) => return,
