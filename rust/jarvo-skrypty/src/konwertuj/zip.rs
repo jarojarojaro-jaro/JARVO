@@ -48,6 +48,7 @@ fn le64(d: &[u8], i: usize) -> Option<u64> {
     Some(u64::from_le_bytes(b))
 }
 
+/// Znaki o kodach od 128 do 255.
 const CP437: &str = "ÇüéâäàåçêëèïîìÄÅÉæÆôöòûùÿÖÜ¢£¥₧ƒáíóúñÑªº¿⌐¬½¼¡«»░▒▓│┤╡╢╖╕╣║╗╝╜╛┐└┴┬├─┼╞╟╚╔╩╦╠═╬╧╨╤╥╙╘╒╓╫╪┘┌█▄▌▐▀αßΓπΣσµτΦΘΩδ∞φε∩≡±≥≤⌠⌡÷≈°∙·√ⁿ²■\u{a0}";
 
 fn cp437(b: &[u8]) -> String {
@@ -57,7 +58,7 @@ fn cp437(b: &[u8]) -> String {
             if x < 128 {
                 char::from(x)
             } else {
-                znaki.get(usize::from(x)).copied().unwrap_or('\u{fffd}')
+                znaki[usize::from(x) - 128]
             }
         })
         .collect()
@@ -839,4 +840,15 @@ fn dekoduj_encje(s: &str) -> Result<String, String> {
 
 pub fn parsuj_xml(tekst: &str) -> Result<Element, String> {
     ParserXml::nowy(tekst).dokument()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::cp437;
+
+    #[test]
+    fn nazwy_ze_starych_archiwow_sa_czytelne() {
+        assert_eq!(cp437(b"menu.txt"), "menu.txt");
+        assert_eq!(cp437(&[0x80, 0x88, 0xa2, 0xff]), "Çêó\u{a0}");
+    }
 }
