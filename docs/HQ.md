@@ -903,7 +903,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     rozmówców (`rozmowca.stan`, z `inne`: w ilu innych rozmowach pracuje agent wolny w tej) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
     (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
     0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,
-    raporty i oś floty dalej co 2 s. Ten sam `klucz` dopisku =
+    raporty i oś floty dalej co 2 s. Nieprzeczytane: turę, do której weszła wiadomość z panelu, liczy koniec jej
+    przebiegu, a każdą inną plik sesji (`Czytnik::odpowiedzi`), więc jedna tura = jedna wiadomość. Ten sam `klucz` dopisku =
     ta sama odpowiedź bez drugiego steera; klucze wiadomości i dopisków są osobne, a `klucz` należący już do innej
     wiadomości = 409 `klucz_zajety`. Dopisz w wątku w koszu = 409 `w_koszu`. Archiwum albo kosz z `praca=zatrzymaj`
     w trakcie steera nie kończy się błędem: dopisek w drodze rozstrzyga się sam. Obserwator i oś czasu rozpoznają

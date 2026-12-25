@@ -193,6 +193,84 @@ fn koniec_podagenta_staje_na_osi_raz_i_nie_budzi_agenta() {
     assert!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().is_empty());
 }
 
+/// Nieprzeczytane w rozmowie z sesją omp: każda tura liczy się raz, wszystko jedno, skąd przyszła wiadomość i czy panel
+/// założył jej przebieg.
+#[test]
+fn tura_omp_liczy_sie_raz_z_panelu_i_spoza() {
+    let s = SesjaOmp::nowa();
+    let plik = s.0.path().join("op/sesje/1_01a13b13-14db.jsonl");
+    let ile = std::cell::Cell::new(0);
+    let dopisz = |rola: &str, tekst: &str, krok: bool| {
+        use std::io::Write;
+        let nr = ile.replace(ile.get() + 1);
+        let mut tresc = vec![json!({"type": "text", "text": tekst})];
+        if krok {
+            tresc.push(json!({"type": "toolCall", "id": format!("k{nr}"), "name": "bash", "arguments": {}}));
+        }
+        let wpis = json!({"type": "message", "id": format!("wpis{nr}"), "parentId": format!("wpis{}", nr - 1),
+            "timestamp": "2026-12-25T10:00:00Z", "message": {"role": rola, "content": tresc}});
+        let mut f = std::fs::File::options().append(true).open(&plik).unwrap();
+        writeln!(f, "{wpis}").unwrap();
+    };
+    std::fs::write(
+        &plik,
+        "{\"type\":\"session\",\"version\":3,\"id\":\"01a13b13-14db\",\"timestamp\":\"2026-12-25T09:00:00Z\",\"cwd\":\"/tmp\"}\n",
+    )
+    .unwrap();
+    dopisz("user", "stara praca", false);
+    dopisz("assistant", "stara odpowiedź", false);
+
+    let rej = s.start();
+    rej.omp_stany_sync(false);
+    let db = rej.db().unwrap();
+    let wid = jako_tekst(db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap().get("watek_id"));
+    let nieprzeczytane = || {
+        rej.omp_stany_sync(false);
+        db.watek(db.polaczenie(), &wid).unwrap().unwrap()["nieprzeczytane"].as_i64().unwrap()
+    };
+    assert_eq!(nieprzeczytane(), 0, "to, co było przed startem panelu, nie jest nowe");
+
+    let z_panelu = |tekst: &str| {
+        let pola = json!({"watek_id": wid, "agent": "s:op", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": tekst, "lancuch_zrodlo": "wpis", "payload": {"prosba": tekst}, "zaplecze": "omp"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        let pid = jako_tekst(p.get("id"));
+        rej.w_pracy_w_tescie(&pid);
+        dopisz("user", &format!("[Panel · 25.12 10:00 · #{pid} · wiadomość 1/1]\n{tekst}"), false);
+        dopisz("assistant", "sprawdzam", true);
+        pid
+    };
+    let obca = |id: &str| jako_tekst(rej.tura_omp(&wid, "s:op", &json!({"id": id})).unwrap().get("id"));
+    let koniec = |pid: &str, stan: &str| rej.koniec(rej.przebieg(pid).as_ref(), stan, None, None);
+
+    let t = obca("t1");
+    dopisz("user", "z terminala", false);
+    dopisz("assistant", "sprawdzam", true);
+    assert_eq!(nieprzeczytane(), 0, "krok to jeszcze nie odpowiedź");
+    dopisz("assistant", "gotowe", false);
+    koniec(&t, "gotowe");
+    assert_eq!(nieprzeczytane(), 1, "tura spoza panelu");
+
+    let p = z_panelu("zrób plik");
+    dopisz("assistant", "zrobione", false);
+    koniec(&p, "gotowe");
+    assert_eq!(nieprzeczytane(), 2, "tura z panelu");
+
+    let p = z_panelu("zrób drugi");
+    dopisz("user", "(System: limit konta zużyty w 90%) Zabezpiecz pracę.", false);
+    dopisz("assistant", "zabezpieczone", false);
+    koniec(&p, "gotowe");
+    assert_eq!(nieprzeczytane(), 3, "tura z panelu z wiadomością programu w środku");
+
+    let t = obca("t2");
+    dopisz("user", "z terminala", false);
+    let p = z_panelu("i jeszcze to");
+    koniec(&p, "wlaczony");
+    dopisz("assistant", "jedno i drugie", false);
+    koniec(&t, "gotowe");
+    assert_eq!(nieprzeczytane(), 4, "dopisek z panelu w turze spoza panelu");
+}
+
 /// Przestawienie rozmówcy w jednej karcie rozsyła listę do wszystkich: ma być tą samą, którą daje GET.
 #[tokio::test]
 async fn zmiana_kolejnosci_rozmowcy_nie_gubi_podagentow() {

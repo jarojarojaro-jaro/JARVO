@@ -392,8 +392,8 @@ impl hq_rozmowcy::Zaleznosci for ZaleznosciRust<'_> {
         Ok(())
     }
 
-    fn ma(&self, co: &str) -> bool {
-        matches!(co, "omp")
+    fn ma(&self, co: hq_rozmowcy::Cecha) -> bool {
+        co == hq_rozmowcy::Cecha::Omp
     }
 
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, BladZ> {

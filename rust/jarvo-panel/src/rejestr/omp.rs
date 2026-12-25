@@ -21,7 +21,7 @@ use jarvo_logika_panelu::hq_podagenci_omp::{
 };
 use jarvo_logika_panelu::hq_prace_w_tle::{Ochrona, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowcy::{
-    self, BladOtoczenia as BladRozmowcow, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
+    self, BladOtoczenia as BladRozmowcow, Cecha, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
 };
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
 use serde_json::{Map, Value, json};
@@ -248,8 +248,10 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         Ok(())
     }
 
-    fn ma(&self, co: &str) -> bool {
-        matches!(co, "omp" | "podagenci" | "czytnik")
+    fn ma(&self, co: Cecha) -> bool {
+        match co {
+            Cecha::Omp | Cecha::Podagenci | Cecha::Czytnik | Cecha::CzytnikOmp => true,
+        }
     }
 
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, BladOmp> {
@@ -1670,7 +1672,7 @@ impl Rejestr {
         }
     }
 
-    fn omp_stany_sync(&self, tylko_omp: bool) -> Vec<Value> {
+    pub(super) fn omp_stany_sync(&self, tylko_omp: bool) -> Vec<Value> {
         let Ok(db) = self.db() else {
             return Vec::new();
         };
@@ -1739,7 +1741,21 @@ impl Rejestr {
         }
     }
 
+    /// Pierwszy odczyt pliku sesji (setki MB) trwa sekundy, następne czytają tylko dopisane linie. Idzie przed pierwszą
+    /// rundą stanów, bo runda trzyma zamek listy rozmówców.
+    fn omp_wczytaj_sesje(&self) {
+        for (_, w) in hq_omp_sesje::wpisy(&self.wewn.home, None, &BrakZaleznosci).unwrap_or_default() {
+            if w.blad.is_empty()
+                && let Ok(Some(plik)) = hq_omp_sesje::plik_sesji(&w)
+            {
+                zablokuj(&crate::os_rozmowy::CZYTNIK_OMP).odpowiedzi(&plik);
+            }
+        }
+    }
+
     pub(super) async fn omp_rozmowcy_petla(&self) {
+        let rej = self.clone();
+        let _ = tokio::task::spawn_blocking(move || rej.omp_wczytaj_sesje()).await;
         while self.wewn.dziala.load(Ordering::SeqCst) {
             let rej = self.clone();
             let tury: Vec<Value> = tokio::task::spawn_blocking(move || rej.omp_stany_sync(false))

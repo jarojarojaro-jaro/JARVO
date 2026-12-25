@@ -74,13 +74,25 @@ pub struct RaportDoDodania {
     pub podglad: String,
     pub dane: Value,
 }
+/// Źródło danych, które otoczenie ma albo nie (`Zaleznosci::ma`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cecha {
+    /// Sesje omp: rozmówcy z `sesje.json` i ich stan.
+    Omp,
+    /// Podagenci i prace w tle sesji omp.
+    Podagenci,
+    /// Dzierżawa tury z bazy Hermesa.
+    Czytnik,
+    /// Odpowiedzi z pliku sesji omp.
+    CzytnikOmp,
+}
 pub trait Zaleznosci {
     type Blad: BladOtoczenia;
     type Wpisy: Clone;
     type Wpis;
     fn teraz(&mut self) -> Result<f64, Self::Blad>;
     fn log(&mut self, tekst: &str) -> Result<(), Self::Blad>;
-    fn ma(&self, co: &str) -> bool;
+    fn ma(&self, co: Cecha) -> bool;
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, Self::Blad>;
     fn agenci_rozmowcy(&mut self, wpisy: &[Value]) -> Result<Vec<Value>, Self::Blad>;
     fn db_zsynchronizuj_rozmowcow(&mut self, lista: &[Value]) -> Result<Value, Self::Blad>;
@@ -376,7 +388,7 @@ fn wpis_sciezka<Z: Zaleznosci>(
 }
 pub fn konfiguracja<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<Value>, Z::Blad> {
     let mut wpisy = Vec::new();
-    if z.ma("omp") {
+    if z.ma(Cecha::Omp) {
         match z.omp_rozmowcy(&stan.dane) {
             Ok(w) => wpisy = w,
             Err(e) if e.czy_zwykly_wyjatek() => z.log(&format!("jarvo-hq: rozmowcy omp: {}", e.nazwa_wyjatku()))?,
@@ -470,7 +482,7 @@ pub fn lista<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Vec<
             ("podglad", pole_lub(w_ok, "podglad", Value::from(""))),
             ("aktywnosc_at", pole_lub(w_ok, "aktywnosc_at", Value::Null)),
         ]);
-        if z.ma("podagenci") && jako_tekst(&zaplecze) == Some("omp") {
+        if z.ma(Cecha::Podagenci) && jako_tekst(&zaplecze) == Some("omp") {
             match z.podagenci_stan(&klucz)? {
                 Value::Object(m) => slownik.extend(m),
                 other => return Err(z.blad_typu(&format!("'{}' object is not a mapping", typ_py(&other)))),
@@ -617,7 +629,7 @@ pub fn stan_hermes<Z: Zaleznosci>(z: &mut Z, r: &Value) -> Result<Value, Z::Blad
             ("czeka", Value::from(przebiegi.len() as i64)),
         ]));
     }
-    if z.ma("czytnik")
+    if z.ma(Cecha::Czytnik)
         && let Some(wid) = &wid
     {
         let agent = wymagany_tekst(z, r, "cel")?;
@@ -716,7 +728,7 @@ pub fn tury_omp<W>(stan: &Stan<W>) -> Vec<Value> {
     stan.tury.values().cloned().collect()
 }
 pub fn wpisy_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z) -> Result<Z::Wpisy, Z::Blad> {
-    if !z.ma("omp") {
+    if !z.ma(Cecha::Omp) {
         return Ok(z.wpisy_puste());
     }
     let plik = stan.dane.join("jarvo").join("konfig").join(z.plik_konfiguracji()?);
@@ -882,7 +894,7 @@ pub fn os_omp<Z: Zaleznosci>(stan: &mut Stan<Z::Wpisy>, z: &mut Z, r: &Value, w:
     {
         return Ok(());
     }
-    let n = match syg.is_some() && z.ma("czytnik_omp") {
+    let n = match syg.is_some() && z.ma(Cecha::CzytnikOmp) {
         true => z.czytnik_omp_odpowiedzi(plik.as_ref().unwrap())?,
         false => None,
     };
@@ -1076,13 +1088,12 @@ mod testy {
             self.logi.push(tekst.to_string());
             Ok(())
         }
-        fn ma(&self, co: &str) -> bool {
+        fn ma(&self, co: Cecha) -> bool {
             match co {
-                "omp" => self.omp,
-                "czytnik" => self.czytnik,
-                "czytnik_omp" => self.czytnik_omp,
-                "podagenci" => self.podagenci,
-                _ => false,
+                Cecha::Omp => self.omp,
+                Cecha::Czytnik => self.czytnik,
+                Cecha::CzytnikOmp => self.czytnik_omp,
+                Cecha::Podagenci => self.podagenci,
             }
         }
         fn omp_rozmowcy(&mut self, _dane: &Path) -> Result<Vec<Value>, Self::Blad> {

@@ -2286,14 +2286,20 @@ impl Stan {
         self.wpisy.wpis(nr).filter(|(id, _)| !id.is_empty())
     }
 
-    /// Czy najbliższa wiadomość właściciela nad wpisem przyszła z panelu.
+    /// Czy do tury wpisu weszła wiadomość z panelu; taką turę liczy jej przebieg (`rejestr::liczy_aktywnosc`). Turę
+    /// otwiera pierwsza wiadomość po odpowiedzi bez kroków, a w środku może stanąć cudza, np. „(System: limit konta…)”.
     fn z_panelu(&self, mut nr: u32) -> bool {
+        let mut obca = false;
         // rodzic nie zapętli przejścia na dłużej niż liczba wpisów
         for _ in 0..self.wpisy.len() {
             let Some((_, w)) = self.wpis(nr) else { return false };
-            if w.flagi & F_UZYTKOWNIK != 0 {
-                return w.flagi & F_Z_PANELU != 0;
+            if w.flagi & F_Z_PANELU != 0 {
+                return true;
             }
+            if obca && w.flagi & (F_ASYSTENT | F_KROKI) == F_ASYSTENT {
+                return false;
+            }
+            obca |= w.flagi & F_UZYTKOWNIK != 0;
             nr = w.rodzic;
         }
         false
@@ -3069,6 +3075,45 @@ mod testy {
         std::fs::write(&p, format!("{}\n", serde_json::to_string(&naglowek()).unwrap())).unwrap();
         assert_eq!(cz.odpowiedzi(&p), Some(0));
         assert_eq!(cz.nr_liscia(Some(&p)), -1);
+    }
+
+    /// Turę z panelu liczy jej przebieg, więc plik liczy tylko tury spoza panelu, także gdy w środku tury z panelu stanie
+    /// wiadomość programu (limit konta, streszczenie po kompresji).
+    #[test]
+    fn licznik_pomija_ture_do_ktorej_weszla_wiadomosc_z_panelu() {
+        let k = Katalog::nowy();
+        let p = k.sciezka().join("tury.jsonl");
+        let krok = json!([{"type": "text", "text": "sprawdzam"}, {"type": "toolCall", "id": "k", "name": "bash", "arguments": {}}]);
+        let panel = "[Panel · 25.12 10:00 · #p_1 · wiadomość 1/1]\nzrób plik";
+        let system = "(System: limit konta zużyty w 90%) Zabezpiecz pracę.";
+        zapisz(&p, &[naglowek()]);
+        let mut poprzedni: Option<String> = None;
+        let mut cz = Czytnik::new();
+        for (nr, (tresci, razem)) in [
+            (vec!["z terminala"], 1),
+            (vec![panel], 1),
+            (vec![panel, system], 1),
+            (vec!["z terminala", panel], 1),
+            (vec![system], 2),
+            (vec!["z terminala", system], 3),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut krokow = 0;
+            let mut dodaj = |rola: &str, tresc: Value| {
+                krokow += 1;
+                let id = format!("w{nr}-{krokow}");
+                zapisz(&p, &[wiadomosc(&id, poprzedni.as_deref(), rola, tresc)]);
+                poprzedni = Some(id);
+            };
+            for t in tresci {
+                dodaj("user", json!([{"type": "text", "text": t}]));
+                dodaj("assistant", krok.clone());
+            }
+            dodaj("assistant", json!([{"type": "text", "text": "gotowe"}]));
+            assert_eq!(cz.odpowiedzi(&p), Some(razem), "tura {nr}");
+        }
     }
 
     #[test]
