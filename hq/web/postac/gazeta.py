@@ -5,7 +5,7 @@ import io
 import re
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageDraw
 
 import warstwy
 
@@ -13,6 +13,8 @@ K = Path(__file__).parent
 CEL = K.parent / "src/64-brief.js"
 KONTUR, PAPIER, CIEN, LINIA = (0x0A, 0x0D, 0x14, 255), (0xFF, 0xFD, 0xF4, 255), (0xDD, 0xD8, 0xC6, 255), (0x9A, 0x96, 0x8A, 255)
 CZERWONY, GRANAT, LIMONKA = (0xD4, 0x21, 0x3D, 255), (0x2A, 0x33, 0x4A, 255), (0xB8, 0xFF, 0x3D, 255)
+REKAW_BARWA, REKAW_CIEN = (0xD8, 0x1F, 0x3E, 255), (0x9A, 0x14, 0x2C, 255)
+REKAWICA, REKAWICA_CIEN = (0xF1, 0xEE, 0xE2, 255), (0xC4, 0xBF, 0xB0, 255)
 LITERY = {"J": ("..#", "..#", "..#", "#.#", ".#."), "A": (".#.", "#.#", "###", "#.#", "#.#"), "R": ("##.", "#.#", "##.", "#.#", "#.#"),
           "V": ("#.#", "#.#", "#.#", ".#.", ".#."), "O": ("###", "#.#", "#.#", "#.#", "###")}
 
@@ -56,20 +58,38 @@ def gazeta(im, x0, y0, w, h):
                 p(x, y0 + j, LINIA)
 
 
-def dlon(im, zrodlo, ramka, dx, dy, odbij=False):
-    """Biała rękawica z pozy wzorcowej, z konturem, na gazecie."""
-    c = zrodlo.crop(ramka)
-    if odbij:
-        c = c.transpose(Image.FLIP_LEFT_RIGHT)
-    jasny = lambda q: q[3] and min(q[:3]) > 120 and max(q[:3]) - min(q[:3]) < 60
-    m, r = c.load(), im.load()
-    ma = {(i, j) for i in range(c.width) for j in range(c.height) if jasny(m[i, j])}
-    for i, j in ma:
-        for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            if (i + a, j + b) not in ma:
-                r[dx + i + a, dy + j + b] = KONTUR
-    for i, j in ma:
-        r[dx + i, dy + j] = m[i, j]
+REKAW = ((16, 57), (11, 61), (7, 66), (4, 73), (4, 80), (7, 86), (12, 88), (22, 88), (22, 57))   # lewy, od barku za kartkę
+SZEW = ((10, 65), (7, 72), (7, 79), (9, 84))
+PALEC = ("#####.", "#ooo##", "#oooo#", "#cco##")                                                     # od brzegu kartki w głąb
+
+
+def rekawy(im, os2):
+    """Rękawy kurtki po obu stronach osi (os2 = podwojony środek): lewy z REKAW, prawy jego odbiciem."""
+    maska = Image.new("L", im.size)
+    ImageDraw.Draw(maska).polygon([(x + 32, y) for x, y in REKAW], fill=255)
+    szew = Image.new("L", im.size)
+    ImageDraw.Draw(szew).line([(x + 32, y) for x, y in SZEW], fill=255)
+    m, z, r = maska.load(), szew.load(), im.load()
+    w = lambda x, y: 0 <= x < im.width and 0 <= y < im.height and m[x, y]
+    for y in range(im.height):
+        for x in range(im.width):
+            if not m[x, y]:
+                continue
+            brzeg = not all(w(x + a, y + b) for a, b in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+            for lewy, xx in ((True, x), (False, os2 - x)):
+                ciemny = z[x, y] or y > 82 or (not lewy and not w(x - 3, y))
+                r[xx, y] = KONTUR if brzeg else REKAW_CIEN if ciemny else REKAW_BARWA
+
+
+def palce(im, x, y, w):
+    """Po trzy palce rękawicy na bocznych brzegach kartki, na tej samej wysokości; reszta dłoni jest za gazetą."""
+    r = im.load()
+    for n in range(3):
+        for j, rzad in enumerate(PALEC + (PALEC[0],)):
+            for i, c in enumerate(rzad):
+                if c != ".":
+                    for xx in (x + i, x + w - 1 - i):
+                        r[xx, y + n * 4 + j] = {"#": KONTUR, "o": REKAWICA, "c": REKAWICA_CIEN}[c]
 
 
 def narysuj():
@@ -82,14 +102,18 @@ def narysuj():
         r[x, y] = r[66, 40]
     for (x, y), c in oczy.items():
         r[x, y + 3] = c
-    # dłonie z wzoru wracają niżej, już na gazecie
-    for x in range(im.width):
-        for y in range(60, 96):
-            if x >= 90 or (x < 60 and y >= 91 and min(r[x, y][:3]) > 120):
-                r[x, y] = (0, 0, 0, 0) if x >= 90 else r[62, 100]
-    gazeta(im, 44, 63, 52, 29)
-    dlon(im, trzyma, (90, 62, 106, 76), 88, 74)
-    dlon(im, luz, (48, 87, 59, 95), 42, 80)
+    # ręce z wzoru znikają: zostaje tułów, a rękawy i dłonie są rysowane od nowa, symetrycznie
+    for y in range(58, 96):
+        for x in range(im.width):
+            if not 50 <= x <= 78:
+                r[x, y] = (0, 0, 0, 0)
+            elif x < 60 and y >= 91 and min(r[x, y][:3]) > 120:
+                r[x, y] = r[62, 100]
+    glowa = im.crop((0, 0, im.width, 58))
+    rekawy(im, 128)
+    im.alpha_composite(glowa)
+    gazeta(im, 40, 63, 49, 29)
+    palce(im, 40, 76, 49)
     x0, y0, x1, y1 = im.getbbox()
     return im.crop((x0 - 1, y0, x1 + 1, y1))
 
