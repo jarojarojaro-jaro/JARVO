@@ -413,27 +413,42 @@ pub fn wczytaj(p: Option<&Path>) -> Result<Map<String, Value>, BladSciezki> {
         Some(p) => p.to_path_buf(),
         None => plik()?,
     };
-    let tekst = match czytaj_tekst(&p, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => return Ok(Map::new()),
+    Ok(czytaj_tekst(&p, Kodowanie::Utf8, 1)
+        .ok()
+        .and_then(|t| sciezki_z_tekstu(&t))
+        .unwrap_or_default())
+}
+
+/// Ścieżki z treści pliku; `None`, gdy to nie jest plik ścieżek (ucięty zapis, inna budowa).
+fn sciezki_z_tekstu(tekst: &str) -> Option<Map<String, Value>> {
+    let dane = jarvo_fundament::json::loads(tekst).ok()?;
+    let sciezki = dane.get("sciezki")?.as_object()?;
+    Some(
+        sciezki
+            .iter()
+            .filter(|(_, v)| v.is_object())
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect(),
+    )
+}
+
+/// Ścieżki, które `zmien` zaraz zapisze z powrotem w całości: błąd odczytu to odmowa, a uszkodzony plik zostaje
+/// obok jako `.uszkodzony`.
+fn wczytaj_do_zmiany(p: &Path) -> Result<Map<String, Value>, BladSciezki> {
+    let sciezki = match czytaj_tekst(p, Kodowanie::Utf8, 1) {
+        Ok(t) => sciezki_z_tekstu(&t),
+        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(Blad::Utf8 { .. }) => None,
+        Err(e) => return Err(BladSciezki::Blad(e)),
     };
-    let dane: Value = match jarvo_fundament::json::loads(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Ok(Map::new()),
-    };
-    let Some(obj) = dane.as_object() else {
-        return Ok(Map::new());
-    };
-    let Some(Value::Object(sc)) = obj.get("sciezki") else {
-        return Ok(Map::new());
-    };
-    let mut wynik = Map::new();
-    for (k, v) in sc {
-        if v.is_object() {
-            wynik.insert(k.clone(), v.clone());
-        }
+    if let Some(sciezki) = sciezki {
+        return Ok(sciezki);
     }
-    Ok(wynik)
+    let mut kopia = p.as_os_str().to_owned();
+    kopia.push(".uszkodzony");
+    let kopia = PathBuf::from(kopia);
+    std::fs::copy(p, &kopia).map_err(|e| BladSciezki::Blad(Blad::systemu(e, &kopia)))?;
+    Ok(Map::new())
 }
 
 fn zajmij_zamek(przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<MutexGuard<'static, ()>, BladSciezki> {
@@ -472,9 +487,6 @@ pub fn zmien<T, E: From<BladSciezki>>(
         None => plik()?,
     };
     let _zamek = zajmij_zamek(przerwanie)?;
-    let mut sciezki = wczytaj(Some(&p))?;
-    let wynik = fn_(&mut sciezki)?;
-    sprawdz_bez_sekretow_mapy(&sciezki)?;
     let pelna = system::pathlib(p.as_os_str());
     if nazwa_path(&pelna).is_empty() {
         let klasa = if cfg!(windows) { "WindowsPath" } else { "PosixPath" };
@@ -487,6 +499,9 @@ pub fn zmien<T, E: From<BladSciezki>>(
         ))
         .into());
     }
+    let mut sciezki = wczytaj_do_zmiany(&pelna)?;
+    let wynik = fn_(&mut sciezki)?;
+    sprawdz_bez_sekretow_mapy(&sciezki)?;
     let mut dokument = Map::new();
     dokument.insert("wersja".to_owned(), Value::from(WERSJA));
     dokument.insert("sciezki".to_owned(), Value::Object(sciezki));
@@ -2603,6 +2618,44 @@ mod testy {
         assert!(wczytaj(Some(&p)).unwrap().is_empty());
         fs::write(&p, b"to nie json").unwrap();
         assert!(wczytaj(Some(&p)).unwrap().is_empty());
+    }
+
+    #[test]
+    fn zmien_nie_kasuje_pliku_ktorego_nie_przeczytal() {
+        let k = Katalog::nowy();
+        let p = k.sciezka().join(PLIK);
+        let kopia = k.sciezka().join(format!("{PLIK}.uszkodzony"));
+        let mut dodaj = |sciezki: &mut Map<String, Value>| {
+            sciezki.insert("x".to_owned(), json!({"nazwa": "x"}));
+            Ok::<_, BladSciezki>(())
+        };
+        for uszkodzony in [
+            &b"{\"sciezki\": {\"a\": {"[..],
+            b"[1]",
+            b"{\"sciezki\": [1]}",
+            b"\xff\xfe",
+        ] {
+            fs::write(&p, uszkodzony).unwrap();
+            zmien(&mut dodaj, Some(&p), &mut || Ok(())).unwrap();
+            assert_eq!(fs::read(&kopia).unwrap(), uszkodzony);
+            assert_eq!(wczytaj(Some(&p)).unwrap().len(), 1);
+        }
+        fs::remove_file(&kopia).unwrap();
+        zmien(&mut dodaj, Some(&p), &mut || Ok(())).unwrap();
+        assert!(!kopia.exists());
+        // pliku nie da się odczytać (tu: katalog w jego miejscu): odmowa, zanim cokolwiek się zmieni
+        fs::remove_file(&p).unwrap();
+        fs::create_dir(&p).unwrap();
+        let mut wolane = false;
+        let wynik: Result<(), BladSciezki> = zmien(
+            &mut |_| {
+                wolane = true;
+                Ok(())
+            },
+            Some(&p),
+            &mut || Ok(()),
+        );
+        assert!(wynik.is_err() && !wolane);
     }
 
     #[test]
