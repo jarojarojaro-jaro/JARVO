@@ -214,7 +214,7 @@ fn json_z(url: &str, headers: &[(&str, &str)]) -> Wynik<Value> {
     let tekst = String::from_utf8_lossy(&bajty).into_owned();
     let data = parsuj_json(&tekst)?;
     let zapis = fjson::dumps(&data, true, false, None);
-    fs::write(&cache, zapis).map_err(|e| jarvo_fundament::blad::Blad::systemu(e, &cache))?;
+    edytor::zapisz_atomowo(&cache, &zapis)?;
     Ok(data)
 }
 
@@ -1499,6 +1499,23 @@ mod testy {
         let (plik, _) = download(&ujecie, "9:16", "wideo", None).unwrap();
         assert_eq!(fs::metadata(&plik).unwrap().len(), 300_000);
         assert_eq!(download_any("pexels:7", "9:16", "wideo", None).unwrap().0, plik);
+    }
+
+    #[test]
+    fn urwany_zapis_zapytania_nie_psuje_nastepnego() {
+        let t = Katalog::nowy();
+        if w_osobnym_procesie(
+            "stock::testy::urwany_zapis_zapytania_nie_psuje_nastepnego",
+            &[("JARVO_WIDEO_CACHE", t.sciezka().as_os_str())],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let odpowiedz = json!({"wyniki": vec!["ujęcie"; 2000]});
+        let url = serwer(odpowiedz.to_string().into_bytes());
+        assert!(na_pelnym_dysku(4096, || json_z(&url, &[])).is_err());
+        assert_eq!(json_z(&url, &[]).unwrap(), odpowiedz);
     }
 
     #[test]
