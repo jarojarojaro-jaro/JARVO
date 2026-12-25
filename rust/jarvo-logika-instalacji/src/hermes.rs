@@ -97,8 +97,6 @@ pub const WZOR_SIEC_GIT: &str = r"RPC failed|\bcurl \d+\b|early EOF|expected 'pa
 pub const WZOR_SHA: &str = r"[0-9a-f]{40}";
 /// Wzór nazwy dodatku (extras).
 pub const WZOR_DODATEK: &str = r"[a-z0-9][a-z0-9._-]*";
-/// Wzór nazwy profilu Hermesa (jak hermes_cli/main.py).
-pub const WZOR_PROFIL: &str = r"[a-z0-9][a-z0-9_-]{0,63}";
 /// Wzór wersji w pieczęci instalacji.
 pub const WZOR_PIECZEC: &str = r"\d+\.\d+\.\d+";
 
@@ -112,7 +110,6 @@ static SIEC_GIT: LazyLock<FancyRegex> = LazyLock::new(|| {
 });
 static SHA_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_SHA}\z")).unwrap());
 static DODATEK_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_DODATEK}\z")).unwrap());
-static PROFIL_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PROFIL}\z")).unwrap());
 static PIECZEC_WZOR: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"\A{WZOR_PIECZEC}\z")).unwrap());
 
 /// Środowisko procesu jako mapa klucz -> wartość (wartości są napisami, jak w `os.environ`).
@@ -681,41 +678,6 @@ pub fn przenies<E: BladOperacji>(
     Ok(())
 }
 
-/// `_wyklucz`: znaczniki Jarva w `.git/info/exclude` (git status checkoutu zostaje czysty).
-pub fn wyklucz(checkout: &Path, nazwy: &[&str]) -> Result<(), Blad> {
-    let checkout = system::pathlib(checkout.as_os_str());
-    let git = dolacz(&checkout, ".git");
-    if !git.is_dir() {
-        return Ok(());
-    }
-    let plik = dolacz(&dolacz(&git, "info"), "exclude");
-    let tresc = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
-        Ok(t) => t,
-        Err(Blad::System { zrodlo, .. }) if zrodlo.kind() == io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e),
-    };
-    let linie = podziel_linie(&tresc);
-    let mut brak = Vec::new();
-    for n in nazwy {
-        let b = format!("/{n}");
-        if !linie.contains(&b.as_str()) {
-            brak.push(b);
-        }
-    }
-    if !brak.is_empty() {
-        let mut nowa = tresc;
-        if !nowa.is_empty() && !nowa.ends_with('\n') {
-            nowa.push('\n');
-        }
-        for b in brak {
-            nowa.push_str(&b);
-            nowa.push('\n');
-        }
-        przenosne::zapisz_atomowo(&plik, nowa.as_bytes(), None, 20)?;
-    }
-    Ok(())
-}
-
 /// `_env_git`: bez GIT_* z otoczenia i bez okien z pytaniem o hasło.
 pub fn env_git(sufit: &Path, env: &EnvMap) -> EnvMap {
     let mut wynik = bez(&baza(env), &["GIT_"], &[]);
@@ -838,7 +800,6 @@ pub fn checkout<E: BladOperacji>(
                 wycinek(commit, 12)
             ))));
         }
-        wyklucz(&docelowy, &[ZNACZNIK, ZNACZNIK_WEB])?;
         return Ok(());
     }
     let nowy = z_nazwa(&docelowy, &format!("{}.new", nazwa_path(&docelowy)))?;
@@ -1980,7 +1941,6 @@ pub fn web_dist<E: BladOperacji>(
                     tekst_sciezki(&index)
                 ))));
             }
-            wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB])?;
             let mut mapa = Map::new();
             mapa.insert("commit".to_owned(), Value::String(commit.clone()));
             mapa.insert("zbudowano".to_owned(), Value::String(teraz()));
@@ -2320,12 +2280,6 @@ pub struct Klawisz {
 pub fn bezpieczne() -> Vec<Klawisz> {
     vec![
         Klawisz {
-            klucz: "security.tirith_enabled".to_owned(),
-            tekst: "false".to_owned(),
-            oczekiwana: Value::Bool(false),
-            wymagany: false,
-        },
-        Klawisz {
             klucz: "security.allow_lazy_installs".to_owned(),
             tekst: "false".to_owned(),
             oczekiwana: Value::Bool(false),
@@ -2358,11 +2312,11 @@ pub fn bezpieczne() -> Vec<Klawisz> {
     ]
 }
 
-/// `_klucze_profilu`: BEZPIECZNE i, na Windows, terminal.shell_init_files z plikiem tego profilu (H24).
-pub fn klucze_profilu(u: &Uklad, profil: &str, home: &Path) -> Result<Vec<Klawisz>, Blad> {
+/// BEZPIECZNE i, na Windows, terminal.shell_init_files z plikiem profilu `default` (H24).
+pub fn klucze_domyslnego(u: &Uklad) -> Result<Vec<Klawisz>, Blad> {
     let mut klucze = bezpieczne();
     if WINDOWS {
-        let plik = przygotuj_powloke(u, profil, &dolacz(home, "home"))?;
+        let plik = przygotuj_powloke(u, "default", &dolacz(&u.dane, "home"))?;
         let plik_s = tekst_sciezki(&plik);
         let tekst = dumps(&serde_json::json!([plik_s]), true, false, None);
         klucze.push(Klawisz {
@@ -2379,7 +2333,6 @@ pub fn klucze_profilu(u: &Uklad, profil: &str, home: &Path) -> Result<Vec<Klawis
 pub fn config_get<E: BladOperacji>(
     checkout: &Path,
     env: &EnvMap,
-    profil: &str,
     klucz: &str,
     op: &mut dyn Operacje<E>,
 ) -> Result<(bool, Value), E> {
@@ -2387,14 +2340,7 @@ pub fn config_get<E: BladOperacji>(
     let python = op.hermes_python(&checkout)?;
     let argv = argv_hermesa_z_python(
         &python,
-        &[
-            "-p".to_owned(),
-            profil.to_owned(),
-            "config".to_owned(),
-            "get".to_owned(),
-            klucz.to_owned(),
-            "--json".to_owned(),
-        ],
+        &["-p", "default", "config", "get", klucz, "--json"].map(str::to_owned),
     );
     let w = op.wywolaj(&argv, env, &checkout, &format!("hermes config get {klucz}"), CZAS_CLI)?;
     if w.returncode != 0 {
@@ -2403,7 +2349,7 @@ pub fn config_get<E: BladOperacji>(
             return Ok((false, Value::Null));
         }
         return Err(E::from(blad_hermes(format!(
-            "hermes -p {profil} config get {klucz}: kod {}:\n{}",
+            "hermes -p default config get {klucz}: kod {}:\n{}",
             w.returncode,
             koncowka(&[&w.stdout, &w.stderr], 8)
         ))));
@@ -2427,109 +2373,69 @@ pub fn config_get<E: BladOperacji>(
     }
 }
 
-fn wartosci_rowne(a: &Value, b: &Value) -> bool {
-    a == b
-}
-
-/// `konfiguracja_bezpieczna`: bezpieczne wartości w config.yaml HERMES_HOME Jarva i profili floty.
+/// `konfiguracja_bezpieczna`: bezpieczne wartości w config.yaml HERMES_HOME Jarva (profil `default`); profile floty
+/// dostają swoje z budowy.
 pub fn konfiguracja_bezpieczna<E: BladOperacji>(
     u: &Uklad,
     checkout: &Path,
     env: &EnvMap,
     log: &mut dyn FnMut(&str) -> Result<(), E>,
-    profile: &[String],
     op: &mut dyn Operacje<E>,
 ) -> Result<(), E> {
     let checkout = system::pathlib(checkout.as_os_str());
     let env = env_cli(env, &tekst_sciezki(&u.dane), Some(u));
     fs::create_dir_all(&u.dane).map_err(|e| Blad::systemu(e, &u.dane))?;
-    for p in profile {
-        if !PROFIL_WZOR.is_match(p) || p == "default" {
-            return Err(E::from(blad_hermes(format!(
-                "Zła nazwa profilu Hermesa: {}.",
-                system::repr_napisu(p)
-            ))));
-        }
-        let katalog = dolacz(&dolacz(&u.dane, "profiles"), p);
-        if !katalog.is_dir() {
-            return Err(E::from(blad_hermes(format!(
-                "Nie ma profilu {p} ({}): najpierw go zainstaluj, potem konfiguracja.",
-                tekst_sciezki(&katalog)
-            ))));
-        }
-    }
-    let mut wszystkie = vec!["default".to_owned()];
-    wszystkie.extend(profile.iter().cloned());
-    for profil in &wszystkie {
-        let home = if profil == "default" {
-            u.dane.clone()
-        } else {
-            dolacz(&dolacz(&u.dane, "profiles"), profil)
-        };
-        let gdzie = if profil == "default" {
-            String::new()
-        } else {
-            format!(" (profil {profil})")
-        };
-        for k in klucze_profilu(u, profil, &home)? {
-            let (jest, obecna) = config_get(&checkout, &env, profil, &k.klucz, op)?;
-            if !jest {
-                if k.wymagany {
-                    return Err(E::from(blad_hermes(format!(
-                        "Ta wersja Hermesa nie zna klucza {}. Zanim ją przypniesz, sprawdź w jej kodzie, czym go zastąpiono (docs/NATYWNIE.md, I13).",
-                        k.klucz
-                    ))));
-                }
-                log(&format!(
-                    "Hermes{gdzie}: tej wersji nie dotyczy {} (nie ma takiego klucza), pomijam",
+    for k in klucze_domyslnego(u)? {
+        let (jest, obecna) = config_get(&checkout, &env, &k.klucz, op)?;
+        if !jest {
+            if k.wymagany {
+                return Err(E::from(blad_hermes(format!(
+                    "Ta wersja Hermesa nie zna klucza {}. Zanim ją przypniesz, sprawdź w jej kodzie, czym go zastąpiono (docs/NATYWNIE.md, I13).",
                     k.klucz
-                ))?;
-                continue;
+                ))));
             }
-            if !wartosci_rowne(&obecna, &k.oczekiwana) {
-                let python = op.hermes_python(&checkout)?;
-                let argv = argv_hermesa_z_python(
-                    &python,
-                    &[
-                        "-p".to_owned(),
-                        profil.clone(),
-                        "config".to_owned(),
-                        "set".to_owned(),
-                        k.klucz.clone(),
-                        k.tekst.clone(),
-                    ],
-                );
-                let w = op.wywolaj(
-                    &argv,
-                    &env,
-                    &checkout,
-                    &format!("hermes config set {}", k.klucz),
-                    CZAS_CLI,
-                )?;
-                if w.returncode != 0 {
-                    return Err(E::from(blad_hermes(format!(
-                        "hermes -p {profil} config set {} {}: kod {}:\n{}",
-                        k.klucz,
-                        k.tekst,
-                        w.returncode,
-                        koncowka(&[&w.stdout, &w.stderr], 8)
-                    ))));
-                }
-                let (_, obecna) = config_get(&checkout, &env, profil, &k.klucz, op)?;
-                if !wartosci_rowne(&obecna, &k.oczekiwana) {
-                    return Err(E::from(blad_hermes(format!(
-                        "{}{gdzie}: po zapisie Hermes podaje {}, a ma być {}.",
-                        k.klucz,
-                        repr_wartosci(&obecna),
-                        repr_wartosci(&k.oczekiwana)
-                    ))));
-                }
-                log(&format!("Hermes{gdzie}: {} = {}", k.klucz, k.tekst))?;
+            log(&format!(
+                "Hermes: tej wersji nie dotyczy {} (nie ma takiego klucza), pomijam",
+                k.klucz
+            ))?;
+            continue;
+        }
+        if obecna != k.oczekiwana {
+            let python = op.hermes_python(&checkout)?;
+            let argv = argv_hermesa_z_python(
+                &python,
+                &["-p", "default", "config", "set", &k.klucz, &k.tekst].map(str::to_owned),
+            );
+            let w = op.wywolaj(
+                &argv,
+                &env,
+                &checkout,
+                &format!("hermes config set {}", k.klucz),
+                CZAS_CLI,
+            )?;
+            if w.returncode != 0 {
+                return Err(E::from(blad_hermes(format!(
+                    "hermes -p default config set {} {}: kod {}:\n{}",
+                    k.klucz,
+                    k.tekst,
+                    w.returncode,
+                    koncowka(&[&w.stdout, &w.stderr], 8)
+                ))));
             }
-            if k.klucz == "terminal.home_mode" {
-                let dom = dolacz(&home, "home");
-                fs::create_dir_all(&dom).map_err(|e| Blad::systemu(e, &dom))?;
+            let (_, obecna) = config_get(&checkout, &env, &k.klucz, op)?;
+            if obecna != k.oczekiwana {
+                return Err(E::from(blad_hermes(format!(
+                    "{}: po zapisie Hermes podaje {}, a ma być {}.",
+                    k.klucz,
+                    repr_wartosci(&obecna),
+                    repr_wartosci(&k.oczekiwana)
+                ))));
             }
+            log(&format!("Hermes: {} = {}", k.klucz, k.tekst))?;
+        }
+        if k.klucz == "terminal.home_mode" {
+            let dom = dolacz(&u.dane, "home");
+            fs::create_dir_all(&dom).map_err(|e| Blad::systemu(e, &dom))?;
         }
     }
     Ok(())
@@ -3354,7 +3260,7 @@ mod testy {
     }
 
     #[test]
-    fn usun_drzewo_przenies_i_wyklucz() {
+    fn usun_drzewo_i_przenies() {
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("drzewo");
         let plik = katalog.join("pack").join("pack-1.pack");
@@ -3377,16 +3283,6 @@ mod testy {
         fs::create_dir_all(&z).unwrap();
         przenies::<Blad>(&z, &na, 2, &mut przerwanie_nic()).unwrap();
         assert!(na.is_dir() && !z.exists());
-
-        let checkout = t.sciezka().join("checkout");
-        let exclude = checkout.join(".git").join("info").join("exclude");
-        ustaw_plik(&exclude, "# komentarz\n");
-        wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB]).unwrap();
-        let tresc = fs::read_to_string(&exclude).unwrap();
-        assert_eq!(tresc, "# komentarz\n/.jarvo-hermes.json\n/.jarvo-web-dist.json\n");
-        wyklucz(&checkout, &[ZNACZNIK, ZNACZNIK_WEB]).unwrap();
-        assert_eq!(fs::read_to_string(&exclude).unwrap(), tresc);
-        wyklucz(&t.sciezka().join("bez-gita"), &[ZNACZNIK]).unwrap();
     }
 
     #[test]
@@ -4186,12 +4082,12 @@ mod testy {
         let przed = fs::read_to_string(&plik).unwrap();
         przygotuj_powloke(&u, "default", &dom).unwrap();
         assert_eq!(fs::read_to_string(&plik).unwrap(), przed);
-        let klucze = klucze_profilu(&u, "default", &dom).unwrap();
+        let klucze = klucze_domyslnego(&u).unwrap();
         if WINDOWS {
-            assert_eq!(klucze.len(), 7);
+            assert_eq!(klucze.len(), 6);
             assert_eq!(klucze.last().unwrap().klucz, "terminal.shell_init_files");
         } else {
-            assert_eq!(klucze.len(), 6);
+            assert_eq!(klucze.len(), 5);
         }
         assert!(klucze.iter().any(|k| k.klucz == "updates.check" && k.wymagany));
     }
@@ -4208,7 +4104,6 @@ mod testy {
     impl OpKonfiguracja {
         fn nowy(t: &Katalog) -> Self {
             let mut domyslne = Map::new();
-            domyslne.insert("security.tirith_enabled".into(), json!(true));
             domyslne.insert("security.allow_lazy_installs".into(), json!(true));
             domyslne.insert("auth.adopt_external_logins".into(), json!(true));
             domyslne.insert("updates.check".into(), json!(true));
@@ -4401,15 +4296,14 @@ mod testy {
         let env = op.env.clone();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap();
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &mut op).unwrap();
         let config: Value =
             jarvo_fundament::json::loads(&fs::read_to_string(u.dane.join("atrapa-config.json")).unwrap()).unwrap();
         assert_eq!(config["updates.check"], json!(false));
-        assert_eq!(config["security.tirith_enabled"], json!(false));
         assert_eq!(config["terminal.home_mode"], json!("profile"));
         assert_eq!(config["terminal.auto_source_bashrc"], json!(false));
         assert!(u.dane.join("home").is_dir());
-        let ustawienia = if WINDOWS { 7 } else { 6 };
+        let ustawienia = if WINDOWS { 6 } else { 5 };
         assert_eq!(
             op.wolania
                 .iter()
@@ -4421,7 +4315,7 @@ mod testy {
         op.wolania.clear();
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap();
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &mut op).unwrap();
         assert_eq!(
             op.wolania
                 .iter()
@@ -4430,29 +4324,17 @@ mod testy {
             0
         );
 
-        fs::create_dir_all(u.dane.join("profiles").join("jarvo")).unwrap();
         op.brak.insert("terminal.home_mode".into());
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["jarvo".into()], &mut op).unwrap();
+        konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &mut op).unwrap();
         assert!(logi.iter().any(|l| l.contains("nie dotyczy terminal.home_mode")));
 
         op.brak.insert("updates.check".into());
         let mut logi = Vec::new();
         let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &[], &mut op).unwrap_err();
+        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &mut op).unwrap_err();
         assert!(blad.to_string().contains("nie zna klucza updates.check"), "{blad}");
-        op.brak.clear();
-        let mut logi = Vec::new();
-        let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["../obcy".into()], &mut op).unwrap_err();
-        assert!(blad.to_string().contains("Zła nazwa profilu"), "{blad}");
-        let przed = op.wolania.len();
-        let mut logi = Vec::new();
-        let mut log_cb = |l: &str| loguj(&mut logi, l);
-        let blad = konfiguracja_bezpieczna(&u, &checkout, &env, &mut log_cb, &["brak".into()], &mut op).unwrap_err();
-        assert!(blad.to_string().contains("Nie ma profilu brak"), "{blad}");
-        assert_eq!(op.wolania.len(), przed);
     }
 
     #[test]

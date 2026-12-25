@@ -54,5 +54,5 @@ pub fn hermes_konfiguracja(u: &Uklad, checkout: &Path, env: &Value) -> Result<()
     let app = app_kodu(u);
     let mut op = Zwykle::nowy(app);
     let mut log = |linia: &str| -> Result<(), Blad> { pisz_linie(linia) };
-    hermes::konfiguracja_bezpieczna::<Blad>(u, checkout, &env_mapa, &mut log, &[], &mut op)
+    hermes::konfiguracja_bezpieczna::<Blad>(u, checkout, &env_mapa, &mut log, &mut op)
 }

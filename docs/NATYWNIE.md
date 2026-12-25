@@ -497,7 +497,7 @@ Warstwy, które zastępują kontener (bez nich tryby nic nie znaczą):
 - `terminal.home_mode: profile` i `auto_source_bashrc: false` (H24, zrobione w rust/jarvo-logika-instalacji/src/hermes.rs; `auto_source_bashrc: false` wymagany na macOS i Linuksie). Na Windows `terminal.shell_init_files` = `<stan>/powloka/<profil>.sh`: USERPROFILE, APPDATA, LOCALAPPDATA i XDG_CONFIG_HOME oraz GH_CONFIG_DIR, CODEX_HOME i NPM_CONFIG_USERCONFIG na katalog domowy profilu (`<profil>/home` zakłada konfiguracja). Plik leży poza HERMES_WRITE_SAFE_ROOT, więc narzędzia plików agenta go nie zmienią. Klucze ssh i logowanie gh tylko za zgodą.
 - `HERMES_WRITE_SAFE_ROOT=<dane>` (w trybie „projekt” także folder projektu).
 - Zakazy generowane per system (F15).
-- `security.tirith_enabled: false`, `security.allow_lazy_installs: false`, `auth.adopt_external_logins: false`, `updates.check: false` (rust/jarvo-logika-instalacji/src/hermes.rs, konfiguracja_bezpieczna).
+- `security.allow_lazy_installs: false`, `auth.adopt_external_logins: false`, `updates.check: false` (rust/jarvo-logika-instalacji/src/hermes.rs, konfiguracja_bezpieczna).
 - Kwarantanna paczek (H25).
 - Panel i serwery HQ tylko na 127.0.0.1.
 - Profil przeglądarki Jarva w `<dane>`, żeby chroniły go narzędzia plików (terminal i tak go przeczyta).
