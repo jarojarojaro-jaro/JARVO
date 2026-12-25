@@ -1097,7 +1097,7 @@
 - Wielowierszowy tekst pisany na pulpicie nie gubi polskich liter w poprzednim wierszu, a gdy zabraknie czasu, Jarvo wie, ile już wpisał, i dopisuje samą resztę.
 - Po Ctrl+C albo po limicie czasu w `jarvo update` nie zostaje w tle pobieranie ani instalacja agentów, które wcześniej mogły pisać obok powrotu do starej wersji.
 - Instalacja modelu lokalnego nie mówi już, że port zajmuje „inny program”, gdy Twój poprzedni serwer modelu właśnie się zamyka.
-- `jarvo local-ai` i błąd w liście własnych agentów mówią po angielsku, gdy system jest po angielsku.
+- `jarvo local-ai status`, `on` i `off` oraz błąd w pliku z listą własnych agentów mówią po angielsku, gdy system jest po angielsku.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

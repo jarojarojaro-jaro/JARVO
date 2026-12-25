@@ -32,6 +32,8 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as podziel_linie;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie};
 
+use crate::ekran::Jezyk;
+
 /// Plik stanu w `<stan>`.
 pub const STAN: &str = "telefon.json";
 /// Nazwa serwera MCP: narzędzia `mcp__phone__<narzędzie>`.
@@ -739,55 +741,65 @@ pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &U
     Ok(("blad".to_owned(), system::py_strip(&reszta).to_owned()))
 }
 
+/// Zdanie dla terminala o wyniku `restart_bramy_gdy_wolno`; `co` to zmiana, która czeka na restart.
+pub fn komunikat_restartu(jezyk: Jezyk, wynik: &str, opis: &str, co: &str) -> String {
+    match (wynik, jezyk) {
+        ("nie_sprawdze", Jezyk::Pl) => format!(
+            "Nie sprawdzę kart kanbana w toku ({opis}), więc nie restartuję bramy. {co} zadziała po następnym \
+             restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama."
+        ),
+        ("nie_sprawdze", Jezyk::En) => format!(
+            "Cannot check for running kanban cards ({opis}), so the gateway was not restarted. {co}: takes effect \
+             after the next gateway restart or jarvo update; restart now: jarvo serwis --restart brama."
+        ),
+        ("karty", Jezyk::Pl) => format!(
+            "Brama Jarva bez restartu: w toku {opis}, restart przerwałby ich pracę. {co} zadziała po następnym \
+             restarcie bramy albo po jarvo update. Gdy karty się skończą: jarvo serwis --restart brama."
+        ),
+        ("karty", Jezyk::En) => format!(
+            "Jarvo gateway not restarted: {opis} in progress, a restart would interrupt them. {co}: takes effect \
+             after the next gateway restart or jarvo update. Once the cards finish: jarvo serwis --restart brama."
+        ),
+        ("praca", Jezyk::Pl) => format!(
+            "Brama Jarva bez restartu: trwa praca ({opis}), restart by ją przerwał. {co} zadziała po następnym \
+             restarcie bramy albo po jarvo update; gdy agenci skończą: jarvo serwis --restart brama."
+        ),
+        ("praca", Jezyk::En) => format!(
+            "Jarvo gateway not restarted: agents are working ({opis}), a restart would interrupt them. {co}: takes \
+             effect after the next gateway restart or jarvo update; once they finish: jarvo serwis --restart brama."
+        ),
+        ("zrestartowana", Jezyk::Pl) => format!("Brama Jarva zrestartowana przez nadzorcę: {co} działa."),
+        ("zrestartowana", Jezyk::En) => format!("Jarvo gateway restarted by the supervisor. {co}: in effect."),
+        ("nie_dziala", Jezyk::Pl) => {
+            format!("Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up).")
+        }
+        ("nie_dziala", Jezyk::En) => {
+            format!("Jarvo gateway is not running. {co}: takes effect when it starts (jarvo up).")
+        }
+        ("bez_nadzorcy", Jezyk::Pl) => format!(
+            "Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama albo \
+             zatrzymaj i uruchom ją od nowa)."
+        ),
+        ("bez_nadzorcy", Jezyk::En) => format!(
+            "Jarvo gateway runs without the supervisor. {co}: takes effect after its restart (jarvo serwis \
+             --restart brama, or stop and start it again)."
+        ),
+        (_, Jezyk::Pl) => {
+            format!("Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart brama.")
+        }
+        (_, Jezyk::En) => {
+            format!("Could not restart the Jarvo gateway ({opis}): run jarvo serwis --restart brama yourself.")
+        }
+    }
+}
+
 /// `restart_bramy_gdy_wolno` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał.
 pub fn restart_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, _u: &Uklad, co: &str) -> Result<i32, E> {
     let (wynik, opis) = op.modul_restart_bramy_gdy_wolno()?;
-    match wynik.as_str() {
-        "nie_sprawdze" => op.wypisz(
-            &format!(
-                "Nie sprawdzę kart kanbana w toku ({opis}), więc nie restartuję bramy. {co} zadziała po następnym \
-                 restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama."
-            ),
-            false,
-        )?,
-        "karty" => op.wypisz(
-            &format!(
-                "Brama Jarva bez restartu: w toku {opis}, restart przerwałby ich pracę. {co} zadziała po następnym \
-                 restarcie bramy albo po jarvo update. Gdy karty się skończą: jarvo serwis --restart brama."
-            ),
-            false,
-        )?,
-        "praca" => op.wypisz(
-            &format!(
-                "Brama Jarva bez restartu: trwa praca ({opis}), restart by ją przerwał. {co} zadziała po następnym \
-                 restarcie bramy albo po jarvo update; gdy agenci skończą: jarvo serwis --restart brama."
-            ),
-            false,
-        )?,
-        "zrestartowana" => op.wypisz(
-            &format!("Brama Jarva zrestartowana przez nadzorcę: {co} działa."),
-            false,
-        )?,
-        "nie_dziala" => op.wypisz(
-            &format!("Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up)."),
-            false,
-        )?,
-        "bez_nadzorcy" => op.wypisz(
-            &format!(
-                "Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama albo \
-                 zatrzymaj i uruchom ją od nowa)."
-            ),
-            false,
-        )?,
-        _ => {
-            op.wypisz(
-                &format!("Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart brama."),
-                true,
-            )?;
-            return Ok(1);
-        }
-    }
-    Ok(0)
+    let nieudany = wynik == "blad";
+    // `jarvo telefon` mówi tylko po polsku
+    op.wypisz(&komunikat_restartu(Jezyk::Pl, &wynik, &opis, co), nieudany)?;
+    Ok(i32::from(nieudany))
 }
 
 /// Kod 1 z komunikatem, gdy polecenie wywołał proces Jarva (agent, rutyna, karta kanbana), a nie właściciel.
@@ -2000,6 +2012,33 @@ mod testy {
             logi: p("logi"),
             cache: p("cache"),
             build: p("build"),
+        }
+    }
+
+    #[test]
+    fn komunikat_restartu_ma_oba_jezyki() {
+        for wynik in [
+            "nie_sprawdze",
+            "karty",
+            "praca",
+            "zrestartowana",
+            "nie_dziala",
+            "bez_nadzorcy",
+            "blad",
+        ] {
+            let [pl, en] = [Jezyk::Pl, Jezyk::En].map(|j| komunikat_restartu(j, wynik, "opis", "Local AI"));
+            assert!(en.is_ascii() && !pl.is_ascii(), "{pl} / {en}");
+            assert_eq!(pl.contains("opis"), en.contains("opis"), "{wynik}");
+            assert!(
+                wynik == "blad" || pl.contains("Local AI") && en.contains("Local AI"),
+                "{wynik}"
+            );
+        }
+        // przebieg czekania na odpowiedzi agentów i przyczyna błędu bez tłumaczenia
+        let czeka = "Brama ma 2 odpowiedź agenta w toku: czekam na jej koniec przed restartem (najdłużej 10 min).";
+        assert_eq!(Jezyk::Pl.przetlumacz(czeka), czeka);
+        for tekst in [czeka, "nadzorca nie odpowiada, spróbuj później"] {
+            assert!(Jezyk::En.przetlumacz(tekst).is_ascii(), "{tekst}");
         }
     }
 

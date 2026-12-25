@@ -129,6 +129,14 @@ impl Jezyk {
         *JEZYK.get_or_init(|| Wyglad::z_otoczenia(&|n| std::env::var(n).ok()).jezyk)
     }
 
+    /// Polski tekst programu w tym języku. Czego nie ma w tabeli tłumaczeń, po to angielska wersja odsyła do logu.
+    pub fn przetlumacz(self, tekst: &str) -> String {
+        match self {
+            Jezyk::Pl => tekst.to_owned(),
+            Jezyk::En => angielski::przetlumacz(tekst).unwrap_or_else(|| "details: `jarvo logs nadzorca`".to_owned()),
+        }
+    }
+
     pub fn wybierz<T>(self, pl: T, en: T) -> T {
         match self {
             Jezyk::Pl => pl,
