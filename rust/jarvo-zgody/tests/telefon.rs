@@ -53,3 +53,38 @@ fn sonda_ciala_bez_serwera_falsz() {
     assert!(!urzadzenia::cialo_odpowiada("third"));
     assert!(!urzadzenia::cialo_odpowiada("nieznany"));
 }
+
+#[test]
+fn jeden_telefon_dostaje_tylko_jedno_z_zadan_naraz() {
+    const ZADAN: usize = 12;
+    let t = Temp::nowy();
+    let home = t.p().join("dane").join("profiles").join("jarvo");
+    fs::create_dir_all(&home).unwrap();
+    let home = home.to_string_lossy().into_owned();
+    let start = std::sync::Barrier::new(ZADAN);
+    let wolne: usize = std::thread::scope(|s| {
+        let watki: Vec<_> = (0..ZADAN)
+            .map(|i| {
+                let (home, start) = (home.clone(), &start);
+                s.spawn(move || {
+                    let _kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, _: Value| match nazwa {
+                        "hermes_home" => Ok(Value::String(home.clone())),
+                        _ => Ok(Value::Null),
+                    }));
+                    start.wait();
+                    urzadzenia::zajmij_zasob(&format!("tablet-{i}"), &format!("sesja:{i}"));
+                    usize::from(urzadzenia::zajmij_zasob("telefon", &format!("sesja:{i}")).is_none())
+                })
+            })
+            .collect();
+        watki.into_iter().map(|w| w.join().unwrap()).sum()
+    });
+    assert_eq!(wolne, 1);
+    let zapis = fs::read_to_string(t.p().join("stan").join("telefon-zadania.json")).unwrap();
+    let dane: Value = serde_json::from_str(&zapis).unwrap();
+    assert_eq!(
+        dane.as_object().unwrap().len(),
+        ZADAN + 1,
+        "zgubiona rezerwacja: {dane}"
+    );
+}
