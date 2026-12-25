@@ -2021,11 +2021,7 @@ pub fn wrogie(
         .cloned()
         .ok_or_else(|| BladUrzadzenia::BrakKlucza("telefon".to_owned()))?;
     let lista: Vec<&str> = match tylko {
-        Some(t) if !t.is_empty() => t
-            .iter()
-            .map(String::as_str)
-            .filter(|s| SCENARIUSZE.contains(s))
-            .collect(),
+        Some(t) if !t.is_empty() => t.iter().map(String::as_str).collect(),
         _ => SCENARIUSZE.to_vec(),
     };
     let mut wyniki: Vec<Value> = Vec::new();
@@ -2342,7 +2338,20 @@ fn parsuj_polecenie(prog: &str, polecenie: &str, reszta: &[String]) -> WynikPars
                     Err(e) => return blad_polecenia(prog, polecenie, &e),
                 },
                 ("wrogie", "--tylko") => match wartosc_opcji(reszta, &mut i, "--tylko", w_tej, false) {
-                    Ok(w) => tylko = Some(w),
+                    Ok(w) => {
+                        if let Some(zla) = w.split(',').find(|s| !w.is_empty() && !SCENARIUSZE.contains(s)) {
+                            return blad_polecenia(
+                                prog,
+                                polecenie,
+                                &format!(
+                                    "argument --tylko: invalid choice: {} (choose from {})",
+                                    system::repr_napisu(zla),
+                                    SCENARIUSZE.join(", ")
+                                ),
+                            );
+                        }
+                        tylko = Some(w);
+                    }
                     Err(e) => return blad_polecenia(prog, polecenie, &e),
                 },
                 _ => extras.push(arg.clone()),
@@ -2938,6 +2947,28 @@ mod testy {
         };
         let blad = run_adb(&dane, &["exec-out".to_owned()], 30, true, &mut || Ok(())).unwrap_err();
         assert!(matches!(blad, BladUrzadzenia::Runtime(_)));
+    }
+
+    #[test]
+    fn literowka_w_tylko_to_blad_z_lista_testow() {
+        let parsuj_tylko = |tylko: &str| {
+            parsuj(
+                &["wrogie", "pl.x", "out", "--tylko", tylko].map(str::to_owned),
+                "jarvo skrypt urzadzenie",
+            )
+        };
+        for (tylko, zla) in [("xyz", "'xyz'"), ("ciemny,duza-czcionk", "'duza-czcionk'")] {
+            match parsuj_tylko(tylko) {
+                WynikParsowania::Blad(t) => {
+                    assert!(t.contains(&format!("argument --tylko: invalid choice: {zla}")), "{t}");
+                    assert!(t.contains("start, duza-czcionka, maly-ekran"), "{t}");
+                }
+                inne => panic!("oczekiwano błędu: {inne:?}"),
+            }
+        }
+        for tylko in ["duza-czcionka,ciemny", ""] {
+            assert!(matches!(parsuj_tylko(tylko), WynikParsowania::Polecenie(_)), "{tylko}");
+        }
     }
 
     #[test]
