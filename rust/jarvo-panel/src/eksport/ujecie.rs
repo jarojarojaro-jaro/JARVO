@@ -2,21 +2,21 @@
 //! walidacja klipu, render `jarvo skrypt html_wideo` (program profilu Wideografa), podmiana źródła w `<film>-sciezki/`,
 //! zapis projektu i wpis recenzji zmiany.
 
-use crate::media::MAX_ZMIAN;
-use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
-use jarvo_wideo::edytor::project_path;
+use jarvo_logika_instalacji::instalator::shlex_quote;
+use jarvo_wideo::edytor::{dane_z_json, project_path, zapisz_atomowo, zmiana_dodaj, zmiany_path};
 use serde_json::{Map, Value};
 
-use super::edytor::normalize;
+use super::edytor::{BladEdycji, normalize};
 use super::util::{
-    czas_teraz, float_py, fnum, int_py, losowy_hex, prawda, py_eq, py_g, py_round, py_strip, stem_py, str_py,
-    sufiks_py, tekst_sciezki, with_name_py,
+    czas_teraz, float_py, fnum, int_py, prawda, py_eq, py_g, py_round, py_strip, stem_py, str_py, sufiks_py,
+    tekst_sciezki, with_name_py,
 };
 
 #[derive(Debug)]
@@ -43,6 +43,10 @@ fn float_truthy(v: Option<&Value>) -> Result<Option<f64>, String> {
         Some(x) if prawda(x) => float_py(x).map(Some).ok_or_else(|| "float()".to_owned()),
         _ => Ok(None),
     }
+}
+
+fn komunikat(e: Blad) -> String {
+    BladEdycji::from(e).komunikat()
 }
 
 fn projekt_z_pliku(film: &Path) -> Option<Value> {
@@ -171,30 +175,6 @@ fn shlex_split(s: &str) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn shlex_quote(s: &str) -> String {
-    if s.is_empty() {
-        return "''".to_owned();
-    }
-    let bezpieczne = s.chars().all(|c| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c));
-    if bezpieczne {
-        return s.to_owned();
-    }
-    format!("'{}'", s.replace('\'', "'\"'\"'"))
-}
-
-fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), String> {
-    let nazwa = jarvo_fundament::sciezka::nazwa_path(cel);
-    let tmp = cel.with_file_name(format!(".{nazwa}.{}.{}.part", std::process::id(), losowy_hex(4)));
-    let wynik = fs::write(&tmp, tekst.as_bytes())
-        .map_err(|e| e.to_string())
-        .and_then(|_| jarvo_wideo::edytor::zamien(&tmp, cel).map_err(|e| e.to_string()));
-    if wynik.is_ok() {
-        crate::media::ustaw_czas_proby(cel);
-    }
-    let _ = fs::remove_file(&tmp);
-    wynik
-}
-
 fn wartosci_strony(strona: &Path) -> Option<Value> {
     let rodzic = strona.parent()?;
     let p = rodzic.join(super::anim::PARAMETRY);
@@ -225,376 +205,6 @@ fn wartosci_strony(strona: &Path) -> Option<Value> {
         out.insert(klucz, wart);
     }
     if out.is_empty() { None } else { Some(Value::Object(out)) }
-}
-
-fn zakres_el(k: &str, x: &Value, lay: &HashMap<String, (f64, f64)>) -> Option<(f64, f64)> {
-    let obj = x.as_object()?;
-    if k == "clips" {
-        let id = match obj.get("id")? {
-            Value::String(s) => s.clone(),
-            other => tekst_pythona(other),
-        };
-        return lay.get(&id).copied();
-    }
-    let start = match obj.get("start") {
-        Some(v) if prawda(v) => float_py(v)?,
-        _ => 0.0,
-    };
-    let end = if obj.contains_key("end") {
-        float_py(obj.get("end")?)?
-    } else {
-        let out = match obj.get("out") {
-            Some(v) if prawda(v) => float_py(v)?,
-            _ => 0.0,
-        };
-        let inp = match obj.get("in") {
-            Some(v) if prawda(v) => float_py(v)?,
-            _ => 0.0,
-        };
-        start + 0.0f64.max(out - inp)
-    };
-    Some((start, start.max(end)))
-}
-
-fn layout_mapa(p: &Value) -> HashMap<String, (f64, f64)> {
-    let mut mapa = HashMap::new();
-    let Some(clips) = p.get("clips").and_then(Value::as_array) else {
-        return mapa;
-    };
-    let mut t = 0.0f64;
-    for c in clips {
-        let Some(obj) = c.as_object() else {
-            continue;
-        };
-        let out = obj.get("out").and_then(float_py).unwrap_or(0.0);
-        let inp = obj.get("in").and_then(float_py).unwrap_or(0.0);
-        let speed = match obj.get("speed") {
-            Some(v) if prawda(v) => float_py(v).unwrap_or(1.0),
-            _ => 1.0,
-        };
-        let d = (out - inp) / speed;
-        if let Some(id) = obj.get("id") {
-            let key = match id {
-                Value::String(s) => s.clone(),
-                other => tekst_pythona(other),
-            };
-            mapa.insert(key, (t, t + d));
-        }
-        t += d;
-    }
-    mapa
-}
-
-fn lista_id(v: &Value) -> bool {
-    let Some(a) = v.as_array() else {
-        return false;
-    };
-    let mut ids: HashSet<&str> = HashSet::new();
-    for x in a {
-        let Some(obj) = x.as_object() else {
-            return false;
-        };
-        let Some(Value::String(id)) = obj.get("id") else {
-            return false;
-        };
-        if id.is_empty() || !ids.insert(id.as_str()) {
-            return false;
-        }
-    }
-    true
-}
-
-#[allow(clippy::too_many_arguments)]
-fn fragment(
-    k: &str,
-    d0: &Map<String, Value>,
-    d1: &Map<String, Value>,
-    s: &str,
-    lista: bool,
-    przed: &mut Map<String, Value>,
-    po: &mut Map<String, Value>,
-) {
-    let a = d0.get(s);
-    let b = d1.get(s);
-    let ma_klucz = d0.contains_key(s);
-    let mb_klucz = d1.contains_key(s);
-    let rowne = match (a, b) {
-        (Some(x), Some(y)) => py_eq(x, y),
-        (None, None) => true,
-        _ => false,
-    };
-    if rowne && ma_klucz == mb_klucz {
-        return;
-    }
-    let a_lista = match a {
-        Some(x) if prawda(x) => x.clone(),
-        _ => Value::Array(Vec::new()),
-    };
-    let b_lista = match b {
-        Some(x) if prawda(x) => x.clone(),
-        _ => Value::Array(Vec::new()),
-    };
-    if lista && lista_id(&a_lista) && lista_id(&b_lista) {
-        let al = a_lista.as_array().unwrap();
-        let bl = b_lista.as_array().unwrap();
-        let mut ma: Vec<(String, Value)> = Vec::new();
-        for x in al {
-            if let Some(id) = x.get("id").and_then(Value::as_str) {
-                ma.push((id.to_owned(), x.clone()));
-            }
-        }
-        let mut mb: Vec<(String, Value)> = Vec::new();
-        for x in bl {
-            if let Some(id) = x.get("id").and_then(Value::as_str) {
-                mb.push((id.to_owned(), x.clone()));
-            }
-        }
-        let mut ids: Vec<String> = Vec::new();
-        let mut widziane: HashSet<String> = HashSet::new();
-        for (id, _) in ma.iter().chain(mb.iter()) {
-            if !widziane.insert(id.clone()) {
-                continue;
-            }
-            let a_val = ma.iter().find(|(x, _)| x.as_str() == id.as_str()).map(|(_, v)| v);
-            let b_val = mb.iter().find(|(x, _)| x.as_str() == id.as_str()).map(|(_, v)| v);
-            let rozne = match (a_val, b_val) {
-                (Some(x), Some(y)) => !py_eq(x, y),
-                _ => true,
-            };
-            if rozne {
-                ids.push(id.clone());
-            }
-        }
-        let mut el_przed = Map::new();
-        let mut el_po = Map::new();
-        for id in &ids {
-            let av = ma
-                .iter()
-                .find(|(x, _)| x.as_str() == id.as_str())
-                .map(|(_, v)| v.clone())
-                .unwrap_or(Value::Null);
-            let bv = mb
-                .iter()
-                .find(|(x, _)| x.as_str() == id.as_str())
-                .map(|(_, v)| v.clone())
-                .unwrap_or(Value::Null);
-            el_przed.insert(id.clone(), av);
-            el_po.insert(id.clone(), bv);
-        }
-        let ids_przed: Vec<Value> = ma.iter().map(|(x, _)| Value::String(x.clone())).collect();
-        let ids_po: Vec<Value> = mb.iter().map(|(x, _)| Value::String(x.clone())).collect();
-        let mut fp = Map::new();
-        fp.insert("el".to_owned(), Value::Object(el_przed));
-        fp.insert("ids".to_owned(), Value::Array(ids_przed));
-        let mut fpo = Map::new();
-        fpo.insert("el".to_owned(), Value::Object(el_po));
-        fpo.insert("ids".to_owned(), Value::Array(ids_po));
-        let wspolne_przed: Vec<&str> = ma
-            .iter()
-            .filter(|(x, _)| mb.iter().any(|(y, _)| y.as_str() == x.as_str()))
-            .map(|(x, _)| x.as_str())
-            .collect();
-        let wspolne_po: Vec<&str> = mb
-            .iter()
-            .filter(|(x, _)| ma.iter().any(|(y, _)| y.as_str() == x.as_str()))
-            .map(|(x, _)| x.as_str())
-            .collect();
-        if wspolne_przed != wspolne_po {
-            fp.insert("przestaw".to_owned(), Value::Bool(true));
-            fpo.insert("przestaw".to_owned(), Value::Bool(true));
-            przed.insert(k.to_owned(), Value::Object(fp));
-            po.insert(k.to_owned(), Value::Object(fpo));
-        } else if !ids.is_empty() {
-            przed.insert(k.to_owned(), Value::Object(fp));
-            po.insert(k.to_owned(), Value::Object(fpo));
-        }
-    } else {
-        let mut fp = Map::new();
-        if ma_klucz {
-            fp.insert("v".to_owned(), a.cloned().unwrap_or(Value::Null));
-        } else {
-            fp.insert("brak".to_owned(), Value::Bool(true));
-        }
-        let mut fpo = Map::new();
-        if mb_klucz {
-            fpo.insert("v".to_owned(), b.cloned().unwrap_or(Value::Null));
-        } else {
-            fpo.insert("brak".to_owned(), Value::Bool(true));
-        }
-        przed.insert(k.to_owned(), Value::Object(fp));
-        po.insert(k.to_owned(), Value::Object(fpo));
-    }
-}
-
-const RECENZJA_POMIN: [&str; 4] = ["rev", "zmienil", "notes", "version"];
-const RECENZJA_LISTY: [&str; 3] = ["clips", "texts", "audio"];
-const RECENZJA_SLOWNIKI: [&str; 1] = ["typo"];
-fn zmiana_fragmenty(p0: &Map<String, Value>, p1: &Map<String, Value>) -> (Map<String, Value>, Map<String, Value>) {
-    let mut przed = Map::new();
-    let mut po = Map::new();
-    let mut klucze: Vec<String> = Vec::new();
-    for k in p0.keys().chain(p1.keys()) {
-        if !RECENZJA_POMIN.contains(&k.as_str()) && !klucze.contains(k) {
-            klucze.push(k.clone());
-        }
-    }
-    klucze.sort();
-    for k in klucze {
-        if RECENZJA_SLOWNIKI.contains(&k.as_str())
-            && let (Some(Value::Object(ma)), Some(Value::Object(mb))) = (p0.get(&k), p1.get(&k))
-        {
-            let mut pod: Vec<String> = Vec::new();
-            for s in ma.keys().chain(mb.keys()) {
-                if !pod.contains(s) {
-                    pod.push(s.clone());
-                }
-            }
-            pod.sort();
-            for s in pod {
-                fragment(&format!("{k}.{s}"), ma, mb, &s, true, &mut przed, &mut po);
-            }
-        } else {
-            fragment(
-                &k,
-                p0,
-                p1,
-                &k,
-                RECENZJA_LISTY.contains(&k.as_str()),
-                &mut przed,
-                &mut po,
-            );
-        }
-    }
-    (przed, po)
-}
-
-fn zmiana_zakres(p0: &Value, p1: &Value, przed: &Map<String, Value>, po: &Map<String, Value>) -> (f64, f64) {
-    let l0 = layout_mapa(p0);
-    let l1 = layout_mapa(p1);
-    let mut span: Vec<f64> = Vec::new();
-    for (k, frag) in przed {
-        let Some(fd) = frag.as_object() else {
-            continue;
-        };
-        if !fd.contains_key("el") {
-            let dl = if l1.is_empty() {
-                0.0
-            } else {
-                l1.values().map(|(_, e)| *e).fold(f64::NEG_INFINITY, f64::max)
-            };
-            return (0.0, py_round(dl, 3));
-        }
-        for (fr, ly) in [(Some(frag), &l0), (po.get(k), &l1)] {
-            let Some(fr) = fr else {
-                continue;
-            };
-            let Some(el) = fr.get("el").and_then(Value::as_object) else {
-                continue;
-            };
-            for x in el.values() {
-                if x.as_object().is_some()
-                    && let Some((a, b)) = zakres_el(k, x, ly)
-                {
-                    span.push(a);
-                    span.push(b);
-                }
-            }
-        }
-    }
-    if span.is_empty() {
-        (0.0, 0.0)
-    } else {
-        let min = span.iter().copied().fold(f64::INFINITY, f64::min);
-        let max = span.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        (py_round(min, 3), py_round(max, 3))
-    }
-}
-
-fn zmiany_wczytaj(film: &Path) -> Vec<Value> {
-    let p = with_name_py(film, &format!("{}.zmiany.json", stem_py(film)));
-    let Ok(tekst) = fs::read_to_string(&p) else {
-        return Vec::new();
-    };
-    let Ok(v) = serde_json::from_str::<Value>(&tekst) else {
-        return Vec::new();
-    };
-    let Some(zmiany) = v
-        .as_object()
-        .and_then(|m| m.get("zmiany"))
-        .filter(|x| prawda(x))
-        .and_then(Value::as_array)
-    else {
-        return Vec::new();
-    };
-    zmiany
-        .iter()
-        .filter(|z| z.as_object().is_some_and(|m| m.get("id").is_some_and(prawda)))
-        .cloned()
-        .collect()
-}
-
-fn zmiany_zapisz(film: &Path, zmiany: &[Value]) -> Result<(), String> {
-    let start = zmiany.len().saturating_sub(MAX_ZMIAN);
-    let ostatnie = zmiany[start..].to_vec();
-    let mut d = Map::new();
-    d.insert("wersja".to_owned(), Value::from(1));
-    d.insert("zmiany".to_owned(), Value::Array(ostatnie));
-    let tekst = dumps(&Value::Object(d), false, false, Some(1));
-    let p = with_name_py(film, &format!("{}.zmiany.json", stem_py(film)));
-    zapisz_atomowo(&p, &tekst)
-}
-
-fn zmiana_dodaj(
-    film: &Path,
-    p0: &Value,
-    p1: &Value,
-    op: &str,
-    powod: &str,
-    kto: &str,
-    polecenie: &str,
-) -> Result<Option<Value>, String> {
-    let p0_obj = p0.as_object().ok_or_else(|| "projekt".to_owned())?;
-    let p1_obj = p1.as_object().ok_or_else(|| "projekt".to_owned())?;
-    let (przed, po) = zmiana_fragmenty(p0_obj, p1_obj);
-    if przed.is_empty() {
-        return Ok(None);
-    }
-    let (od, do_) = zmiana_zakres(p0, p1, &przed, &po);
-    let powod_tekst = system::py_split(powod).collect::<Vec<_>>().join(" ");
-    let powod_tekst: String = powod_tekst.chars().take(400).collect();
-    let powod_final = if powod_tekst.is_empty() {
-        op.to_owned()
-    } else {
-        powod_tekst
-    };
-    let mut z = Map::new();
-    z.insert("id".to_owned(), Value::String(format!("z{}", losowy_hex(5))));
-    z.insert("op".to_owned(), Value::String(op.to_owned()));
-    z.insert("powod".to_owned(), Value::String(powod_final));
-    z.insert("od".to_owned(), fnum(od));
-    z.insert("do".to_owned(), fnum(do_));
-    z.insert("przed".to_owned(), Value::Object(przed));
-    z.insert("po".to_owned(), Value::Object(po));
-    z.insert("status".to_owned(), Value::String("czeka".to_owned()));
-    z.insert("kto".to_owned(), Value::String(kto.to_owned()));
-    z.insert("kiedy".to_owned(), fnum(czas_teraz()));
-    if !polecenie.is_empty() {
-        z.insert(
-            "polecenie".to_owned(),
-            Value::String(polecenie.chars().take(400).collect()),
-        );
-    }
-    let z_val = Value::Object(z);
-    let lock_path = with_name_py(film, &format!(".{}.zmiany.lock", stem_py(film)));
-    let zamek = przenosne::Zamek::new(&lock_path, true);
-    let mut przerwanie = || -> std::io::Result<()> { Ok(()) };
-    let blokada = zamek.zajmij(&mut przerwanie).map_err(|e| e.to_string())?;
-    let mut zmiany = zmiany_wczytaj(film);
-    zmiany.push(z_val.clone());
-    let wynik = zmiany_zapisz(film, &zmiany);
-    drop(blokada);
-    wynik?;
-    Ok(Some(z_val))
 }
 
 fn ustaw_parametry(proj: &mut Value, cel: &Path, wart: Value) -> Result<(), String> {
@@ -888,7 +498,9 @@ pub fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f6
         obj.insert("zmienil".to_owned(), Value::Object(zmienil));
     }
     let tekst = dumps(&proj, false, false, Some(1));
-    zapisz_atomowo(&project_path(film), &tekst)?;
+    let plik = project_path(film);
+    zapisz_atomowo(&plik, &tekst).map_err(komunikat)?;
+    crate::media::ustaw_czas_proby(&plik);
     let p1 = projekt_z_pliku(film);
     if let (Some(p0), Some(p1)) = (p0, p1) {
         let argv = [
@@ -905,7 +517,19 @@ pub fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f6
                 .collect::<Vec<_>>()
                 .join(" ")
         );
-        let _ = zmiana_dodaj(film, &p0, &p1, "popraw-ujecie", &polecenie, "jarvo-wideo", &polecenie)?;
+        let zmiana = zmiana_dodaj(
+            film,
+            &dane_z_json(&p0),
+            &dane_z_json(&p1),
+            "popraw-ujecie",
+            &polecenie,
+            "jarvo-wideo",
+            &polecenie,
+            &mut || Ok(()),
+        );
+        if zmiana.map_err(komunikat)?.is_some() {
+            crate::media::ustaw_czas_proby(&zmiany_path(film));
+        }
     }
     Ok(())
 }

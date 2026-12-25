@@ -79,7 +79,7 @@ const ZSCALE_MAT: [&str; 8] = [
 
 const RECENZJA_REGULY: &str = "recenzja-reguly.md";
 const RECENZJA_ZRODLO: &str = "edytor HQ";
-pub(crate) const MAX_ZMIAN: usize = 200;
+const MAX_ZMIAN: usize = 200;
 const RECENZJA_LISTA: [&str; 9] = ["id", "op", "powod", "kto", "kiedy", "status", "od", "do", "notatka"];
 const RECENZJA_DECYZJE: [(&str, &str); 3] = [
     ("zostaw", "zostawiona"),

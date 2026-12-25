@@ -2093,8 +2093,8 @@ fn layout_mapa(p: &Dane) -> HashMap<String, (f64, f64)> {
         .collect();
     let mut mapa = HashMap::new();
     for (c, s, e) in layout_clips(&clips) {
-        if let Some(id) = c.get("id").and_then(Dane::as_str) {
-            mapa.insert(id.to_owned(), (s, e));
+        if let Some(id) = c.get("id") {
+            mapa.insert(id.tekst(), (s, e));
         }
     }
     mapa
