@@ -1028,7 +1028,10 @@ impl Archiwum {
                     .praca
                     .extend(klucz.map(|klucz| PracaPoOdpowiedzi { klucz, at: teraz }));
                 s.karta.odebrana = false;
-                let wszystkie = s.karta.pytania.iter().all(|p| p.odp.is_some());
+                // pytania po terminie widok nie pokazuje, więc nie czeka na nie też sprawa
+                let pytania = &s.karta.pytania;
+                let wszystkie = pytania.iter().any(|p| p.odp.is_some())
+                    && pytania.iter().all(|p| p.odp.is_some() || p.termin.is_some_and(|t| t < teraz));
                 s.stan = if wszystkie { Stan::Zalatwiona } else { Stan::Otwarta };
             }
             Akcja::Odloz(kiedy) => {
@@ -1834,6 +1837,19 @@ mod testy {
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         assert!(p.grupa("w_toku").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
+    }
+
+    #[test]
+    fn pytanie_po_terminie_nie_chowa_pracy_po_odpowiedzi() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        let mut s = p.sprawa(id);
+        let mut stare = s.karta.pytania[0].clone();
+        (stare.t.pl, stare.termin) = ("Czy zapisać nas na Sarvam?".to_owned(), Some(TERAZ - 60.0));
+        s.karta.pytania.push(stare);
+        p.zapisz(&s);
+        p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+        assert_eq!(p.grupa("w_toku").len(), 1);
     }
 
     #[test]
