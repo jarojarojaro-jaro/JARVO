@@ -52,7 +52,7 @@ const CZEKA_NA_TURE_S: f64 = 5.0;
 const CISZA_S: f64 = 90.0;
 const ZGUBIONY_404_S: f64 = 60.0;
 const ZGUBIONY_S: f64 = 600.0;
-const ODPYTANIE_S: f64 = 2.0;
+const ODPYTANIE: Duration = Duration::from_secs(2);
 const DELTA_S: f64 = 0.016;
 const CISZA_POSTEP_S: f64 = 5.0;
 const TURA_OMP: &str = "tura:";
@@ -506,18 +506,6 @@ fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
     }
 }
 
-fn odstep_odpytania() -> f64 {
-    std::env::var("JARVO_HQ_ODPYTANIE_S")
-        .ok()
-        .and_then(|s| s.trim().parse::<f64>().ok())
-        .filter(|v| *v > 0.0)
-        .unwrap_or(ODPYTANIE_S)
-}
-
-fn auto_dopisek_wlaczony() -> bool {
-    std::env::var("JARVO_HQ_AUTO_DOPISEK").ok().as_deref() != Some("0")
-}
-
 fn dlugo_s() -> f64 {
     std::env::var("JARVO_HQ_DLUGO_S")
         .ok()
@@ -664,7 +652,6 @@ struct StanWewnetrzny {
     pierwsza_o: HashMap<String, f64>,
     stop_proby: HashMap<String, StopProby>,
     stop_w_locie: HashSet<String>,
-    brak_404: HashMap<String, f64>,
     wiersze: HashMap<String, (i64, f64)>,
     dlugo: HashSet<String>,
     auto_proby: HashMap<String, String>,
@@ -693,7 +680,6 @@ struct Dziennik {
     kroki: VecDeque<Map<String, Value>>,
     liczba_krokow: i64,
     otwarte: HashMap<String, VecDeque<u64>>,
-    zdarzenia: VecDeque<Map<String, Value>>,
     ostatnie_at: Option<f64>,
     ostatnie: Option<String>,
     zapisane_at: f64,
@@ -734,7 +720,6 @@ impl Dziennik {
             kroki: VecDeque::new(),
             liczba_krokow: 0,
             otwarte: HashMap::new(),
-            zdarzenia: VecDeque::new(),
             ostatnie_at: None,
             ostatnie: None,
             zapisane_at: 0.0,
@@ -1192,7 +1177,6 @@ impl Rejestr {
         }
         out.insert("odlaczony".to_owned(), Value::Bool(jako_prawda(p.get("odlaczony"))));
         out.insert("dlugo".to_owned(), Value::Bool(st.dlugo.contains(&pid)));
-        out.insert("lustro_nie".to_owned(), Value::Bool(false));
         let tryb = payload_get(p, "tryb")
             .filter(|v| prawdziwa(v))
             .map(hq_rozmowy::tekst_z_value)
@@ -2056,16 +2040,6 @@ impl Rejestr {
             let dz = st.dziennik(pid);
             dz.ostatnie_at = Some(ts);
             dz.ostatnie = Some(typ.clone());
-            let mut z = Map::new();
-            z.insert("event".to_owned(), Value::String(typ.clone()));
-            z.insert("ts".to_owned(), liczba(ts));
-            if let Some(tool) = ev.get("tool").filter(|v| prawdziwa(v)) {
-                z.insert("tool".to_owned(), tool.clone());
-            }
-            dz.zdarzenia.push_back(z);
-            if dz.zdarzenia.len() > 500 {
-                dz.zdarzenia.pop_front();
-            }
             let ma_postep = dz
                 .postep
                 .as_ref()
@@ -2900,7 +2874,6 @@ impl Rejestr {
         }
         st.odpytywane.remove(&pid);
         st.konflikty.remove(&pid);
-        st.brak_404.remove(&pid);
         st.pierwszy_blad.remove(&pid);
         st.pierwszy_429.remove(&pid);
         st.stop_proby.remove(&pid);
@@ -4222,19 +4195,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             }
             let profil = self.profil_bramy(&p);
             match self.wewn.brama.stan(&profil, &run_id).await {
-                Err(e) => {
-                    if e.kod == "brak" {
-                        let mut st = self.stan_lock();
-                        st.brak_404.entry(pid.to_owned()).or_insert(zegar());
-                    }
-                    tokio::time::sleep(Duration::from_secs_f64(odstep_odpytania())).await;
+                Err(_) => {
+                    tokio::time::sleep(ODPYTANIE).await;
                     continue;
                 }
                 Ok(status) => {
-                    {
-                        let mut st = self.stan_lock();
-                        st.brak_404.remove(pid);
-                    }
                     let Some(p) = self.przebieg(pid) else {
                         break;
                     };
@@ -4253,7 +4218,7 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
                     if hq_rozmowy_koncowy(&p) {
                         break;
                     }
-                    tokio::time::sleep(Duration::from_secs_f64(odstep_odpytania())).await;
+                    tokio::time::sleep(ODPYTANIE).await;
                 }
             }
         }
@@ -4772,9 +4737,6 @@ impl Rejestr {
     }
 
     fn auto_dopisz_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>) -> bool {
-        if !auto_dopisek_wlaczony() {
-            return false;
-        }
         let zrodlo = {
             let z = jako_tekst(p.get("zrodlo"));
             if z.is_empty() { "wlasciciel".to_owned() } else { z }
@@ -5807,8 +5769,7 @@ impl Rejestr {
                 let mut st = self.stan_lock();
                 self.runda_wew(&mut st);
             }
-            let _ =
-                tokio::time::timeout(Duration::from_secs_f64(odstep_odpytania()), self.wewn.budzik.notified()).await;
+            let _ = tokio::time::timeout(ODPYTANIE, self.wewn.budzik.notified()).await;
         }
     }
 
@@ -6443,8 +6404,6 @@ impl Rejestr {
                             continue;
                         }
                         brak = true;
-                        let mut st = self.stan_lock();
-                        st.brak_404.entry(pid.clone()).or_insert(teraz);
                     }
                 }
             }
@@ -6501,7 +6460,6 @@ impl Rejestr {
             let mut st = self.stan_lock();
             if !istnieje {
                 st.konflikty.remove(&pid);
-                st.brak_404.remove(&pid);
                 st.pierwszy_blad.remove(&pid);
                 st.pierwszy_429.remove(&pid);
                 st.stop_ponowiony.remove(&pid);
