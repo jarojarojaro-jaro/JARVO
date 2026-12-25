@@ -435,7 +435,6 @@ pub fn enable_plugin(config: &Path, name: &str) -> Result<Vec<String>, Blad> {
 const FONT_URL: &str = "/dashboard-plugins/jarvo-hq/dist/fonts/fosfor.css";
 const AMBER: &str = "#ffb000";
 const BLUE: &str = "#89cff0";
-const BRAND_SWITCH: &str = ".jarvo-bialo-czerwony";
 
 fn rgb(hex_color: &str) -> Result<(i64, i64, i64), Blad> {
     let mut h = system::py_strip(hex_color).trim_start_matches('#').to_owned();
@@ -710,7 +709,7 @@ fn theme(entry: &Map<String, Value>, css: &str) -> Result<Map<String, Value>, Bl
     Ok(out)
 }
 
-fn set_default_theme(config: &Path, name: &str, switch_from: &[String]) -> Result<bool, Blad> {
+fn set_default_theme(config: &Path, name: &str) -> Result<bool, Blad> {
     if !config.exists() {
         return Ok(false);
     }
@@ -729,7 +728,7 @@ fn set_default_theme(config: &Path, name: &str, switch_from: &[String]) -> Resul
     let motyw = dash.get("theme");
     let dozwolony = match motyw {
         None | Some(Value::Null) => true,
-        Some(Value::String(s)) => s.is_empty() || s == "default" || switch_from.iter().any(|x| x == s),
+        Some(Value::String(s)) => s.is_empty() || s == "default",
         _ => false,
     };
     if !dozwolony {
@@ -766,31 +765,18 @@ pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
     }
     let out = home.join("dashboard-themes");
     fs::create_dir_all(&out).map_err(|e| Blad::systemu(e, &out))?;
-    let mut nazwy: Vec<String> = Vec::new();
     for entry_val in &themes {
         let entry = match entry_val {
             Value::Object(m) => m,
             _ => continue,
         };
         let body = theme(entry, &css)?;
-        let name = entry.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
-        nazwy.push(name.clone());
+        let name = entry.get("name").and_then(Value::as_str).unwrap_or("");
         let tekst = yaml::dump(&Value::Object(body));
         let cel = out.join(format!("{name}.yaml"));
         fs::write(&cel, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
     }
-    let marker = out.join(BRAND_SWITCH);
-    let old: Vec<String> = if !marker.exists() {
-        nazwy.iter().filter(|n| n.starts_with("fosfor")).cloned().collect()
-    } else {
-        Vec::new()
-    };
-    let changed = set_default_theme(&home.join("config.yaml"), &default, &old)?;
-    fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(&marker)
-        .map_err(|e| Blad::systemu(e, &marker))?;
+    let changed = set_default_theme(&home.join("config.yaml"), &default)?;
     let mut linia = format!("motywy Fosfor: {}", themes.len());
     if changed {
         linia.push_str(&format!(", domyślny: {default}"));

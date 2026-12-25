@@ -138,7 +138,6 @@ pub fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowan
         hermes_python: None,
         pierwsza: false,
         wznow_rutyny: false,
-        no_restart: false,
         podsumowanie: None,
         czekaj_skarbiec: 300.0,
         ustawienia_profili: None,
@@ -179,7 +178,6 @@ pub fn parsuj(app: &Path, env: &[(String, String)], argv: &[String]) -> Parsowan
                 "--bez-sekretow" => opcje.bez_sekretow = true,
                 "--first-run" => opcje.pierwsza = true,
                 "--resume-cron" => opcje.wznow_rutyny = true,
-                "--no-restart" => opcje.no_restart = true,
                 _ => {}
             }
             i += 1;

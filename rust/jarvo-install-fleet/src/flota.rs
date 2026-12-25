@@ -205,7 +205,6 @@ pub struct Opcje {
     pub hermes_python: Option<String>,
     pub pierwsza: bool,
     pub wznow_rutyny: bool,
-    pub no_restart: bool,
     pub podsumowanie: Option<String>,
     pub czekaj_skarbiec: f64,
     pub ustawienia_profili: Option<String>,
