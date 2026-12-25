@@ -3245,6 +3245,12 @@ fn check_evals(fleet: &fleet::Fleet, r: &mut Raport) -> Result<(), BladSkryptu> 
                 a.name
             ));
         }
+        let wpadki = path.with_file_name("wpadki.yaml");
+        if wpadki.exists() {
+            for blad in crate::evals_wpadki::sprawdz_plik(&fleet::load_yaml(&wpadki)?) {
+                r.err(format!("{}: wpadki: {blad}", a.name));
+            }
+        }
     }
     Ok(())
 }

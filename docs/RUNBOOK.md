@@ -71,6 +71,8 @@ Dowód: `jarvo skrypt przyrost zapisz przed.json` przed testem i `jarvo skrypt p
   z `--zapis`. Sieć wychodzi tylko do dostawców modeli (`--host` dokłada serwer): Telegram, poczta, publikacja,
   telefony i żywy Jarvo są nieosiągalne. Kopia znika po końcu, po Ctrl+C i po `kill`; po `kill -9` kasuje ją następne
   uruchomienie.
+- **`--czysto KATALOG`** daje zamiast kopii Twoich danych świeżą flotę z kodu Jarva: bez notatek, kluczy i katalogu domowego
+  (budowa raz na wersję, kilka minut). Usługę z tego komputera, np. most do modelu, wpuszcza `--port PORT`.
 - Kluczy piaskownica nie kopiuje, tylko podpina żywe pliki do odczytu. Jedyny zapis poza kopią to odnowiony token
   logowania w magazynie Hermesa: bez niego żywy Jarvo straciłby konto.
 

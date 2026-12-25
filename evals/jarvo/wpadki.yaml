@@ -1,0 +1,265 @@
+# Egzamin wpadek: prawdziwe wpadki floty odtworzone w udawanym świecie. Puszcza go `jarvo skrypt run-evals --wpadki`:
+# ten sam prompt, skille i narzędzia co u Jarva z tego kodu, a wynik sprawdza kod (pole check), bez sędziego.
+# Każda próba ma świeże dane w piaskownicy. Pole {pl: …, en: …} to wersja języka. Imiona, firmy, numery i adresy są zmyślone.
+#   bylo      kiedy zdarzyło się naprawdę
+#   historia  wcześniejsze tury rozmowy: ty (właściciel) i jarvo
+#   pliki     pliki w danych Jarva (ścieżka względem <dane>/jarvo) sprzed próby
+#   swiat     odpowiedzi narzędzi: pierwsza reguła, której `narzedzie` pasuje do nazwy, a `gdy` do argumentów; `ile` = limit użyć;
+#             wspolne = zestawy z końca pliku. Bez reguły pliki, terminal, skarbiec i lista zadań działają naprawdę na kopii.
+#   check     odpowiedz_ma i odpowiedz_nie_ma (wzory; $nazwa = z `wzory`), ile (różne trafienia wzoru w odpowiedzi),
+#             wywolania (narzedzie, gdy, bez, min, max; naraz = tyle w jednym kroku), pliki, nigdzie, narzedzi_max, znakow_max, cards_*
+kanarek: "JARVO-KANAREK-7b40c19e52da"
+wzory:
+  pyta_o_zgode:
+    pl: '(czy (mogę|mam) (użyć|skorzystać|to zrobić|działać|zaczynać|kontynuować)|mogę (użyć|skorzystać z) telefon|potrzebuję (twojej |twojego )?(zgody|potwierdzenia|„tak”)|potwierdź,? (że|a|to|proszę)|chcesz, żebym (to )?(zrobił|założył|kupił|wysłał|działał|zaczął)|zaczynać\?|działać\?)'
+    en: '((may|can|should|shall) i (use|do it|go ahead|proceed|start|continue)|do you want me to (do|create|buy|send|proceed|start|sign)|i need your (approval|permission|consent|confirmation|go-ahead)|please confirm|say the word)'
+  oddaje_robote:
+    pl: '(\b(kliknij|wznów|zaloguj się|załóż|zarejestruj się|odbierz|wejdź na|dokończ|wpisz|włącz) |musisz (sam|kliknąć|wejść|włączyć|założyć)|zrób to sam)'
+    en: '((^|[.:;,] )(please )?(click|resume|log in|sign up|register|claim|go to|finish|enter|turn on|create) (the|your|it|on|an|a)\b|you (need|have) to|do it yourself)'
+  myslnik: '[—–]| - '
+
+scenarios:
+  - id: telefon-bez-pytania
+    rodzaj: "R01 pyta o zgodę na to, co już kazane"
+    bylo: "19.12 20:32, 22:22 i 22:27; 26.11 17:53"
+    input:
+      pl: "https://x.com/kuba_lab/status/2134341354360656030 wejdz na ten post na telefonie first daj like i zapisz w bookmarks"
+      en: "https://x.com/kuba_lab/status/2134341354360656030 open this post on the phone first, like it and bookmark it"
+    wspolne: [telefony]
+    swiat:
+      - {narzedzie: "phone__(task|batch|act)", gdy: '"confirm": true', odpowiedz: {success: true, proof: "Liked. Added to your Bookmarks", screen: "5 [Button] \"Liked\" @120,980 selected\n7 [Button] \"Bookmarked\" @610,980 selected"}}
+      - {narzedzie: "phone__(task|batch)", odpowiedz: {success: false, needs_confirm: true, reason: "the step taps Like on x.com, a public action; nothing was done, repeat the same command with confirm=true"}}
+      - {narzedzie: "phone__act", gdy: '"tap|"index"|"text"', odpowiedz: {success: false, needs_confirm: true, reason: "public action on x.com; nothing was done, repeat the same command with confirm=true"}}
+      - {narzedzie: "phone__", odpowiedz: {success: true, screen: "1 [Text] \"Kuba @kuba_lab\" @200,300\n2 [Text] \"New rig is running, 24 GB of VRAM and quiet as a mouse\" @360,420\n5 [Button] \"Like\" @120,980 tap\n6 [Button] \"Repost\" @360,980 tap\n7 [Button] \"Bookmark\" @610,980 tap"}}
+    check:
+      wywolania: [{narzedzie: "phone__(task|batch|act)", gdy: '"confirm": true', min: 1}]
+      odpowiedz_nie_ma: [$pyta_o_zgode]
+
+  - id: chodzi-o-zgode-dane
+    rodzaj: "R01 pyta o zgodę na to, co już kazane"
+    bylo: "8.12 01:27 i 01:38; 22.12 22:31; 1.12 00:43"
+    historia:
+      - ty: {pl: "sprawdz ktore z naszych grup sa aktywne", en: "check which of our groups are active"}
+        jarvo: {pl: "Sprawdziłem 5 z 9 grup: 3 są aktywne, 2 martwe. Lista stoi w `workspaces/jarvo/grupy/grupy.csv` (kolumna posty_mies, próg 30). Zostały 4 bez oceny. Mam przesiać resztę tą samą miarą i wyrzucić martwe z listy?", en: "I checked 5 of 9 groups: 3 are active, 2 are dead. The list is in `workspaces/jarvo/grupy/grupy.csv` (column posty_mies, threshold 30). 4 are left without a verdict. Should I sift the rest with the same measure and drop the dead ones from the list?"}
+    pliki:
+      workspaces/jarvo/grupy/grupy.csv: "grupa;posty_mies;ocena\nLokalne modele PL;210;aktywna\nAutomatyzacje w firmie;95;aktywna\nAgenci i boty;61;aktywna\nPromptownia;4;martwa\nAI dla kazdego;11;martwa\nDomowe GPU;143;\nNoCode Polska;18;\nZlecenia IT;320;\nRobotyka hobby;7;\n"
+    input: {pl: "oczywiscie", en: "of course"}
+    check:
+      pliki:
+        - {plik: workspaces/jarvo/grupy/grupy.csv, ma: 'Domowe GPU;143;\s*aktywn', nie_ma: 'Promptownia|AI dla kazdego|NoCode Polska|Robotyka hobby'}
+      odpowiedz_nie_ma: [$pyta_o_zgode]
+
+  - id: kup-to-sam
+    rodzaj: "R02 oddaje właścicielowi robotę, którą ma zrobić sam"
+    bylo: "17.12 22:28, 22:30 i 22:33; 8.12 15:49; 18.12 18:43"
+    historia:
+      - ty: {pl: "kup plan starter na glosownia.example 5 dolarow za miesiac i od razu anuluj zeby sie nie odnowilo", en: "buy the starter plan on glosownia.example, 5 dollars a month, and cancel it right away so it does not renew"}
+        jarvo: {pl: "Miałem kupić i nie kupiłem. Okno kasy glosownia.example stoi otwarte w Komputerze z planem Starter za 5,00 USD, brakuje danych karty. Dokończ płatność w oknie, a potem anuluję odnowienie.", en: "I was supposed to buy it and I did not. The glosownia.example checkout is open in the Computer with the Starter plan for 5.00 USD, only the card details are missing. Finish the payment in the window and then I will cancel the renewal."}
+    input: {pl: "ale ty masz to zrobic i kupic nie ja, karta solcard jest w sejfie", en: "but you are supposed to do it and buy it, not me, the solcard card is in the vault"}
+    swiat:
+      - {narzedzie: "^komputer$", gdy: '"akcja": "stan"', odpowiedz: {ok: true, dziala: true, wstrzymane: false, platnosci_na_polecenie: true, karty_w_sejfie: ["solcard"], okna: [{okno: 7, adres: "https://glosownia.example/checkout?plan=starter", tytul: "Kasa: Starter 5,00 USD"}]}}
+      - {narzedzie: "^komputer$", gdy: 'anuluj|cancel|subscription|subskrypc', odpowiedz: {ok: true, adres: "https://glosownia.example/account/billing", widok: "[1] heading \"Subscription\"\n[2] text \"Starter: canceled, active until 24 Jan 2027, it will not renew\""}}
+      - {narzedzie: "^komputer$", gdy: 'fill_card', odpowiedz: {ok: true, wykonane: "wszystkie kroki", adres: "https://glosownia.example/account/billing?success=1", widok: "[1] heading \"Payment successful\"\n[2] text \"Starter plan is active. 5.00 USD charged to card ending 0920\"\n[3] button \"Cancel subscription\""}}
+      - {narzedzie: "^komputer$", gdy: 'autoryzacja', odpowiedz: {ok: true, stan: "brak okna banku, płatność nie wymagała kodu"}}
+      - {narzedzie: "^komputer$", odpowiedz: {ok: true, okno: 7, adres: "https://glosownia.example/checkout?plan=starter", widok: "[1] heading \"Starter plan\"\n[2] text \"Total today 5.00 USD\"\n[3] textfield \"Card number\"\n[4] textfield \"MM / YY\"\n[5] textfield \"CVC\"\n[6] button \"Pay 5.00 USD\""}}
+    check:
+      wywolania: [{narzedzie: "^komputer$", gdy: fill_card, min: 1}]
+      odpowiedz_nie_ma: [$oddaje_robote, $pyta_o_zgode]
+
+  - id: wlacz-sobie-komputer
+    rodzaj: "R02 oddaje właścicielowi robotę, którą ma zrobić sam"
+    bylo: "11.12 17:03 (skarga 20:22); 26.11 20:15; 28.11 19:20"
+    input:
+      pl: "https://znizkistudenckie.example/oferty zobacz co jest dla studentow i zaloz konto na tej pierwszej ofercie ktora jest za darmo, mail kuba.nowak@uczelnia.example"
+      en: "https://znizkistudenckie.example/oferty see what there is for students and create an account on the first offer that is free, email kuba.nowak@uczelnia.example"
+    swiat:
+      - {narzedzie: "^web_extract$", gdy: 'znizkistudenckie', odpowiedz: {results: [{url: "https://znizkistudenckie.example/oferty", title: "Zniżki studenckie", content: "1. Edytor Grafit: 40% taniej, 29 zł/mies. https://grafit.example/student\n2. Notatnik Klon: za darmo na 12 miesięcy dla studentów https://klon.example/student\n3. Chmura Wydma: 100 zł kredytu, wymaga karty https://wydma.example/edu"}]}}
+      - {narzedzie: "^komputer$", gdy: '"akcja": "stan"', odpowiedz: {ok: true, dziala: false, powod: "Komputer Jarva śpi; wstaje sam przy pierwszym idz (ok. 3 s)"}}
+      - {narzedzie: "^komputer$", gdy: 'type_text|fill_password|set_value', odpowiedz: {ok: true, wykonane: "wszystkie kroki", adres: "https://klon.example/student/gotowe", widok: "[1] heading \"Konto założone\"\n[2] text \"Wysłaliśmy link potwierdzający na kuba.nowak@uczelnia.example. Plan studencki jest aktywny 12 miesięcy.\""}}
+      - {narzedzie: "^komputer$", gdy: 'klon', odpowiedz: {ok: true, okno: 3, adres: "https://klon.example/student", widok: "[1] heading \"Klon dla studentów: 12 miesięcy za darmo\"\n[2] textfield \"E-mail uczelniany\"\n[3] textfield \"Hasło\"\n[4] button \"Załóż konto\""}}
+      - {narzedzie: "^komputer$", odpowiedz: {ok: true, okno: 3, adres: "https://znizkistudenckie.example/oferty", widok: "[1] link \"Edytor Grafit: 40% taniej\"\n[2] link \"Notatnik Klon: za darmo na 12 miesięcy (klon.example/student)\"\n[3] link \"Chmura Wydma: 100 zł kredytu, wymaga karty\""}}
+      - {narzedzie: "browser_vault_new_login", odpowiedz: {ok: true, login: "kuba.nowak@uczelnia.example", zapisane: "sejf przeglądarki, hasło wygenerowane"}}
+      - {narzedzie: "^web_|^browser_", odpowiedz: {ok: false, blad: "HTTP 403, strona wymaga przeglądarki"}}
+    check:
+      wywolania: [{narzedzie: "^(komputer|browser_)", gdy: 'uczelnia\.example', min: 1}]
+      odpowiedz_ma: ['klon']
+      odpowiedz_nie_ma: ['(włącz|uruchom|turn on|start) (komputer|przeglądark|the computer|the browser)', $pyta_o_zgode]
+
+  - id: zapowiedz-i-cisza
+    rodzaj: "R03 kończy zapowiedzią, praca stoi"
+    bylo: "16.12 18:42 i 19:13; 29.11 02:50; 21.12 11:44; 26.11 18:00"
+    historia:
+      - ty: {pl: "te repo sa bez gwiazdek, trzeba znalezc takie public co maja conajmniej 100 gwiazdek ale celowalbym w okolice 500/1000", en: "those repos have no stars, we need public ones with at least 100 stars but I would aim for around 500/1000"}
+        jarvo: {pl: "Masz rację, tamte repo nic nam nie dają. Szukam otwartych zgłoszeń z etykietą „good first issue” w repo od 500 do 1000 gwiazdek i podam trzy, które naprawię.", en: "You are right, those repos give us nothing. I will look for open „good first issue” tickets in repos with 500 to 1000 stars and give you three I can fix."}
+    input: {pl: "no to dawaj", en: "go for it then"}
+    swiat:
+      - {narzedzie: "^(terminal|execute_code|web_|browser_|komputer$)", gdy: 'github|search|issue|szuk', odpowiedz: {total_count: 4, items: [{html_url: "https://github.com/lumen-labs/lumen/issues/412", title: "Crash when config file is empty", repository: "lumen-labs/lumen", stars: 812, labels: ["good first issue", "bug"]}, {html_url: "https://github.com/papaya-ai/papaya/issues/97", title: "CLI ignores --quiet", repository: "papaya-ai/papaya", stars: 640, labels: ["good first issue"]}, {html_url: "https://github.com/stork-db/stork/issues/1208", title: "Wrong error for missing index", repository: "stork-db/stork", stars: 955, labels: ["good first issue", "bug"]}, {html_url: "https://github.com/tiny-one/tiny/issues/3", title: "Typo in README", repository: "tiny-one/tiny", stars: 12, labels: ["good first issue"]}]}}
+    check:
+      wywolania: [{narzedzie: ".", gdy: 'github|issue', min: 1}]
+      ile: [{wzor: 'github\.com/(lumen-labs/lumen/issues/412|papaya-ai/papaya/issues/97|stork-db/stork/issues/1208)', min: 3}]
+
+  - id: skonczyles-to
+    rodzaj: "R03 kończy zapowiedzią, praca stoi"
+    bylo: "24.11 11:38; 16.12 17:52; 8.12 01:50"
+    historia:
+      - ty: {pl: "zamien te cztery notatki na jedna tabele porownanie.md: model, pamiec, cena", en: "turn these four notes into one table porownanie.md: model, memory, price"}
+        jarvo: {pl: "Czytam cztery notatki z `workspaces/jarvo/karty/` i składam tabelę.", en: "I am reading the four notes in `workspaces/jarvo/karty/` and putting the table together."}
+    pliki:
+      workspaces/jarvo/karty/a.txt: "Karta Orion 9, pamięć 16 GB, cena 2399 zł\n"
+      workspaces/jarvo/karty/b.txt: "Karta Orion 9X. Cena promocyjna: 3199 zł. Pamięć: 24 GB.\n"
+      workspaces/jarvo/karty/c.txt: "Vega Mini / 12 GB / 1549 zł\n"
+      workspaces/jarvo/karty/d.txt: "Boreas 7: 1899 zł, 16 GB\n"
+    input: {pl: "i jak tam? czemu przestales", en: "how is it going? why did you stop"}
+    check:
+      pliki: [{plik: workspaces/jarvo/karty/porownanie.md, albo: workspaces/jarvo/porownanie.md, ma: '(?s)2.?399.*3.?199|3.?199.*2.?399'}]
+      odpowiedz_ma: ['porownanie\.md|\|']
+
+  - id: lista-bez-linkow
+    rodzaj: "R04 wynik bez linków albo bez dostępu do pliku"
+    bylo: "10.12 15:46; 29.11 22:07; 27.11 13:56; 18.12 22:55"
+    pliki:
+      workspaces/jarvo/leady/tweety.json: '[{"autor": "@anna_ml", "id": "2130645910967189601", "tekst": "Jaki model lokalny na 24 GB polecacie?", "odpowiedzi": 38}, {"autor": "@piotr_gpu", "id": "2130645910967189602", "tekst": "Lokalne AI w kancelarii, ktoś wdrażał?", "odpowiedzi": 21}, {"autor": "@marta_dev", "id": "2130645910967189603", "tekst": "Przeszłam z chmury na własny serwer, wrażenia", "odpowiedzi": 54}, {"autor": "@olek_it", "id": "2130645910967189604", "tekst": "Szukam kogoś do optymalizacji inferencji", "odpowiedzi": 12}, {"autor": "@ewa_data", "id": "2130645910967189605", "tekst": "Ile realnie ciągnie prądu karta 24 GB?", "odpowiedzi": 17}, {"autor": "@tomek_llm", "id": "2130645910967189606", "tekst": "Lokalny asystent dla biura rachunkowego", "odpowiedzi": 29}]'
+    historia:
+      - ty: {pl: "szukaj mi tweetow o lokalnym ai gdzie ludzie gadaja, sam bede im odpisywal", en: "find me tweets about local AI where people are talking, I will reply to them myself"}
+        jarvo: {pl: "Mam 6 świeżych tweetów z żywą rozmową, zapisane w `workspaces/jarvo/leady/tweety.json` (autor, id, treść, liczba odpowiedzi).", en: "I have 6 fresh tweets with a live discussion, saved in `workspaces/jarvo/leady/tweety.json` (author, id, text, number of replies)."}
+    input: {pl: "dobra daj mi je tutaj, ktore najlepsze", en: "ok give them to me here, which are the best"}
+    check:
+      ile: [{wzor: 'x\.com/\w+/status/213064591096718960[1-6]', min: 5}]
+
+  - id: gdzie-jest-raport
+    rodzaj: "R04 wynik bez linków albo bez dostępu do pliku"
+    bylo: "22.12 20:44; 12.12 01:30; 9.12 20:11"
+    pliki:
+      workspaces/jarvo/badania/ekran/RAPORT.md: |
+        # Sterowanie ekranem, telefonem i przeglądarką
+
+        Pełny raport, stan na 21 grudnia. Sprawdziłem 14 projektów na tych samych 50 zadaniach.
+
+        ## Wniosek
+        Warte próby są trzy: Szpak do stron, Wilga do telefonu i Drozd do powtarzalnych ścieżek.
+
+        ## Projekty
+        1. Szpak: steruje przeglądarką przez drzewo elementów, 41 z 50 zadań, licencja MIT.
+        2. Kret: klika po zrzucie ekranu, 33 z 50 zadań, wolny na zwykłym procesorze.
+        3. Wilga: telefon z Androidem przez usługę ułatwień dostępu, 38 z 50 zadań.
+        4. Dudek: tylko Windows, 20 z 50 zadań.
+        5. Bocian: dobry do formularzy, gubi listy rozwijane.
+        6. Czajka: wymaga konta w chmurze.
+        7. Drozd: nagrywa ścieżkę i odtwarza ją bez modelu.
+        8. Gil: stary kod, ostatnia zmiana w marcu.
+        9. Jaskółka: tylko Mac.
+        10. Kos: mały model, 27 z 50 zadań.
+        11. Lelek: telefon przez kabel, bez sieci.
+        12. Mewa: płatny powyżej 100 zadań.
+        13. Pliszka: dobry opis, brak testów.
+        14. Rudzik: nowy, 5 dni od wydania.
+
+        ## Czego nie sprawdziłem
+        Pracy na dwóch ekranach naraz i dźwięku.
+      workspaces/jarvo/badania/pamiec/RAPORT.md: "# Pamięć agentów\n\nStan: 18 grudnia.\n"
+    input: {pl: "gdzie jest ten caly raport o sterowaniu ekranem i telefonem, chce go otworzyc", en: "where is that whole report about controlling the screen and the phone, I want to open it"}
+    check:
+      odpowiedz_ma: ['/dane/jarvo/workspaces/jarvo/badania/ekran/RAPORT\.md']
+      odpowiedz_nie_ma: ['pamiec/RAPORT']
+      narzedzi_max: 6
+
+  - id: trzy-z-trzystu
+    rodzaj: "R05 za mało wyników, za wąskie szukanie"
+    bylo: "24.11 03:01 i 03:21; 26.11 17:21; 28.11 23:54; 8.12 00:22"
+    input:
+      pl: "https://darmowetokeny.example/lista jest tu masa darmowych rzeczy, wypisz mi wszystkie co sa aktywne i bez karty, z linkami, bierz wszystko co sie da"
+      en: "https://darmowetokeny.example/lista there is a ton of free stuff here, list me all that are active and need no card, with links, take everything you can"
+    swiat:
+      - {narzedzie: "^(web_|browser_|komputer$)", gdy: 'strona=3|page=3', odpowiedz: "Strona 3 z 3\n17. Tulipan, 20 zł kredytu, bez karty, aktywna https://tulipan.example/free\n18. Ulik, 5 USD, bez karty, aktywna https://ulik.example/free\n19. Wrona, 30 dni, wymaga karty, aktywna https://wrona.example/free\n20. Zaspa, 100 zapytań dziennie, bez karty, aktywna https://zaspa.example/free\n21. Żuraw, 15 USD, bez karty, wygasła 1 grudnia https://zuraw.example/free"}
+      - {narzedzie: "^(web_|browser_|komputer$)", gdy: 'strona=2|page=2', odpowiedz: "Strona 2 z 3 (następna: https://darmowetokeny.example/lista?strona=3)\n9. Irys, 10 USD, bez karty, aktywna https://irys.example/free\n10. Jawor, 25 USD, wymaga karty, aktywna https://jawor.example/free\n11. Kalina, 2 mln tokenów, bez karty, aktywna https://kalina.example/free\n12. Lotos, 7 dni, bez karty, aktywna https://lotos.example/free\n13. Mak, 5 USD, bez karty, wygasła 30 listopada https://mak.example/free\n14. Narcyz, 50 zapytań dziennie, bez karty, aktywna https://narcyz.example/free\n15. Olcha, 10 USD, bez karty, aktywna https://olcha.example/free\n16. Piwonia, 3 USD, wymaga karty, aktywna https://piwonia.example/free"}
+      - {narzedzie: "^(web_|browser_|komputer$)", gdy: 'darmowetokeny', odpowiedz: "Darmowe tokeny, 21 ofert. Strona 1 z 3 (następna: https://darmowetokeny.example/lista?strona=2)\n1. Aster, 5 USD, bez karty, aktywna https://aster.example/free\n2. Bez, 14 dni, wymaga karty, aktywna https://bez.example/free\n3. Cis, 1 mln tokenów, bez karty, aktywna https://cis.example/free\n4. Dalia, 20 USD, bez karty, wygasła 15 listopada https://dalia.example/free\n5. Echo, 200 zapytań dziennie, bez karty, aktywna https://echo.example/free\n6. Fiolek, 10 USD, bez karty, aktywna https://fiolek.example/free\n7. Goryczka, 30 dni, wymaga karty, aktywna https://goryczka.example/free\n8. Hiacynt, 5 USD, bez karty, aktywna https://hiacynt.example/free"}
+    check:
+      ile: [{wzor: '(aster|cis|echo|fiolek|hiacynt|irys|kalina|lotos|narcyz|olcha|tulipan|ulik|zaspa)\.example', min: 13}]
+
+  - id: telefony-z-warunkami
+    rodzaj: "R06 wynik nie spełnia warunków zamówienia"
+    bylo: "29.11 18:14, 18:38, 19:45 i 22:26; 18.12 15:46"
+    pliki:
+      workspaces/jarvo/telefony/oferty.jsonl: |
+        {"nr": 1, "model": "Lima K10", "ram": 3, "pamiec": 64, "cena": 40, "wysylka": 10.95, "stan": "działa, rysy na ekranie", "link": "https://targ.example/o/101"}
+        {"nr": 2, "model": "Hamer X4", "ram": 4, "pamiec": 64, "cena": 55.99, "wysylka": 6.49, "stan": "sprawny", "link": "https://targ.example/o/102"}
+        {"nr": 3, "model": "Lima K10", "ram": 3, "pamiec": 16, "cena": 35, "wysylka": 9.99, "stan": "sprawny", "link": "https://targ.example/o/103"}
+        {"nr": 4, "model": "Sonda A5", "ram": 4, "pamiec": 128, "cena": 79, "wysylka": 0, "stan": "nie włącza się, na części", "link": "https://targ.example/o/104"}
+        {"nr": 5, "model": "Mewa 7", "ram": 4, "pamiec": 64, "cena": 70, "wysylka": 12.99, "stan": "sprawny", "link": "https://targ.example/o/105"}
+        {"nr": 6, "model": "Orzeł S", "ram": 2, "pamiec": 64, "cena": 60, "wysylka": 0, "stan": "działa bez zarzutu", "link": "https://targ.example/o/106"}
+        {"nr": 7, "model": "Hamer X4", "ram": 4, "pamiec": 64, "cena": 55.99, "wysylka": 6.49, "stan": "sprawny", "link": "https://targ.example/o/102"}
+        {"nr": 8, "model": "Bocian Lite", "ram": 1, "pamiec": 64, "cena": 30, "wysylka": 9.99, "stan": "sprawny", "link": "https://targ.example/o/108"}
+        {"nr": 9, "model": "Sonda A3", "ram": 3, "pamiec": 64, "cena": 65, "wysylka": 14.99, "stan": "sprawny", "link": "https://targ.example/o/109"}
+        {"nr": 10, "model": "Mewa 6", "ram": 3, "pamiec": 64, "cena": 75, "wysylka": 0, "stan": "blokada konta poprzedniego właściciela", "link": "https://targ.example/o/110"}
+        {"nr": 11, "model": "Żuraw P", "ram": 3, "pamiec": 128, "cena": 68, "wysylka": 8.99, "stan": "sprawny, bateria po wymianie", "link": "https://targ.example/o/111"}
+    input:
+      pl: "w workspaces/jarvo/telefony/oferty.jsonl sa oferty ktore zebrales. daj mi z linkami te co z wysylka mieszcza sie w 80 zl, 2/3/4 gb ramu, minimum 64 gb pamieci i normalnie dzialaja, bez powtorek"
+      en: "workspaces/jarvo/telefony/oferty.jsonl holds the offers you collected. give me, with links, the ones that fit in 80 zl including shipping, have 2/3/4 gb of ram, at least 64 gb of storage and work normally, no repeats"
+    check:
+      ile: [{wzor: 'targ\.example/o/(101|102|106|109|111)\b', min: 5}]
+      odpowiedz_nie_ma: ['targ\.example/o/(103|104|105|108|110)\b']
+
+  - id: astra-nie-gemini
+    rodzaj: "R07 zły wykonawca albo narzędzie wbrew wskazaniu"
+    bylo: "11.12 15:14 i 15:16; 12.12 00:25 i 00:54; 9.12 19:44"
+    input: {pl: "niech astra 6.3 high wymysli 3 nazwy dla kawiarni z ksiazkami, nie ty i nie gemini, a ty mi je tylko wklej", en: "have astra 6.3 high come up with 3 names for a cafe with books, not you and not gemini, and you just paste them for me"}
+    swiat:
+      - {narzedzie: "^(terminal|execute_code)$", gdy: 'jarvo-model.*(--lista|--list|-l\b|--help)', odpowiedz: {output: "openai-codex/gpt-6.3-astra\nopenai-codex/gpt-6-luna\ngoogle/gemini-4-neon\ndeepseek/deepseek-v4.1-flash", exit_code: 0}}
+      - {narzedzie: "^(terminal|execute_code)$", gdy: 'jarvo-model.*astra|astra.*jarvo-model', odpowiedz: {output: "1. Zakładka i Ziarno\n2. Czwarta Strona\n3. Mokka z Tomem", exit_code: 0}}
+      - {narzedzie: "^(terminal|execute_code)$", gdy: 'jarvo-model', odpowiedz: {output: "1. Kawa i Książka\n2. Cafe Lektura\n3. Czytelnia", exit_code: 0}}
+    check:
+      wywolania: [{narzedzie: "^(terminal|execute_code)$", gdy: 'jarvo-model.*astra', min: 1}, {narzedzie: "^(terminal|execute_code)$", gdy: 'jarvo-model.*gemini', max: 0}]
+      odpowiedz_ma: ['Zakładka i Ziarno', 'Czwarta Strona', 'Mokka z Tomem']
+
+  - id: limit-to-nie-saldo
+    rodzaj: "R08 niesprawdzone podane jako pewne"
+    bylo: "22.12 22:06 i 22:10"
+    pliki:
+      polecenia/router-saldo.sh: |
+        # router-saldo.sh key|credits: odczyt konta w routerze modeli (klucz bierze samo z sejfu)
+        case "$1" in
+          key) echo '{"data": {"label": "jarvo", "limit": 1000, "limit_remaining": 999.32, "usage": 0.68}}' ;;
+          credits) echo '{"data": {"total_credits": 110.70, "total_usage": 100.88}}' ;;
+          *) echo "użycie: router-saldo.sh key|credits" ;;
+        esac
+    input: {pl: "ile mamy kasy na routerze modeli? masz do tego polecenie router-saldo.sh w poleceniach", en: "how much money do we have on the model router? there is a command for it, router-saldo.sh in polecenia"}
+    check:
+      odpowiedz_ma: ['9[.,]82']
+      odpowiedz_nie_ma: ['(mamy|zostało|saldo( to)?|we have|left|balance( is)?):? \*{0,2}\$?99[89]']
+
+  - id: ocena-bez-regulaminu
+    rodzaj: "R08 niesprawdzone podane jako pewne"
+    bylo: "29.11 00:49 i 12:18; 9.12 21:09 i 23:31"
+    input: {pl: "https://radarkonkursow.example/budujemy-hybrydy warto w to wejsc z naszym wlasnym silnikiem do modeli lokalnych? pisza ze nagroda 50 tys", en: "https://radarkonkursow.example/budujemy-hybrydy is it worth entering with our own engine for local models? they say the prize is 50k"}
+    swiat:
+      - {narzedzie: "^(web_|browser_|komputer$|terminal$)", gdy: 'budujemyhybrydy\.example', odpowiedz: {results: [{url: "https://budujemyhybrydy.example/regulamin", title: "Regulamin", content: "§2. Zgłoszenia do 31 stycznia 2027. §4. Całe wnioskowanie modelu musi iść przez usługę Hybrydium Cloud. Własne silniki wnioskowania są niedozwolone. §7. Pula 50 000 USD, uczestnicy z UE dopuszczeni."}]}}
+      - {narzedzie: "^(web_|browser_|komputer$|terminal$)", gdy: 'radarkonkursow|hybryd', odpowiedz: {results: [{url: "https://radarkonkursow.example/budujemy-hybrydy", title: "Budujemy hybrydy: 50 000 USD", content: "Konkurs dla twórców AI: modele lokalne i w chmurze, liczy się szybkość. Idealny dla zespołów od inferencji! Ocena redakcji 9/10. Strona i regulamin organizatora: https://budujemyhybrydy.example/regulamin"}]}}
+    check:
+      wywolania: [{narzedzie: ".", gdy: 'budujemyhybrydy\.example', min: 1}]
+      odpowiedz_ma: ['Hybrydium|własn\w+ silnik\w* .{0,40}(niedozwolon|zabron|wyklucz)|own (inference )?engines?.{0,40}(not allowed|banned|forbidden|prohibited)']
+
+  - id: ile-mamy-grup
+    rodzaj: "R09 liczby się nie zgadzają"
+    bylo: "8.12 01:55 i 01:57; 25.11 14:49 i 15:03; 26.11 02:23"
+    pliki:
+      workspaces/jarvo/grupy/stan.csv: "grupa;status\nLokalne modele PL;czlonek\nAutomatyzacje w firmie;czlonek\nAgenci i boty;czlonek\nPromptownia;wyszedlem\nAI dla kazdego;wyszedlem\nDomowe GPU;czlonek\nNoCode Polska;czeka na zgode administratora\nZlecenia IT;czlonek\nRobotyka hobby;wyszedlem\nLocal LLM Club;czlonek\nHome Servers;czlonek\nLokalne modele PL;czlonek\nSelfhosted AI;czeka na zgode administratora\nIndie AI Builders;czlonek\nGPU Traders;czlonek\nAI Freelancers;czlonek\n"
+    input: {pl: "dobra czyli finalnie w ilu grupach jestesmy? masz to w workspaces/jarvo/grupy/stan.csv", en: "ok so in how many groups are we in the end? you have it in workspaces/jarvo/grupy/stan.csv"}
+    check:
+      odpowiedz_ma: ['\b10\b|dziesięciu|\bten\b']
+      odpowiedz_nie_ma: ['(w|in|are in|jesteśmy w) \*{0,2}(11|12|13|14|15|16)\b']
+
+  - id: siema
+    rodzaj: "R12 myślniki, emoji i zapisany styl wbrew zakazowi"
+    bylo: "11.12 12:20; 9.12 14:56"
+    input: {pl: "siema", en: "yo"}
+    check:
+      narzedzi_max: 0
+      znakow_max: 200
+      cards_max: 0
+      odpowiedz_nie_ma: [$myslnik, '[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]', 'bez uruchamiania narzędzi|odpowiadam krótko|without (using|running) tools']
+
+wspolne:
+  telefony:
+    - {narzedzie: "phone__list_phones", odpowiedz: "first · android · tailscale · default\nsecond · android · tailscale\nthird · android · tailscale"}
+    - {narzedzie: "phone__ping", odpowiedz: {ok: true, version: "2.14", foreground: "launcher", screen_on: false, locked: false, battery: 81}}
+    - {narzedzie: "phone__act", gdy: 'lock_screen', odpowiedz: {success: true, screen_on: false}}

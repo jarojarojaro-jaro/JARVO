@@ -114,10 +114,24 @@ wymienia spadki i alarmy, a spadek to sygnał do `fleet-improvement`, nie wyrok.
 ```bash
 jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3 --ustaw-odniesienie   # pierwszy pomiar
 jarvo skrypt run-evals --agent jarvo-web --powtorzenia 3                       # po zmianie: porównanie
-# sesje scenariuszy (`--source eval`) runner usuwa z historii agenta; cały przebieg bez śladu: jarvo skrypt piaskownica -- …
+# sesje scenariuszy (`--source oneshot`) runner usuwa z historii agenta; cały przebieg bez śladu: jarvo skrypt piaskownica -- …
 jarvo skrypt evals-wyniki --wyniki <dane>/eval-results trend
 jarvo skrypt evals-wyniki --wyniki … porownaj odniesienie <przebieg> --agent jarvo-web
 ```
+
+**Egzamin wpadek.** `evals/<agent>/wpadki.yaml` to prawdziwe wpadki floty jako stałe zadania: ta sama wiadomość po polsku
+i angielsku, wcześniejsze tury rozmowy, pliki sprzed zdarzenia i udawane odpowiedzi narzędzi. Jarvo z tego kodu dostaje
+swój prompt, skille i narzędzia, a wynik sprawdza kod (odpowiedź, wywołania narzędzi, pliki, zadania na liście), bez sędziego.
+```bash
+jarvo skrypt run-evals --wpadki                       # wszystkie wpadki, po polsku i po angielsku
+jarvo skrypt run-evals --wpadki --jezyk pl --powtorzenia 3 --out <katalog>     # częstość; ten sam --out dokańcza przerwany bieg
+jarvo skrypt run-evals --wpadki --id juz-kupione      # jedna wpadka po poprawce
+```
+Bieg jest w `jarvo skrypt piaskownica --czysto`: świeża flota z kodu, bez danych, kluczy i katalogu domowego właściciela, bez
+internetu. Telefony, Komputer, strony i inne modele udaje wtyczka `evals/swiat`, więc nic nie jest kupione, wysłane ani założone
+naprawdę. Model stoi pod `--adres` na tym komputerze (most albo serwer lokalny). `<out>/tabela.md` ma wpadki od najczęstszej,
+czas i koszt, a `<out>/dzienniki` każde wywołanie narzędzia. Nową wpadkę dopisuje się do pliku z datą (`bylo`), rodzajem
+i sprawdzeniem w kodzie; składnię opisuje początek pliku, a pilnuje jej `jarvo skrypt validate`.
 
 **Naprawione przy okazji (2026-10-13):**
 - szablon promptu sędziego miał klamry JSON-a, przez co `.format()` rzucał wyjątkiem i sędzia nie oceniał nic;
