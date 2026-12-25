@@ -2225,6 +2225,11 @@ mod linuks {
         obraz: Option<Obraz>,
     }
 
+    /// Program działa dalej sam, a silnik odbiera jego koniec: bez tego zamknięty zostaje procesem zombie.
+    fn odbierz_w_tle(mut proc: std::process::Child) {
+        std::thread::spawn(move || proc.wait());
+    }
+
     fn wnck_str(p: *const c_char) -> Option<String> {
         if p.is_null() {
             None
@@ -3912,12 +3917,13 @@ mod linuks {
                     }
                 }
             }
+            let pid = proc.id();
+            odbierz_w_tle(proc);
             if nowe.is_null() {
                 return Ok(json!({
                     "ok": true,
                     "tekst": format!(
-                        "{nazwa} uruchomiony (pid {}), ale okno nie pojawiło się w {} s: czekaj okno albo zobacz",
-                        proc.id(),
+                        "{nazwa} uruchomiony (pid {pid}), ale okno nie pojawiło się w {} s: czekaj okno albo zobacz",
                         fmt_g(sekundy)
                     )
                 }));
@@ -4407,6 +4413,18 @@ mod linuks {
             let piksele = &ppm[ppm.len() - px.len()..];
             let roznica: u64 = piksele.iter().zip(&px).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
             assert!(roznica / (px.len() as u64) < 6, "średnia różnica za duża: {roznica}");
+        }
+
+        #[test]
+        fn zamkniety_program_nie_zostaje_zombie() {
+            let proc = Command::new("true").spawn().unwrap();
+            let wpis = format!("/proc/{}", proc.id());
+            odbierz_w_tle(proc);
+            let koniec = Instant::now() + Duration::from_secs(5);
+            while Path::new(&wpis).exists() {
+                assert!(Instant::now() < koniec, "{wpis} dalej jest: zombie");
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
 
         #[test]
