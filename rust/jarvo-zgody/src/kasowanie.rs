@@ -3,19 +3,20 @@
 //! obsługuje `crate::python::kasowania_pythona`, a my udostępniamy `zabijanie_pid` i `zagniezdzone_polecenie`.
 
 use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENIA_PUSTE};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use fancy_regex::{Captures, Regex as FancyRegex};
+use fancy_regex::Regex as FancyRegex;
 use serde_json::Value;
 
-use crate::powloka::{Arg, Polecenie, Slowo, analizuj_terminal, opcje, plaski, sciezki_celu};
+use crate::powloka::{
+    Arg, Jezyk, PRZECINEK, Polecenie, Slowo, analizuj_kod, glob_znak, odglob_znak, opcje, plaski, sciezki_celu,
+};
 use crate::sciezki::{Miejsca, klucz, poczatek, pokaz, realna, skladnik, skladniki, wewnatrz};
 
 // Stałe z sekcji strażnika kasowania (i początek pliku Pythona potrzebny w tej części).
@@ -58,7 +59,7 @@ pub const POWLOKI: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "ash", "mksh"
 const KASUJACE_PROGRAMY: &[&str] = &["rm", "shred", "unlink"];
 const ZABIJAJACE: &[&str] = &["kill", "pkill", "killall"];
 /// Kasowanie w PowerShellu (`Remove-Item` i skróty) i w cmd (`del`, `rd`).
-const KASUJACE_WINDOWS: &[&str] = &["remove-item", "ri", "del", "erase", "rd"];
+const KASUJACE_WINDOWS: &[&str] = &["remove-item", "del", "erase", "rd"];
 const ZABIJAJACE_WINDOWS: &[&str] = &["taskkill", "stop-process", "spps"];
 const URUCHAMIACZE: &[&str] = &["uv", "poetry", "pipenv", "pdm", "rye", "hatch"];
 const URUCHAMIACZE_Z_WARTOSCIA: &[&str] = &[
@@ -971,12 +972,19 @@ pub fn kasowanie_nierozebrane(tekst: &str, powod: &str, wynik: &mut Vec<Kasowani
     }
 }
 
-pub fn zagniezdzone_polecenie(tekst: &str, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+pub fn zagniezdzone_polecenie(
+    tekst: &str,
+    jezyk: Jezyk,
+    cwd: Option<&str>,
+    dom: &str,
+    wynik: &mut Vec<Kasowanie>,
+    glebokosc: usize,
+) {
     if glebokosc >= MAX_ZAGNIEZDZEN {
         kasowanie_nierozebrane(tekst, "polecenie zagnieżdżone zbyt głęboko", wynik);
         return;
     }
-    let _ = analizuj_terminal(tekst, cwd, dom, Some(wynik), glebokosc + 1);
+    let _ = analizuj_kod(tekst, jezyk, cwd, dom, Some(wynik), glebokosc + 1);
 }
 
 pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
@@ -988,10 +996,10 @@ pub fn kasowania_podstawien(p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             let ts = t.as_str();
             if ts.starts_with("$(") || ts.starts_with("<(") || ts.starts_with(">(") {
                 let wn = if ts.len() >= 3 { &ts[2..ts.len() - 1] } else { "" };
-                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+                zagniezdzone_polecenie(wn, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
             } else if ts.starts_with('`') {
                 let wn = if ts.len() >= 2 { &ts[1..ts.len() - 1] } else { "" };
-                zagniezdzone_polecenie(wn, cwd, dom, wynik, glebokosc);
+                zagniezdzone_polecenie(wn, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
             }
         }
     }
@@ -1191,32 +1199,15 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut po_kreskach = false;
-    let mut powershell = false;
-    let mut cele: Vec<Cow<Arg>> = Vec::new();
+    let mut cele: Vec<&Arg> = Vec::new();
     for a in argi {
-        // `rm` w PowerShellu to Remove-Item: `-Recurse`, `-Force` i `-Path:cel` nie są opcjami rm z Uniksa
-        if !po_kreskach
-            && let Some((o, po_dwukropku)) = parametr_ps(a)
-            && (o.len() > 1 || po_dwukropku.is_some())
-            && skrot_ps(&o, PARAMETRY_REMOVE_ITEM)
-        {
-            powershell = true;
-            if "recurse".starts_with(&o) {
-                rek = przelacznik(&po_dwukropku) != Some(false);
-            } else if "force".starts_with(&o) {
-                wym = przelacznik(&po_dwukropku) != Some(false);
-            } else {
-                cele.extend(po_dwukropku.map(Cow::Owned));
-            }
-            continue;
-        }
         let t = a.plaski();
         let Some(s) = t.as_deref() else {
-            cele.push(Cow::Borrowed(a));
+            cele.push(a);
             continue;
         };
         if po_kreskach || s == "-" || !s.starts_with('-') {
-            cele.push(Cow::Borrowed(a));
+            cele.push(a);
         } else if s == "--" {
             po_kreskach = true;
         } else if s.starts_with("--") {
@@ -1232,13 +1223,7 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     } else {
         "rm".to_string()
     };
-    if powershell {
-        if cele.is_empty() {
-            wynik.push(nowe_kasowanie("rm", "xargs", None, "", rek, wym, false));
-        }
-        cele = cele.iter().flat_map(|a| cele_po_przecinku(a)).map(Cow::Owned).collect();
-    }
-    for a in &cele {
+    for a in cele {
         dodaj_cel(
             wynik,
             a,
@@ -1807,7 +1792,9 @@ pub fn kasowania_polecenia(
                 if let Some(kod) = argi.get(i + 1 + wartosci_opcji_powloki(&t)) {
                     match kod.plaski() {
                         None => kasowanie_nierozebrane(&kod.pokaz, "polecenie z nieznaną treścią ($…)", wynik),
-                        Some(kp) => zagniezdzone_polecenie(&kp, cwd.as_deref(), dom, wynik, glebokosc),
+                        Some(kp) => {
+                            zagniezdzone_polecenie(&kp, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
+                        }
                     }
                 }
                 return;
@@ -1818,7 +1805,7 @@ pub fn kasowania_polecenia(
             i += 1 + wartosci_opcji_powloki(&t);
         }
         for tresc in kod_z_wejscia(p) {
-            zagniezdzone_polecenie(&tresc, cwd.as_deref(), dom, wynik, glebokosc);
+            zagniezdzone_polecenie(&tresc, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
         }
     } else if prog == "eval" {
         if teksty.iter().any(|t| t.is_none()) {
@@ -1826,7 +1813,7 @@ pub fn kasowania_polecenia(
             kasowanie_nierozebrane(&pokaz, "eval z nieznaną treścią ($…)", wynik);
         } else {
             let kod = teksty.iter().filter_map(|t| t.as_deref()).collect::<Vec<_>>().join(" ");
-            zagniezdzone_polecenie(&kod, cwd.as_deref(), dom, wynik, glebokosc);
+            zagniezdzone_polecenie(&kod, Jezyk::Powloka, cwd.as_deref(), dom, wynik, glebokosc);
         }
     } else if regex_python().is_match(&prog).unwrap_or(false) {
         let mut i = 0usize;
@@ -1904,6 +1891,26 @@ fn opcja_kasowania_cmd(o: &str, sklejona: bool) -> bool {
         || (sklejona && o.starts_with('a') && o.chars().all(|z| "arhsilo-".contains(z)))
 }
 
+/// Program cmd i przyklejone do niego opcje: `rd/s/q`, `taskkill/F`. Ścieżka w rodzaju `del/skrypt.sh` to nie to.
+pub(crate) fn program_z_opcjami(nazwa: &str) -> Option<(&str, Option<Arg>)> {
+    let (program, opcje) = nazwa.split_at(nazwa.find('/')?);
+    let a = Arg {
+        tekst: Some(opcje.to_owned()),
+        pokaz: opcje.to_owned(),
+    };
+    let znane = match nazwa_programu(program).as_str() {
+        "rd" | "rmdir" | "del" | "erase" => opcje_cmd(&a).iter().all(|(o, _)| opcja_kasowania_cmd(o, true)),
+        "taskkill" => opcje_cmd(&a)
+            .iter()
+            .all(|(o, _)| matches!(o.as_str(), "f" | "t" | "im" | "pid" | "fi" | "s" | "u" | "p")),
+        "cmd" | "powershell" => {
+            matches!(opcje_cmd(&a).as_slice(), [.., (o, _)] if matches!(o.as_str(), "c" | "k" | "r"))
+        }
+        _ => false,
+    };
+    znane.then_some((program, Some(a)))
+}
+
 /// `/c`, `/k` albo `/r` wśród opcji cmd, także sklejonych (`/s/c`), i kod przyklejony do tej opcji (`/crd`).
 fn kod_po_opcji_cmd(a: &Arg) -> Option<Option<Arg>> {
     let t = a.tekst.as_deref().unwrap_or(&a.pokaz);
@@ -1923,7 +1930,7 @@ const KRESKI_PS: [char; 4] = ['-', '\u{2013}', '\u{2014}', '\u{2015}'];
 
 /// Parametr PowerShella małymi literami, bez kreski, i wartość po dwukropku (`-Name:jarvo`, `-Recurse:$true`).
 /// Słowo ze zmienną (`-Path:$x`) nie ma znanego tekstu, ale nazwę parametru widać w jego zapisie.
-fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
+pub(crate) fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
     let o = a.tekst.as_deref().unwrap_or(&a.pokaz).strip_prefix(KRESKI_PS)?;
     let (nazwa, wartosc) = match o.split_once(':') {
         Some(para) => para,
@@ -1941,7 +1948,7 @@ fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
 }
 
 /// Wartość opcji: stoi po dwukropku albo w następnym słowie, które wtedy jest już przeczytane.
-fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Option<Arg> {
+pub(crate) fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Option<Arg> {
     po_dwukropku.or_else(|| {
         let nastepne = argi.get(*i).cloned();
         *i += 1;
@@ -1950,16 +1957,16 @@ fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Opti
 }
 
 /// PowerShell przyjmuje parametr skrócony do początku nazwy (`-Rec`, `-Fo`).
-fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
+pub(crate) fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
     nazwy.iter().any(|n| n.starts_with(parametr))
 }
 
 /// Parametry `Remove-Item`, które mówią, co i jak skasować (`lp` = `LiteralPath`).
 const PARAMETRY_REMOVE_ITEM: &[&str] = &["recurse", "force", "path", "literalpath", "lp"];
 
-/// Parametry `Remove-Item` z wartością w następnym słowie, która nie jest celem. Nieznany parametr niczego nie
+/// Parametry `Remove-Item` i wspólne dla poleceń PowerShella z wartością w następnym słowie, która nie jest celem. Nieznany parametr niczego nie
 /// zabiera: słowo po nim liczy się jako cel.
-const PS_Z_WARTOSCIA: &[&str] = &[
+pub(crate) const PS_Z_WARTOSCIA: &[&str] = &[
     "filter",
     "include",
     "exclude",
@@ -1999,23 +2006,32 @@ fn przelacznik(po_dwukropku: &Option<Arg>) -> Option<bool> {
     }
 }
 
-/// `Remove-Item a,b` ma dwa cele.
-fn cele_po_przecinku(a: &Arg) -> Vec<Arg> {
-    match a.tekst.as_deref() {
-        Some(t) if t.contains(',') => t
-            .split(',')
-            .filter(|c| !c.is_empty())
-            .map(|c| {
-                let mut cel = Arg {
-                    tekst: Some(c.to_owned()),
-                    pokaz: String::new(),
-                };
-                cel.pokaz = cel.plaski().unwrap_or_default();
-                cel
-            })
-            .collect(),
-        _ => vec![a.clone()],
-    }
+/// Cele jednego słowa: `Remove-Item a,b` ma dwa, `Remove-Item 'a, b'` jeden. W samym bashu cudzysłowów już nie widać,
+/// więc liczy się i całe słowo, i jego części. Gwiazdka działa w cmd i PowerShellu także w cudzysłowie, a po
+/// `-LiteralPath` (`doslownie`) wcale.
+fn cele_windows(a: &Arg, jezyk: Jezyk, doslownie: bool) -> Vec<Arg> {
+    let Some(t) = a.tekst.as_deref() else {
+        return vec![a.clone()];
+    };
+    let przecinek = if jezyk == Jezyk::Powloka { ',' } else { PRZECINEK };
+    let calosc = (jezyk == Jezyk::Powloka && t.contains(',')).then_some(t);
+    let znak = |z: char| match z {
+        _ if doslownie => odglob_znak(z).unwrap_or(z),
+        '[' if jezyk != Jezyk::PowerShell => z,
+        _ => glob_znak(z).unwrap_or(z),
+    };
+    t.split(przecinek)
+        .chain(calosc)
+        .filter(|c| !c.is_empty())
+        .map(|c| {
+            let mut cel = Arg {
+                tekst: Some(c.chars().map(znak).collect()),
+                pokaz: String::new(),
+            };
+            cel.pokaz = cel.plaski().unwrap_or_default();
+            cel
+        })
+        .collect()
 }
 
 /// Polecenia cmd i PowerShella, także wołane z basha; `false`, gdy `prog` nie jest z Windows.
@@ -2028,43 +2044,72 @@ fn polecenie_windows(
     wynik: &mut Vec<Kasowanie>,
     glebokosc: usize,
 ) -> bool {
-    // `rmdir` i `kill` są też w Uniksie: po opcji widać, które to
-    let rmdir_windows = || {
+    // `rm`, `rmdir`, `kill` i `ri` (dokumentacja Ruby) są też w Uniksie: po opcji widać, które to, a w PowerShellu znaczą zawsze jedno
+    let parametry_ps = |nazwy: &[&str]| {
+        p.jezyk == Jezyk::PowerShell
+            || argi
+                .iter()
+                .take_while(|a| a.tekst.as_deref() != Some("--"))
+                .filter_map(parametr_ps)
+                .any(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, nazwy))
+    };
+    let rmdir_cmd = || {
         argi.iter().any(|a| {
             let opcje = opcje_cmd(a);
-            let cmd = opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1));
-            (cmd && opcje.iter().any(|(o, _)| o == "s"))
-                || parametr_ps(a)
-                    .is_some_and(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, PARAMETRY_REMOVE_ITEM))
+            opcje.iter().any(|(o, _)| o == "s") && opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1))
         })
     };
-    let kill_windows = || {
-        let mut parametry = argi.iter().filter_map(parametr_ps);
-        parametry.any(|(o, _)| matches!(o.as_str(), "name" | "processname" | "id" | "force"))
-    };
-    if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
-        usun_windows(prog, argi, cwd, dom, wynik);
+    if KASUJACE_WINDOWS.contains(&prog)
+        || (matches!(prog, "rm" | "rmdir" | "ri") && parametry_ps(PARAMETRY_REMOVE_ITEM))
+        || (prog == "rmdir" && rmdir_cmd())
+    {
+        usun_windows(prog, argi, p.jezyk, cwd, dom, wynik);
     } else if prog == "taskkill" {
         taskkill(argi, wynik);
-    } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
+    } else if ZABIJAJACE_WINDOWS.contains(&prog)
+        || (prog == "kill" && parametry_ps(&["name", "processname", "id", "force"]))
+    {
         stop_process(argi, wynik);
+        // pwsh na Linuksie i macOS woła tu `kill` z Uniksa (`kill -9 -1`)
+        let sygnal = argi.first().and_then(Arg::plaski);
+        let sygnal = sygnal.as_deref().and_then(|t| t.strip_prefix('-'));
+        if prog == "kill" && sygnal.is_some_and(|s| s == "s" || regex_sygnal().is_match(s).unwrap_or(false)) {
+            kill_cmd(argi, wynik);
+        }
     } else if prog == "cmd" {
         let mut opcje = argi.iter().enumerate();
         if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
             let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
-            kod_windows(&kod, popraw_cmd, cwd, dom, wynik, glebokosc);
+            if let Some(kod) = kod_z_argumentow(&kod, wynik) {
+                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
+            }
+        } else {
+            for kod in kod_z_wejscia(p) {
+                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
+            }
         }
     } else if prog == "powershell" || prog == "pwsh" {
         powershell(argi, p, cwd, dom, wynik, glebokosc);
+    } else if p.jezyk == Jezyk::PowerShell && matches!(prog, "iex" | "invoke-expression") {
+        // `-Command` nazywa jedyny parametr, a kod stoi po nim albo po dwukropku
+        let mut kod: Vec<Arg> = Vec::new();
+        let mut i = 0usize;
+        while let Some(a) = argi.get(i) {
+            i += 1;
+            match parametr_ps(a) {
+                None => kod.push(a.clone()),
+                Some((o, w)) if "command".starts_with(&o) => kod.extend(w),
+                Some((o, None)) if skrot_ps(&o, PS_Z_WARTOSCIA) => i += 1,
+                Some(_) => {}
+            }
+        }
+        if let Some(kod) = kod_z_argumentow(&kod, wynik) {
+            zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
+        }
     } else {
         return false;
     }
     true
-}
-
-fn regex_zmienna_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"%(\w+)%").expect("regex ZMIENNA_CMD"));
-    &R
 }
 
 /// Opcje programu PowerShell bez wartości w następnym słowie.
@@ -2080,27 +2125,40 @@ const PRZELACZNIKI_POWERSHELLA: &[&str] = &[
     "help",
 ];
 
+/// Parametr programu PowerShell: `-c`, `-Command:kod`, a także `/c` i w Git Bashu `//c`.
+fn parametr_powershella(a: &Arg) -> Option<(String, Option<Arg>)> {
+    let z_kreska = |t: &str| {
+        let nazwa = t.strip_prefix('/')?;
+        Some(format!("-{}", nazwa.strip_prefix('/').unwrap_or(nazwa)))
+    };
+    parametr_ps(a).or_else(|| {
+        let a = Arg {
+            tekst: a.tekst.as_deref().and_then(z_kreska),
+            pokaz: z_kreska(&a.pokaz)?,
+        };
+        parametr_ps(&a).filter(|(o, _)| o.chars().all(char::is_alphanumeric))
+    })
+}
+
 /// Kod PowerShella z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym
 /// samym, czym `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów.
 fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
     let mut i = 0usize;
+    let mut przyklejony = None;
     while let Some(a) = argi.get(i) {
-        // powershell.exe przyjmuje też `/c`, a w Git Bashu `//c`
-        let Some((o, po_dwukropku)) = parametr_ps(a).or_else(|| match opcje_cmd(a).as_slice() {
-            [opcja] => Some(opcja.clone()),
-            _ => None,
-        }) else {
+        let Some((o, po_dwukropku)) = parametr_powershella(a) else {
             break;
         };
         i += 1;
         if o == "cwa" || "commandwithargs".starts_with(&o) {
+            przyklejony = po_dwukropku;
             break;
         } else if o == "ec" || "encodedcommand".starts_with(&o) {
             let Some(kod) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
                 return;
             };
             match kod.plaski().as_deref().and_then(kod_z_base64) {
-                Some(kod) => zagniezdzone_polecenie(&kod.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc),
+                Some(kod) => zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc),
                 None => kasowanie_nierozebrane(&kod.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik),
             }
             return;
@@ -2116,9 +2174,10 @@ fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: 
             i += 1;
         }
     }
-    kod_windows(&argi[i.min(argi.len())..], str::to_owned, cwd, dom, wynik, glebokosc);
-    for tresc in kod_z_wejscia(p) {
-        zagniezdzone_polecenie(&tresc.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+    let kod: Vec<Arg> = przyklejony.into_iter().chain(argi.iter().skip(i).cloned()).collect();
+    let kod = kod_z_argumentow(&kod, wynik);
+    for kod in kod.into_iter().chain(kod_z_wejscia(p)) {
+        zagniezdzone_polecenie(&kod, Jezyk::PowerShell, cwd, dom, wynik, glebokosc);
     }
 }
 
@@ -2136,87 +2195,32 @@ fn kod_z_base64(t: &str) -> Option<String> {
     Some(kod.collect())
 }
 
-/// Program i `/`: cmd zaczyna opcję od ukośnika także bez spacji (`rd/s/q`, `taskkill/F`).
-fn regex_program_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r"(?i)(?<![\w./\\-])((?:rd|rmdir|del|erase|taskkill|cmd|powershell)(?:\.exe)?)/")
-            .expect("regex PROGRAM_CMD")
-    });
-    &R
-}
-
-fn regex_kasowanie_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r"(?i)(?<![\w./\\-])(?:rd|rmdir|del|erase)\s[^&|\n]*").expect("regex KASOWANIE_CMD")
-    });
-    &R
-}
-
-/// Napis w cudzysłowie albo opcje `del` i `rd` na końcu słowa (`C:\dir/s/q`).
-fn regex_opcje_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r#"(?i)"[^"]*"|(?://?(?:[sqfp]|a(?::[-rhsailo]+)?))+(?=["\s)]|$)"#).expect("regex OPCJE_CMD")
-    });
-    &R
-}
-
-/// Kod cmd dla rozbioru powłoki: opcje oddzielone spacją, a `%ZMIENNA%` jako zmienna o nieznanej treści.
-fn popraw_cmd(kod: &str) -> String {
-    let kod = regex_program_cmd().replace_all(kod, "$1 /");
-    let kod = regex_kasowanie_cmd().replace_all(&kod, |k: &Captures<str>| {
-        let osobno = |o: &Captures<str>| match &o[0] {
-            napis if napis.starts_with('"') => napis.to_owned(),
-            opcje => format!(" {opcje} "),
-        };
-        regex_opcje_cmd().replace_all(&k[0], osobno).into_owned()
-    });
-    regex_zmienna_cmd().replace_all(&kod, "$${$1}").into_owned()
-}
-
-/// Kod cmd albo PowerShella z argumentów: rozbiera go ten sam rozbiór co polecenia powłoki.
-fn kod_windows(
-    argi: &[Arg],
-    popraw: impl Fn(&str) -> String,
-    cwd: Option<&str>,
-    dom: &str,
-    wynik: &mut Vec<Kasowanie>,
-    glebokosc: usize,
-) {
+/// Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu.
+fn kod_z_argumentow(argi: &[Arg], wynik: &mut Vec<Kasowanie>) -> Option<String> {
     let slowa: Option<Vec<String>> = argi.iter().map(Arg::plaski).collect();
-    match slowa {
-        None => {
-            let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
-            kasowanie_nierozebrane(&pokaz, "polecenie z nieznaną treścią ($…)", wynik);
-        }
-        Some(slowa) => {
-            // `cmd /c rd "C:\\Moje pliki"`: słowo ze spacją zostaje jednym słowem
-            let kod = match slowa.as_slice() {
-                [jedno] => jedno.clone(),
-                wiele => wiele
-                    .iter()
-                    .map(|w| {
-                        if w.contains(' ') && !w.contains('"') {
-                            format!("\"{w}\"")
-                        } else {
-                            w.clone()
-                        }
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" "),
-            };
-            zagniezdzone_polecenie(&popraw(&kod).replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+    let Some(mut slowa) = slowa else {
+        let pokaz = argi.iter().map(|a| a.pokaz.clone()).collect::<Vec<_>>().join(" ");
+        kasowanie_nierozebrane(&pokaz, "polecenie z nieznaną treścią ($…)", wynik);
+        return None;
+    };
+    if slowa.len() > 1 {
+        // `cmd /c rd "C:\\Moje pliki"`: słowo ze spacją zostaje jednym słowem
+        for w in slowa.iter_mut().filter(|w| w.contains(' ') && !w.contains('"')) {
+            *w = format!("\"{w}\"");
         }
     }
+    Some(slowa.join(" "))
 }
 
-fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut cele: Vec<Arg> = Vec::new();
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        let opcje = opcje_cmd(a);
+        // `rm` nie jest poleceniem cmd, więc `/s` to dla niego ścieżka
+        let opcje = if prog == "rm" { Vec::new() } else { opcje_cmd(a) };
         if matches!(opcje.as_slice(), [(o, None)] if o == "?") && argi.len() == 1 {
             return;
         }
@@ -2226,10 +2230,14 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             continue;
         }
         let Some((o, po_dwukropku)) = parametr_ps(a) else {
-            cele.extend(cele_po_przecinku(a));
+            cele.extend(cele_windows(a, jezyk, false));
             continue;
         };
-        if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
+        // pwsh na Linuksie i macOS woła `rm` z Uniksa: `-rf`, `--recursive`
+        if prog == "rm" && (o.starts_with('-') || o.chars().all(|z| "rfidv".contains(z))) {
+            rek = rek || o == "-recursive" || (!o.starts_with('-') && o.contains('r'));
+            wym = wym || o == "-force" || (!o.starts_with('-') && o.contains('f'));
+        } else if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
             if przelacznik(&po_dwukropku) == Some(true) {
                 return;
             }
@@ -2239,7 +2247,8 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             wym = przelacznik(&po_dwukropku) != Some(false);
         } else if skrot_ps(&o, PARAMETRY_REMOVE_ITEM) {
             if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                cele.extend(cele_po_przecinku(&cel));
+                let doslownie = o == "lp" || "literalpath".starts_with(&o);
+                cele.extend(cele_windows(&cel, jezyk, doslownie));
             }
         } else if po_dwukropku.is_none() && skrot_ps(&o, PS_Z_WARTOSCIA) {
             i += 1;
@@ -2314,11 +2323,20 @@ fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
                 continue;
             }
             let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                // `… | xargs taskkill /PID`
+                if o == "pid" {
+                    wynik.push(zabicie_bez_celu("taskkill /PID", ""));
+                }
                 continue;
             };
             match o.as_str() {
                 "im" => zabij_nazwe("taskkill /IM", &cel, wynik),
-                "pid" => zabij_pidy("taskkill /PID", &cel, wynik),
+                "pid" => {
+                    zabij_pidy("taskkill /PID", &cel, wynik);
+                    if cel.tekst.is_none() {
+                        wynik.push(zabicie_bez_celu("taskkill /PID", &cel.pokaz));
+                    }
+                }
                 "fi" => {
                     // `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
                     let filtr = cel.plaski().unwrap_or_default().to_lowercase();
@@ -2339,44 +2357,47 @@ fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
 }
 
 fn stop_process(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
-    let mut cele = 0usize;
+    let mut ma_cel = false;
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        match parametr_ps(a) {
-            Some((o, po_dwukropku)) if skrot_ps(&o, &["name", "processname"]) => {
-                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                    zabij_nazwe("Stop-Process -Name", &cel, wynik);
-                    cele += 1;
-                }
+        let (nazwa, pid, cel) = match parametr_ps(a) {
+            Some((o, w)) if skrot_ps(&o, &["name", "processname"]) => (true, false, wartosc_opcji(w, argi, &mut i)),
+            Some((o, w)) if o == "id" => (false, true, wartosc_opcji(w, argi, &mut i)),
+            Some((o, w)) if o.len() > 1 && "inputobject".starts_with(&o) => {
+                (false, false, wartosc_opcji(w, argi, &mut i))
             }
-            Some((o, po_dwukropku)) if o == "id" => {
-                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
-                    zabij_pidy("Stop-Process -Id", &cel, wynik);
-                    cele += 1;
-                }
+            Some((o, None)) if skrot_ps(&o, &["erroraction", "ea"]) => {
+                i += 1;
+                continue;
             }
-            Some((o, None)) if skrot_ps(&o, &["erroraction", "ea"]) => i += 1,
-            Some(_) => {}
-            None => {
-                // `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
-                zabij_nazwe("Stop-Process -Name", a, wynik);
-                zabij_pidy("Stop-Process -Id", a, wynik);
-                cele += 1;
-            }
+            Some(_) => continue,
+            // `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
+            None => (true, true, Some(a.clone())),
+        };
+        let Some(cel) = cel else {
+            continue;
+        };
+        if nazwa {
+            zabij_nazwe("Stop-Process -Name", &cel, wynik);
         }
+        if pid {
+            zabij_pidy("Stop-Process -Id", &cel, wynik);
+        }
+        if cel.tekst.is_none() {
+            wynik.push(zabicie_bez_celu("Stop-Process", &cel.pokaz));
+        }
+        ma_cel = true;
     }
-    if cele == 0 {
-        wynik.push(nowe_kasowanie(
-            "Stop-Process",
-            "zabij_xargs",
-            None,
-            "",
-            false,
-            false,
-            false,
-        ));
+    if !ma_cel {
+        wynik.push(zabicie_bez_celu("Stop-Process", ""));
     }
+}
+
+/// Zabicie procesu, którego w samym poleceniu nie widać: `pokaz` to zmienna (`$_.Id`), a pusty znaczy, że cel idzie z
+/// potoku. Rozstrzyga reszta polecenia (`zabijanie_z_potoku`).
+fn zabicie_bez_celu(forma: &str, pokaz: &str) -> Kasowanie {
+    nowe_kasowanie(forma, "zabij_xargs", None, pokaz, false, false, false)
 }
 
 fn inne_jezyki(prog: &str) -> Option<&'static [&'static str]> {
@@ -2511,14 +2532,15 @@ fn nasze_windows(lista: Vec<Proces>, ja: i64) -> Vec<(Proces, String)> {
         .filter(|p| nasz(p) || (python(p) && po_pid.get(&p.ppid).is_some_and(|r| nasz(r))))
         .map(|p| p.pid)
         .collect();
+    // Windows oddaje numer zakończonego rodzica nowemu procesowi, więc łańcuch rodziców może wrócić do siebie
+    let mut odwiedzone: HashSet<i64> = HashSet::new();
     let mut pid = ja;
-    while let Some(p) = po_pid.get(&pid).filter(|p| p.pid == ja || nasz(p) || python(p)) {
-        chronione.insert(pid);
-        if p.ppid == ja || p.ppid == pid {
-            break;
-        }
+    while let Some(p) = po_pid.get(&pid).filter(|p| p.pid == ja || nasz(p) || python(p))
+        && odwiedzone.insert(pid)
+    {
         pid = p.ppid;
     }
+    chronione.extend(odwiedzone);
     lista
         .into_iter()
         .filter(|p| chronione.contains(&p.pid))
@@ -3114,25 +3136,71 @@ fn zabijanie(prog: &str, argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     }
 }
 
+/// Ślad Jarva albo Hermesa w poleceniu, w którym `Stop-Process` albo `taskkill` nie ma widocznego celu:
+/// - nazwa w tym samym potoku co lista procesów (`Get-Process`, `tasklist`), także w bloku `{ … }`;
+/// - wszystkie procesy naraz (`Get-Process | Stop-Process`);
+/// - w kodzie cmd i PowerShella także nazwa, z którą coś jest porównywane albo która trafia do zmiennej (`-eq "jarvo"`,
+///   `$n = "jarvo"`). W bashu `APP="jarvo-web"` nic o zabijanym procesie nie mówi.
+///
+/// Sama ścieżka albo osobne polecenie z `jarvo` nie liczy się. `ps` to `Get-Process` tylko w PowerShellu.
+fn regex_lista_procesow(jezyk: Jezyk) -> &'static FancyRegex {
+    const NASZ: &str = r"\b(?:jarvo|hermes)";
+    let regex = |zrodlo: &str, porownania: bool| {
+        // `for /f … in ('tasklist …')` ma polecenie w cudzysłowie
+        let zrodlo = format!(r#"(?:^|[\s;|&({{=])(?:{zrodlo}|["'`]?tasklist)\b"#);
+        let napis = r#"["'][^"'\\/\s]*"#;
+        let lista = format!(r#"[@(\s]*(?:{napis}["']\s*,\s*)*{napis}?{NASZ}"#);
+        let mut wzor = vec![
+            format!(r"{zrodlo}(?:[^;{{}}\n]|[|`,]\s*\n|\n\s*\||\{{[^{{}}]*\}})*?(?:\{{[^{{}}]*?)?{NASZ}"),
+            format!(r#"{zrodlo}\s*(?:["']?\*["']?\s*)?\|\s*(?:stop-process|spps|kill)\b"#),
+        ];
+        if porownania {
+            wzor.push(format!(
+                r"\s-[ic]?(?:eq|like|match|contains|in)\s+(?:{lista}|[\w*.,-]*?{NASZ})"
+            ));
+            wzor.push(format!(r"(?:=|\sin\s){lista}"));
+        }
+        FancyRegex::new(&format!("(?i){}", wzor.join("|"))).expect("regex LISTA_PROCESOW")
+    };
+    static POWLOKA: OnceLock<FancyRegex> = OnceLock::new();
+    static CMD: OnceLock<FancyRegex> = OnceLock::new();
+    static POWERSHELL: OnceLock<FancyRegex> = OnceLock::new();
+    match jezyk {
+        Jezyk::Powloka => POWLOKA.get_or_init(|| regex("(?:get-process|gps)", false)),
+        Jezyk::Cmd => CMD.get_or_init(|| regex("(?:get-process|gps)", true)),
+        Jezyk::PowerShell => POWERSHELL.get_or_init(|| regex("(?:get-process|gps|ps)", true)),
+    }
+}
+
+/// `powershell "(Get-Process jarvo).Id" | xargs kill`: PID-y dla programu z Uniksa.
 fn regex_get_process() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> =
         LazyLock::new(|| FancyRegex::new(r"(?i)\b(?:get-process|gps)\b[^|;]*?\bjarvo").expect("regex GET_PROCESS"));
     &R
 }
 
-pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
-    let slad = znajdz_slad(polecenie).or_else(|| {
-        let m = regex_get_process().find(polecenie).ok()??;
-        Some(m.as_str().to_owned())
-    });
-    if kasowania.is_empty() {
+/// `od` = ile wpisów dodało polecenie nadrzędne: te rozstrzyga jego własna treść.
+pub fn zabijanie_z_potoku(polecenie: &str, jezyk: Jezyk, kasowania: &mut Vec<Kasowanie>, od: usize) {
+    if !kasowania[od..].iter().any(|k| k.rodzaj == "zabij_xargs") {
         return;
     }
-    for i in (0..kasowania.len()).rev() {
+    let znajdz = |re: &FancyRegex| {
+        let m = re.find(polecenie).ok()??;
+        Some(poczatek(m.as_str().trim(), 80))
+    };
+    for i in (od..kasowania.len()).rev() {
         if kasowania[i].rodzaj != "zabij_xargs" {
             continue;
         }
-        if let Some(s) = &slad {
+        let slad = if !matches!(kasowania[i].forma.as_str(), "Stop-Process" | "taskkill /PID") {
+            znajdz_slad(polecenie).or_else(|| znajdz(regex_get_process()))
+        } else if kasowania[i].pokaz.is_empty() {
+            znajdz(regex_lista_procesow(jezyk)).or_else(|| znajdz_slad(polecenie))
+        } else {
+            // `Stop-Process $p` ma cel, więc samo słowo `hermes` gdzieś w poleceniu (np. w ścieżce) o niczym nie mówi
+            znajdz(regex_lista_procesow(jezyk))
+        };
+        if let Some(s) = slad {
             let forma = kasowania[i].forma.clone();
             let pokaz = kasowania[i].pokaz.clone();
             kasowania[i] = Kasowanie {
@@ -3144,7 +3212,7 @@ pub fn zabijanie_z_potoku(polecenie: &str, kasowania: &mut Vec<Kasowanie>) {
                 wymuszone: false,
                 pusto: false,
                 uwaga: format!(
-                    "`{forma}` bierze PID-y z potoku, a w poleceniu widać `{s}` (proces Hermesa albo pracownik karty)"
+                    "`{forma}` bierze procesy z potoku albo ze zmiennej, a w poleceniu widać `{s}` (proces Hermesa albo pracownik karty)"
                 ),
                 karta: String::new(),
             };
@@ -3582,11 +3650,16 @@ mod testy {
         }))
     }
 
-    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic.
+    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic. Polecenie rusza w
+    /// katalogu tymczasowym: bez katalogu roboczego każda ścieżka względna byłaby nieznana, więc zablokowana.
     fn decyzja(polecenie: &str) -> String {
         let _k = hermes();
         let m = crate::sciezki::miejsca("pytaj", None, false);
-        let w = crate::decyzje::terminal(&serde_json::json!({"command": polecenie}), &m, "");
+        let w = crate::decyzje::terminal(
+            &serde_json::json!({"command": polecenie, "workdir": std::env::temp_dir().to_string_lossy()}),
+            &m,
+            "",
+        );
         w.map_or_else(|| "nic".to_owned(), |w| w["action"].as_str().unwrap_or("?").to_owned())
     }
 
@@ -3640,29 +3713,558 @@ mod testy {
         }
     }
 
+    /// Numery procesów, które `nasze_windows` chroni. Liczy je osobny wątek: pętla bez końca to błąd testu, nie zawieszony test.
+    fn chronione_pidy(lista: &[(i64, i64, &str)], ja: i64) -> Vec<i64> {
+        let lista: Vec<Proces> = lista
+            .iter()
+            .map(|(pid, ppid, program)| Proces {
+                pid: *pid,
+                ppid: *ppid,
+                pgid: -1,
+                nazwa: nazwa_programu(program),
+                program: (*program).to_owned(),
+                ..Default::default()
+            })
+            .collect();
+        let (nadaj, odbierz) = std::sync::mpsc::channel();
+        std::thread::spawn(move || nadaj.send(nasze_windows(lista, ja)));
+        let wynik = odbierz.recv_timeout(Duration::from_secs(20));
+        let mut pidy: Vec<i64> = wynik
+            .expect("nasze_windows nie kończy pracy")
+            .iter()
+            .map(|(p, _)| p.pid)
+            .collect();
+        pidy.sort_unstable();
+        pidy
+    }
+
+    #[test]
+    fn numer_rodzica_oddany_innemu_procesowi_nie_zapetla_sprawdzania() {
+        // 100 uruchomił nadzorcę 200 i skończył, a jego numer dostała brama, dziecko nadzorcy
+        let brama = [
+            (100, 200, "python.exe"),
+            (200, 100, "jarvo.exe"),
+            (300, 100, "python.exe"),
+            (400, 4, "notepad.exe"),
+        ];
+        assert_eq!(chronione_pidy(&brama, 300), [100, 200, 300]);
+        assert_eq!(chronione_pidy(&brama, 200), [100, 200]);
+        // dłuższy obieg, proces będący swoim rodzicem i brak procesu na liście
+        let obieg = [
+            (1, 3, "jarvo.exe"),
+            (2, 1, "python.exe"),
+            (3, 2, "hermes.exe"),
+            (9, 3, "python.exe"),
+        ];
+        assert_eq!(chronione_pidy(&obieg, 9), [1, 2, 3, 9]);
+        assert_eq!(chronione_pidy(&[(7, 7, "python.exe")], 7), [7]);
+        assert_eq!(chronione_pidy(&brama, 12345), [100, 200]);
+    }
+
     #[test]
     fn na_windows_chronione_sa_uslugi_jarva_i_przodkowie_agenta() {
-        let p = |pid: i64, ppid: i64, program: &str| Proces {
-            pid,
-            ppid,
-            pgid: -1,
-            nazwa: nazwa_programu(program),
-            program: program.to_owned(),
-            ..Default::default()
-        };
-        let lista = vec![
-            p(4, 0, "System"),
-            p(10, 4, "explorer.exe"),
-            p(20, 10, "jarvo.exe"),
-            p(21, 20, "python.exe"),
-            p(22, 21, "python3.12.exe"),
-            p(23, 22, "jarvo.exe"),
-            p(30, 10, "python.exe"),
-            p(40, 10, "notepad.exe"),
+        let lista = [
+            (4, 0, "System"),
+            (10, 4, "explorer.exe"),
+            (20, 10, "jarvo.exe"),
+            (21, 20, "python.exe"),
+            (22, 21, "python3.12.exe"),
+            (23, 22, "jarvo.exe"),
+            (30, 10, "python.exe"),
+            (40, 10, "notepad.exe"),
         ];
-        let mut pidy: Vec<i64> = nasze_windows(lista, 23).iter().map(|(p, _)| p.pid).collect();
-        pidy.sort_unstable();
-        assert_eq!(pidy, [20, 21, 22, 23]);
+        assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
+    }
+
+    #[test]
+    fn rm_z_powershella_zna_wszystkie_parametry_remove_item() {
+        // to samo polecenie z `rm` i z `ri` dostaje tę samą decyzję, wołane z basha i z PowerShella
+        for (oczekiwane, parametry) in [
+            ("approve", "-Recurse -Force -Confirm:$false jarvo-nie-ma"),
+            ("approve", "-Recurse -Force jarvo-nie-ma -Confirm:$false"),
+            (
+                "approve",
+                "-Recurse -Force -Verbose:$true -ErrorAction:SilentlyContinue jarvo-nie-ma",
+            ),
+            ("approve", "-Recurse -Force -Exclude ~ jarvo-nie-ma"),
+            ("approve", "-Recurse -Force -WhatIf ~"),
+            ("block", "-Recurse -Force -Confirm:$false ~"),
+            ("block", "-Recurse -Confirm:$false -Path:~/.ssh"),
+            ("block", "-Recurse -WhatIf:$false ~"),
+            ("block", "-Recurse -Force -Confirm:$false $cel"),
+            ("block", "-Recurse -Force"),
+        ] {
+            for prog in ["rm", "ri"] {
+                let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+                let kod = format!("{prog} {parametry}").replace("jarvo-nie-ma", &format!("{katalog}/jarvo-nie-ma"));
+                let polecenie = format!("powershell -c '{kod}'");
+                assert_eq!(decyzja(&polecenie), oczekiwane, "{polecenie}");
+                assert_eq!(decyzja(&kod), oczekiwane, "{kod}");
+            }
+        }
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c 'Get-ChildItem ~ | rm'",
+                "pwsh -c 'rm -rf ~'",
+                "pwsh -c 'rm -r -f ~/.ssh'",
+                "pwsh -c 'rm --recursive --force ~'",
+                "rm -rf ~",
+                "rm -rf -- -x ~",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("rm -rf {katalog}/jarvo-nie-ma"),
+                &format!("pwsh -c 'rm -rf {katalog}/jarvo-nie-ma'"),
+                "rm -- -force",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn ri_poza_powershellem_to_dokumentacja_ruby() {
+        let zle = inaczej(
+            "approve",
+            &[
+                "ri -l",
+                "ri",
+                "ri --list",
+                "ri -f ansi Array#delete",
+                "ri String",
+                "bash -c 'ri -l'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c 'ri ~ -r'",
+                "powershell -c 'Get-ChildItem ~ | ri'",
+                "ri -Recurse -Force ~",
+                "ri -Path:~ -Recurse",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+    }
+
+    #[test]
+    fn stop_process_z_potoku_i_ze_zmiennej_nie_zabija_jarva() {
+        let ps = |kod: &&str| format!("powershell -c '{kod}'");
+        let blokowane = [
+            // tabela z przeglądu
+            r#"Get-Process jarvo | Stop-Process"#,
+            r#"Get-Process | Where-Object { $_.ProcessName -like "*jarvo*" } | Stop-Process -Force"#,
+            r#"Get-Process | Where-Object Name -eq jarvo | Stop-Process -Force"#,
+            r#"Get-Process jarvo | ForEach-Object { Stop-Process -Id $_.Id -Force }"#,
+            r#"$p = Get-Process jarvo; Stop-Process -Id $p.Id"#,
+            r#"Get-Process jarvo | kill"#,
+            // inne zapisy tego samego
+            r#"ps jarvo | spps"#,
+            r#"gps -Name node,jarvo | kill -Force"#,
+            r#"Get-Process | ? { $_.Id -gt 4; $_.Name -match "node|jarvo" } | Stop-Process"#,
+            "Get-Process |\n  Where-Object Name -eq jarvo |\n  Stop-Process",
+            r#"Get-Process | % { if ($_.Name -like "hermes*") { Stop-Process $_ } }"#,
+            r#"foreach ($p in Get-Process) { if ($p.Name -eq "jarvo") { Stop-Process -InputObject $p } }"#,
+            r#"foreach ($n in "node", "jarvo") { Get-Process $n | Stop-Process }"#,
+            r#"$n = "jarvo"; Get-Process $n | Stop-Process"#,
+            r#"$wszystkie = Get-Process; $wszystkie | Where Name -in "jarvo","node" | Stop-Process"#,
+            r#"Stop-Process -Id (Get-Process jarvo).Id"#,
+            r#"Stop-Process (Get-Process jarvo)"#,
+            r#"kill -Id:$((Get-Process jarvo).Id)"#,
+            r#"(Get-Process jarvo).Kill()"#,
+            r#"Get-Process jarvo | % { $_.Kill() }"#,
+            r#"$p = Get-Process jarvo; kill $p.Id"#,
+            r#"$p = Get-Process jarvo; kill -9 $p.Id"#,
+            r#"try { Get-Process jarvo | Stop-Process } catch {}"#,
+            r#"Get-Process | Stop-Process -Force"#,
+            r#"Get-Process * | kill"#,
+        ];
+        let blokowane = blokowane.iter().map(ps).collect::<Vec<_>>();
+        let zle = inaczej("block", &blokowane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let pytane = [
+            r#"Get-Process node | Stop-Process"#,
+            r#"Get-Process node | Where-Object { $_.CPU -gt 10 } | Stop-Process -Force"#,
+            r#"Get-Process node | ForEach-Object { Stop-Process -Id $_.Id -Force }"#,
+            r#"Get-Process | Where-Object Name -eq node | Stop-Process -Force"#,
+            r#"$p = Get-Process node; Stop-Process -Id $p.Id"#,
+            r#"$p = Start-Process node -PassThru; Stop-Process $p"#,
+            r#"Get-Process node | kill"#,
+            r#"Get-Process node | % { $_.Kill() }"#,
+            // jarvo i hermes w ścieżce albo w osobnym poleceniu
+            r#"Get-Process node | Stop-Process; Get-Content C:/jarvo/log.txt"#,
+            r#"Get-Process node | Stop-Process; jarvo doctor"#,
+            r#"cd ~/.hermes; $p = Start-Process node -PassThru; Stop-Process -Id $p.Id"#,
+            r#"$log = "C:/jarvo/log.txt"; Get-Process node | Stop-Process"#,
+            r#"Get-Process jarvo"#,
+        ];
+        let pytane = pytane.iter().map(ps).collect::<Vec<_>>();
+        let zle = inaczej("approve", &pytane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    /// Te polecenia nie mają nic wspólnego z procesami Jarva, choć jego nazwa stoi w zmiennej, warunku albo ścieżce.
+    #[test]
+    fn nazwa_jarvo_w_zwyklym_poleceniu_basha_niczego_nie_blokuje() {
+        let otoczenia = [
+            r#"{}"#,
+            r#"APP="jarvo-web"; {}"#,
+            r#"export APP='jarvo'; {}"#,
+            r#"APP=jarvo-web && {}"#,
+            r#"if [ "$x" = "jarvo" ]; then {}; fi"#,
+            r#"if [[ $x == "jarvo"* ]]; then {}; fi"#,
+            r#"test "$x" = 'jarvo' && {}"#,
+            r#"[ jarvo -eq 1 ] || {}"#,
+            r#"for d in "jarvo" "b"; do {}; done"#,
+            r#"for d in jarvo b; do {}; done"#,
+            r#"case "$x" in "jarvo") {} ;; esac"#,
+            r#"while read -r p; do {}; done < jarvo.txt"#,
+            r#"grep -q "jarvo" plik.txt && {}"#,
+            r#"cat gps | grep jarvo; {}"#,
+            r#"echo "tasklist jarvo"; {}"#,
+            r#"{} && echo "gotowe: jarvo""#,
+        ];
+        let polecenia = [
+            "lsof -ti:3000 | xargs kill",
+            "lsof -ti:3000 | xargs -r kill -9",
+            "ps aux | grep jarvo-web | awk '{print $2}' | xargs kill",
+            "pgrep -f jarvo-web | xargs kill",
+            "pgrep -f jarvo-web | xargs -n1 pkill -P",
+            "kill $(lsof -ti:3000)",
+            "kill $PID",
+            "kill -9 \"$PID\"",
+            "kill -TERM 999999999",
+            "kill -n 9 999999999",
+            "kill -s KILL -- -999999999",
+            "kill %1",
+            "pkill -f jarvo-nie-ma-takiego",
+            "pkill -x jarvo-nie-ma",
+            "killall jarvo-nie-ma",
+            "rm -rf dist",
+            "rm -rf jarvo-web/node_modules",
+            "rm -f -- jarvo.log",
+            "rm -r -f 'jarvo, stare'",
+            "rm jarvo.log",
+            "rmdir jarvo-pusty",
+            "rmdir -p jarvo/pusty",
+            "unlink jarvo.sock",
+            "find . -name 'jarvo*.log' -delete",
+            "find jarvo-web -type f -name '*.tmp' -exec rm {} +",
+        ];
+        let wszystkie: Vec<String> = otoczenia
+            .iter()
+            .flat_map(|o| polecenia.iter().map(|p| o.replacen("{}", p, 1)))
+            .collect();
+        let zle = inaczej("approve", &wszystkie.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        // to, co w bashu było zabronione, zostaje zabronione
+        let zle = inaczej(
+            "block",
+            &[
+                "ps aux | grep hermes | awk '{print $2}' | xargs kill",
+                "powershell \"(Get-Process jarvo).Id\" | xargs kill",
+                "APP=\"jarvo-web\"; rm -rf ~",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+    }
+
+    #[test]
+    fn taskkill_z_nieznanym_numerem_nie_zabija_jarva() {
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c '$p = Get-Process jarvo; taskkill /F /PID $p.Id'",
+                "powershell -c 'Get-Process jarvo | % { taskkill /F /PID $_.Id }'",
+                "powershell -c 'Get-Process | ? Name -eq jarvo | % { taskkill /F /PID:$_.Id }'",
+                r#"cmd /c "for /f \"tokens=2\" %p in ('tasklist ^| findstr jarvo') do taskkill /F /PID %p""#,
+                r#"cmd /c 'for /f "usebackq tokens=2" %p in (`tasklist ^| findstr jarvo`) do taskkill /F /PID %p'"#,
+                r#"cmd /c 'for /f "tokens=2" %p in ("tasklist /FI "IMAGENAME eq jarvo.exe"") do taskkill /PID %p /F'"#,
+                "cmd <<'EOF'\nfor /f \"tokens=2\" %%p in ('tasklist ^| findstr jarvo') do taskkill /F /PID %%p\nEOF",
+                "for p in $(tasklist | grep jarvo | awk '{print $2}'); do taskkill //F //PID $p; done",
+                "tasklist | grep jarvo | awk '{print $2}' | xargs -n1 taskkill //F //PID",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "powershell -c '$p = Get-Process node; taskkill /F /PID $p.Id'",
+                "powershell -c 'taskkill /F /PID $env:STARY; jarvo doctor'",
+                r#"cmd /c "for /f \"tokens=2\" %p in ('tasklist ^| findstr node') do taskkill /F /PID %p""#,
+                "cmd /c \"cd C:/jarvo & taskkill /F /PID %STARY%\"",
+                "if [ \"$x\" = \"jarvo\" ]; then taskkill //F //PID $STARY; fi",
+                "tasklist | grep node | awk '{print $2}' | xargs -n1 taskkill //F //PID",
+                "tasklist | findstr jarvo",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn folder_z_przecinkiem_i_gwiazdka_w_cudzyslowie_sa_sprawdzane() {
+        // repozytorium poza katalogiem tymczasowym, bo tam wolno skasować wszystko
+        let program = std::env::current_exe().unwrap();
+        let katalog = program.with_file_name(format!("jarvo-przecinek-{}", std::process::id()));
+        for nazwa in ["Kowalski, Jan", "a,b", "nawias [1]"] {
+            std::fs::create_dir_all(katalog.join(nazwa).join(".git")).unwrap();
+        }
+        std::fs::create_dir_all(katalog.join("pusty, x")).unwrap();
+        let k = katalog.to_string_lossy().replace('\\', "/");
+        let blokowane = [
+            // tabela z przeglądu
+            format!("rm -rf '{k}/Kowalski, Jan'"),
+            format!("powershell -c \"Remove-Item -Recurse -Force '{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"Remove-Item -Recurse -Force -LiteralPath '{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"rm -Recurse -Force '{k}/Kowalski, Jan'\""),
+            format!("cmd /c 'rd /s /q \"{k}/Kowalski, Jan\"'"),
+            // listy, w których przecinek i rozdziela, i należy do nazwy
+            format!("powershell -c \"ri -Recurse '{k}/nie-ma','{k}/Kowalski, Jan'\""),
+            format!("powershell -c \"ri -Recurse -Path:'{k}/a,b'\""),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma , '{k}/a,b'\""),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma,\n  '{k}/a,b'\""),
+            format!("powershell -c 'ri -Recurse \"{k}/a,b\"'"),
+            format!("cmd /c 'rd /s /q {k}/nie-ma,\"{k}/a,b\"'"),
+            format!("cmd /c 'rd /s /q {k}/nie-ma;\"{k}/a,b\"'"),
+            format!("cmd /c rd /s /q '{k}/Kowalski, Jan'"),
+            format!("Remove-Item -Recurse '{k}/Kowalski, Jan'"),
+            "powershell -c 'ri -Recurse nie-ma,~'".to_owned(),
+            // gwiazdka i nawias kwadratowy
+            "powershell -c \"ri -Recurse '~/*'\"".to_owned(),
+            "cmd /c 'del /s /q \"/home/ktos/*\"'".to_owned(),
+            format!("powershell -c \"ri -Recurse -LiteralPath '{k}/nawias [1]'\""),
+            format!("cmd /c 'rd /s /q \"{k}/nawias [1]\"'"),
+        ];
+        let pytane = [
+            format!("powershell -c \"ri -Recurse '{k}/pusty, x'\""),
+            format!("cmd /c 'rd /s /q \"{k}/pusty, x\"'"),
+            format!("powershell -c \"ri -Recurse {k}/nie-ma,{k}/tez-nie\""),
+            "powershell -c 'ri -Exclude .git,.ssh stary.log'".to_owned(),
+            format!("powershell -c \"ri -Recurse -LiteralPath '{k}/*'\""),
+        ];
+        let blokowane = inaczej("block", &blokowane.each_ref().map(String::as_str));
+        let pytane = inaczej("approve", &pytane.each_ref().map(String::as_str));
+        std::fs::remove_dir_all(&katalog).unwrap();
+        assert!(blokowane.is_empty(), "powinny być zablokowane: {blokowane:#?}");
+        assert!(pytane.is_empty(), "powinny tylko pytać: {pytane:#?}");
+    }
+
+    #[test]
+    fn cd_warunki_i_laczniki_cmd_nie_ukrywaja_kasowania() {
+        let zle = inaczej(
+            "block",
+            &[
+                // tabela z przeglądu
+                "cmd /c \"cd /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"cd /d /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"cd /home/ktos & rd /s /q .ssh\"",
+                "cmd /c \"if exist /home/ktos/.ssh rd /s /q /home/ktos/.ssh\"",
+                "cmd /c \"call rd /s /q /home/ktos/.ssh\"",
+                "cmd <<'EOF'\nrd /s /q /home/ktos\nEOF",
+                // zmiana katalogu
+                "cmd /c \"CHDIR /D /home/ktos&rd /s /q .ssh\"",
+                "cmd /c \"cd/d /home/ktos & rd/s/q .ssh\"",
+                "cmd /c \"cd /d /home/ktos/a/b & cd.. & cd .. & rd /s /q .ssh\"",
+                "cmd /c \"pushd /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"pushd /home/ktos & pushd / & popd & rd /s /q .ssh\"",
+                "cmd /c \"cd /home/ktos & cd & rd /s /q .ssh\"",
+                "cmd /c \"cd /d %KATALOG% & rd /s /q .ssh\"",
+                // warunki, pętle i przedrostki
+                "cmd /c \"if not exist x (cd /d /home/ktos & rd /s /q .ssh)\"",
+                "cmd /c \"if exist x (echo a) else rd /s /q /home/ktos\"",
+                "cmd /c \"if /i a==b rd /s /q /home/ktos\"",
+                "cmd /c \"if a == b rd /s /q /home/ktos\"",
+                "cmd /c \"if errorlevel 1 rd /s /q /home/ktos\"",
+                "cmd /c \"if defined X if %X% equ 1 rd /s /q /home/ktos\"",
+                "cmd /c 'for /d %i in (/home/ktos/*) do rd /s /q %i'",
+                "cmd /c 'for /d %i in (/home/ktos/*) do @rd /s /q \"%~fi\"'",
+                "cmd /c 'start \"\" /b /wait cmd /c \"rd /s /q /home/ktos\"'",
+                "cmd /c \"@call call rd /s /q /home/ktos\"",
+                "cmd /c 'if \"%X%\"==\"\" rd /s /q /home/ktos'",
+                "cmd /c 'if \"%X%\" == \"\" rd /s /q /home/ktos'",
+                "cmd /c 'if \"%X%\"== \"\" rd /s /q /home/ktos'",
+                "cmd /c 'if \"%X%\" ==\"\" rd /s /q /home/ktos'",
+                "cmd /c 'if \"\"==\"%X%\" rd /s /q /home/ktos'",
+                "cmd /c 'if /i not \"%~1\"==\"\" (rd /s /q /home/ktos)'",
+                "cmd /c 'if \"a b\"==\"c d\" rd /s /q /home/ktos'",
+                "cmd /c 'if [%1]==[] rd /s /q /home/ktos'",
+                "cmd /c 'if \"%X%\" equ \"\" rd /s /q /home/ktos'",
+                "cmd /c 'start /wait \"\" cmd /c \"rd /s /q /home/ktos\"'",
+                "cmd /c 'start /d C:/x cmd /c rd /s /q /home/ktos'",
+                "cmd /c 'start \"tytuł\" /D \"C:/a b\" /min cmd /c rd /s /q /home/ktos'",
+                "cmd /c 'start cmd /c rd /s /q /home/ktos'",
+                "cmd /c \"@(rd /s /q /home/ktos)\"",
+                "cmd /c \"@ rd /s /q /home/ktos\"",
+                "cmd /c \"echo x & @(rd /s /q /home/ktos)\"",
+                "cmd /c 'echo \"a & b\" & rd /s /q /home/ktos'",
+                "cmd /c \"echo it's & rd /s /q /home/ktos\"",
+                "cmd /c \"echo x > nul 2>&1 & rd /s /q /home/ktos\"",
+                "cmd /q /k \"rd /s /q ^\n/home/ktos\"",
+                "cmd /q <<'EOF'\n@echo off\nset CEL=/home/ktos\ncd /d %CEL%\nrd /s /q .ssh\nEOF",
+                "cmd <<'EOF'\nrd /s /q !CEL!\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("cmd /c \"cd /d {katalog} & rd /s /q jarvo-s2-nie-ma\""),
+                &format!("cmd /c \"if exist {katalog}/jarvo-s2-nie-ma rd /s /q {katalog}/jarvo-s2-nie-ma\""),
+                &format!("cmd /c \"cd {katalog} & pushd /home/ktos & popd & rd /s /q jarvo-s2-nie-ma\""),
+                &format!("cmd <<'EOF'\nset CEL={katalog}/jarvo-s2-nie-ma\nrd /s /q %CEL%\nEOF"),
+                "cmd /c 'echo \"& rd /s /q /home/ktos\"'",
+                "cmd /c 'if \"%X%\"==\"\" echo rd /s /q /home/ktos'",
+                "cmd /c 'if \"%X%\" == \"\" echo rd /s /q /home/ktos'",
+                "cmd /c 'start \"\" notepad /home/ktos/plik.txt'",
+                "cmd /c 'start /wait \"rd /s /q /home/ktos\" notepad'",
+                "cmd /c \"echo x ^& rd /s /q /home/ktos\"",
+                "cmd /c \"if exist /home/ktos/.ssh echo jest\"",
+                "cmd /c \"cd /d /home/ktos & dir\"",
+                "cmd <<'EOF'\ndir\nEOF",
+                "cmd <<'EOF'\n@echo off\nsetlocal\nif exist dist (\n  rd /s /q dist\n) else (\n  echo brak (dist)\n)\nfor %%f in (*.tmp) do del \"%%f\"\nnpm run build > build.log 2>&1\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn rozdzielacze_i_daszek_cmd_nie_ukrywaja_kasowania() {
+        let mut blokowane: Vec<String> = Vec::new();
+        for r in [" ", ";", ",", "=", "; ", " ,", ";;", "\t"] {
+            for polecenie in [
+                "rd /s /q cel",
+                "rd ^/s /q cel",
+                "r^d /s ^/q cel",
+                "del /f /s /q cel",
+                "rmdir /s/q cel",
+            ] {
+                let polecenie = polecenie.replace(' ', r).replace("cel", "/home/ktos");
+                for przedrostek in ["", "@", "call ", "if a==b ", "if \"%X%\"==\"\" ", "for %i in (a b) do "] {
+                    blokowane.push(format!("cmd /c '{przedrostek}{polecenie}'"));
+                }
+                blokowane.push(format!("cmd /c 'for %i in (a b) do @({polecenie})'"));
+                blokowane.push(format!("cmd /c 'if exist x @({polecenie}) else echo brak'"));
+                blokowane.push(format!("cmd /c 'cd /d /tmp & {polecenie}'"));
+            }
+        }
+        blokowane.extend(
+            [
+                "cmd /c 'rd /s,/q,/home/ktos'",
+                "cmd /c 'rd;/s/q;/home/ktos/s'",
+                "cmd /c 'rd /s /q dist;/home/ktos'",
+                "cmd /c 'rd /s /q dist,\"/home/ktos\"'",
+                "cmd /c 'rd /s /q dist /home/ktos'",
+                "cmd /c 'rd \"/home/ktos\"/s/q'",
+                // opcja przyklejona przed nazwą w cudzysłowie
+                "cmd /c 'rd/s/q\"/home/ktos\"'",
+                "cmd /c 'rd /s /q\"/home/ktos\"'",
+                // kod z `iex` nie zdejmuje blokady z polecenia przed nim
+                "powershell -c 'Get-Process jarvo | Stop-Process -Force; iex \"Start-Sleep 1\"'",
+                "cmd /c 'call;rd;/s;/q;/home/ktos'",
+                "cmd /c ';rd /s /q /home/ktos'",
+                "cmd /c 'taskkill;/F;/IM;jarvo.exe'",
+                "cmd /c 'taskkill ^/F /IM,jarvo.exe'",
+                "cmd /c 'dd of=/dev/sda'",
+                "cmd /c 'powershell -c cd ~;ri -r .ssh'",
+            ]
+            .map(str::to_owned),
+        );
+        let zle = inaczej("block", &blokowane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "cmd /c 'rd;/s;/q;dist'",
+                "cmd /c 'rd ^/s /q dist'",
+                "cmd /c 'rd /s /q dist,build;out'",
+                "cmd /c 'for %i in (a b) do @(rd /s /q dist)'",
+                "cmd /c 'set X=a;b,c&&rd /s /q dist'",
+                "cmd /c 'if a==b rd /s /q dist'",
+                "cmd /c 'git log --format=%H,%s'",
+                "cmd /c 'npm run build -- --mode=prod;x > log,1.txt'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn bloki_i_zmiana_katalogu_w_powershellu_nie_ukrywaja_kasowania() {
+        let zle = inaczej(
+            "block",
+            &[
+                // tabela z przeglądu
+                "powershell -c 'Get-ChildItem ~ | ForEach-Object { Remove-Item $_.FullName -Recurse -Force }'",
+                "powershell -c 'Get-ChildItem ~ | % { Remove-Item $_.FullName -Recurse -Force }'",
+                "powershell -c 'try { Remove-Item -Recurse -Force ~/.ssh } catch {}'",
+                "powershell -c 'Set-Location ~; Remove-Item -Recurse -Force .ssh'",
+                "powershell -c 'Push-Location ~; Remove-Item -Recurse -Force .ssh'",
+                "powershell -c 'iex \"Remove-Item -Recurse -Force ~\"'",
+                "powershell -c '$x = Remove-Item -Recurse -Force ~'",
+                "powershell -c 'foreach ($f in Get-ChildItem ~) { Remove-Item $f.FullName -Recurse -Force }'",
+                "powershell -c 'cd ~; Remove-Item -Recurse -Force .ssh'",
+                // bloki, przypisania i wywołania
+                "powershell -c 'if(Test-Path ~/.ssh){Remove-Item -Recurse ~/.ssh}else{exit 1}'",
+                "powershell -c '& { Remove-Item -Recurse ~/.ssh }'",
+                "powershell -c '& \"Remove-Item\" -Recurse ~/.ssh'",
+                "powershell -c 'function Sprzataj { return Remove-Item -Recurse ~/.ssh }; Sprzataj'",
+                "powershell -c '$x+=Remove-Item -Recurse ~/.ssh'",
+                "powershell -c '[string]$x = (Remove-Item -Recurse ~/.ssh)'",
+                "powershell -c 'Write-Output \"usunięte: $(Remove-Item -Recurse ~/.ssh)\"'",
+                "powershell -c '$null = @(Remove-Item -Recurse ~/.ssh)'",
+                "powershell -c 'Remove-Item -Recurse (Join-Path $HOME .ssh)'",
+                "powershell -c 'Remove-Item -Recurse $śmieci'",
+                "powershell -c 'Remove-Item `\n  -Recurse ~/.ssh'",
+                "powershell -c 'Get-Date # komentarz { \" (\nRemove-Item -Recurse ~/.ssh'",
+                // zmiana katalogu
+                "powershell -c 'sl -Path ~; Remove-Item -Recurse .ssh'",
+                "powershell -c 'Set-Location -LiteralPath:~ | Out-Null; Remove-Item -Recurse .ssh'",
+                "powershell -c 'if ($true) { chdir ~ }; Remove-Item -Recurse .ssh'",
+                "powershell -c 'pushd -StackName a ~; Remove-Item -Recurse .ssh'",
+                "powershell -c 'cd ~; pushd /; popd; Remove-Item -Recurse .ssh'",
+                "powershell -c 'cd ~ -ErrorAction Stop; ri -r .ssh'",
+                "powershell -c 'Set-Location ~ -ErrorAction SilentlyContinue; ri -r .ssh'",
+                "powershell -c 'Push-Location ~ -ErrorAction Stop; ri -r .ssh'",
+                "powershell -c 'sl -EA Stop -Path ~ -PassThru -OutVariable x; ri -r .ssh'",
+                "powershell -c 'Set-Location -ErrorAction:Stop ~; ri -r .ssh'",
+                "powershell -c 'iex \"Remove-Item -Recurse ~\" -ErrorAction Stop'",
+                "powershell -c 'iex -ErrorAction Stop -Command \"Remove-Item -Recurse ~\"'",
+                // kod w kodzie
+                "powershell -c 'Invoke-Expression -Command \"cd ~; Remove-Item -Recurse .ssh\"'",
+                "powershell -c 'cmd /c rd /s /q /home/ktos'",
+                "powershell -c 'bash -c \"rm -rf ~\"'",
+                "powershell <<'EOF'\n$t = @'\nto nie kod \" ( {\n'@\ntry {\n  Remove-Item -Recurse ~/.ssh\n} catch { }\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("powershell -c 'Set-Location {katalog}; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
+                &format!("powershell -c 'cd {katalog}; pushd ~; popd; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
+                &format!("powershell -c 'try {{ Remove-Item -Recurse {katalog}/jarvo-s3-nie-ma }} catch {{}}'"),
+                &format!("powershell -c 'cd {katalog} -ErrorAction Stop; Remove-Item -Recurse -Force jarvo-s3-nie-ma'"),
+                "powershell -c 'Get-ChildItem -Filter *.log | ForEach-Object { Remove-Item $_.FullName }'",
+                "powershell -c 'Get-ChildItem ~ | ForEach-Object { $_.Name }'",
+                "powershell -c 'Write-Output \"Remove-Item -Recurse -Force ~\"'",
+                "powershell -c 'Write-Output @\"\nRemove-Item -Recurse ~\n\"@'",
+                "powershell -c '$opis = \"Remove-Item -Recurse ~\"'",
+                "powershell -c '# Remove-Item -Recurse ~'",
+                "powershell -c '<# Remove-Item -Recurse ~ #> Get-Date'",
+                "powershell -c 'iex \"Get-Date\"'",
+                // zwykły skrypt budowy
+                "powershell <<'EOF'\nparam([string]$Cel = \"dist\")\n$ErrorActionPreference = \"Stop\"\n$h = @{ a = 1; b = 'x' }\nif (Test-Path dist) { Remove-Item -Recurse -Force dist }\nfor ($i = 0; $i -lt 3; $i++) { Write-Host \"próba $($i + 1)\" }\nnpm run build 2>&1 | Tee-Object build.log\nInvoke-RestMethod http://127.0.0.1 -Body ($h | ConvertTo-Json) > $null\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        let nawiasy = "(".repeat(5000);
+        assert_eq!(decyzja(&format!("powershell -c 'Remove-Item {nawiasy}'")), "block");
     }
 
     /// Polecenia, dla których strażnik zdecydował inaczej, niż trzeba.
@@ -3683,6 +4285,21 @@ mod testy {
                 "powershell -c \"spps -Force -ProcessName:notepad,hermes\"",
                 "powershell -c \"kill -Name:jarvo\"",
                 "powershell -c \"kill -Force -Name jarvo\"",
+                "powershell -c \"kill -n jarvo\"",
+                "powershell -c \"kill -n:jarvo\"",
+                "powershell -c \"kill -nam:jarvo\"",
+                "powershell -c \"kill -pr:jarvo\"",
+                "powershell -c \"kill -p jarvo\"",
+                "powershell -c \"kill -fo -n:jarvo\"",
+                "powershell -c \"kill -na jarvo\"",
+                "powershell -c \"spps -n jarvo\"",
+                "kill -nam:jarvo",
+                "kill -na jarvo",
+                &format!("powershell -c \"kill -i {ja}\""),
+                &format!("powershell -c \"kill {ja}\""),
+                &format!("pwsh -c \"kill -9 {ja}\""),
+                &format!("pwsh -c \"kill -s KILL {ja}\""),
+                "pwsh -c \"kill -9 -1\"",
                 &format!("pwsh -c 'Stop-Process -Force -Id:{ja}'"),
                 "taskkill /F /IM:jarvo.exe",
                 &format!("taskkill /PID:{ja} /F"),
@@ -3696,6 +4313,10 @@ mod testy {
                 "powershell -Command \"Stop-Process -ErrorAction:SilentlyContinue -Id:999999999\"",
                 "taskkill /IM:notepad.exe /F",
                 "kill -9 999999999",
+                "kill -n 9 999999999",
+                "powershell -c \"kill -n notepad\"",
+                "powershell -c \"kill -Id 999999999\"",
+                "pwsh -c \"kill -9 999999999\"",
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
@@ -3751,6 +4372,17 @@ mod testy {
                 "cmd //c rd //s//q /home/ktos",
                 "rmdir /s/q /home/ktos",
                 "cmd /c \"taskkill/F /IM jarvo.exe\"",
+                "rd/s/q /home/ktos",
+                "RD/S/Q /home/ktos",
+                "del/f/s/q /home/ktos",
+                "rmdir/s /q /home/ktos",
+                "erase/f/ah/s /home/ktos",
+                "taskkill/F /IM jarvo.exe",
+                "taskkill.exe/F/IM jarvo.exe",
+                "cmd/c \"rd /s /q /home/ktos\"",
+                "cmd.exe/s/c \"rd /s /q /home/ktos\"",
+                "powershell/c \"Remove-Item -Recurse ~\"",
+                "powershell -c 'rd/s/q /home/ktos'",
             ],
         );
         assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
@@ -3762,6 +4394,15 @@ mod testy {
                 &format!("cmd /c \"rd /s/q {nie_ma}\""),
                 &format!("cmd /c \"del /q/f/a:h {nie_ma}\""),
                 "cmd /c \"rd /?\"",
+                &format!("rd/s/q {nie_ma}"),
+                "taskkill/F /IM notepad.exe",
+                "del/skrypt.sh ~",
+                "del/a",
+                "del/q",
+                "rd/a",
+                "rd/s/q",
+                "rd/s/zbuduj ~",
+                "cmd/serwer/main ~",
                 "rmdir /home/ktos/pusty",
             ],
         );
@@ -3769,7 +4410,8 @@ mod testy {
 
         let _k = hermes();
         let mut k = Vec::new();
-        let _ = analizuj_terminal("cmd /c \"del /f/s/q C:/a/s.txt\"", None, "/home/ktos", Some(&mut k), 0);
+        let _ =
+            crate::powloka::analizuj_terminal("cmd /c \"del /f/s/q C:/a/s.txt\"", None, "/home/ktos", Some(&mut k), 0);
         let flagi: Vec<_> = k
             .iter()
             .map(|k| (k.rekurencyjne, k.wymuszone, k.pokaz.as_str()))
@@ -3798,12 +4440,21 @@ mod testy {
                 &format!("powershell -enc {w_srodku}"),
                 &format!("powershell -enc {}", zakoduj("Stop-Process -Name jarvo -Force")),
                 "powershell /c \"Remove-Item -Recurse -Force ~\"",
+                "powershell -Command:\"Remove-Item -Recurse -Force ~\"",
+                "powershell -c:\"Stop-Process -Name jarvo -Force\"",
+                "powershell /c:\"Remove-Item -Recurse -Force ~\"",
+                "powershell //Command:\"Remove-Item -Recurse -Force ~/.ssh\"",
+                "powershell /c \"Remove-Item -Recurse -Force ~/.ssh\"",
+                "powershell -NoProfile -Command:Remove-Item -Recurse -Force ~",
+                "powershell -Command:\"Remove-Item -Recurse $CEL\"",
                 "powershell -File - <<'EOF'\nRemove-Item -Recurse -Force ~\nEOF",
             ],
         );
         assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
         let nieszkodliwe = zakoduj("Get-Date; Write-Output 'zażółć'");
         assert_eq!(decyzja(&format!("powershell -enc {nieszkodliwe}")), "approve");
+        assert_eq!(decyzja("powershell -Command:\"Get-Date\""), "approve");
+        assert_eq!(decyzja("pwsh /home/ktos/porzadki.ps1"), "approve");
 
         // treść, której nie widać: ten sam werdykt co w bashu
         for (powershell, bash) in [

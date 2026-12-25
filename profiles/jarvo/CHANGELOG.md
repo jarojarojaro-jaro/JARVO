@@ -1,6 +1,18 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na Windows strażnik nie da zabić Jarva przez `taskkill` z numerem procesu wziętym z `tasklist` albo `Get-Process`.
+- Na Windows strażnik nie da zabić Jarva także przez `Get-Process` z filtrem, pętlą albo zmienną.
+- `ri -l`, czyli dokumentacja Ruby, nie jest już brane za kasowanie z PowerShella.
+- `rm` z parametrami PowerShella (na przykład `-Confirm:$false`) nie jest już blokowane na stałe, gdy kasuje zwykły folder.
+- Strażnik rozumie `rd/s/q` i `del/f/s/q` także wtedy, gdy polecenie nie stoi za `cmd /c`.
+- Kod podany PowerShellowi po dwukropku (`-Command:"…"`) jest sprawdzany tak samo jak po spacji.
+- Skrócony zapis w PowerShellu (`kill -n jarvo`) nie zabije już Jarva.
+- Folder z przecinkiem w nazwie („Kowalski, Jan”) jest chroniony przed kasowaniem z PowerShella i cmd tak samo jak każdy inny.
+- Strażnik czyta polecenia cmd tak jak cmd: `cd /d`, `&`, `if exist`, `call`, `for` i kod podany na wejściu nie ukrywają kasowania.
+- Strażnik widzi kasowanie w PowerShellu także w `ForEach-Object`, `try`, `Invoke-Expression` i po `Set-Location`.
+- Na Windows sprawdzanie, czy polecenie zabija Jarva, nie zawiesza się już, gdy system odda numer zakończonego procesu innemu.
+- `jarvo flota miejsce` rusza też pracę, która prosi o więcej rdzeni, niż ma pusty komputer, zamiast bez końca odpowiadać „zajęte”.
 - Mapa kodu na macOS i Windows mówi od razu, że działa tylko na Linuksie, zamiast pobierać 41 MB i kończyć się błędem.
 - Narzędzie pulpitu jest widoczne na Linuksie bez pakietu Pythona `gi`: Jarvo sprawdza biblioteki, których naprawdę używa.
 - Zrzuty ekranu pulpitu działają na każdym Linuksie (np. Fedora), bez systemowego `libjpeg.so.8`.

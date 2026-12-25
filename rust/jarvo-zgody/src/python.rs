@@ -16,7 +16,7 @@ use crate::klucze::Miejsca;
 use crate::odczyty::{
     KL_OBCY_CZYTA, KL_PY_CZYTA, KL_PY_CZYTA_PLIK, KL_PY_KOPIUJE, Odczyt, kl_literal_poufny, kl_literaly, kl_terminal,
 };
-use crate::powloka::Arg;
+use crate::powloka::{Arg, Jezyk};
 use crate::sciezki::{poczatek, realna};
 
 fn rmtree_slowo() -> &'static Regex {
@@ -294,7 +294,7 @@ pub fn kasowania_pythona(kod: &str, cwd: Option<&str>, dom: &str, wynik: &mut Ve
             && call.has_delete
             && let Some(polecenie) = call.shell_delete.as_deref().filter(|s| !s.is_empty())
         {
-            zagniezdzone_polecenie(polecenie, cwd, dom, wynik, glebokosc);
+            zagniezdzone_polecenie(polecenie, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
         }
     }
     if drzewa == 0 && rmtree_slowo().is_match(kod) {

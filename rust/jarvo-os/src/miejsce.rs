@@ -183,12 +183,8 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
         .as_f64()
         .unwrap_or_else(|| std::thread::available_parallelism().map_or(1.0, |n| n.get() as f64));
     let pojemnosc = rdzenie * konf.limit;
-    // jeden rdzeń z limitem nigdy nie da całego rdzenia, więc praca bierze to, co jest
-    let potrzeba = if pojemnosc < 1.0 {
-        p.rdzenie.min(pojemnosc * 0.9)
-    } else {
-        p.rdzenie
-    };
+    // cały limit nigdy nie jest wolny, więc prośba o tyle albo więcej rusza na pustym komputerze
+    let potrzeba = p.rdzenie.min(pojemnosc * 0.9);
     let prace = lista(obraz, "prace");
     let cpu = |x: &Value| x["cpu"].as_f64().unwrap_or(0.0);
     let ma = |x: &Value| x["wlasciciel"].as_bool().unwrap_or(false);
@@ -222,7 +218,8 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
             + if czeka { ZAPAS_WLASCICIELA } else { 0.0 }
     };
     let wolne = pojemnosc - zajete;
-    if wolne >= potrzeba {
+    let miesci_sie = wolne >= potrzeba;
+    if miesci_sie && p.rdzenie <= pojemnosc {
         return Odpowiedz::Wolne { wolne };
     }
     let zajete = najciezsza(prace, rezerwacje, p);
@@ -243,6 +240,8 @@ pub fn rozstrzygnij(obraz: &Value, rezerwacje: &[Value], p: &Prosba, konf: &Konf
             maszyna: m.clone(),
             zajete,
         },
+        // większa niż ten komputer i żadna maszyna floty jej nie weźmie: bierze to, co jest tutaj
+        None if miesci_sie => Odpowiedz::Wolne { wolne },
         None => Odpowiedz::Czekaj { zajete },
     }
 }
@@ -679,6 +678,34 @@ mod testy {
         let zajete = [json!({"kto": "budowa", "maszyna": "serwer", "od": T, "rdzenie": 4096.0})];
         let odp = rozstrzygnij(&Value::Null, &zajete, &prosba("", 1.0), &konf(), T);
         assert!(!matches!(odp, Odpowiedz::Wolne { .. }), "{odp:?}");
+    }
+
+    #[test]
+    fn praca_wieksza_niz_komputer_rusza_gdy_jest_pusty() {
+        let serwer = |rdzenie: u32, zajete: f64| json!({"maszyny": [{"id": "serwer", "rdzenie": rdzenie, "zajete": zajete}], "prace": []});
+        let rusza = |obraz: &Value, ile: f64| {
+            let odp = rozstrzygnij(obraz, &[], &prosba("", ile), &konf(), T);
+            matches!(odp, Odpowiedz::Wolne { .. })
+        };
+        // rdzenie komputera, prośba: limit to 0,8 rdzeni
+        for (rdzenie, ile) in [(2, 2.0), (2, 1.6), (4, 3.2), (4, 4.0), (4, 64.0), (1, 1.0), (4, 2.0)] {
+            assert!(rusza(&serwer(rdzenie, 0.05), ile), "{rdzenie} rdzenie, prośba {ile}");
+        }
+        for (rdzenie, zajete, ile) in [(2, 0.5, 2.0), (4, 1.5, 4.0), (4, 1.5, 2.0)] {
+            assert!(
+                !rusza(&serwer(rdzenie, zajete), ile),
+                "{rdzenie} rdzenie, zajęte {zajete}, prośba {ile}"
+            );
+        }
+        // praca, którą w całości weźmie maszyna floty, idzie tam, a nie na za mały komputer
+        let z_flota = json!({"maszyny": [
+            {"id": "serwer", "rdzenie": 2, "zajete": 0.05},
+            {"id": "flota-03", "stan": "spi", "kto": []}
+        ], "prace": []});
+        let odp = rozstrzygnij(&z_flota, &[], &prosba("", 2.0), &konf(), T);
+        assert!(matches!(odp, Odpowiedz::Idz { .. }), "{odp:?}");
+        assert!(rusza(&z_flota, 1.0));
+        assert!(rusza(&z_flota, 8.0), "żadna maszyna floty nie ma 8 rdzeni");
     }
 
     #[test]
