@@ -278,7 +278,7 @@ impl fmt::Debug for Kontekst<'_> {
     }
 }
 
-/// Zależności spoza rdzenia: czas, sieć, pliki, sąsiedzi z umowy i globalne funkcje modułu (monkeypatch).
+/// Zależności spoza rdzenia: czas, sieć, pliki, sąsiedzi z umowy.
 pub trait Zaleznosci {
     fn teraz(&mut self) -> Result<f64, BladAkt>;
     fn mono(&mut self) -> Result<f64, BladAkt>;
@@ -330,40 +330,6 @@ pub trait Zaleznosci {
     fn api(&mut self) -> Result<String, BladAkt>;
     fn kod_url(&mut self) -> Result<String, BladAkt>;
     fn linux(&mut self) -> Result<bool, BladAkt>;
-    fn karty_w_toku_global(&mut self, u: &Uklad, przerwanie: &mut Przerwanie<'_>) -> Result<Vec<String>, BladAkt>;
-    fn zdalna_wersja_global(
-        &mut self,
-        r: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<String, BladAkt>;
-    fn nowe_zmiany_global(
-        &mut self,
-        baza: Option<&str>,
-        cel: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i64, Vec<Value>, bool), BladAkt>;
-    fn sprzataj_global(
-        &mut self,
-        u: &Uklad,
-        z: &mut dyn Zaplecze,
-        log: Option<&WspolneRef>,
-        app: Option<&Path>,
-        dom: Option<&Path>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt>;
-    fn w_jednostce_global(&mut self, cgroup: Option<&str>, przerwanie: &mut Przerwanie<'_>) -> Result<bool, BladAkt>;
-    fn sprawdz_dla_panelu_global(
-        &mut self,
-        u: &Uklad,
-        ot: &mut dyn Otoczenie,
-        magazyn: &mut MagazynFn<'_>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt>;
-
     /// Polecenie `jarvo` wersji z katalogu `app` (doctor, instalator).
     fn polecenie_wersji(
         &mut self,
@@ -3337,7 +3303,7 @@ pub fn przebieg_sprzatanie(
 ) -> Result<(), BladAkt> {
     let u = p.u.clone();
     let wsp = p.wspolne.clone();
-    let wynik = z_d(ctx, |d, pr| d.sprzataj_global(&u, z, Some(&wsp), app, None, pr));
+    let wynik = sprzataj(ctx, &u, z, &mut |tekst| podlog_przebiegu(&wsp, tekst), app, None);
     match wynik {
         Ok(wynik) => {
             p.wynik.insert("sprzatanie".into(), wynik);
@@ -3650,7 +3616,7 @@ pub fn przebieg_kroki(
         Err(e) => return Err(e),
     };
     let nowa_praca = (|| -> Result<(), BladAkt> {
-        let karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
+        let karty = karty_w_toku(ctx, &u)?;
         let mut nowe: Vec<String> = karty
             .into_iter()
             .filter(|k| !p.dopuszczone.contains(&klucz_pracy(k)))
@@ -3662,7 +3628,7 @@ pub fn przebieg_kroki(
             )?;
             while !nowe.is_empty() {
                 ot.czekaj(CZEKAJ_NA_KARTY_S, &mut *ctx.przerwanie)?;
-                let karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
+                let karty = karty_w_toku(ctx, &u)?;
                 nowe = karty
                     .into_iter()
                     .filter(|k| !p.dopuszczone.contains(&klucz_pracy(k)))
@@ -3949,7 +3915,7 @@ fn sprawdz_wersje(
     updater_pid: Option<i32>,
     mut wynik: Option<&mut Map<String, Value>>,
 ) -> Result<WynikSprawdzenia, BladSprawdzenia> {
-    let zdalna = z_d(ctx, |d, pr| d.zdalna_wersja_global(r, klucz, env, pr)).map_err(BladSprawdzenia::Poczatek)?;
+    let zdalna = zdalna_wersja(ctx, r, klucz, env).map_err(BladSprawdzenia::Poczatek)?;
     if ref_jawny.is_some_and(|x| !x.is_empty()) {
         zapamietaj_ref(ctx, u, r).map_err(BladSprawdzenia::Dalszy)?;
     }
@@ -3975,7 +3941,7 @@ fn sprawdz_wersje(
     let (behind, zmiany, pelna) = if aktualne || sama_nakladka {
         (nakladka.len() as i64, nakladka, true)
     } else {
-        z_d(ctx, |d, pr| d.nowe_zmiany_global(przed, &zdalna, klucz, env, pr)).map_err(BladSprawdzenia::Dalszy)?
+        nowe_zmiany(ctx, przed, &zdalna, klucz, env).map_err(BladSprawdzenia::Dalszy)?
     };
     if let Some(w) = wynik {
         w.insert("behind".into(), Value::from(behind));
@@ -4185,7 +4151,7 @@ pub fn przebieg_uruchom(
         return przebieg_koniec(p, ctx, "dostepna", &opis, 0);
     }
     let karty_wynik = (|| -> Result<Vec<String>, BladAkt> {
-        let mut karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
+        let mut karty = karty_w_toku(ctx, &u)?;
         if p.mimo_kart {
             p.dopuszczone = karty.iter().map(|k| klucz_pracy(k)).collect();
             karty.clear();
@@ -4202,7 +4168,7 @@ pub fn przebieg_uruchom(
             )?;
             while !karty.is_empty() {
                 ot.czekaj(CZEKAJ_NA_KARTY_S, &mut *ctx.przerwanie)?;
-                karty = z_d(ctx, |d, pr| d.karty_w_toku_global(&u, pr))?;
+                karty = karty_w_toku(ctx, &u)?;
             }
         }
         Ok(karty)
@@ -4583,23 +4549,20 @@ pub fn argv_w_tle(
 ) -> Result<Vec<String>, BladAkt> {
     let mut argv = z_d(ctx, |d, _| d.polecenie_jarva(u, argumenty, env))?;
     let linux = z_d(ctx, |d, _| d.linux())?;
-    if linux {
-        let w_jednostce = z_d(ctx, |d, pr| d.w_jednostce_global(None, pr))?;
-        if w_jednostce {
-            let systemd_run = z_d(ctx, |d, _| d.ktory("systemd-run", Some("/usr/bin:/bin")))?;
-            if let Some(systemd_run) = systemd_run {
-                let mut nowy = vec![
-                    systemd_run,
-                    "--user".to_owned(),
-                    "--scope".to_owned(),
-                    "--quiet".to_owned(),
-                    "--collect".to_owned(),
-                    "--".to_owned(),
-                ];
-                nowy.extend(argv);
-                argv = nowy;
-            }
-        }
+    if linux
+        && w_jednostce_jarva(None)
+        && let Some(systemd_run) = z_d(ctx, |d, _| d.ktory("systemd-run", Some("/usr/bin:/bin")))?
+    {
+        let mut nowy = vec![
+            systemd_run,
+            "--user".to_owned(),
+            "--scope".to_owned(),
+            "--quiet".to_owned(),
+            "--collect".to_owned(),
+            "--".to_owned(),
+        ];
+        nowy.extend(argv);
+        argv = nowy;
     }
     Ok(argv)
 }
@@ -4764,7 +4727,7 @@ pub fn pomocnik(
                 if prosba.is_some() {
                     usun_prosbe(&u);
                 }
-                let s = z_d(ctx, |d, pr| d.sprawdz_dla_panelu_global(&u, ot, magazyn, pr))?;
+                let s = sprawdz_dla_panelu(ctx, &u, ot, magazyn)?;
                 let current = s.get("current").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
                 let latest = s.get("latest").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
                 let behind = s.get("behind").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
@@ -5038,7 +5001,6 @@ mod testy {
         api: String,
         kod: String,
         linux: bool,
-        w_jednostce: bool,
         head_gita: Option<String>,
         uklad_instalacji: Option<Uklad>,
         bezwzgledny: Option<Uklad>,
@@ -5075,7 +5037,6 @@ mod testy {
                 api: API.to_owned(),
                 kod: KOD.to_owned(),
                 linux: cfg!(target_os = "linux"),
-                w_jednostce: false,
                 head_gita: None,
                 uklad_instalacji: None,
                 bezwzgledny: None,
@@ -5316,82 +5277,6 @@ mod testy {
         }
         fn linux(&mut self) -> Result<bool, BladAkt> {
             Ok(self.linux)
-        }
-        fn karty_w_toku_global(&mut self, u: &Uklad, przerwanie: &mut Przerwanie<'_>) -> Result<Vec<String>, BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            karty_w_toku(&mut k, u)
-        }
-        fn zdalna_wersja_global(
-            &mut self,
-            r: &str,
-            klucz: Option<&str>,
-            env: &Map<String, Value>,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<String, BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            zdalna_wersja(&mut k, r, klucz, env)
-        }
-        fn nowe_zmiany_global(
-            &mut self,
-            baza: Option<&str>,
-            cel: &str,
-            klucz: Option<&str>,
-            env: &Map<String, Value>,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            nowe_zmiany(&mut k, baza, cel, klucz, env)
-        }
-        fn sprzataj_global(
-            &mut self,
-            u: &Uklad,
-            z: &mut dyn Zaplecze,
-            log: Option<&WspolneRef>,
-            app: Option<&Path>,
-            dom: Option<&Path>,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<Value, BladAkt> {
-            let mut log_fn = |tekst: &str| match log {
-                Some(w) => log_przebiegu(w, tekst),
-                None => Ok(()),
-            };
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            sprzataj(&mut k, u, z, &mut log_fn, app, dom)
-        }
-        fn w_jednostce_global(
-            &mut self,
-            cgroup: Option<&str>,
-            _przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<bool, BladAkt> {
-            Ok(match cgroup {
-                Some(c) => w_jednostce_jarva(Some(c)),
-                None => self.w_jednostce,
-            })
-        }
-        fn sprawdz_dla_panelu_global(
-            &mut self,
-            u: &Uklad,
-            ot: &mut dyn Otoczenie,
-            magazyn: &mut MagazynFn<'_>,
-            przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<Value, BladAkt> {
-            let mut k = Kontekst {
-                d: &mut *self,
-                przerwanie,
-            };
-            sprawdz_dla_panelu(&mut k, u, ot, magazyn)
         }
     }
 

@@ -10,8 +10,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::aktualizacja::{
-    self, BladAkt, BladHttp, Kontekst, MagazynFn, Otoczenie, Proces, Przerwanie, WspolneRef, ZadanieHttp, Zaleznosci,
-    Zaplecze,
+    self, BladAkt, BladHttp, Kontekst, Otoczenie, Proces, Przerwanie, WspolneRef, ZadanieHttp, Zaleznosci,
 };
 
 /// Zależności `karty_w_toku`: zegar i sen jak w Pythonie; reszta metod zwraca jawny błąd, bo ta ścieżka ich nie używa.
@@ -200,57 +199,6 @@ impl Zaleznosci for ZaleznosciKart {
 
     fn linux(&mut self) -> Result<bool, BladAkt> {
         Ok(!jarvo_fundament::sciezki::WINDOWS)
-    }
-
-    fn karty_w_toku_global(&mut self, _u: &Uklad, _przerwanie: &mut Przerwanie<'_>) -> Result<Vec<String>, BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn zdalna_wersja_global(
-        &mut self,
-        _r: &str,
-        _klucz: Option<&str>,
-        _env: &Map<String, Value>,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<String, BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn nowe_zmiany_global(
-        &mut self,
-        _baza: Option<&str>,
-        _cel: &str,
-        _klucz: Option<&str>,
-        _env: &Map<String, Value>,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn sprzataj_global(
-        &mut self,
-        _u: &Uklad,
-        _z: &mut dyn Zaplecze,
-        _log: Option<&WspolneRef>,
-        _app: Option<&Path>,
-        _dom: Option<&Path>,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn w_jednostce_global(&mut self, _cgroup: Option<&str>, _przerwanie: &mut Przerwanie<'_>) -> Result<bool, BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn sprawdz_dla_panelu_global(
-        &mut self,
-        _u: &Uklad,
-        _ot: &mut dyn Otoczenie,
-        _magazyn: &mut MagazynFn<'_>,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        Err(niedostepne())
     }
 }
 

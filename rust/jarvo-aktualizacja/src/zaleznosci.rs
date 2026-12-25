@@ -19,8 +19,7 @@ use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_fundament::{przenosne, system};
 use jarvo_logika_instalacji::aktualizacja::{
-    self as rdzen, BladAkt, BladHttp, Kontekst, MagazynFn, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie,
-    ZadanieHttp, Zaleznosci, Zaplecze,
+    self as rdzen, BladAkt, BladHttp, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie, ZadanieHttp, Zaleznosci,
 };
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
@@ -950,82 +949,6 @@ impl Zaleznosci for ZaleznosciNatywne {
 
     fn linux(&mut self) -> Result<bool, BladAkt> {
         Ok(sciezki::LINUX)
-    }
-
-    fn karty_w_toku_global(&mut self, u: &Uklad, przerwanie: &mut Przerwanie<'_>) -> Result<Vec<String>, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::karty_w_toku(&mut k, u)
-    }
-
-    fn zdalna_wersja_global(
-        &mut self,
-        r: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<String, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::zdalna_wersja(&mut k, r, klucz, env)
-    }
-
-    fn nowe_zmiany_global(
-        &mut self,
-        baza: Option<&str>,
-        cel: &str,
-        klucz: Option<&str>,
-        env: &Map<String, Value>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i64, Vec<Value>, bool), BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::nowe_zmiany(&mut k, baza, cel, klucz, env)
-    }
-
-    fn sprzataj_global(
-        &mut self,
-        u: &Uklad,
-        z: &mut dyn Zaplecze,
-        log: Option<&WspolneRef>,
-        app: Option<&Path>,
-        dom: Option<&Path>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        let wsp = log.cloned();
-        let mut log_fn = |tekst: &str| match &wsp {
-            Some(w) => rdzen::podlog_przebiegu(w, tekst),
-            None => Ok(()),
-        };
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::sprzataj(&mut k, u, z, &mut log_fn, app, dom)
-    }
-
-    fn w_jednostce_global(&mut self, cgroup: Option<&str>, _przerwanie: &mut Przerwanie<'_>) -> Result<bool, BladAkt> {
-        Ok(rdzen::w_jednostce_jarva(cgroup))
-    }
-
-    fn sprawdz_dla_panelu_global(
-        &mut self,
-        u: &Uklad,
-        ot: &mut dyn Otoczenie,
-        magazyn: &mut MagazynFn<'_>,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<Value, BladAkt> {
-        let mut k = Kontekst {
-            d: &mut *self,
-            przerwanie,
-        };
-        rdzen::sprawdz_dla_panelu(&mut k, u, ot, magazyn)
     }
 
     fn polecenie_wersji(
