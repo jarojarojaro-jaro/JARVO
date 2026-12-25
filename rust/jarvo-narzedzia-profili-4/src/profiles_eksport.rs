@@ -153,23 +153,48 @@ pub fn mapuj(naglowki: &[String]) -> Map<String, Value> {
     wynik
 }
 
-/// Liczba z komórki CSV: przecinek dziesiętny, spacje, `--` i `—` jako zero, zły zapis jako zero.
-pub fn liczba(s: &str) -> f64 {
-    let mut t = system::py_strip(s).replace(['\u{00a0}', ' '], "");
-    if matches!(t.as_str(), "" | "--" | "-" | "—") {
-        return 0.0;
-    }
-    t = t
-        .chars()
+/// Pola, które są liczbą sztuk: znak przed trzema cyframi oddziela w nich tysiące.
+const CALKOWITE: [&str; 3] = ["wyswietlenia", "klikniecia", "obejrzenia3s"];
+
+/// Cyfry, przecinki, kropki i minus z komórki CSV.
+fn znaki_liczby(s: &str) -> String {
+    s.chars()
         .filter(|c| c.is_ascii_digit() || matches!(c, ',' | '.' | '-'))
-        .collect();
+        .collect()
+}
+
+/// Czy `znak` dzieli liczbę na grupy tysięcy (`12,345`, `1,234,567`)?
+fn grupy_tysiecy(t: &str, znak: char) -> bool {
+    let mut grupy = t.trim_start_matches('-').split(znak);
+    let pierwsza = grupy.next().unwrap_or("");
+    (1..=3).contains(&pierwsza.len()) && !pierwsza.starts_with('0') && t.contains(znak) && grupy.all(|g| g.len() == 3)
+}
+
+/// Czy zapis przesądza, że przecinek w tym pliku jest dziesiętny (`12,5`, `1.234,56`)?
+fn przecinek_dziesietny(s: &str) -> bool {
+    let t = znaki_liczby(s);
+    match (t.rfind(','), t.rfind('.')) {
+        (Some(przecinek), Some(kropka)) => przecinek > kropka,
+        (Some(_), None) => !grupy_tysiecy(&t, ','),
+        _ => false,
+    }
+}
+
+/// Liczba z komórki CSV: spacje, `--` i `—` jako zero, zły zapis jako zero. `12,345` to tysiące, chyba że plik ma
+/// przecinek dziesiętny (`dziesietny`), a pole nie jest liczbą sztuk (`calkowita`).
+pub fn liczba(s: &str, calkowita: bool, dziesietny: bool) -> f64 {
+    let mut t = znaki_liczby(s);
     if t.contains(',') && t.contains('.') {
         if t.rfind('.').unwrap() > t.rfind(',').unwrap() {
             t = t.replace(',', "");
         } else {
             t = t.replace('.', "").replace(',', ".");
         }
-    } else if t.contains(',') {
+    } else if grupy_tysiecy(&t, ',') && (calkowita || !dziesietny || t.matches(',').count() > 1) {
+        t = t.replace(',', "");
+    } else if grupy_tysiecy(&t, '.') && (calkowita || dziesietny || t.matches('.').count() > 1) {
+        t = t.replace('.', "");
+    } else {
         t = t.replace(',', ".");
     }
     t.parse::<f64>().unwrap_or(0.0)
@@ -274,6 +299,12 @@ pub fn czytaj(tekst: &str, liczbowe: &[String]) -> Result<WynikCzytania, Blad> {
     let mut iter = rekordy.into_iter();
     let fieldnames = iter.next().unwrap_or_default();
     let mapa = mapuj(&fieldnames);
+    let kolumna = |pole: &String| fieldnames.iter().position(|n| mapa.get(pole).and_then(Value::as_str) == Some(n));
+    let kolumny: Vec<usize> = liczbowe.iter().filter_map(kolumna).collect();
+    let dziesietny = iter
+        .as_slice()
+        .iter()
+        .any(|row| kolumny.iter().filter_map(|&k| row.get(k)).any(|s| przecinek_dziesietny(s)));
     let mut wiersze = Vec::new();
     for row in iter {
         if row.is_empty() {
@@ -308,7 +339,11 @@ pub fn czytaj(tekst: &str, liczbowe: &[String]) -> Result<WynikCzytania, Blad> {
         }
         for pole in liczbowe {
             if let Some(kol) = mapa.get(pole.as_str()).and_then(Value::as_str) {
-                let wartosc = liczba(wiersz.get(kol).copied().unwrap_or(""));
+                let wartosc = liczba(
+                    wiersz.get(kol).copied().unwrap_or(""),
+                    CALKOWITE.contains(&pole.as_str()),
+                    dziesietny,
+                );
                 w.insert(pole.clone(), liczba_value(wartosc));
             }
         }
@@ -1042,12 +1077,38 @@ mod testy {
         assert_eq!(norm("Łódź"), "odz");
         assert_eq!(norm("ł"), "");
         assert_eq!(norm("  (x) A_B.C  "), "a b c");
-        assert_eq!(liczba("2\u{a0}000,25"), 2000.25);
-        assert_eq!(liczba("3,000.75"), 3000.75);
-        assert_eq!(liczba("3.000,75"), 3000.75);
-        assert_eq!(liczba("—"), 0.0);
-        assert_eq!(liczba("abc"), 0.0);
-        assert_eq!(liczba("1.2.3"), 0.0);
+        for (zapis, wynik) in [
+            ("2\u{a0}000,25", 2000.25),
+            ("3,000.75", 3000.75),
+            ("3.000,75", 3000.75),
+            ("—", 0.0),
+            ("--", 0.0),
+            ("abc", 0.0),
+            ("1.2.3", 0.0),
+            ("1,234,567", 1_234_567.0),
+            ("1.234.567", 1_234_567.0),
+            ("0,123", 0.123),
+        ] {
+            assert_eq!(liczba(zapis, false, true), wynik, "{zapis}");
+        }
+    }
+
+    #[test]
+    fn tysiace_wedlug_zapisu_calego_pliku() {
+        let pola = |csv: &str| {
+            let w = czytaj(csv, &liczbowe()).unwrap().0.remove(0);
+            (w["wyswietlenia"].as_f64().unwrap(), w["wydatek"].as_f64().unwrap())
+        };
+        // Angielski eksport: przecinek dzieli tysiące także w kwocie bez groszy.
+        assert_eq!(
+            pola("Ad name,Impressions,Cost\nA,\"12,345\",\"1,234\"\nB,\"1,234,567\",9.50\n"),
+            (12345.0, 1234.0)
+        );
+        // Inna komórka pokazuje przecinek dziesiętny, więc kwota „1,234” to 1,234 zł, a sztuki dalej są całe.
+        assert_eq!(
+            pola("Nazwa reklamy;Wyświetlenia;Wydana kwota (PLN)\nA;12.345;1,234\nB;10;9,50\n"),
+            (12345.0, 1.234)
+        );
     }
 
     #[test]
