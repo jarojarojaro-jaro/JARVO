@@ -335,6 +335,7 @@ impl Slowo {
 pub enum Jezyk {
     #[default]
     Powloka,
+    Cmd,
     PowerShell,
 }
 
@@ -2581,6 +2582,7 @@ pub fn analizuj_kod(
     }
     let rozebrane = match jezyk {
         Jezyk::Powloka => rozbierz(polecenie),
+        Jezyk::Cmd => windows::rozbierz_cmd(polecenie).map(|p| (p, true)),
         Jezyk::PowerShell => windows::rozbierz_powershell(polecenie).map(|p| (p, true)),
     };
     let (polecenia, zlozone) = match rozebrane {
@@ -2731,7 +2733,10 @@ pub fn analizuj_kod(
                     } else if prog == "popd" || cel_cd.as_deref() == Some("-") || (argi.is_empty() && w_potoku) {
                         cwd = None;
                     } else if argi.is_empty() {
-                        cwd = realna(dom, None, false, None);
+                        // `cd` bez celu w cmd tylko wypisuje katalog
+                        if jezyk != Jezyk::Cmd {
+                            cwd = realna(dom, None, false, None);
+                        }
                     } else if std::env::var("CDPATH").ok().is_some_and(|v| !v.is_empty())
                         && cel_cd.as_deref().is_some_and(|s| {
                             if s.is_empty() || s.starts_with('.') || s.starts_with('~') {

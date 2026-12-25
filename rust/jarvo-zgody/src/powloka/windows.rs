@@ -1,7 +1,7 @@
-//! Rozbiór kodu PowerShella na te same proste polecenia, które rozbiór powłoki daje strażnikowi kasowania.
+//! Rozbiór kodu cmd i PowerShella na te same proste polecenia, które rozbiór powłoki daje strażnikowi kasowania.
 
-use super::{Arg, Jezyk, Polecenie, Rozbieracz, podciag, zaczyna, znajdz_znak};
-use crate::kasowanie::{parametr_ps, skrot_ps, wartosc_opcji};
+use super::{Arg, Jezyk, Polecenie, Rozbieracz, Slowo, podciag, zaczyna, znajdz_znak};
+use crate::kasowanie::{parametr_ps, popraw_cmd, skrot_ps, wartosc_opcji};
 
 /// Tyle nawiasów w nawiasach czyta rozbiór; głębiej uznaje kod za nieczytelny, zanim skończy się stos.
 const MAX_NAWIASOW: usize = 60;
@@ -18,6 +18,105 @@ pub(super) fn rozbierz_powershell(tekst: &str) -> Result<Vec<Polecenie>, String>
     Ok(z_jezykiem(r.polecenia, Jezyk::PowerShell))
 }
 
+/// W cmd cudzysłów to tylko `"`, znak specjalny osłania `^`, a pojedyncze `&` znaczy „potem”.
+pub(super) fn rozbierz_cmd(tekst: &str) -> Result<Vec<Polecenie>, String> {
+    let mut r = Rozbieracz::nowy(&popraw_cmd(tekst));
+    r.cmd()?;
+    let mut polecenia = z_jezykiem(r.polecenia, Jezyk::Cmd);
+    for p in &mut polecenia {
+        bez_przedrostkow_cmd(&mut p.slowa);
+    }
+    Ok(polecenia)
+}
+
+/// Koniec zmiennej cmd od `i`: `%X%`, `%X:a=b%`, `!X!`, a z pętli `for` i parametrów `%i`, `%%~fi`, `%1`.
+fn koniec_zmiennej_cmd(t: &[char], i: usize) -> Option<usize> {
+    let znak = |j: usize| t.get(j).is_some_and(|z| z.is_alphanumeric() || *z == '_');
+    let ograniczenie = t[i];
+    let mut j = i + 1;
+    while znak(j) {
+        j += 1;
+    }
+    if j > i + 1 && t.get(j) == Some(&ograniczenie) {
+        return Some(j + 1);
+    }
+    if ograniczenie == '!' {
+        return None;
+    }
+    if j > i + 1 && t.get(j) == Some(&':') {
+        let linia = t[j..].iter().position(|z| matches!(z, '%' | '\n'))? + j;
+        return (t[linia] == '%').then_some(linia + 1);
+    }
+    j = if t.get(i + 1) == Some(&'%') { i + 2 } else { i + 1 };
+    let po_tyldzie = t.get(j) == Some(&'~');
+    j += usize::from(po_tyldzie);
+    let poczatek = j;
+    while znak(j) {
+        j += 1;
+    }
+    (j == poczatek + 1 || (po_tyldzie && j > poczatek)).then_some(j)
+}
+
+/// Zdejmuje to, co w cmd stoi przed poleceniem: `@`, `call`, `start`, `else`, `do`, `if … ` z warunkiem i nagłówek `for`.
+/// `cd..`, `cd\x` i `cd/d x` rozdziela na polecenie i jego cel.
+fn bez_przedrostkow_cmd(slowa: &mut Vec<Slowo>) {
+    while let Some(pierwsze) = slowa.first_mut() {
+        // `@rd`: małpa tylko wyłącza wypisanie polecenia
+        if let Some((_, t)) = pierwsze.czesci.first_mut()
+            && t.starts_with('@')
+        {
+            t.remove(0);
+        }
+        let ile = match pierwsze.surowe().to_lowercase().as_str() {
+            "call" | "else" | "do" => 1,
+            "start" => {
+                let tytul = slowa
+                    .get(1)
+                    .is_some_and(|s| s.czesci[0].0 == 'd' && s.czesci[0].1.is_empty());
+                let opcje = 1 + usize::from(tytul);
+                opcje
+                    + slowa
+                        .iter()
+                        .skip(opcje)
+                        .take_while(|s| s.surowe().starts_with('/'))
+                        .count()
+            }
+            "if" => warunek_cmd(slowa),
+            "for" => slowa.len(),
+            _ => break,
+        };
+        slowa.drain(..ile.min(slowa.len()));
+    }
+    let Some(pierwsze) = slowa.first().map(Slowo::surowe) else {
+        return;
+    };
+    let ile = pierwsze.chars().take_while(char::is_ascii_alphabetic).count();
+    let (prog, cel) = pierwsze.split_at(ile);
+    if cel.starts_with(['/', '\\', '.']) && (prog.eq_ignore_ascii_case("cd") || prog.eq_ignore_ascii_case("chdir")) {
+        let slowo = |t: &str| Slowo {
+            czesci: vec![('s', t.to_owned())],
+        };
+        slowa.splice(..1, [slowo(prog), slowo(cel)]);
+    }
+}
+
+/// Ile słów zajmuje `if` z warunkiem: `if /i not exist plik`, `if defined X`, `if a==b`, `if %X% equ 1`.
+fn warunek_cmd(slowa: &[Slowo]) -> usize {
+    let slowo = |i: usize| slowa.get(i).map_or_else(String::new, |s| s.surowe().to_lowercase());
+    let mut i = 1usize;
+    while matches!(slowo(i).as_str(), "/i" | "not") {
+        i += 1;
+    }
+    let lewa = slowo(i);
+    let prawa = slowo(i + 1);
+    i + match lewa.as_str() {
+        "exist" | "errorlevel" | "defined" | "cmdextversion" => 2,
+        _ if lewa.contains("==") && !lewa.ends_with("==") => 1,
+        _ if lewa.ends_with("==") || (prawa.starts_with("==") && prawa.len() > 2) => 2,
+        _ => 3,
+    }
+}
+
 fn z_jezykiem(mut polecenia: Vec<Polecenie>, jezyk: Jezyk) -> Vec<Polecenie> {
     for p in &mut polecenia {
         p.jezyk = jezyk;
@@ -26,6 +125,73 @@ fn z_jezykiem(mut polecenia: Vec<Polecenie>, jezyk: Jezyk) -> Vec<Polecenie> {
 }
 
 impl Rozbieracz {
+    fn cmd(&mut self) -> Result<(), String> {
+        let mut i = 0usize;
+        let mut nawiasy = 0usize;
+        let mut cudzyslow = false;
+        while let Some(&c) = self.tekst.get(i) {
+            let nastepny = self.tekst.get(i + 1).copied();
+            if matches!(c, '%' | '!')
+                && let Some(koniec) = koniec_zmiennej_cmd(&self.tekst, i)
+            {
+                let t = podciag(&self.tekst, i, koniec);
+                match t.strip_prefix('%').and_then(|t| t.strip_suffix('%')) {
+                    Some(nazwa) if !nazwa.contains(':') => self.dodaj('d', &format!("${{{nazwa}}}")),
+                    _ => self.dodaj('x', &t),
+                }
+                i = koniec;
+                continue;
+            }
+            match c {
+                '"' => {
+                    self.dodaj('d', "");
+                    cudzyslow = !cudzyslow;
+                }
+                // niezamknięty cudzysłów kończy się w cmd razem z linią
+                '\n' => {
+                    cudzyslow = false;
+                    self.zamknij_polecenie("\n")?;
+                }
+                _ if cudzyslow => self.dodaj_znak('s', c),
+                '^' => {
+                    i += usize::from(zaczyna(&self.tekst, i + 1, "\r\n"));
+                    if let Some(&z) = self.tekst.get(i + 1)
+                        && z != '\n'
+                    {
+                        self.dodaj_znak('s', z);
+                    }
+                    i += 1;
+                }
+                ' ' | '\t' | '\r' => self.zamknij_slowo(),
+                '(' if !self.w_slowie => {
+                    nawiasy += 1;
+                    self.zamknij_polecenie(";")?;
+                }
+                ')' if nawiasy > 0 => {
+                    nawiasy -= 1;
+                    self.zamknij_polecenie(";")?;
+                }
+                '|' | '&' => {
+                    let lacznik = match (c, nastepny) {
+                        ('|', Some('|')) => "||",
+                        ('&', Some('&')) => "&&",
+                        ('|', _) => "|",
+                        _ => ";",
+                    };
+                    self.zamknij_polecenie(lacznik)?;
+                    i += usize::from(lacznik.len() > 1);
+                }
+                '>' | '<' => {
+                    i = self.przekierowanie(i, &[">>", ">&", ">", "<&", "<"])?;
+                    continue;
+                }
+                _ => self.dodaj_znak('s', c),
+            }
+            i += 1;
+        }
+        self.zamknij_polecenie("")
+    }
+
     /// Czyta od `i` do końca tekstu albo do `)` zamykającego nawias (`nawiasy` > 0) i oddaje jego miejsce.
     fn powershell(&mut self, mut i: usize, nawiasy: usize) -> Result<usize, String> {
         while let Some(&c) = self.tekst.get(i) {
@@ -232,18 +398,30 @@ impl Rozbieracz {
     }
 }
 
-/// Zmiana katalogu z PowerShella zapisana jak w powłoce: `cd`, `pushd` albo `popd` z samym celem.
+/// Zmiana katalogu z cmd i PowerShella zapisana jak w powłoce: `cd`, `pushd` albo `popd` z samym celem.
 pub(super) fn przejscie(jezyk: Jezyk, prog: &mut String, argi: &mut Vec<Arg>) {
-    if jezyk != Jezyk::PowerShell {
-        return;
-    }
-    let nazwa = match prog.as_str() {
-        "cd" | "chdir" | "sl" | "set-location" => "cd",
-        "pushd" | "push-location" => "pushd",
-        "popd" | "pop-location" => "popd",
+    let nazwa = match (jezyk, prog.as_str()) {
+        (Jezyk::Powloka, _) => return,
+        (_, "cd" | "chdir") | (Jezyk::PowerShell, "sl" | "set-location") => "cd",
+        (_, "pushd") | (Jezyk::PowerShell, "push-location") => "pushd",
+        (_, "popd") | (Jezyk::PowerShell, "pop-location") => "popd",
+        (Jezyk::Cmd, "set") => "set",
         _ => return,
     };
     nazwa.clone_into(prog);
+    if jezyk == Jezyk::Cmd {
+        // `cd /d C:\Moje pliki` i `set X=a b`: spacje bez cudzysłowu należą do wartości
+        argi.retain(|a| !a.pokaz.eq_ignore_ascii_case("/d"));
+        if argi.len() > 1 {
+            let teksty: Option<Vec<&str>> = argi.iter().map(|a| a.tekst.as_deref()).collect();
+            let pokaz: Vec<&str> = argi.iter().map(|a| a.pokaz.as_str()).collect();
+            *argi = vec![Arg {
+                tekst: teksty.map(|t| t.join(" ")),
+                pokaz: pokaz.join(" "),
+            }];
+        }
+        return;
+    }
     let mut cel = None;
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {

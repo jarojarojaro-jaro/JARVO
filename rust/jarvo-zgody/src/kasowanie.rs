@@ -2062,8 +2062,11 @@ fn polecenie_windows(
         if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
             let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
             if let Some(kod) = kod_z_argumentow(&kod, wynik) {
-                let kod = popraw_cmd(&kod).replace('\\', "\\\\");
-                zagniezdzone_polecenie(&kod, Jezyk::Powloka, cwd, dom, wynik, glebokosc);
+                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
+            }
+        } else {
+            for kod in kod_z_wejscia(p) {
+                zagniezdzone_polecenie(&kod, Jezyk::Cmd, cwd, dom, wynik, glebokosc);
             }
         }
     } else if prog == "powershell" || prog == "pwsh" {
@@ -2081,11 +2084,6 @@ fn polecenie_windows(
         return false;
     }
     true
-}
-
-fn regex_zmienna_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"%(\w+)%").expect("regex ZMIENNA_CMD"));
-    &R
 }
 
 /// Opcje programu PowerShell bez wartości w następnym słowie.
@@ -2181,17 +2179,17 @@ fn regex_opcje_cmd() -> &'static FancyRegex {
     &R
 }
 
-/// Kod cmd dla rozbioru powłoki: opcje oddzielone spacją, a `%ZMIENNA%` jako zmienna o nieznanej treści.
-fn popraw_cmd(kod: &str) -> String {
+/// Kod cmd z opcjami oddzielonymi spacją.
+pub(crate) fn popraw_cmd(kod: &str) -> String {
     let kod = regex_program_cmd().replace_all(kod, "$1 /");
-    let kod = regex_kasowanie_cmd().replace_all(&kod, |k: &Captures<str>| {
+    let osobne = regex_kasowanie_cmd().replace_all(&kod, |k: &Captures<str>| {
         let osobno = |o: &Captures<str>| match &o[0] {
             napis if napis.starts_with('"') => napis.to_owned(),
             opcje => format!(" {opcje} "),
         };
         regex_opcje_cmd().replace_all(&k[0], osobno).into_owned()
     });
-    regex_zmienna_cmd().replace_all(&kod, "$${$1}").into_owned()
+    osobne.into_owned()
 }
 
 /// Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu.
@@ -3704,6 +3702,64 @@ mod testy {
             (40, 10, "notepad.exe"),
         ];
         assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
+    }
+
+    #[test]
+    fn cd_warunki_i_laczniki_cmd_nie_ukrywaja_kasowania() {
+        let zle = inaczej(
+            "block",
+            &[
+                // tabela z przeglądu
+                "cmd /c \"cd /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"cd /d /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"cd /home/ktos & rd /s /q .ssh\"",
+                "cmd /c \"if exist /home/ktos/.ssh rd /s /q /home/ktos/.ssh\"",
+                "cmd /c \"call rd /s /q /home/ktos/.ssh\"",
+                "cmd <<'EOF'\nrd /s /q /home/ktos\nEOF",
+                // zmiana katalogu
+                "cmd /c \"CHDIR /D /home/ktos&rd /s /q .ssh\"",
+                "cmd /c \"cd/d /home/ktos & rd/s/q .ssh\"",
+                "cmd /c \"cd /d /home/ktos/a/b & cd.. & cd .. & rd /s /q .ssh\"",
+                "cmd /c \"pushd /home/ktos && rd /s /q .ssh\"",
+                "cmd /c \"pushd /home/ktos & pushd / & popd & rd /s /q .ssh\"",
+                "cmd /c \"cd /home/ktos & cd & rd /s /q .ssh\"",
+                "cmd /c \"cd /d %KATALOG% & rd /s /q .ssh\"",
+                // warunki, pętle i przedrostki
+                "cmd /c \"if not exist x (cd /d /home/ktos & rd /s /q .ssh)\"",
+                "cmd /c \"if exist x (echo a) else rd /s /q /home/ktos\"",
+                "cmd /c \"if /i a==b rd /s /q /home/ktos\"",
+                "cmd /c \"if a == b rd /s /q /home/ktos\"",
+                "cmd /c \"if errorlevel 1 rd /s /q /home/ktos\"",
+                "cmd /c \"if defined X if %X% equ 1 rd /s /q /home/ktos\"",
+                "cmd /c 'for /d %i in (/home/ktos/*) do rd /s /q %i'",
+                "cmd /c 'for /d %i in (/home/ktos/*) do @rd /s /q \"%~fi\"'",
+                "cmd /c 'start \"\" /b /wait cmd /c \"rd /s /q /home/ktos\"'",
+                "cmd /c \"@call call rd /s /q /home/ktos\"",
+                "cmd /c 'echo \"a & b\" & rd /s /q /home/ktos'",
+                "cmd /c \"echo it's & rd /s /q /home/ktos\"",
+                "cmd /c \"echo x > nul 2>&1 & rd /s /q /home/ktos\"",
+                "cmd /q /k \"rd /s /q ^\n/home/ktos\"",
+                "cmd /q <<'EOF'\n@echo off\nset CEL=/home/ktos\ncd /d %CEL%\nrd /s /q .ssh\nEOF",
+                "cmd <<'EOF'\nrd /s /q !CEL!\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("cmd /c \"cd /d {katalog} & rd /s /q jarvo-s2-nie-ma\""),
+                &format!("cmd /c \"if exist {katalog}/jarvo-s2-nie-ma rd /s /q {katalog}/jarvo-s2-nie-ma\""),
+                &format!("cmd /c \"cd {katalog} & pushd /home/ktos & popd & rd /s /q jarvo-s2-nie-ma\""),
+                &format!("cmd <<'EOF'\nset CEL={katalog}/jarvo-s2-nie-ma\nrd /s /q %CEL%\nEOF"),
+                "cmd /c 'echo \"& rd /s /q /home/ktos\"'",
+                "cmd /c \"echo x ^& rd /s /q /home/ktos\"",
+                "cmd /c \"if exist /home/ktos/.ssh echo jest\"",
+                "cmd /c \"cd /d /home/ktos & dir\"",
+                "cmd <<'EOF'\ndir\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
     }
 
     #[test]
