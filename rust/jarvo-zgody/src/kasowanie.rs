@@ -6,6 +6,7 @@ use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENI
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant};
 
 use fancy_regex::Regex as FancyRegex;
 use serde_json::Value;
@@ -37,8 +38,8 @@ const WYNIKI_BUDOWANIA: &[&str] = &[
     "venv",
     ".cache",
 ];
-const SKAN_KATALOGOW: usize = 3000;
-const SKAN_GLEBOKOSC: usize = 4;
+/// Tyle najwyżej trwa szukanie repozytorium w katalogu do skasowania; niesprawdzony do końca katalog nie idzie do kosza.
+const SKAN_CZAS: Duration = Duration::from_secs(3);
 pub const MAX_ZAGNIEZDZEN: usize = 4;
 /// Ile następnych słów zabiera opcja powłoki (`-o pipefail`, `-euo pipefail`, `--rcfile plik`).
 pub fn wartosci_opcji_powloki(opcja: &str) -> usize {
@@ -735,11 +736,13 @@ fn korzen_repo(p: &str) -> Option<String> {
     None
 }
 
-fn repo_w_srodku(katalog: &str) -> Option<String> {
-    let mut kolejka: VecDeque<(String, usize)> = VecDeque::new();
-    kolejka.push_back((katalog.to_string(), 0));
-    let mut odwiedzone: usize = 0;
-    while let Some((d, gl)) = kolejka.pop_front() {
+/// Pierwsze repozytorium git w katalogu; `Err`, gdy do `termin` nie dało się przejrzeć całości.
+fn repo_w_srodku(katalog: &str, termin: Instant) -> Result<Option<String>, ()> {
+    let mut kolejka: VecDeque<String> = VecDeque::from([katalog.to_string()]);
+    while let Some(d) = kolejka.pop_front() {
+        if Instant::now() >= termin {
+            return Err(());
+        }
         let wpisy: Vec<std::fs::DirEntry> = match std::fs::read_dir(d.as_str()) {
             Ok(rd) => rd.filter_map(Result::ok).collect(),
             Err(_) => continue,
@@ -748,7 +751,7 @@ fn repo_w_srodku(katalog: &str) -> Option<String> {
             .iter()
             .any(|e| e.file_name().to_string_lossy().into_owned() == ".git")
         {
-            return Some(d);
+            return Ok(Some(d));
         }
         for e in wpisy {
             let name = e.file_name();
@@ -764,16 +767,10 @@ fn repo_w_srodku(katalog: &str) -> Option<String> {
             if !ft.is_dir() {
                 continue;
             }
-            odwiedzone += 1;
-            if odwiedzone > SKAN_KATALOGOW {
-                return None;
-            }
-            if gl < SKAN_GLEBOKOSC {
-                kolejka.push_back((e.path().to_string_lossy().to_string(), gl + 1));
-            }
+            kolejka.push_back(e.path().to_string_lossy().to_string());
         }
     }
-    None
+    Ok(None)
 }
 
 pub fn nazwa_programu(nazwa: &str) -> String {
@@ -2774,15 +2771,19 @@ fn powod_sciezki(ks: &Kasowanie, p: &str, kr: &Krytyczne) -> Option<String> {
             ks.forma, pokaz_p
         ));
     }
-    if let Some(z) = repo_w_srodku(p) {
-        return Some(format!(
+    match repo_w_srodku(p, Instant::now() + SKAN_CZAS) {
+        Ok(None) => None,
+        Ok(Some(z)) => Some(format!(
             "`{}` skasuje {}, a w środku jest repozytorium git {}",
             ks.forma,
             pokaz_p,
             pokaz(&z, 110)
-        ));
+        )),
+        Err(()) => Some(format!(
+            "`{}` skasuje {}, a katalog jest za duży, żeby sprawdzić, czy nie ma w nim repozytorium git (kasuj po podkatalogu)",
+            ks.forma, pokaz_p
+        )),
     }
-    None
 }
 
 fn rada_kasowania(kasowania: &[&Kasowanie], m: &Miejsca) -> String {
@@ -2940,4 +2941,26 @@ pub fn kasowania_zapisu(narzedzie: &str, args: &Value, baza: Option<&str>, _dom:
         }
     }
     wynik
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn repozytorium_za_trzema_tysiacami_katalogow_i_gleboko() {
+        let t = std::env::temp_dir().join(format!("jarvo-repo-{}", std::process::id()));
+        for i in 0..3200 {
+            std::fs::create_dir_all(t.join(format!("a{i}"))).unwrap();
+        }
+        let k = t.to_string_lossy().to_string();
+        let za_minute = || Instant::now() + Duration::from_secs(60);
+        assert_eq!(repo_w_srodku(&k, za_minute()), Ok(None));
+        assert_eq!(repo_w_srodku(&k, Instant::now()), Err(()));
+        let repo = t.join("a7/b/c/d/e/f/g/projekt");
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+        let znalezione = repo_w_srodku(&k, za_minute());
+        std::fs::remove_dir_all(&t).unwrap();
+        assert_eq!(znalezione, Ok(Some(repo.to_string_lossy().to_string())));
+    }
 }
