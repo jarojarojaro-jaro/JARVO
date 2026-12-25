@@ -25,6 +25,8 @@ const MIN_LINIA: usize = 12;
 const MIN_SAMA_LINIA: usize = 20;
 /// Tyle słów ma najkrótszy dopisek właściciela między skopiowanymi dymkami; krótsze linie to napisy panelu.
 const MIN_SLOW_DOPISKU: usize = 3;
+const MAX_LINII_DOPISKU: usize = 2;
+const MAX_ZNAKOW_DOPISKU: usize = 160;
 const MIN_SLOW_LINII: usize = 4;
 /// Początki linii, które panel pisze pod dymkami, po polsku i angielsku.
 const PANEL: [&str; 6] = [
@@ -492,6 +494,23 @@ fn dolacz_linie(
                     && (dopiski[j - 1] || cytat_do_konca(&linie[j - 1]));
             }
         }
+        // Dopisek to najwyżej dwie krótkie linie zaraz nad nagłówkiem następnego dymka. Dłuższy nierozpoznany kawałek
+        // (wynik narzędzia, cytowana strona, stara wiadomość) zostaje cytatem, bo cudze słowa wzięte za słowa
+        // właściciela szkodzą bardziej niż pominięty dopisek.
+        let mut j = 0;
+        while j < linie.len() {
+            if !dopiski[j] {
+                j += 1;
+                continue;
+            }
+            let koniec = (j..linie.len()).find(|k| !dopiski[*k]).unwrap_or(linie.len());
+            let krotki = koniec - j <= MAX_LINII_DOPISKU
+                && linie[j..koniec].iter().all(|r| m.tekst[r.clone()].chars().count() <= MAX_ZNAKOW_DOPISKU);
+            if !krotki || dymki.get(koniec) != Some(&Some(true)) {
+                dopiski[j..koniec].fill(false);
+            }
+            j = koniec;
+        }
         let panel: Vec<(Range<usize>, f64)> = zakres
             .into_iter()
             .flat_map(|(a, b)| (a..=b).filter(|j| !dopiski[*j]).map(|j| (linie[j].clone(), 0.0)))
@@ -898,6 +917,12 @@ mod testy {
         assert_eq!(podzial(w).1, "tu się zgadzam, cena 99 zł zostaje na stałe\na tu zamykamy o 14");
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nagreed, the price stays at 99 for good\nJarvo, 16:45\nPhotos load twice as fast as before.\nand here we close at two";
         assert_eq!(podzial(w).1, "agreed, the price stays at 99 for good\nand here we close at two");
+        // dłuższy nierozpoznany kawałek w dymku (wynik narzędzia, cytowana strona) zostaje cytatem
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwynik narzędzia linia pierwsza z trzech\nwynik narzędzia linia druga z trzech\nwynik narzędzia linia trzecia z trzech\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
+        assert_eq!(podzial(w).1, "co wy na to");
+        // tak samo nierozpoznana linia, po której nie ma następnego dymka, tylko dalsza treść tego samego
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nfragment cytowanej strony bez źródła\nPhotos load twice as fast as before.\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
+        assert_eq!(podzial(w).1, "co wy na to");
     }
 
     #[test]
