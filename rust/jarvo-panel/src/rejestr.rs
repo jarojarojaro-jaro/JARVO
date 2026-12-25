@@ -2592,8 +2592,7 @@ impl Rejestr {
             return (*p).clone();
         }
         let od = float_z(ev.get("timestamp")).filter(|v| *v != 0.0).unwrap_or_else(zegar);
-        let klucz_wzorca = jako_tekst(ev.get("pattern_key"));
-        let platnosc = czy_platnosc(&klucz_wzorca);
+        let platnosc = czy_platnosc(&jako_tekst(ev.get("description")));
         let wybory: Vec<Value> = if platnosc {
             vec![Value::String("once".to_owned()), Value::String("deny".to_owned())]
         } else {
@@ -2628,7 +2627,10 @@ impl Rejestr {
         zgoda.insert("polecenie".to_owned(), Value::String(polecenie));
         zgoda.insert("wybory".to_owned(), Value::Array(wybory));
         zgoda.insert("co".to_owned(), Value::String(co));
-        zgoda.insert("klucz_wzorca".to_owned(), Value::String(klucz_wzorca));
+        zgoda.insert(
+            "klucz_wzorca".to_owned(),
+            Value::String(jako_tekst(ev.get("pattern_key"))),
+        );
         let stan = jako_tekst(p.get("stan"));
         if matches!(
             stan.as_str(),
@@ -5035,7 +5037,7 @@ impl Rejestr {
             }
             return Err(wygasla());
         }
-        let platnosc = czy_platnosc(&jako_tekst(z.get("klucz_wzorca")));
+        let platnosc = czy_platnosc(&jako_tekst(z.get("opis")));
         let wybory_ok = (!platnosc || matches!(wybor, "once" | "deny"))
             && z.get("wybory")
                 .and_then(Value::as_array)
@@ -7145,15 +7147,13 @@ fn wykonawca_z(runtime: Option<&Value>) -> Option<Value> {
     Some(Value::Object(dane))
 }
 
-fn czy_platnosc(klucz: &str) -> bool {
-    klucz
-        .strip_prefix("plugin_rule:")
-        .unwrap_or(klucz)
-        .starts_with("jarvo-zgody:platnosc:")
+/// Prośba o zgodę na płatność po opisie z `jarvo-zgody` (platnosci.rs): `pattern_key` w turze rozmowy nie dochodzi.
+fn czy_platnosc(opis: &str) -> bool {
+    opis.starts_with("jarvo-zgody (") && opis.contains("): zapłata: ")
 }
 
 fn ryzyko(ev: &Value) -> &'static str {
-    if czy_platnosc(&jako_tekst(ev.get("pattern_key"))) {
+    if czy_platnosc(&jako_tekst(ev.get("description"))) {
         return "Agent chce zapłacić albo coś kupić";
     }
     let mut tekst = format!(

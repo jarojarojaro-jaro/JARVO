@@ -245,7 +245,7 @@ fn wywolanie_w_obiekcie_i_w_tekscie_json() {
 }
 
 #[test]
-fn klucz_reguly_platnosci_ma_staly_znacznik() {
+fn opis_platnosci_ma_poczatek_po_ktorym_poznaje_go_panel() {
     let dom = std::env::temp_dir().to_string_lossy().into_owned();
     let _kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, a: Value| {
         Ok(match nazwa {
@@ -261,8 +261,11 @@ fn klucz_reguly_platnosci_ma_staly_znacznik() {
         &json!({"kwota": "120 zł", "odbiorca": "Młyn Kaszuby"}),
     )
     .expect("powinno pytać o płatność");
-    let klucz = wynik["rule_key"].as_str().unwrap_or("");
-    assert!(klucz.starts_with("jarvo-zgody:platnosc:"), "{klucz}");
+    let opis = wynik["message"].as_str().unwrap_or("");
+    assert!(
+        opis.starts_with("jarvo-zgody (") && opis.contains("): zapłata: 120 zł, odbiorca: Młyn Kaszuby"),
+        "{opis}"
+    );
 }
 
 /// 82 zwykłe wywołania, z których żadne nie płaci (GitHub, Slack, Notion, Google, pliki, Playwright, bazy,

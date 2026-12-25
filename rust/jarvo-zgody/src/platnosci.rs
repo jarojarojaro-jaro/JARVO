@@ -725,8 +725,7 @@ pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     };
     Some(bez_wlasciciela(&czynnosc).unwrap_or_else(|| {
         prosba_jednorazowa(
-            // stały znacznik w rule_key: panel rozpoznaje po nim płatność niezależnie od nazwy narzędzia
-            "platnosc",
+            tool_name,
             &format!("{co}. Zgoda = Twoje „tak” dla tej jednej płatności."),
             &co,
         )

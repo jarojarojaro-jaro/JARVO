@@ -473,10 +473,10 @@ fn zgoda_platnosci_ma_ryzyko_platnosci_i_ukrywa_plugin_approval_rule() {
     let p = rej.zmien(&p, mapa_z_pol(vec![("stan", Value::String("pracuje".to_owned()))]));
     let ev = serde_json::json!({
         "request_id": "r1",
-        "pattern_key": "plugin_rule:jarvo-zgody:platnosc:0123456789:abcdef0123456789",
+        // kształt z tury rozmowy (Hermes 1.0.8, session_pending_controls.py): bez pattern_key
         "command": "<mcp__kasa__zaplac> (plugin approval rule)",
         "description": "jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn Kaszuby (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
-        "choices": ["once", "session", "always", "deny"],
+        "choices": ["once", "deny", "session", "always"],
     });
     let mut st = rej.stan_lock();
     let p2 = rej.prosba_o_zgode_wew(&mut st, &p, &ev, "Sprawdzam uprawnienia do płatności.");
@@ -508,10 +508,10 @@ async fn zgoda_platnosci_ma_tylko_raz_albo_odmowa() {
     let p = rej.zmien(&p, mapa_z_pol(vec![("stan", Value::String("pracuje".to_owned()))]));
     let ev = serde_json::json!({
         "request_id": "r1",
-        "pattern_key": "plugin_rule:jarvo-zgody:platnosc:0123456789:abcdef0123456789",
+        // kształt z tury rozmowy (Hermes 1.0.8, session_pending_controls.py): bez pattern_key
         "command": "<mcp__kasa__zaplac> (plugin approval rule)",
         "description": "jarvo-zgody (tryb auto): zapłata: 120 zł, odbiorca: Młyn Kaszuby (narzędzie kasa, zaplac).",
-        "choices": ["once", "session", "always", "deny"],
+        "choices": ["once", "deny", "session", "always"],
     });
     let p2 = {
         let mut st = rej.stan_lock();
