@@ -903,6 +903,10 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 continue;
             };
             let decyzja = tekst::tekst_lub_pusty(wm.get("decyzja"));
+            // główny temat też jest celem: drugi szkic tej samej fali musi zobaczyć wpis pierwszego, żeby go zastąpić
+            if let Some(temat) = self.wynik_tematu(wm)? {
+                cele.insert(temat);
+            }
             if decyzja == AKTUALIZACJA || decyzja == SPRZECZNOSC {
                 cele.insert(tekst::prop_sciezki(wm));
             } else if decyzja == "nowa" {
@@ -913,6 +917,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
             }
         }
+        cele.extend(szkic.temat_prosby());
         Ok(cele)
     }
 

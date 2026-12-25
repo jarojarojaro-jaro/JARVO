@@ -51,6 +51,10 @@ pub const NOWY_TEMAT: &str = "temat_nowy";
 pub const SLOWA: &str = "slowa";
 pub const ZROBIONE_DNI: i64 = 30;
 pub const KANDYDATOW: usize = 6;
+#[cfg(test)]
+#[path = "kompilacja_testy.rs"]
+mod testy;
+
 pub const ROWNOLEGLE: usize = 3;
 pub const KANDYDATOW_LUSTRA: usize = 10;
 pub const PELNA_TRESC_KANDYDATOW: usize = 2;
@@ -773,6 +777,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 let mut opisy: Vec<String> = Vec::new();
                 let mut bledy: Vec<String> = Vec::new();
                 let wyniki_vec = wyniki.unwrap_or_default();
+                // tematy, w których ten szkic coś zmienia: następny szkic fali o tym samym temacie pyta model od nowa
+                let mut tematy_szkicu: Vec<String> = cel_prosby.iter().cloned().collect();
+                for w in wyniki_vec.iter().filter_map(Value::as_object) {
+                    tematy_szkicu.extend(self.wynik_tematu(w)?);
+                }
                 let tresci_przed = self.tresci_przed(&wyniki_vec, &kand);
                 let z_wpisem = self.tematy_z_wpisem.len();
                 for (nr, w) in wyniki_vec.iter().enumerate() {
@@ -835,6 +844,7 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                 }
                 let bez_sladu = bledy.is_empty() && zapisane.is_empty() && self.bez_sladu(&szkic, &kand)?;
                 zapisane_w_fali.extend(zapisane);
+                zapisane_w_fali.extend(tematy_szkicu);
                 if bez_sladu {
                     self.odrzuc(&p)?;
                     opisy.push(format!(
