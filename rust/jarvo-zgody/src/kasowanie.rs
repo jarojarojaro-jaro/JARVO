@@ -1919,6 +1919,26 @@ fn opcja_kasowania_cmd(o: &str, sklejona: bool) -> bool {
         || (sklejona && o.starts_with('a') && o.chars().all(|z| "arhsilo-".contains(z)))
 }
 
+/// Program cmd i przyklejone do niego opcje: `rd/s/q`, `taskkill/F`. Ścieżka w rodzaju `del/skrypt.sh` to nie to.
+pub(crate) fn program_z_opcjami(nazwa: &str) -> Option<(&str, Option<Arg>)> {
+    let (program, opcje) = nazwa.split_at(nazwa.find('/')?);
+    let a = Arg {
+        tekst: Some(opcje.to_owned()),
+        pokaz: opcje.to_owned(),
+    };
+    let znane = match nazwa_programu(program).as_str() {
+        "rd" | "rmdir" | "del" | "erase" => opcje_cmd(&a).iter().all(|(o, _)| opcja_kasowania_cmd(o, true)),
+        "taskkill" => opcje_cmd(&a)
+            .iter()
+            .all(|(o, _)| matches!(o.as_str(), "f" | "t" | "im" | "pid" | "fi" | "s" | "u" | "p")),
+        "cmd" | "powershell" => {
+            matches!(opcje_cmd(&a).as_slice(), [.., (o, _)] if matches!(o.as_str(), "c" | "k" | "r"))
+        }
+        _ => false,
+    };
+    znane.then_some((program, Some(a)))
+}
+
 /// `/c`, `/k` albo `/r` wśród opcji cmd, także sklejonych (`/s/c`), i kod przyklejony do tej opcji (`/crd`).
 fn kod_po_opcji_cmd(a: &Arg) -> Option<Option<Arg>> {
     let t = a.tekst.as_deref().unwrap_or(&a.pokaz);
@@ -4018,6 +4038,17 @@ mod testy {
                 "cmd //c rd //s//q /home/ktos",
                 "rmdir /s/q /home/ktos",
                 "cmd /c \"taskkill/F /IM jarvo.exe\"",
+                "rd/s/q /home/ktos",
+                "RD/S/Q /home/ktos",
+                "del/f/s/q /home/ktos",
+                "rmdir/s /q /home/ktos",
+                "erase/f/ah/s /home/ktos",
+                "taskkill/F /IM jarvo.exe",
+                "taskkill.exe/F/IM jarvo.exe",
+                "cmd/c \"rd /s /q /home/ktos\"",
+                "cmd.exe/s/c \"rd /s /q /home/ktos\"",
+                "powershell/c \"Remove-Item -Recurse ~\"",
+                "powershell -c 'rd/s/q /home/ktos'",
             ],
         );
         assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
@@ -4029,6 +4060,11 @@ mod testy {
                 &format!("cmd /c \"rd /s/q {nie_ma}\""),
                 &format!("cmd /c \"del /q/f/a:h {nie_ma}\""),
                 "cmd /c \"rd /?\"",
+                &format!("rd/s/q {nie_ma}"),
+                "taskkill/F /IM notepad.exe",
+                "del/skrypt.sh ~",
+                "rd/s/zbuduj ~",
+                "cmd/serwer/main ~",
                 "rmdir /home/ktos/pusty",
             ],
         );

@@ -2672,6 +2672,8 @@ pub fn analizuj_kod(
             let nazwa = plaski(&slowa[0], &zmienne, dom);
             if let Some(nazwa) = nazwa {
                 let goly = !(nazwa.contains('/') || nazwa.contains('\\'));
+                // `rd/s/q cel` bez `cmd /c`
+                let (nazwa, sklejone) = kasowanie::program_z_opcjami(&nazwa).unwrap_or((&nazwa, None));
                 let prog_raw = nazwa.rsplit(['/', '\\']).next().unwrap_or("");
                 let mut prog = prog_raw.to_lowercase();
                 for rozsz in [".exe", ".cmd", ".bat", ".com"] {
@@ -2680,7 +2682,8 @@ pub fn analizuj_kod(
                         prog.truncate(nowa_len);
                     }
                 }
-                let mut argi: Vec<Arg> = slowa[1..].iter().flat_map(|s| argumenty(s, &zmienne, dom)).collect();
+                let slowa_argow = slowa[1..].iter().flat_map(|s| argumenty(s, &zmienne, dom));
+                let mut argi: Vec<Arg> = sklejone.into_iter().chain(slowa_argow).collect();
                 windows::przejscie(jezyk, &mut prog, &mut argi);
                 let (nowy_rodzaj, nowe_cele, niez) = klasyfikuj(&prog, goly, &argi);
                 rodzaj = nowy_rodzaj;

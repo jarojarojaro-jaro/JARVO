@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Strażnik rozumie `rd/s/q` i `del/f/s/q` także wtedy, gdy polecenie nie stoi za `cmd /c`.
 - Kod podany PowerShellowi po dwukropku (`-Command:"…"`) jest sprawdzany tak samo jak po spacji.
 - Skrócony zapis w PowerShellu (`kill -n jarvo`) nie zabije już Jarva.
 - Folder z przecinkiem w nazwie („Kowalski, Jan”) jest chroniony przed kasowaniem z PowerShella i cmd tak samo jak każdy inny.
