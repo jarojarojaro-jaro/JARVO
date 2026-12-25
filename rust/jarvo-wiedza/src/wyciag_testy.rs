@@ -1,7 +1,7 @@
 //! Podział rozmowy i rozpoznawanie nadawcy przy produkcyjnych progach.
 use serde_json::json;
 
-use super::{dosc_tresci, nadawca, zapis_rozmowy};
+use super::{dosc_tresci, kontrola_cytatow, nadawca, zapis_rozmowy};
 
 #[test]
 fn skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi() {
@@ -125,4 +125,42 @@ fn tekst_programow_nie_jest_slowami_wlasciciela() {
     assert_eq!(wlasciciel, ["WŁAŚCICIEL: Tort na piątek ma być bezowy.", "WŁAŚCICIEL: Tak."], "{zapis}");
     assert!(zapis.contains("AGENT (wklejone przez właściciela): Aktualizacje: Konkurs OOBE"), "{zapis}");
     assert_eq!(nowe, ["Tort na piątek ma być bezowy.", "Tak."]);
+}
+
+#[test]
+fn zgoda_jednym_slowem_na_propozycje_agenta_to_decyzja() {
+    let rozmowa = |odpowiedz: &str| {
+        let zapis = format!(
+            "AGENT jarvo: Proponuję podnieść cenę tortu bezowego do 180 zł od stycznia. Zgoda?\n\
+             AGENT (narzędzie cennik): tort bezowy 150 zł\nWŁAŚCICIEL: {odpowiedz}"
+        );
+        (vec![("WŁAŚCICIEL".to_owned(), odpowiedz.to_owned())], zapis)
+    };
+    let z_propozycji =
+        "## Decyzje\n- Cena tortu bezowego 180 zł od stycznia. | cytat: „podnieść cenę tortu bezowego do 180 zł od stycznia”";
+    let z_tak = "## Decyzje\n- Cena tortu bezowego 180 zł od stycznia. | cytat: „tak”";
+    let przyjeta =
+        "## Decyzje\n- Cena tortu bezowego 180 zł od stycznia. (propozycja agenta, którą właściciel przyjął) | cytat: „Tak.”";
+    let (wiadomosci, zapis) = rozmowa("Tak.");
+    for wyciag in [z_propozycji, z_tak, przyjeta] {
+        assert_eq!(kontrola_cytatow(wyciag, &wiadomosci, &zapis, false), przyjeta, "{wyciag}");
+    }
+    let (wiadomosci, zapis) = rozmowa("ok go");
+    assert_eq!(
+        kontrola_cytatow(&z_propozycji.replace("## Decyzje", "## Decisions").replace("cytat", "quote"), &wiadomosci, &zapis, true),
+        "## Decisions\n- Cena tortu bezowego 180 zł od stycznia. (the agent's proposal, accepted by the owner) | quote: “ok go”"
+    );
+    // odmowa, pytanie i zwykła odpowiedź niczego nie przyjmują: słowa agenta zostają faktem
+    for odpowiedz in ["Nie.", "no", "Tak, ale 170 zł.", "A ile kosztuje teraz?"] {
+        let (wiadomosci, zapis) = rozmowa(odpowiedz);
+        let wynik = kontrola_cytatow(z_propozycji, &wiadomosci, &zapis, false);
+        assert!(wynik.starts_with("## Fakty\n") && wynik.ends_with("(słowa agenta)"), "{odpowiedz}: {wynik}");
+    }
+    // zgoda na coś innego nie przenosi się na tę linię
+    let zapis = "AGENT jarvo: Podnieść cenę tortu bezowego do 180 zł od stycznia?\nWŁAŚCICIEL: Zastanowię się.\n\
+                 AGENT jarvo: Wysłać fakturę do hurtowni?\nWŁAŚCICIEL: tak";
+    let wiadomosci = vec![("WŁAŚCICIEL".to_owned(), "Zastanowię się.".to_owned()), ("WŁAŚCICIEL".to_owned(), "tak".to_owned())];
+    for wyciag in [z_propozycji, z_tak] {
+        assert!(!kontrola_cytatow(wyciag, &wiadomosci, zapis, false).contains("przyjął"), "{wyciag}");
+    }
 }

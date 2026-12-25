@@ -89,7 +89,9 @@ pub const WYCIAG_SYSTEM: &str = concat!(
     "wcześniejszą, zapisz stan końcowy i dopisz „zmienia wcześniejsze ustalenie: …”.\n\n",
     "Potem zapisz decyzje i fakty. Faktów nie skracaj do tematu: zapisz nazwę, liczbę, datę, konto, adres, wynik i ",
     "stan na koniec rozmowy (działa, nie działa, czeka na co). Propozycję albo twierdzenie AGENTA zapisz jako fakt ",
-    "tylko wtedy, gdy właściciel je potwierdził albo gdy to wynik pracy sprawdzony narzędziem. Stałe polecenie ",
+    "tylko wtedy, gdy właściciel je potwierdził albo gdy to wynik pracy sprawdzony narzędziem. Propozycję AGENTA, na ",
+    "którą właściciel odpowiedział samą zgodą („tak”, „ok”, „zgoda”, „yes”), zapisz w decyzjach z cytatem z tej ",
+    "propozycji. Stałe polecenie ",
     "OPERATORA zapisz w decyzjach z dopiskiem „(operator)”.\n\n",
     "Każda decyzja i każdy fakt kończy się cytatem: dosłownym fragmentem jednej linii zapisu, z której pochodzi (4 do ",
     "15 słów, bez zmian). Program sprawdza, czy i kto to powiedział; bez zgodnego cytatu decyzja nie jest decyzją ",
@@ -135,6 +137,7 @@ struct Slownik {
     bez_cytatu: &'static str,
     bez_cytatu_wlasciciela: &'static str,
     prosba: &'static str,
+    przyjeta: &'static str,
     naglowek: &'static str,
     rozmowa: &'static str,
 }
@@ -148,6 +151,7 @@ static POLSKI: Slownik = Slownik {
     bez_cytatu: " (bez potwierdzonego cytatu)",
     bez_cytatu_wlasciciela: " (bez potwierdzonego cytatu właściciela)",
     prosba: " (prośba do agenta, nie ustalenie)",
+    przyjeta: " (propozycja agenta, którą właściciel przyjął)",
     naglowek: "Wyciąg z rozmowy",
     rozmowa: "rozmowa",
 };
@@ -168,6 +172,7 @@ static ANGIELSKI: Slownik = Slownik {
     bez_cytatu: " (no confirmed quote)",
     bez_cytatu_wlasciciela: " (no confirmed quote from the owner)",
     prosba: " (request to the agent, not a fact)",
+    przyjeta: " (the agent's proposal, accepted by the owner)",
     naglowek: "Conversation extract",
     rozmowa: "conversation",
 };
@@ -1299,6 +1304,54 @@ fn jest_prosba(cytat: &str, teksty: &[&str]) -> bool {
         .any(|z| ma_cytat(&zlozone(z), cytat) && zaczyna_sie_prosba(z))
 }
 
+/// Cała odpowiedź właściciela, która przyjmuje propozycję agenta. Bez „no”: po angielsku to odmowa.
+const ZGODY: &[&str] = &[
+    "tak", "tak tak", "tak jest", "tak zgoda", "tak dawaj", "tak rób", "tak zrób", "ok", "okej", "oki", "ok rób",
+    "ok dawaj", "zgoda", "zgadzam się", "dobra", "dobra dawaj", "dobrze", "dawaj", "jasne", "pewnie", "rób", "rób tak",
+    "zrób tak", "działaj", "działamy", "potwierdzam", "akceptuję", "może być", "yes", "yep", "yeah", "yes please",
+    "yes do it", "okay", "ok go", "ok do it", "sure", "agreed", "go", "go ahead", "do it", "lets do it", "approved",
+    "approve", "confirmed", "sounds good", "fine",
+];
+
+fn jest_zgoda(odpowiedz: &str) -> bool {
+    let slowa: Vec<String> = slowa_cytatu(odpowiedz).into_iter().map(|(w, _)| w).collect();
+    ZGODY.contains(&slowa.join(" ").as_str())
+}
+
+/// Pary (propozycja agenta, odpowiedź właściciela) z zapisu rozmowy, w których właściciel odpowiedział samą zgodą
+/// na ostatnią wypowiedź agenta. Wklejka z karty Aktualizacji liczy się jak wypowiedź agenta.
+fn zgody_wlasciciela(zapis: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    // (kto, tekst): 1 agent, 2 narzędzie albo automat, 0 właściciel albo operator
+    let mut wypowiedzi: Vec<(u8, bool, String)> = Vec::new();
+    for l in linie(zapis) {
+        if let Some(m) = RE_AUTOR.captures(l) {
+            let reszta = &l[m.get(0).map_or(0, |x| x.end())..];
+            let autor = m.get(1).map_or("", |x| x.as_str());
+            let kto = match autor {
+                "AGENT" if !reszta.starts_with("(narzędzie ") => 1,
+                "AGENT" | "NARZĘDZIE" | "AUTOMAT" => 2,
+                _ => 0,
+            };
+            wypowiedzi.push((kto, autor == "WŁAŚCICIEL", reszta.to_owned()));
+        } else if let Some(ostatnia) = wypowiedzi.last_mut() {
+            ostatnia.2.push('\n');
+            ostatnia.2.push_str(l);
+        }
+    }
+    for (i, (_, wlasciciel, tekst)) in wypowiedzi.iter().enumerate() {
+        if !wlasciciel || !jest_zgoda(tekst) {
+            continue;
+        }
+        // narzędzia między propozycją a odpowiedzią nie liczą się; inna wypowiedź człowieka zrywa parę
+        let propozycja = wypowiedzi[..i].iter().rev().find(|(kto, _, _)| *kto != 2);
+        if let Some((1, _, agent)) = propozycja {
+            out.push((zlozone(agent), tekst.trim().to_owned()));
+        }
+    }
+    out
+}
+
 /// Kto powiedział słowa cytatu.
 enum Zrodlo {
     /// Słowa właściciela w brzmieniu z jego wiadomości.
@@ -1317,6 +1370,7 @@ struct Slowa<'a> {
     operator_ujednolicone: Vec<String>,
     agent: String,
     narzedzia: String,
+    zgody: Vec<(String, String)>,
 }
 
 impl<'a> Slowa<'a> {
@@ -1352,7 +1406,34 @@ impl<'a> Slowa<'a> {
             operator,
             agent: agent.replace("  ", " "),
             narzedzia: narzedzia.replace("  ", " "),
+            zgody: zgody_wlasciciela(zapis),
         }
+    }
+
+    /// Odpowiedź właściciela, którą przyjął propozycję agenta z tym cytatem; `None`, gdy cytat nie stoi w propozycji,
+    /// na którą odpowiedział samą zgodą.
+    fn przyjal(&self, cytat: &str) -> Option<&str> {
+        self.zgody
+            .iter()
+            .find(|(propozycja, _)| ma_cytat(propozycja, cytat))
+            .map(|(_, odpowiedz)| odpowiedz.as_str())
+    }
+
+    /// Odpowiedź-zgoda o tym brzmieniu po propozycji, o której mówi linia wyciągu (co najmniej dwa wspólne słowa
+    /// albo liczby): model zacytował samo „tak”.
+    fn zgoda_o(&self, cytat: &str, linia: &str) -> Option<&str> {
+        let slowa: Vec<String> = slowa_cytatu(linia)
+            .into_iter()
+            .map(|(w, _)| w)
+            .filter(|w| w.chars().count() >= 4 || w.chars().any(|c| c.is_ascii_digit()))
+            .collect();
+        self.zgody
+            .iter()
+            .find(|(propozycja, odpowiedz)| {
+                zlozone(odpowiedz) == zlozone(cytat)
+                    && slowa.iter().filter(|w| propozycja.contains(&format!(" {w} "))).count() >= 2
+            })
+            .map(|(_, odpowiedz)| odpowiedz.as_str())
     }
 
     fn czyje(&self, cytat: &str) -> Zrodlo {
@@ -1443,7 +1524,27 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str, 
             let cytat = ujednolic(w_cudzyslowie(g.as_str()));
             let cytat = cytat.trim_matches(|ch| ch == ' ' || ch == '.');
             let bez_pola = py_rstrip(goly[..g.start()].rsplit_once('|').map_or("", |(przed, _)| przed));
-            match slowa.czyje(cytat) {
+            let zrodlo = slowa.czyje(cytat);
+            if decyzje && !matches!(zrodlo, Zrodlo::Wlasciciel(_) | Zrodlo::Operator) {
+                // zgoda jednym słowem na propozycję agenta to decyzja właściciela: cytatem jest jego odpowiedź
+                let przyjeta = [&POLSKI, &ANGIELSKI].iter().any(|s| bez_pola.ends_with(s.przyjeta));
+                let odpowiedz = match zrodlo {
+                    Zrodlo::Agent => slowa.przyjal(cytat),
+                    _ => slowa.zgoda_o(cytat, bez_pola),
+                };
+                if przyjeta && odpowiedz.is_some() {
+                    zostaje.push(goly.to_owned());
+                    continue;
+                }
+                if let Some(odpowiedz) = odpowiedz {
+                    zostaje.push(format!(
+                        "{bez_pola}{} | {}: {}{odpowiedz}{}",
+                        j.przyjeta, j.cytat, j.cudzyslow.0, j.cudzyslow.1
+                    ));
+                    continue;
+                }
+            }
+            match zrodlo {
                 Zrodlo::Wlasciciel(padlo) => {
                     let linia = if padlo == cytat {
                         goly.to_owned()

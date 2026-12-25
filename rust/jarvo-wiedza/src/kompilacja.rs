@@ -85,6 +85,8 @@ notatki-kandydatów. Zasady skarbca:
   program sprawdza go słowo w słowo; ustalenie właściciela (typ "decyzja", "koryguje" jego decyzji) stoi tylko na cytacie
   z sekcji „Zasady właściciela” albo „Decyzje” bez dopisku; linia z dopiskiem „(operator)”, „(słowa agenta)” albo „(bez
   potwierdzonego cytatu…)” („(agent's words)”, „(no confirmed quote…)”) to nie jego słowa: zapisz ją jako fakt i powiedz, od kogo jest;
+  linia „Decyzji” z dopiskiem „(propozycja agenta, którą właściciel przyjął)” („(the agent's proposal, accepted by the owner)”)
+  to jego decyzja i koryguje wcześniejszą;
 - prośba do agenta („napisz maila, że zamówienie będzie jutro”) to nie fakt ani decyzja: treści tekstu, o który ktoś poprosił,
   nie zapisuj jako ustalenia;
 - szum, duplikat bez nowych informacji, wynik pracy zamiast wiedzy, brak źródła = "odrzuc";
