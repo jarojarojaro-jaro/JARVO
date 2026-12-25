@@ -3,10 +3,9 @@
 /* Znaczniki @@pakiet dzielą ten plik przy buildzie (scripts/hqbuild.py): rdzeń idzie z pierwszym wejściem, pakiety
    (np. „edytor”: edytor filmów, animacja) dopiero na żądanie. Bez znacznika: rdzeń. */
 /* @@pakiet edytor */
-/* kroje napisów i typografii edytora (OFL, lokalnie): te same pliki biorą render agenta i eksport; krój interfejsu
-   edytora (--thq-ui) z Google Fonts */
+/* kroje napisów i typografii edytora (OFL, lokalnie): te same pliki biorą render agenta i eksport; interfejs edytora
+   pisze krojem panelu („Jarvo UI”). Style nie biorą niczego z sieci (test w hq_front.test.cjs) */
 @import url("fonts/kroje/kroje.css");
-@import url("https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap");
 @media (prefers-reduced-motion: reduce) {
   .thq-root *, .thq-root *::before, .thq-root *::after { animation: none !important; transition: none !important; }
 }
@@ -26,7 +25,7 @@
   --thq-accent-ink: #FFFFFF;
   --thq-bad: #D2392E;
   --thq-info: #2C6ED5;
-  --thq-ui: "Atkinson Hyperlegible", "Segoe UI", system-ui, sans-serif;
+  --thq-ui: "Jarvo UI", "Segoe UI", system-ui, sans-serif;
   --thq-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 }
 .thq-root {

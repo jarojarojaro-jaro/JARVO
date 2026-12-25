@@ -182,6 +182,7 @@ const typoTekst = (b) => b.slowa.map((w) => w.tekst).join(" ");
 // czas osi jak w CapCut: 00:05.20 (minuty zawsze dwucyfrowe, setne do precyzyjnego montażu)
 function edTC(s, fine = true) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;          // przed podziałem na minuty: 59,996 s to 01:00.00, a nie 00:60.00
   const m = Math.floor(s / 60), r = s - m * 60;
   return `${String(m).padStart(2, "0")}:${fine ? r.toFixed(2).padStart(5, "0") : String(Math.floor(r)).padStart(2, "0")}`;
 }
@@ -202,11 +203,15 @@ const audioDur = (m) => m.out - m.in;
 const audioNaOsi = (m, tot) => Math.max(0, Math.min(audioDur(m), tot - m.start));   // eksport ucina muzykę na końcu filmu
 function fmtT(s, fine) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;
   const m = Math.floor(s / 60), r = s - m * 60;
   return fine ? `${m}:${r.toFixed(2).padStart(5, "0")}` : `${m}:${String(Math.floor(r)).padStart(2, "0")}`;
 }
 const fmtSek = (d) => `${L(String(+(+d).toFixed(2)).replace(".", ","), String(+(+d).toFixed(2)))} s`;
 const trNazwa = (type) => { const r = ED_PRZEJSCIA.find(([k]) => k === type); return r ? L(r[1], r[2]) : type; };
+// Karaoke: czasy słów liczą się od początku napisu, więc początek przesunięty o `d` s (przycięcie, podział) je zabiera.
+// Słowa sprzed początku mają czas ujemny: wyciągnięcie napisu z powrotem w lewo oddaje im właściwy moment.
+const edSlowaOd = (words, d) => words.map(([a, b, ...w]) => [+(a - d).toFixed(3), +(b - d).toFixed(3), ...w]);
 function layoutClips(clips) {
   let t = 0;
   return clips.map((c) => { const s = t; t += clipDur(c); return { c, start: s, end: t }; });
@@ -215,11 +220,13 @@ function layoutClips(clips) {
 // i uwagi idą za materiałem, z którego pochodzą (czas źródła klipu), a muzyka i lektor przesuwają się o wycięty albo
 // wstawiony czas. Przy samym przestawieniu napis jedzie w całości z klipem, w którym leży, a audio stoi. Dźwięk
 // przypięty do obrazu (linked) idzie kawałkami za materiałem (przypiete).
-// Ta sama reguła w edytor.rs remap_times (zmiany agenta przez projekt.rs).
-function remapTimes(P0, P1) {
+// Ta sama reguła w edytor.rs remap_times (zmiany agenta przez projekt.rs). `rodzic` (id nowego klipu → id klipu, z którego
+// go wycięto) rozstrzyga, gdy ten sam fragment pliku jest na osi dwa razy.
+function remapTimes(P0, P1, rodzic = {}) {
   const L0 = layoutClips(P0.clips), L1 = layoutClips(P1.clips);
   const tot0 = L0.length ? L0[L0.length - 1].end : 0, tot1 = L1.length ? L1[L1.length - 1].end : 0;
   const ids0 = new Set(P0.clips.map((c) => c.id));
+  const nowyZ = (n, o) => !ids0.has(n.id) && (rodzic[n.id] || o.id) === o.id;
   const key = (c) => `${c.id}|${c.in}|${c.out}|${c.speed || 1}`;
   const reorder = P0.clips.length === P1.clips.length && P0.clips.map(key).sort().join() === P1.clips.map(key).sort().join();
   const map = (t) => {
@@ -229,7 +236,7 @@ function remapTimes(P0, P1) {
     const u = s0.c.in + (t - s0.start) * sp0;
     const hit = (s) => s.c.src === s0.c.src && u >= s.c.in - 1e-6 && u <= s.c.out + 1e-6;
     const same = L1.find((s) => s.c.id === s0.c.id);
-    const s1 = (same && hit(same) ? same : null) || L1.find((s) => !ids0.has(s.c.id) && hit(s));
+    const s1 = (same && hit(same) ? same : null) || L1.find((s) => nowyZ(s.c, s0.c) && hit(s));
     if (s1) return s1.start + (u - s1.c.in) / (s1.c.speed || 1);
     if (same) return u < same.c.in ? same.start : same.end;            // wycięty fragment klipu: na jego krawędź
     const next = L0.slice(i + 1).map((s) => L1.find((x) => x.c.id === s.c.id)).find(Boolean);
@@ -238,7 +245,8 @@ function remapTimes(P0, P1) {
   const r = (x) => +x.toFixed(3);
   const texts = (P1.texts || []).map((x) => {
     if (reorder) { const mid = (x.start + x.end) / 2, d = map(mid) - mid; return { ...x, start: r(x.start + d), end: r(x.end + d) }; }
-    return { ...x, start: r(map(x.start)), end: r(map(x.end)) };
+    const s = map(x.start), odS = (w) => r(map(x.start + w) - s);        // karaoke: każde słowo zostaje przy swoim dźwięku
+    return { ...x, start: r(s), end: r(map(x.end)), ...(x.words ? { words: x.words.map(([a, b, ...w]) => [odS(a), odS(b), ...w]) } : {}) };
   }).filter((x) => x.end - x.start >= 0.05);
   const typo = typoPrzesun(P1.typo, (b) => {
     if (!reorder) return typoNaOsi(b, map);
@@ -247,21 +255,21 @@ function remapTimes(P0, P1) {
   });
   const uzyte = new Set((P1.audio || []).map((m) => m.id));
   return { ...P1, texts,
-    audio: (P1.audio || []).flatMap((m) => m.linked ? przypiete(m, L0, L1, ids0, uzyte) : reorder ? [m] : [{ ...m, start: r(map(m.start)) }]),
+    audio: (P1.audio || []).flatMap((m) => m.linked ? przypiete(m, L0, L1, nowyZ, uzyte) : reorder ? [m] : [{ ...m, start: r(map(m.start)) }]),
     notes: (P1.notes || []).map((n) => ({ ...n, t: r(map(n.t)) })), ...(typo ? { typo } : {}) };
 }
 // Dźwięk przypięty do obrazu (linked: głos i efekty filmu z kodu) po zmianie klipów: każdy kawałek materiału, który został
 // na osi, gra dalej pod tym samym obrazem (wycięte ujęcie zabiera swój dźwięk, przestawione go przenosi, zduplikowane
 // powtarza). Kawałki stykające się na osi i w pliku łączą się w jeden element; pierwszy zostaje z id elementu, kolejne
 // dostają wolne id `<id>-k`. Tempo klipu nie zmienia tempa dźwięku. Ta sama reguła w edytor.rs przypiete.
-function przypiete(m, L0, L1, ids0, uzyte) {
+function przypiete(m, L0, L1, nowyZ, uzyte) {
   const s0 = +m.start || 0, i0 = +m.in || 0, e0 = s0 + (+m.out || 0) - i0, kaw = [];
   for (const o of L0) {
     const x = Math.max(o.start, s0), y = Math.min(o.end, e0);         // część elementu pod starym klipem
     if (y - x < 1e-6) continue;
     const sp0 = o.c.speed || 1, in0 = +o.c.in || 0, u0 = in0 + (x - o.start) * sp0, u1 = in0 + (y - o.start) * sp0;
     for (const n of L1) {
-      if (n.c.src !== o.c.src || !(n.c.id === o.c.id || !ids0.has(n.c.id))) continue;
+      if (n.c.src !== o.c.src || !(n.c.id === o.c.id || nowyZ(n.c, o.c))) continue;
       const v0 = Math.max(u0, +n.c.in || 0), v1 = Math.min(u1, +n.c.out || 0);
       if (v1 - v0 < 1e-6) continue;
       kaw.push([n.start + (v0 - (+n.c.in || 0)) / (n.c.speed || 1), i0 + o.start + (v0 - in0) / sp0 - s0, i0 + o.start + (v1 - in0) / sp0 - s0]);
@@ -350,9 +358,19 @@ function mediaUrl(src) {
 const edOddaj = () => (typeof scheduler !== "undefined" && scheduler.yield
   ? scheduler.yield() : new Promise((ok) => setTimeout(ok, 0)));
 
+// Miniatury klipów i fale dźwięku: obrazy blob, które przeglądarka trzyma w pamięci do zwolnienia adresu.
+const edPodglady = new Set();
+function edPodglad(blob) {
+  if (!blob) return null;
+  const u = URL.createObjectURL(blob);
+  edPodglady.add(u);
+  return u;
+}
+
 function releaseMedia() {
-  const stare = Array.from(edUrls.values());
+  const stare = [...edUrls.values(), ...[...edPodglady].map((u) => Promise.resolve(u))];
   edUrls.clear();
+  edPodglady.clear();
   edProxyNeed.clear();
   if (stare.length) setTimeout(() => { for (const p of stare) p.then((u) => URL.revokeObjectURL(u)).catch(() => {}); }, 0);
 }
@@ -379,7 +397,7 @@ function filmstrip(src, meta) {
       try { g.drawImage(v, i * tw, 0, tw, THUMB_H); } catch (_) { /* klatka niedostępna */ }
     }
     v.removeAttribute("src"); v.load();
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, n, w: tw, dur }), "image/jpeg", 0.72));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b), n, w: tw, dur }), "image/jpeg", 0.72));
   });
   thumbQueue = job.catch(() => {});
   return job;
@@ -431,7 +449,7 @@ function waveform(src, meta) {
       const h = Math.max(1, waveH(peaks[i]) * (WAVE_H - 4));
       g.fillRect(i, (WAVE_H - h) / 2, 1, h);
     }
-    return new Promise((ok) => c.toBlob((b) => ok({ url: b ? URL.createObjectURL(b) : null, dur: a.duration }), "image/png"));
+    return new Promise((ok) => c.toBlob((b) => ok({ url: edPodglad(b), dur: a.duration }), "image/png"));
   });
   thumbQueue = job.catch(() => {});
   return job;
@@ -847,6 +865,14 @@ function VideoEditor({ path, onClose }) {
   const zywyRef = useRef(true);
   useEffect(() => () => { zywyRef.current = false; }, []);
   const glosAudio = useRef(null);
+  function glosStop() {
+    const a = glosAudio.current;
+    if (!a) return;
+    glosAudio.current = null;
+    a.pause();
+    URL.revokeObjectURL(a.src);
+  }
+  useEffect(() => glosStop, []);
   const [meta, setMeta] = useState({});
   const [strips, setStrips] = useState({});
   const [waves, setWaves] = useState({});        // fala dźwięku każdego pliku audio na osi
@@ -1457,7 +1483,8 @@ function VideoEditor({ path, onClose }) {
     if (sel && sel.type === "text") {
       const x = selItem;
       if (x && now > x.start + ED_MIN && now < x.end - ED_MIN) {
-        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now }, { ...y, id: edId("t"), start: now }] : [y])) }));
+        H.apply((P) => ({ ...P, texts: P.texts.flatMap((y) => (y.id === x.id ? [{ ...y, end: now },
+          { ...y, id: edId("t"), start: now, ...(y.words ? { words: edSlowaOd(y.words, now - y.start) } : {}) }] : [y])) }));
         return;
       }
       return setCutHint(true);
@@ -1805,7 +1832,7 @@ function VideoEditor({ path, onClose }) {
     drag(e, (d) => {
       if (edge === "l") {
         const ns = clamp(snap(a + d, [a]), 0, b - ED_MIN);
-        upd("text", x.id, { start: ns, ...(x.words ? { words: x.words.map((w) => [+(w[0] - (ns - a)).toFixed(3), +(w[1] - (ns - a)).toFixed(3), w[2]]) } : {}) }, true);
+        upd("text", x.id, { start: ns, ...(x.words ? { words: edSlowaOd(x.words, ns - a) } : {}) }, true);
       }
       else if (edge === "r") upd("text", x.id, { end: clamp(snap(b + d, [b]), a + ED_MIN, total) }, true);
       else { const len = b - a; const s = clamp(snap(a + d, [a, b]), 0, Math.max(0, total - len)); upd("text", x.id, { start: s, end: s + len }, true); }
@@ -2031,25 +2058,23 @@ function VideoEditor({ path, onClose }) {
   function speechBars() {
     return groupLines(timelineWords()).map((k) => ({ t0: k.start, t1: k.end, text: k.text }));
   }
-  // wycięcie przedziałów osi: klipy dzielą się jak przy zwykłym cięciu, napisy i muzyka przesuwają się w lewo
+  // wycięcie przedziałów osi: klipy dzielą się jak przy zwykłym cięciu, a reszta osi idzie za nimi (remapTimes)
   function cutTimeline(ranges) {
     const rs = ranges.filter((r) => r[1] - r[0] > 0.02).sort((x, y) => x[0] - y[0])
       .reduce((acc, r) => { const l = acc[acc.length - 1]; if (l && r[0] <= l[1]) l[1] = Math.max(l[1], r[1]); else acc.push([...r]); return acc; }, []);
     if (!rs.length) return 0;
-    const clips = [];
+    const clips = [], rodzic = {};
     for (const s of layoutClips(projRef.current.clips)) {
       let pieces = [[s.start, s.end]];
       for (const [a, b] of rs) pieces = pieces.flatMap(([x, y]) => (b <= x || a >= y ? [[x, y]] : [[x, Math.min(a, y)], [Math.max(b, x), y]]).filter(([u, v]) => v - u >= 0.04));
-      pieces.forEach(([x, y], k) => clips.push({ ...s.c, id: k ? edId("c") : s.c.id, in: s.c.in + (x - s.start) * s.c.speed, out: s.c.in + (y - s.start) * s.c.speed,
-        transition: k === pieces.length - 1 ? s.c.transition : undefined }));
+      pieces.forEach(([x, y], k) => {
+        const id = k ? edId("c") : s.c.id;
+        if (k) rodzic[id] = s.c.id;
+        clips.push({ ...s.c, id, in: s.c.in + (x - s.start) * s.c.speed, out: s.c.in + (y - s.start) * s.c.speed, transition: k === pieces.length - 1 ? s.c.transition : undefined });
+      });
     }
     if (!clips.length) return 0;
-    const shift = (t) => { let d = 0; for (const [a, b] of rs) { if (t >= b) d += b - a; else if (t > a) d += t - a; } return t - d; };
-    H.apply((P) => ({ ...P, clips,
-      texts: P.texts.map((x) => ({ ...x, start: shift(x.start), end: shift(x.end) })).filter((x) => x.end - x.start >= 0.05),
-      audio: P.audio.map((m) => ({ ...m, start: shift(m.start) })),
-      notes: (P.notes || []).map((n) => ({ ...n, t: shift(n.t) })),
-      ...(P.typo ? { typo: typoPrzesun(P.typo, (b) => typoNaOsi(b, shift)) } : {}) }));
+    H.apply((P) => remapTimes(P, { ...P, clips }, rodzic));
     return rs.reduce((a, [x, y]) => a + y - x, 0);
   }
   // cięcie przez tekst: decyzje w czasie źródła (plan z mowa.json albo zakres słów, krawędzie z edytor.rs) → klipy osi
@@ -2256,17 +2281,25 @@ function VideoEditor({ path, onClose }) {
     finally { setGlosBusy(""); }
   }
   async function glosOdsluch(type, x) {
-    if (glosAudio.current) { glosAudio.current.pause(); glosAudio.current = null; setGlosBusy(""); return; }
+    if (glosAudio.current) { glosStop(); setGlosBusy(""); return; }
     const s = type === "clip" ? segs.find((y) => y.c.id === x.id) : null;
     const od = s ? (t >= s.start && t < s.end ? s.c.in + (t - s.start) * (s.c.speed || 1) : x.in)
       : (t >= x.start && t < x.start + audioDur(x) ? x.in + (t - x.start) : x.in);
     setGlosBusy("gra");
+    let a = null;
     try {
-      const a = new Audio(URL.createObjectURL(await api.editGlosProbka(x.src, x.in, x.out, x.voice, od)));
+      const probka = await api.editGlosProbka(x.src, x.in, x.out, x.voice, od);
+      if (!zywyRef.current) return;
+      a = new Audio(URL.createObjectURL(probka));
       glosAudio.current = a;
-      a.onended = () => { if (glosAudio.current === a) { glosAudio.current = null; setGlosBusy(""); } URL.revokeObjectURL(a.src); };
+      a.onended = () => { glosStop(); setGlosBusy(""); };
       await a.play();
-    } catch (e) { glosAudio.current = null; setGlosBusy(""); alert(e.message || String(e)); }
+    } catch (e) {
+      if (!zywyRef.current || (a && glosAudio.current !== a)) return;      // zatrzymany, zanim zaczął grać
+      glosStop();
+      setGlosBusy("");
+      alert(e.message || String(e));
+    }
   }
   const glosTools = (type, x) => html`<div class="thq-ed-field"><span>${L("Czysty głos", "Clean voice")}</span>
       ${seg(ED_GLOS.map(([k, pl, en]) => [k, L(pl, en)]), x.voice || null, (v) => upd(type, x.id, { voice: v || undefined }))}

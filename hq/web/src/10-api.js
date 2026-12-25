@@ -31,7 +31,7 @@ async function rawFetch(path, init) {
     let msg = `HTTP ${res.status}`;
     try {
       const body = await res.json();
-      msg = (body.blad && body.blad.komunikat) || body.detail || body.error || msg;
+      msg = (body.blad && ((!isPL() && body.blad.komunikat_en) || body.blad.komunikat)) || body.detail || body.error || msg;
     } catch (_) { /* nie-JSON */ }
     throw new Error(msg);
   }

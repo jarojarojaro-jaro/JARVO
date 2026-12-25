@@ -20,6 +20,20 @@
 - Limit konta modelu nie odrzuca szkiców wiedzy: czekają na następną próbę.
 - Raport zamkniętego zadania z hasłem albo kluczem nie trafia do Mózgu, a hasło konta demo nie zostaje w pliku aplikacji po przerwanej wysyłce karty.
 - Jeden nieczytelny plik nie wyłącza szukania w Mózgu, a szukanie w folderze znajduje też notatki spoza czołówki.
+- Gdy praca agenta się nie uda, powód na karcie pracy jest po angielsku także przy błędach wysyłki i sesji omp, jeśli używasz Jarva po angielsku.
+- Odpowiedź Operatora albo Kernela na wiadomość z terminala, Telegrama albo z automatu też jest liczona jako nieprzeczytana, zawsze raz.
+- Przestawienie rozmówcy na liście nie zdejmuje już z innych kart jego podagentów i stanu „pracuje”.
+- Rozmowa próbna przez cały czas ma znaczek „próba”, a „Usuń” kasuje ją od razu, bez „w koszu” i bez „Cofnij”, które niczego nie przywracało.
+- Po angielsku odmowa wysłania pliku i stan modelu w `/status` są po angielsku.
+- Pasek od razu mówi, o której odnowi się limit konta sesji Operatora i Kernela.
+- Otwarcie edytora filmu nie łączy się już z Google: przyciski piszą krojem panelu, także bez internetu.
+- Instalacja modelu na tym komputerze pokazuje ten sam krok w pierwszym spotkaniu i w Ustawieniach.
+- Edytor filmu pokazuje 01:00.00 zamiast 00:60.00.
+- Edytor filmu oddaje pamięć miniatur i fal dźwięku po zamknięciu, więc karta nie puchnie po kilku filmach.
+- Edytor filmu: odsłuch „Czysty głos” milknie razem z zamknięciem edytora.
+- Edytor filmu: wycięcie pauz i wtrąceń z osi zabiera też głos przypięty do obrazu, więc dźwięk nie rozjeżdża się z filmem.
+- Edytor filmu: po zmianie tempa klipu karaoke w podglądzie i w filmie dalej podświetla słowo, które właśnie słychać.
+- Edytor filmu: podzielony napis karaoke w drugiej części podświetla dalej właściwe słowo, a nie znów pierwsze.
 - Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.
 - Pliki z kluczami ani przez chwilę nie są czytelne dla innych użytkowników tego samego komputera.
 - Zgoda na płatność nie idzie do agenta, gdy w tej samej chwili wysyłasz nową wiadomość: panel mówi, że rozmowa się zmieniła.

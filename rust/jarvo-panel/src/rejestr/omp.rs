@@ -6,8 +6,8 @@ use crate::aplikacja::fleet_file;
 use crate::redakcja::{poufny_krok, utajnij_krok};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -21,15 +21,16 @@ use jarvo_logika_panelu::hq_podagenci_omp::{
 };
 use jarvo_logika_panelu::hq_prace_w_tle::{Ochrona, Zrodlo};
 use jarvo_logika_panelu::hq_rozmowcy::{
-    self, BladOtoczenia as BladRozmowcow, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
+    self, BladOtoczenia as BladRozmowcow, Cecha, RaportDoDodania, Stat, SygnaturaWpisu, Zaleznosci,
 };
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy};
+use regex::Regex;
 use serde_json::{Map, Value, json};
 use tokio::runtime::Handle;
 
 use super::{
-    BladRejestru, PODGLAD_MAKS, Rejestr, TURA_OMP, jako_prawda, jako_tekst, liczba, mapa_z_pol, ostatnie_znaki,
-    payload_map, skroc, tura_tla, z_k, zablokuj, zegar,
+    BladPrzebiegu, BladRejestru, PODGLAD_MAKS, Rejestr, TURA_OMP, jako_prawda, jako_tekst, liczba, mapa_z_pol,
+    ostatnie_znaki, payload_map, skroc, tura_tla, z_k, zablokuj, zegar,
 };
 
 const DOBA: Duration = Duration::from_secs(86400);
@@ -181,11 +182,45 @@ fn katalog_jarvo(home: &Path) -> PathBuf {
     hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref())
 }
 
-fn blad_omp(komunikat: &str) -> Value {
-    Value::Object(mapa_z_pol(vec![
-        ("kod", Value::String("omp".to_owned())),
-        ("komunikat", Value::String(komunikat.to_owned())),
-    ]))
+/// Zdania skrzynki sesji (`sesje_omp.rs`: `zamknij`, `padl`; `hq_omp_sesje.rs`: `Wpis::blad`) po angielsku. Cudzy tekst,
+/// np. błąd dostawcy modelu, zostaje, jaki jest.
+fn zdanie_skrzynki_en(pl: &str) -> String {
+    static PROCES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"proces (\S+) skończył się w trakcie tury \(kod (-?\d+)\)").expect("wzorzec procesu")
+    });
+    match pl {
+        "omp nie przyjął tury" => "omp did not accept the turn".to_owned(),
+        "zatrzymana (stop z panelu)" => "stopped (Stop in the app)".to_owned(),
+        "przerwana w omp" => "interrupted in omp".to_owned(),
+        "błąd modelu" => "model error".to_owned(),
+        "tura bez odpowiedzi" => "the turn ended without a reply".to_owned(),
+        "zły wpis" => "bad entry".to_owned(),
+        "zły klucz" => "bad key".to_owned(),
+        "brak sesji" => "no session".to_owned(),
+        "niebezpieczna ścieżka" => "unsafe path".to_owned(),
+        _ if pl.strip_prefix("kod ").is_some_and(|n| n.parse::<i64>().is_ok()) => pl.replacen("kod", "code", 1),
+        _ => PROCES
+            .replace(pl, "the $1 process ended during the turn (code $2)")
+            .replace(
+                "zatrzymana przez właściciela (Stop w panelu)",
+                "stopped by the owner (Stop in the app)",
+            )
+            .replace("omp skończył się sam", "omp ended by itself")
+            .replace("sygnał z zewnątrz (", "signal from outside (")
+            .replace(
+                ": nie wysłała go skrzynka ani kod Jarva, który zapisuje sygnały w tym logu",
+                ": not sent by the session inbox or by Jarvo",
+            ),
+    }
+}
+
+/// Błąd tury ze skrzynki sesji; bez opisu ogólne zdanie.
+fn blad_tury(opis: Option<&Value>) -> BladPrzebiegu {
+    let pl = opis.filter(|v| prawdziwa(v)).map(tekst_pythona).unwrap_or_default();
+    if pl.is_empty() {
+        return BladPrzebiegu::nowy("omp", "Tura się nie udała.", "The turn failed.");
+    }
+    BladPrzebiegu::nowy("omp", skroc(&pl, 300), skroc(&zdanie_skrzynki_en(&pl), 300))
 }
 
 fn powod_omp(st: Option<&Value>) -> String {
@@ -248,8 +283,10 @@ impl Zaleznosci for ZaleznosciOmp<'_> {
         Ok(())
     }
 
-    fn ma(&self, co: &str) -> bool {
-        matches!(co, "omp" | "podagenci" | "czytnik")
+    fn ma(&self, co: Cecha) -> bool {
+        match co {
+            Cecha::Omp | Cecha::Podagenci | Cecha::Czytnik | Cecha::CzytnikOmp => true,
+        }
     }
 
     fn omp_rozmowcy(&mut self, dane: &Path) -> Result<Vec<Value>, BladOmp> {
@@ -738,15 +775,19 @@ impl Rejestr {
 
     fn omp_niedostepny(&self, p: &Map<String, Value>, w: Option<&Wpis>) {
         let powod = w.map(|w| w.blad.clone()).unwrap_or_default();
-        let komunikat = if powod.is_empty() {
-            "Rozmówca jest niedostępny.".to_owned()
+        let blad = if powod.is_empty() {
+            BladPrzebiegu::nowy(
+                "niedostepny",
+                "Rozmówca jest niedostępny.",
+                "This contact is unavailable.",
+            )
         } else {
-            format!("Rozmówca jest niedostępny ({powod}).")
+            BladPrzebiegu::nowy(
+                "niedostepny",
+                format!("Rozmówca jest niedostępny ({powod})."),
+                format!("This contact is unavailable ({}).", zdanie_skrzynki_en(&powod)),
+            )
         };
-        let blad = Value::Object(mapa_z_pol(vec![
-            ("kod", Value::String("niedostepny".to_owned())),
-            ("komunikat", Value::String(komunikat)),
-        ]));
         let _ = self.koniec(Some(p), "blad", Some(blad), None);
     }
 
@@ -769,13 +810,11 @@ impl Rejestr {
         if let Err(e) = hq_omp_sesje::dopisz(&w, &tekst, pid, &media, &BrakZaleznosci) {
             let nazwa = BladOmp::from(e).nazwa();
             self.loguj(&format!("jarvo-hq: przebieg {pid}: skrzynka sesji {nazwa}"));
-            let blad = Value::Object(mapa_z_pol(vec![
-                ("kod", Value::String("wewnetrzny".to_owned())),
-                (
-                    "komunikat",
-                    Value::String("Nie udało się położyć wiadomości w skrzynce sesji.".to_owned()),
-                ),
-            ]));
+            let blad = BladPrzebiegu::nowy(
+                "wewnetrzny",
+                "Nie udało się położyć wiadomości w skrzynce sesji.",
+                "Could not put the message in the session inbox.",
+            );
             let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             return;
         }
@@ -1144,7 +1183,7 @@ impl Rejestr {
         }
     }
 
-    fn omp_koniec(&self, p: &Map<String, Value>, e: &Value) -> bool {
+    pub(super) fn omp_koniec(&self, p: &Map<String, Value>, e: &Value) -> bool {
         let pid = jako_tekst(p.get("id"));
         let p = self.przebieg(&pid).unwrap_or_else(|| p.clone());
         if e.get("ok").is_some_and(prawdziwa) {
@@ -1167,15 +1206,14 @@ impl Rejestr {
             if jako_tekst(p.get("stan")) == "zatrzymywanie" || e.get("zatrzymana").is_some_and(prawdziwa) {
                 let _ = self.koniec(Some(&p), "zatrzymane", None, None);
             } else if let Some(blad) = e.get("blad").filter(|v| prawdziwa(v)) {
-                let k = skroc(&tekst_pythona(blad), 300);
-                let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), None);
+                let _ = self.koniec(Some(&p), "blad", Some(blad_tury(Some(blad))), None);
             } else {
-                let _ = self.koniec(
-                    Some(&p),
-                    "przerwane",
-                    Some(blad_omp("Tura sesji została przerwana.")),
-                    None,
+                let blad = BladPrzebiegu::nowy(
+                    "omp",
+                    "Tura sesji została przerwana.",
+                    "The session turn was interrupted.",
                 );
+                let _ = self.koniec(Some(&p), "przerwane", Some(blad), None);
             }
             return true;
         }
@@ -1185,13 +1223,7 @@ impl Rejestr {
         if jako_tekst(p.get("stan")) == "zatrzymywanie" || e.get("zatrzymana").is_some_and(prawdziwa) {
             let _ = self.koniec(Some(&p), "zatrzymane", None, None);
         } else {
-            let komunikat = e
-                .get("blad")
-                .filter(|v| prawdziwa(v))
-                .map(tekst_pythona)
-                .unwrap_or_else(|| "Tura się nie udała.".to_owned());
-            let k = skroc(&komunikat, 300);
-            let _ = self.koniec(Some(&p), "blad", Some(blad_omp(&k)), None);
+            let _ = self.koniec(Some(&p), "blad", Some(blad_tury(e.get("blad"))), None);
         }
         true
     }
@@ -1259,13 +1291,8 @@ impl Rejestr {
                 if jako_tekst(p.get("stan")) == "zatrzymywanie" {
                     let _ = self.koniec_wew(&mut st, Some(&p), "zatrzymane", None, None);
                 } else {
-                    let komunikat = st_val
-                        .get("blad")
-                        .filter(|v| prawdziwa(v))
-                        .map(tekst_pythona)
-                        .unwrap_or_else(|| "Tura się nie udała.".to_owned());
-                    let k = skroc(&komunikat, 300);
-                    let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad_omp(&k)), None);
+                    let blad = blad_tury(st_val.get("blad"));
+                    let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad), None);
                 }
                 true
             }
@@ -1670,7 +1697,7 @@ impl Rejestr {
         }
     }
 
-    fn omp_stany_sync(&self, tylko_omp: bool) -> Vec<Value> {
+    pub(super) fn omp_stany_sync(&self, tylko_omp: bool) -> Vec<Value> {
         let Ok(db) = self.db() else {
             return Vec::new();
         };
@@ -1739,7 +1766,21 @@ impl Rejestr {
         }
     }
 
+    /// Pierwszy odczyt pliku sesji (setki MB) trwa sekundy, następne czytają tylko dopisane linie. Idzie przed pierwszą
+    /// rundą stanów, bo runda trzyma zamek listy rozmówców.
+    fn omp_wczytaj_sesje(&self) {
+        for (_, w) in hq_omp_sesje::wpisy(&self.wewn.home, None, &BrakZaleznosci).unwrap_or_default() {
+            if w.blad.is_empty()
+                && let Ok(Some(plik)) = hq_omp_sesje::plik_sesji(&w)
+            {
+                zablokuj(&crate::os_rozmowy::CZYTNIK_OMP).odpowiedzi(&plik);
+            }
+        }
+    }
+
     pub(super) async fn omp_rozmowcy_petla(&self) {
+        let rej = self.clone();
+        let _ = tokio::task::spawn_blocking(move || rej.omp_wczytaj_sesje()).await;
         while self.wewn.dziala.load(Ordering::SeqCst) {
             let rej = self.clone();
             let tury: Vec<Value> = tokio::task::spawn_blocking(move || rej.omp_stany_sync(false))

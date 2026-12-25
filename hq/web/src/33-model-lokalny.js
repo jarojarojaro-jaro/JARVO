@@ -51,20 +51,6 @@ function mlFormatEta(sek) {
     : L(`zostało ok. ${h} godz.`, `about ${h} h left`);
 }
 
-function mlEtapIndeks(inst) {
-  const etap = String((inst && inst.etap) || "").toLowerCase();
-  if (etap === "gotowe") return ML_KROKI.length;
-  if (etap === "podpinanie") return 3;
-  if (etap === "uruchamianie") return 2;
-  if (etap === "model") return 1;
-  if (etap === "silnik" || etap === "start") return 0;
-  if (etap === "pobieranie") {
-    const op = String((inst && (inst.opis || inst.opis_en)) || "").toLowerCase();
-    return /(llama|silnik|engine|cudart|mlx)/.test(op) ? 0 : 1;
-  }
-  return 0;
-}
-
 function mlJednoZdanie(tekst) {
   const cz = String(tekst || "").replace(/\s*[\u2014\u2013]\s*/g, ": ").replace(/\s+/g, " ").trim();
   if (!cz) return "";
@@ -88,7 +74,7 @@ function PasekPostepu({ inst }) {
   const pomiar = useRef({ t: 0, b: 0, v: 0 });
   if (!inst || !inst.trwa) return null;
   const proc = Math.max(0, Math.min(100, Number(inst.procent || 0)));
-  const aktywny = mlEtapIndeks(inst);
+  const aktywny = krokModelu(inst);
   const krok = ML_KROKI[Math.min(aktywny, ML_KROKI.length - 1)];
   const tytul = isPL() ? krok.pl : krok.en;
   const pobNum = Number(inst.pobrano || 0), razNum = Number(inst.razem || 0);

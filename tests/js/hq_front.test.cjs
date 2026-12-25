@@ -11,11 +11,11 @@ const assert = require("assert");
 
 const SRC = path.join(__dirname, "..", "..", "hq", "web", "src");
 const PLIKI = ["02-sklep.js", "03-trasa.js", "04-i18n.js", "05-skroty.js", "06-tokeny.js", "07-sciezki.js", "12-wzmianki.js",
-  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
+  "13-markdown.js", "14-czas.js", "15-os.js", "17-aplikacje-pamiec.js", "18-kroki-modelu.js", "33-komendy.js", "33-stopka.js", "37-podagenci.js", "37-poznajmy.js", "42-reaktor.js",
   "64-raporty.js", "64-brief.js", "65-os-floty.js", "65-os-teraz.js", "66-aplikacje.js", "47-ciecie.js", "46-recenzja.js", "47-nle.js"];
 const PRZED = `const React = {}; const useMemo = (f) => f(); const useRef = (v) => ({ current: v }); const useEffect = () => {};
 let HQ_LANG = null; const isPL = () => T.wymus !== "en"; const Zasoby = { daj() {}, wczytaj: async () => {} };\n`;
-const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA, MOZG_LOKALNY_KROKI, mozgLokalnyEtapIndeks, mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
+const PO = "\n;({ kluczAkt, SzkiceAkt, PytanieAkt, useWLewo, krotkiModel, jezykNaStart, celPoznania, zajecieZTekstu, bladTekst, rozmowcaNaStart, rozmowcaZTrasy, klawiaturaWysunieta, poznanieOtwarte, T, SLOWNIK, Czas, Trasa, Skroty, Motyw, Os, Md, Pisanie, Wzmianki, utworzSklep, stanPoczatkowy, plytko, sklep, USTAWIENIA_DOMYSLNE, Poznanie, kwestiaPoznania, mowaPoznania, POZNANIE_MOWA,  mozgLokalnyGotowy, mozgLokalnyJednoZdanie, mozgLokalnyPredkosc, mozgLokalnyEta, Sciezki, kluczDnia, granicyDnia, siatkaMiesiaca, dniKalendarza, koloryRodzajow, cytatRaportu, ukladRaportu, grupyDnia, czesciLiczb, nazwaRaportu, Komendy, modelLokalny, zLokalnym, wyborStartu, listaStartu, rTempa, rModel, osfPorzadek, osfDrzewo, osfScal, osfSasiedzi, osfZasoby, osfNazwaZasobu, osfTrwanie, osfNormuj, osfSlowa, osfPodswietl, osfDzienKrotki, osfOdswiez, ostPodzial, ostTrzymaj, ostProcent, ostWinny, osfDoOdwolania, aplWez, aplNoweSwieta, aplPrzyrost, aplTygodnie, aplWiadomosc, aplCelWpisu, aplDoRozmowy, aplWynik, aplProcent, aplPodglad, aplKartaWyniku, APL_KOMPONENTY, aplMost, aplWKolejce, trasaRozmowcy, AplPamiec, aplWyprzedz, decyzjaSlow, wytnijZrodlo, wstawZrodlo, wytnijDecyzje, przywrocDecyzje, slowaTekstu, zaznaczSlowo, zmianaStan, doRecenzji, kropkiZmian, zmianaSasiad, recenzjaNotatka, nlePliki, nleEtykieta, nleBlad, zdanieListy, kiedyAkt, terminAkt, tekstOdpowiedzi, razemAkt });";
 const kod = PRZED + PLIKI.map((f) => `// ---- ${f}\n` + fs.readFileSync(path.join(SRC, f), "utf8")).join("\n") + PO;
 const kontekst = vm.createContext({ Intl, Date, Math, JSON, URLSearchParams, setTimeout, clearTimeout, console, Set, Map,
   encodeURIComponent, decodeURIComponent, Number, String, Object, Array, RegExp });
@@ -445,6 +445,9 @@ test("Os.zastosujZdarzenie", () => {
   eq(s.os.w_a.pozycje.map((x) => x.id), ["m1"]);
   s = Os.zastosujZdarzenie(s, "przebieg.delta", { id: "p1", watek_id: "w_a", agent: "jarvo", tekst: "a" }, "e1.2");
   eq(s.przebiegi.p1.tekst, "a");
+  s = { ...s, rozmowcy: [{ klucz: "s:op", stan: "pracuje", limit_do: null }] };
+  s = Os.zastosujZdarzenie(s, "rozmowca.stan", { klucz: "s:op", stan: "limit", limit_do: 1234 });
+  eq([s.rozmowcy[0].stan, s.rozmowcy[0].limit_do], ["limit", 1234]);
   s = Os.zastosujZdarzenie(s, "hello", { wersja: "abc", silnik: { stan: "ok" } });
   eq([s.wersja, s.silnik.stan], ["abc", "ok"]);
   s = Os.zastosujZdarzenie(s, "watek.usuniety", { id: "w_a" });
@@ -3026,6 +3029,7 @@ test("cięcie tekstem: zaznaczenie dwoma dotknięciami, wycięcie słów i ciszy
 });
 
 // ------------------------------------------------------------------------------------------------ Model lokalny (33-model-lokalny.js) i Pierwsze spotkanie (37-poznajmy.js)
+const KROKI_SRC = fs.readFileSync(path.join(SRC, "18-kroki-modelu.js"), "utf8") + "\n";
 test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przyciskiem Rozmawiaj", () => {
   const zrodlo = fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8");
   assert.ok(!/[—–]/.test(zrodlo), "33-model-lokalny.js zawiera myślnik — lub –");
@@ -3072,13 +3076,10 @@ test("ModelLokalny: ekran sukcesu, postęp z krokami i wykryty serwer z przycisk
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
-  const { ModelLokalny, PasekPostepu, mlEtapIndeks, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu };", ctx, { filename: "33-model-lokalny.js" });
+  const { ModelLokalny, PasekPostepu, mlFormatRozm, mlFormatPredkosc, mlFormatEta, mlJednoZdanie, mlDaneSukcesu } = ctx.ML;
 
   // pomocniki kroków, prędkości, czasu i jednego zdania błędu
-  eq([mlEtapIndeks({ etap: "silnik" }), mlEtapIndeks({ etap: "model" }), mlEtapIndeks({ etap: "uruchamianie" }),
-    mlEtapIndeks({ etap: "podpinanie" }), mlEtapIndeks({ etap: "gotowe" })], [0, 1, 2, 3, 4]);
-  eq([mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram llama.cpp…" }), mlEtapIndeks({ etap: "pobieranie", opis: "Pobieram model Qwen…" })], [0, 1]);
   assert.strictEqual(mlFormatRozm(5900000000), "5,9 GB");
   assert.strictEqual(mlFormatPredkosc(42500000), "42,5 MB/s");
   assert.strictEqual(mlFormatEta(82), "zostało ok. 1 min 22 s");
@@ -3138,8 +3139,6 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: true } }, false), true);
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, false), false);
   assert.strictEqual(M.mozgLokalnyGotowy({ etap: "gotowe", wynik: { model: "MiniCPM5", domyslny: false } }, true), true);
-  eq([M.mozgLokalnyEtapIndeks({ etap: "silnik" }), M.mozgLokalnyEtapIndeks({ etap: "model" }),
-    M.mozgLokalnyEtapIndeks({ etap: "uruchamianie" }), M.mozgLokalnyEtapIndeks({ etap: "podpinanie" })], [0, 1, 2, 3]);
   assert.strictEqual(M.mozgLokalnyPredkosc(25000000), "25,0 MB/s");
   assert.strictEqual(M.mozgLokalnyEta(45), "zostało ok. 45 s");
   assert.strictEqual(M.mozgLokalnyJednoZdanie("Błąd sieci — sprawdź połączenie. Więcej szczegółów."), "Błąd sieci: sprawdź połączenie.");
@@ -3158,7 +3157,7 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
     zadanie: (m, u, c) => { wyslanePost.push([m, u, c]); return Promise.resolve({ instalacja: { trwa: true, etap: "silnik", procent: 0 } }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiaPoznania };", ctx, { filename: "37-poznajmy.js" });
+  vm.runInContext(KROKI_SRC + fs.readFileSync(path.join(SRC, "37-poznajmy.js"), "utf8") + "\n;globalThis.P = { MozgLokalny, kwestiaPoznania };", ctx, { filename: "37-poznajmy.js" });
   const planGotowy = {
     mozliwy: true, serwery: [],
     instalacja: {
@@ -3171,6 +3170,19 @@ test("Pierwsze spotkanie (37-poznajmy.js): MozgLokalny po gotowe wywołuje gotow
   assert.ok(w.some((x) => x.s.includes("data-lokalny-gotowe")), "po gotowe nie miga formularz pobierania");
   eq(gotoweWywolania, [{ dostawca: "local-ai", nazwa: "MiniCPM5", gotowosc: { model: { dostawca: "local-ai", polaczony: true }, rutyny: true } }]);
   eq(ctx.P.kwestiaPoznania("mozg", { start: true, model: false }), "mam_mozg");
+
+  // instalacja w toku: ten sam krok co w Ustawieniach (33-model-lokalny.js), także przy silniku MLX na Macu
+  const ust = vm.createContext({ ...ctx, L: (pl) => pl, useRef: (v) => ({ current: v }) });
+  vm.runInContext(KROKI_SRC + fs.readFileSync(path.join(SRC, "33-model-lokalny.js"), "utf8") + "\n;globalThis.ML = { PasekPostepu };", ust, { filename: "33-model-lokalny.js" });
+  const stan = (drz) => drz.filter((x) => x.s.includes("data-stan=")).map((x) => [x.v[2], x.v[3]]);
+  for (const [inst, trwa] of [[{ etap: "start" }, "silnik"], [{ etap: "silnik", opis: "Pobieram silnik (mlx_lm)…" }, "silnik"], [{ etap: "pobieranie", opis: "Pobieram mlx-lm…" }, "silnik"],
+    [{ etap: "model", opis: "Pobieram model Qwen3-8B-MLX-4bit…" }, "model"], [{ etap: "uruchamianie" }, "uruchamianie"], [{ etap: "podpinanie" }, "podpinanie"]]) {
+    stany = []; refs = []; idx = 0; ridx = 0;
+    const instalacja = { trwa: true, procent: 10, ...inst };
+    const pierwsze = stan(drzewo(ctx.P.MozgLokalny({ gotowe() {}, plan: { mozliwy: true, serwery: [], instalacja }, odswiez: async () => null, domyslny: true, naChmure() {} })));
+    eq(pierwsze.find((k) => k[1] === "trwa"), [trwa, "trwa"]);
+    eq(pierwsze, stan(drzewo(ust.ML.PasekPostepu({ inst: instalacja }))));
+  }
 });
 
 test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon) i blokada na innym systemie", () => {
@@ -3199,7 +3211,7 @@ test("Model lokalny (33-model-lokalny.js): link HF w formacie MLX (Apple Silicon
     },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; efekty = []; return drzewo(ctx.ML.ModelLokalny({})); };
   ASYNC.push((async () => {
     rysuj();
@@ -3360,7 +3372,7 @@ test("ModelLokalny (33-model-lokalny.js): pole Inny adres startuje puste, przyci
     zadanie: (m, u, c) => { wywolania.push([m, u, c]); return Promise.resolve({ mozliwy: false, serwery: [], instalacja: {} }); },
     Date, Math, JSON, Number, String, Object, Array, RegExp, encodeURIComponent, setInterval, clearInterval,
   });
-  vm.runInContext(zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
+  vm.runInContext(KROKI_SRC + zrodlo + "\n;globalThis.ML = { ModelLokalny };", ctx, { filename: "33-model-lokalny.js" });
   const rysuj = () => { idx = 0; ridx = 0; return drzewo(ctx.ML.ModelLokalny({})); };
   let w = rysuj();
   const sekcja = w.find((x) => x.s.includes("data-adres="));
@@ -3537,6 +3549,83 @@ test("Edytor: zamknięcie wysyła zmianę, na którą czeka autozapis, a zapisy 
   assert.strictEqual(z.zalegly(), null, "bez zmian nic nie wysyła");
 });
 
+// Funkcja edytora wzięta ze źródła po nazwie; `wew` = funkcja w środku VideoEditor (wcięcie 2). Reszta to jej otoczenie.
+const zEdytora = (nazwy, { wew = [], ctx = {} } = {}) => {
+  const kod = ["44-napisy.js", "45-edytor.js"].map((f) => fs.readFileSync(path.join(SRC, f), "utf8")).join("\n");
+  const wez = (n) => (kod.match(new RegExp(`^(?:async )?function ${n}\\(.*?^}`, "ms")) || kod.match(new RegExp(`^const ${n} = .*?;(?: *//[^\\n]*)?$`, "ms")) || [""])[0];
+  const zeSrodka = wew.map((n) => kod.match(new RegExp(`^  (?:async )?function ${n}\\(.*?^  }`, "ms"))[0]);
+  return vm.runInContext([...nazwy.map(wez), ...zeSrodka].join("\n") + `\n;({ ${[...nazwy.filter((n) => wez(n)), ...wew].join(", ")} })`, vm.createContext(ctx));
+};
+const OS_EDYTORA = ["clipDur", "layoutClips", "remapTimes", "przypiete", "typoNaOsi", "typoPrzesun", "edSlowaOd"];
+
+test("Edytor: druga część podzielonego napisu karaoke podświetla dalej to samo słowo", () => {
+  const napis = { id: "t1", start: 10, end: 13, hl: "#f00", text: "raz dwa trzy", words: [[0, 0.8, "raz"], [1, 1.8, "dwa"], [2, 2.8, "trzy"]] };
+  let P = { texts: [napis], clips: [] };
+  const M2 = zEdytora([...OS_EDYTORA, "karaokeWords", "karaokeIndex"], { wew: ["split"], ctx: {
+    p: P, sel: { type: "text", id: "t1" }, selItem: napis, tRef: { current: 11.4 }, ED_MIN: 0.1, edId: (x) => `${x}2`,
+    setCutHint() {}, setSel() {}, H: { apply: (f) => { P = f(P); } } } });
+  M2.split();
+  const [a, b] = P.texts;
+  eq([a.start, a.end, b.start, b.end], [10, 11.4, 11.4, 13]);
+  assert.strictEqual(M2.karaokeIndex(a, 11.3), 1);
+  assert.strictEqual(M2.karaokeIndex(b, 11.4), 1, "po cięciu dalej „dwa”, nie od początku");
+  assert.strictEqual(M2.karaokeIndex(b, 12.1), 2);
+  eq(napis.words[0], [0, 0.8, "raz"]);
+});
+
+// Te same liczby co w propozycji dla edytor.rs remap_times: podgląd i zmiany agenta muszą dać ten sam napis
+const KARAOKE_P0 = { clips: [{ id: "a", src: "f.mp4", in: 0, out: 10, speed: 1 }, { id: "b", src: "f.mp4", in: 10, out: 20, speed: 1 }],
+  texts: [{ id: "t1", start: 12, end: 14, text: "raz dwa trzy", words: [[0, 0.5, "raz"], [0.8, 1.2, "dwa"], [1.4, 1.9, "trzy"]] }], audio: [], notes: [] };
+test("Edytor: po zmianie tempa, przycięciu i przestawieniu klipu karaoke idzie z mową", () => {
+  const { remapTimes } = zEdytora(OS_EDYTORA);
+  const po = (clips) => { const x = remapTimes(KARAOKE_P0, { ...KARAOKE_P0, clips }).texts[0]; return [x.start, x.end, x.words]; };
+  const [a, b] = KARAOKE_P0.clips;
+  eq(po([a, { ...b, speed: 2 }]), [11, 12, [[0, 0.25, "raz"], [0.4, 0.6, "dwa"], [0.7, 0.95, "trzy"]]]);
+  eq(po([a, { ...b, speed: 0.5 }]), [14, 18, [[0, 1, "raz"], [1.6, 2.4, "dwa"], [2.8, 3.8, "trzy"]]]);
+  eq(po([a, { ...b, in: 13 }]), [10, 11, [[0, 0, "raz"], [0, 0.2, "dwa"], [0.4, 0.9, "trzy"]]]);      // źródło 10-13 s wycięte
+  eq(po([b, a]), [2, 4, KARAOKE_P0.texts[0].words]);
+});
+
+test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego do obrazu", () => {
+  const klip = { id: "a", src: "f.mp4", in: 0, out: 20, speed: 1 };
+  let P = { clips: [klip], notes: [{ id: "n", t: 12 }], texts: [{ id: "t1", start: 3, end: 4 }, { id: "t2", start: 10, end: 12, hl: "#f00", text: "raz dwa", words: [[0, 0.5, "raz"], [1, 1.5, "dwa"]] }],
+    audio: [{ id: "g", linked: true, start: 0, in: 0, out: 20 }, { id: "m", start: 9, in: 0, out: 4 }],
+    typo: { bloki: [{ id: "b", start: 10, end: 12, slowa: [{ t: 1, k: 1.5, tekst: "dwa" }] }] } };
+  const cel = { get current() { return P; } };
+  const { cutTimeline } = zEdytora(OS_EDYTORA, { wew: ["cutTimeline"], ctx: { projRef: cel, edId: (x) => `${x}9`, H: { apply: (f) => { P = f(P); } } } });
+  assert.strictEqual(cutTimeline([[5, 8]]), 3);
+  eq(P.clips.map((c) => [c.in, c.out]), [[0, 5], [8, 20]]);
+  eq(P.audio.map((m) => [m.id, m.start, m.in, m.out]), [["g", 0, 0, 5], ["g-1", 5, 8, 20], ["m", 6, 0, 4]]);
+  eq(P.texts.map((x) => [x.start, x.end]), [[3, 4], [7, 9]]);
+  eq(P.texts[1].words, [[0, 0.5, "raz"], [1, 1.5, "dwa"]]);
+  eq([P.notes[0].t, P.typo.bloki[0].start, P.typo.bloki[0].end, P.typo.bloki[0].slowa[0].t], [9, 7, 9, 1]);
+
+  // ten sam fragment pliku dwa razy na osi, pauza wycięta w obu: każdy kawałek dźwięku i napis zostaje przy swoim klipie
+  P = { clips: [{ ...klip, out: 10 }, { ...klip, id: "b", out: 10 }], notes: [], texts: [{ id: "t", start: 18, end: 19 }],
+    audio: [{ id: "g", linked: true, start: 0, in: 0, out: 10 }, { id: "h", linked: true, start: 10, in: 0, out: 10 }] };
+  let nr = 0;
+  const dwa = zEdytora(OS_EDYTORA, { wew: ["cutTimeline"], ctx: { projRef: cel, edId: (x) => `${x}${++nr}`, H: { apply: (f) => { P = f(P); } } } });
+  dwa.cutTimeline([[5, 8], [15, 18]]);
+  eq(P.audio.map((m) => [m.id, m.start, m.in, m.out]), [["g", 0, 0, 5], ["g-1", 5, 8, 10], ["h", 7, 0, 5], ["h-1", 12, 8, 10]]);
+  eq([P.texts[0].start, P.texts[0].end], [12, 13]);
+});
+
+test("style panelu nie łączą się z siecią: kroje i obrazy tylko z plików Jarva", () => {
+  const web = path.join(SRC, "..");
+  const css = fs.readdirSync(web, { recursive: true }).filter((f) => f.endsWith(".css"));
+  assert.ok(css.length >= 2, String(css));
+  for (const f of css) {
+    const zSieci = fs.readFileSync(path.join(web, f), "utf8").replace(/\/\*.*?\*\//gs, "").match(/(?:url\(|@import)\s*['"]?\s*(?:url\(\s*['"]?)?(?:https?:)?\/\/[^'")\s]+/g);
+    assert.strictEqual(zSieci, null, `${f}: ${zSieci}`);
+  }
+});
+
+test("Edytor: czas tuż przed pełną minutą pokazuje minutę, a nie 60 sekund", () => {
+  const { edTC, fmtT } = zEdytora(["edTC", "fmtT"]);
+  eq([59.996, 59.99, 60, 125.2, 119.9951, 0, -1].map((s) => edTC(s)), ["01:00.00", "00:59.99", "01:00.00", "02:05.20", "02:00.00", "00:00.00", "00:00.00"]);
+  eq([fmtT(59.996, true), fmtT(59.99, true), edTC(59.996, false), fmtT(59.996)], ["1:00.00", "0:59.99", "00:59", "0:59"]);
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
@@ -3600,6 +3689,38 @@ test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet
   assert.strictEqual(NowaRozmowa({ aktywna: false }).w[1], undefined);
 });
 
+// Odsłuch „Czysty głos” (R6-08): zamknięcie edytora w czasie grania i w czasie czekania na próbkę
+ASYNC.push((async () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const poczatek = kod.match(/^  const zywyRef = .*?^(?=  const \[meta, setMeta\])/ms)[0], odsluch = kod.match(/^  async function glosOdsluch\(.*?^  }/ms)[0];
+  const edytor = (probka) => {
+    const s = { graja: 0, zwolnione: [], sprzatanie: [], alerty: [], utworzone: 0 };
+    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy() {}, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
+      api: { editGlosProbka: () => probka }, URL: { createObjectURL: () => `blob:${++s.utworzone}`, revokeObjectURL: (u) => s.zwolnione.push(u) },
+      Audio: class { constructor(src) { this.src = src; } async play() { s.graja++; } pause() { s.graja--; } } });
+    s.odsluch = vm.runInContext(`${poczatek}\n${odsluch}\n;glosOdsluch`, ctx);
+    s.zamknij = () => s.sprzatanie.forEach((f) => f && f());
+    return s;
+  };
+  const x = { src: "g.wav", in: 0, out: 5, start: 0, voice: "lekko" };
+  const e1 = edytor(Promise.resolve("p"));
+  await e1.odsluch("audio", x);
+  assert.strictEqual(e1.graja, 1);
+  e1.zamknij();
+  assert.deepStrictEqual([e1.graja, e1.zwolnione], [0, ["blob:1"]], "zamknięty edytor milknie i oddaje pamięć");
+  let gotowa;
+  const e2 = edytor(new Promise((ok) => { gotowa = ok; }));
+  const czeka = e2.odsluch("audio", x);
+  e2.zamknij();
+  gotowa("p");
+  await czeka;
+  assert.deepStrictEqual([e2.graja, e2.utworzone, e2.alerty], [0, 0, []], "próbka gotowa po zamknięciu nie gra");
+  const e3 = edytor(Promise.resolve("p"));
+  await e3.odsluch("audio", x);
+  await e3.odsluch("audio", x);
+  assert.deepStrictEqual([e3.graja, e3.zwolnione, e3.alerty], [0, ["blob:1"], []], "drugie kliknięcie zatrzymuje");
+})());
+
 ASYNC.push((async () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const fragOddaj = kod.match(/^const edOddaj = .*?;/ms)[0];
@@ -3608,7 +3729,7 @@ ASYNC.push((async () => {
   const timery = [];
   const ctx1 = vm.createContext({
     scheduler: { yield: async () => { yieldy++; } },
-    edUrls: new Map([["a.mp4", Promise.resolve("blob:1")]]),
+    edUrls: new Map([["a.mp4", Promise.resolve("blob:1")]]), edPodglady: new Set(),
     edProxyNeed: new Set(["a.mp4"]),
     URL: { revokeObjectURL: (u) => uniewaznione.push(u) },
     setTimeout: (f) => { timery.push(f); return timery.length; },
@@ -3624,6 +3745,24 @@ ASYNC.push((async () => {
   timery.splice(0).forEach((f) => f());
   await new Promise((ok) => setImmediate(ok));
   assert.deepStrictEqual(uniewaznione, ["blob:1"]);
+})());
+
+// Zamknięcie edytora zwalnia też miniatury klipów i fale dźwięku (R6-09)
+ASYNC.push((async () => {
+  const zywe = new Set();
+  let nr = 0;
+  const plotno = { getContext: () => ({ drawImage() {}, fillRect() {} }), toBlob: (ok) => ok({}) };
+  const film = { addEventListener: (_, f) => setImmediate(f), removeEventListener() {}, removeAttribute() {}, load() {} };
+  const E = zEdytora(["edUrls", "edProxyNeed", "edPodglady", "edPodglad", "mediaUrl", "releaseMedia", "clamp", "THUMB_H", "filmstrip", "WAVE_H", "waveH", "decodeSmall", "waveform"], { ctx: {
+    thumbQueue: Promise.resolve(), setTimeout: (f) => setImmediate(f), api: { fileBlob: async () => ({}) }, fetch: async () => ({ arrayBuffer: async () => new ArrayBuffer(8) }),
+    window: { OfflineAudioContext: class { async decodeAudioData() { return { duration: 1, length: 60, numberOfChannels: 1, getChannelData: () => new Float32Array(60) }; } } },
+    document: { createElement: (co) => ({ ...(co === "canvas" ? plotno : film) }) },
+    URL: { createObjectURL: () => { zywe.add(`blob:${++nr}`); return `blob:${nr}`; }, revokeObjectURL: (u) => zywe.delete(u) } } });
+  const m = await E.filmstrip("a.mp4", { duration: 9, w: 16, h: 9 }), f = await E.waveform("m.mp3", { duration: 1 });
+  assert.ok(zywe.has(m.url) && zywe.has(f.url));
+  E.releaseMedia();
+  for (let i = 0; i < 3; i++) await new Promise((ok) => setImmediate(ok));
+  assert.deepStrictEqual([...zywe], [], "po zamknięciu edytora nic nie zostaje w pamięci karty");
 })());
 
 ASYNC.push((async () => {
@@ -3670,6 +3809,18 @@ ASYNC.push((async () => {
   assert.match(await ikona.downloadFile({ path: "/x/film.mp4", name: "film.mp4" }), /w Safari/);
   assert.deepStrictEqual([ikona.location.href, ikona.klikniete], [`x-safari-${adres}`, []]);
   await assert.rejects(zApi({ standalone: true, maxTouchPoints: 5 }).otworzPlik("/x/film.mp4"), /Safari się nie otworzyło/);
+})());
+
+// Wysyłanie pliku: odmowa serwera w języku właściciela (R7-09)
+ASYNC.push((async () => {
+  const zJezykiem = (pl, cialo) => {
+    const ctx = vm.createContext({ PLUGIN: "jarvo-hq", React: {}, isPL: () => pl, T: M.T, L: (a, b) => (pl ? a : b), window: { addEventListener() {} },
+      encodeURIComponent, fetch: async () => new Response(JSON.stringify(cialo), { status: 400 }) });
+    return vm.runInContext(fs.readFileSync(path.join(SRC, "10-api.js"), "utf8") + "\n;api", ctx).upload({ name: "a.pdf" }).then(() => "wysłany", (e) => e.message);
+  };
+  const oba = { blad: { kod: "pusty_plik", komunikat: "Pusty plik", komunikat_en: "The file is empty" } };
+  assert.deepStrictEqual(await Promise.all([zJezykiem(true, oba), zJezykiem(false, oba), zJezykiem(false, { blad: { komunikat: "Tylko po polsku" } }), zJezykiem(false, { detail: "z Hermesa" })]),
+    ["Pusty plik", "The file is empty", "Tylko po polsku", "z Hermesa"]);
 })());
 
 test("miniatura filmu i dźwięku nie ściąga pliku", () => {

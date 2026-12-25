@@ -4,8 +4,11 @@ use super::*;
 
 fn odmowa(surowy: &str, powod: &str, dostawca: &str) -> (String, String, String) {
     let b = blad_modelu(surowy, powod, dostawca, "", "").unwrap_or_else(|| panic!("brak komunikatu: {surowy}"));
-    let pole = |nazwa: &str| b[nazwa].as_str().unwrap_or("").to_owned();
-    (pole("kod"), pole("komunikat"), pole("komunikat_en"))
+    (
+        b.kod().to_owned(),
+        b.pole("komunikat").to_owned(),
+        b.pole("komunikat_en").to_owned(),
+    )
 }
 
 #[test]
@@ -191,6 +194,123 @@ fn koniec_podagenta_staje_na_osi_raz_i_nie_budzi_agenta() {
     let watek = db.watek(db.polaczenie(), &wid).unwrap().unwrap();
     assert_eq!(watek["nieprzeczytane"].as_i64(), Some(2));
     assert!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().is_empty());
+}
+
+/// Nieprzeczytane w rozmowie z sesją omp: każda tura liczy się raz, wszystko jedno, skąd przyszła wiadomość i czy panel
+/// założył jej przebieg.
+#[test]
+fn tura_omp_liczy_sie_raz_z_panelu_i_spoza() {
+    let s = SesjaOmp::nowa();
+    let plik = s.0.path().join("op/sesje/1_01a13b13-14db.jsonl");
+    let ile = std::cell::Cell::new(0);
+    let dopisz = |rola: &str, tekst: &str, krok: bool| {
+        use std::io::Write;
+        let nr = ile.replace(ile.get() + 1);
+        let mut tresc = vec![json!({"type": "text", "text": tekst})];
+        if krok {
+            tresc.push(json!({"type": "toolCall", "id": format!("k{nr}"), "name": "bash", "arguments": {}}));
+        }
+        let wpis = json!({"type": "message", "id": format!("wpis{nr}"), "parentId": format!("wpis{}", nr - 1),
+            "timestamp": "2026-12-25T10:00:00Z", "message": {"role": rola, "content": tresc}});
+        let mut f = std::fs::File::options().append(true).open(&plik).unwrap();
+        writeln!(f, "{wpis}").unwrap();
+    };
+    std::fs::write(
+        &plik,
+        "{\"type\":\"session\",\"version\":3,\"id\":\"01a13b13-14db\",\"timestamp\":\"2026-12-25T09:00:00Z\",\"cwd\":\"/tmp\"}\n",
+    )
+    .unwrap();
+    dopisz("user", "stara praca", false);
+    dopisz("assistant", "stara odpowiedź", false);
+
+    let rej = s.start();
+    rej.omp_stany_sync(false);
+    let db = rej.db().unwrap();
+    let wid = jako_tekst(db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap().get("watek_id"));
+    let nieprzeczytane = || {
+        rej.omp_stany_sync(false);
+        db.watek(db.polaczenie(), &wid).unwrap().unwrap()["nieprzeczytane"]
+            .as_i64()
+            .unwrap()
+    };
+    assert_eq!(nieprzeczytane(), 0, "to, co było przed startem panelu, nie jest nowe");
+
+    let z_panelu = |tekst: &str| {
+        let pola = json!({"watek_id": wid, "agent": "s:op", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": tekst, "lancuch_zrodlo": "wpis", "payload": {"prosba": tekst}, "zaplecze": "omp"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        let pid = jako_tekst(p.get("id"));
+        rej.w_pracy_w_tescie(&pid);
+        dopisz(
+            "user",
+            &format!("[Panel · 25.12 10:00 · #{pid} · wiadomość 1/1]\n{tekst}"),
+            false,
+        );
+        dopisz("assistant", "sprawdzam", true);
+        pid
+    };
+    let obca = |id: &str| jako_tekst(rej.tura_omp(&wid, "s:op", &json!({"id": id})).unwrap().get("id"));
+    let koniec = |pid: &str, stan: &str| rej.koniec(rej.przebieg(pid).as_ref(), stan, None, None);
+
+    let t = obca("t1");
+    dopisz("user", "z terminala", false);
+    dopisz("assistant", "sprawdzam", true);
+    assert_eq!(nieprzeczytane(), 0, "krok to jeszcze nie odpowiedź");
+    dopisz("assistant", "gotowe", false);
+    koniec(&t, "gotowe");
+    assert_eq!(nieprzeczytane(), 1, "tura spoza panelu");
+
+    let p = z_panelu("zrób plik");
+    dopisz("assistant", "zrobione", false);
+    koniec(&p, "gotowe");
+    assert_eq!(nieprzeczytane(), 2, "tura z panelu");
+
+    let p = z_panelu("zrób drugi");
+    dopisz("user", "(System: limit konta zużyty w 90%) Zabezpiecz pracę.", false);
+    dopisz("assistant", "zabezpieczone", false);
+    koniec(&p, "gotowe");
+    assert_eq!(nieprzeczytane(), 3, "tura z panelu z wiadomością programu w środku");
+
+    let t = obca("t2");
+    dopisz("user", "z terminala", false);
+    let p = z_panelu("i jeszcze to");
+    koniec(&p, "wlaczony");
+    dopisz("assistant", "jedno i drugie", false);
+    koniec(&t, "gotowe");
+    assert_eq!(nieprzeczytane(), 4, "dopisek z panelu w turze spoza panelu");
+}
+
+/// Przestawienie rozmówcy w jednej karcie rozsyła listę do wszystkich: ma być tą samą, którą daje GET.
+#[tokio::test]
+async fn zmiana_kolejnosci_rozmowcy_nie_gubi_podagentow() {
+    use tower::ServiceExt;
+    let s = SesjaOmp::nowa();
+    let rej = s.start();
+    s.odpowiedz("Astra", "Gotowe.");
+    rej.omp_czujnik_tik_sync();
+    rej.wewn.dziala.store(true, Ordering::SeqCst);
+    let zadanie = axum::http::Request::patch("/rozmowcy/s:op")
+        .header("content-type", "application/json")
+        .body(axum::body::Body::from(r#"{"kolejnosc": 7}"#))
+        .unwrap();
+    let odp = crate::zapisy::router(crate::zapisy::Stan::nowy(rej.clone()))
+        .oneshot(zadanie)
+        .await
+        .unwrap();
+    assert_eq!(odp.status(), axum::http::StatusCode::OK);
+    let cialo = axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+    let odp: Value = serde_json::from_slice(&cialo).unwrap();
+    let lista = Value::Array(rej.lista_rozmowcow_silnika().unwrap());
+    let ramki = rej.hub().ramki();
+    let zdarzenie = ramki
+        .iter()
+        .rfind(|(_, r)| r.contains("event: rozmowcy.lista\n"))
+        .unwrap();
+    assert_eq!(dane_ramki(&zdarzenie.1)["rozmowcy"], lista);
+    let op = lista.as_array().unwrap().iter().find(|r| r["klucz"] == "s:op").unwrap();
+    assert_eq!(&odp["rozmowca"], op);
+    assert_eq!(op["kolejnosc"], 7);
+    assert_eq!(op["podagenci"].as_array().unwrap().len(), 1);
 }
 
 /// Co Hermes robi z dopiskiem zależnie od tego, kiedy przyszedł w końcówce tury (sprawdzone na prawdziwej bramie,
@@ -598,5 +718,138 @@ async fn zapis_bez_pokrycia_tylko_gdy_kroki_sa_znane() {
         assert_eq!(jako_tekst(rej.przebieg(&pid).unwrap().get("stan")), "gotowe");
         let nowych = db.przebiegi_watku(db.polaczenie(), &wid, false).unwrap().len() - 1;
         assert_eq!(nowych, dokonczen, "strumień {strumien}, odłączony {odlaczony}");
+    }
+}
+
+/// Rozmowa próbna nie ma kosza. Bez znacznika w zdarzeniu lista na telefonie i komputerze gubiła go po pierwszej turze,
+/// a „Usuń” mówiło „w koszu” z „Cofnij”, choć serwer usuwał ją na zawsze.
+#[tokio::test]
+async fn zdarzenia_rozmowy_probnej_mowia_ze_jest_probna() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    for proba in [true, false] {
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, proba)).unwrap();
+        let wid = jako_tekst(wid.get("id"));
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": wid, "lancuch_zrodlo": "wpis", "payload": {"prosba": "sprawdź"}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        rej.w_pracy_w_tescie(&jako_tekst(p.get("id")));
+        rej.koniec(Some(&p), "gotowe", None, None);
+        let zmiany: Vec<Value> = rej
+            .hub()
+            .ramki()
+            .iter()
+            .filter(|(_, r)| r.contains("event: watek.zmiana\n") && r.contains(&wid))
+            .map(|(_, r)| dane_ramki(r)["watek"].clone())
+            .collect();
+        assert!(!zmiany.is_empty());
+        for w in zmiany {
+            assert_eq!(w.get("proba"), proba.then_some(&Value::Bool(true)));
+        }
+    }
+}
+
+fn dane_ramki(ramka: &str) -> Value {
+    let dane = ramka.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+    serde_json::from_str(dane).unwrap()
+}
+
+/// Każdy powód, z którym przebieg może się skończyć, ma zdanie po angielsku. Listę powodów daje ruch po prawdziwych
+/// ścieżkach: odmowy bramy, statusy tury i skrzynka sesji omp.
+#[test]
+fn kazdy_blad_przebiegu_mowi_po_angielsku() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    let nowy = |stan: &str| {
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let pola = json!({"watek_id": wid["id"], "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": wid["id"], "lancuch_zrodlo": "wpis", "payload": {"prosba": "x"}, "zaplecze": "hermes", "stan": stan});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        jako_tekst(p.get("id"))
+    };
+    let polskie = regex::Regex::new("[ąćęłńóśźżĄĆĘŁŃÓŚŹŻ]").unwrap();
+    let sprawdz = |pid: &str, skad: &str| {
+        let p = rej.przebieg(pid).unwrap();
+        assert_eq!(p["stan"], "blad", "{skad}");
+        let (pl, en) = (
+            jako_tekst(p["blad"].get("komunikat")),
+            jako_tekst(p["blad"].get("komunikat_en")),
+        );
+        assert!(!pl.is_empty() && !en.is_empty(), "{skad}: {}", p["blad"]);
+        assert!(!polskie.is_match(&en), "{skad}: {en}");
+    };
+
+    let odmowa = |kod: &str, komunikat: &str| crate::brama::BladBramy {
+        kod: kod.to_owned(),
+        komunikat: komunikat.to_owned(),
+        status: None,
+        ponow_za: None,
+        typ: None,
+        dotarlo: false,
+    };
+    for (kod, komunikat) in [
+        ("limit", ""),
+        ("niedostepna", ""),
+        ("klucz", ""),
+        ("odrzucone", ""),
+        ("odrzucone", "HTTP 400: bad request"),
+    ] {
+        let pid = nowy("wysylanie");
+        {
+            let mut st = rej.stan_lock();
+            st.pierwszy_429.insert(pid.clone(), (0.0, zegar()));
+            st.pierwszy_blad.insert(pid.clone(), 0.0);
+        }
+        rej.blad_wysylki(&pid, odmowa(kod, komunikat));
+        sprawdz(&pid, kod);
+    }
+    let pid = nowy("wysylanie");
+    rej.stan_lock().ponowione_wewn.insert(pid.clone());
+    rej.wyjatek_wysylki(&pid, "x");
+    sprawdz(&pid, "wyjatek_wysylki");
+
+    let powody = PRZYCZYNY.iter().map(|(k, _, _)| *k).chain(["", "nieznany powód"]);
+    for (powod, blad) in powody.map(|p| (p, "")).chain([
+        ("", "Error code: 429 - {'error': {'message': 'Rate limit reached'}}"),
+        ("", "zwykły błąd"),
+    ]) {
+        let pid = nowy("kolejka");
+        rej.zakoncz_w_tescie(
+            &pid,
+            &json!({"status": "failed", "error": blad, "turn_exit_reason": powod}),
+        );
+        sprawdz(&pid, powod);
+    }
+    let pid = nowy("kolejka");
+    rej.zakoncz_w_tescie(&pid, &json!({"status": "completed", "output": ""}));
+    sprawdz(&pid, "pusta odpowiedź");
+
+    for opis in [
+        "",
+        "omp nie przyjął tury",
+        "zatrzymana (stop z panelu)",
+        "przerwana w omp",
+        "błąd modelu",
+        "tura bez odpowiedzi",
+        "kod 1",
+        "proces omp skończył się w trakcie tury (kod -9); omp skończył się sam",
+        "proces grok skończył się w trakcie tury (kod 1); zatrzymana przez właściciela (Stop w panelu)",
+        "proces omp skończył się w trakcie tury (kod -15); sygnał z zewnątrz (SIGTERM): nie wysłała go skrzynka ani kod Jarva, który zapisuje sygnały w tym logu",
+    ] {
+        let pid = nowy("pracuje");
+        rej.omp_koniec(&rej.przebieg(&pid).unwrap(), &json!({"ok": false, "blad": opis}));
+        sprawdz(&pid, opis);
     }
 }

@@ -116,7 +116,7 @@ Bez bibliotek i bez nowych usług: edytor to plik `hq/web/src/45-edytor.js` (~14
 pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
 
 - **Oś magnetyczna (jak w CapCut):** każda zmiana klipów (usunięcie, wstawienie, przycięcie krawędzi, tempo, długość
-  obrazu, przestawienie) przelicza resztę osi: napisy, uwagi i bloki typografii (z czasami słów) idą za materiałem,
+  obrazu, przestawienie) przelicza resztę osi: napisy (z karaoke), uwagi i bloki typografii (z czasami słów) idą za materiałem,
   z którego pochodzą (czas źródła klipu),
   a muzyka i lektor przesuwają się o wycięty albo wstawiony czas; przy przestawieniu napis jedzie z klipem, a audio stoi.
   Ta sama reguła działa u Wideografa (`edytor.remap_times` w `jarvo skrypt projekt usun` i `dodaj-klip --pozycja`), więc edycje
@@ -470,7 +470,7 @@ pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
   granicach tempo do 17 znaków/s, co najmniej 0,83 s, przerwa od 2 klatek (karaoke i inne napisy w jednej linii jeden za drugim bez przerwy), klip na osi to osobne ujęcie (napis nie
   przechodzi przez cięcie), bez wtrąceń.
 - **Karaoke:** napisy ze słów (automatyczne, nie z pliku `.srt`) pamiętają czas każdego słowa (`words`, liczony od
-  początku napisu, więc przesunięty napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
+  początku napisu, więc przesunięty, przycięty i podzielony napis zabiera go ze sobą). Pole **Karaoke** w zakładce „Napisy” podświetla słowo
   wypowiadane w danej chwili wybranym kolorem (`hl`, domyślnie żółty). Poprawka literówki (ta sama liczba słów) zostawia
   karaoke, inna liczba słów wyłącza je tylko w tej linii. Eksport: obraz PNG na każde słowo, a wszystkie napisy karaoke
   idą do ffmpeg jako **jedna** warstwa (demuxer `concat`), więc pamięć nie rośnie z długością filmu.
@@ -903,7 +903,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     rozmówców (`rozmowca.stan`, z `inne`: w ilu innych rozmowach pracuje agent wolny w tej) i oś omp (`watek.os`) liczy pętla rozmówców silnika co 2 s i od razu po budzeniu
     (najwyżej raz na 0,15 s): budzi ją zmiana stanu przebiegu w wątku rozmówcy oraz czujnik plików omp, który co
     0,15 s robi sam `stat` pliku stan.json, katalogów `nowe/`, `zrobione/`, `bledy/` skrzynki i pliku sesji; lustro,
-    raporty i oś floty dalej co 2 s. Ten sam `klucz` dopisku =
+    raporty i oś floty dalej co 2 s. Nieprzeczytane: turę, do której weszła wiadomość z panelu, liczy koniec jej
+    przebiegu, a każdą inną plik sesji (`Czytnik::odpowiedzi`), więc jedna tura = jedna wiadomość. Ten sam `klucz` dopisku =
     ta sama odpowiedź bez drugiego steera; klucze wiadomości i dopisków są osobne, a `klucz` należący już do innej
     wiadomości = 409 `klucz_zajety`. Dopisz w wątku w koszu = 409 `w_koszu`. Archiwum albo kosz z `praca=zatrzymaj`
     w trakcie steera nie kończy się błędem: dopisek w drodze rozstrzyga się sam. Obserwator i oś czasu rozpoznają
