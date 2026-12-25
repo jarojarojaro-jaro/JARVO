@@ -8,7 +8,7 @@
 
 use crate::aplikacja::{fleet_file, parametr, pary_zapytania, watek_krotki};
 use crate::przebiegi::{BRAK_PRACY_EN, BRAK_PRACY_PL};
-use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, watek_pelny};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -231,54 +231,6 @@ fn kursor_tekst(kursor: Option<hq_rozmowy::KursorListy>) -> Value {
             Value::String(format!("{przedrostek}{}:{id}", hq_rozmowy::repr_float(ts)))
         }
     }
-}
-
-/// `watek_pelny`: WatekKrotki + członkowie z sesjami, aktywne przebiegi, nieudane do ponowienia i karty.
-fn watek_pelny(
-    db: &Rozmowy<BazaSqlite>,
-    baza: &BazaSqlite,
-    w: &Map<String, Value>,
-    rej: &crate::rejestr::Rejestr,
-) -> Result<Map<String, Value>, BladSqlite> {
-    let wid = w.get("id").and_then(Value::as_str).unwrap_or("");
-    let mut out = watek_krotki(w);
-    out.insert(
-        "utworzony_at".to_owned(),
-        w.get("utworzony_at").cloned().unwrap_or(Value::Null),
-    );
-    out.insert(
-        "tytul_zrodlo".to_owned(),
-        w.get("tytul_zrodlo").cloned().unwrap_or(Value::Null),
-    );
-    let czlonkowie = db.czlonkowie(baza, wid, Some("rozmowa"))?;
-    let pelni: Vec<Value> = czlonkowie
-        .iter()
-        .map(|c| {
-            let mut m = Map::new();
-            for k in ["agent", "sesja_id", "sesja_tip", "widzial_at"] {
-                m.insert(k.to_owned(), c.get(k).cloned().unwrap_or(Value::Null));
-            }
-            Value::Object(m)
-        })
-        .collect();
-    out.insert("czlonkowie_pelni".to_owned(), Value::Array(pelni));
-    let aktywne = db.przebiegi_watku(baza, wid, true)?;
-    let aktywne_val: Vec<Value> = aktywne
-        .iter()
-        .filter(|p| p.get("zrodlo").and_then(Value::as_str) != Some("nadzor"))
-        .map(|p| Value::Object(rej.widok(p, false)))
-        .collect();
-    out.insert("przebiegi_aktywne".to_owned(), Value::Array(aktywne_val));
-    let do_ponowienia = db.przebiegi_do_ponowienia(baza, wid, 5)?;
-    let ponowienia_val: Vec<Value> = do_ponowienia
-        .iter()
-        .map(|p| Value::Object(rej.widok(p, false)))
-        .collect();
-    out.insert("przebiegi_do_ponowienia".to_owned(), Value::Array(ponowienia_val));
-    let karty = db.karty_watku(baza, wid)?;
-    let karty_val: Vec<Value> = karty.into_iter().map(Value::Object).collect();
-    out.insert("karty".to_owned(), Value::Array(karty_val));
-    Ok(out)
 }
 
 #[derive(Debug, Clone)]
