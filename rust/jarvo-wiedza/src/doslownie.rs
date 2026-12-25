@@ -51,6 +51,8 @@ const DODAJE_SLOW: usize = 2;
 const NOWYCH_PRZED_TURA: i64 = 200;
 /// Wiadomość sprzed rozpoznawania wklejek wchodzi cała tylko jako jedna krótka linia; z dłuższej zostaje dopisek na końcu.
 const MAX_STAREJ: usize = 300;
+/// Tyle znaków ma najdłuższa wiadomość z samych pełnych zdań, którą bierzemy za napisaną przez właściciela.
+const MAX_STARANNEJ: usize = 1200;
 
 const SCHEMAT: &str = "CREATE TABLE IF NOT EXISTS slowa_wpisy(wpis TEXT PRIMARY KEY) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS slowa(id INTEGER PRIMARY KEY, wpis TEXT NOT NULL, z_kim TEXT NOT NULL, kiedy REAL NOT NULL, tekst TEXT NOT NULL);
@@ -293,7 +295,10 @@ pub fn bez_bloku(tekst: &str) -> Cow<'_, str> {
             && POCZATEK_ZDANIA_RE.find_iter(tekst).count() < 2;
         // same pełne zdania, bez ani jednej linii pisanej na szybko: to staranna wiadomość właściciela. Skopiowana
         // strona albo dokument ma tytuł, menu albo podpis, czyli linię bez kropki na końcu.
+        // Granica długości: artykuł, regulamin albo ogłoszenie z samych pełnych zdań jest dłuższe i nie wchodzi
+        // do słów właściciela.
         let bez_kontrastu = luznych == 0
+            && tekst.chars().count() <= MAX_STARANNEJ
             && !pelne.iter().any(|l| na_szybko(l))
             && pelne.iter().all(|l| l.ends_with(['.', '!', '?', '…']));
         if tekst.chars().count() <= MAX_STAREJ || caly_jego || bez_kontrastu {

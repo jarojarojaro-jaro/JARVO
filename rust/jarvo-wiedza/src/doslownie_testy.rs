@@ -431,5 +431,9 @@ fn staranna_wiadomosc_w_kilku_liniach_zostaje_cala() {
     for tekst in [PL, EN] {
         assert!(tekst.chars().count() > 300);
         assert_eq!(bez_bloku(tekst), tekst);
+        // wklejony artykuł albo regulamin: te same pełne zdania, ale kilka razy dłuższe, nie są słowami właściciela
+        let artykul = [tekst; 4].join("\n");
+        assert!(artykul.chars().count() > 1200);
+        assert_ne!(bez_bloku(&artykul), artykul);
     }
 }
