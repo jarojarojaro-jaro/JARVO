@@ -1,7 +1,7 @@
 //! Czysty głos, pomiar tła i ściszanie muzyki pod mową z `hq/plugin/edytor.py` (`glos_*`, `szum_*`,
 //! `sciszanie_*`, `rola_audio`).
 
-use crate::kolor::edytor::{GLOS, GLOS_OPOZNIENIE, GLOS_TLO, GLOS_ZAPAS, SZUM_MAX, SZUM_OKNO};
+use jarvo_wideo::edytor::{GLOS, SZUM_MAX, glos_opoznienie};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
@@ -9,7 +9,7 @@ use regex::Regex;
 use serde_json::Value;
 
 use super::edytor::Projekt;
-use super::util::{f_liczba, num_val, py_round, py_round_int, str_py};
+use super::util::{f_liczba, num_val, py_round, str_py};
 
 const SCISZANIE_DB: f64 = 14.0;
 const SCISZANIE_ZAKRES: (f64, f64) = (6.0, 24.0);
@@ -32,87 +32,6 @@ pub fn glos_norm(raw: Option<&Value>) -> Option<String> {
         Some(Value::String(s)) if GLOS.contains(&s.as_str()) => Some(s.clone()),
         _ => None,
     }
-}
-
-pub fn glos_opoznienie(poziom: Option<&str>) -> f64 {
-    match poziom {
-        Some("sredni" | "mocny") => GLOS_OPOZNIENIE,
-        _ => 0.0,
-    }
-}
-
-pub fn glos_filter(poziom: Option<&str>, tlo: Option<f64>) -> String {
-    let Some(poziom) = poziom else {
-        return String::new();
-    };
-    if !GLOS.contains(&poziom) {
-        return String::new();
-    }
-    if poziom == "lekki" {
-        return "highpass=f=80,acompressor=threshold=-18dB:ratio=2:attack=5:release=80:makeup=1.4".to_owned();
-    }
-    let t = tlo.unwrap_or(GLOS_TLO);
-    let nf = |o: f64| -> i64 {
-        let v = py_round_int(t + o);
-        v.clamp(-80, -20)
-    };
-    let prog = format!("{:.5}", 10f64.powf((t + 6.0) / 20.0));
-    let c1 = "acompressor=threshold=-18dB:ratio=3:attack=5:release=80:makeup=2";
-    if poziom == "sredni" {
-        format!(
-            "highpass=f=80,deesser=i=0.4,afftdn=nr=20:nf={},agate=threshold={prog}:ratio=2:range=0.35:attack=5:release=250,{c1}",
-            nf(6.0)
-        )
-    } else {
-        format!(
-            "highpass=f=80,deesser=i=0.4,afftdn=nr=25:nf={},agate=threshold={prog}:ratio=3:range=0.18:attack=5:release=250,{c1},deesser=i=0.6,acompressor=threshold=-24dB:ratio=4:attack=5:release=120:makeup=3,alimiter=limit=0.891251:level=disabled",
-            nf(12.0)
-        )
-    }
-}
-
-pub fn szum_cmd(src: &Path, ffmpeg: &str, a: f64, d: f64) -> Vec<String> {
-    let n = py_round_int(48000.0 * SZUM_OKNO);
-    vec![
-        ffmpeg.to_owned(),
-        "-nostdin".to_owned(),
-        "-hide_banner".to_owned(),
-        "-nostats".to_owned(),
-        "-loglevel".to_owned(),
-        "info".to_owned(),
-        "-ss".to_owned(),
-        f_liczba(a.max(0.0)),
-        "-t".to_owned(),
-        f_liczba(SZUM_MAX.min(d.max(0.5))),
-        "-i".to_owned(),
-        jarvo_fundament::sciezka::tekst_sciezki(src),
-        "-vn".to_owned(),
-        "-map".to_owned(),
-        "0:a:0".to_owned(),
-        "-af".to_owned(),
-        format!(
-            "aresample=48000,highpass=f=80,asetnsamples=n={n}:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=print:key=lavfi.astats.Overall.RMS_level"
-        ),
-        "-f".to_owned(),
-        "null".to_owned(),
-        "-".to_owned(),
-    ]
-}
-
-static SZUM_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)").expect("wzorzec szumu"));
-
-pub fn szum_z_logu(log: &str) -> Option<f64> {
-    let mut v: Vec<f64> = SZUM_RE
-        .captures_iter(log)
-        .filter_map(|c| c.get(1).and_then(|m| m.as_str().parse::<f64>().ok()))
-        .filter(|x| *x > -90.0)
-        .collect();
-    if v.len() < 10 {
-        return None;
-    }
-    v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    Some(py_round(v[v.len() / 10], 1))
 }
 
 /// `szum_zakresy(p)`: (ścieżka, klucz tekstowy, od, długość) źródeł z głosem średnim/mocnym, w kolejności wystąpień.
@@ -145,23 +64,6 @@ pub fn szum_zakresy(p: &Projekt) -> Vec<(PathBuf, String, f64, f64)> {
             (src, klucz, a, b)
         })
         .collect()
-}
-
-pub fn glos_wejscie(od: f64, dl: f64, poziom: Option<&str>, tlo: Option<f64>) -> (Vec<String>, String) {
-    let z = GLOS_ZAPAS.min(od.max(0.0));
-    let lat = glos_opoznienie(poziom);
-    let wej = vec![
-        "-ss".to_owned(),
-        f_liczba(od - z),
-        "-t".to_owned(),
-        f_liczba(dl + z + lat + 0.05),
-    ];
-    let filtr = format!(
-        "{},atrim=start={},asetpts=PTS-STARTPTS",
-        glos_filter(poziom, tlo),
-        f_liczba(z + lat)
-    );
-    (wej, filtr)
 }
 
 fn rola_z_nazwy(m: &Value, path: &Path) -> Option<&'static str> {

@@ -28,12 +28,12 @@ use base64::Engine as _;
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::Kodowanie;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_wideo::edytor::zamien;
+use jarvo_wideo::edytor::{szum_cmd, szum_z_logu, zamien};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use dzwiek::{szum_cmd, szum_z_logu, szum_zakresy};
+use dzwiek::szum_zakresy;
 use edytor::{
     BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id,
     export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key,

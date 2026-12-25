@@ -1,8 +1,8 @@
 //! Logika edytora filmów z `hq/plugin/edytor.py`: normalizacja projektu, typografia, przejścia, karaoke,
 //! maska sylwetek, koder H.264, polecenie eksportu ffmpeg, kopia podglądowa i eksport NLE.
 
-pub use crate::kolor::edytor::MAX_DURATION;
 use jarvo_fundament::wspolne::{PRZEJSCIA, kamera_krzywa};
+pub use jarvo_wideo::edytor::MAX_DURATION;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::Write as IoWrite;
@@ -16,13 +16,14 @@ use jarvo_fundament::system;
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::dzwiek::{glos_norm, glos_wejscie, rola_audio, sciszanie_graf, sciszanie_miks, sciszanie_norm};
+use super::dzwiek::{glos_norm, rola_audio, sciszanie_graf, sciszanie_miks, sciszanie_norm};
 use super::kolor::{kolor_lancuch, kolor_norm};
 use super::proces;
 use super::util::{
     f_liczba, float_py, fnum, int_py, mtime_f64, num_val, prawda_opt, py_eq, py_g, py_round, py_round_int, py_strip,
     str_or_empty, str_py, tekst_sciezki, with_name_py,
 };
+use jarvo_wideo::edytor::glos_wejscie;
 
 pub const MAX_CLIPS: usize = 200;
 pub const MAX_TEXTS: usize = 60;
