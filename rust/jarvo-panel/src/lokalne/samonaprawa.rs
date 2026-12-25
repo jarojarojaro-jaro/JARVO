@@ -29,7 +29,7 @@ pub(super) fn samonapraw_w_tle(stan: &Arc<Stan>, powod: &str) -> bool {
         .name("jarvo-lokalne-naprawa".to_owned())
         .spawn(move || {
             let _zwalniacz = NaprawaZwalniacz(stan2.clone());
-            let _ = samonapraw(&stan2, &powod2);
+            samonapraw(&stan2, &powod2);
         });
     if wynik.is_err() {
         let mut trwa = stan.naprawa_trwa.lock().unwrap_or_else(|e| e.into_inner());
@@ -39,21 +39,18 @@ pub(super) fn samonapraw_w_tle(stan: &Arc<Stan>, powod: &str) -> bool {
     true
 }
 
-fn samonapraw(stan: &Arc<Stan>, powod: &str) -> Option<Value> {
-    if !stan.dostepne {
-        return None;
+fn samonapraw(stan: &Arc<Stan>, powod: &str) {
+    let Some(u) = uklad_instalacji() else {
+        return;
+    };
+    match jarvo_local_ai::samonapraw_serwer(&u, powod) {
+        Ok(None) => return,
+        Ok(Some(_)) => {}
+        Err(e) => log_hq!("jarvo-hq: samonaprawa modelu lokalnego ({powod}) nieudana: {e}"),
     }
-    let u = uklad_instalacji()?;
-    let wynik = jarvo_local_ai::samonapraw_serwer(&u, powod).ok()??;
-    {
-        let mut cache = stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner());
-        *cache = None;
-        let mut rozmiary = stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner());
-        *rozmiary = None;
-        let mut plan = stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner());
-        *plan = None;
-    }
-    Some(wynik)
+    *stan.serwery_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *stan.rozmiary_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    *stan.plan_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 pub(super) fn przerwij_czytanie_w_tle(stan: &Arc<Stan>) {
