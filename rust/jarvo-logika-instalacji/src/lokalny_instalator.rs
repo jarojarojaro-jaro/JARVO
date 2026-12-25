@@ -4580,6 +4580,40 @@ fn uruchamia_program(polecenie: &str, program: &str) -> bool {
         .is_some_and(|reszta| reszta.is_empty() || reszta.starts_with([' ', '"']))
 }
 
+/// Czyj jest proces, który trzyma port usługi modelu.
+#[derive(Debug, PartialEq)]
+enum Wlasciciel {
+    Nasz,
+    /// Właśnie się kończy: system zabrał mu już wiersz polecenia, a gniazdo jeszcze nie.
+    KonczySie,
+    Obcy,
+}
+
+/// `zatrzymywane`: PID-y raz uznane za nasze. Kończący się proces traci wiersz polecenia, zanim zwolni port, a serwer
+/// z dużym modelem oddaje pamięć dłużej niż jeden obieg czekania.
+fn czyj_proces(
+    pid: i32,
+    zatrzymywane: &[i32],
+    uzytkownika: &[odinstalowanie::Proces],
+    program: Option<&str>,
+    windows: bool,
+) -> Wlasciciel {
+    if zatrzymywane.contains(&pid) {
+        return Wlasciciel::Nasz;
+    }
+    let (Some(program), Some(p)) = (program, uzytkownika.iter().find(|p| p.pid == pid)) else {
+        return Wlasciciel::Obcy;
+    };
+    // `ps` na macOS pisze o takim procesie „(nazwa)”; na Windows brak wiersza znaczy tylko brak uprawnień
+    if !windows && (p.polecenie.is_empty() || p.polecenie.starts_with('(')) {
+        Wlasciciel::KonczySie
+    } else if uruchamia_program(&p.polecenie, program) {
+        Wlasciciel::Nasz
+    } else {
+        Wlasciciel::Obcy
+    }
+}
+
 /// Zwalnia port usługi modelu. Kończy tylko proces programu zapisanego w stanie tej usługi: cudzy llama-server albo
 /// ollama na tym porcie zostaje, a użytkownik dostaje komunikat, co go zajmuje.
 pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
@@ -4614,6 +4648,8 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
             if p != 0 { p as u16 } else { PORT }
         }
     };
+    let windows = swiat.os_name()? == "nt";
+    let mut zatrzymywane: Vec<i32> = Vec::new();
     let start = Instant::now();
     loop {
         przerwanie()?;
@@ -4624,14 +4660,8 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
         if minelo >= 2.0 {
             let procesy = procesy_na_porcie(swiat, port_cel, przerwanie)?;
             let uzytkownika = procesy_uzytkownika(przerwanie)?;
-            let nasz = |pid: i32| {
-                program.as_deref().is_some_and(|program| {
-                    uzytkownika
-                        .iter()
-                        .any(|p| p.pid == pid && uruchamia_program(&p.polecenie, program))
-                })
-            };
-            if let Some((_, first)) = procesy.iter().find(|(pid, _)| !nasz(*pid)) {
+            let czyj = |pid| czyj_proces(pid, &zatrzymywane, &uzytkownika, program.as_deref(), windows);
+            if let Some((_, first)) = procesy.iter().find(|(pid, _)| czyj(*pid) == Wlasciciel::Obcy) {
                 return Err(blad_i(
                     "port_zajety",
                     format!(
@@ -4642,10 +4672,16 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
                     ),
                 ));
             }
-            let twardo = !(minelo < limit_s / 2.0 || swiat.os_name()? == "nt");
-            for (pid, _) in procesy {
+            let twardo = !(minelo < limit_s / 2.0 || windows);
+            let nasze: Vec<i32> = procesy
+                .iter()
+                .map(|(pid, _)| *pid)
+                .filter(|pid| czyj(*pid) == Wlasciciel::Nasz)
+                .collect();
+            for &pid in &nasze {
                 swiat.zabij_proces(pid, twardo);
             }
+            zatrzymywane = nasze;
         }
         if minelo >= limit_s {
             return Err(blad_i(
@@ -7651,7 +7687,8 @@ mod testy {
         u
     }
 
-    /// Pod własną nazwą programu słucha na porcie, aż zamknie się stdin (uruchamia go `sluchacz`).
+    /// Pod własną nazwą programu słucha na porcie, aż zamknie się stdin (uruchamia go `sluchacz`). Po bajcie na stdin
+    /// dalej trzyma port, ale bez wiersza polecenia, czyli tak, jak kończący się proces.
     #[cfg(target_os = "linux")]
     #[test]
     #[ignore = "pomocnik testów zwalniania portu"]
@@ -7661,7 +7698,25 @@ mod testy {
         };
         let gniazdo = std::net::TcpListener::bind((HOST, 0)).unwrap();
         fs::write(&plik, gniazdo.local_addr().unwrap().port().to_string()).unwrap();
-        let _ = std::io::stdin().read(&mut [0]);
+        if std::io::stdin().read(&mut [0]).is_ok_and(|n| n > 0) {
+            use std::os::fd::AsRawFd;
+            use std::os::unix::process::CommandExt;
+            // SAFETY: własny otwarty deskryptor; bez FD_CLOEXEC gniazdo przechodzi przez exec.
+            unsafe { libc::fcntl(gniazdo.as_raw_fd(), libc::F_SETFD, 0) };
+            panic!("{}", Command::new("cat").arg0("").exec());
+        }
+    }
+
+    /// Zabiera słuchaczowi wiersz polecenia.
+    #[cfg(target_os = "linux")]
+    fn koncz_sie(pid: u32, wejscie: &mut std::process::ChildStdin) {
+        std::io::Write::write_all(wejscie, b"x").unwrap();
+        let polecenie = format!("/proc/{pid}/cmdline");
+        let pusty = (0..500).any(|_| {
+            std::thread::sleep(Duration::from_millis(10));
+            fs::read(&polecenie).is_ok_and(|d| d.iter().all(|b| *b == 0))
+        });
+        assert!(pusty, "słuchacz dalej ma wiersz polecenia");
     }
 
     #[cfg(target_os = "linux")]
@@ -7726,6 +7781,72 @@ mod testy {
         drop(nasz.stdin.take());
         nasz.wait().unwrap();
         assert_eq!(a.zabite.first(), Some(&(nasz.id() as i32)));
+    }
+
+    /// Port trzymany przez proces bez wiersza polecenia to jeszcze nie „inny program”.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn konczacy_sie_wlasny_serwer_to_nie_obcy_program() {
+        for juz_konczy in [false, true] {
+            let t = Katalog::nowy();
+            let u = uklad(&t);
+            let program = u.program.join("llama").join("llama-server");
+            let (mut nasz, port) = sluchacz(&program);
+            zapisz_stan_uslugi(&u, &json!({"argv": [sciezka_str(&program)], "port": port})).unwrap();
+            let mut a = Atrapa::nowa();
+            a.port_wolny = false;
+            let mut wejscie = nasz.stdin.take().unwrap();
+            if juz_konczy {
+                koncz_sie(nasz.id(), &mut wejscie);
+            } else {
+                a.konczy_sie = Some(wejscie);
+            }
+            let wynik = zatrzymaj_poprzedni_serwer(&mut a, &u, 3.2, None, &mut || Ok(()));
+            a.konczy_sie = None;
+            let zabite = a.zabite.len();
+            nasz.kill().unwrap();
+            nasz.wait().unwrap();
+            let Err(BladL::Instalacji(b)) = wynik else { panic!("{wynik:?}") };
+            assert!(b.pl.contains("nie udało się go zwolnić"), "{b:?}");
+            assert_eq!(zabite > 1, !juz_konczy, "sygnałów: {zabite}");
+        }
+    }
+
+    #[test]
+    fn czyj_jest_proces_na_porcie() {
+        let proces = |pid, polecenie: &str| odinstalowanie::Proces {
+            pid,
+            rodzic: 1,
+            program: String::new(),
+            polecenie: polecenie.to_owned(),
+            start: None,
+        };
+        let lista = [
+            proces(1, "/jarvo/llama-server -m x"),
+            proces(2, "/usr/bin/ollama serve"),
+            proces(3, ""),
+            proces(4, "(llama-server)"),
+            proces(5, "\"/jarvo/llama-server\" -m x"),
+        ];
+        let nasz = Some("/jarvo/llama-server");
+        use Wlasciciel::{KonczySie, Nasz, Obcy};
+        for (pid, zatrzymywane, program, windows, czyj) in [
+            (1, &[][..], nasz, false, Nasz),
+            (5, &[], nasz, true, Nasz),
+            (2, &[], nasz, false, Obcy),
+            (3, &[], nasz, false, KonczySie),
+            (4, &[], nasz, false, KonczySie),
+            (3, &[3], nasz, false, Nasz),
+            // proces innego użytkownika nie stoi na liście
+            (9, &[], nasz, false, Obcy),
+            (9, &[9], nasz, false, Nasz),
+            // na Windows bez wiersza polecenia jest też cudzy program z wyższymi uprawnieniami
+            (3, &[], nasz, true, Obcy),
+            (3, &[], None, false, Obcy),
+            (1, &[], None, false, Obcy),
+        ] {
+            assert_eq!(czyj_proces(pid, zatrzymywane, &lista, program, windows), czyj, "{pid} {program:?} {windows}");
+        }
     }
 
     #[test]
@@ -7886,6 +8007,9 @@ mod testy {
         sprzet: Sprzet,
         port_wolny: bool,
         zabite: Vec<i32>,
+        /// Wejście słuchacza, który po pierwszym sygnale traci wiersz polecenia.
+        #[cfg(target_os = "linux")]
+        konczy_sie: Option<std::process::ChildStdin>,
         which: Option<PathBuf>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         drzewo: Vec<Value>,
@@ -7903,6 +8027,8 @@ mod testy {
                 sprzet: cpu16(),
                 port_wolny: true,
                 zabite: Vec::new(),
+                #[cfg(target_os = "linux")]
+                konczy_sie: None,
                 which: None,
                 http: VecDeque::new(),
                 drzewo: Vec::new(),
@@ -7959,6 +8085,10 @@ mod testy {
 
         fn zabij_proces(&mut self, pid: i32, _twardo: bool) {
             self.zabite.push(pid);
+            #[cfg(target_os = "linux")]
+            if let (1, Some(wejscie)) = (self.zabite.len(), &mut self.konczy_sie) {
+                koncz_sie(pid as u32, wejscie);
+            }
         }
 
         fn port_wolny(&mut self, _host: &str, _port: u16) -> Result<bool, BladL> {
