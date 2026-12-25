@@ -27,10 +27,10 @@ pub fn sciezka_locka(app: &Path) -> PathBuf {
     system::pathlib(app.join(LOCK[0]).join(LOCK[1]).as_os_str())
 }
 
-fn element(dane: Value, klucz: &str) -> Result<Value, Blad> {
+fn element<'a>(dane: &'a Value, klucz: &str) -> Result<&'a Value, Blad> {
     match dane {
-        Value::Object(mut mapa) => mapa
-            .remove(klucz)
+        Value::Object(mapa) => mapa
+            .get(klucz)
             .ok_or_else(|| Blad::komunikat(Rodzaj::BrakKlucza, klucz)),
         Value::Array(_) => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
@@ -42,19 +42,23 @@ fn element(dane: Value, klucz: &str) -> Result<Value, Blad> {
         )),
         inne => Err(Blad::komunikat(
             Rodzaj::ZlyTyp,
-            format!("'{}' object is not subscriptable", typ_pythona(&inne)),
+            format!("'{}' object is not subscriptable", typ_pythona(inne)),
         )),
     }
+}
+
+fn brak_get(v: &Value) -> Blad {
+    Blad::komunikat(
+        Rodzaj::BrakAtrybutu,
+        format!("'{}' object has no attribute 'get'", typ_pythona(v)),
+    )
 }
 
 /// `x.get` z Pythona: słownik albo `AttributeError`.
 fn slownik(dane: Value) -> Result<Map<String, Value>, Blad> {
     match dane {
         Value::Object(mapa) => Ok(mapa),
-        inne => Err(Blad::komunikat(
-            Rodzaj::BrakAtrybutu,
-            format!("'{}' object has no attribute 'get'", typ_pythona(&inne)),
-        )),
+        inne => Err(brak_get(&inne)),
     }
 }
 
@@ -119,7 +123,7 @@ pub fn wczytaj(app: &Path) -> Result<Value, Blad> {
 
 /// Przypięcie Hermesa: {"repo", "tag", "commit", "wersja", "dodatki"} (jedno miejsce: vendor/natywne.yaml).
 pub fn hermes(app: &Path) -> Result<Value, Blad> {
-    element(dokument(app)?, "hermes")
+    Ok(element(&dokument(app)?, "hermes")?.clone())
 }
 
 /// Sekcja dokumentu albo `{}`, gdy jej nie ma albo jest pusta (`.get(nazwa) or {}`).
@@ -151,37 +155,19 @@ pub fn lekka(app: &Path) -> Result<Value, Blad> {
     sekcja(app, "lekka")
 }
 
-/// Wartość, po której chodzą `plik` i `wersja`: wartość z `json.loads` w Ruście albo dowolny obiekt Pythona
-/// w wiązaniu (wtedy działają jego własne `get`, `in` i `str`).
-pub trait Wartosc: Sized {
-    type Blad;
-    /// `x.get(klucz)`; `None`, gdy klucza nie ma albo wartość to `None`.
-    fn pobierz(&self, klucz: &str) -> Result<Option<Self>, Self::Blad>;
-    /// `bool(x)`.
-    fn prawdziwa(&self) -> Result<bool, Self::Blad>;
+/// Odczyt pól wartości JSON z kopią wyniku (`dodatki`); wartość innego typu niż słownik to błąd.
+pub trait Wartosc {
+    /// `x.get(klucz)`; `None`, gdy klucza nie ma albo wartość to `null`.
+    fn pobierz(&self, klucz: &str) -> Result<Option<Value>, Blad>;
     /// `klucz in x`.
-    fn zawiera(&self, klucz: &str) -> Result<bool, Self::Blad>;
+    fn zawiera(&self, klucz: &str) -> Result<bool, Blad>;
     /// `x[klucz]`.
-    fn element(&self, klucz: &str) -> Result<Self, Self::Blad>;
-    /// `str(x)`.
-    fn tekst(&self) -> Result<String, Self::Blad>;
+    fn element(&self, klucz: &str) -> Result<Value, Blad>;
 }
 
 impl Wartosc for Value {
-    type Blad = Blad;
-
     fn pobierz(&self, klucz: &str) -> Result<Option<Value>, Blad> {
-        match self {
-            Value::Object(mapa) => Ok(mapa.get(klucz).filter(|v| !v.is_null()).cloned()),
-            inne => Err(Blad::komunikat(
-                Rodzaj::BrakAtrybutu,
-                format!("'{}' object has no attribute 'get'", typ_pythona(inne)),
-            )),
-        }
-    }
-
-    fn prawdziwa(&self) -> Result<bool, Blad> {
-        Ok(prawdziwa(self))
+        pole(self, klucz).map(|v| v.cloned())
     }
 
     fn zawiera(&self, klucz: &str) -> Result<bool, Blad> {
@@ -197,45 +183,51 @@ impl Wartosc for Value {
     }
 
     fn element(&self, klucz: &str) -> Result<Value, Blad> {
-        element(self.clone(), klucz)
+        element(self, klucz).cloned()
     }
+}
 
-    fn tekst(&self) -> Result<String, Blad> {
-        Ok(tekst_pythona(self))
-    }
+/// Pole słownika manifestu; `None`, gdy klucza nie ma albo wartość to `null`.
+fn pole<'a>(dane: &'a Value, klucz: &str) -> Result<Option<&'a Value>, Blad> {
+    let mapa = dane.as_object().ok_or_else(|| brak_get(dane))?;
+    Ok(mapa.get(klucz).filter(|v| !v.is_null()))
 }
 
 /// Błąd `plik`: narzędzia albo pliku platformy nie ma (`BrakNarzedzia`) albo błąd samej wartości.
 #[derive(Debug)]
-pub enum BladPliku<E> {
+pub enum BladPliku {
     BrakNarzedzia(String),
-    Wartosc(E),
+    Wartosc(Blad),
+}
+
+impl From<Blad> for BladPliku {
+    fn from(blad: Blad) -> Self {
+        BladPliku::Wartosc(blad)
+    }
 }
 
 /// Wpis pliku narzędzia dla platformy; `BrakNarzedzia`, gdy narzędzia nie ma albo platforma ma `brak`.
-pub fn plik<W: Wartosc>(narzedzia: &W, nazwa: &str, platforma: &str) -> Result<W, BladPliku<W::Blad>> {
-    let w = BladPliku::Wartosc;
-    let Some(wpis) = narzedzia.pobierz(nazwa).map_err(w)? else {
+pub fn plik(narzedzia: &Value, nazwa: &str, platforma: &str) -> Result<Value, BladPliku> {
+    let Some(wpis) = pole(narzedzia, nazwa)? else {
         return Err(BladPliku::BrakNarzedzia(format!("{nazwa}: nie ma w manifeście")));
     };
-    let p = match wpis.pobierz("pliki").map_err(w)? {
-        Some(pliki) if pliki.prawdziwa().map_err(w)? => pliki.pobierz(platforma).map_err(w)?,
-        _ => None,
+    let p = match pole(wpis, "pliki")?.filter(|v| prawdziwa(v)) {
+        Some(pliki) => pole(pliki, platforma)?.filter(|v| prawdziwa(v)),
+        None => None,
     };
-    let p = match p {
-        Some(p) if p.prawdziwa().map_err(w)? => p,
-        _ => return Err(BladPliku::BrakNarzedzia(format!("{nazwa}: brak pliku dla {platforma}"))),
+    let Some(p) = p else {
+        return Err(BladPliku::BrakNarzedzia(format!("{nazwa}: brak pliku dla {platforma}")));
     };
-    if p.zawiera("brak").map_err(w)? {
-        let powod = p.element("brak").map_err(w)?.tekst().map_err(w)?;
+    if let Some(powod) = p.get("brak") {
+        let powod = tekst_pythona(powod);
         return Err(BladPliku::BrakNarzedzia(format!("{nazwa} na {platforma}: {powod}")));
     }
-    Ok(p)
+    Ok(p.clone())
 }
 
 /// Wersja narzędzia jako napis (`str(narzedzia[nazwa]["wersja"])`).
-pub fn wersja<W: Wartosc>(narzedzia: &W, nazwa: &str) -> Result<String, W::Blad> {
-    narzedzia.element(nazwa)?.element("wersja")?.tekst()
+pub fn wersja(narzedzia: &Value, nazwa: &str) -> Result<String, Blad> {
+    Ok(tekst_pythona(element(element(narzedzia, nazwa)?, "wersja")?))
 }
 
 #[cfg(test)]
@@ -257,7 +249,7 @@ mod testy {
         t
     }
 
-    fn brak(w: Result<Value, BladPliku<Blad>>) -> String {
+    fn brak(w: Result<Value, BladPliku>) -> String {
         match w {
             Err(BladPliku::BrakNarzedzia(k)) => k,
             inne => panic!("oczekiwany BrakNarzedzia, jest {inne:?}"),
