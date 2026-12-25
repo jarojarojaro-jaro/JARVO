@@ -5,8 +5,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::thread;
-use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -14,7 +12,6 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 
@@ -242,19 +239,6 @@ fn digest(value: &str) -> String {
     sha256_hex(value.as_bytes()).chars().take(16).collect()
 }
 
-fn zamien(tmp: &Path, cel: &Path) -> Result<(), Blad> {
-    for proba in 0..10 {
-        match przenosne::zamien(tmp, cel) {
-            Ok(()) => return Ok(()),
-            Err(e) if WINDOWS && e.kind() == std::io::ErrorKind::PermissionDenied && proba < 9 => {
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => return Err(Blad::systemu2(e, tmp, cel)),
-        }
-    }
-    Ok(())
-}
-
 fn sync_profile(
     env_path: &Path,
     shared: &[(String, (String, String))],
@@ -317,14 +301,7 @@ fn sync_profile(
         new.push('\n');
     }
     if new != text {
-        let nazwa = env_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tmp = env_path.with_file_name(format!("{nazwa}.jarvo-tmp"));
-        fs::write(&tmp, new.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-        tylko_dla_wlasciciela(&tmp)?;
-        zamien(&tmp, env_path)?;
+        zapisz_env(env_path, &new)?;
     }
     let mut wynik = Map::new();
     for (name, (_, value)) in shared {
@@ -383,9 +360,7 @@ pub fn share_keys_z_rejestrem(home: &Path, nadpisz: &HashSet<String>, rejestr: &
         let nowe = sync_profile(&prof.join(".env"), &shared, &stare, nadpisz)?;
         state.insert(name, Value::Object(nowe));
     }
-    let tresc = dumps(&Value::Object(state), true, false, Some(1));
-    fs::write(&state_path, tresc.as_bytes()).map_err(|e| Blad::systemu(e, &state_path))?;
-    tylko_dla_wlasciciela(&state_path)?;
+    zapisz_env(&state_path, &dumps(&Value::Object(state), true, false, Some(1)))?;
     Ok(ile)
 }
 
@@ -394,7 +369,7 @@ pub fn share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad>
     share_keys_z_rejestrem(home, nadpisz, &RejestrKluczy::default())
 }
 
-/// Zapis `.env` instalatora: atomowo (0600 na POSIX) i uprawnienia tylko dla właściciela.
+/// Zapis kluczy: przez plik tymczasowy tylko dla właściciela, więc treści ani przez chwilę nie czyta nikt inny.
 pub fn zapisz_env(plik: &Path, tekst: &str) -> Result<(), Blad> {
     przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20)?;
     match przenosne::chron(plik, Some(false)) {
@@ -495,5 +470,43 @@ mod testy {
         assert_eq!(wspolne(&env), ["FOO_TOKEN=c"]);
         share_keys(dom.path(), &HashSet::new()).unwrap();
         assert!(wspolne(&env).contains(&"FOO_TOKEN=c".to_owned()));
+    }
+
+    /// Kto otworzył plik, zanim stał się prywatny, czyta z uchwytu wszystko, co potem do tego pliku wpadnie.
+    #[cfg(unix)]
+    fn otwarty_dla_wszystkich(plik: &Path) -> fs::File {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(plik, "").unwrap();
+        fs::set_permissions(plik, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::File::open(plik).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn podejrzane(mut uchwyt: fs::File) -> String {
+        let mut tekst = String::new();
+        std::io::Read::read_to_string(&mut uchwyt, &mut tekst).unwrap();
+        tekst
+    }
+
+    #[cfg(unix)]
+    fn tryb(plik: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(plik).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rozdanie_kluczy_nie_przechodzi_przez_plik_czytelny_dla_innych() {
+        let (dom, env) = dom("OPENAI_API_KEY=sekret\n");
+        let stan = dom.path().join(STATE);
+        let tymczasowy = otwarty_dla_wszystkich(&env.with_file_name(".env.jarvo-tmp"));
+        let skroty = otwarty_dla_wszystkich(&stan);
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert_eq!(wspolne(&env), ["OPENAI_API_KEY=sekret"]);
+        assert_eq!((tryb(&env), tryb(&stan)), (0o600, 0o600));
+        assert_eq!(
+            (podejrzane(tymczasowy), podejrzane(skroty)),
+            (String::new(), String::new())
+        );
     }
 }
