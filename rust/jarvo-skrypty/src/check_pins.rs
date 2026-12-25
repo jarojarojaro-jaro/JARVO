@@ -316,10 +316,6 @@ fn porownaj_krotki(a: &[Liczba], b: &[Liczba]) -> Ordering {
     a.len().cmp(&b.len())
 }
 
-fn rowne_krotki(a: &[Liczba], b: &[Liczba]) -> bool {
-    a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x == y)
-}
-
 fn parsuj_cyfry(caps: &Captures<'_>, grupa: usize) -> Result<Liczba, BladSkryptu> {
     let tekst = caps.get(grupa).map(|m| m.as_str()).unwrap_or("0");
     parsuj_int_py(tekst).ok_or_else(|| {
@@ -352,41 +348,25 @@ fn node_satisfies(spec: Option<&str>, node: &str) -> Result<bool, BladSkryptu> {
         let mut ok = true;
         for caps in RE_ZAKRES.captures_iter(alt) {
             let op = caps.get(1).map(|m| m.as_str()).unwrap_or("=");
-            let major = parsuj_cyfry(&caps, 2)?;
-            let minor = if caps.get(3).is_some() {
-                parsuj_cyfry(&caps, 3)?
-            } else {
-                Liczba::zero()
-            };
-            let patch = if caps.get(4).is_some() {
-                parsuj_cyfry(&caps, 4)?
-            } else {
-                Liczba::zero()
-            };
-            let parts = vec![major, minor, patch];
+            let mut parts = Vec::with_capacity(3);
+            for grupa in (2..=4).take_while(|&g| caps.get(g).is_some()) {
+                parts.push(parsuj_cyfry(&caps, grupa)?);
+            }
+            // części, których zakres nie podaje, mogą być dowolne: „22” to każde 22.x
+            let have = &have[..have.len().min(parts.len())];
+            let porzadek = porownaj_krotki(have, &parts);
             let wynik = match op {
-                ">=" => porownaj_krotki(&have, &parts) != Ordering::Less,
-                ">" => porownaj_krotki(&have, &parts) == Ordering::Greater,
-                "<" => porownaj_krotki(&have, &parts) == Ordering::Less,
-                "<=" => porownaj_krotki(&have, &parts) != Ordering::Greater,
-                "!=" => {
-                    if caps.get(4).is_some() || caps.get(3).is_some() {
-                        let krotka: Vec<Liczba> = have.iter().take(parts.len()).cloned().collect();
-                        !rowne_krotki(&krotka, &parts)
-                    } else {
-                        have[0] != parts[0]
-                    }
-                }
-                "^" => porownaj_krotki(&have, &parts) != Ordering::Less && have[0] == parts[0],
+                ">=" => porzadek != Ordering::Less,
+                ">" => porzadek == Ordering::Greater,
+                "<" => porzadek == Ordering::Less,
+                "<=" => porzadek != Ordering::Greater,
+                "!=" => porzadek != Ordering::Equal,
+                "^" => porzadek != Ordering::Less && have[0] == parts[0],
                 "~" => {
-                    let a: Vec<Liczba> = have.iter().take(2).cloned().collect();
-                    let b: Vec<Liczba> = parts.iter().take(2).cloned().collect();
-                    porownaj_krotki(&have, &parts) != Ordering::Less && rowne_krotki(&a, &b)
+                    let n = parts.len().min(2);
+                    porzadek != Ordering::Less && have.get(..n) == Some(&parts[..n])
                 }
-                _ => {
-                    let krotka: Vec<Liczba> = have.iter().take(parts.len()).cloned().collect();
-                    rowne_krotki(&krotka, &parts)
-                }
+                _ => porzadek == Ordering::Equal,
             };
             ok &= wynik;
         }
@@ -666,5 +646,33 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match uruchom_wewnetrznie(&node, &python) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::node_satisfies;
+
+    #[test]
+    fn zakres_bez_minor_obejmuje_cala_wersje_glowna() {
+        let pasuje = |zakres: &str, node: &str| node_satisfies(Some(zakres), node).unwrap_or(false);
+        for (zakres, node, wynik) in [
+            ("22 || 24 || 26", "26.5.1", true),
+            ("22 || 24", "26.5.1", false),
+            ("22", "22.0.0", true),
+            ("~26", "26.5.1", true),
+            ("26.5", "26.5.1", true),
+            ("26.4", "26.5.1", false),
+            ("<=26", "26.5.1", true),
+            (">26", "26.5.1", false),
+            (">=22 <26", "26.5.1", false),
+            ("^20.19.0 || >=22.12.0", "26.5.1", true),
+            ("^26.6", "26.5.1", false),
+            ("~26.5.1", "26.5.9", true),
+            ("~26.4.0", "26.5.1", false),
+            ("!=26.5.1", "26.5.1", false),
+        ] {
+            assert_eq!(pasuje(zakres, node), wynik, "{node} wobec {zakres}");
+        }
     }
 }
