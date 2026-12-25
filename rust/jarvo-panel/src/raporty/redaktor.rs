@@ -848,12 +848,9 @@ impl Archiwum {
         let db = self.baza(&mut wewn.db)?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
         let brief = self.brief(db, &wszystkie, teraz)?;
-        // zanim zacznie dzisiejszy brief, czeka na niego wszystko; potem nowa karta czeka do jutra
         let na_rano = self.na_rano(db, teraz)?;
         let bylo = wszystkie.len();
-        if brief.is_null() || !brief["krok"].is_null() {
-            wszystkie.retain(|(s, _)| !na_rano(s));
-        }
+        wszystkie.retain(|(s, _)| !na_rano(s));
         let ile_na_rano = bylo - wszystkie.len();
         let obejrzane: HashMap<i64, f64> = wszystkie.iter().map(|(s, o)| (s.id, *o)).collect();
         let mut wpisy = db.prepare("SELECT id, profil, rodzaj, nazwa, ts FROM raporty WHERE id = ?")?;
@@ -1554,7 +1551,7 @@ mod testy {
             self.grupa("wierzch")[0]["id"].as_i64().unwrap()
         }
 
-        fn nieprzeczytane(&self) -> i64 {
+        pub(super) fn nieprzeczytane(&self) -> i64 {
             self.a.licznik().unwrap()["nieprzeczytane"].as_i64().unwrap()
         }
     }

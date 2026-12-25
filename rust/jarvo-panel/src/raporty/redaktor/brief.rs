@@ -239,7 +239,11 @@ impl Archiwum {
         db: &Connection,
         teraz: f64,
     ) -> Result<impl Fn(&Sprawa) -> bool + use<>, BladArchiwum> {
-        let od = stan(db, "brief")?.and_then(|b| b["od"].as_f64());
+        // liczy się tylko dzisiejszy brief: od północy do nowego na liście i w liczniku stoi wszystko
+        let dzis = dzien_iso(teraz);
+        let od = stan(db, "brief")?
+            .filter(|b| b["dzien"] == json!(dzis))
+            .and_then(|b| b["od"].as_f64());
         Ok(move |s: &Sprawa| s.stan == Stan::Otwarta && od.is_some_and(|od| do_rana(s, od, teraz)))
     }
 
@@ -361,6 +365,32 @@ mod testy {
             1,
             "skład nie zmienia się w trakcie"
         );
+    }
+
+    #[test]
+    fn rano_przed_briefem_wczorajsze_karty_stoja_na_liscie_i_w_liczniku() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.1);
+        p.wpis("w0", t - 60.0, "Wszystko działa.", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        assert!(p.a.krok_briefu(0, true).unwrap());
+        let t = o(&p, 10.0);
+        p.wpis(
+            "w1",
+            t - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        let widac = || {
+            let l = p.a.aktualizacje().unwrap();
+            (l["wierzch"].as_array().unwrap().len(), l["na_rano"].clone(), p.nieprzeczytane())
+        };
+        assert_eq!(widac(), (0, json!(1), 0), "dziś czeka na jutrzejszy brief");
+        o(&p, 31.0);
+        assert_eq!(widac(), (1, json!(0), 1), "o 7:00 następnego dnia");
+        o(&p, 32.2);
+        assert_eq!(widac(), (1, json!(0), 1), "brief gotowy, ale nierozpoczęty");
     }
 
     #[test]
