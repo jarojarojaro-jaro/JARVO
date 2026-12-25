@@ -208,6 +208,11 @@ impl Karta {
             .filter(move |p| p.odp.is_none() && p.termin.is_none_or(|t| t >= teraz))
     }
 
+    /// Praca po jego odpowiedzi jest na tyle świeża, że karta ją pokazuje.
+    fn pracuje(&self, teraz: f64) -> bool {
+        self.praca.last().is_some_and(|p| teraz - p.at < PRACA_ZYJE_S)
+    }
+
     /// Najbliższy termin otwartego pytania.
     pub fn termin(&self, teraz: f64) -> Option<f64> {
         self.otwarte(teraz).filter_map(|p| p.termin).min_by(f64::total_cmp)
@@ -2588,9 +2593,26 @@ pub enum Miejsce {
     Historia,
 }
 
+/// Sprawa po „Cofnij” albo „Wróć na listę”; `None`, gdy nie ma już do czego wracać, bo termin minął.
+pub fn przywrocona(s: &Sprawa, teraz: f64) -> Option<Sprawa> {
+    let mut s = s.clone();
+    (s.stan, s.odlozona_do, s.zmieniona) = (Stan::Otwarta, None, teraz);
+    if s.karta.otwarte(teraz).next().is_none() {
+        if s.karta.pracuje(teraz) {
+            // agent robi to albo oddał wynik: wraca jego praca, a nie to samo pytanie
+            (s.stan, s.karta.odebrana) = (Stan::Zalatwiona, false);
+        } else {
+            for p in &mut s.karta.pytania {
+                (p.odp, p.odp_at) = (None, None);
+            }
+        }
+    }
+    (miejsce(&s, teraz) != Miejsce::Historia).then_some(s)
+}
+
 pub fn miejsce(s: &Sprawa, teraz: f64) -> Miejsce {
     let k = &s.karta;
-    if s.stan == Stan::Zalatwiona && !k.odebrana && k.praca.last().is_some_and(|p| teraz - p.at < PRACA_ZYJE_S) {
+    if s.stan == Stan::Zalatwiona && !k.odebrana && k.pracuje(teraz) {
         return Miejsce::WToku;
     }
     match s.stan {

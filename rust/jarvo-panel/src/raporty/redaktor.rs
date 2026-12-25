@@ -910,6 +910,7 @@ impl Archiwum {
             v["zmieniona"] = json!(s.zmieniona);
             v["odlozona_do"] = json!(s.odlozona_do);
             v["nowa"] = json!(s.zmieniona > obejrzane[&s.id]);
+            v["wraca"] = json!(red::przywrocona(s, teraz).is_some());
             v["wpisy"] = Value::Array(zrodla);
             Ok(v)
         };
@@ -1065,17 +1066,7 @@ impl Archiwum {
                 s.karta.odebrana = true;
             }
             Akcja::Przywroc => {
-                s.stan = Stan::Otwarta;
-                s.karta.odebrana = true;
-                if s.karta.praca.is_empty() {
-                    for p in &mut s.karta.pytania {
-                        (p.odp, p.odp_at) = (None, None);
-                    }
-                } else {
-                    // agent już pracuje albo oddał wynik: wraca on, a nie to samo pytanie
-                    s.stan = Stan::Zalatwiona;
-                    s.karta.odebrana = false;
-                }
+                s = red::przywrocona(&s, teraz).unwrap_or(s);
                 tx.execute("DELETE FROM wyciszone WHERE tekst = ?", [temat_wyciszony(&s.karta)])?;
             }
             Akcja::Wycisz => {
@@ -1968,6 +1959,33 @@ mod testy {
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
         assert_eq!(p.grupa("w_toku").len(), 1, "wraca praca agenta");
+        // po dwóch dobach pracy już nie widać, więc wraca pytanie
+        p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
+        p.czas(TERAZ + 3.0 * DZIEN_S);
+        assert_eq!(p.grupa("zalatwione")[0]["wraca"], true);
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        assert_eq!(p.grupa("wierzch")[0]["pytania"][0]["odp"], Value::Null);
+        // a po terminie nie ma do czego wracać i widok nie pokazuje przycisku
+        let mut s = p.sprawa(id);
+        s.karta.pytania[0].termin = Some(TERAZ);
+        p.zapisz(&s);
+        assert_eq!(p.grupa("zalatwione")[0]["wraca"], false);
+    }
+
+    #[test]
+    fn cofniete_odlozenie_nie_gubi_drugiego_pytania() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        let mut s = p.sprawa(id);
+        let mut drugie = s.karta.pytania[0].clone();
+        drugie.t.pl = "Czy zapisać nas na Sarvam?".to_owned();
+        s.karta.pytania.push(drugie);
+        p.zapisz(&s);
+        p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+        p.a.zmien_sprawe(id, Akcja::Odloz(None)).unwrap();
+        p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
+        let karta = p.grupa("wierzch").remove(0);
+        assert_eq!((&karta["pytania"][0]["odp"], &karta["pytania"][1]["odp"]), (&json!("tak"), &Value::Null));
     }
 
     #[test]
