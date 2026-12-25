@@ -14,6 +14,8 @@
 - Operator i Kernel ruszają kilka sekund po „Wyślij” także po wielu godzinach przerwy: ich sesja czeka w gotowości, a gdy śpi, wstaje, kiedy otwierasz rozmowę albo zaczynasz pisać.
 - Czas, kroki i koszt subagenta liczą się od jego bieżącego zlecenia, a opis mówi, co robi teraz; całość od początku jest w dymku. Gdy stoi od 15 minut albo powtarza to samo polecenie, wiersz mówi o tym wprost.
 - Przy maszynach na Osi stoi „zajęte 25%”, więc procent nie czyta się już jak wolne miejsce.
+- Pamiętam też Twoje dosłowne zdania z rozmów, z datą: na „co mówiłem o…” albo „kiedy pisałem…” podaję cytat, a gdy notatki o czymś milczą, przypomina mi się Twoje ostatnie zdanie. Operator i Kernel widzą tak rozmowę ze sobą i ze mną. Skasowana rozmowa znika i stąd.
+- Gdy piszę „zapisałem”, a nic nie zapisałem, program od razu każe mi to zapisać albo sprostować.
 - Na Osi floty zleceniem jest zdanie dopisane pod wklejoną wiadomością, a nie wklejony cytat; stoi tam „Operator” zamiast „op”, a usługi serwera mają nazwy z opisu.
 - „Kończy poprzednie zadanie” widać tylko wtedy, gdy Jarvo naprawdę coś kończy, a nie gdy ogląda wysłane zdjęcia.
 - Szerokie zdjęcie w rzędzie widać w całości, a przy zbyt wielu zdjęciach panel mówi, które nie weszły.

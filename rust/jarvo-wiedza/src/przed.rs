@@ -42,6 +42,7 @@ use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
 use crate::dopytanie;
+use crate::doslownie::{self, Zdanie};
 use crate::swieze::{self, Swiezy};
 use crate::szkic::{self, Gotowe};
 use crate::szukanie::{self, Szukanie};
@@ -829,6 +830,15 @@ impl Profil {
         marka(&self.meta, &self.agent)
     }
 
+    /// Czyje rozmowy właściciela widać w jego zdaniach: Jarvo wszystkie, agent swoją i tę z Jarvem.
+    pub(crate) fn rozmowy_z(&self) -> Vec<&str> {
+        if self.agent == doslownie::JARVO {
+            Vec::new()
+        } else {
+            vec![&self.agent, doslownie::JARVO]
+        }
+    }
+
     /// `_zakres`: zakres skarbca agenta biznesowego; pusta lista = cały skarbiec.
     pub fn zakres(&self) -> Result<Vec<String>, Blad> {
         let marka = self.moja_marka()?;
@@ -1180,6 +1190,7 @@ impl Profil {
             Map<String, Value>,
             String,
             Vec<Swiezy>,
+            Vec<Zdanie>,
         );
         let wynik = (|| -> Result<WynikPrzypomnienia, Blad> {
             szukanie::odswiez_przed_tura(&mut ix)?;
@@ -1205,10 +1216,25 @@ impl Profil {
             let terminy = szukanie::terminy_notatek(&ix, &notatki)?;
             let silnik = ix.silnik.clone();
             let swieze = swieze::pasujace(sk, &marka, query, poprzednie);
-            Ok((notatki, temat, terminy, silnik, swieze))
+            doslownie::odswiez(ix.baza()?, &sk.stan, false);
+            // agent marki widzi tylko jej skarbiec, a rozmowy są o wszystkim
+            let zdania = if marka.is_empty() {
+                let pytanie = doslownie::Pytanie {
+                    tekst: query,
+                    poprzednie,
+                    rozmowy_z: &self.rozmowy_z(),
+                    tlo: false,
+                };
+                doslownie::znajdz(ix.baza()?, &sk.stan, &pytanie, || {
+                    do_porownania(sk, &notatki, temat.as_ref())
+                })
+            } else {
+                Vec::new()
+            };
+            Ok((notatki, temat, terminy, silnik, swieze, zdania))
         })();
         ix.zamknij();
-        let (notatki, temat, terminy, silnik, swieze) = wynik?;
+        let (notatki, temat, terminy, silnik, swieze, zdania) = wynik?;
         let (orzeczenia, uchylenia) = self.orzeczenia(sk)?;
         let mut w_prompcie = self.odciski_sesji(sid);
         if w_prompcie.is_none() {
@@ -1264,6 +1290,7 @@ impl Profil {
             wynik_czesci.push(crate::tematy::blok_przypomnienia(&t, query));
         }
         wynik_czesci.extend(notatki_linie);
+        wynik_czesci.extend(doslownie::blok(&zdania, angielski));
         Ok((wynik_czesci.join("\n"), silnik))
     }
 
@@ -1343,6 +1370,36 @@ impl Profil {
         }
         Ok(wynik)
     }
+}
+
+/// Pierwsze notatki i główny temat z ich dniem: o czym mówią, o tym starsze zdania właściciela już nie muszą.
+pub(crate) fn do_porownania(
+    sk: &Skarbiec,
+    notatki: &[Value],
+    temat: Option<&crate::tematy::Temat>,
+) -> Vec<doslownie::Notatka> {
+    let dzis = dzis();
+    let sciezki = notatki
+        .iter()
+        .take(LIMIT_NOTATEK)
+        .filter_map(|t| t.get("sciezka").and_then(Value::as_str));
+    sciezki
+        .chain(temat.map(|t| t.rel.as_str()))
+        .filter_map(|s| sk.wczytaj(s).ok())
+        .map(|n| {
+            // temat dopisuje datowane wpisy, więc jest z dnia ostatniej zmiany; tak samo notatka bez daty źródła
+            let zrodlo = data_zrodla(&n.fm, &dzis).filter(|_| !n.sciezka.starts_with("tematy/"));
+            let data = zrodlo.or_else(|| n.fm.get("zmieniono").map(tekst_pythona)).or_else(|| {
+                let kiedy = sk.plik(&n.sciezka).ok()?.metadata().ok()?.modified().ok()?;
+                Some(
+                    chrono::DateTime::<chrono::Local>::from(kiedy)
+                        .format("%Y-%m-%d")
+                        .to_string(),
+                )
+            });
+            doslownie::Notatka::nowa(&data.unwrap_or_default(), &n.tresc)
+        })
+        .collect()
 }
 
 /// Notatki przypomnienia, wspólne dla Jarva i sesji omp: ścieżka, data, streszczenie i zdania pasujące do pytania.

@@ -1085,6 +1085,7 @@ fn cmd_zasiej(sk: &Skarbiec, o: &Opcje) -> Result<i32, Blad> {
         let n = indeks::zbuduj_index(sk, &mut ix)?;
         let _ = indeks::odswiez_listy_hubow(sk, &mut ix)?;
         ix.odswiez(false, &mut ostrzezenia)?;
+        crate::doslownie::odswiez(ix.baza()?, &sk.stan, true);
         let _ = sk.punkt_zapisu("zasiew skarbca: indeks");
         let archiwum = lista_napisow(r.get("archiwum"));
         let archiwum_tekst = if archiwum.is_empty() {
@@ -1348,6 +1349,7 @@ fn cmd_indeksuj(sk: &Skarbiec, ix: &mut Indeks, o: &Opcje) -> Result<i32, Blad> 
         n,
         h
     );
+    crate::doslownie::odswiez(ix.baza()?, &sk.stan, true);
     let klient = KlientWektorow::nowy(&sk.stan, Some(WEKTORY_CZAS_ZAPISU_S));
     let w = ix.odswiez_wektory(&klient, None, 0.0)?;
     println!("{}", indeks::opis_wektorow(&w));
@@ -1383,6 +1385,17 @@ fn cmd_szukaj(sk: &Skarbiec, ix: &mut Indeks, o: &Opcje) -> Result<i32, Blad> {
             if !streszczenie.is_empty() {
                 linia.push_str(&format!(" · {}", skroc_chars(streszczenie, 110)));
             }
+            println!("{linia}");
+        }
+        crate::doslownie::odswiez(ix.baza()?, &sk.stan, false);
+        let pytanie = crate::doslownie::Pytanie {
+            tekst: o.zapytanie.as_deref().unwrap_or(""),
+            poprzednie: &[],
+            rozmowy_z: &[],
+            tlo: true,
+        };
+        let zdania = crate::doslownie::znajdz(ix.baza()?, &sk.stan, &pytanie, Vec::new);
+        for linia in crate::doslownie::blok(&zdania, jarvo_skarbiec::jezyk::angielski(sk)) {
             println!("{linia}");
         }
     }

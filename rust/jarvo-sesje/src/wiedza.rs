@@ -260,6 +260,20 @@ impl Wiedza for WiedzaNatywna {
         sesja_omp::linie_notatek(ix, notatki, q, poprzednie, dokladnych, znakow, jarvo.as_ref())
     }
 
+    fn slowa_wlasciciela(
+        &self,
+        ix: &mut Self::Indeks,
+        klucz: &str,
+        q: &str,
+        poprzednie: &[String],
+        notatki: &[Value],
+    ) -> Result<Vec<String>, Self::Blad> {
+        match sesja_omp::skarbiec_jarva(&self.u.jarvo_dane()) {
+            Some(jarvo) => sesja_omp::slowa_wlasciciela(ix, klucz, q, poprzednie, notatki, &jarvo),
+            None => Ok(Vec::new()),
+        }
+    }
+
     fn ze_szkicu(&self, klucz: &str, tekst: &str) -> ZeSzkicu {
         let odpowiedz = nadzorca::api_bramy(&self.u.dane).and_then(|(port, haslo)| {
             zapytaj_lokalnie(

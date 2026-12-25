@@ -29,7 +29,8 @@ use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, dzis, pora_kompilacji, zawi
 use jarvo_skarbiec::wektory::KlientWektorow;
 
 use crate::Hermes;
-use crate::przed::Profil;
+use crate::doslownie;
+use crate::przed::{Profil, do_porownania};
 use crate::swieze;
 use crate::szkic::tresc_wlasciciela;
 use crate::szukanie::{self, Szukanie};
@@ -538,7 +539,15 @@ fn _szukaj(p: &Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     }
     let mut ix = Indeks::nowy(sk.clone())?;
     let marka = p.moja_marka()?;
-    let wynik = szukaj_w_indeksie(&mut ix, sk, args, &zakres, folder_tekst.as_deref(), &marka);
+    let wynik = szukaj_w_indeksie(
+        &mut ix,
+        sk,
+        args,
+        &zakres,
+        folder_tekst.as_deref(),
+        &marka,
+        &p.rozmowy_z(),
+    );
     ix.zamknij();
     wynik
 }
@@ -550,6 +559,7 @@ fn szukaj_w_indeksie(
     zakres: &[String],
     folder: Option<&str>,
     marka: &str,
+    rozmowy_z: &[&str],
 ) -> Result<Value, Blad> {
     let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
     ix.odswiez(false, &mut ostrzezenia)?;
@@ -587,6 +597,25 @@ fn szukaj_w_indeksie(
         wyniki.push(Value::Object(wpis));
     }
     let mut out = Map::new();
+    doslownie::odswiez(ix.baza()?, &sk.stan, false);
+    let zdania = if marka.is_empty() {
+        let pytanie = doslownie::Pytanie {
+            tekst: &q,
+            poprzednie: &[],
+            rozmowy_z,
+            tlo: true,
+        };
+        doslownie::znajdz(ix.baza()?, &sk.stan, &pytanie, || do_porownania(sk, &wyn, None))
+    } else {
+        Vec::new()
+    };
+    if !zdania.is_empty() {
+        out.insert(
+            "z_rozmow".to_owned(),
+            Value::Array(zdania.iter().map(doslownie::Zdanie::wpis).collect()),
+        );
+        out.insert("z_rozmow_info".to_owned(), Value::String(doslownie::INFO.to_owned()));
+    }
     let swieze = swieze::pasujace(sk, marka, &q, &[]);
     if !swieze.is_empty() {
         out.insert(

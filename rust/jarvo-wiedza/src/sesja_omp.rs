@@ -16,7 +16,7 @@ use jarvo_skarbiec::skarbiec::Skarbiec;
 use jarvo_skarbiec::wektory::Osadzacz;
 
 use crate::szukanie::{self, Szukanie, rdzenie};
-use crate::{dopytanie, przed, tematy};
+use crate::{dopytanie, doslownie, przed, szkic, tematy};
 
 /// Konfiguracja `panel.wiedza` sesji `klucz` z `konfig/sesje.json` obok katalogu stanu; `None`: nie ma takiej bazy.
 pub fn konfig(stan: &Path, klucz: &str) -> Result<Option<Konfig>, Blad> {
@@ -87,6 +87,33 @@ pub fn linie_notatek(
     Ok(przed::linie_notatek(
         &ix.sk, notatki, &terminy, &slowa, dokladnych, znakow, angielski,
     ))
+}
+
+/// Zdania właściciela z rozmowy z tą sesją i z Jarvem, z datą; baza sesji zna tylko to, co agent sam do niej wpisał.
+pub fn slowa_wlasciciela(
+    ix: &Indeks,
+    klucz: &str,
+    q: &str,
+    poprzednie: &[String],
+    notatki: &[Value],
+    jarvo: &Skarbiec,
+) -> Result<Vec<String>, Blad> {
+    let mut wspolny = Indeks::nowy(jarvo.clone())?;
+    let sesja = szkic::mozg_sesji(klucz);
+    let pytanie = doslownie::Pytanie {
+        tekst: q,
+        poprzednie,
+        rozmowy_z: &[&sesja, doslownie::JARVO],
+        tlo: false,
+    };
+    let zdania = wspolny.baza().map(|db| {
+        doslownie::odswiez(db, &jarvo.stan, false);
+        doslownie::znajdz(db, &jarvo.stan, &pytanie, || {
+            przed::do_porownania(&ix.sk, notatki, None)
+        })
+    });
+    wspolny.zamknij();
+    Ok(doslownie::blok(&zdania?, jezyk::angielski(jarvo)))
 }
 
 /// Skarbiec instalacji (`<jarvo>/knowledge`), jeśli jest.
