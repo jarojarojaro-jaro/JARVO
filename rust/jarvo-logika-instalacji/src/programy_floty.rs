@@ -14,7 +14,6 @@
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
@@ -388,7 +387,7 @@ fn jest_program(p: &Path) -> Result<bool, Blad> {
     if !p.is_file() {
         return Ok(false);
     }
-    Ok(fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
+    Ok(std::fs::metadata(p).map_err(|e| Blad::systemu(e, p))?.permissions().mode() & 0o100 != 0)
 }
 
 #[cfg(not(unix))]
@@ -407,6 +406,8 @@ pub fn sprawdz(u: &Uklad) -> Result<Vec<(String, bool)>, Blad> {
 
 #[cfg(test)]
 mod testy {
+    use std::fs;
+
     use super::*;
     use jarvo_fundament::testowe::Katalog;
 

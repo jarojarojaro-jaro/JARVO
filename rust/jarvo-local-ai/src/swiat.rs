@@ -20,7 +20,7 @@ use jarvo_logika_instalacji::lokalny_instalator::{
 use jarvo_logika_instalacji::modele;
 use jarvo_logika_instalacji::nadzorca;
 use jarvo_logika_instalacji::pobieracz::{self, OpcjeInstalacji, OpcjePobierania, WpisPliku};
-use jarvo_logika_instalacji::{instalator, local_ai, przy_uzyciu, venvy};
+use jarvo_logika_instalacji::{local_ai, przy_uzyciu, venvy};
 
 #[derive(Debug)]
 pub struct ProcesLokalny {
@@ -191,32 +191,6 @@ fn normalizuj(blad: BladL) -> BladL {
             tekst,
         }) => BladL::Zewnetrzny(tekst),
         inne => inne,
-    }
-}
-
-struct AdapterPrzyUzyciu;
-
-impl przy_uzyciu::Sasiedzi<przy_uzyciu::BladOperacji> for AdapterPrzyUzyciu {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), przy_uzyciu::BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(przy_uzyciu::BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, przy_uzyciu::BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), przy_uzyciu::BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), przy_uzyciu::BladOperacji> {
-        venvy::zainstaluj::<przy_uzyciu::BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
     }
 }
 
@@ -649,7 +623,7 @@ impl Swiat for SwiatLokalny {
     }
 
     fn przy_uzyciu_zapisz_wpis(&mut self, klucz: &str, wpis: &Value) -> Result<bool, BladL> {
-        let mut sasiedzi = AdapterPrzyUzyciu;
+        let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
         let mut przerwanie = || Ok(());
         przy_uzyciu::zapisz_wpis::<przy_uzyciu::BladOperacji, _>(&self.u, klucz, wpis, &mut sasiedzi, &mut przerwanie)
             .map_err(|e| match e {

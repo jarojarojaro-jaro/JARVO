@@ -25,14 +25,12 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::tekst::linie as podziel_linie;
 use jarvo_fundament::{Prawa, usun_drzewo};
-use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
 use jarvo_logika_instalacji::przy_uzyciu;
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::venvy;
 
 const FORMATY: [&str; 4] = ["step", "stl", "glb", "3mf"];
 const MATERIALY: [(&str, f64); 9] = [
@@ -1246,34 +1244,6 @@ pub(crate) fn kontekst() -> Option<Kontekst> {
     Some(Kontekst { u, app })
 }
 
-struct SasiedziCad;
-
-impl przy_uzyciu::Sasiedzi<przy_uzyciu::BladOperacji> for SasiedziCad {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), przy_uzyciu::BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20)
-            .map_err(przy_uzyciu::BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, przy_uzyciu::BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), przy_uzyciu::BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), przy_uzyciu::BladOperacji> {
-        venvy::zainstaluj::<przy_uzyciu::BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
-    }
-}
-
 fn log_przy_uzyciu(tekst: &str) -> Result<(), przy_uzyciu::BladOperacji> {
     let mut err = io::stderr().lock();
     let _ = writeln!(err, "{tekst}");
@@ -1298,7 +1268,7 @@ pub(crate) fn cad_python(instaluj: bool) -> Result<String, BladSkryptu> {
             ));
         }
         let mut log = |tekst: &str| -> Result<(), przy_uzyciu::BladOperacji> { log_przy_uzyciu(tekst) };
-        let mut sasiedzi = SasiedziCad;
+        let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         match przy_uzyciu::venv(
             &k.u,

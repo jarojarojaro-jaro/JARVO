@@ -32,11 +32,13 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value};
 
 use crate::manifest::BladPliku;
+use crate::{instalator, venvy};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{
     dumps, parsuj, prawdziwa, repr_float, tekst_pythona, typ_pythona, wczytaj_json, zaokraglij,
 };
 use jarvo_fundament::otoczenie::Otoczenie;
+use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
@@ -215,6 +217,34 @@ pub trait Sasiedzi<E: BladPrzyUzyciuOps> {
         log: &mut dyn FnMut(&str) -> Result<(), E>,
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(Value, bool), E>;
+}
+
+/// Sąsiedzi tej instalacji: prawdziwy zapis, ustawienia instalatora i venvy.
+#[derive(Debug)]
+pub struct NatywniSasiedzi;
+
+impl<E: BladPrzyUzyciuOps> Sasiedzi<E> for NatywniSasiedzi {
+    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), E> {
+        Ok(przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20)?)
+    }
+
+    fn ustawienia(&mut self) -> Result<Vec<String>, E> {
+        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
+    }
+
+    fn zainstaluj_venv(
+        &mut self,
+        u: &Uklad,
+        app: &Path,
+        nazwa: &str,
+        wpis: &Value,
+        uv: &Path,
+        python: &Path,
+        log: &mut dyn FnMut(&str) -> Result<(), E>,
+        przerwanie: &mut dyn FnMut() -> io::Result<()>,
+    ) -> Result<(Value, bool), E> {
+        venvy::zainstaluj(u, app, nazwa, wpis, uv, python, log, przerwanie)
+    }
 }
 
 /// Układ z katalogiem cache, z którym działa instalacja (None: bez zmian). Procesy floty mają JARVO_ROOT

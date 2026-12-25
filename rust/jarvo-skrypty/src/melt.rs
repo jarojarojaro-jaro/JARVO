@@ -18,14 +18,12 @@ use jarvo_fundament::Blad;
 use jarvo_fundament::json::typ_pythona;
 use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
-use jarvo_logika_instalacji::instalator::{self, nazwa_wyjatku_rdzenia};
+use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_logika_instalacji::pobieracz;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji, Sasiedzi};
-use jarvo_fundament::sciezki::Uklad;
+use jarvo_logika_instalacji::przy_uzyciu::{self, BladOperacji};
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::venvy;
 
 const OPIS: &str = r#"melt (MLT 7) z AppImage Kdenlive: render i sprawdzenie projektu `.kdenlive` / `.mlt` bez okna.
 
@@ -86,33 +84,6 @@ fn wypisz_blad(blad: &BladMelt) {
     }
 }
 
-struct SasiedziMelt;
-
-impl Sasiedzi<BladOperacji> for SasiedziMelt {
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), BladOperacji> {
-        przenosne::zapisz_atomowo(cel, tekst.as_bytes(), None, 20).map_err(BladOperacji::Rdzen)
-    }
-
-    fn ustawienia(&mut self) -> Result<Vec<String>, BladOperacji> {
-        Ok(instalator::USTAWIENIA.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn zainstaluj_venv(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        nazwa: &str,
-        wpis: &Value,
-        uv: &Path,
-        python: &Path,
-        log: &mut dyn FnMut(&str) -> Result<(), BladOperacji>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(Value, bool), BladOperacji> {
-        venvy::zainstaluj::<BladOperacji>(u, app, nazwa, wpis, uv, python, log, przerwanie)
-    }
-}
-
 fn wczytaj_app(current: &Path, root: &Path) -> Result<PathBuf, BladMelt> {
     let brak = || {
         BladMelt::Wyjscie(format!(
@@ -167,7 +138,7 @@ fn program() -> Result<PathBuf, BladMelt> {
     let current = zlacz_wiele(&root, &["program", "current.json"]);
     let app = wczytaj_app(&current, &root)?;
     let u = przy_uzyciu::uklad(&Proces)?;
-    let mut sasiedzi = SasiedziMelt;
+    let mut sasiedzi = przy_uzyciu::NatywniSasiedzi;
     let mut wyjscie = pobieracz::Stderr;
     let mut log = |tekst: &str| -> Result<(), BladOperacji> {
         let mut err = io::stderr().lock();
@@ -183,7 +154,7 @@ fn program() -> Result<PathBuf, BladMelt> {
         app_domyslny: app.as_path(),
         pasek: true,
     };
-    let wpis = przy_uzyciu::narzedzie::<BladOperacji, SasiedziMelt>(
+    let wpis = przy_uzyciu::narzedzie::<BladOperacji, _>(
         &zadanie,
         &mut log,
         &mut wyjscie,
