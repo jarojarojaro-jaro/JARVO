@@ -450,11 +450,14 @@ fn test_zmiana_kluczy_bez_czytania_notatek_i_bez_wektorow() {
         let db = ix.baza().expect("baza indeksu");
         wektory_wiersze(db)
     };
-    zapisz_klucze_test(&sk, &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz"][..])]);
+    zapisz_klucze_test(&sk, &[(MUZYKA, &["czemu nutki nie grają"][..], &["odtwarzacz", "głośnik"][..])]);
     odswiez_z_test(&mut ix, false, |rel| -> Result<Notatka, Blad> {
         panic!("wczytaj({rel}) przy zmianie samych kluczy")
     })
     .expect("odświeżenie kluczy");
+    // nowe słowo kluczowe z „ł” znajduje się też bez ogonków, a słowa z treści dalej
+    assert_eq!(wyniki(&ix, "glosnik"), vec![MUZYKA.to_owned()]);
+    assert!(wyniki(&ix, "przegladarke").contains(&MUZYKA.to_owned()));
     assert_eq!(
         wyniki(&ix, "nutki").into_iter().take(1).collect::<Vec<_>>(),
         vec![MUZYKA.to_owned()]

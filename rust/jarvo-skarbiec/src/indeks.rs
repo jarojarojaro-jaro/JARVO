@@ -941,10 +941,16 @@ fn odswiez_klucze(db: &Connection, pliki: &[String], teksty: &HashMap<String, St
     if zmiana.is_empty() {
         return Ok(());
     }
-    let fts_rows: Vec<(i64, String)> = {
-        let mut stmt = db.prepare("SELECT rowid, sciezka FROM fts").map_err(blad_sqlite)?;
+    // (rowid, ścieżka, tytuł + streszczenie + treść + tagi): z tekstu i nowych kluczy liczy się kolumna `plaskie`
+    let fts_rows: Vec<(i64, String, String)> = {
+        let mut stmt = db
+            .prepare(
+                "SELECT rowid, sciezka, coalesce(tytul, '') || ' ' || coalesce(streszczenie, '') || ' ' || \
+                 coalesce(tresc, '') || ' ' || coalesce(tagi, '') FROM fts",
+            )
+            .map_err(blad_sqlite)?;
         let wiersze = stmt
-            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
             .map_err(blad_sqlite)?;
         let mut v = Vec::new();
         for w in wiersze {
@@ -952,12 +958,12 @@ fn odswiez_klucze(db: &Connection, pliki: &[String], teksty: &HashMap<String, St
         }
         v
     };
-    for (rowid, s) in fts_rows {
+    for (rowid, s, tekst) in fts_rows {
         let baza = s.split_once('#').map_or(s.as_str(), |(a, _)| a);
         if let Some(klucze) = zmiana_map.get(baza) {
             db.execute(
-                "UPDATE fts SET klucze = ? WHERE rowid = ?",
-                params![klucze.as_str(), rowid],
+                "UPDATE fts SET klucze = ?, plaskie = ? WHERE rowid = ?",
+                params![klucze.as_str(), plaskie(&[tekst.as_str(), klucze.as_str()]), rowid],
             )
             .map_err(blad_sqlite)?;
         }
