@@ -770,6 +770,11 @@ test("Os.ryzyko, wyboryZgody, krokiPodsumowanie, doZatrzymania", () => {
     opis: "jarvo-zgody (tryb auto): zapłata: kwoty nie podano, odbiorca: nie podano (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
   };
   eq(Os.opisPlatnosci(zBrak, (k) => SLOWNIK.en[k]), "payment: amount not given, recipient: not given (tool kasa, zaplac)");
+  const zWstawki = {
+    klucz_wzorca: zBrak.klucz_wzorca,
+    opis: "jarvo-zgody (tryb auto): zapłata: 900 (w centach) (też: 5 (w groszach)), odbiorca: Młyn (też: PL99), za: linia 1\nlinia 2 (narzędzie kasa, zaplac). Zgoda = Twoje „tak” dla tej jednej płatności.",
+  };
+  eq(Os.opisPlatnosci(zWstawki, (k) => SLOWNIK.en[k]), "payment: 900 (in cents) (also: 5 (in grosze)), recipient: Młyn (also: PL99), for: linia 1\nlinia 2 (tool kasa, zaplac)");
   eq(Os.wyboryZgody(["once", "session", "always", "deny"]), { widoczne: ["once", "session", "deny"], wiecej: ["always"] });
   eq(Os.wyboryZgody(null), { widoczne: ["once", "deny"], wiecej: [] });
   for (const w of ["once", "session", "always", "deny"]) assert.ok(SLOWNIK.pl[`zgoda.w_${w}`], w);
