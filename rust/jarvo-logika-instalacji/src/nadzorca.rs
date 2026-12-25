@@ -2,10 +2,9 @@
 //!
 //! Logika bez Pythona: pętla nadzoru usług, gotowość, kolejność startu, ponowienia, kanał sterowania, znacznik
 //! trwałego zatrzymania, logi z rotacją, odcisk procesu, kto trzyma port, gotowość bramy i panelu, usługi Jarva.
-//! Części, które w Pythonie są wywołaniami innych modułów (instalator, lokalny_instalator, odinstalowanie,
-//! wiedza_cli, komputer, hermes, sprzatanie_kart) albo obiektami Pythona (subprocess.Popen, multiprocessing.connection,
-//! wywołania zwrotne Usluga), wchodzą przez interfejsy zwrotne w tym module; wiązanie PyO3 daje ich prawdziwe
-//! implementacje.
+//! Wywołania innych modułów (instalator, lokalny_instalator, odinstalowanie, wiedza_cli, komputer, hermes,
+//! sprzatanie_kart), procesy i transport kanału wchodzą przez interfejsy zwrotne w tym module; prawdziwe
+//! implementacje dają skrzynki `jarvo-nadzorca` i `jarvo-kanal`.
 
 use std::any::Any;
 use std::collections::{HashMap, VecDeque};
@@ -1249,7 +1248,7 @@ impl Dziennik for DziennikPlik {
     }
 }
 
-/// Proces pod nadzorem (w wiązaniu: subprocess.Popen).
+/// Proces pod nadzorem.
 pub trait Proces: Send + Sync {
     fn pid(&self) -> i64;
     fn poll(&self) -> Option<i32>;
@@ -2835,14 +2834,6 @@ pub type FWlaczona = Arc<dyn Fn() -> Result<bool, String> + Send + Sync>;
 pub type FPrzygotuj = Arc<dyn Fn() -> Result<Przygotowanie, String> + Send + Sync>;
 pub type FSamonaprawa = Arc<dyn Fn() -> Result<Option<String>, String> + Send + Sync>;
 
-/// Metadane gotowości dla wiązania PyO3 (partial jak w Pythonie).
-#[derive(Debug, Clone)]
-pub enum MetaGotowej {
-    Brama { dane: PathBuf },
-    Panel { adres: String, dane: PathBuf },
-    Wektory { app: PathBuf, stan: PathBuf },
-}
-
 /// Proces pod nadzorem.
 #[derive(Clone)]
 pub struct Usluga {
@@ -2860,7 +2851,6 @@ pub struct Usluga {
     pub wlaczona: Option<FWlaczona>,
     pub przygotuj: Option<FPrzygotuj>,
     pub samonaprawa: Option<FSamonaprawa>,
-    pub gotowa_meta: Option<MetaGotowej>,
     /// Usługa wewnętrzna (np. Hermes dashboard za panelem): działa pod nadzorcą, ale nie trafia do statusu.
     pub ukryta: bool,
 }
@@ -2880,7 +2870,7 @@ impl std::fmt::Debug for Usluga {
 }
 
 impl Usluga {
-    /// Pusta usługa z nazwą i argv (do budowania w testach i wiązaniu).
+    /// Pusta usługa z nazwą i argv.
     pub fn nowa(nazwa: impl Into<String>, argv: Vec<String>) -> Self {
         Usluga {
             nazwa: nazwa.into(),
@@ -2897,7 +2887,6 @@ impl Usluga {
             wlaczona: None,
             przygotuj: None,
             samonaprawa: None,
-            gotowa_meta: None,
             ukryta: false,
         }
     }
@@ -2931,7 +2920,7 @@ pub struct PanelJarva {
     pub hermes_port: i64,
 }
 
-/// Zależności z innych modułów Pythona (prawdziwe sąsiady przez PyO3).
+/// Zależności z innych modułów (prawdziwe w skrzynce `jarvo-nadzorca`).
 pub trait Sasiedzi: Send + Sync {
     fn argv_hermesa(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad>;
     /// Panel Jarva (`jarvo-panel`) zamiast dashboardu Hermesa na porcie panelu; None = dashboard Hermesa.
@@ -3064,18 +3053,13 @@ pub fn usluga_wektorow(
     let stan = u.jarvo_dane().join("state");
     let z2 = z.clone();
     let app2 = app.to_path_buf();
-    let stan2 = stan.clone();
-    let gotowa: FGotowa = Arc::new(move || wektory_gotowe(z2.as_ref(), &app2, &stan2).map_err(|b| tekst_bledu(&b)));
+    let gotowa: FGotowa = Arc::new(move || wektory_gotowe(z2.as_ref(), &app2, &stan).map_err(|b| tekst_bledu(&b)));
     let mut usluga = Usluga::nowa(WEKTORY, argv);
     usluga.cwd = Some(u.stan.clone());
     usluga.env = Some(env.to_vec());
     usluga.gotowa = Some(gotowa);
     usluga.kolejnosc = 3;
     usluga.limit_stopu = Some(LIMIT_STOPU_WEKTOROW);
-    usluga.gotowa_meta = Some(MetaGotowej::Wektory {
-        app: app.to_path_buf(),
-        stan,
-    });
     Ok(Some(usluga))
 }
 
@@ -3314,7 +3298,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
     brama.przed_stopem = Some(przed_stopem);
     brama.powod_postoju = Some(powod_postoju);
     brama.limit_stopu = Some(LIMIT_STOPU_BRAMY);
-    brama.gotowa_meta = Some(MetaGotowej::Brama { dane: dane.clone() });
 
     let panel_jarva = z.panel_jarva(u, port, env)?;
     let port_hermesa = match &panel_jarva {
@@ -3335,6 +3318,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         None => port,
     };
     let adres = format!("http://127.0.0.1:{port}/api/status");
+    let dane_p = dane.clone();
+    let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres, &dane_p, 5.0)));
     let argv_hermes_dashboard = z.argv_hermesa(
         &checkout,
         &[
@@ -3361,9 +3346,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         ustaw_zmienna(&mut env_h, "JARVO_HQ_SILNIK", "0");
         ustaw_zmienna(&mut env_h, "JARVO_HQ_SIEC", "0");
         env_h.retain(|(k, _)| k != "JARVO_PANEL_KEY" && k != "JARVO_PANEL_OBSERWATOR");
-        let adres_hg = adres_h.clone();
         let dane_h = dane.clone();
-        let gotowa_h: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_hg, &dane_h, 5.0)));
+        let gotowa_h: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_h, &dane_h, 5.0)));
         let mut hermes_panel = Usluga::nowa("hermes-panel", argv_hermes_dashboard);
         hermes_panel.cwd = Some(katalog.clone());
         hermes_panel.env = Some(env_h);
@@ -3371,10 +3355,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         hermes_panel.kolejnosc = 0;
         hermes_panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         hermes_panel.port = Some(port_hermesa);
-        hermes_panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres: adres_h,
-            dane: dane.clone(),
-        });
         hermes_panel.ukryta = true;
         ukryty_hermes = Some(hermes_panel);
 
@@ -3392,9 +3372,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         ustaw_zmienna(&mut env_p, "JARVO_PANEL_OBSERWATOR", "1");
         ustaw_zmienna(&mut env_p, "JARVO_PANEL_BEZ_STDIN", "1");
         env_p.retain(|(k, _)| k != "HERMES_DASHBOARD_SESSION_TOKEN");
-        let adres_g = adres.clone();
-        let dane_g2 = dane.clone();
-        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
         let mut panel = Usluga::nowa("panel", spec.argv.clone());
         panel.cwd = Some(katalog);
         panel.env = Some(env_p);
@@ -3402,15 +3379,8 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         panel.kolejnosc = 1;
         panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         panel.port = Some(port);
-        panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres,
-            dane: dane.clone(),
-        });
         panel
     } else {
-        let adres_g = adres.clone();
-        let dane_g2 = dane.clone();
-        let gotowa_panelu: FGotowa = Arc::new(move || Ok(panel_gotowy(&adres_g, &dane_g2, 5.0)));
         let mut panel = Usluga::nowa("panel", argv_hermes_dashboard);
         panel.cwd = Some(katalog);
         panel.env = Some(env_panelu);
@@ -3418,10 +3388,6 @@ pub fn uslugi_jarva(z: &Arc<dyn Sasiedzi>, u: &Uklad, env: &[(String, String)]) 
         panel.kolejnosc = 1;
         panel.limit_stopu = Some(LIMIT_STOPU_PANELU);
         panel.port = Some(port);
-        panel.gotowa_meta = Some(MetaGotowej::Panel {
-            adres,
-            dane: dane.clone(),
-        });
         panel
     };
 
