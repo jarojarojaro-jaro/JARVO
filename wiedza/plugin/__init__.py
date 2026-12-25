@@ -194,8 +194,15 @@ def _rodowod_sesji(home: str, sid: str) -> list:
         return []
 
 
+def _model_kompilacji(*a):
+    try:
+        return wywolaj_model(*a)
+    except Exception as e:  # noqa: BLE001  nazwa i treść błędu wracają do kompilacji: tylko z nich widać limit konta
+        return {"blad_typ": type(e).__name__, "blad_tekst": str(e)}
+
+
 def _modele(argumenty):
-    return _modul("jarvo_wiedza_model", "model.py").rownolegle(wywolaj_model, argumenty)
+    return _modul("jarvo_wiedza_model", "model.py").rownolegle(_model_kompilacji, argumenty)
 
 
 _HERMES = {
@@ -209,8 +216,8 @@ _HERMES = {
 }
 
 
-def _hak(nazwa, **args):
-    return _rdzen(_HERMES, "hak", home=str(_hermes_home()), nazwa=nazwa, args=args)
+def _hak(nazwa, _hermes=_HERMES, **args):
+    return _rdzen(_hermes, "hak", home=str(_hermes_home()), nazwa=nazwa, args=args)
 
 
 globals().update(_rdzen({}, "stale_hakow"))
@@ -339,7 +346,8 @@ def karta_zamknieta(task_id="", profile_name="", board="", assignee="", run_id=N
 
 
 def tik_kompilacji(**_):
-    spawn_context_thread(lambda: _hak("tik_kompilacji"), name="jarvo-wiedza-kompilacja").start()
+    spawn_context_thread(lambda: _hak("tik_kompilacji", {**_HERMES, "model": _model_kompilacji}),
+                         name="jarvo-wiedza-kompilacja").start()
 
 
 def straznik(tool_name="", args=None, task_id="", session_id="", turn_id="", **_):
