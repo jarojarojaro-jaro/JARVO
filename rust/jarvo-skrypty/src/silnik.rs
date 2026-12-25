@@ -513,6 +513,46 @@ mod linuks {
         Ok(())
     }
 
+    /// Kawałek tekstu dla `pisz`: zwykłe znaki albo klawisz, który zatwierdza formularz (Return) lub przenosi fokus (Tab).
+    #[derive(Debug, PartialEq)]
+    enum Czesc<'a> {
+        Tekst(&'a str),
+        Klawisz(&'static str),
+    }
+
+    /// Pisze tekst kawałkami. Enter z tekstu przechodzi tę samą kontrolę co osobny klawisz, a znaki po Enterze
+    /// albo Tabie kontrolę pola, w którym naprawdę wylądują: pole sprawdzone przed pisaniem to już nie to samo pole.
+    fn pisz_czesciami(
+        tekst: &str,
+        fokus: &mut dyn FnMut() -> Option<Value>,
+        wyslij: &mut dyn FnMut(&Czesc<'_>) -> Result<(), Blad>,
+    ) -> Result<(), Blad> {
+        let mut po_klawiszu = false;
+        let mut reszta = tekst;
+        while !reszta.is_empty() {
+            let czesc = match reszta.find(['\n', '\r', '\t']) {
+                Some(0) => {
+                    let klawisz = if reszta.starts_with('\t') { "Tab" } else { "Return" };
+                    reszta = &reszta[1..];
+                    Czesc::Klawisz(klawisz)
+                }
+                koniec => {
+                    let (kawalek, dalej) = reszta.split_at(koniec.unwrap_or(reszta.len()));
+                    reszta = dalej;
+                    Czesc::Tekst(kawalek)
+                }
+            };
+            match &czesc {
+                Czesc::Klawisz("Return") => sprawdz_klik(fokus().as_ref())?,
+                Czesc::Tekst(kawalek) if po_klawiszu => sprawdz_pisanie(kawalek, fokus().as_ref())?,
+                _ => {}
+            }
+            wyslij(&czesc)?;
+            po_klawiszu = matches!(czesc, Czesc::Klawisz(_));
+        }
+        Ok(())
+    }
+
     fn appimage(sciezka: &str) -> bool {
         let Ok(mut f) = std::fs::File::open(sciezka) else {
             return false;
@@ -3688,7 +3728,20 @@ mod linuks {
                     .klawisz(&["Control_L".to_owned()], &["a".to_owned()], 1)?;
                 std::thread::sleep(Duration::from_secs_f64(0.05));
             }
-            self.p.x.pisz(&tekst)?;
+            let p = &self.p;
+            pisz_czesciami(
+                &tekst,
+                &mut || p.fokus().map(|ac| p.opis_dla_zasad(&ac)),
+                &mut |czesc| match czesc {
+                    Czesc::Tekst(kawalek) => p.x.pisz(kawalek),
+                    Czesc::Klawisz(k) => {
+                        p.x.klawisz(&[], &[(*k).to_owned()], 1)?;
+                        // fokus po Enterze i Tabie ustala się chwilę
+                        std::thread::sleep(Duration::from_secs_f64(0.15));
+                        Ok(())
+                    }
+                },
+            )?;
             let tekst_par = self.paragon(&przed, &format!("wpisane {znaki} znaków"), 1.5)?;
             Ok(json!({"ok": true, "tekst": tekst_par}))
         }
@@ -4486,6 +4539,31 @@ mod linuks {
             let drugi: Vec<u8> = std::iter::repeat_n(0u8, 90).chain(std::iter::repeat_n(255u8, 10)).collect();
             assert!((zmiana(&[0u8; 100], &drugi) - 0.1).abs() < 1e-12);
             assert_eq!(zmiana(&[], &[1u8]), 1.0);
+        }
+
+        #[test]
+        fn enter_i_tab_w_tekscie_przechodza_kontrole_platnosci() {
+            let uwagi = json!({"rola": "text", "nazwa": "Uwagi"});
+            let kup = json!({"rola": "push button", "nazwa": "Kup teraz za 129 zł", "przodkowie": []});
+            let karta = json!({"rola": "text", "nazwa": "Numer karty", "atrybuty": {}});
+            let proba = |tekst: &str, pola: &[&Value]| {
+                let mut kolejne = pola.iter().map(|p| (*p).clone());
+                let mut wyslane = Vec::new();
+                let wynik = pisz_czesciami(tekst, &mut || kolejne.next(), &mut |c| {
+                    wyslane.push(match c {
+                        Czesc::Tekst(t) => (*t).to_owned(),
+                        Czesc::Klawisz(k) => format!("<{k}>"),
+                    });
+                    Ok(())
+                });
+                (wynik.is_ok(), wyslane.concat())
+            };
+            assert_eq!(proba("Dzień dobry", &[]), (true, "Dzień dobry".to_owned()));
+            assert_eq!(proba("a\nb\r\tc", &[&uwagi; 4]), (true, "a<Return>b<Return><Tab>c".to_owned()));
+            // Enter przy fokusie na „Kup teraz” nie wychodzi
+            assert_eq!(proba("x\n", &[&kup]), (false, "x".to_owned()));
+            // Tab przenosi fokus do pola karty: reszta tekstu tam nie trafia
+            assert_eq!(proba("Jan\t1234", &[&karta]), (false, "Jan<Tab>".to_owned()));
         }
 
         #[test]
