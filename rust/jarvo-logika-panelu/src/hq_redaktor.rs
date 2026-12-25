@@ -1327,6 +1327,14 @@ fn godzina_dnia(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> Option<NaiveTi
         })
 }
 
+/// Data bez roku w tym roku, w którym leży najbliżej danego dnia: 5 stycznia czytane w grudniu to przyszły rok, a
+/// 30 grudnia czytane w styczniu to miniony.
+fn najblizsza_data(dzien: u32, miesiac: u32, przy: NaiveDate) -> Option<NaiveDate> {
+    (przy.year() - 1..=przy.year() + 1)
+        .filter_map(|rok| NaiveDate::from_ymd_opt(rok, miesiac, dzien))
+        .min_by_key(|d| (*d - przy).num_days().abs())
+}
+
 /// Termin z wiersza źródła, który najwięcej mówi o tym pytaniu: jedyna data z godziną („krok 20.12 13:00”) albo ile
 /// godzin zostało („Fireworks (24 h, pula…)”). Tylko w przód od chwili wpisu.
 fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
@@ -1352,7 +1360,7 @@ fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
     let mut daty = DATA_I_GODZINA.captures_iter(l);
     let chwila = match (daty.next(), daty.next()) {
         (Some(c), None) => {
-            let dzien = NaiveDate::from_ymd_opt(wpis.year(), c[2].parse().ok()?, c[1].parse().ok()?)?;
+            let dzien = najblizsza_data(c[1].parse().ok()?, c[2].parse().ok()?, wpis.date())?;
             Some(dzien.and_time(NaiveTime::parse_from_str(&c[3], "%H:%M").ok()?))
         }
         (None, _) => ZOSTALO_GODZIN
@@ -1697,12 +1705,12 @@ pub fn przyjmij(
 
 /// Chwile zapisane słownie w tekście („24 grudnia 16:59”); druga wartość: czy była godzina.
 fn chwile(tekst: &str, teraz: f64) -> Vec<(f64, bool)> {
-    let rok = lokalnie(teraz).year();
+    let dzis = lokalnie(teraz).date_naive();
     DATA_SLOWNIE
         .captures_iter(tekst)
         .filter_map(|c| {
             let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
-            let d = NaiveDate::from_ymd_opt(rok, miesiac, c[1].parse().ok()?)?;
+            let d = najblizsza_data(c[1].parse().ok()?, miesiac, dzis)?;
             let godzina = GODZINA_PO_DACIE
                 .captures(&tekst[c.get(0)?.end()..])
                 .and_then(|g| d.and_hms_opt(g[1].parse().ok()?, g[2].parse().ok()?, 0));
@@ -1765,7 +1773,7 @@ fn miniona_data(tekst: &str, teraz: f64) -> Option<String> {
     let dzis = lokalnie(teraz).date_naive();
     DATA_SLOWNIE.captures_iter(tekst).find_map(|c| {
         let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
-        let d = NaiveDate::from_ymd_opt(dzis.year(), miesiac, c[1].parse().ok()?)?;
+        let d = najblizsza_data(c[1].parse().ok()?, miesiac, dzis)?;
         (1..180).contains(&(dzis - d).num_days()).then(|| c[0].to_owned())
     })
 }
@@ -3013,6 +3021,23 @@ mod testy {
         ] {
             assert_eq!(nalezy_do_niego(powod, pytanie), jego, "{powod}: {pytanie}");
         }
+    }
+
+    #[test]
+    fn terminy_na_przelomie_roku_maja_wlasciwy_rok() {
+        let chwila = |t: &str| {
+            let t = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").unwrap();
+            Local.from_local_datetime(&t).unwrap().timestamp() as f64
+        };
+        let grudzien = chwila("2026-12-28 09:00");
+        let zrodlo = z_data(grudzien, "Konkurs Sarvam (05.01 16:00): zapisać nas i zbudować agenta?");
+        let termin = termin_ze_zrodla("Czy zapisać nas na konkurs Sarvam?", &zrodlo);
+        assert_eq!(termin, Some(chwila("2027-01-05 16:00")));
+        assert!(!po_terminie("Zgłoszenie do 5 stycznia 16:00.", grudzien));
+        let styczen = chwila("2027-01-02 09:00");
+        assert!(po_terminie("Zgłoszenie do 30 grudnia 16:00.", styczen));
+        assert_eq!(miniona_data("Zgłoszenie do 30 grudnia.", styczen).as_deref(), Some("30 grudnia"));
+        assert_eq!(miniona_data("Zgłoszenie do 5 stycznia.", styczen), None);
     }
 
     #[test]
