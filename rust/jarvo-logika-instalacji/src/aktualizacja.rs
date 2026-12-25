@@ -17,6 +17,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use regex::RegexBuilder;
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Number, Value, json};
 
@@ -1925,34 +1926,20 @@ pub fn odwolania(
     Ok(wynik)
 }
 
-fn znajdz_podciag(tekst: &[char], wzor: &[char]) -> Option<usize> {
-    if wzor.is_empty() {
-        return Some(0);
-    }
-    if wzor.len() > tekst.len() {
-        return None;
-    }
-    for i in 0..=tekst.len() - wzor.len() {
-        if tekst[i..i + wzor.len()] == *wzor {
-            return Some(i);
-        }
-    }
-    None
-}
-
 /// `odwolanie_do`: pierwsze odwolanie do katalogu `k` (lub czegos w nim).
 pub fn odwolanie_do(
     ctx: &mut Kontekst<'_>,
     k: &Path,
     linie: &[(String, usize, String)],
 ) -> Result<Option<(String, usize, String)>, BladAkt> {
-    let nazwa = nazwa_path(k).to_lowercase();
-    let nazwa_znaki: Vec<char> = nazwa.chars().collect();
+    let nazwa = RegexBuilder::new(&regex::escape(&nazwa_path(k)))
+        .case_insensitive(true)
+        .build()
+        .expect("nazwa katalogu jako wzorzec");
     for (zrodlo, nr, linia) in linie {
-        let niska = linia.to_lowercase();
-        if !niska.contains(&nazwa) {
+        let Some(trafienie) = nazwa.find(linia) else {
             continue;
-        }
+        };
         let warianty: Vec<String> = if linia.contains("\\\\") {
             vec![linia.clone(), linia.replace("\\\\", "\\")]
         } else {
@@ -1968,21 +1955,12 @@ pub fn odwolanie_do(
         if !pasuje {
             continue;
         }
-        let linia_znaki: Vec<char> = linia.chars().collect();
-        let niska_znaki: Vec<char> = niska.chars().collect();
-        let Some(i) = znajdz_podciag(&niska_znaki, &nazwa_znaki) else {
-            continue;
-        };
-        let mut a = i;
-        while a > 0 && !znak_w_granicy(linia_znaki[a - 1]) {
-            a -= 1;
-        }
-        let mut b = i + nazwa_znaki.len();
-        while b < linia_znaki.len() && !znak_w_granicy(linia_znaki[b]) {
-            b += 1;
-        }
-        let sciezka: String = linia_znaki[a..b.min(linia_znaki.len())].iter().collect();
-        return Ok(Some((zrodlo.clone(), *nr, sciezka)));
+        // znaki GRANICA mają po jednym bajcie
+        let a = linia[..trafienie.start()].rfind(znak_w_granicy).map_or(0, |i| i + 1);
+        let b = linia[trafienie.end()..]
+            .find(znak_w_granicy)
+            .map_or(linia.len(), |i| trafienie.end() + i);
+        return Ok(Some((zrodlo.clone(), *nr, linia[a..b].to_owned())));
     }
     Ok(None)
 }
@@ -6100,6 +6078,20 @@ mod testy {
         let _blokada = zamek.zajmij(&mut || Ok(())).unwrap();
         sprzatnij();
         assert!(stary.exists(), "inny proces właśnie instaluje narzędzie");
+    }
+
+    #[test]
+    fn odwolanie_w_linii_ze_znakiem_rosnacym_po_zmianie_wielkosci() {
+        let k = Path::new("/p/app/0123456789ab");
+        let linia = format!("{} \"/p/app/0123456789ab/bin\"", "İ".repeat(60));
+        let mut d = TestD::nowy();
+        let mut pr = || Ok(());
+        let mut ctx = Kontekst {
+            d: &mut d,
+            przerwanie: &mut pr,
+        };
+        let wynik = odwolanie_do(&mut ctx, k, &[("plik".to_owned(), 1, linia)]).unwrap();
+        assert_eq!(wynik.unwrap().2, "/p/app/0123456789ab/bin");
     }
 
     #[test]
