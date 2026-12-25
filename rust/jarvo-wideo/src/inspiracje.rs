@@ -913,11 +913,12 @@ fn fetch(
             fs::write(&path, tekst.as_bytes()).map_err(|e| e.to_string())?;
             Ok(())
         })();
-        if let Err(exc) = wynik
-            && !path.exists()
-        {
-            eprintln!("(pominięte źródło {name}: {exc})");
-            return Ok(None);
+        if let Err(exc) = wynik {
+            if !path.exists() {
+                eprintln!("(pominięte źródło {name}: {exc})");
+                return Ok(None);
+            }
+            eprintln!("(źródło {name} nieodświeżone: {exc}; biorę starszą kopię z dysku)");
         }
     }
     let tekst = przenosne::czytaj_tekst(&path, Kodowanie::Utf8, 10).map_err(BladSkryptu::from)?;
@@ -1431,5 +1432,32 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, w_osobnym_procesie};
+
+    #[test]
+    fn stara_kopia_po_nieudanym_odswiezeniu_jest_nazwana() {
+        let t = Katalog::nowy();
+        if let Some(wynik) = w_osobnym_procesie(
+            "inspiracje::testy::stara_kopia_po_nieudanym_odswiezeniu_jest_nazwana",
+            &[("JARVO_WIDEO_CACHE", t.sciezka().as_os_str())],
+        ) {
+            let ekran = String::from_utf8_lossy(&wynik.stderr);
+            assert!(
+                ekran.contains("filmy.json") && ekran.contains("starszą kopię"),
+                "{ekran}"
+            );
+            return;
+        }
+        let kopia = wl::cache_dir(&["inspiracje"]).unwrap().join("filmy.json");
+        fs::write(&kopia, "[]").unwrap();
+        // Port 1 odmawia od razu, jak serwis bez sieci.
+        let tekst = fetch("http://127.0.0.1:1/filmy", "filmy.json", true, &sprawdz_json).unwrap();
+        assert_eq!(tekst.as_deref(), Some("[]"));
     }
 }
