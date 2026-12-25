@@ -34,14 +34,9 @@ pub fn program_komputera(app: &Path) -> PathBuf {
     })
 }
 
-/// Czy jest wykonanie usługi Komputera (natywny program `jarvo-komputer`).
-pub fn komputer_usluga_dostepna(app: &Path) -> bool {
-    program_komputera(app).is_file()
-}
-
-/// Czy jest bramka Komputera (ten sam natywny program `jarvo-komputer`).
+/// Czy jest natywny program `jarvo-komputer` (usługa i bramka Komputera).
 pub fn komputer_bramka_dostepna(app: &Path) -> bool {
-    komputer_usluga_dostepna(app)
+    program_komputera(app).is_file()
 }
 
 /// Opcje usługi Komputera (`jarvo-komputer usluga`).
@@ -373,10 +368,8 @@ mod testy {
         );
         let t = Katalog::nowy();
         let katalog = t.sciezka().join("app");
-        assert!(!komputer_usluga_dostepna(&katalog));
         assert!(!komputer_bramka_dostepna(&katalog));
         napisz(&program_komputera(&katalog), "");
-        assert!(komputer_usluga_dostepna(&katalog));
         assert!(komputer_bramka_dostepna(&katalog));
     }
 

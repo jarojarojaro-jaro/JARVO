@@ -5,10 +5,11 @@
 //! delty. Ustawienia i polecenie Agy liczą to samo, co wcześniej robił adapter w Pythonie. Blokada konta czeka na
 //! plik `~/.jarvo/silniki/agy.lock` z przerwalnym czekaniem.
 
-use crate::grok::wartosc_tekstu;
+use crate::grok::{self, wartosc_tekstu};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -30,8 +31,6 @@ pub const CZEKAJ_BLOKADY_S: f64 = 60.0;
 pub const KROK_BLOKADY_S: f64 = 0.2;
 /// Komunikat `Odmowa` po zajętej blokadzie konta.
 pub const ZAJETE: &str = "agy zajęte przez inną rozmowę";
-/// Elementy ścieżki blokady konta względem katalogu domowego.
-pub const BLOKADA_DOMYSLNA: [&str; 3] = [".jarvo", "silniki", "agy.lock"];
 /// Wzór nagłówka `run_command` z kodem wyjścia i opcjonalnym wyjściem.
 pub const WZOR_WYNIKU: &str =
     r"(?s)\ACommand exited with code (-?\d+)\.\n\n(?:Command output:\n(.*)|No output from the command\.\s*)\z";
@@ -70,84 +69,62 @@ pub fn wynik_polecenia(surowy: &str) -> (String, bool) {
     (tekst, blad)
 }
 
-/// `Path.home() / ".jarvo" / "silniki" / "agy.lock"`.
-pub fn blokada_domyslna() -> Result<PathBuf, Blad> {
-    Ok(zlacz_wiele(&system::dom()?, &BLOKADA_DOMYSLNA))
+/// Tłumacz zdarzeń agy na bazowym tłumaczu Groka: pamięta, czy w turze była delta i które narzędzia są w toku.
+#[derive(Debug, Default)]
+pub struct Tlumacz {
+    pub base: grok::Tlumacz,
+    byl_tekst: bool,
+    otwarte: HashSet<String>,
 }
 
-/// Pola i metody bazowego tłumacza Groka, z których korzysta tłumacz Agy.
-pub trait TlumaczBaza {
-    /// Błąd operacji na obiekcie bazowym (w wiązaniu wyjątek Pythona).
-    type Blad;
-
-    fn ustaw_sesje(&mut self, wartosc: String) -> Result<(), Self::Blad>;
-    fn ustaw_model(&mut self, wartosc: String) -> Result<(), Self::Blad>;
-    fn ustaw_usage(&mut self, wartosc: Value) -> Result<(), Self::Blad>;
-    fn dopisz_delty(&mut self, delta: &str) -> Result<(), Self::Blad>;
-    fn granica(&mut self) -> Result<(), Self::Blad>;
-    fn tekst(&mut self) -> Result<String, Self::Blad>;
-    fn byl_tekst(&self) -> Result<bool, Self::Blad>;
-    fn ustaw_byl_tekst(&mut self, wartosc: bool) -> Result<(), Self::Blad>;
-    fn ma_otwarte(&self, ident: &str) -> Result<bool, Self::Blad>;
-    fn dodaj_otwarte(&mut self, ident: &str) -> Result<(), Self::Blad>;
-    fn usun_otwarte(&mut self, ident: &str) -> Result<(), Self::Blad>;
-    fn aktualizacja(&self, typ: &str, pola: Map<String, Value>) -> Result<Value, Self::Blad>;
-}
-
-/// `_delta(d)`: delta tekstu trafia do `delty` bazowego tłumacza i jako `text_delta`.
-pub fn delta<T: TlumaczBaza>(tl: &mut T, d: &str) -> Result<Vec<Value>, T::Blad> {
+/// Delta tekstu trafia do `delty` bazowego tłumacza i jako `text_delta`.
+fn delta(tl: &mut Tlumacz, d: &str) -> Vec<Value> {
     if d.is_empty() {
-        return Ok(Vec::new());
+        return Vec::new();
     }
-    tl.dopisz_delty(d)?;
-    tl.ustaw_byl_tekst(true)?;
+    tl.base.delty.push_str(d);
+    tl.byl_tekst = true;
     let mut pola = Map::new();
     pola.insert("delta".to_owned(), Value::String(d.to_owned()));
-    Ok(vec![tl.aktualizacja("text_delta", pola)?])
+    vec![grok::aktualizacja("text_delta", pola)]
 }
 
 /// Jedno zdarzenie agy na listę zdarzeń wspólnego słownika.
-pub fn zdarzenie<T: TlumaczBaza>(tl: &mut T, e: &Value) -> Result<Vec<Value>, T::Blad> {
+pub fn zdarzenie(tl: &mut Tlumacz, e: &Value) -> Vec<Value> {
     let puste = Map::new();
     let mapa = e.as_object().unwrap_or(&puste);
     match mapa.get("event").and_then(Value::as_str) {
         Some("init") => {
             let i = mapa.get("init").and_then(Value::as_object).unwrap_or(&puste);
-            tl.ustaw_sesje(wartosc_tekstu(mapa.get("conversation_id"), ""))?;
-            tl.ustaw_model(wartosc_tekstu(i.get("model"), ""))?;
+            tl.base.sesja = wartosc_tekstu(mapa.get("conversation_id"), "");
+            tl.base.model = wartosc_tekstu(i.get("model"), "");
         }
         Some("step_update") => {
             let s_wartosc = mapa.get("step_update");
             let s = s_wartosc.and_then(Value::as_object).unwrap_or(&puste);
             match s.get("step_type").and_then(Value::as_str) {
                 Some("agent_response") => {
-                    let out = delta(tl, &wartosc_tekstu(s.get("text_delta"), ""))?;
+                    let out = delta(tl, &wartosc_tekstu(s.get("text_delta"), ""));
                     if s.get("state").and_then(Value::as_str) == Some("DONE") {
-                        tl.granica()?;
+                        tl.base.granica();
                     }
-                    return Ok(out);
+                    return out;
                 }
-                Some("tool") => return krok_map(tl, s),
+                Some("tool") => return krok(tl, s),
                 _ => {}
             }
         }
         Some("result") => {
             let r = mapa.get("result").and_then(Value::as_object).unwrap_or(&puste);
-            return wynik_map(tl, r);
+            return wynik(tl, r);
         }
         _ => {}
     }
-    Ok(Vec::new())
+    Vec::new()
 }
 
-/// `_krok(s)`: start narzędzia przy pierwszym zdarzeniu kroku, koniec przy `DONE`.
-pub fn krok<T: TlumaczBaza>(tl: &mut T, s: &Value) -> Result<Vec<Value>, T::Blad> {
-    let puste = Map::new();
-    let mapa = s.as_object().unwrap_or(&puste);
-    krok_map(tl, mapa)
-}
-
-fn krok_map<T: TlumaczBaza>(tl: &mut T, s: &Map<String, Value>) -> Result<Vec<Value>, T::Blad> {
+/// Start narzędzia przy pierwszym zdarzeniu kroku, koniec przy `DONE`.
+fn krok(tl: &mut Tlumacz, s: &Map<String, Value>) -> Vec<Value> {
     let puste = Map::new();
     let info = s.get("tool_info").and_then(Value::as_object).unwrap_or(&puste);
     let p = info.get("parameters").and_then(Value::as_object).unwrap_or(&puste);
@@ -178,9 +155,8 @@ fn krok_map<T: TlumaczBaza>(tl: &mut T, s: &Map<String, Value>) -> Result<Vec<Va
         s.get("step_index").map_or_else(|| "None".to_owned(), tekst_pythona)
     );
     let mut out = Vec::new();
-    if !tl.ma_otwarte(&ident)? {
-        tl.dodaj_otwarte(&ident)?;
-        let tekst = tl.tekst()?;
+    if tl.otwarte.insert(ident.clone()) {
+        let tekst = tl.base.tekst();
         let mut tresc = Vec::new();
         if !tekst.is_empty() {
             let mut czesc = Map::new();
@@ -210,9 +186,9 @@ fn krok_map<T: TlumaczBaza>(tl: &mut T, s: &Map<String, Value>) -> Result<Vec<Va
         out.push(Value::Object(start));
     }
     if s.get("state").and_then(Value::as_str) != Some("DONE") {
-        return Ok(out);
+        return out;
     }
-    tl.usun_otwarte(&ident)?;
+    tl.otwarte.remove(&ident);
     let surowy = match info.get("output") {
         Some(Value::String(tekst)) => tekst.clone(),
         _ => String::new(),
@@ -229,17 +205,11 @@ fn krok_map<T: TlumaczBaza>(tl: &mut T, s: &Map<String, Value>) -> Result<Vec<Va
     koniec.insert("result".to_owned(), Value::String(tekst));
     koniec.insert("isError".to_owned(), Value::Bool(blad));
     out.push(Value::Object(koniec));
-    Ok(out)
+    out
 }
 
-/// `_wynik(r)`: usage, końcowy tekst (gdy nie było delt) i `prompt_result`.
-pub fn wynik<T: TlumaczBaza>(tl: &mut T, r: &Value) -> Result<Vec<Value>, T::Blad> {
-    let puste = Map::new();
-    let mapa = r.as_object().unwrap_or(&puste);
-    wynik_map(tl, mapa)
-}
-
-fn wynik_map<T: TlumaczBaza>(tl: &mut T, r: &Map<String, Value>) -> Result<Vec<Value>, T::Blad> {
+/// Usage, końcowy tekst (gdy nie było delt) i `prompt_result`.
+fn wynik(tl: &mut Tlumacz, r: &Map<String, Value>) -> Vec<Value> {
     let puste = Map::new();
     let u = r.get("usage").and_then(Value::as_object).unwrap_or(&puste);
     let mut usage = Map::new();
@@ -255,13 +225,13 @@ fn wynik_map<T: TlumaczBaza>(tl: &mut T, r: &Map<String, Value>) -> Result<Vec<V
         "cacheReadTokens".to_owned(),
         u.get("cache_read_tokens").cloned().unwrap_or(Value::Null),
     );
-    tl.ustaw_usage(Value::Object(usage))?;
-    let mut out = if tl.byl_tekst()? {
+    tl.base.usage = Value::Object(usage);
+    let mut out = if tl.byl_tekst {
         Vec::new()
     } else {
-        delta(tl, &wartosc_tekstu(r.get("response"), ""))?
+        delta(tl, &wartosc_tekstu(r.get("response"), ""))
     };
-    let tekst = tl.tekst()?;
+    let tekst = tl.base.tekst();
     if !tekst.is_empty() {
         let mut czesc = Map::new();
         czesc.insert("type".to_owned(), Value::String("text".to_owned()));
@@ -296,7 +266,7 @@ fn wynik_map<T: TlumaczBaza>(tl: &mut T, r: &Map<String, Value>) -> Result<Vec<V
         wynik.insert("error".to_owned(), Value::Object(error));
     }
     out.push(Value::Object(wynik));
-    Ok(out)
+    out
 }
 
 /// Ustawienia Agy z konfiguracji skrzynki i otoczenia: program i model wpisu.
@@ -458,6 +428,62 @@ mod testy {
     }
 
     #[test]
+    fn zdarzenia_tury_na_wspolny_slownik() {
+        let krok = |stan: &str, wyjscie: &str| {
+            serde_json::json!({"event": "step_update", "step_update": {"step_type": "tool", "step_index": 3,
+                "tool_name": "run_command", "state": stan,
+                "tool_info": {"parameters": {"CommandLine": "ls"}, "output": wyjscie}}})
+        };
+        let mut t = Tlumacz::default();
+        for (e, oczekiwane) in [
+            (
+                serde_json::json!({"event": "init", "conversation_id": "c1", "init": {"model": "gemini"}}),
+                serde_json::json!([]),
+            ),
+            (
+                serde_json::json!({"event": "step_update",
+                    "step_update": {"step_type": "agent_response", "text_delta": "Sprawdzam", "state": "DONE"}}),
+                serde_json::json!([{"type": "message_update",
+                    "assistantMessageEvent": {"type": "text_delta", "delta": "Sprawdzam"}}]),
+            ),
+            (
+                krok("RUNNING", ""),
+                serde_json::json!([
+                    {"type": "message_end", "message": {"role": "assistant", "content": [
+                        {"type": "text", "text": "Sprawdzam"},
+                        {"type": "toolCall", "id": "k3", "name": "bash", "arguments": {"command": "ls"}}]}},
+                    {"type": "tool_execution_start", "toolCallId": "k3", "toolName": "bash",
+                        "args": {"command": "ls"}, "intent": ""}]),
+            ),
+            (
+                krok("DONE", "Command exited with code 2.\n\nCommand output:\nbrak"),
+                serde_json::json!([{"type": "tool_execution_end", "toolCallId": "k3", "toolName": "bash",
+                    "result": "brak\nkod wyjścia 2", "isError": true}]),
+            ),
+            (
+                serde_json::json!({"event": "result", "result": {"status": "ERROR", "error": "limit",
+                    "response": "pomijane po delcie", "usage": {"input_tokens": 5}}}),
+                serde_json::json!([{"type": "prompt_result", "status": "error", "sessionSettled": true,
+                    "error": {"message": "agy: limit"}}]),
+            ),
+        ] {
+            assert_eq!(Value::Array(zdarzenie(&mut t, &e)), oczekiwane);
+        }
+        assert_eq!((t.base.model.as_str(), t.base.sesja.as_str()), ("gemini", "c1"));
+        assert_eq!(t.base.usage["inputTokens"], 5);
+
+        let bez_delt = serde_json::json!({"event": "result", "result": {"status": "SUCCESS", "response": "Gotowe"}});
+        assert_eq!(
+            Value::Array(zdarzenie(&mut Tlumacz::default(), &bez_delt)),
+            serde_json::json!([
+                {"type": "message_update", "assistantMessageEvent": {"type": "text_delta", "delta": "Gotowe"}},
+                {"type": "message_end",
+                    "message": {"role": "assistant", "content": [{"type": "text", "text": "Gotowe"}]}},
+                {"type": "prompt_result", "status": "completed", "sessionSettled": true}])
+        );
+    }
+
+    #[test]
     fn przygotuj_usuwa_nul_i_przelacza_duzy_prompt_na_plik() {
         let maly = format!("a\0b{}", "x".repeat(PROMPT_MAKS - 3));
         let wynik = przygotuj("agyr", "model", "", "/tmp/p.md", &maly);
@@ -505,7 +531,6 @@ mod testy {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or(zapas);
         assert_eq!(ust.program, oczekiwany);
-        assert_eq!(blokada_domyslna().unwrap(), zlacz_wiele(&dom, &BLOKADA_DOMYSLNA));
     }
 
     #[cfg(unix)]

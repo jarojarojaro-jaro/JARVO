@@ -18,6 +18,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering as KolejnoscAtomowa};
 use std::time::{Instant, UNIX_EPOCH};
 
+use chrono::NaiveDate;
 use regex::Regex;
 use serde_json::{Map, Number, Value};
 
@@ -199,9 +200,7 @@ pub trait Sasiad {
     fn czytaj_wejscie(&mut self) -> Result<String, Self::Blad>;
     /// `print(tekst, end=koniec, file=..., flush=flush)`.
     fn wypisz(&mut self, gdzie: Wyjscie, tekst: &str, koniec: &str, flush: bool) -> Result<(), Self::Blad>;
-    /// `przy_uzyciu.uklad()`.
-    fn uklad(&mut self) -> Result<Uklad, Self::Blad>;
-    /// `_urzadzenie_floty(u)`.
+    /// `jarvo skrypt urzadzenie` aktywnej wersji Jarva albo None.
     fn urzadzenie_floty(&mut self, u: &Uklad) -> Result<Option<Self::Urzadzenie>, Self::Blad>;
     /// `dict(os.environ)` jako pary.
     fn env_os(&mut self) -> Result<Vec<(String, String)>, Self::Blad>;
@@ -359,28 +358,6 @@ fn kod_poprawny(s: &str) -> bool {
     dopasuj(&KOD_RE, s)
 }
 
-fn dni_cywilne(rok: i64, mies: i64, dzien: i64) -> Option<i64> {
-    if !(1..=9999).contains(&rok) || !(1..=12).contains(&mies) {
-        return None;
-    }
-    let dni_miesiaca = match mies {
-        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
-        4 | 6 | 9 | 11 => 30,
-        2 if (rok % 4 == 0 && rok % 100 != 0) || rok % 400 == 0 => 29,
-        _ => 28,
-    };
-    if !(1..=dni_miesiaca).contains(&dzien) {
-        return None;
-    }
-    let y = rok - if mies <= 2 { 1 } else { 0 };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let mp = mies + if mies > 2 { -3 } else { 9 };
-    let doy = (153 * mp + 2) / 5 + dzien - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
-}
-
 /// Czas z wpisu dziennika zmian hosta (`datetime.now().astimezone().isoformat(timespec="seconds")`).
 fn czas_iso(s: &str) -> Option<f64> {
     if s.len() < 19 {
@@ -390,17 +367,13 @@ fn czas_iso(s: &str) -> Option<f64> {
     if b[4] != b'-' || b[7] != b'-' || !matches!(b[10], b'T' | b' ' | b't') || b[13] != b':' || b[16] != b':' {
         return None;
     }
-    let liczba = |od: usize, do_: usize| -> Option<i64> { s.get(od..do_)?.parse().ok() };
-    let rok = liczba(0, 4)?;
-    let mies = liczba(5, 7)?;
-    let dzien = liczba(8, 10)?;
-    let godz = liczba(11, 13)?;
-    let min = liczba(14, 16)?;
-    let sek = liczba(17, 19)?;
-    if godz > 23 || min > 59 || sek > 59 {
-        return None;
-    }
-    let dni = dni_cywilne(rok, mies, dzien)?;
+    let liczba = |od: usize, do_: usize| -> Option<u32> { s.get(od..do_)?.parse().ok() };
+    let rok = i32::try_from(liczba(0, 4)?).ok().filter(|r| *r >= 1)?;
+    let czas = NaiveDate::from_ymd_opt(rok, liczba(5, 7)?, liczba(8, 10)?)?.and_hms_opt(
+        liczba(11, 13)?,
+        liczba(14, 16)?,
+        liczba(17, 19)?,
+    )?;
     let mut i = 19;
     let mut ulamek = 0.0;
     if matches!(b.get(i).copied(), Some(b'.' | b',')) {
@@ -449,8 +422,7 @@ fn czas_iso(s: &str) -> Option<f64> {
     if i != b.len() {
         return None;
     }
-    let sekundy = dni.checked_mul(86_400)?.checked_add(godz * 3600 + min * 60 + sek)?;
-    Some((sekundy - offset) as f64 + ulamek)
+    Some((czas.and_utc().timestamp() - offset) as f64 + ulamek)
 }
 
 fn mtime(p: &Path) -> Result<f64, Blad> {
@@ -1200,11 +1172,6 @@ pub fn _android_wersja<S: Sasiad>(
     }
     let linie = jarvo_fundament::tekst::linie(przyciety);
     Ok(linie.last().map(|s| (*s).to_owned()))
-}
-
-/// `jarvo skrypt urzadzenie` aktywnej wersji Jarva albo None.
-pub fn _urzadzenie_floty<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Option<S::Urzadzenie>, S::Blad> {
-    s.urzadzenie_floty(u)
 }
 
 /// {numer urządzenia: opisy ustawień} z `<stan>/android-przywroc.json`.
@@ -2386,10 +2353,6 @@ mod testy {
 
         fn wypisz(&mut self, _gdzie: Wyjscie, _tekst: &str, _koniec: &str, _flush: bool) -> Result<(), Blad> {
             Ok(())
-        }
-
-        fn uklad(&mut self) -> Result<Uklad, Blad> {
-            Ok(self.u.clone())
         }
 
         fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {

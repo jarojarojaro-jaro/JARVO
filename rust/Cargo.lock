@@ -1632,10 +1632,10 @@ dependencies = [
  "jarvo-build",
  "jarvo-fundament",
  "jarvo-install-fleet",
+ "jarvo-local-ai",
  "jarvo-logika-instalacji",
  "jarvo-telefon",
  "serde_json",
- "ureq",
  "windows-sys 0.101.0",
 ]
 
@@ -1778,6 +1778,7 @@ dependencies = [
 name = "jarvo-logika-instalacji"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "bzip2",
  "caseless",
  "chrono",
@@ -1842,7 +1843,6 @@ dependencies = [
 name = "jarvo-logika-wiedzy"
 version = "0.1.0"
 dependencies = [
- "fancy-regex 0.21.0",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "libc",
@@ -1859,17 +1859,15 @@ dependencies = [
  "chrono",
  "jarvo-argumenty",
  "jarvo-fundament",
- "jarvo-install-fleet",
  "jarvo-kanal",
+ "jarvo-local-ai",
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",
  "jarvo-logika-wiedzy",
  "jarvo-narzedzia",
- "jarvo-telefon",
  "libc",
  "regex",
  "serde_json",
- "url",
  "windows-sys 0.101.0",
 ]
 
@@ -2092,7 +2090,6 @@ dependencies = [
 name = "jarvo-sesje"
 version = "0.1.0"
 dependencies = [
- "chrono",
  "jarvo-fundament",
  "jarvo-logika-instalacji",
  "jarvo-logika-komputera",
@@ -2105,8 +2102,6 @@ dependencies = [
  "regex",
  "rusqlite",
  "serde_json",
- "unicode-normalization",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2200,7 +2195,6 @@ dependencies = [
  "getrandom 0.2.17",
  "jarvo-fundament",
  "jarvo-skarbiec",
- "libc",
  "ort",
  "rusqlite",
  "serde_json",
@@ -2249,7 +2243,6 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha1",
- "sha2 0.10.9",
  "unicode-normalization",
 ]
 
@@ -2266,10 +2259,7 @@ dependencies = [
  "jarvo-skarbiec",
  "libc",
  "regex",
- "rusqlite",
  "serde_json",
- "unicode-normalization",
- "windows-sys 0.101.0",
 ]
 
 [[package]]

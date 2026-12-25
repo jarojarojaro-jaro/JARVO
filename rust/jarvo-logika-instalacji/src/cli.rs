@@ -1,9 +1,9 @@
 //! Polecenie `jarvo` natywnie (docs/NATYWNIE.md, N01-N17 i c4): jedno CLI na Windows, macOS i Linuksie.
 //!
-//! Logika wszystkich poleceń, parsera, statusu, logów i doctora jest tutaj; operacje zależne od Pythona
-//! (argparse, strumienie, moduły jeszcze nieprzeniesione, sqlite3, procesy, sygnały) idą przez interfejs zwrotny
-//! `Zaplecze` i `OtoczenieCli`, który wiązanie `jarvo-py` wypełnia prawdziwymi wywołaniami Pythona.
+//! Logika wszystkich poleceń, statusu, logów i doctora jest tutaj; parser argumentów, strumienie, procesy, sygnały
+//! i inne moduły idą przez interfejs zwrotny `Zaplecze` i `OtoczenieCli`, który wypełnia skrzynka `jarvo`.
 
+use crate::autostart::czy_bezwzgledna;
 use crate::telefon::jako_mapa;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -27,10 +27,6 @@ use jarvo_fundament::sciezki::{self, MACOS, Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
 
-/// Tryby zgód rozmowy.
-pub const TRYBY: [&str; 4] = ["auto", "projekt", "pytaj", "pelny"];
-/// Wzór nazwy profilu (jak `_PROFILE_NAME_RE` w `hermes_cli/main.py`).
-pub const PROFIL_WZOR: &str = r"^[a-z0-9][a-z0-9_-]{0,63}$";
 /// Minimalna wersja SQLite (błąd WAL-reset naprawiony w 3.51.3).
 pub const SQLITE_MIN: [i64; 3] = [3, 51, 3];
 /// Porty Jarva: (nazwa, stały port albo None dla dynamicznego).
@@ -83,433 +79,6 @@ pub fn tlumacz_argparse(tekst: &str) -> String {
         .unwrap_or_else(|| tekst.to_owned())
 }
 
-/// Akcja argumentu argparse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AkcjaArg {
-    Store,
-    StoreTrue,
-}
-
-/// Opis pomocy argumentu argparse.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum PomocArg {
-    Tekst(&'static str),
-    Ukryta,
-    Brak,
-}
-
-/// Typ argumentu argparse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TypArg {
-    Str,
-    Int,
-    Profil,
-}
-
-/// Domyślna wartość argumentu argparse.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WartoscDomyslna {
-    Napis(&'static str),
-    Liczba(i64),
-    Prawda(bool),
-    Null,
-}
-
-/// Argument jednego parsera.
-#[derive(Debug, Clone)]
-pub struct SpecArg {
-    pub flagi: Vec<&'static str>,
-    pub dest: Option<&'static str>,
-    pub akcja: AkcjaArg,
-    pub nargs: Option<&'static str>,
-    pub metavar: Option<&'static str>,
-    pub pomoc: PomocArg,
-    pub domyslna: Option<WartoscDomyslna>,
-    pub wybory: Option<Vec<&'static str>>,
-    pub typ: TypArg,
-    pub wymagane: bool,
-}
-
-/// Funkcja ustawiana jako `funkcja` polecenia w argparse.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NazwaFunkcji {
-    Instaluj,
-    Serwis,
-    Up,
-    Down,
-    Status,
-    Panel,
-    Chat,
-    Logs,
-    Autostart,
-    Komputer,
-    Doctor,
-    Update,
-    Uninstall,
-    Wersja,
-    Help,
-}
-
-/// Opis podpolecenia parsera.
-#[derive(Debug, Clone)]
-pub struct SpecPolecenie {
-    pub nazwa: &'static str,
-    pub aliasy: Vec<&'static str>,
-    pub pomoc: Option<&'static str>,
-    pub opis: Option<&'static str>,
-    pub bez_pomocy: bool,
-    pub bez_skrotow: bool,
-    pub argumenty: Vec<SpecArg>,
-    pub domyslna: NazwaFunkcji,
-    pub po_argumentach: Vec<&'static str>,
-}
-
-/// Krok budowy parsera: podpolecenie albo moduł rodzeństwa z `dodaj_polecenia(sub)`.
-#[derive(Debug, Clone)]
-pub enum KrokParsera {
-    Polecenie(SpecPolecenie),
-    Modul(&'static str),
-}
-
-/// Deklaracja całego parsera `jarvo`.
-#[derive(Debug, Clone)]
-pub struct OpisParsera {
-    pub prog: &'static str,
-    pub opis: &'static str,
-    pub argumenty: Vec<SpecArg>,
-    pub kroki: Vec<KrokParsera>,
-}
-
-fn opcja(flagi: &[&'static str], pomoc: &'static str) -> SpecArg {
-    SpecArg {
-        flagi: flagi.to_vec(),
-        dest: None,
-        akcja: AkcjaArg::Store,
-        nargs: None,
-        metavar: None,
-        pomoc: PomocArg::Tekst(pomoc),
-        domyslna: None,
-        wybory: None,
-        typ: TypArg::Str,
-        wymagane: false,
-    }
-}
-
-fn flaga(flagi: &[&'static str], pomoc: PomocArg) -> SpecArg {
-    SpecArg {
-        flagi: flagi.to_vec(),
-        dest: None,
-        akcja: AkcjaArg::StoreTrue,
-        nargs: None,
-        metavar: None,
-        pomoc,
-        domyslna: None,
-        wybory: None,
-        typ: TypArg::Str,
-        wymagane: false,
-    }
-}
-
-fn pozycja(
-    nazwa: &'static str,
-    nargs: Option<&'static str>,
-    metavar: Option<&'static str>,
-    pomoc: &'static str,
-) -> SpecArg {
-    SpecArg {
-        flagi: vec![nazwa],
-        dest: None,
-        akcja: AkcjaArg::Store,
-        nargs,
-        metavar,
-        pomoc: PomocArg::Tekst(pomoc),
-        domyslna: None,
-        wybory: None,
-        typ: TypArg::Str,
-        wymagane: false,
-    }
-}
-
-fn polecenie(
-    nazwa: &'static str,
-    pomoc: &'static str,
-    opis: Option<&'static str>,
-    argumenty: Vec<SpecArg>,
-    domyslna: NazwaFunkcji,
-) -> SpecPolecenie {
-    SpecPolecenie {
-        nazwa,
-        aliasy: Vec::new(),
-        pomoc: Some(pomoc),
-        opis,
-        bez_pomocy: false,
-        bez_skrotow: false,
-        argumenty,
-        domyslna,
-        po_argumentach: Vec::new(),
-    }
-}
-
-/// Deklaracja parsera `jarvo` (kolejność poleceń i opisów jak w Pythonie).
-pub fn specyfikacja_parsera() -> OpisParsera {
-    let mut tryb = opcja(
-        &["--tryb"],
-        "zgody: auto = bez pytań poza chronionymi miejscami i płatnością na telefonie (domyślny), projekt = bez pytania w folderze projektu, pytaj = o każdy zapis i polecenie, pelny = bez pytań na tę sesję",
-    );
-    tryb.wybory = Some(TRYBY.to_vec());
-    tryb.domyslna = Some(WartoscDomyslna::Napis("auto"));
-    let mut profil_arg = opcja(&["--profil"], "profil agenta (domyślnie jarvo)");
-    profil_arg.typ = TypArg::Profil;
-    profil_arg.domyslna = Some(WartoscDomyslna::Napis("jarvo"));
-    let mut wiersze = opcja(&["-n", "--wiersze"], "ile ostatnich wierszy (domyślnie 40)");
-    wiersze.typ = TypArg::Int;
-    let mut akcja = pozycja("akcja", None, Some("on|off|status"), "");
-    akcja.pomoc = PomocArg::Brak;
-    akcja.wybory = Some(vec!["on", "off", "status"]);
-
-    let mut panel = polecenie(
-        "panel",
-        "otwiera panel w przeglądarce (startuje serwis, gdy trzeba); panel w sieci Tailscale: panel siec on|off|status|wyloguj, panel klucz",
-        Some(
-            "Samo `jarvo panel` otwiera panel na 127.0.0.1 (bez hasła). `jarvo panel siec on` dokłada nasłuch na adresie Tailscale z logowaniem kluczem jednorazowym (`jarvo panel klucz`).",
-        ),
-        vec![flaga(
-            &["--bez-przegladarki"],
-            PomocArg::Tekst("tylko uruchom i wypisz adres"),
-        )],
-        NazwaFunkcji::Panel,
-    );
-    panel.po_argumentach = vec!["panel_siec"];
-
-    let mut chat = polecenie(
-        "chat",
-        "rozmowa z Jarvem w terminalu (domyślne polecenie)",
-        Some("Rozmowa przez Hermesa w środowisku Jarva. Dodatkowe argumenty idą do `hermes chat` (np. --resume <id>)."),
-        vec![tryb, profil_arg],
-        NazwaFunkcji::Chat,
-    );
-    chat.bez_skrotow = true;
-
-    let mut serwis = polecenie(
-        "serwis",
-        "nadzorca bramy i panelu (pierwszy plan; autostart w tle)",
-        Some("Argumenty idą do nadzorcy (jarvo serwis --help)."),
-        Vec::new(),
-        NazwaFunkcji::Serwis,
-    );
-    serwis.bez_pomocy = true;
-
-    let mut komputer = polecenie(
-        "komputer",
-        "Komputer Jarva: przeglądarka Jarva (on, off, status, …)",
-        Some("Argumenty idą do polecenia Komputera (jarvo komputer --help)."),
-        Vec::new(),
-        NazwaFunkcji::Komputer,
-    );
-    komputer.bez_pomocy = true;
-
-    let mut update = polecenie(
-        "update",
-        "aktualizacja do nowej wersji z GitHuba (obok starej, powrót przy błędzie)",
-        Some(
-            "Sprawdza wersję na GitHubie (ref instalacji, zwykle main), pobiera ją do <program>/app obok bieżącej, uruchamia jej instalator i jarvo doctor; przy błędzie wraca do poprzedniej wersji. Ta sama wersja: nic nie zmienia. Prywatna kopia repo: JARVO_TOKEN albo klucz w magazynie systemu (jarvo-github).",
-        ),
-        vec![
-            flaga(&["--sprawdz"], PomocArg::Tekst("tylko sprawdź, czy jest nowa wersja")),
-            opcja(
-                &["--ref"],
-                "gałąź, tag albo pełny SHA (zapamiętany dla następnych aktualizacji)",
-            ),
-            flaga(&["--json"], PomocArg::Tekst("wynik w JSON (CI); komunikaty na stderr")),
-            flaga(
-                &["--mimo-kart"],
-                PomocArg::Tekst("aktualizuj mimo kart w toku (restart bramy je przerwie); bez tego update odmawia"),
-            ),
-            flaga(
-                &["--po-kartach"],
-                PomocArg::Tekst("poczekaj na koniec kart w toku (tablica lokalnie, GitHub pytany raz) i aktualizuj"),
-            ),
-            flaga(
-                &["--pomocnik"],
-                PomocArg::Tekst(
-                    "pomocnik aktualizacji dla panelu: prośby z <dane>/jarvo/state/update-request (uruchamia go nadzorca)",
-                ),
-            ),
-            flaga(&["--raz"], PomocArg::Ukryta),
-        ],
-        NazwaFunkcji::Update,
-    );
-    update.argumenty[1].metavar = Some("REF");
-
-    let mut uninstall = polecenie(
-        "uninstall",
-        "odinstalowanie: stop, autostart, PATH i pliki Jarva; dane tylko z --all",
-        Some(
-            "Zatrzymuje Jarvo, wyłącza autostart, cofa zmiany poza katalogiem Jarva (PATH, plik startowy powłoki, polecenie jarvo) i usuwa program, logi i cache. Dane (profile, rozmowy, skarbiec, klucze) zostają, chyba że podasz --all (wtedy po pytaniu). Na końcu skan śladów.",
-        ),
-        vec![
-            {
-                let mut a = flaga(&["--all"], PomocArg::Tekst("usuń też dane (<dane>), po pytaniu"));
-                a.dest = Some("wszystko");
-                a
-            },
-            {
-                let mut a = flaga(
-                    &["--yes", "-y"],
-                    PomocArg::Tekst("bez pytań (CI, skrypty); z --all usuwa też dane"),
-                );
-                a.dest = Some("tak");
-                a
-            },
-            flaga(&["--json"], PomocArg::Tekst("raport w JSON (CI); komunikaty na stderr")),
-        ],
-        NazwaFunkcji::Uninstall,
-    );
-    uninstall.domyslna = NazwaFunkcji::Uninstall;
-
-    let mut version = polecenie(
-        "version",
-        "wersja kodu Jarva i przypięty Hermes (jak --wersja)",
-        None,
-        Vec::new(),
-        NazwaFunkcji::Wersja,
-    );
-    version.aliasy = vec!["wersja"];
-
-    let mut help = polecenie(
-        "help",
-        "pomoc: lista poleceń albo opis jednego (jarvo help status)",
-        None,
-        vec![pozycja(
-            "temat",
-            Some("?"),
-            Some("polecenie"),
-            "polecenie, którego opis pokazać",
-        )],
-        NazwaFunkcji::Help,
-    );
-    help.aliasy = vec!["pomoc"];
-
-    let mut autostart = polecenie(
-        "autostart",
-        "start nadzorcy po zalogowaniu: on, off, status",
-        None,
-        vec![akcja],
-        NazwaFunkcji::Autostart,
-    );
-    autostart.argumenty[0].pomoc = PomocArg::Tekst("");
-
-    let kroki = vec![
-        KrokParsera::Polecenie(polecenie(
-            "instaluj",
-            "instalacja albo naprawa (bootstrap woła ją sam)",
-            Some(
-                "Instaluje albo naprawia Jarvo w katalogu z JARVO_ROOT (domyślnie %LOCALAPPDATA%\\Jarvo, ~/.jarvo albo ~/.local/share/jarvo). Drugi przebieg niczego nie zmienia.",
-            ),
-            vec![
-                flaga(
-                    &["--bez-autostartu"],
-                    PomocArg::Tekst("bez startu nadzorcy po zalogowaniu"),
-                ),
-                flaga(
-                    &["--web-lokalnie"],
-                    PomocArg::Tekst("zbuduj front panelu od nowa na tym komputerze (npm), także gdy jest gotowy"),
-                ),
-                flaga(
-                    &["--bez-startu"],
-                    PomocArg::Tekst("nie uruchamiaj serwisu i nie czekaj na panel"),
-                ),
-                flaga(
-                    &["--bez-path"],
-                    PomocArg::Tekst(
-                        "polecenie jarvo tylko w <korzeń>/bin, bez PATH i plików startowych powłoki (próby)",
-                    ),
-                ),
-            ],
-            NazwaFunkcji::Instaluj,
-        )),
-        KrokParsera::Polecenie(serwis),
-        KrokParsera::Polecenie(polecenie(
-            "up",
-            "uruchom serwis w tle i poczekaj na panel",
-            None,
-            Vec::new(),
-            NazwaFunkcji::Up,
-        )),
-        KrokParsera::Polecenie(polecenie(
-            "down",
-            "zatrzymaj serwis (brama kończy trwające tury); wstanie dopiero po jarvo up",
-            None,
-            Vec::new(),
-            NazwaFunkcji::Down,
-        )),
-        KrokParsera::Polecenie(polecenie(
-            "status",
-            "czy serwis działa: brama, panel, wersje, autostart, porty",
-            None,
-            vec![flaga(&["--json"], PomocArg::Tekst("wynik w JSON (CI, skrypty)"))],
-            NazwaFunkcji::Status,
-        )),
-        KrokParsera::Polecenie(panel),
-        KrokParsera::Polecenie(chat),
-        KrokParsera::Polecenie(polecenie(
-            "logs",
-            "logi nadzorcy i Hermesa",
-            None,
-            vec![
-                pozycja(
-                    "usluga",
-                    Some("?"),
-                    Some("usługa"),
-                    "brama, panel, nadzorca, instalacja albo hermes (Hermes: hermes-agent, hermes-gateway…)",
-                ),
-                flaga(
-                    &["-f", "--sledz"],
-                    PomocArg::Tekst("pokazuj nowe wiersze na bieżąco (Ctrl+C kończy)"),
-                ),
-                wiersze,
-            ],
-            NazwaFunkcji::Logs,
-        )),
-        KrokParsera::Polecenie(autostart),
-        KrokParsera::Modul("wiedza_cli"),
-        KrokParsera::Modul("android"),
-        KrokParsera::Modul("telefon"),
-        KrokParsera::Modul("local_ai"),
-        KrokParsera::Modul("sesje_omp"),
-        KrokParsera::Modul("stan"),
-        KrokParsera::Modul("os_floty_cli"),
-        KrokParsera::Modul("dodatki"),
-        KrokParsera::Modul("agenci"),
-        KrokParsera::Polecenie(komputer),
-        KrokParsera::Polecenie(polecenie(
-            "doctor",
-            "diagnoza instalacji z radą przy każdym wyniku",
-            None,
-            vec![flaga(&["--json"], PomocArg::Tekst("wynik w JSON (CI)"))],
-            NazwaFunkcji::Doctor,
-        )),
-        KrokParsera::Polecenie(update),
-        KrokParsera::Polecenie(uninstall),
-        KrokParsera::Polecenie(version),
-        KrokParsera::Polecenie(help),
-    ];
-
-    OpisParsera {
-        prog: "jarvo",
-        opis: "Jarvo natywnie: flota agentów na Twoim komputerze. Samo `jarvo` otwiera rozmowę (jarvo chat).",
-        argumenty: vec![
-            flaga(&["--wersja"], PomocArg::Tekst("wersja kodu Jarva i przypięty Hermes")),
-            {
-                let mut a = opcja(&["--korzen"], "korzeń instalacji (jak JARVO_ROOT; tylko na początku)");
-                a.metavar = Some("KATALOG");
-                a
-            },
-        ],
-        kroki,
-    }
-}
-
 /// Błąd wywołania `BladInstalacji` z modułu instalatora albo inny błąd rdzenia.
 #[derive(Debug)]
 pub enum BladInstalatora {
@@ -517,19 +86,10 @@ pub enum BladInstalatora {
     Blad(Blad),
 }
 
-/// Wynik wywołania funkcji modułu rodzeństwa.
-#[derive(Debug, Clone)]
-pub enum WynikModulu<T> {
-    Wynik(T),
-    BrakModulu(String),
-    SystemExit(Option<i32>),
-}
-
 /// Wynik próby włączenia albo wyłączenia autostartu.
 #[derive(Debug, Clone)]
 pub enum WynikAutostartu {
     Ok,
-    BrakModulu(String),
     BladAutostartu(String),
 }
 
@@ -631,15 +191,14 @@ pub trait OtoczenieCli: Any {
     fn czekaj_na_panel(&self, u: &Uklad) -> Result<String, BladInstalatora>;
     fn opis_obcego_portu(&self, port: i64, opis: &str) -> Result<String, Blad>;
     fn program_bezwzgledny(&self, nazwa: &str) -> Result<Option<String>, Blad>;
-    fn nadzorca_main(&self, reszta: &[String]) -> Result<WynikModulu<i32>, Blad>;
+    fn nadzorca_main(&self, reszta: &[String]) -> Result<i32, Blad>;
     fn nadzorca_stan_z_pliku(&self, u: &Uklad) -> Result<Value, Blad>;
-    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
-    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
-    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad>;
-    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad>;
+    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
+    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
+    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<i32, Blad>;
+    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad>;
     fn autostart_wlacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad>;
     fn autostart_wylacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad>;
-    fn autostart_status(&self, u: &Uklad) -> Result<WynikModulu<Value>, Blad>;
     fn panel_siec_do_statusu(&self, u: &Uklad) -> Result<Value, Blad>;
     fn panel_siec_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad>;
     fn wiedza_cli_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad>;
@@ -653,7 +212,6 @@ pub trait Zaplecze {
     fn wypisz_flush(&self, tekst: &str) -> Result<(), Blad>;
     fn wypisz_blad(&self, tekst: &str) -> Result<(), Blad>;
     fn flush_wyjscia(&self) -> Result<(), Blad>;
-    fn bezpieczne_wyjscie(&self) -> Result<(), Blad>;
     fn argv_procesu(&self) -> Result<Vec<String>, Blad>;
     fn brak_konsoli(&self) -> Result<bool, Blad>;
     fn zaloz_log_bez_konsoli(&self, sciezka: &Path, argv: &[String]) -> Result<(), Blad>;
@@ -663,21 +221,10 @@ pub trait Zaplecze {
     fn strftime(&self, format: &str) -> Result<String, Blad>;
     fn log_startu(&self) -> Result<String, Blad>;
     fn odswiez_path_ps(&self) -> Result<String, Blad>;
-    fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad>;
-    fn sys_executable(&self) -> Result<String, Blad>;
-    fn sqlite_wersja(&self) -> Result<String, Blad>;
-    fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad>;
-    fn fts5_ok(&self) -> Result<bool, Blad>;
-    /// Doctor: wiersz „Python” podany przez zaplecze bez Pythona; `None` liczy z `sys_version_info` i
-    /// `sys_executable` (PyO3 bez zmian).
-    fn python_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(None)
-    }
-    /// Doctor: pierwszy wiersz „SQLite” podany przez zaplecze bez Pythona; `None` liczy z `sqlite_wersja`,
-    /// `sqlite_wersja_info` i `fts5_ok` (PyO3 bez zmian).
-    fn sqlite_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(None)
-    }
+    /// Doctor: wiersz „Python” (interpreter środowiska Hermesa).
+    fn python_doctor(&self, u: &Uklad) -> Result<Value, Blad>;
+    /// Doctor: wiersz „SQLite” (SQLite wbudowany w binarkę).
+    fn sqlite_doctor(&self) -> Result<Value, Blad>;
     fn uruchom_argv(&self, argv: &[String]) -> Result<Uruchomienie, Blad>;
     fn parsuj(&self, argv: &[String]) -> Result<WynikParsowania, Blad>;
     fn blad_argumentow(&self, tekst: &str) -> Result<i32, Blad>;
@@ -696,7 +243,6 @@ pub trait Zaplecze {
     fn katalog_aplikacji(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn wersja_aplikacji(&self, app: &Path) -> Result<String, Blad>;
     fn ustawienia(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
-    fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn head_gita(&self, katalog: &Path) -> Result<Option<String>, Blad>;
     fn katalog_aliasow(&self, env: &Value) -> Result<Option<PathBuf>, Blad>;
     fn czytaj_env(&self, plik: &Path) -> Result<Value, Blad>;
@@ -835,18 +381,6 @@ fn iterowalne(v: &Value) -> Result<Vec<Value>, Blad> {
     }
 }
 
-fn czy_bezwzgledna(s: &str) -> bool {
-    if WINDOWS {
-        let b = s.as_bytes();
-        if b.first().is_some_and(|&c| c == b'\\' || c == b'/') {
-            return true;
-        }
-        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
-    } else {
-        s.starts_with('/')
-    }
-}
-
 fn plik_istnieje(p: &Path) -> bool {
     fs::metadata(p).map(|m| m.is_file()).unwrap_or(false)
 }
@@ -902,11 +436,6 @@ pub fn profil(wartosc: &str) -> Result<String, String> {
             system::repr_napisu(&w)
         ))
     }
-}
-
-/// Nagłówek pliku logu procesu bez konsoli.
-pub fn naglowek_logu(argv: &[String], czas: &str, pid: i64) -> String {
-    format!("=== {czas} jarvo {} (PID {pid}, bez konsoli)\n", argv.join(" "))
 }
 
 fn stem_py(p: &Path) -> String {
@@ -1034,11 +563,6 @@ pub fn przygotuj_proces(z: &dyn Zaplecze) -> Result<(), Blad> {
         z.ustaw_os_env("NoDefaultCurrentDirectoryInExePath", "1")?;
     }
     Ok(())
-}
-
-/// `_bezpieczne_wyjscie`: polskie znaki nie wywracają wyjścia w obcej stronie kodowej.
-pub fn bezpieczne_wyjscie(z: &dyn Zaplecze) -> Result<(), Blad> {
-    z.bezpieczne_wyjscie()
 }
 
 /// `_ustal_korzen`: `--korzen` albo JARVO_ROOT jako ścieżka bezwzględna.
@@ -1178,69 +702,12 @@ pub fn polecenie_instaluj(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli
     ot.instaluj(u, !a.bez_autostartu(), a.web_lokalnie(), !a.bez_startu(), a.bez_path())
 }
 
-/// `polecenie_serwis`: nadzorca na pierwszym planie.
-pub fn polecenie_serwis(reszta: &[String], ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
-    match ot.nadzorca_main(reszta)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu nadzorcy ({e}). Instalacja jest niepełna: uruchom ją ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
 /// `polecenie_update`: aktualizacja do nowej wersji z GitHuba.
 pub fn polecenie_update(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     if !zainstalowane(u) {
         return brak_instalacji(u, z);
     }
-    match ot.aktualizacja_polecenie(u, a)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu aktualizacji ({e}). Uruchom polecenie instalacji ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
-/// `polecenie_uninstall`: odinstalowanie.
-pub fn polecenie_uninstall(
-    u: &Uklad,
-    a: &dyn ArgumentyCli,
-    ot: &dyn OtoczenieCli,
-    z: &dyn Zaplecze,
-) -> Result<i32, Blad> {
-    match ot.odinstalowanie_polecenie(u, a)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu odinstalowania ({e}). Uruchom polecenie instalacji ponownie albo usuń {} ręcznie.",
-                tekst_sciezki(&u.root)
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
-/// `polecenie_komputer`: Komputer Jarva.
-pub fn polecenie_komputer(u: &Uklad, reszta: &[String], ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
-    match ot.komputer_main(reszta, u)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu Komputera ({e}). Uruchom polecenie instalacji ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
+    ot.aktualizacja_polecenie(u, a)
 }
 
 /// Program interaktywny w tym terminalu.
@@ -1322,16 +789,7 @@ pub fn polecenie_chat(
         argumenty.push("--yolo".to_owned());
     }
     argumenty.extend(reszta.iter().cloned());
-    let argv = match ot.hermes_argv(&checkout, &argumenty)? {
-        WynikModulu::Wynik(lista) => lista,
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu Hermesa ({e}). Uruchom instalację ponownie."
-            ))?;
-            return Ok(1);
-        }
-        WynikModulu::SystemExit(kod) => return Ok(kod.unwrap_or(0)),
-    };
+    let argv = ot.hermes_argv(&checkout, &argumenty)?;
     if let Some(kod) = ot.na_pierwszym_planie(&argv, &env)? {
         return Ok(kod);
     }
@@ -2005,20 +1463,9 @@ pub fn polecenie_autostart(
         return brak_instalacji(u, z);
     }
     if akcja.as_deref() == Some("status") || (akcja.as_deref() != Some("on") && akcja.as_deref() != Some("off")) {
-        return match ot.autostart_status(u)? {
-            WynikModulu::Wynik(stan) => {
-                let opis = opis_autostartu(&stan)?;
-                z.wypisz(&format!("Autostart: {opis}"))?;
-                Ok(0)
-            }
-            WynikModulu::BrakModulu(e) => {
-                z.wypisz_blad(&format!(
-                    "BŁĄD: brak modułu autostartu ({e}). Uruchom instalację ponownie."
-                ))?;
-                Ok(1)
-            }
-            WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-        };
+        let opis = opis_autostartu(&ot.stan_autostartu(u)?)?;
+        z.wypisz(&format!("Autostart: {opis}"))?;
+        return Ok(0);
     }
     let wynik = if akcja.as_deref() == Some("on") {
         ot.autostart_wlacz(u)?
@@ -2031,12 +1478,6 @@ pub fn polecenie_autostart(
             let opis = opis_autostartu(&stan)?;
             z.wypisz(&format!("Autostart: {opis}"))?;
             Ok(0)
-        }
-        WynikAutostartu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu autostartu ({e}). Uruchom instalację ponownie."
-            ))?;
-            Ok(1)
         }
         WynikAutostartu::BladAutostartu(e) => {
             z.wypisz_blad(&format!("BŁĄD: {e}"))?;
@@ -2182,38 +1623,6 @@ pub fn sprawdz_miejsce(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
     z.sprawdz_miejsce(u)
 }
 
-/// `sprawdz_python`: wersja Pythona i zgodność z Pythonem Jarva.
-pub fn sprawdz_python(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
-    if let Some(w) = z.python_doctor(u)? {
-        return Ok(w);
-    }
-    let (major, minor, micro) = z.sys_version_info()?;
-    let wersja = format!("{major}.{minor}.{micro}");
-    let exe = z.sys_executable()?;
-    if major < 3 || (major == 3 && minor < 12) {
-        return Ok(wynik(
-            "Python",
-            "blad",
-            &format!("{wersja} ({exe}) jest za stary"),
-            "Polecenie jarvo potrzebuje Pythona 3.12+: uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo (Python 3.13 z instalacji).",
-        ));
-    }
-    let jarva = z.python_jarva(u)?;
-    if zainstalowane(u) {
-        let a = system::realpath(OsStr::new(exe.as_str())).map_err(Blad::bez_sciezki)?;
-        let b = system::realpath(jarva.as_os_str()).map_err(Blad::bez_sciezki)?;
-        if system::normcase(a.as_os_str()) != system::normcase(b.as_os_str()) {
-            return Ok(wynik(
-                "Python",
-                "uwaga",
-                &format!("{wersja} ({exe}), a nie Python Jarva ({})", tekst_sciezki(&jarva)),
-                "Doctor działa na innym Pythonie niż polecenie jarvo: wyniki SQLite mogą się różnić. Uruchom `jarvo doctor` z nowego terminala.",
-            ));
-        }
-    }
-    Ok(wynik("Python", "ok", &format!("{wersja} ({exe})"), ""))
-}
-
 fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
     let czesci: Vec<&str> = w.split('.').collect();
     if czesci.len() != 3 {
@@ -2235,37 +1644,7 @@ fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
 
 /// `sprawdz_sqlite`: wersja SQLite z FTS5 i SQLite środowiska Hermesa.
 pub fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
-    let mut wyniki = Vec::new();
-    if let Some(w) = z.sqlite_doctor(u)? {
-        wyniki.push(w);
-    } else {
-        let wersja = z.sqlite_wersja()?;
-        let (a, b, c) = z.sqlite_wersja_info()?;
-        if !sqlite_ok(&[a, b, c]) {
-            let exe = z.sys_executable()?;
-            let minimum = SQLITE_MIN.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
-            wyniki.push(wynik(
-                "SQLite",
-                "blad",
-                &format!("{wersja} w {exe}: ma błąd WAL-reset (potrzebne {minimum}+)"),
-                "Polecenie jarvo ma działać na Pythonie z instalacji (python-build-standalone 20261021, SQLite 3.53): uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo, a gdy to nie pomoże, zainstaluj ponownie.",
-            ));
-        } else if !z.fts5_ok()? {
-            wyniki.push(wynik(
-                "SQLite",
-                "blad",
-                &format!("{wersja}: brak FTS5 z remove_diacritics"),
-                "Wyszukiwanie skarbca bez polskich znaków nie zadziała: zainstaluj ponownie.",
-            ));
-        } else {
-            wyniki.push(wynik(
-                "SQLite",
-                "ok",
-                &format!("{wersja} z FTS5 (remove_diacritics)"),
-                "",
-            ));
-        }
-    }
+    let mut wyniki = vec![z.sqlite_doctor()?];
     let biez = srodowisko::biezace(u);
     let checkout_val = match &biez {
         Value::Object(mapa) => mapa.get("hermes").cloned(),
@@ -2938,7 +2317,7 @@ pub fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Re
     let mut wyniki = Vec::new();
     wyniki.push(sprawdz_korzen(u));
     wyniki.push(sprawdz_miejsce(u, z)?);
-    wyniki.push(sprawdz_python(u, z)?);
+    wyniki.push(z.python_doctor(u)?);
     wyniki.extend(sprawdz_sqlite(u, z)?);
     wyniki.push(sprawdz_uv(u, &app, z)?);
     wyniki.push(sprawdz_hermesa(u, &app, z)?);
@@ -3039,7 +2418,6 @@ pub fn main(argv: Option<Vec<String>>, prawdziwy: bool, ot: &dyn OtoczenieCli, z
     if prawdziwy {
         przygotuj_proces(z)?;
     }
-    bezpieczne_wyjscie(z)?;
     let argv0 = match argv {
         Some(v) => v,
         None => z.argv_procesu()?,
@@ -3224,14 +2602,8 @@ mod testy {
         strftime: RefCell<String>,
         log_startu: RefCell<String>,
         odswiez_path_ps: RefCell<String>,
-        sys_wersja: Cell<(i64, i64, i64)>,
-        sys_exe: RefCell<String>,
-        sqlite_wersja: RefCell<String>,
-        sqlite_info: Cell<(i64, i64, i64)>,
-        fts5: Cell<bool>,
         katalog_aplikacji: RefCell<PathBuf>,
         wersja_aplikacji: RefCell<String>,
-        python_jarva: RefCell<PathBuf>,
         head_gita: RefCell<Option<String>>,
         katalog_aliasow: RefCell<Option<PathBuf>>,
         czytaj_env: RefCell<Value>,
@@ -3270,16 +2642,11 @@ mod testy {
         czekaj_na_panel: RefCell<Result<String, String>>,
         opis_obcego: RefCell<String>,
         program_bezwzgledny: RefCell<Option<String>>,
-        nadzorca_main: RefCell<Option<WynikModulu<i32>>>,
         nadzorca_stan: RefCell<Value>,
-        aktualizacja: RefCell<Option<WynikModulu<i32>>>,
-        odinstalowanie: RefCell<Option<WynikModulu<i32>>>,
-        komputer: RefCell<Option<WynikModulu<i32>>>,
-        hermes: RefCell<Option<WynikModulu<Vec<String>>>>,
+        hermes: RefCell<Vec<String>>,
         hermes_args: RefCell<Option<(PathBuf, Vec<String>)>>,
         autostart_wlacz: RefCell<Option<WynikAutostartu>>,
         autostart_wylacz: RefCell<Option<WynikAutostartu>>,
-        autostart_status: RefCell<Option<WynikModulu<Value>>>,
         panel_siec_status: RefCell<Value>,
         panel_siec_sprawdzenia: RefCell<Vec<Value>>,
         wiedza_sprawdzenia: RefCell<Vec<Value>>,
@@ -3317,14 +2684,8 @@ mod testy {
                 strftime: RefCell::new("2026-10-25T10:00:00".to_owned()),
                 log_startu: RefCell::new("serwis-start.log".to_owned()),
                 odswiez_path_ps: RefCell::new("odswiez PATH".to_owned()),
-                sys_wersja: Cell::new((3, 13, 0)),
-                sys_exe: RefCell::new("/usr/bin/python3".to_owned()),
-                sqlite_wersja: RefCell::new("3.53.0".to_owned()),
-                sqlite_info: Cell::new((3, 53, 0)),
-                fts5: Cell::new(true),
                 katalog_aplikacji: RefCell::new(PathBuf::from("/app")),
                 wersja_aplikacji: RefCell::new("abc123def456".to_owned()),
-                python_jarva: RefCell::new(PathBuf::from("/usr/bin/python3")),
                 head_gita: RefCell::new(None),
                 katalog_aliasow: RefCell::new(None),
                 czytaj_env: RefCell::new(json!({})),
@@ -3373,16 +2734,11 @@ mod testy {
                 czekaj_na_panel: RefCell::new(Ok("http://127.0.0.1:9119/".to_owned())),
                 opis_obcego: RefCell::new("port trzyma inny program".to_owned()),
                 program_bezwzgledny: RefCell::new(None),
-                nadzorca_main: RefCell::new(None),
                 nadzorca_stan: RefCell::new(json!({})),
-                aktualizacja: RefCell::new(None),
-                odinstalowanie: RefCell::new(None),
-                komputer: RefCell::new(None),
-                hermes: RefCell::new(None),
+                hermes: RefCell::new(Vec::new()),
                 hermes_args: RefCell::new(None),
                 autostart_wlacz: RefCell::new(None),
                 autostart_wylacz: RefCell::new(None),
-                autostart_status: RefCell::new(None),
                 panel_siec_status: RefCell::new(Value::Null),
                 panel_siec_sprawdzenia: RefCell::new(Vec::new()),
                 wiedza_sprawdzenia: RefCell::new(Vec::new()),
@@ -3510,37 +2866,30 @@ mod testy {
         fn program_bezwzgledny(&self, _nazwa: &str) -> Result<Option<String>, Blad> {
             Ok(self.program_bezwzgledny.borrow().clone())
         }
-        fn nadzorca_main(&self, _reszta: &[String]) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.nadzorca_main.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn nadzorca_main(&self, _reszta: &[String]) -> Result<i32, Blad> {
+            Ok(0)
         }
         fn nadzorca_stan_z_pliku(&self, _u: &Uklad) -> Result<Value, Blad> {
             Ok(self.nadzorca_stan.borrow().clone())
         }
-        fn aktualizacja_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.aktualizacja.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn aktualizacja_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn odinstalowanie_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.odinstalowanie.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn odinstalowanie_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn komputer_main(&self, _reszta: &[String], _u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.komputer.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn komputer_main(&self, _reszta: &[String], _u: &Uklad) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad> {
+        fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
             *self.hermes_args.borrow_mut() = Some((checkout.to_path_buf(), argumenty.to_vec()));
-            Ok(self.hermes.borrow().clone().unwrap_or(WynikModulu::Wynik(Vec::new())))
+            Ok(self.hermes.borrow().clone())
         }
         fn autostart_wlacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
             Ok(self.autostart_wlacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
         }
         fn autostart_wylacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
             Ok(self.autostart_wylacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
-        }
-        fn autostart_status(&self, _u: &Uklad) -> Result<WynikModulu<Value>, Blad> {
-            Ok(self
-                .autostart_status
-                .borrow()
-                .clone()
-                .unwrap_or(WynikModulu::Wynik(json!({}))))
         }
         fn panel_siec_do_statusu(&self, _u: &Uklad) -> Result<Value, Blad> {
             Ok(self.panel_siec_status.borrow().clone())
@@ -3574,9 +2923,6 @@ mod testy {
         fn flush_wyjscia(&self) -> Result<(), Blad> {
             Ok(())
         }
-        fn bezpieczne_wyjscie(&self) -> Result<(), Blad> {
-            Ok(())
-        }
         fn argv_procesu(&self) -> Result<Vec<String>, Blad> {
             Ok(self.argv_procesu.borrow().clone())
         }
@@ -3606,20 +2952,11 @@ mod testy {
         fn odswiez_path_ps(&self) -> Result<String, Blad> {
             Ok(self.odswiez_path_ps.borrow().clone())
         }
-        fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad> {
-            Ok(self.sys_wersja.get())
+        fn python_doctor(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(wynik("Python", "ok", "3.13.0", ""))
         }
-        fn sys_executable(&self) -> Result<String, Blad> {
-            Ok(self.sys_exe.borrow().clone())
-        }
-        fn sqlite_wersja(&self) -> Result<String, Blad> {
-            Ok(self.sqlite_wersja.borrow().clone())
-        }
-        fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad> {
-            Ok(self.sqlite_info.get())
-        }
-        fn fts5_ok(&self) -> Result<bool, Blad> {
-            Ok(self.fts5.get())
+        fn sqlite_doctor(&self) -> Result<Value, Blad> {
+            Ok(wynik("SQLite", "ok", "3.53.0", ""))
         }
         fn uruchom_argv(&self, _argv: &[String]) -> Result<Uruchomienie, Blad> {
             Ok(self
@@ -3689,9 +3026,6 @@ mod testy {
         }
         fn ustawienia(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
             Ok(self.ustawienia.borrow().clone())
-        }
-        fn python_jarva(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
-            Ok(self.python_jarva.borrow().clone())
         }
         fn head_gita(&self, _katalog: &Path) -> Result<Option<String>, Blad> {
             Ok(self.head_gita.borrow().clone())
@@ -3789,101 +3123,6 @@ mod testy {
     }
 
     #[test]
-    fn test_specyfikacja_parsera() {
-        let spec = specyfikacja_parsera();
-        assert_eq!(spec.prog, "jarvo");
-        assert_eq!(spec.argumenty.len(), 2);
-        assert_eq!(spec.argumenty[0].flagi, vec!["--wersja"]);
-        assert_eq!(spec.argumenty[1].metavar, Some("KATALOG"));
-        let nazwy: Vec<&str> = spec
-            .kroki
-            .iter()
-            .filter_map(|k| match k {
-                KrokParsera::Polecenie(p) => Some(p.nazwa),
-                KrokParsera::Modul(_) => None,
-            })
-            .collect();
-        for oczekiwane in [
-            "instaluj",
-            "serwis",
-            "up",
-            "down",
-            "status",
-            "panel",
-            "chat",
-            "logs",
-            "autostart",
-            "komputer",
-            "doctor",
-            "update",
-            "uninstall",
-            "version",
-            "help",
-        ] {
-            assert!(nazwy.contains(&oczekiwane), "{oczekiwane}");
-        }
-        let panel = spec
-            .kroki
-            .iter()
-            .find_map(|k| match k {
-                KrokParsera::Polecenie(p) if p.nazwa == "panel" => Some(p),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(panel.po_argumentach, vec!["panel_siec"]);
-        let chat = spec
-            .kroki
-            .iter()
-            .find_map(|k| match k {
-                KrokParsera::Polecenie(p) if p.nazwa == "chat" => Some(p),
-                _ => None,
-            })
-            .unwrap();
-        assert!(chat.bez_skrotow);
-        let tryb = chat.argumenty.iter().find(|a| a.flagi == vec!["--tryb"]).unwrap();
-        assert_eq!(tryb.wybory, Some(TRYBY.to_vec()));
-        assert_eq!(tryb.domyslna, Some(WartoscDomyslna::Napis("auto")));
-        let serwis = spec
-            .kroki
-            .iter()
-            .find_map(|k| match k {
-                KrokParsera::Polecenie(p) if p.nazwa == "serwis" => Some(p),
-                _ => None,
-            })
-            .unwrap();
-        assert!(serwis.bez_pomocy);
-        let update = spec
-            .kroki
-            .iter()
-            .find_map(|k| match k {
-                KrokParsera::Polecenie(p) if p.nazwa == "update" => Some(p),
-                _ => None,
-            })
-            .unwrap();
-        let raz = update.argumenty.iter().find(|a| a.flagi == vec!["--raz"]).unwrap();
-        assert_eq!(raz.pomoc, PomocArg::Ukryta);
-        let uninstall = spec
-            .kroki
-            .iter()
-            .find_map(|k| match k {
-                KrokParsera::Polecenie(p) if p.nazwa == "uninstall" => Some(p),
-                _ => None,
-            })
-            .unwrap();
-        assert_eq!(uninstall.argumenty[0].dest, Some("wszystko"));
-        assert_eq!(uninstall.argumenty[1].dest, Some("tak"));
-        let moduly: Vec<&str> = spec
-            .kroki
-            .iter()
-            .filter_map(|k| match k {
-                KrokParsera::Modul(m) => Some(*m),
-                _ => None,
-            })
-            .collect();
-        assert!(moduly.contains(&"wiedza_cli") && moduly.contains(&"agenci"));
-    }
-
-    #[test]
     fn test_profil() {
         assert_eq!(profil("  JARVO-Web ").unwrap(), "jarvo-web");
         assert_eq!(profil("default").unwrap(), "default");
@@ -3893,15 +3132,6 @@ mod testy {
         assert!(profil("").is_err());
         assert!(profil(&"a".repeat(65)).is_err());
         assert!(profil(&"a".repeat(64)).is_ok());
-    }
-
-    #[test]
-    fn test_naglowek_logu() {
-        let argv = vec!["serwis".to_owned(), "--status".to_owned()];
-        assert_eq!(
-            naglowek_logu(&argv, "2026-10-25 10:00:00", 42),
-            "=== 2026-10-25 10:00:00 jarvo serwis --status (PID 42, bez konsoli)\n"
-        );
     }
 
     #[test]
@@ -4006,12 +3236,6 @@ mod testy {
         } else {
             assert!(m.os_env.borrow().is_empty());
         }
-    }
-
-    #[test]
-    fn test_bezpieczne_wyjscie() {
-        let m = Mock::nowy();
-        bezpieczne_wyjscie(&m).unwrap();
     }
 
     #[test]
@@ -4150,21 +3374,6 @@ mod testy {
     }
 
     #[test]
-    fn test_polecenie_serwis() {
-        let m = Mock::nowy();
-        let reszta = vec!["--status".to_owned()];
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::BrakModulu("No module".to_owned()));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu nadzorcy (No module)"));
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::Wynik(3));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 3);
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 2);
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(None));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 0);
-    }
-
-    #[test]
     fn test_polecenie_update() {
         let t = Katalog::nowy();
         let m = Mock::nowy();
@@ -4173,41 +3382,7 @@ mod testy {
         assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
         let u = zainstalowany(&t, &m);
-        *m.aktualizacja.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu aktualizacji (brak)"));
-        *m.aktualizacja.borrow_mut() = Some(WynikModulu::Wynik(0));
         assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 0);
-    }
-
-    #[test]
-    fn test_polecenie_uninstall() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let a = ArgumentyTestowe::default();
-        let u = uklad_test(&t.sciezka().join("j"));
-        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
-        let err = m.err_tekst();
-        assert!(err.contains("brak modułu odinstalowania (brak)"), "{err}");
-        assert!(err.contains("ręcznie"), "{err}");
-        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::Wynik(1));
-        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
-    }
-
-    #[test]
-    fn test_polecenie_komputer() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        let reszta = vec!["on".to_owned(), "--w-tle".to_owned()];
-        *m.komputer.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu Komputera (brak)"));
-        *m.komputer.borrow_mut() = Some(WynikModulu::Wynik(3));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 3);
-        *m.komputer.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 2);
     }
 
     #[test]
@@ -4220,7 +3395,7 @@ mod testy {
             tryb: "pelny".to_owned(),
             ..Default::default()
         };
-        *m.hermes.borrow_mut() = Some(hermes_wynik_test());
+        *m.hermes.borrow_mut() = hermes_wynik_test();
         m.na_pierwszym_planie.replace(Some(7));
         let reszta = vec!["-q".to_owned(), "hej".to_owned()];
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 7);
@@ -4282,8 +3457,8 @@ mod testy {
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
     }
 
-    fn hermes_wynik_test() -> WynikModulu<Vec<String>> {
-        WynikModulu::Wynik(vec![
+    fn hermes_wynik_test() -> Vec<String> {
+        vec![
             "python".into(),
             "-m".into(),
             "hermes_cli.main".into(),
@@ -4293,7 +3468,7 @@ mod testy {
             "--yolo".into(),
             "-q".into(),
             "hej".into(),
-        ])
+        ]
     }
 
     fn czy_checkout(checkout: &Path, oczekiwana: &str) -> bool {
@@ -4768,19 +3943,18 @@ mod testy {
             akcja: Some("off".to_owned()),
             ..Default::default()
         };
-        *m.autostart_wylacz.borrow_mut() = Some(WynikAutostartu::BrakModulu("brak".to_owned()));
+        *m.autostart_wylacz.borrow_mut() = Some(blad_autostartu_test());
+        m.err.borrow_mut().clear();
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu autostartu (brak)"));
+        assert!(m.err_tekst().contains("BŁĄD: Brak usług"));
         let a = ArgumentyTestowe {
             akcja: Some("status".to_owned()),
             ..Default::default()
         };
-        *m.autostart_status.borrow_mut() = Some(WynikModulu::Wynik(json!({"wlaczony": false, "opis": "wyłączony"})));
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": false, "opis": "wyłączony"});
         m.out.borrow_mut().clear();
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 0);
         assert!(m.out_tekst().contains("Autostart: wyłączony"));
-        *m.autostart_status.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
     }
 
     fn blad_autostartu_test() -> WynikAutostartu {
@@ -4884,49 +4058,9 @@ mod testy {
     }
 
     #[test]
-    fn test_sprawdz_python() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        m.sys_wersja.set((3, 11, 0));
-        let w = sprawdz_python(&u, &m).unwrap();
-        assert_eq!(w["stan"], json!("blad"));
-        assert!(w["opis"].as_str().unwrap().contains("za stary"));
-        m.sys_wersja.set((3, 13, 0));
-        let w = sprawdz_python(&u, &m).unwrap();
-        assert_eq!(w["stan"], json!("ok"));
-        let u2 = zainstalowany(&t, &m);
-        let exe = t.sciezka().join("python3");
-        let jarva = t.sciezka().join("jarva-python");
-        fs::write(&exe, b"").unwrap();
-        fs::write(&jarva, b"").unwrap();
-        *m.sys_exe.borrow_mut() = exe.to_string_lossy().into_owned();
-        *m.python_jarva.borrow_mut() = jarva;
-        let w = sprawdz_python(&u2, &m).unwrap();
-        assert_eq!(w["stan"], json!("uwaga"));
-        assert!(w["rada"].as_str().unwrap().contains("jarvo doctor"));
-        *m.python_jarva.borrow_mut() = exe;
-        let w = sprawdz_python(&u2, &m).unwrap();
-        assert_eq!(w["stan"], json!("ok"));
-    }
-
-    #[test]
     fn test_sprawdz_sqlite() {
         let t = Katalog::nowy();
         let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        m.sqlite_info.set((3, 50, 0));
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("blad"));
-        assert!(w[0]["opis"].as_str().unwrap().contains("WAL-reset"));
-        m.sqlite_info.set((3, 53, 0));
-        m.fts5.set(false);
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("blad"));
-        assert!(w[0]["opis"].as_str().unwrap().contains("FTS5"));
-        m.fts5.set(true);
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("ok"));
         let u2 = zainstalowany(&t, &m);
         let checkout = t.sciezka().join("hermes");
         fs::create_dir_all(&checkout).unwrap();
@@ -5312,12 +4446,6 @@ mod testy {
         });
         *m.katalog_aplikacji.borrow_mut() = repo();
         *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
-        m.sys_wersja.set((3, 13, 0));
-        *m.sys_exe.borrow_mut() = "/usr/bin/python3".to_owned();
-        *m.python_jarva.borrow_mut() = PathBuf::from("/usr/bin/python3");
-        *m.sqlite_wersja.borrow_mut() = "3.53.0".to_owned();
-        m.sqlite_info.set((3, 53, 0));
-        m.fts5.set(true);
         *m.dodatki_sprawdzenie.borrow_mut() = json!({
             "nazwa": "profil instalacji", "stan": "ok", "opis": "pełna", "rada": ""
         });

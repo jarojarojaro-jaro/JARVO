@@ -32,9 +32,6 @@ use jarvo_fundament::tekst::sekret;
 /// Ścieżka pliku zmiennych buildu względem `<root>/build` (`host/srodowisko.json`).
 pub const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
 
-/// Wzór nazwy zmiennej przyjmowanej z buildu: wielkie litery, cyfry i podkreślenie, od litery, do 64 znaków.
-pub const WZOR_NAZWY_ZMIENNEJ: &str = r"[A-Z][A-Z0-9_]{0,63}";
-
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
 /// os.environ są wielkimi literami (NPM_CONFIG_PREFIX).
@@ -762,24 +759,6 @@ mod testy {
 
     fn wartosc_z_napisu(s: &str) -> Value {
         serde_json::from_str(s).unwrap()
-    }
-
-    #[test]
-    fn wczytaj_json_czyta_slownik_i_ignoruje_bledy() {
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("dane.json");
-        fs::write(&p, b"\xef\xbb\xbf{\r\n  \"b\": 1,\r\n  \"a\": 2\r\n}").unwrap();
-        let dane = wczytaj_json(&p);
-        let klucze: Vec<&String> = dane.as_object().unwrap().keys().collect();
-        assert_eq!(klucze, ["b", "a"]);
-        assert_eq!(dane["a"], json!(2));
-        fs::write(&p, "[1, 2]").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        fs::write(&p, "{zly").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        fs::write(&p, b"{\"a\": \"\xff\"}").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        assert_eq!(wczytaj_json(&t.sciezka().join("nie-ma.json")), json!({}));
     }
 
     #[test]

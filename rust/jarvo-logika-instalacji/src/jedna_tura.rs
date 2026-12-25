@@ -24,8 +24,6 @@ use jarvo_fundament::sciezka::zlacz;
 use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
 
-/// Domyślna etykieta silnika.
-pub const ETYKIETA: &str = "?";
 /// Proces w osobnej grupie: Stop i zamknięcie sięgają też jego potomków.
 pub const NOWA_GRUPA: bool = true;
 /// Czas na wyjście procesu w `kod` (sekundy).
@@ -164,16 +162,6 @@ pub fn usun_prompt(plik: &Path) -> Result<(), Blad> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(Blad::systemu(e, &p)),
     }
-}
-
-/// Katalog roboczy procesu: `w.cwd`, gdy istnieje, inaczej `Path.home()`.
-pub fn cwd(w_cwd: Option<&Path>) -> Result<PathBuf, Blad> {
-    if let Some(p) = w_cwd
-        && p.is_dir()
-    {
-        return Ok(system::pathlib(p.as_os_str()));
-    }
-    system::dom()
 }
 
 fn wstaw_do_env(env: &mut Vec<(OsString, OsString)>, klucz: OsString, wartosc: OsString) {
@@ -478,10 +466,10 @@ impl CzytnikLinii {
     }
 }
 
-/// Tłumacz zdarzeń silnika (w Pythonie `Tlumacz` groka albo agy).
+/// Tłumacz zdarzeń silnika (grok albo agy).
 pub trait Tlumacz {
-    /// `tl.zdarzenie(e)`; `None` = wyjątek (linia pomijana).
-    fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>>;
+    /// Zdarzenie silnika na listę zdarzeń wspólnego słownika.
+    fn zdarzenie(&mut self, e: &Value) -> Vec<Value>;
     /// `tl.model` jako napis ("" gdy brak albo fałsz).
     fn model(&mut self) -> String;
 }
@@ -499,14 +487,7 @@ pub fn czytaj_stdout(
         let Ok(e) = serde_json::from_str::<Value>(&linia) else {
             continue;
         };
-        let zdarzenia = if e.is_object() {
-            match tl.zdarzenie(&e) {
-                Some(z) => z,
-                None => continue,
-            }
-        } else {
-            Vec::new()
-        };
+        let zdarzenia = if e.is_object() { tl.zdarzenie(&e) } else { Vec::new() };
         let model = tl.model();
         if !model.is_empty() {
             stan.lock().unwrap_or_else(|e| e.into_inner()).model = model;
@@ -593,7 +574,6 @@ struct StanProcesu {
 #[derive(Debug)]
 pub struct Proces {
     pid: u32,
-    nowa_grupa: bool,
     stan: Mutex<StanProcesu>,
 }
 
@@ -636,7 +616,6 @@ impl Proces {
         Ok((
             Proces {
                 pid,
-                nowa_grupa,
                 stan: Mutex::new(StanProcesu {
                     dziecko: Some(dziecko),
                     kod: None,
@@ -649,10 +628,6 @@ impl Proces {
 
     pub fn pid(&self) -> u32 {
         self.pid
-    }
-
-    pub fn nowa_grupa(&self) -> bool {
-        self.nowa_grupa
     }
 
     /// Kod wyjścia, gdy proces już się skończył; `None`, gdy jeszcze żyje.
@@ -934,18 +909,14 @@ mod testy {
 
     struct TlumaczTest {
         model: String,
-        blad_na: Option<String>,
     }
 
     impl Tlumacz for TlumaczTest {
-        fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>> {
-            if self.blad_na.as_deref() == e.get("zly").and_then(Value::as_str) {
-                return None;
-            }
+        fn zdarzenie(&mut self, e: &Value) -> Vec<Value> {
             if e.get("type").and_then(Value::as_str) == Some("result") {
-                return Some(vec![json!({"type": "prompt_result", "status": "completed"})]);
+                return vec![json!({"type": "prompt_result", "status": "completed"})];
             }
-            Some(vec![json!({"type": "message", "tekst": e.get("tekst")})])
+            vec![json!({"type": "message", "tekst": e.get("tekst")})]
         }
 
         fn model(&mut self) -> String {
@@ -969,13 +940,11 @@ mod testy {
         let kolejka = Kolejka::nowa();
         let dane = b"{\"tekst\":\"a\"}\n\
                      nie-json\n\
-                     {\"zly\":\"tak\"}\n\
                      {\"type\":\"result\"}\n\
                      [1,2]\n";
         let czytnik = CzytnikLinii::nowy(io::Cursor::new(dane.to_vec()));
         let mut tl = TlumaczTest {
             model: "grok-4.7".into(),
-            blad_na: Some("tak".into()),
         };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         czytaj_stdout(czytnik, &stan, &kolejka, &mut tl, &mut przerwanie).unwrap();
@@ -1009,10 +978,7 @@ mod testy {
         let stan = Mutex::new(stan);
         let kolejka = Kolejka::nowa();
         let czytnik = CzytnikLinii::nowy(io::Cursor::new(b"".to_vec()));
-        let mut tl = TlumaczTest {
-            model: String::new(),
-            blad_na: None,
-        };
+        let mut tl = TlumaczTest { model: String::new() };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         czytaj_stdout(czytnik, &stan, &kolejka, &mut tl, &mut przerwanie).unwrap();
         let zdarzenie = kolejka.odbierz(0.0, &mut przerwanie).unwrap().unwrap();

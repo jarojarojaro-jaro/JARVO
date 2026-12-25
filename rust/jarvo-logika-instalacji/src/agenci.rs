@@ -3,8 +3,7 @@
 //! Logika bez Pythona: wpisy `fleet.yaml` w `<dane>/jarvo/agenci`, `SOUL.md` agenta, stan wdrożenia
 //! (`<dane>/jarvo/state/agenci-wdrozenie.json`), prośba o wdrożenie (`<dane>/jarvo/state/agenci-request`) oraz
 //! wdrożenie floty z czekaniem na koniec pracy agentów. Zależności z innych modułów Jarva (`aktualizacja`,
-//! `wiedza_cli`, `instalator`, `odinstalowanie`) przychodzą przez interfejs zwrotny: wiązanie Pythona woła
-//! prawdziwych sąsiadów z umowy.
+//! `wiedza_cli`, `instalator`, `odinstalowanie`) przychodzą przez interfejs zwrotny ze skrzynki `jarvo-agenci`.
 
 use std::collections::HashSet;
 use std::fmt;
@@ -51,74 +50,6 @@ pub const NAGLOWEK: &str = "# Agenci właściciela (jarvo agent nowy, panel: Ust
 /// Słowa zajęte w rozmowie poza nazwami floty z buildu.
 pub const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
 const ZLECENIE: &str = "Wdrożenie zlecone: Jarvo zbuduje flotę, gdy agenci skończą bieżącą pracę (kilka minut). Potem agent ma własną rozmowę w lewej kolumnie panelu. Stan: jarvo agent lista.";
-
-/// Opis argumentu polecenia `jarvo agent`.
-#[derive(Debug)]
-pub struct Argument {
-    pub nazwa: &'static str,
-    pub help: &'static str,
-    pub metavar: Option<&'static str>,
-    pub required: bool,
-    pub akcja: Option<&'static str>,
-}
-
-/// Opis podpolecenia `jarvo agent`.
-#[derive(Debug)]
-pub struct Podpolecenie {
-    pub nazwa: &'static str,
-    pub help: &'static str,
-    pub argumenty: &'static [Argument],
-    pub funkcja: &'static str,
-}
-
-const fn arg(n: &'static str, h: &'static str, m: Option<&'static str>, r: bool, a: Option<&'static str>) -> Argument {
-    Argument {
-        nazwa: n,
-        help: h,
-        metavar: m,
-        required: r,
-        akcja: a,
-    }
-}
-
-const fn cmd(n: &'static str, h: &'static str, a: &'static [Argument], f: &'static str) -> Podpolecenie {
-    Podpolecenie {
-        nazwa: n,
-        help: h,
-        argumenty: a,
-        funkcja: f,
-    }
-}
-
-/// Pomoc polecenia `jarvo agent`.
-pub const POMOC_AGENTA: &str = "własni agenci: nowy, lista, wdroz (ta sama droga co Nowy agent w panelu)";
-/// Ustawienia podparsera `jarvo agent`.
-pub const SUBPARSERY: [(&str, &str); 3] = [
-    ("dest", "agent_polecenie"),
-    ("metavar", "polecenie"),
-    ("title", "polecenia"),
-];
-const H_NOWY: &str = "nowy agent z własną rozmową w panelu (zapis w danych właściciela i wdrożenie)";
-const H_NAZWA: &str = "nazwa agenta w panelu, np. FutureDoze";
-const H_ROLA: &str = "krótki opis roli, jednym zdaniem";
-const H_INSTR: &str = "instrukcja agenta z pliku (Markdown albo tekst); - = wejście";
-const H_TERAZ: &str = "wdróż od razu w tym terminalu (domyślnie robi to pomocnik)";
-const H_LISTA: &str = "agenci właściciela i stan wdrożenia";
-const H_JSON: &str = "wynik w JSON";
-const H_WDROZ: &str = "build i instalacja floty z agentami właściciela, gdy nic nie pracuje";
-const ARG_NOWY: [Argument; 4] = [
-    arg("--nazwa", H_NAZWA, None, true, None),
-    arg("--rola", H_ROLA, None, true, None),
-    arg("--instrukcja", H_INSTR, Some("PLIK"), false, None),
-    arg("--teraz", H_TERAZ, None, false, Some("store_true")),
-];
-const ARG_LISTA: [Argument; 1] = [arg("--json", H_JSON, None, false, Some("store_true"))];
-/// Podpolecenia `jarvo agent nowy|lista|wdroz`.
-pub const POLECENIA: [Podpolecenie; 3] = [
-    cmd("nowy", H_NOWY, &ARG_NOWY, "polecenie_nowy"),
-    cmd("lista", H_LISTA, &ARG_LISTA, "polecenie_lista"),
-    cmd("wdroz", H_WDROZ, &[], "polecenie_wdroz"),
-];
 
 /// Zły wpis nowego agenta: komunikat po polsku (`pl`) i angielsku (`en`) dla panelu i terminala.
 #[derive(Debug, Clone, PartialEq, Eq)]

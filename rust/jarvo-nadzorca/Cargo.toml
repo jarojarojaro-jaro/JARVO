@@ -9,23 +9,24 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 jarvo-argumenty = { path = "../jarvo-argumenty" }
-jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-kanal = { path = "../jarvo-kanal" }
+jarvo-local-ai = { path = "../jarvo-local-ai" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
 jarvo-logika-wiedzy.workspace = true
 jarvo-narzedzia.workspace = true
-jarvo-telefon = { path = "../jarvo-telefon" }
 regex.workspace = true
 serde_json.workspace = true
-url.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Console"] }
+
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]
 workspace = true

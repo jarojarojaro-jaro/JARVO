@@ -9,8 +9,8 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, IsTerminal, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
-use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use tar::EntryType;
@@ -149,9 +149,9 @@ pub fn sha256_pliku(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) ->
     plik_hex(p, przerwanie)
 }
 
-/// Pasek postępu: procent, MB i prędkość; wspólny dla pobierania i klasy `_Pasek` z Pythona.
+/// Pasek postępu: procent, MB i prędkość.
 #[derive(Debug)]
-pub struct Pasek {
+struct Pasek {
     nazwa: String,
     razem: Option<i64>,
     mam: i64,
@@ -162,37 +162,25 @@ pub struct Pasek {
     start: i64,
 }
 
-static POCZATEK_PASKA: LazyLock<Instant> = LazyLock::new(Instant::now);
-
-fn sekundy_od_poczatku(t: Instant) -> f64 {
-    t.saturating_duration_since(*POCZATEK_PASKA).as_secs_f64()
-}
-
 impl Pasek {
-    pub fn nowy<E>(nazwa: String, razem: Option<i64>, start: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<Self, E> {
-        let tty = wyjscie.isatty()?;
-        Ok(Self::nowy_tty(nazwa, razem, start, tty))
-    }
-
-    pub fn nowy_tty(nazwa: String, razem: Option<i64>, start: i64, tty: bool) -> Self {
-        std::sync::LazyLock::force(&POCZATEK_PASKA);
-        Pasek {
+    fn nowy<E>(nazwa: String, razem: Option<i64>, start: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<Self, E> {
+        Ok(Pasek {
             nazwa,
             razem,
             mam: start,
-            tty,
+            tty: wyjscie.isatty()?,
             t0: Instant::now(),
             ostatni: None,
             ostatni_proc: -10,
             start,
-        }
+        })
     }
 
     fn razem_znane(&self) -> Option<i64> {
         self.razem.filter(|&r| r != 0)
     }
 
-    pub fn dodaj<E>(&mut self, n: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
+    fn dodaj<E>(&mut self, n: i64, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         self.mam += n;
         let teraz = Instant::now();
         if self.tty
@@ -215,7 +203,7 @@ impl Pasek {
         self.pisz(false, wyjscie)
     }
 
-    pub fn pisz<E>(&mut self, koniec: bool, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
+    fn pisz<E>(&mut self, koniec: bool, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         let mb = self.mam as f64 / 1e6;
         let szybkosc = (self.mam - self.start) as f64 / 1e6 / self.t0.elapsed().as_secs_f64().max(1e-6);
         let tekst = if let Some(razem) = self.razem_znane() {
@@ -245,67 +233,11 @@ impl Pasek {
         wyjscie.oproznij()
     }
 
-    pub fn koniec<E>(&mut self, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
+    fn koniec<E>(&mut self, wyjscie: &mut dyn Wyjscie<E>) -> Result<(), E> {
         if self.tty || self.ostatni_proc < 100 {
             self.pisz(true, wyjscie)?;
         }
         Ok(())
-    }
-
-    pub fn nazwa(&self) -> &str {
-        &self.nazwa
-    }
-
-    pub fn razem(&self) -> Option<i64> {
-        self.razem
-    }
-
-    pub fn mam(&self) -> i64 {
-        self.mam
-    }
-
-    pub fn tty(&self) -> bool {
-        self.tty
-    }
-
-    pub fn start(&self) -> i64 {
-        self.start
-    }
-
-    pub fn ostatni_proc(&self) -> i64 {
-        self.ostatni_proc
-    }
-
-    pub fn t0(&self) -> f64 {
-        sekundy_od_poczatku(self.t0)
-    }
-
-    pub fn ostatni(&self) -> f64 {
-        self.ostatni.map_or(0.0, sekundy_od_poczatku)
-    }
-
-    pub fn ustaw_nazwe(&mut self, nazwa: String) {
-        self.nazwa = nazwa;
-    }
-
-    pub fn ustaw_razem(&mut self, razem: Option<i64>) {
-        self.razem = razem;
-    }
-
-    pub fn ustaw_mam(&mut self, mam: i64) {
-        self.mam = mam;
-    }
-
-    pub fn ustaw_tty(&mut self, tty: bool) {
-        self.tty = tty;
-    }
-
-    pub fn ustaw_start(&mut self, start: i64) {
-        self.start = start;
-    }
-
-    pub fn ustaw_ostatni_proc(&mut self, ostatni_proc: i64) {
-        self.ostatni_proc = ostatni_proc;
     }
 }
 

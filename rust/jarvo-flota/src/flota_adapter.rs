@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use serde_json::{Map, Value};
 
@@ -12,7 +12,7 @@ use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie, system};
 use jarvo_logika_instalacji::flota::{self, OpcjeFloty, ZaleznosciFloty, ZaleznosciProfili};
 use jarvo_logika_instalacji::lekki_profil;
-use jarvo_logika_instalacji::local_ai::{self, BrakModeli, ListaArg, PlanWynik};
+use jarvo_logika_instalacji::local_ai;
 use jarvo_logika_instalacji::srodowisko;
 
 use crate::pomoc::{app_domyslny, env_z_wartosci, losowy_hex, pisz_linie};
@@ -117,8 +117,7 @@ impl ZaleznosciProfili<Blad> for Profili {
     }
 
     fn local_ai_klucze(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        let mut op = LocalAiOp { u };
-        local_ai::klucze(u, &mut op)
+        jarvo_local_ai::klucze(u)
     }
 }
 
@@ -258,162 +257,6 @@ impl ZaleznosciFloty<Blad> for Floty {
     }
 }
 
-fn lista_opt(lista: ListaArg<'_>) -> Option<&Value> {
-    match lista {
-        ListaArg::Domyslna => None,
-        ListaArg::Wartosc(v) if v.is_null() => None,
-        ListaArg::Wartosc(v) => Some(v),
-    }
-}
-
-struct LocalAiOp<'a> {
-    u: &'a Uklad,
-}
-
-impl local_ai::Interfejs for LocalAiOp<'_> {
-    type Blad = Blad;
-    type Restart = (String, String);
-
-    fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Blad> {
-        let limit = if czas.is_finite() && czas > 0.0 {
-            Duration::try_from_secs_f64(czas).unwrap_or(Duration::from_secs(60))
-        } else {
-            return Ok(Err(BrakModeli::Cisza));
-        };
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(limit)
-            .timeout_read(limit)
-            .timeout_write(limit)
-            .build();
-        let mut zapytanie = agent.get(url);
-        if !klucz.is_empty() {
-            zapytanie = zapytanie.set("Authorization", &format!("Bearer {klucz}"));
-        }
-        let odpowiedz = match zapytanie.call() {
-            Ok(odpowiedz) => odpowiedz,
-            Err(ureq::Error::Status(401 | 403, _)) => return Ok(Err(BrakModeli::Klucz)),
-            Err(_) => return Ok(Err(BrakModeli::Cisza)),
-        };
-        use std::io::Read;
-        let mut dane = Vec::new();
-        Ok(match odpowiedz.into_reader().read_to_end(&mut dane) {
-            Ok(_) => Ok(dane),
-            Err(_) => Err(BrakModeli::Cisza),
-        })
-    }
-
-    fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
-        let klucz = jarvo_install_fleet::envfile::klucz_local_ai(&local_ai::ustawienie(self.u), &self.u.dane, adres);
-        local_ai::modele(adres, local_ai::CZAS_S, &klucz, self)
-    }
-
-    fn wywolaj_ustawienie(&mut self, u: &Uklad) -> Result<Value, Blad> {
-        Ok(local_ai::ustawienie(u))
-    }
-
-    fn wywolaj_wpis(&mut self, d: &Value, lista: ListaArg<'_>) -> Result<Value, Blad> {
-        local_ai::wpis(d, lista_opt(lista), self)
-    }
-
-    fn wywolaj_model_zapasowy(&mut self, u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<String, Blad> {
-        local_ai::model_zapasowy(u, d, lista_opt(lista))
-    }
-
-    fn wywolaj_zapasowy(&mut self, u: &Uklad, d: &Value, lista: ListaArg<'_>) -> Result<Value, Blad> {
-        local_ai::zapasowy(u, d, lista_opt(lista), self)
-    }
-
-    fn wywolaj_zapisz(&mut self, u: &Uklad, d: &Value, lista: &Value, domyslny: Option<bool>) -> Result<Value, Blad> {
-        let lista = if lista.is_null() { None } else { Some(lista) };
-        local_ai::zapisz_ustawienie(u, d, lista, domyslny.unwrap_or(false), self)
-    }
-
-    fn wywolaj_zapisz_i_ustaw(&mut self, u: &Uklad, d: &Value, co: &str, lista: ListaArg<'_>) -> Result<i64, Blad> {
-        local_ai::zapisz_i_ustaw(u, d, co, lista_opt(lista), self)
-    }
-
-    fn wywolaj_ustaw_w_profilach(&mut self, u: &Uklad, klucze: &Value) -> Result<Vec<String>, Blad> {
-        jarvo_install_fleet::klucze::w_profilach(&u.dane, klucze)
-    }
-
-    fn wywolaj_restart_bramy_gdy_wolno(&mut self, u: &Uklad) -> Result<Self::Restart, Blad> {
-        jarvo_telefon::restart_bramy_gdy_wolno(u)
-    }
-
-    fn wywolaj_restart_gdy_wolno(&mut self, u: &Uklad, co: &str) -> Result<i64, Blad> {
-        jarvo_telefon::restart_gdy_wolno(u, co).map(i64::from)
-    }
-
-    fn wywolaj_profil_lekkiego(&mut self) -> Result<String, Blad> {
-        Ok(lekki_profil::PROFIL.to_owned())
-    }
-
-    fn wywolaj_lekki_zapewnij(&mut self, u: &Uklad, d: &Value, lista: &Value) -> Result<Value, Blad> {
-        let mut sasiad = SasiadLocalAi { u };
-        lekki_profil::zapewnij(&mut sasiad, u, Some(d), Some(lista))
-    }
-
-    fn pisz(&mut self, tekst: &str) -> Result<(), Blad> {
-        pisz_linie(tekst)
-    }
-
-    fn plan_hf(&mut self, _app: &Path, _hf: &str, _u: &Uklad) -> Result<PlanWynik, Blad> {
-        Err(Blad::komunikat(
-            Rodzaj::LokalnyInstalator,
-            "planowanie instalacji lokalnej nie jest częścią adaptera floty",
-        ))
-    }
-
-    fn plan_instalacji(&mut self, _app: &Path, _model_id: &str, _u: &Uklad) -> Result<PlanWynik, Blad> {
-        Err(Blad::komunikat(
-            Rodzaj::LokalnyInstalator,
-            "planowanie instalacji lokalnej nie jest częścią adaptera floty",
-        ))
-    }
-
-    fn zainstaluj_lokalny(
-        &mut self,
-        _u: &Uklad,
-        _app: &Path,
-        _model_id: &str,
-        _hf: &str,
-        _domyslny: bool,
-    ) -> Result<PlanWynik, Blad> {
-        Err(Blad::komunikat(
-            Rodzaj::LokalnyInstalator,
-            "instalacja modelu lokalnego nie jest częścią adaptera floty",
-        ))
-    }
-
-    fn format_rozmiar(&mut self, bajty: i64) -> Result<String, Blad> {
-        Ok(jarvo_logika_instalacji::lokalny_instalator::format_rozmiar(bajty).0)
-    }
-
-    fn a_nazwa(&mut self) -> Result<Option<String>, Blad> {
-        Ok(None)
-    }
-
-    fn a_adres(&mut self) -> Result<Option<String>, Blad> {
-        Ok(None)
-    }
-
-    fn a_hf(&mut self) -> Result<String, Blad> {
-        Ok(String::new())
-    }
-
-    fn a_model(&mut self) -> Result<String, Blad> {
-        Ok(String::new())
-    }
-
-    fn a_plan(&mut self) -> Result<bool, Blad> {
-        Ok(false)
-    }
-
-    fn a_domyslny(&mut self) -> Result<bool, Blad> {
-        Ok(false)
-    }
-}
-
 struct SasiadLocalAi<'a> {
     u: &'a Uklad,
 }
@@ -446,8 +289,7 @@ impl lekki_profil::Sasiad for SasiadLocalAi<'_> {
     }
 
     fn wpis_local_ai(&mut self, d: &Value, lista: Option<&Value>) -> Result<Value, Blad> {
-        let mut op = LocalAiOp { u: self.u };
-        local_ai::wpis(d, lista, &mut op)
+        jarvo_local_ai::wpis(self.u, d, lista)
     }
 }
 

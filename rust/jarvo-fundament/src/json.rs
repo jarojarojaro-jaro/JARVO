@@ -414,6 +414,9 @@ pub fn float_json(v: &Value) -> Result<f64, Blad> {
 #[cfg(test)]
 mod testy {
     use super::*;
+    use crate::testowe::Katalog;
+    use serde_json::json;
+    use std::fs;
 
     #[test]
     fn liczby_i_jednostki_utf16() {
@@ -458,5 +461,59 @@ mod testy {
             dumps(&d, true, true, None),
             r#"{"a": {"a": [], "b": "\u0141"}, "z": 1e-05}"#
         );
+    }
+
+    #[test]
+    fn typ_i_prawdziwosc_jak_w_pythonie() {
+        for (v, typ, prawda) in [
+            (json!(null), "NoneType", false),
+            (json!(true), "bool", true),
+            (json!(false), "bool", false),
+            (json!(0), "int", false),
+            (json!(7), "int", true),
+            (json!(0.0), "float", false),
+            (json!(1.5), "float", true),
+            (json!(""), "str", false),
+            (json!("a"), "str", true),
+            (json!([]), "list", false),
+            (json!([0]), "list", true),
+            (json!({}), "dict", false),
+            (json!({"a": 1}), "dict", true),
+        ] {
+            assert_eq!((typ_pythona(&v), prawdziwa(&v)), (typ, prawda), "{v}");
+        }
+    }
+
+    #[test]
+    fn tekst_jak_str_w_pythonie() {
+        for (v, tekst) in [
+            (json!(null), "None"),
+            (json!(true), "True"),
+            (json!(12), "12"),
+            (json!(1.0), "1.0"),
+            (json!(1e16), "1e+16"),
+            (json!(0.0001), "0.0001"),
+            (json!(1.5e-5), "1.5e-05"),
+            (json!(-123.25), "-123.25"),
+            (json!("a'b"), "a'b"),
+            (json!(["x", 1, null]), "['x', 1, None]"),
+            (json!({"k": "v", "n": [true]}), "{'k': 'v', 'n': [True]}"),
+        ] {
+            assert_eq!(tekst_pythona(&v), tekst);
+        }
+    }
+
+    #[test]
+    fn wczytaj_json_czyta_slownik_i_ignoruje_bledy() {
+        let t = Katalog::nowy();
+        let p = t.sciezka().join("dane.json");
+        fs::write(&p, b"\xef\xbb\xbf{\r\n  \"b\": 1,\r\n  \"a\": 2\r\n}").unwrap();
+        let klucze: Vec<_> = wczytaj_json(&p).as_object().unwrap().keys().cloned().collect();
+        assert_eq!(klucze, ["b", "a"]);
+        for zly in [b"[1, 2]".as_slice(), b"{zly", b"{\"a\": \"\xff\"}"] {
+            fs::write(&p, zly).unwrap();
+            assert_eq!(wczytaj_json(&p), json!({}));
+        }
+        assert_eq!(wczytaj_json(&t.sciezka().join("nie-ma.json")), json!({}));
     }
 }
