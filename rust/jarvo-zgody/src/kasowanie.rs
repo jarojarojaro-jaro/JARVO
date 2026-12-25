@@ -3,7 +3,6 @@
 //! obsługuje `crate::python::kasowania_pythona`, a my udostępniamy `zabijanie_pid` i `zagniezdzone_polecenie`.
 
 use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENIA_PUSTE};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -1196,36 +1195,19 @@ pub fn bez_owijek(prog: &str, argi: &[Arg], cwd: Option<&str>, _dom: &str) -> (S
     (prog, argi.to_vec(), cwd, xargs)
 }
 
-fn rm(argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
+fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut po_kreskach = false;
-    let mut powershell = false;
-    let mut cele: Vec<Cow<Arg>> = Vec::new();
+    let mut cele: Vec<&Arg> = Vec::new();
     for a in argi {
-        // `rm` w PowerShellu to Remove-Item: `-Recurse`, `-Force` i `-Path:cel` nie są opcjami rm z Uniksa
-        if !po_kreskach
-            && let Some((o, po_dwukropku)) = parametr_ps(a)
-            && (o.len() > 1 || po_dwukropku.is_some())
-            && skrot_ps(&o, PARAMETRY_REMOVE_ITEM)
-        {
-            powershell = true;
-            if "recurse".starts_with(&o) {
-                rek = przelacznik(&po_dwukropku) != Some(false);
-            } else if "force".starts_with(&o) {
-                wym = przelacznik(&po_dwukropku) != Some(false);
-            } else {
-                cele.extend(po_dwukropku.map(Cow::Owned));
-            }
-            continue;
-        }
         let t = a.plaski();
         let Some(s) = t.as_deref() else {
-            cele.push(Cow::Borrowed(a));
+            cele.push(a);
             continue;
         };
         if po_kreskach || s == "-" || !s.starts_with('-') {
-            cele.push(Cow::Borrowed(a));
+            cele.push(a);
         } else if s == "--" {
             po_kreskach = true;
         } else if s.starts_with("--") {
@@ -1241,17 +1223,7 @@ fn rm(argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: &str, wynik: &mut Vec<
     } else {
         "rm".to_string()
     };
-    if powershell {
-        if cele.is_empty() {
-            wynik.push(nowe_kasowanie("rm", "xargs", None, "", rek, wym, false));
-        }
-        cele = cele
-            .iter()
-            .flat_map(|a| cele_windows(a, jezyk, false))
-            .map(Cow::Owned)
-            .collect();
-    }
-    for a in &cele {
+    for a in cele {
         dodaj_cel(
             wynik,
             a,
@@ -1625,7 +1597,7 @@ pub fn kasowania_polecenia(
     }
     let teksty: Vec<Option<String>> = argi.iter().map(|a| a.plaski()).collect();
     if prog == "rm" {
-        rm(&argi, p.jezyk, cwd.as_deref(), dom, wynik);
+        rm(&argi, cwd.as_deref(), dom, wynik);
     } else if prog == "unlink" {
         for a in &argi {
             if !a.plaski().unwrap_or_default().starts_with('-') {
@@ -2072,28 +2044,31 @@ fn polecenie_windows(
     wynik: &mut Vec<Kasowanie>,
     glebokosc: usize,
 ) -> bool {
-    // `rmdir` i `kill` są też w Uniksie: po opcji widać, które to
-    let rmdir_windows = || {
+    // `rm`, `rmdir` i `kill` są też w Uniksie: po opcji widać, które to, a w PowerShellu znaczą zawsze jedno
+    let parametry_ps = |nazwy: &[&str]| {
+        p.jezyk == Jezyk::PowerShell
+            || argi
+                .iter()
+                .take_while(|a| a.tekst.as_deref() != Some("--"))
+                .filter_map(parametr_ps)
+                .any(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, nazwy))
+    };
+    let rmdir_cmd = || {
         argi.iter().any(|a| {
             let opcje = opcje_cmd(a);
-            let cmd = opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1));
-            (cmd && opcje.iter().any(|(o, _)| o == "s"))
-                || parametr_ps(a)
-                    .is_some_and(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, PARAMETRY_REMOVE_ITEM))
+            opcje.iter().any(|(o, _)| o == "s") && opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1))
         })
     };
-    // samo `-n` i `-i` może być opcją z Uniksa, ale w PowerShellu `kill` to zawsze Stop-Process
-    let kill_windows = || {
-        let mut parametry = argi.iter().filter_map(parametr_ps);
-        p.jezyk == Jezyk::PowerShell
-            || parametry
-                .any(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, &["name", "processname", "id", "force"]))
-    };
-    if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
+    if KASUJACE_WINDOWS.contains(&prog)
+        || (matches!(prog, "rm" | "rmdir") && parametry_ps(PARAMETRY_REMOVE_ITEM))
+        || (prog == "rmdir" && rmdir_cmd())
+    {
         usun_windows(prog, argi, p.jezyk, cwd, dom, wynik);
     } else if prog == "taskkill" {
         taskkill(argi, wynik);
-    } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
+    } else if ZABIJAJACE_WINDOWS.contains(&prog)
+        || (prog == "kill" && parametry_ps(&["name", "processname", "id", "force"]))
+    {
         stop_process(argi, wynik);
         // pwsh na Linuksie i macOS woła tu `kill` z Uniksa (`kill -9 -1`)
         let sygnal = argi.first().and_then(Arg::plaski);
@@ -2274,7 +2249,8 @@ fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: 
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        let opcje = opcje_cmd(a);
+        // `rm` nie jest poleceniem cmd, więc `/s` to dla niego ścieżka
+        let opcje = if prog == "rm" { Vec::new() } else { opcje_cmd(a) };
         if matches!(opcje.as_slice(), [(o, None)] if o == "?") && argi.len() == 1 {
             return;
         }
@@ -2287,7 +2263,11 @@ fn usun_windows(prog: &str, argi: &[Arg], jezyk: Jezyk, cwd: Option<&str>, dom: 
             cele.extend(cele_windows(a, jezyk, false));
             continue;
         };
-        if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
+        // pwsh na Linuksie i macOS woła `rm` z Uniksa: `-rf`, `--recursive`
+        if prog == "rm" && (o.starts_with('-') || o.chars().all(|z| "rfidv".contains(z))) {
+            rek = rek || o == "-recursive" || (!o.starts_with('-') && o.contains('r'));
+            wym = wym || o == "-force" || (!o.starts_with('-') && o.contains('f'));
+        } else if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
             if przelacznik(&po_dwukropku) == Some(true) {
                 return;
             }
@@ -3761,6 +3741,56 @@ mod testy {
             (40, 10, "notepad.exe"),
         ];
         assert_eq!(chronione_pidy(&lista, 23), [20, 21, 22, 23]);
+    }
+
+    #[test]
+    fn rm_z_powershella_zna_wszystkie_parametry_remove_item() {
+        // to samo polecenie z `rm` i z `ri` dostaje tę samą decyzję, wołane z basha i z PowerShella
+        for (oczekiwane, parametry) in [
+            ("approve", "-Recurse -Force -Confirm:$false jarvo-nie-ma"),
+            ("approve", "-Recurse -Force jarvo-nie-ma -Confirm:$false"),
+            (
+                "approve",
+                "-Recurse -Force -Verbose:$true -ErrorAction:SilentlyContinue jarvo-nie-ma",
+            ),
+            ("approve", "-Recurse -Force -Exclude ~ jarvo-nie-ma"),
+            ("approve", "-Recurse -Force -WhatIf ~"),
+            ("block", "-Recurse -Force -Confirm:$false ~"),
+            ("block", "-Recurse -Confirm:$false -Path:~/.ssh"),
+            ("block", "-Recurse -WhatIf:$false ~"),
+            ("block", "-Recurse -Force -Confirm:$false $cel"),
+            ("block", "-Recurse -Force"),
+        ] {
+            for prog in ["rm", "ri"] {
+                let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+                let kod = format!("{prog} {parametry}").replace("jarvo-nie-ma", &format!("{katalog}/jarvo-nie-ma"));
+                let polecenie = format!("powershell -c '{kod}'");
+                assert_eq!(decyzja(&polecenie), oczekiwane, "{polecenie}");
+                assert_eq!(decyzja(&kod), oczekiwane, "{kod}");
+            }
+        }
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -c 'Get-ChildItem ~ | rm'",
+                "pwsh -c 'rm -rf ~'",
+                "pwsh -c 'rm -r -f ~/.ssh'",
+                "pwsh -c 'rm --recursive --force ~'",
+                "rm -rf ~",
+                "rm -rf -- -x ~",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let katalog = std::env::temp_dir().to_string_lossy().replace('\\', "/");
+        let zle = inaczej(
+            "approve",
+            &[
+                &format!("rm -rf {katalog}/jarvo-nie-ma"),
+                &format!("pwsh -c 'rm -rf {katalog}/jarvo-nie-ma'"),
+                "rm -- -force",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
     }
 
     #[test]
