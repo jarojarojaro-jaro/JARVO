@@ -383,6 +383,11 @@ fn format_czas(sekundy: f64) -> String {
         .unwrap_or_default()
 }
 
+/// Odczyt, zmiana i zapis jednego pliku idą pod zamkiem: bez niego dwa równoczesne zapisy gubiły jeden z nich.
+fn zamek_zapisu(u: &Uklad, nazwa: &str) -> Result<przenosne::Blokada, Blad> {
+    przenosne::Zamek::new(&u.stan.join(nazwa), true).zajmij(&mut || Ok(()))
+}
+
 /// Zapis nowego agenta właściciela (`SOUL.md`, potem wpis w `fleet.yaml`); zwraca wpis.
 pub fn nowy<E>(
     u: &Uklad,
@@ -419,6 +424,7 @@ pub fn nowy<E>(
     }
     let imie = format!("jarvo-{s}");
     let uchwyt: String = s.replace('-', "").chars().take(20).collect();
+    let _zamek = zamek_zapisu(u, "agenci-lista.lock").map_err(BladNowego::Rdzen)?;
     let mut agenci = lista(u).map_err(BladNowego::Agenta)?;
     let zajete = zajete(&agenci, u);
     let moje = [imie.clone(), s.clone(), uchwyt.clone(), zloz(&nazwa)];
@@ -474,6 +480,7 @@ pub fn stan(u: &Uklad) -> Value {
 
 /// Zapis stanu wdrożenia (`_zapisz_stan`): łączy z poprzednim stanem, ustawia `at` i zapisuje plik.
 pub fn zapisz_stan(u: &Uklad, pola: &[(&str, Value)], teraz: f64) -> Result<Value, Blad> {
+    let _zamek = zamek_zapisu(u, "agenci-wdrozenie.lock")?;
     let d = stan(u);
     let Value::Object(mut mapa) = d else {
         return Ok(d);
@@ -998,6 +1005,29 @@ mod testy {
         fs::write(u.jarvo_dane().join("state/agenci-request"), "1\n").unwrap();
         assert_eq!(stan(&u)["stan"], json!("czeka"));
         assert!(wez_prosbe(&u) && !prosba(&u) && !wez_prosbe(&u));
+    }
+
+    #[test]
+    fn rownoczesne_zapisy_agentow_i_stanu_nic_nie_gubia() {
+        const ILE: usize = 8;
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        let start = std::sync::Barrier::new(ILE);
+        std::thread::scope(|s| {
+            for i in 0..ILE {
+                let (u, start) = (&u, &start);
+                s.spawn(move || {
+                    let mut zegar = || Ok::<f64, BladTest>(0.0);
+                    start.wait();
+                    assert!(nowy(u, &format!("Agent {i}"), "rola", "", &mut zegar).is_ok());
+                    start.wait();
+                    zapisz_stan(u, &[(format!("pole{i}").as_str(), json!(i))], 1.0).unwrap();
+                });
+            }
+        });
+        assert_eq!(lista(&u).unwrap().len(), ILE);
+        // pola i `at`
+        assert_eq!(stan(&u).as_object().unwrap().len(), ILE + 1);
     }
 
     #[test]
