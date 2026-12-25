@@ -295,9 +295,8 @@ fn uruchom_sklep_check(args: &[String]) -> Result<i32, Blad> {
     };
     let opcje = sklep::opcje_z_pol(&pola);
     let mut zaleznosci = SklepZaleznosci;
-    let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let mut wyjscie = WyjscieCiche;
-    sklep::uruchom(&opcje, &mut zaleznosci, &mut przerwanie, &mut wyjscie)
+    sklep::uruchom(&opcje, &mut zaleznosci, &mut sygnaly::sprawdz, &mut wyjscie)
 }
 
 struct ZaleznosciNatywne;

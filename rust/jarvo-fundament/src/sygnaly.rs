@@ -63,7 +63,11 @@ impl Handlery {
             for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 // SAFETY: handler `obsluz` tylko zapisuje flagę atomową, co jest bezpieczne w obsłudze sygnału.
                 let stary = unsafe { libc::signal(sygnal, obsluz as *const () as libc::sighandler_t) };
-                if stary != libc::SIG_ERR {
+                if stary == libc::SIG_IGN {
+                    // `nohup` i polecenie w tle powłoki: sygnał dalej nic nie przerywa
+                    // SAFETY: przywracamy ignorowanie, które program odziedziczył.
+                    unsafe { libc::signal(sygnal, stary) };
+                } else if stary != libc::SIG_ERR {
                     poprzednie.push((sygnal, stary));
                 }
             }
@@ -111,7 +115,19 @@ mod testy {
     fn sygnal_przerywa_prace_a_sprzatanie_dobiega_konca() {
         const NAZWA: &str = "sygnaly::testy::sygnal_przerywa_prace_a_sprzatanie_dobiega_konca";
         if let Some(plik) = std::env::var_os("JARVO_PROBA_SYGNALU") {
+            let ignorowany = std::env::var_os("JARVO_PROBA_NOHUP").is_some();
+            for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                // SAFETY: obsługa odziedziczona jak pod `nohup` albo domyślna (testy w tle powłoki dziedziczą ignorowanie).
+                unsafe { libc::signal(sygnal, if ignorowany { libc::SIG_IGN } else { libc::SIG_DFL }) };
+            }
             let _handlery = Handlery::zainstaluj();
+            if ignorowany {
+                std::fs::write(&plik, "praca").unwrap();
+                std::thread::sleep(Duration::from_millis(600));
+                assert!(sprawdz().is_ok(), "sygnał ignorowany pod nohup przerwał pracę");
+                std::fs::write(&plik, "skończone").unwrap();
+                return;
+            }
             std::fs::write(&plik, "praca").unwrap();
             let koniec = Instant::now() + Duration::from_secs(20);
             while sprawdz().is_ok() && Instant::now() < koniec {
@@ -138,5 +154,23 @@ mod testy {
             assert!(dziecko.wait().unwrap().success(), "sygnał {sygnal} zabił program przed sprzątaniem");
             assert_eq!(std::fs::read_to_string(&plik).unwrap(), "posprzątane", "sygnał {sygnal}");
         }
+        // pod `nohup` zerwany terminal nie przerywa wgrania w połowie
+        let katalog = crate::testowe::Katalog::nowy();
+        let plik = katalog.sciezka().join("stan");
+        let mut dziecko = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAZWA, "--nocapture"])
+            .env("JARVO_PROBA_SYGNALU", &plik)
+            .env("JARVO_PROBA_NOHUP", "1")
+            .spawn()
+            .unwrap();
+        let koniec = Instant::now() + Duration::from_secs(10);
+        while std::fs::read_to_string(&plik).unwrap_or_default() != "praca" {
+            assert!(Instant::now() < koniec, "proces próby nie ruszył");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: sygnał do własnego procesu potomnego.
+        unsafe { libc::kill(dziecko.id() as libc::pid_t, libc::SIGHUP) };
+        assert!(dziecko.wait().unwrap().success());
+        assert_eq!(std::fs::read_to_string(&plik).unwrap(), "skończone");
     }
 }

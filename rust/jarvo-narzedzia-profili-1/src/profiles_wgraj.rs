@@ -1715,7 +1715,11 @@ fn z_polaczeniem<T, P: Polaczenie + ?Sized>(
 ) -> Result<T, Blad> {
     pol.otworz(przerwanie)?;
     let wynik = f(pol, info, przerwanie);
-    let zamkniecie = pol.zamknij(przerwanie);
+    // po Ctrl+C połączenie też trzeba zamknąć: przerwane zamknięcie zostawia zalogowane `ssh` w tle (limit 30 s)
+    let zamkniecie = match &wynik {
+        Ok(_) => pol.zamknij(przerwanie),
+        Err(_) => pol.zamknij(&mut || Ok(())),
+    };
     let wynik = wynik?;
     match zamkniecie {
         // Ctrl+C w trakcie zamykania przerywa całe polecenie
