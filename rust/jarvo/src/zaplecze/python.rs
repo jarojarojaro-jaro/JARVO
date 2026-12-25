@@ -1,37 +1,18 @@
 //! Interpretator instalacji dla `jarvo doctor`: ścieżka i wersja bez uruchamiania Pythona.
 //!
-//! Jarvo w Ruście nie działa na Pythonie; `sys_executable`, `sys_version_info` i wiersz „Python” doctora opisują
+//! Jarvo w Ruście nie działa na Pythonie; wiersz „Python” doctora opisuje
 //! wyłącznie interpreter środowiska Hermesa (`srodowisko::hermes_python`), nie Pythona z narzędzi. Wersję czytamy
 //! z `pyvenv.cfg` albo ze ścieżki katalogu wersji, nigdy przez wywołanie Pythona. Bez Hermesa doctor zgłasza
 //! „brak interpretera Hermesa”.
 
-use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use serde_json::Value;
 
-use jarvo_fundament::otoczenie;
 use jarvo_fundament::sciezka::tekst_sciezki;
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_logika_instalacji::srodowisko;
-
-/// Układ katalogów z otoczenia procesu, a gdy `JARVO_ROOT` jest nieczytelny dla `sciezki::uklad`, z katalogu kodu
-/// `<root>/program/app/<wersja>`.
-fn uklad_dla_app(app: &Path) -> Option<Uklad> {
-    if let Ok(u) = sciezki::uklad(&otoczenie::Proces) {
-        return Some(u);
-    }
-    let program = app.parent()?.parent()?;
-    if program.file_name()? != OsStr::new("program") {
-        return None;
-    }
-    let root = program.parent()?;
-    let mut env: HashMap<String, OsString> = HashMap::new();
-    env.insert("JARVO_ROOT".to_owned(), root.as_os_str().to_os_string());
-    sciezki::uklad(&env).ok()
-}
 
 fn hermes_checkout(biez: &Value) -> Option<PathBuf> {
     let hermes = biez.get("hermes")?.as_str()?;
@@ -47,23 +28,6 @@ fn python_z_biezacego(biez: &Value) -> Option<PathBuf> {
     python.is_file().then_some(python)
 }
 
-/// Python środowiska Hermesa aktywnej instalacji (albo instalacji wskazanej przez katalog kodu `app`).
-pub(crate) fn hermes_python_dla_app(app: &Path) -> Option<PathBuf> {
-    if let Some(u) = uklad_dla_app(app) {
-        let biez = srodowisko::biezace(&u);
-        if let Some(python) = python_z_biezacego(&biez) {
-            return Some(python);
-        }
-    }
-    if let Some(program) = app.parent().and_then(|p| p.parent()) {
-        let biez = srodowisko::biezace_programu(program);
-        if let Some(python) = python_z_biezacego(&biez) {
-            return Some(python);
-        }
-    }
-    None
-}
-
 fn hermes_python_z_ukladu(u: &Uklad) -> Option<PathBuf> {
     let biez = srodowisko::biezace(u);
     python_z_biezacego(&biez)
@@ -77,19 +41,6 @@ struct Interpreter {
 /// Rzeczywisty interpreter instalacji: wyłącznie środowisko Hermesa (bez Pythona z narzędzi).
 fn interpreter_instalacji(u: &Uklad) -> Option<Interpreter> {
     let sciezka = hermes_python_z_ukladu(u)?;
-    let wersja = wersja_pythona(&sciezka);
-    Some(Interpreter { sciezka, wersja })
-}
-
-fn interpreter_dla_app(app: &Path) -> Option<Interpreter> {
-    if let Some(u) = uklad_dla_app(app)
-        && let Some(interpreter) = interpreter_instalacji(&u)
-    {
-        return Some(interpreter);
-    }
-    let program = app.parent()?.parent()?;
-    let biez = srodowisko::biezace_programu(program);
-    let sciezka = python_z_biezacego(&biez)?;
     let wersja = wersja_pythona(&sciezka);
     Some(Interpreter { sciezka, wersja })
 }
@@ -177,7 +128,7 @@ fn wersja_z_pyvenv(python: &Path) -> Option<(i64, i64, i64)> {
     None
 }
 
-pub(crate) fn wersja_pythona(python: &Path) -> Option<(i64, i64, i64)> {
+fn wersja_pythona(python: &Path) -> Option<(i64, i64, i64)> {
     if let Some(w) = wersja_z_pyvenv(python) {
         return Some(w);
     }
@@ -221,16 +172,6 @@ pub(crate) fn diagnostyka(u: &Uklad) -> Value {
         );
     }
     jarvo_logika_instalacji::cli::wynik("Python", "ok", &format!("{wersja} ({sciezka})"), "")
-}
-
-pub(crate) fn sys_executable(app: &Path) -> String {
-    interpreter_dla_app(app)
-        .map(|i| tekst_sciezki(&i.sciezka))
-        .unwrap_or_default()
-}
-
-pub(crate) fn sys_version_info(app: &Path) -> (i64, i64, i64) {
-    interpreter_dla_app(app).and_then(|i| i.wersja).unwrap_or((0, 0, 0))
 }
 
 #[cfg(test)]

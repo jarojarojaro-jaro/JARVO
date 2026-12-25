@@ -1,8 +1,7 @@
 //! Wykonanie `jarvo_logika_instalacji::cli::Zaplecze` natywnie: strumienie, procesy, SQLite, instalator, dodatki, panel sieci,
 //! programy floty i kontrola zgód. Logika poleceń zostaje w skrzyniach logiki; tutaj nie ma Pythona dla Jarva.
 //!
-//! `Zaplecze.app` to katalog kodu Jarva (jak `instalator.APP` w oryginale): fallback dla `katalog_aplikacji` i punkt
-//! wyjścia do `current.json` przy odczycie interpretera Hermesa dla doctora.
+//! `Zaplecze.app` to katalog kodu Jarva (jak `instalator.APP` w oryginale): fallback dla `katalog_aplikacji`.
 
 mod python;
 mod yaml;
@@ -574,32 +573,12 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
         Ok(instalator::ODSWIEZ_PATH_PS.to_owned())
     }
 
-    fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad> {
-        Ok(python::sys_version_info(&self.app))
+    fn python_doctor(&self, u: &Uklad) -> Result<Value, Blad> {
+        Ok(python::diagnostyka(u))
     }
 
-    fn sys_executable(&self) -> Result<String, Blad> {
-        Ok(python::sys_executable(&self.app))
-    }
-
-    fn sqlite_wersja(&self) -> Result<String, Blad> {
-        Ok(wersja_sqlite().0)
-    }
-
-    fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad> {
-        Ok(wersja_sqlite().1)
-    }
-
-    fn fts5_ok(&self) -> Result<bool, Blad> {
-        Ok(fts5_dziala())
-    }
-
-    fn python_doctor(&self, u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(Some(python::diagnostyka(u)))
-    }
-
-    fn sqlite_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(Some(sqlite_doctor_wynik()?))
+    fn sqlite_doctor(&self) -> Result<Value, Blad> {
+        sqlite_doctor_wynik()
     }
 
     fn uruchom_argv(&self, argv: &[String]) -> Result<Uruchomienie, Blad> {
@@ -745,11 +724,6 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
 
     fn ustawienia(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
         instalator::ustawienia(u).map_err(blad_z_blad_i)
-    }
-
-    fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad> {
-        let sw = SwiatNatywny::nowy(self.app.clone()).z_pythonem_biezacym(python::hermes_python_dla_app(&self.app));
-        instalator::python_jarva(u, true, WINDOWS, &sw).map_err(blad_z_blad_i)
     }
 
     fn head_gita(&self, katalog: &Path) -> Result<Option<String>, Blad> {

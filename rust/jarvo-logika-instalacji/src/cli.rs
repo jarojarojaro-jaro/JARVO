@@ -232,21 +232,10 @@ pub trait Zaplecze {
     fn strftime(&self, format: &str) -> Result<String, Blad>;
     fn log_startu(&self) -> Result<String, Blad>;
     fn odswiez_path_ps(&self) -> Result<String, Blad>;
-    fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad>;
-    fn sys_executable(&self) -> Result<String, Blad>;
-    fn sqlite_wersja(&self) -> Result<String, Blad>;
-    fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad>;
-    fn fts5_ok(&self) -> Result<bool, Blad>;
-    /// Doctor: wiersz „Python” podany przez zaplecze bez Pythona; `None` liczy z `sys_version_info` i
-    /// `sys_executable` (PyO3 bez zmian).
-    fn python_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(None)
-    }
-    /// Doctor: pierwszy wiersz „SQLite” podany przez zaplecze bez Pythona; `None` liczy z `sqlite_wersja`,
-    /// `sqlite_wersja_info` i `fts5_ok` (PyO3 bez zmian).
-    fn sqlite_doctor(&self, _u: &Uklad) -> Result<Option<Value>, Blad> {
-        Ok(None)
-    }
+    /// Doctor: wiersz „Python” (interpreter środowiska Hermesa).
+    fn python_doctor(&self, u: &Uklad) -> Result<Value, Blad>;
+    /// Doctor: wiersz „SQLite” (SQLite wbudowany w binarkę).
+    fn sqlite_doctor(&self) -> Result<Value, Blad>;
     fn uruchom_argv(&self, argv: &[String]) -> Result<Uruchomienie, Blad>;
     fn parsuj(&self, argv: &[String]) -> Result<WynikParsowania, Blad>;
     fn blad_argumentow(&self, tekst: &str) -> Result<i32, Blad>;
@@ -265,7 +254,6 @@ pub trait Zaplecze {
     fn katalog_aplikacji(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn wersja_aplikacji(&self, app: &Path) -> Result<String, Blad>;
     fn ustawienia(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
-    fn python_jarva(&self, u: &Uklad) -> Result<PathBuf, Blad>;
     fn head_gita(&self, katalog: &Path) -> Result<Option<String>, Blad>;
     fn katalog_aliasow(&self, env: &Value) -> Result<Option<PathBuf>, Blad>;
     fn czytaj_env(&self, plik: &Path) -> Result<Value, Blad>;
@@ -1751,38 +1739,6 @@ pub fn sprawdz_miejsce(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
     z.sprawdz_miejsce(u)
 }
 
-/// `sprawdz_python`: wersja Pythona i zgodność z Pythonem Jarva.
-pub fn sprawdz_python(u: &Uklad, z: &dyn Zaplecze) -> Result<Value, Blad> {
-    if let Some(w) = z.python_doctor(u)? {
-        return Ok(w);
-    }
-    let (major, minor, micro) = z.sys_version_info()?;
-    let wersja = format!("{major}.{minor}.{micro}");
-    let exe = z.sys_executable()?;
-    if major < 3 || (major == 3 && minor < 12) {
-        return Ok(wynik(
-            "Python",
-            "blad",
-            &format!("{wersja} ({exe}) jest za stary"),
-            "Polecenie jarvo potrzebuje Pythona 3.12+: uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo (Python 3.13 z instalacji).",
-        ));
-    }
-    let jarva = z.python_jarva(u)?;
-    if zainstalowane(u) {
-        let a = system::realpath(OsStr::new(exe.as_str())).map_err(Blad::bez_sciezki)?;
-        let b = system::realpath(jarva.as_os_str()).map_err(Blad::bez_sciezki)?;
-        if system::normcase(a.as_os_str()) != system::normcase(b.as_os_str()) {
-            return Ok(wynik(
-                "Python",
-                "uwaga",
-                &format!("{wersja} ({exe}), a nie Python Jarva ({})", tekst_sciezki(&jarva)),
-                "Doctor działa na innym Pythonie niż polecenie jarvo: wyniki SQLite mogą się różnić. Uruchom `jarvo doctor` z nowego terminala.",
-            ));
-        }
-    }
-    Ok(wynik("Python", "ok", &format!("{wersja} ({exe})"), ""))
-}
-
 fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
     let czesci: Vec<&str> = w.split('.').collect();
     if czesci.len() != 3 {
@@ -1804,37 +1760,7 @@ fn czy_wersja_sqlite(w: &str) -> Option<[i64; 3]> {
 
 /// `sprawdz_sqlite`: wersja SQLite z FTS5 i SQLite środowiska Hermesa.
 pub fn sprawdz_sqlite(u: &Uklad, z: &dyn Zaplecze) -> Result<Vec<Value>, Blad> {
-    let mut wyniki = Vec::new();
-    if let Some(w) = z.sqlite_doctor(u)? {
-        wyniki.push(w);
-    } else {
-        let wersja = z.sqlite_wersja()?;
-        let (a, b, c) = z.sqlite_wersja_info()?;
-        if !sqlite_ok(&[a, b, c]) {
-            let exe = z.sys_executable()?;
-            let minimum = SQLITE_MIN.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(".");
-            wyniki.push(wynik(
-                "SQLite",
-                "blad",
-                &format!("{wersja} w {exe}: ma błąd WAL-reset (potrzebne {minimum}+)"),
-                "Polecenie jarvo ma działać na Pythonie z instalacji (python-build-standalone 20261021, SQLite 3.53): uruchom je przez jarvo.cmd albo ~/.local/bin/jarvo, a gdy to nie pomoże, zainstaluj ponownie.",
-            ));
-        } else if !z.fts5_ok()? {
-            wyniki.push(wynik(
-                "SQLite",
-                "blad",
-                &format!("{wersja}: brak FTS5 z remove_diacritics"),
-                "Wyszukiwanie skarbca bez polskich znaków nie zadziała: zainstaluj ponownie.",
-            ));
-        } else {
-            wyniki.push(wynik(
-                "SQLite",
-                "ok",
-                &format!("{wersja} z FTS5 (remove_diacritics)"),
-                "",
-            ));
-        }
-    }
+    let mut wyniki = vec![z.sqlite_doctor()?];
     let biez = srodowisko::biezace(u);
     let checkout_val = match &biez {
         Value::Object(mapa) => mapa.get("hermes").cloned(),
@@ -2507,7 +2433,7 @@ pub fn zbierz_diagnoze(u: &Uklad, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Re
     let mut wyniki = Vec::new();
     wyniki.push(sprawdz_korzen(u));
     wyniki.push(sprawdz_miejsce(u, z)?);
-    wyniki.push(sprawdz_python(u, z)?);
+    wyniki.push(z.python_doctor(u)?);
     wyniki.extend(sprawdz_sqlite(u, z)?);
     wyniki.push(sprawdz_uv(u, &app, z)?);
     wyniki.push(sprawdz_hermesa(u, &app, z)?);
@@ -2793,14 +2719,8 @@ mod testy {
         strftime: RefCell<String>,
         log_startu: RefCell<String>,
         odswiez_path_ps: RefCell<String>,
-        sys_wersja: Cell<(i64, i64, i64)>,
-        sys_exe: RefCell<String>,
-        sqlite_wersja: RefCell<String>,
-        sqlite_info: Cell<(i64, i64, i64)>,
-        fts5: Cell<bool>,
         katalog_aplikacji: RefCell<PathBuf>,
         wersja_aplikacji: RefCell<String>,
-        python_jarva: RefCell<PathBuf>,
         head_gita: RefCell<Option<String>>,
         katalog_aliasow: RefCell<Option<PathBuf>>,
         czytaj_env: RefCell<Value>,
@@ -2886,14 +2806,8 @@ mod testy {
                 strftime: RefCell::new("2026-10-25T10:00:00".to_owned()),
                 log_startu: RefCell::new("serwis-start.log".to_owned()),
                 odswiez_path_ps: RefCell::new("odswiez PATH".to_owned()),
-                sys_wersja: Cell::new((3, 13, 0)),
-                sys_exe: RefCell::new("/usr/bin/python3".to_owned()),
-                sqlite_wersja: RefCell::new("3.53.0".to_owned()),
-                sqlite_info: Cell::new((3, 53, 0)),
-                fts5: Cell::new(true),
                 katalog_aplikacji: RefCell::new(PathBuf::from("/app")),
                 wersja_aplikacji: RefCell::new("abc123def456".to_owned()),
-                python_jarva: RefCell::new(PathBuf::from("/usr/bin/python3")),
                 head_gita: RefCell::new(None),
                 katalog_aliasow: RefCell::new(None),
                 czytaj_env: RefCell::new(json!({})),
@@ -3175,20 +3089,11 @@ mod testy {
         fn odswiez_path_ps(&self) -> Result<String, Blad> {
             Ok(self.odswiez_path_ps.borrow().clone())
         }
-        fn sys_version_info(&self) -> Result<(i64, i64, i64), Blad> {
-            Ok(self.sys_wersja.get())
+        fn python_doctor(&self, _u: &Uklad) -> Result<Value, Blad> {
+            Ok(wynik("Python", "ok", "3.13.0", ""))
         }
-        fn sys_executable(&self) -> Result<String, Blad> {
-            Ok(self.sys_exe.borrow().clone())
-        }
-        fn sqlite_wersja(&self) -> Result<String, Blad> {
-            Ok(self.sqlite_wersja.borrow().clone())
-        }
-        fn sqlite_wersja_info(&self) -> Result<(i64, i64, i64), Blad> {
-            Ok(self.sqlite_info.get())
-        }
-        fn fts5_ok(&self) -> Result<bool, Blad> {
-            Ok(self.fts5.get())
+        fn sqlite_doctor(&self) -> Result<Value, Blad> {
+            Ok(wynik("SQLite", "ok", "3.53.0", ""))
         }
         fn uruchom_argv(&self, _argv: &[String]) -> Result<Uruchomienie, Blad> {
             Ok(self
@@ -3258,9 +3163,6 @@ mod testy {
         }
         fn ustawienia(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
             Ok(self.ustawienia.borrow().clone())
-        }
-        fn python_jarva(&self, _u: &Uklad) -> Result<PathBuf, Blad> {
-            Ok(self.python_jarva.borrow().clone())
         }
         fn head_gita(&self, _katalog: &Path) -> Result<Option<String>, Blad> {
             Ok(self.head_gita.borrow().clone())
@@ -4358,49 +4260,9 @@ mod testy {
     }
 
     #[test]
-    fn test_sprawdz_python() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        m.sys_wersja.set((3, 11, 0));
-        let w = sprawdz_python(&u, &m).unwrap();
-        assert_eq!(w["stan"], json!("blad"));
-        assert!(w["opis"].as_str().unwrap().contains("za stary"));
-        m.sys_wersja.set((3, 13, 0));
-        let w = sprawdz_python(&u, &m).unwrap();
-        assert_eq!(w["stan"], json!("ok"));
-        let u2 = zainstalowany(&t, &m);
-        let exe = t.sciezka().join("python3");
-        let jarva = t.sciezka().join("jarva-python");
-        fs::write(&exe, b"").unwrap();
-        fs::write(&jarva, b"").unwrap();
-        *m.sys_exe.borrow_mut() = exe.to_string_lossy().into_owned();
-        *m.python_jarva.borrow_mut() = jarva;
-        let w = sprawdz_python(&u2, &m).unwrap();
-        assert_eq!(w["stan"], json!("uwaga"));
-        assert!(w["rada"].as_str().unwrap().contains("jarvo doctor"));
-        *m.python_jarva.borrow_mut() = exe;
-        let w = sprawdz_python(&u2, &m).unwrap();
-        assert_eq!(w["stan"], json!("ok"));
-    }
-
-    #[test]
     fn test_sprawdz_sqlite() {
         let t = Katalog::nowy();
         let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        m.sqlite_info.set((3, 50, 0));
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("blad"));
-        assert!(w[0]["opis"].as_str().unwrap().contains("WAL-reset"));
-        m.sqlite_info.set((3, 53, 0));
-        m.fts5.set(false);
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("blad"));
-        assert!(w[0]["opis"].as_str().unwrap().contains("FTS5"));
-        m.fts5.set(true);
-        let w = sprawdz_sqlite(&u, &m).unwrap();
-        assert_eq!(w[0]["stan"], json!("ok"));
         let u2 = zainstalowany(&t, &m);
         let checkout = t.sciezka().join("hermes");
         fs::create_dir_all(&checkout).unwrap();
@@ -4786,12 +4648,6 @@ mod testy {
         });
         *m.katalog_aplikacji.borrow_mut() = repo();
         *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
-        m.sys_wersja.set((3, 13, 0));
-        *m.sys_exe.borrow_mut() = "/usr/bin/python3".to_owned();
-        *m.python_jarva.borrow_mut() = PathBuf::from("/usr/bin/python3");
-        *m.sqlite_wersja.borrow_mut() = "3.53.0".to_owned();
-        m.sqlite_info.set((3, 53, 0));
-        m.fts5.set(true);
         *m.dodatki_sprawdzenie.borrow_mut() = json!({
             "nazwa": "profil instalacji", "stan": "ok", "opis": "pełna", "rada": ""
         });
