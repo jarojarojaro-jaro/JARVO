@@ -409,7 +409,7 @@ pub fn chronione(rel: &str) -> Option<&'static str> {
         || hub_folder(gora).is_some_and(|(hub, _)| rel == format!("{gora}/{hub}").as_str())
         || rel == "_hub-skarbiec"
     {
-        return Some("folderu skarbca ani jego huba nie ruszam (zmień FOLDERY_SKARBCA w wiedza.py)");
+        return Some("folderu skarbca ani jego huba nie ruszam (foldery są stałe)");
     }
     if rel.starts_with("zrodla/") || rel.starts_with("skrzynka/") || gora == "zrodla" || gora == "skrzynka" {
         return Some("źródła i szkice nie są wiedzą (archiwizuję notatki)");

@@ -1256,7 +1256,7 @@ fn chronione(rel: &str) -> Option<&'static str> {
         || hub_folder(gora).is_some_and(|(hub, _)| format!("{gora}/{hub}").as_str() == rel)
         || rel == "_hub-skarbiec"
     {
-        return Some("folderu skarbca ani jego huba nie ruszam (zmień FOLDERY_SKARBCA w wiedza.py)");
+        return Some("folderu skarbca ani jego huba nie ruszam (foldery są stałe)");
     }
     if rel.starts_with("zrodla/") || rel.starts_with("skrzynka/") || gora == "zrodla" || gora == "skrzynka" {
         return Some("źródła i szkice nie są wiedzą (archiwizuję notatki)");
@@ -1962,11 +1962,11 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
     for (nazwa, tresc) in [
         (
             "INDEX",
-            "# Indeks skarbca\n\n_Pusty do pierwszego `wiedza.py indeksuj`._\n",
+            "# Indeks skarbca\n\n_Pusty do pierwszego `jarvo wiedza indeksuj`._\n",
         ),
         (
             "LINT",
-            "# Lint skarbca\n\n_Jeszcze nie uruchomiono `wiedza.py lint`._\n",
+            "# Lint skarbca\n\n_Jeszcze nie uruchomiono `jarvo wiedza lint`._\n",
         ),
     ] {
         if !root.join(format!("{nazwa}.md")).exists() {

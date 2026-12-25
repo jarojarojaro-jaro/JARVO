@@ -1815,11 +1815,11 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     for (nazwa, tresc) in [
         (
             "INDEX.md",
-            "# Indeks skarbca\n\n_Pusty do pierwszego `wiedza.py indeksuj`._\n",
+            "# Indeks skarbca\n\n_Pusty do pierwszego `jarvo wiedza indeksuj`._\n",
         ),
         (
             "LINT.md",
-            "# Lint skarbca\n\n_Jeszcze nie uruchomiono `wiedza.py lint`._\n",
+            "# Lint skarbca\n\n_Jeszcze nie uruchomiono `jarvo wiedza lint`._\n",
         ),
     ] {
         let p = zlacz(&sk.root, nazwa);
