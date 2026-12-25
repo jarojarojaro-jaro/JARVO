@@ -1266,3 +1266,33 @@ async fn po_zalogowaniu_zostaje_sie_w_panelu() {
     let (_, naglowki, _) = zapytaj(&stan.app, "GET", "/%5Czly.example", &naglowki, b"", "192.0.2.10").await;
     assert_eq!(wartosci_naglowka(&naglowki, "location"), vec!["/login"]);
 }
+
+#[tokio::test]
+async fn przejscie_na_https_zachowuje_kazdy_adres() {
+    let stan = nowy_stan("panel.example.test");
+    let host = format!("{ADRES}:{PORT}");
+    for (uri, cel) in [
+        ("/jarvo?tab=czat", "/jarvo?tab=czat"),
+        (
+            "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82",
+            "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82",
+        ),
+        ("/zażółć?q=ł", "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82"),
+        ("/a%3Fb%23c", "/a%3Fb%23c"),
+    ] {
+        let (status, naglowki, _) = zapytaj(
+            &stan.app,
+            "GET",
+            uri,
+            &[("host", host.as_str()), ("accept", "text/html")],
+            b"",
+            "192.0.2.10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::FOUND, "{uri}");
+        assert_eq!(
+            wartosci_naglowka(&naglowki, "location"),
+            vec![format!("https://panel.example.test{cel}")]
+        );
+    }
+}

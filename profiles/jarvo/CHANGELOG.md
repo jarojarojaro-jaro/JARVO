@@ -5,6 +5,7 @@
 - Pliki z kluczami ani przez chwilę nie są czytelne dla innych użytkowników tego samego komputera.
 - Zgoda na płatność nie idzie do agenta, gdy w tej samej chwili wysyłasz nową wiadomość: panel mówi, że rozmowa się zmieniła.
 - Po zalogowaniu zawsze zostajesz w panelu, także gdy ktoś podsunął Ci spreparowany link do logowania.
+- Adres panelu z polskimi literami otwiera się po http tak samo jak każdy inny, a nie błędem.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
