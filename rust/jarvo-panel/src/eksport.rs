@@ -28,7 +28,7 @@ use base64::Engine as _;
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::Kodowanie;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_wideo::edytor::{szum_cmd, szum_z_logu, zamien};
+use jarvo_wideo::edytor::{cisze_cmd, dane_z_json, parse_silences, szum_cmd, szum_z_logu, to_srt, zamien};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
@@ -39,7 +39,7 @@ use edytor::{
     export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key,
     speech_path, sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
 };
-use mowa::{cisze_cmd, mowa_v2, mowa_z_pliku, parse_silences, speech_data, to_srt};
+use mowa::{mowa_v2, mowa_z_pliku, speech_data};
 use nle::{
     FORMATY, folder_przekazania, obok_filmu, os_nle, ostrzezenie_rozdzialow, rozdzialy_tekst, zapisz as nle_zapisz,
 };
@@ -387,16 +387,6 @@ fn cleanup_old_jobs() {
 
 // ------------------------------------------------------------------ mowa, proxy, dane PNG
 
-fn read_speech(src: &Path) -> Option<Value> {
-    let p = speech_path(src);
-    if !p.is_file() {
-        return None;
-    }
-    let tekst = fs::read_to_string(&p).ok()?;
-    let v = serde_json::from_str::<Value>(&tekst).ok()?;
-    if v.is_null() { None } else { Some(v) }
-}
-
 async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
     let (v, ma_slowa, dur_val) = {
         let Some(obj) = data.as_object() else {
@@ -428,7 +418,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
     }
     let dur = float_py(&dur_val);
     let cisze = parse_silences(&log, dur);
-    let nowe = mowa_v2(&data, cisze)?;
+    let nowe = mowa_v2(&data, &cisze)?;
     let tekst = dumps(&nowe, false, false, None);
     fs::write(speech_path(src), tekst.as_bytes()).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
     Ok(nowe)
@@ -638,7 +628,7 @@ async fn edit_speech_get(State(stan): State<Arc<Stan>>, RawQuery(query): RawQuer
     let Some(p) = media_path(&stan, &raw_src) else {
         return odpowiedz_detail(404, "Źródło poza katalogami floty albo nie istnieje");
     };
-    let Some(data) = read_speech(&p) else {
+    let Some(data) = mowa_z_pliku(&p) else {
         return crate::odpowiedz_json(200, &json!({"brak": true}));
     };
     match speech_v2(&p, data).await {
@@ -663,7 +653,7 @@ async fn edit_speech_post(State(stan): State<Arc<Stan>>, request: Request) -> Re
     }
     let jid = jid_proby();
     let force = body.get("force").is_some_and(prawda);
-    let mut cached = if !force { read_speech(&src) } else { None };
+    let mut cached = if !force { mowa_z_pliku(&src) } else { None };
     if let Some(data) = cached.clone() {
         match speech_v2(&src, data).await {
             Ok(v) => cached = Some(v),
@@ -1326,14 +1316,11 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
             Value::Array(Vec::new())
         };
         let fps = info.get("fps").and_then(float_py).filter(|x| *x != 0.0).unwrap_or(24.0);
-        let data = speech_data(&words_val, &Value::Array(Vec::new()), &duration, Some(&cisze), fps, &[])
-            .map_err(|b| b.komunikat())?;
+        let data = speech_data(&words_val, &duration, &cisze, fps).map_err(|b| b.komunikat())?;
         let tekst = dumps(&data, false, false, None);
         fs::write(speech_path(&src), tekst.as_bytes()).map_err(|e| e.to_string())?;
-        if let Some(lines) = data.get("lines")
-            && lines.as_array().is_some_and(|a| !a.is_empty())
-        {
-            let srt = to_srt(lines);
+        if let Some(lines) = data["lines"].as_array().filter(|a| !a.is_empty()) {
+            let srt = to_srt(&lines.iter().map(dane_z_json).collect::<Vec<_>>());
             fs::write(auto_srt_path(&src), srt.as_bytes()).map_err(|e| e.to_string())?;
         }
         job_ustaw(&job, "state", Value::String("done".to_owned()));

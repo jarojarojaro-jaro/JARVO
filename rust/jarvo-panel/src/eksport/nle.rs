@@ -13,7 +13,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use super::edytor::{BladEdycji, Liczba, layout_clips, normalize, num_py, round_liczba};
-use super::mowa::is_filler;
+use jarvo_wideo::edytor::is_filler;
 use super::util::{
     as_posix, fnum, losowy_hex, prawda_opt, py_capitalize, py_round, py_round_int, py_strip, str_or_empty, str_py,
     tekst_sciezki,
