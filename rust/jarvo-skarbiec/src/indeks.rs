@@ -296,7 +296,9 @@ impl Indeks {
         let mut zmienione: i64 = 0;
         let mut usuniete: Vec<String> = Vec::new();
         let mut notatki: HashMap<String, crate::skarbiec::Notatka> = HashMap::new();
-        db.execute_batch("BEGIN").map_err(blad_sqlite)?;
+        // od razu jako zapis: dwa procesy, które zaczynają od odczytu, a potem chcą pisać, kończą błędem zajętej bazy
+        // bez czekania; tak drugi czeka na pierwszego
+        db.execute_batch("BEGIN IMMEDIATE").map_err(blad_sqlite)?;
         let rezultat = (|| -> Result<Value, Blad> {
             if pelny {
                 db.execute("DELETE FROM aliasy", []).map_err(blad_sqlite)?;

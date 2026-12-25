@@ -1158,7 +1158,15 @@ pub fn odswiez_przed_tura(ix: &mut Indeks) -> Result<Option<Value>, Blad> {
         }
     }
     let mut ostrzezenia = |tekst: &str| eprintln!("{tekst}");
-    Ok(Some(ix.odswiez_bez_linkow(&mut ostrzezenia)?))
+    match ix.odswiez_bez_linkow(&mut ostrzezenia) {
+        Ok(v) => Ok(Some(v)),
+        // inny proces właśnie zapisuje indeks: przypomnienie szuka w stanie sprzed chwili, zamiast milczeć
+        Err(e) if !ix.przebuduj() && e.to_string().contains("database is locked") => {
+            eprintln!("wiedza: indeks zajęty przez inny proces, szukam w poprzednim stanie");
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }
 
 pub(crate) fn rdzenie(tekst: &str) -> HashSet<String> {

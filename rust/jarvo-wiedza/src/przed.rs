@@ -1312,6 +1312,7 @@ impl Profil {
         let mut silnik = String::new();
         let mut gotowe = Gotowe::Brak;
         let mut poprzednie: Vec<String> = Vec::new();
+        let mut blad: Option<Blad> = None;
         let sid_do = if sid.is_empty() {
             self.sid.clone()
         } else {
@@ -1345,10 +1346,15 @@ impl Profil {
                         wynik = w;
                         silnik = s;
                     }
-                    Err(_) => wynik.clear(),
+                    Err(e) => blad = Some(e),
                 }
             }
-            Err(_) => wynik.clear(),
+            Err(e) => blad = Some(e),
+        }
+        if let Some(e) = blad {
+            // błąd to nie „brak notatek”: ślad w logu i bez zapamiętania, żeby następna próba szukała od nowa
+            eprintln!("wiedza: przypomnienie przed turą nie powstało: {e}");
+            return Ok(String::new());
         }
         let ms = zaokraglij(start.elapsed().as_secs_f64() * 1000.0, 1);
         self.cache = Some((q.to_owned(), czas_epoch(), wynik.clone()));
