@@ -35,4 +35,8 @@ jobs:
           restore-keys: tmp-mac-oi2-${{ matrix.os }}-
       - name: Testy proces
         run: |
-          cd rust && cargo test -p jarvo-fundament --lib proces:: -- --nocapture
+          cd rust && cargo test --no-run -p jarvo-fundament --lib
+          for i in 1 2 3 4; do echo "== cala biblioteka $i"; cargo test -q -p jarvo-fundament --lib -- --nocapture || true; done
+          for i in 1 2 3 4 5 6; do yes > /dev/null & done
+          for i in 1 2 3; do echo "== z obciazeniem $i"; cargo test -q -p jarvo-fundament --lib proces:: -- --nocapture || true; done
+          killall yes
