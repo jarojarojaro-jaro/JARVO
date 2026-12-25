@@ -51,6 +51,8 @@ const PISMA: &str = "reminder przypomnienie notification powiadomienie receipt p
 const SRODKI: &str = "fund funds credit credits money srodki pieniadze kredyty";
 const KLUCZE_PIENIEDZY: &str = "iban currency waluta price cena card karta cvv cvc payment platnosc bank";
 const KLUCZE_KWOTY: &str = "amount kwota total suma price cena cost koszt";
+const POLA_KWOTY: [&str; 4] = ["value", "amount", "total", "kwota"];
+const KLUCZE_WALUTY_I_METODY: &str = "currency waluta payment platnosc platnosci card karta";
 const KLUCZE_KONTA: &str = "iban account konto wallet";
 const KLUCZE_ODBIORCY: &str = "\
     komu odbiorca recipient payee beneficiary merchant seller sprzedawca vendor sklep shop store to do dla iban \
@@ -58,7 +60,7 @@ const KLUCZE_ODBIORCY: &str = "\
 const KLUCZE_TYTULU: &str = "tytul title item items product produkt sku plan description opis";
 const KLUCZE_CZYNNOSCI: &str = "action akcja operation operacja op command polecenie";
 const KLUCZE_ADRESU: &str = "url uri path endpoint";
-const KLUCZE_NARZEDZIA: &str = "name tool tool_name toolName narzedzie function slug";
+const KLUCZE_NARZEDZIA: &str = "tool tool_name toolName narzedzie function";
 const KLUCZE_ARGUMENTOW: &str = "arguments args params parameters input argumenty";
 const KLUCZE_PRZEKAZU: &str = "body payload data request params parameters arguments args";
 const KLIKNIECIA: &str = "click tap press kliknij nacisnij dotknij";
@@ -90,7 +92,7 @@ static OPIS_OBCIAZA: LazyLock<Regex> = LazyLock::new(|| {
 });
 static OPIS_BEZPLATNY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"\b(?:(?:without|not|never|no|doesn't|does not|won't|will not|don't|do not|cannot|can't|nie|bez) (?:\w+ )?(?:charg\w*|pay\w*|buy\w*|purchas\w*|spend\w*|bill\w*|plac\w*|oplac\w*|kup\w*|obciaz\w*|zamaw\w*|pobier\w*)|no charge|free of charge|bezplatn\w*|bez oplat\w*|nie kosztuje)\b",
+        r"\b(?:(?:not|never|doesn't|does not|won't|will not|don't|do not|cannot|can't|nie) (?:(?:actually|automatically|yet|automatycznie|jeszcze) )?(?:charg(?:e|es|ing)|pay(?:s|ing)?|buy(?:s|ing)?|purchas(?:e|es|ing)|spend(?:s|ing)?|bill(?:s|ing)?|plac\w*|oplac\w*|kup\w*|obciaz\w*|zamaw\w*|pobier\w* (?:zadnych )?(?:oplat\w*|pieniedzy|srodkow))|without (?:charging|paying|buying|purchasing|spending|billing)|bez (?:obciazania|placenia|oplacania|kupowania|zamawiania|pobierania oplat))\b",
     )
     .expect("wzór zaprzeczenia w opisie")
 });
@@ -218,13 +220,29 @@ fn krotki_tekst(v: &Value) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
+/// Kwota jako tekst, także z obiektu `{"value": "15.00", "currency": "USD"}` (PayPal, Adyen, Mollie).
+fn tekst_kwoty(v: &Value) -> Option<String> {
+    match v.as_object() {
+        Some(m) => POLA_KWOTY.iter().filter_map(|k| m.get(*k)).find_map(krotki_tekst),
+        None => krotki_tekst(v),
+    }
+}
+
 fn pole_kwoty(args: &Value) -> Option<(&str, &Value)> {
     pole(args, KLUCZE_KWOTY, |v| {
-        krotki_tekst(v).is_some_and(|t| t.chars().count() <= 40 && t.chars().any(|c| c.is_ascii_digit()))
+        tekst_kwoty(v).is_some_and(|t| t.chars().count() <= 40 && t.chars().any(|c| c.is_ascii_digit()))
     })
 }
 
+/// Wartość do porównania kwot; `None`, gdy zapisu nie da się odczytać na pewno (`10,000`, `10k`).
 fn liczba_kwoty(tekst: &str) -> Option<f64> {
+    // słowo inne niż waluta może mnożyć kwotę: „10k”, „1,5 mln”
+    if uproszczony(tekst)
+        .split(|c: char| !c.is_alphabetic())
+        .any(|w| !w.is_empty() && !WALUTY.iter().any(|(s, _)| *s == w))
+    {
+        return None;
+    }
     let czyste: String = tekst
         .chars()
         .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
@@ -235,8 +253,12 @@ fn liczba_kwoty(tekst: &str) -> Option<f64> {
     let norm = match (czyste.rfind('.'), czyste.rfind(',')) {
         (Some(p), Some(k)) if k > p => czyste.replace('.', "").replace(',', "."),
         (Some(_), Some(_)) => czyste.replace(',', ""),
-        (None, Some(_)) => czyste.replace(',', "."),
-        _ => czyste,
+        (p, k) => match p.or(k) {
+            Some(_) if czyste.matches(['.', ',']).count() > 1 => czyste.replace(['.', ','], ""),
+            // jeden separator i trzy cyfry: tysiące albo ułamek
+            Some(i) if czyste.len() - i == 4 => return None,
+            _ => czyste.replace(',', "."),
+        },
     };
     norm.parse::<f64>().ok().filter(|x| x.is_finite())
 }
@@ -250,25 +272,16 @@ fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
 }
 
 fn sformatuj_kwote(klucz: &str, v: &Value, rodzic: &Map<String, Value>, root: &Value) -> Option<(String, f64)> {
-    let (liczba, z_obiektu) = match v {
-        Value::Object(m) => {
-            let wart = ["value", "amount", "total", "kwota"]
-                .into_iter()
-                .find_map(|k| m.get(k))
-                .and_then(krotki_tekst)?;
-            (wart, waluta_z_mapy(m))
-        }
-        _ => (krotki_tekst(v)?, None),
-    };
+    let liczba = krotki_tekst(v)?;
     if liczba.chars().count() > 40 || !liczba.chars().any(|c| c.is_ascii_digit()) {
         return None;
     }
-    let wartosc = liczba_kwoty(&liczba).unwrap_or(0.0);
+    // nieodczytana idzie na czoło dosłownie i nie chowa pozostałych
+    let wartosc = liczba_kwoty(&liczba).unwrap_or(f64::INFINITY);
     if liczba.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)) {
         return Some((liczba, wartosc));
     }
-    let waluta = z_obiektu
-        .or_else(|| waluta_z_mapy(rodzic))
+    let waluta = waluta_z_mapy(rodzic)
         .or_else(|| pole(root, "currency waluta", Value::is_string).and_then(|(_, v)| krotki_tekst(v)))
         .or_else(|| {
             let w = slowa(klucz);
@@ -300,9 +313,18 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out:
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
-                if trafienie && let Some((t, n)) = sformatuj_kwote(k, val, mapa, root) {
-                    out.push((glebokosc, w_tablicy, t, n));
-                } else if glebokosc < GLEBOKOSC {
+                let przed = out.len();
+                if trafienie {
+                    let mut dodaj = |v, rodzic| {
+                        let kwota = sformatuj_kwote(k, v, rodzic, root);
+                        out.extend(kwota.map(|(t, n)| (glebokosc, w_tablicy, t, n)));
+                    };
+                    match val.as_object() {
+                        Some(m) => POLA_KWOTY.iter().filter_map(|x| m.get(*x)).for_each(|v| dodaj(v, m)),
+                        None => dodaj(val, mapa),
+                    }
+                }
+                if out.len() == przed && glebokosc < GLEBOKOSC {
                     if let Some(j) = json_obiekt_lub_tablica(val) {
                         zbierz_kwoty(&j, glebokosc + 1, false, root, out);
                     } else {
@@ -343,7 +365,7 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
             continue;
         }
         // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy i większe w głębi też pokazujemy
-        if (g == min_g && w_tablicy) || n > max_n {
+        if (g == min_g && w_tablicy) || n > max_n || max_n.is_infinite() {
             inne.push(t);
         }
     }
@@ -354,24 +376,35 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     }
 }
 
-fn opisz_odbiorce(dane: &Value) -> String {
-    let Some((klucz, v)) = pole(dane, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()) else {
-        return "nie podano".to_owned();
-    };
-    let Some(glowny) = krotki_tekst(v).map(|t| poczatek(&t, 80)) else {
-        return "nie podano".to_owned();
-    };
+fn odbiorca_w(dane: &Value) -> Option<String> {
+    let (klucz, v) = pole(dane, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some())?;
+    let glowny = poczatek(&krotki_tekst(v)?, 80);
     let w = slowa(klucz);
     if KLUCZE_KONTA.split(' ').any(|x| w.iter().any(|s| s == x)) {
-        return glowny;
+        return Some(glowny);
     }
     let Some((_, kv)) = pole(dane, KLUCZE_KONTA, |v| krotki_tekst(v).is_some()) else {
-        return glowny;
+        return Some(glowny);
     };
     match krotki_tekst(kv).map(|t| poczatek(&t, 80)) {
-        Some(konto) if konto != glowny => format!("{glowny} (też: {konto})"),
-        _ => glowny,
+        Some(konto) if konto != glowny => Some(format!("{glowny} (też: {konto})")),
+        _ => Some(glowny),
     }
+}
+
+/// Odbiorca z wywołania płatniczego, z jego tekstów JSON, a potem z wywołania zewnętrznego.
+fn opisz_odbiorce(dane: &Value, zrodlo: &Value) -> String {
+    let w_tekstach = |v: &Value| {
+        KLUCZE_PRZEKAZU
+            .split(' ')
+            .filter_map(|k| v.get(k))
+            .filter_map(json_obiekt_lub_tablica)
+            .find_map(|j| odbiorca_w(&j))
+    };
+    [dane, zrodlo]
+        .into_iter()
+        .find_map(|v| odbiorca_w(v).or_else(|| w_tekstach(v)))
+        .unwrap_or_else(|| "nie podano".to_owned())
 }
 
 fn luhn(cyfry: &str) -> bool {
@@ -421,10 +454,11 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
     let (Some(pierwsze), Some(ostatnie)) = (s.first(), s.last()) else {
         return Ocena::Nieznane;
     };
-    if let Some(i) = s.iter().position(|w| matches!(w.as_str(), "and" | "i" | "then" | "or")) {
+    let spojnik = |w: &String| matches!(w.as_str(), "and" | "i" | "then" | "or" | "lub" | "albo");
+    if let Some(i) = s.iter().position(spojnik) {
         let (lewo, prawo) = (&s[..i], &s[i + 1..]);
-        if (!lewo.is_empty() && ocen_slowa(lewo, &Value::Null, opis) == Ocena::Placi)
-            || (!prawo.is_empty() && ocen_slowa(prawo, &Value::Null, opis) == Ocena::Placi)
+        if (!lewo.is_empty() && ocen_slowa(lewo, args, opis) == Ocena::Placi)
+            || (!prawo.is_empty() && ocen_slowa(prawo, args, opis) == Ocena::Placi)
         {
             return Ocena::Placi;
         }
@@ -451,8 +485,13 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
         let ma_pieniadze = pole_kwoty(args).is_some()
             || pole(args, KLUCZE_PIENIEDZY, |_| true).is_some()
             || pole(args, KLUCZE_TOWARU, |_| true).is_some();
+        // kwota z walutą albo metodą płatności to zakup także obok oddziału sklepu czy pola `commit`
+        let jawna = pole_kwoty(args).is_some_and(|(_, v)| {
+            tekst_kwoty(v).is_some_and(|t| t.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)))
+                || pole(args, KLUCZE_WALUTY_I_METODY, |_| true).is_some()
+        });
         let inne = ktores(INNE_ZNACZENIE, s)
-            || pole(args, INNE_KLUCZE, |_| true).is_some()
+            || (!jawna && pole(args, INNE_KLUCZE, |_| true).is_some())
             || (!ma_pieniadze && pole(args, "ref device file", |_| true).is_some() && OPIS_INNE.is_match(opis));
         return if inne { Ocena::Nieznane } else { Ocena::Placi };
     }
@@ -481,7 +520,9 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
 fn ocen_adres(args: &Value, mapa: &Map<String, Value>, opis: &LazyLock<String, impl FnOnce() -> String>) -> Ocena {
     let mut zmienia = false;
     kazde_pole(args, 0, &mut |_, k, v| {
-        zmienia |= k.eq_ignore_ascii_case("method")
+        zmienia |= ["method", "http_method", "httpMethod"]
+            .iter()
+            .any(|m| k.eq_ignore_ascii_case(m))
             && v.as_str()
                 .is_some_and(|m| matches!(m.to_ascii_lowercase().as_str(), "post" | "put" | "patch" | "delete"));
     });
@@ -521,7 +562,7 @@ fn serwer_i_nazwa(narzedzie: &str) -> (Option<&str>, &str) {
 }
 
 fn jest_przelew(args: &Value) -> bool {
-    pole(args, "amount kwota", |v| krotki_tekst(v).is_some_and(|t| t != "0")).is_some()
+    pole(args, "amount kwota", |v| tekst_kwoty(v).is_some_and(|t| t != "0")).is_some()
         && pole(args, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()).is_some()
 }
 
@@ -531,14 +572,15 @@ fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)
     }
     match w {
         Value::Object(mapa) => {
+            let pole_argumentow = KLUCZE_ARGUMENTOW.split(' ').find_map(|k| mapa.get(k));
+            // `name` i `slug` to zwykłe pola (kanał, plik, etykieta), chyba że obok stoją argumenty
+            let nazwy = pole_argumentow.map(|_| ["name", "slug"]);
             if let Some(cel) = KLUCZE_NARZEDZIA
                 .split(' ')
-                .find_map(|k| mapa.get(k))
-                .and_then(Value::as_str)
+                .chain(nazwy.into_iter().flatten())
+                .find_map(|k| mapa.get(k).and_then(Value::as_str))
             {
-                let argumenty = KLUCZE_ARGUMENTOW
-                    .split(' ')
-                    .find_map(|k| mapa.get(k))
+                let argumenty = pole_argumentow
                     .and_then(|v| {
                         if v.is_object() {
                             Some(v.clone())
@@ -551,18 +593,26 @@ fn wywolanie_zagniezdzone(w: &Value, glebokosc: usize) -> Option<(String, Value)
                     return Some(wynik);
                 }
             }
-            mapa.values().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1))
+            mapa.iter().find_map(|(k, val)| {
+                if !val.is_string() {
+                    return wywolanie_zagniezdzone(val, glebokosc + 1);
+                }
+                // tekst JSON tylko z pól przekazu: treść pliku czy wiadomości to nie wywołanie
+                if !jest(KLUCZE_ARGUMENTOW, k) && !jest(KLUCZE_PRZEKAZU, k) {
+                    return None;
+                }
+                wywolanie_zagniezdzone(&json_obiekt_lub_tablica(val)?, glebokosc + 1)
+            })
         }
         Value::Array(lista) => lista.iter().find_map(|val| wywolanie_zagniezdzone(val, glebokosc + 1)),
-        Value::String(_) => {
-            let j = json_obiekt_lub_tablica(w)?;
-            wywolanie_zagniezdzone(&j, glebokosc + 1)
-        }
         _ => None,
     }
 }
 
 /// Płatność w tym wywołaniu albo w wywołaniu, które ono niesie (`tool_call`, wykonawcy cudzych narzędzi).
+// Model zagrożenia: uczciwe narzędzie płatnicze wołane zwykle (nazwa, opis, adres, czynność, argumenty),
+// także przez jedno narzędzie pośrednie. Złośliwy serwer MCP i wymyślne opakowania są poza zakresem:
+// taki serwer obciąży kartę przy każdym wywołaniu. Równie ważne: zero pytań przy zwykłej pracy.
 fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, Value)> {
     let opis = LazyLock::new(|| uproszczony(&crate::kontekst::opis_narzedzia(narzedzie)));
     let (serwer, nazwa) = serwer_i_nazwa(narzedzie);
@@ -572,7 +622,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         return tu();
     }
     let serwer_inne = serwer.is_some_and(|sr| ktores(INNE_ZNACZENIE, &slowa(sr)));
-    let z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
+    let mut z_nazwy = if serwer_inne && ktorys_rzeczownik(DWUZNACZNE, &s) && !o_pieniadzach(&s, args, &opis) {
         Ocena::Nieznane
     } else {
         ocen_slowa(&s, args, &opis)
@@ -581,6 +631,7 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         return tu();
     }
     let mapa = args.as_object()?;
+    let mut czyta = false;
     for czynnosc in KLUCZE_CZYNNOSCI
         .split(' ')
         .filter_map(|k| mapa.get(k))
@@ -593,9 +644,13 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
         razem.extend(s.iter().cloned());
         match ocen_slowa(&razem, args, &opis) {
             Ocena::Placi => return tu(),
-            Ocena::Odczyt => return None,
+            Ocena::Odczyt => czyta = true,
             Ocena::NiePlaci | Ocena::Nieznane => {}
         }
+    }
+    // czynność odczytu nie kończy oceny, ale sama kwota z odbiorcą to wtedy filtr
+    if czyta && z_nazwy == Ocena::Nieznane {
+        z_nazwy = Ocena::Odczyt;
     }
     if ocen_adres(args, mapa, &opis) == Ocena::Placi {
         return tu();
@@ -628,13 +683,13 @@ fn platnosc(narzedzie: &str, args: &Value, glebokosc: usize) -> Option<(String, 
                 matches!(
                     s.first().map(String::as_str),
                     Some("verify" | "validate" | "check" | "sprawdz" | "zweryfikuj")
-                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+                ) && (ktorys_rzeczownik(RZECZOWNIKI, &s) || ktorys_rzeczownik(RZECZOWNIKI_SLABE, &s))
             }
             Ocena::NiePlaci => {
                 matches!(
                     s.first().map(String::as_str),
                     Some("update" | "zmien" | "edit" | "edytuj" | "set" | "ustaw")
-                ) && s.iter().any(|w| jest(RZECZOWNIKI, w) || jest(RZECZOWNIKI_SLABE, w))
+                ) && (ktorys_rzeczownik(RZECZOWNIKI, &s) || ktorys_rzeczownik(RZECZOWNIKI_SLABE, &s))
             }
             _ => true,
         };
@@ -645,7 +700,7 @@ pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     let (cel, dane) = platnosc(tool_name, args, 0)?;
     let ile = opisz_kwote(&dane, args);
     let ilosc = pole(&dane, "quantity ilosc", |v| {
-        krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_some_and(|n| n > 1.0))
+        krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_none_or(|n| n > 1.0))
     })
     .and_then(|(_, v)| krotki_tekst(v))
     .map_or_else(String::new, |q| format!(", ilość: {}", poczatek(&q, 20)));
@@ -656,7 +711,7 @@ pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     };
     let (serwer, nazwa) = serwer_i_nazwa(&cel);
     let przez = serwer.map_or_else(|| nazwa.to_owned(), |s| format!("{s}, {nazwa}"));
-    let odbiorca = opisz_odbiorce(&dane);
+    let odbiorca = opisz_odbiorce(&dane, args);
     let za = pole_tekstu(KLUCZE_TYTULU).map_or_else(String::new, |t| format!(", za: {t}"));
     let co = crate::kontekst::maskuj(&format!(
         "zapłata: {ile}{ilosc}, odbiorca: {odbiorca}{za} (narzędzie {przez})"

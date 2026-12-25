@@ -656,7 +656,7 @@ const Os = (() => {
     [/kill|shutdown|reboot|systemctl|stop-process|restart-computer|launchctl/i, "restart"],
     [/:write_file:|:patch:|write_file|\bpatch\b/i, "zapis"]];
   const czyPlatnosc = (zgoda) => String((zgoda && zgoda.klucz_wzorca) || "").replace(/^plugin_rule:/, "").startsWith("jarvo-zgody:platnosc:");
-  const OPIS_PLATNOSCI_RE = /^zapłata: (.*?)(?:, ilość: (.*?))?, odbiorca: (.*?)(?:, za: (.*?))? \(narzędzie ([^)]+)\)$/;
+  const OPIS_PLATNOSCI_RE = /^zapłata: (.*?)(?:, ilość: (.*?))?, odbiorca: (.*?)(?:, za: (.*?))? \(narzędzie ([^)]+)\)$/s;
   function opisPlatnosci(zgoda, t) {
     if (!czyPlatnosc(zgoda)) return "";
     const raw = String((zgoda && zgoda.opis) || "")
@@ -667,8 +667,11 @@ const Os = (() => {
     const m = OPIS_PLATNOSCI_RE.exec(raw);
     if (!m || !t) return raw;
     const [, ile, ilosc, odb, za, narz] = m;
-    const kwota = ile === "kwoty nie podano" ? t("zgoda.p_brak_kwoty") : ile;
-    const odbiorca = odb === "nie podano" ? t("zgoda.p_brak_odbiorcy") : odb;
+    // wstawki bramki w kwocie i odbiorcy (platnosci.rs); tytuł to treść narzędzia, zostaje
+    const wstawki = (s) => s.replaceAll("(też: ", `(${t("zgoda.p_tez")}: `)
+      .replaceAll("(w centach)", t("zgoda.p_w_centach")).replaceAll("(w groszach)", t("zgoda.p_w_groszach"));
+    const kwota = ile === "kwoty nie podano" ? t("zgoda.p_brak_kwoty") : wstawki(ile);
+    const odbiorca = odb === "nie podano" ? t("zgoda.p_brak_odbiorcy") : wstawki(odb);
     return `${t("zgoda.p_zaplata")}: ${kwota}${ilosc ? `, ${t("zgoda.p_ilosc")}: ${ilosc}` : ""}, `
       + `${t("zgoda.p_odbiorca")}: ${odbiorca}${za ? `, ${t("zgoda.p_za")}: ${za}` : ""} (${t("zgoda.p_narzedzie")} ${narz})`;
   }
