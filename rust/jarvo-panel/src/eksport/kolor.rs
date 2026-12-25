@@ -1,10 +1,9 @@
 //! Katalogi looków panelu dla toru koloru z `jarvo_wideo::edytor`.
 
 use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, OnceLock};
+use std::sync::OnceLock;
 
 use jarvo_wideo::edytor::Kontekst;
-use regex::Regex;
 
 use super::util::tekst_sciezki;
 
@@ -44,10 +43,4 @@ pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {
             std::env::set_var("JARVO_LOOKI", wynik.as_str());
         }
     }
-}
-
-static HEX_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A#[0-9A-Fa-f]{6}(?:\n)?\z").expect("wzorzec HEX"));
-
-pub fn hex_match(s: &str) -> bool {
-    HEX_RE.is_match(s)
 }

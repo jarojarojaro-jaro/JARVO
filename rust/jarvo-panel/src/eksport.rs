@@ -1215,7 +1215,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             .parent()
             .map(Path::to_path_buf)
             .unwrap_or_else(|| PathBuf::from("."));
-        let par = rodzic.join(anim::PARAMETRY);
+        let par = rodzic.join(crate::linki::PARAMETRY);
         if !par.is_file() {
             return odpowiedz_detail(400, "Strona nie ma parametry.json");
         }
@@ -1568,7 +1568,7 @@ async fn run_ujecie(
         let nazwa = jarvo_fundament::sciezka::nazwa_path(&par);
         let tmp = with_name_py(&par, &format!(".{nazwa}.part"));
         if fs::write(&tmp, stary.as_bytes()).is_ok() {
-            let _ = anim::zastap(&tmp, &par);
+            let _ = zamien(&tmp, &par);
         }
     }
 }

@@ -177,7 +177,7 @@ fn shlex_split(s: &str) -> Result<Vec<String>, String> {
 
 fn wartosci_strony(strona: &Path) -> Option<Value> {
     let rodzic = strona.parent()?;
-    let p = rodzic.join(super::anim::PARAMETRY);
+    let p = rodzic.join(crate::linki::PARAMETRY);
     let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 1).ok()?;
     let v: Value = serde_json::from_str(&tekst).ok()?;
     let obj = v.as_object()?;

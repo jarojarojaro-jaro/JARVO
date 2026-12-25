@@ -39,9 +39,9 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
 pub const PARAMETRY: &str = "parametry.json";
-pub(crate) const MAKS_POL: usize = 40;
-pub(crate) const MAKS_TEKST: usize = 400;
-pub(crate) const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
+const MAKS_POL: usize = 40;
+const MAKS_TEKST: usize = 400;
+const TYPY: [&str; 6] = ["liczba", "kolor", "tekst", "przelacznik", "wybor", "krzywa"];
 const TYPY_LISTA: &str = "kolor | krzywa | liczba | przelacznik | tekst | wybor";
 const PREVIEW_PORT_DOMYSLNY: i64 = 9120;
 const PREVIEW_BIND_DOMYSLNY: &str = "127.0.0.1";
@@ -927,7 +927,7 @@ fn odpowiedz_501(metoda: &str) -> Response {
 // ---------------------------------------------------------------------------------- animacja i schemat
 
 #[derive(Debug)]
-enum BladAnim {
+pub(crate) enum BladAnim {
     Param(String),
     Krytyczny,
 }
@@ -1045,7 +1045,7 @@ fn float_pythona(v: &Value) -> Result<f64, BladAnim> {
     }
 }
 
-fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAnim> {
+pub(crate) fn wartosc(pole: &Map<String, Value>, v: Option<&Value>) -> Result<Value, BladAnim> {
     let k = pole.get("klucz").and_then(Value::as_str).unwrap_or("");
     let typ = pole.get("typ").and_then(Value::as_str).unwrap_or("");
     let v = v.unwrap_or(&Value::Null);
@@ -1251,7 +1251,7 @@ fn pole(p: &Value, i: usize) -> Result<Map<String, Value>, BladAnim> {
     Ok(out)
 }
 
-fn schemat(data: &Value) -> Result<Value, BladAnim> {
+pub(crate) fn schemat(data: &Value) -> Result<Value, BladAnim> {
     let Value::Object(mapa) = data else {
         return Err(BladAnim::Param("parametry.json: obiekt z listą `pola`".to_owned()));
     };
