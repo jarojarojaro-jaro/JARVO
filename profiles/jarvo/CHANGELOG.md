@@ -5,6 +5,7 @@
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
 - Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
+- Po angielsku agent dostaje tę samą drogę do zgody na płatność co po polsku: Twoje kliknięcie w panelu.
 - Zapamiętane ścieżki Komputera nie znikają po chwilowym błędzie odczytu pliku, a uszkodzony plik zostaje w kopii obok.
 - Komputer nie potwierdza już kwoty, którą strona zmieniła: wpisane „1250.00” i „125000” w polu albo liczba doklejona do cyfr, które już tam były, to teraz „niepotwierdzone”.
 - Twoja pauza Komputera zostaje, także gdy ustawisz ją w chwili, gdy Jarvo czyta Twoją wcześniejszą wiadomość.

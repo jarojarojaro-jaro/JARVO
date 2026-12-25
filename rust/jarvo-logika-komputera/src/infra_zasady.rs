@@ -307,8 +307,9 @@ pub const INSTRUKCJE: &str = "\n\nKomputer Jarva (twarde zasady, sprawdzane przy
     linię w polu wieloliniowym robisz Shift+Enter, skrótów Alt+litera (accesskey) nie ma. Klikasz elementem; klik w \
     punkt tylko z delivery_mode foreground w aktywnym oknie, gdy to okno, a nie okienko podręczne, leży w tym punkcie \
     na wierzchu.\nJarvo Computer hard rules: sign-in, sign-up, OAuth, passwords, one-time codes, sending, publishing \
-    and account deletion are allowed; only payments and purchases need the owner's consent line in the kanban card \
-    (decision=czlowiek without it).";
+    and account deletion are allowed; only payments and purchases need the owner's consent (decision=czlowiek without \
+    it): the owner clicks it in the panel under your message with the marker [[zgoda-platnosc: <amount with currency> \
+    | <shop domain>]].";
 
 const RESZTA_BEZ_ZGODY: &str = "tylko po zgodzie, którą właściciel klika w panelu; przed prośbą sprawdź konto, \
     zaloguj się osobno, jeśli trzeba, i wróć do oferty. Poproś go w rozmowie wiadomością z kwotą, sklepem i \
@@ -2110,6 +2111,16 @@ mod testy {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn instrukcja_po_angielsku_prosi_o_te_sama_zgode_co_po_polsku() {
+        let (pl, en) = INSTRUKCJE.split_once("Jarvo Computer hard rules").unwrap();
+        for tekst in [pl, en] {
+            assert!(tekst.contains("[[zgoda-platnosc: <"), "{tekst}");
+            assert!(tekst.contains("panel"), "{tekst}");
+        }
+        assert!(!en.contains("kanban card"), "{en}");
+    }
 
     #[derive(Debug)]
     struct TestowyKontekst {
