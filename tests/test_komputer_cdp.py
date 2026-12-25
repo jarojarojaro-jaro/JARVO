@@ -867,8 +867,7 @@ def test_dowod_kroku_z_odczytu_pola_i_stanu_a_brak_skutku_nazwany(przegl, wejsci
                  {"click": {"name": "Bez skutku"}}, {"click": {"element_index": ikona["element_index"]}}]
         w = k.narzedzie("run_steps", {"window_id": nr, "snapshot_id": sc["snapshot_id"], "steps": kroki[:2]})
         r = w["structuredContent"]["steps"]   # pole z inną treścią niż wpisana zatrzymuje paczkę przed następnym krokiem
-        assert w["isError"] and [x["proof"]["confirmed"] for x in r] == [True, False], r
-        assert "00-950" in r[0]["proof"]["text"] and "„ABC”" in r[1]["proof"]["text"]
+        assert w["isError"] and [x["proof"]["confirmed"] for x in r] == [True, False] and "00-950" in r[0]["proof"]["text"] and "„ABC”" in r[1]["proof"]["text"], r
         w = k.narzedzie("run_steps", {"window_id": nr, "steps": kroki[2:]})
         r = w["structuredContent"]
         assert not w["isError"] and r["unconfirmed"] == [3, 4] and "bez potwierdzonego skutku: 4, 5" in r["message"], w
