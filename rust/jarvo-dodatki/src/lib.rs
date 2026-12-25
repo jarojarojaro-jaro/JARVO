@@ -1,10 +1,7 @@
 //! Natywny adapter polecenia `jarvo dodatki` (jarvo-logika-instalacji `dodatki`) bez PyO3.
 //!
 //! Logika lekkiej instalacji i dodatków jest w `jarvo_logika_instalacji::dodatki`; ta skrzynia wykonuje jej cechę `Zaleznosci`:
-//! instalator z `jarvo_instalacja::instaluj`, kanał nadzorcy z `jarvo-kanal`, autostart, venvy, modele i narzędzia
-//! npm floty z rdzenia. `stan` i `sprawdzenie` są pełnym adapterem dla `jarvo status` i `jarvo doctor`.
-
-mod swiat;
+//! instalator i jego `Swiat` z `jarvo_instalacja`. `stan` i `sprawdzenie` są pełnym adapterem dla `jarvo status` i `jarvo doctor`.
 
 use jarvo_fundament::wspolne::katalog_kodu;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -18,10 +15,9 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system;
+use jarvo_instalacja::SwiatNatywny;
 use jarvo_logika_instalacji::dodatki::{self as rdzen, Zaleznosci};
 use jarvo_logika_instalacji::instalator::{self, BladI, Profil};
-
-use crate::swiat::SwiatDodatkow;
 
 /// Błąd instalatora jako błąd rdzenia CLI z zachowaniem komunikatu.
 fn blad_z_blad_i(blad: BladI) -> Blad {
@@ -65,14 +61,14 @@ impl ZaleznosciDodatkow {
         }
     }
 
-    fn swiat(&self) -> SwiatDodatkow {
+    fn swiat(&self) -> SwiatNatywny {
         let mut klucze: Vec<&String> = self.env.keys().collect();
         klucze.sort();
         let env = klucze
             .into_iter()
             .filter_map(|k| self.env.get(k.as_str()).map(|v| (k.clone(), v.clone())))
             .collect();
-        SwiatDodatkow::nowy(self.app.clone(), env)
+        SwiatNatywny::nowy(self.app.clone()).z_env(env)
     }
 }
 

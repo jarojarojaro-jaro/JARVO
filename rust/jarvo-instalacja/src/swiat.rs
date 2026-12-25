@@ -73,6 +73,12 @@ impl SwiatNatywny {
         self
     }
 
+    /// Podmienia migawkę środowiska (polecenie, które dostało własną).
+    pub fn z_env(mut self, env: Vec<(String, String)>) -> Self {
+        self.env = env;
+        self
+    }
+
     fn podlog(&self, tekst: &str) -> Result<(), BladI> {
         podlog_op(&self.log, tekst)
     }

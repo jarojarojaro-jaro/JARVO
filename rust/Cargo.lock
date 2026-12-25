@@ -1621,9 +1621,7 @@ version = "0.1.0"
 dependencies = [
  "jarvo-fundament",
  "jarvo-instalacja",
- "jarvo-kanal",
  "jarvo-logika-instalacji",
- "jarvo-narzedzia",
  "serde_json",
 ]
 
