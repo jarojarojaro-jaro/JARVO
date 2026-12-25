@@ -363,7 +363,8 @@ static CZEKA_NA_ZGODE: LazyLock<Regex> = LazyLock::new(|| {
 static ADRES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://[^\s)>\]„”,]+").expect("stały wzorzec"));
 /// Adres z prawdziwą domeną, a nie szablon „https://<nazwa>”.
 static PRAWDZIWY_ADRES: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)^https?://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]|$)").expect("stały wzorzec")
+    Regex::new(r"(?i)^https?://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]|$)")
+        .expect("stały wzorzec")
 });
 /// Prośba agenta o coś, do czego trzeba ręki albo tożsamości właściciela.
 static PROSBA_O_REKE: LazyLock<Regex> = LazyLock::new(|| {
@@ -3044,8 +3045,16 @@ mod testy {
             ..Pytanie::default()
         };
         let link = |adres: &str| link_pytania(&p, &[&format!("Kliknij potwierdzenie konta Himalayas: {adres}")]);
-        assert_eq!(link("https://himalayas.app/confirm?x=1.").as_deref(), Some("https://himalayas.app/confirm?x=1"));
-        for zly in ["https://<nazwa>.app/confirm", "https://[::zly", "https://exa%mple.com/", "https://:443/a"] {
+        assert_eq!(
+            link("https://himalayas.app/confirm?x=1.").as_deref(),
+            Some("https://himalayas.app/confirm?x=1")
+        );
+        for zly in [
+            "https://<nazwa>.app/confirm",
+            "https://[::zly",
+            "https://exa%mple.com/",
+            "https://:443/a",
+        ] {
             assert_eq!(link(zly), None, "{zly}");
         }
     }
@@ -3063,7 +3072,10 @@ mod testy {
         assert!(!po_terminie("Zgłoszenie do 5 stycznia 16:00.", grudzien));
         let styczen = chwila("2027-01-02 09:00");
         assert!(po_terminie("Zgłoszenie do 30 grudnia 16:00.", styczen));
-        assert_eq!(miniona_data("Zgłoszenie do 30 grudnia.", styczen).as_deref(), Some("30 grudnia"));
+        assert_eq!(
+            miniona_data("Zgłoszenie do 30 grudnia.", styczen).as_deref(),
+            Some("30 grudnia")
+        );
         assert_eq!(miniona_data("Zgłoszenie do 5 stycznia.", styczen), None);
     }
 

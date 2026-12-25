@@ -687,7 +687,11 @@ impl Archiwum {
         let ruszone: HashSet<i64> = w
             .sprawy
             .iter()
-            .filter(|s| teraz_w_bazie.get(&s.id).is_some_and(|b| b.zmieniona != s.zmieniona || b.stan != s.stan))
+            .filter(|s| {
+                teraz_w_bazie
+                    .get(&s.id)
+                    .is_some_and(|b| b.zmieniona != s.zmieniona || b.stan != s.stan)
+            })
             .map(|s| s.id)
             .collect();
         let nazwy: Vec<String> = w
@@ -738,7 +742,10 @@ impl Archiwum {
         }
         for z in wynik.zlecenia {
             // na pytanie z ruszonej sprawy właściciel mógł właśnie odpowiedzieć „Nie”
-            if ruszone.iter().any(|id| z.zrodla.iter().any(|r| teraz_w_bazie[id].karta.zrodla.contains(r))) {
+            if ruszone
+                .iter()
+                .any(|id| z.zrodla.iter().any(|r| teraz_w_bazie[id].karta.zrodla.contains(r)))
+            {
                 continue;
             }
             let zasada = match z.slowa.and_then(|n| w.dopiski.get(n.checked_sub(1)?)) {
@@ -1033,7 +1040,9 @@ impl Archiwum {
                 // pytania po terminie widok nie pokazuje, więc nie czeka na nie też sprawa
                 let pytania = &s.karta.pytania;
                 let wszystkie = pytania.iter().any(|p| p.odp.is_some())
-                    && pytania.iter().all(|p| p.odp.is_some() || p.termin.is_some_and(|t| t < teraz));
+                    && pytania
+                        .iter()
+                        .all(|p| p.odp.is_some() || p.termin.is_some_and(|t| t < teraz));
                 s.stan = if wszystkie { Stan::Zalatwiona } else { Stan::Otwarta };
             }
             Akcja::Odloz(kiedy) => {
@@ -1576,7 +1585,12 @@ mod testy {
         fn sprawa(&self, id: i64) -> Sprawa {
             let mut wewn = self.a.blokada();
             let db = self.a.baza(&mut wewn.db).unwrap();
-            sprawy(db, 0.0).unwrap().into_iter().find(|(s, _)| s.id == id).unwrap().0
+            sprawy(db, 0.0)
+                .unwrap()
+                .into_iter()
+                .find(|(s, _)| s.id == id)
+                .unwrap()
+                .0
         }
 
         fn zapisz(&self, s: &Sprawa) {
@@ -1586,8 +1600,15 @@ mod testy {
 
         /// Karta „Konkurs OOBE” z jednym pytaniem o 20 USDC.
         fn oobe(&self) -> i64 {
-            self.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
-            self.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+            self.wpis(
+                "w1",
+                TERAZ - 60.0,
+                "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+                false,
+            );
+            self.a
+                .redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
+                .unwrap();
             self.grupa("wierzch")[0]["id"].as_i64().unwrap()
         }
 
@@ -1670,11 +1691,15 @@ mod testy {
         nowe.t.pl = "Czy wpłacić 100 USDC?".to_owned();
         s.karta.pytania.insert(0, nowe);
         p.zapisz(&s);
-        let akcja = |tresc: &str| Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": [tresc], "odp": "tak"})).unwrap();
+        let akcja =
+            |tresc: &str| Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": [tresc], "odp": "tak"})).unwrap();
         p.a.zmien_sprawe(id, akcja("Zasilić portfel agenta 20 USDC?")).unwrap();
         let odp: Vec<Option<String>> = p.sprawa(id).karta.pytania.into_iter().map(|p| p.odp).collect();
         assert_eq!(odp, [None, Some("tak".to_owned())]);
-        assert_eq!(p.a.zmien_sprawe(id, akcja("Czy kupić domenę?")).unwrap(), Zmiana::InnePytanie);
+        assert_eq!(
+            p.a.zmien_sprawe(id, akcja("Czy kupić domenę?")).unwrap(),
+            Zmiana::InnePytanie
+        );
     }
 
     #[test]
@@ -1902,13 +1927,18 @@ mod testy {
         p.czas(TERAZ + 3600.0);
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
-        assert_eq!((p.grupa("wierzch").len(), p.sprawa(id).od), (1, od), "karta nie udaje nowej");
+        assert_eq!(
+            (p.grupa("wierzch").len(), p.sprawa(id).od),
+            (1, od),
+            "karta nie udaje nowej"
+        );
         p.a.zmien_sprawe(id, Akcja::Wycisz).unwrap();
         p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
         let ile: i64 = {
             let mut wewn = p.a.blokada();
             let db = p.a.baza(&mut wewn.db).unwrap();
-            db.query_row("SELECT COUNT(*) FROM wyciszone", [], |r| r.get(0)).unwrap()
+            db.query_row("SELECT COUNT(*) FROM wyciszone", [], |r| r.get(0))
+                .unwrap()
         };
         assert_eq!(ile, 0, "temat znowu wolno pokazywać");
         p.odpowiedz(id, 0, "nie", Value::Null);
@@ -1924,9 +1954,15 @@ mod testy {
     fn odpowiedz_w_czasie_pracy_modelu_zostaje() {
         let p = Proba::nowa();
         let id = p.oobe();
-        p.wpis("w2", TERAZ + 100.0, "OOBE: do wieczora trzeba zasilić portfel agenta kwotą 20 USDC, regulamin się zmienił.", false);
+        p.wpis(
+            "w2",
+            TERAZ + 100.0,
+            "OOBE: do wieczora trzeba zasilić portfel agenta kwotą 20 USDC, regulamin się zmienił.",
+            false,
+        );
         p.czas(TERAZ + 200.0);
-        let przepisana = decyzja(json!(format!("S{id}")), "W1").replace("Zasilić portfel agenta", "Czy Hacker ma wpłacić na portfel");
+        let przepisana = decyzja(json!(format!("S{id}")), "W1")
+            .replace("Zasilić portfel agenta", "Czy Hacker ma wpłacić na portfel");
         p.a.redaguj(TERAZ + 200.0, false, &mut |s, _| {
             if s == sedzia::SYSTEM {
                 return Ok(SEDZIA_OK.to_owned());
@@ -1938,7 +1974,10 @@ mod testy {
         })
         .unwrap();
         let karta = p.grupa("w_toku").remove(0);
-        assert_eq!((&karta["pytania"][0]["odp"], &karta["praca"][0]["klucz"]), (&json!("tak"), &json!("klucz-0001")));
+        assert_eq!(
+            (&karta["pytania"][0]["odp"], &karta["praca"][0]["klucz"]),
+            (&json!("tak"), &json!("klucz-0001"))
+        );
         assert!(p.grupa("wierzch").is_empty());
         assert!(p.a.czekajace().unwrap().is_some(), "nowy wpis czeka na następny bieg");
     }

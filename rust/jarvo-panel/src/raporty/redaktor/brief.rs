@@ -7,7 +7,7 @@ use jarvo_logika_panelu::hq_redaktor::{self as red, Karta, Miejsce, Sprawa, Stan
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
-use super::super::{Archiwum, BEZ_PRAC, BladArchiwum, dzien_iso, grupa_raportu, granice_dnia, streszczenie};
+use super::super::{Archiwum, BEZ_PRAC, BladArchiwum, dzien_iso, granice_dnia, grupa_raportu, streszczenie};
 use super::{DZIEN_S, PAMIEC_SPRAW_S, dopiski, sprawy};
 
 /// Najpóźniej o tej godzinie brief rusza, także bez raportów, których brakuje.
@@ -153,8 +153,10 @@ impl Archiwum {
             .collect();
         // „nic ważnego” wolno powiedzieć dopiero o tym, co redaktor przejrzał
         let nieprzejrzane: Vec<String> = db
-            .prepare("SELECT DISTINCT profil FROM raporty r WHERE ts > ?1 - 86400 AND ts <= ?1 \
-                      AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id)")?
+            .prepare(
+                "SELECT DISTINCT profil FROM raporty r WHERE ts > ?1 - 86400 AND ts <= ?1 \
+                      AND NOT EXISTS (SELECT 1 FROM losy l WHERE l.raport_id = r.id)",
+            )?
             .query_map([teraz], |r| r.get(0))?
             .collect::<Result<_, _>>()?;
         let mut cisi: Vec<&str> = Vec::new();
@@ -410,11 +412,21 @@ mod testy {
         let p = Proba::nowa();
         let t = o(&p, 8.1);
         for i in 1..6 {
-            p.wpis_zrodla(&format!("z{i}"), "jarvo-web", "karta", t - 86400.0 * (1.0 + f64::from(i)), "Gotowe.");
+            p.wpis_zrodla(
+                &format!("z{i}"),
+                "jarvo-web",
+                "karta",
+                t - 86400.0 * (1.0 + f64::from(i)),
+                "Gotowe.",
+            );
         }
         p.wpis("w1", t - 60.0, "Wszystko działa.", false);
         let brief = || p.a.aktualizacje().unwrap()["brief"].clone();
-        assert_eq!((&brief()["brakuje"], &brief()["cisi"]), (&json!([]), &json!([])), "redaktor jeszcze nie czytał");
+        assert_eq!(
+            (&brief()["brakuje"], &brief()["cisi"]),
+            (&json!([]), &json!([])),
+            "redaktor jeszcze nie czytał"
+        );
         p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
         assert_eq!(brief()["cisi"], json!(["jarvo-hacker"]));
     }
@@ -429,7 +441,13 @@ mod testy {
         let glowny = || p.a.aktualizacje().unwrap()["brief"]["glowny"].clone();
         assert!(glowny().is_null());
         let t = o(&p, 8.2);
-        p.wpis_zrodla("g", "jarvo", GLOWNY, t - 60.0, "SEDNO: flota zamknęła 74 zadania i nic nie stoi.");
+        p.wpis_zrodla(
+            "g",
+            "jarvo",
+            GLOWNY,
+            t - 60.0,
+            "SEDNO: flota zamknęła 74 zadania i nic nie stoi.",
+        );
         assert_eq!(glowny()["wpis"], "g", "przyszedł po „Zaczynamy”");
         let mut dobry = |_: &str, _: &str| {
             Ok(r#"{"zdania":[{"z":"flota zamknęła 74 zadania","pl":"Agenci skończyli 74 zadania.","en":"Agents finished 74 tasks."}],"plan":[]}"#.to_owned())
@@ -459,7 +477,11 @@ mod testy {
         p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
         let widac = || {
             let l = p.a.aktualizacje().unwrap();
-            (l["wierzch"].as_array().unwrap().len(), l["na_rano"].clone(), p.nieprzeczytane())
+            (
+                l["wierzch"].as_array().unwrap().len(),
+                l["na_rano"].clone(),
+                p.nieprzeczytane(),
+            )
         };
         assert_eq!(widac(), (0, json!(1), 0), "dziś czeka na jutrzejszy brief");
         o(&p, 31.0);
