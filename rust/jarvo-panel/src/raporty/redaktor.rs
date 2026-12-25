@@ -1454,6 +1454,31 @@ fn pora(czekaja: (f64, f64), teraz: f64) -> bool {
     teraz - czekaja.1 >= CISZA_S || teraz - czekaja.0 >= CZEKA_MAKS_S
 }
 
+/// Główny brief po błędzie modelu: znowu po 10 minutach, potem coraz rzadziej, a nowego dnia od początku.
+#[derive(Default)]
+struct Ponawianie {
+    bledy: u32,
+    nie_przed: f64,
+    dzien: String,
+}
+
+impl Ponawianie {
+    fn pora(&mut self, teraz: f64) -> bool {
+        if self.dzien != super::dzien_iso(teraz) {
+            *self = Self {
+                dzien: super::dzien_iso(teraz),
+                ..Self::default()
+            };
+        }
+        teraz >= self.nie_przed
+    }
+
+    fn blad(&mut self, teraz: f64) {
+        self.nie_przed = teraz + PONOW_S * f64::from(1 << self.bledy.min(6));
+        self.bledy += 1;
+    }
+}
+
 /// Wątek redaktora: `gotowe` po każdej nowej liście, `wyslij(agent, treść, klucz)` oddaje agentowi polecenie.
 pub(super) fn petla(
     archiwum: &Archiwum,
@@ -1462,7 +1487,7 @@ pub(super) fn petla(
 ) -> ! {
     let mut bledy = 0;
     let mut nie_przed = 0.0;
-    let (mut bledy_glownego, mut glowny_nie_przed) = (0, 0.0);
+    let mut glowny = Ponawianie::default();
     loop {
         std::thread::sleep(Duration::from_secs(20));
         for p in archiwum.do_wyslania().unwrap_or_default() {
@@ -1472,17 +1497,16 @@ pub(super) fn petla(
             }
         }
         let teraz = archiwum.zegar();
-        if teraz >= glowny_nie_przed {
+        if glowny.pora(teraz) {
             match archiwum.uloz_glowny(&mut zapytaj_model) {
                 Ok(false) => {}
                 Ok(true) => {
-                    bledy_glownego = 0;
+                    glowny = Ponawianie::default();
                     gotowe();
                 }
                 Err(e) => {
                     log_hq!("jarvo-hq: {e}");
-                    glowny_nie_przed = teraz + PONOW_S * f64::from(1 << bledy_glownego);
-                    bledy_glownego = (bledy_glownego + 1).min(6);
+                    glowny.blad(teraz);
                 }
             }
         }
@@ -1970,6 +1994,21 @@ mod testy {
         s.karta.pytania[0].termin = Some(TERAZ);
         p.zapisz(&s);
         assert_eq!(p.grupa("zalatwione")[0]["wraca"], false);
+    }
+
+    #[test]
+    fn bledy_glownego_briefu_nie_przechodza_na_nowy_dzien() {
+        let wieczor = super::super::granice_dnia(TERAZ).0 + 22.0 * 3600.0;
+        let mut p = Ponawianie::default();
+        assert!(p.pora(wieczor));
+        for _ in 0..8 {
+            p.blad(wieczor);
+        }
+        assert!(!p.pora(wieczor + 3600.0));
+        let rano = wieczor + 9.9 * 3600.0;
+        assert!(p.pora(rano), "nowy dzień zaczyna od zera");
+        p.blad(rano);
+        assert!(!p.pora(rano + 599.0) && p.pora(rano + 600.0));
     }
 
     #[test]
