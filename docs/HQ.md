@@ -2187,7 +2187,9 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień: `raporty.nowe` (nowy
   raport) i `raporty.licznik` (z `lista: true` po zmianie listy: otwarte widoki wczytują się na nowo).
 - **Wyścigi**: sprawa, którą właściciel zmienił w czasie pracy modelu, zostaje tak, jak ją zostawił, a jej nowe wpisy
-  czekają na następny bieg. Lista czyta bazę własnym połączeniem, więc zajęta baza rozmów nie zatrzymuje reszty archiwum.
+  czekają na następny bieg. Lista czyta `raporty.db` (WAL) własnym połączeniem, w jednej migawce, więc zajęta baza
+  rozmów nie zatrzymuje reszty archiwum, a zapisy nie czekają na listę.
+- **Pieniądze**: pytania o nie kod nigdy nie oddaje agentowi, obojętnie jaki powód podał model i co orzekł sędzia.
 - **Poranny brief** (`hq/web/src/64-brief.js`, `raporty/redaktor/brief.rs`): rano wejście w Aktualizacje pokazuje Jarva
   z gazetą i „Gotowy na poranny brief?”, potem jednego agenta na ekran (jego karty z tymi samymi przyciskami co na
   liście), na końcu główny brief Jarva i „To wszystko na dziś”. „Dalej”, przesunięcie palcem, strzałki i Enter;
