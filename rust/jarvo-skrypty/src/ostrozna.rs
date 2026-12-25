@@ -439,6 +439,11 @@ fn ipv6_global(v: Ipv6Addr) -> bool {
         return ipv4_global(v4);
     }
     let s = v.segments();
+    // NAT64: w ostatnich 32 bitach siedzi adres IPv4, na który naprawdę trafi połączenie.
+    if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+        let [.., a, b, c, d] = v.octets();
+        return ipv4_global(Ipv4Addr::new(a, b, c, d));
+    }
     let prywatny = s == [0, 0, 0, 0, 0, 0, 0, 1]
         || s == [0; 8]
         || (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1)
@@ -1766,5 +1771,17 @@ pub fn uruchom(argv: &[String]) -> i32 {
             1
         }
         Err(_) => 1,
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn nat64_do_sieci_lokalnej_nie_jest_publiczny() {
+        for (adres, publiczny) in [("64:ff9b::7f00:1", false), ("64:ff9b::a00:1", false), ("64:ff9b::808:808", true)] {
+            assert_eq!(ip_global(&parse_py_ip(adres).unwrap()), publiczny, "{adres}");
+        }
     }
 }
