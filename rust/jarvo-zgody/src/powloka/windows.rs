@@ -61,7 +61,7 @@ fn koniec_zmiennej_cmd(t: &[char], i: usize) -> Option<usize> {
 /// `cd..`, `cd\x` i `cd/d x` rozdziela na polecenie i jego cel.
 fn bez_przedrostkow_cmd(slowa: &mut Vec<Slowo>) {
     while let Some(pierwsze) = slowa.first_mut() {
-        // `@rd`: małpa tylko wyłącza wypisanie polecenia
+        // `do @rd`
         if let Some((_, t)) = pierwsze.czesci.first_mut()
             && t.starts_with('@')
         {
@@ -69,18 +69,7 @@ fn bez_przedrostkow_cmd(slowa: &mut Vec<Slowo>) {
         }
         let ile = match pierwsze.surowe().to_lowercase().as_str() {
             "call" | "else" | "do" => 1,
-            "start" => {
-                let tytul = slowa
-                    .get(1)
-                    .is_some_and(|s| s.czesci[0].0 == 'd' && s.czesci[0].1.is_empty());
-                let opcje = 1 + usize::from(tytul);
-                opcje
-                    + slowa
-                        .iter()
-                        .skip(opcje)
-                        .take_while(|s| s.surowe().starts_with('/'))
-                        .count()
-            }
+            "start" => opcje_start(slowa),
             "if" => warunek_cmd(slowa),
             "for" => slowa.len(),
             _ => break,
@@ -100,9 +89,40 @@ fn bez_przedrostkow_cmd(slowa: &mut Vec<Slowo>) {
     }
 }
 
+/// Ile słów zajmuje `start` z opcjami i tytułem w cudzysłowie, w dowolnej kolejności: `start /wait "" program`.
+fn opcje_start(slowa: &[Slowo]) -> usize {
+    let mut i = 1usize;
+    let mut tytul = false;
+    while let Some(s) = slowa.get(i) {
+        let t = s.surowe().to_lowercase();
+        if t.starts_with('/') {
+            i += if matches!(t.as_str(), "/d" | "/node" | "/affinity") {
+                2
+            } else {
+                1
+            };
+        } else if !tytul && s.czesci.first().is_some_and(|(r, _)| *r == 'd') {
+            tytul = true;
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    i
+}
+
 /// Ile słów zajmuje `if` z warunkiem: `if /i not exist plik`, `if defined X`, `if a==b`, `if %X% equ 1`.
 fn warunek_cmd(slowa: &[Slowo]) -> usize {
-    let slowo = |i: usize| slowa.get(i).map_or_else(String::new, |s| s.surowe().to_lowercase());
+    // pusty cudzysłów to też strona porównania: `if "%X%"=="" polecenie`
+    let czesc = |(r, t): &(char, String)| match t.as_str() {
+        "" if *r == 'd' => "\"\"".to_owned(),
+        _ => t.to_lowercase(),
+    };
+    let slowo = |i: usize| {
+        slowa
+            .get(i)
+            .map_or_else(String::new, |s| s.czesci.iter().map(czesc).collect())
+    };
     let mut i = 1usize;
     while matches!(slowo(i).as_str(), "/i" | "not") {
         i += 1;
@@ -165,6 +185,8 @@ impl Rozbieracz {
                 ' ' | '\t' | '\r' => self.zamknij_slowo(),
                 ',' | ';' if self.w_slowie => self.dodaj(',', ","),
                 ',' | ';' => {}
+                // małpa przed poleceniem tylko wyłącza jego wypisanie: `@ rd`, `@(rd …)`
+                '@' if !self.w_slowie && self.biez.slowa.is_empty() => {}
                 '(' if !self.w_slowie => {
                     nawiasy += 1;
                     self.zamknij_polecenie(";")?;
