@@ -6,7 +6,7 @@
 //! Logika bez Pythona; wiązanie PyO3 w `rust/jarvo-py/src/autostart.rs`.
 
 pub use crate::zmiany_hosta::{Log, Wykonaj};
-use crate::zmiany_hosta::{pole, pole_napis};
+use crate::zmiany_hosta::{casefold, pole, pole_napis};
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
@@ -262,10 +262,6 @@ pub fn przyrostek(u: &Uklad, env: &HashMap<String, OsString>) -> Result<String, 
     }
     let suma = zmiany_hosta::sha_napisu(&klucz);
     Ok(format!("-{}", &suma[..8]))
-}
-
-fn casefold(s: &str) -> String {
-    zmiany_hosta::casefold(s)
 }
 
 fn sid_podobny(s: &str) -> bool {
@@ -675,7 +671,8 @@ fn serializuj_xml(e: &Element, poziom: usize, out: &mut String) {
     }
 }
 
-fn list2cmdline(argv: &[String]) -> String {
+/// Wiersz polecenia Windows z argumentów (reguły cudzysłowów i ukośników `CommandLineToArgvW`).
+pub fn list2cmdline(argv: &[String]) -> String {
     let mut wynik = String::new();
     for arg in argv {
         if !wynik.is_empty() {
@@ -2058,7 +2055,8 @@ pub fn menedzer<E: From<Blad>>(wykonaj: &mut Wykonaj<'_, E>) -> Result<(Option<H
     Ok((Some(mapa), wyj))
 }
 
-fn czy_bezwzgledna(p: &str) -> bool {
+/// Ścieżka od korzenia: `X:\` albo `\` na Windows, `/` w innych systemach.
+pub fn czy_bezwzgledna(p: &str) -> bool {
     if WINDOWS {
         let b = p.as_bytes();
         if b.first().is_some_and(|c| *c == b'\\' || *c == b'/') {
@@ -2844,6 +2842,12 @@ mod testy {
         assert_eq!(mapa.get("JARVO_ROOT").unwrap(), &tekst(&domyslny.root));
         assert!(zmienne(Some(&[("ZŁA NAZWA".into(), "x".into())])).is_err());
         assert!(zmienne(Some(&[("X".into(), "a\nb".into())])).is_err());
+    }
+
+    #[test]
+    fn list2cmdline_cytuje_spacje_puste_i_ukosniki() {
+        let argv = [r"C:\a b\", "", r#"c"d"#, r#"e\"f"#, r"g\h"].map(str::to_owned);
+        assert_eq!(list2cmdline(&argv), r#""C:\a b\\" "" c\"d e\\\"f g\h"#);
     }
 
     #[test]

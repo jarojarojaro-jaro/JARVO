@@ -4,6 +4,7 @@
 //! (argparse, strumienie, moduły jeszcze nieprzeniesione, sqlite3, procesy, sygnały) idą przez interfejs zwrotny
 //! `Zaplecze` i `OtoczenieCli`, który wiązanie `jarvo-py` wypełnia prawdziwymi wywołaniami Pythona.
 
+use crate::autostart::czy_bezwzgledna;
 use crate::telefon::jako_mapa;
 use std::any::Any;
 use std::collections::{HashMap, HashSet};
@@ -379,18 +380,6 @@ fn iterowalne(v: &Value) -> Result<Vec<Value>, Blad> {
             Rodzaj::ZlyTyp,
             format!("'{}' object is not iterable", typ_pythona(inne)),
         )),
-    }
-}
-
-fn czy_bezwzgledna(s: &str) -> bool {
-    if WINDOWS {
-        let b = s.as_bytes();
-        if b.first().is_some_and(|&c| c == b'\\' || c == b'/') {
-            return true;
-        }
-        b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && (b[2] == b'\\' || b[2] == b'/')
-    } else {
-        s.starts_with('/')
     }
 }
 
