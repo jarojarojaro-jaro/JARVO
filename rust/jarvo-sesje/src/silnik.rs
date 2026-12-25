@@ -18,7 +18,7 @@ use jarvo_logika_instalacji::sesje_omp::{Arg, Swiat as _};
 use jarvo_logika_instalacji::{agy, grok, jedna_tura};
 use jarvo_logika_panelu::hq_omp_sesje;
 
-use crate::swiat::{Obiekt, SwiatNatywny};
+use crate::swiat::{Obiekt, SwiatNatywny, sprawdz_sigterm};
 
 type Przygotowane = (Vec<String>, Vec<(OsString, OsString)>, std::path::PathBuf);
 
@@ -505,7 +505,7 @@ impl SilnikRpc {
     }
 
     fn nastepne(&self, czas: f64) -> Result<Option<Value>, Blad> {
-        self.kolejka.odbierz(czas, &mut || Ok(()))
+        self.kolejka.odbierz(czas, &mut sprawdz_sigterm)
     }
 
     fn bledy(&self) -> Result<String, Blad> {

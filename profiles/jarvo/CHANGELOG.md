@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zatrzymanie serwera nie czeka, aż Operator albo Kernel skończy turę: sesja zamyka się od razu, a wiadomości czekają w kolejce.
 - `jarvo uninstall` kończy się od razu po Ctrl+C, także przy pytaniu o zgodę i w połowie kasowania.
 - Zmiana modelu i poziomu myślenia tuż po sobie w jednej rozmowie zapisuje obie.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.

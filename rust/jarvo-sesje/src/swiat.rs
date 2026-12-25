@@ -39,6 +39,16 @@ extern "C" fn sigterm_handler(_sig: i32) {
     PRZERWANO.store(true, Ordering::SeqCst);
 }
 
+/// Błąd `Interrupted` po SIGTERM. Czekanie na zdarzenie tury kończy się nim od razu; zamykanie omp ma własne krótkie
+/// limity i go nie sprawdza, bo inaczej zostawiłoby żywy proces.
+pub(crate) fn sprawdz_sigterm() -> io::Result<()> {
+    if PRZERWANO.load(Ordering::SeqCst) {
+        Err(io::ErrorKind::Interrupted.into())
+    } else {
+        Ok(())
+    }
+}
+
 #[derive(Clone)]
 #[allow(clippy::large_enum_variant)] // obiekt Pythona: każdy wariant trzyma własny stan uchwytu
 pub enum Obiekt {
@@ -683,7 +693,7 @@ impl Swiat for SwiatNatywny {
                 }
                 "nastepne" => {
                     let czas = arg_f64(&argumenty[0])?;
-                    let e = r.nastepne(czas, &mut || Ok(()))?;
+                    let e = r.nastepne(czas, &mut sprawdz_sigterm)?;
                     Ok(e.unwrap_or(Value::Null))
                 }
                 "bledy" => Ok(Value::String(r.bledy(self, &mut || Ok(()))?)),
@@ -934,13 +944,7 @@ impl Swiat for SwiatNatywny {
             Some(s) if s.is_finite() && s > 0.0 => Duration::try_from_secs_f64(s).unwrap_or(Duration::MAX),
             Some(_) => Duration::ZERO,
         };
-        let mut przerwanie = || {
-            if PRZERWANO.load(Ordering::SeqCst) {
-                Err(Blad::bez_sciezki(io::Error::from(io::ErrorKind::Interrupted)))
-            } else {
-                Ok(())
-            }
-        };
+        let mut przerwanie = || sprawdz_sigterm().map_err(Blad::bez_sciezki);
         let mut sen = |s: f64| proces::spij::<Blad>(s);
         let wynik = proces::wynik::<Blad>(&mut cmd, limit, false, None, &mut przerwanie, &mut sen)?;
         match wynik {
@@ -1229,9 +1233,7 @@ impl Swiat for SwiatNatywny {
         }
         let mut pozostalo = Duration::try_from_secs_f64(czas).unwrap_or(Duration::MAX);
         loop {
-            if PRZERWANO.load(Ordering::SeqCst) {
-                return Err(Blad::bez_sciezki(io::Error::from(io::ErrorKind::Interrupted)));
-            }
+            sprawdz_sigterm().map_err(Blad::bez_sciezki)?;
             if pozostalo.is_zero() {
                 return Ok(());
             }
@@ -1951,5 +1953,51 @@ impl Sasiad for SwiatNatywny {
 
     fn blad_opis(&self, blad: &Self::Blad) -> (String, String) {
         Swiat::blad_opis(self, blad)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use std::os::unix::fs::PermissionsExt;
+
+    use jarvo_fundament::testowe::Katalog;
+
+    use super::*;
+
+    /// Atrapa omp pracuje i nic nie pisze, jak długa tura.
+    #[test]
+    fn zatrzymanie_uslugi_nie_czeka_do_konca_tury() {
+        let k = Katalog::nowy();
+        let omp = k.sciezka().join("omp");
+        std::fs::write(&omp, "#!/bin/sh\nexec sleep 60\n").unwrap();
+        std::fs::set_permissions(&omp, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let mut w = hq_omp_sesje::Wpis::nowy("op", "Operator");
+        w.skrzynka = Some(k.sciezka().join("skrzynka"));
+        w.sesje = Some(k.sciezka().join("sesje"));
+        w.sesja = "01a13b13-14db".to_owned();
+        let w = Obiekt::Wpis(Arc::new(Mutex::new(w)));
+        let env = [("JARVO_OMP", omp.as_path()), ("HOME", k.sciezka())];
+        let env = env.map(|(n, p)| (n.to_owned(), p.to_string_lossy().into_owned()));
+        let u = Uklad::z_pol(std::array::from_fn(|_| k.sciezka().to_owned()));
+        let sw = SwiatNatywny::nowy(u, env.into());
+        sw.wywolaj_metode(&w, "katalogi", Vec::new(), None).unwrap();
+        let rpc = Obiekt::Rpc(Arc::new(RpcRdzen::nowy(&sw, &w).unwrap()));
+        let nastepne = |czas: f64| sw.wywolaj_metode(&rpc, "nastepne", vec![Arg::Value(Value::from(czas))], None);
+        assert_eq!(nastepne(0.1).unwrap(), Value::Null);
+
+        let start = Instant::now();
+        thread::scope(|s| {
+            s.spawn(|| {
+                thread::sleep(Duration::from_millis(200));
+                sigterm_handler(libc::SIGTERM);
+            });
+            assert!(nastepne(8.0).is_err(), "SIGTERM nie przerwał tury");
+        });
+        assert!(start.elapsed() < Duration::from_secs(4));
+        // omp kończy się, zanim skrzynka odda sesję: samo zamykanie nie ucieka przed sygnałem
+        let szybko = vec![Arg::Value(Value::Bool(true))];
+        sw.wywolaj_metode(&rpc, "zamknij", szybko, None).unwrap();
+        let kod = sw.wywolaj_metode(&rpc, "kod", Vec::new(), None).unwrap();
+        assert_eq!(kod, Value::from(-libc::SIGTERM));
     }
 }
