@@ -3684,6 +3684,7 @@ fn dodaj_jedna(plan: &mut Value, poz: &Map<String, Value>) -> Result<String, Bla
         };
         (od, do_)
     };
+    let sklad = system::py_strip(&tekst_zwykly(poz.get("sklad").unwrap_or(&Value::Null))).to_owned();
     let widziane_poz = poz.get("widziane").is_some_and(prawdziwa);
     let dalej = jako_tablica(pobierz(plan, "pozycje")?)?.len();
     let plan_map = jako_obiekt_mut(plan)?;
@@ -3745,8 +3746,14 @@ fn dodaj_jedna(plan: &mut Value, poz: &Map<String, Value>) -> Result<String, Bla
             if !linki.iter().any(|v| v.as_str() == Some(link.as_str())) {
                 linki.push(Value::String(link.clone()));
             }
-            let stare_widziane = p_map.get("widziane").is_some_and(prawdziwa);
-            p_map.insert("widziane".to_owned(), Value::Bool(stare_widziane || widziane_poz));
+            let mut widziane = widziane_poz || p_map.get("widziane").is_some_and(prawdziwa);
+            if p_map.get("sklad").map(tekst_zwykly).as_deref() != Some(sklad.as_str()) {
+                nowe.push(format!("skład {sklad}"));
+                p_map.insert("sklad".to_owned(), Value::String(sklad.clone()));
+                // potwierdzenie z przeglądarki dotyczyło poprzedniego składu
+                widziane = widziane_poz;
+            }
+            p_map.insert("widziane".to_owned(), Value::Bool(widziane));
             let co = if nowe.is_empty() {
                 "nic nowego".to_owned()
             } else {
@@ -3772,10 +3779,7 @@ fn dodaj_jedna(plan: &mut Value, poz: &Map<String, Value>) -> Result<String, Bla
         "cena".to_owned(),
         Value::String(system::py_strip(&tekst_zwykly(poz.get("cena").unwrap_or(&Value::Null))).to_owned()),
     );
-    nowa.insert(
-        "sklad".to_owned(),
-        Value::String(system::py_strip(&tekst_zwykly(poz.get("sklad").unwrap_or(&Value::Null))).to_owned()),
-    );
+    nowa.insert("sklad".to_owned(), Value::String(sklad));
     nowa.insert(
         "rozmiar".to_owned(),
         Value::String(system::py_strip(&tekst_zwykly(poz.get("rozmiar").unwrap_or(&Value::Null))).to_owned()),
@@ -5596,6 +5600,32 @@ mod testy {
         fs::write(&zly_utf, b"{\"a\": \"\xff\"}").unwrap();
         let blad = wczytaj(&zly_utf).unwrap_err();
         assert!(blad.to_string().contains("'utf-8' codec can't decode byte 0xff"));
+    }
+
+    #[test]
+    fn ponowne_dodanie_modelu_poprawia_sklad() {
+        let mut plan = plan_testowy();
+        let mut dodaj = |sklep: &str, model: &str, link: &str, kolor: &str, sklad: &str, widziane: bool| {
+            let poz = json!({
+                "kategoria": "koszulka", "sklep": sklep, "model": model, "link": link, "cena": "59,90 zł",
+                "sklad": sklad, "rozmiar": "L", "kolor": kolor, "widziane": widziane
+            });
+            let tekst = dodaj_jedna(&mut plan, poz.as_object().unwrap()).unwrap();
+            (tekst, plan["pozycje"].clone())
+        };
+        let nowy = "97% bawełna, 3% elastan";
+        let (tekst, pozycje) = dodaj("Zalando", "Model A", "https://z.example/a", "", nowy, true);
+        assert_eq!(pozycje[0]["sklad"], nowy);
+        assert_eq!(pozycje[0]["widziane"], true);
+        assert!(tekst.contains(nowy), "{tekst}");
+        // skład, którego nikt nie widział, nie dziedziczy potwierdzenia po poprzednim
+        let (_, pozycje) = dodaj("Reserved", "Model B", "https://r.example/b", "czarny", nowy, false);
+        assert_eq!(pozycje[1]["sklad"], nowy);
+        assert_eq!(pozycje[1]["widziane"], false);
+        // ten sam skład: potwierdzenie zostaje
+        let (tekst, pozycje) = dodaj("Zalando", "Model A", "https://z.example/a", "", nowy, false);
+        assert_eq!(pozycje[0]["widziane"], true);
+        assert!(tekst.contains("nic nowego"), "{tekst}");
     }
 
     #[test]
