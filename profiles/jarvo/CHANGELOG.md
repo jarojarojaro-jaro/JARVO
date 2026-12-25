@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy praca agenta się nie uda, powód na karcie pracy jest po angielsku także przy błędach wysyłki i sesji omp, jeśli używasz Jarva po angielsku.
 - Odpowiedź Operatora albo Kernela na wiadomość z terminala, Telegrama albo z automatu też jest liczona jako nieprzeczytana, zawsze raz.
 - Przestawienie rozmówcy na liście nie zdejmuje już z innych kart jego podagentów i stanu „pracuje”.
 - Rozmowa próbna przez cały czas ma znaczek „próba”, a „Usuń” kasuje ją od razu, bez „w koszu” i bez „Cofnij”, które niczego nie przywracało.

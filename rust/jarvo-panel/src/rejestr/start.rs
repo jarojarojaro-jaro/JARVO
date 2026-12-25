@@ -321,13 +321,11 @@ impl Rejestr {
         let tekst_ok = payload.get("tekst").is_some_and(prawdziwa);
         let prosba_ok = payload.get("prosba").is_some_and(|v| !v.is_null());
         if !tekst_ok && !prosba_ok {
-            let blad = Value::Object(mapa_z_pol(vec![
-                ("kod", Value::String("brak_tresci".to_owned())),
-                (
-                    "komunikat",
-                    Value::String("Treść tej wiadomości już nie jest przechowywana.".to_owned()),
-                ),
-            ]));
+            let blad = BladPrzebiegu::nowy(
+                "brak_tresci",
+                "Treść tej wiadomości już nie jest przechowywana.",
+                "The text of this message is no longer stored.",
+            );
             let mut st = self.stan_lock();
             let _ = self.koniec_wew(&mut st, Some(&p), "blad", Some(blad), None);
             return None;

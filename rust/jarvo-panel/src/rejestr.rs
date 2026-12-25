@@ -607,6 +607,33 @@ impl BladRejestru {
     }
 }
 
+/// Błąd przebiegu na karcie pracy. Zdanie dla właściciela powstaje od razu w obu językach, więc żadnego nie da się pominąć.
+#[derive(Debug, Clone)]
+struct BladPrzebiegu(Map<String, Value>);
+
+impl BladPrzebiegu {
+    fn nowy(kod: &str, pl: impl Into<String>, en: impl Into<String>) -> Self {
+        BladPrzebiegu(mapa_z_pol(vec![
+            ("kod", Value::String(kod.to_owned())),
+            ("komunikat", Value::String(pl.into())),
+            ("komunikat_en", Value::String(en.into())),
+        ]))
+    }
+
+    fn z(mut self, pole: &str, wartosc: impl Into<Value>) -> Self {
+        self.0.insert(pole.to_owned(), wartosc.into());
+        self
+    }
+
+    fn pole(&self, nazwa: &str) -> &str {
+        self.0.get(nazwa).and_then(Value::as_str).unwrap_or("")
+    }
+
+    fn kod(&self) -> &str {
+        self.pole("kod")
+    }
+}
+
 #[derive(Debug, Clone)]
 struct StopProby {
     n: i64,
@@ -2810,7 +2837,7 @@ impl Rejestr {
         st: &mut StanWewnetrzny,
         p: Option<&Map<String, Value>>,
         stan: &str,
-        blad: Option<Value>,
+        blad: Option<BladPrzebiegu>,
         uzycie: Option<Value>,
     ) -> Option<Map<String, Value>> {
         let p = p?;
@@ -2843,8 +2870,8 @@ impl Rejestr {
         if let Some(u) = uzycie.filter(prawdziwa) {
             pola.insert("uzycie".to_owned(), u);
         }
-        if let Some(b) = blad.clone().filter(prawdziwa) {
-            pola.insert("blad".to_owned(), b);
+        if let Some(b) = &blad {
+            pola.insert("blad".to_owned(), Value::Object(b.0.clone()));
         }
         let p2 = self.przebieg(&pid).unwrap_or_else(|| (*p).clone());
         if let Some(z) = p2.get("zgoda").and_then(Value::as_object)
@@ -2858,16 +2885,9 @@ impl Rejestr {
         if jako_tekst(p2.get("stan")) != stan {
             return Some(p2);
         }
-        if let Some(Value::Object(b)) = blad.as_ref()
-            && b.get("kod").and_then(Value::as_str) == Some("lokalny_pamiec")
-        {
-            let powod = b
-                .get("szczegoly")
-                .filter(|v| prawdziwa(v))
-                .map(hq_rozmowy::tekst_z_value)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Compute error".to_owned());
-            self.samonapraw_lokalny(&powod);
+        if let Some(b) = blad.as_ref().filter(|b| b.kod() == "lokalny_pamiec") {
+            let powod = b.pole("szczegoly");
+            self.samonapraw_lokalny(if powod.is_empty() { "Compute error" } else { powod });
         }
         if stan == "gotowe"
             && let Some(proba) = crate::aplikacja::przebieg_pierwszej(self.home(), &p2)
@@ -2923,7 +2943,7 @@ impl Rejestr {
         &self,
         p: Option<&Map<String, Value>>,
         stan: &str,
-        blad: Option<Value>,
+        blad: Option<BladPrzebiegu>,
         uzycie: Option<Value>,
     ) -> Option<Map<String, Value>> {
         let mut st = self.stan_lock();
@@ -2945,7 +2965,7 @@ impl Rejestr {
         }
         let status = st_txt(status_map, "status");
         let mut stan;
-        let mut blad: Option<Value> = None;
+        let mut blad: Option<BladPrzebiegu> = None;
         let powod_v = status_map.get("turn_exit_reason").cloned().filter(|v| !v.is_null());
         let powod_str = powod_v.as_ref().map(hq_rozmowy::tekst_z_value).unwrap_or_default();
         let powod_opt = powod_v.as_ref().filter(|v| !v.is_null()).map(hq_rozmowy::tekst_z_value);
@@ -2991,27 +3011,23 @@ impl Rejestr {
                 && !budzenie
             {
                 let mut b = bez_odpowiedzi(kroki, powod_opt.as_deref());
-                if let Value::Object(m) = &mut b {
-                    m.insert(
-                        "komunikat".to_owned(),
-                        Value::String(format!(
+                b.0.extend(
+                    BladPrzebiegu::nowy(
+                        "bez_odpowiedzi",
+                        format!(
                             "{}. Brak odpowiedzi po {kroki} krokach.",
                             przyczyna(Some(klucz.as_str()))
-                        )),
-                    );
-                    m.insert(
-                        "komunikat_en".to_owned(),
-                        Value::String(format!("Step limit reached. No reply after {kroki} steps.")),
-                    );
-                }
+                        ),
+                        format!("Step limit reached. No reply after {kroki} steps."),
+                    )
+                    .0,
+                );
                 blad = Some(b);
             } else if PRZYCZYNY.iter().any(|(k, _, _)| *k == klucz.as_str()) {
-                blad = Some(Value::Object(mapa_z_pol(vec![
-                    ("kod", Value::String("model".to_owned())),
-                    ("komunikat", Value::String(przyczyna(Some(klucz.as_str())).to_owned())),
-                    ("komunikat_en", Value::String(przyczyna_en(klucz.as_str()).to_owned())),
-                    ("szczegoly", Value::String(surowy.clone())),
-                ])));
+                blad = Some(
+                    BladPrzebiegu::nowy("model", przyczyna(Some(klucz.as_str())), przyczyna_en(klucz.as_str()))
+                        .z("szczegoly", surowy.clone()),
+                );
             } else if (klucz.is_empty() || klucz == "unknown")
                 && kroki > 0
                 && surowy.is_empty()
@@ -3024,16 +3040,11 @@ impl Rejestr {
                     .filter(|s| !s.is_empty())
                     .collect::<Vec<_>>()
                     .join(" · ");
-                blad = Some(Value::Object(mapa_z_pol(vec![
-                    ("kod", Value::String("model".to_owned())),
-                    ("komunikat", Value::String("Praca się nie udała".to_owned())),
-                    ("komunikat_en", Value::String("The work failed".to_owned())),
-                    ("szczegoly", Value::String(szczegoly)),
-                ])));
+                blad = Some(
+                    BladPrzebiegu::nowy("model", "Praca się nie udała", "The work failed").z("szczegoly", szczegoly),
+                );
             }
-            if let Some(Value::Object(m)) = &mut blad {
-                m.insert("powod_hermesa".to_owned(), powod_v.clone().unwrap_or(Value::Null));
-            }
+            blad = blad.map(|b| b.z("powod_hermesa", powod_v.clone().unwrap_or(Value::Null)));
         } else if status == "cancelled" {
             stan = if jako_prawda(p.get("stop_lokalny")) {
                 "zatrzymane"
@@ -3105,28 +3116,12 @@ impl Rejestr {
                 }
                 stan = "blad";
                 blad = Some(b_auth.unwrap_or_else(|| {
-                    let mut m = Map::new();
-                    m.insert("kod".to_owned(), Value::String("pusta_odpowiedz".to_owned()));
-                    m.insert(
-                        "komunikat".to_owned(),
-                        Value::String(
-                            "Model nie zwrócił żadnej odpowiedzi. Sprawdź połączenie albo wybierz inny model w \
-Ustawienia › Model."
-                                .to_owned(),
-                        ),
+                    let b = BladPrzebiegu::nowy(
+                        "pusta_odpowiedz",
+                        "Model nie zwrócił żadnej odpowiedzi. Sprawdź połączenie albo wybierz inny model w Ustawienia › Model.",
+                        "The model returned no reply. Check the connection or pick another model in Settings › Model.",
                     );
-                    m.insert(
-                        "komunikat_en".to_owned(),
-                        Value::String(
-                            "The model returned no reply. Check the connection or pick another model in \
-Settings › Model."
-                                .to_owned(),
-                        ),
-                    );
-                    if !surowy.is_empty() {
-                        m.insert("szczegoly".to_owned(), Value::String(surowy));
-                    }
-                    Value::Object(m)
+                    if surowy.is_empty() { b } else { b.z("szczegoly", surowy) }
                 }));
             }
         }
@@ -3163,13 +3158,7 @@ Settings › Model."
         {
             return Some(p2);
         }
-        let blad_kod = blad
-            .as_ref()
-            .and_then(Value::as_object)
-            .and_then(|b| b.get("kod"))
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_owned();
+        let blad_kod = blad.as_ref().map_or("", BladPrzebiegu::kod);
         let (kroki, dz_tekst) = st
             .dzienniki
             .get(&pid)
@@ -3198,9 +3187,8 @@ Settings › Model."
 
     /// Pierwszą sesję po odmowie, która sama mija, Jarvo zaczyna jeszcze raz sam: dopisuje to do komunikatu i oddaje
     /// liczbę sekund do próby. `None` = człowiek klika Ponów (inny błąd, praca już zaczęta albo próby się skończyły).
-    fn pierwsza_sama(&self, p: &Map<String, Value>, kroki: i64, blad: &mut Value) -> Option<i64> {
-        let kod = blad.get("kod").and_then(Value::as_str).unwrap_or("");
-        if !matches!(kod, "limit_modelu" | "awaria_modelu") || kroki > 0 {
+    fn pierwsza_sama(&self, p: &Map<String, Value>, kroki: i64, blad: &mut BladPrzebiegu) -> Option<i64> {
+        if !matches!(blad.kod(), "limit_modelu" | "awaria_modelu") || kroki > 0 {
             return None;
         }
         crate::aplikacja::przebieg_pierwszej(self.home(), p)?;
@@ -3220,9 +3208,9 @@ Settings › Model."
                 format!("I'll try again by myself in {za_s} s, there is nothing you need to do."),
             ),
         ] {
-            let przyczyna = blad.get(pole).and_then(Value::as_str).unwrap_or("");
-            let pierwsze = przyczyna.split_inclusive(". ").next().unwrap_or("").trim_end();
-            blad[pole] = Value::String(format!("{pierwsze} {zdanie}"));
+            let pierwsze = blad.pole(pole).split_inclusive(". ").next().unwrap_or("").trim_end();
+            let calosc = format!("{pierwsze} {zdanie}");
+            blad.0.insert(pole.to_owned(), Value::String(calosc));
         }
         Some(za_s)
     }
@@ -3824,10 +3812,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             });
             return;
         }
-        let blad = Value::Object(mapa_z_pol(vec![
-            ("kod", Value::String("wewnetrzny".to_owned())),
-            ("komunikat", Value::String("Wewnętrzny błąd aplikacji.".to_owned())),
-        ]));
+        let blad = BladPrzebiegu::nowy(
+            "wewnetrzny",
+            "Wewnętrzny błąd aplikacji.",
+            "Internal application error.",
+        );
         let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
     }
 
@@ -3859,13 +3848,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             Ok(v) => v,
             Err(e) => {
                 if e.kind() == io::ErrorKind::NotFound {
-                    let blad = Value::Object(mapa_z_pol(vec![
-                        ("kod", Value::String("odrzucone".to_owned())),
-                        (
-                            "komunikat",
-                            Value::String("Obraz z tej wiadomości zniknął z dysku.".to_owned()),
-                        ),
-                    ]));
+                    let blad = BladPrzebiegu::nowy(
+                        "odrzucone",
+                        "Obraz z tej wiadomości zniknął z dysku.",
+                        "The image from this message is gone from the disk.",
+                    );
                     let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
                 } else {
                     self.wyjatek_wysylki(pid, &e.to_string());
@@ -3906,13 +3893,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             self.loguj(&format!(
                 "jarvo-hq: BŁĄD przebieg {pid}: ciało ponowienia różni się od pierwszego, nie wysyłam"
             ));
-            let blad = Value::Object(mapa_z_pol(vec![
-                ("kod", Value::String("wewnetrzny".to_owned())),
-                (
-                    "komunikat",
-                    Value::String("Wewnętrzny błąd aplikacji przy ponownym wysłaniu.".to_owned()),
-                ),
-            ]));
+            let blad = BladPrzebiegu::nowy(
+                "wewnetrzny",
+                "Wewnętrzny błąd aplikacji przy ponownym wysłaniu.",
+                "Internal application error while sending again.",
+            );
             let _ = self.koniec(self.przebieg(pid).as_ref(), "blad", Some(blad), None);
             return;
         }
@@ -3999,13 +3984,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
                 (pierwszy, nastepna)
             };
             if teraz - pierwszy > LIMIT_429_S {
-                let blad = Value::Object(mapa_z_pol(vec![
-                    ("kod", Value::String("limit_bramy".to_owned())),
-                    (
-                        "komunikat",
-                        Value::String("Jarvo ma teraz za dużo pracy naraz, spróbuj za chwilę.".to_owned()),
-                    ),
-                ]));
+                let blad = BladPrzebiegu::nowy(
+                    "limit_bramy",
+                    "Jarvo ma teraz za dużo pracy naraz, spróbuj za chwilę.",
+                    "Jarvo has too much work at once right now, try again in a moment.",
+                );
                 let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             } else {
                 let pola = mapa_z_pol(vec![("nastepna_proba_at", liczba(nastepna))]);
@@ -4025,13 +4008,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
                     let mut st = self.stan_lock();
                     st.pierwszy_blad.remove(pid);
                 }
-                let blad = Value::Object(mapa_z_pol(vec![
-                    ("kod", Value::String("brama_niedostepna".to_owned())),
-                    (
-                        "komunikat",
-                        Value::String("Jarvo nie odpowiada, sprawdź stan.".to_owned()),
-                    ),
-                ]));
+                let blad = BladPrzebiegu::nowy(
+                    "brama_niedostepna",
+                    "Jarvo nie odpowiada, sprawdź stan.",
+                    "Jarvo is not responding, check its status.",
+                );
                 let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             } else {
                 let proby = jako_i64(p.get("proby"));
@@ -4043,13 +4024,11 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             return;
         }
         if e.kod == "klucz" {
-            let blad = Value::Object(mapa_z_pol(vec![
-                ("kod", Value::String("klucz".to_owned())),
-                (
-                    "komunikat",
-                    Value::String("Brakuje klucza profilu tego agenta albo jest zły.".to_owned()),
-                ),
-            ]));
+            let blad = BladPrzebiegu::nowy(
+                "klucz",
+                "Brakuje klucza profilu tego agenta albo jest zły.",
+                "The profile key of this agent is missing or wrong.",
+            );
             let _ = self.koniec(Some(&p), "blad", Some(blad), None);
             return;
         }
@@ -4068,15 +4047,12 @@ AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
             let _ = self.koniec(Some(&p), "blad", Some(b), None);
             return;
         }
-        let zrodlo = if e.komunikat.is_empty() {
-            "Brama odrzuciła wiadomość.".to_owned()
-        } else {
-            e.komunikat.clone()
+        let (pl, en) = match e.komunikat.as_str() {
+            "" => ("Brama odrzuciła wiadomość.", "The gateway rejected the message."),
+            opis => (opis, opis),
         };
-        let blad = Value::Object(mapa_z_pol(vec![
-            ("kod", Value::String("odrzucone".to_owned())),
-            ("komunikat", Value::String(skroc(&crate::utajnij(&zrodlo), 300))),
-        ]));
+        let krotko = |t: &str| skroc(&crate::utajnij(t), 300);
+        let blad = BladPrzebiegu::nowy("odrzucone", krotko(pl), krotko(en));
         let _ = self.koniec(Some(&p), "blad", Some(blad), None);
     }
 
@@ -6268,13 +6244,11 @@ impl Rejestr {
                     && teraz - konf > KONFLIKT_S
                 {
                     st.konflikty.remove(&pid);
-                    let blad = Value::Object(mapa_z_pol(vec![
-                        ("kod", Value::String("konflikt".to_owned())),
-                        (
-                            "komunikat",
-                            Value::String("Wewnętrzny błąd aplikacji przy wysyłce.".to_owned()),
-                        ),
-                    ]));
+                    let blad = BladPrzebiegu::nowy(
+                        "konflikt",
+                        "Wewnętrzny błąd aplikacji przy wysyłce.",
+                        "Internal application error while sending.",
+                    );
                     let _ = self.koniec_wew(st, Some(&p_akt), "blad", Some(blad), None);
                     continue;
                 }
@@ -6748,28 +6722,19 @@ fn przyczyna_en(powod: &str) -> &'static str {
         .map_or("Unknown cause", |(_, _, en)| en)
 }
 
-fn bez_odpowiedzi(kroki: i64, powod: Option<&str>) -> Value {
-    Value::Object(mapa_z_pol(vec![
-        ("kod", Value::String("bez_odpowiedzi".to_owned())),
-        ("kroki", Value::Number(kroki.into())),
-        (
-            "komunikat",
-            Value::String(format!(
-                "Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, a agent dokończy od miejsca, w którym stanął."
-            )),
+fn bez_odpowiedzi(kroki: i64, powod: Option<&str>) -> BladPrzebiegu {
+    BladPrzebiegu::nowy(
+        "bez_odpowiedzi",
+        format!(
+            "Tura skończyła się po {kroki} krokach bez odpowiedzi. Napisz „dalej”, a agent dokończy od miejsca, w którym stanął."
         ),
-        (
-            "komunikat_en",
-            Value::String(format!(
-                "The turn ended after {kroki} steps without a reply. Send “continue” and the agent picks up where it stopped."
-            )),
+        format!(
+            "The turn ended after {kroki} steps without a reply. Send “continue” and the agent picks up where it stopped."
         ),
-        ("szczegoly", Value::String(powod.unwrap_or("").to_owned())),
-        (
-            "powod_hermesa",
-            powod.map(|s| Value::String(s.to_owned())).unwrap_or(Value::Null),
-        ),
-    ]))
+    )
+    .z("kroki", kroki)
+    .z("szczegoly", powod.unwrap_or(""))
+    .z("powod_hermesa", powod.map_or(Value::Null, Value::from))
 }
 
 fn tys(liczba: &str) -> String {
@@ -6780,7 +6745,7 @@ fn tys(liczba: &str) -> String {
     }
 }
 
-fn blad_za_duzej_rozmowy(surowy: &str, powod: Option<&str>) -> Option<Value> {
+fn blad_za_duzej_rozmowy(surowy: &str, powod: Option<&str>) -> Option<BladPrzebiegu> {
     let tekst = format!("{} {}", powod.unwrap_or(""), surowy);
     if !ZA_DUZA_RE.is_match(&tekst) {
         return None;
@@ -6802,22 +6767,18 @@ fn blad_za_duzej_rozmowy(surowy: &str, powod: Option<&str>) -> Option<Value> {
         }
         None => (String::new(), String::new()),
     };
-    Some(Value::Object(mapa_z_pol(vec![
-        ("kod", Value::String("rozmowa_za_duza".to_owned())),
-        (
-            "komunikat",
-            Value::String(format!(
+    Some(
+        BladPrzebiegu::nowy(
+            "rozmowa_za_duza",
+            format!(
                 "Rozmowa jest za duża dla tego modelu{ile}, a streszczanie historii nie doszło do końca. Wybierz model z większym oknem albo zacznij nową rozmowę."
-            )),
-        ),
-        (
-            "komunikat_en",
-            Value::String(format!(
+            ),
+            format!(
                 "The conversation is too large for this model{ile_en} and summarizing the history did not finish. Pick a model with a larger window or start a new conversation."
-            )),
-        ),
-        ("szczegoly", Value::String(surowy.to_owned())),
-    ])))
+            ),
+        )
+        .z("szczegoly", surowy),
+    )
 }
 
 fn nazwa_dostawcy(slug: &str) -> String {
@@ -6857,7 +6818,7 @@ fn czy_lokalny(dostawca: &str) -> bool {
     matches!(s, "local-ai" | "ollama" | "lmstudio" | "llamacpp" | "vllm") || s.starts_with("local-ai@")
 }
 
-fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str) -> Value {
+fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str) -> BladPrzebiegu {
     let tekst = surowy;
     let (gdzie, gdzie_en) = if adres.is_empty() {
         (String::new(), String::new())
@@ -6919,25 +6880,18 @@ fn blad_serwera_lokalnego(surowy: &str, dostawca: &str, model: &str, adres: &str
             format!("The model server on this computer returned an error: {krotko}"),
         )
     };
-    let mut out = Map::new();
-    out.insert("kod".to_owned(), Value::String(kod.to_owned()));
-    out.insert("komunikat".to_owned(), Value::String(pl));
-    out.insert("komunikat_en".to_owned(), Value::String(en));
-    out.insert(
-        "dostawca".to_owned(),
-        Value::String(if dostawca.trim().is_empty() {
+    let b = BladPrzebiegu::nowy(kod, pl, en).z(
+        "dostawca",
+        if dostawca.trim().is_empty() {
             "local-ai".to_owned()
         } else {
             dostawca.trim().to_lowercase()
-        }),
+        },
     );
-    if !tekst.is_empty() {
-        out.insert("szczegoly".to_owned(), Value::String(tekst.to_owned()));
-    }
-    Value::Object(out)
+    if tekst.is_empty() { b } else { b.z("szczegoly", tekst) }
 }
 
-fn blad_braku_logowania(dostawca: &str, sposob: &str, szczegoly: &str, glowny: bool) -> Value {
+fn blad_braku_logowania(dostawca: &str, sposob: &str, szczegoly: &str, glowny: bool) -> BladPrzebiegu {
     if czy_lokalny(dostawca) {
         return blad_serwera_lokalnego(szczegoly, dostawca, "", "");
     }
@@ -6975,20 +6929,24 @@ fn blad_braku_logowania(dostawca: &str, sposob: &str, szczegoly: &str, glowny: b
             "Jarvo's main model ({nazwa_en}) is not signed in, and Hermes checks it before every conversation, even with a model on this computer: sign in under Settings › Model or make the local model the main one there."
         );
     }
-    let mut out = Map::new();
-    out.insert("kod".to_owned(), Value::String("brak_logowania".to_owned()));
-    out.insert("komunikat".to_owned(), Value::String(pl));
-    out.insert("komunikat_en".to_owned(), Value::String(en));
+    let mut b = BladPrzebiegu::nowy("brak_logowania", pl, en);
     if !dostawca.is_empty() {
-        out.insert("dostawca".to_owned(), Value::String(dostawca.trim().to_lowercase()));
+        b = b.z("dostawca", dostawca.trim().to_lowercase());
     }
-    if !szczegoly.is_empty() {
-        out.insert("szczegoly".to_owned(), Value::String(szczegoly.to_owned()));
+    if szczegoly.is_empty() {
+        b
+    } else {
+        b.z("szczegoly", szczegoly)
     }
-    Value::Object(out)
 }
 
-fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, model: &str, adres: &str) -> Option<Value> {
+fn blad_uwierzytelnienia(
+    surowy: &str,
+    powod: Option<&str>,
+    dostawca: &str,
+    model: &str,
+    adres: &str,
+) -> Option<BladPrzebiegu> {
     let tekst = surowy;
     let p = powod.unwrap_or("").trim().to_lowercase();
     if czy_lokalny(dostawca) {
@@ -7050,7 +7008,7 @@ fn blad_uwierzytelnienia(surowy: &str, powod: Option<&str>, dostawca: &str, mode
     Some(blad_braku_logowania(&slug, sposob, tekst, false))
 }
 
-fn blad_modelu(surowy: &str, powod: &str, dostawca: &str, model: &str, adres: &str) -> Option<Value> {
+fn blad_modelu(surowy: &str, powod: &str, dostawca: &str, model: &str, adres: &str) -> Option<BladPrzebiegu> {
     blad_za_duzej_rozmowy(surowy, Some(powod))
         .or_else(|| odmowa_dostawcy(surowy, powod, dostawca))
         .or_else(|| blad_uwierzytelnienia(surowy, Some(powod), dostawca, model, adres))
@@ -7058,7 +7016,7 @@ fn blad_modelu(surowy: &str, powod: &str, dostawca: &str, model: &str, adres: &s
 
 /// Odmowa dostawcy w sieci zwykłym zdaniem: co się stało i co zrobić. Model na tym komputerze i konta z logowaniem mają
 /// własne komunikaty (`blad_uwierzytelnienia`).
-fn odmowa_dostawcy(surowy: &str, powod: &str, dostawca: &str) -> Option<Value> {
+fn odmowa_dostawcy(surowy: &str, powod: &str, dostawca: &str) -> Option<BladPrzebiegu> {
     if czy_lokalny(dostawca) {
         return None;
     }
@@ -7109,12 +7067,7 @@ fn odmowa_dostawcy(surowy: &str, powod: &str, dostawca: &str) -> Option<Value> {
     } else {
         return None;
     };
-    Some(Value::Object(mapa_z_pol(vec![
-        ("kod", Value::String(kod.to_owned())),
-        ("komunikat", Value::String(pl)),
-        ("komunikat_en", Value::String(en)),
-        ("szczegoly", Value::String(surowy.to_owned())),
-    ])))
+    Some(BladPrzebiegu::nowy(kod, pl, en).z("szczegoly", surowy))
 }
 
 fn para_dostawcy(d: Option<&Value>) -> Option<(String, String)> {
