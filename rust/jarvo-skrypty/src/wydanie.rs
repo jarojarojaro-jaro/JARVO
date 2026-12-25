@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::sygnaly;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_narzedzia::profiles_mobile_lib as ml;
 use jarvo_narzedzia::profiles_pakiet;
@@ -363,8 +364,14 @@ impl rdzen::Zaleznosci<Blad> for ZaleznosciNatywne {
 /// Uruchamia `jarvo skrypt wydanie` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
-    let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main::<Blad>("jarvo skrypt wydanie", argv, &mut zaleznosci, &mut przerwanie) {
+    // Ctrl+C i SIGTERM przerywają polecenie w toku przez `przerwanie`, a nie program: `store.config.json` wraca do
+    // postaci bez hasła konta demo, zanim program się skończy
+    let _handlery = sygnaly::Handlery::zainstaluj();
+    let wynik = rdzen::main::<Blad>("jarvo skrypt wydanie", argv, &mut zaleznosci, &mut sygnaly::sprawdz);
+    if sygnaly::sprawdz().is_err() {
+        return 130;
+    }
+    match wynik {
         Ok(rdzen::WynikMain::Kod { kod, wyjscie, bledy })
         | Ok(rdzen::WynikMain::SystemExit { kod, wyjscie, bledy }) => {
             wypisz_stdout(&wyjscie);
