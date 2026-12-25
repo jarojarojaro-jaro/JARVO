@@ -449,69 +449,51 @@ pub fn nadrob_klucze(
         gotowe.len()
     ));
     let mut ix = Indeks::nowy(sk.clone())?;
-    let wyniki: Vec<Result<Map<String, Value>, String>> = if kolejka.is_empty() {
-        Vec::new()
-    } else {
-        let liczba = watki.max(1).min(kolejka.len());
-        let (nadawca, odbiorca) = mpsc::channel::<(usize, Result<Map<String, Value>, String>)>();
-        let indeks = AtomicUsize::new(0);
-        std::thread::scope(|s| {
-            for _ in 0..liczba {
-                let nadawca = nadawca.clone();
-                let indeks = &indeks;
-                let kolejka = &kolejka;
-                s.spawn(move || {
-                    loop {
-                        let i = indeks.fetch_add(1, Ordering::Relaxed);
-                        if i >= kolejka.len() {
-                            break;
-                        }
-                        let wynik = jedna_notatka(sk, model, system, &kolejka[i]);
-                        if nadawca.send((i, wynik)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-            drop(nadawca);
-        });
-        let mut zebrane: Vec<Option<Result<Map<String, Value>, String>>> = (0..kolejka.len()).map(|_| None).collect();
-        for (i, wynik) in odbiorca {
-            if let Some(slot) = zebrane.get_mut(i) {
-                *slot = Some(wynik);
-            }
-        }
-        zebrane
-            .into_iter()
-            .map(|x| x.unwrap_or_else(|| Err("brak wyniku".to_owned())))
-            .collect()
-    };
     let mut blad_biegu: Option<Blad> = None;
-    for (idx, wynik) in wyniki.into_iter().enumerate() {
-        let rel = &kolejka[idx];
-        match wynik {
-            Ok(wpis) => {
-                czeka.insert(rel.clone(), Value::Object(wpis));
+    let indeks = AtomicUsize::new(0);
+    // zapis idzie w trakcie: przerwany bieg traci najwyżej ostatnią porcję, a nie wszystkie odpowiedzi modelu
+    std::thread::scope(|s| {
+        let (nadawca, odbiorca) = mpsc::channel::<(usize, Result<Map<String, Value>, String>)>();
+        for _ in 0..watki.max(1).min(kolejka.len()) {
+            let nadawca = nadawca.clone();
+            let (indeks, kolejka) = (&indeks, &kolejka);
+            s.spawn(move || {
+                loop {
+                    let i = indeks.fetch_add(1, Ordering::Relaxed);
+                    let Some(rel) = kolejka.get(i) else { break };
+                    if nadawca.send((i, jedna_notatka(sk, model, system, rel))).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+        drop(nadawca);
+        for (i, (nr, wynik)) in odbiorca.into_iter().enumerate() {
+            let rel = &kolejka[nr];
+            match wynik {
+                Ok(wpis) => {
+                    czeka.insert(rel.clone(), Value::Object(wpis));
+                }
+                Err(blad) => {
+                    bledy.push(rel.clone());
+                    wypisz(&format!("  ✗ {rel}: {blad}"));
+                }
             }
-            Err(blad) => {
-                bledy.push(rel.clone());
-                wypisz(&format!("  ✗ {rel}: {blad}"));
+            if czeka.len() >= KLUCZE_PACZKA || i + 1 == kolejka.len() {
+                if let Err(e) = zapisz_porcje(sk, &mut ix, &mut czeka, &mut zapisane, &mut odrzucone, wypisz) {
+                    blad_biegu = Some(e);
+                    break;
+                }
+                wypisz(&format!(
+                    "klucze: {}/{} · zapisane: {zapisane} · błędy: {} · {:.0} s",
+                    i + 1,
+                    kolejka.len(),
+                    bledy.len(),
+                    start.elapsed().as_secs_f64()
+                ));
             }
         }
-        let i = idx + 1;
-        if czeka.len() >= KLUCZE_PACZKA || i == kolejka.len() {
-            if let Err(e) = zapisz_porcje(sk, &mut ix, &mut czeka, &mut zapisane, &mut odrzucone, wypisz) {
-                blad_biegu = Some(e);
-                break;
-            }
-            wypisz(&format!(
-                "klucze: {i}/{} · zapisane: {zapisane} · błędy: {} · {:.0} s",
-                kolejka.len(),
-                bledy.len(),
-                start.elapsed().as_secs_f64()
-            ));
-        }
-    }
+    });
     if let Err(e) = zapisz_porcje(sk, &mut ix, &mut czeka, &mut zapisane, &mut odrzucone, wypisz)
         && blad_biegu.is_none()
     {
