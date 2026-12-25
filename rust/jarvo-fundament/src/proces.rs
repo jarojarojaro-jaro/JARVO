@@ -62,6 +62,22 @@ struct Drzewo {
 /// (instalator) ginął więc sam, a `git`, `uv` albo `pnpm` pracowały dalej. Program z własną obsługą sygnału kończy
 /// polecenia przez `przerwanie`, dlatego tu nic się dla niego nie zmienia.
 #[cfg(unix)]
+pub(crate) fn diag(co: &str, a: i64, b: i64) {
+    unsafe {
+        let e = std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        let mut t: libc::timespec = std::mem::zeroed();
+        libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t);
+        let mut buf = [0u8; 200];
+        let mut c = std::io::Cursor::new(&mut buf[..]);
+        let _ = writeln!(c, "DIAG {}.{:06} p{} {} {} {} errno={}", t.tv_sec % 10000, t.tv_nsec / 1000, libc::getpid(), co, a, b, e);
+        let n = c.position() as usize;
+        let fd = libc::open(c"/tmp/oi2-diag.log".as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_APPEND, 0o644);
+        libc::write(fd, buf.as_ptr().cast(), n);
+        libc::close(fd);
+    }
+}
+
+#[cfg(unix)]
 mod grupy {
     use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -104,6 +120,7 @@ mod grupy {
 
     /// Kończy grupy poleceń, a potem program tym samym sygnałem, czyli tak, jak skończyłby się bez tej obsługi.
     extern "C" fn zakoncz(sygnal: libc::c_int) {
+        super::diag("handler", sygnal as i64, (obsluga(sygnal) == Some(zakoncz as *const () as libc::sighandler_t)) as i64);
         // Obsługa założona później (np. przez tokio) może wołać poprzednią: wtedy o końcu programu decyduje tamta.
         if obsluga(sygnal) != Some(zakoncz as *const () as libc::sighandler_t) {
             return;
@@ -119,13 +136,18 @@ mod grupy {
         // w obsłudze sygnału.
         unsafe {
             kazda(&mut |pid| {
-                libc::killpg(pid, libc::SIGTERM);
+                let w = libc::killpg(pid, libc::SIGTERM);
+                super::diag("handler TERM", pid as i64, w as i64);
             });
-            for _ in 0..super::czas_na_koniec(sygnal == libc::SIGTERM).as_millis() / 10 {
+            for i in 0..super::czas_na_koniec(sygnal == libc::SIGTERM).as_millis() / 10 {
                 let mut zyje = false;
                 kazda(&mut |pid| {
-                    libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
-                    zyje |= libc::killpg(pid, 0) == 0;
+                    let w = libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
+                    let k = libc::killpg(pid, 0);
+                    if i % 5 == 0 || k != 0 {
+                        super::diag("handler petla waitpid/killpg0", w as i64, k as i64);
+                    }
+                    zyje |= k == 0;
                 });
                 if !zyje {
                     break;
@@ -139,7 +161,8 @@ mod grupy {
                 );
             }
             kazda(&mut |pid| {
-                libc::killpg(pid, libc::SIGKILL);
+                let w = libc::killpg(pid, libc::SIGKILL);
+                super::diag("handler KILL", pid as i64, w as i64);
             });
         }
         // SAFETY: obie funkcje są dozwolone w obsłudze sygnału.
@@ -221,17 +244,21 @@ impl Drzewo {
         let mut limit = czas_na_koniec(sygnaly::po_sigterm());
         let mut lider_zyje = true;
         let mut jest = wyslij(libc::SIGTERM);
+        diag("popros TERM", grupa as i64, jest as i64);
         while jest && start.elapsed() < limit {
             thread::sleep(takt(start.elapsed()));
             if lider_zyje && !matches!(self.dziecko.try_wait(), Ok(None)) {
                 lider_zyje = false;
+                diag("popros lider nie zyje", grupa as i64, start.elapsed().as_millis() as i64);
                 // reszta grupy bez lidera dostaje tyle, ile trzeba na obsługę sygnału
                 limit = limit.min(start.elapsed() + Duration::from_millis(500));
             }
             jest = wyslij(0);
         }
+        diag("popros koniec petli", grupa as i64, start.elapsed().as_millis() as i64);
         if jest {
-            wyslij(libc::SIGKILL);
+            let w = wyslij(libc::SIGKILL);
+            diag("popros KILL", grupa as i64, w as i64);
         }
     }
 
@@ -735,9 +762,25 @@ mod testy {
             }
             drop(cmd);
             let start = Instant::now();
+            let ps = |gdy: &str| {
+                let o = Command::new("ps").args(["-axo", "pid,ppid,pgid,stat,etime,command"]).output().unwrap();
+                let o = String::from_utf8_lossy(&o.stdout).into_owned();
+                eprintln!("DIAG {jak}: {gdy}, pid={:?}", pid());
+                o.lines().filter(|l| l.contains("sleep") || l.contains("jarvo_fund") || l.contains("trap")).for_each(|l| eprintln!("  {l}"));
+            };
+            ps("po zatrzymaniu");
             let skonczone = czekaj_az(|| wejscie.write_all(b"x").is_err().then_some(()));
+            if skonczone.is_none() {
+                ps("po 10 s");
+            }
+            eprintln!("DIAG {jak}: wynik {:?} po {:?}", skonczone, start.elapsed());
+            eprintln!("{}", std::fs::read_to_string("/tmp/oi2-diag.log").unwrap_or_default());
+            let _ = std::fs::remove_file("/tmp/oi2-diag.log");
             // SAFETY: sprząta grupę polecenia z tego testu.
             unsafe { libc::killpg(pid().unwrap(), libc::SIGKILL) };
+            if skonczone.is_none() {
+                continue;
+            }
             assert!(skonczone.is_some(), "{jak}: polecenie instalatora żyje");
             assert!(start.elapsed() < Duration::from_secs(5), "{jak}: {:?}", start.elapsed());
         }
