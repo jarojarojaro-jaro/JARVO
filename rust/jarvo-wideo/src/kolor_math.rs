@@ -16,8 +16,9 @@ use jarvo_narzedzia::profiles_eksperyment::parsuj_json;
 use serde_json::{Map, Value};
 
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
-use super::{Stan, proces, tor};
+use super::{proces, tor};
 use crate::bledy::{BladSkryptu, traceback};
+use crate::edytor::Kontekst;
 
 pub(crate) mod twarze;
 
@@ -129,9 +130,9 @@ fn blad_ff(e: Blad) -> BladSkryptu {
     }
 }
 
-pub(crate) fn info(stan: &Stan, src: &Path) -> Result<Info, BladSkryptu> {
+pub(crate) fn info(src: &Path) -> Result<Info, BladSkryptu> {
     let v = if src.is_file() {
-        super::probe_cache(stan, src)?
+        crate::util::probe_json(src)
     } else {
         Value::Null
     };
@@ -186,7 +187,7 @@ pub fn chwile(info: &Info, od: Option<f64>, do_: Option<f64>, n: i64) -> Vec<f64
 
 pub(crate) fn klatka_rgb(
     ffmpeg: &OsStr,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
     src: &Path,
     info: &Info,
     t: f64,
@@ -199,7 +200,7 @@ pub(crate) fn klatka_rgb(
         Some(g) => Value::Object(g.clone()),
         None => Value::Null,
     };
-    let lanc = tor::kolor_lancuch(&raw_grade, &info.sdr, w.min(h) as i64, "k", plugin_dir)?;
+    let lanc = tor::kolor_lancuch(&raw_grade, &info.sdr, w.min(h) as i64, "k", ctx)?;
     if !lanc.is_empty() {
         czesci.push(lanc);
     }
@@ -253,7 +254,7 @@ pub(crate) fn klatka_rgb(
 }
 
 pub fn klatki_info(
-    stan: &Stan,
+    ctx: &Kontekst,
     src: &Path,
     info: &Info,
     ts: &[f64],
@@ -269,7 +270,7 @@ pub fn klatki_info(
     for t in ts {
         let px = klatka_rgb(
             OsStr::new(ffmpeg.as_str()),
-            &stan.plugin_dir,
+            ctx,
             src,
             info,
             *t,
@@ -521,8 +522,8 @@ pub(crate) fn zastosuj_tab(tab: &[[f32; 3]], n: usize, frame: &Klatka) -> Klatka
     }
 }
 
-pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, plugin_dir: &Path) -> Option<Vec<Klatka>> {
-    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, plugin_dir)?;
+pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, ctx: &Kontekst) -> Option<Vec<Klatka>> {
+    let lut = tor::kolor_lut(grade, KOLOR_LUT_N, ctx)?;
     let tab: Vec<[f32; 3]> = lut.iter().map(|&(r, g, b)| [r as f32, g as f32, b as f32]).collect();
     Some(frames.iter().map(|f| zastosuj_tab(&tab, KOLOR_LUT_N, f)).collect())
 }
@@ -531,9 +532,9 @@ pub fn pomiar_po(
     frames: &[Klatka],
     grade: &Value,
     twarze: Option<&Twarze>,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
 ) -> Result<Pomiar, String> {
-    let zm = po_frames(frames, grade, plugin_dir);
+    let zm = po_frames(frames, grade, ctx);
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
 
@@ -555,8 +556,8 @@ fn kontrast(g: &Map<String, Value>, k: f64) -> Map<String, Value> {
     m
 }
 
-fn balans_zysk(frames: &[Klatka], grade: &Map<String, Value>, sila: f64, plugin_dir: &Path) -> [f64; 3] {
-    let zm = po_frames(frames, &Value::Object(grade.clone()), plugin_dir);
+fn balans_zysk(frames: &[Klatka], grade: &Map<String, Value>, sila: f64, ctx: &Kontekst) -> [f64; 3] {
+    let zm = po_frames(frames, &Value::Object(grade.clone()), ctx);
     let f = zm.as_deref().unwrap_or(frames);
     let total: usize = f.iter().map(|x| x.w * x.h).sum();
     let mut ys = Vec::with_capacity(total);
@@ -638,7 +639,7 @@ struct AutoStan<'a> {
     kroki: Vec<Value>,
     frames: &'a [Klatka],
     twarze: Option<&'a Twarze>,
-    plugin_dir: &'a Path,
+    ctx: &'a Kontekst,
 }
 
 impl AutoStan<'_> {
@@ -654,7 +655,7 @@ impl AutoStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.ctx)?;
         let skora_ok = match (&self.m.skora, &mn.skora) {
             (Some(a), Some(b)) => {
                 odleglosc(b.odcien, P_SKORA_ODCIEN.0, P_SKORA_ODCIEN.1)
@@ -698,10 +699,10 @@ pub fn auto(
     frames: &[Klatka],
     twarze: Option<&Twarze>,
     baza: &Map<String, Value>,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
 ) -> Result<WynikAuto, String> {
     let g = tor::kolor_norm(&Value::Object(baza.clone())).unwrap_or_default();
-    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, plugin_dir)?;
+    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, ctx)?;
     let noc = m0.noc;
     let mut st = AutoStan {
         g,
@@ -709,7 +710,7 @@ pub fn auto(
         kroki: Vec::new(),
         frames,
         twarze,
-        plugin_dir,
+        ctx,
     };
 
     let skora_obecna = st.m.skora.is_some();
@@ -770,7 +771,7 @@ pub fn auto(
     if st.m.dominanta > P_DOMINANTA && !noc {
         let cieplo = st.m.b > 4.0 && st.m.b > 2.0 * st.m.a.abs();
         let sila = if cieplo { 0.3 } else { 0.7 };
-        let z = balans_zysk(frames, &st.g, sila, plugin_dir);
+        let z = balans_zysk(frames, &st.g, sila, ctx);
         let stary = trojka_z_map(&st.g, "balans", [1.0, 1.0, 1.0]);
         let nowe: Vec<Value> = stary
             .iter()
@@ -822,7 +823,7 @@ struct DopasujStan<'a> {
     kroki: Vec<Value>,
     frames: &'a [Klatka],
     twarze: Option<&'a Twarze>,
-    plugin_dir: &'a Path,
+    ctx: &'a Kontekst,
 }
 
 impl DopasujStan<'_> {
@@ -837,7 +838,7 @@ impl DopasujStan<'_> {
             polacz.insert(k.clone(), v.clone());
         }
         let nowy = tor::kolor_norm(&Value::Object(polacz)).unwrap_or_default();
-        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.plugin_dir)?;
+        let mn = pomiar_po(self.frames, &Value::Object(nowy.clone()), self.twarze, self.ctx)?;
         let przed = liczba(&self.m);
         let po = liczba(&mn);
         let ok = po < przed - 1e-3 && mn.przepalenia <= self.m.przepalenia + 1.0;
@@ -886,17 +887,17 @@ pub fn dopasuj(
     twarze: Option<&Twarze>,
     baza: &Map<String, Value>,
     sila: f64,
-    plugin_dir: &Path,
+    ctx: &Kontekst,
 ) -> Result<WynikDopasuj, String> {
     let g = tor::kolor_norm(&Value::Object(baza.clone())).unwrap_or_default();
-    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, plugin_dir)?;
+    let m0 = pomiar_po(frames, &Value::Object(g.clone()), twarze, ctx)?;
     let mut st = DopasujStan {
         g,
         m: m0.clone(),
         kroki: Vec::new(),
         frames,
         twarze,
-        plugin_dir,
+        ctx,
     };
     let sk = wzor.skora.is_some() && st.m.skora.is_some();
     let ref_val = |x: &Pomiar| -> f64 {
@@ -1175,7 +1176,7 @@ pub fn naucz_przepis(wzor: &[Klatka], zrodlo: Option<&[Klatka]>) -> Result<Map<S
     Ok(tor::kolor_norm(&Value::Object(g)).unwrap_or_default())
 }
 
-pub fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf>, BladSkryptu> {
+pub fn wypiecz_looki(kat: &Path, ctx: &Kontekst) -> Result<Vec<PathBuf>, BladSkryptu> {
     if !kat.is_dir() {
         return Ok(Vec::new());
     }
@@ -1217,7 +1218,7 @@ pub fn wypiecz_looki(kat: &Path, plugin_dir: &Path) -> Result<Vec<PathBuf>, Blad
                 }
             }
         }
-        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, plugin_dir) {
+        let lut = match tor::kolor_lut(&Value::Object(g), KOLOR_LUT_N, ctx) {
             Some(l) => l,
             None => {
                 let s: Vec<f64> = (0..KOLOR_LUT_N).map(|i| i as f64 / (KOLOR_LUT_N - 1) as f64).collect();

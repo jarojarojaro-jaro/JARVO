@@ -25,6 +25,8 @@ use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;
+use jarvo_wideo::edytor::{Kontekst, kolor_look_plik};
+use jarvo_wideo::tor::{kolor_klucz, kolor_lancuch, kolor_norm, kolor_scopes_vf, kolor_wejscie};
 use regex::Regex;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value};
@@ -37,7 +39,7 @@ pub(crate) mod edytor;
 mod pomiar;
 pub(crate) mod proces;
 mod py;
-pub(crate) mod tor;
+mod tor;
 
 use py::{Liczba, PJ};
 
@@ -110,6 +112,18 @@ struct Stan {
     lekkie: Arc<Semaphore>,
     ciezkie: Arc<Semaphore>,
     kanban: CacheKanbana,
+}
+
+impl Stan {
+    /// Kontekst toru koloru: looki wtyczki i profilu Wideografa (profil może dojść po starcie panelu).
+    fn kolor(&self) -> Kontekst {
+        Kontekst {
+            katalog: self.plugin_dir.clone(),
+            looki: crate::jarvo_bin::katalog_lookow_wideografa(&self.home, &self.plugin_dir)
+                .into_iter()
+                .collect(),
+        }
+    }
 }
 
 pub(crate) fn router(home: PathBuf) -> Router {
@@ -686,8 +700,7 @@ async fn kolor_klip(stan: &Stan, raw: Option<&PJ>, z_gradem: bool) -> Result<Val
     out.insert("do".to_owned(), do_l.wartosc());
     if z_gradem {
         let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
-        let grade =
-            tor::kolor_grade(grade_pj.as_ref(), &stan.plugin_dir, &stan.jarvo_dir).map_err(|_| blad_wewnetrzny())?;
+        let grade = tor::kolor_grade(grade_pj.as_ref(), &stan.kolor(), &stan.jarvo_dir);
         out.insert(
             "grade".to_owned(),
             match grade {
@@ -837,8 +850,8 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     .map_err(|_| blad_wewnetrzny())?;
     let chwila = chwila_l.f64();
     let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
-    let grade =
-        tor::kolor_grade(grade_pj.as_ref(), &stan.plugin_dir, &stan.jarvo_dir).map_err(|_| blad_wewnetrzny())?;
+    let ctx = stan.kolor();
+    let grade = tor::kolor_grade(grade_pj.as_ref(), &ctx, &stan.jarvo_dir);
     let grade_value = match grade {
         Some(m) => Value::Object(m),
         None => Value::Null,
@@ -862,7 +875,7 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     let meta = std::fs::metadata(&src).map_err(|_| blad_wewnetrzny())?;
     let mtime_ns = py::mtime_ns(&meta);
     let size = meta.len();
-    let klucz_grade = tor::kolor_klucz(&grade_value, &stan.plugin_dir).map_err(|_| blad_wewnetrzny())?;
+    let klucz_grade = kolor_klucz(&grade_value, &ctx);
     let klucz_val = Value::Array(vec![
         Value::Bool(scopes),
         Value::String(py::str_sciezki(&src)),
@@ -887,12 +900,12 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
         Some(Value::String(s)) if !s.is_empty() => s.clone(),
         _ => String::new(),
     };
-    let plugin_dir = stan.plugin_dir.clone();
     let grade_clone = grade_value.clone();
     let sdr_clone = sdr.clone();
     let wyj = tokio::task::spawn_blocking(move || -> Result<Vec<OsString>, ()> {
+        tor::sprawdz_look(&grade_clone, &ctx)?;
         let lista: Vec<OsString> = if scopes {
-            let vf = tor::kolor_scopes_vf(&grade_clone, &sdr_clone, &plugin_dir)?;
+            let vf = kolor_scopes_vf(&grade_clone, &sdr_clone, &ctx).map_err(drop)?;
             vec![
                 "-filter_complex".into(),
                 vf.into(),
@@ -903,7 +916,7 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
                 "-".into(),
             ]
         } else {
-            let lanc = tor::kolor_lancuch(&grade_clone, &sdr_clone, sw.min(sh), "k", &plugin_dir)?;
+            let lanc = kolor_lancuch(&grade_clone, &sdr_clone, sw.min(sh), "k", &ctx).map_err(drop)?;
             let mut vf = format!("scale={sw}:{sh}:flags=area");
             if !lanc.is_empty() {
                 vf.push(',');
@@ -947,7 +960,7 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
         "2".into(),
     ];
     let wideo = crate::media::media_kind(&src) == Some("video");
-    let zr = if wideo && sw.max(sh) <= KOLOR_ZRODLO_BOK && tor::kolor_wejscie(&grade_value, &sdr).is_empty() {
+    let zr = if wideo && sw.max(sh) <= KOLOR_ZRODLO_BOK && kolor_wejscie(&grade_value, &sdr).is_empty() {
         kolor_zrodlo(stan, ffmpeg.as_os_str(), &src, (mtime_ns, size), chwila_l, (w, h)).await
     } else {
         None
@@ -1015,17 +1028,15 @@ fn odpowiedz_dane(dane: Bytes, typ: &'static str, extra: Vec<(HeaderName, Header
 }
 
 async fn edit_kolor_looki(State(stan): State<Stan>) -> Response {
-    let plugin_dir = stan.plugin_dir.clone();
+    let ctx = stan.kolor();
     let jarvo_dir = stan.jarvo_dir.clone();
-    let wynik = tokio::task::spawn_blocking(move || -> Result<(Vec<Value>, bool), ()> {
-        let looki = tor::kolor_looki_lista(&plugin_dir, &jarvo_dir)?;
-        let ma_kolor = crate::jarvo_bin::dostepny();
-        Ok((looki, ma_kolor))
+    let wynik = tokio::task::spawn_blocking(move || {
+        let looki = tor::kolor_looki(&ctx, &jarvo_dir);
+        (looki, crate::jarvo_bin::dostepny())
     })
     .await;
-    let (looki, ma_kolor) = match wynik {
-        Ok(Ok(v)) => v,
-        _ => return blad_wewnetrzny(),
+    let Ok((looki, ma_kolor)) = wynik else {
+        return blad_wewnetrzny();
     };
     let mut m = Map::new();
     m.insert("looki".to_owned(), Value::Array(looki));
@@ -1088,16 +1099,12 @@ async fn edit_kolor_przyblizenie(State(stan): State<Stan>, request: Request) -> 
         Err(r) => return r,
     };
     let grade_pj = py::pj_get(pary, "grade").map(PJ::to_value);
-    let grade = match tor::kolor_grade(grade_pj.as_ref(), &stan.plugin_dir, &stan.jarvo_dir) {
-        Ok(g) => g,
-        Err(_) => return blad_wewnetrzny(),
-    };
-    let raw = match grade {
+    let ctx = stan.kolor();
+    let raw = match tor::kolor_grade(grade_pj.as_ref(), &ctx, &stan.jarvo_dir) {
         Some(m) => Value::Object(m),
         None => Value::Null,
     };
-    let plugin_dir = stan.plugin_dir.clone();
-    let wynik = tokio::task::spawn_blocking(move || tor::kolor_przyblizenie(&raw, &plugin_dir)).await;
+    let wynik = tokio::task::spawn_blocking(move || tor::kolor_przyblizenie(&raw, &ctx)).await;
     let przyblizenie = match wynik {
         Ok(Ok(v)) => v.unwrap_or(Value::Null),
         _ => return blad_wewnetrzny(),
@@ -1294,7 +1301,7 @@ async fn edit_kolor_dopasuj(State(stan): State<Stan>, request: Request) -> Respo
             return blad_wewnetrzny();
         };
         let grade_w = umap.get("grade").cloned().unwrap_or(Value::Null);
-        let grade = match tor::kolor_norm(&grade_w) {
+        let grade = match kolor_norm(&grade_w) {
             Some(m) => Value::Object(m),
             None => Value::Null,
         };
@@ -1395,30 +1402,22 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
     if let Err(r) = wynik {
         return r;
     }
-    let plugin_dir = stan.plugin_dir.clone();
+    let ctx = stan.kolor();
     let jarvo_dir = stan.jarvo_dir.clone();
-    let looki = match tokio::task::spawn_blocking(move || tor::kolor_looki_lista(&plugin_dir, &jarvo_dir)).await {
-        Ok(Ok(v)) => v,
-        _ => return blad_wewnetrzny(),
+    let Ok(looki) = tokio::task::spawn_blocking(move || tor::kolor_looki(&ctx, &jarvo_dir)).await else {
+        return blad_wewnetrzny();
     };
-    let cel = zlacz(&kat, &format!("{nazwa}.json"));
-    let cel = system::realpath(cel.as_os_str())
-        .map(|r| system::pathlib(r.as_os_str()))
-        .unwrap_or_else(|_| system::pathlib(cel.as_os_str()));
+    let cel = tor::rozwinieta(&zlacz(&kat, &format!("{nazwa}.json")));
+    let ctx = stan.kolor();
     let mut look = Value::Null;
     for x in &looki {
         let Some(emap) = x.as_object() else { continue };
         let Some(nazwa_x) = emap.get("nazwa").and_then(Value::as_str) else {
             continue;
         };
-        if let Some(p) = tor::look_plik(&stan.plugin_dir, nazwa_x) {
-            let p = system::realpath(p.as_os_str())
-                .map(|r| system::pathlib(r.as_os_str()))
-                .unwrap_or_else(|_| system::pathlib(p.as_os_str()));
-            if p == cel {
-                look = x.clone();
-                break;
-            }
+        if kolor_look_plik(nazwa_x, &ctx).is_some_and(|p| tor::rozwinieta(&p) == cel) {
+            look = x.clone();
+            break;
         }
     }
     let mut out = Map::new();

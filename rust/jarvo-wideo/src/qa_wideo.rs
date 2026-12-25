@@ -1695,10 +1695,8 @@ pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<K
     let ts: Vec<f64> = (0..n)
         .map(|i| edytor::zaokraglij(dur * (i as f64 + 0.5) / n as f64, 3))
         .collect();
-    let stan = crate::Stan {
-        plugin_dir: crate::util::kontekst_edytora().katalog,
-    };
-    let info = match kolor_math::info(&stan, path) {
+    let ctx = crate::util::kontekst_edytora();
+    let info = match kolor_math::info(path) {
         Ok(i) => i,
         Err(BladSkryptu::SystemExit(msg)) => {
             return Ok((
@@ -1709,7 +1707,7 @@ pub fn kontrola_koloru(path: &Path, dur: f64, ciecia: &[(f64, f64)]) -> Result<K
         }
         Err(e) => return Err(e),
     };
-    let fr = match kolor_math::klatki_info(&stan, path, &info, &ts, 320, None) {
+    let fr = match kolor_math::klatki_info(&ctx, path, &info, &ts, 320, None) {
         Ok(f) => f,
         Err(BladSkryptu::SystemExit(msg)) => {
             return Ok((

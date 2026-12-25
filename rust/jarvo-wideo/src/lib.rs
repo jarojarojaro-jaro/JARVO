@@ -53,18 +53,6 @@ pub mod voxel;
 pub mod wideo_lib;
 pub mod zywy_schemat;
 
-#[derive(Debug)]
-pub struct Stan {
-    pub plugin_dir: std::path::PathBuf,
-}
-
-pub(crate) fn probe_cache(
-    _stan: &Stan,
-    src: &std::path::Path,
-) -> Result<serde_json::Value, jarvo_fundament::blad::Blad> {
-    Ok(util::probe_json(src))
-}
-
 pub(crate) fn int_z_value(v: Option<&serde_json::Value>) -> i64 {
     match v {
         Some(serde_json::Value::Number(n)) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)).unwrap_or(0),

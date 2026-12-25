@@ -3,7 +3,7 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
-use crate::kolor::tor::TONEMAP;
+use jarvo_wideo::edytor::TONEMAP;
 use crate::linki::jako_posix;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
 use jarvo_fundament::wspolne::NAZYWO_ETAPY;

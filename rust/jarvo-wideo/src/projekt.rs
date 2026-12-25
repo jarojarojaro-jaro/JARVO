@@ -1119,10 +1119,8 @@ fn kolor_auto(c: &Dane, baza: Option<&Dane>) -> Result<Dane, BladSkryptu> {
             }
         }
     }
-    let stan = crate::Stan {
-        plugin_dir: util::kontekst_edytora().katalog,
-    };
-    let info = kolor_math::info(&stan, &src)?;
+    let stan = util::kontekst_edytora();
+    let info = kolor_math::info(&src)?;
     let ts = kolor_math::chwile(
         &info,
         Some(a),
@@ -1134,7 +1132,7 @@ fn kolor_auto(c: &Dane, baza: Option<&Dane>) -> Result<Dane, BladSkryptu> {
     if let Some(u) = uw.filter(|s| !s.is_empty()) {
         eprintln!("uwaga: {u}");
     }
-    let w = kolor_math::auto(&fr, tw.as_ref(), &baza_map, &stan.plugin_dir).map_err(|err| {
+    let w = kolor_math::auto(&fr, tw.as_ref(), &baza_map, &stan).map_err(|err| {
         if err == "brak klatek" {
             traceback("ValueError", "need at least one array to concatenate")
         } else {

@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 use jarvo_fundament::json::{dumps, prawdziwa};
 use jarvo_fundament::system;
 use jarvo_wideo::bledy::BladSkryptu;
+use jarvo_wideo::edytor::Kontekst;
 use jarvo_wideo::kolor_math::{self, BOK, Info, KLATEK, Klatka, Pomiar, Twarze};
+use jarvo_wideo::tor::kolor_norm;
 use serde_json::{Map, Value};
 
 use super::{Stan, py, tor};
@@ -16,12 +18,6 @@ const ZLY_GRADE: &str = "zły grade koloru";
 
 fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
-fn stan_wideo(stan: &Stan) -> jarvo_wideo::Stan {
-    jarvo_wideo::Stan {
-        plugin_dir: stan.plugin_dir.clone(),
-    }
 }
 
 /// Klatki klipu równo z zakresu `od..do`. Rozmiar i czas daje pamięć `ffprobe` panelu.
@@ -38,7 +34,7 @@ fn klatki(stan: &Stan, src: &Path, od: Option<f64>, do_: Option<f64>) -> Result<
         return Err("brak obrazu".to_owned());
     }
     let ts = kolor_math::chwile(&info, od, do_, KLATEK as i64);
-    kolor_math::klatki_info(&stan_wideo(stan), src, &info, &ts, BOK, None).map_err(|e| match e {
+    kolor_math::klatki_info(&stan.kolor(), src, &info, &ts, BOK, None).map_err(|e| match e {
         BladSkryptu::SystemExit(tekst) => tekst,
         _ => "ffmpeg: błąd".to_owned(),
     })
@@ -62,10 +58,10 @@ fn zmierz(stan: &Stan, klip: &Value) -> Result<Zmierzone, String> {
     Ok((fr, tw, uw.map(|u| u.replacen("(urllib.error.", "(", 1))))
 }
 
-fn pomiar_po(stan: &Stan, fr: &[Klatka], grade: Option<&Value>, tw: Option<&Twarze>) -> Result<Pomiar, String> {
+fn pomiar_po(ctx: &Kontekst, fr: &[Klatka], grade: Option<&Value>, tw: Option<&Twarze>) -> Result<Pomiar, String> {
     let grade = grade.unwrap_or(&Value::Null);
-    tor::sprawdz_look(grade, &stan.plugin_dir).map_err(|()| ZLY_GRADE.to_owned())?;
-    kolor_math::pomiar_po(fr, grade, tw, &stan.plugin_dir)
+    tor::sprawdz_look(grade, ctx).map_err(|()| ZLY_GRADE.to_owned())?;
+    kolor_math::pomiar_po(fr, grade, tw, ctx)
 }
 
 fn zaokragl_3(x: f64) -> f64 {
@@ -83,6 +79,7 @@ fn klip_zaokraglony(klip: &Value) -> Value {
 }
 
 pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String> {
+    let ctx = stan.kolor();
     let mut wynik = Map::new();
     wynik.insert("progi".to_owned(), kolor_math::progi());
     let rodzaj = zad.get("rodzaj").and_then(Value::as_str).unwrap_or("");
@@ -90,7 +87,7 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
         let klip = zad.get("klip").ok_or_else(|| "brak klipu".to_owned())?;
         let (fr, tw, uw) = zmierz(stan, klip)?;
         let przed = kolor_math::pomiar(&fr, tw.as_ref())?;
-        let po = pomiar_po(stan, &fr, klip.get("grade"), tw.as_ref())?;
+        let po = pomiar_po(&ctx, &fr, klip.get("grade"), tw.as_ref())?;
         wynik.insert("przed".to_owned(), przed.to_value());
         wynik.insert("po".to_owned(), po.to_value());
         wynik.insert("skora_uwaga".to_owned(), uw.map_or(Value::Null, Value::String));
@@ -98,13 +95,13 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
             && prawdziwa(sas)
         {
             let (fs, tws, _) = zmierz(stan, sas)?;
-            let ms = pomiar_po(stan, &fs, sas.get("grade"), tws.as_ref())?;
+            let ms = pomiar_po(&ctx, &fs, sas.get("grade"), tws.as_ref())?;
             wynik.insert("sasiad".to_owned(), ms.to_value());
         }
     } else {
         let wzor_klip = zad.get("wzor").ok_or_else(|| "brak wzorca".to_owned())?;
         let (fr, tw, _) = zmierz(stan, wzor_klip)?;
-        let wzor = pomiar_po(stan, &fr, wzor_klip.get("grade"), tw.as_ref())?;
+        let wzor = pomiar_po(&ctx, &fr, wzor_klip.get("grade"), tw.as_ref())?;
         wynik.insert("wzor".to_owned(), wzor.to_value());
         let sila = zad.get("sila").and_then(Value::as_f64).unwrap_or(0.7);
         let mut ujecia = Vec::new();
@@ -113,9 +110,9 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
                 let id = u.get("id").cloned().unwrap_or_else(|| Value::String(String::new()));
                 let (fu, tu, _) = zmierz(stan, u)?;
                 let grade = u.get("grade").unwrap_or(&Value::Null);
-                tor::sprawdz_look(grade, &stan.plugin_dir).map_err(|()| ZLY_GRADE.to_owned())?;
-                let baza = tor::kolor_norm(grade).unwrap_or_default();
-                let dop = kolor_math::dopasuj(&wzor, &fu, tu.as_ref(), &baza, sila, &stan.plugin_dir)?;
+                tor::sprawdz_look(grade, &ctx).map_err(|()| ZLY_GRADE.to_owned())?;
+                let baza = kolor_norm(grade).unwrap_or_default();
+                let dop = kolor_math::dopasuj(&wzor, &fu, tu.as_ref(), &baza, sila, &ctx)?;
                 let mut wpis = Map::new();
                 wpis.insert("id".to_owned(), id);
                 wpis.extend(dop.to_map());
@@ -129,10 +126,11 @@ pub(super) fn wykonaj_zadanie(stan: &Stan, zad: &Value) -> Result<Value, String>
 
 pub(super) fn auto_klip(stan: &Stan, klip: &Value, baza: &Map<String, Value>) -> Result<Value, String> {
     let klip = klip_zaokraglony(klip);
+    let ctx = stan.kolor();
     let (fr, tw, uw) = zmierz(stan, &klip)?;
-    tor::sprawdz_look(&Value::Object(baza.clone()), &stan.plugin_dir).map_err(|()| ZLY_GRADE.to_owned())?;
-    let w = kolor_math::auto(&fr, tw.as_ref(), baza, &stan.plugin_dir)?;
-    let color = tor::kolor_norm(&Value::Object(w.grade)).map_or(Value::Null, Value::Object);
+    tor::sprawdz_look(&Value::Object(baza.clone()), &ctx).map_err(|()| ZLY_GRADE.to_owned())?;
+    let w = kolor_math::auto(&fr, tw.as_ref(), baza, &ctx)?;
+    let color = kolor_norm(&Value::Object(w.grade)).map_or(Value::Null, Value::Object);
     let mut out = Map::new();
     out.insert("color".to_owned(), color);
     out.insert("przed".to_owned(), w.przed.to_value());
@@ -156,7 +154,7 @@ pub(super) fn naucz_klip(stan: &Stan, klip: &Value, kat: &Path, nazwa: &str) -> 
     let tekst = dumps(&Value::Object(rec), false, false, Some(1));
     let plik = kat.join(format!("{nazwa}.json"));
     std::fs::write(&plik, tekst.as_bytes()).map_err(|e| e.to_string())?;
-    kolor_math::wypiecz_looki(kat, &stan.plugin_dir).map_err(|e| match e {
+    kolor_math::wypiecz_looki(kat, &stan.kolor()).map_err(|e| match e {
         BladSkryptu::Traceback { typ, .. } if typ == "json.decoder.JSONDecodeError" => "zły JSON looku".to_owned(),
         BladSkryptu::Traceback { typ, tekst } if typ == "AttributeError" && tekst.ends_with("'get'") => {
             "look to nie obiekt".to_owned()
