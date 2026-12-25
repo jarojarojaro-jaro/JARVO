@@ -13,12 +13,11 @@
 //! Włączenie i zatrzymanie nasłuchu sieciowego włącza i zatrzymuje drugi nasłuch podglądu stron
 //! (`crate::linki::podglad_w_sieci`).
 
-use crate::aplikacja::NAZWA_SIECI_RE;
 use crate::cialo;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -36,8 +35,9 @@ use flate2::Compression;
 use flate2::write::GzEncoder;
 use hmac::{Hmac, Mac};
 use jarvo_fundament::json::{self as fjson, prawdziwa, tekst_pythona};
+use jarvo_fundament::panel_siec::Ustawienia;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::skrot as skrot_rdzen;
+use jarvo_fundament::skrot::{self as skrot_rdzen, z_hex};
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
@@ -207,40 +207,6 @@ fn usun_plik(p: &Path) -> io::Result<()> {
     }
 }
 
-fn parsuj_ip(adres: &str) -> Option<IpAddr> {
-    if let Ok(ip) = adres.parse::<IpAddr>() {
-        return Some(ip);
-    }
-    let (baza, zona) = adres.split_once('%')?;
-    if zona.is_empty() || zona.contains('%') {
-        return None;
-    }
-    baza.parse::<Ipv6Addr>().ok().map(IpAddr::V6)
-}
-
-fn adres_poprawny(adres: &str) -> bool {
-    let adres = system::py_strip(adres);
-    let Some(ip) = parsuj_ip(adres) else {
-        return false;
-    };
-    match ip {
-        IpAddr::V4(v4) => !v4.is_unspecified() && !v4.is_loopback() && !v4.is_multicast(),
-        IpAddr::V6(v6) => !v6.is_unspecified() && !v6.is_loopback() && !v6.is_multicast(),
-    }
-}
-
-fn nazwa_poprawna(nazwa: &str) -> bool {
-    let dlugosc = nazwa.chars().count();
-    (1..=253).contains(&dlugosc) && NAZWA_SIECI_RE.is_match(nazwa)
-}
-
-fn tekst_wartosci(v: Option<&Value>) -> String {
-    match v {
-        Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => String::new(),
-    }
-}
-
 fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     match v {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -248,30 +214,8 @@ fn tekst_lub(v: Option<&Value>, domyslny: &str) -> String {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Ustawienia {
-    wlaczony: bool,
-    adres: String,
-    nazwa: String,
-    https: bool,
-}
-
 fn ustawienia(sc: &Sciezki) -> Ustawienia {
-    let d = czytaj_json_dict(&sc.ustawienia);
-    let adres = system::py_strip(&tekst_wartosci(d.get("adres"))).to_owned();
-    let nazwa = system::py_strip(&tekst_wartosci(d.get("nazwa")))
-        .to_lowercase()
-        .trim_end_matches('.')
-        .to_owned();
-    let nazwa = if nazwa_poprawna(&nazwa) { nazwa } else { String::new() };
-    let wlaczony = matches!(d.get("wlaczony"), Some(Value::Bool(true))) && adres_poprawny(&adres);
-    let https = matches!(d.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
-    Ustawienia {
-        wlaczony,
-        adres,
-        nazwa,
-        https,
-    }
+    Ustawienia::z_mapy(&czytaj_json_dict(&sc.ustawienia))
 }
 
 fn teraz_iso() -> String {
@@ -365,21 +309,6 @@ fn odcisk_pliku(meta: &fs::Metadata) -> Odcisk {
         size: meta.len(),
         ino,
     }
-}
-
-fn fromhex_python(tekst: &str) -> Option<Vec<u8>> {
-    let mut cyfry: Vec<u8> = Vec::new();
-    for c in tekst.chars() {
-        if matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c') {
-            continue;
-        }
-        let d = c.to_digit(16)?;
-        cyfry.push(d as u8);
-    }
-    if !cyfry.len().is_multiple_of(2) {
-        return None;
-    }
-    Some(cyfry.as_chunks::<2>().0.iter().map(|p| (p[0] << 4) | p[1]).collect())
 }
 
 fn napis_json_ascii(s: &str, out: &mut String) {
@@ -486,7 +415,7 @@ impl Sesje {
         let odcisk = odcisk_pliku(&meta);
         if self.odcisk != Some(odcisk) {
             let surowy = match przenosne::czytaj_tekst(&self.sc.sekret, Kodowanie::Utf8, 20) {
-                Ok(tekst) => fromhex_python(system::py_strip(&tekst)).unwrap_or_default(),
+                Ok(tekst) => z_hex(system::py_strip(&tekst)).unwrap_or_default(),
                 Err(_) => Vec::new(),
             };
             self.sekret_cache = if surowy.len() >= 16 { Some(surowy) } else { None };

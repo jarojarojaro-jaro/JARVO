@@ -2,6 +2,7 @@
 
 mod drzewo;
 pub mod json;
+pub mod panel_siec;
 pub mod proba;
 pub mod proces;
 pub mod sciezka;

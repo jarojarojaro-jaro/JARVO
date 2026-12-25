@@ -2,6 +2,7 @@
 
 use super::*;
 use serde_json::{Value, json};
+use std::net::IpAddr;
 use tower::ServiceExt;
 
 const ADRES: &str = "192.0.2.9";

@@ -13,9 +13,10 @@ use std::time::Duration;
 
 use chrono::{Local, TimeZone};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona};
+use jarvo_fundament::panel_siec;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki::{MACOS, Uklad, WINDOWS};
-use jarvo_fundament::skrot::{hex, sha256_hex};
+use jarvo_fundament::skrot::{hex, sha256_hex, z_hex};
 use jarvo_fundament::{Blad, Rodzaj, system};
 use jarvo_logika_instalacji::instalator::{self, BladI};
 use jarvo_logika_instalacji::panel_siec as rdzen;
@@ -40,92 +41,12 @@ fn czytaj_slownik(p: &Path) -> Map<String, Value> {
     }
 }
 
-/// `str(wartosc or "")` dla wartości z JSON.
-fn str_albo_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => String::new(),
-    }
-}
-
-/// `nazwa_poprawna` z wtyczki HQ: etykiety hosta oddzielone kropką, łącznie 1..253 znaki.
-fn czy_nazwa_poprawna(nazwa: &str) -> bool {
-    if nazwa.is_empty() || nazwa.chars().count() > 253 {
-        return false;
-    }
-    for etykieta in nazwa.split('.') {
-        let bajty = etykieta.as_bytes();
-        if bajty.is_empty() || bajty.len() > 63 {
-            return false;
-        }
-        if !bajty[0].is_ascii_lowercase() && !bajty[0].is_ascii_digit() {
-            return false;
-        }
-        if !bajty[1..]
-            .iter()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
-        {
-            return false;
-        }
-    }
-    true
-}
-
-/// `adres_poprawny` z wtyczki HQ: konkretny IP, nie wieloznaczny, nie pętla i nie multicast.
-fn czy_adres_poprawny(adres: &str) -> bool {
-    let tekst = system::py_strip(adres);
-    if tekst.is_empty() {
-        return false;
-    }
-    let (ip_tekst, zakres) = match tekst.split_once('%') {
-        Some((a, z)) => (a, Some(z)),
-        None => (tekst, None),
-    };
-    if let Some(z) = zakres
-        && (z.is_empty() || z.contains('%'))
-    {
-        return false;
-    }
-    let Ok(ip) = ip_tekst.parse::<std::net::IpAddr>() else {
-        return false;
-    };
-    if zakres.is_some() && !ip.is_ipv6() {
-        return false;
-    }
-    !(ip.is_unspecified() || ip.is_loopback() || ip.is_multicast())
-}
-
-/// `bytes.fromhex(s)` z Pythona: pary cyfr szesnastkowych, białe znaki ASCII pomijane.
-fn fromhex_py(s: &str) -> Option<Vec<u8>> {
-    let mut cyfry = Vec::with_capacity(s.len());
-    for z in s.chars() {
-        if matches!(z, ' ' | '\t' | '\n' | '\r' | '\x0b' | '\x0c') {
-            continue;
-        }
-        let cyfra = match z {
-            '0'..='9' => (z as u8) - b'0',
-            'a'..='f' => (z as u8) - b'a' + 10,
-            'A'..='F' => (z as u8) - b'A' + 10,
-            _ => return None,
-        };
-        cyfry.push(cyfra);
-    }
-    if cyfry.len() % 2 != 0 {
-        return None;
-    }
-    let mut wynik = Vec::with_capacity(cyfry.len() / 2);
-    for para in cyfry.as_chunks::<2>().0 {
-        wynik.push((para[0] << 4) | para[1]);
-    }
-    Some(wynik)
-}
-
 /// `Sesje(sc).sekret() is not None`: plik sekretu istnieje, jest poprawnym hexem i ma co najmniej 16 bajtów.
 fn czy_sekret_poprawny(p: &Path) -> bool {
     let Ok(tekst) = przenosne::czytaj_tekst(p, przenosne::Kodowanie::Utf8, 1) else {
         return false;
     };
-    let Some(bajty) = fromhex_py(system::py_strip(&tekst)) else {
+    let Some(bajty) = z_hex(system::py_strip(&tekst)) else {
         return false;
     };
     bajty.len() >= 16
@@ -411,21 +332,12 @@ impl rdzen::Operacje<Blad> for Adapter<'_> {
 
     fn ustawienia(&mut self, sc: &rdzen::Sciezki) -> Result<Value, Blad> {
         let d = czytaj_slownik(&sc.ustawienia);
-        let adres_surowy = str_albo_pusty(d.get("adres"));
-        let adres = system::py_strip(&adres_surowy).to_owned();
-        let nazwa_surowa = str_albo_pusty(d.get("nazwa"));
-        let mut nazwa = system::py_strip(&nazwa_surowa).to_lowercase();
-        nazwa = nazwa.trim_end_matches('.').to_owned();
-        if !czy_nazwa_poprawna(&nazwa) {
-            nazwa.clear();
-        }
-        let wlaczony = matches!(d.get("wlaczony"), Some(Value::Bool(true))) && czy_adres_poprawny(&adres);
-        let https = matches!(d.get("https"), Some(Value::Bool(true))) && !nazwa.is_empty();
+        let ust = panel_siec::Ustawienia::z_mapy(&d);
         let mut mapa = Map::new();
-        mapa.insert("wlaczony".to_owned(), Value::Bool(wlaczony));
-        mapa.insert("adres".to_owned(), Value::String(adres));
-        mapa.insert("nazwa".to_owned(), Value::String(nazwa));
-        mapa.insert("https".to_owned(), Value::Bool(https));
+        mapa.insert("wlaczony".to_owned(), Value::Bool(ust.wlaczony));
+        mapa.insert("adres".to_owned(), Value::String(ust.adres));
+        mapa.insert("nazwa".to_owned(), Value::String(ust.nazwa));
+        mapa.insert("https".to_owned(), Value::Bool(ust.https));
         mapa.insert("kiedy".to_owned(), d.get("kiedy").cloned().unwrap_or(Value::Null));
         Ok(Value::Object(mapa))
     }
@@ -491,11 +403,11 @@ impl rdzen::Operacje<Blad> for Adapter<'_> {
     }
 
     fn adres_poprawny(&mut self, adres: &str) -> Result<bool, Blad> {
-        Ok(czy_adres_poprawny(adres))
+        Ok(panel_siec::adres_poprawny(adres))
     }
 
     fn nazwa_poprawna(&mut self, nazwa: &str) -> Result<bool, Blad> {
-        Ok(czy_nazwa_poprawna(nazwa))
+        Ok(panel_siec::nazwa_poprawna(nazwa))
     }
 
     fn serve(&mut self, adres: &str, port: i64, wlacz: bool) -> Result<(bool, String), Blad> {
