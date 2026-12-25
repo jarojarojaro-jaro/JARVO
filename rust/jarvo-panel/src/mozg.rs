@@ -902,7 +902,7 @@ fn podlacz_chatgpt_operacja(stan: &Stan) -> Result<WynikPodlaczenia, BladOperacj
 
 fn status_czatgpt(home: &Path) -> bool {
     let dane = json!({"home": tekst_sciezki(home), "dostawca": CHATGPT});
-    match crate::hermes::wywolaj("mozg_status", dane) {
+    match crate::hermes::wywolaj("status", dane) {
         Ok(Value::Object(m)) => m.get("polaczony").is_some_and(prawdziwa),
         _ => false,
     }

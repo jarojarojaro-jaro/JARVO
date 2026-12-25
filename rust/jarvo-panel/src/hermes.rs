@@ -37,7 +37,7 @@ fn zakoncz(pomocnik: Option<Pomocnik>) {
 
 fn uruchom(python: PathBuf) -> Result<Pomocnik, String> {
     let mut dziecko = Command::new(&python)
-        .args(["-I", "-X", "utf8", "-c", SKRYPT, "--serwer"])
+        .args(["-I", "-X", "utf8", "-c", SKRYPT])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
