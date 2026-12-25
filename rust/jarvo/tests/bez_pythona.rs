@@ -121,6 +121,11 @@ const WYJATKI: &[(&str, &str, &str)] = &[
         "zewnętrzny silnik build123d w venv-cad (odczyt wersji pakietu)",
     ),
     (
+        "jarvo-panel/src/raporty/redaktor.rs",
+        "Command::new(zmienna(\"JARVO_HERMES_PYTHON\")?)",
+        "redaktor Aktualizacji pyta model przez wiedza/model.py w środowisku Hermesa",
+    ),
+    (
         "jarvo-skrypty/src/cad_model.rs",
         "Command::new(&py)",
         "zewnętrzny silnik build123d w venv-cad (uruchomienie modelu użytkownika)",

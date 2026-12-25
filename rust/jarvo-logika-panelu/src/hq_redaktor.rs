@@ -3002,7 +3002,7 @@ mod testy {
     fn zdanie_z_terminem_znika_po_nim_a_data_zdarzenia_zostaje() {
         // TERAZ to 24 grudnia 2026 około południa
         for (tekst, minal) in [
-            ("Zgłoszenie do OpenClaw przyjmują do 24 grudnia 08:59.", true),
+            ("Zgłoszenie do OpenClaw przyjmują do 24 grudnia 00:59.", true),
             ("Zgłoszenie do OOBE przyjmują do 24 grudnia 23:59.", false),
             ("Termin mija 13 grudnia.", true),
             ("Termin mija 13 grudnia, a drugi 2 stycznia.", false),
@@ -3227,7 +3227,7 @@ mod testy {
             tytul: t("Konkursy Hackera"),
             zdania: vec![
                 Zdanie {
-                    t: t("Zgłoszenie do konkursu Fireworks przyjmują do 24 grudnia 08:59."),
+                    t: t("Zgłoszenie do konkursu Fireworks przyjmują do 24 grudnia 00:59."),
                     z: vec![],
                 },
                 Zdanie {
