@@ -199,37 +199,15 @@ pub fn fmt_g(x: f64) -> String {
 
 /// `strftime('%Y-%m-%d %H:%M:%S')` czasu lokalnego.
 pub fn czas_lokalny() -> String {
-    #[cfg(unix)]
-    {
-        // SAFETY: wskaźniki na poprawne struktury lokalne; localtime_r jest bezpieczne wątkami.
-        unsafe {
-            let mut t: libc::time_t = 0;
-            libc::time(&mut t);
-            let mut tm: libc::tm = std::mem::zeroed();
-            if libc::localtime_r(&t, &mut tm).is_null() {
-                return czas_utc();
-            }
-            format!(
-                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
-                tm.tm_year + 1900,
-                tm.tm_mon + 1,
-                tm.tm_mday,
-                tm.tm_hour,
-                tm.tm_min,
-                tm.tm_sec
-            )
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        czas_utc()
-    }
+    czas_lokalny_w(teraz_epoch().floor() as i64, "%Y-%m-%d %H:%M:%S")
 }
 
-fn czas_utc() -> String {
-    let sek = teraz_epoch().floor() as i64;
-    let (rok, mies, dzien, godz, min, sek) = rozbij_utc(sek);
-    format!("{rok:04}-{mies:02}-{dzien:02} {godz:02}:{min:02}:{sek:02}")
+/// Czas lokalny chwili `epoch` (sekundy) w podanym formacie; strefa z tamtego dnia, więc data z lata ma czas letni także
+/// zimą. Pusty napis poza zakresem kalendarza.
+pub fn czas_lokalny_w(epoch: i64, format: &str) -> String {
+    chrono::DateTime::from_timestamp(epoch, 0)
+        .map(|c| c.with_timezone(&chrono::Local).format(format).to_string())
+        .unwrap_or_default()
 }
 
 /// Rok, miesiąc, dzień, godzina, minuta, sekunda czasu UTC z epoki.
@@ -5950,6 +5928,30 @@ mod testy {
             fs::create_dir_all(k).unwrap();
         }
         fs::write(p, tekst).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn czas_lokalny_liczy_strefe_z_dnia_ktorego_dotyczy() {
+        const NAZWA: &str = "nadzorca::testy::czas_lokalny_liczy_strefe_z_dnia_ktorego_dotyczy";
+        if std::env::var_os("JARVO_PROBA_CZASU").is_some() {
+            let format = "%Y-%m-%d %H:%M";
+            // 12:00 UTC pierwszego lipca i pierwszego grudnia, a na końcu 22:30 UTC latem: w Polsce już następny dzień
+            assert_eq!(czas_lokalny_w(1_782_907_200, format), "2026-07-01 14:00");
+            assert_eq!(czas_lokalny_w(1_796_126_400, format), "2026-12-01 13:00");
+            assert_eq!(czas_lokalny_w(1_782_945_000, format), "2026-07-02 00:30");
+            assert_eq!(czas_lokalny_w(i64::MAX, format), "");
+            assert_eq!(czas_lokalny().len(), "2026-07-01 14:00:00".len());
+            return;
+        }
+        // strefa jest w zmiennej procesu, więc próba idzie w osobnym
+        let wynik = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", NAZWA, "--nocapture"])
+            .env("JARVO_PROBA_CZASU", "1")
+            .env("TZ", "CET-1CEST,M3.5.0,M10.5.0/3")
+            .output()
+            .unwrap();
+        assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
     }
 
     struct Atrapa {

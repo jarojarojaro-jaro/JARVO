@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na Windows godziny w logach usług i instalacji są w czasie komputera, a daty plików sprzed zmiany czasu nie przesuwają się o godzinę.
 - `jarvo flota miejsce` na macOS, Windows i komputerze bez pomiaru nie mówi już zawsze „zajęte”: liczy rdzenie i rezerwacje.
 - Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
