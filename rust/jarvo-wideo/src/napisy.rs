@@ -155,16 +155,19 @@ fn z_pol(pola: &Map<String, Value>) -> Opcje {
 
 fn os_filmu(a: &mut Opcje) -> Result<(f64, Vec<f64>), BladSkryptu> {
     let mut fps = a.fps;
-    let mut ciecia: Vec<f64> = a
-        .ciecia
-        .as_deref()
-        .map(|s| {
-            s.split(',')
-                .filter(|x| !x.trim().is_empty())
-                .filter_map(|x| x.trim().parse::<f64>().ok())
-                .collect()
-        })
-        .unwrap_or_default();
+    let mut ciecia: Vec<f64> = Vec::new();
+    for x in a.ciecia.as_deref().unwrap_or("").split(',').map(str::trim) {
+        if x.is_empty() {
+            continue;
+        }
+        let Ok(t) = x.parse() else {
+            return Err(BladSkryptu::SystemExit(format!(
+                "--ciecia: liczby po przecinku, nie {}",
+                system::repr_napisu(x)
+            )));
+        };
+        ciecia.push(t);
+    }
     if let Some(edl_path) = a.edl.clone() {
         let edl = czytaj_json(Path::new(&edl_path))?;
         let z_wyjscia = edl
@@ -558,6 +561,21 @@ pub fn uruchom(argv: &[String]) -> i32 {
 mod testy {
     use super::*;
     use crate::testowe::{Katalog, lavfi};
+
+    #[test]
+    fn zla_liczba_w_cieciach_to_blad() {
+        let os = |ciecia: &str| {
+            os_filmu(&mut Opcje {
+                ciecia: Some(ciecia.to_owned()),
+                ..Default::default()
+            })
+        };
+        assert_eq!(os("1, 2.5,").unwrap().1, [1.0, 2.5]);
+        let Err(BladSkryptu::SystemExit(blad)) = os("1,x,3") else {
+            panic!("zła wartość zniknęła po cichu");
+        };
+        assert!(blad.contains("'x'"), "{blad}");
+    }
 
     /// Różnicę widać na maszynie, której pierwsza karta w /dev/dri nie koduje h264: tam film ma powstać na
     /// następnej karcie albo na procesorze.

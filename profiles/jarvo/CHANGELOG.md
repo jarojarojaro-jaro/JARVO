@@ -193,6 +193,7 @@
 - Raport palety w typografii filmu podaje prawdziwą liczbę słów na płytkach.
 - Napisy w filmie z lektorem dzielą się na końcach zdań, więc koniec jednego zdania nie łączy się z początkiem następnego.
 - Pobieranie ujęcia ze stocku przerwane w połowie nie udaje już gotowego pliku.
+- Literówka w `--ciecia` przy sprawdzaniu napisów daje błąd, zamiast po cichu wypaść z listy cięć.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 
