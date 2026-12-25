@@ -47,6 +47,7 @@ use jarvo_logika_panelu::hq_sciezki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value, json};
+use zip::write::SimpleFileOptions;
 
 const BRAK_KROKU_PL: &str = "Nie ma takiego kroku.";
 const BRAK_KROKU_EN: &str = "No such step.";
@@ -1346,229 +1347,30 @@ fn odpowiedz_md(nazwa: &str, tresc: &str) -> Response {
     odp
 }
 
-const ZIP_LIMIT64: u64 = (1 << 31) - 1;
-const ZIP_LIMIT_PLIKOW: u64 = (1 << 16) - 1;
-const ZIP_WERSJA: u8 = 20;
-const ZIP_WERSJA64: u8 = 45;
-const ZIP_EXT_ATTR: u32 = 0o600 << 16;
-const ZIP_UTF8: u16 = 0x800;
 
-#[derive(Debug)]
-struct WpisZip {
-    nazwa: Vec<u8>,
-    flagi: u16,
-    crc: u32,
-    skompresowany: u64,
-    rozmiar: u64,
-    offset: u64,
-    czas: u16,
-    data: u16,
-    wersja: u8,
-}
 
-struct LicznikZip<'a> {
-    plik: &'a mut std::fs::File,
-    ile: u64,
-}
 
-impl Write for LicznikZip<'_> {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        let n = self.plik.write(buf)?;
-        self.ile += n as u64;
-        Ok(n)
-    }
 
-    fn flush(&mut self) -> std::io::Result<()> {
-        self.plik.flush()
-    }
-}
-
-fn zip_czas_lokalny() -> std::io::Result<(u16, u16)> {
-    let teraz = chrono::DateTime::<chrono::Local>::from(crate::teraz());
-    let rok = teraz.year();
-    if !(1980..=2107).contains(&rok) {
-        return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, "rok spoza ZIP"));
-    }
-    let data = ((((rok - 1980) as u32) << 9) | (teraz.month() << 5) | teraz.day()) as u16;
-    let czas = ((teraz.hour() << 11) | (teraz.minute() << 5) | (teraz.second() / 2)) as u16;
-    Ok((czas, data))
-}
-
-fn zip_extra_lokalny(rozmiar: u64, skompresowany: u64) -> Vec<u8> {
-    let mut e = Vec::with_capacity(20);
-    e.extend_from_slice(&1u16.to_le_bytes());
-    e.extend_from_slice(&16u16.to_le_bytes());
-    e.extend_from_slice(&rozmiar.to_le_bytes());
-    e.extend_from_slice(&skompresowany.to_le_bytes());
-    e
-}
-
-fn zip_naglowek_lokalny(wpis: &WpisZip, crc: u32, skompresowany: u64, rozmiar: u64, zip64: bool) -> Vec<u8> {
-    let extra = if zip64 {
-        zip_extra_lokalny(rozmiar, skompresowany)
-    } else {
-        Vec::new()
-    };
-    let mut h = Vec::with_capacity(30 + wpis.nazwa.len() + extra.len());
-    h.extend_from_slice(b"PK\x03\x04");
-    h.push(wpis.wersja);
-    h.push(0);
-    h.extend_from_slice(&wpis.flagi.to_le_bytes());
-    h.extend_from_slice(&8u16.to_le_bytes());
-    h.extend_from_slice(&wpis.czas.to_le_bytes());
-    h.extend_from_slice(&wpis.data.to_le_bytes());
-    h.extend_from_slice(&crc.to_le_bytes());
-    h.extend_from_slice(&(if zip64 { u32::MAX } else { skompresowany as u32 }).to_le_bytes());
-    h.extend_from_slice(&(if zip64 { u32::MAX } else { rozmiar as u32 }).to_le_bytes());
-    h.extend_from_slice(&(wpis.nazwa.len() as u16).to_le_bytes());
-    h.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-    h.extend_from_slice(&wpis.nazwa);
-    h.extend_from_slice(&extra);
-    h
-}
-
-fn zip_dodaj(plik: &mut std::fs::File, nazwa: &str, tresc: &[u8]) -> std::io::Result<WpisZip> {
-    let (czas, data) = zip_czas_lokalny()?;
-    let nazwa = if cfg!(windows) {
-        nazwa.replace('\\', "/")
-    } else {
-        nazwa.to_owned()
-    };
-    let nazwa = nazwa.split('\0').next().unwrap_or("");
-    let flagi = if nazwa.is_ascii() { 0 } else { ZIP_UTF8 };
-    let rozmiar = tresc.len() as u64;
-    let zip64 = (rozmiar as f64) * 1.05 > ZIP_LIMIT64 as f64;
-    let wersja = if zip64 { ZIP_WERSJA64 } else { ZIP_WERSJA };
-    let offset = plik.stream_position()?;
-    let mut wpis = WpisZip {
-        nazwa: nazwa.as_bytes().to_vec(),
-        flagi,
-        crc: 0,
-        skompresowany: 0,
-        rozmiar,
-        offset,
-        czas,
-        data,
-        wersja,
-    };
-    let start = zip_naglowek_lokalny(&wpis, 0, 0, rozmiar, zip64);
-    plik.write_all(&start)?;
-    let crc = crc32fast::hash(tresc);
-    let skompresowany = {
-        let mut licznik = LicznikZip {
-            plik: &mut *plik,
-            ile: 0,
-        };
-        let mut koder = flate2::write::DeflateEncoder::new(&mut licznik, flate2::Compression::new(6));
-        koder.write_all(tresc)?;
-        let _ = koder.finish()?;
-        licznik.ile
-    };
-    if !zip64 && (rozmiar > ZIP_LIMIT64 || skompresowany > ZIP_LIMIT64) {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::InvalidData,
-            "plik wymaga ZIP64",
-        ));
-    }
-    let koniec = offset + start.len() as u64 + skompresowany;
-    plik.seek(SeekFrom::Start(offset))?;
-    let finalny = zip_naglowek_lokalny(&wpis, crc, skompresowany, rozmiar, zip64);
-    plik.write_all(&finalny)?;
-    plik.seek(SeekFrom::Start(koniec))?;
-    wpis.crc = crc;
-    wpis.skompresowany = skompresowany;
-    Ok(wpis)
-}
-
-fn zip_zakoncz(plik: &mut std::fs::File, wpisy: &[WpisZip]) -> std::io::Result<u64> {
-    let start = plik.stream_position()?;
-    for wpis in wpisy {
-        let mut wartosci64: Vec<u64> = Vec::new();
-        let (rozmiar_pole, skompresowany_pole) = if wpis.rozmiar > ZIP_LIMIT64 || wpis.skompresowany > ZIP_LIMIT64 {
-            wartosci64.push(wpis.rozmiar);
-            wartosci64.push(wpis.skompresowany);
-            (u32::MAX, u32::MAX)
-        } else {
-            (wpis.rozmiar as u32, wpis.skompresowany as u32)
-        };
-        let offset_pole = if wpis.offset > ZIP_LIMIT64 {
-            wartosci64.push(wpis.offset);
-            u32::MAX
-        } else {
-            wpis.offset as u32
-        };
-        let mut extra = Vec::new();
-        if !wartosci64.is_empty() {
-            extra.extend_from_slice(&1u16.to_le_bytes());
-            extra.extend_from_slice(&((wartosci64.len() * 8) as u16).to_le_bytes());
-            for v in &wartosci64 {
-                extra.extend_from_slice(&v.to_le_bytes());
-            }
-        }
-        let wersja = if extra.is_empty() {
-            wpis.wersja
-        } else {
-            ZIP_WERSJA64.max(wpis.wersja)
-        };
-        let mut h = Vec::with_capacity(46 + wpis.nazwa.len() + extra.len());
-        h.extend_from_slice(b"PK\x01\x02");
-        h.push(wersja);
-        h.push(if cfg!(windows) { 0 } else { 3 });
-        h.push(wersja);
-        h.push(0);
-        h.extend_from_slice(&wpis.flagi.to_le_bytes());
-        h.extend_from_slice(&8u16.to_le_bytes());
-        h.extend_from_slice(&wpis.czas.to_le_bytes());
-        h.extend_from_slice(&wpis.data.to_le_bytes());
-        h.extend_from_slice(&wpis.crc.to_le_bytes());
-        h.extend_from_slice(&skompresowany_pole.to_le_bytes());
-        h.extend_from_slice(&rozmiar_pole.to_le_bytes());
-        h.extend_from_slice(&(wpis.nazwa.len() as u16).to_le_bytes());
-        h.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&0u16.to_le_bytes());
-        h.extend_from_slice(&ZIP_EXT_ATTR.to_le_bytes());
-        h.extend_from_slice(&offset_pole.to_le_bytes());
-        h.extend_from_slice(&wpis.nazwa);
-        h.extend_from_slice(&extra);
-        plik.write_all(&h)?;
-    }
-    let koniec_katalogu = plik.stream_position()?;
-    let rozmiar_katalogu = koniec_katalogu - start;
-    let liczba = wpisy.len() as u64;
-    if liczba > ZIP_LIMIT_PLIKOW || start > ZIP_LIMIT64 || rozmiar_katalogu > ZIP_LIMIT64 {
-        let mut rek = Vec::with_capacity(56);
-        rek.extend_from_slice(b"PK\x06\x06");
-        rek.extend_from_slice(&44u64.to_le_bytes());
-        rek.extend_from_slice(&(ZIP_WERSJA64 as u16).to_le_bytes());
-        rek.extend_from_slice(&(ZIP_WERSJA64 as u16).to_le_bytes());
-        rek.extend_from_slice(&0u32.to_le_bytes());
-        rek.extend_from_slice(&0u32.to_le_bytes());
-        rek.extend_from_slice(&liczba.to_le_bytes());
-        rek.extend_from_slice(&liczba.to_le_bytes());
-        rek.extend_from_slice(&rozmiar_katalogu.to_le_bytes());
-        rek.extend_from_slice(&start.to_le_bytes());
-        plik.write_all(&rek)?;
-        let mut loc = Vec::with_capacity(20);
-        loc.extend_from_slice(b"PK\x06\x07");
-        loc.extend_from_slice(&0u32.to_le_bytes());
-        loc.extend_from_slice(&koniec_katalogu.to_le_bytes());
-        loc.extend_from_slice(&1u32.to_le_bytes());
-        plik.write_all(&loc)?;
-    }
-    let liczba32 = liczba.min(0xFFFF) as u16;
-    let mut eocd = Vec::with_capacity(22);
-    eocd.extend_from_slice(b"PK\x05\x06");
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    eocd.extend_from_slice(&liczba32.to_le_bytes());
-    eocd.extend_from_slice(&liczba32.to_le_bytes());
-    eocd.extend_from_slice(&(rozmiar_katalogu.min(0xFFFF_FFFF) as u32).to_le_bytes());
-    eocd.extend_from_slice(&(start.min(0xFFFF_FFFF) as u32).to_le_bytes());
-    eocd.extend_from_slice(&0u16.to_le_bytes());
-    plik.write_all(&eocd)?;
-    plik.stream_position()
+/// Pliki rozmów w archiwum: prawa 0600 i chwila eksportu w czasie lokalnym.
+fn opcje_zip(rozmiar: usize) -> SimpleFileOptions {
+    let t = chrono::DateTime::<chrono::Local>::from(crate::teraz());
+    let czas = u16::try_from(t.year()).ok().and_then(|rok| {
+        zip::DateTime::from_date_and_time(
+            rok,
+            t.month() as u8,
+            t.day() as u8,
+            t.hour() as u8,
+            t.minute() as u8,
+            t.second() as u8,
+        )
+        .ok()
+    });
+    SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated)
+        .compression_level(Some(6))
+        .unix_permissions(0o600)
+        .last_modified_time(czas.unwrap_or_default())
+        .large_file(rozmiar > i32::MAX as usize)
 }
 
 fn odpowiedz_zip(nazwa: &str, plik: std::fs::File, rozmiar: u64) -> Response {
@@ -2153,15 +1955,17 @@ async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
             .map(|w| w.get("tytul").map(hq_rozmowy::tekst_z_value).unwrap_or_default())
             .collect();
         let nazwy = nazwy_plikow_eksportu(&tytuly);
-        let mut plik = tempfile::tempfile().map_err(|_| BladTrasy::Wewnetrzny)?;
-        let mut wpisy = Vec::with_capacity(watki.len());
+        let plik = tempfile::tempfile().map_err(|_| BladTrasy::Wewnetrzny)?;
+        let mut zip = zip::ZipWriter::new(plik);
         for (w, nazwa) in watki.iter().zip(nazwy.iter()) {
             let tresc = md_watku(stan.home.as_path(), db.as_ref(), baza, w, &stan.sciezka_re)
                 .map_err(|_| BladTrasy::Wewnetrzny)?;
-            let wpis = zip_dodaj(&mut plik, nazwa, tresc.as_bytes()).map_err(|_| BladTrasy::Wewnetrzny)?;
-            wpisy.push(wpis);
+            zip.start_file(nazwa.as_str(), opcje_zip(tresc.len()))
+                .map_err(|_| BladTrasy::Wewnetrzny)?;
+            zip.write_all(tresc.as_bytes()).map_err(|_| BladTrasy::Wewnetrzny)?;
         }
-        let rozmiar = zip_zakoncz(&mut plik, &wpisy).map_err(|_| BladTrasy::Wewnetrzny)?;
+        let mut plik = zip.finish().map_err(|_| BladTrasy::Wewnetrzny)?;
+        let rozmiar = plik.seek(SeekFrom::End(0)).map_err(|_| BladTrasy::Wewnetrzny)?;
         plik.seek(SeekFrom::Start(0)).map_err(|_| BladTrasy::Wewnetrzny)?;
         let data = lokalna_data(teraz_epoch());
         Ok(WynikEksportu::Zip {

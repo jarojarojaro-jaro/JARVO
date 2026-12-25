@@ -43,6 +43,7 @@ tokio-util.workspace = true
 tower.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 jarvo-flota = { path = "../jarvo-flota" }
