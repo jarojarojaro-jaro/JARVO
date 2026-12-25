@@ -154,6 +154,10 @@ fn zgoda_jednym_slowem_na_propozycje_agenta_to_decyzja() {
     for wyciag in [z_propozycji, z_tak, przyjeta] {
         assert_eq!(kontrola_cytatow(wyciag, &wiadomosci, &zapis, false), przyjeta, "{wyciag}");
     }
+    for odpowiedz in ["zgadzam się", "Rób tak!", "Let's do it", "działaj"] {
+        let (wiadomosci, zapis) = rozmowa(odpowiedz);
+        assert!(kontrola_cytatow(z_propozycji, &wiadomosci, &zapis, false).contains("przyjął"), "{odpowiedz}");
+    }
     let (wiadomosci, zapis) = rozmowa("ok go");
     assert_eq!(
         kontrola_cytatow(&z_propozycji.replace("## Decyzje", "## Decisions").replace("cytat", "quote"), &wiadomosci, &zapis, true),
@@ -165,6 +169,14 @@ fn zgoda_jednym_slowem_na_propozycje_agenta_to_decyzja() {
         let wynik = kontrola_cytatow(z_propozycji, &wiadomosci, &zapis, false);
         assert!(wynik.starts_with("## Fakty\n") && wynik.ends_with("(słowa agenta)"), "{odpowiedz}: {wynik}");
     }
+    // „tak” odpowiada na pytanie z końca wypowiedzi, nie na maila, który agent streścił wyżej
+    let zapis = "AGENT jarvo: Hurtownia pisze w mailu, że podnosi cenę mąki do 3,10 zł za kilogram od lutego.\n\
+                 Druga sprawa: młyn przysłał nowy cennik.\n\nWysłać fakturę do hurtowni dzisiaj?\nWŁAŚCICIEL: tak";
+    let wiadomosci = vec![("WŁAŚCICIEL".to_owned(), "tak".to_owned())];
+    let z_maila = "## Decyzje\n- Cena mąki 3,10 zł od lutego. | cytat: „podnosi cenę mąki do 3,10 zł za kilogram od lutego”";
+    assert!(!kontrola_cytatow(z_maila, &wiadomosci, zapis, false).contains("przyjął"));
+    let faktura = "## Decyzje\n- Faktura do hurtowni idzie dzisiaj. | cytat: „Wysłać fakturę do hurtowni dzisiaj”";
+    assert!(kontrola_cytatow(faktura, &wiadomosci, zapis, false).contains("przyjął"));
     // zgoda na coś innego nie przenosi się na tę linię
     let zapis = "AGENT jarvo: Podnieść cenę tortu bezowego do 180 zł od stycznia?\nWŁAŚCICIEL: Zastanowię się.\n\
                  AGENT jarvo: Wysłać fakturę do hurtowni?\nWŁAŚCICIEL: tak";

@@ -445,7 +445,9 @@ const jutroRano = (teraz = Date.now() / 1000) => granicyDnia(kluczDnia(teraz)).p
 // ruch jego ręką kończy „Zrobione”, a nie „Tak”: „Tak” na „Czy podłączysz telefon?” brzmiało jak obietnica
 const slowoAkt = (p, odp) => (odp === "tak" ? T(p && p.powod === "reka" ? "akt.zrobione" : "akt.tak") : odp === "nie" ? T("akt.nie") : odp);
 // pierwsza linia to nagłówek wklejki (wklejka::NAPISY): po nim pamięć odróżnia pytanie z karty od słów właściciela
-const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat_naglowek")}\n> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
+// tytuł i pytanie pisze model z cudzych treści: nowa linia w środku wyszłaby poza cytat i udawała słowa właściciela
+const liniaAkt = (x) => jezykAkt(x).replace(/\s*[\r\n\u2028\u2029]+\s*/g, " ");
+const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat_naglowek")}\n> ${T("akt.cytat")}: ${liniaAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${liniaAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
 const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 
 // ------------------------------------------------------------------------------------------------- lista

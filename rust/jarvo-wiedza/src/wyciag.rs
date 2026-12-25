@@ -1316,13 +1316,23 @@ const ZGODY: &[&str] = &[
     "tak", "tak tak", "tak jest", "tak zgoda", "tak dawaj", "tak rób", "tak zrób", "ok", "okej", "oki", "ok rób",
     "ok dawaj", "zgoda", "zgadzam się", "dobra", "dobra dawaj", "dobrze", "dawaj", "jasne", "pewnie", "rób", "rób tak",
     "zrób tak", "działaj", "działamy", "potwierdzam", "akceptuję", "może być", "yes", "yep", "yeah", "yes please",
-    "yes do it", "okay", "ok go", "ok do it", "sure", "agreed", "go", "go ahead", "do it", "lets do it", "approved",
+    "yes do it", "okay", "ok go", "ok do it", "sure", "agreed", "go", "go ahead", "do it", "let's do it", "approved",
     "approve", "confirmed", "sounds good", "fine",
 ];
 
 fn jest_zgoda(odpowiedz: &str) -> bool {
-    let slowa: Vec<String> = slowa_cytatu(odpowiedz).into_iter().map(|(w, _)| w).collect();
-    ZGODY.contains(&slowa.join(" ").as_str())
+    // obie strony tym samym zapisem: `slowa_cytatu` zdejmuje ogonki i rozwija „let's”
+    let zapis = |t: &str| zlozone(t);
+    let odpowiedz = zapis(odpowiedz);
+    ZGODY.iter().any(|z| zapis(z) == odpowiedz)
+}
+
+/// Część wypowiedzi agenta, na którą odpowiada samo „tak”: linia z ostatnim pytaniem i linia przed nią, a bez
+/// pytania ostatnia linia. Reszta wypowiedzi (streszczenie maila, inny temat) nie jest propozycją.
+fn propozycja(wypowiedz: &str) -> String {
+    let linie: Vec<&str> = wypowiedz.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let koniec = linie.iter().rposition(|l| l.contains('?')).unwrap_or(linie.len().saturating_sub(1));
+    linie[koniec.saturating_sub(1)..(koniec + 1).min(linie.len())].join(" ")
 }
 
 /// Pary (propozycja agenta, odpowiedź właściciela) z zapisu rozmowy, w których właściciel odpowiedział samą zgodą
@@ -1353,7 +1363,7 @@ fn zgody_wlasciciela(zapis: &str) -> Vec<(String, String)> {
         // narzędzia między propozycją a odpowiedzią nie liczą się; inna wypowiedź człowieka zrywa parę
         let propozycja = wypowiedzi[..i].iter().rev().find(|(kto, _, _)| *kto != 2);
         if let Some((1, _, agent)) = propozycja {
-            out.push((zlozone(agent), tekst.trim().to_owned()));
+            out.push((zlozone(&propozycja(agent)), tekst.trim().to_owned()));
         }
     }
     out
