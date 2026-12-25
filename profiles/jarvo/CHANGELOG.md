@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Kontrola SEO przy braku odpowiedzi strony mówi, dlaczego: zła domena, odmowa połączenia albo limit czasu.
 - Lista zakupów: gdy agent doda ten sam model z poprawionym składem, nowy skład zastępuje stary i sam wymaga potwierdzenia.
 - Kilku agentów naraz w jednym śledztwie nie gubi sobie źródeł, a numery cytowań się nie powtarzają.
 - Usuwanie metadanych z DOCX, XLSX i PPTX znajduje autora także w dokumentach, które trzymają go w nietypowym miejscu.
