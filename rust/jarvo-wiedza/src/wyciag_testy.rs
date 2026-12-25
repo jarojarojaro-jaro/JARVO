@@ -177,6 +177,12 @@ fn zgoda_jednym_slowem_na_propozycje_agenta_to_decyzja() {
     assert!(!kontrola_cytatow(z_maila, &wiadomosci, zapis, false).contains("przyjął"));
     let faktura = "## Decyzje\n- Faktura do hurtowni idzie dzisiaj. | cytat: „Wysłać fakturę do hurtowni dzisiaj”";
     assert!(kontrola_cytatow(faktura, &wiadomosci, zapis, false).contains("przyjął"));
+    // agent najpierw sprawdził ofertę narzędziem, potem zapytał tymi samymi słowami
+    let zapis = "AGENT jarvo: (narzędzie strona) plan Munito z limitem 4 mln tokenów za 20 USD\n\
+                 AGENT jarvo: Bierzemy plan Munito z limitem 4 mln tokenów?\nWŁAŚCICIEL: tak";
+    let wiadomosci = vec![("WŁAŚCICIEL".to_owned(), "tak".to_owned())];
+    let munito = "## Decyzje\n- Bierzemy plan Munito. | cytat: „plan Munito z limitem 4 mln tokenów”";
+    assert!(kontrola_cytatow(munito, &wiadomosci, zapis, false).contains("przyjął"));
     // zgoda na coś innego nie przenosi się na tę linię
     let zapis = "AGENT jarvo: Podnieść cenę tortu bezowego do 180 zł od stycznia?\nWŁAŚCICIEL: Zastanowię się.\n\
                  AGENT jarvo: Wysłać fakturę do hurtowni?\nWŁAŚCICIEL: tak";

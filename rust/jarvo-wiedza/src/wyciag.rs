@@ -1545,10 +1545,8 @@ fn kontrola_cytatow(wyciag: &str, wiadomosci: &[(String, String)], zapis: &str, 
             if decyzje && !matches!(zrodlo, Zrodlo::Wlasciciel(_) | Zrodlo::Operator) {
                 // zgoda jednym słowem na propozycję agenta to decyzja właściciela: cytatem jest jego odpowiedź
                 let przyjeta = [&POLSKI, &ANGIELSKI].iter().any(|s| bez_pola.ends_with(s.przyjeta));
-                let odpowiedz = match zrodlo {
-                    Zrodlo::Agent => slowa.przyjal(cytat),
-                    _ => slowa.zgoda_o(cytat, bez_pola),
-                };
+                // te same słowa mogły paść wcześniej w wyniku narzędzia: liczy się, że stoją w propozycji, którą przyjął
+                let odpowiedz = slowa.przyjal(cytat).or_else(|| slowa.zgoda_o(cytat, bez_pola));
                 if przyjeta && odpowiedz.is_some() {
                     zostaje.push(goly.to_owned());
                     continue;
