@@ -1680,7 +1680,7 @@ fn mapa_stalych() -> Map<String, Value> {
         "LINIA_ORZECZENIA_RE".to_owned(),
         Value::String(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$".to_owned()),
     );
-    m.insert("UCHYLENIE_RE".to_owned(), Value::String(r"\buchyl".to_owned()));
+    m.insert("UCHYLENIE_RE".to_owned(), Value::String(zapisy::UCHYLENIE.to_owned()));
     m.insert(
         "CEL_UCHYLENIA_RE".to_owned(),
         Value::String(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#.to_owned()),

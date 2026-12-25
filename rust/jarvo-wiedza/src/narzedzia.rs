@@ -286,7 +286,7 @@ pub fn schemas(p: &Profil) -> Result<Value, Blad> {
                     "tresc": {"type": "string", "description": concat!(
                         "jedno zdanie w trybie rozkazującym; uchylenie starego: Orzeczenie z ",
                         "RRRR-MM-DD „<początek jego treści>” jest uchylone (stara linia ",
-                        "przestaje obowiązywać)"
+                        "przestaje obowiązywać); po angielsku: Ruling from RRRR-MM-DD “<start of its text>” is revoked"
                     )},
                     "cytat": {"type": "string", "description": "słowa użytkownika z tej tury"}
                 },

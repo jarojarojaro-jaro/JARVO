@@ -51,9 +51,11 @@ static ZRODLO_ORZECZENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(źródło: .*\)[\s\x1c-\x1f]*$").ok());
 static LINIA_ORZECZENIA_RE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"^- (\d{4}-\d{2}-\d{2}) · \[[^\]]*\] (.*)$").ok());
-static UCHYLENIE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"(?i)\buchyl").ok());
+/// Wzór słowa, którym orzeczenie uchyla starsze, po polsku i po angielsku.
+pub const UCHYLENIE: &str = r"(?i)\buchyl|\b(?:revoked?|repealed|rescinded|superseded|withdrawn|no longer (?:applies|valid))\b";
+static UCHYLENIE_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(UCHYLENIE).ok());
 static CEL_UCHYLENIA_RE: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„"]{0,40}[„"]([^”"]{6,})[”"]"#).ok());
+    LazyLock::new(|| Regex::new(r#"(\d{4}-\d{2}-\d{2})[^„“"]{0,40}[„“"]([^”"]{6,})[”"]"#).ok());
 static ZAPIS_ORZECZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)$").ok());
 static POWTORZENIA_RE: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)$").ok());
 
@@ -1569,4 +1571,28 @@ fn blad_json_z_tekstu(e: serde_json::Error, tekst: &str) -> Blad {
         };
     }
     blad_json_pythona(e, tekst)
+}
+
+#[cfg(test)]
+mod testy_uchylen {
+    use super::*;
+
+    #[test]
+    fn orzeczenie_uchyla_starsze_po_polsku_i_po_angielsku() {
+        let linia = |data: &str, tresc: &str| format!("- {data} · [jarvo] {tresc} (źródło: człowiek; zapis=1)");
+        for (stare, uchylenie) in [
+            ("Raporty wysyłaj co tydzień w piątek.", "Orzeczenie z 2026-12-01 „Raporty wysyłaj co tydzień” jest uchylone."),
+            ("Always send weekly reports on Friday.", "Ruling from 2026-12-01 “Always send weekly reports” is revoked."),
+            ("Always send weekly reports on Friday.", "The rule from 2026-12-01 \"Always send weekly reports\" no longer applies."),
+        ] {
+            let linie = vec![linia("2026-12-01", stare), linia("2026-12-20", uchylenie)];
+            assert_eq!(uchylone_pozycje(&linie), BTreeMap::from([(1, vec![0])]), "{uchylenie}");
+        }
+        // zwykłe orzeczenie z cytatem i datą niczego nie uchyla
+        let linie = vec![
+            linia("2026-12-01", "Always send weekly reports on Friday."),
+            linia("2026-12-20", "On 2026-12-01 you said “Always send weekly reports”, keep doing it."),
+        ];
+        assert!(uchylone_pozycje(&linie).is_empty());
+    }
 }
