@@ -1286,7 +1286,13 @@ pub fn nowa(
     sprawdz_konfiguracje_w(a, &w)?;
     let istnial = kat.exists();
     kopiuj_drzewo(&z.szablon(), kat, przerwanie)?;
-    let wynik = match z.ustaw(kat, a, zg, logo, przerwanie) {
+    let gotowa = z.ustaw(kat, a, zg, logo, przerwanie).and_then(|wynik| {
+        if instaluj {
+            zainstaluj_paczki(kat, &wynik, z, przerwanie)?;
+        }
+        Ok(wynik)
+    });
+    let wynik = match gotowa {
         Ok(w) => w,
         Err(e) => {
             if !czy_przerwanie(&e) {
@@ -1295,42 +1301,6 @@ pub fn nowa(
             return Err(e);
         }
     };
-    if instaluj {
-        let r = uruchom_ml(
-            z,
-            &[
-                "npm".to_owned(),
-                "install".to_owned(),
-                "--no-audit".to_owned(),
-                "--no-fund".to_owned(),
-                "--loglevel=error".to_owned(),
-            ],
-            kat,
-            None,
-            1200,
-            przerwanie,
-        )?;
-        if r.returncode != 0 {
-            return Err(blad(format!(
-                "npm install: {}",
-                koncowka(system::py_strip(&r.stderr), 800)
-            )));
-        }
-        let paczki_val = wymagany(wymagany(wymagany(&wynik, "zgodnosc")?, "konfiguracja")?, "paczki")?;
-        if prawdziwa(paczki_val) {
-            let lista = lista_napisow(paczki_val)?;
-            let mut cmd = vec!["npx".to_owned(), "expo".to_owned(), "install".to_owned()];
-            cmd.extend(lista.iter().cloned());
-            let r = uruchom_ml(z, &cmd, kat, None, 1200, przerwanie)?;
-            if r.returncode != 0 {
-                return Err(blad(format!(
-                    "expo install {}: {}",
-                    lista.join(" "),
-                    koncowka(system::py_strip(&r.stderr), 800)
-                )));
-            }
-        }
-    }
     if system::ktory(OsStr::new("git"), None).is_some() && !zlacz(kat, ".git").exists() {
         let _ = uruchom_ml(
             z,
@@ -1342,6 +1312,50 @@ pub fn nowa(
         )?;
     }
     Ok(wynik)
+}
+
+/// `npm install` i `expo install` nowej aplikacji.
+fn zainstaluj_paczki(
+    kat: &Path,
+    wynik: &Value,
+    z: &mut dyn Zaleznosci,
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), BladAplikacji> {
+    let r = uruchom_ml(
+        z,
+        &[
+            "npm".to_owned(),
+            "install".to_owned(),
+            "--no-audit".to_owned(),
+            "--no-fund".to_owned(),
+            "--loglevel=error".to_owned(),
+        ],
+        kat,
+        None,
+        1200,
+        przerwanie,
+    )?;
+    if r.returncode != 0 {
+        return Err(blad(format!(
+            "npm install: {}",
+            koncowka(system::py_strip(&r.stderr), 800)
+        )));
+    }
+    let paczki_val = wymagany(wymagany(wymagany(wynik, "zgodnosc")?, "konfiguracja")?, "paczki")?;
+    if prawdziwa(paczki_val) {
+        let lista = lista_napisow(paczki_val)?;
+        let mut cmd = vec!["npx".to_owned(), "expo".to_owned(), "install".to_owned()];
+        cmd.extend(lista.iter().cloned());
+        let r = uruchom_ml(z, &cmd, kat, None, 1200, przerwanie)?;
+        if r.returncode != 0 {
+            return Err(blad(format!(
+                "expo install {}: {}",
+                lista.join(" "),
+                koncowka(system::py_strip(&r.stderr), 800)
+            )));
+        }
+    }
+    Ok(())
 }
 
 pub fn zasady_jarvo(
@@ -3793,6 +3807,14 @@ mod testy {
         assert!(kat.exists());
         assert_eq!(fs::read_dir(&kat).unwrap().count(), 0);
 
+        fs::remove_dir(&kat).unwrap();
+        fake.ustaw_blad = None;
+        let blad = nowa(&kat, &a, &zg, None, true, &mut fake, &mut p).unwrap_err();
+        assert_eq!(fake.polecenia[0][..2], ["npm", "install"]);
+        assert!(matches!(&blad, BladAplikacji::Blad(m) if m.contains("polecenie w teście")));
+        assert!(!kat.exists(), "po nieudanym npm install nie zostaje połowa aplikacji");
+
+        fs::create_dir_all(&kat).unwrap();
         fs::write(kat.join("cudze.txt"), "x").unwrap();
         let blad = nowa(&kat, &a, &zg, None, false, &mut fake, &mut p).unwrap_err();
         assert!(matches!(&blad, BladAplikacji::Blad(m) if m.contains("nie jest pusty")));
