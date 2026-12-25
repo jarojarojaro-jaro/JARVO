@@ -37,7 +37,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.przejrzane": { one: "Dziś {n} wpis od agentów", few: "Dziś {n} wpisy od agentów", many: "Dziś {n} wpisów od agentów", other: "Dziś {n} wpisu od agentów" },
   "akt.w_tym": "w tym {n}", "akt.ulozone": "Sprawdzone {kiedy}",
   "akt.w_toku": "Robi się", "akt.zlecone": "Agenci rozstrzygają sami", "akt.zlecone_pod": "O to agenci chcieli Cię zapytać. Twoje zasady już na to odpowiadają, więc nic nie musisz robić.", "akt.decyzja": "Czeka na Ciebie", "akt.zepsute": "Nie działa", "akt.gotowe": "Dobre wiadomości", "akt.wiedz": "Warto wiedzieć",
-  "akt.tak": "Tak", "akt.zrobione": "Zrobione", "akt.wyslane": "Wysłane do: {kto}", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
+  "akt.tak": "Tak", "akt.zrobione": "Zrobione", "akt.gdzie": "Zrób to na {gdzie}", "akt.wyslane": "Wysłane do: {kto}", "akt.nie": "Nie", "akt.napisz": "Napisz", "akt.podaj": "Podaj", "akt.podaj_razem": "Potrzebne od Ciebie, w jednej wiadomości:", "akt.radzi": "radzi {kto}", "akt.wyslij": "Wyślij", "akt.anuluj": "Anuluj",
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
   "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.po_zrobieniu": "Gdy zrobisz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
   "akt.pr_gotowe": "{kto} skończył {g}", "akt.pr_blad": "{kto} przerwał pracę. Zajrzyj do rozmowy.", "akt.odpowiedzial": "Twoja odpowiedź: {odp}",
@@ -77,7 +77,7 @@ Object.assign(SLOWNIK.en, {
   "akt.przejrzane": { one: "{n} post from your agents today", other: "{n} posts from your agents today" },
   "akt.w_tym": "including {n}", "akt.ulozone": "Checked {kiedy}",
   "akt.w_toku": "In progress", "akt.zlecone": "Agents decide these themselves", "akt.zlecone_pod": "Agents wanted to ask you this. Your rules already answer it, so there is nothing for you to do.", "akt.decyzja": "Waiting for you", "akt.zepsute": "Not working", "akt.gotowe": "Good news", "akt.wiedz": "Good to know",
-  "akt.tak": "Yes", "akt.zrobione": "Done", "akt.wyslane": "Sent to: {kto}", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
+  "akt.tak": "Yes", "akt.zrobione": "Done", "akt.gdzie": "Do it at {gdzie}", "akt.wyslane": "Sent to: {kto}", "akt.nie": "No", "akt.napisz": "Write", "akt.podaj": "Tell them", "akt.podaj_razem": "Needed from you, in one message:", "akt.radzi": "{kto} suggests", "akt.wyslij": "Send", "akt.anuluj": "Cancel",
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
   "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.po_zrobieniu": "Once done: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
   "akt.pr_gotowe": "{kto} finished {g}", "akt.pr_blad": "{kto} stopped. Check the conversation.", "akt.odpowiedzial": "Your answer: {odp}",
@@ -519,6 +519,7 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
         ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: nazwaRozmowcy(rozmowca) })}</small>`}
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k.id, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
+      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: new URL(p.link).hostname.replace(/^www\./, "") })}<${Ikona} n="ext" r=${14}/></a></p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
           <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
@@ -574,7 +575,7 @@ function useWLewo(onWLewo) {
   }];
 }
 
-function KartaAkt({ k, rozmowca, cicha, nowosc }) {
+function KartaAkt({ k, rozmowca, cicha, nowosc, bezGestu }) {
   const [zrodla, setZrodla] = useState(false);
   const [menu, setMenu] = useState(null);
   const agent = useSklep((s) => s.agenci[k.profil]);
@@ -582,7 +583,7 @@ function KartaAkt({ k, rozmowca, cicha, nowosc }) {
   const kto = rozmowca ? nazwaRozmowcy(rozmowca) : nazwaRaportu(k.profil);
   const zmien = async (zmiana, tekst) => { await zmienSprawe(k.id, zmiana, () => Slady.dodaj(k, { tekst })); };
   const odloz = (ts) => zmien({ akcja: "odloz", do: ts }, ts ? T("akt.odlozone_do", { kiedy: `${Czas.data(ts, teraz)} ${Czas.godzina(ts)}` }) : T("akt.odlozone_zmiana"));
-  const [dx, gest] = useWLewo(cicha ? null : () => odloz(jutroRano()));
+  const [dx, gest] = useWLewo(cicha || bezGestu ? null : () => odloz(jutroRano()));
   const id = `akt-${k.id}`;
   const pytania = k.pytania.map((p, i) => [p, i]).filter(([p]) => zyjePytanie(p, teraz));
   const dni = dniMiedzy(Math.min(...pytania.filter(([p]) => !p.odp).map(([p]) => p.od || k.od), teraz), teraz);
@@ -682,6 +683,17 @@ function Lista() {
   // szeroko: po lewej dobre wiadomości i to, co czeka na niego, po prawej reszta do wiadomości
   const grupa = ([g, l]) => html`<section key=${g} class="j-akt-g" aria-label=${T(`akt.${g}`)}>
     ${grupy.length > 1 && html`<h2 class=${`is-${g}`}>${T(`akt.${g}`)}</h2>`}${l.map((x) => (x.slad ? html`<${SladAkt} key=${x.k.id} s=${x.slad}/>` : g === "w_toku" ? html`<${KartaWToku} key=${x.k.id} k=${x.k} rozmowca=${rozmowcaKarty(x.k)}/>` : karta(x.k, false)))}</section>`;
+  // poranny brief: czeka do „Gotowe”, chyba że woli dziś zwykłą listę
+  const brief = d && d.brief, czeka = !!brief && !brief.koniec, [powtorka, setPowtorka] = useState(false);
+  if (brief && (powtorka || (czeka && dniaBrief.lista !== brief.dzien))) {
+    const wBriefie = (k, g) => { const s = Slady.mapa.get(k.id); return s && g !== "wierzch" ? html`<${SladAkt} key=${k.id} s=${s}/>` : g === "w_toku" ? html`<${KartaWToku} key=${k.id} k=${k} rozmowca=${rozmowcaKarty(k)}/>`
+      : html`<${KartaAkt} key=${k.id} k=${k} bezGestu=${true} cicha=${g === "zalatwione"} rozmowca=${rozmowcaKarty(k)}/>`; };
+    const doListy = () => { dniaBrief.lista = brief.dzien; setPowtorka(false); odswiez((n) => n + 1); };
+    return html`<section class="j-rap is-lista is-brief" aria-label=${T("rap.tytul")}>
+      <${NaglowekWidoku} ikona=${IKONY_WIDOKOW.aktualizacje} tytul=${T("rap.tytul")}><div class="j-rap-nawig"><${Przycisk} rodzaj="cichy" klasa="j-rap-najnowsze" onClick=${doListy}>${T("brief.lista")}</${Przycisk}></div></${NaglowekWidoku}>
+      <${Brief} key=${`${brief.dzien}:${powtorka}`} d=${d} rozmowcaKarty=${rozmowcaKarty} karta=${wBriefie} powtorka=${powtorka} onLista=${doListy} onKoniec=${() => setPowtorka(false)}/>
+    </section>`;
+  }
   const lewe = grupy.filter(([g]) => ["gotowe", "w_toku", "decyzja"].includes(g)), dwie = lewe.length > 0 && lewe.length < grupy.length;
   const reszta = d ? [["dawno", false], ["odlozone", true], ["zalatwione", true]].filter(([n]) => d[n].length) : [];
   return html`<section class="j-rap is-lista" aria-label=${T("rap.tytul")}>
@@ -694,6 +706,7 @@ function Lista() {
       ${!d && !blad && html`<p class="j-pasek-pusto"><${Spinner}/></p>`}
       ${d && html`<div class="j-akt-lista">
           <p class="j-akt-zdanie">${zdanieListy(d)}</p>
+          ${brief && html`<p class="j-akt-brief"><button type="button" class="j-link" onClick=${() => { dniaBrief.lista = null; if (!czeka) setPowtorka(true); odswiez((n) => n + 1); }}>${T(czeka ? "brief.wroc" : "brief.jeszcze_raz")}</button>${d.na_rano > 0 && html`<span>${T("brief.na_rano", { n: d.na_rano })}</span>`}</p>`}
           ${!grupy.length && html`<p class="j-akt-pod">${T("akt.nic_pod")}</p>`}
           <div class=${cx("j-akt-kol", dwie && "is-dwie")}>
             <div>${(dwie ? lewe : grupy).map(grupa)}</div>

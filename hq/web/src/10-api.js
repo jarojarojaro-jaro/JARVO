@@ -210,6 +210,7 @@ Object.assign(api, {
     lista: () => zadanie("GET", "/aktualizacje"),
     wpisy: (id) => zadanie("GET", `/aktualizacje/${id}/wpisy`),
     zmien: (id, zmiana) => zadanie("POST", `/aktualizacje/${id}`, zmiana),   // {akcja: odpowiedz | odloz | zalatwione | przywroc | wycisz, …}
+    brief: (gdzie) => zadanie("POST", "/aktualizacje/brief", gdzie),            // {krok, koniec}
     obejrzane: () => zadanie("POST", "/aktualizacje/obejrzane", {}),
   },
   raporty: {

@@ -1524,6 +1524,31 @@ async fn aktualizacje_zmien(
     }
 }
 
+/// `{krok, koniec}`: gdzie właściciel jest w porannym briefie.
+async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Response {
+    let Ok(bajty) = axum::body::to_bytes(request.into_body(), usize::MAX).await else {
+        return blad_wewnetrzny();
+    };
+    let v = json_z_bajtow(&bajty).unwrap_or_default();
+    let Some(krok) = v.get("krok").and_then(Value::as_i64) else {
+        return crate::blad(422, "zle_dane", "Niepoprawne dane (krok).", "Invalid data (krok).");
+    };
+    let koniec = v.get("koniec").and_then(Value::as_bool) == Some(true);
+    let (archiwum, hub) = (stan.archiwum.clone(), stan.hub.clone());
+    let wynik = w_tle(move || {
+        if !archiwum.krok_briefu(krok, koniec)? {
+            return Ok(Value::Null);
+        }
+        odswiez_liste(&archiwum, &hub);
+        archiwum.aktualizacje()
+    })
+    .await;
+    match wynik {
+        Ok(Value::Null) => crate::blad(404, "brak", "Brief jeszcze nie jest gotowy.", "The brief is not ready yet."),
+        wynik => odpowiedz_archiwum(wynik),
+    }
+}
+
 async fn aktualizacje_obejrzane(State(stan): State<Stan>) -> Response {
     let archiwum = stan.archiwum.clone();
     let wynik = w_tle(move || archiwum.obejrzane()).await;
@@ -1555,6 +1580,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::za
         .route("/raporty/przeczytane", post(raporty_przeczytane))
         .route("/aktualizacje", get(aktualizacje))
         .route("/aktualizacje/obejrzane", post(aktualizacje_obejrzane))
+        .route("/aktualizacje/brief", post(aktualizacje_brief))
         .route("/aktualizacje/{id}", post(aktualizacje_zmien))
         .route("/aktualizacje/{id}/wpisy", get(aktualizacje_wpisy))
         .with_state(Stan { archiwum, hub })

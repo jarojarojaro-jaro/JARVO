@@ -3002,6 +3002,44 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
    gotowe, warto wiedzieć) z paskiem w kolorze grupy; odpowiedź to rząd przycisków 44 px pod pytaniem, reszta ruchów
    cicho w stopce karty. Załatwiona karta zostaje linią (.j-akt-slad) do wyjścia z listy. Szeroko (≥ 1000 px) po lewej
    stoi to, co czeka na właściciela, po prawej reszta. */
+/* Poranny brief (64-brief.js): powitanie z Jarvem, potem jeden agent na ekran; postęp u góry, „Dalej” przyklejone na dole. */
+.j-brief, .j-brief-witaj { flex: 1; min-height: 0; width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; }
+.j-brief-witaj { align-items: center; justify-content: center; gap: 12px; padding: 16px 20px max(24px, env(safe-area-inset-bottom)); text-align: center; overflow: auto; }
+.j-brief-jarvo { flex: 0 1 auto; width: auto; height: min(354px, 46vh); image-rendering: pixelated; margin-bottom: 12px; animation: j-brief-czyta 3.2s steps(2) infinite; }
+@keyframes j-brief-czyta { 50% { transform: translateY(3px); } }
+.j-brief-witaj h2 { margin: 0; font: 650 26px/32px var(--j-font-ui); color: var(--j-tekst); text-wrap: balance; }
+.j-brief-witaj p { margin: 0; font: 400 16px/24px var(--j-font-ui); color: var(--j-tekst-2); }
+.jarvo-app .j-brief-witaj .j-btn { width: 100%; max-width: 360px; height: 56px; margin-top: 12px; font-size: 18px; font-weight: 650; justify-content: center; }
+.j-brief-witaj .j-link { min-height: 44px; padding: 0 12px; }
+.j-brief-postep { flex: none; display: flex; gap: 4px; padding: 10px 12px 0; }
+.j-brief-postep i { flex: 1; height: 4px; background: var(--j-linia-2); }
+.j-brief-postep i.is-byl { background: var(--j-tekst); }
+.j-brief-tresc { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 14px 12px 20px; }
+.j-brief-tresc > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.j-brief-kto { display: flex; align-items: center; gap: 12px; }
+.jarvo-app .j-brief h2:focus { outline: none; box-shadow: none; }
+.j-brief-kto h2, .j-brief-fin h2 { margin: 0; font: 650 22px/28px var(--j-font-ui); color: var(--j-tekst); outline: none; }
+.j-brief-kto p { margin: 0; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-brief .j-akt-kto { display: none; }
+.j-brief .j-akt > header { justify-content: flex-end; }
+.j-brief-np { padding: 12px 14px; background: var(--j-tlo-karta); box-shadow: inset 4px 0 0 var(--j-linia-mocna); }
+.j-brief-np p { margin: 6px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
+.j-brief-np a { display: inline-flex; align-items: center; min-height: 32px; margin-left: 4px; color: var(--j-link); }
+.j-brief-np h3, .j-brief-gl h3 { margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
+.j-brief-tekst p { margin: 0 0 10px; font: 400 17px/26px var(--j-font-ui); color: var(--j-tresc); }
+.j-brief-gl ul { margin: 6px 0 0; padding-left: 18px; font: 400 15px/24px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
+.j-brief-gl li b { color: var(--j-tekst); }
+.j-brief-fin { display: grid; gap: 8px; margin-top: 8px; padding-top: 16px; box-shadow: inset 0 1px 0 var(--j-linia); }
+.j-brief-fin h2 { display: flex; align-items: center; gap: 8px; }
+.j-brief-fin h2 .j-i { color: var(--j-wolny); }
+.j-brief-fin p { margin: 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-brief > footer { flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; padding: 10px 12px max(12px, env(safe-area-inset-bottom)); box-shadow: inset 0 1px 0 var(--j-linia); }
+.jarvo-app .j-brief > footer .j-btn { height: 52px; padding: 0 20px; font-size: 17px; justify-content: center; }
+.j-akt-brief { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: -10px 0 0; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
+.j-akt-brief .j-link { min-height: 44px; }
+.j-akt-gdzie { margin: 0; }
+.j-akt-gdzie a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font: 500 14px/20px var(--j-font-ui); color: var(--j-link); }
+@media (prefers-reduced-motion: reduce) { .j-brief-jarvo { animation: none; } }
 .j-akt-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 0 40px; }
 .j-akt-zdanie { margin: 0; font: 600 22px/30px var(--j-font-ui); color: var(--j-tekst); text-wrap: pretty; }
 .j-akt-pod { margin: -12px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tekst-2); }

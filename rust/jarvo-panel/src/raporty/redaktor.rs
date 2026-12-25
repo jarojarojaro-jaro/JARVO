@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 
 use super::{Archiwum, BladArchiwum, streszczenie};
 
+mod brief;
+
 pub(super) const SCHEMAT: &str = r#"
 CREATE TABLE IF NOT EXISTS sprawy (
   id INTEGER PRIMARY KEY, stan TEXT NOT NULL, karta TEXT NOT NULL, od REAL NOT NULL, zmieniona REAL NOT NULL,
@@ -830,7 +832,15 @@ impl Archiwum {
         let teraz = self.zegar();
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
-        let wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+        let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
+        let brief = self.brief(db, &wszystkie, teraz)?;
+        // zanim zacznie dzisiejszy brief, czeka na niego wszystko; potem nowa karta czeka do jutra
+        let na_rano = self.na_rano(db, teraz)?;
+        let bylo = wszystkie.len();
+        if brief.is_null() || !brief["krok"].is_null() {
+            wszystkie.retain(|(s, _)| !na_rano(s));
+        }
+        let ile_na_rano = bylo - wszystkie.len();
         let obejrzane: HashMap<i64, f64> = wszystkie.iter().map(|(s, o)| (s.id, *o)).collect();
         let mut wpisy = db.prepare("SELECT id, profil, rodzaj, nazwa, ts FROM raporty WHERE id = ?")?;
         let mut widok = |s: &Sprawa| -> Result<Value, BladArchiwum> {
@@ -851,9 +861,19 @@ impl Archiwum {
             {
                 (karta.tytul, karta.zdania) = (a.tytul, a.zdania);
             }
+            let teksty = karta
+                .zrodla
+                .iter()
+                .filter_map(|id| db.query_row("SELECT tekst FROM raporty WHERE id = ?", [id], |r| r.get(0)).ok())
+                .collect::<Vec<String>>();
+            let teksty: Vec<&str> = teksty.iter().map(String::as_str).collect();
+            let linki: Vec<Option<String>> = karta.pytania.iter().map(|p| red::link_pytania(p, &teksty)).collect();
             let mut v = serde_json::to_value(&karta).map_err(|e| BladArchiwum::Inne(e.to_string()))?;
             if red::miejsce(s, teraz) == Miejsce::WToku {
                 v["prace"] = karta.praca.iter().map(|p| self.stan_pracy(&p.klucz)).collect();
+            }
+            for (i, l) in linki.into_iter().enumerate().filter(|(_, l)| l.is_some()) {
+                v["pytania"][i]["link"] = json!(l);
             }
             v["id"] = json!(s.id);
             v["stan"] = json!(s.stan.nazwa());
@@ -902,6 +922,8 @@ impl Archiwum {
             [super::granice_dnia(teraz).0, teraz],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
+        wynik["brief"] = brief;
+        wynik["na_rano"] = json!(ile_na_rano);
         wynik["dzis"] = json!({"wpisy": razem, "powtorki": powtorki});
         Ok(wynik)
     }
@@ -1155,8 +1177,10 @@ impl Archiwum {
     /// Nowe karty na wierzchu, których właściciel jeszcze nie widział.
     pub(super) fn nieobejrzane(&self, db: &Connection) -> Result<i64, BladArchiwum> {
         let teraz = self.zegar();
+        let na_rano = self.na_rano(db, teraz)?;
         let nowe = sprawy(db, teraz - PAMIEC_SPRAW_S)?
             .iter()
+            .filter(|(s, _)| !na_rano(s))
             .filter(|(s, obejrzana)| s.zmieniona > *obejrzana && red::miejsce(s, teraz) == Miejsce::Wierzch)
             .count();
         Ok(nowe.min(red::NA_WIERZCHU) as i64)
@@ -1418,6 +1442,9 @@ pub(super) fn petla(
         match archiwum.redaguj(teraz, bledy > 0, &mut zapytaj_model) {
             Ok(None) => {
                 bledy = 0;
+                if let Err(e) = archiwum.uloz_glowny(&mut zapytaj_model) {
+                    log_hq!("jarvo-hq: {e}");
+                }
                 gotowe();
             }
             Ok(Some(e)) => {
@@ -1438,16 +1465,16 @@ pub(super) fn petla(
 mod testy {
     use super::*;
 
-    const TERAZ: f64 = 1_798_104_000.0;
+    pub(super) const TERAZ: f64 = 1_798_104_000.0;
 
-    struct Proba {
+    pub(super) struct Proba {
         kat: tempfile::TempDir,
-        a: Archiwum,
+        pub(super) a: Archiwum,
         zegar: std::sync::Arc<std::sync::atomic::AtomicU64>,
     }
 
     impl Proba {
-        fn nowa() -> Self {
+        pub(super) fn nowa() -> Self {
             let kat = tempfile::tempdir().unwrap();
             let zegar = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(TERAZ as u64));
             let czytany = zegar.clone();
@@ -1460,11 +1487,11 @@ mod testy {
             Self { kat, a, zegar }
         }
 
-        fn czas(&self, ts: f64) {
+        pub(super) fn czas(&self, ts: f64) {
             self.zegar.store(ts as u64, std::sync::atomic::Ordering::Relaxed);
         }
 
-        fn wpis(&self, id: &str, ts: f64, tekst: &str, przypomnienie: bool) {
+        pub(super) fn wpis(&self, id: &str, ts: f64, tekst: &str, przypomnienie: bool) {
             let mut wewn = self.a.blokada();
             let db = self.a.baza(&mut wewn.db).unwrap();
             db.execute(
@@ -1491,7 +1518,7 @@ mod testy {
     }
 
     /// Model, który układa `karty`, a jako sędzia przepuszcza wszystko.
-    fn model(karty: String) -> impl FnMut(&str, &str) -> Result<String, String> {
+    pub(super) fn model(karty: String) -> impl FnMut(&str, &str) -> Result<String, String> {
         move |system, _| {
             Ok(if system == sedzia::SYSTEM {
                 SEDZIA_OK.to_owned()
@@ -1503,7 +1530,7 @@ mod testy {
 
     const SEDZIA_OK: &str = r#"{"karty":[{"k":"K1","zostaje":true}]}"#;
 
-    fn decyzja(sprawa: Value, z: &str) -> String {
+    pub(super) fn decyzja(sprawa: Value, z: &str) -> String {
         json!({"karty": [{"sprawa": sprawa, "rodzaj": "decyzja", "tytul": {"pl": "Konkurs OOBE", "en": "OOBE contest"},
             "zdania": [{"pl": "Bez portfela nie startujemy.", "en": "No wallet, no start.", "z": [z]},
                 {"pl": "Do startu potrzeba 20 USDC.", "en": "It takes 20 USDC to start.", "z": [z]}],
