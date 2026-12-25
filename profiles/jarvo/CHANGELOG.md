@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Sesje Operatora i Kernela, do których nikt nie pisał od doby, nie wstają już same po każdym restarcie panelu.
 - `jarvo skrypt piaskownica --czysto` odmawia, gdy podany katalog ma już inne pliki; wcześniej kasowała w nim `build`, `dane` i `stan`.
 - Aktualizacje rozumieją po angielsku to samo co po polsku: „do everything without asking”, „let's not do the OOBE contest”, „I have no degree” i terminy w rodzaju „Dec 24, 11:59 PM”.
 - Dopisek do trwającej pracy nie wisi już bez końca, gdy brama zgłasza błąd: po chwili wraca do kolejki i sam decydujesz, czy go wysłać.
