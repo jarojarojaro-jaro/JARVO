@@ -3,7 +3,7 @@
 //! Pillow łączy w sobie FreeType z HarfBuzz (Raqm) i libjpeg-turbo; tu wołamy te same biblioteki
 //! systemowe na Linuksie, więc bajty JPEG i piksele napisów są takie same jak w oryginale.
 //! Gdy bibliotek nie ma (inne systemy albo brak pakietu), funkcje zwracają `None` i wołający
-//! używa dotychczasowej drogi przez `ffmpeg`.
+//! używa dotychczasowej drogi przez `ffmpeg`; maskę napisu na innych systemach robi `ffmpeg` od razu tutaj.
 
 use std::path::Path;
 
@@ -31,18 +31,65 @@ pub(crate) fn rysuj_tekst(_obraz: &mut RgbImage, _t: &TekstRys) -> bool {
 
 #[cfg(not(target_os = "linux"))]
 pub(crate) fn maska_tekstu(
-    _tekst: &str,
-    _rozmiar: i64,
-    _gruby: bool,
-    _x: f64,
-    _y: f64,
+    tekst: &str,
+    rozmiar: i64,
+    gruby: bool,
+    x: f64,
+    y: f64,
 ) -> Option<(Vec<u8>, i64, i64, i64, i64)> {
-    None
+    let (maska, w, h) = maska_ffmpeg(tekst, rozmiar, gruby)?;
+    Some((maska, w, h, x.round() as i64, y.round() as i64))
 }
 
 #[cfg(not(target_os = "linux"))]
-pub(crate) fn bbox_tekstu(_tekst: &str, _rozmiar: i64, _gruby: bool) -> Option<(i64, i64, i64, i64)> {
-    None
+pub(crate) fn bbox_tekstu(tekst: &str, rozmiar: i64, gruby: bool) -> Option<(i64, i64, i64, i64)> {
+    maska_ffmpeg(tekst, rozmiar, gruby).map(|(_, w, h)| (0, 0, w, h))
+}
+
+/// Maska napisu przez `ffmpeg drawtext`, przycięta do liter: (piksele 0–255, szerokość, wysokość).
+#[cfg(any(test, not(target_os = "linux")))]
+fn maska_ffmpeg(tekst: &str, rozmiar: i64, gruby: bool) -> Option<(Vec<u8>, i64, i64)> {
+    use crate::wideo_lib;
+
+    let (w, h) = (rozmiar as usize * (tekst.chars().count() + 2), rozmiar as usize * 3);
+    let tmp = wideo_lib::katalog_roboczy("jarvo-napis-").ok()?;
+    let plik = tmp.join("t.txt");
+    let wynik = (|| {
+        std::fs::write(&plik, tekst).ok()?;
+        let filtr = format!(
+            "format=rgb24,drawtext=fontfile={}:textfile={}:expansion=none:fontsize={rozmiar}:fontcolor=white:x={rozmiar}:y={rozmiar}",
+            wideo_lib::sciezka_filtra(&crate::util::czcionka_plik(gruby)?).ok()?,
+            wideo_lib::sciezka_filtra(&plik).ok()?,
+        );
+        std::process::Command::new("ffmpeg")
+            .args(["-nostdin", "-v", "error", "-f", "lavfi", "-i"])
+            .arg(format!("color=black:s={w}x{h}"))
+            .args([
+                "-vf",
+                &filtr,
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "rgb24",
+                "-",
+            ])
+            .output()
+            .ok()
+    })();
+    let _ = std::fs::remove_dir_all(&tmp);
+    let rgb = wynik.filter(|o| o.status.success())?.stdout;
+    let jasnosc = |x: usize, y: usize| rgb.get((y * w + x) * 3).copied().unwrap_or(0);
+    let kolumny: Vec<usize> = (0..w).filter(|&x| (0..h).any(|y| jasnosc(x, y) > 0)).collect();
+    let wiersze: Vec<usize> = (0..h).filter(|&y| (0..w).any(|x| jasnosc(x, y) > 0)).collect();
+    let (x0, x1) = (*kolumny.first()?, *kolumny.last()? + 1);
+    let (y0, y1) = (*wiersze.first()?, *wiersze.last()? + 1);
+    let maska = (y0..y1)
+        .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+        .map(|(x, y)| jasnosc(x, y))
+        .collect();
+    Some((maska, (x1 - x0) as i64, (y1 - y0) as i64))
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -824,4 +871,22 @@ pub(crate) fn maska_tekstu(
 #[cfg(target_os = "linux")]
 pub(crate) fn bbox_tekstu(tekst: &str, rozmiar: i64, gruby: bool) -> Option<(i64, i64, i64, i64)> {
     natywne::bbox_tekstu(tekst, rozmiar, gruby)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod testy {
+    #[test]
+    fn maska_ffmpeg_ma_wymiary_jak_natywna() {
+        if crate::testowe::bez_ffmpeg() || !super::dostepny() {
+            return;
+        }
+        let (_, w, h) = super::maska_ffmpeg("Żółć: a, b", 46, true).unwrap();
+        let (l, t, r, b) = super::bbox_tekstu("Żółć: a, b", 46, true).unwrap();
+        assert!(
+            (w - (r - l)).abs() <= 6 && (h - (b - t)).abs() <= 6,
+            "{w}x{h} zamiast {}x{}",
+            r - l,
+            b - t
+        );
+    }
 }
