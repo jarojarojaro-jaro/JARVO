@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -21,15 +22,23 @@ fn haslo_demo_znika_z_pliku_po_sygnale_w_czasie_wysylki() {
         let npx = app.join("npx");
         fs::write(&npx, "#!/bin/sh\ncp store.config.json w-trakcie.tmp && mv w-trakcie.tmp w-trakcie\nsleep 30\n").unwrap();
         fs::set_permissions(&npx, fs::Permissions::from_mode(0o755)).unwrap();
-        let mut program = Command::new(env!("CARGO_BIN_EXE_jarvo"))
+        let mut program = Command::new(env!("CARGO_BIN_EXE_jarvo"));
+        program
             .args(["skrypt", "wydanie", "karta"])
             .arg(&app)
             .args(["--zgoda", "tak, wyślij kartę do App Store"])
             .env("PATH", format!("{}:{}", app.display(), std::env::var("PATH").unwrap()))
             .env("EXPO_TOKEN", "x")
-            .env("JARVO_DEMO_HASLO", "TajneHaslo")
-            .spawn()
-            .unwrap();
+            .env("JARVO_DEMO_HASLO", "TajneHaslo");
+        // testy puszczone w tle powłoki dziedziczą ignorowanie Ctrl+C, a ignorowany sygnał niczego nie przerywa
+        // SAFETY: między fork i exec tylko `signal`, dozwolone w tym miejscu.
+        unsafe {
+            program.pre_exec(move || {
+                libc::signal(sygnal, libc::SIG_DFL);
+                Ok(())
+            });
+        }
+        let mut program = program.spawn().unwrap();
         let start = Instant::now();
         while !app.join("w-trakcie").exists() {
             assert!(start.elapsed() < Duration::from_secs(20), "wysyłka nie ruszyła");
