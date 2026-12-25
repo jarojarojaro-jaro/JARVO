@@ -1,7 +1,7 @@
 //! Polecenia floty uruchamiane w procesie `jarvo`, bez ładowania interpretera.
 
-pub mod evalslib;
 mod evals_wpadki;
+pub mod evalslib;
 
 mod granice;
 mod trafilatura;
