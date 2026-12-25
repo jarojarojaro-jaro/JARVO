@@ -745,7 +745,7 @@ mod testy {
             Ok(())
         })
         .unwrap();
-        assert_eq!(wyniki, [cel.clone()]);
+        assert_eq!(wyniki, std::slice::from_ref(&cel));
         assert_eq!(fs::read_to_string(&cel).unwrap(), "czyste");
     }
 
