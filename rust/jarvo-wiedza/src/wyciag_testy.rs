@@ -1,7 +1,7 @@
 //! Podział rozmowy i rozpoznawanie nadawcy przy produkcyjnych progach.
 use serde_json::json;
 
-use super::{dosc_tresci, kontrola_cytatow, nadawca, zapis_rozmowy};
+use super::{dosc_tresci, kontrola_cytatow, nadawca, slowa_tury, zapis_rozmowy};
 
 #[test]
 fn skrocony_zapis_zachowuje_autora_urwanej_wypowiedzi() {
@@ -125,6 +125,15 @@ fn tekst_programow_nie_jest_slowami_wlasciciela() {
     assert_eq!(wlasciciel, ["WŁAŚCICIEL: Tort na piątek ma być bezowy.", "WŁAŚCICIEL: Tak."], "{zapis}");
     assert!(zapis.contains("AGENT (wklejone przez właściciela): Aktualizacje: Konkurs OOBE"), "{zapis}");
     assert_eq!(nowe, ["Tort na piątek ma być bezowy.", "Tak."]);
+    // narzędzia pamięci (orzeczenie, zapis decyzji) dostają te same słowa: polecenie programu nie jest niczyją korektą
+    let tury: Vec<String> = rozmowa
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .map(|m| slowa_tury(m["content"].as_str().unwrap()))
+        .collect();
+    assert_eq!(tury, ["", "Tort na piątek ma być bezowy.", "Tak."]);
 }
 
 #[test]

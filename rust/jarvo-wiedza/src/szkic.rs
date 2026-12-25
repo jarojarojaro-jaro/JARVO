@@ -197,11 +197,16 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
 
 /// Wiadomość bez bloku kontekstu i ścieżek załączników, które dokłada panel, i bez wklejonych cytatów.
 pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
-    let tresc = WIADOMOSC_RE
+    let tresc = bez_kontekstu(wiadomosc);
+    wklejka::slowa_wlasciciela(tresc.split(ZALACZNIKI).next().unwrap_or(tresc))
+}
+
+/// Wiadomość bez bloku kontekstu, który panel stawia przed znacznikiem treści właściciela.
+pub fn bez_kontekstu(wiadomosc: &str) -> &str {
+    WIADOMOSC_RE
         .find_iter(wiadomosc)
         .last()
-        .map_or(wiadomosc, |m| &wiadomosc[m.end()..]);
-    wklejka::slowa_wlasciciela(tresc.split(ZALACZNIKI).next().unwrap_or(tresc))
+        .map_or(wiadomosc, |m| &wiadomosc[m.end()..])
 }
 
 /// Klucz pamięci sesji omp w szkicach (tak samo nazywa ją panel).

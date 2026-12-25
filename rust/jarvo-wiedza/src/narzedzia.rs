@@ -10,7 +10,6 @@
 
 pub use crate::przed::LIMIT_NOTATEK;
 pub use crate::zapisy::{MAX_ORZECZEN, MAX_ORZECZEN_MARKI};
-use std::borrow::Cow;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -23,7 +22,6 @@ use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::proba;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::system::{self, py_split, py_strip};
-use jarvo_fundament::wklejka;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::skarbiec::{Skarbiec, czas_epoch, dzis, pora_kompilacji, zawiera_sekret};
 use jarvo_skarbiec::wektory::KlientWektorow;
@@ -32,7 +30,6 @@ use crate::Hermes;
 use crate::doslownie;
 use crate::przed::{Profil, do_porownania};
 use crate::swieze;
-use crate::szkic::tresc_wlasciciela;
 use crate::szukanie::{self, Szukanie};
 use crate::zapisy;
 
@@ -463,7 +460,7 @@ fn wykonaj_narzedzie(
             let typ = str_or_default(args, "typ", "fakt");
             // decyzję w temacie potwierdzają słowa właściciela z tej tury, więc dokłada je kod, a nie model
             let slowa = if p.kontekst == "primary" && matches!(typ.as_str(), "temat" | "decyzja") {
-                slowa_wlasciciela(p.biezaca_wiadomosc()).into_owned()
+                crate::wyciag::slowa_tury(p.biezaca_wiadomosc())
             } else {
                 String::new()
             };
@@ -474,7 +471,7 @@ fn wykonaj_narzedzie(
             let sygnatury = lista_pythona(args.get("sygnatury"))?;
             let mut a = Map::new();
             if p.kontekst == "primary" {
-                let cytat = swieze::cytat(p.biezaca_wiadomosc(), &format!("{tytul}\n{tresc}"));
+                let cytat = swieze::cytat(&crate::wyciag::slowa_tury(p.biezaca_wiadomosc()), &format!("{tytul}\n{tresc}"));
                 a.insert("cytat".to_owned(), Value::String(cytat));
             }
             a.insert("typ".to_owned(), Value::String(typ));
@@ -505,17 +502,6 @@ fn wykonaj_narzedzie(
         }
         "wiedza_orzeczenie" => _orzeczenie(p, sk, args),
         _ => Ok(obiekt_bledu(format!("nieznane narzędzie {nazwa}"))),
-    }
-}
-
-/// Słowa właściciela z tury: bez kontekstu, który stawia przed nimi panel, bez wklejonych cytatów i ścieżek załączników.
-/// Wiadomość programu albo agenta zaczyna się znacznikiem w nawiasie i nie jest jego.
-fn slowa_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
-    let w = tresc_wlasciciela(wiadomosc);
-    if w.trim_start().starts_with('[') {
-        Cow::Borrowed("")
-    } else {
-        w
     }
 }
 
@@ -689,7 +675,7 @@ fn _orzeczenie(p: &mut Profil, sk: &Skarbiec, args: &Value) -> Result<Value, Bla
     let cytat = py_strip(&str_or_default(args, "cytat", "")).to_owned();
     let (biezaca_pusta, slowa_c, slowa_u) = {
         // zgoda i korekta to tylko słowa właściciela, nie wklejona pod nimi wiadomość agenta
-        let biezaca = wklejka::slowa_wlasciciela(p.biezaca_wiadomosc());
+        let biezaca = crate::wyciag::slowa_tury(p.biezaca_wiadomosc());
         (
             biezaca.is_empty(),
             crate::przed::slowa(&cytat),

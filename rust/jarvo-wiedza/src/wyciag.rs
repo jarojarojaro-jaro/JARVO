@@ -236,6 +236,13 @@ pub(crate) fn ustalenia_wlasciciela(tresc: &str) -> Vec<(&str, &str)> {
     out
 }
 
+/// Same słowa właściciela z wiadomości tury: bez bloku kontekstu, załączników i wklejek panelu i bez linii doklejanej
+/// do dopisku. Puste, gdy wiadomość napisał program albo agent.
+pub(crate) fn slowa_tury(wiadomosc: &str) -> String {
+    let slowa = hq_scalanie::bez_dopisku(&crate::szkic::tresc_wlasciciela(wiadomosc));
+    if nadawca(&slowa) == "AUTOMAT" { String::new() } else { slowa }
+}
+
 /// Wiadomość automatu albo operatora, nie właściciela.
 pub(crate) fn od_automatu(wiadomosc: &str) -> bool {
     RE_NADAWCA_AUTOMAT.is_match(wiadomosc) || RE_NADAWCA_OPERATOR.is_match(wiadomosc)
@@ -2111,7 +2118,8 @@ impl Wyciag {
             Some(t) if !t.is_empty() => t,
             _ => format!("{} {}", dzis(), Local::now().format("%H:%M")),
         };
-        let user = truncate_chars(&str_or_empty(arg(args, "user_content")), 4000);
+        // blok kontekstu odpada przed przycięciem: inaczej długi blok wypycha znacznik i uchodzi za słowa właściciela
+        let user = truncate_chars(crate::szkic::bez_kontekstu(&str_or_empty(arg(args, "user_content"))), 4000);
         let assistant = if ekran {
             String::new()
         } else {
