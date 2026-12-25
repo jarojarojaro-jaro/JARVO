@@ -109,48 +109,11 @@ fn nazwa_rodzaju(blad: &Blad) -> &'static str {
         Blad::System { .. } => "OSError",
         Blad::Utf8 { .. } => "UnicodeDecodeError",
         Blad::Json { .. } => "JSONDecodeError",
-        Blad::Komunikat { rodzaj, .. } => {
-            if matches!(
-                rodzaj,
-                Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety
-            ) {
-                "OSError"
-            } else if matches!(rodzaj, Rodzaj::Nieosiagalne) {
-                "AssertionError"
-            } else if matches!(rodzaj, Rodzaj::BrakDomu) {
-                "RuntimeError"
-            } else if matches!(rodzaj, Rodzaj::ZlaWartosc) {
-                "ValueError"
-            } else if matches!(rodzaj, Rodzaj::BrakKlucza) {
-                "KeyError"
-            } else if matches!(rodzaj, Rodzaj::ZlyTyp) {
-                "TypeError"
-            } else if matches!(rodzaj, Rodzaj::BrakAtrybutu) {
-                "AttributeError"
-            } else if matches!(rodzaj, Rodzaj::Uklad) {
-                "BladUkladu"
-            } else if matches!(rodzaj, Rodzaj::BrakNarzedzia) {
-                "BrakNarzedzia"
-            } else if matches!(rodzaj, Rodzaj::Venv) {
-                "BladVenvu"
-            } else if matches!(rodzaj, Rodzaj::Pobieranie) {
-                "BladPobierania"
-            } else if matches!(rodzaj, Rodzaj::BadZip) {
-                "BadZipFile"
-            } else if matches!(rodzaj, Rodzaj::Tar) {
-                "ReadError"
-            } else if matches!(rodzaj, Rodzaj::Tesseract) {
-                "BladTesseracta"
-            } else if matches!(rodzaj, Rodzaj::Hermes) {
-                "BladHermesa"
-            } else if matches!(rodzaj, Rodzaj::Sieci) {
-                "BladSieci"
-            } else if matches!(rodzaj, Rodzaj::Indeks) {
-                "IndexError"
-            } else {
-                "Exception"
-            }
-        }
+        Blad::Komunikat {
+            rodzaj: Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety,
+            ..
+        } => "OSError",
+        Blad::Komunikat { rodzaj, .. } => rodzaj.nazwa(),
     }
 }
 
@@ -352,47 +315,12 @@ fn nazwa_bledu_os(e: &io::Error) -> &'static str {
     if system::odmowa_dostepu(e) {
         return "PermissionError";
     }
+    // tych dwóch kodów `ErrorKind` nie nazywa
     #[cfg(unix)]
-    if let Some(kod) = e.raw_os_error() {
-        if kod == libc::ENOENT {
-            return "FileNotFoundError";
-        }
-        if kod == libc::ENOTDIR {
-            return "NotADirectoryError";
-        }
-        if kod == libc::EISDIR {
-            return "IsADirectoryError";
-        }
-        if kod == libc::EEXIST {
-            return "FileExistsError";
-        }
-        if kod == libc::ECHILD {
-            return "ChildProcessError";
-        }
-        if kod == libc::ECONNABORTED {
-            return "ConnectionAbortedError";
-        }
-        if kod == libc::ECONNREFUSED {
-            return "ConnectionRefusedError";
-        }
-        if kod == libc::ECONNRESET {
-            return "ConnectionResetError";
-        }
-        if kod == libc::EINTR {
-            return "InterruptedError";
-        }
-        if kod == libc::EPIPE {
-            return "BrokenPipeError";
-        }
-        if kod == libc::ESRCH {
-            return "ProcessLookupError";
-        }
-        if kod == libc::ETIMEDOUT {
-            return "TimeoutError";
-        }
-        if kod == libc::EAGAIN || kod == libc::EWOULDBLOCK || kod == libc::EINPROGRESS {
-            return "BlockingIOError";
-        }
+    match e.raw_os_error() {
+        Some(libc::ECHILD) => return "ChildProcessError",
+        Some(libc::ESRCH) => return "ProcessLookupError",
+        _ => {}
     }
     match e.kind() {
         io::ErrorKind::NotFound => "FileNotFoundError",
@@ -1843,6 +1771,15 @@ mod testy {
             (libc::EISDIR, "IsADirectoryError"),
             (libc::EEXIST, "FileExistsError"),
             (libc::EPIPE, "BrokenPipeError"),
+            (libc::EAGAIN, "BlockingIOError"),
+            (libc::EINTR, "InterruptedError"),
+            (libc::ETIMEDOUT, "TimeoutError"),
+            (libc::ECONNREFUSED, "ConnectionRefusedError"),
+            (libc::ECONNRESET, "ConnectionResetError"),
+            (libc::ECONNABORTED, "ConnectionAbortedError"),
+            (libc::ECHILD, "ChildProcessError"),
+            (libc::ESRCH, "ProcessLookupError"),
+            (libc::EIO, "OSError"),
         ] {
             assert_eq!(nazwa_bledu_os(&io::Error::from_raw_os_error(kod)), nazwa);
         }
