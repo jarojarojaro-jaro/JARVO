@@ -9,7 +9,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
-use fancy_regex::Regex as FancyRegex;
+use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::Value;
 
 use crate::powloka::{Arg, Polecenie, Slowo, analizuj_terminal, opcje, plaski, sciezki_celu};
@@ -301,7 +301,7 @@ fn przyciete(s: &str, n: usize) -> String {
 fn regex_kasujace() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> = LazyLock::new(|| {
         FancyRegex::new(
-            r#"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof=|(?i:\bRemove-Item\b|\b(?:rd|rmdir|del|erase)\s+//?[sqf]\b)"#,
+            r#"(?<![\w.-])(?:rm|shred|unlink|truncate|wipefs|mkfs(?:\.\w+)?|rmtree|removedirs|rm_rf|rmSync)(?![\w-])|(?<![\w-])-delete\b|--del(?:ete)?\b|\bgit\b[^\n]*?\b(?:clean|reset|push)\b|\bdd\b[^\n]*?\bof=|(?i:\bRemove-Item\b|\b(?:rd|rmdir|del|erase)\s+//?[sqf]\b|(?<![\w./\\-])(?:rd|rmdir|del|erase)//?[sqf]\b)"#,
         )
         .expect("regex KASUJACE_RE")
     });
@@ -1875,12 +1875,6 @@ pub fn kasowania_polecenia(
 
 // ------------------------------------------------------------------------------------------------ polecenia Windows
 
-/// Opcja cmd bez ukośnika, małymi literami: `/F`, a w Git Bashu `//F` (pojedynczy ukośnik robi ścieżkę).
-fn opcja_cmd(t: &str) -> Option<String> {
-    let o = t.strip_prefix("//").or_else(|| t.strip_prefix('/'))?;
-    (!o.is_empty() && !o.contains(['/', '\\'])).then(|| o.to_lowercase())
-}
-
 /// Opcje cmd z jednego słowa, małymi literami i bez ukośników, z wartością po dwukropku: `/F`, `/IM:jarvo.exe`,
 /// sklejone `/s/q`, a w Git Bashu `//F`. Ścieżka Uniksa też się tak dzieli: nazwy ocenia wołający.
 fn opcje_cmd(a: &Arg) -> Vec<(String, Option<Arg>)> {
@@ -1899,6 +1893,26 @@ fn opcje_cmd(a: &Arg) -> Vec<(String, Option<Arg>)> {
             (nazwa.to_lowercase(), wartosc)
         })
         .collect()
+}
+
+/// Czy to opcja `del` albo `rd`; `sklejona` = jedna z kilku w słowie (`/f/ah/q`), bo samo `/ala` może być ścieżką.
+fn opcja_kasowania_cmd(o: &str, sklejona: bool) -> bool {
+    matches!(o, "s" | "q" | "f" | "p" | "a")
+        || (sklejona && o.starts_with('a') && o.chars().all(|z| "arhsilo-".contains(z)))
+}
+
+/// `/c`, `/k` albo `/r` wśród opcji cmd, także sklejonych (`/s/c`), i kod przyklejony do tej opcji (`/crd`).
+fn kod_po_opcji_cmd(a: &Arg) -> Option<Option<Arg>> {
+    let t = a.tekst.as_deref().unwrap_or(&a.pokaz);
+    let mut reszta = t.strip_prefix('/')?.trim_start_matches('/');
+    while !reszta.starts_with(['c', 'C', 'k', 'K', 'r', 'R']) {
+        reszta = reszta.split_once('/')?.1.trim_start_matches('/');
+    }
+    let kod = &reszta[1..];
+    Some((!kod.is_empty()).then(|| Arg {
+        tekst: a.tekst.is_some().then(|| kod.to_owned()),
+        pokaz: kod.to_owned(),
+    }))
 }
 
 /// Kreski, od których PowerShell zaczyna parametr (także długie, wklejone z edytora tekstu).
@@ -2014,7 +2028,9 @@ fn polecenie_windows(
     // `rmdir` i `kill` są też w Uniksie: po opcji widać, które to
     let rmdir_windows = || {
         argi.iter().any(|a| {
-            a.plaski().and_then(|t| opcja_cmd(&t)).as_deref() == Some("s")
+            let opcje = opcje_cmd(a);
+            let cmd = opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1));
+            (cmd && opcje.iter().any(|(o, _)| o == "s"))
                 || parametr_ps(a)
                     .is_some_and(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, PARAMETRY_REMOVE_ITEM))
         })
@@ -2030,21 +2046,10 @@ fn polecenie_windows(
     } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
         stop_process(argi, wynik);
     } else if prog == "cmd" {
-        let kod = argi.iter().position(|a| {
-            a.plaski()
-                .and_then(|t| opcja_cmd(&t))
-                .is_some_and(|o| o == "c" || o == "k")
-        });
-        if let Some(i) = kod {
-            // `%ZMIENNA%` to dla rozbioru zmienna o nieznanej treści, a `\\` zwykły znak ścieżki
-            kod_windows(
-                &argi[i + 1..],
-                |k| regex_zmienna_cmd().replace_all(k, "$${$1}").into_owned(),
-                cwd,
-                dom,
-                wynik,
-                glebokosc,
-            );
+        let mut opcje = argi.iter().enumerate();
+        if let Some((i, przyklejony)) = opcje.find_map(|(i, a)| Some((i, kod_po_opcji_cmd(a)?))) {
+            let kod: Vec<Arg> = przyklejony.into_iter().chain(argi[i + 1..].iter().cloned()).collect();
+            kod_windows(&kod, popraw_cmd, cwd, dom, wynik, glebokosc);
         }
     } else if prog == "powershell" || prog == "pwsh" {
         let mut i = 0usize;
@@ -2080,6 +2085,43 @@ fn polecenie_windows(
 fn regex_zmienna_cmd() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"%(\w+)%").expect("regex ZMIENNA_CMD"));
     &R
+}
+
+/// Program i `/`: cmd zaczyna opcję od ukośnika także bez spacji (`rd/s/q`, `taskkill/F`).
+fn regex_program_cmd() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(r"(?i)(?<![\w./\\-])((?:rd|rmdir|del|erase|taskkill|cmd|powershell)(?:\.exe)?)/")
+            .expect("regex PROGRAM_CMD")
+    });
+    &R
+}
+
+fn regex_kasowanie_cmd() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(r"(?i)(?<![\w./\\-])(?:rd|rmdir|del|erase)\s[^&|\n]*").expect("regex KASOWANIE_CMD")
+    });
+    &R
+}
+
+/// Napis w cudzysłowie albo opcje `del` i `rd` na końcu słowa (`C:\dir/s/q`).
+fn regex_opcje_cmd() -> &'static FancyRegex {
+    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
+        FancyRegex::new(r#"(?i)"[^"]*"|(?://?(?:[sqfp]|a(?::[-rhsailo]+)?))+(?=["\s)]|$)"#).expect("regex OPCJE_CMD")
+    });
+    &R
+}
+
+/// Kod cmd dla rozbioru powłoki: opcje oddzielone spacją, a `%ZMIENNA%` jako zmienna o nieznanej treści.
+fn popraw_cmd(kod: &str) -> String {
+    let kod = regex_program_cmd().replace_all(kod, "$1 /");
+    let kod = regex_kasowanie_cmd().replace_all(&kod, |k: &Captures<str>| {
+        let osobno = |o: &Captures<str>| match &o[0] {
+            napis if napis.starts_with('"') => napis.to_owned(),
+            opcje => format!(" {opcje} "),
+        };
+        regex_opcje_cmd().replace_all(&k[0], osobno).into_owned()
+    });
+    regex_zmienna_cmd().replace_all(&kod, "$${$1}").into_owned()
 }
 
 /// Kod cmd albo PowerShella z argumentów: rozbiera go ten sam rozbiór co polecenia powłoki.
@@ -2125,18 +2167,14 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        match a.plaski().and_then(|t| opcja_cmd(&t)).as_deref() {
-            Some("s") => {
-                rek = true;
-                continue;
-            }
-            Some("q" | "f") => {
-                wym = true;
-                continue;
-            }
-            Some("p") => continue,
-            Some(o) if o.starts_with("a:") => continue,
-            _ => {}
+        let opcje = opcje_cmd(a);
+        if matches!(opcje.as_slice(), [(o, None)] if o == "?") && argi.len() == 1 {
+            return;
+        }
+        if !opcje.is_empty() && opcje.iter().all(|(o, _)| opcja_kasowania_cmd(o, opcje.len() > 1)) {
+            rek = rek || opcje.iter().any(|(o, _)| o == "s");
+            wym = wym || opcje.iter().any(|(o, _)| o == "q" || o == "f");
+            continue;
         }
         let Some((o, po_dwukropku)) = parametr_ps(a) else {
             cele.extend(cele_po_przecinku(a));
@@ -3481,16 +3519,21 @@ mod testy {
         assert_eq!(znalezione, Ok(Some(repo.to_string_lossy().to_string())));
     }
 
-    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic.
-    fn decyzja(polecenie: &str) -> String {
-        let _k = crate::ustaw_zwrotny(Box::new(|nazwa, _| {
+    /// Hermes w testach: dom `/home/ktos`, nic więcej nie wie.
+    fn hermes() -> crate::KontekstZwrotny {
+        crate::ustaw_zwrotny(Box::new(|nazwa, _| {
             Ok(match nazwa {
                 "dom" => Value::from("/home/ktos"),
                 "hermes_home" | "here" => Value::from("/home/ktos/.hermes"),
                 n if n.starts_with("hermes_") || n == "yolo" || n == "podagent" => Value::from(false),
                 _ => Value::Null,
             })
-        }));
+        }))
+    }
+
+    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic.
+    fn decyzja(polecenie: &str) -> String {
+        let _k = hermes();
         let m = crate::sciezki::miejsca("pytaj", None, false);
         let w = crate::decyzje::terminal(&serde_json::json!({"command": polecenie}), &m, "");
         w.map_or_else(|| "nic".to_owned(), |w| w["action"].as_str().unwrap_or("?").to_owned())
@@ -3640,5 +3683,44 @@ mod testy {
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
         assert_ne!(decyzja("rm -f"), "block", "rm z Uniksa bez celu nic nie kasuje");
+    }
+
+    #[test]
+    fn sklejone_opcje_cmd_licza_sie_tak_jak_osobne() {
+        let zle = inaczej(
+            "block",
+            &[
+                "cmd /c \"rd /s/q %USERPROFILE%\"",
+                "cmd /c \"del /f/s/q %USERPROFILE%\"",
+                "cmd /c \"rd/s/q %USERPROFILE%\"",
+                "cmd /c \"rd %USERPROFILE%/s/q\"",
+                "cmd /c \"rd/s/q $CEL\"",
+                "cmd /s/c \"rd /s /q %USERPROFILE%\"",
+                "cmd /crd /s /q %USERPROFILE%",
+                "cmd //c rd //s//q /home/ktos",
+                "rmdir /s/q /home/ktos",
+                "cmd /c \"taskkill/F /IM jarvo.exe\"",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "cmd /c \"rd /s/q /tmp/jarvo-h6-nie-ma\"",
+                "cmd /c \"del /q/f/a:h /tmp/jarvo-h6-nie-ma.txt\"",
+                "cmd /c \"rd /?\"",
+                "rmdir /home/ktos/pusty",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+
+        let _k = hermes();
+        let mut k = Vec::new();
+        let _ = analizuj_terminal("cmd /c \"del /f/s/q C:/a/s.txt\"", None, "/home/ktos", Some(&mut k), 0);
+        let flagi: Vec<_> = k
+            .iter()
+            .map(|k| (k.rekurencyjne, k.wymuszone, k.pokaz.as_str()))
+            .collect();
+        assert_eq!(flagi, [(true, true, "C:/a/s.txt")]);
     }
 }

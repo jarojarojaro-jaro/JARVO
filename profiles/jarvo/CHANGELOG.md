@@ -9,6 +9,7 @@
 - Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
 - Na Windows strażnik rozumie też zapis z dwukropkiem (`Stop-Process -Name:jarvo`, `taskkill /IM:jarvo.exe`), więc nim też nie da się zabić Jarva.
 - Ścieżka podana w PowerShellu po dwukropku (`Remove-Item -Path:…`) jest chroniona tak samo jak każda inna.
+- Polecenia Windows ze sklejonymi opcjami (`rd /s/q`, `del /f/s/q`) strażnik ocenia tak samo jak z opcjami osobno.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
