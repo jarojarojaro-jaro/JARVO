@@ -41,7 +41,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.pole": "Twoja odpowiedź", "akt.wysylam": "Wyślę za chwilę do: {kto}", "akt.cofnij": "Cofnij",
   "akt.po_tak": "Po „Tak”: {co}", "akt.po_podaniu": "Gdy podasz: {co}", "akt.po_zrobieniu": "Gdy zrobisz: {co}", "akt.pr_czeka": "{kto} zaraz zacznie", "akt.pr_pracuje": "{kto} już to robi, od {g}",
   "akt.pr_gotowe": "{kto} skończył {g}", "akt.pr_blad": "{kto} przerwał pracę. Zajrzyj do rozmowy.", "akt.odpowiedzial": "Twoja odpowiedź: {odp}",
-  "akt.pozniej": "Później", "akt.blad_wysylki": "Odpowiedź nie poszła. Spróbuj jeszcze raz.",
+  "akt.pozniej": "Później",
   "akt.otworz": "Otwórz", "akt.mam": "Przeczytane", "akt.napraw": "Napraw to", "akt.napraw_tekst": "Napraw to i napisz mi, gdy będzie działać.",
   "akt.odloz": "Odłóż", "akt.jutro": "Do jutra rano", "akt.tydzien": "Na tydzień", "akt.zmiana": "Aż będzie coś nowego",
   "akt.wycisz": "Nie pokazuj takich spraw", "akt.wyciszone": "Takich spraw już tu nie pokażę", "akt.odlozone_do": "Odłożone do {kiedy}", "akt.odlozone_zmiana": "Odłożone, aż będzie coś nowego", "akt.zalatwione_ok": "Przeczytane",
@@ -82,7 +82,7 @@ Object.assign(SLOWNIK.en, {
   "akt.pole": "Your answer", "akt.wysylam": "Sending shortly to: {kto}", "akt.cofnij": "Undo",
   "akt.po_tak": "After “Yes”: {co}", "akt.po_podaniu": "Once you answer: {co}", "akt.po_zrobieniu": "Once done: {co}", "akt.pr_czeka": "{kto} is about to start", "akt.pr_pracuje": "{kto} is on it since {g}",
   "akt.pr_gotowe": "{kto} finished {g}", "akt.pr_blad": "{kto} stopped. Check the conversation.", "akt.odpowiedzial": "Your answer: {odp}",
-  "akt.pozniej": "Later", "akt.blad_wysylki": "The answer was not sent. Try again.",
+  "akt.pozniej": "Later",
   "akt.otworz": "Open", "akt.mam": "Got it", "akt.napraw": "Fix it", "akt.napraw_tekst": "Fix this and write to me when it works.",
   "akt.odloz": "Later", "akt.jutro": "Tomorrow morning", "akt.tydzien": "In a week", "akt.zmiana": "Until there is news",
   "akt.wycisz": "Don't show things like this", "akt.wyciszone": "I won't show things like this again", "akt.odlozone_do": "Saved for {kiedy}", "akt.odlozone_zmiana": "Saved until there is news", "akt.zalatwione_ok": "Read",
@@ -451,8 +451,8 @@ const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat_naglowek")}\n> ${T("akt
 const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 
 // ------------------------------------------------------------------------------------------------- lista
-// Odpowiedzi w drodze: 5 s na „Cofnij”, potem wiadomość do rozmowy agenta i zapis w sprawie. Żyją poza widokiem, więc
-// przejście gdzie indziej ich nie gubi, a schowanie karty przeglądarki wysyła je od razu.
+// Odpowiedzi w drodze: 5 s na „Cofnij”, potem jedno żądanie z wiadomością do agenta i zapisem na karcie. Żyją poza
+// widokiem, więc przejście gdzie indziej ich nie gubi, a schowanie albo zamknięcie karty przeglądarki wysyła je od razu.
 // Ślad: sprawa, którą właściciel właśnie załatwił, zostaje na swoim miejscu jedną linią (co się z nią stało i jak to
 // cofnąć), aż wyjdzie z listy. Bez dymków: zasłaniały następne pytanie.
 const Slady = {
@@ -482,11 +482,11 @@ const Odpowiedzi = (() => {
     clearTimeout(w.t);
     w.idzie = true;
     const { k, nry, odp, rozmowca } = w;
-    const wiad = Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16)));
-    const poszla = await akcje.wyslij({ klucz: wiad, watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp), koordynator: rozmowca.cel || "jarvo" });
-    if (poszla) {
-      await zmienSprawe(k.id, nry ? { akcja: "odpowiedz", pytanie: nry.map((i) => k.pytania[i].pl), odp, klucz: wiad } : { akcja: "zalatwione", klucz: wiad });
-    } else Komunikaty.pokaz(T("akt.blad_wysylki"), { rodzaj: "blad" });
+    // jedno żądanie: panel sprawdza kartę, wysyła wiadomość i zapisuje odpowiedź, także gdy ta karta już się zamknęła
+    const poszla = await zmienSprawe(k.id, { ...(nry ? { akcja: "odpowiedz", pytanie: nry.map((i) => k.pytania[i].pl), odp } : { akcja: "zalatwione" }),
+      klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))),
+      wiadomosc: { watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp) } });
+    if (!poszla && nry && odp !== "tak" && odp !== "nie") SzkiceAkt.set(klucz, odp);     // wpisana treść wraca do pola
     wDrodze.delete(klucz);
     powiadom();
   }
@@ -526,10 +526,9 @@ function razemAkt(pytania) {
 
 function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
   const p = k.pytania[nry[0]], wDrodze = Odpowiedzi.daj(k, nry), odp = wDrodze ? wDrodze.odp : p.odp;
-  const klucz = kluczAkt(k, nry), [tekst, ustawTekst] = useState(SzkiceAkt.get(klucz) ?? "");
-  const [pisze, ustawPisze] = useState(SzkiceAkt.has(klucz));
-  const setTekst = (t) => { SzkiceAkt.set(klucz, t); ustawTekst(t); };
-  const setPisze = (tak) => { if (tak) SzkiceAkt.set(klucz, tekst); else SzkiceAkt.delete(klucz); ustawPisze(tak); };
+  const klucz = kluczAkt(k, nry), [, odswiez] = useState(0), pisze = SzkiceAkt.has(klucz), tekst = SzkiceAkt.get(klucz) ?? "";
+  const setTekst = (t) => { SzkiceAkt.set(klucz, t); odswiez((n) => n + 1); };
+  const setPisze = (tak) => { if (tak) SzkiceAkt.set(klucz, tekst); else SzkiceAkt.delete(klucz); odswiez((n) => n + 1); };
   const pole = useRef(null);
   useEffect(() => { if (pisze && pole.current) pole.current.focus(); }, [pisze]);
   const daj = (o) => { setPisze(false); Odpowiedzi.dodaj(k, nry, o, rozmowca); };

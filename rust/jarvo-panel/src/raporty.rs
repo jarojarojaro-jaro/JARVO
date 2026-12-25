@@ -1083,6 +1083,7 @@ fn raporty_dla_rozmow(db: &Connection, wybor: &str, arg: &[SqlValue]) -> Result<
 struct Stan {
     archiwum: Arc<Archiwum>,
     hub: crate::strumien::Hub,
+    zapisy: crate::zapisy::Stan,
 }
 
 fn korzen_home(home: &Path) -> PathBuf {
@@ -1369,7 +1370,7 @@ enum BladTla {
     Wewnetrzny,
 }
 
-async fn w_tle(f: impl FnOnce() -> Result<Value, BladArchiwum> + Send + 'static) -> Result<Value, BladTla> {
+async fn w_tle<T: Send + 'static>(f: impl FnOnce() -> Result<T, BladArchiwum> + Send + 'static) -> Result<T, BladTla> {
     match tokio::task::spawn_blocking(f).await {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(e)) if e.czy_sqlite() => Err(BladTla::Archiwum),
@@ -1507,38 +1508,80 @@ fn odswiez_liste(archiwum: &Archiwum, hub: &crate::strumien::Hub) {
     }
 }
 
+fn inne_pytanie(wyslana: bool) -> Response {
+    let (pl, en) = if wyslana {
+        (
+            "Karta zmieniła się w międzyczasie. Twoja odpowiedź jest w rozmowie z agentem, a tutaj czeka już inne pytanie.",
+            "The card changed in the meantime. Your answer is in the agent’s conversation, and a different question is waiting here.",
+        )
+    } else {
+        (
+            "Karta zmieniła się w międzyczasie i czeka na niej inne pytanie. Twoja odpowiedź nie poszła do agenta.",
+            "The card changed in the meantime and has a different question now. Your answer was not sent to the agent.",
+        )
+    };
+    crate::blad(409, "inne_pytanie", pl, en)
+}
+
+/// Odpowiedź z karty niesie też `wiadomosc: {watek, tekst}` do agenta: wiadomość i zapis na karcie to jedno żądanie, więc
+/// zamknięta karta przeglądarki nie rozdzieli ich w połowie.
 async fn aktualizacje_zmien(
     State(stan): State<Stan>,
     axum::extract::Path(id): axum::extract::Path<i64>,
     request: Request,
 ) -> Response {
-    let Ok(bajty) = axum::body::to_bytes(request.into_body(), usize::MAX).await else {
+    let (czesci, cialo) = request.into_parts();
+    let Ok(bajty) = axum::body::to_bytes(cialo, usize::MAX).await else {
         return blad_wewnetrzny();
     };
-    let Some(akcja) = json_z_bajtow(&bajty).as_ref().and_then(redaktor::Akcja::z_json) else {
+    let dane = json_z_bajtow(&bajty).unwrap_or_default();
+    let (Some(akcja), Ok(wiadomosc)) = (redaktor::Akcja::z_json(&dane), redaktor::Wiadomosc::z_json(&dane)) else {
         return crate::blad(422, "zle_dane", "Niepoprawne dane (akcja).", "Invalid data (akcja).");
     };
-    let archiwum = stan.archiwum.clone();
-    let hub = stan.hub.clone();
+    // osobno od połączenia: zerwane w połowie nie zatrzyma zapisu na karcie po wysłanej wiadomości
+    tokio::spawn(zmien_sprawe(stan, czesci.headers, id, akcja, wiadomosc))
+        .await
+        .unwrap_or_else(|_| blad_wewnetrzny())
+}
+
+async fn zmien_sprawe(
+    stan: Stan,
+    naglowki: axum::http::HeaderMap,
+    id: i64,
+    akcja: redaktor::Akcja,
+    wiadomosc: Option<redaktor::Wiadomosc>,
+) -> Response {
+    use redaktor::Zmiana;
+    let wyslana = wiadomosc.is_some();
+    let mut akcja = akcja;
+    if let Some(w) = wiadomosc {
+        let archiwum = stan.archiwum.clone();
+        let sprawdzona = w_tle(move || Ok((archiwum.sprawdz_sprawe(id, &akcja)?, akcja))).await;
+        akcja = match sprawdzona {
+            Ok((Zmiana::Zapisana, a)) => a,
+            Ok((Zmiana::BrakSprawy, _)) => return brak_sprawy(),
+            Ok((Zmiana::InnePytanie, _)) => return inne_pytanie(false),
+            Err(blad) => return odpowiedz_bledu_tla(blad),
+        };
+        if let Err(odp) = crate::zapisy::wyslij_z_karty(&stan.zapisy, &naglowki, &w.watek, &w.tekst, &w.klucz).await {
+            return odp;
+        }
+    }
+    let (archiwum, hub) = (stan.archiwum.clone(), stan.hub.clone());
     let wynik = w_tle(move || {
-        match archiwum.zmien_sprawe(id, akcja)? {
-            redaktor::Zmiana::BrakSprawy => return Ok(Value::Null),
-            redaktor::Zmiana::InnePytanie => return Ok(Value::Bool(false)),
-            redaktor::Zmiana::Zapisana => {}
+        let zmiana = archiwum.zmien_sprawe(id, akcja)?;
+        if zmiana != Zmiana::Zapisana {
+            return Ok((zmiana, Value::Null));
         }
         odswiez_liste(&archiwum, &hub);
-        archiwum.aktualizacje()
+        Ok((zmiana, archiwum.aktualizacje()?))
     })
     .await;
     match wynik {
-        Ok(Value::Null) => brak_sprawy(),
-        Ok(Value::Bool(false)) => crate::blad(
-            409,
-            "inne_pytanie",
-            "Karta zmieniła się w międzyczasie. Twoja odpowiedź jest w rozmowie z agentem, a tutaj czeka już inne pytanie.",
-            "The card changed in the meantime. Your answer is in the agent’s conversation, and a different question is waiting here.",
-        ),
-        wynik => odpowiedz_archiwum(wynik),
+        Ok((Zmiana::BrakSprawy, _)) => brak_sprawy(),
+        Ok((Zmiana::InnePytanie, _)) => inne_pytanie(wyslana),
+        Ok((Zmiana::Zapisana, lista)) => crate::odpowiedz_json(200, &lista),
+        Err(blad) => odpowiedz_bledu_tla(blad),
     }
 }
 
@@ -1592,8 +1635,9 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::za
         }
         let archiwum_obs = archiwum.clone();
         let hub_obs = hub.clone();
+        let zapisy_obs = zapisy.clone();
         OBSERWATOR.call_once(move || {
-            uruchom_redaktora(archiwum_obs.clone(), hub_obs.clone(), zapisy);
+            uruchom_redaktora(archiwum_obs.clone(), hub_obs.clone(), zapisy_obs);
             uruchom_obserwatora(archiwum_obs, hub_obs, rej);
         });
     }
@@ -1606,7 +1650,7 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub, zapisy: crate::za
         .route("/aktualizacje/brief", post(aktualizacje_brief))
         .route("/aktualizacje/{id}", post(aktualizacje_zmien))
         .route("/aktualizacje/{id}/wpisy", get(aktualizacje_wpisy))
-        .with_state(Stan { archiwum, hub })
+        .with_state(Stan { archiwum, hub, zapisy })
 }
 
 #[cfg(test)]

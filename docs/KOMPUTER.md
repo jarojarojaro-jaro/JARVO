@@ -297,9 +297,9 @@ sklep (domena strony, na której Komputer wpisuje kartę, musi być tą domeną 
 jedną płatność, ważną 30 minut, a po pierwszym kliknięciu przycisku
 płatności jeszcze 5 minut na jej dokończenie. Serwer daje zgodę tylko prośbie, która stoi w wiadomości agenta w tej
 rozmowie od mniej niż 30 minut; po tym czasie do nowej zgody potrzeba świeżej prośby agenta.
-Gdy zapis zgody udał się, ale zabrakło miejsca na wiadomość, przy starcie panel sprawdza ślad kliknięcia
-w bazie rozmów, adresata oraz ważność niewykorzystanej zgody. Odtwarza wiadomość raz, po nowszym wpisie
-pozostawia ją wstrzymaną. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania.
+Zgoda trafia do pliku na końcu tej samej transakcji, która zapisuje wiadomość do agenta, więc odrzuconego kliknięcia
+w pliku nie ma. Gdy panel padł między tymi zapisami, przy starcie sprawdza ślad kliknięcia w bazie rozmów i odtwarza
+wiadomość raz. Gdy rozmowa ma już nowszy wpis, innego adresata albo jest w koszu, zgoda znika z pliku. Samo odtworzenie pliku zgód z kopii nie uruchamia zadania.
 „Nie” zamyka tę prośbę także w drugim oknie panelu. Cofnięcie niewykorzystanej zgody blokuje jej użycie.
 Jeżeli Komputer zdążył już zarezerwować próbę, panel informuje o konieczności sprawdzenia wyniku.
 Uszkodzony rejestr blokuje płatność i zapis kolejnych zgód. Ponowienie tego samego żądania

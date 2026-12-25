@@ -12,6 +12,15 @@
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
 - Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
 - Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.
+- Odpowiedź z karty w Aktualizacjach nie ginie, gdy zaraz po kliknięciu zamkniesz przeglądarkę, a agent i karta zawsze wiedzą to samo.
+- Zgoda na płatność, której agent nie dostał (awaria panelu, nowsza wiadomość), przepada od razu, zamiast czekać 30 minut.
+- Udane wgranie strony nie kończy się błędem, gdy nie zapisze się sam dziennik, a zrzuty do sklepu z iOS działają od pierwszego razu.
+- Zgoda na wdrożenie obejmuje też pliki z katalogów podpiętych dowiązaniem: zmiana w nich wymaga nowej zgody.
+- Gdy w pytaniu agenta zmieni się kwota albo termin, Aktualizacje pokazują je jako nowe.
+- Pytanie o zapłatę albo zakup zostaje w Aktualizacjach, dopóki na nie nie odpowiesz albo nie minie jego termin.
+- Klucz, którego Hermes nie pozwala dać agentom, nie wraca do nich po aktualizacji ani po zmianie innego klucza.
+- Strażnik kasowania rozumie zakresy z plusem (`{+01..3}`) tak jak bash, więc ocenia prawdziwe pliki.
+- Hasło albo klucz schowany głęboko w wyniku narzędzia jest ukryty tak samo jak na wierzchu.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
 - Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.

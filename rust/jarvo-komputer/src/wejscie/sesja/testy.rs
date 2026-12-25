@@ -280,6 +280,17 @@ fn enter_i_spacja_platnosci_na_polecenie_zostawiaja_wpis() {
     );
 }
 
+/// Enter w polu rabatu wysyła cały formularz, a drzewo dostępności nie mówi, który z jego przycisków jest domyślny,
+/// więc próba zostaje w historii. Zakupu na to samo polecenie to nie zatrzymuje.
+#[test]
+fn enter_w_polu_rabatu_zostawia_probe_ale_nie_blokuje_zaplaty() {
+    let s = Scena::na_polecenie();
+    let w = s.klawisz("Return", pole_kasy("Kod rabatowy", "Zapłać"));
+    assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 1), "{w}");
+    let w = s.sesja._krok("click", json!({"element_token": "s1:4", "window_id": 3}));
+    assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 2), "{w}");
+}
+
 /// Skrót nie zna strony, więc żadna zgoda go nie obejmuje: płatności obok historii prób nie wyśle.
 #[test]
 fn platnosc_skrotem_klawiszy_nie_wychodzi() {

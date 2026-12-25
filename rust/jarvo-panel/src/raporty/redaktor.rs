@@ -1022,6 +1022,28 @@ impl Akcja {
     }
 }
 
+/// Odpowiedź z karty jako wiadomość do rozmowy agenta.
+pub(super) struct Wiadomosc {
+    pub(super) watek: String,
+    pub(super) tekst: String,
+    pub(super) klucz: String,
+}
+
+impl Wiadomosc {
+    /// `Ok(None)`: zmiana bez wiadomości, np. odłożenie.
+    pub(super) fn z_json(v: &Value) -> Result<Option<Self>, ()> {
+        let Some(w) = v.get("wiadomosc") else {
+            return Ok(None);
+        };
+        let pole = |n: &str| w.get(n).and_then(Value::as_str).map(str::to_owned).ok_or(());
+        Ok(Some(Self {
+            watek: pole("watek")?,
+            tekst: pole("tekst")?,
+            klucz: klucz(v).ok_or(())?,
+        }))
+    }
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Zmiana {
     Zapisana,
@@ -1031,6 +1053,20 @@ pub(super) enum Zmiana {
 }
 
 impl Archiwum {
+    /// Czy karta przyjmie tę zmianę; niczego nie zapisuje.
+    pub(super) fn sprawdz_sprawe(&self, id: i64, akcja: &Akcja) -> Result<Zmiana, BladArchiwum> {
+        let mut wewn = self.blokada();
+        let db = self.baza(&mut wewn.db)?;
+        let Some((s, _)) = sprawy(db, 0.0)?.into_iter().find(|(s, _)| s.id == id) else {
+            return Ok(Zmiana::BrakSprawy);
+        };
+        let ma = |tresc: &String| s.karta.pytania.iter().any(|p| p.t.pl == *tresc);
+        Ok(match akcja {
+            Akcja::Odpowiedz(pytania, ..) if !pytania.iter().all(ma) => Zmiana::InnePytanie,
+            _ => Zmiana::Zapisana,
+        })
+    }
+
     pub(super) fn zmien_sprawe(&self, id: i64, akcja: Akcja) -> Result<Zmiana, BladArchiwum> {
         let teraz = self.zegar();
         let mut wewn = self.blokada();
@@ -1676,7 +1712,7 @@ mod testy {
     #[test]
     fn wpis_staje_sie_sprawa_odpowiedz_ja_zamyka_a_powtorka_nie_budzi_modelu() {
         let p = Proba::nowa();
-        let tresc = "OOBE do 23:59: zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
+        let tresc = "OOBE (zostało 15 h): zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
         p.wpis("w1", TERAZ - 60.0, tresc, false);
         let blad =
             p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
@@ -1690,7 +1726,7 @@ mod testy {
         let id = karta["id"].as_i64().unwrap();
 
         // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
-        p.wpis("w2", TERAZ + 100.0, &tresc.replace("23:59", "22:59"), false);
+        p.wpis("w2", TERAZ + 100.0, &tresc.replace("15 h", "14 h"), false);
         assert_eq!(
             p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!("powtórka nie idzie do modelu"))
                 .unwrap(),
@@ -1712,6 +1748,97 @@ mod testy {
             .unwrap();
         assert!(p.grupa("wierzch").is_empty());
         assert_eq!(p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap(), Zmiana::BrakSprawy);
+    }
+
+    /// Odpowiedź z karty to jedno żądanie: albo agent ją dostał i karta o tym wie, albo nie stało się nic.
+    #[tokio::test]
+    async fn odpowiedz_z_karty_idzie_do_agenta_i_na_karte_jednym_zadaniem() {
+        use axum::body::{Body, to_bytes};
+        use tower::ServiceExt as _;
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        for (plik, tresc) in [
+            (
+                "plugins/jarvo-hq/dashboard/fleet.json",
+                r#"{"agents": [{"name": "jarvo"}]}"#,
+            ),
+            ("jarvo/state/hq-sessions.json", "{}"),
+        ] {
+            let plik = home.join(plik);
+            std::fs::create_dir_all(plik.parent().unwrap()).unwrap();
+            std::fs::write(plik, tresc).unwrap();
+        }
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = crate::rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne);
+        let router = crate::raporty::router(home.clone(), hub, crate::zapisy::Stan::nowy(rej));
+
+        let a = crate::raporty::archiwum(&home);
+        let teraz = a.zegar();
+        {
+            let mut wewn = a.blokada();
+            let tekst =
+                "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.";
+            a.baza(&mut wewn.db)
+                .unwrap()
+                .execute(
+                    "INSERT INTO raporty (id, profil, rodzaj, nazwa, ts, tekst) VALUES ('w1', 'jarvo-hacker', 'hacker', 'HACKER', ?, ?)",
+                    params![teraz - 60.0, tekst],
+                )
+                .unwrap();
+        }
+        a.redaguj(teraz, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+        let karta = || {
+            let v = a.aktualizacje().unwrap();
+            ["wierzch", "w_toku", "zalatwione"]
+                .iter()
+                .find_map(|g| v[g].get(0).cloned())
+                .unwrap()
+        };
+        let id = karta()["id"].as_i64().unwrap();
+
+        let db = crate::rozmowy::baza(&home).unwrap();
+        let mut ot = crate::rozmowy::System;
+        let mut nic = || Ok::<(), std::io::Error>(());
+        let mut k = jarvo_logika_panelu::hq_rozmowy::Kontekst {
+            ot: &mut ot,
+            przerwanie: &mut nic,
+        };
+        let watek = db
+            .utworz_watek(&mut k, "x", "zwykly", "jarvo", None, None, None, false, false)
+            .unwrap();
+        let wid = watek["id"].as_str().unwrap().to_owned();
+        let odpowiedz = async |watek: &str, pytanie: &str| {
+            let cialo = json!({"akcja": "odpowiedz", "pytanie": [pytanie], "odp": "tak", "klucz": "karta-0001",
+                "wiadomosc": {"watek": watek, "tekst": "> pytanie\n\nTak."}});
+            let zadanie = axum::http::Request::post(format!("/aktualizacje/{id}"))
+                .header("content-type", "application/json")
+                .body(Body::from(cialo.to_string()))
+                .unwrap();
+            let odp = router.clone().oneshot(zadanie).await.unwrap();
+            let status = odp.status().as_u16();
+            let tresc = to_bytes(odp.into_body(), 1 << 20).await.unwrap();
+            (status, String::from_utf8_lossy(&tresc).into_owned())
+        };
+        let wyslane = || {
+            let wpisy = db.wpisy(db.polaczenie(), &wid, None, None, 50).unwrap();
+            wpisy.iter().filter(|w| w["rodzaj"] == "wlasciciel").count()
+        };
+        let pytanie = "Zasilić portfel agenta 20 USDC?";
+        // karta ma już inne pytanie: agent nie dostaje odpowiedzi, której karta nie przyjmie
+        let (status, tresc) = odpowiedz(&wid, "Czy kupić domenę?").await;
+        assert_eq!((status, wyslane()), (409, 0), "{tresc}");
+        // wiadomość nie poszła: karta dalej czeka
+        let (status, tresc) = odpowiedz("w_00000000000000000000000000", pytanie).await;
+        assert!(status >= 400, "{status} {tresc}");
+        assert_eq!(karta()["pytania"][0]["odp"], Value::Null);
+        // udana, a potem powtórzona po zerwanym połączeniu
+        for _ in 0..2 {
+            let (status, tresc) = odpowiedz(&wid, pytanie).await;
+            assert_eq!((status, wyslane()), (200, 1), "{tresc}");
+            assert_eq!(karta()["pytania"][0]["odp"], "tak");
+        }
     }
 
     #[test]
@@ -1935,16 +2062,21 @@ mod testy {
         p.wpis(
             "w1",
             TERAZ - 60.0,
-            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            "OOBE: które logo bierzemy? Bez logo nie startujemy.",
             false,
         );
-        p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
-            .unwrap();
+        // pytanie bez pieniędzy: tego o zapłatę sędziowie nie zdejmują
+        let karta = json!({"karty": [{"sprawa": null, "rodzaj": "decyzja", "tytul": {"pl": "Konkurs OOBE", "en": "OOBE contest"},
+            "zdania": [{"pl": "Bez logo nie startujemy.", "en": "No logo, no start.", "z": ["W1"]}],
+            "pytania": [{"pl": "Które logo bierzemy na OOBE?", "en": "Which logo for OOBE?", "z": ["W1"], "powod": "gust",
+                "po_tak": {"pl": "Hacker wgra logo.", "en": "Hacker uploads the logo."}, "radzi": null}], "link": null}],
+            "zamknij": []});
+        p.a.redaguj(TERAZ, false, &mut model(karta.to_string())).unwrap();
         assert_eq!(p.grupa("wierzch").len(), 1);
         assert!(p.a.slowa_czekaja().unwrap().is_none());
         rozmowy(&p, &format!(
             "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
-             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}, '{{}}'), ('e1', 'w', 'k1', 'wlasciciel', 'oobe zasililem juz sam', {0}, NULL);",
+             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}, '{{}}'), ('e1', 'w', 'k1', 'wlasciciel', 'oobe logo wybralem juz sam', {0}, NULL);",
             TERAZ + 100.0
         ));
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
@@ -1952,7 +2084,7 @@ mod testy {
         p.a.redaguj(TERAZ + 400.0, false, &mut |s, t| {
             systemy.push(s == sedzia::SYSTEM);
             assert!(
-                t.contains("oobe zasililem juz sam") && !t.contains("co tam u ciebie"),
+                t.contains("oobe logo wybralem juz sam") && !t.contains("co tam u ciebie"),
                 "{t}"
             );
             Ok(r#"{"karty":[{"k":"K1","zostaje":false,"powod":"zrobił sam","z":["J1"]}]}"#.to_owned())

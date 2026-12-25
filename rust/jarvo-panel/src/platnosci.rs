@@ -771,8 +771,13 @@ fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
     !odbiorca.is_empty() && (h == odbiorca || h.ends_with(&format!(".{odbiorca}"))) && !posrednik(Some(h.as_str()))
 }
 
+/// Wpis rejestru zgód i `true`, gdy to nowa zgoda, której w pliku jeszcze nie ma.
+type Decyzja = (Map<String, Value>, bool);
+
+/// Decyzja właściciela. Odmowa jest od razu w pliku. Nowa zgoda jeszcze nie: Komputer czyta plik sam, więc trafia tam
+/// przez `dopisz_zgode` dopiero razem z wiadomością do agenta.
 #[allow(clippy::too_many_arguments)]
-fn zapisz_zgode_platnosci(
+fn przygotuj_decyzje(
     dane: &Path,
     kwota_in: &str,
     odbiorca_in: &str,
@@ -781,7 +786,7 @@ fn zapisz_zgode_platnosci(
     prosba_at: Option<&Value>,
     adresat: &str,
     odmowa: bool,
-) -> Result<Map<String, Value>, BladZgody> {
+) -> Result<Decyzja, BladZgody> {
     let odbiorca_strip = system::py_strip(odbiorca_in).to_lowercase();
     let odbiorca = odbiorca_strip
         .strip_prefix("www.")
@@ -815,7 +820,7 @@ fn zapisz_zgode_platnosci(
             }
             let ma_odmowe = z.contains_key("odmowa_at");
             if odmowa == ma_odmowe {
-                return Ok(z);
+                return Ok((z, false));
             }
             let uzyta_none = matches!(z.get("uzyta_at"), Some(Value::Null));
             if !odmowa || !uzyta_none {
@@ -836,7 +841,7 @@ fn zapisz_zgode_platnosci(
             }
             let wynik = zgody[i].clone();
             zapisz_plik_zgod(dane, &zgody)?;
-            return Ok(wynik);
+            return Ok((wynik, false));
         }
         let z_odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
         if z_odbiorca == odbiorca || odbiorca.ends_with(&format!(".{z_odbiorca}")) {
@@ -884,13 +889,22 @@ fn zapisz_zgode_platnosci(
     if !poprawna_zgoda(&zgoda) {
         return Err(BladZgody::Inne);
     }
-    zgody.push(zgoda.clone());
-    zapisz_plik_zgod(dane, &zgody)?;
-    Ok(zgoda)
+    if odmowa {
+        zgody.push(zgoda.clone());
+        zapisz_plik_zgod(dane, &zgody)?;
+    }
+    Ok((zgoda, !odmowa))
 }
 
-/// Kliknięcie, którego panel nie przekazał agentowi: zgoda znika z pliku, bo Komputer czyta go sam i zapłaciłby bez
-/// zlecenia. Zostaje zgoda już użyta.
+fn dopisz_zgode(dane: &Path, zgoda: &Map<String, Value>) -> Result<(), BladZgody> {
+    let _blokada = zablokuj_plik(dane)?;
+    let mut zgody = czytaj_zgody(dane)?;
+    zgody.push(zgoda.clone());
+    zapisz_plik_zgod(dane, &zgody)
+}
+
+/// Zgoda, której panel nie przekazał agentowi (nieudany zapis bazy, awaria panelu), znika z pliku, bo Komputer czyta go
+/// sam i zapłaciłby bez zlecenia. Zostaje zgoda już użyta.
 fn wycofaj_zgode(dane: &Path, id: &str) -> Result<(), BladZgody> {
     let _blokada = zablokuj_plik(dane)?;
     let mut zgody = czytaj_zgody(dane)?;
@@ -1300,6 +1314,14 @@ fn oglos_zlecenie(
     Ok(())
 }
 
+/// Zgoda przekazywana wiadomością do agenta.
+struct Przekazanie<'a> {
+    /// Ostatni wpis rozmowy w chwili kliknięcia.
+    koniec: &'a str,
+    /// Zgoda, której jeszcze nie ma w pliku.
+    nowa: Option<&'a Map<String, Value>>,
+}
+
 fn wyslij_na_silniku(
     stan: &Stan,
     db: &Rozmowy<BazaSqlite>,
@@ -1307,7 +1329,7 @@ fn wyslij_na_silniku(
     klucz: &str,
     tekst: &str,
     prz: &Przygotowana,
-    koniec: Option<&str>,
+    zgoda: Option<Przekazanie<'_>>,
 ) -> Result<Map<String, Value>, BladAkcji> {
     let baza = db.polaczenie();
     let watek = sprawdz_watek(db.watek(baza, wid)?, false)?;
@@ -1358,8 +1380,8 @@ fn wyslij_na_silniku(
         let guard = db.tx_wejscie(&mut k)?;
         let rez = (|| -> Result<Map<String, Value>, BladAkcji> {
             // w transakcji zapisu, bo wtedy nowsza wiadomość właściciela już się nie wciśnie
-            if let Some(koniec) = koniec
-                && !db.ten_sam_koniec_watku(baza, wid, koniec)?
+            if let Some(z) = &zgoda
+                && !db.ten_sam_koniec_watku(baza, wid, z.koniec)?
             {
                 return Err(BladAkcji::Http(crate::blad(
                     409,
@@ -1452,6 +1474,11 @@ fn wyslij_na_silniku(
                 let _ = db.aktywnosc(&mut k, wid, at, Some(format!("Ty: {podglad}")), 0, None, None)?;
                 db.przeczytane(&mut k, wid, at)?;
             }
+            // na samym końcu: po odrzuconym kliknięciu zgody nie ma w pliku ani przez chwilę
+            if let Some(nowa) = zgoda.as_ref().and_then(|z| z.nowa) {
+                dopisz_zgode(stan.rej.home(), nowa)
+                    .map_err(|_| BladAkcji::Http(crate::blad(409, "zapis_zgody", ZAPIS_ZGODY_PL, ZAPIS_ZGODY_EN)))?;
+            }
             Ok(w)
         })();
         let w = match rez {
@@ -1500,6 +1527,7 @@ fn przekaz_zgode(
     db: &Rozmowy<BazaSqlite>,
     wid: &str,
     zgoda: &Map<String, Value>,
+    nowa: bool,
     odbiorca_pracy: &str,
     slad: &str,
 ) -> Result<Map<String, Value>, BladAkcji> {
@@ -1527,7 +1555,7 @@ fn przekaz_zgode(
             ZGODA_NIEAKTYWNA_EN,
         )));
     };
-    let aktywna = aktualna.as_ref().is_some_and(|a| rowne_map(a, zgoda));
+    let aktywna = nowa || aktualna.as_ref().is_some_and(|a| rowne_map(a, zgoda));
     if !aktywna || !zlecenie || !uzyta_none || wazna_do <= czas_systemowy() {
         return Err(BladAkcji::Http(crate::blad(
             409,
@@ -1564,7 +1592,11 @@ fn przekaz_zgode(
     let wynik = match wynik {
         None => {
             let meta = db.meta(baza, slad, None)?.unwrap_or_default();
-            return wyslij_na_silniku(stan, db, wid, klucz, &tekst, &prz, Some(&meta));
+            let zgoda = Przekazanie {
+                koniec: &meta,
+                nowa: nowa.then_some(zgoda),
+            };
+            return wyslij_na_silniku(stan, db, wid, klucz, &tekst, &prz, Some(zgoda));
         }
         Some(w) => w,
     };
@@ -1607,28 +1639,14 @@ fn blad_sqlite_tekst(blad: BladSqlite) -> String {
     blad.0.to_string()
 }
 
-/// Jedna aktywna zgoda po restarcie: odtwórz brakujący wpis i przebieg, chyba że decyzja się zmieniła,
-/// wpis już jest albo w międzyczasie pojawił się późniejszy wpis (wtedy przebieg czeka jako `wstrzymane`).
-fn odzyskaj_zgode(
-    home: &Path,
-    db: &Rozmowy<BazaSqlite>,
-    z: &Map<String, Value>,
-) -> Result<Option<(String, bool)>, BladSqlite> {
+/// Jedna aktywna zgoda po restarcie: gdy panel padł między jej zapisem i wiadomością do agenta, odtwarza wiadomość
+/// i przebieg. Gdy rozmowa się w międzyczasie zmieniła, zgoda przepada tak samo jak przy zwykłym kliknięciu.
+fn odzyskaj_zgode(home: &Path, db: &Rozmowy<BazaSqlite>, z: &Map<String, Value>) -> Result<Option<String>, BladSqlite> {
     let zrodlo = z.get("zrodlo").and_then(Value::as_str).unwrap_or("");
-    let (wid, poz) = match zrodlo.split_once(':') {
-        Some((wid, poz)) => (wid, poz),
-        None => (zrodlo, ""),
-    };
-    if poz.is_empty() {
+    let Some((wid, _)) = zrodlo.split_once(':') else {
         return Ok(None);
-    }
+    };
     let baza = db.polaczenie();
-    let Some(w) = db.watek(baza, wid)? else {
-        return Ok(None);
-    };
-    if w.get("usuniety_at").is_some_and(prawdziwa) || w.get("archiwum").is_some_and(prawdziwa) {
-        return Ok(None);
-    }
     let adresat = z.get("adresat").and_then(Value::as_str).unwrap_or("");
     let kwota = z.get("kwota").and_then(Value::as_str).unwrap_or("");
     let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
@@ -1640,22 +1658,57 @@ fn odzyskaj_zgode(
     if db.wpis_po_kluczu_baza(baza, wid, z_id)?.is_some() {
         return Ok(None);
     }
-    let mut agent = koordynator_z(&w);
-    if w.get("rozmowca").is_some_and(prawdziwa) {
-        let klucz = w.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
-        let Some(r) = db.rozmowca(baza, &klucz)? else {
-            return Ok(None);
-        };
-        if r.get("usuniety_at").is_some_and(prawdziwa) {
+    let przebieg = match db.watek(baza, wid)? {
+        Some(w) if adresat_po_awarii(db, &w)?.as_deref() == Some(adresat) => {
+            odtworz_przekazanie(home, db, z, &w, wid, adresat, &koniec, &slad)?
+        }
+        _ => None,
+    };
+    if przebieg.is_none() {
+        if wycofaj_zgode(home, z_id).is_err() {
+            log_hq!("jarvo-hq: nie wycofano zgody na płatność, której agent nie dostał");
             return Ok(None);
         }
-        let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
-        let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
-        agent = wartosc_jako_napis(r.get(pole).unwrap_or(&Value::Null));
+        z_systemem(|k| db.usun_meta(k, &slad))?;
+        log_hq!("jarvo-hq: wycofano zgodę na płatność, której agent nie dostał: rozmowa się zmieniła");
     }
-    if agent != adresat {
+    Ok(przebieg)
+}
+
+/// Agent, do którego trafia wiadomość z tej rozmowy; `None`, gdy rozmowa albo rozmówca są usunięte.
+fn adresat_po_awarii(db: &Rozmowy<BazaSqlite>, w: &Map<String, Value>) -> Result<Option<String>, BladSqlite> {
+    if w.get("usuniety_at").is_some_and(prawdziwa) || w.get("archiwum").is_some_and(prawdziwa) {
         return Ok(None);
     }
+    if !w.get("rozmowca").is_some_and(prawdziwa) {
+        return Ok(Some(koordynator_z(w)));
+    }
+    let klucz = w.get("rozmowca").map(wartosc_jako_napis).unwrap_or_default();
+    let rozmowca = db.rozmowca(db.polaczenie(), &klucz)?;
+    Ok(rozmowca
+        .filter(|r| !r.get("usuniety_at").is_some_and(prawdziwa))
+        .map(|r| {
+            let zaplecze = r.get("zaplecze").and_then(Value::as_str).unwrap_or("");
+            let pole = if zaplecze == "hermes" { "cel" } else { "klucz" };
+            wartosc_jako_napis(r.get(pole).unwrap_or(&Value::Null))
+        }))
+}
+
+/// Brakująca wiadomość ze zgodą i jej przebieg; `None`, gdy w rozmowie jest już coś nowszego albo zgoda się zmieniła.
+#[allow(clippy::too_many_arguments)]
+fn odtworz_przekazanie(
+    home: &Path,
+    db: &Rozmowy<BazaSqlite>,
+    z: &Map<String, Value>,
+    w: &Map<String, Value>,
+    wid: &str,
+    agent: &str,
+    koniec: &str,
+    slad: &str,
+) -> Result<Option<String>, BladSqlite> {
+    let z_id = z.get("id").and_then(Value::as_str).unwrap_or("");
+    let kwota = z.get("kwota").and_then(Value::as_str).unwrap_or("");
+    let odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("");
     let tekst = format!("Zgoda na płatność kliknięta w panelu: {kwota}, {odbiorca}.");
     let utworzona = z.get("utworzona").and_then(czas_value).unwrap_or_else(czas_systemowy);
     let czat = w.get("czat").is_some_and(prawdziwa);
@@ -1667,13 +1720,14 @@ fn odzyskaj_zgode(
         przerwanie: &mut przerwanie,
     };
     let guard = db.tx_wejscie(&mut k)?;
-    let wynik = (|| -> Result<Option<(String, bool)>, BladSqlite> {
+    let wynik = (|| -> Result<Option<String>, BladSqlite> {
         let aktualna = znajdz_zgode_platnosci(home, Some(odbiorca), None);
-        if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z)) {
+        if !aktualna.as_ref().is_some_and(|a| rowne_map(a, z))
+            || !db.ten_sam_koniec_watku(db.polaczenie(), wid, koniec)?
+        {
             return Ok(None);
         }
-        let pozniejsze = !db.ten_sam_koniec_watku(db.polaczenie(), wid, &koniec)?;
-        let adresaci = [Value::String(agent.clone())];
+        let adresaci = [Value::String(agent.to_owned())];
         let dane = Map::new();
         let wpis = db.dodaj_wpis(
             &mut k,
@@ -1689,25 +1743,15 @@ fn odzyskaj_zgode(
             Some(z_id),
             Some(utworzona),
         )?;
-        if wpis.get("powtorzony").is_some_and(prawdziwa) {
-            return Ok(None);
-        }
-        let _ = db.usun_meta(&mut k, &slad)?;
+        let _ = db.usun_meta(&mut k, slad)?;
         if !omp {
-            let _ = db.zapewnij_czlonka(&mut k, wid, &agent, "rozmowa")?;
+            let _ = db.zapewnij_czlonka(&mut k, wid, agent, "rozmowa")?;
         }
         let wpis_id = wpis.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-        let q = zlec(db, &mut k, wid, &wpis_id, &agent, &tekst, &[], &wpis_id, false, czat)?;
-        let q_id = q.get("id").and_then(Value::as_str).unwrap_or("").to_owned();
-        if pozniejsze {
-            let mut pola = Map::new();
-            pola.insert("powod".to_owned(), Value::String("wstrzymane".to_owned()));
-            let _ = db.zmien_przebieg(&mut k, &q_id, pola)?;
-        } else {
-            let at = wpis.get("utworzony_at").and_then(liczba_f64).unwrap_or(utworzona);
-            let _ = db.aktywnosc(&mut k, wid, at, Some(format!("Ty: {tekst}")), 0, None, None)?;
-        }
-        Ok(Some((q_id, pozniejsze)))
+        let q = zlec(db, &mut k, wid, &wpis_id, agent, &tekst, &[], &wpis_id, false, czat)?;
+        let at = wpis.get("utworzony_at").and_then(liczba_f64).unwrap_or(utworzona);
+        let _ = db.aktywnosc(&mut k, wid, at, Some(format!("Ty: {tekst}")), 0, None, None)?;
+        Ok(Some(q.get("id").and_then(Value::as_str).unwrap_or("").to_owned()))
     })();
     match wynik {
         Ok(wynik) => {
@@ -1735,9 +1779,8 @@ pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String
         }
     };
     for z in &zgody {
-        if let Some((q_id, wstrzymane)) = odzyskaj_zgode(home, db, z).map_err(blad_sqlite_tekst)? {
-            let wstrzymane = if wstrzymane { "True" } else { "False" };
-            log_hq!("jarvo-hq: odzyskano przekazanie zgody {q_id}, wstrzymane={wstrzymane}");
+        if let Some(q_id) = odzyskaj_zgode(home, db, z).map_err(blad_sqlite_tekst)? {
+            log_hq!("jarvo-hq: odzyskano przekazanie zgody {q_id}");
         }
     }
     Ok(())
@@ -2196,7 +2239,7 @@ fn zapisz_zgode_dla_trasy(
     zrodlo: &str,
     slad: &str,
     odmowa: bool,
-) -> Result<Option<Map<String, Value>>, BladAkcji> {
+) -> Result<Option<Decyzja>, BladAkcji> {
     let re_sciezki = zbuduj_re_sciezek(home);
     let mut kontekst = KontekstRozmow::nowy(home, db, db.polaczenie(), &re_sciezki, false);
     let os_ = hq_scalanie::os_watku(
@@ -2281,7 +2324,7 @@ fn zapisz_zgode_dla_trasy(
     }
     let ts_val = poz.get("ts").cloned().unwrap_or(Value::Null);
     let prosba_at = if prawdziwa(&ts_val) { ts_val } else { Value::from(0i64) };
-    match zapisz_zgode_platnosci(
+    match przygotuj_decyzje(
         home,
         kwota,
         odbiorca,
@@ -2348,7 +2391,7 @@ fn decyzja_sync(
         &slad,
         odmowa,
     )?;
-    let Some(zgoda) = zgoda else {
+    let Some((zgoda, nowa)) = zgoda else {
         return Err(BladAkcji::Http(crate::blad(
             404,
             "brak_prosby",
@@ -2377,7 +2420,7 @@ fn decyzja_sync(
         out.insert("wpis".to_owned(), wpis_id);
         return Ok(Value::Object(out));
     }
-    let wynik = match przekaz_zgode(stan, &db, wid, &zgoda, &odbiorca_pracy, &slad) {
+    let wynik = match przekaz_zgode(stan, &db, wid, &zgoda, nowa, &odbiorca_pracy, &slad) {
         Ok(wynik) => wynik,
         Err(blad) => {
             let id = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
@@ -2505,7 +2548,17 @@ mod testy {
         }
     }
 
-    /// Kliknięcie „Zgadzam się” odrzucone po zapisie zgody: nie zostaje ani zgoda, ani ślad, z którego restart panelu
+    fn zapisana_zgoda(home: &Path, zrodlo: &str, adresat: &str) -> Map<String, Value> {
+        let Ok((zgoda, true)) =
+            przygotuj_decyzje(home, "49 zł", "sklep.example.com", zrodlo, None, None, adresat, false)
+        else {
+            panic!("nie ma zgody");
+        };
+        assert!(dopisz_zgode(home, &zgoda).is_ok());
+        zgoda
+    }
+
+    /// Odrzucone kliknięcie „Zgadzam się”: nie zostaje ani zgoda, ani ślad, z którego restart panelu
     /// odtwarza wpis. Kliknięcie, przy którym panel nie zapisał wiadomości, można powtórzyć.
     #[tokio::test]
     async fn odrzucone_klikniecie_nie_zostawia_zgody() {
@@ -2591,8 +2644,8 @@ mod testy {
                 "{kod}: ważna zgoda na dysku"
             );
             assert!(
-                matches!(czytaj_zgody(&home), Ok(z) if z.is_empty()),
-                "{kod}: zepsuty rejestr"
+                !plik_platnosci(&home).exists(),
+                "{kod}: zgoda była przez chwilę w pliku, który czyta Komputer"
             );
             let slad = slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP);
             assert_eq!(
@@ -2612,6 +2665,60 @@ mod testy {
                 );
                 assert!(znajdz_zgode_platnosci(&home, Some(SKLEP), None).is_some());
             }
+        }
+    }
+
+    /// Panel padł między zapisem zgody i wiadomości. Po starcie zgoda idzie do agenta albo przestaje obowiązywać:
+    /// ważna zgoda, o której agent nie wie, czekałaby w pliku na Komputer.
+    #[test]
+    fn zgoda_po_awarii_idzie_do_agenta_albo_przepada() {
+        const SKLEP: &str = "sklep.example.com";
+        for zmiana in ["", "nowsza wiadomość", "kosz", "inny adresat"] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path().to_path_buf();
+            let stan = stan_w(&home);
+            let db = crate::rozmowy::baza(&home).unwrap();
+            let watek =
+                z_systemem(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+            let wid = wartosc_jako_napis(&watek["id"]);
+            let wpis = |rodzaj: &str| {
+                z_systemem(|k| {
+                    let puste = Map::new();
+                    db.dodaj_wpis(k, &wid, rodzaj, rodzaj, "", &[], "jarvo", &[], &[], &puste, None, None)
+                })
+                .unwrap();
+            };
+            wpis("system");
+            let zrodlo = format!("{wid}:m1");
+            let adresat = if zmiana == "inny adresat" { "jarvo-web" } else { "jarvo" };
+            let slad = slad_klikniecia(&zrodlo, adresat, "49 zł", SKLEP);
+            z_systemem(|k| db.zapamietaj_koniec_watku(k, &wid, &slad)).unwrap();
+            let zgoda = zapisana_zgoda(&home, &zrodlo, adresat);
+            match zmiana {
+                "nowsza wiadomość" => wpis("wlasciciel"),
+                "kosz" => {
+                    z_systemem(|k| db.usun(k, &wid, false)).unwrap();
+                }
+                _ => {}
+            }
+            odzyskaj_zgody(&stan.rej).unwrap();
+            let id = zgoda["id"].as_str().unwrap();
+            let przekazana = db.wpis_po_kluczu_baza(db.polaczenie(), &wid, id).unwrap().is_some();
+            assert_eq!(przekazana, zmiana.is_empty(), "{zmiana}");
+            assert_eq!(
+                znajdz_zgode_platnosci(&home, Some(SKLEP), None).is_some(),
+                przekazana,
+                "{zmiana}: zgoda w pliku"
+            );
+            assert_eq!(
+                db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().len(),
+                usize::from(przekazana)
+            );
+            assert_eq!(
+                db.meta(db.polaczenie(), &slad, None).unwrap(),
+                None,
+                "{zmiana}: ślad w bazie"
+            );
         }
     }
 
@@ -2646,10 +2753,7 @@ mod testy {
             db.zapamietaj_koniec_watku(k, &wid, "slad")
         })
         .unwrap();
-        let Ok(zgoda) = zapisz_zgode_platnosci(&home, "49 zł", "sklep.example.com", "z", None, None, "jarvo", false)
-        else {
-            panic!("zgoda nie zapisana");
-        };
+        let zgoda = zapisana_zgoda(&home, "z", "jarvo");
         let (w_polowie, czekaj) = std::sync::mpsc::channel();
         let wynik = std::thread::scope(|s| {
             s.spawn(|| {
@@ -2664,7 +2768,7 @@ mod testy {
                 .unwrap();
             });
             czekaj.recv().unwrap();
-            przekaz_zgode(&stan, &db, &wid, &zgoda, "jarvo", "slad")
+            przekaz_zgode(&stan, &db, &wid, &zgoda, false, "jarvo", "slad")
         });
         assert!(matches!(wynik, Err(BladAkcji::Http(r)) if r.status() == StatusCode::CONFLICT));
         let zgoda_id = zgoda["id"].as_str().unwrap();

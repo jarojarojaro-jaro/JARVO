@@ -672,6 +672,10 @@ pub fn stan(u: &Uklad) -> Value {
 
 /// Zapis stanu z polaczeniem starych pol i zapisem atomowym.
 pub fn zapisz_stan(u: &Uklad, pola: &Map<String, Value>) {
+    // jak w `zapisz_panel`: sprawdzanie wersji i aktualizacja to osobne procesy; `ZAMEK` trzyma cała aktualizacja,
+    // więc zapis ma własny
+    let zamek = Zamek::new(&sciezka_join(&u.stan, "aktualizacja-stan.lock"), true);
+    let _blokada = zamek.zajmij(&mut || Ok(())).ok();
     let mut dane = match stan(u) {
         Value::Object(mapa) => mapa,
         _ => Map::new(),
@@ -5519,6 +5523,26 @@ mod testy {
         SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64())
+    }
+
+    /// Sprawdzanie wersji i aktualizacja piszą naraz, każde swoje pola.
+    #[test]
+    fn rownoczesne_zapisy_stanu_nic_nie_gubia() {
+        const ILE: usize = 8;
+        let (_k, u) = nowy_uklad();
+        let start = std::sync::Barrier::new(ILE);
+        std::thread::scope(|s| {
+            for i in 0..ILE {
+                let (u, start) = (&u, &start);
+                s.spawn(move || {
+                    for runda in 0..5 {
+                        start.wait();
+                        zapisz_stan(u, &mapa(&[(&format!("pole{i}_{runda}"), json!(i))]));
+                    }
+                });
+            }
+        });
+        assert_eq!(stan(&u).as_object().unwrap().len(), ILE * 5);
     }
 
     #[test]

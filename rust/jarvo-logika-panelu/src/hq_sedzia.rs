@@ -1,6 +1,6 @@
 //! Sędzia Aktualizacji: drugie, osobne pytanie do modelu przed pokazaniem kart. Szuka powodu, żeby karty NIE pokazać:
 //! sprawa rozstrzygnięta, po terminie, sprzeczna ze źródłem albo taka, którą agent robi sam. Każde odrzucenie wskazuje
-//! dowód, który sprawdza kod; bez dowodu karta zostaje.
+//! dowód, który sprawdza kod; bez dowodu karta zostaje. Pytania o pieniądze nie zdejmuje żaden werdykt.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -190,7 +190,13 @@ pub fn zastosuj(
                 o.karta = Some(k);
                 return o;
             };
+            // zapłatę rozstrzyga tylko właściciel, więc karta z takim pytaniem nie schodzi, choćby obaj sędziowie chcieli
+            let o_zaplate = k
+                .pytania
+                .iter()
+                .any(|p| p.odp.is_none() && o_pieniadze(&p.powod, &p.t.pl));
             if v.get("zostaje").and_then(Value::as_bool) == Some(false)
+                && !o_zaplate
                 && dowod(v, &tekst_karty(&k))
                 && !d.przypomnienie
                 && !(k.rodzaj == "zepsute" && dalej_nie_dziala(v))
@@ -238,12 +244,10 @@ pub fn zastosuj(
                     return true;
                 };
                 let werdykt = pole(w, "werdykt");
-                if utrzymane.contains(&(i + 1, nr)) {
+                if utrzymane.contains(&(i + 1, nr)) || o_pieniadze(&p.powod, &p.t.pl) {
                     return true;
                 }
                 match werdykt {
-                    // że już odpowiedział o pieniądzach, sędzia wnosi z jednego wspólnego słowa, więc pytanie zostaje
-                    "agent" | "rozstrzygniete" if o_pieniadze(&p.powod, &p.t.pl) => return true,
                     // płatności, celu firmy i pism w jego imieniu sędzia nie oddaje agentowi
                     "agent" if p.powod == "dane" || !nalezy_do_niego(&p.powod, &p.t.pl) => {
                         let zasada = lista(w, "z").iter().find_map(|z| numer(z, 'Z'));
@@ -295,7 +299,7 @@ pub fn zastosuj(
             } else {
                 k.zdania.is_empty()
             };
-            if pusta && !d.przypomnienie {
+            if pusta && !o_zaplate && !d.przypomnienie {
                 if k.rodzaj != "decyzja" {
                     o.zdjete.push(0);
                 }
@@ -348,8 +352,18 @@ mod testy {
         }
     }
 
+    /// Karta bez pieniędzy: drugie pytanie jest o logo.
+    fn bez_pieniedzy() -> Karta {
+        let mut k = karta();
+        k.pytania[1].t = tekst("Które logo wybrać?");
+        k
+    }
+
     fn osad(odpowiedz: &str) -> Ocena {
-        let k = karta();
+        osad_karte(&karta(), odpowiedz)
+    }
+
+    fn osad_karte(k: &Karta, odpowiedz: &str) -> Ocena {
         let w = [Wpis {
             id: "a".to_owned(),
             profil: "jarvo".to_owned(),
@@ -368,7 +382,7 @@ mod testy {
             ..Dopisek::default()
         }];
         let karty = [DoOceny {
-            karta: &k,
+            karta: k,
             przypomnienie: false,
         }];
         zastosuj(odpowiedz, &karty, &w, &dopiski, &tlo, &HashSet::new())
@@ -392,7 +406,12 @@ mod testy {
 
     #[test]
     fn pytanie_o_pieniadze_sedzia_zostawia_wlascicielowi() {
-        for (werdykt, z) in [("agent", "Z1"), ("rozstrzygniete", "J1")] {
+        for (werdykt, z) in [
+            ("agent", "Z1"),
+            ("rozstrzygniete", "J1"),
+            ("nieaktualne", "W1"),
+            ("bez_pokrycia", "W1"),
+        ] {
             let o = osad(&format!(
                 r#"{{"karty":[{{"k":"K1","zostaje":true,"zdania":[1,2],"pytania":[{{"p":"P2","werdykt":"{werdykt}","z":["{z}"]}}]}}]}}"#
             ));
@@ -401,7 +420,25 @@ mod testy {
     }
 
     #[test]
+    fn karta_z_otwartym_pytaniem_o_pieniadze_nie_znika() {
+        let cala = r#"{"karty":[{"k":"K1","zostaje":false,"powod":"nieprawda","z":["J1"],"zdania":[],"tytul":false,"pytania":[{"p":"P1","werdykt":"nieaktualne","z":["W1"]},{"p":"P2","werdykt":"nieaktualne","z":["W1"]}]}]}"#;
+        for rodzaj in ["decyzja", "zepsute"] {
+            let mut k = karta();
+            k.rodzaj = rodzaj.to_owned();
+            let o = osad_karte(&k, cala);
+            let zostalo: Vec<String> = o.karta.expect(rodzaj).pytania.into_iter().map(|p| p.t.pl).collect();
+            assert_eq!(zostalo, ["Czy wpłacić 20 USDC?"], "{rodzaj}");
+        }
+        // bez pieniędzy, albo gdy na pieniądze już odpowiedział, karta schodzi jak dotąd
+        assert!(osad_karte(&bez_pieniedzy(), cala).karta.is_none());
+        let mut odpowiedziana = karta();
+        odpowiedziana.pytania[1].odp = Some("nie".to_owned());
+        assert!(osad_karte(&odpowiedziana, cala).karta.is_none());
+    }
+
+    #[test]
     fn odrzucenie_bez_istniejacego_dowodu_sie_nie_liczy() {
+        let osad = |o: &str| osad_karte(&bez_pieniedzy(), o);
         let cala = |z: &str| format!(r#"{{"karty":[{{"k":"K1","zostaje":false,"powod":"odpuścił","z":["{z}"]}}]}}"#);
         assert!(osad(&cala("J1")).karta.is_none());
         assert!(osad(&cala("J7")).karta.is_some());
@@ -416,6 +453,7 @@ mod testy {
 
     #[test]
     fn zdjecie_decyzji_potrzebuje_dwoch_zgodnych_sedziow() {
+        let osad = |o: &str| osad_karte(&bez_pieniedzy(), o);
         let zdejmij = |p: &str| {
             [osad(&format!(
                 r#"{{"karty":[{{"k":"K1","zostaje":true,"zdania":[1,2],"pytania":[{{"p":"{p}","werdykt":"nieaktualne","z":["W1"]}}]}}]}}"#

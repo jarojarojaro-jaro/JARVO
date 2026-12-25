@@ -1467,6 +1467,7 @@ pub fn zrzuty<E: From<Blad>>(
     let kolory = paleta(z, &app)?;
     let sklep = zlacz_wiele(&kat, &["out", "sklep"]);
     let robocze = zlacz(&sklep, ".robocze");
+    fs::create_dir_all(&robocze).map_err(|e| Blad::systemu(e, &robocze))?;
     // Kadry powstają obok i podmieniają gotowe dopiero po udanym renderze.
     let nowe = zlacz(&robocze, "nowe");
     if nowe.exists() {
@@ -2733,7 +2734,7 @@ mod testy {
     }
 
     #[test]
-    fn zrzuty_wymaga_katalogu_roboczego() {
+    fn zrzuty_ios_same_robia_katalog_roboczy() {
         let t = Katalog::nowy();
         let kat = t.sciezka().join("app");
         aplikacja(&kat, "");
@@ -2747,14 +2748,9 @@ mod testy {
         let mut z = ZaleznosciTest::nowe(&t);
         z.yaml = jarvo_fundament::json::loads(r#"{"kadry":[{"trasa":"/"},{"trasa":"/oferta"}]}"#).unwrap();
         let mut nic = || Ok(());
-        let blad = zrzuty(&mut z, &kat, "ios", Some(&scenariusz), &mut nic).unwrap_err();
-        match blad {
-            BladZ::Inny(Blad::System { zrodlo, .. }) => {
-                assert_eq!(zrodlo.kind(), std::io::ErrorKind::NotFound);
-            }
-            inne => panic!("oczekiwano FileNotFoundError, było: {inne:?}"),
-        }
-        assert!(!kat.join("out/sklep/.robocze").exists());
+        // nie ma kadry.cjs, więc pada dopiero sam render
+        zrzuty(&mut z, &kat, "ios", Some(&scenariusz), &mut nic).unwrap_err();
+        assert!(kat.join("out/sklep/.robocze/ios-6.9-02.html").is_file());
     }
 
     #[test]

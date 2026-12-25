@@ -1385,7 +1385,7 @@ innych kanałów etap 6.
   - `GET /app/poznanie` = `{imie, firma, zajecie, linki, cele, historia}` z tego, co zapisane, w postaci, którą przyjmuje
     zapis (puste pola = "" i []); klient wypełnia nim ekran przy powrocie, zanim cokolwiek wyśle.
   - `POST /app/klucz {klucz ≤ 400}` (`mozg.rs`, jeden naraz): rozpoznanie dostawcy, jedno zapytanie do
-    niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys.sync`),
+    niego (200/429 = działa, 401/403 = zły), zapis do głównego `.env` (600), rozdanie agentom (`share_keys_z_rejestrem`; nazwy zablokowane przez Hermesa zostają w `.jarvo-shared-keys.json`, więc słuchają ich też instalator i `share_keys`),
     przełączenie profili floty na zestaw dostawcy z `fleet.yaml` (`modele`: `anthropic`, `openai-api`, `openrouter`;
     poziom agenta, delegacja, model kompilacji skarbca, zapasowy) i trwały wybór w `state/dostawca-modeli.json`,
     który build stosuje przy aktualizacjach, dopóki `jarvo.env` się nie zmieni (`fleetlib.Fleet.apply_app_choice`).
@@ -2117,8 +2117,9 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   w lewo odkłada ją do jutra. „Źródło” pokazuje pełne wpisy, z których karta powstała. Od 1000 px po lewej stoją dobre
   wiadomości i decyzje, po prawej reszta. Pod listą zwinięte: „Starsze” (decyzja bez odpowiedzi po 4 dniach i najdawniej
   ruszone karty ponad limit, nigdy z terminem w dobie), „Odłożone”, „Załatwione”, „Agenci robią to sami”.
-- **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem wiadomość z cytatem pytania idzie do rozmowy agenta (agent bez
-  rozmowy: przez Jarva). Wyjście z widoku jej nie gubi, schowanie karty wysyła ją od razu. Ta sama karta przechodzi do
+- **Odpowiedź** (`Odpowiedzi`): 5 s na „Cofnij”, potem jedno żądanie (`keepalive`): panel sprawdza, czy karta ma jeszcze to pytanie,
+  wysyła wiadomość z cytatem do rozmowy agenta (agent bez rozmowy: przez Jarva) i zapisuje odpowiedź na karcie. Wyjście
+  z widoku jej nie gubi, schowanie albo zamknięcie karty przeglądarki wysyła ją od razu; po błędzie treść wraca do pola. Ta sama karta przechodzi do
   „Robi się” (`KartaWToku`): kto pracuje i od kiedy, potem jego odpowiedź, aż do „Przeczytane” (najdłużej 2 dni). Panel
   znajduje pracę po kluczu wiadomości (`Karta.praca` → `wpisy.klucz` → `przebiegi`), wynik bierze z tury agenta.
   Odłożona albo przeczytana karta zostaje na swoim miejscu jedną linią z „Cofnij” (`Slady`) do wyjścia z listy; dymków
@@ -2128,7 +2129,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   z rozmowy (`koniec_pracy`). Rusza po 3 minutach ciszy, najpóźniej 20 minut po najstarszym nowym wpisie, a także po
   wiadomości właściciela, która może dotyczyć sprawy z listy:
   1. **Sito** bez modelu: linia podobna w 60% słów (bez liczb) do linii z 6 ostatnich wpisów tego samego źródła wypada,
-     a wpis bez nowej linii jest powtórką. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
+     a wpis bez nowej linii jest powtórką. Pytanie z inną kwotą albo terminem niż w ostatnim podobnym wpisie jest nową
+     linią (`kwoty_i_terminy`); inny licznik nie. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
   2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami i **tłem** (`Tlo`): wiadomości właściciela i jego
      decyzje przekazane przez Operatora, które pasują do spraw albo wpisów, obowiązujące orzeczenia (`orzeczenia/*.md`)
      i zadania z tablicy. Model zadań w tle (`jarvo_wiedza`) przez `wiedza/model.py pytanie`, bez myślenia. `uwagi`
@@ -2144,7 +2146,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
      Gdy kod nie rozpoznaje w pytaniu pracy agenta (`ROBI_AGENT`), pytanie też idzie do właściciela.
   4. **Sędzia**, osobne pytanie do modelu: sprawdza z pełnymi wpisami i tłem każdą nową kartę i wszystkie, które już stoją.
      Zdanie bez pokrycia, sprawa rozstrzygnięta, nieaktualna albo praca agenta schodzi z listy; odrzucenie musi wskazać
-     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
+     istniejący dowód, a pytanie albo cała karta schodzi tylko wtedy, gdy zdjęło ją dwóch sędziów (`niezgodne`). Otwartego pytania o pieniądze i jego karty nie zdejmuje żaden werdykt. Bez werdyktu sędziego nowe karty nie wchodzą, tylko czekają na następną próbę; po dwóch nieudanych
      biegach stają karty słowami agentów.
   5. **Zlecenia**: pytanie, które rozstrzyga zasada właściciela („robisz bez pytania…”), wraca do agenta jako wiadomość
      z tą zasadą (`zlecenia` w `raporty.db`, `zapisy::wyslij_automat`), najwyżej 6 w dobie i raz na to samo pytanie.
@@ -2158,7 +2160,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
   z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
-  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
+  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409; `wiadomosc: {watek, tekst}` z `klucz` idzie najpierw do agenta), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): wpisy dnia jako
   zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta pod „+N wcześniejszych”, powtórki zwinięte na dole.
   W nagłówku data (klik otwiera kalendarz miesiąca), ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu

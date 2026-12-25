@@ -551,6 +551,25 @@ static LICZBA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:(cztery|czterech)|(pięć|pięciu)|(sześć|sześciu)|(siedem|siedmiu)|(osiem|ośmiu)|(dziewięć|dziewięciu)|(dziesięć|dziesięciu))\b")
         .expect("stały wzorzec")
 });
+/// Liczba z walutą przed albo po niej.
+static LICZBA_Z_WALUTA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)(?:[$€£]|\b(?:usd|eur|gbp|pln)) ?(\d+(?:[ \u{a0}\u{202f}.,]\d+)*)|\b(\d+(?:[ \u{a0}\u{202f}.,]\d+)*) ?(?:(?:tys\.?|mln|k) ?)?(?:[$€£]|(?:zł|zl|pln|eur|usd|usdc|usdt|gbp|dol|btc|eth|sol)\w*)",
+    )
+    .expect("stały wzorzec")
+});
+/// Chwila zapisu z logu, a nie termin: „2026-12-13T01:00:03”.
+static STEMPEL: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d\S*").expect("stały wzorzec"));
+static GODZINA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)\b(?:(?:[01]?\d|2[0-4]):[0-5]\d|\d{1,2} ?[ap]m)\b").expect("stały wzorzec"));
+/// Dzień terminu słowem.
+static DZIEN_TERMINU: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\b(?:poniedział|wtor|śro|środ|czwart|piąt|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|sun)day|pojutrz|jutr|tomorrow)\w*",
+    )
+    .expect("stały wzorzec")
+});
 static CYFRY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+").expect("stały wzorzec"));
 static SLOWO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\p{L}][\p{L}\p{N}]*").expect("stały wzorzec"));
 static KONIEC_ZDANIA: LazyLock<Regex> =
@@ -579,8 +598,26 @@ fn podobienstwo(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
     wspolne / ((a.len() + b.len()) as f64 - wspolne)
 }
 
-/// Sito: to, czego to samo źródło jeszcze nie pisało w `poprzednie`. `None` = powtórka, nic nowego.
-/// Krótka linia (nagłówek listy) zostaje tylko przed nową linią.
+/// Kwoty i terminy z linii w jednym zapisie: „1 200,00 zł” to „1200”, „24.12” to „24 grudnia”. Zwykłych liczników tu nie ma.
+fn kwoty_i_terminy(linia: &str) -> HashSet<String> {
+    let linia = STEMPEL.replace_all(linia, "");
+    let kwoty = LICZBA_Z_WALUTA.captures_iter(&linia).filter_map(|c| {
+        let liczba = c.get(1).or_else(|| c.get(2))?.as_str();
+        let liczba: String = liczba.chars().filter(|z| !z.is_whitespace()).collect();
+        let bez_groszy = liczba.strip_suffix(".00").or_else(|| liczba.strip_suffix(",00"));
+        Some(bez_groszy.unwrap_or(&liczba).to_owned())
+    });
+    // rok jest obojętny, bo porównujemy dwa zapisy z sąsiednich dni; 2000 ma 29 lutego
+    let rok = NaiveDate::from_ymd_opt(2000, 1, 1).expect("data");
+    let daty = daty(&linia, rok).into_iter().map(|(_, dzien, _)| dzien.to_string());
+    let slownie = [&*GODZINA, &*DZIEN_TERMINU]
+        .into_iter()
+        .flat_map(|w| w.find_iter(&linia).map(|m| m.as_str().to_lowercase()));
+    kwoty.chain(daty).chain(slownie).collect()
+}
+
+/// Sito: to, czego to samo źródło jeszcze nie pisało w `poprzednie` (od najnowszego). `None` = powtórka, nic nowego.
+/// Krótka linia (nagłówek listy) zostaje tylko przed nową linią. Pytanie z inną kwotą albo terminem niż ostatnio jest nowe.
 pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     let tekst = oczysc(tekst);
     if tekst.is_empty() {
@@ -589,7 +626,23 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     if poprzednie.is_empty() {
         return Some(tekst);
     }
-    let znane: Vec<HashSet<String>> = poprzednie.iter().flat_map(|p| p.lines().map(rdzenie)).collect();
+    let znane: Vec<Vec<(&str, HashSet<String>)>> = poprzednie
+        .iter()
+        .map(|p| p.lines().map(|l| (l, rdzenie(l))).collect())
+        .collect();
+    let powtorzona = |linia: &str, slowa: &HashSet<String>| {
+        let podobna = |z: &HashSet<String>| podobienstwo(slowa, z) >= TA_SAMA_LINIA;
+        let Some(ostatnio) = znane.iter().find(|p| p.iter().any(|(_, z)| podobna(z))) else {
+            return false;
+        };
+        if !linia.contains('?') {
+            return true;
+        }
+        let nowe = kwoty_i_terminy(linia);
+        ostatnio
+            .iter()
+            .any(|(l, z)| podobna(z) && nowe.is_subset(&kwoty_i_terminy(l)))
+    };
     let mut wynik: Vec<&str> = Vec::new();
     let mut naglowek = None;
     let mut nowych = 0;
@@ -597,7 +650,7 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
         let slowa = rdzenie(linia);
         if slowa.len() < 3 {
             naglowek = Some(linia);
-        } else if znane.iter().any(|z| podobienstwo(&slowa, z) >= TA_SAMA_LINIA) {
+        } else if powtorzona(linia, &slowa) {
             naglowek = None;
         } else {
             wynik.extend(naglowek.take());
@@ -2931,6 +2984,67 @@ mod testy {
             nowe_linie(&nowe, &[wczoraj]).unwrap(),
             "Do decyzji:\n1. Nabór PARP kończy się jutro o 16:00, składamy wniosek?"
         );
+    }
+
+    #[test]
+    fn zmiana_kwoty_albo_terminu_w_pytaniu_to_nowy_wiersz() {
+        for (wczoraj, dzis) in [
+            ("Saldo 300 zł, zapłacić fakturę?", "Saldo 1200 zł, zapłacić fakturę?"),
+            ("Saldo 1 200 zł, zapłacić fakturę?", "Saldo 1 300 zł, zapłacić fakturę?"),
+            ("Balance $49.00, pay the invoice?", "Balance $490.00, pay the invoice?"),
+            (
+                "Zapłacić fakturę hostingu do 24.12?",
+                "Zapłacić fakturę hostingu do 28.12?",
+            ),
+            (
+                "Składamy wniosek PARP do 24 grudnia?",
+                "Składamy wniosek PARP do 20 grudnia?",
+            ),
+            ("Submit the PARP grant by Dec 24?", "Submit the PARP grant by Dec 20?"),
+            (
+                "Składamy wniosek PARP dziś do 18:00?",
+                "Składamy wniosek PARP dziś do 16:00?",
+            ),
+            (
+                "Zapłacić fakturę hostingu do środy?",
+                "Zapłacić fakturę hostingu do piątku?",
+            ),
+        ] {
+            assert_eq!(nowe_linie(dzis, &[wczoraj.to_owned()]).as_deref(), Some(dzis));
+        }
+        for (wczoraj, dzis) in [
+            // ta sama kwota i data inaczej zapisana, licznik w pytaniu i kwota poza pytaniem
+            (
+                "Zapłacić fakturę hostingu do 24.12?",
+                "Zapłacić fakturę hostingu do 24 grudnia?",
+            ),
+            (
+                "Saldo 1200 zł, zapłacić fakturę?",
+                "Saldo 1 200,00 PLN, zapłacić fakturę?",
+            ),
+            (
+                "Zapłacić fakturę hostingu 49 zł? Czeka 3 dni.",
+                "Zapłacić fakturę hostingu 49 zł? Czeka 4 dni.",
+            ),
+            (
+                "Wysłać 276 zgłoszeń na konkursy (15 h)?",
+                "Wysłać 274 zgłoszenia na konkursy (14 h)?",
+            ),
+            (
+                "Dzienny limit straty przekroczony: 2 zł",
+                "Dzienny limit straty przekroczony: 5 zł",
+            ),
+            (
+                "[2026-12-13T01:00:03] Restartować bramę agentów?",
+                "[2026-12-14T17:10:53] Restartować bramę agentów?",
+            ),
+        ] {
+            assert_eq!(nowe_linie(dzis, &[wczoraj.to_owned()]), None, "{dzis}");
+        }
+        // liczy się ostatni raport: kwota, która wróciła, też jest zmianą
+        let saldo = |ile: &str| format!("Saldo {ile} zł, zapłacić fakturę?");
+        assert!(nowe_linie(&saldo("300"), &[saldo("1200"), saldo("300")]).is_some());
+        assert_eq!(nowe_linie(&saldo("300"), &[saldo("300"), saldo("1200")]), None);
     }
 
     #[test]
