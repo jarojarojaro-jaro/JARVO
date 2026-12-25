@@ -2128,7 +2128,8 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   z rozmowy (`koniec_pracy`). Rusza po 3 minutach ciszy, najpóźniej 20 minut po najstarszym nowym wpisie, a także po
   wiadomości właściciela, która może dotyczyć sprawy z listy:
   1. **Sito** bez modelu: linia podobna w 60% słów (bez liczb) do linii z 6 ostatnich wpisów tego samego źródła wypada,
-     a wpis bez nowej linii jest powtórką. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
+     a wpis bez nowej linii jest powtórką. Pytanie z inną kwotą albo terminem niż w ostatnim podobnym wpisie jest nową
+     linią (`kwoty_i_terminy`); inny licznik nie. Na 14 dniach odrzuciło 245 z 351 wpisów i żadnego potrzebnego.
   2. **Jeden prompt** na wszystkie nowe wpisy naraz, z otwartymi sprawami i **tłem** (`Tlo`): wiadomości właściciela i jego
      decyzje przekazane przez Operatora, które pasują do spraw albo wpisów, obowiązujące orzeczenia (`orzeczenia/*.md`)
      i zadania z tablicy. Model zadań w tle (`jarvo_wiedza`) przez `wiedza/model.py pytanie`, bez myślenia. `uwagi`

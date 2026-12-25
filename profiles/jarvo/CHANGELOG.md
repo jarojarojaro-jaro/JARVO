@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Gdy w pytaniu agenta zmieni się kwota albo termin, Aktualizacje pokazują je jako nowe.
 - Pytanie o zapłatę albo zakup zostaje w Aktualizacjach, dopóki na nie nie odpowiesz albo nie minie jego termin.
 - Klucz, którego Hermes nie pozwala dać agentom, nie wraca do nich po aktualizacji ani po zmianie innego klucza.
 - Strażnik kasowania rozumie zakresy z plusem (`{+01..3}`) tak jak bash, więc ocenia prawdziwe pliki.

@@ -1676,7 +1676,7 @@ mod testy {
     #[test]
     fn wpis_staje_sie_sprawa_odpowiedz_ja_zamyka_a_powtorka_nie_budzi_modelu() {
         let p = Proba::nowa();
-        let tresc = "OOBE do 23:59: zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
+        let tresc = "OOBE (zostało 15 h): zasilić portfel agenta kwotą 20 USDC czy odpuszczamy konkurs?";
         p.wpis("w1", TERAZ - 60.0, tresc, false);
         let blad =
             p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
@@ -1690,7 +1690,7 @@ mod testy {
         let id = karta["id"].as_i64().unwrap();
 
         // następnego ranka to samo pytanie z inną liczbą godzin: bez modelu, bez nowej karty
-        p.wpis("w2", TERAZ + 100.0, &tresc.replace("23:59", "22:59"), false);
+        p.wpis("w2", TERAZ + 100.0, &tresc.replace("15 h", "14 h"), false);
         assert_eq!(
             p.a.redaguj(TERAZ + 200.0, false, &mut |_, _| panic!("powtórka nie idzie do modelu"))
                 .unwrap(),
