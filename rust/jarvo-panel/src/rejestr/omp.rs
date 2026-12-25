@@ -1659,7 +1659,7 @@ impl Rejestr {
         }
     }
 
-    pub(super) fn omp_synchronizuj(&self) {
+    pub(crate) fn omp_synchronizuj(&self) {
         let Ok(db) = self.db() else {
             return;
         };
