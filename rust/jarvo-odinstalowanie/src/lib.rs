@@ -109,7 +109,7 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &Value) -> Resu
         pisz_linie(jako_json, tekst).map_err(|e| BladOd::Blad(Blad::bez_sciezki(e)))
     };
     let mut przerwanie = || sygnaly::sprawdz();
-    let wynik = rdzen::polecenie_z(
+    let wynik = rdzen::odinstaluj_z(
         u,
         &mut ot,
         &mut z,

@@ -1944,24 +1944,6 @@ pub fn uklad_instalacji_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi)
     Ok(u.clone())
 }
 
-/// Otoczenie polecenia jarvo uruchamianego z tego procesu (instalator nowej wersji, doctor, pomocnik aktualizacji
-/// pod nadzorcą i `jarvo update` z panelu): bez JARVO_TOKEN (klucz zostaje w tym procesie, jak w bootstrapie), bez
-/// JARVO_REF (zmienna z okna, w którym instalowano, nie zmienia refu instalacji: ten jest w `.jarvo-ref` kodu i przy
-/// `jarvo update --ref`) i bez JARVO_ROOT dla domyślnego korzenia (korzeń inny niż domyślny dostaje `--korzen` w argv).
-pub fn env_podprocesu_z(u: &Uklad, env: &Map<String, Value>, s: &dyn Sasiedzi) -> Result<Map<String, Value>, BladOd> {
-    let mut wynik = Map::new();
-    for (k, v) in env {
-        let gora = k.to_uppercase();
-        if gora != "JARVO_TOKEN" && gora != "JARVO_REF" {
-            wynik.insert(k.clone(), v.clone());
-        }
-    }
-    if s.korzen_domyslny(u, env)? {
-        wynik.remove("JARVO_ROOT");
-    }
-    Ok(wynik)
-}
-
 /// Opis wykrytej instalacji WSL lub Docker albo None.
 fn stara_instalacja_z(
     u: &Uklad,
@@ -2062,12 +2044,6 @@ fn zly_korzen_z(u: &Uklad, dom: &Path) -> Result<Option<String>, BladOd> {
     Ok(None)
 }
 
-/// Powód odmowy usuwania: katalog główny dysku, katalog domowy albo katalog nad nim.
-pub fn zly_korzen(u: &Uklad) -> Result<Option<String>, BladOd> {
-    let dom = system::dom().map_err(BladOd::Blad)?;
-    zly_korzen_z(u, &dom)
-}
-
 /// Czy w korzeniu jest instalacja Jarva (current.json albo pliki stanu instalatora i nadzorcy).
 pub fn zainstalowane(u: &Uklad) -> bool {
     ZNACZNIKI_INSTALACJI.iter().any(|(czesc, plik)| {
@@ -2118,12 +2094,6 @@ fn plik_polecenia_posix_z(u: &Uklad, dom: &Path, s: &dyn Sasiedzi) -> Result<Opt
         }
     };
     Ok((klucz(&sciezka_z_tekstu(&korzen)) == klucz(&u.root)).then_some(cel))
-}
-
-/// ~/.local/bin/jarvo, jeśli to nasze polecenie dla TEGO korzenia.
-pub fn plik_polecenia_posix(u: &Uklad, s: &dyn Sasiedzi) -> Result<Option<PathBuf>, BladOd> {
-    let dom = s.dom()?;
-    plik_polecenia_posix_z(u, &dom, s)
 }
 
 fn slad(slady: &mut Vec<Value>, rodzaj: &str, opis: String, rada: &str) {
@@ -2427,40 +2397,6 @@ fn skan_sladow_z(
     wynik.insert("slady".to_owned(), Value::Array(slady));
     wynik.insert("celowo".to_owned(), Value::Array(celowo));
     Ok(wynik)
-}
-
-/// Ślady Jarva na komputerze: {"slady": [{rodzaj, opis, rada}], "celowo": [{rodzaj, opis, powod}]}. Tylko
-/// odczyt (ten sam skaner może wołać `jarvo doctor`). `klucz_github` i `klucz_zostaje`: stan klucza GitHuba po
-/// kroku odinstalowania (None = zapytaj magazyn i ustal powód sam).
-#[allow(clippy::too_many_arguments)]
-pub fn skan_sladow(
-    u: &Uklad,
-    ot: &mut dyn Otoczenie,
-    z: &mut dyn Zaplecze,
-    s: &dyn Sasiedzi,
-    dane_zostaja: bool,
-    na_pozniej: &[PathBuf],
-    pliki_rc: &[String],
-    bledy_dziennika: &[String],
-    pomin: &HashSet<i32>,
-    klucz_github: Option<bool>,
-    klucz_zostaje: Option<String>,
-) -> Result<Map<String, Value>, BladOd> {
-    skan_sladow_z(
-        u,
-        ot,
-        z,
-        s,
-        ParametrySkana {
-            dane_zostaja,
-            na_pozniej,
-            pliki_rc,
-            bledy_dziennika,
-            pomin,
-            klucz_github,
-            klucz_zostaje,
-        },
-    )
 }
 
 // ---------------------------------------------------------------- proces sprzątający (Windows)
@@ -3409,19 +3345,6 @@ pub fn odinstaluj_z(
     Ok((kod, stan.raport))
 }
 
-/// `jarvo uninstall [--all] [--yes] [--json]`: wiązanie wybiera log (`_na_stderr` przy JSON) i wypisuje raport.
-pub fn polecenie_z(
-    u: &Uklad,
-    ot: &mut dyn Otoczenie,
-    z: &mut dyn Zaplecze,
-    s: &dyn Sasiedzi,
-    log: &mut dyn FnMut(&str) -> Result<(), BladOd>,
-    opcje: Opcje,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<(i32, Map<String, Value>), BladOd> {
-    odinstaluj_z(u, ot, z, s, log, opcje, przerwanie)
-}
-
 #[cfg(test)]
 mod testy {
     use std::collections::VecDeque;
@@ -3990,7 +3913,7 @@ mod testy {
     }
 
     #[test]
-    fn uklad_instalacji_env_podprocesu_i_zly_korzen() {
+    fn uklad_instalacji_i_zly_korzen() {
         let k = Katalog::nowy();
         let root = k.sciezka().join("j");
         let env = json!({
@@ -3998,10 +3921,6 @@ mod testy {
             "XDG_DATA_HOME": k.sciezka().join("xdg-data").to_string_lossy(),
             "XDG_STATE_HOME": k.sciezka().join("xdg-state").to_string_lossy(),
             "XDG_CACHE_HOME": k.sciezka().join("xdg-cache").to_string_lossy(),
-            "JARVO_TOKEN": "tajne",
-            "jarvo_token": "drugie",
-            "JARVO_REF": "v1",
-            "PATH": "/bin",
         });
         let env: Map<String, Value> = env.as_object().unwrap().clone();
         let u = sciezki::uklad(&EnvWartosci(&env)).unwrap();
@@ -4017,14 +3936,6 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         assert_eq!(uklad_instalacji_z(&u, &env, &s_inny).unwrap(), u);
-        let e = env_podprocesu_z(&u, &env, &s).unwrap();
-        assert!(!e.contains_key("JARVO_TOKEN"));
-        assert!(!e.contains_key("jarvo_token"));
-        assert!(!e.contains_key("JARVO_REF"));
-        assert!(!e.contains_key("JARVO_ROOT"));
-        assert_eq!(e.get("PATH"), Some(&json!("/bin")));
-        let e = env_podprocesu_z(&u, &env, &s_inny).unwrap();
-        assert!(e.contains_key("JARVO_ROOT"));
         let dom = k.sciezka().join("dom");
         fs::create_dir_all(&dom).unwrap();
         assert_eq_option(zly_korzen_z(&u, &dom).unwrap(), None);
@@ -4085,7 +3996,22 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         let pomin = HashSet::from([100]);
-        let wynik = skan_sladow(&u, &mut ot, &mut z, &s, true, &[], &[], &[], &pomin, Some(false), None).unwrap();
+        let wynik = skan_sladow_z(
+            &u,
+            &mut ot,
+            &mut z,
+            &s,
+            ParametrySkana {
+                dane_zostaja: true,
+                na_pozniej: &[],
+                pliki_rc: &[],
+                bledy_dziennika: &[],
+                pomin: &pomin,
+                klucz_github: Some(false),
+                klucz_zostaje: None,
+            },
+        )
+        .unwrap();
         let slady = wynik["slady"].as_array().unwrap();
         let rodzaje: Vec<&str> = slady.iter().filter_map(|s| s["rodzaj"].as_str()).collect();
         assert!(rodzaje.contains(&"katalog"));
@@ -4184,7 +4110,7 @@ mod testy {
     }
 
     #[test]
-    fn pytaj_tak_i_polecenie_z() {
+    fn pytaj_tak_i_odinstaluj_bez_instalacji() {
         struct PytanieTest {
             wypisane: String,
             odpowiedz: String,
@@ -4217,7 +4143,7 @@ mod testy {
             ..FakeSasiedzi::default()
         };
         let mut log = |_t: &str| Ok(());
-        let (kod, raport) = polecenie_z(&u, &mut ot, &mut z, &s, &mut log, Opcje::default(), &mut noop()).unwrap();
+        let (kod, raport) = odinstaluj_z(&u, &mut ot, &mut z, &s, &mut log, Opcje::default(), &mut noop()).unwrap();
         assert_eq!(kod, 0);
         assert_eq!(raport["wynik"], json!("brak instalacji"));
     }

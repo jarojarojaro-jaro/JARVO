@@ -1140,6 +1140,21 @@ mod testy {
     }
 
     #[test]
+    fn podproces_nie_dostaje_klucza_ani_refu() {
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let env = json!({
+            "JARVO_ROOT": tekst_sciezki(&u.root),
+            "JARVO_TOKEN": "tajne",
+            "jarvo_token": "drugie",
+            "JARVO_REF": "v1",
+            "PATH": "/bin",
+        });
+        let wynik = env_podprocesu_natywny(&u, env.as_object().unwrap()).unwrap();
+        assert_eq!(wynik.keys().collect::<Vec<_>>(), ["JARVO_ROOT", "PATH"]);
+    }
+
+    #[test]
     fn kod_wersji_ok_rozpoznaje_kod_jarva() {
         let t = Katalog::nowy();
         let mut d = ZaleznosciNatywne::nowy();
