@@ -291,6 +291,23 @@ fn enter_w_polu_rabatu_zostawia_probe_ale_nie_blokuje_zaplaty() {
     assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 2), "{w}");
 }
 
+/// Nowa linia w „Uwagach do zamówienia” niczego nie wysyła: próba płatności nie powstaje i zgoda nie jest zużyta.
+#[test]
+fn nowa_linia_w_polu_wieloliniowym_kasy_to_nie_proba_platnosci() {
+    let s = Scena::na_polecenie();
+    let mut uwagi = pole_kasy("Uwagi do zamówienia", "Zapłać");
+    uwagi["atrybuty"] = json!({"tag": "textarea"});
+    let w = s.klawisz("Return", uwagi.clone());
+    assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 0), "{w}");
+    *zamek(&s.atrapa.fokus) = uwagi;
+    let w = s.sesja._krok("type_text", json!({"text": "Proszę dzwonić\ndo furtki", "window_id": 3}));
+    assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 0), "{w}");
+    // to samo w zwykłym polu kasy wysyła formularz
+    *zamek(&s.atrapa.fokus) = pole_kasy("CVV", "Zapłać");
+    let w = s.sesja._krok("type_text", json!({"text": "123\n", "window_id": 3}));
+    assert_eq!((&w["structuredContent"]["ok"], s.platnosci()), (&json!(true), 1), "{w}");
+}
+
 /// Skrót nie zna strony, więc żadna zgoda go nie obejmuje: płatności obok historii prób nie wyśle.
 #[test]
 fn platnosc_skrotem_klawiszy_nie_wychodzi() {

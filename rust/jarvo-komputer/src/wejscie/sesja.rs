@@ -656,6 +656,11 @@ impl SesjaNatywna {
         } else {
             self.ctx.fokus_opis(args)
         };
+        // w polu wieloliniowym sam Enter robi nową linię i niczego nie wysyła; z modyfikatorem (Ctrl+Enter) bywa wysyłką
+        let sam_klawisz = nazwa == "type_text" || crate::zasady::skrot(args, nazwa).len() == 1;
+        if sam_klawisz && jarvo_logika_komputera::infra_zasady::wieloliniowe(el.as_ref()) {
+            return;
+        }
         let przyciski: Vec<String> = match jarvo_logika_komputera::infra_zasady::przycisk_wrazliwy(el.as_ref()) {
             Some((etykieta, _)) => vec![etykieta],
             None => el
