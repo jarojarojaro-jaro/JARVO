@@ -482,9 +482,12 @@ fn dolacz_linie(
         if let Some((a, b)) = zakres {
             for j in a + 1..=b {
                 let r = &linie[j];
+                // cała linia ze źródła; sam początek („tak” przed dopiskiem „tak, cena zostaje”) to za mało
+                let lit = m.litery(r);
                 let ze_zrodla = cytaty.iter().any(|c| naklada(c, r))
                     || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end)
-                    || zrodla.iter().any(|z| cala_linia(z, &m.w[m.litery(r)]).is_some());
+                    || (!lit.is_empty()
+                        && zrodla.iter().any(|z| cala_linia(z, &m.w[lit.clone()]) == Some(lit.len())));
                 let slow = m.tekst[r.clone()]
                     .split_whitespace()
                     .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
@@ -921,6 +924,12 @@ mod testy {
         // dłuższy nierozpoznany kawałek w dymku (wynik narzędzia, cytowana strona) zostaje cytatem
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nwynik narzędzia linia pierwsza z trzech\nwynik narzędzia linia druga z trzech\nwynik narzędzia linia trzecia z trzech\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(podzial(w).1, "co wy na to");
+        // dopisek zaczynający się od krótkiego słowa, które kiedyś padło w rozmowie („tak”), zostaje słowami właściciela
+        let mut zr = zrodla();
+        zr.push(Zrodlo::nowe(None, 5.0, "tak"));
+        let nazwy = ["Jarvo".to_owned(), "Operator".to_owned()];
+        let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\ntak, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
+        assert_eq!(bez_cytatow(w, &rozpoznaj(w, &zr, &nazwy)), "tak, cena 99 zł zostaje na stałe\nco wy na to");
         // tak samo nierozpoznana linia, po której nie ma następnego dymka, tylko dalsza treść tego samego
         let w = "Operator, 16:40\nDone: the new bakery page is live, and every order form was tested on a phone.\nfragment cytowanej strony bez źródła\nPhotos load twice as fast as before.\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\nco wy na to";
         assert_eq!(podzial(w).1, "co wy na to");
