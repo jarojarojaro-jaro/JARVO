@@ -13,8 +13,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use regex::Regex;
+use rusqlite::types::ValueRef;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -25,6 +27,7 @@ use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, wzgledna, zlacz, zlacz_wiele};
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
+use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as podziel_linie;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie};
@@ -162,8 +165,6 @@ pub trait Operacje<E: BladOperacji> {
     fn z_yaml(&mut self, p: &Path, sekcja: &str, klucz: &str) -> Result<String, E>;
     /// `zrestartuj_brame(u)` z `jarvo.nadzorca` (podmieniany w testach).
     fn zrestartuj_brame(&mut self) -> Result<String, E>;
-    /// `prace.karty_w_toku(baza)` z `hq/plugin/prace.py`.
-    fn prace_karty_w_toku(&mut self, baza: &Path) -> Result<Vec<Value>, E>;
     /// `time.strftime(fmt)`.
     fn strftime(&mut self, fmt: &str) -> Result<String, E>;
     /// `time.time()`.
@@ -610,26 +611,48 @@ pub fn zainstalowane(u: &Uklad) -> Result<Vec<String>, Blad> {
 }
 
 /// Karty `running` wszystkich tablic: `<dane>/kanban.db` (default) i `<dane>/kanban/boards/<tablica>/kanban.db`.
-pub fn karty_w_toku<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<Value, E> {
-    let dane = system::pathlib(u.dane.as_os_str());
-    let mut bazy = vec![zlacz(&dane, "kanban.db")];
-    let boards = zlacz(&zlacz(&dane, "kanban"), "boards");
-    let mut z_tablic = Vec::new();
-    if let Ok(wpisy) = fs::read_dir(&boards) {
-        for wpis in wpisy.flatten() {
-            let katalog = wpis.path();
-            if katalog.is_dir() && katalog.join("kanban.db").exists() {
-                z_tablic.push(system::pathlib(katalog.join("kanban.db").as_os_str()));
-            }
+/// Brak pliku albo tabeli to brak kart; baza, której nie da się przeczytać, to błąd: pusta lista pozwoliłaby
+/// zrestartować bramę w środku pracy agenta.
+pub fn karty_w_toku(u: &Uklad) -> Result<Vec<Value>, Blad> {
+    let mut bazy = vec![u.dane.join("kanban.db")];
+    let boards = u.dane.join("kanban").join("boards");
+    let mut z_tablic = match fs::read_dir(&boards) {
+        Ok(wpisy) => wpisy
+            .map(|w| w.map(|w| w.path().join("kanban.db")))
+            .collect::<io::Result<Vec<_>>>()
+            .map_err(|e| Blad::systemu(e, &boards))?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Vec::new(),
+        Err(e) => return Err(Blad::systemu(e, &boards)),
+    };
+    z_tablic.sort_by_key(|p| system::normcase(p.as_os_str()));
+    bazy.append(&mut z_tablic);
+    let mut karty = Vec::new();
+    for baza in bazy.iter().filter(|b| b.is_file()) {
+        match karty_z_bazy(baza) {
+            Ok(k) => karty.extend(k),
+            Err(e) if e.to_string().contains("no such table") => {}
+            Err(e) => return Err(Blad::komunikat(Rodzaj::System, format!("{}: {e}", tekst_sciezki(baza)))),
         }
     }
-    z_tablic.sort_by_key(|p| system::normcase(p.as_os_str()));
-    bazy.extend(z_tablic);
-    let mut wynik = Vec::new();
-    for baza in bazy {
-        wynik.extend(op.prace_karty_w_toku(&baza)?);
-    }
-    Ok(Value::Array(wynik))
+    Ok(karty)
+}
+
+fn karty_z_bazy(baza: &Path) -> rusqlite::Result<Vec<Value>> {
+    let db = sqlite::otworz_ro(baza, Duration::from_secs(2))?;
+    let mut stmt =
+        db.prepare("SELECT id, title, assignee FROM tasks WHERE status = 'running' ORDER BY started_at, id")?;
+    let tekst = |w: &rusqlite::Row<'_>, i: usize| -> rusqlite::Result<String> {
+        Ok(match w.get_ref(i)? {
+            ValueRef::Null => String::new(),
+            ValueRef::Integer(n) => n.to_string(),
+            ValueRef::Real(f) => f.to_string(),
+            ValueRef::Text(b) | ValueRef::Blob(b) => String::from_utf8_lossy(b).into_owned(),
+        })
+    };
+    stmt.query_map([], |w| {
+        Ok(serde_json::json!({"task_id": tekst(w, 0)?, "tytul": tekst(w, 1)?, "wykonawca": tekst(w, 2)?}))
+    })?
+    .collect()
 }
 
 fn opis_kart(karty: &[Value]) -> Result<String, Blad> {
@@ -1987,7 +2010,6 @@ mod testy {
         adb: Option<PathBuf>,
         z_yaml: Vec<(String, String)>,
         zrestartuj: String,
-        prace: Vec<Value>,
         czas: f64,
         wypisy: Vec<(String, bool)>,
         karty: Option<Result<Vec<Value>, Blad>>,
@@ -2030,9 +2052,6 @@ mod testy {
         }
         fn zrestartuj_brame(&mut self) -> Result<String, Blad> {
             Ok(self.zrestartuj.clone())
-        }
-        fn prace_karty_w_toku(&mut self, _baza: &Path) -> Result<Vec<Value>, Blad> {
-            Ok(self.prace.clone())
         }
         fn strftime(&mut self, fmt: &str) -> Result<String, Blad> {
             Ok(match fmt {
@@ -2150,12 +2169,23 @@ mod testy {
     fn karty_w_toku_i_restart_bramy_rozne_wyniki() {
         let t = Katalog::nowy();
         let u = uklad(&t);
-        fs::create_dir_all(u.dane.join("kanban").join("boards").join("b")).unwrap();
-        fs::write(u.dane.join("kanban").join("boards").join("b").join("kanban.db"), b"x").unwrap();
-        let mut f = Fake::nowy();
-        f.prace = vec![serde_json::json!({"task_id": "t", "tytul": "Formularz", "wykonawca": "jarvo"})];
-        let karty = karty_w_toku(&mut f, &u).unwrap();
-        assert_eq!(karty.as_array().unwrap().len(), 2); // Fake zwraca to samo dla obu baz
+        let tablica = u.dane.join("kanban").join("boards").join("b");
+        fs::create_dir_all(&tablica).unwrap();
+        assert!(karty_w_toku(&u).unwrap().is_empty());
+        for baza in [u.dane.join("kanban.db"), tablica.join("kanban.db")] {
+            let db = rusqlite::Connection::open(baza).unwrap();
+            assert!(karty_w_toku(&u).is_ok()); // baza jeszcze bez tabel
+            db.execute_batch(
+                "CREATE TABLE tasks (id TEXT, title TEXT, assignee TEXT, status TEXT, started_at REAL);
+                 INSERT INTO tasks VALUES ('t', 'Formularz', NULL, 'running', 1), ('k', 'Koniec', 'x', 'done', 2);",
+            )
+            .unwrap();
+        }
+        let karta = serde_json::json!({"task_id": "t", "tytul": "Formularz", "wykonawca": ""});
+        assert_eq!(karty_w_toku(&u).unwrap(), [karta.clone(), karta]);
+        fs::write(tablica.join("kanban.db"), "uszkodzona baza ".repeat(100)).unwrap();
+        let blad = karty_w_toku(&u).unwrap_err();
+        assert!(blad.nie_sprawdze().is_some_and(|b| b.contains("kanban.db")), "{blad}");
         let mut f = Fake::nowy();
         f.karty = Some(Ok(vec![serde_json::json!({"tytul": "Formularz", "wykonawca": ""})]));
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();

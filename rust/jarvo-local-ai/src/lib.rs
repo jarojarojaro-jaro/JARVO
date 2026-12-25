@@ -9,7 +9,6 @@ mod http;
 mod swiat;
 
 use std::collections::HashMap;
-use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -24,6 +23,7 @@ use jarvo_logika_instalacji::instalator::{self, BladI};
 use jarvo_logika_instalacji::local_ai::{self, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
 use jarvo_logika_instalacji::nadzorca::{self, RestartZaleznosci};
+use jarvo_logika_instalacji::telefon;
 
 use crate::swiat::{SasiadLekki, SwiatLokalny};
 
@@ -114,69 +114,6 @@ fn katalog_kodu() -> PathBuf {
         return k.to_path_buf();
     }
     program.parent().map(Path::to_path_buf).unwrap_or_default()
-}
-
-fn sql_na_json(v: rusqlite::types::ValueRef<'_>) -> Value {
-    use rusqlite::types::ValueRef;
-    match v {
-        ValueRef::Null => Value::Null,
-        ValueRef::Integer(i) => Value::from(i),
-        ValueRef::Real(f) => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        ValueRef::Text(b) | ValueRef::Blob(b) => Value::String(String::from_utf8_lossy(b).into_owned()),
-    }
-}
-
-fn falsy_do_pustego(v: Value) -> Value {
-    if prawdziwa(&v) { v } else { Value::String(String::new()) }
-}
-
-fn karty_z_bazy(baza: &Path) -> Vec<Value> {
-    if !baza.is_file() {
-        return Vec::new();
-    }
-    let Ok(conn) = jarvo_fundament::sqlite::otworz_ro(baza, Duration::from_secs(2)) else {
-        return Vec::new();
-    };
-    let wynik = (|| -> Result<Vec<Value>, rusqlite::Error> {
-        let mut stmt =
-            conn.prepare("SELECT id, title, assignee FROM tasks WHERE status = 'running' ORDER BY started_at, id")?;
-        let mut rows = stmt.query([])?;
-        let mut lista = Vec::new();
-        while let Some(row) = rows.next()? {
-            let task_id = sql_na_json(row.get_ref(0)?);
-            let tytul = falsy_do_pustego(sql_na_json(row.get_ref(1)?));
-            let wykonawca = falsy_do_pustego(sql_na_json(row.get_ref(2)?));
-            let mut mapa = Map::new();
-            mapa.insert("task_id".to_owned(), task_id);
-            mapa.insert("tytul".to_owned(), tytul);
-            mapa.insert("wykonawca".to_owned(), wykonawca);
-            lista.push(Value::Object(mapa));
-        }
-        Ok(lista)
-    })();
-    wynik.unwrap_or_default()
-}
-
-/// `telefon.karty_w_toku(u)`: karty `running` wszystkich tablic kanbana.
-fn karty_w_toku(u: &Uklad) -> Result<Vec<Value>, Blad> {
-    let mut bazy = vec![u.dane.join("kanban.db")];
-    let boards = u.dane.join("kanban").join("boards");
-    let mut z_tablic = Vec::new();
-    if let Ok(wpisy) = fs::read_dir(&boards) {
-        for wpis in wpisy.flatten() {
-            let katalog = wpis.path();
-            if katalog.is_dir() && katalog.join("kanban.db").exists() {
-                z_tablic.push(katalog.join("kanban.db"));
-            }
-        }
-    }
-    z_tablic.sort_by_key(|p| system::normcase(p.as_os_str()));
-    bazy.extend(z_tablic);
-    let mut wynik = Vec::new();
-    for baza in bazy {
-        wynik.extend(karty_z_bazy(&baza));
-    }
-    Ok(wynik)
 }
 
 fn float_pythona(v: &Value) -> Result<f64, Blad> {
@@ -297,7 +234,7 @@ fn zrestartuj_brame(u: &Uklad, env: &HashMap<String, String>) -> Result<String, 
 
 /// `telefon.restart_bramy_gdy_wolno(u)`: restart bramy przez nadzorcę, tylko bez kart i pracy agentów.
 fn restart_bramy_gdy_wolno(u: &Uklad, env: &HashMap<String, String>) -> Result<(String, String), Blad> {
-    let karty = match karty_w_toku(u) {
+    let karty = match telefon::karty_w_toku(u) {
         Ok(k) => k,
         Err(e) => return Ok(("nie_sprawdze".to_owned(), e.to_string())),
     };
@@ -661,4 +598,35 @@ pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &serde_json::Va
         }
     };
     Ok(i32::try_from(kod).unwrap_or(1))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    fn uklad(root: &Path) -> Uklad {
+        let p = |n: &str| root.join(n);
+        let u = Uklad {
+            root: root.to_path_buf(),
+            program: p("program"),
+            dane: p("dane"),
+            stan: p("stan"),
+            logi: p("logi"),
+            cache: p("cache"),
+            build: p("build"),
+        };
+        std::fs::create_dir_all(&u.dane).unwrap();
+        std::fs::create_dir_all(&u.stan).unwrap();
+        u
+    }
+
+    #[test]
+    fn uszkodzony_kanban_wstrzymuje_restart_bramy() {
+        let t = jarvo_fundament::testowe::Katalog::nowy();
+        let u = uklad(t.sciezka());
+        std::fs::write(u.dane.join("kanban.db"), "uszkodzona baza ".repeat(100)).unwrap();
+        let (wynik, opis) = restart_bramy_gdy_wolno(&u, &HashMap::new()).unwrap();
+        assert_eq!(wynik, "nie_sprawdze", "{opis}");
+        assert!(opis.contains("kanban.db"), "{opis}");
+    }
 }

@@ -36,8 +36,8 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_instalacji::lokalny_instalator::{BladL, parsuj_link_hf};
+use jarvo_logika_instalacji::telefon::karty_w_toku;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_prace;
 use regex::Regex;
 use serde_json::{Map, Value};
 use serde_yaml::Value as Yaml;
@@ -2968,28 +2968,6 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
     Ok(Value::Object(wynik))
 }
 
-fn karty_w_toku(u: &Uklad) -> Result<Vec<hq_prace::Karta>, ()> {
-    let mut bazy = vec![u.dane.join("kanban.db")];
-    let boards = u.dane.join("kanban").join("boards");
-    if let Ok(rd) = fs::read_dir(&boards) {
-        let mut katalogi: Vec<PathBuf> = rd.flatten().map(|w| w.path()).filter(|p| p.is_dir()).collect();
-        katalogi.sort();
-        for kat in katalogi {
-            let db = kat.join("kanban.db");
-            if db.exists() {
-                bazy.push(db);
-            }
-        }
-    }
-    let mut przerwanie = || Ok::<(), std::io::Error>(());
-    let mut karty = Vec::new();
-    for db in bazy {
-        let mut lista = hq_prace::karty_w_toku(&db, &mut przerwanie).map_err(|_| ())?;
-        karty.append(&mut lista);
-    }
-    Ok(karty)
-}
-
 fn port_api_bramy(dane: &Path) -> Option<u16> {
     let tekst = przenosne::czytaj_tekst(&dane.join(".env"), Kodowanie::Utf8Sig, 10).ok()?;
     let mut wartosci: HashMap<String, String> = HashMap::new();
@@ -3182,19 +3160,20 @@ fn zrestartuj_brame(u: &Uklad) -> String {
 fn restart_bramy_gdy_wolno(u: &Uklad) -> (String, String) {
     let karty = match karty_w_toku(u) {
         Ok(k) => k,
-        Err(_) => return ("nie_sprawdze".to_owned(), String::new()),
+        Err(e) => return ("nie_sprawdze".to_owned(), e.to_string()),
     };
     if !karty.is_empty() {
         let opis = karty
             .iter()
             .take(3)
             .map(|k| {
-                let wykonawca = if k.wykonawca.is_empty() {
+                let pole = |p: &str| k[p].as_str().unwrap_or_default();
+                let wykonawca = if pole("wykonawca").is_empty() {
                     "?"
                 } else {
-                    k.wykonawca.as_str()
+                    pole("wykonawca")
                 };
-                format!("„{}” ({wykonawca})", k.tytul)
+                format!("„{}” ({wykonawca})", pole("tytul"))
             })
             .collect::<Vec<_>>()
             .join(", ");
@@ -4418,5 +4397,31 @@ mod testy {
         zapisz_klucz(home, "k").unwrap();
         let env = fs::read_to_string(profil.join(".env")).unwrap();
         assert!(env.contains("\nFOO_TOKEN=b\nLOCAL_AI_API_KEY=k\n"), "{env}");
+    }
+
+    fn uklad_proby(root: &Path) -> Uklad {
+        let p = |n: &str| root.join(n);
+        let u = Uklad {
+            root: root.to_path_buf(),
+            program: p("program"),
+            dane: p("dane"),
+            stan: p("stan"),
+            logi: p("logi"),
+            cache: p("cache"),
+            build: p("build"),
+        };
+        fs::create_dir_all(&u.dane).unwrap();
+        fs::create_dir_all(&u.stan).unwrap();
+        u
+    }
+
+    #[test]
+    fn uszkodzony_kanban_wstrzymuje_restart_bramy() {
+        let dom = tempfile::tempdir().unwrap();
+        let u = uklad_proby(dom.path());
+        fs::write(u.dane.join("kanban.db"), "uszkodzona baza ".repeat(100)).unwrap();
+        let (wynik, opis) = restart_bramy_gdy_wolno(&u);
+        assert_eq!(wynik, "nie_sprawdze", "{opis}");
+        assert!(opis.contains("kanban.db"), "{opis}");
     }
 }

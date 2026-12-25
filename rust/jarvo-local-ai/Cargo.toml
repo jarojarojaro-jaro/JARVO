@@ -11,13 +11,15 @@ jarvo-install-fleet = { path = "../jarvo-install-fleet" }
 jarvo-kanal = { path = "../jarvo-kanal" }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
-rusqlite.workspace = true
 serde_json.workspace = true
 ureq.workspace = true
 url.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
+
+[dev-dependencies]
+jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]
 workspace = true

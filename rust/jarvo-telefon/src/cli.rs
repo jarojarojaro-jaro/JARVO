@@ -12,7 +12,6 @@ use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use chrono::Local;
-use rusqlite::types::Value as SqlValue;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -20,7 +19,6 @@ use jarvo_fundament::json::prawdziwa;
 use jarvo_fundament::proces;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezki::{self, Uklad, WINDOWS};
-use jarvo_fundament::sqlite;
 use jarvo_fundament::system;
 use jarvo_install_fleet::klucze;
 use jarvo_logika_instalacji::android as rdzen_android;
@@ -225,55 +223,6 @@ impl Cli {
     }
 }
 
-fn sql_na_json(v: SqlValue) -> Value {
-    match v {
-        SqlValue::Null => Value::Null,
-        SqlValue::Integer(i) => Value::Number(i.into()),
-        SqlValue::Real(f) => serde_json::Number::from_f64(f)
-            .map(Value::Number)
-            .unwrap_or(Value::Null),
-        SqlValue::Text(s) => Value::String(s),
-        SqlValue::Blob(b) => Value::String(String::from_utf8_lossy(&b).into_owned()),
-    }
-}
-
-fn sql_albo_pusty(v: SqlValue) -> Value {
-    let wartosc = sql_na_json(v);
-    if prawdziwa(&wartosc) {
-        wartosc
-    } else {
-        Value::String(String::new())
-    }
-}
-
-/// `prace.karty_w_toku(baza)` z `hq/plugin/prace.py`: karty `running` albo pusta lista przy braku/błędzie bazy.
-fn prace_karty_w_toku(baza: &Path) -> Result<Vec<Value>, Blad> {
-    if !baza.is_file() {
-        return Ok(Vec::new());
-    }
-    let Ok(db) = sqlite::otworz_ro(baza, Duration::from_secs(2)) else {
-        return Ok(Vec::new());
-    };
-    let wynik = (|| -> Result<Vec<Value>, rusqlite::Error> {
-        let mut stmt =
-            db.prepare("SELECT id, title, assignee FROM tasks WHERE status = 'running' ORDER BY started_at, id")?;
-        let mut rows = stmt.query([])?;
-        let mut lista = Vec::new();
-        while let Some(row) = rows.next()? {
-            let id: SqlValue = row.get(0)?;
-            let tytul: SqlValue = row.get(1)?;
-            let wykonawca: SqlValue = row.get(2)?;
-            let mut mapa = Map::new();
-            mapa.insert("task_id".to_owned(), sql_na_json(id));
-            mapa.insert("tytul".to_owned(), sql_albo_pusty(tytul));
-            mapa.insert("wykonawca".to_owned(), sql_albo_pusty(wykonawca));
-            lista.push(Value::Object(mapa));
-        }
-        Ok(lista)
-    })();
-    Ok(wynik.unwrap_or_default())
-}
-
 impl rdzen_telefon::Operacje<Blad> for Cli {
     fn env_procesu(&mut self) -> Result<Value, Blad> {
         let mut mapa = Map::new();
@@ -300,10 +249,6 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
         self.zrestartuj_brame_cli()
     }
 
-    fn prace_karty_w_toku(&mut self, baza: &Path) -> Result<Vec<Value>, Blad> {
-        prace_karty_w_toku(baza)
-    }
-
     fn strftime(&mut self, fmt: &str) -> Result<String, Blad> {
         Ok(Local::now().format(fmt).to_string())
     }
@@ -320,11 +265,7 @@ impl rdzen_telefon::Operacje<Blad> for Cli {
     }
 
     fn modul_karty_w_toku(&mut self) -> Result<Vec<Value>, Blad> {
-        let u = self.u.clone();
-        match rdzen_telefon::karty_w_toku(self, &u)? {
-            Value::Array(lista) => Ok(lista),
-            _ => Ok(Vec::new()),
-        }
+        rdzen_telefon::karty_w_toku(&self.u)
     }
 
     fn modul_ustaw_w_profilach(&mut self, nowe: Value) -> Result<Vec<String>, Blad> {
