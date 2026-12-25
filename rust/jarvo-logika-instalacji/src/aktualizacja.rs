@@ -50,7 +50,6 @@ pub const MAGAZYN: &str = "jarvo-github";
 pub const PLIK_KLUCZA: [&str; 2] = ["konfig", "github-token"];
 pub const CZAS_INSTALATORA: f64 = 3600.0;
 pub const CZAS_DOCTORA: f64 = 600.0;
-pub const CZAS_RDZENIA: f64 = 1800.0;
 pub const CZAS_ROZGRZEWKI: f64 = 120.0;
 pub const CO_ILE_ROZGRZEWKA: f64 = 10.0;
 pub const CO_ILE_SPRAWDZAC: f64 = 3600.0;
@@ -302,8 +301,6 @@ pub trait Zaleznosci {
     ) -> Result<(i32, Vec<u8>), BladAkt>;
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt>;
     fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt>;
-    fn python_jarva(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt>;
-    fn argumenty_korzenia(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt>;
     fn polecenie_jarva(
         &mut self,
         u: &Uklad,
@@ -367,30 +364,14 @@ pub trait Zaleznosci {
         przerwanie: &mut Przerwanie<'_>,
     ) -> Result<Value, BladAkt>;
 
-    /// Polecenie `jarvo` wersji z katalogu `app` (doctor, instalator): domyślnie interpreter i `app/jarvo/start.py`,
-    /// natywnie binarka `jarvo` wersji obok.
+    /// Polecenie `jarvo` wersji z katalogu `app` (doctor, instalator).
     fn polecenie_wersji(
         &mut self,
         u: &Uklad,
         app: &Path,
         argumenty: &[String],
         env: &Map<String, Value>,
-    ) -> Result<Vec<String>, BladAkt> {
-        let python = self.python_jarva(u)?;
-        let korzen = self.argumenty_korzenia(u, env)?;
-        let start = sciezka_wiele(app, &["jarvo", "start.py"]);
-        let mut argv = vec![
-            tekst_sciezki(&python),
-            "-I".to_owned(),
-            "-u".to_owned(),
-            "-X".to_owned(),
-            "utf8".to_owned(),
-            tekst_sciezki(&start),
-        ];
-        argv.extend(korzen);
-        argv.extend(argumenty.iter().cloned());
-        Ok(argv)
-    }
+    ) -> Result<Vec<String>, BladAkt>;
 
     /// Wykonanie instalatora wersji `app` natywnie; `None` = uruchom polecenie z `polecenie_wersji`. `klucz` GitHuba
     /// (JARVO_TOKEN albo magazyn systemu) jest dla prywatnej kopii repo.
@@ -402,11 +383,6 @@ pub trait Zaleznosci {
         _klucz: Option<&str>,
     ) -> Result<Option<i32>, BladAkt> {
         Ok(None)
-    }
-
-    /// Czy przed instalatorem uruchomić `scripts/rdzen.py zapewnij` (PyO3 tak, natywnie bez Pythona).
-    fn rdzen_python(&mut self) -> bool {
-        true
     }
 
     /// Czy katalog kodu wersji ma komplet plików (domyślnie `jarvo/start.py`).
@@ -3235,7 +3211,7 @@ pub fn przebieg_env(
     z_d(ctx, |d, _| d.env_podprocesu(&u, &env))
 }
 
-/// `_argv`: polecenie `jarvo/start.py` tej instalacji.
+/// `_argv`: polecenie `jarvo` wersji z katalogu `app`.
 pub fn przebieg_argv(
     ctx: &mut Kontekst<'_>,
     ot: &mut dyn Otoczenie,
@@ -3519,46 +3495,6 @@ pub fn przebieg_instalator(
     Ok(kod)
 }
 
-/// `_rdzen`: `scripts/rdzen.py zapewnij` nowej wersji przed instalatorem.
-pub fn przebieg_rdzen(
-    p: &mut Przebieg,
-    ctx: &mut Kontekst<'_>,
-    ot: &mut dyn Otoczenie,
-    z: &mut dyn Zaplecze,
-    app: &Path,
-    skrypt: &Path,
-) -> Result<i32, BladAkt> {
-    let mut env = przebieg_env(ctx, ot, p)?;
-    if let Some(klucz) = przebieg_klucz(p)
-        && !klucz.is_empty()
-    {
-        env.insert("JARVO_TOKEN".into(), Value::String(klucz));
-    }
-    let u = p.u.clone();
-    let python = z_d(ctx, |d, _| d.python_jarva(&u))?;
-    let argv = vec![
-        tekst_sciezki(&python),
-        "-I".to_owned(),
-        "-u".to_owned(),
-        "-X".to_owned(),
-        "utf8".to_owned(),
-        tekst_sciezki(skrypt),
-        "zapewnij".to_owned(),
-    ];
-    match z.strumien(&argv, &env, app, Some(&p.wspolne), CZAS_RDZENIA) {
-        Ok(k) => Ok(k),
-        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
-        Err(e) if czy_oserror(&e) => {
-            podlog_przebiegu(
-                &p.wspolne,
-                &format!("BŁĄD: scripts/rdzen.py się nie uruchomił ({})", e.tekst()),
-            )?;
-            Ok(126)
-        }
-        Err(e) => Err(e),
-    }
-}
-
 /// `_doctor`: `jarvo doctor --json` z odczytem wyniku.
 pub fn przebieg_doctor(
     p: &mut Przebieg,
@@ -3754,24 +3690,6 @@ pub fn przebieg_kroki(
                 return przebieg_nieudana(p, ctx, ot, z, &dane);
             }
             e => return Err(e),
-        }
-    }
-    let skrypt_rdzen = sciezka_wiele(&nowa, &["scripts", "rdzen.py"]);
-    if skrypt_rdzen.is_file() && ctx.d.rdzen_python() {
-        przebieg_log(p, &format!("[Moduł natywny wersji {}]", skroc_znaki(zdalna, 12)))?;
-        let kod = przebieg_rdzen(p, ctx, ot, z, &nowa, &skrypt_rdzen)?;
-        if kod != 0 {
-            let dane = DaneNieudanej {
-                powod: format!(
-                    "moduł natywny jarvo_rdzen nowej wersji (scripts/rdzen.py zapewnij zakończył się kodem {kod}, \
-                     opis wyżej)"
-                ),
-                stara: stara.to_path_buf(),
-                opcje: opcje.clone(),
-                migawka: migawka.clone(),
-                wycofaj: false,
-            };
-            return przebieg_nieudana(p, ctx, ot, z, &dane);
         }
     }
     przebieg_log(p, &format!("[Instalator wersji {}]", skroc_znaki(zdalna, 12)))?;
@@ -5140,7 +5058,6 @@ mod testy {
         pid: i32,
         katalog_aplikacji: Option<PathBuf>,
         python: PathBuf,
-        argumenty_korzenia: Vec<String>,
         polecenie_prefix: Vec<String>,
         ten_sam: bool,
     }
@@ -5178,7 +5095,6 @@ mod testy {
                 pid: 100,
                 katalog_aplikacji: None,
                 python: PathBuf::from("/usr/bin/python3"),
-                argumenty_korzenia: Vec::new(),
                 polecenie_prefix: Vec::new(),
                 ten_sam: false,
             }
@@ -5251,11 +5167,16 @@ mod testy {
         fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
             Ok(self.katalog_aplikacji.clone().unwrap_or_else(|| u.program.join("app")))
         }
-        fn python_jarva(&mut self, _u: &Uklad) -> Result<PathBuf, BladAkt> {
-            Ok(self.python.clone())
-        }
-        fn argumenty_korzenia(&mut self, _u: &Uklad, _env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
-            Ok(self.argumenty_korzenia.clone())
+        fn polecenie_wersji(
+            &mut self,
+            _u: &Uklad,
+            app: &Path,
+            argumenty: &[String],
+            _env: &Map<String, Value>,
+        ) -> Result<Vec<String>, BladAkt> {
+            let mut argv = vec![tekst_sciezki(&app.join("bin").join("jarvo"))];
+            argv.extend_from_slice(argumenty);
+            Ok(argv)
         }
         fn polecenie_jarva(
             &mut self,

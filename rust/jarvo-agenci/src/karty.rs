@@ -91,11 +91,13 @@ impl Zaleznosci for ZaleznosciKart {
         Err(niedostepne())
     }
 
-    fn python_jarva(&mut self, _u: &Uklad) -> Result<PathBuf, BladAkt> {
-        Err(niedostepne())
-    }
-
-    fn argumenty_korzenia(&mut self, _u: &Uklad, _env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
+    fn polecenie_wersji(
+        &mut self,
+        _u: &Uklad,
+        _app: &Path,
+        _argumenty: &[String],
+        _env: &Map<String, Value>,
+    ) -> Result<Vec<String>, BladAkt> {
         Err(niedostepne())
     }
 

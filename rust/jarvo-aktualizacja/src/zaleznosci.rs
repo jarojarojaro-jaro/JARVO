@@ -492,13 +492,17 @@ pub(crate) struct ZaleznosciNatywne {
     start: Instant,
 }
 
+fn argumenty_korzenia(u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
+    instalator::argumenty_korzenia(u, Some(&env_tekst(env))).map_err(blad_i_do_akt)
+}
+
 impl ZaleznosciNatywne {
     pub(crate) fn nowy() -> Self {
         ZaleznosciNatywne { start: Instant::now() }
     }
 
     fn argv_wersji(
-        &mut self,
+        &self,
         u: &Uklad,
         app: &Path,
         argumenty: &[String],
@@ -523,7 +527,7 @@ impl ZaleznosciNatywne {
         };
         let mut argv = vec![program];
         argv.extend(prefiks);
-        argv.extend(self.argumenty_korzenia(u, env)?);
+        argv.extend(argumenty_korzenia(u, env)?);
         argv.extend(argumenty.iter().cloned());
         Ok(argv)
     }
@@ -629,15 +633,6 @@ impl Zaleznosci for ZaleznosciNatywne {
         Ok(katalog_aplikacji_natywny(u))
     }
 
-    fn python_jarva(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt> {
-        python313_instalacji(u)
-    }
-
-    fn argumenty_korzenia(&mut self, u: &Uklad, env: &Map<String, Value>) -> Result<Vec<String>, BladAkt> {
-        let h = env_tekst(env);
-        instalator::argumenty_korzenia(u, Some(&h)).map_err(blad_i_do_akt)
-    }
-
     fn polecenie_jarva(
         &mut self,
         u: &Uklad,
@@ -654,7 +649,7 @@ impl Zaleznosci for ZaleznosciNatywne {
             }
         }
         let mut argv = vec![tekst_sciezki(&binarka_biezaca())];
-        argv.extend(self.argumenty_korzenia(u, env)?);
+        argv.extend(argumenty_korzenia(u, env)?);
         argv.extend(argumenty.iter().cloned());
         Ok(argv)
     }
@@ -1075,10 +1070,6 @@ impl Zaleznosci for ZaleznosciNatywne {
         Err(brak_instalatora(app))
     }
 
-    fn rdzen_python(&mut self) -> bool {
-        false
-    }
-
     fn kod_wersji_ok(&mut self, katalog: &Path) -> bool {
         ma_kod(katalog)
     }
@@ -1234,8 +1225,6 @@ mod testy {
         let blad = d.zainstaluj_wersje(&u, &app, &[], None).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         assert!(blad.tekst().contains("python313"), "{}", blad.tekst());
-        let blad = d.python_jarva(&u).unwrap_err();
-        assert_eq!(blad.typ(), "FileNotFoundError");
     }
 
     #[test]
@@ -1369,14 +1358,16 @@ mod testy {
     }
 
     #[test]
-    fn python_jarva_to_python313_z_narzedzia_nie_binarka() {
+    fn python313_z_narzedzia_nie_binarka() {
         let t = Katalog::nowy();
         let u = uklad(&t.sciezka().join("root"));
-        let mut d = ZaleznosciNatywne::nowy();
-        let blad = d.python_jarva(&u).unwrap_err();
+        let blad = python313_instalacji(&u).unwrap_err();
         assert_eq!(blad.typ(), "FileNotFoundError");
         let python = python313(&u);
-        assert_eq!(tekst_sciezki(&d.python_jarva(&u).unwrap()), tekst_sciezki(&python));
+        assert_eq!(
+            tekst_sciezki(&python313_instalacji(&u).unwrap()),
+            tekst_sciezki(&python)
+        );
     }
 
     #[test]
