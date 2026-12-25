@@ -1084,6 +1084,12 @@
 - Wykonawca, który nie znajdzie pliku z WEJŚCIA, pracuje z treści zadania i pisze o tym jedno zdanie w `risks`, zamiast blokować zadanie.
 - Wybór modelu w rozmowie i na starcie pokazuje tylko podłączonych dostawców i ma na dole „Dodaj model” do Ustawień › Model.
 - Panel bez błędów układu na telefonie: Ustawienia › Dostęp ma tytuł w jednej linii i adres raz (z „Kopiuj”), przyciski mają co najmniej 32 px, „Do:” nie ścina nazwy agenta, a boczna kolumna Aktualizacji nie wychodzi poza okno przy 768 px.
+- Gdy połączenie zerwie się po kliknięciu zgody na płatność, a Ty klikniesz „Odmów”, odmowa zawsze wygrywa.
+- Zgoda na płatność, o której agent już wie, nie znika przez chwilowy błąd bazy.
+- Uszkodzony plik rezerwacji nie oddaje zajętego telefonu ani pulpitu drugiemu zadaniu, a polecenie na dwa telefony rezerwuje oba albo żaden.
+- Odświeżenie strony w trakcie „Uruchom” albo „Podłącz” serwera lokalnego nie przerywa tej pracy i nie wpuszcza drugiej obok.
+- Gdy instalacja przechodzi na mniejszy model, panel dalej pokazuje prędkość i czas do końca.
+- Odpowiedź z karty w Aktualizacjach, ponowiona po błędzie, nie idzie do agenta drugi raz.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

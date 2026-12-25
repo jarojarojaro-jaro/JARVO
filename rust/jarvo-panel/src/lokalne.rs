@@ -229,7 +229,7 @@ struct Stan {
     rozmiary_cache: Mutex<Option<(Instant, Map<String, Value>)>>,
     plan_cache: Mutex<Option<(Instant, Value)>>,
     instalacja: Mutex<Value>,
-    podlacz_zamek: tokio::sync::Mutex<()>,
+    podlacz_zamek: Arc<tokio::sync::Mutex<()>>,
     naprawa_trwa: Mutex<bool>,
 }
 
@@ -267,7 +267,7 @@ impl Stan {
             rozmiary_cache: Mutex::new(None),
             plan_cache: Mutex::new(None),
             instalacja: Mutex::new(stan_instalacji_poczatkowy()),
-            podlacz_zamek: tokio::sync::Mutex::new(()),
+            podlacz_zamek: Arc::default(),
             naprawa_trwa: Mutex::new(false),
         }
     }
@@ -3667,8 +3667,11 @@ impl Tempo {
         let (pobrano, razem) = (bajty(&dane, "pobrano"), bajty(&dane, "razem"));
         let pobiera = matches!(dane["etap"].as_str(), Some("silnik" | "model"));
         let minelo = self.od.elapsed().as_secs_f64();
-        if !pobiera {
+        // mniej niż przedtem: duży model nie zmieścił się w pamięci i mniejszy pobiera się od zera
+        if !pobiera || pobrano < self.pobrano {
             self.bps = 0.0;
+            self.od = Instant::now();
+            self.pobrano = pobrano;
         } else if pobrano > self.pobrano && minelo >= 0.4 {
             let chwilowa = (pobrano - self.pobrano) as f64 / minelo;
             self.bps = if self.bps > 0.0 {
@@ -4130,16 +4133,31 @@ async fn lokalne_stan(State(stan): State<Arc<Stan>>, headers: HeaderMap) -> Resp
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
+/// Zmiana serwera lokalnego, jedna naraz. Osobne zadanie z zamkiem w środku: zerwane połączenie nie przerywa jej w
+/// połowie i nie wpuszcza następnej.
+async fn pod_zamkiem(stan: &Stan, praca: impl Future<Output = Response> + Send + 'static) -> Response {
+    let zamek = stan.podlacz_zamek.clone().lock_owned().await;
+    tokio::spawn(async move {
+        let _zamek = zamek;
+        praca.await
+    })
+    .await
+    .unwrap_or_else(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response())
+}
+
 async fn lokalne_podlacz(State(stan): State<Arc<Stan>>, req: Request) -> Response {
     let body = match czytaj_cialo(req, 2048, waliduj_lokalny).await {
         Ok(b) => b,
         Err(odp) => return odp,
     };
-    let _zamek = stan.podlacz_zamek.lock().await;
-    match podlacz(stan.clone(), body.adres, body.klucz, body.domyslny).await {
-        Ok(v) => crate::odpowiedz_json(200, &v),
-        Err(b) => odpowiedz_bledu_akcji(b, false),
-    }
+    let praca = podlacz(stan.clone(), body.adres, body.klucz, body.domyslny);
+    pod_zamkiem(&stan, async move {
+        match praca.await {
+            Ok(v) => crate::odpowiedz_json(200, &v),
+            Err(b) => odpowiedz_bledu_akcji(b, false),
+        }
+    })
+    .await
 }
 
 async fn lokalne_plan(State(stan): State<Arc<Stan>>, headers: HeaderMap, RawQuery(query): RawQuery) -> Response {
@@ -4314,7 +4332,10 @@ async fn lokalne_uruchom(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     if let Err(odp) = czytaj_cialo(req, 256, waliduj_puste).await {
         return odp;
     }
-    let _zamek = stan.podlacz_zamek.lock().await;
+    pod_zamkiem(&stan.clone(), uruchom(stan)).await
+}
+
+async fn uruchom(stan: Arc<Stan>) -> Response {
     if !stan.dostepne {
         return crate::blad(
             503,
@@ -4435,22 +4456,29 @@ mod testy {
         adres
     }
 
+    /// Układ instalacji jest w zmiennych procesu, więc próba `nazwa` idzie w osobnym: tam wraca jej katalog główny,
+    /// a w procesie testów `None` po udanej próbie.
+    fn w_osobnym_procesie(nazwa: &str) -> Option<PathBuf> {
+        if std::env::var_os("JARVO_PROBA_UKLADU").is_some() {
+            return std::env::var_os("JARVO_ROOT").map(PathBuf::from);
+        }
+        let dom = tempfile::tempdir().unwrap();
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", nazwa, "--nocapture"])
+            .env("JARVO_PROBA_UKLADU", "1")
+            .env("JARVO_ROOT", dom.path())
+            .env("JARVO_REPO", repo)
+            .output()
+            .unwrap();
+        assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+        None
+    }
+
     #[test]
     fn serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu() {
-        const NAZWA: &str = "lokalne::testy::serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu";
-        // układ instalacji jest w zmiennych procesu, więc próba idzie w osobnym
-        let Some(root) = std::env::var_os("JARVO_ROOT").filter(|_| std::env::var_os("JARVO_PROBA_KLUCZA").is_some())
+        let Some(root) = w_osobnym_procesie("lokalne::testy::serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu")
         else {
-            let dom = tempfile::tempdir().unwrap();
-            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAZWA, "--nocapture"])
-                .env("JARVO_PROBA_KLUCZA", "1")
-                .env("JARVO_ROOT", dom.path())
-                .env("JARVO_REPO", repo)
-                .output()
-                .unwrap();
-            assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
             return;
         };
         tokio::runtime::Runtime::new().unwrap().block_on(async {
@@ -4482,6 +4510,117 @@ mod testy {
                 .unwrap();
             assert_eq!(lokalne.ustawienie()["z_kluczem"], true);
         });
+    }
+
+    /// Odświeżona strona zrywa żądanie, a „Podłącz” i „Uruchom” kończą zaczętą pracę, zanim ruszy następna.
+    #[cfg(unix)]
+    #[test]
+    fn zerwane_polaczenie_nie_wpuszcza_drugiej_pracy_z_serwerem_lokalnym() {
+        use std::os::unix::fs::PermissionsExt;
+        let Some(root) =
+            w_osobnym_procesie("lokalne::testy::zerwane_polaczenie_nie_wpuszcza_drugiej_pracy_z_serwerem_lokalnym")
+        else {
+            return;
+        };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let u = uklad_instalacji().unwrap();
+            fs::create_dir_all(&u.dane).unwrap();
+            fs::create_dir_all(&u.stan).unwrap();
+            let stan = Arc::new(Stan::nowy(u.dane.clone(), crate::strumien::Hub::default()));
+            let zadanie = |tresc: Value| {
+                Request::builder()
+                    .method("POST")
+                    .header("content-type", "application/json")
+                    .body(axum::body::Body::from(tresc.to_string()))
+                    .unwrap()
+            };
+
+            let (pytany, odpowiedz) = (
+                Arc::new(tokio::sync::Notify::new()),
+                Arc::new(tokio::sync::Semaphore::new(0)),
+            );
+            let (pytany2, odpowiedz2) = (pytany.clone(), odpowiedz.clone());
+            let modele = move || async move {
+                pytany2.notify_one();
+                let _wolno = odpowiedz2.acquire().await;
+                r#"{"data": [{"id": "qwen-8b", "context_length": 4096}]}"#
+            };
+            let gniazdo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(gniazdo, Router::new().route("/v1/models", get(modele))).await });
+            let klik = tokio::spawn(lokalne_podlacz(
+                State(stan.clone()),
+                zadanie(serde_json::json!({"adres": adres})),
+            ));
+            pytany.notified().await;
+            klik.abort();
+            let _ = klik.await;
+            assert!(
+                stan.podlacz_zamek.try_lock().is_err(),
+                "podłączanie trwa, a drugie może ruszyć"
+            );
+            odpowiedz.add_permits(1);
+            drop(stan.podlacz_zamek.lock().await);
+            assert_eq!(
+                ustawienie(&stan)["adres"],
+                adres.as_str(),
+                "podłączanie urwane w połowie"
+            );
+
+            let (serwer, slad) = (root.join("llama-server"), root.join("slad"));
+            let skrypt = format!(
+                "#!/bin/sh\necho start >> '{0}'\nsleep 2\necho koniec >> '{0}'\nexit 3\n",
+                slad.display()
+            );
+            fs::write(&serwer, skrypt).unwrap();
+            fs::set_permissions(&serwer, fs::Permissions::from_mode(0o755)).unwrap();
+            let usluga = serde_json::json!({"argv": [serwer], "binarka": serwer, "adres": "http://127.0.0.1:9/v1"});
+            fs::write(u.stan.join(PLIK_USLUGI), usluga.to_string()).unwrap();
+            let uruchom = || tokio::spawn(lokalne_uruchom(State(stan.clone()), zadanie(serde_json::json!({}))));
+            let klik = uruchom();
+            while !slad.exists() {
+                assert!(!klik.is_finished());
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            klik.abort();
+            let _ = klik.await;
+            uruchom().await.unwrap();
+            let slad = fs::read_to_string(&slad).unwrap();
+            let kroki: Vec<&str> = slad.lines().collect();
+            assert!(
+                kroki.chunks(2).all(|k| k == ["start", "koniec"]),
+                "dwa serwery naraz: {kroki:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn predkosc_i_czas_wracaja_przy_mniejszym_modelu() {
+        let dom = tempfile::tempdir().unwrap();
+        let stan = Stan::nowy(dom.path().to_path_buf(), crate::strumien::Hub::default());
+        let widac = |pole: &str| stan.instalacja.lock().unwrap()[pole].clone();
+        let porcja = |etap: &str, gb: i64, razem: i64| {
+            serde_json::json!({"etap": etap, "opis": "", "opis_en": "",
+                "pobrano": gb * 1_000_000_000, "razem": razem * 1_000_000_000})
+        };
+        zainstaluj_w_tle(&stan, false, |postep| {
+            std::thread::sleep(Duration::from_millis(420));
+            postep(porcja("model", 14, 14))?;
+            postep(porcja("uruchamianie", 14, 14))?;
+            // 14 GB nie zmieściło się w pamięci, więc instalator pobiera od zera model 7 GB
+            postep(porcja("model", 0, 7))?;
+            assert_eq!((widac("predkosc_bps"), widac("eta_s")), (Value::from(0), Value::Null));
+            std::thread::sleep(Duration::from_millis(420));
+            postep(porcja("model", 3, 7))?;
+            assert!(
+                widac("predkosc_bps").as_i64().unwrap() > 1_000_000,
+                "{}",
+                widac("predkosc_bps")
+            );
+            assert!(widac("eta_s").as_i64().is_some_and(|s| s >= 1), "{}", widac("eta_s"));
+            Ok(serde_json::json!({"ok": true, "model": "Qwen", "adres": ADRES}))
+        });
+        assert_eq!(widac("etap"), "gotowe");
     }
 
     #[test]

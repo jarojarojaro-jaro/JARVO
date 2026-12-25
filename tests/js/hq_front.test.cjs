@@ -1225,7 +1225,7 @@ const odpowiedziAkt = () => {
   ctx.window = { addEventListener() {} };
   const czytaj = (f) => fs.readFileSync(path.join(SRC, f), "utf8");
   vm.runInContext(PRZED + ["10-api.js", ...PLIKI, "16-akcje.js"].filter((f) => ["04-i18n.js", "10-api.js", "14-czas.js", "13-markdown.js", "64-raporty.js"].includes(f)).map(czytaj).join("\n")
-    + `\nconst Pisanie = { klucz: () => "karta-0001" }, akcje = { wyslij: ({ watek, ...c }) => api.rozmowy.wyslij(watek, c).then(() => watek, () => null) };
+    + `\nlet nr = 0; const Pisanie = { klucz: () => "karta-000" + ++nr }, akcje = { wyslij: ({ watek, ...c }) => api.rozmowy.wyslij(watek, c).then(() => watek, () => null) };
     ;Object.assign(globalThis, { Odpowiedzi, SzkiceAkt, kluczAkt, T });`, ctx);
   ctx.T.wymus = "pl";
   Object.assign(w, { ctx, schowaj: () => { dok.hidden = true; w.widocznosc(); }, chwila: () => new Promise((ok) => setTimeout(ok, 5)) });
@@ -1255,6 +1255,17 @@ ASYNC_AKT.push(async () => {
   w.schowaj(); await w.chwila();
   assert.ok(w.toasty.length > 0);
   assert.strictEqual(w.ctx.SzkiceAkt.get(w.ctx.kluczAkt(k, [1])), "Warszawa");
+  // ponowiona odpowiedź to dla agenta ta sama wiadomość, także gdy redaktor zdążył zmienić tytuł sprawy
+  w = odpowiedziAkt();
+  const dobrze = w.odp, odpowiedz = async (karta, odp) => { w.ctx.Odpowiedzi.dodaj(karta, [1], odp, r); w.schowaj(); await w.chwila(); return w.zadania.filter((z) => z.cialo).pop().cialo; };
+  w.odp = async () => ({ ok: false, status: 503, json: async () => ({ blad: { kod: "archiwum", komunikat: "Baza zajęta." } }) });
+  const pierwsza = await odpowiedz(k, "Warszawa");
+  eq(await odpowiedz({ ...k, tytul: { pl: "Faktura za prąd" } }, "Warszawa"), pierwsza);
+  assert.notStrictEqual((await odpowiedz(k, "Kraków")).klucz, pierwsza.klucz, "inna treść to nowa wiadomość");
+  const trzecia = await odpowiedz(k, "Gdynia");
+  w.odp = dobrze;
+  assert.strictEqual((await odpowiedz(k, "Gdynia")).klucz, trzecia.klucz);
+  assert.notStrictEqual((await odpowiedz(k, "Gdynia")).klucz, trzecia.klucz, "po udanej wysyłce ta sama treść to nowa wiadomość");
 });
 test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do agenta", () => {
   const k = (rodzaj) => ({ rodzaj });

@@ -4,8 +4,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime};
 
-use jarvo_zgody::{urzadzenia, ustaw_zwrotny};
+use jarvo_zgody::{KontekstZwrotny, urzadzenia, ustaw_zwrotny};
 use serde_json::{Value, json};
 
 static LICZNIK: AtomicU32 = AtomicU32::new(0);
@@ -31,6 +32,45 @@ impl Drop for Temp {
     }
 }
 
+/// Adresy telefonów wszystkich prób: mapa z `telefon.json` jest wspólna dla procesu.
+fn telefony() -> String {
+    json!({"adresy": {"third": "127.0.0.2:5555", "second": "127.0.0.3:5555"}}).to_string()
+}
+
+/// Pusta instalacja z dwoma telefonami; oddaje też ścieżkę pliku rezerwacji.
+fn dom_z_telefonami(t: &Temp) -> (KontekstZwrotny, PathBuf) {
+    let home = t.p().join("dane").join("profiles").join("jarvo");
+    let stan = t.p().join("stan");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&stan).unwrap();
+    fs::write(stan.join("telefon.json"), telefony()).unwrap();
+    let home = home.to_string_lossy().into_owned();
+    let kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, _: Value| match nazwa {
+        "hermes_home" => Ok(Value::String(home.clone())),
+        _ => Ok(Value::Null),
+    }));
+    (kontekst, stan.join("telefon-zadania.json"))
+}
+
+fn stuknij_third() -> Option<Value> {
+    urzadzenia::telefon_wolny("mcp__phone__act", &json!({"phone": "third"}), "", "s1")
+}
+
+/// Plik nieruszany dłużej, niż trwa każda rezerwacja.
+fn postarz(plik: &Path) {
+    let dawno = SystemTime::now() - Duration::from_secs_f64(urzadzenia::ZAJETY_S + 60.0);
+    fs::File::options()
+        .write(true)
+        .open(plik)
+        .unwrap()
+        .set_modified(dawno)
+        .unwrap();
+}
+
+fn rezerwacje(plik: &Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(plik).unwrap()).unwrap()
+}
+
 #[test]
 fn sonda_ciala_bez_serwera_falsz() {
     let t = Temp::nowy();
@@ -38,11 +78,7 @@ fn sonda_ciala_bez_serwera_falsz() {
     fs::create_dir_all(&home).unwrap();
     let stan = t.p().join("stan");
     fs::create_dir_all(&stan).unwrap();
-    fs::write(
-        stan.join("telefon.json"),
-        json!({"adresy": {"third": "127.0.0.2:5555"}}).to_string(),
-    )
-    .unwrap();
+    fs::write(stan.join("telefon.json"), telefony()).unwrap();
     let home_tekst = home.to_string_lossy().into_owned();
     let here_tekst = t.p().join("wtyczka").to_string_lossy().into_owned();
     let _kontekst = ustaw_zwrotny(Box::new(move |nazwa: &str, _argumenty: Value| match nazwa {
@@ -108,4 +144,62 @@ fn bez_zapisu_albo_zamka_rezerwacji_urzadzenie_nie_jest_wolne() {
         let pulpit = urzadzenia::jeden_pulpit("pulpit", &json!({"akcja": "klik"}), "", "s1");
         assert_eq!(pulpit.expect("pulpit bez rezerwacji")["action"], "block", "{zepsuty}");
     }
+}
+
+#[test]
+fn nieczytelne_rezerwacje_nie_oddaja_zajetych_urzadzen() {
+    let teraz = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_secs_f64();
+    let urwany = format!(r#"{{"second": {{"klucz": "sesja:s2", "t": {teraz}}}, "pul"#);
+    let zly_czas = r#"{"third": {"klucz": "sesja:s2", "t": "przed chwilą"}}"#;
+    for tresc in [urwany.as_str(), "", "[]", zly_czas] {
+        let t = Temp::nowy();
+        let (_kontekst, plik) = dom_z_telefonami(&t);
+        fs::write(&plik, tresc).unwrap();
+        assert_eq!(stuknij_third().expect(tresc)["action"], "block", "{tresc}");
+        assert_eq!(fs::read_to_string(&plik).unwrap(), tresc, "cudze rezerwacje nadpisane");
+        // po 10 minutach żadna rezerwacja z tego pliku już nie trwa, więc urządzenia wracają same
+        postarz(&plik);
+        assert_eq!(stuknij_third(), None, "{tresc}");
+        assert_eq!(rezerwacje(&plik)["third"]["klucz"], "sesja:s1", "{tresc}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn blad_odczytu_rezerwacji_blokuje_urzadzenie() {
+    let t = Temp::nowy();
+    let (_kontekst, plik) = dom_z_telefonami(&t);
+    // dowiązanie do samego siebie: odczyt zawsze kończy się błędem systemu innym niż „nie ma pliku”
+    std::os::unix::fs::symlink(&plik, &plik).unwrap();
+    assert_eq!(
+        stuknij_third().expect("telefon bez odczytu rezerwacji")["action"],
+        "block"
+    );
+}
+
+#[test]
+fn polecenie_na_dwa_telefony_rezerwuje_oba_albo_zaden() {
+    let t = Temp::nowy();
+    let (_kontekst, plik) = dom_z_telefonami(&t);
+    let oba =
+        json!({"command": "adb -s 127.0.0.2:5555 shell input tap 1 2 && adb -s 127.0.0.3:5555 shell input tap 1 2"});
+    let stuknij_oba = || urzadzenia::telefon_wolny("terminal", &oba, "", "s1");
+    assert_eq!(urzadzenia::zajmij_zasob("second", "sesja:s2").unwrap(), None);
+    let blok = stuknij_oba().expect("zajęty telefon");
+    assert!(blok["message"].as_str().unwrap().contains("Telefon second"), "{blok}");
+    assert_eq!(
+        rezerwacje(&plik).get("third"),
+        None,
+        "zarezerwowany przez polecenie, które nie ruszyło"
+    );
+    fs::remove_file(&plik).unwrap();
+    assert_eq!(stuknij_oba(), None);
+    let zapis = rezerwacje(&plik);
+    assert!(
+        ["third", "second"].iter().all(|x| zapis[*x]["klucz"] == "sesja:s1"),
+        "{zapis}"
+    );
 }
