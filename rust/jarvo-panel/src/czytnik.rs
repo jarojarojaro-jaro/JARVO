@@ -1,12 +1,11 @@
 //! Czytnik sesji Hermesa do osi rozmów panelu (`hq/plugin/czytnik.py`): wiersze jednej sesji ze `state.db`
 //! profilu, tylko do odczytu, bez Pythona.
 //!
-//! Drogą główną jest projekcja Hermesa 1.0.8 przeniesiona do Rusta (`projekcja::projektuj`, widoczna też
-//! jako `projektuj`): wiersze widoku DISPLAY ze `state.db` (widoczne, bez `model_only`, grupowanie po
+//! Projekcja Hermesa 1.0.8 jest w `projekcja::projektuj`: wiersze widoku DISPLAY ze `state.db` (widoczne, bez
+//! `model_only`, grupowanie po
 //! `display_order` przy pełnym indeksie albo deduplikacja po tożsamości w starych sesjach), streszczenia
-//! kompresji, sterowanie, nieudane tury i kontekst tury w wierszu użytkownika. Gdy
-//! projekcja zawiedzie, czytnik przechodzi na drogę zapasową (`czytaj_zapasowo`). Wyjście tekstowe jest
-//! redagowane `crate::utajnij`.
+//! kompresji, nieudane tury i kontekst tury w wierszu użytkownika. Wyjście tekstowe jest redagowane
+//! `crate::utajnij`.
 
 mod projekcja;
 mod przyrost;
@@ -35,9 +34,6 @@ use serde_json::{Map, Number, Value};
 
 const PRZEDROSTKI_STRESZCZENIA: [&str; 2] = ["[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:"];
 const GRANICA_SCALENIA: &str = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
-const NAGLOWEK_SCALENIA: &str = "[PRIOR CONTEXT — for reference only; not a new message]";
-const KONIEC_STRESZCZENIA: &str =
-    "--- END OF CONTEXT SUMMARY — respond to the message below, not the summary above ---";
 const NIEUDANA_TURA: [&str; 4] = [
     concat!(
         "Your request was not processed. ",
@@ -263,10 +259,7 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
     }
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        out.push(match przyrost::czytaj(&conn, &sciezka, sid) {
-            Ok(sesja) => sesja,
-            Err(_) => SesjaCzytnika::nowa(sid, czytaj_zapasowo(&conn, sid)?),
-        });
+        out.push(przyrost::czytaj(&conn, &sciezka, sid)?);
     }
     let out = Arc::new(out);
     if let Some(wersja) = wersja {
@@ -558,32 +551,6 @@ pub(crate) fn stan_sesji(conn: &Connection, sesje: &[String]) -> rusqlite::Resul
     Ok((max_id, stmt.query_row(rusqlite::params_from_iter(sesje), |r| r.get(0))?))
 }
 
-fn czytaj_zapasowo(conn: &Connection, sesja_id: &str) -> Result<Option<Vec<Value>>, Blad> {
-    let istnieje = conn
-        .query_row(
-            "SELECT 1 FROM sessions WHERE id = ?",
-            rusqlite::params![sesja_id],
-            |_| Ok(1i64),
-        )
-        .optional()?
-        .is_some();
-    if !istnieje {
-        return Ok(None);
-    }
-    conn.execute_batch("BEGIN")?;
-    let wiersze = wiersze_widoku(conn, sesja_id);
-    let _ = conn.execute_batch("ROLLBACK");
-    let wiersze = wiersze?;
-    let mut out = Vec::with_capacity(wiersze.len());
-    for w in wiersze {
-        let m = jak_hermes(w);
-        let m = projektuj_zapasowo(m);
-        out.push(normalizuj(m, sesja_id)?);
-    }
-    Ok(Some(out))
-}
-
-/// Droga główna czytnika: wiersze widoku DISPLAY (jak `open_persistence_reader`) i pełna projekcja Hermesa.
 fn ma_pelny_indeks(conn: &Connection, sesja_id: &str, kolumny: &HashSet<String>) -> Result<bool, Blad> {
     if !kolumny.contains("display_order") || !kolumny.contains("display_identity") {
         return Ok(false);
@@ -903,27 +870,6 @@ fn jest_podsumowaniem(m: &Map<String, Value>) -> bool {
     m.get("_compressed_summary").is_some_and(prawdziwa) || m.get("content").is_some_and(czy_streszczenie)
 }
 
-fn bez_przekazania(content: &Value) -> Option<String> {
-    let Value::String(s) = content else {
-        return None;
-    };
-    let przed = if let Some((lewo, _)) = s.split_once(GRANICA_SCALENIA) {
-        let mut p = system::py_strip(lewo).to_owned();
-        if p.starts_with(NAGLOWEK_SCALENIA) {
-            let reszta = p[NAGLOWEK_SCALENIA.len()..]
-                .trim_start_matches(system::py_isspace)
-                .to_owned();
-            p = reszta;
-        }
-        p
-    } else if let Some((_, prawo)) = s.split_once(KONIEC_STRESZCZENIA) {
-        prawo.trim_start_matches(system::py_isspace).to_owned()
-    } else {
-        String::new()
-    };
-    if przed.is_empty() { None } else { Some(przed) }
-}
-
 fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Value {
     let rodzaj = if prawdziwa(display_kind) {
         Some(tekst_pythona(display_kind))
@@ -965,35 +911,6 @@ fn jak_hermes(mut m: Map<String, Value>) -> Map<String, Value> {
         && !v.is_null()
     {
         *v = meta(v).map_or(Value::Null, Value::Object);
-    }
-    m
-}
-
-fn projektuj_zapasowo(mut m: Map<String, Value>) -> Map<String, Value> {
-    let tresc = m.get("content").cloned().unwrap_or(Value::Null);
-    let brak_rodzaju = !m.get("display_kind").is_some_and(prawdziwa);
-    let assistant = matches!(m.get("role"), Some(Value::String(s)) if s == "assistant");
-    let nieudana = match &tresc {
-        Value::String(s) => NIEUDANA_TURA.iter().any(|komunikat| system::py_strip(s) == *komunikat),
-        _ => false,
-    };
-    if brak_rodzaju && assistant && nieudana {
-        m.insert("display_kind".to_owned(), Value::String("failed_turn".to_owned()));
-    }
-    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&tresc);
-    if !podsumowanie {
-        return m;
-    }
-    match bez_przekazania(&tresc) {
-        None => {
-            if !m.get("display_kind").is_some_and(prawdziwa) {
-                m.insert("display_kind".to_owned(), Value::String("hidden".to_owned()));
-            }
-        }
-        Some(widok) => {
-            m.insert("display_content".to_owned(), Value::String(widok));
-            m.remove("display_kind");
-        }
     }
     m
 }
