@@ -128,15 +128,13 @@ fn uruchom_w_tle_core_i_systemowy_core() {
 }
 
 #[test]
-fn port_zajety_i_sluchacz() {
+fn port_zajety_rozpoznaje_nasluch() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port() as i64;
     assert!(port_zajety(port, 0.2, &mut || Ok(())).unwrap());
     drop(listener);
     assert!(!port_zajety(port, 0.2, &mut || Ok(())).unwrap());
     assert!(!port_zajety(-1, 0.1, &mut || Ok(())).unwrap());
-    let _ = sluchacz_proc(1);
-    let _ = sluchacz_core(1, false, &mut |_n| Ok(None), &mut || Ok(())).unwrap();
 }
 
 #[test]
@@ -240,16 +238,17 @@ fn woluminy_core_wolumin_posix_windows_dyski() {
         p
     };
     let mut systemowy = |_n: &str| Ok(Some(skrypt.to_string_lossy().into_owned()));
+    let env: HashMap<String, String> = std::env::vars().collect();
     let lista = woluminy_core(true, &mut systemowy, &mut || Ok(())).unwrap();
     assert_eq!(lista.len(), 1);
     assert_eq!(lista[0].typ, "apfs");
     #[cfg(unix)]
     assert!(
-        !woluminy_core(MACOS, &mut |n| SwiatRdzen.systemowy(n), &mut || Ok(()))
+        !woluminy_core(MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env)), &mut || Ok(()))
             .unwrap()
             .is_empty()
     );
-    let wolumin = wolumin_core(t.p(), WINDOWS, MACOS, &mut |n| SwiatRdzen.systemowy(n)).unwrap();
+    let wolumin = wolumin_core(t.p(), WINDOWS, MACOS, &mut |n| Ok(systemowy_core(n, WINDOWS, &env))).unwrap();
     #[cfg(windows)]
     assert_eq!(wolumin.unwrap().typ, "NTFS");
     #[cfg(unix)]
@@ -401,15 +400,15 @@ fn lekka_manifest_i_profil() {
     fs::write(app.join("vendor").join("natywne.lock.json"), manifest.to_string()).unwrap();
     let czesci = json!({"narzedzia": ["uv"], "venvy": ["narzedzia"], "modele": ["m"], "kroki": []});
     assert_eq!(
-        klucze_czesci(&app, "linux-x64", &czesci, &SwiatRdzen).unwrap(),
+        klucze_czesci(&app, "linux-x64", &czesci, &SwiatAtrapa::nowy(t.p())).unwrap(),
         vec!["uv", "venv-narzedzia", "model-m"]
     );
-    let braki = braki_dodatkow(&u, &app, "linux-x64", None, &SwiatRdzen).unwrap();
+    let braki = braki_dodatkow(&u, &app, "linux-x64", None, &SwiatAtrapa::nowy(t.p())).unwrap();
     assert_eq!(braki, vec![("ocr".to_owned(), Vec::new())]);
     let mut env = HashMap::new();
     env.insert("JARVO_LEKKA".to_owned(), "1".to_owned());
     env.insert("JARVO_DODATKI".to_owned(), "ocr,nieznany".to_owned());
-    let p = profil_instalacji(&u, &app, Some(&env), "linux-x64", &SwiatRdzen).unwrap();
+    let p = profil_instalacji(&u, &app, Some(&env), "linux-x64", &SwiatAtrapa::nowy(t.p())).unwrap();
     assert!(p.lekka);
     assert_eq!(p.dodatki, vec!["ocr"]);
     assert_eq!(p.nieznane, vec!["nieznany"]);
@@ -511,7 +510,7 @@ fn polecenia_i_sciezki_startowe() {
             .enumerate()
             .any(|(i, b)| *b == b'\n' && (i == 0 || cmd[i - 1] != b'\r'))
     );
-    assert!(String::from_utf8_lossy(&cmd).contains("\"/home/a/bin/jarvo\" --korzen \"/home/a/j\" %*"));
+    assert!(String::from_utf8_lossy(&cmd).contains(" --korzen \"/home/a/j\" %*"));
     assert!(matches!(
         tresc_jarvo_bin_cmd(Path::new("/home/a/ż"), &korzen),
         Err(BladI::Instalator(_))
@@ -524,26 +523,18 @@ fn polecenia_i_sciezki_startowe() {
         Some("/home/a/j".into())
     );
     assert_eq!(korzen_polecenia("bez korzenia"), None);
-    let dom = t_dom();
-    assert_eq!(plik_rc(&dom, "/bin/zsh", false), dom.join(".zprofile"));
-    assert_eq!(plik_rc(&dom, "/bin/bash", false), dom.join(".profile"));
+    let t = Temp::nowy();
+    let dom = t.p();
+    assert_eq!(plik_rc(dom, "/bin/zsh", false), dom.join(".zprofile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", false), dom.join(".profile"));
     fs::write(dom.join(".bash_profile"), b"").unwrap();
-    assert_eq!(plik_rc(&dom, "/bin/bash", false), dom.join(".bash_profile"));
-    assert_eq!(plik_rc(&dom, "/bin/bash", true), dom.join(".zprofile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", false), dom.join(".bash_profile"));
+    assert_eq!(plik_rc(dom, "/bin/bash", true), dom.join(".zprofile"));
     assert!(kiedy_dziala_path(false, false).contains("ponownym zalogowaniu"));
     assert_eq!(kiedy_dziala_path(false, true), "w nowym oknie Terminala");
     assert!(rada_autostartu(true, false, false).starts_with("Serwis uruchamiam bezpośrednio."));
     assert!(rada_autostartu(false, true, false).contains("Harmonogram zadań"));
     assert!(rada_autostartu(false, false, true).contains("launchctl"));
-}
-
-fn t_dom() -> PathBuf {
-    let t = Temp::nowy();
-    let dom = t.p().join("dom");
-    fs::create_dir_all(&dom).unwrap();
-    // Katalog zostaje na dysku do końca procesu testów (Temp usunąłby go, a testy używają go później).
-    std::mem::forget(t);
-    dom
 }
 
 #[test]

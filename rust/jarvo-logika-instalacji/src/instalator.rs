@@ -15,7 +15,7 @@ use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use serde_json::{Map, Value};
 
@@ -175,12 +175,12 @@ pub const CZESCI: [&str; 4] = ["program", "dane", "cache", "build"];
 pub const PROG_SPRZATANIA: i64 = MB;
 pub const SWIEZE_S: f64 = 15.0 * 60.0;
 
-/// Rodzina wyjątku Pythona, z której instalator wybiera obsługę.
+/// Rodzina błędu, z której instalator wybiera obsługę.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kategoria {
-    OSError,
-    ValueError,
-    KeyError,
+    System,
+    Wartosc,
+    BrakKlucza,
 }
 
 /// Błąd operacji instalatora: błąd rdzenia albo wyjątek instalatora.
@@ -238,32 +238,32 @@ impl BladI {
     fn kategoria(&self) -> Option<Kategoria> {
         match self {
             BladI::Rdzen(b) => match b {
-                Blad::System { .. } => Some(Kategoria::OSError),
+                Blad::System { .. } => Some(Kategoria::System),
                 Blad::Komunikat { rodzaj, .. } => match rodzaj {
                     Rodzaj::System | Rodzaj::BrakPliku | Rodzaj::PlikIstnieje | Rodzaj::Zajety => {
-                        Some(Kategoria::OSError)
+                        Some(Kategoria::System)
                     }
-                    Rodzaj::ZlaWartosc => Some(Kategoria::ValueError),
-                    Rodzaj::BrakKlucza => Some(Kategoria::KeyError),
+                    Rodzaj::ZlaWartosc => Some(Kategoria::Wartosc),
+                    Rodzaj::BrakKlucza => Some(Kategoria::BrakKlucza),
                     _ => None,
                 },
-                Blad::Json { .. } | Blad::Utf8 { .. } => Some(Kategoria::ValueError),
+                Blad::Json { .. } | Blad::Utf8 { .. } => Some(Kategoria::Wartosc),
             },
-            BladI::TimeoutProcesu { .. } => Some(Kategoria::OSError),
+            BladI::TimeoutProcesu { .. } => Some(Kategoria::System),
             _ => None,
         }
     }
 
     pub fn czy_oserror(&self) -> bool {
-        self.kategoria() == Some(Kategoria::OSError)
+        self.kategoria() == Some(Kategoria::System)
     }
 
     pub fn czy_value_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::ValueError)
+        self.kategoria() == Some(Kategoria::Wartosc)
     }
 
     pub fn czy_key_error(&self) -> bool {
-        self.kategoria() == Some(Kategoria::KeyError)
+        self.kategoria() == Some(Kategoria::BrakKlucza)
     }
 
     pub fn czy_blad_ukladu(&self) -> bool {
@@ -553,12 +553,6 @@ pub trait Swiat {
 }
 
 // --------------------------------------------------------------------------- dane JSON, ścieżki i przerwania
-
-fn czas_epoka() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0.0, |d| d.as_secs_f64())
-}
 
 /// `int(x)` z wartości JSON; `None`, gdy nie da się (jak ValueError/TypeError).
 fn int_wartosci(v: &Value) -> Option<i64> {
@@ -5023,7 +5017,7 @@ impl Stan {
             Krok::Tesseract => self.tesseract(swiat, log),
             Krok::NodeFloty => self.node_floty(swiat, log),
             Krok::Spis => self.spis_narzedzi(swiat, log),
-            Krok::Wersja => self.wersja_jarva(swiat, log),
+            Krok::Wersja => self.wersja_jarva(log),
             Krok::Hermes => self.hermes(swiat, log),
             Krok::Front => self.front(swiat, log),
             Krok::Konfiguracja => self.konfiguracja(swiat, log),
@@ -5984,11 +5978,7 @@ impl Stan {
         Ok(())
     }
 
-    pub fn wersja_jarva(
-        &mut self,
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-    ) -> Result<(), BladI> {
+    pub fn wersja_jarva(&mut self, log: &mut dyn FnMut(&str) -> Result<(), BladI>) -> Result<(), BladI> {
         if !ma_kod(&self.app) {
             return Err(BladI::Instalator(format!(
                 "{} nie wygląda na kod Jarva (brak vendor/natywne.lock.json ani jarvo/start.py)",
