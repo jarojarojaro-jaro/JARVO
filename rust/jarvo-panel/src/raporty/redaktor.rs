@@ -844,8 +844,10 @@ impl Archiwum {
     /// Lista dla widoku: sprawy według miejsca, od najważniejszej.
     pub(super) fn aktualizacje(&self) -> Result<Value, BladArchiwum> {
         let teraz = self.zegar();
-        let mut wewn = self.blokada();
-        let db = self.baza(&mut wewn.db)?;
+        // Lista czyta też rozmowy i stan prac, a te potrafią czekać na zapis. Ma więc własne połączenie do odczytu, żeby
+        // reszta panelu nie stała za jej blokadą; ta służy tylko założeniu bazy.
+        self.baza(&mut self.blokada().db)?;
+        let db = &do_odczytu(&self.plik)?;
         let mut wszystkie = sprawy(db, teraz - PAMIEC_SPRAW_S)?;
         let brief = self.brief(db, &wszystkie, teraz)?;
         let na_rano = self.na_rano(db, teraz)?;
@@ -1872,6 +1874,24 @@ mod testy {
         p.zapisz(&s);
         p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
         assert_eq!(p.grupa("w_toku").len(), 1);
+    }
+
+    #[test]
+    fn zajeta_baza_rozmow_nie_zatrzymuje_archiwum() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        rozmowy(&p, "");
+        p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+        let zapis = Connection::open(p.kat.path().join("rozmowy.db")).unwrap();
+        zapis.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        std::thread::scope(|s| {
+            let lista = s.spawn(|| p.a.aktualizacje().unwrap());
+            std::thread::sleep(Duration::from_millis(300));
+            let start = Instant::now();
+            p.a.licznik().unwrap();
+            assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
+            lista.join().unwrap();
+        });
     }
 
     #[test]

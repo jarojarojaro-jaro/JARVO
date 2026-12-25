@@ -125,7 +125,8 @@ impl Archiwum {
         red::kolejnosc(&mut karty, teraz);
         // pilne pytanie prowadzi swojego agenta na początek
         karty.sort_by_key(|s| s.karta.termin(teraz).is_none_or(|t| t - teraz > DZIEN_S));
-        let slowa = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
+        let mut slowa = dopiski(&self.plik.with_file_name("rozmowy.db"), teraz - PAMIEC_SPRAW_S);
+        slowa.retain(red::cos_odpuszcza);
         let niepewne = self.niepewne(db, &raporty, wszystkie, &slowa, teraz)?;
         let mut kolej: Vec<&str> = Vec::new();
         for p in karty

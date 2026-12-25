@@ -729,6 +729,11 @@ pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
     !nazwy.is_empty() && dopiski.iter().any(|d| odpuszcza(d, &nazwy))
 }
 
+/// Czy w tej wiadomości właściciel w ogóle coś odpuszcza: sito na tysiące wiadomości przed porównywaniem nazw.
+pub fn cos_odpuszcza(d: &Dopisek) -> bool {
+    ODPUSCIL.is_match(&d.tekst) || TAKIE_SPRAWY.is_match(&d.tekst)
+}
+
 fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
     let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
