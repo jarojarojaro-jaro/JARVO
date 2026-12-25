@@ -191,15 +191,31 @@ static SOCIAL_RE: LazyLock<Wzory> = LazyLock::new(|| {
 static TECH_RE: LazyLock<Wzory> =
     LazyLock::new(|| TECH.iter().map(|(n, w)| (*n, regex(&w.to_ascii_lowercase()))).collect());
 
-/// Błąd wywołania zależności `lowca_lib` z rozróżnieniem wyjątków Pythona.
+/// Błąd wywołania zależności `lowca_lib`.
 #[derive(Debug)]
 pub enum BladLowcy {
     /// `ConnectionError` z `lowca_lib.http`.
     Polaczenie(String),
     /// `lowca_lib.Blokada` z `lowca_lib.http`.
     Blokada(String),
-    /// Inny wyjątek Pythona zapamiętany w wiązaniu.
-    Python,
+    /// Każdy inny błąd, np. zapis pamięci odpowiedzi.
+    Inny(Blad),
+}
+
+impl From<Blad> for BladLowcy {
+    fn from(blad: Blad) -> Self {
+        match blad {
+            Blad::Komunikat {
+                rodzaj: Rodzaj::Polaczenie,
+                tekst,
+            } => BladLowcy::Polaczenie(tekst),
+            Blad::Komunikat {
+                rodzaj: Rodzaj::LowcaBlokada | Rodzaj::Blokada,
+                tekst,
+            } => BladLowcy::Blokada(tekst),
+            inny => BladLowcy::Inny(inny),
+        }
+    }
 }
 
 /// Błąd modułu strony z rodzajem wyjątku Pythona.
@@ -211,8 +227,6 @@ pub enum BladStrony {
     Polaczenie(String),
     /// `lowca_lib.Blokada`: odmowa albo ochrona antybotowa.
     Blokada(String),
-    /// Wyjątek Pythona zależności zapamiętany w wiązaniu.
-    Python,
     /// Przerwanie sygnałem (Ctrl+C).
     Przerwanie(io::Error),
 }
@@ -228,7 +242,7 @@ impl From<BladLowcy> for BladStrony {
         match blad {
             BladLowcy::Polaczenie(e) => BladStrony::Polaczenie(e),
             BladLowcy::Blokada(e) => BladStrony::Blokada(e),
-            BladLowcy::Python => BladStrony::Python,
+            BladLowcy::Inny(e) => BladStrony::Rdzen(e),
         }
     }
 }
@@ -2685,7 +2699,7 @@ mod testy {
                 Some(Ok((kod, tresc))) => Ok((*kod, tresc.clone())),
                 Some(Err(BladLowcy::Polaczenie(t))) => Err(BladLowcy::Polaczenie(t.clone())),
                 Some(Err(BladLowcy::Blokada(t))) => Err(BladLowcy::Blokada(t.clone())),
-                Some(Err(BladLowcy::Python)) => Err(BladLowcy::Python),
+                Some(Err(BladLowcy::Inny(b))) => Err(Blad::komunikat(Rodzaj::System, b.to_string()).into()),
                 None => Ok((404, String::new())),
             }
         }

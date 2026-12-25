@@ -63,13 +63,11 @@ fn regex_ci(wzor: &str) -> Regex {
         .expect("wzór modułu zrodlo")
 }
 
-/// Błąd modułu z rozróżnieniem błędu rdzenia, wyjątku sąsiada z Pythona i przerwania.
+/// Błąd modułu z rozróżnieniem błędu rdzenia i przerwania.
 #[derive(Debug)]
 pub enum BladZrodla {
     /// Błąd wspólnego rdzenia (OSError, JSONDecodeError, KeyError, TypeError).
     Rdzen(Blad),
-    /// Wyjątek Pythona zapamiętany w wiązaniu przy wywołaniu sąsiada.
-    Python,
     /// Przerwanie sygnałem (Ctrl+C).
     Przerwanie(io::Error),
 }
@@ -88,7 +86,6 @@ fn blad_strony(blad: profiles_strona::BladStrony) -> BladZrodla {
         profiles_strona::BladStrony::Polaczenie(tekst) | profiles_strona::BladStrony::Blokada(tekst) => {
             BladZrodla::Rdzen(Blad::komunikat(Rodzaj::System, tekst))
         }
-        profiles_strona::BladStrony::Python => BladZrodla::Python,
     }
 }
 

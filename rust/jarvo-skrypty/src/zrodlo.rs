@@ -9,7 +9,7 @@
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::blad::Blad;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_narzedzia::profiles_lowca_lib as lowca_lib;
@@ -51,24 +51,6 @@ impl From<Blad> for BladHttp {
     }
 }
 
-fn na_blad_lowcy(blad: Blad) -> profiles_strona::BladLowcy {
-    match blad {
-        Blad::Komunikat {
-            rodzaj: Rodzaj::Polaczenie,
-            tekst,
-        } => profiles_strona::BladLowcy::Polaczenie(tekst),
-        Blad::Komunikat {
-            rodzaj: Rodzaj::LowcaBlokada,
-            tekst,
-        }
-        | Blad::Komunikat {
-            rodzaj: Rodzaj::Blokada,
-            tekst,
-        } => profiles_strona::BladLowcy::Blokada(tekst),
-        _ => profiles_strona::BladLowcy::Python,
-    }
-}
-
 impl profiles_strona::Lowca for Kontekst {
     fn http(
         &self,
@@ -77,8 +59,8 @@ impl profiles_strona::Lowca for Kontekst {
         naglowki: Option<&[(&str, &str)]>,
     ) -> Result<(i64, String), profiles_strona::BladLowcy> {
         let otoczenie = Proces;
-        let cache = lowca_lib::pamiec(&otoczenie).map_err(na_blad_lowcy)?;
-        let pauza_s = lowca_lib::pauza_s(&otoczenie).map_err(na_blad_lowcy)?;
+        let cache = lowca_lib::pamiec(&otoczenie).map_err(profiles_strona::BladLowcy::from)?;
+        let pauza_s = lowca_lib::pauza_s(&otoczenie).map_err(profiles_strona::BladLowcy::from)?;
         let naglowki_vec: Vec<(String, String)> = naglowki
             .map(|lista| lista.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
             .unwrap_or_default();
@@ -107,7 +89,7 @@ impl profiles_strona::Lowca for Kontekst {
             &mut dekoduj,
         ) {
             Ok(wynik) => Ok(wynik),
-            Err(BladHttp(blad)) => Err(na_blad_lowcy(blad)),
+            Err(BladHttp(blad)) => Err(profiles_strona::BladLowcy::from(blad)),
         }
     }
 
@@ -312,9 +294,6 @@ fn wypisz_blad(blad: &rdzen::BladZrodla) {
     match blad {
         rdzen::BladZrodla::Rdzen(b) => {
             wypisz_traceback(&nazwa_wyjatku_rdzenia(b), &b.to_string());
-        }
-        rdzen::BladZrodla::Python => {
-            wypisz_traceback("RuntimeError", "błąd wywołania Pythona");
         }
         rdzen::BladZrodla::Przerwanie(e) => {
             wypisz_traceback("KeyboardInterrupt", &e.to_string());
