@@ -711,6 +711,8 @@ struct Dziennik {
     od_znaku: usize,
     komentarz: String,
     nastepny_id: u64,
+    /// Odpowiedź przyszła ze statusu tury, a nie ze strumienia, więc lista kroków może być pusta albo urwana.
+    ze_statusu: bool,
 }
 
 impl Dziennik {
@@ -750,6 +752,7 @@ impl Dziennik {
             od_znaku: 0,
             komentarz: String::new(),
             nastepny_id: 1,
+            ze_statusu: false,
         }
     }
 
@@ -3070,6 +3073,7 @@ impl Rejestr {
             && (jako_prawda(p.get("odlaczony")) || odpowiedz.is_empty())
         {
             let dz = st.dziennik(&pid);
+            dz.ze_statusu = true;
             if dz_od > 0 && !jako_prawda(p.get("odlaczony")) && !w.starts_with(&dz_tekst_przed) {
                 dz.dopisz(&format!("\n\n{w}"));
             } else {
@@ -5590,14 +5594,16 @@ impl Rejestr {
         self.dokoncz_wew(st, p, &prosba, "zapowiedzi", &zdanie)
     }
 
-    /// Jedno upomnienie na wiadomość: tura, która sama jest dokończeniem, już go nie dostaje.
+    /// Jedno upomnienie na wiadomość: tura, która sama jest dokończeniem, już go nie dostaje. Po restarcie panelu i po
+    /// zerwanym strumieniu kroki tury są nieznane, a drugi zapis tego samego szkodzi bardziej niż brak upomnienia.
     fn dokoncz_zapis_wew(&self, st: &mut StanWewnetrzny, p: &Map<String, Value>, tekst: &str) -> bool {
-        if p.get("ponowienie_z").is_some_and(prawdziwa) {
+        if p.get("ponowienie_z").is_some_and(prawdziwa) || jako_prawda(p.get("odlaczony")) {
             return false;
         }
         let zdanie = st
             .dzienniki
             .get(&jako_tekst(p.get("id")))
+            .filter(|d| !d.ze_statusu)
             .and_then(|d| zapis::bez_pokrycia(tekst, &d.kroki, d.liczba_krokow));
         let Some(zdanie) = zdanie.filter(|_| self.tura_wlasciciela(p)) else {
             return false;

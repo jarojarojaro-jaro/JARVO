@@ -536,3 +536,44 @@ async fn zgoda_platnosci_ma_tylko_raz_albo_odmowa() {
     }
     assert_eq!(jako_tekst(rej.przebieg(&pid).unwrap().get("stan")), "czeka_na_zgode");
 }
+
+/// „Zapisałem” bez kroku zapisu dostaje jedno dokończenie. Gdy panel nie widział kroków (restart, zerwany strumień,
+/// odpowiedź dopiero ze statusu), nie zleca drugiego zapisu.
+#[tokio::test]
+async fn zapis_bez_pokrycia_tylko_gdy_kroki_sa_znane() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    let odpowiedz = "Zapisałem nowy adres piekarni.";
+    for (strumien, odlaczony, dokonczen) in [(true, false, 1), (true, true, 0), (false, false, 0)] {
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let wid = jako_tekst(wid.get("id"));
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": wid, "lancuch_zrodlo": "wpis", "payload": {"prosba": "zapisz adres", "obrazy": []},
+            "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        let pid = jako_tekst(p.get("id"));
+        rej.w_pracy_w_tescie(&pid);
+        if strumien {
+            rej.zdarzenie(&pid, &serde_json::json!({"event": "message.delta", "delta": odpowiedz}));
+        }
+        if odlaczony {
+            let p = rej.przebieg(&pid).unwrap();
+            rej.zmien(&p, mapa_z_pol(vec![("odlaczony", Value::Bool(true))]));
+        }
+        {
+            let mut st = rej.stan_lock();
+            let p = rej.przebieg(&pid);
+            let status = serde_json::json!({"status": "completed", "output": odpowiedz});
+            rej.koniec_ze_statusu_wew(&mut st, p.as_ref(), &status, None);
+        }
+        assert_eq!(jako_tekst(rej.przebieg(&pid).unwrap().get("stan")), "gotowe");
+        let nowych = db.przebiegi_watku(db.polaczenie(), &wid, false).unwrap().len() - 1;
+        assert_eq!(nowych, dokonczen, "strumień {strumien}, odłączony {odlaczony}");
+    }
+}

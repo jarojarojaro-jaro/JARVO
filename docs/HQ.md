@@ -926,7 +926,8 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
     linków): polecenie dokończenia skillem `lista-wyboru`, najwyżej raz na łańcuch. Odpowiedź, która mówi „zapisałem”,
     „zapamiętałem”, „Zapisane.” albo „I've saved” (`rust/jarvo-panel/src/rejestr/zapis.rs`, polski i angielski), choć tura
     nie miała ani jednego udanego kroku, który mógł coś zapisać: polecenie, żeby zapisać teraz albo sprostować, raz na
-    wiadomość. Mowa o wcześniejszym zapisie („już zapisałem”) i tura z niepełną listą kroków nie dają polecenia.
+    wiadomość. Mowa o wcześniejszym zapisie („już zapisałem”) i tura, której kroków panel nie zna
+    (restart, zerwany strumień, ucięta lista), nie dają polecenia.
   - **Koniec**: każde przejście do stanu końcowego wysyła `przebieg.koniec`, także `anulowane` i `wlaczony`.
   - **Restart dashboardu**: przebiegi w `kolejka`/`dopisany` zostają (`dopisany` rozstrzyga jego numer
     w state.db albo brama, wyżej), `wysylanie` wysyła to samo ciało z tym samym
