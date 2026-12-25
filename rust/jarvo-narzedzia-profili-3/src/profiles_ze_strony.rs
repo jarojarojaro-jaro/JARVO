@@ -1543,6 +1543,15 @@ fn odfiltruj_telefon(tekst: &str) -> String {
         .collect()
 }
 
+/// Wartości pola JSON-LD: pojedyncza albo lista, bez pustych.
+fn wartosci(pole: Option<&Value>) -> Vec<String> {
+    match pole {
+        Some(Value::Array(lista)) => lista.iter().filter(|v| prawdziwa(v)).map(tekst_pythona).collect(),
+        Some(v) if prawdziwa(v) => vec![tekst_pythona(v)],
+        _ => Vec::new(),
+    }
+}
+
 fn liczba_cyfr(tekst: &str) -> usize {
     tekst.chars().filter(|c| wartosc_cyfry(*c).is_some()).count()
 }
@@ -1841,14 +1850,13 @@ pub fn analizuj<E: BladZaleznosci>(
             linki.push((urljoin(&baza, h), t.clone()));
         }
     }
-    let mut telefony: Vec<String> = Vec::new();
-    if let Some(t) = firma.get("telefon").filter(|v| prawdziwa(v)) {
-        telefony.push(odfiltruj_telefon(&tekst_pythona(t)));
-    }
-    let mut emaile: Vec<String> = Vec::new();
-    if let Some(e) = firma.get("email").filter(|v| prawdziwa(v)) {
-        emaile.push(tekst_pythona(e));
-    }
+    let mut telefony: Vec<String> = unikaty(
+        wartosci(firma.get("telefon"))
+            .iter()
+            .map(|t| odfiltruj_telefon(t))
+            .collect(),
+    );
+    let mut emaile: Vec<String> = unikaty(wartosci(firma.get("email")));
     let mut kolejnosc: Vec<(usize, bool, bool)> = strony
         .iter()
         .enumerate()
@@ -3293,6 +3301,21 @@ mod testy {
         assert_eq!(r["bledy"].as_array().unwrap().len(), 3);
         assert_eq!(r["marka"]["kolor"], "#B3261E");
         assert_eq!(r["pozycje"].as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn lista_telefonow_i_emaili_z_jsonld_to_osobne_kontakty() {
+        let mut z = atrapa_analizy();
+        z.pobrane.get_mut("https://pizzerianova.pl").unwrap().as_mut().unwrap().tresc = r##"<html><body>
+<script type="application/ld+json">{"@type":"Restaurant","name":"Nova","telephone":["+48 12 345 67 89","+48 600 700 800"],
+"email":["czesc@pizzerianova.pl","biuro@pizzerianova.pl"]}</script></body></html>"##
+            .to_owned();
+        let r = analizuj("https://pizzerianova.pl", Some(0), &mut z).unwrap();
+        assert_eq!(r["firma"]["telefony"], json!(["+48123456789", "+48600700800"]));
+        assert_eq!(
+            r["firma"]["emaile"],
+            json!(["czesc@pizzerianova.pl", "biuro@pizzerianova.pl"])
+        );
     }
 
     #[test]
