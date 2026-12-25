@@ -196,6 +196,7 @@
 - Literówka w `--ciecia` przy sprawdzaniu napisów daje błąd, zamiast po cichu wypaść z listy cięć.
 - Kontrola filmu podaje właściwe miejsca ciszy także wtedy, gdy film zaczyna się od ciszy.
 - Gdy odświeżenie inspiracji się nie uda, Wideograf mówi, że korzysta ze starszej kopii.
+- Zmiany zrobione w edytorze filmu, gdy powstaje nowe ujęcie, już nie znikają po jego wstawieniu.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 
