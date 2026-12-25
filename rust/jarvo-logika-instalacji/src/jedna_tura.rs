@@ -478,10 +478,10 @@ impl CzytnikLinii {
     }
 }
 
-/// Tłumacz zdarzeń silnika (w Pythonie `Tlumacz` groka albo agy).
+/// Tłumacz zdarzeń silnika (grok albo agy).
 pub trait Tlumacz {
-    /// `tl.zdarzenie(e)`; `None` = wyjątek (linia pomijana).
-    fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>>;
+    /// Zdarzenie silnika na listę zdarzeń wspólnego słownika.
+    fn zdarzenie(&mut self, e: &Value) -> Vec<Value>;
     /// `tl.model` jako napis ("" gdy brak albo fałsz).
     fn model(&mut self) -> String;
 }
@@ -500,10 +500,7 @@ pub fn czytaj_stdout(
             continue;
         };
         let zdarzenia = if e.is_object() {
-            match tl.zdarzenie(&e) {
-                Some(z) => z,
-                None => continue,
-            }
+            tl.zdarzenie(&e)
         } else {
             Vec::new()
         };
@@ -934,18 +931,14 @@ mod testy {
 
     struct TlumaczTest {
         model: String,
-        blad_na: Option<String>,
     }
 
     impl Tlumacz for TlumaczTest {
-        fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>> {
-            if self.blad_na.as_deref() == e.get("zly").and_then(Value::as_str) {
-                return None;
-            }
+        fn zdarzenie(&mut self, e: &Value) -> Vec<Value> {
             if e.get("type").and_then(Value::as_str) == Some("result") {
-                return Some(vec![json!({"type": "prompt_result", "status": "completed"})]);
+                return vec![json!({"type": "prompt_result", "status": "completed"})];
             }
-            Some(vec![json!({"type": "message", "tekst": e.get("tekst")})])
+            vec![json!({"type": "message", "tekst": e.get("tekst")})]
         }
 
         fn model(&mut self) -> String {
@@ -969,13 +962,11 @@ mod testy {
         let kolejka = Kolejka::nowa();
         let dane = b"{\"tekst\":\"a\"}\n\
                      nie-json\n\
-                     {\"zly\":\"tak\"}\n\
                      {\"type\":\"result\"}\n\
                      [1,2]\n";
         let czytnik = CzytnikLinii::nowy(io::Cursor::new(dane.to_vec()));
         let mut tl = TlumaczTest {
             model: "grok-4.7".into(),
-            blad_na: Some("tak".into()),
         };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         czytaj_stdout(czytnik, &stan, &kolejka, &mut tl, &mut przerwanie).unwrap();
@@ -1011,7 +1002,6 @@ mod testy {
         let czytnik = CzytnikLinii::nowy(io::Cursor::new(b"".to_vec()));
         let mut tl = TlumaczTest {
             model: String::new(),
-            blad_na: None,
         };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         czytaj_stdout(czytnik, &stan, &kolejka, &mut tl, &mut przerwanie).unwrap();

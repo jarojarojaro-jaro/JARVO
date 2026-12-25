@@ -3,7 +3,6 @@
 //! Logika procesu i tłumaczy pochodzi z `jarvo_logika_instalacji::{jedna_tura, grok, agy}`; tutaj jest adapter
 //! `SilnikRpc` dla `SwiatNatywny` i `Swiat::Obiekt`.
 
-use std::collections::HashSet;
 use std::ffi::OsString;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -22,71 +21,16 @@ use crate::swiat::{Obiekt, SwiatNatywny, sprawdz_sigterm};
 
 type Przygotowane = (Vec<String>, Vec<(OsString, OsString)>, std::path::PathBuf);
 
-struct TlumaczAgy {
-    base: grok::Tlumacz,
-    byl_tekst: bool,
-    otwarte: HashSet<String>,
-}
-
-impl agy::TlumaczBaza for TlumaczAgy {
-    type Blad = Blad;
-
-    fn ustaw_sesje(&mut self, wartosc: String) -> Result<(), Self::Blad> {
-        self.base.sesja = wartosc;
-        Ok(())
-    }
-    fn ustaw_model(&mut self, wartosc: String) -> Result<(), Self::Blad> {
-        self.base.model = wartosc;
-        Ok(())
-    }
-    fn ustaw_usage(&mut self, wartosc: Value) -> Result<(), Self::Blad> {
-        self.base.usage = wartosc;
-        Ok(())
-    }
-    fn dopisz_delty(&mut self, delta: &str) -> Result<(), Self::Blad> {
-        self.base.delty.push_str(delta);
-        Ok(())
-    }
-    fn granica(&mut self) -> Result<(), Self::Blad> {
-        self.base.granica();
-        Ok(())
-    }
-    fn tekst(&mut self) -> Result<String, Self::Blad> {
-        Ok(self.base.tekst())
-    }
-    fn byl_tekst(&self) -> Result<bool, Self::Blad> {
-        Ok(self.byl_tekst)
-    }
-    fn ustaw_byl_tekst(&mut self, wartosc: bool) -> Result<(), Self::Blad> {
-        self.byl_tekst = wartosc;
-        Ok(())
-    }
-    fn ma_otwarte(&self, ident: &str) -> Result<bool, Self::Blad> {
-        Ok(self.otwarte.contains(ident))
-    }
-    fn dodaj_otwarte(&mut self, ident: &str) -> Result<(), Self::Blad> {
-        self.otwarte.insert(ident.to_owned());
-        Ok(())
-    }
-    fn usun_otwarte(&mut self, ident: &str) -> Result<(), Self::Blad> {
-        self.otwarte.remove(ident);
-        Ok(())
-    }
-    fn aktualizacja(&self, typ: &str, pola: Map<String, Value>) -> Result<Value, Self::Blad> {
-        Ok(grok::aktualizacja(typ, pola))
-    }
-}
-
 enum TlumaczRpc {
     Grok(grok::Tlumacz),
-    Agy(TlumaczAgy),
+    Agy(agy::Tlumacz),
 }
 
 impl TlumaczRpc {
-    fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>> {
+    fn zdarzenie(&mut self, e: &Value) -> Vec<Value> {
         match self {
-            TlumaczRpc::Grok(t) => Some(t.zdarzenie(e)),
-            TlumaczRpc::Agy(t) => agy::zdarzenie(t, e).ok(),
+            TlumaczRpc::Grok(t) => t.zdarzenie(e),
+            TlumaczRpc::Agy(t) => agy::zdarzenie(t, e),
         }
     }
     fn model(&self) -> String {
@@ -112,7 +56,7 @@ impl TlumaczRpc {
 struct TlumaczWspolny(Arc<Mutex<TlumaczRpc>>);
 
 impl jedna_tura::Tlumacz for TlumaczWspolny {
-    fn zdarzenie(&mut self, e: &Value) -> Option<Vec<Value>> {
+    fn zdarzenie(&mut self, e: &Value) -> Vec<Value> {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).zdarzenie(e)
     }
     fn model(&mut self) -> String {
@@ -250,11 +194,7 @@ impl SilnikRpc {
         let stan = jedna_tura::Stan::nowy(wznow.clone(), &cfg, &skrzynka, nazwa);
         let tl = match nazwa {
             "grok" => TlumaczRpc::Grok(grok::Tlumacz::new()),
-            "agy" => TlumaczRpc::Agy(TlumaczAgy {
-                base: grok::Tlumacz::new(),
-                byl_tekst: false,
-                otwarte: HashSet::new(),
-            }),
+            "agy" => TlumaczRpc::Agy(agy::Tlumacz::default()),
             _ => unreachable!(),
         };
         Ok(SilnikRpc {
