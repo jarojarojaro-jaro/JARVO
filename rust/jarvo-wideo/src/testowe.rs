@@ -71,3 +71,58 @@ pub fn lavfi(wejscie: &str, opcje: &[&str], plik: &Path) {
         .expect("ffmpeg");
     assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
 }
+
+/// Zapis ponad `bajtow` w jednym pliku kończy się błędem w połowie, jak na pełnym dysku. Limit obejmuje cały
+/// proces, więc tylko wewnątrz `w_osobnym_procesie`.
+#[cfg(unix)]
+pub fn na_pelnym_dysku<T>(bajtow: u64, zrob: impl FnOnce() -> T) -> T {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` to poprawna struktura rlimit na stosie; zmiana dotyczy tylko procesu testu.
+    unsafe {
+        libc::signal(libc::SIGXFSZ, libc::SIG_IGN);
+        assert_eq!(libc::getrlimit(libc::RLIMIT_FSIZE, &raw mut limit), 0);
+    }
+    let ustaw = |ile: libc::rlim_t| {
+        let nowy = libc::rlimit {
+            rlim_cur: ile,
+            rlim_max: limit.rlim_max,
+        };
+        // SAFETY: j.w.
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_FSIZE, &raw const nowy) }, 0);
+    };
+    ustaw(bajtow as libc::rlim_t);
+    let wynik = zrob();
+    ustaw(limit.rlim_cur);
+    wynik
+}
+
+/// Serwer HTTP, który na każde zapytanie oddaje `tresc`; zwraca swój adres.
+#[cfg(unix)]
+pub fn serwer(tresc: Vec<u8>) -> String {
+    use std::io::{Read, Write};
+
+    let nasluch = std::net::TcpListener::bind("127.0.0.1:0").expect("port testu");
+    let adres = format!("http://{}", nasluch.local_addr().expect("adres testu"));
+    std::thread::spawn(move || {
+        for polaczenie in nasluch.incoming() {
+            let mut p = polaczenie.expect("połączenie testu");
+            let mut zapytanie = Vec::new();
+            let mut bufor = [0u8; 1024];
+            while !zapytanie.windows(4).any(|w| w == b"\r\n\r\n") {
+                match p.read(&mut bufor) {
+                    Ok(n) if n > 0 => zapytanie.extend_from_slice(&bufor[..n]),
+                    _ => break,
+                }
+            }
+            let naglowek = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                tresc.len()
+            );
+            let _ = p.write_all(naglowek.as_bytes()).and_then(|()| p.write_all(&tresc));
+        }
+    });
+    adres
+}

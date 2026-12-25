@@ -59,6 +59,7 @@ const OV_NAZWY: [(&str, &str); 3] = [
 ];
 const RODZAJE: [(&str, f64, f64); 3] = [("efekt", 0.05, 15.0), ("tlo", 10.0, 600.0), ("muzyka", 20.0, 600.0)];
 
+#[derive(Debug)]
 enum BladStock {
     Stock(String),
     Inny(BladSkryptu),
@@ -749,9 +750,7 @@ fn download_audio(item_id: &str, dest: Option<&Path>) -> Wynik<(PathBuf, Value)>
     sprawdz_strone(&it)?;
     let podglad = it.get("podglad").and_then(Value::as_str).unwrap_or("");
     let dane = get_bytes(podglad, &[], 120)?;
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-    fs::write(&tmp, &dane)?;
-    fs::rename(&tmp, &path)?;
+    przenosne::zapisz_atomowo(&path, &dane, Some(0o644), 10)?;
     let mut meta = Map::new();
     for k in [
         "id",
@@ -1150,9 +1149,8 @@ fn download(item: &Value, fmt: &str, kind: &str, dest: Option<&Path>) -> Wynik<(
     meta.insert("licencja".to_owned(), Value::String(licencja.to_owned()));
     if !path.exists() || fs::metadata(&path).map(|m| m.len() == 0).unwrap_or(true) {
         let dane = get_bytes(url, &[], 180)?;
-        let tmp = path.with_extension(format!("tmp{}", std::process::id()));
-        fs::write(&tmp, &dane)?;
-        fs::rename(&tmp, &path)?;
+        // Plik tymczasowy zaczyna się od kropki, więc urwane pobieranie nie trafia do szukania po nazwie.
+        przenosne::zapisz_atomowo(&path, &dane, Some(0o644), 10)?;
     }
     let meta_v = Value::Object(meta);
     wl::write_json(&path.with_extension("json"), &meta_v)?;
@@ -1458,5 +1456,40 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, na_pelnym_dysku, serwer, w_osobnym_procesie};
+    use serde_json::json;
+
+    #[test]
+    fn urwane_pobieranie_nie_udaje_gotowego_ujecia() {
+        let t = Katalog::nowy();
+        let pusty = std::ffi::OsStr::new("");
+        if w_osobnym_procesie(
+            "stock::testy::urwane_pobieranie_nie_udaje_gotowego_ujecia",
+            &[
+                ("JARVO_WIDEO_CACHE", t.sciezka().as_os_str()),
+                ("PEXELS_API_KEY", pusty),
+                ("PIXABAY_API_KEY", pusty),
+            ],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let url = format!("{}/ujecie.mp4", serwer(vec![7; 300_000]));
+        let ujecie = json!({"id": "pexels:7", "typ": "wideo", "pliki": [{"url": url, "szer": 1080, "wys": 1920}]});
+        let wynik = na_pelnym_dysku(100_000, || download(&ujecie, "9:16", "wideo", None));
+        assert!(wynik.is_err());
+        let wynik = download_any("pexels:7", "9:16", "wideo", None);
+        assert!(wynik.is_err(), "wzięte za ujęcie: {:?}", wynik.unwrap().0);
+
+        let (plik, _) = download(&ujecie, "9:16", "wideo", None).unwrap();
+        assert_eq!(fs::metadata(&plik).unwrap().len(), 300_000);
+        assert_eq!(download_any("pexels:7", "9:16", "wideo", None).unwrap().0, plik);
     }
 }
