@@ -1029,12 +1029,14 @@ impl SesjaNatywna {
             self.wejscie.zapisz_weryfikacje(&klucz, adres);
         }
         let platnosc = ocena.platnosc.take();
+        let mut zapisana = true;
         if w.wolno()
             && let Some((strona, tytul)) = &platnosc
         {
             match self._zarezerwuj_platnosc(ocena, strona, tytul) {
                 Ok(()) => {}
                 Err(e) => {
+                    zapisana = false;
                     log(&format!("Nie zapisano próby płatności: {}", e.nazwa_typu()));
                     if ocena.polecenie_aktywne().is_none() || e.jest_koniec_tury() {
                         w.decyzja = jarvo_logika_komputera::infra_zasady::ODMOWA.to_owned();
@@ -1136,9 +1138,14 @@ impl SesjaNatywna {
                     *zamek(&self.bank_po_kliku) = Some(okno.nr);
                 }
             }
-            zamek(&self.uwagi).push(
-                "Zapisano próbę płatności. Wynik nieznany. Sprawdź historię płatności i konto w serwisie.".to_owned(),
-            );
+            let zapis = if zapisana {
+                "Zapisano próbę płatności."
+            } else {
+                "Nie udało się zapisać próby płatności w historii prób."
+            };
+            zamek(&self.uwagi).push(format!(
+                "{zapis} Wynik nieznany. Sprawdź historię płatności i konto w serwisie."
+            ));
         }
     }
 

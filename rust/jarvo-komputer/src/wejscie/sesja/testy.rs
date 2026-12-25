@@ -260,6 +260,22 @@ fn odczyt_w_trakcie_oceny_platnosci_nie_gubi_jej_wpisu() {
 }
 
 #[test]
+fn nieudany_zapis_proby_platnosci_nie_udaje_zapisanego() {
+    let s = Scena::na_polecenie();
+    let klik = json!({"element_token": "s1:4", "window_id": 3});
+    let udany = s.sesja._krok("click", klik.clone()).to_string();
+    assert!(udany.contains("Zapisano próbę płatności."), "{udany}");
+    let plik = s.katalog.sciezka().join("komputer/platnosci.json");
+    std::fs::remove_file(&plik).unwrap();
+    std::fs::create_dir(&plik).unwrap();
+    let nieudany = s.sesja._krok("click", klik);
+    assert_eq!(nieudany["structuredContent"]["ok"], true, "{nieudany}");
+    let nieudany = nieudany.to_string();
+    assert!(!nieudany.contains("Zapisano próbę"), "{nieudany}");
+    assert!(nieudany.contains("Nie udało się zapisać próby płatności"), "{nieudany}");
+}
+
+#[test]
 fn drugie_zadanie_z_id_w_toku_jest_odrzucone() {
     let mut s = Scena::nowa();
     let (w_toku, czeka) = mpsc::channel();

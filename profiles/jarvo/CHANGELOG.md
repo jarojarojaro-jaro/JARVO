@@ -5,6 +5,7 @@
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
 - Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
+- Gdy próby płatności nie da się zapisać w historii, Komputer mówi to wprost, zamiast „Zapisano próbę płatności”.
 - Dopisek wysłany w lekkim trybie Jarva wykonuje się dokładnie raz.
 - Pod skopiowanym dymkiem Twoje zdanie zakończone samą godziną albo imieniem agenta w nowej linii zostaje Twoim poleceniem.
 - Prace w toku nie znikają z Osi floty po powrocie z innego dnia, a milcząca albo usunięta z listy maszyna nie zatrzymuje pomiaru pozostałych.
