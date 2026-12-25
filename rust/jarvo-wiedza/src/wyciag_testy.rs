@@ -204,7 +204,7 @@ fn rozmowa_sprzed_restartu_doczeka_wyciagu_a_blad_modelu_nie_zjada_prob() {
             ekran: false,
             czas: json!("2026-12-25 10:00"),
         }],
-        ts: 1000.0,
+        ts: super::czas_epoch() - CISZA_S as f64 - 30.0,
         wyciagnieto,
         proby: None,
     };
@@ -217,7 +217,7 @@ fn rozmowa_sprzed_restartu_doczeka_wyciagu_a_blad_modelu_nie_zjada_prob() {
     let mut w = Wyciag::new();
     w.wczytaj_osierocone(&bufory, "jarvo");
     let sesje = |w: &Wyciag| -> Vec<String> {
-        w.sesje_po_ciszy(Some(1000.0 + CISZA_S as f64 + 1.0)).into_iter().map(|(sid, _)| sid).collect()
+        w.sesje_po_ciszy(None).into_iter().map(|(sid, _)| sid).collect()
     };
     assert_eq!(sesje(&w), ["sesja-przed-restartem"]);
     // model nie odpowiedział: sesja czeka chwilę, a licznik prób stoi
