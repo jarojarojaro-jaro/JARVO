@@ -2293,6 +2293,7 @@ dependencies = [
 name = "jarvo-zgody"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "chrono",
  "fancy-regex 0.21.0",
  "jarvo-fundament",

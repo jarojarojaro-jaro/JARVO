@@ -9,6 +9,9 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
+use base64::Engine;
+use base64::alphabet;
+use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use fancy_regex::{Captures, Regex as FancyRegex};
 use serde_json::Value;
 
@@ -2052,30 +2055,7 @@ fn polecenie_windows(
             kod_windows(&kod, popraw_cmd, cwd, dom, wynik, glebokosc);
         }
     } else if prog == "powershell" || prog == "pwsh" {
-        let mut i = 0usize;
-        while let Some(a) = argi.get(i) {
-            match parametr_ps(a).map(|(o, _)| o) {
-                None => break,
-                Some(o) if "command".starts_with(&o) => {
-                    i += 1;
-                    break;
-                }
-                Some(o) if skrot_ps(&o, &["file", "encodedcommand", "ec"]) && o != "e" && o != "ex" => return true,
-                Some(o)
-                    if skrot_ps(
-                        &o,
-                        &["noprofile", "nologo", "noexit", "noninteractive", "sta", "mta", "login"],
-                    ) =>
-                {
-                    i += 1
-                }
-                Some(_) => i += 2,
-            }
-        }
-        kod_windows(&argi[i.min(argi.len())..], str::to_owned, cwd, dom, wynik, glebokosc);
-        for tresc in kod_z_wejscia(p) {
-            zagniezdzone_polecenie(&tresc.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
-        }
+        powershell(argi, p, cwd, dom, wynik, glebokosc);
     } else {
         return false;
     }
@@ -2085,6 +2065,75 @@ fn polecenie_windows(
 fn regex_zmienna_cmd() -> &'static FancyRegex {
     static R: LazyLock<FancyRegex> = LazyLock::new(|| FancyRegex::new(r"%(\w+)%").expect("regex ZMIENNA_CMD"));
     &R
+}
+
+/// Opcje programu PowerShell bez wartości w następnym słowie.
+const PRZELACZNIKI_POWERSHELLA: &[&str] = &[
+    "noprofile",
+    "nologo",
+    "noexit",
+    "noninteractive",
+    "interactive",
+    "sta",
+    "mta",
+    "login",
+    "help",
+];
+
+/// Kod PowerShella z `-Command`, z `-EncodedCommand` i ze standardowego wejścia. Skrypt z pliku (`-File`) jest tym
+/// samym, czym `bash plik.sh`: strażnik kasowania go nie czyta, o zgodę pyta ogólna reguła dla programów.
+fn powershell(argi: &[Arg], p: &Polecenie, cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>, glebokosc: usize) {
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        // powershell.exe przyjmuje też `/c`, a w Git Bashu `//c`
+        let Some((o, po_dwukropku)) = parametr_ps(a).or_else(|| match opcje_cmd(a).as_slice() {
+            [opcja] => Some(opcja.clone()),
+            _ => None,
+        }) else {
+            break;
+        };
+        i += 1;
+        if o == "cwa" || "commandwithargs".starts_with(&o) {
+            break;
+        } else if o == "ec" || "encodedcommand".starts_with(&o) {
+            let Some(kod) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                return;
+            };
+            match kod.plaski().as_deref().and_then(kod_z_base64) {
+                Some(kod) => zagniezdzone_polecenie(&kod.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc),
+                None => kasowanie_nierozebrane(&kod.pokaz, "zakodowane polecenie, którego nie da się odczytać", wynik),
+            }
+            return;
+        } else if "file".starts_with(&o) {
+            let plik = wartosc_opcji(po_dwukropku, argi, &mut i).and_then(|plik| plik.plaski());
+            if plik.as_deref() != Some("-") {
+                return;
+            }
+        } else if po_dwukropku.is_none()
+            && !skrot_ps(&o, PRZELACZNIKI_POWERSHELLA)
+            && argi.get(i).is_some_and(|nastepne| parametr_ps(nastepne).is_none())
+        {
+            i += 1;
+        }
+    }
+    kod_windows(&argi[i.min(argi.len())..], str::to_owned, cwd, dom, wynik, glebokosc);
+    for tresc in kod_z_wejscia(p) {
+        zagniezdzone_polecenie(&tresc.replace('\\', "\\\\"), cwd, dom, wynik, glebokosc);
+    }
+}
+
+/// Kod z `-EncodedCommand`: base64 tekstu UTF-16LE, także bez końcowych `=`.
+fn kod_z_base64(t: &str) -> Option<String> {
+    const BASE64: GeneralPurpose = GeneralPurpose::new(
+        &alphabet::STANDARD,
+        GeneralPurposeConfig::new()
+            .with_decode_padding_mode(DecodePaddingMode::Indifferent)
+            .with_decode_allow_trailing_bits(true),
+    );
+    let bajty = BASE64.decode(t.split_whitespace().collect::<String>()).ok()?;
+    let znaki = bajty.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b));
+    let kod = char::decode_utf16(znaki).map(|z| z.unwrap_or(char::REPLACEMENT_CHARACTER));
+    Some(kod.collect())
 }
 
 /// Program i `/`: cmd zaczyna opcję od ukośnika także bez spacji (`rd/s/q`, `taskkill/F`).
@@ -3722,5 +3771,48 @@ mod testy {
             .map(|k| (k.rekurencyjne, k.wymuszone, k.pokaz.as_str()))
             .collect();
         assert_eq!(flagi, [(true, true, "C:/a/s.txt")]);
+    }
+
+    #[test]
+    fn zakodowane_polecenie_powershella_jest_czytane() {
+        let zakoduj = |kod: &str| {
+            let bajty: Vec<u8> = kod.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            base64::engine::general_purpose::STANDARD.encode(bajty)
+        };
+        let dom = zakoduj("Remove-Item -Recurse -Force ~");
+        let w_srodku = zakoduj(&format!("powershell -enc {dom}"));
+        let zle = inaczej(
+            "block",
+            &[
+                &format!("powershell -EncodedCommand {dom}"),
+                &format!("powershell -NoProfile -ExecutionPolicy Bypass -enc {dom}"),
+                &format!("pwsh -ec {dom}"),
+                &format!("powershell -e {dom}"),
+                &format!("powershell -e {}", dom.trim_end_matches('=')),
+                &format!("powershell -EncodedCommand:{dom}"),
+                &format!("powershell /enc {dom}"),
+                &format!("powershell -enc {w_srodku}"),
+                &format!("powershell -enc {}", zakoduj("Stop-Process -Name jarvo -Force")),
+                "powershell /c \"Remove-Item -Recurse -Force ~\"",
+                "powershell -File - <<'EOF'\nRemove-Item -Recurse -Force ~\nEOF",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let nieszkodliwe = zakoduj("Get-Date; Write-Output 'zażółć'");
+        assert_eq!(decyzja(&format!("powershell -enc {nieszkodliwe}")), "approve");
+
+        // treść, której nie widać: ten sam werdykt co w bashu
+        for (powershell, bash) in [
+            ("powershell -enc \"$KOD\"", "bash -c \"$KOD\""),
+            ("powershell -enc 'to nie jest base64!'", "bash -c \"$(cat kod.txt)\""),
+            (
+                "powershell -enc \"$(echo 'Remove-Item ~' | base64)\"",
+                "bash -c \"$(echo 'Remove-Item ~' | base64)\"",
+            ),
+            ("powershell -File \"$PLIK\"", "bash \"$PLIK\""),
+            ("powershell -File porzadki.ps1", "bash porzadki.sh"),
+        ] {
+            assert_eq!(decyzja(powershell), decyzja(bash), "{powershell}");
+        }
     }
 }
