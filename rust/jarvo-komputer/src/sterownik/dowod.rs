@@ -80,38 +80,56 @@ fn liczba(zapis: &str) -> Option<(String, Option<String>)> {
     Some((bez_zer(calosc), Some(ulamek.trim_end_matches('0').to_owned())))
 }
 
+/// Czy liczba, przed którą stoi `przed`, jest ujemna: „-50”, „-$50”, „-PLN 50”, „PLN -50”, „Kwota: -50”, „CHF-50.00”.
+/// Myślnik w „10:00-12:00”, „AB-123” i „Rata - 50 zł” to nie minus.
+fn ujemna(przed: &str, dziesietna: bool) -> bool {
+    let Some((przed, waluta)) = przed.rsplit_once(['-', '−']) else {
+        return false;
+    };
+    if waluta.contains(|c: char| c.is_ascii_digit()) || waluta.chars().filter(|c| c.is_alphabetic()).count() > 3 {
+        return false;
+    }
+    match przed.chars().next_back() {
+        None => true,
+        Some(c) if c.is_alphabetic() => dziesietna && waluta.is_empty(),
+        Some(c) => !c.is_numeric() && !waluta.starts_with(char::is_whitespace),
+    }
+}
+
 /// Czy liczby z częścią dziesiętną są w obu tekstach te same: „1250” i „1 250,00 zł” tak, a „1250.00” i „125000” albo
-/// „12,50” i „1250” nie, choć mają te same cyfry. `None`: nie ma czego porównać.
+/// „12,50” i „1250” nie, choć mają te same cyfry. Inny znak którejkolwiek liczby to inna kwota. `None`: nie ma czego
+/// porównać.
 fn te_same_kwoty(a: &str, b: &str) -> Option<bool> {
-    let zapisy = |t: &str| -> Vec<Option<(String, Option<String>)>> {
-        t.split(|c: char| !(c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',' | '\'' | '’')))
-            .filter(|z| z.contains(|c: char| c.is_ascii_digit()))
-            .map(liczba)
+    let zapisy = |t: &str| -> Vec<(bool, Option<(String, Option<String>)>)> {
+        let obcy = |c: char| !(c.is_ascii_digit() || c.is_whitespace() || matches!(c, '.' | ',' | '\'' | '’'));
+        let mut koniec = 0;
+        t.split_inclusive(obcy)
+            .filter_map(|z| {
+                let poczatek = koniec;
+                koniec += z.len();
+                let cyfra = poczatek + z.find(|c: char| c.is_ascii_digit())?;
+                let liczba = liczba(z.trim_end_matches(obcy));
+                let dziesietna = liczba.as_ref().is_some_and(|(_, ulamek)| ulamek.is_some());
+                Some((ujemna(&t[..cyfra], dziesietna), liczba))
+            })
             .collect()
     };
-    let ujemna = |t: &str| {
-        t.strip_prefix(['-', '−']).is_some_and(|t| {
-            t.trim_start_matches(|c: char| !c.is_alphanumeric())
-                .starts_with(|c: char| c.is_ascii_digit())
-        })
-    };
-    let znak = ujemna(a) == ujemna(b);
     let (a, b) = (zapisy(a), zapisy(b));
     if a.len() != b.len() || a.is_empty() {
         return None;
     }
-    if !znak {
+    if a.iter().zip(&b).any(|((x, _), (y, _))| x != y) {
         return Some(false);
     }
     a.into_iter()
         .zip(b)
-        .filter_map(|(x, y)| x.zip(y))
+        .filter_map(|((_, x), (_, y))| x.zip(y))
         .filter(|(x, y)| x.1.is_some() || y.1.is_some())
         .map(|(x, y)| x.0 == y.0 && x.1.unwrap_or_default() == y.1.unwrap_or_default())
         .reduce(|wszystkie, ta| wszystkie && ta)
 }
 
-/// `wpis` stoi w `pole` osobno, a nie jako część dłuższej liczby („60” w „160”, „250.00” w „1,250.00”).
+/// `wpis` stoi w `pole` osobno, a nie jako część dłuższej liczby („60” w „160”, „250.00” w „1,250.00”) ani po minusie.
 fn stoi_osobno(wpis: &str, pole: &str) -> bool {
     let cyfra = |c: Option<char>| c.is_some_and(|c| c.is_ascii_digit());
     let (od_cyfry, do_cyfry) = (cyfra(wpis.chars().next()), cyfra(wpis.chars().next_back()));
@@ -123,7 +141,7 @@ fn stoi_osobno(wpis: &str, pole: &str) -> bool {
         let ciag_przed = cyfra(p)
             || (p.is_some_and(|c| matches!(c, '.' | ',') || (dziesietna && c.is_whitespace())) && cyfra(przed.next()));
         let ciag_po = cyfra(n) || (matches!(n, Some('.' | ',')) && cyfra(po.next()));
-        !(od_cyfry && ciag_przed || do_cyfry && ciag_po)
+        !(od_cyfry && (ciag_przed || ujemna(&pole[..i], dziesietna)) || do_cyfry && ciag_po)
     })
 }
 
@@ -530,6 +548,14 @@ mod testy {
             (".50", "50"),
             ("-50.00", "50.00"),
             ("50.00", "-50.00"),
+            ("50.00", "PLN -50.00"),
+            ("50.00", "CHF-50.00"),
+            ("50.00", "-PLN 50.00"),
+            ("50.00", "€ −50,00"),
+            ("50.00", "Kwota: -50.00"),
+            ("50.00", "Rata 2: -50.00 zł"),
+            ("50", "Saldo -50 zł"),
+            ("-50.00", "Kwota: 50.00"),
             ("2500000", "12500000"),
         ] {
             assert_eq!(zgodnosc(chciane, jest), Zgodnosc::Inna, "{chciane} / {jest}");
@@ -555,6 +581,9 @@ mod testy {
             ("22.123.45.67", "221234567"),
             ("600100201", "48600100201"),
             ("2222 3333", "+48 2222 3333"),
+            ("-50.00", "-50,00 zł"),
+            ("AB 123", "AB-123"),
+            ("10:00 12:00", "10:00-12:00"),
         ] {
             assert_eq!(zgodnosc(chciane, jest), Zgodnosc::InnyZapis, "{chciane} / {jest}");
         }
@@ -580,6 +609,8 @@ mod testy {
             ("60", "160", false),
             ("250.00", "1,250.00", false),
             ("50.00", "-50.00", false),
+            ("50.00", "Kwota: -50.00", false),
+            ("50.00", "Rata - 50.00 zł", true),
             ("1250.00", "Kwota: 1250.00 zł", true),
             ("100 200", "600 100 200", true),
             ("telefon", "stary telefon", true),

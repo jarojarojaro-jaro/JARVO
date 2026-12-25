@@ -2252,7 +2252,10 @@ fn maskuj_strukture_json(x: &Json, s: &Sejf, gl: usize, zmienione: &mut bool) ->
     }
 }
 
+const UKRYTE_PO_AWARII: &str = "[ukryte: maskowanie nie powiodło się]";
+
 /// Tekst wyniku bez wartości kluczy i bez znanych wzorców; tekst JSON zostaje poprawnym JSON-em.
+/// Po awarii maskowania cały tekst znika: oryginał nigdy nie wraca.
 pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if tekst.is_empty() || dane_obrazu(tekst) {
         return tekst.to_owned();
@@ -2275,45 +2278,30 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     let json_tekst = dane.is_some();
     let odswiez_ok = bez_paniki(|| s.odswiez()).is_some();
     if !odswiez_ok {
-        ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
+        ostrzez("jarvo-zgody: sejf kluczy nieczytelny (panic); zostają wczytane wartości i wzorce");
     }
-    let mut wynik: String;
-    if odswiez_ok {
-        if let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
-            let nowy = bez_paniki(|| {
-                let mut zmienione = false;
-                let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
-                if !zmienione {
-                    return tekst.to_owned();
-                }
-                let wynik = json_dumps(&nowy, false);
-                if wynik.as_str() != tekst {
-                    maskowane_dodaj(&wynik);
-                }
-                wynik
-            });
-            match nowy {
-                Some(wynik) => return wynik,
-                None => {
-                    ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
-                    wynik = tekst.to_owned();
-                }
+    let ukryty = || {
+        ostrzez("jarvo-zgody: maskowanie nie powiodło się (panic); ukrywam cały tekst");
+        UKRYTE_PO_AWARII.to_owned()
+    };
+    if odswiez_ok && let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
+        let nowy = bez_paniki(|| {
+            let mut zmienione = false;
+            let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
+            if !zmienione {
+                return tekst.to_owned();
             }
-        } else {
-            wynik = match bez_paniki(|| maskuj_wartosci(tekst, s, json_tekst)) {
-                Some(wynik) => wynik,
-                None => {
-                    ostrzez("jarvo-zgody: maskowanie wartości kluczy nie powiodło się (panic); zostają wzorce");
-                    tekst.to_owned()
-                }
-            };
-        }
-    } else {
-        wynik = bez_paniki(|| maskuj_wartosci(tekst, s, json_tekst)).unwrap_or_else(|| tekst.to_owned());
+            let wynik = json_dumps(&nowy, false);
+            if wynik.as_str() != tekst {
+                maskowane_dodaj(&wynik);
+            }
+            wynik
+        });
+        return nowy.unwrap_or_else(ukryty);
     }
-    if let Some(zw) = bez_paniki(|| maskuj_wzorce(&wynik, json_tekst)) {
-        wynik = zw;
-    }
+    let Some(mut wynik) = bez_paniki(|| maskuj_wzorce(&maskuj_wartosci(tekst, s, json_tekst), json_tekst)) else {
+        return ukryty();
+    };
     let popsuty = json_tekst && wynik.as_str() != tekst && json_loads(&wynik).is_none();
     if let Some(dane_ref) = dane.as_ref().filter(|_| popsuty) {
         let nowy = bez_paniki(|| {
@@ -2392,13 +2380,10 @@ pub fn maskuj_wynik(wynik: &Value) -> Value {
 /// Oryginał nigdy nie wraca do modelu.
 fn maskuj_awaryjnie(wynik: &Value) -> Value {
     match wynik {
-        Value::String(t) => {
-            let bez_wartosci = bez_paniki(|| maskuj_wartosci(t, sejf(), false)).unwrap_or_else(|| t.clone());
-            Value::String(
-                bez_paniki(|| maskuj_wzorce(&bez_wartosci, false))
-                    .unwrap_or_else(|| "[ukryte: maskowanie nie powiodło się]".to_owned()),
-            )
-        }
+        Value::String(t) => Value::String(
+            bez_paniki(|| maskuj_wzorce(&maskuj_wartosci(t, sejf(), false), false))
+                .unwrap_or_else(|| UKRYTE_PO_AWARII.to_owned()),
+        ),
         Value::Array(a) => a.iter().map(maskuj_awaryjnie).collect(),
         Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), maskuj_awaryjnie(v))).collect()),
         inne => inne.clone(),
@@ -2446,7 +2431,9 @@ mod testy {
     use super::*;
 
     #[test]
-    fn awaria_maskowania_struktury_nie_oddaje_klucza() {
+    fn awaria_maskowania_nie_oddaje_oryginalu() {
+        // pierwsze wczytanie sejfu, żeby kolejne nie naprawiło tablicy
+        let _ = bez_paniki(|| sejf().odswiez());
         // uszkodzona tablica igieł: maskowanie wartości z sejfu kończy się paniką
         {
             let mut stan = zablokuj(&sejf().stan);
@@ -2455,9 +2442,18 @@ mod testy {
             stan.next = Vec::new();
         }
         let klucz = format!("sk-proj-{}", "A1b2".repeat(10));
-        let wynik = maskuj_wynik(&serde_json::json!({"a": [{"b": format!("abcdef klucz {klucz}")}], "n": 1}));
-        assert!(!wynik.to_string().contains(&klucz), "{wynik}");
-        assert!(wynik["a"][0]["b"].as_str().unwrap().contains("klucz"), "{wynik}");
-        assert_eq!(wynik["n"], 1);
+        let tekst = format!("abcdef klucz {klucz}");
+        for wynik in [
+            serde_json::json!({"a": [{"b": tekst}], "n": 1}),
+            Value::String(tekst.clone()),
+            Value::String(serde_json::json!({"b": tekst}).to_string()),
+            Value::String(serde_json::json!({"b": tekst, "o": "data:image/png;base64,AAAA"}).to_string()),
+        ] {
+            let po = maskuj_wynik(&wynik);
+            assert_eq!(po["n"], wynik["n"]);
+            let po = po.to_string();
+            assert!(!po.contains(&klucz) && !po.contains("abcdef"), "{po}");
+            assert!(po.contains("[ukryte: maskowanie nie powiodło się]"), "{po}");
+        }
     }
 }

@@ -15,8 +15,9 @@ use fancy_regex::Regex as FancyRegex;
 use regex::Regex;
 use serde_json::{Map, Value};
 
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, wartosc_cyfry};
-use jarvo_fundament::przenosne::{Blokada, Kodowanie, Zamek, czytaj_tekst, zamien};
+use jarvo_fundament::przenosne::{Blokada, Kodowanie, Zamek, czytaj_tekst, zapisz_atomowo};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz_wiele};
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
@@ -195,20 +196,6 @@ fn float_lub_zero(v: &Value) -> Result<f64, ()> {
     }
 }
 
-fn zapisz_json_atomowo(plik: &Path, dane: &Value) -> Result<(), ()> {
-    let rodzic = rodzic_pathlib(plik);
-    std::fs::create_dir_all(&rodzic).map_err(|_| ())?;
-    let nazwa = plik
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let tmp = plik.with_file_name(format!("{nazwa}.{}.tmp", std::process::id()));
-    let tekst = dumps(dane, true, false, None);
-    std::fs::write(&tmp, tekst.as_bytes()).map_err(|_| ())?;
-    zamien(&tmp, plik).map_err(|_| ())?;
-    Ok(())
-}
-
 pub fn stan_telefonow() -> StanTelefonow {
     let teraz = monotonic();
     {
@@ -313,20 +300,20 @@ pub fn klucz_zadania(task_id: &str, session_id: &str) -> String {
 }
 
 /// Odczyt, zmiana i zapis rezerwacji idą pod jednym zamkiem: bez niego dwa zadania brały ten sam telefon.
-fn zamek_rezerwacji(plik: &Path) -> Option<Blokada> {
-    let wynik = Zamek::new(&plik.with_extension("lock"), true).zajmij(&mut || Ok(()));
-    if let Err(e) = &wynik {
-        crate::wywolaj(
-            "warning",
-            serde_json::json!([format!("jarvo-zgody: rezerwacja urządzenia bez zamka: {e}")]),
-        );
-    }
-    wynik.ok()
+fn zamek_rezerwacji(plik: &Path) -> Result<Blokada, Blad> {
+    Zamek::new(&plik.with_extension("lock"), true).zajmij(&mut || Ok(()))
 }
 
-pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
+fn zapisz_rezerwacje(plik: &Path, dane: Map<String, Value>) -> Result<(), Blad> {
+    let tekst = dumps(&Value::Object(dane), true, false, None);
+    zapisz_atomowo(plik, tekst.as_bytes(), None, 20)
+}
+
+/// `None`: zasób jest zarezerwowany dla `klucz`; inaczej kto go trzyma i od ilu sekund. Błąd: rezerwacji nie ma na
+/// dysku, więc zasobu nie wolno używać.
+pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Result<Option<(String, i64)>, Blad> {
     let plik = plik_stanu("telefon-zadania.json");
-    let _zamek = zamek_rezerwacji(&plik);
+    let _zamek = zamek_rezerwacji(&plik)?;
     let mut dane: Map<String, Value> = match czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
             Ok(Value::Object(m)) => m,
@@ -342,12 +329,12 @@ pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
             let t_val = jest_obj.get("t").cloned().unwrap_or(Value::Null);
             let t = match float_lub_zero(&t_val) {
                 Ok(x) => x,
-                Err(_) => return None,
+                Err(_) => return Ok(None),
             };
             let temu = teraz - t;
             if (0.0..ZAJETY_S).contains(&temu) {
                 let klucz_zajety = tekst_pythona(jest_obj.get("klucz").unwrap_or(&Value::Null));
-                return Some((klucz_zajety, temu as i64));
+                return Ok(Some((klucz_zajety, temu as i64)));
             }
         }
     }
@@ -360,9 +347,8 @@ pub fn zajmij_zasob(zasob: &str, klucz: &str) -> Option<(String, i64)> {
             .unwrap_or(Value::Null),
     );
     dane.insert(zasob.to_owned(), Value::Object(nowy));
-    let wynik = zapisz_json_atomowo(&plik, &Value::Object(dane));
-    let _ = wynik;
-    None
+    zapisz_rezerwacje(&plik, dane)?;
+    Ok(None)
 }
 
 pub fn zwolnij_po_turze(session_id: &str, task_id: &str) {
@@ -371,7 +357,10 @@ pub fn zwolnij_po_turze(session_id: &str, task_id: &str) {
     if !plik.is_file() {
         return;
     }
-    let _zamek = zamek_rezerwacji(&plik);
+    // bez zamka zapis mógłby skasować cudzą rezerwację, a własna i tak wygaśnie po `ZAJETY_S`
+    let Ok(_zamek) = zamek_rezerwacji(&plik) else {
+        return;
+    };
     let tekst = match czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(t) => t,
         Err(_) => return,
@@ -414,14 +403,27 @@ pub fn zwolnij_po_turze(session_id: &str, task_id: &str) {
     for (z, v) in zmienione {
         dane.insert(z, Value::Object(v));
     }
-    let wynik = zapisz_json_atomowo(&plik, &Value::Object(dane));
-    let _ = wynik;
+    let _ = zapisz_rezerwacje(&plik, dane);
+}
+
+fn bez_rezerwacji(zasob: &str, blad: &Blad) -> Value {
+    crate::wywolaj(
+        "warning",
+        serde_json::json!([format!("jarvo-zgody: rezerwacja {zasob} nie powiodła się: {blad}")]),
+    );
+    crate::blok(&format!(
+        "nie udało się zarezerwować urządzenia {zasob} ({blad}), więc inne zadanie mogłoby robić na nim coś w tej samej chwili. Nic na nim nie rób: ponów za chwilę, a gdy to się powtarza, powiedz właścicielowi."
+    ))
 }
 
 pub fn telefon_wolny(tool_name: &str, args: &Value, task_id: &str, session_id: &str) -> Option<Value> {
     let klucz = klucz_zadania(task_id, session_id);
     for x in telefony_wywolania(tool_name, args) {
-        if let Some((zajety_klucz, temu)) = zajmij_zasob(&x, &klucz) {
+        let zajety = match zajmij_zasob(&x, &klucz) {
+            Ok(zajety) => zajety,
+            Err(e) => return Some(bez_rezerwacji(&x, &e)),
+        };
+        if let Some((zajety_klucz, temu)) = zajety {
             crate::wywolaj(
                 "warning",
                 serde_json::json!([format!(
@@ -477,7 +479,10 @@ pub fn jeden_pulpit(tool_name: &str, args: &Value, task_id: &str, session_id: &s
         return None;
     }
     let klucz = klucz_zadania(task_id, session_id);
-    let (zajety_klucz, temu) = zajmij_zasob("pulpit", &klucz)?;
+    let (zajety_klucz, temu) = match zajmij_zasob("pulpit", &klucz) {
+        Ok(zajety) => zajety?,
+        Err(e) => return Some(bez_rezerwacji("pulpit", &e)),
+    };
     crate::wywolaj(
         "warning",
         serde_json::json!([format!(

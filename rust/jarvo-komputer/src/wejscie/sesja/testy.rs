@@ -280,6 +280,22 @@ fn enter_i_spacja_platnosci_na_polecenie_zostawiaja_wpis() {
     );
 }
 
+/// Skrót nie zna strony, więc żadna zgoda go nie obejmuje: płatności obok historii prób nie wyśle.
+#[test]
+fn platnosc_skrotem_klawiszy_nie_wychodzi() {
+    let s = Scena::na_polecenie();
+    *zamek(&s.atrapa.fokus) = pole_kasy("CVV", "Zapłać");
+    for (klawisze, wyszedl) in [
+        (["ctrl", "Return"], false),
+        (["shift", "Return"], false),
+        (["shift", "Tab"], true),
+    ] {
+        let w = s.sesja._krok("hotkey", json!({"keys": klawisze, "window_id": 3}));
+        assert_eq!(w["structuredContent"]["ok"], wyszedl, "{w}");
+    }
+    assert_eq!(s.platnosci(), 0);
+}
+
 #[test]
 fn nieudany_zapis_proby_platnosci_nie_udaje_zapisanego() {
     let s = Scena::na_polecenie();

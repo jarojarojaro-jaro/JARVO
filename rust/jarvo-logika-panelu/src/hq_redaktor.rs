@@ -480,7 +480,7 @@ static KONIEC_DNIA: LazyLock<Regex> = LazyLock::new(|| {
 static JUTRO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bjutr\w*|\btomorrow\b").expect("stały wzorzec"));
 /// Dzień, którego kod nie liczy.
 static INNY_DZIEN: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:pojutrz|poniedzia|wtor|środ|srod|czwart|piąt|piat|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|tydzie|tygod)")
+    Regex::new(r"(?i)\b(?:pojutrz|poniedzia|wtor|środ|srod|czwart|piąt|piat|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|tydzie|tygod|(?:pn|pon|wt|śr|sr|czw|(?-i:[Pp]t)|sob|nd|niedz|mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\b)")
         .expect("stały wzorzec")
 });
 /// Strefa, w której ta sama godzina mija później niż u właściciela, najdalej o tyle (AoE).
@@ -1503,7 +1503,10 @@ fn chwila_lokalna(t: NaiveDateTime) -> Option<f64> {
 fn termin_wiersza(l: &str, ts: f64) -> Option<f64> {
     let wpis = lokalnie(ts).naive_local();
     let koniec = NaiveTime::from_hms_opt(23, 59, 0)?;
-    let z_data = daty(l, wpis.date())
+    let daty = daty(l, wpis.date());
+    // „do 18:00, 29 grudnia”: godzina nie jest z dnia wpisu
+    let pozniej = daty.iter().any(|(_, d, _)| *d > wpis.date());
+    let z_data = daty
         .into_iter()
         .filter(|(od, _, g)| g.is_some() || TERMIN_PRZED_DATA.is_match(&l[..*od]))
         .map(|(_, d, g)| d.and_time(g.unwrap_or(koniec)))
@@ -1518,7 +1521,7 @@ fn termin_wiersza(l: &str, ts: f64) -> Option<f64> {
                 .captures(l)
                 .and_then(|c| godzina(&c))
                 .or_else(|| KONIEC_DNIA.is_match(l).then_some(koniec))
-                .filter(|_| !INNY_DZIEN.is_match(l))?;
+                .filter(|_| !pozniej && !INNY_DZIEN.is_match(l))?;
             Some((wpis.date() + TimeDelta::days(i64::from(JUTRO.is_match(l)))).and_time(g))
         })
         .filter(|c| *c > wpis)?;
@@ -3837,6 +3840,8 @@ mod testy {
             "submission closes at 11:59 pm",
             "until 24 December",
             "by midnight",
+            "zgłoszenie z 20 grudnia, dziś do 18:00",
+            "submission by 5pm PT",
         ] {
             let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
             assert!(widac(&l, "2026-12-24 09:00"), "{l}");
@@ -3852,6 +3857,17 @@ mod testy {
             "until Friday 4pm",
             "due tomorrow by 11:59 PM",
             "cena 24.12 USD",
+            "do 18:00, 29 grudnia",
+            "do 18:00 29.12",
+            "by 5pm, Dec 29",
+            "29 grudnia (do 18:00)",
+            "do końca dnia 29 grudnia",
+            "do wt 18:00",
+            "do 18:00 w pt.",
+            "zamykamy śr 18:00",
+            "by Mon 5pm",
+            "due Tue 11:59 PM",
+            "until Thurs 4pm",
         ] {
             let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
             assert!(widac(&l, "2026-12-25 08:30"), "{l}");

@@ -97,8 +97,10 @@ Object.assign(api, {
     return res.json();
   },
   async editSave(path, project, base, force) {
-    const res = await fetch(`${basePath()}${API_ROOT}/edit/save`, { method: "POST", credentials: "include",
-      headers: authHeaders({ "Content-Type": "application/json" }), body: JSON.stringify({ path, project, base, force: !!force }) });
+    const body = JSON.stringify({ path, project, base, force: !!force });
+    // zapis kończy się także po zamknięciu karty; przeglądarka pozwala na to żądaniom do 64 KB
+    const res = await fetch(`${basePath()}${API_ROOT}/edit/save`, { method: "POST", credentials: "include", keepalive: new Blob([body]).size < 60000,
+      headers: authHeaders({ "Content-Type": "application/json" }), body });
     if (res.status === 409) { const e = new Error("conflict"); e.conflict = true; throw e; }
     if (!res.ok) { let m = `HTTP ${res.status}`; try { m = (await res.json()).detail || m; } catch (_) { /* nie-JSON */ } throw new Error(m); }
     return res.json();
