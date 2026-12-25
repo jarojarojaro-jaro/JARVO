@@ -4262,27 +4262,27 @@ mod testy {
         }
     }
 
-    /// Na Windows bez nazwy w tabeli była dziewiątka, więc zawieszone omp nie ginęło; tu ten sam los miał sygnał 40.
+    /// Na Windows bez nazwy w tabeli była dziewiątka, więc zawieszone omp nie ginęło; tu ten sam los miał SIGUSR1
+    /// (ma go każdy Unix, a sygnały powyżej 31 tylko Linux).
     #[test]
     fn sygnal_bez_nazwy_w_tabeli_tez_konczy_proces() {
         let k = Katalog::nowy();
         let w = wpis_testowy(&k);
-        let (program, arg, sig) = if cfg!(windows) {
-            ("ping", "-n 60 127.0.0.1", 9)
-        } else {
-            ("sleep", "60", 40)
-        };
+        #[cfg(windows)]
+        let (program, arg, sig) = ("ping", "-n 60 127.0.0.1", 9);
+        #[cfg(unix)]
+        let (program, arg, sig) = ("sleep", "60", libc::SIGUSR1);
         let mut proces = std::process::Command::new(program)
             .args(arg.split(' '))
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap();
-        let wynik = sygnal(&w, &Value::from(proces.id()), sig, "test", "powód", false);
+        let wynik = sygnal(&w, &Value::from(proces.id()), sig.into(), "test", "powód", false);
         let _ = proces.kill();
         let status = proces.wait().unwrap();
         assert!(wynik.unwrap());
         #[cfg(unix)]
-        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(40));
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(sig));
         #[cfg(windows)]
         assert_eq!(status.code(), Some(9));
     }

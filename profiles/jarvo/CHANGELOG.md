@@ -5,6 +5,7 @@
 - Narzędzie pulpitu jest widoczne na Linuksie bez pakietu Pythona `gi`: Jarvo sprawdza biblioteki, których naprawdę używa.
 - Zrzuty ekranu pulpitu działają na każdym Linuksie (np. Fedora), bez systemowego `libjpeg.so.8`.
 - Na Windows godziny w logach usług i instalacji są w czasie komputera, a daty plików sprzed zmiany czasu nie przesuwają się o godzinę.
+- Wysłanie karty do App Store oddaje `store.config.json` co do bajtu: na Windows nie zamienia już końców linii w całym pliku.
 - `jarvo flota miejsce` na macOS, Windows i komputerze bez pomiaru nie mówi już zawsze „zajęte”: liczy rdzenie i rezerwacje.
 - Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
 - Na Windows strażnik rozumie też zapis z dwukropkiem (`Stop-Process -Name:jarvo`, `taskkill /IM:jarvo.exe`), więc nim też nie da się zabić Jarva.
