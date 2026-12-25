@@ -600,3 +600,42 @@ async fn zapis_bez_pokrycia_tylko_gdy_kroki_sa_znane() {
         assert_eq!(nowych, dokonczen, "strumień {strumien}, odłączony {odlaczony}");
     }
 }
+
+/// Rozmowa próbna nie ma kosza. Bez znacznika w zdarzeniu lista na telefonie i komputerze gubiła go po pierwszej turze,
+/// a „Usuń” mówiło „w koszu” z „Cofnij”, choć serwer usuwał ją na zawsze.
+#[tokio::test]
+async fn zdarzenia_rozmowy_probnej_mowia_ze_jest_probna() {
+    let dom = tempfile::tempdir().unwrap();
+    let home = dom.path().to_path_buf();
+    std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+    let hub = crate::strumien::Hub::default();
+    let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+    let brama = crate::brama::Brama::z_profilami(home.clone());
+    let rej = Rejestr::nowy(home, hub, brama, lokalne);
+    let db = rej.db().unwrap();
+    for proba in [true, false] {
+        let wid = z_k(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, proba)).unwrap();
+        let wid = jako_tekst(wid.get("id"));
+        let pola = serde_json::json!({"watek_id": wid, "agent": "jarvo", "rola": "rozmowa", "zrodlo": "wlasciciel",
+            "lancuch_id": wid, "lancuch_zrodlo": "wpis", "payload": {"prosba": "sprawdź"}, "zaplecze": "hermes"});
+        let p = z_k(|k| db.dodaj_przebieg(k, None, pola.as_object().unwrap().clone())).unwrap();
+        rej.w_pracy_w_tescie(&jako_tekst(p.get("id")));
+        rej.koniec(Some(&p), "gotowe", None, None);
+        let zmiany: Vec<Value> = rej
+            .hub()
+            .ramki()
+            .iter()
+            .filter(|(_, r)| r.contains("event: watek.zmiana\n") && r.contains(&wid))
+            .map(|(_, r)| dane_ramki(r)["watek"].clone())
+            .collect();
+        assert!(!zmiany.is_empty());
+        for w in zmiany {
+            assert_eq!(w.get("proba"), proba.then_some(&Value::Bool(true)));
+        }
+    }
+}
+
+fn dane_ramki(ramka: &str) -> Value {
+    let dane = ramka.lines().find_map(|l| l.strip_prefix("data: ")).unwrap();
+    serde_json::from_str(dane).unwrap()
+}

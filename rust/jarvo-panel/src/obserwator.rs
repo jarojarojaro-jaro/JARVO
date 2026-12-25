@@ -1889,27 +1889,8 @@ impl Obserwator {
         let w = crate::rejestr::z_k(|k| db.aktywnosc(k, wid, at, Some(podglad), plus, None, None))
             .map_err(BladObs::from)?;
         if let Some(w) = w {
-            let mut wybor = Map::new();
-            for k in [
-                "id",
-                "tytul",
-                "przypiety",
-                "archiwum",
-                "usuniety_at",
-                "rodzaj",
-                "kanal",
-                "czlonkowie",
-                "ostatni_agenci",
-                "aktywnosc_at",
-                "nieprzeczytane",
-                "status",
-                "podglad",
-                "koordynator",
-            ] {
-                wybor.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-            }
             let mut dane = Map::new();
-            dane.insert("watek".to_owned(), Value::Object(wybor));
+            dane.insert("watek".to_owned(), Value::Object(crate::aplikacja::watek_krotki(&w)));
             self.wewn.rej.hub().nadaj("watek.zmiana", Value::Object(dane), None);
         }
         Ok(())

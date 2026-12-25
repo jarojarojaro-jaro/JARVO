@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rozmowa próbna przez cały czas ma znaczek „próba”, a „Usuń” kasuje ją od razu, bez „w koszu” i bez „Cofnij”, które niczego nie przywracało.
 - Po angielsku odmowa wysłania pliku i stan modelu w `/status` są po angielsku.
 - Pasek od razu mówi, o której odnowi się limit konta sesji Operatora i Kernela.
 - Otwarcie edytora filmu nie łączy się już z Google: przyciski piszą krojem panelu, także bez internetu.

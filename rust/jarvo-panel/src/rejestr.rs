@@ -11,6 +11,7 @@ pub(crate) mod omp;
 mod start;
 mod zapis;
 
+use crate::aplikacja::watek_krotki;
 use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
 use crate::lokalne::PROFIL_LEKKI;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -503,30 +504,6 @@ fn przejscie_dozwolone(stary: &str, nowy: &str) -> bool {
         }
         _ => false,
     }
-}
-
-fn krotki_watku(w: &Map<String, Value>) -> Map<String, Value> {
-    let mut out = Map::new();
-    for k in [
-        "id",
-        "tytul",
-        "przypiety",
-        "archiwum",
-        "usuniety_at",
-        "rodzaj",
-        "kanal",
-        "czlonkowie",
-        "ostatni_agenci",
-        "aktywnosc_at",
-        "nieprzeczytane",
-        "status",
-        "podglad",
-        "koordynator",
-        "czat",
-    ] {
-        out.insert(k.to_owned(), w.get(k).cloned().unwrap_or(Value::Null));
-    }
-    out
 }
 
 fn odstep_odpytania() -> f64 {
@@ -1592,7 +1569,7 @@ impl Rejestr {
             let mut pola = Map::new();
             pola.insert("status".to_owned(), Value::String(status.to_owned()));
             if let Ok(Some(nowy)) = z_k(|k| db.zmien(k, wid, pola)) {
-                let dane = mapa_z_pol(vec![("watek", Value::Object(krotki_watku(&nowy)))]);
+                let dane = mapa_z_pol(vec![("watek", Value::Object(watek_krotki(&nowy)))]);
                 self.wewn.hub.nadaj("watek.zmiana", Value::Object(dane), None);
             }
         }
@@ -2822,7 +2799,7 @@ impl Rejestr {
             .and_then(|db| db.watek(db.polaczenie(), &wid).ok().flatten())
             .or(w);
         if let Some(w) = w {
-            let dane = mapa_z_pol(vec![("watek", Value::Object(krotki_watku(&w)))]);
+            let dane = mapa_z_pol(vec![("watek", Value::Object(watek_krotki(&w)))]);
             self.wewn.hub.nadaj("watek.zmiana", Value::Object(dane), None);
         }
         let _ = st;
