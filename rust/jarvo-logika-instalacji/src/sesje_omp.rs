@@ -1606,7 +1606,7 @@ fn na_start_potrzebny_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<bool, W::Bl
     Ok(ostatni == 0.0 || kompresja > ostatni || s.teraz() - ostatni >= NA_START_CO_S)
 }
 
-fn na_start_tekst_core<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
+pub fn na_start_tekst<W: Swiat>(s: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
     let polecenie = w_na_start(s, w)?;
     let r = match s.uruchom_polecenie(&polecenie, Some(180.0), true, &[]) {
         Ok(r) => r,
@@ -1870,7 +1870,7 @@ fn odswiez_w_tle_core<W: Swiat>(s: &W, w: &W::Obiekt, z: &Value, teraz: f64, wym
     Ok(())
 }
 
-fn odswiez_uzycie_core<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
+pub fn odswiez_uzycie<W: Swiat>(s: &W, plik: &Path) -> Result<(), W::Blad> {
     let Some(program) = rdzen_program_omp(s)? else {
         return Ok(());
     };
@@ -3536,11 +3536,6 @@ impl<W: Swiat> TuraRdzen<W> {
         Ok(())
     }
 
-    pub fn wlacz(&self, sw: &W, nazwa: &str) -> Result<(), W::Blad> {
-        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        wlacz_locked(sw, &mut st, nazwa)
-    }
-
     pub fn do_ponowienia(&self, sw: &W) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
         let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         Ok(do_ponowienia_stanu(&st, sw.teraz()))
@@ -3625,16 +3620,6 @@ impl<W: Swiat> TuraRdzen<W> {
         Ok(ok)
     }
 
-    pub fn pelna(&self) -> String {
-        let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        pelna_stanu(&st)
-    }
-
-    pub fn zbierz_dopiski(&self, sw: &W, ja: &W::Obiekt) -> Result<(), W::Blad> {
-        let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
-        zbierz_dopiski_locked(sw, &mut st, ja)
-    }
-
     pub fn przygotuj(&self, sw: &W, nazwa: &str, m: &Value) -> Result<(), W::Blad> {
         let w = {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
@@ -3651,7 +3636,7 @@ impl<W: Swiat> TuraRdzen<W> {
             let st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
             st.w.clone()
         };
-        let tekst = na_start_tekst_core(sw, &w)?;
+        let tekst = na_start_tekst(sw, &w)?;
         let mut st = self.stan.lock().unwrap_or_else(|e| e.into_inner());
         st.po_kompresji.push_back(tekst);
         Ok(())
@@ -5705,105 +5690,7 @@ fn prosba_przygotuj<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<bool, W::Blad> {
     Ok(kiedy.is_some_and(|t| sw.teraz() - t.as_secs_f64() < PRZYGOTUJ_WAZNE_S))
 }
 
-pub fn koniec_limitu(blad: &str, teraz: f64, reset: Option<f64>) -> Option<f64> {
-    koniec_limitu_core(blad, teraz, reset)
-}
-
-pub fn godzina(ts: f64) -> String {
-    format_godzina(ts)
-}
-
-pub fn uzycie_z_raportu(dane: &Value, dostawca: &str) -> Option<Value> {
-    uzycie_z_raportu_core(dane, dostawca)
-}
-
-pub fn uzycie_konta<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    dostawca: &str,
-    teraz: Option<f64>,
-) -> Result<Option<Value>, W::Blad> {
-    uzycie_konta_core(sw, w, dostawca, teraz)
-}
-
-pub fn pamiec_uzycia<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Value, W::Blad> {
-    pamiec_uzycia_core(sw, w)
-}
-
-pub fn odswiez_w_tle<W: Swiat>(sw: &W, w: &W::Obiekt, z: &Value, teraz: f64, wymus: bool) -> Result<(), W::Blad> {
-    odswiez_w_tle_core(sw, w, z, teraz, wymus)
-}
-
-pub fn odswiez_uzycie<W: Swiat>(sw: &W, plik: &Path) -> Result<(), W::Blad> {
-    odswiez_uzycie_core(sw, plik)
-}
-
-pub fn model_tury<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
-    model_tury_core(sw, w)
-}
-
-pub fn dostawca_modelu(model: &str) -> String {
-    dostawca_modelu_core(model)
-}
-
-pub fn krotki_model(model: &str) -> String {
-    krotki_model_core(model)
-}
-
-pub fn okna_modelu<W: Swiat>(
-    sw: &W,
-    dane: &Value,
-    dostawca: &str,
-    model: &str,
-    teraz: f64,
-) -> Result<(Vec<Okno>, bool), W::Blad> {
-    okna_modelu_core(sw, dane, dostawca, model, teraz)
-}
-
-pub fn reset_limitu<W: Swiat>(sw: &W, w: &W::Obiekt, model: &str, teraz: f64) -> Result<Option<f64>, W::Blad> {
-    reset_limitu_core(sw, w, model, teraz)
-}
-
-pub fn linia_modelu<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    model: &str,
-    myslenie: &str,
-    fast: Option<bool>,
-    teraz: Option<f64>,
-) -> Result<String, W::Blad> {
-    linia_modelu_core(sw, w, model, myslenie, fast, teraz)
-}
-
-pub fn podagenci_pracuja<W: Swiat>(sw: &W, w: &W::Obiekt, teraz: Option<f64>) -> Result<bool, W::Blad> {
-    podagenci_pracuja_core(sw, w, teraz)
-}
-
-pub fn polecenie<W: Swiat>(sw: &W, w: &W::Obiekt, reszta: &[String], tura: bool) -> Result<Vec<String>, W::Blad> {
-    polecenie_core(sw, w, reszta, tura)
-}
-
-pub fn cel<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, String), W::Blad> {
-    cel_core(sw, w, m)
-}
-
-pub fn wczytaj<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Vec<(PathBuf, Value)>, W::Blad> {
-    wczytaj_core(sw, w)
-}
-
-pub fn przenies<W: Swiat>(sw: &W, p: &Path, m: &Value, cel_kat: &Path, dodatki: Value) -> Result<(), W::Blad> {
-    przenies_core(sw, p, m, cel_kat, dodatki)
-}
-
-pub fn odzyskaj_polkniete<W: Swiat>(sw: &W, w: &W::Obiekt, nazwy: Vec<String>) -> Result<Vec<String>, W::Blad> {
-    odzyskaj_polkniete_core(sw, w, nazwy)
-}
-
-pub fn pobierz_linki<W: Swiat>(sw: &W, w: &W::Obiekt, tekst: &str) -> Result<String, W::Blad> {
-    pobierz_linki_core(sw, w, tekst)
-}
-
-pub fn blok<W: Swiat>(
+fn blok<W: Swiat>(
     sw: &W,
     w: &W::Obiekt,
     m: &Value,
@@ -5864,17 +5751,7 @@ pub fn blok<W: Swiat>(
     Ok((wynik, obrazy))
 }
 
-pub fn pamiec_tury<W: Swiat>(
-    sw: &W,
-    w: &W::Obiekt,
-    wiadomosci: &Value,
-    linki: &[String],
-    rejestruj: bool,
-) -> Result<String, W::Blad> {
-    pamiec_tury_core(sw, w, wiadomosci, linki, rejestruj)
-}
-
-pub fn prompt<W: Swiat>(
+fn prompt<W: Swiat>(
     sw: &W,
     w: &W::Obiekt,
     partia: &[(PathBuf, Value)],
@@ -5953,7 +5830,7 @@ pub fn prompt<W: Swiat>(
         String::new()
     };
     let start = if linia_silnika.is_none() && na_start_potrzebny_core(sw, w)? {
-        na_start_tekst_core(sw, w)?
+        na_start_tekst(sw, w)?
     } else {
         String::new()
     };
@@ -6016,39 +5893,7 @@ pub fn dopisek<W: Swiat>(sw: &W, w: &W::Obiekt, m: &Value) -> Result<(String, Ve
     Ok((wynik, obrazy))
 }
 
-pub fn obrazy_rpc<W: Swiat>(sw: &W, sciezki: &[String]) -> Result<Vec<Value>, W::Blad> {
-    obrazy_rpc_core(sw, sciezki)
-}
-
-pub fn odcisk(argumenty: &[String]) -> Value {
-    odcisk_plikow(argumenty)
-}
-
-pub fn tozsamosc<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
-    tozsamosc_core(sw, w)
-}
-
-pub fn po_turze_mozg<W: Swiat>(sw: &W, w: &W::Obiekt, wiadomosci: &Value, odpowiedz: &str) -> Result<Value, W::Blad> {
-    po_turze_mozg_core(sw, w, wiadomosci, odpowiedz)
-}
-
-pub fn przed_tura<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
-    przed_tura_core(sw, w)
-}
-
-pub fn na_start_potrzebny<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<bool, W::Blad> {
-    na_start_potrzebny_core(sw, w)
-}
-
-pub fn na_start_tekst<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<String, W::Blad> {
-    na_start_tekst_core(sw, w)
-}
-
-pub fn na_start_zapisz<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
-    na_start_zapisz_core(sw, w)
-}
-
-pub fn straz<W: Swiat>(sw: &W, w: &W::Obiekt, sieroty: bool, wypisz: bool) -> Result<Value, W::Blad> {
+fn straz<W: Swiat>(sw: &W, w: &W::Obiekt, sieroty: bool, wypisz: bool) -> Result<Value, W::Blad> {
     let sesja = w_sesja(sw, w)?;
     let sesje = w_sesje(sw, w)?;
     let na_sesji = straz_procesy_sesji(sw, &sesja, None, Some(&sesje))?;
@@ -6947,59 +6792,6 @@ pub fn polecenie_oddaj<W: Swiat>(sw: &W, a_tekst: &[String], reszta: &[String]) 
     Ok(0)
 }
 
-pub fn tys(n: i64) -> String {
-    _tys(n)
-}
-
-pub fn sprzatnij_po_poprzedniej_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
-    sprzatnij_po_poprzedniej(sw, w)
-}
-
-pub fn zajmij_wiadomosc_pub<W: Swiat>(sw: &W, p: &Path, blokady: &Arc<Mutex<Blokady>>) -> Result<bool, W::Blad> {
-    zajmij_wiadomosc(sw, p, blokady)
-}
-
-pub fn _kiedy(ts: f64, teraz: f64) -> String {
-    format_kiedy(ts, teraz)
-}
-
-pub fn zajeta_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<i32, W::Blad> {
-    zajeta_core(sw, w)
-}
-
-pub fn dokoncz_stop_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<(), W::Blad> {
-    dokoncz_stop_core(sw, w)
-}
-
-pub fn prosba_stop_pub<W: Swiat>(sw: &W, w: &W::Obiekt) -> Result<Option<Value>, W::Blad> {
-    prosba_stop_core(sw, w)
-}
-
-#[cfg(unix)]
-pub fn wez_blokade_fd(fd: i32, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
-    for proba in 0..10 {
-        // SAFETY: wywołujący podaje deskryptor otwartego pliku.
-        if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
-            return Ok(true);
-        }
-        let blad = io::Error::last_os_error();
-        if blad.kind() == io::ErrorKind::WouldBlock {
-            if proba < 9 {
-                przerwanie().map_err(Blad::bez_sciezki)?;
-                thread::sleep(Duration::from_millis(50));
-            }
-            continue;
-        }
-        return Err(Blad::bez_sciezki(blad));
-    }
-    Ok(false)
-}
-
-#[cfg(not(unix))]
-pub fn wez_blokade_fd(_fd: i32, _przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<bool, Blad> {
-    Ok(true)
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -7065,20 +6857,18 @@ mod testy {
     }
 
     #[test]
-    fn koniec_limitu_i_godzina() {
+    fn koniec_limitu_z_bledu_i_z_resetu() {
         let teraz = 1000.0;
         assert_eq!(
-            koniec_limitu(
+            koniec_limitu_core(
                 "429 {\"type\":\"rate_limit_error\"} retry-after-ms=8068000",
                 teraz,
                 None
             ),
             Some(teraz + 8068.0)
         );
-        assert_eq!(koniec_limitu("rate_limit_error", teraz, Some(5000.0)), Some(5000.0));
-        assert_eq!(koniec_limitu("model niedostępny", teraz, None), None);
-        assert_eq!(godzina(0.0).len(), 5);
-        assert_eq!(_kiedy(0.0, 0.0), godzina(0.0));
+        assert_eq!(koniec_limitu_core("rate_limit_error", teraz, Some(5000.0)), Some(5000.0));
+        assert_eq!(koniec_limitu_core("model niedostępny", teraz, None), None);
     }
 
     #[test]
@@ -7086,20 +6876,20 @@ mod testy {
         let dane = json!({"reports": [{"provider": "anthropic", "limits": [
             {"scope": {"windowId": "5h"}, "window": {"resetsAt": 2_000_000}, "amount": {"usedFraction": 0.4}},
             {"scope": {"windowId": "7d"}, "window": {"resetsAt": 9_000_000}, "amount": {"usedFraction": 0.95}}]}]});
-        let u = uzycie_z_raportu(&dane, "anthropic").unwrap();
+        let u = uzycie_z_raportu_core(&dane, "anthropic").unwrap();
         assert_eq!(u.get("okno").and_then(Value::as_str), Some("7d"));
         assert_eq!(u.get("procent").and_then(Value::as_f64), Some(95.0));
         assert_eq!(u.get("reset").and_then(Value::as_f64), Some(9000.0));
         assert_eq!(u.get("prog").and_then(Value::as_f64), Some(LIMIT_OSTRZEZ_TYDZIEN));
-        assert!(uzycie_z_raportu(&dane, "openai").is_none());
+        assert!(uzycie_z_raportu_core(&dane, "openai").is_none());
     }
 
     #[test]
     fn krotki_model_i_dostawca() {
-        assert_eq!(krotki_model("anthropic/claude-opus-5-5"), "Opus 5.5");
-        assert_eq!(krotki_model("deepseek/deepseek-v4.1-flash"), "DS 4.1 Flash");
-        assert_eq!(dostawca_modelu("anthropic/claude-opus-5-5"), "anthropic");
-        assert_eq!(dostawca_modelu(""), "anthropic");
+        assert_eq!(krotki_model_core("anthropic/claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(krotki_model_core("deepseek/deepseek-v4.1-flash"), "DS 4.1 Flash");
+        assert_eq!(dostawca_modelu_core("anthropic/claude-opus-5-5"), "anthropic");
+        assert_eq!(dostawca_modelu_core(""), "anthropic");
     }
 
     #[test]
@@ -7108,7 +6898,7 @@ mod testy {
         assert_eq!(_tekst_wyniku(&json!("wynik")), "wynik");
         assert_eq!(_liczba(&json!(5)), 5);
         assert_eq!(_liczba(&json!(true)), 0);
-        assert_eq!(tys(1_234_567), "1 234 567");
+        assert_eq!(_tys(1_234_567), "1 234 567");
     }
 
     #[test]
@@ -7139,7 +6929,7 @@ mod testy {
 
     #[test]
     fn odcisk_pusty_i_kod_nieaktualny_poza_instalacja() {
-        assert_eq!(odcisk(&[]), json!([]));
+        assert_eq!(odcisk_plikow(&[]), json!([]));
         assert!(!kod_nieaktualny(std::path::Path::new(
             "/nie-ma-takiego-katalogu/sesje_omp.py"
         )));
@@ -7218,40 +7008,6 @@ mod testy {
             vec!["https://a.pl/x,".to_owned(), "http://b.pl/y".to_owned()]
         );
         assert!(znajdz_url("brak adresu").is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn wez_blokade_fd_przerywa_czekanie() {
-        use std::os::unix::io::AsRawFd;
-        let t = jarvo_fundament::testowe::Katalog::nowy();
-        let p = t.sciezka().join("zamek");
-        let trzymany = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&p)
-            .unwrap();
-        // SAFETY: deskryptor otwartego pliku.
-        let zablokowane = unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
-        assert_eq!(zablokowane, 0);
-        let drugi = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(&p)
-            .unwrap();
-        let mut prob = 0;
-        let wynik = wez_blokade_fd(drugi.as_raw_fd(), &mut || {
-            prob += 1;
-            Err(std::io::Error::from(std::io::ErrorKind::Interrupted))
-        });
-        assert!(wynik.is_err() && prob >= 1);
-        // SAFETY: deskryptor otwartego pliku.
-        unsafe { libc::flock(trzymany.as_raw_fd(), libc::LOCK_UN) };
-        assert!(wez_blokade_fd(drugi.as_raw_fd(), &mut || Ok(())).unwrap());
     }
 
     #[test]
