@@ -33,7 +33,7 @@ const POLACZENIA_MAKS: usize = 20;
 const RETRY: &[u8] = b"retry: 1000\n\n";
 const PING: &[u8] = b": ping\n\n";
 
-type FabrykaHello = Arc<dyn for<'a> Fn(Option<&'a HeaderMap>) -> Value + Send + Sync>;
+type FabrykaHello = Arc<dyn Fn() -> Value + Send + Sync>;
 type FunkcjaLogu = Arc<dyn Fn(&str) + Send + Sync>;
 
 fn zablokuj<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -222,7 +222,7 @@ impl Hub {
                 format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2])
             }
         };
-        let hello: FabrykaHello = Arc::new(|_| Value::Object(Map::new()));
+        let hello: FabrykaHello = Arc::new(|| Value::Object(Map::new()));
         let log: FunkcjaLogu = Arc::new(|_| {});
         Hub {
             epoka,
@@ -247,9 +247,9 @@ impl Hub {
         }
     }
 
-    fn hello_wynik(&self, naglowki: Option<&HeaderMap>) -> Value {
+    fn hello_wynik(&self) -> Value {
         let hello = Arc::clone(&zablokuj(&self.wewn.hello));
-        hello(naglowki)
+        hello()
     }
 
     fn log_arc(&self) -> FunkcjaLogu {
@@ -385,7 +385,6 @@ impl Hub {
         klient: &str,
         watki: I,
         od: Option<&str>,
-        naglowki: Option<&HeaderMap>,
     ) -> Polaczenie
     where
         I: IntoIterator<Item = S>,
@@ -398,7 +397,7 @@ impl Hub {
                 w.to_owned()
             })
             .collect();
-        let hello_wynik = self.hello_wynik(naglowki);
+        let hello_wynik = self.hello_wynik();
         let mut st = zablokuj(&self.wewn.stan);
         let teraz_kursor = format!("{}.{}", self.epoka, st.seq);
         let hello = self.zbuduj_hello(hello_wynik, klient, &teraz_kursor);
@@ -662,7 +661,7 @@ impl Hub {
 
     pub(crate) fn ustaw_hello<F>(&self, hello: F)
     where
-        F: for<'a> Fn(Option<&'a HeaderMap>) -> Value + Send + Sync + 'static,
+        F: Fn() -> Value + Send + Sync + 'static,
     {
         *zablokuj(&self.wewn.hello) = Arc::new(hello);
     }
@@ -1136,7 +1135,7 @@ async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
         _ if !od.is_empty() => Some(od),
         _ => None,
     };
-    let pol = hub.polacz(&klient, ws, kursor.as_deref(), Some(request.headers()));
+    let pol = hub.polacz(&klient, ws, kursor.as_deref());
     let mut odp = Response::new(pol.strumien());
     *odp.status_mut() = StatusCode::OK;
     let naglowki = odp.headers_mut();

@@ -1,15 +1,15 @@
 //! Oś rozmowy, szczegóły kroku, podagenci w tle i eksport (trasy_rozmow.py):
 //! `GET /rozmowy/{wid}/os`, `/krok`, `/podagenci`, `/podagenci/{did}/{nr}`, `/eksport`
 //! oraz `GET /eksport/rozmowy`, bez prefiksu wtyczki. Rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu;
-//! tu jest odczyt tylko z tej strony (`crate::odmowa_odczytu`), stan silnika z nagłówka `x-jarvo-silnik`
-//! (`0` = niedostępny) i odpowiedzi 1:1 z Pythonem. Logika osi, kroku i widoku kroku jest w `hq_scalanie`;
+//! tu jest odczyt tylko z tej strony (`crate::odmowa_odczytu`) i odpowiedzi 1:1 z Pythonem. Logika osi, kroku
+//! i widoku kroku jest w `hq_scalanie`;
 //! ten plik wykonuje `hq_scalanie::Kontekst` na `hq_rozmowy::Rozmowy`, `hq_hq_core`, `hq_budzenia`,
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
 use crate::aplikacja::{fleet_file, parametr, pary_zapytania};
 use crate::platnosci::{WZOR_SCIEZKI, budzenie_value, z_bladem};
 use crate::ustawienia::mtime_f64;
-use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL};
 use std::collections::HashSet;
 use std::collections::hash_map::DefaultHasher;
 use std::ffi::OsStr;
@@ -22,7 +22,7 @@ use std::time::UNIX_EPOCH;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderName, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{Datelike, TimeZone, Timelike};
@@ -281,17 +281,6 @@ fn na_odpowiedz(blad: BladTrasy) -> Response {
         BladTrasy::BrakKroku => crate::blad(404, "brak", BRAK_KROKU_PL, BRAK_KROKU_EN),
         BladTrasy::BrakPodagenta => crate::blad(404, "brak", BRAK_PODAGENTA_PL, BRAK_PODAGENTA_EN),
     }
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let wartosc = naglowki
-        .get("x-jarvo-silnik")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if system::py_strip(wartosc) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn parametr_sciezki(request: &Request, od_konca: usize) -> String {
@@ -1741,9 +1730,6 @@ async fn os_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -1773,9 +1759,6 @@ async fn krok_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     };
     let ref_ = parametr(&pary, "ref").unwrap_or("").to_owned();
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     if !proba::id_watku(&wid) {
@@ -1973,9 +1956,6 @@ async fn podagenci_watku(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -2012,9 +1992,6 @@ async fn dziennik_podagenta(State(stan): State<Stan>, request: Request) -> Respo
         return domyslny_404();
     }
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     if !proba::id_watku(&wid) {
@@ -2086,9 +2063,6 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -2114,9 +2088,6 @@ async fn eksport_rozmowy(State(stan): State<Stan>, request: Request) -> Response
 
 async fn eksport_wielu(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     let pary = pary_zapytania(request.uri().query());

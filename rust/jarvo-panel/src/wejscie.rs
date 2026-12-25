@@ -139,9 +139,6 @@ async fn brama(State(stan): State<Arc<Stan>>, mut req: Request, next: Next) -> R
     if !ws && wymaga && !sesja_ok && !bilet {
         return crate::odpowiedz_json(401, &json!({"detail": "Unauthorized"}));
     }
-    if req.headers().contains_key("x-jarvo-silnik") && (!sesja_ok || std::env::var("JARVO_E2E").as_deref() != Ok("1")) {
-        return odmowa_silnika(ws);
-    }
     if jest_plugin && *req.method() == Method::HEAD {
         *req.method_mut() = Method::from_bytes(METODA_SONDY.as_bytes()).expect("metoda sondy");
     }
@@ -232,13 +229,6 @@ fn odmowa_originu(ws: bool) -> Response {
 
 fn odmowa_ws() -> Response {
     pusta(StatusCode::FORBIDDEN)
-}
-
-fn odmowa_silnika(ws: bool) -> Response {
-    if ws {
-        return odmowa_ws();
-    }
-    crate::odpowiedz_json(403, &json!({"detail": "Forbidden"}))
 }
 
 fn blad_hermesa() -> Response {

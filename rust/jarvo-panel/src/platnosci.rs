@@ -7,7 +7,7 @@
 use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, watek_krotki};
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, KOMENDA_EN, KOMENDA_PL, KOMENDA_RE, PUSTA_TRESC_EN, PUSTA_TRESC_PL,
-    ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, ZAPIS_WIADOMOSCI_EN,
+    ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL, W_KOSZU_EN, W_KOSZU_PL, ZAPIS_WIADOMOSCI_EN,
     ZAPIS_WIADOMOSCI_PL, blad_pole, data_lokalna, domyslny_404_po_slaszu, segment_sciezki,
 };
 use std::collections::hash_map::DefaultHasher;
@@ -188,14 +188,6 @@ fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
         Ok(s) => s.to_owned(),
         Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
     })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn poprawny_int(s: &str) -> bool {
@@ -2508,9 +2500,6 @@ async fn decyzja_platnosci(stan: Stan, request: Request, odmowa: bool) -> Respon
     let wid = segment_sciezki(&sciezka, 1);
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     let stan_w = stan.clone();
     let wid_w = wid.clone();

@@ -1,11 +1,8 @@
 //! Karty pracy w wątku (trasy_rozmow.py:1507): `GET /karty` i `GET /karty/{tid}` bez prefiksu.
 //! Rodzic dokłada prefiks i wewnętrzne uwierzytelnienie. Odczyt tylko z tej strony (`crate::odmowa_odczytu`),
-//! stan silnika z nagłówka wewnętrznego `x-jarvo-silnik` (`0` = niedostępny), odpowiedzi i kolejność kluczy
-//! jak w Pythonie.
+//! odpowiedzi i kolejność kluczy jak w Pythonie.
 
 use crate::aplikacja::fleet_file;
-use crate::zapisy::{SILNIK_EN, SILNIK_PL};
-use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -15,7 +12,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::Blad;
-use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_karty::{self, PrzebiegZrodla, StanZrodla};
@@ -76,24 +72,6 @@ fn id_z_zapytania(query: Option<&str>) -> String {
         }
     }
     id
-}
-
-fn naglowek<'a>(request: &'a Request, nazwa: &str) -> Cow<'a, str> {
-    let Some(wartosc) = request.headers().get(nazwa) else {
-        return Cow::Borrowed("");
-    };
-    match wartosc.to_str() {
-        Ok(s) => Cow::Borrowed(s),
-        Err(_) => Cow::Owned(wartosc.as_bytes().iter().map(|&b| b as char).collect()),
-    }
-}
-
-fn sprawdz_silnik(request: &Request) -> Option<Response> {
-    let stan = naglowek(request, "x-jarvo-silnik");
-    if system::py_strip(stan.as_ref()) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn domyslny_404() -> Response {
@@ -167,9 +145,6 @@ async fn karty(State(home): State<PathBuf>, request: Request) -> Response {
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
         return odmowa;
     }
-    if let Some(odmowa) = sprawdz_silnik(&request) {
-        return odmowa;
-    }
     let id = id_z_zapytania(request.uri().query());
     let ids: Vec<String> = id.split(',').map(str::to_owned).collect();
     let wynik = tokio::task::spawn_blocking(move || {
@@ -194,9 +169,6 @@ async fn karta(State(home): State<PathBuf>, request: Request) -> Response {
         return domyslny_404();
     }
     if let Some(odmowa) = crate::odmowa_odczytu(request.headers()) {
-        return odmowa;
-    }
-    if let Some(odmowa) = sprawdz_silnik(&request) {
         return odmowa;
     }
     if hq_karty::poprawne_id([tid.as_ref()]).is_empty() {

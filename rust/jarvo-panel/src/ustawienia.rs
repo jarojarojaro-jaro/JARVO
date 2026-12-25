@@ -1184,10 +1184,8 @@ async fn trasa_agenci_nowy(State(stan): State<Stan>, request: Request) -> Respon
 
 // ----------------------------------------------------------------------------------------------- aktualizacja
 
-fn silnik_wlaczony(naglowki: &HeaderMap) -> bool {
-    let env_wylaczony = std::env::var("JARVO_HQ_SILNIK").ok().as_deref() == Some("0");
-    let naglowek = naglowek_latin1(naglowki, "x-jarvo-silnik");
-    !env_wylaczony && system::py_strip(&naglowek) != "0"
+fn silnik_wlaczony() -> bool {
+    std::env::var("JARVO_HQ_SILNIK").ok().as_deref() != Some("0")
 }
 
 pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
@@ -1430,8 +1428,8 @@ fn blad_update(status: u16, kod: &str, pl: &str, en: &str) -> Response {
     crate::odpowiedz_json(status, &Value::Object(out))
 }
 
-async fn trasa_update_stan(State(stan): State<Stan>, request: Request) -> Response {
-    let engine_on = silnik_wlaczony(request.headers());
+async fn trasa_update_stan(State(stan): State<Stan>) -> Response {
+    let engine_on = silnik_wlaczony();
     let home = (*stan.home).clone();
     let jarvo_dir = (*stan.jarvo_dir).clone();
     let wynik = tokio::task::spawn_blocking(move || update_state(&home, &jarvo_dir, engine_on)).await;
@@ -1443,7 +1441,7 @@ async fn trasa_update_stan(State(stan): State<Stan>, request: Request) -> Respon
 }
 
 async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
-    let engine_on = silnik_wlaczony(request.headers());
+    let engine_on = silnik_wlaczony();
     let (_, cialo) = request.into_parts();
     let bajty = match to_bytes(cialo, usize::MAX).await {
         Ok(b) => b,

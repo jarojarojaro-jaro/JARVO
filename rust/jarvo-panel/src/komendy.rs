@@ -1,7 +1,7 @@
 //! Komendy po `/` w panelu Jarvo (`hq/plugin/komendy.py`): `GET /komendy`, `POST /komendy`,
 //! `GET /rozmowy/{wid}/licznik`, `GET /rozmowy/{wid}/opcje` i `GET /opcje`, bez prefiksu wtyczki.
 //! Rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu; tu jest odczyt tylko z panelu
-//! (`crate::odmowa_odczytu`) i stan silnika z nagłówka `x-jarvo-silnik`. Stan rozmów jest w bazie
+//! (`crate::odmowa_odczytu`). Stan rozmów jest w bazie
 //! `hq_rozmowy`, sesje omp w `hq_omp_sesje`, a rzeczy blokujące (SQLite, `state.db`, `omp`, pliki)
 //! idą w `spawn_blocking`. Wywołania Hermesa w procesie panelu idą przez `crate::hermes::wywolaj`
 //! (pomocnik w Pythonie), a okno modelu z lokalnego `config.yaml` profilu i cache; pomocnik `model_info`
@@ -13,7 +13,7 @@ use crate::aplikacja::{
 };
 use crate::lokalne::{PROFIL_LEKKI, czy_niefinit};
 use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
 };
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -326,15 +326,6 @@ fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
         Ok(s) => s.to_owned(),
         Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
     })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN))
-    } else {
-        None
-    }
 }
 
 fn prawda(v: Option<&Value>) -> bool {
@@ -5941,9 +5932,6 @@ async fn lista_komend(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let pary = pary_zapytania(request.uri().query());
     let watek = parametr(&pary, "watek").unwrap_or("").to_owned();
     let agent = parametr(&pary, "agent").unwrap_or("").to_owned();
@@ -5974,9 +5962,6 @@ async fn licznik_route(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let (k, _) = match kontekst(&stan, Some(wid.as_str()), None, String::new()).await {
         Ok(v) => v,
         Err(r) => return r,
@@ -5995,9 +5980,6 @@ async fn opcje_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
         return r;
     }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
-        return r;
-    }
     let (k, _) = match kontekst(&stan, Some(wid.as_str()), None, String::new()).await {
         Ok(v) => v,
         Err(r) => return r,
@@ -6014,9 +5996,6 @@ async fn opcje_rozmowy(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = crate::odmowa_odczytu(request.headers()) {
-        return r;
-    }
-    if let Some(r) = sprawdz_silnik(request.headers()) {
         return r;
     }
     let pary = pary_zapytania(request.uri().query());
@@ -6065,9 +6044,6 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
             "This is not a command (a command starts with “/”).",
         );
     };
-    if let Some(r) = sprawdz_silnik(&naglowki) {
-        return r;
-    }
     let watek_val = body.watek.as_deref().filter(|w| !w.is_empty());
     if let Some(w) = watek_val
         && WATEK_RE.is_match(w)

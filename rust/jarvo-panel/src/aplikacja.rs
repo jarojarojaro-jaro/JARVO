@@ -325,12 +325,12 @@ fn nowy_stan(rej: crate::rejestr::Rejestr) -> Stan {
     let wersja = Arc::new(WersjaStan::nowa(wersja_paczki(&home)));
     let dziala = rej.dziala_flaga();
     let wersja_hello = Arc::clone(&wersja);
-    rej.hub().ustaw_hello(move |naglowki| {
+    rej.hub().ustaw_hello(move || {
         let mut mapa = Map::new();
         mapa.insert("wersja".to_owned(), Value::String(wersja_hello.aktualna()));
         mapa.insert(
             "silnik".to_owned(),
-            Value::String(silnik_hello_flaga(dziala.load(std::sync::atomic::Ordering::SeqCst), naglowki).to_owned()),
+            Value::String(silnik_hello(dziala.load(std::sync::atomic::Ordering::SeqCst)).to_owned()),
         );
         Value::Object(mapa)
     });
@@ -435,16 +435,9 @@ fn tryb_e2e() -> bool {
     std::env::var("JARVO_E2E").ok().as_deref() == Some("1")
 }
 
-fn naglowek_silnik_zero(naglowki: Option<&HeaderMap>) -> bool {
-    naglowki.is_some_and(|h| system::py_strip(&naglowek_latin1(h, "x-jarvo-silnik")) == "0")
-}
-
-fn silnik_hello_flaga(dziala: bool, naglowki: Option<&HeaderMap>) -> &'static str {
+fn silnik_hello(dziala: bool) -> &'static str {
     if silnik_env_wylaczony() {
         return "wylaczony";
-    }
-    if naglowek_silnik_zero(naglowki) {
-        return "awaria";
     }
     if dziala {
         return "ok";
@@ -458,8 +451,8 @@ fn silnik_hello_flaga(dziala: bool, naglowki: Option<&HeaderMap>) -> &'static st
     }
 }
 
-fn silnik_wlaczony(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> bool {
-    if silnik_env_wylaczony() || naglowek_silnik_zero(Some(naglowki)) {
+fn silnik_wlaczony(rej: &crate::rejestr::Rejestr) -> bool {
+    if silnik_env_wylaczony() {
         return false;
     }
     if rej.dziala() {
@@ -468,16 +461,12 @@ fn silnik_wlaczony(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> bool 
     if tryb_obserwatora() { false } else { tryb_e2e() }
 }
 
-fn silnik_hello(rej: &crate::rejestr::Rejestr, naglowki: &HeaderMap) -> &'static str {
-    silnik_hello_flaga(rej.dziala(), Some(naglowki))
-}
-
 async fn trasa_app(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    let engine_on = silnik_wlaczony(&stan.rej, request.headers());
-    let silnik = silnik_hello(&stan.rej, request.headers());
+    let engine_on = silnik_wlaczony(&stan.rej);
+    let silnik = silnik_hello(stan.rej.dziala());
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || zbuduj_app(&stan2, engine_on, silnik)).await;
     match wynik {
@@ -569,7 +558,7 @@ async fn trasa_podpowiedzi(State(stan): State<Stan>, request: Request) -> Respon
     if miejsce != "start" {
         return crate::blad(422, "zle_dane", ZLE_MIEJSCE_PL, ZLE_MIEJSCE_EN);
     }
-    let engine_on = silnik_wlaczony(&stan.rej, request.headers());
+    let engine_on = silnik_wlaczony(&stan.rej);
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || zbuduj_podpowiedzi(&stan2, engine_on)).await;
     match wynik {
@@ -684,7 +673,7 @@ async fn trasa_poznanie(State(stan): State<Stan>, request: Request) -> Response 
     if wiersz_poznania(&body.imie, IMIE_MAKS).is_empty() {
         return crate::blad(422, "zle_dane", PODAJ_IMIE_PL, PODAJ_IMIE_EN);
     }
-    let engine_on = silnik_wlaczony(&stan.rej, &czesci.headers);
+    let engine_on = silnik_wlaczony(&stan.rej);
     let stan2 = stan.clone();
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladPoznania> {
         let wlasciciel = stan2.gotowosc.zapisz_poznanie(&body).map_err(|_| BladPoznania::Zapis)?;
@@ -713,7 +702,7 @@ async fn trasa_pierwsza(State(stan): State<Stan>, request: Request) -> Response 
         Ok(b) => b,
         Err(odp) => return odp,
     };
-    if !silnik_wlaczony(&stan.rej, &czesci.headers) {
+    if !silnik_wlaczony(&stan.rej) {
         return crate::blad(503, "silnik", SILNIK_START_PL, SILNIK_START_EN);
     }
     let stan2 = stan.clone();
@@ -813,7 +802,7 @@ async fn trasa_csrf_proba() -> Response {
 }
 
 async fn trasa_e2e_limit(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, cialo) = request.into_parts();
+    let (_, cialo) = request.into_parts();
     let limit = match czytaj_json_e2e(cialo).await {
         Some(Value::Object(mapa)) => match mapa.get("limit").and_then(int_limit) {
             Some(n) => n,
@@ -821,7 +810,7 @@ async fn trasa_e2e_limit(State(stan): State<Stan>, request: Request) -> Response
         },
         _ => return blad_limit_pierwszy(),
     };
-    let dziala = silnik_wlaczony(&stan.rej, &czesci.headers);
+    let dziala = silnik_wlaczony(&stan.rej);
     if !dziala || !(1..=50).contains(&limit) {
         let (status, kod) = if dziala { (422, "zle_dane") } else { (503, "silnik") };
         return crate::blad(

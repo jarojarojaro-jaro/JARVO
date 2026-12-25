@@ -4,11 +4,11 @@
 //! zapisu i odczytu, prawa 0600 i identyfikatory z `getrandom`. `baza` otwiera `rozmowy.db` dla
 //! zapisu i odczytu (tworzy plik 0600 i migruje), a router czyta bez tworzenia bazy i zmiany praw,
 //! gdy `JARVO_PANEL_OBSERWATOR` nie jest `1`. Rodzic dokłada prefiks, klucz panelu i globalny CSRF
-//! zapisu; tu jest odczyt tylko z tej strony i nagłówek `x-jarvo-silnik`.
+//! zapisu; tu jest odczyt tylko z tej strony.
 
 use crate::aplikacja::{fleet_file, parametr, pary_zapytania, watek_krotki};
 use crate::przebiegi::{BRAK_PRACY_EN, BRAK_PRACY_PL};
-use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, SILNIK_EN, SILNIK_PL};
+use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -16,13 +16,12 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
-use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
@@ -196,17 +195,6 @@ fn domyslny_404() -> Response {
 
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let wartosc = naglowki
-        .get("x-jarvo-silnik")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    if system::py_strip(wartosc) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn blad_pydantic(typ: &str, komunikat: &str, wartosc: &str) -> Response {
@@ -612,9 +600,6 @@ async fn lista_rozmow(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     let filtr = parametr(&pary, "filtr").unwrap_or("rozmowy");
     if !matches!(filtr, "rozmowy" | "przypiete" | "archiwum" | "kosz") {
         return crate::blad(422, "zle_dane", ZLY_FILTR_PL, ZLY_FILTR_EN);
@@ -658,9 +643,6 @@ async fn rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
         return odp;
     }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
-        return odp;
-    }
     if !proba::id_watku(&wid) {
         return crate::blad(404, "brak", BRAK_ROZMOWY_PL, BRAK_ROZMOWY_EN);
     }
@@ -693,9 +675,6 @@ async fn przebieg(State(stan): State<Stan>, request: Request) -> Response {
         return domyslny_404();
     }
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     if !id_poprawny(&pid, "p_") {
@@ -743,9 +722,6 @@ async fn lista_agentow(State(stan): State<Stan>, request: Request) -> Response {
 
 async fn lista_rozmowcow(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(odp) = crate::odmowa_odczytu(request.headers()) {
-        return odp;
-    }
-    if let Some(odp) = sprawdz_silnik(request.headers()) {
         return odp;
     }
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladWewnetrzny> {

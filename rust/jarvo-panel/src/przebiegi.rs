@@ -8,7 +8,7 @@ use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_P
 use crate::platnosci::{DECYZJA_EN, DECYZJA_PL, parsuj_json_python};
 use crate::wklejki;
 use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, SILNIK_EN, SILNIK_PL, TEMPO_WIADOMIEN, TempoRez, TempoStan,
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, BladAkcji, TEMPO_WIADOMIEN, TempoRez, TempoStan,
     W_KOSZU_EN, W_KOSZU_PL, blad_pole,
 };
 use std::borrow::Cow;
@@ -110,14 +110,6 @@ fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
         Ok(s) => s.to_owned(),
         Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
     })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn poprawny_int(s: &str) -> bool {
@@ -655,13 +647,7 @@ async fn stop(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn stop_impl(stan: Stan, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -679,13 +665,7 @@ async fn zatrzymaj(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn anuluj(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -703,13 +683,7 @@ async fn wyslij(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn wyslij_impl(stan: Stan, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }
@@ -734,9 +708,6 @@ async fn zgoda(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let pid = pid_z_sciezki(&sciezka);
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
@@ -759,9 +730,6 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(r) => return r,
     };
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let pid = pid_z_sciezki(&sciezka);
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
@@ -813,13 +781,7 @@ async fn dopisz(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn ponow(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
-    let pid = pid_z_sciezki(&sciezka);
+    let pid = pid_z_sciezki(request.uri().path());
     if !poprawny_przebieg(&pid) {
         return crate::blad(404, "brak", BRAK_PRACY_PL, BRAK_PRACY_EN);
     }

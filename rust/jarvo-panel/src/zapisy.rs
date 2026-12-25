@@ -42,9 +42,6 @@ use regex::Regex;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 
-pub(crate) const SILNIK_PL: &str = "Silnik rozmów nie działa: odśwież stronę albo zajrzyj do Ustawienia › Stan.";
-pub(crate) const SILNIK_EN: &str =
-    "The conversation engine is not running: reload the page or check Settings › Status.";
 pub(crate) const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 pub(crate) const BRAK_ROZMOWY_EN: &str = "No such conversation.";
 const BRAK_ROZMOWCY_PL: &str = "Nie ma takiego rozmówcy.";
@@ -340,14 +337,6 @@ fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
         Ok(s) => s.to_owned(),
         Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
     })
-}
-
-fn sprawdz_silnik(naglowki: &HeaderMap) -> Option<Response> {
-    let stan = naglowek_str(naglowki, "x-jarvo-silnik").unwrap_or_default();
-    if system::py_strip(&stan) == "0" {
-        return Some(crate::blad(503, "silnik", SILNIK_PL, SILNIK_EN));
-    }
-    None
 }
 
 fn poprawny_int(s: &str) -> bool {
@@ -2568,9 +2557,6 @@ async fn czy_blokada_floty(
 async fn nowa_rozmowa(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let guard_watek = match rezerwuj_tempo(&stan.tempo, &naglowki, "watek") {
         Ok(g) => g,
         Err(r) => return r,
@@ -3054,9 +3040,6 @@ async fn wiadomosc(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
     }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let watek = match watek_do_wysylki(&stan, &wid).await {
         Ok(w) => w,
         Err(r) => return r,
@@ -3089,9 +3072,6 @@ pub(crate) async fn wyslij_z_karty(
     tekst: &str,
     klucz: &str,
 ) -> Result<(), Response> {
-    if let Some(odp) = sprawdz_silnik(naglowki) {
-        return Err(odp);
-    }
     let watek = watek_do_wysylki(stan, wid).await?;
     let body = waliduj_wyslij_body(&serde_json::json!({"tekst": tekst, "klucz": klucz, "tryb_kolejki": "dopisz"}))
         .map_err(|pole| blad_pole(&pole))?;
@@ -3228,9 +3208,6 @@ async fn zmien_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
     }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
     if let Err(e) = w_tle(move || -> Result<(), BladAkcji> {
@@ -3362,11 +3339,6 @@ async fn usun_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
         .find(|(k, _)| k.as_str() == "praca")
         .map(|(_, v)| v.as_str().to_owned())
         .unwrap_or_default();
-    let (czesci, _cialo) = request.into_parts();
-    let naglowki = czesci.headers;
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
-    }
     let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
     let praca_klon = praca.clone();
@@ -3453,15 +3425,9 @@ fn poprawny_ascii_int(t: &str) -> bool {
 }
 
 async fn przywroc_rozmowe(State(stan): State<Stan>, request: Request) -> Response {
-    let (czesci, _cialo) = request.into_parts();
-    let sciezka = czesci.uri.path().to_owned();
-    let naglowki = czesci.headers;
-    let wid = segment_sciezki(&sciezka, 1);
+    let wid = segment_sciezki(request.uri().path(), 1);
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     let _blokada = stan.zapis.lock().await;
     let wid_klon = wid.clone();
@@ -3503,9 +3469,6 @@ async fn przeczytane(State(stan): State<Stan>, request: Request) -> Response {
     let wid = segment_sciezki(&sciezka, 1);
     if let Some(r) = domyslny_404_po_slaszu(&wid) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     let wid_klon = wid.clone();
     let stan_klon = stan.clone();
@@ -3558,9 +3521,6 @@ async fn zmien_rozmowce(State(stan): State<Stan>, request: Request) -> Response 
     let klucz = segment_sciezki(&sciezka, 0);
     if let Some(r) = domyslny_404_po_slaszu(&klucz) {
         return r;
-    }
-    if let Some(odp) = sprawdz_silnik(&naglowki) {
-        return odp;
     }
     if !poprawny_rozmowca(&klucz) {
         return crate::blad(404, "brak", BRAK_ROZMOWCY_PL, BRAK_ROZMOWCY_EN);
