@@ -1939,7 +1939,12 @@ fn wstaw_wartosc(mapa: &mut Map<String, Value>, klucz: &str, wartosc: Value) {
     mapa.insert(klucz.to_owned(), wartosc);
 }
 
-/// Kontakt ze strony `start` (jak `kontakt`).
+/// Ile stron jest już w wyniku.
+fn odczytano(wynik: &Map<String, Value>) -> usize {
+    wynik.get("strony").and_then(Value::as_array).map_or(0, Vec::len)
+}
+
+/// Kontakt ze strony `start` (jak `kontakt`). Pole `blokada` mówi, że serwer odmówił w trakcie i wynik jest niepełny.
 pub fn kontakt(
     start: &str,
     max_stron: i64,
@@ -1984,9 +1989,7 @@ pub fn kontakt(
     let pierwszy = start.split('#').next().unwrap_or("").to_owned();
     let mut kolejka: VecDeque<String> = VecDeque::from([pierwszy]);
     let mut widziane: HashSet<String> = HashSet::new();
-    while !kolejka.is_empty()
-        && (wynik.get("strony").and_then(Value::as_array).map_or(0, |a| a.len()) as i64) < max_stron
-    {
+    while !kolejka.is_empty() && (odczytano(&wynik) as i64) < max_stron {
         sprawdz_przerwanie(przerwanie)?;
         let url = kolejka
             .pop_front()
@@ -2024,6 +2027,11 @@ pub fn kontakt(
                         .expect("lista błędów")
                         .push(Value::String(e));
                     continue;
+                }
+                // odmowa na podstronie kończy czytanie, ale nie odbiera tego, co strona oddała wcześniej
+                Err(BladStrony::Blokada(e)) if odczytano(&wynik) > 0 => {
+                    wstaw_wartosc(&mut wynik, "blokada", Value::String(format!("{url}: {e}")));
+                    break;
                 }
                 Err(e) => return Err(e),
             },
@@ -2520,6 +2528,12 @@ pub fn main_cli(
         };
         wyjscie.linia(true, &format!("✗ {url_arg}: nie udało się pobrać strony ({opis})"))?;
         return Ok(WynikMain::Kod(1));
+    }
+    if let Some(blokada) = w.get("blokada").and_then(Value::as_str) {
+        wyjscie.linia(
+            true,
+            &format!("⚠ blokada: {blokada}. Wynik niepełny, przeczytane strony: {strony_len}"),
+        )?;
     }
     if let Some(baza_sciezka) = baza {
         let baza = PathBuf::from(baza_sciezka);
@@ -3058,6 +3072,46 @@ mod testy {
             buf.0.borrow()[0].1,
             "✗ blokada: firma.pl odmówił (403); nie obchodzimy ochrony"
         );
+    }
+
+    #[test]
+    fn blokada_podstrony_oddaje_to_co_juz_zebrane() {
+        let mut lowca = FakeLowca::z_odpowiedziami(&[
+            ("https://firma.pl/robots.txt", 200, "User-agent: *\n"),
+            (
+                "https://firma.pl",
+                200,
+                r#"<p>biuro@firma.pl</p><a href="/kontakt">Kontakt</a><a href="/o-nas">O nas</a>"#,
+            ),
+            ("https://firma.pl/o-nas", 200, "<p>szef@firma.pl</p>"),
+        ]);
+        lowca.odpowiedzi.insert(
+            "https://firma.pl/kontakt".to_owned(),
+            Err(BladLowcy::Blokada("firma.pl odmówił (403)".to_owned())),
+        );
+        let buf = Bufor::default();
+        let wynik = main_cli(
+            &["kontakt", "firma.pl", "--json"].map(str::to_owned),
+            "jarvo skrypt strona",
+            &lowca,
+            &buf,
+            &mut || Ok(()),
+        )
+        .unwrap();
+        assert!(matches!(wynik, WynikMain::Kod(0)));
+        let linie = buf.0.borrow();
+        assert!(
+            linie[0].0 && linie[0].1.contains("https://firma.pl/kontakt: firma.pl odmówił (403)"),
+            "{linie:?}"
+        );
+        let w: Value = serde_json::from_str(&linie[1].1).unwrap();
+        assert_eq!(w["blokada"], "https://firma.pl/kontakt: firma.pl odmówił (403)");
+        assert_eq!(
+            w["strony"],
+            json!(["https://firma.pl"]),
+            "po odmowie nie pyta o następne strony"
+        );
+        assert_eq!(w["emaile"][0]["email"], "biuro@firma.pl");
     }
 
     #[test]
