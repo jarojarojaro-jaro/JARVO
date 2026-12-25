@@ -106,31 +106,10 @@ impl BladInstalacji {
         }
     }
 
-    /// Komunikat po angielsku tak, jak w konstruktorze `BladInstalacjiLokalnej` (`en or pl`).
-    pub fn en_efektywny(&self) -> &str {
-        if self.en.is_empty() { &self.pl } else { &self.en }
-    }
-
     /// Błąd rdzenia z zakodowanym kodem, polskim i angielskim komunikatem (tłumaczony w wiązaniu).
     pub fn do_blada(&self) -> Blad {
         let tekst = json!({"kod": self.kod, "pl": self.pl, "en": self.en}).to_string();
         Blad::komunikat(Rodzaj::LokalnyInstalator, tekst)
-    }
-
-    pub fn z_blada(blad: &Blad) -> Option<Self> {
-        let Blad::Komunikat {
-            rodzaj: Rodzaj::LokalnyInstalator,
-            tekst,
-        } = blad
-        else {
-            return None;
-        };
-        let v: Value = jarvo_fundament::json::loads(tekst).ok()?;
-        Some(BladInstalacji {
-            kod: v.get("kod")?.as_str()?.to_owned(),
-            pl: v.get("pl")?.as_str()?.to_owned(),
-            en: v.get("en")?.as_str()?.to_owned(),
-        })
     }
 }
 
@@ -1756,13 +1735,6 @@ pub fn parsuj_link_hf(tekst: &str) -> Result<SpecHF, BladL> {
     })
 }
 
-pub fn czy_przekierowanie_hf_ok(url: &str) -> bool {
-    match urlsplit_prosty(url) {
-        Ok(p) => p.scheme == "https" && p.hostname == HF_HOST && (p.port.is_none() || p.port == Some(443)),
-        Err(_) => false,
-    }
-}
-
 pub fn pobierz_json_hf<'a, S: Swiat>(
     swiat: &mut S,
     url: &str,
@@ -1811,7 +1783,7 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
         }
         Err(BladHttp::Przerwane) => return Err(BladL::Przerwane),
     };
-    if surowe.len() > HF_ODPOWIEDZ_MAKS_POPRAWKA {
+    if surowe.len() > HF_ODPOWIEDZ_MAKS {
         return Err(blad_i(
             "hf_blad_polaczenia",
             "Odpowiedź z Hugging Face jest zbyt duża.",
@@ -1836,8 +1808,6 @@ pub fn pobierz_json_hf<'a, S: Swiat>(
         )
     })
 }
-
-const HF_ODPOWIEDZ_MAKS_POPRAWKA: usize = HF_ODPOWIEDZ_MAKS;
 
 pub fn pobierz_drzewo_hf<'a, S: Swiat>(
     swiat: &mut S,
@@ -2270,7 +2240,7 @@ pub fn grupuj_pliki_hf<S: Swiat>(
         dodaj_wariant(&baza, &czesci);
     }
     if warianty.is_empty() {
-        if bylo_gguf_bez_sha_flag(bylo_gguf_bez_sha) {
+        if bylo_gguf_bez_sha {
             return Err(blad_i(
                 "hf_brak_sha256",
                 format!(
@@ -2309,10 +2279,6 @@ pub fn grupuj_pliki_hf<S: Swiat>(
         }
     }
     Ok((warianty, mmproj))
-}
-
-fn bylo_gguf_bez_sha_flag(b: bool) -> bool {
-    b
 }
 
 pub fn bity_kwantyzacji(nazwa: &str) -> i64 {
@@ -8680,9 +8646,6 @@ mod testy {
         ] {
             assert!(parsuj_link_hf(zly).is_err(), "powinno odrzucić {zly}");
         }
-        assert!(czy_przekierowanie_hf_ok("https://huggingface.co/a/b"));
-        assert!(!czy_przekierowanie_hf_ok("http://huggingface.co/a/b"));
-        assert!(!czy_przekierowanie_hf_ok("https://evil.example/a/b"));
         assert_eq!(
             url_pliku_hf(&spec, "a b.gguf"),
             "https://huggingface.co/Qwen/Qwen3-8B-GGUF/resolve/main/a%20b.gguf"
