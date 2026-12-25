@@ -486,14 +486,7 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
         };
         let sdr = wideo_lib::sdr(&video)?;
         let vf = wideo_lib::z_sdr(&sdr, &format!("ass=n.ass{extra}"));
-        let tryb = edytor::tryb_kodera();
-        let karty = edytor::karty_vaapi();
-        let karta = if matches!(tryb.as_str(), "vaapi" | "auto") {
-            karty.first().cloned()
-        } else {
-            None
-        };
-        let kod = edytor::koder_wideo_z(19, "medium", true, None, &tryb, karta.as_deref(), &edytor::enc_limits())?;
+        let kod = wideo_lib::koder_wideo(19, "medium", true, None)?;
         let mut args = vec!["ffmpeg".to_owned(), "-y".to_owned()];
         args.extend(kod.wejscie.iter().cloned());
         args.push("-i".to_owned());
@@ -558,5 +551,33 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi};
+
+    /// Różnicę widać na maszynie, której pierwsza karta w /dev/dri nie koduje h264: tam film ma powstać na
+    /// następnej karcie albo na procesorze.
+    #[test]
+    fn wypalenie_napisow_daje_film_na_kazdej_maszynie() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let (film, srt) = (t.sciezka().join("film.mp4"), t.sciezka().join("tekst.srt"));
+        lavfi("testsrc=s=128x128:r=10:d=2", &[], &film);
+        fs::write(&srt, "1\n00:00:00,200 --> 00:00:01,500\nDzień dobry\n").unwrap();
+        let argv = [
+            film.to_string_lossy().into_owned(),
+            "--srt".to_owned(),
+            srt.to_string_lossy().into_owned(),
+            "--wypal".to_owned(),
+        ];
+        assert_eq!(main(&argv).unwrap(), 0);
+        let info = wideo_lib::probe(&t.sciezka().join("film.napisy.mp4")).unwrap();
+        assert_eq!(info["video"]["width"], 128);
     }
 }
