@@ -24,7 +24,7 @@ use serde_json::{Map, Number, Value};
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::parsuj;
+use jarvo_fundament::json::{dumps, parsuj};
 use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
@@ -1461,15 +1461,15 @@ fn png_chunk(typ: &[u8; 4], dane: &[u8]) -> Vec<u8> {
     wynik
 }
 
-fn png_zrob(ihdr: &[u8], surowe: &[u8]) -> Vec<u8> {
+fn png_zrob(ihdr: &[u8], idat: &[u8]) -> Vec<u8> {
     let mut wynik = b"\x89PNG\r\n\x1a\n".to_vec();
     wynik.extend_from_slice(&png_chunk(b"IHDR", ihdr));
-    wynik.extend_from_slice(&png_chunk(b"IDAT", &zlib_stored(surowe)));
+    wynik.extend_from_slice(&png_chunk(b"IDAT", idat));
     wynik.extend_from_slice(&png_chunk(b"IEND", b""));
     wynik
 }
 
-/// Przezroczysty PNG w×h (tło warstwy karaoke między napisami), bez zależności.
+/// Przezroczysty PNG w×h (tło warstwy karaoke między napisami).
 pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     let w = w.max(0) as usize;
     let h = h.max(0) as usize;
@@ -1477,12 +1477,10 @@ pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     ihdr.extend_from_slice(&(w as u32).to_be_bytes());
     ihdr.extend_from_slice(&(h as u32).to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    let mut surowe = Vec::with_capacity(h * (1 + 4 * w));
-    for _ in 0..h {
-        surowe.push(0);
-        surowe.extend(std::iter::repeat_n(0u8, 4 * w));
-    }
-    let png = png_zrob(&ihdr, &surowe);
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    enc.write_all(&vec![0; h * (1 + 4 * w)]).map_err(Blad::bez_sciezki)?;
+    let idat = enc.finish().map_err(Blad::bez_sciezki)?;
+    let png = png_zrob(&ihdr, &idat);
     fs::write(path, png).map_err(|e| Blad::systemu(e, path))?;
     Ok(path.to_path_buf())
 }
@@ -4937,6 +4935,9 @@ pub fn kolor_cube_probka(n: usize, lut: Lut3D) -> FunkcjaPunktowa {
 
 pub type StareKoloru = ([Vec<f64>; 3], Option<[[f64; 3]; 3]>);
 
+/// Od tej jasności zysk powyżej 1 zagina się łagodnie do bieli.
+const KOLANO: f64 = 0.8;
+
 /// Część punktowa grade'u jako funkcja (r, g, b) → (r, g, b).
 #[derive(Clone, Debug)]
 pub struct KolorPunkt {
@@ -4994,12 +4995,7 @@ impl KolorPunkt {
             (ev * bal[2] * (1.0 + 0.075 * t)).powf(1.0 / 2.4),
         ];
         let lin = zysk.iter().any(|z| (z - 1.0).abs() > 1e-9);
-        let kol = 0.8;
-        let ramie = [
-            (zysk[0] - kol) / (1.0 - kol),
-            (zysk[1] - kol) / (1.0 - kol),
-            (zysk[2] - kol) / (1.0 - kol),
-        ];
+        let ramie = zysk.map(|z| (z - KOLANO) / (1.0 - KOLANO));
         let stare_we = kolor_tabele(Some(k));
         let stare = stare_we.as_ref().and_then(|(tab, s)| {
             let t = tab_z_dane(tab)?;
@@ -5084,9 +5080,9 @@ impl KolorPunkt {
         if self.lin {
             let mut c = [r * self.zysk[0], g * self.zysk[1], b * self.zysk[2]];
             for q in 0..3 {
-                if self.zysk[q] > 1.0 && c[q] > 0.8 {
-                    let u = (c[q] - 0.8) / (self.zysk[q] - 0.8);
-                    c[q] = 0.8 + 0.2 * u * self.ramie[q] / (1.0 + (self.ramie[q] - 1.0) * u);
+                if self.zysk[q] > 1.0 && c[q] > KOLANO {
+                    let u = (c[q] - KOLANO) / (self.zysk[q] - KOLANO);
+                    c[q] = KOLANO + (1.0 - KOLANO) * u * self.ramie[q] / (1.0 + (self.ramie[q] - 1.0) * u);
                 }
             }
             r = c[0].clamp(0.0, 1.0);
@@ -5319,7 +5315,7 @@ pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
         Dane::List(vec![Dane::Str(tekst_sciezki(&p)), Dane::Int(mtime), Dane::Int(size)])
     });
     let dane = Dane::List(vec![Dane::Int(KOLOR_WERSJA), k, znacznik.unwrap_or(Dane::Null)]);
-    let tekst = json_dumps(&dane, None, true);
+    let tekst = dumps(&json_z_dane(&dane), true, true, None);
     Some(sha256_hex(tekst.as_bytes())[..20].to_owned())
 }
 
@@ -5390,7 +5386,7 @@ pub fn kolor_lut_png(raw: Option<&Dane>, n: usize, ctx: &Kontekst) -> Vec<u8> {
             }
         }
     }
-    png_zrob(&ihdr, &surowe)
+    png_zrob(&ihdr, &zlib_stored(&surowe))
 }
 
 /// `_sciezka_filtra(p)`.
@@ -6295,7 +6291,7 @@ pub(crate) fn karta_vaapi() -> Option<String> {
 }
 
 /// `koder_wideo(crf, preset, limity, wymiar)`: karta (VA-API) albo libx264, jak w `edytor.py`.
-pub(crate) fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, Blad> {
+pub fn koder_wideo(crf: i64, preset: &str, limity: bool, wymiar: Option<(i64, i64)>) -> Result<Koder, Blad> {
     let tryb = tryb_kodera();
     let karta = if tryb == "auto" {
         karta_vaapi()
@@ -10126,6 +10122,18 @@ mod testy {
     fn test_kamera_krzywa() {
         assert_eq!(kamera_krzywa("plynnie", 0.5), 0.5);
         assert_eq!(kamera_krzywa("uderzenie", 0.5), 0.875);
+    }
+
+    #[test]
+    fn odjazd_ze_spoczynku() {
+        let typo = d(r#"{"bloki": [
+            {"start": 0, "end": 1, "slowa": [{"tekst": "Raz"}], "kamera": {"ruch": "odjazd"}},
+            {"start": 1.5, "end": 3, "slowa": [{"tekst": "Dwa"}], "kamera": {"ruch": "przesuniecie"}}
+        ]}"#);
+        let odc = kamera_odcinki(&normalize_typo(Some(&typo), 3.0));
+        assert!(kamera_stan(&odc[..1], 0.0).0 > 0.0, "odjazd zaczyna się z bliska");
+        assert_eq!(kamera_stan(&odc[..1], 1.0), (0.0, 0.0, 0.0));
+        assert_eq!(kamera_stan(&odc, 1.5), (0.0, 0.0, 0.0));
     }
 
     #[test]

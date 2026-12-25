@@ -3,10 +3,10 @@
 use std::fs;
 use std::path::Path;
 
-use jarvo_wideo::edytor::{self, Dane, json_z_dane};
+use jarvo_wideo::edytor::{self, Dane, json_z_dane, speech_path};
 use serde_json::Value;
 
-use super::edytor::{BladEdycji, speech_path};
+use super::edytor::BladEdycji;
 use super::util::{float_py, prawda, str_py};
 
 fn slowa(words: &Value) -> Result<Vec<Dane>, BladEdycji> {

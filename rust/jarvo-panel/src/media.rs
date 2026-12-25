@@ -3213,7 +3213,7 @@ fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
     Ok(())
 }
 
-fn czy_id_nazywo(s: &str) -> bool {
+pub(crate) fn czy_id_nazywo(s: &str) -> bool {
     let s = s.strip_suffix('\n').unwrap_or(s);
     let Some(rest) = s.strip_prefix("t_") else {
         return false;

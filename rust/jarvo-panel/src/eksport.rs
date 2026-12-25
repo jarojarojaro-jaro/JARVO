@@ -3,7 +3,6 @@
 //! rodzic dokłada prefiks, klucz panelu i CSRF zapisu. Logika edytora i eksportu NLE jest w podmodułach.
 
 mod anim;
-mod dzwiek;
 pub(crate) mod edytor;
 mod kolor;
 mod mowa;
@@ -24,21 +23,22 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use base64::Engine as _;
+use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::Kodowanie;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_wideo::edytor::{cisze_cmd, dane_z_json, parse_silences, szum_cmd, szum_z_logu, to_srt, zamien};
+use jarvo_wideo::edytor::{
+    Dane, OpcjeBuild, auto_srt_path, blank_png, build_command, cisze_cmd, dane_z_json, export_name, float_or, int_or,
+    karaoke_concat, koder_wideo, lista_albo_pusta, maska_concat, parse_progress, parse_silences, project_path,
+    proxy_command, proxy_key, speech_path, sprzataj_porzucone_eksporty, szum_cmd, szum_z_logu, szum_zakresy, to_srt,
+    typo_concat, zakres_strony, zamien, zapisz_eksport,
+};
 use jarvo_wideo::eksport_nle::{self, FORMATY, OBOK_FILMU};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
-use dzwiek::szum_zakresy;
-use edytor::{
-    BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id,
-    export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key,
-    speech_path, sprawdz_ksztalt, sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
-};
+use edytor::{BladEdycji, normalize, sprawdz_ksztalt};
 use mowa::{mowa_v2, mowa_z_pliku, speech_data};
 use proces::Proces;
 use util::{
@@ -204,7 +204,7 @@ async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, BladEdycji> {
             return Ok(*v);
         }
     }
-    let ffmpeg = tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
+    let ffmpeg = crate::media::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
     let args = szum_cmd(src, &ffmpeg, a, d);
     let (code, log) = proc_uruchom(args, Some(300.0)).await.map_err(BladEdycji::Wewnetrzny)?;
     let wynik = if code == 0 { szum_z_logu(&log) } else { None };
@@ -270,7 +270,7 @@ fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
         return Ok(());
     };
     let tid = pierwszy.as_os_str().to_string_lossy().into_owned();
-    if !czy_nazywo_id(&tid) {
+    if !crate::media::czy_id_nazywo(&tid) {
         return Ok(());
     }
     if let Some(t) = zadanie_kanbana(&stan.home, &tid)
@@ -401,7 +401,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
     if v >= 2 {
         return Ok(data);
     }
-    let ff = tools().ffmpeg;
+    let ff = crate::media::tools().ffmpeg;
     let Some(ff) = ff else {
         return Ok(data);
     };
@@ -507,15 +507,37 @@ fn int_typo(v: &Value) -> Result<i64, BladEdycji> {
     }
 }
 
+/// Kadr i czas projektu po `normalize`.
+#[derive(Clone, Copy)]
+struct Kadr {
+    w: i64,
+    h: i64,
+    fps: i64,
+    czas: f64,
+}
+
+impl Kadr {
+    fn nowy(proj: &Dane) -> Self {
+        let cv = |k: &str| int_or(proj.get("canvas").and_then(|c| c.get(k)), 0);
+        Self {
+            w: cv("w"),
+            h: cv("h"),
+            fps: cv("fps"),
+            czas: float_or(proj.get("duration"), 0.0),
+        }
+    }
+}
+
 type OdcinekTypo = (f64, Option<PathBuf>);
 type WarstwaTypo = (&'static str, Vec<OdcinekTypo>);
 
-fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> Result<TypoWarstwy, BladEdycji> {
+/// Warstwy typografii narysowane w przeglądarce jako listy klatek: `{tyl, przod}` albo `None`, gdy ich nie ma.
+fn typo_warstwy_browser(raw: Option<&Value>, kadr: Kadr, tmpdir: &Path) -> Result<Option<Dane>, BladEdycji> {
     let Some(raw) = raw.and_then(Value::as_object) else {
-        return Ok(TypoWarstwy { tyl: None, przod: None });
+        return Ok(None);
     };
-    let fps = proj.canvas.fps as f64;
-    let limit = (proj.duration * fps).ceil() as i64 + 2;
+    let fps = kadr.fps as f64;
+    let limit = (kadr.czas * fps).ceil() as i64 + 2;
     let mut listy: Vec<WarstwaTypo> = Vec::new();
     for warstwa in ["tyl", "przod"] {
         let Some(segs_val) = raw.get(warstwa) else {
@@ -559,13 +581,12 @@ fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> R
         listy.push((warstwa, lista));
     }
     if listy.is_empty() {
-        return Ok(TypoWarstwy { tyl: None, przod: None });
+        return Ok(None);
     }
-    let cv = &proj.canvas;
     let blank = if raw.get("pusty").is_some_and(prawda) {
         data_klatka(raw.get("pusty").unwrap(), &tmpdir.join("typo-pusty"))?
     } else {
-        blank_png(&tmpdir.join("typo-pusty.png"), cv.w, cv.h)?
+        blank_png(&tmpdir.join("typo-pusty.png"), kadr.w, kadr.h)?
     };
     let suf_blank = sufiks_py(&blank);
     for (_, lista) in &listy {
@@ -580,18 +601,14 @@ fn typo_warstwy_browser(raw: Option<&Value>, proj: &Projekt, tmpdir: &Path) -> R
             }
         }
     }
-    let mut out = TypoWarstwy { tyl: None, przod: None };
+    let mut out = Dane::pusty();
     for (warstwa, lista) in &listy {
         let dest = tmpdir.join(format!("typo-{warstwa}.ffconcat"));
         if let Some(d) = typo_concat(lista, &blank, &dest)? {
-            if *warstwa == "tyl" {
-                out.tyl = Some(d);
-            } else {
-                out.przod = Some(d);
-            }
+            out.set(warstwa, Dane::Path(d));
         }
     }
-    Ok(out)
+    Ok(out.prawda().then_some(out))
 }
 
 fn ostatnia_linia(tekst: &str, domyslna: &str, max_znakow: usize) -> String {
@@ -668,7 +685,7 @@ async fn edit_speech_post(State(stan): State<Arc<Stan>>, request: Request) -> Re
         let job = dodaj_job(m);
         return crate::odpowiedz_json(200, &job_view(&job));
     }
-    if tools().ffmpeg.is_none() {
+    if crate::media::tools().ffmpeg.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
     if joby_w_toku("speech") {
@@ -721,7 +738,7 @@ async fn edit_proxy(State(stan): State<Arc<Stan>>, request: Request) -> Response
         let job = dodaj_job(m);
         return crate::odpowiedz_json(200, &job_view(&job));
     }
-    if tools().ffmpeg.is_none() {
+    if crate::media::tools().ffmpeg.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
     if let Some(rodzic) = out.parent() {
@@ -802,7 +819,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     if let Err(r) = do_zapisu(&stan, &p) {
         return r;
     }
-    let t = tools();
+    let t = crate::media::tools();
     if t.ffmpeg.is_none() || t.ffprobe.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
@@ -819,6 +836,11 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         Ok(v) => v,
         Err(b) => return blad_edycji(b),
     };
+    let kadr = Kadr::nowy(&proj);
+    let teksty: Vec<(i64, bool)> = lista_albo_pusta(proj.get("texts"))
+        .iter()
+        .map(|x| (int_or(x.get("i"), 0), x.get("kara").is_some()))
+        .collect();
     let raw_project = match body.get("project") {
         Some(v) if prawda(v) => v.clone(),
         _ => Value::Object(Map::new()),
@@ -845,12 +867,12 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         _ => Value::Object(Map::new()),
     };
     let kpngs_ref = kpngs_val.as_object();
-    for x in &proj.texts {
-        if x.kara.is_some() {
+    for &(i, kara) in &teksty {
+        if kara {
             let Some(kpngs) = kpngs_val.as_object() else {
                 return blad_500();
             };
-            let key = x.i.to_string();
+            let key = i.to_string();
             let klen = match kpngs.get(&key) {
                 Some(v) if prawda(v) => util::py_len(v),
                 _ => Some(0),
@@ -858,7 +880,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             let Some(klen) = klen else {
                 return blad_500();
             };
-            let Some(raw_t) = raw_texts_val.as_array().and_then(|a| a.get(x.i)) else {
+            let Some(raw_t) = raw_texts_val.as_array().and_then(|a| a.get(i as usize)) else {
                 return blad_500();
             };
             let Some(raw_t) = raw_t.as_object() else {
@@ -889,22 +911,23 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let body_ref = &body;
     let p_ref = &p;
     let proj_ref = &proj;
+    let teksty_ref = &teksty;
     let raw_project_ref = &raw_project;
     let pngs_ref = &pngs_val;
     let tmp_ref = &tmpdir;
     let przygotowane: Result<(Vec<String>, PathBuf), BladEdycji> = async {
         let mut files: Vec<PathBuf> = Vec::new();
-        let mut kara: HashMap<usize, Vec<PathBuf>> = HashMap::new();
-        for (k, x) in proj_ref.texts.iter().enumerate() {
+        let mut kara: HashMap<i64, Vec<PathBuf>> = HashMap::new();
+        for (k, &(i, ma_kara)) in teksty_ref.iter().enumerate() {
             let dest = tmp_ref.join(format!("napis-{k}.png"));
-            let url = indeks_pngs(pngs_ref, x.i)?;
+            let url = indeks_pngs(pngs_ref, i as usize)?;
             data_png(&url, &dest)?;
             files.push(dest);
-            if x.kara.is_some() {
+            if ma_kara {
                 let Some(kpngs) = kpngs_ref else {
                     return Err(BladEdycji::Wewnetrzny("karaoke".to_owned()));
                 };
-                let key = x.i.to_string();
+                let key = i.to_string();
                 let kp = match kpngs.get(&key) {
                     Some(v) if prawda(v) => v.clone(),
                     _ => Value::Array(Vec::new()),
@@ -921,23 +944,23 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
                     data_png(data, &kd)?;
                     lista.push(kd);
                 }
-                kara.insert(x.i, lista);
+                kara.insert(i, lista);
             }
         }
         let layer = if !kara.is_empty() {
-            let blank = blank_png(&tmp_ref.join("pusty.png"), proj_ref.canvas.w, proj_ref.canvas.h)?;
+            let blank = blank_png(&tmp_ref.join("pusty.png"), kadr.w, kadr.h)?;
             karaoke_concat(proj_ref, &kara, &blank, &tmp_ref.join("karaoke.ffconcat"))?
         } else {
             None
         };
-        let typo = typo_warstwy_browser(body_ref.get("typo"), proj_ref, tmp_ref)?;
+        let typo = typo_warstwy_browser(body_ref.get("typo"), kadr, tmp_ref)?;
         let mut has_audio: HashMap<String, bool> = HashMap::new();
         let mut sdr: HashMap<String, String> = HashMap::new();
-        for c in &proj_ref.clips {
-            if c.kind == "video" {
-                let key = tekst_sciezki(&c.src);
+        for c in lista_albo_pusta(proj_ref.get("clips")) {
+            if c.get("kind").and_then(Dane::as_str) == Some("video") {
+                let key = c.get("src").map(Dane::tekst).unwrap_or_default();
                 if !has_audio.contains_key(&key) {
-                    let src_c = c.src.clone();
+                    let src_c = PathBuf::from(&key);
                     let info = spawn_blocking(move || crate::media::probe(&src_c))
                         .await
                         .unwrap_or(Value::Null);
@@ -953,36 +976,29 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
             }
         }
         let mut szum: HashMap<String, f64> = HashMap::new();
-        for (src_path, key, a, d) in szum_zakresy(proj_ref) {
-            if let Some(v) = tlo(&src_path, a, d).await? {
-                szum.insert(key, v);
+        for (key, zakres) in szum_zakresy(proj_ref).as_dict().into_iter().flatten() {
+            let zakres = lista_albo_pusta(Some(zakres));
+            let (a, d) = (float_or(zakres.first(), 0.0), float_or(zakres.get(1), 0.0));
+            if let Some(v) = tlo(Path::new(key), a, d).await? {
+                szum.insert(key.clone(), v);
             }
         }
         let out = export_name(p_ref)?;
-        let maska = if typo.tyl.is_some() {
-            maska_concat(p_ref, raw_project_ref, proj_ref, tmp_ref)?
+        let maska = if typo.as_ref().is_some_and(|t| t.get("tyl").is_some()) {
+            maska_concat(p_ref, &dane_z_json(raw_project_ref), proj_ref, tmp_ref)?
         } else {
             None
         };
-        let typo_opt = if typo.tyl.is_some() || typo.przod.is_some() {
-            Some(&typo)
-        } else {
-            None
+        let koder = koder_wideo(20, "veryfast", false, Some((kadr.w, kadr.h)))?;
+        let opcje = OpcjeBuild {
+            ffmpeg: t.ffmpeg.as_deref().unwrap_or("ffmpeg"),
+            karaoke: layer.as_deref(),
+            typo: typo.as_ref(),
+            maska: maska.as_deref(),
+            sdr: Some(&sdr),
+            szum: Some(&szum),
         };
-        let cmd = build_command(
-            proj_ref,
-            &WejscieEksportu {
-                has_audio: &has_audio,
-                text_pngs: &files,
-                out: &out,
-                ffmpeg: t.ffmpeg.as_deref().unwrap_or("ffmpeg"),
-                karaoke: layer.as_deref(),
-                typo: typo_opt,
-                maska: maska.as_deref(),
-                sdr: &sdr,
-                szum: &szum,
-            },
-        )?;
+        let cmd = build_command(proj_ref, &has_audio, &files, &out, &opcje, &koder, &kolor::kontekst())?;
         Ok((cmd, out))
     }
     .await;
@@ -1000,12 +1016,12 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     m.insert("state".to_owned(), Value::String("running".to_owned()));
     m.insert("progress".to_owned(), fnum(0.0));
     m.insert("started".to_owned(), fnum(czas_teraz()));
-    m.insert("duration".to_owned(), fnum(proj.duration));
+    m.insert("duration".to_owned(), fnum(kadr.czas));
     m.insert("target".to_owned(), Value::String(as_posix(&out)));
     let job = dodaj_job(m);
     let widok = job_view(&job);
     let job2 = job.clone();
-    let total = proj.duration;
+    let total = kadr.czas;
     tokio::spawn(async move {
         run_export(job2, cmd, total, tmpdir, out).await;
     });
@@ -1153,7 +1169,7 @@ async fn edit_ujecie(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let Some(c) = c else {
         return odpowiedz_detail(404, "Nie ma tego klipu w zapisanym projekcie");
     };
-    let Some(zakres) = zakres_strony(&proj, &c) else {
+    let Some(zakres) = zakres_strony(&dane_z_json(&proj), &dane_z_json(&c)) else {
         return odpowiedz_detail(
             400,
             "Ten klip nie powstał ze strony animacji (jarvo skrypt projekt z-kodu --strona)",
@@ -1277,7 +1293,7 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
         let _ = fs::create_dir_all(rodzic);
     }
     let wynik: Result<(), String> = async {
-        let t = tools();
+        let t = crate::media::tools();
         let src_p = src.clone();
         let info = spawn_blocking(move || crate::media::probe(&src_p))
             .await
@@ -1344,7 +1360,7 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
 async fn run_proxy(job: Job, src: PathBuf, out: PathBuf) {
     let part = with_name_py(&out, &format!(".{}.part.webm", stem_py(&out)));
     let wynik: Result<(), String> = async {
-        let ffmpeg = tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
+        let ffmpeg = crate::media::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
         let info = probe_cached(&src);
         let sdr = match info.get("sdr") {
             Some(Value::String(s)) => s.clone(),
@@ -1394,7 +1410,7 @@ async fn run_export(job: Job, mut cmd: Vec<String>, total: f64, tmpdir: PathBuf,
         }
     });
     let wynik: Result<(), String> = async {
-        zapisz_eksport(&tmpdir, &part, None).map_err(|b| b.komunikat())?;
+        zapisz_eksport(&tmpdir, &part, None).map_err(|b| BladEdycji::from(b).komunikat())?;
         let cmd2 = cmd.clone();
         let res = spawn_blocking(move || proces::uruchom(&cmd2, None, Some(postep), Some(start)))
             .await
@@ -1573,7 +1589,7 @@ mod testy {
     impl Proba {
         /// Trzysekundowy film w katalogu floty albo `None`, gdy maszyna nie ma ffmpeg.
         fn nowa() -> Option<Self> {
-            let narzedzia = tools();
+            let narzedzia = crate::media::tools();
             let (Some(ffmpeg), Some(_)) = (narzedzia.ffmpeg, narzedzia.ffprobe) else {
                 eprintln!("pominięte: brak ffmpeg");
                 return None;

@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
+use jarvo_wideo::edytor::project_path;
 use serde_json::{Map, Value};
 
-use super::edytor::{normalize, project_path};
+use super::edytor::normalize;
 use super::util::{
     czas_teraz, float_py, fnum, int_py, losowy_hex, prawda, py_eq, py_g, py_round, py_strip, stem_py, str_py,
     sufiks_py, tekst_sciezki, with_name_py,
@@ -676,7 +677,7 @@ fn wstaw_ujecie(
         }
         k += 1;
     };
-    let ff = super::edytor::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
+    let ff = crate::media::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
     let mut args: Vec<String> = vec![
         ff,
         "-nostdin".to_owned(),
@@ -916,7 +917,7 @@ mod testy {
 
     #[test]
     fn render_ujecia_nie_cofa_zmian_z_edytora() {
-        let narzedzia = super::super::edytor::tools();
+        let narzedzia = crate::media::tools();
         let (Some(ffmpeg), Some(_)) = (narzedzia.ffmpeg, narzedzia.ffprobe) else {
             eprintln!("pominięte: brak ffmpeg");
             return;

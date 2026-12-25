@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Number, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::parsuj;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::system;
 
@@ -952,18 +953,7 @@ pub fn f64_z_wartosci(v: &Value) -> Result<f64, Blad> {
             .as_f64()
             .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "zła liczba")),
         Value::String(s) => {
-            let t = system::py_strip(s).to_lowercase();
-            if t.is_empty() {
-                return Err(Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float"));
-            }
-            match t.as_str() {
-                "inf" | "+inf" | "infinity" | "+infinity" => Ok(f64::INFINITY),
-                "-inf" | "-infinity" => Ok(f64::NEG_INFINITY),
-                "nan" | "+nan" | "-nan" => Ok(f64::NAN),
-                _ => t
-                    .parse::<f64>()
-                    .map_err(|_| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float")),
-            }
+            parsuj(s).ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "could not convert string to float"))
         }
         _ => Err(Blad::komunikat(Rodzaj::ZlyTyp, "oczekiwano liczby")),
     }
@@ -1314,6 +1304,15 @@ pub struct EdytorFilmu<'a> {
     pub info: &'a mut dyn FnMut(&Path) -> Value,
     /// Głośność, kadr i zaniki na granicy zakresu jako liczby całkowite (`1`, nie `1.0`), jak w Pythonie.
     pub calkowite: bool,
+}
+
+impl std::fmt::Debug for EdytorFilmu<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EdytorFilmu")
+            .field("ctx", &self.ctx)
+            .field("calkowite", &self.calkowite)
+            .finish_non_exhaustive()
+    }
 }
 
 impl Edytor for EdytorFilmu<'_> {

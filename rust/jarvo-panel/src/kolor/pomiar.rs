@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 
 use jarvo_fundament::json::{dumps, prawdziwa};
 use jarvo_fundament::system;
+use jarvo_fundament::wspolne::Klatka;
 use jarvo_wideo::bledy::BladSkryptu;
 use jarvo_wideo::edytor::Kontekst;
-use jarvo_wideo::kolor_math::{self, BOK, Info, KLATEK, Klatka, Pomiar, Twarze};
+use jarvo_wideo::kolor_math::{self, BOK, Info, KLATEK, Pomiar, Twarze};
 use jarvo_wideo::tor::kolor_norm;
 use serde_json::{Map, Value};
 
