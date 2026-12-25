@@ -3,7 +3,7 @@
 //! `/api/plugins/jarvo-hq/`; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. Polecenia idą bez
 //! powłoki, Pythonem `-I -X utf8`, w katalogu roboczym agenta, z białą listą środowiska, limitem czasu i wyjścia.
 
-use crate::aplikacja::naglowek_latin1;
+use crate::cialo;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -14,7 +14,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -2049,32 +2049,6 @@ async fn strona_agent(stan: Arc<Aplikacje>, agent: String) -> Result<(String, St
 
 // ----------------------------------------------------------------------------------------------- trasy
 
-fn dlugosc_cialo(s: &str) -> i128 {
-    if s.is_empty() {
-        return 0;
-    }
-    if let Some(v) = json::parsuj::<i128>(s) {
-        return v;
-    }
-    let t = system::py_strip(s);
-    let (neg, bez_znaku) = if let Some(r) = t.strip_prefix('-') {
-        (true, r)
-    } else if let Some(r) = t.strip_prefix('+') {
-        (false, r)
-    } else {
-        (false, t)
-    };
-    let znaki: Vec<char> = bez_znaku.chars().collect();
-    let ok = !znaki.is_empty()
-        && znaki[0] != '_'
-        && znaki[znaki.len() - 1] != '_'
-        && znaki.windows(2).all(|w| !(w[0] == '_' && w[1] == '_'))
-        && znaki
-            .iter()
-            .all(|c| *c == '_' || c.is_ascii_digit() || json::wartosc_cyfry(*c).is_some());
-    if ok && !neg { i128::MAX } else { 0 }
-}
-
 fn blad_zle_dane(pole: &str) -> Response {
     let (pl, en) = if pole.is_empty() {
         (
@@ -2094,43 +2068,9 @@ fn blad_zle_dane(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(out))
 }
 
-fn za_duze() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
-}
-
 async fn czytaj_cialo(request: Request) -> Result<Option<String>, Response> {
-    let (typ, dl_raw) = {
-        let naglowki = request.headers();
-        (
-            naglowek_latin1(naglowki, "content-type"),
-            naglowek_latin1(naglowki, "content-length"),
-        )
-    };
-    let typ = typ.split(';').next().unwrap_or("");
-    let typ = system::py_strip(typ).to_lowercase();
-    if typ != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    if dlugosc_cialo(&dl_raw) > 4096 {
-        return Err(za_duze());
-    }
-    let cialo = match to_bytes(request.into_body(), 4097).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    if cialo.len() > 4096 {
-        return Err(za_duze());
-    }
+    let (czesci, tresc) = request.into_parts();
+    let cialo = cialo::bajty_json(&czesci.headers, tresc, 4096).await?;
     let bajty: &[u8] = if cialo.is_empty() { b"{}" } else { cialo.as_ref() };
     let wartosc = match parsuj_json(bajty) {
         Ok(v) => v,

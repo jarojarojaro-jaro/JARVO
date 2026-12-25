@@ -4,7 +4,8 @@
 //! globalny CSRF zapisu. Zgoda trafia do `<HERMES_HOME>/jarvo/state/zgody-platnosci.json`, a kliknięcie
 //! wysyła wiadomość do silnika rozmów w bazie `hq_rozmowy` (`wpisy` i `przebiegi`).
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file};
+use crate::aplikacja::{CIALO_MAKS, fleet_file};
+use crate::cialo;
 use crate::zapisy::{
     self, KOMENDA_EN, KOMENDA_PL, PUSTA_TRESC_EN, PUSTA_TRESC_PL, ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL,
     ZAPIS_WIADOMOSCI_EN, ZAPIS_WIADOMOSCI_PL, blad_pole, czy_komenda, dalej_po_zapisie, data_lokalna,
@@ -21,13 +22,13 @@ use std::sync::{Arc, LazyLock};
 use std::time::UNIX_EPOCH;
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
-use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
+use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::skrot::sha256_hex;
@@ -191,73 +192,6 @@ fn blad_z_akcji(blad: BladAkcji) -> Response {
     }
 }
 
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|wartosc| match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match parsuj::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if system::py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
-    }
-}
-
-async fn czytaj_bajty(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Vec<u8>, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase().as_str() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > maks as i64 {
-        return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN));
-    }
-    match to_bytes(cialo, maks).await {
-        Ok(bajty) => Ok(bajty.to_vec()),
-        Err(_) => Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
-    }
-}
-
 fn z_systemem<T>(
     f: impl FnOnce(&mut Kontekst<'_, crate::rozmowy::System>) -> Result<T, BladSqlite>,
 ) -> Result<T, BladSqlite> {
@@ -406,60 +340,7 @@ impl<'de> Deserialize<'de> for Unikalny {
 /// `json.loads` Pythona: akceptuje `NaN`, `Infinity` i `-Infinity` poza napisami (zamienia je na `null`,
 /// bo każdy walidator i tak odrzuca taką wartość jak złą liczbę) i odrzuca powtórzone klucze.
 pub(crate) fn parsuj_json_python(bajty: &[u8]) -> Option<Value> {
-    if let Ok(u) = serde_json::from_slice::<Unikalny>(bajty) {
-        return Some(u.0);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("null");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str::<Unikalny>(&out).ok().map(|u| u.0)
+    cialo::json_z_niefinitami::<Unikalny>(bajty, |_| "null").map(|u| u.0)
 }
 
 fn waliduj_zgode_platnosci(v: &Value) -> Result<ZgodaPlatnosciBody, Response> {
@@ -492,7 +373,7 @@ fn waliduj_zgode_platnosci(v: &Value) -> Result<ZgodaPlatnosciBody, Response> {
 }
 
 async fn czytaj_decyzje(naglowki: &HeaderMap, cialo: Body) -> Result<ZgodaPlatnosciBody, Response> {
-    let dane = czytaj_bajty(naglowki, cialo, CIALO_MAKS).await?;
+    let dane = cialo::bajty_json(naglowki, cialo, CIALO_MAKS).await?;
     if dane.is_empty() {
         return Err(blad_decyzja());
     }

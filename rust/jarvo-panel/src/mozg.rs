@@ -5,10 +5,11 @@
 //! próbą ACP i statusem logowania Hermesa jest liczone w Ruście.
 
 use crate::aplikacja::{
-    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, OAUTH_ZNANI, StatusHermesa, ZA_DUZE_EN,
-    ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, config_yaml, czy_niefinit, dlugosc_ciala, klucze_dostawcy, naglowek_latin1,
-    parsuj_json, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa, yaml_str_or_empty,
+    BRAMA_MLODA_S, BRAMA_PO_OK_S, HISTORIA_CACHE_S, HISTORIA_WATKI, IMIE_MAKS, OAUTH_ZNANI, StatusHermesa,
+    config_yaml, klucze_dostawcy,
+    stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa, yaml_str_or_empty,
 };
+use crate::cialo;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -20,7 +21,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -2155,30 +2156,13 @@ fn gotowosc_calosc(stan: &Stan) -> Value {
 // ------------------------------------------------------------------------------------------- ciało i błędy
 
 async fn czytaj_cialo(naglowki: &HeaderMap, cialo: Body, maks: usize) -> Result<Value, Response> {
-    let typ = naglowek_latin1(naglowki, "content-type");
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = dlugosc_ciala(&naglowek_latin1(naglowki, "content-length"));
-    if dlugosc > maks as i128 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    if bajty.is_empty() {
-        return Ok(Value::Object(Map::new()));
-    }
-    match parsuj_json(&bajty) {
-        Some(v) => Ok(v),
-        None => Err(blad_zle_dane("")),
-    }
+    cialo::json(naglowki, cialo, maks)
+        .await?
+        .ok_or_else(|| blad_zle_dane(""))
 }
 
 fn waliduj_klucz(v: &Value) -> Result<KluczDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -2197,7 +2181,7 @@ fn waliduj_klucz(v: &Value) -> Result<KluczDane, String> {
 }
 
 fn waliduj_cli(v: &Value) -> Result<CliDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -2211,7 +2195,7 @@ fn waliduj_cli(v: &Value) -> Result<CliDane, String> {
 }
 
 fn waliduj_pusty_model(v: &Value) -> Result<(), String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     if v.as_object().is_none() {
@@ -2237,10 +2221,6 @@ fn blad_zle_dane(pole: &str) -> Response {
     let mut out = Map::new();
     out.insert("blad".to_owned(), Value::Object(blad));
     crate::odpowiedz_json(422, &Value::Object(out))
-}
-
-fn za_duze() -> Response {
-    crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)
 }
 
 fn blad_wewnetrzny() -> Response {

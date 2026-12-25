@@ -4,8 +4,8 @@
 //! rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń `HERMES_HOME`,
 //! katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
-use crate::aplikacja::{CIALO_MAKS, dlugosc_ciala, parsuj_json};
-use crate::ustawienia::naglowek_latin1;
+use crate::aplikacja::CIALO_MAKS;
+use crate::cialo;
 use std::fs;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -41,7 +41,6 @@ const ODPOWIEDZ_MAKS: usize = 2 * 1024 * 1024;
 const LISTA_CZAS_S: f64 = 30.0;
 const LISTA_CACHE_S: u64 = 60;
 const KATALOG_CZAS_S: u64 = 3600;
-const NIEFINIT: &str = "\u{0}jarvo_niefinit";
 const RPC_ARGS: [&str; 8] = [
     "--mode",
     "rpc",
@@ -259,53 +258,16 @@ fn zle_dane(pole: &str) -> Response {
     )
 }
 
-fn za_duze() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
-}
-
-fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get(NIEFINIT).is_some_and(|x| x.as_bool() == Some(true)))
-}
-
 async fn czytaj_cialo<T>(
     naglowki: &HeaderMap,
     cialo: Body,
     maks: usize,
     waliduj: fn(&Value) -> Result<T, String>,
 ) -> Result<T, Response> {
-    let typ = naglowek_latin1(naglowki, "content-type");
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    let dlugosc = naglowek_latin1(naglowki, "content-length");
-    if dlugosc_ciala(&dlugosc) > maks as i128 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
+    let Some(wartosc) = cialo::json(naglowki, cialo, maks).await? else {
+        return Err(zle_dane(""));
     };
-    let wartosc = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(zle_dane("")),
-        }
-    };
-    if czy_niefinit(&wartosc) {
+    if cialo::czy_niefinit(&wartosc) {
         return Err(zle_dane(""));
     }
     waliduj(&wartosc).map_err(|pole| zle_dane(&pole))
@@ -336,7 +298,7 @@ fn poprawna_sesja(s: &str) -> bool {
 }
 
 fn waliduj_klucz_body(v: &Value) -> Result<KluczBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -381,7 +343,7 @@ fn poprawna_nazwa_logowania(s: &str) -> bool {
 }
 
 fn waliduj_logowanie_body(v: &Value) -> Result<LogowanieBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -395,7 +357,7 @@ fn waliduj_logowanie_body(v: &Value) -> Result<LogowanieBody, String> {
 }
 
 fn waliduj_kod_body(v: &Value) -> Result<KodBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {

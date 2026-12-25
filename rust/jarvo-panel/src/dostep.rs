@@ -14,6 +14,7 @@
 //! (`crate::linki::podglad_w_sieci`).
 
 use crate::aplikacja::NAZWA_SIECI_RE;
+use crate::cialo;
 use std::collections::HashMap;
 use std::fs;
 use std::io::{self, Write};
@@ -633,17 +634,10 @@ fn ustaw_ciastka(sesja: &Sesja) -> Vec<(&'static str, String)> {
     ]
 }
 
-fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    naglowki
-        .get(nazwa)
-        .map(|v| v.as_bytes().iter().map(|&b| b as char).collect())
-        .unwrap_or_default()
-}
-
 /// Sesja z ciasteczek żądania, jak `Bramka._sesja`: (ważna sesja, nowa sesja do ciasteczek po odświeżeniu).
 /// `odswiez = false` (WebSocket) przyjmuje ważny token odświeżenia bez wydawania nowego.
 fn sesja_z_naglowkow(sesje: &mut Sesje, naglowki: &HeaderMap, odswiez: bool) -> (bool, Option<Sesja>) {
-    let cookie = naglowek_latin1(naglowki, "cookie");
+    let cookie = cialo::naglowek(naglowki, "cookie").unwrap_or_default();
     let c = ciasteczka(&cookie);
     let at = ciastko(&c, CIASTKO_AT);
     let rt = ciastko(&c, CIASTKO_RT);
@@ -1085,14 +1079,14 @@ fn na_https(req: &Request, sciezka: &str) -> bool {
     if !(metoda == "GET" || metoda == "HEAD") || sciezka.starts_with("/api/") {
         return false;
     }
-    if naglowek_latin1(req.headers(), "x-forwarded-proto").to_lowercase() == "https" {
+    if cialo::naglowek(req.headers(), "x-forwarded-proto").unwrap_or_default().to_lowercase() == "https" {
         return false;
     }
-    let cel = naglowek_latin1(req.headers(), "sec-fetch-dest");
+    let cel = cialo::naglowek(req.headers(), "sec-fetch-dest").unwrap_or_default();
     if !cel.is_empty() {
         cel == "document"
     } else {
-        naglowek_latin1(req.headers(), "accept").contains("text/html")
+        cialo::naglowek(req.headers(), "accept").unwrap_or_default().contains("text/html")
     }
 }
 
@@ -1152,64 +1146,6 @@ fn bez_sesji(sciezka: &str, zapytanie: &str, metoda: &str) -> Response {
     }
 }
 
-fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
-    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((token, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
 async fn logowanie(stan: Arc<BramkaStan>, req: Request) -> Response {
     let klient = req
         .extensions()
@@ -1238,7 +1174,7 @@ async fn logowanie(stan: Arc<BramkaStan>, req: Request) -> Response {
             return json_python(400, &json!({"detail": "Oczekiwany JSON z polem password"}));
         }
     };
-    let dane = match parsuj_json_py(&cialo) {
+    let dane = match cialo::parsuj_json_napisy(&cialo) {
         Some(Value::Object(m)) => m,
         _ => {
             return json_python(400, &json!({"detail": "Oczekiwany JSON z polem password"}));
@@ -1323,7 +1259,7 @@ async fn obsluz_logowanie(
 
 async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
     let ws = jest_ws(&req);
-    let host = naglowek_latin1(req.headers(), "host");
+    let host = cialo::naglowek(req.headers(), "host").unwrap_or_default();
     let host_nazwa = nazwa_hosta(&host);
     if !stan.hosty.iter().any(|h| h == &host_nazwa) {
         return if ws {
@@ -1332,7 +1268,7 @@ async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
             json_python(400, &json!({"detail": ODMOWA_HOSTA}))
         };
     }
-    let origin = naglowek_latin1(req.headers(), "origin");
+    let origin = cialo::naglowek(req.headers(), "origin").unwrap_or_default();
     if !origin_dobry(&origin, &stan.hosty) {
         return if ws {
             pusta(StatusCode::FORBIDDEN)

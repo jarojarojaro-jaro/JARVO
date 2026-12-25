@@ -3,8 +3,9 @@
 //! CSRF zapisu. Ścieżki po rozwiązaniu dowiązań tylko w katalogach floty, blokada plików z poświadczeniami,
 //! `FileResponse` Starlette (ETag, Last-Modified, Range), kompresja bliźniakiem `.gz` i CSP sandbox.
 
+use crate::cialo;
 use crate::ustawienia::{
-    BladZakresu, format_http_date, mtime_f64, odpowiedz_416, odpowiedz_tekst, parsuj_int_py, wartosc_naglowka,
+    BladZakresu, format_http_date, mtime_f64, odpowiedz_416, odpowiedz_tekst, parsuj_int_py,
 };
 use std::collections::HashMap;
 use std::ffi::OsStr;
@@ -301,7 +302,7 @@ async fn reveal(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(_) => return blad_wewnetrzny(),
     };
-    let wartosc = match dekoduj_json(&cialo).and_then(|tekst| serde_json::from_str::<Value>(&tekst).ok()) {
+    let wartosc = match cialo::dekoduj_json(&cialo).and_then(|tekst| serde_json::from_str::<Value>(&tekst).ok()) {
         Some(v) => v,
         None => return blad_wewnetrzny(),
     };
@@ -458,7 +459,7 @@ async fn zasoby_trasa(State(stan): State<Stan>, request: Request) -> Response {
 }
 
 async fn zasoby_odpowiedz(stan: &Stan, nazwa: &str, headers: &HeaderMap) -> Response {
-    let gzip_ok = wartosc_naglowka(headers, "accept-encoding")
+    let gzip_ok = cialo::naglowek(headers, "accept-encoding")
         .unwrap_or_default()
         .to_ascii_lowercase()
         .contains("gzip");
@@ -629,8 +630,8 @@ pub(crate) async fn plik_http(
     {
         naglowki.insert(header::ETAG, v);
     }
-    let http_range = wartosc_naglowka(request_headers, "range");
-    let http_if_range = wartosc_naglowka(request_headers, "if-range");
+    let http_range = cialo::naglowek(request_headers, "range");
+    let http_if_range = cialo::naglowek(request_headers, "if-range");
     let mut zakresy: Option<Vec<(u64, u64)>> = None;
     if let Some(zakres_h) = http_range {
         let uzyj = match &http_if_range {
@@ -1147,85 +1148,6 @@ fn nazwa_bledu_io(e: &io::Error) -> &'static str {
 }
 
 // ------------------------------------------------------------------------------------------- JSON ciała (request.json)
-
-fn dekoduj_utf16(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(2) {
-        return None;
-    }
-    let iter = b.as_chunks::<2>().0.iter().map(|p| {
-        if little {
-            u16::from_le_bytes([p[0], p[1]])
-        } else {
-            u16::from_be_bytes([p[0], p[1]])
-        }
-    });
-    let mut out = String::new();
-    for r in char::decode_utf16(iter) {
-        out.push(r.ok()?);
-    }
-    Some(out)
-}
-
-fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = String::new();
-    for p in b.as_chunks::<4>().0 {
-        let kod = if little {
-            u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-        } else {
-            u32::from_be_bytes([p[0], p[1], p[2], p[3]])
-        };
-        out.push(char::from_u32(kod)?);
-    }
-    Some(out)
-}
-
-pub(crate) fn dekoduj_json(b: &[u8]) -> Option<String> {
-    if b.is_empty() {
-        return None;
-    }
-    if b.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return dekoduj_utf32(&b[4..], true);
-    }
-    if b.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return dekoduj_utf32(&b[4..], false);
-    }
-    if b.starts_with(&[0xFF, 0xFE]) {
-        return dekoduj_utf16(&b[2..], true);
-    }
-    if b.starts_with(&[0xFE, 0xFF]) {
-        return dekoduj_utf16(&b[2..], false);
-    }
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(&b[3..]).ok().map(str::to_owned);
-    }
-    if b.len() >= 4 {
-        if b[0] == 0 {
-            return if b[1] == 0 {
-                dekoduj_utf32(b, false)
-            } else {
-                dekoduj_utf16(b, false)
-            };
-        }
-        if b[1] == 0 {
-            return if b[2] == 0 && b[3] == 0 {
-                dekoduj_utf32(b, true)
-            } else {
-                dekoduj_utf16(b, true)
-            };
-        }
-    } else if b.len() == 2 {
-        if b[0] == 0 {
-            return dekoduj_utf16(b, false);
-        }
-        if b[1] == 0 {
-            return dekoduj_utf16(b, true);
-        }
-    }
-    std::str::from_utf8(b).ok().map(str::to_owned)
-}
 
 // ------------------------------------------------------------------------------------------- mimetypes Pythona
 

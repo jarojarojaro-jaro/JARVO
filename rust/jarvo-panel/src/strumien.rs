@@ -3,6 +3,7 @@
 //! routing po wątkach, reset po przepełnieniu kolejki, limit strumieni, pamięć subskrypcji i 25 s życia ramki.
 
 use crate::aplikacja::CIALO_MAKS;
+use crate::cialo;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,7 +12,7 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use async_stream::stream;
 use axum::Router;
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
 use axum::response::Response;
@@ -825,17 +826,6 @@ impl Drop for Polaczenie {
     }
 }
 
-fn wartosc_naglowka(wartosc: &HeaderValue) -> String {
-    match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    }
-}
-
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(wartosc_naglowka)
-}
-
 fn parametry_zapytania(zapytanie: Option<&str>) -> (String, String, String) {
     let mut klient = String::new();
     let mut watki = String::new();
@@ -940,83 +930,8 @@ fn blad_z_polem(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(mapa))
 }
 
-fn poprawny_int(s: &str) -> bool {
-    let s = py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(jarvo_fundament::json::wartosc_cyfry)
-                    .is_none()
-            {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match parsuj::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
-    }
-}
-
 async fn czytaj_subskrypcje(naglowki: &HeaderMap, cialo: Body) -> Result<Vec<String>, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    let za_duze = || {
-        crate::blad(
-            413,
-            "za_duze",
-            "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-            "The message is too large: send smaller or fewer images.",
-        )
-    };
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > CIALO_MAKS as i64 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, CIALO_MAKS).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
+    let bajty = cialo::bajty_json(naglowki, cialo, CIALO_MAKS).await?;
     waliduj_subskrypcje(&bajty).map_err(|pole| blad_z_polem(&pole))
 }
 
@@ -1039,7 +954,7 @@ async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
         .take(200)
         .map(str::to_owned)
         .collect();
-    let kursor_naglowek = request.headers().get("last-event-id").map(wartosc_naglowka);
+    let kursor_naglowek = cialo::naglowek(request.headers(), "last-event-id");
     let kursor = match kursor_naglowek {
         Some(v) if !v.is_empty() => Some(v),
         _ if !od.is_empty() => Some(od),

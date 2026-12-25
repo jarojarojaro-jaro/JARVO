@@ -6,7 +6,8 @@
 //! Lokalny nasłuch rusza przy tworzeniu routera (start procesu), a `dostep::uruchom` włącza i wyłącza jego
 //! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
-use crate::pliki::{DETAIL_PLIK, ENCODINGS_KLUCZE, SUFFIX_MAP, dekoduj_json, sufiks_pythona};
+use crate::cialo;
+use crate::pliki::{DETAIL_PLIK, ENCODINGS_KLUCZE, SUFFIX_MAP, sufiks_pythona};
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -317,11 +318,11 @@ async fn czytaj_cialo_json(request: Request) -> Result<Value, Response> {
         Ok(b) => b,
         Err(_) => return Err(blad_wewnetrzny()),
     };
-    let tekst = match dekoduj_json(&bajty) {
+    let tekst = match cialo::dekoduj_json(&bajty) {
         Some(t) => t,
         None => return Err(blad_wewnetrzny()),
     };
-    match parsuj_json_ciala(&tekst) {
+    match cialo::parsuj_json_napisy(tekst.as_bytes()) {
         Some(v) => Ok(v),
         None => Err(blad_wewnetrzny()),
     }
@@ -1676,62 +1677,6 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
         dokument: tekst.to_owned(),
         pozycja,
     }
-}
-
-fn parsuj_json_ciala(tekst: &str) -> Option<Value> {
-    if let Ok(v) = serde_json::from_str::<Value>(tekst) {
-        return Some(v);
-    }
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((szukane, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + szukane.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
 }
 
 // ------------------------------------------------------------------------------- mimetypes Pythona

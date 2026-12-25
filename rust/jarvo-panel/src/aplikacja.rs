@@ -6,6 +6,7 @@
 //! prefiks, klucz panelu i globalny CSRF zapisu. `home` to korzeń danych Hermesa (`HERMES_HOME` po normalizacji
 //! w `main.rs`).
 
+use crate::cialo;
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -167,10 +168,6 @@ const PIERWSZA_PO_ANGIELSKU: &str = concat!(
     " Panel ma po angielsku: pisz do niego po angielsku, a tytuły zadań i wyniki też mają być po angielsku, ",
     "także w następnych turach tej sesji."
 );
-pub(crate) const ZLY_TYP_PL: &str = "Treść musi być w JSON.";
-pub(crate) const ZLY_TYP_EN: &str = "The body must be JSON.";
-pub(crate) const ZA_DUZE_PL: &str = "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.";
-pub(crate) const ZA_DUZE_EN: &str = "The message is too large: send smaller or fewer images.";
 const NIEZNANA_PL: &str = "Nie ma takiej podpowiedzi.";
 const NIEZNANA_EN: &str = "No such suggestion.";
 const ZLE_MIEJSCE_PL: &str = "Nieznane miejsce podpowiedzi.";
@@ -411,16 +408,6 @@ fn wersja_paczki(home: &Path) -> String {
         return String::new();
     };
     mapa.get("version").and_then(Value::as_str).unwrap_or("").to_owned()
-}
-
-pub(crate) fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    match naglowki.get(nazwa) {
-        None => String::new(),
-        Some(v) => match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        },
-    }
 }
 
 fn silnik_env_wylaczony() -> bool {
@@ -724,7 +711,7 @@ async fn czytaj_json_e2e(cialo: Body) -> Option<Value> {
     }
     let dane: &[u8] = &bajty;
     let dane = dane.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(dane);
-    parsuj_json(dane)
+    cialo::parsuj_json(dane)
 }
 
 fn parsuj_int_limit(s: &str) -> Option<i128> {
@@ -2694,100 +2681,16 @@ fn blad_zle_dane(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(out))
 }
 
-fn za_duze() -> Response {
-    crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)
-}
-
 async fn czytaj_cialo<T>(
     naglowki: &HeaderMap,
     cialo: Body,
     maks: usize,
     waliduj: fn(&Value) -> Result<T, String>,
 ) -> Result<T, Response> {
-    let typ = naglowek_latin1(naglowki, "content-type");
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = dlugosc_ciala(&naglowek_latin1(naglowki, "content-length"));
-    if dlugosc > maks as i128 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    let wartosc: Value = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_zle_dane("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, maks).await? else {
+        return Err(blad_zle_dane(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_zle_dane(&pole))
-}
-
-pub(crate) fn parsuj_json(bajty: &[u8]) -> Option<Value> {
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"\\u0000jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
-}
-
-pub(crate) fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("\u{0}jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
 }
 
 pub(crate) fn pole_z(prefiks: &str, nazwa: &str) -> String {
@@ -2821,7 +2724,7 @@ fn waliduj_tekst(
 }
 
 fn waliduj_reakcje(v: &Value) -> Result<ReakcjaDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -2846,7 +2749,7 @@ fn waliduj_reakcje(v: &Value) -> Result<ReakcjaDane, String> {
 }
 
 fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -2868,7 +2771,7 @@ fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
             let mut wynik: Vec<LinkDane> = Vec::with_capacity(lista.len());
             for (i, item) in lista.iter().enumerate() {
                 let prefiks = format!("linki.{i}");
-                if czy_niefinit(item) {
+                if cialo::czy_niefinit(item) {
                     return Err(prefiks);
                 }
                 let Some(m) = item.as_object() else {
@@ -2929,7 +2832,7 @@ fn waliduj_poznanie(v: &Value) -> Result<PoznanieDane, String> {
 }
 
 fn waliduj_pierwsza(v: &Value) -> Result<PierwszaDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -2943,44 +2846,3 @@ fn waliduj_pierwsza(v: &Value) -> Result<PierwszaDane, String> {
     Ok(PierwszaDane { jezyk })
 }
 
-pub(crate) fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra || znaki.peek().copied().and_then(fjson::wartosc_cyfry).is_none() {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if fjson::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-pub(crate) fn dlugosc_ciala(s: &str) -> i128 {
-    if s.is_empty() {
-        return 0;
-    }
-    if let Some(v) = fjson::parsuj::<i128>(s) {
-        return v;
-    }
-    if poprawny_int(s) {
-        if system::py_strip(s).starts_with('-') {
-            i128::MIN
-        } else {
-            i128::MAX
-        }
-    } else {
-        0
-    }
-}

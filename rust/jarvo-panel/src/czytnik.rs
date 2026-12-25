@@ -1198,7 +1198,6 @@ mod testy_wersji {
         assert_eq!(teksty_od(&conn, Some(90), 10.0).unwrap().1.len(), 2);
     }
 
-
     #[test]
     fn tekst_tury_konczy_sie_na_nastepnej_wiadomosci_a_dopisek_ja_niesie() {
         let conn = Connection::open_in_memory().unwrap();

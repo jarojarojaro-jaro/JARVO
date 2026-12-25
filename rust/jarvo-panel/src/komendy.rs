@@ -9,12 +9,13 @@
 //! dostawcy lokalni i sekcja „Na tym komputerze” korzystają z uchwytu `crate::lokalne::Lokalne`.
 
 use crate::aplikacja::{
-    CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, parametr, pary_zapytania,
+    CIALO_MAKS, fleet_file, parametr, pary_zapytania,
 };
+use crate::cialo;
 use crate::czytnik;
-use crate::lokalne::{PROFIL_LEKKI, czy_niefinit};
+use crate::lokalne::PROFIL_LEKKI;
 use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
+    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, segment_sciezki,
 };
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -26,13 +27,13 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::{Body, to_bytes};
+use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps as json_dumps, parsuj as parsuj_fund, prawdziwa, tekst_pythona, zaokraglij};
+use jarvo_fundament::json::{dumps as json_dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -322,13 +323,6 @@ fn blad_pole(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(m))
 }
 
-fn naglowek_str(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|wartosc| match wartosc.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => wartosc.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
 fn prawda(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
 }
@@ -443,56 +437,6 @@ fn waliduj_bool(v: &Value) -> Option<bool> {
             _ => None,
         },
         _ => None,
-    }
-}
-
-fn poprawny_int(s: &str) -> bool {
-    let s = system::py_strip(s);
-    let mut znaki = s.chars().peekable();
-    if matches!(znaki.peek().copied(), Some('+') | Some('-')) {
-        znaki.next();
-    }
-    let mut ostatnia_cyfra = false;
-    let mut jakakolwiek = false;
-    while let Some(c) = znaki.next() {
-        if c == '_' {
-            if !ostatnia_cyfra
-                || znaki
-                    .peek()
-                    .copied()
-                    .and_then(jarvo_fundament::json::wartosc_cyfry)
-                    .is_none()
-            {
-                return false;
-            }
-            ostatnia_cyfra = false;
-        } else if jarvo_fundament::json::wartosc_cyfry(c).is_some() {
-            ostatnia_cyfra = true;
-            jakakolwiek = true;
-        } else {
-            return false;
-        }
-    }
-    jakakolwiek && ostatnia_cyfra
-}
-
-fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
-    let Some(s) = naglowek else {
-        return 0;
-    };
-    if s.is_empty() {
-        return 0;
-    }
-    match parsuj_fund::<i128>(s) {
-        Some(n) => n.clamp(i64::MIN as i128, i64::MAX as i128) as i64,
-        None if poprawny_int(s) => {
-            if system::py_strip(s).starts_with('-') {
-                i64::MIN
-            } else {
-                i64::MAX
-            }
-        }
-        None => 0,
     }
 }
 
@@ -5647,7 +5591,7 @@ struct KomendaBody {
 }
 
 fn waliduj_komende(v: &Value) -> Result<KomendaBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -5694,26 +5638,8 @@ fn waliduj_komende(v: &Value) -> Result<KomendaBody, String> {
 }
 
 async fn czytaj_komende(naglowki: &HeaderMap, cialo: Body) -> Result<KomendaBody, Response> {
-    let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(415, "zly_typ", ZLY_TYP_PL, ZLY_TYP_EN));
-    }
-    let dlugosc = naglowek_str(naglowki, "content-length");
-    if dlugosc_ciala(dlugosc.as_deref()) > CIALO_MAKS as i64 {
-        return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN));
-    }
-    let bajty = match to_bytes(cialo, CIALO_MAKS).await {
-        Ok(b) => b,
-        Err(_) => return Err(crate::blad(413, "za_duze", ZA_DUZE_PL, ZA_DUZE_EN)),
-    };
-    let wartosc: Value = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_pole("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, CIALO_MAKS).await? else {
+        return Err(blad_pole(""));
     };
     waliduj_komende(&wartosc).map_err(|pole| blad_pole(&pole))
 }
@@ -6172,7 +6098,7 @@ mod testy {
             .await
             .expect("komenda czeka bez końca")
             .unwrap();
-        String::from_utf8(to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+        String::from_utf8(axum::body::to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
     }
 
     #[tokio::test]

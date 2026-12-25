@@ -7,6 +7,7 @@
 mod redaktor;
 mod streszczenie;
 
+use crate::cialo;
 use crate::pliki::{MSG_MISSING, blad_pola, parametry_zapytania};
 use crate::przypomnienia::{self, Zadanie};
 use crate::zbieracz::TEKST_MAKS;
@@ -394,7 +395,7 @@ impl Archiwum {
             })
             .optional()?;
         Ok(wartosc
-            .and_then(|t| json::parsuj::<f64>(&t).or_else(|| parsuj_float_pydantic(&t)))
+            .and_then(|t| json::parsuj::<f64>(&t).or_else(|| cialo::parsuj_float_pydantic(&t)))
             .unwrap_or(0.0))
     }
 
@@ -1152,82 +1153,10 @@ fn odpowiedz_walidacji(bledy: Vec<Value>) -> Response {
     crate::odpowiedz_json(422, &Value::Object(m))
 }
 
-/// Liczba zmiennoprzecinkowa z zapytania w regułach pydantic v2 (pydantic-core): ASCII, bez podkreśleń.
-fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let znak_ujemny = b.first() == Some(&b'-');
-    let i = if matches!(b.first().copied(), Some(b'+' | b'-')) {
-        1
-    } else {
-        0
-    };
-    let reszta = &t[i..];
-    if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if reszta.eq_ignore_ascii_case("nan") {
-        return Some(f64::NAN);
-    }
-    let mut cyfry = 0usize;
-    let mut kropka = false;
-    let mut wykladnik = false;
-    let mut j = i;
-    while j < b.len() {
-        match b[j] {
-            b'0'..=b'9' => {
-                cyfry += 1;
-                j += 1;
-            }
-            b'.' if !kropka && !wykladnik => {
-                kropka = true;
-                j += 1;
-            }
-            b'e' | b'E' if !wykladnik && cyfry > 0 => {
-                wykladnik = true;
-                j += 1;
-                if j < b.len() && matches!(b[j], b'+' | b'-') {
-                    j += 1;
-                }
-                if j >= b.len() || !b[j].is_ascii_digit() {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-    }
-    if cyfry == 0 {
-        return None;
-    }
-    let znak = if i == 1 { &t[..1] } else { "" };
-    let (mantysa, wykl) = match reszta.find(['e', 'E']) {
-        Some(pos) => (&reszta[..pos], Some(&reszta[pos..])),
-        None => (reszta, None),
-    };
-    let mut normal = String::with_capacity(t.len() + 2);
-    normal.push_str(znak);
-    if let Some(bez) = mantysa.strip_prefix('.') {
-        normal.push_str("0.");
-        normal.push_str(bez);
-    } else if let Some(bez) = mantysa.strip_suffix('.') {
-        normal.push_str(bez);
-        normal.push_str(".0");
-    } else {
-        normal.push_str(mantysa);
-    }
-    if let Some(w) = wykl {
-        normal.push_str(w);
-    }
-    normal.parse::<f64>().ok()
-}
-
 /// `float(wartość)` z JSON-a jak w Pythonie (także `.5`, `5.` i `1.e2`, których parser Rusta może nie znać).
 fn float_python(v: &Value) -> Option<f64> {
     match v {
-        Value::String(s) => json::parsuj::<f64>(s).or_else(|| parsuj_float_pydantic(s)),
+        Value::String(s) => json::parsuj::<f64>(s).or_else(|| cialo::parsuj_float_pydantic(s)),
         _ => json::float_json(v).ok(),
     }
 }
@@ -1238,7 +1167,7 @@ fn odczytaj_float_obowiazkowy(parametry: &HashMap<String, String>, pole: &str, b
             blad_pola(bledy, "missing", pole, MSG_MISSING, Value::Null);
             None
         }
-        Some(s) => match parsuj_float_pydantic(s) {
+        Some(s) => match cialo::parsuj_float_pydantic(s) {
             Some(v) => Some(v),
             None => {
                 blad_pola(bledy, "float_parsing", pole, MSG_FLOAT, Value::String(s.clone()));
@@ -1251,7 +1180,7 @@ fn odczytaj_float_obowiazkowy(parametry: &HashMap<String, String>, pole: &str, b
 fn odczytaj_float_opcjonalny(parametry: &HashMap<String, String>, pole: &str, bledy: &mut Vec<Value>) -> Option<f64> {
     match parametry.get(pole) {
         None => None,
-        Some(s) => match parsuj_float_pydantic(s) {
+        Some(s) => match cialo::parsuj_float_pydantic(s) {
             Some(v) => Some(v),
             None => {
                 blad_pola(bledy, "float_parsing", pole, MSG_FLOAT, Value::String(s.clone()));
@@ -1279,85 +1208,9 @@ fn odczytaj_int_domyslny(
     }
 }
 
-fn dekoduj_utf16(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(2) {
-        return None;
-    }
-    let iter = b.as_chunks::<2>().0.iter().map(|p| {
-        if little {
-            u16::from_le_bytes([p[0], p[1]])
-        } else {
-            u16::from_be_bytes([p[0], p[1]])
-        }
-    });
-    let mut out = String::new();
-    for r in char::decode_utf16(iter) {
-        out.push(r.ok()?);
-    }
-    Some(out)
-}
-
-fn dekoduj_utf32(b: &[u8], little: bool) -> Option<String> {
-    if !b.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = String::new();
-    for p in b.as_chunks::<4>().0 {
-        let kod = if little {
-            u32::from_le_bytes([p[0], p[1], p[2], p[3]])
-        } else {
-            u32::from_be_bytes([p[0], p[1], p[2], p[3]])
-        };
-        out.push(char::from_u32(kod)?);
-    }
-    Some(out)
-}
-
-fn dekoduj_json(b: &[u8]) -> Option<String> {
-    if b.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
-        return dekoduj_utf32(&b[4..], true);
-    }
-    if b.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
-        return dekoduj_utf32(&b[4..], false);
-    }
-    if b.starts_with(&[0xFF, 0xFE]) {
-        return dekoduj_utf16(&b[2..], true);
-    }
-    if b.starts_with(&[0xFE, 0xFF]) {
-        return dekoduj_utf16(&b[2..], false);
-    }
-    if b.starts_with(&[0xEF, 0xBB, 0xBF]) {
-        return std::str::from_utf8(&b[3..]).ok().map(str::to_owned);
-    }
-    if b.len() >= 4 {
-        if b[0] == 0 {
-            return if b[1] == 0 {
-                dekoduj_utf32(b, false)
-            } else {
-                dekoduj_utf16(b, false)
-            };
-        }
-        if b[1] == 0 {
-            return if b[2] == 0 && b[3] == 0 {
-                dekoduj_utf32(b, true)
-            } else {
-                dekoduj_utf16(b, true)
-            };
-        }
-    } else if b.len() == 2 {
-        if b[0] == 0 {
-            return dekoduj_utf16(b, false);
-        }
-        if b[1] == 0 {
-            return dekoduj_utf16(b, true);
-        }
-    }
-    std::str::from_utf8(b).ok().map(str::to_owned)
-}
-
 fn json_z_bajtow(bajty: &[u8]) -> Option<Value> {
     let bajty: &[u8] = if bajty.is_empty() { b"{}" } else { bajty };
-    let tekst = dekoduj_json(bajty)?;
+    let tekst = cialo::dekoduj_json(bajty)?;
     serde_json::from_str(&tekst).ok()
 }
 

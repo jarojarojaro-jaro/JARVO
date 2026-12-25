@@ -11,6 +11,7 @@ use crate::aplikacja::{
     zmienna_obecna,
 };
 use jarvo_fundament::wspolne::GGUF_POLA;
+use crate::cialo;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -23,7 +24,6 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use axum::Router;
-use axum::body::to_bytes;
 use axum::extract::{RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -3770,7 +3770,7 @@ struct LokalnyInstalujBody {
 }
 
 fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(obj) = v.as_object() else {
@@ -3804,7 +3804,7 @@ fn waliduj_lokalny(v: &Value) -> Result<LokalnyBody, String> {
 }
 
 fn waliduj_instaluj(v: &Value) -> Result<LokalnyInstalujBody, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(obj) = v.as_object() else {
@@ -3853,89 +3853,11 @@ fn waliduj_instaluj(v: &Value) -> Result<LokalnyInstalujBody, String> {
 }
 
 fn waliduj_puste(v: &Value) -> Result<(), String> {
-    if v.is_object() && !czy_niefinit(v) {
+    if v.is_object() && !cialo::czy_niefinit(v) {
         Ok(())
     } else {
         Err(String::new())
     }
-}
-
-pub(crate) fn czy_niefinit(v: &Value) -> bool {
-    v.as_object()
-        .is_some_and(|m| m.len() == 1 && m.get("__jarvo_niefinit").is_some_and(|x| x.as_bool() == Some(true)))
-}
-
-fn parsuj_json_cialo(bajty: &[u8]) -> Option<Value> {
-    if bajty.is_empty() {
-        return Some(Value::Object(Map::new()));
-    }
-    if let Ok(v) = serde_json::from_slice::<Value>(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let mut out = String::with_capacity(tekst.len());
-    let b = tekst.as_bytes();
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some("-Infinity")
-        } else if reszta.starts_with("Infinity") {
-            Some("Infinity")
-        } else if reszta.starts_with("NaN") {
-            Some("NaN")
-        } else {
-            None
-        };
-        if let Some(token) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str("{\"__jarvo_niefinit\":true}");
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str::<Value>(&out).ok()
-}
-
-fn blad_415() -> Response {
-    crate::blad(415, "zly_typ", "Treść musi być w JSON.", "The body must be JSON.")
-}
-
-fn blad_413() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
 }
 
 fn blad_pole(pole: &str) -> Response {
@@ -3962,29 +3884,7 @@ fn blad_pole(pole: &str) -> Response {
 
 async fn czytaj_cialo<T>(req: Request, maks: usize, waliduj: fn(&Value) -> Result<T, String>) -> Result<T, Response> {
     let (czesci, body) = req.into_parts();
-    let typ = czesci
-        .headers
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("");
-    let typ = typ.split(';').next().unwrap_or("").trim().to_lowercase();
-    if typ != "application/json" {
-        return Err(blad_415());
-    }
-    let dlugosc = czesci
-        .headers
-        .get("content-length")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| parsuj::<i128>(s).unwrap_or(0))
-        .unwrap_or(0);
-    if dlugosc > maks as i128 {
-        return Err(blad_413());
-    }
-    let bajty = match to_bytes(body, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(blad_413()),
-    };
-    let Some(wartosc) = parsuj_json_cialo(&bajty) else {
+    let Some(wartosc) = cialo::json(&czesci.headers, body, maks).await? else {
         return Err(blad_pole(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_pole(&pole))

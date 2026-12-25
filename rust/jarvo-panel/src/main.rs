@@ -17,6 +17,7 @@ macro_rules! log_hq {
 mod aplikacja;
 mod aplikacje;
 mod brama;
+mod cialo;
 mod czytnik;
 mod diagnostyka;
 mod dostep;

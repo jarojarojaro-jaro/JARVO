@@ -3,7 +3,8 @@
 //! wtyczki; rodzic dokłada prefiks, klucz panelu i globalny CSRF zapisu. `home` to już korzeń `HERMES_HOME`
 //! po normalizacji w `main.rs`; katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
-use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json};
+use crate::aplikacja::CIALO_MAKS;
+use crate::cialo;
 use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::io;
@@ -109,23 +110,6 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> Router {
 
 // ----------------------------------------------------------------------------------------------- wspólne
 
-pub(crate) fn naglowek_latin1(naglowki: &HeaderMap, nazwa: &str) -> String {
-    naglowki
-        .get(nazwa)
-        .map(|v| match v.to_str() {
-            Ok(s) => s.to_owned(),
-            Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-        })
-        .unwrap_or_default()
-}
-
-pub(crate) fn wartosc_naglowka(naglowki: &HeaderMap, nazwa: &str) -> Option<String> {
-    naglowki.get(nazwa).map(|v| match v.to_str() {
-        Ok(s) => s.to_owned(),
-        Err(_) => v.as_bytes().iter().map(|&b| b as char).collect(),
-    })
-}
-
 fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
@@ -163,46 +147,14 @@ fn blad_zle_dane(pole: &str) -> Response {
     crate::odpowiedz_json(422, &Value::Object(out))
 }
 
-fn za_duze() -> Response {
-    crate::blad(
-        413,
-        "za_duze",
-        "Za duża wiadomość: wyślij mniejsze albo mniej obrazów.",
-        "The message is too large: send smaller or fewer images.",
-    )
-}
-
 async fn czytaj_cialo<T>(
     naglowki: &HeaderMap,
     cialo: Body,
     maks: usize,
     waliduj: fn(&Value) -> Result<T, String>,
 ) -> Result<T, Response> {
-    let typ = naglowek_latin1(naglowki, "content-type");
-    let typ = typ.split(';').next().unwrap_or("");
-    if system::py_strip(typ).to_lowercase() != "application/json" {
-        return Err(crate::blad(
-            415,
-            "zly_typ",
-            "Treść musi być w JSON.",
-            "The body must be JSON.",
-        ));
-    }
-    let dlugosc = dlugosc_ciala(&naglowek_latin1(naglowki, "content-length"));
-    if dlugosc > maks as i128 {
-        return Err(za_duze());
-    }
-    let bajty = match to_bytes(cialo, maks).await {
-        Ok(b) => b,
-        Err(_) => return Err(za_duze()),
-    };
-    let wartosc = if bajty.is_empty() {
-        Value::Object(Map::new())
-    } else {
-        match parsuj_json(&bajty) {
-            Some(v) => v,
-            None => return Err(blad_zle_dane("")),
-        }
+    let Some(wartosc) = cialo::json(naglowki, cialo, maks).await? else {
+        return Err(blad_zle_dane(""));
     };
     waliduj(&wartosc).map_err(|pole| blad_zle_dane(&pole))
 }
@@ -259,7 +211,7 @@ struct PrzygotujDane {
 }
 
 fn waliduj_glos(v: &Value) -> Result<GlosDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -278,7 +230,7 @@ fn waliduj_glos(v: &Value) -> Result<GlosDane, String> {
 }
 
 fn waliduj_przygotuj(v: &Value) -> Result<PrzygotujDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -987,8 +939,8 @@ fn odpowiedz_wav(plik: PlikWav, naglowki_req: &HeaderMap) -> Response {
     if let Ok(v) = HeaderValue::from_str(&etag) {
         naglowki.insert(header::ETAG, v);
     }
-    if let Some(zakres_h) = wartosc_naglowka(naglowki_req, "range") {
-        let uzyj = match wartosc_naglowka(naglowki_req, "if-range") {
+    if let Some(zakres_h) = cialo::naglowek(naglowki_req, "range") {
+        let uzyj = match cialo::naglowek(naglowki_req, "if-range") {
             None => true,
             Some(ir) => !ir.starts_with("W/") && (ir == last_modified || ir == etag),
         };
@@ -1058,7 +1010,7 @@ struct AgentDane {
 }
 
 fn waliduj_agenta(v: &Value) -> Result<AgentDane, String> {
-    if czy_niefinit(v) {
+    if cialo::czy_niefinit(v) {
         return Err(String::new());
     }
     let Some(mapa) = v.as_object() else {
@@ -1437,11 +1389,11 @@ async fn trasa_update(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(_) => return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN),
     };
-    let wartosc = match parsuj_json(&bajty) {
+    let wartosc = match cialo::parsuj_json(&bajty) {
         Some(v) => v,
         None => return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN),
     };
-    if czy_niefinit(&wartosc) {
+    if cialo::czy_niefinit(&wartosc) {
         return blad_update(422, "zle_dane", ZLE_CIALO_PL, ZLE_CIALO_EN);
     }
     let Some(mapa) = wartosc.as_object() else {

@@ -3,6 +3,7 @@
 //! Klucze profili pochodzą z `crate::brama::Brama` (Rust nie otwiera plików poświadczeń); odpowiedzi i kolejność
 //! kluczy jak w Pythonie.
 
+use crate::cialo;
 use crate::eksport::util::as_posix;
 use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -128,65 +129,6 @@ fn blad_wewnetrzny() -> Response {
 
 fn nie_znaleziono() -> Response {
     crate::odpowiedz_json(404, &json!({"detail": "Not Found"}))
-}
-
-/// JSON jak `json.loads`: UTF-8 z BOM, `NaN`, `Infinity` i `-Infinity` poza napisami.
-fn parsuj_json_py(bajty: &[u8]) -> Option<Value> {
-    let bajty = bajty.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bajty);
-    if let Ok(v) = serde_json::from_slice(bajty) {
-        return Some(v);
-    }
-    let tekst = std::str::from_utf8(bajty).ok()?;
-    let b = tekst.as_bytes();
-    let mut out = String::with_capacity(tekst.len());
-    let mut i = 0usize;
-    let mut w_napisie = false;
-    let mut po_ukosniku = false;
-    while i < b.len() {
-        let c = tekst[i..].chars().next()?;
-        if w_napisie {
-            out.push(c);
-            if po_ukosniku {
-                po_ukosniku = false;
-            } else if c == '\\' {
-                po_ukosniku = true;
-            } else if c == '"' {
-                w_napisie = false;
-            }
-            i += c.len_utf8();
-            continue;
-        }
-        if c == '"' {
-            w_napisie = true;
-            out.push(c);
-            i += 1;
-            continue;
-        }
-        let reszta = &tekst[i..];
-        let token = if reszta.starts_with("-Infinity") {
-            Some(("-Infinity", "\"-inf\""))
-        } else if reszta.starts_with("Infinity") {
-            Some(("Infinity", "\"inf\""))
-        } else if reszta.starts_with("NaN") {
-            Some(("NaN", "\"nan\""))
-        } else {
-            None
-        };
-        if let Some((token, zamiana)) = token {
-            let przed_ok = i == 0 || matches!(b[i - 1], b' ' | b'\t' | b'\n' | b'\r' | b'[' | b'{' | b',' | b':');
-            let koniec = i + token.len();
-            let po_ok =
-                koniec >= b.len() || matches!(b[koniec], b' ' | b'\t' | b'\n' | b'\r' | b']' | b'}' | b',' | b':');
-            if przed_ok && po_ok {
-                out.push_str(zamiana);
-                i = koniec;
-                continue;
-            }
-        }
-        out.push(c);
-        i += c.len_utf8();
-    }
-    serde_json::from_str(&out).ok()
 }
 
 fn flota_blokujaco(home: &Path, cache: &CacheFloty) -> Result<Arc<Vec<Value>>, ()> {
@@ -523,7 +465,7 @@ fn api_error(status: u16, body: &[u8], name: &str) -> String {
     if status == 401 {
         return format!("Gateway odrzucił klucz profilu {name} (API_SERVER_KEY w jego .env). Uruchom deploy ponownie.");
     }
-    let parsed = parsuj_json_py(body);
+    let parsed = cialo::parsuj_json_napisy(body);
     let detail = match parsed {
         Some(Value::Object(obj)) => match obj.get("error") {
             Some(Value::Object(m)) => m.get("message").cloned().unwrap_or(Value::Null),
@@ -607,7 +549,7 @@ async fn zapewnij_sesje(
     if status >= 300 {
         return Err(detail(502, &api_error(status, &bajty, name)));
     }
-    let body = match parsuj_json_py(&bajty) {
+    let body = match cialo::parsuj_json_napisy(&bajty) {
         Some(Value::Object(m)) => Value::Object(m),
         _ => return Err(blad_wewnetrzny()),
     };
@@ -671,7 +613,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
         Ok(b) => b,
         Err(_) => return blad_wewnetrzny(),
     };
-    let body = match parsuj_json_py(&bajty) {
+    let body = match cialo::parsuj_json_napisy(&bajty) {
         Some(Value::Object(m)) => m,
         _ => return blad_wewnetrzny(),
     };
@@ -847,77 +789,6 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
 
 // ------------------------------------------------------------------------------------------- GET /diag/profil
 
-fn parsuj_float_pydantic(tekst: &str) -> Option<f64> {
-    let t = tekst.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let b = t.as_bytes();
-    let znak_ujemny = b.first() == Some(&b'-');
-    let i = if matches!(b.first().copied(), Some(b'+' | b'-')) {
-        1
-    } else {
-        0
-    };
-    let reszta = &t[i..];
-    if reszta.eq_ignore_ascii_case("inf") || reszta.eq_ignore_ascii_case("infinity") {
-        return Some(if znak_ujemny { f64::NEG_INFINITY } else { f64::INFINITY });
-    }
-    if reszta.eq_ignore_ascii_case("nan") {
-        return Some(f64::NAN);
-    }
-    let mut cyfry = 0usize;
-    let mut kropka = false;
-    let mut wykladnik = false;
-    let mut j = i;
-    while j < b.len() {
-        match b[j] {
-            b'0'..=b'9' => {
-                cyfry += 1;
-                j += 1;
-            }
-            b'.' if !kropka && !wykladnik => {
-                kropka = true;
-                j += 1;
-            }
-            b'e' | b'E' if !wykladnik && cyfry > 0 => {
-                wykladnik = true;
-                j += 1;
-                if j < b.len() && matches!(b[j], b'+' | b'-') {
-                    j += 1;
-                }
-                if j >= b.len() || !b[j].is_ascii_digit() {
-                    return None;
-                }
-            }
-            _ => return None,
-        }
-    }
-    if cyfry == 0 {
-        return None;
-    }
-    let znak = if i == 1 { &t[..1] } else { "" };
-    let (mantysa, wykl) = match reszta.find(['e', 'E']) {
-        Some(pos) => (&reszta[..pos], Some(&reszta[pos..])),
-        None => (reszta, None),
-    };
-    let mut normal = String::with_capacity(t.len() + 2);
-    normal.push_str(znak);
-    if let Some(bez) = mantysa.strip_prefix('.') {
-        normal.push_str("0.");
-        normal.push_str(bez);
-    } else if let Some(bez) = mantysa.strip_suffix('.') {
-        normal.push_str(bez);
-        normal.push_str(".0");
-    } else {
-        normal.push_str(mantysa);
-    }
-    if let Some(w) = wykl {
-        normal.push_str(w);
-    }
-    normal.parse::<f64>().ok()
-}
-
 fn odpowiedz_walidacji_float(pole: &str, wartosc: &str) -> Response {
     let mut element = Map::new();
     element.insert("type".to_owned(), Value::String("float_parsing".to_owned()));
@@ -1058,7 +929,7 @@ async fn diag_profil(State(stan): State<Stan>, request: Request) -> Response {
     }
     let sekundy = match wartosc {
         None => 10.0,
-        Some(s) => match parsuj_float_pydantic(&s) {
+        Some(s) => match cialo::parsuj_float_pydantic(&s) {
             Some(v) => v,
             None => return odpowiedz_walidacji_float("sekundy", &s),
         },
