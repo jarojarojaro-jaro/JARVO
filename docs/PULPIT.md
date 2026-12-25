@@ -91,9 +91,9 @@ Silnik sprawdza je przed działaniem; odmowa nic nie robi.
   platformach rozmowy i zadań w profilach z `pulpit: true`; sesja bez terminala tylko ogląda pulpit (`zobacz`, `okna`,
   `czekaj`), a działania zatrzymuje wtyczka `jarvo-zgody`; `jarvo skrypt validate` nie pozwala wpisać toolsetu
   ręcznie. `jarvo skrypt install_fleet` dowiązuje wtyczkę w tych profilach.
-- Wymagania pulpitu: Linux z X11 i rozszerzeniem XTEST, `/usr/bin/python3` z `python3-gi`, `gir1.2-atspi-2.0`,
-  `gir1.2-wnck-3.0`, `gir1.2-gtk-3.0` i `python3-pil` (pakiety pulpitu Ubuntu z Xfce), FUSE 2 dla AppImage (bez
-  niego AppImage rozpakowuje się przy starcie). Bez nich narzędzie mówi, czego brak.
+- Wymagania pulpitu: Linux z X11 i rozszerzeniem XTEST, biblioteki GTK 3, Wnck 3, AT-SPI i FreeType (`libgdk-3`,
+  `libwnck-3`, `libatspi`, `libfreetype`; na Ubuntu z Xfce są od razu), FUSE 2 dla AppImage (bez niego AppImage
+  rozpakowuje się przy starcie). Pythona nie potrzebuje. Bez bibliotek narzędzia nie widać, a silnik mówi, której brak.
 - Inny ekran: `JARVO_PULPIT_DISPLAY`, inny Python systemu: `JARVO_PULPIT_PYTHON`.
 
 ## Skille

@@ -417,66 +417,15 @@ pub fn wynik(odp: &Value, obraz_natywnie: bool, cache_dir: Option<&Path>, env: &
     })
 }
 
-fn katalog_ma_gi(katalog: &Path) -> bool {
-    for pod in ["lib", "lib64"] {
-        let Ok(wpisy) = fs::read_dir(katalog.join(pod)) else {
-            continue;
-        };
-        for wpis in wpisy.flatten() {
-            let baza = wpis.path();
-            for pakiet in ["site-packages", "dist-packages"] {
-                if baza.join(pakiet).join("gi").join("__init__.py").is_file() {
-                    return true;
-                }
-            }
-        }
-    }
-    false
-}
+/// Biblioteki, bez których `jarvo skrypt silnik` nie ruszy (`Pulpit::nowy`); reszta przychodzi razem z nimi.
+const BIBLIOTEKI: [&str; 3] = ["libgdk-3.so.0", "libwnck-3.so.0", "libatspi.so.0"];
 
-/// Dokładny warunek `gi_dostepne()` z `rust/jarvo-skrypty/src/silnik.rs`.
-pub fn gi_dostepne(env: &Value) -> bool {
-    let mut system = true;
-    let py = env_str(env, "JARVO_HERMES_PYTHON");
-    if !py.is_empty() {
-        let sciezka = PathBuf::from(py);
-        if let Some(korzen) = sciezka.parent().and_then(Path::parent) {
-            if katalog_ma_gi(korzen) {
-                return true;
-            }
-            let cfg = korzen.join("pyvenv.cfg");
-            system = if cfg.is_file() {
-                fs::read_to_string(&cfg).is_ok_and(|tresc| {
-                    tresc.lines().any(|linia| {
-                        let mut czesci = linia.splitn(2, '=');
-                        matches!(
-                            (czesci.next().map(str::trim), czesci.next().map(str::trim)),
-                            (Some("include-system-site-packages"), Some("true"))
-                        )
-                    })
-                })
-            } else {
-                true
-            };
-        }
-    }
-    if system {
-        for baza in ["/usr/lib", "/usr/local/lib"] {
-            if let Ok(wpisy) = fs::read_dir(baza) {
-                for wpis in wpisy.flatten() {
-                    if !wpis.file_name().to_string_lossy().starts_with("python3") {
-                        continue;
-                    }
-                    for pakiet in ["dist-packages", "site-packages"] {
-                        if wpis.path().join(pakiet).join("gi").join("__init__.py").is_file() {
-                            return true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    false
+/// Czy spis bibliotek systemu (`/etc/ld.so.cache`, nazwy rozdzielone zerem) ma wszystkie potrzebne. Bez `dlopen`, bo
+/// ten kod działa w procesie Hermesa i nie ma do niego wciągać GTK.
+fn ma_biblioteki(spis: &[u8]) -> bool {
+    BIBLIOTEKI
+        .iter()
+        .all(|b| spis.split(|z| *z == 0).any(|n| n.ends_with(b.as_bytes())))
 }
 
 /// Prawdziwy warunek dostępności nowego silnika `jarvo skrypt silnik` (bez dotykania ekranu `:0`,
@@ -500,7 +449,7 @@ pub fn dostepny(binarka: &str, env: &Value) -> bool {
     if !ma_ekran {
         return false;
     }
-    gi_dostepne(env)
+    fs::read("/etc/ld.so.cache").is_ok_and(|spis| ma_biblioteki(&spis))
 }
 
 /// Dyspozytor operacji JSON `pulpit.*` wywoływany przez `jarvo_hak`.
@@ -633,5 +582,35 @@ mod tests {
         let env = json!({"JARVO_ROOT": dir.to_string_lossy()});
         let err = program_z_manifestu("kdenlive", &env).unwrap_err().to_string();
         assert!(err.contains("brak instalacji natywnej"), "{err}");
+    }
+
+    #[test]
+    fn dostepnosc_pulpitu_nie_zalezy_od_pythona_z_gi() {
+        let dir = std::env::temp_dir().join(format!("jarvo-pulpit-gi-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let gi = dir.join("z-gi/lib/python3.13/site-packages/gi");
+        fs::create_dir_all(&gi).unwrap();
+        fs::write(gi.join("__init__.py"), "").unwrap();
+        fs::create_dir_all(dir.join("bez-gi")).unwrap();
+        fs::write(dir.join("bez-gi/pyvenv.cfg"), "include-system-site-packages = false\n").unwrap();
+        let z = |venv: &str| {
+            let python = dir.join(venv).join("bin/python3");
+            let env = json!({"DISPLAY": ":0", "JARVO_HERMES_PYTHON": python.to_string_lossy()});
+            dostepny(&gi.join("__init__.py").to_string_lossy(), &env)
+        };
+        let (z_gi, bez_gi) = (z("z-gi"), z("bez-gi"));
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(z_gi, bez_gi);
+    }
+
+    #[test]
+    fn pulpit_wymaga_wszystkich_bibliotek() {
+        let spis = |nazwy: &[&str]| format!("glibc-ld.so.cache1.1\0{}\0", nazwy.join("\0")).into_bytes();
+        assert!(ma_biblioteki(&spis(&[
+            "libgdk-3.so.0",
+            "/usr/lib64/libwnck-3.so.0",
+            "libatspi.so.0"
+        ])));
+        assert!(!ma_biblioteki(&spis(&["libgdk-3.so.0", "libwnck-3.so.0"])));
     }
 }

@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Narzędzie pulpitu jest widoczne na Linuksie bez pakietu Pythona `gi`: Jarvo sprawdza biblioteki, których naprawdę używa.
 - Zrzuty ekranu pulpitu działają na każdym Linuksie (np. Fedora), bez systemowego `libjpeg.so.8`.
 - Na Windows godziny w logach usług i instalacji są w czasie komputera, a daty plików sprzed zmiany czasu nie przesuwają się o godzinę.
 - `jarvo flota miejsce` na macOS, Windows i komputerze bez pomiaru nie mówi już zawsze „zajęte”: liczy rdzenie i rezerwacje.

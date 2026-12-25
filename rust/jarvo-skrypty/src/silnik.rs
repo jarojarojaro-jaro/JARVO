@@ -6,8 +6,8 @@
 //! X11/XTEST, Gdk, Wnck i AT-SPI wołane przez `dlopen` (libc) bez nowych zależności Cargo. Obraz odtwarza Pillow
 //! bajtowo: skalowanie BILINEAR/LANCZOS z `Resample.c` (stała 2^22, zaokrąglenie +2^21), `convert("L")` 16-bitowe,
 //! prostokąty i tekst Aileron Regular (12 px, FreeType) z mieszaniem `+127`; JPEG (jakość 72) zapisuje
-//! `jarvo-konwerter`, bez biblioteki systemowej. Na Linuksie bez stosu Gdk (np. venv flota-03 bez `gi`) silnik zwraca dokładnie ten sam błąd
-//! co oryginał: `pulpit niedostępny: No module named 'gi'`; na serwerze z `:0` i bibliotekami działa natywnie.
+//! `jarvo-konwerter`, bez biblioteki systemowej. Na Linuksie bez bibliotek Gdk, Wnck albo AT-SPI silnik mówi, której
+//! brakuje; Pythona i pakietu `gi` nie potrzebuje.
 
 #![allow(clippy::undocumented_unsafe_blocks)]
 
@@ -21,7 +21,7 @@ pub fn uruchom(argv: &[String]) -> i32 {
     {
         use std::io::Write;
         let _ = argv;
-        let linia = "{\"ok\": false, \"gotowy\": false, \"blad\": \"pulpit niedostępny: No module named 'gi'\"}";
+        let linia = "{\"ok\": false, \"gotowy\": false, \"blad\": \"pulpit niedostępny: sterowanie pulpitem działa tylko na Linuksie (desktop control works on Linux only)\"}";
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{linia}");
         let _ = out.flush();
@@ -36,7 +36,7 @@ mod linuks {
     use std::fs::OpenOptions;
     use std::io::{self, BufRead, BufReader, Read, Write};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::{Command, Stdio};
     use std::sync::LazyLock;
     use std::time::{Duration, Instant};
@@ -194,72 +194,8 @@ mod linuks {
 
     }
 
-    fn brak_gi() -> Blad {
-        Blad::Inny {
-            typ: "ModuleNotFoundError",
-            tekst: "No module named 'gi'".to_owned(),
-        }
-    }
-
-    fn katalog_ma_gi(katalog: &Path) -> bool {
-        for pod in ["lib", "lib64"] {
-            let Ok(wpisy) = std::fs::read_dir(katalog.join(pod)) else {
-                continue;
-            };
-            for wpis in wpisy.flatten() {
-                let baza = wpis.path();
-                for pakiet in ["site-packages", "dist-packages"] {
-                    if baza.join(pakiet).join("gi").join("__init__.py").is_file() {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
-    }
-
-    /// Czy Python wyroczni (`JARVO_HERMES_PYTHON` z próby, inaczej systemowy) ma `gi`; bez uruchamiania Pythona.
-    fn gi_dostepne() -> bool {
-        let mut system = true;
-        if let Some(py) = std::env::var_os("JARVO_HERMES_PYTHON").filter(|v| !v.is_empty()) {
-            let sciezka = PathBuf::from(py);
-            if let Some(korzen) = sciezka.parent().and_then(Path::parent) {
-                if katalog_ma_gi(korzen) {
-                    return true;
-                }
-                let cfg = korzen.join("pyvenv.cfg");
-                system = if cfg.is_file() {
-                    std::fs::read_to_string(&cfg).is_ok_and(|tresc| {
-                        tresc.lines().any(|linia| {
-                            let mut czesci = linia.splitn(2, '=');
-                            matches!(
-                                (czesci.next().map(str::trim), czesci.next().map(str::trim)),
-                                (Some("include-system-site-packages"), Some("true"))
-                            )
-                        })
-                    })
-                } else {
-                    true
-                };
-            }
-        }
-        if system {
-            for baza in ["/usr/lib", "/usr/local/lib"] {
-                if let Ok(wpisy) = std::fs::read_dir(baza) {
-                    for wpis in wpisy.flatten() {
-                        if !wpis.file_name().to_string_lossy().starts_with("python3") {
-                            continue;
-                        }
-                        for pakiet in ["dist-packages", "site-packages"] {
-                            if wpis.path().join(pakiet).join("gi").join("__init__.py").is_file() {
-                                return true;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        false
+    fn brak_biblioteki(nazwa: &str) -> Blad {
+        Blad::runtime(format!("brak biblioteki systemowej {nazwa} (missing system library)"))
     }
 
     fn rola_pl(rola: &str) -> String {
@@ -1806,11 +1742,8 @@ mod linuks {
         Ok(BASE64.encode(jpeg))
     }
 
-    fn brak_pil() -> Blad {
-        Blad::Inny {
-            typ: "ModuleNotFoundError",
-            tekst: "No module named 'PIL'".to_owned(),
-        }
+    fn blad_tekstu() -> Blad {
+        Blad::runtime("FreeType nie narysował opisów zrzutu (FreeType could not draw the screenshot labels)")
     }
 
     // Aileron Regular 1.102 (No Rights Reserved) z PIL.ImageFont.load_default(size=12), 12676 bajtów.
@@ -1988,12 +1921,12 @@ mod linuks {
 
     impl Obraz {
         fn nowy() -> Result<Self, Blad> {
-            let ft = FtLib::wczytaj().ok_or_else(brak_pil)?;
+            let ft = FtLib::wczytaj().ok_or_else(|| brak_biblioteki("libfreetype"))?;
             let mut ft_lib: *mut c_void = std::ptr::null_mut();
             if unsafe { (ft.init)(&mut ft_lib) } != 0 || ft_lib.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
-            let font = BASE64.decode(FONT_AILERON_B64).map_err(|_| brak_pil())?;
+            let font = BASE64.decode(FONT_AILERON_B64).map_err(|_| blad_tekstu())?;
             let mut face: *mut c_void = std::ptr::null_mut();
             let ok = unsafe {
                 (ft.new_memory_face)(
@@ -2005,10 +1938,10 @@ mod linuks {
                 )
             };
             if ok != 0 || face.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             if unsafe { (ft.set_char_size)(face, 0, 12 * 64, 72, 72) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let face_ref = unsafe { &*(face as *const FtFace) };
             let upem = f64::from(face_ref.units_per_em).max(1.0);
@@ -2029,18 +1962,18 @@ mod linuks {
             }
             let gid = unsafe { (self.ft.get_char_index)(self.face, ch as c_ulong) };
             if unsafe { (self.ft.load_glyph)(self.face, gid, 0) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot_ptr = unsafe { (*(self.face as *const FtFace)).glyph };
             if slot_ptr.is_null() {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot = unsafe { &*slot_ptr };
             let adv = (slot.metrics.hori_advance as f64 / 64.0).round() as i32;
             let left = slot.bitmap_left;
             let top = slot.bitmap_top;
             if unsafe { (self.ft.render_glyph)(slot_ptr.cast(), 0) } != 0 {
-                return Err(brak_pil());
+                return Err(blad_tekstu());
             }
             let slot = unsafe { &*slot_ptr };
             let bm = &slot.bitmap;
@@ -2302,13 +2235,10 @@ mod linuks {
 
     impl Pulpit {
         fn nowy(ekran: &str, argv: &[String]) -> Result<Self, Blad> {
-            if !gi_dostepne() {
-                return Err(brak_gi());
-            }
             let c_display = CString::new("DISPLAY").expect("DISPLAY");
             let c_ekran = CString::new(ekran).map_err(|_| Blad::runtime("embedded null byte"))?;
             unsafe { libc::setenv(c_display.as_ptr(), c_ekran.as_ptr(), 1) };
-            let gdk = GdkLib::wczytaj().ok_or_else(brak_gi)?;
+            let gdk = GdkLib::wczytaj().ok_or_else(|| brak_biblioteki("libgdk-3"))?;
             // Python `Gdk.init_check(sys.argv)` przy imporcie Gdk (legacy_autoinit) otwiera ekran z DISPLAY/--display.
             let mut argumenty: Vec<CString> = Vec::with_capacity(argv.len() + 1);
             argumenty.push(CString::new("jarvo skrypt silnik").expect("argv0"));
@@ -2324,11 +2254,7 @@ mod linuks {
             }
             let display = unsafe { (gdk.display_get_default)() };
             if display.is_null() {
-                return Err(if gi_dostepne() {
-                    Blad::runtime(format!("nie ma dostępu do ekranu {ekran} (Gdk)"))
-                } else {
-                    brak_gi()
-                });
+                return Err(Blad::runtime(format!("nie ma dostępu do ekranu {ekran} (Gdk)")));
             }
             let x = X11::nowy(ekran)?;
             let root = unsafe { (gdk.get_default_root_window)() };
@@ -2338,11 +2264,11 @@ mod linuks {
             let w = unsafe { (gdk.window_get_width)(root) };
             let h = unsafe { (gdk.window_get_height)(root) };
             let skala = (f64::from(w) / f64::from(SZER_OBRAZU)).max(1.0);
-            let pixbuf = PixbufLib::wczytaj().ok_or_else(brak_gi)?;
-            let glib = GlibLib::wczytaj().ok_or_else(brak_gi)?;
-            let gobject = GObjectLib::wczytaj().ok_or_else(brak_gi)?;
-            let wnck = WnckLib::wczytaj().ok_or_else(brak_gi)?;
-            let atspi = AtspiLib::wczytaj().ok_or_else(brak_gi)?;
+            let pixbuf = PixbufLib::wczytaj().ok_or_else(|| brak_biblioteki("libgdk_pixbuf-2.0"))?;
+            let glib = GlibLib::wczytaj().ok_or_else(|| brak_biblioteki("libglib-2.0"))?;
+            let gobject = GObjectLib::wczytaj().ok_or_else(|| brak_biblioteki("libgobject-2.0"))?;
+            let wnck = WnckLib::wczytaj().ok_or_else(|| brak_biblioteki("libwnck-3"))?;
+            let atspi = AtspiLib::wczytaj().ok_or_else(|| brak_biblioteki("libatspi"))?;
             let gio = GioLib::wczytaj();
             let wnck_screen = unsafe { (wnck.screen_get_default)() };
             if wnck_screen.is_null() {

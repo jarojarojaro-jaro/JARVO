@@ -103,33 +103,9 @@ def test_rozmowa_z_silnikiem_atrapa(wtyczka, tmp_path, monkeypatch):
 
 @pytest.mark.skipif(sys.platform != "linux", reason="pulpit działa na ekranie X11 Linuksa")
 def test_dostepny_nowego_silnika(wtyczka, tmp_path, monkeypatch):
-    """dostepny() sprawdza binarkę jarvo, ekran X11 i gi bez wymagania /usr/bin/python3 ani silnik.py."""
-    binarka = tmp_path / "jarvo"
-    binarka.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
-    binarka.chmod(0o755)
-    venv = tmp_path / "venv"
-    gi = venv / "lib" / "python3.12" / "site-packages" / "gi"
-    gi.mkdir(parents=True)
-    (gi / "__init__.py").write_text("", encoding="utf-8")
-    py = venv / "bin" / "python3"
-    py.parent.mkdir(parents=True)
-    py.write_text("", encoding="utf-8")
-
-    monkeypatch.setenv("JARVO_PULPIT_BIN", str(binarka))
+    """Bez binarki jarvo nie ma pulpitu; ekran i biblioteki sprawdza test w rust/jarvo-pulpit."""
     monkeypatch.setenv("JARVO_PULPIT_DISPLAY", ":99")
-    monkeypatch.setenv("JARVO_HERMES_PYTHON", str(py))
-    assert wtyczka.dostepny() is True
-
     monkeypatch.setenv("JARVO_PULPIT_BIN", str(tmp_path / "brak-jarvo"))
-    assert wtyczka.dostepny() is False
-
-    monkeypatch.setenv("JARVO_PULPIT_BIN", str(binarka))
-    pusty_venv = tmp_path / "pusty-venv"
-    pusty_py = pusty_venv / "bin" / "python3"
-    pusty_py.parent.mkdir(parents=True)
-    pusty_py.write_text("", encoding="utf-8")
-    (pusty_venv / "pyvenv.cfg").write_text("include-system-site-packages = false\n", encoding="utf-8")
-    monkeypatch.setenv("JARVO_HERMES_PYTHON", str(pusty_py))
     assert wtyczka.dostepny() is False
 
 
