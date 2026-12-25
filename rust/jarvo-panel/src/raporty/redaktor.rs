@@ -678,10 +678,17 @@ impl Archiwum {
         for x in &w.wpisy {
             los(&tx, &x.id, "reszta", None, teraz)?;
         }
-        // właściciel mógł odpowiedzieć albo odłożyć sprawę w czasie pracy modelu: stan bierzemy z bazy, nie z wejścia
         let teraz_w_bazie: HashMap<i64, Sprawa> = sprawy(&tx, teraz - PAMIEC_SPRAW_S)?
             .into_iter()
             .map(|(s, _)| (s.id, s))
+            .collect();
+        // Sprawa, którą właściciel zmienił w czasie pracy modelu (odpowiedział, zlecił naprawę, odłożył, wyciszył): model
+        // jej nowego stanu nie widział, więc zostaje tak, jak ją zostawił, a jej wpisy czekają na następny bieg.
+        let ruszone: HashSet<i64> = w
+            .sprawy
+            .iter()
+            .filter(|s| teraz_w_bazie.get(&s.id).is_some_and(|b| b.zmieniona != s.zmieniona || b.stan != s.stan))
+            .map(|s| s.id)
             .collect();
         let nazwy: Vec<String> = w
             .tlo
@@ -690,17 +697,16 @@ impl Archiwum {
             .filter_map(|a| Some(a.split_once(" to ")?.1.to_owned()))
             .collect();
         for (nr, mut karta) in wynik.karty {
+            if nr.is_some_and(|n| ruszone.contains(&n)) {
+                for x in w.wpisy.iter().filter(|x| karta.zrodla.contains(&x.id)) {
+                    tx.execute("DELETE FROM losy WHERE raport_id = ? AND los = 'reszta'", [&x.id])?;
+                }
+                continue;
+            }
             red::wygladz(&mut karta, &nazwy);
             let zrodla = karta.zrodla.clone();
             let sprawa = match nr.and_then(|n| teraz_w_bazie.get(&n)) {
                 Some(s) => {
-                    let mut karta = karta;
-                    for p in &mut karta.pytania {
-                        if let Some(b) = s.karta.pytania.iter().find(|b| b.t == p.t && b.odp.is_some()) {
-                            p.odp.clone_from(&b.odp);
-                            p.odp_at = b.odp_at;
-                        }
-                    }
                     let stan = red::stan_po_karcie(s, &karta);
                     let wrocila = stan == Stan::Otwarta && s.stan != Stan::Otwarta;
                     Sprawa {
@@ -726,14 +732,15 @@ impl Archiwum {
             }
         }
         for (id, karta) in poprawione {
-            if let Some(s) = teraz_w_bazie
-                .get(&id)
-                .filter(|s| s.karta.pytania.iter().all(|p| p.odp.is_none()))
-            {
+            if let Some(s) = teraz_w_bazie.get(&id).filter(|_| !ruszone.contains(&id)) {
                 zapisz_sprawe(&tx, &Sprawa { karta, ..s.clone() })?;
             }
         }
         for z in wynik.zlecenia {
+            // na pytanie z ruszonej sprawy właściciel mógł właśnie odpowiedzieć „Nie”
+            if ruszone.iter().any(|id| z.zrodla.iter().any(|r| teraz_w_bazie[id].karta.zrodla.contains(r))) {
+                continue;
+            }
             let zasada = match z.slowa.and_then(|n| w.dopiski.get(n.checked_sub(1)?)) {
                 Some(d) => Some(format!(
                     "Już odpowiedział {}: „{}”",
@@ -761,7 +768,7 @@ impl Archiwum {
                 )?;
             }
         }
-        for (id, stan) in wynik.zamkniete {
+        for (id, stan) in wynik.zamkniete.into_iter().filter(|(id, _)| !ruszone.contains(id)) {
             tx.execute(
                 "UPDATE sprawy SET stan = ?, zmieniona = ?, odlozona_do = NULL WHERE id = ? AND stan = 'otwarta'",
                 params![stan.nazwa(), teraz, id],
@@ -1817,6 +1824,29 @@ mod testy {
         p.a.zmien_sprawe(id, Akcja::Zalatwione).unwrap();
         assert!(p.grupa("w_toku").is_empty());
         assert_eq!(p.grupa("zalatwione").len(), 1);
+    }
+
+    #[test]
+    fn odpowiedz_w_czasie_pracy_modelu_zostaje() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        p.wpis("w2", TERAZ + 100.0, "OOBE: do wieczora trzeba zasilić portfel agenta kwotą 20 USDC, regulamin się zmienił.", false);
+        p.czas(TERAZ + 200.0);
+        let przepisana = decyzja(json!(format!("S{id}")), "W1").replace("Zasilić portfel agenta", "Czy Hacker ma wpłacić na portfel");
+        p.a.redaguj(TERAZ + 200.0, false, &mut |s, _| {
+            if s == sedzia::SYSTEM {
+                return Ok(SEDZIA_OK.to_owned());
+            }
+            if p.sprawa(id).karta.praca.is_empty() {
+                p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+            }
+            Ok(przepisana.clone())
+        })
+        .unwrap();
+        let karta = p.grupa("w_toku").remove(0);
+        assert_eq!((&karta["pytania"][0]["odp"], &karta["praca"][0]["klucz"]), (&json!("tak"), &json!("klucz-0001")));
+        assert!(p.grupa("wierzch").is_empty());
+        assert!(p.a.czekajace().unwrap().is_some(), "nowy wpis czeka na następny bieg");
     }
 
     #[test]
