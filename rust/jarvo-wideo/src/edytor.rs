@@ -3963,6 +3963,21 @@ pub fn remap_times(p0: &Dane, p1: &Dane) -> Dane {
             let mut y = x.clone();
             y.set("start", Dane::Float(zaokraglij(a, 3)));
             y.set("end", Dane::Float(zaokraglij(b, 3)));
+            // karaoke: każde słowo zostaje przy swoim dźwięku (jak remapTimes w 45-edytor.js)
+            if !reorder && let Some(slowa) = x.get("words").and_then(Dane::as_lista) {
+                let start = float_or(x.get("start"), 0.0);
+                let slowa = slowa.iter().map(|w| {
+                    let Some(pola) = w.jako_lista() else {
+                        return w.clone();
+                    };
+                    let mut pola = pola.clone();
+                    for v in pola.iter_mut().take(2) {
+                        *v = Dane::Float(zaokraglij(mapuj(start + float_or(Some(v), 0.0)) - a, 3));
+                    }
+                    Dane::List(pola)
+                });
+                y.set("words", Dane::List(slowa.collect()));
+            }
             texts.push(y);
         }
     }
@@ -10125,6 +10140,30 @@ mod testy {
         );
         let out = remap_times(&p0, &p1);
         assert_eq!(out.get("clips").and_then(Dane::as_lista).unwrap().len(), 1);
+    }
+
+    /// Te same liczby co test „karaoke idzie z mową” w tests/js/hq_front.test.cjs.
+    #[test]
+    fn remap_times_przenosi_slowa_karaoke() {
+        let p0 = d(r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1},{"id":"b","src":"f.mp4","in":10,"out":20,"speed":1}],
+            "texts":[{"id":"t1","start":12,"end":14,"text":"raz dwa trzy","words":[[0,0.5,"raz"],[0.8,1.2,"dwa"],[1.4,1.9,"trzy"]]}],"audio":[],"notes":[]}"#);
+        for (klip, start, koniec, slowa) in [
+            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":2}"#, 11.0, 12.0, [[0.0, 0.25], [0.4, 0.6], [0.7, 0.95]]),
+            (r#"{"id":"b","src":"f.mp4","in":10,"out":20,"speed":0.5}"#, 14.0, 18.0, [[0.0, 1.0], [1.6, 2.4], [2.8, 3.8]]),
+            (r#"{"id":"b","src":"f.mp4","in":13,"out":20,"speed":1}"#, 10.0, 11.0, [[0.0, 0.0], [0.0, 0.2], [0.4, 0.9]]),
+        ] {
+            let mut p1 = p0.clone();
+            let a = p0.get("clips").and_then(Dane::as_lista).unwrap()[0].clone();
+            p1.set("clips", Dane::List(vec![a, d(klip)]));
+            let out = remap_times(&p0, &p1);
+            let t = &out.get("texts").and_then(Dane::as_lista).unwrap()[0];
+            assert_eq!((float_or(t.get("start"), -1.0), float_or(t.get("end"), -1.0)), (start, koniec));
+            let w: Vec<[f64; 2]> = (t.get("words").and_then(Dane::as_lista).unwrap().iter())
+                .map(|w| w.jako_lista().unwrap())
+                .map(|w| [float_or(w.first(), -1.0), float_or(w.get(1), -1.0)])
+                .collect();
+            assert_eq!(w, slowa, "{klip}");
+        }
     }
 
     #[test]
