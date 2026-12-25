@@ -864,7 +864,10 @@ impl Archiwum {
             let teksty = karta
                 .zrodla
                 .iter()
-                .filter_map(|id| db.query_row("SELECT tekst FROM raporty WHERE id = ?", [id], |r| r.get(0)).ok())
+                .filter_map(|id| {
+                    db.query_row("SELECT tekst FROM raporty WHERE id = ?", [id], |r| r.get(0))
+                        .ok()
+                })
                 .collect::<Vec<String>>();
             let teksty: Vec<&str> = teksty.iter().map(String::as_str).collect();
             let linki: Vec<Option<String>> = karta.pytania.iter().map(|p| red::link_pytania(p, &teksty)).collect();

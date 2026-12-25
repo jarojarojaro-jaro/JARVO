@@ -344,8 +344,9 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 /// Wynik do obejrzenia opisany w porannym raporcie, a nie pytanie.
-static SKONCZONE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow").expect("stały wzorzec"));
+static SKONCZONE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow").expect("stały wzorzec")
+});
 /// Wiersz decyzji, który naprawdę o coś prosi; reszta to notatki agenta.
 static PROSI: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b)")
@@ -1958,7 +1959,12 @@ pub fn link_pytania(p: &Pytanie, zrodla: &[&str]) -> Option<String> {
     wiersz
         .and_then(|(_, l)| ADRES.find(l))
         .map(|m| m.as_str().trim_end_matches(['.', ';', ':']).to_owned())
-        .or_else(|| STRONY.iter().find(|(n, _)| pl.contains(n)).map(|(_, a)| (*a).to_owned()))
+        .or_else(|| {
+            STRONY
+                .iter()
+                .find(|(n, _)| pl.contains(n))
+                .map(|(_, a)| (*a).to_owned())
+        })
 }
 
 /// Nazwy własne tekstu (wielką literą) i jego rdzenie: po nich strażnik poznaje, że o sprawie mówi już karta.
@@ -1970,7 +1976,10 @@ struct Znany {
 
 /// Dane o właścicielu, o które tekst pyta (doświadczenie, miasto, LinkedIn).
 fn fakty_w(tekst: &str) -> HashSet<String> {
-    INNE_FAKTY.find_iter(&bez_ogonkow(tekst)).map(|m| m.as_str().to_owned()).collect()
+    INNE_FAKTY
+        .find_iter(&bez_ogonkow(tekst))
+        .map(|m| m.as_str().to_owned())
+        .collect()
 }
 
 impl Znany {
@@ -2006,13 +2015,17 @@ pub fn moze_wazne(
 ) -> Vec<String> {
     let czysty = |l: &str| -> String {
         let l = l.replace(['*', '`'], "");
-        l.trim_start_matches(|c: char| c.is_ascii_digit() || " .)•-!".contains(c)).trim().to_owned()
+        l.trim_start_matches(|c: char| c.is_ascii_digit() || " .)•-!".contains(c))
+            .trim()
+            .to_owned()
     };
     let mut znane: Vec<Znany> = znane.iter().map(|t| Znany::nowy(t)).collect();
     let bylo: Vec<HashSet<String>> = dawne.iter().flat_map(|t| t.lines()).map(rdzenie).collect();
     let nowa = |l: &str| {
         let s = rdzenie(l);
-        !bylo.iter().any(|b| s.intersection(b).count() as f64 >= POKRYTE * s.len() as f64)
+        !bylo
+            .iter()
+            .any(|b| s.intersection(b).count() as f64 >= POKRYTE * s.len() as f64)
     };
     let dzien = z_data(w.ts, "");
     let termin = |l: &str| termin_ze_zrodla(l, &format!("{}\n{l}", dzien.trim_end()));
@@ -2025,11 +2038,16 @@ pub fn moze_wazne(
             .unwrap_or_default()
     };
     let pyta = pytania.iter().map(|l| czysty(l)).filter(|l| PROSI.is_match(l));
-    let wiersze = w.tekst.lines().filter(|l| !l.starts_with('|') && nowa(l)).map(czysty).filter(|l| {
-        // wiersz zbiorczy („nowe w bazie: …”) nie ma nazwy w nagłówku
-        SKONCZONE.is_match(l)
-            || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && termin(l).is_some() && !naglowka(l).is_empty())
-    });
+    let wiersze = w
+        .tekst
+        .lines()
+        .filter(|l| !l.starts_with('|') && nowa(l))
+        .map(czysty)
+        .filter(|l| {
+            // wiersz zbiorczy („nowe w bazie: …”) nie ma nazwy w nagłówku
+            SKONCZONE.is_match(l)
+                || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && termin(l).is_some() && !naglowka(l).is_empty())
+        });
     let mut kandydaci: Vec<(u8, String)> = pyta
         .chain(wiersze)
         .filter(|l| !NA_NIBY.is_match(l) && !termin(l).is_some_and(|t| t < teraz))
@@ -3301,7 +3319,14 @@ mod testy {
     fn straznik_pokazuje_zgubione_a_nie_powtarza_kart() {
         let pokaz = |tekst: &str, pytania: &[&str], znane: &[&str]| {
             let m = |l: &[&str]| l.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
-            moze_wazne(&wpis("a", "jarvo-hacker", tekst), &m(pytania), &[], &m(znane), &[], TERAZ)
+            moze_wazne(
+                &wpis("a", "jarvo-hacker", tekst),
+                &m(pytania),
+                &[],
+                &m(znane),
+                &[],
+                TERAZ,
+            )
         };
         let karta = "Weryfikacja Kaggle. Konkurs OOBE. Czy Hacker ma założyć portfel Steve Capital i wpłacić 20 USDC? Termin jutro.";
         let t3 = "Terminal 3 (submisja): budujemy czy odpuszczamy? Brak projektu i konta Developer Platform.";
@@ -3310,9 +3335,17 @@ mod testy {
         assert_eq!(pokaz("", &[oobe, t3], &[karta]), [t3.to_owned()]);
         let pico = "Build with AI, PICO Space Program (65 000 USD, ocena 9): rejestracja czeka na pole Discord, podaj handle z sejfu.";
         assert_eq!(pokaz("", &[pico], &[karta]).len(), 1);
-        let misja = "Japonia: misja zakończona, 5 zadań gotowych: praca z przeprowadzką, legalny pobyt i praca z Polski.";
-        assert_eq!(pokaz(&format!("• {misja}"), &[pico], &[karta])[0], misja, "skończona misja stoi pierwsza");
-        assert!(pokaz("", &["brak, żadna strategia nie spełnia progów kwalifikacji."], &[]).is_empty(), "notatka o nic nie prosi");
+        let misja =
+            "Japonia: misja zakończona, 5 zadań gotowych: praca z przeprowadzką, legalny pobyt i praca z Polski.";
+        assert_eq!(
+            pokaz(&format!("• {misja}"), &[pico], &[karta])[0],
+            misja,
+            "skończona misja stoi pierwsza"
+        );
+        assert!(
+            pokaz("", &["brak, żadna strategia nie spełnia progów kwalifikacji."], &[]).is_empty(),
+            "notatka o nic nie prosi"
+        );
     }
 
     #[test]

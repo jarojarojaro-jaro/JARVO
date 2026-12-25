@@ -86,7 +86,12 @@ impl Archiwum {
     }
 
     /// Brief dla widoku: `null`, gdy na dziś jeszcze nie jest gotowy. Rozpoczęty wraca taki, jaki był.
-    pub(super) fn brief(&self, db: &Connection, wszystkie: &[(Sprawa, f64)], teraz: f64) -> Result<Value, BladArchiwum> {
+    pub(super) fn brief(
+        &self,
+        db: &Connection,
+        wszystkie: &[(Sprawa, f64)],
+        teraz: f64,
+    ) -> Result<Value, BladArchiwum> {
         let dzis = dzien_iso(teraz);
         if let Some(b) = stan(db, "brief")?.filter(|b| b["dzien"] == json!(dzis)) {
             return Ok(b);
@@ -169,8 +174,9 @@ impl Archiwum {
         }
         let mut wynik: Vec<(String, Value)> = Vec::new();
         for r in raporty {
-            let mut stmt =
-                db.prepare("SELECT tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND ts < ? ORDER BY ts DESC LIMIT 6")?;
+            let mut stmt = db.prepare(
+                "SELECT tekst FROM raporty WHERE profil = ? AND rodzaj = ? AND ts < ? ORDER BY ts DESC LIMIT 6",
+            )?;
             let dawne: Vec<String> = stmt
                 .query_map(params![r.wpis.profil, r.rodzaj, r.wpis.ts], |x| x.get(0))?
                 .collect::<Result<_, _>>()?;
@@ -228,13 +234,20 @@ impl Archiwum {
     }
 
     /// Sprawy, które czekają na jutrzejszy brief: przyszły po dzisiejszym i do rana nic im nie grozi.
-    pub(super) fn na_rano(&self, db: &Connection, teraz: f64) -> Result<impl Fn(&Sprawa) -> bool + use<>, BladArchiwum> {
+    pub(super) fn na_rano(
+        &self,
+        db: &Connection,
+        teraz: f64,
+    ) -> Result<impl Fn(&Sprawa) -> bool + use<>, BladArchiwum> {
         let od = stan(db, "brief")?.and_then(|b| b["od"].as_f64());
         Ok(move |s: &Sprawa| s.stan == Stan::Otwarta && od.is_some_and(|od| do_rana(s, od, teraz)))
     }
 
     /// Prosi model o główny brief, gdy dzisiejszy raport Jarva jeszcze go nie ma.
-    pub(super) fn uloz_glowny(&self, pytaj: &mut dyn FnMut(&str, &str) -> Result<String, String>) -> Result<bool, String> {
+    pub(super) fn uloz_glowny(
+        &self,
+        pytaj: &mut dyn FnMut(&str, &str) -> Result<String, String>,
+    ) -> Result<bool, String> {
         let teraz = self.zegar();
         let blad = |e: BladArchiwum| e.to_string();
         let dane = {
@@ -266,8 +279,8 @@ impl Archiwum {
             opisy.join("\n")
         );
         let zrodlo = format!("{}\n{}", w.tekst, opisy.join("\n"));
-        let (zdania, plan) =
-            red::glowny(&pytaj(red::SYSTEM_BRIEFU, &tresc)?, &zrodlo, &slowa).ok_or("główny brief: odpowiedź bez zdań")?;
+        let (zdania, plan) = red::glowny(&pytaj(red::SYSTEM_BRIEFU, &tresc)?, &zrodlo, &slowa)
+            .ok_or("główny brief: odpowiedź bez zdań")?;
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db).map_err(blad)?;
         zapisz_stan(
@@ -305,21 +318,49 @@ mod testy {
     fn brief_rusza_o_osmej_pamieta_miejsce_a_nowa_karta_czeka_do_rana() {
         let p = Proba::nowa();
         let t = o(&p, 7.0);
-        p.wpis("w1", t - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
+        p.wpis(
+            "w1",
+            t - 60.0,
+            "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
         p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
-        assert!(p.a.aktualizacje().unwrap()["brief"].is_null(), "przed ósmą brakuje głównego briefu");
+        assert!(
+            p.a.aktualizacje().unwrap()["brief"].is_null(),
+            "przed ósmą brakuje głównego briefu"
+        );
         assert!(!p.a.krok_briefu(0, false).unwrap());
         o(&p, 8.5);
         let b = p.a.aktualizacje().unwrap()["brief"].clone();
-        assert_eq!((b["ekrany"][0]["profil"].as_str(), b["krok"].is_null()), (Some("jarvo-hacker"), true));
+        assert_eq!(
+            (b["ekrany"][0]["profil"].as_str(), b["krok"].is_null()),
+            (Some("jarvo-hacker"), true)
+        );
         p.a.krok_briefu(1, false).unwrap();
         let t = o(&p, 12.0);
-        p.wpis("w2", t - 60.0, "Sarvam: zasilić portfel kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
-        p.a.redaguj(t, false, &mut model(decyzja(Value::Null, "W1").replace("OOBE", "Sarvam").replace("Zasilić portfel agenta", "Czy opłacić start Sarvam za")))
-            .unwrap();
+        p.wpis(
+            "w2",
+            t - 60.0,
+            "Sarvam: zasilić portfel kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.",
+            false,
+        );
+        p.a.redaguj(
+            t,
+            false,
+            &mut model(
+                decyzja(Value::Null, "W1")
+                    .replace("OOBE", "Sarvam")
+                    .replace("Zasilić portfel agenta", "Czy opłacić start Sarvam za"),
+            ),
+        )
+        .unwrap();
         let l = p.a.aktualizacje().unwrap();
         assert_eq!(l["brief"]["krok"], 1, "to samo miejsce na każdym urządzeniu");
-        assert_eq!(l["brief"]["ekrany"].as_array().unwrap().len(), 1, "skład nie zmienia się w trakcie");
+        assert_eq!(
+            l["brief"]["ekrany"].as_array().unwrap().len(),
+            1,
+            "skład nie zmienia się w trakcie"
+        );
     }
 
     #[test]

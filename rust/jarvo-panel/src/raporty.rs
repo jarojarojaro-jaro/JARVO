@@ -1544,7 +1544,12 @@ async fn aktualizacje_brief(State(stan): State<Stan>, request: Request) -> Respo
     })
     .await;
     match wynik {
-        Ok(Value::Null) => crate::blad(404, "brak", "Brief jeszcze nie jest gotowy.", "The brief is not ready yet."),
+        Ok(Value::Null) => crate::blad(
+            404,
+            "brak",
+            "Brief jeszcze nie jest gotowy.",
+            "The brief is not ready yet.",
+        ),
         wynik => odpowiedz_archiwum(wynik),
     }
 }
