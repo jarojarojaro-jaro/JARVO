@@ -1326,13 +1326,14 @@ pub fn zapisz_stan(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value,
     Ok(wynik)
 }
 
-/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez `.<nazwa>.<pid>.tmp`.
+/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez plik tymczasowy o własnej nazwie: dwa zapisy naraz
+/// w jednym procesie nie piszą do tego samego pliku.
 pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
     if let Some(katalog) = plik.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
     }
     let nazwa = plik.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", std::process::id()));
+    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", token_hex(8)));
     let tekst = format!("{}\n", dumps(dane, false, false, Some(1)));
     let tekst = tekst_linii_platformy(&tekst);
     let mut opcje = OpenOptions::new();
@@ -1343,9 +1344,13 @@ pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
         opcje.mode(0o666);
     }
     let mut plik_tmp = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
-    plik_tmp.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
+    let wynik = plik_tmp.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki);
     drop(plik_tmp);
-    zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik))
+    let wynik = wynik.and_then(|()| zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik)));
+    if wynik.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    wynik
 }
 
 /// Czy proces o tym PID-zie działa (Unix: kill 0; Windows: OpenProcess).
@@ -1846,13 +1851,20 @@ pub fn model_skrzynki(w: &Wpis) -> Result<String, Blad> {
     })
 }
 
+/// Odczyt i zapis `model.json` idą razem: wybór modelu i poziomu myślenia naraz nie gubią się nawzajem. Pisze go
+/// tylko panel, więc wystarcza blokada w procesie.
+static ZMIANA_WYBORU: Mutex<()> = Mutex::new(());
+
 /// Zapis modelu skrzynki i budzik przy aktywnym limicie.
 pub fn ustaw_model_skrzynki(w: &Wpis, model: &str, z: &dyn Wywolania) -> Result<(), Blad> {
-    let mut d = wybor_skrzynki(w)?;
-    if let Value::Object(ref mut mapa) = d {
-        mapa.insert("model".to_owned(), Value::String(model.to_owned()));
+    {
+        let _zmiana = ZMIANA_WYBORU.lock().unwrap_or_else(|e| e.into_inner());
+        let mut d = wybor_skrzynki(w)?;
+        if let Value::Object(ref mut mapa) = d {
+            mapa.insert("model".to_owned(), Value::String(model.to_owned()));
+        }
+        zapisz_wybor(w, &d, z)?;
     }
-    zapisz_wybor(w, &d, z)?;
     let stan = z.czytaj_stan(w)?;
     if stan.get("limit").is_some_and(|v| v.is_object()) && w.skrzynka.is_some() {
         katalogi_wpisu(w)?;
@@ -1891,6 +1903,7 @@ pub fn opcje_skrzynki(w: &Wpis) -> Result<Value, Blad> {
 
 /// Zapis wyboru myslenie/fast.
 pub fn ustaw_opcje_skrzynki(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value, Blad> {
+    let _zmiana = ZMIANA_WYBORU.lock().unwrap_or_else(|e| e.into_inner());
     let mut d = wybor_skrzynki(w)?;
     let Some(zm_map) = zmiany.as_object() else {
         return opcje_skrzynki(w);
@@ -4325,6 +4338,26 @@ mod testy {
         .unwrap();
         let wynik = nadawca_sygnalu(&w, 123, 0.0).unwrap();
         assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
+    }
+
+    #[test]
+    fn dwa_wybory_naraz_w_jednej_sesji_zostaja_oba() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        for nr in 0..200 {
+            let model = format!("anthropic/{nr}");
+            let myslenie = if nr % 2 == 0 { "high" } else { "low" };
+            std::thread::scope(|s| {
+                let a = s.spawn(|| ustaw_model_skrzynki(&w, &model, &BrakZaleznosci));
+                let b = s.spawn(|| ustaw_opcje_skrzynki(&w, &json!({"myslenie": myslenie}), &BrakZaleznosci));
+                a.join().unwrap().unwrap();
+                b.join().unwrap().unwrap();
+            });
+            assert_eq!(
+                wybor_skrzynki(&w).unwrap(),
+                json!({"model": model, "myslenie": myslenie})
+            );
+        }
     }
 
     #[test]
