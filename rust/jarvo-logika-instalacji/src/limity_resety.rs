@@ -40,6 +40,15 @@ fn sekundy(v: Option<&Value>) -> Option<f64> {
     v.and_then(Value::as_f64).map(|x| x / 1000.0)
 }
 
+/// Chwila odnowy okna; nieużyte okno bywa bez niej (`null` albo brak pola).
+fn odnowa(v: Option<&Value>, zuzyte: f64) -> Option<f64> {
+    if v.is_none_or(Value::is_null) && zuzyte == 0.0 {
+        Some(0.0)
+    } else {
+        sekundy(v)
+    }
+}
+
 /// Konto bez adresu: skrót, bo plik nie ma nosić danych właściciela.
 pub fn konto(email: Option<&Value>) -> String {
     match email.and_then(Value::as_str) {
@@ -61,11 +70,7 @@ fn z_raportow(dane: &Value) -> Vec<Odczyt> {
                 .filter_map(|l| {
                     let id = l.pointer("/window/id").and_then(Value::as_str)?;
                     let zuzyte = l.pointer("/amount/usedFraction").and_then(Value::as_f64)?;
-                    let reset = if matches!(l.pointer("/window/resetsAt"), Some(Value::Null)) && zuzyte == 0.0 {
-                        0.0
-                    } else {
-                        sekundy(l.pointer("/window/resetsAt"))?
-                    };
+                    let reset = odnowa(l.pointer("/window/resetsAt"), zuzyte)?;
                     OKNA.contains(&id).then(|| (id.to_owned(), zuzyte * 100.0, reset))
                 })
                 .collect();
@@ -82,13 +87,15 @@ fn z_raportow(dane: &Value) -> Vec<Odczyt> {
 fn z_historii(dane: &Value) -> Vec<Odczyt> {
     let mut odczyty: Vec<Odczyt> = Vec::new();
     for w in dane.get("entries").and_then(Value::as_array).into_iter().flatten() {
-        let (Some(t), Some(dostawca), Some(id), Some(zuzyte), Some(reset)) = (
+        let (Some(t), Some(dostawca), Some(id), Some(zuzyte)) = (
             sekundy(w.get("recordedAt")),
             w.get("provider").and_then(Value::as_str),
             w.get("limitId").and_then(Value::as_str),
             w.get("usedFraction").and_then(Value::as_f64),
-            sekundy(w.get("resetsAt")),
         ) else {
+            continue;
+        };
+        let Some(reset) = odnowa(w.get("resetsAt"), zuzyte) else {
             continue;
         };
         let Some(okno) = id.strip_prefix(dostawca).and_then(|x| x.strip_prefix(':')) else {
@@ -337,6 +344,28 @@ mod testy {
         let p3 = plik(kat3.sciezka());
         assert!(zapisz(&p3, &raport(T, &[("5h", 80.0, T + 1000.0)]), bez).is_empty());
         assert!(zapisz(&p3, &raport_null(T + 100.0, 50.0), bez).is_empty());
+    }
+
+    #[test]
+    fn reset_bez_pola_resets_at_i_z_historii() {
+        let kat = jarvo_fundament::testowe::Katalog::nowy();
+        let p = plik(kat.sciezka());
+        let mut po = wpis(T + 100.0, "anthropic:5h", 0.0, 0.0);
+        po["resetsAt"] = Value::Null;
+        let historia = json!({"entries": [wpis(T, "anthropic:5h", 80.0, T + 1000.0), po]});
+        let teraz = raport(T + 9000.0, &[("7d", 3.0, T + 3.0 * 86400.0)]);
+        assert_eq!(
+            zapisz(&p, &teraz, || Some(historia)).len(),
+            1,
+            "historia z resetsAt: null"
+        );
+
+        let kat2 = jarvo_fundament::testowe::Katalog::nowy();
+        let p2 = plik(kat2.sciezka());
+        zapisz(&p2, &raport(T, &[("5h", 80.0, T + 1000.0)]), || None);
+        let mut bez_pola = raport(T + 100.0, &[("5h", 0.0, 0.0)]);
+        bez_pola["reports"][0]["limits"][0]["window"] = json!({"id": "5h"});
+        assert_eq!(zapisz(&p2, &bez_pola, || None).len(), 1, "raport bez pola resetsAt");
     }
 
     #[test]
