@@ -8,8 +8,7 @@ use crate::eksport::util::as_posix;
 use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::io::{Read, Seek, SeekFrom, Write};
-use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
@@ -2182,7 +2181,7 @@ impl ReaktorLokalny {
         {
             return (p.3, p.4.clone());
         }
-        let (kod, dane) = http_json(host, port, "/v1/models", 0.35);
+        let (kod, dane) = http_json(host, port, "/v1/models");
         self.modele_pamiec = Some((host.to_owned(), port, teraz, kod, dane.clone()));
         (kod, dane)
     }
@@ -2267,7 +2266,7 @@ impl ReaktorLokalny {
                 laduje = true;
             }
         } else {
-            let (kod, dane) = http_json(&host, port, "/slots", 0.35);
+            let (kod, dane) = http_json(&host, port, "/slots");
             if kod == 200 {
                 if let Some(Value::Array(lista)) = &dane {
                     dziala = true;
@@ -2459,153 +2458,40 @@ fn hostname() -> String {
     std::env::var("HOSTNAME").unwrap_or_default()
 }
 
-fn znajdz_koniec_naglowkow(dane: &[u8]) -> Option<(&[u8], usize)> {
-    if let Some(i) = znajdz(dane, b"\r\n\r\n") {
-        return Some((&dane[..i], i + 4));
-    }
-    if let Some(i) = znajdz(dane, b"\n\n") {
-        return Some((&dane[..i], i + 2));
-    }
-    None
-}
+/// Klient lokalnego serwera modeli: bez proxy i przekierowań, każde pytanie na osobnym połączeniu.
+static KLIENT_MODELI: LazyLock<reqwest::blocking::Client> = LazyLock::new(|| {
+    reqwest::blocking::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .pool_max_idle_per_host(0)
+        .timeout(Duration::from_millis(350))
+        .build()
+        .expect("budowa klienta HTTP serwera modeli")
+});
 
-fn dekoduj_chunked(dane: &[u8]) -> Option<Vec<u8>> {
-    let mut wynik = Vec::new();
-    let mut i = 0usize;
-    loop {
-        let koniec_linii = znajdz(&dane[i..], b"\r\n")?;
-        let linia = &dane[i..i + koniec_linii];
-        let rozmiar_tekst = std::str::from_utf8(linia).ok()?.split(';').next()?.trim();
-        let rozmiar = usize::from_str_radix(rozmiar_tekst, 16).ok()?;
-        i += koniec_linii + 2;
-        if rozmiar == 0 {
-            if dane.len() >= i + 2 && &dane[i..i + 2] == b"\r\n" {
-                return Some(wynik);
-            }
-            if znajdz(&dane[i..], b"\r\n\r\n").is_some() {
-                return Some(wynik);
-            }
-            return None;
-        }
-        if dane.len() < i + rozmiar + 2 {
-            return None;
-        }
-        if &dane[i + rozmiar..i + rozmiar + 2] != b"\r\n" {
-            return None;
-        }
-        wynik.extend_from_slice(&dane[i..i + rozmiar]);
-        if wynik.len() > 256 * 1024 {
-            wynik.truncate(256 * 1024);
-        }
-        i += rozmiar + 2;
-    }
-}
-
-fn sparsuj_http_odpowiedz(dane: &[u8], eof: bool) -> Option<(i64, Vec<u8>)> {
-    let (naglowki, start) = znajdz_koniec_naglowkow(dane)?;
-    let tekst = String::from_utf8_lossy(naglowki);
-    let mut linie = tekst.split('\n').map(|l| l.trim_end_matches('\r'));
-    let status_linia = linie.next()?;
-    let mut czesci = status_linia.split_whitespace();
-    let _proto = czesci.next()?;
-    let status: i64 = czesci.next()?.parse().ok()?;
-    let mut content_length: Option<usize> = None;
-    let mut chunked = false;
-    for linia in linie {
-        let Some((k, v)) = linia.split_once(':') else {
-            continue;
-        };
-        let k = k.trim().to_ascii_lowercase();
-        let v = v.trim();
-        if k == "content-length" {
-            content_length = v.parse::<usize>().ok();
-        } else if k == "transfer-encoding" && v.to_ascii_lowercase().contains("chunked") {
-            chunked = true;
-        }
-    }
-    let cialo = &dane[start..];
-    if chunked {
-        return dekoduj_chunked(cialo).map(|c| (status, c));
-    }
-    if let Some(dl) = content_length {
-        if cialo.len() < dl {
-            return None;
-        }
-        let dl = dl.min(256 * 1024);
-        return Some((status, cialo[..dl].to_vec()));
-    }
-    if eof {
-        let dl = cialo.len().min(256 * 1024);
-        return Some((status, cialo[..dl].to_vec()));
-    }
-    None
-}
-
-fn parsuj_json_cialo(cialo: &[u8]) -> Option<Value> {
-    if cialo.is_empty() {
-        return None;
-    }
-    let tekst = String::from_utf8_lossy(cialo);
-    match serde_json::from_str::<Value>(&tekst) {
-        Ok(Value::Null) => None,
-        Ok(v) => Some(v),
-        Err(_) => None,
-    }
-}
-
-fn http_json(host: &str, port: i64, sciezka: &str, timeout_s: f64) -> (i64, Option<Value>) {
-    let Ok(port_u) = u16::try_from(port) else {
+/// `GET` JSON-a z lokalnego serwera modeli: kod (0 bez odpowiedzi) i treść do 256 KB, gdy jest JSON-em.
+fn http_json(host: &str, port: i64, sciezka: &str) -> (i64, Option<Value>) {
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host.to_owned()
+    };
+    let odp = KLIENT_MODELI
+        .get(format!("http://{host}:{port}{sciezka}"))
+        .header(header::CONNECTION, "close")
+        .send();
+    let Ok(odp) = odp else {
         return (0, None);
     };
-    let adresy: Vec<SocketAddr> = match (host, port_u).to_socket_addrs() {
-        Ok(it) => it.collect(),
-        Err(_) => return (0, None),
-    };
-    let limit = Duration::from_secs_f64(if timeout_s > 0.0 { timeout_s } else { 0.001 });
-    let mut strumien = None;
-    for adres in adresy {
-        if let Ok(s) = TcpStream::connect_timeout(&adres, limit) {
-            strumien = Some(s);
-            break;
-        }
-    }
-    let Some(mut s) = strumien else {
-        return (0, None);
-    };
-    let _ = s.set_read_timeout(Some(limit));
-    let _ = s.set_write_timeout(Some(limit));
-    let zadanie = format!(
-        "GET {sciezka} HTTP/1.1\r\nHost: {host}:{port}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n"
-    );
-    if s.write_all(zadanie.as_bytes()).is_err() {
+    let kod = i64::from(odp.status().as_u16());
+    let mut cialo = Vec::new();
+    if odp.take(256 * 1024).read_to_end(&mut cialo).is_err() {
         return (0, None);
     }
-    let mut dane: Vec<u8> = Vec::new();
-    let mut bufor = [0u8; 8192];
-    let mut eof = false;
-    loop {
-        if let Some((status, cialo)) = sparsuj_http_odpowiedz(&dane, false) {
-            return (status, parsuj_json_cialo(&cialo));
-        }
-        match s.read(&mut bufor) {
-            Ok(0) => {
-                eof = true;
-                break;
-            }
-            Ok(n) => {
-                dane.extend_from_slice(&bufor[..n]);
-                if dane.len() > 1024 * 1024 {
-                    break;
-                }
-            }
-            Err(_) => return (0, None),
-        }
-    }
-    match sparsuj_http_odpowiedz(&dane, eof) {
-        Some((status, cialo)) => (status, parsuj_json_cialo(&cialo)),
-        None => (0, None),
-    }
+    let dane = serde_json::from_slice(&cialo).ok().filter(|v: &Value| !v.is_null());
+    (kod, dane)
 }
+
 
 #[cfg(test)]
 mod testy {
