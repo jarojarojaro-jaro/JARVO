@@ -12,7 +12,7 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, mpsc};
@@ -1866,8 +1866,12 @@ pub fn spa_sciezka(katalog: &str, prefiks: &str, path: &str) -> String {
         sciezka_bez
     };
     let rel = sciezka.trim_start_matches('/');
+    // `..`, a na Windows też `\` i litera dysku wyprowadzałyby poza katalog aplikacji
+    let w_katalogu = Path::new(rel)
+        .components()
+        .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
     let mut plik = zlacz(Path::new(katalog), rel);
-    if !plik.is_file() {
+    if !w_katalogu || !plik.is_file() {
         plik = zlacz(Path::new(katalog), "index.html");
     }
     sciezka_str(&plik)
@@ -3844,6 +3848,14 @@ mod testy {
             spa_sciezka(&sciezka_str(&dist), "/tok", "/tok/"),
             sciezka_str(&zlacz(&dist, "index.html"))
         );
+        fs::write(t.sciezka().join("sekret.txt"), "S").unwrap();
+        for adres in ["/tok/../sekret.txt", "/tok/%2e%2e/sekret.txt", "/tok/_expo/..%2F../sekret.txt"] {
+            assert_eq!(
+                spa_sciezka(&sciezka_str(&dist), "/tok", adres),
+                sciezka_str(&zlacz(&dist, "index.html")),
+                "{adres}"
+            );
+        }
     }
 
     #[test]
