@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use chrono::Local;
 use regex::Regex;
@@ -1596,6 +1596,7 @@ fn zasiej_pod_zamkiem(
 mod testy {
     use super::*;
     use crate::opcje;
+    use std::time::Duration;
 
     /// Polecenie Hermesa zostawia proces w tle z odziedziczonym wyjściem.
     #[test]
@@ -1635,6 +1636,8 @@ mod testy {
         let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
             panic!("opcje");
         };
+        fs::create_dir_all(k.path().join("wiedza")).unwrap();
+        fs::write(k.path().join("wiedza").join("fleet.json"), r#"{"agents": []}"#).unwrap();
         let mut log = |_: &str| Ok(());
         let mut flota = Flota::nowy(k.path(), opcje, std::env::vars().collect(), Log::nowy(&mut log)).unwrap();
         flota.zasiej_skarbiec().unwrap();
