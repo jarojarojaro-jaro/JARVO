@@ -4194,9 +4194,14 @@ fn wyodrebnij_plik(film: &Path, src: &Path) -> Result<PathBuf, BladSkryptu> {
             fs::create_dir_all(parent).map_err(|e| BladSkryptu::from(Blad::systemu(e, parent)))?;
         }
         let acodec = info.get("acodec").and_then(Dane::as_str);
-        let cmd = edytor::wyodrebnij_cmd(src, &dest, acodec, "ffmpeg");
+        // Do pliku obok: urwany ffmpeg nie zostawia uciętego dźwięku pod docelową nazwą.
+        let tmp = dest.with_file_name(format!(".{}.{}", std::process::id(), edytor::nazwa_sciezki(&dest)));
+        let cmd = edytor::wyodrebnij_cmd(src, &tmp, acodec, "ffmpeg");
         let r = uruchom_capture(&cmd)?;
-        if proces::kod(r.status) != 0 {
+        if proces::kod(r.status) == 0 {
+            przenosne::zamien(&tmp, &dest).map_err(|e| BladSkryptu::from(Blad::systemu2(e, &tmp, &dest)))?;
+        } else {
+            let _ = fs::remove_file(&tmp);
             let stderr = String::from_utf8_lossy(&r.stderr);
             return Err(BladSkryptu::SystemExit(format!(
                 "ffmpeg: {}",
@@ -6777,5 +6782,47 @@ mod testy_eksportu {
         )
         .unwrap();
         assert_eq!(wynik[0]["id"], "a1");
+    }
+    #[cfg(unix)]
+    #[test]
+    fn urwane_wyodrebnianie_nie_zostawia_dzwieku() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let t = crate::testowe::Katalog::nowy();
+        let programy = t.sciezka().join("bin");
+        fs::create_dir(&programy).unwrap();
+        // ffprobe znajduje dźwięk, a ffmpeg zapisuje początek pliku i kończy błędem.
+        for (nazwa, tresc) in [
+            (
+                "ffprobe",
+                r#"echo '{"format":{"duration":"4"},"streams":[{"codec_type":"audio","codec_name":"aac"}]}'"#,
+            ),
+            (
+                "ffmpeg",
+                r#"for cel; do :; done; printf ucięte > "$cel"; echo 'No space left' >&2; exit 1"#,
+            ),
+        ] {
+            let p = programy.join(nazwa);
+            fs::write(&p, format!("#!/bin/sh\n{tresc}\n")).unwrap();
+            fs::set_permissions(&p, fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let mut path = programy.into_os_string();
+        path.push(":/usr/bin:/bin");
+        if crate::testowe::w_osobnym_procesie(
+            "projekt::testy_eksportu::urwane_wyodrebnianie_nie_zostawia_dzwieku",
+            &[("PATH", &path)],
+        )
+        .is_some()
+        {
+            return;
+        }
+        let film = t.sciezka().join("film.mp4");
+        fs::write(&film, "x").unwrap();
+        let Err(BladSkryptu::SystemExit(blad)) = wyodrebnij_plik(&film, &film) else {
+            panic!("błąd ffmpeg przeszedł jako gotowy dźwięk");
+        };
+        assert!(blad.contains("No space left"), "{blad}");
+        let dzwieki = edytor::wyodrebnij_cel(&film, &film).parent().unwrap().to_path_buf();
+        assert_eq!(fs::read_dir(dzwieki).unwrap().count(), 0);
     }
 }
