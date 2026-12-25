@@ -242,9 +242,8 @@ fn zbierz_katalog(
             wynik.push((ze_sciezka(prefiks, &wzgledna_dziecka), dziecko));
             continue;
         }
-        if let Ok(meta) = fs::symlink_metadata(&dziecko)
-            && meta.file_type().is_dir()
-        {
+        let meta = fs::symlink_metadata(&dziecko).map_err(|e| Blad::systemu(e, &dziecko))?;
+        if meta.is_dir() {
             zbierz_katalog(prefiks, &dziecko, &wzgledna_dziecka, wynik, &mut *przerwanie)?;
         }
     }
@@ -252,7 +251,7 @@ fn zbierz_katalog(
 }
 
 /// Lista `(ścieżka względna, plik)` posortowana jak `sorted(out)` w Pythonie. Brak ścieżki to
-/// `SystemExit("nie ma: ...")` (`Rodzaj::SystemExit`), a błędy odczytu katalogów są pomijane jak w `Path.rglob`.
+/// `SystemExit("nie ma: ...")` (`Rodzaj::SystemExit`), a nieczytelny katalog to błąd systemu.
 pub fn pliki_z_przerwaniem(
     sciezki: &[PathBuf],
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
@@ -487,6 +486,26 @@ mod testy {
     fn main(argv0: &str, argv: &[&str]) -> Result<WynikMain, BladOdcisku> {
         let argumenty: Vec<String> = argv.iter().map(|a| (*a).to_owned()).collect();
         main_z_przerwaniem(argv0, &argumenty, &mut || Ok(()))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn nieczytelny_katalog_nie_daje_odcisku() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Katalog::nowy();
+        let paczka = t.sciezka().join("paczka");
+        zapisz(&paczka, "index.html", b"a");
+        zapisz(&paczka, "zamkniety/koszyk.js", b"b");
+        let zamkniety = paczka.join("zamkniety");
+        assert_eq!(odcisk(std::slice::from_ref(&paczka)).unwrap().1, 2);
+        // 000: nie widać nazw, 444: widać nazwy, ale nie da się otworzyć plików
+        for prawa in [0o000, 0o444] {
+            fs::set_permissions(&zamkniety, fs::Permissions::from_mode(prawa)).unwrap();
+            let root = fs::metadata(zamkniety.join("koszyk.js")).is_ok();
+            let wynik = odcisk(std::slice::from_ref(&paczka));
+            fs::set_permissions(&zamkniety, fs::Permissions::from_mode(0o755)).unwrap();
+            assert!(root || matches!(wynik, Err(BladOdcisku::Rdzen(Blad::System { .. }))), "{prawa:o}: {wynik:?}");
+        }
     }
 
     #[test]
