@@ -449,6 +449,9 @@ mod linuks {
         Ok(())
     }
 
+    /// Tyle najdłużej pisze `pisz`: mniej niż jego limit we wtyczce (`jarvo_pulpit::czasy`), z zapasem na paragon.
+    const CZAS_PISANIA: Duration = Duration::from_secs(240);
+
     /// Kawałek tekstu dla `pisz`: zwykłe znaki albo klawisz, który zatwierdza formularz (Return) lub przenosi fokus (Tab).
     #[derive(Debug, PartialEq)]
     enum Czesc<'a> {
@@ -1128,6 +1131,93 @@ mod linuks {
         porcje
     }
 
+    /// Pisanie całego tekstu jednym planem, choć `pisz_czesciami` podaje go kawałkami: klawisz znaku z pierwszego
+    /// wiersza nie zmienia znaczenia przy drugim, zanim program go odczyta.
+    struct Pisanie {
+        /// Klawisze znaków układu; pozostałe znaki mają kody w porcjach.
+        uklad: HashMap<char, (c_uint, bool)>,
+        porcja: Porcja,
+        dalsze: std::vec::IntoIter<Porcja>,
+        /// Tyle znaków bieżącej porcji już wyszło.
+        z_porcji: usize,
+        wyszlo: usize,
+        razem: usize,
+        koniec: Instant,
+    }
+
+    impl Pisanie {
+        fn nowe(
+            tekst: &str,
+            mapa: &[Vec<c_ulong>],
+            kmin: c_int,
+            koniec: Instant,
+            kod: &mut dyn FnMut(&str) -> (c_uint, bool),
+        ) -> Self {
+            let mut uklad = HashMap::new();
+            let znaki: Vec<Option<c_ulong>> = tekst
+                .chars()
+                .filter(|z| !matches!(z, '\n' | '\r' | '\t'))
+                .map(|z| {
+                    let znak = z.to_string();
+                    if z.is_ascii() && uklad.entry(z).or_insert_with(|| kod(&znak)).0 != 0 {
+                        return None;
+                    }
+                    Some(keysym(&znak))
+                })
+                .collect();
+            Pisanie {
+                uklad,
+                porcja: Porcja {
+                    znakow: 0,
+                    przypisz: Vec::new(),
+                    kody: HashMap::new(),
+                },
+                dalsze: plan_pisania(&znaki, mapa, kmin).into_iter(),
+                z_porcji: 0,
+                wyszlo: 0,
+                // koniec linii Windows to jeden Enter
+                razem: tekst.chars().count() - tekst.matches("\r\n").count(),
+                koniec,
+            }
+        }
+
+        /// Kod klawisza i Shift dla następnego znaku. `zmien` dostaje nowe znaczenia klawiszy i to, czy coś już wyszło.
+        fn znak(
+            &mut self,
+            z: char,
+            zmien: &mut dyn FnMut(&[(c_int, c_ulong)], bool),
+        ) -> Result<(c_uint, bool), Blad> {
+            if self.z_porcji == self.porcja.znakow
+                && let Some(p) = self.dalsze.next()
+            {
+                if !p.przypisz.is_empty() {
+                    zmien(&p.przypisz, self.wyszlo > 0);
+                }
+                self.porcja = p;
+                self.z_porcji = 0;
+            }
+            self.krok()?;
+            self.z_porcji += 1;
+            Ok(match self.porcja.kody.get(&keysym(&z.to_string())) {
+                Some(kod) => (*kod as c_uint, false),
+                None => self.uklad[&z],
+            })
+        }
+
+        /// Następny znak albo klawisz wychodzi, o ile jest na niego czas. Po limicie wtyczki silnik ginąłby w połowie
+        /// tekstu, a agent, który nie wie, ile weszło, wpisałby go drugi raz.
+        fn krok(&mut self) -> Result<(), Blad> {
+            if Instant::now() >= self.koniec {
+                return Err(Blad::odmowa(format!(
+                    "pisz: zabrakło czasu, wpisane {} z {} znaków; zobacz pole i dopisz samą resztę",
+                    self.wyszlo, self.razem
+                )));
+            }
+            self.wyszlo += 1;
+            Ok(())
+        }
+    }
+
     fn keysym(z: &str) -> c_ulong {
         let Some(znak) = z.chars().next() else {
             return 0;
@@ -1316,64 +1406,39 @@ mod linuks {
             Ok(())
         }
 
-        fn pisz(&self, tekst: &str) -> Result<(), Blad> {
+        fn planuj(&self, tekst: &str, koniec: Instant) -> Pisanie {
+            let mapa = self.mapy(self.kmin, self.kmax - self.kmin + 1);
+            Pisanie::nowe(tekst, &mapa, self.kmin, koniec, &mut |z| self.kod(z))
+        }
+
+        /// Pisze kolejny kawałek tekstu, dla którego powstał `plan`.
+        fn pisz(&self, kawalek: &str, plan: &mut Pisanie) -> Result<(), Blad> {
             let shift = self.kod("Shift_L").0;
-            let mut uklad: HashMap<char, (c_uint, bool)> = HashMap::new();
-            let znaki: Vec<char> = tekst.chars().map(|z| if z == '\r' { '\n' } else { z }).collect();
-            let spoza: Vec<Option<c_ulong>> = znaki
-                .iter()
-                .map(|&z| {
-                    if matches!(z, '\n' | '\t') {
-                        return None;
-                    }
-                    let znak = z.to_string();
-                    if z.is_ascii() && uklad.entry(z).or_insert_with(|| self.kod(&znak)).0 != 0 {
-                        return None;
-                    }
-                    Some(keysym(&znak))
-                })
-                .collect();
-            let mut od = 0;
-            for porcja in plan_pisania(&spoza, &self.mapy(self.kmin, self.kmax - self.kmin + 1), self.kmin) {
-                if !porcja.przypisz.is_empty() {
-                    if od > 0 {
+            for z in kawalek.chars() {
+                let (kod, sh) = plan.znak(z, &mut |przypisz, pisane| {
+                    if pisane {
                         // programy kończą poprzednią porcję, zanim jej kody zmienią znaczenie
                         std::thread::sleep(Duration::from_secs(1));
                     }
-                    for (kod, ks) in &porcja.przypisz {
+                    for (kod, ks) in przypisz {
                         let tab = [*ks, *ks];
                         unsafe { (self.x11.change_keyboard_mapping)(self.d, *kod, 2, tab.as_ptr(), 1) };
                     }
                     self.sync();
                     std::thread::sleep(Duration::from_secs_f64(0.3));
+                })?;
+                if sh {
+                    unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
                 }
-                for (&z, &spoza) in znaki[od..].iter().zip(&spoza[od..]).take(porcja.znakow) {
-                    let (kod, sh) = match (z, spoza) {
-                        ('\n', _) => {
-                            self.klawisz(&[], &["Return".to_owned()], 1)?;
-                            continue;
-                        }
-                        ('\t', _) => {
-                            self.klawisz(&[], &["Tab".to_owned()], 1)?;
-                            continue;
-                        }
-                        (_, Some(ks)) => (porcja.kody[&ks] as c_uint, false),
-                        (_, None) => uklad[&z],
-                    };
-                    if sh {
-                        unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
-                    }
-                    unsafe {
-                        (self.xt.fake_key)(self.d, kod, 1, 0);
-                        (self.xt.fake_key)(self.d, kod, 0, 0);
-                    }
-                    if sh {
-                        unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
-                    }
-                    self.sync();
-                    std::thread::sleep(Duration::from_secs_f64(0.012));
+                unsafe {
+                    (self.xt.fake_key)(self.d, kod, 1, 0);
+                    (self.xt.fake_key)(self.d, kod, 0, 0);
                 }
-                od += porcja.znakow;
+                if sh {
+                    unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
+                }
+                self.sync();
+                std::thread::sleep(Duration::from_secs_f64(0.012));
             }
             Ok(())
         }
@@ -3565,12 +3630,14 @@ mod linuks {
                 std::thread::sleep(Duration::from_secs_f64(0.05));
             }
             let p = &self.p;
+            let mut plan = p.x.planuj(&tekst, Instant::now() + CZAS_PISANIA);
             pisz_czesciami(
                 &tekst,
                 &mut || p.fokus().map(|ac| p.opis_dla_zasad(&ac)),
                 &mut |czesc| match czesc {
-                    Czesc::Tekst(kawalek) => p.x.pisz(kawalek),
+                    Czesc::Tekst(kawalek) => p.x.pisz(kawalek, &mut plan),
                     Czesc::Klawisz(k) => {
+                        plan.krok()?;
                         p.x.klawisz(&[], &[(*k).to_owned()], 1)?;
                         // fokus po Enterze i Tabie ustala się chwilę
                         std::thread::sleep(Duration::from_secs_f64(0.15));
@@ -4343,6 +4410,91 @@ mod linuks {
                 assert!(porcji > 1);
                 assert_eq!(mapa[..4], klawiatura(0)[..], "klawisze układu zostają");
             }
+        }
+
+        /// Pisze tekst jak silnik do programu, który czyta mapę klawiszy najpóźniej, jak może: dopiero w przerwie przed
+        /// zmianą znaczeń, a na końcu po całym tekście.
+        fn wpisz_do_spoznionego(tekst: &str, mapa: &mut [Vec<c_ulong>], kmin: c_int) -> String {
+            let odczytaj = |czekaja: &mut Vec<(char, Option<c_uint>)>, mapa: &[Vec<c_ulong>], ekran: &mut String| {
+                ekran.extend(czekaja.drain(..).map(|(z, kod)| {
+                    let Some(kod) = kod else { return z };
+                    let ks = mapa[(kod as c_int - kmin) as usize][0] as u32;
+                    char::from_u32(if ks > 0x0100_0000 { ks - 0x0100_0000 } else { ks }).unwrap()
+                }));
+            };
+            let koniec = Instant::now() + Duration::from_secs(60);
+            // układ zna litery ASCII, a kodu 1 nie ma w mapie
+            let mut plan = Pisanie::nowe(tekst, mapa, kmin, koniec, &mut |_| (1, false));
+            let (mut ekran, mut czekaja) = (String::new(), Vec::new());
+            pisz_czesciami(tekst, &mut || None, &mut |czesc| {
+                match czesc {
+                    Czesc::Klawisz(k) => {
+                        plan.krok()?;
+                        czekaja.push((if *k == "Tab" { '\t' } else { '\n' }, None));
+                    }
+                    Czesc::Tekst(kawalek) => {
+                        for z in kawalek.chars() {
+                            let (kod, _) = plan.znak(z, &mut |przypisz, pisane| {
+                                if pisane {
+                                    odczytaj(&mut czekaja, mapa, &mut ekran);
+                                }
+                                for (kod, ks) in przypisz {
+                                    mapa[(kod - kmin) as usize] = vec![*ks, *ks];
+                                }
+                            })?;
+                            czekaja.push((z, (kod != 1).then_some(kod)));
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .map_err(Blad::start)
+            .unwrap();
+            assert_eq!(plan.wyszlo, plan.razem);
+            odczytaj(&mut czekaja, mapa, &mut ekran);
+            ekran
+        }
+
+        #[test]
+        fn kolejny_wiersz_nie_zmienia_liter_poprzedniego() {
+            // wszystkie wolne klawisze zajęte znakami z wcześniejszego pisania
+            let zajete = |znaki: &str| -> Vec<Vec<c_ulong>> {
+                let ukladu = std::iter::repeat_n(vec![0x61, 0x41], 4);
+                ukladu.chain(znaki.chars().map(|z| vec![keysym(&z.to_string()); 2])).collect()
+            };
+            for (tekst, znaki) in [
+                ("może\n— tak", "ż"),
+                ("może\n— tak", "żó"),
+                ("żółw\n„gęś”\tłąka\r\nkoń", "żół"),
+                ("ż\n\n—\nż\n—", "ż"),
+                ("Zażółć\ngęślą\njaźń\n\nŻÓŁTĄ ŁÓDŹ\t„koniec”…", "ąćęł"),
+                ("price: 5 €\n— café", "€"),
+                ("bez polskich\nliter", "ż"),
+                ("\n\tż\n", "—"),
+            ] {
+                let mut mapa = zajete(znaki);
+                let ekran = wpisz_do_spoznionego(tekst, &mut mapa, 8);
+                assert_eq!(ekran, tekst.replace("\r\n", "\n"), "klawisze zajęte: {znaki}");
+            }
+        }
+
+        #[test]
+        fn pisanie_po_czasie_mowi_ile_weszlo() {
+            let tekst = "ab\r\ncd";
+            let mapa = vec![vec![0, 0]; 4];
+            let mut plan = Pisanie::nowe(tekst, &mapa, 8, Instant::now() + Duration::from_secs(60), &mut |_| (1, false));
+            let mut zmian = 0;
+            let bez_zmian = &mut |_: &[(c_int, c_ulong)], _: bool| zmian += 1;
+            assert_eq!(plan.znak('a', bez_zmian).map_err(Blad::start), Ok((1, false)));
+            plan.koniec = Instant::now();
+            for blad in [plan.znak('b', bez_zmian).map(|_| ()), plan.krok()] {
+                let Err(Blad::Odmowa(t)) = blad else { panic!("ma odmówić") };
+                assert!(t.contains("wpisane 1 z 5 znaków"), "{t}");
+            }
+            assert_eq!(zmian, 0, "znaki układu nie zmieniają mapy");
+            // wtyczka czeka dłużej, niż silnik pisze: inaczej zamknęłaby go w połowie tekstu
+            let limit = jarvo_pulpit::czasy()["pisz"].as_f64().unwrap_or(60.0);
+            assert!(limit >= CZAS_PISANIA.as_secs_f64() + 30.0, "{limit}");
         }
 
         #[test]

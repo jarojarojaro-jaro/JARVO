@@ -36,6 +36,7 @@ url.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+jarvo-pulpit = { path = "../jarvo-pulpit" }
 jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]

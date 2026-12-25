@@ -1094,6 +1094,7 @@
 - Pytanie z Aktualizacji znika tylko wtedy, gdy naprawdę je odpuszczasz: „Cancel my meeting, OOBE comes first” albo „odpuść wstęp i wyślij OOBE” niczego już nie zamyka.
 - Licznik nieprzeczytanych rośnie także po odpowiedzi z terminala albo Telegrama, która przyszła zaraz po urwanej turze z panelu.
 - Pytanie agenta wraca do Aktualizacji jako nowe także wtedy, gdy 5 zł zmieni się w 5 tys. zł, a 49 EUR w 49 PLN; krótkie „Zapłacić 1200 zł?” też już nie ginie.
+- Wielowierszowy tekst pisany na pulpicie nie gubi polskich liter w poprzednim wierszu, a gdy zabraknie czasu, Jarvo wie, ile już wpisał, i dopisuje samą resztę.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

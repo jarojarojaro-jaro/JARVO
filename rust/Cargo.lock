@@ -2159,6 +2159,7 @@ dependencies = [
  "jarvo-logika-komputera",
  "jarvo-logika-panelu",
  "jarvo-narzedzia",
+ "jarvo-pulpit",
  "jarvo-skarbiec",
  "jarvo-wektory",
  "jarvo-wideo",
