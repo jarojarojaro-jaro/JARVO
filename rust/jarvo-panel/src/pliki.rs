@@ -434,6 +434,8 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
         .unwrap();
     if std::fs::rename(&tmp, &target).is_err() {
         let _ = tokio::fs::remove_file(&tmp).await;
+        // pusty plik, który trzymał nazwę
+        let _ = tokio::fs::remove_file(&target).await;
         return blad_wewnetrzny();
     }
     let _ = tokio::fs::remove_file(&tmp).await;
@@ -1556,5 +1558,39 @@ mod testy_zasobow {
         ] {
             assert!(!ZASOB_WZOR.is_match(zly), "{zly}");
         }
+    }
+}
+
+#[cfg(test)]
+mod testy_wysylania {
+    use super::*;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn nieudane_wyslanie_nie_zostawia_pustego_pliku() {
+        let dom = tempfile::tempdir().unwrap();
+        let inbox = dom.path().join("jarvo/inbox");
+        let pliki = {
+            let inbox = inbox.clone();
+            move || -> Vec<PathBuf> {
+                let dzien = std::fs::read_dir(&inbox).unwrap().next().unwrap().unwrap().path();
+                std::fs::read_dir(dzien).unwrap().map(|e| e.unwrap().path()).collect()
+            }
+        };
+        // plik tymczasowy znika, zanim panel nada mu nazwę
+        let w_trakcie = pliki.clone();
+        let cialo = stream! {
+            yield Ok::<_, io::Error>(Bytes::from_static(b"tresc"));
+            for p in w_trakcie() {
+                std::fs::remove_file(p).unwrap();
+            }
+        };
+        let zadanie = Request::post("/upload")
+            .header("x-file-name", "raport.pdf")
+            .body(Body::from_stream(cialo))
+            .unwrap();
+        let odp = router(dom.path().to_path_buf()).oneshot(zadanie).await.unwrap();
+        assert_eq!(odp.status(), StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(pliki(), Vec::<PathBuf>::new());
     }
 }
