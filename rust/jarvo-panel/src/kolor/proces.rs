@@ -1,12 +1,11 @@
 //! Programy zewnętrzne edytora (ffmpeg, ffprobe, jarvo-stt, jarvo skrypt) i ich ścieżki.
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use jarvo_fundament::limit_czasu;
 use jarvo_fundament::proces;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::system;
 

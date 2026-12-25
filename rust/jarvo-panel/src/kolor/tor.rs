@@ -5,15 +5,17 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
-use jarvo_fundament::json::{prawdziwa, tekst_pythona};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::system;
+use jarvo_fundament::wspolne::jako_posix;
 use jarvo_wideo::edytor::{self, Kontekst, Lut3D};
 use jarvo_wideo::tor::{kolor_look_domyslne, kolor_lut, kolor_norm};
 use serde_json::{Map, Value};
 
 use super::proces;
-use super::py::{self, as_posix, max_f64, min_f64, round_f64, stem_pythona};
+use super::py::{self, max_f64, min_f64};
+use crate::eksport::util::stem_py;
 
 pub(super) fn kolor_looki_wlasne(jarvo_dir: &Path) -> PathBuf {
     let baza = match proces::var_os_niepuste("JARVO_WIDEO_CACHE") {
@@ -56,11 +58,11 @@ pub(super) fn kolor_looki(ctx: &Kontekst, jarvo_dir: &Path) -> Vec<Value> {
             if !matches!(rec.get("grade"), Some(Value::Object(_))) {
                 continue;
             }
-            let stem = stem_pythona(&p);
+            let stem = stem_py(&p);
             let nazwa = if edytor::kolor_look_plik(&stem, ctx).as_deref() == Some(p.as_path()) {
                 stem.clone()
             } else {
-                as_posix(&p)
+                jako_posix(&p)
             };
             let do_czego = match rec.get("do_czego") {
                 Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -132,7 +134,7 @@ pub(super) fn kolor_przyblizenie(raw: &Value, ctx: &Kontekst) -> Result<Option<V
                         1 => p.1,
                         _ => p.2,
                     };
-                    round_f64(v, 4)
+                    zaokraglij(v, 4)
                 })
                 .collect()
         })
@@ -185,7 +187,7 @@ pub(super) fn kolor_przyblizenie(raw: &Value, ctx: &Kontekst) -> Result<Option<V
     out.insert("b".to_owned(), tab(2));
     out.insert(
         "s".to_owned(),
-        serde_json::Number::from_f64(round_f64(s, 4)).map_or(Value::Null, Value::Number),
+        serde_json::Number::from_f64(zaokraglij(s, 4)).map_or(Value::Null, Value::Number),
     );
     Ok(Some(Value::Object(out)))
 }

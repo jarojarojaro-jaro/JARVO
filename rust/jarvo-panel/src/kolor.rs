@@ -2,14 +2,15 @@
 //! (`/edit/nagranie`) z `hq/plugin/plugin_api.py` (c69cbc2b). Logika edytora i tor koloru są w podmodułach.
 
 use crate::aplikacja::pary_zapytania;
+use crate::eksport::util::{czas_teraz, py_g, stem_py, sufiks_py, with_name_py};
 use crate::media::{do_zapisu, earshot_dostepny, media_entry, media_kind, media_path, probe_cached, tools};
 use crate::pliki::{MSG_MISSING, blad_pola, dekoduj_json};
-use crate::raporty::MSG_FLOAT;
+use crate::raporty::{MSG_FLOAT, mtime_ns};
+use crate::ustawienia::mtime_f64;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
-use std::time::Duration;
 
 use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
@@ -19,13 +20,14 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures_util::StreamExt;
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, loads, prawdziwa, tekst_pythona};
+use jarvo_fundament::json::{dumps, loads, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
-use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
-use jarvo_fundament::wspolne::{str_or_empty, tekst_lub};
+use jarvo_fundament::tekst;
+use jarvo_fundament::wspolne::{f64_value, ostatnie_znaki, str_float, str_or_empty, tekst_lub, unquote};
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_sciezki;
 use jarvo_wideo::edytor::{self, Dane, Kontekst, dane_z_json, json_z_dane, kolor_look_plik};
@@ -187,7 +189,7 @@ fn hex_losowy(znakow: usize) -> String {
     let mut b = vec![0u8; bajtow];
     if getrandom::getrandom(&mut b).is_err() {
         let mut h = Sha256::new();
-        h.update(py::teraz_f64().to_bits().to_le_bytes());
+        h.update(czas_teraz().to_bits().to_le_bytes());
         h.update(std::process::id().to_le_bytes());
         let skrot = h.finalize();
         for (i, x) in b.iter_mut().enumerate() {
@@ -237,17 +239,6 @@ fn int_z_value(v: Option<&Value>) -> i64 {
         Some(Value::Bool(b)) => i64::from(*b),
         _ => 0,
     }
-}
-
-fn wartosc_f64(v: Option<f64>) -> Value {
-    match v {
-        Some(x) => serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number),
-        None => Value::Null,
-    }
-}
-
-fn liczba_value(x: f64) -> Value {
-    serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
 // ------------------------------------------------------------------------------------------- ścieżki, kanban, probe
@@ -375,7 +366,7 @@ fn zbierz_muzyke(stan: &Stan) -> Result<Vec<Value>, ()> {
     }
     sortuj_sciezki_py(&mut marki);
     for b in marki {
-        let nazwa = py::nazwa_pliku(&b);
+        let nazwa = nazwa_path(&b);
         dirs.push((nazwa, zlacz(&b, "muzyka")));
     }
     let mut out: Vec<Value> = Vec::new();
@@ -390,7 +381,7 @@ fn zbierz_muzyke(stan: &Stan) -> Result<Vec<Value>, ()> {
         for f in wpisy {
             if f.is_file()
                 && media_kind(&f) == Some("audio")
-                && crate::pliki::bezpieczny_plik(&stan.home, &py::str_sciezki(&f)).is_some()
+                && crate::pliki::bezpieczny_plik(&stan.home, &tekst_sciezki(&f)).is_some()
             {
                 let mut e = media_entry(&f)?;
                 if let Value::Object(mapa) = &mut e {
@@ -467,7 +458,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
         let (Ok(dm), Ok(sm)) = (std::fs::metadata(&dest), std::fs::metadata(&src)) else {
             return blad_wewnetrzny();
         };
-        py::mtime_f64(&dm) < py::mtime_f64(&sm)
+        mtime_f64(&dm) < mtime_f64(&sm)
     } else {
         true
     };
@@ -476,10 +467,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
         if std::fs::create_dir_all(&rodzic).is_err() {
             return blad_wewnetrzny();
         }
-        let tmp = py::z_nazwa(
-            &dest,
-            &format!(".{}.part{}", py::stem_pythona(&dest), py::suffix_pythona(&dest)),
-        );
+        let tmp = with_name_py(&dest, &format!(".{}.part{}", stem_py(&dest), sufiks_py(&dest)));
         let acodec = info.get("acodec").and_then(Value::as_str);
         let args = edytor::wyodrebnij_cmd(&src, &tmp, acodec, &ffmpeg);
         let wynik = proces::uruchom(args, 900.0).await;
@@ -557,7 +545,7 @@ async fn kolor_klip(stan: &Stan, raw: Option<&Value>, z_gradem: bool) -> Result<
     let do_l = py::num(pary.get("out"), a, Liczba::Float(edytor::MAX_DURATION), a.dodaj_int(3))
         .map_err(|_| blad_wewnetrzny())?;
     let mut out = Map::new();
-    out.insert("src".to_owned(), Value::String(py::str_sciezki(&src)));
+    out.insert("src".to_owned(), Value::String(tekst_sciezki(&src)));
     out.insert("od".to_owned(), a.wartosc());
     out.insert("do".to_owned(), do_l.wartosc());
     if z_gradem {
@@ -584,7 +572,7 @@ async fn kolor_zrodlo(
     let (mtime_ns, size) = meta;
     let (w, h) = wymiary;
     let klucz_val = Value::Array(vec![
-        Value::String(py::str_sciezki(src)),
+        Value::String(tekst_sciezki(src)),
         Value::from(mtime_ns as i64),
         Value::from(size),
         py::round_liczba(chwila_l, 3).wartosc(),
@@ -609,14 +597,14 @@ async fn kolor_zrodlo(
     }
     let pusto = zablokuj(&stan.kolor_zrodla).is_empty();
     if pusto {
-        let td = py::tempdir();
+        let td = edytor::tempdir();
         if let Ok(rd) = std::fs::read_dir(&td) {
             for e in rd.flatten() {
                 let nazwa = e.file_name().to_string_lossy().into_owned();
                 if nazwa.starts_with("jarvo-kolor-")
                     && nazwa.ends_with(".raw")
                     && let Ok(m) = e.metadata()
-                    && py::teraz_f64() - py::mtime_f64(&m) > 6.0 * 3600.0
+                    && czas_teraz() - mtime_f64(&m) > 6.0 * 3600.0
                 {
                     let _ = std::fs::remove_file(e.path());
                 }
@@ -628,7 +616,7 @@ async fn kolor_zrodlo(
     let zw = edytor::_even(w as f64 * bok as f64 / max_wh);
     let zh = edytor::_even(h as f64 * bok as f64 / max_wh);
     let plik = zlacz(
-        &py::tempdir(),
+        &edytor::tempdir(),
         &format!("jarvo-kolor-{}-{}.raw", std::process::id(), hex_losowy(12)),
     );
     let chwila = chwila_l.f64();
@@ -645,7 +633,7 @@ async fn kolor_zrodlo(
         "-ss".into(),
         format!("{chwila:.3}").into(),
         "-i".into(),
-        py::str_sciezki(src).into(),
+        tekst_sciezki(src).into(),
         "-frames:v".into(),
         "1".into(),
         "-an".into(),
@@ -654,7 +642,7 @@ async fn kolor_zrodlo(
         "-f".into(),
         "rawvideo".into(),
         "-y".into(),
-        py::str_sciezki(&plik).into(),
+        tekst_sciezki(&plik).into(),
     ];
     let wynik = proces::uruchom(args, 120.0).await;
     let ok = match &wynik {
@@ -728,12 +716,12 @@ async fn kolor_obraz(stan: &Stan, body: &Value, scopes: bool) -> Result<Bytes, R
     let sw = edytor::_even(w as f64 * bok as f64 / max_wh);
     let sh = edytor::_even(h as f64 * bok as f64 / max_wh);
     let meta = std::fs::metadata(&src).map_err(|_| blad_wewnetrzny())?;
-    let mtime_ns = py::mtime_ns(&meta);
+    let mtime_ns = mtime_ns(&meta);
     let size = meta.len();
     let klucz_grade = kolor_klucz(&grade_value, &ctx);
     let klucz_val = Value::Array(vec![
         Value::Bool(scopes),
-        Value::String(py::str_sciezki(&src)),
+        Value::String(tekst_sciezki(&src)),
         Value::from(mtime_ns as i64),
         Value::from(size),
         py::round_liczba(chwila_l, 3).wartosc(),
@@ -829,7 +817,7 @@ async fn kolor_obraz(stan: &Stan, body: &Value, scopes: bool) -> Result<Bytes, R
             "-video_size".into(),
             format!("{zw}x{zh}").into(),
             "-i".into(),
-            py::str_sciezki(&plik).into(),
+            tekst_sciezki(&plik).into(),
         ];
         args.extend(wej);
     } else {
@@ -838,7 +826,7 @@ async fn kolor_obraz(stan: &Stan, body: &Value, scopes: bool) -> Result<Bytes, R
             args.push(format!("{chwila:.3}").into());
         }
         args.push("-i".into());
-        args.push(py::str_sciezki(&src).into());
+        args.push(tekst_sciezki(&src).into());
     }
     args.extend(vec![
         OsString::from("-frames:v"),
@@ -999,7 +987,7 @@ async fn edit_kolor_pomiar(State(stan): State<Stan>, request: Request) -> Respon
     let mtime_src = |v: &Value| -> Result<i64, Response> {
         let s = v.get("src").and_then(Value::as_str).ok_or_else(blad_wewnetrzny)?;
         let meta = std::fs::metadata(s).map_err(|_| blad_wewnetrzny())?;
-        Ok(py::mtime_ns(&meta) as i64)
+        Ok(mtime_ns(&meta) as i64)
     };
     match mtime_src(&klip) {
         Ok(t) => tab.push(Value::from(t)),
@@ -1201,7 +1189,7 @@ async fn edit_kolor_naucz(State(stan): State<Stan>, request: Request) -> Respons
     }
     let surowa = match pary.get("nazwa") {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
-        _ => py::stem_pythona(&src_path),
+        _ => stem_py(&src_path),
     };
     let surowa = surowa.to_lowercase().replace('ł', "l");
     let surowa: String = surowa.as_str().nfkd().filter(|c| c.is_ascii()).collect();
@@ -1305,8 +1293,8 @@ pub(crate) async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, ()> {
     static PAMIEC: LazyLock<Mutex<HashMap<KluczTlo, Option<f64>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
     let meta = std::fs::metadata(src).map_err(drop)?;
     let klucz = (
-        py::str_sciezki(src),
-        py::mtime_ns(&meta),
+        tekst_sciezki(src),
+        mtime_ns(&meta),
         meta.len(),
         py::round_int(a).map_err(drop)?,
         py::round_int(d).map_err(drop)?,
@@ -1350,7 +1338,7 @@ async fn edit_glos_tlo(State(stan): State<Stan>, request: Request) -> Response {
         return blad_wewnetrzny();
     };
     let mut m = Map::new();
-    m.insert("tlo".to_owned(), wartosc_f64(tlo));
+    m.insert("tlo".to_owned(), tlo.map_or(Value::Null, f64_value));
     m.insert("poziom".to_owned(), Value::String(edytor::glos_auto(tlo)));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
@@ -1403,7 +1391,10 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
         Ok(w) => {
             if w.kod != 0 || !tmp.is_file() {
                 let log = proces::stderr_tekst(&w.err);
-                let msg = format!("Nie udało się przygotować odsłuchu: {}", py::koncowka(&log, 200));
+                let msg = format!(
+                    "Nie udało się przygotować odsłuchu: {}",
+                    ostatnie_znaki(system::py_strip(&log), 200)
+                );
                 let _ = std::fs::remove_file(&tmp);
                 return detail(500, &msg);
             }
@@ -1420,7 +1411,7 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
         }
     };
     let tlo_h = match tlo {
-        Some(x) => HeaderValue::from_str(&py::str_float(x)).unwrap_or_else(|_| HeaderValue::from_static("")),
+        Some(x) => HeaderValue::from_str(&str_float(x)).unwrap_or_else(|_| HeaderValue::from_static("")),
         None => HeaderValue::from_static(""),
     };
     odpowiedz_dane(
@@ -1476,7 +1467,7 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
             "lektor".into(),
             tekst.into(),
             "-o".into(),
-            py::str_sciezki(&dest).into(),
+            tekst_sciezki(&dest).into(),
             "--glos".into(),
             glos.clone().into(),
             "--tempo".into(),
@@ -1562,7 +1553,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
     };
     let mut reszta: Vec<OsString> = vec![
         "efekt".into(),
-        py::str_sciezki(&film).into(),
+        tekst_sciezki(&film).into(),
         rodzaj.into(),
         "--tylko-plik".into(),
         "--json".into(),
@@ -1571,7 +1562,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
     ];
     if dl > 0.0 {
         reszta.push("--dlugosc".into());
-        reszta.push(py::py_g(dl).into());
+        reszta.push(py_g(dl).into());
     }
     let Some(args) = crate::jarvo_bin::skrypt_argv("projekt", &reszta) else {
         return detail(
@@ -1590,7 +1581,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
             }
             let out = String::from_utf8_lossy(&w.out);
             let out = system::py_strip(&out);
-            let linie = py::linie_py(out);
+            let linie = tekst::linie(out);
             let Some(ostatnia) = linie.last() else {
                 return blad_wewnetrzny();
             };
@@ -1640,7 +1631,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
         Ok(m) => m,
         Err(_) => return blad_wewnetrzny(),
     };
-    let klucz = (py::str_sciezki(&p), py::mtime_ns(&meta), meta.len());
+    let klucz = (tekst_sciezki(&p), mtime_ns(&meta), meta.len());
     {
         let g = zablokuj(&stan.klucz_cache);
         if let Some(v) = g.get(&klucz) {
@@ -1657,7 +1648,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
         Ok(w) => {
             if w.kod != 0 {
                 let mut m = Map::new();
-                m.insert("krok".to_owned(), liczba_value(edytor::KLUCZ_KROK));
+                m.insert("krok".to_owned(), f64_value(edytor::KLUCZ_KROK));
                 m.insert("db".to_owned(), Value::Array(Vec::new()));
                 return crate::odpowiedz_json(200, &Value::Object(m));
             }
@@ -1675,7 +1666,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
     let tekst = String::from_utf8_lossy(&out);
     let db = edytor::klucz_z_wyjscia(&tekst);
     let mut m = Map::new();
-    m.insert("krok".to_owned(), liczba_value(edytor::KLUCZ_KROK));
+    m.insert("krok".to_owned(), f64_value(edytor::KLUCZ_KROK));
     m.insert("db".to_owned(), Value::Array(db.into_iter().map(Value::from).collect()));
     let wartosc = Value::Object(m);
     {
@@ -1732,8 +1723,8 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
         Err(_) => return blad_wewnetrzny(),
     };
     let od_max = py::max_f64(0.0, od);
-    let od_round = py::round_f64(od_max, 1);
-    let klucz = (py::str_sciezki(&p), py::mtime_ns(&meta), meta.len(), od_round.to_bits());
+    let od_round = zaokraglij(od_max, 1);
+    let klucz = (tekst_sciezki(&p), mtime_ns(&meta), meta.len(), od_round.to_bits());
     {
         let g = zablokuj(&stan.rola_cache);
         if let Some(v) = g.get(&klucz) {
@@ -1746,7 +1737,7 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
         Ok(w) if w.kod == 0 => {
             let out = String::from_utf8_lossy(&w.out);
             let out = system::py_strip(&out);
-            let linie = py::linie_py(out);
+            let linie = tekst::linie(out);
             match linie.last() {
                 Some(ostatnia) => py::json_z_tekstu(ostatnia),
                 None => None,
@@ -1784,7 +1775,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         .get("x-film-path")
         .map(|v| v.as_bytes().iter().map(|&b| b as char).collect::<String>())
         .unwrap_or_default();
-    let raw = py::unquote_py(&naglowek);
+    let raw = unquote(&naglowek);
     let film = match film_async(&stan, raw).await {
         Ok(p) => p,
         Err(r) => return r,
@@ -1793,14 +1784,14 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
     let Some(ffmpeg) = narz.ffmpeg else {
         return detail(503, "Brak ffmpeg");
     };
-    let now = py::teraz_f64();
+    let now = czas_teraz();
     let dest = edytor::nagranie_cel(&film, now);
     if let Some(rodzic) = dest.parent()
         && std::fs::create_dir_all(rodzic).is_err()
     {
         return blad_wewnetrzny();
     }
-    let raw_path = py::z_nazwa(&dest, &format!(".{}.surowe", py::stem_pythona(&dest)));
+    let raw_path = with_name_py(&dest, &format!(".{}.surowe", stem_py(&dest)));
     let mut plik = match tokio::fs::File::create(&raw_path).await {
         Ok(f) => f,
         Err(_) => {

@@ -3,9 +3,7 @@
 //! procesów (grupa procesów na POSIX, Job Object z KILL_ON_JOB_CLOSE na Windows).
 
 pub use crate::kolor::proces::katalog_wtyczki;
-use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
-use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -13,7 +11,6 @@ use std::time::{Duration, Instant};
 
 use jarvo_fundament::limit_czasu;
 use jarvo_fundament::proces as fundament_proces;
-use jarvo_fundament::przenosne;
 use jarvo_fundament::system;
 
 // SAFETY: `killpg` jest funkcją libc na każdym systemie POSIX (SIGKILL ma numer 9).

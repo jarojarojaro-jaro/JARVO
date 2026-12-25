@@ -3,7 +3,7 @@
 //! opcjonalnie Grok Build (`grok models`, `grok usage --json`, ekran `/usage` w pseudoterminalu) i Gemini przez
 //! `agy-konta stan`. Odczyt tylko z panelu (`crate::odmowa_odczytu`), źródła opcjonalne w tle, wynik w pamięci.
 
-use crate::eksport::util::str_or_empty;
+use jarvo_fundament::wspolne::str_or_empty;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};

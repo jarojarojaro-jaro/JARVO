@@ -5,6 +5,7 @@ use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 
 use jarvo_fundament::json::{dumps, prawdziwa};
+use jarvo_fundament::sciezka::nazwa_path;
 use jarvo_fundament::system;
 use jarvo_fundament::wspolne::Klatka;
 use jarvo_wideo::bledy::BladSkryptu;
@@ -13,7 +14,7 @@ use jarvo_wideo::kolor_math::{self, BOK, Info, KLATEK, Pomiar, Twarze};
 use jarvo_wideo::tor::kolor_norm;
 use serde_json::{Map, Value};
 
-use super::{Stan, py, tor};
+use super::{Stan, tor};
 
 const ZLY_GRADE: &str = "zły grade koloru";
 
@@ -149,7 +150,7 @@ pub(super) fn naucz_klip(stan: &Stan, klip: &Value, kat: &Path, nazwa: &str) -> 
     let mut rec = Map::new();
     rec.insert(
         "do_czego".to_owned(),
-        Value::String(format!("nauczony z {}", py::nazwa_pliku(&src))),
+        Value::String(format!("nauczony z {}", nazwa_path(&src))),
     );
     rec.insert("grade".to_owned(), Value::Object(g));
     let tekst = dumps(&Value::Object(rec), false, false, Some(1));

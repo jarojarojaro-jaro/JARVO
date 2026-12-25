@@ -3,8 +3,8 @@
 //! Klucze profili pochodzą z `crate::brama::Brama` (Rust nie otwiera plików poświadczeń); odpowiedzi i kolejność
 //! kluczy jak w Pythonie.
 
-use crate::eksport::util::as_posix;
 use crate::raporty::MSG_FLOAT;
+use jarvo_fundament::wspolne::jako_posix;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::io::{Read, Seek, SeekFrom, Write};
@@ -686,7 +686,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
         for raw in raw_attachments {
             let raw_str = tekst_pythona(&raw);
             match bezpieczna_sciezka(&home, &jarvo, &raw_str) {
-                Ok(Some(p)) => out.push(as_posix(&p)),
+                Ok(Some(p)) => out.push(jako_posix(&p)),
                 Ok(None) => return Err(ZalacznikBlad::Brak(raw_str)),
                 Err(_) => return Err(ZalacznikBlad::Wewnetrzny),
             }

@@ -7,7 +7,8 @@ use jarvo_wideo::edytor::{self, Dane, json_z_dane, speech_path};
 use serde_json::Value;
 
 use super::edytor::BladEdycji;
-use super::util::{float_py, prawda, str_py};
+use super::util::{float_py, str_py};
+use jarvo_fundament::wspolne::prawda;
 
 fn slowa(words: &Value) -> Result<Vec<Dane>, BladEdycji> {
     let zle = |co: &str| BladEdycji::Wewnetrzny(co.to_owned());

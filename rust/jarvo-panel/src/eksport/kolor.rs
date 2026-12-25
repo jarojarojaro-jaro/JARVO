@@ -1,22 +1,8 @@
-//! Katalogi looków panelu dla toru koloru z `jarvo_wideo::edytor`.
+//! Katalog looków Wideografa w `JARVO_LOOKI`.
 
-use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::path::Path;
 
-use jarvo_wideo::edytor::Kontekst;
-
-use super::util::tekst_sciezki;
-
-static KATALOG_WTYCZKI: OnceLock<PathBuf> = OnceLock::new();
-
-/// Katalog wtyczki z `router(home)` (do biblioteki looków).
-pub fn ustaw_katalog_wtyczki(p: PathBuf) {
-    let _ = KATALOG_WTYCZKI.set(p);
-}
-
-pub fn kontekst() -> Kontekst {
-    Kontekst::nowy(KATALOG_WTYCZKI.get().expect("katalog wtyczki z routera"))
-}
+use jarvo_fundament::sciezka::tekst_sciezki;
 
 /// `_kolor_looki_wideografa` z `plugin_api.py`: dopisz katalog `looki` profilu Wideografa do `JARVO_LOOKI`.
 pub fn kolor_looki_wideografa(home: &Path, plugin_dir: &Path) {

@@ -6,18 +6,17 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use jarvo_fundament::blad::Blad;
-use jarvo_fundament::json::{dumps, tekst_pythona};
+use jarvo_fundament::json::{dumps, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::system;
+use jarvo_fundament::sciezka::tekst_sciezki;
+use jarvo_fundament::system::{self, py_strip};
+use jarvo_fundament::wspolne::{f64_value, prawda};
 use jarvo_logika_instalacji::instalator::shlex_quote;
 use jarvo_wideo::edytor::{dane_z_json, project_path, zapisz_atomowo, zmiana_dodaj, zmiany_path};
 use serde_json::{Map, Value};
 
 use super::edytor::{BladEdycji, normalize};
-use super::util::{
-    czas_teraz, float_py, fnum, int_py, prawda, py_eq, py_g, py_round, py_strip, stem_py, str_py, sufiks_py,
-    tekst_sciezki, with_name_py,
-};
+use super::util::{czas_teraz, float_py, int_py, py_eq, py_g, stem_py, str_py, sufiks_py, with_name_py};
 
 #[derive(Debug)]
 pub struct Przygotowanie {
@@ -235,7 +234,7 @@ fn wstaw_ujecie(
         .and_then(|a| a.get(clip_idx))
         .cloned()
         .ok_or_else(|| "klip".to_owned())?;
-    let dl = py_round(float_req(c.get("out"))? - float_req(c.get("in"))?, 3);
+    let dl = zaokraglij(float_req(c.get("out"))? - float_req(c.get("in"))?, 3);
     let clip_src = PathBuf::from(str_py(c.get("src")));
     let nowy = crate::media::probe(plik);
     let stary = crate::media::probe(&clip_src);
@@ -327,7 +326,7 @@ fn wstaw_ujecie(
             .or_insert_with(|| Value::Object(Map::new()));
         let uj_map = uj.as_object_mut().ok_or_else(|| "ujecia".to_owned())?;
         if let Some(od) = od_strony {
-            uj_map.insert(tekst_sciezki(&cel), fnum(py_round(od, 3)));
+            uj_map.insert(tekst_sciezki(&cel), f64_value(zaokraglij(od, 3)));
         }
     }
     {
@@ -338,8 +337,8 @@ fn wstaw_ujecie(
             .and_then(Value::as_object_mut)
             .ok_or_else(|| "klip".to_owned())?;
         c_mut.insert("src".to_owned(), Value::String(tekst_sciezki(&cel)));
-        c_mut.insert("in".to_owned(), fnum(0.0));
-        c_mut.insert("out".to_owned(), fnum(py_round(dl.min(jest), 3)));
+        c_mut.insert("in".to_owned(), f64_value(0.0));
+        c_mut.insert("out".to_owned(), f64_value(zaokraglij(dl.min(jest), 3)));
     }
     Ok(cel)
 }
@@ -413,9 +412,9 @@ pub fn przygotuj(
             None => 0.0,
         };
         let c_in = float_req(c.get("in"))?;
-        let od = py_round(od_strony + c_in, 4);
+        let od = zaokraglij(od_strony + c_in, 4);
         let c_out = float_req(c.get("out"))?;
-        let dl = py_round(c_out - c_in + 1.0 / fps_val, 4);
+        let dl = zaokraglij(c_out - c_in + 1.0 / fps_val, 4);
         let kat = sciezki_dir(film);
         fs::create_dir_all(&kat).map_err(|e| e.to_string())?;
         let tmp = kat.join(format!(".render-{clip_id}.mp4"));
@@ -494,7 +493,7 @@ pub fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f6
         obj.insert("rev".to_owned(), Value::from(rev as i64));
         let mut zmienil = Map::new();
         zmienil.insert("kto".to_owned(), Value::String("jarvo-wideo".to_owned()));
-        zmienil.insert("kiedy".to_owned(), fnum(czas_teraz()));
+        zmienil.insert("kiedy".to_owned(), f64_value(czas_teraz()));
         obj.insert("zmienil".to_owned(), Value::Object(zmienil));
     }
     let tekst = dumps(&proj, false, false, Some(1));

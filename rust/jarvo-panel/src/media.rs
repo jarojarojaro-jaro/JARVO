@@ -3,8 +3,11 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
+use crate::eksport::util::{czas_teraz, py_eq, stem_py, with_name_py};
 use crate::linki::jako_posix;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
+use crate::raporty::mtime_ns;
+use crate::ustawienia::mtime_f64;
 use jarvo_fundament::wspolne::NAZYWO_ETAPY;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -14,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -31,6 +34,7 @@ use jarvo_fundament::przenosne::{self, Blokada, Zamek};
 use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst;
+use jarvo_fundament::wspolne::{f64_value, str_or_empty};
 use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
 use jarvo_logika_panelu::hq_sciezki;
@@ -39,7 +43,6 @@ use jarvo_wideo::edytor::{self, Dane, NAPIS_LINIE, NAPIS_ZNAKI, NAPIS_ZNAKI_PION
 use jarvo_wiedza::zapisy::dodaj_orzeczenie_raz;
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
-use unicode_normalization::UnicodeNormalization;
 
 const DETAIL_INFO_404: &str = "Film poza katalogami floty albo nie istnieje";
 const DETAIL_FILM_404: &str = "Film poza katalogami floty";
@@ -178,10 +181,6 @@ fn blad_wewnetrzny() -> Response {
     (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response()
 }
 
-fn f64_json(x: f64) -> Value {
-    Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
-
 fn pobierz_wymagane(mapa: &HashMap<String, String>, pola: &[&str]) -> Result<Vec<String>, Response> {
     let mut bledy = Vec::new();
     let mut wynik = Vec::with_capacity(pola.len());
@@ -222,76 +221,20 @@ async fn cialo_obiekt(request: Request) -> Result<Map<String, Value>, Response> 
     }
 }
 
-fn str_or_pusty(v: Option<&Value>) -> String {
-    match v {
-        Some(x) if prawdziwa(x) => tekst_pythona(x),
-        _ => String::new(),
-    }
-}
-
 fn float_wartosci(v: &Value) -> Result<f64, String> {
     float_json(v).map_err(|e| e.to_string())
 }
 
-fn rdzen_nazwy(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let Some(i) = name.rfind('.') else {
-        return name;
-    };
-    let i_znakow = name[..i].chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[..i_znakow].iter().collect()
-    } else {
-        name
-    }
-}
-
-fn z_nazwa_p(p: &Path, nazwa: &str) -> PathBuf {
-    let rodzic = rodzic_pathlib(p);
-    system::pathlib(rodzic.join(nazwa).as_os_str())
-}
-
 fn project_path(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.edycja.json", rdzen_nazwy(video)))
+    with_name_py(video, &format!("{}.edycja.json", stem_py(video)))
 }
 
 fn zmiany_path(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.zmiany.json", rdzen_nazwy(video)))
+    with_name_py(video, &format!("{}.zmiany.json", stem_py(video)))
 }
 
 fn maska_dir(video: &Path) -> PathBuf {
-    z_nazwa_p(video, &format!("{}.maska", rdzen_nazwy(video)))
-}
-
-fn mtime_ns(meta: &fs::Metadata) -> i128 {
-    let Ok(czas) = meta.modified() else {
-        return 0;
-    };
-    match czas.duration_since(UNIX_EPOCH) {
-        Ok(d) => i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()),
-        Err(e) => {
-            let d = e.duration();
-            -(i128::from(d.as_secs()) * 1_000_000_000 + i128::from(d.subsec_nanos()))
-        }
-    }
-}
-
-fn mtime_f64(meta: &fs::Metadata) -> f64 {
-    let Ok(czas) = meta.modified() else {
-        return 0.0;
-    };
-    match czas.duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-fn teraz_f64() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
+    with_name_py(video, &format!("{}.maska", stem_py(video)))
 }
 
 fn dzis_localny() -> String {
@@ -343,7 +286,7 @@ fn czytaj_lossy_py(p: &Path) -> Result<String, String> {
 fn zapisz_atomowo_edytor(cel: &Path, tekst: &str) -> Result<(), String> {
     let pid = std::process::id();
     let nr = LICZNIK_TMP.fetch_add(1, Ordering::Relaxed);
-    let tmp = z_nazwa_p(cel, &format!(".{}.{pid}.{nr}.part", nazwa_path(cel)));
+    let tmp = with_name_py(cel, &format!(".{}.{pid}.{nr}.part", nazwa_path(cel)));
     let wynik = (|| -> Result<(), String> {
         fs::write(&tmp, tekst.as_bytes()).map_err(|e| RdzBlad::systemu(e, &tmp).to_string())?;
         przenosne::zamien(&tmp, cel).map_err(|e| RdzBlad::systemu(e, cel).to_string())?;
@@ -416,7 +359,7 @@ pub(crate) fn media_path(home: &Path, raw: &str) -> Option<PathBuf> {
 }
 
 fn plik_roboczy(p: &Path) -> bool {
-    ROBOCZE_RE.is_match(&rdzen_nazwy(p)).unwrap_or(false)
+    ROBOCZE_RE.is_match(&stem_py(p)).unwrap_or(false)
 }
 
 fn py_round_int(x: f64) -> Result<i128, String> {
@@ -730,7 +673,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
                         if !q.is_finite() {
                             return Err(());
                         }
-                        f64_json(q)
+                        f64_value(q)
                     } else {
                         Value::Null
                     }
@@ -769,7 +712,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
             if !f.is_finite() {
                 return Err(());
             }
-            f64_json(f)
+            f64_value(f)
         }
     };
     let a = znajdz_strumien(streams, "audio")?.cloned().unwrap_or_default();
@@ -837,7 +780,7 @@ pub(crate) fn media_entry(p: &Path) -> Result<Value, ()> {
         media_kind(p).map_or(Value::Null, |k| Value::String(k.to_owned())),
     );
     m.insert("size".to_owned(), Value::Number(meta.len().into()));
-    m.insert("mtime".to_owned(), f64_json(mtime_f64(&meta)));
+    m.insert("mtime".to_owned(), f64_value(mtime_f64(&meta)));
     for k in ["duration", "w", "h", "fps", "audio", "vcodec", "hdr"] {
         let wartosc = info.get(k).cloned().unwrap_or(Value::Null);
         m.insert(k.to_owned(), wartosc);
@@ -939,7 +882,7 @@ fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
         "subs".to_owned(),
         Value::Array(subs.into_iter().map(Value::String).collect()),
     );
-    m.insert("project_mtime".to_owned(), f64_json(mtime_proj));
+    m.insert("project_mtime".to_owned(), f64_value(mtime_proj));
     m.insert("zmiany".to_owned(), Value::Array(zmiany_lista));
     Ok(Value::Object(m))
 }
@@ -1056,7 +999,7 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
         Ok(m) => m,
         Err(odp) => return odp,
     };
-    let raw_path = str_or_pusty(body.get("path"));
+    let raw_path = str_or_empty(body.get("path"));
     let Some(p) = media_path(&stan.home, &raw_path) else {
         return odpowiedz_detail(404, DETAIL_FILM_404);
     };
@@ -1093,15 +1036,15 @@ async fn edit_save(State(stan): State<Stan>, request: Request) -> Response {
     if zapisz_atomowo_edytor(&target, &raw).is_err() {
         return blad_wewnetrzny();
     }
-    let ts = teraz_f64();
+    let ts = czas_teraz();
     let Ok(meta) = fs::metadata(&target) else {
         return blad_wewnetrzny();
     };
     let mut m = Map::new();
     m.insert("ok".to_owned(), Value::Bool(true));
     m.insert("path".to_owned(), Value::String(jako_posix(&target)));
-    m.insert("ts".to_owned(), f64_json(ts));
-    m.insert("mtime".to_owned(), f64_json(mtime_f64(&meta)));
+    m.insert("ts".to_owned(), f64_value(ts));
+    m.insert("mtime".to_owned(), f64_value(mtime_f64(&meta)));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -1125,7 +1068,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
     let pp = project_path(p);
     if !czy_plik(&pp) {
         let mut m = Map::new();
-        m.insert("mtime".to_owned(), f64_json(0.0));
+        m.insert("mtime".to_owned(), f64_value(0.0));
         return Ok(Value::Object(m));
     }
     let meta = fs::metadata(&pp).map_err(|_| ())?;
@@ -1137,7 +1080,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
             && *mt == mtime
         {
             let mut m = Map::new();
-            m.insert("mtime".to_owned(), f64_json(mtime));
+            m.insert("mtime".to_owned(), f64_value(mtime));
             m.insert("kto".to_owned(), who.clone());
             return Ok(Value::Object(m));
         }
@@ -1169,7 +1112,7 @@ fn stamp_dla(p: &Path) -> Result<Value, ()> {
         cache.insert(klucz, (mtime, who.clone()));
     }
     let mut m = Map::new();
-    m.insert("mtime".to_owned(), f64_json(mtime));
+    m.insert("mtime".to_owned(), f64_value(mtime));
     m.insert("kto".to_owned(), who);
     Ok(Value::Object(m))
 }
@@ -1208,35 +1151,6 @@ fn srt_z_pliku(p: &Path) -> Result<Value, ()> {
 }
 
 // ------------------------------------------------------------------------------------------- zmiany i recenzja
-
-fn py_eq(a: &Value, b: &Value) -> bool {
-    match (a, b) {
-        (Value::Null, Value::Null) => true,
-        (Value::Bool(x), Value::Bool(y)) => x == y,
-        (Value::Number(x), Value::Number(y)) => num_eq(x, y),
-        (Value::Bool(x), Value::Number(y)) => num_eq(&Number::from(if *x { 1 } else { 0 }), y),
-        (Value::Number(x), Value::Bool(y)) => num_eq(x, &Number::from(if *y { 1 } else { 0 })),
-        (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| py_eq(u, v)),
-        (Value::Object(x), Value::Object(y)) => {
-            x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
-        }
-        _ => false,
-    }
-}
-
-fn num_eq(x: &Number, y: &Number) -> bool {
-    if let (Some(a), Some(b)) = (x.as_i64(), y.as_i64()) {
-        return a == b;
-    }
-    if let (Some(a), Some(b)) = (x.as_u64(), y.as_u64()) {
-        return a == b;
-    }
-    match (x.as_f64(), y.as_f64()) {
-        (Some(a), Some(b)) => a == b,
-        _ => false,
-    }
-}
 
 fn py_eq_opt(a: &Option<Value>, b: &Option<Value>) -> bool {
     match (a, b) {
@@ -1626,8 +1540,8 @@ fn zmiana_stany(video: &Path, zid: &str) -> Result<Option<Value>, BladRec> {
 }
 
 fn zamek_zmian(video: &Path) -> Result<Blokada, String> {
-    let nazwa = format!(".{}.zmiany.lock", rdzen_nazwy(video));
-    let lock = z_nazwa_p(video, &nazwa);
+    let nazwa = format!(".{}.zmiany.lock", stem_py(video));
+    let lock = with_name_py(video, &nazwa);
     Zamek::new(&lock, true)
         .zajmij(&mut || Ok::<(), io::Error>(()))
         .map_err(|e| e.to_string())
@@ -1754,7 +1668,7 @@ fn utnij(t: &str, n: usize) -> String {
 }
 
 fn recenzja_regula(z: &Map<String, Value>, decyzja: &str, notatka: &str) -> String {
-    let powod = utnij(&str_or_pusty(z.get("powod")), 160);
+    let powod = utnij(&str_or_empty(z.get("powod")), 160);
     let nota = utnij(notatka, 200);
     let op = z.get("op").map(tekst_pythona).unwrap_or_else(|| "None".to_owned());
     if decyzja == "odrzuc" {
@@ -1822,7 +1736,7 @@ fn rdzen_reguly(t: &str) -> String {
 }
 
 fn regula_filmu(video: &Path, tresc: &str) -> Result<i64, BladRec> {
-    let reg = z_nazwa_p(video, RECENZJA_REGULY);
+    let reg = with_name_py(video, RECENZJA_REGULY);
     let mut linie: Vec<String> = if czy_plik(&reg) {
         let tekst = czytaj_strict_py(&reg).map_err(BladRec::wartosc)?;
         tekst::linie(&tekst).into_iter().map(str::to_owned).collect()
@@ -1905,7 +1819,7 @@ fn number_z_i128(n: i128) -> Value {
     if let Ok(u) = u64::try_from(n) {
         return Value::Number(Number::from(u));
     }
-    f64_json(n as f64)
+    f64_value(n as f64)
 }
 
 fn recenzja_decyzja(
@@ -1961,7 +1875,7 @@ fn recenzja_decyzja(
             pm.insert("rev".to_owned(), number_z_i128(rev_num + 1));
             let mut zm = Map::new();
             zm.insert("kto".to_owned(), Value::String("hq-recenzja".to_owned()));
-            zm.insert("kiedy".to_owned(), f64_json(teraz_f64()));
+            zm.insert("kiedy".to_owned(), f64_value(czas_teraz()));
             pm.insert("zmienil".to_owned(), Value::Object(zm));
             let raw = dumps(&Value::Object(pm), false, false, Some(1));
             zapisz_atomowo_edytor(&pp, &raw).map_err(BladRec::io)?;
@@ -1972,7 +1886,7 @@ fn recenzja_decyzja(
             .map_or("", |(_, v)| *v);
         if let Value::Object(zm) = &mut zmiany[idx] {
             zm.insert("status".to_owned(), Value::String(status_nowy.to_owned()));
-            zm.insert("decyzja_kiedy".to_owned(), f64_json(teraz_f64()));
+            zm.insert("decyzja_kiedy".to_owned(), f64_value(czas_teraz()));
             if !notatka.is_empty() {
                 zm.insert("notatka".to_owned(), Value::String(notatka.clone()));
             }
@@ -2045,7 +1959,7 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
         Ok(m) => m,
         Err(odp) => return odp,
     };
-    let raw_path = str_or_pusty(body.get("path"));
+    let raw_path = str_or_empty(body.get("path"));
     let Some(p) = media_path(&stan.home, &raw_path) else {
         return odpowiedz_detail(404, DETAIL_FILM_404);
     };
@@ -2055,9 +1969,9 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     if let Err(odp) = do_zapisu(&stan.home, &p) {
         return odp;
     }
-    let id = str_or_pusty(body.get("id"));
-    let decyzja = str_or_pusty(body.get("decyzja"));
-    let notatka = str_or_pusty(body.get("notatka"));
+    let id = str_or_empty(body.get("id"));
+    let decyzja = str_or_empty(body.get("decyzja"));
+    let notatka = str_or_empty(body.get("notatka"));
     let p_klon = p.clone();
     let home = stan.home.clone();
     let jarvo_dir = stan.jarvo_dir.clone();
@@ -2100,7 +2014,7 @@ async fn edit_zmiana_decyzja(State(stan): State<Stan>, request: Request) -> Resp
     if let Some(reg) = r_map.get("regula") {
         m.insert("regula".to_owned(), reg.clone());
     }
-    m.insert("project_mtime".to_owned(), f64_json(project_mtime));
+    m.insert("project_mtime".to_owned(), f64_value(project_mtime));
     crate::odpowiedz_json(200, &Value::Object(m))
 }
 
@@ -2769,7 +2683,7 @@ impl NaZywo {
                 let mut m = Map::new();
                 m.insert("id".to_owned(), Value::String((*e).to_owned()));
                 m.insert("pliki".to_owned(), Value::Array(Vec::new()));
-                m.insert("czas".to_owned(), f64_json(0.0));
+                m.insert("czas".to_owned(), f64_value(0.0));
                 m
             })
             .collect();
@@ -2811,7 +2725,7 @@ impl NaZywo {
                             pliki.push(Value::String(w.nazwa.clone()));
                         }
                         let stary = stage.get("czas").and_then(Value::as_f64).unwrap_or(0.0);
-                        stage.insert("czas".to_owned(), f64_json(if sek > stary { sek } else { stary }));
+                        stage.insert("czas".to_owned(), f64_value(if sek > stary { sek } else { stary }));
                     }
                     e.to_owned()
                 }
@@ -2821,7 +2735,7 @@ impl NaZywo {
                     m.insert("id".to_owned(), Value::String(id.clone()));
                     m.insert("nazwa".to_owned(), Value::String(w.nazwa.clone()));
                     m.insert("pliki".to_owned(), Value::Array(vec![Value::String(w.nazwa.clone())]));
-                    m.insert("czas".to_owned(), f64_json(sek));
+                    m.insert("czas".to_owned(), f64_value(sek));
                     inne.push(Value::Object(m));
                     id
                 }
@@ -2832,7 +2746,7 @@ impl NaZywo {
                 m.insert("path".to_owned(), Value::String(path));
                 m.insert("nazwa".to_owned(), Value::String(w.nazwa.clone()));
                 m.insert("etap".to_owned(), Value::String(etap_id));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 m.insert("rozmiar".to_owned(), Value::Number(w.rozmiar.into()));
                 wideo.push(Value::Object(m));
             } else if w.nazwa == "edl.json" {
@@ -2841,7 +2755,7 @@ impl NaZywo {
                 };
                 let mut m = Map::new();
                 m.insert("path".to_owned(), Value::String(jako_posix(sc)));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 edl_map = Some(m);
                 edl_sciezka = sciezka;
                 edl_klucz = Some((w.mtime_ns, w.rozmiar));
@@ -2851,7 +2765,7 @@ impl NaZywo {
                 };
                 let mut m = Map::new();
                 m.insert("path".to_owned(), Value::String(jako_posix(sc)));
-                m.insert("mtime".to_owned(), f64_json(sek));
+                m.insert("mtime".to_owned(), f64_value(sek));
                 mowa_map = Some(m);
                 mowa_mtime = Some(sek);
             }
@@ -2866,7 +2780,7 @@ impl NaZywo {
             let Some(nazwa) = v.get("nazwa").and_then(Value::as_str) else {
                 continue;
             };
-            let stem = rdzen_nazwy(Path::new(nazwa));
+            let stem = stem_py(Path::new(nazwa));
             if nazwy.contains(&format!("{stem}.edycja.json")) {
                 let mut m = Map::new();
                 m.insert("path".to_owned(), v.get("path").cloned().unwrap_or(Value::Null));
@@ -2903,7 +2817,7 @@ fn gather_nazywo(home: &Path, jarvo_dir: &Path, zadanie: &str) -> Result<Option<
     let Some(ws) = nazywo_katalog(ws_str, &korzenie) else {
         return Ok(None);
     };
-    let teraz = teraz_f64();
+    let teraz = czas_teraz();
     let stan_val = {
         let mut nz = NAZYWO.lock().unwrap_or_else(|e| e.into_inner());
         nz.stan(&ws, teraz)?

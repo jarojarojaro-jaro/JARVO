@@ -1,20 +1,14 @@
-//! Wspólne pomocniki modułu eksportu: formatowanie liczb jak Python, konwersje `float()`/`int()`,
+//! Wspólne pomocniki mediów, koloru i eksportu: konwersje, porównania i zapis liczb jak w Pythonie,
 //! ścieżki `Path` (stem, suffix, with_name), czas, losowy hex i sprzątanie katalogu.
 
-pub use jarvo_fundament::wspolne::prawda;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::UNIX_EPOCH;
 
-use jarvo_fundament::json::{parsuj, prawdziwa, repr_wartosci, tekst_pythona};
-pub use jarvo_fundament::sciezka::tekst_sciezki;
-use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, z_nazwa};
+use jarvo_fundament::json::{parsuj, prawdziwa, tekst_pythona};
+use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, tekst_sciezki, z_nazwa};
 use jarvo_logika_panelu::hq_hq_core::with_suffix;
 use serde_json::{Number, Value};
-
-pub fn fnum(x: f64) -> Value {
-    Number::from_f64(x).map_or(Value::Null, Value::Number)
-}
 
 /// `float(v)` z Pythona: `None`, gdy konwersja się nie udaje.
 pub fn float_py(v: &Value) -> Option<f64> {
@@ -54,33 +48,8 @@ pub fn int_py(v: &Value) -> Option<i128> {
     }
 }
 
-/// `_num(v, lo, hi, default)` z edytora.
-pub fn num_val(v: Option<&Value>, lo: f64, hi: f64, default: f64) -> f64 {
-    let Some(x) = v.and_then(float_py) else {
-        return default;
-    };
-    if !x.is_finite() {
-        return default;
-    }
-    if x < lo {
-        lo
-    } else if x > hi {
-        hi
-    } else {
-        x
-    }
-}
-
 pub fn prawda_opt(v: Option<&Value>) -> bool {
     v.is_some_and(prawdziwa)
-}
-
-/// `str(v or "")`.
-pub fn str_or_empty(v: Option<&Value>) -> String {
-    match v {
-        Some(w) if prawdziwa(w) => tekst_pythona(w),
-        _ => String::new(),
-    }
 }
 
 /// `str(v)` (brak = `"None"`).
@@ -89,38 +58,6 @@ pub fn str_py(v: Option<&Value>) -> String {
         Some(w) => tekst_pythona(w),
         None => "None".to_owned(),
     }
-}
-
-/// `repr(v)` z Pythona dla wartości JSON.
-pub fn repr_py(v: &Value) -> String {
-    repr_wartosci(v)
-}
-
-pub fn repr_str_py(s: &str) -> String {
-    jarvo_fundament::system::repr_napisu(s)
-}
-
-/// `f"{x:.4f}".rstrip("0").rstrip(".") or "0"` (edytor._f).
-pub fn f_liczba(x: f64) -> String {
-    let mut s = format!("{x:.4}");
-    while s.ends_with('0') {
-        s.pop();
-    }
-    if s.ends_with('.') {
-        s.pop();
-    }
-    if s.is_empty() || s == "-" {
-        if s == "-" {
-            return "-0".to_owned();
-        }
-        return "0".to_owned();
-    }
-    s
-}
-
-/// `round(x, n)` z Pythona (połówki do parzystej, poprawnie zaokrąglony zapis dziesiętny).
-pub fn py_round(x: f64, n: usize) -> f64 {
-    format!("{:.*}", n, x).parse::<f64>().unwrap_or(x)
 }
 
 /// `round(x)` z Pythona jako liczba całkowita.
@@ -137,83 +74,76 @@ pub fn py_round_int(x: f64) -> i64 {
     }
 }
 
-/// `f"{x:g}"` z Pythona (domyślna precyzja 6).
+/// `f"{x:g}"` z Pythona (domyślna precyzja 6 cyfr znaczących).
 pub fn py_g(x: f64) -> String {
     if x.is_nan() {
         return "nan".to_owned();
     }
-    if x.is_infinite() {
-        return if x > 0.0 { "inf" } else { "-inf" }.to_owned();
+    if x == f64::INFINITY {
+        return "inf".to_owned();
     }
-    if x == 0.0 {
-        return if x.is_sign_negative() { "-0" } else { "0" }.to_owned();
+    if x == f64::NEG_INFINITY {
+        return "-inf".to_owned();
     }
-    let exp = x.abs().log10().floor() as i32;
-    if !(-4..6).contains(&exp) {
-        let s = format!("{x:.5e}");
-        let (mant, e) = s.split_once('e').unwrap_or((&s, "0"));
-        let mut mant = mant.to_owned();
-        if mant.contains('.') {
-            while mant.ends_with('0') {
-                mant.pop();
+    let neg = x.is_sign_negative();
+    let ax = x.abs();
+    if ax == 0.0 {
+        return if neg { "-0".to_owned() } else { "0".to_owned() };
+    }
+    const P: usize = 6;
+    let e = format!("{ax:.5e}");
+    let (mant, wykl) = e.split_once('e').unwrap_or((e.as_str(), "0"));
+    let exp: i32 = wykl.parse().unwrap_or(0);
+    let mant = mant.trim_end_matches('0').trim_end_matches('.');
+    let mut wynik = String::new();
+    if neg {
+        wynik.push('-');
+    }
+    if exp < -4 || exp >= P as i32 {
+        wynik.push_str(mant);
+        wynik.push('e');
+        wynik.push_str(&format!("{:+03}", exp));
+    } else {
+        let miejsca = (P as i32 - 1 - exp).max(0) as usize;
+        let mut stal = format!("{ax:.miejsca$}");
+        if stal.contains('.') {
+            while stal.ends_with('0') {
+                stal.pop();
             }
-            if mant.ends_with('.') {
-                mant.pop();
+            if stal.ends_with('.') {
+                stal.pop();
             }
         }
-        let e_num: i32 = e.parse().unwrap_or(0);
-        return format!("{mant}e{e_num:+03}");
+        wynik.push_str(&stal);
     }
-    let decimals = (5 - exp).max(0) as usize;
-    let mut s = format!("{:.*}", decimals, x);
-    if s.contains('.') {
-        while s.ends_with('0') {
-            s.pop();
-        }
-        if s.ends_with('.') {
-            s.pop();
-        }
-    }
-    s
-}
-
-/// Pierwsza litera wielka, reszta bez zmian: w środku bywa nazwa pliku.
-pub fn py_capitalize(s: &str) -> String {
-    let mut chars = s.chars();
-    match chars.next() {
-        Some(c) => c.to_uppercase().chain(chars).collect(),
-        None => String::new(),
-    }
-}
-
-pub fn py_strip(s: &str) -> &str {
-    jarvo_fundament::system::py_strip(s)
+    wynik
 }
 
 pub fn py_eq(a: &Value, b: &Value) -> bool {
     match (a, b) {
         (Value::Null, Value::Null) => true,
         (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Number(x), Value::Number(y)) => num_eq(x, y),
+        (Value::Bool(x), Value::Number(y)) => num_eq(&Number::from(if *x { 1 } else { 0 }), y),
+        (Value::Number(x), Value::Bool(y)) => num_eq(x, &Number::from(if *y { 1 } else { 0 })),
         (Value::String(x), Value::String(y)) => x == y,
-        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(p, q)| py_eq(p, q)),
+        (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y.iter()).all(|(u, v)| py_eq(u, v)),
         (Value::Object(x), Value::Object(y)) => {
             x.len() == y.len() && x.iter().all(|(k, v)| y.get(k).is_some_and(|w| py_eq(v, w)))
         }
-        (Value::Number(_), Value::Number(_))
-        | (Value::Number(_), Value::Bool(_))
-        | (Value::Bool(_), Value::Number(_)) => {
-            let fx = match a {
-                Value::Bool(v) => Some(if *v { 1.0 } else { 0.0 }),
-                Value::Number(n) => n.as_f64(),
-                _ => None,
-            };
-            let fy = match b {
-                Value::Bool(v) => Some(if *v { 1.0 } else { 0.0 }),
-                Value::Number(n) => n.as_f64(),
-                _ => None,
-            };
-            matches!((fx, fy), (Some(x), Some(y)) if x == y)
-        }
+        _ => false,
+    }
+}
+
+fn num_eq(x: &Number, y: &Number) -> bool {
+    if let (Some(a), Some(b)) = (x.as_i64(), y.as_i64()) {
+        return a == b;
+    }
+    if let (Some(a), Some(b)) = (x.as_u64(), y.as_u64()) {
+        return a == b;
+    }
+    match (x.as_f64(), y.as_f64()) {
+        (Some(a), Some(b)) => a == b,
         _ => false,
     }
 }
@@ -271,30 +201,9 @@ pub fn with_suffix_py(p: &Path, sufiks: &str) -> PathBuf {
     }
 }
 
-pub fn as_posix(p: &Path) -> String {
-    let s = tekst_sciezki(p);
-    if cfg!(windows) { s.replace('\\', "/") } else { s }
-}
-
 pub fn czas_teraz() -> f64 {
     crate::teraz()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
-pub fn mtime_ns(meta: &std::fs::Metadata) -> i64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos() as i64)
-        .unwrap_or(0)
-}
-
-pub fn mtime_f64(meta: &std::fs::Metadata) -> f64 {
-    meta.modified()
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
@@ -345,17 +254,5 @@ pub fn usun_katalog(p: &Path) {
         let _ = std::fs::remove_dir(p);
     } else {
         let _ = std::fs::remove_file(p);
-    }
-}
-
-#[cfg(test)]
-mod testy {
-    use super::*;
-
-    #[test]
-    fn nazwa_pliku_w_komunikacie_zachowuje_wielkie_litery() {
-        assert_eq!(py_capitalize("audio Wywiad ABC.wav (a1)"), "Audio Wywiad ABC.wav (a1)");
-        assert_eq!(py_capitalize("żółty"), "Żółty");
-        assert_eq!(py_capitalize(""), "");
     }
 }

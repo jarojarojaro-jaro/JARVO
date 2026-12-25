@@ -1,15 +1,11 @@
-//! Zachowanie biblioteki standardowej Pythona potrzebne trasom edytora: liczby i zaokrąglenia, `str()`/`repr()`,
-//! `json.loads` na bajtach ciała (duże liczby, `NaN`/`Infinity`, UTF-16/32, BOM), ścieżki i czas.
+//! Liczby z treści żądań edytora jak w Pythonie: `int` i `float` osobno, `float()`, `int()`, `round()`, oraz ostatnia
+//! linia wyjścia programu i `float` z zapytania jak w Pydantic.
 
-pub(crate) use crate::ustawienia::mtime_f64;
-pub(crate) use jarvo_fundament::wspolne::str_float;
-use std::path::{Path, PathBuf};
 use std::str::FromStr;
-use std::time::UNIX_EPOCH;
 
-use jarvo_fundament::json::{jako_float, loads, parsuj};
-use jarvo_fundament::sciezka::{nazwa_path, rodzic_pathlib, zlacz};
+use jarvo_fundament::json::{jako_float, loads, parsuj, zaokraglij};
 use jarvo_fundament::system;
+use jarvo_fundament::tekst::linie;
 use serde_json::{Number, Value};
 
 /// Liczba z Pythona: `int` i `float` są w JSON różne (`0` i `0.0`).
@@ -146,15 +142,6 @@ pub(super) fn json_z_tekstu(tekst: &str) -> Option<Value> {
     loads(tekst).ok().map(skonczone)
 }
 
-/// `round(x, n)` dla `float` z Pythona (zaokrąglenie do parzystej na dokładnej wartości binarnej).
-pub(super) fn round_f64(x: f64, miejsca: i32) -> f64 {
-    if !x.is_finite() {
-        return x;
-    }
-    let n = miejsca.max(0) as usize;
-    format!("{x:.n$}").parse::<f64>().unwrap_or(x)
-}
-
 /// `round(x)` bez `ndigits`: `int` (błąd jak w Pythonie dla `nan`/`inf`).
 pub(super) fn round_int(x: f64) -> Result<i64, BladFloat> {
     if x.is_nan() {
@@ -166,213 +153,19 @@ pub(super) fn round_int(x: f64) -> Result<i64, BladFloat> {
     Ok(x.round_ties_even() as i64)
 }
 
-pub(super) fn round_liczba(l: Liczba, miejsca: i32) -> Liczba {
+pub(super) fn round_liczba(l: Liczba, miejsca: usize) -> Liczba {
     match l {
         Liczba::Int(i) => Liczba::Int(i),
-        Liczba::Float(f) => Liczba::Float(round_f64(f, miejsca)),
+        Liczba::Float(f) => Liczba::Float(zaokraglij(f, miejsca)),
     }
-}
-
-/// `f"{x:g}"` z Pythona (domyślna precyzja 6 cyfr znaczących).
-pub(super) fn py_g(x: f64) -> String {
-    if x.is_nan() {
-        return "nan".to_owned();
-    }
-    if x == f64::INFINITY {
-        return "inf".to_owned();
-    }
-    if x == f64::NEG_INFINITY {
-        return "-inf".to_owned();
-    }
-    let neg = x.is_sign_negative();
-    let ax = x.abs();
-    if ax == 0.0 {
-        return if neg { "-0".to_owned() } else { "0".to_owned() };
-    }
-    const P: usize = 6;
-    let e = format!("{ax:.5e}");
-    let (mant, wykl) = e.split_once('e').unwrap_or((e.as_str(), "0"));
-    let exp: i32 = wykl.parse().unwrap_or(0);
-    let mant = mant.trim_end_matches('0').trim_end_matches('.');
-    let mut wynik = String::new();
-    if neg {
-        wynik.push('-');
-    }
-    if exp < -4 || exp >= P as i32 {
-        wynik.push_str(mant);
-        wynik.push('e');
-        wynik.push_str(&format!("{:+03}", exp));
-    } else {
-        let miejsca = (P as i32 - 1 - exp).max(0) as usize;
-        let mut stal = format!("{ax:.miejsca$}");
-        if stal.contains('.') {
-            while stal.ends_with('0') {
-                stal.pop();
-            }
-            if stal.ends_with('.') {
-                stal.pop();
-            }
-        }
-        wynik.push_str(&stal);
-    }
-    wynik
-}
-
-/// `edytor._f(x)`: `f"{x:.4f}".rstrip("0").rstrip(".") or "0"`.
-pub(super) fn py_f(x: f64) -> String {
-    let s = format!("{x:.4}");
-    let s = s.trim_end_matches('0');
-    let s = s.trim_end_matches('.');
-    if s.is_empty() { "0".to_owned() } else { s.to_owned() }
-}
-
-/// `str.splitlines()` z Pythona.
-pub(super) fn linie_py(tekst: &str) -> Vec<&str> {
-    jarvo_fundament::tekst::linie(tekst)
 }
 
 /// `(tekst.strip().splitlines() or [domyslna])[-1][:limit]`.
 pub(super) fn ostatnia_linia(tekst: &str, domyslna: &str, limit: usize) -> String {
     let t = system::py_strip(tekst);
-    let linie = linie_py(t);
+    let linie = linie(t);
     let ostatnia = linie.last().copied().unwrap_or(domyslna);
     ostatnia.chars().take(limit).collect()
-}
-
-/// `tekst.strip()[-limit:]`.
-pub(super) fn koncowka(tekst: &str, limit: usize) -> String {
-    let t = system::py_strip(tekst);
-    let znaki: Vec<char> = t.chars().collect();
-    if znaki.len() <= limit {
-        t.to_owned()
-    } else {
-        znaki[znaki.len() - limit..].iter().collect()
-    }
-}
-
-// ------------------------------------------------------------------------------------------ ścieżki
-
-pub(super) fn suffix_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let znaki: Vec<char> = name.chars().collect();
-    let Some(i) = name.rfind('.') else {
-        return String::new();
-    };
-    let i_znakow = name[..i].chars().count();
-    if i_znakow > 0 && i_znakow + 1 < znaki.len() {
-        znaki[i_znakow..].iter().collect()
-    } else {
-        String::new()
-    }
-}
-
-pub(super) fn stem_pythona(p: &Path) -> String {
-    let name = nazwa_path(p);
-    let sufiks = suffix_pythona(p);
-    let dl = sufiks.chars().count();
-    let znaki: Vec<char> = name.chars().collect();
-    znaki[..znaki.len().saturating_sub(dl)].iter().collect()
-}
-
-pub(super) fn as_posix(p: &Path) -> String {
-    let n = system::pathlib(p.as_os_str());
-    let s = n.to_string_lossy();
-    if cfg!(windows) {
-        s.replace('\\', "/")
-    } else {
-        s.into_owned()
-    }
-}
-
-pub(super) fn str_sciezki(p: &Path) -> String {
-    system::pathlib(p.as_os_str()).to_string_lossy().into_owned()
-}
-
-pub(super) fn nazwa_pliku(p: &Path) -> String {
-    nazwa_path(p)
-}
-
-pub(super) fn rodzic(p: &Path) -> PathBuf {
-    rodzic_pathlib(p)
-}
-
-pub(super) fn z_nazwa(p: &Path, nazwa: &str) -> PathBuf {
-    zlacz(&rodzic_pathlib(p), nazwa)
-}
-
-pub(super) fn mtime_ns(meta: &std::fs::Metadata) -> i128 {
-    match meta.modified() {
-        Ok(t) => match t.duration_since(UNIX_EPOCH) {
-            Ok(d) => d.as_nanos() as i128,
-            Err(e) => -(e.duration().as_nanos() as i128),
-        },
-        Err(_) => 0,
-    }
-}
-
-pub(super) fn teraz_f64() -> f64 {
-    match crate::teraz().duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs_f64(),
-        Err(e) => -e.duration().as_secs_f64(),
-    }
-}
-
-/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
-pub(super) fn tempdir() -> PathBuf {
-    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
-        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            let p = system::pathlib(&v);
-            if p.is_dir() {
-                return p;
-            }
-        }
-    }
-    #[cfg(unix)]
-    {
-        for k in ["/tmp", "/var/tmp", "/usr/tmp"] {
-            let p = PathBuf::from(k);
-            if p.is_dir() {
-                return p;
-            }
-        }
-        PathBuf::from("/tmp")
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(p) = std::env::current_dir() {
-            return system::pathlib(p.as_os_str());
-        }
-        PathBuf::from(".")
-    }
-}
-
-fn hex_val(b: u8) -> Option<u8> {
-    match b {
-        b'0'..=b'9' => Some(b - b'0'),
-        b'a'..=b'f' => Some(b - b'a' + 10),
-        b'A'..=b'F' => Some(b - b'A' + 10),
-        _ => None,
-    }
-}
-
-/// `urllib.parse.unquote(s)` (UTF-8, `errors="replace"`, `+` zostaje).
-pub(super) fn unquote_py(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
-            && i + 2 < b.len()
-            && let (Some(a), Some(c)) = (hex_val(b[i + 1]), hex_val(b[i + 2]))
-        {
-            out.push(a * 16 + c);
-            i += 3;
-            continue;
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// `pydantic` float z zapytania (ASCII, bez podkreśleń; `.5`, `5.`, `inf`, `nan`).
