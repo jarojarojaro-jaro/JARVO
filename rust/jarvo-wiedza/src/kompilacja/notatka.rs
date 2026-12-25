@@ -818,6 +818,11 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         self.data_szkicu(szkic) < s
     }
 
+    /// Szkic nie stoi na słowach właściciela, a notatka to jego decyzja: jej streszczenia taki szkic nie zmienia.
+    fn cudze_w_decyzji(&self, stara: &Notatka, szkic: &Szkic, wynik: &Map<String, Value>) -> bool {
+        stara.typ() == "decyzja" && !self.od_wlasciciela(szkic, &tekst::tekst_lub_pusty(wynik.get("cytat")))
+    }
+
     pub(super) fn scal_aktualizacje(
         &self,
         stara: &Notatka,
@@ -867,7 +872,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
             return None;
         }
         let data = format!("{}: ", self.data_szkicu(szkic));
-        Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny, self.angielski))
+        let cudze = self.cudze_w_decyzji(stara, szkic, wynik);
+        Some(tekst::dopisz_zdania(stara, &nowe, &data, &opis, dawny, cudze, self.angielski))
     }
 
     pub(super) fn zapisz_klucze(&self, rel: &str, wynik: &Map<String, Value>, nowa: bool) -> Result<(), Blad> {
@@ -1080,7 +1086,9 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                     };
                     let data = format!("{}: ", self.data_szkicu(szkic));
                     let dawny = self.dawny(szkic, &stara_p);
-                    let (ns, nt) = tekst::dopisz_zdania(&stara_p, &nowe_zdania, &data, "", dawny, self.angielski);
+                    let cudze = self.cudze_w_decyzji(&stara_p, szkic, &wynik);
+                    let (ns, nt) =
+                        tekst::dopisz_zdania(&stara_p, &nowe_zdania, &data, "", dawny, cudze, self.angielski);
                     streszczenie = ns;
                     tresc = nt;
                     powod = format!("fakt o podmiocie dopisany do jego notatki; {powod}")
@@ -1107,7 +1115,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
                         typ = typ_starej;
                     }
                     let dawny = self.dawny(szkic, &stara_b);
-                    let (ns, nt) = tekst::dopisz_zdania(&stara_b, &nowe_zdania, "", "", dawny, self.angielski);
+                    let cudze = self.cudze_w_decyzji(&stara_b, szkic, &wynik);
+                    let (ns, nt) = tekst::dopisz_zdania(&stara_b, &nowe_zdania, "", "", dawny, cudze, self.angielski);
                     streszczenie = ns;
                     tresc = nt;
                     powod = format!("prawie ten sam tytuł co istniejąca notatka, dopisane nowe zdania; {powod}")

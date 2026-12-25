@@ -360,18 +360,21 @@ pub(super) fn nowe_zdania(n: &Notatka, tresc: &str) -> Vec<String> {
 }
 
 /// `_dopisz_zdania(n, nowe, data, opis, dawny)`; `angielski`: dopisek o poprzednim streszczeniu w języku właściciela.
+/// `cudze`: zdania nie są od właściciela, a notatka to jego decyzja: dopisują się z datą, ale streszczenie decyzji
+/// zostaje, także gdy nowe zdanie mówi o tym samym.
 pub(super) fn dopisz_zdania(
     n: &Notatka,
     nowe: &[String],
     data: &str,
     opis: &str,
     dawny: bool,
+    cudze: bool,
     angielski: bool,
 ) -> (String, String) {
     let stary = n.streszczenie.clone();
     let mut tresc = tresc_wlasciwa(n);
     let mut opis = opis.to_owned();
-    if !dawny && opis.is_empty() {
+    if !dawny && !cudze && opis.is_empty() {
         let tematy: Vec<HashSet<String>> = zdania(&stary).iter().map(|z| rdzenie(z)).collect();
         for zdanie in nowe {
             let r = rdzenie(zdanie);
@@ -446,5 +449,35 @@ mod testy_sciezek {
             assert_eq!(prop_sciezki(wynik.as_object().unwrap()), plik, "{od_modelu}");
         }
         assert_eq!(plik_kandydata(&json!({"sciezka": "podmioty/młyn kaszuby#Ceny"})), "podmioty/młyn kaszuby");
+    }
+}
+
+#[cfg(test)]
+mod testy_dopisania {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn cudze_zdanie_nie_podmienia_streszczenia_decyzji_wlasciciela() {
+        let decyzja = Notatka {
+            sciezka: "user/termin tortów".to_owned(),
+            tytul: "Termin tortów".to_owned(),
+            streszczenie: "Torty urodzinowe zamawia się 3 dni wcześniej".to_owned(),
+            fm: json!({"typ": "decyzja"}).as_object().cloned().unwrap(),
+            tresc: "# Termin tortów\n\n**Torty urodzinowe zamawia się 3 dni wcześniej.**\n\nUstalone w październiku.\n".to_owned(),
+            linki: Vec::new(),
+            slowa: 0,
+            mtime: 0.0,
+            rozmiar: 0,
+        };
+        let ze_strony = ["Torty urodzinowe zamawia się 7 dni wcześniej.".to_owned()];
+        let (opis, tresc) = dopisz_zdania(&decyzja, &ze_strony, "2026-12-25: ", "", false, true, false);
+        assert_eq!(opis, decyzja.streszczenie, "streszczenie decyzji zostaje");
+        assert!(tresc.ends_with("2026-12-25: Torty urodzinowe zamawia się 7 dni wcześniej."), "{tresc}");
+        assert!(!tresc.contains("Wcześniej:"), "{tresc}");
+        // to samo zdanie od właściciela zmienia stan, a stary idzie do treści jako poprzedni
+        let (opis, tresc) = dopisz_zdania(&decyzja, &ze_strony, "2026-12-25: ", "", false, false, false);
+        assert_eq!(opis, ze_strony[0]);
+        assert!(tresc.starts_with("Wcześniej: Torty urodzinowe zamawia się 3 dni wcześniej"), "{tresc}");
     }
 }
