@@ -2,7 +2,6 @@
 //! i procesy systemowe przez `jarvo_logika_instalacji::odinstalowanie`.
 
 pub(crate) use jarvo_fundament::wspolne::env_map;
-use std::any::Any;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, Write};
@@ -46,7 +45,6 @@ pub(crate) fn blad_i_do_akt(e: BladI) -> BladAkt {
                 pobierania: false,
                 oserror,
                 archivum: false,
-                slad: None,
             })
         }
     }
@@ -80,7 +78,6 @@ pub(crate) fn blad_od_do_akt(e: rdzen_od::BladOd) -> BladAkt {
             pobierania: false,
             oserror: w.oserror,
             archivum: false,
-            slad: None,
         }),
     }
 }
@@ -144,10 +141,6 @@ impl Otoczenie for OtoczenieNatywne {
 
     fn uruchom_w_tle(&mut self, argv: &[String], env: &Map<String, Value>, log: &Path) -> Result<Option<i32>, BladAkt> {
         uruchom_w_tle_natywne(argv, env, log)
-    }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
     }
 }
 
@@ -213,9 +206,5 @@ impl Zaplecze for ZapleczeNatywne {
 
     fn pid(&mut self) -> Result<i32, BladAkt> {
         Ok(i32::try_from(std::process::id()).unwrap_or(i32::MAX))
-    }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
     }
 }

@@ -815,7 +815,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: false,
                 oserror: false,
                 archivum: true,
-                slad: None,
             })),
             Err(Blad::Komunikat {
                 rodzaj: Rodzaj::BadZip,
@@ -826,7 +825,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: false,
                 oserror: false,
                 archivum: true,
-                slad: None,
             })),
             Err(Blad::Komunikat {
                 rodzaj: Rodzaj::Pobieranie,
@@ -837,7 +835,6 @@ impl Zaleznosci for ZaleznosciNatywne {
                 pobierania: true,
                 oserror: false,
                 archivum: false,
-                slad: None,
             })),
             Err(e) => Err(BladAkt::Blad(e)),
         }

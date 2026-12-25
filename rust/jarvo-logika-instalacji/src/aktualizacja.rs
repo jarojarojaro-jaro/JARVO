@@ -5,7 +5,6 @@
 
 pub use crate::odinstalowanie::Przerwanie;
 use jarvo_fundament::wspolne::wartosc_lub;
-use std::any::Any;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::fmt;
@@ -87,7 +86,7 @@ pub const PRACA_SWIEZA_S: f64 = 120.0;
 pub const MAX_PLIKU: usize = 1 << 20;
 pub const GRANICA: &str = "\"'` \t,;=()[]{}<>";
 
-/// Błąd wywołania Pythona albo sąsiada spoza rdzenia (typ i treść jak wyjątek Pythona).
+/// Błąd sąsiada spoza rdzenia (typ i treść jak wyjątek Pythona).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Wywolanie {
     pub typ: String,
@@ -95,7 +94,6 @@ pub struct Wywolanie {
     pub pobierania: bool,
     pub oserror: bool,
     pub archivum: bool,
-    pub slad: Option<String>,
 }
 
 /// Błąd funkcji aktualizacji: błąd rdzenia, przerwanie sygnałem albo wyjątek sąsiada.
@@ -169,14 +167,6 @@ impl BladAkt {
             BladAkt::Wywolanie(w) => w.tekst.clone(),
         }
     }
-
-    /// Pelny slad wyjatku Pythona zlapany przy wywolaniu sasiada.
-    pub fn slad(&self) -> Option<&str> {
-        match self {
-            BladAkt::Wywolanie(w) => w.slad.as_deref(),
-            _ => None,
-        }
-    }
 }
 
 impl From<Blad> for BladAkt {
@@ -219,7 +209,6 @@ pub trait Otoczenie {
     fn zegar(&mut self) -> Result<f64, BladAkt>;
     fn czekaj(&mut self, sekundy: f64, przerwanie: &mut Przerwanie<'_>) -> Result<(), BladAkt>;
     fn uruchom_w_tle(&mut self, argv: &[String], env: &Map<String, Value>, log: &Path) -> Result<Option<i32>, BladAkt>;
-    fn jako_any(&self) -> &dyn Any;
 }
 
 /// Zaplecze odinstalowania (jarvo/odinstalowanie.Zaplecze): procesy, polecenia i ich wyjście.
@@ -243,7 +232,6 @@ pub trait Zaplecze {
     ) -> Result<(i32, String), BladAkt>;
     fn sesja(&mut self, pid: i32) -> Result<Option<i64>, BladAkt>;
     fn pid(&mut self) -> Result<i32, BladAkt>;
-    fn jako_any(&self) -> &dyn Any;
 }
 
 /// Zadanie HTTP przygotowane przez rdzeń (naglowki normalne i klucz tylko do API, bez przekierowania).
@@ -2816,7 +2804,7 @@ pub fn podlog_przebiegu(wsp: &WspolneRef, tekst: &str) -> Result<(), BladAkt> {
     log_przebiegu(wsp, &format!("    {tekst}"))
 }
 
-/// Zapis gotowego sladu (np. z `traceback.format_exc()`) do pliku logu, bez klucza.
+/// Zapis śladu do pliku logu, bez klucza.
 pub fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
     let u = wsp.borrow().u.clone();
     if !u.logi.is_dir() {
@@ -2830,17 +2818,13 @@ pub fn slad_przebiegu_tekst(wsp: &WspolneRef, tekst: &str) {
     }
 }
 
-/// Ślad wywołania Pythona lub stos obsługi błędu rdzenia trafia wyłącznie do dziennika.
+/// Stos obsługi błędu trafia wyłącznie do dziennika.
 fn przebieg_slad(p: &Przebieg, blad: &BladAkt) {
-    if let Some(slad) = blad.slad() {
-        slad_przebiegu_tekst(&p.wspolne, slad);
-    } else {
-        let stos = std::backtrace::Backtrace::force_capture();
-        let typ = blad.typ();
-        let tekst = blad.tekst();
-        let opis = format!("Traceback (most recent call last):\n{stos}\n{typ}: {tekst}\n");
-        slad_przebiegu_tekst(&p.wspolne, &opis);
-    }
+    let stos = std::backtrace::Backtrace::force_capture();
+    let typ = blad.typ();
+    let tekst = blad.tekst();
+    let opis = format!("Traceback (most recent call last):\n{stos}\n{typ}: {tekst}\n");
+    slad_przebiegu_tekst(&p.wspolne, &opis);
 }
 
 /// Opcje utworzenia przebiegu aktualizacji.
@@ -4808,9 +4792,6 @@ mod testy {
             self.uruchomienia.push((argv.to_vec(), env.clone(), log.to_path_buf()));
             Ok(self.pid)
         }
-        fn jako_any(&self) -> &dyn Any {
-            self
-        }
     }
 
     struct TestZ {
@@ -4891,9 +4872,6 @@ mod testy {
         }
         fn pid(&mut self) -> Result<i32, BladAkt> {
             Ok(self.pid)
-        }
-        fn jako_any(&self) -> &dyn Any {
-            self
         }
     }
 
@@ -5492,7 +5470,6 @@ mod testy {
             pobierania: false,
             oserror: false,
             archivum: true,
-            slad: None,
         })));
         let mut pr = || Ok(());
         let mut logi2 = Vec::new();
@@ -6153,15 +6130,12 @@ mod testy {
         )
         .unwrap();
         *p.wspolne.borrow().klucz.lock().unwrap() = Some("sekret123".to_owned());
-        let slad = "Traceback (most recent call last):\n  File \"x.py\", line 1, in <module>\n\
-                    ValueError: zly sekret123\n";
         let e = BladAkt::Wywolanie(Wywolanie {
             typ: "ValueError".into(),
             tekst: "zly sekret123".into(),
             pobierania: false,
             oserror: false,
             archivum: false,
-            slad: Some(slad.to_owned()),
         });
         przebieg_slad(&p, &e);
         let tekst = fs::read_to_string(u.logi.join(LOG)).unwrap();

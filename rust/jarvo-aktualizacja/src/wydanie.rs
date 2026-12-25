@@ -716,9 +716,6 @@ fn oczysc_blad(e: BladAkt, klucz: Option<&str>) -> BladAkt {
         BladAkt::Przerwanie => BladAkt::Przerwanie,
         BladAkt::Wywolanie(mut w) => {
             w.tekst = bez_klucza(&w.tekst, klucz);
-            if let Some(slad) = &mut w.slad {
-                *slad = bez_klucza(slad, klucz);
-            }
             BladAkt::Wywolanie(w)
         }
     }
