@@ -451,6 +451,26 @@ fn ov_nazwa(kod: &str) -> &'static str {
     OV_NAZWY.iter().find(|(k, _)| *k == kod).map(|(_, v)| *v).unwrap_or("")
 }
 
+/// Nagłówki z odpowiedzi z tokenem aplikacji; token trafia do `plik`, żeby starczył do końca swojej ważności.
+fn ov_token(json: &Value, cid: String, plik: &Path, teraz: f64) -> Vec<(String, String)> {
+    let token = json.get("access_token").and_then(Value::as_str).unwrap_or("");
+    if token.is_empty() {
+        eprintln!("ℹ Openverse: odpowiedź bez tokenu aplikacji, szukam bez klucza.");
+        return Vec::new();
+    }
+    let wygasa = json.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
+    let mut m = Map::new();
+    m.insert("id".to_owned(), Value::String(cid));
+    m.insert("token".to_owned(), Value::String(token.to_owned()));
+    m.insert("do".to_owned(), num(teraz + wygasa));
+    let tekst = fjson::dumps(&Value::Object(m), true, false, None);
+    // Nowy plik z prawami 0600 od początku; na Windows dostęp tylko dla właściciela ustawia druga funkcja.
+    if przenosne::zapisz_atomowo(plik, tekst.as_bytes(), Some(0o600), 10).is_ok() {
+        let _ = wl::tylko_dla_wlasciciela(plik);
+    }
+    vec![("Authorization".to_owned(), format!("Bearer {token}"))]
+}
+
 fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
     let cid = std::env::var("OPENVERSE_CLIENT_ID")
         .unwrap_or_default()
@@ -473,7 +493,7 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
         let do_czas = t.get("do").and_then(Value::as_f64).unwrap_or(0.0);
         if id == cid.as_str()
             && do_czas > teraz + 60.0
-            && let Some(token) = t.get("token").and_then(Value::as_str)
+            && let Some(token) = t.get("token").and_then(Value::as_str).filter(|x| !x.is_empty())
         {
             return Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))]);
         }
@@ -505,19 +525,7 @@ fn ov_naglowki() -> Wynik<Vec<(String, String)>> {
                     return Ok(Vec::new());
                 }
             };
-            let token = json
-                .get("access_token")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .to_owned();
-            let wygasa = json.get("expires_in").and_then(Value::as_f64).unwrap_or(3600.0);
-            let mut m = Map::new();
-            m.insert("id".to_owned(), Value::String(cid));
-            m.insert("token".to_owned(), Value::String(token.clone()));
-            m.insert("do".to_owned(), num(teraz + wygasa));
-            let _ = fs::write(&plik, fjson::dumps(&Value::Object(m), true, false, None));
-            let _ = wl::tylko_dla_wlasciciela(&plik);
-            Ok(vec![("Authorization".to_owned(), format!("Bearer {token}"))])
+            Ok(ov_token(&json, cid, &plik, teraz))
         }
         Err(e) => {
             let opis = match e {
@@ -1491,5 +1499,27 @@ mod testy {
         let (plik, _) = download(&ujecie, "9:16", "wideo", None).unwrap();
         assert_eq!(fs::metadata(&plik).unwrap().len(), 300_000);
         assert_eq!(download_any("pexels:7", "9:16", "wideo", None).unwrap().0, plik);
+    }
+
+    #[test]
+    fn token_openverse_widzi_tylko_wlasciciel_a_pusty_nie_jest_kluczem() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let t = Katalog::nowy();
+        let plik = t.sciezka().join("openverse-token.json");
+        assert!(ov_token(&json!({"expires_in": 60}), "app".to_owned(), &plik, 0.0).is_empty());
+        assert!(!plik.exists());
+
+        fs::write(&plik, "stary").unwrap();
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o644)).unwrap();
+        let mut obcy = fs::File::open(&plik).unwrap();
+        let odpowiedz = json!({"access_token": "tajny-token", "expires_in": 60});
+        let naglowki = ov_token(&odpowiedz, "app".to_owned(), &plik, 0.0);
+        assert_eq!(naglowki[0].1, "Bearer tajny-token");
+        assert!(fs::read_to_string(&plik).unwrap().contains("tajny-token"));
+        assert_eq!(fs::metadata(&plik).unwrap().permissions().mode() & 0o777, 0o600);
+        let mut widzi = String::new();
+        obcy.read_to_string(&mut widzi).unwrap();
+        assert_eq!(widzi, "stary", "kto otworzył plik wcześniej, przeczytał token");
     }
 }
