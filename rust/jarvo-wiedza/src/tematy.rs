@@ -683,7 +683,7 @@ mod testy {
         let n = sk.wczytaj(&cel).unwrap();
         sk.zapisz_plik(&cel, &sklej(&n.fm, &n.tresc.replace("## Wpisy\n", "## Starsze\n"))).unwrap();
         let druga = vec!["- 2026-11-20 · Pomiar 2 dał 1002 trafienia.".to_owned()];
-        assert_eq!(odloz_do_dziennika(&sk, temat, "Pamięć i mózg", &druga).unwrap(), [cel.clone()]);
+        assert_eq!(odloz_do_dziennika(&sk, temat, "Pamięć i mózg", &druga).unwrap(), vec![cel.clone()]);
         let tresc = sk.wczytaj(&cel).unwrap().tresc;
         for linia in pierwsza.iter().chain(&druga) {
             assert!(tresc.contains(linia.as_str()), "{linia}\n{tresc}");
