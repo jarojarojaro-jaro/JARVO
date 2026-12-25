@@ -3983,7 +3983,7 @@ fn klatki_do_f64(klatki: i64, fps: i64) -> f64 {
 fn kapitalizuj(s: &str) -> String {
     let mut znaki = s.chars();
     match znaki.next() {
-        Some(z) => z.to_uppercase().chain(znaki.flat_map(|x| x.to_lowercase())).collect(),
+        Some(z) => z.to_uppercase().chain(znaki).collect(),
         None => String::new(),
     }
 }
@@ -5320,5 +5320,10 @@ mod testy {
                 .iter()
                 .all(|z| z["src"].as_object().is_some())
         );
+    }
+
+    #[test]
+    fn nazwa_pliku_w_komunikacie_zachowuje_wielkie_litery() {
+        assert_eq!(kapitalizuj("audio Wywiad ABC.wav (a1)"), "Audio Wywiad ABC.wav (a1)");
     }
 }
