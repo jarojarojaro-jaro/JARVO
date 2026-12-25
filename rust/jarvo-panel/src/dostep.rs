@@ -722,9 +722,15 @@ fn origin_dobry(origin: &str, hosty: &[String]) -> bool {
     hosty.iter().any(|h| h == &nazwa)
 }
 
-/// Cel po zalogowaniu (jak `is_safe_next_path`): ścieżka strony, nie `/api` i nie trasy logowania.
+/// Cel po zalogowaniu: ścieżka strony, nie `/api` i nie trasy logowania. `\` przeglądarka czyta jak `/`, a znaki
+/// sterujące pomija, więc `/\zly.example` to obca strona.
 fn bezpieczny_next(sciezka: &str, zapytanie: &str) -> String {
-    if !sciezka.starts_with('/') || sciezka.starts_with("//") || sciezka == "/api" || sciezka.starts_with("/api/") {
+    if !sciezka.starts_with('/')
+        || sciezka.starts_with("//")
+        || sciezka.contains(|c: char| c == '\\' || c.is_control())
+        || sciezka == "/api"
+        || sciezka.starts_with("/api/")
+    {
         return String::new();
     }
     if sciezka.starts_with("/login") || sciezka.starts_with("/auth/") {

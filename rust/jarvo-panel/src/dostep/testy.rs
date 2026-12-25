@@ -1240,3 +1240,29 @@ async fn bilet_przechodzi_brame_bez_ciasteczka() {
         assert_eq!(status != StatusCode::UNAUTHORIZED, oczekiwany, "{uri}");
     }
 }
+
+/// Przeglądarka czyta `\` jak `/`, więc `/\zly.example` to obca strona.
+#[tokio::test]
+async fn po_zalogowaniu_zostaje_sie_w_panelu() {
+    let stan = nowy_stan("");
+    let host = format!("{ADRES}:{PORT}");
+    let naglowki = [("host", host.as_str())];
+    for next in ["/\\zly.example", "/\\/zly.example", "/x\\y", "/\u{b}/zly.example"] {
+        zapisz_klucz(&stan.sc, KOD, teraz_za(3600));
+        let cialo = json!({"provider": "jarvo", "username": "klucz", "password": KOD, "next": next}).to_string();
+        let (status, _, tresc) = zapytaj(
+            &stan.app,
+            "POST",
+            "/auth/password-login",
+            &naglowki,
+            cialo.as_bytes(),
+            "192.0.2.10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let odp: Value = serde_json::from_slice(&tresc).expect("JSON");
+        assert_eq!(odp["next"], "/", "{next:?}");
+    }
+    let (_, naglowki, _) = zapytaj(&stan.app, "GET", "/%5Czly.example", &naglowki, b"", "192.0.2.10").await;
+    assert_eq!(wartosci_naglowka(&naglowki, "location"), vec!["/login"]);
+}
