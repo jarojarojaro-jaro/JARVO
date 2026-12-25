@@ -597,23 +597,35 @@ fn z_wyniku_gita(out: Output) -> WynikGita {
     }
 }
 
-/// Commit bieżącego stanu i wypchnięcie na gałąź `jarvo/ci` (nie main właściciela).
-pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, BladIos> {
-    let token = token()?;
-    let basic = base64_koduj(format!("x-access-token:{token}").as_bytes());
-    let env = [
-        ("GIT_CONFIG_COUNT", "1".to_owned()),
-        ("GIT_CONFIG_KEY_0", "http.https://github.com/.extraheader".to_owned()),
-        ("GIT_CONFIG_VALUE_0", format!("AUTHORIZATION: basic {basic}")),
-        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
-    ];
-    if !app.join(".git").exists() {
-        git(app, &env, &["init", "-q"], przerwanie)?;
+fn git_udany(r: &WynikGita, co: &str) -> Result<(), BladIos> {
+    if r.returncode == 0 {
+        return Ok(());
     }
-    git(app, &env, &["add", "-A"], przerwanie)?;
-    git(
+    let stderr = system::py_strip(&r.stderr);
+    let znaki: Vec<char> = stderr.chars().collect();
+    let start = znaki.len().saturating_sub(400);
+    let koncowka: String = znaki[start..].iter().collect();
+    Err(BladIos::Runtime(format!("git {co}: {koncowka}")))
+}
+
+/// Commit bieżącego stanu, gdy jest co zatwierdzić. Nieudany krok to błąd: CI ruszyłoby na starym kodzie.
+fn zatwierdz(
+    app: &Path,
+    env: &[(&str, String)],
+    przerwanie: &mut dyn FnMut() -> io::Result<()>,
+) -> Result<(), BladIos> {
+    if !app.join(".git").exists() {
+        git_udany(&git(app, env, &["init", "-q"], przerwanie)?, "init")?;
+    }
+    git_udany(&git(app, env, &["add", "-A"], przerwanie)?, "add")?;
+    let r = git(app, env, &["diff", "--cached", "--quiet"], przerwanie)?;
+    if r.returncode != 1 {
+        // 0: nic do zatwierdzenia, reszta to błąd
+        return git_udany(&r, "diff");
+    }
+    let r = git(
         app,
-        &env,
+        env,
         &[
             "-c",
             "user.name=Jarvo",
@@ -626,16 +638,23 @@ pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Resu
         ],
         przerwanie,
     )?;
+    git_udany(&r, "commit")
+}
+
+/// Commit bieżącego stanu i wypchnięcie na gałąź `jarvo/ci` (nie main właściciela).
+pub fn wypchnij(app: &Path, repo: &str, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, BladIos> {
+    let token = token()?;
+    let basic = base64_koduj(format!("x-access-token:{token}").as_bytes());
+    let env = [
+        ("GIT_CONFIG_COUNT", "1".to_owned()),
+        ("GIT_CONFIG_KEY_0", "http.https://github.com/.extraheader".to_owned()),
+        ("GIT_CONFIG_VALUE_0", format!("AUTHORIZATION: basic {basic}")),
+        ("GIT_TERMINAL_PROMPT", "0".to_owned()),
+    ];
+    zatwierdz(app, &env, przerwanie)?;
     let url = format!("https://github.com/{repo}.git");
     let refspec = format!("HEAD:refs/heads/{GALAZ}");
-    let r = git(app, &env, &["push", "--force", &url, &refspec], przerwanie)?;
-    if r.returncode != 0 {
-        let stderr = system::py_strip(&r.stderr);
-        let znaki: Vec<char> = stderr.chars().collect();
-        let start = znaki.len().saturating_sub(400);
-        let koncowka: String = znaki[start..].iter().collect();
-        return Err(BladIos::Runtime(format!("git push: {koncowka}")));
-    }
+    git_udany(&git(app, &env, &["push", "--force", &url, &refspec], przerwanie)?, "push")?;
     let r = git(app, &env, &["rev-parse", "HEAD"], przerwanie)?;
     Ok(system::py_strip(&r.stdout).to_owned())
 }
@@ -1750,6 +1769,42 @@ mod testy {
                 Ok(())
             }
         }
+    }
+
+    #[test]
+    fn nieudany_commit_nie_puszcza_starego_kodu() {
+        let t = Katalog::nowy();
+        let app = t.sciezka().join("app");
+        fs::create_dir_all(&app).unwrap();
+        let mut bez = bez_przerwania();
+        let glowa = |bez: &mut dyn FnMut() -> io::Result<()>| {
+            git(&app, &[], &["rev-parse", "HEAD"], bez).unwrap().stdout
+        };
+        fs::write(app.join("a.js"), "1").unwrap();
+        zatwierdz(&app, &[], &mut bez).unwrap();
+        let pierwszy = glowa(&mut bez);
+        zatwierdz(&app, &[], &mut bez).expect("bez zmian nie ma czego zatwierdzać i to nie błąd");
+        assert_eq!(glowa(&mut bez), pierwszy);
+
+        fs::write(app.join("a.js"), "2").unwrap();
+        // inny git trzyma indeks: `git add` pada
+        fs::write(app.join(".git/index.lock"), "").unwrap();
+        let blad = zatwierdz(&app, &[], &mut bez).unwrap_err();
+        assert!(matches!(&blad, BladIos::Runtime(m) if m.contains("git add") && m.contains("index.lock")), "{blad:?}");
+        fs::remove_file(app.join(".git/index.lock")).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let hak = app.join(".git/hooks/pre-commit");
+            fs::create_dir_all(hak.parent().unwrap()).unwrap();
+            fs::write(&hak, "#!/bin/sh\necho 'lint: błąd' >&2\nexit 1\n").unwrap();
+            fs::set_permissions(&hak, fs::Permissions::from_mode(0o755)).unwrap();
+            let blad = zatwierdz(&app, &[], &mut bez).unwrap_err();
+            assert!(matches!(&blad, BladIos::Runtime(m) if m.contains("git commit") && m.contains("lint")), "{blad:?}");
+            fs::remove_file(&hak).unwrap();
+        }
+        zatwierdz(&app, &[], &mut bez).unwrap();
+        assert_ne!(glowa(&mut bez), pierwszy);
     }
 
     #[test]
