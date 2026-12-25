@@ -24,8 +24,6 @@ use jarvo_fundament::sciezka::zlacz;
 use jarvo_fundament::system;
 use jarvo_fundament::{sen_z_przerwaniem, sprawdz_przerwanie};
 
-/// Domyślna etykieta silnika.
-pub const ETYKIETA: &str = "?";
 /// Proces w osobnej grupie: Stop i zamknięcie sięgają też jego potomków.
 pub const NOWA_GRUPA: bool = true;
 /// Czas na wyjście procesu w `kod` (sekundy).
@@ -164,16 +162,6 @@ pub fn usun_prompt(plik: &Path) -> Result<(), Blad> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(Blad::systemu(e, &p)),
     }
-}
-
-/// Katalog roboczy procesu: `w.cwd`, gdy istnieje, inaczej `Path.home()`.
-pub fn cwd(w_cwd: Option<&Path>) -> Result<PathBuf, Blad> {
-    if let Some(p) = w_cwd
-        && p.is_dir()
-    {
-        return Ok(system::pathlib(p.as_os_str()));
-    }
-    system::dom()
 }
 
 fn wstaw_do_env(env: &mut Vec<(OsString, OsString)>, klucz: OsString, wartosc: OsString) {
@@ -590,7 +578,6 @@ struct StanProcesu {
 #[derive(Debug)]
 pub struct Proces {
     pid: u32,
-    nowa_grupa: bool,
     stan: Mutex<StanProcesu>,
 }
 
@@ -633,7 +620,6 @@ impl Proces {
         Ok((
             Proces {
                 pid,
-                nowa_grupa,
                 stan: Mutex::new(StanProcesu {
                     dziecko: Some(dziecko),
                     kod: None,
@@ -646,10 +632,6 @@ impl Proces {
 
     pub fn pid(&self) -> u32 {
         self.pid
-    }
-
-    pub fn nowa_grupa(&self) -> bool {
-        self.nowa_grupa
     }
 
     /// Kod wyjścia, gdy proces już się skończył; `None`, gdy jeszcze żyje.

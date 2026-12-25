@@ -9,7 +9,7 @@ use crate::grok::{self, wartosc_tekstu};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -31,8 +31,6 @@ pub const CZEKAJ_BLOKADY_S: f64 = 60.0;
 pub const KROK_BLOKADY_S: f64 = 0.2;
 /// Komunikat `Odmowa` po zajętej blokadzie konta.
 pub const ZAJETE: &str = "agy zajęte przez inną rozmowę";
-/// Elementy ścieżki blokady konta względem katalogu domowego.
-pub const BLOKADA_DOMYSLNA: [&str; 3] = [".jarvo", "silniki", "agy.lock"];
 /// Wzór nagłówka `run_command` z kodem wyjścia i opcjonalnym wyjściem.
 pub const WZOR_WYNIKU: &str =
     r"(?s)\ACommand exited with code (-?\d+)\.\n\n(?:Command output:\n(.*)|No output from the command\.\s*)\z";
@@ -69,11 +67,6 @@ pub fn wynik_polecenia(surowy: &str) -> (String, bool) {
         tekst.push_str(&kod);
     }
     (tekst, blad)
-}
-
-/// `Path.home() / ".jarvo" / "silniki" / "agy.lock"`.
-pub fn blokada_domyslna() -> Result<PathBuf, Blad> {
-    Ok(zlacz_wiele(&system::dom()?, &BLOKADA_DOMYSLNA))
 }
 
 /// Tłumacz zdarzeń agy na bazowym tłumaczu Groka: pamięta, czy w turze była delta i które narzędzia są w toku.
@@ -538,7 +531,6 @@ mod testy {
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or(zapas);
         assert_eq!(ust.program, oczekiwany);
-        assert_eq!(blokada_domyslna().unwrap(), zlacz_wiele(&dom, &BLOKADA_DOMYSLNA));
     }
 
     #[cfg(unix)]
