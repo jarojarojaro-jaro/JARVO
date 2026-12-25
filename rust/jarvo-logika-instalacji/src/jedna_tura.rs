@@ -487,11 +487,7 @@ pub fn czytaj_stdout(
         let Ok(e) = serde_json::from_str::<Value>(&linia) else {
             continue;
         };
-        let zdarzenia = if e.is_object() {
-            tl.zdarzenie(&e)
-        } else {
-            Vec::new()
-        };
+        let zdarzenia = if e.is_object() { tl.zdarzenie(&e) } else { Vec::new() };
         let model = tl.model();
         if !model.is_empty() {
             stan.lock().unwrap_or_else(|e| e.into_inner()).model = model;
@@ -982,9 +978,7 @@ mod testy {
         let stan = Mutex::new(stan);
         let kolejka = Kolejka::nowa();
         let czytnik = CzytnikLinii::nowy(io::Cursor::new(b"".to_vec()));
-        let mut tl = TlumaczTest {
-            model: String::new(),
-        };
+        let mut tl = TlumaczTest { model: String::new() };
         let mut przerwanie = || -> io::Result<()> { Ok(()) };
         czytaj_stdout(czytnik, &stan, &kolejka, &mut tl, &mut przerwanie).unwrap();
         let zdarzenie = kolejka.odbierz(0.0, &mut przerwanie).unwrap().unwrap();
