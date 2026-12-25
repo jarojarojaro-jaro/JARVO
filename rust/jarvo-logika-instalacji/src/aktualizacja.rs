@@ -5385,7 +5385,7 @@ mod testy {
                 .collect()
         }
         fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool {
-            tekst.contains(&tekst_sciezki(katalog))
+            crate::odinstalowanie::zawiera_sciezke(tekst, katalog)
         }
         fn api(&mut self) -> Result<String, BladAkt> {
             Ok(self.api.clone())
@@ -6109,16 +6109,20 @@ mod testy {
 
     #[test]
     fn odwolanie_w_linii_ze_znakiem_rosnacym_po_zmianie_wielkosci() {
-        let k = Path::new("/p/app/0123456789ab");
-        let linia = format!("{} \"/p/app/0123456789ab/bin\"", "İ".repeat(60));
+        let k = if cfg!(windows) {
+            "C:/p/app/0123456789ab"
+        } else {
+            "/p/app/0123456789ab"
+        };
+        let linia = format!("{} \"{k}/bin\"", "İ".repeat(60));
         let mut d = TestD::nowy();
         let mut pr = || Ok(());
         let mut ctx = Kontekst {
             d: &mut d,
             przerwanie: &mut pr,
         };
-        let wynik = odwolanie_do(&mut ctx, k, &[("plik".to_owned(), 1, linia)]).unwrap();
-        assert_eq!(wynik.unwrap().2, "/p/app/0123456789ab/bin");
+        let wynik = odwolanie_do(&mut ctx, Path::new(k), &[("plik".to_owned(), 1, linia)]).unwrap();
+        assert_eq!(wynik.unwrap().2, format!("{k}/bin"));
     }
 
     #[test]
