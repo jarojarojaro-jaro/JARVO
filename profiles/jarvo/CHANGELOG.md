@@ -187,6 +187,7 @@
 - Wideograf wycina elementy z zielonego tła także ze zdjęć JPG i WebP, nie tylko z PNG.
 - Przebudowanie jednej rolki nie kasuje z KLIPY.md opisów pozostałych, a literówka w nazwie rolki daje błąd z listą nazw.
 - Po podmianie muzyki albo nagrania lektora pod tą samą nazwą film dostaje nowy dźwięk.
+- W filmie z lektorem muzyka gra do końca i cichnie, zamiast urwać się razem z ostatnim słowem.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

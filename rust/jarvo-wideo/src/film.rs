@@ -1814,7 +1814,10 @@ fn mix_audio(
             fc.push(format!(
                 "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume={music_vol:.3},atrim=0:{total:.3},{fade_out}[mv]"
             ));
-            fc.push("[0:a]aresample=48000,aformat=channel_layouts=stereo,asplit=2[v1][v2]".to_owned());
+            // Lektor dopełniony ciszą do końca filmu: bez tego muzyka urywa się razem z nim, przed wyciszeniem.
+            fc.push(format!(
+                "[0:a]aresample=48000,aformat=channel_layouts=stereo,apad=whole_dur={total:.3},asplit=2[v1][v2]"
+            ));
             fc.push("[mv][v1]sidechaincompress=threshold=0.03:ratio=10:attack=15:release=350[md]".to_owned());
             fc.push(format!("[v2][md]amix=inputs=2:duration=first:normalize=0,{norm}[aout]"));
         } else {
@@ -4985,5 +4988,35 @@ mod testy {
         assert_eq!(dzwiek(), pierwszy, "ten sam plik złożony od nowa korzysta z pamięci");
         lavfi("sine=frequency=900:duration=2", &[], &muzyka);
         assert_ne!(dzwiek(), pierwszy);
+    }
+
+    #[test]
+    fn muzyka_gra_po_lektorze_i_cichnie_na_koncu() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let (lektor, muzyka) = (t.sciezka().join("lektor.wav"), t.sciezka().join("muzyka.wav"));
+        lavfi("sine=frequency=300:duration=1", &[], &lektor);
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        let wynik = mix_audio(Some(&lektor), Some(&muzyka), 1.0, 4.0, t.sciezka()).unwrap();
+        let bajty = fs::read(wynik).unwrap();
+        // 48 kHz, stereo, 16 bitów. Lektor kończy się po sekundzie, wyciszenie zaczyna się 1,5 s przed końcem.
+        let szczyt = |od: f64, do_: f64| {
+            let b = |s: f64| ((s * 48_000.0) as usize * 4).min(bajty.len());
+            let probki = bajty[b(od)..b(do_)].as_chunks::<2>().0;
+            probki
+                .iter()
+                .map(|p| i16::from_le_bytes(*p).unsigned_abs())
+                .max()
+                .unwrap_or(0)
+        };
+        assert!(szczyt(1.8, 2.3) > 500, "cisza po lektorze: {} B dźwięku", bajty.len());
+        assert!(szczyt(3.9, 4.0) * 4 < szczyt(1.8, 2.3), "muzyka nie cichnie na końcu");
+        assert!(
+            bajty.len() >= 4 * 48_000 * 4,
+            "dźwięk krótszy niż film: {} B",
+            bajty.len()
+        );
     }
 }
