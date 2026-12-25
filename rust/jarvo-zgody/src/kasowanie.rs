@@ -3651,11 +3651,16 @@ mod testy {
         }))
     }
 
-    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic.
+    /// Decyzja strażnika dla polecenia terminala w trybie „pytaj”: `block`, prośba o zgodę albo nic. Polecenie rusza w
+    /// katalogu tymczasowym: bez katalogu roboczego każda ścieżka względna byłaby nieznana, więc zablokowana.
     fn decyzja(polecenie: &str) -> String {
         let _k = hermes();
         let m = crate::sciezki::miejsca("pytaj", None, false);
-        let w = crate::decyzje::terminal(&serde_json::json!({"command": polecenie}), &m, "");
+        let w = crate::decyzje::terminal(
+            &serde_json::json!({"command": polecenie, "workdir": std::env::temp_dir().to_string_lossy()}),
+            &m,
+            "",
+        );
         w.map_or_else(|| "nic".to_owned(), |w| w["action"].as_str().unwrap_or("?").to_owned())
     }
 
@@ -4005,6 +4010,7 @@ mod testy {
                 "cmd /c \"if exist /home/ktos/.ssh echo jest\"",
                 "cmd /c \"cd /d /home/ktos & dir\"",
                 "cmd <<'EOF'\ndir\nEOF",
+                "cmd <<'EOF'\n@echo off\nsetlocal\nif exist dist (\n  rd /s /q dist\n) else (\n  echo brak (dist)\n)\nfor %%f in (*.tmp) do del \"%%f\"\nnpm run build > build.log 2>&1\nEOF",
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
@@ -4067,6 +4073,8 @@ mod testy {
                 "powershell -c '# Remove-Item -Recurse ~'",
                 "powershell -c '<# Remove-Item -Recurse ~ #> Get-Date'",
                 "powershell -c 'iex \"Get-Date\"'",
+                // zwykły skrypt budowy
+                "powershell <<'EOF'\nparam([string]$Cel = \"dist\")\n$ErrorActionPreference = \"Stop\"\n$h = @{ a = 1; b = 'x' }\nif (Test-Path dist) { Remove-Item -Recurse -Force dist }\nfor ($i = 0; $i -lt 3; $i++) { Write-Host \"próba $($i + 1)\" }\nnpm run build 2>&1 | Tee-Object build.log\nInvoke-RestMethod http://127.0.0.1 -Body ($h | ConvertTo-Json) > $null\nEOF",
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
