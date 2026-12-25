@@ -803,127 +803,38 @@ fn bez_ansi(dane: &[u8]) -> String {
     system::py_split(bez.as_ref()).collect::<Vec<_>>().join(" ")
 }
 
-// ---- dopasowanie nazwy miesiąca jak difflib.get_close_matches(cutoff=0.6) ----
-
+/// Długość najdłuższego wspólnego podciągu liter.
 #[cfg(unix)]
-fn najdluzszy_blok(
-    a: &[char],
-    b: &[char],
-    b2j: &HashMap<char, Vec<usize>>,
-    alo: usize,
-    ahi: usize,
-    blo: usize,
-    bhi: usize,
-) -> (usize, usize, usize) {
-    let mut besti = alo;
-    let mut bestj = blo;
-    let mut bestsize = 0usize;
-    let mut j2len: HashMap<usize, usize> = HashMap::new();
-    for (i, znak) in a.iter().enumerate().take(ahi).skip(alo) {
-        let mut nowe: HashMap<usize, usize> = HashMap::new();
-        if let Some(js) = b2j.get(znak) {
-            for &j in js {
-                if j < blo {
-                    continue;
-                }
-                if j >= bhi {
-                    break;
-                }
-                let k = j2len.get(&j.wrapping_sub(1)).copied().unwrap_or(0) + 1;
-                nowe.insert(j, k);
-                if k > bestsize {
-                    besti = i + 1 - k;
-                    bestj = j + 1 - k;
-                    bestsize = k;
-                }
-            }
-        }
-        j2len = nowe;
-    }
-    while besti > alo && bestj > blo && a[besti - 1] == b[bestj - 1] {
-        besti -= 1;
-        bestj -= 1;
-        bestsize += 1;
-    }
-    while besti + bestsize < ahi && bestj + bestsize < bhi && a[besti + bestsize] == b[bestj + bestsize] {
-        bestsize += 1;
-    }
-    (besti, bestj, bestsize)
-}
-
-#[cfg(unix)]
-fn wspolne_znaki(a: &[char], b: &[char]) -> usize {
-    let mut b2j: HashMap<char, Vec<usize>> = HashMap::new();
-    for (j, &z) in b.iter().enumerate() {
-        b2j.entry(z).or_default().push(j);
-    }
-    let mut kolejka = vec![(0usize, a.len(), 0usize, b.len())];
-    let mut bloki: Vec<(usize, usize, usize)> = Vec::new();
-    while let Some((alo, ahi, blo, bhi)) = kolejka.pop() {
-        let (i, j, k) = najdluzszy_blok(a, b, &b2j, alo, ahi, blo, bhi);
-        if k > 0 {
-            bloki.push((i, j, k));
-            if alo < i && blo < j {
-                kolejka.push((alo, i, blo, j));
-            }
-            if i + k < ahi && j + k < bhi {
-                kolejka.push((i + k, ahi, j + k, bhi));
-            }
+fn wspolne_litery(a: &str, b: &str) -> usize {
+    let b: Vec<char> = b.chars().collect();
+    let mut wiersz = vec![0usize; b.len() + 1];
+    for x in a.chars() {
+        let mut skos = 0;
+        for (j, y) in b.iter().enumerate() {
+            let gora = wiersz[j + 1];
+            wiersz[j + 1] = if x == *y { skos + 1 } else { gora.max(wiersz[j]) };
+            skos = gora;
         }
     }
-    bloki.sort_unstable();
-    let mut suma = 0usize;
-    let mut i1 = 0usize;
-    let mut j1 = 0usize;
-    let mut k1 = 0usize;
-    for (i2, j2, k2) in bloki {
-        if i1 + k1 == i2 && j1 + k1 == j2 {
-            k1 += k2;
-        } else {
-            suma += k1;
-            i1 = i2;
-            j1 = j2;
-            k1 = k2;
-        }
-    }
-    suma += k1;
-    suma
+    wiersz[b.len()]
 }
 
-#[cfg(unix)]
-fn stosunek(a: &[char], b: &[char]) -> f64 {
-    let dlugosc = a.len() + b.len();
-    if dlugosc == 0 {
-        return 1.0;
-    }
-    2.0 * wspolne_znaki(a, b) as f64 / dlugosc as f64
-}
-
+/// Miesiąc z odczytu terminala, w którym mogło zabraknąć liter: pierwsze trzy litery albo najbardziej podobna nazwa.
 #[cfg(unix)]
 fn miesiac(slowo: &str) -> Option<u32> {
     let s = slowo.to_lowercase();
     let pref: String = s.chars().take(3).collect();
-    for (i, m) in MIESIACE.iter().enumerate() {
-        if m.starts_with(&pref) {
-            return Some(i as u32 + 1);
-        }
+    if let Some(i) = MIESIACE.iter().position(|m| m.starts_with(&pref)) {
+        return Some(i as u32 + 1);
     }
-    let s_znaki: Vec<char> = s.chars().collect();
-    let mut kandydaci: Vec<(f64, &str, usize)> = Vec::new();
-    for (i, m) in MIESIACE.iter().enumerate() {
-        let m_znaki: Vec<char> = m.chars().collect();
-        let r = stosunek(&m_znaki, &s_znaki);
-        if r >= 0.6 {
-            kandydaci.push((r, m, i));
-        }
-    }
-    kandydaci.sort_by(|a, b| {
-        a.0.partial_cmp(&b.0)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.1.cmp(b.1))
-    });
-    kandydaci.last().map(|(_, _, i)| *i as u32 + 1)
+    let dlugosc = s.chars().count();
+    MIESIACE.iter().enumerate()
+        .map(|(i, m)| (2.0 * wspolne_litery(m, &s) as f64 / (m.len() + dlugosc) as f64, *m, i as u32 + 1))
+        .filter(|(podobne, _, _)| *podobne >= 0.6)
+        .max_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(b.1)))
+        .map(|(_, _, numer)| numer)
 }
+
 
 fn rok_lokalny(teraz: f64) -> i32 {
     let sekundy = teraz.floor() as i64;
