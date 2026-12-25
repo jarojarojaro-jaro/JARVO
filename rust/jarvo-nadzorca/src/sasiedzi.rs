@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::Blad;
 use jarvo_fundament::json::tekst_pythona;
 use jarvo_fundament::proces;
-use jarvo_fundament::sciezki::{self, Uklad};
+use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::lokalny_instalator;
@@ -448,27 +448,7 @@ impl Sasiedzi for Zaleznosci {
         sprzataj_impl(dane)
     }
 
-    fn instalator_stan_serwisu(&self, u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-        stan_serwisu_impl(u)
-    }
-
-    fn instalator_usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad> {
-        Ok(instalator::usluga_nadzorcy(Some(stan), nazwa))
-    }
-
-    fn instalator_czekaj_na_tury(&self, u: &Uklad) -> Result<(), Blad> {
-        czekaj_na_tury_impl(u)
-    }
-
     fn znacznik_planowanego_stopu(&self, python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad> {
         nadzorca::uruchom_znacznik_stopu(python, env, pidy)
-    }
-
-    fn srodowisko_jarva(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-        crate::srodowisko_parzyste(u)
-    }
-
-    fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad> {
-        sciezki::uklad(&jarvo_fundament::otoczenie::Proces)
     }
 }

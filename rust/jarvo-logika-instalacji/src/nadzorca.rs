@@ -2972,12 +2972,7 @@ pub trait Sasiedzi: Send + Sync {
     fn wiedza_rutyny_czekaja(&self, u: &Uklad) -> Result<bool, Blad>;
     fn wiedza_wlacz_po_mozgu(&self, u: &Uklad, env: &[(String, String)]) -> Result<Option<Value>, Blad>;
     fn sprzatanie_sprzataj(&self, dane: &Path) -> Result<Vec<(String, f64)>, Blad>;
-    fn instalator_stan_serwisu(&self, u: &Uklad) -> Result<(Option<Value>, String), Blad>;
-    fn instalator_usluga_nadzorcy(&self, stan: &Value, nazwa: &str) -> Result<Value, Blad>;
-    fn instalator_czekaj_na_tury(&self, u: &Uklad) -> Result<(), Blad>;
     fn znacznik_planowanego_stopu(&self, python: &Path, env: &[(String, String)], pidy: &[i64]) -> Result<(), Blad>;
-    fn srodowisko_jarva(&self, u: &Uklad) -> Result<Vec<(String, String)>, Blad>;
-    fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad>;
 }
 
 fn mapa_get<'a>(pary: &'a [(String, String)], klucz: &str) -> Option<&'a str> {
@@ -5290,18 +5285,6 @@ mod testy {
             Ok(Vec::new())
         }
 
-        fn instalator_stan_serwisu(&self, _u: &Uklad) -> Result<(Option<Value>, String), Blad> {
-            Ok((None, "nie działa".to_owned()))
-        }
-
-        fn instalator_usluga_nadzorcy(&self, _stan: &Value, _nazwa: &str) -> Result<Value, Blad> {
-            Ok(serde_json::json!({}))
-        }
-
-        fn instalator_czekaj_na_tury(&self, _u: &Uklad) -> Result<(), Blad> {
-            Ok(())
-        }
-
         fn znacznik_planowanego_stopu(
             &self,
             _python: &Path,
@@ -5309,14 +5292,6 @@ mod testy {
             _pidy: &[i64],
         ) -> Result<(), Blad> {
             Ok(())
-        }
-
-        fn srodowisko_jarva(&self, _u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-            Ok(Vec::new())
-        }
-
-        fn uklad_z_otoczenia(&self) -> Result<Uklad, Blad> {
-            Ok(Uklad::z_pol(std::array::from_fn(|_| PathBuf::new())))
         }
     }
 
