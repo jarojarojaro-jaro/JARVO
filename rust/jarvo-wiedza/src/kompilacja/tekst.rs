@@ -329,6 +329,13 @@ pub(super) fn zmienia_streszczenie(n: &Notatka, nowe: &str) -> bool {
         || (wspolne < r.len() && wspolne < stare.len())
 }
 
+/// Nowe zdanie powtarza stare: ma 80% jego słów i żadne słowo nie zostało zamienione na inne. „Zdjęcia robi Marek”
+/// po „Zdjęcia robi Kasia” to zmiana, a nie powtórka, choć różni je jedno słowo: każde ma słowo, którego nie ma drugie.
+pub(crate) fn to_samo_zdanie(nowe: &HashSet<String>, stare: &HashSet<String>) -> bool {
+    let wspolne = nowe.intersection(stare).count();
+    wspolne as f64 >= 0.8 * nowe.len() as f64 && (wspolne == nowe.len() || wspolne == stare.len())
+}
+
 /// Zdania treści, których notatka jeszcze nie ma.
 pub(super) fn nowe_zdania(n: &Notatka, tresc: &str) -> Vec<String> {
     let body = RE_DATA_POCZ_M.replace_all(&tresc_wlasciwa(n), "").into_owned();
@@ -345,13 +352,7 @@ pub(super) fn nowe_zdania(n: &Notatka, tresc: &str) -> Vec<String> {
         if r.is_empty() && dane.is_empty() {
             continue;
         }
-        let duplikat = stare.iter().any(|(d, s)| {
-            if d != &dane {
-                return false;
-            }
-            let inter = r.intersection(s).count() as f64;
-            inter >= 0.8 * (r.len() as f64)
-        });
+        let duplikat = stare.iter().any(|(d, s)| d == &dane && to_samo_zdanie(&r, s));
         if !duplikat {
             out.push(z);
         }
@@ -456,6 +457,42 @@ mod testy_sciezek {
 mod testy_dopisania {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn zamiana_jednej_nazwy_to_zmiana_a_nie_powtorka() {
+        let notatka = |streszczenie: &str| Notatka {
+            sciezka: "projekty/sklep".to_owned(),
+            tytul: "Sklep".to_owned(),
+            streszczenie: streszczenie.to_owned(),
+            fm: Map::new(),
+            tresc: format!("# Sklep\n\n**{streszczenie}.**\n"),
+            linki: Vec::new(),
+            slowa: 0,
+            mtime: 0.0,
+            rozmiar: 0,
+        };
+        for (stare, zmiana, powtorka) in [
+            (
+                "Zdjęcia produktów do sklepu robi Kasia",
+                "Zdjęcia produktów do sklepu robi Marek.",
+                "Zdjęcia produktów do sklepu robi Kasia, jak dotąd.",
+            ),
+            (
+                "Nowy sklep internetowy firmy Acme stawiamy na WooCommerce",
+                "Nowy sklep internetowy firmy Acme stawiamy na Shopify.",
+                "Sklep internetowy firmy Acme stawiamy na WooCommerce.",
+            ),
+            (
+                "Product photos for the online store are taken by Kate",
+                "Product photos for the online store are taken by Mark.",
+                "Product photos for the store are taken by Kate.",
+            ),
+        ] {
+            let n = notatka(stare);
+            assert_eq!(nowe_zdania(&n, zmiana), [zmiana], "{zmiana}");
+            assert!(nowe_zdania(&n, powtorka).is_empty(), "{powtorka}");
+        }
+    }
 
     #[test]
     fn cudze_zdanie_nie_podmienia_streszczenia_decyzji_wlasciciela() {

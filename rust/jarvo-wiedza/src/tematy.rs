@@ -21,7 +21,7 @@ use jarvo_skarbiec::tematy::{
 };
 use sha1::{Digest, Sha1};
 
-use crate::kompilacja::tekst::{normalizuj_spacje, rdzenie, skroc, szczegoly};
+use crate::kompilacja::tekst::{normalizuj_spacje, rdzenie, skroc, szczegoly, to_samo_zdanie};
 use crate::przed::przytnij;
 use crate::szukanie::{ma_fraze, slowa_lista};
 
@@ -182,12 +182,11 @@ pub fn numer(linia: &str) -> String {
     hex(&Sha1::digest(linia.as_bytes())[..3])
 }
 
-/// Czy fakt o tych szczegółach i słowach już stoi w którejś z linii: te same liczby i przeczenia oraz 80% słów.
+/// Czy fakt o tych szczegółach i słowach już stoi w którejś z linii: te same liczby i przeczenia, 80% słów i żadne
+/// słowo zamienione na inne (`to_samo_zdanie`).
 fn jest_wsrod(tekst: &str, linie: &[(Vec<String>, HashSet<String>)]) -> bool {
     let (dane, slowa) = (szczegoly(tekst), rdzenie(tekst));
-    linie
-        .iter()
-        .any(|(d, s)| *d == dane && slowa.intersection(s).count() as f64 >= 0.8 * slowa.len() as f64)
+    linie.iter().any(|(d, s)| *d == dane && to_samo_zdanie(&slowa, s))
 }
 
 fn odcisk(linia: &str) -> (Vec<String>, HashSet<String>) {
@@ -264,7 +263,13 @@ pub fn dopisz(sk: &Skarbiec, tresc: &str, wpisy: &[Wpis]) -> Result<(String, Dop
         let odlozone = nieaktualne
             .iter()
             .any(|(d, o)| data <= *d && w.zastepuje.is_empty() && jest_wsrod(tekst, std::slice::from_ref(o)));
-        if odlozone || jest_wsrod(tekst, &znane) {
+        // wpis, który wskazuje zastępowaną linię, jest zmianą: powtórką jest tylko wtedy, gdy mówi dokładnie to samo
+        let powtorka = if w.zastepuje.is_empty() {
+            jest_wsrod(tekst, &znane)
+        } else {
+            znane.contains(&odcisk(tekst))
+        };
+        if odlozone || powtorka {
             wynik.powtorzone += 1;
             continue;
         }
