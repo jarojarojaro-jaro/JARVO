@@ -63,14 +63,6 @@ pub const PLATFORMY_PIXI: [(&str, &str); 5] = [
 pub const WSP_CONDA: f64 = 2.5;
 /// Języki paczki tesseract ≈ jej `size` × WSP_JEZYKOW (zmierzone 2026-10-25 na Windows 11 x64).
 pub const WSP_JEZYKOW: f64 = 2.0;
-/// Wzór nagłówka platformy w environments.default.packages.
-pub const WZOR_PLATFORMY_LOCKA: &str = r"^ {6}([A-Za-z0-9_-]+):\s*$";
-/// Wzór paczki środowiska w environments.default.packages.
-pub const WZOR_PACZKI_SRODOWISKA: &str = r"^ {6}- (?:conda|pypi): (\S+)\s*$";
-/// Wzór nagłówka paczki w packages.
-pub const WZOR_PACZKI: &str = r"^- (?:conda|pypi): (\S+)\s*$";
-/// Wzór pola size paczki w packages.
-pub const WZOR_ROZMIARU: &str = r"^  size: (\d+)\s*$";
 
 /// Ścieżka projektu pixi względem katalogu kodu Jarva (`Path("vendor") / "pixi" / "tesseract"`).
 pub fn sciezka_projektu() -> PathBuf {

@@ -36,18 +36,12 @@ use jarvo_fundament::sciezki::{MACOS, Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 
-/// Sieć Tailscale IPv4 (`100.64.0.0/10`).
-pub const SIEC_TAILSCALE: &str = "100.64.0.0/10";
-/// Sieć Tailscale IPv6 (`fd7a:115c:a1e0::/48`).
-pub const SIEC_TAILSCALE_6: &str = "fd7a:115c:a1e0::/48";
 /// Resolver Tailscale używany do wyznaczenia adresu trasy.
 pub const RESOLVER_TAILSCALE: &str = "100.100.100.100";
 /// Limit czasu `tailscale status --json`.
 pub const CZAS_TAILSCALE: f64 = 15.0;
 /// Domyślny czas czekania, aż panel odpowie w sieci.
 pub const CZEKANIE_NA_PANEL: f64 = 15.0;
-/// `subprocess.CREATE_NO_WINDOW` na Windows, inaczej 0.
-pub const NO_WINDOW: u32 = if cfg!(windows) { 0x0800_0000 } else { 0 };
 /// Nazwa trybu sieci w wynikach `jarvo doctor`.
 pub const NAZWA: &str = "panel w sieci";
 
@@ -287,11 +281,6 @@ fn tailscale_z_danych(dane: &Value) -> Result<Tailscale, Blad> {
         nazwa,
         zrodlo: "tailscale status".to_owned(),
     })
-}
-
-/// Adres IPv4 i nazwa MagicDNS z `tailscale status --json` (`BladSieci`, gdy Tailscale nie działa).
-pub fn z_tailscale_status(dane: &Value) -> Result<Value, Blad> {
-    Ok(tailscale_z_danych(dane)?.do_json())
 }
 
 /// Adres źródłowy trasy do resolvera Tailscale (connect UDP nie wysyła pakietu); "" bez trasy.
@@ -1490,20 +1479,19 @@ mod testy {
             "Self": {"TailscaleIPs": [ADRES, "fd7a:115c:a1e0::8"], "DNSName": "Server.Tail1234.ts.net."},
             "CurrentTailnet": {"MagicDNSEnabled": true},
         });
-        let wynik = z_tailscale_status(&dane).unwrap();
         assert_eq!(
-            wynik,
+            tailscale_z_danych(&dane).unwrap().do_json(),
             json!({"adres": ADRES, "nazwa": NAZWA_HOSTA, "zrodlo": "tailscale status"})
         );
         let mut bez_magic = dane.clone();
         bez_magic["CurrentTailnet"]["MagicDNSEnabled"] = json!(false);
-        assert_eq!(z_tailscale_status(&bez_magic).unwrap()["nazwa"], json!(""));
+        assert_eq!(tailscale_z_danych(&bez_magic).unwrap().nazwa, "");
         let mut puste = dane.clone();
         puste["Self"]["TailscaleIPs"] = json!(["fd7a:115c:a1e0::4e01:efde"]);
         puste.as_object_mut().unwrap().remove("TailscaleIPs");
-        let blad = z_tailscale_status(&puste).unwrap_err();
+        let blad = tailscale_z_danych(&puste).unwrap_err();
         assert!(blad.to_string().contains("nie podał adresu IPv4"));
-        let blad = z_tailscale_status(&json!({"BackendState": "Stopped"})).unwrap_err();
+        let blad = tailscale_z_danych(&json!({"BackendState": "Stopped"})).unwrap_err();
         assert!(blad.to_string().contains("nie jest połączony (stan Stopped)"));
         assert!(matches!(
             blad,

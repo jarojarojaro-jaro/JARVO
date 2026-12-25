@@ -199,9 +199,7 @@ pub trait Sasiad {
     fn czytaj_wejscie(&mut self) -> Result<String, Self::Blad>;
     /// `print(tekst, end=koniec, file=..., flush=flush)`.
     fn wypisz(&mut self, gdzie: Wyjscie, tekst: &str, koniec: &str, flush: bool) -> Result<(), Self::Blad>;
-    /// `przy_uzyciu.uklad()`.
-    fn uklad(&mut self) -> Result<Uklad, Self::Blad>;
-    /// `_urzadzenie_floty(u)`.
+    /// `jarvo skrypt urzadzenie` aktywnej wersji Jarva albo None.
     fn urzadzenie_floty(&mut self, u: &Uklad) -> Result<Option<Self::Urzadzenie>, Self::Blad>;
     /// `dict(os.environ)` jako pary.
     fn env_os(&mut self) -> Result<Vec<(String, String)>, Self::Blad>;
@@ -1200,11 +1198,6 @@ pub fn _android_wersja<S: Sasiad>(
     }
     let linie = jarvo_fundament::tekst::linie(przyciety);
     Ok(linie.last().map(|s| (*s).to_owned()))
-}
-
-/// `jarvo skrypt urzadzenie` aktywnej wersji Jarva albo None.
-pub fn _urzadzenie_floty<S: Sasiad>(s: &mut S, u: &Uklad) -> Result<Option<S::Urzadzenie>, S::Blad> {
-    s.urzadzenie_floty(u)
 }
 
 /// {numer urządzenia: opisy ustawień} z `<stan>/android-przywroc.json`.
@@ -2386,10 +2379,6 @@ mod testy {
 
         fn wypisz(&mut self, _gdzie: Wyjscie, _tekst: &str, _koniec: &str, _flush: bool) -> Result<(), Blad> {
             Ok(())
-        }
-
-        fn uklad(&mut self) -> Result<Uklad, Blad> {
-            Ok(self.u.clone())
         }
 
         fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {

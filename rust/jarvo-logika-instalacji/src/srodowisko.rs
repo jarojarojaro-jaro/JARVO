@@ -32,9 +32,6 @@ use jarvo_fundament::tekst::sekret;
 /// Ścieżka pliku zmiennych buildu względem `<root>/build` (`host/srodowisko.json`).
 pub const ENV_BUILDU: [&str; 2] = ["host", "srodowisko.json"];
 
-/// Wzór nazwy zmiennej przyjmowanej z buildu: wielkie litery, cyfry i podkreślenie, od litery, do 64 znaków.
-pub const WZOR_NAZWY_ZMIENNEJ: &str = r"[A-Z][A-Z0-9_]{0,63}";
-
 /// Zmienne, których nie przenosimy z otoczenia właściciela do procesów floty (inny Hermes, inny Python, cudze cache,
 /// konfiguracja ripgrepa właściciela w search_files Hermesa); porównanie bez wielkości liter, bo na Windows klucze
 /// os.environ są wielkimi literami (NPM_CONFIG_PREFIX).

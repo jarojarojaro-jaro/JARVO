@@ -412,10 +412,6 @@ impl rdzen_android::Sasiad for Cli {
         self.wy.pisz(blad, tekst, koniec, flush)
     }
 
-    fn uklad(&mut self) -> Result<Uklad, Blad> {
-        Ok(self.u.clone())
-    }
-
     fn urzadzenie_floty(&mut self, _u: &Uklad) -> Result<Option<Self::Urzadzenie>, Blad> {
         Ok(Some(crate::urzadzenie::UrzadzenieCli::nowy()))
     }
