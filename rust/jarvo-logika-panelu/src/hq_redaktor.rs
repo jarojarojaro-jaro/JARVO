@@ -273,7 +273,7 @@ static OBCE_SLOWA: LazyLock<Regex> = LazyLock::new(|| {
     .expect("stały wzorzec")
 });
 static DATA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(\d{1,2}) (stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia)\b")
+    Regex::new(r"\b(\d{1,2}) (stycznia|lutego|marca|kwietnia|maja|czerwca|lipca|sierpnia|września|października|listopada|grudnia)\b(?: (20[2-4]\d)\b)?")
         .expect("stały wzorzec")
 });
 /// Raport zadania, które nic nie zrobiło, bo nie miało czym.
@@ -413,7 +413,7 @@ static PODAJ: LazyLock<Regex> =
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
 static DATA_I_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.\d{4})?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
+    Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
 });
 static ZOSTALO_GODZIN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\((?:[^()]{0,40}, )?(\d{1,3}) h\b").expect("stały wzorzec"));
@@ -1342,15 +1342,18 @@ fn godzina_dnia(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> Option<NaiveTi
         .filter(|l| !DATA_WPISU.is_match(l) && !slowa_od(l, 4).is_disjoint(&szukane))
         .find_map(|l| {
             DATA_I_GODZINA.captures_iter(l).find_map(|c| {
-                let (d, m): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
-                (d == dzien.day() && m == dzien.month()).then(|| NaiveTime::parse_from_str(&c[3], "%H:%M").ok())?
+                (data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), dzien)? == dzien)
+                    .then(|| NaiveTime::parse_from_str(&c[4], "%H:%M").ok())?
             })
         })
 }
 
-/// Data bez roku w tym roku, w którym leży najbliżej danego dnia: 5 stycznia czytane w grudniu to przyszły rok, a
-/// 30 grudnia czytane w styczniu to miniony.
-fn najblizsza_data(dzien: u32, miesiac: u32, przy: NaiveDate) -> Option<NaiveDate> {
+/// Data z tekstu. Bez roku leży w tym, w którym jest najbliżej danego dnia: 5 stycznia czytane w grudniu to przyszły rok,
+/// a 30 grudnia czytane w styczniu to miniony.
+fn data_z_tekstu(dzien: u32, miesiac: u32, rok: Option<regex::Match<'_>>, przy: NaiveDate) -> Option<NaiveDate> {
+    if let Some(rok) = rok {
+        return NaiveDate::from_ymd_opt(rok.as_str().parse().ok()?, miesiac, dzien);
+    }
     (przy.year() - 1..=przy.year() + 1)
         .filter_map(|rok| NaiveDate::from_ymd_opt(rok, miesiac, dzien))
         .min_by_key(|d| (*d - przy).num_days().abs())
@@ -1381,8 +1384,8 @@ fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
     let mut daty = DATA_I_GODZINA.captures_iter(l);
     let chwila = match (daty.next(), daty.next()) {
         (Some(c), None) => {
-            let dzien = najblizsza_data(c[1].parse().ok()?, c[2].parse().ok()?, wpis.date())?;
-            Some(dzien.and_time(NaiveTime::parse_from_str(&c[3], "%H:%M").ok()?))
+            let dzien = data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), wpis.date())?;
+            Some(dzien.and_time(NaiveTime::parse_from_str(&c[4], "%H:%M").ok()?))
         }
         (None, _) => ZOSTALO_GODZIN
             .captures(l)
@@ -1731,7 +1734,7 @@ fn chwile(tekst: &str, teraz: f64) -> Vec<(f64, bool)> {
         .captures_iter(tekst)
         .filter_map(|c| {
             let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
-            let d = najblizsza_data(c[1].parse().ok()?, miesiac, dzis)?;
+            let d = data_z_tekstu(c[1].parse().ok()?, miesiac, c.get(3), dzis)?;
             let godzina = GODZINA_PO_DACIE
                 .captures(&tekst[c.get(0)?.end()..])
                 .and_then(|g| d.and_hms_opt(g[1].parse().ok()?, g[2].parse().ok()?, 0));
@@ -1794,7 +1797,7 @@ fn miniona_data(tekst: &str, teraz: f64) -> Option<String> {
     let dzis = lokalnie(teraz).date_naive();
     DATA_SLOWNIE.captures_iter(tekst).find_map(|c| {
         let miesiac = MIESIACE.iter().position(|m| *m == &c[2])? as u32 + 1;
-        let d = najblizsza_data(c[1].parse().ok()?, miesiac, dzis)?;
+        let d = data_z_tekstu(c[1].parse().ok()?, miesiac, c.get(3), dzis)?;
         (1..180).contains(&(dzis - d).num_days()).then(|| c[0].to_owned())
     })
 }
@@ -3111,6 +3114,14 @@ mod testy {
             Some("30 grudnia")
         );
         assert_eq!(miniona_data("Zgłoszenie do 5 stycznia.", styczen), None);
+        // rok zapisany wprost nie jest zgadywany
+        let z_rokiem = |data: &str| {
+            let zrodlo = z_data(grudzien, &format!("Reklamacja HAŁAS: odmowa zwrotu {data}, złożyć wniosek?"));
+            termin_ze_zrodla("Czy złożyć wniosek o zwrot w sprawie HAŁAS?", &zrodlo)
+        };
+        assert_eq!(z_rokiem("05.01.2026 10:00"), None, "zeszłoroczna odmowa to nie termin za tydzień");
+        assert_eq!(z_rokiem("15.07.2027 16:00"), Some(chwila("2027-07-15 16:00")));
+        assert!(!po_terminie("Zgłoszenie do 30 grudnia 2027 16:00.", styczen));
     }
 
     #[test]
