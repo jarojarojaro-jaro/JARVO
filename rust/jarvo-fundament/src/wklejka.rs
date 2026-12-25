@@ -23,6 +23,8 @@ const OGON_LITER: usize = 18;
 const MIN_LINIA: usize = 12;
 /// Cała linia agenta, która stoi sama, bez innego cytatu obok.
 const MIN_SAMA_LINIA: usize = 20;
+/// Tyle słów ma najkrótszy dopisek właściciela między skopiowanymi dymkami; krótsze linie to napisy panelu.
+const MIN_SLOW_DOPISKU: usize = 3;
 const MIN_SLOW_LINII: usize = 4;
 /// Początki linii, które panel pisze pod dymkami, po polsku i angielsku.
 const PANEL: [&str; 6] = [
@@ -472,10 +474,29 @@ fn dolacz_linie(
         let zakres = (0..linie.len())
             .find(|&j| poczatek_dymka(j))
             .zip((0..linie.len()).rfind(|&j| koniec_dymka(j)));
-        let panel = zakres
+        // Dopisek właściciela pod treścią dymka, przed następnym nagłówkiem: zdanie, którego nie ma w żadnym źródle,
+        // stoi zaraz za rozpoznaną treścią. Linie panelu bez źródła („3 kroki · 0:12”) stoją pod nagłówkiem i nie są zdaniem.
+        let mut dopiski = vec![false; linie.len()];
+        if let Some((a, b)) = zakres {
+            for j in a + 1..=b {
+                let r = &linie[j];
+                let ze_zrodla = cytaty.iter().any(|c| naklada(c, r))
+                    || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end);
+                let slow = m.tekst[r.clone()]
+                    .split_whitespace()
+                    .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
+                    .count();
+                dopiski[j] = dymki[j].is_none()
+                    && !ze_zrodla
+                    && slow >= MIN_SLOW_DOPISKU
+                    && (dopiski[j - 1] || cytat_do_konca(&linie[j - 1]));
+            }
+        }
+        let panel: Vec<(Range<usize>, f64)> = zakres
             .into_iter()
-            .flat_map(|(a, b)| linie[a..=b].iter().map(|r| (r.clone(), 0.0)));
-        for (gdzie, kiedy) in panel.chain(dawne) {
+            .flat_map(|(a, b)| (a..=b).filter(|j| !dopiski[*j]).map(|j| (linie[j].clone(), 0.0)))
+            .collect();
+        for (gdzie, kiedy) in panel.into_iter().chain(dawne) {
             if !cytaty.iter().any(|c| naklada(c, &gdzie)) {
                 cytaty.push(Cytat {
                     gdzie,
@@ -869,6 +890,14 @@ mod testy {
         let z_dopiskiem = "Photos load twice as fast as before. super";
         let cytaty = rozpoznaj(z_dopiskiem, &zrodla(), &nazwy);
         assert_eq!(bez_wyboru(z_dopiskiem, cytaty, Some("Operator")).len(), 1);
+    }
+
+    #[test]
+    fn dopisek_miedzy_dwoma_skopiowanymi_dymkami_to_slowa_wlasciciela() {
+        let w = "Operator, 16:40\n3 kroki · 0:12\nDone: the new bakery page is live, and every order form was tested on a phone.\ntu się zgadzam, cena 99 zł zostaje na stałe\nJarvo, 16:45\nKarta graficzna wraca do serwera jutro rano.\na tu zamykamy o 14";
+        assert_eq!(podzial(w).1, "tu się zgadzam, cena 99 zł zostaje na stałe\na tu zamykamy o 14");
+        let w = "Operator, 4:40 PM\nDone: the new bakery page is live, and every order form was tested on a phone.\nagreed, the price stays at 99 for good\nJarvo, 4:45 PM\nPhotos load twice as fast as before.\nand here we close at two";
+        assert_eq!(podzial(w).1, "agreed, the price stays at 99 for good\nand here we close at two");
     }
 
     #[test]
