@@ -9,8 +9,8 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 wiersze() { git show "$1:$2" 2>/dev/null | wc -l | tr -d ' '; }
 bledy=$(git -c core.quotePath=false diff --no-renames --name-only --diff-filter=AMT "$baza" HEAD | while IFS= read -r plik; do
   case $plik in
-    *.py|*.pyi|*.pyw|*.ipynb) ;;
-    *) git show "HEAD:$plik" 2>/dev/null | head -n 1 | LC_ALL=C grep -aq '^#!.*python' || continue ;;
+    (*.py|*.pyi|*.pyw|*.ipynb) ;;
+    (*) git show "HEAD:$plik" 2>/dev/null | head -n 1 | LC_ALL=C grep -aq '^#!.*python' || continue ;;
   esac
   git cat-file -e "HEAD:$(dirname "$plik")/plugin.yaml" 2>/dev/null && continue
   bylo=$(wiersze "$baza" "$plik"); jest=$(wiersze HEAD "$plik")
