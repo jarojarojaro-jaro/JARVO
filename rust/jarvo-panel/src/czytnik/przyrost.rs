@@ -245,17 +245,10 @@ fn dopisek(nowe: Vec<Map<String, Value>>, stan: &mut Stan) -> Option<Vec<Map<Str
     Some(wynik)
 }
 
-fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>) -> Result<Vec<Value>, Blad> {
-    let wire = wiersze.into_iter().map(|w| Value::Object(jak_hermes(w))).collect();
-    projekcja::projektuj(wire, home)
+fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str) -> Result<Vec<Value>, Blad> {
+    wiersze
         .into_iter()
-        .map(|w| match w {
-            Value::Object(m) => normalizuj(m, sesja_id),
-            _ => Err(Blad::komunikat(
-                Rodzaj::ZlyTyp,
-                "projekcja zwróciła wiersz spoza słownika".to_owned(),
-            )),
-        })
+        .map(|w| normalizuj(projekcja::projektuj(jak_hermes(w)), sesja_id))
         .collect()
 }
 
@@ -263,7 +256,6 @@ fn pozycje(wiersze: Vec<Map<String, Value>>, sesja_id: &str, home: Option<&Path>
 fn doczytaj(
     conn: &Connection,
     sesja_id: &str,
-    home: Option<&Path>,
     mut stary: Stan,
     kolumny: &HashSet<String>,
     ma_trigger: bool,
@@ -292,7 +284,7 @@ fn doczytaj(
     let Some(nowe) = dopisek(nowe, &mut stary) else {
         return Ok(None);
     };
-    stary.sesja.dopisz(pozycje(nowe, sesja_id, home)?);
+    stary.sesja.dopisz(pozycje(nowe, sesja_id)?);
     stary.max_id = max_id;
     stary.znak = znak(conn, sesja_id, max_id)?;
     Ok(Some(stary))
@@ -301,7 +293,6 @@ fn doczytaj(
 fn pelny(
     conn: &Connection,
     sesja_id: &str,
-    home: Option<&Path>,
     kolumny: HashSet<String>,
     ma_trigger: bool,
 ) -> Result<Stan, Blad> {
@@ -350,7 +341,7 @@ fn pelny(
         tozsamosci,
         nosnik,
         uids,
-        sesja: SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze, sesja_id, home)?)),
+        sesja: SesjaCzytnika::nowa(sesja_id, Some(pozycje(wiersze, sesja_id)?)),
     })
 }
 
@@ -359,7 +350,6 @@ pub(super) fn czytaj(
     conn: &Connection,
     plik: &Path,
     sesja_id: &str,
-    home: Option<&Path>,
 ) -> Result<SesjaCzytnika, Blad> {
     let klucz = (plik.to_owned(), sesja_id.to_owned());
     let wpis = {
@@ -394,11 +384,11 @@ pub(super) fn czytaj(
             .optional()?
             .is_some();
         if let Some(stary) = stary
-            && let Some(stan) = doczytaj(conn, sesja_id, home, stary, &kolumny, ma_trigger)?
+            && let Some(stan) = doczytaj(conn, sesja_id, stary, &kolumny, ma_trigger)?
         {
             return Ok(stan);
         }
-        pelny(conn, sesja_id, home, kolumny, ma_trigger)
+        pelny(conn, sesja_id, kolumny, ma_trigger)
     })();
     let _ = conn.execute_batch("ROLLBACK");
     let stan: Stan = stan.map_err(|e: Blad| e)?;
@@ -452,7 +442,7 @@ mod testy {
             for _ in 0..4 {
                 s.spawn(|| {
                     let conn = Connection::open(&plik).unwrap();
-                    czytaj(&conn, &plik, "s", None).unwrap();
+                    czytaj(&conn, &plik, "s").unwrap();
                 });
             }
         });
@@ -523,8 +513,8 @@ mod testy {
         ];
         for (i, zmiana) in zmiany.iter().enumerate() {
             conn.execute_batch(zmiana).unwrap();
-            let przyrostowo = czytaj(&conn, &plik, "z", None).unwrap();
-            let calosc = czytaj(&conn, &katalog.join(format!("inny-{i}")), "z", None).unwrap();
+            let przyrostowo = czytaj(&conn, &plik, "z").unwrap();
+            let calosc = czytaj(&conn, &katalog.join(format!("inny-{i}")), "z").unwrap();
             assert_eq!(przyrostowo.wiersze, calosc.wiersze, "{zmiana}");
         }
         drop(conn);

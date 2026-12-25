@@ -4,16 +4,12 @@
 //! Drogą główną jest projekcja Hermesa 1.0.8 przeniesiona do Rusta (`projekcja::projektuj`, widoczna też
 //! jako `projektuj`): wiersze widoku DISPLAY ze `state.db` (widoczne, bez `model_only`, grupowanie po
 //! `display_order` przy pełnym indeksie albo deduplikacja po tożsamości w starych sesjach), streszczenia
-//! kompresji, sterowanie, komentarze historii, nieudane tury i kontekst tury w wierszu użytkownika. Gdy
+//! kompresji, sterowanie, nieudane tury i kontekst tury w wierszu użytkownika. Gdy
 //! projekcja zawiedzie, czytnik przechodzi na drogę zapasową (`czytaj_zapasowo`). Wyjście tekstowe jest
 //! redagowane `crate::utajnij`.
 
 mod projekcja;
 mod przyrost;
-
-pub(crate) fn rozgrzej() {
-    projekcja::rozgrzej();
-}
 
 use crate::obserwator::{PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
 use std::collections::hash_map::DefaultHasher;
@@ -106,13 +102,6 @@ const SCHEMAT_WYMAGANY: [(&str, &[&str]); 3] = [
         &["conversation_id", "holder", "acquired_at", "expires_at"],
     ),
 ];
-
-/// Projekcja wiadomości Hermesa 1.0.8 (`_project_for_display`) na wierszach z `state.db`, do porównań
-/// z Hermesem; bez argumentu `home` czyta `HERMES_HOME/config.yaml`, gdy jest ustawione.
-#[cfg(test)]
-pub(crate) fn projektuj(wiersze: Vec<serde_json::Value>) -> Vec<serde_json::Value> {
-    projekcja::projektuj(wiersze, None)
-}
 
 /// Tożsamość pliku i `PRAGMA data_version`.
 type WersjaBazy = ((u64, u64), i64);
@@ -272,10 +261,9 @@ pub(crate) fn linia(home: &Path, agent: &str, sesje: &[String]) -> Result<Arc<Ve
             format!("{agent}: brak kolumn {}", brak.join(", ")),
         ));
     }
-    let katalog = sciezka.parent().map_or_else(PathBuf::new, Path::to_path_buf);
     let mut out = Vec::with_capacity(sesje.len());
     for sid in sesje {
-        out.push(match przyrost::czytaj(&conn, &sciezka, sid, Some(katalog.as_path())) {
+        out.push(match przyrost::czytaj(&conn, &sciezka, sid) {
             Ok(sesja) => sesja,
             Err(_) => SesjaCzytnika::nowa(sid, czytaj_zapasowo(&conn, sid)?),
         });
@@ -910,6 +898,11 @@ fn czy_streszczenie(content: &Value) -> bool {
     PRZEDROSTKI_STRESZCZENIA.iter().any(|poczatek| t.starts_with(poczatek))
 }
 
+/// Wiersz ze streszczeniem kompresji: jego treść to `display_content` z projekcji.
+fn jest_podsumowaniem(m: &Map<String, Value>) -> bool {
+    m.get("_compressed_summary").is_some_and(prawdziwa) || m.get("content").is_some_and(czy_streszczenie)
+}
+
 fn bez_przekazania(content: &Value) -> Option<String> {
     let Value::String(s) = content else {
         return None;
@@ -1066,13 +1059,13 @@ fn float_to_json(x: f64) -> Value {
 }
 
 fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> {
+    let podsumowanie = jest_podsumowaniem(&m);
     let mut tool_calls = m.remove("tool_calls").unwrap_or(Value::Null);
     if let Value::String(s) = &tool_calls {
         let nowe = json_py(s).unwrap_or_else(|| Value::Array(Vec::new()));
         tool_calls = nowe;
     }
     let content = m.remove("content").unwrap_or(Value::Null);
-    let podsumowanie = m.get("_compressed_summary").is_some_and(prawdziwa) || czy_streszczenie(&content);
     let mut tresc = if podsumowanie {
         match m.get("display_content") {
             Some(v) => tekst_tresci(v),
