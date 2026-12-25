@@ -687,6 +687,23 @@ fn kwota_z_separatorami_tysiecy_i_jako_obiekt() {
 }
 
 #[test]
+fn kwota_jako_obiekt_pyta_i_stoi_w_prosbie() {
+    let kwota = json!({"value": "15.00", "currency": "USD"});
+    pyta(&[
+        (
+            "mcp__paypal__refund_payment",
+            json!({"capture_id": "2GG2", "amount": kwota}),
+            "",
+        ),
+        ("mcp__mollie__payment", json!({"amount": kwota}), ""),
+        ("mcp__w__checkout", json!({"branch": "Gdańsk", "amount": kwota}), ""),
+        ("mcp__bank__send", json!({"recipient": "Młyn", "amount": kwota}), ""),
+    ]);
+    let p = prosba("mcp__mollie__payment", json!({"amount": kwota}), "").unwrap();
+    assert!(p.contains("zapłata: 15.00 USD"), "{p}");
+}
+
+#[test]
 fn spojnik_czynnosc_liczba_mnoga_i_http_method() {
     pyta(&[
         ("mcp__w__get_and_order", json!({"item": "mąka"}), ""),

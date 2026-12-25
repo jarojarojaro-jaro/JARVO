@@ -51,6 +51,7 @@ const PISMA: &str = "reminder przypomnienie notification powiadomienie receipt p
 const SRODKI: &str = "fund funds credit credits money srodki pieniadze kredyty";
 const KLUCZE_PIENIEDZY: &str = "iban currency waluta price cena card karta cvv cvc payment platnosc bank";
 const KLUCZE_KWOTY: &str = "amount kwota total suma price cena cost koszt";
+const POLA_KWOTY: [&str; 4] = ["value", "amount", "total", "kwota"];
 const KLUCZE_WALUTY_I_METODY: &str = "currency waluta payment platnosc platnosci card karta";
 const KLUCZE_KONTA: &str = "iban account konto wallet";
 const KLUCZE_ODBIORCY: &str = "\
@@ -219,9 +220,17 @@ fn krotki_tekst(v: &Value) -> Option<String> {
     (!t.is_empty()).then_some(t)
 }
 
+/// Kwota jako tekst, także z obiektu `{"value": "15.00", "currency": "USD"}` (PayPal, Adyen, Mollie).
+fn tekst_kwoty(v: &Value) -> Option<String> {
+    match v.as_object() {
+        Some(m) => POLA_KWOTY.iter().filter_map(|k| m.get(*k)).find_map(krotki_tekst),
+        None => krotki_tekst(v),
+    }
+}
+
 fn pole_kwoty(args: &Value) -> Option<(&str, &Value)> {
     pole(args, KLUCZE_KWOTY, |v| {
-        krotki_tekst(v).is_some_and(|t| t.chars().count() <= 40 && t.chars().any(|c| c.is_ascii_digit()))
+        tekst_kwoty(v).is_some_and(|t| t.chars().count() <= 40 && t.chars().any(|c| c.is_ascii_digit()))
     })
 }
 
@@ -311,10 +320,7 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out:
                         out.extend(kwota.map(|(t, n)| (glebokosc, w_tablicy, t, n)));
                     };
                     match val.as_object() {
-                        Some(m) => ["value", "amount", "total", "kwota"]
-                            .iter()
-                            .filter_map(|x| m.get(*x))
-                            .for_each(|v| dodaj(v, m)),
+                        Some(m) => POLA_KWOTY.iter().filter_map(|x| m.get(*x)).for_each(|v| dodaj(v, m)),
                         None => dodaj(val, mapa),
                     }
                 }
@@ -481,8 +487,7 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
             || pole(args, KLUCZE_TOWARU, |_| true).is_some();
         // kwota z walutą albo metodą płatności to zakup także obok oddziału sklepu czy pola `commit`
         let jawna = pole_kwoty(args).is_some_and(|(_, v)| {
-            v.as_str()
-                .is_some_and(|t| t.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)))
+            tekst_kwoty(v).is_some_and(|t| t.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)))
                 || pole(args, KLUCZE_WALUTY_I_METODY, |_| true).is_some()
         });
         let inne = ktores(INNE_ZNACZENIE, s)
@@ -557,7 +562,7 @@ fn serwer_i_nazwa(narzedzie: &str) -> (Option<&str>, &str) {
 }
 
 fn jest_przelew(args: &Value) -> bool {
-    pole(args, "amount kwota", |v| krotki_tekst(v).is_some_and(|t| t != "0")).is_some()
+    pole(args, "amount kwota", |v| tekst_kwoty(v).is_some_and(|t| t != "0")).is_some()
         && pole(args, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()).is_some()
 }
 
