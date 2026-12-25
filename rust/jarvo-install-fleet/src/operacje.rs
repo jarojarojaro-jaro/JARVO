@@ -775,7 +775,7 @@ pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
         let body = theme(entry, &css)?;
         let name = entry.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
         nazwy.push(name.clone());
-        let tekst = yaml::dump_pyyaml(&Value::Object(body), 1000);
+        let tekst = yaml::dump(&Value::Object(body));
         let cel = out.join(format!("{name}.yaml"));
         fs::write(&cel, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &cel))?;
     }
