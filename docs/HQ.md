@@ -1792,7 +1792,7 @@ innych kanałów etap 6.
   a nazwy drugiego pakietu (Baza ↔ edytor) dostaje, gdy ten dojdzie. Wejście pakietu wystawia `Zasoby.daj({…})`, więc
   ten sam kod działa w pełnym pakiecie demo i testów (`bundle_js`). Build usuwa komentarze i wcięcia (`zwiez_js`;
   w szablonach `html` także wcięcia po nowej linii, które htm i tak pomija) i pilnuje budżetu gzip
-  (`BUDZET_GZIP`: rdzeń JS ≤ 100 KB, CSS ≤ 18 KB, Mózg ≤ 20 KB; przekroczenie zatrzymuje build). 17.11: rdzeń JS
+  (`BUDZET_GZIP`: rdzeń JS ≤ 100 KB, CSS ≤ 18 KB, Mózg ≤ 20 KB; przekroczenie wypisuje ostrzeżenie, build idzie dalej). 17.11: rdzeń JS
   ok. 278 KB (86,6 KB gzip), CSS 80 KB (16,1 KB gzip); wcześniej jeden pakiet 262 KB gzip. 20.11: rdzeń 97,2 KB gzip
   (rozwijane kroki i komendy po „/” w kompozytorze), budżet 95 → 100 KB; potem 97,8 KB JS i 17,4 KB CSS (licznik
   rozmowy, dopisek Enterem, pasek z przewijanym środkiem), a po wydzieleniu stopki do `app-stopka` (2,3 KB JS,

@@ -983,19 +983,20 @@ fn zapisz_pakiety(app: &Path, zasoby: &Path) -> Wynik<(String, String)> {
         pliki.push(("mozg.js", mozg.as_bytes().to_vec()));
     }
     for (nazwa, dane) in &pliki {
-        let rozmiar = gzip_rozmiar(dane)?;
-        let budzet = BUDZET_GZIP
-            .iter()
-            .find(|(n, _)| *n == *nazwa)
-            .map(|(_, b)| *b)
-            .unwrap_or(0);
-        if rozmiar as f64 > budzet as f64 * ZAPAS_GZIP {
-            return wyjscie(format!("{nazwa}: {rozmiar} B gzip, budżet {budzet} B (docs/HQ.md §2f)"));
+        if let Some(uwaga) = ponad_budzet(nazwa, gzip_rozmiar(dane)?) {
+            eprintln!("⚠️ {uwaga}");
         }
     }
     let js_nazwa = zasob(zasoby, "app-rdzen", &pliki[0].1, "js")?;
     let css_nazwa = zasob(zasoby, "app-rdzen", &pliki[1].1, "css")?;
     Ok((js_nazwa, css_nazwa))
+}
+
+/// Rozmiar ponad budżet to ostrzeżenie: panel i tak się buduje i instaluje (decyzja właściciela z 25.12).
+fn ponad_budzet(nazwa: &str, rozmiar: usize) -> Option<String> {
+    let (_, budzet) = BUDZET_GZIP.iter().find(|(n, _)| *n == nazwa)?;
+    (rozmiar as f64 > *budzet as f64 * ZAPAS_GZIP)
+        .then(|| format!("{nazwa}: {rozmiar} B gzip, budżet {budzet} B (docs/HQ.md §2f)"))
 }
 
 fn capitalize(s: &str) -> String {
@@ -1281,14 +1282,18 @@ mod testy {
     use super::*;
     use jarvo_fundament::testowe::Katalog;
 
-    /// Panel z repo buduje się i mieści w budżecie rozmiaru. Bez tego testu przekroczenie o 88 bajtów wyszło dopiero
-    /// przy instalacji na czystej maszynie, już po wszystkich testach (25.12).
+    /// Panel z repo buduje się także ponad budżetem rozmiaru: 25.12 przekroczenie o 88 bajtów zatrzymało instalację
+    /// na czystej maszynie, a rozmiar ma tylko ostrzegać.
     #[test]
-    fn panel_z_repo_buduje_sie_i_miesci_w_budzecie() {
+    fn panel_z_repo_buduje_sie_a_rozmiar_tylko_ostrzega() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let zasoby = Katalog::nowy();
         if let Err(blad) = zapisz_pakiety(&repo, zasoby.sciezka()) {
             panic!("{blad:?}");
         }
+        assert_eq!(ponad_budzet("mozg.js", 27 * 1024), None);
+        let uwaga = ponad_budzet("mozg.js", 40 * 1024).unwrap();
+        assert!(uwaga.contains("mozg.js: 40960 B gzip, budżet 27648 B"), "{uwaga}");
+        assert_eq!(ponad_budzet("inny.js", usize::MAX), None);
     }
 }
