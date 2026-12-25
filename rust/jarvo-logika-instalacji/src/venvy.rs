@@ -55,7 +55,7 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, tekst as sciezka_tekst, z_nazwa, 
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::skrot::{plik_hex, skrot_srodowiska};
 use jarvo_fundament::system;
-use jarvo_fundament::{limit_czasu, proces, sprawdz_przerwanie};
+use jarvo_fundament::{proces, sprawdz_przerwanie};
 
 /// Znacznik gotowego venvu (zapisany na końcu budowy).
 pub const ZNACZNIK: &str = ".jarvo-venv.json";
@@ -91,9 +91,6 @@ pub const WSP_CACHE: f64 = 0.8;
 
 pub const UV_ZOSTAJE: [&str; 2] = ["UV_NATIVE_TLS", "UV_HTTP_TIMEOUT"];
 pub const BEZ_CWD: &str = "NoDefaultCurrentDirectoryInExePath";
-/// Domyślny kod próby interpretera (`sprawdz`).
-pub const KOD_SPRAWDZENIA: &str = "import sys; print(sys.version.split()[0])";
-
 pub type Env = Vec<(String, String)>;
 
 fn element_klucz(dane: &Value, klucz: &str) -> Result<Value, Blad> {
@@ -156,35 +153,6 @@ fn pierwsze_znaki(s: &str, ile: usize) -> String {
 
 fn tekst_wartosci(v: &Value) -> String {
     tekst_pythona(v)
-}
-
-pub fn sha256(p: &Path) -> Result<String, Blad> {
-    plik_hex(p, &mut || Ok(()))
-}
-
-pub fn sha256_z_przerwaniem(p: &Path, przerwanie: &mut dyn FnMut() -> io::Result<()>) -> Result<String, Blad> {
-    plik_hex(p, przerwanie)
-}
-
-/// Venvy z `kiedy: instalacja` (bez pola: instalacja), w kolejności manifestu.
-pub fn do_instalacji(venvy: &Value) -> Result<Vec<String>, Blad> {
-    let mapa = jako_slownik(venvy, "items")?;
-    let mut wynik = Vec::new();
-    for (nazwa, wpis) in mapa {
-        let Value::Object(wpis) = wpis else {
-            continue;
-        };
-        let kiedy = wpis.get("kiedy").cloned().unwrap_or(Value::Null);
-        let wybor = if prawdziwa(&kiedy) {
-            kiedy
-        } else {
-            Value::String("instalacja".to_owned())
-        };
-        if wybor == Value::String("instalacja".to_owned()) {
-            wynik.push(nazwa.clone());
-        }
-    }
-    Ok(wynik)
 }
 
 /// `<program>/venvs/<nazwa>-<12 znaków sha256 locka>`.
@@ -451,15 +419,11 @@ fn env_uv_z_bazy(u: &Uklad, python: &str, pary: &[(String, String)], windows: bo
     Ok(env)
 }
 
-fn env_uv_dla(u: &Uklad, python: &str) -> Result<Env, Blad> {
-    env_uv_z_bazy(u, python, &pary_procesu(), WINDOWS)
-}
-
 /// Środowisko uv bez konfiguracji właściciela: zmienne UV_* odcięte (poza sieciowymi), nasz Python bez pobierania
 /// innego, cache w katalogu Jarva, kopie zamiast dowiązań, bez uv.toml systemu, a uv.toml użytkownika zasłania pusty
 /// katalog (Windows: %APPDATA%\uv; POSIX: XDG_CONFIG_*).
-pub fn env_uv(u: &Uklad, python: &Path) -> Result<Env, Blad> {
-    env_uv_dla(u, &sciezka_tekst(python))
+fn env_uv_dla(u: &Uklad, python: &str) -> Result<Env, Blad> {
+    env_uv_z_bazy(u, python, &pary_procesu(), WINDOWS)
 }
 
 fn env_pop(env: &mut Env, klucz: &str) {
@@ -806,7 +770,7 @@ pub fn zainstaluj<E: From<Blad>>(
             format!("venv {nazwa}: brak locka {} w kodzie Jarva", sciezka_tekst(&lock)),
         )));
     }
-    let suma = sha256_z_przerwaniem(&lock, &mut *przerwanie).map_err(E::from)?;
+    let suma = plik_hex(&lock, &mut *przerwanie).map_err(E::from)?;
     let manifest_sha = element_klucz(wpis, "sha256").map_err(E::from)?;
     if !wartosci_rowne(&Value::String(suma.clone()), &manifest_sha) {
         let manifest_sha_tekst = match &manifest_sha {
@@ -939,32 +903,9 @@ pub fn zainstaluj<E: From<Blad>>(
     Ok((spis, true))
 }
 
-/// Krótka próba interpretera venvu (doctor): wyjście albo pusty napis przy błędzie.
-pub fn sprawdz(
-    py: &Path,
-    kod: &str,
-    czas: f64,
-    przerwanie: &mut dyn FnMut() -> io::Result<()>,
-) -> Result<String, Blad> {
-    let mut cmd = Command::new(sciezka_tekst(py));
-    cmd.args(["-I", "-c", kod]);
-    let wynik = proces::wynik(
-        &mut cmd,
-        limit_czasu(czas),
-        false,
-        None,
-        &mut || sprawdz_przerwanie(przerwanie),
-        &mut proces::spij,
-    )?;
-    match wynik {
-        Ok(Some(w)) if w.status.success() => Ok(system::py_strip(&proces::tekst(&w.stdout)).to_owned()),
-        _ => Ok(String::new()),
-    }
-}
-
 #[cfg(test)]
 mod testy {
-    use std::collections::{BTreeSet, HashMap};
+    use std::collections::HashMap;
     #[cfg(unix)]
     use std::thread;
     #[cfg(unix)]
@@ -1052,35 +993,17 @@ mod testy {
     }
 
     #[test]
-    fn manifest_venvy() {
+    fn sumy_lockow_jak_w_manifescie() {
         let repo = repo();
         let venvy = manifest::venvy(&repo).unwrap();
-        let do_instalacji_: BTreeSet<String> = do_instalacji(&venvy).unwrap().into_iter().collect();
-        assert_eq!(
-            do_instalacji_,
-            ["narzedzia", "ocr", "claude-seo"]
-                .into_iter()
-                .map(str::to_owned)
-                .collect()
-        );
         for (nazwa, wpis) in venvy.as_object().unwrap() {
             let lock = repo.join(wpis["lock"].as_str().unwrap());
-            assert_eq!(sha256(&lock).unwrap(), wpis["sha256"].as_str().unwrap(), "{nazwa}");
+            assert_eq!(
+                plik_hex(&lock, &mut || Ok(())).unwrap(),
+                wpis["sha256"].as_str().unwrap(),
+                "{nazwa}"
+            );
         }
-    }
-
-    #[test]
-    fn do_instalacji_kolejnosc_i_puste_kiedy() {
-        let venvy = json!({
-            "a": {"kiedy": "instalacja"},
-            "b": {"kiedy": "przy-uzyciu"},
-            "c": {},
-            "d": {"kiedy": null},
-            "e": "nie",
-            "f": {"kiedy": ""},
-            "g": {"kiedy": "instalacja"}
-        });
-        assert_eq!(do_instalacji(&venvy).unwrap(), ["a", "c", "d", "f", "g"]);
     }
 
     #[test]
@@ -1114,41 +1037,11 @@ mod testy {
         );
     }
 
+    /// Skrót jest w nazwie katalogu venvu: inna wartość przebudowałaby venvy każdej instalacji.
+    #[cfg(unix)]
     #[test]
-    fn sha256_znane_wartosci_i_plik() {
-        assert_eq!(
-            sha256_hex(b""),
-            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-        );
-        assert_eq!(
-            sha256_hex(b"abc"),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("plik");
-        fs::write(&p, b"abc").unwrap();
-        assert_eq!(
-            sha256(&p).unwrap(),
-            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
-        );
-        let dlugi = vec![b'a'; 1000];
-        fs::write(&p, &dlugi).unwrap();
-        assert_eq!(sha256(&p).unwrap(), sha256_hex(&dlugi));
-        let blad = sha256(&t.sciezka().join("nie-ma")).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::NotFound)
-        );
-    }
-
-    #[test]
-    fn skrot_srodowiska_jak_hermes() {
-        let skrot = skrot_srodowiska("/tmp/py-a", &[""]).unwrap();
-        assert_eq!(skrot.len(), 8);
-        assert!(skrot.chars().all(|z| z.is_ascii_hexdigit()));
-        assert_ne!(skrot_srodowiska("/tmp/py-a", &["cpu"]).unwrap(), skrot);
-        #[cfg(unix)]
-        assert_eq!(skrot, "30ff1e1c");
+    fn skrot_srodowiska_bez_zmian() {
+        assert_eq!(skrot_srodowiska("/tmp/py-a", &[""]).unwrap(), "30ff1e1c");
     }
 
     #[test]
@@ -1253,12 +1146,6 @@ mod testy {
             Some(sciezka_tekst(&pusty).as_str())
         );
         assert!(!mw.contains_key("XDG_CONFIG_HOME"));
-
-        let publiczny = env_uv(&u, Path::new("/py/python")).unwrap();
-        assert_eq!(
-            mapa(&publiczny).get("UV_PYTHON").map(String::as_str),
-            Some("/py/python")
-        );
     }
 
     #[test]
@@ -1402,15 +1289,6 @@ mod testy {
         assert!(!sprzatnij_cache(&u, &uv, &mut |t: &str| zbieraj(&mut log, t), 120.0, &mut || Ok(())).unwrap());
         assert!(log[0].starts_with("cache uv zostaje do następnej instalacji (uv cache clean: nie uruchomię "));
         assert!(log[0].contains("nie-ma-uv"));
-    }
-
-    #[test]
-    fn sprawdz_brak_programu() {
-        let t = Katalog::nowy();
-        assert_eq!(
-            sprawdz(&t.sciezka().join("nie-ma"), KOD_SPRAWDZENIA, 1.0, &mut || Ok(())).unwrap(),
-            ""
-        );
     }
 
     #[test]
@@ -1823,26 +1701,6 @@ fi
 
     #[cfg(unix)]
     #[test]
-    fn sprawdz_interpreter() {
-        let t = Katalog::nowy();
-        let dziennik = t.sciezka().join("args");
-        let tresc = format!("printf '%s\\n' \"$@\" > '{}'\necho ' 3.12.0 '", dziennik.display());
-        let py = skrypt(&t.sciezka().join("bin"), "py", &tresc);
-        assert_eq!(sprawdz(&py, "kod testowy", 5.0, &mut || Ok(())).unwrap(), "3.12.0");
-        let linie: Vec<String> = fs::read_to_string(&dziennik)
-            .unwrap()
-            .lines()
-            .map(str::to_owned)
-            .collect();
-        assert_eq!(linie, ["-I", "-c", "kod testowy"]);
-        let zly = skrypt(&t.sciezka().join("bin2"), "py", "echo 3.12.0\nexit 2");
-        assert_eq!(sprawdz(&zly, "kod", 5.0, &mut || Ok(())).unwrap(), "");
-        let wolny = skrypt(&t.sciezka().join("bin3"), "py", "sleep 2\necho 3.12.0");
-        assert_eq!(sprawdz(&wolny, "kod", 0.05, &mut || Ok(())).unwrap(), "");
-    }
-
-    #[cfg(unix)]
-    #[test]
     fn przerwanie_zatrzymuje_dlugie_procesy() {
         let t = Katalog::nowy();
         // czas liczony od przerwania, nie od startu: pod obciążeniem sam start powłoki trwa ponad sekundę
@@ -1927,30 +1785,6 @@ fi
         assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
         let pid_czas: i32 = fs::read_to_string(&pid_czas).unwrap().trim().parse().unwrap();
         assert!(czekaj_na_koniec(&[pid_czas]));
-
-        let pid_sprawdz = t.sciezka().join("pid-sprawdz");
-        let skrypt_sprawdz = skrypt(
-            &t.sciezka().join("bin3"),
-            "dlugie",
-            &format!("echo $$ > '{}'\nexec sleep 30", pid_sprawdz.display()),
-        );
-        let mut przerwanie = gotowe(pid_sprawdz.clone(), None);
-        przerwano_o.set(None);
-        // świeży skrypt bywa zajęty (ETXTBSY), gdy inny test właśnie tworzy proces: `sprawdz` oddaje wtedy pusty tekst
-        let wynik = (0..20)
-            .map(|_| {
-                thread::sleep(Duration::from_millis(20));
-                sprawdz(&skrypt_sprawdz, "kod", 30.0, &mut przerwanie)
-            })
-            .find(Result::is_err)
-            .expect("przerwanie zatrzymuje sprawdzenie");
-        assert_eq!(
-            wynik.unwrap_err().zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(przerwano_o.get().is_some_and(|o| o.elapsed() < Duration::from_secs(4)));
-        let pid_sprawdz: i32 = fs::read_to_string(&pid_sprawdz).unwrap().trim().parse().unwrap();
-        assert!(czekaj_na_koniec(&[pid_sprawdz]));
     }
 
     #[cfg(unix)]
@@ -2046,63 +1880,6 @@ fi
         );
         assert!(poczatek.elapsed() < Duration::from_secs(4));
         assert!(czekaj_na_smierc(&[pid_z_pliku(&pid), pid_z_pliku(&dziecko)]));
-
-        let dziecko = t.sciezka().join("s-dziecko");
-        let skrypt_s = skrypt(
-            &t.sciezka().join("bin3"),
-            "potomek",
-            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
-        );
-        let poczatek = Instant::now();
-        assert_eq!(sprawdz(&skrypt_s, "kod", 2.0, &mut || Ok(())).unwrap(), "");
-        assert!(poczatek.elapsed() < Duration::from_secs(4));
-        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
-
-        let dziecko = t.sciezka().join("s-przerwanie-dziecko");
-        let skrypt_s = skrypt(
-            &t.sciezka().join("bin4"),
-            "potomek",
-            &format!("sleep 30 &\necho $! > '{}'\necho 3.12.0", dziecko.display()),
-        );
-        let mut przerwanie = || -> io::Result<()> {
-            if pid_gotowy(&dziecko) {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let poczatek = Instant::now();
-        let blad = sprawdz(&skrypt_s, "kod", 30.0, &mut przerwanie).unwrap_err();
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert!(poczatek.elapsed() < Duration::from_secs(4));
-        assert!(czekaj_na_smierc(&[pid_z_pliku(&dziecko)]));
-    }
-
-    #[test]
-    fn przerwanie_sha256_w_trakcie_czytania() {
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("duzy");
-        let dane = vec![b'a'; 3 * (1 << 16)];
-        fs::write(&p, &dane).unwrap();
-        let mut porcje = 0;
-        let mut przerwanie = || -> io::Result<()> {
-            porcje += 1;
-            if porcje == 2 {
-                Err(io::Error::new(io::ErrorKind::Interrupted, "przerwano"))
-            } else {
-                Ok(())
-            }
-        };
-        let blad = sha256_z_przerwaniem(&p, &mut przerwanie).unwrap_err();
-        assert_eq!(porcje, 2);
-        assert_eq!(
-            blad.zrodlo_systemu().map(io::Error::kind),
-            Some(io::ErrorKind::Interrupted)
-        );
-        assert_eq!(sha256(&p).unwrap(), sha256_hex(&dane));
     }
 
     #[test]
