@@ -34,4 +34,5 @@ jobs:
           key: tmp-mac-oi2-${{ matrix.os }}-${{ github.sha }}
           restore-keys: tmp-mac-oi2-${{ matrix.os }}-
       - name: Testy proces
-        run: cd rust && cargo test -p jarvo-fundament --lib proces:: -- --nocapture
+        run: |
+          cd rust && cargo test -p jarvo-fundament --lib proces:: -- --nocapture
