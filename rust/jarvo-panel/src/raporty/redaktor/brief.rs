@@ -43,14 +43,14 @@ struct Raport {
 }
 
 impl Archiwum {
-    /// Raporty z ostatniej doby, od najnowszego, bez źródeł, które piszą co kilkanaście minut.
-    fn z_doby(&self, db: &Connection, teraz: f64) -> Result<Vec<Raport>, BladArchiwum> {
+    /// Raporty od `od` do teraz, od najnowszego, bez źródeł, które piszą co kilkanaście minut.
+    fn raporty_od(&self, db: &Connection, od: f64, teraz: f64) -> Result<Vec<Raport>, BladArchiwum> {
         let mut stmt = db.prepare(
-            "SELECT id, profil, nazwa, ts, tekst, jednorazowa, rodzaj FROM raporty r WHERE ts > ?1 - 86400 AND ts <= ?1 \
+            "SELECT id, profil, nazwa, ts, tekst, jednorazowa, rodzaj FROM raporty r WHERE ts > ?2 AND ts <= ?1 \
              AND (SELECT COUNT(*) FROM raporty x WHERE x.profil = r.profil AND x.rodzaj = r.rodzaj \
                   AND x.ts > ?1 - 86400 AND x.ts <= ?1) <= 8 ORDER BY ts DESC",
         )?;
-        let wiersze = stmt.query_map([teraz], |r| {
+        let wiersze = stmt.query_map([teraz, od], |r| {
             Ok(Raport {
                 wpis: Wpis {
                     id: r.get(0)?,
@@ -101,7 +101,10 @@ impl Archiwum {
             }
             return Ok(b);
         }
-        let raporty = self.z_doby(db, teraz)?;
+        // od poprzedniego briefu, ale nie dalej niż doba: ten sam raport nie wchodzi do dwóch briefów
+        let poprzedni = stan(db, "brief")?.and_then(|b| b["od"].as_f64());
+        let doba = teraz - DZIEN_S;
+        let raporty = self.raporty_od(db, poprzedni.map_or(doba, |od| od.max(doba)), teraz)?;
         let polnoc = granice_dnia(teraz).0;
         let glowny = dzisiejszy_glowny(db, teraz)?;
         let brakuje = self.brakuje(db, teraz)?;
@@ -534,6 +537,29 @@ mod testy {
         let n = &b["ekrany"][0]["niepewne"][0];
         assert!(n["tekst"].as_str().unwrap().starts_with("Terminal 3"), "{b}");
         assert_eq!(n["rodzaj"], "jarvo-hacker", "„Źródło” otwiera Historię tego agenta");
+    }
+
+    #[test]
+    fn pytanie_po_terminie_i_raport_z_poprzedniego_briefu_nie_wracaja() {
+        let p = Proba::nowa();
+        let t = o(&p, 8.8);
+        p.wpis("w1", t, "Do decyzji:\n1. OOBE (submisja 23:59 CET): fundujemy portfel agenta Steve Capital czy odpuszczamy?\n2. Terminal 3 (submission by 5pm): do we build the agent or drop the contest?\n3. Fireworks: kto ma przejść test na stronie i kliknąć formularz?", false);
+        p.a.redaguj(t, false, &mut model(r#"{"karty":[]}"#.to_owned())).unwrap();
+        let widac = || p.a.aktualizacje().unwrap()["brief"].to_string();
+        o(&p, 32.5);
+        let b = widac();
+        assert!(b.contains("Fireworks"), "{b}");
+        assert!(!b.contains("OOBE") && !b.contains("Terminal"), "{b}");
+        // brief obejrzany o 9:00 pokazał już ten raport, więc jutro o 8:30 nie pokaże go drugi raz
+        o(&p, 9.0);
+        assert!(p.a.krok_briefu(0, true).unwrap());
+        let t = o(&p, 32.5);
+        p.wpis_zrodla("w2", "jarvo-web", "przeglad", t - 60.0, "Wszystko działa.");
+        let b = widac();
+        assert!(
+            b.contains("\"dzien\":\"2026-12-25\"") && !b.contains("Fireworks"),
+            "{b}"
+        );
     }
 
     #[test]

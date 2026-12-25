@@ -3242,10 +3242,10 @@ pub fn obudz(w: &Wpis) -> Result<(), Blad> {
     fs::write(&p, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &p))
 }
 
-/// Czy sesja odpowiadała w ostatnim `okres`; skrzynka zapisuje licznik po każdej odpowiedzi.
+/// Czy sesja odpowiadała w ostatnim `okres`: skrzynka odkłada każdą skończoną wiadomość do `zrobione/`. Licznik tego nie
+/// powie, bo przepisuje go też proces, który wstał na zapas.
 pub fn uzywana_od(w: &Wpis, okres: Duration) -> bool {
-    let kiedy = skrzynka_path(w).and_then(|p| {
-        let p = p.join(PLIK_LICZNIKA);
+    let kiedy = katalog_skrzynki(w, "zrobione").and_then(|p| {
         fs::metadata(&p)
             .and_then(|m| m.modified())
             .map_err(|e| Blad::systemu(e, &p))
@@ -4410,6 +4410,24 @@ mod testy_drugie {
     pub(crate) fn zapisz_json(p: &Path, v: &Value) {
         fs::create_dir_all(p.parent().unwrap()).unwrap();
         fs::write(p, serde_json::to_string(v).unwrap()).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn proces_na_zapas_nie_robi_z_sesji_uzywanej() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let doba = Duration::from_secs(86_400);
+        let skrzynka = skrzynka_path(&w).unwrap();
+        let zrobione = skrzynka.join("zrobione");
+        fs::create_dir_all(&zrobione).unwrap();
+        let dawno = std::time::SystemTime::now() - 2 * doba;
+        fs::File::open(&zrobione).unwrap().set_modified(dawno).unwrap();
+        // start procesu na zapas przepisuje licznik, choć nikt nic nie wysłał
+        fs::write(skrzynka.join(PLIK_LICZNIKA), "{}").unwrap();
+        assert!(!uzywana_od(&w, doba));
+        fs::write(zrobione.join("panel-k1.json"), "{}").unwrap();
+        assert!(uzywana_od(&w, doba));
     }
 
     #[test]

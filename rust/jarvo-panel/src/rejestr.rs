@@ -79,6 +79,10 @@ const PONOW_WEWN_S: f64 = 2.0;
 const DLUGO_S: f64 = 7200.0;
 const OKNO_SHA: f64 = 2.0;
 const DOPISZ_GRACE_S: f64 = 1.0;
+/// Tyle razy, co sekundę, panel pyta bramę o dopisek po końcu tury, zanim odda go właścicielowi.
+const PROB_ODBIORU: u32 = 10;
+/// Brama po aktualizacji wstaje dłużej, a po starcie odpowie sama.
+const PROB_ODBIORU_BEZ_BRAMY: u32 = 180;
 const DOKONCZ_MAKS: i64 = 2;
 const BLAD_PRZEJSCIOWY: &str = "deadlock detected by _ModuleLock";
 
@@ -646,6 +650,8 @@ struct StanWewnetrzny {
     w_locie: HashSet<String>,
     sprzed_startu: HashSet<String>,
     steer_wyslany: HashSet<String>,
+    /// Ile razy z rzędu brama nie umiała powiedzieć, co z dopiskiem.
+    proby_odbioru: HashMap<String, u32>,
     konflikty: HashMap<String, f64>,
     pierwszy_blad: HashMap<String, f64>,
     ponowione_wewn: HashSet<String>,
@@ -2904,6 +2910,7 @@ impl Rejestr {
         st.sonda_stanu.remove(&pid);
         st.stop_ponowiony.remove(&pid);
         st.steer_wyslany.remove(&pid);
+        st.proby_odbioru.remove(&pid);
         st.auto_proby.remove(&pid);
         st.dopisany_widziane.remove(&pid);
         st.omp_stop_at.remove(&pid);
@@ -4483,13 +4490,25 @@ impl Rejestr {
             Ok(los) => {
                 self.dopisek_wrocil_wew(&mut st, &q, cel.as_ref(), los != "wycofany");
             }
-            // brama sprzed tej wtyczki nie odpowie: nic nie ginie i nic nie idzie drugi raz, decyduje właściciel
-            Err(e) if matches!(e.status, Some(404 | 405)) => {
+            // brama nie powie, co z dopiskiem: nic nie ginie i nic nie idzie drugi raz, decyduje właściciel
+            Err(e) => {
+                let prob = match e.status {
+                    // brama sprzed tej wtyczki
+                    Some(404 | 405) => 0,
+                    // brama wstaje albo nie odpowiada
+                    None | Some(502..=504) => PROB_ODBIORU_BEZ_BRAMY,
+                    _ => PROB_ODBIORU,
+                };
+                let dotad = st.proby_odbioru.entry(pid.to_owned()).or_default();
+                *dotad += 1;
+                if *dotad < prob {
+                    // kontrola zapyta znowu za sekundę
+                    return;
+                }
                 self.przejdz_wew(&mut st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
             }
-            // brama nie odpowiada: kontrola zapyta znowu za sekundę
-            Err(_) => return,
         }
+        st.proby_odbioru.remove(pid);
         drop(st);
         self.obudz();
     }

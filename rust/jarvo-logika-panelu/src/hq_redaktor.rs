@@ -164,7 +164,7 @@ pub struct Karta {
     pub zdania: Vec<Zdanie>,
     #[serde(default)]
     pub pytania: Vec<Pytanie>,
-    /// Odpowiedziane pytania z wcześniejszych wersji karty: agent, który zapyta znowu, nie dostaje nowej.
+    /// Pytania z wcześniejszych wersji karty, odpowiedziane albo po terminie: agent, który zapyta znowu, nie dostaje nowej.
     #[serde(default)]
     pub dawne: Vec<Pytanie>,
     #[serde(default)]
@@ -279,13 +279,13 @@ static DATA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
 /// Raport zadania, które nic nie zrobiło, bo nie miało czym.
 static NIE_ZROBIONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)nie mia(?:łem|łam|ł|ła)\b[^.\n]{0,40}(?:narzędzi|telefonu|dostępu|przeglądarki)|brak narzędzi|ma tylko narzędzia|nie startuj|script error|nie wystartował|nie odbył[aoy]? się",
+        r"(?i)nie mia(?:łem|łam|ł|ła)\b[^.\n]{0,40}(?:narzędzi|telefonu|dostępu|przeglądarki)|brak narzędzi|ma tylko narzędzia|nie startuj|script error|nie wystartował|nie odbył[aoy]? się|(?:had|have|has|with) no (?:\w+ )?(?:tools?|phone|access|browser)|no access to|(?:did|does|do|could|would|will)(?:n['’]?t| not) (?:start|run)\b|won['’]?t start|missing tools?|failed to start",
     )
     .expect("stały wzorzec")
 });
 /// Zasada o tym, o co agent ma pytać właściciela, a co robi sam.
 static O_PYTANIU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|zgod[aęy] jaro|od razu na każdy|zgod[aęy] właściciela|bez prośby")
+    Regex::new(r"(?i)bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|zgod[aęy] jaro|od razu na każdy|zgod[aęy] właściciela|bez prośby|without asking|don['’]?t ask|asks? (?:me |the owner )?(?:only|first)|without (?:my |the owner['’]?s )?approval")
         .expect("stały wzorzec")
 });
 /// Dłuższe słowa z prawie każdej wiadomości: nie wiążą jej ze sprawą.
@@ -297,7 +297,31 @@ const POSPOLITE: [&str; 24] = [
 /// Zlecenie, które dotyka pieniędzy albo kasowania, nie idzie do agenta bez właściciela, choćby model tak uznał.
 static PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)\b(?:(?:za|w|wy|o|do|s)?pła[cć]|(?:o|w|wy|do|przed)?płat|wykup|wpisow|abonament|subskryp|faktur|fundu|przelew|przela|przelej|kup(?:ić|ię|uj|no|isz|imy|ow)|zakup|doładuj|doładow|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń)\w*|\d\s?(?:zł|pln|usd|eur|dol|(?:gbp|sol|eth|btc)\b|\$|€|£)|[$€£]\s?\d",
+        r"(?ix)\b(?:
+            (?:za|w|wy|o|do|s)?pła[cć]|(?:o|w|wy|do|przed)?płat|wpisow|abonament|subskryp|prenumerat|faktur|fundu|przelew
+            |przela|przelej|(?:wy|do|od|na)?kup(?:ić|ię|uj|no|isz|imy|ow|ien)|zakup|(?:za|do)m[óo]w|(?:za|do)mawia
+            |odn[óo]w|odnaw|przedłuż|(?:za)?rezerw|licencj|wynaj|najem|najm|dzierżaw|leasing|koszt|cen[aęy]\b|budżet|reklam|kampani
+            |doładuj|doładow|zasil|portfel|usdc|usdt|skasuj|kasow|usun|usuń
+            |buy|purchas|pay|paid|order|renew|subscri|rent(?:al|ing)?\b|leas(?:e|ing)|book(?:ing)?\b|licen[cs]e|invoice|fund|top\ ?up
+            |deposit|donat|spend|cost|price|fees?\b|wallet|budget|ads?\b|advert|campaign|checkout|credit\ card|delet|remove
+        )\w*
+        |\bplan\w*\ (?:pro|plus|max|premium|team|business)\b
+        |\d\s?(?:zł|pln|usd|eur|dol|(?:gbp|sol|eth|btc)\b|\$|€|£)|[$€£]\s?\d",
+    )
+    .expect("stały wzorzec")
+});
+/// Praca, którą agent umie zrobić sam, gdziekolwiek stoi w pytaniu. Pytanie bez takiego słowa zostaje u właściciela:
+/// o zakup da się zapytać na sto sposobów („Czy bierzemy większą maszynę?”), a pomyłka w tę stronę kosztuje tylko pytanie.
+static ROBI_AGENT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?ix)\b(?:
+            zapis|dopis|wpis|spis|pisa|napis|rejestr|zarejestr|zg[łl]o[sś]|zg[łl]asza|(?:z|roz|prze)?bud(?:ow|uj)|wys[łl]a|wysy[łl]a|wy[śs]l|(?:o)?publik
+            |klik|wype[łl]ni|doko[ńn]cz|sko[ńn]cz|szuka|poszuka|znale|gra[ćc]\b|gramy|wraca|wr[óo]ci|robi|zrobi|r[óo]b\b|strzel|startuj|wystart|uruch|odda[ćcj]
+            |zostaw|wchodz|wej[śs]|zlec|przydziel|rzuc|przej[śs]|u[żz]y|sprawd|zbada|testow|przetest|napraw|popraw|odpu|pomi[nńj]|zak[łl]ada|za[łl]o[żz]
+            |zmieni|doda|przenie|przygot|nagra|pobra|czeka|wstrzym|wznow|powt[óo]rz|t[łl]umacz|przet[łl]umacz|odpis|odpowie|kontyn|po[łl][ąa]cz|instal|zainstal|wgra|ustaw
+            |sign(?:ing)?\ (?:\w+\ )?up|register|appl(?:y|ies)|submit|enter|build|send|publish|post|write|draft|fix|repair|test|try|retry|run|start|launch|finish|complete
+            |search|find|check|use|skip|drop|wait|pause|resume|continue|translat|repl(?:y|ies)|answer|install|update|change|add|move|prepare|record|download|creat|set\ up
+        )\w*",
     )
     .expect("stały wzorzec")
 });
@@ -307,8 +331,12 @@ static O_TERMINIE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static GODZINA_PO_DACIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?: roku)?,?(?: o| do| godz\.?)? (\d{1,2}):(\d{2})").expect("stały wzorzec"));
-static BEZ_PYTANIA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)bez pytania wszystko|robi\w* bez pytania").expect("stały wzorzec"));
+static BEZ_PYTANIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)bez pytania wszystko|robi\w* bez pytania|\b(?:everything|(?:do(?:es)?|handles?|decides?) (?:it|things|the work|your work|the job))\b[^.,;]{0,30}\bwithout asking|\bwithout asking\b[^.,;]{0,20}\beverything",
+    )
+    .expect("stały wzorzec")
+});
 /// Czynność, którą wykonuje agent („Czy zbudować…”, „Czy mam wysłać…”, „Czy budujemy…”), a nie właściciel („Czy podłączysz…”).
 static PRACA_AGENTA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -330,7 +358,7 @@ static OSOBISTE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
 static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
+    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen|\b\d+ years (?:old|of experience)|no degree|graduated|(?:fluent|native|good|poor|basic) english|my english is|\bi live in\b|\bi['’]?a?m based in\b|citizen of")
         .expect("stały wzorzec")
 });
 static O_PROSBIE: LazyLock<Regex> =
@@ -352,11 +380,11 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Wynik do obejrzenia opisany w porannym raporcie, a nie pytanie.
 static SKONCZONE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow").expect("stały wzorzec")
+    Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow|mission (?:is )?(?:complete|accomplished|finished|over)|(?:finished|completed)\b[^.]{0,40}\bready").expect("stały wzorzec")
 });
 /// Wiersz decyzji, który naprawdę o coś prosi; reszta to notatki agenta.
 static PROSI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b)")
+    Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b|please|confirm|approve|provide|click|(?:log|sign) in\b)")
         .expect("stały wzorzec")
 });
 static KWOTA: LazyLock<Regex> = LazyLock::new(|| {
@@ -388,9 +416,16 @@ static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
 /// Właściciel machnął ręką na sprawę, którą nazwał.
 static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
+    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop (?:it|that|this|the)\b|forget|let['’]?s not|(?:we|i)(?:['’]?re|['’]?m| are| am) not (?:doing|going|entering|interested)|not interested|never ?mind|cancel|call(?:ing)? (?:it )?off|giv(?:e|ing) up|not worth|on hold|postpon)")
         .expect("stały wzorzec")
 });
+static PRZECZENIE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:don|can|won|didn|doesn)['’]?t)\b")
+        .expect("stały wzorzec")
+});
+/// Dalszy ciąg tego samego zdania: „nigdy nie mówiłem, żeby olać…”.
+static DALSZY_CIAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*(?:że|ze|żeby|zeby|aby|by|that)\b").expect("stały wzorzec"));
 static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)",
@@ -412,9 +447,46 @@ static PODAJ: LazyLock<Regex> =
 /// Wiersz, który `z_data` stawia nad wpisem.
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
-static DATA_I_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
+/// Data w zapisach, których używają agenci: „2026-12-24”, „24.12”, „24 grudnia”, „24 December”, „Dec 24”.
+static DATA: LazyLock<Regex> = LazyLock::new(|| {
+    let en = MIESIACE_EN;
+    let pl = MIESIACE.join("|");
+    Regex::new(&format!(
+        r"(?i)\b(?:(\d{{4}})-(\d\d)-(\d\d)|(\d{{1,2}})\.(\d{{1,2}})(?:\.(\d{{4}}))?|(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({pl}|{en})(?:,? (20\d\d))?|({en})\.? (\d{{1,2}})(?:st|nd|rd|th)?(?:,? (20\d\d))?)(?:\b|t)"
+    ))
+    .expect("stały wzorzec")
 });
+/// Godzina zaraz za datą: „ 23:59”, „, 11:59 PM”, „ do 16:00”, „ at 5pm”.
+static GODZINA_ZA_DATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?: roku)?,?(?: o| do| at| by)? ?(?:(\d{1,2}):(\d\d)(?: ?([ap])m)?|(\d{1,2})() ?([ap])m)\b")
+        .expect("stały wzorzec")
+});
+/// Słowa, po których data albo godzina jest terminem, a nie ceną ani zdarzeniem.
+const O_TERMIN: &str = r"(?:\b(?:do|by|until|till|due|before)\b|termin\w*|deadline|submis\w*|zg[łl]osze\w*|oddan\w*|zamyka\w*|ko[ńn]czy|mija|\bends?\b|\bcloses?\b)";
+static TERMIN_PRZED_DATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i){O_TERMIN}:?(?: dnia| on| is| at| by| to)*\s*$")).expect("stały wzorzec")
+});
+/// Termin z samą godziną: „submisja 23:59 CET”, „dziś do 18:00”, „by 5pm”.
+static TERMIN_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?i){O_TERMIN}[^.?!\d]{{0,25}}\b(?:(\d{{1,2}}):(\d\d)(?: ?([ap])m)?|(\d{{1,2}})() ?([ap])m)\b"
+    ))
+    .expect("stały wzorzec")
+});
+static KONIEC_DNIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bdo (?:północy|polnocy|końca dnia|konca dnia)|\b(?:by|until|before) (?:midnight|(?:the )?end of (?:the )?day)")
+        .expect("stały wzorzec")
+});
+static JUTRO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bjutr\w*|\btomorrow\b").expect("stały wzorzec"));
+/// Dzień, którego kod nie liczy.
+static INNY_DZIEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:pojutrz|poniedzia|wtor|środ|srod|czwart|piąt|piat|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|tydzie|tygod)")
+        .expect("stały wzorzec")
+});
+/// Strefa, w której ta sama godzina mija później niż u właściciela, najdalej o tyle (AoE).
+static OBCA_STREFA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?i:utc|gmt|[pecm][sd]?t|aoe)\b").expect("stały wzorzec"));
+const OBCA_STREFA_H: i64 = 14;
 static ZOSTALO_GODZIN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\((?:[^()]{0,40}, )?(\d{1,3}) h\b").expect("stały wzorzec"));
 static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
@@ -557,6 +629,8 @@ pub(crate) fn skroc(tekst: &str, maks: usize) -> String {
     s
 }
 
+/// Trzy pierwsze litery mówią, który to miesiąc.
+const MIESIACE_EN: &str = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const MIESIACE: [&str; 12] = [
     "stycznia",
     "lutego",
@@ -711,7 +785,8 @@ pub fn pasujace_zadania(zadania: Vec<String>, wpisy: &[Wpis], sprawy: &[Sprawa])
 /// Zlecenie wychodzi tylko wtedy, gdy jest pytaniem, które stoi w linii wpisu agenta, a rzecz nie wymaga właściciela:
 /// jego tożsamości, firmy, pisma ani publikacji na jego stronie. Odpowiedź, którą już dał, wraca do agenta, ale o
 /// pieniądzach tylko z karty: że to była zgoda na płatność, uznał model po jednym wspólnym słowie.
-pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
+/// `pelne`: cała treść wpisów po identyfikatorze.
+pub fn zlecenie_dozwolone(z: &Zlecenie, pelne: &HashMap<String, String>) -> bool {
     if z.slowa.is_some() {
         return !PIENIADZE.is_match(&z.pytanie);
     }
@@ -723,10 +798,10 @@ pub fn zlecenie_dozwolone(z: &Zlecenie, wpisy: &[Wpis]) -> bool {
         && !START_BIZNESU.is_match(&z.pytanie)
         && !OSOBISTE.is_match(&z.pytanie)
         && !slowa.is_empty()
-        && wpisy
+        && z.zrodla
             .iter()
-            .filter(|w| z.zrodla.contains(&w.id))
-            .flat_map(|w| w.tekst.lines())
+            .filter_map(|id| pelne.get(id))
+            .flat_map(|t| t.lines())
             .any(|l| slowa.intersection(&znaczace(l)).count() as f64 >= POKRYTE * slowa.len() as f64)
 }
 
@@ -742,6 +817,24 @@ pub fn cos_odpuszcza(d: &Dopisek) -> bool {
     ODPUSCIL.is_match(&d.tekst) || TAKIE_SPRAWY.is_match(&d.tekst)
 }
 
+/// Czy słowo, przed którym stoi `przed`, jest zaprzeczone w swoim członie zdania.
+fn zaprzeczone(przed: &str) -> bool {
+    let czlon = |konce: &[char]| przed.rfind(konce).map_or(przed, |i| &przed[i + 1..]);
+    let bliski = czlon(&[',', ';', ':', '.', '!', '?', '\n']);
+    let caly = if DALSZY_CIAG.is_match(bliski) {
+        czlon(&['.', '!', '?', '\n'])
+    } else {
+        bliski
+    };
+    PRZECZENIE.is_match(caly)
+}
+
+/// Zdanie mówi, że sprawa jest odpuszczona. Gdy choć raz temu przeczy („nie odpuszczamy”), rozstrzyga model, a nie kod.
+fn rezygnuje(zdanie: &str) -> bool {
+    let mut trafy = ODPUSCIL.find_iter(zdanie).peekable();
+    trafy.peek().is_some() && trafy.all(|m| !zaprzeczone(&zdanie[..m.start()]))
+}
+
 fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
     let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
@@ -755,7 +848,7 @@ fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     } else {
         KONCE_ZDAN.split(&d.tekst).collect()
     };
-    zdania.iter().filter(|z| ODPUSCIL.is_match(z)).any(|z| {
+    zdania.iter().filter(|z| rezygnuje(z)).any(|z| {
         SLOWO.find_iter(z).any(|m| {
             let s = bez_ogonkow(m.as_str());
             nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
@@ -896,7 +989,10 @@ pub fn juz_zlecone(pytanie: &str, wczesniejsze: &[String]) -> bool {
 impl Tlo {
     /// Ogólna zasada „rób bez pytania”: numer od 1. Bez niej pytania agentów zostają u właściciela.
     pub fn zasada_ogolna(&self) -> Option<usize> {
-        self.zasady.iter().position(|z| BEZ_PYTANIA.is_match(z)).map(|i| i + 1)
+        self.zasady
+            .iter()
+            .position(|z| BEZ_PYTANIA.find_iter(z).any(|m| !zaprzeczone(&z[..m.start()])))
+            .map(|i| i + 1)
     }
 }
 
@@ -905,12 +1001,17 @@ pub(crate) fn o_pieniadze(powod: &str, pytanie: &str) -> bool {
     matches!(powod, "platnosc" | "zakup") || PIENIADZE.is_match(pytanie)
 }
 
+/// Pytanie, które agent może rozstrzygnąć sam: o jego pracę albo instrukcje, a nie o pieniądze.
+fn dla_agenta(powod: &str, pytanie: &str) -> bool {
+    !o_pieniadze(powod, pytanie) && (ROBI_AGENT.is_match(pytanie) || O_INSTRUKCJACH.is_match(pytanie))
+}
+
 /// Czy pytanie naprawdę należy do właściciela. Model podaje powód, ale „cel” i „nieodwracalne” nadużywa: praca, którą
 /// wykonuje agent (zbudować, wysłać, zgłosić, zatwierdzić własną instrukcję), nie jest decyzją właściciela.
 pub(crate) fn nalezy_do_niego(powod: &str, pytanie: &str) -> bool {
     match powod {
         // o pieniądze lepiej zapytać raz za dużo, niż zapłacić bez pytania, obojętnie jaki powód podał model
-        _ if OSOBISTE.is_match(pytanie) || o_pieniadze(powod, pytanie) => true,
+        _ if OSOBISTE.is_match(pytanie) || !dla_agenta(powod, pytanie) => true,
         "gust" => GUST.is_match(pytanie) && !WYSYLKA.is_match(pytanie),
         "dane" => O_DANE.is_match(pytanie),
         "reka" => !PRACA_AGENTA.is_match(pytanie) && RUCH_REKA.is_match(pytanie),
@@ -1327,10 +1428,7 @@ fn termin(v: &Value, podstawa: &Podstawa) -> Option<f64> {
         .filter(|_| podstawa.obca_liczba(&t[11..]).is_none())
         .or_else(|| Some(dzien.and_time(godzina_dnia(dzien, pole(v, "pl"), &podstawa.male)?)))
         .or_else(|| dzien.and_hms_opt(23, 59, 0))?;
-    Local
-        .from_local_datetime(&chwila)
-        .earliest()
-        .map(|d| d.timestamp() as f64)
+    chwila_lokalna(chwila)
 }
 
 /// Godzina, która stoi zaraz za datą w wierszu o tej sprawie („krok 20.12 13:00”).
@@ -1341,11 +1439,91 @@ fn godzina_dnia(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> Option<NaiveTi
         .lines()
         .filter(|l| !DATA_WPISU.is_match(l) && !slowa_od(l, 4).is_disjoint(&szukane))
         .find_map(|l| {
-            DATA_I_GODZINA.captures_iter(l).find_map(|c| {
-                (data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), dzien)? == dzien)
-                    .then(|| NaiveTime::parse_from_str(&c[4], "%H:%M").ok())?
-            })
+            daty(l, dzien)
+                .into_iter()
+                .find_map(|(_, d, g)| g.filter(|_| d == dzien))
         })
+}
+
+/// Godzina z zapisu „23:59”, „11:59 PM” albo „5pm”.
+fn godzina(c: &regex::Captures<'_>) -> Option<NaiveTime> {
+    let (h, m, pol) = match c.get(1) {
+        Some(h) => (h, c[2].parse().ok()?, c.get(3)),
+        None => (c.get(4)?, 0, c.get(6)),
+    };
+    let h: u32 = h.as_str().parse().ok()?;
+    let h = match pol.map(|p| p.as_str().eq_ignore_ascii_case("p")) {
+        Some(po_poludniu) if (1..=12).contains(&h) => h % 12 + 12 * u32::from(po_poludniu),
+        Some(_) => return None,
+        None => h,
+    };
+    NaiveTime::from_hms_opt(h, m, 0)
+}
+
+/// Daty z tekstu: (gdzie się zaczyna, dzień, godzina zaraz za nią).
+fn daty(tekst: &str, przy: NaiveDate) -> Vec<(usize, NaiveDate, Option<NaiveTime>)> {
+    let miesiac = |n: &str| {
+        let n = n.to_lowercase();
+        let en = || {
+            [
+                "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            ]
+        };
+        let i = MIESIACE
+            .iter()
+            .position(|m| *m == n)
+            .or_else(|| en().iter().position(|m| n.starts_with(m)))?;
+        Some(i as u32 + 1)
+    };
+    DATA.captures_iter(tekst)
+        .filter_map(|c| {
+            let caly = c.get(0)?;
+            let liczba = |i: usize| c.get(i).and_then(|x| x.as_str().parse::<u32>().ok());
+            let dzien = if c.get(1).is_some() {
+                NaiveDate::from_ymd_opt(c[1].parse().ok()?, liczba(2)?, liczba(3)?)?
+            } else if c.get(4).is_some() {
+                data_z_tekstu(liczba(4)?, liczba(5)?, c.get(6), przy)?
+            } else if c.get(7).is_some() {
+                data_z_tekstu(liczba(7)?, miesiac(&c[8])?, c.get(9), przy)?
+            } else {
+                data_z_tekstu(liczba(11)?, miesiac(&c[10])?, c.get(12), przy)?
+            };
+            let za = GODZINA_ZA_DATA.captures(&tekst[caly.end()..]);
+            Some((caly.start(), dzien, za.and_then(|g| godzina(&g))))
+        })
+        .collect()
+}
+
+fn chwila_lokalna(t: NaiveDateTime) -> Option<f64> {
+    Local.from_local_datetime(&t).earliest().map(|d| d.timestamp() as f64)
+}
+
+/// Termin z wiersza raportu napisanego o `ts`, dla strażnika zgubionych: ostatni z podanych, także sama godzina
+/// („submisja 23:59”) i data bez godziny („do 24.12”). Przy karcie tak nie wolno zgadywać: pomyłka chowa jej pytanie.
+fn termin_wiersza(l: &str, ts: f64) -> Option<f64> {
+    let wpis = lokalnie(ts).naive_local();
+    let koniec = NaiveTime::from_hms_opt(23, 59, 0)?;
+    let z_data = daty(l, wpis.date())
+        .into_iter()
+        .filter(|(od, _, g)| g.is_some() || TERMIN_PRZED_DATA.is_match(&l[..*od]))
+        .map(|(_, d, g)| d.and_time(g.unwrap_or(koniec)))
+        .max();
+    let chwila = z_data
+        .or_else(|| {
+            let h = ZOSTALO_GODZIN.captures(l)?[1].parse().ok()?;
+            Some(wpis + TimeDelta::hours(h))
+        })
+        .or_else(|| {
+            let g = TERMIN_GODZINA
+                .captures(l)
+                .and_then(|c| godzina(&c))
+                .or_else(|| KONIEC_DNIA.is_match(l).then_some(koniec))
+                .filter(|_| !INNY_DZIEN.is_match(l))?;
+            Some((wpis.date() + TimeDelta::days(i64::from(JUTRO.is_match(l)))).and_time(g))
+        })
+        .filter(|c| *c > wpis)?;
+    let zapas = if OBCA_STREFA.is_match(l) { OBCA_STREFA_H } else { 0 };
+    chwila_lokalna(chwila + TimeDelta::hours(zapas))
 }
 
 /// Data z tekstu. Bez roku leży w tym, w którym jest najbliżej danego dnia: 5 stycznia czytane w grudniu to przyszły rok,
@@ -1381,22 +1559,18 @@ fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
     }
     let (_, wpis, l) = najlepszy;
     let wpis = wpis?;
-    let mut daty = DATA_I_GODZINA.captures_iter(l);
-    let chwila = match (daty.next(), daty.next()) {
-        (Some(c), None) => {
-            let dzien = data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), wpis.date())?;
-            Some(dzien.and_time(NaiveTime::parse_from_str(&c[4], "%H:%M").ok()?))
-        }
+    let mut terminy = daty(l, wpis.date())
+        .into_iter()
+        .filter_map(|(_, d, g)| Some(d.and_time(g?)));
+    let chwila = match (terminy.next(), terminy.next()) {
+        (Some(c), None) => Some(c),
         (None, _) => ZOSTALO_GODZIN
             .captures(l)
             .and_then(|c| Some(wpis + TimeDelta::hours(c[1].parse().ok()?))),
         _ => None,
     }
     .filter(|c| *c > wpis)?;
-    Local
-        .from_local_datetime(&chwila)
-        .earliest()
-        .map(|d| d.timestamp() as f64)
+    chwila_lokalna(chwila)
 }
 
 /// Chwila z wiersza, który `z_data` stawia nad wpisem.
@@ -1421,12 +1595,13 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
         dzien.format("%Y-%m-%d").to_string(),
     ];
     let jest = |l: &str| {
-        zapisy.iter().any(|z| {
-            l.match_indices(z.as_str()).any(|(i, _)| {
-                !l[..i].ends_with(|c: char| c.is_ascii_digit())
-                    && !l[i + z.len()..].starts_with(|c: char| c.is_ascii_digit())
+        daty(l, dzien).iter().any(|(_, d, _)| *d == dzien)
+            || zapisy.iter().any(|z| {
+                l.match_indices(z.as_str()).any(|(i, _)| {
+                    !l[..i].ends_with(|c: char| c.is_ascii_digit())
+                        && !l[i + z.len()..].starts_with(|c: char| c.is_ascii_digit())
+                })
             })
-        })
     };
     let mut z_dnia = false;
     let mut wpis: Option<NaiveDateTime> = None;
@@ -1513,20 +1688,23 @@ pub fn przyjmij(
                 if NA_NIBY.is_match(tresc) || OCZYWISTE.is_match(tresc) {
                     continue;
                 }
-                // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, więc pytanie zostaje
-                if let Some(zasada) = ogolna
-                    && !nalezy_do_niego(powod, tresc)
-                {
-                    let wpis = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z));
-                    if let Some(w) = wpis {
-                        wynik.zlecenia.push(Zlecenie {
+                // bez ogólnej zasady „rób bez pytania” agent nie ma czym tego rozstrzygnąć, a czego nie wolno mu zlecić,
+                // tego nie dostanie: w obu razach pytanie zostaje na karcie
+                let zlecenie = ogolna
+                    .filter(|_| !nalezy_do_niego(powod, tresc))
+                    .and_then(|zasada| {
+                        let w = zrodla.iter().rev().find_map(|z| wpisy.iter().find(|w| w.id == *z))?;
+                        Some(Zlecenie {
                             profil: w.profil.clone(),
                             pytanie: bez_myslnikow(tresc),
                             zrodla: vec![w.id.clone()],
                             zasada,
                             slowa: None,
-                        });
-                    }
+                        })
+                    })
+                    .filter(|z| zlecenie_dozwolone(z, pelne));
+                if let Some(z) = zlecenie {
+                    wynik.zlecenia.push(z);
                     sp.odrzucone.push(format!("{AGENT_SAM}: {tresc}"));
                     oddane.push(tresc.to_owned());
                     continue;
@@ -1683,21 +1861,27 @@ pub fn przyjmij(
         let wpis = zrodla.first().and_then(|n| wpisy.get(n.checked_sub(1)?));
         let zasada = v.get("zasada").and_then(|z| numer(z, 'Z'));
         let pytanie = bez_myslnikow(pole(v, "pytanie"));
-        if let (Some(w), Some(zasada)) = (wpis, zasada)
-            && !pytanie.is_empty()
-            && !PIENIADZE.is_match(&pytanie)
-        {
-            for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
-                bez_osieroconych(k, std::slice::from_ref(&pytanie));
-            }
-            wynik.zlecenia.push(Zlecenie {
-                profil: w.profil.clone(),
-                pytanie,
-                zrodla: vec![w.id.clone()],
-                zasada,
-                slowa: None,
-            });
+        let (Some(w), Some(zasada)) = (wpis, zasada) else {
+            continue;
+        };
+        let z = Zlecenie {
+            profil: w.profil.clone(),
+            pytanie,
+            zrodla: vec![w.id.clone()],
+            zasada,
+            slowa: None,
+        };
+        // odrzucone tutaj, a nie na końcu biegu: `pominiete` przypomni modelowi o tym pytaniu
+        if !dla_agenta("", &z.pytanie) || !zlecenie_dozwolone(&z, pelne) {
+            wynik
+                .odrzucone
+                .push(format!("tego agent nie rozstrzygnie sam: {}", z.pytanie));
+            continue;
         }
+        for (_, k) in wynik.karty.iter_mut().filter(|(_, k)| k.profil == w.profil) {
+            bez_osieroconych(k, std::slice::from_ref(&z.pytanie));
+        }
+        wynik.zlecenia.push(z);
     }
     for v in lista(&dane, "zamknij") {
         let Some(id) = v.get("sprawa").and_then(|s| numer(s, 'S')).map(|n| n as i64) else {
@@ -1948,10 +2132,13 @@ pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
 /// Fakt o sobie, który właściciel podał w tej wiadomości, a o który pytanie (małymi literami, bez ogonków) pyta:
 /// słowa pytania o ten fakt.
 fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
-    const FAKTY: [(&str, &[&str]); 3] = [
-        ("studi", &["wyksztalc", "studi", "dyplom", "stopien"]),
-        ("angielsk", &["angielsk"]),
-        ("mieszkam", &["miasto", "mieszka"]),
+    const FAKTY: [(&[&str], &[&str]); 3] = [
+        (
+            &["studi", "degree", "graduated"],
+            &["wyksztalc", "studi", "dyplom", "stopien"],
+        ),
+        (&["angielsk", "english"], &["angielsk"]),
+        (&["mieszkam", "i live in", "based in"], &["miasto", "mieszka"]),
     ];
     if !fakt_o_nim(d) {
         return None;
@@ -1959,7 +2146,7 @@ fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
     let mowi = bez_ogonkow(&d.tekst);
     FAKTY
         .iter()
-        .find(|(fakt, slowa)| mowi.contains(fakt) && slowa.iter().any(|s| pyta.contains(s)))
+        .find(|(fakt, slowa)| fakt.iter().any(|f| mowi.contains(f)) && slowa.iter().any(|s| pyta.contains(s)))
         .map(|(_, slowa)| *slowa)
 }
 
@@ -2062,8 +2249,8 @@ pub fn moze_wazne(
             .iter()
             .any(|b| s.intersection(b).count() as f64 >= POKRYTE * s.len() as f64)
     };
-    let dzien = z_data(w.ts, "");
-    let termin = |l: &str| termin_ze_zrodla(l, &format!("{}\n{l}", dzien.trim_end()));
+    let termin = |l: &str| termin_wiersza(l, w.ts);
+    let z_godzina = |l: &str| daty(l, lokalnie(w.ts).date_naive()).iter().any(|(_, _, g)| g.is_some());
     // „Sprawa”: pierwsze słowo nagłówka też bywa nazwą („Japonia: misja zakończona”)
     let naglowka = |l: &str| {
         l.split(": ")
@@ -2081,7 +2268,7 @@ pub fn moze_wazne(
         .filter(|l| {
             // wiersz zbiorczy („nowe w bazie: …”) nie ma nazwy w nagłówku
             SKONCZONE.is_match(l)
-                || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && termin(l).is_some() && !naglowka(l).is_empty())
+                || (KWOTA.is_match(l) && z_godzina(l) && termin(l).is_some() && !naglowka(l).is_empty())
         });
     let mut kandydaci: Vec<(u8, String)> = pyta
         .chain(wiersze)
@@ -2534,7 +2721,12 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
     };
     for p in &mut nowa.pytania {
-        if let Some(s) = stara.pytania.iter().chain(&stara.dawne).find(|s| to_samo(s, p)) {
+        // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
+        let od_nowa = |s: &Pytanie| {
+            s.odp.is_none() && s.termin.is_some_and(|t| t < teraz) && p.z.iter().any(|z| !s.z.contains(z))
+        };
+        let zrodlo = stara.pytania.iter().chain(&stara.dawne);
+        if let Some(s) = zrodlo.filter(|s| to_samo(s, p)).find(|s| !od_nowa(s)) {
             p.od = s.od;
             p.odp.clone_from(&s.odp);
             p.odp_at = s.odp_at;
@@ -2551,7 +2743,8 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         if nowa.pytania[..bylo].iter().any(|p| to_samo(s, p)) {
             continue;
         }
-        if s.odp.is_some() {
+        // po terminie też: strażnik briefu ma wiedzieć, że właściciel to pytanie widział
+        if s.odp.is_some() || s.termin.is_some_and(|t| t < teraz) {
             nowa.dawne.push(s.clone());
         } else if s.powod == "dane"
             && nowa.pytania[..bylo]
@@ -3157,7 +3350,7 @@ mod testy {
             "Czy pokryć opłatę startową?",
         ] {
             assert!(nalezy_do_niego("platnosc", t), "{t}");
-            let w = [wpis("a", "jarvo-hacker", t)];
+            let w = pelne(&[wpis("a", "jarvo-hacker", t)]);
             for slowa in [None, Some(1)] {
                 let z = Zlecenie {
                     profil: "jarvo-hacker".to_owned(),
@@ -3194,6 +3387,7 @@ mod testy {
             "jarvo-hacker",
             "Do Ciebie:\n1. Zapisać nas na Sarvam przez przeglądarkę?\n2. Założyć konto Pi z weryfikacją tożsamości?",
         )];
+        let w = pelne(&w);
         let wolno = |pytanie: &str| {
             let z = Zlecenie {
                 profil: "jarvo-hacker".to_owned(),
@@ -3522,6 +3716,253 @@ mod testy {
         assert_eq!(zamkniete("J1"), [(3, Stan::Odlozona)]);
         assert!(zamkniete("J2").is_empty(), "mówi o czym innym");
         assert!(zamkniete("J3").is_empty());
+    }
+
+    #[test]
+    fn zakup_bez_slowa_z_listy_zostaje_u_wlasciciela() {
+        for t in [
+            "Czy dokupić drugi serwer na przyszły miesiąc?",
+            "Czy zamówić 500 ulotek w drukarni na jutro?",
+            "Czy odnowić plan Pro na kolejny rok?",
+            "Czy przedłużyć licencję programu księgowego?",
+            "Czy zarezerwować stoisko na targach w marcu?",
+            "Czy wziąć domenę jarvo.app na dwa lata?",
+            "Czy bierzemy większą maszynę?",
+            "Czy uruchomić reklamy na Facebooku?",
+            "Czy wysłać zamówienie do drukarni?",
+            "Should we order 500 flyers for tomorrow?",
+            "Should we renew the Pro plan for another year?",
+            "Can I get a second server for next month?",
+            "Should I send the payment to the printer?",
+        ] {
+            for powod in ["cel", "nieodwracalne", "reka", "gust", "zapis", ""] {
+                assert!(nalezy_do_niego(powod, t), "{powod}: {t}");
+            }
+            // ta sama droga, gdy model od razu wpisze pytanie jako zlecenie
+            let w = [wpis("a", "jarvo-hacker", t)];
+            let o = format!(r#"{{"karty":[],"zlecenia":[{{"pytanie":"{t}","z":["W1"],"zasada":"Z1"}}]}}"#);
+            let z = przyjmij(&o, TERAZ, &w, &pelne(&w), &[], &[], None).unwrap().zlecenia;
+            assert!(z.is_empty(), "{t}");
+        }
+        for t in [
+            "Czy zapisać nas na Sarvam?",
+            "Czy Hacker ma budować projekt Zoo Winter Makeathon w święta?",
+            "Should Hacker sign us up for Sarvam?",
+            "Should I build the demo for Fireworks?",
+        ] {
+            assert!(!nalezy_do_niego("cel", t), "{t}");
+        }
+    }
+
+    #[test]
+    fn przeczenie_nie_zamyka_sprawy() {
+        for (karta, slowa, tak) in [
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "Nie odpuszczamy OOBE, fundujemy portfel.",
+                false,
+            ),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "nie rezygnujemy z Fireworks, dokoncz zgloszenie",
+                false,
+            ),
+            (
+                "Czy opłacić serwer Jarodev za 40 zł?",
+                "Jarodev nie jest wstrzymany, robimy dalej",
+                false,
+            ),
+            (
+                "Czy odnowić domenę piekarnia-tomka.pl?",
+                "nie odpuszczaj piekarnia-tomka.pl, odnawiamy",
+                false,
+            ),
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "Nigdy nie mówiłem, żeby olać OOBE",
+                false,
+            ),
+            ("Czy zgłosić projekt do Fireworks?", "don't skip Fireworks", false),
+            ("Czy zgłosić projekt do Fireworks?", "Don’t forget Fireworks", false),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "I never said to drop it, Fireworks is on",
+                false,
+            ),
+            ("Czy fundujemy portfel w OOBE?", "odpuszczamy OOBE", true),
+            ("Czy fundujemy portfel w OOBE?", "OOBE nie robimy", true),
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "nie chce mi się, odpuszczamy OOBE",
+                true,
+            ),
+            ("Czy fundujemy portfel w OOBE?", "rezygnuję z OOBE, nie chcę tego", true),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "skip Fireworks, not worth it",
+                true,
+            ),
+        ] {
+            let d = [Dopisek {
+                tekst: slowa.to_owned(),
+                ..Dopisek::default()
+            }];
+            assert_eq!(odpuszczone(karta, &d), tak, "{karta} / {slowa}");
+        }
+    }
+
+    #[test]
+    fn straznik_nie_pokazuje_spraw_po_terminie() {
+        let chwila = |t: &str| {
+            let t = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").unwrap();
+            Local.from_local_datetime(&t).unwrap().timestamp() as f64
+        };
+        let widac = |l: &str, teraz: &str| {
+            let mut w = wpis("a", "jarvo-hacker", "");
+            w.ts = chwila("2026-12-24 08:47");
+            !moze_wazne(&w, &[l.to_owned()], &[], &[], &[], chwila(teraz)).is_empty()
+        };
+        for termin in [
+            "submisja 23:59 CET",
+            "submisja 24.12 23:59",
+            "dziś do 18:00",
+            "do północy",
+            "do końca dnia",
+            "do 24 grudnia 16:59",
+            "do 24.12",
+            "termin 2026-12-24 23:59",
+            "krok 24.12 17:00, submisja 24.12 23:59",
+            "deadline Dec 24, 11:59 PM",
+            "due by 5pm",
+            "submission closes at 11:59 pm",
+            "until 24 December",
+            "by midnight",
+        ] {
+            let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
+            assert!(widac(&l, "2026-12-24 09:00"), "{l}");
+            assert!(!widac(&l, "2026-12-25 08:30"), "{l}");
+        }
+        // termin jeszcze nie minął albo nie wiadomo, kiedy mija: pytanie zostaje
+        for termin in [
+            "submisja 28.12 23:59",
+            "do jutra 23:59",
+            "krok 24.12 17:00, submisja 27.12 23:59",
+            "do piątku 16:00",
+            "submission by 11:59 PM PST",
+            "until Friday 4pm",
+            "due tomorrow by 11:59 PM",
+            "cena 24.12 USD",
+        ] {
+            let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
+            assert!(widac(&l, "2026-12-25 08:30"), "{l}");
+        }
+    }
+
+    #[test]
+    fn pytanie_po_terminie_zostaje_w_pamieci_karty_a_zadane_znowu_jest_nowe() {
+        let pytanie = |t: &str, z: &str, termin| Pytanie {
+            t: Tekst {
+                pl: t.to_owned(),
+                en: String::new(),
+            },
+            z: vec![z.to_owned()],
+            od: TERAZ - DZIEN_S,
+            termin,
+            ..Pytanie::default()
+        };
+        let karta = |pytania| Karta {
+            rodzaj: "decyzja".to_owned(),
+            pytania,
+            ..Karta::default()
+        };
+        let oobe = "Czy fundujemy portfel agenta w konkursie OOBE?";
+        let stara = karta(vec![pytanie(oobe, "w1", Some(TERAZ - 60.0))]);
+        let mut nowa = karta(vec![pytanie("Czy wyślesz wniosek PARP?", "w2", None)]);
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert_eq!(nowa.dawne, stara.pytania);
+        // ten sam wpis: to dalej stare pytanie; nowy wpis: agent pyta jeszcze raz
+        for (z, zyje) in [("w1", false), ("w2", true)] {
+            let mut nowa = karta(vec![pytanie(oobe, z, None)]);
+            nowa.pytania[0].od = TERAZ;
+            polacz(&mut nowa, &stara, true, TERAZ);
+            assert_eq!(nowa.otwarte(TERAZ).count() == 1, zyje, "{z}");
+            assert_eq!(nowa.pytania[0].od == TERAZ, zyje, "{z}");
+        }
+    }
+
+    #[test]
+    fn reguly_aktualizacji_dzialaja_po_angielsku() {
+        let zasada = |z: &str| {
+            Tlo {
+                zasady: vec![z.to_owned()],
+                ..Tlo::default()
+            }
+            .zasada_ogolna()
+            .is_some()
+        };
+        for (z, tak) in [
+            ("Do everything without asking.", true),
+            ("The agent does it without asking, except payments.", true),
+            ("Hacker robi bez pytania wszystko poza płatnościami.", true),
+            ("Never do anything without asking me first.", false),
+            ("Don't do things without asking.", false),
+            ("Nic nie robimy bez pytania.", false),
+            ("Post on X without asking.", false),
+        ] {
+            assert_eq!(zasada(z), tak, "{z}");
+        }
+        let d = |t: &str| {
+            [Dopisek {
+                tekst: t.to_owned(),
+                ..Dopisek::default()
+            }]
+        };
+        for (t, tak) in [
+            ("let's not do the OOBE contest", true),
+            ("We’re not doing OOBE.", true),
+            ("OOBE is off, never mind", true),
+            ("cancel the OOBE thing", true),
+            ("go for OOBE", false),
+        ] {
+            assert_eq!(odpuszczone("Zgłoszenie do OOBE contest", &d(t)), tak, "{t}");
+        }
+        for t in [
+            "I'm 23 years old, no degree, fluent English",
+            "i graduated in 2019 and i live in London",
+        ] {
+            assert!(fakt_o_nim(&d(t)[0]), "{t}");
+        }
+        let pytanie = |pl: &str| Pytanie {
+            t: Tekst {
+                pl: pl.to_owned(),
+                en: String::new(),
+            },
+            ..Pytanie::default()
+        };
+        assert!(odpowiedziane(
+            &pytanie("Czy podasz, jakie masz wykształcenie?"),
+            &d("I have no degree")
+        ));
+        assert!(!odpowiedziane(
+            &pytanie("W jakim mieście mieszkasz?"),
+            &d("I have no degree")
+        ));
+        for t in [
+            "I had no browser tools, so nothing was done.",
+            "The task did not run: no access to the phone.",
+        ] {
+            assert!(NIE_ZROBIONE.is_match(t), "{t}");
+        }
+        assert!(SKONCZONE.is_match("Japan: mission complete, 5 tasks ready"));
+        let zrodlo = z_data(
+            TERAZ,
+            "sarvam contest (deadline dec 27, 11:59 pm): should we sign up and build an agent?",
+        );
+        let termin = termin_ze_zrodla("Should we sign up for the Sarvam contest?", &zrodlo);
+        assert_eq!(
+            termin.map(|t| lokalnie(t).format("%d.%m %H:%M").to_string()).as_deref(),
+            Some("27.12 23:59")
+        );
     }
 
     #[test]

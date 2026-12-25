@@ -11,6 +11,14 @@
 - Film z linku podglądu odtwarza się i przewija także w Safari, a duży plik nie zajmuje pamięci panelu.
 - Rozmowa z agentem zawsze kończy się komunikatem, gdy brama odpowie nietypowym błędem.
 - Nieudane wysłanie pliku nie zostawia pustego pliku w skrzynce.
+- Sesje Operatora i Kernela, do których nikt nie pisał od doby, nie wstają już same po każdym restarcie panelu.
+- `jarvo skrypt piaskownica --czysto` odmawia, gdy podany katalog ma już inne pliki; wcześniej kasowała w nim `build`, `dane` i `stan`.
+- Aktualizacje rozumieją po angielsku to samo co po polsku: „do everything without asking”, „let's not do the OOBE contest”, „I have no degree” i terminy w rodzaju „Dec 24, 11:59 PM”.
+- Dopisek do trwającej pracy nie wisi już bez końca, gdy brama zgłasza błąd: po chwili wraca do kolejki i sam decydujesz, czy go wysłać.
+- Poranny brief nie pyta już o sprawy, których termin minął („submisja 23:59”, „do 24 grudnia”, „by 5pm”), i nie powtarza raportu z poprzedniego briefu.
+- Gdy piszesz „nie odpuszczamy OOBE”, karta OOBE zostaje; wcześniej Aktualizacje brały to za rezygnację.
+- Pytanie agenta o umowę, weryfikację tożsamości albo wniosek do urzędu nie ginie już między Tobą a agentem: stoi na karcie, dopóki nie odpowiesz.
+- Pytanie o zakup, odnowienie, rezerwację albo reklamę nie wraca już do agenta z poleceniem „zdecyduj sam”, nawet gdy agent zapyta o nie nietypowym słowem: czeka na Ciebie.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

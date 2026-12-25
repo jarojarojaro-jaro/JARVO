@@ -209,6 +209,10 @@ enum Los {
     Odmowa,
     /// Przyjęty i nigdzie go nie ma.
     Przepadl,
+    /// Przyjęty, ale pytana o niego brama za każdym razem oddaje 500.
+    BladBramy,
+    /// Tak samo, tylko trzy pierwsze pytania.
+    BladChwilowy,
 }
 
 #[derive(Clone)]
@@ -217,6 +221,7 @@ struct BramaKonca {
     baza: PathBuf,
     bufor: Arc<Mutex<Vec<String>>>,
     zna_dopiski: bool,
+    pytan: Arc<Mutex<u32>>,
 }
 
 impl BramaKonca {
@@ -244,7 +249,7 @@ impl BramaKonca {
                 }
                 Los::NastepnaTura => b.wiersz(&tekst, None),
                 Los::Bufor => b.bufor.lock().unwrap().push(tekst),
-                Los::Odmowa | Los::Przepadl => {}
+                Los::Odmowa | Los::Przepadl | Los::BladBramy | Los::BladChwilowy => {}
             }
             return match b.los {
                 Los::Odmowa => (
@@ -256,6 +261,11 @@ impl BramaKonca {
             };
         }
         if sciezka == "/jarvo/dopisek/odbierz" && b.zna_dopiski {
+            let mut pytan = b.pytan.lock().unwrap();
+            *pytan += 1;
+            if b.los == Los::BladBramy || (b.los == Los::BladChwilowy && *pytan <= 3) {
+                return (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(Value::Null));
+            }
             let znak = cialo["znak"].as_str().unwrap();
             let mut bufor = b.bufor.lock().unwrap();
             let bylo = bufor.len();
@@ -302,6 +312,7 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
         baza,
         bufor: Arc::default(),
         zna_dopiski,
+        pytan: Arc::default(),
     };
     let trasy = axum::Router::new()
         .fallback(BramaKonca::obsluz)
@@ -348,9 +359,12 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
         rej.koniec_wew(&mut st, p.as_ref(), koniec, None, None);
     }
     for _ in 0..200 {
-        if jako_tekst(rej.przebieg(&dopisek).unwrap().get("stan")) != "dopisany" {
+        let q = rej.przebieg(&dopisek).unwrap();
+        if jako_tekst(q.get("stan")) != "dopisany" {
             break;
         }
+        // tak samo co sekundę pyta kontrola
+        rej.dopisany_po_koncu_wew(&mut rej.stan_lock(), &q, rej.przebieg(&tura).as_ref());
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let q = rej.przebieg(&dopisek).unwrap();
@@ -403,6 +417,15 @@ async fn dopisek_z_konca_tury_wykonuje_sie_dokladnie_raz() {
     // brama bez trasy nie potwierdzi, więc nic nie idzie samo drugi raz
     let (_, stan) = dopisek_na_koncu_tury(Los::Przepadl, false, "gotowe").await;
     assert_eq!(stan, "kolejka(wstrzymane)");
+}
+
+#[tokio::test]
+async fn blad_bramy_nie_wiesza_dopisku_bez_konca() {
+    let (_, stan) = dopisek_na_koncu_tury(Los::BladBramy, true, "gotowe").await;
+    assert_eq!(stan, "kolejka(wstrzymane)");
+    // chwilowy błąd niczego nie wstrzymuje
+    let (_, stan) = dopisek_na_koncu_tury(Los::BladChwilowy, true, "gotowe").await;
+    assert_eq!(stan, "kolejka(zajety_agent)");
 }
 
 /// 24.12: w nowej rozmowie po wysłaniu zdjęć stało „Kończy poprzednie zadanie”. Hermes opisuje zdjęcia, zanim zapisze
