@@ -616,3 +616,14 @@ fn drugi_proces_czeka_na_odswiezenie_i_nie_dodaje_notatki_drugi_raz() {
         .expect("liczba");
     assert_eq!(ile, 1);
 }
+
+#[test]
+fn slowa_z_l_znajduja_sie_takze_bez_ogonkow() {
+    let (_kat, sk) = skarbiec_testowy();
+    notatka(&sk, "bledy/sklep", "Błąd płatności w sklepie", "Główny właściciel musi wyłączyć Łódź.", "blad", &[]);
+    let mut ix = Indeks::nowy(sk).expect("indeks");
+    odswiez(&mut ix, false);
+    for pytanie in ["blad", "platnosci", "wylaczyc", "glowny", "wlasciciel", "lodz", "błąd", "płatności"] {
+        assert_eq!(wyniki(&ix, pytanie), ["bledy/sklep"], "{pytanie}");
+    }
+}

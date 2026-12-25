@@ -490,6 +490,11 @@ pub fn zapytanie_ze_slow(slowa: &[String]) -> String {
                 let rdzen = pierwsze_znaki(w, k);
                 czesc.push_str(&format!(" OR \"{rdzen}\"*"));
             }
+            // tokenizer FTS nie zamienia „ł” na „l”: słowo z „ł” szuka też zapisu bez ogonków (notatka pisana na
+            // szybko), a zapis bez ogonków trafia w kolumnę `plaskie` indeksu
+            if w.contains('ł') {
+                czesc.push_str(&format!(" OR \"{}\"*", bez_ogonkow(w)));
+            }
             czesc
         })
         .collect::<Vec<_>>()

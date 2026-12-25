@@ -25,7 +25,7 @@ use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use crate::skarbiec::{
     ARCHIWUM, BEZ_KLUCZY, FOLDERY_SKARBCA, INDEKS_SWIEZY_S, KOLEJNOSC_TOZSAMOSCI, KSIEGA, MAX_PYTAN_KLUCZY,
     MAX_SLOW_KLUCZY, MAX_ZNAKOW_PYTANIA, MAX_ZNAKOW_SLOWA, PLIK_KLUCZY, PLIKI_SPECJALNE, POZA_WYSZUKIWANIEM, SKILLE,
-    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, czas_epoch, dzis, folder_info, podziel,
+    Skarbiec, WEKTORY_PACZKA, WERSJA_INDEKSU, aliasy_notatki, bez_listy_gen, bez_ogonkow, czas_epoch, dzis, folder_info, podziel,
     sekcje_notatki, sklej, streszczenie_tresci, wartosc_str_or_empty, zastap_blok,
 };
 use crate::wektory::{KlientWektorow, Osadzacz, tekst_wektora, wektor_do_bajtow};
@@ -34,10 +34,10 @@ static LOG_WPIS_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^## \[(\d{4}-\d{2}-\d{2})\] (\w+)").expect("LOG_WPIS_RE"));
 /// Wartość `meta.linki`, której nie ma żadna lista plików specjalnych.
 const LINKI_DO_PRZELICZENIA: &str = "?";
-const TABELA_FTS: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2')";
+const TABELA_FTS: &str = "CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, plaskie, tokenize='unicode61 remove_diacritics 2')";
 const SCHEMA: &str = r#"CREATE TABLE IF NOT EXISTS pliki(sciezka TEXT PRIMARY KEY, mtime REAL, rozmiar INTEGER, tytul TEXT, streszczenie TEXT,
                 typ TEXT, status TEXT, agent TEXT, folder TEXT, zmieniono TEXT, wazne_do TEXT, hub INTEGER, slowa INTEGER);
-CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, tokenize='unicode61 remove_diacritics 2');
+CREATE VIRTUAL TABLE IF NOT EXISTS fts USING fts5(sciezka UNINDEXED, tytul, streszczenie, tresc, tagi, klucze, plaskie, tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS klucze(sciezka TEXT PRIMARY KEY, odcisk TEXT);
 CREATE TABLE IF NOT EXISTS linki(z TEXT, do_ TEXT, etykieta TEXT, auto INTEGER, rozwiazany INTEGER);
 CREATE INDEX IF NOT EXISTS linki_do ON linki(do_);
@@ -366,8 +366,16 @@ impl Indeks {
                 let tresc_fts = bez_listy_gen(&n.tresc);
                 let hub = if n.hub() { 1i64 } else { 0i64 };
                 db.execute(
-                    "INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
-                    params![rel, n.tytul, n.streszczenie, tresc_fts, tagi, klucze],
+                    "INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze, plaskie) VALUES (?,?,?,?,?,?,?)",
+                    params![
+                        rel,
+                        n.tytul,
+                        n.streszczenie,
+                        tresc_fts,
+                        tagi,
+                        klucze,
+                        plaskie(&[n.tytul.as_str(), n.streszczenie.as_str(), tresc_fts.as_str(), tagi.as_str(), klucze.as_str()])
+                    ],
                 )
                 .map_err(blad_sqlite)?;
                 zapisz_odcisk(db, &rel, &klucze)?;
@@ -858,8 +866,8 @@ fn dodaj_sekcje(db: &Connection, n: &crate::skarbiec::Notatka, klucze: &str) -> 
         )
         .map_err(blad_sqlite)?;
         db.execute(
-            "INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze) VALUES (?,?,?,?,?,?)",
-            params![s, tytul, stresz, tekst, "", klucze],
+            "INSERT INTO fts(sciezka, tytul, streszczenie, tresc, tagi, klucze, plaskie) VALUES (?,?,?,?,?,?,?)",
+            params![s, tytul, stresz, tekst, "", klucze, plaskie(&[tytul.as_str(), stresz.as_str(), tekst.as_str(), klucze])],
         )
         .map_err(blad_sqlite)?;
     }
@@ -958,6 +966,20 @@ fn odswiez_klucze(db: &Connection, pliki: &[String], teksty: &HashMap<String, St
         zapisz_odcisk(db, &rel, &klucze)?;
     }
     Ok(())
+}
+
+/// Słowa z „ł” zapisane przez „l”, do osobnej kolumny FTS. Tokenizer zdejmuje ogonki z ą, ć, ę, ń, ó, ś, ź, ż, ale
+/// „ł” zostawia, więc pytanie „platnosci” albo „blad” nie trafiało w „płatności” i „błąd”.
+fn plaskie(teksty: &[&str]) -> String {
+    let mut slowa: Vec<String> = teksty
+        .iter()
+        .flat_map(|t| t.split(|c: char| !c.is_alphanumeric()))
+        .filter(|w| w.contains(['ł', 'Ł']))
+        .map(|w| bez_ogonkow(w).to_lowercase())
+        .collect();
+    slowa.sort_unstable();
+    slowa.dedup();
+    slowa.join(" ")
 }
 
 fn usun_rekordy(db: &Connection, s: &str) -> Result<(), Blad> {

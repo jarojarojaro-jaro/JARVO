@@ -40,7 +40,7 @@ pub const SZKIC_NAJSTARSZY_S: i64 = 15 * 60;
 /// Po przebiegu przerwanym błędem wywołania modelu kompilacja czeka 15 min.
 pub const KOMPILACJA_PO_AWARII_S: f64 = 15.0 * 60.0;
 /// Wersja schematu indeksu.
-pub const WERSJA_INDEKSU: &str = "5";
+pub const WERSJA_INDEKSU: &str = "6";
 /// Znacznik świeżości indeksu przed turą (sekundy).
 pub const INDEKS_SWIEZY_S: f64 = 20.0;
 /// Plik kluczy notatek w korzeniu skarbca.
