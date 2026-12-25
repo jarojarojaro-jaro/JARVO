@@ -1707,17 +1707,25 @@ pub fn wymagane_programy<P: Polaczenie + ?Sized>(pol: &P) -> Result<(), Blad> {
     Ok(())
 }
 
+/// Wynik pracy na serwerze nie zależy od zamknięcia połączenia: nieudane zamknięcie jest tylko uwagą.
 fn z_polaczeniem<T, P: Polaczenie + ?Sized>(
     pol: &mut P,
+    info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    f: impl FnOnce(&mut P, &mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
+    f: impl FnOnce(&mut P, &mut Vec<String>, &mut dyn FnMut() -> io::Result<()>) -> Result<T, Blad>,
 ) -> Result<T, Blad> {
     pol.otworz(przerwanie)?;
-    let wynik = f(pol, przerwanie);
+    let wynik = f(pol, info, przerwanie);
     let zamkniecie = pol.zamknij(przerwanie);
+    let wynik = wynik?;
     match zamkniecie {
-        Err(e) => Err(e),
-        Ok(()) => wynik,
+        // Ctrl+C w trakcie zamykania przerywa całe polecenie
+        Err(e) if matches!(&e, Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::Interrupted) => Err(e),
+        Err(e) => {
+            info.push(format!("Uwaga: połączenie z serwerem nie zamknęło się poprawnie: {e}"));
+            Ok(wynik)
+        }
+        Ok(()) => Ok(wynik),
     }
 }
 
@@ -2189,7 +2197,7 @@ pub fn wdroz<P: Polaczenie + ?Sized, E: Otoczenie>(
         let eksport = tmp.sciezka.join("public_html");
         fs::create_dir(&eksport).map_err(|e| Blad::systemu(e, &eksport))?;
         eksportuj_pliki(&repo, &stan.pliki, &eksport, przerwanie)?;
-        let (po, rsync_kod, rsync_stderr) = z_polaczeniem(pol, przerwanie, |pol, przerwanie| {
+        let (po, rsync_kod, rsync_stderr) = z_polaczeniem(pol, info, przerwanie, |pol, info, przerwanie| {
             let przed = porownaj(&stan, &lista_zdalna(pol, &kat, przerwanie)?)?;
             let mut liczby = Map::new();
             liczby.insert("pliki".to_owned(), Value::Number((stan.pliki.len() as i64).into()));
@@ -2342,7 +2350,7 @@ pub fn cmd_plan<P: Polaczenie + ?Sized>(
     let stan = sprawdz(Path::new(repo), wersja, true, przerwanie)?;
     ostrzez_chronione(&stan, info);
     wymagane_programy(pol)?;
-    let zdalne = z_polaczeniem(pol, przerwanie, |pol, przerwanie| {
+    let zdalne = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| {
         lista_zdalna(pol, &stan.konf.katalog_na_serwerze, przerwanie)
     })?;
     let roznice = porownaj(&stan, &zdalne)?;
@@ -2458,6 +2466,7 @@ fn podziel_na_dwie(linia: &str) -> Option<(&str, &str)> {
 pub fn cmd_kopie<P: Polaczenie + ?Sized>(
     repo: &str,
     pol: &mut P,
+    info: &mut Vec<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<Value, Blad> {
     let repo_p = system::realpath(Path::new(repo).as_os_str()).map_err(Blad::bez_sciezki)?;
@@ -2466,7 +2475,7 @@ pub fn cmd_kopie<P: Polaczenie + ?Sized>(
     let d = shlex_quote(&format!("kopie-stron/{}", konf.domena));
     let skrypt =
         format!("for f in {d}/*.tar.gz; do [ -f \"$f\" ] && echo \"$(wc -c <\"$f\")\" ${{f##*/}}; done; true\n");
-    let r = z_polaczeniem(pol, przerwanie, |pol, przerwanie| pol.uruchom(&skrypt, przerwanie))?;
+    let r = z_polaczeniem(pol, info, przerwanie, |pol, _, przerwanie| pol.uruchom(&skrypt, przerwanie))?;
     if r.kod != 0 {
         return Err(odmowa(format!(
             "Lista kopii nie powiodła się: {}",
@@ -3231,7 +3240,7 @@ pub fn main_cli<E: Otoczenie>(
         "cofnij" => cmd_cofnij(
             &a.repo, &a.do_tag, &a.odcisk, pol_ref, a.czekaj, env, &mut info, przerwanie,
         ),
-        "kopie" => cmd_kopie(&a.repo, pol_ref, przerwanie).map(|v| (v, 0)),
+        "kopie" => cmd_kopie(&a.repo, pol_ref, &mut info, przerwanie).map(|v| (v, 0)),
         "z-buildu" => cmd_z_buildu(&a.repo, &a.build, przerwanie).map(|v| (v, 0)),
         "podglad" => cmd_podglad(&a.repo, &a.wersja, a.robocze, env, przerwanie).map(|v| (v, 0)),
         _ => unreachable!(),
@@ -3429,6 +3438,92 @@ mod testy {
         };
         let blad = lista_zdalna(&mut blad, "k", &mut przerwanie).unwrap_err().to_string();
         assert!(blad.contains("Katalog k nie istnieje"));
+    }
+
+    /// Serwer, który podaje listę plików, a kopię albo zamknięcie połączenia kończy podanym błędem.
+    struct Serwer {
+        kopia: io::ErrorKind,
+        zamkniecie: Option<io::ErrorKind>,
+    }
+
+    impl Polaczenie for Serwer {
+        fn potrzebne(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn otworz(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            Ok(())
+        }
+        fn zamknij(&mut self, _: &mut dyn FnMut() -> io::Result<()>) -> Result<(), Blad> {
+            self.zamkniecie
+                .map_or(Ok(()), |k| Err(Blad::bez_sciezki(io::Error::new(k, "zamknięcie ssh"))))
+        }
+        fn uruchom(&mut self, skrypt: &str, _: &mut dyn FnMut() -> io::Result<()>) -> Result<WynikUruchomienia, Blad> {
+            if !skrypt.contains("@@DOWIAZANIA@@") {
+                return Err(Blad::bez_sciezki(io::Error::new(self.kopia, "zerwane połączenie")));
+            }
+            Ok(WynikUruchomienia {
+                kod: 0,
+                stdout: b"abc  ./stary.html\n@@DOWIAZANIA@@\n".to_vec(),
+                stderr: Vec::new(),
+            })
+        }
+        fn rsync_opcje(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+        fn rsync_cel(&self, k: &str) -> Result<String, Blad> {
+            Ok(k.to_owned())
+        }
+        fn opis(&self) -> Result<String, Blad> {
+            Ok("atrapa".to_owned())
+        }
+    }
+
+    fn strona(t: &Katalog) -> String {
+        let repo = t.sciezka().join("strona");
+        fs::create_dir_all(&repo).unwrap();
+        fs::write(repo.join("index.html"), "<p>nowa</p>").unwrap();
+        fs::write(
+            repo.join(".strona.json"),
+            r#"{"domena":"przyklad.pl","katalog_na_serwerze":"a/b","zrodlo":"t","chronione":[],
+                "kopie_na_serwerze":1,"z_buildu":[],"zakazane_sciezki":[],
+                "zakazane_wzorce":[],"wymagane_teksty":{}}"#,
+        )
+        .unwrap();
+        let origin = tekst_sciezki(&t.sciezka().join("origin.git"));
+        git_test(&repo, &["init", "-q", "--bare", &origin], None);
+        git_test(&repo, &["init", "-q", "-b", "main"], None);
+        git_test(&repo, &["add", "-A"], None);
+        git_test(
+            &repo,
+            &["-c", "user.name=T", "-c", "user.email=t@t", "commit", "-q", "-m", "strona"],
+            None,
+        );
+        git_test(&repo, &["remote", "add", "origin", &origin], None);
+        git_test(&repo, &["push", "-q", "origin", "main"], None);
+        tekst_sciezki(&repo)
+    }
+
+    #[test]
+    fn blad_zamkniecia_polaczenia_nie_zmienia_wyniku() {
+        let t = Katalog::nowy();
+        let repo = strona(&t);
+        let mut bez = bez_przerwania();
+        let mut info = Vec::new();
+        let mut serwer = Serwer {
+            kopia: io::ErrorKind::BrokenPipe,
+            zamkniecie: Some(io::ErrorKind::TimedOut),
+        };
+        let plan = cmd_plan(&repo, "HEAD", &mut serwer, &mut info, &mut bez).unwrap();
+        assert_eq!(plan["usuniete"][0], "stary.html");
+        assert!(info.iter().any(|l| l.contains("zamknięcie ssh")), "{info:?}");
+        // gdy padła sama praca, widać jej przyczynę, a nie błąd zamknięcia
+        let env = srodowisko(&t.sciezka().join("stan"), &t.sciezka().join("jarvo"));
+        let odcisk = plan["odcisk"].as_str().unwrap();
+        let blad = cmd_wgraj(&repo, "HEAD", odcisk, &mut serwer, 1.0, &env, &mut info, &mut bez).unwrap_err();
+        assert!(blad.to_string().contains("zerwane połączenie"), "{blad}");
+        // Ctrl+C w trakcie zamykania dalej przerywa
+        serwer.zamkniecie = Some(io::ErrorKind::Interrupted);
+        assert!(cmd_plan(&repo, "HEAD", &mut serwer, &mut info, &mut bez).is_err());
     }
 
     #[test]

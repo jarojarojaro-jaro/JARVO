@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Udane wgranie strony nie jest zgłaszane jako błąd tylko dlatego, że połączenie z serwerem zamknęło się za późno.
 - Pobieranie działa też ze stron pod adresami 192.0.x.x, które dotąd Jarvo brał za sieć lokalną.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
