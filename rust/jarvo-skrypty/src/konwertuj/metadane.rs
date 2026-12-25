@@ -225,8 +225,34 @@ fn exiftool_json(p: &Path) -> Result<Map<String, Value>, Blad> {
     Ok(Map::new())
 }
 
-const OOXML_META: &[&str] = &["docProps/core.xml", "docProps/app.xml", "docProps/custom.xml"];
-const ODF_META: &[&str] = &["meta.xml"];
+const CZESCI_META: &[&str] = &["docProps/core.xml", "docProps/app.xml", "docProps/custom.xml", "meta.xml"];
+const TYPY_META: &[(&str, &str)] = &[
+    ("application/vnd.openxmlformats-package.core-properties+xml", "docProps/core.xml"),
+    ("application/vnd.openxmlformats-officedocument.extended-properties+xml", "docProps/app.xml"),
+    ("application/vnd.openxmlformats-officedocument.custom-properties+xml", "docProps/custom.xml"),
+];
+const TYPY_CZESCI: &str = "[Content_Types].xml";
+
+/// Która część metadanych (`CZESCI_META`) leży pod nazwą `nazwa`. OOXML wskazuje je typem w `[Content_Types].xml`
+/// i może je trzymać gdziekolwiek, np. .NET w `package/services/metadata/core-properties/*.psmdcp`.
+fn czesc_metadanych(nazwa: &str, typy: Option<&Element>) -> Option<&'static str> {
+    if let Some(stala) = CZESCI_META.iter().find(|c| **c == nazwa) {
+        return Some(stala);
+    }
+    let wpisy = &typy?.dzieci;
+    let rozszerzenie = nazwa.rsplit_once('.').map_or("", |(_, r)| r);
+    let pasuje = |e: &&Element, znacznik: &str, atrybut: &str, wart: &str| {
+        e.nazwa == znacznik
+            && e.atrybut(atrybut)
+                .is_some_and(|a| a.trim_start_matches('/').eq_ignore_ascii_case(wart))
+    };
+    let typ = wpisy
+        .iter()
+        .find(|e| pasuje(e, "Override", "PartName", nazwa))
+        .or_else(|| wpisy.iter().find(|e| pasuje(e, "Default", "Extension", rozszerzenie)))?
+        .atrybut("ContentType")?;
+    TYPY_META.iter().find(|(t, _)| t.eq_ignore_ascii_case(typ)).map(|(_, c)| *c)
+}
 
 fn nazwa_xml(loc: &str) -> String {
     match loc {
@@ -296,11 +322,18 @@ fn pakiet_json(p: &Path) -> Result<Map<String, Value>, Blad> {
     let z = ArchiwumZip::otworz(p)
         .map_err(|e| Blad(dw!("Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}", super::formaty::nazwa_pliku(p))))?;
     let mut tagi: Map<String, Value> = Map::new();
-    for nazwa in OOXML_META.iter().chain(ODF_META.iter()) {
+    let typy = czytaj_xml(&z, TYPY_CZESCI, p)?;
+    let mut czesci: Vec<(&str, &str)> = z
+        .wpisy
+        .iter()
+        .filter_map(|w| Some((czesc_metadanych(&w.nazwa, typy.as_ref())?, w.nazwa.as_str())))
+        .collect();
+    czesci.sort_by_key(|(czesc, _)| CZESCI_META.iter().position(|c| c == czesc));
+    for (czesc, nazwa) in czesci {
         let Some(mut root) = czytaj_xml(&z, nazwa, p)? else {
             continue;
         };
-        if *nazwa == "meta.xml"
+        if czesc == "meta.xml"
             && let Some(meta) = root.dzieci.iter().find(|x| x.nazwa == "meta") {
                 root = meta.clone();
             }
@@ -722,11 +755,13 @@ fn wyczysc_pakiet(src: &Path, dst: &Path) -> Result<(), Blad> {
             super::formaty::nazwa_pliku(src)
         ))
     })?;
+    let typy = czytaj_xml(&z, TYPY_CZESCI, src)?;
     let mut wpisy_out: Vec<WpisDoZapisu> = Vec::new();
     for wpis in &z.wpisy {
-        let dane: Vec<u8> = if let Some(puste) = puste_xml(&wpis.nazwa) {
+        let czesc = czesc_metadanych(&wpis.nazwa, typy.as_ref());
+        let dane: Vec<u8> = if let Some(puste) = czesc.and_then(puste_xml) {
             puste.as_bytes().to_vec()
-        } else if wpis.nazwa == "meta.xml" {
+        } else if czesc == Some("meta.xml") {
             let pelne = z.odczyt(wpis).map_err(|e| {
                 Blad(dw!(
                     "Uszkodzony dokument ({}): {e}", "Damaged document ({}): {e}",
@@ -959,3 +994,57 @@ pub fn dopilnuj(pliki: &[PathBuf]) -> Result<(), Blad> {
     Ok(())
 }
 
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    const RDZEN: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:creator>Jan Kowalski</dc:creator></cp:coreProperties>";
+    const TYP: &str = "application/vnd.openxmlformats-package.core-properties+xml";
+
+    fn dokument(kat: &Path, typy: &str, czesc: &str) -> PathBuf {
+        let wpis = |nazwa: &str, dane: String| WpisDoZapisu {
+            nazwa: nazwa.to_owned(),
+            kompresja: 8,
+            external_attr: 0,
+            dane: dane.into_bytes(),
+        };
+        let typy = format!(
+            "\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"xml\" ContentType=\"application/xml\"/>{typy}</Types>"
+        );
+        let zip = zbuduj_zip(&[
+            wpis("[Content_Types].xml", typy),
+            wpis("word/document.xml", "<w:document xmlns:w=\"w\"/>".to_owned()),
+            wpis(czesc, format!("\u{feff}{RDZEN}")),
+        ])
+        .unwrap();
+        let p = kat.join("umowa.docx");
+        fs::write(&p, zip).unwrap();
+        p
+    }
+
+    #[test]
+    fn autor_poza_docprops_tez_schodzi_z_dokumentu() {
+        let nietypowa = "package/services/metadata/core-properties/0a1b.psmdcp";
+        for (typy, czesc) in [
+            (format!("<Default Extension=\"psmdcp\" ContentType=\"{TYP}\"/>"), nietypowa),
+            (format!("<Override PartName=\"/{nietypowa}\" ContentType=\"{TYP}\"/>"), nietypowa),
+            (String::new(), "docProps/core.xml"),
+        ] {
+            let k = tempfile::tempdir().unwrap();
+            let p = dokument(k.path(), &typy, czesc);
+            assert_eq!(
+                pakiet_json(&p).unwrap().get("XML:Creator"),
+                Some(&Value::String("Jan Kowalski".to_owned())),
+                "{czesc}"
+            );
+            let czysty = k.path().join("czysty.docx");
+            usun_metadane(&p, Some(&czysty), None).unwrap();
+            let z = ArchiwumZip::otworz(&czysty).unwrap();
+            assert_eq!(z.wpisy.len(), 3);
+            for w in &z.wpisy {
+                assert!(!String::from_utf8(z.odczyt(w).unwrap()).unwrap().contains("Kowalski"), "{}", w.nazwa);
+            }
+        }
+    }
+}

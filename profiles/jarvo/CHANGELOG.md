@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Usuwanie metadanych z DOCX, XLSX i PPTX znajduje autora także w dokumentach, które trzymają go w nietypowym miejscu.
 - Konwerter oddaje plik dopiero po sprawdzeniu, że zeszły z niego metadane (np. miejsce zdjęcia); po nieudanej kontroli niczego nie zostawia.
 - Testy aplikacji na iPhone nie ruszają na starym kodzie, gdy zapis zmian w git się nie uda: widać przyczynę.
 - Gotowe kadry do sklepu z aplikacjami zostają, gdy nowy render się nie uda; podmiana następuje dopiero po udanym.
