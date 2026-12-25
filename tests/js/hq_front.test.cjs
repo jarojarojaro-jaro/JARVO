@@ -3810,6 +3810,18 @@ ASYNC.push((async () => {
   await assert.rejects(zApi({ standalone: true, maxTouchPoints: 5 }).otworzPlik("/x/film.mp4"), /Safari się nie otworzyło/);
 })());
 
+// Wysyłanie pliku: odmowa serwera w języku właściciela (R7-09)
+ASYNC.push((async () => {
+  const zJezykiem = (pl, cialo) => {
+    const ctx = vm.createContext({ PLUGIN: "jarvo-hq", React: {}, isPL: () => pl, T: M.T, L: (a, b) => (pl ? a : b), window: { addEventListener() {} },
+      encodeURIComponent, fetch: async () => new Response(JSON.stringify(cialo), { status: 400 }) });
+    return vm.runInContext(fs.readFileSync(path.join(SRC, "10-api.js"), "utf8") + "\n;api", ctx).upload({ name: "a.pdf" }).then(() => "wysłany", (e) => e.message);
+  };
+  const oba = { blad: { kod: "pusty_plik", komunikat: "Pusty plik", komunikat_en: "The file is empty" } };
+  assert.deepStrictEqual(await Promise.all([zJezykiem(true, oba), zJezykiem(false, oba), zJezykiem(false, { blad: { komunikat: "Tylko po polsku" } }), zJezykiem(false, { detail: "z Hermesa" })]),
+    ["Pusty plik", "The file is empty", "Tylko po polsku", "z Hermesa"]);
+})());
+
 test("miniatura filmu i dźwięku nie ściąga pliku", () => {
   const sciagniete = [];
   const ctx = vm.createContext({ React: {}, html: (s, ...v) => ({ s: s.join("|"), v }), cx: (...x) => x.filter(Boolean).join(" "), Ikona: "Ikona", T: M.T,

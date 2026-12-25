@@ -377,9 +377,12 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
         };
         size = size.saturating_add(kawalek.len() as u64);
         if size > limit_bajtow {
-            blad = Some(odpowiedz_detail(
+            let mb = limit / (1024 * 1024);
+            blad = Some(crate::blad(
                 413,
-                &format!("Plik większy niż {} MB", limit / (1024 * 1024)),
+                "za_duze",
+                &format!("Plik większy niż {mb} MB"),
+                &format!("The file is larger than {mb} MB"),
             ));
             break;
         }
@@ -399,7 +402,7 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
     }
     if size == 0 {
         let _ = tokio::fs::remove_file(&tmp).await;
-        return odpowiedz_detail(400, "Pusty plik");
+        return crate::blad(400, "pusty_plik", "Pusty plik", "The file is empty");
     }
     let mut zarezerwowany = false;
     for _ in 0..100 {
@@ -423,7 +426,12 @@ async fn upload(State(stan): State<Stan>, request: Request) -> Response {
     }
     if !zarezerwowany {
         let _ = tokio::fs::remove_file(&tmp).await;
-        return odpowiedz_detail(409, "Nie da się zapisać pliku — spróbuj jeszcze raz");
+        return crate::blad(
+            409,
+            "zapis",
+            "Nie da się zapisać pliku, spróbuj jeszcze raz",
+            "The file could not be saved, please try again",
+        );
     }
     #[cfg(all(debug_assertions, feature = "zegar-porownania"))]
     std::fs::File::options()
@@ -1592,5 +1600,19 @@ mod testy_wysylania {
         let odp = router(dom.path().to_path_buf()).oneshot(zadanie).await.unwrap();
         assert_eq!(odp.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(pliki(), Vec::<PathBuf>::new());
+    }
+
+    #[tokio::test]
+    async fn odmowa_wyslania_mowi_w_obu_jezykach() {
+        let dom = tempfile::tempdir().unwrap();
+        let zadanie = Request::post("/upload").body(Body::empty()).unwrap();
+        let odp = router(dom.path().to_path_buf()).oneshot(zadanie).await.unwrap();
+        assert_eq!(odp.status(), StatusCode::BAD_REQUEST);
+        let cialo = axum::body::to_bytes(odp.into_body(), 4096).await.unwrap();
+        let blad = &serde_json::from_slice::<Value>(&cialo).unwrap()["blad"];
+        assert_eq!(
+            (blad["komunikat"].as_str(), blad["komunikat_en"].as_str()),
+            (Some("Pusty plik"), Some("The file is empty"))
+        );
     }
 }

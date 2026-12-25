@@ -5529,24 +5529,33 @@ async fn status_cmd(stan: &Stan, k: &Kontekst) -> Result<Wynik, Response> {
             }
             None => None,
         };
-        let model = if let Some(m) = wybrany.as_ref() {
-            format!("{} ({}) · panel", vstr(m.get("model")), vstr(m.get("provider")))
+        let znany = if let Some(m) = wybrany.as_ref() {
+            Some(format!(
+                "{} ({}) · panel",
+                vstr(m.get("model")),
+                vstr(m.get("provider"))
+            ))
         } else {
-            match opcje_hermesa(stan, k, false, "").await {
-                Some(o) => {
-                    let mm = vstr(o.get("model"));
-                    let pp = vstr(o.get("provider"));
-                    format!(
-                        "{} ({})",
-                        if mm.is_empty() { "?" } else { mm.as_str() },
-                        if pp.is_empty() { "?" } else { pp.as_str() }
-                    )
-                }
-                None => "? (brama: niedostepna)".to_owned(),
-            }
+            opcje_hermesa(stan, k, false, "").await.map(|o| {
+                let mm = vstr(o.get("model"));
+                let pp = vstr(o.get("provider"));
+                format!(
+                    "{} ({})",
+                    if mm.is_empty() { "?" } else { mm.as_str() },
+                    if pp.is_empty() { "?" } else { pp.as_str() }
+                )
+            })
         };
-        let model_k = kod(&model);
-        w.dodaj(&format!("- Model: {model_k}"), &format!("- Model: {model_k}"));
+        match znany {
+            Some(m) => {
+                let model_k = kod(&m);
+                w.dodaj(&format!("- Model: {model_k}"), &format!("- Model: {model_k}"));
+            }
+            None => w.dodaj(
+                "- Model: nie wiadomo, brama nie odpowiada",
+                "- Model: unknown, the gateway is not responding",
+            ),
+        }
         if wid.is_some() {
             let u = uzycie_hermes_async(stan, k).await?;
             let tip = vstr(u.get("tip"));

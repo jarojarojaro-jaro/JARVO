@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Po angielsku odmowa wysłania pliku i stan modelu w `/status` są po angielsku.
 - Pasek od razu mówi, o której odnowi się limit konta sesji Operatora i Kernela.
 - Otwarcie edytora filmu nie łączy się już z Google: przyciski piszą krojem panelu, także bez internetu.
 - Instalacja modelu na tym komputerze pokazuje ten sam krok w pierwszym spotkaniu i w Ustawieniach.
