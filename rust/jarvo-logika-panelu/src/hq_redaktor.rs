@@ -3116,10 +3116,17 @@ mod testy {
         assert_eq!(miniona_data("Zgłoszenie do 5 stycznia.", styczen), None);
         // rok zapisany wprost nie jest zgadywany
         let z_rokiem = |data: &str| {
-            let zrodlo = z_data(grudzien, &format!("Reklamacja HAŁAS: odmowa zwrotu {data}, złożyć wniosek?"));
+            let zrodlo = z_data(
+                grudzien,
+                &format!("Reklamacja HAŁAS: odmowa zwrotu {data}, złożyć wniosek?"),
+            );
             termin_ze_zrodla("Czy złożyć wniosek o zwrot w sprawie HAŁAS?", &zrodlo)
         };
-        assert_eq!(z_rokiem("05.01.2026 10:00"), None, "zeszłoroczna odmowa to nie termin za tydzień");
+        assert_eq!(
+            z_rokiem("05.01.2026 10:00"),
+            None,
+            "zeszłoroczna odmowa to nie termin za tydzień"
+        );
         assert_eq!(z_rokiem("15.07.2027 16:00"), Some(chwila("2027-07-15 16:00")));
         assert!(!po_terminie("Zgłoszenie do 30 grudnia 2027 16:00.", styczen));
     }
@@ -3146,12 +3153,20 @@ mod testy {
                 assert!(!zlecenie_dozwolone(&z, &w), "{t} {slowa:?}");
             }
         }
-        for t in ["Czy zrobisz przelew 50 zł?", "Czy opłacisz fakturę?", "Czy fundujemy 10 SOL?", "Czy kupię abonament?"] {
+        for t in [
+            "Czy zrobisz przelew 50 zł?",
+            "Czy opłacisz fakturę?",
+            "Czy fundujemy 10 SOL?",
+            "Czy kupię abonament?",
+        ] {
             for powod in ["reka", "cel", "zapis", "dane"] {
                 assert!(nalezy_do_niego(powod, t), "{powod}: {t}");
             }
         }
-        for t in ["Czy zapisać nas na bezpłatny konkurs?", "Czy wysłać 10 solidnych zgłoszeń?"] {
+        for t in [
+            "Czy zapisać nas na bezpłatny konkurs?",
+            "Czy wysłać 10 solidnych zgłoszeń?",
+        ] {
             assert!(!PIENIADZE.is_match(t), "{t}");
         }
     }

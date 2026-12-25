@@ -696,7 +696,7 @@ impl Archiwum {
             .filter(|s| {
                 teraz_w_bazie
                     .get(&s.id)
-                    .is_some_and(|b| b.zmieniona != s.zmieniona || b.stan != s.stan)
+                    .is_some_and(|b| b.zmieniona != s.zmieniona || b.stan != s.stan || b.karta != s.karta)
             })
             .map(|s| s.id)
             .collect();
@@ -706,11 +706,11 @@ impl Archiwum {
             .iter()
             .filter_map(|a| Some(a.split_once(" to ")?.1.to_owned()))
             .collect();
+        let mut jeszcze_raz: Vec<&str> = Vec::new();
         for (nr, mut karta) in wynik.karty {
             if nr.is_some_and(|n| ruszone.contains(&n)) {
-                for x in w.wpisy.iter().filter(|x| karta.zrodla.contains(&x.id)) {
-                    tx.execute("DELETE FROM losy WHERE raport_id = ? AND los = 'reszta'", [&x.id])?;
-                }
+                let nowe = w.wpisy.iter().filter(|x| karta.zrodla.contains(&x.id));
+                jeszcze_raz.extend(nowe.map(|x| x.id.as_str()));
                 continue;
             }
             red::wygladz(&mut karta, &nazwy);
@@ -780,6 +780,10 @@ impl Archiwum {
                     params![z.profil, z.pytanie, zasada, teraz, klucz_wiadomosci()],
                 )?;
             }
+        }
+        // na końcu: raport zbiorczy mógł wejść też na inną, nieruszoną kartę
+        for id in jeszcze_raz {
+            tx.execute("DELETE FROM losy WHERE raport_id = ?", [id])?;
         }
         for (id, stan) in wynik.zamkniete.into_iter().filter(|(id, _)| !ruszone.contains(id)) {
             tx.execute(
@@ -1858,7 +1862,11 @@ mod testy {
             "[Operator] Przekazuję decyzję właściciela z 13.12: „Na razie takie sprawy odpuszczamy”.\nDotyczy trzech spraw:\n{}",
             "1) Publikacja wyników na enigmalabz.com: odłożona do odwołania.\n".repeat(6)
         );
-        assert_eq!(jego_slowa(&operator), operator.trim(), "decyzja przekazana przez Operatora zostaje cała");
+        assert_eq!(
+            jego_slowa(&operator),
+            operator.trim(),
+            "decyzja przekazana przez Operatora zostaje cała"
+        );
     }
 
     #[test]
@@ -2023,7 +2031,11 @@ mod testy {
         let start = Instant::now();
         p.odpowiedz(id, 0, "tak", Value::Null);
         assert!(start.elapsed() < Duration::from_secs(1), "{:?}", start.elapsed());
-        assert_eq!(sprawy(&migawka, 0.0).unwrap()[0].0.stan, Stan::Otwarta, "ta sama chwila do końca odczytu");
+        assert_eq!(
+            sprawy(&migawka, 0.0).unwrap()[0].0.stan,
+            Stan::Otwarta,
+            "ta sama chwila do końca odczytu"
+        );
         assert_eq!(p.sprawa(id).stan, Stan::Zalatwiona);
     }
 
@@ -2055,7 +2067,10 @@ mod testy {
         p.a.zmien_sprawe(id, Akcja::Odloz(None)).unwrap();
         p.a.zmien_sprawe(id, Akcja::Przywroc).unwrap();
         let karta = p.grupa("wierzch").remove(0);
-        assert_eq!((&karta["pytania"][0]["odp"], &karta["pytania"][1]["odp"]), (&json!("tak"), &Value::Null));
+        assert_eq!(
+            (&karta["pytania"][0]["odp"], &karta["pytania"][1]["odp"]),
+            (&json!("tak"), &Value::Null)
+        );
     }
 
     #[test]
@@ -2088,6 +2103,37 @@ mod testy {
         );
         assert!(p.grupa("wierzch").is_empty());
         assert!(p.a.czekajace().unwrap().is_some(), "nowy wpis czeka na następny bieg");
+    }
+
+    #[test]
+    fn raport_zbiorczy_wraca_dla_ruszonej_karty_choc_wszedl_na_inna() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        p.wpis(
+            "w2",
+            TERAZ + 100.0,
+            "OOBE: do wieczora trzeba zasilić portfel kwotą 20 USDC.\nStarlight: zgłoszenie jest wysłane.",
+            false,
+        );
+        p.czas(TERAZ + 200.0);
+        let mut karty: Value = serde_json::from_str(&decyzja(json!(format!("S{id}")), "W1")).unwrap();
+        karty["karty"].as_array_mut().unwrap().push(
+            json!({"rodzaj": "gotowe", "tytul": {"pl": "Starlight wysłany", "en": "Starlight sent"},
+            "zdania": [{"pl": "Zgłoszenie jest wysłane.", "en": "The entry is sent.", "z": ["W1"]}]}),
+        );
+        let sedzia_ok = r#"{"karty":[{"k":"K1","zostaje":true},{"k":"K2","zostaje":true}]}"#;
+        p.a.redaguj(TERAZ + 200.0, false, &mut |s, _| {
+            if s == sedzia::SYSTEM {
+                return Ok(sedzia_ok.to_owned());
+            }
+            if p.sprawa(id).karta.praca.is_empty() {
+                p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
+            }
+            Ok(karty.to_string())
+        })
+        .unwrap();
+        assert_eq!(p.grupa("wierzch")[0]["tytul"]["pl"], "Starlight wysłany");
+        assert!(p.a.czekajace().unwrap().is_some(), "raport czeka na następny bieg");
     }
 
     #[test]
