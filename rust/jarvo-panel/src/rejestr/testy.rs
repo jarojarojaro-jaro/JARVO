@@ -368,6 +368,19 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let q = rej.przebieg(&dopisek).unwrap();
+    let slady = || {
+        let st = rej.stan_lock();
+        (
+            st.steer_wyslany.contains(&dopisek),
+            st.sprzed_startu.contains(&dopisek),
+            st.proby_odbioru.contains_key(&dopisek),
+        )
+    };
+    assert_eq!(slady(), (false, false, false), "po rozstrzygnięciu: {los:?}");
+    // odpowiedź bramy spóźniona: dopisek zmienił już stan
+    rej.stan_lock().proby_odbioru.insert(dopisek.clone(), 3);
+    rej.odbierz_dopisek(&dopisek).await;
+    assert_eq!(slady(), (false, false, false), "spóźniona odpowiedź: {los:?}");
     let znak = crate::czytnik::znak_dopisku(&dopisek);
     let c = Connection::open(&atrapa.baza).unwrap();
     let wiersze: i64 = c
@@ -379,6 +392,11 @@ async fn dopisek_na_koncu_tury_w_trybie(los: Los, zna_dopiski: bool, koniec: &st
         .unwrap();
     let kolejka = usize::from(jako_tekst(q.get("stan")) == "kolejka");
     let stan = format!("{}({})", jako_tekst(q.get("stan")), jako_tekst(q.get("powod")));
+    if kolejka == 1 {
+        rej.stan_lock().sprzed_startu.insert(dopisek.clone());
+        rej.koniec_wew(&mut rej.stan_lock(), Some(&q), "anulowane", None, None);
+        assert_eq!(slady(), (false, false, false), "po anulowaniu: {los:?}");
+    }
     (wiersze as usize + kolejka + atrapa.bufor.lock().unwrap().len(), stan)
 }
 

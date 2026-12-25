@@ -2910,6 +2910,7 @@ impl Rejestr {
         st.sonda_stanu.remove(&pid);
         st.stop_ponowiony.remove(&pid);
         st.steer_wyslany.remove(&pid);
+        st.sprzed_startu.remove(&pid);
         st.proby_odbioru.remove(&pid);
         st.auto_proby.remove(&pid);
         st.dopisany_widziane.remove(&pid);
@@ -4478,6 +4479,7 @@ impl Rejestr {
         let mut st = self.stan_lock();
         st.w_locie.remove(pid);
         let Some(q) = self.przebieg(pid).filter(|q| jako_tekst(q.get("stan")) == "dopisany") else {
+            st.proby_odbioru.remove(pid);
             return;
         };
         let cel = self.przebieg(&jako_tekst(q.get("dopisany_do")));
@@ -4505,6 +4507,8 @@ impl Rejestr {
                     // kontrola zapyta znowu za sekundę
                     return;
                 }
+                st.sprzed_startu.remove(pid);
+                st.steer_wyslany.remove(pid);
                 self.przejdz_wew(&mut st, &q, "kolejka", Some("wstrzymane"), false, Map::new());
             }
         }
