@@ -1324,10 +1324,12 @@ impl Profil {
                 zrodlo = z;
                 if zrodlo == "wiadomosc" {
                     // wklejona wiadomość agenta mówi, o czym mowa, ale szukają słowa właściciela; cytat bez dopisku szuka sam
-                    let cytat = wklejka::tresc_cytatow(&tekst);
-                    if !cytat.is_empty() {
-                        let moje = szkic::tresc_wlasciciela(&tekst).into_owned();
-                        tekst = if moje.is_empty() { cytat.clone() } else { moje };
+                    // szukają same słowa właściciela: blok kontekstu, załączniki i dopisek panelu to nie pytanie
+                    let cytat = wklejka::tresc_cytatow(szkic::bez_kontekstu(&tekst));
+                    let moje = szkic::tresc_wlasciciela(&tekst).into_owned();
+                    tekst = if moje.is_empty() { cytat.clone() } else { moje };
+                    if tekst.is_empty() || dopytanie::drobna(&tekst) {
+                        return Ok(String::new());
                     }
                     gotowe = szkic::wez(&self.agent, &tekst);
                     if dopytanie::dopytanie(&tekst) {

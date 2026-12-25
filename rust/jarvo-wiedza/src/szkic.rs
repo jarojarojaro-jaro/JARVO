@@ -15,6 +15,7 @@ use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::wklejka;
+use jarvo_logika_panelu::hq_scalanie;
 use jarvo_skarbiec::indeks::Indeks;
 use jarvo_skarbiec::jezyki::wzor;
 use jarvo_skarbiec::skarbiec::{Skarbiec, zawiera_sekret};
@@ -195,10 +196,16 @@ fn zgodne(szkic: &HashSet<String>, wiadomosc: &HashSet<String>) -> bool {
         && wspolne(szkic, wiadomosc) as f64 >= MIN_POKRYCIA * wiadomosc.len() as f64
 }
 
-/// Wiadomość bez bloku kontekstu i ścieżek załączników, które dokłada panel, i bez wklejonych cytatów.
+/// Wiadomość bez bloku kontekstu, ścieżek załączników i linii dopisku, które dokłada panel, i bez wklejonych cytatów.
+/// Jedno miejsce dla całej pamięci: wyciąg, przypomnienie, orzeczenia i dosłowne słowa biorą słowa właściciela stąd.
 pub fn tresc_wlasciciela(wiadomosc: &str) -> Cow<'_, str> {
     let tresc = bez_kontekstu(wiadomosc);
-    wklejka::slowa_wlasciciela(tresc.split(ZALACZNIKI).next().unwrap_or(tresc))
+    let tresc = tresc.split(ZALACZNIKI).next().unwrap_or(tresc);
+    if tresc.contains(hq_scalanie::ZNAK_DOPISKU) {
+        Cow::Owned(wklejka::slowa_wlasciciela(&hq_scalanie::bez_dopisku(tresc)).into_owned())
+    } else {
+        wklejka::slowa_wlasciciela(tresc)
+    }
 }
 
 /// Wiadomość bez bloku kontekstu, który panel stawia przed znacznikiem treści właściciela.
@@ -535,6 +542,20 @@ pub fn wywolaj(operacja: &str, mapa: &Map<String, Value>) -> Result<Value, Blad>
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn slowa_wlasciciela_bez_kontekstu_zalacznikow_i_dopisku_panelu() {
+        let dopisek = "[Panel: dopisek w trakcie pracy, nr p_1. Odpowiedz właścicielowi krótko i pracuj dalej.]";
+        let blok = "[Jarvo: kontekst]\nWeb: strona stoi od rana\n\n[Wiadomość właściciela 7f3a9c]\n";
+        for wiadomosc in [
+            format!("zmień cenę na 50\n\n{dopisek}"),
+            format!("{blok}zmień cenę na 50\n\n{dopisek}"),
+            format!("{blok}zmień cenę na 50\n\nZałączniki (pliki na dysku floty):\n- /tmp/cennik.pdf"),
+            "zmień cenę na 50".to_owned(),
+        ] {
+            assert_eq!(tresc_wlasciciela(&wiadomosc), "zmień cenę na 50", "{wiadomosc}");
+        }
+    }
 
     static ZAMEK: Mutex<()> = Mutex::new(());
 

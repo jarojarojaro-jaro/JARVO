@@ -39,7 +39,6 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_fundament::wklejka;
-use jarvo_logika_panelu::hq_scalanie;
 use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
@@ -237,10 +236,10 @@ pub(crate) fn ustalenia_wlasciciela(tresc: &str) -> Vec<(&str, &str)> {
 }
 
 /// Same słowa właściciela z wiadomości tury: bez bloku kontekstu, załączników i wklejek panelu i bez linii doklejanej
-/// do dopisku. Puste, gdy wiadomość napisał program albo agent.
+/// do dopisku (`szkic::tresc_wlasciciela`). Puste, gdy wiadomość napisał program albo agent.
 pub(crate) fn slowa_tury(wiadomosc: &str) -> String {
-    let slowa = hq_scalanie::bez_dopisku(&crate::szkic::tresc_wlasciciela(wiadomosc));
-    if nadawca(&slowa) == "AUTOMAT" { String::new() } else { slowa }
+    let slowa = crate::szkic::tresc_wlasciciela(wiadomosc);
+    if nadawca(&slowa) == "AUTOMAT" { String::new() } else { slowa.into_owned() }
 }
 
 /// Wiadomość automatu albo operatora, nie właściciela.
@@ -867,7 +866,7 @@ fn zapis_rozmowy(
             }
             let cytat = wklejka::tresc_cytatow(&tresc);
             // bez bloku kontekstu i załączników panelu, bez wklejek i bez linii doklejanej do dopisku: to nie jego słowa
-            let tresc = hq_scalanie::bez_dopisku(&crate::szkic::tresc_wlasciciela(&tresc));
+            let tresc = crate::szkic::tresc_wlasciciela(&tresc).into_owned();
             let autor = nadawca(&tresc);
             if autor != "AUTOMAT" {
                 nowe.push(tresc.clone());
