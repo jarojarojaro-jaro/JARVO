@@ -226,15 +226,10 @@ fn zbierz_katalog(
     wynik: &mut Vec<(OsString, PathBuf)>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<(), Blad> {
-    let wpisy = match fs::read_dir(biezacy) {
-        Ok(wpisy) => wpisy,
-        Err(_) => return Ok(()),
-    };
-    for wpis in wpisy {
+    // Nieczytelny katalog to błąd: odcisk bez jego plików potwierdziłby zgodę na coś, czego nikt nie sprawdził.
+    for wpis in fs::read_dir(biezacy).map_err(|e| Blad::systemu(e, biezacy))? {
         sprawdz_przerwanie(&mut *przerwanie)?;
-        let Ok(wpis) = wpis else {
-            continue;
-        };
+        let wpis = wpis.map_err(|e| Blad::systemu(e, biezacy))?;
         let nazwa = wpis.file_name();
         if w_pomin(&nazwa) {
             continue;

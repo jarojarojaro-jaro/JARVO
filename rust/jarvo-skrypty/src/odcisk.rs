@@ -188,13 +188,13 @@ pub fn uruchom(argv: &[String]) -> i32 {
                 .collect()
         })
         .unwrap_or_default();
-    let sprawdz = pola.get("sprawdz").and_then(Value::as_str).unwrap_or("");
+    let sprawdz = pola.get("sprawdz").and_then(Value::as_str);
     let mut przerwanie = || -> io::Result<()> { Ok(()) };
     let (wynik, n) = match rdzen::odcisk_z_przerwaniem(&sciezki, &mut przerwanie) {
         Ok(wynik) => wynik,
         Err(blad) => return wypisz_blad_odcisku(blad),
     };
-    if !sprawdz.is_empty() {
+    if let Some(sprawdz) = sprawdz {
         let porownanie: String = system::py_strip(sprawdz)
             .to_lowercase()
             .chars()
@@ -207,10 +207,28 @@ pub fn uruchom(argv: &[String]) -> i32 {
             return 0;
         }
         wypisz_stdout(&format!(
-            "✗ odcisk {wynik} ≠ {sprawdz} ze zgody: pliki zmieniły się po zgodzie, potrzebna nowa zgoda\n"
+            "✗ odcisk {wynik} ≠ „{sprawdz}” ze zgody: pliki zmieniły się po zgodzie, potrzebna nowa zgoda\n"
         ));
         return 1;
     }
     wypisz_stdout(&format!("odcisk: {wynik} ({n} plików)\n"));
     0
+}
+
+#[cfg(test)]
+mod testy {
+    use super::uruchom;
+
+    #[test]
+    fn pusty_odcisk_ze_zgody_nie_jest_zgoda() {
+        let kat = tempfile::tempdir().unwrap();
+        let plik = kat.path().join("strona.html");
+        std::fs::write(&plik, "<p>wersja po zgodzie</p>").unwrap();
+        let plik = plik.to_string_lossy().into_owned();
+        let arg = |a: &[&str]| a.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        assert_eq!(uruchom(&arg(&[&plik])), 0, "bez --sprawdz skrypt tylko wypisuje odcisk");
+        assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", ""])), 1, "pusta zgoda niczego nie potwierdza");
+        assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", "   "])), 1);
+        assert_eq!(uruchom(&arg(&[&plik, "--sprawdz", "000000000000"])), 1);
+    }
 }
