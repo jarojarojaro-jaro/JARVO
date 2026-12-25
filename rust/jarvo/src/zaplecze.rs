@@ -465,11 +465,6 @@ impl jarvo_logika_instalacji::cli::Zaplecze for Zaplecze {
         Ok(())
     }
 
-    fn bezpieczne_wyjscie(&self) -> Result<(), Blad> {
-        // Rust wypisuje bajty UTF-8 bezpośrednio; nie ma strony kodowej do przełączenia na errors=replace.
-        Ok(())
-    }
-
     fn argv_procesu(&self) -> Result<Vec<String>, Blad> {
         Ok(std::env::args_os()
             .skip(1)

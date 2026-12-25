@@ -1,8 +1,7 @@
 //! Polecenie `jarvo` natywnie (docs/NATYWNIE.md, N01-N17 i c4): jedno CLI na Windows, macOS i Linuksie.
 //!
-//! Logika wszystkich poleceń, parsera, statusu, logów i doctora jest tutaj; operacje zależne od Pythona
-//! (argparse, strumienie, moduły jeszcze nieprzeniesione, sqlite3, procesy, sygnały) idą przez interfejs zwrotny
-//! `Zaplecze` i `OtoczenieCli`, który wiązanie `jarvo-py` wypełnia prawdziwymi wywołaniami Pythona.
+//! Logika wszystkich poleceń, statusu, logów i doctora jest tutaj; parser argumentów, strumienie, procesy, sygnały
+//! i inne moduły idą przez interfejs zwrotny `Zaplecze` i `OtoczenieCli`, który wypełnia skrzynka `jarvo`.
 
 use crate::autostart::czy_bezwzgledna;
 use crate::telefon::jako_mapa;
@@ -213,7 +212,6 @@ pub trait Zaplecze {
     fn wypisz_flush(&self, tekst: &str) -> Result<(), Blad>;
     fn wypisz_blad(&self, tekst: &str) -> Result<(), Blad>;
     fn flush_wyjscia(&self) -> Result<(), Blad>;
-    fn bezpieczne_wyjscie(&self) -> Result<(), Blad>;
     fn argv_procesu(&self) -> Result<Vec<String>, Blad>;
     fn brak_konsoli(&self) -> Result<bool, Blad>;
     fn zaloz_log_bez_konsoli(&self, sciezka: &Path, argv: &[String]) -> Result<(), Blad>;
@@ -440,11 +438,6 @@ pub fn profil(wartosc: &str) -> Result<String, String> {
     }
 }
 
-/// Nagłówek pliku logu procesu bez konsoli.
-pub fn naglowek_logu(argv: &[String], czas: &str, pid: i64) -> String {
-    format!("=== {czas} jarvo {} (PID {pid}, bez konsoli)\n", argv.join(" "))
-}
-
 fn stem_py(p: &Path) -> String {
     let nazwa = p.file_name().unwrap_or_default().to_string_lossy().into_owned();
     if let Some(idx) = nazwa.rfind('.')
@@ -570,11 +563,6 @@ pub fn przygotuj_proces(z: &dyn Zaplecze) -> Result<(), Blad> {
         z.ustaw_os_env("NoDefaultCurrentDirectoryInExePath", "1")?;
     }
     Ok(())
-}
-
-/// `_bezpieczne_wyjscie`: polskie znaki nie wywracają wyjścia w obcej stronie kodowej.
-pub fn bezpieczne_wyjscie(z: &dyn Zaplecze) -> Result<(), Blad> {
-    z.bezpieczne_wyjscie()
 }
 
 /// `_ustal_korzen`: `--korzen` albo JARVO_ROOT jako ścieżka bezwzględna.
@@ -2430,7 +2418,6 @@ pub fn main(argv: Option<Vec<String>>, prawdziwy: bool, ot: &dyn OtoczenieCli, z
     if prawdziwy {
         przygotuj_proces(z)?;
     }
-    bezpieczne_wyjscie(z)?;
     let argv0 = match argv {
         Some(v) => v,
         None => z.argv_procesu()?,
@@ -2936,9 +2923,6 @@ mod testy {
         fn flush_wyjscia(&self) -> Result<(), Blad> {
             Ok(())
         }
-        fn bezpieczne_wyjscie(&self) -> Result<(), Blad> {
-            Ok(())
-        }
         fn argv_procesu(&self) -> Result<Vec<String>, Blad> {
             Ok(self.argv_procesu.borrow().clone())
         }
@@ -3151,15 +3135,6 @@ mod testy {
     }
 
     #[test]
-    fn test_naglowek_logu() {
-        let argv = vec!["serwis".to_owned(), "--status".to_owned()];
-        assert_eq!(
-            naglowek_logu(&argv, "2026-10-25 10:00:00", 42),
-            "=== 2026-10-25 10:00:00 jarvo serwis --status (PID 42, bez konsoli)\n"
-        );
-    }
-
-    #[test]
     fn test_pliki_logow() {
         let t = Katalog::nowy();
         let u = uklad_test(&t.sciezka().join("j"));
@@ -3261,12 +3236,6 @@ mod testy {
         } else {
             assert!(m.os_env.borrow().is_empty());
         }
-    }
-
-    #[test]
-    fn test_bezpieczne_wyjscie() {
-        let m = Mock::nowy();
-        bezpieczne_wyjscie(&m).unwrap();
     }
 
     #[test]
