@@ -42,7 +42,6 @@ pub struct SwiatNatywny {
     app: PathBuf,
     env: Vec<(String, String)>,
     log: Option<Rc<RefCell<Log>>>,
-    python_biezacy: Option<PathBuf>,
 }
 
 impl SwiatNatywny {
@@ -51,7 +50,6 @@ impl SwiatNatywny {
             app,
             env: std::env::vars().filter(|(k, _)| k != ekran::ZMIENNA).collect(),
             log,
-            python_biezacy: None,
         }
     }
 
@@ -63,12 +61,6 @@ impl SwiatNatywny {
     /// Świat instalatora z dziennikiem instalacji (ekran i `<logi>/instalacja.log`).
     pub(crate) fn z_dziennikiem(app: PathBuf, log: Rc<RefCell<Log>>) -> Self {
         Self::z_czesciami(app, Some(log))
-    }
-
-    /// Podmienia interpreter zwracany przez `python_biezacy` (Zaplecze: Python Hermesa).
-    pub fn z_pythonem_biezacym(mut self, python: Option<PathBuf>) -> Self {
-        self.python_biezacy = python;
-        self
     }
 
     /// Podmienia migawkę środowiska (polecenie, które dostało własną).
@@ -324,14 +316,6 @@ impl Swiat for SwiatNatywny {
 
     fn app_domyslne(&self) -> Result<PathBuf, BladI> {
         Ok(self.app.clone())
-    }
-
-    fn python_biezacy(&self) -> Result<PathBuf, BladI> {
-        if let Some(python) = &self.python_biezacy {
-            return Ok(python.clone());
-        }
-        let exe = std::env::current_exe().map_err(|e| BladI::from(Blad::bez_sciezki(e)))?;
-        Ok(bez_prefixu_nt(exe))
     }
 
     fn python_wersja(&self) -> Result<String, BladI> {

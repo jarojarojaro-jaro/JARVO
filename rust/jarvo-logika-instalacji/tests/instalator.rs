@@ -685,9 +685,6 @@ impl Swiat for SwiatAtrapa {
     fn app_domyslne(&self) -> Result<PathBuf, BladI> {
         Ok(self.dom.clone())
     }
-    fn python_biezacy(&self) -> Result<PathBuf, BladI> {
-        Ok(PathBuf::from("/usr/bin/python3"))
-    }
     fn python_wersja(&self) -> Result<String, BladI> {
         Ok("3.13.0".into())
     }
@@ -1165,21 +1162,6 @@ fn sciezki_ukladu_i_polecenia_jarva() {
     fs::create_dir_all(domowy.join("program")).unwrap();
     fs::remove_file(domowy.join("wakacje.jpg")).unwrap();
     assert!(korzen_nieosobny(&u_dom, &s).unwrap().is_none());
-    let py = python_jarva(&u, true, false, &s).unwrap();
-    assert_eq!(py, PathBuf::from("/usr/bin/python3"));
-    fs::create_dir_all(&u.stan).unwrap();
-    let kat = t.p().join("py313");
-    fs::create_dir_all(kat.join("bin")).unwrap();
-    fs::write(kat.join("bin").join("python3"), b"").unwrap();
-    fs::write(
-        u.stan.join("narzedzia.json"),
-        json!({"python313": {"katalog": kat.to_string_lossy()}}).to_string(),
-    )
-    .unwrap();
-    assert_eq!(
-        python_jarva(&u, true, false, &s).unwrap(),
-        kat.join("bin").join("python3")
-    );
     let korzen = argumenty_korzenia(&u, Some(&env)).unwrap();
     assert_eq!(
         korzen,

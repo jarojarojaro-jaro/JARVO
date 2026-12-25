@@ -444,7 +444,6 @@ pub trait Swiat {
     fn dom(&self) -> Result<PathBuf, BladI>;
     fn windows(&self) -> bool;
     fn app_domyslne(&self) -> Result<PathBuf, BladI>;
-    fn python_biezacy(&self) -> Result<PathBuf, BladI>;
     fn python_wersja(&self) -> Result<String, BladI>;
     /// Ścieżka binarki `jarvo` do poleceń, autostartu i usługi.
     fn binarka(&self) -> Result<PathBuf, BladI>;
@@ -4262,37 +4261,6 @@ pub fn korzen_nieosobny(u: &Uklad, swiat: &dyn Swiat) -> Result<Option<String>, 
         )));
     }
     Ok(None)
-}
-
-/// `python_jarva(u, okno)`.
-pub fn python_jarva(u: &Uklad, okno: bool, windows: bool, swiat: &dyn Swiat) -> Result<PathBuf, BladI> {
-    let narz = srodowisko::narzedzia(u);
-    if let Some(Value::String(katalog)) = pobierz(&narz, "python313").and_then(|v| pobierz(v, "katalog"))
-        && !katalog.is_empty()
-    {
-        let k = system::pathlib(OsStr::new(katalog));
-        let p = if windows {
-            if okno {
-                k.join("python.exe")
-            } else {
-                k.join("pythonw.exe")
-            }
-        } else {
-            k.join("bin").join("python3")
-        };
-        let p = system::pathlib(p.as_os_str());
-        if p.is_file() {
-            return Ok(p);
-        }
-    }
-    let exe = swiat.python_biezacy()?;
-    if windows && !okno {
-        let pythonw = exe.with_file_name("pythonw.exe");
-        if pythonw.is_file() {
-            return Ok(system::pathlib(pythonw.as_os_str()));
-        }
-    }
-    Ok(exe)
 }
 
 /// `argumenty_korzenia(u, env)`.
