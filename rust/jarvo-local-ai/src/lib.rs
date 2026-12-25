@@ -16,7 +16,7 @@ use std::time::Duration;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona, wczytaj_json};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_install_fleet::envfile::klucz_local_ai;
@@ -119,40 +119,6 @@ fn katalog_kodu() -> PathBuf {
     program.parent().map(Path::to_path_buf).unwrap_or_default()
 }
 
-fn float_pythona(v: &Value) -> Result<f64, Blad> {
-    match v {
-        Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
-        Value::Number(n) => n
-            .as_f64()
-            .ok_or_else(|| Blad::komunikat(Rodzaj::ZlaWartosc, "liczba poza zakresem")),
-        Value::String(s) => s.trim().parse::<f64>().map_err(|_| {
-            Blad::komunikat(
-                Rodzaj::ZlaWartosc,
-                format!("could not convert string to float: {}", system::repr_napisu(s)),
-            )
-        }),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!(
-                "float() argument must be a string or a real number, not '{}'",
-                typ_pythona(inne)
-            ),
-        )),
-    }
-}
-
-fn elementy_iterowalne(v: &Value) -> Result<Vec<Value>, Blad> {
-    match v {
-        Value::Array(lista) => Ok(lista.clone()),
-        Value::Object(mapa) => Ok(mapa.keys().cloned().map(Value::String).collect()),
-        Value::String(s) => Ok(s.chars().map(|c| Value::String(c.to_string())).collect()),
-        inne => Err(Blad::komunikat(
-            Rodzaj::ZlyTyp,
-            format!("'{}' object is not iterable", typ_pythona(inne)),
-        )),
-    }
-}
-
 struct RestartZaleznosciNatywne {
     env: HashMap<String, String>,
 }
@@ -239,53 +205,13 @@ fn zrestartuj_brame(u: &Uklad, env: &HashMap<String, String>) -> Result<String, 
 
 /// `telefon.restart_bramy_gdy_wolno(u)`: restart bramy przez nadzorcę, tylko bez kart i pracy agentów.
 fn restart_bramy_gdy_wolno(u: &Uklad, env: &HashMap<String, String>) -> Result<(String, String), Blad> {
-    let karty = match telefon::karty_w_toku(u) {
-        Ok(k) => k,
-        Err(e) => return Ok(("nie_sprawdze".to_owned(), e.to_string())),
-    };
-    if !karty.is_empty() {
-        let opis = karty
-            .iter()
-            .take(3)
-            .map(|k| {
-                let tytul = k.get("tytul").map(tekst_pythona).unwrap_or_default();
-                let wykonawca = k
-                    .get("wykonawca")
-                    .map(tekst_pythona)
-                    .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "?".to_owned());
-                format!("„{tytul}” ({wykonawca})")
-            })
-            .collect::<Vec<_>>()
-            .join(", ");
-        let kart = Jezyk::procesu().wybierz("kart(y) kanbana", "kanban card(s)");
-        return Ok(("karty".to_owned(), format!("{} {kart} ({opis})", karty.len())));
-    }
-    let praca = wczytaj_json(&u.dane.join("jarvo").join("state").join("praca.json"));
-    let trwa: Vec<String> = match praca.get("opis") {
-        Some(v) if prawdziwa(v) => elementy_iterowalne(v)?
-            .iter()
-            .map(tekst_pythona)
-            .filter(|x| !x.starts_with("s:"))
-            .collect(),
-        _ => Vec::new(),
-    };
-    if !trwa.is_empty() {
-        let at = match praca.get("at") {
-            Some(v) if prawdziwa(v) => float_pythona(v)?,
-            _ => 0.0,
-        };
-        if nadzorca::teraz_epoch() - at < 120.0 {
-            let opis: String = trwa.join(", ").chars().take(200).collect();
-            return Ok(("praca".to_owned(), opis));
-        }
-    }
-    let wynik = zrestartuj_brame(u, env)?;
-    if matches!(wynik.as_str(), "zrestartowana" | "nie_dziala" | "bez_nadzorcy") {
-        return Ok((wynik, String::new()));
-    }
-    let reszta: String = wynik.chars().skip(5).collect();
-    Ok(("blad".to_owned(), system::py_strip(&reszta).to_owned()))
+    telefon::restart_gdy_nic_nie_trwa(
+        u,
+        Jezyk::procesu(),
+        telefon::karty_w_toku(u),
+        nadzorca::teraz_epoch(),
+        || zrestartuj_brame(u, env),
+    )
 }
 
 /// `telefon.restart_gdy_wolno(u, co)` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał.

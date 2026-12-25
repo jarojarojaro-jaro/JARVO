@@ -704,7 +704,21 @@ fn opis_pracy(praca: &Value) -> Result<Vec<String>, Blad> {
 
 /// Restart bramy przez nadzorcę, ale tylko bez kart w toku i bez pracy agentów: (wynik, szczegół).
 pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &Uklad) -> Result<(String, String), E> {
-    let karty = match op.modul_karty_w_toku() {
+    let karty = op.modul_karty_w_toku();
+    let teraz = op.czas_epoch()?;
+    // `jarvo telefon` mówi tylko po polsku
+    restart_gdy_nic_nie_trwa(u, Jezyk::Pl, karty, teraz, || op.zrestartuj_brame())
+}
+
+/// `restart_bramy_gdy_wolno` dla `karty` w toku i zegara `teraz`; opis kart w języku `jezyk`.
+pub fn restart_gdy_nic_nie_trwa<E: BladOperacji>(
+    u: &Uklad,
+    jezyk: Jezyk,
+    karty: Result<Vec<Value>, E>,
+    teraz: f64,
+    zrestartuj_brame: impl FnOnce() -> Result<String, E>,
+) -> Result<(String, String), E> {
+    let karty = match karty {
         Ok(k) => k,
         Err(e) => {
             return match e.nie_sprawdze() {
@@ -715,7 +729,8 @@ pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &U
     };
     if !karty.is_empty() {
         let opis = opis_kart(&karty)?;
-        return Ok(("karty".to_owned(), format!("{} kart(y) kanbana ({opis})", karty.len())));
+        let kart = jezyk.wybierz("kart(y) kanbana", "kanban card(s)");
+        return Ok(("karty".to_owned(), format!("{} {kart} ({opis})", karty.len())));
     }
     let praca = wczytaj_json(&zlacz_wiele(&u.dane, &["jarvo", "state", "praca.json"]));
     let trwa = opis_pracy(&praca)?;
@@ -727,13 +742,12 @@ pub fn restart_bramy_gdy_wolno<E: BladOperacji>(op: &mut impl Operacje<E>, u: &U
                 _ => 0.0,
             }
         };
-        let teraz = op.czas_epoch()?;
         if teraz - at < 120.0 {
             let opis: String = trwa.join(", ").chars().take(200).collect();
             return Ok(("praca".to_owned(), opis));
         }
     }
-    let wynik = op.zrestartuj_brame()?;
+    let wynik = zrestartuj_brame()?;
     if matches!(wynik.as_str(), "zrestartowana" | "nie_dziala" | "bez_nadzorcy") {
         return Ok((wynik, String::new()));
     }
@@ -2230,6 +2244,10 @@ mod testy {
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();
         assert_eq!(wynik, "karty");
         assert_eq!(opis, "1 kart(y) kanbana („Formularz” (?))");
+        let karta = || Ok::<_, Blad>(vec![serde_json::json!({"tytul": "Formularz", "wykonawca": "web"})]);
+        let bez_restartu = || panic!("restart mimo karty w toku");
+        let (_, opis) = restart_gdy_nic_nie_trwa(&u, Jezyk::En, karta(), 0.0, bez_restartu).unwrap();
+        assert_eq!(opis, "1 kanban card(s) („Formularz” (web))");
         let mut f = Fake::nowy();
         f.karty = Some(Err(Blad::komunikat(Rodzaj::System, "brak")));
         let (wynik, opis) = restart_bramy_gdy_wolno(&mut f, &u).unwrap();
