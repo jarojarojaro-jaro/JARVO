@@ -1,13 +1,11 @@
 //! Przebieg instalacji floty: te same kroki, komunikaty i podsumowanie co `jarvo skrypt install_fleet` z c69cbc2b.
 
 use jarvo_fundament::wspolne::czas_epoch;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
-use std::io::{BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
@@ -19,7 +17,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::WINDOWS;
-use jarvo_fundament::system;
+use jarvo_fundament::{limit_czasu, proces, system};
 
 use crate::drzewo;
 use crate::envfile;
@@ -73,7 +71,6 @@ pub const BLOKADA_STARA_S: f64 = 2.0 * 3600.0;
 pub const CZAS_HERMESA: f64 = 900.0;
 pub const ODCISKI_SOUL: &str = "odciski-soul.json";
 
-static ANSI: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").expect("ANSI"));
 static KLUCZ_API: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^API_SERVER_KEY=.{16,}").expect("KLUCZ_API"));
 static CZAS_INSTALACJI: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?m)^installed_at:.*$").expect("CZAS_INSTALACJI"));
@@ -370,7 +367,7 @@ impl<'a> Flota<'a> {
         self.wypisz_pomocnika(&linie)
     }
 
-    fn hermes(&mut self, argumenty: &[String], pokaz: bool) -> Result<(i32, Vec<String>), Blad> {
+    fn hermes(&mut self, argumenty: &[String], pokaz: bool) -> Result<i32, Blad> {
         let mut argv = vec![
             self.hermes_python.clone(),
             "-P".to_owned(),
@@ -378,7 +375,7 @@ impl<'a> Flota<'a> {
             "hermes_cli.main".to_owned(),
         ];
         argv.extend(argumenty.iter().cloned());
-        self.uruchom(&argv, None, pokaz, CZAS_HERMESA, "    ", Some(60))
+        self.uruchom(&argv, None, pokaz, CZAS_HERMESA)
     }
 
     fn uruchom(
@@ -387,105 +384,42 @@ impl<'a> Flota<'a> {
         env: Option<&[(String, String)]>,
         pokaz: bool,
         czas: f64,
-        wciecie: &str,
-        linie: Option<usize>,
-    ) -> Result<(i32, Vec<String>), Blad> {
+    ) -> Result<i32, Blad> {
         if argv.is_empty() {
             return Err(Blad::komunikat(Rodzaj::Indeks, "list index out of range"));
         }
         let cwd = self.dane.clone();
         let srodowisko = env.map(|e| e.to_vec()).unwrap_or_else(|| self.env_hermesa(&[]));
-        let nazwa = Path::new(&argv[0])
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_else(|| argv[0].clone());
         let mut cmd = Command::new(&argv[0]);
         cmd.args(&argv[1..])
             .current_dir(&cwd)
             .env_clear()
             .envs(srodowisko.iter().map(|(k, v)| (k.as_str(), v.as_str())))
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000);
-        }
-        let mut dziecko = match cmd.spawn() {
-            Ok(d) => d,
-            Err(e) => {
-                let opis = Blad::systemu(e, Path::new(&argv[0])).to_string();
-                return Err(flota_err(format!("Nie uruchomię {nazwa}: {opis}")));
-            }
-        };
-        let (tx, rx) = mpsc::channel::<String>();
-        let stdout = dziecko.stdout.take();
-        let stderr = dziecko.stderr.take();
-        let mut watki = Vec::new();
-        if let Some(out) = stdout {
-            let tx = tx.clone();
-            watki.push(thread::spawn(move || czytaj_strumien(out, tx)));
-        }
-        if let Some(err) = stderr {
-            let tx = tx.clone();
-            watki.push(thread::spawn(move || czytaj_strumien(err, tx)));
-        }
-        drop(tx);
+            .stdin(Stdio::null());
         let start = Instant::now();
-        let deadline = Duration::try_from_secs_f64(czas.max(0.0)).ok();
-        let mut zabity = false;
-        let mut ogon: VecDeque<String> = VecDeque::new();
-        let mut zamkniete = false;
-        while !zamkniete {
-            if !zabity && deadline.is_some_and(|d| start.elapsed() >= d) {
-                zabity = true;
-                let _ = dziecko.kill();
-            }
-            match rx.recv_timeout(Duration::from_millis(50)) {
-                Ok(surowa) => {
-                    let czysta = ANSI.replace_all(&surowa, "");
-                    let linia = rstrip_py(&czysta).to_owned();
-                    if system::py_strip(&linia).is_empty() {
-                        continue;
-                    }
-                    if let Some(ile) = linie {
-                        if ile == 0 {
-                            // pusty ogon
-                        } else if ogon.len() == ile {
-                            ogon.pop_front();
-                        }
-                        if ile > 0 {
-                            ogon.push_back(linia.clone());
-                        }
-                    } else {
-                        ogon.push_back(linia.clone());
-                    }
-                    if pokaz {
-                        let wiadomosc = format!("{wciecie}{linia}");
-                        if let Err(e) = self.log.pisz(&wiadomosc) {
-                            let _ = dziecko.kill();
-                            let _ = dziecko.wait();
-                            return Err(e);
-                        }
-                    }
+        let limit = limit_czasu(czas);
+        let mut po_czasie = false;
+        let log = &mut self.log;
+        let wynik = proces::strumien_linii::<Blad>(
+            &mut cmd,
+            false,
+            &mut |linia| if pokaz { log.pisz(linia) } else { Ok(()) },
+            &mut |_| Ok(false),
+            &mut || {
+                po_czasie = start.elapsed() >= limit;
+                if po_czasie {
+                    Err(flota_err("limit czasu"))
+                } else {
+                    Ok(())
                 }
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    if !zabity && deadline.is_some_and(|d| start.elapsed() >= d) {
-                        zabity = true;
-                        let _ = dziecko.kill();
-                    }
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    zamkniete = true;
-                }
-            }
+            },
+            false,
+        );
+        match wynik {
+            Ok((kod, _)) => Ok(kod),
+            Err(_) if po_czasie => Ok(124),
+            Err(e) => Err(e),
         }
-        for w in watki {
-            let _ = w.join();
-        }
-        let status = dziecko.wait().map_err(Blad::bez_sciezki)?;
-        Ok((jarvo_fundament::proces::kod(status), ogon.into_iter().collect()))
     }
 
     pub fn sprawdz(&mut self) -> Result<(), Blad> {
@@ -917,7 +851,7 @@ impl<'a> Flota<'a> {
             let linie = operacje::profile_model("snapshot", &home, &self.app)?;
             self.wypisz_pomocnika(&linie)?;
             self.ustaw_zrodlo(&home.join("distribution.yaml"), &src)?;
-            let (kod, _) = self.hermes(
+            let kod = self.hermes(
                 &[
                     "-p".to_owned(),
                     "default".to_owned(),
@@ -953,7 +887,7 @@ impl<'a> Flota<'a> {
                 "--yes".to_owned(),
             ];
             argumenty.extend(dodatki);
-            let (kod, _) = self.hermes(&argumenty, true)?;
+            let kod = self.hermes(&argumenty, true)?;
             if kod != 0 {
                 return Err(flota_err(format!(
                     "hermes profile install {agent}: kod {kod} (wyjście wyżej)"
@@ -1195,7 +1129,7 @@ impl<'a> Flota<'a> {
                 "--version".to_owned(),
             ];
             let env = self.env_hermesa(&[("IMPECCABLE_HOME", &as_posix(&dom))]);
-            let (kod, _) = self.uruchom(&argv, Some(env.as_slice()), false, 300.0, "    ", Some(60))?;
+            let kod = self.uruchom(&argv, Some(env.as_slice()), false, 300.0)?;
             if kod == 0 {
                 self.log.pisz(&format!("  ✓ impeccable ({agent})"))?;
             } else {
@@ -1296,7 +1230,7 @@ impl<'a> Flota<'a> {
         if wlaczone.iter().any(|x| x == nazwa) && !wylaczone.iter().any(|x| x == nazwa) {
             return Ok(());
         }
-        let (kod, _) = self.hermes(
+        let kod = self.hermes(
             &[
                 "-p".to_owned(),
                 "default".to_owned(),
@@ -1461,7 +1395,7 @@ impl<'a> Flota<'a> {
         if self.pierwsza || !self.dane.join("kanban.db").exists() {
             self.krok("Tablica kanban")?;
             let istniala = self.dane.join("kanban.db").exists();
-            let (kod, _) = self.hermes(
+            let kod = self.hermes(
                 &[
                     "-p".to_owned(),
                     "default".to_owned(),
@@ -1486,7 +1420,7 @@ impl<'a> Flota<'a> {
         }
         self.krok("Wznawiam rutyny Jarva")?;
         for job in RUTYNY {
-            let (kod, _) = self.hermes(
+            let kod = self.hermes(
                 &[
                     "-p".to_owned(),
                     ORKIESTRATOR.to_owned(),
@@ -1732,34 +1666,34 @@ fn pid_zyje(pid: i64) -> bool {
     }
 }
 
-fn czytaj_strumien<R: Read + Send + 'static>(r: R, tx: mpsc::Sender<String>) {
-    let mut bufor = BufReader::new(r);
-    let mut linia: Vec<u8> = Vec::new();
-    let mut cr = false;
-    loop {
-        let mut bajt = [0u8; 1];
-        match bufor.read(&mut bajt) {
-            Ok(0) => break,
-            Ok(_) => {
-                let b = bajt[0];
-                if b == b'\r' || b == b'\n' {
-                    if !(cr && b == b'\n') {
-                        let s = String::from_utf8_lossy(&linia).into_owned();
-                        if tx.send(s).is_err() {
-                            return;
-                        }
-                        linia.clear();
-                    }
-                    cr = b == b'\r';
-                } else {
-                    linia.push(b);
-                    cr = false;
-                }
-            }
-            Err(_) => return,
-        }
-    }
-    if !linia.is_empty() {
-        let _ = tx.send(String::from_utf8_lossy(&linia).into_owned());
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+    use crate::opcje;
+
+    /// Polecenie Hermesa zostawia proces w tle z odziedziczonym wyjściem.
+    #[test]
+    fn polecenie_z_procesem_w_tle_nie_wiesza_instalacji() {
+        let k = tempfile::tempdir().unwrap();
+        let dane = k.path().to_string_lossy().into_owned();
+        let argv = ["--dane", &dane, "--build", &dane, "--bez-sekretow"].map(str::to_owned);
+        let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
+            panic!("opcje");
+        };
+        let mut linie = Vec::new();
+        let mut log = |l: &str| {
+            linie.push(l.to_owned());
+            Ok(())
+        };
+        let mut flota = Flota::nowy(k.path(), opcje, std::env::vars().collect(), Log::nowy(&mut log)).unwrap();
+        let sh = |skrypt: &str| ["sh", "-c", skrypt].map(str::to_owned);
+        let start = Instant::now();
+        let kod = flota.uruchom(&sh("echo gotowe; sleep 8 &"), None, true, 30.0).unwrap();
+        assert_eq!(kod, 0);
+        let kod = flota.uruchom(&sh("sleep 8 & wait"), None, true, 1.0).unwrap();
+        assert_ne!(kod, 0);
+        assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
+        drop(flota);
+        assert_eq!(linie, ["    gotowe"]);
     }
 }
