@@ -29,7 +29,9 @@ e-mail i strona, jeśli przedsiębiorca je podał). Każdy kontakt ma adres źr�
    nazwa i adres firmy, telefon, e-mail i NIP, których strona nie pokazuje w tekście. Takie pole ma `skad`
    (np. `json-ld`) i adres strony, a `ukryte` mówi, który ładunek co zawierał. To nadal dane, które firma sama
    opublikowała: ten sam dokument, tylko zapis dla maszyn.
-   Kod 3 = strona odmówiła. Zakaz w `robots.txt` → zostaje bez kontaktu. Ochrona przed automatami (403/429,
+   Kod 0 z polem `blokada` = strona odmówiła dopiero na podstronie z tego pola, a wynik ma to, co oddała wcześniej.
+   Gdy brakuje w nim kontaktu, traktuj tę podstronę jak kod 3.
+   Kod 3 = strona odmówiła od razu. Zakaz w `robots.txt` → zostaje bez kontaktu. Ochrona przed automatami (403/429,
    „Human Verification”) → **jedna** próba skillem `ostrozna-przegladarka` na stronie kontaktu (albo głównej):
    ```bash
    O="jarvo skrypt ostrozna"

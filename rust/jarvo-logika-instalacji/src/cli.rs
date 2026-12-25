@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use serde_json::{Map, Value};
 
 use crate::chrome;
+use crate::ekran::{Jezyk, Wyglad};
 use crate::manifest;
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -545,13 +546,6 @@ pub enum WynikFunkcji {
     Kod(i32),
     Przerwanie,
     Wyjatek { nazwa: String, tekst: String },
-}
-
-/// Wynik `main`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WynikMain {
-    Kod(i32),
-    Ponow,
 }
 
 /// Wynik uruchomienia programu z przechwyconym wyjściem.
@@ -1262,6 +1256,24 @@ pub fn uruchom_na_pierwszym_planie(argv: &[String], env: &Value, z: &dyn Zaplecz
     wynik
 }
 
+/// Odmowa `jarvo chat --profil X` z listą profili, które są.
+fn brak_profilu(jezyk: Jezyk, profil: &str, dane: &Path) -> String {
+    let mut znane: Vec<String> = fs::read_dir(dane.join("profiles"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|w| w.path().is_dir())
+        .map(|w| w.file_name().to_string_lossy().into_owned())
+        .collect();
+    znane.push("default".to_owned());
+    znane.sort();
+    let znane = znane.join(", ");
+    match jezyk {
+        Jezyk::Pl => format!("Nie ma profilu {profil}. Zainstalowane: {znane}."),
+        Jezyk::En => format!("There is no profile {profil}. Installed: {znane}."),
+    }
+}
+
 /// `polecenie_chat`: rozmowa z Jarvem w terminalu.
 pub fn polecenie_chat(
     u: &Uklad,
@@ -1280,9 +1292,8 @@ pub fn polecenie_chat(
     };
     let profil = a.profil();
     if profil != "default" && !u.dane.join("profiles").join(&profil).is_dir() {
-        z.wypisz_blad(&format!(
-            "Profil {profil} nie jest jeszcze zainstalowany (profile floty instaluje etap E4). Rozmowa z samym Hermesem: jarvo chat --profil default"
-        ))?;
+        let env = |n: &str| ot.env_get(n).ok()??.as_str().map(str::to_owned);
+        z.wypisz_blad(&brak_profilu(Wyglad::z_otoczenia(&env).jezyk, &profil, &u.dane))?;
         return Ok(1);
     }
     let env = ot.env()?;
@@ -3024,12 +3035,7 @@ pub fn polecenie_doctor(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, 
 }
 
 /// `main`: pełne wejście polecenia `jarvo`.
-pub fn main(
-    argv: Option<Vec<String>>,
-    prawdziwy: bool,
-    ot: &dyn OtoczenieCli,
-    z: &dyn Zaplecze,
-) -> Result<WynikMain, Blad> {
+pub fn main(argv: Option<Vec<String>>, prawdziwy: bool, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     if prawdziwy {
         przygotuj_proces(z)?;
     }
@@ -3049,16 +3055,15 @@ pub fn main(
     }
     let (argumenty, mut reszta) = match z.parsuj(&argv)? {
         WynikParsowania::Ok { argumenty, reszta } => (argumenty, reszta),
-        WynikParsowania::SystemExit(kod) => return Ok(WynikMain::Kod(kod.unwrap_or(0))),
+        WynikParsowania::SystemExit(kod) => return Ok(kod.unwrap_or(0)),
     };
     let polecenie = argumenty.polecenie();
     let dozwolone = polecenie.as_deref().map(|p| Z_RESZTA.contains(&p)).unwrap_or(false);
     if !reszta.is_empty() && !dozwolone {
-        let kod = z.blad_argumentow(&format!("nieznane argumenty: {}", reszta.join(" ")))?;
-        return Ok(WynikMain::Kod(kod));
+        return z.blad_argumentow(&format!("nieznane argumenty: {}", reszta.join(" ")));
     }
     let Some(u) = uklad(ot, polecenie.as_deref(), z)? else {
-        return Ok(WynikMain::Kod(1));
+        return Ok(1);
     };
     for (klucz, wartosc) in z.ustawienia(&u)? {
         let obecna = ot.env_get(&klucz)?;
@@ -3074,24 +3079,20 @@ pub fn main(
         }
     }
     if argumenty.wersja() {
-        return Ok(WynikMain::Kod(polecenie_wersja(&u, z)?));
+        return polecenie_wersja(&u, z);
     }
     if reszta.first().map(String::as_str) == Some("--") {
         reszta.remove(0);
     }
     match z.uruchom_funkcje(&*argumenty, &u, &reszta, ot)? {
-        WynikFunkcji::Kod(k) => Ok(WynikMain::Kod(k)),
+        WynikFunkcji::Kod(k) => Ok(k),
         WynikFunkcji::Przerwanie => {
             z.wypisz("")?;
-            Ok(WynikMain::Kod(130))
+            Ok(130)
         }
         WynikFunkcji::Wyjatek { nazwa, tekst } => {
-            let debug = matches!(ot.env_get("JARVO_DEBUG")?, Some(Value::String(s)) if s == "1");
-            if debug {
-                return Ok(WynikMain::Ponow);
-            }
-            z.wypisz_blad(&format!("BŁĄD: {nazwa}: {tekst} (pełny ślad: JARVO_DEBUG=1)"))?;
-            Ok(WynikMain::Kod(1))
+            z.wypisz_blad(&format!("BŁĄD: {nazwa}: {tekst}"))?;
+            Ok(1)
         }
     }
 }
@@ -4261,8 +4262,21 @@ mod testy {
             tryb: "auto".to_owned(),
             ..Default::default()
         };
+        fs::create_dir_all(u.dane.join("profiles").join("jarvo-web")).unwrap();
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("etap E4"));
+        let blad = m.err_tekst();
+        assert!(
+            blad.contains(" web. ") && blad.ends_with(": default, jarvo-web."),
+            "{blad}"
+        );
+        assert_eq!(
+            brak_profilu(Jezyk::Pl, "web", &u.dane),
+            "Nie ma profilu web. Zainstalowane: default, jarvo-web."
+        );
+        assert_eq!(
+            brak_profilu(Jezyk::En, "web", &u.dane),
+            "There is no profile web. Installed: default, jarvo-web."
+        );
         fs::write(u.program.join("current.json"), json!({"app": "/app"}).to_string()).unwrap();
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
@@ -5378,10 +5392,7 @@ mod testy {
         let u = uklad_test(&t.sciezka().join("j"));
         *m.env.borrow_mut() = json!({"JARVO_ROOT": u.root.to_string_lossy()});
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::SystemExit(Some(2)));
-        assert_eq!(
-            main(Some(vec!["status".into()]), false, &m, &m).unwrap(),
-            WynikMain::Kod(2)
-        );
+        assert_eq!(main(Some(vec!["status".into()]), false, &m, &m).unwrap(), 2);
         let a = ArgumentyTestowe {
             polecenie: Some("status".to_owned()),
             ..Default::default()
@@ -5390,10 +5401,7 @@ mod testy {
             argumenty: Box::new(a),
             reszta: vec!["x".into(), "y".into()],
         });
-        assert_eq!(
-            main(Some(vec!["status".into()]), false, &m, &m).unwrap(),
-            WynikMain::Kod(2)
-        );
+        assert_eq!(main(Some(vec!["status".into()]), false, &m, &m).unwrap(), 2);
         assert_eq!(
             m.blad_argumentow_tekst.borrow().as_deref(),
             Some("nieznane argumenty: x y")
@@ -5408,10 +5416,7 @@ mod testy {
         });
         *m.ustawienia.borrow_mut() = vec![("JARVO_PANEL_PORT".into(), "19199".into())];
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(7));
-        assert_eq!(
-            main(Some(vec!["chat".into()]), true, &m, &m).unwrap(),
-            WynikMain::Kod(7)
-        );
+        assert_eq!(main(Some(vec!["chat".into()]), true, &m, &m).unwrap(), 7);
         assert_eq!(
             m.env_get("JARVO_PANEL_PORT").unwrap(),
             Some(Value::String("19199".to_owned()))
@@ -5430,10 +5435,7 @@ mod testy {
             reszta: Vec::new(),
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Przerwanie);
-        assert_eq!(
-            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
-            WynikMain::Kod(130)
-        );
+        assert_eq!(main(Some(vec!["chat".into()]), false, &m, &m).unwrap(), 130);
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
             argumenty: Box::new(a_chat.clone()),
             reszta: Vec::new(),
@@ -5442,28 +5444,9 @@ mod testy {
             nazwa: "ValueError".to_owned(),
             tekst: "zły".to_owned(),
         });
-        assert_eq!(
-            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
-            WynikMain::Kod(1)
-        );
-        assert!(
-            m.err_tekst()
-                .contains("BŁĄD: ValueError: zły (pełny ślad: JARVO_DEBUG=1)")
-        );
         m.env_ustaw("JARVO_DEBUG", "1").unwrap();
-        *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
-            argumenty: Box::new(a_chat.clone()),
-            reszta: Vec::new(),
-        });
-        *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Wyjatek {
-            nazwa: "ValueError".to_owned(),
-            tekst: "zły".to_owned(),
-        });
-        assert_eq!(
-            main(Some(vec!["chat".into()]), false, &m, &m).unwrap(),
-            WynikMain::Ponow
-        );
-        m.env_ustaw("JARVO_DEBUG", "0").unwrap();
+        assert_eq!(main(Some(vec!["chat".into()]), false, &m, &m).unwrap(), 1);
+        assert!(m.err_tekst().ends_with("BŁĄD: ValueError: zły"), "{}", m.err_tekst());
         let a = ArgumentyTestowe {
             wersja: true,
             ..Default::default()
@@ -5475,7 +5458,7 @@ mod testy {
         *m.katalog_aplikacji.borrow_mut() = repo();
         *m.wersja_aplikacji.borrow_mut() = "abc123".to_owned();
         m.out.borrow_mut().clear();
-        assert_eq!(main(Some(Vec::new()), false, &m, &m).unwrap(), WynikMain::Kod(0));
+        assert_eq!(main(Some(Vec::new()), false, &m, &m).unwrap(), 0);
         assert!(m.out_tekst().starts_with("Jarvo abc123 ("));
         *m.parsowanie.borrow_mut() = Some(WynikParsowania::Ok {
             argumenty: Box::new(a_chat.clone()),
@@ -5483,7 +5466,7 @@ mod testy {
         });
         *m.uruchom_funkcje.borrow_mut() = Some(WynikFunkcji::Kod(0));
         *m.argv_procesu.borrow_mut() = vec!["--tryb".into(), "pytaj".into()];
-        assert_eq!(main(None, false, &m, &m).unwrap(), WynikMain::Kod(0));
+        assert_eq!(main(None, false, &m, &m).unwrap(), 0);
         assert_eq!(
             m.parsuj_argv.borrow().as_deref(),
             Some(&["chat".to_owned(), "--tryb".to_owned(), "pytaj".to_owned()][..])
@@ -5503,7 +5486,7 @@ mod testy {
         *m.env.borrow_mut() = json!({
             "JARVO_ROOT": t.sciezka().join("nie-ma").to_string_lossy()
         });
-        assert_eq!(main(None, true, &m, &m).unwrap(), WynikMain::Kod(0));
+        assert_eq!(main(None, true, &m, &m).unwrap(), 0);
         let (sciezka, argv) = m.log_zalozony.borrow().clone().unwrap();
         assert_eq!(sciezka, t.sciezka().join("tmp").join("jarvo-serwis-start.log"));
         assert_eq!(argv, vec!["status"]);

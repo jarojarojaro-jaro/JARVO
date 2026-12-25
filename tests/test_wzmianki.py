@@ -1,6 +1,5 @@
-"""Parser wzmianek @uchwyt (hq/plugin/wzmianki.py) i jego bliźniak w przeglądarce (hq/web/src/12-wzmianki.js):
-te same wektory z tests/data/wzmianki.json w Pythonie i w node, zgodność listy agentów z fleet.yaml, brak
-przyklejonego adresata (sekwencje), składanie polskich znaków i słowa zarezerwowane wspólne z walidatorem."""
+"""Parser wzmianek @uchwyt w przeglądarce (hq/web/src/12-wzmianki.js) wystawia jedną nazwę. Wspólne wektory
+z tests/data/wzmianki.json sprawdzają hq_wzmianki.rs i tests/js/hq_front.test.cjs."""
 import re
 from pathlib import Path
 

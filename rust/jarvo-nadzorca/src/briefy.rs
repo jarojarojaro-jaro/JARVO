@@ -18,7 +18,7 @@ use jarvo_logika_wiedzy::wiedza_cli;
 
 const FOLDER: &str = "briefy";
 static NAGLOWEK_DECYZJI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)(czeka na ciebie|potrzebuj\w* \d+ decyzji|do decyzji|decyzje)").expect("wzorzec nagłówka")
+    Regex::new(r"(?i)(czeka na ciebie|potrzebuj\w* \d+ decyzj\w*|do decyzji|decyzje)").expect("wzorzec nagłówka")
 });
 static POZYCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(\d{1,2})[.)]\s+(.+)$").expect("wzorzec pozycji"));
 static BLOK_RAPORTU: LazyLock<Regex> =
@@ -303,4 +303,24 @@ pub(crate) fn synchronizuj(u: &Uklad) -> Result<Vec<String>, Blad> {
         }
     }
     Ok(nowe)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::decyzje;
+
+    #[test]
+    fn naglowek_z_kazda_liczba_decyzji_otwiera_liste() {
+        for naglowek in [
+            "Potrzebuję 1 decyzję",
+            "**Potrzebuję 1 decyzji:**",
+            "Potrzebuję 2 decyzje",
+            "Potrzebuję 5 decyzji",
+            "Potrzebujemy 1 decyzję od Ciebie",
+        ] {
+            let tresc = format!("Dzień dobry.\n\n{naglowek}\n1. Czy wysłać ofertę?\n");
+            assert_eq!(decyzje(&tresc), [(1, "Czy wysłać ofertę?".to_owned())], "{naglowek}");
+        }
+        assert!(decyzje("Potrzebuję 2 dni.\n1. Czy wysłać ofertę?\n").is_empty());
+    }
 }

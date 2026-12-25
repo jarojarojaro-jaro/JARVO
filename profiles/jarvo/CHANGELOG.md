@@ -21,6 +21,16 @@
 - Klucz, którego Hermes nie pozwala dać agentom, nie wraca do nich po aktualizacji ani po zmianie innego klucza.
 - Strażnik kasowania rozumie zakresy z plusem (`{+01..3}`) tak jak bash, więc ocenia prawdziwe pliki.
 - Hasło albo klucz schowany głęboko w wyniku narzędzia jest ukryty tak samo jak na wierzchu.
+- `jarvo chat --profil X` z nieznanym profilem mówi, które profile są zainstalowane, zamiast o „etapie E4”.
+- Gdy polecenie `jarvo` się nie uda, zawsze widać powód, także z `JARVO_DEBUG=1`.
+- Łowca nie traci kontaktu zebranego ze strony, gdy firma odmówi dopiero na podstronie: oddaje go z uwagą, gdzie była odmowa.
+- Lista telefonów i e-maili z danych strony firmy to osobne kontakty, a nie jeden sklejony numer.
+- Audyt mobilny nie przerywa się na stronie z polskimi literami w skrypcie.
+- Aplikacje: urwany zrzut z telefonu testowego to błąd, a nie „dobry” obraz, a literówka w nazwie testu nie udaje już, że wszystko przeszło.
+- Aplikacje: Ctrl+C w czasie testu od razu przywraca ustawienia telefonu (wielkość czcionki, tryb nocny, sieć).
+- Aplikacje: po nieudanym `npm install` nie zostaje połowa projektu, więc nowa próba zaczyna od zera.
+- Jeden wadliwy adres nie przerywa zgłoszenia strony do wyszukiwarek (IndexNow).
+- Brief z jedną decyzją („Potrzebuję 1 decyzję”) też dostaje w Mózgu tabelę decyzji.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
 - Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.

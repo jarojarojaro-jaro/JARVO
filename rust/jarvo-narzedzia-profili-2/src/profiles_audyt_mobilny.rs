@@ -1061,20 +1061,17 @@ fn znajdz_koniec_cdata(html: &str, od: usize, tag: &str) -> Option<(usize, usize
     let dl = tag.len();
     let mut i = od;
     while i + 2 + dl <= bytes.len() {
-        if bytes[i] == b'<' && bytes[i + 1] == b'/' {
-            let kandydat = &html[i + 2..i + 2 + dl];
-            if kandydat.eq_ignore_ascii_case(tag) {
-                let po = i + 2 + dl;
-                if po >= bytes.len() || czy_spacja_html(bytes[po]) || bytes[po] == b'>' || bytes[po] == b'/' {
-                    let mut j = po;
-                    while j < bytes.len() && bytes[j] != b'>' {
-                        j += 1;
-                    }
-                    if j < bytes.len() {
-                        return Some((i, j + 1));
-                    }
-                    return None;
+        if bytes[i] == b'<' && bytes[i + 1] == b'/' && bytes[i + 2..i + 2 + dl].eq_ignore_ascii_case(tag.as_bytes()) {
+            let po = i + 2 + dl;
+            if po >= bytes.len() || czy_spacja_html(bytes[po]) || bytes[po] == b'>' || bytes[po] == b'/' {
+                let mut j = po;
+                while j < bytes.len() && bytes[j] != b'>' {
+                    j += 1;
                 }
+                if j < bytes.len() {
+                    return Some((i, j + 1));
+                }
+                return None;
             }
         }
         i += 1;
@@ -5216,5 +5213,14 @@ mod testy {
             panic!("oczekiwano błędu");
         };
         assert!(tekst.contains("unrecognized arguments: --json"));
+    }
+
+    #[test]
+    fn polski_znak_po_ukosniku_w_skrypcie_nie_wywraca_audytu() {
+        for znaki in ["ą", "aą", "abcdeą", "🍕"] {
+            let s = parsuj_html(&format!("<script>x</{znaki}</script><a href=\"/menu\">Menu</a>"));
+            assert_eq!(s.linki, [("/menu".to_owned(), "Menu".to_owned())], "{znaki}");
+        }
+        parsuj_html("<script>a</ąb");
     }
 }

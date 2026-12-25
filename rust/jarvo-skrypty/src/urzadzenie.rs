@@ -12,6 +12,7 @@ use std::io::{self};
 use std::path::PathBuf;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::sygnaly;
 use jarvo_narzedzia::profiles_urzadzenie as rdzen;
 
 /// Błąd warstwy urządzenia przetłumaczony na wyjątek rdzenia (dla zależności, które go łapią).
@@ -158,8 +159,10 @@ pub fn uruchom(argv: &[String]) -> i32 {
         }
     };
     let mut adb = Adb::nowy();
-    let mut przerwanie = || -> io::Result<()> { Ok(()) };
-    match rdzen::main_z_adb(polecenie, &mut adb, czekaj, &mut przerwanie) {
+    // Ctrl+C przerywa czekanie testu, a nie program: zmienione ustawienia telefonu wracają przed wyjściem
+    let _handlery =
+        matches!(polecenie, rdzen::Polecenie::Wrogie { .. }).then(sygnaly::Handlery::zainstaluj);
+    match rdzen::main_z_adb(polecenie, &mut adb, czekaj, &mut sygnaly::sprawdz) {
         rdzen::WynikMain::Kod { kod, wyjscia } => {
             for wypis in wyjscia {
                 let tekst = format!("{}\n", wypis.tekst);
@@ -191,5 +194,68 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_blad_urzadzenia(&blad);
             1
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
+    use std::process::Command;
+    use std::time::{Duration, Instant};
+    use std::{env, fs, process, thread};
+
+    use super::uruchom;
+
+    const NAZWA: &str = "urzadzenie::testy::ctrl_c_w_czasie_testu_przywraca_ustawienie_telefonu";
+    const ZMIENNA: &str = "JARVO_TEST_CTRL_C_TELEFON";
+
+    /// Sygnał dostaje osobny proces: ten sam test ze zmienną, która każe mu być poleceniem `wrogie`.
+    #[test]
+    fn ctrl_c_w_czasie_testu_przywraca_ustawienie_telefonu() {
+        if let Some(kat) = env::var_os(ZMIENNA) {
+            // jak w terminalu: proces uruchomiony w tle dziedziczy ignorowanie SIGINT
+            // SAFETY: domyślna obsługa sygnału we własnym procesie, zanim cokolwiek ją zmieni.
+            unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+            let out = Path::new(&kat).join("out").to_string_lossy().into_owned();
+            let argv = ["wrogie", "pl.x", &out, "--tylko", "duza-czcionka"].map(str::to_owned);
+            process::exit(uruchom(&argv));
+        }
+        let kat = tempfile::tempdir().unwrap();
+        let adb = kat.path().join("adb");
+        let skala = kat.path().join("skala");
+        fs::write(&skala, "1.15\n").unwrap();
+        // atrapa: `adb -s S1 shell <polecenie>` pamięta wielkość czcionki, na resztę odpowiada rozmiarem ekranu
+        fs::write(
+            &adb,
+            format!(
+                "#!/bin/sh\nshift 2\ncase \"$*\" in\n  get-state) echo device ;;\n  *'get system font_scale') cat '{0}' ;;\n  \
+                 *'put system font_scale '*) echo \"${{2##* }}\" > '{0}' ;;\n  *) echo 1080x2340 ;;\nesac\n",
+                skala.display()
+            ),
+        )
+        .unwrap();
+        fs::set_permissions(&adb, fs::Permissions::from_mode(0o755)).unwrap();
+        let mut program = Command::new(env::current_exe().unwrap())
+            .args([NAZWA, "--exact", "--nocapture"])
+            .env(ZMIENNA, kat.path())
+            .env("JARVO_ADB", &adb)
+            .env("JARVO_ANDROID_ADB", "S1")
+            .env("JARVO_ANDROID_CZEKAJ", "60")
+            .env_remove("JARVO_ROOT")
+            .env_remove("JARVO_DATA_DIR")
+            .spawn()
+            .unwrap();
+        let start = Instant::now();
+        while fs::read_to_string(&skala).unwrap().trim() != "2.0" {
+            assert!(start.elapsed() < Duration::from_secs(30), "test nie zmienił czcionki");
+            thread::sleep(Duration::from_millis(20));
+        }
+        // SAFETY: sygnał do własnego procesu potomnego, którego jeszcze nie odebraliśmy przez `wait`.
+        unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
+        let status = program.wait().unwrap();
+        assert_eq!(fs::read_to_string(&skala).unwrap().trim(), "1.15");
+        assert_eq!(status.code(), Some(130));
+        assert!(start.elapsed() < Duration::from_secs(40), "Ctrl+C nie przerwał czekania");
     }
 }

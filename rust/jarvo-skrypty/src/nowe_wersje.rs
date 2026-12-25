@@ -41,7 +41,8 @@ const PO_CO: &str = "decyzja właściciela: nowe wersje bierzemy raz w tygodniu,
 const Z_HERMESEM: [&str; 1] = ["playwright-core"];
 
 const OPIS_CLI: &str =
-    "Rutyna „Nowe wersje” bez modelu: nowsze wydania programów przypiętych w instalacji Jarva trafiają jako zlecenie do";
+    "Rutyna „Nowe wersje” bez modelu: nowsze wydania programów przypiętych w instalacji Jarva trafiają jako zlecenie do \
+     inżyniera floty.";
 
 static GITHUB: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^https://github\.com/([^/]+)/([^/]+)/releases/download/([^/]+)/").expect("wzorzec github")
@@ -1058,5 +1059,13 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_blad(&blad);
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    #[test]
+    fn opis_polecenia_to_cale_zdanie() {
+        assert!(super::OPIS_CLI.ends_with('.'), "{}", super::OPIS_CLI);
     }
 }

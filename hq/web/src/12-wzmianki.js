@@ -1,5 +1,5 @@
 // Wzmianki: parser @uchwytów w rozmowie (bliźniak hq_wzmianki.rs; serwer decyduje, tu tylko podgląd adresata).
-// Te same wektory testów: tests/data/wzmianki.json (test_wzmianki.py uruchamia je w Pythonie i w node).
+// Te same wektory testów: tests/data/wzmianki.json (hq_wzmianki.rs i tests/js/hq_front.test.cjs).
 // Jedna nazwa na poziomie pakietu (`Wzmianki`): wszystkie pliki src/*.js dzielą jedno IIFE.
 
 const Wzmianki = (() => {

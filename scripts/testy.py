@@ -81,9 +81,9 @@ KROKI_SZYBKIEJ = (("sprawdz", "profiles/* shared/* wiedza/* knowledge/* evals/* 
                   ("media", "tests/live/natywnie_media.py"), ("dokumenty", "tests/live/natywnie_dokumenty.py"),
                   ("miejsce", "tests/live/natywnie_miejsce.py"), ("telefon", "tests/live/natywnie_telefon_3d.py"),
                   ("aktualizacja", "tests/live/natywnie_update.py"))
-# noga = jedno zadanie GitHuba: „W64 od-zera”, „MARM wszystko”, „L64 szybka”
+# noga = jedno zadanie GitHuba („W64 od-zera”); testy cargo czytają też pliki spoza rust/: dla nich starczy jeden system
 NOGI = {
-    "rdzen": {s: {"rust"} for s in SYSTEMY},
+    "rdzen": {s: {"rust", "budowa", *("instalacja panel skille skrypty testy".split() if s == "L64" else ())} for s in SYSTEMY},
     "natywnie": {**{f"{s} {c}": {"instalacja", "rust", "windows" if s in WINDOWS else "posix"} for s in SYSTEMY
                     for c in (CZESCI_WINDOWS if s in WINDOWS else ("wszystko",))},
                  SZYBKA: {"panel", "skille", "skrypty", "zywe"}},
@@ -337,8 +337,8 @@ def polecenie_plan(a) -> int:
     elif a.przebieg == "rdzen":
         platformy = [p for s, p in PLATFORMY.items() if a.systemy == "wszystkie" or (s == MAC) == (a.systemy == "macos")]
         brak = brak_w_wydaniu(platformy)
-        # push na main buduje też przy gotowym wydaniu: pamięć podręczną z main widzi każda gałąź, z gałęzi tylko ona sama
-        rozgrzewka = os.environ.get("GITHUB_EVENT_NAME") == "push" and os.environ.get("GITHUB_REF_NAME") == "main"
+        # push na main ze zmianą rust/ (rdzen.yml) buduje też przy gotowym wydaniu: jego pamięć podręczną widzi każda gałąź
+        rozgrzewka = os.environ.get("ROZGRZEWKA") == "1"
         lista = budowy([p for p in platformy if p in brak or rozgrzewka and not p.startswith("macos")])
         _wyjscie({"testy": macierz, "tag": rdzen.nazwa_wydania(rdzen.skrot(REPO)),
                   "buduj": [b for b in lista if not b["platforma"].startswith("macos")],

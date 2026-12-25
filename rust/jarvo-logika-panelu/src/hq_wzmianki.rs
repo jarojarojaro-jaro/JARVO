@@ -417,6 +417,46 @@ mod testy {
         assert_eq!(wynik.ostrzezenia, napisy(&["koordynuje:jarvo-web,jarvo-studio"]));
     }
 
+    /// Te same wektory sprawdza przeglądarka (tests/js/hq_front.test.cjs).
+    #[test]
+    fn wspolne_wektory_wzmianek() {
+        use serde_json::Value;
+        let dane: Value = serde_json::from_str(include_str!("../../../tests/data/wzmianki.json")).unwrap();
+        let tekst = |v: &Value| v.as_str().unwrap().to_owned();
+        // bez listy aliasów agenta woła uchwyt i nazwa, jak w panelu
+        let aliasy_z = |a: &Value| match a["aliasy"].as_array() {
+            Some(lista) => lista.iter().map(tekst).collect(),
+            None => vec![tekst(&a["handle"]), tekst(&a["name"])],
+        };
+        let mut sprawdzone = 0;
+        for wektor in dane["wektory"].as_array().unwrap() {
+            let agenci: Vec<&Value> = [&dane["agenci"], &wektor["dodatkowi"]]
+                .into_iter()
+                .filter_map(Value::as_array)
+                .flatten()
+                .collect();
+            let pary: Vec<_> = agenci.iter().map(|a| (aliasy_z(a), tekst(&a["name"]))).collect();
+            let aliasy: HashMap<_, _> = mapa_aliasow(&pary).into_iter().collect();
+            let nazwy = agenci.iter().map(|a| (tekst(&a["name"]), tekst(&a["nazwa"]))).collect();
+            let koordynator = wektor["koordynator"].as_str().unwrap_or(KOORDYNATOR);
+            let wiadomosci = wektor["sekwencja"]
+                .as_array()
+                .map_or(std::slice::from_ref(wektor), Vec::as_slice);
+            for w in wiadomosci {
+                let wynik = parsuj(w["tekst"].as_str().unwrap(), &aliasy, koordynator, Some(&nazwy));
+                let jest = serde_json::json!({
+                    "tekst": w["tekst"], "adresaci": wynik.adresaci, "bezposrednio": wynik.bezposrednio,
+                    "tresc": wynik.tresc, "wiodace": wynik.wiodace, "ostrzezenia": wynik.ostrzezenia,
+                });
+                for (pole, wartosc) in jest.as_object().unwrap() {
+                    assert_eq!(wartosc, &w[pole], "wektor {}, pole {pole}", wektor["nr"]);
+                }
+                sprawdzone += 1;
+            }
+        }
+        assert!(sprawdzone >= 35, "{sprawdzone}");
+    }
+
     #[test]
     fn wzmianki_w_tresci_bez_znanego_aliasu() {
         let aliasy = mapa(&[("web", "jarvo-web"), ("pusty", "")]);

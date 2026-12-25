@@ -8,6 +8,7 @@ pub mod sciezka;
 pub mod siec;
 pub mod skrot;
 pub mod sqlite;
+pub mod sygnaly;
 pub mod tekst;
 pub mod wklejka;
 pub mod wspolne;

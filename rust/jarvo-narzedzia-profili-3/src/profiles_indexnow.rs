@@ -1162,7 +1162,7 @@ pub fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> 
     while !kolejka.is_empty() && widziane.len() < MAKS_MAP {
         op.przerwanie()?;
         let mapa = kolejka.pop_front().unwrap_or_default();
-        if widziane.contains(&mapa) || podziel_url(&mapa)?.1 != host {
+        if widziane.contains(&mapa) || !podziel_url(&mapa).is_ok_and(|(_, h)| h == host) {
             continue;
         }
         widziane.insert(mapa.clone());
@@ -1189,19 +1189,12 @@ pub fn adresy_z_sitemap<E: From<Blad>>(baza: &str, op: &mut dyn Operacje<E>) -> 
     Ok((dedup(adresy), przeczytane))
 }
 
-/// Dzieli adresy na te z hosta (http/https) i obce, zachowując kolejność.
-pub fn tylko_host(adresy: &[String], host: &str) -> Result<(Vec<String>, Vec<String>), Blad> {
-    let mut dobre = Vec::new();
-    let mut obce = Vec::new();
-    for a in adresy {
-        let (scheme, h) = podziel_url(a)?;
-        if matches!(scheme.as_str(), "http" | "https") && h.as_deref() == Some(host) {
-            dobre.push(a.clone());
-        } else {
-            obce.push(a.clone());
-        }
-    }
-    Ok((dobre, obce))
+/// Dzieli adresy na te z hosta (http/https) i obce, zachowując kolejność. Adres, którego nie da się rozebrać, jest obcy.
+pub fn tylko_host(adresy: &[String], host: &str) -> (Vec<String>, Vec<String>) {
+    adresy.iter().cloned().partition(|a| {
+        podziel_url(a)
+            .is_ok_and(|(scheme, h)| matches!(scheme.as_str(), "http" | "https") && h.as_deref() == Some(host))
+    })
 }
 
 fn lista_pythona(lista: &[String]) -> String {
@@ -1276,7 +1269,7 @@ pub fn zglos<E: From<Blad>>(a: &ArgumentyZglos, op: &mut dyn Operacje<E>) -> Res
         );
         return Ok(Value::Object(w));
     }
-    let (adresy, obce) = tylko_host(&adresy, &host)?;
+    let (adresy, obce) = tylko_host(&adresy, &host);
     if !obce.is_empty() {
         let ile = obce.len();
         let przyklad = lista_pythona(&obce[..obce.len().min(3)]);
@@ -1942,15 +1935,21 @@ mod testy {
             "https://www.nova.pl/x".to_owned(),
             "ftp://nova.pl/y".to_owned(),
             "/wzgledny".to_owned(),
+            "https://[::1".to_owned(),
+            ":::".to_owned(),
+            "https://nova.pl/b".to_owned(),
         ];
-        let (dobre, obce) = tylko_host(&adresy, "nova.pl").unwrap();
-        assert_eq!(dobre, vec!["https://nova.pl/", "http://nova.pl/a"]);
-        assert_eq!(obce, vec!["https://www.nova.pl/x", "ftp://nova.pl/y", "/wzgledny"]);
+        let (dobre, obce) = tylko_host(&adresy, "nova.pl");
+        assert_eq!(dobre, vec!["https://nova.pl/", "http://nova.pl/a", "https://nova.pl/b"]);
         assert_eq!(
-            tylko_host(&["https://[::1".to_owned()], "nova.pl")
-                .unwrap_err()
-                .to_string(),
-            "Invalid IPv6 URL"
+            obce,
+            vec![
+                "https://www.nova.pl/x",
+                "ftp://nova.pl/y",
+                "/wzgledny",
+                "https://[::1",
+                ":::"
+            ]
         );
     }
 
@@ -2001,6 +2000,7 @@ mod testy {
                 200,
                 b"<sitemapindex><sitemap><loc>https://nova.pl/sitemap-0.xml</loc></sitemap>\
                   <sitemap><loc>https://nova.pl/blog.xml.gz</loc></sitemap>\
+                  <sitemap><loc>https://[::1</loc></sitemap>\
                   <sitemap><loc>https://obca.pl/x.xml</loc></sitemap></sitemapindex>",
             )
             .plik(

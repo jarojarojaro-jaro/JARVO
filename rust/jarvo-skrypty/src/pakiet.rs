@@ -15,6 +15,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::prawdziwa;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::sygnaly;
 use jarvo_narzedzia::profiles_aplikacja;
 use jarvo_narzedzia::profiles_mobile_lib as ml;
 use jarvo_narzedzia::profiles_pakiet as rdzen;
@@ -127,6 +128,8 @@ struct PakietUrzadzenie {
     adb: crate::urzadzenie::Adb,
     test: String,
     wpisy: Vec<Value>,
+    /// Ctrl+C przy zrzutach z telefonu najpierw przywraca jego pasek stanu, potem kończy program.
+    _handlery: sygnaly::Handlery,
 }
 
 impl PakietUrzadzenie {
@@ -135,6 +138,7 @@ impl PakietUrzadzenie {
             adb: crate::urzadzenie::Adb::nowy(),
             test: String::new(),
             wpisy: Vec::new(),
+            _handlery: sygnaly::Handlery::zainstaluj(),
         }
     }
 }
@@ -321,9 +325,13 @@ pub(crate) fn wczytaj_yaml(sciezka: &Path) -> Result<Value, Blad> {
 /// Uruchamia `jarvo skrypt pakiet` z argumentami bez nazwy programu; zwraca kod wyjścia.
 pub fn uruchom(argv: &[String]) -> i32 {
     let mut zaleznosci = ZaleznosciNatywne;
-    let mut przerwanie = || Ok(());
+    let mut przerwanie = || sygnaly::sprawdz().map_err(Blad::bez_sciezki);
     match rdzen::main::<Blad>(&mut zaleznosci, "jarvo skrypt pakiet", argv, &mut przerwanie) {
         Ok(rdzen::WynikMain::Kod(kod)) | Ok(rdzen::WynikMain::Wyjscie(kod)) => kod,
+        Err(rdzen::BladZ::Inny(_)) if sygnaly::sprawdz().is_err() => {
+            wypisz_stderr("\nPrzerwane.\n");
+            130
+        }
         Err(blad) => {
             wypisz_blad_z(&blad);
             1

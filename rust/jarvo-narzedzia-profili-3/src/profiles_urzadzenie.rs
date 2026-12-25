@@ -662,7 +662,7 @@ pub fn run_adb(
             strerror_or(&e)
         ))),
         Ok(WynikUruchomienia::Zakonczony { kod, stdout, stderr }) => {
-            if kod != 0 && !binarnie {
+            if kod != 0 {
                 let tekst = String::from_utf8_lossy(&stderr);
                 let tekst = skroc_znaki(system::py_strip(&tekst), 300);
                 return Err(BladUrzadzenia::Runtime(format!("adb {}: {}", args.join(" "), tekst)));
@@ -1609,6 +1609,16 @@ pub fn zrzut(adb: &mut dyn Urzadzenie, plik: &Path) -> Result<PathBuf, BladUrzad
             ));
         }
     };
+    if !dane.starts_with(b"\x89PNG\r\n\x1a\n") || !dane.ends_with(b"IEND\xaeB`\x82") {
+        let opis = if dane.starts_with(b"\x89PNG") {
+            format!("urwany po {} bajtach", dane.len())
+        } else {
+            skroc_znaki(system::py_strip(&String::from_utf8_lossy(&dane)), 120)
+        };
+        return Err(BladUrzadzenia::Runtime(format!(
+            "adb exec-out screencap -p: telefon nie oddał całego obrazu PNG ({opis})"
+        )));
+    }
     fs::write(&plik, dane).map_err(|e| BladUrzadzenia::System(Blad::systemu(e, &plik)))?;
     Ok(plik)
 }
@@ -2011,11 +2021,7 @@ pub fn wrogie(
         .cloned()
         .ok_or_else(|| BladUrzadzenia::BrakKlucza("telefon".to_owned()))?;
     let lista: Vec<&str> = match tylko {
-        Some(t) if !t.is_empty() => t
-            .iter()
-            .map(String::as_str)
-            .filter(|s| SCENARIUSZE.contains(s))
-            .collect(),
+        Some(t) if !t.is_empty() => t.iter().map(String::as_str).collect(),
         _ => SCENARIUSZE.to_vec(),
     };
     let mut wyniki: Vec<Value> = Vec::new();
@@ -2332,7 +2338,20 @@ fn parsuj_polecenie(prog: &str, polecenie: &str, reszta: &[String]) -> WynikPars
                     Err(e) => return blad_polecenia(prog, polecenie, &e),
                 },
                 ("wrogie", "--tylko") => match wartosc_opcji(reszta, &mut i, "--tylko", w_tej, false) {
-                    Ok(w) => tylko = Some(w),
+                    Ok(w) => {
+                        if let Some(zla) = w.split(',').find(|s| !w.is_empty() && !SCENARIUSZE.contains(s)) {
+                            return blad_polecenia(
+                                prog,
+                                polecenie,
+                                &format!(
+                                    "argument --tylko: invalid choice: {} (choose from {})",
+                                    system::repr_napisu(zla),
+                                    SCENARIUSZE.join(", ")
+                                ),
+                            );
+                        }
+                        tylko = Some(w);
+                    }
                     Err(e) => return blad_polecenia(prog, polecenie, &e),
                 },
                 _ => extras.push(arg.clone()),
@@ -2718,7 +2737,11 @@ mod testy {
         odpowiedzi: Vec<(String, Result<String, String>)>,
         polecenia: Vec<String>,
         zalegle: Vec<String>,
+        zrzut: Option<Vec<u8>>,
     }
+
+    /// Najkrótszy zapis, który ma początek i koniec obrazu PNG.
+    const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\0IEND\xaeB`\x82";
 
     impl Urzadzenie for Atrapa {
         fn sh(&mut self, polecenie: &str, _timeout: i64) -> Result<String, BladUrzadzenia> {
@@ -2735,7 +2758,7 @@ mod testy {
         }
 
         fn run(&mut self, _args: &[String], _timeout: i64, _binarnie: bool) -> Result<WynikAdb, BladUrzadzenia> {
-            Ok(WynikAdb::Bajty(b"\x89PNG".to_vec()))
+            Ok(WynikAdb::Bajty(self.zrzut.clone().unwrap_or_else(|| PNG.to_vec())))
         }
 
         fn polacz(&mut self) -> Result<(), BladUrzadzenia> {
@@ -2886,6 +2909,66 @@ mod testy {
         assert!(matches!(blad, BladUrzadzenia::Przerwanie(_)));
         assert!(adb.polecenia.iter().any(|p| p == "settings put system font_scale 1.15"));
         assert!(!plik.exists());
+    }
+
+    #[test]
+    fn uszkodzony_zrzut_to_blad_a_nie_plik() {
+        let t = Katalog::nowy();
+        for zly in [&b"Error: no display"[..], b"", &PNG[..PNG.len() - 4]] {
+            let plik = t.sciezka().join("zly.png");
+            let mut adb = Atrapa {
+                zrzut: Some(zly.to_vec()),
+                ..Atrapa::default()
+            };
+            let blad = zrzut(&mut adb, &plik).unwrap_err();
+            assert!(
+                matches!(&blad, BladUrzadzenia::Runtime(m) if m.contains("PNG")),
+                "{blad:?}"
+            );
+            assert!(!plik.exists());
+        }
+        let plik = t.sciezka().join("dobry.png");
+        zrzut(&mut Atrapa::default(), &plik).unwrap();
+        assert_eq!(fs::read(&plik).unwrap(), PNG);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kod_bledu_adb_liczy_sie_tez_dla_danych_binarnych() {
+        let dane = AdbDane {
+            korzen: None,
+            serial: Some("S1".to_owned()),
+            adb: "false".to_owned(),
+            env: None,
+            plik_przywrocen: None,
+            polaczony: true,
+            przywrocone_zalegle: Vec::new(),
+            zalegle: Vec::new(),
+        };
+        let blad = run_adb(&dane, &["exec-out".to_owned()], 30, true, &mut || Ok(())).unwrap_err();
+        assert!(matches!(blad, BladUrzadzenia::Runtime(_)));
+    }
+
+    #[test]
+    fn literowka_w_tylko_to_blad_z_lista_testow() {
+        let parsuj_tylko = |tylko: &str| {
+            parsuj(
+                &["wrogie", "pl.x", "out", "--tylko", tylko].map(str::to_owned),
+                "jarvo skrypt urzadzenie",
+            )
+        };
+        for (tylko, zla) in [("xyz", "'xyz'"), ("ciemny,duza-czcionk", "'duza-czcionk'")] {
+            match parsuj_tylko(tylko) {
+                WynikParsowania::Blad(t) => {
+                    assert!(t.contains(&format!("argument --tylko: invalid choice: {zla}")), "{t}");
+                    assert!(t.contains("start, duza-czcionka, maly-ekran"), "{t}");
+                }
+                inne => panic!("oczekiwano błędu: {inne:?}"),
+            }
+        }
+        for tylko in ["duza-czcionka,ciemny", ""] {
+            assert!(matches!(parsuj_tylko(tylko), WynikParsowania::Polecenie(_)), "{tylko}");
+        }
     }
 
     #[test]
