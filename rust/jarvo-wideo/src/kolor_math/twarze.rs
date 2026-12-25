@@ -357,9 +357,7 @@ fn blad_http(e: BladHttp) -> BladDetektora {
             BladDetektora::nowy("urllib.error.HTTPError", format!("HTTP Error {kod}: {powod}"))
         }
         BladHttp::Transport(tekst) => match crate::bledy::lancuch_dns(&tekst) {
-            Some(ogniwa) => {
-                BladDetektora::nowy_lancuch("urllib.error.URLError", python_urlopen_error(&tekst), ogniwa)
-            }
+            Some(ogniwa) => BladDetektora::nowy_lancuch("urllib.error.URLError", python_urlopen_error(&tekst), ogniwa),
             None => BladDetektora::nowy("urllib.error.URLError", python_urlopen_error(&tekst)),
         },
     }

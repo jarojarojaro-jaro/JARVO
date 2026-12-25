@@ -4380,58 +4380,6 @@ fn cmd_usun(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSkryptu> 
 
 // ------------------------------------------------------------------ eksport NLE
 
-struct EdytorProjektu {
-    ctx: edytor::Kontekst,
-}
-
-impl eksport_nle::Edytor for EdytorProjektu {
-    type Blad = Blad;
-
-    fn normalize(&mut self, projekt: &Value) -> Result<Value, Blad> {
-        let dane = edytor::dane_z_json(projekt);
-        let wynik = edytor::normalize(&dane, &mut |s: &str| resolve(s))?;
-        Ok(edytor::json_z_dane(&wynik))
-    }
-
-    fn resolve(&mut self, s: &str) -> Result<Option<PathBuf>, Blad> {
-        Ok(resolve(s))
-    }
-
-    /// `normalize` oddaje źródła jako tekst JSON, więc porównanie też idzie na tekście.
-    fn resolve_wartosc(&mut self, s: &str) -> Result<Option<eksport_nle::WartoscSciezki>, Blad> {
-        Ok(resolve(s).map(|p| eksport_nle::WartoscSciezki::Napis(edytor::tekst_sciezki(&p))))
-    }
-
-    fn layout_clips(&mut self, clips: &[Value]) -> Result<Vec<(Value, f64, f64)>, Blad> {
-        let dane: Vec<Dane> = clips.iter().map(edytor::dane_z_json).collect();
-        Ok(edytor::layout_clips(&dane)
-            .into_iter()
-            .map(|(c, s, e)| (edytor::json_z_dane(&c), s, e))
-            .collect())
-    }
-
-    fn is_filler(&mut self, slowo: &str) -> Result<bool, Blad> {
-        Ok(edytor::is_filler(slowo))
-    }
-
-    fn speech_path(&mut self, src: &Path) -> Result<PathBuf, Blad> {
-        Ok(edytor::speech_path(src))
-    }
-
-    fn zapisz_atomowo(&mut self, cel: &Path, tekst: &str) -> Result<(), Blad> {
-        edytor::zapisz_atomowo(cel, tekst)
-    }
-
-    fn kolor_lut_plik(&mut self, raw: &Value) -> Result<Option<PathBuf>, Blad> {
-        let dane = edytor::dane_z_json(raw);
-        edytor::kolor_lut_plik(Some(&dane), None, &self.ctx)
-    }
-
-    fn info(&mut self, src: &Path) -> Result<Value, Blad> {
-        Ok(edytor::json_z_dane(&util::probe_edytor(src)))
-    }
-}
-
 fn blad_nle(blad: Blad) -> BladSkryptu {
     match blad {
         Blad::Komunikat {
@@ -4455,8 +4403,11 @@ fn cmd_eksport_nle(film: &Path, pola: &Map<String, Value>) -> Result<i32, BladSk
     let format = arg_tekst_wymagany(pola, "format")?;
     let out_arg = arg_tekst(pola, "out").filter(|s| !s.is_empty());
     let proj_val = edytor::json_z_dane(&proj);
-    let mut adapter = EdytorProjektu {
+    let mut adapter = eksport_nle::EdytorFilmu {
         ctx: util::kontekst_edytora(),
+        resolve: &mut |s: &str| resolve(s),
+        info: &mut |p: &Path| util::probe_json(p),
+        calkowite: false,
     };
     let o = match eksport_nle::os_nle(&proj_val, &mut adapter, &nazwa) {
         Ok(o) => o,
@@ -6796,8 +6747,11 @@ mod testy_eksportu {
             "clips": [{"src": film, "in": 0, "out": 4}],
             "audio": [{"id": "a1", "label": "Muzyka", "src": dzwiek, "in": 0, "out": 2, "start": 1}],
         });
-        let mut ed = EdytorProjektu {
+        let mut ed = eksport_nle::EdytorFilmu {
             ctx: edytor::Kontekst::nowy(t.sciezka()),
+            resolve: &mut |s: &str| resolve(s),
+            info: &mut |p: &Path| util::probe_json(p),
+            calkowite: false,
         };
         let norma = ed.normalize(&projekt).unwrap();
         let wynik = eksport_nle::dopasuj_audio(

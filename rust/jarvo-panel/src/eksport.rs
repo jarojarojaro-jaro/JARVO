@@ -7,7 +7,6 @@ mod dzwiek;
 pub(crate) mod edytor;
 mod kolor;
 mod mowa;
-mod nle;
 pub(crate) mod proces;
 mod ujecie;
 pub(crate) mod util;
@@ -29,6 +28,7 @@ use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::Kodowanie;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_wideo::edytor::{cisze_cmd, dane_z_json, parse_silences, szum_cmd, szum_z_logu, to_srt, zamien};
+use jarvo_wideo::eksport_nle::{self, FORMATY, OBOK_FILMU};
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
@@ -37,12 +37,9 @@ use dzwiek::szum_zakresy;
 use edytor::{
     BladEdycji, Projekt, TypoWarstwy, WejscieEksportu, auto_srt_path, blank_png, build_command, czy_nazywo_id,
     export_name, karaoke_concat, maska_concat, normalize, parse_progress, project_path, proxy_command, proxy_key,
-    speech_path, sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
+    speech_path, sprawdz_ksztalt, sprzataj_porzucone_eksporty, tools, typo_concat, zakres_strony, zapisz_eksport,
 };
 use mowa::{mowa_v2, mowa_z_pliku, speech_data};
-use nle::{
-    FORMATY, folder_przekazania, obok_filmu, os_nle, ostrzezenie_rozdzialow, rozdzialy_tekst, zapisz as nle_zapisz,
-};
 use proces::Proces;
 use util::{
     as_posix, czas_teraz, float_py, fnum, int_py, jid_proby, losowy_hex, mtime_f64, mtime_ns, prawda, prawda_opt,
@@ -1069,38 +1066,45 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
             }
             Some(v) => v.clone(),
         };
-        let mut resolve = |raw: &str| media_path(stan2.as_ref(), raw);
-        let mut info = |p: &Path| probe_cached(p);
-        let mut mowa_cb = |p: &Path| mowa_z_pliku(p);
-        let os = os_nle(&proj, &mut resolve, &mut info, &mut mowa_cb, &stem_py(&film)).map_err(BladNle::Edycja)?;
+        sprawdz_ksztalt(&proj).map_err(BladNle::Edycja)?;
+        let blad = |e: Blad| BladNle::Edycja(e.into());
+        let mut znane: HashMap<String, Option<PathBuf>> = HashMap::new();
+        let mut edytor = eksport_nle::EdytorFilmu {
+            ctx: kolor::kontekst(),
+            resolve: &mut |raw: &str| match znane.get(raw) {
+                Some(p) => p.clone(),
+                None => {
+                    let p = media_path(stan2.as_ref(), raw);
+                    znane.insert(raw.to_owned(), p.clone());
+                    p
+                }
+            },
+            info: &mut |p: &Path| probe_cached(p),
+            calkowite: true,
+        };
+        let os = eksport_nle::os_nle(&proj, &mut edytor, &stem_py(&film)).map_err(blad)?;
         let mut out = Map::new();
-        out.insert(
-            "braki".to_owned(),
-            Value::Array(os.braki.iter().cloned().map(Value::String).collect()),
-        );
+        out.insert("braki".to_owned(), os["braki"].clone());
         let cel = if fmt == "folder" {
             let cel = with_name_py(&film, &format!("{}-nle", stem_py(&film)));
-            let pliki = folder_przekazania(&os, &cel, prawda_opt(body.get("kopie"))).map_err(BladNle::Edycja)?;
+            let kopie = prawda_opt(body.get("kopie"));
+            let pliki = eksport_nle::folder_przekazania(&os, &cel, kopie, &mut edytor).map_err(blad)?;
             out.insert(
                 "pliki".to_owned(),
                 Value::Array(pliki.into_iter().map(Value::String).collect()),
             );
             cel
         } else {
-            let cel = with_name_py(&film, &format!("{}{}", stem_py(&film), obok_filmu(&fmt)));
-            nle_zapisz(&os, &fmt, &cel).map_err(BladNle::Edycja)?;
-            cel
+            let sufiks = OBOK_FILMU.iter().find(|(f, _)| *f == fmt).map_or("", |(_, s)| s);
+            let cel = with_name_py(&film, &format!("{}{sufiks}", stem_py(&film)));
+            eksport_nle::zapisz(&os, &fmt, &cel, &mut edytor).map_err(blad)?
         };
         out.insert("path".to_owned(), Value::String(as_posix(&cel)));
         if fmt == "rozdzialy" || fmt == "folder" {
-            out.insert("rozdzialy".to_owned(), Value::String(rozdzialy_tekst(&os)));
-            out.insert(
-                "ostrzezenie".to_owned(),
-                match ostrzezenie_rozdzialow(&os) {
-                    Some(s) => Value::String(s),
-                    None => Value::Null,
-                },
-            );
+            let tekst = eksport_nle::rozdzialy_tekst(&os).map_err(blad)?;
+            let ostrzezenie = eksport_nle::ostrzezenie_rozdzialow(&os).map_err(blad)?;
+            out.insert("rozdzialy".to_owned(), Value::String(tekst));
+            out.insert("ostrzezenie".to_owned(), ostrzezenie.map_or(Value::Null, Value::String));
         }
         Ok(Value::Object(out))
     })

@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
 use super::{proces, tor};
 use crate::bledy::{BladSkryptu, traceback};
-use crate::edytor::Kontekst;
+use crate::edytor::{Kontekst, kolor_cube_tekst};
 
 pub(crate) mod twarze;
 
@@ -268,15 +268,7 @@ pub fn klatki_info(
     let ffmpeg = crate::wideo_lib::need("ffmpeg")?;
     let mut out = Vec::with_capacity(ts.len());
     for t in ts {
-        let px = klatka_rgb(
-            OsStr::new(ffmpeg.as_str()),
-            ctx,
-            src,
-            info,
-            *t,
-            (w, h),
-            grade,
-        )?;
+        let px = klatka_rgb(OsStr::new(ffmpeg.as_str()), ctx, src, info, *t, (w, h), grade)?;
         out.push(Klatka { w, h, px });
     }
     Ok(out)
@@ -528,12 +520,7 @@ pub(crate) fn po_frames(frames: &[Klatka], grade: &Value, ctx: &Kontekst) -> Opt
     Some(frames.iter().map(|f| zastosuj_tab(&tab, KOLOR_LUT_N, f)).collect())
 }
 
-pub fn pomiar_po(
-    frames: &[Klatka],
-    grade: &Value,
-    twarze: Option<&Twarze>,
-    ctx: &Kontekst,
-) -> Result<Pomiar, String> {
+pub fn pomiar_po(frames: &[Klatka], grade: &Value, twarze: Option<&Twarze>, ctx: &Kontekst) -> Result<Pomiar, String> {
     let zm = po_frames(frames, grade, ctx);
     pomiar(zm.as_deref().unwrap_or(frames), twarze)
 }
@@ -1235,7 +1222,7 @@ pub fn wypiecz_looki(kat: &Path, ctx: &Kontekst) -> Result<Vec<PathBuf>, BladSkr
         };
         let cube = p.with_extension("cube");
         let tytul = py::stem_pythona(&p);
-        let tekst_cube = tor::kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
+        let tekst_cube = kolor_cube_tekst(&lut, KOLOR_LUT_N, &tytul);
         przenosne::zapisz_platformowo(&cube, &tekst_cube)?;
         out.push(cube);
     }

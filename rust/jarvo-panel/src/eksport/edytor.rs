@@ -11,6 +11,7 @@ use std::sync::{LazyLock, Mutex};
 
 use flate2::Compression;
 use flate2::write::ZlibEncoder;
+use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::system;
 use regex::Regex;
@@ -77,6 +78,38 @@ impl BladEdycji {
             Self::Projekt(s) | Self::Wartosc(s) | Self::Wewnetrzny(s) | Self::Wyjscie(s) => s.clone(),
         }
     }
+}
+
+impl From<Blad> for BladEdycji {
+    fn from(e: Blad) -> Self {
+        let tekst = e.to_string();
+        match e {
+            Blad::Komunikat { rodzaj, .. } => match rodzaj {
+                Rodzaj::Projekt => Self::Projekt(tekst),
+                Rodzaj::ZlaWartosc => Self::Wartosc(tekst),
+                Rodzaj::Wyjscie => Self::Wyjscie(tekst),
+                _ => Self::Wewnetrzny(tekst),
+            },
+            _ => Self::Wewnetrzny(tekst),
+        }
+    }
+}
+
+/// Zły typ w projekcie z żądania to błąd serwera; `jarvo_wideo::edytor::normalize` czytałby go jak brak pola.
+pub fn sprawdz_ksztalt(projekt: &Value) -> Result<(), BladEdycji> {
+    let pole = |k: &str| projekt.get(k).filter(|v| prawdziwa(v));
+    if pole("canvas").is_some_and(|v| !v.is_object()) {
+        return Err(wewn("canvas"));
+    }
+    for k in ["clips", "texts", "audio"] {
+        let Some(lista) = pole(k) else { continue };
+        let lista = lista.as_array().ok_or_else(|| wewn(k))?;
+        // pusty wpis zamiast klipu albo dźwięku to wpis bez pól, ale tekst musi być obiektem
+        if lista.iter().any(|x| !x.is_object() && (k == "texts" || prawdziwa(x))) {
+            return Err(wewn(k));
+        }
+    }
+    Ok(())
 }
 
 fn projekt(msg: impl Into<String>) -> BladEdycji {

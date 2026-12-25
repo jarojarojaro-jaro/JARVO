@@ -473,15 +473,7 @@ fn klatka_rgb8(
     w: &Wiersz,
     grade: Option<&Map<String, Value>>,
 ) -> Result<Vec<u8>, BladSkryptu> {
-    let raw = kolor_math::klatka_rgb(
-        OsStr::new(ffmpeg),
-        ctx,
-        &w.src,
-        &w.info,
-        w.t,
-        (ARKUSZ_W, w.h),
-        grade,
-    )?;
+    let raw = kolor_math::klatka_rgb(OsStr::new(ffmpeg), ctx, &w.src, &w.info, w.t, (ARKUSZ_W, w.h), grade)?;
     let mut out = Vec::with_capacity(raw.len());
     for v in raw {
         let u = (v * 65535.0f32).round() as u16;
@@ -704,13 +696,7 @@ fn rysuj_linie(raw: &mut [u8], w: usize, h: usize, x0: i64, y0: i64, x1: i64, y1
     }
 }
 
-fn scopes_obraz(
-    ctx: &Kontekst,
-    src: &Path,
-    t: f64,
-    grade: &Map<String, Value>,
-    out: &Path,
-) -> Result<(), BladSkryptu> {
+fn scopes_obraz(ctx: &Kontekst, src: &Path, t: f64, grade: &Map<String, Value>, out: &Path) -> Result<(), BladSkryptu> {
     let info = kolor_math::info(src)?;
     rodzic_utworz(out)?;
     let ffmpeg = wideo_lib::need("ffmpeg")?;
@@ -909,13 +895,7 @@ fn naloz(
         return Err(traceback("TypeError", "'NoneType' object is not subscriptable"));
     }
     let kod = koder_wideo(info.w, info.h)?;
-    let lanc = tor::kolor_lancuch(
-        &Value::Object(grade.clone()),
-        &info.sdr,
-        info.w.min(info.h),
-        "k",
-        ctx,
-    )?;
+    let lanc = tor::kolor_lancuch(&Value::Object(grade.clone()), &info.sdr, info.w.min(info.h), "k", ctx)?;
     let mut czesci: Vec<String> = Vec::new();
     if !lanc.is_empty() {
         czesci.push(lanc);
@@ -1089,8 +1069,8 @@ fn main(argv: &[String]) -> Result<i32, BladSkryptu> {
                     .ok_or_else(|| traceback("TypeError", "ujęcie to nie napis"))?;
                 let src = sciezka(u);
                 let (_, fr, tu) = pomiar_pliku(&stan, &src, None, None, klatek, None, !bez_twarzy)?;
-                let dop = kolor_math::dopasuj(&wzor, &fr, tu.as_ref(), &Map::new(), sila, &stan)
-                    .map_err(blad_obliczen)?;
+                let dop =
+                    kolor_math::dopasuj(&wzor, &fr, tu.as_ref(), &Map::new(), sila, &stan).map_err(blad_obliczen)?;
                 let mut w = Map::new();
                 w.insert("plik".to_owned(), Value::String(edytor::as_posix(&src)));
                 for (k, v) in dop.to_map() {

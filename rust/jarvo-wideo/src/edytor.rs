@@ -2487,12 +2487,22 @@ pub fn kadr_eksportu(w: i64, h: i64) -> (i64, i64) {
 }
 
 /// `zanik(x, d)`.
-pub fn zanik(x: &Dane, d: f64) -> (f64, f64) {
+pub fn zanik(x: &Dane, d: f64) -> (Dane, Dane) {
     let lim = 0.0f64.max(ZANIK_MAX.min(d / 2.0));
-    (
-        num(x.get("fadeIn"), 0.0, ZANIK_MAX, 0.0).min(lim),
-        num(x.get("fadeOut"), 0.0, ZANIK_MAX, 0.0).min(lim),
-    )
+    let z = |k: &str| {
+        let v = liczba_albo(x.get(k), &Dane::Int(0), &Dane::Float(ZANIK_MAX), &Dane::Int(0));
+        if float_or(Some(&v), 0.0) > lim {
+            Dane::Float(lim)
+        } else {
+            v
+        }
+    };
+    (z("fadeIn"), z("fadeOut"))
+}
+
+/// `liczba_dane` z wartością domyślną bez zmiany typu, gdy pola nie ma.
+fn liczba_albo(v: Option<&Dane>, lo: &Dane, hi: &Dane, dom: &Dane) -> Dane {
+    v.map_or_else(|| dom.clone(), |v| liczba_dane(Some(v), lo, hi, dom))
 }
 
 /// `ciche_ciecie(d)`.
@@ -2750,6 +2760,24 @@ pub fn sciszanie_graf(p: &Dane, mowa_klipow: bool) -> Option<PlanSciszania> {
 
 /// `normalize(project, resolve)`.
 pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>) -> Result<Dane, Blad> {
+    normalize_z(project, resolve, false)
+}
+
+/// `normalize`, które z `calkowite` zostawia głośność, kadr i zaniki na granicy zakresu jako liczby całkowite.
+pub fn normalize_z(
+    project: &Dane,
+    resolve: &mut dyn FnMut(&str) -> Option<PathBuf>,
+    calkowite: bool,
+) -> Result<Dane, Blad> {
+    let typ = |v: Dane| {
+        if calkowite {
+            v
+        } else {
+            Dane::Float(float_or(Some(&v), 0.0))
+        }
+    };
+    let w_zakresie =
+        |v: Option<&Dane>, lo: i64, hi: i64, dom: Dane| typ(liczba_albo(v, &Dane::Int(lo), &Dane::Int(hi), &dom));
     if project.jako_dict().is_none() {
         return Err(blad_projekt("Projekt musi być obiektem JSON."));
     }
@@ -2816,17 +2844,17 @@ pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf
             ("in", Dane::Float(a)),
             ("out", Dane::Float(b)),
             ("speed", Dane::Float(speed)),
-            ("volume", Dane::Float(num(c.get("volume"), 0.0, 2.0, 1.0))),
+            ("volume", w_zakresie(c.get("volume"), 0, 2, Dane::Int(1))),
             ("muted", Dane::Bool(prawda_opcji(c.get("muted")))),
             ("fit", Dane::Str(fit.to_owned())),
-            ("fx", Dane::Float(num(c.get("fx"), 0.0, 1.0, 0.5))),
-            ("fy", Dane::Float(num(c.get("fy"), 0.0, 1.0, 0.5))),
-            ("zoom", Dane::Float(num(c.get("zoom"), 1.0, 3.0, 1.0))),
+            ("fx", w_zakresie(c.get("fx"), 0, 1, Dane::Float(0.5))),
+            ("fy", w_zakresie(c.get("fy"), 0, 1, Dane::Float(0.5))),
+            ("zoom", w_zakresie(c.get("zoom"), 1, 3, Dane::Int(1))),
         ]);
         let (fi, fo) = zanik(c, (b - a) / speed);
-        if fi != 0.0 || fo != 0.0 {
-            klip.set("fade_in", Dane::Float(fi));
-            klip.set("fade_out", Dane::Float(fo));
+        if fi.prawda() || fo.prawda() {
+            klip.set("fade_in", typ(fi));
+            klip.set("fade_out", typ(fo));
         }
         if let Some(tr) = c.get("transition").filter(|x| x.jako_dict().is_some())
             && let Some(typ) = tr.get("type").and_then(Dane::as_str)
@@ -2908,16 +2936,16 @@ pub fn normalize(project: &Dane, resolve: &mut dyn FnMut(&str) -> Option<PathBuf
                 ("in", Dane::Float(a)),
                 ("out", Dane::Float(b)),
                 ("start", Dane::Float(start)),
-                ("volume", Dane::Float(num(m.get("volume"), 0.0, 2.0, 1.0))),
+                ("volume", w_zakresie(m.get("volume"), 0, 2, Dane::Int(1))),
                 ("rola", Dane::Str(rola)),
             ]);
             if let Some(v) = m.get("voice").filter(|v| glos_norm(Some(v)).is_some()) {
                 element.set("voice", v.clone());
             }
             let (fi, fo) = zanik(&m, b - a);
-            if fi != 0.0 || fo != 0.0 {
-                element.set("fade_in", Dane::Float(fi));
-                element.set("fade_out", Dane::Float(fo));
+            if fi.prawda() || fo.prawda() {
+                element.set("fade_in", typ(fi));
+                element.set("fade_out", typ(fo));
             }
             audio.push(element);
         }
@@ -5315,8 +5343,19 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
     let Some(lut) = kolor_lut(raw, KOLOR_LUT_N, ctx) else {
         return Ok(None);
     };
-    fs::create_dir_all(&d).map_err(|e| Blad::systemu(e, &d))?;
-    zapisz_atomowo(&p, &kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz))?;
+    let tekst = kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz);
+    fs::create_dir_all(&d)
+        .map_err(|e| Blad::systemu(e, &d))
+        .and_then(|()| zapisz_atomowo(&p, &tekst))
+        .map_err(|e| {
+            let e = match e {
+                Blad::System { zrodlo, .. } => zrodlo.to_string(),
+                inny => inny.to_string(),
+            };
+            blad_wartosc(format!(
+                "Nie udało się zapisać kolorów filmu: {e} / Could not save the film colors: {e}"
+            ))
+        })?;
     Ok(Some(p))
 }
 
@@ -9884,8 +9923,23 @@ mod testy {
     #[test]
     fn test_zanik() {
         let (a, b) = zanik(&d(r#"{"fadeIn":1,"fadeOut":3}"#), 2.0);
-        assert_eq!(a, 1.0);
-        assert_eq!(b, 1.0);
+        assert_eq!(json_z_dane(&a), serde_json::json!(1.0));
+        assert_eq!(json_z_dane(&b), serde_json::json!(1.0));
+        let (a, b) = zanik(&d(r#"{"fadeIn":0}"#), 2.0);
+        assert!(matches!((a, b), (Dane::Int(0), Dane::Int(0))));
+    }
+
+    #[test]
+    fn liczby_calkowite_na_granicy_tylko_na_zadanie() {
+        let projekt = d(r#"{"clips":[{"src":"/a.mp4","out":2,"volume":5,"fx":0,"zoom":1.5,"fadeOut":9}]}"#);
+        let mut resolve = |s: &str| Some(PathBuf::from(s));
+        let klip = |calkowite: bool, resolve: &mut dyn FnMut(&str) -> Option<PathBuf>| {
+            let p = normalize_z(&projekt, resolve, calkowite).unwrap();
+            let k = p.get("clips").and_then(Dane::as_lista).unwrap()[0].clone();
+            ["volume", "fx", "fy", "zoom", "fade_in", "fade_out"].map(|x| json_dumps(k.get(x).unwrap(), None, false))
+        };
+        assert_eq!(klip(true, &mut resolve), ["2", "0", "0.5", "1.5", "0", "1.0"]);
+        assert_eq!(klip(false, &mut resolve), ["2.0", "0.0", "0.5", "1.5", "0.0", "1.0"]);
     }
 
     #[test]
@@ -10631,6 +10685,13 @@ mod testy {
                 .unwrap()
                 .is_none()
         );
+        // Plik w miejscu katalogu: zapisać się nie da na żadnym systemie i z żadnymi prawami.
+        let zajete = t.p().join("zajete");
+        fs::write(&zajete, "").unwrap();
+        let blad = kolor_lut_plik(Some(&d(r#"{"ekspozycja":1}"#)), Some(&zajete), &ctx)
+            .unwrap_err()
+            .to_string();
+        assert!(blad.contains("Nie udało się") && blad.contains("Could not"), "{blad}");
     }
 
     #[test]
