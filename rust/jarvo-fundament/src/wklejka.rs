@@ -483,7 +483,8 @@ fn dolacz_linie(
             for j in a + 1..=b {
                 let r = &linie[j];
                 let ze_zrodla = cytaty.iter().any(|c| naklada(c, r))
-                    || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end);
+                    || dawne.iter().any(|(d, _)| d.start < r.end && r.start < d.end)
+                    || zrodla.iter().any(|z| cala_linia(z, &m.w[m.litery(r)]).is_some());
                 let slow = m.tekst[r.clone()]
                     .split_whitespace()
                     .filter(|w| w.chars().filter(|c| c.is_alphabetic()).count() >= 2)
