@@ -96,6 +96,9 @@ fn blad_wewnetrzny() -> Response {
 /// `_blad` z `wiedza/plugin/dashboard/plugin_api.py`: ValueError/FileNotFoundError → 400/404 z `detail`,
 /// reszta → 500 `błąd skarbca: …`.
 fn odpowiedz_blad(blad: Blad) -> Response {
+    if matches!(&blad, Blad::Komunikat { tekst, .. } if tekst == SKANER_PL) {
+        return crate::blad(503, "skaner_niedostepny", SKANER_PL, SKANER_EN);
+    }
     let status = match &blad {
         Blad::System { zrodlo, .. } if zrodlo.kind() == io::ErrorKind::NotFound => 404,
         Blad::Komunikat {
@@ -145,6 +148,11 @@ fn odpowiedz_wyniku(wynik: Result<Result<Value, Blad>, tokio::task::JoinError>) 
     }
 }
 
+/// Błąd `skaner`: `odpowiedz_blad` poznaje go po tej treści i dokłada kod oraz wersję angielską.
+const SKANER_PL: &str =
+    "Kontrola bezpieczeństwa wpisów nie odpowiada, więc nic nie zostało zapisane. Spróbuj jeszcze raz za chwilę.";
+const SKANER_EN: &str = "The entry safety check is not responding, so nothing was saved. Try again in a moment.";
+
 fn skaner(operacja: &str, args: Value) -> Result<Value, Blad> {
     if operacja != "first_threat_message" {
         return Ok(Value::Null);
@@ -153,7 +161,7 @@ fn skaner(operacja: &str, args: Value) -> Result<Value, Blad> {
     let scope = args.get(1).and_then(Value::as_str).unwrap_or("strict").to_owned();
     // skaner, który nie odpowiada, to nie „brak zagrożeń”
     crate::hermes::wywolaj("first_threat_message", json!({"tekst": tekst, "scope": scope}))
-        .map_err(|_| Blad::komunikat(Rodzaj::Runtime, "skaner wpisów Hermesa nie odpowiada, spróbuj jeszcze raz"))
+        .map_err(|_| Blad::komunikat(Rodzaj::Runtime, SKANER_PL))
 }
 
 fn uruchom(stan: &Stan, operacja: &str, args: &Value) -> Result<Value, Blad> {
@@ -293,5 +301,19 @@ mod testy {
         let wynik = skaner("first_threat_message", json!(["Kupić mleko", "strict"]));
         assert!(wynik.is_err(), "brak skanera to nie „brak zagrożeń”: {wynik:?}");
         assert_eq!(skaner("inna", json!([])).unwrap(), Value::Null);
+    }
+
+    #[tokio::test]
+    async fn niedostepny_skaner_mowi_o_tym_po_polsku_i_po_angielsku() {
+        if std::env::var_os("JARVO_HERMES_PYTHON").is_some() {
+            return;
+        }
+        let odpowiedz = odpowiedz_wyniku(Ok(skaner("first_threat_message", json!(["Kupić mleko", "strict"]))));
+        assert_eq!(odpowiedz.status(), 503);
+        let tresc = to_bytes(odpowiedz.into_body(), 4096).await.unwrap();
+        let v: Value = serde_json::from_slice(&tresc).unwrap();
+        assert_eq!(v["blad"]["kod"], "skaner_niedostepny", "{v}");
+        assert_eq!(v["blad"]["komunikat"], SKANER_PL);
+        assert_eq!(v["blad"]["komunikat_en"], SKANER_EN);
     }
 }

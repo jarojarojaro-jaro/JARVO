@@ -338,6 +338,7 @@
 - Gdy nie da się zapisać kolorów filmu, eksport mówi o tym od razu, zamiast oddać film bez korekcji.
 - Look z pliku .cube z polskim opisem w starym kodowaniu działa też w eksporcie, nie tylko w podglądzie.
 - Uwagi przy eksporcie do programu montażowego podają nazwę pliku z wielkimi literami, tak jak w katalogu.
+- Gdy przy zapisie pamięci nie działa kontrola bezpieczeństwa, panel mówi to wprost po polsku i po angielsku, a nie tylko „nie udało się zapisać”.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

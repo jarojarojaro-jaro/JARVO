@@ -242,11 +242,13 @@ const MOZG_BLEDY_PAMIECI = {
     "Jarvo will not accept this entry: it is a duplicate, looks like a password or key, has a line with just § or failed the safety check. Fix or remove it."],
   paragraf: ["Wpis nie może mieć linii z samym znakiem §: nim pamięć oddziela wpisy.", "An entry cannot have a line with just §: it separates entries."],
   zajeta: ["Jarvo właśnie zapisuje pamięć. Spróbuj za chwilę.", "Jarvo is writing to his memory right now. Try again in a moment."],
+  skaner_niedostepny: ["Kontrola bezpieczeństwa wpisów nie odpowiada, więc nic nie zostało zapisane. Spróbuj jeszcze raz za chwilę.",
+    "The entry safety check is not responding, so nothing was saved. Try again in a moment."],
   wczytaj: ["Nie udało się wczytać pamięci.", "Could not load the memory."],
   inny: ["Nie udało się zapisać. Spróbuj jeszcze raz.", "Could not save. Try again."],
 };
 const mozgBladPamieci = (e) => (e && (e.status === 409 || e.kod === "zmieniona") ? "zmieniona"
-  : e && ["limit", "pusty_wpis", "zly_wpis", "zajeta"].includes(e.kod) ? e.kod : "inny");
+  : e && ["limit", "pusty_wpis", "zly_wpis", "zajeta", "skaner_niedostepny"].includes(e.kod) ? e.kod : "inny");
 
 // „Edytuj” w pliku Jarva (notatka z `edycja: repo`): początek wiadomości do Jarva w szkicu nowej rozmowy (bez dubla przy
 // drugim kliknięciu, jak „Odpowiedz” w Aktualizacjach), adresat domyślny (Jarvo), ekran startu z kursorem na końcu

@@ -1720,6 +1720,7 @@ test("Mózg: edytor pamięci liczy znaki jak Hermes (wpisy złączone „\\n§\\
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "zajeta" }), "zajeta");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 400, kod: "zly_wpis" }), "zly_wpis");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 0, kod: "siec" }), "inny");
+  assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "skaner_niedostepny" }), "skaner_niedostepny");
   for (const [k, [pl, en]] of Object.entries(MOZG.MOZG_BLEDY_PAMIECI)) assert.ok(pl && en && !/[—–]/.test(pl + en), k);
 });
 test("Mózg: „Edytuj” w pliku Jarva = szkic nowej rozmowy do Jarva (bez wysyłania, bez dubla), ekran startu z kursorem", () => {
