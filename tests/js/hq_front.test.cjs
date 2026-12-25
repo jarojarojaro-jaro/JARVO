@@ -3597,6 +3597,12 @@ test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego
   eq([P.texts[0].start, P.texts[0].end], [12, 13]);
 });
 
+test("Edytor: czas tuż przed pełną minutą pokazuje minutę, a nie 60 sekund", () => {
+  const { edTC, fmtT } = zEdytora(["edTC", "fmtT"]);
+  eq([59.996, 59.99, 60, 125.2, 119.9951, 0, -1].map((s) => edTC(s)), ["01:00.00", "00:59.99", "01:00.00", "02:05.20", "02:00.00", "00:00.00", "00:00.00"]);
+  eq([fmtT(59.996, true), fmtT(59.99, true), edTC(59.996, false), fmtT(59.996)], ["1:00.00", "0:59.99", "00:59", "0:59"]);
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];

@@ -182,6 +182,7 @@ const typoTekst = (b) => b.slowa.map((w) => w.tekst).join(" ");
 // czas osi jak w CapCut: 00:05.20 (minuty zawsze dwucyfrowe, setne do precyzyjnego montażu)
 function edTC(s, fine = true) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;          // przed podziałem na minuty: 59,996 s to 01:00.00, a nie 00:60.00
   const m = Math.floor(s / 60), r = s - m * 60;
   return `${String(m).padStart(2, "0")}:${fine ? r.toFixed(2).padStart(5, "0") : String(Math.floor(r)).padStart(2, "0")}`;
 }
@@ -202,6 +203,7 @@ const audioDur = (m) => m.out - m.in;
 const audioNaOsi = (m, tot) => Math.max(0, Math.min(audioDur(m), tot - m.start));   // eksport ucina muzykę na końcu filmu
 function fmtT(s, fine) {
   s = Math.max(0, s || 0);
+  if (fine) s = Math.round(s * 100) / 100;
   const m = Math.floor(s / 60), r = s - m * 60;
   return fine ? `${m}:${r.toFixed(2).padStart(5, "0")}` : `${m}:${String(Math.floor(r)).padStart(2, "0")}`;
 }
