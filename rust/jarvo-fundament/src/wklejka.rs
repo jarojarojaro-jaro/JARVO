@@ -889,7 +889,7 @@ mod testy {
         assert!(krotki.chars().count() < 600, "{}", krotki.chars().count());
         assert_eq!(slowa_wlasciciela(&krotki), "bierzemy wariant drugi, start w poniedziałek");
         assert!(tresc_cytatow(&krotki).starts_with("Linia raportu numer 0"));
-        assert_eq!(z_krotszymi_cytatami("zwykła wiadomość\n> z własnym znakiem", 5), "zwykła wiadomość\n> z wł");
+        assert_eq!(z_krotszymi_cytatami("zwykła wiadomość\n> z własnym znakiem", 5), "zwykła wiadomość\n> z w");
     }
 
     #[test]

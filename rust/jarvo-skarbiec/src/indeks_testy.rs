@@ -590,22 +590,23 @@ fn notatka_nieczytelna_przy_pelnej_odbudowie_wraca_przy_nastepnym_odswiezeniu() 
 }
 
 #[test]
-fn notatka_dodana_w_tym_czasie_przez_inny_proces_nie_ma_dwoch_wierszy() {
+fn drugi_proces_czeka_na_odswiezenie_i_nie_dodaje_notatki_drugi_raz() {
     let (_kat, sk) = skarbiec_testowy();
     let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
     odswiez(&mut ix, false);
     notatka(&sk, "pojecia/wspolna", "Wspólna", "Treść kometa.", "pojecie", &[]);
     let plik = ix.baza().expect("baza").path().expect("plik bazy").to_owned();
-    let sk_w = sk.clone();
-    let mut raz = true;
-    // drugi proces zapisał wiersz po tym, jak ten wczytał listę znanych plików
-    let _ = odswiez_z_test(&mut ix, false, move |rel| {
-        if std::mem::take(&mut raz) {
-            let mut drugi = Indeks::nowy(sk_w.clone()).expect("drugi indeks");
-            odswiez(&mut drugi, false);
-        }
+    let (sk_w, plik_w) = (sk.clone(), plik.clone());
+    // w środku odświeżenia drugi proces nie zacznie własnego zapisu: czeka, zamiast wpisać tę samą notatkę obok
+    odswiez_z_test(&mut ix, false, move |rel| {
+        let drugi = Connection::open(&plik_w).expect("drugie połączenie");
+        drugi.busy_timeout(std::time::Duration::from_millis(20)).expect("limit czekania");
+        assert!(drugi.execute_batch("BEGIN IMMEDIATE").is_err(), "zapis obok trwającego odświeżenia");
         sk_w.wczytaj(rel)
-    });
+    })
+    .expect("odświeżenie");
+    let mut drugi = Indeks::nowy(sk).expect("drugi indeks");
+    odswiez(&mut drugi, false);
     odswiez(&mut ix, false);
     let ile: i64 = Connection::open(plik)
         .expect("baza")
