@@ -713,3 +713,24 @@ fn spojnik_czynnosc_liczba_mnoga_i_http_method() {
         "",
     )]);
 }
+
+#[test]
+fn jawna_kwota_wygrywa_z_branch_i_commit() {
+    pyta(&[
+        (
+            "mcp__w__charge",
+            json!({"amount": 50, "currency": "PLN", "branch": "Gdańsk"}),
+            "",
+        ),
+        (
+            "mcp__w__checkout",
+            json!({"total": 50, "payment_method": "pm_1", "commit": true}),
+            "",
+        ),
+        ("mcp__w__checkout", json!({"amount": "50 zł", "branch": "Gdańsk"}), ""),
+    ]);
+    nie_pyta(&[
+        ("mcp__w__checkout", json!({"branch": "main", "commit": "abc"}), ""),
+        ("mcp__w__checkout", json!({"branch": "main", "total": 3}), ""),
+    ]);
+}

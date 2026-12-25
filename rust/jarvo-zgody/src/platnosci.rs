@@ -51,6 +51,7 @@ const PISMA: &str = "reminder przypomnienie notification powiadomienie receipt p
 const SRODKI: &str = "fund funds credit credits money srodki pieniadze kredyty";
 const KLUCZE_PIENIEDZY: &str = "iban currency waluta price cena card karta cvv cvc payment platnosc bank";
 const KLUCZE_KWOTY: &str = "amount kwota total suma price cena cost koszt";
+const KLUCZE_WALUTY_I_METODY: &str = "currency waluta payment platnosc platnosci card karta";
 const KLUCZE_KONTA: &str = "iban account konto wallet";
 const KLUCZE_ODBIORCY: &str = "\
     komu odbiorca recipient payee beneficiary merchant seller sprzedawca vendor sklep shop store to do dla iban \
@@ -478,8 +479,14 @@ fn ocen_slowa(s: &[String], args: &Value, opis: &LazyLock<String, impl FnOnce() 
         let ma_pieniadze = pole_kwoty(args).is_some()
             || pole(args, KLUCZE_PIENIEDZY, |_| true).is_some()
             || pole(args, KLUCZE_TOWARU, |_| true).is_some();
+        // kwota z walutą albo metodą płatności to zakup także obok oddziału sklepu czy pola `commit`
+        let jawna = pole_kwoty(args).is_some_and(|(_, v)| {
+            v.as_str()
+                .is_some_and(|t| t.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)))
+                || pole(args, KLUCZE_WALUTY_I_METODY, |_| true).is_some()
+        });
         let inne = ktores(INNE_ZNACZENIE, s)
-            || pole(args, INNE_KLUCZE, |_| true).is_some()
+            || (!jawna && pole(args, INNE_KLUCZE, |_| true).is_some())
             || (!ma_pieniadze && pole(args, "ref device file", |_| true).is_some() && OPIS_INNE.is_match(opis));
         return if inne { Ocena::Nieznane } else { Ocena::Placi };
     }
