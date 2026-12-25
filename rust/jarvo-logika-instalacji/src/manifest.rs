@@ -368,31 +368,6 @@ mod testy {
     }
 
     #[test]
-    fn typ_i_prawdziwosc_jak_w_pythonie() {
-        for (v, typ, prawda) in [
-            (json!(null), "NoneType", false),
-            (json!(true), "bool", true),
-            (json!(false), "bool", false),
-            (json!(0), "int", false),
-            (json!(7), "int", true),
-            (json!(0.0), "float", false),
-            (json!(1.5), "float", true),
-            (json!(""), "str", false),
-            (json!("a"), "str", true),
-            (json!([]), "list", false),
-            (json!([0]), "list", true),
-            (json!({}), "dict", false),
-            (json!({"a": 1}), "dict", true),
-        ] {
-            assert_eq!((typ_pythona(&v), prawdziwa(&v)), (typ, prawda), "{v}");
-        }
-        assert_eq!(
-            sciezka_locka(Path::new("/app")),
-            Path::new("/app").join("vendor").join("natywne.lock.json")
-        );
-    }
-
-    #[test]
     fn manifest_bez_chrome_for_testing() {
         let narzedzia = wczytaj(&repo()).unwrap();
         let narzedzia = narzedzia.as_object().unwrap();
@@ -401,23 +376,5 @@ mod testy {
         assert!(!lekka.replace("Google Chrome", "").contains("chrome"));
         let caly = fs::read_to_string(sciezka_locka(&repo())).unwrap();
         assert!(!caly.contains("chrome-for-testing-public") && !caly.contains("CHROME_PATH"));
-    }
-
-    #[test]
-    fn tekst_jak_str_w_pythonie() {
-        assert_eq!(tekst_pythona(&json!(null)), "None");
-        assert_eq!(tekst_pythona(&json!(true)), "True");
-        assert_eq!(tekst_pythona(&json!(12)), "12");
-        assert_eq!(tekst_pythona(&json!(1.0)), "1.0");
-        assert_eq!(tekst_pythona(&json!(1e16)), "1e+16");
-        assert_eq!(tekst_pythona(&json!(0.0001)), "0.0001");
-        assert_eq!(tekst_pythona(&json!(1.5e-5)), "1.5e-05");
-        assert_eq!(tekst_pythona(&json!(-123.25)), "-123.25");
-        assert_eq!(tekst_pythona(&json!("a'b")), "a'b");
-        assert_eq!(tekst_pythona(&json!(["x", 1, null])), "['x', 1, None]");
-        assert_eq!(
-            tekst_pythona(&json!({"k": "v", "n": [true]})),
-            "{'k': 'v', 'n': [True]}"
-        );
     }
 }

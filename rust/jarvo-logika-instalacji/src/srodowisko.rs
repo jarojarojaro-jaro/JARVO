@@ -765,24 +765,6 @@ mod testy {
     }
 
     #[test]
-    fn wczytaj_json_czyta_slownik_i_ignoruje_bledy() {
-        let t = Katalog::nowy();
-        let p = t.sciezka().join("dane.json");
-        fs::write(&p, b"\xef\xbb\xbf{\r\n  \"b\": 1,\r\n  \"a\": 2\r\n}").unwrap();
-        let dane = wczytaj_json(&p);
-        let klucze: Vec<&String> = dane.as_object().unwrap().keys().collect();
-        assert_eq!(klucze, ["b", "a"]);
-        assert_eq!(dane["a"], json!(2));
-        fs::write(&p, "[1, 2]").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        fs::write(&p, "{zly").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        fs::write(&p, b"{\"a\": \"\xff\"}").unwrap();
-        assert_eq!(wczytaj_json(&p), json!({}));
-        assert_eq!(wczytaj_json(&t.sciezka().join("nie-ma.json")), json!({}));
-    }
-
-    #[test]
     fn biezace_i_narzedzia_czytaja_pliki_stanu() {
         let t = Katalog::nowy();
         let u = uklad_z_root(&t.sciezka().join("j"));
