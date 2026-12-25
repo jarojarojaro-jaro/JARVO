@@ -1091,6 +1091,7 @@
 - Odświeżenie strony w trakcie „Uruchom” albo „Podłącz” serwera lokalnego nie przerywa tej pracy i nie wpuszcza drugiej obok.
 - Gdy instalacja przechodzi na mniejszy model, panel dalej pokazuje prędkość i czas do końca.
 - Odpowiedź z karty w Aktualizacjach, ponowiona po błędzie, nie idzie do agenta drugi raz.
+- Pytanie z Aktualizacji znika tylko wtedy, gdy naprawdę je odpuszczasz: „Cancel my meeting, OOBE comes first” albo „odpuść wstęp i wyślij OOBE” niczego już nie zamyka.
 
 ## 0.1.0 (2026-09-26)
 - Pierwsza wersja: SOUL Main Judge, 10 skilli floty + roster, sędzia `sdlc-review` z rubrykami,

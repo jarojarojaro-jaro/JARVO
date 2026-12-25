@@ -14,6 +14,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod rezygnacja;
+
+pub use rezygnacja::cos_odpuszcza;
+use rezygnacja::odpuszcza;
+
 /// Tyle kart najwyżej stoi na wierzchu.
 pub const NA_WIERZCHU: usize = 7;
 /// Z tyloma ostatnimi wpisami tego samego źródła sito porównuje nowy wpis.
@@ -414,24 +419,13 @@ static GUST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
-/// Właściciel machnął ręką na sprawę, którą nazwał.
-static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop (?:it|that|this|the)\b|forget|let['’]?s not|(?:we|i)(?:['’]?re|['’]?m| are| am) not (?:doing|going|entering|interested)|not interested|never ?mind|cancel|call(?:ing)? (?:it )?off|giv(?:e|ing) up|not worth|on hold|postpon)")
-        .expect("stały wzorzec")
-});
 static PRZECZENIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:don|can|won|didn|doesn)['’]?t)\b")
+    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:do|ca|wo|did|does|is|are|was|were|should|would|could|have|has|had|must|ai)n['’]?t)\b")
         .expect("stały wzorzec")
 });
 /// Dalszy ciąg tego samego zdania: „nigdy nie mówiłem, żeby olać…”.
 static DALSZY_CIAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\s*(?:że|ze|żeby|zeby|aby|by|that)\b").expect("stały wzorzec"));
-static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)",
-    )
-    .expect("stały wzorzec")
-});
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
 static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b")
@@ -865,11 +859,6 @@ pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
     !nazwy.is_empty() && dopiski.iter().any(|d| odpuszcza(d, &nazwy))
 }
 
-/// Czy w tej wiadomości właściciel w ogóle coś odpuszcza: sito na tysiące wiadomości przed porównywaniem nazw.
-pub fn cos_odpuszcza(d: &Dopisek) -> bool {
-    ODPUSCIL.is_match(&d.tekst) || TAKIE_SPRAWY.is_match(&d.tekst)
-}
-
 /// Czy słowo, przed którym stoi `przed`, jest zaprzeczone w swoim członie zdania.
 fn zaprzeczone(przed: &str) -> bool {
     let czlon = |konce: &[char]| przed.rfind(konce).map_or(przed, |i| &przed[i + 1..]);
@@ -880,33 +869,6 @@ fn zaprzeczone(przed: &str) -> bool {
         bliski
     };
     PRZECZENIE.is_match(caly)
-}
-
-/// Zdanie mówi, że sprawa jest odpuszczona. Gdy choć raz temu przeczy („nie odpuszczamy”), rozstrzyga model, a nie kod.
-fn rezygnuje(zdanie: &str) -> bool {
-    let mut trafy = ODPUSCIL.find_iter(zdanie).peekable();
-    trafy.peek().is_some() && trafy.all(|m| !zaprzeczone(&zdanie[..m.start()]))
-}
-
-fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
-    // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
-    let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
-        vec![&d.tekst]
-    } else if TAKIE_SPRAWY.is_match(&d.tekst) {
-        // „takie sprawy odpuszczamy” mówi o wszystkim, co wymienił wyżej
-        return SLOWO.find_iter(&d.tekst).any(|m| {
-            let s = bez_ogonkow(m.as_str());
-            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
-        });
-    } else {
-        KONCE_ZDAN.split(&d.tekst).collect()
-    };
-    zdania.iter().filter(|z| rezygnuje(z)).any(|z| {
-        SLOWO.find_iter(z).any(|m| {
-            let s = bez_ogonkow(m.as_str());
-            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
-        })
-    })
 }
 
 /// Nazwa sprawy z początku tego wiersza źródła, z którego powstał tekst: „1. Higgsfield: z jakiego konta publikować?”.
@@ -1252,7 +1214,7 @@ pub fn pasujace_dopiski(dopiski: Vec<Dopisek>, wpisy: &[Wpis], sprawy: &[Sprawa]
     let mut oceny: Vec<(usize, Dopisek)> = dopiski
         .into_iter()
         .filter_map(|d| {
-            if (o_nim && fakt_o_nim(&d)) || odpuszcza(&d, &nazwane) {
+            if (o_nim && fakt_o_nim(&d)) || rezygnacja::moze_odpuszcza(&d, &nazwane) {
                 return Some((usize::MAX, d));
             }
             let slowa = znaczace(&d.tekst);
