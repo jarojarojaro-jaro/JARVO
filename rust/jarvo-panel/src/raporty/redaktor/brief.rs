@@ -536,6 +536,7 @@ mod testy {
             {"z":"flota skończyła 74 zadania","pl":"Zarobili 900 USD.","en":"They made 900 USD."},
             {"z":"stoją ze wstrzymaną rutyną","pl":"Trader ma wstrzymane codzienne zadanie.","en":"Trader is paused."},
             {"z":"Jarodev i Translator stoją","pl":"Czeka start Jarodeva.","en":"Jarodev waits."},
+            {"z":"flota skończyła 74 zadania","pl":"Czeka na Ciebie nowa decyzja.","en":"A decision waits for you."},
             {"z":"tego nie ma w raporcie","pl":"Wszystko idzie dobrze.","en":"All is well."},
             {"z":"Trader nie ma telefonu.","pl":"Trader nie ma telefonu.","en":"Trader has no phone."}],"plan":[]}"#;
         let slowa = [red::Dopisek {

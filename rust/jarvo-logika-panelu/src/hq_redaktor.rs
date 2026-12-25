@@ -2113,13 +2113,18 @@ pub const SYSTEM_BRIEFU: &str = r#"Piszesz ostatni ekran porannego briefu dla w�
 - zdania: od 3 do 5 zdań o całości, każde do 140 znaków: co się wczoraj udało, co dziś stoi i co z tego wynika dla niego. Każde zdanie rozumie się samo, bez poprzedniego i bez „jak widzisz”. Tego samego faktu nie piszesz dwa razy. Pytań z raportu nie powtarzasz, bo ma je na kartach.
 - plan: od 1 do 4 rzeczy, które agenci zrobią dziś, każda do 90 znaków, z imieniem agenta na początku. Sama praca agenta, a nie to, na co czeka albo o co pyta. Tylko to, co wynika z raportu albo z kart. Gdy raport nie mówi nic o planie, oddaj pustą listę.
 - Spraw z listy ODPUŚCIŁ nie wspominasz wcale, także agentów, których dotyczą, choćby raport dalej o nie pytał.
-- Do niego na „Ty”, o agentach w trzeciej osobie, zwykłymi słowami, bez skrótów, numerów briefów i zadań, nazw plików i myślników. Słowa agentów tłumacz: lejek to „lista klientów”, brand kit to „wygląd marki”, rutyna to „codzienne zadanie”, flota to „agenci”. Telefon agenta to aparat („phone”), a nie numer.
+- Do niego na „Ty”, o agentach w trzeciej osobie, zwykłymi słowami, bez skrótów, numerów briefów i zadań, nazw plików i myślników. Słowa agentów tłumacz: lejek to „lista klientów”, brand kit to „wygląd marki”, rutyna to „codzienne zadanie”, flota to „agenci”. „Telefon” zostaje telefonem, po angielsku „phone”.
 - z: urywek raportu albo karty przepisany słowo w słowo (od 4 do 25 słów), z którego wynika całe zdanie. Zdanie bez takiego urywka nie wchodzi. Gdy urywek nie mówi o danym agencie, zdanie też o nim nie mówi.
 - Pisz tylko to, co stoi w danych, i nie przenoś faktu z jednego agenta na drugiego. Liczby i nazwy przepisuj dokładnie. Zamiast „dziś” i „wczoraj” możesz pisać tak, jak w raporcie, bo ekran jest na jeden poranek.
 - en: to samo po angielsku, prosto.
 
 Odpowiadasz samym JSON-em:
 {"zdania":[{"z":"","pl":"","en":""}],"plan":[{"z":"","pl":"","en":""}]}"#;
+
+/// Pytania stoją na kartach, a „żaden z nich” bez poprzedniego zdania nic nie znaczy.
+static NIE_DO_GLOWNEGO: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)decyzj|na ciebie|jak (?:sam )?widzisz|\bnich\b|tych agentów").expect("stały wzorzec")
+});
 
 /// Agenci, o których główny brief może mówić: zdanie o agencie musi się opierać na urywku, w którym on stoi.
 const AGENCI: [&str; 9] = [
@@ -2167,6 +2172,7 @@ pub fn glowny(odpowiedz: &str, zrodlo: &str, dopiski: &[Dopisek]) -> Option<(Vec
                     && calosc.contains(&z)
                     && AGENCI.iter().all(|a| !pl.contains(a) || z.contains(a))
                     && !odpuszczone(&format!("Sprawa {cytat}"), dopiski)
+                    && !NIE_DO_GLOWNEGO.is_match(&t.pl)
                     && !t.pl.is_empty()
                     && !t.en.is_empty()
                     && podstawa.obca_liczba(&t.pl).is_none()
