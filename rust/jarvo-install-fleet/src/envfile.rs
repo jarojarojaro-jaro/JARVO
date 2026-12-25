@@ -90,11 +90,6 @@ fn parse_env_surowe(plik: &Path) -> Result<Vec<(String, String)>, Blad> {
     Ok(out)
 }
 
-/// Dostęp pliku tylko dla właściciela (POSIX 0600, Windows ACL).
-pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
-    przenosne::chron(plik, Some(false))
-}
-
 /// `jarvo skrypt merge_env`: scalenie sekretów z pliku źródłowego do docelowego `.env`; zwraca linie wyjścia pomocnika.
 pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>, Blad> {
     let zrodlo = parse_env_surowe(src)?;
@@ -172,9 +167,7 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
     if let Some(rodzic) = dst.parent() {
         fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
     }
-    let tresc = format!("{}\n", lines.join("\n"));
-    fs::write(dst, tresc.as_bytes()).map_err(|e| Blad::systemu(e, dst))?;
-    tylko_dla_wlasciciela(dst)?;
+    zapisz_env(dst, &format!("{}\n", lines.join("\n")))?;
     let mut nazwy: Vec<String> = updates.iter().map(|(k, _)| k.clone()).collect();
     nazwy.sort();
     Ok(vec![format!(
@@ -508,5 +501,16 @@ mod testy {
             (podejrzane(tymczasowy), podejrzane(skroty)),
             (String::new(), String::new())
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scalenie_kluczy_nie_przechodzi_przez_plik_czytelny_dla_innych() {
+        let (dom, env) = dom("OPENAI_API_KEY=sekret\n");
+        let uchwyt = otwarty_dla_wszystkich(&env);
+        merge_env(&dom.path().join(".env"), &env, &[]).unwrap();
+        assert_eq!(fs::read_to_string(&env).unwrap(), "OPENAI_API_KEY=sekret\n");
+        assert_eq!(tryb(&env), 0o600);
+        assert_eq!(podejrzane(uchwyt), "");
     }
 }
