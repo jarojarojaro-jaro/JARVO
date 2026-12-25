@@ -3,6 +3,7 @@
 //! obsługuje `crate::python::kasowania_pythona`, a my udostępniamy `zabijanie_pid` i `zagniezdzone_polecenie`.
 
 use crate::powloka::{CHRONIONE_PLIKI, MAX_DOPASOWAN, PLIKI_INSTRUKCJI, URZADZENIA_PUSTE};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -1187,15 +1188,32 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     let mut rek = false;
     let mut wym = false;
     let mut po_kreskach = false;
-    let mut cele: Vec<&Arg> = Vec::new();
+    let mut powershell = false;
+    let mut cele: Vec<Cow<Arg>> = Vec::new();
     for a in argi {
+        // `rm` w PowerShellu to Remove-Item: `-Recurse`, `-Force` i `-Path:cel` nie są opcjami rm z Uniksa
+        if !po_kreskach
+            && let Some((o, po_dwukropku)) = parametr_ps(a)
+            && (o.len() > 1 || po_dwukropku.is_some())
+            && skrot_ps(&o, PARAMETRY_REMOVE_ITEM)
+        {
+            powershell = true;
+            if "recurse".starts_with(&o) {
+                rek = przelacznik(&po_dwukropku) != Some(false);
+            } else if "force".starts_with(&o) {
+                wym = przelacznik(&po_dwukropku) != Some(false);
+            } else {
+                cele.extend(po_dwukropku.map(Cow::Owned));
+            }
+            continue;
+        }
         let t = a.plaski();
         let Some(s) = t.as_deref() else {
-            cele.push(a);
+            cele.push(Cow::Borrowed(a));
             continue;
         };
         if po_kreskach || s == "-" || !s.starts_with('-') {
-            cele.push(a);
+            cele.push(Cow::Borrowed(a));
         } else if s == "--" {
             po_kreskach = true;
         } else if s.starts_with("--") {
@@ -1211,7 +1229,13 @@ fn rm(argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &mut Vec<Kasowanie>) {
     } else {
         "rm".to_string()
     };
-    for a in cele {
+    if powershell {
+        if cele.is_empty() {
+            wynik.push(nowe_kasowanie("rm", "xargs", None, "", rek, wym, false));
+        }
+        cele = cele.iter().flat_map(|a| cele_po_przecinku(a)).map(Cow::Owned).collect();
+    }
+    for a in &cele {
         dodaj_cel(
             wynik,
             a,
@@ -1913,6 +1937,70 @@ fn skrot_ps(parametr: &str, nazwy: &[&str]) -> bool {
     nazwy.iter().any(|n| n.starts_with(parametr))
 }
 
+/// Parametry `Remove-Item`, które mówią, co i jak skasować (`lp` = `LiteralPath`).
+const PARAMETRY_REMOVE_ITEM: &[&str] = &["recurse", "force", "path", "literalpath", "lp"];
+
+/// Parametry `Remove-Item` z wartością w następnym słowie, która nie jest celem. Nieznany parametr niczego nie
+/// zabiera: słowo po nim liczy się jako cel.
+const PS_Z_WARTOSCIA: &[&str] = &[
+    "filter",
+    "include",
+    "exclude",
+    "credential",
+    "stream",
+    "erroraction",
+    "ea",
+    "errorvariable",
+    "ev",
+    "warningaction",
+    "wa",
+    "warningvariable",
+    "wv",
+    "informationaction",
+    "infa",
+    "informationvariable",
+    "iv",
+    "progressaction",
+    "proga",
+    "outvariable",
+    "ov",
+    "outbuffer",
+    "ob",
+    "pipelinevariable",
+    "pv",
+];
+
+/// Stan przełącznika PowerShella (`-Recurse`, `-Recurse:$false`); `None` = wartości nie widać.
+fn przelacznik(po_dwukropku: &Option<Arg>) -> Option<bool> {
+    match po_dwukropku {
+        None => Some(true),
+        Some(w) => match w.pokaz.to_lowercase().as_str() {
+            "$true" | "1" => Some(true),
+            "$false" | "0" => Some(false),
+            _ => None,
+        },
+    }
+}
+
+/// `Remove-Item a,b` ma dwa cele.
+fn cele_po_przecinku(a: &Arg) -> Vec<Arg> {
+    match a.tekst.as_deref() {
+        Some(t) if t.contains(',') => t
+            .split(',')
+            .filter(|c| !c.is_empty())
+            .map(|c| {
+                let mut cel = Arg {
+                    tekst: Some(c.to_owned()),
+                    pokaz: String::new(),
+                };
+                cel.pokaz = cel.plaski().unwrap_or_default();
+                cel
+            })
+            .collect(),
+        _ => vec![a.clone()],
+    }
+}
+
 /// Polecenia cmd i PowerShella, także wołane z basha; `false`, gdy `prog` nie jest z Windows.
 fn polecenie_windows(
     prog: &str,
@@ -1927,7 +2015,8 @@ fn polecenie_windows(
     let rmdir_windows = || {
         argi.iter().any(|a| {
             a.plaski().and_then(|t| opcja_cmd(&t)).as_deref() == Some("s")
-                || parametr_ps(a).is_some_and(|(o, _)| o.len() > 1 && "recurse".starts_with(&o))
+                || parametr_ps(a)
+                    .is_some_and(|(o, w)| (o.len() > 1 || w.is_some()) && skrot_ps(&o, PARAMETRY_REMOVE_ITEM))
         })
     };
     let kill_windows = || {
@@ -2036,11 +2125,7 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        let Some(t) = a.plaski() else {
-            cele.push(a.clone());
-            continue;
-        };
-        match opcja_cmd(&t).as_deref() {
+        match a.plaski().and_then(|t| opcja_cmd(&t)).as_deref() {
             Some("s") => {
                 rek = true;
                 continue;
@@ -2053,25 +2138,27 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             Some(o) if o.starts_with("a:") => continue,
             _ => {}
         }
-        match parametr_ps(a).map(|(o, _)| o) {
-            Some(o) if o == "whatif" || o == "wi" => return,
-            Some(o) if "recurse".starts_with(&o) => rek = true,
-            Some(o) if "force".starts_with(&o) && o != "f" => wym = true,
-            Some(o) if skrot_ps(&o, &["path", "literalpath", "lp"]) => {
-                cele.extend(argi.get(i).cloned());
-                i += 1;
+        let Some((o, po_dwukropku)) = parametr_ps(a) else {
+            cele.extend(cele_po_przecinku(a));
+            continue;
+        };
+        if o == "wi" || (o.len() > 1 && "whatif".starts_with(&o)) {
+            if przelacznik(&po_dwukropku) == Some(true) {
+                return;
             }
-            Some(o) if o == "confirm" || o == "verbose" => {}
-            Some(_) => i += 1,
-            // `Remove-Item a,b` ma dwa cele
-            None if t.contains(',') => cele.extend(t.split(',').filter(|c| !c.is_empty()).map(|c| Arg {
-                tekst: Some(c.to_owned()),
-                pokaz: c.to_owned(),
-            })),
-            None => cele.push(a.clone()),
+        } else if "recurse".starts_with(&o) {
+            rek = przelacznik(&po_dwukropku) != Some(false);
+        } else if "force".starts_with(&o) && o != "f" {
+            wym = przelacznik(&po_dwukropku) != Some(false);
+        } else if skrot_ps(&o, PARAMETRY_REMOVE_ITEM) {
+            if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
+                cele.extend(cele_po_przecinku(&cel));
+            }
+        } else if po_dwukropku.is_none() && skrot_ps(&o, PS_Z_WARTOSCIA) {
+            i += 1;
         }
     }
-    if cele.is_empty() && prog == "remove-item" {
+    if cele.is_empty() {
         wynik.push(nowe_kasowanie(prog, "xargs", None, "", rek, wym, false));
     }
     let forma = format!(
@@ -3518,5 +3605,40 @@ mod testy {
             ],
         );
         assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
+    fn sciezka_po_dwukropku_nie_omija_ochrony_kasowania() {
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -Command \"ri -Recurse -Force -LiteralPath:~\"",
+                "powershell -Command \"Remove-Item -Path:~ -Recurse\"",
+                "powershell -c 'ri -Recurse:$true -lp:$env:USERPROFILE'",
+                "powershell -c 'ri -Path:~/notatki,~ -Recurse'",
+                "powershell -c 'ri -Path ~/notatki,~ -Recurse'",
+                "powershell -c 'del -Recurse -WhatIf:$false ~'",
+                "powershell -c 'ri -Recurse -Debug ~'",
+                "powershell -c 'ri -Recurse -Force -- ~'",
+                "powershell -c 'rm -Recurse -LiteralPath:~'",
+                "powershell -c 'rmdir -Path:~ -Recurse'",
+                "powershell -c 'Get-ChildItem ~ -Recurse | ri -Force'",
+                "powershell -c 'Get-ChildItem ~ -Recurse | rm -Force'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "powershell -Command \"Remove-Item -LiteralPath:stary.log\"",
+                "powershell -c 'ri -Recurse:$false -Force:$false -Path:stary.log'",
+                "powershell -c 'ri -Path:~ -Recurse -WhatIf:$true'",
+                "powershell -c 'ri -ErrorAction:SilentlyContinue stary.log'",
+                "powershell -c 'ri -Exclude ~ stary.log'",
+                "rm stary.log",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+        assert_ne!(decyzja("rm -f"), "block", "rm z Uniksa bez celu nic nie kasuje");
     }
 }
