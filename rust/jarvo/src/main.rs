@@ -80,8 +80,7 @@ fn pelne() -> ExitCode {
     let z = zaplecze::Zaplecze { app: app.clone() };
     let otoczenie = ot::Otoczenie::nowe(app.clone(), wykonaj::ModulyNatywne::nowe(app));
     match jarvo_logika_instalacji::cli::main(None, true, &otoczenie, &z) {
-        Ok(jarvo_logika_instalacji::cli::WynikMain::Kod(kod)) => ExitCode::from(kod as u8),
-        Ok(jarvo_logika_instalacji::cli::WynikMain::Ponow) => ExitCode::FAILURE,
+        Ok(kod) => ExitCode::from(kod as u8),
         Err(blad) => awaria(&Awaria::z_bledu(&blad)),
     }
 }
@@ -126,7 +125,7 @@ fn wypisz(tekst: &OsStr) {
 }
 
 fn awaria(a: &Awaria) -> ExitCode {
-    eprintln!("BŁĄD: {}: {} (pełny ślad: JARVO_DEBUG=1)", a.klasa, a.komunikat);
+    eprintln!("BŁĄD: {}: {}", a.klasa, a.komunikat);
     ExitCode::FAILURE
 }
 
