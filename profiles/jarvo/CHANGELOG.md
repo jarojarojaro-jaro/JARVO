@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- `jarvo flota miejsce` rusza też pracę, która prosi o więcej rdzeni, niż ma pusty komputer, zamiast bez końca odpowiadać „zajęte”.
 - Mapa kodu na macOS i Windows mówi od razu, że działa tylko na Linuksie, zamiast pobierać 41 MB i kończyć się błędem.
 - Narzędzie pulpitu jest widoczne na Linuksie bez pakietu Pythona `gi`: Jarvo sprawdza biblioteki, których naprawdę używa.
 - Zrzuty ekranu pulpitu działają na każdym Linuksie (np. Fedora), bez systemowego `libjpeg.so.8`.
