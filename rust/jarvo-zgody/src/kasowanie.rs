@@ -3561,7 +3561,9 @@ mod testy {
         let za_minute = || Instant::now() + Duration::from_secs(60);
         assert_eq!(repo_w_srodku(&k, za_minute()), Ok(None));
         assert_eq!(repo_w_srodku(&k, Instant::now()), Err(()));
-        let repo = t.join("a7/b/c/d/e/f/g/projekt");
+        let repo = ["a7", "b", "c", "d", "e", "f", "g", "projekt"]
+            .iter()
+            .fold(t.clone(), |sciezka, czesc| sciezka.join(czesc));
         std::fs::create_dir_all(repo.join(".git")).unwrap();
         let znalezione = repo_w_srodku(&k, za_minute());
         std::fs::remove_dir_all(&t).unwrap();
@@ -3752,11 +3754,13 @@ mod testy {
             ],
         );
         assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let nie_ma = std::env::temp_dir().join("jarvo-h6-nie-ma");
+        let nie_ma = nie_ma.to_string_lossy().replace('\\', "/");
         let zle = inaczej(
             "approve",
             &[
-                "cmd /c \"rd /s/q /tmp/jarvo-h6-nie-ma\"",
-                "cmd /c \"del /q/f/a:h /tmp/jarvo-h6-nie-ma.txt\"",
+                &format!("cmd /c \"rd /s/q {nie_ma}\""),
+                &format!("cmd /c \"del /q/f/a:h {nie_ma}\""),
                 "cmd /c \"rd /?\"",
                 "rmdir /home/ktos/pusty",
             ],
