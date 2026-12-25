@@ -6763,3 +6763,52 @@ fn redact_kv_connection_strings(text: &str, code_file: bool) -> String {
     }
     out
 }
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn utajnij_chowa_klucze_i_karty_a_zwykle_liczby_zostawia() {
+        for (tekst, wynik) in [
+            ("", ""),
+            ("Cześć, żółć! 😀 e\u{0301}", "Cześć, żółć! 😀 e\u{0301}"),
+            (
+                concat!("-----BEGIN ", "PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"),
+                "[REDACTED PRIVATE KEY]",
+            ),
+            ("klucz pk_live_AAAAAAAAAAAAAAAAAAAAAAAA", "klucz [ukryte]"),
+            ("karta 4111 1111 1111 1111 koniec", "karta [ukryte] koniec"),
+            ("numer 4111 1111 1111 1112", "numer 4111 1111 1111 1112"),
+            ("numer 12345678901234567890", "numer 12345678901234567890"),
+        ] {
+            assert_eq!(utajnij(tekst), wynik);
+        }
+    }
+
+    #[test]
+    fn utajnij_krok_chowa_hasla_a_licznik_tokenow_zostawia() {
+        for (tekst, wynik) in [
+            ("Bearer abcdefgh1234", "Bearer [ukryte]"),
+            ("https://user:haslo123@example.com", "https://user:[ukryte]@example.com"),
+            ("max_tokens: 4096", "max_tokens: 4096"),
+        ] {
+            assert_eq!(utajnij_krok(tekst), wynik);
+        }
+    }
+
+    #[test]
+    fn poufny_krok_tylko_dla_plikow_z_sekretami() {
+        for (tekst, poufny) in [
+            ("cat ~/.ssh/id_rsa", true),
+            ("open /home/test/.env", true),
+            ("state.db-wal", true),
+            ("/proc/123/environ", true),
+            ("cat ~/.ssh/config", false),
+            ("cat ~/.ssh/id_ed25519.pub", false),
+            ("echo Cześć", false),
+        ] {
+            assert_eq!(poufny_krok(tekst), poufny, "{tekst}");
+        }
+    }
+}

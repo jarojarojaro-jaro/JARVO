@@ -42,8 +42,6 @@ mod pamiec;
 mod platnosci;
 mod pliki;
 mod podglad_zywo;
-#[cfg(test)]
-mod porownanie;
 mod przebiegi;
 mod przypomnienia;
 mod raporty;
@@ -303,7 +301,6 @@ fn aplikacja(
     rejestr::rozgrzej();
     redakcja::rozgrzej();
     media::rozgrzej();
-    czytnik::rozgrzej();
     let rej = rejestr::Rejestr::nowy(home.clone(), hub.clone(), brama, lokalne.clone());
     if let Ok(db) = rej.db() {
         let home = home.clone();
