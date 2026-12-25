@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Pakowanie wyników misji działa także wtedy, gdy któryś plik ma datę sprzed 1980 roku.
 - Audyt strony nie pokazuje wyników z poprzedniego razu, gdy któreś narzędzie padnie, i mówi wtedy, że się nie udał.
 - Łowca przetargów uprzedza, gdy TED ma więcej ogłoszeń, niż dało się pobrać, i radzi zawęzić okres albo branżę.
 - Łowca przetargów przy awarii BZP zgłasza błąd, zamiast oddać pustą listę z „0 błędów”.
