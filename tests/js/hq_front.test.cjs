@@ -3644,6 +3644,15 @@ test("Edytor: po zmianie tempa, przycięciu i przestawieniu klipu karaoke idzie 
   eq(po([b, a]), [2, 4, KARAOKE_P0.texts[0].words]);
 });
 
+test("Edytor: karaoke pamięta słowa sprzed początku osi po cięciu i po wstawieniu klipu", () => {
+  const { remapTimes } = zEdytora(OS_EDYTORA);
+  const a = { id: "a", src: "f.mp4", in: 0, out: 10, speed: 1 }, words = [[-1, -0.5, "raz"], [-0.2, 0.4, "dwa"], [0.5, 1, "trzy"]];
+  const P0 = { clips: [a], texts: [{ id: "t1", start: 0, end: 2, text: "raz dwa trzy", words }], audio: [], notes: [] };
+  const po = (clips) => { const x = remapTimes(P0, { ...P0, clips }).texts[0]; return [x.start, x.words]; };
+  eq(po([{ ...a, out: 5 }, { ...a, id: "a2", in: 8 }]), [0, words]);
+  eq(po([{ id: "n", src: "g.mp4", in: 0, out: 3, speed: 1 }, a]), [3, words]);
+});
+
 test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego do obrazu", () => {
   const klip = { id: "a", src: "f.mp4", in: 0, out: 20, speed: 1 };
   let P = { clips: [klip], notes: [{ id: "n", t: 12 }], texts: [{ id: "t1", start: 3, end: 4 }, { id: "t2", start: 10, end: 12, hl: "#f00", text: "raz dwa", words: [[0, 0.5, "raz"], [1, 1.5, "dwa"]] }],

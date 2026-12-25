@@ -239,6 +239,7 @@ function remapTimes(P0, P1, rodzic = {}) {
   const key = (c) => `${c.id}|${c.in}|${c.out}|${c.speed || 1}`;
   const reorder = P0.clips.length === P1.clips.length && P0.clips.map(key).sort().join() === P1.clips.map(key).sort().join();
   const map = (t) => {
+    if (t < 0) return map(0) + t;                                       // słowo karaoke sprzed początku osi: ten sam odstęp
     if (t >= tot0 - 1e-9) return t + tot1 - tot0;
     const i = Math.max(0, L0.findIndex((s) => t < s.end));
     const s0 = L0[i], sp0 = s0.c.speed || 1;

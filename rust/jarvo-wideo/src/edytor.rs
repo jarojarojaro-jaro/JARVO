@@ -3885,6 +3885,10 @@ fn klucz_klipu(c: &Dane) -> String {
 }
 
 fn mapuj_czas(t: f64, l0: &[(Dane, f64, f64)], l1: &[(Dane, f64, f64)], ids0: &[Dane], tot0: f64, tot1: f64) -> f64 {
+    // słowo karaoke sprzed początku osi zachowuje swój odstęp od niego
+    if t < 0.0 {
+        return mapuj_czas(0.0, l0, l1, ids0, tot0, tot1) + t;
+    }
     if t >= tot0 - 1e-9 {
         return t + tot1 - tot0;
     }
@@ -10163,6 +10167,29 @@ mod testy {
                 .map(|w| [float_or(w.first(), -1.0), float_or(w.get(1), -1.0)])
                 .collect();
             assert_eq!(w, slowa, "{klip}");
+        }
+    }
+
+    /// Te same liczby co test „słowa sprzed początku osi” w tests/js/hq_front.test.cjs.
+    #[test]
+    fn remap_times_zostawia_slowa_sprzed_poczatku_osi() {
+        let p0 = d(
+            r#"{"clips":[{"id":"a","src":"f.mp4","in":0,"out":10,"speed":1}],"audio":[],"notes":[],"texts":[
+            {"id":"t1","start":0,"end":2,"words":[[-1,-0.5,"raz"],[-0.2,0.4,"dwa"],[0.5,1,"trzy"]]}]}"#,
+        );
+        let ciecie = r#"[{"id":"a","src":"f.mp4","in":0,"out":5},{"id":"a2","src":"f.mp4","in":8,"out":10}]"#;
+        let wstawka = r#"[{"id":"n","src":"g.mp4","in":0,"out":3},{"id":"a","src":"f.mp4","in":0,"out":10}]"#;
+        for (klipy, start) in [(ciecie, 0.0), (wstawka, 3.0)] {
+            let mut p1 = p0.clone();
+            p1.set("clips", d(klipy));
+            let out = remap_times(&p0, &p1);
+            let t = &out.get("texts").and_then(Dane::as_lista).unwrap()[0];
+            assert_eq!(float_or(t.get("start"), -1.0), start);
+            let w: Vec<[f64; 2]> = (t.get("words").and_then(Dane::as_lista).unwrap().iter())
+                .map(|w| w.jako_lista().unwrap())
+                .map(|w| [float_or(w.first(), 9.0), float_or(w.get(1), 9.0)])
+                .collect();
+            assert_eq!(w, [[-1.0, -0.5], [-0.2, 0.4], [0.5, 1.0]], "{klipy}");
         }
     }
 
