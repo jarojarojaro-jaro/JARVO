@@ -3024,7 +3024,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-brief .j-akt > header { justify-content: flex-end; }
 .j-brief-np { padding: 12px 14px; background: var(--j-tlo-karta); box-shadow: inset 4px 0 0 var(--j-linia-mocna); }
 .j-brief-np p { margin: 6px 0 0; font: 400 15px/22px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
-.j-brief-np a { display: inline-flex; align-items: center; min-height: 32px; margin-left: 4px; color: var(--j-link); }
+.j-brief-np a { display: inline-flex; align-items: center; min-height: 44px; margin-left: 4px; color: var(--j-link); }
 .j-brief-np h3, .j-brief-gl h3 { margin: 0; font: 600 12px/18px var(--j-font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--j-tekst-2); }
 .j-brief-tekst p { margin: 0 0 10px; font: 400 17px/26px var(--j-font-ui); color: var(--j-tresc); }
 .j-brief-gl ul { margin: 6px 0 0; padding-left: 18px; font: 400 15px/24px var(--j-font-ui); color: var(--j-tresc); overflow-wrap: anywhere; }
@@ -3038,7 +3038,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-brief { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: -10px 0 0; font: 400 14px/20px var(--j-font-ui); color: var(--j-tekst-2); }
 .j-akt-brief .j-link { min-height: 44px; }
 .j-akt-gdzie { margin: 0; }
-.j-akt-gdzie a { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; font: 500 14px/20px var(--j-font-ui); color: var(--j-link); }
+.j-akt-gdzie a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font: 500 14px/20px var(--j-font-ui); color: var(--j-link); }
 @media (prefers-reduced-motion: reduce) { .j-brief-jarvo { animation: none; } }
 .j-akt-lista { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-content: start; width: 100%; max-width: 720px; margin: 0 auto; padding: 16px 0 40px; }
 .j-akt-zdanie { margin: 0; font: 600 22px/30px var(--j-font-ui); color: var(--j-tekst); text-wrap: pretty; }

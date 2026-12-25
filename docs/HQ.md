@@ -2182,7 +2182,24 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
   `{ts, rodzaj, nowy, blad}` bez treści, rodzaje, najnowszy), `POST /raporty/przeczytane {do}` (znacznik tylko rośnie);
   GET tylko z karty panelu. `GET /app` ma `raporty: {nieprzeczytane, przeczytane_do}`; strumień: `raporty.nowe` (nowy
   raport) i `raporty.licznik` (z `lista: true` po zmianie listy: otwarte widoki wczytują się na nowo).
-- **Pakiet** `raporty` (`hq/web/src/64-raporty.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
+- **Poranny brief** (`hq/web/src/64-brief.js`, `raporty/redaktor/brief.rs`): rano wejście w Aktualizacje pokazuje Jarva
+  z gazetą i „Gotowy na poranny brief?”, potem jednego agenta na ekran (jego karty z tymi samymi przyciskami co na
+  liście), na końcu główny brief Jarva i „To wszystko na dziś”. „Dalej”, przesunięcie palcem, strzałki i Enter;
+  ostatnia odpowiedź na ekranie sama prowadzi dalej. „Pokaż jako listę” otwiera zwykłą listę, a po przejściu lista ma
+  „Zobacz brief jeszcze raz”.
+  - Gotowy jest przed 8:00 tylko wtedy, gdy przyszedł dzisiejszy główny brief (`jarvo-daily-brief`), nie brakuje
+    niczyjego codziennego raportu i redaktor przejrzał wszystko; o 8:00 rusza zawsze i mówi, czyjego raportu nie ma.
+  - Skład, miejsce i koniec trzyma tabela `stan` w `raporty.db` (klucz `brief`), więc przerwany brief wraca w to samo
+    miejsce na każdym urządzeniu. Skład utrwala pierwszy krok: `POST /aktualizacje/brief {krok, koniec?}`.
+  - W ciągu dnia na listę wchodzi od razu tylko awaria, termin przed jutrem 8:00 i odpowiedź na jego pytanie. Reszta
+    czeka na następny brief (`na_rano` w `GET /aktualizacje`, na liście „3 sprawy czekają na jutrzejszy brief”).
+  - „Nie wiem, czy to ważne” (`moze_wazne` w `hq_redaktor.rs`, bez modelu): pytanie do właściciela, nagroda z terminem
+    albo skończona misja z raportu, o której nie mówi żadna karta ani polecenie. Najwyżej trzy z raportu, z linkiem do
+    wpisu w Historii. Zdanie jest słowami agenta, po polsku także w angielskim widoku.
+  - Główny brief zwykłymi słowami pisze model redaktora, a kod usuwa zdania z liczbą spoza raportu i o sprawach, które
+    właściciel odpuścił. Bez modelu stoi tam sedno raportu słowami Jarva.
+  - Obraz powitania składa `hq/web/postac/gazeta.py`.
+- **Pakiet** `raporty` (`hq/web/src/64-raporty.js` i `64-brief.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
   (albo w tle po starcie razem z osią floty) i od razu pobiera listę, więc wejście rysuje ją z pamięci karty. Ostatnie
   odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) też są w pamięci: ponowne wejście i powrót do dnia rysują się
   od razu, świeże dane podmieniają je w tle; raport to `React.memo`, nazwy dni i formaty dat z pamięci.

@@ -59,13 +59,13 @@ function PowitanieBriefu({ d, onStart, onLista }) {
 }
 
 function GlownyBrief({ d }) {
-  const g = d.brief.glowny, odp = odpowiedziBriefu(d), zostalo = ekranyBriefu(d).reduce((n, e) => n + e.karty.reduce((m, x) => m + otwarteBriefu(x).length, 0), 0), bez = odp.filter((o) => !o.potem), jarvo = useSklep((s) => s.agenci.jarvo);
+  const g = d.brief.glowny, sami = d.zlecone.filter((z) => z.at <= d.brief.od && z.at > d.brief.od - 86400).length, odp = odpowiedziBriefu(d), zostalo = ekranyBriefu(d).reduce((n, e) => n + e.karty.reduce((m, x) => m + otwarteBriefu(x).length, 0), 0), bez = odp.filter((o) => !o.potem), jarvo = useSklep((s) => s.agenci.jarvo);
   const plan = [...(g ? g.plan.map(jezykAkt) : []), ...odp.map((o) => o.potem).filter(Boolean)].filter((t, i, l) => l.indexOf(t) === i).slice(0, 5);
   const pilne = ekranyBriefu(d).flatMap((e) => e.karty).flatMap((x) => otwarteBriefu(x).map((nry) => x.k.pytania[nry[0]])).filter((p) => p.termin).sort((a, b) => a.termin - b.termin)[0];
   return html`<div class="j-brief-gl">
     <header class="j-brief-kto"><${Awatar} agent=${jarvo || { name: "jarvo" }} r=${48}/><div><h2 tabIndex="-1">${T("brief.glowny")}</h2><p>Jarvo${g ? `, ${kiedyAkt(g.ts)}` : ""}</p></div></header>
     <div class="j-brief-tekst">${g ? g.zdania.map((z, i) => html`<p key=${i}>${jezykAkt(z)}</p>`) : html`<p>${T("brief.bez_glownego")}</p>`}
-      ${d.zlecone.length > 0 && html`<p>${T("brief.sami", { n: d.zlecone.length })}</p>`}
+      ${sami > 0 && html`<p>${T("brief.sami", { n: sami })}</p>`}
       ${pilne && html`<p>${T("brief.pilne", { co: jezykAkt(pilne), kiedy: terminAkt(pilne.termin) })}</p>`}
       ${d.brief.cisi.length > 0 && html`<p>${T("brief.cisi", { kto: d.brief.cisi.map(imieAgenta).join(", ") })}</p>`}</div>
     ${plan.length > 0 && html`<section><h3>${T("brief.plan")}</h3><ul>${plan.map((t) => html`<li key=${t}>${t}</li>`)}</ul></section>`}

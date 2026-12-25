@@ -69,10 +69,11 @@ impl Archiwum {
     /// Agenci z codziennym raportem, od których nic nie przyszło w ostatniej dobie.
     fn brakuje(&self, db: &Connection, teraz: f64) -> Result<Vec<String>, BladArchiwum> {
         let mut stmt = db.prepare(
-            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 GROUP BY profil, rodzaj",
+            "SELECT profil, COUNT(*), MAX(ts) FROM raporty WHERE ts > ?1 - 604800 AND ts <= ?1 \
+             AND (profil != 'jarvo' OR rodzaj = ?2) GROUP BY profil, rodzaj",
         )?;
         let wiersze: Vec<(String, i64, f64)> = stmt
-            .query_map([teraz], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+            .query_map(params![teraz, GLOWNY], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
             .collect::<Result<_, _>>()?;
         let mut brak: Vec<String> = Vec::new();
         for (profil, ile, ostatni) in wiersze {
@@ -282,6 +283,7 @@ impl Archiwum {
 fn opis(k: &Karta) -> String {
     let pytania = k.pytania.iter().chain(&k.dawne).map(|p| p.t.pl.as_str());
     std::iter::once(k.tytul.pl.as_str())
+        .chain(k.zdania.iter().map(|z| z.t.pl.as_str()))
         .chain(pytania)
         .collect::<Vec<_>>()
         .join(" ")

@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Rano Aktualizacje witają Cię porannym briefem: Jarvo z gazetą, potem agent po agencie na osobnym ekranie, na końcu główny brief i „To wszystko na dziś”. Przerwany wraca w to samo miejsce, także na innym urządzeniu.
+- W ciągu dnia nowa karta przychodzi tylko wtedy, gdy nie może czekać do rana. Czego agent nie umieścił na karcie, a wygląda na ważne, stoi w briefie jako „Nie wiem, czy to ważne”.
 - Aktualizacje pokazują krótką listę spraw zamiast raportów: dobre wiadomości, co czeka na Ciebie, co się robi i co nie działa, najwyżej 7 naraz. Powtórki i stan agentów zostają w Historii.
 - Aktualizacje pytają Cię tylko o to, czego nikt inny nie zrobi: płatności, zakupy, gust, cele, rzeczy nieodwracalne, Twoje dane. Resztę agent dostaje z powrotem do zrobienia, zgodnie z Twoimi zasadami.
 - Każdą kartę w Aktualizacjach sprawdza przed pokazaniem program i drugi, osobny sędzia: źródło, termin, Twoje późniejsze decyzje i rozmowy. Sprawa po terminie albo już rozstrzygnięta znika sama.

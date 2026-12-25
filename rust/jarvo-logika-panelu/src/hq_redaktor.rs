@@ -346,6 +346,11 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
 /// Wynik do obejrzenia opisany w porannym raporcie, a nie pytanie.
 static SKONCZONE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow").expect("stały wzorzec"));
+/// Wiersz decyzji, który naprawdę o coś prosi; reszta to notatki agenta.
+static PROSI: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b)")
+        .expect("stały wzorzec")
+});
 static KWOTA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\d[\d .,\u{a0}]*(?:k\b|tys|usd|usdt|usdc|eur|pln|zł|\$)|\$\s?\d").expect("stały wzorzec")
 });
@@ -855,10 +860,10 @@ fn nazwy_z_poczatku(tekst: &str) -> HashSet<String> {
         .collect()
 }
 
-/// Ta sama nazwa w odmianie: „Jarodeva” i „jarodev”.
+/// Ta sama nazwa w odmianie: „Jarodeva” i „jarodev”. „Termin” to zwykłe słowo, a nie odmiana „Terminal”.
 fn ta_sama_nazwa(a: &str, b: &str) -> bool {
     let (krotsza, dluzsza) = if a.len() <= b.len() { (a, b) } else { (b, a) };
-    krotsza.len() >= 4 && dluzsza.starts_with(krotsza) && dluzsza.len() - krotsza.len() <= 2
+    krotsza.len() >= 4 && krotsza != "termin" && dluzsza.starts_with(krotsza) && dluzsza.len() - krotsza.len() <= 2
 }
 
 /// Czy agent dostał już takie polecenie.
@@ -1956,8 +1961,41 @@ pub fn link_pytania(p: &Pytanie, zrodla: &[&str]) -> Option<String> {
         .or_else(|| STRONY.iter().find(|(n, _)| pl.contains(n)).map(|(_, a)| (*a).to_owned()))
 }
 
+/// Nazwy własne tekstu (wielką literą) i jego rdzenie: po nich strażnik poznaje, że o sprawie mówi już karta.
+struct Znany {
+    nazwy: Vec<String>,
+    slowa: HashSet<String>,
+    fakty: HashSet<String>,
+}
+
+/// Dane o właścicielu, o które tekst pyta (doświadczenie, miasto, LinkedIn).
+fn fakty_w(tekst: &str) -> HashSet<String> {
+    INNE_FAKTY.find_iter(&bez_ogonkow(tekst)).map(|m| m.as_str().to_owned()).collect()
+}
+
+impl Znany {
+    fn nowy(tekst: &str) -> Self {
+        Self {
+            nazwy: SLOWO
+                .find_iter(tekst)
+                .filter(|m| m.as_str().starts_with(char::is_uppercase))
+                .map(|m| bez_ogonkow(m.as_str()))
+                .collect(),
+            slowa: slowa_od(tekst, 4),
+            fakty: fakty_w(tekst),
+        }
+    }
+
+    fn mowi_o(&self, nazwy: &[String], slowa: &HashSet<String>, fakty: &HashSet<String>) -> bool {
+        (!nazwy.is_empty() && nazwy.iter().all(|n| self.nazwy.iter().any(|z| ta_sama_nazwa(n, z))))
+            || slowa.intersection(&self.slowa).count() >= 4
+            || fakty.intersection(&self.fakty).count() >= 2
+    }
+}
+
 /// Strażnik zgubionych: zdania z raportu, które wyglądają na ważne (pytanie do właściciela, nagroda z terminem,
 /// skończona misja), a nie mówi o nich żadna karta ani polecenie (`znane`). `dawne`: starsze raporty tego źródła.
+/// Najwyżej trzy z raportu: najpierw skończone, potem z terminem przed jutrem, potem z kwotą.
 pub fn moze_wazne(
     w: &Wpis,
     pytania: &[String],
@@ -1970,44 +2008,64 @@ pub fn moze_wazne(
         let l = l.replace(['*', '`'], "");
         l.trim_start_matches(|c: char| c.is_ascii_digit() || " .)•-!".contains(c)).trim().to_owned()
     };
-    let znane: Vec<HashSet<String>> = znane.iter().map(|t| slowa_od(t, 4)).collect();
+    let mut znane: Vec<Znany> = znane.iter().map(|t| Znany::nowy(t)).collect();
     let bylo: Vec<HashSet<String>> = dawne.iter().flat_map(|t| t.lines()).map(rdzenie).collect();
     let nowa = |l: &str| {
         let s = rdzenie(l);
         !bylo.iter().any(|b| s.intersection(b).count() as f64 >= POKRYTE * s.len() as f64)
     };
-    let wiersze = w
-        .tekst
-        .lines()
-        .filter(|l| SKONCZONE.is_match(l) || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && !l.starts_with('|')))
-        .filter(|l| nowa(l));
-    let mut widziane: Vec<HashSet<String>> = Vec::new();
+    let dzien = z_data(w.ts, "");
+    let termin = |l: &str| termin_ze_zrodla(l, &format!("{}\n{l}", dzien.trim_end()));
+    // „Sprawa”: pierwsze słowo nagłówka też bywa nazwą („Japonia: misja zakończona”)
+    let naglowka = |l: &str| {
+        l.split(": ")
+            .next()
+            .filter(|n| n.chars().count() <= 60 && *n != l)
+            .map(|n| pelne_nazwy(&format!("Sprawa {n}")))
+            .unwrap_or_default()
+    };
+    let pyta = pytania.iter().map(|l| czysty(l)).filter(|l| PROSI.is_match(l));
+    let wiersze = w.tekst.lines().filter(|l| !l.starts_with('|') && nowa(l)).map(czysty).filter(|l| {
+        // wiersz zbiorczy („nowe w bazie: …”) nie ma nazwy w nagłówku
+        SKONCZONE.is_match(l)
+            || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && termin(l).is_some() && !naglowka(l).is_empty())
+    });
+    let mut kandydaci: Vec<(u8, String)> = pyta
+        .chain(wiersze)
+        .filter(|l| !NA_NIBY.is_match(l) && !termin(l).is_some_and(|t| t < teraz))
+        .map(|l| {
+            let waga = match () {
+                () if SKONCZONE.is_match(&l) => 0,
+                () if termin(&l).is_some_and(|t| t - teraz < 86400.0) => 1,
+                () if KWOTA.is_match(&l) => 2,
+                () => 3,
+            };
+            (waga, l)
+        })
+        .collect();
+    kandydaci.sort_by_key(|(waga, _)| *waga);
     let mut wynik = Vec::new();
-    for l in pytania.iter().map(String::as_str).chain(wiersze).map(czysty) {
-        let naglowek = l.split(": ").next().filter(|n| n.chars().count() <= 60 && *n != l);
-        let mut nazwy = naglowek.map(nazwy_od_poczatku).unwrap_or_default();
+    for (_, l) in kandydaci {
+        let mut nazwy = naglowka(&l);
         if nazwy.is_empty() {
-            nazwy = nazwy_od_poczatku(&l);
+            nazwy = pelne_nazwy(&l);
         }
+        let (fakty, jedna) = (fakty_w(&l), std::slice::from_ref::<String>);
+        // jedno wspólne słowo („Program”) w innej rozmowie nie znaczy, że sprawę odpuścił
+        let odpuscil = |n: &String| dopiski.iter().any(|d| odpuszcza(d, jedna(n)));
         let slowa = slowa_od(&l, 4);
-        let ta_sama = |z: &HashSet<String>| match nazwy.is_empty() {
-            true => slowa.intersection(z).count() >= 3,
-            false => !nazwy.is_disjoint(z),
-        };
         if slowa.len() < 3
-            || NA_NIBY.is_match(&l)
-            || znane.iter().any(ta_sama)
-            || widziane.iter().any(ta_sama)
-            || odpuszczone(&l, dopiski)
-            || odpuszczone(&format!("Sprawa {}", naglowek.unwrap_or_default()), dopiski)
-            || termin_ze_zrodla(&l, &format!("{}\n{l}", z_data(w.ts, "").trim_end())).is_some_and(|t| t < teraz)
+            || znane.iter().any(|z| z.mowi_o(&nazwy, &slowa, &fakty))
+            || (!nazwy.is_empty() && nazwy.iter().all(odpuscil))
         {
             continue;
         }
-        widziane.push(slowa);
+        znane.push(Znany::nowy(&l));
         wynik.push(skroc(&l, 220));
+        if wynik.len() == 3 {
+            break;
+        }
     }
-    wynik.truncate(2);
     wynik
 }
 
@@ -3237,6 +3295,24 @@ mod testy {
         assert_eq!(zamkniete("J1"), [(3, Stan::Odlozona)]);
         assert!(zamkniete("J2").is_empty(), "mówi o czym innym");
         assert!(zamkniete("J3").is_empty());
+    }
+
+    #[test]
+    fn straznik_pokazuje_zgubione_a_nie_powtarza_kart() {
+        let pokaz = |tekst: &str, pytania: &[&str], znane: &[&str]| {
+            let m = |l: &[&str]| l.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>();
+            moze_wazne(&wpis("a", "jarvo-hacker", tekst), &m(pytania), &[], &m(znane), &[], TERAZ)
+        };
+        let karta = "Weryfikacja Kaggle. Konkurs OOBE. Czy Hacker ma założyć portfel Steve Capital i wpłacić 20 USDC? Termin jutro.";
+        let t3 = "Terminal 3 (submisja): budujemy czy odpuszczamy? Brak projektu i konta Developer Platform.";
+        let oobe = "OOBE: fundujemy portfel agenta Steve Capital (min. 20 USDC w SOL) czy odpuszczamy?";
+        // „Termin” z karty to nie nazwa „Terminal”
+        assert_eq!(pokaz("", &[oobe, t3], &[karta]), [t3.to_owned()]);
+        let pico = "Build with AI, PICO Space Program (65 000 USD, ocena 9): rejestracja czeka na pole Discord, podaj handle z sejfu.";
+        assert_eq!(pokaz("", &[pico], &[karta]).len(), 1);
+        let misja = "Japonia: misja zakończona, 5 zadań gotowych: praca z przeprowadzką, legalny pobyt i praca z Polski.";
+        assert_eq!(pokaz(&format!("• {misja}"), &[pico], &[karta])[0], misja, "skończona misja stoi pierwsza");
+        assert!(pokaz("", &["brak, żadna strategia nie spełnia progów kwalifikacji."], &[]).is_empty(), "notatka o nic nie prosi");
     }
 
     #[test]
