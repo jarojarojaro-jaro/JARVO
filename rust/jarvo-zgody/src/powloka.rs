@@ -2274,6 +2274,25 @@ pub fn sed(argi: &[Arg]) -> (&'static str, Vec<Arg>, bool) {
     }
 }
 
+/// Opcja, z którą odczyt gita uruchamia program albo pisze do pliku. Git przyjmuje też skrót długiej opcji
+/// (`--open=program`), a `git grep` kilka krótkich razem (`-nOprogram`).
+fn git_opcja_z_dzialaniem(sub: &str, opcja: &str) -> bool {
+    if opcja.starts_with("--") {
+        let nazwa = opcja.split('=').next().unwrap_or(opcja);
+        return ["--output", "--open-files-in-pager", "--ext-diff"]
+            .iter()
+            .any(|p| opcja.starts_with(p) || (nazwa.len() > 2 && p.starts_with(nazwa)));
+    }
+    // po -e, -f, -A, -B, -C i -m reszta słowa jest wartością tej opcji
+    opcja.starts_with("-O")
+        || (sub == "grep"
+            && opcja.starts_with('-')
+            && opcja[1..]
+                .chars()
+                .take_while(|c| !"efABCm".contains(*c))
+                .any(|c| c == 'O'))
+}
+
 pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
     let mut i = 0usize;
     while i < teksty.len() && teksty[i].as_deref().unwrap_or("").starts_with('-') {
@@ -2297,9 +2316,7 @@ pub fn git_odczyt(teksty: &[Option<String>]) -> bool {
     let reszta = &teksty[i + 1..];
     if reszta.iter().any(|r| match r {
         None => true,
-        Some(s) => ["--output", "-O", "--open-files-in-pager", "--ext-diff"]
-            .iter()
-            .any(|p| s.starts_with(*p)),
+        Some(s) => git_opcja_z_dzialaniem(sub, s),
     }) {
         return false;
     }

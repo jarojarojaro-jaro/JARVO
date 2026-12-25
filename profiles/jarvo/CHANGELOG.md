@@ -5,6 +5,7 @@
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.
 - Obce narzędzie, które płaci pod niewinną nazwą, w zagnieżdżonym wywołaniu albo z mylącym opisem, też pyta o zgodę, a prośba pokazuje największą kwotę, nie mniejszą.
+- `git grep` z opcją, która uruchamia program, nie przechodzi już bez pytania jako zwykły odczyt, także zapisana skrótem.
 - Strażnik kasowania sprawdza przy `{01..03}` dokładnie te pliki, które skasuje powłoka (01, 02, 03).
 - Dwa zadania naraz nie zajmą już tego samego telefonu, a rezerwacja jednego telefonu nie gubi rezerwacji drugiego.
 - Panel i polecenie `jarvo komputer` nie zgłaszają już działającego Komputera jako wyłączonego, gdy katalog tymczasowy z ustawień nie istnieje.
