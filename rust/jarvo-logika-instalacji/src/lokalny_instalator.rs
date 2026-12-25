@@ -536,10 +536,10 @@ fn basename(s: &str) -> &str {
 }
 
 fn bez_gguf(s: &str) -> String {
-    if s.len() >= 5 && s[s.len() - 5..].eq_ignore_ascii_case(".gguf") {
-        s[..s.len() - 5].to_owned()
-    } else {
-        s.to_owned()
+    // zakres nie musi trafić na granicę litery: nazwa pliku bywa spoza ASCII
+    match s.len().checked_sub(5).and_then(|i| s.split_at_checked(i)) {
+        Some((rdzen, koniec)) if koniec.eq_ignore_ascii_case(".gguf") => rdzen.to_owned(),
+        _ => s.to_owned(),
     }
 }
 
@@ -8472,6 +8472,15 @@ mod testy {
         let plan_slaby = plan_instalacji(&mut a, &repo(), Some(&slaby), "", None, &mut przerwanie).unwrap();
         assert_eq!(plan_slaby["mozliwy"].as_bool(), Some(false));
         assert!(plan_slaby["powod"].as_str().unwrap().contains("za mało pamięci"));
+    }
+
+    #[test]
+    fn nazwa_modelu_spoza_ascii_nie_wywraca_programu() {
+        // „ł” zaczyna się bajt przed miejscem, w którym zaczynałoby się „.gguf”
+        assert_eq!(wykryj_kwantyzacje("modeł-abc"), "modeł-abc");
+        assert_eq!(wykryj_kwantyzacje("modełabcd"), "modełabcd");
+        assert_eq!(wykryj_kwantyzacje("modeł.GGUF"), "modeł");
+        assert_eq!(wykryj_kwantyzacje("ł"), "ł");
     }
 
     #[test]
