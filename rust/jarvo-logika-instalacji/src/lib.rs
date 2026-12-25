@@ -30,7 +30,6 @@ pub mod pobieracz;
 pub mod programy_floty;
 pub mod przy_uzyciu;
 pub mod sesje_omp;
-pub mod silniki;
 pub mod srodowisko;
 pub mod stan;
 pub mod telefon;

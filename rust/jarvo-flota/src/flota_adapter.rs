@@ -1,4 +1,4 @@
-use std::collections::{HashSet, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -7,12 +7,10 @@ use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{prawdziwa, typ_pythona};
-use jarvo_fundament::sciezka::{tekst, tekst_sciezki, zlacz_wiele};
+use jarvo_fundament::sciezka::{tekst, tekst_sciezki};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{limit_czasu, sprawdz_przerwanie, system};
-use jarvo_logika_instalacji::flota::{
-    self, MiejsceInstalacji, OpcjeFloty, WynikBuildu, ZaleznosciFloty, ZaleznosciProfili,
-};
+use jarvo_logika_instalacji::flota::{self, OpcjeFloty, ZaleznosciFloty, ZaleznosciProfili};
 use jarvo_logika_instalacji::lekki_profil;
 use jarvo_logika_instalacji::local_ai::{self, BrakModeli, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::srodowisko;
@@ -37,39 +35,6 @@ pub fn instaluj(u: &Uklad, env: &Value, bez_zrodel: &[String]) -> Result<Value, 
 /// `Swiat::flota_potwierdz_restart_panelu` jest ignorowany).
 pub fn potwierdz_restart_panelu(u: &Uklad, odcisk: &str) -> Result<(), Blad> {
     flota::potwierdz_restart_panelu(u, odcisk).map(|_| ())
-}
-
-/// Opcje, które zna natywny build (`jarvo_build`): wszystkie z `jarvo skrypt build` c69cbc2b.
-const OPCJE_BUILDU_NATYWNE: [&str; 18] = [
-    "--out",
-    "--hermes-src",
-    "--cache",
-    "--local-src",
-    "--env-file",
-    "--wybor-modelu",
-    "--uklad",
-    "--system",
-    "--dane",
-    "--repo-dir",
-    "--runtime-build-dir",
-    "--bin-dir",
-    "--tools-dir",
-    "--py",
-    "--node-modules",
-    "--chrome",
-    "--agent",
-    "--bez-zrodla",
-];
-
-/// `argv_buildu` i `argv_instalacji` zaczynają się od `[python, "-P", <app>/scripts/<skrypt>]`; skrzynie natywne
-/// biorą argumenty po nazwie skryptu.
-fn argumenty_po_skrypcie<'a>(app: &Path, argv: &'a [String], skrypt: &str) -> &'a [String] {
-    let sciezka = tekst(&zlacz_wiele(app, &["scripts", skrypt]));
-    if argv.len() >= 3 && argv[2] == sciezka {
-        &argv[3..]
-    } else {
-        argv
-    }
 }
 
 /// Log, który przed pracą i przy każdej linii sprawdza limit i przerwanie. Skrzynie pracują w tym procesie, więc nie da
@@ -100,15 +65,13 @@ fn z_limitem<'a>(
     })
 }
 
-/// Wykonuje natywną skrzynię (`jarvo_build` albo `jarvo_install_fleet`) z wcięciem i ogonem ostatnich 12 linii,
-/// jak `_strumien` w rdzeniu.
+/// Wykonuje natywną skrzynię (`jarvo_build` albo `jarvo_install_fleet`) z wcięciem i ogonem ostatnich 12 linii.
 fn wykonaj_natywnie(
     app: &Path,
     argv: &[String],
     env: &[(String, String)],
     log: &mut dyn FnMut(&str) -> Result<(), Blad>,
     wciecie: &str,
-    skrypt: &str,
     wykonaj: impl FnOnce(
         &Path,
         &[String],
@@ -116,7 +79,6 @@ fn wykonaj_natywnie(
         &mut dyn FnMut(&str) -> Result<(), Blad>,
     ) -> Result<i32, Blad>,
 ) -> Result<(i32, Vec<String>), Blad> {
-    let argumenty = argumenty_po_skrypcie(app, argv, skrypt);
     let mut ogon: VecDeque<String> = VecDeque::new();
     let mut blad_logu: Option<Blad> = None;
     let wynik = {
@@ -134,7 +96,7 @@ fn wykonaj_natywnie(
                 }
             }
         };
-        wykonaj(app, argumenty, env, &mut log_skrzyni)
+        wykonaj(app, argv, env, &mut log_skrzyni)
     };
     if let Some(e) = blad_logu {
         return Err(e);
@@ -198,28 +160,6 @@ impl ZaleznosciFloty<Blad> for Floty {
         flota::python_floty(u, hermes_py)
     }
 
-    fn opcje_buildu(
-        &mut self,
-        _python: &Path,
-        _build_py: &Path,
-        _env: &[(String, String)],
-        _cwd: &Path,
-    ) -> Result<HashSet<String>, Blad> {
-        Ok(OPCJE_BUILDU_NATYWNE.iter().map(|s| (*s).to_owned()).collect())
-    }
-
-    fn argv_buildu(
-        &mut self,
-        u: &Uklad,
-        app: &Path,
-        checkout: &Path,
-        python: &Path,
-        py_floty: &Path,
-        znane: &HashSet<String>,
-    ) -> Result<WynikBuildu, Blad> {
-        flota::argv_buildu(u, app, checkout, python, py_floty, znane)
-    }
-
     fn pierwsza_instalacja(&mut self, u: &Uklad) -> Result<bool, Blad> {
         Ok(flota::pierwsza_instalacja(u))
     }
@@ -269,14 +209,14 @@ impl ZaleznosciFloty<Blad> for Floty {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
         let mut log = z_limitem(log, "budowa floty", czas, przerwanie)?;
-        wykonaj_natywnie(app, argv, env, &mut log, "    ", "build.py", |app, argv, env, log| {
+        wykonaj_natywnie(app, argv, env, &mut log, "    ", |app, argv, env, log| {
             jarvo_build::wykonaj(app, argv, env, log)
         })
     }
 
     fn wykonaj_instalacje(
         &mut self,
-        miejsce: MiejsceInstalacji<'_>,
+        app: &Path,
         argv: &[String],
         env: &[(String, String)],
         log: &mut dyn FnMut(&str) -> Result<(), Blad>,
@@ -284,15 +224,9 @@ impl ZaleznosciFloty<Blad> for Floty {
         przerwanie: &mut dyn FnMut() -> io::Result<()>,
     ) -> Result<(i32, Vec<String>), Blad> {
         let mut log = z_limitem(log, "instalacja floty", czas, przerwanie)?;
-        wykonaj_natywnie(
-            miejsce.app,
-            argv,
-            env,
-            &mut log,
-            "  ",
-            "install_fleet.py",
-            |app, argv, env, log| jarvo_install_fleet::wykonaj(app, argv, env, log),
-        )
+        wykonaj_natywnie(app, argv, env, &mut log, "  ", |app, argv, env, log| {
+            jarvo_install_fleet::wykonaj(app, argv, env, log)
+        })
     }
 
     fn przygotuj_powloki(&mut self, u: &Uklad, agenci: &[String]) -> Result<(), Blad> {
