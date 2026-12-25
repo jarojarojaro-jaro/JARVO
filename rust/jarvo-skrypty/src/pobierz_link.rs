@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 #[cfg(not(unix))]
 use std::net::ToSocketAddrs;
 use std::path::{Path, PathBuf};
@@ -588,6 +588,11 @@ fn ip_global(ip: IpAddr) -> bool {
             }
             let s = v.segments();
             let pierwszy = s[0];
+            // NAT64: w ostatnich 32 bitach siedzi adres IPv4, na który naprawdę trafi połączenie.
+            if s[..6] == [0x64, 0xff9b, 0, 0, 0, 0] {
+                let [.., a, b, c, d] = v.octets();
+                return ip_global(IpAddr::from([a, b, c, d]));
+            }
             if (pierwszy & 0xfe00) == 0xfc00 {
                 return false;
             }
@@ -704,9 +709,10 @@ fn adresy_hosta(host: &str) -> Result<Vec<String>, BladLink> {
     Ok(adresy)
 }
 
-fn adres_publiczny(host: &str) -> Result<(), BladLink> {
-    let adresy = adresy_hosta(host)?;
-    for a in adresy {
+/// Adresy hosta, gdy wszystkie są publiczne; połączenie idzie dokładnie na nie, bez drugiego pytania DNS.
+fn adresy_publiczne(host: &str) -> Result<Vec<IpAddr>, BladLink> {
+    let mut wynik = Vec::new();
+    for a in adresy_hosta(host.trim_matches(['[', ']']))? {
         let bez = a.split('%').next().unwrap_or(a.as_str());
         let ip: IpAddr = match bez.parse() {
             Ok(ip) => ip,
@@ -717,8 +723,9 @@ fn adres_publiczny(host: &str) -> Result<(), BladLink> {
                 "{host} to adres w sieci lokalnej ({a}): takich linków nie pobieram"
             )));
         }
+        wynik.push(ip);
     }
-    Ok(())
+    Ok(wynik)
 }
 
 fn blad_http(host: &str, kod: u16) -> BladLink {
@@ -736,28 +743,30 @@ fn blad_http(host: &str, kod: u16) -> BladLink {
     }
 }
 
-fn urljoin(base: &str, rel: &str) -> String {
-    match url::Url::parse(base).and_then(|b| b.join(rel)) {
-        Ok(u) => u.to_string(),
-        Err(_) => rel.to_owned(),
-    }
-}
-
 fn pobierz(url: &str, akceptuj: &str) -> Result<(Vec<u8>, String, String), BladLink> {
-    let parts = urlsplit(url)?;
-    let host = parts.hostname.unwrap_or_default();
-    adres_publiczny(&host)?;
-    let agent = ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(CZAS_HTTP))
-        .timeout_read(Duration::from_secs(CZAS_HTTP))
-        .timeout_write(Duration::from_secs(CZAS_HTTP))
-        .redirects(0)
-        .build();
-    let mut biezacy = url.to_owned();
+    // Ten sam rozebrany adres idzie do kontroli i do połączenia: dwa parsery różnie czytają `http://127.0.0.1\@host/`.
+    let mut biezacy = url::Url::parse(url)
+        .map_err(|e| BladLink::zwykly(format!("zły adres {}: {e}", skroc(url, 80))))?;
     let mut przekierowan = 0usize;
     loop {
+        if !matches!(biezacy.scheme(), "http" | "https") {
+            return Err(BladLink::zwykly(format!("nieobsługiwany adres: {}", skroc(biezacy.as_str(), 80))));
+        }
+        let host = biezacy.host_str().unwrap_or("").to_owned();
+        let port = biezacy.port_or_known_default().unwrap_or(443);
+        let adresy: Vec<SocketAddr> = adresy_publiczne(&host)?
+            .into_iter()
+            .map(|ip| SocketAddr::new(ip, port))
+            .collect();
+        let agent = ureq::AgentBuilder::new()
+            .timeout_connect(Duration::from_secs(CZAS_HTTP))
+            .timeout_read(Duration::from_secs(CZAS_HTTP))
+            .timeout_write(Duration::from_secs(CZAS_HTTP))
+            .redirects(0)
+            .resolver(move |_: &str| Ok(adresy.clone()))
+            .build();
         let req = agent
-            .get(&biezacy)
+            .request_url("GET", &biezacy)
             .set("User-Agent", UA)
             .set("Accept", akceptuj)
             .set("Accept-Language", "pl,en;q=0.8");
@@ -783,22 +792,19 @@ fn pobierz(url: &str, akceptuj: &str) -> Result<(Vec<u8>, String, String), BladL
                 Some(l) => l.to_owned(),
                 None => return Err(blad_http(&host, status)),
             };
-            let nowy = urljoin(&biezacy, &location);
-            let u = urlsplit(&nowy)?;
-            if !matches!(u.scheme.as_str(), "http" | "https")
-                || u.hostname.as_deref().is_none_or(str::is_empty)
-            {
-                return Err(BladLink::zwykly(format!(
-                    "przekierowanie na nieobsługiwany adres: {}",
-                    skroc(&nowy, 80)
-                )));
-            }
-            adres_publiczny(u.hostname.as_deref().unwrap_or(""))?;
+            biezacy = match biezacy.join(&location) {
+                Ok(nowy) => nowy,
+                Err(_) => {
+                    return Err(BladLink::zwykly(format!(
+                        "przekierowanie na nieobsługiwany adres: {}",
+                        skroc(&location, 80)
+                    )));
+                }
+            };
             przekierowan += 1;
             if przekierowan > 10 {
                 return Err(blad_http(&host, status));
             }
-            biezacy = nowy;
             continue;
         }
         if status >= 300 {
@@ -825,7 +831,7 @@ fn pobierz(url: &str, akceptuj: &str) -> Result<(Vec<u8>, String, String), BladL
                 MAX_BAJTOW / 1_000_000
             )));
         }
-        return Ok((dane, typ, biezacy));
+        return Ok((dane, typ, biezacy.into()));
     }
 }
 
@@ -2233,4 +2239,30 @@ pub fn uruchom(argv: &[String]) -> i32 {
     wynik.insert("uwaga".to_owned(), Value::String(UWAGA.to_owned()));
     println!("{}", json_zwiezly(&Value::Object(wynik)));
     if wszystkie_ok { 0 } else { 1 }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn kontrola_dotyczy_hosta_z_ktorym_sie_laczymy() {
+        // Dla przeglądarek i `url` hostem jest tu 127.0.0.1, a część po `@` to ścieżka.
+        for adres in [r"http://127.0.0.1\@example.com/", "http://[::1]:9/", "http://2130706433/"] {
+            let blad = pobierz(adres, "*/*").unwrap_err();
+            assert!(
+                matches!(&blad, BladLink::Zwykly(t) if t.contains("sieci lokalnej")),
+                "{adres}: {blad:?}"
+            );
+        }
+        let blad = pobierz("file:///etc/hostname", "*/*").unwrap_err();
+        assert!(matches!(&blad, BladLink::Zwykly(t) if t.contains("nieobsługiwany")), "{blad:?}");
+    }
+
+    #[test]
+    fn nat64_do_sieci_lokalnej_nie_jest_publiczny() {
+        assert!(!ip_global("64:ff9b::7f00:1".parse().unwrap()));
+        assert!(!ip_global("64:ff9b::a00:1".parse().unwrap()));
+        assert!(ip_global("64:ff9b::808:808".parse().unwrap()));
+    }
 }
