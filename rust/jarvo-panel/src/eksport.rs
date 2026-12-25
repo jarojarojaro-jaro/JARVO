@@ -892,7 +892,9 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
     let baza2 = baza.clone();
     let _ = spawn_blocking(move || sprzataj_porzucone_eksporty(&baza2, None)).await;
     let tmpdir = baza.join(losowy_hex(6));
-    if fs::create_dir_all(&tmpdir).is_err() {
+    // Znacznik od razu: gdy eksport urwie się przed startem ffmpeg, pierwszy eksport po restarcie panelu posprząta katalog.
+    if fs::create_dir_all(&tmpdir).is_err() || zapisz_eksport(&tmpdir, Path::new(""), None).is_err() {
+        usun_katalog(&tmpdir);
         return blad_500();
     }
     let _stan2 = stan.clone();
@@ -1560,5 +1562,120 @@ async fn run_ujecie(
         if fs::write(&tmp, stary.as_bytes()).is_ok() {
             let _ = anim::zastap(&tmp, &par);
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Eksport jest jeden naraz na proces, więc testy eksportu też idą po kolei.
+    static EKSPORT: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    struct Proba {
+        _dom: tempfile::TempDir,
+        stan: Arc<Stan>,
+        film: PathBuf,
+    }
+
+    impl Proba {
+        /// Trzysekundowy film w katalogu floty albo `None`, gdy maszyna nie ma ffmpeg.
+        fn nowa() -> Option<Self> {
+            let narzedzia = tools();
+            let (Some(ffmpeg), Some(_)) = (narzedzia.ffmpeg, narzedzia.ffprobe) else {
+                eprintln!("pominięte: brak ffmpeg");
+                return None;
+            };
+            let dom = tempfile::tempdir().unwrap();
+            let home = fs::canonicalize(dom.path()).unwrap();
+            let stan = Arc::new(Stan {
+                jarvo_dir: home.join("jarvo"),
+                plugin_dir: home.join("wtyczka"),
+                home,
+            });
+            let film = stan.jarvo_dir.join("workspaces").join("film.mp4");
+            fs::create_dir_all(film.parent().unwrap()).unwrap();
+            let ok = std::process::Command::new(ffmpeg)
+                .args([
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=s=128x128:r=24:d=3",
+                ])
+                .arg(&film)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+            Some(Self { _dom: dom, stan, film })
+        }
+
+        /// Prośba o eksport filmu, w którym kamera robi „Odjazd” ze spoczynku, a potem się przesuwa.
+        async fn eksport(&self) -> (u16, Value) {
+            let film = tekst_sciezki(&self.film);
+            let cialo = json!({
+                "path": film,
+                "texts": [],
+                "project": {
+                    "canvas": {"w": 128, "h": 128, "fps": 24},
+                    "clips": [{"src": film, "in": 0, "out": 3}],
+                    "typo": {"bloki": [
+                        {"start": 0, "end": 1, "slowa": [{"tekst": "Raz"}], "kamera": {"ruch": "odjazd"}},
+                        {"start": 1.5, "end": 3, "slowa": [{"tekst": "Dwa"}], "kamera": {"ruch": "przesuniecie"}},
+                    ]},
+                },
+            });
+            let prosba = Request::new(axum::body::Body::from(cialo.to_string()));
+            let odp = edit_export(State(self.stan.clone()), prosba).await;
+            let status = odp.status().as_u16();
+            let bajty = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+            (status, serde_json::from_slice(&bajty).unwrap_or(Value::Null))
+        }
+
+        fn katalogi_eksportu(&self) -> Vec<PathBuf> {
+            let Ok(wpisy) = fs::read_dir(self.stan.jarvo_dir.join("state").join("edytor")) else {
+                return Vec::new();
+            };
+            wpisy.map(|w| w.unwrap().path()).collect()
+        }
+    }
+
+    #[tokio::test]
+    async fn eksport_filmu_z_odjazdem_kamery() {
+        let _kolejka = EKSPORT.lock().await;
+        let Some(p) = Proba::nowa() else { return };
+        let (status, widok) = p.eksport().await;
+        assert_eq!(status, 200, "{widok}");
+        let job = szukaj_joba(widok["id"].as_str().unwrap()).unwrap();
+        while job_get(&job, "ended").is_none() {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        let widok = job_view(&job);
+        assert_eq!(widok["state"], "done", "{widok}");
+        let gotowy = crate::media::probe(Path::new(widok["out"].as_str().unwrap()));
+        assert!((float_py(&gotowy["duration"]).unwrap() - 3.0).abs() < 0.1, "{gotowy}");
+    }
+
+    #[tokio::test]
+    async fn porzucony_eksport_da_sie_posprzatac() {
+        let _kolejka = EKSPORT.lock().await;
+        let Some(p) = Proba::nowa() else { return };
+        // Klient rozłącza się, gdy eksport dopiero czyta film.
+        tokio::select! {
+            biased;
+            odp = p.eksport() => panic!("eksport przygotowany bez czekania: {odp:?}"),
+            () = async {
+                while p.katalogi_eksportu().is_empty() {
+                    tokio::task::yield_now().await;
+                }
+            } => {}
+        }
+        let zostalo = p.katalogi_eksportu();
+        let inny_panel = i64::from(std::process::id()) + 1;
+        let usuniete = sprzataj_porzucone_eksporty(&p.stan.jarvo_dir.join("state").join("edytor"), Some(inny_panel));
+        assert_eq!(usuniete, zostalo);
+        assert!(p.katalogi_eksportu().is_empty());
     }
 }

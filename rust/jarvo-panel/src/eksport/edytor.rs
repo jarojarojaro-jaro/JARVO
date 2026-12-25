@@ -1318,6 +1318,7 @@ fn kamera_ruchy(typo: &Typo) -> Vec<(&Blok, KameraRuch)> {
 
 fn kamera_stan(odc: &[OdcinekKamery], t: f64) -> (f64, f64, f64) {
     let mut stan = (0.0f64, 0.0f64, 0.0f64);
+    // Odcinek może zacząć się skokiem (odjazd ze spoczynku), więc liczymy od jego początku, nie od poprzedniego.
     for o in odc {
         if t < o.a {
             break;
@@ -1329,9 +1330,9 @@ fn kamera_stan(odc: &[OdcinekKamery], t: f64) -> (f64, f64, f64) {
         };
         let e = kamera_krzywa(&o.krzywa, p);
         stan = (
-            stan.0 + (o.s1.0 - o.s0.0) * e,
-            stan.1 + (o.s1.1 - o.s0.1) * e,
-            stan.2 + (o.s1.2 - o.s0.2) * e,
+            o.s0.0 + (o.s1.0 - o.s0.0) * e,
+            o.s0.1 + (o.s1.1 - o.s0.1) * e,
+            o.s0.2 + (o.s1.2 - o.s0.2) * e,
         );
     }
     stan
@@ -2321,4 +2322,23 @@ pub fn zakres_strony(proj: &Value, c: &Value) -> Option<(f64, f64)> {
     let out = super::util::float_py(out_v)?;
     let in_ = super::util::float_py(in_v)?;
     Some((py_round(od, 3), py_round(od + out - in_, 3)))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn odjazd_ze_spoczynku() {
+        let typo = json!({"bloki": [
+            {"start": 0, "end": 1, "slowa": [{"tekst": "Raz"}], "kamera": {"ruch": "odjazd"}},
+            {"start": 1.5, "end": 3, "slowa": [{"tekst": "Dwa"}], "kamera": {"ruch": "przesuniecie"}},
+        ]});
+        let odc = kamera_odcinki(&normalize_typo(Some(&typo), 3.0));
+        assert!(odc[0].s0.0 > 0.0, "odjazd zaczyna się z bliska");
+        assert_eq!(kamera_stan(&odc[..1], 0.0), odc[0].s0);
+        assert_eq!(kamera_stan(&odc[..1], 1.0), (0.0, 0.0, 0.0));
+        assert_eq!(odc[1].s0, (0.0, 0.0, 0.0));
+    }
 }
