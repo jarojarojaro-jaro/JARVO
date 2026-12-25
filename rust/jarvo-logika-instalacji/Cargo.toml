@@ -12,6 +12,7 @@ caseless = "0.2"
 chrono.workspace = true
 fancy-regex.workspace = true
 flate2.workspace = true
+getrandom.workspace = true
 jarvo-fundament.workspace = true
 liblzma.workspace = true
 regex.workspace = true

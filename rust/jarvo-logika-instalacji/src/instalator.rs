@@ -5763,21 +5763,12 @@ pub fn dopisz_dziennik(logi: &Path, tresc: &str) -> io::Result<()> {
     f.write_all(tresc.as_bytes())
 }
 
-fn token_hex(ile: usize) -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut wynik = String::with_capacity(ile * 2);
-    let mut licznik = 0u64;
-    while wynik.len() < ile * 2 {
-        let stan = std::collections::hash_map::RandomState::new();
-        let mut h = stan.build_hasher();
-        h.write_u64(licznik);
-        h.write_u128(SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
-        let x = h.finish();
-        wynik.push_str(&format!("{x:016x}"));
-        licznik += 1;
-    }
-    wynik.truncate(ile * 2);
-    wynik
+/// `secrets.token_hex(ile)`: bajty z generatora losowego systemu.
+fn token_hex(ile: usize) -> Result<String, Blad> {
+    let mut bajty = vec![0u8; ile];
+    getrandom::getrandom(&mut bajty)
+        .map_err(|e| Blad::komunikat(Rodzaj::System, format!("brak losowych bajtów: {e}")))?;
+    Ok(jarvo_fundament::skrot::hex(&bajty))
 }
 
 fn ustaw_w_objekcie(obj: &mut Value, klucz: &str, wartosc: Value) {
@@ -6661,7 +6652,7 @@ impl Stan {
         let port = port_api(&self.u, Some(&env_map))?.to_string();
         let mut co: Vec<String> = Vec::new();
         if !klucz_api_dobry(wartosci.get("API_SERVER_KEY").map(String::as_str).unwrap_or("")) {
-            tekst = ustaw_w_env(&tekst, "API_SERVER_KEY", &token_hex(32));
+            tekst = ustaw_w_env(&tekst, "API_SERVER_KEY", &token_hex(32)?);
             co.push("klucz API bramy".to_owned());
         }
         if wartosci
