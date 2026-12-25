@@ -50,6 +50,7 @@ Object.assign(SLOWNIK.pl, {
   "akt.dzis": "dziś {g}", "akt.jutro_g": "jutra {g}", "akt.dzis_do": "dziś {g}", "akt.wczoraj": "wczoraj {g}",
   "akt.dawno": "Starsze", "akt.odlozone": "Odłożone", "akt.zalatwione": "Załatwione",
   "akt.cytat": "Aktualizacje",
+  "akt.cytat_naglowek": "cytat z wcześniejszej rozmowy:",
 });
 Object.assign(SLOWNIK.en, {
   "rap.filtr": "Agent", "rap.wszystkie": "All", "rap.nowy": "new", "rap.blad": "routine failed",
@@ -90,6 +91,7 @@ Object.assign(SLOWNIK.en, {
   "akt.dzis": "today {g}", "akt.jutro_g": "tomorrow {g}", "akt.dzis_do": "today {g}", "akt.wczoraj": "yesterday {g}",
   "akt.dawno": "Older", "akt.odlozone": "For later", "akt.zalatwione": "Done",
   "akt.cytat": "Updates",
+  "akt.cytat_naglowek": "quote from an earlier conversation:",
 });
 
 const DZIEN_MAKS = 100;                 // raportów jednego dnia na jedną odpowiedź (rutyny dają kilka dziennie)
@@ -442,7 +444,8 @@ const jutroRano = (teraz = Date.now() / 1000) => granicyDnia(kluczDnia(teraz)).p
 // wiadomość do agenta: cytat sprawy i pytania, pod nim odpowiedź
 // ruch jego ręką kończy „Zrobione”, a nie „Tak”: „Tak” na „Czy podłączysz telefon?” brzmiało jak obietnica
 const slowoAkt = (p, odp) => (odp === "tak" ? T(p && p.powod === "reka" ? "akt.zrobione" : "akt.tak") : odp === "nie" ? T("akt.nie") : odp);
-const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
+// pierwsza linia to nagłówek wklejki (wklejka::NAPISY): po nim pamięć odróżnia pytanie z karty od słów właściciela
+const tekstOdpowiedzi = (k, p, odp) => `> ${T("akt.cytat_naglowek")}\n> ${T("akt.cytat")}: ${jezykAkt(k.tytul)}\n${[].concat(p || []).map((x) => `> ${jezykAkt(x)}\n`).join("")}\n${slowoAkt([].concat(p || [])[0], odp)}${odp === "tak" || odp === "nie" ? "." : ""}`;
 const obrazek = (l) => /\.(png|jpe?g|webp|gif|avif)$/i.test(l || "");
 
 // ------------------------------------------------------------------------------------------------- lista

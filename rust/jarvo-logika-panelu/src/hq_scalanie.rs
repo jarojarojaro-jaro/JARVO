@@ -281,6 +281,17 @@ pub enum BladCzytnika<E> {
 
 /// Początek linii, którą panel dokleja do dopisku (`czytnik::z_przypomnieniem`); dalej stoi numer przebiegu dopisku.
 pub const ZNAK_DOPISKU: &str = "[Panel: dopisek w trakcie pracy";
+/// Treść dopisku bez linii, które dokleja panel: to polecenie programu dla agenta, nie słowa właściciela.
+pub fn bez_dopisku(tekst: &str) -> String {
+    let mut out = tekst.to_owned();
+    while let Some(od) = out.find(ZNAK_DOPISKU) {
+        let koniec = out[od..].find('\n').map_or(out.len(), |n| od + n);
+        let poczatek = out[..od].trim_end_matches('\n').len();
+        out.replace_range(poczatek..koniec, "");
+    }
+    out
+}
+
 /// Ile wierszy trzyma jedna paczka historii.
 const PACZKA_WIERSZY: usize = 64;
 

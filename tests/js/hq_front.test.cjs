@@ -1207,12 +1207,12 @@ test("Aktualizacje: zdanie na górze listy, kiedy i do kiedy, wiadomość do age
   // termin bez godziny (23:59) nie udaje dokładnej godziny
   eq([terminAkt(ts("2026-12-24T16:59"), teraz), terminAkt(ts("2026-12-25T23:59"), teraz), terminAkt(ts("2026-12-30T04:59"), teraz)], ["do dziś 16:59", "do jutra", "do 30 gru 04:59"]);
   const karta = { tytul: { pl: "Konkurs OOBE", en: "OOBE contest" } }, p = { pl: "Zasilić portfel?", en: "Fund the wallet?" };
-  assert.strictEqual(tekstOdpowiedzi(karta, p, "nie"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nNie.");
-  assert.strictEqual(tekstOdpowiedzi(karta, [p, p], "Warszawa"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n> Zasilić portfel?\n\nWarszawa");
-  assert.strictEqual(tekstOdpowiedzi(karta, [{ ...p, powod: "reka" }], "tak"), "> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nZrobione.");
-  assert.strictEqual(tekstOdpowiedzi(karta, null, "Napraw to."), "> Aktualizacje: Konkurs OOBE\n\nNapraw to.");
+  assert.strictEqual(tekstOdpowiedzi(karta, p, "nie"), "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nNie.");
+  assert.strictEqual(tekstOdpowiedzi(karta, [p, p], "Warszawa"), "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n> Zasilić portfel?\n\nWarszawa");
+  assert.strictEqual(tekstOdpowiedzi(karta, [{ ...p, powod: "reka" }], "tak"), "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Konkurs OOBE\n> Zasilić portfel?\n\nZrobione.");
+  assert.strictEqual(tekstOdpowiedzi(karta, null, "Napraw to."), "> cytat z wcześniejszej rozmowy:\n> Aktualizacje: Konkurs OOBE\n\nNapraw to.");
   T.wymus = "en";
-  assert.strictEqual(tekstOdpowiedzi(karta, p, "tak"), "> Updates: OOBE contest\n> Fund the wallet?\n\nYes.");
+  assert.strictEqual(tekstOdpowiedzi(karta, p, "tak"), "> quote from an earlier conversation:\n> Updates: OOBE contest\n> Fund the wallet?\n\nYes.");
   T.wymus = null;
   // fakty o nim zbiera jedna odpowiedź; pytanie z osobną odpowiedzią i pytanie „tak albo nie” stoją same
   const f = (odp, odp_at) => ({ dane: true, odp, odp_at }), numery = (l) => razemAkt(l.map((x, i) => [x, i]));

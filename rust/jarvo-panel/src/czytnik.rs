@@ -31,6 +31,7 @@ use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_agenci;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_pamiec::PamiecBajtow;
+pub(crate) use jarvo_logika_panelu::hq_scalanie::bez_dopisku;
 use jarvo_logika_panelu::hq_scalanie::{SesjaLinii, Wiersze, ZNAK_DOPISKU};
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
@@ -312,17 +313,6 @@ pub(crate) fn z_przypomnieniem(pid: &str, tekst: &str, zlecenie: &str) -> String
     )
 }
 
-/// Treść dopisku bez przypomnień panelu.
-pub(crate) fn bez_przypomnienia(tekst: &str) -> String {
-    let mut out = tekst.to_owned();
-    while let Some(od) = out.find(ZNAK_DOPISKU) {
-        let koniec = out[od..].find('\n').map_or(out.len(), |n| od + n);
-        let poczatek = out[..od].trim_end_matches('\n').len();
-        out.replace_range(poczatek..koniec, "");
-    }
-    out
-}
-
 /// Tekst dopisku z wiersza `steer` (bez znacznika Hermesa); wynik przechodzi przez `crate::utajnij`.
 pub(crate) fn tekst_steera(tresc: &str) -> String {
     crate::utajnij(&tekst_steera_surowy(tresc))
@@ -412,9 +402,9 @@ fn tekst_steera_surowy(tresc: &str) -> String {
         } else {
             ""
         };
-        return bez_przypomnienia(bez.trim_matches('\n'));
+        return bez_dopisku(bez.trim_matches('\n'));
     }
-    bez_przypomnienia(t)
+    bez_dopisku(t)
 }
 
 fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
@@ -1290,14 +1280,14 @@ mod testy_dopisku {
         assert_eq!(tekst_steera(&wiersz), "gdzie jest raport");
         assert!(dopisek_w_steerze(&wiersz, "gdzie jest raport"));
         let dwa = format!("{wyslany}\n\n{}", z_przypomnieniem("p_2", "i jeszcze to", "bierz"));
-        assert_eq!(bez_przypomnienia(&dwa), "gdzie jest raport\n\ni jeszcze to");
+        assert_eq!(bez_dopisku(&dwa), "gdzie jest raport\n\ni jeszcze to");
         let razem = format!("{wyslany}\n{}", z_przypomnieniem("p_2", "i jeszcze to", "bierz"));
-        assert_eq!(bez_przypomnienia(&razem), "gdzie jest raport\ni jeszcze to");
+        assert_eq!(bez_dopisku(&razem), "gdzie jest raport\ni jeszcze to");
         let sam = z_przypomnieniem("p_3", "sam dopisek", " ");
         assert!(sam.contains(&znak_dopisku("p_3")) && !sam.contains(&znak_dopisku("p_33")));
-        assert_eq!(bez_przypomnienia(&sam), "sam dopisek");
+        assert_eq!(bez_dopisku(&sam), "sam dopisek");
         // wiersze sprzed numerów
         let dawny = "tak\n\n[Panel: dopisek w trakcie pracy. Odpowiedz właścicielowi krótko.]";
-        assert_eq!(bez_przypomnienia(dawny), "tak");
+        assert_eq!(bez_dopisku(dawny), "tak");
     }
 }

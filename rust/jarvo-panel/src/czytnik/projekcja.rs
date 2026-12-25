@@ -735,7 +735,7 @@ fn steer_marker_text(text: &str) -> Option<String> {
     if s.is_empty() {
         None
     } else {
-        Some(super::bez_przypomnienia(s))
+        Some(super::bez_dopisku(s))
     }
 }
 

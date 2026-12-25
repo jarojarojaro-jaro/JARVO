@@ -39,6 +39,7 @@ use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_fundament::wklejka;
+use jarvo_logika_panelu::hq_scalanie;
 use jarvo_narzedzia_profili_1::profiles_briefy;
 use jarvo_skarbiec::pamiec::synchronizuj_pamiec;
 use jarvo_skarbiec::skarbiec::{PLIKI_PAMIECI, czas_epoch, dzis, mtime_f64, sklej, zawiera_sekret};
@@ -245,7 +246,11 @@ fn w_cudzyslowie(pole: &str) -> &str {
 }
 
 static RE_NADAWCA_AUTOMAT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\A(?:\[(?:automat|kontrola|ping|strażnik|system)|kontrola stanu)").expect("RE_NADAWCA_AUTOMAT")
+    // „[<kto>, nie <właściciel>]” piszą programy panelu (Aktualizacje, automaty), „[Zlecenie od Jarva <kod>]” agent
+    Regex::new(
+        r"(?i)\A(?:\[(?:automat|kontrola|ping|strażnik|system|zlecenie od jarva)|\[[^\]\n]{1,80}, nie [^\]\n]{1,40}\]|kontrola stanu)",
+    )
+    .expect("RE_NADAWCA_AUTOMAT")
 });
 static RE_NADAWCA_OPERATOR: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\A(?:operator[: ]|[\[(]operator|od operatora|zlecenie od |polecenie właściciela \()")
@@ -849,7 +854,8 @@ fn zapis_rozmowy(
                 continue;
             }
             let cytat = wklejka::tresc_cytatow(&tresc);
-            let tresc = wklejka::slowa_wlasciciela(&tresc).into_owned();
+            // bez bloku kontekstu i załączników panelu, bez wklejek i bez linii doklejanej do dopisku: to nie jego słowa
+            let tresc = hq_scalanie::bez_dopisku(&crate::szkic::tresc_wlasciciela(&tresc));
             let autor = nadawca(&tresc);
             if autor != "AUTOMAT" {
                 nowe.push(tresc.clone());
