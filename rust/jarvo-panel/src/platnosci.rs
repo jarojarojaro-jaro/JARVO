@@ -4,11 +4,11 @@
 //! globalny CSRF zapisu. Zgoda trafia do `<HERMES_HOME>/jarvo/state/zgody-platnosci.json`, a kliknięcie
 //! wysyła wiadomość do silnika rozmów w bazie `hq_rozmowy` (`wpisy` i `przebiegi`).
 
-use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, watek_krotki};
+use crate::aplikacja::{CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file};
 use crate::zapisy::{
-    BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, KOMENDA_EN, KOMENDA_PL, KOMENDA_RE, PUSTA_TRESC_EN, PUSTA_TRESC_PL,
-    ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL, W_KOSZU_EN, W_KOSZU_PL, ZAPIS_WIADOMOSCI_EN,
-    ZAPIS_WIADOMOSCI_PL, blad_pole, data_lokalna, domyslny_404_po_slaszu, segment_sciezki,
+    self, KOMENDA_EN, KOMENDA_PL, PUSTA_TRESC_EN, PUSTA_TRESC_PL, ROZMOWCA_GONE_EN, ROZMOWCA_GONE_PL,
+    ZAPIS_WIADOMOSCI_EN, ZAPIS_WIADOMOSCI_PL, blad_pole, czy_komenda, dalej_po_zapisie, data_lokalna,
+    domyslny_404_po_slaszu, powtorka, segment_sciezki, sprawdz_watek, status_watku, tryb_e2e, wartosc_jako_napis, watek_lub_404, zlec,
 };
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
@@ -28,12 +28,12 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, tekst_pythona, wartosc_cyfry, zaokraglij};
-use jarvo_fundament::proba;
 use jarvo_fundament::przenosne;
 use jarvo_fundament::sqlite::czy_blad_sqlite;
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py_granice;
-use jarvo_logika_panelu::hq_agenci::{self, Agenci};
+use jarvo_logika_panelu::hq_agenci::Agenci;
 use jarvo_logika_panelu::hq_budzenia;
 use jarvo_logika_panelu::hq_czytnik_omp;
 use jarvo_logika_panelu::hq_hq_core;
@@ -45,7 +45,6 @@ use regex::Regex;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 pub(crate) const DECYZJA_PL: &str = "Nie można jednoznacznie odczytać decyzji.";
 pub(crate) const DECYZJA_EN: &str = "Cannot read an unambiguous decision.";
@@ -141,6 +140,15 @@ enum BladAkcji {
 impl From<BladSqlite> for BladAkcji {
     fn from(blad: BladSqlite) -> Self {
         BladAkcji::Sqlite(blad)
+    }
+}
+
+impl From<zapisy::BladAkcji> for BladAkcji {
+    fn from(blad: zapisy::BladAkcji) -> Self {
+        match blad {
+            zapisy::BladAkcji::Http(r) => BladAkcji::Http(r),
+            zapisy::BladAkcji::Sqlite(e) => BladAkcji::Sqlite(e),
+        }
     }
 }
 
@@ -524,17 +532,6 @@ fn czas_value(v: &Value) -> Option<f64> {
 
 fn czas_poprawny(v: &Value) -> bool {
     czas_value(v).is_some()
-}
-
-fn sha256_hex(dane: &[u8]) -> String {
-    let mut skrot = Sha256::new();
-    skrot.update(dane);
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for &b in wynik.iter() {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
 }
 
 fn losowe_id() -> Result<String, BladZgody> {
@@ -1033,38 +1030,6 @@ fn rowne_map(a: &Map<String, Value>, b: &Map<String, Value>) -> bool {
 
 // ------------------------------------------------------------------------------------------- rozmowy i wysyłka
 
-fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
-    let Some(w) = w else {
-        return Err(BladAkcji::Http(crate::blad(
-            404,
-            "brak",
-            BRAK_ROZMOWY_PL,
-            BRAK_ROZMOWY_EN,
-        )));
-    };
-    if !kosz && w.get("usuniety_at").is_some_and(prawdziwa) {
-        return Err(BladAkcji::Http(crate::blad(409, "w_koszu", W_KOSZU_PL, W_KOSZU_EN)));
-    }
-    Ok(w)
-}
-
-fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
-    if !proba::id_watku(wid) {
-        return Err(BladAkcji::Http(crate::blad(
-            404,
-            "brak",
-            BRAK_ROZMOWY_PL,
-            BRAK_ROZMOWY_EN,
-        )));
-    }
-    let w = db.watek(db.polaczenie(), wid)?;
-    sprawdz_watek(w, kosz)
-}
-
-fn wartosc_jako_napis(v: &Value) -> String {
-    if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
-}
-
 fn koordynator_z(w: &Map<String, Value>) -> String {
     match w.get("koordynator") {
         Some(v) if prawdziwa(v) => tekst_pythona(v),
@@ -1103,10 +1068,6 @@ fn adresat_rozmowcy(db: &Rozmowy<BazaSqlite>, w: &Map<String, Value>) -> Result<
     Ok(Some(wynik))
 }
 
-fn tryb_e2e() -> bool {
-    hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref())
-}
-
 fn agenci_z(stan: &Stan) -> Agenci {
     Agenci::nowy(
         fleet_file(stan.rej.home()),
@@ -1132,10 +1093,6 @@ fn nazwy_agentow(stan: &Stan) -> HashMap<String, String> {
     }
 }
 
-fn czy_komenda(tekst: &str) -> bool {
-    KOMENDA_RE.is_match(system::py_strip(tekst))
-}
-
 struct Przygotowana {
     adresaci: Vec<String>,
     tresc: String,
@@ -1143,7 +1100,7 @@ struct Przygotowana {
     czat: bool,
 }
 
-fn przygotuj_wysylke(tekst: &str, _koordynator: &str, adresat: &str, czat: bool) -> Result<Przygotowana, BladAkcji> {
+fn przygotuj_wysylke(tekst: &str, adresat: &str, czat: bool) -> Result<Przygotowana, BladAkcji> {
     if adresat.is_empty() {
         return Err(BladAkcji::Wewnetrzny);
     }
@@ -1165,171 +1122,6 @@ fn przygotuj_wysylke(tekst: &str, _koordynator: &str, adresat: &str, czat: bool)
         ostrzezenia: Vec::new(),
         czat,
     })
-}
-
-fn powtorka(
-    db: &Rozmowy<BazaSqlite>,
-    baza: &BazaSqlite,
-    wid: &str,
-    klucz: Option<&str>,
-    rej: &crate::rejestr::Rejestr,
-) -> Result<Option<Map<String, Value>>, BladSqlite> {
-    let Some(klucz) = klucz else {
-        return Ok(None);
-    };
-    if klucz.is_empty() {
-        return Ok(None);
-    }
-    let Some(jest) = db.wpis_po_kluczu_baza(baza, wid, klucz)? else {
-        return Ok(None);
-    };
-    let przebiegi = db.przebiegi_watku(baza, wid, false)?;
-    let id_wpisu = jest.get("id").cloned().unwrap_or(Value::Null);
-    let widoki: Vec<Value> = przebiegi
-        .iter()
-        .filter(|p| p.get("wpis_id") == Some(&id_wpisu))
-        .map(|p| Value::Object(rej.widok(p, false)))
-        .collect();
-    let mut out = Map::new();
-    out.insert("wpis".to_owned(), Value::Object(jest));
-    out.insert("przebiegi".to_owned(), Value::Array(widoki));
-    out.insert("ostrzezenia".to_owned(), Value::Array(Vec::new()));
-    Ok(Some(out))
-}
-
-#[allow(clippy::too_many_arguments)]
-fn zlec(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    wid: &str,
-    wpis_id: &str,
-    agent: &str,
-    prosba: &str,
-    obrazy: &[Map<String, Value>],
-    lancuch_id: &str,
-    nadzorowany: bool,
-    czat: bool,
-) -> Result<Map<String, Value>, BladSqlite> {
-    let mut payload = Map::new();
-    payload.insert("prosba".to_owned(), Value::String(prosba.to_owned()));
-    let obrazy_val: Vec<Value> = obrazy
-        .iter()
-        .map(|o| {
-            let mut m = Map::new();
-            m.insert("path".to_owned(), o.get("path").cloned().unwrap_or(Value::Null));
-            m.insert("mime".to_owned(), o.get("mime").cloned().unwrap_or(Value::Null));
-            Value::Object(m)
-        })
-        .collect();
-    payload.insert("obrazy".to_owned(), Value::Array(obrazy_val));
-    if czat {
-        payload.insert("czat".to_owned(), Value::Bool(true));
-    }
-    let zaplecze = db
-        .watek_baza(db.polaczenie(), wid)?
-        .and_then(|w| w.get("zaplecze").cloned())
-        .filter(prawdziwa)
-        .map(|v| tekst_pythona(&v))
-        .unwrap_or_else(|| "hermes".to_owned());
-    let mut pola = Map::new();
-    pola.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
-    pola.insert("wpis_id".to_owned(), Value::String(wpis_id.to_owned()));
-    pola.insert("agent".to_owned(), Value::String(agent.to_owned()));
-    pola.insert("rola".to_owned(), Value::String("rozmowa".to_owned()));
-    pola.insert("zrodlo".to_owned(), Value::String("wlasciciel".to_owned()));
-    pola.insert("lancuch_id".to_owned(), Value::String(lancuch_id.to_owned()));
-    pola.insert("lancuch_zrodlo".to_owned(), Value::String("wpis".to_owned()));
-    pola.insert("payload".to_owned(), Value::Object(payload));
-    pola.insert("nadzorowany".to_owned(), Value::Bool(nadzorowany));
-    pola.insert("zaplecze".to_owned(), Value::String(zaplecze));
-    db.dodaj_przebieg(k, None, pola)
-}
-
-fn status_watku(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    hub: &crate::strumien::Hub,
-    wid: &str,
-) -> Result<(), BladSqlite> {
-    let Some(w) = db.watek(db.polaczenie(), wid)? else {
-        return Ok(());
-    };
-    let aktywne = db.przebiegi_watku(db.polaczenie(), wid, true)?;
-    let aktywne: Vec<_> = aktywne
-        .into_iter()
-        .filter(|p| p.get("zrodlo").and_then(Value::as_str) != Some("nadzor"))
-        .collect();
-    let status = if aktywne
-        .iter()
-        .any(|p| p.get("stan").and_then(Value::as_str) == Some("czeka_na_zgode"))
-    {
-        "czeka"
-    } else if !aktywne.is_empty() {
-        "pracuje"
-    } else if w.get("status").and_then(Value::as_str) == Some("blad") {
-        "blad"
-    } else {
-        "cisza"
-    };
-    if w.get("status").and_then(Value::as_str) != Some(status) {
-        let mut pola = Map::new();
-        pola.insert("status".to_owned(), Value::String(status.to_owned()));
-        let nowy = db.zmien(k, wid, pola)?;
-        if let Some(nowy) = nowy {
-            let mut dane = Map::new();
-            dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
-            hub.nadaj("watek.zmiana", Value::Object(dane), None);
-        }
-    }
-    Ok(())
-}
-
-#[allow(clippy::too_many_arguments)]
-fn dalej_po_zapisie(
-    db: &Rozmowy<BazaSqlite>,
-    k: &mut Kontekst<'_, crate::rozmowy::System>,
-    rej: &crate::rejestr::Rejestr,
-    wid: &str,
-    w: Map<String, Value>,
-    nowe: Vec<Map<String, Value>>,
-    dolaczyli: Vec<Map<String, Value>>,
-    ostrzezenia: &[String],
-) -> Result<Map<String, Value>, BladAkcji> {
-    let hub = rej.hub();
-    let mut dane = Map::new();
-    dane.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
-    dane.insert("wpis".to_owned(), Value::Object(w.clone()));
-    hub.nadaj("watek.wpis", Value::Object(dane), Some(wid));
-    for s in &dolaczyli {
-        let mut dane = Map::new();
-        dane.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
-        dane.insert("wpis".to_owned(), Value::Object(s.clone()));
-        hub.nadaj("watek.wpis", Value::Object(dane), Some(wid));
-    }
-    for p in nowe
-        .iter()
-        .filter(|q| q.get("stan").and_then(Value::as_str) == Some("kolejka"))
-    {
-        let mut dane = Map::new();
-        dane.insert("przebieg".to_owned(), Value::Object(rej.widok(p, false)));
-        hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid));
-    }
-    status_watku(db, k, hub, wid)?;
-    rej.obudz();
-    if let Some(nowy) = db.watek_baza(db.polaczenie(), wid)? {
-        let mut dane = Map::new();
-        dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
-        hub.nadaj("watek.zmiana", Value::Object(dane), None);
-    }
-    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(rej.widok(p, false))).collect();
-    let mut out = Map::new();
-    out.insert("wpis".to_owned(), Value::Object(w));
-    out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
-    out.insert(
-        "ostrzezenia".to_owned(),
-        Value::Array(ostrzezenia.iter().cloned().map(Value::String).collect()),
-    );
-    Ok(out)
 }
 
 fn oglos_zlecenie(
@@ -1619,7 +1411,7 @@ fn przekaz_zgode(
             INNY_ADRESAT_EN,
         )));
     }
-    let mut prz = przygotuj_wysylke(&tekst, &koordynator, &adresat, false)?;
+    let mut prz = przygotuj_wysylke(&tekst, &adresat, false)?;
     prz.czat = aktualny.get("czat").is_some_and(prawdziwa) && !aktualny.get("rozmowca").is_some_and(prawdziwa);
     let wynik = match wynik {
         None => {
@@ -2418,8 +2210,7 @@ fn decyzja_sync(
         let zgoda_kwota = zgoda.get("kwota").and_then(Value::as_str).unwrap_or("");
         let zgoda_odbiorca = zgoda.get("odbiorca").and_then(Value::as_str).unwrap_or("");
         let tekst = format!("Nie zgadzam się na płatność: {zgoda_kwota}, {zgoda_odbiorca}.");
-        let koordynator = koordynator_z(w);
-        let prz = przygotuj_wysylke(&tekst, &koordynator, &odbiorca_pracy, false)?;
+        let prz = przygotuj_wysylke(&tekst, &odbiorca_pracy, false)?;
         let id = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
         let klucz = format!("nie_{id}");
         let wynik = wyslij_na_silniku(stan, &db, wid, &klucz, &tekst, &prz, None)?;
@@ -2505,7 +2296,7 @@ async fn decyzja_platnosci(stan: Stan, request: Request, odmowa: bool) -> Respon
     let wid_w = wid.clone();
     let watek = match tokio::task::spawn_blocking(move || -> Result<Map<String, Value>, BladAkcji> {
         let db = crate::rozmowy::baza(stan_w.rej.home())?;
-        watek_lub_404(&db, &wid_w, false)
+        Ok(watek_lub_404(&db, &wid_w, false)?)
     })
     .await
     {

@@ -10,7 +10,6 @@ use crate::aplikacja::{
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
-use std::fmt::Write as _;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -28,6 +27,7 @@ use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use jarvo_fundament::blad::Blad as RdzBlad;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::proba;
+use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 use jarvo_logika_panelu::hq_agenci::{self, Agenci};
@@ -40,7 +40,6 @@ use jarvo_logika_panelu::hq_wzmianki;
 use percent_encoding::percent_decode_str;
 use regex::Regex;
 use serde_json::{Map, Value};
-use sha2::{Digest, Sha256};
 
 pub(crate) const BRAK_ROZMOWY_PL: &str = "Nie ma takiej rozmowy.";
 pub(crate) const BRAK_ROZMOWY_EN: &str = "No such conversation.";
@@ -167,13 +166,13 @@ pub(crate) struct TempoRez {
     pub(crate) czas: Instant,
 }
 
-struct TempoGuard {
+pub(crate) struct TempoGuard {
     tempo: Arc<Mutex<TempoStan>>,
     rez: Option<TempoRez>,
 }
 
 impl TempoGuard {
-    fn keep(mut self) {
+    pub(crate) fn keep(mut self) {
         self.rez = None;
     }
 }
@@ -1003,17 +1002,10 @@ pub(crate) fn domyslny_404_po_slaszu(segment: &str) -> Option<Response> {
 
 fn tempo_klucz(naglowki: &HeaderMap, rodzaj: &str) -> String {
     let cookie = naglowek_str(naglowki, "cookie").unwrap_or_default();
-    let mut skrot = Sha256::new();
-    skrot.update(cookie.as_bytes());
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(16);
-    for &b in wynik.iter().take(8) {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    format!("{rodzaj}:{hex}")
+    format!("{rodzaj}:{}", &sha256_hex(cookie.as_bytes())[..16])
 }
 
-fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &str) -> Result<TempoGuard, Response> {
+pub(crate) fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &str) -> Result<TempoGuard, Response> {
     let granice = if rodzaj == "watek" {
         TEMPO_WATKOW
     } else {
@@ -1066,7 +1058,7 @@ fn rezerwuj_tempo(tempo: &Arc<Mutex<TempoStan>>, naglowki: &HeaderMap, rodzaj: &
     })
 }
 
-fn tryb_e2e() -> bool {
+pub(crate) fn tryb_e2e() -> bool {
     hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref())
 }
 
@@ -1110,7 +1102,7 @@ fn moze_koordynowac(stan: &Stan, koord: &str) -> Result<bool, BladAkcji> {
     }
 }
 
-fn wartosc_jako_napis(v: &Value) -> String {
+pub(crate) fn wartosc_jako_napis(v: &Value) -> String {
     if prawdziwa(v) { tekst_pythona(v) } else { String::new() }
 }
 
@@ -1133,7 +1125,7 @@ fn mapa_aliasow_agentow(lista: &[Value]) -> HashMap<String, String> {
     hq_wzmianki::mapa_aliasow(&pary).into_iter().collect()
 }
 
-fn czy_komenda(tekst: &str) -> bool {
+pub(crate) fn czy_komenda(tekst: &str) -> bool {
     KOMENDA_RE.is_match(system::py_strip(tekst))
 }
 
@@ -1565,17 +1557,6 @@ fn wartosc_nowego(b: &NowyWatekBody) -> Value {
     Value::Object(m)
 }
 
-fn sha256_hex(dane: &[u8]) -> String {
-    let mut skrot = Sha256::new();
-    skrot.update(dane);
-    let wynik = skrot.finalize();
-    let mut hex = String::with_capacity(wynik.len() * 2);
-    for &b in wynik.iter() {
-        let _ = write!(&mut hex, "{b:02x}");
-    }
-    hex
-}
-
 fn odcisk_wyslij(b: &WyslijBody) -> String {
     let tekst = hq_rozmowy::json_wartosc(&wartosc_wyslij(b)).unwrap_or_default();
     sha256_hex(tekst.as_bytes())
@@ -1586,7 +1567,7 @@ fn odcisk_nowego(b: &NowyWatekBody) -> String {
     sha256_hex(tekst.as_bytes())
 }
 
-fn watek_pelny(
+pub(crate) fn watek_pelny(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     w: &Map<String, Value>,
@@ -1635,7 +1616,7 @@ fn watek_pelny(
     Ok(out)
 }
 
-fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
+pub(crate) fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     let Some(w) = w else {
         return Err(BladAkcji::Http(crate::blad(
             404,
@@ -1650,7 +1631,7 @@ fn sprawdz_watek(w: Option<Map<String, Value>>, kosz: bool) -> Result<Map<String
     Ok(w)
 }
 
-fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
+pub(crate) fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<String, Value>, BladAkcji> {
     if !proba::id_watku(wid) {
         return Err(BladAkcji::Http(crate::blad(
             404,
@@ -1663,7 +1644,7 @@ fn watek_lub_404(db: &Rozmowy<BazaSqlite>, wid: &str, kosz: bool) -> Result<Map<
     sprawdz_watek(w, kosz)
 }
 
-fn powtorka(
+pub(crate) fn powtorka(
     db: &Rozmowy<BazaSqlite>,
     baza: &BazaSqlite,
     wid: &str,
@@ -1738,7 +1719,7 @@ fn sprawdz_powtorke(wynik: &Map<String, Value>, tekst: &str, podpis: &str) -> Re
     Ok(())
 }
 
-fn status_watku(
+pub(crate) fn status_watku(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
     hub: &crate::strumien::Hub,
@@ -1968,7 +1949,7 @@ async fn porzadek_pracy(stan: &Stan, wid: &str, praca: Option<&str>) -> Result<(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn zlec(
+pub(crate) fn zlec(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
     wid: &str,
@@ -2297,7 +2278,7 @@ fn wyslij_zapisz_sync(
             return Ok(ZapisFaza::Powtorka(out));
         }
         if dopisane.is_empty() {
-            let out = dalej_po_zapisie(db, k, ctx.stan, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
+            let out = dalej_po_zapisie(db, k, &ctx.stan.rej, ctx.wid, w, nowe, dolaczyli, &ostrzezenia)?;
             return Ok(ZapisFaza::Gotowe(out));
         }
         Ok(ZapisFaza::Zapisane(Box::new(Zapisane {
@@ -2380,7 +2361,7 @@ async fn wyslij_zakoncz(stan: &Stan, faza: ZapisFaza) -> Result<(Map<String, Val
             ot: &mut ot,
             przerwanie: &mut przerwanie,
         };
-        dalej_po_zapisie(&db, &mut k, &stan2, &wid, w, nowe, dolaczyli, &ostrzezenia)
+        dalej_po_zapisie(&db, &mut k, &stan2.rej, &wid, w, nowe, dolaczyli, &ostrzezenia)
     })
     .await?;
     Ok((out, true))
@@ -2391,17 +2372,17 @@ fn nazwy_lub(wartosc: Option<&String>, zapas: &str) -> String {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn dalej_po_zapisie(
+pub(crate) fn dalej_po_zapisie(
     db: &Rozmowy<BazaSqlite>,
     k: &mut Kontekst<'_, crate::rozmowy::System>,
-    stan: &Stan,
+    rej: &crate::rejestr::Rejestr,
     wid: &str,
     w: Map<String, Value>,
     nowe: Vec<Map<String, Value>>,
     dolaczyli: Vec<Map<String, Value>>,
     ostrzezenia: &[String],
 ) -> Result<Map<String, Value>, BladAkcji> {
-    let hub = stan.rej.hub();
+    let hub = rej.hub();
     let mut dane_wpisu = Map::new();
     dane_wpisu.insert("watek_id".to_owned(), Value::String(wid.to_owned()));
     dane_wpisu.insert("wpis".to_owned(), Value::Object(w.clone()));
@@ -2417,7 +2398,7 @@ fn dalej_po_zapisie(
         .filter(|q| q.get("stan").and_then(Value::as_str) == Some("kolejka"))
     {
         let mut dane = Map::new();
-        dane.insert("przebieg".to_owned(), Value::Object(stan.rej.widok(p, false)));
+        dane.insert("przebieg".to_owned(), Value::Object(rej.widok(p, false)));
         hub.nadaj("przebieg.stan", Value::Object(dane), Some(wid));
     }
     status_watku(db, k, hub, wid)?;
@@ -2426,8 +2407,8 @@ fn dalej_po_zapisie(
         dane.insert("watek".to_owned(), Value::Object(watek_krotki(&nowy)));
         hub.nadaj("watek.zmiana", Value::Object(dane), None);
     }
-    stan.rej.obudz();
-    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(stan.rej.widok(p, false))).collect();
+    rej.obudz();
+    let przebiegi: Vec<Value> = nowe.iter().map(|p| Value::Object(rej.widok(p, false))).collect();
     let mut out = Map::new();
     out.insert("wpis".to_owned(), Value::Object(w));
     out.insert("przebiegi".to_owned(), Value::Array(przebiegi));
