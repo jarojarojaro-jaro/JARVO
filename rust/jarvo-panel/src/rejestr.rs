@@ -13,6 +13,7 @@ mod zapis;
 
 use crate::aplikacja::watek_krotki;
 use crate::komendy::{TRYBY_WYBOR, WYSILKI_HERMESA};
+use crate::czytnik;
 use crate::lokalne::PROFIL_LEKKI;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt;
@@ -3343,66 +3344,9 @@ fn sql_tekst(v: rusqlite::types::ValueRef<'_>) -> String {
     }
 }
 
-fn tekst_tresci_json(v: &Value) -> String {
-    match v {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            let mut out: Vec<String> = Vec::new();
-            for p in items {
-                match p {
-                    Value::String(s) => out.push(s.clone()),
-                    Value::Object(m) => {
-                        let typ = m.get("type").and_then(Value::as_str).unwrap_or("");
-                        if matches!(typ, "image_url" | "input_image" | "image") {
-                            out.push("[screenshot]".to_owned());
-                        } else if let Some(Value::String(t)) = m.get("text") {
-                            out.push(t.clone());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            out.join("\n")
-        }
-        inne => hq_rozmowy::tekst_z_value(inne),
-    }
-}
-
-fn tresc_wiersza(raw: &str) -> String {
-    if let Some(reszta) = raw.strip_prefix("\0json:")
-        && let Ok(v) = serde_json::from_str::<Value>(reszta)
-    {
-        return tekst_tresci_json(&v);
-    }
-    raw.to_owned()
-}
-
-fn bez_kontekstu_tury(tekst: &str) -> &str {
-    tekst
-        .split_once("\n<memory-context>")
-        .map(|(przed, _)| przed)
-        .unwrap_or(tekst)
-}
-
 impl Rejestr {
     fn state_db_path(&self, agent: &str) -> Option<PathBuf> {
-        if !hq_agenci::profil_pasuje(agent) {
-            return None;
-        }
-        let root = self.wewn.home.join("profiles");
-        let root_r = std::fs::canonicalize(&root).ok()?;
-        let katalog = root.join(agent);
-        let katalog_r = std::fs::canonicalize(&katalog).ok()?;
-        if !katalog_r.starts_with(&root_r) {
-            return None;
-        }
-        let plik = katalog_r.join("state.db");
-        let plik_r = std::fs::canonicalize(&plik).ok()?;
-        if !plik_r.starts_with(&root_r) || !plik_r.is_file() {
-            return None;
-        }
-        Some(plik_r)
+        czytnik::plik_state_db(&self.wewn.home, agent).filter(|p| p.is_file())
     }
 
     fn otworz_state(&self, agent: &str) -> Option<Connection> {
@@ -3448,8 +3392,7 @@ AND timestamp >= ? ORDER BY id"
         while let Ok(Some(row)) = rows.next() {
             let id: i64 = row.get(0).unwrap_or(0);
             let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-            let tekst = bez_kontekstu_tury(&tresc_wiersza(&raw)).to_owned();
-            if sha256_hex(tekst.as_bytes()) == sha {
+            if sha256_hex(czytnik::bez_kontekstu_tury(&czytnik::tresc_tekstu(&raw)).as_bytes()) == sha {
                 return Some(id);
             }
         }
@@ -3460,66 +3403,9 @@ AND timestamp >= ? ORDER BY id"
         if sesje.is_empty() || po_id <= 0 {
             return String::new();
         }
-        let Some(conn) = self.otworz_state(agent) else {
-            return String::new();
-        };
-        let miejsca = vec!["?"; sesje.len()].join(", ");
-        let sql = format!(
-            "SELECT role, content, tool_calls, display_kind, display_metadata FROM messages \
-WHERE session_id IN ({miejsca}) AND id > ? AND role IN ('assistant', 'user') \
-AND (active = 1 OR compacted = 1) ORDER BY id LIMIT ?"
-        );
-        let mut args: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
-        args.push(SqlValue::Integer(po_id));
-        args.push(SqlValue::Integer(maks));
-        let Ok(mut stmt) = conn.prepare(&sql) else {
-            return String::new();
-        };
-        let Ok(mut rows) = stmt.query(params_from_iter(args)) else {
-            return String::new();
-        };
-        let mut wynik = String::new();
-        while let Ok(Some(row)) = rows.next() {
-            let meta_raw = row.get_ref(4).map(sql_tekst).unwrap_or_default();
-            let meta = serde_json::from_str::<Value>(&meta_raw)
-                .ok()
-                .and_then(|v| v.as_object().cloned())
-                .unwrap_or_default();
-            if meta.get("model_only").is_some_and(prawdziwa) {
-                continue;
-            }
-            let rola = row.get_ref(0).map(sql_tekst).unwrap_or_default();
-            let display_kind = row.get_ref(3).map(sql_tekst).unwrap_or_default();
-            if rola == "user" {
-                let nasz = || {
-                    row.get_ref(1)
-                        .map(sql_tekst)
-                        .unwrap_or_default()
-                        .contains(jarvo_logika_panelu::hq_scalanie::ZNAK_DOPISKU)
-                };
-                if display_kind != "steer" && !nasz() {
-                    break;
-                }
-                continue;
-            }
-            if display_kind == "failed_turn" && !z_bledem {
-                return String::new();
-            }
-            let tc_raw = row.get_ref(2).map(sql_tekst).unwrap_or_default();
-            let ma_tool_calls = if tc_raw.is_empty() {
-                false
-            } else {
-                serde_json::from_str::<Value>(&tc_raw).is_ok_and(|v| prawdziwa(&v))
-            };
-            if (display_kind.is_empty() || display_kind == "failed_turn") && !ma_tool_calls {
-                let raw = row.get_ref(1).map(sql_tekst).unwrap_or_default();
-                let tekst = tresc_wiersza(&raw).trim().to_owned();
-                if !tekst.is_empty() && tekst != "[SILENT]" {
-                    wynik = tekst;
-                }
-            }
-        }
-        wynik
+        self.otworz_state(agent)
+            .and_then(|conn| czytnik::tekst_tury(&conn, sesje, po_id, maks, z_bledem).ok())
+            .unwrap_or_default()
     }
 
     fn odpowiedz_po(&self, agent: &str, sesje: &[String], po_id: i64) -> bool {

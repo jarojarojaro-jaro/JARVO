@@ -11,6 +11,7 @@
 use crate::aplikacja::{
     CIALO_MAKS, ZA_DUZE_EN, ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, fleet_file, parametr, pary_zapytania,
 };
+use crate::czytnik;
 use crate::lokalne::{PROFIL_LEKKI, czy_niefinit};
 use crate::zapisy::{
     BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL, W_KOSZU_EN, W_KOSZU_PL, parsuj_json, segment_sciezki,
@@ -1662,56 +1663,11 @@ struct Zuzycie {
     znaki: i64,
 }
 
-fn znani_agenci(home: &Path) -> HashSet<String> {
-    let fleet = home
-        .join("plugins")
-        .join("jarvo-hq")
-        .join("dashboard")
-        .join("fleet.json");
-    let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let agenci_json = jarvo_dir.join("state").join("agenci.json");
-    let mut agenci = Agenci::nowy(fleet, agenci_json);
-    let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let mut znani = HashSet::new();
-    if let Ok(lista) = agenci.nazwy(tryb) {
-        for v in lista {
-            if let Value::String(s) = v {
-                znani.insert(s);
-            }
-        }
-    }
-    if znani.contains("jarvo") {
-        znani.insert(PROFIL_LEKKI.to_owned());
-    }
-    znani
-}
-
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
-    if let Ok(c) = std::fs::canonicalize(p) {
-        return c;
-    }
-    if let Some(parent) = p.parent()
-        && let Ok(par) = std::fs::canonicalize(parent)
-        && let Some(nazwa) = p.file_name()
-    {
-        return par.join(nazwa);
-    }
-    p.to_path_buf()
-}
-
 fn state_db_path(home: &Path, profil: &str) -> Option<PathBuf> {
-    let znani = znani_agenci(home);
-    if !hq_agenci::profil_pasuje(profil) || !znani.contains(profil) {
+    if !czytnik::znani_agenci(home).ok()?.contains(profil) {
         return None;
     }
-    let root = home.join("profiles");
-    let root_r = rozwiaz_sciezke(&root);
-    let plik = root.join(profil).join("state.db");
-    let sciezka = rozwiaz_sciezke(&plik);
-    if sciezka == root_r || !sciezka.starts_with(&root_r) {
-        return None;
-    }
-    Some(sciezka)
+    czytnik::plik_state_db(home, profil)
 }
 
 fn odcisk_bazy(sciezka: &Path) -> Vec<String> {

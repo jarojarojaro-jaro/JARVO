@@ -9,13 +9,14 @@
 //!
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
+use crate::czytnik::{self, bez_kontekstu_tury, rodzaj_wiersza, rozwiaz_sciezke, tresc_wiersza, wartosc_z_ref};
 use crate::os_rozmowy::{DELEGACJA_WZOR, Delegacja, PODAGENCI_OKNO_S, delegacja};
 use crate::ustawienia::{po_pracy_z_bazy, stan_aktualizacji};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -35,7 +36,7 @@ use jarvo_logika_panelu::hq_prace;
 use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Rozmowy, WersjaDanych};
 use jarvo_logika_panelu::hq_scalanie;
 use regex::Regex;
-use rusqlite::types::{Value as SqlValue, ValueRef};
+use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value, json};
 use tokio::task::JoinHandle;
@@ -50,8 +51,6 @@ const PO_PRACY_CISZA_S: f64 = 30.0;
 const PODAGENCI_S: f64 = 15.0;
 const BUDZENIA_KANBANA_META: &str = "kanban_budzenie_kursory";
 const BUDZENIA_PO_BLEDZIE_S: f64 = 10.0;
-pub(crate) const PREFIKS_JSON: &str = "\0json:";
-pub(crate) const KONTEKST_TURY: &str = "\n<memory-context>";
 
 static DELEGACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 static PLATFORMA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":platform=([^:]+)$").expect("wzór platformy"));
@@ -320,56 +319,6 @@ fn syg_sciezki_profilu(katalog: &Path, plik: &Path) -> SygSciezkiProfilu {
     (sk, sp, cel)
 }
 
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
-    let abs = if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        match std::env::current_dir() {
-            Ok(cwd) => cwd.join(p),
-            Err(_) => p.to_path_buf(),
-        }
-    };
-    let mut wynik = PathBuf::new();
-    if rozwiaz_sciezke_wew(&abs, &mut wynik, 0).is_none() {
-        return fs::canonicalize(&abs).unwrap_or(abs);
-    }
-    if wynik.as_os_str().is_empty() { abs } else { wynik }
-}
-
-fn rozwiaz_sciezke_wew(p: &Path, wynik: &mut PathBuf, glebokosc: usize) -> Option<()> {
-    if glebokosc > 40 {
-        return None;
-    }
-    for comp in p.components() {
-        match comp {
-            Component::Prefix(pre) => wynik.push(pre.as_os_str()),
-            Component::RootDir => {
-                if !wynik.has_root() {
-                    wynik.push(comp.as_os_str());
-                }
-            }
-            Component::CurDir => {}
-            Component::ParentDir => {
-                wynik.pop();
-            }
-            Component::Normal(czesc) => {
-                let kandydat = wynik.join(czesc);
-                match fs::symlink_metadata(&kandydat) {
-                    Ok(meta) if meta.file_type().is_symlink() => {
-                        let cel = fs::read_link(&kandydat).ok()?;
-                        if cel.is_absolute() {
-                            wynik.clear();
-                        }
-                        rozwiaz_sciezke_wew(&cel, wynik, glebokosc + 1)?;
-                    }
-                    _ => *wynik = kandydat,
-                }
-            }
-        }
-    }
-    Some(())
-}
-
 // ------------------------------------------------------------------------------------------- czytnik state.db
 
 /// Potrzebne obserwatorowi sondy `state.db` (jak `Czytnik._sonda` w Pythonie): tylko odczyt, pamięć znanej ścieżki
@@ -495,50 +444,6 @@ fn parametry_sesji(sesje: &[String]) -> Vec<SqlValue> {
     sesje.iter().map(|s| SqlValue::Text(s.clone())).collect()
 }
 
-pub(crate) fn repr_bajtow(b: &[u8]) -> String {
-    let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
-        '"'
-    } else {
-        '\''
-    };
-    let mut wynik = String::from("b");
-    wynik.push(cudzyslow);
-    for &z in b {
-        match z {
-            b'\\' => wynik.push_str("\\\\"),
-            b'\n' => wynik.push_str("\\n"),
-            b'\r' => wynik.push_str("\\r"),
-            b'\t' => wynik.push_str("\\t"),
-            z if z == cudzyslow as u8 => {
-                wynik.push('\\');
-                wynik.push(z as char);
-            }
-            0x20..=0x7e => wynik.push(z as char),
-            z => wynik.push_str(&format!("\\x{z:02x}")),
-        }
-    }
-    wynik.push(cudzyslow);
-    wynik
-}
-
-fn wartosc_sql(v: ValueRef<'_>) -> Result<Value, BladObs> {
-    match v {
-        ValueRef::Null => Ok(Value::Null),
-        ValueRef::Integer(i) => Ok(Value::from(i)),
-        ValueRef::Real(f) => Ok(serde_json::Number::from_f64(f)
-            .map(Value::Number)
-            .unwrap_or_else(|| Value::String(repr_float(f)))),
-        ValueRef::Text(b) => match std::str::from_utf8(b) {
-            Ok(s) => Ok(Value::String(s.to_owned())),
-            Err(_) => Err(BladObs::from(Blad::komunikat(
-                Rodzaj::Sqlite,
-                "Could not decode to UTF-8",
-            ))),
-        },
-        ValueRef::Blob(b) => Ok(Value::String(repr_bajtow(b))),
-    }
-}
-
 #[derive(Debug, Clone)]
 struct Dzierzawa {
     sesja_id: String,
@@ -558,9 +463,9 @@ fn dzierzawy_profilu_conn(conn: &Connection, teraz: f64) -> Result<Vec<Dzierzawa
     let mut rows = stmt.query([teraz])?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        let conversation = wartosc_sql(row.get_ref(0)?)?;
+        let conversation = wartosc_z_ref(row.get_ref(0)?)?;
         let sesja_id = tekst_wartosci(Some(&conversation));
-        let holder = wartosc_sql(row.get_ref(1)?)?;
+        let holder = wartosc_z_ref(row.get_ref(1)?)?;
         let holder_tekst = if prawdziwa(&holder) {
             tekst_pythona(&holder)
         } else {
@@ -587,8 +492,8 @@ fn dzieci_kompresji_conn(conn: &Connection, sesje: &[String]) -> Result<Vec<(Str
     let mut rows = stmt.query(params_from_iter(parametry_sesji(sesje)))?;
     let mut out = Vec::new();
     while let Some(row) = rows.next()? {
-        let id = wartosc_sql(row.get_ref(0)?)?;
-        let rodzic_val = wartosc_sql(row.get_ref(1)?)?;
+        let id = wartosc_z_ref(row.get_ref(0)?)?;
+        let rodzic_val = wartosc_z_ref(row.get_ref(1)?)?;
         out.push((tekst_wartosci(Some(&id)), tekst_wartosci(Some(&rodzic_val))));
     }
     Ok(out)
@@ -601,93 +506,8 @@ struct StanSesji {
 }
 
 fn stan_sesji_conn(conn: &Connection, sesje: &[String]) -> Result<StanSesji, BladObs> {
-    let (max_id, skompaktowane) = crate::czytnik::stan_sesji(conn, sesje)?;
+    let (max_id, skompaktowane) = czytnik::stan_sesji(conn, sesje)?;
     Ok(StanSesji { max_id, skompaktowane })
-}
-
-fn meta_json(raw: &Value) -> Option<Map<String, Value>> {
-    let mut m = raw.clone();
-    for _ in 0..2 {
-        if let Value::String(s) = &m {
-            m = serde_json::from_str::<Value>(s).unwrap_or(Value::Null);
-        }
-    }
-    match m {
-        Value::Object(mapa) => Some(mapa),
-        _ => None,
-    }
-}
-
-pub(crate) fn bez_kontekstu_tury(tekst: &str) -> &str {
-    match tekst.split_once(KONTEKST_TURY) {
-        Some((przed, _)) => przed,
-        None => tekst,
-    }
-}
-
-fn tekst_tresci(content: &Value) -> String {
-    match content {
-        Value::Null => String::new(),
-        Value::String(s) => s.clone(),
-        Value::Array(items) => {
-            let mut out: Vec<String> = Vec::new();
-            for p in items {
-                match p {
-                    Value::String(s) => out.push(s.clone()),
-                    Value::Object(mapa) => {
-                        let obraz = matches!(
-                            mapa.get("type"),
-                            Some(Value::String(s))
-                                if s == "image_url" || s == "input_image" || s == "image"
-                        );
-                        if obraz {
-                            out.push("[screenshot]".to_owned());
-                        } else if let Some(Value::String(s)) = mapa.get("text") {
-                            out.push(s.clone());
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            out.join("\n")
-        }
-        inne => tekst_pythona(inne),
-    }
-}
-
-fn tresc_wiersza(raw: &Value, uzytkownik: bool) -> String {
-    let dekodowane = if let Value::String(s) = raw
-        && let Some(reszta) = s.strip_prefix(PREFIKS_JSON)
-    {
-        serde_json::from_str::<Value>(reszta).unwrap_or_else(|_| raw.clone())
-    } else {
-        raw.clone()
-    };
-    let tekst = tekst_tresci(&dekodowane);
-    if uzytkownik {
-        bez_kontekstu_tury(&tekst).to_owned()
-    } else {
-        tekst
-    }
-}
-
-fn rodzaj_wiersza(rola: &str, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Option<String> {
-    let rodzaj = if prawdziwa(display_kind) {
-        Some(tekst_pythona(display_kind))
-    } else {
-        None
-    };
-    if rola == "user" && rodzaj.as_deref() == Some("internal_notification") {
-        let submission = meta
-            .and_then(|m| m.get("submission_id"))
-            .filter(|v| prawdziwa(v))
-            .map(tekst_pythona)
-            .unwrap_or_default();
-        if submission.starts_with("run_") {
-            return None;
-        }
-    }
-    rodzaj
 }
 
 fn json_prawda(raw: &Value) -> bool {
@@ -740,12 +560,12 @@ fn ostatni_uzytkownika_conn(conn: &Connection, sesje: &[String]) -> Result<(Stri
     let Some(row) = rows.next()? else {
         return Ok((String::new(), String::new()));
     };
-    let content = wartosc_sql(row.get_ref(0)?)?;
-    let display_kind = wartosc_sql(row.get_ref(1)?)?;
-    let display_metadata = wartosc_sql(row.get_ref(2)?)?;
-    let tresc = tresc_wiersza(&content, true);
-    let meta = meta_json(&display_metadata);
-    let rodzaj = rodzaj_wiersza("user", &display_kind, meta.as_ref()).unwrap_or_default();
+    let content = wartosc_z_ref(row.get_ref(0)?)?;
+    let display_kind = wartosc_z_ref(row.get_ref(1)?)?;
+    let display_metadata = wartosc_z_ref(row.get_ref(2)?)?;
+    let tresc = bez_kontekstu_tury(&tresc_wiersza(&content)).to_owned();
+    let meta = czytnik::meta(&display_metadata);
+    let rodzaj = rodzaj_wiersza(true, &display_kind, meta.as_ref()).unwrap_or_default();
     Ok((tresc, rodzaj))
 }
 
@@ -766,17 +586,17 @@ fn wiadomosci_po_conn(conn: &Connection, sesje: &[String], po_id: i64) -> Result
     let mut out: Vec<(String, String)> = Vec::new();
     let mut pozycje: HashSet<(String, i64)> = HashSet::new();
     while let Some(row) = rows.next()? {
-        let session_val = wartosc_sql(row.get_ref(0)?)?;
-        let role_val = wartosc_sql(row.get_ref(1)?)?;
+        let session_val = wartosc_z_ref(row.get_ref(0)?)?;
+        let role_val = wartosc_z_ref(row.get_ref(1)?)?;
         let session_id = tekst_wartosci(Some(&session_val));
         let role = tekst_wartosci(Some(&role_val));
-        let content = wartosc_sql(row.get_ref(2)?)?;
-        let tool_calls = wartosc_sql(row.get_ref(3)?)?;
-        let display_kind = wartosc_sql(row.get_ref(4)?)?;
-        let display_metadata = wartosc_sql(row.get_ref(5)?)?;
-        let display_order = wartosc_sql(row.get_ref(6)?)?;
-        let meta = meta_json(&display_metadata).unwrap_or_default();
-        let rodzaj = rodzaj_wiersza(&role, &display_kind, Some(&meta)).unwrap_or_default();
+        let content = wartosc_z_ref(row.get_ref(2)?)?;
+        let tool_calls = wartosc_z_ref(row.get_ref(3)?)?;
+        let display_kind = wartosc_z_ref(row.get_ref(4)?)?;
+        let display_metadata = wartosc_z_ref(row.get_ref(5)?)?;
+        let display_order = wartosc_z_ref(row.get_ref(6)?)?;
+        let meta = czytnik::meta(&display_metadata).unwrap_or_default();
+        let rodzaj = rodzaj_wiersza(role == "user", &display_kind, Some(&meta)).unwrap_or_default();
         if role == "assistant" && (!rodzaj.is_empty() && rodzaj != "failed_turn" || json_prawda(&tool_calls)) {
             continue;
         }
@@ -786,7 +606,13 @@ fn wiadomosci_po_conn(conn: &Connection, sesje: &[String], po_id: i64) -> Result
         if meta.get("model_only").is_some_and(prawdziwa) {
             continue;
         }
-        let tekst = system::py_strip(&tresc_wiersza(&content, role == "user")).to_owned();
+        let tresc = tresc_wiersza(&content);
+        let tresc = if role == "user" {
+            bez_kontekstu_tury(&tresc)
+        } else {
+            &tresc
+        };
+        let tekst = system::py_strip(tresc).to_owned();
         if tekst.is_empty() {
             continue;
         }

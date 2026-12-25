@@ -10,7 +10,7 @@
 mod projekcja;
 mod przyrost;
 
-use crate::obserwator::{PREFIKS_JSON, bez_kontekstu_tury, repr_bajtow};
+use crate::lokalne::PROFIL_LEKKI;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -32,6 +32,8 @@ use rusqlite::types::{Value as SqlValue, ValueRef};
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Number, Value};
 
+const PREFIKS_JSON: &str = "\0json:";
+const KONTEKST_TURY: &str = "\n<memory-context>";
 const PRZEDROSTKI_STRESZCZENIA: [&str; 2] = ["[CONTEXT COMPACTION — ", "[CONTEXT SUMMARY]:"];
 const GRANICA_SCALENIA: &str = "[END OF PRIOR CONTEXT — COMPACTION SUMMARY BELOW]";
 const NIEUDANA_TURA: [&str; 4] = [
@@ -368,7 +370,7 @@ pub(crate) fn odpowiedz_tury(home: &Path, agent: &str, sesje: &[String], po_id: 
     let Ok(conn) = otworz_baze(&sciezka) else {
         return Ok(String::new());
     };
-    let Ok(tekst) = tekst_tury(&conn, sesje, po_id, 400) else {
+    let Ok(tekst) = tekst_tury(&conn, sesje, po_id, 400, true) else {
         return Ok(String::new());
     };
     Ok(crate::utajnij(&tekst))
@@ -388,7 +390,7 @@ fn tekst_steera_surowy(tresc: &str) -> String {
     bez_dopisku(t)
 }
 
-fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
+pub(crate) fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
     let fleet_json = home
         .join("plugins")
         .join("jarvo-hq")
@@ -399,17 +401,33 @@ fn znani_agenci(home: &Path) -> Result<HashSet<String>, Blad> {
     let agenci_json = jarvo_dir.join("state").join("agenci.json");
     let mut agenci = hq_agenci::Agenci::nowy(fleet_json, agenci_json);
     let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let lista = agenci.nazwy(tryb)?;
-    let mut znani = HashSet::new();
-    for v in lista {
-        if let Value::String(s) = v {
-            znani.insert(s);
-        }
-    }
+    Ok(z_lekkim(agenci.nazwy(tryb)?))
+}
+
+/// Nazwy agentów floty razem z lekkim profilem Jarva.
+pub(crate) fn z_lekkim(lista: Vec<Value>) -> HashSet<String> {
+    let mut znani: HashSet<String> = lista
+        .into_iter()
+        .filter_map(|v| match v {
+            Value::String(s) => Some(s),
+            _ => None,
+        })
+        .collect();
     if znani.contains("jarvo") {
-        znani.insert("jarvo-lekki".to_owned());
+        znani.insert(PROFIL_LEKKI.to_owned());
     }
-    Ok(znani)
+    znani
+}
+
+/// `state.db` profilu po rozwiązaniu dowiązań; `None`: zła nazwa albo plik poza katalogiem profili.
+pub(crate) fn plik_state_db(home: &Path, agent: &str) -> Option<PathBuf> {
+    if !hq_agenci::profil_pasuje(agent) {
+        return None;
+    }
+    let root = home.join("profiles");
+    let root_r = rozwiaz_sciezke(&root);
+    let sciezka = rozwiaz_sciezke(&root.join(agent).join("state.db"));
+    (sciezka != root_r && sciezka.starts_with(&root_r)).then_some(sciezka)
 }
 
 fn state_db_dla_agenta(home: &Path, agent: &str) -> Result<PathBuf, Blad> {
@@ -420,21 +438,16 @@ fn state_db_dla_agenta(home: &Path, agent: &str) -> Result<PathBuf, Blad> {
             format!("nieznany profil {}", system::repr_napisu(agent)),
         ));
     }
-    let root = home.join("profiles");
-    let root_r = rozwiaz_sciezke(&root);
-    let plik = root.join(agent).join("state.db");
-    let sciezka = rozwiaz_sciezke(&plik);
-    if sciezka == root_r || !sciezka.starts_with(&root_r) {
-        return Err(Blad::komunikat(
+    plik_state_db(home, agent).ok_or_else(|| {
+        Blad::komunikat(
             Rodzaj::ZlaWartosc,
             format!("profil {} poza katalogiem profili", system::repr_napisu(agent)),
-        ));
-    }
-    Ok(sciezka)
+        )
+    })
 }
 
 /// `Path.resolve()` bez wymagania istnienia końcowego pliku (dowiązania w istniejącym prefiksie są rozwiązywane).
-fn rozwiaz_sciezke(p: &Path) -> PathBuf {
+pub(crate) fn rozwiaz_sciezke(p: &Path) -> PathBuf {
     let abs = if p.is_absolute() {
         p.to_path_buf()
     } else {
@@ -652,7 +665,7 @@ fn pobierz_wiersze(conn: &Connection, sql: &str, parametry: Vec<SqlValue>) -> Re
     Ok(wynik)
 }
 
-fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
+pub(crate) fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
     match v {
         ValueRef::Null => Ok(Value::Null),
         ValueRef::Integer(i) => Ok(Value::from(i)),
@@ -663,6 +676,32 @@ fn wartosc_z_ref(v: ValueRef<'_>) -> Result<Value, Blad> {
         },
         ValueRef::Blob(b) => Ok(Value::String(repr_bajtow(b))),
     }
+}
+
+fn repr_bajtow(b: &[u8]) -> String {
+    let cudzyslow = if b.contains(&b'\'') && !b.contains(&b'"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut wynik = String::from("b");
+    wynik.push(cudzyslow);
+    for &z in b {
+        match z {
+            b'\\' => wynik.push_str("\\\\"),
+            b'\n' => wynik.push_str("\\n"),
+            b'\r' => wynik.push_str("\\r"),
+            b'\t' => wynik.push_str("\\t"),
+            z if z == cudzyslow as u8 => {
+                wynik.push('\\');
+                wynik.push(z as char);
+            }
+            0x20..=0x7e => wynik.push(z as char),
+            z => wynik.push_str(&format!("\\x{z:02x}")),
+        }
+    }
+    wynik.push(cudzyslow);
+    wynik
 }
 
 fn liczba_z_f64(f: f64) -> Value {
@@ -752,7 +791,7 @@ fn aktywnosc_id(r: &Map<String, Value>) -> (i64, i64) {
     (active, id)
 }
 
-fn meta(raw: &Value) -> Option<Map<String, Value>> {
+pub(crate) fn meta(raw: &Value) -> Option<Map<String, Value>> {
     let mut m = raw.clone();
     for _ in 0..2 {
         if let Value::String(s) = &m {
@@ -790,15 +829,24 @@ fn dekoduj_tresc(raw: &Value) -> Value {
     raw.clone()
 }
 
-fn tresc_wiersza(raw: &Value) -> String {
-    let dekodowane = if let Value::String(s) = raw
-        && let Some(reszta) = s.strip_prefix(PREFIKS_JSON)
-    {
-        json_py(reszta).unwrap_or_else(|| raw.clone())
-    } else {
-        raw.clone()
-    };
-    tekst_tresci(&dekodowane)
+/// Tekst kolumny `content`: treści z wielu części Hermes zapisuje jako JSON za `PREFIKS_JSON`.
+pub(crate) fn tresc_tekstu(raw: &str) -> String {
+    match raw.strip_prefix(PREFIKS_JSON).and_then(json_py) {
+        Some(tresc) => tekst_tresci(&tresc),
+        None => raw.to_owned(),
+    }
+}
+
+pub(crate) fn tresc_wiersza(raw: &Value) -> String {
+    match raw {
+        Value::String(s) => tresc_tekstu(s),
+        inne => tekst_tresci(inne),
+    }
+}
+
+/// Wiadomość użytkownika bez kontekstu tury, który Hermes dopisuje na końcu.
+pub(crate) fn bez_kontekstu_tury(tekst: &str) -> &str {
+    tekst.split_once(KONTEKST_TURY).map_or(tekst, |(przed, _)| przed)
 }
 
 fn tekst_tresci(content: &Value) -> String {
@@ -870,23 +918,19 @@ fn jest_podsumowaniem(m: &Map<String, Value>) -> bool {
     m.get("_compressed_summary").is_some_and(prawdziwa) || m.get("content").is_some_and(czy_streszczenie)
 }
 
-fn rodzaj_wiersza(rola: &Value, display_kind: &Value, meta: Option<&Map<String, Value>>) -> Value {
-    let rodzaj = if prawdziwa(display_kind) {
-        Some(tekst_pythona(display_kind))
-    } else {
-        None
-    };
-    let rola_user = matches!(rola, Value::String(s) if s == "user");
-    if rola_user && rodzaj.as_deref() == Some("internal_notification") {
-        let submission = meta
+/// Rodzaj wiersza rozmowy; zlecenie panelu (`submission_id` od `run_`) to zwykła wiadomość użytkownika.
+pub(crate) fn rodzaj_wiersza(
+    uzytkownik: bool,
+    display_kind: &Value,
+    meta: Option<&Map<String, Value>>,
+) -> Option<String> {
+    let rodzaj = prawdziwa(display_kind).then(|| tekst_pythona(display_kind))?;
+    let zlecenie_panelu = uzytkownik
+        && rodzaj == "internal_notification"
+        && meta
             .and_then(|m| m.get("submission_id"))
-            .map(|v| if prawdziwa(v) { tekst_pythona(v) } else { String::new() })
-            .unwrap_or_default();
-        if submission.starts_with("run_") {
-            return Value::Null;
-        }
-    }
-    rodzaj.map_or(Value::Null, Value::String)
+            .is_some_and(|v| prawdziwa(v) && tekst_pythona(v).starts_with("run_"));
+    (!zlecenie_panelu).then_some(rodzaj)
 }
 
 fn jak_hermes(mut m: Map<String, Value>) -> Map<String, Value> {
@@ -1036,7 +1080,8 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     };
     let display_metadata = m.get("display_metadata").cloned().unwrap_or(Value::Null);
     let meta_map = meta(&display_metadata);
-    let rodzaj = rodzaj_wiersza(&rola, m.get("display_kind").unwrap_or(&Value::Null), meta_map.as_ref());
+    let rodzaj = rodzaj_wiersza(rola_user, m.get("display_kind").unwrap_or(&Value::Null), meta_map.as_ref())
+        .map_or(Value::Null, Value::String);
     let meta_wyjscie = meta_map.map_or(Value::Null, Value::Object);
     let aktywny = m.get("active").is_none_or(prawdziwa);
     let skompaktowany = m.get("compacted").is_some_and(prawdziwa);
@@ -1064,7 +1109,15 @@ fn normalizuj(mut m: Map<String, Value>, sesja_id: &str) -> Result<Value, Blad> 
     Ok(Value::Object(out))
 }
 
-fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Result<String, Blad> {
+/// Ostatni tekst asystenta w turze po wierszu `po_id`, do najbliższej wiadomości użytkownika (dopiski turę niosą
+/// dalej). Bez `z_bledem` tura zakończona `failed_turn` nie ma tekstu.
+pub(crate) fn tekst_tury(
+    conn: &Connection,
+    sesje: &[String],
+    po_id: i64,
+    maks: i64,
+    z_bledem: bool,
+) -> Result<String, Blad> {
     let miejsca = vec!["?"; sesje.len()].join(", ");
     let sql = format!(
         "SELECT role, content, tool_calls, display_kind, display_metadata FROM messages \
@@ -1074,45 +1127,43 @@ fn tekst_tury(conn: &Connection, sesje: &[String], po_id: i64, maks: i64) -> Res
     let mut parametry: Vec<SqlValue> = sesje.iter().map(|s| SqlValue::Text(s.clone())).collect();
     parametry.push(SqlValue::Integer(po_id));
     parametry.push(SqlValue::Integer(maks));
-    let wiersze = pobierz_wiersze(conn, &sql, parametry)?;
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query(params_from_iter(parametry))?;
     let mut wynik = String::new();
-    for r in &wiersze {
-        let meta_val = r.get("display_metadata").unwrap_or(&Value::Null);
-        let meta_map = meta(meta_val);
-        if meta_map
-            .as_ref()
-            .and_then(|m| m.get("model_only"))
-            .is_some_and(prawdziwa)
+    while let Some(r) = rows.next()? {
+        if meta(&wartosc_z_ref(r.get_ref(4)?)?)
+            .and_then(|m| m.get("model_only").map(prawdziwa))
+            .unwrap_or(false)
         {
             continue;
         }
-        let dk = r.get("display_kind").unwrap_or(&Value::Null);
-        let rodzaj = if prawdziwa(dk) {
-            tekst_pythona(dk)
+        let dk = wartosc_z_ref(r.get_ref(3)?)?;
+        let rodzaj = if prawdziwa(&dk) {
+            tekst_pythona(&dk)
         } else {
             String::new()
         };
-        let rola = r.get("role").unwrap_or(&Value::Null);
-        if matches!(rola, Value::String(s) if s == "user") {
-            if rodzaj != "steer" && !tresc_wiersza(r.get("content").unwrap_or(&Value::Null)).contains(ZNAK_DOPISKU) {
+        let tresc = tresc_wiersza(&wartosc_z_ref(r.get_ref(1)?)?);
+        if wartosc_z_ref(r.get_ref(0)?)?.as_str() == Some("user") {
+            if rodzaj != "steer" && !tresc.contains(ZNAK_DOPISKU) {
                 break;
             }
             continue;
         }
+        if rodzaj == "failed_turn" && !z_bledem {
+            return Ok(String::new());
+        }
         if !matches!(rodzaj.as_str(), "" | "failed_turn") {
             continue;
         }
-        let tool_calls = r.get("tool_calls").unwrap_or(&Value::Null);
-        let tc = match tool_calls {
-            Value::String(s) => json_py(s).unwrap_or(Value::Null),
-            _ => Value::Null,
+        let ma_narzedzia = match wartosc_z_ref(r.get_ref(2)?)? {
+            Value::String(s) => json_py(&s).is_some_and(|v| prawdziwa(&v)),
+            _ => false,
         };
-        if prawdziwa(&tc) {
+        if ma_narzedzia {
             continue;
         }
-        let content = r.get("content").unwrap_or(&Value::Null);
-        let tekst = tresc_wiersza(content);
-        let tekst = system::py_strip(&tekst);
+        let tekst = system::py_strip(&tresc);
         if !tekst.is_empty() && tekst != "[SILENT]" {
             wynik = tekst.to_owned();
         }
@@ -1147,6 +1198,30 @@ mod testy_wersji {
         assert_eq!(teksty_od(&conn, Some(90), 10.0).unwrap().1.len(), 2);
     }
 
+
+    #[test]
+    fn tekst_tury_konczy_sie_na_nastepnej_wiadomosci_a_dopisek_ja_niesie() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE messages(id INTEGER PRIMARY KEY, session_id TEXT, role TEXT, content TEXT, tool_calls TEXT,
+                   display_kind TEXT, display_metadata TEXT, active INT, compacted INT);
+               INSERT INTO messages VALUES
+                   (1, 's', 'user', 'zlecenie', NULL, NULL, NULL, 1, 0),
+                   (2, 's', 'assistant', 'szukam', '[{"id": "a"}]', NULL, NULL, 1, 0),
+                   (3, 's', 'user', 'dopisek', NULL, 'steer', NULL, 1, 0),
+                   (4, 's', 'assistant', ' gotowe ', NULL, NULL, NULL, 1, 0),
+                   (5, 's', 'assistant', 'dla modelu', NULL, NULL, '{"model_only": 1}', 1, 0),
+                   (6, 's', 'assistant', 'przerwane', NULL, 'failed_turn', NULL, 1, 0),
+                   (7, 's', 'user', 'następne', NULL, NULL, NULL, 1, 0),
+                   (8, 's', 'assistant', 'inna tura', NULL, NULL, NULL, 1, 0);"#,
+        )
+        .unwrap();
+        let sesje = ["s".to_owned()];
+        let tekst = |maks, z_bledem| tekst_tury(&conn, &sesje, 1, maks, z_bledem).unwrap();
+        assert_eq!(tekst(4, false), "gotowe");
+        assert_eq!(tekst(-1, true), "przerwane");
+        assert_eq!(tekst(-1, false), "");
+    }
     #[test]
     fn wersja_bazy_widzi_zmiane_wiersza_w_miejscu_i_podmiane_pliku() {
         let katalog = std::env::temp_dir().join(format!("jarvo-panel-wersja-{}", std::process::id()));

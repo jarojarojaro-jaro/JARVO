@@ -3,6 +3,7 @@
 //! odpowiedzi i kolejność kluczy jak w Pythonie.
 
 use crate::aplikacja::fleet_file;
+use crate::czytnik::{plik_state_db, z_lekkim};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
@@ -30,17 +31,7 @@ fn agencja(home: &Path) -> Agencja {
     let agenci_json = jarvo_dir.join("state").join("agenci.json");
     let mut agenci = Agenci::nowy(fleet_file(home), agenci_json);
     let tryb = hq_agenci::e2e_z_wartosci(std::env::var("JARVO_E2E").ok().as_deref());
-    let mut znani = HashSet::new();
-    if let Ok(lista) = agenci.nazwy(tryb) {
-        for v in lista {
-            if let Value::String(s) = v {
-                znani.insert(s);
-            }
-        }
-    }
-    if znani.contains("jarvo") {
-        znani.insert("jarvo-lekki".to_owned());
-    }
+    let znani = agenci.nazwy(tryb).map(z_lekkim).unwrap_or_default();
     Agencja {
         recenzent: agenci.recenzent(),
         znani,
@@ -50,17 +41,10 @@ fn agencja(home: &Path) -> Agencja {
 /// `czytnik.Czytnik.state_db` + `_state_db` z trasy: nazwa profilu z listy agentów, `state.db` po rozwiązaniu
 /// dowiązań musi leżeć w `<home>/profiles` i być plikiem; inaczej `None`.
 fn state_db(home: &Path, znani: &HashSet<String>, profil: &str) -> Option<PathBuf> {
-    if !hq_agenci::profil_pasuje(profil) || !znani.contains(profil) {
+    if !znani.contains(profil) {
         return None;
     }
-    let root = home.join("profiles");
-    let root_r = std::fs::canonicalize(&root).ok()?;
-    let plik = root.join(profil).join("state.db");
-    let sciezka = std::fs::canonicalize(&plik).ok()?;
-    if sciezka == root_r || !sciezka.starts_with(&root_r) || !sciezka.is_file() {
-        return None;
-    }
-    Some(sciezka)
+    plik_state_db(home, profil).filter(|p| p.is_file())
 }
 
 /// Query FastAPI/Starlette: `parse_qsl(..., keep_blank_values=True)`, powtórzone `id` = ostatnia wartość.
