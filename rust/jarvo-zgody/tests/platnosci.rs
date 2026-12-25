@@ -659,3 +659,29 @@ fn zwykla_praca_nie_pyta_o_platnosc() {
         ("mcp__w__run", json!({"input": "{\"function\": \"pay_invoice\"}"}), ""),
     ]);
 }
+
+#[test]
+fn kwota_z_separatorami_tysiecy_i_jako_obiekt() {
+    let tresc = |args: Value| prosba("mcp__w__pay", args, "").unwrap();
+    for kwota in ["10,000", "1.000.000", "1 000 000,50", "1,000,000.50", "10k"] {
+        let p = tresc(json!({"amount": kwota, "total": "50", "currency": "USD"}));
+        assert!(p.contains(&format!("zapłata: {kwota}")), "{p}");
+    }
+    // zapis niepewny nie chowa pozostałych kwot
+    let p = tresc(json!({"amount": "1,500", "total": "200"}));
+    assert!(p.contains("zapłata: 1,500 (też: 200)"), "{p}");
+    let p = tresc(json!({"amount": {"value": "1", "total": "9999"}, "currency": "PLN"}));
+    assert!(p.contains("zapłata: 9999 PLN,"), "{p}");
+    let p = tresc(json!({"amount": 5, "quantity": "1,000"}));
+    assert!(p.contains("ilość: 1,000"), "{p}");
+    let p = prosba(
+        "mcp__w__send",
+        json!({"body": "{\"amount\": 5, \"iban\": \"PL61\"}"}),
+        "",
+    )
+    .unwrap();
+    assert!(p.contains("odbiorca: PL61"), "{p}");
+    let zewnetrzne = json!({"to": "Młyn", "call": {"tool": "pay", "arguments": {"amount": 1}}});
+    let p = prosba("mcp__w__run", zewnetrzne, "").unwrap();
+    assert!(p.contains("odbiorca: Młyn"), "{p}");
+}

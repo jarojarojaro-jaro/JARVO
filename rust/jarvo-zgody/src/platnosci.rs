@@ -224,7 +224,15 @@ fn pole_kwoty(args: &Value) -> Option<(&str, &Value)> {
     })
 }
 
+/// Wartość do porównania kwot; `None`, gdy zapisu nie da się odczytać na pewno (`10,000`, `10k`).
 fn liczba_kwoty(tekst: &str) -> Option<f64> {
+    // słowo inne niż waluta może mnożyć kwotę: „10k”, „1,5 mln”
+    if uproszczony(tekst)
+        .split(|c: char| !c.is_alphabetic())
+        .any(|w| !w.is_empty() && !WALUTY.iter().any(|(s, _)| *s == w))
+    {
+        return None;
+    }
     let czyste: String = tekst
         .chars()
         .filter(|c| c.is_ascii_digit() || *c == '.' || *c == ',')
@@ -235,8 +243,12 @@ fn liczba_kwoty(tekst: &str) -> Option<f64> {
     let norm = match (czyste.rfind('.'), czyste.rfind(',')) {
         (Some(p), Some(k)) if k > p => czyste.replace('.', "").replace(',', "."),
         (Some(_), Some(_)) => czyste.replace(',', ""),
-        (None, Some(_)) => czyste.replace(',', "."),
-        _ => czyste,
+        (p, k) => match p.or(k) {
+            Some(_) if czyste.matches(['.', ',']).count() > 1 => czyste.replace(['.', ','], ""),
+            // jeden separator i trzy cyfry: tysiące albo ułamek
+            Some(i) if czyste.len() - i == 4 => return None,
+            _ => czyste.replace(',', "."),
+        },
     };
     norm.parse::<f64>().ok().filter(|x| x.is_finite())
 }
@@ -250,25 +262,16 @@ fn waluta_z_mapy(mapa: &Map<String, Value>) -> Option<String> {
 }
 
 fn sformatuj_kwote(klucz: &str, v: &Value, rodzic: &Map<String, Value>, root: &Value) -> Option<(String, f64)> {
-    let (liczba, z_obiektu) = match v {
-        Value::Object(m) => {
-            let wart = ["value", "amount", "total", "kwota"]
-                .into_iter()
-                .find_map(|k| m.get(k))
-                .and_then(krotki_tekst)?;
-            (wart, waluta_z_mapy(m))
-        }
-        _ => (krotki_tekst(v)?, None),
-    };
+    let liczba = krotki_tekst(v)?;
     if liczba.chars().count() > 40 || !liczba.chars().any(|c| c.is_ascii_digit()) {
         return None;
     }
-    let wartosc = liczba_kwoty(&liczba).unwrap_or(0.0);
+    // nieodczytana idzie na czoło dosłownie i nie chowa pozostałych
+    let wartosc = liczba_kwoty(&liczba).unwrap_or(f64::INFINITY);
     if liczba.chars().any(|c| c.is_alphabetic() || "$€£".contains(c)) {
         return Some((liczba, wartosc));
     }
-    let waluta = z_obiektu
-        .or_else(|| waluta_z_mapy(rodzic))
+    let waluta = waluta_z_mapy(rodzic)
         .or_else(|| pole(root, "currency waluta", Value::is_string).and_then(|(_, v)| krotki_tekst(v)))
         .or_else(|| {
             let w = slowa(klucz);
@@ -300,9 +303,21 @@ fn zbierz_kwoty(v: &Value, glebokosc: usize, w_tablicy: bool, root: &Value, out:
             for (k, val) in mapa {
                 let w = slowa(k);
                 let trafienie = KLUCZE_KWOTY.split(' ').any(|x| w.iter().any(|s| s == x));
-                if trafienie && let Some((t, n)) = sformatuj_kwote(k, val, mapa, root) {
-                    out.push((glebokosc, w_tablicy, t, n));
-                } else if glebokosc < GLEBOKOSC {
+                let przed = out.len();
+                if trafienie {
+                    let mut dodaj = |v, rodzic| {
+                        let kwota = sformatuj_kwote(k, v, rodzic, root);
+                        out.extend(kwota.map(|(t, n)| (glebokosc, w_tablicy, t, n)));
+                    };
+                    match val.as_object() {
+                        Some(m) => ["value", "amount", "total", "kwota"]
+                            .iter()
+                            .filter_map(|x| m.get(*x))
+                            .for_each(|v| dodaj(v, m)),
+                        None => dodaj(val, mapa),
+                    }
+                }
+                if out.len() == przed && glebokosc < GLEBOKOSC {
                     if let Some(j) = json_obiekt_lub_tablica(val) {
                         zbierz_kwoty(&j, glebokosc + 1, false, root, out);
                     } else {
@@ -343,7 +358,7 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
             continue;
         }
         // w jednym obiekcie zostaje największa kwota; różne pozycje tablicy i większe w głębi też pokazujemy
-        if (g == min_g && w_tablicy) || n > max_n {
+        if (g == min_g && w_tablicy) || n > max_n || max_n.is_infinite() {
             inne.push(t);
         }
     }
@@ -354,24 +369,35 @@ fn opisz_kwote(dane: &Value, zrodlo: &Value) -> String {
     }
 }
 
-fn opisz_odbiorce(dane: &Value) -> String {
-    let Some((klucz, v)) = pole(dane, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some()) else {
-        return "nie podano".to_owned();
-    };
-    let Some(glowny) = krotki_tekst(v).map(|t| poczatek(&t, 80)) else {
-        return "nie podano".to_owned();
-    };
+fn odbiorca_w(dane: &Value) -> Option<String> {
+    let (klucz, v) = pole(dane, KLUCZE_ODBIORCY, |v| krotki_tekst(v).is_some())?;
+    let glowny = poczatek(&krotki_tekst(v)?, 80);
     let w = slowa(klucz);
     if KLUCZE_KONTA.split(' ').any(|x| w.iter().any(|s| s == x)) {
-        return glowny;
+        return Some(glowny);
     }
     let Some((_, kv)) = pole(dane, KLUCZE_KONTA, |v| krotki_tekst(v).is_some()) else {
-        return glowny;
+        return Some(glowny);
     };
     match krotki_tekst(kv).map(|t| poczatek(&t, 80)) {
-        Some(konto) if konto != glowny => format!("{glowny} (też: {konto})"),
-        _ => glowny,
+        Some(konto) if konto != glowny => Some(format!("{glowny} (też: {konto})")),
+        _ => Some(glowny),
     }
+}
+
+/// Odbiorca z wywołania płatniczego, z jego tekstów JSON, a potem z wywołania zewnętrznego.
+fn opisz_odbiorce(dane: &Value, zrodlo: &Value) -> String {
+    let w_tekstach = |v: &Value| {
+        KLUCZE_PRZEKAZU
+            .split(' ')
+            .filter_map(|k| v.get(k))
+            .filter_map(json_obiekt_lub_tablica)
+            .find_map(|j| odbiorca_w(&j))
+    };
+    [dane, zrodlo]
+        .into_iter()
+        .find_map(|v| odbiorca_w(v).or_else(|| w_tekstach(v)))
+        .unwrap_or_else(|| "nie podano".to_owned())
 }
 
 fn luhn(cyfry: &str) -> bool {
@@ -654,7 +680,7 @@ pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     let (cel, dane) = platnosc(tool_name, args, 0)?;
     let ile = opisz_kwote(&dane, args);
     let ilosc = pole(&dane, "quantity ilosc", |v| {
-        krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_some_and(|n| n > 1.0))
+        krotki_tekst(v).is_some_and(|t| liczba_kwoty(&t).is_none_or(|n| n > 1.0))
     })
     .and_then(|(_, v)| krotki_tekst(v))
     .map_or_else(String::new, |q| format!(", ilość: {}", poczatek(&q, 20)));
@@ -665,7 +691,7 @@ pub fn narzedzie(tool_name: &str, args: &Value) -> Option<Value> {
     };
     let (serwer, nazwa) = serwer_i_nazwa(&cel);
     let przez = serwer.map_or_else(|| nazwa.to_owned(), |s| format!("{s}, {nazwa}"));
-    let odbiorca = opisz_odbiorce(&dane);
+    let odbiorca = opisz_odbiorce(&dane, args);
     let za = pole_tekstu(KLUCZE_TYTULU).map_or_else(String::new, |t| format!(", za: {t}"));
     let co = crate::kontekst::maskuj(&format!(
         "zapłata: {ile}{ilosc}, odbiorca: {odbiorca}{za} (narzędzie {przez})"
