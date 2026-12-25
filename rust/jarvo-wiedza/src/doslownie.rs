@@ -254,7 +254,7 @@ const SKROTY: Slowa = Slowa::nowe(
 /// Wiadomość bez znaku wklejki, w której stoi cudzy tekst (mail, strona, lista): zostaje z niej tylko to, co właściciel
 /// napisał nad blokiem albo pod nim. Blok to kilka linii, razem dłuższych niż `MAX_STAREJ`, albo mail każdej długości.
 /// Swoje poznaje po tym, że jest pisane na szybko: od małej litery, wielkimi literami albo bez ogonków. Gdy taki ślad
-/// jest w wiadomości, linie bez niego odpadają; wiadomość bez żadnego takiego śladu zostaje cała.
+/// jest w wiadomości, linie bez niego odpadają; wiadomość z samych pełnych zdań, bez takiego śladu, zostaje cała.
 pub fn bez_bloku(tekst: &str) -> Cow<'_, str> {
     static OTWARCIE_RE: LazyLock<Regex> = LazyLock::new(|| {
         wzor(
@@ -291,9 +291,11 @@ pub fn bez_bloku(tekst: &str) -> Cow<'_, str> {
         let caly_jego = (mala(pierwsza) || krzyk(pierwsza))
             && luznych * 2 > pelne.len()
             && POCZATEK_ZDANIA_RE.find_iter(tekst).count() < 2;
-        // bez ani jednej linii pisanej na szybko nie ma po czym odróżnić cudzego bloku od starannej wiadomości
-        // właściciela, a wycięcie całej jego wiadomości szkodzi bardziej
-        let bez_kontrastu = luznych == 0 && !pelne.iter().any(|l| na_szybko(l));
+        // same pełne zdania, bez ani jednej linii pisanej na szybko: to staranna wiadomość właściciela. Skopiowana
+        // strona albo dokument ma tytuł, menu albo podpis, czyli linię bez kropki na końcu.
+        let bez_kontrastu = luznych == 0
+            && !pelne.iter().any(|l| na_szybko(l))
+            && pelne.iter().all(|l| l.ends_with(['.', '!', '?', '…']));
         if tekst.chars().count() <= MAX_STAREJ || caly_jego || bez_kontrastu {
             return Cow::Borrowed(tekst);
         }

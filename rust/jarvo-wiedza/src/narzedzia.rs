@@ -912,6 +912,9 @@ fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Resul
                         .unwrap_or_default();
                     let cel = format!("zrodla/karty/{}-{}-{}", dzis(), task_id, zapisy::slug_ascii(&stem, 30));
                     let cel_path = sk.plik(&cel)?;
+                    if let Some(rodzic) = cel_path.parent() {
+                        fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
+                    }
                     skopiuj_z_czasami(p, &cel_path)?;
                     pliki.push(cel);
                 }
