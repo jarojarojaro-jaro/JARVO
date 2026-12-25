@@ -36,7 +36,7 @@ use jarvo_fundament::sciezki;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_install_fleet::envfile::{self, RejestrKluczy};
-use jarvo_logika_instalacji::srodowisko;
+use jarvo_logika_instalacji::{local_ai, srodowisko};
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
 use serde_json::{Map, Value, json};
@@ -754,6 +754,13 @@ async fn sprawdz_http(url: &str, naglowki: &[(String, String)]) -> &'static str 
     }
 }
 
+/// Każda droga floty do chmury kończy się tutaj: aktualizacja nie może wrócić do modelu z tego komputera.
+fn zdejmij_model_lokalny() -> Result<(), BladOperacji> {
+    crate::lokalne::uklad_instalacji().map_or(Ok(()), |u| {
+        local_ai::zdejmij_domyslny(&u).map_err(|_| BladOperacji::Mozg("zapis"))
+    })
+}
+
 fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> {
     let obj = k.d.as_object().ok_or(BladOperacji::Wewnetrzny)?;
     let id_val = obj.get("id").cloned().ok_or(BladOperacji::Wewnetrzny)?;
@@ -763,11 +770,13 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let modele = modele_flota(&k.flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
-    // domyślny z budowy floty nie zna przełączenia zrobionego po niej
-    let ten_sam = match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
-        Some(wybrany) => wybrany == id,
-        None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
-    };
+    // domyślny z budowy floty nie zna przełączenia zrobionego po niej, a zapisany wybór nie zna modelu lokalnego
+    // (`wlacz_local_ai` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
+    let ten_sam = dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
+        && match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
+            Some(wybrany) => wybrany == id,
+            None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
+        };
     (|| -> Result<(), BladOperacji> {
         let zmienna = match obj.get("zmienna") {
             Some(Value::String(s)) => s.as_str(),
@@ -794,7 +803,7 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
             )
             .map_err(|()| BladOperacji::Mozg("zapis"))?;
         }
-        Ok(())
+        zdejmij_model_lokalny()
     })()?;
     let nazwa =
         k.d.as_object()
@@ -848,7 +857,7 @@ fn podlacz_cli_operacja(stan: &Stan, pid: &str, narzedzia: &[Value]) -> Result<W
             if z_floty { None } else { zestaw.as_ref() },
         )
         .map_err(|()| BladOperacji::Mozg("zapis"))?;
-        Ok(())
+        zdejmij_model_lokalny()
     })()?;
     let nazwa = d
         .as_object()
@@ -869,6 +878,7 @@ fn podlacz_chatgpt_operacja(stan: &Stan) -> Result<WynikPodlaczenia, BladOperacj
     })?;
     zapisz_wybor(stan.stan_wyboru.as_path(), CHATGPT, stan.build_json.as_deref(), None)
         .map_err(|()| BladOperacji::Mozg("zapis"))?;
+    zdejmij_model_lokalny()?;
     Ok(WynikPodlaczenia {
         dostawca: Value::String(CHATGPT.to_owned()),
         nazwa: Value::String("ChatGPT".to_owned()),
@@ -2228,26 +2238,43 @@ mod testy {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
+    /// Pomocnik Hermesa i układ instalacji są w zmiennych procesu, więc próba idzie w osobnym; `None` w procesie testów.
+    fn w_osobnym_procesie(nazwa: &str) -> Option<PathBuf> {
+        if let Some(dom) = std::env::var_os("JARVO_PROBA_WYBORU") {
+            return Some(PathBuf::from(dom));
+        }
+        let dom = tempfile::tempdir().unwrap();
+        let pomocnik = dom.path().join("pomocnik");
+        fs::write(
+            &pomocnik,
+            r#"#!/bin/sh
+while read -r x; do
+  case $x in
+    (*mozg_sprawdz_cli*) echo '{"wynik": {"modele": ["m"]}}' ;;
+    (*) echo '{"blad": "ImportError"}' ;;
+  esac
+done
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&pomocnik, fs::Permissions::from_mode(0o755)).unwrap();
+        let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", nazwa, "--nocapture"])
+            .env("JARVO_PROBA_WYBORU", dom.path())
+            .env("JARVO_ROOT", dom.path())
+            .env("JARVO_REPO", Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
+            .env("JARVO_HERMES_PYTHON", &pomocnik)
+            .output()
+            .unwrap();
+        assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+        None
+    }
+
     #[test]
     fn klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego() {
-        const NAZWA: &str = "mozg::testy::klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego";
-        // pomocnik Hermesa jest w zmiennej procesu, więc próba idzie w osobnym
-        let Some(dom) = std::env::var_os("JARVO_PROBA_WYBORU").map(PathBuf::from) else {
-            let dom = tempfile::tempdir().unwrap();
-            let pomocnik = dom.path().join("pomocnik");
-            fs::write(
-                &pomocnik,
-                "#!/bin/sh\nwhile read -r x; do echo '{\"blad\": \"ImportError\"}'; done\n",
-            )
-            .unwrap();
-            fs::set_permissions(&pomocnik, fs::Permissions::from_mode(0o755)).unwrap();
-            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", NAZWA, "--nocapture"])
-                .env("JARVO_PROBA_WYBORU", dom.path())
-                .env("JARVO_HERMES_PYTHON", &pomocnik)
-                .output()
-                .unwrap();
-            assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+        let Some(dom) =
+            w_osobnym_procesie("mozg::testy::klucz_dostawcy_z_budowy_przelacza_z_powrotem_po_wyborze_innego")
+        else {
             return;
         };
         let home = dom.join("dane");
@@ -2279,11 +2306,107 @@ mod testy {
         // nowy klucz obecnego dostawcy nie rusza modeli ustawionych przez właściciela
         assert_eq!(klucz("a", "a"), para("a", "a-moj-wybor"));
         assert_eq!(klucz("b", "a"), para("b", "b-mocny"));
+        // model lokalny przejmuje flotę bez zmiany zapisanego wyboru: klucz tego samego dostawcy wraca do chmury
+        let lokalny = || fs::write(&profil, "model:\n  provider: local-ai\n  default: qwen\n").unwrap();
+        lokalny();
+        assert_eq!(klucz("b", "a"), para("b", "b-mocny"), "dostawca wybrany w aplikacji");
+        fs::remove_file(dom.join("dostawca-modeli.json")).unwrap();
+        lokalny();
+        assert_eq!(klucz("a", "a"), para("a", "a-mocny"), "dostawca z budowy floty");
+        assert_eq!(klucz("b", "a"), para("b", "b-mocny"));
         assert_eq!(klucz("a", "a"), para("a", "a-mocny"));
         // budowa z innym JARVO_MODEL_PROVIDER unieważnia wybór z aplikacji: liczy się dostawca z budowy
         fs::write(dom.join("dostawca-modeli.json"), r#"{"dostawca": "a", "nad": "a"}"#).unwrap();
         fs::write(&build_json, r#"{"modele": {"env": "b"}}"#).unwrap();
         fs::write(&profil, "model:\n  provider: b\n  default: b\n").unwrap();
         assert_eq!(klucz("a", "b"), para("a", "a-mocny"));
+    }
+
+    /// Cała droga: model lokalny jako domyślny, przejście do chmury, aktualizacja floty.
+    #[test]
+    fn aktualizacja_floty_po_przejsciu_do_chmury_nie_wraca_do_modelu_lokalnego() {
+        let Some(dom) =
+            w_osobnym_procesie("mozg::testy::aktualizacja_floty_po_przejsciu_do_chmury_nie_wraca_do_modelu_lokalnego")
+        else {
+            return;
+        };
+        let u = crate::lokalne::uklad_instalacji().unwrap();
+        assert!(u.stan.starts_with(&dom) && u.dane.starts_with(&dom));
+        fs::create_dir_all(&u.stan).unwrap();
+        let agenci = ["jarvo".to_owned(), "lowca".to_owned()];
+        let config = |agent: &str| u.dane.join("profiles").join(agent).join("config.yaml");
+        for agent in &agenci {
+            fs::create_dir_all(config(agent).parent().unwrap()).unwrap();
+            fs::write(config(agent), "model:\n  provider: klucz\n  default: klucz-m\n").unwrap();
+        }
+        let dostawcy = || {
+            agenci.each_ref().map(|agent| {
+                let cfg: Yaml = serde_yaml::from_str(&fs::read_to_string(config(agent)).unwrap()).unwrap();
+                cfg["model"]["provider"].as_str().unwrap().to_owned()
+            })
+        };
+        let aktualizuj = || {
+            let ustawienia = jarvo_flota::ustawienia_profili(&u, &agenci).unwrap();
+            let klucze: Map<String, Value> = (agenci.iter())
+                .map(|agent| (agent.clone(), ustawienia["wszystkie"].clone()))
+                .collect();
+            jarvo_install_fleet::klucze::w_profilach(&u.dane, &Value::Object(klucze)).unwrap();
+        };
+        let zestaw =
+            |d: &str| json!({"frontier": format!("{d}-m"), "strong": format!("{d}-m"), "fast": format!("{d}-m")});
+        let flota = json!({
+            "agents": agenci.each_ref().map(|a| json!({"name": a, "model_tier": "strong"})),
+            "modele": {"domyslny": "klucz", "zestawy": {"klucz": zestaw("klucz"), "cli": zestaw("cli"), CHATGPT: zestaw("gpt")}},
+        });
+        fs::write(dom.join("fleet.json"), flota.to_string()).unwrap();
+        let stan = Stan {
+            api_base: Arc::new(String::new()),
+            home: Arc::new(u.dane.clone()),
+            jarvo_dir: Arc::new(u.dane.join("jarvo")),
+            fleet: Arc::new(dom.join("fleet.json")),
+            stan_wyboru: Arc::new(dom.join("dostawca-modeli.json")),
+            build_json: None,
+            katalog: Arc::default(),
+            zamek_mozgu: Arc::default(),
+            narzedzia: Arc::default(),
+        };
+        let podlacz_klucz = || {
+            finalizuj_klucz(&KluczDoZapisu {
+                home: u.dane.clone(),
+                stan_wyboru: dom.join("dostawca-modeli.json"),
+                build_json: None,
+                flota: flota.clone(),
+                d: json!({"id": "klucz", "nazwa": "Klucz", "zmienna": "KLUCZ_API_KEY"}),
+                zestaw: zestaw("klucz"),
+                klucz: "klucz-dostawcy-0123456789".to_owned(),
+            })
+        };
+        let lokalny_domyslny = || {
+            let modele = Map::from_iter([("qwen".to_owned(), json!({"context_length": 4096}))]);
+            crate::lokalne::wlacz_local_ai(&u, "http://127.0.0.1:9/v1", &modele, false, true).unwrap();
+            aktualizuj();
+            assert_eq!(
+                dostawcy(),
+                ["local-ai", "local-ai"],
+                "wybrany model lokalny przeżywa aktualizację"
+            );
+        };
+        let narzedzia = [json!({"id": "cli", "nazwa": "Narzędzie"})];
+        type Przejscie<'a> = &'a dyn Fn() -> Result<WynikPodlaczenia, BladOperacji>;
+        let drogi: [(&str, Przejscie); 3] = [
+            ("klucz", &podlacz_klucz),
+            ("cli", &|| podlacz_cli_operacja(&stan, "cli", &narzedzia)),
+            (CHATGPT, &|| podlacz_chatgpt_operacja(&stan)),
+        ];
+        for (dostawca, przejdz) in drogi {
+            lokalny_domyslny();
+            przejdz().unwrap();
+            assert_eq!(dostawcy(), [dostawca, dostawca]);
+            aktualizuj();
+            assert_eq!(dostawcy(), [dostawca, dostawca], "po aktualizacji floty");
+            // model lokalny dalej jest podłączony, tylko nie domyślny
+            let ust = local_ai::ustawienie(&u);
+            assert_eq!((&ust["wlaczony"], &ust["model"]), (&json!(true), &json!("qwen")));
+        }
     }
 }

@@ -13,7 +13,10 @@
 - Polecenia Windows ze sklejonymi opcjami (`rd /s/q`, `del /f/s/q`) strażnik ocenia tak samo jak z opcjami osobno.
 - Zakodowane polecenie PowerShella (`-EncodedCommand`) strażnik odczytuje i sprawdza, zanim coś skasuje albo zabije Jarva.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
+- Pierwsze spotkanie czeka, aż instalacja modelu naprawdę się skończy, więc mówi też o włączonym porannym briefie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
+- Klucz API podany, gdy agenci pracują na modelu z tego komputera, przełącza ich z powrotem do chmury, także u tego samego dostawcy co wcześniej.
+- Po przejściu z modelu na tym komputerze do chmury aktualizacja nie cofa już agentów na model lokalny.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
 - Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
 - Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.
@@ -73,6 +76,7 @@
 - Edytor filmu oddaje pamięć miniatur i fal dźwięku po zamknięciu, więc karta nie puchnie po kilku filmach.
 - Edytor filmu: odsłuch „Czysty głos” milknie razem z zamknięciem edytora.
 - Edytor filmu: wycięcie pauz i wtrąceń z osi zabiera też głos przypięty do obrazu, więc dźwięk nie rozjeżdża się z filmem.
+- Edytor filmu: „Wytnij pauzy” z kilkoma pauzami w jednym ujęciu nie kasuje już napisów i nie przesuwa muzyki, uwag ani podświetlanych słów.
 - Edytor filmu: po zmianie tempa klipu karaoke w podglądzie i w filmie dalej podświetla słowo, które właśnie słychać.
 - Edytor filmu: podzielony napis karaoke w drugiej części podświetla dalej właściwe słowo, a nie znów pierwsze.
 - Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.

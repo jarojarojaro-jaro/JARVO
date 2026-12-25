@@ -3688,6 +3688,48 @@ test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego
   eq([P.texts[0].start, P.texts[0].end], [12, 13]);
 });
 
+// Te same liczby co w edytor.rs remap_times_kilka_ciec_w_jednym_klipie
+test("Edytor: dwa i trzy cięcia w jednym klipie zostawiają napisy, karaoke, muzykę i uwagi przy swoim miejscu", () => {
+  let P = null, nr = 0;
+  const cel = { get current() { return P; } };
+  const { remapTimes, cutTimeline } = zEdytora(OS_EDYTORA, { wew: ["cutTimeline"], ctx: { projRef: cel, edId: (x) => `${x}${++nr}`, H: { apply: (f) => { P = f(P); } } } });
+  const klip = (id, src, od, d, speed = 1) => ({ id, src, in: od, out: d, speed });
+  const osie = (napisy) => napisy.map(([id, start, end, words]) => ({ id, start, end, ...(words ? { words } : {}) }));
+  const wynik = (x) => ({ napisy: x.texts.map((t) => [t.id, t.start, t.end, ...(t.words ? [t.words] : [])]), muzyka: x.audio[0].start, uwaga: x.notes[0].t, typo: x.typo.bloki.map((b) => [b.start, b.end]) });
+  const przypadki = [
+    // cały film w jednym klipie: napis kończy się w wycięciu, zaczyna się w nim, jedno i drugie, leży w nim cały
+    { przed: [klip("a", "f.mp4", 0, 20)], po: [klip("a", "f.mp4", 0, 5), klip("a1", "f.mp4", 8, 12), klip("a2", "f.mp4", 15, 20)], ciecia: [[5, 8], [12, 15]], chwila: 13, typo: [13, 17],
+      napisy: [["koniec", 9, 13, [[0, 1, "raz"], [3.5, 3.8, "yyy"]]], ["start", 13, 17, [[0.5, 1, "yyy"], [2.5, 3, "dwa"]]], ["oba", 6, 14], ["caly", 13, 14]],
+      jest: { napisy: [["koniec", 6, 9, [[0, 1, "raz"], [3, 3, "yyy"]]], ["start", 9, 11, [[0, 0, "yyy"], [0.5, 1, "dwa"]]], ["oba", 5, 9]], muzyka: 9, uwaga: 9, typo: [[9, 11]] } },
+    // „yyy” wycięte ze środka napisu karaoke, wcześniej w tym klipie druga pauza
+    { przed: [klip("a", "f.mp4", 0, 20)], po: [klip("a", "f.mp4", 0, 5), klip("a1", "f.mp4", 8, 12.9), klip("a2", "f.mp4", 13.5, 20)], ciecia: [[5, 8], [12.9, 13.5]], chwila: 13, typo: [12, 14.5],
+      napisy: [["k", 12, 14.5, [[0, 0.8, "raz"], [1, 1.4, "yyy"], [1.6, 2, "dwa"]]]],
+      jest: { napisy: [["k", 9, 10.9, [[0, 0.8, "raz"], [0.9, 0.9, "yyy"], [1, 1.4, "dwa"]]]], muzyka: 9.9, uwaga: 9.9, typo: [[9, 10.9]] } },
+    // trzy cięcia w klipie przyciętym z obu stron i puszczonym dwa razy szybciej, przed nim inny film
+    { przed: [klip("p", "g.mp4", 0, 4), klip("a", "f.mp4", 10, 50, 2)], ciecia: [[6, 8], [12, 14], [18, 20]], chwila: 19, typo: [13, 16],
+      po: [klip("p", "g.mp4", 0, 4), klip("a", "f.mp4", 10, 14, 2), klip("a1", "f.mp4", 18, 26, 2), klip("a2", "f.mp4", 30, 38, 2), klip("a3", "f.mp4", 42, 50, 2)],
+      napisy: [["koniec", 10, 13, [[0, 1, "raz"], [2.5, 2.8, "yyy"]]], ["start", 13, 16], ["trzecie", 19, 22], ["oba", 7, 19], ["caly", 12.5, 13.5]],
+      jest: { napisy: [["koniec", 8, 10, [[0, 1, "raz"], [2, 2, "yyy"]]], ["start", 10, 12], ["trzecie", 14, 16], ["oba", 6, 14]], muzyka: 14, uwaga: 14, typo: [[10, 12]] } },
+    // początek klipu też wycięty: chwila sprzed pierwszego kawałka trafia na jego początek
+    { przed: [klip("a", "f.mp4", 0, 20)], po: [klip("a", "f.mp4", 3, 8), klip("a1", "f.mp4", 10, 20)], ciecia: [[0, 3], [8, 10]], chwila: 1, typo: [1, 9],
+      napisy: [["start", 1, 5], ["koniec", 6, 9]],
+      jest: { napisy: [["start", 0, 2], ["koniec", 3, 5]], muzyka: 0, uwaga: 0, typo: [[0, 5]] } },
+    // ten sam fragment pliku dwa razy, po dwa cięcia w każdym klipie: napis z drugiego klipu w nim zostaje
+    { przed: [klip("a", "f.mp4", 0, 10), klip("b", "f.mp4", 0, 10)], ciecia: [[2, 3], [6, 7], [12, 13], [16, 17]], chwila: 16.5, typo: [16.5, 18],
+      po: [klip("a", "f.mp4", 0, 2), klip("a1", "f.mp4", 3, 6), klip("a2", "f.mp4", 7, 10), klip("b", "f.mp4", 0, 2), klip("b1", "f.mp4", 3, 6), klip("b2", "f.mp4", 7, 10)],
+      napisy: [["start", 16.5, 18], ["koniec", 14, 16.5]],
+      jest: { napisy: [["start", 13, 14], ["koniec", 11, 13]], muzyka: 13, uwaga: 13, typo: [[13, 14]] } },
+  ];
+  for (const { przed, po, ciecia, chwila, typo, napisy, jest } of przypadki) {
+    const P0 = { clips: przed, texts: osie(napisy), audio: [{ id: "m", start: chwila, in: 0, out: 4 }], notes: [{ id: "n", t: chwila }], typo: { bloki: [{ id: "b", start: typo[0], end: typo[1], slowa: [] }] } };
+    eq(wynik(remapTimes(P0, { ...P0, clips: po })), jest);
+    P = P0;
+    cutTimeline(ciecia);
+    eq(P.clips.map((c) => [c.src, +c.in.toFixed(3), +c.out.toFixed(3)]), po.map((c) => [c.src, c.in, c.out]));
+    eq(wynik(P), jest);
+  }
+});
+
 test("style panelu nie łączą się z siecią: kroje i obrazy tylko z plików Jarva", () => {
   const web = path.join(SRC, "..");
   const css = fs.readdirSync(web, { recursive: true }).filter((f) => f.endsWith(".css"));

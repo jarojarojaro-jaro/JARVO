@@ -2170,7 +2170,7 @@ fn podlaczony_z_ustawienia(d: &Value) -> String {
     }
 }
 
-fn uklad_instalacji() -> Option<Uklad> {
+pub(crate) fn uklad_instalacji() -> Option<Uklad> {
     let mut u = sciezki::uklad(&Proces).ok()?;
     let zapis = wczytaj_json(&u.stan.join("srodowisko.json"));
     if let Some(Value::String(s)) = zapis.get("UV_CACHE_DIR") {
@@ -2832,7 +2832,7 @@ fn zapasowy_klucze(u: &Uklad, d: &Value, lista: Option<&Map<String, Value>>) -> 
 
 type WynikWlaczenia = Result<(Vec<String>, Vec<String>, (String, String)), ()>;
 
-fn wlacz_local_ai(
+pub(crate) fn wlacz_local_ai(
     u: &Uklad,
     adres: &str,
     lista: &Map<String, Value>,
@@ -3661,8 +3661,12 @@ struct Tempo {
 }
 
 impl Tempo {
-    /// Stan instalacji (`GET /app/lokalne/plan`, pole `instalacja`) po zgłoszeniu `dane` z instalatora.
+    /// Stan instalacji (`GET /app/lokalne/plan`, pole `instalacja`) po zgłoszeniu `dane` z instalatora. Etap „gotowe”
+    /// wpisuje dopiero koniec `zainstaluj_w_tle`, razem z wynikiem: po zgłoszeniu instalatora włączają się jeszcze rutyny.
     fn zapisz_postep(&mut self, inst: &mut Value, mut dane: Value) {
+        if dane["etap"] == "gotowe" {
+            return;
+        }
         let bajty = |v: &Value, k: &str| v[k].as_i64().unwrap_or(0);
         let (pobrano, razem) = (bajty(&dane, "pobrano"), bajty(&dane, "razem"));
         let pobiera = matches!(dane["etap"].as_str(), Some("silnik" | "model"));
@@ -3724,10 +3728,13 @@ fn zainstaluj_w_tle(
                 rutyny_po_mozgu(&stan.home, &stan.jarvo_dir);
                 wynik["gotowosc"] = gotowosc_calosc(&stan.home, &stan.jarvo_dir);
             }
-            let model = wynik["model"].as_str().unwrap_or_default();
+            let (model, model_en) = match wynik["model"].as_str() {
+                None | Some("") => ("model lokalny", "the local model"),
+                Some(nazwa) => (nazwa, nazwa),
+            };
             serde_json::json!({
                 "trwa": false, "etap": "gotowe", "procent": 100, "predkosc_bps": 0, "eta_s": null,
-                "opis": format!("Gotowe: {model} działa."), "opis_en": format!("Ready: {model} is running."),
+                "opis": format!("Gotowe: {model} działa."), "opis_en": format!("Ready: {model_en} is running."),
                 "blad": "", "blad_en": "", "kod_bledu": "", "wynik": wynik,
             })
         }
@@ -4621,6 +4628,44 @@ mod testy {
             Ok(serde_json::json!({"ok": true, "model": "Qwen", "adres": ADRES}))
         });
         assert_eq!(widac("etap"), "gotowe");
+    }
+
+    #[test]
+    fn instalacja_jest_gotowa_dopiero_razem_z_wynikiem() {
+        let dom = tempfile::tempdir().unwrap();
+        let stan = Stan::nowy(dom.path().to_path_buf(), crate::strumien::Hub::default());
+        let widac = |pole: &str| stan.instalacja.lock().unwrap()[pole].clone();
+        for (model, opis, opis_en) in [
+            ("Qwen", "Gotowe: Qwen działa.", "Ready: Qwen is running."),
+            (
+                "",
+                "Gotowe: model lokalny działa.",
+                "Ready: the local model is running.",
+            ),
+        ] {
+            *stan.instalacja.lock().unwrap() = serde_json::json!({"trwa": true, "etap": "start", "wynik": null});
+            zainstaluj_w_tle(&stan, false, |postep| {
+                for etap in ["podpinanie", "gotowe"] {
+                    postep(serde_json::json!({"etap": etap, "opis": etap, "opis_en": etap,
+                        "pobrano": 7, "razem": 7, "procent": 100}))?;
+                    // rutyny i gotowość liczą się po ostatnim zgłoszeniu instalatora, więc panel czeka na wynik
+                    assert_eq!(
+                        (widac("trwa"), widac("etap"), widac("wynik")),
+                        (Value::from(true), Value::from("podpinanie"), Value::Null)
+                    );
+                }
+                Ok(serde_json::json!({"ok": true, "model": model, "adres": ADRES}))
+            });
+            assert_eq!(
+                (widac("trwa"), widac("etap")),
+                (Value::from(false), Value::from("gotowe"))
+            );
+            assert_eq!(widac("wynik")["model"], model);
+            assert_eq!(
+                (widac("opis"), widac("opis_en")),
+                (Value::from(opis), Value::from(opis_en))
+            );
+        }
     }
 
     #[test]

@@ -160,6 +160,11 @@ impl ZaleznosciProfili<Blad> for Profili {
     }
 }
 
+/// Ustawienia, które aktualizacja floty wpisuje do profili agentów (`flota::ustawienia_profili`).
+pub fn ustawienia_profili(u: &Uklad, agenci: &[String]) -> Result<Value, Blad> {
+    flota::ustawienia_profili(u, agenci, &mut Profili)
+}
+
 struct Floty;
 
 impl ZaleznosciFloty<Blad> for Floty {
@@ -224,7 +229,7 @@ impl ZaleznosciFloty<Blad> for Floty {
     }
 
     fn ustawienia_profili(&mut self, u: &Uklad, agenci: &[String]) -> Result<Value, Blad> {
-        flota::ustawienia_profili(u, agenci, &mut Profili)
+        ustawienia_profili(u, agenci)
     }
 
     fn argv_instalacji(

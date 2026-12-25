@@ -245,10 +245,15 @@ function remapTimes(P0, P1, rodzic = {}) {
     const s0 = L0[i], sp0 = s0.c.speed || 1;
     const u = s0.c.in + (t - s0.start) * sp0;
     const hit = (s) => s.c.src === s0.c.src && u >= s.c.in - 1e-6 && u <= s.c.out + 1e-6;
-    const same = L1.find((s) => s.c.id === s0.c.id);
-    const s1 = (same && hit(same) ? same : null) || L1.find((s) => nowyZ(s.c, s0.c) && hit(s));
+    // pocięty klip: stare id ma tylko pierwszy kawałek, następne stoją zaraz za nim
+    const i1 = L1.findIndex((s) => s.c.id === s0.c.id), obcy = L1.findIndex((s, k) => k > i1 && !(s.c.src === s0.c.src && nowyZ(s.c, s0.c)));
+    const kaw = i1 < 0 ? [] : L1.slice(i1, obcy < 0 ? L1.length : obcy);
+    const s1 = kaw.find(hit) || L1.find((s) => nowyZ(s.c, s0.c) && hit(s));
     if (s1) return s1.start + (u - s1.c.in) / (s1.c.speed || 1);
-    if (same) return u < same.c.in ? same.start : same.end;            // wycięty fragment klipu: na jego krawędź
+    if (kaw.length) {                                                   // wycięty fragment klipu: na koniec kawałka tuż przed nim
+      const przed = kaw.filter((s) => s.c.in <= u).pop();
+      return przed ? przed.end : kaw[0].start;
+    }
     const next = L0.slice(i + 1).map((s) => L1.find((x) => x.c.id === s.c.id)).find(Boolean);
     return next ? next.start : tot1;                                    // klip usunięty: tam, gdzie był
   };
