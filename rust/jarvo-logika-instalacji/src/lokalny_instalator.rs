@@ -21,7 +21,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use serde_json::{Map, Value, json};
 use sha1::{Digest, Sha1};
 
-use crate::{manifest, srodowisko};
+use crate::{manifest, odinstalowanie, srodowisko};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa as truthy, tekst_pythona, wczytaj_json, zaokraglij};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst as sciezka_str, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::{hex as hex_bajtow, sha256_hex};
@@ -4554,6 +4554,35 @@ pub fn procesy_na_porcie<S: Swiat>(
     Ok(wynik.into_iter().collect())
 }
 
+fn procesy_uzytkownika(
+    przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
+) -> Result<Vec<odinstalowanie::Proces>, BladL> {
+    let mut przerwano = None;
+    let wynik = odinstalowanie::procesy_z(&mut || {
+        przerwanie().map_err(|blad| {
+            przerwano = Some(blad);
+            std::io::Error::from(std::io::ErrorKind::Interrupted)
+        })
+    });
+    if let Some(blad) = przerwano {
+        return Err(blad);
+    }
+    wynik.map_err(|blad| match blad {
+        odinstalowanie::BladOd::Blad(blad) => BladL::Rdzen(blad),
+        inny => BladL::Rdzen(Blad::komunikat(Rodzaj::System, format!("lista procesów: {inny:?}"))),
+    })
+}
+
+/// Czy wiersz polecenia procesu zaczyna się od programu `program` (Windows bierze ścieżkę w cudzysłów).
+fn uruchamia_program(polecenie: &str, program: &str) -> bool {
+    polecenie
+        .trim_start_matches('"')
+        .strip_prefix(program)
+        .is_some_and(|reszta| reszta.is_empty() || reszta.starts_with([' ', '"']))
+}
+
+/// Zwalnia port usługi modelu. Kończy tylko proces programu zapisanego w stanie tej usługi: cudzy llama-server albo
+/// ollama na tym porcie zostaje, a użytkownik dostaje komunikat, co go zajmuje.
 pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
     swiat: &mut S,
     u: &sciezki::Uklad,
@@ -4562,11 +4591,7 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
     przerwanie: &mut dyn FnMut() -> Result<(), BladL>,
 ) -> Result<(), BladL> {
     let stan = wczytaj_stan_uslugi(u);
-    let silnik_pop = if get(&stan, "silnik").is_some_and(truthy) {
-        get_str(&stan, "silnik")
-    } else {
-        "llama".to_owned()
-    };
+    let program = lista_napisow(get(&stan, "argv")).into_iter().next();
     if value_truthy(get(&stan, "wlaczony")) {
         let mut nowy = stan.clone();
         if let Some(m) = nowy.as_object_mut() {
@@ -4599,16 +4624,15 @@ pub fn zatrzymaj_poprzedni_serwer<S: Swiat>(
         let minelo = start.elapsed().as_secs_f64();
         if minelo >= 2.0 {
             let procesy = procesy_na_porcie(swiat, port_cel, przerwanie)?;
-            let dozwolone = |n: &str| {
-                let low = n.to_lowercase();
-                if silnik_pop == "mlx" {
-                    low.contains("python") || low.contains("mlx") || low.contains("llama")
-                } else {
-                    low.contains("llama")
-                }
+            let uzytkownika = procesy_uzytkownika(przerwanie)?;
+            let nasz = |pid: i32| {
+                program.as_deref().is_some_and(|program| {
+                    uzytkownika
+                        .iter()
+                        .any(|p| p.pid == pid && uruchamia_program(&p.polecenie, program))
+                })
             };
-            let obce: Vec<&String> = procesy.iter().filter(|(_, n)| !dozwolone(n)).map(|(_, n)| n).collect();
-            if let Some(first) = obce.first() {
+            if let Some((_, first)) = procesy.iter().find(|(pid, _)| !nasz(*pid)) {
                 return Err(blad_i(
                     "port_zajety",
                     format!(
@@ -7636,6 +7660,83 @@ mod testy {
         u
     }
 
+    /// Pod własną nazwą programu słucha na porcie, aż zamknie się stdin (uruchamia go `sluchacz`).
+    #[cfg(target_os = "linux")]
+    #[test]
+    #[ignore = "pomocnik testów zwalniania portu"]
+    fn sluchacz_portu() {
+        let Some(plik) = std::env::var_os("JARVO_TEST_PLIK_PORTU") else {
+            return;
+        };
+        let gniazdo = std::net::TcpListener::bind((HOST, 0)).unwrap();
+        fs::write(&plik, gniazdo.local_addr().unwrap().port().to_string()).unwrap();
+        let _ = std::io::stdin().read(&mut [0]);
+    }
+
+    #[cfg(target_os = "linux")]
+    fn sluchacz(program: &Path) -> (std::process::Child, u16) {
+        fs::create_dir_all(program.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(std::env::current_exe().unwrap(), program).unwrap();
+        let plik = program.with_extension("port");
+        let mut proces = Command::new(program)
+            .args(["--exact", "lokalny_instalator::testy::sluchacz_portu", "--ignored"])
+            .env("JARVO_TEST_PLIK_PORTU", &plik)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let port = (0..500).find_map(|_| {
+            std::thread::sleep(Duration::from_millis(20));
+            fs::read_to_string(&plik).ok()?.parse().ok()
+        });
+        let Some(port) = port else {
+            proces.kill().unwrap();
+            proces.wait().unwrap();
+            panic!("{} nie słucha", program.display());
+        };
+        (proces, port)
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn ollama_i_cudzy_llama_server_nie_sa_zabijane() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let nasz = sciezka_str(&u.program.join("llama").join("llama-server"));
+        for nazwa in ["ollama", "llama-server"] {
+            let (mut obcy, port) = sluchacz(&t.sciezka().join("obce").join(nazwa));
+            zapisz_stan_uslugi(&u, &json!({"argv": [nasz], "port": port})).unwrap();
+            let mut a = Atrapa::nowa();
+            a.port_wolny = false;
+            let wynik = zatrzymaj_poprzedni_serwer(&mut a, &u, 2.5, None, &mut || Ok(()));
+            drop(obcy.stdin.take());
+            obcy.wait().unwrap();
+            assert!(a.zabite.is_empty(), "zabity cudzy {nazwa}");
+            let Err(BladL::Instalacji(b)) = wynik else {
+                panic!("{nazwa}: {wynik:?}");
+            };
+            // lsof skraca nazwę do 9 znaków
+            let nazwa = &nazwa[..nazwa.len().min(9)];
+            assert!(b.pl.contains(nazwa) && b.en.contains(nazwa), "{b:?}");
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wlasny_serwer_modelu_zwalnia_port() {
+        let t = Katalog::nowy();
+        let u = uklad(&t);
+        let program = u.program.join("llama").join("llama-server");
+        let (mut nasz, port) = sluchacz(&program);
+        zapisz_stan_uslugi(&u, &json!({"argv": [sciezka_str(&program)], "port": port})).unwrap();
+        let mut a = Atrapa::nowa();
+        a.port_wolny = false;
+        let _ = zatrzymaj_poprzedni_serwer(&mut a, &u, 2.2, None, &mut || Ok(()));
+        drop(nasz.stdin.take());
+        nasz.wait().unwrap();
+        assert_eq!(a.zabite.first(), Some(&(nasz.id() as i32)));
+    }
+
     fn sprzet(
         system: &str,
         arch: &str,
@@ -7776,6 +7877,7 @@ mod testy {
         ram: f64,
         sprzet: Sprzet,
         port_wolny: bool,
+        zabite: Vec<i32>,
         which: Option<PathBuf>,
         http: VecDeque<Result<Vec<u8>, BladHttp>>,
         drzewo: Vec<Value>,
@@ -7791,6 +7893,7 @@ mod testy {
                 ram: 16.0,
                 sprzet: cpu16(),
                 port_wolny: true,
+                zabite: Vec::new(),
                 which: None,
                 http: VecDeque::new(),
                 drzewo: Vec::new(),
@@ -7844,7 +7947,9 @@ mod testy {
             Ok(0)
         }
 
-        fn zabij_proces(&mut self, _pid: i32, _twardo: bool) {}
+        fn zabij_proces(&mut self, pid: i32, _twardo: bool) {
+            self.zabite.push(pid);
+        }
 
         fn port_wolny(&mut self, _host: &str, _port: u16) -> Result<bool, BladL> {
             Ok(self.port_wolny)
