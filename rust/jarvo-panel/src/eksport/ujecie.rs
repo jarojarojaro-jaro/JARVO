@@ -834,18 +834,25 @@ pub fn przygotuj(
     Ok(Przygotowanie { cmd, tmp, proj, od })
 }
 
-pub fn po_renderze(
-    film: &Path,
-    clip_id: &str,
-    strona: &Path,
-    tmp: &Path,
-    od: f64,
-    mut proj: Value,
-) -> Result<(), String> {
-    let idx = klip_po_id(&proj, clip_id)?;
-    let wynik = wstaw_ujecie(film, &mut proj, idx, clip_id, tmp, Some(od));
+/// Wstawia wyrenderowane ujęcie do projektu takiego, jaki leży na dysku po renderze: render trwa minuty i w tym
+/// czasie projekt mógł zmienić edytor. `przed` to projekt, z którego zakresu powstał render.
+pub fn po_renderze(film: &Path, clip_id: &str, strona: &Path, tmp: &Path, od: f64, przed: Value) -> Result<(), String> {
+    let wynik = (|| {
+        let mut proj = zaladuj_projekt(film)?;
+        let idx = klip_po_id(&proj, clip_id)?;
+        let (stary, nowy) = (&przed["clips"][klip_po_id(&przed, clip_id)?], &proj["clips"][idx]);
+        if ["src", "in", "out"].iter().any(|k| !py_eq(&stary[*k], &nowy[*k])) {
+            return Err(
+                "Ujęcie zmieniło się w edytorze w czasie renderu, więc zostaje bez podmiany. Popraw je jeszcze raz. / \
+                 The shot changed in the editor during the render, so it was not replaced. Try again."
+                    .to_owned(),
+            );
+        }
+        let cel = wstaw_ujecie(film, &mut proj, idx, clip_id, tmp, Some(od))?;
+        Ok((proj, cel))
+    })();
     let _ = fs::remove_file(tmp);
-    let cel = wynik?;
+    let (mut proj, cel) = wynik?;
     let strona = system::realpath(strona.as_os_str()).unwrap_or_else(|_| strona.to_path_buf());
     if let Some(wart) = wartosci_strony(&strona)
         && prawda(&wart)
@@ -900,4 +907,70 @@ pub fn po_renderze(
         let _ = zmiana_dodaj(film, &p0, &p1, "popraw-ujecie", &polecenie, "jarvo-wideo", &polecenie)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn render_ujecia_nie_cofa_zmian_z_edytora() {
+        let narzedzia = super::super::edytor::tools();
+        let (Some(ffmpeg), Some(_)) = (narzedzia.ffmpeg, narzedzia.ffprobe) else {
+            eprintln!("pominięte: brak ffmpeg");
+            return;
+        };
+        let t = tempfile::tempdir().unwrap();
+        let film_ffmpeg = |nazwa: &str| {
+            let p = t.path().join(nazwa);
+            let ok = std::process::Command::new(&ffmpeg)
+                .args([
+                    "-nostdin",
+                    "-v",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc=s=64x64:r=10:d=2",
+                ])
+                .arg(&p)
+                .status()
+                .unwrap();
+            assert!(ok.success());
+            p
+        };
+        let (film, ujecie) = (film_ffmpeg("film.mp4"), film_ffmpeg("ujecie.mp4"));
+        let zapisz = |teksty: Value, koniec: f64| {
+            let projekt = json!({
+                "rev": 3,
+                "canvas": {"w": 64, "h": 64, "fps": 24},
+                "clips": [{"id": "c1", "src": ujecie, "kind": "video", "in": 0, "out": koniec, "speed": 1}],
+                "texts": teksty,
+            });
+            fs::write(project_path(&film), projekt.to_string()).unwrap();
+        };
+        zapisz(json!([]), 2.0);
+        let przed = zaladuj_projekt(&film).unwrap();
+        let strona = t.path().join("anim.html");
+
+        // W czasie renderu właściciel dopisuje napis w edytorze.
+        zapisz(json!([{"id": "t1", "text": "Nowy napis", "start": 0, "end": 1}]), 2.0);
+        po_renderze(&film, "c1", &strona, &film_ffmpeg("render.mp4"), 0.0, przed.clone()).unwrap();
+        let proj = zaladuj_projekt(&film).unwrap();
+        assert_eq!(proj["texts"][0]["text"], "Nowy napis", "{proj}");
+        assert!(str_py(proj["clips"][0].get("src")).contains("ujecie-c1-1"), "{proj}");
+        assert_eq!(proj["rev"], 4);
+
+        // Skrócony w tym czasie klip nie dostaje obrazu ze starego zakresu.
+        zapisz(json!([]), 1.9);
+        let render = film_ffmpeg("render.mp4");
+        let blad = po_renderze(&film, "c1", &strona, &render, 0.0, przed).unwrap_err();
+        assert!(
+            blad.contains("czasie renderu") && blad.contains("during the render"),
+            "{blad}"
+        );
+        assert_eq!(zaladuj_projekt(&film).unwrap()["clips"][0]["out"], 1.9);
+        assert!(!render.exists());
+    }
 }
