@@ -4899,6 +4899,13 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
     zbierz_wszystkie(&root, &mut wszystkie);
     let mut pliki: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_file()).cloned().collect();
     pliki.sort_by_key(|a| edytor::tekst_sciezki(a));
+    // Świeży pusty katalog mógł właśnie założyć inny proces, zanim zapisze do niego pierwszy plik. Wiek liczymy
+    // przed kasowaniem plików, bo ono odmładza katalogi.
+    let mut katalogi: Vec<PathBuf> = wszystkie
+        .iter()
+        .filter(|p| p.is_dir() && crate::stock::mtime_s(p).is_some_and(|m| now - m >= 3600.0))
+        .cloned()
+        .collect();
     let mut total: u64 = 0;
     let mut removed: u64 = 0;
     for p in &pliki {
@@ -4919,7 +4926,6 @@ fn cmd_cache(pola: &Map<String, Value>) -> Result<i32, BladSkryptu> {
         }
         total += size;
     }
-    let mut katalogi: Vec<PathBuf> = wszystkie.iter().filter(|p| p.is_dir()).cloned().collect();
     katalogi.sort_by_key(|p| std::cmp::Reverse(p.components().count()));
     for d in katalogi {
         let mut rd = fs::read_dir(&d).map_err(|e| BladSkryptu::from(Blad::systemu(e, &d)))?;
@@ -5035,5 +5041,37 @@ mod testy {
             "dźwięk krótszy niż film: {} B",
             bajty.len()
         );
+    }
+
+    // Windows nie pozwala postarzyć katalogu przez zwykłe otwarcie.
+    #[cfg(unix)]
+    #[test]
+    fn sprzatanie_pamieci_zostawia_swiezy_katalog() {
+        let t = Katalog::nowy();
+        if crate::testowe::w_osobnym_procesie(
+            "film::testy::sprzatanie_pamieci_zostawia_swiezy_katalog",
+            &[("JARVO_WIDEO_CACHE", t.sciezka().as_os_str())],
+        )
+        .is_some()
+        {
+            assert!(t.sciezka().join("swiezy").is_dir(), "zniknął katalog innego procesu");
+            assert!(!t.sciezka().join("pusty").exists());
+            assert!(!t.sciezka().join("po-starym").exists());
+            return;
+        }
+        let pamiec = PathBuf::from(std::env::var_os("JARVO_WIDEO_CACHE").unwrap());
+        let postarz = |p: &Path, godzin: u64| {
+            let kiedy = SystemTime::now() - std::time::Duration::from_secs(godzin * 3600);
+            fs::File::open(p).unwrap().set_modified(kiedy).unwrap();
+        };
+        for d in ["swiezy", "pusty", "po-starym"] {
+            fs::create_dir(pamiec.join(d)).unwrap();
+        }
+        fs::write(pamiec.join("po-starym/film.mp4"), "x").unwrap();
+        postarz(&pamiec.join("po-starym/film.mp4"), 72);
+        postarz(&pamiec.join("po-starym"), 72);
+        postarz(&pamiec.join("pusty"), 2);
+        let pola = serde_json::json!({"starsze_niz": 2.0});
+        assert_eq!(cmd_cache(pola.as_object().unwrap()).unwrap(), 0);
     }
 }
