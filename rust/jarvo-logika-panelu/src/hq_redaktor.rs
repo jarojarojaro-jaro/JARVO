@@ -372,7 +372,6 @@ static O_PROSBIE: LazyLock<Regex> =
 static AWARIA_OGOLNA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)").expect("stały wzorzec")
 });
-static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]+\s+|\n+|\s[-–]\s").expect("stały wzorzec"));
 /// Coś nie działa, a nie „nie zdążył” albo „przepadło”.
 static AWARIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)nie dział|nie startuj|nie wystart|nie odpowiad|nie ma (?:\w+ )?(?:narzędzi|dostępu|telefonu)|bez (?:telefonu|dostępu|narzędzi)|padł|błąd|błęd|awari|rozładow|zepsu|przerwan|nie zadział")
@@ -545,16 +544,23 @@ static LICZBA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:(cztery|czterech)|(pięć|pięciu)|(sześć|sześciu)|(siedem|siedmiu)|(osiem|ośmiu)|(dziewięć|dziewięciu)|(dziesięć|dziesięciu))\b")
         .expect("stały wzorzec")
 });
-/// Liczba z walutą przed albo po niej i z mnożnikiem: „5 tys. zł”, „$5k”, „1,2 mln PLN”. Spacja dzieli tylko tysiące, więc
-/// „$49 24.12” to kwota i data.
-static LICZBA_Z_WALUTA: LazyLock<Regex> = LazyLock::new(|| {
+/// Kwoty w wierszu, od wzoru najpewniejszego: znana waluta po liczbie („5 tys. zł”), znak albo kod przed nią („$5-10k”,
+/// „SEK 49”), kod po niej („49 AUD”) i sam mnożnik („5 tys”). Kod waluty to trzy wielkie litery: „49 sek” to czas.
+/// Spacja dzieli tylko tysiące, więc „$49 24.12” to kwota i data.
+static KWOTY: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     let liczba = r"(?:\d{1,3}(?:[ \u{a0}\u{202f}]\d{3})+\b(?:[.,]\d+)?|\d+(?:[.,]\d+)*)";
-    let razy = r"(?:tys(?:\.|i[ąa]c\w*|i[ęe]c\w*|\b)|thousand\b|k\b|ml[nd]\b\.?|m\b|milion\w*|millions?\b|miliard\w*|billions?\b|bn\b)";
-    let waluta = r"[$€£]|(?:zł|zl|pln|eur|usdc|usdt|usd|dol|gbp|pound|funt|chf|frank|czk|btc|eth)\w*|sol\b";
-    Regex::new(&format!(
-        r"(?i)(?P<w1>[$€£]|\b(?:usdc|usdt|usd|eur|gbp|pln|chf|czk)) ?(?P<l1>{liczba})(?: ?(?P<m1>{razy}))?|\b(?P<l2>{liczba}) ?(?:(?P<m2>{razy}) ?)?(?P<w2>{waluta})",
-    ))
-    .expect("stały wzorzec")
+    let zakres = format!(r"(?P<od>{liczba})(?: ?[-–] ?(?P<do>{liczba}))?");
+    let slowny = r"tys(?:\.|i[ąa]c\w*|i[ęe]c\w*|\b)|thousand\b|k\b|ml[nd]\b\.?|milion\w*|millions?\b|miliard\w*|billions?\b|bn\b";
+    let razy = format!(r"(?P<razy>{slowny}|m\b)");
+    let znana = r"[$€£]|(?:zł|zl|pln|eur|usdc|usdt|usd|dol|gbp|pound|funt|btc|eth)\w*|sol\b";
+    let kod = r"(?-i:[A-Z]{3})\b";
+    [
+        format!(r"\b{zakres} ?(?:{razy} ?)?(?P<waluta>{znana})"),
+        format!(r"(?P<waluta>[$€£]|\b(?:usdc|usdt|{kod})) ?{zakres}(?: ?{razy})?"),
+        format!(r"\b{zakres} ?(?:{razy} ?)?(?P<waluta>{kod})"),
+        format!(r"\b{zakres} ?(?P<razy>{slowny})"),
+    ]
+    .map(|w| Regex::new(&format!("(?i){w}")).expect("stały wzorzec"))
 });
 /// Chwila zapisu z logu, a nie termin: „2026-12-13T01:00:03”.
 static STEMPEL: LazyLock<Regex> =
@@ -629,33 +635,43 @@ fn waluta(zapis: &str) -> String {
         ("USDT", &["usdt"]),
         ("USD", &["$", "usd", "dol"]),
         ("GBP", &["£", "gbp", "pound", "funt"]),
-        ("CHF", &["chf", "frank"]),
-        ("CZK", &["czk"]),
-        ("BTC", &["btc"]),
-        ("ETH", &["eth"]),
     ];
     ta_sama
         .iter()
         .find(|(_, poczatki)| poczatki.iter().any(|p| w.starts_with(p)))
-        .map_or(w, |(kod, _)| (*kod).to_owned())
+        .map_or_else(|| w.to_uppercase(), |(kod, _)| (*kod).to_owned())
 }
 
-/// Kwoty i terminy z linii w jednym zapisie: „1 200,00 zł” to „1200 PLN”, „24.12” to „24 grudnia”. Zwykłych liczników tu nie ma.
+/// Kwoty z linii w jednym zapisie („1 200,00 zł” to „1200 PLN”) i linia bez nich.
+fn kwoty(linia: &str) -> (HashSet<String>, String) {
+    let mut kwoty = HashSet::new();
+    let mut linia = linia.to_owned();
+    for wzor in &*KWOTY {
+        linia = wzor
+            .replace_all(&linia, |c: &regex::Captures<'_>| {
+                let razy = c.name("razy").map_or(1.0, |m| mnoznik(m.as_str()));
+                // osiem miejsc po przecinku mają BTC i podobne; zaokrąglenie znosi błąd mnożenia
+                let ile = |grupa: &str| Some((wartosc(c.name(grupa)?.as_str())? * razy * 1e8).round());
+                let waluta = c.name("waluta").map(|m| waluta(m.as_str()));
+                kwoty.insert(format!("{:?} {:?} {waluta:?}", ile("od"), ile("do")));
+                " | "
+            })
+            .into_owned();
+    }
+    (kwoty, linia)
+}
+
+/// Kwoty i terminy z linii w jednym zapisie, np. „24.12” to „24 grudnia”. Zwykłych liczników tu nie ma.
 fn kwoty_i_terminy(linia: &str) -> HashSet<String> {
     let linia = STEMPEL.replace_all(linia, "");
-    let kwoty = LICZBA_Z_WALUTA.captures_iter(&linia).filter_map(|c| {
-        let grupa = |a: &str, b: &str| c.name(a).or_else(|| c.name(b)).map(|m| m.as_str());
-        let ile = wartosc(grupa("l1", "l2")?)? * grupa("m1", "m2").map_or(1.0, mnoznik);
-        // osiem miejsc po przecinku mają BTC i podobne; zaokrąglenie znosi błąd mnożenia
-        Some(format!("{} {}", (ile * 1e8).round(), waluta(grupa("w1", "w2")?)))
-    });
+    let (kwoty, _) = kwoty(&linia);
     // rok jest obojętny, bo porównujemy dwa zapisy z sąsiednich dni; 2000 ma 29 lutego
     let rok = NaiveDate::from_ymd_opt(2000, 1, 1).expect("data");
     let daty = daty(&linia, rok).into_iter().map(|(_, dzien, _)| dzien.to_string());
     let slownie = [&*GODZINA, &*DZIEN_TERMINU]
         .into_iter()
         .flat_map(|w| w.find_iter(&linia).map(|m| m.as_str().to_lowercase()));
-    kwoty.chain(daty).chain(slownie).collect()
+    kwoty.into_iter().chain(daty).chain(slownie).collect()
 }
 
 /// Sito: to, czego to samo źródło jeszcze nie pisało w `poprzednie` (od najnowszego). `None` = powtórka, nic nowego.
@@ -670,7 +686,7 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
         return Some(tekst);
     }
     // kwoty porównuje `kwoty_i_terminy`, więc „1200 PLN” i „1200 zł” nie mogą różnić się słowem „PLN”
-    let bez_kwot = |l: &str| rdzenie(&LICZBA_Z_WALUTA.replace_all(l, " "));
+    let bez_kwot = |l: &str| rdzenie(&kwoty(l).1);
     let znane: Vec<Vec<(&str, HashSet<String>)>> = poprzednie
         .iter()
         .map(|p| p.lines().map(|l| (l, bez_kwot(l))).collect())
@@ -3085,6 +3101,20 @@ mod testy {
             ("0.5 SOL", "0.5 ETH"),
             ("1,5 tys. zł", "1,6 tys. zł"),
             ("49 funtów", "49 CHF"),
+            // dowolny kod waluty, przed liczbą i po niej
+            ("49 PLN", "49 SEK"),
+            ("49 AUD", "490 AUD"),
+            ("49 AUD", "49 CAD"),
+            ("JPY 500", "JPY 5000"),
+            ("SEK 49", "NOK 49"),
+            ("5 tys. UAH", "5 mln UAH"),
+            // sam mnożnik i zakres
+            ("5 zł", "5 tys"),
+            ("5 tys", "6 tys"),
+            ("$5-10k", "$5-20k"),
+            ("$5-10k", "$10k"),
+            ("5–10 tys. zł", "4–10 tys. zł"),
+            ("2-5 zł", "2-5 EUR"),
         ] {
             for zdanie in [&po_polsku as &dyn Fn(&str) -> String, &po_angielsku] {
                 let (wczoraj, dzis) = (zdanie(wczoraj), zdanie(dzis));
@@ -3103,6 +3133,11 @@ mod testy {
             ("EUR 49", "49.00 EUR"),
             ("$1,234.50", "1 234,50 USD"),
             ("20 usdc", "20 USDC"),
+            ("SEK 49", "49 SEK"),
+            ("49 AUD", "49,00 AUD"),
+            ("5-10 tys. zł", "5000–10000 PLN"),
+            // małe litery to nie kod waluty: liczniki dalej nie robią nowego wiersza
+            ("co 49 sek", "co 50 sek"),
         ] {
             for zdanie in [&po_polsku as &dyn Fn(&str) -> String, &po_angielsku] {
                 assert_eq!(
