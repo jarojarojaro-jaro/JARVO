@@ -292,17 +292,17 @@ const POLE_PLATNOSCI_WZORY: &[&str] = &[
     r"kod (?:bezpiecze[nń]stwa|cvv|cvc|blik)",
 ];
 
-pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na pulpicie serwera: właściciel łączy \
-    się przez VNC do pulpitu serwera (Tailscale), robi ten krok sam w tym oknie i oddaje ekran";
+pub const GDZIE_WLASCICIEL: &str = "Okno Komputera Jarva (przeglądarka) jest na komputerze, na którym działa Jarvo: \
+    właściciel robi ten krok sam w tym oknie (z daleka: „Przejmij” w podglądzie Komputera w panelu) i oddaje ekran";
 
 pub const INSTRUKCJE: &str = "\n\nKomputer Jarva (twarde zasady, sprawdzane przy każdym wywołaniu): logujesz się, \
     zakładasz konta, klikasz „Continue with Google/GitHub” i zgody OAuth, wpisujesz hasła i kody (2FA, SMS, \
     weryfikacja), próbujesz CAPTCHA, wysyłasz wiadomości i formularze, publikujesz i usuwasz konto sam. Tylko \
     płatność, zakup, subskrypcja, karta i BLIK (platnosc) idą po zgodzie, którą właściciel klika w panelu pod \
     prośbą ze znacznikiem [[zgoda-platnosc: <kwota z walutą> | <domena sklepu>]]. Bez zgody wywołanie wraca z \
-    code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel robi krok przez \
-    VNC do pulpitu serwera (Tailscale) albo klika zgodę. Sekretów (kluczy API, tokenów) nie wpisujesz, a w drzewie i \
-    tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie i aktualizacje są \
+    code=wymaga_czlowieka (decision=czlowiek, consent_category): powiedz, czego brakuje; właściciel robi krok w \
+    oknie Komputera (z daleka: „Przejmij” w panelu) albo klika zgodę. Sekretów (kluczy API, tokenów) nie wpisujesz, a \
+    w drzewie i tekście są ukryte. Narzędzia page, browser_*, clipboard_*, mouse_button_*, nagrywanie i aktualizacje są \
     wyłączone; uruchamiasz tylko Chromium z adresami http i https. Tab naciskasz osobno (nie w type_text), nową \
     linię w polu wieloliniowym robisz Shift+Enter, skrótów Alt+litera (accesskey) nie ma. Klikasz elementem; klik w \
     punkt tylko z delivery_mode foreground w aktywnym oknie, gdy to okno, a nie okienko podręczne, leży w tym punkcie \
@@ -2120,6 +2120,16 @@ mod testy {
             assert!(tekst.contains("panel"), "{tekst}");
         }
         assert!(!en.contains("kanban card"), "{en}");
+    }
+
+    #[test]
+    fn rady_nie_opisuja_serwera_wlasciciela() {
+        let odmowa = wynik_odmowy(&czlowiek("karta", "numer karty", "", "platnosc")).to_string();
+        for tekst in [INSTRUKCJE, GDZIE_WLASCICIEL, &odmowa] {
+            for obce in ["VNC", "Tailscale", "serwera (", "pulpicie serwera"] {
+                assert!(!tekst.contains(obce), "{obce}: {tekst}");
+            }
+        }
     }
 
     #[derive(Debug)]

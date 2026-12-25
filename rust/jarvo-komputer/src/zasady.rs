@@ -402,7 +402,7 @@ pub(crate) fn weryfikacja<K: KontekstNatywny>(
         "jedno kliknięcie na tej stronie w tej karcie już było i nie przeszło"
     };
     let powod = format!(
-        "okienko „jestem człowiekiem” na {nazwa}: {przyczyna}. Drugiej próby w Komputerze nie ma: nie klikaj go ponownie, nie zmieniaj przeglądarki ani user-agenta i nie obchodź sprawdzenia. Ten sam krok dokończ teraz na telefonie floty: MCP `phone` (`third` albo `first`), Chrome na telefonie, to samo konto i ten sam adres. Telefon też nie przejdzie → zakończ pracę karty na ekranie: `kanban_block` z `kind: needs_input` i jednym zdaniem dla właściciela, np. „{nazwa}: sprawdzenie „jestem człowiekiem” nie przepuszcza Komputera ani telefonu, kliknij je raz na telefonie albo przez VNC”; w rozmowie bez karty to samo zdanie właścicielowi"
+        "okienko „jestem człowiekiem” na {nazwa}: {przyczyna}. Drugiej próby w Komputerze nie ma: nie klikaj go ponownie, nie zmieniaj przeglądarki ani user-agenta i nie obchodź sprawdzenia. Ten sam krok dokończ teraz na telefonie floty: MCP `phone`, Chrome na telefonie, to samo konto i ten sam adres. Bez telefonu albo gdy on też nie przejdzie → zakończ pracę karty na ekranie: `kanban_block` z `kind: needs_input` i jednym zdaniem dla właściciela, np. „{nazwa}: sprawdzenie „jestem człowiekiem” nie przepuszcza Komputera, kliknij je raz w oknie Komputera albo na telefonie”; w rozmowie bez karty to samo zdanie właścicielowi"
     );
     let cel = opis_z_maska(el, &mut *maska)?;
     let dane = if adres.is_empty() {
@@ -617,4 +617,74 @@ pub(crate) fn ocen_wynik<K: KontekstNatywny>(
         return Ok(None);
     }
     Ok(None)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    struct PoProbie;
+
+    impl jarvo_logika_komputera::infra_zasady::Kontekst for PoProbie {
+        type Blad = Blad;
+
+        fn wstrzymane(&self) -> Result<bool, Blad> {
+            Ok(false)
+        }
+
+        fn powod_pauzy(&self) -> Result<String, Blad> {
+            Ok(String::new())
+        }
+
+        fn cel(&self, _nazwa: &str, _args: &Value) -> Result<Option<Value>, Blad> {
+            Ok(Some(
+                serde_json::json!({"rola": "check box", "nazwa": "Potwierdź, że jesteś człowiekiem"}),
+            ))
+        }
+
+        fn fokus(&self, _args: &Value) -> Result<Option<Value>, Blad> {
+            Ok(None)
+        }
+
+        fn program(&self, _pid: i64) -> Result<String, Blad> {
+            Ok(String::new())
+        }
+
+        fn aktywne_okno(&self) -> Result<Option<i64>, Blad> {
+            Ok(None)
+        }
+
+        fn pid_okna(&self, _okno: i64) -> Result<Option<i64>, Blad> {
+            Ok(None)
+        }
+
+        fn zgody(&self) -> Result<Vec<String>, Blad> {
+            Ok(Vec::new())
+        }
+
+        fn z_bledu(blad: Blad) -> Blad {
+            blad
+        }
+    }
+
+    impl KontekstNatywny for PoProbie {
+        fn weryfikacja(&self, _args: &Value) -> Result<Option<(String, i64, bool)>, Blad> {
+            Ok(Some(("sklep.test".to_owned(), 1, true)))
+        }
+    }
+
+    #[test]
+    fn rada_po_nieudanej_weryfikacji_pasuje_do_kazdej_instalacji() {
+        let args = serde_json::json!({"element_token": "s1:1"});
+        let w = ocen("click", &args, &PoProbie, &mut |t| Ok(t.to_owned())).unwrap();
+        assert_eq!(w.kod, "weryfikacja_czlowieka");
+        for obce in ["third", "first", "VNC", "Tailscale"] {
+            assert!(!w.powod.contains(obce), "{obce}: {}", w.powod);
+        }
+        assert!(
+            w.powod.contains("sklep.test") && w.powod.contains("telefon"),
+            "{}",
+            w.powod
+        );
+    }
 }
