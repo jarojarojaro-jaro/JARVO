@@ -19,6 +19,8 @@ pub const BZP: &str = "https://ezamowienia.gov.pl/mo-board/api/v1/notice";
 pub const BZP_LINK: &str = "https://ezamowienia.gov.pl/mo-client-board/bzp/notice-details/id/{}";
 pub const TED: &str = "https://api.ted.europa.eu/v3/notices/search";
 pub const MAX_BZP: usize = 500;
+const STRON_TED: usize = 8;
+const NA_STRONE_TED: usize = 250;
 pub const CZAS_S: f64 = 240.0;
 pub const PAUZA_FRAZY_S: f64 = 3.0;
 
@@ -896,11 +898,11 @@ pub fn ted<Z: Zaleznosci>(
         warunki.push(format!("({})", czesci.join(" OR ")));
     }
     let mut notices: Vec<Value> = Vec::new();
-    for strona in 1..=8 {
+    for strona in 1..=STRON_TED {
         z.sprawdz_przerwanie().map_err(BladPrzetargow::Zalezny)?;
         let mut zapytanie = Map::new();
         zapytanie.insert("query".to_owned(), Value::String(warunki.join(" AND ")));
-        zapytanie.insert("limit".to_owned(), Value::from(250));
+        zapytanie.insert("limit".to_owned(), Value::from(NA_STRONE_TED));
         zapytanie.insert("page".to_owned(), Value::from(strona));
         zapytanie.insert(
             "fields".to_owned(),
@@ -943,7 +945,7 @@ pub fn ted<Z: Zaleznosci>(
         };
         let dlugosc = partia.len();
         notices.extend(partia);
-        if dlugosc < 250 {
+        if dlugosc < NA_STRONE_TED {
             break;
         }
     }
@@ -2015,6 +2017,16 @@ where
             };
             z.zapisz_jsonl(&wiersze, o.as_deref())
                 .map_err(BladPrzetargow::Zalezny)?;
+            if wiersze.len() == STRON_TED * NA_STRONE_TED {
+                z.pisz(
+                    &format!(
+                        "! pełne {} ogłoszeń, dalszych nie pobrano: zawęź okres albo CPV\n",
+                        wiersze.len()
+                    ),
+                    Strumien::Stderr,
+                )
+                .map_err(BladPrzetargow::Zalezny)?;
+            }
             let podsumowanie = z.podsumowanie().map_err(BladPrzetargow::Zalezny)?;
             z.pisz(
                 &format!("✓ ted {od}–{do_}: {} sygnałów ({podsumowanie})\n", wiersze.len()),
@@ -2357,6 +2369,21 @@ mod testy {
         assert!(blad.polaczenie().unwrap().contains("2026-10-22"));
         // prawdziwe „nic nie ogłoszono” dalej jest wynikiem
         assert!(bzp(&mut Mock::nowy(), &parametry, &mut || Ok(0.0)).unwrap().wiersze.is_empty());
+    }
+
+    #[test]
+    fn ted_uprzedza_o_ucietym_wyniku() {
+        let ogloszenie = json!({"publication-number": 1, "publication-date": "2026-09-28"});
+        let pelna = json!({"notices": vec![ogloszenie; 250]}).to_string();
+        for (stron, uwaga) in [(8, true), (7, false)] {
+            let mut z = Mock::nowy();
+            z.http = vec![(200, pelna.clone()); stron];
+            let argv = napisy(&["ted", "--od", "2026-09-01", "--do", "2026-09-30"]);
+            assert_eq!(wynik_kod(&main(&mut z, &argv, "jarvo skrypt przetargi").unwrap()), 0);
+            assert_eq!(z.zapisane[0].0.len(), stron * 250);
+            let uwagi = z.wypisy.iter().filter(|(t, s)| t.starts_with("! ") && *s == Strumien::Stderr).count();
+            assert_eq!(uwagi == 1, uwaga, "{:?}", z.wypisy);
+        }
     }
 
     #[test]
