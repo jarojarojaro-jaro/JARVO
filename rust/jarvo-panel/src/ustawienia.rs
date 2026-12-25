@@ -4,7 +4,7 @@
 //! po normalizacji w `main.rs`; katalog danych Jarva uwzględnia `JARVO_DATA_DIR`.
 
 use crate::aplikacja::{CIALO_MAKS, czy_niefinit, dlugosc_ciala, parsuj_json};
-use std::collections::HashSet;
+use std::convert::Infallible;
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -27,7 +27,7 @@ use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::skrot;
 use jarvo_fundament::system;
-use jarvo_fundament::tekst as ftekst;
+use jarvo_logika_instalacji::agenci;
 use jarvo_logika_panelu::hq_hq_core;
 use jarvo_logika_panelu::hq_prace;
 use jarvo_logika_panelu::hq_rozmowy;
@@ -51,17 +51,6 @@ const GLOS_BLAD_PL: &str = "Lektor nie odpowiedział.";
 const GLOS_BLAD_EN: &str = "The voice did not respond.";
 const PUSTY_TEKST_PL: &str = "Pusty tekst.";
 const PUSTY_TEKST_EN: &str = "Empty text.";
-
-const NAZWA_MAKS: usize = 40;
-const ROLA_MAKS: usize = 200;
-const INSTRUKCJA_MAKS: usize = 60_000;
-const ZNACZNIK: &str = "<!-- Jarvo:PROTOCOL -->";
-const NAGLOWEK_FLEET: &str = concat!(
-    "# Agenci właściciela (jarvo agent nowy, panel: Ustawienia › Zespół › Nowy agent). Plik pisze Jarvo:\n",
-    "# JSON, który jest też poprawnym YAML (scripts/fleetlib.py wlasni_agenci). Usunięcie wpisu = agent znika\n",
-    "# przy następnym wdrożeniu (jego dane w <dane>/profiles zostają).\n"
-);
-const ZAREZERWOWANE: [&str; 8] = ["jarvo", "wszyscy", "all", "ja", "ty", "agent", "agenci", "flota"];
 
 pub(crate) const UPDATER_STALE_S: f64 = 300.0;
 pub(crate) const PRACA_STALE_S: f64 = 120.0;
@@ -1086,19 +1075,6 @@ fn waliduj_agenta(v: &Value) -> Result<AgentDane, String> {
     })
 }
 
-enum BladNowegoAgenta {
-    Agent { kod: &'static str, pl: String, en: String },
-    Zapis,
-    Wewnetrzny,
-}
-
-enum WynikNowegoAgenta {
-    Ok { agent: Value, stan: Value },
-    Agent { kod: &'static str, pl: String, en: String },
-    Zapis,
-    Wewnetrzny,
-}
-
 fn agenci_wlasni_dostepne() -> bool {
     let root = std::env::var_os("JARVO_ROOT").filter(|v| !v.is_empty());
     let app = std::env::var_os("JARVO_REPO").filter(|v| !v.is_empty());
@@ -1108,325 +1084,20 @@ fn agenci_wlasni_dostepne() -> bool {
     crate::jarvo_bin::jest_katalog_jarva(&PathBuf::from(app))
 }
 
-fn iterowalne(v: &Value) -> Result<Vec<Value>, ()> {
-    if !fjson::prawdziwa(v) {
-        return Ok(Vec::new());
-    }
-    match v {
-        Value::Array(a) => Ok(a.clone()),
-        Value::Object(m) => Ok(m.keys().map(|k| Value::String(k.clone())).collect()),
-        Value::String(s) => Ok(s.chars().map(|c| Value::String(c.to_string())).collect()),
-        _ => Err(()),
-    }
-}
-
-fn lista_agenci(u: &Uklad) -> Result<Vec<Map<String, Value>>, ()> {
-    let plik = u.jarvo_dane().join("agenci").join("fleet.yaml");
-    let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => return Ok(Vec::new()),
-    };
-    let pozostale: Vec<&str> = ftekst::linie(&tekst)
-        .into_iter()
-        .filter(|l| !system::py_strip(l).starts_with('#'))
-        .collect();
-    let tresc = pozostale.join("\n");
-    let tresc = if tresc.is_empty() { "{}".to_owned() } else { tresc };
-    let dane: Value = match serde_json::from_str(&tresc) {
-        Ok(v) => v,
-        Err(_) => return Ok(Vec::new()),
-    };
-    let Some(obj) = dane.as_object() else {
-        return Ok(Vec::new());
-    };
-    let agents_val = obj.get("agents").cloned().unwrap_or(Value::Null);
-    let mut wynik = Vec::new();
-    for x in iterowalne(&agents_val)? {
-        if let Value::Object(m) = x {
-            wynik.push(m);
-        }
-    }
-    Ok(wynik)
-}
-
-fn zloz_wartosc(v: &Value) -> String {
-    jarvo_fundament::tekst::zloz(&fjson::tekst_pythona(v))
-}
-
-fn zajete(u: &Uklad) -> Result<HashSet<String>, ()> {
-    let flota = fjson::wczytaj_json(
-        &u.build
-            .join("plugins")
-            .join("jarvo-hq")
-            .join("dashboard")
-            .join("fleet.json"),
-    );
-    let mut slowa: HashSet<String> = ZAREZERWOWANE.iter().map(|s| (*s).to_owned()).collect();
-    if let Value::Object(obj) = flota {
-        let agents = obj.get("agents").cloned().unwrap_or(Value::Null);
-        for a in iterowalne(&agents)? {
-            let Value::Object(m) = a else {
-                continue;
-            };
-            let aliasy = m.get("aliasy").cloned().unwrap_or(Value::Null);
-            let mut kandydaci = vec![
-                m.get("name").cloned().unwrap_or(Value::Null),
-                m.get("handle").cloned().unwrap_or(Value::Null),
-                m.get("short").cloned().unwrap_or(Value::Null),
-            ];
-            kandydaci.extend(iterowalne(&aliasy)?);
-            for x in kandydaci {
-                if fjson::prawdziwa(&x) {
-                    slowa.insert(zloz_wartosc(&x));
-                }
-            }
-        }
-    }
-    for a in lista_agenci(u)? {
-        for pole in ["name", "handle", "hq_short"] {
-            if let Some(x) = a.get(pole)
-                && fjson::prawdziwa(x)
-            {
-                slowa.insert(zloz_wartosc(x));
-            }
-        }
-    }
-    Ok(slowa)
-}
-
-fn slug(nazwa: &str) -> String {
-    let zlozone = jarvo_fundament::tekst::zloz(nazwa);
-    let mut wynik = String::new();
-    let mut myslnik = false;
-    for c in zlozone.chars() {
-        if c.is_ascii_lowercase() || c.is_ascii_digit() {
-            wynik.push(c);
-            myslnik = false;
-        } else if !myslnik {
-            wynik.push('-');
-            myslnik = true;
-        }
-    }
-    let s = wynik.trim_matches('-');
-    let s: String = s.chars().take(30).collect();
-    s.trim_matches('-').to_owned()
-}
-
-fn jedna_linia(tekst: &str) -> String {
-    system::py_split(tekst).collect::<Vec<_>>().join(" ")
-}
-
-fn czas_lokalny(ts: f64) -> String {
-    let sekundy = ts.floor() as i64;
-    match Local.timestamp_opt(sekundy, 0) {
-        LocalResult::Single(dt) | LocalResult::Ambiguous(dt, _) => dt.format("%Y-%m-%d %H:%M").to_string(),
-        LocalResult::None => String::new(),
-    }
-}
-
-fn soul(nazwa: &str, rola: &str, instrukcja: &str) -> String {
-    let instrukcja = system::py_strip(&instrukcja.replace(ZNACZNIK, "")).to_owned();
-    let mut czesci: Vec<String> = vec![
-        format!("# {nazwa}"),
-        String::new(),
-        format!(
-            concat!(
-                "Jestem {nazwa}, agent we flocie Jarva. Moja rola: {rola}. Szefem jest @@WLASCICIEL@@: daje cel ",
-                "i ma ostatnie słowo. Szefem floty jest Jarvo: zleca mi zadania, a pracę innych agentów zamawiam ",
-                "przez niego."
-            ),
-            nazwa = nazwa,
-            rola = rola
-        ),
-        String::new(),
-        "## Głos".to_owned(),
-        concat!(
-            "Piszę w języku rozmówcy, krótko i konkretnie: najpierw wynik, potem szczegóły. Nie zgaduję faktów; ",
-            "czego nie wiem, sprawdzam albo mówię wprost."
-        )
-        .to_owned(),
-        String::new(),
-    ];
-    if !instrukcja.is_empty() {
-        czesci.push("## Instrukcja od @@WLASCICIEL_D@@".to_owned());
-        czesci.push(String::new());
-        czesci.push(instrukcja);
-        czesci.push(String::new());
-    }
-    czesci.push(ZNACZNIK.to_owned());
-    czesci.push(String::new());
-    czesci.join("\n")
-}
-
-fn prosba_wdrozenia(u: &Uklad) -> bool {
-    u.jarvo_dane().join("state").join("agenci-request").is_file()
-}
-
-fn stan_wdrozenia(u: &Uklad) -> Map<String, Value> {
-    let plik = u.jarvo_dane().join("state").join("agenci-wdrozenie.json");
-    let Value::Object(mut d) = fjson::wczytaj_json(&plik) else {
-        return Map::new();
-    };
-    if d.get("stan").and_then(Value::as_str) == Some("gotowe") && prosba_wdrozenia(u) {
-        d.insert("stan".to_owned(), Value::String("czeka".to_owned()));
-        d.insert(
-            "opis".to_owned(),
-            Value::String("czeka na kolejny przebieg wdrożenia".to_owned()),
-        );
-    }
-    d
-}
-
-fn nowy_agenta(u: &Uklad, nazwa: &str, rola: &str, instrukcja: &str) -> Result<Map<String, Value>, BladNowegoAgenta> {
-    let nazwa = jedna_linia(nazwa);
-    let rola = jedna_linia(rola);
-    let instrukcja = system::py_strip(&instrukcja.replace("\r\n", "\n")).to_owned();
-    let s = slug(&nazwa);
-    let dl_nazwy = nazwa.chars().count();
-    if !(2..=NAZWA_MAKS).contains(&dl_nazwy) || s.chars().count() < 2 {
-        return Err(BladNowegoAgenta::Agent {
-            kod: "zle_dane",
-            pl: format!("Nazwa agenta: od 2 do {NAZWA_MAKS} znaków, w tym co najmniej dwie litery albo cyfry."),
-            en: format!("Agent name: 2 to {NAZWA_MAKS} characters, with at least two letters or digits."),
-        });
-    }
-    let dl_roli = rola.chars().count();
-    if !(3..=ROLA_MAKS).contains(&dl_roli) {
-        return Err(BladNowegoAgenta::Agent {
-            kod: "zle_dane",
-            pl: format!("Opis roli: od 3 do {ROLA_MAKS} znaków, jednym zdaniem."),
-            en: format!("Role: 3 to {ROLA_MAKS} characters, one sentence."),
-        });
-    }
-    if instrukcja.chars().count() > INSTRUKCJA_MAKS {
-        return Err(BladNowegoAgenta::Agent {
-            kod: "zle_dane",
-            pl: format!(
-                "Instrukcja jest za długa (najwyżej {} tys. znaków).",
-                INSTRUKCJA_MAKS / 1000
-            ),
-            en: format!(
-                "The instructions are too long (at most {}k characters).",
-                INSTRUKCJA_MAKS / 1000
-            ),
-        });
-    }
-    let imie = format!("jarvo-{s}");
-    let uchwyt: String = s.replace('-', "").chars().take(20).collect();
-    let zajete_slowa = zajete(u).map_err(|_| BladNowegoAgenta::Wewnetrzny)?;
-    let zloz_nazwy = jarvo_fundament::tekst::zloz(&nazwa);
-    if zajete_slowa.contains(imie.as_str())
-        || zajete_slowa.contains(s.as_str())
-        || zajete_slowa.contains(uchwyt.as_str())
-        || zajete_slowa.contains(zloz_nazwy.as_str())
-    {
-        return Err(BladNowegoAgenta::Agent {
-            kod: "zajete",
-            pl: format!("Agent o nazwie „{nazwa}” już jest we flocie. Wybierz inną nazwę."),
-            en: format!("An agent named “{nazwa}” is already in the fleet. Pick another name."),
-        });
-    }
-    let mut en = Map::new();
-    en.insert("title".to_owned(), Value::String(nazwa.clone()));
-    en.insert("rola".to_owned(), Value::String(rola.clone()));
-    en.insert("description".to_owned(), Value::String(rola.clone()));
-    let mut wpis = Map::new();
-    wpis.insert("name".to_owned(), Value::String(imie.clone()));
-    wpis.insert("title".to_owned(), Value::String(nazwa.clone()));
-    wpis.insert("hq_short".to_owned(), Value::String(nazwa.clone()));
-    wpis.insert("hq_label".to_owned(), Value::String(nazwa.clone()));
-    wpis.insert("handle".to_owned(), Value::String(uchwyt));
-    wpis.insert("rola".to_owned(), Value::String(rola.clone()));
-    wpis.insert("description".to_owned(), Value::String(rola.clone()));
-    wpis.insert("oddaj_gdy".to_owned(), Value::String(rola.clone()));
-    wpis.insert("model_tier".to_owned(), Value::String("strong".to_owned()));
-    wpis.insert("delegation_tier".to_owned(), Value::String("fast".to_owned()));
-    wpis.insert("autonomy_max".to_owned(), Value::String("A1".to_owned()));
-    wpis.insert("hq_room".to_owned(), Value::String("office".to_owned()));
-    wpis.insert("en".to_owned(), Value::Object(en));
-    wpis.insert(
-        "utworzony".to_owned(),
-        Value::String(czas_lokalny(hq_prace::teraz_epoch())),
-    );
-    let katalog = u.jarvo_dane().join("agenci");
-    let sciezka_soul = katalog.join("profiles").join(imie.as_str()).join("SOUL.md");
-    przenosne::zapisz_atomowo(&sciezka_soul, soul(&nazwa, &rola, &instrukcja).as_bytes(), None, 20)
-        .map_err(|_| BladNowegoAgenta::Zapis)?;
-    let lista = lista_agenci(u).map_err(|_| BladNowegoAgenta::Wewnetrzny)?;
-    let mut agenci: Vec<Value> = lista.into_iter().map(Value::Object).collect();
-    agenci.push(Value::Object(wpis.clone()));
-    let mut obj = Map::new();
-    obj.insert("agents".to_owned(), Value::Array(agenci));
-    let mut tekst = NAGLOWEK_FLEET.to_owned();
-    tekst.push_str(&fjson::dumps(&Value::Object(obj), false, false, Some(1)));
-    tekst.push('\n');
-    przenosne::zapisz_atomowo(&katalog.join("fleet.yaml"), tekst.as_bytes(), None, 20)
-        .map_err(|_| BladNowegoAgenta::Zapis)?;
-    Ok(wpis)
-}
-
-enum BladWdrozenia {
-    Zapis,
-    Wewnetrzny,
-}
-
-fn zlec_wdrozenie(u: &Uklad) -> Result<(), BladWdrozenia> {
-    let teraz = hq_prace::teraz_epoch();
-    let mut tresc = fjson::repr_float(teraz);
-    tresc.push('\n');
-    przenosne::zapisz_atomowo(
-        &u.jarvo_dane().join("state").join("agenci-request"),
-        tresc.as_bytes(),
-        None,
-        20,
-    )
-    .map_err(|_| BladWdrozenia::Zapis)?;
-    let lista = lista_agenci(u).map_err(|_| BladWdrozenia::Wewnetrzny)?;
-    let nazwy: Vec<Value> = lista
-        .iter()
-        .map(|a| a.get("name").cloned().unwrap_or(Value::Null))
-        .collect();
-    let mut d = stan_wdrozenia(u);
-    d.insert("stan".to_owned(), Value::String("czeka".to_owned()));
-    d.insert("agenci".to_owned(), Value::Array(nazwy));
-    d.insert("opis".to_owned(), Value::String(String::new()));
-    let at = hq_prace::teraz_epoch();
-    let at_val = serde_json::Number::from_f64(at).map_or(Value::Null, Value::Number);
-    d.insert("at".to_owned(), at_val);
-    let mut tekst = fjson::dumps(&Value::Object(d), false, false, Some(1));
-    tekst.push('\n');
-    przenosne::zapisz_atomowo(
-        &u.jarvo_dane().join("state").join("agenci-wdrozenie.json"),
-        tekst.as_bytes(),
-        None,
-        20,
-    )
-    .map_err(|_| BladWdrozenia::Zapis)?;
-    Ok(())
-}
-
-fn stan_agenci_wlasni(u: &Uklad) -> Result<Value, ()> {
-    let lista = lista_agenci(u)?;
+fn stan_agenci_wlasni(u: &Uklad) -> Result<Value, agenci::BladAgenta> {
     let pola = ["name", "title", "handle", "rola", "utworzony"];
-    let agenci: Vec<Value> = lista
+    let agenci: Vec<Value> = agenci::lista(u)?
         .iter()
-        .map(|a| {
-            let mut m = Map::new();
-            for &pole in &pola {
-                m.insert(
-                    pole.to_owned(),
-                    a.get(pole).cloned().unwrap_or_else(|| Value::String(String::new())),
-                );
-            }
-            Value::Object(m)
-        })
+        .filter_map(Value::as_object)
+        .map(|a| wybierz_pola(a, &pola))
         .collect();
-    let pelne = stan_wdrozenia(u);
     let mut wdrozenie = Map::new();
-    for (k, v) in pelne {
-        if matches!(k.as_str(), "stan" | "opis" | "at") {
-            wdrozenie.insert(k, v);
-        }
+    if let Value::Object(pelne) = agenci::stan(u) {
+        wdrozenie.extend(
+            pelne
+                .into_iter()
+                .filter(|(k, _)| matches!(k.as_str(), "stan" | "opis" | "at")),
+        );
     }
     let mut out = Map::new();
     out.insert("dostepne".to_owned(), Value::Bool(true));
@@ -1453,15 +1124,32 @@ async fn trasa_agenci_lista(State(stan): State<Stan>, request: Request) -> Respo
     if !stan.agenci_wlasni {
         return crate::odpowiedz_json(200, &json!({"dostepne": false, "agenci": [], "wdrozenie": {}}));
     }
-    let wynik = tokio::task::spawn_blocking(move || -> Result<Value, ()> {
-        let u = sciezki::uklad(&Proces).map_err(|_| ())?;
-        stan_agenci_wlasni(&u)
+    let wynik = tokio::task::spawn_blocking(|| {
+        let u = sciezki::uklad(&Proces).map_err(agenci::BladNowego::Rdzen)?;
+        stan_agenci_wlasni(&u).map_err(agenci::BladNowego::Agenta)
     })
     .await;
-    if let Ok(Ok(v)) = wynik {
-        crate::odpowiedz_json(200, &v)
-    } else {
-        blad_wewnetrzny()
+    odpowiedz_agentow(200, wynik)
+}
+
+fn odpowiedz_agentow(
+    kod: u16,
+    wynik: Result<Result<Value, agenci::BladNowego<Infallible>>, tokio::task::JoinError>,
+) -> Response {
+    match wynik {
+        Ok(Ok(v)) => crate::odpowiedz_json(kod, &v),
+        Ok(Err(agenci::BladNowego::Agenta(b))) => {
+            let status = if b.kod == "zle_dane" { 422 } else { 409 };
+            crate::blad(status, &b.kod, &b.pl, &b.en)
+        }
+        Ok(Err(agenci::BladNowego::Rdzen(_))) => crate::blad(
+            500,
+            "zapis",
+            "Nie udało się zapisać agenta.",
+            "Could not save the agent.",
+        ),
+        Err(_) => blad_wewnetrzny(),
+        Ok(Err(agenci::BladNowego::Wywolanie(nigdy))) => match nigdy {},
     }
 }
 
@@ -1479,53 +1167,19 @@ async fn trasa_agenci_nowy(State(stan): State<Stan>, request: Request) -> Respon
             "New agents need a Jarvo install on a computer.",
         );
     }
-    let wynik = tokio::task::spawn_blocking(move || -> WynikNowegoAgenta {
-        let Ok(u) = sciezki::uklad(&Proces) else {
-            return WynikNowegoAgenta::Wewnetrzny;
-        };
-        let wpis = match nowy_agenta(&u, &dane.nazwa, &dane.rola, &dane.instrukcja) {
-            Ok(w) => w,
-            Err(BladNowegoAgenta::Agent { kod, pl, en }) => {
-                return WynikNowegoAgenta::Agent { kod, pl, en };
-            }
-            Err(BladNowegoAgenta::Zapis) => return WynikNowegoAgenta::Zapis,
-            Err(BladNowegoAgenta::Wewnetrzny) => return WynikNowegoAgenta::Wewnetrzny,
-        };
-        match zlec_wdrozenie(&u) {
-            Ok(()) => {}
-            Err(BladWdrozenia::Zapis) => return WynikNowegoAgenta::Zapis,
-            Err(BladWdrozenia::Wewnetrzny) => return WynikNowegoAgenta::Wewnetrzny,
+    let wynik = tokio::task::spawn_blocking(move || {
+        let u = sciezki::uklad(&Proces).map_err(agenci::BladNowego::Rdzen)?;
+        let mut zegar = || Ok(hq_prace::teraz_epoch());
+        let wpis = agenci::nowy(&u, &dane.nazwa, &dane.rola, &dane.instrukcja, &mut zegar)?;
+        agenci::zlec_wdrozenie(&u).map_err(agenci::BladNowego::Rdzen)?;
+        let mut stan = stan_agenci_wlasni(&u).map_err(agenci::BladNowego::Agenta)?;
+        if let Some(wpis) = wpis.as_object() {
+            stan["agent"] = wybierz_pola(wpis, &["name", "title", "handle", "rola"]);
         }
-        let Ok(stan) = stan_agenci_wlasni(&u) else {
-            return WynikNowegoAgenta::Wewnetrzny;
-        };
-        let agent = wybierz_pola(&wpis, &["name", "title", "handle", "rola"]);
-        WynikNowegoAgenta::Ok { agent, stan }
+        Ok(stan)
     })
     .await;
-    match wynik {
-        Ok(WynikNowegoAgenta::Ok { agent, stan }) => {
-            let mut out = Map::new();
-            out.insert("agent".to_owned(), agent);
-            if let Value::Object(m) = stan {
-                for (k, v) in m {
-                    out.insert(k, v);
-                }
-            }
-            crate::odpowiedz_json(202, &Value::Object(out))
-        }
-        Ok(WynikNowegoAgenta::Agent { kod, pl, en }) => {
-            let status = if kod == "zajete" { 409 } else { 422 };
-            crate::blad(status, kod, &pl, &en)
-        }
-        Ok(WynikNowegoAgenta::Zapis) => crate::blad(
-            500,
-            "zapis",
-            "Nie udało się zapisać agenta.",
-            "Could not save the agent.",
-        ),
-        Ok(WynikNowegoAgenta::Wewnetrzny) | Err(_) => blad_wewnetrzny(),
-    }
+    odpowiedz_agentow(202, wynik)
 }
 
 // ----------------------------------------------------------------------------------------------- aktualizacja

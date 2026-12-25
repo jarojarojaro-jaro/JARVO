@@ -142,6 +142,12 @@ impl fmt::Display for BladAgenta {
 
 impl std::error::Error for BladAgenta {}
 
+impl From<BladAgenta> for Blad {
+    fn from(b: BladAgenta) -> Self {
+        Blad::komunikat(Rodzaj::ZlaWartosc, b.pl)
+    }
+}
+
 /// Błąd wywołania Pythona z opisem do panelu i logu.
 #[derive(Debug)]
 pub struct Wywolanie<E> {
@@ -276,22 +282,38 @@ pub fn katalog(u: &Uklad) -> PathBuf {
     sciezka_w(u, &[KATALOG])
 }
 
-/// Wpisy `agents:` z `<dane>/jarvo/agenci/fleet.yaml` (pusta lista bez pliku albo przy złej treści).
-pub fn lista(u: &Uklad) -> Vec<Value> {
-    let Ok(tekst) = przenosne::czytaj_tekst(&sciezka_w(u, &[KATALOG, "fleet.yaml"]), Kodowanie::Utf8, 10) else {
-        return Vec::new();
+/// Wpisy `agents:` z `<dane>/jarvo/agenci/fleet.yaml`; bez pliku lista jest pusta. Plik nieczytelny albo z błędem to
+/// błąd, nie pusta lista: następny zapis skasowałby z niego wszystkich agentów (audyt 24.12).
+pub fn lista(u: &Uklad) -> Result<Vec<Value>, BladAgenta> {
+    let plik = sciezka_w(u, &[KATALOG, "fleet.yaml"]);
+    let zly = |powod: String| {
+        let p = tekst_sciezki(&plik);
+        blad_agenta(
+            format!("Nie czytam listy agentów {p} ({powod}). Popraw plik; do tego czasu nic w nim nie zmienię."),
+            format!("Cannot read the agent list {p} ({powod}). Fix the file; until then I will not change it."),
+            "zly_plik",
+        )
     };
+    let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
+        Ok(t) => t,
+        Err(_) if !plik.exists() => return Ok(Vec::new()),
+        Err(e) => return Err(zly(e.to_string())),
+    };
+    // plik to JSON z liniami komentarza `#` (nagłówek pisany przez Jarva)
     let tresc = linie(&tekst)
         .into_iter()
         .filter(|x| !system::py_strip(x).starts_with('#'))
         .collect::<Vec<_>>()
         .join("\n");
-    let Ok(Value::Object(mapa)) = jarvo_fundament::json::loads(if tresc.is_empty() { "{}" } else { &tresc }) else {
-        return Vec::new();
+    let dane: Value = if system::py_strip(&tresc).is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_str(&tresc).map_err(|e| zly(e.to_string()))?
     };
-    match mapa.get("agents") {
-        Some(Value::Array(agenci)) => agenci.iter().filter(|a| a.is_object()).cloned().collect(),
-        _ => Vec::new(),
+    match dane.get("agents") {
+        Some(Value::Array(agenci)) if agenci.iter().all(Value::is_object) => Ok(agenci.clone()),
+        None | Some(Value::Null) if dane.is_null() || dane.is_object() => Ok(Vec::new()),
+        _ => Err(zly("agents: lista wpisów".to_owned())),
     }
 }
 
@@ -306,7 +328,7 @@ fn dodaj_klucze(slowa: &mut HashSet<String>, wpis: &Map<String, Value>, klucze: 
 }
 
 /// Nazwy, uchwyty i aliasy floty z ostatniego buildu (fleet.json panelu) i agentów właściciela, złożone (zloz).
-pub fn zajete(u: &Uklad) -> HashSet<String> {
+fn zajete(agenci: &[Value], u: &Uklad) -> HashSet<String> {
     let flota = wczytaj_json(
         &u.build
             .join("plugins")
@@ -327,7 +349,7 @@ pub fn zajete(u: &Uklad) -> HashSet<String> {
             }
         }
     }
-    for wpis in lista(u).iter().filter_map(Value::as_object) {
+    for wpis in agenci.iter().filter_map(Value::as_object) {
         dodaj_klucze(&mut slowa, wpis, &["name", "handle", "hq_short"]);
     }
     slowa
@@ -397,7 +419,8 @@ pub fn nowy<E>(
     }
     let imie = format!("jarvo-{s}");
     let uchwyt: String = s.replace('-', "").chars().take(20).collect();
-    let zajete = zajete(u);
+    let mut agenci = lista(u).map_err(BladNowego::Agenta)?;
+    let zajete = zajete(&agenci, u);
     let moje = [imie.clone(), s.clone(), uchwyt.clone(), zloz(&nazwa)];
     if moje.iter().any(|x| zajete.contains(x)) {
         return Err(BladNowego::Agenta(blad_agenta(
@@ -428,7 +451,6 @@ pub fn nowy<E>(
     let soul_cel = kat.join("profiles").join(&imie).join("SOUL.md");
     przenosne::zapisz_atomowo(&soul_cel, soul(&nazwa, &rola, &instrukcja).as_bytes(), None, 20)
         .map_err(BladNowego::Rdzen)?;
-    let mut agenci = lista(u);
     agenci.push(wpis.clone());
     let mut obj = Map::new();
     obj.insert("agents".into(), Value::Array(agenci));
@@ -470,7 +492,7 @@ pub fn zlec_wdrozenie(u: &Uklad) -> Result<Value, Blad> {
     let t1 = teraz();
     let tresc = format!("{}\n", tekst_pythona(&Value::from(t1)));
     przenosne::zapisz_atomowo(&sciezka_w(u, &PROSBA), tresc.as_bytes(), None, 20)?;
-    let agenci = lista(u);
+    let agenci = lista(u)?;
     let nazwy: Vec<Value> = agenci
         .iter()
         .map(|a| a.get("name").cloned().unwrap_or(Value::Null))
@@ -570,7 +592,8 @@ fn wdroz_try<E: From<Blad>>(u: &Uklad, flote: FloteW<'_, E>, log: LogW<'_, E>) -
         Err(BladWywolania::Przerwanie(w)) => return Err(BladTry::Przerwanie(w.blad)),
         Err(BladWywolania::Aktualizacji(w) | BladWywolania::Wyjatek(w)) => return Err(BladTry::Wyjatek(*w)),
     };
-    let nazwy: Vec<String> = lista(u)
+    let agenci = lista(u).map_err(|b| zlap(BladWywolania::Wyjatek(Box::new(Wywolanie::z_bladu(b.into())))))?;
+    let nazwy: Vec<String> = agenci
         .iter()
         .filter_map(|a| a.get("name").and_then(Value::as_str))
         .filter(|n| !n.is_empty())
@@ -823,7 +846,7 @@ pub fn polecenie_lista<E: From<Blad>>(
     jako_json: bool,
     wypisz: &mut dyn FnMut(&str) -> Result<(), E>,
 ) -> Result<i32, E> {
-    let agenci = lista(u);
+    let agenci = lista(u).map_err(|b| E::from(b.into()))?;
     let s = stan(u);
     if jako_json {
         let mut obj = Map::new();
@@ -932,11 +955,25 @@ mod testy {
         let u = uklad_testowy(&t);
         let kat = katalog(&u);
         fs::create_dir_all(&kat).unwrap();
-        for zla in ["{zly", "[]", "{\"agents\": 5}", "{\"agents\": \"abc\"}"] {
-            fs::write(kat.join("fleet.yaml"), zla).unwrap();
-            assert!(lista(&u).is_empty());
-        }
         let mut zegar = || Ok::<f64, BladTest>(0.0);
+        // literówka albo zły kształt: błąd po polsku i angielsku, a plik zostaje taki, jaki był
+        for zla in ["{\"agents\": [{\"name\": \"jarvo-a\"}", "[]", "{\"agents\": 5}", "{\"agents\": [\"abc\"]}"] {
+            fs::write(kat.join("fleet.yaml"), zla).unwrap();
+            let Err(BladNowego::Agenta(e)) = nowy(&u, "FutureDoze", "prowadzi kanał", "", &mut zegar) else {
+                panic!("{zla}");
+            };
+            assert_eq!((e.kod.as_str(), e.en.contains("Fix the file")), ("zly_plik", true));
+            assert_eq!(fs::read_to_string(kat.join("fleet.yaml")).unwrap(), zla);
+            assert!(!kat.join("profiles").exists());
+        }
+        fs::write(
+            kat.join("fleet.yaml"),
+            format!("{NAGLOWEK}{{\"agents\": [{{\"name\": \"jarvo-reczny\"}}]}}\n"),
+        )
+        .unwrap();
+        assert_eq!(lista(&u).unwrap(), [json!({"name": "jarvo-reczny"})]);
+        fs::remove_file(kat.join("fleet.yaml")).unwrap();
+        assert!(lista(&u).unwrap().is_empty());
         let wpis = nowy(&u, "FutureDoze", "prowadzi kanał", "", &mut zegar).unwrap();
         let klucze: Vec<&str> = wpis.as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(&klucze[..3], ["name", "title", "hq_short"]);
