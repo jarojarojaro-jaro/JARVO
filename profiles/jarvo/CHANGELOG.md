@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Konwerter: za duży zakres stron PDF kończy się na ostatniej stronie, zamiast zająć całą pamięć komputera.
 - Konwerter nie gubi zer w okrągłych liczbach: 100000 to już nie 1.
 - Zatrzymanie zadania mówi „nie wiem”, gdy system nie odpowiada na pytanie o jego procesy, i mimo to je dobija, zamiast twierdzić, że nic nie działa.
 - Kontrola SEO przy braku odpowiedzi strony mówi, dlaczego: zła domena, odmowa połączenia albo limit czasu.
