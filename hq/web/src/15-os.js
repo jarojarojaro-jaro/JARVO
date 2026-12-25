@@ -655,7 +655,7 @@ const Os = (() => {
     [/git.?push|force.?push|publish|deploy/i, "wysyla"], [/curl|wget|network|http|ssh|scp|invoke-webrequest|\biwr\b/i, "siec"],
     [/kill|shutdown|reboot|systemctl|stop-process|restart-computer|launchctl/i, "restart"],
     [/:write_file:|:patch:|write_file|\bpatch\b/i, "zapis"]];
-  const czyPlatnosc = (zgoda) => String((zgoda && zgoda.klucz_wzorca) || "").replace(/^plugin_rule:/, "").startsWith("jarvo-zgody:platnosc:");
+  const czyPlatnosc = (zgoda) => /^jarvo-zgody \([^)]*\): zapłata: /.test((zgoda && zgoda.opis) || "");
   const OPIS_PLATNOSCI_RE = /^zapłata: (.*?)(?:, ilość: (.*?))?, odbiorca: (.*?)(?:, za: (.*?))? \(narzędzie ([^)]+)\)$/s;
   function opisPlatnosci(zgoda, t) {
     if (!czyPlatnosc(zgoda)) return "";
