@@ -133,6 +133,8 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr) -> Router {
 enum BladAkcji {
     Http(Response),
     Sqlite(BladSqlite),
+    /// Wiadomość jest już w rozmowie, zawiodło dopiero odświeżenie panelu po niej.
+    PoZapisie,
     Wewnetrzny,
 }
 
@@ -1557,7 +1559,7 @@ fn wyslij_na_silniku(
         ot: &mut ot,
         przerwanie: &mut przerwanie,
     };
-    dalej_po_zapisie(db, &mut k, &stan.rej, wid, w, nowe, dolaczyli, &ostrzezenia)
+    dalej_po_zapisie(db, &mut k, &stan.rej, wid, w, nowe, dolaczyli, &ostrzezenia).map_err(|_| BladAkcji::PoZapisie)
 }
 
 fn przekaz_zgode(
@@ -2444,8 +2446,13 @@ fn decyzja_sync(
         Ok(wynik) => wynik,
         Err(blad) => {
             let id = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
-            // wpis w rozmowie znaczy, że agent dostał zgodę, a zawiodło dopiero coś po zapisie
-            if !matches!(db.wpis_po_kluczu_baza(db.polaczenie(), wid, id), Ok(Some(_))) {
+            // wpis w rozmowie znaczy, że agent dostał zgodę; gdy bazy nie da się o to zapytać, przepada tylko zgoda
+            // z tego kliknięcia, a wcześniejszą agent zwykle już ma
+            let agent_dostal = matches!(blad, BladAkcji::PoZapisie)
+                || db
+                    .wpis_po_kluczu_baza(db.polaczenie(), wid, id)
+                    .map_or(!nowa, |wpis| wpis.is_some());
+            if !agent_dostal {
                 wycofaj_zgode(home, id)
                     .map_err(|_| BladAkcji::Http(crate::blad(409, "zapis_zgody", ZAPIS_ZGODY_PL, ZAPIS_ZGODY_EN)))?;
                 // bez zgody w pliku ślad niczego nie odtworzy, a właściciel ma zobaczyć powód odrzucenia
@@ -2871,5 +2878,57 @@ mod testy {
                 "{odmowiona}: nowa prośba"
             );
         }
+    }
+
+    /// Wiadomość ze zgodą jest zapisana, a zaraz potem baza przestaje odpowiadać: agent ma zgodę, więc zostaje.
+    #[tokio::test]
+    async fn blad_bazy_po_zapisie_nie_zabiera_zgody_ktora_agent_dostal() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let (stan, watek, body) = prosba_agenta(&home);
+        let wid = wartosc_jako_napis(&watek["id"]);
+        let baza = rusqlite::Connection::open(home.join("jarvo/state/rozmowy.db")).unwrap();
+        // od zlecenia przebiegu każdy odczyt wpisów kończy się błędem, a status rozmowy się nie zapisuje
+        baza.execute_batch(
+            "CREATE TABLE awaria (t TEXT);
+             ALTER TABLE wpisy RENAME TO wpisy_t;
+             CREATE VIEW wpisy AS SELECT * FROM wpisy_t WHERE (SELECT json(t) FROM awaria) IS NULL;
+             CREATE TRIGGER dopisuje INSTEAD OF INSERT ON wpisy BEGIN INSERT INTO wpisy_t VALUES (NEW.id, NEW.watek_id,
+               NEW.seq, NEW.rodzaj, NEW.tekst, NEW.tresc, NEW.szukaj, NEW.adresaci, NEW.tryb, NEW.zalaczniki, NEW.obrazy,
+               NEW.dane, NEW.klucz, NEW.utworzony_at); END;
+             CREATE TRIGGER psuje_odczyt AFTER INSERT ON przebiegi BEGIN INSERT INTO awaria VALUES ('awaria'); END;
+             CREATE TRIGGER psuje_status BEFORE UPDATE OF status ON watki WHEN NEW.status = 'pracuje'
+               BEGIN SELECT RAISE(ABORT, 'awaria'); END;",
+        )
+        .unwrap();
+        assert!(decyzja_sync(&stan, &wid, &watek, &body, false).is_err());
+        let zgoda = znajdz_zgode_platnosci(&home, Some(SKLEP), None).expect("agent ma wiadomość, a zgoda zniknęła");
+        baza.execute_batch("DROP TRIGGER psuje_odczyt; DROP TRIGGER psuje_status; DELETE FROM awaria;")
+            .unwrap();
+        assert!(
+            decyzja_sync(&stan, &wid, &watek, &body, false).is_ok(),
+            "ponowne kliknięcie"
+        );
+        let zgody = czytaj_zgody(&home).ok().unwrap();
+        assert!(zgody.len() == 1 && rowne_map(&zgody[0], &zgoda));
+        let db = crate::rozmowy::baza(&home).unwrap();
+        assert_eq!(db.przebiegi_watku(db.polaczenie(), &wid, true).unwrap().len(), 1);
+    }
+
+    /// Zgoda jest już w pliku, a baza odrzuca całą wiadomość dopiero przy zatwierdzaniu.
+    #[tokio::test]
+    async fn zgoda_znika_gdy_baza_nie_zatwierdzi_wiadomosci() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let (stan, watek, body) = prosba_agenta(&home);
+        let wid = wartosc_jako_napis(&watek["id"]);
+        let baza = rusqlite::Connection::open(home.join("jarvo/state/rozmowy.db")).unwrap();
+        baza.execute_batch(
+            "CREATE TABLE proba (id TEXT REFERENCES watki(id) DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER psuje_koniec AFTER INSERT ON przebiegi BEGIN INSERT INTO proba VALUES ('nie ma'); END;",
+        )
+        .unwrap();
+        assert!(decyzja_sync(&stan, &wid, &watek, &body, false).is_err());
+        assert_eq!(czytaj_zgody(&home).ok().map(|z| z.len()), Some(0));
     }
 }
