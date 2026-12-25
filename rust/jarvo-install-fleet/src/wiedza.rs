@@ -6,14 +6,13 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki};
 use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::skarbiec::Skarbiec;
 use jarvo_skarbiec::wektory::KlientWektorow;
 use jarvo_wiedza::zasiew;
-
-use crate::json_python;
 
 /// Zasiew skarbca z `<build>/wiedza` i kodu Jarva, potem indeks i wektory. Zwraca wiersze dla dziennika instalacji.
 pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, Blad> {
@@ -24,7 +23,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path) -> Result<Vec<String>, B
     let sk = Skarbiec::nowy(&root, &stan)?;
     let wiedza = build.join("wiedza");
     let fleet_path = wiedza.join("fleet.json");
-    let fleet = json_python::parsuj(&przenosne::czytaj_tekst(&fleet_path, Kodowanie::Utf8, 10)?)
+    let fleet = json::loads(&przenosne::czytaj_tekst(&fleet_path, Kodowanie::Utf8, 10)?)
         .map_err(|e| Blad::komunikat(Rodzaj::ZlaWartosc, format!("{}: {e}", fleet_path.display())))?;
     // katalog profili obok danych po rozwiązaniu ścieżki skarbca (dowiązania, krótkie nazwy 8.3)
     let profile = rodzic_pathlib(&rodzic_pathlib(&sk.root)).join("profiles");

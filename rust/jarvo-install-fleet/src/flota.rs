@@ -13,7 +13,7 @@ use regex::Regex;
 use serde_json::{Map, Value};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, tekst_pythona};
+use jarvo_fundament::json::{self, dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::{limit_czasu, proces, system};
@@ -21,7 +21,6 @@ use jarvo_skarbiec::skarbiec::Blokada;
 
 use crate::drzewo;
 use crate::envfile;
-use crate::json_python;
 use crate::operacje;
 use crate::wiedza;
 
@@ -468,7 +467,7 @@ impl<'a> Flota<'a> {
                 build_json.display()
             ))
         })?;
-        let dane: Value = match json_python::parsuj(&tekst) {
+        let dane: Value = match json::loads(&tekst) {
             Ok(v) => v,
             Err(e) => {
                 return Err(flota_err(format!(
@@ -799,7 +798,7 @@ impl<'a> Flota<'a> {
             if let Some(plik) = self.plik_ustawien.clone() {
                 let tekst = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8Sig, 10)
                     .map_err(|e| flota_err(format!("{}: nie czytam ustawień profili ({e})", plik.display())))?;
-                let dane: Value = json_python::parsuj(&tekst)
+                let dane: Value = json::loads(&tekst)
                     .map_err(|e| flota_err(format!("{}: nie czytam ustawień profili ({e})", plik.display())))?;
                 if let Value::Object(m) = dane {
                     mapa = m;
