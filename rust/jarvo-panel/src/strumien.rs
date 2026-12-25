@@ -6,7 +6,7 @@ use crate::aplikacja::CIALO_MAKS;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use async_stream::stream;
@@ -208,20 +208,15 @@ impl Default for Hub {
 
 impl Hub {
     fn z_ustawieniami(pojemnosc: usize, wiek_s: f64, zycie_s: f64, ping_s: f64) -> Self {
-        let epoka = match std::env::var("POROWNANIE_EPOKA") {
-            Ok(e) if e.len() == 6 && e.bytes().all(|b| b.is_ascii_hexdigit()) => e,
-            _ => {
-                let mut bajty = [0u8; 3];
-                if getrandom::getrandom(&mut bajty).is_err() {
-                    let czas = crate::teraz()
-                        .duration_since(UNIX_EPOCH)
-                        .map(|d| d.as_nanos())
-                        .unwrap_or(0);
-                    bajty.copy_from_slice(&czas.to_le_bytes()[..3]);
-                }
-                format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2])
-            }
-        };
+        let mut bajty = [0u8; 3];
+        if getrandom::getrandom(&mut bajty).is_err() {
+            let czas = crate::teraz()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            bajty.copy_from_slice(&czas.to_le_bytes()[..3]);
+        }
+        let epoka = format!("{:02x}{:02x}{:02x}", bajty[0], bajty[1], bajty[2]);
         let hello: FabrykaHello = Arc::new(|| Value::Object(Map::new()));
         let log: FunkcjaLogu = Arc::new(|_| {});
         Hub {
@@ -346,11 +341,10 @@ impl Hub {
         });
         st.bajty += ramka_zdarzenia.len();
         self.przytnij(&mut st, teraz);
-        let seq_i = jako_i64(seq);
         for pol in st.polaczenia.values() {
             let pasuje = watek_id.is_none_or(|watek| zablokuj(&pol.stan).watki.contains(watek));
             if pasuje {
-                pol.wstaw(ramka_zdarzenia.clone(), seq_i);
+                pol.wstaw(ramka_zdarzenia.clone(), seq);
             }
         }
         seq
@@ -404,16 +398,13 @@ impl Hub {
         if st.zamkniety {
             let stan_pol = StanPolaczenia {
                 watki: wejscie,
-                panele: Vec::new(),
-                sesje: Vec::new(),
                 kolejka: VecDeque::from([ramka(None, "hello", &hello)]),
                 reset: false,
                 reset_kursor: String::new(),
-                reset_seq: -1,
+                reset_seq: 0,
                 zamkniete: true,
             };
             let wewn = Arc::new(PolaczenieWewn {
-                hub: Arc::downgrade(&self.wewn),
                 epoka: self.epoka.clone(),
                 klient: klient.to_owned(),
                 otwarte_at: teraz_mono(),
@@ -510,7 +501,6 @@ impl Hub {
             }
         };
         let wewn = Arc::new(PolaczenieWewn {
-            hub: Arc::downgrade(&self.wewn),
             epoka: self.epoka.clone(),
             klient: klient.to_owned(),
             otwarte_at: teraz_mono(),
@@ -519,12 +509,10 @@ impl Hub {
             kolejnosc,
             stan: Mutex::new(StanPolaczenia {
                 watki: watki_eff.clone(),
-                panele: Vec::new(),
-                sesje: Vec::new(),
                 kolejka: poczatek,
                 reset: false,
                 reset_kursor: String::new(),
-                reset_seq: -1,
+                reset_seq: 0,
                 zamkniete: false,
             }),
             sygnal: Notify::new(),
@@ -565,7 +553,7 @@ impl Hub {
         Polaczenie::nowe(self.clone(), wewn)
     }
 
-    pub(crate) fn subskrybuj<I, S>(&self, klient: &str, watki: I, panele: Vec<Value>, sesje: Vec<Value>) -> bool
+    pub(crate) fn subskrybuj<I, S>(&self, klient: &str, watki: I) -> bool
     where
         I: IntoIterator<Item = S>,
         S: AsRef<str>,
@@ -599,10 +587,7 @@ impl Hub {
         let Some(pol) = st.polaczenia.get(klient).cloned() else {
             return false;
         };
-        let mut ps = zablokuj(&pol.stan);
-        ps.watki = zbior;
-        ps.panele = panele;
-        ps.sesje = sesje;
+        zablokuj(&pol.stan).watki = zbior;
         true
     }
 
@@ -676,17 +661,14 @@ impl Hub {
 
 struct StanPolaczenia {
     watki: HashSet<String>,
-    panele: Vec<Value>,
-    sesje: Vec<Value>,
     kolejka: VecDeque<Bytes>,
     reset: bool,
     reset_kursor: String,
-    reset_seq: i64,
+    reset_seq: u64,
     zamkniete: bool,
 }
 
 struct PolaczenieWewn {
-    hub: Weak<HubWewn>,
     epoka: String,
     klient: String,
     otwarte_at: f64,
@@ -698,34 +680,19 @@ struct PolaczenieWewn {
 }
 
 impl PolaczenieWewn {
-    fn kursor_huba(&self) -> String {
-        match self.hub.upgrade() {
-            Some(hub) => {
-                let st = zablokuj(&hub.stan);
-                format!("{}.{}", self.epoka, st.seq)
-            }
-            None => format!("{}.0", self.epoka),
-        }
-    }
-
-    fn wstaw(&self, ramka: Bytes, seq: i64) {
-        let kursor_huba = if seq < 0 { Some(self.kursor_huba()) } else { None };
+    fn wstaw(&self, ramka: Bytes, seq: u64) {
         let mut st = zablokuj(&self.stan);
         if st.zamkniete {
             return;
         }
-        if seq >= 0 && seq <= st.reset_seq {
+        if seq <= st.reset_seq {
             return;
         }
         if st.kolejka.len() >= KOLEJKA {
             st.kolejka.clear();
             st.reset = true;
-            st.reset_seq = st.reset_seq.max(seq);
-            st.reset_kursor = if seq >= 0 {
-                format!("{}.{}", self.epoka, seq)
-            } else {
-                kursor_huba.unwrap_or_else(|| format!("{}.0", self.epoka))
-            };
+            st.reset_seq = seq;
+            st.reset_kursor = format!("{}.{}", self.epoka, seq);
         } else {
             st.kolejka.push_back(ramka);
         }
@@ -897,18 +864,6 @@ fn poprawny_klient(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-fn poprawny_profil(s: &str) -> bool {
-    !s.is_empty()
-        && s.bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-}
-
-fn poprawna_sesja(s: &str) -> bool {
-    (1..=128).contains(&s.len())
-        && s.bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b':' | b'-'))
-}
-
 fn klient_ze_sciezki(sciezka: &str) -> Option<String> {
     let bez_konca = sciezka.strip_suffix("/subskrypcje")?;
     let surowy = bez_konca.rsplit('/').next()?;
@@ -926,12 +881,6 @@ fn nie_znaleziono() -> Response {
     let mut mapa = Map::new();
     mapa.insert("detail".to_owned(), Value::String("Not Found".to_owned()));
     crate::odpowiedz_json(404, &Value::Object(mapa))
-}
-
-struct SubskrypcjeBody {
-    watki: Vec<String>,
-    panele: Vec<Value>,
-    sesje: Vec<Value>,
 }
 
 fn waliduj_watki(v: Option<&Value>) -> Result<Vec<String>, String> {
@@ -954,25 +903,7 @@ fn waliduj_watki(v: Option<&Value>) -> Result<Vec<String>, String> {
     Ok(wynik)
 }
 
-fn waliduj_liste_obiektow(v: Option<&Value>, nazwa: &str, maks: usize) -> Result<Vec<Value>, String> {
-    let Some(v) = v else {
-        return Ok(Vec::new());
-    };
-    let Value::Array(lista) = v else {
-        return Err(nazwa.to_owned());
-    };
-    if lista.len() > maks {
-        return Err(nazwa.to_owned());
-    }
-    for (i, x) in lista.iter().enumerate() {
-        if !x.is_object() {
-            return Err(format!("{nazwa}.{i}"));
-        }
-    }
-    Ok(lista.clone())
-}
-
-fn waliduj_subskrypcje(bajty: &[u8]) -> Result<SubskrypcjeBody, String> {
+fn waliduj_subskrypcje(bajty: &[u8]) -> Result<Vec<String>, String> {
     let wartosc: Value = if bajty.is_empty() {
         Value::Object(Map::new())
     } else {
@@ -984,10 +915,7 @@ fn waliduj_subskrypcje(bajty: &[u8]) -> Result<SubskrypcjeBody, String> {
     let Value::Object(mapa) = wartosc else {
         return Err(String::new());
     };
-    let watki = waliduj_watki(mapa.get("watki"))?;
-    let panele = waliduj_liste_obiektow(mapa.get("panele"), "panele", 50)?;
-    let sesje = waliduj_liste_obiektow(mapa.get("sesje"), "sesje", 50)?;
-    Ok(SubskrypcjeBody { watki, panele, sesje })
+    waliduj_watki(mapa.get("watki"))
 }
 
 fn blad_z_polem(pole: &str) -> Response {
@@ -1062,7 +990,7 @@ fn dlugosc_ciala(naglowek: Option<&str>) -> i64 {
     }
 }
 
-async fn czytaj_subskrypcje(naglowki: &HeaderMap, cialo: Body) -> Result<SubskrypcjeBody, Response> {
+async fn czytaj_subskrypcje(naglowki: &HeaderMap, cialo: Body) -> Result<Vec<String>, Response> {
     let typ = naglowek_str(naglowki, "content-type").unwrap_or_default();
     let typ = typ.split(';').next().unwrap_or("");
     if py_strip(typ).to_lowercase() != "application/json" {
@@ -1089,25 +1017,7 @@ async fn czytaj_subskrypcje(naglowki: &HeaderMap, cialo: Body) -> Result<Subskry
         Ok(b) => b,
         Err(_) => return Err(za_duze()),
     };
-    match waliduj_subskrypcje(&bajty) {
-        Ok(body) => Ok(body),
-        Err(pole) => Err(blad_z_polem(&pole)),
-    }
-}
-
-fn sesja_pasuje(x: &Value) -> bool {
-    let Some(obj) = x.as_object() else {
-        return false;
-    };
-    let profil = match obj.get("profil") {
-        Some(v) => tekst_pythona(v),
-        None => String::new(),
-    };
-    let id = match obj.get("id") {
-        Some(v) => tekst_pythona(v),
-        None => String::new(),
-    };
-    poprawny_profil(&profil) && poprawna_sesja(&id)
+    waliduj_subskrypcje(&bajty).map_err(|pole| blad_z_polem(&pole))
 }
 
 async fn strumien_sse(State(hub): State<Hub>, request: Request) -> Response {
@@ -1167,13 +1077,11 @@ async fn subskrypcje(State(hub): State<Hub>, request: Request) -> Response {
         );
     }
     let (czesci, cialo) = request.into_parts();
-    let body = match czytaj_subskrypcje(&czesci.headers, cialo).await {
-        Ok(body) => body,
+    let watki = match czytaj_subskrypcje(&czesci.headers, cialo).await {
+        Ok(watki) => watki,
         Err(odp) => return odp,
     };
-    let ws: Vec<String> = body.watki.into_iter().filter(|w| proba::id_watku(w)).collect();
-    let sesje: Vec<Value> = body.sesje.into_iter().filter(sesja_pasuje).collect();
-    hub.subskrybuj(&klient, ws, body.panele, sesje);
+    hub.subskrybuj(&klient, watki.iter().filter(|w| proba::id_watku(w)));
     let mut odp = Response::new(Body::empty());
     *odp.status_mut() = StatusCode::NO_CONTENT;
     odp
