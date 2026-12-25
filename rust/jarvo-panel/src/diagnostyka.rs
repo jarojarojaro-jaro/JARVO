@@ -519,11 +519,9 @@ fn opis_bledu_httpx(e: &reqwest::Error) -> String {
     e.to_string()
 }
 
-fn api_error(status: u16, body: &[u8], name: &str) -> Result<String, ()> {
+fn api_error(status: u16, body: &[u8], name: &str) -> String {
     if status == 401 {
-        return Ok(format!(
-            "Gateway odrzucił klucz profilu {name} (API_SERVER_KEY w jego .env). Uruchom deploy ponownie."
-        ));
+        return format!("Gateway odrzucił klucz profilu {name} (API_SERVER_KEY w jego .env). Uruchom deploy ponownie.");
     }
     let parsed = parsuj_json_py(body);
     let detail = match parsed {
@@ -532,14 +530,13 @@ fn api_error(status: u16, body: &[u8], name: &str) -> Result<String, ()> {
             Some(other) => other.clone(),
             None => Value::Null,
         },
-        Some(_) => return Err(()),
-        None => {
+        _ => {
             let tekst = String::from_utf8_lossy(body);
             let krotki: String = tekst.chars().take(200).collect();
-            return Ok(format!("Gateway ({status}): {krotki}"));
+            return format!("Gateway ({status}): {krotki}");
         }
     };
-    Ok(format!("Gateway ({status}): {}", tekst_pythona(&detail)))
+    format!("Gateway ({status}): {}", tekst_pythona(&detail))
 }
 
 async fn zapewnij_sesje(
@@ -577,11 +574,7 @@ async fn zapewnij_sesje(
                             return Err(detail(503, &format!("Gateway niedostępny: {}", opis_bledu_httpx(&e))));
                         }
                     };
-                    let komunikat = match api_error(status, &cialo, name) {
-                        Ok(m) => m,
-                        Err(_) => return Err(blad_wewnetrzny()),
-                    };
-                    return Err(detail(502, &komunikat));
+                    return Err(detail(502, &api_error(status, &cialo, name)));
                 }
             }
         }
@@ -612,11 +605,7 @@ async fn zapewnij_sesje(
         }
     };
     if status >= 300 {
-        let komunikat = match api_error(status, &bajty, name) {
-            Ok(m) => m,
-            Err(_) => return Err(blad_wewnetrzny()),
-        };
-        return Err(detail(502, &komunikat));
+        return Err(detail(502, &api_error(status, &bajty, name)));
     }
     let body = match parsuj_json_py(&bajty) {
         Some(Value::Object(m)) => Value::Object(m),
@@ -801,9 +790,7 @@ async fn chat_send(State(stan): State<Stan>, request: Request) -> Response {
                 if status >= 300 {
                     match odp.bytes().await {
                         Ok(bajty) => {
-                            if let Ok(komunikat) = api_error(status, &bajty, &name2) {
-                                wyslij_ramke(&tx, &nasluchuje, ramka_bledu(&komunikat));
-                            }
+                            wyslij_ramke(&tx, &nasluchuje, ramka_bledu(&api_error(status, &bajty, &name2)));
                         }
                         Err(e) => {
                             let msg = format!("Gateway: {}", opis_bledu_httpx(&e));
@@ -2746,5 +2733,53 @@ fn http_json(host: &str, port: i64, sciezka: &str, timeout_s: f64) -> (i64, Opti
     match sparsuj_http_odpowiedz(&dane, eof) {
         Some((status, cialo)) => (status, parsuj_json_cialo(&cialo)),
         None => (0, None),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use tower::ServiceExt;
+
+    /// Brama odpowiada na wiadomość błędem w JSON, który nie jest obiektem.
+    #[tokio::test]
+    async fn kazdy_blad_bramy_konczy_rozmowe_komunikatem() {
+        let brama = Router::new()
+            .route("/p/jarvo/api/sessions", post(|| async { r#"{"id": "s1"}"# }))
+            .route(
+                "/p/jarvo/api/sessions/s1/chat/stream",
+                post(|| async { (StatusCode::INTERNAL_SERVER_ERROR, "[1]") }),
+            );
+        let nasluch = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = nasluch.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(nasluch, brama).await });
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        for (plik, tresc) in [
+            (".env", format!("API_SERVER_PORT={port}\n")),
+            ("profiles/jarvo/.env", "API_SERVER_KEY=k\n".to_owned()),
+            (
+                "plugins/jarvo-hq/dashboard/fleet.json",
+                json!({"agents": [{"name": "jarvo"}]}).to_string(),
+            ),
+            ("jarvo/state/hq-sessions.json", "{}".to_owned()),
+        ] {
+            let plik = home.join(plik);
+            std::fs::create_dir_all(plik.parent().unwrap()).unwrap();
+            std::fs::write(plik, tresc).unwrap();
+        }
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let rej = crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne);
+        let zadanie = Request::post("/chat/jarvo/send")
+            .body(Body::from(r#"{"message": "cześć"}"#))
+            .unwrap();
+        let odp = router(rej, None).oneshot(zadanie).await.unwrap();
+        let cialo = to_bytes(odp.into_body(), usize::MAX).await.unwrap();
+        assert_eq!(
+            String::from_utf8(cialo.to_vec()).unwrap(),
+            "event: error\ndata: {\"message\": \"Gateway (500): [1]\"}\n\n"
+        );
     }
 }
