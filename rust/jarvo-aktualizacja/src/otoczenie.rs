@@ -82,17 +82,6 @@ pub(crate) fn blad_od_do_akt(e: rdzen_od::BladOd) -> BladAkt {
     }
 }
 
-/// Proces z odinstalowania jako proces aktualizacji (te same pola).
-fn proces_z_od(p: rdzen_od::Proces) -> Proces {
-    Proces {
-        pid: p.pid,
-        rodzic: p.rodzic,
-        program: p.program,
-        polecenie: p.polecenie,
-        start: p.start,
-    }
-}
-
 /// Uruchomienie procesu w tle z wyjściem do pliku logu (jak `instalator.Otoczenie.uruchom_w_tle`).
 pub(crate) fn uruchom_w_tle_natywne(
     argv: &[String],
@@ -151,8 +140,7 @@ pub(crate) struct ZapleczeNatywne;
 impl Zaplecze for ZapleczeNatywne {
     fn procesy(&mut self) -> Result<Vec<Proces>, BladAkt> {
         let mut przerwanie = || sygnaly::sprawdz();
-        let lista = rdzen_od::procesy_z(&mut przerwanie).map_err(blad_od_do_akt)?;
-        Ok(lista.into_iter().map(proces_z_od).collect())
+        rdzen_od::procesy_z(&mut przerwanie).map_err(blad_od_do_akt)
     }
 
     fn wykonaj(&mut self, argv: &[String]) -> Result<(i32, String), BladAkt> {

@@ -144,11 +144,12 @@ pub struct Proces {
 
 impl Proces {
     pub fn opis(&self) -> String {
-        let nazwa = if self.program.is_empty() {
-            "?"
-        } else {
-            self.program.rsplit(['\\', '/']).next().unwrap_or("?")
-        };
+        let nazwa = self
+            .program
+            .rsplit(['\\', '/'])
+            .next()
+            .filter(|x| !x.is_empty())
+            .unwrap_or("?");
         format!("{nazwa} (PID {})", self.pid)
     }
 }

@@ -3,7 +3,7 @@
 //! (agenci, cli, instalator, odinstalowanie, pobieracz, venvy, zmiany_hosta) woła wiązanie przez interfejs
 //! zwrotny `Zaleznosci`, a czas, sieć, sqlite i strumienie przez `Otoczenie`/`Zaplecze` i `Zaleznosci`.
 
-pub use crate::odinstalowanie::Przerwanie;
+pub use crate::odinstalowanie::{Proces, Przerwanie};
 use jarvo_fundament::wspolne::wartosc_lub;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -180,28 +180,6 @@ pub type MagazynFn<'a> = dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt> + 
 pub type LogBox = Box<dyn FnMut(&str) -> Result<(), BladAkt>>;
 pub type MagazynBox = Box<dyn FnMut(&Uklad) -> Result<Option<String>, BladAkt>>;
 pub type WynikDoctora = (Option<Value>, Vec<String>, Vec<String>);
-
-/// Proces użytkownika (jarvo/odinstalowanie.Proces): PID, rodzic, program, wiersz polecenia i czas startu.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Proces {
-    pub pid: i32,
-    pub rodzic: i32,
-    pub program: String,
-    pub polecenie: String,
-    pub start: Option<i64>,
-}
-
-impl Proces {
-    pub fn opis(&self) -> String {
-        let nazwa = self
-            .program
-            .rsplit(['\\', '/'])
-            .next()
-            .filter(|x| !x.is_empty())
-            .unwrap_or("?");
-        format!("{nazwa} (PID {})", self.pid)
-    }
-}
 
 /// Otoczenie instalatora (jarvo/instalator.Otoczenie): zmienne, zegar, czekanie i start procesu w tle.
 pub trait Otoczenie {

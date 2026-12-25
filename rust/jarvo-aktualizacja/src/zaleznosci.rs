@@ -867,26 +867,7 @@ impl Zaleznosci for ZaleznosciNatywne {
     }
 
     fn uzywaja(&mut self, katalog: &Path, lista: &[Proces], pomin: &HashSet<i32>) -> Vec<Proces> {
-        let lista_od: Vec<rdzen_od::Proces> = lista
-            .iter()
-            .map(|p| rdzen_od::Proces {
-                pid: p.pid,
-                rodzic: p.rodzic,
-                program: p.program.clone(),
-                polecenie: p.polecenie.clone(),
-                start: p.start,
-            })
-            .collect();
-        rdzen_od::uzywaja(katalog, &lista_od, pomin)
-            .into_iter()
-            .map(|p| Proces {
-                pid: p.pid,
-                rodzic: p.rodzic,
-                program: p.program,
-                polecenie: p.polecenie,
-                start: p.start,
-            })
-            .collect()
+        rdzen_od::uzywaja(katalog, lista, pomin)
     }
 
     fn zawiera_sciezke(&mut self, tekst: &str, katalog: &Path) -> bool {
