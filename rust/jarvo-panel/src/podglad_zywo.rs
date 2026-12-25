@@ -829,7 +829,6 @@ enum ZdarzenieScrcpy {
 }
 
 enum Etap {
-    Proba,
     Urzadzenie,
     Kodek,
     Naglowek,
@@ -841,10 +840,10 @@ struct ParserScrcpy {
 }
 
 impl ParserScrcpy {
-    fn nowy(bajt_proby: bool) -> Self {
+    fn nowy() -> Self {
         Self {
             bufor: Vec::new(),
-            etap: if bajt_proby { Etap::Proba } else { Etap::Urzadzenie },
+            etap: Etap::Urzadzenie,
         }
     }
 
@@ -855,13 +854,6 @@ impl ParserScrcpy {
         loop {
             let zostalo = self.bufor.len() - poz;
             match self.etap {
-                Etap::Proba => {
-                    if zostalo < 1 {
-                        break;
-                    }
-                    poz += 1;
-                    self.etap = Etap::Urzadzenie;
-                }
                 Etap::Urzadzenie => {
                     if zostalo < 64 {
                         break;
@@ -1749,7 +1741,7 @@ async fn czytaj_strumien(
     ogon: &Arc<Mutex<VecDeque<String>>>,
     tx: &UnboundedSender<Result<Zdarzenie, BladZrodla>>,
 ) -> Result<(), BladZrodla> {
-    let mut parser = ParserScrcpy::nowy(false);
+    let mut parser = ParserScrcpy::nowy();
     let mut bufor = vec![0u8; 1 << 18];
     loop {
         let n = czytnik
@@ -2256,11 +2248,7 @@ impl Podglad {
             return Self::pusty();
         }
         let telefony = Telefony::z_konfiguracji(&root.join("stan")).map(Arc::new);
-        let komputer = if crate::jarvo_bin::jest_katalog_jarva(&app) {
-            Some(Arc::new(Komputer { root: root.clone() }))
-        } else {
-            None
-        };
+        let komputer = Some(Arc::new(Komputer { root: root.clone() }));
         let pulpit = Pulpit::z_otoczenia(&root).map(Arc::new);
         Self {
             telefony,
@@ -2373,9 +2361,6 @@ impl Podglad {
             dlaczego = "iPhone nie daje obrazu przez adb".to_owned();
         } else if info.serial.as_deref().is_none_or(str::is_empty) {
             dlaczego = "telefon nie ma połączenia adb w PhoneUse".to_owned();
-        }
-        if dlaczego.is_empty() && self.app.is_none() {
-            dlaczego = "podgląd H.264 działa w instalacji natywnej Jarva".to_owned();
         }
         if dlaczego.is_empty() {
             match self.narzedzia().await {

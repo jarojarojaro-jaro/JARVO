@@ -788,8 +788,8 @@ fn hermes_redact_sensitive_text_force(tekst: &str) -> String {
         text = redact_zhipu(&text);
         text = redact_discord_tokens(&text);
     }
-    text = redact_assignments(&text, false);
-    text = redact_cli_secrets(&text, false);
+    text = redact_assignments(&text);
+    text = redact_cli_secrets(&text);
     text = redact_labelled_fields(&text);
     if text.contains('=') && text.contains(':') {
         text = redact_basic_pairs(&text);
@@ -800,13 +800,13 @@ fn hermes_redact_sensitive_text_force(tekst: &str) -> String {
         text = redact_telegram_tokens(&text);
     }
     if text.contains("://") {
-        text = redact_url_credentials(&text, false, false);
+        text = redact_url_credentials(&text);
     }
     if text.contains("//") {
         text = redact_network_path_userinfo(&text);
     }
     if kv_connstr_gate_re().is_match(&text) {
-        text = redact_kv_connection_strings(&text, false);
+        text = redact_kv_connection_strings(&text);
     }
     if text.contains("eyJ") {
         text = jwt_re()
@@ -2111,7 +2111,7 @@ fn may_have_assignment_key(text: &str) -> bool {
         .any(|w| low.contains(w))
 }
 
-fn redact_assignments(text: &str, _mask_nonreusable: bool) -> String {
+fn redact_assignments(text: &str) -> String {
     let mut text = text.to_owned();
     if text.contains('=') && may_have_assignment_key(&text) {
         text = redact_cookie_assignments(&text);
@@ -4956,7 +4956,7 @@ fn redact_connstr_secret_keys(text: &str) -> String {
     replace_scanning(text, try_connstr_secret_at)
 }
 
-fn redact_cli_secrets(text: &str, _file_read: bool) -> String {
+fn redact_cli_secrets(text: &str) -> String {
     let mut text = text.to_owned();
     if text.contains('=') || text.contains(' ') {
         if cli_flag_gate_re().is_match(&text) {
@@ -6193,7 +6193,7 @@ fn redact_userinfo_passwords(text: &str) -> String {
         .into_owned()
 }
 
-fn redact_url_credentials(text: &str, _code_file: bool, _file_read: bool) -> String {
+fn redact_url_credentials(text: &str) -> String {
     let mut t = replace_scanning(text, try_db_connstr_at);
     t = redact_db_url_query_passwords(&t);
     t = replace_scanning(&t, try_webhook_at);
@@ -6439,19 +6439,15 @@ fn redact_phone_numbers(text: &str) -> String {
         let max_k = digits.len().min(14);
         let mut wybrany = None;
         for k in (6..=max_k).rev() {
-            let end_pos = if k == 0 {
-                digits_start
-            } else {
-                digits[k - 1].0 + digits[k - 1].1.len_utf8()
-            };
+            let end_pos = digits[k - 1].0 + digits[k - 1].1.len_utf8();
             let next = s[end_pos..].chars().next();
             let ok = next.is_none_or(|n| !n.is_ascii_alphanumeric());
             if ok {
-                wybrany = Some((k, end_pos));
+                wybrany = Some(end_pos);
                 break;
             }
         }
-        let (_k, end_pos) = wybrany?;
+        let end_pos = wybrany?;
         let phone_chars: Vec<char> = s[pos..end_pos].chars().collect();
         let keep = if phone_chars.len() <= 8 { 2 } else { 4 };
         let mut repl = String::new();
@@ -6648,7 +6644,7 @@ fn find_kv_pw_match(chars: &[char], from: usize) -> Option<(usize, usize, usize)
     None
 }
 
-fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
+fn redact_kv_connection_line(line: &str) -> String {
     if !kv_connstr_gate_re().is_match(line) || !kv_connstr_companion_re().is_match(line) {
         return line.to_owned();
     }
@@ -6680,7 +6676,6 @@ fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
         } else {
             "***".to_owned()
         };
-        let _ = code_file;
         push_chars(&mut out, &chars[pos..vstart]);
         out.push_str(&masked);
         pos = vend;
@@ -6692,10 +6687,10 @@ fn redact_kv_connection_line(line: &str, code_file: bool) -> String {
     out
 }
 
-fn redact_kv_connection_strings(text: &str, code_file: bool) -> String {
+fn redact_kv_connection_strings(text: &str) -> String {
     let mut out = String::new();
     for line in splitlines_keepends(text) {
-        out.push_str(&redact_kv_connection_line(&line, code_file));
+        out.push_str(&redact_kv_connection_line(&line));
     }
     out
 }

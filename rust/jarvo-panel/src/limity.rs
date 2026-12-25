@@ -176,7 +176,7 @@ fn procent_used_limit(used: Option<&Value>, limit: Option<&Value>) -> Option<f64
 
 // ----------------------------------------------------------------------------------------------- omp i flota
 
-fn z_raportow(dane: &Value, wszystkie: bool) -> Vec<Value> {
+fn z_raportow(dane: &Value) -> Vec<Value> {
     let mut dostawcy = Vec::new();
     let Some(raporty) = dane
         .as_object()
@@ -223,9 +223,6 @@ fn z_raportow(dane: &Value, wszystkie: bool) -> Vec<Value> {
                 w.insert("reset".to_owned(), reset);
                 okna.insert(oid.to_owned(), Value::Object(w));
             }
-        }
-        if okna.is_empty() && !wszystkie {
-            continue;
         }
         let pid = str_or_empty(rmapa.get("provider"));
         let meta = rmapa.get("metadata").and_then(Value::as_object);
@@ -1659,7 +1656,7 @@ impl Limity {
         let resety = limity_resety::zapisz(&limity_resety::plik(&self.home), &dane, || {
             omp_usage(&omp, &["--history", "--json", "--days", "7"]).and_then(|b| json_z_bom(&b))
         });
-        let mut konta = z_raportow(&dane, true);
+        let mut konta = z_raportow(&dane);
         let raporty = dane.get("reports").and_then(Value::as_array);
         let raporty = raporty.into_iter().flatten().filter(|r| r.is_object());
         for (konto, raport) in konta.iter_mut().zip(raporty) {

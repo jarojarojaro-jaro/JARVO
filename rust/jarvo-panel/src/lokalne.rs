@@ -183,20 +183,7 @@ impl BladInstalacji {
 #[derive(Debug)]
 enum BladAkcji {
     Lokalny(BladLokalnego),
-    Instalacji(BladInstalacji),
     Wewnetrzny,
-}
-
-impl From<BladLokalnego> for BladAkcji {
-    fn from(b: BladLokalnego) -> Self {
-        BladAkcji::Lokalny(b)
-    }
-}
-
-impl From<BladInstalacji> for BladAkcji {
-    fn from(b: BladInstalacji) -> Self {
-        BladAkcji::Instalacji(b)
-    }
 }
 
 struct Stan {
@@ -2357,15 +2344,11 @@ async fn czytaj_cialo<T>(req: Request, maks: usize, waliduj: fn(&Value) -> Resul
     waliduj(&wartosc).map_err(|pole| blad_pole(&pole))
 }
 
-fn odpowiedz_bledu_akcji(blad: BladAkcji, hf: bool) -> Response {
+fn odpowiedz_bledu_akcji(blad: BladAkcji) -> Response {
     match blad {
         BladAkcji::Lokalny(e) => {
             let status = if e.kod == "brak_instalacji" { 503 } else { 422 };
             crate::blad(status, e.kod, &e.pl, &e.en)
-        }
-        BladAkcji::Instalacji(e) => {
-            let status = if hf && e.kod == "hf_blad_polaczenia" { 503 } else { 422 };
-            crate::blad(status, &e.kod, &e.pl, &e.en)
         }
         BladAkcji::Wewnetrzny => (StatusCode::INTERNAL_SERVER_ERROR, "Internal Server Error").into_response(),
     }
@@ -2535,7 +2518,7 @@ async fn lokalne_podlacz(State(stan): State<Arc<Stan>>, req: Request) -> Respons
     pod_zamkiem(&stan, async move {
         match praca.await {
             Ok(v) => crate::odpowiedz_json(200, &v),
-            Err(b) => odpowiedz_bledu_akcji(b, false),
+            Err(b) => odpowiedz_bledu_akcji(b),
         }
     })
     .await
@@ -2906,7 +2889,7 @@ mod testy {
             // ponowne podłączenie tym samym adresem bez wpisywania klucza (menu modeli podaje sam adres)
             podlacz(lokalne.stan.clone(), adres.clone(), String::new(), false)
                 .await
-                .map_err(|e| odpowiedz_bledu_akcji(e, false).status())
+                .map_err(|e| odpowiedz_bledu_akcji(e).status())
                 .unwrap();
             assert_eq!(lokalne.ustawienie()["z_kluczem"], true);
         });
