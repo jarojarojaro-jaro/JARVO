@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Zatrzymanie zadania mówi „nie wiem”, gdy system nie odpowiada na pytanie o jego procesy, i mimo to je dobija, zamiast twierdzić, że nic nie działa.
 - Kontrola SEO przy braku odpowiedzi strony mówi, dlaczego: zła domena, odmowa połączenia albo limit czasu.
 - Lista zakupów: gdy agent doda ten sam model z poprawionym składem, nowy skład zastępuje stary i sam wymaga potwierdzenia.
 - Kilku agentów naraz w jednym śledztwie nie gubi sobie źródeł, a numery cytowań się nie powtarzają.
