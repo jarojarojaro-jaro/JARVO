@@ -5,8 +5,8 @@
 //!
 //! X11/XTEST, Gdk, Wnck i AT-SPI wołane przez `dlopen` (libc) bez nowych zależności Cargo. Obraz odtwarza Pillow
 //! bajtowo: skalowanie BILINEAR/LANCZOS z `Resample.c` (stała 2^22, zaokrąglenie +2^21), `convert("L")` 16-bitowe,
-//! prostokąty i tekst Aileron Regular (12 px, FreeType) z mieszaniem `+127`, JPEG przez `libjpeg.so.8` (`quality=72`,
-//! `optimize=True`). Na Linuksie bez stosu Gdk (np. venv flota-03 bez `gi`) silnik zwraca dokładnie ten sam błąd
+//! prostokąty i tekst Aileron Regular (12 px, FreeType) z mieszaniem `+127`; JPEG (jakość 72) zapisuje
+//! `jarvo-konwerter`, bez biblioteki systemowej. Na Linuksie bez stosu Gdk (np. venv flota-03 bez `gi`) silnik zwraca dokładnie ten sam błąd
 //! co oryginał: `pulpit niedostępny: No module named 'gi'`; na serwerze z `:0` i bibliotekami działa natywnie.
 
 #![allow(clippy::undocumented_unsafe_blocks)]
@@ -52,7 +52,7 @@ mod linuks {
     use jarvo_fundament::system;
 
     const SZER_OBRAZU: i32 = 1280;
-    const JAKOSC: i32 = 72;
+    const JAKOSC: u8 = 72;
     const DOMYSLNIE_ELEMENTOW: usize = 60;
     const MAKS_ELEMENTOW: i64 = 200;
     const MAKS_WEZLOW: usize = 4000;
@@ -1799,103 +1799,11 @@ mod linuks {
         }
     }
 
-    #[derive(Clone, Copy)]
-    struct JpegLib {
-        std_error: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-        create_compress: unsafe extern "C" fn(*mut c_void, c_int, usize),
-        destroy_compress: unsafe extern "C" fn(*mut c_void),
-        mem_dest: unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_ulong),
-        set_defaults: unsafe extern "C" fn(*mut c_void),
-        set_quality: unsafe extern "C" fn(*mut c_void, c_int, c_int),
-        start_compress: unsafe extern "C" fn(*mut c_void, c_int),
-        write_scanlines: unsafe extern "C" fn(*mut c_void, *mut c_void, c_uint) -> c_uint,
-        finish_compress: unsafe extern "C" fn(*mut c_void),
-    }
-
-    impl JpegLib {
-        fn wczytaj() -> Option<Self> {
-            let h = otworz(&["libjpeg.so.8"])?;
-            Some(JpegLib {
-                std_error: sym!(
-                    h,
-                    "jpeg_std_error",
-                    unsafe extern "C" fn(*mut c_void) -> *mut c_void
-                ),
-                create_compress: sym!(
-                    h,
-                    "jpeg_CreateCompress",
-                    unsafe extern "C" fn(*mut c_void, c_int, usize)
-                ),
-                destroy_compress: sym!(
-                    h,
-                    "jpeg_destroy_compress",
-                    unsafe extern "C" fn(*mut c_void)
-                ),
-                mem_dest: sym!(
-                    h,
-                    "jpeg_mem_dest",
-                    unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut c_ulong)
-                ),
-                set_defaults: sym!(h, "jpeg_set_defaults", unsafe extern "C" fn(*mut c_void)),
-                set_quality: sym!(
-                    h,
-                    "jpeg_set_quality",
-                    unsafe extern "C" fn(*mut c_void, c_int, c_int)
-                ),
-                start_compress: sym!(
-                    h,
-                    "jpeg_start_compress",
-                    unsafe extern "C" fn(*mut c_void, c_int)
-                ),
-                write_scanlines: sym!(
-                    h,
-                    "jpeg_write_scanlines",
-                    unsafe extern "C" fn(*mut c_void, *mut c_void, c_uint) -> c_uint
-                ),
-                finish_compress: sym!(
-                    h,
-                    "jpeg_finish_compress",
-                    unsafe extern "C" fn(*mut c_void)
-                ),
-            })
-        }
-
-        fn koduj(&self, w: i32, h: i32, rgb: &[u8]) -> Vec<u8> {
-            let mut buf = [0u64; 73];
-            let mut err = [0u64; 256];
-            let p = buf.as_mut_ptr().cast::<u8>();
-            let errp = err.as_mut_ptr().cast::<c_void>();
-            unsafe { (self.std_error)(errp) };
-            unsafe { *(p as *mut *mut c_void) = errp };
-            unsafe { (self.create_compress)(p.cast(), 80, 584) };
-            unsafe {
-                *(p.add(0x30) as *mut u32) = w as u32;
-                *(p.add(0x34) as *mut u32) = h as u32;
-                *(p.add(0x38) as *mut i32) = 3;
-                *(p.add(0x3c) as *mut i32) = 2;
-            }
-            unsafe { (self.set_defaults)(p.cast()) };
-            unsafe { (self.set_quality)(p.cast(), JAKOSC, 1) };
-            unsafe { *(p.add(0x128) as *mut i32) = 1 };
-            let mut outptr: *mut c_void = std::ptr::null_mut();
-            let mut outsize: c_ulong = 0;
-            unsafe { (self.mem_dest)(p.cast(), &mut outptr, &mut outsize) };
-            unsafe { (self.start_compress)(p.cast(), 1) };
-            let mut ptrs: Vec<*const u8> = Vec::with_capacity(h.max(0) as usize);
-            for y in 0..h.max(0) as usize {
-                ptrs.push(rgb.as_ptr().wrapping_add(y * w.max(0) as usize * 3));
-            }
-            unsafe { (self.write_scanlines)(p.cast(), ptrs.as_mut_ptr().cast(), h.max(0) as c_uint) };
-            unsafe { (self.finish_compress)(p.cast()) };
-            let dane = if outptr.is_null() || outsize == 0 {
-                Vec::new()
-            } else {
-                unsafe { std::slice::from_raw_parts(outptr.cast::<u8>(), outsize as usize) }.to_vec()
-            };
-            unsafe { libc::free(outptr) };
-            unsafe { (self.destroy_compress)(p.cast()) };
-            dane
-        }
+    /// Obraz zrzutu dla modelu: JPEG w base64.
+    fn zrzut_jpeg(w: i32, h: i32, rgb: &[u8]) -> Result<String, Blad> {
+        let bok = |x: i32| u16::try_from(x).map_err(|e| Blad::runtime(e.to_string()));
+        let jpeg = jarvo_konwerter::jpeg_rgb(rgb, bok(w)?, bok(h)?, JAKOSC).map_err(Blad::runtime)?;
+        Ok(BASE64.encode(jpeg))
     }
 
     fn brak_pil() -> Blad {
@@ -2071,7 +1979,6 @@ mod linuks {
     #[allow(dead_code)]
     struct Obraz {
         ft: FtLib,
-        jpeg: JpegLib,
         _ft_lib: *mut c_void,
         face: *mut c_void,
         _font: Vec<u8>,
@@ -2082,7 +1989,6 @@ mod linuks {
     impl Obraz {
         fn nowy() -> Result<Self, Blad> {
             let ft = FtLib::wczytaj().ok_or_else(brak_pil)?;
-            let jpeg = JpegLib::wczytaj().ok_or_else(brak_pil)?;
             let mut ft_lib: *mut c_void = std::ptr::null_mut();
             if unsafe { (ft.init)(&mut ft_lib) } != 0 || ft_lib.is_null() {
                 return Err(brak_pil());
@@ -2109,7 +2015,6 @@ mod linuks {
             let ascent = (f64::from(face_ref.ascender) * 12.0 / upem).ceil() as i32;
             Ok(Obraz {
                 ft,
-                jpeg,
                 _ft_lib: ft_lib,
                 face,
                 _font: font,
@@ -2307,8 +2212,7 @@ mod linuks {
                     }
                 }
             }
-            let dane = self.jpeg.koduj(im.w, im.h, &im.px);
-            Ok((BASE64.encode(dane), im.w, im.h))
+            Ok((zrzut_jpeg(im.w, im.h, &im.px)?, im.w, im.h))
         }
     }
 
@@ -4564,6 +4468,19 @@ mod linuks {
             assert_eq!(proba("x\n", &[&kup]), (false, "x".to_owned()));
             // Tab przenosi fokus do pola karty: reszta tekstu tam nie trafia
             assert_eq!(proba("Jan\t1234", &[&karta]), (false, "Jan<Tab>".to_owned()));
+        }
+
+        #[test]
+        fn zrzut_zapisuje_sie_bez_systemowego_libjpeg() {
+            let (w, h) = (64, 48);
+            let px: Vec<u8> = (0..w * h).flat_map(|i| [(i % w * 4) as u8, (i / w * 5) as u8, 90]).collect();
+            let jpeg = BASE64.decode(zrzut_jpeg(w, h, &px).unwrap()).unwrap();
+            let ppm = jarvo_konwerter::zamien(&jpeg, "jpg", "ppm", &Default::default()).unwrap();
+            // nagłówek PNM, a za nim surowe RGB
+            assert!((px.len() + 1..px.len() + 200).contains(&ppm.len()), "wymiary: {}", ppm.len());
+            let piksele = &ppm[ppm.len() - px.len()..];
+            let roznica: u64 = piksele.iter().zip(&px).map(|(a, b)| u64::from(a.abs_diff(*b))).sum();
+            assert!(roznica / (px.len() as u64) < 6, "średnia różnica za duża: {roznica}");
         }
 
         #[test]

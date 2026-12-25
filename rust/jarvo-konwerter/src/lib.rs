@@ -26,7 +26,7 @@ mod pdf;
 mod psd;
 mod svg;
 
-pub use obrazy::Skala;
+pub use obrazy::{Skala, jpeg_rgb};
 
 /// Komunikat dla człowieka w obu językach.
 #[derive(Debug, Clone, PartialEq, Eq)]

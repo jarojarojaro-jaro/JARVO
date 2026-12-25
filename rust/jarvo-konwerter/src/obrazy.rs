@@ -220,6 +220,16 @@ fn rastrowy(d: &[u8], z: &str) -> Wynik<Obraz> {
     })
 }
 
+/// JPEG z pikseli RGB (zrzut ekranu): zwykły zapis bez biblioteki systemowej.
+pub fn jpeg_rgb(px: &[u8], w: u16, h: u16, jakosc: u8) -> Result<Vec<u8>, String> {
+    let mut b = Vec::new();
+    let mut e = jpeg_encoder::Encoder::new(&mut b, jakosc);
+    e.set_optimized_huffman_tables(true);
+    e.encode(px, w, h, jpeg_encoder::ColorType::Rgb)
+        .map_err(|e| e.to_string())?;
+    Ok(b)
+}
+
 /// Ścisły odczyt JPEG: ucięty plik to błąd, a nie obraz z szarym dołem.
 fn jpg(d: &[u8]) -> Wynik<Obraz> {
     let opcje = DecoderOptions::default()
