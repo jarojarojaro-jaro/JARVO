@@ -8,7 +8,6 @@ publish.workspace = true
 
 [dependencies]
 jarvo-logika-panelu.workspace = true
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
 jarvo-logika-komputera.workspace = true
@@ -19,16 +18,12 @@ jarvo-wiedza = { path = "../jarvo-wiedza" }
 regex.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
-unicode-normalization.workspace = true
 
 [dev-dependencies]
 jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Threading"] }
 
 [lints]
 workspace = true

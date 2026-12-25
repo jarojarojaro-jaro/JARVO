@@ -13,7 +13,6 @@ pub mod kompilacja;
 pub mod ksiega_bledow;
 pub mod linki;
 pub mod main_wiedzy;
-pub mod mapa;
 pub mod metody_ix;
 pub mod metody_pm;
 pub mod metody_sk;
@@ -402,7 +401,6 @@ pub fn dyspozytor(nazwa: &str, args: &Value, hermes: &Hermes<'_>) -> Result<Valu
         return Err(Blad::komunikat(Rodzaj::ZlyTyp, "argumenty operacji muszą być obiektem"));
     };
     match operacja {
-        op if op.starts_with("mapa.") => mapa::wywolaj(op, args),
         op if op.starts_with("flota_teraz.") => flota_teraz::wywolaj(op, args, hermes),
         op if op.starts_with("ksiega_bledow.") => ksiega_bledow::wywolaj(&op["ksiega_bledow.".len()..], args, hermes),
         "styl.bez_myslnikow" | "styl.bez_karty" | "styl.powitanie_bez_imienia" => {
