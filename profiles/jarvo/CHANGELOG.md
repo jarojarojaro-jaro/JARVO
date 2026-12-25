@@ -198,6 +198,7 @@
 - Gdy odświeżenie inspiracji się nie uda, Wideograf mówi, że korzysta ze starszej kopii.
 - Zmiany zrobione w edytorze filmu, gdy powstaje nowe ujęcie, już nie znikają po jego wstawieniu.
 - Eksport filmu z ruchem kamery „Odjazd” działa, a eksport przerwany przy przygotowaniu nie zostawia na stałe plików roboczych.
+- Gdy nie da się zapisać kolorów filmu, eksport mówi o tym od razu, zamiast oddać film bez korekcji.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

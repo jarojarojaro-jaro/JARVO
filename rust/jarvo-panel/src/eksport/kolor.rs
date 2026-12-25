@@ -852,8 +852,12 @@ pub fn kolor_klucz(raw: &Value) -> Option<String> {
     Some(hex.chars().take(20).collect())
 }
 
-pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
-    let klucz = kolor_klucz(raw)?;
+/// Plik LUT z korekcją koloru albo `None`, gdy nic nie zmienia obrazu. Nieudany zapis to błąd: bez niego film
+/// wychodziłby po cichu bez kolorów z edytora.
+pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Result<Option<PathBuf>, String> {
+    let Some(klucz) = kolor_klucz(raw) else {
+        return Ok(None);
+    };
     let d = katalog.map(|p| system::pathlib(p.as_os_str())).unwrap_or_else(|| {
         std::env::var_os("JARVO_KOLOR_CACHE")
             .filter(|v| !v.is_empty())
@@ -862,22 +866,23 @@ pub fn kolor_lut_plik(raw: &Value, katalog: Option<&Path>) -> Option<PathBuf> {
     });
     let p = d.join(format!("{klucz}.cube"));
     if p.is_file() {
-        return Some(p);
+        return Ok(Some(p));
     }
-    let lut = kolor_lut(raw, KOLOR_LUT_N)?;
-    let _ = fs::create_dir_all(&d);
-    let stem = super::util::stem_py(&p);
-    let tmp = d.join(format!("{stem}.{}.tmp", std::process::id()));
+    let Some(lut) = kolor_lut(raw, KOLOR_LUT_N) else {
+        return Ok(None);
+    };
+    let tmp = d.join(format!("{klucz}.{}.tmp", super::util::losowy_hex(4)));
     let tekst = kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz);
-    if fs::write(&tmp, tekst.as_bytes()).is_err() {
+    let zapis = fs::create_dir_all(&d)
+        .and_then(|()| fs::write(&tmp, tekst.as_bytes()))
+        .and_then(|()| super::util::zamien(&tmp, &p));
+    if let Err(e) = zapis {
         let _ = fs::remove_file(&tmp);
-        return None;
+        return Err(format!(
+            "Nie udało się zapisać kolorów filmu: {e} / Could not save the film colors: {e}"
+        ));
     }
-    if super::util::zamien(&tmp, &p).is_err() {
-        let _ = fs::remove_file(&tmp);
-        return None;
-    }
-    Some(p)
+    Ok(Some(p))
 }
 
 #[derive(Clone, Debug)]
@@ -1016,7 +1021,7 @@ pub fn kolor_filter(raw: &Value, etykieta: &str, bok: i64) -> Result<String, Str
     let Some(norm) = norm else {
         return Ok(String::new());
     };
-    let lut = kolor_lut_plik(&norm, None);
+    let lut = kolor_lut_plik(&norm, None)?;
     let wyk = kolor_wykonczenie(norm.get("wykonczenie"), etykieta, bok);
     if lut.is_none() && wyk.is_empty() {
         return Ok(String::new());
@@ -1049,4 +1054,23 @@ pub fn kolor_lancuch(raw: Option<&Value>, sdr: &str, bok: i64, etykieta: &str) -
         out.push(kol);
     }
     Ok(out.join(","))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn nieudany_zapis_lut_to_blad() {
+        let t = tempfile::tempdir().unwrap();
+        let kolor = json!({"ekspozycja": 0.5});
+        assert_eq!(kolor_lut_plik(&json!({}), Some(t.path())), Ok(None));
+        assert!(kolor_lut_plik(&kolor, Some(t.path())).unwrap().unwrap().is_file());
+        // Plik w miejscu katalogu: zapisać się nie da na żadnym systemie i z żadnymi prawami.
+        let zajete = t.path().join("zajete");
+        fs::write(&zajete, "").unwrap();
+        let blad = kolor_lut_plik(&kolor, Some(&zajete)).unwrap_err();
+        assert!(blad.contains("Nie udało się") && blad.contains("Could not"), "{blad}");
+    }
 }
