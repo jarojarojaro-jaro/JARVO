@@ -1772,6 +1772,7 @@ pub fn uruchom(argv: &[String], hermes: &crate::Hermes<'_>) -> Result<i32, Blad>
 #[cfg(test)]
 mod testy_zamka {
     use super::*;
+    use std::fs;
     use jarvo_fundament::testowe::Katalog;
 
     #[test]

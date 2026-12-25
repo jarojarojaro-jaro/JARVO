@@ -1438,7 +1438,7 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
             format!("skarbiec wiedzy zajęty ({}): zasiew nie ruszył", blokada.powod()),
         ));
     }
-    let wynik = zasiej_pod_zamkiem(sk, &root, jd, build, repo_app, dane);
+    let wynik = zasiej_pod_zamkiem(sk, &root, build, repo_app, dane);
     blokada.zwolnij()?;
     wynik
 }
@@ -1446,7 +1446,6 @@ pub fn zasiej(jd: &Path, build: &Path, repo_app: &Path, dane: &Path) -> Result<V
 fn zasiej_pod_zamkiem(
     sk: Skarbiec,
     root: &Path,
-    jd: &Path,
     build: &Path,
     repo_app: &Path,
     dane: &Path,
