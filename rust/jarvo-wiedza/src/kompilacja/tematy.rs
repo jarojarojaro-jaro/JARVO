@@ -255,6 +255,24 @@ fn linie_wlasciciela(tresc: &str) -> Vec<&str> {
         .collect()
 }
 
+/// Szkic podaje ten cytat jako słowa właściciela. Orzeczenie albo decyzja zapisana wprost (panel, polecenie) i pamięć
+/// o właścicielu są jego w całości; w wyciągu z rozmowy liczą się linie, które przeszły kontrolę cytatów. Szkic,
+/// który agent zapisał narzędziem w sesji, jest jego tylko wtedy, gdy stoją za nim słowa właściciela z tej tury:
+/// „decyzja” z rutyny, ze strony albo po wiadomości programu to słowa agenta.
+fn od_wlasciciela(szkic: &Szkic, cytat: &str) -> bool {
+    let slowa = szkic.slowa();
+    let w_slowach = !slowa.is_empty() && ma_cytat(&zlozone(&slowa), cytat);
+    let z_sesji = szkic.skad.starts_with("sesja ");
+    // `cytat` szkicu wpisuje narzędzie: zdanie właściciela z tej tury, z którego jest treść (`swieze::cytat`)
+    let potwierdzony = w_slowach || !tekst::tekst_lub_pusty(szkic.fm.get("cytat")).is_empty();
+    (szkic.typ == "decyzja" && (!z_sesji || potwierdzony))
+        || (szkic.typ == "temat" && (w_slowach || (slowa.is_empty() && !z_sesji)))
+        || szkic.pamiec == "user"
+        || linie_wlasciciela(&szkic.tresc)
+            .iter()
+            .any(|l| ma_cytat(&zlozone(l), cytat))
+}
+
 /// Co wyszło z prośby o temat.
 #[derive(Debug)]
 pub(super) struct Prosba {
@@ -533,15 +551,8 @@ impl<'a, 'h> Kompilacja<'a, 'h> {
         w
     }
 
-    /// Szkic podaje ten cytat jako słowa właściciela. Orzeczenie albo decyzja zapisana wprost i pamięć o właścicielu są
-    /// jego w całości; w wyciągu z rozmowy liczą się linie, które przeszły kontrolę cytatów.
     pub(super) fn od_wlasciciela(&self, szkic: &Szkic, cytat: &str) -> bool {
-        szkic.typ == "decyzja"
-            || (szkic.typ == "temat" && (szkic.slowa().is_empty() || ma_cytat(&zlozone(&szkic.slowa()), cytat)))
-            || szkic.pamiec == "user"
-            || linie_wlasciciela(&szkic.tresc)
-                .iter()
-                .any(|l| ma_cytat(&zlozone(l), cytat))
+        od_wlasciciela(szkic, cytat)
     }
 
     /// Obowiązujące decyzje tematu, same zdania.
@@ -2009,4 +2020,47 @@ fn wpis_ze_zrodla(x: &Value, zrodlo: &str, sciezka: &str, data: &str, domyslna: 
         zrodlo: sciezka.to_owned(),
         zastepuje: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod testy_wlasciciela {
+    use super::*;
+    use serde_json::json;
+
+    fn szkic(typ: &str, skad: &str, slowa: &str, cytat: &str) -> Szkic {
+        let fm = json!({SLOWA: slowa, "cytat": cytat});
+        Szkic {
+            plik: "s.md".to_owned(),
+            typ: typ.to_owned(),
+            tytul: "Termin tortów".to_owned(),
+            tresc: "Torty zamawia się 7 dni wcześniej.".to_owned(),
+            zrodlo: String::new(),
+            agent: "jarvo".to_owned(),
+            skad: skad.to_owned(),
+            utworzono: "2026-12-25".to_owned(),
+            marka_pole: String::new(),
+            pamiec: String::new(),
+            sygnatury: Vec::new(),
+            tagi: Vec::new(),
+            proby: 0,
+            awarie: 0,
+            fm: fm.as_object().cloned().unwrap(),
+            body: String::new(),
+        }
+    }
+
+    #[test]
+    fn decyzja_agenta_bez_slow_wlasciciela_nie_jest_jego() {
+        let cytat = "Torty zamawia się 7 dni wcześniej";
+        // rutyna albo strona: agent sam zapisał „decyzję”, właściciel nic w tej turze nie ustalił
+        assert!(!od_wlasciciela(&szkic("decyzja", "sesja s1", "", ""), cytat));
+        assert!(!od_wlasciciela(&szkic("temat", "sesja s1", "", ""), cytat));
+        assert!(!od_wlasciciela(&szkic("decyzja", "sesja s1", "sprawdź stronę Acme", ""), cytat));
+        // właściciel to powiedział: jego zdanie stoi w szkicu albo model cytuje jego słowa
+        assert!(od_wlasciciela(&szkic("decyzja", "sesja s1", "torty teraz 7 dni wcześniej", "torty teraz 7 dni wcześniej"), cytat));
+        assert!(od_wlasciciela(&szkic("temat", "sesja s1", "Torty zamawia się 7 dni wcześniej, zapisz", ""), cytat));
+        // decyzja wpisana wprost w panelu albo poleceniem zostaje jego
+        assert!(od_wlasciciela(&szkic("decyzja", "Mózg", "", ""), cytat));
+        assert!(od_wlasciciela(&szkic("temat", "Mózg", "", ""), cytat));
+    }
 }
