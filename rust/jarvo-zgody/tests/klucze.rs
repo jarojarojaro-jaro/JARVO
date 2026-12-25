@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
-use jarvo_zgody::klucze::{Miejsca, Sejf, WZORY_SEKRETOW, maskuj_tekst, wartosci_z_tekstu};
+use jarvo_zgody::klucze::{Miejsca, Sejf, WZORY_SEKRETOW, maskuj_tekst, maskuj_wynik, wartosci_z_tekstu};
 use jarvo_zgody::ustaw_zwrotny;
 
 const PRZYKLADY_POUFNE: &[&str] = &[
@@ -193,6 +193,34 @@ fn wzorce_bez_sejfu() {
     let wejscie = json!({"t": format!("{krotki}\n")}).to_string();
     let nowy_json = maskuj_tekst(&wejscie, Some(&sejf));
     let _: Value = serde_json::from_str(&nowy_json).expect("JSON po maskowaniu");
+}
+
+/// Klucz schowany głęboko w wyniku jest tak samo ukryty jak na wierzchu, a zwykła treść obok zostaje.
+#[test]
+fn klucz_w_glebokim_zagniezdzeniu_jest_ukryty() {
+    let klucz = format!("sk-ant-{}", "G".repeat(30));
+    for poziomy in [10, 65, 100] {
+        let mut wynik = json!({"tresc": format!("adres kowalska {klucz}"), "n": 7});
+        for i in 0..poziomy {
+            wynik = if i % 2 == 0 {
+                json!([wynik])
+            } else {
+                json!({"dalej": wynik})
+            };
+        }
+        let po = maskuj_wynik(&wynik).to_string();
+        assert!(!po.contains(&klucz), "{poziomy} poziomów: {po}");
+        assert!(po.contains("adres kowalska") && po.contains("\"n\":7"), "{po}");
+    }
+    // tekst JSON z obrazem idzie po strukturze, a parser przyjmuje do 1000 poziomów
+    let sejf = Sejf::z_zrodlami(|| (Vec::new(), Vec::new()));
+    let tekst = format!(
+        r#"{{"o":"data:image/png;base64,AAAA","g":{}"adres kowalska {klucz}"{}}}"#,
+        "[".repeat(990),
+        "]".repeat(990)
+    );
+    let po = maskuj_tekst(&tekst, Some(&sejf));
+    assert!(!po.contains(&klucz) && po.contains("adres kowalska") && po.contains("base64,AAAA"));
 }
 
 #[test]

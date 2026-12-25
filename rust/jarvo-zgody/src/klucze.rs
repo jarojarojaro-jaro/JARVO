@@ -2207,10 +2207,7 @@ pub fn dane_obrazu(t: &str) -> bool {
     pierwsze.contains(";base64,")
 }
 
-fn maskuj_strukture_json(x: &Json, s: &Sejf, gl: usize, zmienione: &mut bool) -> Json {
-    if gl > 64 {
-        return x.clone();
-    }
+fn maskuj_strukture_json(x: &Json, s: &Sejf, zmienione: &mut bool) -> Json {
     match x {
         Json::Str(t) => {
             if dane_obrazu(t) {
@@ -2238,16 +2235,11 @@ fn maskuj_strukture_json(x: &Json, s: &Sejf, gl: usize, zmienione: &mut bool) ->
             }
             Json::Object(
                 pary.iter()
-                    .map(|(k, v)| (k.clone(), maskuj_strukture_json(v, s, gl + 1, zmienione)))
+                    .map(|(k, v)| (k.clone(), maskuj_strukture_json(v, s, zmienione)))
                     .collect(),
             )
         }
-        Json::Array(lista) => Json::Array(
-            lista
-                .iter()
-                .map(|v| maskuj_strukture_json(v, s, gl + 1, zmienione))
-                .collect(),
-        ),
+        Json::Array(lista) => Json::Array(lista.iter().map(|v| maskuj_strukture_json(v, s, zmienione)).collect()),
         other => other.clone(),
     }
 }
@@ -2287,7 +2279,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if odswiez_ok && let Some(dane_ref) = dane.as_ref().filter(|_| tekst.contains(";base64,")) {
         let nowy = bez_paniki(|| {
             let mut zmienione = false;
-            let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
+            let nowy = maskuj_strukture_json(dane_ref, s, &mut zmienione);
             if !zmienione {
                 return tekst.to_owned();
             }
@@ -2306,7 +2298,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
     if let Some(dane_ref) = dane.as_ref().filter(|_| popsuty) {
         let nowy = bez_paniki(|| {
             let mut zmienione = false;
-            let nowy = maskuj_strukture_json(dane_ref, s, 0, &mut zmienione);
+            let nowy = maskuj_strukture_json(dane_ref, s, &mut zmienione);
             json_dumps(&nowy, false)
         });
         if let Some(nowy) = nowy {
@@ -2320,10 +2312,7 @@ pub fn maskuj_tekst(tekst: &str, s: Option<&Sejf>) -> String {
 }
 
 /// Struktura wyniku narzędzia (słownik, lista) z zamaskowanymi tekstami.
-pub fn maskuj_strukture(x: &Value, s: &Sejf, gl: usize) -> Value {
-    if gl > 64 {
-        return x.clone();
-    }
+pub fn maskuj_strukture(x: &Value, s: &Sejf) -> Value {
     match x {
         Value::String(t) => {
             if dane_obrazu(t) {
@@ -2345,11 +2334,11 @@ pub fn maskuj_strukture(x: &Value, s: &Sejf, gl: usize) -> Value {
             }
             let mut nowa = Map::new();
             for (k, v) in map {
-                nowa.insert(k.clone(), maskuj_strukture(v, s, gl + 1));
+                nowa.insert(k.clone(), maskuj_strukture(v, s));
             }
             Value::Object(nowa)
         }
-        Value::Array(a) => Value::Array(a.iter().map(|v| maskuj_strukture(v, s, gl + 1)).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(|v| maskuj_strukture(v, s)).collect()),
         other => other.clone(),
     }
 }
@@ -2363,7 +2352,7 @@ pub fn maskuj_wynik(wynik: &Value) -> Value {
             if bez_paniki(|| s.odswiez()).is_none() {
                 ostrzez("jarvo-zgody: sejf kluczy nieczytelny (panic)");
             }
-            maskuj_strukture(wynik, s, 0)
+            maskuj_strukture(wynik, s)
         }
         other => other.clone(),
     };

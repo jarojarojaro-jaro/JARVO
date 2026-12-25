@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Hasło albo klucz schowany głęboko w wyniku narzędzia jest ukryty tak samo jak na wierzchu.
 - Pamięć nie zapisuje już poleceń programów panelu ani pytań z kart jako Twoich słów i zasad.
 - Twoje „tak” na propozycję agenta zostaje w pamięci jako Twoja decyzja i zastępuje starą.
 - Wklejona w całości opcja agenta liczy się jako Twój wybór, a długa, staranna wiadomość w kilku liniach zostaje Twoimi słowami.
