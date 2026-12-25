@@ -2172,30 +2172,6 @@ pub fn regresje(przed: Option<&Value>, po: Option<&Value>) -> (Vec<String>, Vec<
     (reg, nowe)
 }
 
-/// `_pisz`: wiersz na ekran; przy zerwanym strumieniu przekierowanie do devnull.
-pub fn pisz_bezpiecznie(
-    tekst: &str,
-    pisze: &mut dyn FnMut(&str) -> Result<(), BladAkt>,
-    devnull: &mut dyn FnMut(),
-) -> Result<(), BladAkt> {
-    match pisze(tekst) {
-        Ok(()) => Ok(()),
-        Err(BladAkt::Wywolanie(w)) if w.oserror || w.typ == "ValueError" => {
-            devnull();
-            Ok(())
-        }
-        Err(BladAkt::Blad(Blad::System { .. }))
-        | Err(BladAkt::Blad(Blad::Komunikat {
-            rodzaj: Rodzaj::ZlaWartosc,
-            ..
-        })) => {
-            devnull();
-            Ok(())
-        }
-        Err(e) => Err(e),
-    }
-}
-
 fn domyslny_teraz() -> f64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -2862,32 +2838,6 @@ impl fmt::Debug for Przebieg {
             .field("wynik", &self.wynik)
             .field("dzialal", &self.dzialal)
             .finish()
-    }
-}
-
-/// Pusty przebieg na czas wywolania metody Pythona, ktora moze wrocic do rdzenia.
-pub fn przebieg_zastepczy(p: &Przebieg) -> Przebieg {
-    Przebieg {
-        u: p.u.clone(),
-        wynik: Map::new(),
-        wspolne: Rc::new(RefCell::new(WspolneLog {
-            u: p.u.clone(),
-            klucz: Arc::new(Mutex::new(None)),
-            ogon: Arc::new(Mutex::new(Vec::new())),
-            pisz: Box::new(|_| Ok(())),
-        })),
-        biez: Value::Null,
-        dzialal: false,
-        opcje: Vec::new(),
-        migawka: BTreeMap::new(),
-        t0: 0.0,
-        ref_jawny: None,
-        tylko_sprawdz: false,
-        mimo_kart: false,
-        po_kartach: false,
-        dopuszczone: HashSet::new(),
-        magazyn: None,
-        puls: None,
     }
 }
 
