@@ -3230,31 +3230,6 @@ test("tryb lekki: klucze i18n PL/EN oraz reduktor zTrybem i TrybWybor w stopce",
   assert.ok(JSON.stringify(w).includes("1,7 mld"), "wysuwka pokazuje powód trybu lekkiego");
 });
 
-test("Wątek: przewija po wysłaniu, nie po potwierdzeniu ani powrocie do rozmowy", () => {
-  let ref, przewiniecia = 0;
-  const ctx = vm.createContext({
-    useRef: (v) => (ref ??= { current: v }),
-    React: { useLayoutEffect: (f) => f() },
-  });
-  vm.runInContext(fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8"), ctx, { filename: "31-watek.js" });
-  const pokaz = (lista) => ctx.usePrzewinPoWyslaniu(lista, () => { przewiniecia++; });
-  const a = { klucz: "a", stan: "wysylanie" }, b = { klucz: "b", stan: "wysylanie" };
-  pokaz([a]);                         // powrót do wątku z niepotwierdzoną wiadomością
-  pokaz([{ ...a }]);
-  assert.strictEqual(przewiniecia, 0);
-  pokaz([a, b]);
-  assert.strictEqual(przewiniecia, 1);
-  pokaz([a]);                         // b potwierdzona przed a
-  pokaz([]);
-  assert.strictEqual(przewiniecia, 1);
-  pokaz([a]);
-  pokaz([{ ...a, stan: "blad" }]);
-  assert.strictEqual(przewiniecia, 2);
-  pokaz([a]);                         // świadome ponowienie po błędzie
-  pokaz([]);
-  assert.strictEqual(przewiniecia, 3);
-});
-
 test("regresja E: BanerTrybu ukryty na chmurze, ModelStartu z lokalnym", () => {
   // 1. BanerTrybu wymaga info.lokalny === true (nigdy nie pokazuje się na modelu chmurowym)
   const watekSrc = fs.readFileSync(path.join(SRC, "31-watek.js"), "utf8");

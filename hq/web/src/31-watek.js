@@ -22,20 +22,6 @@ function useOgloszenia() {
   return [tekst, oglos];
 }
 
-// Dopisek z API ani potwierdzenie nie są nową wysyłką z tego widoku. Przy kilku żądaniach
-// potwierdzenie ostatniego może znowu odsłonić starsze, które nadal czeka na odpowiedź.
-function usePrzewinPoWyslaniu(oczekujace, naDol) {
-  const poprzednie = useRef(oczekujace);
-  React.useLayoutEffect(() => {
-    const ostatnia = oczekujace?.at(-1);
-    const byly = poprzednie.current;
-    poprzednie.current = oczekujace;
-    if (ostatnia?.stan === "wysylanie" && !byly?.some((x) => x.klucz === ostatnia.klucz && x.stan === "wysylanie")) {
-      naDol(true);
-    }
-  }, [oczekujace]);
-}
-
 // `przed`: treść na początku przewijanej osi (aplikacja agenta w rozmowie na telefonie, 66-aplikacje.js); z nią
 // wcześniejsze wiadomości dochodzą tylko przyciskiem (samo dociąganie przy przewijaniu w górę odsuwałoby `przed`
 // bez końca); `nadKompozytorem`: rząd nad polem wiadomości (szybkie wpisy aplikacji); `karta(tekst, pomin)`:
@@ -133,7 +119,7 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     stany.current = nowe;
   }, [przebiegi]);
 
-  // przewijanie: przyklejone do dołu, dopóki właściciel sam nie przewinie w górę
+  // przewijanie: przyklejone do dołu, dopóki właściciel sam nie przewinie w górę; wysłana wiadomość też go wtedy nie rusza
   const naDol = (gladko) => {
     const el = scroller.current;
     if (el) {
@@ -177,7 +163,6 @@ function Watek({ id, panel = 0, rozmowca = null, przed = null, nadKompozytorem =
     naDole.current = el.scrollHeight - el.scrollTop - el.clientHeight <= 8;
     setPokazDol(!naDole.current);
   }, [granica]);
-  usePrzewinPoWyslaniu(oczekujace, naDol);
   // wcześniejsze: zapamiętana odległość od dołu, po dopisaniu na początku ta sama treść zostaje na miejscu
   const wczesniej = () => {
     const el = scroller.current, o = stanOsi.current;
