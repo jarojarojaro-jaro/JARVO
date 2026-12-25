@@ -1782,11 +1782,14 @@ fn mix_audio(
     total: f64,
     build: &Path,
 ) -> Result<PathBuf, BladSkryptu> {
-    let voice_s = voice.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
-    let music_s = music.map(edytor::tekst_sciezki).unwrap_or_else(|| "None".to_owned());
+    // Treść w kluczu, nie nazwa: podmieniony plik daje nowy dźwięk, a ten sam lektor złożony od nowa nie.
+    let tresc = |p: Option<&Path>| match p {
+        Some(p) => jarvo_fundament::skrot::plik_hex(p, &mut || Ok(())).map(Value::String),
+        None => Ok(Value::Null),
+    };
     let key = wideo_lib::digest(&[
-        Value::String(voice_s),
-        Value::String(music_s),
+        tresc(voice)?,
+        tresc(music)?,
         num_f64(music_vol),
         num_f64(edytor::zaokraglij(total, 3)),
     ]);
@@ -4960,5 +4963,27 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use crate::testowe::{Katalog, lavfi};
+
+    #[test]
+    fn podmieniona_muzyka_daje_nowy_dzwiek() {
+        if crate::testowe::bez_ffmpeg() {
+            return;
+        }
+        let t = Katalog::nowy();
+        let muzyka = t.sciezka().join("muzyka.wav");
+        let dzwiek = || mix_audio(None, Some(&muzyka), 0.8, 2.0, t.sciezka()).unwrap();
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        let pierwszy = dzwiek();
+        lavfi("sine=frequency=600:duration=2", &[], &muzyka);
+        assert_eq!(dzwiek(), pierwszy, "ten sam plik złożony od nowa korzysta z pamięci");
+        lavfi("sine=frequency=900:duration=2", &[], &muzyka);
+        assert_ne!(dzwiek(), pierwszy);
     }
 }
