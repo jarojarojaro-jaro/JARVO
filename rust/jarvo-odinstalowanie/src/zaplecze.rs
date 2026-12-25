@@ -11,11 +11,11 @@ use std::thread;
 
 use serde_json::{Map, Value};
 
-use jarvo_fundament::KROK_PRZERWANIA;
+use jarvo_fundament::{KROK_PRZERWANIA, sygnaly};
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Proces, Zaplecze};
 use jarvo_logika_instalacji::zmiany_hosta;
 
-use crate::{env_map, sygnaly};
+use crate::env_map;
 
 /// Otoczenie odinstalowania: migawka zmiennych procesu.
 #[derive(Debug)]
@@ -136,6 +136,8 @@ mod testy {
     fn ctrl_c_przy_pytaniu_konczy_odinstalowanie() {
         const ZMIENNA: &str = "JARVO_TEST_PYTANIE";
         if std::env::var_os(ZMIENNA).is_some() {
+            // SAFETY: test puszczony w tle powłoki dziedziczy ignorowanie SIGINT, a program z terminala nie.
+            unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
             let _handlery = sygnaly::Handlery::zainstaluj();
             let wynik = ZapleczeNatywne.pytaj("Usunąć? ");
             std::process::exit(if matches!(wynik, Err(BladOd::Przerwanie)) {

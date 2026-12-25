@@ -7,7 +7,6 @@
 //! obsługuje `wydanie::zapewnij`.
 
 mod otoczenie;
-mod sygnaly;
 mod wydanie;
 mod zaleznosci;
 
@@ -19,7 +18,7 @@ use serde_json::Value;
 
 use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::{Blad, Rodzaj};
+use jarvo_fundament::{Blad, Rodzaj, sygnaly};
 use jarvo_logika_instalacji::aktualizacja::{
     self as rdzen, BladAkt, Kontekst, LogBox, MagazynBox, OpcjePolecenia, WyjsciePolecenia,
 };

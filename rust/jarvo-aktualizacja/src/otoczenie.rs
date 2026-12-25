@@ -10,14 +10,12 @@ use std::time::Instant;
 
 use serde_json::{Map, Value};
 
-use jarvo_fundament::Blad;
 use jarvo_fundament::json::tekst_pythona;
+use jarvo_fundament::{Blad, sygnaly};
 use jarvo_logika_instalacji::aktualizacja::{BladAkt, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie, Zaplecze};
 use jarvo_logika_instalacji::instalator::{self, BladI};
 use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
 use jarvo_logika_instalacji::zmiany_hosta;
-
-use crate::sygnaly;
 
 /// Mapa otoczenia jako pary `(nazwa, wartość)` dla `Command::env_clear` + `envs`.
 pub(crate) fn env_pary(env: &Map<String, Value>) -> Vec<(String, String)> {

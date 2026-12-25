@@ -17,7 +17,7 @@ use jarvo_fundament::proces;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::{Blad, Rodzaj};
-use jarvo_fundament::{przenosne, system};
+use jarvo_fundament::{przenosne, sygnaly, system};
 use jarvo_logika_instalacji::aktualizacja::{
     self as rdzen, BladAkt, BladHttp, Otoczenie, Proces, Przerwanie, WspolneRef, Wywolanie, ZadanieHttp, Zaleznosci,
 };
@@ -26,7 +26,6 @@ use jarvo_logika_instalacji::odinstalowanie as rdzen_od;
 use jarvo_logika_instalacji::{agenci, autostart, cli, nadzorca, pobieracz, srodowisko, venvy, zmiany_hosta};
 
 use crate::otoczenie::{blad_i_do_akt, uruchom_w_tle_natywne};
-use crate::sygnaly;
 
 /// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows; poza nim metody nie są wołane).
 #[derive(Debug, Clone, Copy)]

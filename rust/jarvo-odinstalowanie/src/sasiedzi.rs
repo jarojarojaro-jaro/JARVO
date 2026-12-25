@@ -10,12 +10,12 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::{Blad, Rodzaj, system};
+use jarvo_fundament::{Blad, Rodzaj, sygnaly, system};
 use jarvo_logika_instalacji::instalator;
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Otoczenie, Sasiedzi, Wywolanie, Zaplecze};
 use jarvo_logika_instalacji::{autostart, nadzorca, zmiany_hosta};
 
-use crate::{blad_i_do_od, env_tekst, sygnaly};
+use crate::{blad_i_do_od, env_tekst};
 
 /// Rejestr HKCU dla `zmiany_hosta` i autostartu (tylko Windows; poza nim metody nie są wołane).
 #[derive(Debug, Clone, Copy)]

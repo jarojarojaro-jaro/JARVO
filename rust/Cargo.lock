@@ -1568,9 +1568,7 @@ dependencies = [
  "jarvo-fundament",
  "jarvo-kanal",
  "jarvo-logika-instalacji",
- "libc",
  "serde_json",
- "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2018,7 +2016,6 @@ dependencies = [
  "jarvo-logika-instalacji",
  "libc",
  "serde_json",
- "windows-sys 0.101.0",
 ]
 
 [[package]]

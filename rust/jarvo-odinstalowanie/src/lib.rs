@@ -5,7 +5,6 @@
 //! na systemie, procesach, kanale nadzorcy (`jarvo-kanal`) i module autostartu z rdzenia.
 
 mod sasiedzi;
-mod sygnaly;
 mod zaplecze;
 
 pub(crate) use jarvo_fundament::wspolne::{env_map, env_tekst};
@@ -16,7 +15,7 @@ use serde_json::Value;
 
 use jarvo_fundament::json::{dumps, prawdziwa};
 use jarvo_fundament::sciezki::Uklad;
-use jarvo_fundament::{Blad, Rodzaj};
+use jarvo_fundament::{Blad, Rodzaj, sygnaly};
 use jarvo_logika_instalacji::instalator::BladI;
 use jarvo_logika_instalacji::odinstalowanie::{self as rdzen, BladOd, Opcje, Wywolanie};
 
