@@ -5,8 +5,6 @@ use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use std::thread;
-use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{Map, Value};
@@ -14,7 +12,6 @@ use serde_json::{Map, Value};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
 
@@ -91,11 +88,6 @@ fn parse_env_surowe(plik: &Path) -> Result<Vec<(String, String)>, Blad> {
         }
     }
     Ok(out)
-}
-
-/// Dostęp pliku tylko dla właściciela (POSIX 0600, Windows ACL).
-pub fn tylko_dla_wlasciciela(plik: &Path) -> Result<(), Blad> {
-    przenosne::chron(plik, Some(false))
 }
 
 /// `jarvo skrypt merge_env`: scalenie sekretów z pliku źródłowego do docelowego `.env`; zwraca linie wyjścia pomocnika.
@@ -175,9 +167,7 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
     if let Some(rodzic) = dst.parent() {
         fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
     }
-    let tresc = format!("{}\n", lines.join("\n"));
-    fs::write(dst, tresc.as_bytes()).map_err(|e| Blad::systemu(e, dst))?;
-    tylko_dla_wlasciciela(dst)?;
+    zapisz_env(dst, &format!("{}\n", lines.join("\n")))?;
     let mut nazwy: Vec<String> = updates.iter().map(|(k, _)| k.clone()).collect();
     nazwy.sort();
     Ok(vec![format!(
@@ -190,11 +180,11 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
 
 // ------------------------------------------------------------------------------------------------ share_keys
 
-fn is_shared(name: &str, blocked: &HashSet<String>) -> bool {
-    if blocked.contains(name) {
-        return false;
-    }
-    FALLBACK_SUFFIXES.iter().any(|s| name.ends_with(s))
+/// Nazwy kluczy z rejestru Hermesa. Zna je panel, bo tylko on pyta Hermesa.
+#[derive(Debug, Default)]
+pub struct RejestrKluczy {
+    pub wspolne: HashSet<String>,
+    pub zablokowane: HashSet<String>,
 }
 
 fn parse_blok(text: &str) -> (Vec<String>, Vec<String>) {
@@ -240,19 +230,6 @@ fn assignments(lines: &[String]) -> Vec<(String, (String, String))> {
 
 fn digest(value: &str) -> String {
     sha256_hex(value.as_bytes()).chars().take(16).collect()
-}
-
-fn zamien(tmp: &Path, cel: &Path) -> Result<(), Blad> {
-    for proba in 0..10 {
-        match przenosne::zamien(tmp, cel) {
-            Ok(()) => return Ok(()),
-            Err(e) if WINDOWS && e.kind() == std::io::ErrorKind::PermissionDenied && proba < 9 => {
-                thread::sleep(Duration::from_millis(100));
-            }
-            Err(e) => return Err(Blad::systemu2(e, tmp, cel)),
-        }
-    }
-    Ok(())
 }
 
 fn sync_profile(
@@ -317,14 +294,7 @@ fn sync_profile(
         new.push('\n');
     }
     if new != text {
-        let nazwa = env_path
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let tmp = env_path.with_file_name(format!("{nazwa}.jarvo-tmp"));
-        fs::write(&tmp, new.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-        tylko_dla_wlasciciela(&tmp)?;
-        zamien(&tmp, env_path)?;
+        zapisz_env(env_path, &new)?;
     }
     let mut wynik = Map::new();
     for (name, (_, value)) in shared {
@@ -335,8 +305,8 @@ fn sync_profile(
     Ok(wynik)
 }
 
-fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
-    let blocked: HashSet<String> = NEVER_SHARED.iter().map(|s| (*s).to_owned()).collect();
+/// Wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
+pub fn share_keys_z_rejestrem(home: &Path, nadpisz: &HashSet<String>, rejestr: &RejestrKluczy) -> Result<usize, Blad> {
     let root_env = home.join(".env");
     let root_lines = if root_env.exists() {
         let text = przenosne::czytaj_tekst(&root_env, Kodowanie::Utf8, 10)?;
@@ -344,10 +314,6 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
     } else {
         Vec::new()
     };
-    let shared: Vec<(String, (String, String))> = assignments(&root_lines)
-        .into_iter()
-        .filter(|(k, (_, v))| !v.is_empty() && is_shared(k, &blocked))
-        .collect();
     let state_path = home.join(STATE);
     let mut state: Map<String, Value> = match przenosne::czytaj_tekst(&state_path, Kodowanie::Utf8, 10) {
         Ok(t) => match serde_json::from_str::<Value>(&t) {
@@ -356,6 +322,17 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
         },
         Err(_) => Map::new(),
     };
+    // klucz raz podzielony zostaje: nazwy z rejestru Hermesa zna tylko panel, a dzieli też instalator i strażnik
+    let dotad = |k: &str| state.values().any(|profil| profil.get(k).is_some());
+    let shared: Vec<(String, (String, String))> = assignments(&root_lines)
+        .into_iter()
+        .filter(|(k, (_, v))| {
+            !v.is_empty()
+                && !NEVER_SHARED.contains(&k.as_str())
+                && !rejestr.zablokowane.contains(k)
+                && (FALLBACK_SUFFIXES.iter().any(|s| k.ends_with(s)) || rejestr.wspolne.contains(k) || dotad(k))
+        })
+        .collect();
     let profiles_dir = home.join("profiles");
     let mut profiles: Vec<(String, PathBuf)> = Vec::new();
     if let Ok(czy) = fs::read_dir(&profiles_dir) {
@@ -376,18 +353,16 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
         let nowe = sync_profile(&prof.join(".env"), &shared, &stare, nadpisz)?;
         state.insert(name, Value::Object(nowe));
     }
-    let tresc = dumps(&Value::Object(state), true, false, Some(1));
-    fs::write(&state_path, tresc.as_bytes()).map_err(|e| Blad::systemu(e, &state_path))?;
-    tylko_dla_wlasciciela(&state_path)?;
+    zapisz_env(&state_path, &dumps(&Value::Object(state), true, false, Some(1)))?;
     Ok(ile)
 }
 
 /// `jarvo skrypt share_keys` (bez trybu `--watch`): wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
 pub fn share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
-    sync(home, nadpisz)
+    share_keys_z_rejestrem(home, nadpisz, &RejestrKluczy::default())
 }
 
-/// Zapis `.env` instalatora: atomowo (0600 na POSIX) i uprawnienia tylko dla właściciela.
+/// Zapis kluczy: przez plik tymczasowy tylko dla właściciela, więc treści ani przez chwilę nie czyta nikt inny.
 pub fn zapisz_env(plik: &Path, tekst: &str) -> Result<(), Blad> {
     przenosne::zapisz_atomowo(plik, tekst.as_bytes(), None, 20)?;
     match przenosne::chron(plik, Some(false)) {
@@ -437,4 +412,105 @@ pub fn nazwa_sekretu(nazwa: &str) -> bool {
     ["TOKEN", "KEY", "SECRET", "PASS", "HASLO", "KLUCZ", "AUTH", "COOKIE"]
         .iter()
         .any(|s| gora.contains(s))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Dom z głównym `.env` i jednym agentem.
+    fn dom(glowny: &str) -> (tempfile::TempDir, PathBuf) {
+        let dom = tempfile::tempdir().unwrap();
+        let profil = dom.path().join("profiles/jarvo");
+        fs::create_dir_all(&profil).unwrap();
+        fs::write(profil.join("config.yaml"), "").unwrap();
+        fs::write(dom.path().join(".env"), glowny).unwrap();
+        (dom, profil.join(".env"))
+    }
+
+    fn wspolne(plik: &Path) -> Vec<String> {
+        parse_blok(&fs::read_to_string(plik).unwrap()).1
+    }
+
+    /// Nazwy spoza końcówek zna tylko rejestr Hermesa, a ten przebieg go nie pyta.
+    #[test]
+    fn klucz_raz_podzielony_zostaje_dopoki_stoi_w_glownym_env() {
+        let (dom, env) = dom("OPENAI_API_KEY=a\nFOO_TOKEN=b\nPRYWATNE=c\n");
+        fs::write(&env, format!("{BEGIN}\nFOO_TOKEN=b\n{END}\n")).unwrap();
+        fs::write(
+            dom.path().join(STATE),
+            serde_json::json!({"jarvo": {"FOO_TOKEN": digest("b")}}).to_string(),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            share_keys(dom.path(), &HashSet::new()).unwrap();
+            assert_eq!(wspolne(&env), ["FOO_TOKEN=b", "OPENAI_API_KEY=a"]);
+        }
+        fs::write(dom.path().join(".env"), "OPENAI_API_KEY=a\n").unwrap();
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert_eq!(wspolne(&env), ["OPENAI_API_KEY=a"]);
+    }
+
+    #[test]
+    fn klucz_z_rejestru_hermesa_trafia_do_agentow_i_zostaje() {
+        let (dom, env) = dom("API_SERVER_KEY=a\nCZAT_API_KEY=b\nFOO_TOKEN=c\n");
+        let nazwa = |n: &str| HashSet::from([n.to_owned()]);
+        let rejestr = RejestrKluczy {
+            wspolne: nazwa("FOO_TOKEN"),
+            zablokowane: nazwa("CZAT_API_KEY"),
+        };
+        share_keys_z_rejestrem(dom.path(), &HashSet::new(), &rejestr).unwrap();
+        assert_eq!(wspolne(&env), ["FOO_TOKEN=c"]);
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert!(wspolne(&env).contains(&"FOO_TOKEN=c".to_owned()));
+    }
+
+    /// Kto otworzył plik, zanim stał się prywatny, czyta z uchwytu wszystko, co potem do tego pliku wpadnie.
+    #[cfg(unix)]
+    fn otwarty_dla_wszystkich(plik: &Path) -> fs::File {
+        use std::os::unix::fs::PermissionsExt;
+        fs::write(plik, "").unwrap();
+        fs::set_permissions(plik, fs::Permissions::from_mode(0o644)).unwrap();
+        fs::File::open(plik).unwrap()
+    }
+
+    #[cfg(unix)]
+    fn podejrzane(mut uchwyt: fs::File) -> String {
+        let mut tekst = String::new();
+        std::io::Read::read_to_string(&mut uchwyt, &mut tekst).unwrap();
+        tekst
+    }
+
+    #[cfg(unix)]
+    fn tryb(plik: &Path) -> u32 {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(plik).unwrap().permissions().mode() & 0o777
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rozdanie_kluczy_nie_przechodzi_przez_plik_czytelny_dla_innych() {
+        let (dom, env) = dom("OPENAI_API_KEY=sekret\n");
+        let stan = dom.path().join(STATE);
+        let tymczasowy = otwarty_dla_wszystkich(&env.with_file_name(".env.jarvo-tmp"));
+        let skroty = otwarty_dla_wszystkich(&stan);
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert_eq!(wspolne(&env), ["OPENAI_API_KEY=sekret"]);
+        assert_eq!((tryb(&env), tryb(&stan)), (0o600, 0o600));
+        assert_eq!(
+            (podejrzane(tymczasowy), podejrzane(skroty)),
+            (String::new(), String::new())
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn scalenie_kluczy_nie_przechodzi_przez_plik_czytelny_dla_innych() {
+        let (dom, env) = dom("OPENAI_API_KEY=sekret\n");
+        let uchwyt = otwarty_dla_wszystkich(&env);
+        merge_env(&dom.path().join(".env"), &env, &[]).unwrap();
+        assert_eq!(fs::read_to_string(&env).unwrap(), "OPENAI_API_KEY=sekret\n");
+        assert_eq!(tryb(&env), 0o600);
+        assert_eq!(podejrzane(uchwyt), "");
+    }
 }

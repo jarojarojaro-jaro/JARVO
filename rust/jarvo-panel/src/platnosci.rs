@@ -1294,6 +1294,7 @@ fn wyslij_na_silniku(
     klucz: &str,
     tekst: &str,
     prz: &Przygotowana,
+    koniec: Option<&str>,
 ) -> Result<Map<String, Value>, BladAkcji> {
     let baza = db.polaczenie();
     let watek = sprawdz_watek(db.watek(baza, wid)?, false)?;
@@ -1343,6 +1344,17 @@ fn wyslij_na_silniku(
         };
         let guard = db.tx_wejscie(&mut k)?;
         let rez = (|| -> Result<Map<String, Value>, BladAkcji> {
+            // w transakcji zapisu, bo wtedy nowsza wiadomość właściciela już się nie wciśnie
+            if let Some(koniec) = koniec
+                && !db.ten_sam_koniec_watku(baza, wid, koniec)?
+            {
+                return Err(BladAkcji::Http(crate::blad(
+                    409,
+                    "zmiana_rozmowy",
+                    ZMIANA_ROZMOWY_PL,
+                    ZMIANA_ROZMOWY_EN,
+                )));
+            }
             let adresaci_val: Vec<Value> = adresaci.iter().cloned().map(Value::String).collect();
             let w = db.dodaj_wpis(
                 &mut k,
@@ -1539,15 +1551,7 @@ fn przekaz_zgode(
     let wynik = match wynik {
         None => {
             let meta = db.meta(baza, slad, None)?.unwrap_or_default();
-            if !db.ten_sam_koniec_watku(baza, wid, &meta)? {
-                return Err(BladAkcji::Http(crate::blad(
-                    409,
-                    "zmiana_rozmowy",
-                    ZMIANA_ROZMOWY_PL,
-                    ZMIANA_ROZMOWY_EN,
-                )));
-            }
-            return wyslij_na_silniku(stan, db, wid, klucz, &tekst, &prz);
+            return wyslij_na_silniku(stan, db, wid, klucz, &tekst, &prz, Some(&meta));
         }
         Some(w) => w,
     };
@@ -2348,7 +2352,7 @@ fn decyzja_sync(
         let prz = przygotuj_wysylke(&tekst, &koordynator, &odbiorca_pracy, false)?;
         let id = zgoda.get("id").and_then(Value::as_str).unwrap_or("");
         let klucz = format!("nie_{id}");
-        let wynik = wyslij_na_silniku(stan, &db, wid, &klucz, &tekst, &prz)?;
+        let wynik = wyslij_na_silniku(stan, &db, wid, &klucz, &tekst, &prz, None)?;
         let wpis_id = wynik
             .get("wpis")
             .and_then(Value::as_object)
@@ -2456,5 +2460,73 @@ mod testy {
         assert_eq!(v["wersja"].as_i64(), Some(1));
         assert_eq!(liczba_f64(&v["zgody"][0]["utworzona"]), Some(1797974279.63992));
         assert!(parsuj_json_python(br#"{"a":{"b":1,"b":2}}"#).is_none());
+    }
+
+    /// Nowsza wiadomość właściciela jest w połowie zapisu, gdy panel przekazuje zgodę agentowi.
+    #[test]
+    fn zgoda_nie_idzie_do_agenta_po_nowszej_wiadomosci() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        std::fs::create_dir_all(home.join("jarvo/state")).unwrap();
+        let hub = crate::strumien::Hub::default();
+        let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+        let brama = crate::brama::Brama::z_profilami(home.clone());
+        let stan = Stan {
+            rej: crate::rejestr::Rejestr::nowy(home.clone(), hub, brama, lokalne),
+            jarvo_dir: Arc::new(home.join("jarvo")),
+            zapis: Arc::default(),
+        };
+        let db = crate::rozmowy::baza(&home).unwrap();
+        let watek = z_systemem(|k| db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)).unwrap();
+        let wid = wartosc_jako_napis(&watek["id"]);
+        let wpis = |db: &Rozmowy<BazaSqlite>, k: &mut Kontekst<'_, crate::rozmowy::System>, rodzaj: &str| {
+            db.dodaj_wpis(
+                k,
+                &wid,
+                rodzaj,
+                rodzaj,
+                rodzaj,
+                &[],
+                "jarvo",
+                &[],
+                &[],
+                &Map::new(),
+                None,
+                None,
+            )
+            .unwrap();
+        };
+        z_systemem(|k| {
+            wpis(&db, k, "system");
+            db.zapamietaj_koniec_watku(k, &wid, "slad")
+        })
+        .unwrap();
+        let Ok(zgoda) = zapisz_zgode_platnosci(&home, "49 zł", "sklep.example.com", "z", None, None, "jarvo", false)
+        else {
+            panic!("zgoda nie zapisana");
+        };
+        let (w_polowie, czekaj) = std::sync::mpsc::channel();
+        let wynik = std::thread::scope(|s| {
+            s.spawn(|| {
+                let db = crate::rozmowy::baza(&home).unwrap();
+                z_systemem(|k| {
+                    let tx = db.tx_wejscie(k)?;
+                    wpis(&db, k, "wlasciciel");
+                    w_polowie.send(()).unwrap();
+                    std::thread::sleep(std::time::Duration::from_millis(500));
+                    db.tx_wyjscie(tx, true, k)
+                })
+                .unwrap();
+            });
+            czekaj.recv().unwrap();
+            przekaz_zgode(&stan, &db, &wid, &zgoda, "jarvo", "slad")
+        });
+        assert!(matches!(wynik, Err(BladAkcji::Http(r)) if r.status() == StatusCode::CONFLICT));
+        let zgoda_id = zgoda["id"].as_str().unwrap();
+        assert!(
+            db.wpis_po_kluczu_baza(db.polaczenie(), &wid, zgoda_id)
+                .unwrap()
+                .is_none()
+        );
     }
 }

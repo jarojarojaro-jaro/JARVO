@@ -10,7 +10,6 @@ use crate::aplikacja::{
     _czysty, OAUTH_ZNANI, config_yaml, klucze_dostawcy, parametr, yaml_get, yaml_prawdziwa, zdrowie_bramy,
     zmienna_obecna,
 };
-use crate::mozg::NEVER_SHARED;
 use jarvo_fundament::wspolne::GGUF_POLA;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
@@ -80,18 +79,6 @@ const WSKAZOWKA_PLATFORMY: &str = "Rozmawiasz z właścicielem w aplikacji Jarvo
 const KLUCZ_API_RE: &str = r"^API_SERVER_KEY=.{16,}";
 const LOCAL_KEY_RE: &str = r"^LOCAL_AI_API_KEY=(.+)$";
 const PROSTY_KLUCZ_RE: &str = r"^[A-Za-z0-9_.-]+$";
-const SHARE_SUFFIXES: [&str; 6] = [
-    "_API_KEY",
-    "_API_TOKEN",
-    "_BASE_URL",
-    "_API_URL",
-    "_ACCESS_KEY",
-    "_SECRET_KEY",
-];
-const SHARE_BEGIN: &str =
-    "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
-const SHARE_END: &str = "# <<< Jarvo: klucze wspólne";
-const SHARE_STATE: &str = ".jarvo-shared-keys.json";
 
 const BLEDY_BRAK_INSTALACJI_PL: &str =
     "Ta instalacja nie ma kodu Jarva do zapisu ustawień modelu (testy albo brak instalacji).";
@@ -2290,35 +2277,6 @@ fn linia_env_nazwa(linia: &str) -> Option<String> {
     }
 }
 
-fn linia_env_rozbij(linia: &str) -> Option<(String, String)> {
-    let mut s = linia.trim_start_matches(system::py_isspace);
-    if s.starts_with('#') {
-        return None;
-    }
-    if let Some(reszta) = s.strip_prefix("export")
-        && reszta.starts_with(system::py_isspace)
-    {
-        s = reszta.trim_start_matches(system::py_isspace);
-    }
-    let mut znaki = s.char_indices();
-    let (_, pierwszy) = znaki.next()?;
-    if !(pierwszy.is_ascii_alphabetic() || pierwszy == '_') {
-        return None;
-    }
-    let mut koniec = pierwszy.len_utf8();
-    for (i, c) in znaki {
-        if c.is_ascii_alphanumeric() || c == '_' {
-            koniec = i + c.len_utf8();
-        } else {
-            break;
-        }
-    }
-    let nazwa = &s[..koniec];
-    let reszta = s[koniec..].trim_start_matches(system::py_isspace);
-    let reszta = reszta.strip_prefix('=')?;
-    Some((nazwa.to_owned(), system::py_strip(reszta).to_owned()))
-}
-
 fn ustaw_zmienna(env_path: &Path, nazwa: &str, wartosc: &str) -> Result<(), ()> {
     let tekst = match fs::read(env_path) {
         Ok(dane) => String::from_utf8(dane).map_err(|_| ())?,
@@ -2343,186 +2301,6 @@ fn ustaw_zmienna(env_path: &Path, nazwa: &str, wartosc: &str) -> Result<(), ()> 
     let tresc = format!("{}\n", wynik.join("\n"));
     przenosne::zapisz_atomowo(env_path, tresc.as_bytes(), Some(0o600), 20).map_err(|_| ())?;
     przenosne::chron(env_path, Some(false)).map_err(|_| ())
-}
-
-fn podziel_blok_env(tekst: &str) -> (Vec<String>, Vec<String>) {
-    let mut outside = Vec::new();
-    let mut inside = Vec::new();
-    let mut w_bloku = false;
-    for linia in ftekst::linie(tekst) {
-        let s = system::py_strip(linia);
-        if s == SHARE_BEGIN {
-            w_bloku = true;
-        } else if s == SHARE_END {
-            w_bloku = false;
-        } else if w_bloku {
-            inside.push(linia.to_owned());
-        } else {
-            outside.push(linia.to_owned());
-        }
-    }
-    (outside, inside)
-}
-
-fn przypisania_env(linie: &[String]) -> Map<String, Value> {
-    let mut out = Map::new();
-    for linia in linie {
-        if let Some((nazwa, wartosc)) = linia_env_rozbij(linia) {
-            let mut wpis = Map::new();
-            wpis.insert("linia".to_owned(), Value::String(system::py_strip(linia).to_owned()));
-            wpis.insert("wartosc".to_owned(), Value::String(wartosc));
-            out.insert(nazwa, Value::Object(wpis));
-        }
-    }
-    out
-}
-
-fn czy_dzielony(klucz: &str) -> bool {
-    !NEVER_SHARED.contains(&klucz) && SHARE_SUFFIXES.iter().any(|s| klucz.ends_with(*s))
-}
-
-fn skrot_klucza(wartosc: &str) -> String {
-    let skrot = jarvo_fundament::skrot::sha256_hex(wartosc.as_bytes());
-    skrot.chars().take(16).collect()
-}
-
-fn share_keys_sync(home: &Path, nadpisz: &HashSet<String>) -> Result<(), ()> {
-    let mut root_tekst = String::new();
-    let root_env = home.join(".env");
-    if root_env.exists() {
-        root_tekst = String::from_utf8(fs::read(&root_env).map_err(|_| ())?).map_err(|_| ())?;
-    }
-    let (root_outside, _) = podziel_blok_env(&root_tekst);
-    let root_przypisania = przypisania_env(&root_outside);
-    let mut shared: Map<String, Value> = Map::new();
-    for (klucz, wpis) in &root_przypisania {
-        let wartosc = wpis.get("wartosc").and_then(Value::as_str).unwrap_or("");
-        if !wartosc.is_empty() && czy_dzielony(klucz) {
-            shared.insert(klucz.clone(), wpis.clone());
-        }
-    }
-    let state_path = home.join(SHARE_STATE);
-    let mut state: Map<String, Value> = match wczytaj_json(&state_path) {
-        Value::Object(m) => m,
-        _ => Map::new(),
-    };
-    let profiles_dir = home.join("profiles");
-    let mut profile: Vec<PathBuf> = Vec::new();
-    if let Ok(rd) = fs::read_dir(&profiles_dir) {
-        for wpis in rd.flatten() {
-            let p = wpis.path();
-            if p.is_dir() && p.join("config.yaml").exists() {
-                profile.push(p);
-            }
-        }
-    }
-    profile.sort_by(|a, b| {
-        let na = a
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let nb = b
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        na.cmp(&nb)
-    });
-    for prof in &profile {
-        let nazwa = prof
-            .file_name()
-            .map(|s| s.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let env_path = prof.join(".env");
-        let tekst_raw = if env_path.exists() {
-            String::from_utf8(fs::read(&env_path).map_err(|_| ())?).map_err(|_| ())?
-        } else {
-            String::new()
-        };
-        let tekst = przenosne::nowe_linie(&tekst_raw).into_owned();
-        let (outside, inside) = podziel_blok_env(&tekst);
-        let mut outside: Vec<String> = outside
-            .into_iter()
-            .filter(|linia| {
-                let Some((k, _)) = linia_env_rozbij(linia) else {
-                    return true;
-                };
-                !(nadpisz.contains(&k) && shared.contains_key(&k))
-            })
-            .collect();
-        let przyp_out = przypisania_env(&outside);
-        let mut own: HashSet<String> = HashSet::new();
-        for (k, v) in &przyp_out {
-            let wartosc = v.get("wartosc").and_then(Value::as_str).unwrap_or("");
-            if !wartosc.is_empty() {
-                own.insert(k.clone());
-            }
-        }
-        let last: Map<String, Value> = match state.get(&nazwa) {
-            Some(Value::Object(m)) => m.clone(),
-            _ => Map::new(),
-        };
-        let przyp_in = przypisania_env(&inside);
-        for (k, v) in &przyp_in {
-            let wartosc = v.get("wartosc").and_then(Value::as_str).unwrap_or("");
-            if wartosc.is_empty() || own.contains(k) {
-                continue;
-            }
-            let poprzedni = last.get(k).and_then(Value::as_str);
-            if let Some(poprzedni) = poprzedni
-                && skrot_klucza(wartosc) != poprzedni
-            {
-                let w_shared = shared.get(k);
-                let inna = match w_shared {
-                    Some(s) => s.get("wartosc").and_then(Value::as_str).unwrap_or("") != wartosc,
-                    None => true,
-                };
-                if inna {
-                    outside.push(v.get("linia").and_then(Value::as_str).unwrap_or("").to_owned());
-                    own.insert(k.clone());
-                }
-            }
-        }
-        let mut blok: Vec<String> = Vec::new();
-        let mut klucze_shared: Vec<&String> = shared.keys().collect();
-        klucze_shared.sort();
-        for k in klucze_shared {
-            if own.contains(k) {
-                continue;
-            }
-            if let Some(linia) = shared.get(k).and_then(|v| v.get("linia")).and_then(Value::as_str) {
-                blok.push(linia.to_owned());
-            }
-        }
-        while outside.last().is_some_and(|l| system::py_strip(l).is_empty()) {
-            outside.pop();
-        }
-        let mut nowy = format!("{}\n", outside.join("\n"));
-        if !blok.is_empty() {
-            nowy.push('\n');
-            nowy.push_str(SHARE_BEGIN);
-            nowy.push('\n');
-            nowy.push_str(&blok.join("\n"));
-            nowy.push('\n');
-            nowy.push_str(SHARE_END);
-            nowy.push('\n');
-        }
-        if nowy != tekst {
-            przenosne::zapisz_atomowo(&env_path, nowy.as_bytes(), Some(0o600), 10).map_err(|_| ())?;
-            przenosne::chron(&env_path, Some(false)).map_err(|_| ())?;
-        }
-        let mut stan_profilu = Map::new();
-        for (k, v) in &shared {
-            if own.contains(k) {
-                continue;
-            }
-            let wartosc = v.get("wartosc").and_then(Value::as_str).unwrap_or("");
-            stan_profilu.insert(k.clone(), Value::String(skrot_klucza(wartosc)));
-        }
-        state.insert(nazwa, Value::Object(stan_profilu));
-    }
-    let tresc = dumps(&Value::Object(state), false, false, Some(1));
-    przenosne::zapisz_atomowo(&state_path, tresc.as_bytes(), Some(0o600), 10).map_err(|_| ())?;
-    przenosne::chron(&state_path, Some(false)).map_err(|_| ())
 }
 
 fn json_do_yaml(v: &Value) -> Yaml {
@@ -3121,7 +2899,9 @@ fn wlacz_local_ai(
 
 fn zapisz_klucz(home: &Path, klucz: &str) -> Result<(), ()> {
     ustaw_zmienna(&home.join(".env"), KLUCZ_ENV, klucz)?;
-    share_keys_sync(home, &HashSet::new())
+    jarvo_install_fleet::envfile::share_keys(home, &HashSet::new())
+        .map(|_| ())
+        .map_err(|_| ())
 }
 
 async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) -> Result<Value, BladAkcji> {
@@ -4609,4 +4389,34 @@ pub(crate) fn router(home: PathBuf, hub: crate::strumien::Hub) -> (axum::Router,
         .route("/app/lokalne/uruchom", post(lokalne_uruchom))
         .with_state(stan);
     (router, lokalne)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn podlaczenie_serwera_lokalnego_nie_zabiera_agentom_innych_kluczy() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path();
+        let profil = home.join("profiles/jarvo");
+        fs::create_dir_all(&profil).unwrap();
+        fs::write(profil.join("config.yaml"), "").unwrap();
+        fs::write(home.join(".env"), "FOO_TOKEN=b\n").unwrap();
+        let skrot: String = jarvo_fundament::skrot::sha256_hex(b"b").chars().take(16).collect();
+        fs::write(
+            home.join(".jarvo-shared-keys.json"),
+            serde_json::json!({"jarvo": {"FOO_TOKEN": skrot}}).to_string(),
+        )
+        .unwrap();
+        fs::write(
+            profil.join(".env"),
+            "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)\n\
+             FOO_TOKEN=b\n# <<< Jarvo: klucze wspólne\n",
+        )
+        .unwrap();
+        zapisz_klucz(home, "k").unwrap();
+        let env = fs::read_to_string(profil.join(".env")).unwrap();
+        assert!(env.contains("\nFOO_TOKEN=b\nLOCAL_AI_API_KEY=k\n"), "{env}");
+    }
 }

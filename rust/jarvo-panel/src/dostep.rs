@@ -722,9 +722,15 @@ fn origin_dobry(origin: &str, hosty: &[String]) -> bool {
     hosty.iter().any(|h| h == &nazwa)
 }
 
-/// Cel po zalogowaniu (jak `is_safe_next_path`): ścieżka strony, nie `/api` i nie trasy logowania.
+/// Cel po zalogowaniu: ścieżka strony, nie `/api` i nie trasy logowania. `\` przeglądarka czyta jak `/`, a znaki
+/// sterujące pomija, więc `/\zly.example` to obca strona.
 fn bezpieczny_next(sciezka: &str, zapytanie: &str) -> String {
-    if !sciezka.starts_with('/') || sciezka.starts_with("//") || sciezka == "/api" || sciezka.starts_with("/api/") {
+    if !sciezka.starts_with('/')
+        || sciezka.starts_with("//")
+        || sciezka.contains(|c: char| c == '\\' || c.is_control())
+        || sciezka == "/api"
+        || sciezka.starts_with("/api/")
+    {
         return String::new();
     }
     if sciezka.starts_with("/login") || sciezka.starts_with("/auth/") {
@@ -780,18 +786,6 @@ fn sciezka_asgi(raw: &str) -> String {
 
 fn quote_python(tekst: &str) -> String {
     percent_encoding::utf8_percent_encode(tekst, QUOTE_USTAW).to_string()
-}
-
-fn latin1_bytes(tekst: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::with_capacity(tekst.len());
-    for c in tekst.chars() {
-        let kod = u32::from(c);
-        if kod > 0xFF {
-            return None;
-        }
-        out.push(kod as u8);
-    }
-    Some(out)
 }
 
 fn znajdz(stog: &[u8], igla: &[u8]) -> Option<usize> {
@@ -1149,8 +1143,12 @@ fn bez_sesji(sciezka: &str, zapytanie: &str, metoda: &str) -> Response {
         m.insert("jarvo".to_owned(), Value::String("panel-siec".to_owned()));
         json_python(401, &Value::Object(m))
     } else {
-        let lok = latin1_bytes(&logowanie).unwrap_or_default();
-        odpowiedz(302, Vec::new(), "text/plain; charset=utf-8", vec![("location", lok)])
+        odpowiedz(
+            302,
+            Vec::new(),
+            "text/plain; charset=utf-8",
+            vec![("location", logowanie.into_bytes())],
+        )
     }
 }
 
@@ -1358,19 +1356,10 @@ async fn obsluz(State(stan): State<Arc<BramkaStan>>, req: Request) -> Response {
         return wywolaj_lokalny(&stan.lokalny, req).await;
     }
     if !stan.https.is_empty() && na_https(&req, &sciezka) {
-        let cel = format!(
-            "https://{}{}{}",
-            stan.https,
-            sciezka,
-            if query.is_empty() {
-                String::new()
-            } else {
-                format!("?{query}")
-            }
-        );
-        let Some(lok) = latin1_bytes(&cel) else {
-            return pusta(StatusCode::INTERNAL_SERVER_ERROR);
-        };
+        // adres tak, jak przyszedł: litery spoza ASCII procentowo, bo nagłówek ich nie przeniesie
+        let adres = req.uri().path_and_query().map_or("/", |p| p.as_str());
+        let adres = percent_encoding::utf8_percent_encode(adres, percent_encoding::CONTROLS);
+        let lok = format!("https://{}{adres}", stan.https).into_bytes();
         return odpowiedz(302, Vec::new(), "text/plain; charset=utf-8", vec![("location", lok)]);
     }
     let metoda = req.method().as_str().to_owned();

@@ -1240,3 +1240,59 @@ async fn bilet_przechodzi_brame_bez_ciasteczka() {
         assert_eq!(status != StatusCode::UNAUTHORIZED, oczekiwany, "{uri}");
     }
 }
+
+/// Przeglądarka czyta `\` jak `/`, więc `/\zly.example` to obca strona.
+#[tokio::test]
+async fn po_zalogowaniu_zostaje_sie_w_panelu() {
+    let stan = nowy_stan("");
+    let host = format!("{ADRES}:{PORT}");
+    let naglowki = [("host", host.as_str())];
+    for next in ["/\\zly.example", "/\\/zly.example", "/x\\y", "/\u{b}/zly.example"] {
+        zapisz_klucz(&stan.sc, KOD, teraz_za(3600));
+        let cialo = json!({"provider": "jarvo", "username": "klucz", "password": KOD, "next": next}).to_string();
+        let (status, _, tresc) = zapytaj(
+            &stan.app,
+            "POST",
+            "/auth/password-login",
+            &naglowki,
+            cialo.as_bytes(),
+            "192.0.2.10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let odp: Value = serde_json::from_slice(&tresc).expect("JSON");
+        assert_eq!(odp["next"], "/", "{next:?}");
+    }
+    let (_, naglowki, _) = zapytaj(&stan.app, "GET", "/%5Czly.example", &naglowki, b"", "192.0.2.10").await;
+    assert_eq!(wartosci_naglowka(&naglowki, "location"), vec!["/login"]);
+}
+
+#[tokio::test]
+async fn przejscie_na_https_zachowuje_kazdy_adres() {
+    let stan = nowy_stan("panel.example.test");
+    let host = format!("{ADRES}:{PORT}");
+    for (uri, cel) in [
+        ("/jarvo?tab=czat", "/jarvo?tab=czat"),
+        (
+            "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82",
+            "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82",
+        ),
+        ("/zażółć?q=ł", "/za%C5%BC%C3%B3%C5%82%C4%87?q=%C5%82"),
+        ("/a%3Fb%23c", "/a%3Fb%23c"),
+    ] {
+        let (status, naglowki, _) = zapytaj(
+            &stan.app,
+            "GET",
+            uri,
+            &[("host", host.as_str()), ("accept", "text/html")],
+            b"",
+            "192.0.2.10",
+        )
+        .await;
+        assert_eq!(status, StatusCode::FOUND, "{uri}");
+        assert_eq!(
+            wartosci_naglowka(&naglowki, "location"),
+            vec![format!("https://panel.example.test{cel}")]
+        );
+    }
+}

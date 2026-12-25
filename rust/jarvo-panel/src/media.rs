@@ -1042,14 +1042,17 @@ fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
         if !czy_plik(&x) || media_kind(&x).is_none() || nazwa.starts_with('.') || plik_roboczy(&x) {
             continue;
         }
-        let meta = fs::metadata(&x).map_err(|_| ())?;
+        // sąsiad, który zniknął w trakcie (render obok), wypada z listy
+        let Ok(meta) = fs::metadata(&x) else {
+            continue;
+        };
         sib.push((x, mtime_f64(&meta)));
     }
     sib.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
     sib.truncate(60);
     let mut media = Vec::with_capacity(sib.len());
     for (x, _) in &sib {
-        media.push(media_entry(x)?);
+        media.extend(media_entry(x));
     }
     let pp = project_path(p);
     let (mtime_proj, proj) = if czy_plik(&pp) {
@@ -3305,12 +3308,15 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
     };
     if let Some(pol) = pol {
         let parametry = json!([tid]);
-        if let Ok(wiersze) = pol.zapytanie(
-            "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?",
-            &parametry,
-            &mut || Ok(()),
-        ) && let Some(row) = wiersze.first()
-        {
+        // nieudany odczyt to nie „karty nie ma”: zapis przeszedłby mimo pracującego agenta
+        let wiersze = pol
+            .zapytanie(
+                "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?",
+                &parametry,
+                &mut || Ok(()),
+            )
+            .map_err(|_| ())?;
+        if let Some(row) = wiersze.first() {
             let status = row.get("status").cloned().unwrap_or(Value::Null);
             let agent = row.get("assignee").cloned().unwrap_or(Value::Null);
             let katalog_val = row.get("workspace_path").cloned().unwrap_or(Value::Null);
@@ -4472,4 +4478,51 @@ fn sha1_hex(dane: &[u8]) -> String {
         h[4] = h[4].wrapping_add(e);
     }
     h.iter().map(|x| format!("{x:08x}")).collect()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Render obok otwartego filmu tworzy i podmienia pliki robocze.
+    #[test]
+    fn znikajacy_sasiad_nie_kladzie_podgladu() {
+        let dom = tempfile::tempdir().unwrap();
+        let film = dom.path().join("film.mp4");
+        fs::write(&film, "x").unwrap();
+        let koniec = std::sync::atomic::AtomicBool::new(false);
+        let nieudane = std::thread::scope(|s| {
+            s.spawn(|| {
+                while !koniec.load(Ordering::Relaxed) {
+                    for n in 0..8 {
+                        let p = dom.path().join(format!("obok{n}.mp4"));
+                        let _ = fs::write(&p, "x");
+                        let _ = fs::remove_file(&p);
+                    }
+                }
+            });
+            let t = tools();
+            let ile = (0..400).filter(|_| gather_info(dom.path(), &film, &t).is_err()).count();
+            koniec.store(true, Ordering::Relaxed);
+            ile
+        });
+        assert_eq!(nieudane, 0);
+    }
+
+    #[test]
+    fn nieudany_odczyt_kanbana_nie_znaczy_ze_karty_nie_ma() {
+        let dom = tempfile::tempdir().unwrap();
+        let plik = dom.path().join("kanban/workspaces/t_abc123/film.mp4");
+        let baza = rusqlite::Connection::open(dom.path().join("kanban.db")).unwrap();
+        baza.execute_batch("CREATE TABLE inna (id TEXT)").unwrap();
+        for _ in 0..2 {
+            assert!(do_zapisu(dom.path(), &plik).is_err());
+        }
+        baza.execute_batch(
+            "CREATE TABLE tasks (id TEXT, status TEXT, assignee TEXT, workspace_path TEXT);
+             INSERT INTO tasks VALUES ('t_abc123', 'done', 'jarvo', NULL)",
+        )
+        .unwrap();
+        assert!(do_zapisu(dom.path(), &plik).is_ok());
+    }
 }

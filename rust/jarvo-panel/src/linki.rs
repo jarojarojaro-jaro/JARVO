@@ -668,7 +668,9 @@ fn zapisz_info_podgladu_wew(jarvo_dir: &Path) -> Result<(), Blad> {
 }
 
 enum WynikPodgladu {
-    Plik(Vec<u8>, String),
+    /// Strona z dopisanym mostem podglądu.
+    ZMostem(Vec<u8>, String),
+    NaDysku(PathBuf, String),
     Przekierowanie(String),
     Blad(&'static str),
 }
@@ -679,6 +681,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
         return odpowiedz_501(&metoda);
     }
     let z_cialem = metoda == "GET";
+    let naglowki = request.headers().clone();
     let cel = request
         .uri()
         .path_and_query()
@@ -754,19 +757,30 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             Ok(t) => t,
             Err(_) => return WynikPodgladu::Blad(MSG_PLIK),
         };
-        let mut dane = match fs::read(&p) {
-            Ok(d) => d,
-            Err(_) => return WynikPodgladu::Blad(MSG_PLIK),
-        };
         let suf = sufiks_pythona(&p).to_lowercase();
-        if z_mostem && (suf == ".html" || suf == ".htm") {
-            dane = wstrzyknij_most(dane);
+        if !z_mostem || (suf != ".html" && suf != ".htm") {
+            return WynikPodgladu::NaDysku(p, ctype);
         }
-        WynikPodgladu::Plik(dane, ctype)
+        match fs::read(&p) {
+            Ok(dane) => WynikPodgladu::ZMostem(wstrzyknij_most(dane), ctype),
+            Err(_) => WynikPodgladu::Blad(MSG_PLIK),
+        }
     })
     .await;
     match wynik {
-        Ok(WynikPodgladu::Plik(dane, typ)) => odpowiedz_file(dane, &typ, z_cialem),
+        Ok(WynikPodgladu::ZMostem(dane, typ)) => odpowiedz_file(dane, &typ, z_cialem),
+        // strumieniem i z `Range`: bez niego Safari nie odtwarza filmu, a cały plik szedł do pamięci
+        Ok(WynikPodgladu::NaDysku(p, typ)) => {
+            let mut odp = crate::pliki::plik_http(p, Some(typ), Vec::new(), None, "inline", &naglowki).await;
+            if odp.status().is_server_error() {
+                return odpowiedz_fail(404, MSG_PLIK, z_cialem);
+            }
+            naglowki_pliku(odp.headers_mut());
+            if !z_cialem {
+                *odp.body_mut() = Body::empty();
+            }
+            odp
+        }
         Ok(WynikPodgladu::Przekierowanie(loc)) => odpowiedz_redirect(&loc),
         Ok(WynikPodgladu::Blad(msg)) => odpowiedz_fail(404, msg, z_cialem),
         Err(_) => odpowiedz_fail(404, MSG_PLIK, z_cialem),
@@ -841,6 +855,16 @@ fn odpowiedz_static(dane: Vec<u8>, ctype: &str, z_cialem: bool, csp: Option<&str
     odp
 }
 
+/// Nagłówki każdego pliku z linku, także odmowy zakresu.
+fn naglowki_pliku(h: &mut HeaderMap) {
+    naglowek(h, "content-security-policy", PREVIEW_CSP);
+    naglowek(h, "x-content-type-options", "nosniff");
+    naglowek(h, "referrer-policy", "no-referrer");
+    naglowek(h, "cache-control", "no-store");
+    naglowek(h, "access-control-allow-origin", "*");
+    naglowek_serwera(h);
+}
+
 fn odpowiedz_file(dane: Vec<u8>, ctype: &str, z_cialem: bool) -> Response {
     let dlugosc = dane.len();
     let cialo = if z_cialem { Body::from(dane) } else { Body::empty() };
@@ -849,12 +873,7 @@ fn odpowiedz_file(dane: Vec<u8>, ctype: &str, z_cialem: bool) -> Response {
     let h = odp.headers_mut();
     naglowek(h, "content-type", ctype);
     naglowek(h, "content-length", &dlugosc.to_string());
-    naglowek(h, "content-security-policy", PREVIEW_CSP);
-    naglowek(h, "x-content-type-options", "nosniff");
-    naglowek(h, "referrer-policy", "no-referrer");
-    naglowek(h, "cache-control", "no-store");
-    naglowek(h, "access-control-allow-origin", "*");
-    naglowek_serwera(h);
+    naglowki_pliku(h);
     odp
 }
 
@@ -1884,4 +1903,78 @@ fn zgadnij_mime(nazwa: &str) -> Option<String> {
         ext = e;
     }
     MIME_MAPA.get(&ext.to_lowercase()).cloned()
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use axum::body::to_bytes;
+    use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn film_z_linku_przewija_sie_i_zostaje_w_piaskownicy() {
+        let dom = tempfile::tempdir().unwrap();
+        let jarvo = dom.path().join("jarvo");
+        let strona = jarvo.join("workspaces/strona");
+        fs::create_dir_all(&strona).unwrap();
+        fs::write(strona.join("film.mp4"), "0123456789").unwrap();
+        fs::write(strona.join("index.html"), "<body>x</body>").unwrap();
+        let token = hq_hq_core::link_for(
+            &hq_hq_core::links_file(&jarvo),
+            &system::realpath(strona.as_os_str()).unwrap(),
+            teraz_f64(),
+            60.0,
+            &mut || generuj_token(),
+            &mut || Ok(()),
+        )
+        .unwrap();
+        let app = Router::new()
+            .fallback(podglad_obsluz)
+            .with_state(zbuduj_stan_podgladu(dom.path(), &jarvo));
+        let zapytaj = |metoda: &str, plik: &str, zakres: Option<&str>| {
+            let mut b = Request::builder().method(metoda).uri(format!("/{token}/{plik}"));
+            if let Some(z) = zakres {
+                b = b.header("range", z);
+            }
+            let req = b.body(Body::empty()).unwrap();
+            let app = app.clone();
+            async move {
+                let odp = app.oneshot(req).await.unwrap();
+                let (czesci, cialo) = odp.into_parts();
+                let naglowek = |n: &str| czesci.headers.get(n).map_or("", |v| v.to_str().unwrap()).to_owned();
+                assert_eq!(naglowek("content-security-policy"), PREVIEW_CSP);
+                assert_eq!(naglowek("cache-control"), "no-store");
+                assert_eq!(naglowek("server"), "jarvo-preview");
+                let cialo = to_bytes(cialo, usize::MAX).await.unwrap();
+                (
+                    czesci.status.as_u16(),
+                    naglowek("content-type"),
+                    naglowek("content-length"),
+                    naglowek("content-range"),
+                    String::from_utf8(cialo.to_vec()).unwrap(),
+                )
+            }
+        };
+        let film = |status: u16, dlugosc: &str, zakres: &str, cialo: &str| {
+            (
+                status,
+                "video/mp4".to_owned(),
+                dlugosc.to_owned(),
+                zakres.to_owned(),
+                cialo.to_owned(),
+            )
+        };
+        assert_eq!(
+            zapytaj("GET", "film.mp4", Some("bytes=2-4")).await,
+            film(206, "3", "bytes 2-4/10", "234")
+        );
+        assert_eq!(
+            zapytaj("GET", "film.mp4", None).await,
+            film(200, "10", "", "0123456789")
+        );
+        assert_eq!(zapytaj("HEAD", "film.mp4", None).await, film(200, "10", "", ""));
+        let (status, typ, _, _, html) = zapytaj("GET", "index.html?jarvo-podglad=1", None).await;
+        assert_eq!((status, typ.as_str()), (200, "text/html; charset=utf-8"));
+        assert!(html.contains("/_jarvo/most.js"), "{html}");
+    }
 }
