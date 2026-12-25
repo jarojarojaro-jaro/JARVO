@@ -1103,6 +1103,11 @@ fn kolor_punkt(k: Option<&Map<String, Value>>, plugin_dir: &Path) -> Result<Opti
     }))
 }
 
+/// Czy pliki looku z grade'u da się wczytać.
+pub(super) fn sprawdz_look(raw: &Value, plugin_dir: &Path) -> Result<(), ()> {
+    kolor_punkt(kolor_norm(raw).as_ref(), plugin_dir).map(drop)
+}
+
 pub(super) fn kolor_lut(raw: &Value, n: usize, plugin_dir: &Path) -> Result<Option<Vec<Kolor>>, ()> {
     let k = kolor_norm(raw);
     let Some(punkt) = kolor_punkt(k.as_ref(), plugin_dir)? else {

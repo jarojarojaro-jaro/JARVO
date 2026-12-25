@@ -44,6 +44,26 @@ fn f64_value(x: f64) -> Value {
     serde_json::Number::from_f64(x).map_or(Value::Null, Value::Number)
 }
 
+/// Progi oceny koloru dla wskaźników w edytorze filmu.
+pub fn progi() -> Value {
+    let para = |(a, b): (f64, f64)| Value::Array(vec![f64_value(a), f64_value(b)]);
+    let mut m = Map::new();
+    m.insert("przepalenia".to_owned(), f64_value(2.0));
+    m.insert("czernie".to_owned(), f64_value(5.0));
+    m.insert("jasnosc".to_owned(), para(P_JASNOSC));
+    m.insert("noc".to_owned(), para(P_NOC));
+    m.insert("noc_jasnosc".to_owned(), para(P_NOC_JASNOSC));
+    m.insert("twarz".to_owned(), para(P_TWARZ));
+    m.insert("kontrast".to_owned(), para(P_KONTRAST));
+    m.insert("dominanta".to_owned(), f64_value(P_DOMINANTA));
+    m.insert("nasycenie".to_owned(), para(P_NASYCENIE));
+    m.insert("kolec".to_owned(), f64_value(P_KOLEC));
+    m.insert("skora_odcien".to_owned(), para(P_SKORA_ODCIEN));
+    m.insert("skok_jasnosci".to_owned(), f64_value(0.12));
+    m.insert("skok_barwy".to_owned(), f64_value(6.0));
+    Value::Object(m)
+}
+
 pub type Twarze = Vec<Vec<[f64; 4]>>;
 
 #[derive(Clone, Debug)]
