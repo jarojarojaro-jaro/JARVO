@@ -3005,7 +3005,7 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 /* Poranny brief (64-brief.js): powitanie z Jarvem, potem jeden agent na ekran; postęp u góry, „Dalej” przyklejone na dole. */
 .j-brief, .j-brief-witaj { flex: 1; min-height: 0; width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; }
 .j-brief-witaj { align-items: center; justify-content: center; gap: 12px; padding: 16px 20px max(24px, env(safe-area-inset-bottom)); text-align: center; overflow: auto; }
-.j-brief-jarvo { flex: 0 1 auto; width: auto; height: min(354px, 46vh); image-rendering: pixelated; margin-bottom: 12px; animation: j-brief-czyta 3.2s steps(2) infinite; }
+.j-brief-jarvo { flex: 0 1 auto; width: auto; height: min(351px, 46vh); image-rendering: pixelated; margin-bottom: 12px; animation: j-brief-czyta 3.2s steps(2) infinite; }
 @keyframes j-brief-czyta { 50% { transform: translateY(3px); } }
 .j-brief-witaj h2 { margin: 0; font: 650 26px/32px var(--j-font-ui); color: var(--j-tekst); text-wrap: balance; }
 .j-brief-witaj p { margin: 0; font: 400 16px/24px var(--j-font-ui); color: var(--j-tekst-2); }

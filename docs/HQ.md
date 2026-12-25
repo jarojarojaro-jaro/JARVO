@@ -2198,7 +2198,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
     wpisu w Historii. Zdanie jest słowami agenta, po polsku także w angielskim widoku.
   - Główny brief zwykłymi słowami pisze model redaktora, a kod usuwa zdania z liczbą spoza raportu i o sprawach, które
     właściciel odpuścił. Bez modelu stoi tam sedno raportu słowami Jarva.
-  - Obraz powitania składa `hq/web/postac/gazeta.py`.
+  - Obraz powitania: `hq/web/postac/gazeta.png`; po zmianie wpisuje go do kodu `hq/web/postac/gazeta.py`.
 - **Pakiet** `raporty` (`hq/web/src/64-raporty.js` i `64-brief.js`, style w bloku „@@pakiet raporty”) ładuje się po wejściu w widok
   (albo w tle po starcie razem z osią floty) i od razu pobiera listę, więc wejście rysuje ją z pamięci karty. Ostatnie
   odpowiedzi kalendarza (miesiąc) i dni (dzień z rodzajem) też są w pamięci: ponowne wejście i powrót do dnia rysują się
