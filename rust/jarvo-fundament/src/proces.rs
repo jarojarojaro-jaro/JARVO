@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use regex::Regex;
 
 use super::tekst::bez_sekretow;
+#[cfg(unix)]
+use crate::sygnaly;
 use crate::{Blad, Rodzaj, przenosne, system};
 
 pub const WZOR_POSTEP: &str = r"\d{1,3}%";
@@ -100,18 +102,45 @@ mod grupy {
         }
     }
 
-    /// Zabija grupy poleceń i kończy program tym samym sygnałem, czyli tak, jak skończyłby się bez tej obsługi.
+    /// Kończy grupy poleceń, a potem program tym samym sygnałem, czyli tak, jak skończyłby się bez tej obsługi.
     extern "C" fn zakoncz(sygnal: libc::c_int) {
         // Obsługa założona później (np. przez tokio) może wołać poprzednią: wtedy o końcu programu decyduje tamta.
         if obsluga(sygnal) != Some(zakoncz as *const () as libc::sighandler_t) {
             return;
         }
-        for g in &GRUPY {
-            let pid = g.load(Ordering::SeqCst);
-            if pid > 0 {
-                // SAFETY: lider tej grupy to proces uruchomiony przez `Drzewo::start`.
-                unsafe { libc::killpg(pid, libc::SIGKILL) };
+        let kazda = |zrob: &mut dyn FnMut(libc::pid_t)| {
+            GRUPY
+                .iter()
+                .map(|g| g.load(Ordering::SeqCst))
+                .filter(|pid| *pid > 0)
+                .for_each(zrob)
+        };
+        // SAFETY: lider każdej z tych grup to proces uruchomiony przez `Drzewo::start`, a wszystkie funkcje są dozwolone
+        // w obsłudze sygnału.
+        unsafe {
+            kazda(&mut |pid| {
+                libc::killpg(pid, libc::SIGTERM);
+            });
+            for _ in 0..super::czas_na_koniec(sygnal == libc::SIGTERM).as_millis() / 10 {
+                let mut zyje = false;
+                kazda(&mut |pid| {
+                    libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
+                    zyje |= libc::killpg(pid, 0) == 0;
+                });
+                if !zyje {
+                    break;
+                }
+                libc::nanosleep(
+                    &libc::timespec {
+                        tv_sec: 0,
+                        tv_nsec: 10_000_000,
+                    },
+                    std::ptr::null_mut(),
+                );
             }
+            kazda(&mut |pid| {
+                libc::killpg(pid, libc::SIGKILL);
+            });
         }
         // SAFETY: obie funkcje są dozwolone w obsłudze sygnału.
         unsafe {
@@ -173,16 +202,45 @@ impl Drzewo {
     }
 }
 
+/// Ile polecenie ma na zakończenie po SIGTERM. Program, który sam dostał SIGTERM od programu nad nim, daje swoim
+/// poleceniom mniej, niż dostał: inaczej zginąłby od SIGKILL, zanim dobije to, które nie słucha.
+#[cfg(unix)]
+fn czas_na_koniec(po_sigterm: bool) -> Duration {
+    Duration::from_millis(if po_sigterm { 500 } else { 2000 })
+}
+
 impl Drzewo {
+    /// Najpierw SIGTERM: polecenie, które ma własne polecenia w osobnych grupach (instalator, a w nim `git` i Hermes),
+    /// kończy je samo. SIGKILL całej grupy zostawiał je bez nadzoru.
+    #[cfg(unix)]
+    fn popros_o_koniec(&mut self) {
+        let grupa = self.dziecko.id() as libc::pid_t;
+        // SAFETY: proces uruchomiony przez start jest liderem własnej grupy, a sygnał 0 tylko pyta, czy grupa istnieje.
+        let wyslij = |sygnal| unsafe { libc::killpg(grupa, sygnal) } == 0;
+        let start = Instant::now();
+        let mut limit = czas_na_koniec(sygnaly::po_sigterm());
+        let mut lider_zyje = true;
+        let mut jest = wyslij(libc::SIGTERM);
+        while jest && start.elapsed() < limit {
+            thread::sleep(takt(start.elapsed()));
+            if lider_zyje && !matches!(self.dziecko.try_wait(), Ok(None)) {
+                lider_zyje = false;
+                // reszta grupy bez lidera dostaje tyle, ile trzeba na obsługę sygnału
+                limit = limit.min(start.elapsed() + Duration::from_millis(500));
+            }
+            jest = wyslij(0);
+        }
+        if jest {
+            wyslij(libc::SIGKILL);
+        }
+    }
+
     fn zatrzymaj(&mut self) {
         if self.zakonczone {
             return;
         }
         #[cfg(unix)]
-        // SAFETY: proces uruchomiony przez start jest liderem własnej grupy.
-        unsafe {
-            libc::killpg(self.dziecko.id() as libc::pid_t, libc::SIGKILL);
-        }
+        self.popros_o_koniec();
         #[cfg(windows)]
         {
             use std::os::windows::io::AsRawHandle;
@@ -603,6 +661,103 @@ mod testy {
         // SAFETY: sprząta grupę polecenia z tego testu.
         unsafe { libc::killpg(polecenie, libc::SIGKILL) };
         assert!(skonczone.is_some(), "polecenie żyje po Ctrl+C");
+    }
+
+    /// Trzy poziomy, jak `jarvo update`: program nad instalatorem, instalator i jego polecenie, każde we własnej grupie.
+    /// Czytelnikami potoku wejścia są tylko dwa ostatnie, więc zapis pada dopiero, gdy nie żyje żadne z nich.
+    #[cfg(unix)]
+    #[test]
+    fn zatrzymanie_programu_konczy_tez_jego_polecenia() {
+        const PLIK: &str = "JARVO_TEST_TRZY_POZIOMY";
+        const JAK: &str = "JARVO_TEST_TRZY_POZIOMY_JAK";
+        const TA: &str = "proces::testy::zatrzymanie_programu_konczy_tez_jego_polecenia";
+        let nizej = |plik: &std::ffi::OsStr, jak: &str| {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["--exact", TA]).env(PLIK, plik).env(JAK, jak);
+            cmd
+        };
+        if let Some(plik) = std::env::var_os(PLIK) {
+            let jak = std::env::var(JAK).unwrap();
+            for sygnal in [libc::SIGINT, libc::SIGTERM] {
+                // SAFETY: domyślna obsługa w osobnym procesie tego testu.
+                unsafe { libc::signal(sygnal, libc::SIG_DFL) };
+            }
+            let limit = Duration::from_secs(60);
+            if let Some(jak) = jak.strip_prefix("gora ") {
+                // program z domyślną obsługą Ctrl+C, a pod nim instalator
+                let _ = proba(&mut nizej(&plik, jak), limit);
+                return;
+            }
+            let uparte = if jak.contains("uparte") { "trap '' TERM; " } else { "" };
+            let mut cmd = Command::new("sh");
+            cmd.arg("-c")
+                .arg(format!("{uparte}echo $$ > \"$0\"; while :; do sleep 1; done"))
+                .arg(plik);
+            if jak.contains("sprzata") {
+                let _handlery = sygnaly::Handlery::zainstaluj();
+                let _ = wynik::<io::Error>(&mut cmd, limit, false, None, &mut sygnaly::sprawdz, &mut spij);
+            } else {
+                let _ = proba(&mut cmd, limit);
+            }
+            return;
+        }
+        for jak in [
+            "domyslna",
+            "domyslna uparte",
+            "sprzata",
+            "sprzata uparte",
+            "gora domyslna",
+            "gora domyslna uparte",
+            "gora sprzata uparte",
+        ] {
+            let k = crate::testowe::Katalog::nowy();
+            let plik = k.sciezka().join("pid");
+            let pid = || std::fs::read_to_string(&plik).ok()?.trim().parse::<i32>().ok();
+            let (czyta, mut wejscie) = io::pipe().unwrap();
+            let mut cmd = nizej(plik.as_os_str(), jak);
+            cmd.stdin(czyta);
+            if jak.starts_with("gora") {
+                let mut program = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+                czekaj_az(pid).unwrap();
+                // SAFETY: sygnał do własnego procesu potomnego.
+                unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
+                program.wait().unwrap();
+            } else {
+                let mut przerwanie = || {
+                    if pid().is_some() {
+                        Err(io::Error::other("Ctrl+C"))
+                    } else {
+                        Ok(())
+                    }
+                };
+                let limit = Duration::from_secs(20);
+                wynik(&mut cmd, limit, false, None, &mut przerwanie, &mut spij).unwrap_err();
+            }
+            drop(cmd);
+            let start = Instant::now();
+            let skonczone = czekaj_az(|| wejscie.write_all(b"x").is_err().then_some(()));
+            // SAFETY: sprząta grupę polecenia z tego testu.
+            unsafe { libc::killpg(pid().unwrap(), libc::SIGKILL) };
+            assert!(skonczone.is_some(), "{jak}: polecenie instalatora żyje");
+            assert!(start.elapsed() < Duration::from_secs(5), "{jak}: {:?}", start.elapsed());
+        }
+    }
+
+    /// Polecenie, które nie słucha SIGTERM, i tak ginie, a posłuszne nie opóźnia programu.
+    #[cfg(unix)]
+    #[test]
+    fn zatrzymanie_nie_czeka_dluzej_niz_trzeba() {
+        for (skrypt, od, najdalej) in [
+            ("sleep 60", 0, 400),
+            ("trap '' TERM; echo a; while :; do sleep 1; done", 1900, 4000),
+        ] {
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", skrypt]);
+            let start = Instant::now();
+            assert!(proba(&mut cmd, Duration::from_millis(500)).unwrap().is_none());
+            let po_limicie = start.elapsed().as_millis() - 500;
+            assert!((od..najdalej).contains(&po_limicie), "{skrypt}: {po_limicie} ms");
+        }
     }
 
     #[cfg(unix)]

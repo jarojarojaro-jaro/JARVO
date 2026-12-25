@@ -19,7 +19,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, IsTerminal, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, mpsc};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -120,6 +120,29 @@ const RADOSC_ASCII: [&str; 6] = [
 pub enum Jezyk {
     Pl,
     En,
+}
+
+impl Jezyk {
+    /// Język, w którym mówią polecenia tego procesu. Odczyt jest jeden, bo na macOS pyta osobny program.
+    pub fn procesu() -> Self {
+        static JEZYK: OnceLock<Jezyk> = OnceLock::new();
+        *JEZYK.get_or_init(|| Wyglad::z_otoczenia(&|n| std::env::var(n).ok()).jezyk)
+    }
+
+    /// Polski tekst programu w tym języku. Czego nie ma w tabeli tłumaczeń, po to angielska wersja odsyła do logu.
+    pub fn przetlumacz(self, tekst: &str) -> String {
+        match self {
+            Jezyk::Pl => tekst.to_owned(),
+            Jezyk::En => angielski::przetlumacz(tekst).unwrap_or_else(|| "details: `jarvo logs nadzorca`".to_owned()),
+        }
+    }
+
+    pub fn wybierz<T>(self, pl: T, en: T) -> T {
+        match self {
+            Jezyk::Pl => pl,
+            Jezyk::En => en,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

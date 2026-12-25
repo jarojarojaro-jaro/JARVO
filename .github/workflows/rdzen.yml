@@ -20,6 +20,9 @@ on:
   push:
     # bez `paths`: testy cargo czytają też profiles/, vendor/ i resztę repo, a co pobiegnie, liczy plan
     branches: [main, rust]
+    # „opisy” z scripts/testy.py nie dotyczą żadnej nogi: ich push tylko przerywałby budowę, która trwa na gałęzi `rust`
+    paths-ignore: ["docs/**", "site/**", README.md, CLAUDE.md, AGENTS.md, Makefile, .gitignore, scripts/deploy-site.sh,
+                   .github/workflows/installer.yml, .github/workflows/ponow.yml]
   workflow_dispatch:
     inputs:
       systemy:

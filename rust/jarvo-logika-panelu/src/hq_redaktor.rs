@@ -14,6 +14,11 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+mod rezygnacja;
+
+pub use rezygnacja::cos_odpuszcza;
+use rezygnacja::odpuszcza;
+
 /// Tyle kart najwyżej stoi na wierzchu.
 pub const NA_WIERZCHU: usize = 7;
 /// Z tyloma ostatnimi wpisami tego samego źródła sito porównuje nowy wpis.
@@ -367,7 +372,6 @@ static O_PROSBIE: LazyLock<Regex> =
 static AWARIA_OGOLNA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:zadania|zadań|skrypty) .*nie startuj|nie startuj.* (?:zadania|skrypty)").expect("stały wzorzec")
 });
-static KONCE_ZDAN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?;]+\s+|\n+|\s[-–]\s").expect("stały wzorzec"));
 /// Coś nie działa, a nie „nie zdążył” albo „przepadło”.
 static AWARIA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)nie dział|nie startuj|nie wystart|nie odpowiad|nie ma (?:\w+ )?(?:narzędzi|dostępu|telefonu)|bez (?:telefonu|dostępu|narzędzi)|padł|błąd|błęd|awari|rozładow|zepsu|przerwan|nie zadział")
@@ -414,24 +418,13 @@ static GUST: LazyLock<Regex> = LazyLock::new(|| {
 });
 static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
-/// Właściciel machnął ręką na sprawę, którą nazwał.
-static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop (?:it|that|this|the)\b|forget|let['’]?s not|(?:we|i)(?:['’]?re|['’]?m| are| am) not (?:doing|going|entering|interested)|not interested|never ?mind|cancel|call(?:ing)? (?:it )?off|giv(?:e|ing) up|not worth|on hold|postpon)")
-        .expect("stały wzorzec")
-});
 static PRZECZENIE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:don|can|won|didn|doesn)['’]?t)\b")
+    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:do|ca|wo|did|does|is|are|was|were|should|would|could|have|has|had|must|ai)n['’]?t)\b")
         .expect("stały wzorzec")
 });
 /// Dalszy ciąg tego samego zdania: „nigdy nie mówiłem, żeby olać…”.
 static DALSZY_CIAG: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)^\s*(?:że|ze|żeby|zeby|aby|by|that)\b").expect("stały wzorzec"));
-static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)",
-    )
-    .expect("stały wzorzec")
-});
 /// Odmowa albo strata nie jest dobrą wiadomością, jakkolwiek model ją nazwie.
 static ZLA_WIADOMOSC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)odmówi|odmaw|odmow|odrzuci|przegra|przepad|nie wpłyn|nie odpisa|zablokowa|strat[aęy]\b")
@@ -551,12 +544,23 @@ static LICZBA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:(cztery|czterech)|(pięć|pięciu)|(sześć|sześciu)|(siedem|siedmiu)|(osiem|ośmiu)|(dziewięć|dziewięciu)|(dziesięć|dziesięciu))\b")
         .expect("stały wzorzec")
 });
-/// Liczba z walutą przed albo po niej.
-static LICZBA_Z_WALUTA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?i)(?:[$€£]|\b(?:usd|eur|gbp|pln)) ?(\d+(?:[ \u{a0}\u{202f}.,]\d+)*)|\b(\d+(?:[ \u{a0}\u{202f}.,]\d+)*) ?(?:(?:tys\.?|mln|k) ?)?(?:[$€£]|(?:zł|zl|pln|eur|usd|usdc|usdt|gbp|dol|btc|eth|sol)\w*)",
-    )
-    .expect("stały wzorzec")
+/// Kwoty w wierszu, od wzoru najpewniejszego: znana waluta po liczbie („5 tys. zł”), znak albo kod przed nią („$5-10k”,
+/// „SEK 49”), kod po niej („49 AUD”) i sam mnożnik („5 tys”). Kod waluty to trzy wielkie litery: „49 sek” to czas.
+/// Spacja dzieli tylko tysiące, więc „$49 24.12” to kwota i data.
+static KWOTY: LazyLock<[Regex; 4]> = LazyLock::new(|| {
+    let liczba = r"(?:\d{1,3}(?:[ \u{a0}\u{202f}]\d{3})+\b(?:[.,]\d+)?|\d+(?:[.,]\d+)*)";
+    let zakres = format!(r"(?P<od>{liczba})(?: ?[-–] ?(?P<do>{liczba}))?");
+    let slowny = r"tys(?:\.|i[ąa]c\w*|i[ęe]c\w*|\b)|thousand\b|k\b|ml[nd]\b\.?|milion\w*|millions?\b|miliard\w*|billions?\b|bn\b";
+    let razy = format!(r"(?P<razy>{slowny}|m\b)");
+    let znana = r"[$€£]|(?:zł|zl|pln|eur|usdc|usdt|usd|dol|gbp|pound|funt|chf|frank|czk|btc|eth)\w*|sol\b";
+    let kod = r"(?-i:[A-Z]{3})\b";
+    [
+        format!(r"\b{zakres} ?(?:{razy} ?)?(?P<waluta>{znana})"),
+        format!(r"(?P<waluta>[$€£]|\b(?:usdc|usdt|{kod})) ?{zakres}(?: ?{razy})?"),
+        format!(r"\b{zakres} ?(?:{razy} ?)?(?P<waluta>{kod})"),
+        format!(r"\b{zakres} ?(?P<razy>{slowny})"),
+    ]
+    .map(|w| Regex::new(&format!("(?i){w}")).expect("stały wzorzec"))
 });
 /// Chwila zapisu z logu, a nie termin: „2026-12-13T01:00:03”.
 static STEMPEL: LazyLock<Regex> =
@@ -598,26 +602,82 @@ fn podobienstwo(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
     wspolne / ((a.len() + b.len()) as f64 - wspolne)
 }
 
-/// Kwoty i terminy z linii w jednym zapisie: „1 200,00 zł” to „1200”, „24.12” to „24 grudnia”. Zwykłych liczników tu nie ma.
+/// Liczba z zapisu polskiego albo angielskiego: „1 200,50”, „1,200.50”, „5,5”.
+fn wartosc(zapis: &str) -> Option<f64> {
+    let zapis: String = zapis.chars().filter(|z| !z.is_whitespace()).collect();
+    // ostatni znak dzieli grosze, chyba że wszystkie grupy mają po trzy cyfry: „1.200”, ale „0.005”
+    let grosze = if TYSIACE.is_match(&zapis) && !zapis.starts_with('0') {
+        None
+    } else {
+        zapis.rfind(['.', ','])
+    };
+    let (cale, ulamek) = grosze.map_or((&*zapis, ""), |i| (&zapis[..i], &zapis[i + 1..]));
+    format!("{}.{ulamek}", same_cyfry(cale)).parse().ok()
+}
+
+fn mnoznik(zapis: &str) -> f64 {
+    let m = zapis.to_lowercase();
+    match &*m {
+        "k" => 1e3,
+        m if m.starts_with("tys") || m.starts_with("thou") => 1e3,
+        m if m.starts_with("mld") || m.starts_with("miliard") || m.starts_with('b') => 1e9,
+        _ => 1e6,
+    }
+}
+
+/// Jeden zapis waluty: „zł”, „zlotych” i „PLN” to ta sama.
+fn waluta(zapis: &str) -> String {
+    let w = bez_ogonkow(zapis);
+    let ta_sama = [
+        ("PLN", &["zl", "pln"][..]),
+        ("EUR", &["€", "eur"]),
+        ("USDC", &["usdc"]),
+        ("USDT", &["usdt"]),
+        ("USD", &["$", "usd", "dol"]),
+        ("GBP", &["£", "gbp", "pound", "funt"]),
+        ("CHF", &["chf", "frank"]),
+    ];
+    ta_sama
+        .iter()
+        .find(|(_, poczatki)| poczatki.iter().any(|p| w.starts_with(p)))
+        .map_or_else(|| w.to_uppercase(), |(kod, _)| (*kod).to_owned())
+}
+
+/// Kwoty z linii w jednym zapisie („1 200,00 zł” to „1200 PLN”) i linia bez nich.
+fn kwoty(linia: &str) -> (HashSet<String>, String) {
+    let mut kwoty = HashSet::new();
+    let mut linia = linia.to_owned();
+    for wzor in &*KWOTY {
+        linia = wzor
+            .replace_all(&linia, |c: &regex::Captures<'_>| {
+                let razy = c.name("razy").map_or(1.0, |m| mnoznik(m.as_str()));
+                // osiem miejsc po przecinku mają BTC i podobne; zaokrąglenie znosi błąd mnożenia
+                let ile = |grupa: &str| Some((wartosc(c.name(grupa)?.as_str())? * razy * 1e8).round());
+                let waluta = c.name("waluta").map(|m| waluta(m.as_str()));
+                kwoty.insert(format!("{:?} {:?} {waluta:?}", ile("od"), ile("do")));
+                " | "
+            })
+            .into_owned();
+    }
+    (kwoty, linia)
+}
+
+/// Kwoty i terminy z linii w jednym zapisie, np. „24.12” to „24 grudnia”. Zwykłych liczników tu nie ma.
 fn kwoty_i_terminy(linia: &str) -> HashSet<String> {
     let linia = STEMPEL.replace_all(linia, "");
-    let kwoty = LICZBA_Z_WALUTA.captures_iter(&linia).filter_map(|c| {
-        let liczba = c.get(1).or_else(|| c.get(2))?.as_str();
-        let liczba: String = liczba.chars().filter(|z| !z.is_whitespace()).collect();
-        let bez_groszy = liczba.strip_suffix(".00").or_else(|| liczba.strip_suffix(",00"));
-        Some(bez_groszy.unwrap_or(&liczba).to_owned())
-    });
+    let (kwoty, _) = kwoty(&linia);
     // rok jest obojętny, bo porównujemy dwa zapisy z sąsiednich dni; 2000 ma 29 lutego
     let rok = NaiveDate::from_ymd_opt(2000, 1, 1).expect("data");
     let daty = daty(&linia, rok).into_iter().map(|(_, dzien, _)| dzien.to_string());
     let slownie = [&*GODZINA, &*DZIEN_TERMINU]
         .into_iter()
         .flat_map(|w| w.find_iter(&linia).map(|m| m.as_str().to_lowercase()));
-    kwoty.chain(daty).chain(slownie).collect()
+    kwoty.into_iter().chain(daty).chain(slownie).collect()
 }
 
 /// Sito: to, czego to samo źródło jeszcze nie pisało w `poprzednie` (od najnowszego). `None` = powtórka, nic nowego.
-/// Krótka linia (nagłówek listy) zostaje tylko przed nową linią. Pytanie z inną kwotą albo terminem niż ostatnio jest nowe.
+/// Krótka linia (nagłówek listy) zostaje tylko przed nową linią, chyba że jest nowym pytaniem („Zapłacić 1200 zł?”).
+/// Pytanie z inną kwotą albo terminem niż ostatnio jest nowe.
 pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     let tekst = oczysc(tekst);
     if tekst.is_empty() {
@@ -626,13 +686,19 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
     if poprzednie.is_empty() {
         return Some(tekst);
     }
+    // kwoty porównuje `kwoty_i_terminy`, więc „1200 PLN” i „1200 zł” nie mogą różnić się słowem „PLN”
+    let bez_kwot = |l: &str| rdzenie(&kwoty(l).1);
     let znane: Vec<Vec<(&str, HashSet<String>)>> = poprzednie
         .iter()
-        .map(|p| p.lines().map(|l| (l, rdzenie(l))).collect())
+        .map(|p| p.lines().map(|l| (l, bez_kwot(l))).collect())
         .collect();
-    let powtorzona = |linia: &str, slowa: &HashSet<String>| {
-        let podobna = |z: &HashSet<String>| podobienstwo(slowa, z) >= TA_SAMA_LINIA;
-        let Some(ostatnio) = znane.iter().find(|p| p.iter().any(|(_, z)| podobna(z))) else {
+    let powtorzona = |linia: &str| {
+        let slowa = &bez_kwot(linia);
+        // pytanie bez dłuższych słów („20 zł?”) poznaje się tylko po całej treści
+        let podobna = |(l, z): &(&str, HashSet<String>)| {
+            podobienstwo(slowa, z) >= TA_SAMA_LINIA || (slowa.is_empty() && l.trim() == linia.trim())
+        };
+        let Some(ostatnio) = znane.iter().find(|p| p.iter().any(podobna)) else {
             return false;
         };
         if !linia.contains('?') {
@@ -641,16 +707,15 @@ pub fn nowe_linie(tekst: &str, poprzednie: &[String]) -> Option<String> {
         let nowe = kwoty_i_terminy(linia);
         ostatnio
             .iter()
-            .any(|(l, z)| podobna(z) && nowe.is_subset(&kwoty_i_terminy(l)))
+            .any(|l| podobna(l) && nowe.is_subset(&kwoty_i_terminy(l.0)))
     };
     let mut wynik: Vec<&str> = Vec::new();
     let mut naglowek = None;
     let mut nowych = 0;
     for linia in tekst.lines().filter(|l| !l.trim().is_empty()) {
-        let slowa = rdzenie(linia);
-        if slowa.len() < 3 {
+        if rdzenie(linia).len() < 3 && (!linia.contains('?') || powtorzona(linia)) {
             naglowek = Some(linia);
-        } else if powtorzona(linia, &slowa) {
+        } else if powtorzona(linia) {
             naglowek = None;
         } else {
             wynik.extend(naglowek.take());
@@ -865,11 +930,6 @@ pub fn odpuszczone(tekst: &str, dopiski: &[Dopisek]) -> bool {
     !nazwy.is_empty() && dopiski.iter().any(|d| odpuszcza(d, &nazwy))
 }
 
-/// Czy w tej wiadomości właściciel w ogóle coś odpuszcza: sito na tysiące wiadomości przed porównywaniem nazw.
-pub fn cos_odpuszcza(d: &Dopisek) -> bool {
-    ODPUSCIL.is_match(&d.tekst) || TAKIE_SPRAWY.is_match(&d.tekst)
-}
-
 /// Czy słowo, przed którym stoi `przed`, jest zaprzeczone w swoim członie zdania.
 fn zaprzeczone(przed: &str) -> bool {
     let czlon = |konce: &[char]| przed.rfind(konce).map_or(przed, |i| &przed[i + 1..]);
@@ -880,33 +940,6 @@ fn zaprzeczone(przed: &str) -> bool {
         bliski
     };
     PRZECZENIE.is_match(caly)
-}
-
-/// Zdanie mówi, że sprawa jest odpuszczona. Gdy choć raz temu przeczy („nie odpuszczamy”), rozstrzyga model, a nie kod.
-fn rezygnuje(zdanie: &str) -> bool {
-    let mut trafy = ODPUSCIL.find_iter(zdanie).peekable();
-    trafy.peek().is_some() && trafy.all(|m| !zaprzeczone(&zdanie[..m.start()]))
-}
-
-fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
-    // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
-    let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
-        vec![&d.tekst]
-    } else if TAKIE_SPRAWY.is_match(&d.tekst) {
-        // „takie sprawy odpuszczamy” mówi o wszystkim, co wymienił wyżej
-        return SLOWO.find_iter(&d.tekst).any(|m| {
-            let s = bez_ogonkow(m.as_str());
-            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
-        });
-    } else {
-        KONCE_ZDAN.split(&d.tekst).collect()
-    };
-    zdania.iter().filter(|z| rezygnuje(z)).any(|z| {
-        SLOWO.find_iter(z).any(|m| {
-            let s = bez_ogonkow(m.as_str());
-            nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
-        })
-    })
 }
 
 /// Nazwa sprawy z początku tego wiersza źródła, z którego powstał tekst: „1. Higgsfield: z jakiego konta publikować?”.
@@ -1252,7 +1285,7 @@ pub fn pasujace_dopiski(dopiski: Vec<Dopisek>, wpisy: &[Wpis], sprawy: &[Sprawa]
     let mut oceny: Vec<(usize, Dopisek)> = dopiski
         .into_iter()
         .filter_map(|d| {
-            if (o_nim && fakt_o_nim(&d)) || odpuszcza(&d, &nazwane) {
+            if (o_nim && fakt_o_nim(&d)) || rezygnacja::moze_odpuszcza(&d, &nazwane) {
                 return Some((usize::MAX, d));
             }
             let slowa = znaczace(&d.tekst);
@@ -3045,6 +3078,105 @@ mod testy {
         let saldo = |ile: &str| format!("Saldo {ile} zł, zapłacić fakturę?");
         assert!(nowe_linie(&saldo("300"), &[saldo("1200"), saldo("300")]).is_some());
         assert_eq!(nowe_linie(&saldo("300"), &[saldo("300"), saldo("1200")]), None);
+    }
+
+    #[test]
+    fn zmiana_rzedu_kwoty_albo_waluty_w_pytaniu_to_nowy_wiersz() {
+        let po_polsku = |ile: &str| format!("Zapłacić fakturę hostingu {ile}?");
+        let po_angielsku = |ile: &str| format!("Pay the hosting invoice {ile}?");
+        for (wczoraj, dzis) in [
+            ("5 zł", "5 tys. zł"),
+            ("5 tys. zł", "5 zł"),
+            ("49 EUR", "49 PLN"),
+            ("5 tys. zł", "5 mln zł"),
+            ("5 zł", "5 tysięcy złotych"),
+            ("5 USD", "5k USD"),
+            ("$5", "$5k"),
+            ("$5k", "$5M"),
+            ("$5 million", "$5 billion"),
+            ("$49", "€49"),
+            ("49 euro", "49 dolarów"),
+            ("20 USD", "20 USDC"),
+            ("20 USDC", "20 USDT"),
+            ("0.005 BTC", "0.001 BTC"),
+            ("0.5 SOL", "0.5 ETH"),
+            ("1,5 tys. zł", "1,6 tys. zł"),
+            ("49 funtów", "49 CHF"),
+            // dowolny kod waluty, przed liczbą i po niej
+            ("49 PLN", "49 SEK"),
+            ("49 AUD", "490 AUD"),
+            ("49 AUD", "49 CAD"),
+            ("49 zł", "49 franków"),
+            ("49 zł", "49 chf"),
+            ("49 franków", "490 franków"),
+            ("JPY 500", "JPY 5000"),
+            ("SEK 49", "NOK 49"),
+            ("5 tys. UAH", "5 mln UAH"),
+            // sam mnożnik i zakres
+            ("5 zł", "5 tys"),
+            ("5 tys", "6 tys"),
+            ("$5-10k", "$5-20k"),
+            ("$5-10k", "$10k"),
+            ("5–10 tys. zł", "4–10 tys. zł"),
+            ("2-5 zł", "2-5 EUR"),
+        ] {
+            for zdanie in [&po_polsku as &dyn Fn(&str) -> String, &po_angielsku] {
+                let (wczoraj, dzis) = (zdanie(wczoraj), zdanie(dzis));
+                assert_eq!(nowe_linie(&dzis, &[wczoraj]).as_deref(), Some(&*dzis));
+            }
+        }
+        // ta sama kwota w innym zapisie to dalej powtórka
+        for (wczoraj, dzis) in [
+            ("5 tys. zł", "5000 zł"),
+            ("5 tys. zł", "5 000,00 PLN"),
+            ("5,5 tysiąca złotych", "5500 zł"),
+            ("1,2 mln zł", "1 200 000 zł"),
+            ("$5k", "5,000 USD"),
+            ("$5.50", "5,50 dolara"),
+            ("€49", "49 euro"),
+            ("EUR 49", "49.00 EUR"),
+            ("$1,234.50", "1 234,50 USD"),
+            ("20 usdc", "20 USDC"),
+            ("SEK 49", "49 SEK"),
+            ("49 AUD", "49,00 AUD"),
+            ("5-10 tys. zł", "5000–10000 PLN"),
+            // małe litery to nie kod waluty: liczniki dalej nie robią nowego wiersza
+            ("co 49 sek", "co 50 sek"),
+        ] {
+            for zdanie in [&po_polsku as &dyn Fn(&str) -> String, &po_angielsku] {
+                assert_eq!(
+                    nowe_linie(&zdanie(dzis), &[zdanie(wczoraj)]),
+                    None,
+                    "{wczoraj} / {dzis}"
+                );
+            }
+        }
+        // data za kwotą nie jest jej częścią
+        let z_data = |d: &str| format!("Pay the hosting invoice $49 {d}?");
+        assert_eq!(nowe_linie(&z_data("24.12"), &[z_data("24 December")]), None);
+    }
+
+    #[test]
+    fn krotkie_pytanie_to_nie_naglowek() {
+        let wczoraj = "SEDNO: jeden konkurs dziś.\nZapłacić 1200 zł?\nCo dalej?\n1. Nabór PARP kończy się jutro, składamy wniosek?";
+        for dzis in [
+            "Zapłacić 5 tys. zł?",
+            "Zapłacić 1200 EUR?",
+            "Pay $1200?",
+            "OOBE: wchodzimy?",
+            "20 zł?",
+            "OK?",
+        ] {
+            assert_eq!(nowe_linie(dzis, &[wczoraj.to_owned()]).as_deref(), Some(dzis));
+            let raport = format!("Do decyzji:\n{dzis}\nSEDNO: jeden konkurs dziś.");
+            let nowe = format!("Do decyzji:\n{dzis}");
+            assert_eq!(nowe_linie(&raport, &[wczoraj.to_owned()]), Some(nowe));
+            assert_eq!(nowe_linie(dzis, &[dzis.to_owned()]), None, "{dzis}");
+        }
+        assert_eq!(nowe_linie("Zapłacić 1 200 PLN?", &[wczoraj.to_owned()]), None);
+        // powtórzone krótkie pytanie dalej bywa nagłówkiem nowej rzeczy
+        let nowe = "Co dalej?\n1. Fireworks czeka na test, kto go przejdzie?";
+        assert_eq!(nowe_linie(nowe, &[wczoraj.to_owned()]).as_deref(), Some(nowe));
     }
 
     #[test]

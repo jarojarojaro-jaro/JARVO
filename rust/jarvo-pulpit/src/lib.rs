@@ -103,7 +103,7 @@ pub fn schemat() -> Value {
 }
 
 pub fn czasy() -> Value {
-    json!({"uruchom": 200.0, "czekaj": 75.0, "kroki": 400.0})
+    json!({"uruchom": 200.0, "czekaj": 75.0, "pisz": 300.0, "kroki": 400.0})
 }
 
 fn env_str(env: &Value, klucz: &str) -> String {

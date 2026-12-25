@@ -449,6 +449,74 @@ mod linuks {
         Ok(())
     }
 
+    /// Tyle najdłużej pracuje jedna akcja, a tyle cała paczka `kroki`: mniej niż ich limit we wtyczce
+    /// (`jarvo_pulpit::czasy`), z zapasem na paragon. Po limicie wtyczka zamyka silnik w połowie roboty.
+    const CZAS_AKCJI: Duration = Duration::from_secs(240);
+    const CZAS_PACZKI: Duration = Duration::from_secs(360);
+
+    /// Tyle z żądanych sekund czekania mieści się przed `koniec`.
+    fn najdluzej(sekundy: f64, koniec: Instant) -> f64 {
+        sekundy.min(koniec.saturating_duration_since(Instant::now()).as_secs_f64().ceil())
+    }
+
+    /// Kroki paczki po kolei, do pierwszego błędu albo końca czasu; oddaje wiersz o każdym kroku.
+    fn paczka(
+        kroki: &[Value],
+        koniec: Instant,
+        wykonaj: &mut dyn FnMut(&str, &Value) -> Result<Value, Blad>,
+    ) -> Result<Vec<String>, Blad> {
+        let mut linie: Vec<String> = Vec::new();
+        for (idx, k) in kroki.iter().enumerate() {
+            let i = idx + 1;
+            let akcja = if let Value::Object(m) = k {
+                m.get("akcja").and_then(Value::as_str)
+            } else {
+                None
+            };
+            let Some(akcja) = akcja else {
+                linie.push(format!(
+                    "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
+                ));
+                break;
+            };
+            if !AKCJE.contains(&akcja) || matches!(akcja, "zobacz" | "kroki") {
+                linie.push(format!(
+                    "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
+                ));
+                break;
+            }
+            if Instant::now() >= koniec {
+                linie.push(format!(
+                    "{i}. BŁĄD {akcja}: zabrakło czasu na paczkę, ten i dalsze kroki nie ruszyły; zrób zobacz i wyślij je osobno"
+                ));
+                break;
+            }
+            let wynik = wykonaj(akcja, k);
+            match wynik {
+                Ok(w) => {
+                    let ok = w.get("ok").map(prawdziwa).unwrap_or(false);
+                    if ok {
+                        let tekst = w.get("tekst").and_then(Value::as_str).unwrap_or("");
+                        linie.push(format!("{i}. {tekst}"));
+                    } else {
+                        let blad = w
+                            .get("blad")
+                            .map(tekst_pythona)
+                            .unwrap_or_else(|| "None".to_owned());
+                        linie.push(format!("{i}. BŁĄD {akcja}: {blad}; paczka stoi"));
+                        break;
+                    }
+                }
+                Err(Blad::Odmowa(e)) => {
+                    linie.push(format!("{i}. ODMOWA {akcja}: {e}; paczka stoi"));
+                    break;
+                }
+                Err(e @ Blad::Inny { .. }) => return Err(e),
+            }
+        }
+        Ok(linie)
+    }
+
     /// Kawałek tekstu dla `pisz`: zwykłe znaki albo klawisz, który zatwierdza formularz (Return) lub przenosi fokus (Tab).
     #[derive(Debug, PartialEq)]
     enum Czesc<'a> {
@@ -1058,6 +1126,9 @@ mod linuks {
         kmax: c_int,
     }
 
+    /// (kod klawisza, znak X), które trzeba dopisać do mapy.
+    type Znaczenia = [(c_int, c_ulong)];
+
     /// Część tekstu wpisywana przy jednej, stałej mapie klawiszy.
     #[derive(Debug, PartialEq)]
     struct Porcja {
@@ -1126,6 +1197,93 @@ mod linuks {
             od += znakow;
         }
         porcje
+    }
+
+    /// Pisanie całego tekstu jednym planem, choć `pisz_czesciami` podaje go kawałkami: klawisz znaku z pierwszego
+    /// wiersza nie zmienia znaczenia przy drugim, zanim program go odczyta.
+    struct Pisanie {
+        /// Klawisze znaków układu; pozostałe znaki mają kody w porcjach.
+        uklad: HashMap<char, (c_uint, bool)>,
+        porcja: Porcja,
+        dalsze: std::vec::IntoIter<Porcja>,
+        /// Tyle znaków bieżącej porcji już wyszło.
+        z_porcji: usize,
+        wyszlo: usize,
+        razem: usize,
+        koniec: Instant,
+    }
+
+    impl Pisanie {
+        fn nowe(
+            tekst: &str,
+            mapa: &[Vec<c_ulong>],
+            kmin: c_int,
+            koniec: Instant,
+            kod: &mut dyn FnMut(&str) -> (c_uint, bool),
+        ) -> Self {
+            let mut uklad = HashMap::new();
+            let znaki: Vec<Option<c_ulong>> = tekst
+                .chars()
+                .filter(|z| !matches!(z, '\n' | '\r' | '\t'))
+                .map(|z| {
+                    let znak = z.to_string();
+                    if z.is_ascii() && uklad.entry(z).or_insert_with(|| kod(&znak)).0 != 0 {
+                        return None;
+                    }
+                    Some(keysym(&znak))
+                })
+                .collect();
+            Pisanie {
+                uklad,
+                porcja: Porcja {
+                    znakow: 0,
+                    przypisz: Vec::new(),
+                    kody: HashMap::new(),
+                },
+                dalsze: plan_pisania(&znaki, mapa, kmin).into_iter(),
+                z_porcji: 0,
+                wyszlo: 0,
+                // koniec linii Windows to jeden Enter
+                razem: tekst.chars().count() - tekst.matches("\r\n").count(),
+                koniec,
+            }
+        }
+
+        /// Kod klawisza i Shift dla następnego znaku. `zmien` dostaje nowe znaczenia klawiszy i to, czy coś już wyszło.
+        fn znak(
+            &mut self,
+            z: char,
+            zmien: &mut dyn FnMut(&Znaczenia, bool),
+        ) -> Result<(c_uint, bool), Blad> {
+            if self.z_porcji == self.porcja.znakow
+                && let Some(p) = self.dalsze.next()
+            {
+                if !p.przypisz.is_empty() {
+                    zmien(&p.przypisz, self.wyszlo > 0);
+                }
+                self.porcja = p;
+                self.z_porcji = 0;
+            }
+            self.krok()?;
+            self.z_porcji += 1;
+            Ok(match self.porcja.kody.get(&keysym(&z.to_string())) {
+                Some(kod) => (*kod as c_uint, false),
+                None => self.uklad[&z],
+            })
+        }
+
+        /// Następny znak albo klawisz wychodzi, o ile jest na niego czas. Po limicie wtyczki silnik ginąłby w połowie
+        /// tekstu, a agent, który nie wie, ile weszło, wpisałby go drugi raz.
+        fn krok(&mut self) -> Result<(), Blad> {
+            if Instant::now() >= self.koniec {
+                return Err(Blad::odmowa(format!(
+                    "pisz: zabrakło czasu, wpisane {} z {} znaków; zobacz pole i dopisz samą resztę",
+                    self.wyszlo, self.razem
+                )));
+            }
+            self.wyszlo += 1;
+            Ok(())
+        }
     }
 
     fn keysym(z: &str) -> c_ulong {
@@ -1316,64 +1474,39 @@ mod linuks {
             Ok(())
         }
 
-        fn pisz(&self, tekst: &str) -> Result<(), Blad> {
+        fn planuj(&self, tekst: &str, koniec: Instant) -> Pisanie {
+            let mapa = self.mapy(self.kmin, self.kmax - self.kmin + 1);
+            Pisanie::nowe(tekst, &mapa, self.kmin, koniec, &mut |z| self.kod(z))
+        }
+
+        /// Pisze kolejny kawałek tekstu, dla którego powstał `plan`.
+        fn pisz(&self, kawalek: &str, plan: &mut Pisanie) -> Result<(), Blad> {
             let shift = self.kod("Shift_L").0;
-            let mut uklad: HashMap<char, (c_uint, bool)> = HashMap::new();
-            let znaki: Vec<char> = tekst.chars().map(|z| if z == '\r' { '\n' } else { z }).collect();
-            let spoza: Vec<Option<c_ulong>> = znaki
-                .iter()
-                .map(|&z| {
-                    if matches!(z, '\n' | '\t') {
-                        return None;
-                    }
-                    let znak = z.to_string();
-                    if z.is_ascii() && uklad.entry(z).or_insert_with(|| self.kod(&znak)).0 != 0 {
-                        return None;
-                    }
-                    Some(keysym(&znak))
-                })
-                .collect();
-            let mut od = 0;
-            for porcja in plan_pisania(&spoza, &self.mapy(self.kmin, self.kmax - self.kmin + 1), self.kmin) {
-                if !porcja.przypisz.is_empty() {
-                    if od > 0 {
+            for z in kawalek.chars() {
+                let (kod, sh) = plan.znak(z, &mut |przypisz, pisane| {
+                    if pisane {
                         // programy kończą poprzednią porcję, zanim jej kody zmienią znaczenie
                         std::thread::sleep(Duration::from_secs(1));
                     }
-                    for (kod, ks) in &porcja.przypisz {
+                    for (kod, ks) in przypisz {
                         let tab = [*ks, *ks];
                         unsafe { (self.x11.change_keyboard_mapping)(self.d, *kod, 2, tab.as_ptr(), 1) };
                     }
                     self.sync();
                     std::thread::sleep(Duration::from_secs_f64(0.3));
+                })?;
+                if sh {
+                    unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
                 }
-                for (&z, &spoza) in znaki[od..].iter().zip(&spoza[od..]).take(porcja.znakow) {
-                    let (kod, sh) = match (z, spoza) {
-                        ('\n', _) => {
-                            self.klawisz(&[], &["Return".to_owned()], 1)?;
-                            continue;
-                        }
-                        ('\t', _) => {
-                            self.klawisz(&[], &["Tab".to_owned()], 1)?;
-                            continue;
-                        }
-                        (_, Some(ks)) => (porcja.kody[&ks] as c_uint, false),
-                        (_, None) => uklad[&z],
-                    };
-                    if sh {
-                        unsafe { (self.xt.fake_key)(self.d, shift, 1, 0) };
-                    }
-                    unsafe {
-                        (self.xt.fake_key)(self.d, kod, 1, 0);
-                        (self.xt.fake_key)(self.d, kod, 0, 0);
-                    }
-                    if sh {
-                        unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
-                    }
-                    self.sync();
-                    std::thread::sleep(Duration::from_secs_f64(0.012));
+                unsafe {
+                    (self.xt.fake_key)(self.d, kod, 1, 0);
+                    (self.xt.fake_key)(self.d, kod, 0, 0);
                 }
-                od += porcja.znakow;
+                if sh {
+                    unsafe { (self.xt.fake_key)(self.d, shift, 0, 0) };
+                }
+                self.sync();
+                std::thread::sleep(Duration::from_secs_f64(0.012));
             }
             Ok(())
         }
@@ -3531,7 +3664,7 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn pisz(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn pisz(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let tekst = match a.get("tekst") {
                 Some(Value::String(s)) if !s.is_empty() => s.clone(),
                 _ => return Err(Blad::odmowa("pisz: podaj `tekst`")),
@@ -3565,12 +3698,14 @@ mod linuks {
                 std::thread::sleep(Duration::from_secs_f64(0.05));
             }
             let p = &self.p;
+            let mut plan = p.x.planuj(&tekst, koniec);
             pisz_czesciami(
                 &tekst,
                 &mut || p.fokus().map(|ac| p.opis_dla_zasad(&ac)),
                 &mut |czesc| match czesc {
-                    Czesc::Tekst(kawalek) => p.x.pisz(kawalek),
+                    Czesc::Tekst(kawalek) => p.x.pisz(kawalek, &mut plan),
                     Czesc::Klawisz(k) => {
+                        plan.krok()?;
                         p.x.klawisz(&[], &[(*k).to_owned()], 1)?;
                         // fokus po Enterze i Tabie ustala się chwilę
                         std::thread::sleep(Duration::from_secs_f64(0.15));
@@ -3748,7 +3883,7 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn uruchom(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn uruchom(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let nazwa = system::py_strip(&str_or_empty(a.get("program"))).to_lowercase();
             let polecenie = a.get("polecenie");
             let cmd_vec: Vec<String> = if ZEWNETRZNE.contains(&nazwa.as_str()) {
@@ -3868,6 +4003,7 @@ mod linuks {
                 .and_then(liczba_rzeczywista)
                 .filter(|s| *s >= 1.0 && *s <= 180.0)
                 .unwrap_or(60.0);
+            let sekundy = najdluzej(sekundy, koniec);
             let koniec = Instant::now() + Duration::from_secs_f64(sekundy);
             let mut nowe: *mut c_void = std::ptr::null_mut();
             while Instant::now() < koniec {
@@ -3934,12 +4070,13 @@ mod linuks {
             Ok(json!({"ok": true, "tekst": tekst}))
         }
 
-        fn czekaj(&mut self, a: &Value) -> Result<Value, Blad> {
+        fn czekaj(&mut self, a: &Value, koniec: Instant) -> Result<Value, Blad> {
             let sekundy = a
                 .get("sekundy")
                 .and_then(liczba_rzeczywista)
                 .filter(|s| *s > 0.0 && *s <= 60.0)
                 .unwrap_or(10.0);
+            let sekundy = najdluzej(sekundy, koniec);
             let tekst_val = a.get("tekst").filter(|v| prawdziwa(v));
             let okno_val = a.get("okno").filter(|v| prawdziwa(v));
             let mut zniknie = matches!(a.get("zniknie"), Some(Value::Bool(true)));
@@ -4023,61 +4160,20 @@ mod linuks {
                     "kroki: lista 1–20 działań, np. [{\"akcja\": \"klik\", \"numer\": 4}, {\"akcja\": \"pisz\", \"tekst\": \"…\"}]",
                 ));
             }
-            let mut linie: Vec<String> = Vec::new();
-            for (idx, k) in kroki.iter().enumerate() {
-                let i = idx + 1;
-                let akcja = if let Value::Object(m) = k {
-                    m.get("akcja").and_then(Value::as_str)
-                } else {
-                    None
-                };
-                let Some(akcja) = akcja else {
-                    linie.push(format!(
-                        "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
-                    ));
-                    break;
-                };
-                if !AKCJE.contains(&akcja) || matches!(akcja, "zobacz" | "kroki") {
-                    linie.push(format!(
-                        "{i}. ODMOWA: krok bez dozwolonej akcji (klik, pisz, klawisz, przewin, przeciagnij, okna, aktywuj, zamknij, uruchom, czekaj); paczka stoi"
-                    ));
-                    break;
-                }
-                let wynik = match akcja {
-                    "klik" => self.klik(k),
-                    "pisz" => self.pisz(k),
-                    "klawisz" => self.klawisz(k),
-                    "przewin" => self.przewin(k),
-                    "przeciagnij" => self.przeciagnij(k),
-                    "okna" => self.okna(k),
-                    "aktywuj" => self.aktywuj(k),
-                    "zamknij" => self.zamknij(k),
-                    "uruchom" => self.uruchom(k),
-                    "czekaj" => self.czekaj(k),
-                    _ => unreachable!(),
-                };
-                match wynik {
-                    Ok(w) => {
-                        let ok = w.get("ok").map(prawdziwa).unwrap_or(false);
-                        if ok {
-                            let tekst = w.get("tekst").and_then(Value::as_str).unwrap_or("");
-                            linie.push(format!("{i}. {tekst}"));
-                        } else {
-                            let blad = w
-                                .get("blad")
-                                .map(tekst_pythona)
-                                .unwrap_or_else(|| "None".to_owned());
-                            linie.push(format!("{i}. BŁĄD {akcja}: {blad}; paczka stoi"));
-                            break;
-                        }
-                    }
-                    Err(Blad::Odmowa(e)) => {
-                        linie.push(format!("{i}. ODMOWA {akcja}: {e}; paczka stoi"));
-                        break;
-                    }
-                    Err(e @ Blad::Inny { .. }) => return Err(e),
-                }
-            }
+            let koniec = Instant::now() + CZAS_PACZKI;
+            let linie = paczka(kroki, koniec, &mut |akcja, k| match akcja {
+                "klik" => self.klik(k),
+                "pisz" => self.pisz(k, koniec),
+                "klawisz" => self.klawisz(k),
+                "przewin" => self.przewin(k),
+                "przeciagnij" => self.przeciagnij(k),
+                "okna" => self.okna(k),
+                "aktywuj" => self.aktywuj(k),
+                "zamknij" => self.zamknij(k),
+                "uruchom" => self.uruchom(k, koniec),
+                "czekaj" => self.czekaj(k, koniec),
+                _ => unreachable!(),
+            })?;
             let mut wynik = json!({"ok": true, "tekst": linie.join("\n")});
             if matches!(a.get("zobacz_po"), Some(Value::Bool(true))) {
                 let mut mapa = Map::new();
@@ -4144,15 +4240,15 @@ mod linuks {
             let wynik = match akcja {
                 "zobacz" => self.zobacz(a),
                 "klik" => self.klik(a),
-                "pisz" => self.pisz(a),
+                "pisz" => self.pisz(a, Instant::now() + CZAS_AKCJI),
                 "klawisz" => self.klawisz(a),
                 "przewin" => self.przewin(a),
                 "przeciagnij" => self.przeciagnij(a),
                 "okna" => self.okna(a),
                 "aktywuj" => self.aktywuj(a),
                 "zamknij" => self.zamknij(a),
-                "uruchom" => self.uruchom(a),
-                "czekaj" => self.czekaj(a),
+                "uruchom" => self.uruchom(a, Instant::now() + CZAS_AKCJI),
+                "czekaj" => self.czekaj(a, Instant::now() + CZAS_AKCJI),
                 "kroki" => self.kroki(a),
                 "stan" => self.stan(a),
                 _ => unreachable!(),
@@ -4343,6 +4439,118 @@ mod linuks {
                 assert!(porcji > 1);
                 assert_eq!(mapa[..4], klawiatura(0)[..], "klawisze układu zostają");
             }
+        }
+
+        /// Pisze tekst jak silnik do programu, który czyta mapę klawiszy najpóźniej, jak może: dopiero w przerwie przed
+        /// zmianą znaczeń, a na końcu po całym tekście.
+        fn wpisz_do_spoznionego(tekst: &str, mapa: &mut [Vec<c_ulong>], kmin: c_int) -> String {
+            let odczytaj = |czekaja: &mut Vec<(char, Option<c_uint>)>, mapa: &[Vec<c_ulong>], ekran: &mut String| {
+                ekran.extend(czekaja.drain(..).map(|(z, kod)| {
+                    let Some(kod) = kod else { return z };
+                    let ks = mapa[(kod as c_int - kmin) as usize][0] as u32;
+                    char::from_u32(if ks > 0x0100_0000 { ks - 0x0100_0000 } else { ks }).unwrap()
+                }));
+            };
+            let koniec = Instant::now() + Duration::from_secs(60);
+            // układ zna litery ASCII, a kodu 1 nie ma w mapie
+            let mut plan = Pisanie::nowe(tekst, mapa, kmin, koniec, &mut |_| (1, false));
+            let (mut ekran, mut czekaja) = (String::new(), Vec::new());
+            pisz_czesciami(tekst, &mut || None, &mut |czesc| {
+                match czesc {
+                    Czesc::Klawisz(k) => {
+                        plan.krok()?;
+                        czekaja.push((if *k == "Tab" { '\t' } else { '\n' }, None));
+                    }
+                    Czesc::Tekst(kawalek) => {
+                        for z in kawalek.chars() {
+                            let (kod, _) = plan.znak(z, &mut |przypisz, pisane| {
+                                if pisane {
+                                    odczytaj(&mut czekaja, mapa, &mut ekran);
+                                }
+                                for (kod, ks) in przypisz {
+                                    mapa[(kod - kmin) as usize] = vec![*ks, *ks];
+                                }
+                            })?;
+                            czekaja.push((z, (kod != 1).then_some(kod)));
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .map_err(Blad::start)
+            .unwrap();
+            assert_eq!(plan.wyszlo, plan.razem);
+            odczytaj(&mut czekaja, mapa, &mut ekran);
+            ekran
+        }
+
+        #[test]
+        fn kolejny_wiersz_nie_zmienia_liter_poprzedniego() {
+            // wszystkie wolne klawisze zajęte znakami z wcześniejszego pisania
+            let zajete = |znaki: &str| -> Vec<Vec<c_ulong>> {
+                let ukladu = std::iter::repeat_n(vec![0x61, 0x41], 4);
+                ukladu.chain(znaki.chars().map(|z| vec![keysym(&z.to_string()); 2])).collect()
+            };
+            for (tekst, znaki) in [
+                ("może\n— tak", "ż"),
+                ("może\n— tak", "żó"),
+                ("żółw\n„gęś”\tłąka\r\nkoń", "żół"),
+                ("ż\n\n—\nż\n—", "ż"),
+                ("Zażółć\ngęślą\njaźń\n\nŻÓŁTĄ ŁÓDŹ\t„koniec”…", "ąćęł"),
+                ("price: 5 €\n— café", "€"),
+                ("bez polskich\nliter", "ż"),
+                ("\n\tż\n", "—"),
+            ] {
+                let mut mapa = zajete(znaki);
+                let ekran = wpisz_do_spoznionego(tekst, &mut mapa, 8);
+                assert_eq!(ekran, tekst.replace("\r\n", "\n"), "klawisze zajęte: {znaki}");
+            }
+        }
+
+        #[test]
+        fn pisanie_po_czasie_mowi_ile_weszlo() {
+            let tekst = "ab\r\ncd";
+            let mapa = vec![vec![0, 0]; 4];
+            let mut plan = Pisanie::nowe(tekst, &mapa, 8, Instant::now() + Duration::from_secs(60), &mut |_| (1, false));
+            let mut zmian = 0;
+            let bez_zmian = &mut |_: &Znaczenia, _: bool| zmian += 1;
+            assert_eq!(plan.znak('a', bez_zmian).map_err(Blad::start), Ok((1, false)));
+            plan.koniec = Instant::now();
+            for blad in [plan.znak('b', bez_zmian).map(|_| ()), plan.krok()] {
+                let Err(Blad::Odmowa(t)) = blad else { panic!("ma odmówić") };
+                assert!(t.contains("wpisane 1 z 5 znaków"), "{t}");
+            }
+            assert_eq!(zmian, 0, "znaki układu nie zmieniają mapy");
+            // wtyczka czeka dłużej, niż silnik pisze: inaczej zamknęłaby go w połowie tekstu
+            for (akcja, czas) in [("pisz", CZAS_AKCJI), ("kroki", CZAS_PACZKI)] {
+                let limit = jarvo_pulpit::czasy()[akcja].as_f64().unwrap_or(60.0);
+                assert!(limit >= czas.as_secs_f64() + 30.0, "{akcja}: {limit}");
+            }
+        }
+
+        #[test]
+        fn czas_liczy_sie_dla_calej_paczki() {
+            let kroki = [json!({"akcja": "pisz"}), json!({"akcja": "pisz"}), json!({"akcja": "czekaj"})];
+            let paczka_z = |zostalo: u64, krok: u64| {
+                let koniec = Instant::now() + Duration::from_millis(zostalo);
+                let mut ruszyly = 0;
+                let linie = paczka(&kroki, koniec, &mut |_, _| {
+                    ruszyly += 1;
+                    std::thread::sleep(Duration::from_millis(krok));
+                    Ok(json!({"ok": true, "tekst": "wpisane"}))
+                });
+                (ruszyly, linie.map_err(Blad::start).unwrap())
+            };
+            let (ruszyly, linie) = paczka_z(60_000, 0);
+            assert_eq!((ruszyly, linie.len()), (3, 3));
+            // drugi krok zastaje koniec czasu paczki, choć sam jeszcze nic nie zużył
+            let (ruszyly, linie) = paczka_z(50, 80);
+            assert_eq!((ruszyly, linie.len()), (1, 2), "{linie:?}");
+            assert!(linie[1].contains("2. BŁĄD pisz") && linie[1].contains("nie ruszyły"), "{linie:?}");
+            // czekanie w paczce nie wychodzi poza jej koniec
+            let koniec = Instant::now() + Duration::from_secs(5);
+            assert_eq!((najdluzej(60.0, koniec), najdluzej(3.0, koniec)), (5.0, 3.0));
+            assert_eq!(najdluzej(60.0, Instant::now()), 0.0);
         }
 
         #[test]

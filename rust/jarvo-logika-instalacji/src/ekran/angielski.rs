@@ -94,6 +94,14 @@ const TEKSTY: &[(&str, &str)] = &[
         "after the restart {0} did not report ready in {1} s: check `jarvo status` and `jarvo logs`",
     ),
     (
+        "Brama ma {} odpowiedź agenta w toku: czekam na jej koniec przed restartem (najdłużej {} min).",
+        "The gateway has {0} answer(s) in progress: waiting for them before the restart (up to {1} min).",
+    ),
+    (
+        "Restart bramy przerwie {} odpowiedź w toku po {} min czekania (brama wznowi ją).",
+        "The gateway restart interrupts {0} answer(s) in progress after {1} min of waiting (they resume by themselves).",
+    ),
+    (
         "restart bramy przerwał {} odpowiedź w toku po {} min czekania (brama wznowi ją po starcie)",
         "the restart interrupted {0} answer(s) in progress after {1} min of waiting (they resume by themselves)",
     ),

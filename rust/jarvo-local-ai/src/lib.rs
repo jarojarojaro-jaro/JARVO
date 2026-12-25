@@ -20,6 +20,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona, wczytaj_json}
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 use jarvo_install_fleet::envfile::klucz_local_ai;
+use jarvo_logika_instalacji::ekran::Jezyk;
 use jarvo_logika_instalacji::instalator::{self, BladI};
 use jarvo_logika_instalacji::local_ai::{self, BrakModeli, ListaArg, PlanWynik};
 use jarvo_logika_instalacji::lokalny_instalator::{self, BladL};
@@ -194,7 +195,9 @@ impl RestartZaleznosci for RestartZaleznosciNatywne {
             0
         };
         let mut aktywne = || Ok::<i64, BladI>(instalator::aktywne_tury(u));
-        let mut log = |tekst: &str| -> Result<(), BladI> { pisz_stdout(tekst).map_err(BladI::from) };
+        let mut log = |tekst: &str| -> Result<(), BladI> {
+            pisz_stdout(&Jezyk::procesu().przetlumacz(tekst)).map_err(BladI::from)
+        };
         let mut czekaj = |sekundy: f64| -> Result<(), BladI> {
             if sekundy > 0.0 && sekundy.is_finite() {
                 std::thread::sleep(Duration::from_secs_f64(sekundy));
@@ -254,7 +257,8 @@ fn restart_bramy_gdy_wolno(u: &Uklad, env: &HashMap<String, String>) -> Result<(
             })
             .collect::<Vec<_>>()
             .join(", ");
-        return Ok(("karty".to_owned(), format!("{} kart(y) kanbana ({opis})", karty.len())));
+        let kart = Jezyk::procesu().wybierz("kart(y) kanbana", "kanban card(s)");
+        return Ok(("karty".to_owned(), format!("{} {kart} ({opis})", karty.len())));
     }
     let praca = wczytaj_json(&u.dane.join("jarvo").join("state").join("praca.json"));
     let trwa: Vec<String> = match praca.get("opis") {
@@ -286,35 +290,21 @@ fn restart_bramy_gdy_wolno(u: &Uklad, env: &HashMap<String, String>) -> Result<(
 /// `telefon.restart_gdy_wolno(u, co)` z komunikatem w terminalu; 1 tylko wtedy, gdy restart się nie udał.
 fn restart_gdy_wolno(u: &Uklad, co: &str, env: &HashMap<String, String>) -> Result<i64, Blad> {
     let (wynik, opis) = restart_bramy_gdy_wolno(u, env)?;
-    match wynik.as_str() {
-        "nie_sprawdze" => pisz_stdout(&format!(
-            "Nie sprawdzę kart kanbana w toku ({opis}), więc nie restartuję bramy. {co} zadziała po następnym \
-             restarcie bramy albo po jarvo update; restart teraz: jarvo serwis --restart brama."
-        ))?,
-        "karty" => pisz_stdout(&format!(
-            "Brama Jarva bez restartu: w toku {opis}, restart przerwałby ich pracę. {co} zadziała po następnym \
-             restarcie bramy albo po jarvo update. Gdy karty się skończą: jarvo serwis --restart brama."
-        ))?,
-        "praca" => pisz_stdout(&format!(
-            "Brama Jarva bez restartu: trwa praca ({opis}), restart by ją przerwał. {co} zadziała po następnym \
-             restarcie bramy albo po jarvo update; gdy agenci skończą: jarvo serwis --restart brama."
-        ))?,
-        "zrestartowana" => pisz_stdout(&format!("Brama Jarva zrestartowana przez nadzorcę: {co} działa."))?,
-        "nie_dziala" => pisz_stdout(&format!(
-            "Brama Jarva nie działa: {co} zadziała przy jej starcie (jarvo up)."
-        ))?,
-        "bez_nadzorcy" => pisz_stdout(&format!(
-            "Brama Jarva działa bez nadzorcy: {co} zadziała po jej restarcie (jarvo serwis --restart brama albo \
-             zatrzymaj i uruchom ją od nowa)."
-        ))?,
-        _ => {
-            pisz_stderr(&format!(
-                "Bramy Jarva nie udało się zrestartować ({opis}): zrób to sam, jarvo serwis --restart brama."
-            ))?;
-            return Ok(1);
-        }
+    let jezyk = Jezyk::procesu();
+    let nieudany = wynik == "blad";
+    // przyczynę błędu pisze program, a karty i pracę agentów nazwał właściciel
+    let opis = if nieudany || wynik == "nie_sprawdze" {
+        jezyk.przetlumacz(&opis)
+    } else {
+        opis
+    };
+    let tekst = telefon::komunikat_restartu(jezyk, &wynik, &opis, co);
+    if nieudany {
+        pisz_stderr(&tekst)?
+    } else {
+        pisz_stdout(&tekst)?
     }
-    Ok(0)
+    Ok(i64::from(nieudany))
 }
 
 fn lista_opt(lista: ListaArg<'_>) -> Option<&Value> {
@@ -715,20 +705,71 @@ mod testy {
         let adres = serwer_z_kluczem();
         let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true});
         std::fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
-        let status = |klucz: &str| {
+        let status = |klucz: &str, jezyk: &str| {
             std::fs::write(u.dane.join(".env"), format!("LOCAL_AI_API_KEY={klucz}\n")).unwrap();
             let wynik = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", NAZWA, "--nocapture"])
                 .env("JARVO_PROBA_STATUS", t.sciezka())
+                .env("LC_ALL", jezyk)
                 .output()
                 .unwrap();
             String::from_utf8(wynik.stdout).unwrap()
         };
-        let dobry = status("dobry");
-        assert!(dobry.contains("modele: qwen (4096)"), "{dobry}");
-        let zly = status("zly");
-        assert!(zly.contains("odrzucił zapisany klucz"), "{zly}");
-        assert!(!zly.contains("nie odpowiada"), "{zly}");
+        for jezyk in ["pl_PL.UTF-8", "en_US.UTF-8"] {
+            let (dobry, zly) = (status("dobry", jezyk), status("zly", jezyk));
+            // Windows i macOS mają język z ustawień systemu, a nie z LC_ALL
+            let polski = if jarvo_fundament::sciezki::LINUX {
+                jezyk.starts_with("pl")
+            } else {
+                zly.contains("odrzucił")
+            };
+            let (modele, odrzucony, cisza) = if polski {
+                ("modele: qwen (4096)", "odrzucił zapisany klucz", "nie odpowiada")
+            } else {
+                ("models: qwen (4096)", "rejected the saved key", "not responding")
+            };
+            assert!(dobry.contains(modele), "{dobry}");
+            assert!(zly.contains(odrzucony) && !zly.contains(cisza), "{zly}");
+        }
+    }
+
+    #[test]
+    fn on_i_off_mowia_w_jednym_jezyku() {
+        const NAZWA: &str = "testy::on_i_off_mowia_w_jednym_jezyku";
+        if let Some(root) = std::env::var_os("JARVO_PROBA_ON_OFF") {
+            let u = uklad(Path::new(&root));
+            for co in ["on", "off", "status"] {
+                let pola = serde_json::json!({"local_ai_polecenie": co, "adres": "http://127.0.0.1:9/v1"});
+                polecenie(&u, &HashMap::new(), &pola).unwrap();
+            }
+            return;
+        }
+        for jezyk in ["pl_PL.UTF-8", "en_US.UTF-8"] {
+            let t = jarvo_fundament::testowe::Katalog::nowy();
+            let u = uklad(t.sciezka());
+            let profil = u.dane.join("profiles").join("jarvo");
+            std::fs::create_dir_all(&profil).unwrap();
+            std::fs::write(profil.join("config.yaml"), "model: {}\n").unwrap();
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAZWA, "--nocapture"])
+                .env("JARVO_PROBA_ON_OFF", t.sciezka())
+                .env("LC_ALL", jezyk)
+                .output()
+                .unwrap();
+            let tekst = String::from_utf8(wynik.stdout).unwrap() + &String::from_utf8(wynik.stderr).unwrap();
+            // Windows i macOS mają język z ustawień systemu, a nie z LC_ALL
+            let polski = if jarvo_fundament::sciezki::LINUX {
+                jezyk.starts_with("pl")
+            } else {
+                tekst.contains("wyłączone")
+            };
+            if polski {
+                assert_eq!(tekst.matches("Brama Jarva nie działa").count(), 2, "{tekst}");
+            } else {
+                assert_eq!(tekst.matches("Jarvo gateway is not running").count(), 2, "{tekst}");
+                assert!(tekst.is_ascii(), "{tekst}");
+            }
+        }
     }
 
     #[test]

@@ -24,6 +24,8 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 pub use jarvo_fundament::tekst::zloz;
 
+use crate::ekran::Jezyk;
+
 /// Katalog agentów właściciela w `<dane>/jarvo`.
 pub const KATALOG: &str = "agenci";
 /// Prośba o wdrożenie dla pomocnika aktualizacji, względem `<dane>/jarvo`.
@@ -134,9 +136,15 @@ fn blad_agenta(pl: String, en: String, kod: &str) -> BladAgenta {
     }
 }
 
+impl BladAgenta {
+    pub fn w_jezyku(&self, jezyk: Jezyk) -> &str {
+        jezyk.wybierz(&self.pl, &self.en)
+    }
+}
+
 impl fmt::Display for BladAgenta {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.pl)
+        f.write_str(self.w_jezyku(Jezyk::procesu()))
     }
 }
 
@@ -144,7 +152,7 @@ impl std::error::Error for BladAgenta {}
 
 impl From<BladAgenta> for Blad {
     fn from(b: BladAgenta) -> Self {
-        Blad::komunikat(Rodzaj::ZlaWartosc, b.pl)
+        Blad::komunikat(Rodzaj::ZlaWartosc, b.to_string())
     }
 }
 
@@ -286,18 +294,19 @@ pub fn katalog(u: &Uklad) -> PathBuf {
 /// błąd, nie pusta lista: następny zapis skasowałby z niego wszystkich agentów (audyt 24.12).
 pub fn lista(u: &Uklad) -> Result<Vec<Value>, BladAgenta> {
     let plik = sciezka_w(u, &[KATALOG, "fleet.yaml"]);
-    let zly = |powod: String| {
+    let zly = |pl: &str, en: &str| {
         let p = tekst_sciezki(&plik);
         blad_agenta(
-            format!("Nie czytam listy agentów {p} ({powod}). Popraw plik; do tego czasu nic w nim nie zmienię."),
-            format!("Cannot read the agent list {p} ({powod}). Fix the file; until then I will not change it."),
+            format!("Nie czytam listy agentów {p} ({pl}). Popraw plik; do tego czasu nic w nim nie zmienię."),
+            format!("Cannot read the agent list {p} ({en}). Fix the file; until then I will not change it."),
             "zly_plik",
         )
     };
+    let zly_odczyt = |powod: String| zly(&powod, &powod);
     let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10) {
         Ok(t) => t,
         Err(_) if !plik.exists() => return Ok(Vec::new()),
-        Err(e) => return Err(zly(e.to_string())),
+        Err(e) => return Err(zly_odczyt(e.to_string())),
     };
     // plik to JSON z liniami komentarza `#` (nagłówek pisany przez Jarva)
     let tresc = linie(&tekst)
@@ -308,12 +317,12 @@ pub fn lista(u: &Uklad) -> Result<Vec<Value>, BladAgenta> {
     let dane: Value = if system::py_strip(&tresc).is_empty() {
         Value::Null
     } else {
-        serde_json::from_str(&tresc).map_err(|e| zly(e.to_string()))?
+        serde_json::from_str(&tresc).map_err(|e| zly_odczyt(e.to_string()))?
     };
     match dane.get("agents") {
         Some(Value::Array(agenci)) if agenci.iter().all(Value::is_object) => Ok(agenci.clone()),
         None | Some(Value::Null) if dane.is_null() || dane.is_object() => Ok(Vec::new()),
-        _ => Err(zly("agents: lista wpisów".to_owned())),
+        _ => Err(zly("agents: ma być listą wpisów", "agents: must be a list of entries")),
     }
 }
 
@@ -821,7 +830,13 @@ pub fn polecenie_nowy<E: From<Blad>>(
     let wpis = match nowy(u, nazwa, rola, &tekst, &mut zegar) {
         Ok(wpis) => wpis,
         Err(BladNowego::Agenta(e)) => {
-            wypisz(&format!("{} Nic nie zmieniłem.", e.pl), true)?;
+            let jezyk = Jezyk::procesu();
+            let tekst = format!(
+                "{} {}",
+                e.w_jezyku(jezyk),
+                jezyk.wybierz("Nic nie zmieniłem.", "Nothing changed.")
+            );
+            wypisz(&tekst, true)?;
             return Ok(2);
         }
         Err(BladNowego::Rdzen(blad)) => {
@@ -964,12 +979,21 @@ mod testy {
         fs::create_dir_all(&kat).unwrap();
         let mut zegar = || Ok::<f64, BladTest>(0.0);
         // literówka albo zły kształt: błąd po polsku i angielsku, a plik zostaje taki, jaki był
-        for zla in ["{\"agents\": [{\"name\": \"jarvo-a\"}", "[]", "{\"agents\": 5}", "{\"agents\": [\"abc\"]}"] {
+        for zla in [
+            "{\"agents\": [{\"name\": \"jarvo-a\"}",
+            "[]",
+            "{\"agents\": 5}",
+            "{\"agents\": [\"abc\"]}",
+        ] {
             fs::write(kat.join("fleet.yaml"), zla).unwrap();
             let Err(BladNowego::Agenta(e)) = nowy(&u, "FutureDoze", "prowadzi kanał", "", &mut zegar) else {
                 panic!("{zla}");
             };
             assert_eq!((e.kod.as_str(), e.en.contains("Fix the file")), ("zly_plik", true));
+            assert!(e.en.is_ascii() && e.en != e.pl, "{e:?}");
+            // `jarvo agent lista` i opis nieudanego wdrożenia mówią w języku użytkownika
+            assert_eq!((e.w_jezyku(Jezyk::Pl), e.w_jezyku(Jezyk::En)), (&*e.pl, &*e.en));
+            assert_eq!(Blad::from(e.clone()).to_string(), e.w_jezyku(Jezyk::procesu()));
             assert_eq!(fs::read_to_string(kat.join("fleet.yaml")).unwrap(), zla);
             assert!(!kat.join("profiles").exists());
         }
