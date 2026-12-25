@@ -1945,8 +1945,9 @@ mod win_proc {
     }
 }
 
+/// Procesy komputera: (PID, PID rodzica, nazwa pliku programu).
 #[cfg(windows)]
-fn procesy_windows() -> Vec<(i64, i64, String)> {
+pub fn procesy_windows() -> Vec<(i64, i64, String)> {
     use win_proc::*;
     let mut wynik = Vec::new();
     // SAFETY: wywołanie systemowe z poprawnymi argumentami; uchwyt zamykany poniżej.

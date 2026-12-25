@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
