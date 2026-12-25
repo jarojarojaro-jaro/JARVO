@@ -3573,6 +3573,30 @@ test("Edytor: po zmianie tempa, przycięciu i przestawieniu klipu karaoke idzie 
   eq(po([b, a]), [2, 4, KARAOKE_P0.texts[0].words]);
 });
 
+test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego do obrazu", () => {
+  const klip = { id: "a", src: "f.mp4", in: 0, out: 20, speed: 1 };
+  let P = { clips: [klip], notes: [{ id: "n", t: 12 }], texts: [{ id: "t1", start: 3, end: 4 }, { id: "t2", start: 10, end: 12, hl: "#f00", text: "raz dwa", words: [[0, 0.5, "raz"], [1, 1.5, "dwa"]] }],
+    audio: [{ id: "g", linked: true, start: 0, in: 0, out: 20 }, { id: "m", start: 9, in: 0, out: 4 }],
+    typo: { bloki: [{ id: "b", start: 10, end: 12, slowa: [{ t: 1, k: 1.5, tekst: "dwa" }] }] } };
+  const cel = { get current() { return P; } };
+  const { cutTimeline } = zEdytora(OS_EDYTORA, { wew: ["cutTimeline"], ctx: { projRef: cel, edId: (x) => `${x}9`, H: { apply: (f) => { P = f(P); } } } });
+  assert.strictEqual(cutTimeline([[5, 8]]), 3);
+  eq(P.clips.map((c) => [c.in, c.out]), [[0, 5], [8, 20]]);
+  eq(P.audio.map((m) => [m.id, m.start, m.in, m.out]), [["g", 0, 0, 5], ["g-1", 5, 8, 20], ["m", 6, 0, 4]]);
+  eq(P.texts.map((x) => [x.start, x.end]), [[3, 4], [7, 9]]);
+  eq(P.texts[1].words, [[0, 0.5, "raz"], [1, 1.5, "dwa"]]);
+  eq([P.notes[0].t, P.typo.bloki[0].start, P.typo.bloki[0].end, P.typo.bloki[0].slowa[0].t], [9, 7, 9, 1]);
+
+  // ten sam fragment pliku dwa razy na osi, pauza wycięta w obu: każdy kawałek dźwięku i napis zostaje przy swoim klipie
+  P = { clips: [{ ...klip, out: 10 }, { ...klip, id: "b", out: 10 }], notes: [], texts: [{ id: "t", start: 18, end: 19 }],
+    audio: [{ id: "g", linked: true, start: 0, in: 0, out: 10 }, { id: "h", linked: true, start: 10, in: 0, out: 10 }] };
+  let nr = 0;
+  const dwa = zEdytora(OS_EDYTORA, { wew: ["cutTimeline"], ctx: { projRef: cel, edId: (x) => `${x}${++nr}`, H: { apply: (f) => { P = f(P); } } } });
+  dwa.cutTimeline([[5, 8], [15, 18]]);
+  eq(P.audio.map((m) => [m.id, m.start, m.in, m.out]), [["g", 0, 0, 5], ["g-1", 5, 8, 10], ["h", 7, 0, 5], ["h-1", 12, 8, 10]]);
+  eq([P.texts[0].start, P.texts[0].end], [12, 13]);
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
