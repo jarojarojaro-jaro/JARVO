@@ -914,8 +914,8 @@ fn tekst_html(html: &str) -> String {
             wynik.push(' ');
             reszta = &reszta_po[pos + zamykajacy.len()..];
         } else {
-            wynik.push_str(&reszta[..po]);
-            reszta = &reszta[po..];
+            wynik.push_str(m.as_str());
+            reszta = reszta_po;
         }
     }
     wynik.push_str(reszta);
@@ -6043,6 +6043,12 @@ mod testy {
         assert!(wynik.contains("https://x.pl"));
         assert!(!wynik.contains("komentarz"));
         assert!(!wynik.contains("blok"));
+    }
+
+    #[test]
+    fn tekst_przed_niedomknietym_skryptem_liczy_sie_raz() {
+        assert_eq!(tekst_html("a<script>b"), "a b");
+        assert_eq!(tekst_html("<p>Usuń konto</p><style>x"), " Usuń konto x");
     }
 
     #[test]
