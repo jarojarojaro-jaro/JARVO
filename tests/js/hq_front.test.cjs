@@ -3516,6 +3516,26 @@ test("Mózg: notatka na cały ekran zatrzymuje rysowanie, odsłonięcie wznawia 
   assert.strictEqual(rysunki, 2);
 });
 
+test("Edytor: zamknięcie wysyła zmianę, na którą czeka autozapis, a zapisy idą po kolei", async () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const edZapis = vm.runInContext(kod.match(/^function edZapis\(.*?^}/ms)[0] + "\n;edZapis", vm.createContext({ Promise }));
+  const proj = { current: "a" }, baza = { current: 1 }, brudny = { current: true }, wyslane = [];
+  let pusc;
+  const z = edZapis((tresc, mtime) => { wyslane.push([tresc, mtime]); return new Promise((ok) => { pusc = () => ok({ mtime: mtime + 1 }); }); },
+    proj, baza, brudny);
+  const chwila = () => new Promise((ok) => setTimeout(ok, 0));
+  z.teraz();                                             // autozapis w drodze
+  await chwila();
+  proj.current = "b";                                    // zmiana tuż przed zamknięciem
+  const koniec = z.zalegly();
+  pusc(); await chwila();
+  assert.strictEqual(brudny.current, true, "zmiana w trakcie zapisu jest dalej niezapisana");
+  pusc(); await koniec;
+  assert.strictEqual(JSON.stringify(wyslane), JSON.stringify([["a", 1], ["b", 2]]));
+  assert.strictEqual(brudny.current, false);
+  assert.strictEqual(z.zalegly(), null, "bez zmian nic nie wysyła");
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];

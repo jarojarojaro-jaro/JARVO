@@ -31,6 +31,22 @@ function strefyUI(W, H, pf) {
 const strefyKolizja = (box, W, H, pf) => strefyUI(W, H, pf)
   .filter((s) => box.x0 < s.x1 && box.x1 > s.x0 && box.y0 < s.y1 && box.y1 > s.y0).map((s) => s.k);
 
+// Zapisy projektu idą jeden po drugim, bo podstawą następnego jest mtime poprzedniego. `zalegly()` wysyła zmianę,
+// na którą autozapis (1,2 s) jeszcze czeka: zamknięcie edytora gubiło ją, choć przycisk obiecuje zapis (audyt 24.12).
+function edZapis(wyslij, projRef, baseRef, dirtyRef) {
+  let ostatni = Promise.resolve();
+  const teraz = (force) => {
+    ostatni = ostatni.catch(() => {}).then(async () => {
+      const tresc = projRef.current;
+      const r = await wyslij(tresc, baseRef.current, force);
+      if (r && r.mtime) baseRef.current = r.mtime;
+      dirtyRef.current = projRef.current !== tresc;
+    });
+    return ostatni;
+  };
+  return { teraz, zalegly: () => (dirtyRef.current ? teraz().catch(() => {}) : null) };
+}
+
 // Klip o innych proporcjach niż kadr: czarne pasy, rozmyte tło z tego samego ujęcia albo wypełnienie (przycięcie).
 const ED_FITS = [["contain", "Pasy", "Bars"], ["blur", "Rozmyte tło", "Blurred"], ["cover", "Wypełnij", "Fill"]];
 const ED_STYLES = [["shadow", "Cień", "Shadow"], ["box", "Tło", "Box"], ["outline", "Obrys", "Outline"], ["plain", "Zwykły", "Plain"]];
@@ -1333,11 +1349,7 @@ function VideoEditor({ path, onClose }) {
     dirtyRef.current = true;
     setSaved(L("zmiany…", "changes…"));
     const id = setTimeout(() => {
-      api.editSave(path, p, baseRef.current).then((r) => {
-        if (r && r.mtime) baseRef.current = r.mtime;
-        dirtyRef.current = false;
-        setSaved(L("zapisano", "saved"));
-      }).catch((e) => {
+      saveNow().catch((e) => {
         if (e.conflict) {
           setSaved("");
           api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
@@ -1349,19 +1361,21 @@ function VideoEditor({ path, onClose }) {
     return () => clearTimeout(id);
   }, [p, conflict]);
   // zapis „teraz” (np. przed prośbą do agenta) tą samą drogą co autozapis: edytor zna wersję, którą sam zapisał
-  async function saveNow() {
-    const r = await api.editSave(path, projRef.current, baseRef.current);
-    if (r && r.mtime) baseRef.current = r.mtime;
-    dirtyRef.current = false;
-    setSaved(L("zapisano", "saved"));
+  const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef), [path]);
+  async function saveNow(force) {
+    await zapis.teraz(force);
+    if (!dirtyRef.current) setSaved(L("zapisano", "saved"));
   }
   async function keepMine() {
-    const r = await api.editSave(path, projRef.current, baseRef.current, true);
-    if (r && r.mtime) baseRef.current = r.mtime;
-    dirtyRef.current = false;
+    await saveNow(true);
     setConflict(null);
-    setSaved(L("zapisano", "saved"));
   }
+  // zamknięcie edytora i schowana karta nie czekają na autozapis
+  useEffect(() => {
+    const schowana = () => { if (document.hidden) zapis.zalegly(); };
+    document.addEventListener("visibilitychange", schowana);
+    return () => { document.removeEventListener("visibilitychange", schowana); zapis.zalegly(); };
+  }, [zapis]);
 
   const total = p ? projTotal(p) : 0;
   const segs = p ? layoutClips(p.clips) : [];
