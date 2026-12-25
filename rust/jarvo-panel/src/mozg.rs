@@ -763,11 +763,13 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
     let modele = modele_flota(&k.flota).map_err(|()| BladOperacji::Wewnetrzny)?;
     let zestawy = zestawy_flota(modele).map_err(|()| BladOperacji::Wewnetrzny)?;
     let z_floty = zestawy.is_some_and(|m| m.contains_key(id.as_str()));
-    // domyślny z budowy floty nie zna przełączenia zrobionego po niej
-    let ten_sam = match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
-        Some(wybrany) => wybrany == id,
-        None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
-    };
+    // domyślny z budowy floty nie zna przełączenia zrobionego po niej, a zapisany wybór nie zna modelu lokalnego
+    // (`wlacz_local_ai` zmienia same profile), więc rozstrzyga też to, na czym Jarvo naprawdę pracuje
+    let ten_sam = dostawca_profilu(&k.home.join("profiles").join("jarvo")).0 == id
+        && match wybrany_dostawca(&k.stan_wyboru, k.build_json.as_deref()) {
+            Some(wybrany) => wybrany == id,
+            None => modele.and_then(|m| m.get("domyslny")).is_some_and(|v| v == &id_val),
+        };
     (|| -> Result<(), BladOperacji> {
         let zmienna = match obj.get("zmienna") {
             Some(Value::String(s)) => s.as_str(),
@@ -2278,6 +2280,14 @@ mod testy {
         let para = |p: &str, m: &str| (p.to_owned(), m.to_owned());
         // nowy klucz obecnego dostawcy nie rusza modeli ustawionych przez właściciela
         assert_eq!(klucz("a", "a"), para("a", "a-moj-wybor"));
+        assert_eq!(klucz("b", "a"), para("b", "b-mocny"));
+        // model lokalny przejmuje flotę bez zmiany zapisanego wyboru: klucz tego samego dostawcy wraca do chmury
+        let lokalny = || fs::write(&profil, "model:\n  provider: local-ai\n  default: qwen\n").unwrap();
+        lokalny();
+        assert_eq!(klucz("b", "a"), para("b", "b-mocny"), "dostawca wybrany w aplikacji");
+        fs::remove_file(dom.join("dostawca-modeli.json")).unwrap();
+        lokalny();
+        assert_eq!(klucz("a", "a"), para("a", "a-mocny"), "dostawca z budowy floty");
         assert_eq!(klucz("b", "a"), para("b", "b-mocny"));
         assert_eq!(klucz("a", "a"), para("a", "a-mocny"));
         // budowa z innym JARVO_MODEL_PROVIDER unieważnia wybór z aplikacji: liczy się dostawca z budowy

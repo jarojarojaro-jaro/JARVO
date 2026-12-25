@@ -14,6 +14,7 @@
 - Zakodowane polecenie PowerShella (`-EncodedCommand`) strażnik odczytuje i sprawdza, zanim coś skasuje albo zabije Jarva.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
+- Klucz API podany, gdy agenci pracują na modelu z tego komputera, przełącza ich z powrotem do chmury, także u tego samego dostawcy co wcześniej.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
 - Serwer modeli z kluczem: `jarvo local-ai status` podaje zapisany klucz, a przy złym mówi o kluczu, nie „serwer nie odpowiada”.
 - Gdy lista zadań agentów jest nieczytelna, zmiana modelu lokalnego nie restartuje bramy w środku ich pracy.
