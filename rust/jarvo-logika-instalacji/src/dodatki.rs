@@ -26,19 +26,6 @@ use jarvo_fundament::sciezki::{self, Uklad};
 /// Nazwa polecenia w komunikatach.
 pub const POLECENIE: &str = "jarvo dodatki";
 
-/// Nazwa polecenia w parserze argparse.
-pub const NAZWA_POLECENIA: &str = "dodatki";
-/// Pomoc polecenia `jarvo dodatki`.
-pub const POMOC_POLECENIA: &str = "dodatki lekkiej instalacji: lista albo doinstalowanie (ocr, lektor, media…)";
-/// Opis polecenia `jarvo dodatki`.
-pub const OPIS_POLECENIA: &str = "Bez nazw: profil instalacji i dodatki z miejscem na dysku. Z nazwami albo \
-                                  --wszystkie: doinstalowanie bez ponownej instalacji (instalator aktywnej wersji \
-                                  z opcjami tej instalacji; wybór zostaje na `jarvo update`).";
-/// Pomoc argumentu `nazwy`.
-pub const POMOC_NAZW: &str = "dodatki do doinstalowania (lista: jarvo dodatki)";
-/// Pomoc argumentu `--wszystkie`.
-pub const POMOC_WSZYSTKIE: &str = "wszystkie dodatki (także te, które dojdą w nowych wersjach)";
-
 /// Czy błąd jest połykany przez `stan` (`except (OSError, ValueError, KeyError)` w Pythonie).
 pub trait BladZaleznosci {
     /// Czy `stan` ma wrócić z częściowym wynikiem zamiast błędu.
@@ -131,20 +118,6 @@ pub trait Zaleznosci {
 
     /// `print(tekst[, file=sys.stderr][, flush=True])`.
     fn wypisz(&mut self, tekst: &str, blad: bool, flush: bool) -> Result<(), Self::Blad>;
-}
-
-/// Budowanie parsera argparse polecenia `jarvo dodatki` (w wiązaniu PyO3 prawdziwy argparse).
-pub trait BudowniczyPolecenia {
-    type Blad;
-
-    /// `sub.add_parser(nazwa, help=help, description=opis)`.
-    fn dodaj_parser(&mut self, nazwa: &str, help: &str, opis: &str) -> Result<(), Self::Blad>;
-    /// `parser.add_argument(nazwa, nargs=nargs, metavar=metavar, help=help)`.
-    fn dodaj_nazwy(&mut self, nazwa: &str, nargs: &str, metavar: &str, help: &str) -> Result<(), Self::Blad>;
-    /// `parser.add_argument(nazwa, action=action, help=help)`.
-    fn dodaj_wszystkie(&mut self, nazwa: &str, action: &str, help: &str) -> Result<(), Self::Blad>;
-    /// `parser.set_defaults(funkcja=polecenie)`.
-    fn ustaw_funkcje(&mut self) -> Result<(), Self::Blad>;
 }
 
 fn w_blad<I: Zaleznosci>(blad: Blad) -> I::Blad {
@@ -556,14 +529,6 @@ pub fn polecenie<I: Zaleznosci>(u: &Uklad, nazwy_arg: &[String], wszystkie: bool
     Ok(kod)
 }
 
-/// Dodaje polecenie `jarvo dodatki` do parsera argparse.
-pub fn dodaj_polecenia<B: BudowniczyPolecenia>(sub: &mut B) -> Result<(), B::Blad> {
-    sub.dodaj_parser(NAZWA_POLECENIA, POMOC_POLECENIA, OPIS_POLECENIA)?;
-    sub.dodaj_nazwy("nazwy", "*", "nazwa", POMOC_NAZW)?;
-    sub.dodaj_wszystkie("--wszystkie", "store_true", POMOC_WSZYSTKIE)?;
-    sub.ustaw_funkcje()
-}
-
 #[cfg(test)]
 mod testy {
     use super::*;
@@ -843,73 +808,5 @@ mod testy {
                 "Ta wersja Jarva nie ma dodatków lekkiej instalacji.",
             ]
         );
-    }
-
-    #[derive(Default)]
-    struct BudowniczyAtrapa {
-        parser: Option<(String, String, String)>,
-        nazwy: Option<(String, String, String, String)>,
-        wszystkie: Option<(String, String, String)>,
-        funkcja: bool,
-    }
-
-    impl BudowniczyPolecenia for BudowniczyAtrapa {
-        type Blad = ();
-
-        fn dodaj_parser(&mut self, nazwa: &str, help: &str, opis: &str) -> Result<(), ()> {
-            self.parser = Some((nazwa.to_owned(), help.to_owned(), opis.to_owned()));
-            Ok(())
-        }
-
-        fn dodaj_nazwy(&mut self, nazwa: &str, nargs: &str, metavar: &str, help: &str) -> Result<(), ()> {
-            self.nazwy = Some((nazwa.to_owned(), nargs.to_owned(), metavar.to_owned(), help.to_owned()));
-            Ok(())
-        }
-
-        fn dodaj_wszystkie(&mut self, nazwa: &str, action: &str, help: &str) -> Result<(), ()> {
-            self.wszystkie = Some((nazwa.to_owned(), action.to_owned(), help.to_owned()));
-            Ok(())
-        }
-
-        fn ustaw_funkcje(&mut self) -> Result<(), ()> {
-            self.funkcja = true;
-            Ok(())
-        }
-    }
-
-    #[test]
-    fn dodaj_polecenia_ma_teksty_i_argumenty() {
-        let mut b = BudowniczyAtrapa::default();
-        dodaj_polecenia(&mut b).unwrap();
-        assert_eq!(
-            b.parser,
-            Some((
-                "dodatki".to_owned(),
-                "dodatki lekkiej instalacji: lista albo doinstalowanie (ocr, lektor, media…)".to_owned(),
-                "Bez nazw: profil instalacji i dodatki z miejscem na dysku. Z nazwami albo --wszystkie: \
-                 doinstalowanie bez ponownej instalacji (instalator aktywnej wersji z opcjami tej instalacji; \
-                 wybór zostaje na `jarvo update`)."
-                    .to_owned(),
-            ))
-        );
-        assert_eq!(
-            b.nazwy,
-            Some((
-                "nazwy".to_owned(),
-                "*".to_owned(),
-                "nazwa".to_owned(),
-                "dodatki do doinstalowania (lista: jarvo dodatki)".to_owned(),
-            ))
-        );
-        assert_eq!(
-            b.wszystkie,
-            Some((
-                "--wszystkie".to_owned(),
-                "store_true".to_owned(),
-                "wszystkie dodatki (także te, które dojdą w nowych wersjach)".to_owned(),
-            ))
-        );
-        assert!(b.funkcja);
-        assert_eq!(POLECENIE, "jarvo dodatki");
     }
 }
