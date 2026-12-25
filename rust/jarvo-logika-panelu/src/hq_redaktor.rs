@@ -2523,6 +2523,7 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
     }
     nowa.zrodla = zrodla;
     nowa.praca.clone_from(&stara.praca);
+    nowa.odebrana = stara.odebrana;
     if nowa.link.is_none() {
         nowa.link.clone_from(&stara.link);
     }
@@ -2706,6 +2707,21 @@ mod testy {
     }
 
     const TERAZ: f64 = 1_798_104_000.0;
+
+    #[test]
+    fn przeczytana_praca_zostaje_przeczytana_po_nowym_raporcie() {
+        let stara = Karta {
+            praca: vec![Praca {
+                klucz: "klucz-0001".to_owned(),
+                at: TERAZ - 7200.0,
+            }],
+            odebrana: true,
+            ..Karta::default()
+        };
+        let mut nowa = Karta::default();
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert!(nowa.odebrana && nowa.praca == stara.praca);
+    }
 
     #[test]
     fn sito_odrzuca_te_same_linie_z_innymi_liczbami() {
