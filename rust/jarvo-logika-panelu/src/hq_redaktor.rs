@@ -361,6 +361,10 @@ static CZEKA_NA_ZGODE: LazyLock<Regex> = LazyLock::new(|| {
         .expect("stały wzorzec")
 });
 static ADRES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"https?://[^\s)>\]„”,]+").expect("stały wzorzec"));
+/// Adres z prawdziwą domeną, a nie szablon „https://<nazwa>”.
+static PRAWDZIWY_ADRES: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^https?://(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d{1,5})?(?:[/?#]|$)").expect("stały wzorzec")
+});
 /// Prośba agenta o coś, do czego trzeba ręki albo tożsamości właściciela.
 static PROSBA_O_REKE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)h?captch|kod\w* (?:sms|z maila|logowania|weryf)|\bkyc\b|weryfikacj\w+ tożsam|konta? pi\b|podłącz\w* (?:telefon|do)|naładuj")
@@ -1969,6 +1973,7 @@ pub fn link_pytania(p: &Pytanie, zrodla: &[&str]) -> Option<String> {
     wiersz
         .and_then(|(_, l)| ADRES.find(l))
         .map(|m| m.as_str().trim_end_matches(['.', ';', ':']).to_owned())
+        .filter(|a| PRAWDZIWY_ADRES.is_match(a))
         .or_else(|| {
             STRONY
                 .iter()
@@ -3020,6 +3025,23 @@ mod testy {
             ("zapis", "Czy zapisać nas na Sarvam?", false),
         ] {
             assert_eq!(nalezy_do_niego(powod, pytanie), jego, "{powod}: {pytanie}");
+        }
+    }
+
+    #[test]
+    fn link_przy_pytaniu_to_prawdziwy_adres() {
+        let p = Pytanie {
+            t: Tekst {
+                pl: "Czy klikniesz potwierdzenie konta Himalayas?".to_owned(),
+                en: String::new(),
+            },
+            powod: "reka".to_owned(),
+            ..Pytanie::default()
+        };
+        let link = |adres: &str| link_pytania(&p, &[&format!("Kliknij potwierdzenie konta Himalayas: {adres}")]);
+        assert_eq!(link("https://himalayas.app/confirm?x=1.").as_deref(), Some("https://himalayas.app/confirm?x=1"));
+        for zly in ["https://<nazwa>.app/confirm", "https://[::zly", "https://exa%mple.com/", "https://:443/a"] {
+            assert_eq!(link(zly), None, "{zly}");
         }
     }
 

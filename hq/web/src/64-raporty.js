@@ -532,7 +532,7 @@ function PytanieAkt({ k, nry, rozmowca, kto, termin }) {
         ${rozmowca && html`<small>${T(wDrodze ? "akt.wysylam" : "akt.wyslane", { kto: nazwaRozmowcy(rozmowca) })}</small>`}
         ${wDrodze && html`<${Przycisk} rodzaj="cichy" onClick=${() => Odpowiedzi.cofnij(k, nry)}>${T("akt.cofnij")}</${Przycisk}>`}</p>`
       : html`${potem && html`<p class="j-akt-potem">${T(p.dane ? "akt.po_podaniu" : p.powod === "reka" ? "akt.po_zrobieniu" : "akt.po_tak", { co: potem })}</p>`}
-      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: new URL(p.link).hostname.replace(/^www\./, "") })}<${Ikona} n="ext" r=${14}/></a></p>`}
+      ${p.link && html`<p class="j-akt-gdzie"><a href=${p.link} target="_blank" rel="noopener noreferrer">${T("akt.gdzie", { gdzie: p.link.replace(/^https?:\/\/(?:www\.)?([^/?#:]*).*$/, "$1") })}<${Ikona} n="ext" r=${14}/></a></p>`}
       ${pisze ? html`<form class="j-akt-pisz" onSubmit=${(e) => { e.preventDefault(); if (tekst.trim()) daj(tekst.trim()); }}>
           <textarea ref=${pole} rows=${nry.length + 1} aria-label=${T("akt.pole")} placeholder=${T("akt.pole")} value=${tekst} onInput=${(e) => setTekst(e.target.value)}
             onKeyDown=${(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && tekst.trim()) { e.preventDefault(); daj(tekst.trim()); } if (e.key === "Escape") { e.stopPropagation(); setPisze(false); } }}></textarea>
