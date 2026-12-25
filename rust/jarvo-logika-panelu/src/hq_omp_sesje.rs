@@ -1640,14 +1640,12 @@ pub fn nadawca_sygnalu(w: &Wpis, pid: i64, od: f64) -> Result<Option<String>, Bl
     let mut wynik = None;
     let szukany = format!("{pid} od ");
     for linia in tekst.split('\n') {
-        if linia.len() < 19 {
+        let Some((data, reszta)) = linia.split_at_checked(19) else {
             continue;
-        }
-        let data = &linia[..19];
+        };
         let Some(czas) = czas_z_napisu(data) else {
             continue;
         };
-        let reszta = &linia[19..];
         let Some(po_sygnal) = reszta.strip_prefix(" sygnał ") else {
             continue;
         };
@@ -4313,6 +4311,20 @@ mod testy {
         assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
         let wynik2 = nadawca_sygnalu(&w, 999, 0.0).unwrap();
         assert_eq!(wynik2, None);
+    }
+
+    /// Odczyt ostatnich 256 KB może zacząć się w środku linii, więc 19. bajt bywa w środku polskiej litery.
+    #[test]
+    fn polska_litera_na_granicy_daty_nie_wywraca_odczytu_logu() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        fs::write(
+            skrzynka_path(&w).unwrap().join("sesja.log"),
+            "ąąąąąąąąąąąą\n2026-12-21 10:05:00 sygnał SIGKILL dla omp 123 od inny (pid 1: x): powód\n",
+        )
+        .unwrap();
+        let wynik = nadawca_sygnalu(&w, 123, 0.0).unwrap();
+        assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
     }
 
     #[test]
