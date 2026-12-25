@@ -13,6 +13,7 @@
 - Polecenia Windows ze sklejonymi opcjami (`rd /s/q`, `del /f/s/q`) strażnik ocenia tak samo jak z opcjami osobno.
 - Zakodowane polecenie PowerShella (`-EncodedCommand`) strażnik odczytuje i sprawdza, zanim coś skasuje albo zabije Jarva.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
+- Pierwsze spotkanie czeka, aż instalacja modelu naprawdę się skończy, więc mówi też o włączonym porannym briefie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Klucz API podany, gdy agenci pracują na modelu z tego komputera, przełącza ich z powrotem do chmury, także u tego samego dostawcy co wcześniej.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
