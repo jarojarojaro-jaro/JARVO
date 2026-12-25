@@ -1607,7 +1607,7 @@ static RE_EDYCJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"-edycja(-\d+)?
 static RE_SILENCE_START: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").unwrap());
 static RE_SILENCE_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").unwrap());
 static RE_TAG: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
-static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n\s*\n").unwrap());
+static RE_BLOK_SRT: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"\n\s*\n")).unwrap());
 static RE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\w+").unwrap());
 static RE_NIE_WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w]")).unwrap());
 static RE_NAZWA_PLIKU: LazyLock<Regex> = LazyLock::new(|| Regex::new(&wzor_py(r"[^\w-]+")).unwrap());
@@ -7039,11 +7039,11 @@ pub fn parse_progress(chunk: &str) -> Option<f64> {
 
 pub fn srt_sec(tekst: &str) -> Option<f64> {
     let c = RE_SRT_TIME.captures(tekst)?;
-    let h: i64 = c.get(1)?.as_str().parse().ok()?;
-    let mi: i64 = c.get(2)?.as_str().parse().ok()?;
-    let se: i64 = c.get(3)?.as_str().parse().ok()?;
+    let h: i64 = parsuj(c.get(1)?.as_str())?;
+    let mi: i64 = parsuj(c.get(2)?.as_str())?;
+    let se: i64 = parsuj(c.get(3)?.as_str())?;
     let ms_s = c.get(4)?.as_str();
-    let ms = format!("{ms_s:0<3}").parse::<i64>().ok()?;
+    let ms: i64 = parsuj(&format!("{ms_s:0<3}"))?;
     Some(h as f64 * 3600.0 + mi as f64 * 60.0 + se as f64 + ms as f64 / 1000.0)
 }
 

@@ -3,7 +3,6 @@
 //! `/edit/zmiana`, `GET /edit/stamp`, `/edit/nazywo`, `/edit/srt` i `POST /edit/napisy`. Rodzic dokłada prefiks,
 //! klucz panelu i CSRF zapisu. Stan pamięci (probe, stamp, kanban, NaZywo) wspólny dla sesji edytora jak w Pythonie.
 
-use jarvo_wideo::edytor::TONEMAP;
 use crate::linki::jako_posix;
 use crate::pliki::{parametry_zapytania, sufiks_pythona};
 use jarvo_fundament::wspolne::NAZYWO_ETAPY;
@@ -35,6 +34,7 @@ use jarvo_fundament::tekst;
 use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_hq_core::{self, PolaczenieRo};
 use jarvo_logika_panelu::hq_sciezki;
+use jarvo_wideo::edytor::{self, Dane, NAPIS_LINIE, NAPIS_ZNAKI, NAPIS_ZNAKI_PION, TONEMAP, ZasadyNapisy, json_z_dane};
 use regex::Regex;
 use serde_json::{Map, Number, Value, json};
 use unicode_normalization::UnicodeNormalization;
@@ -88,32 +88,6 @@ const RECENZJA_DECYZJE: [(&str, &str); 3] = [
 ];
 const ZADANIE_KONIEC: [&str; 2] = ["done", "archived"];
 
-const NAPIS_ZNAKI: usize = 42;
-const NAPIS_ZNAKI_PION: usize = 22;
-const NAPIS_LINIE: usize = 2;
-pub(crate) const NAPIS_CPS: f64 = 17.0;
-pub(crate) const NAPIS_MIN: f64 = 0.83;
-pub(crate) const NAPIS_MAX: f64 = 7.0;
-const NAPIS_PRZERWA: i128 = 2;
-const NAPIS_DOMKNIJ: i128 = 12;
-pub(crate) const NAPIS_PAUZA: f64 = 0.8;
-pub(crate) const NAPIS_WEJSCIE: f64 = 0.25;
-pub(crate) const NAPIS_WYJSCIE: f64 = 0.5;
-
-const NIE_NA_KONCU: &[&str] = &[
-    "a", "i", "o", "u", "w", "z", "we", "ze", "do", "na", "od", "po", "za", "ku", "przy", "przez", "pod", "nad", "bez",
-    "dla", "przed", "między", "oraz", "lub", "albo", "ani", "czy", "ale", "lecz", "że", "żeby", "aby", "bo", "by",
-    "gdy", "kiedy", "jeśli", "jeżeli", "niż", "jak", "nie", "który", "która", "które", "którzy", "którego", "której",
-    "którym", "an", "the", "of", "to", "in", "on", "at", "for", "with", "from", "by", "into", "onto", "about", "as",
-    "and", "or", "nor", "but", "if", "than", "that", "who", "which", "whose", "when", "where", "while", "because",
-    "until", "since", "my", "your", "his", "her", "its", "our", "their",
-];
-const NOWA_FRAZA: &[&str] = &[
-    "a", "i", "ale", "bo", "że", "żeby", "aby", "gdy", "kiedy", "jeśli", "który", "która", "które", "którzy", "oraz",
-    "lub", "albo", "czyli", "and", "but", "or", "because", "so", "when", "while", "if", "which", "who", "that",
-    "where", "although",
-];
-
 const NAZYWO_SPOCZYNEK: f64 = 4.0;
 const NAZYWO_GLEBIA: usize = 3;
 const VIDEO_EXT_BEZ_KROPKI: [&str; 5] = ["mp4", "webm", "mov", "mkv", "m4v"];
@@ -130,10 +104,6 @@ type WpisKanbana = (KluczKanbana, Option<Value>);
 static ZADANIA_KANBANA: LazyLock<Mutex<HashMap<String, WpisKanbana>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 static NAZYWO: LazyLock<Mutex<NaZywo>> = LazyLock::new(|| Mutex::new(NaZywo::default()));
 
-static PRZECINEK_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"[,;:–—]["'”»)\]]*(?:\n?\z)"#).unwrap());
-static KONIEC_ZDANIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[.!?…](?:\n?\z)").unwrap());
-static FILLER_RE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\A(?:y+|e+|ee+m*|m+|h?m+|ym+|em+|uh+m*|um+|eh+m*|ah+|yhm+|mhm+)\z").unwrap());
 pub(crate) fn rozgrzej() {
     let _ = (&*ROBOCZE_RE, &*UCHYLENIE_RE, &*NAZYWO_KONTROLA_RE, &*NAZYWO_CIECIE_RE);
     let _ = (&*SEKRETY_RE, &*HASLO_RE, &*API_KEY_RE);
@@ -147,9 +117,6 @@ static ROBOCZE_RE: LazyLock<FancyRegex> = LazyLock::new(|| {
     .build()
     .unwrap()
 });
-static SRT_TIME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(\d+):(\d{2}):(\d{2})[,.](\d{1,3})").unwrap());
-static SRT_SPLIT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n[\s\x1c-\x1f]*\n").unwrap());
-static SRT_TAG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"<[^>]+>").unwrap());
 static ED_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\A(.*?)(?: \(×(\d+)\))?\z").unwrap());
 static W_POWTORZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\s\x1c-\x1f]*\(×(\d+)\)(?:\n?\z)").unwrap());
 static ZAPIS_ORZECZENIA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"; zapis=(\d+)\)(?:\n?\z)").unwrap());
@@ -564,34 +531,6 @@ fn py_round_int(x: f64) -> Result<i128, String> {
         return Err("cannot convert float infinity to integer".to_owned());
     }
     Ok(zaokr as i128)
-}
-
-fn py_ceil(x: f64) -> Result<i128, String> {
-    if x.is_nan() {
-        return Err("cannot convert float NaN to integer".to_owned());
-    }
-    if x.is_infinite() {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    let z = x.ceil();
-    if z < i128::MIN as f64 || z > i128::MAX as f64 {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    Ok(z as i128)
-}
-
-fn py_floor(x: f64) -> Result<i128, String> {
-    if x.is_nan() {
-        return Err("cannot convert float NaN to integer".to_owned());
-    }
-    if x.is_infinite() {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    let z = x.floor();
-    if z < i128::MIN as f64 || z > i128::MAX as f64 {
-        return Err("cannot convert float infinity to integer".to_owned());
-    }
-    Ok(z as i128)
 }
 
 fn py_mod_360(x: i128) -> i128 {
@@ -1362,9 +1301,9 @@ async fn edit_srt(State(stan): State<Stan>, request: Request) -> Response {
 
 fn srt_z_pliku(p: &Path) -> Result<Value, ()> {
     let tekst = czytaj_lossy_py(p).map_err(|_| ())?;
-    let captions = parse_srt(&tekst).map_err(|_| ())?;
+    let captions = json_z_dane(&Dane::List(edytor::parse_srt(&tekst, 5000)));
     let mut m = Map::new();
-    m.insert("captions".to_owned(), Value::Array(captions));
+    m.insert("captions".to_owned(), captions);
     Ok(Value::Object(m))
 }
 
@@ -3345,443 +3284,6 @@ fn zadanie_kanbana(home: &Path, tid: &str) -> Result<Option<Value>, ()> {
 
 // ------------------------------------------------------------------------------------------- napisy
 
-fn is_filler(word: &str) -> bool {
-    let w: String = word.to_lowercase().chars().filter(|&c| jest_word(c)).collect();
-    !w.is_empty() && FILLER_RE.is_match(&w)
-}
-
-fn rdzen_slowo(word: &str) -> String {
-    word.to_lowercase().chars().filter(|&c| jest_word(c)).collect()
-}
-
-fn koszt_podzialu(slowo: &str, nastepne: Option<&str>) -> f64 {
-    if KONIEC_ZDANIA_RE.is_match(slowo) {
-        return 0.0;
-    }
-    if PRZECINEK_RE.is_match(slowo) {
-        return 0.4;
-    }
-    let r = rdzen_slowo(slowo);
-    if NIE_NA_KONCU.contains(&r.as_str()) {
-        return 6.0;
-    }
-    if let Some(n) = nastepne {
-        let rn = rdzen_slowo(n);
-        if NOWA_FRAZA.contains(&rn.as_str()) {
-            return 0.8;
-        }
-    }
-    1.5
-}
-
-fn podzial_linii(
-    p: &[i128],
-    kp: &[f64],
-    i: usize,
-    j: usize,
-    max_znaki: usize,
-    max_linii: usize,
-) -> Option<(usize, f64)> {
-    let znaki = p[j] - p[i] + (j - i - 1) as i128;
-    if znaki <= max_znaki as i128 {
-        return Some((0, 0.0));
-    }
-    if max_linii < 2 {
-        return None;
-    }
-    let mut best: Option<(usize, f64)> = None;
-    for k in (i + 1)..j {
-        let g = p[k] - p[i] + (k - i - 1) as i128;
-        let d = p[j] - p[k] + (j - k - 1) as i128;
-        if g > max_znaki as i128 || d > max_znaki as i128 {
-            continue;
-        }
-        let diff = (g - d).abs() as f64;
-        let kara = if g > d { 0.15 } else { 0.0 };
-        let koszt = kp[k] + 0.6 * diff / (max_znaki as f64) + kara;
-        if best.is_none_or(|(_, b)| koszt < b) {
-            best = Some((k, koszt));
-        }
-    }
-    best
-}
-
-fn py_max_f64(a: f64, b: f64) -> f64 {
-    if b > a { b } else { a }
-}
-
-fn py_min_i128(a: i128, b: i128) -> i128 {
-    if b < a { b } else { a }
-}
-
-fn py_max_i128(a: i128, b: i128) -> i128 {
-    if b > a { b } else { a }
-}
-
-fn lines_from_words(
-    words: &[(f64, f64, String)],
-    max_chars: usize,
-    max_lines: usize,
-    fps: f64,
-    ciecia: &[f64],
-) -> Result<Vec<Value>, String> {
-    let max_gap = NAPIS_PAUZA;
-    let max_dur = NAPIS_MAX;
-    let cps = NAPIS_CPS;
-    let min_dur = NAPIS_MIN;
-    let ws: Vec<(f64, f64, String, bool)> = words
-        .iter()
-        .filter(|(_, _, t)| !is_filler(t))
-        .map(|(a, b, t)| (*a, *b, t.clone(), false))
-        .collect();
-    let n = ws.len();
-    if n == 0 {
-        return Ok(Vec::new());
-    }
-    let mut cuts: Vec<f64> = ciecia.to_vec();
-    cuts.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    let mut wymuszony = vec![false; n + 1];
-    wymuszony[n] = true;
-    let mut ci = 0usize;
-    for (idx, para) in ws.windows(2).enumerate() {
-        let k = idx + 1;
-        let a = &para[0];
-        let b = &para[1];
-        let srodek_a = (a.0 + a.1) / 2.0;
-        while ci < cuts.len() && cuts[ci] <= srodek_a {
-            ci += 1;
-        }
-        let rdzen_a = rdzen_slowo(&a.2);
-        let pauza = if NIE_NA_KONCU.contains(&rdzen_a.as_str()) && !PRZECINEK_RE.is_match(&a.2) {
-            max_gap * 2.5
-        } else {
-            max_gap
-        };
-        let srodek_b = (b.0 + b.1) / 2.0;
-        wymuszony[k] = b.0 - a.1 > pauza || a.3 || (ci < cuts.len() && cuts[ci] <= srodek_b);
-    }
-    let mut p: Vec<i128> = vec![0];
-    for w in &ws {
-        let ostatni = *p.last().unwrap();
-        p.push(ostatni + w.2.chars().count() as i128);
-    }
-    let mut kp = vec![0.0; n + 1];
-    for (idx, para) in ws.windows(2).enumerate() {
-        kp[idx + 1] = koszt_podzialu(&para[0].2, Some(&para[1].2));
-    }
-    let zdanie: Vec<bool> = ws.iter().map(|w| KONIEC_ZDANIA_RE.is_match(&w.2)).collect();
-    let limit_znakow = (max_chars * max_lines + max_lines - 1) as i128;
-    let mut best: Vec<Option<(f64, isize, usize)>> = vec![None; n + 1];
-    best[0] = Some((0.0, -1, 0));
-    for i in 0..n {
-        let Some((base_koszt, _, _)) = best[i] else {
-            continue;
-        };
-        let mut zdania: i64 = 0;
-        for j in (i + 1)..=n {
-            let znaki = p[j] - p[i] + (j - i - 1) as i128;
-            if j - i > 1 {
-                if znaki > limit_znakow || ws[j - 1].1 - ws[i].0 > max_dur {
-                    break;
-                }
-                if zdanie[j - 2] {
-                    zdania += 1;
-                }
-            }
-            let podz = match podzial_linii(&p, &kp, i, j, max_chars, max_lines) {
-                Some(x) => x,
-                None => {
-                    if j - i > 1 {
-                        break;
-                    }
-                    (0, 10.0)
-                }
-            };
-            let koniec = if j < n { ws[j].0 } else { ws[j - 1].1 + 1.0 };
-            let gora = ws[i].0 + max_dur;
-            let koniec_eff = if gora < koniec { gora } else { koniec };
-            let czas = koniec_eff - ws[i].0;
-            let tempo_arg = znaki as f64 / py_max_f64(czas, 1e-3);
-            let nadmiar = py_max_f64(0.0, tempo_arg - cps);
-            let mut koszt = base_koszt + 1.0 + podz.1 + 2.0 * nadmiar / cps + 1.2 * zdania as f64;
-            if j < n && !wymuszony[j] {
-                koszt += kp[j];
-            }
-            if j - i == 1 && i != 0 && !wymuszony[i] && !wymuszony[j] {
-                koszt += 1.5;
-            }
-            if best[j].is_none_or(|(b, _, _)| koszt < b) {
-                best[j] = Some((koszt, i as isize, podz.0));
-            }
-            if wymuszony[j] {
-                break;
-            }
-        }
-    }
-    struct Grupa {
-        i: usize,
-        j: usize,
-        linie: Vec<String>,
-    }
-    let mut grupy: Vec<Grupa> = Vec::new();
-    let mut j = n;
-    while j > 0 {
-        let Some((_, i_raw, k)) = best[j] else {
-            return Err("cannot convert float NaN to integer".to_owned());
-        };
-        let i = i_raw as usize;
-        let toks: Vec<&str> = ws[i..j].iter().map(|w| w.2.as_str()).collect();
-        let linie = if k == 0 {
-            vec![toks.join(" ")]
-        } else {
-            let split = k - i;
-            vec![toks[..split].join(" "), toks[split..].join(" ")]
-        };
-        grupy.push(Grupa { i, j, linie });
-        j = i;
-    }
-    grupy.reverse();
-    let f = fps;
-    let g: i128 = if max_lines > 1 { NAPIS_PRZERWA } else { 0 };
-    let dom: i128 = NAPIS_DOMKNIJ;
-    let mut cf: Vec<i128> = Vec::with_capacity(cuts.len());
-    for c in &cuts {
-        cf.push(py_round_int(c * f)?);
-    }
-    let max_f = py_round_int(max_dur * f)?;
-    let mut wej: Vec<(i128, i128)> = Vec::with_capacity(grupy.len());
-    for gr in &grupy {
-        let w0 = ws[gr.i].0;
-        wej.push((
-            py_ceil((w0 - NAPIS_WEJSCIE) * f - 1e-6)?,
-            py_floor((w0 + NAPIS_WEJSCIE) * f + 1e-6)?,
-        ));
-    }
-    let mut wyj: Vec<i128> = Vec::with_capacity(grupy.len());
-    for gr in &grupy {
-        let w_end = ws[gr.j - 1].1;
-        wyj.push(py_floor((w_end + NAPIS_WYJSCIE) * f + 1e-6)?);
-    }
-    let mut s_f: Vec<i128> = Vec::with_capacity(grupy.len());
-    for (k, gr) in grupy.iter().enumerate() {
-        let s = py_round_int(ws[gr.i].0 * f)?;
-        let srodek = (ws[gr.i].0 + ws[gr.i].1) / 2.0 * f;
-        let mut c = None;
-        for &cc in &cf {
-            if s < cc && cc <= s + g && (cc as f64) <= srodek && cc <= wej[k].1 {
-                c = Some(cc);
-                break;
-            }
-        }
-        if c.is_none() {
-            for &cc in cf.iter().rev() {
-                let ostatni = s_f.last().copied();
-                if wej[k].0 <= cc && cc <= s && ostatni.is_none_or(|o| o < cc) {
-                    c = Some(cc);
-                    break;
-                }
-            }
-        }
-        s_f.push(c.unwrap_or(s));
-    }
-    struct Rama {
-        s: i128,
-        e: i128,
-        t: f64,
-    }
-    let mut ramy: Vec<Rama> = Vec::with_capacity(grupy.len());
-    let mut prev_e: Option<i128> = None;
-    for (k, gr) in grupy.iter().enumerate() {
-        let mut s = match prev_e {
-            None => s_f[k],
-            Some(pe) => py_max_i128(s_f[k], pe + g),
-        };
-        let cut_po = cf.iter().copied().find(|&c| c > s);
-        let cut_przed = cf.iter().rev().copied().find(|&c| c <= s);
-        let mut granice: Vec<i128> = Vec::new();
-        if k + 1 < grupy.len() {
-            granice.push(s_f[k + 1] - g);
-        }
-        if let Some(cp) = cut_po {
-            granice.push(cp - g);
-        }
-        let granica = granice.iter().copied().min();
-        let mut opcje: Vec<i128> = vec![s + max_f, wyj[k]];
-        if let Some(grn) = granica {
-            opcje.push(grn);
-        }
-        let limit = *opcje.iter().min().unwrap();
-        let znaki_linii = gr.linie.join(" ").chars().count() as f64;
-        let tempo = znaki_linii / cps;
-        let max_tempo = if tempo > min_dur { tempo } else { min_dur };
-        let trzeba = py_ceil(max_tempo * f - 1e-6)?;
-        let mowa_koniec = py_ceil(ws[gr.j - 1].1 * f - 1e-6)?;
-        let e_base = py_max_i128(s + 1, py_max_i128(mowa_koniec, s + trzeba));
-        let mut e = py_min_i128(e_base, limit);
-        if let Some(grn) = granica
-            && limit == grn
-            && grn - e < dom
-        {
-            e = grn;
-        }
-        if e - s < trzeba {
-            let mut dol_opcje: Vec<i128> = vec![wej[k].0, 0];
-            if let Some(pe) = prev_e {
-                dol_opcje.push(pe + g);
-            }
-            if let Some(cp) = cut_przed {
-                dol_opcje.push(cp);
-            }
-            let dol = *dol_opcje.iter().max().unwrap();
-            let s_min = py_min_i128(s, e - trzeba);
-            s = py_max_i128(s_min, dol);
-        }
-        e = py_max_i128(e, s + 1);
-        prev_e = Some(e);
-        ramy.push(Rama { s, e, t: max_tempo * f });
-    }
-    let mut zmiana = true;
-    for _ in 0..50 {
-        if !zmiana {
-            break;
-        }
-        zmiana = false;
-        for k in 0..ramy.len().saturating_sub(1) {
-            let (s1, e1, t1) = (ramy[k].s, ramy[k].e, ramy[k].t);
-            let (s2, e2, t2) = (ramy[k + 1].s, ramy[k + 1].e, ramy[k + 1].t);
-            let ok1 = (e1 - s1) as f64 >= t1 - 1e-9;
-            let ok2 = (e2 - s2) as f64 >= t2 - 1e-9;
-            if s2 - e1 != g || (ok1 && ok2) || cf.iter().any(|&c| e1 < c && c <= s2) {
-                continue;
-            }
-            let lo = py_max_i128(s1 + 1, wej[k + 1].0 - g);
-            let hi = py_min_i128(py_min_i128(e2 - g - 1, wej[k + 1].1 - g), wyj[k]);
-            if lo > hi {
-                continue;
-            }
-            let nowe = if ok2 {
-                let a = py_ceil(t1 - 1e-9)?;
-                let b = py_ceil(t2 - 1e-9)?;
-                let m = py_min_i128(hi, py_min_i128(s1 + a, e2 - g - b));
-                py_max_i128(lo, m)
-            } else if ok1 {
-                let a = py_ceil(t1 - 1e-9)?;
-                let b = py_ceil(t2 - 1e-9)?;
-                let m = py_max_i128(lo, py_max_i128(e2 - g - b, s1 + a));
-                py_min_i128(hi, m)
-            } else {
-                let cel = s1 as f64 + ((e2 - g - s1) as f64) * t1 / (t1 + t2);
-                let x1 = py_min_i128(py_max_i128(py_floor(cel)?, lo), hi);
-                let x2 = py_min_i128(py_max_i128(py_ceil(cel)?, lo), hi);
-                let klucz = |x: i128| -> f64 {
-                    let a = t1 / ((x - s1) as f64);
-                    let b = t2 / ((e2 - x - g) as f64);
-                    if b > a { b } else { a }
-                };
-                let k1 = klucz(x1);
-                let k2 = klucz(x2);
-                if k2 < k1 { x2 } else { x1 }
-            };
-            let lewa = {
-                let a = t1 / ((nowe - s1) as f64);
-                let b = t2 / ((e2 - nowe - g) as f64);
-                if b > a { b } else { a }
-            };
-            let prawa = {
-                let a = t1 / ((e1 - s1) as f64);
-                let b = t2 / ((e2 - s2) as f64);
-                if b > a { b } else { a }
-            };
-            if lewa < prawa - 1e-9 {
-                ramy[k].e = nowe;
-                ramy[k + 1].s = nowe + g;
-                zmiana = true;
-            }
-        }
-    }
-    let mut out = Vec::with_capacity(grupy.len());
-    for (gr, rama) in grupy.iter().zip(ramy.iter()) {
-        let a = rama.s as f64 / f;
-        let b = rama.e as f64 / f;
-        let mut slowa: Vec<Value> = Vec::new();
-        for w in &ws[gr.i..gr.j] {
-            let s_rel = py_max_f64(0.0, w.0 - a);
-            let e_rel = py_max_f64(0.0, w.1 - a);
-            slowa.push(Value::Array(vec![
-                f64_json(zaokraglij(s_rel, 3)),
-                f64_json(zaokraglij(e_rel, 3)),
-                Value::String(w.2.clone()),
-            ]));
-        }
-        let mut m = Map::new();
-        m.insert("start".to_owned(), f64_json(zaokraglij(a, 3)));
-        m.insert("end".to_owned(), f64_json(zaokraglij(b, 3)));
-        m.insert("text".to_owned(), Value::String(gr.linie.join("\n")));
-        m.insert("words".to_owned(), Value::Array(slowa));
-        m.insert(
-            "mowa".to_owned(),
-            Value::Array(vec![
-                f64_json(zaokraglij(ws[gr.i].0, 3)),
-                f64_json(zaokraglij(ws[gr.j - 1].1, 3)),
-            ]),
-        );
-        out.push(Value::Object(m));
-    }
-    Ok(out)
-}
-
-fn srt_sec(caps: &regex::Captures<'_>) -> Result<f64, ()> {
-    let h = parsuj::<i128>(caps.get(1).ok_or(())?.as_str()).ok_or(())?;
-    let mi = parsuj::<i128>(caps.get(2).ok_or(())?.as_str()).ok_or(())?;
-    let se = parsuj::<i128>(caps.get(3).ok_or(())?.as_str()).ok_or(())?;
-    let ms_str = caps.get(4).ok_or(())?.as_str();
-    let dlugosc = ms_str.chars().count();
-    let pad = format!("{ms_str}{}", "0".repeat(3usize.saturating_sub(dlugosc)));
-    let ms = parsuj::<i64>(&pad).ok_or(())?;
-    let total = h * 3600 + mi * 60 + se;
-    Ok(total as f64 + (ms as f64) / 1000.0)
-}
-
-fn parse_srt(text: &str) -> Result<Vec<Value>, ()> {
-    let bez_bom = text.replace(['\r', '\u{feff}'], "");
-    let czysty = system::py_strip(&bez_bom);
-    let mut out = Vec::new();
-    for blok in SRT_SPLIT_RE.split(czysty) {
-        let lines: Vec<&str> = blok.split('\n').filter(|x| !system::py_strip(x).is_empty()).collect();
-        for (i, line) in lines.iter().enumerate() {
-            if !line.contains("-->") {
-                continue;
-            }
-            let Some((a, b)) = line.split_once("-->") else {
-                continue;
-            };
-            let ma = SRT_TIME_RE.captures(a);
-            let mb = SRT_TIME_RE.captures(b);
-            let body_raw = lines[i + 1..].join("\n");
-            let body_bez_tagow = SRT_TAG_RE.replace_all(&body_raw, "");
-            let body = system::py_strip(&body_bez_tagow).to_owned();
-            if let (Some(ma), Some(mb)) = (ma, mb)
-                && !body.is_empty()
-            {
-                let start = srt_sec(&ma)?;
-                let end = srt_sec(&mb)?;
-                if end > start {
-                    let mut m = Map::new();
-                    m.insert("start".to_owned(), f64_json(start));
-                    m.insert("end".to_owned(), f64_json(end));
-                    m.insert("text".to_owned(), Value::String(body));
-                    out.push(Value::Object(m));
-                }
-            }
-            break;
-        }
-        if out.len() >= 5000 {
-            break;
-        }
-    }
-    Ok(out)
-}
-
 fn format_g(x: f64) -> String {
     if x.is_nan() {
         return "nan".to_owned();
@@ -3870,7 +3372,8 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
     if !(1.0..=240.0).contains(&fps) {
         return odpowiedz_detail(400, &format!("Zły format słów: fps {}", format_g(fps)));
     }
-    let mut parsed: Vec<(f64, f64, String)> = Vec::with_capacity(words.len());
+    let mut parsed: Vec<Dane> = Vec::with_capacity(words.len());
+    let mut czasy: Vec<f64> = Vec::new();
     for w in &words {
         let (a, b, t) = match w {
             Value::Array(a) => {
@@ -3920,7 +3423,10 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
                 return odpowiedz_detail(400, &format!("Zły format słów: '{typ}' object is not subscriptable"));
             }
         };
-        parsed.push((a, b, t));
+        if !edytor::is_filler(&t) {
+            czasy.extend([a, b]);
+        }
+        parsed.push(Dane::List(vec![Dane::Float(a), Dane::Float(b), Dane::Str(t)]));
     }
     let mut cuts: Vec<f64> = Vec::with_capacity(ciecia.len());
     for c in &ciecia {
@@ -3928,6 +3434,13 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
             Ok(v) => cuts.push(v),
             Err(e) => return odpowiedz_detail(400, &format!("Zły format słów: {e}")),
         }
+    }
+    // numer klatki z nieskończoności albo NaN nie istnieje; tekst jak z `round()` Pythona
+    if !czasy.is_empty()
+        && let Some(x) = cuts.iter().chain(&czasy).find(|x| !x.is_finite())
+    {
+        let co = if x.is_nan() { "NaN" } else { "infinity" };
+        return odpowiedz_detail(400, &format!("Zły format słów: cannot convert float {co} to integer"));
     }
     let max_chars = if body.get("pion").is_some_and(prawdziwa) {
         NAPIS_ZNAKI_PION
@@ -3939,14 +3452,20 @@ async fn edit_napisy(State(_stan): State<Stan>, request: Request) -> Response {
     } else {
         NAPIS_LINIE
     };
-    let wynik = tokio::task::spawn_blocking(move || lines_from_words(&parsed, max_chars, max_lines, fps, &cuts)).await;
+    let zasady = ZasadyNapisy {
+        max_chars,
+        max_lines,
+        fps,
+        ciecia: cuts,
+        ..ZasadyNapisy::default()
+    };
+    let wynik = tokio::task::spawn_blocking(move || edytor::lines_from_words(&parsed, &zasady)).await;
     match wynik {
-        Ok(Ok(lines)) => {
+        Ok(lines) => {
             let mut m = Map::new();
-            m.insert("captions".to_owned(), Value::Array(lines));
+            m.insert("captions".to_owned(), json_z_dane(&Dane::List(lines)));
             crate::odpowiedz_json(200, &Value::Object(m))
         }
-        Ok(Err(e)) => odpowiedz_detail(400, &format!("Zły format słów: {e}")),
         Err(_) => blad_wewnetrzny(),
     }
 }
