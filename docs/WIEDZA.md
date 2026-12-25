@@ -679,7 +679,10 @@ Szkic po kompilacji albo odrzuceniu wychodzi ze skrzynki i znika z tej warstwy. 
 a baza sesji omp tylko to, co agent sam do niej wpisał. Drugim źródłem są więc wiadomości właściciela z `rozmowy.db`, pocięte na zdania
 z datą, w tabelach `slowa*` w `wiedza.db`:
 - **Co wchodzi:** tylko jego słowa. Wklejka agenta, polecenie programu, adres i ścieżka odpadają, a wiadomość z kluczem, hasłem albo
-  numerem karty nie wchodzi w całości. W wiadomościach sprzed oznaczania wklejek liczy się krótka linia albo dopisek na końcu.
+  numerem karty nie wchodzi w całości. Cudzego maila i tekstu ze strony panel nie oznacza, więc z wiadomości w kilku liniach
+  dłuższej niż 300 znaków i z każdego maila (nagłówek „Od:” albo podpis) wchodzi tylko zdanie właściciela nad blokiem albo pod
+  nim, poznane po pisaniu od małej litery, wielkimi literami albo bez ogonków (`bez_bloku`); bez takiego śladu nie wchodzi nic.
+  W wiadomościach sprzed oznaczania wklejek liczy się krótka linia albo dopisek na końcu.
   Wątki testowe, wątki decyzji i zwykły czat są pominięte. Skasowanie rozmowy kasuje jej zdania.
 - **Gdzie widać:** na końcu przypomnienia, w `wiedza_szukaj` (`z_rozmow`) i w `jarvo skrypt wiedza szukaj`. Jarvo widzi wszystkie rozmowy,
   agent floty i sesja omp swoją i tę z Jarvem, a agent marki żadnej.

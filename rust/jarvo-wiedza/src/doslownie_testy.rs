@@ -325,3 +325,82 @@ fn miesiac_i_dzien_z_pytania_w_obu_jezykach() {
     assert_eq!(o("co pisałem wczoraj").as_deref(), Some("2026-12-18 2026-12-18"));
     assert_eq!(o("i may have said it, a marka lipna, majonez"), None);
 }
+
+#[test]
+fn cudzy_mail_i_strona_nie_sa_slowami_wlasciciela_a_jego_zdanie_obok_jest() {
+    const MAIL: &str = "Dzień dobry,\n\nzaliczka za remont to 4 tys. zł i proszę o wpłatę do piątku.\n\n\
+                        Pozdrawiam\nAnna Nowak, remonty";
+    const STRONA: &str = "Remont łazienki krok po kroku\n\nNajpierw skuj stare płytki i sprawdź, czy ściana jest równa. \
+                          Fachowcy liczą za remont od 9 tys. zł.\nPrzed remontem zamów kontener na gruz, bo miejsce \
+                          przed blokiem trzeba zgłosić w administracji co najmniej 7 dni wcześniej.\nPo remoncie \
+                          odczekaj 48 godzin, zanim zaczniesz używać prysznica i wanny.";
+    const LAMANY: &str = "Subject: bathroom renovation offer\n\nHello,\nthe renovation deposit is 900 euro and we \
+                          need it before\nwe order the tiles, so please send the transfer to our account\n\
+                          by next friday at 12";
+    let p = Proba::nowa();
+    for (dzien, tekst) in [
+        ("2026-12-01", MAIL.to_owned()),
+        ("2026-12-02", STRONA.to_owned()),
+        ("2026-12-03", LAMANY.to_owned()),
+        ("2026-12-04", format!("remont robi pan Marek, nie Anna\n\n{MAIL}")),
+        ("2026-12-05", format!("Remont odkładamy na luty 2027.\n{MAIL}")),
+        (
+            "2026-12-06",
+            format!("{STRONA}\n\nremont bez wanny, tylko prysznic 90 na 90"),
+        ),
+        (
+            "2026-12-07",
+            format!("{STRONA} REMONT LAZIENKI MA KOSZTOWAC MAX 15 TYSIECY"),
+        ),
+        (
+            "2026-12-08",
+            format!("{STRONA}\nZa remont kuchni tez sie wezmiemy ale w marcu"),
+        ),
+    ] {
+        p.pisze("a", dzien, &tekst);
+    }
+    p.odswiez(true);
+    let zdania: Vec<String> =
+        p.db.prepare("SELECT tekst FROM slowa ORDER BY kiedy")
+            .unwrap()
+            .query_map([], |r| r.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+    assert_eq!(
+        zdania,
+        [
+            "remont robi pan Marek, nie Anna",
+            "Remont odkładamy na luty 2027.",
+            "remont bez wanny, tylko prysznic 90 na 90",
+            "REMONT LAZIENKI MA KOSZTOWAC MAX 15 TYSIECY",
+            "Za remont kuchni tez sie wezmiemy ale w marcu"
+        ]
+    );
+}
+
+#[test]
+fn wlasna_wiadomosc_w_kilku_liniach_wchodzi_cala() {
+    let p = Proba::nowa();
+    let dluga = "ogrod robimy tak:\ntrawnik z rolki 80 metrow, nie z siewu\nzywoplot z grabu, ma byc 2 metry po \
+                 trzech latach\ntaras z desek kompozytowych, zadnego betonu bo peka\noswietlenie tylko przy sciezce, \
+                 6 lamp na 12 v\nogrodnik ma przyjsc w marcu i dostaje zaliczke 2000 dopiero po rozpisaniu calego \
+                 planu na papierze";
+    assert!(dluga.chars().count() > MAX_STAREJ);
+    p.pisze("a", "2026-12-01", dluga);
+    p.pisze("a", "2026-12-02", "Ogród:\nlampy kupuje Ola.\nTaras 20 metrów.");
+    p.odswiez(true);
+    let znaki: i64 =
+        p.db.query_row(
+            "SELECT sum(length(tekst)) FROM slowa WHERE wpis IN (SELECT wpis FROM slowa ORDER BY kiedy LIMIT 1)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(znaki as usize >= dluga.chars().count() - 5, "{znaki}");
+    assert!(
+        p.teksty("co mówiłem o tarasie")
+            .iter()
+            .any(|t| t.contains("Taras 20 metrów"))
+    );
+}

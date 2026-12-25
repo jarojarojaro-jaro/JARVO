@@ -5,6 +5,7 @@
 //! Indeks stoi w `wiedza.db` obok notatek i dokłada tylko nowe wiadomości. Rozmowa skasowana w panelu zabiera swoje
 //! zdania przy najbliższym odświeżeniu, a przed pokazaniem każde zdanie i tak sprawdza, czy jego rozmowa jeszcze jest.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -224,6 +225,130 @@ fn ze_starej(tekst: &str) -> &str {
     }
 }
 
+/// Słowa pisane na szybko, bez ogonków i apostrofów. W bloku, w którym poza tym ich nie ma, zdradzają właściciela.
+const NA_SZYBKO: Slowa = Slowa::nowe(
+    &[
+        "ze", "sie", "zeby", "juz", "wiec", "bedzie", "cos", "jakis", "tez", "zrob", "wgl", "nwm", "xd", "dzieki",
+        "prosze", "gdzies", "ktory", "ktore", "wtf",
+    ],
+    &[
+        "pls", "plz", "idk", "dont", "cant", "ive", "btw", "gonna", "wanna", "thx", "ur",
+    ],
+);
+/// Kropka po skrócie nie kończy zdania („5 tys. zł do piątku”).
+const SKROTY: Slowa = Slowa::nowe(
+    &[
+        "tys", "mln", "mld", "ok", "np", "itd", "itp", "godz", "ul", "al", "str", "nr", "min", "tzn", "tj", "dr",
+        "prof", "inż", "art", "ust", "pkt", "zł", "in", "św", "os", "tel",
+    ],
+    &[
+        "etc", "vs", "no", "inc", "ltd", "approx", "e", "g", "i", "mr", "ms", "mrs", "st", "a", "p", "m",
+    ],
+);
+
+/// Wiadomość bez znaku wklejki, w której stoi cudzy tekst (mail, strona, lista): zostaje z niej tylko to, co właściciel
+/// napisał nad blokiem albo pod nim. Blok to kilka linii, razem dłuższych niż `MAX_STAREJ`, albo mail każdej długości.
+/// Swoje poznaje po tym, że jest pisane na szybko: od małej litery, wielkimi literami albo bez ogonków. Bez takiego
+/// śladu linia odpada, bo cudze zdanie podane jako jego decyzja szkodzi bardziej niż brak cytatu.
+fn bez_bloku(tekst: &str) -> Cow<'_, str> {
+    static OTWARCIE_RE: LazyLock<Regex> = LazyLock::new(|| {
+        wzor(
+            r"(?i)^\W*{}",
+            r"(?:od|nadawca|do|data|temat):|(?:dzień dobry|dzien dobry|szanown\w+|witam|cześć|czesc)\b",
+            r"(?:from|to|date|subject|sent):|(?:hi|hello|dear|good (?:morning|afternoon))\b",
+        )
+    });
+    static NAGLOWEK_RE: LazyLock<Regex> =
+        LazyLock::new(|| wzor(r"(?i)^\W*{}:", "od|nadawca|temat", "from|subject|sent"));
+    static PODPIS_RE: LazyLock<Regex> = LazyLock::new(|| {
+        wzor(
+            r"(?i)^\W*{}\b",
+            "pozdrawiam|pozdrowienia|z poważaniem|z powazaniem|łączę wyrazy",
+            "(?:best |kind |warm )?regards|sincerely|best wishes",
+        )
+    });
+    static POCZATEK_ZDANIA_RE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?m)(?:^\s*|[.!?]\s+)\p{Lu}\p{Ll}").expect("wzór początku zdania"));
+
+    let linie: Vec<&str> = tekst.lines().map(str::trim).collect();
+    let pelne: Vec<&str> = linie.iter().copied().filter(|l| !l.is_empty()).collect();
+    let [pierwsza, srodek @ .., ostatnia] = pelne.as_slice() else {
+        return Cow::Borrowed(tekst);
+    };
+    let otwarcie = pelne.iter().position(|l| OTWARCIE_RE.is_match(l));
+    let mail = otwarcie.filter(|i| {
+        pelne[*i..]
+            .iter()
+            .any(|l| NAGLOWEK_RE.is_match(l) || PODPIS_RE.is_match(l))
+    });
+    if mail.is_none() {
+        let luznych = pelne.iter().filter(|l| mala(l) || krzyk(l)).count();
+        let caly_jego = (mala(pierwsza) || krzyk(pierwsza))
+            && luznych * 2 > pelne.len()
+            && POCZATEK_ZDANIA_RE.find_iter(tekst).count() < 2;
+        if tekst.chars().count() <= MAX_STAREJ || caly_jego {
+            return Cow::Borrowed(tekst);
+        }
+    }
+    let odcina_sie = !srodek.iter().any(|l| na_szybko(l));
+    let mut moje: Vec<&str> = match mail {
+        Some(i) => pelne[..i].to_vec(),
+        None if mala(pierwsza) || krzyk(pierwsza) || (odcina_sie && na_szybko(pierwsza)) => vec![pierwsza],
+        None => Vec::new(),
+    };
+    // w mailu łamanym co 70 znaków linia od małej litery to dalszy ciąg poprzedniej
+    let nad = linie
+        .iter()
+        .rposition(|l| !l.is_empty())
+        .and_then(|i| linie[..i].last())
+        .copied()
+        .unwrap_or("");
+    let ciag_dalszy =
+        (40..=100).contains(&nad.chars().count()) && nad.ends_with(|c: char| c.is_alphanumeric() || c == ',');
+    if let Some(d) = dopisek(ostatnia) {
+        moje.push(d);
+    } else if krzyk(ostatnia) || (mala(ostatnia) && !ciag_dalszy) || (odcina_sie && na_szybko(ostatnia)) {
+        moje.push(ostatnia);
+    }
+    Cow::Owned(moje.join("\n"))
+}
+
+fn mala(linia: &str) -> bool {
+    linia.starts_with(char::is_lowercase)
+}
+
+/// Zdanie wielkimi literami; krótsze to zwykle nagłówek.
+fn krzyk(linia: &str) -> bool {
+    linia
+        .split_whitespace()
+        .take(5)
+        .filter(|w| *w == w.to_uppercase())
+        .count()
+        == 5
+        && linia.chars().filter(|c| c.is_alphabetic()).count() >= 15
+}
+
+fn na_szybko(linia: &str) -> bool {
+    !linia.contains(|c: char| "ąćęłńóśźż".contains(c))
+        && linia.chars().count() <= MAX_STAREJ
+        && linia
+            .to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .any(|w| NA_SZYBKO.contains(w))
+}
+
+/// Dopisek na końcu linii, od pierwszego zdania pisanego małymi albo samymi wielkimi literami.
+fn dopisek(linia: &str) -> Option<&str> {
+    linia.match_indices(['.', '!', '?', '…']).find_map(|(i, znak)| {
+        let slowo = linia[..i].rsplit(|c: char| !c.is_alphanumeric()).next()?.to_lowercase();
+        let reszta = &linia[i + znak.len()..];
+        let dalej = reszta.trim_start();
+        let nowe_zdanie =
+            dalej.len() < reszta.len() && dalej.contains(' ') && !(znak == "." && SKROTY.contains(&slowo));
+        (nowe_zdanie && (mala(dalej) || krzyk(dalej))).then_some(dalej)
+    })
+}
+
 /// Kawałki do pokazania: linie, a w długich zdania sklejane do `ZNAKOW_ZDANIA`; zdanie samo nie traci kontekstu wiadomości.
 fn kawalki(tekst: &str) -> Vec<String> {
     let tekst = tekst.trim();
@@ -335,7 +460,7 @@ fn odswiez_w(db: &Connection, rozmowy: &Connection, wszystko: bool) -> rusqlite:
         return Ok(());
     }
     let tylko_nowe = bylo + nowych == ile && pola.get(2) == Some(&watki.as_str());
-    // od pierwszej oznaczonej wklejki panel rozpoznaje je sam, więc reszta nowszych wiadomości to słowa właściciela
+    // od pierwszej oznaczonej wklejki panel sam rozpoznaje wiadomości agentów; cudzego maila ani strony nie zna
     let od_kiedy = match meta(db, "slowa_od")?.and_then(|t| t.parse::<f64>().ok()) {
         Some(t) => t,
         None => rozmowy
@@ -372,12 +497,12 @@ fn odswiez_w(db: &Connection, rozmowy: &Connection, wszystko: bool) -> rusqlite:
     }
     let slowa = nowe.into_iter().map(|(id, kiedy, wlasne, tekst, z_kim)| {
         let moje = match &wlasne {
-            Some(w) => w,
-            None if od_kogos(&tekst) => "",
-            None if kiedy < od_kiedy => ze_starej(&tekst),
-            None => &tekst,
+            Some(w) => bez_bloku(w),
+            None if od_kogos(&tekst) => Cow::Borrowed(""),
+            None if kiedy < od_kiedy => Cow::Borrowed(ze_starej(&tekst)),
+            None => bez_bloku(&tekst),
         };
-        (id, kiedy, oczysc(moje), z_kim)
+        (id, kiedy, oczysc(&moje), z_kim)
     });
     let t = db.unchecked_transaction()?;
     t.pragma_update(None, "secure_delete", true)?;
