@@ -7,7 +7,6 @@
 //! `hq_omp_sesje`, `hq_czytnik_omp` i `hq_podagenci_omp` (oraz `obserwator.py` dla podagentów w tle).
 
 use crate::aplikacja::{fleet_file, parametr, pary_zapytania};
-use crate::platnosci::{WZOR_SCIEZKI, budzenie_value, z_bladem};
 use crate::ustawienia::mtime_f64;
 use crate::zapisy::{BRAK_ROZMOWY_EN, BRAK_ROZMOWY_PL};
 use std::collections::HashSet;
@@ -57,6 +56,7 @@ const ZLY_KURSOR_PL: &str = "Zły kursor osi czasu.";
 const ZLY_KURSOR_EN: &str = "Bad timeline cursor.";
 const PUSTO_PL: &str = "Wybierz rozmowy do eksportu.";
 const PUSTO_EN: &str = "Select conversations to export.";
+const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 pub(crate) const PODAGENCI_OKNO_S: f64 = 86400.0;
 pub(crate) const DELEGACJA_WZOR: &str = r"deleg_[0-9a-f]{6,32}";
 use crate::redakcja::{poufny_krok, utajnij_krok};
@@ -259,6 +259,13 @@ fn zbuduj_re_sciezek(home: &Path) -> Regex {
     Regex::new(&tekst).unwrap_or_else(|_| Regex::new(WZOR_SCIEZKI).expect("wzór ścieżek"))
 }
 
+/// Ostatnie `limit` pozycji osi rozmowy, w których płatność szuka prośby agenta.
+pub(crate) fn os_prosby(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str, limit: i64) -> Result<Value, Blad> {
+    let re = zbuduj_re_sciezek(home);
+    let mut k = KontekstRozmow::nowy(home, db, db.polaczenie(), &re, false, false);
+    hq_scalanie::os_watku(&mut k, &PAMIECI, wid, None, None, limit, PlikArg::Funkcja)
+}
+
 /// `pozycje_kontekstu(db, czytnik, wid)`: pozycje osi w kształcie wejścia `hq_kontekst::blok`.
 pub(crate) fn pozycje_kontekstu(home: &Path, db: &Rozmowy<BazaSqlite>, wid: &str) -> Result<Vec<Value>, Blad> {
     let re = zbuduj_re_sciezek(home);
@@ -318,6 +325,31 @@ fn zbior_z_parametru(pary: &[(String, String)], nazwa: &str) -> HashSet<String> 
 }
 
 // ----------------------------------------------------------------------------------------------- pliki i omp
+
+fn z_bladem(tekst: &str) -> Value {
+    let mut m = Map::new();
+    m.insert("blad".to_owned(), Value::String(tekst.to_owned()));
+    Value::Object(m)
+}
+
+fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
+    let mut m = Map::new();
+    m.insert("task_id".to_owned(), Value::String(b.task_id));
+    m.insert("status".to_owned(), Value::String(b.status));
+    m.insert("status_pl".to_owned(), Value::String(b.status_pl));
+    m.insert("status_en".to_owned(), Value::String(b.status_en));
+    m.insert("ton".to_owned(), Value::String(b.ton));
+    m.insert("tytul".to_owned(), Value::String(b.tytul));
+    m.insert("wykonawca".to_owned(), Value::String(b.wykonawca));
+    m.insert("tablica".to_owned(), Value::String(b.tablica));
+    if let Some(wynik) = b.wynik {
+        m.insert("wynik".to_owned(), Value::String(wynik));
+    }
+    if let Some(uwagi) = b.uwagi {
+        m.insert("uwagi".to_owned(), Value::String(uwagi));
+    }
+    Value::Object(m)
+}
 
 fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, Blad> {
     let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());

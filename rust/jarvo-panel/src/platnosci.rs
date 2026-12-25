@@ -11,11 +11,8 @@ use crate::zapisy::{
     ZAPIS_WIADOMOSCI_EN, ZAPIS_WIADOMOSCI_PL, blad_pole, czy_komenda, dalej_po_zapisie, data_lokalna,
     domyslny_404_po_slaszu, powtorka, segment_sciezki, sprawdz_watek, status_watku, tryb_e2e, wartosc_jako_napis, watek_lub_404, zlec,
 };
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsStr;
 use std::fmt::{self, Write as _};
-use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -27,21 +24,14 @@ use axum::extract::{Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use jarvo_fundament::blad::{Blad as RdzBlad, Rodzaj};
 use jarvo_fundament::json::{dumps, prawdziwa, tekst_pythona, zaokraglij};
 use jarvo_fundament::przenosne;
-use jarvo_fundament::sqlite::czy_blad_sqlite;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::system;
-use jarvo_fundament::wzor_py::wzor_py_granice;
 use jarvo_logika_panelu::hq_agenci::Agenci;
-use jarvo_logika_panelu::hq_budzenia;
-use jarvo_logika_panelu::hq_czytnik_omp;
 use jarvo_logika_panelu::hq_hq_core;
-use jarvo_logika_panelu::hq_omp_sesje::{self, BrakZaleznosci};
-use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, PrzebiegiOsi, Rozmowy};
-use jarvo_logika_panelu::hq_scalanie::{self, BladCzytnika, Linia, Pamieci, PlikArg, WpisyOsi};
-use jarvo_logika_panelu::hq_sciezki;
+use jarvo_logika_panelu::hq_rozmowy::{self, BazaSqlite, BladSqlite, Kontekst, Rozmowy};
+use jarvo_logika_panelu::hq_scalanie;
 use regex::Regex;
 use serde::Deserialize;
 use serde::de::{self, MapAccess, SeqAccess, Visitor};
@@ -73,7 +63,6 @@ const BRAK_PRACY_EN: &str = "Approval saved but no run was created. Check the co
 
 const WAZNOSC_PLATNOSCI_S: f64 = 30.0 * 60.0;
 const DOKONCZENIE_PLATNOSCI_S: f64 = 5.0 * 60.0;
-pub(crate) const WZOR_SCIEZKI: &str = r#"[^\s\x1c-\x1f,;"'<>()\[\]{}`]+"#;
 const POSREDNICY: [&str; 20] = [
     "checkout.stripe.com",
     "buy.stripe.com",
@@ -1491,447 +1480,6 @@ pub(crate) fn odzyskaj_zgody(rej: &crate::rejestr::Rejestr) -> Result<(), String
     Ok(())
 }
 
-// ------------------------------------------------------------------------------------------- oś dla skanu prośby
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-enum Klucz {
-    Czytnik,
-    Budzenia,
-    Etykieta,
-    Sciezka(u64),
-    Utajnij,
-    Wiersze(u64),
-}
-
-static PAMIECI: LazyLock<Pamieci<Klucz>> = LazyLock::new(Pamieci::<Klucz>::nowe);
-
-static RE_POUFNE_1: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let prefiks = r#"(?:[\s/"'=:(<])"#;
-    let alternatywy = [
-        r"\.envrc",
-        r"\.env(?:\.[\w-]+)?",
-        r"[\w.-]*\.env",
-        r"auth\.json",
-        r"[\w.-]+\.token",
-        r"body_token",
-        r"adbkey",
-        r"state\.db(?:-wal|-shm)?",
-        r"[\w.-]+\.(?:keystore|jks|p12|pfx|sekret|klucz)",
-        r"[\w.-]+-token",
-        r"id_(?:rsa|ed25519|ecdsa|dsa)",
-    ];
-    alternatywy
-        .iter()
-        .map(|a| Regex::new(&format!("{prefiks}(?:{a})")).expect("wzór poufny 1"))
-        .collect()
-});
-static RE_POUFNE_2: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    let alternatywy = [
-        r"[\w.-]+\.(?:pem|key)",
-        r"(?:[\w.-]*[._-])?credentials(?:\.\w+)?",
-        r"\.netrc",
-        r"\.git-credentials",
-        r"\.pypirc",
-        r"Cookies",
-        r"Login Data For Account",
-        r"Login Data",
-        r"Web Data",
-        r"Local State",
-    ];
-    alternatywy
-        .iter()
-        .map(|a| Regex::new(&format!("/(?:{a})")).expect("wzór poufny 2"))
-        .collect()
-});
-static RE_SSH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\.ssh/").expect("wzór ssh"));
-static RE_SSH_CONFIG: LazyLock<fancy_regex::Regex> =
-    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"^config\b")).expect("wzór config"));
-static RE_SSH_PUB: LazyLock<fancy_regex::Regex> =
-    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"^[\w.-]+\.pub\b")).expect("wzór pub"));
-static RE_POUFNE_3: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\.secrets/|\.config/gh/|deploy3/|\.vnc/|\.agy-konta/|\.local/share/keyrings/|\.gnupg/")
-        .expect("wzór poufny 3")
-});
-static RE_PROC: LazyLock<fancy_regex::Regex> =
-    LazyLock::new(|| fancy_regex::Regex::new(&wzor_py_granice(r"/proc/[^/\s]+/environ\b")).expect("wzór proc"));
-
-struct PlikOmp {
-    plik: Option<PathBuf>,
-    wpis: Option<hq_omp_sesje::Wpis>,
-    blad: String,
-}
-
-struct KontekstRozmow<'a> {
-    home: &'a Path,
-    db: &'a Rozmowy<BazaSqlite>,
-    baza: &'a BazaSqlite,
-    re_sciezki: &'a Regex,
-    poufny: bool,
-}
-
-impl<'a> KontekstRozmow<'a> {
-    fn nowy(
-        home: &'a Path,
-        db: &'a Rozmowy<BazaSqlite>,
-        baza: &'a BazaSqlite,
-        re_sciezki: &'a Regex,
-        poufny: bool,
-    ) -> Self {
-        KontekstRozmow {
-            home,
-            db,
-            baza,
-            re_sciezki,
-            poufny,
-        }
-    }
-}
-
-fn zbuduj_re_sciezek(home: &Path) -> Regex {
-    let wzor = hq_sciezki::wzorzec(OsStr::new(WZOR_SCIEZKI), Some(home.as_os_str()));
-    let tekst = wzor.to_string_lossy();
-    Regex::new(&tekst).unwrap_or_else(|_| Regex::new(WZOR_SCIEZKI).expect("wzór ścieżek"))
-}
-
-fn sufiks_ok(tekst: &str, end: usize) -> bool {
-    match tekst[end..].chars().next() {
-        None => true,
-        Some(c) => system::py_isspace(c) || matches!(c, '"' | '\'' | ';' | '|' | ')' | '&' | '>' | ','),
-    }
-}
-
-fn dopasuj_1(re: &Regex, tekst: &str) -> bool {
-    let mut z = String::with_capacity(tekst.len() + 1);
-    z.push(' ');
-    z.push_str(tekst);
-    let mut od = 0usize;
-    while od < z.len() {
-        let Some(m) = re.find(&z[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        if sufiks_ok(&z, end) {
-            return true;
-        }
-        let Some(c) = z[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-fn dopasuj_z_sufiksem(re: &Regex, tekst: &str) -> bool {
-    let mut od = 0usize;
-    while od < tekst.len() {
-        let Some(m) = re.find(&tekst[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        if sufiks_ok(tekst, end) {
-            return true;
-        }
-        let Some(c) = tekst[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-fn dopasuj_ssh(tekst: &str) -> bool {
-    let mut od = 0usize;
-    while od < tekst.len() {
-        let Some(m) = RE_SSH.find(&tekst[od..]) else {
-            return false;
-        };
-        let start = od + m.start();
-        let end = od + m.end();
-        let reszta = &tekst[end..];
-        if !RE_SSH_CONFIG.is_match(reszta).unwrap_or(false) && !RE_SSH_PUB.is_match(reszta).unwrap_or(false) {
-            return true;
-        }
-        let Some(c) = tekst[start..].chars().next() else {
-            return false;
-        };
-        od = start + c.len_utf8();
-    }
-    false
-}
-
-fn poufny_krok(tekst: &str) -> bool {
-    if tekst.is_empty() {
-        return false;
-    }
-    if RE_POUFNE_1.iter().any(|re| dopasuj_1(re, tekst)) {
-        return true;
-    }
-    if RE_POUFNE_2.iter().any(|re| dopasuj_z_sufiksem(re, tekst)) {
-        return true;
-    }
-    dopasuj_ssh(tekst) || RE_POUFNE_3.is_match(tekst) || RE_PROC.is_match(tekst).unwrap_or(true)
-}
-
-fn plik_z(home: &Path, raw: &str) -> Result<Option<Value>, RdzBlad> {
-    let jarvo_dir = hq_hq_core::jarvo_dir(home, std::env::var("JARVO_DATA_DIR").ok().as_deref());
-    let mut na_dysk = |raw: &str| -> Result<PathBuf, RdzBlad> {
-        let p = hq_sciezki::na_dysk(OsStr::new(raw), home.as_os_str());
-        Ok(system::pathlib(&p))
-    };
-    let mut allowed = || hq_hq_core::allowed(&jarvo_dir);
-    let mut poufny = |tekst: &str| -> Result<bool, RdzBlad> { Ok(poufny_krok(tekst)) };
-    let p = hq_hq_core::safe_path(raw, &mut na_dysk, &mut allowed, &mut poufny)?;
-    let Some(p) = p else {
-        return Ok(None);
-    };
-    match hq_hq_core::file_entry(&p, None) {
-        Ok(v) => Ok(Some(v)),
-        Err(RdzBlad::System { .. }) => Ok(None),
-        Err(e) => Err(e),
-    }
-}
-
-pub(crate) fn z_bladem(tekst: &str) -> Value {
-    let mut m = Map::new();
-    m.insert("blad".to_owned(), Value::String(tekst.to_owned()));
-    Value::Object(m)
-}
-
-fn plik_omp(home: &Path, r: &Value) -> Result<PlikOmp, RdzBlad> {
-    let wpisy = hq_omp_sesje::wpisy(home, None, &BrakZaleznosci)?;
-    let cel = r.get("cel").map(tekst_pythona).unwrap_or_default();
-    let wpis = wpisy.into_iter().find(|(k, _)| k == &cel).map(|(_, w)| w);
-    let Some(w) = wpis else {
-        return Ok(PlikOmp {
-            plik: None,
-            wpis: None,
-            blad: "brak wpisu".to_owned(),
-        });
-    };
-    if !w.blad.is_empty() {
-        let blad = w.blad.clone();
-        return Ok(PlikOmp {
-            plik: None,
-            wpis: Some(w),
-            blad,
-        });
-    }
-    let plik = hq_omp_sesje::plik_sesji(&w)?;
-    if plik.is_some() {
-        Ok(PlikOmp {
-            plik,
-            wpis: Some(w),
-            blad: String::new(),
-        })
-    } else {
-        Ok(PlikOmp {
-            plik: None,
-            wpis: Some(w),
-            blad: "brak pliku sesji".to_owned(),
-        })
-    }
-}
-
-fn omp_os_z(home: &Path, r: Option<&Value>) -> Result<Arc<Value>, RdzBlad> {
-    let Some(r) = r.filter(|v| prawdziwa(v)) else {
-        return Ok(Arc::new(z_bladem("brak czytnika")));
-    };
-    let dane = plik_omp(home, r)?;
-    let Some(plik) = dane.plik else {
-        return Ok(Arc::new(z_bladem(&dane.blad)));
-    };
-    let obce = match dane.wpis.as_ref() {
-        Some(w) => hq_omp_sesje::obce_tury(w)?,
-        None => Vec::new(),
-    };
-    let mut czyt = crate::os_rozmowy::CZYTNIK_OMP.lock().unwrap_or_else(|e| e.into_inner());
-    Ok(czyt.os_sesji(Some(&plik), 200, &obce, !obce.is_empty()))
-}
-
-pub(crate) fn budzenie_value(b: hq_budzenia::Budzenie) -> Value {
-    let mut m = Map::new();
-    m.insert("task_id".to_owned(), Value::String(b.task_id));
-    m.insert("status".to_owned(), Value::String(b.status));
-    m.insert("status_pl".to_owned(), Value::String(b.status_pl));
-    m.insert("status_en".to_owned(), Value::String(b.status_en));
-    m.insert("ton".to_owned(), Value::String(b.ton));
-    m.insert("tytul".to_owned(), Value::String(b.tytul));
-    m.insert("wykonawca".to_owned(), Value::String(b.wykonawca));
-    m.insert("tablica".to_owned(), Value::String(b.tablica));
-    if let Some(wynik) = b.wynik {
-        m.insert("wynik".to_owned(), Value::String(wynik));
-    }
-    if let Some(uwagi) = b.uwagi {
-        m.insert("uwagi".to_owned(), Value::String(uwagi));
-    }
-    Value::Object(m)
-}
-
-fn nazwa_wyjatku(rodzaj: Rodzaj) -> &'static str {
-    match rodzaj {
-        Rodzaj::SqliteZajety | Rodzaj::Sqlite => "OperationalError",
-        Rodzaj::SqliteDane => "DataError",
-        Rodzaj::SqliteWewnetrzny => "InternalError",
-        Rodzaj::SqliteInterfejs => "InterfaceError",
-        Rodzaj::SqliteProgramowanie => "ProgrammingError",
-        Rodzaj::SqliteBaza => "DatabaseError",
-        Rodzaj::SqliteIntegralnosc => "IntegrityError",
-        _ => "RuntimeError",
-    }
-}
-
-impl<'a> hq_scalanie::Kontekst for KontekstRozmow<'a> {
-    type Blad = RdzBlad;
-    type Klucz = Klucz;
-
-    fn znajdz_sciezki(&mut self, tekst: &str) -> Result<Vec<String>, RdzBlad> {
-        Ok(self
-            .re_sciezki
-            .find_iter(tekst)
-            .map(|m| m.as_str().to_owned())
-            .collect())
-    }
-
-    fn plik(&mut self, sciezka: &str) -> Result<Option<Value>, RdzBlad> {
-        plik_z(self.home, sciezka)
-    }
-
-    fn utajnij(&mut self, tekst: &str) -> Result<String, RdzBlad> {
-        Ok(crate::utajnij(tekst))
-    }
-
-    fn utajnij_klucz(&self) -> Option<Klucz> {
-        Some(Klucz::Utajnij)
-    }
-
-    fn poufny_obecny(&self) -> bool {
-        self.poufny
-    }
-
-    fn poufny(&mut self, tekst: &str) -> Result<bool, RdzBlad> {
-        Ok(self.poufny && poufny_krok(tekst))
-    }
-
-    fn etykieta(&mut self, nazwa: &str, args: &Value) -> Result<Value, RdzBlad> {
-        hq_hq_core::tool_label(nazwa, args)
-    }
-
-    fn parsuj_budzenie(&mut self, tekst: &str) -> Result<Option<Value>, RdzBlad> {
-        Ok(hq_budzenia::parsuj(tekst).map(budzenie_value))
-    }
-
-    fn rutyna_budzenie(&mut self, tekst: &str) -> Result<Option<Value>, RdzBlad> {
-        Ok(hq_budzenia::rutyna(tekst).map(|r| {
-            let mut m = Map::new();
-            m.insert("nazwa".to_owned(), Value::String(r.nazwa));
-            m.insert("tekst".to_owned(), Value::String(r.tekst));
-            Value::Object(m)
-        }))
-    }
-
-    fn dopisek_w_steerze(&mut self, tresc: &str, d: &str) -> Result<bool, RdzBlad> {
-        Ok(crate::czytnik::dopisek_w_steerze(tresc, d))
-    }
-
-    fn tekst_steera(&mut self, tresc: &str) -> Result<String, RdzBlad> {
-        Ok(crate::czytnik::tekst_steera(tresc))
-    }
-
-    fn argumenty_urzadzenia(&mut self, nazwa: &str, args: &Value) -> Result<Option<Value>, RdzBlad> {
-        Ok(hq_czytnik_omp::argumenty_urzadzenia(nazwa, args))
-    }
-
-    fn tool_label(&mut self, nazwa: &str) -> Result<Value, RdzBlad> {
-        hq_hq_core::tool_label(nazwa, &Value::Null)
-    }
-
-    fn watek(&mut self, wid: &str) -> Result<Option<Value>, RdzBlad> {
-        Ok(self.db.watek(self.baza, wid)?.map(Value::Object))
-    }
-
-    fn wpisy_db(&mut self, wid: &str, limit: usize) -> Result<Arc<WpisyOsi>, RdzBlad> {
-        let lim = limit.max(1) as i64;
-        let mut system = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut system,
-            przerwanie: &mut przerwanie,
-        };
-        let wersja = self.db.wersja_danych(&mut k)?;
-        Ok(self.db.wpisy_osi(&mut k, self.baza, wid, lim, wersja.as_ref())?)
-    }
-
-    fn przebiegi_db(&mut self, wid: &str) -> Result<PrzebiegiOsi, RdzBlad> {
-        let mut system = crate::rozmowy::System;
-        let mut przerwanie = || Ok::<(), std::io::Error>(());
-        let mut k = Kontekst {
-            ot: &mut system,
-            przerwanie: &mut przerwanie,
-        };
-        let wersja = self.db.wersja_danych(&mut k)?;
-        Ok(self.db.przebiegi_osi(&mut k, self.baza, wid, wersja.as_ref())?)
-    }
-
-    fn rozmowca_watku(&mut self, wid: &str) -> Result<Option<Value>, RdzBlad> {
-        Ok(self.db.rozmowca_watku(self.baza, wid)?.map(Value::Object))
-    }
-
-    fn czlonkowie(&mut self, wid: &str) -> Result<Vec<Value>, RdzBlad> {
-        let lista = self.db.czlonkowie(self.baza, wid, None)?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn sesje_watku(&mut self, wid: &str, agent: &str, rola: &str) -> Result<Vec<Value>, RdzBlad> {
-        let lista = self.db.sesje_watku(self.baza, wid, Some(agent), Some(rola))?;
-        Ok(lista.into_iter().map(Value::Object).collect())
-    }
-
-    fn linia(&mut self, agent: &str, sesje: &[String]) -> Result<Linia<Klucz>, BladCzytnika<RdzBlad>> {
-        let surowe = match crate::czytnik::linia(self.home, agent, sesje) {
-            Ok(v) => v,
-            Err(b) => {
-                if let RdzBlad::Komunikat { rodzaj, .. } = &b {
-                    if matches!(rodzaj, Rodzaj::ZlaWartosc) {
-                        return Err(BladCzytnika::Wartosc);
-                    }
-                    if matches!(rodzaj, Rodzaj::Runtime | Rodzaj::BrakDomu) || czy_blad_sqlite(*rodzaj) {
-                        return Err(BladCzytnika::Runtime(nazwa_wyjatku(*rodzaj).to_owned()));
-                    }
-                }
-                return Err(BladCzytnika::Inny(b));
-            }
-        };
-        Ok(Linia {
-            sesje: surowe.iter().map(|s| s.do_osi(Klucz::Wiersze)).collect(),
-        })
-    }
-
-    fn omp_os(&mut self, r: Option<&Value>) -> Result<Arc<Value>, RdzBlad> {
-        omp_os_z(self.home, r)
-    }
-
-    fn linie_niezmienne(&self) -> bool {
-        true
-    }
-
-    fn wiersze_niezmienne(&self) -> bool {
-        true
-    }
-
-    fn id_obiekty(&mut self) -> Result<[Klucz; 4], RdzBlad> {
-        let mut h = DefaultHasher::new();
-        self.re_sciezki.as_str().hash(&mut h);
-        Ok([
-            Klucz::Czytnik,
-            Klucz::Budzenia,
-            Klucz::Etykieta,
-            Klucz::Sciezka(h.finish()),
-        ])
-    }
-}
-
 #[allow(clippy::too_many_arguments)]
 fn zapisz_zgode_dla_trasy(
     home: &Path,
@@ -1945,18 +1493,7 @@ fn zapisz_zgode_dla_trasy(
     slad: &str,
     odmowa: bool,
 ) -> Result<Option<Decyzja>, BladAkcji> {
-    let re_sciezki = zbuduj_re_sciezek(home);
-    let mut kontekst = KontekstRozmow::nowy(home, db, db.polaczenie(), &re_sciezki, false);
-    let os_ = hq_scalanie::os_watku(
-        &mut kontekst,
-        &PAMIECI,
-        wid,
-        None,
-        None,
-        hq_scalanie::LIMIT_MAKS,
-        PlikArg::Funkcja,
-    )
-    .map_err(|_| BladAkcji::Wewnetrzny)?;
+    let os_ = crate::os_rozmowy::os_prosby(home, db, wid, hq_scalanie::LIMIT_MAKS).map_err(|_| BladAkcji::Wewnetrzny)?;
     let Some(pozycje) = os_.get("pozycje").and_then(Value::as_array) else {
         return Err(BladAkcji::Wewnetrzny);
     };
@@ -2278,9 +1815,7 @@ mod testy {
         })
         .unwrap();
         let wid = wartosc_jako_napis(&watek["id"]);
-        let re = zbuduj_re_sciezek(home);
-        let mut kontekst = KontekstRozmow::nowy(home, &db, db.polaczenie(), &re, false);
-        let os_ = hq_scalanie::os_watku(&mut kontekst, &PAMIECI, &wid, None, None, 50, PlikArg::Funkcja).unwrap();
+        let os_ = crate::os_rozmowy::os_prosby(home, &db, &wid, 50).unwrap();
         let body = ZgodaPlatnosciBody {
             pozycja: wartosc_jako_napis(&os_["pozycje"][0]["id"]),
             kwota: "49 zł".to_owned(),
