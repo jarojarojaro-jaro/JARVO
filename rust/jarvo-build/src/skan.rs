@@ -692,11 +692,15 @@ print(json.dumps([[f.pattern_id, f.severity, f.file, f.line, f.description, f.ma
                   for f in scan_skill(Path(sys.argv[1]), source="community").findings]))
 "#;
 
+fn ma_skaner_hermesa(hermes_src: &Path) -> bool {
+    hermes_src.join("tools").join("skills_guard.py").is_file()
+}
+
 fn skanuj_hermesem(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec<Ustalenie>> {
     let Some(hermes_src) = hermes_src else {
         return Ok(Vec::new());
     };
-    if !hermes_src.join("tools").join("skills_guard.py").is_file() {
+    if !ma_skaner_hermesa(hermes_src) {
         return Ok(Vec::new());
     }
     let wynik = hermes::uruchom_python_hermesa(env, hermes_src, SKAN_HERMESA, "Skan skilli: skaner Hermesa", |cmd| {
@@ -1021,7 +1025,10 @@ impl<'a> Straznik<'a> {
     pub fn raport(&self) -> Value {
         let mut m = Map::new();
         m.insert("skaner".to_owned(), Value::String(SKANER_WERSJA.to_owned()));
-        m.insert("hermes_guard".to_owned(), Value::Bool(self.hermes_src.is_some()));
+        m.insert(
+            "hermes_guard".to_owned(),
+            Value::Bool(self.hermes_src.as_deref().is_some_and(ma_skaner_hermesa)),
+        );
         m.insert("skilli".to_owned(), Value::Number((self.pamiec.len() as u64).into()));
         let ustalen: usize = self.pamiec.values().map(Vec::len).sum();
         m.insert("ustalen".to_owned(), Value::Number((ustalen as u64).into()));
@@ -1095,5 +1102,20 @@ mod testy {
         let mut pliki: Vec<&str> = blokujace.iter().map(|u| u.plik.as_str()).collect();
         pliki.sort_unstable();
         assert_eq!(pliki, ["duzy.md", "krzaki.py"], "{ustalenia:?}");
+    }
+
+    #[test]
+    fn raport_mowi_o_skanerze_hermesa_tylko_gdy_jest_jego_plik() {
+        let t = Katalog::nowy();
+        let env = Env::default();
+        let raport = || {
+            Straznik::nowy(&env, t.sciezka(), Some(t.sciezka()), None, Some(Vec::new()))
+                .unwrap()
+                .raport()
+        };
+        assert_eq!(raport()["hermes_guard"], false);
+        fs::create_dir(t.sciezka().join("tools")).unwrap();
+        fs::write(t.sciezka().join("tools").join("skills_guard.py"), "").unwrap();
+        assert_eq!(raport()["hermes_guard"], true);
     }
 }
