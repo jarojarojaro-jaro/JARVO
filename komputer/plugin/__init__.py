@@ -151,7 +151,7 @@ class _Most:
             ident = next(self._id)
         req: Dict[str, Any] = {"id": ident, "op": op, "pid": os.getpid(), "env": _env()}
         req.update(pola)
-        dane = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8")
+        dane = (json.dumps(req, ensure_ascii=False) + "\n").encode("utf-8", "replace")
         self._start()
         p = self._p
         try:
