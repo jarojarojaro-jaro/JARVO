@@ -331,23 +331,6 @@ pub fn losowy_hex(bajtow: usize) -> String {
     out
 }
 
-/// `os.replace` z ponawianiem na Windows, gdy plik jest chwilowo trzymany.
-pub fn zamien(zrodlo: &Path, cel: &Path) -> std::io::Result<()> {
-    let proby = if cfg!(windows) { 40 } else { 1 };
-    let mut ostatni = None;
-    for i in 0..proby {
-        match jarvo_fundament::przenosne::zamien(zrodlo, cel) {
-            Ok(()) => return Ok(()),
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && i + 1 < proby => {
-                ostatni = Some(e);
-                std::thread::sleep(std::time::Duration::from_millis(50));
-            }
-            Err(e) => return Err(e),
-        }
-    }
-    Err(ostatni.unwrap_or_else(|| std::io::Error::other("nie udało się podmienić pliku")))
-}
-
 /// `shutil.rmtree(p, ignore_errors=True)`.
 pub fn usun_katalog(p: &Path) {
     let Ok(meta) = std::fs::symlink_metadata(p) else {
@@ -362,35 +345,6 @@ pub fn usun_katalog(p: &Path) {
         let _ = std::fs::remove_dir(p);
     } else {
         let _ = std::fs::remove_file(p);
-    }
-}
-
-/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
-pub fn tempdir() -> PathBuf {
-    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
-        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
-            let p = jarvo_fundament::system::pathlib(v.as_os_str());
-            if p.is_dir() {
-                return p;
-            }
-        }
-    }
-    #[cfg(unix)]
-    {
-        for k in ["/tmp", "/var/tmp", "/usr/tmp"] {
-            let p = PathBuf::from(k);
-            if p.is_dir() {
-                return p;
-            }
-        }
-        PathBuf::from("/tmp")
-    }
-    #[cfg(windows)]
-    {
-        if let Ok(p) = std::env::current_dir() {
-            return jarvo_fundament::system::pathlib(p.as_os_str());
-        }
-        PathBuf::from(".")
     }
 }
 

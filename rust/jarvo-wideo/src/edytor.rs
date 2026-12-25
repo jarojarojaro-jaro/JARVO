@@ -718,12 +718,15 @@ impl Dane {
 #[derive(Clone, Debug)]
 pub struct Kontekst {
     pub katalog: PathBuf,
+    /// Katalogi looków spoza wtyczki, szukane po `JARVO_LOOKI`.
+    pub looki: Vec<PathBuf>,
 }
 
 impl Kontekst {
     pub fn nowy(katalog: impl Into<PathBuf>) -> Self {
         Kontekst {
             katalog: katalog.into(),
+            looki: Vec::new(),
         }
     }
 }
@@ -1496,6 +1499,44 @@ pub fn blank_png(path: &Path, w: i64, h: i64) -> Result<PathBuf, Blad> {
     Ok(path.to_path_buf())
 }
 
+/// `os.replace` z ponawianiem na Windows, gdy plik jest chwilowo trzymany.
+pub fn zamien(zrodlo: &Path, cel: &Path) -> io::Result<()> {
+    let mut proby = if cfg!(windows) { 40 } else { 1 };
+    loop {
+        proby -= 1;
+        match przenosne::zamien(zrodlo, cel) {
+            Err(e) if proby > 0 && e.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            wynik => return wynik,
+        }
+    }
+}
+
+/// `tempfile.gettempdir()`: `TMPDIR`, `TEMP`, `TMP`, potem domyślne katalogi systemu.
+pub fn tempdir() -> PathBuf {
+    for zmienna in ["TMPDIR", "TEMP", "TMP"] {
+        if let Some(v) = std::env::var_os(zmienna).filter(|v| !v.is_empty()) {
+            let p = system::pathlib(v.as_os_str());
+            if p.is_dir() {
+                return p;
+            }
+        }
+    }
+    #[cfg(unix)]
+    {
+        ["/tmp", "/var/tmp", "/usr/tmp"]
+            .into_iter()
+            .map(PathBuf::from)
+            .find(|p| p.is_dir())
+            .unwrap_or_else(|| PathBuf::from("/tmp"))
+    }
+    #[cfg(windows)]
+    {
+        std::env::current_dir().map_or_else(|_| PathBuf::from("."), |p| system::pathlib(p.as_os_str()))
+    }
+}
+
 /// Zapis atomowy z nazwą unikalną dla procesu i wywołania (jak `zapisz_atomowo` w edytorze):
 /// plik tymczasowy `.{nazwa}.{pid}.{hex}.part` tworzony jak `write_text` (0666 & umask), potem `replace`.
 pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
@@ -1515,7 +1556,7 @@ pub fn zapisz_atomowo(cel: &Path, tekst: &str) -> Result<(), Blad> {
         let mut plik = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
         plik.write_all(tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
         drop(plik);
-        przenosne::zamien(&tmp, cel).map_err(|e| Blad::systemu2(e, &tmp, cel))
+        zamien(&tmp, cel).map_err(|e| Blad::systemu2(e, &tmp, cel))
     })();
     if tmp.exists() {
         let _ = fs::remove_file(&tmp);
@@ -4656,8 +4697,13 @@ pub fn kolor_looki_katalogi(ctx: &Kontekst) -> Vec<PathBuf> {
     if let Ok(env) = std::env::var("JARVO_LOOKI") {
         for p in env.split(if cfg!(windows) { ';' } else { ':' }) {
             if !p.is_empty() {
-                out.push(PathBuf::from(p));
+                out.push(system::pathlib(OsStr::new(p)));
             }
+        }
+    }
+    for p in &ctx.looki {
+        if !out.contains(p) {
+            out.push(p.clone());
         }
     }
     out.push(ctx.katalog.join("looki"));
@@ -4688,12 +4734,13 @@ pub fn kolor_looki_katalogi(ctx: &Kontekst) -> Vec<PathBuf> {
 
 /// `kolor_look_plik(nazwa)`.
 pub fn kolor_look_plik(nazwa: &str, ctx: &Kontekst) -> Option<PathBuf> {
-    let p = Path::new(nazwa);
-    let suf = sufiks_sciezki(p).to_lowercase();
+    let p = system::pathlib(OsStr::new(nazwa));
+    let suf = sufiks_sciezki(&p).to_lowercase();
     if (suf == ".json" || suf == ".cube") && p.is_absolute() {
-        return if p.is_file() { Some(p.to_path_buf()) } else { None };
+        return p.is_file().then_some(p);
     }
-    if !Regex::new(r"^[a-z0-9][a-z0-9-]*$").unwrap().is_match(nazwa) {
+    let znak = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    if nazwa.is_empty() || nazwa.starts_with('-') || !nazwa.bytes().all(znak) {
         return None;
     }
     kolor_looki_katalogi(ctx).into_iter().find_map(|d| {
@@ -4775,7 +4822,7 @@ pub fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, Lut3D), Blad> {
     let tekst = czytaj_tekst_lossy(path)?;
     let mut n = 0i64;
     let mut lut = Vec::new();
-    for line in tekst.split('\n') {
+    for line in jarvo_fundament::tekst::linie(&tekst) {
         let s = system::py_strip(line);
         if s.starts_with("LUT_3D_SIZE") {
             let czesci: Vec<&str> = s.split_whitespace().collect();
@@ -5260,16 +5307,17 @@ pub fn kolor_klucz(raw: Option<&Dane>, ctx: &Kontekst) -> Option<String> {
     Some(sha256_hex(tekst.as_bytes())[..20].to_owned())
 }
 
-/// `kolor_lut_plik(raw, katalog)`.
+/// Plik LUT z korekcją koloru albo `None`, gdy nic nie zmienia obrazu. Nieudany zapis to błąd: bez niego film
+/// wychodziłby po cichu bez kolorów z edytora.
 pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst) -> Result<Option<PathBuf>, Blad> {
     let Some(klucz) = kolor_klucz(raw, ctx) else {
         return Ok(None);
     };
     let d = match katalog {
         Some(k) => k.to_path_buf(),
-        None => match std::env::var("JARVO_KOLOR_CACHE") {
-            Ok(v) if !v.is_empty() => PathBuf::from(v),
-            _ => std::env::temp_dir().join("jarvo-kolor"),
+        None => match std::env::var_os("JARVO_KOLOR_CACHE") {
+            Some(v) if !v.is_empty() => system::pathlib(&v),
+            _ => tempdir().join("jarvo-kolor"),
         },
     };
     let p = d.join(format!("{klucz}.cube"));
@@ -5280,14 +5328,7 @@ pub fn kolor_lut_plik(raw: Option<&Dane>, katalog: Option<&Path>, ctx: &Kontekst
         return Ok(None);
     };
     fs::create_dir_all(&d).map_err(|e| Blad::systemu(e, &d))?;
-    let tekst = kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz);
-    let tmp = p.with_file_name(format!(
-        "{}.{}.tmp",
-        p.file_stem().and_then(|s| s.to_str()).unwrap_or(&klucz),
-        std::process::id()
-    ));
-    fs::write(&tmp, tekst.as_bytes()).map_err(|e| Blad::systemu(e, &tmp))?;
-    fs::rename(&tmp, &p).map_err(|e| Blad::systemu(e, &tmp))?;
+    zapisz_atomowo(&p, &kolor_cube_tekst(&lut, KOLOR_LUT_N, &klucz))?;
     Ok(Some(p))
 }
 
@@ -10478,6 +10519,18 @@ mod testy {
         let s = kolor_cube_tekst(&[(0.0, 0.0, 0.0), (1.0, 1.0, 1.0)], 2, "Test");
         assert!(s.contains("TITLE \"Test\""));
         assert!(s.contains("LUT_3D_SIZE 2"));
+    }
+
+    #[test]
+    fn look_z_opisem_spoza_utf8_dziala_w_eksporcie() {
+        let t = Temp::nowa("look1250");
+        let plik = t.p().join("Zachód.cube");
+        // Opis w windows-1250, a tablica zamienia każdy kolor na czerwień.
+        let mut cube = b"# Ciep\xB3y zach\xF3d s\xB3o\xF1ca\nLUT_3D_SIZE 2\n".to_vec();
+        cube.extend_from_slice("1 0 0\n".repeat(8).as_bytes());
+        fs::write(&plik, cube).unwrap();
+        let look = _look_fn(plik.to_str().unwrap(), &ctx_temp(&t)).expect("look widoczny w podglądzie zniknął z filmu");
+        assert_eq!(look.f(0.2, 0.4, 0.6), (1.0, 0.0, 0.0));
     }
 
     #[test]

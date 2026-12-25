@@ -28,6 +28,7 @@ use base64::Engine as _;
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::przenosne::Kodowanie;
 use jarvo_logika_panelu::hq_hq_core;
+use jarvo_wideo::edytor::zamien;
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
@@ -46,7 +47,7 @@ use proces::Proces;
 use util::{
     as_posix, czas_teraz, float_py, fnum, int_py, jid_proby, losowy_hex, mtime_f64, mtime_ns, prawda, prawda_opt,
     py_eq, py_round_int, py_strip, stem_py, str_or_empty, str_py, sufiks_py, tekst_sciezki, usun_katalog, with_name_py,
-    with_suffix_py, zamien,
+    with_suffix_py,
 };
 
 const DETAIL_FILM: &str = "Film poza katalogami floty";

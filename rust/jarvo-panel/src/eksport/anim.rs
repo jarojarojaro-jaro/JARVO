@@ -301,7 +301,7 @@ pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, 
     let tmp = rodzic.join(format!(".{nazwa}.part"));
     let tresc = format!("{}\n", dumps(&data, false, false, Some(1)));
     fs::write(&tmp, tresc.as_bytes()).map_err(|_| wewn())?;
-    super::util::zamien(&tmp, &f).map_err(|_| {
+    jarvo_wideo::edytor::zamien(&tmp, &f).map_err(|_| {
         let _ = fs::remove_file(&tmp);
         wewn()
     })?;
@@ -309,5 +309,5 @@ pub fn zapisz(anim: &Path, wartosci: &Value) -> Result<Vec<Map<String, Value>>, 
 }
 
 pub fn zastap(tmp: &Path, cel: &Path) -> Result<(), String> {
-    super::util::zamien(tmp, cel).map_err(|e| e.to_string())
+    jarvo_wideo::edytor::zamien(tmp, cel).map_err(|e| e.to_string())
 }

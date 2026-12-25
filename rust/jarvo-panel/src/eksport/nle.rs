@@ -2350,7 +2350,7 @@ pub fn zapisz(o: &Os, fmt: &str, cel: &Path) -> Result<PathBuf, BladEdycji> {
         let _ = fs::remove_file(&tmp);
         BladEdycji::Wewnetrzny(e.to_string())
     })?;
-    if let Err(e) = super::util::zamien(&tmp, cel) {
+    if let Err(e) = jarvo_wideo::edytor::zamien(&tmp, cel) {
         let _ = fs::remove_file(&tmp);
         return Err(BladEdycji::Wewnetrzny(e.to_string()));
     }
@@ -2525,7 +2525,7 @@ pub fn folder_przekazania(o: &Os, katalog: &Path, kopie: bool) -> Result<Vec<Str
         };
         let klucz = dumps(kolor, true, true, None);
         if !klucze.contains_key(&klucz) {
-            let p = super::kolor::kolor_lut_plik(kolor, None).map_err(BladEdycji::Wartosc)?;
+            let p = super::kolor::kolor_lut_plik(kolor).map_err(BladEdycji::Wartosc)?;
             klucze.insert(klucz.clone(), None);
             if let Some(p) = p {
                 let count = klucze.values().filter(|v| v.is_some()).count() + 1;
