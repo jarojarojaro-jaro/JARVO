@@ -47,7 +47,7 @@ pub const ISO_KROJE: [&str; 3] = [
     "jetbrains-mono-latin-ext-wght-normal.woff2",
     "OFL-JetBrainsMono.txt",
 ];
-pub const MODEL_FAMILIES: [(&str, &str); 7] = [
+const MODEL_FAMILIES: [(&str, &str); 7] = [
     ("gpt-", "gpt"),
     ("chatgpt", "gpt"),
     ("o3", "gpt"),
