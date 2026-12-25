@@ -419,3 +419,17 @@ fn wlasna_wiadomosc_w_kilku_liniach_wchodzi_cala() {
             .any(|t| t.contains("Taras 20 metrów"))
     );
 }
+
+#[test]
+fn staranna_wiadomosc_w_kilku_liniach_zostaje_cala() {
+    const PL: &str = "Odpuszczamy konkurs OOBE, nie fundujemy portfela.\nTort bezowy kosztuje od stycznia 180 zł, a sernik 140 zł.\n\
+                      Zamówienia przyjmujemy do czwartku do godziny 18:00.\nDostawcą mąki zostaje Młyn Kaszuby, płacimy przelewem.\n\
+                      W soboty pracownia jest zamknięta, odbiór tylko w piątek.\nRaport ze sprzedaży chcę dostawać w poniedziałek rano.";
+    const EN: &str = "We are dropping the OOBE contest and will not fund the wallet.\nThe meringue cake costs 180 from January.\n\
+                      Orders are accepted until Thursday at six in the evening.\nKaszuby Mill stays our flour supplier.\n\
+                      The studio is closed on Saturdays, pickup only on Friday.\nI want the sales report every Monday morning.";
+    for tekst in [PL, EN] {
+        assert!(tekst.chars().count() > 300);
+        assert_eq!(bez_bloku(tekst), tekst);
+    }
+}
