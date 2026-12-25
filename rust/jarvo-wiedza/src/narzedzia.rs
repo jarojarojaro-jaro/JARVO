@@ -915,6 +915,11 @@ fn karta_zamknieta_wewn(home: &Path, args: &Value, hermes: &Hermes<'_>) -> Resul
                     if meta.len() > 200_000 {
                         continue;
                     }
+                    // raport z kluczem albo hasłem zostaje w katalogu karty: skarbiec czytają wszyscy agenci
+                    let bajty = fs::read(p).map_err(|e| Blad::systemu(e, p))?;
+                    if zawiera_sekret(&String::from_utf8_lossy(&bajty)).is_some() {
+                        continue;
+                    }
                     let stem = p
                         .file_stem()
                         .map(|s| s.to_string_lossy().into_owned())
@@ -1019,4 +1024,34 @@ fn tik_kompilacji_wewn(home: &Path, hermes: &Hermes<'_>) -> Result<(), Blad> {
     let args = Value::Object(Map::new());
     let _ = crate::kompilacja::kompiluj(&sk, &args, hermes)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn raport_karty_z_haslem_nie_trafia_do_skarbca() {
+        let kat = tempfile::tempdir().unwrap();
+        let home = kat.path().join("dom");
+        fs::create_dir_all(home.join("jarvo/knowledge")).unwrap();
+        fs::write(home.join("kanban.db"), "").unwrap();
+        let out = kat.path().join("praca/out");
+        fs::create_dir_all(&out).unwrap();
+        fs::write(out.join("a-dostep.md"), "Panel sklepu, hasło: Tajne1234!\n").unwrap();
+        fs::write(out.join("b-wynik.md"), "Strona działa, 12 podstron.\n").unwrap();
+        let praca = kat.path().join("praca").to_string_lossy().into_owned();
+        let hermes = move |operacja: &str, _: Value| -> Result<Value, Blad> {
+            assert_eq!(operacja, "karta_z_bazy");
+            Ok(json!({"title": "Sklep", "workspace_path": praca}))
+        };
+        karta_zamknieta_wewn(&home, &json!({"task_id": "t1", "assignee": "jarvo-web"}), &hermes).unwrap();
+        let mut skopiowane: Vec<String> = fs::read_dir(home.join("jarvo/knowledge/zrodla/karty"))
+            .unwrap()
+            .map(|w| w.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        skopiowane.sort();
+        assert_eq!(skopiowane.len(), 1, "{skopiowane:?}");
+        assert!(skopiowane[0].ends_with("b-wynik.md"), "{skopiowane:?}");
+    }
 }
