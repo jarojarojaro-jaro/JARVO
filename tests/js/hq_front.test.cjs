@@ -1720,6 +1720,7 @@ test("Mózg: edytor pamięci liczy znaki jak Hermes (wpisy złączone „\\n§\\
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "zajeta" }), "zajeta");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 400, kod: "zly_wpis" }), "zly_wpis");
   assert.strictEqual(MOZG.mozgBladPamieci({ status: 0, kod: "siec" }), "inny");
+  assert.strictEqual(MOZG.mozgBladPamieci({ status: 503, kod: "skaner_niedostepny" }), "skaner_niedostepny");
   for (const [k, [pl, en]] of Object.entries(MOZG.MOZG_BLEDY_PAMIECI)) assert.ok(pl && en && !/[—–]/.test(pl + en), k);
 });
 test("Mózg: „Edytuj” w pliku Jarva = szkic nowej rozmowy do Jarva (bez wysyłania, bez dubla), ekran startu z kursorem", () => {
@@ -3643,6 +3644,15 @@ test("Edytor: po zmianie tempa, przycięciu i przestawieniu klipu karaoke idzie 
   eq(po([b, a]), [2, 4, KARAOKE_P0.texts[0].words]);
 });
 
+test("Edytor: karaoke pamięta słowa sprzed początku osi po cięciu i po wstawieniu klipu", () => {
+  const { remapTimes } = zEdytora(OS_EDYTORA);
+  const a = { id: "a", src: "f.mp4", in: 0, out: 10, speed: 1 }, words = [[-1, -0.5, "raz"], [-0.2, 0.4, "dwa"], [0.5, 1, "trzy"]];
+  const P0 = { clips: [a], texts: [{ id: "t1", start: 0, end: 2, text: "raz dwa trzy", words }], audio: [], notes: [] };
+  const po = (clips) => { const x = remapTimes(P0, { ...P0, clips }).texts[0]; return [x.start, x.words]; };
+  eq(po([{ ...a, out: 5 }, { ...a, id: "a2", in: 8 }]), [0, words]);
+  eq(po([{ id: "n", src: "g.mp4", in: 0, out: 3, speed: 1 }, a]), [3, words]);
+});
+
 test("Edytor: wycięcie pauzy z osi zabiera też kawałek dźwięku przypiętego do obrazu", () => {
   const klip = { id: "a", src: "f.mp4", in: 0, out: 20, speed: 1 };
   let P = { clips: [klip], notes: [{ id: "n", t: 12 }], texts: [{ id: "t1", start: 3, end: 4 }, { id: "t2", start: 10, end: 12, hl: "#f00", text: "raz dwa", words: [[0, 0.5, "raz"], [1, 1.5, "dwa"]] }],
@@ -3866,7 +3876,7 @@ ASYNC.push((async () => {
   const poczatek = kod.match(/^  const zywyRef = .*?^(?=  const \[meta, setMeta\])/ms)[0], odsluch = kod.match(/^  async function glosOdsluch\(.*?^  }/ms)[0];
   const edytor = (probka) => {
     const s = { graja: 0, zwolnione: [], sprzatanie: [], alerty: [], utworzone: 0 };
-    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy() {}, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
+    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy(v) { s.busy = v; }, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
       api: { editGlosProbka: () => probka }, URL: { createObjectURL: () => `blob:${++s.utworzone}`, revokeObjectURL: (u) => s.zwolnione.push(u) },
       Audio: class { constructor(src) { this.src = src; } async play() { s.graja++; } pause() { s.graja--; } } });
     s.odsluch = vm.runInContext(`${poczatek}\n${odsluch}\n;glosOdsluch`, ctx);
@@ -3890,6 +3900,16 @@ ASYNC.push((async () => {
   await e3.odsluch("audio", x);
   await e3.odsluch("audio", x);
   assert.deepStrictEqual([e3.graja, e3.zwolnione, e3.alerty], [0, ["blob:1"], []], "drugie kliknięcie zatrzymuje");
+  let gotowe;
+  const e4 = edytor(new Promise((ok) => { gotowe = ok; }));
+  const klikniecia = [e4.odsluch("audio", x), e4.odsluch("audio", x)];
+  assert.strictEqual(e4.busy, "", "drugie kliknięcie w czasie pobierania anuluje odsłuch");
+  klikniecia.push(e4.odsluch("audio", x));
+  gotowe("p");
+  await Promise.all(klikniecia);
+  assert.deepStrictEqual([e4.graja, e4.utworzone, e4.busy, e4.alerty], [1, 1, "gra", []], "gra tylko ostatnio zamówiona próbka");
+  await e4.odsluch("audio", x);
+  assert.deepStrictEqual([e4.graja, e4.zwolnione, e4.busy], [0, ["blob:1"], ""]);
 })());
 
 ASYNC.push((async () => {

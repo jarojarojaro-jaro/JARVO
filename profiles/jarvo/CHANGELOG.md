@@ -7,6 +7,10 @@
 - Na Windows godziny w logach usług i instalacji są w czasie komputera, a daty plików sprzed zmiany czasu nie przesuwają się o godzinę.
 - `jarvo flota miejsce` na macOS, Windows i komputerze bez pomiaru nie mówi już zawsze „zajęte”: liczy rdzenie i rezerwacje.
 - Na Windows strażnik zna `taskkill`, `Stop-Process`, `Remove-Item`, `del` i `rd`: nie da zabić Jarva ani skasować całego katalogu użytkownika.
+- Na Windows strażnik rozumie też zapis z dwukropkiem (`Stop-Process -Name:jarvo`, `taskkill /IM:jarvo.exe`), więc nim też nie da się zabić Jarva.
+- Ścieżka podana w PowerShellu po dwukropku (`Remove-Item -Path:…`) jest chroniona tak samo jak każda inna.
+- Polecenia Windows ze sklejonymi opcjami (`rd /s/q`, `del /f/s/q`) strażnik ocenia tak samo jak z opcjami osobno.
+- Zakodowane polecenie PowerShella (`-EncodedCommand`) strażnik odczytuje i sprawdza, zanim coś skasuje albo zabije Jarva.
 - Instalacja modelu lokalnego pokazuje postęp, prędkość i czas do końca, a duży model na wolnym łączu nie jest przerywany po godzinie.
 - Ponowne podanie klucza poprzedniego dostawcy modeli przełącza na niego agentów z powrotem, a nie tylko tak mówi.
 - Serwer modeli z kluczem działa w panelu: sprawdzenia i lista modeli podają zapisany klucz, a ponowne podłączenie go nie gubi.
@@ -334,6 +338,9 @@
 - Gdy nie da się zapisać kolorów filmu, eksport mówi o tym od razu, zamiast oddać film bez korekcji.
 - Look z pliku .cube z polskim opisem w starym kodowaniu działa też w eksporcie, nie tylko w podglądzie.
 - Uwagi przy eksporcie do programu montażowego podają nazwę pliku z wielkimi literami, tak jak w katalogu.
+- Gdy przy zapisie pamięci nie działa kontrola bezpieczeństwa, panel mówi to wprost po polsku i po angielsku, a nie tylko „nie udało się zapisać”.
+- Po cięciu filmu słowa karaoke schowane przed początkiem napisu zostają na swoim miejscu i nie wskakują na jego start.
+- Ponowne kliknięcie „Odsłuchaj” w edytorze filmu, zanim nagranie się wczyta, anuluje je, zamiast puścić dwa naraz.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

@@ -239,6 +239,7 @@ function remapTimes(P0, P1, rodzic = {}) {
   const key = (c) => `${c.id}|${c.in}|${c.out}|${c.speed || 1}`;
   const reorder = P0.clips.length === P1.clips.length && P0.clips.map(key).sort().join() === P1.clips.map(key).sort().join();
   const map = (t) => {
+    if (t < 0) return map(0) + t;                                       // słowo karaoke sprzed początku osi: ten sam odstęp
     if (t >= tot0 - 1e-9) return t + tot1 - tot0;
     const i = Math.max(0, L0.findIndex((s) => t < s.end));
     const s0 = L0[i], sp0 = s0.c.speed || 1;
@@ -873,8 +874,9 @@ function VideoEditor({ path, onClose }) {
   const [wyodrebnia, setWyodrebnia] = useState(false);  // wyodrębnianie dźwięku klipu w toku
   const zywyRef = useRef(true);
   useEffect(() => () => { zywyRef.current = false; }, []);
-  const glosAudio = useRef(null);
+  const glosAudio = useRef(null), glosProba = useRef(null);   // grające nagranie i odsłuch w toku (także czekający na próbkę)
   function glosStop() {
+    glosProba.current = null;
     const a = glosAudio.current;
     if (!a) return;
     glosAudio.current = null;
@@ -2312,21 +2314,21 @@ function VideoEditor({ path, onClose }) {
     finally { setGlosBusy(""); }
   }
   async function glosOdsluch(type, x) {
-    if (glosAudio.current) { glosStop(); setGlosBusy(""); return; }
+    if (glosProba.current) { glosStop(); setGlosBusy(""); return; }
+    const proba = glosProba.current = {};
     const s = type === "clip" ? segs.find((y) => y.c.id === x.id) : null;
     const od = s ? (t >= s.start && t < s.end ? s.c.in + (t - s.start) * (s.c.speed || 1) : x.in)
       : (t >= x.start && t < x.start + audioDur(x) ? x.in + (t - x.start) : x.in);
     setGlosBusy("gra");
-    let a = null;
     try {
       const probka = await api.editGlosProbka(x.src, x.in, x.out, x.voice, od);
-      if (!zywyRef.current) return;
-      a = new Audio(URL.createObjectURL(probka));
+      if (glosProba.current !== proba) return;           // zatrzymany albo edytor zamknięty, zanim próbka przyszła
+      const a = new Audio(URL.createObjectURL(probka));
       glosAudio.current = a;
       a.onended = () => { glosStop(); setGlosBusy(""); };
       await a.play();
     } catch (e) {
-      if (!zywyRef.current || (a && glosAudio.current !== a)) return;      // zatrzymany, zanim zaczął grać
+      if (glosProba.current !== proba) return;            // zatrzymany, zanim zaczął grać
       glosStop();
       setGlosBusy("");
       alert(e.message || String(e));
