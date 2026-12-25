@@ -319,19 +319,30 @@ impl Indeks {
                         zbior.remove(&rel);
                         continue;
                     }
-                    Err(e) => return Err(e),
+                    Err(e) => {
+                        // jeden zepsuty plik nie zatrzymuje całego szukania: zostaje jego poprzedni wpis
+                        ostrzezenia(&format!("wiedza: pomijam nieczytelną notatkę {rel}: {e}"));
+                        continue;
+                    }
                 };
                 if n.sciezka != rel {
                     pliki.retain(|x| x != &rel);
                     zbior.remove(&rel);
                     continue;
                 }
-                if stare_map.contains_key(&rel) {
+                // lista `stare_map` powstała przed transakcją: wiersz mógł w tym czasie dodać inny proces
+                let byl = stare_map.contains_key(&rel)
+                    || db
+                        .query_row("SELECT 1 FROM pliki WHERE sciezka = ?", params![rel], |_| Ok(()))
+                        .optional()
+                        .map_err(blad_sqlite)?
+                        .is_some();
+                if byl {
                     zmienione += 1;
                 } else {
                     nowe += 1;
                 }
-                if stare_map.contains_key(&rel) && !pelny {
+                if byl && !pelny {
                     db.execute("DELETE FROM fts WHERE sciezka = ?", params![rel])
                         .map_err(blad_sqlite)?;
                     usun_sekcje(db, &rel)?;
@@ -440,7 +451,7 @@ impl Indeks {
                             zbior.remove(&rel);
                             znikniete.push(rel);
                         }
-                        Err(e) => return Err(e),
+                        Err(_) => {} // ostrzeżenie dał już odczyt wyżej
                     }
                 }
                 for s in &znikniete {
@@ -1202,7 +1213,7 @@ pub fn zbuduj_index(sk: &Skarbiec, ix: &mut Indeks) -> Result<i64, Blad> {
         "# Indeks skarbca".to_owned(),
         String::new(),
         format!(
-            "Generowany przez `wiedza.py indeksuj` ({}). Jedna linia = jedna notatka: link · streszczenie · typ · zmieniono.",
+            "Generowany przez `jarvo wiedza indeksuj` ({}). Jedna linia = jedna notatka: link · streszczenie · typ · zmieniono.",
             dzis()
         ),
         String::new(),

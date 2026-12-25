@@ -534,3 +534,64 @@ fn test_stary_indeks_bez_kolumny_kluczy_przebudowuje_sie_raz() {
     assert_eq!(wyniki(&ix, "odtwarzacz"), vec![MUZYKA.to_owned()]);
     ix.zamknij();
 }
+
+#[test]
+fn jeden_nieczytelny_plik_nie_zatrzymuje_indeksu() {
+    let (_kat, sk) = skarbiec_testowy();
+    notatka(
+        &sk,
+        "pojecia/zepsuta",
+        "Zepsuta",
+        "Stara treść gwiazda.",
+        "pojecie",
+        &[],
+    );
+    let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
+    odswiez(&mut ix, false);
+    notatka(
+        &sk,
+        "pojecia/zepsuta",
+        "Zepsuta",
+        "Nowa treść, której nie da się przeczytać.",
+        "pojecie",
+        &[],
+    );
+    notatka(&sk, "pojecia/zdrowa", "Zdrowa", "Nowa treść kometa.", "pojecie", &[]);
+    let sk_w = sk.clone();
+    odswiez_z_test(&mut ix, false, move |rel| {
+        if rel == "pojecia/zepsuta" {
+            return Err(Blad::systemu(io::Error::from(io::ErrorKind::PermissionDenied), Path::new(rel)));
+        }
+        sk_w.wczytaj(rel)
+    })
+    .expect("reszta skarbca");
+    assert_eq!(wyniki(&ix, "kometa"), ["pojecia/zdrowa"]);
+    assert_eq!(wyniki(&ix, "gwiazda"), ["pojecia/zepsuta"]);
+}
+
+#[test]
+fn notatka_dodana_w_tym_czasie_przez_inny_proces_nie_ma_dwoch_wierszy() {
+    let (_kat, sk) = skarbiec_testowy();
+    let mut ix = Indeks::nowy(sk.clone()).expect("indeks");
+    odswiez(&mut ix, false);
+    notatka(&sk, "pojecia/wspolna", "Wspólna", "Treść kometa.", "pojecie", &[]);
+    let plik = ix.baza().expect("baza").path().expect("plik bazy").to_owned();
+    let sk_w = sk.clone();
+    let mut raz = true;
+    // drugi proces zapisał wiersz po tym, jak ten wczytał listę znanych plików
+    let _ = odswiez_z_test(&mut ix, false, move |rel| {
+        if std::mem::take(&mut raz) {
+            let mut drugi = Indeks::nowy(sk_w.clone()).expect("drugi indeks");
+            odswiez(&mut drugi, false);
+        }
+        sk_w.wczytaj(rel)
+    });
+    odswiez(&mut ix, false);
+    let ile: i64 = Connection::open(plik)
+        .expect("baza")
+        .query_row("SELECT COUNT(*) FROM fts WHERE sciezka = 'pojecia/wspolna'", [], |r| {
+            r.get(0)
+        })
+        .expect("liczba");
+    assert_eq!(ile, 1);
+}
