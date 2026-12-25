@@ -10,10 +10,9 @@ Object.assign(SLOWNIK.pl, {
   "brief.pytania": { one: "{n} pytanie", few: "{n} pytania", many: "{n} pytań", other: "{n} pytania" }, "brief.bez_pytan": "bez pytań",
   "brief.minuty": { one: "ok. {n} minuta", few: "ok. {n} minuty", many: "ok. {n} minut", other: "ok. {n} minuty" },
   "brief.sami": { one: "Agenci sami rozstrzygnęli {n} pytanie według Twoich zasad.", few: "Agenci sami rozstrzygnęli {n} pytania według Twoich zasad.", many: "Agenci sami rozstrzygnęli {n} pytań według Twoich zasad.", other: "Agenci sami rozstrzygnęli {n} pytania według Twoich zasad." },
-  "brief.pilne": "Najbliższy termin bez odpowiedzi: {co} ({kiedy})", "brief.glowny": "Główny brief", "brief.plan": "Plan na dziś", "brief.cisi": "Nic ważnego nie mieli: {kto}.", "brief.brakuje": "Nie ma jeszcze raportu od: {kto}.",
+  "brief.pilne": "Najbliższy termin bez odpowiedzi: {co} ({kiedy})", "brief.glowny": "Główny brief", "brief.plan": "Co teraz zrobią agenci", "brief.cisi": "Nic ważnego nie mieli: {kto}.", "brief.brakuje": "Nie ma jeszcze raportu od: {kto}.",
   "brief.bez_glownego": "Główny brief Jarva jeszcze nie przyszedł. Znajdziesz go później w Historii.",
-  "brief.niepewne": "Nie wiem, czy to ważne", "brief.to_wszystko": "To wszystko na dziś", "brief.bez_odp": "Dziś nie było na co odpowiadać albo nic nie wybrałeś.",
-  "brief.odp": "Twoje odpowiedzi", "brief.na_rano": { one: "{n} sprawa czeka na jutrzejszy brief.", few: "{n} sprawy czekają na jutrzejszy brief.", many: "{n} spraw czeka na jutrzejszy brief.", other: "{n} sprawy czeka na jutrzejszy brief." },
+  "brief.niepewne": "Nie wiem, czy to ważne", "brief.to_wszystko": "To wszystko na dziś", "brief.odp": "Odpowiedziałeś na {n} z {z} pytań.", "brief.reszta": "Reszta czeka na liście.", "brief.na_rano": { one: "{n} sprawa czeka na jutrzejszy brief.", few: "{n} sprawy czekają na jutrzejszy brief.", many: "{n} spraw czeka na jutrzejszy brief.", other: "{n} sprawy czeka na jutrzejszy brief." },
 });
 Object.assign(SLOWNIK.en, {
   "brief.pytanie": "Ready for your morning brief?", "brief.start": "Let’s go", "brief.lista": "Show as a list", "brief.wroc": "Finish the morning brief",
@@ -21,10 +20,9 @@ Object.assign(SLOWNIK.en, {
   "brief.agenci": { one: "{n} agent", other: "{n} agents" }, "brief.pytania": { one: "{n} question", other: "{n} questions" }, "brief.bez_pytan": "no questions",
   "brief.minuty": { one: "about {n} minute", other: "about {n} minutes" },
   "brief.sami": { one: "Agents settled {n} question themselves, by your rules.", other: "Agents settled {n} questions themselves, by your rules." },
-  "brief.pilne": "Nearest deadline without an answer: {co} ({kiedy})", "brief.glowny": "The main brief", "brief.plan": "Plan for today", "brief.cisi": "Nothing important from: {kto}.", "brief.brakuje": "No report yet from: {kto}.",
+  "brief.pilne": "Nearest deadline without an answer: {co} ({kiedy})", "brief.glowny": "The main brief", "brief.plan": "What your agents do next", "brief.cisi": "Nothing important from: {kto}.", "brief.brakuje": "No report yet from: {kto}.",
   "brief.bez_glownego": "Jarvo’s main brief has not arrived yet. You will find it in History later.",
-  "brief.niepewne": "Not sure if this matters", "brief.to_wszystko": "That’s all for today", "brief.bez_odp": "There was nothing to answer today, or you skipped it.",
-  "brief.odp": "Your answers", "brief.na_rano": { one: "{n} item is waiting for tomorrow’s brief.", other: "{n} items are waiting for tomorrow’s brief." },
+  "brief.niepewne": "Not sure if this matters", "brief.to_wszystko": "That’s all for today", "brief.odp": "You answered {n} of {z} questions.", "brief.reszta": "The rest is waiting on the list.", "brief.na_rano": { one: "{n} item is waiting for tomorrow’s brief.", other: "{n} items are waiting for tomorrow’s brief." },
 });
 
 const imieAgenta = (p) => { const r = sklep.stan().rozmowcy.find((x) => x.cel === p); return r ? nazwaRozmowcy(r) : nazwaRaportu(p); };
@@ -42,10 +40,10 @@ function zdanieBriefu(d) {
   const min = Math.max(1, Math.round((agenci.length * 15 + pyt * 12 + 20) / 60));
   return `${[T("brief.agenci", { n: agenci.length }), pyt ? T("brief.pytania", { n: pyt }) : T("brief.bez_pytan"), T("brief.minuty", { n: min })].join(", ")}.`;
 }
-// odpowiedzi z kart briefu: [pytanie, odpowiedź słowami, co z tego wyniknie]
+// odpowiedzi z kart briefu; `potem` to krok agenta po zgodzie (albo po podanych danych), przy „Nie” i własnych słowach go nie ma
 const odpowiedziBriefu = (d) => ekranyBriefu(d).flatMap((e) => e.karty.flatMap(({ k }) => razemAkt(k.pytania.map((p, i) => [p, i])).map((nry) => {
   const p = k.pytania[nry[0]], w = Odpowiedzi.daj(k.id, nry), odp = w ? w.odp : p.odp;
-  return odp && { pyt: nry.map((i) => jezykAkt(k.pytania[i])).join(" "), odp: slowoAkt(p, odp), potem: odp !== "nie" && p.po_tak ? jezykAkt(p.po_tak) : null };
+  return odp && { pyt: nry.map((i) => jezykAkt(k.pytania[i])).join(" "), odp: slowoAkt(p, odp), potem: (odp === "tak" || (p.powod === "dane" && odp !== "nie")) && p.po_tak ? jezykAkt(p.po_tak) : null };
 }).filter(Boolean)));
 const dniaBrief = { lista: null };      // dzień, w którym wolał zwykłą listę (do zamknięcia karty przeglądarki)
 
@@ -61,7 +59,7 @@ function PowitanieBriefu({ d, onStart, onLista }) {
 }
 
 function GlownyBrief({ d }) {
-  const g = d.brief.glowny, odp = odpowiedziBriefu(d), jarvo = useSklep((s) => s.agenci.jarvo);
+  const g = d.brief.glowny, odp = odpowiedziBriefu(d), zostalo = ekranyBriefu(d).reduce((n, e) => n + e.karty.reduce((m, x) => m + otwarteBriefu(x).length, 0), 0), bez = odp.filter((o) => !o.potem), jarvo = useSklep((s) => s.agenci.jarvo);
   const plan = [...(g ? g.plan.map(jezykAkt) : []), ...odp.map((o) => o.potem).filter(Boolean)].filter((t, i, l) => l.indexOf(t) === i).slice(0, 5);
   const pilne = ekranyBriefu(d).flatMap((e) => e.karty).flatMap((x) => otwarteBriefu(x).map((nry) => x.k.pytania[nry[0]])).filter((p) => p.termin).sort((a, b) => a.termin - b.termin)[0];
   return html`<div class="j-brief-gl">
@@ -72,7 +70,8 @@ function GlownyBrief({ d }) {
       ${d.brief.cisi.length > 0 && html`<p>${T("brief.cisi", { kto: d.brief.cisi.map(imieAgenta).join(", ") })}</p>`}</div>
     ${plan.length > 0 && html`<section><h3>${T("brief.plan")}</h3><ul>${plan.map((t) => html`<li key=${t}>${t}</li>`)}</ul></section>`}
     <section class="j-brief-fin"><h2><${Ikona} n="check" r=${20}/>${T("brief.to_wszystko")}</h2>
-      ${odp.length ? html`<h3>${T("brief.odp")}</h3><ul>${odp.map((o, i) => html`<li key=${i}>${o.pyt} <b>${o.odp}</b></li>`)}</ul>` : html`<p>${T("brief.bez_odp")}</p>`}</section>
+      ${odp.length + zostalo > 0 && html`<p>${T("brief.odp", { n: odp.length, z: odp.length + zostalo })}${zostalo > 0 && ` ${T("brief.reszta")}`}</p>`}
+      ${bez.length > 0 && html`<ul>${bez.map((o, i) => html`<li key=${i}>${o.pyt} <b>${o.odp}</b></li>`)}</ul>`}</section>
   </div>`;
 }
 

@@ -408,7 +408,18 @@ const GRUPY_AKT = ["gotowe", "w_toku", "decyzja", "zepsute", "wiedz"];
 // najpierw dobre wiadomości, chyba że jakieś pytanie ma termin w dobie: wtedy ono jest pierwsze na ekranie
 const pilnaAkt = (k, teraz = Date.now() / 1000) => k.rodzaj === "decyzja" && k.pytania.some((p) => !p.odp && p.termin >= teraz && p.termin - teraz <= 86400);
 const kolejnoscAkt = (pilne) => (pilne ? ["decyzja", ...GRUPY_AKT.filter((g) => g !== "decyzja")] : GRUPY_AKT);
-const jezykAkt = (t) => (t ? (isPL() ? t.pl : t.en) || t.pl : "");
+const MIES_PL = "stycznia lutego marca kwietnia maja czerwca lipca sierpnia września października listopada grudnia".split(" "), MIES_EN = "January February March April May June July August September October November December".split(" ");
+// termin słowami tak jak na znaczku: „do 24 grudnia 17:00” w dniu 24 grudnia to „do dziś 17:00”, dzień wcześniej „do jutra 17:00”
+function terminSlowem(t) {
+  if (!/\d/.test(t)) return t;
+  for (const [za, pl, en] of [[0, "dziś", "today"], [1, "jutra", "tomorrow"]]) {
+    const d = new Date(); d.setDate(d.getDate() + za);
+    const n = d.getDate(), pm = MIES_PL[d.getMonth()], em = MIES_EN[d.getMonth()], r = `(?:,? ${d.getFullYear()})?(?: r\\.)?`;
+    t = t.replace(new RegExp(`\\bdo ${n} ${pm}${r}(?![\\wąćęłńóśźż])`, "g"), `do ${pl}`).replace(new RegExp(`\\bby (?:${em} ${n}|${n} ${em})\\b${r}`, "g"), `by ${en}`);
+  }
+  return t;
+}
+const jezykAkt = (t) => (t ? terminSlowem((isPL() ? t.pl : t.en) || t.pl || "") : "");
 const dniMiedzy = (a, b) => Math.round((granicyDnia(kluczDnia(b)).od - granicyDnia(kluczDnia(a)).od) / 86400);
 // jedno zdanie na górę: „2 sprawy czekają na Ciebie, 1 rzecz nie działa.”
 function zdanieListy(d) {
