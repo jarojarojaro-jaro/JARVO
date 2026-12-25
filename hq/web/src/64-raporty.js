@@ -474,18 +474,25 @@ const kluczAkt = (k, nry) => `${k.id}:${nry ? nry.map((i) => k.pytania[i].pl).jo
 // zaczęte odpowiedzi: przeżywają odświeżenie listy, wejście briefu i przejście na inny ekran
 const SzkiceAkt = new Map();
 const Odpowiedzi = (() => {
-  const CZAS_MS = 5000, wDrodze = new Map(), sluchacze = new Set();
+  // Nieudane wysyłki: wiadomość mogła dojść do agenta, a zawiódł dopiero zapis na karcie. Ponowiona w 10 min ta sama
+  // odpowiedź idzie z tym samym kluczem i tekstem, więc panel nie wysyła jej drugi raz.
+  const CZAS_MS = 5000, PONOWIENIE_MS = 600000, wDrodze = new Map(), nieudane = new Map(), sluchacze = new Set();
   const powiadom = () => sluchacze.forEach((f) => f());
   async function wyslij(klucz) {
     const w = wDrodze.get(klucz);
     if (!w || w.idzie) return;
     clearTimeout(w.t);
     w.idzie = true;
-    const { k, nry, odp, rozmowca } = w;
+    const { k, nry, odp, rozmowca } = w, watek = rozmowca.watek_id;
+    let p = nieudane.get(klucz);
+    if (!p || p.odp !== odp || p.wiadomosc.watek !== watek || Date.now() - p.kiedy > PONOWIENIE_MS) {
+      p = { odp, kiedy: Date.now(), klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))),
+        wiadomosc: { watek, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp) } };
+    }
     // jedno żądanie: panel sprawdza kartę, wysyła wiadomość i zapisuje odpowiedź, także gdy ta karta już się zamknęła
     const poszla = await zmienSprawe(k.id, { ...(nry ? { akcja: "odpowiedz", pytanie: nry.map((i) => k.pytania[i].pl), odp } : { akcja: "zalatwione" }),
-      klucz: Pisanie.klucz(crypto.getRandomValues(new Uint8Array(16))),
-      wiadomosc: { watek: rozmowca.watek_id, tekst: tekstOdpowiedzi(k, nry && nry.map((i) => k.pytania[i]), odp) } });
+      klucz: p.klucz, wiadomosc: p.wiadomosc });
+    if (poszla) nieudane.delete(klucz); else nieudane.set(klucz, p);
     if (!poszla && nry && odp !== "tak" && odp !== "nie") SzkiceAkt.set(klucz, odp);     // wpisana treść wraca do pola
     wDrodze.delete(klucz);
     powiadom();
