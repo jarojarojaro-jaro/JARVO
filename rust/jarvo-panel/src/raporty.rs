@@ -632,18 +632,23 @@ impl Archiwum {
                         .filter(|z| z.jednorazowe)
                         .and_then(|z| streszczenie::nic_nowego(&tresc, &z.nazwa))
                 });
-                polaczenie.execute(
+                // „widziane” i sam raport razem: przerwany zapis (zajęta baza) wraca w następnej rundzie
+                let zapis = polaczenie.unchecked_transaction()?;
+                zapis.execute(
                     "INSERT OR IGNORE INTO widziane (id) VALUES (?)",
                     rusqlite::params![rid.as_str()],
                 )?;
                 let Some(r) = r else {
+                    zapis.commit()?;
                     continue;
                 };
                 let nazwa_oryg = r.get("nazwa").and_then(Value::as_str).unwrap_or("");
                 let tekst_oryg = r.get("tekst").and_then(Value::as_str).unwrap_or("");
                 let blad = r.get("blad").is_some_and(json::prawdziwa);
                 let nazwa = if nazwa_oryg.is_empty() { &nazwa_kat } else { nazwa_oryg };
-                nowe.push(self.wpisz(polaczenie, rid, nazwa, ts, tekst_oryg, blad, zadanie)?);
+                let raport = self.wpisz(&zapis, rid, nazwa, ts, tekst_oryg, blad, zadanie)?;
+                zapis.commit()?;
+                nowe.push(raport);
             }
             if komplet {
                 katalogi.insert(kat, znak);
@@ -654,13 +659,16 @@ impl Archiwum {
             // zajęta baza wykonań nie zatrzymuje raportów: następna runda sprawdzi jeszcze raz
             for p in przypomnienia::przepadle(kat, &zadania[profil], teraz).unwrap_or_default() {
                 let rid = format!("{profil}/{}/{}", p.zadanie, p.klucz);
-                let nowy = polaczenie.execute(
+                let zapis = polaczenie.unchecked_transaction()?;
+                let nowy = zapis.execute(
                     "INSERT OR IGNORE INTO widziane (id) VALUES (?)",
                     rusqlite::params![rid.as_str()],
                 )?;
                 if nowy > 0 {
                     let zadanie = zadania[profil].get(&p.zadanie);
-                    nowe.push(self.wpisz(polaczenie, &rid, &p.nazwa, teraz, &p.powod, true, zadanie)?);
+                    let raport = self.wpisz(&zapis, &rid, &p.nazwa, teraz, &p.powod, true, zadanie)?;
+                    zapis.commit()?;
+                    nowe.push(raport);
                 }
             }
         }
@@ -1682,5 +1690,35 @@ mod testy {
         );
         zegar.fetch_add(600, Ordering::Relaxed);
         assert!(raporty_dla_panelu(&a).is_empty(), "jedno zdanie, bez powtórek");
+    }
+
+    #[test]
+    fn raport_wraca_gdy_baza_przerwie_zapis() {
+        let kat = tempfile::tempdir().unwrap();
+        let profil = kat.path().join("profiles/jarvo");
+        let teraz = czas_teraz().floor();
+        zapisz_zadania(&profil, &[przypomnienie("wynik", teraz, false, "s-1")]);
+        let wyjscie = profil.join("cron/output/wynik");
+        std::fs::create_dir_all(&wyjscie).unwrap();
+        std::fs::write(
+            wyjscie.join("2026-12-23_20-00-00.md"),
+            "# Cron Job: wynik\n\n## Prompt\n\nx\n\n## Response\n\nAndre odpisał.\n",
+        )
+        .unwrap();
+        let plik = kat.path().join("raporty.db");
+        let a = Archiwum::z_parametrami(kat.path().to_path_buf(), plik.clone(), str::to_owned, move || {
+            teraz + 60.0
+        });
+        a.otworz_baze().unwrap();
+        let obca = Connection::open(&plik).unwrap();
+        obca.execute_batch("CREATE TRIGGER awaria BEFORE INSERT ON raporty BEGIN SELECT RAISE(ABORT, 'zajęta'); END")
+            .unwrap();
+        assert!(a.zbierz().is_err());
+        obca.execute_batch("DROP TRIGGER awaria").unwrap();
+        assert_eq!(
+            a.zbierz().unwrap().len(),
+            1,
+            "przerwany zapis nie może zostawić raportu jako widzianego"
+        );
     }
 }
