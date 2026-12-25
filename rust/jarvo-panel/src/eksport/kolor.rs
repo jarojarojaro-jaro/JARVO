@@ -459,7 +459,9 @@ pub fn kolor_look_plik(nazwa: &str) -> Option<PathBuf> {
 type LutKoloru = Vec<(f64, f64, f64)>;
 
 fn kolor_cube_wczytaj(path: &Path) -> Result<(usize, LutKoloru), String> {
-    let tekst = fs::read_to_string(path).map_err(|e| e.to_string())?;
+    // Opisy w plikach .cube bywają w starych kodowaniach, a do wczytania potrzebne są tylko liczby.
+    let bajty = fs::read(path).map_err(|e| e.to_string())?;
+    let tekst = String::from_utf8_lossy(&bajty);
     let mut n = 0usize;
     let mut lut = Vec::new();
     for line in tekst.lines() {
@@ -1060,6 +1062,18 @@ pub fn kolor_lancuch(raw: Option<&Value>, sdr: &str, bok: i64, etykieta: &str) -
 mod testy {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn look_z_opisem_spoza_utf8_dziala_w_eksporcie() {
+        let t = tempfile::tempdir().unwrap();
+        let plik = t.path().join("Zachód.cube");
+        // Opis w windows-1250, a tablica zamienia każdy kolor na czerwień.
+        let mut cube = b"# Ciep\xB3y zach\xF3d s\xB3o\xF1ca\nLUT_3D_SIZE 2\n".to_vec();
+        cube.extend_from_slice("1 0 0\n".repeat(8).as_bytes());
+        fs::write(&plik, cube).unwrap();
+        let look = kolor_look_fn(plik.to_str().unwrap()).expect("look widoczny w podglądzie zniknął z filmu");
+        assert_eq!(look(0.2, 0.4, 0.6), (1.0, 0.0, 0.0));
+    }
 
     #[test]
     fn nieudany_zapis_lut_to_blad() {
