@@ -42,14 +42,10 @@ pub const SERWER: &str = "phone";
 pub const KLUCZ: &str = "mcp_servers.phone";
 /// Profile z serwerem phone (wszystkie narzędzia).
 pub const PROFILE: [&str; 1] = ["jarvo"];
-/// Wzór agenta biznesowego z przydziałem telefonu.
-pub const WZOR_PROFILU_BIZNESOWEGO: &str = r"^jarvo-[a-z0-9][a-z0-9-]{0,47}$";
 /// Zmienna katalogu domowego (`os.path.expanduser`).
 pub const DOM: &str = if WINDOWS { "USERPROFILE" } else { "HOME" };
 /// Wymagane SDK MCP.
 pub const SDK: &str = "mcp>=2.3,<3";
-/// Wzór nazwy telefonu z PHONEUSE (jak NAME w phone_mcp.py).
-pub const WZOR_NAZWY_TELEFONU: &str = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
 /// Limit czasu sprawdzenia SDK (sekundy).
 pub const CZAS_SDK: f64 = 60.0;
 /// Kod sprawdzający MCP SDK 2.x (import jak phone_mcp.load_sdk).
@@ -1549,49 +1545,6 @@ pub struct Subskrypcja {
     pub id: String,
     pub slot: i64,
     pub nazwa: String,
-}
-
-impl Subskrypcja {
-    pub fn do_wartosci(&self) -> Value {
-        let mut m = Map::new();
-        m.insert("id".to_owned(), Value::String(self.id.clone()));
-        m.insert("slot".to_owned(), Value::Number(self.slot.into()));
-        m.insert("nazwa".to_owned(), Value::String(self.nazwa.clone()));
-        Value::Object(m)
-    }
-
-    pub fn z_wartosci(v: &Value) -> Result<Self, Blad> {
-        let slot = match pole(v, "slot")? {
-            Value::Number(n) => n
-                .as_i64()
-                .ok_or_else(|| Blad::komunikat(Rodzaj::ZlyTyp, "'float' object cannot be interpreted as an integer"))?,
-            Value::Bool(b) => i64::from(*b),
-            Value::String(s) => parsuj::<i64>(s).ok_or_else(|| {
-                Blad::komunikat(
-                    Rodzaj::ZlaWartosc,
-                    format!("invalid literal for int() with base 10: {}", system::repr_napisu(s)),
-                )
-            })?,
-            inne => {
-                return Err(Blad::komunikat(
-                    Rodzaj::ZlyTyp,
-                    format!(
-                        "int() argument must be a string or a real number, not '{}'",
-                        typ_pythona(inne)
-                    ),
-                ));
-            }
-        };
-        let nazwa = match pole(v, "nazwa")? {
-            Value::String(s) => s.clone(),
-            inne => tekst_pythona(inne),
-        };
-        let id = match v {
-            Value::Object(m) => m.get("id").map(tekst_pythona).unwrap_or_default(),
-            _ => String::new(),
-        };
-        Ok(Subskrypcja { id, slot, nazwa })
-    }
 }
 
 /// Subskrypcje SIM z `dumpsys isub` bez powtórzeń; wygrywa wpis z gniazdem (slot >= 0).
