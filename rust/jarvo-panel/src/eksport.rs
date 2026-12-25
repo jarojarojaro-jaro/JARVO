@@ -34,10 +34,11 @@ use jarvo_wideo::edytor::{
     typo_concat, zakres_strony, zamien, zapisz_eksport,
 };
 use jarvo_wideo::eksport_nle::{self, FORMATY, OBOK_FILMU};
-use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::task::spawn_blocking;
 
+use crate::kolor::tlo;
+use crate::media::{do_zapisu, media_kind, media_path, probe, tools};
 use edytor::{BladEdycji, normalize, sprawdz_ksztalt};
 use mowa::{mowa_v2, mowa_z_pliku, speech_data};
 use proces::Proces;
@@ -64,22 +65,7 @@ struct Job {
     proc: Arc<Mutex<Option<Arc<Proces>>>>,
 }
 
-#[derive(Clone, Debug)]
-struct ZadanieKanbana {
-    status: String,
-}
-
-type KluczProbe = (String, i64, u64);
-type KluczTlo = (String, i64, u64, i64, i64);
-type WpisZadania = ((i64, i64), Option<ZadanieKanbana>);
-type MapaProbe = HashMap<KluczProbe, Value>;
-type MapaTlo = HashMap<KluczTlo, Option<f64>>;
-type MapaZadan = HashMap<String, WpisZadania>;
-
 static JOBS: LazyLock<Mutex<HashMap<String, Job>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static PROBE_CACHE: LazyLock<Mutex<MapaProbe>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static TLO_CACHE: LazyLock<Mutex<MapaTlo>> = LazyLock::new(|| Mutex::new(HashMap::new()));
-static ZADANIA_CACHE: LazyLock<Mutex<MapaZadan>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 pub(crate) fn router(home: PathBuf) -> axum::Router {
     let env_dir = std::env::var("JARVO_DATA_DIR").ok();
@@ -145,41 +131,15 @@ async fn cialo_json(request: Request) -> Result<Map<String, Value>, Response> {
 
 // ------------------------------------------------------------------ pliki, media, zadania kanbana
 
-fn media_path(stan: &Stan, raw: &str) -> Option<PathBuf> {
-    let p = crate::pliki::bezpieczny_plik(&stan.home, raw)?;
-    crate::media::media_kind(&p).map(|_| p)
-}
-
 fn film_z_safe(stan: &Stan, raw: &str) -> Result<PathBuf, Response> {
-    let Some(p) = media_path(stan, raw) else {
+    let Some(p) = media_path(&stan.home, raw) else {
         return Err(odpowiedz_detail(404, DETAIL_FILM));
     };
-    if crate::media::media_kind(&p) != Some("video") {
+    if media_kind(&p) != Some("video") {
         return Err(odpowiedz_detail(404, DETAIL_FILM));
     };
-    do_zapisu(stan, &p)?;
+    do_zapisu(&stan.home, &p)?;
     Ok(p)
-}
-
-fn probe_cached(p: &Path) -> Value {
-    let meta = match fs::metadata(p) {
-        Ok(m) => m,
-        Err(_) => return crate::media::probe(p),
-    };
-    let klucz = (tekst_sciezki(p), mtime_ns(&meta), meta.len());
-    {
-        let g = PROBE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(v) = g.get(&klucz) {
-            return v.clone();
-        }
-    }
-    let v = crate::media::probe(p);
-    let mut g = PROBE_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if g.len() > 512 {
-        g.clear();
-    }
-    g.insert(klucz, v.clone());
-    v
 }
 
 async fn proc_uruchom(args: Vec<String>, timeout: Option<f64>) -> Result<(i32, String), String> {
@@ -187,101 +147,6 @@ async fn proc_uruchom(args: Vec<String>, timeout: Option<f64>) -> Result<(i32, S
         .await
         .map_err(|e| e.to_string())??;
     Ok((res.0, String::from_utf8_lossy(&res.2).into_owned()))
-}
-
-async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, BladEdycji> {
-    let meta = fs::metadata(src).map_err(|e| BladEdycji::Wewnetrzny(e.to_string()))?;
-    let klucz = (
-        tekst_sciezki(src),
-        mtime_ns(&meta),
-        meta.len(),
-        py_round_int(a),
-        py_round_int(d),
-    );
-    {
-        let g = TLO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(v) = g.get(&klucz) {
-            return Ok(*v);
-        }
-    }
-    let ffmpeg = crate::media::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
-    let args = szum_cmd(src, &ffmpeg, a, d);
-    let (code, log) = proc_uruchom(args, Some(300.0)).await.map_err(BladEdycji::Wewnetrzny)?;
-    let wynik = if code == 0 { szum_z_logu(&log) } else { None };
-    let mut g = TLO_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if g.len() > 256 {
-        g.clear();
-    }
-    g.insert(klucz, wynik);
-    Ok(wynik)
-}
-
-fn zadanie_kanbana(home: &Path, tid: &str) -> Option<ZadanieKanbana> {
-    let db = home.join("kanban.db");
-    let wal = home.join("kanban.db-wal");
-    let mtime = |p: &Path| -> i64 {
-        if p.is_file() {
-            fs::metadata(p).map(|m| mtime_ns(&m)).unwrap_or(0)
-        } else {
-            0
-        }
-    };
-    let klucz = (mtime(&db), mtime(&wal));
-    {
-        let g = ZADANIA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some((k, t)) = g.get(tid)
-            && *k == klucz
-        {
-            return t.clone();
-        }
-    }
-    let t = (|| -> Option<ZadanieKanbana> {
-        if !db.exists() {
-            return None;
-        }
-        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-        let _ = conn.busy_timeout(std::time::Duration::from_secs(2));
-        let mut stmt = conn
-            .prepare("SELECT status, assignee, workspace_path FROM tasks WHERE id = ?1")
-            .ok()?;
-        let mut rows = stmt.query(rusqlite::params![tid]).ok()?;
-        let row = rows.next().ok()??;
-        let status: String = row.get(0).ok()?;
-        Some(ZadanieKanbana { status })
-    })();
-    let mut g = ZADANIA_CACHE.lock().unwrap_or_else(|e| e.into_inner());
-    if g.len() > 256 {
-        g.clear();
-    }
-    g.insert(tid.to_owned(), (klucz, t.clone()));
-    t
-}
-
-fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
-    let ws = stan.home.join("kanban").join("workspaces");
-    let Ok(ws_res) = fs::canonicalize(&ws) else {
-        return Ok(());
-    };
-    let p_res = fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-    let Ok(rel) = p_res.strip_prefix(&ws_res) else {
-        return Ok(());
-    };
-    let Some(pierwszy) = rel.components().next() else {
-        return Ok(());
-    };
-    let tid = pierwszy.as_os_str().to_string_lossy().into_owned();
-    if !crate::media::czy_id_nazywo(&tid) {
-        return Ok(());
-    }
-    if let Some(t) = zadanie_kanbana(&stan.home, &tid)
-        && !matches!(t.status.as_str(), "done" | "archived")
-    {
-        return Err(odpowiedz_detail(
-            423,
-            "Agent jeszcze pracuje nad tym filmem: edycja po zakończeniu zadania",
-        ));
-    }
-    Ok(())
 }
 
 // ------------------------------------------------------------------ zadania (jobs)
@@ -401,7 +266,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
     if v >= 2 {
         return Ok(data);
     }
-    let ff = crate::media::tools().ffmpeg;
+    let ff = tools().ffmpeg;
     let Some(ff) = ff else {
         return Ok(data);
     };
@@ -422,7 +287,7 @@ async fn speech_v2(src: &Path, data: Value) -> Result<Value, BladEdycji> {
 }
 
 fn proxy_file(stan: &Stan, src: &Path) -> Result<PathBuf, BladEdycji> {
-    let info = probe_cached(src);
+    let info = probe(src);
     let sdr = match info.get("sdr") {
         Some(Value::String(s)) => s.clone(),
         Some(v) if prawda(v) => str_py(Some(v)),
@@ -639,7 +504,7 @@ async fn edit_speech_get(State(stan): State<Arc<Stan>>, RawQuery(query): RawQuer
     let Some(raw_src) = parametr(&pary, "src") else {
         return brak_pola_query("src");
     };
-    let Some(p) = media_path(&stan, &raw_src) else {
+    let Some(p) = media_path(&stan.home, &raw_src) else {
         return odpowiedz_detail(404, "Źródło poza katalogami floty albo nie istnieje");
     };
     let Some(data) = mowa_z_pliku(&p) else {
@@ -656,13 +521,13 @@ async fn edit_speech_post(State(stan): State<Arc<Stan>>, request: Request) -> Re
         Ok(b) => b,
         Err(r) => return r,
     };
-    let Some(src) = media_path(&stan, &str_or_empty(body.get("src"))) else {
+    let Some(src) = media_path(&stan.home, &str_or_empty(body.get("src"))) else {
         return odpowiedz_detail(404, "Źródło poza katalogami floty albo bez dźwięku");
     };
-    if !matches!(crate::media::media_kind(&src), Some("video" | "audio")) {
+    if !matches!(media_kind(&src), Some("video" | "audio")) {
         return odpowiedz_detail(404, "Źródło poza katalogami floty albo bez dźwięku");
     }
-    if let Err(r) = do_zapisu(&stan, &src) {
+    if let Err(r) = do_zapisu(&stan.home, &src) {
         return r;
     }
     let jid = jid_proby();
@@ -685,7 +550,7 @@ async fn edit_speech_post(State(stan): State<Arc<Stan>>, request: Request) -> Re
         let job = dodaj_job(m);
         return crate::odpowiedz_json(200, &job_view(&job));
     }
-    if crate::media::tools().ffmpeg.is_none() {
+    if tools().ffmpeg.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
     if joby_w_toku("speech") {
@@ -712,10 +577,10 @@ async fn edit_proxy(State(stan): State<Arc<Stan>>, request: Request) -> Response
         Ok(b) => b,
         Err(r) => return r,
     };
-    let Some(src) = media_path(&stan, &str_or_empty(body.get("src"))) else {
+    let Some(src) = media_path(&stan.home, &str_or_empty(body.get("src"))) else {
         return odpowiedz_detail(404, DETAIL_FILM);
     };
-    if crate::media::media_kind(&src) != Some("video") {
+    if media_kind(&src) != Some("video") {
         return odpowiedz_detail(404, DETAIL_FILM);
     }
     let src_posix = as_posix(&src);
@@ -738,7 +603,7 @@ async fn edit_proxy(State(stan): State<Arc<Stan>>, request: Request) -> Response
         let job = dodaj_job(m);
         return crate::odpowiedz_json(200, &job_view(&job));
     }
-    if crate::media::tools().ffmpeg.is_none() {
+    if tools().ffmpeg.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
     if let Some(rodzic) = out.parent() {
@@ -780,7 +645,7 @@ async fn edit_proxy_file(State(stan): State<Arc<Stan>>, headers: HeaderMap, RawQ
     let Some(raw_src) = parametr(&pary, "src") else {
         return brak_pola_query("src");
     };
-    let p = media_path(&stan, &raw_src);
+    let p = media_path(&stan.home, &raw_src);
     let out = match p {
         Some(p) => match proxy_file(&stan, &p) {
             Ok(o) => Some(o),
@@ -810,16 +675,16 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         Ok(b) => b,
         Err(r) => return r,
     };
-    let Some(p) = media_path(&stan, &str_or_empty(body.get("path"))) else {
+    let Some(p) = media_path(&stan.home, &str_or_empty(body.get("path"))) else {
         return odpowiedz_detail(404, DETAIL_FILM);
     };
-    if crate::media::media_kind(&p) != Some("video") {
+    if media_kind(&p) != Some("video") {
         return odpowiedz_detail(404, DETAIL_FILM);
     }
-    if let Err(r) = do_zapisu(&stan, &p) {
+    if let Err(r) = do_zapisu(&stan.home, &p) {
         return r;
     }
-    let t = crate::media::tools();
+    let t = tools();
     if t.ffmpeg.is_none() || t.ffprobe.is_none() {
         return odpowiedz_detail(503, "Brak ffmpeg");
     }
@@ -831,7 +696,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         _ => Value::Object(Map::new()),
     };
     let stan_res = stan.clone();
-    let mut resolve = |raw: &str| media_path(stan_res.as_ref(), raw);
+    let mut resolve = |raw: &str| media_path(&stan_res.home, raw);
     let proj = match normalize(&project_val, &mut resolve) {
         Ok(v) => v,
         Err(b) => return blad_edycji(b),
@@ -961,9 +826,7 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
                 let key = c.get("src").map(Dane::tekst).unwrap_or_default();
                 if !has_audio.contains_key(&key) {
                     let src_c = PathBuf::from(&key);
-                    let info = spawn_blocking(move || crate::media::probe(&src_c))
-                        .await
-                        .unwrap_or(Value::Null);
+                    let info = spawn_blocking(move || probe(&src_c)).await.unwrap_or(Value::Null);
                     has_audio.insert(key.clone(), info.get("audio").is_some_and(prawda));
                     sdr.insert(
                         key,
@@ -979,7 +842,10 @@ async fn edit_export(State(stan): State<Arc<Stan>>, request: Request) -> Respons
         for (key, zakres) in szum_zakresy(proj_ref).as_dict().into_iter().flatten() {
             let zakres = lista_albo_pusta(Some(zakres));
             let (a, d) = (float_or(zakres.first(), 0.0), float_or(zakres.get(1), 0.0));
-            if let Some(v) = tlo(Path::new(key), a, d).await? {
+            if let Some(v) = tlo(Path::new(key), a, d)
+                .await
+                .map_err(|()| BladEdycji::Wewnetrzny("tlo".to_owned()))?
+            {
                 szum.insert(key.clone(), v);
             }
         }
@@ -1090,12 +956,12 @@ async fn edit_nle(State(stan): State<Arc<Stan>>, request: Request) -> Response {
             resolve: &mut |raw: &str| match znane.get(raw) {
                 Some(p) => p.clone(),
                 None => {
-                    let p = media_path(stan2.as_ref(), raw);
+                    let p = media_path(&stan2.home, raw);
                     znane.insert(raw.to_owned(), p.clone());
                     p
                 }
             },
-            info: &mut |p: &Path| probe_cached(p),
+            info: &mut |p: &Path| probe(p),
             calkowite: true,
         };
         let os = eksport_nle::os_nle(&proj, &mut edytor, &stem_py(&film)).map_err(blad)?;
@@ -1293,11 +1159,9 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
         let _ = fs::create_dir_all(rodzic);
     }
     let wynik: Result<(), String> = async {
-        let t = crate::media::tools();
+        let t = tools();
         let src_p = src.clone();
-        let info = spawn_blocking(move || crate::media::probe(&src_p))
-            .await
-            .unwrap_or(Value::Null);
+        let info = spawn_blocking(move || probe(&src_p)).await.unwrap_or(Value::Null);
         let ffmpeg = t.ffmpeg.clone().unwrap_or_else(|| "ffmpeg".to_owned());
         let (code, log) = proc_uruchom(cisze_cmd(&src, &ffmpeg), Some(900.0)).await?;
         if code != 0 {
@@ -1360,8 +1224,8 @@ async fn run_speech(job: Job, src: PathBuf, jarvo_dir: PathBuf) {
 async fn run_proxy(job: Job, src: PathBuf, out: PathBuf) {
     let part = with_name_py(&out, &format!(".{}.part.webm", stem_py(&out)));
     let wynik: Result<(), String> = async {
-        let ffmpeg = crate::media::tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
-        let info = probe_cached(&src);
+        let ffmpeg = tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
+        let info = probe(&src);
         let sdr = match info.get("sdr") {
             Some(Value::String(s)) => s.clone(),
             _ => String::new(),
@@ -1589,7 +1453,7 @@ mod testy {
     impl Proba {
         /// Trzysekundowy film w katalogu floty albo `None`, gdy maszyna nie ma ffmpeg.
         fn nowa() -> Option<Self> {
-            let narzedzia = crate::media::tools();
+            let narzedzia = tools();
             let (Some(ffmpeg), Some(_)) = (narzedzia.ffmpeg, narzedzia.ffprobe) else {
                 eprintln!("pominięte: brak ffmpeg");
                 return None;
@@ -1662,7 +1526,7 @@ mod testy {
         }
         let widok = job_view(&job);
         assert_eq!(widok["state"], "done", "{widok}");
-        let gotowy = crate::media::probe(Path::new(widok["out"].as_str().unwrap()));
+        let gotowy = probe(Path::new(widok["out"].as_str().unwrap()));
         assert!((float_py(&gotowy["duration"]).unwrap() - 3.0).abs() < 0.1, "{gotowy}");
     }
 

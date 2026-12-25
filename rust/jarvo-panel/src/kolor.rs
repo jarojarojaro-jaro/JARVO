@@ -2,11 +2,12 @@
 //! (`/edit/nagranie`) z `hq/plugin/plugin_api.py` (c69cbc2b). Logika edytora i tor koloru są w podmodułach.
 
 use crate::aplikacja::pary_zapytania;
+use crate::media::{do_zapisu, earshot_dostepny, media_entry, media_kind, media_path, probe_cached, tools};
 use crate::pliki::{MSG_MISSING, blad_pola};
 use crate::raporty::MSG_FLOAT;
 use std::collections::{HashMap, VecDeque};
 use std::ffi::{OsStr, OsString};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::dumps;
 use jarvo_fundament::otoczenie::Proces;
 use jarvo_fundament::przenosne;
-use jarvo_fundament::sciezka::{rodzic_pathlib, wzgledna, zlacz, zlacz_wiele};
+use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz, zlacz_wiele};
 use jarvo_fundament::skrot::hex;
 use jarvo_fundament::system;
 use jarvo_logika_panelu::hq_hq_core;
@@ -29,7 +30,6 @@ use jarvo_logika_panelu::hq_sciezki;
 use jarvo_wideo::edytor::{self, Dane, Kontekst, dane_z_json, json_z_dane, kolor_look_plik};
 use jarvo_wideo::tor::{kolor_klucz, kolor_lancuch, kolor_norm, kolor_scopes_vf, kolor_wejscie};
 use regex::Regex;
-use rusqlite::OptionalExtension;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -49,7 +49,6 @@ const KOLOR_PAMIEC: usize = 48 * 1024 * 1024;
 const KOLOR_UJEC_MAX: usize = 24;
 const KOLOR_ZRODLO_BOK: i64 = 1280;
 const KOLOR_ZRODEL: usize = 6;
-static NAZYWO_ID_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^t_[0-9a-f]{4,32}$").expect("wzorzec id zadania"));
 static RODZAJ_EFEKTU_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\A[a-z][a-z-]{0,30}\z").expect("wzorzec rodzaju efektu"));
 
@@ -90,11 +89,9 @@ type KluczPliku = (String, i128, u64);
 type KluczTlo = (String, i128, u64, i64, i64);
 type KluczRoli = (String, i128, u64, u64);
 type CacheWartosci = Arc<Mutex<HashMap<KluczPliku, Value>>>;
-type CacheTlo = Arc<Mutex<HashMap<KluczTlo, Option<f64>>>>;
 type CacheRoli = Arc<Mutex<HashMap<KluczRoli, Value>>>;
 type CachePomiarow = Arc<Mutex<HashMap<String, Value>>>;
 type CacheZrodel = Arc<Mutex<VecDeque<(String, (PathBuf, i64, i64))>>>;
-type CacheKanbana = Arc<Mutex<HashMap<String, (Vec<i128>, Option<Option<String>>)>>>;
 
 #[derive(Clone)]
 struct Stan {
@@ -102,8 +99,6 @@ struct Stan {
     jarvo_dir: PathBuf,
     plugin_dir: PathBuf,
     dzwieki: Option<PathBuf>,
-    probe_cache: CacheWartosci,
-    tlo_cache: CacheTlo,
     klucz_cache: CacheWartosci,
     rola_cache: CacheRoli,
     kolor_klatki: Arc<Mutex<KlatkiCache>>,
@@ -111,7 +106,6 @@ struct Stan {
     kolor_zrodla: CacheZrodel,
     lekkie: Arc<Semaphore>,
     ciezkie: Arc<Semaphore>,
-    kanban: CacheKanbana,
 }
 
 impl Stan {
@@ -139,8 +133,6 @@ pub(crate) fn router(home: PathBuf) -> Router {
         jarvo_dir,
         plugin_dir,
         dzwieki,
-        probe_cache: Arc::new(Mutex::new(HashMap::new())),
-        tlo_cache: Arc::new(Mutex::new(HashMap::new())),
         klucz_cache: Arc::new(Mutex::new(HashMap::new())),
         rola_cache: Arc::new(Mutex::new(HashMap::new())),
         kolor_klatki: Arc::new(Mutex::new(KlatkiCache::default())),
@@ -148,7 +140,6 @@ pub(crate) fn router(home: PathBuf) -> Router {
         kolor_zrodla: Arc::new(Mutex::new(VecDeque::new())),
         lekkie: Arc::new(Semaphore::new(1)),
         ciezkie: Arc::new(Semaphore::new(1)),
-        kanban: Arc::new(Mutex::new(HashMap::new())),
     };
     Router::new()
         .route("/edit/dzwieki", get(edit_dzwieki))
@@ -258,111 +249,22 @@ fn liczba_value(x: f64) -> Value {
 
 // ------------------------------------------------------------------------------------------- ścieżki, kanban, probe
 
-fn media_path(stan: &Stan, raw: &str) -> Option<PathBuf> {
-    let p = crate::pliki::bezpieczny_plik(&stan.home, raw)?;
-    crate::media::media_kind(&p)?;
-    Some(p)
-}
-
 async fn media_path_async(stan: &Stan, raw: String) -> Option<PathBuf> {
     let st = stan.clone();
-    tokio::task::spawn_blocking(move || media_path(&st, &raw))
+    tokio::task::spawn_blocking(move || media_path(&st.home, &raw))
         .await
         .ok()
         .flatten()
 }
 
-fn mtime_klucza(p: &Path) -> i128 {
-    std::fs::metadata(p)
-        .ok()
-        .filter(|m| m.is_file())
-        .map(|m| py::mtime_ns(&m))
-        .unwrap_or(0)
-}
-
-fn zadanie_kanbana(stan: &Stan, tid: &str) -> Option<Option<String>> {
-    let db = stan.home.join("kanban.db");
-    let wal = stan.home.join("kanban.db-wal");
-    let klucz = vec![mtime_klucza(&db), mtime_klucza(&wal)];
-    {
-        let g = zablokuj(&stan.kanban);
-        if let Some((k, t)) = g.get(tid)
-            && *k == klucz
-        {
-            return t.clone();
-        }
-    }
-    let t = if db.exists() {
-        let polaczenie = rusqlite::Connection::open_with_flags(
-            &db,
-            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-        )
-        .and_then(|c| {
-            c.busy_timeout(Duration::from_secs(2))?;
-            Ok(c)
-        });
-        match polaczenie {
-            Err(_) => None,
-            Ok(conn) => {
-                let wynik: Result<Option<Option<String>>, rusqlite::Error> = conn
-                    .query_row(
-                        "SELECT status, assignee, workspace_path FROM tasks WHERE id = ?1",
-                        rusqlite::params![tid],
-                        |row| row.get::<_, Option<String>>(0),
-                    )
-                    .optional();
-                wynik.unwrap_or_default()
-            }
-        }
-    } else {
-        None
-    };
-    let mut g = zablokuj(&stan.kanban);
-    if g.len() > 256 {
-        g.clear();
-    }
-    g.insert(tid.to_owned(), (klucz, t.clone()));
-    t
-}
-
-fn do_zapisu(stan: &Stan, p: &Path) -> Result<(), Response> {
-    let Ok(base) = system::realpath(stan.home.join("kanban").join("workspaces").as_os_str()) else {
-        return Ok(());
-    };
-    let base = system::pathlib(base.as_os_str());
-    let Ok(p_res) = system::realpath(p.as_os_str()) else {
-        return Ok(());
-    };
-    let p_res = system::pathlib(p_res.as_os_str());
-    let Ok(rel) = wzgledna(&p_res, &base) else {
-        return Ok(());
-    };
-    let Some(Component::Normal(os)) = rel.components().next() else {
-        return Ok(());
-    };
-    let tid = os.to_string_lossy();
-    if !NAZYWO_ID_RE.is_match(&tid) {
-        return Ok(());
-    }
-    if let Some(st_opt) = zadanie_kanbana(stan, &tid)
-        && !matches!(st_opt.as_deref(), Some("done" | "archived"))
-    {
-        return Err(detail(
-            423,
-            "Agent jeszcze pracuje nad tym filmem: edycja po zakończeniu zadania",
-        ));
-    }
-    Ok(())
-}
-
 fn film_sync(stan: &Stan, raw: &str) -> Result<PathBuf, Response> {
-    let Some(p) = media_path(stan, raw) else {
+    let Some(p) = media_path(&stan.home, raw) else {
         return Err(detail(404, "Film poza katalogami floty"));
     };
-    if crate::media::media_kind(&p) != Some("video") {
+    if media_kind(&p) != Some("video") {
         return Err(detail(404, "Film poza katalogami floty"));
     }
-    do_zapisu(stan, &p)?;
+    do_zapisu(&stan.home, &p)?;
     Ok(p)
 }
 
@@ -374,56 +276,15 @@ async fn film_async(stan: &Stan, raw: String) -> Result<PathBuf, Response> {
     }
 }
 
-fn probe_cache(stan: &Stan, p: &Path) -> Result<Value, ()> {
-    let meta = std::fs::metadata(p).map_err(|_| ())?;
-    let key = (py::str_sciezki(p), py::mtime_ns(&meta), meta.len());
-    {
-        let g = zablokuj(&stan.probe_cache);
-        if let Some(v) = g.get(&key) {
-            return Ok(v.clone());
-        }
-    }
-    let info = crate::media::probe(p);
-    let mut g = zablokuj(&stan.probe_cache);
-    if g.len() > 512 {
-        g.clear();
-    }
-    g.insert(key, info.clone());
-    Ok(info)
-}
-
-async fn probe_async(stan: &Stan, p: PathBuf) -> Result<Value, Response> {
-    let st = stan.clone();
-    match tokio::task::spawn_blocking(move || probe_cache(&st, &p)).await {
+async fn probe_async(p: PathBuf) -> Result<Value, Response> {
+    match tokio::task::spawn_blocking(move || probe_cached(&p)).await {
         Ok(Ok(v)) => Ok(v),
         _ => Err(blad_wewnetrzny()),
     }
 }
 
-fn media_entry(stan: &Stan, p: &Path) -> Result<Value, ()> {
-    let info = probe_cache(stan, p)?;
-    let meta = std::fs::metadata(p).map_err(|_| ())?;
-    let mut out = Map::new();
-    out.insert("path".to_owned(), Value::String(py::as_posix(p)));
-    out.insert("name".to_owned(), Value::String(py::nazwa_pliku(p)));
-    out.insert(
-        "kind".to_owned(),
-        match crate::media::media_kind(p) {
-            Some(k) => Value::String(k.to_owned()),
-            None => Value::Null,
-        },
-    );
-    out.insert("size".to_owned(), Value::from(meta.len()));
-    out.insert("mtime".to_owned(), liczba_value(py::mtime_f64(&meta)));
-    for k in ["duration", "w", "h", "fps", "audio", "vcodec", "hdr"] {
-        out.insert(k.to_owned(), info.get(k).cloned().unwrap_or(Value::Null));
-    }
-    Ok(Value::Object(out))
-}
-
-async fn media_entry_async(stan: &Stan, p: PathBuf) -> Result<Value, Response> {
-    let st = stan.clone();
-    match tokio::task::spawn_blocking(move || media_entry(&st, &p)).await {
+async fn media_entry_async(p: PathBuf) -> Result<Value, Response> {
+    match tokio::task::spawn_blocking(move || media_entry(&p)).await {
         Ok(Ok(v)) => Ok(v),
         _ => Err(blad_wewnetrzny()),
     }
@@ -490,7 +351,7 @@ async fn edit_dzwiek(State(stan): State<Stan>, request: Request) -> Response {
         })) => return detail(404, &tekst),
         _ => return blad_wewnetrzny(),
     };
-    match media_entry_async(&stan, dest).await {
+    match media_entry_async(dest).await {
         Ok(v) => crate::odpowiedz_json(200, &v),
         Err(r) => r,
     }
@@ -525,10 +386,10 @@ fn zbierz_muzyke(stan: &Stan) -> Result<Vec<Value>, ()> {
         wpisy.truncate(200);
         for f in wpisy {
             if f.is_file()
-                && crate::media::media_kind(&f) == Some("audio")
+                && media_kind(&f) == Some("audio")
                 && crate::pliki::bezpieczny_plik(&stan.home, &py::str_sciezki(&f)).is_some()
             {
-                let mut e = media_entry(stan, &f)?;
+                let mut e = media_entry(&f)?;
                 if let Value::Object(mapa) = &mut e {
                     mapa.insert("marka".to_owned(), Value::String(marka.clone()));
                 }
@@ -583,10 +444,10 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
         Some(p) => p,
         None => return detail(404, "Źródło poza katalogami floty albo to nie film"),
     };
-    if crate::media::media_kind(&src) != Some("video") {
+    if media_kind(&src) != Some("video") {
         return detail(404, "Źródło poza katalogami floty albo to nie film");
     }
-    let info = match probe_async(&stan, src.clone()).await {
+    let info = match probe_async(src.clone()).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -594,7 +455,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
     if !ma_audio {
         return detail(400, "Ten film nie ma dźwięku");
     }
-    let narz = proces::tools();
+    let narz = tools();
     let Some(ffmpeg) = narz.ffmpeg else {
         return detail(503, "Brak ffmpeg");
     };
@@ -617,7 +478,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
             &format!(".{}.part{}", py::stem_pythona(&dest), py::suffix_pythona(&dest)),
         );
         let acodec = info.get("acodec").and_then(Value::as_str);
-        let args = edytor::wyodrebnij_cmd(&src, &tmp, acodec, &ffmpeg.to_string_lossy());
+        let args = edytor::wyodrebnij_cmd(&src, &tmp, acodec, &ffmpeg);
         let wynik = proces::uruchom(args, 900.0).await;
         let odp = match wynik {
             Ok(w) => {
@@ -638,7 +499,7 @@ async fn edit_wyodrebnij(State(stan): State<Stan>, request: Request) -> Response
             return r;
         }
     }
-    match media_entry_async(&stan, dest).await {
+    match media_entry_async(dest).await {
         Ok(v) => crate::odpowiedz_json(200, &v),
         Err(r) => r,
     }
@@ -680,7 +541,7 @@ async fn kolor_klip(stan: &Stan, raw: Option<&PJ>, z_gradem: bool) -> Result<Val
         Some(p) => p,
         None => return Err(detail(404, "Klip poza katalogami floty albo to nie obraz")),
     };
-    if !matches!(crate::media::media_kind(&src), Some("video" | "image")) {
+    if !matches!(media_kind(&src), Some("video" | "image")) {
         return Err(detail(404, "Klip poza katalogami floty albo to nie obraz"));
     }
     let a = py::num_pj(
@@ -717,7 +578,7 @@ async fn kolor_klip(stan: &Stan, raw: Option<&PJ>, z_gradem: bool) -> Result<Val
 
 async fn kolor_zrodlo(
     stan: &Stan,
-    ffmpeg: &OsStr,
+    ffmpeg: &str,
     src: &Path,
     meta: (i128, u64),
     chwila_l: Liczba,
@@ -775,7 +636,7 @@ async fn kolor_zrodlo(
     );
     let chwila = chwila_l.f64();
     let args: Vec<OsString> = vec![
-        ffmpeg.to_owned(),
+        ffmpeg.into(),
         "-nostdin".into(),
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -834,14 +695,14 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
     let Some(src) = src else {
         return Err(detail(404, "Klip poza katalogami floty albo to nie obraz"));
     };
-    if !matches!(crate::media::media_kind(&src), Some("video" | "image")) {
+    if !matches!(media_kind(&src), Some("video" | "image")) {
         return Err(detail(404, "Klip poza katalogami floty albo to nie obraz"));
     }
-    let narz = proces::tools();
+    let narz = tools();
     let Some(ffmpeg) = narz.ffmpeg else {
         return Err(detail(503, "Brak ffmpeg"));
     };
-    let info = probe_async(stan, src.clone()).await?;
+    let info = probe_async(src.clone()).await?;
     let dur = info.get("duration").and_then(Value::as_f64).unwrap_or(0.0);
     let hi = py::max_f64(0.0, dur - 0.05);
     let chwila_l = py::num_pj(
@@ -952,7 +813,7 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
         .await
         .map_err(|_| blad_wewnetrzny())?;
     let mut args: Vec<OsString> = vec![
-        ffmpeg.clone(),
+        ffmpeg.clone().into(),
         "-nostdin".into(),
         "-hide_banner".into(),
         "-loglevel".into(),
@@ -962,9 +823,9 @@ async fn kolor_obraz(stan: &Stan, body: &PJ, scopes: bool) -> Result<Bytes, Resp
         "-filter_threads".into(),
         "2".into(),
     ];
-    let wideo = crate::media::media_kind(&src) == Some("video");
+    let wideo = media_kind(&src) == Some("video");
     let zr = if wideo && sw.max(sh) <= KOLOR_ZRODLO_BOK && kolor_wejscie(&grade_value, &sdr).is_empty() {
-        kolor_zrodlo(stan, ffmpeg.as_os_str(), &src, (mtime_ns, size), chwila_l, (w, h)).await
+        kolor_zrodlo(stan, &ffmpeg, &src, (mtime_ns, size), chwila_l, (w, h)).await
     } else {
         None
     };
@@ -1195,7 +1056,7 @@ async fn edit_kolor_auto(State(stan): State<Stan>, request: Request) -> Response
         Ok(v) => v,
         Err(r) => return r,
     };
-    if proces::tools().ffmpeg.is_none() {
+    if tools().ffmpeg.is_none() {
         return detail(503, "Brak ffmpeg");
     }
     let klip_obj = klip.as_object().cloned().unwrap_or_default();
@@ -1436,10 +1297,10 @@ async fn glos_body(stan: &Stan, pary: &[(String, PJ)]) -> Result<(PathBuf, Liczb
         Some(p) => p,
         None => return Err(detail(404, "Plik poza katalogami floty albo bez dźwięku")),
     };
-    if !matches!(crate::media::media_kind(&src), Some("video" | "audio")) {
+    if !matches!(media_kind(&src), Some("video" | "audio")) {
         return Err(detail(404, "Plik poza katalogami floty albo bez dźwięku"));
     }
-    if proces::tools().ffmpeg.is_none() {
+    if tools().ffmpeg.is_none() {
         return Err(detail(503, "Brak ffmpeg"));
     }
     let a = py::num_pj(
@@ -1459,43 +1320,34 @@ async fn glos_body(stan: &Stan, pary: &[(String, PJ)]) -> Result<(PathBuf, Liczb
     Ok((src, a, b))
 }
 
-async fn tlo(stan: &Stan, src: &Path, a: f64, d: f64) -> Result<Option<f64>, Response> {
-    let meta = std::fs::metadata(src).map_err(|_| blad_wewnetrzny())?;
+/// Poziom tła źródła w dB od `a` przez `d` sekund, raz na wersję pliku; wspólny dla podglądu głosu i eksportu.
+pub(crate) async fn tlo(src: &Path, a: f64, d: f64) -> Result<Option<f64>, ()> {
+    static PAMIEC: LazyLock<Mutex<HashMap<KluczTlo, Option<f64>>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+    let meta = std::fs::metadata(src).map_err(drop)?;
     let klucz = (
         py::str_sciezki(src),
         py::mtime_ns(&meta),
         meta.len(),
-        py::round_int(a).map_err(|_| blad_wewnetrzny())?,
-        py::round_int(d).map_err(|_| blad_wewnetrzny())?,
+        py::round_int(a).map_err(drop)?,
+        py::round_int(d).map_err(drop)?,
     );
-    {
-        let g = zablokuj(&stan.tlo_cache);
-        if let Some(v) = g.get(&klucz) {
-            return Ok(*v);
-        }
+    if let Some(v) = zablokuj(&PAMIEC).get(&klucz) {
+        return Ok(*v);
     }
-    {
-        let mut g = zablokuj(&stan.tlo_cache);
-        if g.len() > 256 {
-            g.clear();
-        }
-    }
-    let narz = proces::tools();
-    let ffmpeg = proces::os_lub(&narz.ffmpeg, "ffmpeg");
-    let args = edytor::szum_cmd(src, &ffmpeg.to_string_lossy(), a, d);
-    let wynik = proces::uruchom(args, 300.0).await;
-    let wartosc = match wynik {
-        Ok(w) if w.kod == 0 => {
-            let log = proces::stderr_tekst(&w.err);
-            edytor::szum_z_logu(&log)
-        }
-        Ok(_) => None,
-        Err(_) => return Err(blad_wewnetrzny()),
+    let ffmpeg = tools().ffmpeg.unwrap_or_else(|| "ffmpeg".to_owned());
+    let w = proces::uruchom(edytor::szum_cmd(src, &ffmpeg, a, d), 300.0)
+        .await
+        .map_err(drop)?;
+    let wartosc = if w.kod == 0 {
+        edytor::szum_z_logu(&proces::stderr_tekst(&w.err))
+    } else {
+        None
     };
-    {
-        let mut g = zablokuj(&stan.tlo_cache);
-        g.insert(klucz, wartosc);
+    let mut g = zablokuj(&PAMIEC);
+    if g.len() > 256 {
+        g.clear();
     }
+    g.insert(klucz, wartosc);
     Ok(wartosc)
 }
 
@@ -1514,9 +1366,8 @@ async fn edit_glos_tlo(State(stan): State<Stan>, request: Request) -> Response {
     };
     let start = py::max_f64(0.0, a.f64() - 30.0);
     let dlugosc = b.f64() - start + 30.0;
-    let tlo = match tlo(&stan, &src, start, dlugosc).await {
-        Ok(v) => v,
-        Err(r) => return r,
+    let Ok(tlo) = tlo(&src, start, dlugosc).await else {
+        return blad_wewnetrzny();
     };
     let mut m = Map::new();
     m.insert("tlo".to_owned(), wartosc_f64(tlo));
@@ -1555,9 +1406,8 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
     let od = m1.min_py(m2);
     let start = py::max_f64(0.0, a.f64() - 30.0);
     let dlugosc = b.f64() - start + 30.0;
-    let tlo = match tlo(&stan, &src, start, dlugosc).await {
-        Ok(v) => v,
-        Err(r) => return r,
+    let Ok(tlo) = tlo(&src, start, dlugosc).await else {
+        return blad_wewnetrzny();
     };
     let nazwa_tmp = format!("glos-{}.mp3", hex_losowy(12));
     let tmp = zlacz_wiele(&stan.jarvo_dir, &["state", "edytor", nazwa_tmp.as_str()]);
@@ -1566,13 +1416,13 @@ async fn edit_glos_probka(State(stan): State<Stan>, request: Request) -> Respons
     {
         return blad_wewnetrzny();
     }
-    let narz = proces::tools();
+    let narz = tools();
     let Some(ffmpeg) = narz.ffmpeg else {
         return blad_wewnetrzny();
     };
     let od_f = od.f64();
     let dur = py::min_f64(8.0, b.f64() - od_f);
-    let args = edytor::glos_probka_cmd(&src, od_f, dur, Some(poziom), tlo, &tmp, &ffmpeg.to_string_lossy());
+    let args = edytor::glos_probka_cmd(&src, od_f, dur, Some(poziom), tlo, &tmp, &ffmpeg);
     let wynik = proces::uruchom(args, 120.0).await;
     let dane = match wynik {
         Ok(w) => {
@@ -1677,7 +1527,7 @@ async fn edit_lektor(State(stan): State<Stan>, request: Request) -> Response {
             Err(proces::BladProcesu::Io) => return blad_wewnetrzny(),
         }
     }
-    match media_entry_async(&stan, dest).await {
+    match media_entry_async(dest).await {
         Ok(v) => crate::odpowiedz_json(200, &v),
         Err(r) => r,
     }
@@ -1800,7 +1650,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
             "Brak jarvo skrypt projekt (profil Wideografa nie jest zainstalowany)",
         );
     }
-    match proces::earshot_dostepny() {
+    match earshot_dostepny() {
         Ok(true) => {}
         Ok(false) => {
             return detail(
@@ -1885,7 +1735,7 @@ async fn edit_efekt(State(stan): State<Stan>, request: Request) -> Response {
         return blad_wewnetrzny();
     };
     let plik = system::pathlib(OsStr::new(plik));
-    let mut media = match media_entry_async(&stan, plik).await {
+    let mut media = match media_entry_async(plik).await {
         Ok(v) => v,
         Err(r) => return r,
     };
@@ -1906,7 +1756,7 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
     let Some(p) = media_path_async(&stan, path).await else {
         return detail(404, "Plik poza katalogami floty albo to nie film ani dźwięk");
     };
-    if !matches!(crate::media::media_kind(&p), Some("video" | "audio")) {
+    if !matches!(media_kind(&p), Some("video" | "audio")) {
         return detail(404, "Plik poza katalogami floty albo to nie film ani dźwięk");
     }
     let meta = match std::fs::metadata(&p) {
@@ -1920,11 +1770,11 @@ async fn edit_klucz(State(stan): State<Stan>, request: Request) -> Response {
             return crate::odpowiedz_json(200, v);
         }
     }
-    let narz = proces::tools();
+    let narz = tools();
     let Some(ffmpeg) = narz.ffmpeg else {
         return detail(503, "Brak ffmpeg");
     };
-    let args = edytor::klucz_cmd(&p, &ffmpeg.to_string_lossy());
+    let args = edytor::klucz_cmd(&p, &ffmpeg);
     let wynik = proces::uruchom(args, 900.0).await;
     let out = match wynik {
         Ok(w) => {
@@ -1991,10 +1841,10 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
     let Some(p) = media_path_async(&stan, path).await else {
         return detail(404, "Plik poza katalogami floty albo to nie film ani dźwięk");
     };
-    if !matches!(crate::media::media_kind(&p), Some("video" | "audio")) {
+    if !matches!(media_kind(&p), Some("video" | "audio")) {
         return detail(404, "Plik poza katalogami floty albo to nie film ani dźwięk");
     }
-    let narz = proces::tools();
+    let narz = tools();
     let Some(stt) = narz.stt else {
         let mut m = Map::new();
         m.insert("rola".to_owned(), Value::Null);
@@ -2013,7 +1863,7 @@ async fn edit_rola(State(stan): State<Stan>, request: Request) -> Response {
             return crate::odpowiedz_json(200, v);
         }
     }
-    let args = edytor::vad_cmd(&p, od_max, &stt.to_string_lossy());
+    let args = edytor::vad_cmd(&p, od_max, &stt);
     let wynik_proc = proces::uruchom(args, 300.0).await;
     let wynik = match wynik_proc {
         Ok(w) if w.kod == 0 => {
@@ -2062,7 +1912,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         Ok(p) => p,
         Err(r) => return r,
     };
-    let narz = proces::tools();
+    let narz = tools();
     let Some(ffmpeg) = narz.ffmpeg else {
         return detail(503, "Brak ffmpeg");
     };
@@ -2115,7 +1965,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         let _ = tokio::fs::remove_file(&raw_path).await;
         return detail(400, "Puste nagranie");
     }
-    let args = edytor::nagranie_cmd(&raw_path, &dest, &ffmpeg.to_string_lossy());
+    let args = edytor::nagranie_cmd(&raw_path, &dest, &ffmpeg);
     let wynik = proces::uruchom(args, 300.0).await;
     let _ = std::fs::remove_file(&raw_path);
     match wynik {
@@ -2129,7 +1979,7 @@ async fn edit_nagranie(State(stan): State<Stan>, request: Request) -> Response {
         }
         Err(_) => return blad_wewnetrzny(),
     }
-    match media_entry_async(&stan, dest).await {
+    match media_entry_async(dest).await {
         Ok(v) => crate::odpowiedz_json(200, &v),
         Err(r) => r,
     }

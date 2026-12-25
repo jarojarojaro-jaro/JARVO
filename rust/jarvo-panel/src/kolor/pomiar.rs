@@ -23,7 +23,7 @@ fn f64_value(x: f64) -> Value {
 
 /// Klatki klipu równo z zakresu `od..do`. Rozmiar i czas daje pamięć `ffprobe` panelu.
 fn klatki(stan: &Stan, src: &Path, od: Option<f64>, do_: Option<f64>) -> Result<Vec<Klatka>, String> {
-    let v = super::probe_cache(stan, src).map_err(|_| "nie można odczytać pliku".to_owned())?;
+    let v = crate::media::probe_cached(src).map_err(|_| "nie można odczytać pliku".to_owned())?;
     let info = Info {
         duration: v.get("duration").and_then(Value::as_f64).unwrap_or(0.0),
         w: super::int_z_value(v.get("w")),

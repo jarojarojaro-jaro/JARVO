@@ -21,11 +21,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use indexmap::IndexMap;
 use regex::Regex;
 use serde_json::{Map, Number, Value};
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, parsuj};
 use jarvo_fundament::przenosne::{self, Blokada, Zamek};
+use jarvo_fundament::skrot;
 use jarvo_fundament::system;
 use jarvo_fundament::wzor_py::wzor_py;
 
@@ -1294,56 +1296,7 @@ pub fn sha256_hex(dane: &[u8]) -> String {
 
 /// SHA-1 (dla `proxy_key`, jak `hashlib.sha1`).
 pub fn sha1_hex(dane: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
-    let bit_len = (dane.len() as u64).wrapping_mul(8);
-    let mut wiad = dane.to_vec();
-    wiad.push(0x80);
-    while wiad.len() % 64 != 56 {
-        wiad.push(0);
-    }
-    wiad.extend_from_slice(&bit_len.to_be_bytes());
-    for blok in wiad.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for (i, ch) in blok.as_chunks::<4>().0.iter().take(16).enumerate() {
-            w[i] = u32::from_be_bytes([ch[0], ch[1], ch[2], ch[3]]);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, wi) in w.iter().enumerate() {
-            let (f, k) = if i < 20 {
-                ((b & c) | ((!b) & d), 0x5A827999u32)
-            } else if i < 40 {
-                (b ^ c ^ d, 0x6ED9EBA1)
-            } else if i < 60 {
-                ((b & c) | (b & d) | (c & d), 0x8F1BBCDC)
-            } else {
-                (b ^ c ^ d, 0xCA62C1D6)
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(*wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    let mut hex = String::with_capacity(40);
-    for x in h {
-        let _ = write!(hex, "{x:08x}");
-    }
-    hex
+    skrot::hex(&Sha1::digest(dane))
 }
 
 /// Losowy ciąg hex (uuid4().hex): 16 losowych bajtów z generatora systemu, z bitami wersji 4 jak `uuid.uuid4()`.

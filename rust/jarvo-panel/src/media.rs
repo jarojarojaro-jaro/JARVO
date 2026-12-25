@@ -901,7 +901,7 @@ fn probe_wew(path: &Path) -> Result<Value, ()> {
     Ok(Value::Object(m))
 }
 
-fn probe_cached(p: &Path) -> Result<Value, ()> {
+pub(crate) fn probe_cached(p: &Path) -> Result<Value, ()> {
     let meta = fs::metadata(p).map_err(|_| ())?;
     let klucz = (tekst_sciezki(p), mtime_ns(&meta), meta.len());
     {
@@ -1044,7 +1044,7 @@ fn gather_info(_home: &Path, p: &Path, t: &Narzedzia) -> Result<Value, ()> {
     Ok(Value::Object(m))
 }
 
-fn earshot_dostepny() -> Result<bool, ()> {
+pub(crate) fn earshot_dostepny() -> Result<bool, ()> {
     let dom = || system::dom().map_err(|_| ());
     let domyslny = match std::env::var("JARVO_ROOT") {
         Ok(root) if !root.is_empty() => {
@@ -3179,7 +3179,7 @@ fn regula_skarbca(home: &Path, jarvo_dir: &Path, tresc: &str, zrodlo: &str) -> R
     dodaj_orzeczenie_raz(&sk, "jarvo-wideo", tresc, zrodlo).map(Some)
 }
 
-fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
+pub(crate) fn do_zapisu(home: &Path, p: &Path) -> Result<(), Response> {
     let Ok(p_res) = system::realpath(p.as_os_str()) else {
         return Ok(());
     };
@@ -3939,7 +3939,7 @@ async fn edit_nazywo(State(stan): State<Stan>, request: Request) -> Response {
         Ok(Err(_)) | Err(_) => return blad_wewnetrzny(),
     };
     let json = dumps(&wartosc, true, true, None);
-    let z: String = sha1_hex(json.as_bytes()).chars().take(16).collect();
+    let z: String = edytor::sha1_hex(json.as_bytes()).chars().take(16).collect();
     if znak == z {
         let mut m = Map::new();
         m.insert("znak".to_owned(), Value::String(z.clone()));
@@ -3951,52 +3951,6 @@ async fn edit_nazywo(State(stan): State<Stan>, request: Request) -> Response {
     };
     mapa.insert("znak".to_owned(), Value::String(z));
     crate::odpowiedz_json(200, &Value::Object(mapa))
-}
-
-fn sha1_hex(dane: &[u8]) -> String {
-    let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
-    let bity = (dane.len() as u64) * 8;
-    let mut wiadomosc = dane.to_vec();
-    wiadomosc.push(0x80);
-    while wiadomosc.len() % 64 != 56 {
-        wiadomosc.push(0);
-    }
-    wiadomosc.extend_from_slice(&bity.to_be_bytes());
-    for blok in wiadomosc.as_chunks::<64>().0 {
-        let mut w = [0u32; 80];
-        for (i, kawalek) in blok.as_chunks::<4>().0.iter().enumerate() {
-            w[i] = u32::from_be_bytes(*kawalek);
-        }
-        for i in 16..80 {
-            w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
-        }
-        let (mut a, mut b, mut c, mut d, mut e) = (h[0], h[1], h[2], h[3], h[4]);
-        for (i, &wi) in w.iter().enumerate() {
-            let (f, k) = match i {
-                0..=19 => ((b & c) | ((!b) & d), 0x5a82_7999),
-                20..=39 => (b ^ c ^ d, 0x6ed9_eba1),
-                40..=59 => ((b & c) | (b & d) | (c & d), 0x8f1b_bcdc),
-                _ => (b ^ c ^ d, 0xca62_c1d6),
-            };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
-            e = d;
-            d = c;
-            c = b.rotate_left(30);
-            b = a;
-            a = temp;
-        }
-        h[0] = h[0].wrapping_add(a);
-        h[1] = h[1].wrapping_add(b);
-        h[2] = h[2].wrapping_add(c);
-        h[3] = h[3].wrapping_add(d);
-        h[4] = h[4].wrapping_add(e);
-    }
-    h.iter().map(|x| format!("{x:08x}")).collect()
 }
 
 #[cfg(test)]

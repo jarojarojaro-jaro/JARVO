@@ -352,26 +352,3 @@ pub fn uruchom_capture(argv: &[String], timeout: Option<f64>) -> Result<(i32, Ve
 pub fn zabij_drzewo(p: &Arc<Proces>) {
     p.zabij();
 }
-
-// ------------------------------------------------------------------ narzędzia i skrypty profilu
-
-pub fn var_os_niepuste(nazwa: &str) -> Option<OsString> {
-    std::env::var_os(nazwa).filter(|v| !v.is_empty())
-}
-
-/// `shutil.which` z `przenosne.program` (także `NoDefaultCurrentDirectoryInExePath` i PATHEXT na Windows).
-pub fn program(nazwa: &str) -> Option<String> {
-    przenosne::program(OsStr::new(nazwa), None).map(|p| p.to_string_lossy().into_owned())
-}
-
-/// `edytor.stt_bin`: `JARVO_STT_BIN`, gdy wskazuje istniejący plik, inaczej `jarvo-stt` z PATH.
-pub fn stt_bin() -> Option<String> {
-    if let Some(env) = var_os_niepuste("JARVO_STT_BIN") {
-        return if Path::new(env.as_os_str()).exists() {
-            Some(env.to_string_lossy().into_owned())
-        } else {
-            None
-        };
-    }
-    program("jarvo-stt")
-}
