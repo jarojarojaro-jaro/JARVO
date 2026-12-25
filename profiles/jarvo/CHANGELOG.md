@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

@@ -190,11 +190,11 @@ pub fn merge_env(src: &Path, dst: &Path, tylko: &[String]) -> Result<Vec<String>
 
 // ------------------------------------------------------------------------------------------------ share_keys
 
-fn is_shared(name: &str, blocked: &HashSet<String>) -> bool {
-    if blocked.contains(name) {
-        return false;
-    }
-    FALLBACK_SUFFIXES.iter().any(|s| name.ends_with(s))
+/// Nazwy kluczy z rejestru Hermesa. Zna je panel, bo tylko on pyta Hermesa.
+#[derive(Debug, Default)]
+pub struct RejestrKluczy {
+    pub wspolne: HashSet<String>,
+    pub zablokowane: HashSet<String>,
 }
 
 fn parse_blok(text: &str) -> (Vec<String>, Vec<String>) {
@@ -335,8 +335,8 @@ fn sync_profile(
     Ok(wynik)
 }
 
-fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
-    let blocked: HashSet<String> = NEVER_SHARED.iter().map(|s| (*s).to_owned()).collect();
+/// Wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
+pub fn share_keys_z_rejestrem(home: &Path, nadpisz: &HashSet<String>, rejestr: &RejestrKluczy) -> Result<usize, Blad> {
     let root_env = home.join(".env");
     let root_lines = if root_env.exists() {
         let text = przenosne::czytaj_tekst(&root_env, Kodowanie::Utf8, 10)?;
@@ -344,10 +344,6 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
     } else {
         Vec::new()
     };
-    let shared: Vec<(String, (String, String))> = assignments(&root_lines)
-        .into_iter()
-        .filter(|(k, (_, v))| !v.is_empty() && is_shared(k, &blocked))
-        .collect();
     let state_path = home.join(STATE);
     let mut state: Map<String, Value> = match przenosne::czytaj_tekst(&state_path, Kodowanie::Utf8, 10) {
         Ok(t) => match serde_json::from_str::<Value>(&t) {
@@ -356,6 +352,17 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
         },
         Err(_) => Map::new(),
     };
+    // klucz raz podzielony zostaje: nazwy z rejestru Hermesa zna tylko panel, a dzieli też instalator i strażnik
+    let dotad = |k: &str| state.values().any(|profil| profil.get(k).is_some());
+    let shared: Vec<(String, (String, String))> = assignments(&root_lines)
+        .into_iter()
+        .filter(|(k, (_, v))| {
+            !v.is_empty()
+                && !NEVER_SHARED.contains(&k.as_str())
+                && !rejestr.zablokowane.contains(k)
+                && (FALLBACK_SUFFIXES.iter().any(|s| k.ends_with(s)) || rejestr.wspolne.contains(k) || dotad(k))
+        })
+        .collect();
     let profiles_dir = home.join("profiles");
     let mut profiles: Vec<(String, PathBuf)> = Vec::new();
     if let Ok(czy) = fs::read_dir(&profiles_dir) {
@@ -384,7 +391,7 @@ fn sync(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
 
 /// `jarvo skrypt share_keys` (bez trybu `--watch`): wspólne klucze z głównego `.env` do profili; zwraca liczbę profili.
 pub fn share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<usize, Blad> {
-    sync(home, nadpisz)
+    share_keys_z_rejestrem(home, nadpisz, &RejestrKluczy::default())
 }
 
 /// Zapis `.env` instalatora: atomowo (0600 na POSIX) i uprawnienia tylko dla właściciela.
@@ -437,4 +444,56 @@ pub fn nazwa_sekretu(nazwa: &str) -> bool {
     ["TOKEN", "KEY", "SECRET", "PASS", "HASLO", "KLUCZ", "AUTH", "COOKIE"]
         .iter()
         .any(|s| gora.contains(s))
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    /// Dom z głównym `.env` i jednym agentem.
+    fn dom(glowny: &str) -> (tempfile::TempDir, PathBuf) {
+        let dom = tempfile::tempdir().unwrap();
+        let profil = dom.path().join("profiles/jarvo");
+        fs::create_dir_all(&profil).unwrap();
+        fs::write(profil.join("config.yaml"), "").unwrap();
+        fs::write(dom.path().join(".env"), glowny).unwrap();
+        (dom, profil.join(".env"))
+    }
+
+    fn wspolne(plik: &Path) -> Vec<String> {
+        parse_blok(&fs::read_to_string(plik).unwrap()).1
+    }
+
+    /// Nazwy spoza końcówek zna tylko rejestr Hermesa, a ten przebieg go nie pyta.
+    #[test]
+    fn klucz_raz_podzielony_zostaje_dopoki_stoi_w_glownym_env() {
+        let (dom, env) = dom("OPENAI_API_KEY=a\nFOO_TOKEN=b\nPRYWATNE=c\n");
+        fs::write(&env, format!("{BEGIN}\nFOO_TOKEN=b\n{END}\n")).unwrap();
+        fs::write(
+            dom.path().join(STATE),
+            serde_json::json!({"jarvo": {"FOO_TOKEN": digest("b")}}).to_string(),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            share_keys(dom.path(), &HashSet::new()).unwrap();
+            assert_eq!(wspolne(&env), ["FOO_TOKEN=b", "OPENAI_API_KEY=a"]);
+        }
+        fs::write(dom.path().join(".env"), "OPENAI_API_KEY=a\n").unwrap();
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert_eq!(wspolne(&env), ["OPENAI_API_KEY=a"]);
+    }
+
+    #[test]
+    fn klucz_z_rejestru_hermesa_trafia_do_agentow_i_zostaje() {
+        let (dom, env) = dom("API_SERVER_KEY=a\nCZAT_API_KEY=b\nFOO_TOKEN=c\n");
+        let nazwa = |n: &str| HashSet::from([n.to_owned()]);
+        let rejestr = RejestrKluczy {
+            wspolne: nazwa("FOO_TOKEN"),
+            zablokowane: nazwa("CZAT_API_KEY"),
+        };
+        share_keys_z_rejestrem(dom.path(), &HashSet::new(), &rejestr).unwrap();
+        assert_eq!(wspolne(&env), ["FOO_TOKEN=c"]);
+        share_keys(dom.path(), &HashSet::new()).unwrap();
+        assert!(wspolne(&env).contains(&"FOO_TOKEN=c".to_owned()));
+    }
 }

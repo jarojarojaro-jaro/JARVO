@@ -9,8 +9,6 @@ use crate::aplikacja::{
     ZA_DUZE_PL, ZLY_TYP_EN, ZLY_TYP_PL, config_yaml, czy_niefinit, dlugosc_ciala, klucze_dostawcy, naglowek_latin1,
     parsuj_json, stan_bramy_wstaje, wiek_bramy, yaml_prawdziwa, yaml_str_or_empty,
 };
-use jarvo_fundament::wspolne::FALLBACK_SUFFIXES;
-pub(crate) use jarvo_fundament::wspolne::NEVER_SHARED;
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::fs;
@@ -35,15 +33,14 @@ use jarvo_fundament::proces;
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::sciezki;
-use jarvo_fundament::skrot;
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
+use jarvo_install_fleet::envfile::{self, RejestrKluczy};
 use jarvo_logika_instalacji::srodowisko;
 use jarvo_logika_panelu::hq_hq_core;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use serde_yaml::Value as Yaml;
-use sha2::{Digest, Sha256};
 use tokio::task::spawn_blocking;
 
 const NARZEDZIA_S: f64 = 300.0;
@@ -56,9 +53,6 @@ const RUTYNY_DOMYSLNE: [&str; 4] = [
     "jarvo-weekly-review",
     "jarvo-knowledge-freshness",
 ];
-const BEGIN_KLUCZE: &str =
-    "# >>> Jarvo: klucze wspólne z głównego .env (zarządzane automatycznie, nie edytuj tego bloku)";
-const END_KLUCZE: &str = "# <<< Jarvo: klucze wspólne";
 const PRZEDROSTKI: [(&str, &str); 10] = [
     ("sk-or-", "openrouter"),
     ("sk-ant-", "anthropic"),
@@ -781,7 +775,8 @@ fn finalizuj_klucz(k: &KluczDoZapisu) -> Result<WynikPodlaczenia, BladOperacji> 
         } else {
             HashSet::from([zmienna.to_owned()])
         };
-        sync_share_keys(&k.home, &nadpisz).map_err(|()| BladOperacji::Mozg("zapis"))?;
+        let rejestr = rejestr_kluczy().map_err(|()| BladOperacji::Mozg("zapis"))?;
+        envfile::share_keys_z_rejestrem(&k.home, &nadpisz, &rejestr).map_err(|_| BladOperacji::Mozg("zapis"))?;
         if !ten_sam {
             przelacz(&k.home, &k.flota, &id, Some(&k.zestaw)).map_err(|e| match e {
                 BladPrzelaczenia::Mozg(kod) => BladOperacji::Mozg(kod),
@@ -1048,243 +1043,21 @@ fn linia_przypisania(linia: &str) -> Option<(&str, &str)> {
     sprobuj(rest)
 }
 
-fn parse_block(text: &str) -> (Vec<String>, Vec<String>) {
-    let mut outside = Vec::new();
-    let mut inside = Vec::new();
-    let mut in_block = false;
-    for line in ftekst::linie(text) {
-        if system::py_strip(line) == BEGIN_KLUCZE {
-            in_block = true;
-        } else if system::py_strip(line) == END_KLUCZE {
-            in_block = false;
-        } else if in_block {
-            inside.push(line.to_owned());
-        } else {
-            outside.push(line.to_owned());
-        }
-    }
-    (outside, inside)
-}
-
-fn assignments(lines: &[String]) -> Vec<(String, String, String)> {
-    let mut out: Vec<(String, String, String)> = Vec::new();
-    for line in lines {
-        if line.trim_start_matches(system::py_isspace).starts_with('#') {
-            continue;
-        }
-        if let Some((name, value)) = linia_przypisania(line) {
-            let wpis = (
-                name.to_owned(),
-                system::py_strip(line).to_owned(),
-                system::py_strip(value).to_owned(),
-            );
-            if let Some(idx) = out.iter().position(|wpis| wpis.0.as_str() == name) {
-                out[idx] = wpis;
-            } else {
-                out.push(wpis);
-            }
-        }
-    }
-    out
-}
-
-fn digest(value: &str) -> String {
-    let hash = Sha256::digest(value.as_bytes());
-    skrot::hex(&hash[..8])
-}
-
-fn is_shared(name: &str, names: Option<&HashSet<String>>, blocked: &HashSet<String>) -> bool {
-    if blocked.contains(name) {
-        return false;
-    }
-    if let Some(names) = names
-        && names.contains(name)
-    {
-        return true;
-    }
-    FALLBACK_SUFFIXES.iter().any(|s| name.ends_with(s))
-}
-
-fn shareable_names() -> Result<(Option<HashSet<String>>, HashSet<String>), ()> {
-    let mut blocked: HashSet<String> = NEVER_SHARED.iter().map(|s| (*s).to_owned()).collect();
-    match crate::hermes::wywolaj("mozg_shareable_names", json!({})) {
-        Ok(Value::Object(m)) => {
-            let names = match m.get("nazwy") {
-                Some(Value::Array(a)) => {
-                    let mut zbior = HashSet::new();
-                    for x in a {
-                        let s = x.as_str().ok_or(())?;
-                        zbior.insert(s.to_owned());
-                    }
-                    Some(zbior)
-                }
-                Some(Value::Null) | None => None,
-                _ => return Err(()),
-            };
-            if let Some(Value::Array(a)) = m.get("zablokowane") {
-                for x in a {
-                    if let Some(s) = x.as_str() {
-                        blocked.insert(s.to_owned());
-                    }
-                }
-            }
-            Ok((names, blocked))
-        }
-        Err(e) if brak_hermesa(&e) => Ok((None, blocked)),
-        _ => Err(()),
-    }
-}
-
-fn sync_share_keys(home: &Path, nadpisz: &HashSet<String>) -> Result<(), ()> {
-    let (names, blocked) = shareable_names()?;
-    let root_env = home.join(".env");
-    let root_tekst = if root_env.exists() {
-        przenosne::czytaj_tekst(&root_env, Kodowanie::Utf8, 1).map_err(|_| ())?
-    } else {
-        String::new()
+/// Bez Hermesa zostają same końcówki nazw.
+fn rejestr_kluczy() -> Result<RejestrKluczy, ()> {
+    let m = match crate::hermes::wywolaj("mozg_shareable_names", json!({})) {
+        Ok(Value::Object(m)) => m,
+        Err(e) if brak_hermesa(&e) => return Ok(RejestrKluczy::default()),
+        _ => return Err(()),
     };
-    let (root_outside, _) = parse_block(&root_tekst);
-    let mut shared: Vec<(String, String, String)> = Vec::new();
-    for (name, line, value) in assignments(&root_outside) {
-        if !value.is_empty() && is_shared(&name, names.as_ref(), &blocked) {
-            shared.push((name, line, value));
-        }
-    }
-    let state_path = home.join(".jarvo-shared-keys.json");
-    let state_tekst = przenosne::czytaj_tekst(&state_path, Kodowanie::Utf8, 1).ok();
-    let mut state: Map<String, Value> = match state_tekst.and_then(|t| serde_json::from_str::<Value>(&t).ok()) {
-        Some(Value::Object(m)) => m,
-        Some(other) => {
-            let profiles_puste = lista_profili(home).is_empty();
-            if profiles_puste {
-                let tekst = fjson::dumps(&other, true, false, Some(1));
-                zapisz_atomowo(&state_path, tekst.as_bytes(), 0o600, 20)?;
-                return Ok(());
-            }
-            return Err(());
-        }
-        None => Map::new(),
+    let nazwy = |pole: &str| -> Result<HashSet<String>, ()> {
+        let lista = m.get(pole).and_then(Value::as_array).ok_or(())?;
+        lista.iter().map(|x| x.as_str().map(str::to_owned).ok_or(())).collect()
     };
-    let profiles = lista_profili(home);
-    for prof in profiles {
-        let name = prof.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let last = match state.get(name.as_str()) {
-            None => Map::new(),
-            Some(Value::Object(m)) => m.clone(),
-            Some(_) => return Err(()),
-        };
-        let nowy = sync_profile(&prof.join(".env"), &shared, &last, nadpisz)?;
-        state.insert(name, Value::Object(nowy));
-    }
-    let tekst = fjson::dumps(&Value::Object(state), true, false, Some(1));
-    zapisz_atomowo(&state_path, tekst.as_bytes(), 0o600, 20)
-}
-
-fn lista_profili(home: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = fs::read_dir(home.join("profiles")) else {
-        return Vec::new();
-    };
-    let mut profiles: Vec<PathBuf> = entries
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.is_dir() && p.join("config.yaml").exists())
-        .collect();
-    profiles.sort();
-    profiles
-}
-
-fn sync_profile(
-    env_path: &Path,
-    shared: &[(String, String, String)],
-    last: &Map<String, Value>,
-    nadpisz: &HashSet<String>,
-) -> Result<Map<String, Value>, ()> {
-    let text = if env_path.exists() {
-        przenosne::czytaj_tekst(env_path, Kodowanie::Utf8, 1).map_err(|_| ())?
-    } else {
-        String::new()
-    };
-    let (mut outside, inside) = parse_block(&text);
-    let shared_name = |name: &str| shared.iter().any(|wpis| wpis.0.as_str() == name);
-    outside.retain(|line| {
-        if let Some((name, _)) = linia_przypisania(line.as_str()) {
-            !(nadpisz.contains(name) && shared_name(name))
-        } else {
-            true
-        }
-    });
-    let mut own: HashSet<String> = assignments(&outside)
-        .into_iter()
-        .filter(|(_, _, v)| !v.is_empty())
-        .map(|(n, _, _)| n)
-        .collect();
-    for (name, line, value) in assignments(&inside) {
-        if value.is_empty() || !last.contains_key(name.as_str()) || own.contains(&name) {
-            continue;
-        }
-        let zmienione = match last.get(name.as_str()) {
-            Some(Value::String(s)) => s != &digest(&value),
-            Some(_) => true,
-            None => false,
-        };
-        if !zmienione {
-            continue;
-        }
-        let w_shared = shared.iter().find(|wpis| wpis.0.as_str() == name.as_str());
-        if w_shared.is_none_or(|wpis| wpis.2.as_str() != value.as_str()) {
-            outside.push(line);
-            own.insert(name);
-        }
-    }
-    let mut posortowane: Vec<&(String, String, String)> = shared.iter().collect();
-    posortowane.sort_by(|a, b| a.0.cmp(&b.0));
-    let block: Vec<String> = posortowane
-        .into_iter()
-        .filter(|wpis| !own.contains(wpis.0.as_str()))
-        .map(|wpis| wpis.1.clone())
-        .collect();
-    while outside.last().is_some_and(|l| system::py_strip(l).is_empty()) {
-        outside.pop();
-    }
-    let mut new = format!("{}\n", outside.join("\n"));
-    if !block.is_empty() {
-        new.push('\n');
-        new.push_str(BEGIN_KLUCZE);
-        new.push('\n');
-        new.push_str(&block.join("\n"));
-        new.push('\n');
-        new.push_str(END_KLUCZE);
-        new.push('\n');
-    }
-    if new != text {
-        let nazwa = env_path.file_name().unwrap_or_default();
-        let mut tmp_nazwa = nazwa.to_os_string();
-        tmp_nazwa.push(".jarvo-tmp");
-        let tmp = env_path.with_file_name(tmp_nazwa);
-        fs::write(&tmp, new.as_bytes()).map_err(|_| ())?;
-        przenosne::chron(&tmp, Some(false)).map_err(|_| ())?;
-        zamien_z_ponowieniami(&tmp, env_path)?;
-    }
-    let mut out = Map::new();
-    for (name, _, value) in shared {
-        if !own.contains(name) {
-            out.insert(name.clone(), Value::String(digest(value)));
-        }
-    }
-    Ok(out)
-}
-
-fn zamien_z_ponowieniami(zrodlo: &Path, cel: &Path) -> Result<(), ()> {
-    for proba in 0..10 {
-        match przenosne::zamien(zrodlo, cel) {
-            Ok(()) => return Ok(()),
-            Err(e) if przenosne::WINDOWS && e.kind() == std::io::ErrorKind::PermissionDenied && proba < 9 => {
-                std::thread::sleep(Duration::from_millis(100));
-            }
-            Err(_) => return Err(()),
-        }
-    }
-    Err(())
+    Ok(RejestrKluczy {
+        wspolne: nazwy("nazwy")?,
+        zablokowane: nazwy("zablokowane")?,
+    })
 }
 
 fn ustaw_zmienna(env: &Path, nazwa: &str, wartosc: &str, flota: bool) -> Result<(), ()> {
