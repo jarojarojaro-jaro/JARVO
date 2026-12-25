@@ -135,8 +135,6 @@ fn port_zajety_i_sluchacz() {
     drop(listener);
     assert!(!port_zajety(port, 0.2, &mut || Ok(())).unwrap());
     assert!(!port_zajety(-1, 0.1, &mut || Ok(())).unwrap());
-    assert_eq!(kto_slucha_z(1, Some((7, "prog".into()))), Some("prog (PID 7)".into()));
-    assert_eq!(kto_slucha_z(1, None), None);
     let _ = sluchacz_proc(1);
     let _ = sluchacz_core(1, false, &mut |_n| Ok(None), &mut || Ok(())).unwrap();
 }
@@ -1266,12 +1264,19 @@ fn stan_instalatora_katalogi_i_kroki() {
     let mut st = Stan::nowy(u.clone(), &app, false, false, false, false, Some("linux-x64".into())).unwrap();
     st.katalogi().unwrap();
     assert!(u.root.is_dir() && u.dane.is_dir() && u.stan.is_dir());
-    let kroki = st.kroki(&s).unwrap();
-    assert_eq!(kroki[0], "Sprawdzenie komputera");
-    assert!(kroki.contains(&"Katalogi".to_owned()));
-    assert!(kroki.contains(&"uv".to_owned()));
-    st.wykonaj_krok_nazwa("Katalogi", &s, &mut |_t| Ok(()), &mut || Ok(()))
-        .unwrap();
+    let mut log = Vec::new();
+    st.uruchom(
+        &s,
+        &mut |t| {
+            log.push(t.to_owned());
+            Ok(())
+        },
+        &mut || Ok(()),
+    )
+    .unwrap();
+    for krok in ["Sprawdzenie komputera", "Katalogi", "uv"] {
+        assert!(log.iter().any(|l| l.ends_with(&format!("  {krok}"))), "{krok}: {log:?}");
+    }
     let p = st.polecenia(&s).unwrap();
     assert!(p.starts_with("Polecenia: jarvo panel"));
     assert!(p.contains(", jarvo chat --profil default (") && !p.contains("E4"));

@@ -79,7 +79,6 @@ pub const ZMIENNA_DODATKOW: &str = "JARVO_DODATKI";
 pub const WSZYSTKIE_DODATKI: &str = "wszystkie";
 pub const USTAWIENIA: [&str; 4] = [PORTY_USTAWIEN[0], PORTY_USTAWIEN[1], ZMIENNA_LEKKA, ZMIENNA_DODATKOW];
 pub const SEKCJE_CZESCI: [&str; 5] = ["narzedzia", "venvy", "modele", "kroki", "zrodla_skilli"];
-pub const WZOR_LINII_ENV: &str = r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$";
 pub const ZATRZYMANIE: &str = "zatrzymany.json";
 pub const MECHANIZMY_STARTU: [&str; 3] = ["harmonogram", "launchagent", "systemd"];
 pub const LOG_STARTU: &str = "serwis-start.log";
@@ -105,7 +104,6 @@ pub const SYSTEM: &str = if WINDOWS {
 } else {
     "linux"
 };
-pub const WZOR_MOUNT_MACOS: &str = r"^(?P<urzadzenie>\S+) on (?P<punkt>.+) \((?P<opcje>[^)]*)\)\s*$";
 pub const ODSWIEZ_PATH_PS: &str = "$env:Path = [Environment]::GetEnvironmentVariable('Path','User') + ';' + \
                                   [Environment]::GetEnvironmentVariable('Path','Machine')";
 pub const MB: i64 = 1_000_000;
@@ -316,7 +314,6 @@ pub struct WynikProcesu {
     pub kod: i32,
     pub stdout: String,
     pub stderr: String,
-    pub timeout: bool,
 }
 
 /// System plików, na którym leży ścieżka.
@@ -850,7 +847,6 @@ fn uruchom_captured_env(
             kod: proces::kod(wyjscie.status),
             stdout: proces::tekst(&wyjscie.stdout),
             stderr: proces::tekst(&wyjscie.stderr),
-            timeout: false,
         }),
     }
 }
@@ -1151,12 +1147,6 @@ pub fn sluchacz_core(
         Err(e) if e.czy_oserror() || matches!(e, BladI::TimeoutProcesu { .. }) || e.czy_value_error() => Ok(None),
         Err(e) => Err(e),
     }
-}
-
-/// `kto_slucha(port)` z podanym `sluchacz`.
-pub fn kto_slucha_z(port: i64, sluchacz: Option<(i64, String)>) -> Option<String> {
-    let _ = port;
-    sluchacz.map(|(pid, nazwa)| format!("{nazwa} (PID {pid})"))
 }
 
 fn czas_http(czas: f64) -> Duration {
@@ -4850,7 +4840,6 @@ pub struct Stan {
     pub cel_polecenia: Option<PathBuf>,
     pub zmiany: Vec<String>,
     pub uwagi: Vec<String>,
-    pub bufor: Vec<String>,
     pub wynik_floty: Option<Value>,
     pub panel_po_flocie: bool,
     pub profil: Profil,
@@ -4914,7 +4903,6 @@ impl Stan {
             cel_polecenia: None,
             zmiany: Vec::new(),
             uwagi: Vec::new(),
-            bufor: Vec::new(),
             wynik_floty: None,
             panel_po_flocie: false,
             profil: Profil::default(),
@@ -5019,10 +5007,6 @@ impl Stan {
         Ok(kroki)
     }
 
-    pub fn kroki(&mut self, swiat: &dyn Swiat) -> Result<Vec<String>, BladI> {
-        Ok(self.kroki_id(swiat)?.into_iter().map(|(n, _)| n).collect())
-    }
-
     fn wykonaj_krok(
         &mut self,
         krok: &Krok,
@@ -5053,21 +5037,6 @@ impl Stan {
             Krok::Serwis => self.serwis(swiat, log, przerwanie),
             Krok::Panel => self.panel(swiat, log, przerwanie),
         }
-    }
-
-    pub fn wykonaj_krok_nazwa(
-        &mut self,
-        nazwa: &str,
-        swiat: &dyn Swiat,
-        log: &mut dyn FnMut(&str) -> Result<(), BladI>,
-        przerwanie: &mut dyn FnMut() -> io::Result<()>,
-    ) -> Result<(), BladI> {
-        let kroki = self.kroki_id(swiat)?;
-        let (_, krok) = kroki
-            .into_iter()
-            .find(|(n, _)| n == nazwa)
-            .ok_or_else(|| BladI::instalator(format!("nieznany krok: {nazwa}")))?;
-        self.wykonaj_krok(&krok, swiat, log, przerwanie)
     }
 
     pub fn uruchom(
