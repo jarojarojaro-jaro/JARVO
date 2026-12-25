@@ -617,96 +617,6 @@ fn zaokr(x: f64, miejsca: usize) -> f64 {
     zaokraglij(x, miejsca)
 }
 
-struct UrlPy {
-    scheme: String,
-    netloc: String,
-    path: String,
-    query: String,
-    fragment: String,
-    hostname: Option<String>,
-    auth: bool,
-}
-
-fn port_poprawny(p: &str) -> bool {
-    p.is_empty() || p.bytes().all(|b| b.is_ascii_digit()) && p.parse::<u16>().is_ok()
-}
-
-fn parsuj_url_py(tekst: &str) -> Result<UrlPy, ()> {
-    let mut scheme = String::new();
-    let mut rest = tekst;
-    if let Some(i) = tekst.find(':') {
-        let prefix = &tekst[..i];
-        let mut ok = !prefix.is_empty();
-        for (n, c) in prefix.chars().enumerate() {
-            if n == 0 {
-                if !c.is_ascii_alphabetic() {
-                    ok = false;
-                    break;
-                }
-            } else if !(c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.')) {
-                ok = false;
-                break;
-            }
-        }
-        if ok {
-            scheme = prefix.to_ascii_lowercase();
-            rest = &tekst[i + 1..];
-        }
-    }
-    let mut netloc = String::new();
-    let mut path_part = rest;
-    if let Some(after) = rest.strip_prefix("//") {
-        let koniec = after.find(['/', '?', '#']).unwrap_or(after.len());
-        netloc = after[..koniec].to_owned();
-        path_part = &after[koniec..];
-    }
-    let (bez_fragmentu, fragment) = match path_part.find('#') {
-        Some(i) => (&path_part[..i], path_part[i + 1..].to_owned()),
-        None => (path_part, String::new()),
-    };
-    let (path, query) = match bez_fragmentu.find('?') {
-        Some(i) => (bez_fragmentu[..i].to_owned(), bez_fragmentu[i + 1..].to_owned()),
-        None => (bez_fragmentu.to_owned(), String::new()),
-    };
-    let (userinfo, hostport) = match netloc.rfind('@') {
-        Some(i) => (&netloc[..i], &netloc[i + 1..]),
-        None => ("", netloc.as_str()),
-    };
-    let mut auth = false;
-    if !userinfo.is_empty() {
-        let (u, p) = match userinfo.find(':') {
-            Some(i) => (&userinfo[..i], Some(&userinfo[i + 1..])),
-            None => (userinfo, None),
-        };
-        auth = !u.is_empty() || p.is_some_and(|x| !x.is_empty());
-    }
-    let (host, port) = match hostport.strip_prefix('[') {
-        Some(bez) => {
-            let (host, reszta) = bez.split_once(']').ok_or(())?;
-            let port = if reszta.is_empty() {
-                ""
-            } else {
-                reszta.strip_prefix(':').ok_or(())?
-            };
-            (host, port)
-        }
-        None => hostport.rsplit_once(':').unwrap_or((hostport, "")),
-    };
-    if !port_poprawny(port) || !hostport.starts_with('[') && host.contains(':') {
-        return Err(());
-    }
-    let hostname = (!host.is_empty()).then(|| host.to_ascii_lowercase());
-    Ok(UrlPy {
-        scheme,
-        netloc,
-        path,
-        query,
-        fragment,
-        hostname,
-        auth,
-    })
-}
-
 fn prywatny_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => prywatny_v4(v4),
@@ -744,31 +654,33 @@ fn host_lokalny(host: &str) -> bool {
 }
 
 fn adres_serwera(tekst: &str) -> Result<String, BladLokalnego> {
-    let t0 = system::py_strip(tekst);
-    if t0.is_empty() || t0.chars().count() > 300 || t0.chars().any(system::py_isspace) {
-        return Err(BladLokalnego::nowy("zly_adres", ""));
+    let zly = || BladLokalnego::nowy("zly_adres", "");
+    let t = system::py_strip(tekst);
+    if t.is_empty() || t.chars().count() > 300 || t.chars().any(system::py_isspace) {
+        return Err(zly());
     }
-    let t = if t0.contains("://") {
-        t0.to_owned()
+    let adres = if t.contains("://") {
+        url::Url::parse(t)
     } else {
-        format!("http://{t0}")
-    };
-    let p = parsuj_url_py(&t).map_err(|_| BladLokalnego::nowy("zly_adres", ""))?;
-    let host = p.hostname.as_deref().unwrap_or("");
-    if !matches!(p.scheme.as_str(), "http" | "https")
-        || host.is_empty()
-        || p.auth
-        || !p.query.is_empty()
-        || !p.fragment.is_empty()
-    {
-        return Err(BladLokalnego::nowy("zly_adres", ""));
+        url::Url::parse(&format!("http://{t}"))
     }
-    if p.scheme == "http" && !host_lokalny(host) {
+    .map_err(|_| zly())?;
+    let host = adres.host_str().unwrap_or("");
+    if !matches!(adres.scheme(), "http" | "https")
+        || host.is_empty()
+        || !adres.username().is_empty()
+        || adres.password().is_some()
+        || adres.query().is_some_and(|q| !q.is_empty())
+        || adres.fragment().is_some_and(|f| !f.is_empty())
+    {
+        return Err(zly());
+    }
+    if adres.scheme() == "http" && !host_lokalny(host.trim_matches(['[', ']'])) {
         return Err(BladLokalnego::nowy("adres_zewnetrzny", ""));
     }
-    let path = p.path.trim_end_matches('/');
+    let path = adres.path().trim_end_matches('/');
     let path = if path.is_empty() { "/v1" } else { path };
-    Ok(format!("{}://{}{}", p.scheme, p.netloc, path))
+    Ok(format!("{}{path}", &adres[..url::Position::BeforePath]))
 }
 
 fn okno_z_katalogu_mlx(model_id: &str) -> i64 {
@@ -4319,6 +4231,25 @@ mod testy {
         zapisz_klucz(home, "k").unwrap();
         let env = fs::read_to_string(profil.join(".env")).unwrap();
         assert!(env.contains("\nFOO_TOKEN=b\nLOCAL_AI_API_KEY=k\n"), "{env}");
+    }
+
+    #[test]
+    fn adres_serwera_dostaje_v1_a_http_tylko_w_sieci_domowej() {
+        let dobry = |t: &str| adres_serwera(t).ok();
+        assert_eq!(
+            dobry(" 192.168.1.5:8080 ").as_deref(),
+            Some("http://192.168.1.5:8080/v1")
+        );
+        assert_eq!(
+            dobry("localhost:1234/v1/").as_deref(),
+            Some("http://localhost:1234/v1")
+        );
+        assert_eq!(dobry("http://[::1]:9000").as_deref(), Some("http://[::1]:9000/v1"));
+        assert_eq!(dobry("https://8.8.8.8/api").as_deref(), Some("https://8.8.8.8/api"));
+        for zly in ["", "a b", "ftp://127.0.0.1", "http://u:p@127.0.0.1", "127.0.0.1:1?x=1", "127.0.0.1:99999"] {
+            assert!(adres_serwera(zly).is_err_and(|b| b.kod == "zly_adres"), "{zly}");
+        }
+        assert!(adres_serwera("8.8.8.8:80").is_err_and(|b| b.kod == "adres_zewnetrzny"));
     }
 
     fn uklad_proby(root: &Path) -> Uklad {
