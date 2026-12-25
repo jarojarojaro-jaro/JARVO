@@ -853,6 +853,14 @@ function VideoEditor({ path, onClose }) {
   const zywyRef = useRef(true);
   useEffect(() => () => { zywyRef.current = false; }, []);
   const glosAudio = useRef(null);
+  function glosStop() {
+    const a = glosAudio.current;
+    if (!a) return;
+    glosAudio.current = null;
+    a.pause();
+    URL.revokeObjectURL(a.src);
+  }
+  useEffect(() => glosStop, []);
   const [meta, setMeta] = useState({});
   const [strips, setStrips] = useState({});
   const [waves, setWaves] = useState({});        // fala dźwięku każdego pliku audio na osi
@@ -2261,17 +2269,25 @@ function VideoEditor({ path, onClose }) {
     finally { setGlosBusy(""); }
   }
   async function glosOdsluch(type, x) {
-    if (glosAudio.current) { glosAudio.current.pause(); glosAudio.current = null; setGlosBusy(""); return; }
+    if (glosAudio.current) { glosStop(); setGlosBusy(""); return; }
     const s = type === "clip" ? segs.find((y) => y.c.id === x.id) : null;
     const od = s ? (t >= s.start && t < s.end ? s.c.in + (t - s.start) * (s.c.speed || 1) : x.in)
       : (t >= x.start && t < x.start + audioDur(x) ? x.in + (t - x.start) : x.in);
     setGlosBusy("gra");
+    let a = null;
     try {
-      const a = new Audio(URL.createObjectURL(await api.editGlosProbka(x.src, x.in, x.out, x.voice, od)));
+      const probka = await api.editGlosProbka(x.src, x.in, x.out, x.voice, od);
+      if (!zywyRef.current) return;
+      a = new Audio(URL.createObjectURL(probka));
       glosAudio.current = a;
-      a.onended = () => { if (glosAudio.current === a) { glosAudio.current = null; setGlosBusy(""); } URL.revokeObjectURL(a.src); };
+      a.onended = () => { glosStop(); setGlosBusy(""); };
       await a.play();
-    } catch (e) { glosAudio.current = null; setGlosBusy(""); alert(e.message || String(e)); }
+    } catch (e) {
+      if (!zywyRef.current || (a && glosAudio.current !== a)) return;      // zatrzymany, zanim zaczął grać
+      glosStop();
+      setGlosBusy("");
+      alert(e.message || String(e));
+    }
   }
   const glosTools = (type, x) => html`<div class="thq-ed-field"><span>${L("Czysty głos", "Clean voice")}</span>
       ${seg(ED_GLOS.map(([k, pl, en]) => [k, L(pl, en)]), x.voice || null, (v) => upd(type, x.id, { voice: v || undefined }))}

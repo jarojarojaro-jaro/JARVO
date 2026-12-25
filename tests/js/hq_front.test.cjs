@@ -3660,6 +3660,38 @@ test("Pasek: NowaRozmowa na #/nowa ma aria-current, nawigacja doładowuje pakiet
   assert.strictEqual(NowaRozmowa({ aktywna: false }).w[1], undefined);
 });
 
+// Odsłuch „Czysty głos” (R6-08): zamknięcie edytora w czasie grania i w czasie czekania na próbkę
+ASYNC.push((async () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const poczatek = kod.match(/^  const zywyRef = .*?^(?=  const \[meta, setMeta\])/ms)[0], odsluch = kod.match(/^  async function glosOdsluch\(.*?^  }/ms)[0];
+  const edytor = (probka) => {
+    const s = { graja: 0, zwolnione: [], sprzatanie: [], alerty: [], utworzone: 0 };
+    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy() {}, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
+      api: { editGlosProbka: () => probka }, URL: { createObjectURL: () => `blob:${++s.utworzone}`, revokeObjectURL: (u) => s.zwolnione.push(u) },
+      Audio: class { constructor(src) { this.src = src; } async play() { s.graja++; } pause() { s.graja--; } } });
+    s.odsluch = vm.runInContext(`${poczatek}\n${odsluch}\n;glosOdsluch`, ctx);
+    s.zamknij = () => s.sprzatanie.forEach((f) => f && f());
+    return s;
+  };
+  const x = { src: "g.wav", in: 0, out: 5, start: 0, voice: "lekko" };
+  const e1 = edytor(Promise.resolve("p"));
+  await e1.odsluch("audio", x);
+  assert.strictEqual(e1.graja, 1);
+  e1.zamknij();
+  assert.deepStrictEqual([e1.graja, e1.zwolnione], [0, ["blob:1"]], "zamknięty edytor milknie i oddaje pamięć");
+  let gotowa;
+  const e2 = edytor(new Promise((ok) => { gotowa = ok; }));
+  const czeka = e2.odsluch("audio", x);
+  e2.zamknij();
+  gotowa("p");
+  await czeka;
+  assert.deepStrictEqual([e2.graja, e2.utworzone, e2.alerty], [0, 0, []], "próbka gotowa po zamknięciu nie gra");
+  const e3 = edytor(Promise.resolve("p"));
+  await e3.odsluch("audio", x);
+  await e3.odsluch("audio", x);
+  assert.deepStrictEqual([e3.graja, e3.zwolnione, e3.alerty], [0, ["blob:1"], []], "drugie kliknięcie zatrzymuje");
+})());
+
 ASYNC.push((async () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const fragOddaj = kod.match(/^const edOddaj = .*?;/ms)[0];

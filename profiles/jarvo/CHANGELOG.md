@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Edytor filmu: odsłuch „Czysty głos” milknie razem z zamknięciem edytora.
 - Edytor filmu: wycięcie pauz i wtrąceń z osi zabiera też głos przypięty do obrazu, więc dźwięk nie rozjeżdża się z filmem.
 - Edytor filmu: po zmianie tempa klipu karaoke w podglądzie i w filmie dalej podświetla słowo, które właśnie słychać.
 - Edytor filmu: podzielony napis karaoke w drugiej części podświetla dalej właściwe słowo, a nie znów pierwsze.
