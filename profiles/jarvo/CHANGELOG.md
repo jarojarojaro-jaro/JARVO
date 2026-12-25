@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Poranny brief nie pyta już o sprawy, których termin minął („submisja 23:59”, „do 24 grudnia”, „by 5pm”), i nie powtarza raportu z poprzedniego briefu.
 - Gdy piszesz „nie odpuszczamy OOBE”, karta OOBE zostaje; wcześniej Aktualizacje brały to za rezygnację.
 - Pytanie agenta o umowę, weryfikację tożsamości albo wniosek do urzędu nie ginie już między Tobą a agentem: stoi na karcie, dopóki nie odpowiesz.
 - Pytanie o zakup, odnowienie, rezerwację albo reklamę nie wraca już do agenta z poleceniem „zdecyduj sam”, nawet gdy agent zapyta o nie nietypowym słowem: czeka na Ciebie.

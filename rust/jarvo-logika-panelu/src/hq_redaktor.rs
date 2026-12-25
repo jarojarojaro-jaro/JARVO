@@ -164,7 +164,7 @@ pub struct Karta {
     pub zdania: Vec<Zdanie>,
     #[serde(default)]
     pub pytania: Vec<Pytanie>,
-    /// Odpowiedziane pytania z wcześniejszych wersji karty: agent, który zapyta znowu, nie dostaje nowej.
+    /// Pytania z wcześniejszych wersji karty, odpowiedziane albo po terminie: agent, który zapyta znowu, nie dostaje nowej.
     #[serde(default)]
     pub dawne: Vec<Pytanie>,
     #[serde(default)]
@@ -443,9 +443,46 @@ static PODAJ: LazyLock<Regex> =
 /// Wiersz, który `z_data` stawia nad wpisem.
 static DATA_WPISU: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\d{4}-\d\d-\d\d \d{1,2}\.\d\d \d\d:\d\d$").expect("stały wzorzec"));
-static DATA_I_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\b(\d{1,2})\.(\d{1,2})(?:\.(\d{4}))?,? (?:o |do )?(\d{1,2}:\d\d)\b").expect("stały wzorzec")
+/// Data w zapisach, których używają agenci: „2026-12-24”, „24.12”, „24 grudnia”, „24 December”, „Dec 24”.
+static DATA: LazyLock<Regex> = LazyLock::new(|| {
+    let en = MIESIACE_EN;
+    let pl = MIESIACE.join("|");
+    Regex::new(&format!(
+        r"(?i)\b(?:(\d{{4}})-(\d\d)-(\d\d)|(\d{{1,2}})\.(\d{{1,2}})(?:\.(\d{{4}}))?|(\d{{1,2}})(?:st|nd|rd|th)? (?:of )?({pl}|{en})(?:,? (20\d\d))?|({en})\.? (\d{{1,2}})(?:st|nd|rd|th)?(?:,? (20\d\d))?)(?:\b|t)"
+    ))
+    .expect("stały wzorzec")
 });
+/// Godzina zaraz za datą: „ 23:59”, „, 11:59 PM”, „ do 16:00”, „ at 5pm”.
+static GODZINA_ZA_DATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^(?: roku)?,?(?: o| do| at| by)? ?(?:(\d{1,2}):(\d\d)(?: ?([ap])m)?|(\d{1,2})() ?([ap])m)\b")
+        .expect("stały wzorzec")
+});
+/// Słowa, po których data albo godzina jest terminem, a nie ceną ani zdarzeniem.
+const O_TERMIN: &str = r"(?:\b(?:do|by|until|till|due|before)\b|termin\w*|deadline|submis\w*|zg[łl]osze\w*|oddan\w*|zamyka\w*|ko[ńn]czy|mija|\bends?\b|\bcloses?\b)";
+static TERMIN_PRZED_DATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"(?i){O_TERMIN}:?(?: dnia| on| is| at| by| to)*\s*$")).expect("stały wzorzec")
+});
+/// Termin z samą godziną: „submisja 23:59 CET”, „dziś do 18:00”, „by 5pm”.
+static TERMIN_GODZINA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r"(?i){O_TERMIN}[^.?!\d]{{0,25}}\b(?:(\d{{1,2}}):(\d\d)(?: ?([ap])m)?|(\d{{1,2}})() ?([ap])m)\b"
+    ))
+    .expect("stały wzorzec")
+});
+static KONIEC_DNIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\bdo (?:północy|polnocy|końca dnia|konca dnia)|\b(?:by|until|before) (?:midnight|(?:the )?end of (?:the )?day)")
+        .expect("stały wzorzec")
+});
+static JUTRO: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bjutr\w*|\btomorrow\b").expect("stały wzorzec"));
+/// Dzień, którego kod nie liczy.
+static INNY_DZIEN: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:pojutrz|poniedzia|wtor|środ|srod|czwart|piąt|piat|sobot|niedziel|(?:mon|tues|wednes|thurs|fri|satur|sun)day|next week|tydzie|tygod)")
+        .expect("stały wzorzec")
+});
+/// Strefa, w której ta sama godzina mija później niż u właściciela, najdalej o tyle (AoE).
+static OBCA_STREFA: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\b(?i:utc|gmt|[pecm][sd]?t|aoe)\b").expect("stały wzorzec"));
+const OBCA_STREFA_H: i64 = 14;
 static ZOSTALO_GODZIN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\((?:[^()]{0,40}, )?(\d{1,3}) h\b").expect("stały wzorzec"));
 static ZA_ILE_GODZIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,3}) ?h\b").expect("stały wzorzec"));
@@ -588,6 +625,8 @@ pub(crate) fn skroc(tekst: &str, maks: usize) -> String {
     s
 }
 
+/// Trzy pierwsze litery mówią, który to miesiąc.
+const MIESIACE_EN: &str = "jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?";
 const MIESIACE: [&str; 12] = [
     "stycznia",
     "lutego",
@@ -1382,10 +1421,7 @@ fn termin(v: &Value, podstawa: &Podstawa) -> Option<f64> {
         .filter(|_| podstawa.obca_liczba(&t[11..]).is_none())
         .or_else(|| Some(dzien.and_time(godzina_dnia(dzien, pole(v, "pl"), &podstawa.male)?)))
         .or_else(|| dzien.and_hms_opt(23, 59, 0))?;
-    Local
-        .from_local_datetime(&chwila)
-        .earliest()
-        .map(|d| d.timestamp() as f64)
+    chwila_lokalna(chwila)
 }
 
 /// Godzina, która stoi zaraz za datą w wierszu o tej sprawie („krok 20.12 13:00”).
@@ -1396,11 +1432,91 @@ fn godzina_dnia(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> Option<NaiveTi
         .lines()
         .filter(|l| !DATA_WPISU.is_match(l) && !slowa_od(l, 4).is_disjoint(&szukane))
         .find_map(|l| {
-            DATA_I_GODZINA.captures_iter(l).find_map(|c| {
-                (data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), dzien)? == dzien)
-                    .then(|| NaiveTime::parse_from_str(&c[4], "%H:%M").ok())?
-            })
+            daty(l, dzien)
+                .into_iter()
+                .find_map(|(_, d, g)| g.filter(|_| d == dzien))
         })
+}
+
+/// Godzina z zapisu „23:59”, „11:59 PM” albo „5pm”.
+fn godzina(c: &regex::Captures<'_>) -> Option<NaiveTime> {
+    let (h, m, pol) = match c.get(1) {
+        Some(h) => (h, c[2].parse().ok()?, c.get(3)),
+        None => (c.get(4)?, 0, c.get(6)),
+    };
+    let h: u32 = h.as_str().parse().ok()?;
+    let h = match pol.map(|p| p.as_str().eq_ignore_ascii_case("p")) {
+        Some(po_poludniu) if (1..=12).contains(&h) => h % 12 + 12 * u32::from(po_poludniu),
+        Some(_) => return None,
+        None => h,
+    };
+    NaiveTime::from_hms_opt(h, m, 0)
+}
+
+/// Daty z tekstu: (gdzie się zaczyna, dzień, godzina zaraz za nią).
+fn daty(tekst: &str, przy: NaiveDate) -> Vec<(usize, NaiveDate, Option<NaiveTime>)> {
+    let miesiac = |n: &str| {
+        let n = n.to_lowercase();
+        let en = || {
+            [
+                "jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            ]
+        };
+        let i = MIESIACE
+            .iter()
+            .position(|m| *m == n)
+            .or_else(|| en().iter().position(|m| n.starts_with(m)))?;
+        Some(i as u32 + 1)
+    };
+    DATA.captures_iter(tekst)
+        .filter_map(|c| {
+            let caly = c.get(0)?;
+            let liczba = |i: usize| c.get(i).and_then(|x| x.as_str().parse::<u32>().ok());
+            let dzien = if c.get(1).is_some() {
+                NaiveDate::from_ymd_opt(c[1].parse().ok()?, liczba(2)?, liczba(3)?)?
+            } else if c.get(4).is_some() {
+                data_z_tekstu(liczba(4)?, liczba(5)?, c.get(6), przy)?
+            } else if c.get(7).is_some() {
+                data_z_tekstu(liczba(7)?, miesiac(&c[8])?, c.get(9), przy)?
+            } else {
+                data_z_tekstu(liczba(11)?, miesiac(&c[10])?, c.get(12), przy)?
+            };
+            let za = GODZINA_ZA_DATA.captures(&tekst[caly.end()..]);
+            Some((caly.start(), dzien, za.and_then(|g| godzina(&g))))
+        })
+        .collect()
+}
+
+fn chwila_lokalna(t: NaiveDateTime) -> Option<f64> {
+    Local.from_local_datetime(&t).earliest().map(|d| d.timestamp() as f64)
+}
+
+/// Termin z wiersza raportu napisanego o `ts`, dla strażnika zgubionych: ostatni z podanych, także sama godzina
+/// („submisja 23:59”) i data bez godziny („do 24.12”). Przy karcie tak nie wolno zgadywać: pomyłka chowa jej pytanie.
+fn termin_wiersza(l: &str, ts: f64) -> Option<f64> {
+    let wpis = lokalnie(ts).naive_local();
+    let koniec = NaiveTime::from_hms_opt(23, 59, 0)?;
+    let z_data = daty(l, wpis.date())
+        .into_iter()
+        .filter(|(od, _, g)| g.is_some() || TERMIN_PRZED_DATA.is_match(&l[..*od]))
+        .map(|(_, d, g)| d.and_time(g.unwrap_or(koniec)))
+        .max();
+    let chwila = z_data
+        .or_else(|| {
+            let h = ZOSTALO_GODZIN.captures(l)?[1].parse().ok()?;
+            Some(wpis + TimeDelta::hours(h))
+        })
+        .or_else(|| {
+            let g = TERMIN_GODZINA
+                .captures(l)
+                .and_then(|c| godzina(&c))
+                .or_else(|| KONIEC_DNIA.is_match(l).then_some(koniec))
+                .filter(|_| !INNY_DZIEN.is_match(l))?;
+            Some((wpis.date() + TimeDelta::days(i64::from(JUTRO.is_match(l)))).and_time(g))
+        })
+        .filter(|c| *c > wpis)?;
+    let zapas = if OBCA_STREFA.is_match(l) { OBCA_STREFA_H } else { 0 };
+    chwila_lokalna(chwila + TimeDelta::hours(zapas))
 }
 
 /// Data z tekstu. Bez roku leży w tym, w którym jest najbliżej danego dnia: 5 stycznia czytane w grudniu to przyszły rok,
@@ -1436,22 +1552,18 @@ fn termin_ze_zrodla(pytanie: &str, zrodlo: &str) -> Option<f64> {
     }
     let (_, wpis, l) = najlepszy;
     let wpis = wpis?;
-    let mut daty = DATA_I_GODZINA.captures_iter(l);
-    let chwila = match (daty.next(), daty.next()) {
-        (Some(c), None) => {
-            let dzien = data_z_tekstu(c[1].parse().ok()?, c[2].parse().ok()?, c.get(3), wpis.date())?;
-            Some(dzien.and_time(NaiveTime::parse_from_str(&c[4], "%H:%M").ok()?))
-        }
+    let mut terminy = daty(l, wpis.date())
+        .into_iter()
+        .filter_map(|(_, d, g)| Some(d.and_time(g?)));
+    let chwila = match (terminy.next(), terminy.next()) {
+        (Some(c), None) => Some(c),
         (None, _) => ZOSTALO_GODZIN
             .captures(l)
             .and_then(|c| Some(wpis + TimeDelta::hours(c[1].parse().ok()?))),
         _ => None,
     }
     .filter(|c| *c > wpis)?;
-    Local
-        .from_local_datetime(&chwila)
-        .earliest()
-        .map(|d| d.timestamp() as f64)
+    chwila_lokalna(chwila)
 }
 
 /// Chwila z wiersza, który `z_data` stawia nad wpisem.
@@ -1476,12 +1588,13 @@ fn dzien_przy_sprawie(dzien: NaiveDate, pytanie: &str, zrodlo: &str) -> bool {
         dzien.format("%Y-%m-%d").to_string(),
     ];
     let jest = |l: &str| {
-        zapisy.iter().any(|z| {
-            l.match_indices(z.as_str()).any(|(i, _)| {
-                !l[..i].ends_with(|c: char| c.is_ascii_digit())
-                    && !l[i + z.len()..].starts_with(|c: char| c.is_ascii_digit())
+        daty(l, dzien).iter().any(|(_, d, _)| *d == dzien)
+            || zapisy.iter().any(|z| {
+                l.match_indices(z.as_str()).any(|(i, _)| {
+                    !l[..i].ends_with(|c: char| c.is_ascii_digit())
+                        && !l[i + z.len()..].starts_with(|c: char| c.is_ascii_digit())
+                })
             })
-        })
     };
     let mut z_dnia = false;
     let mut wpis: Option<NaiveDateTime> = None;
@@ -2126,8 +2239,8 @@ pub fn moze_wazne(
             .iter()
             .any(|b| s.intersection(b).count() as f64 >= POKRYTE * s.len() as f64)
     };
-    let dzien = z_data(w.ts, "");
-    let termin = |l: &str| termin_ze_zrodla(l, &format!("{}\n{l}", dzien.trim_end()));
+    let termin = |l: &str| termin_wiersza(l, w.ts);
+    let z_godzina = |l: &str| daty(l, lokalnie(w.ts).date_naive()).iter().any(|(_, _, g)| g.is_some());
     // „Sprawa”: pierwsze słowo nagłówka też bywa nazwą („Japonia: misja zakończona”)
     let naglowka = |l: &str| {
         l.split(": ")
@@ -2145,7 +2258,7 @@ pub fn moze_wazne(
         .filter(|l| {
             // wiersz zbiorczy („nowe w bazie: …”) nie ma nazwy w nagłówku
             SKONCZONE.is_match(l)
-                || (KWOTA.is_match(l) && DATA_I_GODZINA.is_match(l) && termin(l).is_some() && !naglowka(l).is_empty())
+                || (KWOTA.is_match(l) && z_godzina(l) && termin(l).is_some() && !naglowka(l).is_empty())
         });
     let mut kandydaci: Vec<(u8, String)> = pyta
         .chain(wiersze)
@@ -2598,7 +2711,12 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
             && podobienstwo(&rdzenie(&a.t.pl), &rdzenie(&b.t.pl)) >= TA_SAMA_SPRAWA
     };
     for p in &mut nowa.pytania {
-        if let Some(s) = stara.pytania.iter().chain(&stara.dawne).find(|s| to_samo(s, p)) {
+        // pytanie, którego termin minął bez odpowiedzi, a agent zadał je w nowym wpisie, zaczyna od nowa
+        let od_nowa = |s: &Pytanie| {
+            s.odp.is_none() && s.termin.is_some_and(|t| t < teraz) && p.z.iter().any(|z| !s.z.contains(z))
+        };
+        let zrodlo = stara.pytania.iter().chain(&stara.dawne);
+        if let Some(s) = zrodlo.filter(|s| to_samo(s, p)).find(|s| !od_nowa(s)) {
             p.od = s.od;
             p.odp.clone_from(&s.odp);
             p.odp_at = s.odp_at;
@@ -2615,7 +2733,8 @@ fn polacz(nowa: &mut Karta, stara: &Karta, dokladaj: bool, teraz: f64) {
         if nowa.pytania[..bylo].iter().any(|p| to_samo(s, p)) {
             continue;
         }
-        if s.odp.is_some() {
+        // po terminie też: strażnik briefu ma wiedzieć, że właściciel to pytanie widział
+        if s.odp.is_some() || s.termin.is_some_and(|t| t < teraz) {
             nowa.dawne.push(s.clone());
         } else if s.powod == "dane"
             && nowa.pytania[..bylo]
@@ -3679,6 +3798,85 @@ mod testy {
                 ..Dopisek::default()
             }];
             assert_eq!(odpuszczone(karta, &d), tak, "{karta} / {slowa}");
+        }
+    }
+
+    #[test]
+    fn straznik_nie_pokazuje_spraw_po_terminie() {
+        let chwila = |t: &str| {
+            let t = NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M").unwrap();
+            Local.from_local_datetime(&t).unwrap().timestamp() as f64
+        };
+        let widac = |l: &str, teraz: &str| {
+            let mut w = wpis("a", "jarvo-hacker", "");
+            w.ts = chwila("2026-12-24 08:47");
+            !moze_wazne(&w, &[l.to_owned()], &[], &[], &[], chwila(teraz)).is_empty()
+        };
+        for termin in [
+            "submisja 23:59 CET",
+            "submisja 24.12 23:59",
+            "dziś do 18:00",
+            "do północy",
+            "do końca dnia",
+            "do 24 grudnia 16:59",
+            "do 24.12",
+            "termin 2026-12-24 23:59",
+            "krok 24.12 17:00, submisja 24.12 23:59",
+            "deadline Dec 24, 11:59 PM",
+            "due by 5pm",
+            "submission closes at 11:59 pm",
+            "until 24 December",
+            "by midnight",
+        ] {
+            let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
+            assert!(widac(&l, "2026-12-24 09:00"), "{l}");
+            assert!(!widac(&l, "2026-12-25 08:30"), "{l}");
+        }
+        // termin jeszcze nie minął albo nie wiadomo, kiedy mija: pytanie zostaje
+        for termin in [
+            "submisja 28.12 23:59",
+            "do jutra 23:59",
+            "krok 24.12 17:00, submisja 27.12 23:59",
+            "do piątku 16:00",
+            "submission by 11:59 PM PST",
+            "until Friday 4pm",
+            "due tomorrow by 11:59 PM",
+            "cena 24.12 USD",
+        ] {
+            let l = format!("OOBE ({termin}): fundujemy portfel agenta Steve Capital czy odpuszczamy?");
+            assert!(widac(&l, "2026-12-25 08:30"), "{l}");
+        }
+    }
+
+    #[test]
+    fn pytanie_po_terminie_zostaje_w_pamieci_karty_a_zadane_znowu_jest_nowe() {
+        let pytanie = |t: &str, z: &str, termin| Pytanie {
+            t: Tekst {
+                pl: t.to_owned(),
+                en: String::new(),
+            },
+            z: vec![z.to_owned()],
+            od: TERAZ - DZIEN_S,
+            termin,
+            ..Pytanie::default()
+        };
+        let karta = |pytania| Karta {
+            rodzaj: "decyzja".to_owned(),
+            pytania,
+            ..Karta::default()
+        };
+        let oobe = "Czy fundujemy portfel agenta w konkursie OOBE?";
+        let stara = karta(vec![pytanie(oobe, "w1", Some(TERAZ - 60.0))]);
+        let mut nowa = karta(vec![pytanie("Czy wyślesz wniosek PARP?", "w2", None)]);
+        polacz(&mut nowa, &stara, true, TERAZ);
+        assert_eq!(nowa.dawne, stara.pytania);
+        // ten sam wpis: to dalej stare pytanie; nowy wpis: agent pyta jeszcze raz
+        for (z, zyje) in [("w1", false), ("w2", true)] {
+            let mut nowa = karta(vec![pytanie(oobe, z, None)]);
+            nowa.pytania[0].od = TERAZ;
+            polacz(&mut nowa, &stara, true, TERAZ);
+            assert_eq!(nowa.otwarte(TERAZ).count() == 1, zyje, "{z}");
+            assert_eq!(nowa.pytania[0].od == TERAZ, zyje, "{z}");
         }
     }
 
