@@ -1,6 +1,8 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Lista Aktualizacji na szerokim ekranie stoi na środku z marginesem, a nie przy lewej krawędzi.
+- Aktualizacje nie pokazują już końców prac pomocników Operatora i Kernela („audyt gotowy”, „poprawki gotowe”): zostają raporty rutyn, pytania agentów i skończone zadania floty.
 - Za duży plik panelu nie zatrzymuje już budowy ani instalacji: budowa wypisuje ostrzeżenie z rozmiarem.
 - Na pytanie „ilu nas jest” Jarvo odpowiada najpierw o firmie właściciela, a o flocie agentów osobno (TEST-2 pytanie 6: po angielsku podawał tylko 8 agentów floty).
 - Jarvo pisze teksty wysyłane pod Twoim imieniem krótko i luźno, a na uwagę do szkicu odpowiada poprawionym szkicem.

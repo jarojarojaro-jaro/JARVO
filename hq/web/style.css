@@ -3121,9 +3121,9 @@ html[data-jarvo-app] body::after { content: none !important; display: none !impo
 .j-akt-zr time { flex: none; font-weight: 400; letter-spacing: 0; }
 .j-akt-zr .j-rap-r-t .j-msg-t { font-size: 14px; line-height: 1.5; }
 @container app (min-width: 1000px) {
-  .j-akt-lista { max-width: 1120px; margin: 0; }
+  .j-akt-lista { max-width: 1120px; padding-inline: 24px; }
+  .j-akt-lista:has(.j-akt-kol:not(.is-dwie)) { max-width: 768px; }
   .j-akt-kol.is-dwie { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); }
-  .j-akt-kol:not(.is-dwie) { max-width: 720px; }
 }
 /* zwinięta grupa: dawne, odłożone i załatwione sprawy, powtórki dnia w Historii */
 .j-rap-system { margin-top: 8px; background: var(--j-tlo-karta); box-shadow: inset 0 0 0 1px var(--j-linia); }

@@ -1385,10 +1385,12 @@ Pliki:
     wiersze.collect()
 }
 
+/// Końce prac agentów floty. Sesje omp (Operator, Kernel) są pominięte: ich pomocnicy kończą dziesiątki prac dziennie,
+/// a wynik oddaje właścicielowi sama sesja w swojej rozmowie, więc w Aktualizacjach byłby to drugi raz i bez treści.
 fn prace_skonczone(rozmowy: &Path, od: f64) -> rusqlite::Result<Vec<Praca>> {
     let db = do_odczytu(rozmowy)?;
     let mut stmt = db.prepare(
-        "SELECT w.klucz, r.cel, w.dane, w.utworzony_at FROM wpisy w JOIN rozmowcy r ON r.watek_id = w.watek_id          WHERE w.rodzaj = 'system' AND w.utworzony_at >= ? AND json_extract(w.dane, '$.typ') = 'koniec_pracy'",
+        "SELECT w.klucz, r.cel, w.dane, w.utworzony_at FROM wpisy w JOIN rozmowcy r ON r.watek_id = w.watek_id          WHERE w.rodzaj = 'system' AND w.utworzony_at >= ? AND json_extract(w.dane, '$.typ') = 'koniec_pracy' AND r.zaplecze IS NOT 'omp'",
     )?;
     let wiersze = stmt.query_map([od], |r| {
         let (klucz, cel, dane, kiedy): (String, String, String, f64) = (r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?);
@@ -2390,15 +2392,18 @@ mod testy {
         let rozmowy = Connection::open(p.kat.path().join("rozmowy.db")).unwrap();
         let dane = json!({"typ": "koniec_pracy", "nazwa": "Silnik 3D", "opis": "", "stan": "blad", "skrot": "Zabrakło pamięci.", "linki": []});
         rozmowy
-            .execute_batch("CREATE TABLE rozmowcy (cel TEXT, watek_id TEXT); CREATE TABLE wpisy (watek_id TEXT, klucz TEXT, rodzaj TEXT, dane TEXT, utworzony_at REAL);
-                INSERT INTO rozmowcy VALUES ('op', 'w');")
+            .execute_batch("CREATE TABLE rozmowcy (cel TEXT, watek_id TEXT, zaplecze TEXT); CREATE TABLE wpisy (watek_id TEXT, klucz TEXT, rodzaj TEXT, dane TEXT, utworzony_at REAL);
+                INSERT INTO rozmowcy VALUES ('jarvo-wideo', 'w', 'hermes'), ('op', 'o', 'omp');")
             .unwrap();
-        rozmowy
-            .execute(
-                "INSERT INTO wpisy VALUES ('w', 'k1', 'system', ?, ?)",
-                params![dane.to_string(), TERAZ - 50.0],
-            )
-            .unwrap();
+        // praca agenta floty jest wpisem, a koniec pracy pomocnika sesji omp (Operator) nie
+        for (watek, klucz) in [("w", "k1"), ("o", "k2")] {
+            rozmowy
+                .execute(
+                    "INSERT INTO wpisy VALUES (?, ?, 'system', ?, ?)",
+                    params![watek, klucz, dane.to_string(), TERAZ - 50.0],
+                )
+                .unwrap();
+        }
         p.a.zbierz_prace().unwrap();
         p.a.zbierz_prace().unwrap();
         let v = p.a.lista(None, None, None, 10).unwrap();
@@ -2411,7 +2416,7 @@ mod testy {
         assert_eq!(
             teksty,
             [
-                ("op", "Praca padła: Silnik 3D\n\n\nZabrakło pamięci."),
+                ("jarvo-wideo", "Praca padła: Silnik 3D\n\n\nZabrakło pamięci."),
                 (
                     "jarvo-web",
                     "Skończone zadanie: Plan przeprowadzki\n\nPakiet gotowy, klucz [ukryte].\n\nPliki:\n/dane/INDEX.md"
