@@ -210,6 +210,23 @@ fn skutek_kroku(raport: &Value) -> bool {
         .unwrap_or(false)
 }
 
+/// Czy po tym kroku paczka staje. Pole, które po wpisie ma inną treść niż wpisana, zatrzymuje ją przy każdym
+/// `stop_on`: następny krok („Zapłać”, „Wyślij”) działałby na wartości, której nikt nie chciał.
+fn zatrzymuje(raport: &Value, stop: StopPaczki) -> bool {
+    let ok_kroku = raport.get("ok").map(prawda).unwrap_or(false);
+    let decision = raport.get("decision").map(prawda).unwrap_or(false);
+    let time_budget = raport.get("phase").and_then(Value::as_str) == Some("time_budget");
+    let bez_skutku = ok_kroku && !skutek_kroku(raport);
+    // dowód wpisu ma pole `exact`; `confirmed: false` znaczy, że pole odczytano i ma co innego
+    let zly_wpis = bez_skutku
+        && raport
+            .get("proof")
+            .is_some_and(|d| d.get("exact").is_some() && d.get("confirmed") == Some(&Value::Bool(false)));
+    !ok_kroku && (decision || stop >= StopPaczki::Blad || time_budget)
+        || bez_skutku && stop == StopPaczki::BezDowodu
+        || zly_wpis
+}
+
 impl Sterownik {
     /// Migawka tekstem jak w cua-driver (`- [numer] rola "napis"`); `nowe`: numery oznaczone `*` (obserwacja
     /// paczki: elementy, których nie było w stanie okna sprzed paczki).
@@ -966,13 +983,7 @@ impl Sterownik {
             if let Some(w) = raport.get("window_id") {
                 ostatnie_okno = w.clone();
             }
-            let ok_kroku = raport.get("ok").map(prawda).unwrap_or(false);
-            let decision = raport.get("decision").map(prawda).unwrap_or(false);
-            let time_budget = raport.get("phase").and_then(Value::as_str) == Some("time_budget");
-            let bez_skutku = ok_kroku && !skutek_kroku(&raport);
-            if !ok_kroku && (decision || stop >= StopPaczki::Blad || time_budget)
-                || bez_skutku && stop == StopPaczki::BezDowodu
-            {
+            if zatrzymuje(&raport, stop) {
                 zatrzymany = Some(i);
                 break;
             }
@@ -1343,5 +1354,31 @@ impl Sterownik {
             }
         }
         Ok(wynik_dzialania)
+    }
+}
+
+#[cfg(test)]
+mod testy_paczki {
+    use super::*;
+
+    #[test]
+    fn pole_z_inna_trescia_niz_wpisana_zatrzymuje_paczke_zawsze() {
+        let zly_wpis = json!({"ok": true, "tool": "type_text",
+            "proof": {"confirmed": false, "text": "pole ma „125000”, a nie to, co miało być wpisane", "exact": false}});
+        let dobry_wpis = json!({"ok": true, "proof": {"confirmed": true, "text": "pole ma wpisaną treść", "exact": true}});
+        let klik_bez_zmiany = json!({"ok": true, "proof": {"confirmed": false, "text": "nic się nie zmieniło"}});
+        let nieczytelne = json!({"ok": true, "proof": {"confirmed": null, "text": "skutku nie da się sprawdzić"}});
+        for stop in [StopPaczki::Odmowa, StopPaczki::Blad, StopPaczki::BezDowodu] {
+            assert!(zatrzymuje(&zly_wpis, stop), "{stop:?}");
+            assert!(!zatrzymuje(&dobry_wpis, stop), "{stop:?}");
+        }
+        // klik bez widocznej zmiany i krok bez odczytu stają tylko przy `stop_on: unconfirmed`, jak dotąd
+        for raport in [&klik_bez_zmiany, &nieczytelne] {
+            assert!(!zatrzymuje(raport, StopPaczki::Blad));
+            assert!(zatrzymuje(raport, StopPaczki::BezDowodu));
+        }
+        assert!(zatrzymuje(&json!({"ok": false}), StopPaczki::Blad));
+        assert!(!zatrzymuje(&json!({"ok": false}), StopPaczki::Odmowa));
+        assert!(zatrzymuje(&json!({"ok": false, "decision": true}), StopPaczki::Odmowa));
     }
 }
