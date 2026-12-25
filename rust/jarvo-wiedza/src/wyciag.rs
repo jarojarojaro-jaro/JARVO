@@ -1361,8 +1361,8 @@ fn zgody_wlasciciela(zapis: &str) -> Vec<(String, String)> {
             continue;
         }
         // narzędzia między propozycją a odpowiedzią nie liczą się; inna wypowiedź człowieka zrywa parę
-        let propozycja = wypowiedzi[..i].iter().rev().find(|(kto, _, _)| *kto != 2);
-        if let Some((1, _, agent)) = propozycja {
+        let poprzednia = wypowiedzi[..i].iter().rev().find(|(kto, _, _)| *kto != 2);
+        if let Some((1, _, agent)) = poprzednia {
             out.push((zlozone(&propozycja(agent)), tekst.trim().to_owned()));
         }
     }
