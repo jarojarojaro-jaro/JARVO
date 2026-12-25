@@ -36,7 +36,7 @@ static RE_BLACK: LazyLock<Regex> = LazyLock::new(|| {
 static RE_FREEZE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"freeze_start: ([\d.]+)|freeze_end: ([\d.]+)").expect("regex freezedetect"));
 static RE_SIL_START: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"silence_start: ([\d.]+)").expect("regex silence_start"));
+    LazyLock::new(|| Regex::new(r"silence_start: (-?[\d.]+)").expect("regex silence_start"));
 static RE_SIL_END: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"silence_end: ([\d.]+)").expect("regex silence_end"));
 static RE_LUFS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"I:\s+(-?[\d.]+) LUFS").expect("regex LUFS"));
 static RE_PEAK: LazyLock<Regex> =
@@ -219,6 +219,28 @@ pub struct Analiza {
     pub lra: Option<f64>,
 }
 
+/// Cisze z logu `silencedetect`: początek i koniec, albo `None`, gdy cisza trwa do końca nagrania.
+fn cisze_z_logu(log: &str) -> Vec<(f64, Option<f64>)> {
+    let mut ss: Vec<f64> = Vec::new();
+    let mut se: Vec<f64> = Vec::new();
+    for m in RE_SIL_START.captures_iter(log) {
+        if let Some(g) = m.get(1)
+            && let Ok(v) = g.as_str().parse::<f64>()
+        {
+            // Cisza od pierwszej klatki potrafi mieć początek tuż przed zerem.
+            ss.push(v.max(0.0));
+        }
+    }
+    for m in RE_SIL_END.captures_iter(log) {
+        if let Some(g) = m.get(1)
+            && let Ok(v) = g.as_str().parse::<f64>()
+        {
+            se.push(v);
+        }
+    }
+    ss.iter().enumerate().map(|(i, s)| (*s, se.get(i).copied())).collect()
+}
+
 pub fn analyze(path: &Path, has_audio: bool) -> Result<Analiza, BladSkryptu> {
     let vf = "[0:v]blackdetect=d=0.4:pix_th=0.10,freezedetect=n=0.003:d=2[v]";
     let mut args: Vec<String> = vec![
@@ -278,23 +300,7 @@ pub fn analyze(path: &Path, has_audio: bool) -> Result<Analiza, BladSkryptu> {
         .enumerate()
         .map(|(i, s)| (*s, ends.get(i).copied()))
         .collect();
-    let mut ss: Vec<f64> = Vec::new();
-    let mut se: Vec<f64> = Vec::new();
-    for m in RE_SIL_START.captures_iter(log) {
-        if let Some(g) = m.get(1)
-            && let Ok(v) = g.as_str().parse::<f64>()
-        {
-            ss.push(v);
-        }
-    }
-    for m in RE_SIL_END.captures_iter(log) {
-        if let Some(g) = m.get(1)
-            && let Ok(v) = g.as_str().parse::<f64>()
-        {
-            se.push(v);
-        }
-    }
-    let cisze: Vec<(f64, Option<f64>)> = ss.iter().enumerate().map(|(i, s)| (*s, se.get(i).copied())).collect();
+    let cisze = cisze_z_logu(log);
     let summary = if log.contains("Summary:") {
         log.rsplit_once("Summary:").map(|(_, s)| s).unwrap_or("")
     } else {
@@ -2538,5 +2544,20 @@ pub fn uruchom(argv: &[String]) -> i32 {
     match main(argv) {
         Ok(kod) => kod,
         Err(blad) => wypisz_blad(&blad),
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn cisza_od_poczatku_nie_przesuwa_nastepnych() {
+        let log = "[silencedetect @ 0x1] silence_start: -0.0113\n\
+                   [silencedetect @ 0x1] silence_end: 2.5 | silence_duration: 2.5113\n\
+                   [silencedetect @ 0x1] silence_start: 10.2\n\
+                   [silencedetect @ 0x1] silence_end: 12.4 | silence_duration: 2.2\n\
+                   [silencedetect @ 0x1] silence_start: 20\n";
+        assert_eq!(cisze_z_logu(log), [(0.0, Some(2.5)), (10.2, Some(12.4)), (20.0, None)]);
     }
 }
