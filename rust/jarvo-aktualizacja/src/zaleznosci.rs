@@ -581,49 +581,6 @@ impl Zaleznosci for ZaleznosciNatywne {
         http_natywne(zadanie, limit, odbiornik)
     }
 
-    fn proces_przechwyc(
-        &mut self,
-        argv: &[String],
-        czas: f64,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i32, Vec<u8>), BladAkt> {
-        let Some(pierwszy) = argv.first() else {
-            return Err(BladAkt::Wywolanie(Wywolanie {
-                typ: "IndexError".to_owned(),
-                tekst: "list index out of range".to_owned(),
-                pobierania: false,
-                oserror: false,
-                archivum: false,
-                slad: None,
-            }));
-        };
-        let mut cmd = Command::new(pierwszy);
-        cmd.args(argv[1..].iter().map(String::as_str));
-        cmd.stdin(Stdio::null());
-        let mut pr = || przerwanie().map_err(|_| BladAkt::Przerwanie);
-        let wynik = proces::wynik::<BladAkt>(
-            &mut cmd,
-            jarvo_fundament::limit_czasu(czas),
-            false,
-            None,
-            &mut pr,
-            &mut proces::spij,
-        );
-        match wynik {
-            Err(e) => Err(e),
-            Ok(Err(e)) => Err(BladAkt::Blad(Blad::systemu(e, Path::new(pierwszy)))),
-            Ok(Ok(None)) => Err(BladAkt::Wywolanie(Wywolanie {
-                typ: "TimeoutExpired".to_owned(),
-                tekst: format!("Command '{pierwszy}' timed out after {czas} seconds"),
-                pobierania: false,
-                oserror: false,
-                archivum: false,
-                slad: None,
-            })),
-            Ok(Ok(Some(w))) => Ok((proces::kod(w.status), w.stdout)),
-        }
-    }
-
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt> {
         instalator::head_gita(app).map_err(blad_i_do_akt)
     }
@@ -1291,6 +1248,23 @@ mod testy {
             tekst_sciezki(&python313_instalacji(&u).unwrap()),
             tekst_sciezki(&python)
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn klucz_z_pliku_tylko_przy_prawach_wlasciciela() {
+        use std::os::unix::fs::PermissionsExt;
+        let t = Katalog::nowy();
+        let u = uklad(&t.sciezka().join("root"));
+        let plik = u.jarvo_dane().join("konfig").join("github-token");
+        zapisz(&plik, "ghp_abcdef1234567890\n");
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            czytaj_magazyn_natywny(&u).unwrap().as_deref(),
+            Some("ghp_abcdef1234567890")
+        );
+        fs::set_permissions(&plik, fs::Permissions::from_mode(0o644)).unwrap();
+        assert_eq!(czytaj_magazyn_natywny(&u).unwrap(), None);
     }
 
     #[test]

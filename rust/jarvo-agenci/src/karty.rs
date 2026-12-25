@@ -73,15 +73,6 @@ impl Zaleznosci for ZaleznosciKart {
         })
     }
 
-    fn proces_przechwyc(
-        &mut self,
-        _argv: &[String],
-        _czas: f64,
-        _przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i32, Vec<u8>), BladAkt> {
-        Err(niedostepne())
-    }
-
     fn head_gita(&mut self, _app: &Path) -> Result<Option<String>, BladAkt> {
         Err(niedostepne())
     }

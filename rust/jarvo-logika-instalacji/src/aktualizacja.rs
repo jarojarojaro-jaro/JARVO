@@ -47,7 +47,6 @@ pub const LOG_PANELU: &str = "aktualizacja-panel.log";
 pub const STAN_PANELU: [&str; 2] = ["state", "update.json"];
 pub const PROSBA_PANELU: [&str; 2] = ["state", "update-request"];
 pub const MAGAZYN: &str = "jarvo-github";
-pub const PLIK_KLUCZA: [&str; 2] = ["konfig", "github-token"];
 pub const CZAS_INSTALATORA: f64 = 3600.0;
 pub const CZAS_DOCTORA: f64 = 600.0;
 pub const CZAS_ROZGRZEWKI: f64 = 120.0;
@@ -293,12 +292,6 @@ pub trait Zaleznosci {
         limit: Option<usize>,
         odbiornik: &mut dyn FnMut(&[u8]) -> Result<(), BladAkt>,
     ) -> Result<(), BladHttp>;
-    fn proces_przechwyc(
-        &mut self,
-        argv: &[String],
-        czas: f64,
-        przerwanie: &mut Przerwanie<'_>,
-    ) -> Result<(i32, Vec<u8>), BladAkt>;
     fn head_gita(&mut self, app: &Path) -> Result<Option<String>, BladAkt>;
     fn katalog_aplikacji(&mut self, u: &Uklad) -> Result<PathBuf, BladAkt>;
     fn polecenie_jarva(
@@ -441,10 +434,6 @@ fn prosba_sciezka(u: &Uklad) -> PathBuf {
 
 fn stan_sciezka(u: &Uklad) -> PathBuf {
     sciezka_join(&u.stan, STAN)
-}
-
-fn klucz_sciezka(u: &Uklad) -> PathBuf {
-    sciezka_wiele(&u.jarvo_dane(), &PLIK_KLUCZA)
 }
 
 fn zamek_sciezka(u: &Uklad) -> PathBuf {
@@ -699,87 +688,6 @@ pub fn zapamietaj_ref(ctx: &mut Kontekst<'_>, u: &Uklad, r: &str) -> Result<(), 
     pola.insert("ref_kiedy".into(), Value::from(teraz));
     zapisz_stan(u, &pola);
     Ok(())
-}
-
-/// `czytaj_magazyn`: klucz GitHuba z magazynu systemu albo pliku 0600.
-pub fn czytaj_magazyn(ctx: &mut Kontekst<'_>, u: &Uklad) -> Result<Option<String>, BladAkt> {
-    czytaj_magazyn_z(ctx, u, magazyn_windows)
-}
-
-fn czytaj_magazyn_z(
-    ctx: &mut Kontekst<'_>,
-    u: &Uklad,
-    odczyt_windows: impl FnOnce() -> Option<String>,
-) -> Result<Option<String>, BladAkt> {
-    let wynik = (|| -> Result<Option<String>, BladAkt> {
-        if cfg!(windows) {
-            return Ok(klucz_dobry(odczyt_windows().as_deref()));
-        }
-        if cfg!(target_os = "macos") {
-            let argv = vec![
-                "/usr/bin/security".to_owned(),
-                "find-generic-password".to_owned(),
-                "-s".to_owned(),
-                MAGAZYN.to_owned(),
-                "-w".to_owned(),
-            ];
-            let wynik = z_d(ctx, |d, pr| magazyn_polecenie_d(d, pr, &argv))?;
-            return Ok(klucz_dobry(wynik.as_deref()));
-        }
-        let narzedzie = z_d(ctx, |d, _| d.ktory("secret-tool", Some("/usr/bin:/bin:/usr/local/bin")))?;
-        if let Some(narzedzie) = narzedzie {
-            let argv = vec![narzedzie, "lookup".to_owned(), "service".to_owned(), MAGAZYN.to_owned()];
-            let wynik = z_d(ctx, |d, pr| magazyn_polecenie_d(d, pr, &argv))?;
-            if let Some(k) = wynik
-                && let Some(k) = klucz_dobry(Some(&k))
-            {
-                return Ok(Some(k));
-            }
-        }
-        let plik = klucz_sciezka(u);
-        if plik.is_file() {
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                if !fs::metadata(&plik).is_ok_and(|m| m.permissions().mode() & 0o077 == 0) {
-                    return Ok(None);
-                }
-            }
-            let tekst = przenosne::czytaj_tekst(&plik, przenosne::Kodowanie::Utf8, 10)?;
-            let pierwsza = linie_pythona(&tekst).first().copied().unwrap_or("");
-            return Ok(klucz_dobry(Some(pierwsza)));
-        }
-        Ok(None)
-    })();
-    match wynik {
-        Ok(w) => Ok(w),
-        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
-        Err(_) => Ok(None),
-    }
-}
-
-/// Pomocnik do wywolania magazynu z podanym przerwaniem.
-fn magazyn_polecenie_d(
-    d: &mut dyn Zaleznosci,
-    przerwanie: &mut Przerwanie<'_>,
-    argv: &[String],
-) -> Result<Option<String>, BladAkt> {
-    let Some(pierwszy) = argv.first() else { return Ok(None) };
-    if !system::isabs(std::ffi::OsStr::new(pierwszy)) || !Path::new(pierwszy).exists() {
-        return Ok(None);
-    }
-    match d.proces_przechwyc(argv, 20.0, przerwanie) {
-        Ok((kod, stdout)) => {
-            if kod == 0 {
-                let tekst = String::from_utf8_lossy(&stdout);
-                Ok(Some(system::py_strip(&tekst).to_owned()))
-            } else {
-                Ok(None)
-            }
-        }
-        Err(BladAkt::Przerwanie) => Err(BladAkt::Przerwanie),
-        Err(_) => Ok(None),
-    }
 }
 
 fn z_d<T>(
@@ -3197,10 +3105,9 @@ fn klucz_github_przebiegu(
     env: &Map<String, Value>,
 ) -> Result<Option<String>, BladAkt> {
     let u = p.u.clone();
-    if let Some(m) = p.magazyn.as_mut() {
-        klucz_github(ctx, &u, env, &mut |x| (m)(x))
-    } else {
-        czytaj_magazyn(ctx, &u)
+    match p.magazyn.as_mut() {
+        Some(m) => klucz_github(ctx, &u, env, &mut |x| (m)(x)),
+        None => Ok(None),
     }
 }
 
@@ -5016,7 +4923,6 @@ mod testy {
         rozpakuj: VecDeque<Result<(), BladAkt>>,
         venvy_zmienne: HashMap<String, String>,
         usun_wynik: bool,
-        przechwyc_proces: VecDeque<Result<(i32, Vec<u8>), BladAkt>>,
         pid: i32,
         katalog_aplikacji: Option<PathBuf>,
         python: PathBuf,
@@ -5052,7 +4958,6 @@ mod testy {
                 rozpakuj: VecDeque::new(),
                 venvy_zmienne: HashMap::new(),
                 usun_wynik: true,
-                przechwyc_proces: VecDeque::new(),
                 pid: 100,
                 katalog_aplikacji: None,
                 python: PathBuf::from("/usr/bin/python3"),
@@ -5113,14 +5018,6 @@ mod testy {
                 }
                 Err(e) => Err(e),
             }
-        }
-        fn proces_przechwyc(
-            &mut self,
-            _argv: &[String],
-            _czas: f64,
-            _przerwanie: &mut Przerwanie<'_>,
-        ) -> Result<(i32, Vec<u8>), BladAkt> {
-            self.przechwyc_proces.pop_front().unwrap_or_else(|| Ok((1, Vec::new())))
         }
         fn head_gita(&mut self, _app: &Path) -> Result<Option<String>, BladAkt> {
             Ok(self.head_gita.clone())
@@ -5458,39 +5355,6 @@ mod testy {
             None
         );
         assert_eq!(bez_klucza("token abc", Some("abc")), "token <ukryty>");
-    }
-
-    #[test]
-    fn magazyn_systemowy_i_prawa_pliku() {
-        let (_k, u) = nowy_uklad();
-        let klucz_plik = klucz_sciezka(&u);
-        zapisz(&klucz_plik, "ghp_abcdef1234567890\n");
-        let mut d = TestD::nowy();
-        #[cfg(target_os = "macos")]
-        d.przechwyc_proces
-            .push_back(Ok((0, b"ghp_z_systemu1234567890\n".to_vec())));
-        let mut ctx = Kontekst {
-            d: &mut d,
-            przerwanie: &mut || Ok(()),
-        };
-        #[cfg(any(windows, target_os = "macos"))]
-        assert_eq!(
-            czytaj_magazyn_z(&mut ctx, &u, || Some("ghp_z_systemu1234567890".into()))
-                .unwrap()
-                .as_deref(),
-            Some("ghp_z_systemu1234567890")
-        );
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o600)).unwrap();
-            assert_eq!(
-                czytaj_magazyn(&mut ctx, &u).unwrap().as_deref(),
-                Some("ghp_abcdef1234567890")
-            );
-            fs::set_permissions(&klucz_plik, fs::Permissions::from_mode(0o644)).unwrap();
-        }
-        assert_eq!(czytaj_magazyn_z(&mut ctx, &u, || None).unwrap(), None);
     }
 
     #[test]
