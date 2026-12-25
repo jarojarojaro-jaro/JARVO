@@ -3876,7 +3876,7 @@ ASYNC.push((async () => {
   const poczatek = kod.match(/^  const zywyRef = .*?^(?=  const \[meta, setMeta\])/ms)[0], odsluch = kod.match(/^  async function glosOdsluch\(.*?^  }/ms)[0];
   const edytor = (probka) => {
     const s = { graja: 0, zwolnione: [], sprzatanie: [], alerty: [], utworzone: 0 };
-    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy() {}, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
+    const ctx = vm.createContext({ useRef: (v) => ({ current: v }), useEffect: (f) => { s.sprzatanie.push(f()); }, setGlosBusy(v) { s.busy = v; }, alert: (t) => s.alerty.push(t), segs: [], t: 0, audioDur: () => 1,
       api: { editGlosProbka: () => probka }, URL: { createObjectURL: () => `blob:${++s.utworzone}`, revokeObjectURL: (u) => s.zwolnione.push(u) },
       Audio: class { constructor(src) { this.src = src; } async play() { s.graja++; } pause() { s.graja--; } } });
     s.odsluch = vm.runInContext(`${poczatek}\n${odsluch}\n;glosOdsluch`, ctx);
@@ -3900,6 +3900,16 @@ ASYNC.push((async () => {
   await e3.odsluch("audio", x);
   await e3.odsluch("audio", x);
   assert.deepStrictEqual([e3.graja, e3.zwolnione, e3.alerty], [0, ["blob:1"], []], "drugie kliknięcie zatrzymuje");
+  let gotowe;
+  const e4 = edytor(new Promise((ok) => { gotowe = ok; }));
+  const klikniecia = [e4.odsluch("audio", x), e4.odsluch("audio", x)];
+  assert.strictEqual(e4.busy, "", "drugie kliknięcie w czasie pobierania anuluje odsłuch");
+  klikniecia.push(e4.odsluch("audio", x));
+  gotowe("p");
+  await Promise.all(klikniecia);
+  assert.deepStrictEqual([e4.graja, e4.utworzone, e4.busy, e4.alerty], [1, 1, "gra", []], "gra tylko ostatnio zamówiona próbka");
+  await e4.odsluch("audio", x);
+  assert.deepStrictEqual([e4.graja, e4.zwolnione, e4.busy], [0, ["blob:1"], ""]);
 })());
 
 ASYNC.push((async () => {
