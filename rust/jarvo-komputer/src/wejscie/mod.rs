@@ -72,6 +72,8 @@ pub(crate) trait SterownikWejscia: Send + Sync {
 mod dziennik;
 mod ekran;
 mod kontekst;
+#[cfg(test)]
+mod pomoc_testow;
 mod powtorki;
 mod sesja;
 mod sterownik;

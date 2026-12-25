@@ -1741,3 +1741,6 @@ impl SesjaNatywna {
         }
     }
 }
+
+#[cfg(all(test, unix))]
+mod testy;
