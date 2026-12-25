@@ -33,18 +33,27 @@ const strefyKolizja = (box, W, H, pf) => strefyUI(W, H, pf)
 
 // Zapisy projektu idą jeden po drugim, bo podstawą następnego jest mtime poprzedniego. `zalegly()` wysyła zmianę,
 // na którą autozapis (1,2 s) jeszcze czeka: zamknięcie edytora gubiło ją, choć przycisk obiecuje zapis (audyt 24.12).
+// `naDysku` to projekt ostatnio wczytany albo zapisany: tylko inny obiekt jest zmianą (`zmiana`).
 function edZapis(wyslij, projRef, baseRef, dirtyRef) {
-  let ostatni = Promise.resolve();
-  const teraz = (force) => {
+  let ostatni = Promise.resolve(), naDysku = null;
+  const zapisz = (force, tylkoZmiana) => {
     ostatni = ostatni.catch(() => {}).then(async () => {
+      if (tylkoZmiana && !dirtyRef.current) return;        // zrobił to zapis, na który ten czekał
       const tresc = projRef.current;
+      naDysku = null;                                      // do odpowiedzi nie wiadomo, która wersja leży na dysku
       const r = await wyslij(tresc, baseRef.current, force);
       if (r && r.mtime) baseRef.current = r.mtime;
+      naDysku = tresc;
       dirtyRef.current = projRef.current !== tresc;
     });
     return ostatni;
   };
-  return { teraz, zalegly: () => (dirtyRef.current ? teraz().catch(() => {}) : null) };
+  return {
+    teraz: (force) => zapisz(force),
+    zalegly: () => (dirtyRef.current ? zapisz(false, true) : null),
+    wczytany: (proj, mtime) => { naDysku = proj; baseRef.current = mtime; dirtyRef.current = false; },
+    zmiana: (proj) => { dirtyRef.current = proj !== naDysku; return dirtyRef.current; },
+  };
 }
 
 // Klip o innych proporcjach niż kadr: czarne pasy, rozmyte tło z tego samego ujęcia albo wypełnienie (przycięcie).
@@ -921,7 +930,7 @@ function VideoEditor({ path, onClose }) {
     api.editInfo(path).then(async (d) => {
       if (!alive) return;
       const proj = await prepare(d);
-      baseRef.current = d.project_mtime || 0;
+      zapis.wczytany(proj, d.project_mtime || 0);
       H.reset(proj);
       setInfo(d);
     }).catch((e) => alive && setErr(e.message || String(e)));
@@ -960,8 +969,7 @@ function VideoEditor({ path, onClose }) {
   async function reloadProject(who, msg) {
     const d = await api.editInfo(path);
     const proj = await prepare(d);
-    baseRef.current = d.project_mtime || 0;
-    dirtyRef.current = false;
+    zapis.wczytany(proj, d.project_mtime || 0);
     speechTried.current = new Set();
     H.apply(() => proj);
     setInfo(d);
@@ -1344,38 +1352,61 @@ function VideoEditor({ path, onClose }) {
 
   // autozapis projektu obok filmu
   useEffect(() => {
-    if (!p || !info) return undefined;
-    if (conflict) return undefined;
-    dirtyRef.current = true;
+    if (!p || !info || conflict) return undefined;
+    if (!zapis.zmiana(p)) { setSaved((s) => s && L("zapisano", "saved")); return undefined; }
     setSaved(L("zmiany…", "changes…"));
-    const id = setTimeout(() => {
-      saveNow().catch((e) => {
-        if (e.conflict) {
-          setSaved("");
-          api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
-          return;
-        }
-        setSaved(L(`nie zapisano: ${e.message}`, `not saved: ${e.message}`));
-      });
+    const id = setTimeout(async () => {
+      try { await zapis.zalegly(); poZapisie(); } catch (e) { bladZapisu(e); }
     }, 1200);
     return () => clearTimeout(id);
   }, [p, conflict]);
+  const poZapisie = () => { if (!dirtyRef.current) setSaved(L("zapisano", "saved")); };
+  function bladZapisu(e) {
+    if (!e.conflict) { setSaved(L(`nie zapisano: ${e.message}`, `not saved: ${e.message}`)); return; }
+    setSaved("");
+    api.editStamp(path).then((st) => setConflict({ kto: st.kto, mtime: st.mtime })).catch(() => setConflict({}));
+  }
   // zapis „teraz” (np. przed prośbą do agenta) tą samą drogą co autozapis: edytor zna wersję, którą sam zapisał
   const zapis = useMemo(() => edZapis((tresc, baza, force) => api.editSave(path, tresc, baza, force), projRef, baseRef, dirtyRef), [path]);
   async function saveNow(force) {
     await zapis.teraz(force);
-    if (!dirtyRef.current) setSaved(L("zapisano", "saved"));
+    poZapisie();
   }
   async function keepMine() {
     await saveNow(true);
     setConflict(null);
   }
-  // zamknięcie edytora i schowana karta nie czekają na autozapis
+  // schowana karta i odmontowany edytor nie czekają na autozapis; zamykana karta z niezapisaną zmianą najpierw pyta
   useEffect(() => {
-    const schowana = () => { if (document.hidden) zapis.zalegly(); };
+    const wyslij = () => { const z = zapis.zalegly(); if (z) z.catch(() => {}); };
+    const schowana = () => { if (document.hidden) wyslij(); };
+    const zamykana = (e) => { if (dirtyRef.current) { wyslij(); e.preventDefault(); } };
     document.addEventListener("visibilitychange", schowana);
-    return () => { document.removeEventListener("visibilitychange", schowana); zapis.zalegly(); };
+    window.addEventListener("beforeunload", zamykana);
+    return () => {
+      document.removeEventListener("visibilitychange", schowana);
+      window.removeEventListener("beforeunload", zamykana);
+      wyslij();
+    };
   }, [zapis]);
+  // „Zamknij” czeka na zapis; gdy się nie uda albo trwa za długo, drugie kliknięcie zamyka bez niego
+  const porzucany = useRef(null);
+  async function zamknij(potem) {
+    player.stop();
+    if (dirtyRef.current && porzucany.current !== projRef.current) {
+      porzucany.current = projRef.current;
+      setSaved(L("zapisuję…", "saving…"));
+      try { await zapis.zalegly(); } catch (e) {
+        bladZapisu(e);
+        setSaved(L("nie zapisano; kliknij jeszcze raz, żeby zamknąć", "not saved; click again to close"));
+        return;
+      }
+      if (!zywyRef.current) return;
+    }
+    zywyRef.current = false;
+    onClose();
+    if (potem) potem();
+  }
 
   const total = p ? projTotal(p) : 0;
   const segs = p ? layoutClips(p.clips) : [];
@@ -2822,9 +2853,9 @@ function VideoEditor({ path, onClose }) {
     : toast ? html`<div class="thq-ed-banner is-ok" role="status">${ED_ICON.check}<span>${toast}</span></div>` : null;
   // menu „Do programu montażowego” leży w tym samym miejscu: prośba czeka pod nim (bez utraty treści), Agent je zamyka
   const askBox = ask && !shot && !nleOn && html`<${AskAgent} ask=${ask} setAsk=${setAsk} path=${path} saveNow=${saveNow} time=${tRef.current} sel=${sel && selItem ? { ...sel, item: selItem } : null}
-    onOpen=${(f) => { onClose(); openFile && openFile(f); }} notes=${notes} addNote=${addNote} removeNote=${removeNote} noteHi=${noteHi}
+    onOpen=${(f) => zamknij(() => openFile && openFile(f))} notes=${notes} addNote=${addNote} removeNote=${removeNote} noteHi=${noteHi}
     onSeek=${(x) => player.seek(x)} startShot=${startShot} urls=${shotUrls}/>`;
-  const exportBox = job && html`<${ExportBox} job=${job} onClose=${() => setJob(null)} onOpen=${(f) => { onClose(); openFile && openFile(f); }}/>`;
+  const exportBox = job && html`<${ExportBox} job=${job} onClose=${() => setJob(null)} onOpen=${(f) => zamknij(() => openFile && openFile(f))}/>`;
   const nleBox = nleOn && html`<${NleMenu} path=${path} project=${p} onClose=${() => setNleOn(false)}/>`;
   const agentToggle = () => {
     if (nleOn) { setNleOn(false); setAsk((x) => x || { text: "", reply: "", busy: false }); } else setAsk(ask ? null : { text: "", reply: "", busy: false });
@@ -2919,7 +2950,7 @@ function VideoEditor({ path, onClose }) {
     else if (tool === "media") { sheet = html`<div class="thq-ed-form">${mediaList(["video", "image"])}${uploadBtn("video/*,image/png,image/jpeg,image/webp")}</div>`; title = L("Dodaj klip", "Add clip"); }
     return html`<div class=${cx("thq-ed is-mobile", sheet && "has-sheet")} role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
       <header class="thq-ed-top">
-        <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
+        <button type="button" class="thq-ed-ico" onClick=${() => zamknij()} aria-label=${L("Zamknij edytor", "Close the editor")}>${ED_ICON.close}</button>
         <span class="thq-ed-saved">${saved}</span>
         <span class="thq-ed-grow"></span>
         <button type="button" class=${cx("thq-ed-pill", ask && !nleOn && "is-on")} onClick=${agentToggle} aria-label=${L("Poproś agenta", "Ask the agent")}>${ED_ICON.spark}<span>${L("Agent", "Agent")}</span></button>
@@ -2969,7 +3000,7 @@ function VideoEditor({ path, onClose }) {
   };
   return html`<div class="thq-ed" role="dialog" aria-modal="true" aria-label=${L("Edytor filmu", "Video editor")}>
     <header class="thq-ed-top">
-      <button type="button" class="thq-ed-ico" onClick=${() => { zywyRef.current = false; player.stop(); onClose(); }} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
+      <button type="button" class="thq-ed-ico" onClick=${() => zamknij()} title=${L("Zamknij edytor (projekt jest zapisany)", "Close the editor (the project is saved)")} aria-label=${L("Wróć", "Back")}>${ED_ICON.back}</button>
       <strong class="thq-ed-title" title=${path}>${path.split("/").pop()}</strong>
       <span class="thq-ed-saved">${saved}</span>
       <span class="thq-ed-grow"></span>

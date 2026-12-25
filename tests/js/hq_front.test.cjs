@@ -3536,6 +3536,121 @@ test("Edytor: zamknięcie wysyła zmianę, na którą czeka autozapis, a zapisy 
   assert.strictEqual(z.zalegly(), null, "bez zmian nic nie wysyła");
 });
 
+// Autozapis z prawdziwego kodu edytora (otwarcie, wczytanie wersji z dysku, zapis, zamykanie) na małym Reaccie.
+const edytorZapisu = () => {
+  const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
+  const wez = (re) => kod.match(re)[0];
+  const w = { zapisy: [], timery: new Map(), sluchacze: {}, zamkniety: 0, odpowiedz: async () => ({ mtime: 2 }), dysk: { project: { v: "dysk" }, project_mtime: 1 } };
+  const haki = [], efekty = [];
+  let i = 0, nr = 0, brudny = true;
+  const inne = (a, b) => !a || !b || a.some((x, k) => !Object.is(x, b[k]));
+  const nasluch = { hidden: false, addEventListener: (n, fn) => { w.sluchacze[n] = fn; }, removeEventListener: (n) => { delete w.sluchacze[n]; } };
+  w.dokument = nasluch;
+  const useState = (v) => {
+    const h = haki[i] = haki[i] || { v }; i++;
+    return [h.v, (n) => { const x = typeof n === "function" ? n(h.v) : n; if (!Object.is(x, h.v)) { h.v = x; brudny = true; } }];
+  };
+  const useMemo = (fn, deps) => { const h = haki[i] = haki[i] || {}; i++; if (inne(h.deps, deps)) { h.deps = deps; h.v = fn(); } return h.v; };
+  const useEffect = (fn, deps) => { const h = haki[i] = haki[i] || {}; i++; if (inne(h.deps, deps)) { h.deps = deps; efekty.push(() => { if (h.koniec) h.koniec(); h.koniec = fn(); }); } };
+  const ctx = vm.createContext({ Promise, Set, Error, w, useState, useMemo, useEffect, useRef: (v) => useMemo(() => ({ current: v }), []), useCallback: (fn) => fn,
+    document: nasluch, window: nasluch, L: (pl) => pl, path: "/f.mp4", player: { stop() {} }, onClose: () => { w.zamkniety++; },
+    setTimeout: (fn, ms) => { w.timery.set(++nr, { fn, ms }); return nr; }, clearTimeout: (id) => w.timery.delete(id),
+    api: { editInfo: async () => w.dysk, editStamp: async () => ({ kto: "jarvo-wideo", mtime: 9 }),
+      editSave: (_p, tresc, baza, force) => { w.zapisy.push([tresc.v, baza, !!force]); return w.odpowiedz(); } } });
+  const Edytor = vm.runInContext(wez(/^function edZapis\(.*?^}/ms) + wez(/^function useHistory\(.*?^}/ms) + `;(function () {
+    const [info, setInfo] = useState(null), [conflict, setConflict] = useState(null), [saved, setSaved] = useState("");
+    const H = useHistory(null), p = H.p, projRef = useRef(p), baseRef = useRef(0), dirtyRef = useRef(false), zywyRef = useRef(true), speechTried = useRef(null);
+    projRef.current = p;
+    const prepare = async (d) => d.project, zmStanyOdNowa = () => {}, setToast = () => {}, setErr = (e) => { throw e; };
+    ${wez(/^  useEffect\(\(\) => \{\n    let alive = true;\n    if \(!api\.editInfo\).*?^  \}, \[path\]\);/ms)}
+    ${wez(/^  async function reloadProject\(.*?^  \}/ms)}
+    ${wez(/^  \/\/ autozapis projektu obok filmu$.*?(?=^  const total = )/ms)}
+    Object.assign(w, { H, saved, conflict, setConflict, reloadProject, keepMine, brudny: dirtyRef, zamknij: typeof zamknij === "function" ? zamknij : null });
+  })`, ctx);
+  w.rysuj = async () => {
+    for (let n = 0; n < 40; n++) {
+      if (brudny) { brudny = false; i = 0; Edytor(); efekty.splice(0).forEach((f) => f()); }
+      await new Promise((ok) => setImmediate(ok));
+    }
+  };
+  w.czas = async () => { for (const [id, t] of [...w.timery]) { if (t.ms === 1200) { w.timery.delete(id); t.fn(); } } await w.rysuj(); };
+  w.edytuj = async (v) => { w.H.apply(() => ({ v })); await w.rysuj(); };
+  w.schowaj = async () => { nasluch.hidden = true; w.sluchacze.visibilitychange(); await w.rysuj(); nasluch.hidden = false; };
+  w.odmontuj = () => haki.forEach((h) => h.koniec && h.koniec());
+  return w;
+};
+
+ASYNC.push((async () => {
+  const w = edytorZapisu();
+  const ile = (n, opis) => assert.strictEqual(w.zapisy.length, n, `${opis}: ${JSON.stringify(w.zapisy)}`);
+  await w.rysuj();
+  await w.schowaj(); await w.czas();
+  ile(0, "otwarty i niezmieniony film nie jest zapisywany");
+  assert.strictEqual(w.brudny.current, false);
+
+  await w.edytuj("a");
+  let pusc;
+  w.odpowiedz = () => new Promise((ok) => { pusc = () => ok({ mtime: 2 }); });
+  await w.schowaj(); await w.czas();                      // autozapis rusza, gdy zapis schowanej karty jest w drodze
+  pusc(); await w.rysuj();
+  ile(1, "jedna zmiana to jeden zapis");
+  assert.strictEqual(w.saved, "zapisano");
+  w.odpowiedz = async () => ({ mtime: 3 });
+  await w.edytuj("b"); await w.schowaj(); await w.czas();
+  ile(2, "autozapis po zapisie schowanej karty");
+  assert.strictEqual(w.saved, "zapisano");
+
+  w.dysk = { project: { v: "wideograf" }, project_mtime: 5 };
+  await w.reloadProject("jarvo-wideo"); await w.rysuj();
+  assert.strictEqual(w.brudny.current, false, "wczytana wersja Wideografa to nie zmiana właściciela");
+  await w.czas(); await w.schowaj();
+  ile(2, "wczytanie wersji Wideografa");
+  w.H.undo(); await w.rysuj(); await w.czas();
+  assert.deepStrictEqual(w.zapisy[2], ["b", 5, false], "cofnięcie wczytania to zmiana");
+
+  await w.edytuj("moja");
+  w.setConflict({ kto: "jarvo-wideo" }); await w.rysuj();
+  await w.keepMine(); await w.rysuj(); await w.czas();
+  ile(4, "„Zostaw moją” zapisuje raz");
+  assert.strictEqual(w.zapisy[3][2], true);
+  assert.strictEqual(w.saved, "zapisano");
+
+  await w.edytuj("c"); w.H.undo(); await w.rysuj(); await w.czas();
+  ile(4, "powrót do zapisanej wersji");
+  await w.edytuj("d");
+  w.odpowiedz = () => new Promise((ok) => { pusc = () => ok({ mtime: 7 }); });
+  await w.czas(); w.H.undo(); await w.rysuj(); pusc(); await w.rysuj();
+  await w.czas(); pusc(); await w.rysuj();
+  assert.deepStrictEqual(w.zapisy.slice(4).map((z) => z[0]), ["d", "moja"], "cofnięcie w trakcie zapisu też trafia na dysk");
+})());
+
+ASYNC.push((async () => {
+  const w = edytorZapisu();
+  await w.rysuj();
+  const wyjscie = () => { let pyta = false; w.sluchacze.beforeunload({ preventDefault() { pyta = true; } }); return pyta; };
+  assert.strictEqual(wyjscie(), false, "bez zmian karta zamyka się od razu");
+  await w.edytuj("a");
+  assert.strictEqual(wyjscie(), true, "niezapisana zmiana: przeglądarka pyta przed zamknięciem karty");
+  w.odpowiedz = async () => { throw new Error("HTTP 500"); };
+  await w.zamknij(); await w.rysuj();
+  assert.strictEqual(w.zamkniety, 0, "nieudany zapis zostawia edytor otwarty");
+  assert.match(w.saved, /jeszcze raz/);
+  await w.zamknij();
+  assert.strictEqual(w.zamkniety, 1, "drugie kliknięcie zamyka");
+  const w2 = edytorZapisu();
+  await w2.rysuj(); await w2.edytuj("b"); await w2.zamknij();
+  assert.deepStrictEqual([w2.zapisy.length, w2.zamkniety], [1, 1], "udany zapis i zamknięcie jednym kliknięciem");
+
+  // zamknięta karta: przeglądarka kończy tylko żądania z `keepalive`, a te mają limit 64 KB
+  const wyslane = [];
+  const kod = fs.readFileSync(path.join(SRC, "43-api-edytora.js"), "utf8").match(/^  async editSave\(.*?^  \},/ms)[0];
+  const api = vm.runInNewContext(`({ ${kod} })`, { API_ROOT: "", basePath: () => "", authHeaders: (h) => h, Blob, JSON,
+    fetch: async (_u, o) => { wyslane.push(o.keepalive); return { ok: true, json: async () => ({}) }; } });
+  await api.editSave("/f.mp4", { t: "ą".repeat(100) }, 1);
+  await api.editSave("/f.mp4", { t: "ą".repeat(33000) }, 1);
+  assert.deepStrictEqual(wyslane, [true, false]);
+})());
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
