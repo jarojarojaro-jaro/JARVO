@@ -156,6 +156,24 @@ fn blad_decyzja() -> Response {
     crate::blad(422, "zle_dane", DECYZJA_PL, DECYZJA_EN)
 }
 
+fn odpowiedz_zgody(blad: BladZgody, odmowa: bool) -> Response {
+    let (kod, pl, en) = match blad {
+        BladZgody::Rozstrzygnieta if odmowa => (
+            "rozstrzygnieta_prosba",
+            ROZSTRZYGNIETA_ODMOWA_PL,
+            ROZSTRZYGNIETA_ODMOWA_EN,
+        ),
+        BladZgody::Rozstrzygnieta => (
+            "rozstrzygnieta_prosba",
+            ROZSTRZYGNIETA_ZGODA_PL,
+            ROZSTRZYGNIETA_ZGODA_EN,
+        ),
+        BladZgody::Nieaktualna => ("stara_prosba", STARA_PROSBY_PL, STARA_PROSBY_EN),
+        BladZgody::Inne => ("zapis_zgody", ZAPIS_ZGODY_PL, ZAPIS_ZGODY_EN),
+    };
+    crate::blad(409, kod, pl, en)
+}
+
 fn blad_z_akcji(blad: BladAkcji) -> Response {
     match blad {
         BladAkcji::Http(r) => r,
@@ -771,6 +789,13 @@ fn obejmuje(odbiorca: &str, strona: Option<&str>) -> bool {
     !odbiorca.is_empty() && (h == odbiorca || h.ends_with(&format!(".{odbiorca}"))) && !posrednik(Some(h.as_str()))
 }
 
+/// Decyzja dla `sklep` dotyczy też jego poddomen.
+fn sklep_obejmuje(sklep: &str, odbiorca: &str) -> bool {
+    odbiorca
+        .strip_suffix(sklep)
+        .is_some_and(|przed| przed.is_empty() || przed.ends_with('.'))
+}
+
 /// Wpis rejestru zgód i `true`, gdy to nowa zgoda, której w pliku jeszcze nie ma.
 type Decyzja = (Map<String, Value>, bool);
 
@@ -844,7 +869,7 @@ fn przygotuj_decyzje(
             return Ok((wynik, false));
         }
         let z_odbiorca = z.get("odbiorca").and_then(Value::as_str).unwrap_or("").to_owned();
-        if z_odbiorca == odbiorca || odbiorca.ends_with(&format!(".{z_odbiorca}")) {
+        if sklep_obejmuje(&z_odbiorca, &odbiorca) {
             nowsza_decyzja = true;
             if z.contains_key("odmowa_at")
                 && let Some(odm) = z.get("odmowa_at").and_then(czas_value)
@@ -896,9 +921,23 @@ fn przygotuj_decyzje(
     Ok((zgoda, !odmowa))
 }
 
+/// Nowa zgoda na koniec pliku, chyba że od `przygotuj_decyzje` zapisano odmowę tej prośby albo tego sklepu.
 fn dopisz_zgode(dane: &Path, zgoda: &Map<String, Value>) -> Result<(), BladZgody> {
     let _blokada = zablokuj_plik(dane)?;
     let mut zgody = czytaj_zgody(dane)?;
+    let tekst = |z: &Map<String, Value>, k: &str| z.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+    let (zrodlo, odbiorca) = (tekst(zgoda, "zrodlo"), tekst(zgoda, "odbiorca"));
+    let utworzona = zgoda.get("utworzona").and_then(czas_value).ok_or(BladZgody::Inne)?;
+    for z in &zgody {
+        let odmowa = z.get("odmowa_at").and_then(czas_value);
+        if tekst(z, "zrodlo") == zrodlo {
+            // drugi wpis tej samej prośby zepsułby cały rejestr
+            return Err(odmowa.map_or(BladZgody::Inne, |_| BladZgody::Rozstrzygnieta));
+        }
+        if odmowa.is_some_and(|kiedy| kiedy >= utworzona) && sklep_obejmuje(&tekst(z, "odbiorca"), &odbiorca) {
+            return Err(BladZgody::Nieaktualna);
+        }
+    }
     zgody.push(zgoda.clone());
     zapisz_plik_zgod(dane, &zgody)
 }
@@ -1476,8 +1515,7 @@ fn wyslij_na_silniku(
             }
             // na samym końcu: po odrzuconym kliknięciu zgody nie ma w pliku ani przez chwilę
             if let Some(nowa) = zgoda.as_ref().and_then(|z| z.nowa) {
-                dopisz_zgode(stan.rej.home(), nowa)
-                    .map_err(|_| BladAkcji::Http(crate::blad(409, "zapis_zgody", ZAPIS_ZGODY_PL, ZAPIS_ZGODY_EN)))?;
+                dopisz_zgode(stan.rej.home(), nowa).map_err(|b| BladAkcji::Http(odpowiedz_zgody(b, false)))?;
             }
             Ok(w)
         })();
@@ -2335,30 +2373,12 @@ fn zapisz_zgode_dla_trasy(
         odmowa,
     ) {
         Ok(z) => Ok(Some(z)),
-        Err(BladZgody::Rozstrzygnieta) => {
-            z_systemem(|k| db.usun_meta(k, slad))?;
-            let (pl, en) = if odmowa {
-                (ROZSTRZYGNIETA_ODMOWA_PL, ROZSTRZYGNIETA_ODMOWA_EN)
-            } else {
-                (ROZSTRZYGNIETA_ZGODA_PL, ROZSTRZYGNIETA_ZGODA_EN)
-            };
-            Err(BladAkcji::Http(crate::blad(409, "rozstrzygnieta_prosba", pl, en)))
+        Err(blad) => {
+            if !matches!(blad, BladZgody::Inne) {
+                z_systemem(|k| db.usun_meta(k, slad))?;
+            }
+            Err(BladAkcji::Http(odpowiedz_zgody(blad, odmowa)))
         }
-        Err(BladZgody::Nieaktualna) => {
-            z_systemem(|k| db.usun_meta(k, slad))?;
-            Err(BladAkcji::Http(crate::blad(
-                409,
-                "stara_prosba",
-                STARA_PROSBY_PL,
-                STARA_PROSBY_EN,
-            )))
-        }
-        Err(BladZgody::Inne) => Err(BladAkcji::Http(crate::blad(
-            409,
-            "zapis_zgody",
-            ZAPIS_ZGODY_PL,
-            ZAPIS_ZGODY_EN,
-        ))),
     }
 }
 
@@ -2501,11 +2521,11 @@ async fn decyzja_platnosci(stan: Stan, request: Request, odmowa: bool) -> Respon
         Ok(b) => b,
         Err(r) => return r,
     };
-    let _guard = stan.zapis.lock().await;
-    let stan2 = stan.clone();
-    let wid2 = wid.clone();
+    let zamek = stan.zapis.clone().lock_owned().await;
+    // zamek idzie razem z pracą: zerwane połączenie jej nie przerywa, więc nie może też wpuścić następnej decyzji
     let wynik = tokio::task::spawn_blocking(move || -> Result<Value, BladAkcji> {
-        decyzja_sync(&stan2, &wid2, &watek, &body, odmowa)
+        let _zamek = zamek;
+        decyzja_sync(&stan, &wid, &watek, &body, odmowa)
     })
     .await;
     match wynik {
@@ -2558,58 +2578,59 @@ mod testy {
         zgoda
     }
 
+    const SKLEP: &str = "sklep.example.com";
+
+    /// Rozmowa, w której agent `jarvo` prosi o 49 zł dla `SKLEP`, i treść kliknięcia w tę prośbę.
+    fn prosba_agenta(home: &Path) -> (Stan, Map<String, Value>, ZgodaPlatnosciBody) {
+        let stan = stan_w(home);
+        let flota = home.join("plugins/jarvo-hq/dashboard");
+        std::fs::create_dir_all(&flota).unwrap();
+        std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
+        let profil = home.join("profiles/jarvo");
+        std::fs::create_dir_all(&profil).unwrap();
+        let sesje = rusqlite::Connection::open(profil.join("state.db")).unwrap();
+        sesje
+            .execute_batch(concat!(
+                include_str!("../../../tests/data/hermes_state_schema.sql"),
+                "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);"
+            ))
+            .unwrap();
+        sesje
+            .execute(
+                "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s1', 'assistant', ?, ?)",
+                rusqlite::params![format!("[[zgoda-platnosc: 49 zł | {SKLEP}]]"), czas_systemowy() - 5.0],
+            )
+            .unwrap();
+        let db = crate::rozmowy::baza(home).unwrap();
+        let watek = z_systemem(|k| {
+            let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)?;
+            let wid = w["id"].as_str().unwrap();
+            db.ustaw_sesje(k, wid, "jarvo", "s1", "rozmowa", "start", None, false)?;
+            Ok(w)
+        })
+        .unwrap();
+        let wid = wartosc_jako_napis(&watek["id"]);
+        let re = zbuduj_re_sciezek(home);
+        let mut kontekst = KontekstRozmow::nowy(home, &db, db.polaczenie(), &re, false);
+        let os_ = hq_scalanie::os_watku(&mut kontekst, &PAMIECI, &wid, None, None, 50, PlikArg::Funkcja).unwrap();
+        let body = ZgodaPlatnosciBody {
+            pozycja: wartosc_jako_napis(&os_["pozycje"][0]["id"]),
+            kwota: "49 zł".to_owned(),
+            odbiorca: SKLEP.to_owned(),
+        };
+        (stan, watek, body)
+    }
+
     /// Odrzucone kliknięcie „Zgadzam się”: nie zostaje ani zgoda, ani ślad, z którego restart panelu
     /// odtwarza wpis. Kliknięcie, przy którym panel nie zapisał wiadomości, można powtórzyć.
     #[tokio::test]
     async fn odrzucone_klikniecie_nie_zostawia_zgody() {
-        const SKLEP: &str = "sklep.example.com";
         for (kod, status) in [("zmiana_rozmowy", 409), ("inny_adresat", 409), ("zapis_wysylki", 503)] {
             let dom = tempfile::tempdir().unwrap();
             let home = dom.path().to_path_buf();
-            let stan = stan_w(&home);
-            let flota = home.join("plugins/jarvo-hq/dashboard");
-            std::fs::create_dir_all(&flota).unwrap();
-            std::fs::write(flota.join("fleet.json"), r#"{"agents": [{"name": "jarvo"}]}"#).unwrap();
-            let profil = home.join("profiles/jarvo");
-            std::fs::create_dir_all(&profil).unwrap();
-            let sesje = rusqlite::Connection::open(profil.join("state.db")).unwrap();
-            sesje
-                .execute_batch(concat!(
-                    include_str!("../../../tests/data/hermes_state_schema.sql"),
-                    "\nINSERT INTO sessions (id, source, started_at) VALUES ('s1', 'api_server', 0);"
-                ))
-                .unwrap();
-            sesje
-                .execute(
-                    "INSERT INTO messages (session_id, role, content, timestamp) VALUES ('s1', 'assistant', ?, ?)",
-                    rusqlite::params![format!("[[zgoda-platnosc: 49 zł | {SKLEP}]]"), czas_systemowy() - 5.0],
-                )
-                .unwrap();
+            let (stan, mut watek, body) = prosba_agenta(&home);
             let db = crate::rozmowy::baza(&home).unwrap();
-            let mut watek = z_systemem(|k| {
-                let w = db.utworz_watek(k, "x", "zwykly", "jarvo", None, None, None, false, false)?;
-                db.ustaw_sesje(
-                    k,
-                    w["id"].as_str().unwrap(),
-                    "jarvo",
-                    "s1",
-                    "rozmowa",
-                    "start",
-                    None,
-                    false,
-                )?;
-                Ok(w)
-            })
-            .unwrap();
             let wid = wartosc_jako_napis(&watek["id"]);
-            let re = zbuduj_re_sciezek(&home);
-            let mut kontekst = KontekstRozmow::nowy(&home, &db, db.polaczenie(), &re, false);
-            let os_ = hq_scalanie::os_watku(&mut kontekst, &PAMIECI, &wid, None, None, 50, PlikArg::Funkcja).unwrap();
-            let body = ZgodaPlatnosciBody {
-                pozycja: wartosc_jako_napis(&os_["pozycje"][0]["id"]),
-                kwota: "49 zł".to_owned(),
-                odbiorca: SKLEP.to_owned(),
-            };
             let zrodlo = format!("{wid}:{}", body.pozycja);
             let mut adresat = "jarvo";
             let baza = rusqlite::Connection::open(home.join("jarvo/state/rozmowy.db")).unwrap();
@@ -2672,7 +2693,6 @@ mod testy {
     /// ważna zgoda, o której agent nie wie, czekałaby w pliku na Komputer.
     #[test]
     fn zgoda_po_awarii_idzie_do_agenta_albo_przepada() {
-        const SKLEP: &str = "sklep.example.com";
         for zmiana in ["", "nowsza wiadomość", "kosz", "inny adresat"] {
             let dom = tempfile::tempdir().unwrap();
             let home = dom.path().to_path_buf();
@@ -2777,5 +2797,79 @@ mod testy {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// Zerwane połączenie w połowie zgody (telefon zmienił sieć): odmowa czeka, aż zgoda się skończy, i ją cofa.
+    #[tokio::test]
+    async fn odmowa_po_zerwanym_polaczeniu_czeka_na_zgode_i_ja_cofa() {
+        let dom = tempfile::tempdir().unwrap();
+        let home = dom.path().to_path_buf();
+        let (stan, watek, body) = prosba_agenta(&home);
+        let wid = wartosc_jako_napis(&watek["id"]);
+        let wyslij = |odmowa: bool| {
+            let trasa = if odmowa { "odmowa" } else { "zgoda" };
+            let tresc = serde_json::json!({"pozycja": body.pozycja, "kwota": body.kwota, "odbiorca": body.odbiorca});
+            let zadanie = Request::builder()
+                .method("POST")
+                .uri(format!("/rozmowy/{wid}/{trasa}-platnosci"))
+                .header("content-type", "application/json")
+                .body(Body::from(tresc.to_string()))
+                .unwrap();
+            tokio::spawn(decyzja_platnosci(stan.clone(), zadanie, odmowa))
+        };
+        let db = crate::rozmowy::baza(&home).unwrap();
+        let slad = slad_klikniecia(&format!("{wid}:{}", body.pozycja), "jarvo", "49 zł", SKLEP);
+        // zajęty plik zgód zatrzymuje zgodę w połowie: ślad kliknięcia już jest, wpisu jeszcze nie
+        let plik_zajety = zablokuj_plik(&home).ok().unwrap();
+        let zgoda = wyslij(false);
+        while db.meta(db.polaczenie(), &slad, None).unwrap().is_none() {
+            assert!(!zgoda.is_finished());
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        zgoda.abort();
+        let _ = zgoda.await;
+        assert!(
+            stan.zapis.try_lock().is_err(),
+            "zgoda trwa, a odmowa może wejść w środek"
+        );
+        let odmowa = wyslij(true);
+        drop(plik_zajety);
+        assert_eq!(odmowa.await.unwrap().status(), StatusCode::OK);
+        let zgody = czytaj_zgody(&home).ok().unwrap();
+        assert_eq!(zgody.len(), 1);
+        assert!(zgody[0].contains_key("odmowa_at"));
+        let wpisy = db.wpisy(db.polaczenie(), &wid, None, None, 50).unwrap();
+        let teksty: Vec<_> = wpisy.iter().map(|w| w["tekst"].as_str().unwrap()).collect();
+        assert_eq!(teksty.len(), 2, "{teksty:?}");
+        assert!(teksty[0].starts_with("Zgoda na płatność") && teksty[1].starts_with("Nie zgadzam się"));
+    }
+
+    /// Odmowa zapisana między przygotowaniem zgody a jej wpisaniem do pliku wygrywa; wcześniejsza nie przeszkadza.
+    #[test]
+    fn spozniona_zgoda_nie_przechodzi_po_odmowie() {
+        for odmowiona in ["w:m1", "w:m2"] {
+            let dom = tempfile::tempdir().unwrap();
+            let home = dom.path();
+            let decyzja = |zrodlo: &str, odmowa: bool| {
+                przygotuj_decyzje(home, "49 zł", SKLEP, zrodlo, None, None, "jarvo", odmowa)
+                    .ok()
+                    .unwrap()
+                    .0
+            };
+            decyzja("w:m0", true);
+            let zgoda = decyzja("w:m1", false);
+            decyzja(odmowiona, true);
+            assert!(dopisz_zgode(home, &zgoda).is_err(), "{odmowiona}");
+            assert_eq!(
+                czytaj_zgody(home).ok().map(|z| z.len()),
+                Some(2),
+                "{odmowiona}: rejestr"
+            );
+            assert!(znajdz_zgode_platnosci(home, Some(SKLEP), None).is_none(), "{odmowiona}");
+            assert!(
+                dopisz_zgode(home, &decyzja("w:m3", false)).is_ok(),
+                "{odmowiona}: nowa prośba"
+            );
+        }
     }
 }
