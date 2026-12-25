@@ -17,8 +17,6 @@ use serde_json::{Map, Value};
 use super::py::{self, max_f64, min_f64, round_f64, round_int};
 use super::{Stan, proces, tor};
 
-mod twarze;
-
 const BOK: i64 = 480;
 const KLATEK: usize = 6;
 const EV_MAX: f64 = 0.7;
@@ -268,16 +266,17 @@ fn zmierz(stan: &Stan, klip: &Value, z_twarzami: bool) -> Result<Zmierzone, Stri
     let ts = chwile(&info, od, do_, KLATEK);
     let fr = klatki_info(stan, &src, &info, &ts, BOK, None)?;
     let (tw, uw) = if z_twarzami {
-        twarze_z_uwaga(&fr, true)
+        twarze_z_uwaga(&fr)
     } else {
         (None, None)
     };
     Ok((fr, tw, uw))
 }
 
-/// Twarze z `jarvo skrypt twarze`: natywny detektor YuNet (ONNX Runtime z venvów Jarva, bez Pythona).
-fn twarze_z_uwaga(frames: &[Klatka], pobierz: bool) -> (Option<Twarze>, Option<String>) {
-    twarze::twarze_z_uwaga(frames, pobierz)
+/// Twarze z `jarvo skrypt twarze`; odpowiedź panelu podaje typ błędu bez modułu Pythona (`URLError`).
+fn twarze_z_uwaga(frames: &[Klatka]) -> (Option<Twarze>, Option<String>) {
+    let (twarze, uwaga) = jarvo_wideo::kolor_math::twarze_z_uwaga(frames, true);
+    (twarze, uwaga.map(|u| u.replacen("(urllib.error.", "(", 1)))
 }
 
 fn y_of(r: f32, g: f32, b: f32) -> f32 {
