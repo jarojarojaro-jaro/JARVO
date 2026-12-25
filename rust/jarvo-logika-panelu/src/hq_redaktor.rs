@@ -415,6 +415,13 @@ static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
         .expect("stały wzorzec")
 });
+static PRZECZENIE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\b(?:nie|nic|nigdy|bez|not|never|nothing|cannot|(?:don|can|won|didn|doesn)['’]?t)\b")
+        .expect("stały wzorzec")
+});
+/// Dalszy ciąg tego samego zdania: „nigdy nie mówiłem, żeby olać…”.
+static DALSZY_CIAG: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?i)^\s*(?:że|ze|żeby|zeby|aby|by|that)\b").expect("stały wzorzec"));
 static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?i)(?:takie|te|obie|wszystkie) (?:\w+ )?(?:sprawy|rzeczy|tematy) (?:odpuszcz|odkład|odklad|olewa|wstrzym)",
@@ -767,6 +774,24 @@ pub fn cos_odpuszcza(d: &Dopisek) -> bool {
     ODPUSCIL.is_match(&d.tekst) || TAKIE_SPRAWY.is_match(&d.tekst)
 }
 
+/// Czy słowo, przed którym stoi `przed`, jest zaprzeczone w swoim członie zdania.
+fn zaprzeczone(przed: &str) -> bool {
+    let czlon = |konce: &[char]| przed.rfind(konce).map_or(przed, |i| &przed[i + 1..]);
+    let bliski = czlon(&[',', ';', ':', '.', '!', '?', '\n']);
+    let caly = if DALSZY_CIAG.is_match(bliski) {
+        czlon(&['.', '!', '?', '\n'])
+    } else {
+        bliski
+    };
+    PRZECZENIE.is_match(caly)
+}
+
+/// Zdanie mówi, że sprawa jest odpuszczona. Gdy choć raz temu przeczy („nie odpuszczamy”), rozstrzyga model, a nie kod.
+fn rezygnuje(zdanie: &str) -> bool {
+    let mut trafy = ODPUSCIL.find_iter(zdanie).peekable();
+    trafy.peek().is_some() && trafy.all(|m| !zaprzeczone(&zdanie[..m.start()]))
+}
+
 fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     // „jebać to” w długiej wiadomości mówi o tym, co stoi w tym samym zdaniu
     let zdania: Vec<&str> = if d.tekst.chars().count() <= 120 && !d.tekst.contains('?') {
@@ -780,7 +805,7 @@ fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     } else {
         KONCE_ZDAN.split(&d.tekst).collect()
     };
-    zdania.iter().filter(|z| ODPUSCIL.is_match(z)).any(|z| {
+    zdania.iter().filter(|z| rezygnuje(z)).any(|z| {
         SLOWO.find_iter(z).any(|m| {
             let s = bez_ogonkow(m.as_str());
             nazwy.iter().any(|n| ta_sama_nazwa(n, &s))
@@ -3597,6 +3622,63 @@ mod testy {
             "Should I build the demo for Fireworks?",
         ] {
             assert!(!nalezy_do_niego("cel", t), "{t}");
+        }
+    }
+
+    #[test]
+    fn przeczenie_nie_zamyka_sprawy() {
+        for (karta, slowa, tak) in [
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "Nie odpuszczamy OOBE, fundujemy portfel.",
+                false,
+            ),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "nie rezygnujemy z Fireworks, dokoncz zgloszenie",
+                false,
+            ),
+            (
+                "Czy opłacić serwer Jarodev za 40 zł?",
+                "Jarodev nie jest wstrzymany, robimy dalej",
+                false,
+            ),
+            (
+                "Czy odnowić domenę piekarnia-tomka.pl?",
+                "nie odpuszczaj piekarnia-tomka.pl, odnawiamy",
+                false,
+            ),
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "Nigdy nie mówiłem, żeby olać OOBE",
+                false,
+            ),
+            ("Czy zgłosić projekt do Fireworks?", "don't skip Fireworks", false),
+            ("Czy zgłosić projekt do Fireworks?", "Don’t forget Fireworks", false),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "I never said to drop it, Fireworks is on",
+                false,
+            ),
+            ("Czy fundujemy portfel w OOBE?", "odpuszczamy OOBE", true),
+            ("Czy fundujemy portfel w OOBE?", "OOBE nie robimy", true),
+            (
+                "Czy fundujemy portfel w OOBE?",
+                "nie chce mi się, odpuszczamy OOBE",
+                true,
+            ),
+            ("Czy fundujemy portfel w OOBE?", "rezygnuję z OOBE, nie chcę tego", true),
+            (
+                "Czy zgłosić projekt do Fireworks?",
+                "skip Fireworks, not worth it",
+                true,
+            ),
+        ] {
+            let d = [Dopisek {
+                tekst: slowa.to_owned(),
+                ..Dopisek::default()
+            }];
+            assert_eq!(odpuszczone(karta, &d), tak, "{karta} / {slowa}");
         }
     }
 
