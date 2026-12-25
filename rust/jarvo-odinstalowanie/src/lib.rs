@@ -47,7 +47,6 @@ pub(crate) fn blad_i_do_od(e: BladI) -> BladOd {
             BladOd::Wywolanie(Wywolanie {
                 typ,
                 tekst,
-                import_error: false,
                 blad_instalacji,
                 blad_autostartu,
                 oserror,
@@ -81,10 +80,6 @@ fn blad_od_do_bledu(e: BladOd) -> Blad {
         BladOd::Wywolanie(w) => {
             let rodzaj = if w.blad_autostartu {
                 Rodzaj::Autostart
-            } else if w.blad_instalacji {
-                Rodzaj::System
-            } else if w.import_error {
-                Rodzaj::Python
             } else {
                 Rodzaj::System
             };

@@ -9,7 +9,6 @@
 //! `BladOd::Przerwanie`, które wiązanie zamienia na `KeyboardInterrupt`.
 
 use crate::zmiany_hosta::casefold;
-use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::ffi::{OsStr, OsString};
 use std::fmt;
@@ -57,7 +56,6 @@ pub const CUDZYSLOW: &str = "|";
 pub struct Wywolanie {
     pub typ: String,
     pub tekst: String,
-    pub import_error: bool,
     pub blad_instalacji: bool,
     pub blad_autostartu: bool,
     pub oserror: bool,
@@ -124,7 +122,6 @@ fn blad_atrybutu(tekst: &str) -> BladOd {
     BladOd::Wywolanie(Wywolanie {
         typ: "AttributeError".to_owned(),
         tekst: tekst.to_owned(),
-        import_error: false,
         blad_instalacji: false,
         blad_autostartu: false,
         oserror: false,
@@ -154,13 +151,12 @@ impl Proces {
     }
 }
 
-/// Otoczenie instalatora (`jarvo.instalator.Otoczenie`): zmienne procesu i dostęp do obiektu Pythona dla sąsiadów.
-/// Typ wywołania sprawdzającego sygnał Pythona (Ctrl+C daje `KeyboardInterrupt`).
+/// Sprawdzenie sygnału przerwania (Ctrl+C).
 pub type Przerwanie<'a> = dyn FnMut() -> io::Result<()> + 'a;
 
+/// Otoczenie odinstalowania: zmienne procesu.
 pub trait Otoczenie {
     fn env(&self) -> Result<Map<String, Value>, BladOd>;
-    fn jako_any(&self) -> &dyn Any;
 }
 
 /// Zaplecze odinstalowania (`jarvo.odinstalowanie.Zaplecze`): procesy, pytania, polecenia systemu, magazyn kluczy.
@@ -175,9 +171,7 @@ pub trait Zaplecze {
     fn usun_aplikacje(&mut self, nazwa: &str) -> Result<(), BladOd>;
     fn klucz_jest(&mut self) -> Result<bool, BladOd>;
     fn usun_klucz(&mut self) -> Result<bool, BladOd>;
-    fn sesja(&mut self, pid: i32) -> Result<Option<i32>, BladOd>;
     fn pid(&mut self) -> Result<i32, BladOd>;
-    fn jako_any(&self) -> &dyn Any;
 }
 
 /// Interfejs zwrotny sąsiadów z umowy, których w tej gałęzi nie ma jeszcze w Ruście: `rust/jarvo-logika-instalacji/src/instalator.rs`,
@@ -2883,12 +2877,6 @@ impl<'a> Przebieg<'a> {
                 let opis = if usuniety { "usunięty" } else { "nie był włączony" };
                 self.podlog(&format!("autostart {nazwa}: {opis}"))?;
             }
-            Err(BladOd::Wywolanie(w)) if w.import_error => {
-                self.podlog(&format!(
-                    "brak modułu autostartu ({}): zostaje dziennik zmian hosta",
-                    w.tekst
-                ))?;
-            }
             Err(BladOd::Wywolanie(w)) if w.blad_autostartu => {
                 let skrot = skroc_znaki(&w.tekst, 300);
                 self.podlog(&format!("uwaga: {skrot}"))?;
@@ -3363,10 +3351,6 @@ mod testy {
         fn env(&self) -> Result<Map<String, Value>, BladOd> {
             Ok(self.env.clone())
         }
-
-        fn jako_any(&self) -> &dyn Any {
-            self
-        }
     }
 
     struct FakeZaplecze {
@@ -3436,16 +3420,8 @@ mod testy {
             Ok(self.usun_klucz)
         }
 
-        fn sesja(&mut self, _pid: i32) -> Result<Option<i32>, BladOd> {
-            Ok(Some(1))
-        }
-
         fn pid(&mut self) -> Result<i32, BladOd> {
             Ok(self.pid)
-        }
-
-        fn jako_any(&self) -> &dyn Any {
-            self
         }
     }
 
@@ -3456,7 +3432,7 @@ mod testy {
         wpisy: Vec<Value>,
         cofnij: Vec<Value>,
         autostart: Map<String, Value>,
-        stan_autostartu: Result<Map<String, Value>, (String, String, bool)>,
+        stan_autostartu: Result<Map<String, Value>, (String, String)>,
         stan_serwisu: (Option<Value>, String),
         path_uzytkownika: Option<String>,
         python: Option<PathBuf>,
@@ -3518,10 +3494,9 @@ mod testy {
         ) -> Result<Map<String, Value>, BladOd> {
             match &self.stan_autostartu {
                 Ok(m) => Ok(m.clone()),
-                Err((typ, tekst, import_error)) => Err(BladOd::Wywolanie(Wywolanie {
+                Err((typ, tekst)) => Err(BladOd::Wywolanie(Wywolanie {
                     typ: typ.clone(),
                     tekst: tekst.clone(),
-                    import_error: *import_error,
                     blad_instalacji: false,
                     blad_autostartu: false,
                     oserror: false,
@@ -4024,13 +3999,13 @@ mod testy {
         let auto = stan_autostartu_z(&u, &mut ot, &mut z, &s).unwrap();
         assert_eq!(auto["mechanizm"], json!("harmonogram"));
         let s_blad = FakeSasiedzi {
-            stan_autostartu: Err(("ImportError".to_owned(), "brak".to_owned(), true)),
+            stan_autostartu: Err(("BladAutostartu".to_owned(), "brak".to_owned())),
             dom: k.sciezka().join("dom"),
             ..FakeSasiedzi::default()
         };
         let auto = stan_autostartu_z(&u, &mut ot, &mut z, &s_blad).unwrap();
         assert_eq!(auto["sprawdzony"], json!(false));
-        assert!(auto["powod"].as_str().unwrap().starts_with("ImportError: "));
+        assert!(auto["powod"].as_str().unwrap().starts_with("BladAutostartu: "));
     }
 
     #[test]

@@ -56,7 +56,6 @@ fn blad_akt_do_od(e: BladAkt) -> rdzen_od::BladOd {
         BladAkt::Wywolanie(w) => rdzen_od::BladOd::Wywolanie(rdzen_od::Wywolanie {
             typ: w.typ,
             tekst: w.tekst,
-            import_error: false,
             blad_instalacji: false,
             blad_autostartu: false,
             oserror: w.oserror,

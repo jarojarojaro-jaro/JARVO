@@ -60,7 +60,6 @@ fn blad_autostartu_do_wywolania(e: BladOd) -> BladOd {
     BladOd::Wywolanie(Wywolanie {
         typ,
         tekst: e.tekst(),
-        import_error: false,
         blad_instalacji: false,
         blad_autostartu,
         oserror,
@@ -116,7 +115,6 @@ impl Sasiedzi for SasiedziNatywni {
                         "nie zapisałem znacznika zatrzymania {sciezka} ({opis}): autostart może uruchomić serwis \
                          znowu"
                     ),
-                    import_error: false,
                     blad_instalacji: true,
                     blad_autostartu: false,
                     oserror: false,
@@ -176,7 +174,6 @@ impl Sasiedzi for SasiedziNatywni {
                         "serwis nie zatrzymał się w {} s; zobacz `jarvo logs nadzorca` i spróbuj jeszcze raz.",
                         limit as i64
                     ),
-                    import_error: false,
                     blad_instalacji: true,
                     blad_autostartu: false,
                     oserror: false,

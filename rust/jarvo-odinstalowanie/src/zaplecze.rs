@@ -1,7 +1,6 @@
 //! Otoczenie i zaplecze odinstalowania na systemie: zmienne procesu, procesy, pytania, polecenia, magazyn
 //! klucza GitHuba i wpis w „Aplikacje”.
 
-use std::any::Any;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, IsTerminal, Write};
@@ -32,10 +31,6 @@ impl OtoczenieNatywne {
 impl rdzen::Otoczenie for OtoczenieNatywne {
     fn env(&self) -> Result<Map<String, Value>, BladOd> {
         Ok(env_map(&self.env))
-    }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
     }
 }
 
@@ -111,16 +106,8 @@ impl Zaplecze for ZapleczeNatywne {
         rdzen::usun_klucz_github_z(&mut przerwanie)
     }
 
-    fn sesja(&mut self, pid: i32) -> Result<Option<i32>, BladOd> {
-        Ok(rdzen::sesja_procesu(pid))
-    }
-
     fn pid(&mut self) -> Result<i32, BladOd> {
         Ok(i32::try_from(std::process::id()).unwrap_or(i32::MAX))
-    }
-
-    fn jako_any(&self) -> &dyn Any {
-        self
     }
 }
 
