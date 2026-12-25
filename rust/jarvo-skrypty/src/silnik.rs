@@ -533,7 +533,8 @@ mod linuks {
             let czesc = match reszta.find(['\n', '\r', '\t']) {
                 Some(0) => {
                     let klawisz = if reszta.starts_with('\t') { "Tab" } else { "Return" };
-                    reszta = &reszta[1..];
+                    // koniec linii Windows to jeden Enter
+                    reszta = reszta.strip_prefix("\r\n").unwrap_or(&reszta[1..]);
                     Czesc::Klawisz(klawisz)
                 }
                 koniec => {
@@ -4560,6 +4561,8 @@ mod linuks {
             };
             assert_eq!(proba("Dzień dobry", &[]), (true, "Dzień dobry".to_owned()));
             assert_eq!(proba("a\nb\r\tc", &[&uwagi; 4]), (true, "a<Return>b<Return><Tab>c".to_owned()));
+            // koniec linii Windows to jeden Enter, a pusta linia to dalej dwa
+            assert_eq!(proba("a\r\nb\r\n\r\n", &[&uwagi; 4]), (true, "a<Return>b<Return><Return>".to_owned()));
             // Enter przy fokusie na „Kup teraz” nie wychodzi
             assert_eq!(proba("x\n", &[&kup]), (false, "x".to_owned()));
             // Tab przenosi fokus do pola karty: reszta tekstu tam nie trafia
