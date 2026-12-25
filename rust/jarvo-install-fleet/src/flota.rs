@@ -6,8 +6,7 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::LazyLock;
-use std::thread;
-use std::time::{Duration, Instant, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 
 use chrono::Local;
 use regex::Regex;
@@ -18,6 +17,7 @@ use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::{limit_czasu, proces, system};
+use jarvo_skarbiec::skarbiec::Blokada;
 
 use crate::drzewo;
 use crate::envfile;
@@ -67,7 +67,6 @@ pub const BEZ_HERMESA: [&str; 6] = [
     "VIRTUAL_ENV",
     "HERMES_YOLO_MODE",
 ];
-pub const BLOKADA_STARA_S: f64 = 2.0 * 3600.0;
 pub const CZAS_HERMESA: f64 = 900.0;
 pub const ODCISKI_SOUL: &str = "odciski-soul.json";
 
@@ -933,62 +932,22 @@ impl<'a> Flota<'a> {
         Ok(())
     }
 
-    #[allow(clippy::while_let_loop)]
-    fn blokada_skarbca(&mut self) -> Result<Option<BlokadaSkarbca>, Blad> {
-        let plik = self.jd.join("state").join("wiedza.lock");
-        let koniec =
-            Instant::now() + Duration::try_from_secs_f64(self.czekaj_skarbiec.max(0.0)).unwrap_or(Duration::ZERO);
-        let mut ostatni = Instant::now()
-            .checked_sub(Duration::from_secs(31))
-            .unwrap_or_else(Instant::now);
-        while let (Ok(tresc), Ok(meta)) = (przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1), fs::metadata(&plik)) {
-            let zmodyfikowano = meta
-                .modified()
-                .ok()
-                .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
-                .map(|d| d.as_secs_f64())
-                .unwrap_or(0.0);
-            let wiek = czas_epoch() - zmodyfikowano;
-            let slowa: Vec<&str> = system::py_split(&tresc).collect();
-            let pid: i64 = slowa.first().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
-            if wiek >= BLOKADA_STARA_S || !pid_zyje(pid) {
-                break;
-            }
-            if Instant::now() >= koniec {
-                return Ok(None);
-            }
-            if ostatni.elapsed() >= Duration::from_secs(30) {
-                self.log
-                    .pisz("  czekam, aż skończy się kompilacja skarbca (state/wiedza.lock)…")?;
-                ostatni = Instant::now();
-            }
-            thread::sleep(Duration::from_secs(2));
-        }
-        let moja = format!("{} {}\n", std::process::id(), czas_epoch() as i64);
-        if let Some(rodzic) = plik.parent() {
-            fs::create_dir_all(rodzic).map_err(|e| Blad::systemu(e, rodzic))?;
-        }
-        fs::write(&plik, moja.as_bytes()).map_err(|e| Blad::systemu(e, &plik))?;
-        Ok(Some(BlokadaSkarbca { plik, tresc: moja }))
-    }
-
     fn zasiej_skarbiec(&mut self) -> Result<(), Blad> {
         self.krok("Skarbiec wiedzy")?;
-        let blokada = self.blokada_skarbca()?;
-        let Some(_blokada) = blokada else {
-            let mut m = Map::new();
-            m.insert("zasiany".to_owned(), Value::Bool(false));
-            m.insert(
-                "powod".to_owned(),
-                Value::String("trwa kompilacja skarbca (state/wiedza.lock)".to_owned()),
-            );
-            self.skarbiec = Value::Object(m);
-            self.uwaga("kompilacja skarbca trwa dłużej niż limit: zasiew pominięty, zrobi go następne wdrożenie")?;
-            return Ok(());
-        };
-        let wynik = wiedza::zasiej(&self.jd, &self.build, &self.repo, &self.dane);
+        let wynik = zasiej_pod_zamkiem(&self.jd, &self.build, &self.repo, &self.dane, self.czekaj_skarbiec);
         let linie = match wynik {
-            Ok(l) => l,
+            Ok(Some(l)) => l,
+            Ok(None) => {
+                let mut m = Map::new();
+                m.insert("zasiany".to_owned(), Value::Bool(false));
+                m.insert(
+                    "powod".to_owned(),
+                    Value::String("trwa kompilacja skarbca (state/wiedza.lock)".to_owned()),
+                );
+                self.skarbiec = Value::Object(m);
+                self.uwaga("kompilacja skarbca trwa dłużej niż limit: zasiew pominięty, zrobi go następne wdrożenie")?;
+                return Ok(());
+            }
             Err(e) => {
                 return Err(flota_err(format!("zasiew skarbca nie przeszedł (kod 1): {e}")));
             }
@@ -1614,56 +1573,23 @@ impl<'a> Flota<'a> {
     }
 }
 
-struct BlokadaSkarbca {
-    plik: PathBuf,
-    tresc: String,
-}
-
-impl Drop for BlokadaSkarbca {
-    fn drop(&mut self) {
-        if let Ok(obecna) = fs::read_to_string(&self.plik)
-            && obecna == self.tresc
-        {
-            let _ = fs::remove_file(&self.plik);
-        }
+/// Zasiew pod zamkiem skarbca, tym samym, który bierze kompilacja wiedzy w działającej bramie. `None`: zamek jest
+/// zajęty dłużej niż `czekaj_s`. Jeden zamek na całą drogę: zasiew sam drugiego nie bierze, bo nie dostałby go od
+/// własnego procesu.
+fn zasiej_pod_zamkiem(
+    jd: &Path,
+    build: &Path,
+    repo: &Path,
+    dane: &Path,
+    czekaj_s: f64,
+) -> Result<Option<Vec<String>>, Blad> {
+    let mut blokada = Blokada::nowa(&jd.join("state"), czekaj_s);
+    if !blokada.wez()? {
+        return Ok(None);
     }
-}
-
-fn pid_zyje(pid: i64) -> bool {
-    if pid <= 0 {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: kill(pid, 0) tylko sprawdza istnienie procesu i nie wysyła sygnału.
-        let wynik = unsafe { libc::kill(pid as libc::pid_t, 0) };
-        if wynik == 0 {
-            return true;
-        }
-        std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(windows)]
-    {
-        use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
-        use windows_sys::Win32::System::Threading::{GetExitCodeProcess, OpenProcess};
-        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
-        const STILL_ACTIVE: u32 = 259;
-        // SAFETY: OpenProcess zwraca uchwyt albo NULL; zamykamy go po sprawdzeniu.
-        unsafe {
-            let uchwyt: HANDLE = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid as u32);
-            if uchwyt.is_null() {
-                return std::io::Error::last_os_error().raw_os_error() == Some(5);
-            }
-            let mut kod: u32 = 0;
-            let ok = GetExitCodeProcess(uchwyt, &mut kod) != 0;
-            CloseHandle(uchwyt);
-            ok && kod == STILL_ACTIVE
-        }
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        false
-    }
+    let wynik = wiedza::zasiej(jd, build, repo, dane);
+    blokada.zwolnij()?;
+    wynik.map(Some)
 }
 
 #[cfg(all(test, unix))]
@@ -1695,5 +1621,32 @@ mod testy {
         assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
         drop(flota);
         assert_eq!(linie, ["    gotowe"]);
+    }
+
+    /// Cała droga zasiewu z instalatora: bierze zamek skarbca raz. Dwa zamki po kolei zatrzymywały każdą instalację
+    /// floty, bo drugi widział pierwszy jako cudzy.
+    #[test]
+    fn zasiew_z_instalatora_przechodzi_a_przy_zajetym_skarbcu_czeka_na_nastepne_wdrozenie() {
+        let k = tempfile::tempdir().unwrap();
+        let dane = k.path().to_string_lossy().into_owned();
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").to_string_lossy().into_owned();
+        let argv = ["--dane", &dane, "--build", &dane, "--repo", &repo, "--bez-sekretow", "--czekaj-na-skarbiec", "0"]
+            .map(str::to_owned);
+        let opcje::Parsowanie::Opcje(opcje) = opcje::parsuj(k.path(), &[], &argv) else {
+            panic!("opcje");
+        };
+        let mut log = |_: &str| Ok(());
+        let mut flota = Flota::nowy(k.path(), opcje, std::env::vars().collect(), Log::nowy(&mut log)).unwrap();
+        flota.zasiej_skarbiec().unwrap();
+        assert_ne!(flota.skarbiec["zasiany"], Value::Bool(false), "{}", flota.skarbiec);
+        assert!(k.path().join("jarvo/knowledge").is_dir());
+        // kompilacja wiedzy trzyma zamek: zasiew się nie wciska i instalacja idzie dalej
+        let mut kompilacja = Blokada::nowa(&k.path().join("jarvo/state"), 0.0);
+        assert!(kompilacja.wez().unwrap());
+        flota.zasiej_skarbiec().unwrap();
+        assert_eq!(flota.skarbiec["zasiany"], Value::Bool(false));
+        kompilacja.zwolnij().unwrap();
+        flota.zasiej_skarbiec().unwrap();
+        assert_ne!(flota.skarbiec["zasiany"], Value::Bool(false), "{}", flota.skarbiec);
     }
 }
