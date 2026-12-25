@@ -238,6 +238,28 @@ fn pole_kasy(nazwa: &str, przycisk_formularza: &str) -> Value {
 }
 
 #[test]
+fn odczyt_w_trakcie_oceny_platnosci_nie_gubi_jej_wpisu() {
+    let mut s = Scena::nowa();
+    s.wejscie.oznacz_platnosc(Some(3));
+    s.wejscie
+        .oznacz_bez_klikania(Some(&s.sesja.klucz_ekranu()), Some(3), KASA);
+    let sesja = Arc::clone(&s.sesja);
+    *zamek(&s.atrapa.przy_migawce) = Some(Box::new(move || {
+        let odczyt = wywolanie(2, "get_window_state", json!({"window_id": 3})).to_string();
+        std::thread::spawn(move || sesja._od_agenta(odczyt.as_bytes()))
+            .join()
+            .unwrap();
+    }));
+    let klik = json!({"steps": [{"click": {"element_token": "s1:4", "window_id": 3}}]});
+    s.wyslij(&wywolanie(1, "run_steps", klik));
+    let odp = s.odpowiedz();
+    assert_eq!(odp["id"], 1, "{odp}");
+    let krok = &odp["result"]["structuredContent"]["steps"][0];
+    assert_eq!(krok["structuredContent"]["ok"], true, "{odp}");
+    assert_eq!(s.platnosci(), 1, "klik płatności poszedł bez wpisu: {odp}");
+}
+
+#[test]
 fn drugie_zadanie_z_id_w_toku_jest_odrzucone() {
     let mut s = Scena::nowa();
     let (w_toku, czeka) = mpsc::channel();

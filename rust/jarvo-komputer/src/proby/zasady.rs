@@ -17,7 +17,7 @@ use jarvo_logika_komputera::infra_zasady::{self, Werdykt};
 use serde_json::{Map, Value, json};
 
 use crate::sterownik::{PASEK, Sterownik, adres_z_paska, rola_zasad};
-use crate::wejscie::{KluczEkranu, KontekstCDP, WLASNE, Wejscie};
+use crate::wejscie::{KluczEkranu, KontekstCDP, Ocena, WLASNE, Wejscie};
 use crate::zasady;
 
 struct Most {
@@ -539,13 +539,11 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 }
                 None => {
                     let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
-                    ctx.ustaw_probe(proba.as_deref());
-                    let polecenie = ctx.polecenie_aktywne();
+                    let ocena = Ocena::nowa(&ctx);
+                    *ocena.proba_weryfikacji.borrow_mut() = proba;
                     let mut maska = |tekst: &str| -> Result<String, crate::sterownik::Blad> { Ok(tekst.to_owned()) };
-                    let w =
-                        crate::wejscie::ocen_zasad(sesja.nr, &nazwa, &args, &*ctx, || polecenie.is_some(), &mut maska);
-                    let nowa = ctx.proba_weryfikacji_take();
-                    (w, nowa)
+                    let w = crate::wejscie::ocen_zasad(sesja.nr, &nazwa, &args, &ocena, || false, &mut maska);
+                    (w, ocena.proba_weryfikacji.take())
                 }
             };
             Ok(json!({"werdykt": werdykt_json(&w), "proba_weryfikacji": nowa}))
@@ -562,9 +560,7 @@ fn obsluz_zadanie(op: &str, wiadomosc: &Value, stan: &Stan, most: &Arc<Most>) ->
                 .map(str::to_owned);
             let wej = wejscie_z_id(stan, sesja.wejscie_id)?;
             let ctx = sesja.ctx.lock().unwrap_or_else(|e| e.into_inner());
-            ctx.ustaw_probe(proba.as_deref());
-            let adres = ctx.proba_weryfikacji_take();
-            if let Some(adres) = &adres {
+            if let Some(adres) = &proba {
                 if w.wolno() {
                     let klucz = ctx.klucz_weryfikacji();
                     wej.wejscie.zapisz_weryfikacje(&klucz, adres);

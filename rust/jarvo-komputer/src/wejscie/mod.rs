@@ -81,7 +81,7 @@ mod sterownik;
 mod wejscie;
 
 pub(crate) use ekran::EkranNatywny;
-pub(crate) use kontekst::KontekstCDP;
+pub(crate) use kontekst::{KontekstCDP, Ocena};
 pub(crate) use sesja::SesjaNatywna;
 #[cfg(feature = "proby")]
 pub(crate) use sesja::{ocen_zasad, zapisz_bazowy};
