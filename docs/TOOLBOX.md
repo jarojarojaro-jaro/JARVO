@@ -409,7 +409,7 @@ w ciągu 12 miesięcy albo świadomy wyjątek), przypięta wersja i healthcheck.
 ## Stan instalacji natywnej
 
 Źródło prawdy: [`vendor/natywne.yaml`](../vendor/natywne.yaml), [`infra/node/package.json`](../infra/node/package.json),
-[`infra/python/requirements-tools.txt`](../infra/python/requirements-tools.txt) i locki w `infra/python/natywne/`.
+[`infra/python/natywne/wejscia/narzedzia.in`](../infra/python/natywne/wejscia/narzedzia.in) i locki w `infra/python/natywne/`.
 
 | Warstwa | Co |
 |---|---|
