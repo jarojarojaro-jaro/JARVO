@@ -665,7 +665,13 @@ fn pobierz_zapytanie<Z: Zaleznosci>(
     let wynik = z
         .json_z(&q, 6, Some(60), Some(90), pauza)
         .map_err(BladPrzetargow::Zalezny)?;
-    Ok(lista_z(&wynik)?)
+    match wynik {
+        Value::Array(lista) => Ok(lista),
+        _ => Err(BladPrzetargow::Rdzen(Blad::komunikat(
+            Rodzaj::Polaczenie,
+            format!("BZP nie oddało listy ogłoszeń z {dzien}: uruchom ponownie (pobrane dni są w pamięci)"),
+        ))),
+    }
 }
 
 fn pobierz_dzien<Z: Zaleznosci>(
@@ -2331,6 +2337,26 @@ mod testy {
             BladPrzetargow::Rdzen(b) => assert_eq!(b.to_string(), "TED 500: błąd"),
             inne => panic!("oczekiwano błędu rdzenia, jest {inne:?}"),
         }
+    }
+
+    #[test]
+    fn awaria_bzp_to_blad_a_nie_zero_ogloszen() {
+        let parametry = ParametryBzp {
+            od: "2026-10-22",
+            do_: "2026-10-22",
+            cpv: &[],
+            woj: &[],
+            wyniki: false,
+            szukaj: None,
+            w_tresci: false,
+            czas_s: 300.0,
+        };
+        let mut awaria = Mock::nowy();
+        awaria.json_z = vec![Ok(Value::Null)];
+        let blad = bzp(&mut awaria, &parametry, &mut || Ok(0.0)).unwrap_err();
+        assert!(blad.polaczenie().unwrap().contains("2026-10-22"));
+        // prawdziwe „nic nie ogłoszono” dalej jest wynikiem
+        assert!(bzp(&mut Mock::nowy(), &parametry, &mut || Ok(0.0)).unwrap().wiersze.is_empty());
     }
 
     #[test]

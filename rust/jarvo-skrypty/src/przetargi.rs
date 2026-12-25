@@ -228,6 +228,14 @@ impl rdzen::Zaleznosci for Zaleznosci {
             &mut przerwanie,
             &mut dekoduj,
         )?;
+        if wynik.is_none() {
+            // Kod inny niż 200 to błąd serwera: 404 nie zostaje w pamięci na kolejne uruchomienia.
+            self.bledy += 1;
+            let plik = ll::klucz(&cache, "GET", url, None);
+            if plik.exists() {
+                std::fs::remove_file(&plik).map_err(|e| Blad::systemu(e, &plik))?;
+            }
+        }
         Ok(wynik.unwrap_or(Value::Null))
     }
 
@@ -330,5 +338,36 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_blad(&blad);
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_narzedzia::profiles_przetargi::Zaleznosci as _;
+
+    #[test]
+    fn blad_serwera_liczy_sie_i_nie_zostaje_w_pamieci() {
+        use std::io::Read;
+        let serwer = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/ogloszenia", serwer.local_addr().unwrap());
+        let watek = std::thread::spawn(move || {
+            for odpowiedz in ["404 Not Found\r\nContent-Length: 0", "200 OK\r\nContent-Length: 4"] {
+                let (mut s, _) = serwer.accept().unwrap();
+                let _ = s.read(&mut [0u8; 4096]);
+                let tresc = if odpowiedz.starts_with("200") { "[{}]" } else { "" };
+                write!(s, "HTTP/1.1 {odpowiedz}\r\nConnection: close\r\n\r\n{tresc}").unwrap();
+            }
+        });
+        let k = tempfile::tempdir().unwrap();
+        let mut z = Zaleznosci::nowy(k.path().to_path_buf(), 0.0);
+        let pobierz = |z: &mut Zaleznosci| z.json_z(&url, 6, None, None, rdzen::Pauza::Brak).unwrap();
+        assert_eq!(pobierz(&mut z), Value::Null);
+        assert_eq!(z.bledy, 1);
+        assert_eq!(pobierz(&mut z), serde_json::json!([{}]), "404 z pamięci zamiast nowego pytania");
+        assert_eq!((z.bledy, z.z_pamieci), (1, 0));
+        watek.join().unwrap();
+        assert_eq!(pobierz(&mut z), serde_json::json!([{}]));
+        assert_eq!(z.z_pamieci, 1);
     }
 }
