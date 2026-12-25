@@ -2672,8 +2672,13 @@ pub fn analizuj_kod(
             let nazwa = plaski(&slowa[0], &zmienne, dom);
             if let Some(nazwa) = nazwa {
                 let goly = !(nazwa.contains('/') || nazwa.contains('\\'));
-                // `rd/s/q cel` bez `cmd /c`
-                let (nazwa, sklejone) = kasowanie::program_z_opcjami(&nazwa).unwrap_or((&nazwa, None));
+                // `rd/s/q cel` bez `cmd /c`; samo `del/a` to program z katalogu `del`
+                let rozdzielone = if slowa.len() > 1 {
+                    kasowanie::program_z_opcjami(&nazwa)
+                } else {
+                    None
+                };
+                let (nazwa, sklejone) = rozdzielone.unwrap_or((&nazwa, None));
                 let prog_raw = nazwa.rsplit(['/', '\\']).next().unwrap_or("");
                 let mut prog = prog_raw.to_lowercase();
                 for rozsz in [".exe", ".cmd", ".bat", ".com"] {

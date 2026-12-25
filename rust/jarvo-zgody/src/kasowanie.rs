@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
-use fancy_regex::{Captures, Regex as FancyRegex};
+use fancy_regex::Regex as FancyRegex;
 use serde_json::Value;
 
 use crate::powloka::{
@@ -2195,43 +2195,6 @@ fn kod_z_base64(t: &str) -> Option<String> {
     Some(kod.collect())
 }
 
-/// Program i `/`: cmd zaczyna opcję od ukośnika także bez spacji (`rd/s/q`, `taskkill/F`).
-fn regex_program_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r"(?i)(?<![\w./\\-])((?:rd|rmdir|del|erase|taskkill|cmd|powershell)(?:\.exe)?)/")
-            .expect("regex PROGRAM_CMD")
-    });
-    &R
-}
-
-fn regex_kasowanie_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r"(?i)(?<![\w./\\-])(?:rd|rmdir|del|erase)\s[^&|\n]*").expect("regex KASOWANIE_CMD")
-    });
-    &R
-}
-
-/// Napis w cudzysłowie albo opcje `del` i `rd` na końcu słowa (`C:\dir/s/q`).
-fn regex_opcje_cmd() -> &'static FancyRegex {
-    static R: LazyLock<FancyRegex> = LazyLock::new(|| {
-        FancyRegex::new(r#"(?i)"[^"]*"|(?://?(?:[sqfp]|a(?::[-rhsailo]+)?))+(?=["\s)]|$)"#).expect("regex OPCJE_CMD")
-    });
-    &R
-}
-
-/// Kod cmd z opcjami oddzielonymi spacją.
-pub(crate) fn popraw_cmd(kod: &str) -> String {
-    let kod = regex_program_cmd().replace_all(kod, "$1 /");
-    let osobne = regex_kasowanie_cmd().replace_all(&kod, |k: &Captures<str>| {
-        let osobno = |o: &Captures<str>| match &o[0] {
-            napis if napis.starts_with('"') => napis.to_owned(),
-            opcje => format!(" {opcje} "),
-        };
-        regex_opcje_cmd().replace_all(&k[0], osobno).into_owned()
-    });
-    osobne.into_owned()
-}
-
 /// Kod cmd albo PowerShella z argumentów; kod o nieznanej treści trafia do `wynik` tak jak w bashu.
 fn kod_z_argumentow(argi: &[Arg], wynik: &mut Vec<Kasowanie>) -> Option<String> {
     let slowa: Option<Vec<String>> = argi.iter().map(Arg::plaski).collect();
@@ -4170,6 +4133,61 @@ mod testy {
     }
 
     #[test]
+    fn rozdzielacze_i_daszek_cmd_nie_ukrywaja_kasowania() {
+        let mut blokowane: Vec<String> = Vec::new();
+        for r in [" ", ";", ",", "=", "; ", " ,", ";;", "\t"] {
+            for polecenie in [
+                "rd /s /q cel",
+                "rd ^/s /q cel",
+                "r^d /s ^/q cel",
+                "del /f /s /q cel",
+                "rmdir /s/q cel",
+            ] {
+                let polecenie = polecenie.replace(' ', r).replace("cel", "/home/ktos");
+                for przedrostek in ["", "@", "call ", "if a==b ", "if \"%X%\"==\"\" ", "for %i in (a b) do "] {
+                    blokowane.push(format!("cmd /c '{przedrostek}{polecenie}'"));
+                }
+                blokowane.push(format!("cmd /c 'for %i in (a b) do @({polecenie})'"));
+                blokowane.push(format!("cmd /c 'if exist x @({polecenie}) else echo brak'"));
+                blokowane.push(format!("cmd /c 'cd /d /tmp & {polecenie}'"));
+            }
+        }
+        blokowane.extend(
+            [
+                "cmd /c 'rd /s,/q,/home/ktos'",
+                "cmd /c 'rd;/s/q;/home/ktos/s'",
+                "cmd /c 'rd /s /q dist;/home/ktos'",
+                "cmd /c 'rd /s /q dist,\"/home/ktos\"'",
+                "cmd /c 'rd /s /q dist /home/ktos'",
+                "cmd /c 'rd \"/home/ktos\"/s/q'",
+                "cmd /c 'call;rd;/s;/q;/home/ktos'",
+                "cmd /c ';rd /s /q /home/ktos'",
+                "cmd /c 'taskkill;/F;/IM;jarvo.exe'",
+                "cmd /c 'taskkill ^/F /IM,jarvo.exe'",
+                "cmd /c 'dd of=/dev/sda'",
+                "cmd /c 'powershell -c cd ~;ri -r .ssh'",
+            ]
+            .map(str::to_owned),
+        );
+        let zle = inaczej("block", &blokowane.iter().map(String::as_str).collect::<Vec<_>>());
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "cmd /c 'rd;/s;/q;dist'",
+                "cmd /c 'rd ^/s /q dist'",
+                "cmd /c 'rd /s /q dist,build;out'",
+                "cmd /c 'for %i in (a b) do @(rd /s /q dist)'",
+                "cmd /c 'set X=a;b,c&&rd /s /q dist'",
+                "cmd /c 'if a==b rd /s /q dist'",
+                "cmd /c 'git log --format=%H,%s'",
+                "cmd /c 'npm run build -- --mode=prod;x > log,1.txt'",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
+    }
+
+    #[test]
     fn bloki_i_zmiana_katalogu_w_powershellu_nie_ukrywaja_kasowania() {
         let zle = inaczej(
             "block",
@@ -4373,6 +4391,10 @@ mod testy {
                 &format!("rd/s/q {nie_ma}"),
                 "taskkill/F /IM notepad.exe",
                 "del/skrypt.sh ~",
+                "del/a",
+                "del/q",
+                "rd/a",
+                "rd/s/q",
                 "rd/s/zbuduj ~",
                 "cmd/serwer/main ~",
                 "rmdir /home/ktos/pusty",

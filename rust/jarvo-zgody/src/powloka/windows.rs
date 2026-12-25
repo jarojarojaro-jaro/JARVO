@@ -1,7 +1,11 @@
 //! Rozbiór kodu cmd i PowerShella na te same proste polecenia, które rozbiór powłoki daje strażnikowi kasowania.
 
+use std::sync::LazyLock;
+
+use regex::Regex;
+
 use super::{Arg, Jezyk, Polecenie, Rozbieracz, Slowo, podciag, zaczyna, znajdz_znak};
-use crate::kasowanie::{PS_Z_WARTOSCIA, parametr_ps, popraw_cmd, skrot_ps, wartosc_opcji};
+use crate::kasowanie::{PS_Z_WARTOSCIA, nazwa_programu, parametr_ps, skrot_ps, wartosc_opcji};
 
 /// Tyle nawiasów w nawiasach czyta rozbiór; głębiej uznaje kod za nieczytelny, zanim skończy się stos.
 const MAX_NAWIASOW: usize = 60;
@@ -20,13 +24,141 @@ pub(super) fn rozbierz_powershell(tekst: &str) -> Result<Vec<Polecenie>, String>
 
 /// W cmd cudzysłów to tylko `"`, znak specjalny osłania `^`, a pojedyncze `&` znaczy „potem”.
 pub(super) fn rozbierz_cmd(tekst: &str) -> Result<Vec<Polecenie>, String> {
-    let mut r = Rozbieracz::nowy(&popraw_cmd(tekst));
+    let mut r = Rozbieracz::nowy(tekst);
     r.cmd()?;
     let mut polecenia = z_jezykiem(r.polecenia, Jezyk::Cmd);
     for p in &mut polecenia {
+        rozdziel_slowa_cmd(&mut p.slowa);
+        for (_, cel) in &mut p.przekierowania {
+            for (rodzaj, _) in cel.czesci.iter_mut().filter(|(r, _)| *r == ',') {
+                *rodzaj = 's';
+            }
+        }
         bez_przedrostkow_cmd(&mut p.slowa);
+        rozdziel_opcje_cmd(&mut p.slowa);
     }
     Ok(polecenia)
+}
+
+/// Co znaczą `,`, `;` i `=` poza cudzysłowem, zależy w cmd od polecenia.
+#[derive(Clone, Copy, PartialEq)]
+enum Rozdzielacze {
+    /// Należą do słowa: `set X=a;b`, `cd a,b` i programy, które same czytają swoje argumenty (`dd of=x`).
+    Zwykle,
+    /// Rozdzielają słowa oprócz `=`: przedrostki i programy wołane z opcjami cmd (`call;taskkill`).
+    BezRownosci,
+    /// Rozdzielają słowa: `rd;/s;/q;cel`.
+    Wszystkie,
+}
+
+const KASUJACE_CMD: [&str; 4] = ["rd", "rmdir", "del", "erase"];
+
+/// Dzieli słowa na rozdzielaczach albo oddaje im zwykłe znaki. Rozstrzyga pierwsze znane polecenie w wierszu.
+fn rozdziel_slowa_cmd(slowa: &mut Vec<Slowo>) {
+    if !slowa.iter().any(|s| s.czesci.iter().any(|(r, _)| *r == ',')) {
+        return;
+    }
+    let mut tryb = Rozdzielacze::Zwykle;
+    let mut warunek = false;
+    for kawalek in slowa.iter().flat_map(|s| s.czesci.split(|(r, _)| *r == ',')) {
+        let t: String = kawalek.iter().map(|(_, t)| t.as_str()).collect();
+        let nazwa = t.trim_start_matches('@').split('/').next().unwrap_or("");
+        match nazwa_programu(nazwa).as_str() {
+            "cd" | "chdir" | "pushd" | "set" | "powershell" | "pwsh" => {
+                tryb = Rozdzielacze::Zwykle;
+                break;
+            }
+            n if KASUJACE_CMD.contains(&n) => {
+                tryb = Rozdzielacze::Wszystkie;
+                break;
+            }
+            "if" => {
+                warunek = true;
+                tryb = Rozdzielacze::BezRownosci;
+            }
+            "call" | "do" | "else" | "for" | "start" | "cmd" | "taskkill" => tryb = Rozdzielacze::BezRownosci,
+            _ => {}
+        }
+    }
+    let dzieli = |t: &str| match tryb {
+        Rozdzielacze::Zwykle => false,
+        Rozdzielacze::BezRownosci => t.contains([',', ';']),
+        // `if a==b rd …`
+        Rozdzielacze::Wszystkie => !(warunek && t == "=="),
+    };
+    let mut nowe = Vec::with_capacity(slowa.len());
+    for slowo in slowa.drain(..) {
+        let mut czesci = Vec::with_capacity(slowo.czesci.len());
+        for (rodzaj, t) in slowo.czesci {
+            if rodzaj != ',' {
+                czesci.push((rodzaj, t));
+            } else if !dzieli(&t) {
+                czesci.push(('s', t));
+            } else if !czesci.is_empty() {
+                nowe.push(Slowo {
+                    czesci: std::mem::take(&mut czesci),
+                });
+            }
+        }
+        if !czesci.is_empty() {
+            nowe.push(Slowo { czesci });
+        }
+    }
+    *slowa = nowe;
+}
+
+/// cmd zaczyna opcję od ukośnika także bez spacji: `rd/s/q x`, `taskkill/F`, a w `del` i `rd` też na końcu słowa
+/// (`C:\dir/s/q`).
+fn rozdziel_opcje_cmd(slowa: &mut Vec<Slowo>) {
+    static OPCJE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?://?(?:[sqfp]|a(?::[-rhsailo]+)?))+$").expect("wzór opcji cmd na końcu słowa")
+    });
+    let Some(pierwsze) = slowa.first().map(Slowo::surowe) else {
+        return;
+    };
+    let ile = pierwsze.find('/').unwrap_or(pierwsze.len());
+    let prog = nazwa_programu(&pierwsze[..ile]);
+    let kasuje = KASUJACE_CMD.contains(&prog.as_str());
+    if ile < pierwsze.len() && (kasuje || matches!(prog.as_str(), "taskkill" | "cmd" | "powershell")) {
+        let opcje = utnij(&mut slowa[0], ile);
+        slowa.insert(1, opcje);
+    }
+    if !kasuje {
+        return;
+    }
+    let mut nowe = Vec::with_capacity(slowa.len());
+    for mut slowo in slowa.drain(..) {
+        // opcja w cudzysłowie należy do nazwy, a po cudzysłowie zostaje pusta część `d`
+        let opcje = match slowo.czesci.last() {
+            Some(('s', t)) => OPCJE.find(t).map(|o| o.len()),
+            _ => None,
+        };
+        let dlugosc: usize = slowo.czesci.iter().map(|(_, t)| t.len()).sum();
+        match opcje {
+            Some(o) if o < dlugosc => {
+                let opcje = utnij(&mut slowo, dlugosc - o);
+                nowe.extend([slowo, opcje]);
+            }
+            _ => nowe.push(slowo),
+        }
+    }
+    *slowa = nowe;
+}
+
+/// Zostawia w słowie pierwszych `ile` bajtów, a resztę oddaje.
+fn utnij(slowo: &mut Slowo, mut ile: usize) -> Slowo {
+    let mut i = 0usize;
+    while slowo.czesci[i].1.len() <= ile {
+        ile -= slowo.czesci[i].1.len();
+        i += 1;
+    }
+    let mut reszta = slowo.czesci.split_off(i);
+    if ile > 0 {
+        let ogon = reszta[0].1.split_off(ile);
+        let glowa = std::mem::replace(&mut reszta[0].1, ogon);
+        slowo.czesci.push((reszta[0].0, glowa));
+    }
+    Slowo { czesci: reszta }
 }
 
 /// Koniec zmiennej cmd od `i`: `%X%`, `%X:a=b%`, `!X!`, a z pętli `for` i parametrów `%i`, `%%~fi`, `%1`.
@@ -183,10 +315,10 @@ impl Rozbieracz {
                     i += 1;
                 }
                 ' ' | '\t' | '\r' => self.zamknij_slowo(),
-                ',' | ';' if self.w_slowie => self.dodaj(',', ","),
-                ',' | ';' => {}
-                // małpa przed poleceniem tylko wyłącza jego wypisanie: `@ rd`, `@(rd …)`
-                '@' if !self.w_slowie && self.biez.slowa.is_empty() => {}
+                ',' | ';' | '=' => self.dodaj_znak(',', c),
+                // małpa przed poleceniem tylko wyłącza jego wypisanie: `@ rd`, `do @(rd …)`
+                '@' if !self.w_slowie && (self.biez.slowa.is_empty() || matches!(nastepny, Some(' ' | '\t' | '('))) => {
+                }
                 '(' if !self.w_slowie => {
                     nawiasy += 1;
                     self.zamknij_polecenie(";")?;
