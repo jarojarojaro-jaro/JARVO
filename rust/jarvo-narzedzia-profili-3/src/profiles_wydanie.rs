@@ -1332,6 +1332,29 @@ fn policz_png(katalog: &Path) -> usize {
         .count()
 }
 
+/// Oddaje plikowi dawną treść także wtedy, gdy wysyłka skończy się paniką albo wcześniejszym wyjściem:
+/// `store.config.json` z hasłem konta demo nie może zostać w katalogu aplikacji.
+struct PrzywracaPlik<'a> {
+    plik: &'a Path,
+    tresc: &'a str,
+    przywrocony: bool,
+}
+
+impl PrzywracaPlik<'_> {
+    fn przywroc(mut self) -> Result<(), Blad> {
+        self.przywrocony = true;
+        zapisz_tekst_pythona(self.plik, self.tresc)
+    }
+}
+
+impl Drop for PrzywracaPlik<'_> {
+    fn drop(&mut self) {
+        if !self.przywrocony {
+            let _ = zapisz_tekst_pythona(self.plik, self.tresc);
+        }
+    }
+}
+
 /// `karta`: `eas metadata:push` za zgodą i `out/wydanie/GOOGLE.md` do wklejenia.
 pub fn karta<E>(
     kat: &Path,
@@ -1428,6 +1451,11 @@ pub fn karta<E>(
     );
     zapisz_zgode(kat, "karta", zgoda, &Value::Object(szczegoly_karty), z)?;
     let nowe = format!("{}\n", dumps(&dane, false, false, Some(2)));
+    let straznik = PrzywracaPlik {
+        plik: &sc,
+        tresc: &oryginal,
+        przywrocony: false,
+    };
     let wynik_operacji = match zapisz_tekst_pythona(&sc, &nowe) {
         Ok(()) => z.eas(
             &[
@@ -1442,7 +1470,7 @@ pub fn karta<E>(
         ),
         Err(e) => Err(BladWydania::Rdzen(e)),
     };
-    zapisz_tekst_pythona(&sc, &oryginal).map_err(BladWydania::Rdzen)?;
+    straznik.przywroc().map_err(BladWydania::Rdzen)?;
     let r = wynik_operacji?;
     if r.returncode != 0 {
         let wyjscie = format!("{}{}", r.stdout, r.stderr);
@@ -2357,6 +2385,25 @@ mod testy {
 
     use super::*;
     use jarvo_fundament::testowe::Katalog;
+
+    #[test]
+    fn haslo_demo_znika_z_pliku_takze_po_panice() {
+        let kat = Katalog::nowy();
+        let plik = kat.sciezka().join("store.config.json");
+        let oryginal = "{\"apple\": {\"review\": {}}}\n";
+        fs::write(&plik, oryginal).unwrap();
+        let panika = std::panic::catch_unwind(|| {
+            let _straznik = PrzywracaPlik {
+                plik: &plik,
+                tresc: oryginal,
+                przywrocony: false,
+            };
+            fs::write(&plik, "{\"apple\": {\"review\": {\"demoPassword\": \"Tajne\"}}}\n").unwrap();
+            panic!("eas padł w połowie");
+        });
+        assert!(panika.is_err());
+        assert_eq!(fs::read_to_string(&plik).unwrap(), oryginal);
+    }
 
     #[derive(Default)]
     struct Fake {
