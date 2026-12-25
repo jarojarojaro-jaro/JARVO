@@ -35,6 +35,7 @@ use jarvo_fundament::sciezki::{self, Uklad};
 use jarvo_fundament::system;
 use jarvo_fundament::tekst as ftekst;
 use jarvo_fundament::wzor_py::wzor_py;
+use jarvo_install_fleet::envfile::klucz_local_ai;
 use jarvo_logika_instalacji::lokalny_instalator::{BladL, parsuj_link_hf};
 use jarvo_logika_instalacji::telefon::karty_w_toku;
 use jarvo_logika_panelu::hq_hq_core;
@@ -288,7 +289,8 @@ impl Lokalne {
     }
 
     pub(crate) async fn sprawdz_adres(&self, adres: &str, czas: f64) -> bool {
-        sprawdz_http(self.stan.http.clone(), adres.to_owned(), String::new(), czas)
+        let klucz = klucz_local_ai(&self.ustawienie(), &self.stan.home, adres);
+        sprawdz_http(self.stan.http.clone(), adres.to_owned(), klucz, czas)
             .await
             .is_ok()
     }
@@ -307,7 +309,8 @@ impl Lokalne {
         if adres.is_empty() {
             return Map::new();
         }
-        sprawdz_http(self.stan.http.clone(), adres, String::new(), 1.5)
+        let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+        sprawdz_http(self.stan.http.clone(), adres, klucz, 1.5)
             .await
             .unwrap_or_default()
     }
@@ -356,7 +359,8 @@ impl Lokalne {
         let wynik = if adres.is_empty() {
             Map::new()
         } else {
-            rozmiary(&self.stan.http, &adres, "", 1.5, Some(&stan))
+            let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+            rozmiary(&self.stan.http, &adres, &klucz, 1.5, Some(&stan))
                 .await
                 .unwrap_or_default()
         };
@@ -409,7 +413,11 @@ impl Lokalne {
         }
         sciezki.push("/metrics".to_owned());
         let mut out = Vec::new();
-        let naglowki: [(&str, String); 0] = [];
+        let klucz = klucz_local_ai(&d, &self.stan.home, &adres);
+        let mut naglowki: Vec<(&str, String)> = Vec::new();
+        if !klucz.is_empty() {
+            naglowki.push(("Authorization", format!("Bearer {klucz}")));
+        }
         for sciezka in sciezki {
             let url = format!("{baza}{sciezka}");
             let Ok((status, bajty)) = http_get(
@@ -2098,15 +2106,17 @@ async fn serwery(stan: &Stan, odswiez: bool) -> Vec<Value> {
         }
     }
     let dostepne = stan.dostepne;
+    let ust = ustawienie(stan);
     let porty = tokio::task::spawn_blocking(move || porty_skanowania(dostepne))
         .await
         .unwrap_or_else(|_| porty_skanowania(false));
     let mut zadania = Vec::with_capacity(porty.len());
     for (port, nazwa) in porty {
         let client = stan.http.clone();
+        let adres = format!("http://127.0.0.1:{port}/v1");
+        let klucz = klucz_local_ai(&ust, &stan.home, &adres);
         zadania.push(tokio::spawn(async move {
-            let adres = format!("http://127.0.0.1:{port}/v1");
-            let lista = sprawdz_http(client, adres.clone(), String::new(), CZAS_WYKRYCIA_S)
+            let lista = sprawdz_http(client, adres.clone(), klucz, CZAS_WYKRYCIA_S)
                 .await
                 .ok()?;
             let mut wpis = Map::new();
@@ -2909,7 +2919,10 @@ async fn podlacz(stan: Arc<Stan>, adres: String, klucz: String, domyslny: bool) 
         .await
         .map_err(|_| BladAkcji::Wewnetrzny)?
         .map_err(BladAkcji::Lokalny)?;
-    let klucz = system::py_strip(&klucz).to_owned();
+    let klucz = match system::py_strip(&klucz) {
+        "" => klucz_local_ai(&ustawienie(&stan), &stan.home, &adres),
+        podany => podany.to_owned(),
+    };
     let lista = sprawdz_http(stan.http.clone(), adres.clone(), klucz.clone(), CZAS_SPRAWDZENIA_S)
         .await
         .map_err(BladAkcji::Lokalny)?;
@@ -4423,5 +4436,74 @@ mod testy {
         let (wynik, opis) = restart_bramy_gdy_wolno(&u);
         assert_eq!(wynik, "nie_sprawdze", "{opis}");
         assert!(opis.contains("kanban.db"), "{opis}");
+    }
+
+    /// Serwer modeli, który wpuszcza tylko z kluczem `dobry` (lista modeli i liczniki).
+    async fn serwer_z_kluczem() -> String {
+        let trasa = |tresc: &'static str| {
+            get(move |naglowki: HeaderMap| async move {
+                if naglowki.get("authorization").is_some_and(|v| v == "Bearer dobry") {
+                    (StatusCode::OK, tresc)
+                } else {
+                    (StatusCode::UNAUTHORIZED, "{}")
+                }
+            })
+        };
+        let trasy = Router::new()
+            .route(
+                "/v1/models",
+                trasa(r#"{"data": [{"id": "qwen-8b", "context_length": 4096}]}"#),
+            )
+            .route("/metrics", trasa("prompt_tokens_total 9000\nprompt_seconds_total 3\n"));
+        let gniazdo = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let adres = format!("http://{}/v1", gniazdo.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(gniazdo, trasy).await });
+        adres
+    }
+
+    #[test]
+    fn serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu() {
+        const NAZWA: &str = "lokalne::testy::serwer_z_kluczem_dziala_w_kazdym_sprawdzeniu_panelu";
+        // układ instalacji jest w zmiennych procesu, więc próba idzie w osobnym
+        let Some(root) = std::env::var_os("JARVO_ROOT").filter(|_| std::env::var_os("JARVO_PROBA_KLUCZA").is_some())
+        else {
+            let dom = tempfile::tempdir().unwrap();
+            let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let wynik = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", NAZWA, "--nocapture"])
+                .env("JARVO_PROBA_KLUCZA", "1")
+                .env("JARVO_ROOT", dom.path())
+                .env("JARVO_REPO", repo)
+                .output()
+                .unwrap();
+            assert!(wynik.status.success(), "{}", String::from_utf8_lossy(&wynik.stderr));
+            return;
+        };
+        tokio::runtime::Runtime::new().unwrap().block_on(async {
+            let u = uklad_instalacji().unwrap();
+            assert!(u.stan.starts_with(&root));
+            fs::create_dir_all(&u.dane).unwrap();
+            fs::create_dir_all(&u.stan).unwrap();
+            fs::write(u.dane.join(".env"), "LOCAL_AI_API_KEY=dobry\n").unwrap();
+            let adres = serwer_z_kluczem().await;
+            let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true, "model": "qwen-8b"});
+            fs::write(u.stan.join(PLIK_LOCAL_AI), ust.to_string()).unwrap();
+            let port: u16 = adres.split([':', '/']).nth(4).unwrap().parse().unwrap();
+            fs::write(u.stan.join(PLIK_USLUGI), format!("{{\"port\": {port}}}")).unwrap();
+            let (_, lokalne) = router(u.dane.clone(), crate::strumien::Hub::default());
+            assert!(lokalne.sprawdz_adres(&adres, 5.0).await, "sprawdzenie dostawcy");
+            assert!(lokalne.sprawdz_podlaczony().await.contains_key("qwen-8b"), "modele");
+            assert_eq!(lokalne.model_lokalny("").await.unwrap()["model"], "qwen-8b");
+            assert!(lokalne.rozmiary_podlaczonego(true).await.contains_key("qwen-8b"), "rozmiary");
+            assert_eq!(lokalne.prefill_z_metryk("qwen-8b").await, Some(3000.0));
+            let serwery = lokalne.serwery(true).await;
+            assert!(serwery.iter().any(|s| s["adres"] == adres.as_str()), "{serwery:?}");
+            // ponowne podłączenie tym samym adresem bez wpisywania klucza (menu modeli podaje sam adres)
+            podlacz(lokalne.stan.clone(), adres.clone(), String::new(), false)
+                .await
+                .map_err(|e| odpowiedz_bledu_akcji(e, false).status())
+                .unwrap();
+            assert_eq!(lokalne.ustawienie()["z_kluczem"], true);
+        });
     }
 }
