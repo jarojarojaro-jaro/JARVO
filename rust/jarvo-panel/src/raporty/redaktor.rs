@@ -109,12 +109,12 @@ fn zapisz_sprawe(db: &Connection, s: &Sprawa) -> Result<i64, BladArchiwum> {
 }
 
 /// Wiadomości właściciela z rozmów panelu od podanej chwili i jego decyzje, które przekazał Operator (bez wiadomości
-/// automatów w nawiasie kwadratowym).
+/// automatów w nawiasie kwadratowym). Same jego słowa: cytat pytania nad odpowiedzią „Nie” napisał agent.
 fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
     let odczyt = || -> rusqlite::Result<Vec<Dopisek>> {
         let db = do_odczytu(rozmowy)?;
         let mut stmt = db.prepare(
-            "SELECT w.utworzony_at, t.koordynator, w.tekst FROM wpisy w JOIN watki t ON t.id = w.watek_id \
+            "SELECT w.utworzony_at, t.koordynator, COALESCE(json_extract(w.dane, '$.wlasne'), w.tekst) FROM wpisy w JOIN watki t ON t.id = w.watek_id \
              WHERE w.rodzaj = 'wlasciciel' AND w.utworzony_at >= ? AND (w.tekst NOT LIKE '[%' OR w.tekst LIKE '[Operator%') \
              ORDER BY w.utworzony_at DESC LIMIT 4000",
         )?;
@@ -122,12 +122,19 @@ fn dopiski(rozmowy: &Path, od: f64) -> Vec<Dopisek> {
             Ok(Dopisek {
                 ts: r.get(0)?,
                 do_kogo: r.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                tekst: r.get(2)?,
+                tekst: bez_cytatu(&r.get::<_, String>(2)?),
             })
         })?;
-        wiersze.collect()
+        let mut slowa: Vec<Dopisek> = wiersze.collect::<Result<_, _>>()?;
+        slowa.retain(|d| !d.tekst.is_empty());
+        Ok(slowa)
     };
     odczyt().unwrap_or_default()
+}
+
+fn bez_cytatu(tekst: &str) -> String {
+    let wlasne: Vec<&str> = tekst.lines().filter(|l| !l.trim_start().starts_with('>')).collect();
+    wlasne.join("\n").trim().to_owned()
 }
 
 /// Co agenci dostali do zrobienia zamiast pytać właściciela, najnowsze pierwsze.
@@ -1721,12 +1728,28 @@ mod testy {
             .unwrap()
             .execute_batch(&format!(
                 "CREATE TABLE IF NOT EXISTS watki (id TEXT, koordynator TEXT);
-                 CREATE TABLE IF NOT EXISTS wpisy (id TEXT, watek_id TEXT, klucz TEXT, rodzaj TEXT, tekst TEXT, utworzony_at REAL);
+                 CREATE TABLE IF NOT EXISTS wpisy (id TEXT, watek_id TEXT, klucz TEXT, rodzaj TEXT, tekst TEXT, utworzony_at REAL, dane TEXT);
                  CREATE TABLE IF NOT EXISTS przebiegi (id TEXT, wpis_id TEXT, agent TEXT, stan TEXT, sesja_id TEXT,
                    user_msg_id INTEGER, utworzony_at REAL, zakonczony_at REAL, dopisany_do TEXT);
                  {sql}"
             ))
             .unwrap();
+    }
+
+    #[test]
+    fn cytat_pytania_nad_odpowiedzia_to_nie_slowa_wlasciciela() {
+        let p = Proba::nowa();
+        rozmowy(&p, &format!(
+            "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
+             INSERT INTO wpisy VALUES
+               ('e1', 'w', 'k1', 'wlasciciel', '> Aktualizacje: Konkurs Sarvam' || char(10) || '> Czy odpuszczamy konkurs Sarvam?' || char(10) || char(10) || 'Nie.', {0}, NULL),
+               ('e2', 'w', 'k2', 'wlasciciel', 'Sarvam odpuszczamy. Co o tym?', {0} - 1, '{{\"wlasne\": \"Co o tym?\"}}');",
+            TERAZ
+        ));
+        let slowa = dopiski(&p.kat.path().join("rozmowy.db"), 0.0);
+        let teksty: Vec<&str> = slowa.iter().map(|d| d.tekst.as_str()).collect();
+        assert_eq!(teksty, ["Nie.", "Co o tym?"]);
+        assert!(!red::odpuszczone("Zapisać nas na Sarvam?", &slowa));
     }
 
     #[test]
@@ -1744,7 +1767,7 @@ mod testy {
         assert!(p.a.slowa_czekaja().unwrap().is_none());
         rozmowy(&p, &format!(
             "INSERT INTO watki VALUES ('w', 'jarvo-hacker');
-             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}), ('e1', 'w', 'k1', 'wlasciciel', 'oobe zasililem juz sam', {0});",
+             INSERT INTO wpisy VALUES ('e0', 'w', 'k0', 'wlasciciel', 'co tam u ciebie', {0}, '{{}}'), ('e1', 'w', 'k1', 'wlasciciel', 'oobe zasililem juz sam', {0}, NULL);",
             TERAZ + 100.0
         ));
         assert_eq!(p.a.slowa_czekaja().unwrap(), Some((TERAZ + 100.0, TERAZ + 100.0)));
@@ -1780,7 +1803,7 @@ mod testy {
         rozmowy(
             &p,
             &format!(
-                "INSERT INTO wpisy VALUES ('e1', 'w', 'klucz-0001', 'wlasciciel', 'Tak.', {0});
+                "INSERT INTO wpisy VALUES ('e1', 'w', 'klucz-0001', 'wlasciciel', 'Tak.', {0}, NULL);
              INSERT INTO przebiegi VALUES ('p1', 'e1', 'jarvo-hacker', 'dopisany', NULL, NULL, {0}, NULL, 'p0'),
                ('p0', 'e0', 'jarvo-hacker', 'pracuje', 's', 7, {0}, NULL, NULL);",
                 TERAZ
