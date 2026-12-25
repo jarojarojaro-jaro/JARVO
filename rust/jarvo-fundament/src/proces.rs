@@ -64,6 +64,7 @@ struct Drzewo {
 #[cfg(unix)]
 mod grupy {
     use std::sync::atomic::{AtomicI32, Ordering};
+    use std::time::Instant;
 
     static GRUPY: [AtomicI32; 64] = [const { AtomicI32::new(0) }; 64];
 
@@ -115,13 +116,16 @@ mod grupy {
                 .filter(|pid| *pid > 0)
                 .for_each(zrob)
         };
-        // SAFETY: lider każdej z tych grup to proces uruchomiony przez `Drzewo::start`, a wszystkie funkcje są dozwolone
-        // w obsłudze sygnału.
+        // Liczy się zegar, nie liczba drzemek: macOS wydłuża drzemkę 10 ms do 30 ms i więcej, a program nad nami czeka 2 s.
+        let start = Instant::now();
+        let limit = super::czas_na_koniec(sygnal == libc::SIGTERM);
+        // SAFETY: lider każdej z tych grup to proces uruchomiony przez `Drzewo::start`, a wszystkie funkcje (także
+        // `clock_gettime` pod `Instant`) są dozwolone w obsłudze sygnału.
         unsafe {
             kazda(&mut |pid| {
                 libc::killpg(pid, libc::SIGTERM);
             });
-            for _ in 0..super::czas_na_koniec(sygnal == libc::SIGTERM).as_millis() / 10 {
+            while start.elapsed() < limit {
                 let mut zyje = false;
                 kazda(&mut |pid| {
                     libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG);
@@ -716,15 +720,18 @@ mod testy {
             let (czyta, mut wejscie) = io::pipe().unwrap();
             let mut cmd = nizej(plik.as_os_str(), jak);
             cmd.stdin(czyta);
+            let mut prosba = Instant::now();
             if jak.starts_with("gora") {
                 let mut program = cmd.stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
                 czekaj_az(pid).unwrap();
+                prosba = Instant::now();
                 // SAFETY: sygnał do własnego procesu potomnego.
                 unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
                 program.wait().unwrap();
             } else {
                 let mut przerwanie = || {
                     if pid().is_some() {
+                        prosba = Instant::now();
                         Err(io::Error::other("Ctrl+C"))
                     } else {
                         Ok(())
@@ -733,12 +740,18 @@ mod testy {
                 let limit = Duration::from_secs(20);
                 wynik(&mut cmd, limit, false, None, &mut przerwanie, &mut spij).unwrap_err();
             }
+            let zatrzymanie = prosba.elapsed();
             drop(cmd);
             let start = Instant::now();
             let skonczone = czekaj_az(|| wejscie.write_all(b"x").is_err().then_some(()));
             // SAFETY: sprząta grupę polecenia z tego testu.
             unsafe { libc::killpg(pid().unwrap(), libc::SIGKILL) };
             assert!(skonczone.is_some(), "{jak}: polecenie instalatora żyje");
+            // instalator ma 0,5 s na uparte polecenie, a po 2 s sam dostaje SIGKILL i je zostawia
+            assert!(
+                zatrzymanie < Duration::from_millis(1500),
+                "{jak}: zatrzymanie trwało {zatrzymanie:?}"
+            );
             assert!(start.elapsed() < Duration::from_secs(5), "{jak}: {:?}", start.elapsed());
         }
     }
