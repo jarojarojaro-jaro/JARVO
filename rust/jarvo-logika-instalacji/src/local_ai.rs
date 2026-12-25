@@ -25,6 +25,8 @@ use jarvo_fundament::sciezka::{rodzic_pathlib, zlacz};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::system;
 
+use crate::ekran::Jezyk;
+
 /// Plik ustawienia w `<stan>`.
 pub const PLIK: &str = "local-ai.json";
 /// Identyfikator dostawcy (część id modelu: local-ai/qwen3.8-27b).
@@ -68,6 +70,10 @@ pub enum PlanWynik {
 /// Wywołania zależne od Pythona: transport HTTP, sąsiedzi z umowy i funkcje tego modułu wołane przez nazwę
 /// (żeby monkeypatch w testach działał jak w oryginalnym module).
 pub trait Interfejs {
+    /// Język komunikatów.
+    fn jezyk(&self) -> Jezyk {
+        Jezyk::procesu()
+    }
     /// Błąd wywołania (w wiązaniu wyjątek Pythona, w testach `Blad`).
     type Blad: From<Blad>;
     /// Wynik `telefon.restart_bramy_gdy_wolno` (w Pythonie krotka, w testach dowolny typ).
@@ -542,28 +548,35 @@ pub fn klucze<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<Value, I::Blad> {
 }
 
 /// Lista modeli (pusta, gdy jej nie ma) i powód pustej listy słowami dla właściciela.
-fn lista_albo_powod(modele: Result<Value, BrakModeli>) -> (Value, &'static str) {
+fn lista_albo_powod(modele: Result<Value, BrakModeli>, jezyk: Jezyk) -> (Value, &'static str) {
     let powod = if modele == Err(BrakModeli::Klucz) {
-        "serwer nie wpuszcza bez klucza albo odrzucił zapisany klucz; podaj go w aplikacji (Model na tym komputerze, Inny adres)"
+        jezyk.wybierz(
+            "serwer nie wpuszcza bez klucza albo odrzucił zapisany klucz; podaj go w aplikacji (Model na tym komputerze, Inny adres)",
+            "the server requires a key or rejected the saved key; enter it in the app (Model on this computer, Other address)",
+        )
     } else {
-        "serwer nie odpowiada"
+        jezyk.wybierz("serwer nie odpowiada", "the server is not responding")
     };
     (modele.unwrap_or_else(|_| Value::Object(Map::new())), powod)
 }
 
 /// `jarvo local-ai status`: ustawienie i modele z serwera.
 pub fn polecenie_status<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> {
+    let jezyk = i.jezyk();
     let d = i.wywolaj_ustawienie(u)?;
     if !prawdziwa(&d) {
-        i.pisz("Local AI: wyłączone (jarvo local-ai on, żeby dodać własne modele do wyboru).")?;
+        i.pisz(jezyk.wybierz(
+            "Local AI: wyłączone (jarvo local-ai on, żeby dodać własne modele do wyboru).",
+            "Local AI: off (run jarvo local-ai on to add your own models to the list).",
+        ))?;
         return Ok(0);
     }
     let adres = tekst_lub(pobierz(&d, "adres")?, ADRES);
-    let (lista, brak) = lista_albo_powod(i.wywolaj_modele(&adres)?);
+    let (lista, brak) = lista_albo_powod(i.wywolaj_modele(&adres)?, jezyk);
     let stan = if prawda_opcjonalna(pobierz(&d, "wlaczony")?) {
-        "włączone"
+        jezyk.wybierz("włączone", "on")
     } else {
-        "wyłączone"
+        jezyk.wybierz("wyłączone", "off")
     };
     let nazwa = tekst_lub(pobierz(&d, "nazwa")?, NAZWA);
     let adres_tekst = tekst_lub(pobierz(&d, "adres")?, ADRES);
@@ -592,7 +605,7 @@ pub fn polecenie_status<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Bl
     } else {
         czesci.join(", ")
     };
-    i.pisz(&format!("  modele: {tekst}"))?;
+    i.pisz(&format!("  {}: {tekst}", jezyk.wybierz("modele", "models")))?;
     Ok(0)
 }
 
@@ -774,7 +787,10 @@ pub fn zapisz_i_ustaw<I: Interfejs>(
     let agenci = element(&w, "agenci")?;
     let lp = dlugosc(profil)?;
     let la = dlugosc(agenci)?;
-    i.pisz(&format!("{co}: zmienione profile {lp} z {la}."))?;
+    i.pisz(&match i.jezyk() {
+        Jezyk::Pl => format!("{co}: zmienione profile {lp} z {la}."),
+        Jezyk::En => format!("{co}: {lp} of {la} profiles changed."),
+    })?;
     if prawdziwa(profil) {
         i.wywolaj_restart_gdy_wolno(u, co)
     } else {
@@ -784,6 +800,7 @@ pub fn zapisz_i_ustaw<I: Interfejs>(
 
 /// `jarvo local-ai on`: ustawienie i wpis w profilach z modelem z serwera.
 pub fn polecenie_on<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> {
+    let jezyk = i.jezyk();
     let nazwa = i
         .a_nazwa()?
         .filter(|s| !s.is_empty())
@@ -794,9 +811,12 @@ pub fn polecenie_on<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> 
         .unwrap_or_else(|| ADRES.to_owned());
     let protokol = adres.split_once("://").map_or("", |(p, _)| p);
     if !protokol.eq_ignore_ascii_case("http") && !protokol.eq_ignore_ascii_case("https") {
-        i.pisz(&format!(
-            "Zły adres Local AI: {adres}. Podaj pełny, np. {ADRES}. Nic nie zmieniłem."
-        ))?;
+        i.pisz(&match jezyk {
+            Jezyk::Pl => format!("Zły adres Local AI: {adres}. Podaj pełny, np. {ADRES}. Nic nie zmieniłem."),
+            Jezyk::En => {
+                format!("Invalid Local AI address: {adres}. Enter the full one, e.g. {ADRES}. Nothing changed.")
+            }
+        })?;
         return Ok(1);
     }
     let mut d = Map::new();
@@ -809,16 +829,23 @@ pub fn polecenie_on<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad> 
     let d = Value::Object(d);
     let modele = i.wywolaj_modele(&adres)?;
     let odrzucony = modele == Err(BrakModeli::Klucz);
-    let (lista, brak) = lista_albo_powod(modele);
+    let (lista, brak) = lista_albo_powod(modele, jezyk);
     let ile = dlugosc(&lista)?;
-    let mut linia = format!("Local AI: {ile} modeli pod {adres}");
+    let mut linia = match jezyk {
+        Jezyk::Pl => format!("Local AI: {ile} modeli pod {adres}"),
+        Jezyk::En => format!("Local AI: {ile} models at {adres}"),
+    };
     if odrzucony {
         linia.push_str(&format!(" ({brak})"));
     } else if !prawdziwa(&lista) {
-        linia.push_str(" (serwer teraz nie odpowiada: modele pojawią się, gdy wstanie)");
+        linia.push_str(jezyk.wybierz(
+            " (serwer teraz nie odpowiada: modele pojawią się, gdy wstanie)",
+            " (the server is not responding now: models will appear once it is up)",
+        ));
     }
     i.pisz(&linia)?;
-    i.wywolaj_zapisz_i_ustaw(u, &d, "Local AI w wyborze modelu", ListaArg::Wartosc(&lista))
+    let co = jezyk.wybierz("Local AI w wyborze modelu", "Local AI in the model list");
+    i.wywolaj_zapisz_i_ustaw(u, &d, co, ListaArg::Wartosc(&lista))
 }
 
 /// `jarvo local-ai off`: wyłączenie dostawcy i zdjęcie domyślnego modelu.
@@ -835,7 +862,8 @@ pub fn polecenie_off<I: Interfejs>(u: &Uklad, i: &mut I) -> Result<i64, I::Blad>
     };
     d.insert("wlaczony".to_owned(), Value::Bool(false));
     d.insert("domyslny".to_owned(), Value::Bool(false));
-    i.wywolaj_zapisz_i_ustaw(u, &Value::Object(d), "Local AI wyłączone", ListaArg::Domyslna)
+    let co = i.jezyk().wybierz("Local AI wyłączone", "Local AI off");
+    i.wywolaj_zapisz_i_ustaw(u, &Value::Object(d), co, ListaArg::Domyslna)
 }
 
 /// `jarvo local-ai zainstaluj`: plan albo instalacja lokalnego modelu i podpięcie.
@@ -1142,6 +1170,8 @@ mod testy {
         ustawienie: Option<Value>,
         zapisz: Option<Value>,
         zapisz_wywolania: Vec<(Value, Value, Option<bool>)>,
+        jezyk: Jezyk,
+        zly_klucz: bool,
         zapisz_i_ustaw: Option<i64>,
         zapisz_i_ustaw_wywolania: Vec<(Value, String, Option<Value>)>,
         ustaw_w_profilach: Vec<String>,
@@ -1180,6 +1210,8 @@ mod testy {
                 ustawienie: None,
                 zapisz: None,
                 zapisz_wywolania: Vec::new(),
+                jezyk: Jezyk::Pl,
+                zly_klucz: false,
                 zapisz_i_ustaw: None,
                 zapisz_i_ustaw_wywolania: Vec::new(),
                 ustaw_w_profilach: Vec::new(),
@@ -1222,6 +1254,10 @@ mod testy {
         type Blad = Blad;
         type Restart = (String, String);
 
+        fn jezyk(&self) -> Jezyk {
+            self.jezyk
+        }
+
         fn pobierz_http(&mut self, url: &str, czas: f64, klucz: &str) -> Result<Result<Vec<u8>, BrakModeli>, Blad> {
             self.http_zadania.push((url.to_owned(), czas, klucz.to_owned()));
             Ok(self.http.clone().ok_or(BrakModeli::Cisza))
@@ -1229,6 +1265,9 @@ mod testy {
 
         fn wywolaj_modele(&mut self, adres: &str) -> Result<Result<Value, BrakModeli>, Blad> {
             self.modele_wywolania.push(adres.to_owned());
+            if self.zly_klucz {
+                return Ok(Err(BrakModeli::Klucz));
+            }
             if let Some(v) = &self.modele {
                 return Ok(Ok(v.clone()));
             }
@@ -1653,6 +1692,38 @@ mod testy {
         a.pisma.clear();
         polecenie_status(&u, &mut a).unwrap();
         assert_eq!(a.pisma[0], "Local AI: wyłączone, Moje, http://x");
+    }
+
+    /// Po angielsku nie ma w wyjściu ani jednego polskiego słowa, także przy odrzuconym kluczu.
+    #[test]
+    fn polecenia_mowia_w_jezyku_uzytkownika() {
+        let t = Katalog::nowy();
+        let u = uklad_testowy(&t);
+        fs::create_dir_all(u.dane.join("profiles").join("jarvo")).unwrap();
+        fs::write(u.dane.join("profiles").join("jarvo").join("config.yaml"), "model: {}\n").unwrap();
+        let mut a = Atrapa::nowa();
+        a.ustaw_w_profilach = vec!["jarvo".to_owned()];
+        let mut wyjscie = |jezyk: Jezyk| {
+            let _ = fs::remove_file(u.stan.join(PLIK));
+            a.jezyk = jezyk;
+            a.pisma.clear();
+            for (zly_klucz, adres) in [(true, ADRES), (false, ADRES), (false, "x:1")] {
+                polecenie_status(&u, &mut a).unwrap();
+                (a.zly_klucz, a.a_adres, a.modele) = (zly_klucz, Some(adres.to_owned()), Some(json!({})));
+                polecenie_on(&u, &mut a).unwrap();
+            }
+            polecenie_off(&u, &mut a).unwrap();
+            polecenie_status(&u, &mut a).unwrap();
+            a.pisma.clone()
+        };
+        let (pl, en) = (wyjscie(Jezyk::Pl), wyjscie(Jezyk::En));
+        assert_eq!(pl.len(), en.len());
+        assert!(pl.iter().any(|w| w.contains("odrzucił zapisany klucz")), "{pl:?}");
+        assert!(en.iter().any(|w| w.contains("rejected the saved key")), "{en:?}");
+        for (pl, en) in pl.iter().zip(&en) {
+            assert_ne!(pl, en);
+            assert!(en.is_ascii(), "{en}");
+        }
     }
 
     #[test]

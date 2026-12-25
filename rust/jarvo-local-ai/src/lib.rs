@@ -715,20 +715,32 @@ mod testy {
         let adres = serwer_z_kluczem();
         let ust = serde_json::json!({"wlaczony": true, "adres": adres, "z_kluczem": true});
         std::fs::write(u.stan.join(local_ai::PLIK), ust.to_string()).unwrap();
-        let status = |klucz: &str| {
+        let status = |klucz: &str, jezyk: &str| {
             std::fs::write(u.dane.join(".env"), format!("LOCAL_AI_API_KEY={klucz}\n")).unwrap();
             let wynik = std::process::Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", NAZWA, "--nocapture"])
                 .env("JARVO_PROBA_STATUS", t.sciezka())
+                .env("LC_ALL", jezyk)
                 .output()
                 .unwrap();
             String::from_utf8(wynik.stdout).unwrap()
         };
-        let dobry = status("dobry");
-        assert!(dobry.contains("modele: qwen (4096)"), "{dobry}");
-        let zly = status("zly");
-        assert!(zly.contains("odrzucił zapisany klucz"), "{zly}");
-        assert!(!zly.contains("nie odpowiada"), "{zly}");
+        for jezyk in ["pl_PL.UTF-8", "en_US.UTF-8"] {
+            let (dobry, zly) = (status("dobry", jezyk), status("zly", jezyk));
+            // Windows i macOS mają język z ustawień systemu, a nie z LC_ALL
+            let polski = if jarvo_fundament::sciezki::LINUX {
+                jezyk.starts_with("pl")
+            } else {
+                zly.contains("odrzucił")
+            };
+            let (modele, odrzucony, cisza) = if polski {
+                ("modele: qwen (4096)", "odrzucił zapisany klucz", "nie odpowiada")
+            } else {
+                ("models: qwen (4096)", "rejected the saved key", "not responding")
+            };
+            assert!(dobry.contains(modele), "{dobry}");
+            assert!(zly.contains(odrzucony) && !zly.contains(cisza), "{zly}");
+        }
     }
 
     #[test]
