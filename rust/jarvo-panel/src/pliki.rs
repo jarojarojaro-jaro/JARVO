@@ -992,7 +992,7 @@ fn splitext(s: &str) -> (&str, &str) {
     (s, "")
 }
 
-fn zgadnij_typ_mime(zrodlo: &str) -> Option<String> {
+pub(crate) fn zgadnij_typ_mime(zrodlo: &str) -> Option<String> {
     let (b, e) = splitext(zrodlo);
     let mut base = b.to_owned();
     let mut ext = e.to_owned();
@@ -1013,7 +1013,7 @@ fn zgadnij_typ_mime(zrodlo: &str) -> Option<String> {
     typy_mime().get(&ext.to_lowercase()).cloned()
 }
 
-pub(crate) const SUFFIX_MAP: [(&str, &str); 6] = [
+const SUFFIX_MAP: [(&str, &str); 6] = [
     (".svgz", ".svg.gz"),
     (".tgz", ".tar.gz"),
     (".taz", ".tar.gz"),
@@ -1022,7 +1022,7 @@ pub(crate) const SUFFIX_MAP: [(&str, &str); 6] = [
     (".txz", ".tar.xz"),
 ];
 
-pub(crate) const ENCODINGS_KLUCZE: [&str; 5] = [".gz", ".Z", ".bz2", ".xz", ".br"];
+const ENCODINGS_KLUCZE: [&str; 5] = [".gz", ".Z", ".bz2", ".xz", ".br"];
 
 static TYPY_MIME: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
     let mut mapa: HashMap<String, String> = HashMap::with_capacity(256);
@@ -1068,7 +1068,7 @@ fn typy_mime() -> &'static HashMap<String, String> {
     &TYPY_MIME
 }
 
-const WBUDOWANE_MIME: [(&str, &str); 198] = [
+const WBUDOWANE_MIME: [(&str, &str); 204] = [
     (".3g2", "audio/3gpp2"),
     (".3gp", "audio/3gpp"),
     (".3gpp", "audio/3gpp"),
@@ -1127,7 +1127,9 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".htm", "text/html"),
     (".html", "text/html"),
     (".ico", "image/vnd.microsoft.icon"),
+    (".ics", "text/calendar"),
     (".ief", "image/ief"),
+    (".jar", "application/java-archive"),
     (".jp2", "image/jp2"),
     (".jpe", "image/jpeg"),
     (".jpeg", "image/jpeg"),
@@ -1136,6 +1138,7 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".jpx", "image/jpx"),
     (".js", "text/javascript"),
     (".json", "application/json"),
+    (".jsonld", "application/ld+json"),
     (".ksh", "text/plain"),
     (".latex", "application/x-latex"),
     (".loas", "audio/aac"),
@@ -1215,6 +1218,7 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".rgb", "image/x-rgb"),
     (".roff", "application/x-troff"),
     (".rpm", "application/x-rpm"),
+    (".rss", "application/rss+xml"),
     (".rst", "text/x-rst"),
     (".rtf", "text/rtf"),
     (".rtx", "text/richtext"),
@@ -1243,6 +1247,7 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".tiff", "image/tiff"),
     (".tr", "application/x-troff"),
     (".trig", "application/trig"),
+    (".ts", "video/mp2t"),
     (".tsv", "text/tab-separated-values"),
     (".ttf", "font/ttf"),
     (".txt", "text/plain"),
@@ -1256,6 +1261,7 @@ const WBUDOWANE_MIME: [(&str, &str); 198] = [
     (".webmanifest", "application/manifest+json"),
     (".webp", "image/webp"),
     (".wiz", "application/msword"),
+    (".wma", "audio/x-ms-wma"),
     (".wmf", "image/wmf"),
     (".wmv", "video/x-ms-wmv"),
     (".woff", "font/woff"),

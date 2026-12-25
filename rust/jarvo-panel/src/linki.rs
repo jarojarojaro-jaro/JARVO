@@ -7,9 +7,9 @@
 //! drugi nasłuch na adresie panelu w sieci (`state/preview.json` dostaje wtedy `url_siec`).
 
 use crate::cialo;
-use crate::pliki::{DETAIL_PLIK, ENCODINGS_KLUCZE, SUFFIX_MAP, sufiks_pythona};
+use crate::pliki::{DETAIL_PLIK, sufiks_pythona, zgadnij_typ_mime};
 use jarvo_fundament::wspolne::poczatek_niedomknietego_napisu;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, Read};
@@ -712,7 +712,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             )?;
             let dane = fs::read(&lib).ok()?;
             let nazwa = nazwa_path(&lib);
-            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_mime(n)) };
+            let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_typ_mime(n)) };
             let typ = hq_hq_core::typ_pliku(&nazwa, &mut zgadnij).ok()?;
             Some((dane, typ))
         })
@@ -751,7 +751,7 @@ async fn podglad_obsluz(State(stan): State<StanPodgladu>, request: Request) -> R
             _ => return WynikPodgladu::Blad(MSG_PLIK),
         };
         let nazwa = nazwa_path(&p);
-        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_mime(n)) };
+        let mut zgadnij = |n: &str| -> Result<Option<String>, Blad> { Ok(zgadnij_typ_mime(n)) };
         let ctype = match hq_hq_core::typ_pliku(&nazwa, &mut zgadnij) {
             Ok(t) => t,
             Err(_) => return WynikPodgladu::Blad(MSG_PLIK),
@@ -1594,7 +1594,7 @@ pub(crate) fn jako_posix(p: &Path) -> String {
     if cfg!(windows) { s.replace('\\', "/") } else { s }
 }
 
-fn json_pythona(tekst: &str) -> Result<Value, String> {
+pub(crate) fn json_pythona(tekst: &str) -> Result<Value, String> {
     if tekst.starts_with('\u{feff}') {
         return Err(Blad::Json {
             komunikat: "Unexpected UTF-8 BOM (decode using utf-8-sig)".to_owned(),
@@ -1679,174 +1679,7 @@ fn blad_json_pythona(e: serde_json::Error, tekst: &str) -> Blad {
     }
 }
 
-// ------------------------------------------------------------------------------- mimetypes Pythona
 
-const MIME_WBUDOWANE: [(&str, &str); 79] = [
-    (".3g2", "audio/3gpp2"),
-    (".3gp", "audio/3gpp"),
-    (".7z", "application/x-7z-compressed"),
-    (".aif", "audio/x-aiff"),
-    (".aiff", "audio/x-aiff"),
-    (".avi", "video/vnd.avi"),
-    (".bin", "application/octet-stream"),
-    (".c", "text/plain"),
-    (".doc", "application/msword"),
-    (
-        ".docx",
-        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ),
-    (".eot", "application/vnd.ms-fontobject"),
-    (".epub", "application/epub+zip"),
-    (".exe", "application/octet-stream"),
-    (".gz", "application/gzip"),
-    (".h", "text/plain"),
-    (".heic", "image/heic"),
-    (".heif", "image/heif"),
-    (".ics", "text/calendar"),
-    (".jar", "application/java-archive"),
-    (".jpe", "image/jpeg"),
-    (".jp2", "image/jp2"),
-    (".jsonld", "application/ld+json"),
-    (".m3u8", "application/vnd.apple.mpegurl"),
-    (".m4v", "video/x-m4v"),
-    (".markdown", "text/markdown"),
-    (".mkv", "video/matroska"),
-    (".mp2", "audio/mpeg"),
-    (".mpeg", "video/mpeg"),
-    (".mpg", "video/mpeg"),
-    (".odp", "application/vnd.oasis.opendocument.presentation"),
-    (".ods", "application/vnd.oasis.opendocument.spreadsheet"),
-    (".odt", "application/vnd.oasis.opendocument.text"),
-    (".ogv", "video/ogg"),
-    (".ogx", "application/ogg"),
-    (".ppt", "application/vnd.ms-powerpoint"),
-    (
-        ".pptx",
-        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ),
-    (".py", "text/x-python"),
-    (".rar", "application/vnd.rar"),
-    (".rss", "application/rss+xml"),
-    (".rtf", "text/rtf"),
-    (".sh", "application/x-sh"),
-    (".srt", "text/plain"),
-    (".tar", "application/x-tar"),
-    (".tif", "image/tiff"),
-    (".tiff", "image/tiff"),
-    (".ts", "video/mp2t"),
-    (".tsv", "text/tab-separated-values"),
-    (".vcf", "text/x-vcard"),
-    (".vtt", "text/vtt"),
-    (".webmanifest", "application/manifest+json"),
-    (".wma", "audio/x-ms-wma"),
-    (".wmv", "video/x-ms-wmv"),
-    (".xls", "application/vnd.ms-excel"),
-    (
-        ".xlsx",
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-    ),
-    (".yaml", "application/yaml"),
-    (".yml", "application/yaml"),
-    (".3gpp", "audio/3gpp"),
-    (".3gpp2", "audio/3gpp2"),
-    (".adts", "audio/aac"),
-    (".a", "application/octet-stream"),
-    (".aifc", "audio/x-aiff"),
-    (".ass", "audio/aac"),
-    (".au", "audio/basic"),
-    (".bat", "text/plain"),
-    (".csh", "application/x-csh"),
-    (".dll", "application/octet-stream"),
-    (".eml", "message/rfc822"),
-    (".eps", "application/postscript"),
-    (".fits", "image/fits"),
-    (".g3", "image/g3fax"),
-    (".h5", "application/x-hdf5"),
-    (".ksh", "text/plain"),
-    (".latex", "application/x-latex"),
-    (".m3u", "application/vnd.apple.mpegurl"),
-    (".mht", "message/rfc822"),
-    (".mhtml", "message/rfc822"),
-    (".pl", "text/plain"),
-    (".rst", "text/x-rst"),
-    (".xml", "text/xml"),
-];
-
-static MIME_MAPA: LazyLock<HashMap<String, String>> = LazyLock::new(|| {
-    let mut mapa: HashMap<String, String> = HashMap::with_capacity(256);
-    for (ext, typ) in MIME_WBUDOWANE {
-        mapa.insert(ext.to_owned(), typ.to_owned());
-    }
-    const PLIKI: [&str; 9] = [
-        "/etc/mime.types",
-        "/etc/httpd/mime.types",
-        "/etc/httpd/conf/mime.types",
-        "/etc/apache/mime.types",
-        "/etc/apache2/mime.types",
-        "/usr/local/etc/httpd/conf/mime.types",
-        "/usr/local/lib/netscape/mime.types",
-        "/usr/local/etc/httpd/conf/mime.types",
-        "/usr/local/etc/mime.types",
-    ];
-    for plik in PLIKI {
-        let Ok(tekst) = fs::read_to_string(plik) else {
-            continue;
-        };
-        for linia in tekst.lines() {
-            let mut slowa: Vec<&str> = Vec::new();
-            for slowo in linia.split_whitespace() {
-                if slowo.starts_with('#') {
-                    break;
-                }
-                slowa.push(slowo);
-            }
-            if slowa.len() < 2 {
-                continue;
-            }
-            let typ = slowa[0];
-            for sufiks in &slowa[1..] {
-                mapa.insert(format!(".{}", *sufiks), typ.to_owned());
-            }
-        }
-    }
-    mapa
-});
-
-fn podziel_rozszerzenie(s: &str) -> (String, String) {
-    let suf = sufiks_pythona(Path::new(s));
-    if suf.is_empty() {
-        (s.to_owned(), String::new())
-    } else {
-        let koniec = s.len().saturating_sub(suf.len());
-        (s[..koniec].to_owned(), suf)
-    }
-}
-
-fn zgadnij_mime(nazwa: &str) -> Option<String> {
-    let (mut baza, mut ext) = podziel_rozszerzenie(nazwa);
-    loop {
-        let nizszy = ext.to_lowercase();
-        let mut mapowany = None;
-        for (k, v) in SUFFIX_MAP {
-            if k == nizszy.as_str() {
-                mapowany = Some(v);
-                break;
-            }
-        }
-        let Some(mapowany) = mapowany else {
-            break;
-        };
-        let zlozony = format!("{baza}{mapowany}");
-        let (b, e) = podziel_rozszerzenie(&zlozony);
-        baza = b;
-        ext = e;
-    }
-    if ENCODINGS_KLUCZE.contains(&ext.as_str()) {
-        let (_, e) = podziel_rozszerzenie(&baza);
-        ext = e;
-    }
-    MIME_MAPA.get(&ext.to_lowercase()).cloned()
-}
 
 #[cfg(test)]
 mod testy {
