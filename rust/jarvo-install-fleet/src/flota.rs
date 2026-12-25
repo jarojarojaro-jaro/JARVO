@@ -1226,7 +1226,7 @@ impl<'a> Flota<'a> {
 
     fn wlacz_w_hoscie(&mut self, nazwa: &str) -> Result<(), Blad> {
         let config = self.dane.join("config.yaml");
-        let (wlaczone, wylaczone) = operacje::wlaczone(&config);
+        let (wlaczone, wylaczone) = operacje::wlaczone(&config)?;
         if wlaczone.iter().any(|x| x == nazwa) && !wylaczone.iter().any(|x| x == nazwa) {
             return Ok(());
         }
@@ -1240,7 +1240,7 @@ impl<'a> Flota<'a> {
             ],
             false,
         )?;
-        let (wlaczone, wylaczone) = operacje::wlaczone(&config);
+        let (wlaczone, wylaczone) = operacje::wlaczone(&config)?;
         if kod != 0 || !wlaczone.iter().any(|x| x == nazwa) || wylaczone.iter().any(|x| x == nazwa) {
             let linie = operacje::enable_plugin(&config, nazwa)?;
             self.wypisz_pomocnika(&linie)?;
@@ -1256,17 +1256,17 @@ impl<'a> Flota<'a> {
         Ok(())
     }
 
-    fn w_buildzie(&mut self, agent: &str) -> Vec<String> {
+    fn w_buildzie(&mut self, agent: &str) -> Result<Vec<String>, Blad> {
         if let Some(v) = self.w_buildzie_cache.get(agent) {
-            return v.clone();
+            return Ok(v.clone());
         }
-        let (wlaczone, _) = operacje::wlaczone(&self.build.join("profiles").join(agent).join("config.yaml"));
+        let (wlaczone, _) = operacje::wlaczone(&self.build.join("profiles").join(agent).join("config.yaml"))?;
         self.w_buildzie_cache.insert(agent.to_owned(), wlaczone.clone());
-        wlaczone
+        Ok(wlaczone)
     }
 
     fn wszystkie_wtyczki(&mut self) -> Result<(), Blad> {
-        let host_build = operacje::wlaczone(&self.build.join("host").join("config.yaml")).0;
+        let host_build = operacje::wlaczone(&self.build.join("host").join("config.yaml"))?.0;
         for nazwa in WTYCZKI {
             if !self.build.join("plugins").join(nazwa).is_dir() {
                 continue;
@@ -1279,7 +1279,7 @@ impl<'a> Flota<'a> {
             }
             if !TYLKO_PANEL.contains(&nazwa) {
                 for agent in self.agenci.clone() {
-                    let w_buildzie = self.w_buildzie(&agent);
+                    let w_buildzie = self.w_buildzie(&agent)?;
                     if WE_WSZYSTKICH.contains(&nazwa) || w_buildzie.iter().any(|x| x.as_str() == nazwa) {
                         let rodzaj = self.dowiaz(nazwa, &agent)?;
                         if !matches!(self.dowiazania.get(&agent), Some(Value::Object(_))) {

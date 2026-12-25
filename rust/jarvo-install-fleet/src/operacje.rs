@@ -34,14 +34,10 @@ fn lista_str(v: Option<&Value>) -> Vec<String> {
 }
 
 /// Włączone i wyłączone wtyczki z `config.yaml` (`plugins.enabled`, `plugins.disabled`).
-pub fn wlaczone(config: &Path) -> (Vec<String>, Vec<String>) {
-    let Ok(mapa) = yaml::wczytaj_mape(config) else {
-        return (Vec::new(), Vec::new());
-    };
-    let Some(Value::Object(wtyczki)) = mapa.get("plugins") else {
-        return (Vec::new(), Vec::new());
-    };
-    (lista_str(wtyczki.get("enabled")), lista_str(wtyczki.get("disabled")))
+pub fn wlaczone(config: &Path) -> Result<(Vec<String>, Vec<String>), Blad> {
+    let mapa = yaml::wczytaj_mape(config)?;
+    let lista = |klucz: &str| lista_str(mapa.get("plugins").and_then(|w| w.get(klucz)));
+    Ok((lista("enabled"), lista("disabled")))
 }
 
 fn wezel_mut<'a>(mapa: &'a mut Map<String, Value>, sciezka: &[&str]) -> &'a mut Map<String, Value> {
@@ -853,4 +849,26 @@ pub fn install_themes(repo: &Path, home: &Path) -> Result<Vec<String>, Blad> {
         linia.push_str(&format!(", domyślny: {default}"));
     }
     Ok(vec![linia])
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn wtyczki_z_uszkodzonego_configu_to_blad_a_nie_pusta_lista() {
+        let kat = tempfile::tempdir().unwrap();
+        let config = kat.path().join("config.yaml");
+        let nic = (Vec::new(), Vec::new());
+        assert_eq!(wlaczone(&config).unwrap(), nic, "brak pliku");
+        fs::write(&config, "model: x\n").unwrap();
+        assert_eq!(wlaczone(&config).unwrap(), nic, "bez wtyczek");
+        fs::write(&config, "plugins:\n  enabled: [jarvo-hq]\n  disabled: [stara]\n").unwrap();
+        assert_eq!(
+            wlaczone(&config).unwrap(),
+            (vec!["jarvo-hq".to_owned()], vec!["stara".to_owned()])
+        );
+        fs::write(&config, "plugins:\n  enabled: [jarvo-hq\n").unwrap();
+        assert!(wlaczone(&config).is_err());
+    }
 }
