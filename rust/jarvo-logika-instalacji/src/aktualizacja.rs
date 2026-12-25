@@ -20,6 +20,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use rusqlite::types::ValueRef;
 use serde_json::{Map, Number, Value, json};
 
+use crate::instalator::SWIEZE_S;
 use crate::pobieracz;
 use crate::srodowisko;
 use jarvo_fundament::blad::{Blad, Rodzaj};
@@ -1661,8 +1662,9 @@ fn zbierz_sha256(v: &Value, wynik: &mut HashSet<String>) {
     }
 }
 
-/// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran.
-pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
+/// `stare_archiwa`: pliki w `<cache>/pobrane` nieznane manifestowi i resztki pobran, poza swiezymi (`SWIEZE_S`), ktore
+/// moze wlasnie pobierac inny proces.
+pub fn stare_archiwa(u: &Uklad, app: &Path, teraz: f64) -> Vec<PathBuf> {
     let lock_path = crate::manifest::sciezka_locka(app);
     let dane = match przenosne::czytaj_tekst(&lock_path, przenosne::Kodowanie::Utf8, 10) {
         Ok(d) => d,
@@ -1699,7 +1701,13 @@ pub fn stare_archiwa(u: &Uklad, app: &Path) -> Vec<PathBuf> {
             && znaki[6..46]
                 .iter()
                 .all(|z| z.is_ascii_digit() || ('a'..='f').contains(z));
-        if (szesnastka && !znany) || archiwum || nazwa.ends_with(".czesc") {
+        let stary = wpis
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .is_some_and(|t| teraz - t.as_secs_f64() >= SWIEZE_S);
+        if stary && ((szesnastka && !znany) || archiwum || nazwa.ends_with(".czesc")) {
             wynik.push(system::pathlib(wpis.path().as_os_str()));
         }
     }
@@ -2191,16 +2199,31 @@ pub fn sprzataj(
         Some(a) => a.to_path_buf(),
         None => ctx.d.katalog_aplikacji(u)?,
     };
-    for p in stare_archiwa(u, &app_path) {
-        if let Ok(meta) = fs::metadata(&p) {
-            let bajty = meta.len() as i64;
-            if fs::remove_file(&p).is_ok() {
-                zwolnione += bajty;
-                if let Some(Value::Array(lista_u)) = wynik.get_mut("usuniete") {
-                    lista_u.push(Value::String(tekst_sciezki(&p)));
+    let teraz = ctx.d.teraz()?;
+    let zamek = Zamek::new(&sciezka_join(&u.stan, crate::przy_uzyciu::ZAMEK), false);
+    let blokada = {
+        let pr = &mut *ctx.przerwanie;
+        zamek.zajmij(&mut || pr())
+    };
+    match blokada {
+        Ok(_blokada) => {
+            for p in stare_archiwa(u, &app_path, teraz) {
+                if let Ok(meta) = fs::metadata(&p) {
+                    let bajty = meta.len() as i64;
+                    if fs::remove_file(&p).is_ok() {
+                        zwolnione += bajty;
+                        if let Some(Value::Array(lista_u)) = wynik.get_mut("usuniete") {
+                            lista_u.push(Value::String(tekst_sciezki(&p)));
+                        }
+                    }
                 }
             }
         }
+        Err(e) if przenosne::zajety(&e) => log(
+            "archiwa w <cache>/pobrane zostają do następnej aktualizacji: trwa instalacja narzędzia przy pierwszym \
+             użyciu",
+        )?,
+        Err(e) => return Err(BladAkt::Blad(e)),
     }
     wynik.insert(
         "zwolnione_mb".into(),
@@ -6032,6 +6055,51 @@ mod testy {
             logi.iter().any(|l| l.contains(&tekst_sciezki(&nieczytelny))),
             "{logi:?}"
         );
+    }
+
+    #[test]
+    fn sprzatanie_archiwow_omija_trwajace_pobieranie() {
+        let (_k, u) = nowy_uklad();
+        let app = app_z_wersja(&u, "nowa", &sha('3'));
+        zapisz(&u.program.join("current.json"), &json!({"app": app}).to_string());
+        zapisz(&crate::manifest::sciezka_locka(&app), "{}");
+        let pobrane = u.cache.join("pobrane");
+        let swieze = [
+            pobrane.join("0123456789abcdef-a.zip.czesc"),
+            pobrane.join(format!("jarvo-{}.tar.gz", sha('4'))),
+        ];
+        let stary = pobrane.join("0123456789abcdef-b.zip.czesc");
+        let odloz_stary = || {
+            zapisz(&stary, "x");
+            let dawno = SystemTime::now() - Duration::from_secs(7200);
+            let plik = File::options().write(true).open(&stary).unwrap();
+            plik.set_modified(dawno).unwrap();
+        };
+        let sprzatnij = || {
+            let mut d = TestD::nowy();
+            d.teraz = teraz_epoch();
+            let mut pr = || Ok(());
+            let mut ctx = Kontekst {
+                d: &mut d,
+                przerwanie: &mut pr,
+            };
+            let mut log = |_t: &str| -> Result<(), BladAkt> { Ok(()) };
+            sprzataj(&mut ctx, &u, &mut TestZ::nowe(), &mut log, Some(&app), None).unwrap();
+        };
+        for p in &swieze {
+            zapisz(p, "x");
+        }
+        odloz_stary();
+        sprzatnij();
+        assert!(!stary.exists());
+        for p in &swieze {
+            assert!(p.exists(), "świeży plik usunięty: {}", p.display());
+        }
+        odloz_stary();
+        let zamek = Zamek::new(&u.stan.join(crate::przy_uzyciu::ZAMEK), false);
+        let _blokada = zamek.zajmij(&mut || Ok(())).unwrap();
+        sprzatnij();
+        assert!(stary.exists(), "inny proces właśnie instaluje narzędzie");
     }
 
     #[test]
