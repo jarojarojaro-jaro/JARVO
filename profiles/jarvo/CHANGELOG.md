@@ -73,6 +73,7 @@
 - Edytor filmu oddaje pamięć miniatur i fal dźwięku po zamknięciu, więc karta nie puchnie po kilku filmach.
 - Edytor filmu: odsłuch „Czysty głos” milknie razem z zamknięciem edytora.
 - Edytor filmu: wycięcie pauz i wtrąceń z osi zabiera też głos przypięty do obrazu, więc dźwięk nie rozjeżdża się z filmem.
+- Edytor filmu: „Wytnij pauzy” z kilkoma pauzami w jednym ujęciu nie kasuje już napisów i nie przesuwa muzyki, uwag ani podświetlanych słów.
 - Edytor filmu: po zmianie tempa klipu karaoke w podglądzie i w filmie dalej podświetla słowo, które właśnie słychać.
 - Edytor filmu: podzielony napis karaoke w drugiej części podświetla dalej właściwe słowo, a nie znów pierwsze.
 - Podłączenie serwera lokalnego i aktualizacja nie zabierają już agentom klucza o nietypowej nazwie (np. `FOO_TOKEN`), który dostali wcześniej.

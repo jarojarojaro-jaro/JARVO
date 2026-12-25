@@ -3897,32 +3897,30 @@ fn mapuj_czas(t: f64, l0: &[(Dane, f64, f64)], l1: &[(Dane, f64, f64)], ids0: &[
         return tot1;
     };
     let u = float_or(c0.get("in"), 0.0) + (t - a0) * speed_or1(c0);
-    let trafia = |s: &(Dane, f64, f64)| -> bool {
-        let c = &s.0;
-        let same_src = match (c.get("src"), c0.get("src")) {
-            (Some(a), Some(b)) => a.rownosc(b),
-            (None, None) => true,
-            _ => false,
-        };
-        same_src && float_or(c.get("in"), 0.0) - 1e-6 <= u && u <= float_or(c.get("out"), 0.0) + 1e-6
+    let ten_plik = |c: &Dane| match (c.get("src"), c0.get("src")) {
+        (Some(a), Some(b)) => a.rownosc(b),
+        (None, None) => true,
+        _ => false,
     };
-    let same = l1.iter().find(|s| opcje_rowne(s.0.get("id"), c0.get("id")));
-    let s1 = same.filter(|s| trafia(s)).or_else(|| {
-        l1.iter().find(|s| {
-            let id = s.0.get("id");
-            let w_ids0 = id.is_some_and(|x| ids0.iter().any(|y| y.rownosc(x)));
-            !w_ids0 && trafia(s)
-        })
-    });
+    let nowy = |c: &Dane| !c.get("id").is_some_and(|x| ids0.iter().any(|y| y.rownosc(x)));
+    let trafia =
+        |c: &Dane| ten_plik(c) && float_or(c.get("in"), 0.0) - 1e-6 <= u && u <= float_or(c.get("out"), 0.0) + 1e-6;
+    // pocięty klip: stare id ma tylko pierwszy kawałek, następne stoją zaraz za nim
+    let kawalki = match l1.iter().position(|s| opcje_rowne(s.0.get("id"), c0.get("id"))) {
+        Some(p) => {
+            let nowe = l1[p + 1..].iter().take_while(|s| ten_plik(&s.0) && nowy(&s.0)).count();
+            &l1[p..=p + nowe]
+        }
+        None => &[],
+    };
+    let s1 = (kawalki.iter().find(|s| trafia(&s.0))).or_else(|| l1.iter().find(|s| nowy(&s.0) && trafia(&s.0)));
     if let Some(s1) = s1 {
         return s1.1 + (u - float_or(s1.0.get("in"), 0.0)) / speed_or1(&s1.0);
     }
-    if let Some(same) = same {
-        return if u < float_or(same.0.get("in"), 0.0) {
-            same.1
-        } else {
-            same.2
-        };
+    // wycięty fragment klipu: na koniec kawałka tuż przed nim
+    if let Some(pierwszy) = kawalki.first() {
+        let przed = kawalki.iter().rfind(|s| float_or(s.0.get("in"), 0.0) <= u);
+        return przed.map_or(pierwszy.1, |s| s.2);
     }
     l0.iter()
         .skip(i + 1)
@@ -10190,6 +10188,105 @@ mod testy {
                 .map(|w| [float_or(w.first(), 9.0), float_or(w.get(1), 9.0)])
                 .collect();
             assert_eq!(w, [[-1.0, -0.5], [-0.2, 0.4], [0.5, 1.0]], "{klipy}");
+        }
+    }
+
+    /// Te same liczby co test „dwa i trzy cięcia w jednym klipie” w tests/js/hq_front.test.cjs.
+    #[test]
+    fn remap_times_kilka_ciec_w_jednym_klipie() {
+        // (klipy przed, klipy po, chwila muzyki i uwagi, blok typografii, napisy, wynik w tej samej kolejności)
+        let przypadki = [
+            (
+                r#"[["a","f",0,20,1]]"#,
+                r#"[["a","f",0,5,1],["a1","f",8,12,1],["a2","f",15,20,1]]"#,
+                (13.0, 9.0),
+                ([13.0, 17.0], [9.0, 11.0]),
+                r#"[["koniec",9,13,[[0,1,"raz"],[3.5,3.8,"yyy"]]],["start",13,17,[[0.5,1,"yyy"],[2.5,3,"dwa"]]],["oba",6,14,[]],["caly",13,14,[]]]"#,
+                r#"[["koniec",6,9,[[0,1,"raz"],[3,3,"yyy"]]],["start",9,11,[[0,0,"yyy"],[0.5,1,"dwa"]]],["oba",5,9,[]]]"#,
+            ),
+            (
+                r#"[["a","f",0,20,1]]"#,
+                r#"[["a","f",0,5,1],["a1","f",8,12.9,1],["a2","f",13.5,20,1]]"#,
+                (13.0, 9.9),
+                ([12.0, 14.5], [9.0, 10.9]),
+                r#"[["k",12,14.5,[[0,0.8,"raz"],[1,1.4,"yyy"],[1.6,2,"dwa"]]]]"#,
+                r#"[["k",9,10.9,[[0,0.8,"raz"],[0.9,0.9,"yyy"],[1,1.4,"dwa"]]]]"#,
+            ),
+            (
+                r#"[["p","g",0,4,1],["a","f",10,50,2]]"#,
+                r#"[["p","g",0,4,1],["a","f",10,14,2],["a1","f",18,26,2],["a2","f",30,38,2],["a3","f",42,50,2]]"#,
+                (19.0, 14.0),
+                ([13.0, 16.0], [10.0, 12.0]),
+                r#"[["koniec",10,13,[[0,1,"raz"],[2.5,2.8,"yyy"]]],["start",13,16,[]],["trzecie",19,22,[]],["oba",7,19,[]],["caly",12.5,13.5,[]]]"#,
+                r#"[["koniec",8,10,[[0,1,"raz"],[2,2,"yyy"]]],["start",10,12,[]],["trzecie",14,16,[]],["oba",6,14,[]]]"#,
+            ),
+            (
+                r#"[["a","f",0,20,1]]"#,
+                r#"[["a","f",3,8,1],["a1","f",10,20,1]]"#,
+                (1.0, 0.0),
+                ([1.0, 9.0], [0.0, 5.0]),
+                r#"[["start",1,5,[]],["koniec",6,9,[]]]"#,
+                r#"[["start",0,2,[]],["koniec",3,5,[]]]"#,
+            ),
+            (
+                r#"[["a","f",0,10,1],["b","f",0,10,1]]"#,
+                r#"[["a","f",0,2,1],["a1","f",3,6,1],["a2","f",7,10,1],["b","f",0,2,1],["b1","f",3,6,1],["b2","f",7,10,1]]"#,
+                (16.5, 13.0),
+                ([16.5, 18.0], [13.0, 14.0]),
+                r#"[["start",16.5,18,[]],["koniec",14,16.5,[]]]"#,
+                r#"[["start",13,14,[]],["koniec",11,13,[]]]"#,
+            ),
+        ];
+        let krotki = |tekst: &str, pola: &[&str]| -> Dane {
+            let lista = d(tekst).as_lista().unwrap().clone();
+            Dane::List(
+                (lista.iter())
+                    .map(|k| {
+                        let mut x = Dane::pusty();
+                        for (pole, v) in pola.iter().zip(k.as_lista().unwrap()) {
+                            x.set(pole, v.clone());
+                        }
+                        x
+                    })
+                    .collect(),
+            )
+        };
+        let liczba = |x: &Dane, pole: &str| float_or(x.get(pole), -99.0);
+        let napisy = |x: &Dane| -> Vec<String> {
+            (x.as_lista().unwrap().iter())
+                .map(|t| {
+                    let slowa: Vec<[f64; 2]> = (t.get("words").and_then(Dane::as_lista).unwrap().iter())
+                        .map(|w| w.jako_lista().unwrap())
+                        .map(|w| [float_or(w.first(), -99.0), float_or(w.get(1), -99.0)])
+                        .collect();
+                    let id = t.get("id").unwrap().tekst();
+                    format!("{id} {} {} {slowa:?}", liczba(t, "start"), liczba(t, "end"))
+                })
+                .collect()
+        };
+        const KLIP: [&str; 5] = ["id", "src", "in", "out", "speed"];
+        const NAPIS: [&str; 4] = ["id", "start", "end", "words"];
+        for (przed, po, (chwila, chwila_po), (blok, blok_po), teksty, teksty_po) in przypadki {
+            let mut p0 = d(&format!(
+                r#"{{"audio":[{{"id":"m","start":{chwila},"in":0,"out":4}}],"notes":[{{"id":"n","t":{chwila}}}],
+                "typo":{{"bloki":[{{"id":"b","start":{},"end":{},"slowa":[]}}]}}}}"#,
+                blok[0], blok[1]
+            ));
+            p0.set("clips", krotki(przed, &KLIP));
+            p0.set("texts", krotki(teksty, &NAPIS));
+            let mut p1 = p0.clone();
+            p1.set("clips", krotki(po, &KLIP));
+            let out = remap_times(&p0, &p1);
+            assert_eq!(
+                napisy(out.get("texts").unwrap()),
+                napisy(&krotki(teksty_po, &NAPIS)),
+                "{po}"
+            );
+            let pierwszy = |x: &Dane, pole: &str| x.get(pole).and_then(Dane::as_lista).unwrap()[0].clone();
+            assert_eq!(liczba(&pierwszy(&out, "audio"), "start"), chwila_po, "muzyka: {po}");
+            assert_eq!(liczba(&pierwszy(&out, "notes"), "t"), chwila_po, "uwaga: {po}");
+            let b = pierwszy(out.get("typo").unwrap(), "bloki");
+            assert_eq!([liczba(&b, "start"), liczba(&b, "end")], blok_po, "typografia: {po}");
         }
     }
 
