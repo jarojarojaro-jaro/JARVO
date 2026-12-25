@@ -298,6 +298,15 @@ const TEKSTY: &[(&str, &str)] = &[
         "Hermes has no Python ({0}): the installation is incomplete. Run it again.",
     ),
     ("Nie uruchomię {}: {}", "Can't start {0}: {1}"),
+    (
+        "budowa floty: brak końca po {} min",
+        "building the agents didn't finish within {0} min",
+    ),
+    (
+        "instalacja floty: brak końca po {} min",
+        "installing the agents didn't finish within {0} min",
+    ),
+    ("{}: brak końca po {} min", "{0} didn't finish within {1} min"),
     // start
     (
         "serwis Jarva nie działa ({}), więc panel {} nie wstanie. {}",

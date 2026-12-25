@@ -8,6 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::LazyLock;
+use std::time::Duration;
 
 use flate2::Compression;
 use flate2::GzBuilder;
@@ -18,8 +19,8 @@ use sha2::{Digest, Sha256};
 use jarvo_fundament::blad::{Blad, Rodzaj};
 use jarvo_fundament::json::{dumps, tekst_pythona};
 use jarvo_fundament::przenosne::{self, Kodowanie};
-use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie as linie_pythona;
+use jarvo_fundament::{proces, system};
 
 use crate::yaml;
 
@@ -405,6 +406,10 @@ impl Env {
     }
 }
 
+/// Limit jednego programu w budowie (git, Python Hermesa). Pobranie źródła na wolnym łączu trwa minuty, a program,
+/// który stoi pół godziny, już nie skończy i zatrzymałby instalację na zawsze.
+pub const CZAS_PROCESU: Duration = Duration::from_secs(30 * 60);
+
 /// `subprocess.run` bez powłoki z przechwyceniem wyjścia i środowiskiem `env`.
 pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, env: &Env) -> Result<Output, Blad> {
     let mut cmd = Command::new(program);
@@ -416,8 +421,22 @@ pub fn uruchom_program(program: &str, argumenty: &[String], cwd: Option<&Path>, 
     for (k, v) in env.iter() {
         cmd.env(k, v);
     }
-    cmd.stdin(Stdio::null());
-    cmd.output().map_err(|e| Blad::systemu(e, Path::new(program)))
+    // Repozytorium, którego nie ma, to błąd, a nie pytanie o hasło, na które przy budowie nikt nie odpowie.
+    cmd.env("GIT_TERMINAL_PROMPT", "0");
+    wyjscie_w_limicie(&mut cmd, CZAS_PROCESU)
+}
+
+/// Wyjście programu bez wejścia; po limicie giną też jego procesy potomne.
+pub fn wyjscie_w_limicie(cmd: &mut Command, limit: Duration) -> Result<Output, Blad> {
+    let wynik = proces::proba(cmd.stdin(Stdio::null()), limit);
+    let program = Path::new(cmd.get_program());
+    wynik.map_err(|e| Blad::systemu(e, program))?.ok_or_else(|| {
+        let nazwa = system::nazwa(program).to_string_lossy();
+        Blad::komunikat(
+            Rodzaj::Timeout,
+            format!("{nazwa}: brak końca po {} min", limit.as_secs() / 60),
+        )
+    })
 }
 
 /// `_git` z `jarvo skrypt build`: `git …` z przechwyconym wyjściem (kod wyjścia sprawdza wołający).
@@ -510,4 +529,21 @@ pub fn jednolinijkowy(v: &Value) -> String {
         .filter(|x| !x.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn zawieszony_program_budowy_konczy_sie_w_limicie() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "sleep 8 & wait"]);
+        let start = Instant::now();
+        let blad = wyjscie_w_limicie(&mut cmd, Duration::from_millis(300)).unwrap_err();
+        assert!(start.elapsed() < Duration::from_secs(4));
+        assert!(blad.to_string().starts_with("sh: brak końca po"), "{blad}");
+    }
 }

@@ -1,7 +1,7 @@
 //! Proces z własnym drzewem. Limit i przerwanie obejmują też potoki odziedziczone przez potomków.
 
 use std::collections::VecDeque;
-use std::io::{self, BufRead, Read};
+use std::io::{self, BufRead, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::{LazyLock, mpsc};
@@ -51,7 +51,74 @@ struct Drzewo {
     dziecko: Child,
     #[cfg(windows)]
     zadanie: std::os::windows::io::OwnedHandle,
+    #[cfg(unix)]
+    _sygnaly: grupy::Wpis,
     zakonczone: bool,
+}
+
+/// Ctrl+C z terminala trafia tylko do grupy programu, a polecenia mają własne. Program z domyślną obsługą sygnału
+/// (instalator) ginął więc sam, a `git`, `uv` albo `pnpm` pracowały dalej. Program z własną obsługą sygnału kończy
+/// polecenia przez `przerwanie`, dlatego tu nic się dla niego nie zmienia.
+#[cfg(unix)]
+mod grupy {
+    use std::sync::atomic::{AtomicI32, Ordering};
+
+    static GRUPY: [AtomicI32; 64] = [const { AtomicI32::new(0) }; 64];
+
+    /// Miejsce grupy w spisie, zwalniane razem z poleceniem.
+    pub(super) struct Wpis(Option<&'static AtomicI32>);
+
+    impl Wpis {
+        pub(super) fn nowy(pid: u32) -> Self {
+            for sygnal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
+                if obsluga(sygnal) == Some(libc::SIG_DFL) {
+                    // SAFETY: `zakoncz` woła tylko funkcje dozwolone w obsłudze sygnału.
+                    unsafe { libc::signal(sygnal, zakoncz as *const () as libc::sighandler_t) };
+                }
+            }
+            let wolne = |g: &&AtomicI32| {
+                g.compare_exchange(0, pid as i32, Ordering::SeqCst, Ordering::SeqCst)
+                    .is_ok()
+            };
+            Wpis(GRUPY.iter().find(wolne))
+        }
+    }
+
+    impl Drop for Wpis {
+        fn drop(&mut self) {
+            if let Some(g) = self.0 {
+                g.store(0, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn obsluga(sygnal: libc::c_int) -> Option<libc::sighandler_t> {
+        // SAFETY: `sigaction` bez nowej akcji tylko odczytuje obecną do struktury na stosie.
+        unsafe {
+            let mut akcja: libc::sigaction = std::mem::zeroed();
+            (libc::sigaction(sygnal, std::ptr::null(), &mut akcja) == 0).then_some(akcja.sa_sigaction)
+        }
+    }
+
+    /// Zabija grupy poleceń i kończy program tym samym sygnałem, czyli tak, jak skończyłby się bez tej obsługi.
+    extern "C" fn zakoncz(sygnal: libc::c_int) {
+        // Obsługa założona później (np. przez tokio) może wołać poprzednią: wtedy o końcu programu decyduje tamta.
+        if obsluga(sygnal) != Some(zakoncz as *const () as libc::sighandler_t) {
+            return;
+        }
+        for g in &GRUPY {
+            let pid = g.load(Ordering::SeqCst);
+            if pid > 0 {
+                // SAFETY: lider tej grupy to proces uruchomiony przez `Drzewo::start`.
+                unsafe { libc::killpg(pid, libc::SIGKILL) };
+            }
+        }
+        // SAFETY: obie funkcje są dozwolone w obsłudze sygnału.
+        unsafe {
+            libc::signal(sygnal, libc::SIG_DFL);
+            libc::raise(sygnal);
+        }
+    }
 }
 
 impl Drzewo {
@@ -77,8 +144,10 @@ impl Drzewo {
             if dziecko.is_err() && std::path::Path::new(cmd.get_program()).is_absolute() {
                 std::fs::metadata(cmd.get_program())?;
             }
+            let dziecko = dziecko?;
             Ok(Self {
-                dziecko: dziecko?,
+                _sygnaly: grupy::Wpis::nowy(dziecko.id()),
+                dziecko,
                 zakonczone: false,
             })
         }
@@ -154,9 +223,14 @@ pub fn wynik<E>(
         Ok(d) => d,
         Err(e) => return Ok(Err(e)),
     };
+    let potoki = potoki(&mut drzewo);
+    zbierz(drzewo, potoki, limit, po_wyjsciu, przerwanie, sen)
+}
+
+fn potoki(drzewo: &mut Drzewo) -> (Odczyt, Option<Odczyt>) {
     let out = czytaj(drzewo.dziecko.stdout.take().unwrap());
     let err = czytaj(drzewo.dziecko.stderr.take().unwrap());
-    zbierz(drzewo, (out, Some(err)), limit, po_wyjsciu, przerwanie, sen)
+    (out, Some(err))
 }
 
 /// Jak `wynik`, ale oba strumienie trafiają do `stdout` w kolejności zapisu.
@@ -207,11 +281,17 @@ fn zbierz<E>(
             Ok(None) => {}
             Err(e) => return Ok(Err(e)),
         }
-        if start.elapsed() >= limit {
+        let uplynelo = start.elapsed();
+        if uplynelo >= limit {
             return Ok(Ok(None));
         }
-        sen(0.001)?;
+        sen(takt(uplynelo).min(limit - uplynelo).as_secs_f64())?;
     }
+}
+
+/// Krótkie polecenie sprawdzane co 1 ms, długie co 50 ms: koniec widać najwyżej o jedną dziesiątą czasu za późno.
+fn takt(uplynelo: Duration) -> Duration {
+    (uplynelo / 10).clamp(Duration::from_millis(1), Duration::from_millis(50))
 }
 
 pub fn spij<E>(s: f64) -> Result<(), E> {
@@ -221,6 +301,17 @@ pub fn spij<E>(s: f64) -> Result<(), E> {
 
 pub fn proba(cmd: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
     wynik::<io::Error>(cmd, limit, false, None, &mut || Ok(()), &mut spij)?
+}
+
+/// Jak `proba`, ale program dostaje `dane` na wejście.
+pub fn proba_z_wejsciem(cmd: &mut Command, dane: Vec<u8>, limit: Duration) -> io::Result<Option<Output>> {
+    cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut drzewo = Drzewo::start(cmd, false)?;
+    let mut wejscie = drzewo.dziecko.stdin.take().unwrap();
+    // Program może skończyć się przed końcem danych; wtedy liczy się jego kod, nie błąd zapisu.
+    thread::spawn(move || wejscie.write_all(&dane));
+    let potoki = potoki(&mut drzewo);
+    zbierz::<io::Error>(drzewo, potoki, limit, None, &mut || Ok(()), &mut spij)?
 }
 
 fn czytaj_linie(mut r: impl Read, tx: mpsc::Sender<io::Result<String>>) {
@@ -459,5 +550,70 @@ mod testy {
             ]
         );
         assert_eq!(log, [&ogon[..6], &ogon[8..]].concat());
+    }
+
+    /// Pół sekundy czekania to dawniej ok. 450 pobudek, a przy budzeniu Komputera czeka się do 200 s.
+    #[cfg(unix)]
+    #[test]
+    fn czekanie_na_proces_nie_budzi_co_milisekunde() {
+        let mut cmd = Command::new("sleep");
+        cmd.arg("0.5");
+        let mut pobudki = 0;
+        let mut sen = |s: f64| {
+            pobudki += 1;
+            spij::<Blad>(s)
+        };
+        let limit = Duration::from_secs(20);
+        let out = wynik::<Blad>(&mut cmd, limit, false, None, &mut || Ok(()), &mut sen);
+        assert!(out.unwrap().unwrap().unwrap().status.success());
+        assert!(pobudki < 100, "{pobudki} pobudek w pół sekundy");
+    }
+
+    /// Program z domyślną obsługą Ctrl+C (jak `jarvo install`) uruchamia sam siebie, a w środku polecenie. Czytelnikami
+    /// potoku wejścia są tylko one, więc zapis pada dopiero, gdy nie żyje żadne z nich.
+    #[cfg(unix)]
+    #[test]
+    fn ctrl_c_konczy_tez_polecenie() {
+        use std::os::unix::process::ExitStatusExt;
+        const PLIK: &str = "JARVO_TEST_CTRL_C";
+        if let Some(plik) = std::env::var_os(PLIK) {
+            // SAFETY: domyślna obsługa; polecenie w tle powłoki dziedziczy ignorowanie Ctrl+C.
+            unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
+            let mut cmd = Command::new("sh");
+            cmd.args(["-c", "echo $$ > \"$0\"; sleep 60"]).arg(plik);
+            let _ = proba(&mut cmd, Duration::from_secs(60));
+            return;
+        }
+        let k = crate::testowe::Katalog::nowy();
+        let plik = k.sciezka().join("pid");
+        let mut program = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "proces::testy::ctrl_c_konczy_tez_polecenie"])
+            .env(PLIK, &plik)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let polecenie = czekaj_az(|| std::fs::read_to_string(&plik).ok()?.trim().parse::<i32>().ok()).unwrap();
+        // SAFETY: sygnał do własnego procesu potomnego.
+        unsafe { libc::kill(program.id() as i32, libc::SIGINT) };
+        let mut wejscie = program.stdin.take().unwrap();
+        assert_eq!(program.wait().unwrap().signal(), Some(libc::SIGINT));
+        let skonczone = czekaj_az(|| wejscie.write_all(b"x").is_err().then_some(()));
+        // SAFETY: sprząta grupę polecenia z tego testu.
+        unsafe { libc::killpg(polecenie, libc::SIGKILL) };
+        assert!(skonczone.is_some(), "polecenie żyje po Ctrl+C");
+    }
+
+    #[cfg(unix)]
+    fn czekaj_az<T>(mut gotowe: impl FnMut() -> Option<T>) -> Option<T> {
+        let start = Instant::now();
+        loop {
+            let w = gotowe();
+            if w.is_some() || start.elapsed() > Duration::from_secs(10) {
+                return w;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
     }
 }

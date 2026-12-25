@@ -2617,6 +2617,23 @@ struct Stan {
     w_locie: Arc<TokioMutex<WLocieMap>>,
 }
 
+impl Stan {
+    fn nowy(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Lokalne) -> Self {
+        Stan {
+            rej: Arc::new(rej),
+            lokalne,
+            okna: Arc::new(Mutex::new(HashMap::new())),
+            omp_katalogi: Arc::new(Mutex::new(HashMap::new())),
+            omp_trwa: Arc::new(Mutex::new(HashSet::new())),
+            odswiezone: Arc::new(Mutex::new(HashMap::new())),
+            status_dostawcow: Arc::new(Mutex::new(HashMap::new())),
+            model_info_trwa: Arc::new(Mutex::new(HashSet::new())),
+            pomocnik: Arc::new(Mutex::new(PamiecPomocnika::default())),
+            w_locie: Arc::new(TokioMutex::new(HashMap::new())),
+        }
+    }
+}
+
 enum BladAkcji {
     Http(Response),
     Sqlite,
@@ -6010,6 +6027,20 @@ async fn opcje_startu(State(stan): State<Stan>, request: Request) -> Response {
     }
 }
 
+/// Odpowiedź komendy o tym kluczu, gdy już się wykonała.
+async fn powtorka(stan: &Stan, watek: &str, klucz: &str) -> Result<Option<Value>, Response> {
+    let home = stan.rej.home().to_path_buf();
+    let (watek, klucz) = (watek.to_owned(), klucz.to_owned());
+    let jest = w_tle(move || {
+        z_baza(&home, |db, _k| -> Result<Option<Map<String, Value>>, BladAkcji> {
+            Ok(db.wpis_po_kluczu_baza(db.polaczenie(), &watek, &klucz)?)
+        })
+    })
+    .await
+    .map_err(blad_z_akcji)?;
+    Ok(jest.map(|j| odpowiedz_powtorka(&j)))
+}
+
 async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
     let (czesci, cialo) = request.into_parts();
     let naglowki = czesci.headers;
@@ -6032,21 +6063,10 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
     if let Some(w) = watek_val
         && WATEK_RE.is_match(w)
     {
-        let home = stan.rej.home().to_path_buf();
-        let w_own = w.to_owned();
-        let klucz = body.klucz.clone();
-        let jest = w_tle(move || {
-            z_baza(&home, |db, _k| -> Result<Option<Map<String, Value>>, BladAkcji> {
-                Ok(db.wpis_po_kluczu_baza(db.polaczenie(), &w_own, &klucz)?)
-            })
-        })
-        .await;
-        let jest = match jest {
-            Ok(v) => v,
-            Err(e) => return blad_z_akcji(e),
-        };
-        if let Some(jest) = jest {
-            return crate::odpowiedz_json(200, &odpowiedz_powtorka(&jest));
+        match powtorka(&stan, w, &body.klucz).await {
+            Ok(None) => {}
+            Ok(Some(v)) => return crate::odpowiedz_json(200, &v),
+            Err(r) => return r,
         }
     }
     let agent_val = body.agent.as_deref().filter(|a| !a.is_empty());
@@ -6095,40 +6115,42 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
         .unwrap_or("")
         .to_owned();
     let klucz_w = (wid.clone(), body.klucz.clone());
-    let istniejacy = {
-        let g = stan.w_locie.lock().await;
-        g.get(&klucz_w).cloned()
-    };
-    if let Some(tx) = istniejacy {
-        let mut rx = tx.subscribe();
-        loop {
-            if let Some(v) = rx.borrow().as_ref().cloned() {
-                return match v {
-                    Ok(val) => crate::odpowiedz_json(200, &val),
-                    Err(()) => blad_wewnetrzny(),
-                };
-            }
-            if rx.changed().await.is_err() {
-                return blad_wewnetrzny();
-            }
-        }
-    }
-    let (tx, _rx) = watch::channel::<Option<Result<Value, ()>>>(None);
-    let tx = Arc::new(tx);
-    {
+    // Sprawdzenie i wpis pod jedną blokadą: dwa żądania z tym samym kluczem to jedna komenda.
+    let tx = Arc::new(watch::channel(None).0);
+    let istniejaca = {
         let mut g = stan.w_locie.lock().await;
-        g.insert(klucz_w.clone(), tx.clone());
-    }
-    let wynik = komenda_raz(&stan, &k, &body, &nazwa, &args, &polecenie, &wspolne).await;
-    let zapis = match &wynik {
-        Ok(v) => Ok(v.clone()),
-        Err(_) => Err(()),
+        let jest = g.get(&klucz_w).map(|tx| tx.subscribe());
+        if jest.is_none() {
+            g.insert(klucz_w.clone(), tx.clone());
+        }
+        jest
     };
-    let _ = tx.send(Some(zapis));
-    stan.w_locie.lock().await.remove(&klucz_w);
-    match wynik {
-        Ok(v) => crate::odpowiedz_json(200, &v),
-        Err(r) => r,
+    if let Some(mut trwa) = istniejaca {
+        return match trwa.wait_for(Option::is_some).await.map(|v| v.clone()) {
+            Ok(Some(Ok(wartosc))) => crate::odpowiedz_json(200, &wartosc),
+            _ => blad_wewnetrzny(),
+        };
+    }
+    // Osobne zadanie: zerwane połączenie nie przerywa komendy w połowie i nie zostawia jej „w toku” na zawsze.
+    let praca = tokio::spawn(async move {
+        let w_locie = stan.w_locie.clone();
+        let wynik = tokio::spawn(async move {
+            // Pierwsza komenda mogła skończyć się między sprawdzeniem na początku a wpisem w `w_locie`.
+            if let Some(v) = powtorka(&stan, &wid, &body.klucz).await? {
+                return Ok(v);
+            }
+            komenda_raz(&stan, &k, &body, &nazwa, &args, &polecenie, &wspolne).await
+        })
+        .await
+        .unwrap_or_else(|_| Err(blad_wewnetrzny()));
+        tx.send_replace(Some(wynik.as_ref().map(Value::clone).map_err(|_| ())));
+        w_locie.lock().await.remove(&klucz_w);
+        wynik
+    });
+    match praca.await {
+        Ok(Ok(v)) => crate::odpowiedz_json(200, &v),
+        Ok(Err(r)) => r,
+        Err(_) => blad_wewnetrzny(),
     }
 }
 
@@ -6136,18 +6158,7 @@ async fn komenda_route(State(stan): State<Stan>, request: Request) -> Response {
 /// `GET /rozmowy/{wid}/opcje` i `GET /opcje`.
 pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Lokalne) -> Router {
     let home = rej.home().to_path_buf();
-    let stan = Stan {
-        rej: Arc::new(rej),
-        lokalne,
-        okna: Arc::new(Mutex::new(HashMap::new())),
-        omp_katalogi: Arc::new(Mutex::new(HashMap::new())),
-        omp_trwa: Arc::new(Mutex::new(HashSet::new())),
-        odswiezone: Arc::new(Mutex::new(HashMap::new())),
-        status_dostawcow: Arc::new(Mutex::new(HashMap::new())),
-        model_info_trwa: Arc::new(Mutex::new(HashSet::new())),
-        pomocnik: Arc::new(Mutex::new(PamiecPomocnika::default())),
-        w_locie: Arc::new(TokioMutex::new(HashMap::new())),
-    };
+    let stan = Stan::nowy(rej, lokalne);
     let dane = zbierz_do_podgrzania(&home);
     przygotuj_cache_startowy(&stan, &dane);
     podgrzej_cache_w_tle(&stan, dane);
@@ -6157,4 +6168,96 @@ pub(crate) fn router(rej: crate::rejestr::Rejestr, lokalne: crate::lokalne::Loka
         .route("/rozmowy/{wid}/opcje", get(opcje_rozmowy))
         .route("/opcje", get(opcje_startu))
         .with_state(stan)
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+
+    /// Rozmowa z agentem omp, którego własna komenda `/licz` dopisuje linię i pracuje sekundę.
+    struct Proba {
+        kat: tempfile::TempDir,
+        stan: Stan,
+        watek: String,
+    }
+
+    impl Proba {
+        fn nowa() -> Self {
+            let kat = tempfile::tempdir_in(std::env::var("HOME").unwrap()).unwrap();
+            let p = |s: &str| kat.path().join(s);
+            std::fs::create_dir_all(p("jarvo/konfig")).unwrap();
+            std::fs::create_dir_all(p("sesje")).unwrap();
+            let skrypt = format!("echo x >> '{}'; sleep 1; echo policzone", p("ile").display());
+            let sesje = json!({"op": {"nazwa": "Operator", "skrzynka": p("skrzynka"), "panel": {"zaplecze": "omp",
+                "sesje": p("sesje"), "sesja": "01a13b13-14db", "komendy": {"licz": {"polecenie": ["sh", "-c", skrypt]}}}}});
+            std::fs::write(p("jarvo/konfig/sesje.json"), sesje.to_string()).unwrap();
+            let home = kat.path().to_path_buf();
+            let hub = crate::strumien::Hub::default();
+            let (_, lokalne) = crate::lokalne::router(home.clone(), hub.clone());
+            let brama = crate::brama::Brama::z_profilami(home.clone());
+            let rej = crate::rejestr::Rejestr::nowy(home, hub, brama, lokalne.clone());
+            rej.omp_synchronizuj();
+            let watek = {
+                let db = rej.db().unwrap();
+                vstr(db.rozmowca(db.polaczenie(), "s:op").unwrap().unwrap().get("watek_id"))
+            };
+            Proba {
+                kat,
+                stan: Stan::nowy(rej, lokalne),
+                watek,
+            }
+        }
+
+        fn wyslij(&self) -> tokio::task::JoinHandle<Response> {
+            let cialo = json!({"tekst": "/licz", "watek": self.watek, "klucz": "k1"}).to_string();
+            let zadanie = Request::builder()
+                .method("POST")
+                .header("content-type", "application/json")
+                .body(Body::from(cialo))
+                .unwrap();
+            tokio::spawn(komenda_route(State(self.stan.clone()), zadanie))
+        }
+
+        fn ile(&self) -> usize {
+            std::fs::read_to_string(self.kat.path().join("ile"))
+                .unwrap_or_default()
+                .lines()
+                .count()
+        }
+    }
+
+    async fn tresc(zadanie: tokio::task::JoinHandle<Response>) -> String {
+        let odp = tokio::time::timeout(Duration::from_secs(8), zadanie)
+            .await
+            .expect("komenda czeka bez końca")
+            .unwrap();
+        String::from_utf8(to_bytes(odp.into_body(), 1 << 20).await.unwrap().to_vec()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn po_zerwaniu_polaczenia_powtorka_dostaje_wynik_tej_samej_komendy() {
+        let p = Proba::nowa();
+        let zerwane = p.wyslij();
+        while p.ile() == 0 {
+            assert!(!zerwane.is_finished());
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        zerwane.abort();
+        let _ = zerwane.await;
+        assert!(tresc(p.wyslij()).await.contains("policzone"));
+        assert_eq!(p.ile(), 1);
+        assert!(p.stan.w_locie.lock().await.is_empty());
+    }
+
+    #[tokio::test]
+    async fn dwa_zadania_z_tym_samym_kluczem_to_jedna_komenda() {
+        let p = Proba::nowa();
+        // blokada trzyma oba żądania w tym samym miejscu, więc ruszają razem
+        let blokada = p.stan.w_locie.clone().lock_owned().await;
+        let (a, b) = (p.wyslij(), p.wyslij());
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        drop(blokada);
+        assert!(tresc(a).await.contains("policzone") && tresc(b).await.contains("policzone"));
+        assert_eq!(p.ile(), 1);
+    }
 }

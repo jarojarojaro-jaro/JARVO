@@ -853,14 +853,13 @@ fn uruchom_proces(
         cmd.stdin(Stdio::null());
         _guard = None;
     }
-    let mut sen = |s: f64| -> Result<(), Blad> { proces::spij(if limit == Duration::MAX { s.min(0.001) } else { s }) };
     let wynik = proces::wynik::<Blad>(
         cmd,
         limit,
         false,
         None,
         &mut || sprawdz_przerwanie(przerwanie),
-        &mut sen,
+        &mut proces::spij,
     )?;
     match wynik {
         Ok(Some(out)) => Ok(Some(WynikUruchomienia {

@@ -64,6 +64,14 @@
 - Nieudane wgranie albo cofnięcie strony też zostaje w dzienniku wgrywania, razem z przyczyną.
 - Udane wgranie strony nie jest zgłaszane jako błąd tylko dlatego, że połączenie z serwerem zamknęło się za późno.
 - Pobieranie działa też ze stron pod adresami 192.0.x.x, które dotąd Jarvo brał za sieć lokalną.
+- Komenda z rozmowy (np. `/compact`) kończy się i pokazuje wynik także po zerwanym połączeniu, a wysłana dwa razy wykonuje się raz.
+- Instalacja i `jarvo update` nie czekają bez końca na zawieszony program: po limicie mówią, co się nie skończyło.
+- Ctrl+C w instalacji kończy też pobieranie i budowanie, które wcześniej szły dalej w tle.
+- Konwerter i OCR kończą się w swoim limicie czasu razem z LibreOffice i Tesseractem, które wcześniej potrafiły zostać w tle.
+- Jarvo nie obciąża procesora, gdy czeka na inny program.
+- Zatrzymanie serwera nie czeka, aż Operator albo Kernel skończy turę: sesja zamyka się od razu, a wiadomości czekają w kolejce.
+- `jarvo uninstall` kończy się od razu po Ctrl+C, także przy pytaniu o zgodę i w połowie kasowania.
+- Zmiana modelu i poziomu myślenia tuż po sobie w jednej rozmowie zapisuje obie.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

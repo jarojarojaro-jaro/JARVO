@@ -12,9 +12,9 @@ use crate::transkrybuj::{TempDir, bez_zer, wypisz_stderr, wypisz_stdout};
 use std::collections::HashSet;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Command, Stdio};
 use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,7 @@ use serde_json::{Map, Number, Value, json};
 
 use jarvo_argumenty::{WynikSkryptu, parsuj_skrypt};
 use jarvo_fundament::json::{dumps, parsuj, prawdziwa, repr_float, tekst_pythona, zaokraglij};
-use jarvo_fundament::proces::{kod as kod_procesu, proba};
+use jarvo_fundament::proces::{kod as kod_procesu, proba, proba_z_wejsciem};
 use jarvo_fundament::sciezka::{nazwa_path, tekst_sciezki};
 use jarvo_fundament::tekst::{linie, zloz};
 use jarvo_fundament::system;
@@ -217,73 +217,6 @@ fn skroc_znaki(tekst: &str, ile: usize) -> String {
     tekst.chars().take(ile).collect()
 }
 
-fn uruchom_z_wejściem(mut polecenie: Command, dane: &[u8], limit: Duration) -> Result<Output, String> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        polecenie.process_group(0);
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        polecenie.creation_flags(0x0800_0000);
-    }
-    polecenie
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut dziecko = polecenie.spawn().map_err(|e| e.to_string())?;
-    let mut stdin = dziecko
-        .stdin
-        .take()
-        .ok_or_else(|| "brak wejścia procesu".to_owned())?;
-    let dane = dane.to_vec();
-    let pisanie = std::thread::spawn(move || {
-        let _ = stdin.write_all(&dane);
-    });
-    let mut stdout = dziecko
-        .stdout
-        .take()
-        .ok_or_else(|| "brak wyjścia procesu".to_owned())?;
-    let mut stderr = dziecko
-        .stderr
-        .take()
-        .ok_or_else(|| "brak błędów procesu".to_owned())?;
-    let czytaj_out = std::thread::spawn(move || {
-        let mut bufor = Vec::new();
-        let _ = stdout.read_to_end(&mut bufor);
-        bufor
-    });
-    let czytaj_err = std::thread::spawn(move || {
-        let mut bufor = Vec::new();
-        let _ = stderr.read_to_end(&mut bufor);
-        bufor
-    });
-    let start = Instant::now();
-    let status = loop {
-        match dziecko.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) => {
-                if start.elapsed() >= limit {
-                    let _ = dziecko.kill();
-                    let _ = dziecko.wait();
-                    return Err("timeout".to_owned());
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Err(e) => return Err(e.to_string()),
-        }
-    };
-    let _ = pisanie.join();
-    let stdout = czytaj_out.join().unwrap_or_default();
-    let stderr = czytaj_err.join().unwrap_or_default();
-    Ok(Output {
-        status,
-        stdout,
-        stderr,
-    })
-}
-
 fn uruchom_program(
     cmd: &[String],
     timeout_s: f64,
@@ -307,17 +240,11 @@ fn uruchom_program(
     } else {
         Duration::MAX
     };
-    let wyjscie = match wejscie {
-        None => {
-            polecenie.stdin(Stdio::null());
-            match proba(&mut polecenie, limit) {
-                Ok(Some(out)) => out,
-                Ok(None) => return Err("timeout".to_owned()),
-                Err(e) => return Err(e.to_string()),
-            }
-        }
-        Some(dane) => uruchom_z_wejściem(polecenie, dane, limit)?,
+    let wynik = match wejscie {
+        Some(dane) => proba_z_wejsciem(&mut polecenie, dane.to_vec(), limit),
+        None => proba(polecenie.stdin(Stdio::null()), limit),
     };
+    let wyjscie = wynik.map_err(|e| e.to_string())?.ok_or("timeout")?;
     let kod = kod_procesu(wyjscie.status);
     if check && kod != 0 {
         return Err(format!("Command returned non-zero exit status {kod}"));
@@ -1478,5 +1405,32 @@ pub fn uruchom(argv: &[String]) -> i32 {
             wypisz_stderr(&format!("✗ {komunikat}\n"));
             1
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod testy {
+    use super::*;
+
+    fn sh(skrypt: &str) -> Vec<String> {
+        ["sh", "-c", skrypt].map(str::to_owned).to_vec()
+    }
+
+    /// soffice i tesseract mają własne procesy: trzymają potoki wyjścia i pracują po końcu głównego programu.
+    #[test]
+    fn skrypt_z_procesem_potomnym_konczy_sie_w_limicie() {
+        let k = jarvo_fundament::testowe::Katalog::nowy();
+        let slad = k.sciezka().join("slad");
+        let potomek = format!("(sleep 3; touch '{}') &", slad.display());
+        for wejscie in [None, Some("tekst")] {
+            for skrypt in [&potomek, &format!("{potomek} wait")] {
+                let start = Instant::now();
+                let wynik = uruchom_program(&sh(skrypt), 1.0, wejscie.map(str::as_bytes), false);
+                assert!(matches!(&wynik, Err(e) if e == "timeout"));
+                assert!(start.elapsed() < Duration::from_millis(2500), "{skrypt}: {:?}", start.elapsed());
+            }
+        }
+        std::thread::sleep(Duration::from_millis(3500));
+        assert!(!slad.exists(), "proces potomny pracuje po limicie");
     }
 }

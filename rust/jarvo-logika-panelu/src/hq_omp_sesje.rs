@@ -1326,13 +1326,14 @@ pub fn zapisz_stan(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value,
     Ok(wynik)
 }
 
-/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez `.<nazwa>.<pid>.tmp`.
+/// Zapis atomowy JSON (indent=1, ensure_ascii=False) przez plik tymczasowy o własnej nazwie: dwa zapisy naraz
+/// w jednym procesie nie piszą do tego samego pliku.
 pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
     if let Some(katalog) = plik.parent().filter(|p| !p.as_os_str().is_empty()) {
         fs::create_dir_all(katalog).map_err(|e| Blad::systemu(e, katalog))?;
     }
     let nazwa = plik.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", std::process::id()));
+    let tmp = plik.with_file_name(format!(".{nazwa}.{}.tmp", token_hex(8)));
     let tekst = format!("{}\n", dumps(dane, false, false, Some(1)));
     let tekst = tekst_linii_platformy(&tekst);
     let mut opcje = OpenOptions::new();
@@ -1343,9 +1344,13 @@ pub fn zapisz_atomowo(plik: &Path, dane: &Value) -> Result<(), Blad> {
         opcje.mode(0o666);
     }
     let mut plik_tmp = opcje.open(&tmp).map_err(|e| Blad::systemu(e, &tmp))?;
-    plik_tmp.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki)?;
+    let wynik = plik_tmp.write_all(tekst.as_bytes()).map_err(Blad::bez_sciezki);
     drop(plik_tmp);
-    zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik))
+    let wynik = wynik.and_then(|()| zamien(&tmp, plik).map_err(|e| Blad::systemu2(e, &tmp, plik)));
+    if wynik.is_err() {
+        let _ = fs::remove_file(&tmp);
+    }
+    wynik
 }
 
 /// Czy proces o tym PID-zie działa (Unix: kill 0; Windows: OpenProcess).
@@ -1409,111 +1414,13 @@ pub fn log(w: &Wpis, tekst: &str) -> Result<(), Blad> {
     plik.write_all(linia.as_bytes()).map_err(|e| Blad::systemu(e, &p))
 }
 
-#[cfg(windows)]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
+/// Nazwa sygnału do logu sesji, na każdym systemie ta sama: `nadawca_sygnalu` szuka jej po `SIG`.
+fn nazwa_sygnalu(sig: i64) -> String {
     match sig {
-        2 => Some("SIGINT"),
-        4 => Some("SIGILL"),
-        8 => Some("SIGFPE"),
-        11 => Some("SIGSEGV"),
-        15 => Some("SIGTERM"),
-        21 => Some("SIGBREAK"),
-        22 => Some("SIGABRT"),
-        _ => None,
-    }
-}
-
-#[cfg(all(unix, target_os = "macos"))]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
-    match sig {
-        1 => Some("SIGHUP"),
-        2 => Some("SIGINT"),
-        3 => Some("SIGQUIT"),
-        4 => Some("SIGILL"),
-        5 => Some("SIGTRAP"),
-        6 => Some("SIGABRT"),
-        7 => Some("SIGEMT"),
-        8 => Some("SIGFPE"),
-        9 => Some("SIGKILL"),
-        10 => Some("SIGBUS"),
-        11 => Some("SIGSEGV"),
-        12 => Some("SIGSYS"),
-        13 => Some("SIGPIPE"),
-        14 => Some("SIGALRM"),
-        15 => Some("SIGTERM"),
-        16 => Some("SIGURG"),
-        17 => Some("SIGSTOP"),
-        18 => Some("SIGTSTP"),
-        19 => Some("SIGCONT"),
-        20 => Some("SIGCHLD"),
-        21 => Some("SIGTTIN"),
-        22 => Some("SIGTTOU"),
-        23 => Some("SIGIO"),
-        24 => Some("SIGXCPU"),
-        25 => Some("SIGXFSZ"),
-        26 => Some("SIGVTALRM"),
-        27 => Some("SIGPROF"),
-        28 => Some("SIGWINCH"),
-        29 => Some("SIGINFO"),
-        30 => Some("SIGUSR1"),
-        31 => Some("SIGUSR2"),
-        _ => None,
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn platformowa_nazwa_sygnalu(sig: i64) -> Option<&'static str> {
-    match sig {
-        1 => Some("SIGHUP"),
-        2 => Some("SIGINT"),
-        3 => Some("SIGQUIT"),
-        4 => Some("SIGILL"),
-        5 => Some("SIGTRAP"),
-        6 => Some("SIGABRT"),
-        7 => Some("SIGBUS"),
-        8 => Some("SIGFPE"),
-        9 => Some("SIGKILL"),
-        10 => Some("SIGUSR1"),
-        11 => Some("SIGSEGV"),
-        12 => Some("SIGUSR2"),
-        13 => Some("SIGPIPE"),
-        14 => Some("SIGALRM"),
-        15 => Some("SIGTERM"),
-        16 => Some("SIGSTKFLT"),
-        17 => Some("SIGCHLD"),
-        18 => Some("SIGCONT"),
-        19 => Some("SIGSTOP"),
-        20 => Some("SIGTSTP"),
-        21 => Some("SIGTTIN"),
-        22 => Some("SIGTTOU"),
-        23 => Some("SIGURG"),
-        24 => Some("SIGXCPU"),
-        25 => Some("SIGXFSZ"),
-        26 => Some("SIGVTALRM"),
-        27 => Some("SIGPROF"),
-        28 => Some("SIGWINCH"),
-        29 => Some("SIGIO"),
-        30 => Some("SIGPWR"),
-        31 => Some("SIGSYS"),
-        34 => Some("SIGRTMIN"),
-        64 => Some("SIGRTMAX"),
-        _ => None,
-    }
-}
-
-#[cfg(not(any(unix, windows)))]
-fn platformowa_nazwa_sygnalu(_sig: i64) -> Option<&'static str> {
-    None
-}
-
-/// Nazwa sygnału jak `signal.Signals(sig).name`.
-pub fn nazwa_sygnalu(sig: i64) -> Result<String, Blad> {
-    match platformowa_nazwa_sygnalu(sig) {
-        Some(nazwa) => Ok(nazwa.to_owned()),
-        None => Err(Blad::komunikat(
-            Rodzaj::ZlaWartosc,
-            format!("{sig} is not a valid Signals"),
-        )),
+        2 => "SIGINT".to_owned(),
+        9 => "SIGKILL".to_owned(),
+        15 => "SIGTERM".to_owned(),
+        inny => format!("SIG{inny}"),
     }
 }
 
@@ -1589,9 +1496,9 @@ fn libc_pid(pid: i64) -> Result<i32, ()> {
     i32::try_from(pid).map_err(|_| ())
 }
 
-/// Sygnał do procesu omp sesji wpisu (nazwa z tabeli sygnałów).
+/// Sygnał do procesu omp sesji wpisu.
 pub fn sygnal(w: &Wpis, pid: &Value, sig: i64, kto: &str, dlaczego: &str, grupa: bool) -> Result<bool, Blad> {
-    let nazwa = nazwa_sygnalu(sig)?;
+    let nazwa = nazwa_sygnalu(sig);
     sygnal_z_nazwa(w, pid, sig, &nazwa, kto, dlaczego, grupa, "", &BrakZaleznosci)
 }
 
@@ -1640,14 +1547,12 @@ pub fn nadawca_sygnalu(w: &Wpis, pid: i64, od: f64) -> Result<Option<String>, Bl
     let mut wynik = None;
     let szukany = format!("{pid} od ");
     for linia in tekst.split('\n') {
-        if linia.len() < 19 {
+        let Some((data, reszta)) = linia.split_at_checked(19) else {
             continue;
-        }
-        let data = &linia[..19];
+        };
         let Some(czas) = czas_z_napisu(data) else {
             continue;
         };
-        let reszta = &linia[19..];
         let Some(po_sygnal) = reszta.strip_prefix(" sygnał ") else {
             continue;
         };
@@ -1848,13 +1753,20 @@ pub fn model_skrzynki(w: &Wpis) -> Result<String, Blad> {
     })
 }
 
+/// Odczyt i zapis `model.json` idą razem: wybór modelu i poziomu myślenia naraz nie gubią się nawzajem. Pisze go
+/// tylko panel, więc wystarcza blokada w procesie.
+static ZMIANA_WYBORU: Mutex<()> = Mutex::new(());
+
 /// Zapis modelu skrzynki i budzik przy aktywnym limicie.
 pub fn ustaw_model_skrzynki(w: &Wpis, model: &str, z: &dyn Wywolania) -> Result<(), Blad> {
-    let mut d = wybor_skrzynki(w)?;
-    if let Value::Object(ref mut mapa) = d {
-        mapa.insert("model".to_owned(), Value::String(model.to_owned()));
+    {
+        let _zmiana = ZMIANA_WYBORU.lock().unwrap_or_else(|e| e.into_inner());
+        let mut d = wybor_skrzynki(w)?;
+        if let Value::Object(ref mut mapa) = d {
+            mapa.insert("model".to_owned(), Value::String(model.to_owned()));
+        }
+        zapisz_wybor(w, &d, z)?;
     }
-    zapisz_wybor(w, &d, z)?;
     let stan = z.czytaj_stan(w)?;
     if stan.get("limit").is_some_and(|v| v.is_object()) && w.skrzynka.is_some() {
         katalogi_wpisu(w)?;
@@ -1893,6 +1805,7 @@ pub fn opcje_skrzynki(w: &Wpis) -> Result<Value, Blad> {
 
 /// Zapis wyboru myslenie/fast.
 pub fn ustaw_opcje_skrzynki(w: &Wpis, zmiany: &Value, z: &dyn Wywolania) -> Result<Value, Blad> {
+    let _zmiana = ZMIANA_WYBORU.lock().unwrap_or_else(|e| e.into_inner());
     let mut d = wybor_skrzynki(w)?;
     let Some(zm_map) = zmiany.as_object() else {
         return opcje_skrzynki(w);
@@ -4289,8 +4202,8 @@ mod testy {
         assert_eq!(sygnal_konca(Some(-9.0)).as_deref(), cfg!(unix).then_some("SIGKILL"));
         assert_eq!(sygnal_konca(Some(128.0 + 15.0)).as_deref(), Some("SIGTERM"));
         assert_eq!(sygnal_konca(Some(0.0)), None);
-        assert_eq!(nazwa_sygnalu(15).unwrap(), "SIGTERM");
-        assert!(nazwa_sygnalu(999).is_err());
+        assert_eq!(nazwa_sygnalu(15), "SIGTERM");
+        assert_eq!(nazwa_sygnalu(40), "SIG40");
         assert!(!sygnal(&w, &Value::from(2_000_000_000), 15, "test", "powód", false).unwrap());
         let tekst = fs::read_to_string(skrzynka_path(&w).unwrap().join("sesja.log")).unwrap();
         assert!(tekst.contains("sygnał SIGTERM dla omp 2000000000 od test"));
@@ -4313,6 +4226,65 @@ mod testy {
         assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
         let wynik2 = nadawca_sygnalu(&w, 999, 0.0).unwrap();
         assert_eq!(wynik2, None);
+    }
+
+    /// Odczyt ostatnich 256 KB może zacząć się w środku linii, więc 19. bajt bywa w środku polskiej litery.
+    #[test]
+    fn polska_litera_na_granicy_daty_nie_wywraca_odczytu_logu() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        fs::write(
+            skrzynka_path(&w).unwrap().join("sesja.log"),
+            "ąąąąąąąąąąąą\n2026-12-21 10:05:00 sygnał SIGKILL dla omp 123 od inny (pid 1: x): powód\n",
+        )
+        .unwrap();
+        let wynik = nadawca_sygnalu(&w, 123, 0.0).unwrap();
+        assert!(wynik.unwrap().starts_with("SIGKILL od inny"));
+    }
+
+    #[test]
+    fn dwa_wybory_naraz_w_jednej_sesji_zostaja_oba() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        for nr in 0..200 {
+            let model = format!("anthropic/{nr}");
+            let myslenie = if nr % 2 == 0 { "high" } else { "low" };
+            std::thread::scope(|s| {
+                let a = s.spawn(|| ustaw_model_skrzynki(&w, &model, &BrakZaleznosci));
+                let b = s.spawn(|| ustaw_opcje_skrzynki(&w, &json!({"myslenie": myslenie}), &BrakZaleznosci));
+                a.join().unwrap().unwrap();
+                b.join().unwrap().unwrap();
+            });
+            assert_eq!(
+                wybor_skrzynki(&w).unwrap(),
+                json!({"model": model, "myslenie": myslenie})
+            );
+        }
+    }
+
+    /// Na Windows bez nazwy w tabeli była dziewiątka, więc zawieszone omp nie ginęło; tu ten sam los miał sygnał 40.
+    #[test]
+    fn sygnal_bez_nazwy_w_tabeli_tez_konczy_proces() {
+        let k = Katalog::nowy();
+        let w = wpis_testowy(&k);
+        let (program, arg, sig) = if cfg!(windows) {
+            ("ping", "-n 60 127.0.0.1", 9)
+        } else {
+            ("sleep", "60", 40)
+        };
+        let mut proces = std::process::Command::new(program)
+            .args(arg.split(' '))
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let wynik = sygnal(&w, &Value::from(proces.id()), sig, "test", "powód", false);
+        let _ = proces.kill();
+        let status = proces.wait().unwrap();
+        assert!(wynik.unwrap());
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::process::ExitStatusExt::signal(&status), Some(40));
+        #[cfg(windows)]
+        assert_eq!(status.code(), Some(9));
     }
 
     #[test]

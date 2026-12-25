@@ -1383,6 +1383,7 @@ fn usun_drzewo_wew(
     zostaw: &HashSet<String>,
     przerwanie: &mut dyn FnMut() -> io::Result<()>,
 ) -> Result<bool, BladOd> {
+    sprawdz_przerwanie(przerwanie)?;
     if zostaw.contains(&klucz(sciezka)) {
         return Ok(false);
     }
@@ -3858,6 +3859,28 @@ mod testy {
         assert!(wynik && bledy.is_empty());
         assert!(!drzewo.exists());
         assert!(usun_drzewo_z(&k.sciezka().join("nie-ma"), &mut bledy, &[], &mut noop()).unwrap());
+    }
+
+    #[test]
+    fn ctrl_c_zatrzymuje_kasowanie_drzewa_w_polowie() {
+        let k = Katalog::nowy();
+        let drzewo = k.sciezka().join("drzewo");
+        fs::create_dir_all(&drzewo).unwrap();
+        for nr in 0..20 {
+            fs::write(drzewo.join(nr.to_string()), "x").unwrap();
+        }
+        let mut ile = 0;
+        let mut przerwanie = || {
+            ile += 1;
+            if ile > 4 {
+                Err(io::ErrorKind::Interrupted.into())
+            } else {
+                Ok(())
+            }
+        };
+        let wynik = usun_drzewo_z(&drzewo, &mut Vec::new(), &[], &mut przerwanie);
+        assert!(matches!(wynik, Err(BladOd::Przerwanie)), "{wynik:?}");
+        assert_eq!(fs::read_dir(&drzewo).unwrap().count(), 17);
     }
 
     #[cfg(windows)]
