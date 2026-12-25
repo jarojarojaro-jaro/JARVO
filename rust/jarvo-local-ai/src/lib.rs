@@ -612,6 +612,11 @@ pub fn wlacz(u: &Uklad, adres: &str, lista: &Value, z_kluczem: bool, domyslny: b
     local_ai::zapisz_ustawienie(u, &d, Some(lista), domyslny, &mut InterfejsLocalAi::pusty())
 }
 
+/// Profil trybu lekkiego dla zapisanego ustawienia Local AI; `zmieniony` mówi, czy doszło do zapisu.
+pub fn zapewnij_lekki(u: &Uklad) -> Result<Value, Blad> {
+    jarvo_logika_instalacji::lekki_profil::zapewnij(&mut SasiadLekki, u, None, Some(&Value::Object(Map::new())))
+}
+
 /// `jarvo local-ai status|on|off|zainstaluj` z pól argparse (`local_ai_polecenie`, `adres`, `nazwa`, `model`, `hf`,
 /// `plan`, `domyslny`).
 pub fn polecenie(u: &Uklad, env: &HashMap<String, String>, pola: &serde_json::Value) -> Result<i32, Blad> {
