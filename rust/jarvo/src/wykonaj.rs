@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use jarvo_fundament::json::{prawdziwa, tekst_pythona, typ_pythona};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
-use jarvo_logika_instalacji::cli::{ArgumentyCli, OtoczenieCli, WynikFunkcji, WynikModulu};
+use jarvo_logika_instalacji::cli::{ArgumentyCli, OtoczenieCli, WynikFunkcji};
 use serde_json::Value;
 
 /// Natywne adaptery dużych modułów poleceń dla `ot::Otoczenie`.
@@ -141,24 +141,24 @@ impl crate::ot::Moduly for ModulyNatywne {
         jarvo_instalacja::instaluj(u, &self.app, true, false, true, false)
     }
 
-    fn nadzorca_main(&self, reszta: &[String]) -> Result<WynikModulu<i32>, Blad> {
-        jarvo_nadzorca::polecenie(reszta).map(WynikModulu::Wynik)
+    fn nadzorca_main(&self, reszta: &[String]) -> Result<i32, Blad> {
+        jarvo_nadzorca::polecenie(reszta)
     }
 
-    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad> {
         let pola = pola_argumentow(a)?;
         let env = env_procesu();
-        jarvo_aktualizacja::polecenie(u, &env, pola).map(WynikModulu::Wynik)
+        jarvo_aktualizacja::polecenie(u, &env, pola)
     }
 
-    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
+    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad> {
         let pola = pola_argumentow(a)?;
         let env = env_procesu();
-        jarvo_odinstalowanie::polecenie(u, &env, pola).map(WynikModulu::Wynik)
+        jarvo_odinstalowanie::polecenie(u, &env, pola)
     }
 
-    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
-        jarvo_komputer_polecenie::polecenie(u, reszta).map(WynikModulu::Wynik)
+    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<i32, Blad> {
+        jarvo_komputer_polecenie::polecenie(u, reszta)
     }
 
     fn wiedza_cli_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad> {
@@ -192,7 +192,7 @@ pub fn wykonaj(
         "version" | "wersja" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_wersja(u, z)),
         "help" | "pomoc" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_help(a, z)),
         "instaluj" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_instaluj(u, a, ot)),
-        "serwis" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_serwis(reszta, ot, z)),
+        "serwis" => z_wyniku(ot.nadzorca_main(reszta)),
         "up" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_up(u, ot, z)),
         "down" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_down(u, ot, z)),
         "status" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_status(u, a, ot, z)),
@@ -205,7 +205,7 @@ pub fn wykonaj(
         "chat" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_chat(u, a, reszta, ot, z)),
         "doctor" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_doctor(u, a, ot, z)),
         "update" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_update(u, a, ot, z)),
-        "uninstall" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_uninstall(u, a, ot, z)),
+        "uninstall" => z_wyniku(ot.odinstalowanie_polecenie(u, a)),
         "panel" => {
             let podpolecenie = pola_argumentow(a)
                 .ok()
@@ -218,7 +218,7 @@ pub fn wykonaj(
                 z_wyniku(jarvo_logika_instalacji::cli::polecenie_panel(u, a, ot, z))
             }
         }
-        "komputer" => z_wyniku(jarvo_logika_instalacji::cli::polecenie_komputer(u, reszta, ot, z)),
+        "komputer" => z_wyniku(ot.komputer_main(reszta, u)),
         "stan" => {
             let zrodla = ZrodlaAdapter { ot, z };
             z_polami(a, ot, |env, pola| jarvo_stan::polecenie(u, env, pola, &zrodla))

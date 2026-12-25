@@ -86,19 +86,10 @@ pub enum BladInstalatora {
     Blad(Blad),
 }
 
-/// Wynik wywołania funkcji modułu rodzeństwa.
-#[derive(Debug, Clone)]
-pub enum WynikModulu<T> {
-    Wynik(T),
-    BrakModulu(String),
-    SystemExit(Option<i32>),
-}
-
 /// Wynik próby włączenia albo wyłączenia autostartu.
 #[derive(Debug, Clone)]
 pub enum WynikAutostartu {
     Ok,
-    BrakModulu(String),
     BladAutostartu(String),
 }
 
@@ -200,15 +191,14 @@ pub trait OtoczenieCli: Any {
     fn czekaj_na_panel(&self, u: &Uklad) -> Result<String, BladInstalatora>;
     fn opis_obcego_portu(&self, port: i64, opis: &str) -> Result<String, Blad>;
     fn program_bezwzgledny(&self, nazwa: &str) -> Result<Option<String>, Blad>;
-    fn nadzorca_main(&self, reszta: &[String]) -> Result<WynikModulu<i32>, Blad>;
+    fn nadzorca_main(&self, reszta: &[String]) -> Result<i32, Blad>;
     fn nadzorca_stan_z_pliku(&self, u: &Uklad) -> Result<Value, Blad>;
-    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
-    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad>;
-    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<WynikModulu<i32>, Blad>;
-    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad>;
+    fn aktualizacja_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
+    fn odinstalowanie_polecenie(&self, u: &Uklad, a: &dyn ArgumentyCli) -> Result<i32, Blad>;
+    fn komputer_main(&self, reszta: &[String], u: &Uklad) -> Result<i32, Blad>;
+    fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad>;
     fn autostart_wlacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad>;
     fn autostart_wylacz(&self, u: &Uklad) -> Result<WynikAutostartu, Blad>;
-    fn autostart_status(&self, u: &Uklad) -> Result<WynikModulu<Value>, Blad>;
     fn panel_siec_do_statusu(&self, u: &Uklad) -> Result<Value, Blad>;
     fn panel_siec_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad>;
     fn wiedza_cli_sprawdzenia(&self, u: &Uklad) -> Result<Vec<Value>, Blad>;
@@ -735,69 +725,12 @@ pub fn polecenie_instaluj(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli
     ot.instaluj(u, !a.bez_autostartu(), a.web_lokalnie(), !a.bez_startu(), a.bez_path())
 }
 
-/// `polecenie_serwis`: nadzorca na pierwszym planie.
-pub fn polecenie_serwis(reszta: &[String], ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
-    match ot.nadzorca_main(reszta)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu nadzorcy ({e}). Instalacja jest niepełna: uruchom ją ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
 /// `polecenie_update`: aktualizacja do nowej wersji z GitHuba.
 pub fn polecenie_update(u: &Uklad, a: &dyn ArgumentyCli, ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
     if !zainstalowane(u) {
         return brak_instalacji(u, z);
     }
-    match ot.aktualizacja_polecenie(u, a)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu aktualizacji ({e}). Uruchom polecenie instalacji ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
-/// `polecenie_uninstall`: odinstalowanie.
-pub fn polecenie_uninstall(
-    u: &Uklad,
-    a: &dyn ArgumentyCli,
-    ot: &dyn OtoczenieCli,
-    z: &dyn Zaplecze,
-) -> Result<i32, Blad> {
-    match ot.odinstalowanie_polecenie(u, a)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu odinstalowania ({e}). Uruchom polecenie instalacji ponownie albo usuń {} ręcznie.",
-                tekst_sciezki(&u.root)
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
-}
-
-/// `polecenie_komputer`: Komputer Jarva.
-pub fn polecenie_komputer(u: &Uklad, reszta: &[String], ot: &dyn OtoczenieCli, z: &dyn Zaplecze) -> Result<i32, Blad> {
-    match ot.komputer_main(reszta, u)? {
-        WynikModulu::Wynik(k) => Ok(k),
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu Komputera ({e}). Uruchom polecenie instalacji ponownie."
-            ))?;
-            Ok(1)
-        }
-        WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-    }
+    ot.aktualizacja_polecenie(u, a)
 }
 
 /// Program interaktywny w tym terminalu.
@@ -879,16 +812,7 @@ pub fn polecenie_chat(
         argumenty.push("--yolo".to_owned());
     }
     argumenty.extend(reszta.iter().cloned());
-    let argv = match ot.hermes_argv(&checkout, &argumenty)? {
-        WynikModulu::Wynik(lista) => lista,
-        WynikModulu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu Hermesa ({e}). Uruchom instalację ponownie."
-            ))?;
-            return Ok(1);
-        }
-        WynikModulu::SystemExit(kod) => return Ok(kod.unwrap_or(0)),
-    };
+    let argv = ot.hermes_argv(&checkout, &argumenty)?;
     if let Some(kod) = ot.na_pierwszym_planie(&argv, &env)? {
         return Ok(kod);
     }
@@ -1562,20 +1486,9 @@ pub fn polecenie_autostart(
         return brak_instalacji(u, z);
     }
     if akcja.as_deref() == Some("status") || (akcja.as_deref() != Some("on") && akcja.as_deref() != Some("off")) {
-        return match ot.autostart_status(u)? {
-            WynikModulu::Wynik(stan) => {
-                let opis = opis_autostartu(&stan)?;
-                z.wypisz(&format!("Autostart: {opis}"))?;
-                Ok(0)
-            }
-            WynikModulu::BrakModulu(e) => {
-                z.wypisz_blad(&format!(
-                    "BŁĄD: brak modułu autostartu ({e}). Uruchom instalację ponownie."
-                ))?;
-                Ok(1)
-            }
-            WynikModulu::SystemExit(kod) => Ok(kod.unwrap_or(0)),
-        };
+        let opis = opis_autostartu(&ot.stan_autostartu(u)?)?;
+        z.wypisz(&format!("Autostart: {opis}"))?;
+        return Ok(0);
     }
     let wynik = if akcja.as_deref() == Some("on") {
         ot.autostart_wlacz(u)?
@@ -1588,12 +1501,6 @@ pub fn polecenie_autostart(
             let opis = opis_autostartu(&stan)?;
             z.wypisz(&format!("Autostart: {opis}"))?;
             Ok(0)
-        }
-        WynikAutostartu::BrakModulu(e) => {
-            z.wypisz_blad(&format!(
-                "BŁĄD: brak modułu autostartu ({e}). Uruchom instalację ponownie."
-            ))?;
-            Ok(1)
         }
         WynikAutostartu::BladAutostartu(e) => {
             z.wypisz_blad(&format!("BŁĄD: {e}"))?;
@@ -2759,16 +2666,11 @@ mod testy {
         czekaj_na_panel: RefCell<Result<String, String>>,
         opis_obcego: RefCell<String>,
         program_bezwzgledny: RefCell<Option<String>>,
-        nadzorca_main: RefCell<Option<WynikModulu<i32>>>,
         nadzorca_stan: RefCell<Value>,
-        aktualizacja: RefCell<Option<WynikModulu<i32>>>,
-        odinstalowanie: RefCell<Option<WynikModulu<i32>>>,
-        komputer: RefCell<Option<WynikModulu<i32>>>,
-        hermes: RefCell<Option<WynikModulu<Vec<String>>>>,
+        hermes: RefCell<Vec<String>>,
         hermes_args: RefCell<Option<(PathBuf, Vec<String>)>>,
         autostart_wlacz: RefCell<Option<WynikAutostartu>>,
         autostart_wylacz: RefCell<Option<WynikAutostartu>>,
-        autostart_status: RefCell<Option<WynikModulu<Value>>>,
         panel_siec_status: RefCell<Value>,
         panel_siec_sprawdzenia: RefCell<Vec<Value>>,
         wiedza_sprawdzenia: RefCell<Vec<Value>>,
@@ -2856,16 +2758,11 @@ mod testy {
                 czekaj_na_panel: RefCell::new(Ok("http://127.0.0.1:9119/".to_owned())),
                 opis_obcego: RefCell::new("port trzyma inny program".to_owned()),
                 program_bezwzgledny: RefCell::new(None),
-                nadzorca_main: RefCell::new(None),
                 nadzorca_stan: RefCell::new(json!({})),
-                aktualizacja: RefCell::new(None),
-                odinstalowanie: RefCell::new(None),
-                komputer: RefCell::new(None),
-                hermes: RefCell::new(None),
+                hermes: RefCell::new(Vec::new()),
                 hermes_args: RefCell::new(None),
                 autostart_wlacz: RefCell::new(None),
                 autostart_wylacz: RefCell::new(None),
-                autostart_status: RefCell::new(None),
                 panel_siec_status: RefCell::new(Value::Null),
                 panel_siec_sprawdzenia: RefCell::new(Vec::new()),
                 wiedza_sprawdzenia: RefCell::new(Vec::new()),
@@ -2993,37 +2890,30 @@ mod testy {
         fn program_bezwzgledny(&self, _nazwa: &str) -> Result<Option<String>, Blad> {
             Ok(self.program_bezwzgledny.borrow().clone())
         }
-        fn nadzorca_main(&self, _reszta: &[String]) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.nadzorca_main.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn nadzorca_main(&self, _reszta: &[String]) -> Result<i32, Blad> {
+            Ok(0)
         }
         fn nadzorca_stan_z_pliku(&self, _u: &Uklad) -> Result<Value, Blad> {
             Ok(self.nadzorca_stan.borrow().clone())
         }
-        fn aktualizacja_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.aktualizacja.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn aktualizacja_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn odinstalowanie_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.odinstalowanie.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn odinstalowanie_polecenie(&self, _u: &Uklad, _a: &dyn ArgumentyCli) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn komputer_main(&self, _reszta: &[String], _u: &Uklad) -> Result<WynikModulu<i32>, Blad> {
-            Ok(self.komputer.borrow().clone().unwrap_or(WynikModulu::Wynik(0)))
+        fn komputer_main(&self, _reszta: &[String], _u: &Uklad) -> Result<i32, Blad> {
+            Ok(0)
         }
-        fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<WynikModulu<Vec<String>>, Blad> {
+        fn hermes_argv(&self, checkout: &Path, argumenty: &[String]) -> Result<Vec<String>, Blad> {
             *self.hermes_args.borrow_mut() = Some((checkout.to_path_buf(), argumenty.to_vec()));
-            Ok(self.hermes.borrow().clone().unwrap_or(WynikModulu::Wynik(Vec::new())))
+            Ok(self.hermes.borrow().clone())
         }
         fn autostart_wlacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
             Ok(self.autostart_wlacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
         }
         fn autostart_wylacz(&self, _u: &Uklad) -> Result<WynikAutostartu, Blad> {
             Ok(self.autostart_wylacz.borrow().clone().unwrap_or(WynikAutostartu::Ok))
-        }
-        fn autostart_status(&self, _u: &Uklad) -> Result<WynikModulu<Value>, Blad> {
-            Ok(self
-                .autostart_status
-                .borrow()
-                .clone()
-                .unwrap_or(WynikModulu::Wynik(json!({}))))
         }
         fn panel_siec_do_statusu(&self, _u: &Uklad) -> Result<Value, Blad> {
             Ok(self.panel_siec_status.borrow().clone())
@@ -3526,21 +3416,6 @@ mod testy {
     }
 
     #[test]
-    fn test_polecenie_serwis() {
-        let m = Mock::nowy();
-        let reszta = vec!["--status".to_owned()];
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::BrakModulu("No module".to_owned()));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu nadzorcy (No module)"));
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::Wynik(3));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 3);
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 2);
-        *m.nadzorca_main.borrow_mut() = Some(WynikModulu::SystemExit(None));
-        assert_eq!(polecenie_serwis(&reszta, &m, &m).unwrap(), 0);
-    }
-
-    #[test]
     fn test_polecenie_update() {
         let t = Katalog::nowy();
         let m = Mock::nowy();
@@ -3549,41 +3424,7 @@ mod testy {
         assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
         let u = zainstalowany(&t, &m);
-        *m.aktualizacja.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu aktualizacji (brak)"));
-        *m.aktualizacja.borrow_mut() = Some(WynikModulu::Wynik(0));
         assert_eq!(polecenie_update(&u, &a, &m, &m).unwrap(), 0);
-    }
-
-    #[test]
-    fn test_polecenie_uninstall() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let a = ArgumentyTestowe::default();
-        let u = uklad_test(&t.sciezka().join("j"));
-        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
-        let err = m.err_tekst();
-        assert!(err.contains("brak modułu odinstalowania (brak)"), "{err}");
-        assert!(err.contains("ręcznie"), "{err}");
-        *m.odinstalowanie.borrow_mut() = Some(WynikModulu::Wynik(1));
-        assert_eq!(polecenie_uninstall(&u, &a, &m, &m).unwrap(), 1);
-    }
-
-    #[test]
-    fn test_polecenie_komputer() {
-        let t = Katalog::nowy();
-        let m = Mock::nowy();
-        let u = uklad_test(&t.sciezka().join("j"));
-        let reszta = vec!["on".to_owned(), "--w-tle".to_owned()];
-        *m.komputer.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu Komputera (brak)"));
-        *m.komputer.borrow_mut() = Some(WynikModulu::Wynik(3));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 3);
-        *m.komputer.borrow_mut() = Some(WynikModulu::SystemExit(Some(2)));
-        assert_eq!(polecenie_komputer(&u, &reszta, &m, &m).unwrap(), 2);
     }
 
     #[test]
@@ -3596,7 +3437,7 @@ mod testy {
             tryb: "pelny".to_owned(),
             ..Default::default()
         };
-        *m.hermes.borrow_mut() = Some(hermes_wynik_test());
+        *m.hermes.borrow_mut() = hermes_wynik_test();
         m.na_pierwszym_planie.replace(Some(7));
         let reszta = vec!["-q".to_owned(), "hej".to_owned()];
         assert_eq!(polecenie_chat(&u, &a, &reszta, &m, &m).unwrap(), 7);
@@ -3658,8 +3499,8 @@ mod testy {
         assert!(m.err_tekst().contains("nie jest zainstalowane"));
     }
 
-    fn hermes_wynik_test() -> WynikModulu<Vec<String>> {
-        WynikModulu::Wynik(vec![
+    fn hermes_wynik_test() -> Vec<String> {
+        vec![
             "python".into(),
             "-m".into(),
             "hermes_cli.main".into(),
@@ -3669,7 +3510,7 @@ mod testy {
             "--yolo".into(),
             "-q".into(),
             "hej".into(),
-        ])
+        ]
     }
 
     fn czy_checkout(checkout: &Path, oczekiwana: &str) -> bool {
@@ -4144,19 +3985,18 @@ mod testy {
             akcja: Some("off".to_owned()),
             ..Default::default()
         };
-        *m.autostart_wylacz.borrow_mut() = Some(WynikAutostartu::BrakModulu("brak".to_owned()));
+        *m.autostart_wylacz.borrow_mut() = Some(blad_autostartu_test());
+        m.err.borrow_mut().clear();
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
-        assert!(m.err_tekst().contains("brak modułu autostartu (brak)"));
+        assert!(m.err_tekst().contains("BŁĄD: Brak usług"));
         let a = ArgumentyTestowe {
             akcja: Some("status".to_owned()),
             ..Default::default()
         };
-        *m.autostart_status.borrow_mut() = Some(WynikModulu::Wynik(json!({"wlaczony": false, "opis": "wyłączony"})));
+        *m.stan_autostartu.borrow_mut() = json!({"wlaczony": false, "opis": "wyłączony"});
         m.out.borrow_mut().clear();
         assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 0);
         assert!(m.out_tekst().contains("Autostart: wyłączony"));
-        *m.autostart_status.borrow_mut() = Some(WynikModulu::BrakModulu("brak".to_owned()));
-        assert_eq!(polecenie_autostart(&u, &a, &m, &m).unwrap(), 1);
     }
 
     fn blad_autostartu_test() -> WynikAutostartu {

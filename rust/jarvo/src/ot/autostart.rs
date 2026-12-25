@@ -8,7 +8,7 @@ use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezki::Uklad;
 use jarvo_fundament::{Blad, Rodzaj};
 use jarvo_logika_instalacji::autostart as rdzen_autostart;
-use jarvo_logika_instalacji::cli::{WynikAutostartu, WynikModulu};
+use jarvo_logika_instalacji::cli::WynikAutostartu;
 use jarvo_logika_instalacji::instalator::nazwa_wyjatku_rdzenia;
 use jarvo_logika_instalacji::zmiany_hosta::{self, Rejestr};
 use serde_json::{Map, Value};
@@ -246,11 +246,6 @@ pub(super) fn wylacz_klient<M: Moduly>(ot: &Otoczenie<M>, u: &Uklad) -> Result<W
         Err(e) if lapany_autostart(&e) => Ok(WynikAutostartu::BladAutostartu(tekst_autostartu(&e))),
         Err(e) => Err(e),
     }
-}
-
-/// `OtoczenieCli::autostart_status`: stan jako `WynikModulu::Wynik` (moduł jest natywny).
-pub(super) fn status_klient<M: Moduly>(ot: &Otoczenie<M>, u: &Uklad) -> Result<WynikModulu<Value>, Blad> {
-    Ok(WynikModulu::Wynik(stan_autostartu(ot, u)))
 }
 
 /// Start serwisu przez autostart dla `uruchom_serwis`: `(uruchomiony, powód)`.
