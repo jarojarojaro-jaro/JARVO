@@ -743,6 +743,28 @@ pub fn slowa_wlasciciela(tekst: &str) -> Cow<'_, str> {
     Cow::Owned(out.trim().to_owned())
 }
 
+/// Tekst ułożony przez `dla_agenta` z cytatami przyciętymi łącznie do `limit` znaków. Nagłówki cytatów i słowa
+/// właściciela zostają całe: długa wklejka nie może wypchnąć tego, co dopisał pod nią.
+pub fn z_krotszymi_cytatami(tekst: &str, limit: usize) -> String {
+    let mut zostalo = limit;
+    let mut out: Vec<Cow<'_, str>> = Vec::new();
+    for l in tekst.lines() {
+        if !l.starts_with('>') || naglowek_cytatu(l) {
+            out.push(Cow::Borrowed(l));
+            continue;
+        }
+        let dlugosc = l.chars().count();
+        if dlugosc <= zostalo {
+            zostalo -= dlugosc;
+            out.push(Cow::Borrowed(l));
+        } else if zostalo > 0 {
+            out.push(Cow::Owned(l.chars().take(zostalo).collect()));
+            zostalo = 0;
+        }
+    }
+    out.join("\n")
+}
+
 /// Treść cytatów z tekstu ułożonego przez `dla_agenta`: kontekst słów właściciela, pusta bez cytatów.
 pub fn tresc_cytatow(tekst: &str) -> String {
     if !tekst.lines().any(naglowek_cytatu) {
@@ -855,6 +877,19 @@ mod testy {
         let (c, wlasne) = podzial(w);
         assert!(!c.is_empty());
         assert_eq!(wlasne, "co on gada");
+    }
+
+    #[test]
+    fn dluga_wklejka_skraca_sie_a_slowa_wlasciciela_zostaja() {
+        let raport: String = (0..200).map(|i| format!("> Linia raportu numer {i} z wynikiem pomiaru.\n")).collect();
+        let tekst = format!(
+            "> cytat wiadomości, którą napisał Operator, 09:15:\n{raport}\nWłaściciel dopisał:\nbierzemy wariant drugi, start w poniedziałek"
+        );
+        let krotki = z_krotszymi_cytatami(&tekst, 300);
+        assert!(krotki.chars().count() < 600, "{}", krotki.chars().count());
+        assert_eq!(slowa_wlasciciela(&krotki), "bierzemy wariant drugi, start w poniedziałek");
+        assert!(tresc_cytatow(&krotki).starts_with("Linia raportu numer 0"));
+        assert_eq!(z_krotszymi_cytatami("zwykła wiadomość\n> z własnym znakiem", 5), "zwykła wiadomość\n> z wł");
     }
 
     #[test]

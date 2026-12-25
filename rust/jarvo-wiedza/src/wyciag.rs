@@ -2126,8 +2126,15 @@ impl Wyciag {
             Some(t) if !t.is_empty() => t,
             _ => format!("{} {}", dzis(), Local::now().format("%H:%M")),
         };
-        // blok kontekstu odpada przed przycięciem: inaczej długi blok wypycha znacznik i uchodzi za słowa właściciela
-        let user = truncate_chars(crate::szkic::bez_kontekstu(&str_or_empty(arg(args, "user_content"))), 4000);
+        // Blok kontekstu odpada przed przycięciem: inaczej długi blok wypycha znacznik i uchodzi za słowa właściciela.
+        // Długa wklejka skraca się pierwsza: słowa właściciela stoją pod nią i to one nie mogą wypaść.
+        let user = str_or_empty(arg(args, "user_content"));
+        let user = crate::szkic::bez_kontekstu(&user);
+        let user = if user.chars().count() > 4000 {
+            truncate_chars(&wklejka::z_krotszymi_cytatami(user, ZNAKOW_WKLEJKI), 4000)
+        } else {
+            user.to_owned()
+        };
         let assistant = if ekran {
             String::new()
         } else {
