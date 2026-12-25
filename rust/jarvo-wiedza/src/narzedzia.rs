@@ -1032,15 +1032,15 @@ mod testy {
 
     #[test]
     fn raport_karty_z_haslem_nie_trafia_do_skarbca() {
-        let kat = tempfile::tempdir().unwrap();
-        let home = kat.path().join("dom");
+        let kat = jarvo_fundament::testowe::Katalog::nowy();
+        let home = kat.sciezka().join("dom");
         fs::create_dir_all(home.join("jarvo/knowledge")).unwrap();
         fs::write(home.join("kanban.db"), "").unwrap();
-        let out = kat.path().join("praca/out");
+        let out = kat.sciezka().join("praca/out");
         fs::create_dir_all(&out).unwrap();
         fs::write(out.join("a-dostep.md"), "Panel sklepu, hasło: Tajne1234!\n").unwrap();
         fs::write(out.join("b-wynik.md"), "Strona działa, 12 podstron.\n").unwrap();
-        let praca = kat.path().join("praca").to_string_lossy().into_owned();
+        let praca = kat.sciezka().join("praca").to_string_lossy().into_owned();
         let hermes = move |operacja: &str, _: Value| -> Result<Value, Blad> {
             assert_eq!(operacja, "karta_z_bazy");
             Ok(json!({"title": "Sklep", "workspace_path": praca}))

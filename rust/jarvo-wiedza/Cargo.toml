@@ -25,7 +25,7 @@ sha2.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+jarvo-fundament = { workspace = true, features = ["testowe"] }
 
 [lints]
 workspace = true
