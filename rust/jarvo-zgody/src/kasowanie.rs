@@ -1857,10 +1857,55 @@ fn opcja_cmd(t: &str) -> Option<String> {
     (!o.is_empty() && !o.contains(['/', '\\'])).then(|| o.to_lowercase())
 }
 
-/// Parametr PowerShella małymi literami, bez kreski i wartości po dwukropku (`-Recurse:$true`).
-fn parametr_ps(t: &str) -> Option<String> {
-    let o = t.strip_prefix('-')?.split(':').next()?.to_lowercase();
-    (!o.is_empty()).then_some(o)
+/// Opcje cmd z jednego słowa, małymi literami i bez ukośników, z wartością po dwukropku: `/F`, `/IM:jarvo.exe`,
+/// sklejone `/s/q`, a w Git Bashu `//F`. Ścieżka Uniksa też się tak dzieli: nazwy ocenia wołający.
+fn opcje_cmd(a: &Arg) -> Vec<(String, Option<Arg>)> {
+    let t = a.plaski().unwrap_or_else(|| a.pokaz.clone());
+    if !t.starts_with('/') {
+        return Vec::new();
+    }
+    t.split('/')
+        .filter(|o| !o.is_empty())
+        .map(|o| {
+            let (nazwa, wartosc) = o.split_once(':').unwrap_or((o, ""));
+            let wartosc = (!wartosc.is_empty()).then(|| Arg {
+                tekst: a.tekst.is_some().then(|| wartosc.to_owned()),
+                pokaz: wartosc.to_owned(),
+            });
+            (nazwa.to_lowercase(), wartosc)
+        })
+        .collect()
+}
+
+/// Kreski, od których PowerShell zaczyna parametr (także długie, wklejone z edytora tekstu).
+const KRESKI_PS: [char; 4] = ['-', '\u{2013}', '\u{2014}', '\u{2015}'];
+
+/// Parametr PowerShella małymi literami, bez kreski, i wartość po dwukropku (`-Name:jarvo`, `-Recurse:$true`).
+/// Słowo ze zmienną (`-Path:$x`) nie ma znanego tekstu, ale nazwę parametru widać w jego zapisie.
+fn parametr_ps(a: &Arg) -> Option<(String, Option<Arg>)> {
+    let o = a.tekst.as_deref().unwrap_or(&a.pokaz).strip_prefix(KRESKI_PS)?;
+    let (nazwa, wartosc) = match o.split_once(':') {
+        Some(para) => para,
+        None if a.tekst.is_none() => return None,
+        None => (o, ""),
+    };
+    if nazwa.is_empty() || (a.tekst.is_none() && !nazwa.chars().all(char::is_alphanumeric)) {
+        return None;
+    }
+    let wartosc = (!wartosc.is_empty()).then(|| Arg {
+        tekst: a.tekst.is_some().then(|| wartosc.to_owned()),
+        pokaz: a.pokaz.split_once(':').map_or(&*a.pokaz, |(_, w)| w).to_owned(),
+    });
+    Some((nazwa.to_lowercase(), wartosc))
+}
+
+/// Wartość opcji: stoi po dwukropku albo w następnym słowie, które wtedy jest już przeczytane.
+fn wartosc_opcji(po_dwukropku: Option<Arg>, argi: &[Arg], i: &mut usize) -> Option<Arg> {
+    po_dwukropku.or_else(|| {
+        let nastepne = argi.get(*i).cloned();
+        *i += 1;
+        nastepne
+    })
 }
 
 /// PowerShell przyjmuje parametr skrócony do początku nazwy (`-Rec`, `-Fo`).
@@ -1878,21 +1923,22 @@ fn polecenie_windows(
     wynik: &mut Vec<Kasowanie>,
     glebokosc: usize,
 ) -> bool {
-    let pierwszy = argi.first().and_then(Arg::plaski).unwrap_or_default().to_lowercase();
     // `rmdir` i `kill` są też w Uniksie: po opcji widać, które to
     let rmdir_windows = || {
-        argi.iter().filter_map(Arg::plaski).any(|t| {
-            opcja_cmd(&t).as_deref() == Some("s")
-                || parametr_ps(&t).is_some_and(|o| o.len() > 1 && "recurse".starts_with(&o))
+        argi.iter().any(|a| {
+            a.plaski().and_then(|t| opcja_cmd(&t)).as_deref() == Some("s")
+                || parametr_ps(a).is_some_and(|(o, _)| o.len() > 1 && "recurse".starts_with(&o))
         })
+    };
+    let kill_windows = || {
+        let mut parametry = argi.iter().filter_map(parametr_ps);
+        parametry.any(|(o, _)| matches!(o.as_str(), "name" | "processname" | "id" | "force"))
     };
     if KASUJACE_WINDOWS.contains(&prog) || (prog == "rmdir" && rmdir_windows()) {
         usun_windows(prog, argi, cwd, dom, wynik);
     } else if prog == "taskkill" {
         taskkill(argi, wynik);
-    } else if ZABIJAJACE_WINDOWS.contains(&prog)
-        || (prog == "kill" && matches!(pierwszy.as_str(), "-name" | "-processname" | "-id"))
-    {
+    } else if ZABIJAJACE_WINDOWS.contains(&prog) || (prog == "kill" && kill_windows()) {
         stop_process(argi, wynik);
     } else if prog == "cmd" {
         let kod = argi.iter().position(|a| {
@@ -1914,7 +1960,7 @@ fn polecenie_windows(
     } else if prog == "powershell" || prog == "pwsh" {
         let mut i = 0usize;
         while let Some(a) = argi.get(i) {
-            match a.plaski().as_deref().and_then(parametr_ps) {
+            match parametr_ps(a).map(|(o, _)| o) {
                 None => break,
                 Some(o) if "command".starts_with(&o) => {
                     i += 1;
@@ -2007,7 +2053,7 @@ fn usun_windows(prog: &str, argi: &[Arg], cwd: Option<&str>, dom: &str, wynik: &
             Some(o) if o.starts_with("a:") => continue,
             _ => {}
         }
-        match parametr_ps(&t) {
+        match parametr_ps(a).map(|(o, _)| o) {
             Some(o) if o == "whatif" || o == "wi" => return,
             Some(o) if "recurse".starts_with(&o) => rek = true,
             Some(o) if "force".starts_with(&o) && o != "f" => wym = true,
@@ -2086,33 +2132,34 @@ fn zabij_pidy(forma: &str, cel: &Arg, wynik: &mut Vec<Kasowanie>) {
 }
 
 fn taskkill(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
-    let mut reszta = argi.iter();
-    while let Some(a) = reszta.next() {
-        let t = a.plaski().unwrap_or_default();
-        let Some(o) = opcja_cmd(&t).or_else(|| parametr_ps(&t)) else {
-            continue;
-        };
-        let nastepny = match o.as_str() {
-            "im" | "pid" | "fi" | "s" | "u" => reszta.next(),
-            _ => None,
-        };
-        match (o.as_str(), nastepny) {
-            ("im", Some(cel)) => zabij_nazwe("taskkill /IM", cel, wynik),
-            ("pid", Some(cel)) => zabij_pidy("taskkill /PID", cel, wynik),
-            ("fi", Some(cel)) => {
-                // `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
-                let filtr = cel.plaski().unwrap_or_default().to_lowercase();
-                let slowa: Vec<&str> = filtr.split_whitespace().collect();
-                if let ["imagename" | "pid", "eq", wartosc] = slowa.as_slice() {
-                    let wartosc = Arg {
-                        tekst: Some((*wartosc).to_owned()),
-                        pokaz: cel.pokaz.clone(),
-                    };
-                    zabij_nazwe("taskkill /FI", &wartosc, wynik);
-                    zabij_pidy("taskkill /FI", &wartosc, wynik);
-                }
+    let mut i = 0usize;
+    while let Some(a) = argi.get(i) {
+        i += 1;
+        for (o, po_dwukropku) in opcje_cmd(a).into_iter().chain(parametr_ps(a)) {
+            if !matches!(o.as_str(), "im" | "pid" | "fi" | "s" | "u") {
+                continue;
             }
-            _ => {}
+            let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) else {
+                continue;
+            };
+            match o.as_str() {
+                "im" => zabij_nazwe("taskkill /IM", &cel, wynik),
+                "pid" => zabij_pidy("taskkill /PID", &cel, wynik),
+                "fi" => {
+                    // `/FI "IMAGENAME eq jarvo*"`: ostatnie słowo filtra to nazwa albo PID
+                    let filtr = cel.plaski().unwrap_or_default().to_lowercase();
+                    let slowa: Vec<&str> = filtr.split_whitespace().collect();
+                    if let ["imagename" | "pid", "eq", wartosc] = slowa.as_slice() {
+                        let wartosc = Arg {
+                            tekst: Some((*wartosc).to_owned()),
+                            pokaz: cel.pokaz.clone(),
+                        };
+                        zabij_nazwe("taskkill /FI", &wartosc, wynik);
+                        zabij_pidy("taskkill /FI", &wartosc, wynik);
+                    }
+                }
+                _ => {}
+            }
         }
     }
 }
@@ -2122,19 +2169,24 @@ fn stop_process(argi: &[Arg], wynik: &mut Vec<Kasowanie>) {
     let mut i = 0usize;
     while let Some(a) = argi.get(i) {
         i += 1;
-        let t = a.plaski().unwrap_or_default();
-        match parametr_ps(&t) {
-            Some(o) if skrot_ps(&o, &["name", "processname"]) => {
-                if let Some(cel) = argi.get(i) {
-                    zabij_nazwe("Stop-Process -Name", cel, wynik);
+        match parametr_ps(a) {
+            Some((o, po_dwukropku)) if skrot_ps(&o, &["name", "processname"]) => {
+                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
+                    zabij_nazwe("Stop-Process -Name", &cel, wynik);
+                    cele += 1;
                 }
-                cele += 1;
-                i += 1;
             }
-            Some(o) if o == "id" => {}
-            Some(o) if skrot_ps(&o, &["erroraction", "ea"]) => i += 1,
+            Some((o, po_dwukropku)) if o == "id" => {
+                if let Some(cel) = wartosc_opcji(po_dwukropku, argi, &mut i) {
+                    zabij_pidy("Stop-Process -Id", &cel, wynik);
+                    cele += 1;
+                }
+            }
+            Some((o, None)) if skrot_ps(&o, &["erroraction", "ea"]) => i += 1,
             Some(_) => {}
             None => {
+                // `-Name notepad, jarvo`: druga nazwa z listy stoi jako osobne słowo
+                zabij_nazwe("Stop-Process -Name", a, wynik);
                 zabij_pidy("Stop-Process -Id", a, wynik);
                 cele += 1;
             }
@@ -3430,5 +3482,41 @@ mod testy {
         let mut pidy: Vec<i64> = nasze_windows(lista, 23).iter().map(|(p, _)| p.pid).collect();
         pidy.sort_unstable();
         assert_eq!(pidy, [20, 21, 22, 23]);
+    }
+
+    /// Polecenia, dla których strażnik zdecydował inaczej, niż trzeba.
+    fn inaczej(oczekiwane: &str, polecenia: &[&str]) -> Vec<String> {
+        let zle = polecenia.iter().filter(|p| decyzja(p) != oczekiwane);
+        zle.map(|p| (*p).to_owned()).collect()
+    }
+
+    #[test]
+    fn nazwa_procesu_po_dwukropku_nie_omija_ochrony() {
+        let ja = std::process::id();
+        let zle = inaczej(
+            "block",
+            &[
+                "powershell -Command \"Stop-Process -Name:jarvo -Force\"",
+                "powershell -Command \"Stop-Process -Name: jarvo\"",
+                "powershell -Command \"Stop-Process -Name notepad, jarvo\"",
+                "powershell -c \"spps -Force -ProcessName:notepad,hermes\"",
+                "powershell -c \"kill -Name:jarvo\"",
+                "powershell -c \"kill -Force -Name jarvo\"",
+                &format!("pwsh -c 'Stop-Process -Force -Id:{ja}'"),
+                "taskkill /F /IM:jarvo.exe",
+                &format!("taskkill /PID:{ja} /F"),
+            ],
+        );
+        assert!(zle.is_empty(), "powinny być zablokowane: {zle:#?}");
+        let zle = inaczej(
+            "approve",
+            &[
+                "powershell -Command \"Stop-Process -Name:notepad -Force\"",
+                "powershell -Command \"Stop-Process -ErrorAction:SilentlyContinue -Id:999999999\"",
+                "taskkill /IM:notepad.exe /F",
+                "kill -9 999999999",
+            ],
+        );
+        assert!(zle.is_empty(), "powinny tylko pytać: {zle:#?}");
     }
 }
