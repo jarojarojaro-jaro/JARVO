@@ -934,9 +934,9 @@ impl Archiwum {
 
 /// Odpowiedź właściciela na kartę z widoku.
 pub(super) enum Akcja {
-    /// Numer pytania, odpowiedź (`None` cofa) i klucz wiadomości, którą poszła do agenta.
-    /// Numery pytań, na które ta sama odpowiedź odpowiada naraz.
-    Odpowiedz(Vec<usize>, Option<String>, Option<String>),
+    /// Treść pytań, na które odpowiada naraz (miejsce na karcie zmienia się, gdy redaktor ją przepisze), odpowiedź
+    /// (`None` cofa) i klucz wiadomości, którą poszła do agenta.
+    Odpowiedz(Vec<String>, Option<String>, Option<String>),
     /// Do tej chwili albo (`None`) do nowego wpisu w tej sprawie.
     Odloz(Option<f64>),
     /// „Napraw to”: polecenie poszło do agenta wiadomością o tym kluczu.
@@ -965,11 +965,9 @@ impl Akcja {
                     Value::String(s) if !s.trim().is_empty() && s.chars().count() <= 4000 => Some(s.trim().to_owned()),
                     _ => return None,
                 };
-                let nry: Option<Vec<usize>> = match v.get("pytanie")? {
-                    Value::Array(l) if !l.is_empty() => l.iter().map(numer_pytania).collect(),
-                    n => numer_pytania(n).map(|n| vec![n]),
-                };
-                Some(Self::Odpowiedz(nry?, odp, klucz(v)))
+                let pytania = v.get("pytanie")?.as_array().filter(|l| !l.is_empty())?;
+                let pytania: Option<Vec<String>> = pytania.iter().map(|p| p.as_str().map(str::to_owned)).collect();
+                Some(Self::Odpowiedz(pytania?, odp, klucz(v)))
             }
             "odloz" => match v.get("do")? {
                 Value::Null => Some(Self::Odloz(None)),
@@ -983,26 +981,29 @@ impl Akcja {
     }
 }
 
-fn numer_pytania(v: &Value) -> Option<usize> {
-    usize::try_from(v.as_u64()?).ok()
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Zmiana {
+    Zapisana,
+    BrakSprawy,
+    /// Karta nie ma już pytania, które widział: redaktor zmienił je w międzyczasie.
+    InnePytanie,
 }
 
 impl Archiwum {
-    /// `Ok(false)`, gdy nie ma takiej sprawy albo pytania.
-    pub(super) fn zmien_sprawe(&self, id: i64, akcja: Akcja) -> Result<bool, BladArchiwum> {
+    pub(super) fn zmien_sprawe(&self, id: i64, akcja: Akcja) -> Result<Zmiana, BladArchiwum> {
         let teraz = self.zegar();
         let mut wewn = self.blokada();
         let db = self.baza(&mut wewn.db)?;
         let tx = db.unchecked_transaction()?;
         let Some((mut s, _)) = sprawy(&tx, 0.0)?.into_iter().find(|(s, _)| s.id == id) else {
-            return Ok(false);
+            return Ok(Zmiana::BrakSprawy);
         };
         s.odlozona_do = None;
         match akcja {
-            Akcja::Odpowiedz(nry, odp, klucz) => {
-                for nr in nry {
-                    let Some(p) = s.karta.pytania.get_mut(nr) else {
-                        return Ok(false);
+            Akcja::Odpowiedz(pytania, odp, klucz) => {
+                for tresc in pytania {
+                    let Some(p) = s.karta.pytania.iter_mut().find(|p| p.t.pl == tresc) else {
+                        return Ok(Zmiana::InnePytanie);
                     };
                     p.odp_at = odp.is_some().then_some(teraz);
                     p.odp.clone_from(&odp);
@@ -1046,7 +1047,7 @@ impl Archiwum {
         zapisz_sprawe(&tx, &s)?;
         tx.execute("UPDATE sprawy SET obejrzana = ? WHERE id = ?", params![teraz, id])?;
         tx.commit()?;
-        Ok(true)
+        Ok(Zmiana::Zapisana)
     }
 
     /// Co dzieje się po wiadomości o tym kluczu: `{stan: czeka | pracuje | gotowe | blad, kto, od, do, wynik}`.
@@ -1515,6 +1516,30 @@ mod testy {
             self.a.aktualizacje().unwrap()[nazwa].as_array().unwrap().clone()
         }
 
+        /// Odpowiedź z widoku na pytanie o tym numerze.
+        fn odpowiedz(&self, id: i64, nr: usize, odp: &str, klucz: Value) {
+            let akcja = json!({"akcja": "odpowiedz", "pytanie": [self.sprawa(id).karta.pytania[nr].t.pl], "odp": odp, "klucz": klucz});
+            self.a.zmien_sprawe(id, Akcja::z_json(&akcja).unwrap()).unwrap();
+        }
+
+        fn sprawa(&self, id: i64) -> Sprawa {
+            let mut wewn = self.a.blokada();
+            let db = self.a.baza(&mut wewn.db).unwrap();
+            sprawy(db, 0.0).unwrap().into_iter().find(|(s, _)| s.id == id).unwrap().0
+        }
+
+        fn zapisz(&self, s: &Sprawa) {
+            let mut wewn = self.a.blokada();
+            zapisz_sprawe(self.a.baza(&mut wewn.db).unwrap(), s).unwrap();
+        }
+
+        /// Karta „Konkurs OOBE” z jednym pytaniem o 20 USDC.
+        fn oobe(&self) -> i64 {
+            self.wpis("w1", TERAZ - 60.0, "OOBE: zasilić portfel agenta kwotą 20 USDC? Bez portfela nie startujemy. Do startu potrzeba 20 USDC.", false);
+            self.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1"))).unwrap();
+            self.grupa("wierzch")[0]["id"].as_i64().unwrap()
+        }
+
         fn nieprzeczytane(&self) -> i64 {
             self.a.licznik().unwrap()["nieprzeczytane"].as_i64().unwrap()
         }
@@ -1568,10 +1593,7 @@ mod testy {
         );
         assert_eq!(p.los("w2"), "powtorka");
 
-        assert!(
-            p.a.zmien_sprawe(id, Akcja::Odpowiedz(vec![0], Some("nie".to_owned()), None))
-                .unwrap()
-        );
+        p.odpowiedz(id, 0, "nie", Value::Null);
         assert!(p.grupa("wierzch").is_empty());
         assert_eq!(p.grupa("zalatwione")[0]["pytania"][0]["odp"], "nie");
         // agent pyta o to samo innymi słowami, a model gubi numer sprawy: odpowiedź dalej obowiązuje
@@ -1584,7 +1606,24 @@ mod testy {
         p.a.redaguj(TERAZ + 400.0, false, &mut model(decyzja(Value::Null, "W1")))
             .unwrap();
         assert!(p.grupa("wierzch").is_empty());
-        assert!(!p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap());
+        assert_eq!(p.a.zmien_sprawe(99, Akcja::Zalatwione).unwrap(), Zmiana::BrakSprawy);
+    }
+
+    #[test]
+    fn odpowiedz_trafia_do_pytania_ktore_widzial() {
+        let p = Proba::nowa();
+        let id = p.oobe();
+        // redaktor dokłada nowe pytanie na początek karty, a widok w telefonie jest jeszcze stary
+        let mut s = p.sprawa(id);
+        let mut nowe = s.karta.pytania[0].clone();
+        nowe.t.pl = "Czy wpłacić 100 USDC?".to_owned();
+        s.karta.pytania.insert(0, nowe);
+        p.zapisz(&s);
+        let akcja = |tresc: &str| Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": [tresc], "odp": "tak"})).unwrap();
+        p.a.zmien_sprawe(id, akcja("Zasilić portfel agenta 20 USDC?")).unwrap();
+        let odp: Vec<Option<String>> = p.sprawa(id).karta.pytania.into_iter().map(|p| p.odp).collect();
+        assert_eq!(odp, [None, Some("tak".to_owned())]);
+        assert_eq!(p.a.zmien_sprawe(id, akcja("Czy kupić domenę?")).unwrap(), Zmiana::InnePytanie);
     }
 
     #[test]
@@ -1736,9 +1775,7 @@ mod testy {
         p.a.redaguj(TERAZ, false, &mut model(decyzja(Value::Null, "W1")))
             .unwrap();
         let id = p.grupa("wierzch")[0]["id"].as_i64().unwrap();
-        let akcja =
-            Akcja::z_json(&json!({"akcja": "odpowiedz", "pytanie": [0], "odp": "tak", "klucz": "klucz-0001"})).unwrap();
-        p.a.zmien_sprawe(id, akcja).unwrap();
+        p.odpowiedz(id, 0, "tak", json!("klucz-0001"));
         assert_eq!(p.grupa("w_toku")[0]["prace"][0]["stan"], "czeka");
         rozmowy(
             &p,

@@ -2154,7 +2154,7 @@ dużo bullshitu”; w 14 dniach 287 z 351 wpisów było powtórką albo stanem a
 - **Dane** w `<jarvo>/state/raporty.db`: `raporty` (wpisy), `sprawy` (karty z odpowiedziami), `losy` (co stało się
   z każdym wpisem: `sprawa`, `powtorka`, `zlecenie`, `reszta`), `zlecenia`, `wyciszone`. Trasy: `GET /aktualizacje` (`{w_toku, wierzch, dawno,
   odlozone, zalatwione, zlecone, ulozone_at, dzis}`), `GET /aktualizacje/{id}/wpisy`, `POST /aktualizacje/{id}` (`{akcja: odpowiedz | odloz |
-  zalatwione | przywroc | wycisz, …}`), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
+  zalatwione | przywroc | wycisz, …}`; `odpowiedz` podaje treść pytań, a gdy karta ich już nie ma, jest 409), `POST /aktualizacje/obejrzane`. Licznik `nieprzeczytane` = nowe karty na wierzchu.
 - **Historia** (`#/aktualizacje/historia[/<RRRR-MM-DD>][/<id zadania>]`, bez dnia ostatni dzień z wpisami): wpisy dnia jako
   zwinięte streszczenia, najnowszy każdego agenta na wierzchu, reszta pod „+N wcześniejszych”, powtórki zwinięte na dole.
   W nagłówku data (klik otwiera kalendarz miesiąca), ‹ › skaczą po dniach z wpisami (←/→ poza polami tekstowymi, menu

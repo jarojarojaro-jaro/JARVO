@@ -29,7 +29,7 @@ const imieAgenta = (p) => { const r = sklep.stan().rozmowcy.find((x) => x.cel ==
 const kartyBriefu = (d) => new Map(["zalatwione", "odlozone", "dawno", "wierzch", "w_toku"].flatMap((g) => (d[g] || []).map((k) => [k.id, { k, g }])));
 // pytania karty, na które właściciel jeszcze nie odpowiedział; odpowiedź w drodze (5 s na „Cofnij”) już się liczy
 const otwarteBriefu = ({ k, g }) => (g !== "wierzch" && g !== "dawno" ? [] : razemAkt(k.pytania.map((p, i) => [p, i]).filter(([p]) => zyjePytanie(p)))
-  .filter((nry) => !k.pytania[nry[0]].odp && !Odpowiedzi.daj(k.id, nry)));
+  .filter((nry) => !k.pytania[nry[0]].odp && !Odpowiedzi.daj(k, nry)));
 // ekrany z kartami, które jeszcze istnieją, a na końcu główny brief
 const ekranyBriefu = (d) => {
   const karty = kartyBriefu(d);
@@ -42,7 +42,7 @@ function zdanieBriefu(d) {
 }
 // odpowiedzi z kart briefu; `potem` to krok agenta po zgodzie (albo po podanych danych), przy „Nie” i własnych słowach go nie ma
 const odpowiedziBriefu = (d) => ekranyBriefu(d).flatMap((e) => e.karty.flatMap(({ k }) => razemAkt(k.pytania.map((p, i) => [p, i])).map((nry) => {
-  const p = k.pytania[nry[0]], w = Odpowiedzi.daj(k.id, nry), odp = w ? w.odp : p.odp;
+  const p = k.pytania[nry[0]], w = Odpowiedzi.daj(k, nry), odp = w ? w.odp : p.odp;
   return odp && { pyt: nry.map((i) => jezykAkt(k.pytania[i])).join(" "), odp: slowoAkt(p, odp), potem: (odp === "tak" || (p.powod === "dane" && odp !== "nie")) && p.po_tak ? jezykAkt(p.po_tak) : null };
 }).filter(Boolean)));
 const dniaBrief = { lista: null };      // dzień, w którym wolał zwykłą listę (do zamknięcia karty przeglądarki)

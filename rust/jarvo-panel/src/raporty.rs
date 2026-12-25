@@ -1511,8 +1511,10 @@ async fn aktualizacje_zmien(
     let archiwum = stan.archiwum.clone();
     let hub = stan.hub.clone();
     let wynik = w_tle(move || {
-        if !archiwum.zmien_sprawe(id, akcja)? {
-            return Ok(Value::Null);
+        match archiwum.zmien_sprawe(id, akcja)? {
+            redaktor::Zmiana::BrakSprawy => return Ok(Value::Null),
+            redaktor::Zmiana::InnePytanie => return Ok(Value::Bool(false)),
+            redaktor::Zmiana::Zapisana => {}
         }
         odswiez_liste(&archiwum, &hub);
         archiwum.aktualizacje()
@@ -1520,6 +1522,12 @@ async fn aktualizacje_zmien(
     .await;
     match wynik {
         Ok(Value::Null) => brak_sprawy(),
+        Ok(Value::Bool(false)) => crate::blad(
+            409,
+            "inne_pytanie",
+            "Karta zmieniła się w międzyczasie. Twoja odpowiedź jest w rozmowie z agentem, a tutaj czeka już inne pytanie.",
+            "The card changed in the meantime. Your answer is in the agent’s conversation, and a different question is waiting here.",
+        ),
         wynik => odpowiedz_archiwum(wynik),
     }
 }
