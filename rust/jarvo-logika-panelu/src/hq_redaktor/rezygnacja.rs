@@ -60,11 +60,16 @@ static TAKIE_SPRAWY: LazyLock<Regex> = LazyLock::new(|| {
     )
     .expect("stały wzorzec")
 });
+/// Zdanie, które cofa albo ogranicza to przed nim.
+static ODWOLUJE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:ale|albo|jednak|choc|chociaz|chyba|a moze|nie|but|or|actually|unless|although|maybe|no|wait)\b")
+        .expect("stały wzorzec")
+});
 static ZDANIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[^.!?\n]+(?:[.!?]+[^\s.!?][^.!?\n]*)*[.!?]*").expect("stały wzorzec"));
 /// Słowo albo cały adres strony: „enigmalabz.com” to jedna nazwa.
 static WYRAZ: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?:[\w-]+\.)+(?:com|pl|app|dev|ai|io|org|net)\b|\w+").expect("stały wzorzec"));
+    LazyLock::new(|| Regex::new(r"(?:[\w-]+\.)+(?:com|pl|app|dev|ai|io|org|net)\b|[^\W_]+").expect("stały wzorzec"));
 
 /// Czy w tej wiadomości właściciel w ogóle coś odpuszcza: sito na tysiące wiadomości przed porównywaniem nazw.
 pub fn cos_odpuszcza(d: &Dopisek) -> bool {
@@ -107,6 +112,10 @@ pub(super) fn odpuszcza(d: &Dopisek, nazwy: &[String]) -> bool {
     let z_nazwa: Vec<usize> = (0..zdania.len()).filter(|&i| zdania[i].contains('@')).collect();
     // sprawa w dwóch zdaniach to już nie sama rezygnacja
     let [i] = z_nazwa[..] else { return false };
+    // „Opcje: 1. Odpuszczamy OOBE.”, „Agent napisał:” i „Odpuszczamy OOBE. Albo nie…” to nie decyzja
+    if zdania[..i].iter().any(|z| z.ends_with(':')) || zdania.get(i + 1).is_some_and(|z| ODWOLUJE.is_match(z)) {
+        return false;
+    }
     if WYLICZENIE.is_match(&zdania[i]) && zdania.get(i + 1).is_some_and(|z| TAKIE_SPRAWY.is_match(z)) {
         return true;
     }
@@ -149,6 +158,12 @@ mod testy {
             "We're off to OOBE",
             "Cancel OOBE. Fund the wallet?",
             "Wyniki OOBE odłożone",
+            // ze sprawdzenia rundy 2: opcja do wyboru, warunek, cytat i odwołanie w następnym zdaniu
+            "Chcę, żebyś policzył koszt każdej z opcji, zanim cokolwiek ruszysz, bo nie wiem jeszcze, którą wybrać:\n1. Odpuszczamy OOBE.\n2. Zasilamy portfel kwotą 20 USD.",
+            "Jeśli do piątku nie odpiszą na naszą wiadomość w sprawie zasad konkursu i terminu wypłaty nagrody, to:\nodpuszczamy OOBE",
+            "Przeczytaj, co wczoraj napisał mi agent w sprawie konkursu, bo nie jestem pewien, czy ma rację w tej sprawie:\nOdpuszczamy OOBE.\nMoim zdaniem to błąd.",
+            "Długo się nad tym zastanawiałem i liczyłem koszty wejścia razem z czasem całej floty na przygotowanie. Odpuszczamy OOBE. Albo nie, jednak zasil portfel.",
+            "Skip OOBE_KYC",
             "Odpuść rozmowę z OOBE",
             "Odpuszczamy OOBE KYC",
             "odpuszczamy spotkanie OOBE",

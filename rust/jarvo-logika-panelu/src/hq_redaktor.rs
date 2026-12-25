@@ -552,7 +552,7 @@ static KWOTY: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     let zakres = format!(r"(?P<od>{liczba})(?: ?[-–] ?(?P<do>{liczba}))?");
     let slowny = r"tys(?:\.|i[ąa]c\w*|i[ęe]c\w*|\b)|thousand\b|k\b|ml[nd]\b\.?|milion\w*|millions?\b|miliard\w*|billions?\b|bn\b";
     let razy = format!(r"(?P<razy>{slowny}|m\b)");
-    let znana = r"[$€£]|(?:zł|zl|pln|eur|usdc|usdt|usd|dol|gbp|pound|funt|btc|eth)\w*|sol\b";
+    let znana = r"[$€£]|(?:zł|zl|pln|eur|usdc|usdt|usd|dol|gbp|pound|funt|chf|frank|czk|btc|eth)\w*|sol\b";
     let kod = r"(?-i:[A-Z]{3})\b";
     [
         format!(r"\b{zakres} ?(?:{razy} ?)?(?P<waluta>{znana})"),
@@ -635,6 +635,7 @@ fn waluta(zapis: &str) -> String {
         ("USDT", &["usdt"]),
         ("USD", &["$", "usd", "dol"]),
         ("GBP", &["£", "gbp", "pound", "funt"]),
+        ("CHF", &["chf", "frank"]),
     ];
     ta_sama
         .iter()
@@ -3105,6 +3106,9 @@ mod testy {
             ("49 PLN", "49 SEK"),
             ("49 AUD", "490 AUD"),
             ("49 AUD", "49 CAD"),
+            ("49 zł", "49 franków"),
+            ("49 zł", "49 chf"),
+            ("49 franków", "490 franków"),
             ("JPY 500", "JPY 5000"),
             ("SEK 49", "NOK 49"),
             ("5 tys. UAH", "5 mln UAH"),
