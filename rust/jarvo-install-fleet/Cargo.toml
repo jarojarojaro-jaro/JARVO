@@ -14,9 +14,9 @@ jarvo-fundament.workspace = true
 jarvo-logika-instalacji.workspace = true
 jarvo-narzedzia.workspace = true
 jarvo-skarbiec = { path = "../jarvo-skarbiec" }
+jarvo-wiedza = { path = "../jarvo-wiedza" }
 regex.workspace = true
 serde_json.workspace = true
-unicode-normalization.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

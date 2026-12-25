@@ -23,6 +23,7 @@ use jarvo_fundament::system;
 use jarvo_fundament::tekst::linie;
 use jarvo_logika_panelu::hq_wzmianki::kapitalizuj;
 
+use jarvo_skarbiec::indeks::{self, Indeks};
 use jarvo_skarbiec::pamiec::{hub_frontmatter, synchronizuj_pamiec, zapewnij_hub, zapisz_tozsamosc};
 use jarvo_skarbiec::skarbiec::{
     DATA_RE, FOLDERY_SKARBCA, HUB_AGENTA_RE, KOLEJNOSC_TOZSAMOSCI, KSIEGA, LUSTRO_REPO, PROFIL_TOZSAMOSCI, SKILLE,
@@ -280,7 +281,7 @@ pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
             if pusty || zapisany.as_deref() == Some(skrot.as_str()) || !sk.istnieje(&rel)? {
                 continue;
             }
-            let obecna = przenosne::czytaj_tekst(&sk.plik(&rel)?, Kodowanie::Utf8, 10)?;
+            let obecna = czytaj_tekst_zastepczo(&sk.plik(&rel)?)?;
             if obecna == nowa {
                 zasiane.insert(rel, Value::String(skrot));
                 continue;
@@ -312,7 +313,7 @@ pub fn zasiej_bledy(sk: &Skarbiec, katalog: Option<&Path>) -> Result<usize, Blad
     }
     let tresc = format!("{}\n", dumps(&Value::Object(m), false, false, Some(1)));
     if plik.is_file() {
-        let zapisana = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 10)?;
+        let zapisana = czytaj_tekst_zastepczo(&plik).unwrap_or_default();
         if zapisana == tresc {
             return Ok(zmienione);
         }
@@ -445,7 +446,7 @@ pub fn zasiej_skille(sk: &Skarbiec, skille: &SkilleFloty, w_lustrze: Option<&Has
         let tresc = notatka_skilla(s, agenci, &znane, w_lustrze)?;
         let (stare_fm, stara) = if sk.istnieje(&rel)? {
             let p = sk.plik(&rel)?;
-            let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10)?;
+            let tekst = czytaj_tekst_zastepczo(&p)?;
             let (fm, body) = podziel(&tekst);
             (fm, Some(body))
         } else {
@@ -591,7 +592,7 @@ pub fn zasiej_lustro(sk: &Skarbiec, repo: &Path) -> Result<(usize, HashSet<Strin
         for rel in katalogi {
             let p = zlacz(&cel, rel.as_str());
             if p.is_dir() && fs::read_dir(&p).is_ok_and(|mut r| r.next().is_none()) {
-                fs::remove_dir(&p).map_err(|e| Blad::systemu(e, &p))?;
+                let _ = fs::remove_dir(&p);
             }
         }
     }
@@ -1015,7 +1016,7 @@ pub fn odswiez_hub_jarva(sk: &Skarbiec, orzeczenia_jarva: &str) -> Result<(), Bl
         }
     }
     let p = sk.plik(&rel)?;
-    let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10)?;
+    let tekst = czytaj_tekst_zastepczo(&p)?;
     let tresc = if linie_out.is_empty() {
         "_jeszcze pusto_".to_owned()
     } else {
@@ -1223,7 +1224,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     linie.push("- [[SCHEMA|Schemat]] · zasady skarbca".to_owned());
     let hub_main = hub_folder("").map(|(h, _)| h).unwrap_or("_hub-skarbiec");
     let p_main = sk.plik(hub_main)?;
-    let tekst_main = przenosne::czytaj_tekst(&p_main, Kodowanie::Utf8, 10)?;
+    let tekst_main = czytaj_tekst_zastepczo(&p_main)?;
     let nowy_main = zastap_blok(&tekst_main, "huby", &format!("## Foldery\n{}", linie.join("\n")));
     sk.zapisz_plik(hub_main, &nowy_main)?;
 
@@ -1584,7 +1585,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
                 skills_arr.len()
             );
             let plik_hub = sk.plik(&rel)?;
-            let mut tekst = przenosne::czytaj_tekst(&plik_hub, Kodowanie::Utf8, 10)?;
+            let mut tekst = czytaj_tekst_zastepczo(&plik_hub)?;
             let stary = poprzednie
                 .get(&name)
                 .and_then(Value::as_object)
@@ -1653,7 +1654,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             if agent.is_empty() || w_flocie.contains(&agent) || rel_h.split('/').nth(1) != Some(agent.as_str()) {
                 continue;
             }
-            let tekst = przenosne::czytaj_tekst(&hub_path, Kodowanie::Utf8, 10)?;
+            let tekst = czytaj_tekst_zastepczo(&hub_path)?;
             let nowy = zastap_blok(
                 &tekst,
                 "fleet",
@@ -1701,7 +1702,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
         );
         let tresc_kod = dumps(&Value::Object(kod_m), false, false, Some(1));
         let plik_kod = zlacz(&sk.stan, "wiedza-kod.json");
-        fs::write(&plik_kod, tresc_kod.as_bytes()).map_err(|e| Blad::systemu(e, &plik_kod))?;
+        przenosne::zapisz_tekst(&plik_kod, &tresc_kod, None)?;
         raport_skille = zasiej_skille(sk, &skille_floty, Some(&w_lustrze))?;
     }
     if !sk.istnieje("orzeczenia/wszyscy")? {
@@ -1739,8 +1740,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
             let w = w.map_err(|e| Blad::systemu(e, &katalog_docs))?;
             let nazwa = w.file_name().to_string_lossy().into_owned();
             if nazwa.ends_with(".md") && !nazwy.contains(&nazwa) {
-                let p = w.path();
-                fs::remove_file(&p).map_err(|e| Blad::systemu(e, &p))?;
+                let _ = fs::remove_file(w.path());
             }
         }
     }
@@ -1769,7 +1769,7 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     }
     if !linie_repo.is_empty() {
         let p = sk.plik(hub_main)?;
-        let tekst = przenosne::czytaj_tekst(&p, Kodowanie::Utf8, 10)?;
+        let tekst = czytaj_tekst_zastepczo(&p)?;
         let nowy = zastap_blok(
             &tekst,
             "repo",
@@ -1859,4 +1859,331 @@ pub fn zasiej(sk: &Skarbiec, args: &Value) -> Result<Value, Blad> {
     raport.insert("pamiec".to_owned(), Value::from(raport_pamiec as i64));
     raport.insert("git".to_owned(), Value::Bool(git));
     Ok(Value::Object(raport))
+}
+
+/// Indeks po zasiewie: pełne odświeżenie, `INDEX.md`, listy hubów i drugi punkt zapisu. Zwraca wiersz podsumowania
+/// z `raport` zasiewu.
+pub fn zaindeksuj(
+    sk: &Skarbiec,
+    ix: &mut Indeks,
+    raport: &Value,
+    ostrzezenia: &mut dyn FnMut(&str),
+) -> Result<String, Blad> {
+    ix.odswiez(true, ostrzezenia)?;
+    let n = indeks::zbuduj_index(sk, ix)?;
+    let _ = indeks::odswiez_listy_hubow(sk, ix)?;
+    ix.odswiez(false, ostrzezenia)?;
+    let _ = sk.punkt_zapisu("zasiew skarbca: indeks");
+    let pole = |klucz: &str| raport.get(klucz).map(tekst_pythona).unwrap_or_default();
+    let archiwum: Vec<&str> = raport
+        .get("archiwum")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .collect();
+    Ok(format!(
+        "✓ zasiew: {} hubów folderów, {} hubów agentów, {} skilli zmienionych, {} docs, księga błędów {} nowych albo wymienionych, tożsamość {} notatek, pamięć {} nowych wpisów, do archiwum: {}, indeks {n} notatek, git: {}",
+        pole("huby"),
+        pole("agenci"),
+        pole("skille"),
+        pole("docs"),
+        pole("bledy"),
+        pole("tozsamosc"),
+        pole("pamiec"),
+        if archiwum.is_empty() {
+            "nic".to_owned()
+        } else {
+            archiwum.join(", ")
+        },
+        if raport.get("git").is_some_and(prawdziwa) {
+            "tak"
+        } else {
+            "nie"
+        }
+    ))
+}
+
+#[cfg(test)]
+pub(crate) mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+    use serde_json::json;
+
+    pub(crate) fn skarbiec_testowy(jd: &Path) -> Skarbiec {
+        let root = jd.join("knowledge");
+        let stan = jd.join("state");
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&stan).unwrap();
+        Skarbiec::nowy(&root, &stan).unwrap()
+    }
+    pub(crate) fn zapisz_plik(root: &Path, rel: &str, tekst: &str) {
+        let p = root.join(rel);
+        if let Some(rodzic) = p.parent() {
+            fs::create_dir_all(rodzic).unwrap();
+        }
+        fs::write(&p, tekst).unwrap();
+    }
+    fn objekt(pary: &[(&str, Value)]) -> Map<String, Value> {
+        let mut m = Map::new();
+        for (k, v) in pary {
+            m.insert((*k).to_owned(), v.clone());
+        }
+        m
+    }
+    #[test]
+    fn sciezki_jarva_istniejace_katalogi() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        for rel in ["missions", "workspaces", "inbox"] {
+            fs::create_dir_all(jd.join(rel)).unwrap();
+        }
+        let profil = jd.join("profiles").join("jarvo");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil.join(rel)).unwrap();
+        }
+        let sciezki = sciezki_jarva(&sk, Some(profil.as_path()));
+        let etykiety: Vec<&str> = sciezki.iter().map(|(e, _)| e.as_str()).collect();
+        assert_eq!(
+            etykiety,
+            vec![
+                "dane Jarva",
+                "skarbiec",
+                "misje",
+                "robocze",
+                "od właściciela",
+                "stan (indeks, rozmowy panelu, raporty)",
+                "mój profil",
+                "pamięć (MEMORY.md, USER.md)",
+                "skrypty",
+                "rutyny (jobs.json, raporty)",
+            ]
+        );
+        assert!(
+            sciezki
+                .iter()
+                .any(|(e, p)| e.as_str() == "skarbiec" && p == &as_posix(&sk.root))
+        );
+        let bez_profilu = sciezki_jarva(&sk, None);
+        assert_eq!(bez_profilu.len(), 6);
+    }
+    #[test]
+    fn zasiej_mape_jarva_i_idempotencja() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        for rel in ["missions", "workspaces", "inbox"] {
+            fs::create_dir_all(jd.join(rel)).unwrap();
+        }
+        fs::create_dir_all(jd.join("inbox")).unwrap();
+        let profil = jd.join("profiles").join("jarvo");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil.join(rel)).unwrap();
+        }
+        zapisz_plik(
+            jd,
+            "profiles/jarvo/cron/jobs.json",
+            r#"{"jobs":[{"name":"Jarvo job","schedule":{"kind":"cron","expr":"50 7 * * *"},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            jd,
+            "profiles/web/cron/jobs.json",
+            r#"{"jobs":[{"name":"Web job","schedule":{"kind":"interval","minutes":10},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            &sk.root,
+            "fleet/arsenal.md",
+            "## Zasoby\n- GPU\n- Konto\n\n## Inne\n- Nie\n",
+        );
+        let katalog = jd.join("build/wiedza/tozsamosc");
+        zapisz_plik(
+            &katalog,
+            "MAPA.md",
+            "# Mapa\n## Kim jestem\n<!-- Jarvo:RDZEN -->\n- rdzeń Jarva\n<!-- /Jarvo:RDZEN -->\ntekst repo\n\
+## Zespół\nopis zespołu\n## Co mogę\nopis\n## Gdzie co jest\nopis\n## Kiedy\nopis\n",
+        );
+        zapisz_plik(&katalog, "MAPA-nakladka.md", "## Kim jestem\nnakładka Jarva\n");
+        zapisz_plik(
+            &katalog,
+            "zrodla.json",
+            r#"{"MAPA.md":{"zmieniono":"2026-01-02"},"MAPA-nakladka.md":{"zmieniono":"2026-01-03"}}"#,
+        );
+        let fleet = objekt(&[(
+            "agents",
+            json!([{
+                "name": "jarvo-web",
+                "short": "Web",
+                "handle": "web",
+                "description": "  Agent   web ",
+                "emoji": "🌐",
+                "skills": [{"name": "intake"}],
+                "shared_skills": [{"name": "graf"}],
+                "external_skills": ["ext"]
+            }]),
+        )]);
+        let agenci_meta = objekt(&[("jarvo-web", json!({"hub": "agenci/jarvo-web/_hub-web", "short": "Web"}))]);
+        let profile = jd.join("profiles");
+        assert!(
+            zasiej_mape(
+                &sk,
+                Some(katalog.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+        let n = sk.wczytaj("jarvo/jak działa jarvo").unwrap();
+        assert_eq!(n.fm.get("typ"), Some(&Value::String("tozsamosc".to_owned())));
+        assert_eq!(n.fm.get("sekcje"), Some(&Value::Bool(true)));
+        assert_eq!(
+            n.fm.get("plik"),
+            Some(&Value::String("profiles/jarvo/MAPA.md".to_owned()))
+        );
+        assert_eq!(n.fm.get("zmieniono"), Some(&Value::String("2026-01-03".to_owned())));
+        let d = dzis();
+        let tresc = &n.tresc;
+        assert!(tresc.starts_with("# Jarvo od A do Z\n"));
+        assert!(tresc.contains("- rdzeń Jarva"));
+        assert!(!tresc.contains("Jarvo:RDZEN"));
+        assert!(tresc.contains("tekst repo\n\nnakładka Jarva"));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN agenci -->\n_Stan z fleet.yaml, {d}._\n- 🌐 [[agenci/jarvo-web/_hub-web|Web]] (`jarvo-web`, `@web`): Agent web\n<!-- /Jarvo:GEN agenci -->"
+        )));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN skille -->\n_Stan z fleet.yaml i skille profili, {d}._\n- Web (3): własne: `intake`; wspólne: `graf`; zewnętrzne: `ext`\n<!-- /Jarvo:GEN skille -->"
+        )));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN arsenal -->\n_Stan z `fleet/arsenal`, {d}._\n- GPU\n- Konto\n<!-- /Jarvo:GEN arsenal -->"
+        )));
+        assert!(tresc.contains(&format!("_Stan z tej instalacji, {d}._")));
+        assert!(tresc.contains(&format!("- skarbiec: `{}`", as_posix(&sk.root))));
+        let profil_rzecz = sk.root.parent().unwrap().join("profiles").join("jarvo");
+        assert!(tresc.contains(&format!("- mój profil: `{}`", as_posix(&profil_rzecz))));
+        assert!(tresc.contains(&format!(
+            "<!-- Jarvo:GEN harmonogram -->\n_Stan z rutyn Hermesa (cron/jobs.json) i timerów systemd, {d}._\n- co 10 min: Web job (`web`, panel)\n- codziennie 07:50: Jarvo job (`jarvo`, panel)\n"
+        )));
+        assert!(tresc.ends_with("\n## Powiązane\n- hub: [[jarvo/_hub-jarvo|Jarvo]]\n"));
+        assert!(
+            !zasiej_mape(
+                &sk,
+                Some(katalog.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+        let brak = jd.join("brak");
+        assert!(
+            !zasiej_mape(
+                &sk,
+                Some(brak.as_path()),
+                Some(&fleet),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+        );
+    }
+    #[test]
+    fn zasiej_mape_agentow_i_pomijanie_spoza_floty() {
+        let temp = Katalog::nowy();
+        let jd = temp.sciezka();
+        let sk = skarbiec_testowy(jd);
+        let katalog = jd.join("build/wiedza/tozsamosc");
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/MAPA.md",
+            "## Kim jestem\n<!-- Jarvo:RDZEN -->\n- rdzeń web\n<!-- /Jarvo:RDZEN -->\n## Gdzie co jest\nopis\n## Kiedy\nopis\n",
+        );
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/MAPA-nakladka.md",
+            "## Kim jestem\nnakładka web\n",
+        );
+        zapisz_plik(
+            &katalog,
+            "agenci/jarvo-web/zrodla.json",
+            r#"{"MAPA.md":{"zmieniono":"2026-02-03","plik":"profiles/jarvo-web/MAPA.md"}}"#,
+        );
+        zapisz_plik(&katalog, "agenci/jarvo-inny/MAPA.md", "## Kim jestem\nobcy\n");
+        let profil_web = jd.join("profiles/jarvo-web");
+        for rel in ["memories", "scripts", "cron"] {
+            fs::create_dir_all(profil_web.join(rel)).unwrap();
+        }
+        zapisz_plik(
+            jd,
+            "profiles/jarvo-web/cron/jobs.json",
+            r#"{"jobs":[{"name":"Web job","schedule":{"kind":"interval","minutes":5},"enabled":true,"deliver":"local"}]}"#,
+        );
+        zapisz_plik(
+            jd,
+            "profiles/jarvo-inny/cron/jobs.json",
+            r#"{"jobs":[{"name":"Inny job","schedule":{"kind":"interval","minutes":1},"enabled":true,"deliver":"local"}]}"#,
+        );
+        let agenci_meta = objekt(&[("jarvo-web", json!({"hub": "agenci/jarvo-web/_hub-web", "short": "Web"}))]);
+        let profile = jd.join("profiles");
+        assert_eq!(
+            zasiej_tozsamosc_agentow(
+                &sk,
+                Some(katalog.as_path()),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+            .len(),
+            1
+        );
+        let n = sk.wczytaj("agenci/jarvo-web/jak działa web").unwrap();
+        assert_eq!(n.fm.get("sekcje"), Some(&Value::Bool(true)));
+        assert_eq!(
+            n.fm.get("plik"),
+            Some(&Value::String("profiles/jarvo-web/MAPA.md".to_owned()))
+        );
+        assert_eq!(n.fm.get("zmieniono"), Some(&Value::String("2026-02-03".to_owned())));
+        let d = dzis();
+        assert!(n.tresc.starts_with("# Web od A do Z\n"));
+        assert!(n.tresc.contains("- rdzeń web\n\nnakładka web"));
+        assert!(n.tresc.contains(&format!("_Stan z tej instalacji, {d}._")));
+        let profil_web_rzecz = sk.root.parent().unwrap().join("profiles").join("jarvo-web");
+        assert!(
+            n.tresc
+                .contains(&format!("- mój profil: `{}`", as_posix(&profil_web_rzecz)))
+        );
+        assert!(n.tresc.contains(&format!(
+            "<!-- Jarvo:GEN harmonogram -->\n_Stan z rutyn Hermesa (cron/jobs.json), {d}._\n- co 5 min: Web job (`jarvo-web`, panel)\n<!-- /Jarvo:GEN harmonogram -->"
+        )));
+        assert!(!n.tresc.contains("Inny job"));
+        assert!(n.tresc.ends_with("- hub: [[agenci/jarvo-web/_hub-web|Web]]\n"));
+        assert!(!sk.istnieje("agenci/jarvo-inny/jak działa inny").unwrap());
+        assert_eq!(
+            zasiej_tozsamosc_agentow(
+                &sk,
+                Some(katalog.as_path()),
+                Some(profile.as_path()),
+                Some(&agenci_meta)
+            )
+            .unwrap()
+            .len(),
+            0
+        );
+    }
+    #[test]
+    fn zasiew_przechodzi_przez_notatke_ze_zlym_utf8() {
+        let temp = Katalog::nowy();
+        let sk = skarbiec_testowy(temp.sciezka());
+        let args = json!({"fleet": {"agents": [{"name": "jarvo-web", "short": "Web", "description": "Agent web."}]}});
+        zasiej(&sk, &args).unwrap();
+        for rel in ["_hub-skarbiec", "agenci/jarvo-web/_hub-web", "jarvo/_hub-jarvo"] {
+            let p = sk.plik(rel).unwrap();
+            let mut dane = fs::read(&p).unwrap();
+            dane.extend(b"\nr\xeaczny dopisek\n");
+            fs::write(&p, dane).unwrap();
+        }
+        zasiej(&sk, &args).unwrap();
+        let hub = czytaj_tekst_zastepczo(&sk.plik("agenci/jarvo-web/_hub-web").unwrap()).unwrap();
+        assert!(hub.contains("czny dopisek"), "{hub}");
+    }
 }

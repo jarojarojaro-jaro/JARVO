@@ -933,7 +933,7 @@ impl<'a> Flota<'a> {
 
     fn zasiej_skarbiec(&mut self) -> Result<(), Blad> {
         self.krok("Skarbiec wiedzy")?;
-        let wynik = zasiej_pod_zamkiem(&self.jd, &self.build, &self.repo, &self.dane, self.czekaj_skarbiec);
+        let wynik = zasiej_pod_zamkiem(&self.jd, &self.build, &self.repo, self.czekaj_skarbiec);
         let linie = match wynik {
             Ok(Some(l)) => l,
             Ok(None) => {
@@ -966,7 +966,7 @@ impl<'a> Flota<'a> {
         m.insert("zasiany".to_owned(), Value::Bool(true));
         m.insert("wynik".to_owned(), Value::String(self.log.maskuj(&wynik_linia)));
         self.skarbiec = Value::Object(m);
-        let raport = match wiedza::lint_json(&self.jd, &self.dane) {
+        let raport = match wiedza::lint_json(&self.jd) {
             Ok(Some(r)) => r,
             Ok(None) => {
                 self.uwaga("lint skarbca nie odpowiedział (kod 0)")?;
@@ -1579,14 +1579,13 @@ fn zasiej_pod_zamkiem(
     jd: &Path,
     build: &Path,
     repo: &Path,
-    dane: &Path,
     czekaj_s: f64,
 ) -> Result<Option<Vec<String>>, Blad> {
     let mut blokada = Blokada::nowa(&jd.join("state"), czekaj_s);
     if !blokada.wez()? {
         return Ok(None);
     }
-    let wynik = wiedza::zasiej(jd, build, repo, dane);
+    let wynik = wiedza::zasiej(jd, build, repo);
     blokada.zwolnij()?;
     wynik.map(Some)
 }

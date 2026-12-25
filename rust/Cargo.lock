@@ -1682,11 +1682,11 @@ dependencies = [
  "jarvo-logika-instalacji",
  "jarvo-narzedzia",
  "jarvo-skarbiec",
+ "jarvo-wiedza",
  "libc",
  "regex",
  "serde_json",
  "tempfile",
- "unicode-normalization",
  "windows-sys 0.101.0",
 ]
 

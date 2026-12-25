@@ -1098,35 +1098,9 @@ fn cmd_zasiej(sk: &Skarbiec, o: &Opcje) -> Result<i32, Blad> {
     let mut ix = Indeks::nowy(sk.clone())?;
     let wynik = (|| -> Result<i32, Blad> {
         let mut ostrzezenia = |t: &str| eprintln!("{t}");
-        ix.odswiez(true, &mut ostrzezenia)?;
-        let n = indeks::zbuduj_index(sk, &mut ix)?;
-        let _ = indeks::odswiez_listy_hubow(sk, &mut ix)?;
-        ix.odswiez(false, &mut ostrzezenia)?;
+        let podsumowanie = crate::zasiew::zaindeksuj(sk, &mut ix, &r, &mut ostrzezenia)?;
         crate::doslownie::odswiez(ix.baza()?, &sk.stan, true);
-        let _ = sk.punkt_zapisu("zasiew skarbca: indeks");
-        let archiwum = lista_napisow(r.get("archiwum"));
-        let archiwum_tekst = if archiwum.is_empty() {
-            "nic".to_owned()
-        } else {
-            archiwum.join(", ")
-        };
-        println!(
-            "✓ zasiew: {} hubów folderów, {} hubów agentów, {} skilli zmienionych, {} docs, księga błędów {} nowych albo wymienionych, tożsamość {} notatek, pamięć {} nowych wpisów, do archiwum: {}, indeks {} notatek, git: {}",
-            wartosc_str(r.get("huby")),
-            wartosc_str(r.get("agenci")),
-            wartosc_str(r.get("skille")),
-            wartosc_str(r.get("docs")),
-            wartosc_str(r.get("bledy")),
-            wartosc_str(r.get("tozsamosc")),
-            wartosc_str(r.get("pamiec")),
-            archiwum_tekst,
-            n,
-            if r.get("git").is_some_and(prawdziwa) {
-                "tak"
-            } else {
-                "nie"
-            }
-        );
+        println!("{podsumowanie}");
         let klient = KlientWektorow::nowy(&sk.stan, Some(WEKTORY_CZAS_ZAPISU_S));
         let w = ix.odswiez_wektory(&klient, None, 0.0)?;
         println!("{}", indeks::opis_wektorow(&w));
