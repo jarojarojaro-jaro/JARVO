@@ -2311,27 +2311,13 @@ fn zbierz_pliki(katalog: &Path, out: &mut Vec<PathBuf>) -> Result<(), BladSkrypt
     for entry in rd {
         let entry = entry.map_err(|e| BladSkryptu::from(Blad::systemu(e, katalog)))?;
         let p = entry.path();
-        let symlink = entry.file_type().map(|t| t.is_symlink()).unwrap_or(false);
-        out.push(p.clone());
-        if p.is_dir() && !symlink {
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            out.push(p);
+        } else if !POMIN_W_ODCISKU.iter().any(|x| entry.file_name() == *x) {
             zbierz_pliki(&p, out)?;
         }
     }
     Ok(())
-}
-
-fn czesci_pominiete(rel: &Path) -> bool {
-    let Some(parent) = rel.parent() else {
-        return false;
-    };
-    parent.components().any(|c| {
-        if let std::path::Component::Normal(os) = c {
-            let s = os.to_string_lossy();
-            POMIN_W_ODCISKU.iter().any(|x| *x == s.as_ref())
-        } else {
-            false
-        }
-    })
 }
 
 pub fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, BladSkryptu> {
@@ -2351,9 +2337,6 @@ pub fn odcisk(anim: &Path, ustawienia: &Value) -> Result<String, BladSkryptu> {
         let Ok(rel) = p.strip_prefix(&root) else {
             continue;
         };
-        if czesci_pominiete(rel) {
-            continue;
-        }
         let suf = edytor::sufiks_sciezki(&p).to_lowercase();
         if WYJSCIA_EXT.contains(&suf.as_str()) {
             continue;
