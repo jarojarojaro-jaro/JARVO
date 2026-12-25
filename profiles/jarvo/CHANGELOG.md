@@ -1,6 +1,7 @@
 # Changelog: jarvo
 
 ## Niewydane
+- Aktualizacje rozumieją po angielsku to samo co po polsku: „do everything without asking”, „let's not do the OOBE contest”, „I have no degree” i terminy w rodzaju „Dec 24, 11:59 PM”.
 - Dopisek do trwającej pracy nie wisi już bez końca, gdy brama zgłasza błąd: po chwili wraca do kolejki i sam decydujesz, czy go wysłać.
 - Poranny brief nie pyta już o sprawy, których termin minął („submisja 23:59”, „do 24 grudnia”, „by 5pm”), i nie powtarza raportu z poprzedniego briefu.
 - Gdy piszesz „nie odpuszczamy OOBE”, karta OOBE zostaje; wcześniej Aktualizacje brały to za rezygnację.

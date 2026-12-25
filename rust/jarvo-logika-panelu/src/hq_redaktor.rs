@@ -279,13 +279,13 @@ static DATA_SLOWNIE: LazyLock<Regex> = LazyLock::new(|| {
 /// Raport zadania, które nic nie zrobiło, bo nie miało czym.
 static NIE_ZROBIONE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)nie mia(?:łem|łam|ł|ła)\b[^.\n]{0,40}(?:narzędzi|telefonu|dostępu|przeglądarki)|brak narzędzi|ma tylko narzędzia|nie startuj|script error|nie wystartował|nie odbył[aoy]? się",
+        r"(?i)nie mia(?:łem|łam|ł|ła)\b[^.\n]{0,40}(?:narzędzi|telefonu|dostępu|przeglądarki)|brak narzędzi|ma tylko narzędzia|nie startuj|script error|nie wystartował|nie odbył[aoy]? się|(?:had|have|has|with) no (?:\w+ )?(?:tools?|phone|access|browser)|no access to|(?:did|does|do|could|would|will)(?:n['’]?t| not) (?:start|run)\b|won['’]?t start|missing tools?|failed to start",
     )
     .expect("stały wzorzec")
 });
 /// Zasada o tym, o co agent ma pytać właściciela, a co robi sam.
 static O_PYTANIU: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|zgod[aęy] jaro|od razu na każdy|zgod[aęy] właściciela|bez prośby")
+    Regex::new(r"(?i)bez pytania|nie pytaj|pytasz|pyta tylko|bez zgody|zgod[aęy] jaro|od razu na każdy|zgod[aęy] właściciela|bez prośby|without asking|don['’]?t ask|asks? (?:me |the owner )?(?:only|first)|without (?:my |the owner['’]?s )?approval")
         .expect("stały wzorzec")
 });
 /// Dłuższe słowa z prawie każdej wiadomości: nie wiążą jej ze sprawą.
@@ -331,8 +331,12 @@ static O_TERMINIE: LazyLock<Regex> = LazyLock::new(|| {
 });
 static GODZINA_PO_DACIE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^(?: roku)?,?(?: o| do| godz\.?)? (\d{1,2}):(\d{2})").expect("stały wzorzec"));
-static BEZ_PYTANIA: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)bez pytania wszystko|robi\w* bez pytania").expect("stały wzorzec"));
+static BEZ_PYTANIA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)bez pytania wszystko|robi\w* bez pytania|\b(?:everything|(?:do(?:es)?|handles?|decides?) (?:it|things|the work|your work|the job))\b[^.,;]{0,30}\bwithout asking|\bwithout asking\b[^.,;]{0,20}\beverything",
+    )
+    .expect("stały wzorzec")
+});
 /// Czynność, którą wykonuje agent („Czy zbudować…”, „Czy mam wysłać…”, „Czy budujemy…”), a nie właściciel („Czy podłączysz…”).
 static PRACA_AGENTA: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -354,7 +358,7 @@ static OSOBISTE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Krótka wiadomość, w której podaje fakt o sobie, także bez polskich znaków.
 static FAKT_O_NIM: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen")
+    Regex::new(r"(?i)\bmam \d+ lat|bez studi|studiow|ukończył|skończyłem|skonczylem|(?:idealny|dobry|płynny|plynny|słaby|slaby|znam) angielski|angielski (?:idealn|dobrz|płynn|plynn|słab|slab)|mieszkam (?:w|na)|obywatel|linkedin\.com/in|lat doświadczen|lat doswiadczen|\b\d+ years (?:old|of experience)|no degree|graduated|(?:fluent|native|good|poor|basic) english|my english is|\bi live in\b|\bi['’]?a?m based in\b|citizen of")
         .expect("stały wzorzec")
 });
 static O_PROSBIE: LazyLock<Regex> =
@@ -376,11 +380,11 @@ static PROSBA_O_PIENIADZE: LazyLock<Regex> = LazyLock::new(|| {
 });
 /// Wynik do obejrzenia opisany w porannym raporcie, a nie pytanie.
 static SKONCZONE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow").expect("stały wzorzec")
+    Regex::new(r"(?i)misj\w+ (?:za|s)kończ|(?:za|s)kończon\w+[^.]{0,40}gotow|mission (?:is )?(?:complete|accomplished|finished|over)|(?:finished|completed)\b[^.]{0,40}\bready").expect("stały wzorzec")
 });
 /// Wiersz decyzji, który naprawdę o coś prosi; reszta to notatki agenta.
 static PROSI: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b)")
+    Regex::new(r"(?i)\?|\b(?:podaj|potwierd|kliknij|otwórz|zaloguj|zweryfikuj|uzupełnij|zatwierd|podłącz|zgod[aęy]\b|please|confirm|approve|provide|click|(?:log|sign) in\b)")
         .expect("stały wzorzec")
 });
 static KWOTA: LazyLock<Regex> = LazyLock::new(|| {
@@ -412,7 +416,7 @@ static WYSYLKA: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)opublik|publikow|wysła|wysył|zgłosze|zgłosi").expect("stały wzorzec"));
 /// Właściciel machnął ręką na sprawę, którą nazwał.
 static ODPUSCIL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop it|forget)")
+    Regex::new(r"(?i)\b(?:jeba[cć]|wyjeban|w dupie|w dupe|odpuszcz|odpuś|olać\b|olej(?:my)?\b|olewa|daruj|rezygn|skip\b|nie robi(?:my|ę)\b|odłożon|wstrzyman|niczego w tej sprawie|daj(?:my)? spokój|drop (?:it|that|this|the)\b|forget|let['’]?s not|(?:we|i)(?:['’]?re|['’]?m| are| am) not (?:doing|going|entering|interested)|not interested|never ?mind|cancel|call(?:ing)? (?:it )?off|giv(?:e|ing) up|not worth|on hold|postpon)")
         .expect("stały wzorzec")
 });
 static PRZECZENIE: LazyLock<Regex> = LazyLock::new(|| {
@@ -985,7 +989,10 @@ pub fn juz_zlecone(pytanie: &str, wczesniejsze: &[String]) -> bool {
 impl Tlo {
     /// Ogólna zasada „rób bez pytania”: numer od 1. Bez niej pytania agentów zostają u właściciela.
     pub fn zasada_ogolna(&self) -> Option<usize> {
-        self.zasady.iter().position(|z| BEZ_PYTANIA.is_match(z)).map(|i| i + 1)
+        self.zasady
+            .iter()
+            .position(|z| BEZ_PYTANIA.find_iter(z).any(|m| !zaprzeczone(&z[..m.start()])))
+            .map(|i| i + 1)
     }
 }
 
@@ -2125,10 +2132,13 @@ pub fn juz_podane(wynik: &Wynik, dopiski: &[Dopisek]) -> Vec<String> {
 /// Fakt o sobie, który właściciel podał w tej wiadomości, a o który pytanie (małymi literami, bez ogonków) pyta:
 /// słowa pytania o ten fakt.
 fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
-    const FAKTY: [(&str, &[&str]); 3] = [
-        ("studi", &["wyksztalc", "studi", "dyplom", "stopien"]),
-        ("angielsk", &["angielsk"]),
-        ("mieszkam", &["miasto", "mieszka"]),
+    const FAKTY: [(&[&str], &[&str]); 3] = [
+        (
+            &["studi", "degree", "graduated"],
+            &["wyksztalc", "studi", "dyplom", "stopien"],
+        ),
+        (&["angielsk", "english"], &["angielsk"]),
+        (&["mieszkam", "i live in", "based in"], &["miasto", "mieszka"]),
     ];
     if !fakt_o_nim(d) {
         return None;
@@ -2136,7 +2146,7 @@ fn podal(d: &Dopisek, pyta: &str) -> Option<&'static [&'static str]> {
     let mowi = bez_ogonkow(&d.tekst);
     FAKTY
         .iter()
-        .find(|(fakt, slowa)| mowi.contains(fakt) && slowa.iter().any(|s| pyta.contains(s)))
+        .find(|(fakt, slowa)| fakt.iter().any(|f| mowi.contains(f)) && slowa.iter().any(|s| pyta.contains(s)))
         .map(|(_, slowa)| *slowa)
 }
 
@@ -3878,6 +3888,81 @@ mod testy {
             assert_eq!(nowa.otwarte(TERAZ).count() == 1, zyje, "{z}");
             assert_eq!(nowa.pytania[0].od == TERAZ, zyje, "{z}");
         }
+    }
+
+    #[test]
+    fn reguly_aktualizacji_dzialaja_po_angielsku() {
+        let zasada = |z: &str| {
+            Tlo {
+                zasady: vec![z.to_owned()],
+                ..Tlo::default()
+            }
+            .zasada_ogolna()
+            .is_some()
+        };
+        for (z, tak) in [
+            ("Do everything without asking.", true),
+            ("The agent does it without asking, except payments.", true),
+            ("Hacker robi bez pytania wszystko poza płatnościami.", true),
+            ("Never do anything without asking me first.", false),
+            ("Don't do things without asking.", false),
+            ("Nic nie robimy bez pytania.", false),
+            ("Post on X without asking.", false),
+        ] {
+            assert_eq!(zasada(z), tak, "{z}");
+        }
+        let d = |t: &str| {
+            [Dopisek {
+                tekst: t.to_owned(),
+                ..Dopisek::default()
+            }]
+        };
+        for (t, tak) in [
+            ("let's not do the OOBE contest", true),
+            ("We’re not doing OOBE.", true),
+            ("OOBE is off, never mind", true),
+            ("cancel the OOBE thing", true),
+            ("go for OOBE", false),
+        ] {
+            assert_eq!(odpuszczone("Zgłoszenie do OOBE contest", &d(t)), tak, "{t}");
+        }
+        for t in [
+            "I'm 23 years old, no degree, fluent English",
+            "i graduated in 2019 and i live in London",
+        ] {
+            assert!(fakt_o_nim(&d(t)[0]), "{t}");
+        }
+        let pytanie = |pl: &str| Pytanie {
+            t: Tekst {
+                pl: pl.to_owned(),
+                en: String::new(),
+            },
+            ..Pytanie::default()
+        };
+        assert!(odpowiedziane(
+            &pytanie("Czy podasz, jakie masz wykształcenie?"),
+            &d("I have no degree")
+        ));
+        assert!(!odpowiedziane(
+            &pytanie("W jakim mieście mieszkasz?"),
+            &d("I have no degree")
+        ));
+        for t in [
+            "I had no browser tools, so nothing was done.",
+            "The task did not run: no access to the phone.",
+        ] {
+            assert!(NIE_ZROBIONE.is_match(t), "{t}");
+        }
+        assert!(SKONCZONE.is_match("Japan: mission complete, 5 tasks ready"));
+        let zrodlo = z_data(
+            TERAZ,
+            "sarvam contest (deadline dec 27, 11:59 pm): should we sign up and build an agent?",
+        );
+        let termin = termin_ze_zrodla("Should we sign up for the Sarvam contest?", &zrodlo);
+        assert_eq!(
+            termin.map(|t| lokalnie(t).format("%d.%m %H:%M").to_string()).as_deref(),
+            Some("27.12 23:59")
+        );
     }
 
     #[test]
