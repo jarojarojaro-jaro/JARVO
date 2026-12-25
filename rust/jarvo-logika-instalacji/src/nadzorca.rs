@@ -68,13 +68,30 @@ pub type FunkcjaObslugi = Arc<dyn Fn(Value) -> Result<Value, Blad> + Send + Sync
 /// (argv, środowisko, katalog roboczy) kompilacji skarbca.
 pub type WynikPoleceniaKompilacji = (Vec<String>, Vec<(String, String)>, Option<PathBuf>);
 
-pub const KOD_CTRL_BREAK: &str = "import ctypes,sys\n\
-k=ctypes.WinDLL('kernel32',use_last_error=True)\n\
-p=int(sys.argv[1])\n\
-k.FreeConsole()\n\
-if not k.AttachConsole(p):sys.exit(2)\n\
-k.SetConsoleCtrlHandler(None,1)\n\
-sys.exit(0 if k.GenerateConsoleCtrlEvent(1,p) else 3)\n";
+/// Ukryte polecenie `jarvo --ctrl-break PID`: Ctrl+Break wymaga podpięcia się pod konsolę usługi, a to odpina własną,
+/// więc robi to osobny proces (Windows).
+pub const CTRL_BREAK: &str = "--ctrl-break";
+
+/// Praca procesu `jarvo --ctrl-break PID`; kod wyjścia 0 = sygnał wysłany do grupy procesów PID.
+#[cfg(windows)]
+pub fn wyslij_ctrl_break(pid: &str) -> u8 {
+    use windows_sys::Win32::System::Console::{AttachConsole, CTRL_BREAK_EVENT, FreeConsole, GenerateConsoleCtrlEvent};
+    let Ok(pid) = pid.parse::<u32>() else {
+        return 1;
+    };
+    // SAFETY: funkcje konsoli bez wskaźników; proces żyje tylko dla tego wywołania.
+    unsafe {
+        FreeConsole();
+        if AttachConsole(pid) == 0 {
+            return 2;
+        }
+        if GenerateConsoleCtrlEvent(CTRL_BREAK_EVENT, pid) == 0 {
+            3
+        } else {
+            0
+        }
+    }
+}
 
 /// Błąd nadzorcy albo kanału sterowania (komunikat po polsku, bez sekretów).
 pub fn blad_nadzorcy(tekst: impl Into<String>) -> Blad {
@@ -2225,12 +2242,12 @@ pub fn lagodnie(pid: i64) -> bool {
     }
     #[cfg(windows)]
     {
-        let Ok(python) = std::env::current_exe() else {
+        let Ok(jarvo) = std::env::current_exe() else {
             return false;
         };
-        let mut polecenie = Command::new(python);
+        let mut polecenie = Command::new(jarvo);
         polecenie
-            .args(["-I", "-S", "-c", KOD_CTRL_BREAK, &pid.to_string()])
+            .args([CTRL_BREAK, &pid.to_string()])
             .stdin(std::process::Stdio::null());
         matches!(
             proces::proba(&mut polecenie, Duration::from_secs(15)),
