@@ -402,15 +402,22 @@ mod testy {
     }
 
     #[test]
-    fn glowny_brief_bez_zmyslonych_liczb_i_odpuszczonych_spraw() {
-        let odp = r#"{"zdania":[{"pl":"Agenci skończyli 74 zadania.","en":"Agents finished 74 tasks."},{"pl":"Zarobili 900 USD.","en":"They made 900 USD."},{"pl":"Czeka start Jarodeva.","en":"Jarodev waits."}],"plan":[]}"#;
+    fn glowny_brief_bez_zmyslonych_liczb_cudzych_faktow_i_odpuszczonych_spraw() {
+        let zrodlo = "SEDNO: flota skończyła 74 zadania.\n• Agenci: Jarodev i Translator stoją ze **wstrzymaną rutyną**, Trader nie ma telefonu.";
+        let odp = r#"{"zdania":[
+            {"z":"flota skończyła 74 zadania","pl":"Agenci skończyli 74 zadania.","en":"Agents finished 74 tasks."},
+            {"z":"flota skończyła 74 zadania","pl":"Zarobili 900 USD.","en":"They made 900 USD."},
+            {"z":"stoją ze wstrzymaną rutyną","pl":"Trader ma wstrzymane codzienne zadanie.","en":"Trader is paused."},
+            {"z":"Jarodev i Translator stoją","pl":"Czeka start Jarodeva.","en":"Jarodev waits."},
+            {"z":"tego nie ma w raporcie","pl":"Wszystko idzie dobrze.","en":"All is well."},
+            {"z":"Trader nie ma telefonu.","pl":"Trader nie ma telefonu.","en":"Trader has no phone."}],"plan":[]}"#;
         let slowa = [red::Dopisek {
             tekst: "start Jarodeva odpuszczamy".to_owned(),
             ..red::Dopisek::default()
         }];
-        let (zdania, _) = red::glowny(odp, "SEDNO: 74 zadania zamknięte, Jarodev stoi.", &slowa).unwrap();
-        assert_eq!(zdania.len(), 1);
-        assert_eq!(zdania[0].en, "Agents finished 74 tasks.");
+        let (zdania, _) = red::glowny(odp, zrodlo, &slowa).unwrap();
+        let en: Vec<&str> = zdania.iter().map(|z| z.en.as_str()).collect();
+        assert_eq!(en, ["Agents finished 74 tasks.", "Trader has no phone."]);
     }
 
     /// Lista i brief z kopii danych: `JARVO_PROBA_RAPORTY` (katalog z raporty.db i rozmowy.db), `JARVO_PROBA_CHWILE`.

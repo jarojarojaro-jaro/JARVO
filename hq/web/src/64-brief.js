@@ -104,12 +104,13 @@ function Brief({ d, rozmowcaKarty, karta, powtorka, onLista, onKoniec }) {
     tresc.current.scrollTop = 0;
     const h = tresc.current.querySelector("h2"); if (h && krok >= 0) h.focus({ preventScroll: true });
   }, [krok]);
-  // ostatnia odpowiedź na ekranie prowadzi dalej; chwila przerwy pokazuje, co poszło, a „Wstecz” wraca do „Cofnij”
+  // ostatnia odpowiedź na ekranie prowadzi dalej (albo do „Nie wiem, czy to ważne”); chwila przerwy pokazuje, co poszło, a „Wstecz” wraca do „Cofnij”
   const przed = useRef({ krok, otwarte });
   useEffect(() => {
     const bylo = przed.current; przed.current = { krok, otwarte };
     if (bylo.krok !== krok || !bylo.otwarte || otwarte) return;
-    const t = setTimeout(() => idz(krok + 1), 1100);
+    const np = tresc.current && tresc.current.querySelector(".j-brief-np");       // jeszcze coś do przeczytania pod kartami
+    const t = setTimeout(() => (np ? np.scrollIntoView({ block: "end", behavior: "smooth" }) : idz(krok + 1)), 1100);
     return () => clearTimeout(t);
   }, [krok, otwarte]);
   useEffect(() => {

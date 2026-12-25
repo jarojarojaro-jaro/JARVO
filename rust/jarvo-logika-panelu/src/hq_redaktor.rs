@@ -2093,31 +2093,66 @@ pub const SYSTEM_BRIEFU: &str = r#"Piszesz ostatni ekran porannego briefu dla w�
 - plan: od 1 do 4 rzeczy, które agenci zrobią dziś, każda do 90 znaków, z imieniem agenta na początku. Tylko to, co wynika z raportu albo z kart. Gdy raport nie mówi nic o planie, oddaj pustą listę.
 - Spraw z listy ODPUŚCIŁ nie wspominasz wcale, także agentów, których dotyczą, choćby raport dalej o nie pytał.
 - Do niego na „Ty”, o agentach w trzeciej osobie, zwykłymi słowami, bez skrótów, numerów briefów i zadań, nazw plików i myślników. Słowa agentów tłumacz: lejek to „lista klientów”, brand kit to „wygląd marki”, rutyna to „codzienne zadanie”, flota to „agenci”.
+- z: urywek raportu albo karty przepisany słowo w słowo (od 4 do 25 słów), z którego wynika całe zdanie. Zdanie bez takiego urywka nie wchodzi. Gdy urywek nie mówi o danym agencie, zdanie też o nim nie mówi.
 - Pisz tylko to, co stoi w danych, i nie przenoś faktu z jednego agenta na drugiego. Liczby i nazwy przepisuj dokładnie. Zamiast „dziś” i „wczoraj” możesz pisać tak, jak w raporcie, bo ekran jest na jeden poranek.
 - en: to samo po angielsku, prosto.
 
 Odpowiadasz samym JSON-em:
-{"zdania":[{"pl":"","en":""}],"plan":[{"pl":"","en":""}]}"#;
+{"zdania":[{"z":"","pl":"","en":""}],"plan":[{"z":"","pl":"","en":""}]}"#;
+
+/// Agenci, o których główny brief może mówić: zdanie o agencie musi się opierać na urywku, w którym on stoi.
+const AGENCI: [&str; 9] = [
+    "trader",
+    "jarodev",
+    "translator",
+    "hacker",
+    "stevejobs",
+    "bigshort",
+    "workout",
+    "operator",
+    "kernel",
+];
 
 /// Ostatni ekran porannego briefu: zdania o całości i plan dnia. Zostaje tylko to, co ma pokrycie w raporcie i o czym
 /// właściciel nie powiedział, że odpuszcza.
 pub fn glowny(odpowiedz: &str, zrodlo: &str, dopiski: &[Dopisek]) -> Option<(Vec<Tekst>, Vec<Tekst>)> {
     let dane: Value = serde_json::from_str(bez_ramy(odpowiedz)?).ok()?;
     let podstawa = Podstawa::nowa(std::iter::once(zrodlo));
+    // cytat porównuje się bez wielkich liter, gwiazdek i łamania wierszy
+    let zlane = |t: &str| {
+        let t = t.to_lowercase().replace(['*', '`'], "");
+        t.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .trim_matches(['.', '…', ' ', '„', '”', '"'])
+            .to_owned()
+    };
+    let calosc = zlane(zrodlo);
     let czytaj = |nazwa: &str, ile: usize| -> Vec<Tekst> {
         lista(&dane, nazwa)
             .iter()
-            .map(|t| Tekst {
-                pl: bez_myslnikow(pole(t, "pl")),
-                en: bez_myslnikow(pole(t, "en")),
+            .map(|t| {
+                (
+                    pole(t, "z"),
+                    Tekst {
+                        pl: bez_myslnikow(pole(t, "pl")),
+                        en: bez_myslnikow(pole(t, "en")),
+                    },
+                )
             })
-            .filter(|t| {
-                !t.pl.is_empty()
+            .filter(|(cytat, t)| {
+                let (z, pl) = (zlane(cytat), t.pl.to_lowercase());
+                z.split(' ').count() >= 3
+                    && calosc.contains(&z)
+                    && AGENCI.iter().all(|a| !pl.contains(a) || z.contains(a))
+                    && !odpuszczone(&format!("Sprawa {cytat}"), dopiski)
+                    && !t.pl.is_empty()
                     && !t.en.is_empty()
                     && podstawa.obca_liczba(&t.pl).is_none()
                     && podstawa.obca_liczba(&t.en).is_none()
                     && !odpuszczone(&format!("Sprawa {}", t.pl), dopiski)
             })
+            .map(|(_, t)| t)
             .take(ile)
             .collect()
     };
