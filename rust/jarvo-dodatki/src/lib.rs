@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{float_json, prawdziwa, tekst_pythona};
+use jarvo_fundament::json::{prawdziwa, tekst_pythona};
 use jarvo_fundament::sciezki::{Uklad, WINDOWS};
 use jarvo_fundament::system;
 use jarvo_instalacja::SwiatNatywny;
@@ -62,12 +62,6 @@ fn pisz(tekst: &str, blad: bool, flush: bool) -> Result<(), Blad> {
 }
 
 impl Zaleznosci for ZaleznosciDodatkow {
-    type Blad = Blad;
-
-    fn sekcje_czesci(&mut self) -> Result<Vec<String>, Blad> {
-        Ok(instalator::SEKCJE_CZESCI.iter().map(|s| (*s).to_owned()).collect())
-    }
-
     fn potrzebne_miejsce(
         &mut self,
         u: &Uklad,
@@ -99,38 +93,9 @@ impl Zaleznosci for ZaleznosciDodatkow {
         instalator::katalog_aplikacji_z(u, &swiat).map_err(blad_z_blad_i)
     }
 
-    fn jest_lekka(&mut self, u: &Uklad) -> Result<bool, Blad> {
-        instalator::jest_lekka(u).map_err(blad_z_blad_i)
-    }
-
     fn braki_dodatkow(&mut self, u: &Uklad, app: &Path, platforma: &str) -> Result<Vec<(String, Vec<String>)>, Blad> {
         let swiat = self.swiat();
         instalator::braki_dodatkow(u, app, platforma, None, &swiat).map_err(blad_z_blad_i)
-    }
-
-    fn gb(&mut self, bajty: &Value) -> Result<String, Blad> {
-        let wartosc = float_json(bajty)?;
-        Ok(instalator::gb(wartosc))
-    }
-
-    fn lista_dodatkow(&mut self, tekst: &str) -> Result<Vec<String>, Blad> {
-        Ok(instalator::lista_dodatkow(tekst))
-    }
-
-    fn ustawienia(&mut self, u: &Uklad) -> Result<Vec<(String, String)>, Blad> {
-        instalator::ustawienia(u).map_err(blad_z_blad_i)
-    }
-
-    fn zmienna_lekka(&mut self) -> Result<String, Blad> {
-        Ok(instalator::ZMIENNA_LEKKA.to_owned())
-    }
-
-    fn zmienna_dodatkow(&mut self) -> Result<String, Blad> {
-        Ok(instalator::ZMIENNA_DODATKOW.to_owned())
-    }
-
-    fn wszystkie_dodatki(&mut self) -> Result<String, Blad> {
-        Ok(instalator::WSZYSTKIE_DODATKI.to_owned())
     }
 
     fn instaluj(&mut self, u: &Uklad, app: &Path, autostart: bool, start: bool, bez_path: bool) -> Result<i32, Blad> {
