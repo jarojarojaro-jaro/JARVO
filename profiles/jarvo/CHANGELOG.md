@@ -191,6 +191,7 @@
 - Krytyka filmu mówi wprost, że nie odczytała pliku, zamiast uznać go za dobry.
 - Na Linuksie z kilkoma kartami graficznymi napisy wypalają się na tej, która naprawdę koduje film.
 - Raport palety w typografii filmu podaje prawdziwą liczbę słów na płytkach.
+- Napisy w filmie z lektorem dzielą się na końcach zdań, więc koniec jednego zdania nie łączy się z początkiem następnego.
 
 - Przy 3D Secure SolCard Komputer wybiera e-mail i czeka na nową wiadomość w jednym wywołaniu, a kliknięcie pola kodu nie rezerwuje kolejnej płatności.
 

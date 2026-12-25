@@ -2073,6 +2073,15 @@ fn dlugosci_bez_lektora(scenes: &[Value]) -> Result<Vec<f64>, BladSkryptu> {
     Ok(out)
 }
 
+/// Słowa lektora z pisownią i końcami zdań z tekstu sceny, na osi filmu, w którym scena zaczyna się w `od`.
+fn slowa_sceny(slowa: &[Word], tekst: &str, od: f64) -> impl Iterator<Item = Word> {
+    wideo_lib::align_display(slowa, tekst).into_iter().map(move |x| Word {
+        start: edytor::zaokraglij(od + x.start, 3),
+        end: edytor::zaokraglij(od + x.end, 3),
+        ..x
+    })
+}
+
 #[allow(clippy::too_many_arguments)]
 fn render_variant(
     plan: &Map<String, Value>,
@@ -2156,14 +2165,7 @@ fn render_variant(
             let d = dlugosc_sceny(scene, sp.duration, i + 1 == scenes.len())?;
             let tekst_v = scene.get("tekst").ok_or_else(|| traceback("KeyError", "'tekst'"))?;
             let tekst = fjson::tekst_pythona(tekst_v);
-            for x in wideo_lib::align_display(&sp.words, &tekst) {
-                words.push(Word {
-                    start: edytor::zaokraglij(t + x.start, 3),
-                    end: edytor::zaokraglij(t + x.end, 3),
-                    text: x.text,
-                    podzial: false,
-                });
-            }
+            words.extend(slowa_sceny(&sp.words, &tekst, t));
             durs.push(d);
             t += d;
         }
@@ -4988,6 +4990,21 @@ mod testy {
         assert_eq!(dzwiek(), pierwszy, "ten sam plik złożony od nowa korzysta z pamięci");
         lavfi("sine=frequency=900:duration=2", &[], &muzyka);
         assert_ne!(dzwiek(), pierwszy);
+    }
+
+    #[test]
+    fn napisy_filmu_nie_lacza_konca_zdania_z_nastepnym() {
+        let slowo = |start: f64, tekst: &str| Word {
+            start,
+            end: start + 0.3,
+            text: tekst.to_owned(),
+            podzial: false,
+        };
+        let slowa = [slowo(0.0, "stop"), slowo(0.35, "jedź"), slowo(0.7, "dalej")];
+        let na_osi: Vec<Word> = slowa_sceny(&slowa, "Stop. Jedź dalej", 10.0).collect();
+        assert_eq!((na_osi[1].start, na_osi[1].end), (10.35, 10.65));
+        let srt = wideo_lib::build_srt(&na_osi, 30.0, &[]);
+        assert!(srt.contains("\nStop\n") && srt.contains("\nJedź dalej\n"), "{srt}");
     }
 
     #[test]
