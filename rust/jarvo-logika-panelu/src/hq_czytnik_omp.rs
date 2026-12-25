@@ -2081,6 +2081,9 @@ const F_Z_PANELU: u8 = 4;
 const F_KROKI: u8 = 8;
 /// Odpowiedź asystenta.
 const F_ASYSTENT: u8 = 16;
+/// Wiadomość, która nie otwiera tury: wstawił ją program („(System: limit konta…)”, automat) albo to dopisek
+/// właściciela do trwającej pracy.
+const F_W_SRODKU: u8 = 32;
 
 /// Wpis pliku sesji w pamięci czytnika: numer rodzica, offset linii i cechy skrótu.
 #[derive(Debug, Clone, Copy)]
@@ -2186,6 +2189,18 @@ fn flagi_skrotu(sk: &Map<String, Value>) -> u8 {
             if sk.get("klucze").is_some_and(prawdziwa) {
                 f |= F_Z_PANELU;
             }
+            let od_programu = |b: &Map<String, Value>| {
+                let pole = |k: &str| b.get(k).and_then(Value::as_str).unwrap_or("");
+                pole("tekst").starts_with("(System") || !matches!(pole("zrodlo"), "terminal" | "telegram" | "panel")
+            };
+            // osobne bloki są w skrócie tylko wtedy, gdy wiadomość ma kilka źródeł
+            let program = match sk.get("bloki").and_then(Value::as_array) {
+                Some(bloki) => bloki.iter().filter_map(Value::as_object).all(od_programu),
+                None => od_programu(sk),
+            };
+            if program || sk.contains_key("dopisek") {
+                f |= F_W_SRODKU;
+            }
         }
         Some("asystent") => f |= F_ASYSTENT,
         _ => {}
@@ -2286,8 +2301,9 @@ impl Stan {
         self.wpisy.wpis(nr).filter(|(id, _)| !id.is_empty())
     }
 
-    /// Czy do tury wpisu weszła wiadomość z panelu; taką turę liczy jej przebieg (`rejestr::liczy_aktywnosc`). Turę
-    /// otwiera pierwsza wiadomość po odpowiedzi bez kroków, a w środku może stanąć cudza, np. „(System: limit konta…)”.
+    /// Czy do tury wpisu weszła wiadomość z panelu; taką turę liczy jej przebieg (`rejestr::liczy_aktywnosc`).
+    /// Rozstrzyga ostatnia wiadomość, która otwiera turę: po turze urwanej przed odpowiedzią nie ma wpisu, który by ją
+    /// oddzielał od następnej, a wiadomości programu i dopiski („(System: limit konta…)”) stają w środku tury.
     fn z_panelu(&self, mut nr: u32) -> bool {
         let mut obca = false;
         // rodzic nie zapętli przejścia na dłużej niż liczba wpisów
@@ -2296,10 +2312,12 @@ impl Stan {
             if w.flagi & F_Z_PANELU != 0 {
                 return true;
             }
-            if obca && w.flagi & (F_ASYSTENT | F_KROKI) == F_ASYSTENT {
+            if w.flagi & (F_UZYTKOWNIK | F_W_SRODKU) == F_UZYTKOWNIK
+                || obca && w.flagi & (F_ASYSTENT | F_KROKI) == F_ASYSTENT
+            {
                 return false;
             }
-            obca |= w.flagi & F_UZYTKOWNIK != 0;
+            obca |= w.flagi & F_W_SRODKU != 0;
             nr = w.rodzic;
         }
         false
@@ -3113,6 +3131,52 @@ mod testy {
             }
             dodaj("assistant", json!([{"type": "text", "text": "gotowe"}]));
             assert_eq!(cz.odpowiedzi(&p), Some(razem), "tura {nr}");
+        }
+    }
+
+    /// Tura urwana w środku (omp zginął) nie ma odpowiedzi, a następna wiadomość otwiera nową turę.
+    #[test]
+    fn licznik_po_urwanej_turze_patrzy_na_ostatnia_wiadomosc_wlasciciela() {
+        let krok = json!([{"type": "text", "text": "sprawdzam"}, {"type": "toolCall", "id": "k", "name": "bash", "arguments": {}}]);
+        let panel = "[Panel · 25.12 10:00 · #p_1 · wiadomość 1/1]\nzrób plik";
+        let telegram = "[Telegram · 25.12 10:05 · wiadomość 1/1]\nco z plikiem?";
+        let automat = "[Zwiad · 25.12 10:06 · wiadomość 1/1]\nnowy konkurs";
+        let dopisek = format!("{WSTEP_DOPISKU} zanim zrobisz następny krok.\n\n{telegram}");
+        let system = "(System: limit konta zużyty w 90%) Zabezpiecz pracę.";
+        for (urwana, nastepna, liczy) in [
+            (panel, vec!["z terminala"], true),
+            (panel, vec![telegram], true),
+            (panel, vec!["z terminala", system], true),
+            (panel, vec!["z terminala", automat], true),
+            (panel, vec![system, "z terminala"], true),
+            // turę z panelu wznowił albo zakłócił sam program: dalej liczy ją jej przebieg
+            (panel, vec![system], false),
+            (panel, vec![automat], false),
+            (panel, vec![&dopisek], false),
+            ("z terminala", vec![panel], false),
+            ("z terminala", vec![panel, system], false),
+            ("z terminala", vec![&dopisek], true),
+            (telegram, vec![system], true),
+        ] {
+            let k = Katalog::nowy();
+            let p = k.sciezka().join("urwana.jsonl");
+            zapisz(&p, &[naglowek()]);
+            let mut poprzedni: Option<String> = None;
+            let mut dodaj = |rola: &str, tresc: Value| {
+                let id = format!("w{}", poprzedni.as_ref().map_or(0, |p| p[1..].parse::<u32>().unwrap() + 1));
+                zapisz(&p, &[wiadomosc(&id, poprzedni.as_deref(), rola, tresc)]);
+                poprzedni = Some(id);
+            };
+            for t in std::iter::once(&urwana).chain(&nastepna) {
+                dodaj("user", json!([{"type": "text", "text": t}]));
+                dodaj("assistant", krok.clone());
+            }
+            dodaj("assistant", json!([{"type": "text", "text": "gotowe"}]));
+            assert_eq!(
+                Czytnik::new().odpowiedzi(&p),
+                Some(i64::from(liczy)),
+                "{urwana} / {nastepna:?}"
+            );
         }
     }
 
