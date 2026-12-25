@@ -8,7 +8,7 @@
 //! spacje tylko w samym korzeniu (np. w nazwie użytkownika), dalej ścieżka biegnie do pierwszego znaku spoza `reszta`.
 //! Czyste funkcje (korzeń zawsze podany wprost, bez pamięci między wywołaniami); bajty nazw spoza UTF-8 zostają bez
 //! zmian (surrogateescape Pythona przechodzi przez PyO3 jako `OsString`). Testy: tests/test_hq_core.py,
-//! tests/test_kontekst.py, tests/test_scalanie.py.
+//! tests/test_scalanie.py.
 
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;

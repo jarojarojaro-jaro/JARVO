@@ -108,3 +108,7 @@ codegen-units = 1
 # program jarvo mniejszy o 7 MB niż z "thin", budowa dłuższa o ok. jedną czwartą
 lto = "fat"
 strip = true
+
+# Jedna skrzynia z ponad stu tysiącami wierszy: w jednej jednostce kompilowała się dwa razy dłużej, na jednym rdzeniu.
+[profile.release.package.jarvo-panel]
+codegen-units = 4

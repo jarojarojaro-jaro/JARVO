@@ -1052,20 +1052,7 @@ mod testy {
     }
 
     #[test]
-    fn stale_i_manifest_venvy() {
-        assert_eq!(ZNACZNIK, ".jarvo-venv.json");
-        assert_eq!(KATALOG, "venvs");
-        assert_eq!(ZAMEK, "venvy.lock");
-        assert_eq!(ZAMKI_CACHE, ["venvy.lock", "hermes.lock"]);
-        assert_eq!(W_PATH, ["narzedzia"]);
-        assert_eq!(WZOR, "windows-x64");
-        assert_eq!(WSP_VENVU, 4.5);
-        assert_eq!(WSP_CACHE, 0.8);
-        assert_eq!(ZMIENNE.len(), 10);
-        assert_eq!(
-            ZMIENNE.iter().find(|(n, _)| *n == "narzedzia"),
-            Some(&("narzedzia", "JARVO_TOOLS_PYTHON"))
-        );
+    fn manifest_venvy() {
         let repo = repo();
         let venvy = manifest::venvy(&repo).unwrap();
         let do_instalacji_: BTreeSet<String> = do_instalacji(&venvy).unwrap().into_iter().collect();

@@ -1266,10 +1266,13 @@ fn przebieg(
             )
         },
     )?;
-    for agent in fleet.aktywni() {
-        if !args.agent.is_empty() && !args.agent.contains(&agent.name) {
-            continue;
-        }
+    let budowani: Vec<Agent> = fleet
+        .aktywni()
+        .into_iter()
+        .filter(|agent| args.agent.is_empty() || args.agent.contains(&agent.name))
+        .collect();
+    resolver.pobierz_naraz(&budowani.iter().map(|agent| agent.name.as_str()).collect::<Vec<_>>())?;
+    for agent in budowani {
         let n_jobs = build_agent(
             app,
             env_process,

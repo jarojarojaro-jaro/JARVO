@@ -23,6 +23,8 @@
 - Nowy albo zmieniony główny temat pojawia się w otwartym Mózgu sam, bez odświeżania strony.
 - `jarvo update` i przycisk w panelu instalują też zmianę samej prywatnej nakładki; wcześniej mówiły, że nie ma nic do zrobienia.
 - Decyzja w głównym temacie mówi tylko to, co powiedział właściciel, bez dopisków w rodzaju „wyjątków nie ustalono”.
+- Instalacja jest szybsza: skille z obcych repozytoriów pobierają się po osiem naraz, a nie jedno po drugim.
+- Aktualizacja, po której panel nie wstaje, wraca do poprzedniej wersji po ok. 40 sekundach zamiast po 3 minutach.
 - Kilka zdjęć w jednej wiadomości stoi obok siebie w niskim rzędzie, całe, a w podglądzie przechodzisz między nimi przesunięciem palca albo strzałkami.
 - Pasek „10 subagentów pracuje” stoi na telefonie zawsze, także przy pisaniu, a dolne menu chowa się tylko pod prawdziwą klawiaturą; po powrocie do aplikacji pole działa od pierwszego stuknięcia, a rozmowa otwarta z powiadomienia ma ten sam ekran co z menu.
 - Zasada podana od razu przy zakładaniu głównego tematu stoi w „Decyzjach” z Twoim cytatem, a nie w Dzienniku.

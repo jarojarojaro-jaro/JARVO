@@ -4,7 +4,8 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 use regex::Regex;
@@ -34,6 +35,8 @@ pub const COPY_IGNORE: [&str; 9] = [
 
 const ZNACZNIK_RZADKI: &str = "jarvo-rzadki";
 const PRZERWY_POBRANIA_S: [f64; 2] = [2.0, 6.0];
+/// Ile klonów źródeł naraz.
+const NARAZ: usize = 8;
 const NOTICE: [&str; 3] = ["NOTICE", "NOTICE.md", "NOTICE.txt"];
 
 static RE_SIEC: LazyLock<Regex> = LazyLock::new(|| {
@@ -372,14 +375,75 @@ impl SourceResolver {
                 }
                 path
             }
-            _ => {
-                let path = self.katalog(name)?;
-                let wzorce = wzorce_zrodla(&self.lock, name)?;
-                self.klon(&path, &spec, wzorce.as_deref())?;
-                path
-            }
+            _ => self.pobierz_zrodlo(name)?,
         };
         self.resolved.insert(name.to_owned(), path.clone());
+        Ok(path)
+    }
+
+    /// Klony źródeł gita, których potrzebują `agenci`, po kilka naraz: świeża instalacja pobiera ich ok. 30, a jeden po
+    /// drugim trwały 45 s na Linuksie i 110 s na Windowsie. `resolve` zastaje je w cache. Błąd: pierwszy w kolejności
+    /// locka, jak przy pobieraniu po kolei.
+    pub fn pobierz_naraz(&self, agenci: &[&str]) -> Wynik<()> {
+        let mut nazwy: Vec<&str> = Vec::new();
+        for agent in agenci {
+            let wpisy = self
+                .lock
+                .get("agents")
+                .and_then(|a| a.get(*agent))
+                .and_then(Value::as_array);
+            for nazwa in wpisy
+                .into_iter()
+                .flatten()
+                .filter_map(|w| w.get("source").and_then(Value::as_str))
+            {
+                let typ = self
+                    .lock
+                    .get("sources")
+                    .and_then(|s| s.get(nazwa))
+                    .and_then(|s| s.get("type"))
+                    .and_then(Value::as_str);
+                if !matches!(typ, None | Some("repo-tree" | "hermes-tree"))
+                    && !self.pomin.contains(nazwa)
+                    && !self.local_src.contains_key(nazwa)
+                    && !nazwy.contains(&nazwa)
+                {
+                    nazwy.push(nazwa);
+                }
+            }
+        }
+        let nastepny = AtomicUsize::new(0);
+        let bledy: Mutex<Vec<(usize, BladBudowy)>> = Mutex::new(Vec::new());
+        std::thread::scope(|watki| {
+            for _ in 0..NARAZ.min(nazwy.len()) {
+                watki.spawn(|| {
+                    while let Some((nr, nazwa)) = {
+                        let nr = nastepny.fetch_add(1, Ordering::Relaxed);
+                        nazwy.get(nr).map(|nazwa| (nr, *nazwa))
+                    } {
+                        if let Err(blad) = self.pobierz_zrodlo(nazwa) {
+                            nastepny.store(nazwy.len(), Ordering::Relaxed);
+                            bledy.lock().unwrap_or_else(|e| e.into_inner()).push((nr, blad));
+                        }
+                    }
+                });
+            }
+        });
+        let bledy = bledy.into_inner().unwrap_or_else(|e| e.into_inner());
+        bledy
+            .into_iter()
+            .min_by_key(|(nr, _)| *nr)
+            .map_or(Ok(()), |(_, blad)| Err(blad))
+    }
+
+    fn pobierz_zrodlo(&self, name: &str) -> Wynik<PathBuf> {
+        let spec = self
+            .lock
+            .get("sources")
+            .and_then(|s| s.get(name))
+            .ok_or_else(|| BladBudowy::Rdzen(Blad::komunikat(Rodzaj::BrakKlucza, name)))?;
+        let path = self.katalog(name)?;
+        self.klon(&path, spec, wzorce_zrodla(&self.lock, name)?.as_deref())?;
         Ok(path)
     }
 

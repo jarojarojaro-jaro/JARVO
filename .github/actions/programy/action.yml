@@ -1,8 +1,12 @@
 # Wspólne przygotowanie testów na każdym systemie (ci.yml): Python, Node, paczki i programy z rust/.
-# Programy prób (`jarvo`, `jarvo-komputer` z trybem prób, którego nie ma w wydaniu, i moduł jarvo_rdzen) zależą tylko od
-# rust/, więc leżą w pamięci podręcznej pod jego skrótem: zmiana bez Rusta niczego nie kompiluje.
+# Programy (`jarvo`, `jarvo-komputer` ze stykami prób i moduł jarvo_rdzen) biorą się z wydania rdzen-<skrót12> tego kodu,
+# więc testy sprawdzają te same programy, które dostają ludzie, i nikt nie kompiluje ich drugi raz.
 name: Programy do testów
 description: Python, Node, paczki testów i programy z rust/ w JARVO_TEST_BIN i JARVO_KOMPUTER_PROBY
+inputs:
+  buduj:
+    description: Niepuste, gdy wydania nie będzie (pull request ze zmianą w rust/) i programy trzeba zbudować na miejscu
+    default: ""
 runs:
   using: composite
   steps:
@@ -18,18 +22,13 @@ runs:
       # opentelemetry-api 1.46.0 (4.12.2026) zmienił get_logger, a FastAPI 0.165.1 woła go po staremu: każda trasa pada
       run: |
         pip install --disable-pip-version-check pyyaml pytest pytest-xdist fastapi httpx tzdata "opentelemetry-api<1.46"
-        echo "RDZEN_SKROT=$(python scripts/rdzen.py skrot)" >> "$GITHUB_ENV"
-    - name: Programy z wcześniejszego przebiegu
-      id: programy
-      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-      with:
-        path: |
-          programy-prob
-          jarvo/jarvo_rdzen*
-          jarvo/jarvo-komputer*
-        key: programy-${{ runner.os }}-${{ env.RDZEN_SKROT }}
+    - name: Programy z wydania
+      if: inputs.buduj == ''
+      shell: bash
+      # Linux i Windows są już w wydaniu (czekał na nie plan); macOS dochodzi do niego później
+      run: python scripts/rdzen.py do-testow programy-prob --czekaj 3000 >> "$GITHUB_ENV"
     - name: Biblioteki Rusta z wcześniejszego przebiegu
-      if: steps.programy.outputs.cache-hit != 'true'
+      if: inputs.buduj != ''
       uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
       with:
         path: |
@@ -37,7 +36,7 @@ runs:
           rust/target
         key: rust-proby-${{ runner.os }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
     - name: Budowa programów
-      if: steps.programy.outputs.cache-hit != 'true'
+      if: inputs.buduj != ''
       shell: bash
       # bez danych debugera (linkowanie i kopie 5 razy mniejsze) i z lekką optymalizacją: testy wołają te programy setki razy
       env:
@@ -52,7 +51,8 @@ runs:
         cargo build --locked -p jarvo
         cp "target/debug/jarvo$x" "../programy-prob/jarvo$x"
         cd .. && python scripts/rdzen.py zapewnij
-    - name: Programy w otoczeniu testów
+    - name: Zbudowane programy w otoczeniu testów
+      if: inputs.buduj != ''
       shell: bash
       run: |
         x=; [ "$RUNNER_OS" = Windows ] && x=.exe

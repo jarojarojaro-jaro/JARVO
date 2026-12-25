@@ -2,7 +2,10 @@
 # Linux biegnie zawsze i w całości. Windows i macOS wtedy, gdy od ich ostatniego zielonego przebiegu zmienił się plik,
 # który ich dotyczy (scripts/testy.py plan): panel i treść skilli nie czekają na maszynę macOS, opisy na żadną.
 # To samo zebranie testów robi przed pushem `python scripts/testy.py szybko`, więc błąd zebrania kończy bieg od razu.
+# Programy z rust/ biorą się z wydania, które buduje rdzen.yml: plan czeka na nie jedną maszyną, zamiast żeby każdy system
+# kompilował je jeszcze raz. Tylko pull request ze zmianą w rust/ buduje je sobie sam, bo nie ma przebiegu rdzen.
 name: ci
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('ci {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
 on:
   # gałąź robocza dostaje te same commity co main (push main i main:claude/...), więc testujemy raz, na main
@@ -10,12 +13,20 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      systemy:
+        description: "linux-windows i macos puszczone osobno: brak maszyny macOS nie wstrzymuje reszty"
+        type: choice
+        options: [wszystkie, linux-windows, macos]
+        default: wszystkie
 
 permissions:
   contents: read
 
 jobs:
   validate-and-test:
+    needs: plan
+    if: inputs.systemy != 'macos'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -23,6 +34,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/programy
+        with:
+          buduj: ${{ needs.plan.outputs.buduj }}
       # w niej też składnia każdego skryptu .sh (bash -n)
       - name: Walidacja repo
         run: programy-prob/jarvo skrypt validate
@@ -31,12 +44,13 @@ jobs:
 
   plan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 65
     permissions:
       contents: read
       actions: read
     outputs:
       macierz: ${{ steps.plan.outputs.macierz }}
+      buduj: ${{ steps.plan.outputs.buduj }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -46,7 +60,14 @@ jobs:
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/testy.py plan ci
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py plan ci --systemy "$SYSTEMY"
+      - name: Programy z rust/ tego kodu
+        if: steps.plan.outputs.nogi != '' && steps.plan.outputs.buduj == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOGI: ${{ steps.plan.outputs.nogi }}
+        run: python3 scripts/testy.py programy "$NOGI"
 
   # Jarvo natywnie (docs/NATYWNIE.md, etap E1): te same testy na Windows i macOS, wymagane
   testy-systemy:
@@ -66,5 +87,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/programy
+        with:
+          buduj: ${{ needs.plan.outputs.buduj }}
       - name: Testy
         run: python -m pytest -q -rfE -n auto --dist worksteal --durations=40 -p no:cacheprovider tests

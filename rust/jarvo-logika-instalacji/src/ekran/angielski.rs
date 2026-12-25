@@ -309,6 +309,11 @@ const TEKSTY: &[(&str, &str)] = &[
         "the panel stopped (code {0}). See `jarvo logs panel`, fix the cause, then run `jarvo down` and `jarvo up`.",
     ),
     (
+        "panel nie wstaje ({} razy z rzędu: {}). {}",
+        "the panel fails to start ({0} times in a row). See `jarvo logs panel`, fix the cause, then run `jarvo down` \
+         and `jarvo up`.",
+    ),
+    (
         "panel {} nie odpowiada po {} s ({}). {}",
         "the panel {0} doesn't answer after {1} s. Check `jarvo status` and `jarvo logs panel`, then run `jarvo panel` again.",
     ),

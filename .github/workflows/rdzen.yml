@@ -1,16 +1,19 @@
-# Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ (rust/README.md) na 5 platform.
+# Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ (rust/README.md) na 5 platform i testy cargo.
 # Klucz paczki to skrót treści rust/ (scripts/rdzen.py skrot), nie commit: commit bez zmian w rust/ używa tego samego
 # wydania. Wydanie `rdzen-<skrót12>` ma pliki jarvo_rdzen-<platforma>.<so|pyd>, jarvo-<platforma>[.exe],
-# jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe] i SUMY.txt
-# (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI). Gotowe wydanie o tym skrócie = nic do zrobienia; szkic po przerwanym przebiegu znika i powstaje od nowa.
-#   1. wydanie: skrót i decyzja, czy budować,
-#   2. testy (cargo test) i obok nich buduj (5 runnerów, bez kompilacji skrośnej): wszystkie programy i biblioteka
-#      jednym cargo build (Linux przez zig dla glibc od 2.28; macOS od 11.0; Windows ze statycznym CRT), sprawdzenie,
-#      że wstają, pliki jako artefakt przebiegu,
-#   3. publikuj: artefakty wszystkich platform, SUMY.txt, szkic wydania ze wszystkimi plikami, potem publikacja
-#      (nie „latest”: to nie wersja Jarva).
+# jarvo-komputer-<platforma>[.exe], jarvo-panel-<platforma>[.exe], dla ci jarvo-komputer-proby-<platforma>[.exe] i SUMY.txt
+# (SHA-256 każdego pliku); pobiera je `scripts/rdzen.py pobierz` (jarvo update, jarvo/start.py, CI).
+#   1. plan (scripts/testy.py plan rdzen): czego brakuje w wydaniu i na których systemach rust/ nie ma zielonych testów,
+#   2. buduj: Linux i Windows, duże programy na osobnych maszynach (Linux przez zig dla glibc od 2.28; Windows ze
+#      statycznym CRT), sprawdzenie, że wstają; macOS (od 11.0) osobno, na jednej maszynie,
+#   3. publikuj: wydanie z Linuksem i Windowsem (nie „latest”: to nie wersja Jarva). Nie czeka na macOS ani na testy
+#      cargo: o tym, czy commit może iść dalej, mówi `scripts/testy.py komplet`, który sprawdza także te testy,
+#   4. dolacz-macos: pliki macOS do gotowego wydania.
+# rust/target leży w pamięci podręcznej razem ze spisem plików, z których powstał (scripts/pamiec_cargo.py), więc
+# kompilują się tylko skrzynie, których dotyczy zmiana.
 # Akcje przypięte pełnym SHA jak w natywnie.yml; reszta przez gh (GitHub CLI na runnerze ubuntu).
 name: rdzen
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('rdzen {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
 on:
   push:
@@ -21,116 +24,62 @@ on:
       - ".github/workflows/rdzen.yml"
   workflow_dispatch:
     inputs:
-      macos_osobno:
-        description: "macOS zbudowany poza GitHubem (własny Mac): bez maszyn macOS i bez publikacji, wydanie składa właściciel"
-        type: boolean
-        default: false
-      tylko_macos:
-        description: "Sam macOS do gotowego wydania: bez testów i bez publikacji, plik dołącza właściciel"
-        type: boolean
-        default: false
+      systemy:
+        description: "linux-windows i macos puszczone osobno: brak maszyny macOS nie wstrzymuje reszty"
+        type: choice
+        options: [wszystkie, linux-windows, macos]
+        default: wszystkie
 
 permissions:
   contents: read
 
-# jedna kolejka na całe repo: dwa przebiegi z tym samym skrótem (push na main i na rust) nie budują jednego wydania
+# nowszy commit tej samej gałęzi zastępuje przebieg starszego; na main każdy biegnie do końca
 concurrency:
-  group: rdzen${{ inputs.tylko_macos && '-macos' || '' }}
-  cancel-in-progress: false
+  group: rdzen-${{ github.ref_name }}-${{ inputs.systemy || 'wszystkie' }}${{ github.ref_name == 'main' && github.sha || '' }}
+  cancel-in-progress: true
 
 jobs:
-  wydanie:
-    name: Skrót rust/ i stan wydania
+  plan:
+    name: Plan
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
-      contents: write
+      contents: read
+      actions: read
     outputs:
-      tag: ${{ steps.skrot.outputs.tag }}
-      budowa: ${{ steps.skrot.outputs.budowa }}
-      maszyny: ${{ steps.maszyny.outputs.lista }}
+      tag: ${{ steps.plan.outputs.tag }}
+      buduj: ${{ steps.plan.outputs.buduj }}
+      macos: ${{ steps.plan.outputs.macos }}
+      testy: ${{ steps.plan.outputs.testy }}
+      wydaj: ${{ steps.plan.outputs.wydaj }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
-      - id: skrot
+          fetch-depth: 0
+          filter: blob:none
+      - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="rdzen-$(python3 scripts/rdzen.py skrot | cut -c1-12)"
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if [ "${{ inputs.tylko_macos }}" = true ]; then echo "budowa=1" >> "$GITHUB_OUTPUT"; exit 0; fi
-          szkic="$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null || echo brak)"
-          if [ "$szkic" = false ]; then
-            echo "Wydanie $tag już jest: nic do zrobienia."
-            echo "budowa=0" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if [ "$szkic" = true ]; then
-            echo "Szkic $tag po przerwanym przebiegu: usuwam i buduję od nowa."
-            gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes
-          fi
-          echo "budowa=1" >> "$GITHUB_OUTPUT"
-      - id: maszyny
-        run: |
-          lista='[{"platforma":"linux-x64","os":"ubuntu-24.04","cel":"x86_64-unknown-linux-gnu"},
-            {"platforma":"linux-arm64","os":"ubuntu-24.04-arm","cel":"aarch64-unknown-linux-gnu"},
-            {"platforma":"macos-arm64","os":"macos-15","cel":"aarch64-apple-darwin"},
-            {"platforma":"windows-x64","os":"windows-2025","cel":"x86_64-pc-windows-msvc"},
-            {"platforma":"windows-arm64","os":"windows-11-arm","cel":"aarch64-pc-windows-msvc"}]'
-          if [ "${{ inputs.macos_osobno }}" = true ]; then lista="$(jq '[.[] | select(.platforma != "macos-arm64")]' <<< "$lista")"; fi
-          if [ "${{ inputs.tylko_macos }}" = true ]; then lista="$(jq '[.[] | select(.platforma == "macos-arm64")]' <<< "$lista")"; fi
-          echo "lista=$(jq -c . <<< "$lista")" >> "$GITHUB_OUTPUT"
-
-  testy:
-    name: testy ${{ matrix.os }}
-    needs: wydanie
-    if: needs.wydanie.outputs.budowa == '1' && !inputs.tylko_macos
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(needs.wydanie.outputs.maszyny) }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    env:
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-    defaults:
-      run:
-        shell: bash
-        working-directory: rust
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
-        with:
-          python-version: "3.13"
-      - run: rustup toolchain install
-      # skompilowane biblioteki z Cargo.lock; nasze skrzynie i tak kompilują się od nowa (checkout daje im nowy czas)
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            rust/target
-          key: rdzen-testy-${{ matrix.platforma }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
-      - run: cargo test --workspace --locked --no-fail-fast
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py plan rdzen --systemy "$SYSTEMY"
 
   buduj:
-    name: ${{ matrix.platforma }}
-    needs: wydanie
-    if: needs.wydanie.outputs.budowa == '1'
+    name: ${{ matrix.nazwa }}
+    needs: plan
+    if: needs.plan.outputs.buduj != '[]'
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.wydanie.outputs.maszyny) }}
+        include: ${{ fromJSON(needs.plan.outputs.buduj) }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
-    env:
+    env: &budowa_env
       MACOSX_DEPLOYMENT_TARGET: "11.0"
-    defaults:
+    defaults: &budowa_domyslne
       run:
         shell: bash
-    steps:
+    steps: &budowa_kroki
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
@@ -145,19 +94,20 @@ jobs:
           rustup toolchain install
           rustc --version
           cargo --version
+          echo "SKROT=$(python ../scripts/rdzen.py skrot | cut -c1-12)" >> "$GITHUB_ENV"
 
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             rust/target
-          key: rdzen-wydanie-${{ matrix.platforma }}-${{ hashFiles('rust/Cargo.lock', 'rust/rust-toolchain.toml') }}
+          key: budowa-${{ matrix.platforma }}-${{ matrix.czesc }}-${{ env.SKROT }}
+          restore-keys: budowa-${{ matrix.platforma }}-${{ matrix.czesc }}-
 
       # na Linuksie zig dla glibc 2.28; na Windowsie środowisko C w środku programu
-      - name: Programy jarvo, jarvo-panel, jarvo-komputer i biblioteka wtyczek
-        working-directory: rust
+      - name: Budowa (${{ matrix.programy }})
         run: |
-          paczki="-p jarvo -p jarvo-panel -p jarvo-komputer -p jarvo-wtyczki"
+          python scripts/pamiec_cargo.py odtworz
           x=; budowa="cargo build"; cel="${{ matrix.cel }}"
           case "$RUNNER_OS" in
             Linux)
@@ -166,57 +116,164 @@ jobs:
             Windows) export RUSTFLAGS="-C target-feature=+crt-static"; x=.exe; modul=jarvo_rdzen.dll; koniec=pyd ;;
             *) modul=libjarvo_rdzen.dylib; koniec=so ;;
           esac
-          $budowa --release --locked $paczki --target "$cel"
-          mkdir ../dist
-          for p in jarvo jarvo-panel jarvo-komputer; do
-            cp "target/${{ matrix.cel }}/release/$p$x" "../dist/$p-${{ matrix.platforma }}$x"
+          mkdir dist
+          wynik="target/${{ matrix.cel }}/release"
+          cd rust
+          $budowa --release --locked $(printf -- '-p %s ' ${{ matrix.programy }}) --target "$cel"
+          for p in ${{ matrix.programy }}; do
+            if [ "$p" = jarvo-wtyczki ]; then
+              cp "$wynik/$modul" "../dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec"
+            else
+              cp "$wynik/$p$x" "../dist/$p-${{ matrix.platforma }}$x"
+            fi
           done
-          cp "target/${{ matrix.cel }}/release/$modul" "../dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec"
+          if [ "${{ matrix.proby }}" = 1 ]; then
+            $budowa --release --locked -p jarvo-komputer --features proby --target "$cel"
+            cp "$wynik/jarvo-komputer$x" "../dist/jarvo-komputer-proby-${{ matrix.platforma }}$x"
+          fi
+          cd ..
+          python scripts/pamiec_cargo.py zapisz
 
       - name: Programy i biblioteka wstają
         run: |
           x=; plik=jarvo_rdzen.abi3.so; koniec=so
           if [ "$RUNNER_OS" = Windows ]; then x=.exe; plik=jarvo_rdzen.pyd; koniec=pyd; fi
-          "dist/jarvo-${{ matrix.platforma }}$x" version
-          "dist/jarvo-komputer-${{ matrix.platforma }}$x" --version
-          cp "dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec" "jarvo/$plik"
-          python -X utf8 -c "from jarvo.wtyczki import mowa; assert mowa('normalizuj', tekst='2 zł') == 'dwa złote'"
           ls -l dist
+          for p in ${{ matrix.programy }}; do
+            case $p in
+              jarvo) "dist/jarvo-${{ matrix.platforma }}$x" version ;;
+              jarvo-komputer) "dist/jarvo-komputer-${{ matrix.platforma }}$x" --version ;;
+              jarvo-wtyczki)
+                cp "dist/jarvo_rdzen-${{ matrix.platforma }}.$koniec" "jarvo/$plik"
+                python -X utf8 -c "from jarvo.wtyczki import mowa; assert mowa('normalizuj', tekst='2 zł') == 'dwa złote'" ;;
+            esac
+          done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
         with:
-          name: rdzen-${{ matrix.platforma }}
+          name: rdzen-${{ matrix.platforma }}-${{ matrix.czesc }}
           path: dist/
           if-no-files-found: error
           retention-days: 7
 
+  buduj-macos:
+    name: ${{ matrix.nazwa }}
+    needs: plan
+    if: needs.plan.outputs.macos != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.macos) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env: *budowa_env
+    defaults: *budowa_domyslne
+    steps: *budowa_kroki
+
+  testy:
+    name: ${{ matrix.nazwa }}
+    # po wydaniu, bo konto ma 20 maszyn naraz, a na wydanie czekają wszystkie pozostałe przebiegi
+    needs: [plan, buduj, publikuj]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.testy != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.testy) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      # wiersz błędu podaje sam test; dane debugera to trzy czwarte rozmiaru i czasu linkowania
+      CARGO_PROFILE_DEV_DEBUG: "0"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Rust z rust/rust-toolchain.toml
+        working-directory: rust
+        run: |
+          rustup toolchain install
+          echo "SKROT=$(python ../scripts/rdzen.py skrot | cut -c1-12)" >> "$GITHUB_ENV"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            rust/target
+          key: testy-${{ matrix.platforma }}-${{ env.SKROT }}
+          restore-keys: testy-${{ matrix.platforma }}-
+      # bez testów w dokumentacji: nie ma ani jednego, a samo ich szukanie trwa do 10 s
+      - name: Testy cargo
+        run: |
+          python scripts/pamiec_cargo.py odtworz
+          (cd rust && cargo test --workspace --locked --no-fail-fast --lib --bins --tests)
+          python scripts/pamiec_cargo.py zapisz
+
   publikuj:
     name: Wydanie z sumami
-    needs: [wydanie, testy, buduj]
-    if: needs.wydanie.outputs.budowa == '1' && !inputs.macos_osobno && !inputs.tylko_macos
+    needs: [plan, buduj]
+    if: needs.plan.outputs.wydaj == '1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
       actions: read
-    env:
+    env: &wydanie_env
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.wydanie.outputs.tag }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
     steps:
-      - name: Pliki wszystkich platform i SUMY.txt
+      - name: Szkic wydania z plikami i SUMY.txt, potem publikacja
         run: |
-          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p 'rdzen-*' -D pobrane
+          gh run download "$GITHUB_RUN_ID" -p 'rdzen-linux-*' -p 'rdzen-windows-*' -D pobrane
           mkdir dist
           find pobrane -type f -exec mv {} dist/ \;
           cd dist
           n="$(ls | wc -l)"
-          if [ "$n" != 20 ]; then echo "Jest $n plików zamiast 20:"; ls -l; exit 1; fi
+          if [ "$n" != 18 ]; then echo "Jest $n plików zamiast 18:"; ls -l; exit 1; fi
           sha256sum -- * > SUMY.txt
           cat SUMY.txt
+          if [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null)" = false ]; then
+            echo "Wydanie $TAG opublikował tymczasem inny przebieg."; exit 0
+          fi
+          # szkic zostaje po przerwanym przebiegu
+          gh release delete "$TAG" --yes 2>/dev/null || true
+          wydaj() {
+            gh release create "$TAG" * --draft --latest=false --title "jarvo_rdzen $TAG" "$@" \
+              --notes "Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt. Pliki macOS dochodzą osobno."
+          }
+          # token przebiegu nie postawi tagu na commicie, który zmienia .github/workflows: wtedy tag stoi na main
+          wydaj --target "$GITHUB_SHA" || wydaj
+          gh release edit "$TAG" --draft=false --latest=false
 
-      - name: Szkic wydania, potem publikacja
+  dolacz-macos:
+    name: macOS w wydaniu
+    needs: [plan, buduj-macos]
+    if: needs.plan.outputs.macos != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: write
+      actions: read
+    env: *wydanie_env
+    steps:
+      # SUMY.txt na końcu: dopóki nie ma w nim plików macOS, nikt po nie nie sięga
+      - name: Pliki macOS, potem SUMY.txt z nimi
         run: |
-          gh release create "$TAG" dist/* -R "$GITHUB_REPOSITORY" --draft --target "$GITHUB_SHA" --latest=false \
-            --title "jarvo_rdzen $TAG" \
-            --notes "Programy Jarva i biblioteka wtyczek jarvo_rdzen z rust/ commitu $GITHUB_SHA. Pobiera je scripts/rdzen.py; sumy w SUMY.txt."
-          gh release edit "$TAG" -R "$GITHUB_REPOSITORY" --draft=false --latest=false
+          until [ "$(gh release view "$TAG" --json isDraft -q .isDraft 2>/dev/null)" = false ]; do
+            echo "czekam na wydanie $TAG z Linuksem i Windowsem"; sleep 20
+          done
+          gh release download "$TAG" -p SUMY.txt
+          if grep -q macos-arm64 SUMY.txt; then echo "Wydanie $TAG ma już macOS."; exit 0; fi
+          gh run download "$GITHUB_RUN_ID" -p 'rdzen-macos-*' -D pobrane
+          mkdir dist
+          find pobrane -type f -exec mv {} dist/ \;
+          (cd dist && [ "$(ls | wc -l)" = 5 ] && sha256sum -- *) > nowe.txt
+          sort -k2 SUMY.txt nowe.txt > razem.txt && mv razem.txt SUMY.txt
+          cat SUMY.txt
+          gh release upload "$TAG" dist/* --clobber
+          gh release upload "$TAG" SUMY.txt --clobber

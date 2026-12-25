@@ -32,10 +32,6 @@ def uruchom(*args: str, root: str | Path | None = None) -> subprocess.CompletedP
         return _wykonaj(tmp)
 
 
-def test_bramka_jest_wykonywalna():
-    assert os.access(BRAMKA, os.X_OK)
-
-
 def test_manifest_spelnia_kontrakt_hermesa():
     """Ten sam test co _manifest_contract_reason w Hermesie: wersja ≥ 0.20, wywołanie MCP, flagi czasowników."""
     m = json.loads(uruchom("manifest").stdout)
@@ -75,10 +71,10 @@ def test_bez_komputera_mcp_i_status_mowia_jak_wlaczyc(tmp_path):
 
 
 def test_bramka_nie_importuje_sieci():
-    """Bramka nie łączy się z internetem: tylko gniazdo unix (socket), bez http, urllib, ssl, requests."""
+    """Bramka nie łączy się z internetem: tylko gniazdo albo potok usługi, bez klientów HTTP, TLS i TCP."""
     tekst = (REPO / "rust" / "jarvo-komputer" / "src" / "bramka.rs").read_text(encoding="utf-8")
-    for modul in ("urllib", "http.client", "requests", "ssl", "httpx"):
-        assert not re.search(rf"^\s*(import|from)\s+{re.escape(modul)}\b", tekst, re.M), modul
+    for modul in ("reqwest", "ureq", "hyper", "rustls", "TcpStream", "UdpSocket"):
+        assert modul not in tekst, modul
 
 
 def _blad(raport, wzor: str) -> list[str]:

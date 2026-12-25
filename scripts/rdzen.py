@@ -3,9 +3,11 @@
 
     python scripts/rdzen.py skrot                skrót SHA-256 treści rust/ (klucz paczki)
     python scripts/rdzen.py pobierz [--czekaj S] moduł tej platformy z wydania rdzen-<skrót12>, suma z SUMY.txt;
-                                                 --czekaj: brak wydania to ponowna próba co 30 s przez S sekund (CI
+                                                 --czekaj: brak wydania to ponowna próba co 15 s przez S sekund (CI
                                                  czeka na workflow rdzen, który buduje wydanie z tego samego pushu)
     python scripts/rdzen.py zbuduj [-- ARG ...]  budowa lokalna (cargo); ARG idą do `cargo build`
+    python scripts/rdzen.py do-testow KATALOG    moduł do jarvo/, a `jarvo` i jarvo-komputer ze stykami prób do KATALOG
+                                                 (ci); wypisuje zmienne otoczenia testów
     python scripts/rdzen.py zapewnij             moduł jest i pasuje do skrótu: nic; inaczej pobierz, a gdy wydania
                                                  nie ma i jest cargo, zbuduj
     --app KATALOG                                drzewo aplikacji (domyślnie katalog nad scripts/)
@@ -50,7 +52,7 @@ WYDANIA = f"https://github.com/{REPO_GH}/releases/download"
 PLATFORMY = ("windows-x64", "windows-arm64", "macos-arm64", "linux-x64", "linux-arm64")
 SUMY = "SUMY.txt"
 PROBY = 3
-CO_ILE_CZEKAJ_S = 30
+CO_ILE_CZEKAJ_S = 15
 CZAS_S = 60
 RADA_BUDOWY = "zainstaluj Rusta (https://rustup.rs), wtedy moduł zbuduje się na miejscu"
 
@@ -111,6 +113,11 @@ def nazwa_wydania(skrot_rust: str) -> str:
 
 def nazwa_paczki(plat: str) -> str:
     return f"jarvo_rdzen-{plat}{'.pyd' if plat.startswith('windows') else '.so'}"
+
+
+def nazwa_prob(plat: str) -> str:
+    """jarvo-komputer ze stykami prób (cecha `proby`): tylko dla testów, instalacja go nie pobiera."""
+    return f"jarvo-komputer-proby-{plat}{'.exe' if plat.startswith('windows') else ''}"
 
 
 def nazwa_panelu(plat: str) -> str:
@@ -285,6 +292,21 @@ def program(app: Path, env: Mapping[str, str] = os.environ) -> Path:
     return cel
 
 
+def pobierz_do_testow(app: Path, cel: Path, env: Mapping[str, str] = os.environ,
+                      log: Callable[[str], None] = print) -> dict[str, str]:
+    """Moduł w `app` i programy testów w `cel` z jednego wydania; zwraca otoczenie testów."""
+    plat, wydanie = platforma(), nazwa_wydania(skrot(app))
+    x = ".exe" if plat.startswith("windows") else ""
+    pobierz(app, None, env, log, plat)
+    cel.mkdir(exist_ok=True)
+    wynik = {}
+    for zmienna, paczka, nazwa in (("JARVO_TEST_BIN", f"jarvo-{plat}{x}", f"jarvo{x}"),
+                                   ("JARVO_KOMPUTER_PROBY", nazwa_prob(plat), f"jarvo-komputer-proby{x}")):
+        _zapisz_atomowo(cel / nazwa, _z_wydania(wydanie, paczka, plat, env, log), 0o755)
+        wynik[zmienna] = str(cel / nazwa)
+    return wynik
+
+
 def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = os.environ,
             log: Callable[[str], None] = print, plat: str | None = None) -> None:
     """Moduł platformy `plat` (domyślnie tego Pythona) z wydania rdzen-<skrót12>; suma pliku musi się zgadzać
@@ -322,6 +344,19 @@ def pobierz(app: Path, skrot_rust: str | None = None, env: Mapping[str, str] = o
         raise BrakWydania(f"brak wydania {wydanie} z modułem jarvo_rdzen dla {plat} ({e})") from None
     poloz(app, dane, skrot_rust, plat, komputer)
     log(f"moduł jarvo_rdzen: {plik_modulu(app, plat.startswith('windows'))} ({len(dane)} B, {plat}, suma zgodna)")
+
+
+def z_czekaniem(pobranie: Callable, ile_s: float, log: Callable[[str], None]):
+    """Wynik `pobranie()`; brak wydania to ponowna próba co 15 s przez `ile_s` sekund."""
+    koniec = time.monotonic() + ile_s
+    while True:
+        try:
+            return pobranie()
+        except BrakWydania as e:
+            if time.monotonic() + CO_ILE_CZEKAJ_S > koniec:
+                raise
+            log(f"{e}: czekam {CO_ILE_CZEKAJ_S} s na wydanie (workflow rdzen)")
+            time.sleep(CO_ILE_CZEKAJ_S)
 
 
 def _cargo() -> str | None:
@@ -417,13 +452,16 @@ def main(argv: list[str] | None = None) -> int:
     pod.add_parser("skrot", parents=[wspolne], help="skrót SHA-256 treści rust/")
     pb = pod.add_parser("pobierz", parents=[wspolne], help="moduł z wydania rdzen-<skrót12> dla tej platformy")
     pb.add_argument("--czekaj", type=float, default=0.0, metavar="S",
-                    help="brak wydania: ponawiaj co 30 s przez S sekund")
+                    help="brak wydania: ponawiaj co 15 s przez S sekund")
     pb.add_argument("--platforma", choices=PLATFORMY, help="moduł dla innej platformy niż ten Python")
     zb = pod.add_parser("zbuduj", parents=[wspolne], help="budowa lokalna (cargo)")
     zb.add_argument("argumenty", nargs=argparse.REMAINDER, help="argumenty dla cargo build (po --)")
     za = pod.add_parser("zapewnij", parents=[wspolne], help="aktualny: nic; inaczej pobierz albo zbuduj")
     za.add_argument("--platforma", choices=PLATFORMY,
                     help="moduł dla innej platformy niż ten Python (tylko z wydania), np. Linux kontenera")
+    dt = pod.add_parser("do-testow", parents=[wspolne], help="programy testów z wydania; wypisuje ich zmienne otoczenia")
+    dt.add_argument("cel", type=Path)
+    dt.add_argument("--czekaj", type=float, default=0.0, metavar="S", help="jak w `pobierz`")
     a = ap.parse_args(argv)
     app = getattr(a, "app", None) or domyslna_aplikacja()
 
@@ -433,17 +471,14 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if a.polecenie == "skrot":
             print(skrot(app))
+        elif a.polecenie == "do-testow":
+            def na_stderr(tekst: str) -> None:           # stdout to otoczenie dla $GITHUB_ENV
+                print(tekst, file=sys.stderr, flush=True)
+            for zmienna, wartosc in z_czekaniem(
+                    lambda: pobierz_do_testow(app, Path(os.path.abspath(a.cel)), log=na_stderr), a.czekaj, na_stderr).items():
+                print(f"{zmienna}={wartosc}")
         elif a.polecenie == "pobierz":
-            koniec = time.monotonic() + a.czekaj
-            while True:
-                try:
-                    pobierz(app, log=log, plat=a.platforma)
-                    break
-                except BrakWydania as e:
-                    if time.monotonic() + CO_ILE_CZEKAJ_S > koniec:
-                        raise
-                    log(f"{e}: czekam {CO_ILE_CZEKAJ_S} s na wydanie (workflow rdzen)")
-                    time.sleep(CO_ILE_CZEKAJ_S)
+            z_czekaniem(lambda: pobierz(app, log=log, plat=a.platforma), a.czekaj, log)
         elif a.polecenie == "zbuduj":
             zbuduj(app, a.argumenty[1:] if a.argumenty[:1] == ["--"] else a.argumenty, log=log)
         else:

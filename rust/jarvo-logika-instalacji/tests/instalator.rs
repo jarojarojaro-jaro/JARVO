@@ -1036,6 +1036,22 @@ fn panel_obcy_port_i_czekanie() {
     s.zegar.set(0.0);
     let blad = czekaj_na_panel(&u, &s, &mut |_t| Ok(()), 180.0, &mut || Ok(())).unwrap_err();
     assert!(blad.tekst().contains("serwis Jarva nie działa"));
+
+    fs::create_dir_all(&u.stan).unwrap();
+    // panel, który padł raz, dostaje cały limit; ten, który pada w kółko, kończy czekanie od razu
+    let panel = |bledy: i64| {
+        let powod = "kod 127 po 0 s działania; ponowienie za 40 s";
+        Some(json!({"uslugi": {"panel": {"stan": "ponowienie", "bledy_z_rzedu": bledy, "powod": powod}}}))
+    };
+    *s.nadzorca.borrow_mut() = panel(1);
+    s.zegar.set(0.0);
+    let blad = czekaj_na_panel(&u, &s, &mut |_t| Ok(()), 180.0, &mut || Ok(())).unwrap_err();
+    assert!(blad.tekst().contains("nie odpowiada po 180 s"));
+    *s.nadzorca.borrow_mut() = panel(4);
+    s.zegar.set(0.0);
+    let blad = czekaj_na_panel(&u, &s, &mut |_t| Ok(()), 180.0, &mut || Ok(())).unwrap_err();
+    assert!(blad.tekst().contains("panel nie wstaje (4 razy z rzędu: kod 127"));
+    assert!(s.zegar.get() < 10.0);
 }
 
 #[test]

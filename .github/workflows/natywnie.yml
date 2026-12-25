@@ -30,10 +30,16 @@
 # i artefakty repo publicznego widzi każdy. Pełny komplet ręcznie: gh workflow run natywnie.yml --ref <gałąź>; tak samo
 # przy tagach v*. Akcje przypięte pełnym SHA (T17); tests/test_ci_natywnie.py pilnuje struktury tego pliku.
 name: natywnie
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('natywnie {0} {1}', github.ref_name, inputs.systemy) || '' }}
 
 on:
   workflow_dispatch:
     inputs:
+      systemy:
+        description: "linux-windows i macos puszczone osobno: brak maszyny macOS nie wstrzymuje reszty"
+        type: choice
+        options: [wszystkie, linux-windows, macos]
+        default: wszystkie
       zakres:
         description: "pelny: wszystkie nogi; zmiany: tylko te, których dotyczy zmiana od ich ostatniego zielonego przebiegu"
         type: choice
@@ -67,7 +73,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ZAKRES: ${{ github.ref_type == 'tag' && 'pelny' || inputs.zakres || 'zmiany' }}
-        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES"
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py plan natywnie --zakres "$ZAKRES" --systemy "$SYSTEMY"
 
   instalacja:
     name: ${{ matrix.nazwa }}
@@ -147,10 +154,11 @@ jobs:
           key: vcpkg-arm64-${{ hashFiles('vendor/natywne.yaml') }}
 
       # Moduł natywny jarvo_rdzen (rust/README.md): bootstrap bierze go z wydania rdzen-<skrót12> tego kodu (na wydanie
-      # czekał plan); moduł w checkoucie potrzebują też skrypty tests/live (import pakietu jarvo)
+      # Linuksa i Windowsa czekał plan, macOS dochodzi do niego później i czeka na nie sama noga); moduł w checkoucie
+      # potrzebują też skrypty tests/live (import pakietu jarvo)
       - name: Moduł natywny jarvo_rdzen (wydanie tego kodu)
-        timeout-minutes: 5
-        run: python scripts/rdzen.py pobierz --czekaj 120
+        timeout-minutes: 60
+        run: python scripts/rdzen.py pobierz --czekaj 3000
 
       - name: Migawka komputera przed instalacją
         run: python -X utf8 -B tests/live/natywnie_e2e.py migawka --wyjscie "$RUNNER_TEMP/natywnie-artefakty/migawka-przed.json"
@@ -340,4 +348,5 @@ jobs:
       - name: Każdy system sprawdzony dla kodu, który go dotyczy
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 scripts/testy.py komplet "$GITHUB_SHA" --przebieg natywnie --czekaj 13000
+          SYSTEMY: ${{ inputs.systemy || 'wszystkie' }}
+        run: python3 scripts/testy.py komplet "$GITHUB_SHA" --przebieg natywnie --systemy "$SYSTEMY" --czekaj 13000

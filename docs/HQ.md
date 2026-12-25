@@ -83,9 +83,9 @@ Pliki w repo:
 | `branding/powloka.json`, `branding/powloka.js` | łatka powłoki dashboardu: wpis `/jarvo` w menu, przekierowania Hermesa na `__JARVO_CEL__`, styl i skrypt w `index.html` (sekcja 2c; testy: `tests/test_powloka.py`) |
 | `hq/plugin/plugin_api.py` | trasy FastAPI, proxy czatu do gatewaya |
 | `hq_hq_core.rs` | logika stanu (bez FastAPI, testowana w `tests/test_hq_core.py`) |
-| `przenosne.rs`, `hq_sciezki.rs` | przenośne pomocniki (etap E1 z `docs/NATYWNIE.md`): podprocesy tras w wątkach (`uruchom`: ffmpeg, jarvo-stt, lektor, `hermes kanban unblock`; na Windows pętla dashboardu nie ma podprocesów asyncio), blokada pliku linków (fcntl albo msvcrt), podmiana pliku z ponawianiem na Windows (czytany plik daje tam WinError 5/32), plik tylko dla właściciela (chmod 0600, na Windows ACL przez `icacls`); ścieżki danych: alias `/opt/data` starych rozmów pod faktycznym korzeniem (`HERMES_HOME`) i ścieżki w tekście z literą dysku, „\” i spacjami w korzeniu (bliźniak przeglądarki `hq/web/src/07-sciezki.js`; testy: `tests/test_hq_core.py`, `test_kontekst.py`, `test_scalanie.py`, `tests/js/hq_front.test.cjs`) |
+| `przenosne.rs`, `hq_sciezki.rs` | przenośne pomocniki (etap E1 z `docs/NATYWNIE.md`): podprocesy tras w wątkach (`uruchom`: ffmpeg, jarvo-stt, lektor, `hermes kanban unblock`; na Windows pętla dashboardu nie ma podprocesów asyncio), blokada pliku linków (fcntl albo msvcrt), podmiana pliku z ponawianiem na Windows (czytany plik daje tam WinError 5/32), plik tylko dla właściciela (chmod 0600, na Windows ACL przez `icacls`); ścieżki danych: alias `/opt/data` starych rozmów pod faktycznym korzeniem (`HERMES_HOME`) i ścieżki w tekście z literą dysku, „\” i spacjami w korzeniu (bliźniak przeglądarki `hq/web/src/07-sciezki.js`; testy: `tests/test_hq_core.py`, `test_scalanie.py`, `tests/js/hq_front.test.cjs`) |
 | `edytor.rs` | edytor filmów: walidacja projektu i planu typografii, polecenie ffmpeg, ffprobe (testy: `tests/test_edytor.py`, `tests/test_typografia.py`) |
-| `hq_rozmowy.rs`, `czytnik.rs`, `hq_wzmianki.rs`, `hq_kontekst.rs`, `hq_agenci.rs` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_kontekst.py`, `test_agenci.py`) |
+| `hq_rozmowy.rs`, `czytnik.rs`, `hq_wzmianki.rs`, `hq_kontekst.rs`, `hq_agenci.rs` | silnik rozmów nowej aplikacji, etap 2a: magazyn `rozmowy.db`, czytnik sesji Hermesa, parser `@uchwyt` (bliźniak przeglądarki `hq/web/src/12-wzmianki.js`), blok kontekstu i raport nadzoru, lista agentów (sekcja 2d; testy: `tests/test_rozmowy_db.py`, `test_czytnik.py`, `test_wzmianki.py`, `test_agenci.py`) |
 | `silnik.rs`, `przebiegi.rs`, `brama.rs`, `strumien.rs`, `hq_scalanie.rs`, `hq_budzenia.rs`, `hq_prace.rs`, `obserwator.rs`, `trasy_rozmow.py` | silnik rozmów, etap 2b: wątek silnika, maszyna stanów przebiegów, klient `/v1/runs` bramy, strumień SSE aplikacji, oś czasu wątku, wiersze budzenia kanbana, `praca.json`, obserwator plików, trasy `/rozmowy`, `/przebiegi`, `/strumien` (sekcja 2e; testy: `tests/test_silnik_rozmow.py` z atrapą bramy `tests/atrapa_bramy.py`, `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`) |
 | `profiles_aplikacja.rs`, `hq_podpowiedzi.rs`, `trasy_aplikacji.py` | start aplikacji, etap 3c: właściciel z `USER.md` i gotowość (model, brama, profil właściciela; same nazwy i wartości logiczne), podpowiedzi startu N0 z rankingiem w `nawyki.db`, trasy `GET /app`, `/podpowiedzi` (sekcja 2f; testy: `tests/test_aplikacja.py`) |
 | `hq/plugin/aplikacje_agentow.py`, `hq/web/src/66-aplikacje.js` | aplikacje agentów (sekcja 2h): sprawdzian manifestu `app/app.json` (ten sam w `jarvo skrypt validate`), uruchamianie poleceń z manifestu, trasy `/aplikacje…`; widok `#/app/<agent>` z komponentów (pakiet `app-aplikacje`; testy: `tests/test_aplikacje_agentow.py`, `tests/js/hq_front.test.cjs`) |
@@ -711,7 +711,7 @@ i FastAPI), więc testy idą na hoście. Front aplikacji, który z nich korzysta
   z `/opt/data/jarvo/state/agenci.json`: tylko wpisy `"test": true` z profilem `test-e2e-*` i wolnym uchwytem
   (`{"test-e2e-a": {"handle": "teste2ea", "nazwa": "Test A", "test": true}}`). Własnych agentów właściciela (wpisy
   bez `test`) lista na razie pomija. Nazwę profilu sprawdza przed zbudowaniem ścieżki (`profil()`).
-- **Blok kontekstu** (`hq_kontekst.rs`, wektory `tests/data/kontekst.json`). Agent, który dostaje wiadomość
+- **Blok kontekstu** (`hq_kontekst.rs`). Agent, który dostaje wiadomość
   w wątku, dostaje przed nią to, co przegapił od swojej ostatniej wypowiedzi (`widzial_at`), zawsze po polsku:
 
   ```text
@@ -1068,7 +1068,7 @@ dashboardu, a każda trasa zapisu przechodzi ochronę CSRF (`ochrona.Trasa`, sek
   i trwałego usunięcia (też `tryb_kolejki: "dopisz"`), wiszące dowiązanie w inboxie, nieudana pierwsza wysyłka bez
   pustego wątku. `tests/test_silnik.py` (jeden silnik na proces, 3 restarty → `awaria`, osłonięte `wykonaj`,
   `already_streamed`, podział `pending_steer`, limit z cyfr ASCII, porządki obserwatora anulowane przy zamknięciu),
-  `tests/test_kontekst.py` (wektory bloku, też neutralizacja w czasie liniowym), `tests/test_obserwator.py` (rodowód po kompresji, ponowne przypięcie, dobowe odpięcie),
+  testy w `hq_kontekst.rs`, `tests/test_obserwator.py` (rodowód po kompresji, ponowne przypięcie, dobowe odpięcie),
   `tests/test_prace.py`; do tego `test_brama.py`, `test_strumien.py`, `test_scalanie.py`, `test_budzenia.py`.
 - **Test na żywo (etap 2)**: `node tests/live/jarvo_e2e.cjs etap2` z pomocnikiem `tests/live/jarvo_e2e_etap2.py`
   i `JARVO_E2E=1` (wskazując instalację przez `JARVO_E2E_HERMES_HOME`).
