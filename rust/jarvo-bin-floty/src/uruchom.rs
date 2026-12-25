@@ -8,10 +8,11 @@ use std::process::Command;
 use serde_json::Value;
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
+use jarvo_fundament::json::wczytaj_json;
 use jarvo_fundament::sciezka::{rodzic_pathlib, tekst_sciezki, zlacz};
 use jarvo_fundament::sciezki::WINDOWS;
 use jarvo_fundament::system;
-use jarvo_logika_instalacji::programy_floty::{self as rdzen, RodzajProgramu, Slownik};
+use jarvo_logika_instalacji::programy_floty::{self as rdzen, RodzajProgramu};
 
 use crate::METADANE;
 
@@ -64,7 +65,7 @@ pub fn uruchom(nazwa: &str, argv: &[OsString]) -> Result<i32, Blad> {
         crate::manimgx::uruchom(argv)
     } else {
         let poczatki = poczatki_programu();
-        let mut env = Srodowisko::z_procesu();
+        let mut env = srodowisko_procesu(std::env::vars_os());
         match rdzen::rodzaj_programu(nazwa) {
             Some(RodzajProgramu::Natywny) => uruchom_natywny(nazwa, argv, &poczatki, &mut env),
             Some(RodzajProgramu::Skrypt) => uruchom_skrypt(nazwa, argv, &poczatki, &mut env),
@@ -119,91 +120,43 @@ fn bez_prefixu_nt(p: PathBuf) -> PathBuf {
     p
 }
 
-#[derive(Debug)]
-struct Srodowisko {
-    pary: Vec<(OsString, OsString)>,
-}
-
-impl Srodowisko {
-    fn z_procesu() -> Self {
-        let mut srodowisko = Srodowisko {
-            pary: std::env::vars_os().collect(),
-        };
-        srodowisko.usun_obce_pythona();
-        srodowisko
-    }
-
-    fn usun_obce_pythona(&mut self) {
-        self.pary.retain(|(klucz, _)| {
+/// Zmienne tego procesu bez ustawień cudzego Pythona.
+fn srodowisko_procesu(zmienne: impl Iterator<Item = (OsString, OsString)>) -> Vec<(OsString, OsString)> {
+    zmienne
+        .filter(|(klucz, _)| {
             let k = klucz.to_string_lossy();
-            let obca = if WINDOWS {
-                k.eq_ignore_ascii_case("PYTHONPATH") || k.eq_ignore_ascii_case("PYTHONHOME")
-            } else {
-                k == "PYTHONPATH" || k == "PYTHONHOME"
-            };
-            !obca
-        });
-    }
-
-    fn indeks(&self, klucz: &str) -> Option<usize> {
-        self.pary.iter().position(|(k, _)| {
-            let k = k.to_string_lossy();
-            if WINDOWS {
-                k.to_uppercase() == klucz.to_uppercase()
-            } else {
-                k == klucz
-            }
+            !["PYTHONPATH", "PYTHONHOME"]
+                .iter()
+                .any(|n| if WINDOWS { k.eq_ignore_ascii_case(n) } else { k == *n })
         })
-    }
-
-    fn wartosc(&self, klucz: &str) -> Option<&OsString> {
-        self.indeks(klucz).map(|i| &self.pary[i].1)
-    }
+        .collect()
 }
 
-impl Slownik for Srodowisko {
-    type Blad = Blad;
-
-    fn klucze(&self) -> Result<Vec<String>, Blad> {
-        Ok(self
-            .pary
-            .iter()
-            .map(|(klucz, _)| klucz.to_string_lossy().into_owned())
-            .collect())
-    }
-
-    fn pobierz(&self, klucz: &str) -> Result<String, Blad> {
-        Ok(self
-            .wartosc(klucz)
-            .map(|wartosc| wartosc.to_string_lossy().into_owned())
-            .unwrap_or_default())
-    }
-
-    fn ustaw(&mut self, klucz: &str, wartosc: &str) -> Result<(), Blad> {
-        if let Some(i) = self.indeks(klucz) {
-            self.pary[i].1 = OsString::from(wartosc);
-        } else {
-            self.pary.push((OsString::from(klucz), OsString::from(wartosc)));
-        }
-        Ok(())
-    }
-}
-
-fn uruchom_natywny(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &mut Srodowisko) -> Result<i32, Blad> {
+fn uruchom_natywny(
+    nazwa: &str,
+    argv: &[OsString],
+    poczatki: &[OsString],
+    env: &mut Vec<(OsString, OsString)>,
+) -> Result<i32, Blad> {
     let program = rdzen::katalog_programu(poczatki)?;
-    rdzen::uzupelnij_srodowisko(&program, env)?;
+    rdzen::uzupelnij_srodowisko(&program, env);
     let argv: Vec<String> = argv.iter().map(|a| a.to_string_lossy().into_owned()).collect();
     if nazwa == "jarvo-model" {
-        crate::model::uruchom(&argv, &program, &env.pary)
+        crate::model::uruchom(&argv, &program, env)
     } else {
-        crate::ekran::uruchom(&argv, &env.pary)
+        crate::ekran::uruchom(&argv, env)
     }
 }
 
-fn uruchom_skrypt(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &mut Srodowisko) -> Result<i32, Blad> {
+fn uruchom_skrypt(
+    nazwa: &str,
+    argv: &[OsString],
+    poczatki: &[OsString],
+    env: &mut Vec<(OsString, OsString)>,
+) -> Result<i32, Blad> {
     let (program, p) = rdzen::przygotuj_skrypt(nazwa, poczatki)?;
     let python = python_dla_skryptu(&program)?;
-    rdzen::uzupelnij_srodowisko(&program, env)?;
+    rdzen::uzupelnij_srodowisko(&program, env);
     let mut cmd = Command::new(python.as_str());
     cmd.arg(p.as_os_str());
     cmd.args(argv);
@@ -211,7 +164,12 @@ fn uruchom_skrypt(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &m
     przekaz(nazwa, &python, &mut cmd)
 }
 
-fn uruchom_program(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &mut Srodowisko) -> Result<i32, Blad> {
+fn uruchom_program(
+    nazwa: &str,
+    argv: &[OsString],
+    poczatki: &[OsString],
+    env: &mut Vec<(OsString, OsString)>,
+) -> Result<i32, Blad> {
     let program = if nazwa == "python3" {
         katalog_programu_python(poczatki)?
     } else {
@@ -222,7 +180,7 @@ fn uruchom_program(nazwa: &str, argv: &[OsString], poczatki: &[OsString], env: &
     } else {
         rdzen::program_narzedzia(nazwa, &program, "")?
     };
-    rdzen::uzupelnij_srodowisko(&program, env)?;
+    rdzen::uzupelnij_srodowisko(&program, env);
     let mut cmd = Command::new(cel.as_str());
     cmd.args(argv);
     ustaw_env(&mut cmd, env);
@@ -325,7 +283,7 @@ fn ten_sam_plik(a: &Path, b: &Path) -> bool {
 fn python_z_metadanych(program: &Path) -> Option<String> {
     let bin_dir = zlacz(program, "bin-floty");
     let meta = zlacz(&bin_dir, METADANE);
-    let dane = rdzen::czytaj_json(&meta);
+    let dane = wczytaj_json(&meta);
     match dane.get("python") {
         Some(Value::String(sciezka)) if !sciezka.is_empty() => {
             let p = system::pathlib(Path::new(sciezka).as_os_str());
@@ -337,7 +295,7 @@ fn python_z_metadanych(program: &Path) -> Option<String> {
 
 fn python_domyslny(program: &Path) -> String {
     let stan = zlacz(&rodzic_pathlib(program), "stan");
-    let narz = rdzen::czytaj_json(&zlacz(&stan, "narzedzia.json"));
+    let narz = wczytaj_json(&zlacz(&stan, "narzedzia.json"));
     let katalog = match narz.get("python313") {
         Some(Value::Object(mapa)) => match mapa.get("katalog") {
             Some(Value::String(s)) if !s.is_empty() => s,
@@ -355,9 +313,9 @@ fn python_domyslny(program: &Path) -> String {
     if p.is_file() { tekst_sciezki(&p) } else { String::new() }
 }
 
-fn ustaw_env(cmd: &mut Command, env: &Srodowisko) {
+fn ustaw_env(cmd: &mut Command, env: &[(OsString, OsString)]) {
     cmd.env_clear();
-    for (klucz, wartosc) in &env.pary {
+    for (klucz, wartosc) in env {
         cmd.env(klucz.as_os_str(), wartosc.as_os_str());
     }
 }
@@ -421,17 +379,8 @@ mod testy {
 
     use crate::testy::Katalog;
 
-    fn pary(pary: &[(&str, &str)]) -> Srodowisko {
-        Srodowisko {
-            pary: pary
-                .iter()
-                .map(|(k, v)| (OsString::from(*k), OsString::from(*v)))
-                .collect(),
-        }
-    }
-
-    fn wartosc(env: &Srodowisko, klucz: &str) -> Option<String> {
-        env.wartosc(klucz).map(|v| v.to_string_lossy().into_owned())
+    fn wartosc<'a>(env: &'a [(OsString, OsString)], klucz: &str) -> Option<&'a str> {
+        env.iter().find(|(k, _)| k == klucz).and_then(|(_, v)| v.to_str())
     }
 
     fn zapisz(p: &Path, dane: &[u8]) {
@@ -482,21 +431,21 @@ mod testy {
             serde_json::to_string(&srodowisko).unwrap().as_bytes(),
         );
         let stary_path = format!("/wspolne{sep}/usr/bin");
-        let mut env = pary(&[
+        let zmienne = [
             ("PYTHONPATH", "/obce"),
             ("PYTHONHOME", "/obce"),
             ("STARA", "z otoczenia"),
             ("PATH", stary_path.as_str()),
-        ]);
-        env.usun_obce_pythona();
+        ];
+        let mut env = srodowisko_procesu(zmienne.iter().map(|(k, v)| (k.into(), v.into())));
         assert!(wartosc(&env, "PYTHONPATH").is_none());
         assert!(wartosc(&env, "PYTHONHOME").is_none());
-        rdzen::uzupelnij_srodowisko(&program, &mut env).unwrap();
-        assert_eq!(wartosc(&env, "STARA").as_deref(), Some("z otoczenia"));
-        assert_eq!(wartosc(&env, "JARVO_TTS_MODEL_DIR").as_deref(), Some("/m/paradee"));
+        rdzen::uzupelnij_srodowisko(&program, &mut env);
+        assert_eq!(wartosc(&env, "STARA"), Some("z otoczenia"));
+        assert_eq!(wartosc(&env, "JARVO_TTS_MODEL_DIR"), Some("/m/paradee"));
         assert_eq!(wartosc(&env, "LICZBA"), None);
         let oczekiwany_path = format!("/jarva/bin{sep}/wspolne{sep}/usr/bin");
-        assert_eq!(wartosc(&env, "PATH").as_deref(), Some(oczekiwany_path.as_str()));
+        assert_eq!(wartosc(&env, "PATH"), Some(oczekiwany_path.as_str()));
     }
 
     #[test]
