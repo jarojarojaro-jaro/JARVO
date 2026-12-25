@@ -16,8 +16,7 @@
 //!
 //! Skaner zagrożeń Hermesa jest wołany przez `hermes("first_threat_message",
 //! [tekst, "strict"])`: wynik prawdziwy to komunikat blokady, `null`/pusty/fałsz to
-//! brak zagrożenia, a `Err` przerywa zapis (brak `tools.threat_patterns` styk
-//! oddaje jako `Ok(null)`, tak jak `_skaner()` zwraca `None`).
+//! brak zagrożenia, a `Err` przerywa zapis (skaner nie odpowiada).
 //!
 //! Bazy: panel dostaje `Indeks` (wiedza.db) od wołającego; pamięć Hermesa to pliki
 //! `memories/MEMORY.md` i `memories/USER.md` (bez SQLite).

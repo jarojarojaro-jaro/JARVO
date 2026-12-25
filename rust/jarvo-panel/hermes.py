@@ -229,10 +229,7 @@ def wywolaj(operacja, dane):
     if operacja == 'usun_karty_sesji':
         return {'sesje': usun_karty_sesji(dane['sesje'])}
     if operacja == 'first_threat_message':
-        try:
-            from tools.threat_patterns import first_threat_message
-        except Exception:
-            return None
+        from approval.threat_patterns import first_threat_message
         return first_threat_message(str(dane.get('tekst') or ''), scope=str(dane.get('scope') or 'strict'))
     raise ValueError('Nieznana operacja')
 

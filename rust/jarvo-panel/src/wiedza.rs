@@ -151,10 +151,9 @@ fn skaner(operacja: &str, args: Value) -> Result<Value, Blad> {
     }
     let tekst = args.get(0).and_then(Value::as_str).unwrap_or("").to_owned();
     let scope = args.get(1).and_then(Value::as_str).unwrap_or("strict").to_owned();
-    match crate::hermes::wywolaj("first_threat_message", json!({"tekst": tekst, "scope": scope})) {
-        Ok(v) => Ok(v),
-        Err(_) => Ok(Value::Null),
-    }
+    // skaner, który nie odpowiada, to nie „brak zagrożeń”
+    crate::hermes::wywolaj("first_threat_message", json!({"tekst": tekst, "scope": scope}))
+        .map_err(|_| Blad::komunikat(Rodzaj::Runtime, "skaner wpisów Hermesa nie odpowiada, spróbuj jeszcze raz"))
 }
 
 fn uruchom(stan: &Stan, operacja: &str, args: &Value) -> Result<Value, Blad> {
@@ -279,4 +278,20 @@ async fn zapis_pamiec(State(stan): State<Arc<Stan>>, AxumPath(cel): AxumPath<Str
     })
     .await;
     odpowiedz_wyniku(wynik)
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn skaner_ktory_nie_odpowiada_zatrzymuje_zapis_pamieci() {
+        // w testach panel nie ma Hermesa, więc skaner nie odpowiada
+        if std::env::var_os("JARVO_HERMES_PYTHON").is_some() {
+            return;
+        }
+        let wynik = skaner("first_threat_message", json!(["Kupić mleko", "strict"]));
+        assert!(wynik.is_err(), "brak skanera to nie „brak zagrożeń”: {wynik:?}");
+        assert_eq!(skaner("inna", json!([])).unwrap(), Value::Null);
+    }
 }
