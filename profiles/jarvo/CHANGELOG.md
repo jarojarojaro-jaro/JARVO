@@ -3,6 +3,7 @@
 ## Niewydane
 - Aktualizacja nie zmienia już tekstu w ustawieniach agentów: napis z pustymi liniami wraca taki, jaki był.
 - Znak `#` w środku dłuższego napisu w ustawieniach nie przerywa już instalacji.
+- Skill z plikiem, którego skan bezpieczeństwa nie umie przeczytać (ponad 2 MB albo nie tekst), jest zatrzymywany zamiast przechodzić bez sprawdzenia.
 - W Aktualizacjach pytanie o pieniądze zawsze trafia do Ciebie, a Twoja odpowiedź zapisuje się dokładnie przy pytaniu, które widziałeś, także gdy karta zmieniła się w międzyczasie. Zaczęta odpowiedź, „Cofnij” i „Wróć na listę” niczego już nie gubią.
 - Wysłanie wiadomości nie zabiera Cię na dół rozmowy: zostajesz przy tym, co czytasz, a na dół prowadzi strzałka.
 - Karta zgody na płatność pokazuje od razu kwotę i odbiorcę, a do wyboru jest tylko „Zezwól raz” albo „Odmów”: każda następna płatność pyta osobno.

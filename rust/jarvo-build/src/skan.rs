@@ -25,7 +25,7 @@ use crate::yaml;
 pub const WAGI: [(&str, i32); 4] = [("low", 0), ("medium", 1), ("high", 2), ("critical", 3)];
 pub const BLOKUJE: i32 = 2;
 pub const MAX_PLIK: u64 = 2 * 1024 * 1024;
-pub const SKANER_WERSJA: &str = "jarvo-skan-1";
+pub const SKANER_WERSJA: &str = "jarvo-skan-2";
 pub const ZAUFANE_TYPY: [&str; 1] = ["hermes-tree"];
 
 /// Jedno ustalenie skanu (`skan_skilli.Ustalenie`).
@@ -785,13 +785,22 @@ pub fn skanuj(env: &Env, katalog: &Path, hermes_src: Option<&Path>) -> Wynik<Vec
         if !tekstowe.contains(sufiks(&rel).as_str()) {
             continue;
         }
-        if meta_l.len() > MAX_PLIK {
-            continue;
-        }
-        let Ok(tekst) = czytaj_tekst(&p) else {
-            continue;
+        let tekst = if meta_l.len() > MAX_PLIK {
+            Err("większy niż 2 MB")
+        } else {
+            czytaj_tekst(&p).map_err(|_| "nie czyta się jako tekst UTF-8")
         };
-        out.extend(skanuj_tekst(&tekst, &rel));
+        match tekst {
+            Ok(tekst) => out.extend(skanuj_tekst(&tekst, &rel)),
+            Err(powod) => out.push(Ustalenie::nowe(
+                "plik-bez-skanu",
+                "high",
+                &rel,
+                0,
+                "pliku tekstowego nie dało się sprawdzić",
+                powod.to_owned(),
+            )),
+        }
     }
     out.extend(skanuj_hermesem(env, katalog, hermes_src)?);
     Ok(out)
@@ -1067,4 +1076,24 @@ pub fn wyjatki_pliku(p: &Path) -> Wynik<Vec<Value>> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default())
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+    use jarvo_fundament::testowe::Katalog;
+
+    #[test]
+    fn plik_ktorego_skan_nie_przeczytal_blokuje() {
+        let t = Katalog::nowy();
+        let k = t.sciezka();
+        fs::write(k.join("SKILL.md"), "---\nname: x\ndescription: y\n---\n# X\n").unwrap();
+        fs::write(k.join("duzy.md"), vec![b'a'; MAX_PLIK as usize + 1]).unwrap();
+        fs::write(k.join("krzaki.py"), [0xff, 0xfe, 0x00, 0xd8]).unwrap();
+        let ustalenia = skanuj(&Env::default(), k, None).unwrap();
+        let (blokujace, _, _) = ocen(&ustalenia, "zrodlo", "rev", "skill", &[]);
+        let mut pliki: Vec<&str> = blokujace.iter().map(|u| u.plik.as_str()).collect();
+        pliki.sort_unstable();
+        assert_eq!(pliki, ["duzy.md", "krzaki.py"], "{ustalenia:?}");
+    }
 }
