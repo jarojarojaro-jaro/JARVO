@@ -52,8 +52,8 @@ const GLOS_BLAD_EN: &str = "The voice did not respond.";
 const PUSTY_TEKST_PL: &str = "Pusty tekst.";
 const PUSTY_TEKST_EN: &str = "Empty text.";
 
-pub(crate) const UPDATER_STALE_S: f64 = 300.0;
-pub(crate) const PRACA_STALE_S: f64 = 120.0;
+const UPDATER_STALE_S: f64 = 300.0;
+const PRACA_STALE_S: f64 = 120.0;
 const RADA_PL: &str = concat!(
     "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje ",
     "(gdy serwis Jarva stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update."
@@ -1187,7 +1187,7 @@ fn silnik_wlaczony() -> bool {
     std::env::var("JARVO_HQ_SILNIK").ok().as_deref() != Some("0")
 }
 
-pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
+fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     let mut m = Map::new();
     m.insert("online".to_owned(), Value::Bool(false));
     m.insert("state".to_owned(), Value::String("unknown".to_owned()));
@@ -1195,7 +1195,7 @@ pub(crate) fn domyslny_stan_aktualizacji() -> Map<String, Value> {
     m
 }
 
-pub(crate) fn int_python(v: &Value) -> Option<Value> {
+fn int_python(v: &Value) -> Option<Value> {
     match v {
         Value::Bool(b) => Some(Value::from(if *b { 1i64 } else { 0i64 })),
         Value::Number(n) => {
@@ -1226,7 +1226,7 @@ pub(crate) fn int_python(v: &Value) -> Option<Value> {
     }
 }
 
-fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
+fn praca_floty(jarvo_dir: &Path) -> Value {
     let domyslne = || {
         let mut m = Map::new();
         m.insert("aktywne".to_owned(), Value::from(0i64));
@@ -1234,44 +1234,27 @@ fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
         Value::Object(m)
     };
     let plik = jarvo_dir.join("state").join("praca.json");
-    let tekst = match przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) {
-        Ok(t) => t,
-        Err(_) => return Ok(domyslne()),
+    let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) else {
+        return domyslne();
     };
-    let dane: Value = match serde_json::from_str(&tekst) {
-        Ok(v) => v,
-        Err(_) => return Ok(domyslne()),
+    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
+        return domyslne();
     };
-    let Some(d) = dane.as_object() else {
-        return Err(());
-    };
-    let now = hq_prace::teraz_epoch();
     let at = match d.get("at") {
-        Some(v) if fjson::prawdziwa(v) => match v {
-            Value::Bool(b) => {
-                if *b {
-                    1.0
-                } else {
-                    0.0
-                }
-            }
-            Value::Number(n) => n.as_f64().ok_or(())?,
-            Value::String(s) => match fjson::parsuj::<f64>(s) {
-                Some(f) => f,
-                None => return Ok(domyslne()),
-            },
-            _ => return Ok(domyslne()),
+        Some(v) if fjson::prawdziwa(v) => match fjson::float_json(v) {
+            Ok(f) => f,
+            Err(_) => return domyslne(),
         },
         _ => 0.0,
     };
-    let swieze = now - at < PRACA_STALE_S;
+    let swieze = hq_prace::teraz_epoch() - at < PRACA_STALE_S;
     if !swieze {
-        return Ok(domyslne());
+        return domyslne();
     }
     let aktywne = match d.get("aktywne") {
         Some(v) if fjson::prawdziwa(v) => match int_python(v) {
             Some(i) => i,
-            None => return Ok(domyslne()),
+            None => return domyslne(),
         },
         _ => Value::from(0i64),
     };
@@ -1288,14 +1271,14 @@ fn praca_floty(jarvo_dir: &Path) -> Result<Value, ()> {
                 .take(12)
                 .map(|k| Value::String(k.chars().take(120).collect()))
                 .collect(),
-            _ => return Ok(domyslne()),
+            _ => return domyslne(),
         },
         _ => Vec::new(),
     };
     let mut m = Map::new();
     m.insert("aktywne".to_owned(), aktywne);
     m.insert("opis".to_owned(), Value::Array(opis));
-    Ok(Value::Object(m))
+    Value::Object(m)
 }
 
 fn ustaw_meta_po_pracy(home: &Path, wartosc: &str) -> Result<(), hq_rozmowy::BladSqlite> {
@@ -1329,9 +1312,11 @@ fn po_pracy(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Value {
     if !jarvo_dir.join("state").join("rozmowy.db").is_file() {
         return Value::Null;
     }
-    let Ok(db) = crate::rozmowy::baza(home) else {
-        return Value::Null;
-    };
+    crate::rozmowy::baza(home).map_or(Value::Null, |db| po_pracy_z_bazy(&db))
+}
+
+/// Od kiedy aktualizacja czeka na koniec pracy (`aktualizacja_po_pracy` w `rozmowy.db`).
+pub(crate) fn po_pracy_z_bazy(db: &hq_rozmowy::Rozmowy<hq_rozmowy::BazaSqlite>) -> Value {
     let Ok(Some(v)) = db.meta(db.polaczenie(), "aktualizacja_po_pracy", None) else {
         return Value::Null;
     };
@@ -1345,6 +1330,12 @@ fn po_pracy(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Value {
 }
 
 pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Result<Value, ()> {
+    stan_aktualizacji(jarvo_dir, po_pracy(home, jarvo_dir, engine_on), false)
+}
+
+/// Stan aktualizacji z `update.json`, prośby i pracy floty. Bez czytelnego `update.json` trasa oddaje sam stan
+/// domyślny, a obserwator (`bez_pliku`) dokłada do niego prośbę i ciszę pomocnika.
+pub(crate) fn stan_aktualizacji(jarvo_dir: &Path, po_pracy: Value, bez_pliku: bool) -> Result<Value, ()> {
     let update_file = jarvo_dir.join("state").join("update.json");
     let request_file = jarvo_dir.join("state").join("update-request");
     let (mut stan, z_pliku) = match przenosne::czytaj_tekst(&update_file, Kodowanie::Utf8, 1) {
@@ -1356,7 +1347,7 @@ pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Re
         Err(_) => (domyslny_stan_aktualizacji(), false),
     };
     let now = hq_prace::teraz_epoch();
-    if z_pliku {
+    if z_pliku || bez_pliku {
         let mut last_opt: Option<f64> = None;
         for k in ["checked_at", "started_at", "finished_at", "beat"] {
             let val = match stan.get(k) {
@@ -1411,8 +1402,8 @@ pub(crate) fn update_state(home: &Path, jarvo_dir: &Path, engine_on: bool) -> Re
         rada.insert("polecenie".to_owned(), Value::String(RADA_POLECENIE.to_owned()));
         stan.insert("rada".to_owned(), Value::Object(rada));
     }
-    stan.insert("praca".to_owned(), praca_floty(jarvo_dir)?);
-    stan.insert("po_pracy".to_owned(), po_pracy(home, jarvo_dir, engine_on));
+    stan.insert("praca".to_owned(), praca_floty(jarvo_dir));
+    stan.insert("po_pracy".to_owned(), po_pracy);
     Ok(Value::Object(stan))
 }
 

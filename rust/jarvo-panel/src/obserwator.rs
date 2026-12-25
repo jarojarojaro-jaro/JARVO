@@ -10,7 +10,7 @@
 //! Bez Pythona; czyta `rozmowy.db` przez `Rejestr::db`, `state.db` tylko do odczytu, a zdarzenia nadaje przez `Hub`.
 
 use crate::os_rozmowy::{DELEGACJA_WZOR, Delegacja, PODAGENCI_OKNO_S, delegacja};
-use crate::ustawienia::{PRACA_STALE_S, UPDATER_STALE_S, domyslny_stan_aktualizacji};
+use crate::ustawienia::{po_pracy_z_bazy, stan_aktualizacji};
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::fs;
@@ -21,8 +21,8 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use jarvo_fundament::blad::{Blad, Rodzaj};
-use jarvo_fundament::json::{dumps, float_json, parsuj, prawdziwa, repr_float, tekst_pythona};
-use jarvo_fundament::przenosne::{self, Kodowanie};
+use jarvo_fundament::json::{dumps, prawdziwa, repr_float, tekst_pythona};
+use jarvo_fundament::przenosne;
 use jarvo_fundament::sciezka::tekst_sciezki;
 use jarvo_fundament::skrot::sha256_hex;
 use jarvo_fundament::sqlite;
@@ -52,15 +52,6 @@ const BUDZENIA_KANBANA_META: &str = "kanban_budzenie_kursory";
 const BUDZENIA_PO_BLEDZIE_S: f64 = 10.0;
 pub(crate) const PREFIKS_JSON: &str = "\0json:";
 pub(crate) const KONTEKST_TURY: &str = "\n<memory-context>";
-const RADA_POMOCNIKA_PL: &str = concat!(
-    "Pomocnik aktualizacji nie działa. W terminalu: jarvo serwis --restart aktualizacje (gdy serwis Jarva ",
-    "stoi: jarvo up). Zaktualizować możesz też poleceniem jarvo update.",
-);
-const RADA_POMOCNIKA_EN: &str = concat!(
-    "The update helper is not running. In a terminal run: jarvo serwis --restart aktualizacje (if the Jarvo ",
-    "service is stopped: jarvo up). You can also update with: jarvo update.",
-);
-const RADA_POMOCNIKA_POLECENIE: &str = "jarvo serwis --restart aktualizacje";
 
 static DELEGACJA: LazyLock<Regex> = LazyLock::new(|| Regex::new(DELEGACJA_WZOR).expect("wzór delegacji"));
 static PLATFORMA_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r":platform=([^:]+)$").expect("wzór platformy"));
@@ -921,82 +912,6 @@ fn stan_pracy_value(s: &hq_prace::StanPracy) -> Value {
 
 // ------------------------------------------------------------------------------------------- stan aktualizacji
 
-fn int_python(v: &Value) -> Option<i64> {
-    match v {
-        Value::Bool(b) => Some(i64::from(*b)),
-        Value::Number(n) => n.as_i64().or_else(|| n.as_f64().map(|f| f.trunc() as i64)),
-        Value::String(s) => s.trim().parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
-fn praca_z_pliku(jarvo_dir: &Path, now: f64) -> Value {
-    let domyslne = || {
-        let mut m = Map::new();
-        m.insert("aktywne".to_owned(), Value::from(0i64));
-        m.insert("opis".to_owned(), Value::Array(Vec::new()));
-        Value::Object(m)
-    };
-    let plik = jarvo_dir.join("state").join("praca.json");
-    let Ok(tekst) = przenosne::czytaj_tekst(&plik, Kodowanie::Utf8, 1) else {
-        return domyslne();
-    };
-    let Ok(Value::Object(d)) = serde_json::from_str::<Value>(&tekst) else {
-        return domyslne();
-    };
-    let at = match d.get("at") {
-        Some(v) if prawdziwa(v) => match float_json(v) {
-            Ok(f) => f,
-            Err(_) => return domyslne(),
-        },
-        _ => 0.0,
-    };
-    if (now - at).partial_cmp(&PRACA_STALE_S) != Some(std::cmp::Ordering::Less) {
-        return domyslne();
-    }
-    let aktywne = match d.get("aktywne") {
-        Some(v) if prawdziwa(v) => match int_python(v) {
-            Some(i) => i,
-            None => return domyslne(),
-        },
-        _ => 0,
-    };
-    let opis: Vec<Value> = match d.get("opis") {
-        Some(v) if prawdziwa(v) => match v {
-            Value::Array(a) => a
-                .iter()
-                .take(12)
-                .map(|x| Value::String(tekst_pythona(x).chars().take(120).collect()))
-                .collect(),
-            Value::String(s) => s.chars().take(12).map(|c| Value::String(c.to_string())).collect(),
-            Value::Object(m) => m
-                .keys()
-                .take(12)
-                .map(|k| Value::String(k.chars().take(120).collect()))
-                .collect(),
-            _ => return domyslne(),
-        },
-        _ => Vec::new(),
-    };
-    let mut m = Map::new();
-    m.insert("aktywne".to_owned(), Value::from(aktywne));
-    m.insert("opis".to_owned(), Value::Array(opis));
-    Value::Object(m)
-}
-
-fn po_pracy_meta(db: &Arc<Rozmowy<BazaSqlite>>) -> Value {
-    let Ok(Some(v)) = db.meta(db.polaczenie(), "aktualizacja_po_pracy", None) else {
-        return Value::Null;
-    };
-    if v.is_empty() {
-        return Value::Null;
-    }
-    match parsuj::<f64>(&v) {
-        Some(f) if f.is_finite() => serde_json::Number::from_f64(f).map_or(Value::Null, Value::Number),
-        _ => Value::Null,
-    }
-}
-
 fn zapisz_prosbe(plik: &Path) -> Result<(), BladObs> {
     if let Some(rodzic) = plik.parent() {
         fs::create_dir_all(rodzic).map_err(|e| BladObs::from(Blad::systemu(e, rodzic)))?;
@@ -1184,80 +1099,8 @@ impl Obserwator {
         zablokuj(&self.wewn.stan)
     }
 
-    fn stan_aktualizacji(&self, db: &Arc<Rozmowy<BazaSqlite>>) -> Result<Value, BladObs> {
-        let update_file = self.wewn.jarvo_dir.join("state").join("update.json");
-        let request_file = self.wewn.jarvo_dir.join("state").join("update-request");
-        let mut stan = match przenosne::czytaj_tekst(&update_file, Kodowanie::Utf8, 1) {
-            Ok(tekst) => match serde_json::from_str::<Value>(&tekst) {
-                Ok(Value::Object(mapa)) => mapa,
-                Ok(_) => return Err(BladObs::new("AttributeError")),
-                Err(_) => domyslny_stan_aktualizacji(),
-            },
-            Err(_) => domyslny_stan_aktualizacji(),
-        };
-        let now = hq_prace::teraz_epoch();
-        let mut last: Option<f64> = None;
-        for k in ["checked_at", "started_at", "finished_at", "beat"] {
-            let val = match stan.get(k) {
-                None | Some(Value::Null) => 0.0,
-                Some(Value::Bool(b)) => {
-                    if *b {
-                        1.0
-                    } else {
-                        0.0
-                    }
-                }
-                Some(Value::Number(n)) => n.as_f64().ok_or_else(|| BladObs::new("TypeError"))?,
-                Some(Value::String(s)) if s.is_empty() => 0.0,
-                Some(Value::Array(a)) if a.is_empty() => 0.0,
-                Some(Value::Object(m)) if m.is_empty() => 0.0,
-                Some(_) => return Err(BladObs::new("TypeError")),
-            };
-            last = Some(match last {
-                None => val,
-                Some(cur) => {
-                    if val > cur {
-                        val
-                    } else {
-                        cur
-                    }
-                }
-            });
-        }
-        let last = last.unwrap_or(0.0);
-        if last.is_nan() {
-            return Err(BladObs::new("ValueError"));
-        }
-        if last.is_infinite() {
-            return Err(BladObs::new("OverflowError"));
-        }
-        let online = now - last < UPDATER_STALE_S;
-        let pending = request_file.exists();
-        let silent_for = if last != 0.0 {
-            Value::from((now - last) as i64)
-        } else {
-            Value::Null
-        };
-        stan.insert("online".to_owned(), Value::Bool(online));
-        stan.insert("pending".to_owned(), Value::Bool(pending));
-        stan.insert("silent_for".to_owned(), silent_for);
-        if !online && (stan.get("state").and_then(Value::as_str) == Some("updating") || pending) {
-            stan.insert("state".to_owned(), Value::String("stalled".to_owned()));
-        }
-        stan.insert("natywnie".to_owned(), Value::Bool(true));
-        if !online {
-            let mut rada = Map::new();
-            rada.insert("komunikat".to_owned(), Value::String(RADA_POMOCNIKA_PL.to_owned()));
-            rada.insert("komunikat_en".to_owned(), Value::String(RADA_POMOCNIKA_EN.to_owned()));
-            rada.insert(
-                "polecenie".to_owned(),
-                Value::String(RADA_POMOCNIKA_POLECENIE.to_owned()),
-            );
-            stan.insert("rada".to_owned(), Value::Object(rada));
-        }
-        stan.insert("praca".to_owned(), praca_z_pliku(&self.wewn.jarvo_dir, now));
-        stan.insert("po_pracy".to_owned(), po_pracy_meta(db));
-        Ok(Value::Object(stan))
+    fn stan_aktualizacji(&self, db: &Rozmowy<BazaSqlite>) -> Result<Value, BladObs> {
+        stan_aktualizacji(&self.wewn.jarvo_dir, po_pracy_z_bazy(db), true).map_err(|()| BladObs::new("TypeError"))
     }
 
     // ------------------------------------------------------------------------------------------- pętla
