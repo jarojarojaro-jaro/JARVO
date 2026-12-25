@@ -116,7 +116,7 @@ Bez bibliotek i bez nowych usług: edytor to plik `hq/web/src/45-edytor.js` (~14
 pakiecie co HQ, a eksport robi ffmpeg, który już jest w kontenerze.
 
 - **Oś magnetyczna (jak w CapCut):** każda zmiana klipów (usunięcie, wstawienie, przycięcie krawędzi, tempo, długość
-  obrazu, przestawienie) przelicza resztę osi: napisy, uwagi i bloki typografii (z czasami słów) idą za materiałem,
+  obrazu, przestawienie) przelicza resztę osi: napisy (z karaoke), uwagi i bloki typografii (z czasami słów) idą za materiałem,
   z którego pochodzą (czas źródła klipu),
   a muzyka i lektor przesuwają się o wycięty albo wstawiony czas; przy przestawieniu napis jedzie z klipem, a audio stoi.
   Ta sama reguła działa u Wideografa (`edytor.remap_times` w `jarvo skrypt projekt usun` i `dodaj-klip --pozycja`), więc edycje

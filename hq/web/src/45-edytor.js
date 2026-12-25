@@ -241,7 +241,8 @@ function remapTimes(P0, P1) {
   const r = (x) => +x.toFixed(3);
   const texts = (P1.texts || []).map((x) => {
     if (reorder) { const mid = (x.start + x.end) / 2, d = map(mid) - mid; return { ...x, start: r(x.start + d), end: r(x.end + d) }; }
-    return { ...x, start: r(map(x.start)), end: r(map(x.end)) };
+    const s = map(x.start), odS = (w) => r(map(x.start + w) - s);        // karaoke: każde słowo zostaje przy swoim dźwięku
+    return { ...x, start: r(s), end: r(map(x.end)), ...(x.words ? { words: x.words.map(([a, b, ...w]) => [odS(a), odS(b), ...w]) } : {}) };
   }).filter((x) => x.end - x.start >= 0.05);
   const typo = typoPrzesun(P1.typo, (b) => {
     if (!reorder) return typoNaOsi(b, map);

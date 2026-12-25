@@ -3560,6 +3560,19 @@ test("Edytor: druga część podzielonego napisu karaoke podświetla dalej to sa
   eq(napis.words[0], [0, 0.8, "raz"]);
 });
 
+// Te same liczby co w propozycji dla edytor.rs remap_times: podgląd i zmiany agenta muszą dać ten sam napis
+const KARAOKE_P0 = { clips: [{ id: "a", src: "f.mp4", in: 0, out: 10, speed: 1 }, { id: "b", src: "f.mp4", in: 10, out: 20, speed: 1 }],
+  texts: [{ id: "t1", start: 12, end: 14, text: "raz dwa trzy", words: [[0, 0.5, "raz"], [0.8, 1.2, "dwa"], [1.4, 1.9, "trzy"]] }], audio: [], notes: [] };
+test("Edytor: po zmianie tempa, przycięciu i przestawieniu klipu karaoke idzie z mową", () => {
+  const { remapTimes } = zEdytora(OS_EDYTORA);
+  const po = (clips) => { const x = remapTimes(KARAOKE_P0, { ...KARAOKE_P0, clips }).texts[0]; return [x.start, x.end, x.words]; };
+  const [a, b] = KARAOKE_P0.clips;
+  eq(po([a, { ...b, speed: 2 }]), [11, 12, [[0, 0.25, "raz"], [0.4, 0.6, "dwa"], [0.7, 0.95, "trzy"]]]);
+  eq(po([a, { ...b, speed: 0.5 }]), [14, 18, [[0, 1, "raz"], [1.6, 2.4, "dwa"], [2.8, 3.8, "trzy"]]]);
+  eq(po([a, { ...b, in: 13 }]), [10, 11, [[0, 0, "raz"], [0, 0.2, "dwa"], [0.4, 0.9, "trzy"]]]);      // źródło 10-13 s wycięte
+  eq(po([b, a]), [2, 4, KARAOKE_P0.texts[0].words]);
+});
+
 test("Edytor: EdFontSiatka nakłada styl tylko na aktywny krój w klatce otwarcia, resztę i przewinięcie po klatce", () => {
   const kod = fs.readFileSync(path.join(SRC, "45-edytor.js"), "utf8");
   const frag = kod.match(/^function EdFontSiatka\(.*?^}/ms)[0];
